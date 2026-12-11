@@ -1,0 +1,187 @@
+//! Trying to break it: extreme amounts, long names, many accounts, emoji, far dates, files from
+//! the future, a folder that can't be written. Nothing may panic, and nothing typed may be lost.
+
+use rune::{Key, Runtime};
+
+use crate::app::{App, Route};
+use crate::model::{Data, MAX_CENTS, demo};
+use crate::store::{self, Store};
+use crate::testutil::{TempDir, frames, press, runtime_with, shows_text, type_text};
+
+/// Builds every screen (and its busiest states) over `data`, in both themes, with strict keys.
+fn every_screen(data: &Data) {
+    for dark in [false, true] {
+        let mut rt = runtime_with(App::scene(data.clone(), Route::NetWorth), dark);
+        rt.frame(0.0);
+        let routes = [Route::NetWorth, Route::Expenses, Route::Projections, Route::Settings];
+        for route in routes {
+            rt.update(move |s, _| s.navigate(route));
+            frames(&mut rt, 2);
+        }
+        for tab in [crate::networth::Tab::Compare, crate::networth::Tab::History] {
+            rt.update(move |s, _| {
+                s.navigate(Route::NetWorth);
+                s.networth.tab = tab;
+                s.networth.breakdown = true;
+                s.networth.hover = Some(0);
+            });
+            frames(&mut rt, 2);
+        }
+        rt.update(|s, _| s.open_update_balances(None));
+        frames(&mut rt, 2);
+        rt.update(|s, _| {
+            s.networth.update = None;
+            s.navigate(Route::Projections);
+            s.set_projection_horizon(40);
+            s.projections.breakdown = true;
+            s.projections.hover = Some(40);
+        });
+        frames(&mut rt, 2);
+        for year in data.bill_years(demo::today()) {
+            rt.update(move |s, _| {
+                s.navigate(Route::Expenses);
+                s.set_expense_year(year);
+                s.expenses.hover = Some(11);
+            });
+            frames(&mut rt, 2);
+        }
+        assert!(rt.duplicate_keys().is_empty(), "{:?}", rt.duplicate_keys());
+    }
+}
+
+#[test]
+fn extreme_documents_render_on_every_screen_without_panicking() {
+    every_screen(&demo::extreme());
+    every_screen(&demo::data());
+    every_screen(&Data::new_file());
+}
+
+#[test]
+fn extreme_documents_survive_a_save_and_reload() {
+    let dir = TempDir::new("extreme");
+    let d = demo::extreme();
+    store::write(&dir.0, &d).unwrap_or_else(|e| panic!("{e}"));
+    let loaded = store::load(&dir.0);
+    assert!(loaded.notice.is_none(), "{:?}", loaded.notice);
+    assert_eq!(loaded.data, d);
+}
+
+#[test]
+fn sums_at_the_limit_saturate_instead_of_wrapping() {
+    let d = demo::extreme();
+    let t = d.current_totals();
+    // Three accounts at the maximum: the sums saturate rather than wrap to a negative.
+    assert!(t.assets.is_positive() && t.net_worth.is_positive(), "{t:?}");
+    for p in d.project_all(40) {
+        let end = p.end();
+        // Each side is clamped at the largest amount (a $1T debt at 7% hits it too).
+        assert!(end.assets.cents() <= MAX_CENTS && end.liabilities.cents() <= MAX_CENTS, "{end:?}");
+        assert_eq!(end.net_worth, end.assets - end.liabilities);
+    }
+}
+
+#[test]
+fn an_emoji_scenario_name_is_accepted_and_shown() {
+    let mut rt = runtime_with(App::scene(demo::data(), Route::Projections), false);
+    rt.frame(0.0);
+    rt.update(|s, _| s.open_new_scenario());
+    frames(&mut rt, 3);
+    type_text(&mut rt, "🏖️ Sea 🌴");
+    press(&mut rt, Key::Enter);
+    frames(&mut rt, 2);
+    assert!(rt.state.data.scenarios.iter().any(|s| s.name == "🏖️ Sea 🌴"));
+    assert!(shows_text(&rt.accessibility_json(), "Editing 🏖️ Sea 🌴"));
+}
+
+#[test]
+fn duplicating_a_long_scenario_name_stays_within_the_limit() {
+    let mut d = Data::new_file();
+    let long = "x".repeat(crate::model::projection::MAX_SCENARIO_NAME);
+    let id = d.add_scenario(&long, None);
+    for _ in 0..3 {
+        let copy = d.duplicate_scenario(id).unwrap_or_else(|| panic!("duplicated"));
+        let name = d.scenario(copy).map(|s| s.name.clone()).unwrap_or_default();
+        assert!(name.chars().count() <= crate::model::projection::MAX_SCENARIO_NAME, "{name}");
+        assert!(!d.scenario_name_taken(&name, Some(copy)), "unique: {name}");
+    }
+}
+
+#[test]
+fn a_file_from_a_newer_version_is_kept_aside_and_the_app_says_so() {
+    let dir = TempDir::new("future");
+    std::fs::write(dir.0.join(store::FILE_NAME), br#"{"version": 99, "accounts": [], "whatever": 1}"#).ok();
+    let loaded = store::load(&dir.0);
+    let notice = loaded.notice.clone().unwrap_or_default();
+    assert!(notice.contains("newer version of Money"), "{notice}");
+    assert!(dir.files().iter().any(|f| f.starts_with("money.json.corrupt-")), "{:?}", dir.files());
+    // Starting on it shows the notice above every screen.
+    let app = App::from_loaded(loaded, Some(dir.0.clone()));
+    let mut rt = runtime_with(app, false);
+    rt.frame(0.0);
+    assert!(shows_text(&rt.accessibility_json(), "newer version of Money"));
+}
+
+#[test]
+fn a_folder_that_cant_be_written_keeps_the_edits_and_says_so() {
+    let dir = TempDir::new("blocked");
+    // The data "folder" is a file, so nothing can be written under it.
+    let blocker = dir.0.join("blocker");
+    std::fs::write(&blocker, b"x").ok();
+    let mut app = App::new(demo::data(), Some(Store::open(blocker.join("inner"))), demo::today());
+    app.route = Route::Expenses;
+    let mut rt: Runtime<App> = runtime_with(app, false);
+    rt.frame(0.0);
+    let before = rt.state.data.bills.len();
+    rt.update(|s, tx| s.open_add_bill_focused(tx));
+    frames(&mut rt, 3);
+    rt.update(|s, _| {
+        if let Some(f) = &mut s.expenses.form {
+            f.category = s.data.categories.first().map(|c| c.id);
+            f.amount.edit = rune::TextEdit::new("12.34");
+        }
+    });
+    press(&mut rt, Key::Enter);
+    frames(&mut rt, 2);
+    rt.state.flush();
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.data.bills.len(), before + 1, "the bill is kept in the app");
+    assert!(rt.state.notice.as_deref().is_some_and(|n| n.starts_with("Couldn't save")), "{:?}", rt.state.notice);
+    // The banner sits above every screen (here behind the still-open Add bill dialog).
+    press(&mut rt, Key::Escape);
+    frames(&mut rt, 2);
+    assert!(shows_text(&rt.accessibility_json(), "Couldn't save"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_read_only_data_folder_loads_but_never_loses_edits() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = TempDir::new("read-only");
+    store::write(&dir.0, &demo::data()).unwrap_or_else(|e| panic!("{e}"));
+    std::fs::set_permissions(&dir.0, std::fs::Permissions::from_mode(0o555)).ok();
+    let loaded = store::load(&dir.0);
+    assert!(loaded.notice.is_none() && loaded.writable, "a readable file loads");
+    let mut app = App::from_loaded(loaded, Some(dir.0.clone()));
+    app.edit(|d| d.add_category("Pets", false));
+    app.flush();
+    app.poll();
+    assert!(app.notice.as_deref().is_some_and(|n| n.starts_with("Couldn't save")), "{:?}", app.notice);
+    assert!(app.data.categories.iter().any(|c| c.name == "Pets"), "kept in the app");
+    // Once the folder is writable again, the next save goes through and the notice clears.
+    std::fs::set_permissions(&dir.0, std::fs::Permissions::from_mode(0o755)).ok();
+    app.edit(|d| d.add_category("Garden", false));
+    app.flush();
+    app.poll();
+    assert!(app.notice.is_none(), "{:?}", app.notice);
+    let back = store::load(&dir.0).data;
+    assert!(back.categories.iter().any(|c| c.name == "Pets") && back.categories.iter().any(|c| c.name == "Garden"));
+
+    // A file that can't be parsed in a folder that can't be written: kept untouched, nothing saved.
+    std::fs::write(dir.0.join(store::FILE_NAME), b"{ not json").ok();
+    std::fs::set_permissions(&dir.0, std::fs::Permissions::from_mode(0o555)).ok();
+    let loaded = store::load(&dir.0);
+    std::fs::set_permissions(&dir.0, std::fs::Permissions::from_mode(0o755)).ok();
+    assert!(!loaded.writable, "saving is off");
+    assert!(loaded.notice.as_deref().is_some_and(|n| n.contains("nothing will be saved")), "{:?}", loaded.notice);
+    assert_eq!(std::fs::read(dir.0.join(store::FILE_NAME)).ok().as_deref(), Some(&b"{ not json"[..]));
+}

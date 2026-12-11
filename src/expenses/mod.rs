@@ -86,6 +86,7 @@ fn demo_scene(s: &mut App) {
 pub const SCENES: &[Scene] = &[
     ("expenses", demo_scene),
     ("expenses-empty", |s| *s = App::scene(Data::new_file(), Route::Expenses)),
+    ("expenses-extreme", |s| *s = App::scene(demo::extreme(), Route::Expenses)),
     ("expenses-utilities", |s| {
         demo_scene(s);
         s.expenses.scope = Scope::Utilities;

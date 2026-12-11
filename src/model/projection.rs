@@ -453,12 +453,19 @@ impl Data {
     pub fn duplicate_scenario(&mut self, id: ScenarioId) -> Option<ScenarioId> {
         let at = self.scenarios.iter().position(|s| s.id == id)?;
         let mut copy = self.scenarios[at].clone();
-        let base = format!("{} copy", copy.name);
-        let mut name = base.clone();
-        let mut n = 2;
+        // "Name copy", "Name copy 2"…, shortening the original so the copy's name stays within
+        // MAX_SCENARIO_NAME (a name the rename dialog would accept).
+        let named = |n: u32| {
+            let suffix = if n == 1 { " copy".to_owned() } else { format!(" copy {n}") };
+            let keep = MAX_SCENARIO_NAME.saturating_sub(suffix.chars().count());
+            let stem: String = copy.name.chars().take(keep).collect();
+            format!("{}{suffix}", stem.trim_end())
+        };
+        let mut n = 1;
+        let mut name = named(n);
         while self.scenario_name_taken(&name, None) {
-            name = format!("{base} {n}");
             n += 1;
+            name = named(n);
         }
         copy.id = ScenarioId(self.new_id());
         copy.name = name;

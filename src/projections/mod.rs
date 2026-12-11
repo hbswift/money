@@ -91,6 +91,7 @@ pub struct NameForm {
 pub const SCENES: &[Scene] = &[
     ("projections", |s| *s = App::scene(demo::data(), Route::Projections)),
     ("projections-empty", |s| *s = App::scene(Data::new_file(), Route::Projections)),
+    ("projections-extreme", |s| *s = App::scene(demo::extreme(), Route::Projections)),
     ("projections-no-snapshot", |s| {
         let mut d = Data::new_file();
         d.add_account("Everyday Checking", AccountCategory::Cash);

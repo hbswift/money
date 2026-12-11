@@ -7,6 +7,7 @@ use crate::model::{AccountCategory, Balance, Data, Money, demo};
 pub const SCENES: &[Scene] = &[
     ("networth", |s| *s = App::scene(demo::data(), Route::NetWorth)),
     ("networth-empty", |s| *s = App::scene(Data::new_file(), Route::NetWorth)),
+    ("networth-extreme", |s| *s = App::scene(demo::extreme(), Route::NetWorth)),
     ("networth-no-snapshot", |s| *s = App::scene(accounts_only(), Route::NetWorth)),
     ("networth-one-snapshot", |s| *s = App::scene(one_snapshot(), Route::NetWorth)),
     ("networth-archived", |s| {

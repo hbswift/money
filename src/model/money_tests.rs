@@ -104,6 +104,8 @@ fn compact() {
     assert_eq!(c(45_000_000), "$450K");
     assert_eq!(c(125_000_000), "$1.25M");
     assert_eq!(c(-300_000_000_000), "−$3B");
+    assert_eq!(c(crate::model::MAX_CENTS), "$1000B");
+    assert_eq!(c(250_000_000_000_000), "$2.5T");
     assert_eq!(c(0), "$0");
 }
 

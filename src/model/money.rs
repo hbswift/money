@@ -209,6 +209,7 @@ impl Money {
         let sign = if self.0 < 0 { MINUS.to_string() } else { String::new() };
         let units = self.0.unsigned_abs() as f64 / 100.0;
         let (value, suffix) = match units {
+            u if u >= 1e12 => (u / 1e12, "T"),
             u if u >= 1e9 => (u / 1e9, "B"),
             u if u >= 1e6 => (u / 1e6, "M"),
             u if u >= 1e3 => (u / 1e3, "K"),

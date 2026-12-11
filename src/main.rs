@@ -18,6 +18,8 @@ mod testutil;
 mod first_run_tests;
 #[cfg(all(test, feature = "networth", feature = "expenses", feature = "projections"))] // feature-gate: remove when screens merge
 mod perf_tests;
+#[cfg(all(test, feature = "networth", feature = "expenses", feature = "projections"))] // feature-gate: remove when screens merge
+mod robustness_tests;
 mod ui;
 mod view_prefs;
 

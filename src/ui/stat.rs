@@ -113,7 +113,9 @@ impl StatCard {
             .child(text(self.label).font(k.ty.ui_medium).color(k.c.text_muted).single_line().truncate())
             .child({
                 let figure = MoneyText::new(self.amount, &self.symbol).style(FIGURE).align_start();
-                if self.cents { figure } else { figure.whole() }.build(k).shrink().truncate()
+                // Beyond ten billion the whole figure can't fit a card: $12.5B.
+                let huge = self.amount.abs() >= Money::from_cents(1_000_000_000_000);
+                if huge { figure.compact() } else if self.cents { figure } else { figure.whole() }.build(k).shrink().truncate()
             })
             .child(foot);
         match self.press {

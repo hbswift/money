@@ -264,6 +264,38 @@ fn add_assumptions(d: &mut Data, a: &Accounts) {
     }
 }
 
+
+/// A document at the edges, for robustness tests and the `*-extreme` scenes: amounts at the
+/// limit, a 60-character account name, a hundred accounts, an emoji scenario and payee, dates
+/// from year 1 to 9999.
+pub fn extreme() -> Data {
+    let mut d = Data::new_file();
+    let long = "A very long account name that goes on and on for sixty chars";
+    let mut ids = vec![d.add_account(long, C::Investment)];
+    for i in 0..99 {
+        let category = if i % 4 == 0 { C::Loan } else { C::Cash };
+        ids.push(d.add_account(&format!("Account {i:02}"), category));
+    }
+    let max = Money::from_cents(super::MAX_CENTS);
+    for (on, scale) in [(date(1, 1, 1), 1), (date(2026, 10, 1), 2), (today(), 3)] {
+        let balances = ids
+            .iter()
+            .enumerate()
+            .map(|(i, id)| Balance { account: *id, amount: if i < 3 { max } else { Money::from_cents(12_345 * scale * i as i64) } })
+            .collect();
+        d.upsert_snapshot(on, "", balances);
+    }
+    let Some(cat) = d.categories.first().map(|c| c.id) else { return d };
+    for (on, cents) in [(date(1, 1, 1), super::MAX_CENTS), (date(2026, 3, 4), super::MAX_CENTS), (date(2026, 3, 5), super::MAX_CENTS), (date(9999, 12, 31), -super::MAX_CENTS)] {
+        d.add_bill(super::expenses::BillInput { date: on, category: cat, amount: Money::from_cents(cents), payee: "🧾 Ünïcödé payee".into(), note: String::new() });
+    }
+    let sc = d.add_scenario("🏖️ Retire by the sea 🌴", Some(ScenarioPreset::Optimistic));
+    for id in &ids[..5] {
+        d.set_assumption(sc, Assumption { account: *id, annual_rate_bp: 5_000, monthly: max });
+    }
+    d
+}
+
 #[cfg(test)]
 #[path = "demo_tests.rs"]
 mod tests;
