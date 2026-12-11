@@ -173,6 +173,40 @@ fn edit_a_bill_from_the_list() {
     assert!(rt.state.expenses.form.is_none(), "editing closes on save");
     assert_eq!(rt.state.data.bill(id).map(|b| b.amount), Some(Money::from_cents(12_345)));
     assert!(shows_text(&rt.accessibility_json(), "$123.45"));
+
+    // Return on a selected row (or a double-click) opens it too.
+    select_row(&mut rt, id);
+    press(&mut rt, Key::Enter);
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.expenses.form.as_ref().and_then(|f| f.editing), Some(id));
+}
+
+#[test]
+fn thousands_of_bills_mount_only_the_visible_rows() {
+    let mut data = demo::data();
+    let water = category(&data, "Water");
+    let start = Date::new(2026, 1, 1).unwrap_or(demo::today());
+    for i in 0..20_000 {
+        data.add_bill(crate::model::expenses::BillInput {
+            date: start.add_days(i % 320),
+            category: water,
+            amount: Money::from_cents(1_000 + i),
+            payee: format!("Payee {i}"),
+            note: String::new(),
+        });
+    }
+    let mut app = App::scene(data, Route::Expenses);
+    app.expenses.year = Some(2026);
+    let mut rt = runtime(app);
+    let started = std::time::Instant::now();
+    rt.frame(0.0);
+    frames(&mut rt, 2);
+    let elapsed = started.elapsed();
+    let mounted = rt.elements().into_iter().filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with("bill-"))).count();
+    assert!(mounted > 0 && mounted < 200, "{mounted} rows mounted of 20,000+");
+    assert!(shows_text(&rt.accessibility_json(), "Bills in 2026"));
+    // A loose bound (debug build, shared machine): catches accidental quadratic work.
+    assert!(elapsed.as_secs_f64() < 20.0, "three frames took {elapsed:?}");
 }
 
 #[test]
