@@ -108,6 +108,7 @@ fn leap_day_today_compares_with_feb_28() {
 fn year_to_date_cut_off() {
     let mut f = fixture();
     let today = d(2026, 3, 15);
+    f.bill(d(2025, 1, 2), f.elec, 5); // tracking began in January
     f.bill(d(2025, 3, 15), f.elec, 100); // on the cut-off: counts
     f.bill(d(2025, 3, 16), f.elec, 1_000); // the day after: doesn't
     f.bill(d(2026, 2, 1), f.elec, 80);
@@ -115,13 +116,14 @@ fn year_to_date_cut_off() {
     let fig = f.data.figure(2026, today, Scope::All);
     assert_eq!(fig.total, usd(110));
     assert_eq!(fig.this, usd(80));
-    assert_eq!(fig.last, Some(usd(100)));
-    assert_eq!(fig.change(), Some((usd(-20), Some(-0.2))));
+    assert_eq!(fig.last, Some(usd(105)));
+    assert_eq!(fig.change().map(|c| c.0), Some(usd(-25)));
     let yoy = f.data.year_over_year(2026, today, Scope::All);
-    assert_eq!((yoy.total.this, yoy.total.last), (usd(80), usd(100)));
+    assert_eq!((yoy.total.this, yoy.total.last), (usd(80), usd(105)));
+    assert_eq!(yoy.cmp.since, None);
     // A past year compares whole years.
     let fig = f.data.figure(2025, today, Scope::All);
-    assert_eq!((fig.this, fig.last), (usd(1_100), None), "no 2024 bills: nothing to compare");
+    assert_eq!((fig.this, fig.last), (usd(1_105), None), "no 2024 bills: nothing to compare");
 }
 
 #[test]
@@ -136,6 +138,37 @@ fn monthly_average_counts_months_so_far() {
     let mut g = fixture();
     g.bill(d(2026, 1, 1), g.elec, -1);
     assert_eq!(g.data.monthly_average(2026, d(2026, 3, 1), Scope::All), (Money::from_cents(-33), 3));
+    // Tracking began in October: that year averages over October to December.
+    let mut h = fixture();
+    h.bill(d(2024, 10, 20), h.elec, 300);
+    h.bill(d(2025, 1, 2), h.elec, 1);
+    assert_eq!(h.data.monthly_average(2024, d(2026, 3, 1), Scope::All), (usd(100), 3));
+    assert_eq!(h.data.monthly_average(2025, d(2026, 3, 1), Scope::All).1, 12);
+    // Begun this month: one month.
+    assert_eq!(h.data.monthly_average(2024, d(2024, 10, 25), Scope::All), (usd(300), 1));
+}
+
+#[test]
+fn a_year_tracking_began_in_is_compared_from_then() {
+    let mut f = fixture();
+    f.bill(d(2024, 12, 12), f.elec, 100); // first bill ever
+    f.bill(d(2025, 1, 12), f.elec, 1_000);
+    f.bill(d(2025, 12, 12), f.elec, 120);
+    let cmp = f.data.comparison(2025, d(2026, 6, 1));
+    assert_eq!(cmp.since, Some(d(2024, 12, 1)));
+    assert_eq!(cmp.this, Period { from: d(2025, 12, 1), to: d(2025, 12, 31) });
+    assert_eq!(cmp.last, Period { from: d(2024, 12, 1), to: d(2024, 12, 31) });
+    let fig = f.data.figure(2025, d(2026, 6, 1), Scope::All);
+    assert_eq!(fig.total, usd(1_120), "the headline is still the whole year");
+    assert_eq!(fig.change(), Some((usd(20), Some(0.2))), "December against December");
+    // Once the year before is complete, whole years again.
+    assert_eq!(f.data.comparison(2026, d(2026, 6, 1)).since, None);
+    // Tracking began after today's date last year: nothing to trim (and nothing to compare).
+    let mut g = fixture();
+    g.bill(d(2025, 9, 1), g.elec, 10);
+    let cmp = g.data.comparison(2026, d(2026, 3, 1));
+    assert_eq!((cmp.since, cmp.last.from), (None, d(2025, 1, 1)));
+    assert_eq!(g.data.figure(2026, d(2026, 3, 1), Scope::All).last, None);
 }
 
 #[test]
@@ -146,11 +179,15 @@ fn no_previous_year_means_no_comparison() {
     assert_eq!(fig.last, None);
     assert_eq!(fig.change(), None);
     assert!(!f.data.year_over_year(2026, d(2026, 6, 1), Scope::All).has_last);
-    // Last year had bills, but only after today's date: compared with zero, no percent.
+    // Last year had bills, but only after today's date: still nothing to compare to date.
     f.bill(d(2025, 12, 1), f.elec, 10);
     let fig = f.data.figure(2026, d(2026, 6, 1), Scope::All);
-    assert_eq!(fig.last, Some(Money::ZERO));
-    assert_eq!(fig.change(), Some((usd(10), None)));
+    assert_eq!(fig.last, None);
+    assert!(!f.data.year_over_year(2026, d(2026, 6, 1), Scope::All).has_last);
+    // A bill last year before the cut-off, even a refund to zero, makes a comparison.
+    f.bill(d(2025, 1, 1), f.elec, 0);
+    let fig = f.data.figure(2026, d(2026, 6, 1), Scope::All);
+    assert_eq!(fig.change(), Some((usd(10), None)), "compared with zero: no percent");
     // In utilities-only scope, last year's groceries don't count as "having bills".
     let mut g = fixture();
     g.bill(d(2025, 5, 1), g.groceries, 10);

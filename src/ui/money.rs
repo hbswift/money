@@ -100,7 +100,8 @@ impl MoneyText {
             (_, false) => m.format(s),
         };
         let color = match self.tone {
-            _ if m.is_zero() && self.tone != Tone::Plain => k.c.text_muted,
+            // Zero as shown: a whole-unit change under half a unit reads "$0", so no colour.
+            _ if (m.is_zero() || (self.whole && m.abs().cents() < 50)) && self.tone != Tone::Plain => k.c.text_muted,
             Tone::Change { good_when_down } => {
                 if m.is_positive() != good_when_down { gain(k) } else { loss(k) }
             }

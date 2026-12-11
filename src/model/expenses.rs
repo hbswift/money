@@ -111,6 +111,10 @@ pub struct Comparison {
     /// The selected year is the current, incomplete year: both periods end on today's month
     /// and day, so a partial year isn't compared with a whole one.
     pub to_date: bool,
+    /// Bills begin partway through the year before: both periods start at the month the first
+    /// bill was logged in (see [`Data::comparison`]), so the months before it don't count as
+    /// spending nothing.
+    pub since: Option<Date>,
 }
 
 /// How `year` is compared with the year before, given `today`: to the same date for the current
@@ -123,9 +127,10 @@ pub fn comparison(year: i32, today: Date) -> Comparison {
             this: Period { from: this.from, to: today },
             last: Period { from: last.from, to: today.with_year(year - 1) },
             to_date: true,
+            since: None,
         }
     } else {
-        Comparison { year, this, last, to_date: false }
+        Comparison { year, this, last, to_date: false, since: None }
     }
 }
 
@@ -135,10 +140,10 @@ pub struct Figure {
     /// Every bill dated in the year.
     pub total: Money,
     /// Bills in [`Comparison::this`] (the same as `total` except for future-dated bills in the
-    /// current year).
+    /// current year, and months before tracking began in a year compared from then).
     pub this: Money,
-    /// Bills in [`Comparison::last`]; `None` when the previous year has no bills at all, so
-    /// there is nothing to compare with.
+    /// Bills in [`Comparison::last`]; `None` when there are none (in scope), so there is
+    /// nothing to compare with.
     pub last: Option<Money>,
 }
 
@@ -176,7 +181,7 @@ pub struct YearOverYear {
     /// Categories with a bill in either period, in category order.
     pub rows: Vec<YoyRow>,
     pub total: YoyRow,
-    /// Whether the previous year has any bill in scope.
+    /// Whether [`Comparison::last`] has any bill in scope.
     pub has_last: bool,
 }
 
@@ -266,20 +271,40 @@ impl Data {
         years
     }
 
-    /// The headline figure for `year` in `scope`, compared with the year before as
-    /// [`comparison`] says.
+    /// [`comparison`], starting both periods at the month of the first bill ever logged when
+    /// that falls inside last year's period: a year tracking began in December is compared
+    /// December to December, not as eleven empty months against a full year.
+    pub fn comparison(&self, year: i32, today: Date) -> Comparison {
+        let mut cmp = comparison(year, today);
+        if let Some(first) = self.first_bill_date()
+            && cmp.last.from < first.first_of_month()
+            && first <= cmp.last.to
+        {
+            let from = first.first_of_month();
+            cmp.last.from = from;
+            cmp.this.from = from.with_year(year);
+            cmp.since = Some(from);
+        }
+        cmp
+    }
+
+    /// The headline figure for `year` in `scope`, compared with the year before over
+    /// [`Data::comparison`]'s periods.
     pub fn figure(&self, year: i32, today: Date, scope: Scope) -> Figure {
-        let cmp = comparison(year, today);
-        let last = self.has_bills(Period::year(year - 1), scope).then(|| self.total(cmp.last, scope));
+        let cmp = self.comparison(year, today);
+        let last = self.has_bills(cmp.last, scope).then(|| self.total(cmp.last, scope));
         Figure { total: self.total(Period::year(year), scope), this: self.total(cmp.this, scope), last }
     }
 
     /// The average per month of `year` over the months of [`Comparison::this`]: every month of
-    /// a past year, January to today's month (counted whole) of the current one. Rounded to
-    /// the cent. Returns the average and the number of months.
+    /// a past year, January to today's month (counted whole) of the current one, starting at
+    /// the month of the first bill ever logged if that falls in `year` (a year tracking began
+    /// in isn't averaged over months before it). Rounded to the cent. Returns the average and
+    /// the number of months.
     pub fn monthly_average(&self, year: i32, today: Date, scope: Scope) -> (Money, u32) {
         let cmp = comparison(year, today);
-        let months = cmp.this.to.month().max(1);
+        let first = self.first_bill_date().filter(|d| d.year() == year).map_or(1, |d| d.month());
+        let months = (cmp.this.to.month() + 1).saturating_sub(first).max(1);
         let total = self.total(cmp.this, scope).cents();
         let n = i64::from(months);
         // Round half away from zero.
@@ -328,9 +353,9 @@ impl Data {
         MonthGrid { total: months.iter().sum(), months, rows }
     }
 
-    /// Per category, `year` against the year before over [`comparison`]'s periods.
+    /// Per category, `year` against the year before over [`Data::comparison`]'s periods.
     pub fn year_over_year(&self, year: i32, today: Date, scope: Scope) -> YearOverYear {
-        let cmp = comparison(year, today);
+        let cmp = self.comparison(year, today);
         let mut sums: HashMap<CategoryId, (Money, Money)> = HashMap::new();
         for b in self.bills_in(cmp.this, scope) {
             sums.entry(b.category).or_default().0 += b.amount;
@@ -350,7 +375,7 @@ impl Data {
             })
             .collect();
         let total = YoyRow { category: None, this: rows.iter().map(|r| r.this).sum(), last: rows.iter().map(|r| r.last).sum() };
-        YearOverYear { cmp, rows, total, has_last: self.has_bills(Period::year(year - 1), scope) }
+        YearOverYear { cmp, rows, total, has_last: self.has_bills(cmp.last, scope) }
     }
 
     /// Ids of the bills in `year` and `scope` (and `category`, if given), newest first; bills on

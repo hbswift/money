@@ -198,9 +198,6 @@ pub fn view(s: &App, _cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> El {
         sections.push(bills::section(s, k, layer, year));
     } else {
         sections.push(no_bills_in_year(s, k, year));
-        if d.has_bills(Period::year(year - 1), ui.scope) {
-            sections.push(summary::year_over_year(s, k, year));
-        }
     }
     page(k, "expenses", header, sections)
 }
@@ -240,13 +237,21 @@ fn toolbar(s: &App, k: &Kit, layer: &mut Vec<El>, year: i32) -> El {
 
 /// In place of the chart and tables for a year with no bills (in scope).
 fn no_bills_in_year(s: &App, k: &Kit, year: i32) -> El {
-    let (title, message) = match s.expenses.scope {
+    let scope = s.expenses.scope;
+    let (title, mut message) = match scope {
         Scope::All => (format!("No bills in {year}"), format!("Bills you log dated {year} show up here.")),
         Scope::Utilities => (
             format!("No utility bills in {year}"),
             format!("Bills in utility categories dated {year} show up here. Switch to All spending to see the rest."),
         ),
     };
+    // What last year had come to by the same date, for a sense of what's still to log.
+    let cmp = s.data.comparison(year, s.today);
+    let last = s.data.total(cmp.last, scope);
+    if cmp.to_date && s.data.has_bills(cmp.last, scope) {
+        let what = if scope == Scope::Utilities { "utility bills" } else { "bills" };
+        message = format!("{message} By {} you had logged {} of {what}.", cmp.last.to.short(), last.format(s.symbol()));
+    }
     EmptyState::new(title, message)
         .icon(&icons::EXPENSES)
         .action("expenses/year-empty-add", "Add a bill", |s: &mut App, tx: &mut Tx| s.open_add_bill_focused(tx))

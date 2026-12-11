@@ -8,8 +8,8 @@ use rune::{Align, El, col, row, text};
 use rune_kit::{Cell, Kit, Table, TableColumn};
 
 use crate::app::App;
-use crate::model::expenses::{Comparison, Figure, MonthGrid, Scope, YoyRow, comparison};
-use crate::model::{CategoryId, Data, month_short};
+use crate::model::expenses::{Comparison, Figure, MonthGrid, Period, Scope, YoyRow};
+use crate::model::{CategoryId, Data, Date, month_short};
 use crate::ui::theme::card_fill;
 use crate::ui::{DeltaBadge, MoneyBarChart, MoneyText, StatCard, percent, section};
 
@@ -22,12 +22,37 @@ pub fn category_label(d: &Data, id: CategoryId) -> String {
     }
 }
 
-/// "vs Jan 1 – Nov 20, 2025" or "vs 2025".
+/// `Jan 4` / `Dec 31`.
+fn day(d: Date) -> String {
+    format!("{} {}", d.month_short(), d.day())
+}
+
+/// What a figure is compared with: "vs 2025", "vs 2025 to Nov 20", "vs Dec 1 – 31, 2024".
 fn versus(cmp: &Comparison) -> String {
+    let last = cmp.year - 1;
+    match (cmp.since, cmp.to_date) {
+        (Some(from), _) => format!("vs {} – {}, {last}", day(from), day(cmp.last.to)),
+        (None, true) => format!("vs {last} to {}", day(cmp.last.to)),
+        (None, false) => format!("vs {last}"),
+    }
+}
+
+/// The periods both years are compared over, said in a line.
+fn compared_over(cmp: &Comparison) -> String {
+    let span = format!("{} – {}", day(cmp.this.from), day(cmp.this.to));
+    match (cmp.since, cmp.to_date) {
+        (Some(_), _) => format!("Both years {span}: the months you have bills for"),
+        (None, true) => format!("Both years {span}, as {} isn't over", cmp.year),
+        (None, false) => "Whole years".to_owned(),
+    }
+}
+
+/// Why there's no comparison: nothing in the year before (to the same date).
+fn nothing_before(cmp: &Comparison) -> String {
     if cmp.to_date {
-        format!("vs {} to {} {}", cmp.year - 1, cmp.last.to.month_short(), cmp.last.to.day())
+        format!("Nothing logged in {} by {}", cmp.year - 1, day(cmp.last.to))
     } else {
-        format!("vs {}", cmp.year - 1)
+        format!("Nothing logged in {} to compare", cmp.year - 1)
     }
 }
 
@@ -36,32 +61,34 @@ fn versus(cmp: &Comparison) -> String {
 pub fn figures(s: &App, k: &Kit, year: i32) -> El {
     let d = &s.data;
     let sym = s.symbol();
-    let cmp = comparison(year, s.today);
-    let card = |label: String, fig: Figure, key: &str| {
+    let cmp = d.comparison(year, s.today);
+    let card = |label: String, fig: Figure, scope: Scope, key: &str| {
         let mut c = StatCard::new(label, fig.total, sym);
+        // An empty year isn't a 100% saving: no comparison until something is logged.
+        let empty = !d.has_bills(Period::year(year), scope);
         c = match fig.change() {
+            _ if empty => c.caption("Nothing logged yet"),
             Some((change, ratio)) => c.delta(DeltaBadge::new(change, ratio, sym).good_when_down()).caption(versus(&cmp)),
-            None => c.caption(format!("Nothing logged in {} to compare", year - 1)),
+            None => c.caption(nothing_before(&cmp)),
         };
         c.build(k).grow(1.0).shrink().w(0.0).key(key.to_owned())
     };
     let (average, months) = d.monthly_average(year, s.today, s.expenses.scope);
     let per_month = |label: &str| {
-        let over = if months == 1 { "January so far".to_owned() } else { format!("Over {months} months") };
-        let over = if cmp.to_date || months != 12 { over } else { "Over 12 months".to_owned() };
+        let over = if months == 1 { "Over 1 month".to_owned() } else { format!("Over {months} months") };
         StatCard::new(label, average, sym).caption(over).build(k).grow(1.0).shrink().w(0.0).key("expenses/average")
     };
     let mut cards = row().key("expenses/figures").w_full().gap(16.0);
     match s.expenses.scope {
         Scope::All => {
             cards = cards
-                .child(card(format!("Spent in {year}"), d.figure(year, s.today, Scope::All), "expenses/total"))
-                .child(card("Utilities".into(), d.figure(year, s.today, Scope::Utilities), "expenses/utilities"))
+                .child(card(format!("Spent in {year}"), d.figure(year, s.today, Scope::All), Scope::All, "expenses/total"))
+                .child(card("Utilities".into(), d.figure(year, s.today, Scope::Utilities), Scope::Utilities, "expenses/utilities"))
                 .child(per_month("Average per month"));
         }
         Scope::Utilities => {
             cards = cards
-                .child(card(format!("Utilities in {year}"), d.figure(year, s.today, Scope::Utilities), "expenses/utilities"))
+                .child(card(format!("Utilities in {year}"), d.figure(year, s.today, Scope::Utilities), Scope::Utilities, "expenses/utilities"))
                 .child(per_month("Utilities per month"));
         }
     }
@@ -100,15 +127,11 @@ pub fn year_over_year(s: &App, k: &Kit, year: i32) -> El {
     let yoy = d.year_over_year(year, s.today, s.expenses.scope);
     let cmp = yoy.cmp;
     let title = format!("{year} vs {}", year - 1);
-    let note = if cmp.to_date {
-        format!("Both years Jan 1 – {} {}, as {year} isn't over", cmp.this.to.month_short(), cmp.this.to.day())
-    } else {
-        "Whole years".to_owned()
-    };
-    let trailing = text(note).font(k.ty.small).color(k.c.text_muted).single_line().shrink().truncate();
+    let trailing = text(compared_over(&cmp)).font(k.ty.small).color(k.c.text_muted).single_line().shrink().truncate();
     if !yoy.has_last {
         let what = if s.expenses.scope == Scope::Utilities { "utility bills" } else { "bills" };
-        let msg = format!("There are no {what} from {} to compare {year} with.", year - 1);
+        let when = if cmp.to_date { format!(" by {}", day(cmp.last.to)) } else { String::new() };
+        let msg = format!("There are no {what} from {}{when} to compare {year} with.", year - 1);
         let body = text(msg).font(k.ty.ui).color(k.c.text_muted).wrap();
         return section(k, "expenses/yoy", &title, None, body);
     }
@@ -176,11 +199,12 @@ pub fn year_over_year(s: &App, k: &Kit, year: i32) -> El {
         body = body.child(line(r, false));
     }
     body = body.child(line(&yoy.total, true));
-    if let Some(first) = d.first_bill_date()
-        && first > cmp.last.from
-        && first <= cmp.last.to
-    {
-        let msg = format!("Bills start on {}, so {} is incomplete.", first.short(), year - 1);
+    if let (Some(_), Some(first)) = (cmp.since, d.first_bill_date()) {
+        let msg = format!(
+            "Your bills start on {}, so both years are compared from {} on.",
+            first.short(),
+            cmp.this.from.month_long()
+        );
         body = body.child(text(msg).font(k.ty.small).color(k.c.text_muted).wrap().pt(10.0));
     }
     section(k, "expenses/yoy", &title, Some(trailing), body)

@@ -212,7 +212,6 @@ fn switch_year() {
     let tree = rt.accessibility_json();
     assert!(shows_text(&tree, "Bills in 2025"));
     assert!(shows_text(&tree, "2025 vs 2024"));
-    assert!(shows_text(&tree, "Whole years"), "a past year compares whole years");
     let total = rt.state.data.total(Period::year(2025), Scope::All);
     assert!(shows_text(&tree, &format!("Spent in 2025: {}", total.format("$"))));
     assert!(node(&tree, &format!("bill-{}", newest(&rt, 2025))).is_some());
@@ -223,6 +222,12 @@ fn switch_year() {
     let tree = rt.accessibility_json();
     assert_eq!(rt.state.data.figure(2024, demo::today(), Scope::All).last, None);
     assert!(shows_text(&tree, "no bills from 2023 to compare 2024 with"));
+    // 2025 against 2024, whose bills start in December: December against December.
+    rt.update(|s, _| s.set_expense_year(2025));
+    frames(&mut rt, 2);
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "Both years Dec 1 – Dec 31"));
+    assert!(shows_text(&tree, "compared from December on"));
 }
 
 #[test]
@@ -335,6 +340,8 @@ fn empty_and_thin_states() {
     rt.frame(0.0);
     let tree = rt.accessibility_json();
     assert!(shows_text(&tree, "No bills in 2027"));
-    assert!(node(&tree, "expenses/yoy").is_some());
-    assert!(shows_text(&tree, "Jan 1 – Jan 4"));
+    let last = rt.state.data.total(Period { from: Date::new(2026, 1, 1).unwrap_or(demo::today()), to: Date::new(2026, 1, 4).unwrap_or(demo::today()) }, Scope::All);
+    assert!(shows_text(&tree, &format!("By Jan 4, 2026 you had logged {}", last.format("$"))));
+    assert!(node(&tree, "expenses/total").is_some());
+    assert!(!shows_text(&tree, "100%"), "an empty year isn't shown as a saving");
 }
