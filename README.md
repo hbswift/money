@@ -13,15 +13,18 @@ container.
 rune dev
 ```
 
-Edit `src/view.rs` to see live updates. Struct/state or signature changes automatically trigger a rebuild and relaunch.
+Edits to view function bodies in the screens, `src/ui/` and `src/shell.rs` patch live (see `rune.toml`). Struct/state or signature changes automatically trigger a rebuild and relaunch.
 
 ## Verify
 
 ```sh
 rune check
 cargo test
-cargo run -- --snap preview.png --scene on
+cargo run -- --snap preview.png --scene networth --theme dark
 ```
+
+`scripts/snaps.sh` renders every scene in light and dark into `target/snaps/` (run it from this
+host; it calls `./dev` itself). AGENTS.md lists the scenes and the per-feature build commands.
 
 ## Rune pin
 
