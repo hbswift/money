@@ -9,12 +9,15 @@ BUNDLE_ID="local.money.app"
 EXE="money"
 MIN_MACOS="13.0"
 VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+# The build number counts commits, so two builds of the same version can still be told apart
+# (About Money shows "Version <version> (<build>)").
+BUILD="$(git rev-list --count HEAD 2>/dev/null || echo 0)"
 
 TARGET_DIR="${CARGO_TARGET_DIR:-target}"
 DIST="dist"
 STAGE="$DIST/stage"
 APP="$STAGE/$APP_NAME.app"
-BASENAME="Money-$VERSION-universal"
+BASENAME="Money-$VERSION-$BUILD-universal"
 
 MACOSX_DEPLOYMENT_TARGET="$MIN_MACOS" \
   cargo zigbuild --locked --release --target universal2-apple-darwin
@@ -32,7 +35,7 @@ rm -rf "$DIST/icon"
 SDK_VERSION="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["Version"])' "$SDKROOT/SDKSettings.json")"
 python3 -I packaging/set-sdk-version.py "$APP/Contents/MacOS/$EXE" "$SDK_VERSION"
 
-APP_NAME="$APP_NAME" BUNDLE_ID="$BUNDLE_ID" EXE="$EXE" VERSION="$VERSION" MIN_MACOS="$MIN_MACOS" \
+APP_NAME="$APP_NAME" BUNDLE_ID="$BUNDLE_ID" EXE="$EXE" VERSION="$VERSION" BUILD="$BUILD" MIN_MACOS="$MIN_MACOS" \
 python3 - "$APP/Contents/Info.plist" <<'PY'
 import os, plistlib, sys
 e = os.environ
@@ -41,7 +44,7 @@ with open(sys.argv[1], "wb") as f:
         CFBundleName=e["APP_NAME"], CFBundleDisplayName=e["APP_NAME"],
         CFBundleIdentifier=e["BUNDLE_ID"], CFBundleExecutable=e["EXE"],
         CFBundlePackageType="APPL", CFBundleInfoDictionaryVersion="6.0",
-        CFBundleShortVersionString=e["VERSION"], CFBundleVersion=e["VERSION"],
+        CFBundleShortVersionString=e["VERSION"], CFBundleVersion=e["BUILD"],
         LSMinimumSystemVersion=e["MIN_MACOS"], NSHighResolutionCapable=True,
         CFBundleIconFile="Money.icns", LSApplicationCategoryType="public.app-category.finance",
     ), f)
@@ -55,7 +58,7 @@ rcodesign sign "$APP"
 
 # HFS+ volume with a drag-to-Applications link, then compressed into a UDIF .dmg.
 ln -s /Applications "$STAGE/Applications"
-xorrisofs -quiet -V "$APP_NAME" -D -R -hfsplus -no-pad -o "$DIST/raw.img" "$STAGE"
+xorrisofs -quiet -V "$APP_NAME $VERSION" -D -R -hfsplus -no-pad -o "$DIST/raw.img" "$STAGE"
 dmg dmg "$DIST/raw.img" "$DIST/$BASENAME.dmg" >/dev/null
 rm "$DIST/raw.img"
 

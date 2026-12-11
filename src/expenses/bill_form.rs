@@ -1,8 +1,8 @@
 //! The bill dialog (add and edit) and the delete confirmation.
 //!
-//! Adding is built for a run of bills without the mouse: the dialog opens on the category,
-//! Enter saves, and after saving it stays open with the date and category kept, the rest
-//! cleared and focus back on the category, until Esc (or Done).
+//! The dialog opens on the category. "Add bill" (or Enter) saves the bill and closes. For a run
+//! of bills, "Add another" saves and keeps the dialog open with the date and category kept, the
+//! rest cleared and focus back on the category, until Esc (or Done).
 
 use rune::{El, Tx};
 use rune_kit::{Field, Kit, Select, SelectAppearance, SelectOption, SelectState};
@@ -119,8 +119,13 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .field(amount)
         .field(payee)
         .field(note)
-        .submit(if editing { "Save" } else { "Add bill" }, |s: &mut App, tx: &mut Tx| s.submit_bill_form_tx(tx))
+        .submit(if editing { "Save" } else { "Add bill" }, |s: &mut App, _: &mut Tx| {
+            s.submit_bill_form();
+        })
         .on_cancel(|s: &mut App, _: &mut Tx| s.cancel_bill_form());
+    if !editing {
+        dialog = dialog.secondary("Add another", |s: &mut App, tx: &mut Tx| s.submit_bill_form_and_stay_tx(tx));
+    }
     if let Some(last) = f.added.last().and_then(|id| d.bill(*id)) {
         let n = f.added.len();
         let what = format!("{} · {} · {}", category_label(d, last.category), last.amount.format(s.symbol()), last.date.short());

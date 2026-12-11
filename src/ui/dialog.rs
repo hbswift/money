@@ -45,7 +45,8 @@ fn closes<S: 'static>(d: Dialog, h: &Option<Handler<S>>) -> Dialog {
 ///     .build(k, layer);
 /// ```
 ///
-/// Keys: the dialog is `key`, its buttons `{key}/submit` and `{key}/cancel`.
+/// Keys: the dialog is `key`, its buttons `{key}/submit` and `{key}/cancel` (and
+/// `{key}/secondary` when there is one).
 pub struct FormDialog<S> {
     key: String,
     title: String,
@@ -57,6 +58,7 @@ pub struct FormDialog<S> {
     cancel_label: String,
     submit: Option<Handler<S>>,
     cancel: Option<Handler<S>>,
+    secondary: Option<(String, Handler<S>)>,
     width: f32,
 }
 
@@ -73,6 +75,7 @@ impl<S: 'static> FormDialog<S> {
             cancel_label: "Cancel".into(),
             submit: None,
             cancel: None,
+            secondary: None,
             width: 420.0,
         }
     }
@@ -119,6 +122,13 @@ impl<S: 'static> FormDialog<S> {
         self
     }
 
+    /// A second action beside the primary one, such as "Add another" (save and keep the form
+    /// open). Enter still runs the primary button.
+    pub fn secondary(mut self, label: impl Into<String>, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
+        self.secondary = Some((label.into(), Rc::new(f)));
+        self
+    }
+
     /// Cancel, Esc and the scrim: close without saving.
     pub fn on_cancel(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
         self.cancel = Some(Rc::new(f));
@@ -129,10 +139,12 @@ impl<S: 'static> FormDialog<S> {
     pub fn build(self, k: &Kit, layer: &mut Vec<El>) {
         let submit = press(Button::new(self.submit_label).variant(ButtonVariant::Contrast), &self.submit).build(k);
         let cancel = press(Button::new(self.cancel_label).variant(ButtonVariant::Ghost), &self.cancel).build(k);
-        let footer = row()
-            .gap(8.0)
-            .child(cancel.key(format!("{}/cancel", self.key)))
-            .child(submit.default_button().key(format!("{}/submit", self.key)));
+        let mut footer = row().gap(8.0).child(cancel.key(format!("{}/cancel", self.key)));
+        if let Some((label, handler)) = self.secondary {
+            let second = press(Button::new(label).variant(ButtonVariant::Neutral), &Some(handler)).build(k);
+            footer = footer.child(second.key(format!("{}/secondary", self.key)));
+        }
+        let footer = footer.child(submit.default_button().key(format!("{}/submit", self.key)));
         let mut body = col().w_full().gap(14.0).children(self.fields);
         if let Some(e) = self.error {
             body = body.child(text(e).font(k.ty.ui).color(k.c.danger.fg).wrap().role("alert"));

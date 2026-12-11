@@ -136,14 +136,16 @@ fn a_new_users_first_month_survives_quitting_and_shows_on_every_screen() {
     type_text(&mut rt, "42.50");
     press(&mut rt, Key::Tab);
     type_text(&mut rt, "Vet");
-    press(&mut rt, Key::Enter);
+    // "Add another" saves and keeps the dialog open for the next bill.
+    rt.click("expenses/bill/secondary");
     frames(&mut rt, 2);
+    assert_eq!(rt.state.data.bills.len(), 1);
+    assert_eq!(focused_key(&rt).as_deref(), Some("expenses/bill/category-trigger"));
     choose(&mut rt, "el");
     press(&mut rt, Key::Tab);
     type_text(&mut rt, "96.41");
+    // Enter is "Add bill": it saves and closes.
     press(&mut rt, Key::Enter);
-    frames(&mut rt, 2);
-    press(&mut rt, Key::Escape);
     frames(&mut rt, 2);
     assert!(rt.state.expenses.form.is_none());
     assert_eq!(rt.state.data.bills.len(), 2);

@@ -77,7 +77,10 @@ fn two_bills_in_a_row_by_keyboard_alone() {
     type_text(&mut rt, "54.20");
     press(&mut rt, Key::Tab);
     type_text(&mut rt, "Municipal Water");
-    press(&mut rt, Key::Enter);
+    // "Add another" (Tab to it, Space) saves and keeps the dialog open.
+    rt.update(|_, tx| tx.focus("expenses/bill/secondary", true));
+    frames(&mut rt, 1);
+    space(&mut rt);
     frames(&mut rt, 2);
 
     // Saved, and the dialog is ready for the next one: date and category kept, the rest
@@ -100,14 +103,9 @@ fn two_bills_in_a_row_by_keyboard_alone() {
     type_text(&mut rt, "96.41");
     press(&mut rt, Key::Enter);
     frames(&mut rt, 2);
+    // Enter is "Add bill": it saves and closes. Both are on screen and saved.
     assert_eq!(rt.state.data.bills.len(), before + 2);
-    assert_eq!(rt.state.expenses.form.as_ref().map(|f| f.added.len()), Some(2));
-    assert!(shows_text(&rt.accessibility_json(), "2 bills added"));
-
-    // Esc closes; both are on screen and saved.
-    press(&mut rt, Key::Escape);
-    frames(&mut rt, 2);
-    assert!(rt.state.expenses.form.is_none());
+    assert!(rt.state.expenses.form.is_none(), "Enter adds the bill and closes the dialog");
     let added: Vec<_> = rt.state.data.bills[before..].to_vec();
     assert_eq!(added[0].category, water);
     assert_eq!((added[0].amount, added[0].payee.as_str()), (Money::from_cents(5_420), "Municipal Water"));

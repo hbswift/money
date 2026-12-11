@@ -57,10 +57,19 @@ impl App {
         self.expenses.form = None;
     }
 
-    /// Validates the form; if it's good, saves the bill. Adding keeps the dialog open for the
-    /// next bill (date and category kept); editing closes it. Returns the bill's id, or `None`
-    /// with the errors shown.
+    /// Validates the form; if it's good, saves the bill and closes the dialog. Returns the
+    /// bill's id, or `None` with the errors shown.
     pub fn submit_bill_form(&mut self) -> Option<BillId> {
+        self.save_bill_form(false)
+    }
+
+    /// "Add another": saves the bill and keeps the dialog open for the next one, with the date
+    /// and category kept. Only adding offers it; an edit always closes.
+    pub fn submit_bill_form_and_stay(&mut self) -> Option<BillId> {
+        self.save_bill_form(true)
+    }
+
+    fn save_bill_form(&mut self, stay: bool) -> Option<BillId> {
         let symbol = self.symbol().to_owned();
         let known: Vec<CategoryId> = self.data.categories.iter().map(|c| c.id).collect();
         let f = self.expenses.form.as_mut()?;
@@ -84,18 +93,21 @@ impl App {
             }
             None => {
                 let id = self.edit(|d| d.add_bill(input));
-                if let Some(f) = &mut self.expenses.form {
-                    f.added.push(id);
-                    f.next();
+                match &mut self.expenses.form {
+                    Some(f) if stay => {
+                        f.added.push(id);
+                        f.next();
+                    }
+                    _ => self.expenses.form = None,
                 }
                 Some(id)
             }
         }
     }
 
-    /// [`App::submit_bill_form`], then focus back on the first field for the next bill.
-    pub fn submit_bill_form_tx(&mut self, tx: &mut Tx) {
-        if self.submit_bill_form().is_some() && self.expenses.form.is_some() {
+    /// [`App::submit_bill_form_and_stay`], then focus back on the first field for the next bill.
+    pub fn submit_bill_form_and_stay_tx(&mut self, tx: &mut Tx) {
+        if self.submit_bill_form_and_stay().is_some() && self.expenses.form.is_some() {
             tx.focus(FIRST_FIELD, true);
         }
     }

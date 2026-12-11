@@ -148,7 +148,6 @@ fn about(_: &mut App, _: &mut Tx) {
     let panel = AboutPanel::new()
         .name("Money")
         .version(env!("CARGO_PKG_VERSION"))
-        .build("")
         .credits("Net worth, expenses and projections, kept in one file on this Mac.");
     panel.show().ok();
 }

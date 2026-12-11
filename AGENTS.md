@@ -295,7 +295,7 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 | `networth-history`, `networth-history-breakdown`, `networth-history-one`, `networth-delete-snapshot` | History: selected snapshot, chart with assets and liabilities, one snapshot, delete confirm |
 | `expenses`, `expenses-empty`, `expenses-extreme` | Expenses with demo data / no bills / extreme amounts and dates |
 | `expenses-utilities`, `expenses-2025`, `expenses-2024`, `expenses-new-year` | utilities only; a past year; the partial first year; January before any bill |
-| `expenses-add`, `expenses-add-next`, `expenses-add-invalid`, `expenses-edit`, `expenses-delete` | the bill dialog: new, after one bill (stays open), errors, editing; delete confirm |
+| `expenses-add`, `expenses-add-next`, `expenses-add-invalid`, `expenses-edit`, `expenses-delete` | the bill dialog: new, after "Add another" (stays open), errors, editing; delete confirm |
 | `expenses-categories`, `expenses-category-edit` | the categories dialog; its add form |
 | `projections`, `projections-empty`, `projections-extreme`, `projections-no-snapshot` | Projections with demo data / no accounts / extreme / no balances yet |
 | `projections-single`, `projections-editing`, `projections-invalid` | one scenario; assumptions being typed; inline errors |
@@ -354,7 +354,7 @@ all.
 | The top of a screen | `PageHeader::new(title).subtitle(..).action(button)`, inside `page(k, key, header, sections)` |
 | A titled block | `section(k, key, title, trailing, body)`: a card with a heading |
 | Nothing to show yet | `EmptyState::new(title, message).icon(..).action(key, label, handler)` |
-| A form | `FormDialog::new(key, title).open(..).field(..).submit(label, handler).on_cancel(handler).build(k, layer)` — Enter submits, Esc/scrim cancel, Tab follows field order, first field focused on open; buttons keyed `{key}/submit`, `{key}/cancel`; `.description(..)`, `.error(..)`, `.width(..)`, `.cancel_label("Done")` once a form that stays open has saved something |
+| A form | `FormDialog::new(key, title).open(..).field(..).submit(label, handler).on_cancel(handler).build(k, layer)` — Enter submits, Esc/scrim cancel, Tab follows field order, first field focused on open; buttons keyed `{key}/submit`, `{key}/cancel`; `.description(..)`, `.error(..)`, `.width(..)`, `.secondary("Add another", handler)` for a second action that keeps the form open, `.cancel_label("Done")` once such a form has saved something |
 | Typing an amount | `AmountDraft` in your `Ui`; `AmountField::new(&draft, sym).label(..).help(..).key(..).build(k, lens)`; on submit `draft.validate(sym, allow_negative) -> Option<Money>`. `.select_all_on_focus()` (Tab or autofocus selects a prefilled value), `.autofocus()` (focused when its dialog opens), `.bare()` (just the input, for lists that lay out their own labels; show `draft.error` yourself), `.placeholder(..)` |
 | Typing text | `TextDraft` in your `Ui`; `LabeledInput::new(&draft, label).key(..).build(k, lens)`; on submit `draft.require(message)` |
 | Picking a date | `DateDraft::new(app.today)` in your `Ui`; `DateInput::new(&draft).label(..).build(k, layer, lens)`; `draft.validate() -> Option<Date>` (kit `DateField`, YYYY-MM-DD with a calendar) |
@@ -492,6 +492,9 @@ purpose):
   warning before saving).
 - Expenses: when the previous year is only partly tracked, year-over-year comparisons and
   averages start from the month tracking began, in both years, and say so.
+- Add bill (the owner's call, after using it): "Add bill" or Enter saves the bill and closes
+  the dialog. "Add another" saves and keeps it open, with the date and category kept, for a
+  run of bills.
 - Projections: a new scenario starts from the Expected defaults (`Scenario::preset =
   Expected`); a duplicate keeps its original's; names are at most 40 characters. An archived
   account that still has a balance in the latest snapshot is held flat (0%, nothing monthly)

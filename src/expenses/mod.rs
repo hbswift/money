@@ -118,7 +118,7 @@ pub const SCENES: &[Scene] = &[
             f.amount.edit = rune::TextEdit::new("54.20");
             f.payee.edit = rune::TextEdit::new("Municipal Water");
         }
-        s.submit_bill_form();
+        s.submit_bill_form_and_stay();
     }),
     ("expenses-add-invalid", |s| {
         demo_scene(s);
