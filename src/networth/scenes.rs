@@ -1,0 +1,133 @@
+//! Headless scenes for this screen (`--scene <name>`): every distinct state.
+
+use super::Tab;
+use crate::app::{App, Route, Scene};
+use crate::model::{AccountCategory, Balance, Data, Money, demo};
+
+pub const SCENES: &[Scene] = &[
+    ("networth", |s| *s = App::scene(demo::data(), Route::NetWorth)),
+    ("networth-empty", |s| *s = App::scene(Data::new_file(), Route::NetWorth)),
+    ("networth-no-snapshot", |s| *s = App::scene(accounts_only(), Route::NetWorth)),
+    ("networth-one-snapshot", |s| *s = App::scene(one_snapshot(), Route::NetWorth)),
+    ("networth-archived", |s| {
+        *s = App::scene(demo::data(), Route::NetWorth);
+        s.networth.show_archived = true;
+    }),
+    ("networth-add", |s| {
+        *s = App::scene(demo::data(), Route::NetWorth);
+        s.open_add_account();
+    }),
+    ("networth-add-invalid", |s| {
+        *s = App::scene(demo::data(), Route::NetWorth);
+        s.open_add_account();
+        if let Some(add) = &mut s.networth.add {
+            add.balance.edit = rune::TextEdit::new("12,34.567");
+        }
+        s.submit_add_account();
+    }),
+    ("networth-edit", |s| {
+        *s = App::scene(demo::data(), Route::NetWorth);
+        if let Some(id) = s.data.accounts.first().map(|a| a.id) {
+            s.open_edit_account(id);
+        }
+    }),
+    ("networth-update", |s| {
+        *s = App::scene(demo::data(), Route::NetWorth);
+        s.open_update_balances(None);
+    }),
+    ("networth-update-replace", |s| {
+        *s = App::scene(demo::data(), Route::NetWorth);
+        s.open_update_balances(None);
+        if let (Some(f), Some(last)) = (&mut s.networth.update, s.data.latest_snapshot()) {
+            f.date = crate::ui::DateDraft::new(last.date);
+        }
+    }),
+    ("networth-update-invalid", |s| {
+        *s = App::scene(demo::data(), Route::NetWorth);
+        s.open_update_balances(None);
+        if let Some(f) = &mut s.networth.update {
+            if let Some(l) = f.lines.get_mut(1) {
+                l.amount.edit = rune::TextEdit::new("4,50.1");
+            }
+            if let Some(l) = f.lines.get_mut(3) {
+                l.amount.edit = rune::TextEdit::new("lots");
+            }
+        }
+        s.submit_update_balances();
+    }),
+    ("networth-update-long", |s| {
+        *s = App::scene(many_accounts(), Route::NetWorth);
+        s.open_update_balances(None);
+    }),
+    ("networth-compare", |s| {
+        *s = App::scene(demo::data(), Route::NetWorth);
+        s.networth.tab = Tab::Compare;
+    }),
+    ("networth-compare-year", |s| {
+        // November 2026 against a year before, across the closed credit union account.
+        *s = App::scene(demo::data(), Route::NetWorth);
+        s.networth.tab = Tab::Compare;
+        s.networth.compare.from = s.data.snapshots.first().map(|x| x.id);
+    }),
+    ("networth-compare-one", |s| {
+        *s = App::scene(one_snapshot(), Route::NetWorth);
+        s.networth.tab = Tab::Compare;
+    }),
+    ("networth-history", |s| {
+        *s = App::scene(demo::data(), Route::NetWorth);
+        s.networth.tab = Tab::History;
+        if let Some(last) = s.data.latest_snapshot() {
+            s.networth.snapshots.select(last.id.to_string());
+        }
+    }),
+    ("networth-history-breakdown", |s| {
+        *s = App::scene(demo::data(), Route::NetWorth);
+        s.networth.tab = Tab::History;
+        s.networth.breakdown = true;
+        s.networth.hover = Some(12);
+    }),
+    ("networth-history-one", |s| {
+        *s = App::scene(one_snapshot(), Route::NetWorth);
+        s.networth.tab = Tab::History;
+    }),
+    ("networth-delete-snapshot", |s| {
+        *s = App::scene(demo::data(), Route::NetWorth);
+        s.networth.tab = Tab::History;
+        s.networth.delete_snapshot = s.data.latest_snapshot().map(|x| x.id);
+    }),
+];
+
+/// Accounts, no balances yet.
+pub fn accounts_only() -> Data {
+    let mut d = Data::new_file();
+    d.add_account("Everyday Checking", AccountCategory::Cash);
+    d.add_account("Brokerage", AccountCategory::Investment);
+    d.add_account("Visa Signature", AccountCategory::CreditCard);
+    d
+}
+
+/// [`accounts_only`] with one snapshot.
+pub fn one_snapshot() -> Data {
+    let mut d = accounts_only();
+    let b: Vec<Balance> =
+        d.accounts.iter().zip([421_055, 6_180_000, 124_510]).map(|(a, c)| Balance { account: a.id, amount: Money::from_cents(c) }).collect();
+    d.upsert_snapshot(demo::today(), "Started tracking", b);
+    d
+}
+
+/// The demo plus enough accounts that the balances form has to scroll (18 active).
+pub fn many_accounts() -> Data {
+    let mut d = demo::data();
+    for (name, category) in [
+        ("Emergency Fund", AccountCategory::Cash),
+        ("HSA", AccountCategory::Retirement),
+        ("529 Plan", AccountCategory::Investment),
+        ("Crypto", AccountCategory::OtherAsset),
+        ("Boat", AccountCategory::Vehicle),
+        ("Store Card", AccountCategory::CreditCard),
+        ("Personal Loan", AccountCategory::Loan),
+    ] {
+        d.add_account(name, category);
+    }
+    d
+}

@@ -1,0 +1,99 @@
+//! "Edit account": rename, change category, archive or restore, delete (only without history),
+//! and the "Delete account?" confirmation.
+
+use rune::{El, Tx, col, row, text};
+use rune_kit::{Button, ButtonVariant, ControlSize, Field, Kit, Select, SelectAppearance, SelectState};
+
+use super::add_account::category_options;
+use crate::app::App;
+use crate::model::{AccountCategory, AccountId};
+use crate::ui::{ConfirmDialog, FormDialog, LabeledInput, TextDraft};
+
+/// The form's state while the dialog is open.
+#[derive(Clone, Debug)]
+pub struct EditAccount {
+    pub id: AccountId,
+    pub name: TextDraft,
+    pub category: AccountCategory,
+    pub category_menu: SelectState,
+}
+
+impl Default for EditAccount {
+    fn default() -> EditAccount {
+        EditAccount { id: AccountId::default(), name: TextDraft::default(), category: AccountCategory::Cash, category_menu: SelectState::default() }
+    }
+}
+
+fn form(s: &mut App) -> &mut EditAccount {
+    s.networth.edit.get_or_insert_with(EditAccount::default)
+}
+
+/// Mounts "Edit account" and "Delete account?" in `layer` while they're open.
+pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
+    if let Some(f) = &s.networth.edit
+        && let Some(account) = s.data.account(f.id)
+    {
+        let name = LabeledInput::new(&f.name, "Name").key("networth/edit/name").build(k, |s: &mut App| &mut form(s).name);
+        let category = Select::grouped("networth/edit/category", &category_options())
+            .appearance(SelectAppearance::Field)
+            .fill()
+            .label("Category")
+            .current(Some(f.category.label()))
+            .open_state(&f.category_menu, |s: &mut App| &mut form(s).category_menu)
+            .on_choose(|s: &mut App, label: &str, _: &mut Tx| {
+                if let Some(c) = AccountCategory::ALL.into_iter().find(|c| c.label() == label) {
+                    form(s).category = c;
+                }
+            })
+            .build(k, layer)
+            .key("networth/edit/category-trigger");
+        let category = Field::new().label("Category").control(category).build(k);
+        let has_history = s.data.account_has_history(f.id);
+        let (message, button) = if account.archived {
+            (
+                "Archived: left out of Update balances. Its history stays in past snapshots.",
+                Button::new("Restore account").on_press(|s: &mut App, _: &mut Tx| s.set_account_archived(false)),
+            )
+        } else if has_history {
+            (
+                "Archive an account you've closed: it leaves Update balances, and past snapshots keep its balances.",
+                Button::new("Archive account").on_press(|s: &mut App, _: &mut Tx| s.set_account_archived(true)),
+            )
+        } else {
+            (
+                "No balances have been recorded for this account, so it can be deleted.",
+                Button::new("Delete account").variant(ButtonVariant::Danger).on_press(|s: &mut App, _: &mut Tx| s.ask_delete_account()),
+            )
+        };
+        let manage = col()
+            .w_full()
+            .gap(8.0)
+            .pt(14.0)
+            .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak)
+            .child(text(message).font(k.ty.small).color(k.c.text_muted).wrap())
+            .child(row().child(button.control_size(ControlSize::Regular).build(k).key("networth/edit/manage")));
+        FormDialog::new("networth/edit", "Edit account")
+            .open(true)
+            .field(name)
+            .field(category)
+            .field(manage)
+            .submit("Save", |s: &mut App, _: &mut Tx| {
+                s.submit_edit_account();
+            })
+            .on_cancel(|s: &mut App, _: &mut Tx| s.networth.edit = None)
+            .build(k, layer);
+    }
+    if let Some(id) = s.networth.delete_account
+        && let Some(a) = s.data.account(id)
+    {
+        ConfirmDialog::new(
+            "networth/delete-account",
+            format!("Delete “{}”?", a.name),
+            "It has no recorded balances, so nothing else changes. This can't be undone.",
+        )
+        .open(true)
+        .confirm("Delete account", |s: &mut App, _: &mut Tx| s.confirm_delete_account())
+        .on_cancel(|s: &mut App, _: &mut Tx| s.networth.delete_account = None)
+        .build(k, layer);
+    }
+}

@@ -29,7 +29,7 @@ impl Default for AddAccount {
 }
 
 /// `(group, label)` for the category picker; the label is also the chosen value.
-fn category_options() -> Vec<(&'static str, &'static str)> {
+pub(super) fn category_options() -> Vec<(&'static str, &'static str)> {
     AccountCategory::ALL
         .iter()
         .map(|c| (if c.kind() == crate::model::AccountKind::Asset { "Assets" } else { "Liabilities" }, c.label()))

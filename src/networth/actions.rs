@@ -1,9 +1,10 @@
 //! Net worth's changes to the app: `impl App` methods the view's handlers call. Every change
 //! to saved data goes through `self.edit(..)`.
 
-use super::AddAccount;
+use super::{AddAccount, EditAccount, UpdateBalances};
 use crate::app::App;
-use crate::model::AccountId;
+use crate::model::{AccountId, Balance, SnapshotId};
+use crate::ui::TextDraft;
 
 impl App {
     /// Opens the "Add account" dialog with an empty form.
@@ -20,11 +21,11 @@ impl App {
     /// account's id.
     pub fn submit_add_account(&mut self) -> Option<AccountId> {
         let symbol = self.symbol().to_owned();
-        let taken: Vec<String> = self.data.active_accounts().map(|a| a.name.to_lowercase()).collect();
+        let data = &self.data;
         let form = self.networth.add.as_mut()?;
         let name = form.name.require("Enter a name for the account.");
         if let Some(n) = &name
-            && taken.contains(&n.to_lowercase())
+            && data.name_taken(n, None)
         {
             form.name.error = Some(format!("You already have an account named “{n}”."));
         }
@@ -49,5 +50,109 @@ impl App {
         });
         self.networth.add = None;
         Some(id)
+    }
+
+    /// Opens "Edit account" for `id`.
+    pub fn open_edit_account(&mut self, id: AccountId) {
+        let Some(a) = self.data.account(id) else { return };
+        self.networth.edit = Some(EditAccount { id, name: TextDraft::new(&a.name), category: a.category, ..EditAccount::default() });
+    }
+
+    /// Saves the name and category if they're valid, and closes the dialog. Returns whether it
+    /// saved.
+    pub fn submit_edit_account(&mut self) -> bool {
+        let data = &self.data;
+        let Some(form) = self.networth.edit.as_mut() else { return false };
+        let Some(name) = form.name.require("Enter a name for the account.") else { return false };
+        let archived = data.account(form.id).is_some_and(|a| a.archived);
+        if !archived && data.name_taken(&name, Some(form.id)) {
+            form.name.error = Some(format!("You already have an account named “{name}”."));
+            return false;
+        }
+        let (id, category) = (form.id, form.category);
+        let unchanged = data.account(id).is_some_and(|a| a.name == name && a.category == category);
+        if !unchanged {
+            self.edit(|d| d.update_account(id, &name, category));
+        }
+        self.networth.edit = None;
+        true
+    }
+
+    /// Archives or restores the account in the "Edit account" dialog, and closes it.
+    pub fn set_account_archived(&mut self, archived: bool) {
+        let Some(id) = self.networth.edit.as_ref().map(|f| f.id) else { return };
+        if !archived {
+            // Restoring next to an active account of the same name would make two; say so.
+            let name = self.data.account(id).map(|a| a.name.clone()).unwrap_or_default();
+            if self.data.name_taken(&name, Some(id)) {
+                if let Some(f) = self.networth.edit.as_mut() {
+                    f.name.error = Some(format!("Rename it first: you already have an account named “{name}”."));
+                }
+                return;
+            }
+        }
+        self.edit(|d| d.set_archived(id, archived));
+        self.networth.edit = None;
+    }
+
+    /// Asks to delete the account in the "Edit account" dialog (only offered without history).
+    pub fn ask_delete_account(&mut self) {
+        self.networth.delete_account = self.networth.edit.take().map(|f| f.id);
+    }
+
+    /// Deletes the account awaiting confirmation. One with history is archived instead.
+    pub fn confirm_delete_account(&mut self) {
+        if let Some(id) = self.networth.delete_account.take() {
+            self.edit(|d| d.delete_account(id));
+        }
+    }
+
+    /// Opens the balances form: a new snapshot (today, latest balances) or `editing` one.
+    pub fn open_update_balances(&mut self, editing: Option<SnapshotId>) {
+        self.networth.update = Some(UpdateBalances::new(&self.data, editing, self.today));
+    }
+
+    /// Validates the balances form; if it's good, saves the snapshot (replacing one on the same
+    /// date), shows it and closes the form. Returns the snapshot's id.
+    pub fn submit_update_balances(&mut self) -> Option<SnapshotId> {
+        let symbol = self.symbol().to_owned();
+        let form = self.networth.update.as_mut()?;
+        let date = form.date.validate();
+        let mut balances = Vec::new();
+        let mut ok = true;
+        for line in &mut form.lines {
+            if line.amount.edit.text.trim().is_empty() {
+                line.amount.error = None;
+                continue;
+            }
+            match line.amount.validate(&symbol, true) {
+                Some(amount) => balances.push(Balance { account: line.account, amount }),
+                None => ok = false,
+            }
+        }
+        form.error = None;
+        if ok && balances.is_empty() {
+            form.error = Some("Enter at least one balance.".into());
+            ok = false;
+        }
+        let date = date?;
+        if !ok {
+            return None;
+        }
+        let (editing, note) = (form.editing, form.note.value().to_owned());
+        let id = self.edit(|d| d.save_snapshot(editing, date, &note, balances));
+        self.networth.update = None;
+        // Show what changed: Compare and the cards default to the latest two again.
+        self.networth.compare.from = None;
+        self.networth.compare.to = None;
+        Some(id)
+    }
+
+    /// Deletes the snapshot awaiting confirmation.
+    pub fn confirm_delete_snapshot(&mut self) {
+        if let Some(id) = self.networth.delete_snapshot.take() {
+            self.edit(|d| d.delete_snapshot(id));
+            self.networth.snapshots.clear_selection();
+        }
     }
 }
