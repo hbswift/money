@@ -30,6 +30,10 @@ pub fn series_color(k: &Kit, i: usize) -> Color {
 
 /// A value range around `values` rounded out to round steps, with a little headroom: the
 /// axis for a line chart of amounts. `(0, 1)` for no values.
+///
+/// The headroom never crosses zero: values that are all zero or above get an axis starting at
+/// zero at the lowest, and values all zero or below one ending at zero at the highest, so a
+/// series of positive amounts is never drawn above a band of negative ones it can't reach.
 pub fn nice_range(values: impl IntoIterator<Item = Money>) -> (f32, f32) {
     let (lo, hi) = values
         .into_iter()
@@ -42,9 +46,18 @@ pub fn nice_range(values: impl IntoIterator<Item = Money>) -> (f32, f32) {
     let raw = span / 4.0;
     let p = 10f64.powf(raw.log10().floor());
     let step = p * [1.0, 2.0, 2.5, 5.0, 10.0].into_iter().find(|m| raw / p <= *m).unwrap_or(10.0);
-    let lo = ((lo - span * 0.05) / step).floor() * step;
-    let hi = ((hi + span * 0.05) / step).ceil() * step;
-    (lo as f32, hi as f32)
+    let mut nlo = ((lo - span * 0.05) / step).floor() * step;
+    let mut nhi = ((hi + span * 0.05) / step).ceil() * step;
+    if lo >= 0.0 {
+        nlo = nlo.max(0.0);
+    }
+    if hi <= 0.0 {
+        nhi = nhi.min(0.0);
+    }
+    if nhi <= nlo {
+        nhi = nlo + step;
+    }
+    (nlo as f32, nhi as f32)
 }
 
 fn units(values: &[Money]) -> Vec<f32> {
@@ -75,7 +88,6 @@ pub struct MoneyLineChart {
     labels: Vec<String>,
     series: Vec<(String, Vec<Money>)>,
     zero: bool,
-    keep_sign: bool,
     height: Option<f32>,
     max_x_labels: Option<usize>,
     hovered: Option<usize>,
@@ -91,7 +103,6 @@ impl MoneyLineChart {
             labels: Vec::new(),
             series: Vec::new(),
             zero: false,
-            keep_sign: false,
             height: None,
             max_x_labels: None,
             hovered: None,
@@ -123,10 +134,8 @@ impl MoneyLineChart {
         self
     }
 
-    /// Keeps the axis's headroom from crossing zero when every value is on one side of it, so
-    /// an all-positive series isn't drawn above a band of negative amounts.
-    pub fn keep_sign(mut self) -> Self {
-        self.keep_sign = true;
+    /// No longer needed: [`nice_range`] never pads across zero. Kept so existing callers build.
+    pub fn keep_sign(self) -> Self {
         self
     }
 
@@ -153,21 +162,7 @@ impl MoneyLineChart {
 
     pub fn build(self, k: &Kit) -> El {
         let all = self.series.iter().flat_map(|(_, v)| v.iter().copied());
-        let (min, max) = self
-            .series
-            .iter()
-            .flat_map(|(_, v)| v.iter().copied())
-            .fold((Money::ZERO, Money::ZERO), |(a, b), m| (a.min(m), b.max(m)));
-        let (mut lo, mut hi) = if self.zero { nice_range(all.chain([Money::ZERO])) } else { nice_range(all) };
-        if self.keep_sign {
-            // Only when the values actually sit on one side (all zero: leave it alone).
-            if !min.is_negative() && max.is_positive() {
-                lo = lo.max(0.0);
-            }
-            if !max.is_positive() && min.is_negative() {
-                hi = hi.min(0.0);
-            }
-        }
+        let (lo, hi) = if self.zero { nice_range(all.chain([Money::ZERO])) } else { nice_range(all) };
         let mut chart = LineChart::new(self.key).labels(self.labels).range(lo, hi).format(compact(&self.symbol)).hovered(self.hovered);
         for (i, (name, values)) in self.series.iter().enumerate() {
             chart = chart.series_colored(name.clone(), units(values), series_color(k, i));
@@ -248,3 +243,7 @@ impl MoneyBarChart {
         self.chart.color(color).format(compact(&self.symbol)).build(k)
     }
 }
+
+#[cfg(test)]
+#[path = "chart_tests.rs"]
+mod tests;
