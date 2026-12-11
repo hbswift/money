@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use rune::{Align, El, Tx, col, row, text};
-use rune_kit::{Button, ButtonVariant, Cell, ControlSize, Kit, Select, SelectOption, Table, TableColumn};
+use rune_kit::{Cell, Kit, Select, SelectOption, Table, TableColumn};
 
 use super::summary::category_label;
 use crate::app::App;
@@ -36,33 +36,47 @@ pub fn section(s: &App, k: &Kit, layer: &mut Vec<El>, year: i32) -> El {
     let ui = &s.expenses;
     let ids = d.bill_list(year, ui.scope, ui.category);
     let current = selected(s, &ids);
-    let mut trailing = row().gap(6.0).items_center();
-    if let Some(id) = current {
-        trailing = trailing
-            .child(
-                Button::new("Edit")
-                    .variant(ButtonVariant::Ghost)
-                    .control_size(ControlSize::Small)
-                    .on_press(move |s: &mut App, tx: &mut Tx| s.open_edit_bill_focused(id, tx))
-                    .build(k)
-                    .key("expenses/bills/edit"),
-            )
-            .child(
-                Button::new("Delete")
-                    .variant(ButtonVariant::Ghost)
-                    .control_size(ControlSize::Small)
-                    .on_press(move |s: &mut App, _: &mut Tx| s.ask_delete_bill(id))
-                    .build(k)
-                    .key("expenses/bills/delete"),
-            );
-    }
-    trailing = trailing.child(filter(s, k, layer, year));
+    // Edit… and Delete… act on the selected bill, as Edit… and Delete… on Net worth's snapshots.
+    let trailing = row()
+        .gap(6.0)
+        .items_center()
+        .child(
+            ui::buttons::section_action("Edit…")
+                .disabled(current.is_none())
+                .on_press(move |s: &mut App, tx: &mut Tx| {
+                    if let Some(id) = current {
+                        s.open_edit_bill_focused(id, tx);
+                    }
+                })
+                .build(k)
+                .key("expenses/bills/edit"),
+        )
+        .child(
+            ui::buttons::section_action("Delete…")
+                .disabled(current.is_none())
+                .on_press(move |s: &mut App, _: &mut Tx| {
+                    if let Some(id) = current {
+                        s.ask_delete_bill(id);
+                    }
+                })
+                .build(k)
+                .key("expenses/bills/delete"),
+        )
+        .child(filter(s, k, layer, year));
     let title = format!("Bills in {year}");
     let body = if ids.is_empty() {
         let what = ui.category.and_then(|c| d.category(c)).map_or("bills".to_owned(), |c| format!("{} bills", c.name));
         text(format!("No {what} in {year}.")).font(k.ty.ui).color(k.c.text_muted).key("expenses/bills/none")
     } else {
-        table(s, k, &ids)
+        col()
+            .w_full()
+            .gap(8.0)
+            .child(table(s, k, &ids))
+            .child(
+                text("Select a bill to edit or delete it; double-click or press Return to edit.")
+                    .font(k.ty.small)
+                    .color(k.c.text_muted),
+            )
     };
     ui::section(k, "expenses/bills", &title, Some(trailing), body)
 }

@@ -17,7 +17,7 @@ mod summary;
 mod tests;
 
 use rune::{Cx, El, Tx, row, text};
-use rune_kit::{Button, ButtonVariant, Kit, SegmentedControl, Select, SelectOption, SelectState, TableState};
+use rune_kit::{Kit, SegmentedControl, Select, SelectOption, SelectState, TableState};
 
 pub use bill_form::BillForm;
 pub use categories::{CategoriesDialog, CategoryForm};
@@ -25,7 +25,7 @@ pub use categories::{CategoriesDialog, CategoryForm};
 use crate::app::{App, Route, Scene};
 use crate::model::expenses::{Period, Scope};
 use crate::model::{BillId, CategoryId, Data, Date, demo};
-use crate::ui::{EmptyState, PageHeader, icons, page};
+use crate::ui::{EmptyState, PageHeader, buttons, icons, page};
 
 /// Expenses' transient view state.
 pub struct Ui {
@@ -154,21 +154,19 @@ pub const SCENES: &[Scene] = &[
     }),
 ];
 
-pub fn view(s: &App, _cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> El {
+pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> El {
     let d = &s.data;
     let ui = &s.expenses;
     bill_form::dialog(s, k, layer);
     bill_form::delete_dialog(s, k, layer);
     categories::dialog(s, k, layer);
     let year = ui.year(s.today);
-    let manage = Button::new("Categories")
-        .variant(ButtonVariant::Neutral)
+    let manage = buttons::secondary("Categories…")
         .on_press(|s: &mut App, _: &mut Tx| s.open_categories())
         .build(k)
         .key("expenses/manage-categories");
-    let add = Button::new("Add bill")
-        .variant(ButtonVariant::Contrast)
-        .leading_with(|ink| rune::icon(&icons::PLUS, 14.0).color(ink))
+    let add = buttons::primary("Add bill")
+        .icon(&icons::PLUS)
         .on_press(|s: &mut App, tx: &mut Tx| s.open_add_bill_focused(tx))
         .build(k)
         .key("expenses/add-bill");
@@ -186,7 +184,7 @@ pub fn view(s: &App, _cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> El {
              utilities and everything else really costs.",
         )
         .icon(&icons::EXPENSES)
-        .action("expenses/empty-add", "Add a bill", |s: &mut App, tx: &mut Tx| s.open_add_bill_focused(tx))
+        .action("expenses/empty-add", "Add bill", |s: &mut App, tx: &mut Tx| s.open_add_bill_focused(tx))
         .build(k);
         return page(k, "expenses", header, [empty]);
     }
@@ -194,7 +192,9 @@ pub fn view(s: &App, _cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> El {
     if d.has_bills(Period::year(year), ui.scope) {
         sections.push(summary::monthly(s, k, year));
         sections.push(summary::year_over_year(s, k, year));
-        sections.push(summary::grid(s, k, year));
+        let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
+        let width = crate::ui::section_body_width(cx.window_size().0, sidebar);
+        sections.push(summary::grid(s, k, year, width));
         sections.push(bills::section(s, k, layer, year));
     } else {
         sections.push(no_bills_in_year(s, k, year));
@@ -254,7 +254,7 @@ fn no_bills_in_year(s: &App, k: &Kit, year: i32) -> El {
     }
     EmptyState::new(title, message)
         .icon(&icons::EXPENSES)
-        .action("expenses/year-empty-add", "Add a bill", |s: &mut App, tx: &mut Tx| s.open_add_bill_focused(tx))
+        .action("expenses/year-empty-add", "Add bill", |s: &mut App, tx: &mut Tx| s.open_add_bill_focused(tx))
         .build(k)
         .key("expenses/year-empty")
 }

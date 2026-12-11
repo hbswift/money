@@ -26,7 +26,7 @@ mod update_tests;
 mod update;
 
 use rune::{Cx, El, Tx, row};
-use rune_kit::{Button, ButtonVariant, Kit, SegmentedControl, SelectState, TableState};
+use rune_kit::{Kit, SegmentedControl, SelectState, TableState};
 
 pub use add_account::AddAccount;
 pub use edit_account::EditAccount;
@@ -35,7 +35,7 @@ pub use update::UpdateBalances;
 
 use crate::app::App;
 use crate::model::{AccountId, SnapshotId};
-use crate::ui::{EmptyState, PageHeader, icons, page};
+use crate::ui::{EmptyState, PageHeader, buttons, icons, page};
 
 /// The views under the headline figures.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -148,15 +148,14 @@ fn header(s: &App, k: &Kit) -> El {
         }
         None => "No balances recorded yet".to_owned(),
     };
-    let add = Button::new("Add account")
-        .leading(rune::icon(&icons::PLUS, 14.0).color(k.c.icon_base))
+    let add = buttons::secondary("Add account")
+        .icon(&icons::PLUS)
         .on_press(|s: &mut App, _: &mut Tx| s.open_add_account())
         .build(k)
         .key("networth/add-account");
     let mut h = PageHeader::new("Net worth").subtitle(subtitle).action(add);
     if d.active_accounts().next().is_some() {
-        let update = Button::new("Update balances")
-            .variant(ButtonVariant::Contrast)
+        let update = buttons::primary("Update balances")
             .on_press(|s: &mut App, _: &mut Tx| s.open_update_balances(None))
             .build(k)
             .key("networth/update-balances");

@@ -16,12 +16,14 @@
 //! | Add / edit forms | [`FormDialog`] (Enter submits, Esc cancels) |
 //! | Delete / destructive confirm | [`ConfirmDialog`] |
 //! | Charts | [`MoneyLineChart`], [`MoneyBarChart`], colours from [`series_color`] |
+//! | Buttons | [`buttons`] (`primary`, `secondary`, `section_add`, `section_action`) |
 //! | Icons | [`icons`] |
 
 // A library for the screens: some builder options are waiting for their first caller.
 #![allow(dead_code)]
 
 mod amount;
+pub mod buttons;
 mod chart;
 mod date;
 mod dialog;
@@ -42,7 +44,7 @@ pub use dialog::{ConfirmDialog, FormDialog};
 pub use empty::EmptyState;
 #[allow(unused_imports)]
 pub use money::{MoneyText, percent};
-pub use page::{PageHeader, page, section};
+pub use page::{PageHeader, page, section, section_body_width};
 pub use stat::{DeltaBadge, StatCard};
 #[allow(unused_imports)]
 pub use theme::{gain, loss};

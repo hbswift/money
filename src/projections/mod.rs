@@ -186,26 +186,25 @@ fn thin_data() -> Data {
 pub fn view(s: &App, _cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> El {
     let d = &s.data;
     let header = PageHeader::new("Projections");
-    let to_net_worth = |s: &mut App, _: &mut Tx| s.navigate(Route::NetWorth);
     if d.active_accounts().next().is_none() {
         let empty = EmptyState::new(
             "No accounts to project",
-            "Projections start from your accounts' balances. Add your accounts on the Net worth \
-             screen and record what's in them; then come back to see where they're heading.",
+            "Projections start from your accounts' balances. Add your accounts and record what's in \
+             them on Net worth; then come back to see where they're heading.",
         )
         .icon(&icons::PROJECTIONS)
-        .action("projections/start", "Go to Net worth", to_net_worth)
+        .action("projections/start", "Add account", crate::menu::add_account)
         .build(k);
         return page(k, "projections", header.subtitle("Where your net worth is heading").build(k), [empty]);
     }
     let Some(snapshot) = d.latest_snapshot() else {
         let empty = EmptyState::new(
             "Record your balances first",
-            "A projection needs somewhere to start. On the Net worth screen, choose Update balances \
-             to record what each account holds today; projections start from the latest record.",
+            "A projection needs somewhere to start: record what each account holds today. \
+             Projections start from your latest balances.",
         )
         .icon(&icons::PROJECTIONS)
-        .action("projections/start", "Go to Net worth", to_net_worth)
+        .action("projections/start", "Update balances", crate::menu::update_balances)
         .build(k);
         return page(k, "projections", header.subtitle("No balances recorded yet").build(k), [empty]);
     };

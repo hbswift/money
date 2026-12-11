@@ -2,13 +2,13 @@
 //! projection is (and isn't), and warnings about debts that never shrink.
 
 use rune::{El, Tx, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize, Kit, SegmentedControl};
+use rune_kit::{Callout, Kit, SegmentedControl};
 
 use super::{HORIZONS, years_word};
-use crate::app::{App, Route};
+use crate::app::App;
 use crate::model::projection::{MAX_HORIZON_YEARS, Projection};
 use crate::model::{Date, Money};
-use crate::ui::{MoneyLineChart, icons, section};
+use crate::ui::{MoneyLineChart, buttons, icons, section};
 
 /// How the chart samples a horizon: months between points, and the most x labels to ask the
 /// kit for so that the labels it shows land on round times. The kit labels every
@@ -48,7 +48,6 @@ pub fn build(s: &App, k: &Kit, projections: &[Projection], snapshot: Date) -> El
         .label(format!("Projected net worth over the next {}", years_word(years)))
         .labels(months.iter().map(|m| point_label(*m)))
         .height(240.0)
-        .keep_sign()
         .max_x_labels(max_labels)
         .hovered(s.projections.hover)
         .on_hover(|s: &mut App, i| s.projections.hover = i);
@@ -77,9 +76,7 @@ fn horizon(s: &App, k: &Kit) -> El {
         presets = presets.help(i, years_word(*y));
     }
     let nudge = |label: &str, help: &str, key: &str, delta: i32, enabled: bool| {
-        Button::new(label)
-            .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Small)
+        buttons::section_action(label)
             .help(help)
             .disabled(!enabled)
             .on_press(move |s: &mut App, _: &mut Tx| {
@@ -130,10 +127,8 @@ fn honesty(s: &App, k: &Kit, snapshot: Date) -> El {
                     .min_w(0.0),
             )
             .child(
-                Button::new("Update")
-                    .variant(ButtonVariant::Ghost)
-                    .control_size(ControlSize::Small)
-                    .on_press(|s: &mut App, _: &mut Tx| s.navigate(Route::NetWorth))
+                buttons::section_action("Update balances")
+                    .on_press(crate::menu::update_balances)
                     .build(k)
                     .key("projections/stale-update"),
             );

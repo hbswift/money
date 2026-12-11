@@ -6,7 +6,8 @@
 //! (Minimize ⌘M, Close ⌘W) with `App::standard_menus`, and adds [`COMMANDS`]:
 //!
 //! - App menu: About Money, Settings… ⌘,
-//! - File: Add Bill… ⌘N, Update Balances… ⌘U (from any screen: they switch to it)
+//! - File: Add Bill… ⌘N, Add Account… ⇧⌘N, Update Balances… ⌘U (from any screen: each
+//!   switches to its screen and opens its dialog)
 //! - View: Overview ⌘1, Net Worth ⌘2, Expenses ⌘3, Projections ⌘4, Toggle Sidebar ⌃⌘S
 //!
 //! On a Mac the menu takes a command's key before the window does. Everywhere else (and in
@@ -41,6 +42,8 @@ pub const COMMANDS: &[Command] = &[
     cmd("settings", "Settings…", None, ',', |s, _| go(s, Route::Settings)),
     #[cfg(feature = "expenses")] // feature-gate: remove when screens merge
     cmd("add-bill", "Add Bill…", Some("File"), 'n', add_bill),
+    #[cfg(feature = "networth")] // feature-gate: remove when screens merge
+    Command { shift: true, ..cmd("add-account", "Add Account…", Some("File"), 'n', add_account) },
     #[cfg(feature = "networth")] // feature-gate: remove when screens merge
     cmd("update-balances", "Update Balances…", Some("File"), 'u', update_balances),
     #[cfg(feature = "overview")] // feature-gate: remove when screens merge
@@ -124,6 +127,13 @@ pub fn add_bill(s: &mut App, tx: &mut Tx) {
     #[cfg(feature = "expenses")] // feature-gate: remove when screens merge
     s.open_add_bill_focused(tx);
     let _ = tx;
+}
+
+/// File › Add Account…: Net worth, with the Add account dialog open.
+pub fn add_account(s: &mut App, _: &mut Tx) {
+    s.navigate(Route::NetWorth);
+    #[cfg(feature = "networth")] // feature-gate: remove when screens merge
+    s.open_add_account();
 }
 
 /// File › Update Balances…: Net worth, with the balances form open (once there are accounts;

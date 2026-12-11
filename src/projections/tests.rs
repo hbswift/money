@@ -313,6 +313,8 @@ fn empty_and_thin_states() {
     click(&mut rt, "projections/start");
     frames(&mut rt, 1);
     assert_eq!(rt.state.route, Route::NetWorth);
+    #[cfg(feature = "networth")] // feature-gate: remove when screens merge
+    assert!(rt.state.networth.update.is_some(), "straight into Update balances");
 
     let mut d = demo::data();
     d.scenarios.clear();

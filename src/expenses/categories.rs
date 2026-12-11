@@ -5,11 +5,11 @@
 //! and the confirmation go back to the list when they close.
 
 use rune::{El, Tx, col, row, text};
-use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, Dialog, Kit};
+use rune_kit::{Button, ButtonVariant, Checkbox, Dialog, Kit};
 
 use crate::app::App;
 use crate::model::{CategoryId, ExpenseCategory};
-use crate::ui::{ConfirmDialog, FormDialog, LabeledInput, TextDraft, icons};
+use crate::ui::{ConfirmDialog, FormDialog, LabeledInput, TextDraft, buttons};
 
 /// Which part of the categories dialog shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,10 +56,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
 
 fn list(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let d = &s.data;
-    let add = Button::new("New category")
-        .variant(ButtonVariant::Neutral)
-        .control_size(ControlSize::Small)
-        .leading_with(|ink| rune::icon(&icons::PLUS, 12.0).color(ink))
+    let add = buttons::section_add("New category")
         .on_press(|s: &mut App, _: &mut Tx| s.open_add_category())
         .build(k)
         .key("expenses/categories/add");
@@ -115,9 +112,9 @@ fn category_row(s: &App, k: &Kit, c: &ExpenseCategory) -> El {
         .min_w(0.0)
         .child(text(c.name.clone()).font(k.ty.ui_medium).color(ink).single_line().truncate())
         .child(text(facts.join(" · ")).font(k.ty.small).color(k.c.text_muted).single_line().truncate());
-    let small = |label: &str| Button::new(label.to_owned()).variant(ButtonVariant::Ghost).control_size(ControlSize::Small);
+    let small = |label: &str| buttons::section_action(label.to_owned());
     let mut actions = row().gap(2.0).items_center().child(
-        small("Edit").on_press(move |s: &mut App, _: &mut Tx| s.open_edit_category(id)).build(k).key(format!("expenses/category-{id}/edit")),
+        small("Edit…").on_press(move |s: &mut App, _: &mut Tx| s.open_edit_category(id)).build(k).key(format!("expenses/category-{id}/edit")),
     );
     actions = if c.archived {
         actions.child(
@@ -136,7 +133,7 @@ fn category_row(s: &App, k: &Kit, c: &ExpenseCategory) -> El {
     };
     if used == 0 {
         actions = actions.child(
-            small("Delete")
+            small("Delete…")
                 .on_press(move |s: &mut App, _: &mut Tx| s.expenses.categories = Some(CategoriesDialog::Delete(id)))
                 .build(k)
                 .key(format!("expenses/category-{id}/delete")),

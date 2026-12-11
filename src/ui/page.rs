@@ -5,6 +5,19 @@ use rune_kit::Kit;
 
 use super::theme::{PAGE_MAX_W, PAGE_PAD, PAGE_TITLE, SECTION_GAP, SECTION_TITLE, card_fill};
 
+/// Padding inside a [`section`] card.
+pub const SECTION_PAD: f32 = 16.0;
+
+/// About how wide a [`section`]'s body is in a window `window_w` wide with a sidebar
+/// `sidebar_w` wide (0 when hidden): for a view that changes what it shows when space is short
+/// (a wide table that will scroll sideways). Within a few points; don't lay out to it exactly.
+pub fn section_body_width(window_w: f32, sidebar_w: f32) -> f32 {
+    // The split view's frame around the main pane (8 on each free side), the page padding, the
+    // section's border and padding.
+    let main = window_w - sidebar_w - 16.0;
+    main.min(PAGE_MAX_W) - 2.0 * PAGE_PAD - 2.0 * (SECTION_PAD + 1.0)
+}
+
 /// The scrolling body every screen returns: `header` then `children`, padded, gapped and
 /// capped at a readable width. `key` is the screen's prefix (`"networth"`), so scroll
 /// position is kept per screen.
@@ -95,7 +108,7 @@ pub fn section(k: &Kit, key: &str, title: &str, trailing: Option<El>, body: El) 
         .key(key.to_owned())
         .w_full()
         .gap(12.0)
-        .padding(16.0)
+        .padding(SECTION_PAD)
         .radius(k.radius.lg)
         .fill(card_fill(k))
         .border(1.0, k.c.border_weak)

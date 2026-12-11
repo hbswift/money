@@ -8,7 +8,7 @@ use crate::app::{App, Route};
 use crate::model::expenses::{Period, Scope};
 use crate::model::{BillId, CategoryId, Data, Date, Money, demo};
 use crate::store::{self, Store};
-use crate::testutil::{TempDir, frames, node, press, runtime, shows_text, type_text};
+use crate::testutil::{TempDir, frames, has_state, node, press, runtime, shows_text, type_text};
 
 fn focused_key(rt: &Runtime<App>) -> Option<String> {
     rt.elements().into_iter().find(|e| e.focused).and_then(|e| e.key)
@@ -231,7 +231,8 @@ fn delete_a_bill_after_confirming() {
     assert!(rt.state.data.bill(id).is_none());
     let tree = rt.accessibility_json();
     assert!(node(&tree, &format!("bill-{id}")).is_none());
-    assert!(node(&tree, "expenses/bills/delete").is_none(), "nothing selected any more");
+    let delete = node(&tree, "expenses/bills/delete");
+    assert!(delete.is_some_and(|n| has_state(n, "disabled")), "nothing selected any more: {delete:?}");
 }
 
 #[test]

@@ -2,12 +2,12 @@
 //! balance and its change since the previous snapshot. A row opens "Edit account".
 
 use rune::{Cursor, El, Tx, col, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+use rune_kit::Kit;
 
 use super::cells::{self, GAP, PAD_X};
 use crate::app::App;
 use crate::model::{Account, AccountKind, Money};
-use crate::ui::section;
+use crate::ui::{buttons, section};
 
 pub fn view(s: &App, k: &Kit) -> El {
     let d = &s.data;
@@ -36,9 +36,7 @@ pub fn view(s: &App, k: &Kit) -> El {
     }
     let trailing = (!archived.is_empty()).then(|| {
         let label = if s.networth.show_archived { "Hide archived".to_owned() } else { format!("Show archived ({})", archived.len()) };
-        Button::new(label)
-            .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Regular)
+        buttons::section_action(label)
             .on_press(|s: &mut App, _: &mut Tx| s.networth.show_archived = !s.networth.show_archived)
             .build(k)
             .key("networth/show-archived")

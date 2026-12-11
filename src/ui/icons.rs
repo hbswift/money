@@ -51,6 +51,12 @@ pub static ARROW_DOWN: Icon = Icon {
     body: r#"<path d="M8 3.5V12.5M4.5 9L8 12.5L11.5 9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
 };
 
+pub static ARROW_RIGHT: Icon = Icon {
+    name: "money-arrow-right",
+    view: 16.0,
+    body: r#"<path d="M3.5 8H12.5M9 4.5L12.5 8L9 11.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
+};
+
 pub static WARNING: Icon = Icon {
     name: "money-warning",
     view: 16.0,

@@ -4,12 +4,12 @@
 use std::borrow::Cow;
 
 use rune::{Align, El, Tx, col, row, text};
-use rune_kit::{Button, ButtonVariant, Cell, ControlSize, Kit, SegmentedControl, Table, TableColumn};
+use rune_kit::{Cell, Kit, SegmentedControl, Table, TableColumn};
 
 use crate::app::App;
 use crate::model::SnapshotId;
 use crate::model::accounts::HistoryEntry;
-use crate::ui::{ConfirmDialog, MoneyLineChart, MoneyText, section};
+use crate::ui::{ConfirmDialog, MoneyLineChart, MoneyText, buttons, section};
 
 /// Rows the snapshot list shows before it scrolls.
 const VISIBLE_ROWS: usize = 10;
@@ -60,8 +60,7 @@ pub fn selected(s: &App) -> Option<SnapshotId> {
 
 fn list(s: &App, k: &Kit, history: &[HistoryEntry]) -> El {
     let sel = selected(s);
-    let edit = Button::new("Edit…")
-        .control_size(ControlSize::Regular)
+    let edit = buttons::section_action("Edit…")
         .disabled(sel.is_none())
         .on_press(|s: &mut App, _: &mut Tx| {
             if let Some(id) = selected(s) {
@@ -70,9 +69,7 @@ fn list(s: &App, k: &Kit, history: &[HistoryEntry]) -> El {
         })
         .build(k)
         .key("networth/snapshot-edit");
-    let delete = Button::new("Delete…")
-        .control_size(ControlSize::Regular)
-        .variant(ButtonVariant::Ghost)
+    let delete = buttons::section_action("Delete…")
         .disabled(sel.is_none())
         .on_press(|s: &mut App, _: &mut Tx| s.networth.delete_snapshot = selected(s))
         .build(k)

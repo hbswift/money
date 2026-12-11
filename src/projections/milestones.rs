@@ -39,7 +39,7 @@ pub fn build(s: &App, k: &Kit, projections: &[Projection]) -> El {
         .gap(12.0)
         .pb(6.0)
         .pr(8.0)
-        .child(text("YEAR").font(k.ty.small_medium).color(k.c.text_muted).w(YEAR_W))
+        .child(text("Year").font(k.ty.small_medium).color(k.c.text_muted).w(YEAR_W))
         .children(names);
     let today = s.today;
     let start = first.start();

@@ -1,7 +1,7 @@
 //! The edited scenario's assumptions: scenario chips and actions, then every active account
 //! with its rate and monthly amount editable in place, and where it ends up.
 
-use rune::{Align, El, Key, KeyEvent, TextEdit, Tx, col, el, icon, row, text};
+use rune::{Align, El, Key, KeyEvent, TextEdit, Tx, col, el, row, text};
 use rune_kit::{Badge, BadgeVariant, Button, ButtonVariant, ControlSize, Kit, TextInput};
 
 use super::actions::field_text;
@@ -10,7 +10,7 @@ use crate::app::App;
 use crate::model::projection::{AccountProjection, Payoff, Projection, format_rate_percent};
 use crate::model::{Account, AccountId, AccountKind, Assumption, Scenario};
 use crate::ui::theme::tabular;
-use crate::ui::{MoneyText, icons, section, series_color};
+use crate::ui::{MoneyText, buttons, section, series_color};
 
 const RATE_W: f32 = 80.0;
 const MONTHLY_W: f32 = 108.0;
@@ -21,10 +21,7 @@ const GAP: f32 = 10.0;
 pub fn build(s: &App, k: &Kit, projections: &[Projection]) -> El {
     let Some(scenario) = s.edited_scenario() else { return el() };
     let projection = projections.iter().find(|p| p.scenario == scenario.id);
-    let add = Button::new("New scenario")
-        .variant(ButtonVariant::Neutral)
-        .control_size(ControlSize::Small)
-        .leading_with(|c| icon(&icons::PLUS, 12.0).color(c))
+    let add = buttons::section_add("New scenario")
         .on_press(|s: &mut App, _: &mut Tx| s.open_new_scenario())
         .build(k)
         .key("projections/new-scenario");
@@ -70,16 +67,12 @@ fn editing(s: &App, k: &Kit, sc: &Scenario) -> El {
         .child(text(defaults).font(k.ty.caption()).color(k.c.text_muted).wrap());
     let only = s.data.scenarios.len() <= 1;
     let action = |label: &str, key: &str, f: fn(&mut App)| {
-        Button::new(label)
-            .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Small)
+        buttons::section_action(label)
             .on_press(move |s: &mut App, _: &mut Tx| f(s))
             .build(k)
             .key(key.to_owned())
     };
-    let delete = Button::new("Delete")
-        .variant(ButtonVariant::Ghost)
-        .control_size(ControlSize::Small)
+    let delete = buttons::section_action("Delete…")
         .disabled(only)
         .help(if only { "Keep at least one scenario" } else { "Delete this scenario" })
         .on_press(|s: &mut App, _: &mut Tx| s.ask_delete_scenario())
@@ -95,7 +88,7 @@ fn editing(s: &App, k: &Kit, sc: &Scenario) -> El {
         .child(
             row()
                 .gap(2.0)
-                .child(action("Rename", "projections/rename-scenario", App::open_rename_scenario))
+                .child(action("Rename…", "projections/rename-scenario", App::open_rename_scenario))
                 .child(action("Duplicate", "projections/duplicate-scenario", |s| {
                     s.duplicate_edited_scenario();
                 }))
@@ -110,8 +103,8 @@ fn table(s: &App, k: &Kit, sc: &Scenario, p: Option<&Projection>) -> El {
             return None;
         }
         let (title, rate, monthly) = match kind {
-            AccountKind::Asset => ("ASSETS", "Growth / yr", "Contribution"),
-            AccountKind::Liability => ("LIABILITIES", "Interest / yr", "Payment"),
+            AccountKind::Asset => ("Assets", "Growth / yr", "Contribution"),
+            AccountKind::Liability => ("Liabilities", "Interest / yr", "Payment"),
         };
         let head = row()
             .w_full()
@@ -126,7 +119,21 @@ fn table(s: &App, k: &Kit, sc: &Scenario, p: Option<&Projection>) -> El {
         let key = if kind == AccountKind::Asset { "projections/assets" } else { "projections/liabilities" };
         Some(col().key(key).w_full().child(head).children(accounts.into_iter().map(|a| account_row(s, k, sc, a, p))))
     };
-    col().w_full().gap(18.0).children(group(AccountKind::Asset)).children(group(AccountKind::Liability))
+    let held: Vec<String> =
+        s.data.held_accounts().map(|(a, m)| format!("{} ({})", a.name, m.format_whole(s.symbol()))).collect();
+    let note = (!held.is_empty()).then(|| {
+        let (what, verb) = if held.len() == 1 { ("An archived account", "is") } else { ("Archived accounts", "are") };
+        text(format!(
+            "{what} with a balance in your latest snapshot {verb} held at it in every scenario: {}. \
+             Record it at zero on Net worth once it's closed.",
+            held.join(", ")
+        ))
+        .font(k.ty.caption())
+        .color(k.c.text_muted)
+        .wrap()
+        .key("projections/held")
+    });
+    col().w_full().gap(18.0).children(group(AccountKind::Asset)).children(group(AccountKind::Liability)).children(note)
 }
 
 fn heading(k: &Kit, words: &str) -> El {
@@ -152,9 +159,7 @@ fn account_row(s: &App, k: &Kit, sc: &Scenario, a: &Account, p: Option<&Projecti
     let status = if sc.is_custom(a.id) {
         let id = a.id;
         let default = sc.default_assumption(a);
-        Button::new("Reset")
-            .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Small)
+        buttons::section_action("Reset")
             .help(format!("Back to the default: {} a year, nothing monthly", format_rate_percent(default.annual_rate_bp)))
             .on_press(move |s: &mut App, _: &mut Tx| s.reset_assumption_to_default(id))
             .build(k)
@@ -233,9 +238,10 @@ fn input(s: &App, k: &Kit, a: &Account, field: Field, current: &Assumption) -> E
         Field::Rate => input.trailing(affix("%").pr(8.0)),
         Field::Monthly => input.leading(affix(s.symbol()).pl(8.0)),
     };
-    // Esc puts the value back. It's caught on the way down (`on_key_preview`) as well as being
-    // offered to the field; in headless tests neither sees Escape (something earlier in Rune's
-    // routing takes it), so this path is only exercised through `revert_assumption` directly.
+    // Esc puts the value back. A focused text field takes keys before `on_key` (Rune's key
+    // routing skips the bubble walk for it), so this catches Escape on the way down with
+    // `on_key_preview`, which does reach a focused field. Covered by
+    // `bad_input_shows_an_inline_message_and_esc_puts_it_back`.
     let esc = move |s: &mut App, ev: &KeyEvent, tx: &mut Tx| {
         if ev.key != Key::Escape || s.assumption_cell(id, field).is_none() {
             return false;
