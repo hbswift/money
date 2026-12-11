@@ -46,6 +46,11 @@ pub struct App {
     pub data_path: Option<PathBuf>,
     /// The shell's sidebar width and open state.
     pub sidebar: PaneState,
+    /// The window's last place on the desktop (`App::on_placement`), remembered on quit.
+    pub placement: Option<rune::WindowPlacement>,
+    /// Whether quitting saves the view choices (`view_prefs`): only the real app, never scenes
+    /// or tests.
+    pub remember_view: bool,
 
     // Each feature's transient view state (open dialogs, drafts, selections, hover). The type
     // lives in the feature's module and is the feature's to extend.
@@ -77,6 +82,8 @@ impl App {
             notice: None,
             data_path: store.as_ref().map(Store::path),
             sidebar: PaneState::new(220.0).range(180.0, 320.0),
+            placement: None,
+            remember_view: false,
             #[cfg(feature = "overview")] // feature-gate: remove when screens merge
             overview: Default::default(),
             #[cfg(feature = "networth")] // feature-gate: remove when screens merge
@@ -166,11 +173,15 @@ impl App {
         true
     }
 
-    /// `App::on_quit`: writes everything now, waiting a few seconds at most.
+    /// `App::on_quit`: writes everything now, waiting a few seconds at most, and remembers the
+    /// view (`view_prefs`) in the real app.
     pub fn flush(&mut self) {
         self.poll();
         if let Some(store) = &self.store {
             store.flush(Duration::from_secs(5));
+        }
+        if self.remember_view {
+            crate::view_prefs::ViewPrefs::capture(self).save();
         }
     }
 

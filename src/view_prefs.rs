@@ -1,0 +1,136 @@
+//! View choices remembered between launches: the window's place and size, the screen shown,
+//! the sidebar, and Projections' horizon and edited scenario.
+//!
+//! They are not part of the document: moving `money.json` to another Mac shouldn't move a
+//! window, and a view choice shouldn't make the data file "changed". They live in Rune's
+//! preferences store (`rune::prefs`, `prefs.json` in `~/Library/Application Support/
+//! local.money.app/` on macOS), read once in `main` before the event loop and written once in
+//! `on_quit`, never during frames. Headless runs (scenes, `--snap`, tests) neither read nor
+//! write them. Anything missing or out of range is ignored, so an old or hand-edited file can't
+//! break a launch.
+
+use rune::WindowPlacement;
+use rune::prefs::Prefs;
+use serde::{Deserialize, Serialize};
+
+use crate::app::{App, Route};
+
+/// The preferences store's app id (the bundle id) and the key the view choices are under.
+pub const PREFS_ID: &str = "local.money.app";
+const KEY: &str = "view";
+
+/// What is remembered. Every field optional: absent means "the default".
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ViewPrefs {
+    pub route: Option<String>,
+    pub sidebar_open: Option<bool>,
+    pub sidebar_width: Option<f32>,
+    pub horizon: Option<u32>,
+    pub scenario: Option<u64>,
+    pub window: Option<SavedWindow>,
+}
+
+/// [`WindowPlacement`]'s fields that reopen a window where it was (it isn't serde).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SavedWindow {
+    pub position: (i32, i32),
+    pub content_size: (u32, u32),
+    pub scale: f64,
+    pub maximized: bool,
+    pub full_screen: bool,
+}
+
+impl SavedWindow {
+    pub fn from_placement(p: &WindowPlacement) -> SavedWindow {
+        SavedWindow { position: p.position, content_size: p.content_size, scale: p.scale, maximized: p.maximized, full_screen: p.full_screen }
+    }
+
+    /// The placement to reopen at, or `None` if this one is unusable (no size, a bad scale).
+    pub fn placement(&self) -> Option<WindowPlacement> {
+        let (w, h) = self.content_size;
+        let usable = w > 0 && h > 0 && self.scale.is_finite() && self.scale > 0.0;
+        usable.then(|| WindowPlacement {
+            position: self.position,
+            content_size: self.content_size,
+            scale: self.scale,
+            maximized: self.maximized,
+            full_screen: self.full_screen,
+            ..Default::default()
+        })
+    }
+}
+
+fn route_name(r: Route) -> &'static str {
+    match r {
+        Route::Overview => "overview",
+        Route::NetWorth => "networth",
+        Route::Expenses => "expenses",
+        Route::Projections => "projections",
+        Route::Settings => "settings",
+        Route::Widgets => "widgets",
+    }
+}
+
+fn route_named(name: &str) -> Option<Route> {
+    crate::shell::routes().into_iter().find(|r| route_name(*r) == name)
+}
+
+impl ViewPrefs {
+    /// Reads them from Rune's preferences store (once, in `main`).
+    pub fn load() -> ViewPrefs {
+        Prefs::open(PREFS_ID).get(KEY).unwrap_or_default()
+    }
+
+    /// Writes them (once, in `on_quit`). A failure only costs the remembered view.
+    pub fn save(&self) {
+        Prefs::open(PREFS_ID).set(KEY, self).ok();
+    }
+
+    /// What `app` shows now, and the window's last placement.
+    pub fn capture(app: &App) -> ViewPrefs {
+        #[allow(unused_mut)] // feature-gate: Projections' fields
+        let mut p = ViewPrefs {
+            route: Some(route_name(app.route).to_owned()).filter(|_| app.route != Route::Widgets),
+            sidebar_open: Some(app.sidebar.is_open()),
+            sidebar_width: Some(app.sidebar.width()),
+            window: app.placement.as_ref().map(SavedWindow::from_placement),
+            ..ViewPrefs::default()
+        };
+        #[cfg(feature = "projections")] // feature-gate: remove when screens merge
+        {
+            p.horizon = Some(app.projections.horizon);
+            p.scenario = app.projections.selected.map(|id| id.0);
+        }
+        p
+    }
+
+    /// Puts the remembered view back on a freshly loaded `app`, skipping anything that no longer
+    /// makes sense (a screen not in this build, a deleted scenario).
+    pub fn apply(&self, app: &mut App) {
+        if let Some(route) = self.route.as_deref().and_then(route_named) {
+            app.route = route;
+        }
+        if let Some(w) = self.sidebar_width.filter(|w| w.is_finite()) {
+            app.sidebar.set_width(w);
+        }
+        if let Some(open) = self.sidebar_open {
+            app.sidebar.set_open(open);
+        }
+        #[cfg(feature = "projections")] // feature-gate: remove when screens merge
+        {
+            if let Some(h) = self.horizon {
+                app.set_projection_horizon(h);
+            }
+            let scenario = self.scenario.map(crate::model::ScenarioId).filter(|id| app.data.scenario(*id).is_some());
+            if let Some(id) = scenario {
+                app.select_scenario(id);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "view_prefs_tests.rs"]
+mod tests;

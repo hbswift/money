@@ -31,6 +31,11 @@ const NAV: &[(Route, &str, &rune::Icon)] = &[
     (Route::Projections, "Projections", &icons::PROJECTIONS),
 ];
 
+/// Every screen this build can show: the sidebar's, then Settings.
+pub fn routes() -> Vec<Route> {
+    NAV.iter().map(|(r, ..)| *r).chain([Route::Settings]).collect()
+}
+
 /// The route a new window opens on: the first screen in the sidebar.
 pub fn first_route() -> Route {
     NAV.first().map_or(Route::Settings, |(r, ..)| *r)
