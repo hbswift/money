@@ -1,14 +1,16 @@
-//! The chart: every scenario's net worth over the horizon, the horizon control, what the
-//! projection is (and isn't), and warnings about debts that never shrink.
+//! The chart: every scenario's net worth over the horizon, each line named at its end with its
+//! figure and the spread between them shaded; what the projection is (and isn't); warnings
+//! about debts that never shrink; and the horizon control the toolbar shows.
 
-use rune::{El, Tx, col, icon, row, text};
-use rune_kit::{Callout, Kit, SegmentedControl};
+use rune::{El, Tx, icon, row, text};
+use rune_kit::{Callout, ControlSize, IconButton, IconButtonVariant, Kit, SegmentedControl};
 
 use super::{HORIZONS, years_word};
 use crate::app::App;
 use crate::model::projection::{MAX_HORIZON_YEARS, Projection};
 use crate::model::{Date, Money};
-use crate::ui::{MoneyLineChart, buttons, icons, section};
+use crate::ui::plot::Plot;
+use crate::ui::{buttons, card, icons, series_color};
 
 /// How the chart samples a horizon: months between points, and the most x labels to ask the
 /// kit for so that the labels it shows land on round times. The kit labels every
@@ -44,26 +46,70 @@ pub fn build(s: &App, k: &Kit, projections: &[Projection], snapshot: Date) -> El
     let years = s.projections.horizon;
     let (step, max_labels) = chart_plan(years);
     let months: Vec<u32> = (0..=years * 12).step_by(step as usize).collect();
-    let mut chart = MoneyLineChart::new("projections/chart", s.symbol())
+    let n = months.len();
+    // Shown under the axis: "Now", then calendar years (or months within a year or two).
+    // Past three years, a label every 1, 2, 5 or 10 years, at most six.
+    let stride_years = [1u32, 2, 5, 10].into_iter().find(|y| years / y < 6).unwrap_or(10);
+    let picked: Vec<usize> = if years <= 3 {
+        crate::ui::plot::every_nth(n, max_labels).collect()
+    } else {
+        (0..n).filter(|i| months[*i].is_multiple_of(stride_years * 12)).collect()
+    };
+    let shown: Vec<(usize, String)> = picked
+        .into_iter()
+        .map(|i| {
+            let m = months[i];
+            let words = match (m, years) {
+                (0, _) => "Now".to_owned(),
+                (m, 0..=3) => point_label(m),
+                (m, _) => s.today.add_months(m as i32).year().to_string(),
+            };
+            (i, words)
+        })
+        .collect();
+    let mut chart = Plot::new("projections/chart", s.symbol())
         .label(format!("Projected net worth over the next {}", years_word(years)))
         .labels(months.iter().map(|m| point_label(*m)))
-        .height(240.0)
-        .max_x_labels(max_labels)
+        .x_labels(shown)
+        .height(250.0)
+        .end_labels()
         .hovered(s.projections.hover)
         .on_hover(|s: &mut App, i| s.projections.hover = i);
-    for (scenario, p) in s.data.scenarios.iter().zip(projections) {
+    let ends: Vec<Money> = projections.iter().map(|p| p.at_month(years * 12).net_worth).collect();
+    for (i, (scenario, p)) in s.data.scenarios.iter().zip(projections).enumerate() {
         let values: Vec<Money> = months.iter().map(|m| p.at_month(*m).net_worth).collect();
-        chart = chart.series(scenario.name.clone(), values);
+        chart = chart.line(scenario.name.clone(), values, series_color(k, i));
     }
-    let mut body = col().w_full().gap(12.0).child(chart.build(k)).child(honesty(s, k, snapshot));
+    // The spread between the most cautious and the most hopeful scenario, shaded.
+    if ends.len() > 1 {
+        let low = ends.iter().enumerate().min_by_key(|(_, m)| **m).map(|(i, _)| i).unwrap_or(0);
+        let high = ends.iter().enumerate().max_by_key(|(_, m)| **m).map(|(i, _)| i).unwrap_or(0);
+        if low != high {
+            chart = chart.band(low, high);
+        }
+    }
+    let caption = format!("From balances on {} \u{b7} compounded monthly \u{b7} today's money, not adjusted for inflation", snapshot.short());
+    let head = row()
+        .w_full()
+        .gap(16.0)
+        .items_center()
+        .flex_wrap()
+        .child(text(format!("Net worth over {}", years_word(years))).font(crate::ui::theme::SECTION_TITLE).color(k.c.text_base).role("heading"))
+        .child(row().grow(1.0))
+        .child(text(caption).font(k.ty.small).color(k.c.text_muted).wrap().shrink().min_w(0.0));
+    let mut body = card(k).key("projections/net-worth").padding(20.0).gap(8.0).child(head).child(chart.build(k));
+    if let Some(stale) = stale(s, k, snapshot) {
+        body = body.child(stale);
+    }
     if let Some(w) = growing_debts(s, k, projections) {
         body = body.child(w);
     }
-    section(k, "projections/net-worth", "Net worth", Some(horizon(s, k)), body)
+    body
 }
 
-/// Common horizons one click away, and − / + for any other year from 1 to 40.
-fn horizon(s: &App, k: &Kit) -> El {
+/// Common horizons one click away, and − / + for any other year from 1 to 40 (in the
+/// toolbar).
+pub fn horizon(s: &App, k: &Kit) -> (El, El) {
     let years = s.projections.horizon;
     let labels: Vec<String> = HORIZONS.iter().map(|y| format!("{y}y")).collect();
     let picked = HORIZONS.iter().position(|y| *y == years);
@@ -75,45 +121,36 @@ fn horizon(s: &App, k: &Kit) -> El {
     for (i, y) in HORIZONS.iter().enumerate() {
         presets = presets.help(i, years_word(*y));
     }
-    let nudge = |label: &str, help: &str, key: &str, delta: i32, enabled: bool| {
-        buttons::section_action(label)
-            .help(help)
+    let nudge = |glyph: &'static rune::Icon, help: &str, key: &str, delta: i32, enabled: bool| {
+        IconButton::new(glyph)
+            .variant(IconButtonVariant::GhostMuted)
+            .control_size(ControlSize::Small)
+            .label(help.to_owned())
+            .help(help.to_owned())
             .disabled(!enabled)
             .on_press(move |s: &mut App, _: &mut Tx| {
                 let y = s.projections.horizon.saturating_add_signed(delta);
                 s.set_projection_horizon(y);
             })
             .build(k)
-            .label(help.to_owned())
             .key(key.to_owned())
     };
-    let readout = text(years_word(years)).font(k.ty.ui_medium).color(k.c.text_base).single_line().w(64.0).align(rune::Align::Center);
-    row()
+    let readout = text(years_word(years)).font(k.ty.ui_medium).color(k.c.text_base).single_line().w(70.0).align(rune::Align::Center);
+    let stepper = row()
         .key("projections/horizon")
-        .gap(8.0)
         .items_center()
-        .child(presets.build(k).key("projections/horizon-presets"))
-        .child(
-            row()
-                .items_center()
-                .label(format!("Horizon: {}", years_word(years)))
-                .child(nudge("\u{2212}", "One year less", "projections/horizon-less", -1, years > 1))
-                .child(readout)
-                .child(nudge("+", "One year more", "projections/horizon-more", 1, years < MAX_HORIZON_YEARS)),
-        )
+        .label(format!("Horizon: {}", years_word(years)))
+        .child(nudge(&icons::MINUS, "One year less", "projections/horizon-less", -1, years > 1))
+        .child(readout)
+        .child(nudge(&icons::PLUS, "One year more", "projections/horizon-more", 1, years < MAX_HORIZON_YEARS));
+    (presets.build(k).key("projections/horizon-presets"), stepper)
 }
 
-/// One line saying what the projection is, and a nudge if its starting point is stale.
-fn honesty(s: &App, k: &Kit, snapshot: Date) -> El {
-    let line = format!(
-        "Based on your balances on {} and the assumptions below, compounded monthly. In today's \
-         money, not adjusted for inflation: an illustration of those assumptions, not a forecast.",
-        snapshot.short()
-    );
-    let mut c = col().w_full().gap(6.0).child(text(line).font(k.ty.caption()).color(k.c.text_muted).wrap());
+/// A nudge when the projection's starting balances are three months old or more.
+fn stale(s: &App, k: &Kit, snapshot: Date) -> Option<El> {
     let age = snapshot.months_until(s.today);
-    if age >= 3 {
-        let stale = row()
+    (age >= 3).then(|| {
+        row()
             .key("projections/stale")
             .gap(6.0)
             .items_center()
@@ -127,15 +164,8 @@ fn honesty(s: &App, k: &Kit, snapshot: Date) -> El {
                     .shrink()
                     .min_w(0.0),
             )
-            .child(
-                buttons::section_action("Update balances")
-                    .on_press(crate::menu::update_balances)
-                    .build(k)
-                    .key("projections/stale-update"),
-            );
-        c = c.child(stale);
-    }
-    c
+            .child(buttons::section_action("Update balances").on_press(crate::menu::update_balances).build(k).key("projections/stale-update"))
+    })
 }
 
 /// A warning listing every debt whose payment doesn't cover its interest, by scenario.

@@ -347,7 +347,7 @@ fn dot(s: Shape, at: [f32; 2], d: f32, ink: Color) -> Shape {
 
 /// A round gridline step for a span: 1, 2, 2.5 or 5 times a power of ten, about four steps.
 fn tick_step(span: f32) -> f32 {
-    let raw = (span / 4.0).max(1e-6);
+    let raw = (span / 5.0).max(1e-6);
     let p = 10f32.powf(raw.log10().floor());
     p * [1.0, 2.0, 2.5, 5.0, 10.0].into_iter().find(|m| raw / p <= *m).unwrap_or(10.0)
 }

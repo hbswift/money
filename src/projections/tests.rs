@@ -33,6 +33,20 @@ fn end_of(s: &App, id: AccountId) -> Money {
 /// Scrolls the page so `key` is in view (the test window is the default size, and the
 /// assumptions sit below the chart), then clicks it.
 fn click(rt: &mut Runtime<App>, key: &str) {
+    if ["projections/rename-scenario", "projections/duplicate-scenario", "projections/delete-scenario"].contains(&key) {
+        // The edited scenario's actions are in its menu.
+        rt.update(|_, tx| tx.scroll_center_in_instant("projections/page", "projections/scenario-menu-trigger"));
+        frames(rt, 3);
+        rt.update(|s, _| s.projections.menu_open = true);
+        frames(rt, 2);
+        if crate::testutil::node(&rt.accessibility_json(), key).is_none() {
+            rt.update(|s, _| s.projections.menu_open = false);
+            frames(rt, 1);
+            return;
+        }
+        rt.click(key);
+        return;
+    }
     let k = key.to_owned();
     rt.update(move |_, tx| tx.scroll_center_in_instant("projections/page", k));
     frames(rt, 3);
@@ -288,14 +302,14 @@ fn the_horizon_changes_the_chart_and_milestones() {
 }
 
 #[test]
-fn the_breakdown_shows_assets_and_liabilities() {
-    let mut rt = open(App::scene(demo::data(), Route::Projections));
+fn milestones_show_assets_and_liabilities_under_each_scenario() {
+    let rt = open(App::scene(demo::data(), Route::Projections));
     let p = rt.state.data.project_all(10);
-    let liabilities = p[0].at_year(5).liabilities.format_whole("$");
-    assert!(!shows_text(&rt.accessibility_json(), &liabilities));
-    rt.update(|s, _| s.projections.breakdown = true);
-    frames(&mut rt, 2);
-    assert!(shows_text(&rt.accessibility_json(), &liabilities));
+    let tree = rt.accessibility_json();
+    for (sc, proj) in rt.state.data.scenarios.iter().zip(&p) {
+        assert!(node(&tree, &format!("projections/milestone-scenario-{}", sc.id)).is_some(), "{}", sc.name);
+        assert!(shows_text(&tree, &proj.at_year(5).liabilities.format_compact("$")));
+    }
 }
 
 #[test]

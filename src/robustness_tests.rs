@@ -34,7 +34,6 @@ fn every_screen(data: &Data) {
             s.networth.update = None;
             s.navigate(Route::Projections);
             s.set_projection_horizon(40);
-            s.projections.breakdown = true;
             s.projections.hover = Some(40);
         });
         frames(&mut rt, 2);

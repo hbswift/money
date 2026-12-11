@@ -37,8 +37,8 @@ pub struct Ui {
     pub selected: Option<ScenarioId>,
     /// The chart point under the pointer.
     pub hover: Option<usize>,
-    /// The milestone table shows assets and liabilities as well as net worth.
-    pub breakdown: bool,
+    /// The edited scenario's actions menu is open.
+    pub menu_open: bool,
     /// Assumption fields being typed in (for the selected scenario).
     pub cells: Vec<CellDraft>,
     /// The new / rename scenario dialog, while open.
@@ -53,7 +53,7 @@ impl Default for Ui {
             horizon: DEFAULT_HORIZON,
             selected: None,
             hover: None,
-            breakdown: false,
+            menu_open: false,
             cells: Vec::new(),
             name_form: None,
             deleting: None,
@@ -156,7 +156,6 @@ pub const SCENES: &[Scene] = &[
         *s = App::scene(demo::data(), Route::Projections);
         s.duplicate_edited_scenario();
         s.projections.horizon = 40;
-        s.projections.breakdown = true;
         s.projections.hover = Some(20);
     }),
 ];
@@ -184,7 +183,7 @@ fn thin_data() -> Data {
     d
 }
 
-pub fn view(s: &App, _cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
+pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     let d = &s.data;
     let header = TopBar::new("Projections");
     if d.active_accounts().next().is_none() {
@@ -221,26 +220,27 @@ pub fn view(s: &App, _cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen 
         return header.subtitle("No scenarios").over(page(k, "projections", [empty]));
     }
     let projections = d.project_all(s.projections.horizon);
-    let years = s.projections.horizon;
-    let subtitle = format!(
-        "From your balances on {} · {} over {years} {}",
-        snapshot.date.short(),
-        match d.scenarios.len() {
-            1 => "1 scenario".to_owned(),
-            n => format!("{n} scenarios"),
-        },
-        if years == 1 { "year" } else { "years" },
-    );
+    let subtitle = match d.scenarios.len() {
+        1 => "1 scenario".to_owned(),
+        n => format!("{n} scenarios"),
+    };
     dialogs::build(s, k, layer);
-    header.subtitle(subtitle).over(page(
-        k,
-        "projections",
-        [
-            chart::build(s, k, &projections, snapshot.date),
-            assumptions::build(s, k, &projections),
-            milestones::build(s, k, &projections),
-        ],
-    ))
+    let (presets, stepper) = chart::horizon(s, k);
+    let add = crate::ui::buttons::secondary("New scenario")
+        .icon(&icons::PLUS)
+        .on_press(|s: &mut App, _: &mut Tx| s.open_new_scenario())
+        .build(k)
+        .key("projections/new-scenario");
+    let header = header.subtitle(subtitle).scope(presets).scope(stepper).action(add);
+    let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
+    let wide = crate::ui::page_width(cx.window_size().0, sidebar) >= 860.0;
+    let (milestones, assumptions) = (milestones::build(s, k, &projections), assumptions::build(s, k, layer, &projections));
+    let lower = if wide {
+        rune::row().key("projections/lower").w_full().gap(14.0).items_start().child(milestones.grow(0.85).w(0.0)).child(assumptions.grow(1.15).w(0.0))
+    } else {
+        rune::col().key("projections/lower").w_full().gap(14.0).child(assumptions).child(milestones)
+    };
+    header.over(page(k, "projections", [chart::build(s, k, &projections, snapshot.date), lower]))
 }
 
 /// `1 year`, `5 years`.

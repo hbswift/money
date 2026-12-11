@@ -2,7 +2,7 @@
 //! with its rate and monthly amount editable in place, and where it ends up.
 
 use rune::{Align, El, Key, KeyEvent, TextEdit, Tx, col, el, row, text};
-use rune_kit::{Badge, BadgeVariant, Button, ButtonVariant, ControlSize, Kit, TextInput};
+use rune_kit::{Badge, BadgeVariant, Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit, Menu, MenuItem, TextInput};
 
 use super::actions::field_text;
 use super::{Field, years_word};
@@ -10,28 +10,43 @@ use crate::app::App;
 use crate::model::projection::{AccountProjection, Payoff, Projection, format_rate_percent};
 use crate::model::{Account, AccountId, AccountKind, Assumption, Scenario};
 use crate::ui::theme::tabular;
-use crate::ui::{MoneyText, buttons, section, series_color};
+use crate::ui::{MoneyText, buttons, icons, series_color};
 
-const RATE_W: f32 = 80.0;
-const MONTHLY_W: f32 = 108.0;
-const END_W: f32 = 104.0;
-const STATUS_W: f32 = 60.0;
-const GAP: f32 = 10.0;
+const RATE_W: f32 = 70.0;
+const MONTHLY_W: f32 = 88.0;
+const END_W: f32 = 88.0;
+const STATUS_W: f32 = 52.0;
+const GAP: f32 = 8.0;
 
-pub fn build(s: &App, k: &Kit, projections: &[Projection]) -> El {
+pub fn build(s: &App, k: &Kit, layer: &mut Vec<El>, projections: &[Projection]) -> El {
     let Some(scenario) = s.edited_scenario() else { return el() };
     let projection = projections.iter().find(|p| p.scenario == scenario.id);
-    let add = buttons::section_add("New scenario")
-        .on_press(|s: &mut App, _: &mut Tx| s.open_new_scenario())
-        .build(k)
-        .key("projections/new-scenario");
-    let body = col()
+    let head = row()
         .w_full()
-        .gap(14.0)
+        .gap(10.0)
+        .items_center()
+        .flex_wrap()
+        .child(text("Assumptions").font(crate::ui::theme::SECTION_TITLE).color(k.c.text_base).role("heading"))
+        .child(row().grow(1.0))
         .child(chips(s, k, scenario))
-        .child(editing(s, k, scenario))
-        .child(table(s, k, scenario, projection));
-    section(k, "projections/assumptions", "Assumptions", Some(add), body)
+        .child(menu(s, k, layer));
+    let defaults = match scenario.preset {
+        Some(p) => format!("Accounts you haven't set use {}'s defaults for their kind.", p.name()),
+        None => "Accounts you haven't set grow at 0% with no monthly amount.".to_owned(),
+    };
+    let editing = text(format!("Editing {} \u{b7} {defaults}", scenario.name))
+        .key("projections/editing")
+        .font(k.ty.small)
+        .color(k.c.text_muted)
+        .wrap();
+    crate::ui::card(k)
+        .key("projections/assumptions")
+        .min_w(0.0)
+        .padding(20.0)
+        .gap(10.0)
+        .child(head)
+        .child(editing)
+        .child(table(s, k, scenario, projection))
 }
 
 /// One chip per scenario, dotted in its line's colour; the edited one pressed.
@@ -49,51 +64,37 @@ fn chips(s: &App, k: &Kit, edited: &Scenario) -> El {
             .build(k)
             .key(format!("projections/scenario-{id}"))
     });
-    row().key("projections/scenarios").w_full().gap(6.0).flex_wrap().label("Scenarios").children(chips)
+    row().key("projections/scenarios").gap(4.0).flex_wrap().label("Scenarios").children(chips)
 }
 
-/// "Editing Expected", where its defaults come from, and rename / duplicate / delete.
-fn editing(s: &App, k: &Kit, sc: &Scenario) -> El {
-    let defaults = match sc.preset {
-        Some(p) => format!("Accounts you haven't set use {}'s defaults for their kind.", p.name()),
-        None => "Accounts you haven't set grow at 0% with no monthly amount.".to_owned(),
-    };
-    let words = col()
-        .grow(1.0)
-        .shrink()
-        .min_w(200.0)
-        .gap(2.0)
-        .child(text(format!("Editing {}", sc.name)).font(k.ty.ui_medium).color(k.c.text_base).truncate())
-        .child(text(defaults).font(k.ty.caption()).color(k.c.text_muted).wrap());
-    let only = s.data.scenarios.len() <= 1;
-    let action = |label: &str, key: &str, f: fn(&mut App)| {
-        buttons::section_action(label)
-            .on_press(move |s: &mut App, _: &mut Tx| f(s))
-            .build(k)
-            .key(key.to_owned())
-    };
-    let delete = buttons::section_action("Delete…")
-        .disabled(only)
-        .help(if only { "Keep at least one scenario" } else { "Delete this scenario" })
-        .on_press(|s: &mut App, _: &mut Tx| s.ask_delete_scenario())
-        .build(k)
-        .key("projections/delete-scenario");
-    row()
-        .key("projections/editing")
-        .w_full()
-        .gap(8.0)
-        .items_center()
-        .flex_wrap()
-        .child(words)
-        .child(
-            row()
-                .gap(2.0)
-                .child(action("Rename…", "projections/rename-scenario", App::open_rename_scenario))
-                .child(action("Duplicate", "projections/duplicate-scenario", |s| {
-                    s.duplicate_edited_scenario();
-                }))
-                .child(delete),
-        )
+/// The edited scenario's actions: Rename…, Duplicate, Delete… (not the last one).
+fn menu(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
+    let trigger = IconButton::new(&icons::DOTS)
+        .variant(IconButtonVariant::GhostMuted)
+        .control_size(ControlSize::Small)
+        .label("Scenario actions")
+        .help("Rename, duplicate or delete this scenario")
+        .on_press(|s: &mut App, _: &mut Tx| s.projections.menu_open = !s.projections.menu_open)
+        .build(k);
+    let mut m = Menu::new("projections/scenario-menu")
+        .trigger(trigger)
+        .open(s.projections.menu_open)
+        .on_close(|s: &mut App| s.projections.menu_open = false)
+        .item(MenuItem::new("Rename…").key("projections/rename-scenario").on_select(|s: &mut App| {
+            s.projections.menu_open = false;
+            s.open_rename_scenario();
+        }))
+        .item(MenuItem::new("Duplicate").key("projections/duplicate-scenario").on_select(|s: &mut App| {
+            s.projections.menu_open = false;
+            s.duplicate_edited_scenario();
+        }));
+    if s.data.scenarios.len() > 1 {
+        m = m.separator().item(MenuItem::new("Delete…").key("projections/delete-scenario").danger(true).on_select(|s: &mut App| {
+            s.projections.menu_open = false;
+            s.ask_delete_scenario();
+        }));
+    }
+    m.build(k, layer)
 }
 
 fn table(s: &App, k: &Kit, sc: &Scenario, p: Option<&Projection>) -> El {
@@ -103,8 +104,8 @@ fn table(s: &App, k: &Kit, sc: &Scenario, p: Option<&Projection>) -> El {
             return None;
         }
         let (title, rate, monthly) = match kind {
-            AccountKind::Asset => ("Assets", "Growth / yr", "Contribution"),
-            AccountKind::Liability => ("Liabilities", "Interest / yr", "Payment"),
+            AccountKind::Asset => ("Assets", "Growth / yr", "Monthly in"),
+            AccountKind::Liability => ("Liabilities", "Interest / yr", "Monthly payment"),
         };
         let head = row()
             .w_full()
@@ -149,13 +150,8 @@ fn account_row(s: &App, k: &Kit, sc: &Scenario, a: &Account, p: Option<&Projecti
         .grow(1.0)
         .shrink()
         .min_w(0.0)
-        .child(text(a.name.clone()).font(k.ty.ui_medium).color(k.c.text_base).truncate())
-        .child(
-            row()
-                .gap(4.0)
-                .child(MoneyText::new(now, sym).whole().muted().style(k.ty.caption()).align_start().build(k))
-                .child(text("now").font(k.ty.caption()).color(k.c.text_faint)),
-        );
+        .label(format!("{}, {} now", a.name, now.format_whole(sym)))
+        .child(text(a.name.clone()).font(k.ty.ui).color(k.c.text_base).truncate());
     let status = if sc.is_custom(a.id) {
         let id = a.id;
         let default = sc.default_assumption(a);
@@ -170,7 +166,7 @@ fn account_row(s: &App, k: &Kit, sc: &Scenario, a: &Account, p: Option<&Projecti
     };
     let line = row()
         .w_full()
-        .min_h(48.0)
+        .min_h(38.0)
         .gap(GAP)
         .items_center()
         .child(name)
