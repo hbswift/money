@@ -1,0 +1,283 @@
+//! Headless tests: the dashboard's figures against the models, navigation by pointer and
+//! keyboard, and every state.
+
+use rune::{Key, Runtime};
+use serde_json::Value;
+
+use super::scenes;
+use crate::app::{App, Route};
+use crate::model::expenses::{Period, Scope};
+use crate::model::overview::{OUTLOOK_YEARS, age_words};
+use crate::model::{Data, Date, demo};
+use crate::testutil::{frames, node, press, runtime, shows_text};
+
+fn open(data: Data) -> Runtime<App> {
+    let mut rt = runtime(App::scene(data, Route::Overview));
+    rt.frame(0.0);
+    frames(&mut rt, 1);
+    rt
+}
+
+/// The accessible name of the node keyed `key` (a block's whole reading).
+fn name(tree: &Value, key: &str) -> String {
+    node(tree, key)
+        .and_then(|n| n.get("name"))
+        .and_then(Value::as_str)
+        .unwrap_or_else(|| panic!("no node {key} with a name in {tree:#}"))
+        .to_owned()
+}
+
+fn has(tree: &Value, key: &str) -> bool {
+    node(tree, key).is_some()
+}
+
+fn focused(rt: &Runtime<App>) -> Option<String> {
+    rt.elements().into_iter().find(|e| e.focused).and_then(|e| e.key)
+}
+
+fn day(d: Date) -> String {
+    format!("{} {}", d.month_short(), d.day())
+}
+
+#[test]
+fn the_demo_dashboard_shows_the_models_figures() {
+    let d = demo::data();
+    let today = demo::today();
+    let sym = d.symbol().to_owned();
+    let rt = open(d.clone());
+    let tree = rt.accessibility_json();
+
+    // Net worth: the latest snapshot, its change since the one before, assets and liabilities.
+    let now = d.net_worth_now(today).unwrap_or_else(|| panic!("demo has snapshots"));
+    let (prev_date, _) = now.previous.unwrap_or_else(|| panic!("demo has two snapshots"));
+    let change = now.change().unwrap_or_else(|| panic!("change")).net_worth;
+    let nw = name(&tree, "overview/net-worth");
+    for expected in [
+        format!("Net worth {}", now.totals.net_worth.format_whole(&sym)),
+        format!("{} {}", if change.is_negative() { "down" } else { "up" }, change.abs().format(&sym)),
+        crate::ui::percent(now.ratio().unwrap_or_default().abs()),
+        format!("since {}", prev_date.short()),
+        format!("Assets {}", now.totals.assets.format_whole(&sym)),
+        format!("liabilities {}", now.totals.liabilities.format_whole(&sym)),
+        format!("Balances from {}", now.date.short()),
+    ] {
+        assert!(nw.contains(&expected), "net worth block says {nw:?}, missing {expected:?}");
+    }
+    assert!(has(&tree, "overview/chart"), "the history chart is drawn");
+    assert!(!has(&tree, "overview/stale"), "19 days isn't stale");
+
+    // Spending and utilities: this year against last year to the same date, as Expenses has it.
+    let year = today.year();
+    let cmp = d.comparison(year, today);
+    assert!(cmp.to_date && cmp.since.is_none(), "the demo compares 2026 with 2025 to Nov 20");
+    for (key, scope, title) in [
+        ("overview/spending", Scope::All, format!("Spent in {year}")),
+        ("overview/utilities", Scope::Utilities, format!("Utilities in {year}")),
+    ] {
+        let fig = d.figure(year, today, scope);
+        let (delta, _) = fig.change().unwrap_or_else(|| panic!("2025 has bills"));
+        let (average, months) = d.monthly_average(year, today, scope);
+        let said = name(&tree, key);
+        for expected in [
+            format!("{title}: {}", fig.total.format_whole(&sym)),
+            format!("{} {}", if delta.is_positive() { "up" } else { "down" }, delta.abs().format(&sym)),
+            format!("vs {} to {}", year - 1, day(cmp.last.to)),
+            format!("{} a month on average over {months} months", average.format_whole(&sym)),
+        ] {
+            assert!(said.contains(&expected), "{key} says {said:?}, missing {expected:?}");
+        }
+    }
+
+    // Ten years ahead under Expected, with the range across the three scenarios.
+    let o = d.outlook(OUTLOOK_YEARS).unwrap_or_else(|| panic!("demo projects"));
+    let said = name(&tree, "overview/outlook");
+    for expected in [
+        format!("In 10 years: {} under the Expected scenario", o.net_worth.format_whole(&sym)),
+        format!("From {} to {} across 3 scenarios", o.low.format_compact(&sym), o.high.format_compact(&sym)),
+    ] {
+        assert!(said.contains(&expected), "outlook says {said:?}, missing {expected:?}");
+    }
+    assert!(rt.duplicate_keys().is_empty(), "{:?}", rt.duplicate_keys());
+}
+
+const BLOCKS: [(&str, Route); 4] = [
+    ("overview/net-worth", Route::NetWorth),
+    ("overview/spending", Route::Expenses),
+    ("overview/utilities", Route::Expenses),
+    ("overview/outlook", Route::Projections),
+];
+
+fn back_to_overview(rt: &mut Runtime<App>) {
+    rt.update(|s, _| s.navigate(Route::Overview));
+    frames(rt, 2);
+    assert_eq!(rt.state.route, Route::Overview);
+}
+
+#[test]
+fn each_block_opens_its_screen_on_click() {
+    let mut rt = open(demo::data());
+    for (key, route) in BLOCKS {
+        rt.click(key);
+        frames(&mut rt, 2);
+        assert_eq!(rt.state.route, route, "clicking {key}");
+        back_to_overview(&mut rt);
+    }
+}
+
+#[test]
+fn each_block_opens_its_screen_with_return_or_space() {
+    let mut rt = open(demo::data());
+    for (key, route) in BLOCKS {
+        for k in [Key::Enter, Key::Text(" ".into())] {
+            rt.update(|_, tx| tx.focus(key, true));
+            frames(&mut rt, 1);
+            assert_eq!(focused(&rt).as_deref(), Some(key));
+            press(&mut rt, k.clone());
+            frames(&mut rt, 1);
+            assert_eq!(rt.state.route, route, "{k:?} on {key}");
+            back_to_overview(&mut rt);
+        }
+    }
+}
+
+#[test]
+fn tab_visits_the_blocks_in_reading_order() {
+    let mut rt = open(scenes::stale());
+    let mut seen: Vec<String> = Vec::new();
+    for _ in 0..16 {
+        press(&mut rt, Key::Tab);
+        if let Some(k) = focused(&rt).filter(|k| k.starts_with("overview/"))
+            && !seen.contains(&k)
+        {
+            seen.push(k);
+        }
+    }
+    let order = ["overview/stale-update", "overview/net-worth", "overview/spending", "overview/utilities", "overview/outlook"];
+    assert_eq!(seen, order, "focus order");
+}
+
+#[test]
+fn a_new_file_gets_the_welcome_and_the_first_step() {
+    let mut rt = open(Data::new_file());
+    let tree = rt.accessibility_json();
+    assert!(has(&tree, "overview/welcome"));
+    for words in ["Welcome to Money", "Net worth", "Expenses", "Projections", "First, add your accounts"] {
+        assert!(shows_text(&tree, words), "{words}");
+    }
+    assert!(!has(&tree, "overview/net-worth") && !has(&tree, "overview/spending"), "no zeros");
+    assert!(!shows_text(&tree, "$0"), "no zeros");
+    rt.click("overview/start");
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.route, Route::NetWorth);
+    back_to_overview(&mut rt);
+    rt.click("overview/start-bills");
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.route, Route::Expenses);
+}
+
+#[test]
+fn accounts_without_balances_ask_for_the_first_snapshot() {
+    let mut rt = open(scenes::accounts_only());
+    let tree = rt.accessibility_json();
+    assert!(!has(&tree, "overview/welcome") && !has(&tree, "overview/net-worth"));
+    assert!(shows_text(&tree, "Record your first balances"));
+    assert!(shows_text(&tree, "You have 3 accounts."));
+    assert!(name(&tree, "overview/spending").contains("no bills logged yet"));
+    assert!(name(&tree, "overview/outlook").contains("Record your balances"));
+    rt.click("overview/record-balances");
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.route, Route::NetWorth);
+}
+
+#[test]
+fn one_snapshot_shows_net_worth_without_a_change_or_chart() {
+    let d = scenes::one_snapshot();
+    let now = d.current_totals();
+    let rt = open(d.clone());
+    let tree = rt.accessibility_json();
+    let nw = name(&tree, "overview/net-worth");
+    assert!(nw.contains(&format!("Net worth {}.", now.net_worth.format_whole(d.symbol()))), "{nw}");
+    assert!(!nw.contains("since"), "{nw}");
+    assert!(shows_text(&tree, "The chart starts with your second snapshot."));
+    assert!(!has(&tree, "overview/chart"));
+    // Bills and the projection don't depend on a second snapshot.
+    assert!(has(&tree, "overview/utilities"));
+    let o = d.outlook(OUTLOOK_YEARS).unwrap_or_else(|| panic!("projects"));
+    assert!(name(&tree, "overview/outlook").contains(&o.net_worth.format_whole(d.symbol())));
+}
+
+#[test]
+fn no_bills_leaves_net_worth_and_the_outlook_alone() {
+    let d = scenes::no_bills();
+    let rt = open(d.clone());
+    let tree = rt.accessibility_json();
+    let nw = name(&tree, "overview/net-worth");
+    assert!(nw.contains(&d.current_totals().net_worth.format_whole(d.symbol())), "{nw}");
+    assert!(has(&tree, "overview/chart"));
+    assert!(name(&tree, "overview/spending").contains("no bills logged yet"));
+    assert!(shows_text(&tree, "No bills logged yet"));
+    assert!(!has(&tree, "overview/utilities"), "one prompt, not two empty tiles");
+    let o = d.outlook(OUTLOOK_YEARS).unwrap_or_else(|| panic!("projects"));
+    assert!(name(&tree, "overview/outlook").contains(&o.net_worth.format_whole(d.symbol())));
+}
+
+#[test]
+fn bills_without_accounts_show_spending_and_ask_for_accounts() {
+    let d = scenes::bills_only();
+    let today = demo::today();
+    let mut rt = open(d.clone());
+    let tree = rt.accessibility_json();
+    assert!(!has(&tree, "overview/welcome") && !has(&tree, "overview/net-worth"));
+    assert!(shows_text(&tree, "Add your accounts"));
+    let total = d.figure(today.year(), today, Scope::All).total;
+    assert!(name(&tree, "overview/spending").contains(&total.format_whole(d.symbol())));
+    let utilities = d.figure(today.year(), today, Scope::Utilities).total;
+    assert!(name(&tree, "overview/utilities").contains(&utilities.format_whole(d.symbol())));
+    assert!(name(&tree, "overview/outlook").contains("Once your accounts have balances"));
+    rt.click("overview/add-accounts");
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.route, Route::NetWorth);
+}
+
+#[test]
+fn old_balances_get_a_gentle_reminder_with_the_way_to_update() {
+    let d = scenes::stale();
+    let now = d.net_worth_now(demo::today()).unwrap_or_else(|| panic!("snapshots"));
+    assert!(now.is_stale() && now.age_days == 80, "{now:?}");
+    let mut rt = open(d);
+    let tree = rt.accessibility_json();
+    assert!(has(&tree, "overview/stale"));
+    let words = format!("Your balances are from {}, {}.", now.date.short(), age_words(now.age_days));
+    assert!(shows_text(&tree, &words), "{words}");
+    // Fresh balances: no reminder (checked on the demo in the first test too).
+    rt.click("overview/stale-update");
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.route, Route::NetWorth);
+}
+
+#[test]
+fn a_new_year_before_its_first_bill_shows_last_year_instead_of_a_comparison() {
+    let d = demo::data();
+    let mut app = App::scene(d.clone(), Route::Overview);
+    app.today = Date::new(2027, 1, 4).unwrap_or_else(|| panic!("date"));
+    let mut rt = runtime(app);
+    rt.frame(0.0);
+    frames(&mut rt, 1);
+    let tree = rt.accessibility_json();
+    let said = name(&tree, "overview/spending");
+    assert!(said.contains("Nothing logged yet this year"), "{said}");
+    let last = d.total(Period::year(2026), Scope::All);
+    assert!(said.contains(&format!("{} in 2026 as a whole", last.format_whole(d.symbol()))), "{said}");
+    assert!(!said.contains(" up ") && !said.contains(" down "), "an empty year isn't a saving: {said}");
+}
+
+#[test]
+fn without_an_expected_scenario_the_outlook_names_the_one_it_uses() {
+    let d = scenes::one_scenario();
+    let rt = open(d.clone());
+    let tree = rt.accessibility_json();
+    let said = name(&tree, "overview/outlook");
+    assert!(said.contains("under the Retire at 55 scenario (there is no Expected scenario)"), "{said}");
+    assert!(shows_text(&tree, "Retire at 55 scenario, 2036"));
+    assert!(!said.contains("across"), "one scenario, no range: {said}");
+}

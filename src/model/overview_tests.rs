@@ -1,0 +1,148 @@
+use super::*;
+use crate::model::projection::simulate;
+use crate::model::{AccountCategory, Balance, demo};
+
+fn date(y: i32, m: u32, d: u32) -> Date {
+    Date::new(y, m, d).unwrap_or_else(|| panic!("valid date"))
+}
+
+/// One cash account worth `units`, recorded on `on`.
+fn one_account(units: i64, on: Date) -> Data {
+    let mut d = Data::new_file();
+    let a = d.add_account("Checking", AccountCategory::Cash);
+    d.upsert_snapshot(on, "", vec![Balance { account: a, amount: Money::from_units(units) }]);
+    d
+}
+
+#[test]
+fn net_worth_now_matches_the_latest_snapshot_and_its_change() {
+    let d = demo::data();
+    let now = d.net_worth_now(demo::today()).unwrap_or_else(|| panic!("demo has snapshots"));
+    let latest = d.latest_snapshot().unwrap_or_else(|| panic!("latest"));
+    let previous = d.previous_snapshot().unwrap_or_else(|| panic!("previous"));
+    assert_eq!(now.date, latest.date);
+    assert_eq!(now.totals, d.current_totals());
+    assert_eq!(now.previous, Some((previous.date, previous.totals(&d.accounts))));
+    let change = now.change().unwrap_or_else(|| panic!("change"));
+    assert_eq!(change.net_worth, now.totals.net_worth - previous.totals(&d.accounts).net_worth);
+    // The same change the Net worth screen's comparison gives.
+    assert_eq!(Some(change), d.latest_comparison().map(|c| c.change()));
+    assert_eq!(now.age_days, 19, "Nov 1 to Nov 20");
+    assert!(!now.is_stale());
+}
+
+#[test]
+fn net_worth_now_needs_a_snapshot() {
+    assert_eq!(Data::new_file().net_worth_now(demo::today()), None);
+    let one = one_account(1_000, demo::today());
+    let now = one.net_worth_now(demo::today()).unwrap_or_else(|| panic!("one snapshot"));
+    assert_eq!(now.totals.net_worth, Money::from_units(1_000));
+    assert_eq!((now.previous, now.change(), now.ratio()), (None, None, None));
+}
+
+#[test]
+fn a_snapshot_goes_stale_after_a_month() {
+    let today = date(2026, 11, 20);
+    let at = |days: i64| one_account(1, today.add_days(-days)).net_worth_now(today).map(|n| n.is_stale());
+    assert_eq!(at(0), Some(false));
+    assert_eq!(at(31), Some(false));
+    assert_eq!(at(32), Some(true));
+    assert_eq!(at(400), Some(true));
+    // A snapshot dated after today is fresh, not negatively old.
+    let future = one_account(1, date(2026, 12, 1)).net_worth_now(today);
+    assert_eq!(future.map(|n| n.age_days), Some(0));
+}
+
+#[test]
+fn ages_read_naturally() {
+    assert_eq!(age_words(0), "today");
+    assert_eq!(age_words(-3), "today");
+    assert_eq!(age_words(1), "yesterday");
+    assert_eq!(age_words(19), "19 days ago");
+    assert_eq!(age_words(32), "5 weeks ago");
+    assert_eq!(age_words(45), "6 weeks ago");
+    assert_eq!(age_words(60), "2 months ago");
+    assert_eq!(age_words(80), "2 months ago");
+    assert_eq!(age_words(90), "3 months ago");
+    assert_eq!(age_words(364), "12 months ago");
+    assert_eq!(age_words(365), "over a year ago");
+}
+
+#[test]
+fn the_ratio_is_against_the_previous_net_worth() {
+    let mut d = one_account(1_000, date(2026, 10, 1));
+    let a = d.accounts[0].id;
+    d.upsert_snapshot(date(2026, 11, 1), "", vec![Balance { account: a, amount: Money::from_units(1_100) }]);
+    let now = d.net_worth_now(date(2026, 11, 2)).unwrap_or_else(|| panic!("snapshots"));
+    assert_eq!(now.change().map(|c| c.net_worth), Some(Money::from_units(100)));
+    assert!(now.ratio().is_some_and(|r| (r - 0.1).abs() < 1e-12));
+}
+
+#[test]
+fn the_expected_scenario_is_found_by_name_then_preset_then_position() {
+    let mut d = Data::new_file();
+    let expected = d.scenarios[1].id;
+    assert_eq!(d.expected_scenario().map(|s| s.id), Some(expected));
+
+    // Renamed: still found by its preset.
+    d.rename_scenario(expected, "Middle road");
+    assert_eq!(d.expected_scenario().map(|s| s.id), Some(expected));
+
+    // A scenario the user named Expected wins over the preset.
+    let mine = d.add_scenario("  expected ", None);
+    assert_eq!(d.expected_scenario().map(|s| s.id), Some(mine));
+
+    // Neither: the first one.
+    d.delete_scenario(mine);
+    d.delete_scenario(expected);
+    assert_eq!(d.expected_scenario().map(|s| s.id), d.scenarios.first().map(|s| s.id));
+
+    d.scenarios.clear();
+    assert!(d.expected_scenario().is_none());
+}
+
+#[test]
+fn the_outlook_is_the_expected_projection_with_the_range_across_scenarios() {
+    let d = demo::data();
+    let o = d.outlook(OUTLOOK_YEARS).unwrap_or_else(|| panic!("demo projects"));
+    let expected = d.expected_scenario().unwrap_or_else(|| panic!("expected"));
+    assert_eq!((o.scenario, o.name.as_str(), o.is_expected), (expected.id, "Expected", true));
+    let at10 = |s: &Scenario| d.project(s, 10).map(|p| p.at_year(10).net_worth);
+    assert_eq!(Some(o.net_worth), at10(expected));
+    assert_eq!(o.start, d.current_totals().net_worth);
+    let all: Vec<Money> = d.scenarios.iter().filter_map(at10).collect();
+    assert_eq!(Some(o.low), all.iter().min().copied());
+    assert_eq!(Some(o.high), all.iter().max().copied());
+    assert!(o.low < o.net_worth && o.net_worth < o.high, "{o:?}");
+    assert_eq!(o.scenarios, 3);
+    assert!(o.has_range());
+}
+
+#[test]
+fn the_outlook_matches_the_engine_for_one_account() {
+    // $10,000 cash at Expected's default 2% for ten years.
+    let d = one_account(10_000, demo::today());
+    let o = d.outlook(10).unwrap_or_else(|| panic!("projects"));
+    let start = d.projection_starts(&d.scenarios[1]).unwrap_or_default();
+    assert_eq!(o.net_worth, simulate(o.scenario, &start, 10).at_year(10).net_worth);
+    assert_eq!(o.net_worth, Money::from_units_f64(10_000.0 * (1.0f64 + 0.02 / 12.0).powi(120)));
+}
+
+#[test]
+fn a_lone_scenario_stands_in_for_expected_and_has_no_range() {
+    let mut d = one_account(10_000, demo::today());
+    d.scenarios.retain(|s| s.preset == Some(ScenarioPreset::Optimistic));
+    let o = d.outlook(10).unwrap_or_else(|| panic!("projects"));
+    assert_eq!((o.name.as_str(), o.is_expected, o.scenarios), ("Optimistic", false, 1));
+    assert!(!o.has_range());
+}
+
+#[test]
+fn no_outlook_without_a_snapshot_or_scenarios() {
+    let mut d = Data::new_file();
+    d.add_account("Checking", AccountCategory::Cash);
+    assert!(d.outlook(10).is_none(), "no snapshot");
+    let mut d = one_account(5, demo::today());
+    d.scenarios.clear();
+    assert!(d.outlook(10).is_none(), "no scenarios");
+}

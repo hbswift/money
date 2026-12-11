@@ -1,53 +1,93 @@
-//! Overview: the landing dashboard across every feature.
+//! Overview: the landing dashboard, answering at a glance what you're worth, which way it's
+//! moving, what you're spending this year, and where it's heading.
 //!
-//! STUB: replace with the real dashboard (see "Overview" in AGENTS.md). Keep `Ui`, `view`'s
-//! signature and `SCENES`' names; add whatever else you need.
+//! The page: an optional reminder when the latest balances are over a month old; the net worth
+//! block (the figure, its change since the previous snapshot, assets and liabilities, and a
+//! small history chart); then three tiles: spending this year and utilities this year (each
+//! against last year to the same date) and net worth in ten years under the Expected scenario,
+//! with the range across scenarios. Every block is a button that opens its screen (click,
+//! Space or Return). Each block degrades on its own: missing bills don't blank net worth.
+//!
+//! A brand-new file (no accounts, no bills) gets a welcome instead: what the app does, and the
+//! first step.
+//!
+//! Arithmetic comes from the feature models and `model::overview`; this module only lays out.
+
+mod net_worth;
+mod scenes;
+#[cfg(test)]
+mod tests;
+mod tiles;
+mod welcome;
 
 use rune::{Cx, El, Tx, row};
 use rune_kit::Kit;
 
-use crate::app::{App, Route, Scene};
-use crate::model::{Data, demo};
-use crate::ui::{EmptyState, PageHeader, StatCard, icons, page};
+pub use scenes::SCENES;
+
+use crate::app::{App, Route};
+use crate::ui::{PageHeader, page};
 
 /// Overview's transient view state.
 #[derive(Default)]
-pub struct Ui {}
-
-pub const SCENES: &[Scene] = &[
-    ("overview", |s| *s = App::scene(demo::data(), Route::Overview)),
-    ("overview-empty", |s| *s = App::scene(Data::new_file(), Route::Overview)),
-];
+pub struct Ui {
+    /// The net-worth chart's hovered point.
+    pub hover: Option<usize>,
+}
 
 pub fn view(s: &App, _cx: &mut Cx<App>, k: &Kit, _layer: &mut Vec<El>) -> El {
-    let header = PageHeader::new("Overview").subtitle(s.today.short()).build(k);
-    if s.data.accounts.is_empty() {
-        let empty = EmptyState::new(
-            "Start with your accounts",
-            "Money tracks your net worth from the balances of your accounts. Add them first, then \
-             log bills and plan ahead.",
-        )
-        .icon(&icons::OVERVIEW)
-        .action("overview/start", "Add accounts", |s: &mut App, _: &mut Tx| s.navigate(Route::NetWorth))
-        .build(k);
-        return page(k, "overview", header, [empty]);
+    let d = &s.data;
+    if d.accounts.is_empty() && d.bills.is_empty() {
+        return welcome::view(s, k);
     }
-    let sym = s.symbol();
-    let t = s.data.current_totals();
-    let figures = row()
-        .key("overview/figures")
+    let header = PageHeader::new("Overview").subtitle(s.today.short()).build(k);
+    let mut blocks = Vec::new();
+    if let Some(reminder) = net_worth::stale_reminder(s, k) {
+        blocks.push(reminder);
+    }
+    blocks.push(net_worth::block(s, k));
+    blocks.push(tiles::row_of_tiles(s, k));
+    page(k, "overview", header, blocks)
+}
+
+/// Makes `card` a button that opens `route`: pointer, Space and Return, with the kit's focus
+/// ring and a hover border. `label` is what assistive technology reads.
+fn link(k: &Kit, card: El, route: Route, label: String) -> El {
+    let card = card
+        .role("button")
+        .focusable(true)
+        .press_on_return()
+        .label(label)
+        .on_press(move |s: &mut App, _: &mut Tx| s.navigate(route))
+        .hover_border(k.c.border_strong)
+        .cursor(rune::Cursor::Pointer);
+    k.focus_ring(card, 2.0, 2.0)
+}
+
+/// A block's heading: its icon and name, and a caret at the end (the block opens a screen).
+fn heading(k: &Kit, glyph: &'static rune::Icon, title: String) -> El {
+    row()
         .w_full()
-        .gap(16.0)
-        .child(
-            StatCard::new("Net worth", t.net_worth, sym)
-                .caption("Placeholder: the Overview dashboard goes here")
-                .on_press(|s: &mut App, _: &mut Tx| s.navigate(Route::NetWorth))
-                .build(k)
-                .key("overview/net-worth")
-                .grow(1.0)
-                .w(0.0),
-        )
-        .child(StatCard::new("Assets", t.assets, sym).build(k).grow(1.0).w(0.0))
-        .child(StatCard::new("Liabilities", t.liabilities, sym).build(k).grow(1.0).w(0.0));
-    page(k, "overview", header, [figures])
+        .gap(6.0)
+        .items_center()
+        .child(rune::icon(glyph, 14.0).color(k.c.icon_muted))
+        .child(rune::text(title).font(k.ty.ui_medium).color(k.c.text_muted).single_line().truncate().grow(1.0).shrink().min_w(0.0))
+        .child(rune::icon(k.glyph.caret_right, 12.0).color(k.c.text_faint))
+}
+
+/// A card surface (the same as the shared `StatCard` and `section`).
+fn card(k: &Kit) -> El {
+    rune::col().min_w(0.0).radius(k.radius.lg).fill(crate::ui::theme::card_fill(k)).border(1.0, k.c.border_weak)
+}
+
+/// `up $534.93 (2.6%)`, `down $3,517.31 (0.8%)`, `no change`: a change for assistive technology.
+fn change_words(change: crate::model::Money, ratio: Option<f64>, sym: &str) -> String {
+    if change.is_zero() {
+        return "no change".to_owned();
+    }
+    let dir = if change.is_positive() { "up" } else { "down" };
+    match ratio {
+        Some(r) => format!("{dir} {} ({})", change.abs().format(sym), crate::ui::percent(r.abs())),
+        None => format!("{dir} {}", change.abs().format(sym)),
+    }
 }

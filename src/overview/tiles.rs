@@ -1,0 +1,170 @@
+//! The tiles under net worth: spending and utilities this year against last year to the same
+//! date (the Expenses model's comparison), and net worth in ten years under the Expected
+//! scenario with the range across scenarios.
+
+use rune::{El, col, row, text};
+use rune_kit::Kit;
+
+use super::{card, change_words, heading, link};
+use crate::app::{App, Route};
+use crate::model::Date;
+use crate::model::expenses::{Comparison, Period, Scope};
+use crate::model::overview::OUTLOOK_YEARS;
+use crate::ui::theme::FIGURE;
+use crate::ui::{DeltaBadge, MoneyText, icons};
+
+pub fn row_of_tiles(s: &App, k: &Kit) -> El {
+    let mut r = row().key("overview/tiles").w_full().gap(16.0).items_stretch();
+    if s.data.bills.is_empty() {
+        r = r.child(no_bills(k).grow(2.0).w(0.0));
+    } else {
+        r = r
+            .child(spending(s, k, Scope::All).grow(1.0).w(0.0))
+            .child(spending(s, k, Scope::Utilities).grow(1.0).w(0.0));
+    }
+    r.child(outlook(s, k).grow(1.0).w(0.0))
+}
+
+/// A tile: heading, then `body`, on a card that opens `route`.
+fn tile(k: &Kit, key: &str, route: Route, glyph: &'static rune::Icon, title: String, said: String, body: El) -> El {
+    let c = card(k).padding(16.0).gap(6.0).child(heading(k, glyph, title)).child(body);
+    link(k, c, route, said).key(key.to_owned())
+}
+
+/// A muted line under a figure.
+fn caption(k: &Kit, words: String) -> El {
+    text(words).font(k.ty.small).color(k.c.text_muted).single_line().shrink().truncate()
+}
+
+/// What a tile with nothing to show yet says: a short headline and a sentence.
+fn message(k: &Kit, head: &str, words: &str) -> El {
+    col()
+        .w_full()
+        .gap(4.0)
+        .pt(4.0)
+        .child(text(head.to_owned()).font(k.ty.body_medium).color(k.c.text_base))
+        .child(text(words.to_owned()).font(k.ty.ui).color(k.c.text_muted).wrap())
+}
+
+/// `Nov 20`.
+fn day(d: Date) -> String {
+    format!("{} {}", d.month_short(), d.day())
+}
+
+/// What this year is compared with: "vs 2025 to Nov 20", "vs Dec 1 – Nov 20, 2025" (bills
+/// start partway through last year). Worded as the Expenses screen words it.
+fn versus(cmp: &Comparison) -> String {
+    let last = cmp.year - 1;
+    match (cmp.since, cmp.to_date) {
+        (Some(from), _) => format!("vs {} – {}, {last}", day(from), day(cmp.last.to)),
+        (None, true) => format!("vs {last} to {}", day(cmp.last.to)),
+        (None, false) => format!("vs {last}"),
+    }
+}
+
+/// Spending (or utilities) this year so far, against last year to the same date.
+fn spending(s: &App, k: &Kit, scope: Scope) -> El {
+    let d = &s.data;
+    let sym = s.symbol();
+    let year = s.today.year();
+    let (title, key) = match scope {
+        Scope::All => (format!("Spent in {year}"), "overview/spending"),
+        Scope::Utilities => (format!("Utilities in {year}"), "overview/utilities"),
+    };
+    let fig = d.figure(year, s.today, scope);
+    let cmp = d.comparison(year, s.today);
+    let mut said = format!("{title}: {}", fig.total.format_whole(sym));
+    let mut foot = row().gap(8.0).items_center().flex_wrap().min_h(22.0);
+    // An empty year isn't a 100% saving: no comparison until something is logged.
+    if !d.has_bills(Period::year(year), scope) {
+        let words = match scope {
+            Scope::All => "Nothing logged yet this year",
+            Scope::Utilities => "No utility bills yet this year",
+        };
+        foot = foot.child(caption(k, words.to_owned()));
+        said += &format!(". {words}");
+    } else if let Some((change, ratio)) = fig.change() {
+        foot = foot.child(DeltaBadge::new(change, ratio, sym).good_when_down().build(k)).child(caption(k, versus(&cmp)));
+        said += &format!(", {} {}", change_words(change, ratio, sym), versus(&cmp));
+    } else {
+        let words = if cmp.to_date {
+            format!("Nothing logged in {} by {}", year - 1, day(cmp.last.to))
+        } else {
+            format!("Nothing logged in {} to compare", year - 1)
+        };
+        foot = foot.child(caption(k, words.clone()));
+        said += &format!(". {words}");
+    }
+    let mut body = col().w_full().gap(6.0).child(MoneyText::new(fig.total, sym).whole().style(FIGURE).align_start().build(k).shrink().truncate()).child(foot);
+    if let Some((shown, full)) = context(s, scope) {
+        said += &format!(". {full}");
+        body = body.child(caption(k, shown));
+    }
+    said += ". Opens Expenses.";
+    tile(k, key, Route::Expenses, &icons::EXPENSES, title, said, body)
+}
+
+/// A second line under a spending figure (as shown, and in full for assistive technology): the
+/// average month of this year, or before anything is logged this year, last year's total.
+fn context(s: &App, scope: Scope) -> Option<(String, String)> {
+    let d = &s.data;
+    let sym = s.symbol();
+    let year = s.today.year();
+    if d.has_bills(Period::year(year), scope) {
+        let (average, months) = d.monthly_average(year, s.today, scope);
+        let over = if months == 1 { "1 month".to_owned() } else { format!("{months} months") };
+        let average = average.format_whole(sym);
+        return Some((format!("Averaging {average} a month"), format!("{average} a month on average over {over}")));
+    }
+    let last = Period::year(year - 1);
+    d.has_bills(last, scope).then(|| {
+        let words = format!("{} in {} as a whole", d.total(last, scope).format_whole(sym), year - 1);
+        (words.clone(), words)
+    })
+}
+
+/// No bills at all: what logging them gives.
+fn no_bills(k: &Kit) -> El {
+    let body = message(
+        k,
+        "No bills logged yet",
+        "Log bills as you pay them to see this year's spending and utilities against last year's.",
+    );
+    let said = "Spending: no bills logged yet. Opens Expenses.".to_owned();
+    tile(k, "overview/spending", Route::Expenses, &icons::EXPENSES, "Spending".into(), said, body)
+}
+
+/// Net worth in ten years under the Expected scenario, and the range across scenarios.
+fn outlook(s: &App, k: &Kit) -> El {
+    let d = &s.data;
+    let sym = s.symbol();
+    let title = format!("In {OUTLOOK_YEARS} years");
+    let key = "overview/outlook";
+    let glyph = &icons::PROJECTIONS;
+    let Some(o) = d.outlook(OUTLOOK_YEARS) else {
+        let (head, words) = if d.scenarios.is_empty() {
+            ("No scenarios", "Add a scenario to see where your net worth is heading.")
+        } else if d.active_accounts().next().is_none() {
+            ("Not yet", "Once your accounts have balances, see where your net worth is heading.")
+        } else {
+            ("Not yet", "Record your balances to see where your net worth is heading.")
+        };
+        let body = message(k, head, words);
+        return tile(k, key, Route::Projections, glyph, title.clone(), format!("{title}: {words} Opens Projections."), body);
+    };
+    let when = s.today.add_months(o.years as i32 * 12).year();
+    let scenario = format!("{} scenario, {when}", o.name);
+    let mut said = format!("{title}: {} under the {} scenario", o.net_worth.format_whole(sym), o.name);
+    if !o.is_expected {
+        said += " (there is no Expected scenario)";
+    }
+    let figure = MoneyText::new(o.net_worth, sym).whole().style(FIGURE).align_start().build(k).shrink().truncate();
+    let mut body = col().w_full().gap(6.0).child(figure).child(row().min_h(22.0).items_center().child(caption(k, scenario)));
+    if o.has_range() {
+        let (low, high) = (o.low.format_compact(sym), o.high.format_compact(sym));
+        said += &format!(". From {low} to {high} across {} scenarios", o.scenarios);
+        body = body.child(caption(k, format!("Range {low} – {high}")));
+    }
+    said += ". Opens Projections.";
+    tile(k, key, Route::Projections, glyph, title, said, body)
+}

@@ -10,6 +10,7 @@ pub mod demo;
 pub mod expenses;
 mod ids;
 mod money;
+pub mod overview;
 pub mod projection;
 
 use serde::{Deserialize, Serialize};
