@@ -1,0 +1,172 @@
+//! Expenses' changes to the app: `impl App` methods the view's handlers call. Every change to
+//! saved data goes through `self.edit(..)`.
+
+use rune::Tx;
+
+use super::bill_form::{BillForm, FIRST_FIELD};
+use super::categories::{CategoriesDialog, CategoryForm};
+use crate::app::App;
+use crate::model::expenses::{BillInput, Scope};
+use crate::model::{BillId, CategoryId};
+use crate::ui::TextDraft;
+
+impl App {
+    /// Shows `year`.
+    pub fn set_expense_year(&mut self, year: i32) {
+        self.expenses.year = Some(year);
+        self.expenses.hover = None;
+    }
+
+    /// All spending or utilities only. Drops a bill-list category filter the new scope hides.
+    pub fn set_expense_scope(&mut self, scope: Scope) {
+        self.expenses.scope = scope;
+        self.expenses.hover = None;
+        if scope == Scope::Utilities
+            && let Some(c) = self.expenses.category
+            && !self.data.category(c).is_some_and(|c| c.utility)
+        {
+            self.expenses.category = None;
+        }
+    }
+
+    /// Opens the "Add bill" dialog dated today, on the bill list's filtered category if any.
+    pub fn open_add_bill(&mut self) {
+        let category = self.expenses.category.filter(|c| self.data.category(*c).is_some_and(|c| !c.archived));
+        self.expenses.form = Some(BillForm::new(self.today, category));
+    }
+
+    /// [`App::open_add_bill`] with focus on the category, the first field to fill.
+    pub fn open_add_bill_focused(&mut self, tx: &mut Tx) {
+        self.open_add_bill();
+        tx.focus_when_shown(FIRST_FIELD, true);
+    }
+
+    /// Opens the dialog on bill `id`.
+    pub fn open_edit_bill(&mut self, id: BillId) {
+        if let Some(b) = self.data.bill(id) {
+            self.expenses.form = Some(BillForm::edit(b));
+        }
+    }
+
+    pub fn open_edit_bill_focused(&mut self, id: BillId, tx: &mut Tx) {
+        self.open_edit_bill(id);
+        tx.focus_when_shown(FIRST_FIELD, true);
+    }
+
+    pub fn cancel_bill_form(&mut self) {
+        self.expenses.form = None;
+    }
+
+    /// Validates the form; if it's good, saves the bill. Adding keeps the dialog open for the
+    /// next bill (date and category kept); editing closes it. Returns the bill's id, or `None`
+    /// with the errors shown.
+    pub fn submit_bill_form(&mut self) -> Option<BillId> {
+        let symbol = self.symbol().to_owned();
+        let known: Vec<CategoryId> = self.data.categories.iter().map(|c| c.id).collect();
+        let f = self.expenses.form.as_mut()?;
+        let date = f.date.validate();
+        let category = f.category.filter(|c| known.contains(c));
+        f.category_error = category.is_none().then(|| "Choose a category.".to_owned());
+        let amount = f.amount.validate(&symbol, true);
+        if amount.is_some_and(|a| a.is_zero()) {
+            f.amount.error = Some("Enter an amount other than zero.".to_owned());
+        }
+        let (Some(date), Some(category), Some(amount)) = (date, category, amount) else { return None };
+        if f.amount.error.is_some() {
+            return None;
+        }
+        let input = BillInput { date, category, amount, payee: f.payee.value().to_owned(), note: f.note.value().to_owned() };
+        match f.editing {
+            Some(id) => {
+                self.edit(|d| d.update_bill(id, input));
+                self.expenses.form = None;
+                Some(id)
+            }
+            None => {
+                let id = self.edit(|d| d.add_bill(input));
+                if let Some(f) = &mut self.expenses.form {
+                    f.added.push(id);
+                    f.next();
+                }
+                Some(id)
+            }
+        }
+    }
+
+    /// [`App::submit_bill_form`], then focus back on the first field for the next bill.
+    pub fn submit_bill_form_tx(&mut self, tx: &mut Tx) {
+        if self.submit_bill_form().is_some() && self.expenses.form.is_some() {
+            tx.focus(FIRST_FIELD, true);
+        }
+    }
+
+    pub fn ask_delete_bill(&mut self, id: BillId) {
+        self.expenses.delete = Some(id);
+    }
+
+    /// Deletes the bill waiting for confirmation.
+    pub fn confirm_delete_bill(&mut self) {
+        if let Some(id) = self.expenses.delete.take() {
+            self.edit(|d| d.delete_bill(id));
+            self.expenses.bills.clear_selection();
+        }
+    }
+
+    pub fn open_categories(&mut self) {
+        self.expenses.categories = Some(CategoriesDialog::List);
+    }
+
+    pub fn close_categories(&mut self) {
+        self.expenses.categories = None;
+    }
+
+    pub fn open_add_category(&mut self) {
+        self.expenses.category_form = CategoryForm::default();
+        self.expenses.categories = Some(CategoriesDialog::Edit);
+    }
+
+    pub fn open_edit_category(&mut self, id: CategoryId) {
+        let Some(c) = self.data.category(id) else { return };
+        self.expenses.category_form = CategoryForm { editing: Some(id), name: TextDraft::new(&c.name), utility: c.utility };
+        self.expenses.categories = Some(CategoriesDialog::Edit);
+    }
+
+    /// Validates the category form; if it's good, saves it and goes back to the list. Returns
+    /// the category's id.
+    pub fn submit_category_form(&mut self) -> Option<CategoryId> {
+        let editing = self.expenses.category_form.editing;
+        let name = self.expenses.category_form.name.require("Enter a name for the category.")?;
+        if self.data.category_name_taken(&name, editing) {
+            self.expenses.category_form.name.error = Some(format!("There's already a category named “{name}”."));
+            return None;
+        }
+        let utility = self.expenses.category_form.utility;
+        let id = match editing {
+            Some(id) => {
+                self.edit(|d| d.update_category(id, &name, utility));
+                id
+            }
+            None => self.edit(|d| d.add_category(&name, utility)),
+        };
+        self.expenses.categories = Some(CategoriesDialog::List);
+        Some(id)
+    }
+
+    /// Archives (or restores) a category. Its bills keep it.
+    pub fn archive_category(&mut self, id: CategoryId, archived: bool) {
+        self.edit(|d| d.set_category_archived(id, archived));
+    }
+
+    /// Deletes the category waiting for confirmation (only ever offered when unused).
+    pub fn confirm_delete_category(&mut self) {
+        if let Some(CategoriesDialog::Delete(id)) = self.expenses.categories {
+            if self.data.category_bill_count(id) == 0 {
+                self.edit(|d| d.delete_category(id));
+            }
+            if self.expenses.category == Some(id) {
+                self.expenses.category = None;
+            }
+        }
+        self.expenses.categories = Some(CategoriesDialog::List);
+    }
+}

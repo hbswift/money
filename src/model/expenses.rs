@@ -1,4 +1,10 @@
-//! Expense data: user-editable categories and bills logged one by one.
+//! Expense data: user-editable categories and bills logged one by one, and the arithmetic the
+//! Expenses screen (and the Overview) shows: year totals, utilities-only totals, the
+//! month-by-category grid, monthly sums, and year over year to the same date.
+//!
+//! Everything here is pure: views call these and only format the results.
+
+use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
@@ -47,6 +53,151 @@ pub struct Bill {
     pub note: String,
 }
 
+/// What a bill form produces: a bill without its id.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BillInput {
+    pub date: Date,
+    pub category: CategoryId,
+    pub amount: Money,
+    pub payee: String,
+    pub note: String,
+}
+
+/// Which bills count: every bill, or only those in utility categories.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Scope {
+    #[default]
+    All,
+    Utilities,
+}
+
+/// An inclusive span of dates.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Period {
+    pub from: Date,
+    pub to: Date,
+}
+
+impl Period {
+    /// January 1 to December 31 of `year`.
+    pub fn year(year: i32) -> Period {
+        let from = Date::new(year, 1, 1);
+        let to = Date::new(year, 12, 31);
+        match (from, to) {
+            (Some(from), Some(to)) => Period { from, to },
+            // Outside chrono's range: an empty period.
+            _ => Period { from: Date::new(1970, 1, 2).unwrap_or_else(Date::today), to: Date::new(1970, 1, 1).unwrap_or_else(Date::today) },
+        }
+    }
+
+    pub fn contains(self, d: Date) -> bool {
+        self.from <= d && d <= self.to
+    }
+
+    /// Whether the period is a whole calendar year.
+    pub fn is_whole_year(self) -> bool {
+        self == Period::year(self.from.year())
+    }
+}
+
+/// The two periods a year is compared over.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Comparison {
+    pub year: i32,
+    /// The selected year, up to today if it is the current year.
+    pub this: Period,
+    /// The year before, cut at the same month and day when `to_date`.
+    pub last: Period,
+    /// The selected year is the current, incomplete year: both periods end on today's month
+    /// and day, so a partial year isn't compared with a whole one.
+    pub to_date: bool,
+}
+
+/// How `year` is compared with the year before, given `today`: to the same date for the current
+/// year (Feb 29 compares with Feb 28), whole years otherwise.
+pub fn comparison(year: i32, today: Date) -> Comparison {
+    let (this, last) = (Period::year(year), Period::year(year - 1));
+    if year == today.year() {
+        Comparison {
+            year,
+            this: Period { from: this.from, to: today },
+            last: Period { from: last.from, to: today.with_year(year - 1) },
+            to_date: true,
+        }
+    } else {
+        Comparison { year, this, last, to_date: false }
+    }
+}
+
+/// One headline figure for a year: the year's total, and the comparison with the year before.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Figure {
+    /// Every bill dated in the year.
+    pub total: Money,
+    /// Bills in [`Comparison::this`] (the same as `total` except for future-dated bills in the
+    /// current year).
+    pub this: Money,
+    /// Bills in [`Comparison::last`]; `None` when the previous year has no bills at all, so
+    /// there is nothing to compare with.
+    pub last: Option<Money>,
+}
+
+impl Figure {
+    /// The change against last year, and its ratio (`None` when last year's total is zero).
+    pub fn change(&self) -> Option<(Money, Option<f64>)> {
+        self.last.map(|last| (self.this - last, last.change_ratio(self.this)))
+    }
+}
+
+/// One line of the year-over-year table.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct YoyRow {
+    /// `None` for the totals line.
+    pub category: Option<CategoryId>,
+    pub this: Money,
+    pub last: Money,
+}
+
+impl YoyRow {
+    pub fn diff(&self) -> Money {
+        self.this - self.last
+    }
+
+    /// The change as a fraction of last year (`None` when last year is zero).
+    pub fn ratio(&self) -> Option<f64> {
+        self.last.change_ratio(self.this)
+    }
+}
+
+/// Per category: this year against last year over a [`Comparison`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct YearOverYear {
+    pub cmp: Comparison,
+    /// Categories with a bill in either period, in category order.
+    pub rows: Vec<YoyRow>,
+    pub total: YoyRow,
+    /// Whether the previous year has any bill in scope.
+    pub has_last: bool,
+}
+
+/// One category's line of the month grid.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GridRow {
+    pub category: CategoryId,
+    pub months: [Money; 12],
+    pub total: Money,
+}
+
+/// Spending by category and month for one year, with row and column totals.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MonthGrid {
+    /// Every active category in scope, then any other category with bills in the year.
+    pub rows: Vec<GridRow>,
+    /// Column totals.
+    pub months: [Money; 12],
+    pub total: Money,
+}
+
 impl Data {
     pub fn category(&self, id: CategoryId) -> Option<&ExpenseCategory> {
         self.categories.iter().find(|c| c.id == id)
@@ -56,8 +207,234 @@ impl Data {
     pub fn is_utility(&self, bill: &Bill) -> bool {
         self.category(bill.category).is_some_and(|c| c.utility)
     }
+
+    /// Categories offered for new bills, in order.
+    pub fn active_categories(&self) -> impl Iterator<Item = &ExpenseCategory> {
+        self.categories.iter().filter(|c| !c.archived)
+    }
+
+    pub fn bill(&self, id: BillId) -> Option<&Bill> {
+        self.bills.iter().find(|b| b.id == id)
+    }
+
+    /// Whether `bill` counts in `scope`.
+    pub fn in_scope(&self, bill: &Bill, scope: Scope) -> bool {
+        match scope {
+            Scope::All => true,
+            Scope::Utilities => self.is_utility(bill),
+        }
+    }
+
+    /// Whether category `id` counts in `scope`.
+    fn category_in_scope(&self, id: CategoryId, scope: Scope) -> bool {
+        scope == Scope::All || self.category(id).is_some_and(|c| c.utility)
+    }
+
+    /// The set of utility category ids, for counting many bills without a lookup each.
+    fn utility_ids(&self) -> Vec<CategoryId> {
+        self.categories.iter().filter(|c| c.utility).map(|c| c.id).collect()
+    }
+
+    /// Bills dated in `period` that count in `scope`.
+    pub fn bills_in(&self, period: Period, scope: Scope) -> impl Iterator<Item = &Bill> {
+        let utilities = if scope == Scope::Utilities { Some(self.utility_ids()) } else { None };
+        self.bills
+            .iter()
+            .filter(move |b| period.contains(b.date) && utilities.as_ref().is_none_or(|u| u.contains(&b.category)))
+    }
+
+    /// The sum of bills in `period` and `scope` (refunds subtract).
+    pub fn total(&self, period: Period, scope: Scope) -> Money {
+        self.bills_in(period, scope).map(|b| b.amount).sum()
+    }
+
+    /// Whether any bill in `scope` is dated in `period`.
+    pub fn has_bills(&self, period: Period, scope: Scope) -> bool {
+        self.bills_in(period, scope).next().is_some()
+    }
+
+    /// The date of the first bill ever logged.
+    pub fn first_bill_date(&self) -> Option<Date> {
+        self.bills.iter().map(|b| b.date).min()
+    }
+
+    /// Years that have bills, plus today's year, newest first.
+    pub fn bill_years(&self, today: Date) -> Vec<i32> {
+        let mut years: Vec<i32> = self.bills.iter().map(|b| b.date.year()).chain([today.year()]).collect();
+        years.sort_unstable_by(|a, b| b.cmp(a));
+        years.dedup();
+        years
+    }
+
+    /// The headline figure for `year` in `scope`, compared with the year before as
+    /// [`comparison`] says.
+    pub fn figure(&self, year: i32, today: Date, scope: Scope) -> Figure {
+        let cmp = comparison(year, today);
+        let last = self.has_bills(Period::year(year - 1), scope).then(|| self.total(cmp.last, scope));
+        Figure { total: self.total(Period::year(year), scope), this: self.total(cmp.this, scope), last }
+    }
+
+    /// The average per month of `year` over the months of [`Comparison::this`]: every month of
+    /// a past year, January to today's month (counted whole) of the current one. Rounded to
+    /// the cent. Returns the average and the number of months.
+    pub fn monthly_average(&self, year: i32, today: Date, scope: Scope) -> (Money, u32) {
+        let cmp = comparison(year, today);
+        let months = cmp.this.to.month().max(1);
+        let total = self.total(cmp.this, scope).cents();
+        let n = i64::from(months);
+        // Round half away from zero.
+        let cents = (total + total.signum() * (n / 2)) / n;
+        (Money::from_cents(cents), months)
+    }
+
+    /// Totals for each month of `year` (January first).
+    pub fn monthly_totals(&self, year: i32, scope: Scope) -> [Money; 12] {
+        let mut months = [Money::ZERO; 12];
+        for b in self.bills_in(Period::year(year), scope) {
+            months[month_index(b.date)] += b.amount;
+        }
+        months
+    }
+
+    /// Spending by category and month in `year`, with row and column totals.
+    pub fn month_grid(&self, year: i32, scope: Scope) -> MonthGrid {
+        let mut by_category: HashMap<CategoryId, [Money; 12]> = HashMap::new();
+        for b in self.bills_in(Period::year(year), scope) {
+            by_category.entry(b.category).or_insert([Money::ZERO; 12])[month_index(b.date)] += b.amount;
+        }
+        // Active categories in scope, always; others (archived, unknown) only with bills.
+        let mut order: Vec<CategoryId> = self
+            .categories
+            .iter()
+            .filter(|c| (!c.archived && self.category_in_scope(c.id, scope)) || by_category.contains_key(&c.id))
+            .map(|c| c.id)
+            .collect();
+        let mut unknown: Vec<CategoryId> = by_category.keys().filter(|id| self.category(**id).is_none()).copied().collect();
+        unknown.sort_unstable();
+        order.extend(unknown);
+        let rows: Vec<GridRow> = order
+            .into_iter()
+            .map(|category| {
+                let months = by_category.get(&category).copied().unwrap_or([Money::ZERO; 12]);
+                GridRow { category, months, total: months.iter().sum() }
+            })
+            .collect();
+        let mut months = [Money::ZERO; 12];
+        for r in &rows {
+            for (total, m) in months.iter_mut().zip(r.months) {
+                *total += m;
+            }
+        }
+        MonthGrid { total: months.iter().sum(), months, rows }
+    }
+
+    /// Per category, `year` against the year before over [`comparison`]'s periods.
+    pub fn year_over_year(&self, year: i32, today: Date, scope: Scope) -> YearOverYear {
+        let cmp = comparison(year, today);
+        let mut sums: HashMap<CategoryId, (Money, Money)> = HashMap::new();
+        for b in self.bills_in(cmp.this, scope) {
+            sums.entry(b.category).or_default().0 += b.amount;
+        }
+        for b in self.bills_in(cmp.last, scope) {
+            sums.entry(b.category).or_default().1 += b.amount;
+        }
+        let mut order: Vec<CategoryId> = self.categories.iter().map(|c| c.id).filter(|id| sums.contains_key(id)).collect();
+        let mut unknown: Vec<CategoryId> = sums.keys().filter(|id| self.category(**id).is_none()).copied().collect();
+        unknown.sort_unstable();
+        order.extend(unknown);
+        let rows: Vec<YoyRow> = order
+            .into_iter()
+            .map(|id| {
+                let (this, last) = sums.get(&id).copied().unwrap_or_default();
+                YoyRow { category: Some(id), this, last }
+            })
+            .collect();
+        let total = YoyRow { category: None, this: rows.iter().map(|r| r.this).sum(), last: rows.iter().map(|r| r.last).sum() };
+        YearOverYear { cmp, rows, total, has_last: self.has_bills(Period::year(year - 1), scope) }
+    }
+
+    /// Ids of the bills in `year` and `scope` (and `category`, if given), newest first; bills on
+    /// the same date newest-logged first.
+    pub fn bill_list(&self, year: i32, scope: Scope, category: Option<CategoryId>) -> Vec<BillId> {
+        let mut bills: Vec<&Bill> =
+            self.bills_in(Period::year(year), scope).filter(|b| category.is_none_or(|c| b.category == c)).collect();
+        bills.sort_unstable_by(|a, b| b.date.cmp(&a.date).then(b.id.cmp(&a.id)));
+        bills.into_iter().map(|b| b.id).collect()
+    }
+
+    /// Logs a bill. Returns its id.
+    pub fn add_bill(&mut self, input: BillInput) -> BillId {
+        let id = BillId(self.new_id());
+        self.bills.push(Bill { id, date: input.date, category: input.category, amount: input.amount, payee: input.payee, note: input.note });
+        id
+    }
+
+    /// Replaces bill `id`'s fields. False when there is no such bill.
+    pub fn update_bill(&mut self, id: BillId, input: BillInput) -> bool {
+        let Some(b) = self.bills.iter_mut().find(|b| b.id == id) else { return false };
+        *b = Bill { id, date: input.date, category: input.category, amount: input.amount, payee: input.payee, note: input.note };
+        true
+    }
+
+    /// Removes bill `id`. False when there is no such bill.
+    pub fn delete_bill(&mut self, id: BillId) -> bool {
+        let before = self.bills.len();
+        self.bills.retain(|b| b.id != id);
+        self.bills.len() != before
+    }
+
+    /// How many bills use category `id`.
+    pub fn category_bill_count(&self, id: CategoryId) -> usize {
+        self.bills.iter().filter(|b| b.category == id).count()
+    }
+
+    /// Whether another category (archived ones included) already has this name, ignoring case
+    /// and surrounding spaces.
+    pub fn category_name_taken(&self, name: &str, except: Option<CategoryId>) -> bool {
+        let name = name.trim().to_lowercase();
+        self.categories.iter().any(|c| Some(c.id) != except && c.name.trim().to_lowercase() == name)
+    }
+
+    /// Adds a category at the end of the list. Returns its id.
+    pub fn add_category(&mut self, name: &str, utility: bool) -> CategoryId {
+        let id = CategoryId(self.new_id());
+        self.categories.push(ExpenseCategory { id, name: name.trim().to_owned(), utility, archived: false });
+        id
+    }
+
+    /// Renames category `id` and sets its utility flag. False when there is no such category.
+    pub fn update_category(&mut self, id: CategoryId, name: &str, utility: bool) -> bool {
+        let Some(c) = self.categories.iter_mut().find(|c| c.id == id) else { return false };
+        c.name = name.trim().to_owned();
+        c.utility = utility;
+        true
+    }
+
+    /// Archives (hides from new bills) or restores category `id`. Its bills keep it. False when
+    /// there is no such category.
+    pub fn set_category_archived(&mut self, id: CategoryId, archived: bool) -> bool {
+        let Some(c) = self.categories.iter_mut().find(|c| c.id == id) else { return false };
+        c.archived = archived;
+        true
+    }
+
+    /// Deletes category `id` if no bill uses it. False (and nothing changes) when a bill uses
+    /// it or there is no such category: archive it instead.
+    pub fn delete_category(&mut self, id: CategoryId) -> bool {
+        if self.category_bill_count(id) > 0 {
+            return false;
+        }
+        let before = self.categories.len();
+        self.categories.retain(|c| c.id != id);
+        self.categories.len() != before
+    }
 }
 
-// Expense arithmetic goes here (pure functions + tests): totals for a year, utilities-only
-// totals, the month-by-category grid, monthly sums for the bar chart, and year-over-year per
-// category to the same date.
+/// 0 for January to 11 for December.
+fn month_index(d: Date) -> usize {
+    (d.month() as usize).clamp(1, 12) - 1
+}
+
+#[cfg(test)]
+#[path = "expenses_tests.rs"]
+mod tests;

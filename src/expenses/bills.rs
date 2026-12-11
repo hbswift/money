@@ -1,0 +1,139 @@
+//! The bill list for the selected year: newest first, in the kit's virtualised `Table` (smooth
+//! with thousands of bills), filterable by category, with Edit / Delete for the selected bill.
+
+use std::borrow::Cow;
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use rune::{Align, El, Tx, col, row, text};
+use rune_kit::{Button, ButtonVariant, Cell, ControlSize, Kit, Select, SelectOption, Table, TableColumn};
+
+use super::summary::category_label;
+use crate::app::App;
+use crate::model::expenses::{Period, Scope};
+use crate::model::{BillId, CategoryId};
+use crate::ui::{self, MoneyText};
+
+/// Rows shown before the list scrolls.
+const VISIBLE_ROWS: usize = 12;
+
+/// The table's row id for a bill, and back.
+pub fn row_id(id: BillId) -> String {
+    format!("bill-{id}")
+}
+
+pub fn parse_row_id(s: &str) -> Option<BillId> {
+    s.strip_prefix("bill-")?.parse().ok().map(BillId)
+}
+
+/// The selected bill, if it is in the list shown.
+pub fn selected(s: &App, shown: &[BillId]) -> Option<BillId> {
+    s.expenses.bills.cursor().and_then(parse_row_id).filter(|id| shown.contains(id))
+}
+
+pub fn section(s: &App, k: &Kit, layer: &mut Vec<El>, year: i32) -> El {
+    let d = &s.data;
+    let ui = &s.expenses;
+    let ids = d.bill_list(year, ui.scope, ui.category);
+    let current = selected(s, &ids);
+    let mut trailing = row().gap(6.0).items_center();
+    if let Some(id) = current {
+        trailing = trailing
+            .child(
+                Button::new("Edit")
+                    .variant(ButtonVariant::Ghost)
+                    .control_size(ControlSize::Small)
+                    .on_press(move |s: &mut App, tx: &mut Tx| s.open_edit_bill_focused(id, tx))
+                    .build(k)
+                    .key("expenses/bills/edit"),
+            )
+            .child(
+                Button::new("Delete")
+                    .variant(ButtonVariant::Ghost)
+                    .control_size(ControlSize::Small)
+                    .on_press(move |s: &mut App, _: &mut Tx| s.ask_delete_bill(id))
+                    .build(k)
+                    .key("expenses/bills/delete"),
+            );
+    }
+    trailing = trailing.child(filter(s, k, layer, year));
+    let title = format!("Bills in {year}");
+    let body = if ids.is_empty() {
+        let what = ui.category.and_then(|c| d.category(c)).map_or("bills".to_owned(), |c| format!("{} bills", c.name));
+        text(format!("No {what} in {year}.")).font(k.ty.ui).color(k.c.text_muted).key("expenses/bills/none")
+    } else {
+        table(s, k, &ids)
+    };
+    ui::section(k, "expenses/bills", &title, Some(trailing), body)
+}
+
+/// The category filter: all categories, or one of those in scope with bills this year.
+fn filter(s: &App, k: &Kit, layer: &mut Vec<El>, year: i32) -> El {
+    let d = &s.data;
+    let ui = &s.expenses;
+    let used: Vec<CategoryId> = d.bills_in(Period::year(year), ui.scope).map(|b| b.category).collect();
+    let mut options = vec![SelectOption::new("all", "All categories")];
+    options.extend(
+        d.categories
+            .iter()
+            .filter(|c| used.contains(&c.id) || Some(c.id) == ui.category)
+            .filter(|c| ui.scope == Scope::All || c.utility)
+            .map(|c| SelectOption::new(c.id.to_string(), category_label(d, c.id))),
+    );
+    let current = ui.category.map_or("all".to_owned(), |c| c.to_string());
+    Select::options("expenses/bills/filter", &options)
+        .label("Category")
+        .current(Some(&current))
+        .open_state(&ui.filter_menu, |s: &mut App| &mut s.expenses.filter_menu)
+        .on_choose(|s: &mut App, id: &str, _: &mut Tx| {
+            s.expenses.category = id.parse().ok().map(CategoryId);
+        })
+        .build(k, layer)
+}
+
+fn table(s: &App, k: &Kit, ids: &[BillId]) -> El {
+    let d = &s.data;
+    // Positions in `data.bills`, so cells look bills up without searching.
+    let pos: HashMap<BillId, usize> = d.bills.iter().enumerate().map(|(i, b)| (b.id, i)).collect();
+    let rows: Rc<Vec<usize>> = Rc::new(ids.iter().filter_map(|id| pos.get(id).copied()).collect());
+    let count = rows.len();
+    let height = k.text_size(30.0) + k.text_size(28.0) * count.min(VISIBLE_ROWS) as f32 + 2.0;
+    let kit = k.clone();
+    let symbol = s.symbol().to_owned();
+    let (cells, ids_of) = (rows.clone(), rows);
+    let table = Table::new(
+        |s: &App| &s.expenses.bills,
+        |s: &mut App| &mut s.expenses.bills,
+        move |_: &App| count,
+        move |s: &App, i| Cow::Owned(ids_of.get(i).and_then(|j| s.data.bills.get(*j)).map(|b| row_id(b.id)).unwrap_or_default()),
+    )
+    .name("Bills")
+    .column(TableColumn::new("date", "Date").width(110.0).min(96.0))
+    .column(TableColumn::new("category", "Category").width(140.0).min(90.0))
+    .column(TableColumn::new("detail", "Payee and note").flex(1.0).min(100.0))
+    .column(TableColumn::new("amount", "Amount").width(112.0).min(84.0).align(Align::End))
+    .cell(move |s: &App, i, col| {
+        let Some(b) = cells.get(i).and_then(|j| s.data.bills.get(*j)) else { return Cell::text("") };
+        match col {
+            "date" => Cell::text(b.date.short()),
+            "category" => Cell::text(category_label(&s.data, b.category)),
+            "detail" => match (b.payee.trim(), b.note.trim()) {
+                ("", "") => Cell::text("—").muted(),
+                (p, "") => Cell::text(p),
+                ("", n) => Cell::text(n).muted(),
+                (p, n) => Cell::text(format!("{p} · {n}")),
+            },
+            _ => Cell::el(MoneyText::new(b.amount, &symbol).style(kit.ty.text_small).build(&kit).w_full()),
+        }
+    })
+    .on_open(|s: &mut App, id: &str, tx: &mut Tx| {
+        if let Some(id) = parse_row_id(id) {
+            s.open_edit_bill_focused(id, tx);
+        }
+    })
+    .zebra(true)
+    .scroll_bar(true)
+    .build(s, k)
+    .h(height);
+    col().w_full().clip_rounded(k.radius.md).child(table)
+}

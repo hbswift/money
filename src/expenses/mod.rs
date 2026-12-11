@@ -1,41 +1,260 @@
 //! Expenses: the bill log, categories, annual and utility totals, year over year.
 //!
-//! STUB: replace with the real screen (see "Expenses" in AGENTS.md). Keep `Ui`, `view`'s
-//! signature and `SCENES`' names; add whatever else you need. `networth/` is the worked
-//! example of a dialog that validates and saves.
+//! One scrolling page for the selected year: the headline figures first (total spent and
+//! utilities, each against last year), then the monthly chart, year over year by category, the
+//! month-by-category grid, and the bill list. A year menu and an "All spending / Utilities"
+//! switch above them apply to everything below. Bills are added and edited in a dialog that
+//! stays open for the next bill; categories are managed in their own dialog.
+//!
+//! The arithmetic is in `model::expenses`; this module only lays it out.
 
-use rune::{Cx, El, Tx, text};
-use rune_kit::{Button, Kit};
+mod actions;
+mod bill_form;
+mod bills;
+mod categories;
+mod summary;
+#[cfg(test)]
+mod tests;
+
+use rune::{Cx, El, Tx, row, text};
+use rune_kit::{Button, ButtonVariant, Kit, SegmentedControl, Select, SelectOption, SelectState, TableState};
+
+pub use bill_form::BillForm;
+pub use categories::{CategoriesDialog, CategoryForm};
 
 use crate::app::{App, Route, Scene};
-use crate::model::{Data, demo};
-use crate::ui::{EmptyState, PageHeader, icons, page, section};
+use crate::model::expenses::{Period, Scope};
+use crate::model::{BillId, CategoryId, Data, Date, demo};
+use crate::ui::{EmptyState, PageHeader, icons, page};
 
 /// Expenses' transient view state.
-#[derive(Default)]
-pub struct Ui {}
+pub struct Ui {
+    /// The year shown; `None` follows today's year.
+    pub year: Option<i32>,
+    /// All spending, or utilities only: applies to every figure, the chart, the tables and the
+    /// bill list.
+    pub scope: Scope,
+    /// The bill list's category filter.
+    pub category: Option<CategoryId>,
+    /// The add / edit bill dialog, while open.
+    pub form: Option<BillForm>,
+    /// The bill waiting for delete confirmation.
+    pub delete: Option<BillId>,
+    /// The categories dialog, while open.
+    pub categories: Option<CategoriesDialog>,
+    /// The add / edit category form (shown while `categories` is `Edit`).
+    pub category_form: CategoryForm,
+    pub bills: TableState,
+    pub grid: TableState,
+    pub year_menu: SelectState,
+    pub filter_menu: SelectState,
+    /// The monthly chart's hovered bar.
+    pub hover: Option<usize>,
+}
 
+impl Default for Ui {
+    fn default() -> Ui {
+        Ui {
+            year: None,
+            scope: Scope::All,
+            category: None,
+            form: None,
+            delete: None,
+            categories: None,
+            category_form: CategoryForm::default(),
+            bills: TableState::new().key("expenses/bills/table"),
+            grid: TableState::new().key("expenses/grid/table"),
+            year_menu: SelectState::default(),
+            filter_menu: SelectState::default(),
+            hover: None,
+        }
+    }
+}
+
+impl Ui {
+    /// The year shown.
+    pub fn year(&self, today: Date) -> i32 {
+        self.year.unwrap_or(today.year())
+    }
+}
+
+fn demo_scene(s: &mut App) {
+    *s = App::scene(demo::data(), Route::Expenses);
+}
+
+/// Headless scenes for this screen (`--scene <name>`).
 pub const SCENES: &[Scene] = &[
-    ("expenses", |s| *s = App::scene(demo::data(), Route::Expenses)),
+    ("expenses", demo_scene),
     ("expenses-empty", |s| *s = App::scene(Data::new_file(), Route::Expenses)),
+    ("expenses-utilities", |s| {
+        demo_scene(s);
+        s.expenses.scope = Scope::Utilities;
+    }),
+    ("expenses-2025", |s| {
+        demo_scene(s);
+        s.expenses.year = Some(2025);
+    }),
+    ("expenses-2024", |s| {
+        // Tracking began in December: a thin year with nothing before it to compare with.
+        demo_scene(s);
+        s.expenses.year = Some(2024);
+    }),
+    ("expenses-new-year", |s| {
+        // January 2027 before any 2027 bill is logged: a year with no bills.
+        demo_scene(s);
+        s.today = Date::new(2027, 1, 4).unwrap_or(s.today);
+    }),
+    ("expenses-add", |s| {
+        demo_scene(s);
+        s.open_add_bill();
+    }),
+    ("expenses-add-next", |s| {
+        // The dialog after saving one bill: ready for the next, with the date kept.
+        demo_scene(s);
+        s.open_add_bill();
+        if let Some(f) = &mut s.expenses.form {
+            f.category = s.data.categories.iter().find(|c| c.name == "Water").map(|c| c.id);
+            f.amount.edit = rune::TextEdit::new("54.20");
+            f.payee.edit = rune::TextEdit::new("Municipal Water");
+        }
+        s.submit_bill_form();
+    }),
+    ("expenses-add-invalid", |s| {
+        demo_scene(s);
+        s.open_add_bill();
+        if let Some(f) = &mut s.expenses.form {
+            f.amount.edit = rune::TextEdit::new("12.345");
+        }
+        s.submit_bill_form();
+    }),
+    ("expenses-edit", |s| {
+        demo_scene(s);
+        if let Some(id) = s.data.bill_list(2026, Scope::All, None).first().copied() {
+            s.open_edit_bill(id);
+        }
+    }),
+    ("expenses-delete", |s| {
+        demo_scene(s);
+        s.expenses.delete = s.data.bill_list(2026, Scope::All, None).first().copied();
+    }),
+    ("expenses-categories", |s| {
+        demo_scene(s);
+        // An unused category (deletable) and an archived one with bills.
+        s.data.add_category("Pets", false);
+        let old = s.data.categories.iter().find(|c| c.name == "Subscriptions").map(|c| c.id);
+        if let Some(id) = old {
+            s.data.set_category_archived(id, true);
+        }
+        s.open_categories();
+    }),
+    ("expenses-category-edit", |s| {
+        demo_scene(s);
+        s.open_categories();
+        s.open_add_category();
+    }),
 ];
 
-pub fn view(s: &App, _cx: &mut Cx<App>, k: &Kit, _layer: &mut Vec<El>) -> El {
-    let add = Button::new("Add bill").on_press(|_: &mut App, _: &mut Tx| {}).build(k).key("expenses/add-bill");
-    let header = PageHeader::new("Expenses").subtitle(format!("{}", s.today.year())).action(add).build(k);
-    if s.data.bills.is_empty() {
+pub fn view(s: &App, _cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> El {
+    let d = &s.data;
+    let ui = &s.expenses;
+    bill_form::dialog(s, k, layer);
+    bill_form::delete_dialog(s, k, layer);
+    categories::dialog(s, k, layer);
+    let year = ui.year(s.today);
+    let manage = Button::new("Categories")
+        .variant(ButtonVariant::Neutral)
+        .on_press(|s: &mut App, _: &mut Tx| s.open_categories())
+        .build(k)
+        .key("expenses/manage-categories");
+    let add = Button::new("Add bill")
+        .variant(ButtonVariant::Contrast)
+        .leading_with(|ink| rune::icon(&icons::PLUS, 14.0).color(ink))
+        .on_press(|s: &mut App, tx: &mut Tx| s.open_add_bill_focused(tx))
+        .build(k)
+        .key("expenses/add-bill");
+    let count = d.bills_in(Period::year(year), ui.scope).count();
+    let subtitle = match (d.bills.is_empty(), ui.scope) {
+        (true, _) => "Log each bill as you pay it".to_owned(),
+        (false, Scope::All) => format!("{} in {year}", plural(count, "bill")),
+        (false, Scope::Utilities) => format!("{} in {year}", plural(count, "utility bill")),
+    };
+    let header = PageHeader::new("Expenses").subtitle(subtitle).action(manage).action(add).build(k);
+    if d.bills.is_empty() {
         let empty = EmptyState::new(
             "No bills yet",
             "Log each bill as you pay it — date, category and amount — to see what a year of \
              utilities and everything else really costs.",
         )
         .icon(&icons::EXPENSES)
-        .action("expenses/empty-add", "Add a bill", |_: &mut App, _: &mut Tx| {})
+        .action("expenses/empty-add", "Add a bill", |s: &mut App, tx: &mut Tx| s.open_add_bill_focused(tx))
         .build(k);
         return page(k, "expenses", header, [empty]);
     }
-    let note = text(format!("Placeholder: {} bills logged. The expenses screen goes here.", s.data.bills.len()))
-        .font(k.ty.ui)
-        .color(k.c.text_muted);
-    page(k, "expenses", header, [section(k, "expenses/placeholder", "Bills", None, note)])
+    let mut sections = vec![toolbar(s, k, layer, year), summary::figures(s, k, year)];
+    if d.has_bills(Period::year(year), ui.scope) {
+        sections.push(summary::monthly(s, k, year));
+        sections.push(summary::year_over_year(s, k, year));
+        sections.push(summary::grid(s, k, year));
+        sections.push(bills::section(s, k, layer, year));
+    } else {
+        sections.push(no_bills_in_year(s, k, year));
+        if d.has_bills(Period::year(year - 1), ui.scope) {
+            sections.push(summary::year_over_year(s, k, year));
+        }
+    }
+    page(k, "expenses", header, sections)
+}
+
+/// The year menu and the all / utilities switch: they set what everything below shows.
+fn toolbar(s: &App, k: &Kit, layer: &mut Vec<El>, year: i32) -> El {
+    let ui = &s.expenses;
+    let years: Vec<SelectOption> =
+        s.data.bill_years(s.today).into_iter().map(|y| SelectOption::new(y.to_string(), y.to_string())).collect();
+    let current = year.to_string();
+    let year_menu = Select::options("expenses/year", &years)
+        .label("Year")
+        .current(Some(&current))
+        .open_state(&ui.year_menu, |s: &mut App| &mut s.expenses.year_menu)
+        .on_choose(|s: &mut App, id: &str, _: &mut Tx| {
+            if let Ok(y) = id.parse() {
+                s.set_expense_year(y);
+            }
+        })
+        .build(k, layer);
+    let scope = SegmentedControl::new(&["All spending", "Utilities only"], Some(usize::from(ui.scope == Scope::Utilities)))
+        .label("Show")
+        .on_pick(|s: &mut App, i: usize, _: &mut Tx| {
+            s.set_expense_scope(if i == 1 { Scope::Utilities } else { Scope::All });
+        })
+        .build(k)
+        .key("expenses/scope");
+    row()
+        .key("expenses/toolbar")
+        .w_full()
+        .gap(12.0)
+        .items_center()
+        .flex_wrap()
+        .child(row().gap(4.0).items_center().child(text("Year").font(k.ty.ui).color(k.c.text_muted)).child(year_menu))
+        .child(scope)
+}
+
+/// In place of the chart and tables for a year with no bills (in scope).
+fn no_bills_in_year(s: &App, k: &Kit, year: i32) -> El {
+    let (title, message) = match s.expenses.scope {
+        Scope::All => (format!("No bills in {year}"), format!("Bills you log dated {year} show up here.")),
+        Scope::Utilities => (
+            format!("No utility bills in {year}"),
+            format!("Bills in utility categories dated {year} show up here. Switch to All spending to see the rest."),
+        ),
+    };
+    EmptyState::new(title, message)
+        .icon(&icons::EXPENSES)
+        .action("expenses/year-empty-add", "Add a bill", |s: &mut App, tx: &mut Tx| s.open_add_bill_focused(tx))
+        .build(k)
+        .key("expenses/year-empty")
+}
+
+/// `1 bill`, `2 bills`.
+fn plural(n: usize, noun: &str) -> String {
+    if n == 1 { format!("1 {noun}") } else { format!("{} {noun}s", crate::model::group_thousands(n as u64)) }
 }
