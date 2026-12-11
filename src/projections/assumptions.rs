@@ -163,6 +163,7 @@ fn account_row(s: &App, k: &Kit, sc: &Scenario, a: &Account, p: Option<&Projecti
             .help(format!("Back to the default: {} a year, nothing monthly", format_rate_percent(default.annual_rate_bp)))
             .on_press(move |s: &mut App, _: &mut Tx| s.reset_assumption_to_default(id))
             .build(k)
+            .label(format!("Reset {}", a.name))
             .key(format!("projections/reset-{id}"))
     } else {
         Badge::new("Default").variant(BadgeVariant::Subtle).build(k).key(format!("projections/default-{}", a.id))

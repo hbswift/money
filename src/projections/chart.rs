@@ -84,6 +84,7 @@ fn horizon(s: &App, k: &Kit) -> El {
                 s.set_projection_horizon(y);
             })
             .build(k)
+            .label(help.to_owned())
             .key(key.to_owned())
     };
     let readout = text(years_word(years)).font(k.ty.ui_medium).color(k.c.text_base).single_line().w(64.0).align(rune::Align::Center);

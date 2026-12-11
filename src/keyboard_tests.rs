@@ -1,0 +1,93 @@
+//! Keyboard and accessibility across screens: Tab follows the visual order, dialogs keep focus
+//! inside and give it back to what opened them, and controls have names a screen reader can
+//! read.
+
+use rune::{Key, Runtime};
+
+use crate::app::{App, Route};
+use crate::model::demo;
+use crate::testutil::{find, focused_key, frames, press, runtime};
+
+fn open(route: Route) -> Runtime<App> {
+    let mut rt = runtime(App::scene(demo::data(), route));
+    rt.frame(0.0);
+    frames(&mut rt, 1);
+    rt
+}
+
+fn space(rt: &mut Runtime<App>) {
+    press(rt, Key::Text(" ".into()));
+    frames(rt, 2);
+}
+
+/// Focuses `key`, opens its dialog with Space, closes it with Esc: focus comes back to `key`.
+fn returns_focus(route: Route, key: &str, is_open: impl Fn(&App) -> bool) {
+    let mut rt = open(route);
+    let k = key.to_owned();
+    rt.update(move |_, tx| tx.focus(&k, true));
+    frames(&mut rt, 1);
+    space(&mut rt);
+    frames(&mut rt, 2);
+    assert!(is_open(&rt.state), "{key} opened its dialog");
+    // Tab stays inside the dialog: never back to the opener, the sidebar or the page header.
+    for _ in 0..12 {
+        press(&mut rt, Key::Tab);
+        let f = focused_key(&rt).unwrap_or_default();
+        assert!(f != key && !f.starts_with("nav/"), "Tab left the dialog: {f}");
+    }
+    press(&mut rt, Key::Escape);
+    frames(&mut rt, 3);
+    assert!(!is_open(&rt.state), "Esc closed it");
+    assert_eq!(focused_key(&rt).as_deref(), Some(key), "focus went back to {key}");
+}
+
+#[test]
+fn dialogs_give_focus_back_to_what_opened_them() {
+    returns_focus(Route::NetWorth, "networth/add-account", |s| s.networth.add.is_some());
+    returns_focus(Route::NetWorth, "networth/update-balances", |s| s.networth.update.is_some());
+    returns_focus(Route::Expenses, "expenses/manage-categories", |s| s.expenses.categories.is_some());
+    returns_focus(Route::Projections, "projections/new-scenario", |s| s.projections.name_form.is_some());
+}
+
+/// The keys Tab visits from the top of the page, in order (the first `n`).
+fn tab_order(route: Route, n: usize) -> Vec<String> {
+    let mut rt = open(route);
+    (0..n)
+        .map(|_| {
+            press(&mut rt, Key::Tab);
+            focused_key(&rt).unwrap_or_default()
+        })
+        .collect()
+}
+
+#[test]
+fn tab_follows_the_visual_order() {
+    // Sidebar first (top to bottom), then the page header's actions left to right, then the page.
+    let nw = tab_order(Route::NetWorth, 8);
+    let at = |keys: &[String], k: &str| keys.iter().position(|x| x == k).unwrap_or_else(|| panic!("{k} not in {keys:?}"));
+    assert!(at(&nw, "networth/add-account") < at(&nw, "networth/update-balances"), "{nw:?}");
+    let ex = tab_order(Route::Expenses, 8);
+    assert!(at(&ex, "expenses/manage-categories") < at(&ex, "expenses/add-bill"), "{ex:?}");
+    let pr = tab_order(Route::Projections, 12);
+    assert!(at(&pr, "projections/horizon-less") < at(&pr, "projections/horizon-more"), "{pr:?}");
+}
+
+#[test]
+fn every_control_has_a_name() {
+    for route in [Route::NetWorth, Route::Expenses, Route::Projections, Route::Settings] {
+        let rt = open(route);
+        let tree = rt.accessibility_json();
+        let unnamed = find(&tree, &|n| {
+            let role = n.get("role").and_then(|r| r.as_str()).unwrap_or("");
+            let named = n.get("name").and_then(|r| r.as_str()).is_some_and(|s| !s.trim().is_empty());
+            ["button", "textbox", "checkbox", "tab", "combobox", "switch", "radio"].contains(&role) && !named
+        });
+        assert!(unnamed.is_none(), "{route:?}: {unnamed:?}");
+        // Symbols alone aren't names.
+        let symbol = find(&tree, &|n| {
+            n.get("role").and_then(|r| r.as_str()) == Some("button")
+                && n.get("name").and_then(|r| r.as_str()).is_some_and(|s| s.chars().all(|c| !c.is_alphanumeric()))
+        });
+        assert!(symbol.is_none(), "{route:?}: {symbol:?}");
+    }
+}
