@@ -7,6 +7,7 @@
 )]
 
 mod app;
+mod menu;
 mod model;
 mod settings;
 mod shell;
@@ -58,9 +59,12 @@ pub fn spec() -> AppSpec<App> {
     }
 }
 
-/// The app with its window chrome and quit hook: what `main` runs and tests drive headlessly.
+/// The app with its window chrome, menus and quit hook: what `main` runs and tests drive
+/// headlessly. Quitting (⌘Q, the Dock, logging out) and closing the window both run `on_quit`,
+/// which writes any unsaved change before the process ends.
 pub fn rune_app() -> rune::App<App> {
-    rune::App::new(spec()).chrome(shell::CHROME).on_quit(|s, _| s.flush())
+    let app = rune::App::new(spec()).chrome(shell::CHROME).standard_menus().on_quit(|s, _| s.flush());
+    menu::items().into_iter().fold(app, rune::App::menu_item)
 }
 
 fn main() {

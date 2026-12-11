@@ -1,0 +1,185 @@
+//! The menu bar and the window-wide shortcuts, from one table so they can't disagree.
+//!
+//! macOS gives every Rune app its app menu (About, Services, Hide, Quit ⌘Q: Quit runs
+//! `App::on_quit`, which flushes the document). `rune_app` asks for the standard Edit menu
+//! (Undo, Redo, Cut, Copy, Paste, Select All, sent to the focused text field) and Window menu
+//! (Minimize ⌘M, Close ⌘W) with `App::standard_menus`, and adds [`COMMANDS`]:
+//!
+//! - App menu: About Money, Settings… ⌘,
+//! - File: Add Bill… ⌘N, Update Balances… ⌘U (from any screen: they switch to it)
+//! - View: Overview ⌘1, Net Worth ⌘2, Expenses ⌘3, Projections ⌘4, Toggle Sidebar ⌃⌘S
+//!
+//! On a Mac the menu takes a command's key before the window does. Everywhere else (and in
+//! headless tests) the same keys reach [`on_key`], which runs the same command. Commands do
+//! nothing while a dialog is open, as a Mac app's menu items are disabled under a sheet.
+//!
+//! Closing the window (⌘W, the red button) ends the app, like quitting: it is the only window,
+//! and `on_quit` saves first.
+
+use rune::{AboutPanel, KeyEvent, MenuItem, Tx};
+
+use crate::app::{App, Route};
+
+/// One menu command and its shortcut: ⌘ plus `key` (and ⇧ when `shift`, ⌃ when `ctrl`).
+pub struct Command {
+    pub id: &'static str,
+    pub title: &'static str,
+    /// The top-level menu; `None` for the app menu.
+    pub menu: Option<&'static str>,
+    pub key: char,
+    pub shift: bool,
+    pub ctrl: bool,
+    pub run: fn(&mut App, &mut Tx),
+}
+
+const fn cmd(id: &'static str, title: &'static str, menu: Option<&'static str>, key: char, run: fn(&mut App, &mut Tx)) -> Command {
+    Command { id, title, menu, key, shift: false, ctrl: false, run }
+}
+
+/// Every command, in menu order.
+pub const COMMANDS: &[Command] = &[
+    cmd("settings", "Settings…", None, ',', |s, _| go(s, Route::Settings)),
+    #[cfg(feature = "expenses")] // feature-gate: remove when screens merge
+    cmd("add-bill", "Add Bill…", Some("File"), 'n', add_bill),
+    #[cfg(feature = "networth")] // feature-gate: remove when screens merge
+    cmd("update-balances", "Update Balances…", Some("File"), 'u', update_balances),
+    #[cfg(feature = "overview")] // feature-gate: remove when screens merge
+    cmd("go-overview", "Overview", Some("View"), '1', |s, _| go(s, Route::Overview)),
+    #[cfg(feature = "networth")] // feature-gate: remove when screens merge
+    cmd("go-networth", "Net Worth", Some("View"), '2', |s, _| go(s, Route::NetWorth)),
+    #[cfg(feature = "expenses")] // feature-gate: remove when screens merge
+    cmd("go-expenses", "Expenses", Some("View"), '3', |s, _| go(s, Route::Expenses)),
+    #[cfg(feature = "projections")] // feature-gate: remove when screens merge
+    cmd("go-projections", "Projections", Some("View"), '4', |s, _| go(s, Route::Projections)),
+    Command { ctrl: true, ..cmd("toggle-sidebar", "Toggle Sidebar", Some("View"), 's', |s, _| s.sidebar.toggle()) },
+];
+
+impl Command {
+    /// The shortcut as Rune parses it (`cmd+shift+n`).
+    pub fn shortcut(&self) -> String {
+        let mut s = String::from("cmd+");
+        if self.ctrl {
+            s.push_str("ctrl+");
+        }
+        if self.shift {
+            s.push_str("shift+");
+        }
+        match self.key {
+            ',' => s.push_str("comma"),
+            c => s.push(c),
+        }
+        s
+    }
+
+    /// Whether `ev` is this command's shortcut.
+    pub fn matches(&self, ev: &KeyEvent) -> bool {
+        // Off macOS `cmd` is Ctrl, so Ctrl can't be told apart there: those commands are Mac-only
+        // chords (the sidebar also has ⇧⌘B everywhere).
+        let ctrl_ok = if cfg!(target_os = "macos") { ev.mods.ctrl == self.ctrl } else { !self.ctrl };
+        ev.is_command(self.key) && ev.mods.shift == self.shift && !ev.mods.alt && ctrl_ok
+    }
+}
+
+/// Whether a dialog is open on any screen (commands wait until it's closed).
+pub fn dialog_open(s: &App) -> bool {
+    #[cfg(feature = "networth")] // feature-gate: remove when screens merge
+    {
+        let n = &s.networth;
+        if n.add.is_some() || n.edit.is_some() || n.update.is_some() || n.delete_account.is_some() || n.delete_snapshot.is_some() {
+            return true;
+        }
+    }
+    #[cfg(feature = "expenses")] // feature-gate: remove when screens merge
+    {
+        let e = &s.expenses;
+        if e.form.is_some() || e.delete.is_some() || e.categories.is_some() {
+            return true;
+        }
+    }
+    #[cfg(feature = "projections")] // feature-gate: remove when screens merge
+    {
+        let p = &s.projections;
+        if p.name_form.is_some() || p.deleting.is_some() {
+            return true;
+        }
+    }
+    let _ = s;
+    false
+}
+
+/// Runs `command` unless a dialog is open.
+pub fn run(s: &mut App, command: &Command, tx: &mut Tx) {
+    if !dialog_open(s) {
+        (command.run)(s, tx);
+    }
+}
+
+fn go(s: &mut App, route: Route) {
+    s.navigate(route);
+}
+
+/// File › Add Bill…: Expenses, with the bill dialog open on its first field.
+pub fn add_bill(s: &mut App, tx: &mut Tx) {
+    s.navigate(Route::Expenses);
+    #[cfg(feature = "expenses")] // feature-gate: remove when screens merge
+    s.open_add_bill_focused(tx);
+    let _ = tx;
+}
+
+/// File › Update Balances…: Net worth, with the balances form open (once there are accounts;
+/// before that, Net worth's empty state says to add one). Other screens' "update your
+/// balances" buttons call this too.
+pub fn update_balances(s: &mut App, _: &mut Tx) {
+    s.navigate(Route::NetWorth);
+    #[cfg(feature = "networth")] // feature-gate: remove when screens merge
+    if s.data.active_accounts().next().is_some() {
+        s.open_update_balances(None);
+    }
+}
+
+/// The window's key handler (`AppSpec::on_key`, through the shell): a command's shortcut runs
+/// it. Returns whether the key was used.
+pub fn on_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    match COMMANDS.iter().find(|c| c.matches(ev)) {
+        Some(c) => {
+            run(s, c, tx);
+            true
+        }
+        None => false,
+    }
+}
+
+fn about(_: &mut App, _: &mut Tx) {
+    let panel = AboutPanel::new()
+        .name("Money")
+        .version(env!("CARGO_PKG_VERSION"))
+        .build("")
+        .credits("Net worth, expenses and projections, kept in one file on this Mac.");
+    panel.show().ok();
+}
+
+/// The native menu items: About, then [`COMMANDS`].
+pub fn items() -> Vec<MenuItem<App>> {
+    let mut items = vec![MenuItem::about("About Money", about).id("about")];
+    for c in COMMANDS {
+        let run = c.run;
+        let mut item = MenuItem::with_action(c.title, move |s: &mut App, tx: &mut Tx| {
+            if !dialog_open(s) {
+                run(s, tx);
+            }
+        })
+        .id(c.id);
+        if let Some(menu) = c.menu {
+            item = item.menu(menu);
+        }
+        if let Ok(shortcut) = c.shortcut().parse() {
+            item = item.key_equivalent(shortcut);
+        }
+        items.push(item);
+    }
+    items
+}
+
+#[cfg(test)]
+#[path = "menu_tests.rs"]
+mod tests;

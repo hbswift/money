@@ -127,23 +127,13 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
     rune_kit::root(split, layer)
 }
 
-/// Window-wide keys (`AppSpec::on_key`): ⇧⌘B shows and hides the sidebar, ⌘1–⌘4 switch
-/// screens, ⌘, opens Settings.
-pub fn on_key(s: &mut App, ev: &KeyEvent, _: &mut Tx) -> bool {
+/// Window-wide keys (`AppSpec::on_key`): the menu commands' shortcuts (`crate::menu`: ⌘1–⌘4
+/// switch screens, ⌘, Settings, ⌘N Add Bill, ⌘U Update Balances), and ⇧⌘B / ⌃⌘S show and hide
+/// the sidebar.
+pub fn on_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if shell::is_sidebar_toggle(ev) {
         s.sidebar.toggle();
         return true;
     }
-    if ev.is_command(',') {
-        s.navigate(Route::Settings);
-        return true;
-    }
-    for (i, (route, ..)) in NAV.iter().enumerate() {
-        let digit = char::from_digit(i as u32 + 1, 10).unwrap_or('0');
-        if ev.is_command(digit) {
-            s.navigate(*route);
-            return true;
-        }
-    }
-    false
+    crate::menu::on_key(s, ev, tx)
 }

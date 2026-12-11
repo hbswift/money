@@ -98,3 +98,8 @@ pub fn shows_text(tree: &Value, text: &str) -> bool {
 pub fn has_state(node: &Value, state: &str) -> bool {
     node.get("states").and_then(Value::as_array).is_some_and(|s| s.iter().any(|x| x.as_str() == Some(state)))
 }
+
+/// The key of the element with keyboard focus, if any.
+pub fn focused_key(rt: &Runtime<App>) -> Option<String> {
+    rt.elements().into_iter().find(|e| e.focused).and_then(|e| e.key)
+}
