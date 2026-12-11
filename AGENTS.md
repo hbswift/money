@@ -1,7 +1,9 @@
 # Money
 
 A personal-finance desktop app for one person on their Mac: track net worth, log bills to see annual
-utility and overall expenses, compare net-worth snapshots, and project net worth forward. Built with
+utility and overall expenses, compare net-worth snapshots, and project net worth forward. Each set
+of finances is a **book** ("Home", "Nora", "Theo"): one file, one name, one colour, kept completely
+apart from the others (the "Open Book" design, built in December 2026). Built with
 [Rune](https://github.com/anomalyco/rune), a native GPU-rendered Rust UI framework, pinned to `dev`
 revision `8aed060e62bc`.
 
@@ -9,12 +11,14 @@ revision `8aed060e62bc`.
 
 - **Platform:** a Rune app shipped as a macOS `.dmg` (universal, macOS 13+). Developed and built on
   this Linux server.
-- **Data entry is manual.** No bank connections, no CSV import, no network access at all. All data
-  lives in one local file.
+- **Data entry is manual.** No bank connections, no CSV import, no network access at all. Each
+  book's data lives in one local file; the Books folder is the list of books.
 - **Expenses are logged bill by bill** (date, category, amount), not estimated from recurring amounts.
 - **Projections are per account, with scenarios.** Each account has its own growth rate and monthly
   contribution or payment, and named scenarios are drawn side by side.
-- Single user, single currency (symbol configurable, default `$`), no login, no encryption.
+- Single user, no login, no encryption. Each book has one currency (symbol configurable, default
+  `$`). Books are separate: no shared categories, no merged dashboard (one total line in the
+  switcher, when the books share a currency, is all).
 
 ## Build environment
 
@@ -56,9 +60,12 @@ python3 -I packaging/icon/make_icon.py /abs/out   # the app icon: PNGs at every 
   screen up to 20 ms). Headless numbers leave out GPU upload and presentation. Nothing is
   cached; if a screen gets slow, cache derived data with `rune::Selector` (Rune README,
   "Derived data and reactive regions") rather than per frame.
-- Never read or write the real user data file in tests or snaps. Headless runs (`--snap`, `--tree`,
+- Never read or write the real data folder in tests or snaps. Headless runs (`--snap`, `--tree`,
   tests) never load or save it: `main` checks `rune::is_headless()`, and scene/test `App`s have no
-  store. Tests that need a real file use `testutil::TempDir` and an explicit `Store`.
+  store. Tests that need real files use `testutil::TempDir` with `testutil::store(dir)` (deleted
+  books go to `dir/Trash`, never the real Trash) or `testutil::start(dir, last)` (as `main`
+  starts), `testutil::saved(dir, name)` to read a book back, and `testutil::settle(rt)` to wait
+  for the store's thread.
 
 ## Working in parallel
 
@@ -110,7 +117,8 @@ Rules from Rune that apply to this app:
 - **`TextInput` is 280 pt wide by default**; inside a `Field` pass `.width(None)` (our widgets do).
 - **Field help and errors** are exposed as the input's accessibility `description`, not `name`.
 - **The kit `LineChart` axis always includes zero** unless given `.range(..)`, and its default
-  series colours run through success/danger: use `MoneyLineChart`.
+  series colours run through success/danger: use `MoneyLineChart`, or `ui::plot::Plot` for what
+  the kit chart can't draw (end labels, a shaded spread, marked points).
 - **Text alignment** is `.align(Align::End)` on a `text(..)` that has a width; there's no
   `text-align` on the parent. Per-side borders are `.border_sides([top, right, bottom, left], c)`.
 - **Wrapping rows** are `.flex_wrap()`; `.wrap()` is text wrapping.
@@ -161,6 +169,36 @@ Met while building the screens (each checked against Rune's source or a headless
 - **`Select` type-ahead** joins keys typed within about a second into one prefix; tests let 90
   frames pass between choices.
 - **clippy rejects methods named `from_*` taking `&self`** (`wrong_self_convention`).
+
+Met while building books and the Open Book screens:
+
+- **Native file dialogs need Rune's `native-file-dialog` feature**, which pulls in `rfd`, a crate
+  that isn't in this machine's offline cargo cache, so it is **not enabled**. `Tx::open_file` /
+  `Tx::save_file` then answer `Err` in a real window; `books::chooser` falls back to
+  `osascript`'s `choose file` / `choose file name` on macOS (a thread of its own, answer picked
+  up in `poll`). Headless runs script the dialogs: `rt.file_dialog()` shows the request,
+  `rt.resolve_file_dialog(Some(path))` answers it. Enabling the feature (one line in
+  `Cargo.toml` once `rfd` can be fetched) makes the fallback unused.
+- **`Color::alpha(a)` sets alpha, it doesn't multiply**: `ink.alpha(0.38).alpha(1.0)` is opaque.
+  Multiply yourself (`Color { a: c.a * f, ..c }`).
+- **`k.c.hover` is opaque-ish, not a tint**: a row fill of `k.c.hover.alpha(0.5)` came out dark
+  grey. Total rows and footers use `ui::theme::tint(k)`.
+- **The window toolbar:** `SplitView::toolbar(Toolbar)` with `.toolbar_in_panel()` and
+  `.flat_main(true)` puts the band inside the main pane, which runs full height on the page
+  colour; `.hide_sidebar_toggle()` lets the toggle sit first in the toolbar's leading slot. The
+  toolbar's leading slot truncates first: near the smallest window the shell moves a screen's
+  scope controls to a row atop the page.
+- **A `SidebarRow`'s icon colour is fixed by the kit**; to tint the selected screen's icon in the
+  book's colour pass `.avatar(icon(..).color(..))` instead of `.icon(..)`.
+- **`Menu`'s trigger is keyed `{menu key}-trigger`** (click that in tests); items are mounted only
+  while open, so open the menu (state) before clicking `MenuItem::key(..)`s.
+- **`SegmentedControl` fills its parent with `.width(None)`**; `.w_full()` on the built element
+  stretches the row but not the thumb.
+- **`TextStyle` has public fields, no `size()` setter**: `TextStyle { size: 12.0, ..style }`.
+- **`rune::color::hex("#2A62A8")`** turns sRGB hex into a `Color` (`Option`).
+- **Hard links can't overwrite**: `std::fs::hard_link` is how `books::folder` places a file only
+  if the name is free (create, rename, migration); it falls back to a checked rename on a disk
+  without hard links.
 - **A focused-control shortcut and the menu:** on macOS a menu item's key equivalent is taken
   by the menu before the window sees the key, so the window's `on_key` only handles shortcuts
   in headless runs and on other platforms. `menu.rs` keeps both paths on one table.
@@ -176,10 +214,21 @@ smallest additive change and say so in your final report.
 ```
 src/main.rs            mods, spec() (AppSpec), rune_app() (chrome, menus, quit hook), main
 src/app.rs             App, Route, Scene; edit/poll/flush save plumbing          (shared)
-src/shell.rs           window: sidebar nav, notice banner, route → screen, keys  (shared)
+src/shell.rs           window: switcher + nav sidebar, toolbar, notice, route → screen, keys
+                       (or the first-launch screen when there's no book)        (shared)
 src/menu.rs            menu bar items + shortcuts from one COMMANDS table       (shared)
-src/view_prefs.rs      window/screen/sidebar/projection choices kept between launches
-src/store.rs           data folder, load (corrupt-file rule), background saver   (shared)
+src/view_prefs.rs      window/screen/sidebar/book/projection choices kept between launches
+src/store.rs           data folder; the one background thread: saves + every book job (shared)
+src/books/             books: one file each in <data folder>/Books
+  folder.rs            list/read/parse/create/rename/import/export, corrupt-file rule (sync)
+  migrate.rs           money.json → Books/Home.json, and startup (which book opens)
+  trash.rs             moving a deleted book to the Trash (macOS, freedesktop, test folder)
+  actions.rs           App methods: switch, new, import, rename, delete, export; store replies
+  switcher.rs          the switcher (sidebar / toolbar) and its menu
+  new_book.rs, manage.rs, forms.rs   New book, Rename, Delete dialogs and their drafts
+  first_launch.rs, note.rs           first launch; the one-time note after migrating
+  chooser.rs           Open / Save dialogs (Rune's, or osascript where Rune has none)
+  scenes.rs            Home/Nora/Theo scenes (demo Nora and Theo data)
 src/testutil.rs        test helpers: TempDir, headless runtime, a11y-tree queries, focused_key
 src/first_run_tests.rs a new user's first month end to end, quit and reopened
 src/robustness_tests.rs extreme documents, future files, unwritable folders
@@ -193,16 +242,18 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
   accounts.rs          accounts, snapshots, totals, compare, history, balances form (net worth)
   expenses.rs          categories, bills, periods, year/month/category rollups      (expenses)
   projection.rs        scenarios, assumptions, rates as typed, the projection engine (projections)
-  overview.rs          the Overview's figures                                       (overview)
+  overview.rs          the Overview's figures, composition, biggest changes          (overview)
+  book.rs              book colour, name rules, BookSummary                          (books)
+  trend.rs             an account's balances over the last 12 months             (net worth)
   demo.rs              demo::data() (realistic, today() = 2026-11-20) and demo::extreme()
 src/ui/                shared widgets (see "Shared widgets"), theme, icons, buttons, the gallery
-src/overview/          the landing dashboard (mod, net_worth, tiles, welcome, scenes, tests)
-src/networth/          accounts, update balances, compare, history (one file per view or dialog;
-                       scenes.rs, actions.rs, tests.rs, update_tests.rs)
-src/expenses/          year figures, chart, year over year, grid (summary.rs), bill list (bills.rs),
-                       bill dialog (bill_form.rs), categories dialog, actions.rs, tests.rs
-src/projections/       chart, assumptions, milestones, scenario dialogs, actions.rs, tests.rs
-src/settings/          currency symbol, data file location
+src/overview/          the landing dashboard (net_worth, tiles, lists, welcome = a new empty book)
+src/networth/          summary block + chart (summary.rs), accounts/compare table (table.rs),
+                       snapshots (history.rs), dialogs, actions.rs, tests.rs, update_tests.rs
+src/expenses/          stat strip + monthly bars (summary.rs), year over year + grid (tables.rs),
+                       bills tab (bills.rs), bill dialog, categories dialog, actions.rs, tests.rs
+src/projections/       chart + horizon (chart.rs), assumptions, milestones, dialogs, tests.rs
+src/settings/          this book (name, colour, symbol, file, export) and all books
 packaging/             Dockerfile, build-mac.sh, package-mac.sh, icon/make_icon.py
 scripts/snaps.sh       render scenes in light and dark
 ```
@@ -211,51 +262,70 @@ scripts/snaps.sh       render scenes in light and dark
 
 ```rust
 pub struct App {
-    pub data: Data,            // the document; read freely, change only via App::edit
+    pub data: Data,            // the open book's document; read freely, change only via App::edit
+    pub book: Option<String>,  // the open book's name; None: no book (the first-launch screen)
     pub today: Date,           // fixed at start (demo::today() in scenes): use this, never Date::today()
     pub route: Route,          // Overview | NetWorth | Expenses | Projections | Settings | Widgets
     pub notice: Option<String>,// shown above every screen (load problem, save failure)
-    pub data_path: Option<PathBuf>,
     pub sidebar: PaneState,
     pub placement: Option<WindowPlacement>, // the window's last place (on_placement), saved on quit
     pub remember_view: bool,   // only the real app saves view_prefs; scenes and tests never do
+    pub books: books::Ui,           // the folder's list, switcher, book dialogs, busy, note…
     pub overview: overview::Ui,     // one per feature, defined in the feature's module,
     pub networth: networth::Ui,     // the feature's to extend (open dialogs, drafts,
     pub expenses: expenses::Ui,     // selections, chart hover, chosen year/horizon…)
     pub projections: projections::Ui,
     pub settings: settings::Ui,
     pub gallery: ui::gallery::Ui,
-    /* private: store, dirty flag, last save error */
+    /* pub(crate) store; private: waker, dirty flag, last save error */
 }
-App::new(data, Option<Store>, today)   App::scene(data, route)   App::from_loaded(loaded, dir)
-app.edit(|d: &mut Data| …) -> R        app.symbol()   app.navigate(route)   app.is_dirty()   app.saves()
+App::new(data, Option<Store>, today)   // the book "Home" (SCENE_BOOK); with a store, <root>/Books/Home.json
+App::scene(data, route)                // no store; books.list is the one scene book
+App::start(startup, root, trash, today)// what main runs: books::migrate::startup's result
+app.edit(|d| …)  app.symbol()  app.navigate(route)  app.is_dirty()  app.saves()
+app.book_name()  app.book_color()  app.book_path()  app.books_busy()
+app.switch_book(name)  app.open_new_book()  app.open_import(tx)  app.open_rename_book(name)
+app.open_delete_book(name)  app.export_copy(tx)  app.refresh_books()
 ```
 
 - **Mutations.** Every change to saved data is `self.edit(|d| …)`. It marks the document dirty;
-  `poll` (start of each frame and right after handlers) hands a clone to the `Store`'s thread, which
-  coalesces bursts (writes 400 ms after the last edit, at most 2 s after the first) and writes
-  atomically. `on_quit` calls `App::flush`, which writes now and waits (≤ 5 s). Views never write.
+  `poll` (start of each frame and right after handlers) hands a clone, **with the open book's
+  path**, to the `Store`'s thread, which coalesces bursts (writes 400 ms after the last edit, at
+  most 2 s after the first) and writes atomically. `on_quit` calls `App::flush`, which writes
+  now and waits (≤ 5 s). Views never write.
+- **Book operations go to the same thread, in order** (`store::Job`: List, Open, Create,
+  Inspect, Import, Rename, Trash, Export). A pending save is always written before a job runs,
+  so "save Home, then open Nora" can't happen the other way round. `poll` takes the
+  `store::Reply`s and `App::handle_reply` (`books/actions.rs`) acts on them. While a job that
+  changes the open book is under way (`books.busy`), its dialog stays open with its button off
+  and menu commands wait, so nothing can be typed into a book being renamed or deleted. A save
+  sent for a book renamed meanwhile follows it to its new name; one for a book in the Trash is
+  refused and reported, never written.
 - **Feature methods** live in the feature's own `actions.rs` as `impl App { … }` blocks (Rust allows
   impl blocks anywhere in the crate), so nobody edits `app.rs` to add one. Pure data operations go
   on `Data` in the feature's model file, with unit tests, and the `App` method wraps them in `edit`.
 - Feature `Ui` structs must be `Default` (`App::new` builds them with `Default::default()`).
+  `App::open_book` resets them all when another book opens (keeping the screen, the sidebar
+  and the projection horizon).
 - **Menu bar and shortcuts** (`menu.rs`). macOS gives the app menu (About, Services, Hide,
   Quit ⌘Q → `on_quit` → `App::flush`); `rune_app` adds `App::standard_menus` (Edit: Undo, Redo,
   Cut, Copy, Paste, Select All for text fields; Window: Minimize ⌘M, Close ⌘W) and the items in
   `menu::COMMANDS`: About Money; Settings… ⌘,; File › Add Bill… ⌘N, Add Account… ⇧⌘N, Update
-  Balances… ⌘U (each switches to its screen and opens its dialog, from anywhere); View ›
-  Overview ⌘1, Net Worth ⌘2, Expenses ⌘3, Projections ⌘4 (fixed numbers, whatever is compiled
-  in), Toggle Sidebar ⌃⌘S (⇧⌘B also works). Commands do nothing while a dialog is open. To add
-  one, add a row to `COMMANDS`; the menu item and the key handler both come from it, and
-  `menu_tests` checks shortcuts are unique and parse. Buttons elsewhere that do the same thing
-  call the same function (`menu::update_balances`, `menu::add_account`, `menu::add_bill`).
+  Balances… ⌘U (each switches to its screen and opens its dialog, from anywhere), New Book…,
+  Import a Money File…, Manage Books… (no shortcuts, `menu::NO_KEY`; the switcher's commands);
+  View › Overview ⌘1, Net Worth ⌘2, Expenses ⌘3, Projections ⌘4, Toggle Sidebar ⌃⌘S (⇧⌘B
+  also works). Commands do nothing while a dialog is open, a book job is under way, or there is
+  no book. To add one, add a row to `COMMANDS`; the menu item and the key handler both come from
+  it, and `menu_tests` checks shortcuts are unique and parse. Buttons elsewhere that do the same
+  thing call the same function (`menu::update_balances`, `menu::add_account`, `menu::add_bill`).
 - **Closing the window quits** (one window; `on_quit` saves first). Decided in the polish pass:
   simpler than a windowless app that keeps running, and nothing is lost either way.
 - **View choices between launches** (`view_prefs.rs`): window place and size, the screen, the
-  sidebar, Projections' horizon and edited scenario. They live in Rune's preferences store
-  (`rune::prefs`, `~/Library/Application Support/local.money.app/prefs.json`), not in the data
-  file: they aren't the user's data and shouldn't make `money.json` change. Read once in
-  `main`, written once in `on_quit`; ignored when missing or nonsensical.
+  sidebar, **the open book**, **the migration note until it's dismissed**, Projections' horizon
+  and edited scenario. They live in Rune's preferences store (`rune::prefs`,
+  `~/Library/Application Support/local.money.app/prefs.json`), not in a book file: they aren't
+  the user's data. Read once in `main`, written once in `on_quit` (and once in `main` right after
+  a migration, so the note survives a crash); ignored when missing or nonsensical.
 
 ### A screen
 
@@ -264,15 +334,18 @@ app.edit(|d: &mut Data| …) -> R        app.symbol()   app.navigate(route)   ap
 #[derive(Default)]
 pub struct Ui { /* transient state */ }
 pub const SCENES: &[Scene] = &[("<feature>", |s| *s = App::scene(demo::data(), Route::X)), …];
-pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> El
+pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen
 ```
 
 - `k` is this frame's kit (light or dark, built by `ui::theme::kit`). Read colours from `k.c`, type
   from `k.ty` and `ui::theme`, never raw colours.
 - `layer` collects overlays: pass it to `FormDialog::build`, `ConfirmDialog::build`, `Select::build`,
   `DateInput::build`, menus, popovers. The shell mounts it above the window (`rune_kit::root`).
-- Return `ui::page(k, "<feature>", header, sections)`: it scrolls, pads, caps the width and keeps
-  scroll position per screen.
+- Return `TopBar::new("Title").subtitle(..).scope(control).action(button).over(page(k,
+  "<feature>", sections))`. The `TopBar` goes in the window's toolbar (the shell adds the
+  sidebar toggle, the switcher when the sidebar is hidden, and "● Book ·" before the subtitle);
+  scope controls (a year, a filter, a horizon) follow the title, actions sit at the end, the
+  main one last. `page` scrolls, pads, caps the width and keeps scroll position per screen.
 - Keys are feature-prefixed: `networth/add-account`, `networth/account-{id}`, `expenses/bill-{id}`.
   Use record ids, never list indices. Shared widgets don't key their root, so **key what you put
   in a list** (`StatCard…build(k).key("overview/net-worth")`); duplicate sibling keys panic in tests.
@@ -284,24 +357,28 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 
 | Scene | Shows |
 | --- | --- |
-| `overview`, `overview-empty`, `overview-no-snapshot`, `overview-one-snapshot`, `overview-no-bills`, `overview-bills-only`, `overview-stale`, `overview-new-year`, `overview-one-scenario`, `overview-hover` | the Overview (see `src/overview/scenes.rs`) |
+| `overview`, `overview-empty`, `overview-no-snapshot`, `overview-one-snapshot`, `overview-no-bills`, `overview-bills-only`, `overview-stale`, `overview-new-year`, `overview-one-scenario`, `overview-hover` | the Overview (see `src/overview/scenes.rs`); `overview-empty` is a new empty book |
 | `networth`, `networth-empty` | Net worth with demo data / no accounts |
 | `networth-extreme` | `demo::extreme()`: amounts at the limit, 100 accounts, a 60-character name, year 1 to 9999 |
 | `networth-no-snapshot`, `networth-one-snapshot` | accounts but no balances / a single snapshot |
 | `networth-archived` | archived accounts listed |
 | `networth-add`, `networth-add-invalid`, `networth-edit` | Add account (empty / inline errors), Edit account |
 | `networth-update`, `networth-update-replace`, `networth-update-invalid`, `networth-update-long` | Update balances: new, replacing a same-date snapshot, errors, 18 accounts (scrolls) |
-| `networth-compare`, `networth-compare-year`, `networth-compare-one` | Compare: latest two, a year apart across a closed account, only one snapshot |
-| `networth-history`, `networth-history-breakdown`, `networth-history-one`, `networth-delete-snapshot` | History: selected snapshot, chart with assets and liabilities, one snapshot, delete confirm |
+| `networth-compare-year`, `networth-breakdown` | the table comparing a year apart across a closed account; the chart with assets and liabilities, hovered |
+| `networth-snapshots`, `networth-delete-snapshot` | the Snapshots tab with one selected; delete confirm |
 | `expenses`, `expenses-empty`, `expenses-extreme` | Expenses with demo data / no bills / extreme amounts and dates |
 | `expenses-utilities`, `expenses-2025`, `expenses-2024`, `expenses-new-year` | utilities only; a past year; the partial first year; January before any bill |
 | `expenses-add`, `expenses-add-next`, `expenses-add-invalid`, `expenses-edit`, `expenses-delete` | the bill dialog: new, after "Add another" (stays open), errors, editing; delete confirm |
 | `expenses-categories`, `expenses-category-edit` | the categories dialog; its add form |
 | `projections`, `projections-empty`, `projections-extreme`, `projections-no-snapshot` | Projections with demo data / no accounts / extreme / no balances yet |
 | `projections-single`, `projections-editing`, `projections-invalid` | one scenario; assumptions being typed; inline errors |
-| `projections-rename`, `projections-delete`, `projections-breakdown`, `projections-archived` | rename / delete dialogs; 40 years with assets and liabilities; an archived account held flat |
-| `settings`, `settings-invalid` | Settings, valid / invalid currency symbol |
-| `notice` | the corrupt-file notice banner |
+| `projections-rename`, `projections-delete`, `projections-breakdown`, `projections-archived` | rename / delete dialogs; 40 years, hovered; an archived account held flat |
+| `settings`, `settings-invalid` | Settings for Home with Nora and Theo listed / an invalid currency symbol |
+| `notice` | the notice banner (a book kept aside) |
+| `books-switcher`, `books-nora`, `books-nora-networth` | the switcher open over Home; Nora (violet, no debts) on Overview / Net worth |
+| `books-new`, `books-new-invalid`, `books-new-file`, `books-new-bad-file` | New book: empty; a taken name; a Money file read and summarised; a file that isn't one |
+| `books-rename`, `books-delete`, `books-delete-open` | Rename "Nora"; Delete "Theo"; Delete the open book |
+| `first-launch`, `books-migrated`, `books-empty`, `books-hidden-sidebar` | no book yet; the note after migrating; a new empty book; the switcher in the toolbar |
 | `widgets`, `widgets-confirm` | every shared widget; the confirm dialog open |
 
 To add one, append `("networth-compare", |s| { *s = App::scene(demo::data(), Route::NetWorth); s.networth.… = …; })`
@@ -331,8 +408,11 @@ assert!(node(&tree, &format!("networth/account-{id}")).is_some()); // node by ke
 - Field help and errors are in a node's `description`, not its `name`; `shows_text` checks both
   (and `value`). An input's `invalid` state is on its inner `input` node:
   `node(&tree, "networth/add/balance").and_then(|n| node(n, "input"))`.
-- To test saving, give the `App` a real store on a temp dir (`App::new(data, Some(Store::open(dir)),
-  demo::today())`), then `rt.state.flush()` and `store::load(&dir)`.
+- To test saving, give the `App` a real store on a temp dir (`App::new(data,
+  Some(testutil::store(&dir.0)), demo::today())`: the book "Home"), then `rt.state.flush()` and
+  `testutil::saved(&dir.0, "Home")`. Book flows (`books/flow_tests.rs`) start as `main` does
+  with `testutil::start(&dir.0, last)` and call `settle(&mut rt)` after anything that goes to
+  the store's thread; answer file dialogs with `rt.resolve_file_dialog(Some(path))`.
 - `rt.update(|s, tx| tx.focus("key", false))` focuses a field directly.
 - `focused_key(&rt)` is the key of the focused element; `runtime_with(app, dark)` for dark.
 - Copy `first_run_tests.rs` for a flow across screens (menu shortcuts, quit and reopen from a
@@ -349,23 +429,24 @@ all.
 | Need | Use |
 | --- | --- |
 | Any amount on screen | `MoneyText::new(m, sym)` — tabular figures, end-aligned in the width you give it, negatives in the loss colour. `.change()` for signed, gain/loss-coloured deltas (`.good_when_down()` for debt and spending; combines with `.whole()`: `+$62`), `.muted()`, `.compact()` (`$1.25M`, `$2.5T`), `.whole()` (`$461,876`), `.style(..)`, `.align_start()` |
-| A change with its percent | `DeltaBadge::new(change, old.change_ratio(new), sym)` (`.good_when_down()`) |
+| A change with its percent | `ChangeText::new(change, ratio, sym)`: plain coloured text in whole units, `↓ $3,517 · 0.8%` (`.good_when_down()`, `.style(..)`) — what the Open Book screens use. `DeltaBadge` is the older tinted pill (gallery only) |
 | A headline figure | `StatCard::new(label, amount, sym).delta(..).caption(..).on_press(..)`; whole units unless `.cents()`, compact past ten billion. Put several in a `row().gap(16.0)` with `.grow(1.0).w(0.0)` each |
-| The top of a screen | `PageHeader::new(title).subtitle(..).action(button)`, inside `page(k, key, header, sections)` |
-| A titled block | `section(k, key, title, trailing, body)`: a card with a heading |
+| The top of a screen | `TopBar::new(title).subtitle(..).scope(..).action(..).over(page(k, key, sections))` (a `Screen`; the shell puts the bar in the window's toolbar) |
+| A titled block | `section(k, key, title, trailing, body)`: a card with a heading; `card(k)` for a bare card to lay out yourself |
+| A book's marks | `ui::book::book_tile(k, color, side)` (the coloured square with the book glyph), `book_dot(k, color)`, `color_choice(k, key, chosen, pick)` (six swatches, radio semantics); `theme::book_ink(k, color)` for the colour itself |
 | Nothing to show yet | `EmptyState::new(title, message).icon(..).action(key, label, handler)` |
 | A form | `FormDialog::new(key, title).open(..).field(..).submit(label, handler).on_cancel(handler).build(k, layer)` — Enter submits, Esc/scrim cancel, Tab follows field order, first field focused on open; buttons keyed `{key}/submit`, `{key}/cancel`; `.description(..)`, `.error(..)`, `.width(..)`, `.secondary("Add another", handler)` for a second action that keeps the form open, `.cancel_label("Done")` once such a form has saved something |
 | Typing an amount | `AmountDraft` in your `Ui`; `AmountField::new(&draft, sym).label(..).help(..).key(..).build(k, lens)`; on submit `draft.validate(sym, allow_negative) -> Option<Money>`. `.select_all_on_focus()` (Tab or autofocus selects a prefilled value), `.autofocus()` (focused when its dialog opens), `.bare()` (just the input, for lists that lay out their own labels; show `draft.error` yourself), `.placeholder(..)` |
 | Typing text | `TextDraft` in your `Ui`; `LabeledInput::new(&draft, label).key(..).build(k, lens)`; on submit `draft.require(message)` |
 | Picking a date | `DateDraft::new(app.today)` in your `Ui`; `DateInput::new(&draft).label(..).build(k, layer, lens)`; `draft.validate() -> Option<Date>` (kit `DateField`, YYYY-MM-DD with a calendar) |
 | Choosing from a list | kit `Select` with a `SelectState` in your `Ui` (`add_account.rs` shows it); `SegmentedControl` for 2–4 options |
-| Destructive confirm | `ConfirmDialog::new(key, title, consequence).open(..).confirm(label, handler).on_cancel(handler).build(k, layer)` |
-| Charts | `MoneyLineChart` / `MoneyBarChart` (below) |
+| Destructive confirm | `ConfirmDialog::new(key, title, consequence).open(..).confirm(label, handler).on_cancel(handler).build(k, layer)`; `.body(el)` for content under it (Delete book's goes/stays), `.cancel_is_default()` so Return is safe, `.confirm_enabled(..)`, `.width(..)`. `FormDialog::submit_enabled(..)` turns its button off (nothing to import yet, a job under way) |
+| Charts | `Plot`, `MonthBars`, `MoneyLineChart` / `MoneyBarChart` (below); `ui::graphics::{split_bar, sparkline, mini_bars}` for small pictures |
 | Growing lists (bills, snapshots) | kit `Table` (see `crates/rune-kit/examples/table.rs`); render amount cells as `Cell::el(MoneyText…build(k).w_full())` |
 | Buttons | `ui::buttons::primary` (the screen's main action, last in the header), `secondary` (other header actions, before it), `section_add` ("New …" in a section, with a plus), `section_action` (small and quiet: a section heading's or a row's actions). Icons with the kit's `.icon(&icons::X)`. A label ends in "…" when the button opens a dialog asking for more (`Edit…`, `Delete…`, `Rename…`, `Categories…`) |
-| How wide a section is | `ui::section_body_width(cx.window_size().0, sidebar_width)` (approximate) |
+| How wide a section is | `ui::section_body_width(cx.window_size().0, sidebar_width)`, `ui::page_width(..)` (approximate) |
 | Icons | `ui::icons::*` (16-point line icons; add new ones there) |
-| Colours | `ui::gain(k)`, `ui::loss(k)`, `k.c.*`; `ui::theme::card_fill(k)` for custom cards |
+| Colours | `ui::gain(k)`, `ui::loss(k)`, `k.c.*`; `ui::theme::card_fill(k)` for custom cards, `theme::tint(k)` for total rows and footers; text styles `theme::HEADLINE`, `TILE_FIGURE`, `CARD_LABEL`, `TOOLBAR_TITLE` |
 
 `lens` is a closure from `&mut App` to the draft, written inline:
 `|s: &mut App| &mut s.expenses.form.amount`. Typing in a field clears its error; `validate`/`require`
@@ -375,11 +456,23 @@ a late event can't panic.
 
 ### Charts
 
+- **`ui::plot::Plot`** is the line chart the screens use: `Plot::new(key, sym).label(..)
+  .labels(one per point).line(name, values, color)….x_labels([(i, "2028")…]).hovered(..)
+  .on_hover(..).build(k)`, with `.end_labels()` (each line named at its end with its compact
+  figure, nudged apart: Projections), `.band(a, b)` (the spread between two lines shaded),
+  `.end_dot()`, `.marks([i, j])` (rings on two points and the stretch between them shaded: the
+  snapshots Net worth compares), `.height(..)`, `.include_zero()`. Each point is a hover band and
+  a list item named with its values. `plot::every_nth(n, max)` picks x labels.
+- **`ui::month_bars::MonthBars`**: twelve months of stacked bars (utilities under everything
+  else) with last year's month as a tick; `legend_item(k, color, words, tick)` for its legend.
+- **Colours:** a single-series chart takes the book's colour (`theme::book_ink(k,
+  app.book_color())`); several series follow `series_color(k, i)`: blue, amber, violet, teal,
+  rose, slate (the book colours) — never the gain/loss green and red, so a line's colour doesn't
+  read as good or bad.
 - `MoneyLineChart::new(key, sym).label(a11y name).labels(x labels).series(name, Vec<Money>)…
-  .hovered(ui.hover).on_hover(|s: &mut App, i| s.<feature>.hover = i).build(k)`. Add one `.series`
-  per line (projections: one per scenario); colours follow `series_color(k, i)`: the accent, then
-  violet, amber, teal, rose, slate — never the gain/loss green and red, so a line's colour doesn't
-  read as good or bad. A legend appears with two or more series and becomes the hover readout.
+  .hovered(ui.hover).on_hover(|s: &mut App, i| s.<feature>.hover = i).build(k)` (the kit chart;
+  `.color(c)` for the first series) is still there for the gallery. A legend appears with two or
+  more series and becomes the hover readout.
 - The value axis is fitted to the data (`nice_range`) rather than the kit's always-from-zero, so a
   net worth between $400K and $450K isn't a flat line. Its headroom never crosses zero: values
   all ≥ 0 never get a negative axis (and all ≤ 0 never a positive one). `.include_zero()` when
@@ -426,6 +519,9 @@ a late event can't panic.
   the user, and start empty. Never silently overwrite data that failed to load.
 - Saves are atomic (write a temp file, then rename).
 - Deleting an account that has snapshot history archives it instead, so history stays intact.
+- **One file per book**, `<data folder>/Books/<Name>.json`; the folder is the list (no index).
+  Nothing ever replaces a file that holds another book. A deleted book's file is *moved* to the
+  Trash, never deleted.
 
 How the code implements these:
 
@@ -439,19 +535,41 @@ How the code implements these:
 - Snapshots stay sorted by date, one per date: use `Data::upsert_snapshot` (replaces that date's)
   or `Data::record_balance` (one account; carries the others forward). `Data::delete_account`
   archives an account with history. `Data::normalize` restores the invariants after loading.
-- The file is `money.json` in `$MONEY_DATA_DIR` or the platform data folder
-  (`~/Library/Application Support/Money/` on macOS); `Settings` shows the path. `store::load`
-  implements the corrupt-file rule: an unparseable file, a file without a version, or one from a
-  newer version is renamed to `money.json.corrupt-<YYYYMMDD-HHMMSS>` (never overwritten), the
-  app starts from `Data::new_file()` and shows a notice. If it can't be renamed or read, the app
-  runs with saving off and says so. Writes go to `money.json.tmp`, fsync, rename.
+- The data folder is `$MONEY_DATA_DIR` or the platform data folder (`~/Library/Application
+  Support/Money/` on macOS); books are `Books/<Name>.json` in it (`books::folder`), Settings
+  shows them all. A book's name is its file's name: `model::book::check_name` refuses empty,
+  over 40 characters, `/`, `:`, `\`, control characters, a leading dot, and a name another
+  book has ignoring case (a Mac's disk ignores case). Its colour (`settings.color`, one of six
+  `BookColor`s, read leniently: unknown means blue) and currency symbol are inside it.
+- **The corrupt-file rule, per book** (`books::folder::open`): a file that can't be parsed, has
+  no version, or comes from a newer version is renamed to `<Name>.json.corrupt-<YYYYMMDD-HHMMSS>`
+  (never overwritten; no longer a `.json`, so no longer a book) and the app says so and opens
+  another book. One that can't be read or renamed is left alone and not opened. Listing never
+  changes a file: an unreadable book is listed with its error ("Can't be read").
+- Writes go to `<file>.tmp`, fsync, rename. Creating and renaming place the file with a hard
+  link (which can't overwrite) and refuse a name that's there.
+- **Migration** (`books::migrate`, run in `main` before the event loop): `money.json` from before
+  books is parsed (unparseable: the corrupt-file rule, no book made); its exact bytes are
+  written as a new `Books/Home.json` (`Home 2.json`… if Home exists with other contents; reused
+  as is if it holds the same bytes, which is a move cut short), read back and compared, and only
+  then is `money.json` renamed to `money.json.before-books` (kept). At every point either
+  `money.json` is untouched or a verified copy exists, and the next launch finishes the job.
+- **Trash** (`books::trash`): on macOS `NSFileManager.trashItemAtURL` through `osascript -l
+  JavaScript` (Finder's Move to Trash, Put Back works; no extra crate, no automation prompt);
+  on Linux the freedesktop Trash; in tests `Trash::Folder(dir)`. Always a rename/move, checked
+  afterwards; on any failure the file stays and the user is told. No delete fallback.
+- **Import** (`books::folder::inspect`, `import`): the file is read and summarised before
+  anything is created (accounts, snapshots and their range, bills, net worth, last saved);
+  `ReadError` says "This isn't a Money file" / "Money couldn't read this file" / "This file is
+  from a newer Money". The import re-reads the source and writes a new book; the source is
+  never changed. An export (Settings › Export a copy…) is refused inside the Books folder.
 - A new file holds the 13 default categories and the three default scenarios (each with a
   `ScenarioPreset`, which supplies rates for accounts the user hasn't configured:
   `Scenario::assumption(&account)`). Rates are basis points (`annual_rate_bp: 725` = 7.25%).
 
 ## Product spec
 
-**Net worth.** Accounts are assets (cash, investments, retirement, property, vehicle, other) or
+**Net worth.** (Per book.) Accounts are assets (cash, investments, retirement, property, vehicle, other) or
 liabilities (mortgage, loan, credit card, other). "Update balances" opens a form listing every
 active account, prefilled with its latest balance, with a date (default today) and optional note;
 saving records a **snapshot**. One snapshot per date: saving again on the same date replaces it.
@@ -477,11 +595,27 @@ horizon (1–40 years): a chart draws every scenario's net worth as its own line
 each scenario's projected net worth at milestone years, with assets and liabilities.
 
 **Overview.** The landing screen: net worth now and its change since the last snapshot; assets and
-liabilities; this year's spending and utilities against last year's to the same date; a small
-net-worth history chart; and where the Expected scenario puts net worth in 10 years. Each block
-links to its screen. With no data, it explains the first step (add accounts) instead of zeros.
+liabilities, each with a bar of what it's made of; this year's spending and utilities against
+last year's to the same date; the net-worth history chart; where the Expected scenario puts net
+worth in 10 years; the accounts that moved most since the last snapshot; and the latest bills. Each block
+links to its screen. With no data (a new, empty book), it names the book, says nothing is shared with the others,
+gives the three first steps and says where the book's file is. Just after the old
+`money.json` became the first book, a one-time note says so (Rename…, New book…).
 
-**Settings.** Currency symbol, and where the data file lives.
+**Books.** Completely separate sets of finances, one file each. The switcher (first in the
+sidebar; in the toolbar when the sidebar is hidden) names the open book in its colour and lists
+every book with its net worth, a tick on the open one, a line adding them up (when they share a
+currency), then New book…, Import a Money file…, Manage books… (also under File). Switching
+saves the open book first. New book: a name, one of six colours, and an empty book (standard
+categories and scenarios, nothing from other books) or a Money file (read and summarised first,
+copied in). Rename renames the file. Delete lists what goes and what stays, Cancel is the
+default, and moves the file to the Trash; the next book opens, or the first-launch screen when
+none is left. The book's colour tints the switcher, the toolbar dot, the selected sidebar icon
+and single-series charts, and never stands for good or bad.
+
+**Settings.** This book: name (Rename…), colour, currency symbol, its file (Show in Finder,
+Export a copy…). All books: each with its file, size and when it last changed (Open, Rename…,
+Delete…), New book…, and the folder they live in.
 
 **Behaviour decided while building** (by the engineers, within the spec; change only on
 purpose):
@@ -500,8 +634,15 @@ purpose):
   account that still has a balance in the latest snapshot is held flat (0%, nothing monthly)
   so a projection's "Now" equals Net worth's figure; recording it at zero drops it.
 - The app: closing the window quits (after saving); menu commands wait while a dialog is
-  open; view choices (window, screen, sidebar, projection horizon and scenario) are remembered
-  outside the data file.
+  open; view choices (window, screen, sidebar, open book, projection horizon and scenario) are
+  remembered outside the data files.
+- Open Book (December 2026): the page header became the window toolbar; Net worth's Accounts
+  and Compare are one table (the two snapshots picked in its heading, the chart marking them)
+  with Snapshots the only other tab, and the headline follows the later picked snapshot; an
+  archived account recorded in either compared snapshot stays in the table (marked archived)
+  so totals add up, and "Show archived accounts" adds the rest. Expenses' bill list and the
+  month-by-category grid are tabs under the charts. Projections' milestones always show assets
+  and liabilities (compact amounts); the scenario actions are in a "…" menu.
 
 ## Quality bar
 

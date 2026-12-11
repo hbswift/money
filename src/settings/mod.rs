@@ -106,9 +106,8 @@ fn heading(k: &Kit, title: &str) -> El {
     text(title.to_owned()).font(theme::SECTION_TITLE).color(k.c.text_base).role("heading")
 }
 
-fn small(k: &Kit, label: &str, key: &str, variant: ButtonVariant) -> Button {
-    let _ = (k, key);
-    Button::new(label).variant(variant).control_size(ControlSize::Small)
+fn small(label: &str) -> Button {
+    Button::new(label).variant(ButtonVariant::Neutral).control_size(ControlSize::Small)
 }
 
 fn reveal_label() -> &'static str {
@@ -118,7 +117,7 @@ fn reveal_label() -> &'static str {
 fn this_book(s: &App, k: &Kit) -> El {
     let name = s.book_name().to_owned();
     let rename_target = name.clone();
-    let rename = small(k, "Rename…", "settings/rename", ButtonVariant::Neutral)
+    let rename = small("Rename…")
         .on_press(move |s: &mut App, _: &mut Tx| s.open_rename_book(&rename_target))
         .build(k)
         .key("settings/rename");
@@ -163,14 +162,14 @@ fn this_book(s: &App, k: &Kit) -> El {
                 facts.push("changes aren't being saved".into());
             }
             let reveal_to = path.clone();
-            let reveal = small(k, reveal_label(), "", ButtonVariant::Neutral)
+            let reveal = small(reveal_label())
                 .icon(&icons::FOLDER)
                 .on_press(move |_: &mut App, tx: &mut Tx| {
                     tx.reveal_path(&reveal_to).ok();
                 })
                 .build(k)
                 .key("settings/reveal");
-            let export = small(k, "Export a copy…", "", ButtonVariant::Neutral)
+            let export = small("Export a copy…")
                 .on_press(|s: &mut App, tx: &mut Tx| s.export_copy(tx))
                 .build(k)
                 .key("settings/export");
@@ -298,7 +297,7 @@ fn all_books(s: &App, k: &Kit) -> El {
         );
     if let Some(f) = folder {
         foot = foot.child(
-            small(k, reveal_label(), "", ButtonVariant::Neutral)
+            small(reveal_label())
                 .on_press(move |_: &mut App, tx: &mut Tx| {
                     tx.reveal_path(&f).ok();
                 })

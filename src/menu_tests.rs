@@ -101,3 +101,32 @@ fn sidebar_toggles_from_the_keyboard() {
     frames(&mut rt, 2);
     assert_ne!(rt.state.sidebar.is_open(), open);
 }
+
+#[test]
+fn the_book_commands_open_their_dialogs_and_wait_for_them() {
+    let mut rt = runtime(crate::books::scenes::family(Route::NetWorth));
+    rt.frame(0.0);
+    let run = |rt: &mut rune::Runtime<App>, id: &str| {
+        let id = id.to_owned();
+        rt.update(move |s, tx| {
+            if let Some(c) = COMMANDS.iter().find(|c| c.id == id) {
+                super::run(s, c, tx);
+            }
+        });
+        frames(rt, 2);
+    };
+    run(&mut rt, "new-book");
+    assert!(rt.state.books.new_book.is_some(), "New Book… opens the dialog");
+    // While it's open, other commands wait.
+    press(&mut rt, '3');
+    assert_eq!(rt.state.route, Route::NetWorth);
+    rt.update(|s, _| s.books.new_book = None);
+    frames(&mut rt, 1);
+    run(&mut rt, "manage-books");
+    assert_eq!(rt.state.route, Route::Settings, "Manage Books… is Settings");
+    // With no book (the first-launch screen) the other commands wait too.
+    rt.update(|s, _| s.book = None);
+    frames(&mut rt, 1);
+    press(&mut rt, '2');
+    assert_eq!(rt.state.route, Route::Settings);
+}

@@ -53,3 +53,21 @@ fn nonsense_is_ignored() {
 fn scenes_and_tests_never_remember_the_view() {
     assert!(!App::scene(demo::data(), Route::Settings).remember_view);
 }
+
+#[test]
+fn the_open_book_and_an_unseen_note_are_remembered() {
+    let mut app = crate::books::scenes::family_on("Nora", Route::Overview);
+    app.books.note = Some("Nora".into());
+    let saved = ViewPrefs::capture(&app);
+    assert_eq!((saved.book.as_deref(), saved.note.as_deref()), (Some("Nora"), Some("Nora")));
+    app.dismiss_book_note();
+    assert_eq!(ViewPrefs::capture(&app).note, None, "dismissed for good");
+    // A note about a book that's no longer there is dropped.
+    let prefs = ViewPrefs { note: Some("Gone".into()), ..ViewPrefs::default() };
+    let mut fresh = crate::books::scenes::family(Route::Overview);
+    prefs.apply(&mut fresh);
+    assert_eq!(fresh.books.note, None);
+    let prefs = ViewPrefs { note: Some("Home".into()), ..ViewPrefs::default() };
+    prefs.apply(&mut fresh);
+    assert_eq!(fresh.books.note.as_deref(), Some("Home"));
+}
