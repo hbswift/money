@@ -23,6 +23,11 @@ rm -rf "$DIST"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 install -m755 "$TARGET_DIR/universal2-apple-darwin/release/$EXE" "$APP/Contents/MacOS/$EXE"
 
+# The app icon, drawn from packaging/icon/make_icon.py (Contents/Resources/Money.icns).
+python3 -I packaging/icon/make_icon.py "$DIST/icon" >/dev/null
+install -m644 "$DIST/icon/Money.icns" "$APP/Contents/Resources/Money.icns"
+rm -rf "$DIST/icon"
+
 # Stamp the SDK actually linked against (zig writes its own bundled version otherwise).
 SDK_VERSION="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["Version"])' "$SDKROOT/SDKSettings.json")"
 python3 -I packaging/set-sdk-version.py "$APP/Contents/MacOS/$EXE" "$SDK_VERSION"
@@ -38,6 +43,7 @@ with open(sys.argv[1], "wb") as f:
         CFBundlePackageType="APPL", CFBundleInfoDictionaryVersion="6.0",
         CFBundleShortVersionString=e["VERSION"], CFBundleVersion=e["VERSION"],
         LSMinimumSystemVersion=e["MIN_MACOS"], NSHighResolutionCapable=True,
+        CFBundleIconFile="Money.icns", LSApplicationCategoryType="public.app-category.finance",
     ), f)
 PY
 
