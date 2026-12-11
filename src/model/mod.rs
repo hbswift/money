@@ -1,0 +1,139 @@
+//! The domain: everything the app saves, as plain data with pure functions and no Rune imports.
+//!
+//! [`Data`] is the whole saved document. Feature arithmetic (snapshot comparison, expense
+//! rollups, the projection engine) goes in the feature's model file (`accounts.rs`,
+//! `expenses.rs`, `projection.rs`) as pure functions with unit tests; views only format.
+
+pub mod accounts;
+mod date;
+pub mod demo;
+pub mod expenses;
+mod ids;
+mod money;
+pub mod projection;
+
+use serde::{Deserialize, Serialize};
+
+// The model's API for every screen; some items await the screens that use them.
+#[allow(unused_imports)]
+pub use accounts::{Account, AccountCategory, AccountKind, Balance, Snapshot, Totals};
+#[allow(unused_imports)]
+pub use date::{Date, month_short};
+pub use expenses::{Bill, ExpenseCategory};
+pub use ids::{AccountId, BillId, CategoryId, ScenarioId, SnapshotId};
+#[allow(unused_imports)]
+pub use money::{MAX_CENTS, MINUS, Money, ParseMoneyError, group_thousands};
+pub use projection::{Assumption, Scenario, ScenarioPreset};
+
+/// The saved file format's version. Bump it only for a change old builds would misread, and
+/// teach `store::load` to migrate. Adding a field with `#[serde(default)]` needs no bump.
+pub const VERSION: u32 = 1;
+
+/// The whole saved document.
+///
+/// Invariants every mutation keeps (and [`Data::normalize`] restores after loading):
+/// snapshots are sorted by date with at most one per date; `next_id` is above every id in use.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Data {
+    pub version: u32,
+    pub settings: Settings,
+    pub accounts: Vec<Account>,
+    /// Oldest first, one per date.
+    pub snapshots: Vec<Snapshot>,
+    pub categories: Vec<ExpenseCategory>,
+    pub bills: Vec<Bill>,
+    pub scenarios: Vec<Scenario>,
+    /// The next id [`Data::new_id`] hands out. Ids are unique across every kind of record.
+    pub next_id: u64,
+}
+
+/// User preferences that are part of the document.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    /// Shown before amounts: `$`, `€`, `£`, `kr`.
+    pub currency_symbol: String,
+}
+
+impl Default for Settings {
+    fn default() -> Settings {
+        Settings { currency_symbol: "$".into() }
+    }
+}
+
+impl Default for Data {
+    /// An empty document with no categories or scenarios. A new file starts from
+    /// [`Data::new_file`] instead.
+    fn default() -> Data {
+        Data {
+            version: VERSION,
+            settings: Settings::default(),
+            accounts: Vec::new(),
+            snapshots: Vec::new(),
+            categories: Vec::new(),
+            bills: Vec::new(),
+            scenarios: Vec::new(),
+            next_id: 1,
+        }
+    }
+}
+
+impl Data {
+    /// What a brand-new file contains: the default expense categories and the three default
+    /// scenarios, and nothing else.
+    pub fn new_file() -> Data {
+        let mut d = Data::default();
+        for (name, utility) in expenses::DEFAULT_CATEGORIES {
+            let id = CategoryId(d.new_id());
+            d.categories.push(ExpenseCategory { id, name: (*name).into(), utility: *utility, archived: false });
+        }
+        for preset in ScenarioPreset::ALL {
+            let id = ScenarioId(d.new_id());
+            d.scenarios.push(Scenario { id, name: preset.name().into(), preset: Some(preset), assumptions: Vec::new() });
+        }
+        d
+    }
+
+    /// A fresh id, unique across every kind of record in this document. Wrap it in the id type
+    /// you need: `AccountId(d.new_id())`.
+    pub fn new_id(&mut self) -> u64 {
+        let id = self.next_id.max(1);
+        self.next_id = id + 1;
+        id
+    }
+
+    /// The configured currency symbol.
+    pub fn symbol(&self) -> &str {
+        &self.settings.currency_symbol
+    }
+
+    /// Restores the invariants after loading a file someone may have edited by hand: sorts
+    /// snapshots by date (keeping the last of any same-date duplicates) and moves `next_id`
+    /// past every id in use.
+    pub fn normalize(&mut self) {
+        self.snapshots.sort_by_key(|s| s.date);
+        let mut deduped: Vec<Snapshot> = Vec::with_capacity(self.snapshots.len());
+        for s in self.snapshots.drain(..) {
+            match deduped.last_mut() {
+                Some(last) if last.date == s.date => *last = s,
+                _ => deduped.push(s),
+            }
+        }
+        self.snapshots = deduped;
+        let max = self
+            .accounts
+            .iter()
+            .map(|a| a.id.0)
+            .chain(self.snapshots.iter().map(|s| s.id.0))
+            .chain(self.categories.iter().map(|c| c.id.0))
+            .chain(self.bills.iter().map(|b| b.id.0))
+            .chain(self.scenarios.iter().map(|s| s.id.0))
+            .max()
+            .unwrap_or(0);
+        self.next_id = self.next_id.max(max + 1);
+    }
+}
+
+#[cfg(test)]
+mod tests;

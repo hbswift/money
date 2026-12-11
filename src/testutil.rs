@@ -1,0 +1,100 @@
+//! Helpers for tests: temp folders and headless UI driving.
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use rune::{Env, Key, KeyEvent, Runtime};
+use serde_json::Value;
+
+use crate::app::App;
+
+/// Seconds per frame in headless tests.
+pub const DT: f64 = 1.0 / 60.0;
+
+/// A fresh empty folder under the system temp dir, removed when dropped.
+pub struct TempDir(pub PathBuf);
+
+impl TempDir {
+    pub fn new(tag: &str) -> TempDir {
+        static N: AtomicU64 = AtomicU64::new(0);
+        let n = N.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("money-test-{tag}-{}-{n}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).ok();
+        TempDir(dir)
+    }
+
+    /// File names in the folder, sorted.
+    pub fn files(&self) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(&self.0)
+            .map(|rd| rd.filter_map(Result::ok).map(|e| e.file_name().to_string_lossy().into_owned()).collect())
+            .unwrap_or_default();
+        names.sort();
+        names
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        std::fs::remove_dir_all(&self.0).ok();
+    }
+}
+
+/// A headless runtime of the real app (its view, poll, keys and quit hook) over `app`, at the
+/// default window size, light theme, scale 1. Call `rt.frame(0.0)` to build the first frame.
+pub fn runtime(app: App) -> Runtime<App> {
+    runtime_with(app, false)
+}
+
+pub fn runtime_with(app: App, dark: bool) -> Runtime<App> {
+    let mut rt = crate::rune_app()
+        .init(move || app)
+        .headless_runtime(crate::shell::WINDOW_SIZE, Env::new(dark, 1.0));
+    rt.set_strict_keys(true);
+    rt
+}
+
+/// Types `text` one character per frame into whatever has focus.
+pub fn type_text(rt: &mut Runtime<App>, text: &str) {
+    for ch in text.chars() {
+        rt.key(KeyEvent::from(Key::Text(ch.to_string())));
+        rt.frame(DT);
+    }
+}
+
+/// Presses `key` and runs a frame.
+pub fn press(rt: &mut Runtime<App>, key: Key) {
+    rt.key(KeyEvent::from(key));
+    rt.frame(DT);
+}
+
+/// Runs `n` frames.
+pub fn frames(rt: &mut Runtime<App>, n: usize) {
+    for _ in 0..n {
+        rt.frame(DT);
+    }
+}
+
+/// The accessibility tree node whose key is `key`, if shown.
+pub fn node<'a>(tree: &'a Value, key: &str) -> Option<&'a Value> {
+    find(tree, &|n| n.get("key").and_then(Value::as_str) == Some(key))
+}
+
+/// The first node matching `pred`, depth first.
+pub fn find<'a>(node: &'a Value, pred: &impl Fn(&Value) -> bool) -> Option<&'a Value> {
+    if pred(node) {
+        return Some(node);
+    }
+    node.get("children")?.as_array()?.iter().find_map(|c| find(c, pred))
+}
+
+/// Whether any node's name, description or value contains `text`.
+pub fn shows_text(tree: &Value, text: &str) -> bool {
+    let has = |n: &Value, field: &str| n.get(field).and_then(Value::as_str).is_some_and(|s| s.contains(text));
+    find(tree, &|n| has(n, "name") || has(n, "description") || has(n, "value")).is_some()
+}
+
+/// Whether the node has accessibility state `state` (`"focused"`, `"invalid"`, `"modal"`...).
+pub fn has_state(node: &Value, state: &str) -> bool {
+    node.get("states").and_then(Value::as_array).is_some_and(|s| s.iter().any(|x| x.as_str() == Some(state)))
+}
