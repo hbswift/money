@@ -31,15 +31,45 @@ pub fn selected(s: &App, shown: &[BillId]) -> Option<BillId> {
     s.expenses.bills.cursor().and_then(parse_row_id).filter(|id| shown.contains(id))
 }
 
-pub fn section(s: &App, k: &Kit, layer: &mut Vec<El>, year: i32) -> El {
+/// The card under the charts: a switch between the year's bills and the month-by-category
+/// grid, with the bills' actions (Edit…, Delete…, the category filter) at the heading's end.
+pub fn lower(s: &App, k: &Kit, layer: &mut Vec<El>, year: i32, width: f32) -> El {
+    let ui = &s.expenses;
+    let grid_label = if ui.scope == Scope::Utilities { "Utilities by month" } else { "Month by category" };
+    let tabs = rune_kit::SegmentedControl::new(&["Bills", grid_label], Some(usize::from(ui.grid_tab)))
+        .label("Show")
+        .as_tabs()
+        .scrolls(false)
+        .fit()
+        .on_pick(|s: &mut App, i: usize, _: &mut Tx| s.expenses.grid_tab = i == 1)
+        .build(k)
+        .key("expenses/lower-tabs");
+    let (trailing, body) = if ui.grid_tab {
+        (None, super::tables::grid(s, k, year, width))
+    } else {
+        let (t, b) = section(s, k, layer, year);
+        (Some(t), b)
+    };
+    let mut head = row().w_full().gap(12.0).items_center().flex_wrap().child(tabs).child(row().grow(1.0));
+    if let Some(t) = trailing {
+        head = head.child(t);
+    }
+    ui::card(k).key("expenses/lower").padding(16.0).gap(12.0).child(head).child(body)
+}
+
+/// The bill list's heading items and body.
+fn section(s: &App, k: &Kit, layer: &mut Vec<El>, year: i32) -> (El, El) {
     let d = &s.data;
     let ui = &s.expenses;
     let ids = d.bill_list(year, ui.scope, ui.category);
     let current = selected(s, &ids);
+    let count = format!("{} in {year} \u{b7} newest first", crate::model::book::plural(ids.len(), "bill"));
     // Edit… and Delete… act on the selected bill, as Edit… and Delete… on Net worth's snapshots.
     let trailing = row()
+        .key("expenses/bills")
         .gap(6.0)
         .items_center()
+        .child(text(count).font(k.ty.small).color(k.c.text_muted).single_line().mr(6.0))
         .child(
             ui::buttons::section_action("Edit…")
                 .disabled(current.is_none())
@@ -63,7 +93,6 @@ pub fn section(s: &App, k: &Kit, layer: &mut Vec<El>, year: i32) -> El {
                 .key("expenses/bills/delete"),
         )
         .child(filter(s, k, layer, year));
-    let title = format!("Bills in {year}");
     let body = if ids.is_empty() {
         let what = ui.category.and_then(|c| d.category(c)).map_or("bills".to_owned(), |c| format!("{} bills", c.name));
         text(format!("No {what} in {year}.")).font(k.ty.ui).color(k.c.text_muted).key("expenses/bills/none")
@@ -78,7 +107,7 @@ pub fn section(s: &App, k: &Kit, layer: &mut Vec<El>, year: i32) -> El {
                     .color(k.c.text_muted),
             )
     };
-    ui::section(k, "expenses/bills", &title, Some(trailing), body)
+    (trailing, body)
 }
 
 /// The category filter: all categories, or one of those in scope with bills this year.

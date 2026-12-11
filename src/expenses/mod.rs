@@ -13,10 +13,11 @@ mod bill_form;
 mod bills;
 mod categories;
 mod summary;
+mod tables;
 #[cfg(test)]
 mod tests;
 
-use rune::{Cx, El, Tx, row, text};
+use rune::{Cx, El, Tx, row};
 use rune_kit::{Kit, SegmentedControl, Select, SelectOption, SelectState, TableState};
 
 pub use bill_form::BillForm;
@@ -50,6 +51,8 @@ pub struct Ui {
     pub filter_menu: SelectState,
     /// The monthly chart's hovered bar.
     pub hover: Option<usize>,
+    /// Under the charts: the bill list, or the month-by-category grid.
+    pub grid_tab: bool,
 }
 
 impl Default for Ui {
@@ -67,6 +70,7 @@ impl Default for Ui {
             year_menu: SelectState::default(),
             filter_menu: SelectState::default(),
             hover: None,
+            grid_tab: false,
         }
     }
 }
@@ -177,7 +181,12 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         (false, Scope::All) => format!("{} in {year}", plural(count, "bill")),
         (false, Scope::Utilities) => format!("{} in {year}", plural(count, "utility bill")),
     };
-    let header = TopBar::new("Expenses").subtitle(subtitle).action(manage).action(add);
+    let mut header = TopBar::new("Expenses").subtitle(subtitle);
+    if !d.bills.is_empty() {
+        let (years, scope) = toolbar(s, k, layer, year);
+        header = header.scope(years).scope(scope);
+    }
+    let header = header.action(manage).action(add);
     if d.bills.is_empty() {
         let empty = EmptyState::new(
             "No bills yet",
@@ -189,22 +198,28 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         .build(k);
         return header.over(page(k, "expenses", [empty]));
     }
-    let mut sections = vec![toolbar(s, k, layer, year), summary::figures(s, k, year)];
+    let mut sections = vec![summary::strip(s, k, year)];
     if d.has_bills(Period::year(year), ui.scope) {
-        sections.push(summary::monthly(s, k, year));
-        sections.push(summary::year_over_year(s, k, year));
         let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
+        let page_w = crate::ui::page_width(cx.window_size().0, sidebar);
+        let charts = row().key("expenses/charts").w_full().gap(14.0).items_stretch();
+        let (monthly, yoy) = (summary::monthly(s, k, year), tables::year_over_year(s, k, year));
+        sections.push(if page_w >= 900.0 {
+            charts.child(monthly.grow(1.0).w(0.0)).child(yoy.grow(1.0).w(0.0))
+        } else {
+            rune::col().w_full().gap(14.0).child(monthly).child(yoy)
+        });
         let width = crate::ui::section_body_width(cx.window_size().0, sidebar);
-        sections.push(summary::grid(s, k, year, width));
-        sections.push(bills::section(s, k, layer, year));
+        sections.push(bills::lower(s, k, layer, year, width));
     } else {
         sections.push(no_bills_in_year(s, k, year));
     }
     header.over(page(k, "expenses", sections))
 }
 
-/// The year menu and the all / utilities switch: they set what everything below shows.
-fn toolbar(s: &App, k: &Kit, layer: &mut Vec<El>, year: i32) -> El {
+/// The year menu and the all / utilities switch (in the toolbar): they set what everything
+/// below shows.
+fn toolbar(s: &App, k: &Kit, layer: &mut Vec<El>, year: i32) -> (El, El) {
     let ui = &s.expenses;
     let years: Vec<SelectOption> =
         s.data.bill_years(s.today).into_iter().map(|y| SelectOption::new(y.to_string(), y.to_string())).collect();
@@ -218,6 +233,7 @@ fn toolbar(s: &App, k: &Kit, layer: &mut Vec<El>, year: i32) -> El {
                 s.set_expense_year(y);
             }
         })
+        .width(92.0)
         .build(k, layer);
     let scope = SegmentedControl::new(&["All spending", "Utilities only"], Some(usize::from(ui.scope == Scope::Utilities)))
         .label("Show")
@@ -226,14 +242,7 @@ fn toolbar(s: &App, k: &Kit, layer: &mut Vec<El>, year: i32) -> El {
         })
         .build(k)
         .key("expenses/scope");
-    row()
-        .key("expenses/toolbar")
-        .w_full()
-        .gap(12.0)
-        .items_center()
-        .flex_wrap()
-        .child(row().gap(4.0).items_center().child(text("Year").font(k.ty.ui).color(k.c.text_muted)).child(year_menu))
-        .child(scope)
+    (year_menu, scope)
 }
 
 /// In place of the chart and tables for a year with no bills (in scope).

@@ -201,7 +201,7 @@ fn thousands_of_bills_mount_only_the_visible_rows() {
     let elapsed = started.elapsed();
     let mounted = rt.elements().into_iter().filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with("bill-"))).count();
     assert!(mounted > 0 && mounted < 200, "{mounted} rows mounted of 20,000+");
-    assert!(shows_text(&rt.accessibility_json(), "Bills in 2026"));
+    assert!(shows_text(&rt.accessibility_json(), "bills in 2026"));
     // A loose bound (debug build, shared machine): catches accidental quadratic work.
     assert!(elapsed.as_secs_f64() < 20.0, "three frames took {elapsed:?}");
 }
@@ -235,15 +235,15 @@ fn delete_a_bill_after_confirming() {
 #[test]
 fn switch_year() {
     let mut rt = demo_runtime();
-    assert!(shows_text(&rt.accessibility_json(), "Bills in 2026"));
+    assert!(shows_text(&rt.accessibility_json(), "bills in 2026"));
     rt.click("expenses/year-trigger");
     frames(&mut rt, 2);
     rt.click("expenses/year-option-2025");
     frames(&mut rt, 2);
     assert_eq!(rt.state.expenses.year, Some(2025));
     let tree = rt.accessibility_json();
-    assert!(shows_text(&tree, "Bills in 2025"));
-    assert!(shows_text(&tree, "2025 vs 2024"));
+    assert!(shows_text(&tree, "bills in 2025"));
+    assert!(shows_text(&tree, "By category"));
     let total = rt.state.data.total(Period::year(2025), Scope::All);
     assert!(shows_text(&tree, &format!("Spent in 2025: {}", total.format("$"))));
     assert!(node(&tree, &format!("bill-{}", newest(&rt, 2025))).is_some());

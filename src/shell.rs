@@ -114,7 +114,7 @@ fn notice_strip(s: &App, k: &Kit) -> Option<El> {
 
 /// The toolbar's leading items: the sidebar toggle, the switcher (sidebar hidden), the title
 /// and its line, then the scope controls.
-fn toolbar(s: &App, k: &Kit, layer: &mut Vec<El>, bar: TopBar) -> Toolbar {
+fn toolbar(s: &App, k: &Kit, layer: &mut Vec<El>, bar: TopBar, narrow: bool) -> (Toolbar, Option<El>) {
     let open = s.sidebar.is_open();
     let label = if open { "Hide sidebar" } else { "Show sidebar" };
     let toggle = IconButton::new(&icons::SIDEBAR)
@@ -148,16 +148,23 @@ fn toolbar(s: &App, k: &Kit, layer: &mut Vec<El>, bar: TopBar) -> Toolbar {
         .child(text(bar.title).font(theme::TOOLBAR_TITLE).color(k.c.text_base).role("heading").single_line().truncate())
         .child(line);
     t = t.leading(titles);
+    // Near the smallest window the scope controls leave the toolbar for a row atop the page,
+    // so the title stays readable.
+    let mut below = None;
     if !bar.scope.is_empty() {
-        t = t.leading(separator(k));
-        for e in bar.scope {
-            t = t.leading(e);
+        if narrow {
+            below = Some(row().key("scope-row").w_full().gap(8.0).items_center().flex_wrap().px(theme::PAGE_PAD).pb(10.0).children(bar.scope));
+        } else {
+            t = t.leading(separator(k));
+            for e in bar.scope {
+                t = t.leading(e);
+            }
         }
     }
     for a in bar.actions {
         t = t.trailing(a);
     }
-    t
+    (t, below)
 }
 
 fn separator(k: &Kit) -> El {
@@ -176,12 +183,14 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
     }
     let Screen { bar, body } = screen(s, cx, &k, &mut layer);
     crate::books::dialogs(s, &k, &mut layer);
+    let sidebar_w = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
+    let narrow = cx.window_size().0 - sidebar_w < 760.0;
+    let (toolbar, scope_row) = toolbar(s, &k, &mut layer, bar, narrow);
     let mut main = col().key("main").w_full().h_full().min_h(0.0);
     if let Some(n) = notice_strip(s, &k) {
         main = main.child(n);
     }
-    main = main.child(col().w_full().grow(1.0).min_h(0.0).child(body));
-    let toolbar = toolbar(s, &k, &mut layer, bar);
+    main = main.children(scope_row).child(col().w_full().grow(1.0).min_h(0.0).child(body));
     let split = SplitView::new(main)
         .sidebar(&s.sidebar, |s: &mut App| &mut s.sidebar, sidebar(s, &k, &mut layer))
         .toolbar(toolbar)

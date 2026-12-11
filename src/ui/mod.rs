@@ -33,6 +33,7 @@ pub mod graphics;
 pub mod gallery;
 pub mod icons;
 mod money;
+pub mod month_bars;
 mod page;
 pub mod plot;
 mod stat;
