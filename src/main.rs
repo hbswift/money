@@ -14,6 +14,8 @@ mod shell;
 mod store;
 #[cfg(test)]
 mod testutil;
+#[cfg(all(test, feature = "networth", feature = "expenses", feature = "projections"))] // feature-gate: remove when screens merge
+mod first_run_tests;
 mod ui;
 
 #[cfg(feature = "expenses")] // feature-gate: remove when screens merge
