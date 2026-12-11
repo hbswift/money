@@ -13,6 +13,7 @@
 //!
 //! Arithmetic comes from the feature models and `model::overview`; this module only lays out.
 
+mod lists;
 mod net_worth;
 mod scenes;
 #[cfg(test)]
@@ -35,7 +36,7 @@ pub struct Ui {
     pub hover: Option<usize>,
 }
 
-pub fn view(s: &App, _cx: &mut Cx<App>, k: &Kit, _layer: &mut Vec<El>) -> Screen {
+pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, _layer: &mut Vec<El>) -> Screen {
     let d = &s.data;
     let add_bill = buttons::secondary("Add bill").icon(&icons::PLUS).on_press(crate::menu::add_bill).build(k).key("overview/add-bill");
     let bar = TopBar::new("Overview").subtitle(s.today.short()).action(add_bill);
@@ -51,7 +52,9 @@ pub fn view(s: &App, _cx: &mut Cx<App>, k: &Kit, _layer: &mut Vec<El>) -> Screen
         blocks.push(reminder);
     }
     blocks.push(net_worth::block(s, k));
-    blocks.push(tiles::row_of_tiles(s, k));
+    let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
+    blocks.push(tiles::row_of_tiles(s, k, cx.window_size().0 - sidebar < 820.0));
+    blocks.extend(lists::view(s, k));
     bar.over(page(k, "overview", blocks))
 }
 
@@ -69,20 +72,15 @@ fn link(k: &Kit, card: El, route: Route, label: String) -> El {
     k.focus_ring(card, 2.0, 2.0)
 }
 
-/// A block's heading: its icon and name, and a caret at the end (the block opens a screen).
+/// A block's heading: its icon and name, and a chevron after it (the block opens a screen).
 fn heading(k: &Kit, glyph: &'static rune::Icon, title: String) -> El {
     row()
         .w_full()
-        .gap(6.0)
+        .gap(7.0)
         .items_center()
-        .child(rune::icon(glyph, 14.0).color(k.c.icon_muted))
-        .child(rune::text(title).font(k.ty.ui_medium).color(k.c.text_muted).single_line().truncate().grow(1.0).shrink().min_w(0.0))
-        .child(rune::icon(k.glyph.caret_right, 12.0).color(k.c.text_faint))
-}
-
-/// A card surface (the same as the shared `StatCard` and `section`).
-fn card(k: &Kit) -> El {
-    rune::col().min_w(0.0).radius(k.radius.lg).fill(crate::ui::theme::card_fill(k)).border(1.0, k.c.border_weak)
+        .child(rune::icon(glyph, 15.0).color(k.c.icon_muted))
+        .child(rune::text(title).font(crate::ui::theme::CARD_LABEL).color(k.c.text_base).single_line().truncate().shrink().min_w(0.0))
+        .child(rune::icon(&crate::ui::icons::CHEVRON_RIGHT, 12.0).color(k.c.text_muted))
 }
 
 /// `up $534.93 (2.6%)`, `down $3,517.31 (0.8%)`, `no change`: a change for assistive technology.

@@ -10,22 +10,17 @@
 //! - Hover is app state like everything else: keep `Option<usize>` in your `Ui` and pass it to
 //!   `.hovered(..)` / `.on_hover(..)`.
 
-use rune::{Color, El, oklch};
+use rune::{Color, El};
 use rune_kit::{BarChart, Kit, LineChart};
 
 use crate::model::Money;
 
-/// Colour of series `i`: the accent, then blue-violet, amber, teal, rose and slate, repeating.
+/// Colour of series `i`: blue, amber, violet, teal, rose and slate, repeating (the book
+/// colours, so neighbouring lines differ strongly, even for colour-blind readers; none is the
+/// gain green or loss red).
 pub fn series_color(k: &Kit, i: usize) -> Color {
-    let (l, c) = if k.dark { (0.74, 0.12) } else { (0.56, 0.13) };
-    match i % 6 {
-        0 => k.c.text_accent,
-        1 => oklch(l, c, 295.0),
-        2 => oklch(l + 0.06, c, 75.0),
-        3 => oklch(l, c * 0.85, 190.0),
-        4 => oklch(l, c, 350.0),
-        _ => oklch(l, 0.03, 255.0),
-    }
+    let c = crate::model::BookColor::ALL[i % crate::model::BookColor::ALL.len()];
+    super::theme::book_ink(k, c)
 }
 
 /// A value range around `values` rounded out to round steps, with a little headroom: the
@@ -92,6 +87,7 @@ pub struct MoneyLineChart {
     max_x_labels: Option<usize>,
     hovered: Option<usize>,
     hover: Option<Box<dyn FnOnce(LineChart) -> LineChart>>,
+    first: Option<Color>,
 }
 
 impl MoneyLineChart {
@@ -107,7 +103,14 @@ impl MoneyLineChart {
             max_x_labels: None,
             hovered: None,
             hover: None,
+            first: None,
         }
+    }
+
+    /// The first series' colour (a single-series chart takes the book's colour).
+    pub fn color(mut self, c: Color) -> Self {
+        self.first = Some(c);
+        self
     }
 
     /// The accessible name.
@@ -165,7 +168,8 @@ impl MoneyLineChart {
         let (lo, hi) = if self.zero { nice_range(all.chain([Money::ZERO])) } else { nice_range(all) };
         let mut chart = LineChart::new(self.key).labels(self.labels).range(lo, hi).format(compact(&self.symbol)).hovered(self.hovered);
         for (i, (name, values)) in self.series.iter().enumerate() {
-            chart = chart.series_colored(name.clone(), units(values), series_color(k, i));
+            let ink = if i == 0 { self.first.unwrap_or_else(|| series_color(k, 0)) } else { series_color(k, i) };
+            chart = chart.series_colored(name.clone(), units(values), ink);
         }
         if let Some(l) = self.label {
             chart = chart.label(l);

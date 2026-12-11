@@ -152,7 +152,7 @@ fn tab_visits_the_blocks_in_reading_order() {
             seen.push(k);
         }
     }
-    let order = ["overview/add-bill", "overview/update-balances", "overview/stale-update", "overview/net-worth", "overview/spending", "overview/utilities", "overview/outlook"];
+    let order = ["overview/add-bill", "overview/update-balances", "overview/stale-update", "overview/net-worth", "overview/spending", "overview/utilities", "overview/outlook", "overview/all-accounts", "overview/all-bills"];
     assert_eq!(seen, order, "focus order");
 }
 
@@ -286,4 +286,38 @@ fn without_an_expected_scenario_the_outlook_names_the_one_it_uses() {
     assert!(said.contains("under the Retire at 55 scenario (there is no Expected scenario)"), "{said}");
     assert!(shows_text(&tree, "Retire at 55 scenario, 2036"));
     assert!(!said.contains("across"), "one scenario, no range: {said}");
+}
+
+#[test]
+fn the_lists_show_the_biggest_changes_and_latest_bills_and_lead_on() {
+    let d = demo::data();
+    let mut rt = open(d.clone());
+    let tree = rt.accessibility_json();
+    for r in d.biggest_changes(5) {
+        assert!(has(&tree, &format!("overview/change-{}", r.account)), "{}", r.name);
+    }
+    for b in d.latest_bills(5) {
+        assert!(has(&tree, &format!("overview/bill-{}", b.id)));
+    }
+    assert!(shows_text(&tree, "Biggest changes since Oct 1"));
+    rt.click("overview/all-bills");
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.route, Route::Expenses);
+    back_to_overview(&mut rt);
+    rt.click("overview/all-accounts");
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.route, Route::NetWorth);
+}
+
+#[test]
+fn a_book_with_no_debts_says_nothing_owed() {
+    let rt = {
+        let mut rt = runtime(crate::books::scenes::family_on("Nora", Route::Overview));
+        rt.frame(0.0);
+        frames(&mut rt, 1);
+        rt
+    };
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "Nothing owed"));
+    assert!(shows_text(&tree, "Nora"), "the toolbar names the book");
 }

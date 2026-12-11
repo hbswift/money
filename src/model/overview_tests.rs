@@ -146,3 +146,42 @@ fn no_outlook_without_a_snapshot_or_scenarios() {
     d.scenarios.clear();
     assert!(d.outlook(10).is_none(), "no scenarios");
 }
+
+#[test]
+fn composition_groups_the_latest_balances_by_category() {
+    use crate::model::accounts::AccountKind;
+    let d = demo::data();
+    let assets = d.composition(AccountKind::Asset);
+    let total: f64 = assets.iter().map(|s| s.ratio).sum();
+    assert!((total - 1.0).abs() < 1e-9, "{total}");
+    assert_eq!(assets.first().map(|s| s.category), Some(AccountCategory::Property), "largest first");
+    assert!(assets.windows(2).all(|w| w[0].amount >= w[1].amount));
+    let sum: Money = assets.iter().map(|s| s.amount).sum();
+    assert_eq!(sum, d.current_totals().assets);
+    assert_eq!(d.composition(AccountKind::Liability).first().map(|s| s.category), Some(AccountCategory::Mortgage));
+    assert!(Data::new_file().composition(AccountKind::Asset).is_empty());
+
+    // An overdrawn account takes no share; a side of nothing has no parts.
+    let mut d = Data::new_file();
+    let a = d.add_account("A", AccountCategory::Cash);
+    let b = d.add_account("B", AccountCategory::Investment);
+    d.upsert_snapshot(demo::today(), "", vec![Balance { account: a, amount: Money::from_units(-50) }, Balance { account: b, amount: Money::from_units(100) }]);
+    let parts = d.composition(AccountKind::Asset);
+    assert_eq!(parts.len(), 1);
+    assert_eq!(parts[0].ratio, 1.0);
+    assert!(d.composition(AccountKind::Liability).is_empty());
+}
+
+#[test]
+fn biggest_changes_and_latest_bills() {
+    let d = demo::data();
+    let moves = d.biggest_changes(5);
+    assert_eq!(moves.len(), 5);
+    assert!(moves.windows(2).all(|w| w[0].change().abs() >= w[1].change().abs()));
+    assert!(moves.iter().all(|r| !r.change().is_zero()));
+    assert!(Data::new_file().biggest_changes(5).is_empty());
+    let bills = d.latest_bills(5);
+    assert_eq!(bills.len(), 5);
+    assert!(bills.windows(2).all(|w| w[0].date >= w[1].date));
+    assert_eq!(bills.first().map(|b| b.date), d.bills.iter().map(|b| b.date).max());
+}

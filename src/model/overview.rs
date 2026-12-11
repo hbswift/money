@@ -2,7 +2,8 @@
 //! scenario puts net worth, with the range across every scenario. Everything else the dashboard
 //! shows comes straight from the feature models (`accounts.rs`, `expenses.rs`, `projection.rs`).
 
-use super::{Data, Date, Money, Scenario, ScenarioId, ScenarioPreset, Totals};
+use super::accounts::{AccountCategory, AccountKind, CompareRow};
+use super::{Bill, Data, Date, Money, Scenario, ScenarioId, ScenarioPreset, Totals};
 
 /// A snapshot older than this many days is worth refreshing.
 pub const STALE_AFTER_DAYS: i64 = 31;
@@ -133,6 +134,75 @@ impl Data {
             high: high.unwrap_or(net_worth),
             scenarios: self.scenarios.len(),
         })
+    }
+}
+
+/// One category's part of assets (or liabilities) in the latest snapshot.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Share {
+    pub category: AccountCategory,
+    pub amount: Money,
+    /// Its fraction of the side's total of positive balances (0–1).
+    pub ratio: f64,
+}
+
+/// A category's name in a composition legend: "Investments", "Loans", "Card".
+pub fn share_label(c: AccountCategory) -> &'static str {
+    match c {
+        AccountCategory::Cash => "Cash",
+        AccountCategory::Investment => "Investments",
+        AccountCategory::Retirement => "Retirement",
+        AccountCategory::Property => "Property",
+        AccountCategory::Vehicle => "Vehicle",
+        AccountCategory::OtherAsset => "Other",
+        AccountCategory::Mortgage => "Mortgage",
+        AccountCategory::Loan => "Loans",
+        AccountCategory::CreditCard => "Card",
+        AccountCategory::OtherLiability => "Other",
+    }
+}
+
+impl Data {
+    /// What assets (or liabilities) are made of in the latest snapshot: each category's sum,
+    /// largest first. Negative balances (an overdrawn account) don't take a share. Empty
+    /// before the first snapshot or when the side is nothing.
+    pub fn composition(&self, kind: AccountKind) -> Vec<Share> {
+        let Some(snap) = self.latest_snapshot() else { return Vec::new() };
+        let mut sums: Vec<(AccountCategory, Money)> = Vec::new();
+        for b in &snap.balances {
+            let Some(acc) = self.account(b.account) else { continue };
+            if acc.kind() != kind || !b.amount.is_positive() {
+                continue;
+            }
+            match sums.iter_mut().find(|(c, _)| *c == acc.category) {
+                Some((_, m)) => *m += b.amount,
+                None => sums.push((acc.category, b.amount)),
+            }
+        }
+        let total: f64 = sums.iter().map(|(_, m)| m.to_units_f64()).sum();
+        if total <= 0.0 {
+            return Vec::new();
+        }
+        sums.sort_by_key(|x| std::cmp::Reverse(x.1));
+        sums.into_iter().map(|(category, amount)| Share { category, amount, ratio: amount.to_units_f64() / total }).collect()
+    }
+
+    /// The accounts that moved most between the previous snapshot and the latest, by the size
+    /// of the change, at most `n`, unchanged ones left out.
+    pub fn biggest_changes(&self, n: usize) -> Vec<CompareRow> {
+        let Some(c) = self.latest_comparison() else { return Vec::new() };
+        let mut rows: Vec<CompareRow> = c.assets.into_iter().chain(c.liabilities).filter(|r| !r.change().is_zero()).collect();
+        rows.sort_by_key(|r| std::cmp::Reverse(r.change().abs()));
+        rows.truncate(n);
+        rows
+    }
+
+    /// The `n` latest bills, newest first (the latest added first on the same day).
+    pub fn latest_bills(&self, n: usize) -> Vec<&Bill> {
+        let mut bills: Vec<&Bill> = self.bills.iter().collect();
+        bills.sort_by(|a, b| b.date.cmp(&a.date).then(b.id.0.cmp(&a.id.0)));
+        bills.truncate(n);
+        bills
     }
 }
 

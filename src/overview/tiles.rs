@@ -5,29 +5,32 @@
 use rune::{El, col, row, text};
 use rune_kit::Kit;
 
-use super::{card, change_words, heading, link};
+use super::{change_words, heading, link};
 use crate::app::{App, Route};
 use crate::model::Date;
 use crate::model::expenses::{Comparison, Period, Scope};
 use crate::model::overview::OUTLOOK_YEARS;
-use crate::ui::theme::FIGURE;
-use crate::ui::{DeltaBadge, MoneyText, icons};
+use crate::ui::graphics::mini_bars;
+use crate::ui::theme::{TILE_FIGURE, book_ink};
+use crate::ui::{ChangeText, MoneyText, card, icons};
 
-pub fn row_of_tiles(s: &App, k: &Kit) -> El {
-    let mut r = row().key("overview/tiles").w_full().gap(16.0).items_stretch();
+/// `narrow`: the window is near its smallest, so the figures step down a size.
+pub fn row_of_tiles(s: &App, k: &Kit, narrow: bool) -> El {
+    let fig = if narrow { rune::TextStyle { size: 21.0, line_height: 26.0, ..TILE_FIGURE } } else { TILE_FIGURE };
+    let mut r = row().key("overview/tiles").w_full().gap(14.0).items_stretch();
     if s.data.bills.is_empty() {
         r = r.child(no_bills(k).grow(2.0).w(0.0));
     } else {
         r = r
-            .child(spending(s, k, Scope::All).grow(1.0).w(0.0))
-            .child(spending(s, k, Scope::Utilities).grow(1.0).w(0.0));
+            .child(spending(s, k, Scope::All, fig, narrow).grow(1.0).w(0.0))
+            .child(spending(s, k, Scope::Utilities, fig, narrow).grow(1.0).w(0.0));
     }
-    r.child(outlook(s, k).grow(1.0).w(0.0))
+    r.child(outlook(s, k, fig).grow(1.0).w(0.0))
 }
 
 /// A tile: heading, then `body`, on a card that opens `route`.
 fn tile(k: &Kit, key: &str, route: Route, glyph: &'static rune::Icon, title: String, said: String, body: El) -> El {
-    let c = card(k).padding(16.0).gap(6.0).child(heading(k, glyph, title)).child(body);
+    let c = card(k).min_w(0.0).px(20.0).py(14.0).gap(4.0).child(heading(k, glyph, title)).child(body);
     link(k, c, route, said).key(key.to_owned())
 }
 
@@ -63,7 +66,7 @@ fn versus(cmp: &Comparison) -> String {
 }
 
 /// Spending (or utilities) this year so far, against last year to the same date.
-fn spending(s: &App, k: &Kit, scope: Scope) -> El {
+fn spending(s: &App, k: &Kit, scope: Scope, style: rune::TextStyle, narrow: bool) -> El {
     let d = &s.data;
     let sym = s.symbol();
     let year = s.today.year();
@@ -84,7 +87,7 @@ fn spending(s: &App, k: &Kit, scope: Scope) -> El {
         foot = foot.child(caption(k, words.to_owned()));
         said += &format!(". {words}");
     } else if let Some((change, ratio)) = fig.change() {
-        foot = foot.child(DeltaBadge::new(change, ratio, sym).good_when_down().build(k)).child(caption(k, versus(&cmp)));
+        foot = foot.child(ChangeText::new(change, ratio, sym).good_when_down().build(k)).child(caption(k, versus(&cmp)));
         said += &format!(", {} {}", change_words(change, ratio, sym), versus(&cmp));
     } else {
         let words = if cmp.to_date {
@@ -95,7 +98,13 @@ fn spending(s: &App, k: &Kit, scope: Scope) -> El {
         foot = foot.child(caption(k, words.clone()));
         said += &format!(". {words}");
     }
-    let mut body = col().w_full().gap(6.0).child(MoneyText::new(fig.total, sym).whole().style(FIGURE).align_start().build(k).shrink().truncate()).child(foot);
+    let figure = MoneyText::new(fig.total, sym).whole().style(style).align_start().build(k).shrink().truncate();
+    let mut top = row().w_full().gap(12.0).items_end().child(figure.grow(1.0).min_w(0.0));
+    if scope == Scope::All && !narrow {
+        let months: Vec<f64> = d.monthly_totals(year, scope).iter().take(s.today.month() as usize).map(|m| m.to_units_f64()).collect();
+        top = top.child(mini_bars(&months, book_ink(k, s.book_color()).alpha(0.55), 128.0, 30.0));
+    }
+    let mut body = col().w_full().gap(6.0).child(top).child(foot);
     if let Some((shown, full)) = context(s, scope) {
         said += &format!(". {full}");
         body = body.child(caption(k, shown));
@@ -135,7 +144,7 @@ fn no_bills(k: &Kit) -> El {
 }
 
 /// Net worth in ten years under the Expected scenario, and the range across scenarios.
-fn outlook(s: &App, k: &Kit) -> El {
+fn outlook(s: &App, k: &Kit, style: rune::TextStyle) -> El {
     let d = &s.data;
     let sym = s.symbol();
     let title = format!("In {OUTLOOK_YEARS} years");
@@ -158,7 +167,7 @@ fn outlook(s: &App, k: &Kit) -> El {
     if !o.is_expected {
         said += " (there is no Expected scenario)";
     }
-    let figure = MoneyText::new(o.net_worth, sym).whole().style(FIGURE).align_start().build(k).shrink().truncate();
+    let figure = MoneyText::new(o.net_worth, sym).whole().style(style).align_start().build(k).shrink().truncate();
     let mut body = col().w_full().gap(6.0).child(figure).child(row().min_h(22.0).items_center().child(caption(k, scenario)));
     if o.has_range() {
         let (low, high) = (o.low.format_compact(sym), o.high.format_compact(sym));

@@ -125,3 +125,53 @@ impl StatCard {
         }
     }
 }
+
+/// A change as plain coloured text in whole units: `↓ $3,517 · 0.8%`. Green when it goes the
+/// good way (up by default, down with [`Self::good_when_down`]); muted when nothing changed.
+/// The quieter form of [`DeltaBadge`] the Open Book screens use.
+pub struct ChangeText {
+    change: Money,
+    ratio: Option<f64>,
+    symbol: String,
+    good_when_down: bool,
+    style: Option<rune::TextStyle>,
+}
+
+impl ChangeText {
+    pub fn new(change: Money, ratio: Option<f64>, symbol: &str) -> ChangeText {
+        ChangeText { change, ratio, symbol: symbol.to_owned(), good_when_down: false, style: None }
+    }
+
+    pub fn good_when_down(mut self) -> Self {
+        self.good_when_down = true;
+        self
+    }
+
+    pub fn style(mut self, s: rune::TextStyle) -> Self {
+        self.style = Some(s);
+        self
+    }
+
+    pub fn build(self, k: &Kit) -> El {
+        let up = self.change.is_positive();
+        let flat = self.change.abs().cents() < 50;
+        let ink = if flat {
+            k.c.text_muted
+        } else if up != self.good_when_down {
+            gain(k)
+        } else {
+            loss(k)
+        };
+        let mut words = self.change.abs().format_whole(&self.symbol);
+        if let Some(r) = self.ratio {
+            words = format!("{words} \u{b7} {}", percent(r.abs()));
+        }
+        let direction = if flat { "No change" } else if up { "Up" } else { "Down" };
+        let style = self.style.unwrap_or(k.ty.ui_medium);
+        let mut r = row().gap(3.0).items_center().label(format!("{direction} {words}"));
+        if !flat {
+            r = r.child(icon(if up { &icons::ARROW_UP } else { &icons::ARROW_DOWN }, 13.0).color(ink));
+        }
+        r.child(text(words).font(tabular(style)).color(ink).single_line().a11y_hidden())
+    }
+}
