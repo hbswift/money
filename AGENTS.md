@@ -29,6 +29,8 @@ command in a Docker container (Rust 1.99.1 with clippy, the `rune` CLI, software
 ./dev cargo run -- --snap /abs/path/out.png --scene <scene> --settle --scale 2 [--theme dark] [--size 1180x760]
 ./dev cargo run -- --tree /abs/path/tree.json --scene <scene> --settle
 scripts/snaps.sh [prefix]           # every scene (or those starting with prefix), light + dark, into target/snaps/
+./dev cargo test --profile perf -- --ignored --nocapture --test-threads 1 perf_   # timings (src/perf_tests.rs)
+python3 -I packaging/icon/make_icon.py /abs/out   # the app icon: PNGs at every size + Money.icns
 ```
 
 - The first build in a fresh target directory compiles Rune: about 2 minutes alone, about 6 when
@@ -43,7 +45,17 @@ scripts/snaps.sh [prefix]           # every scene (or those starting with prefix
   minimum size; `SNAPS=/abs/dir` writes elsewhere.
 - Write snapshots outside the repo or under `target/` so they are never committed.
 - `packaging/build-mac.sh` cross-builds the macOS dmg. It is slow; leave it to the orchestrator
-  unless your task says otherwise.
+  unless your task says otherwise. `package-mac.sh` draws the icon with `packaging/icon/
+  make_icon.py` (standard library only; the geometry is in the script, `Money.svg` it writes
+  is a picture of it) into `Contents/Resources/Money.icns` and sets `CFBundleIconFile`.
+- **Performance numbers** come from `--profile perf` (release codegen, no incremental), as
+  Rune's own docs say. `src/perf_tests.rs` builds ten years of a heavy user's data (20
+  accounts, 120 snapshots, 4,800 bills) and times one headless frame after each common input.
+  Measured at the end of the polish pass: every interaction 1.5–8 ms median (a keystroke in Add
+  bill 3.3 ms; 4.6 ms with 19,200 bills; changing the Expenses year 8 ms; first visit to a
+  screen up to 20 ms). Headless numbers leave out GPU upload and presentation. Nothing is
+  cached; if a screen gets slow, cache derived data with `rune::Selector` (Rune README,
+  "Derived data and reactive regions") rather than per frame.
 - Never read or write the real user data file in tests or snaps. Headless runs (`--snap`, `--tree`,
   tests) never load or save it: `main` checks `rune::is_headless()`, and scene/test `App`s have no
   store. Tests that need a real file use `testutil::TempDir` and an explicit `Store`.
@@ -72,11 +84,18 @@ CARGO_TARGET_DIR=target/networth FEATURES="--no-default-features --features netw
 - Each target directory costs a first build (see above) and about 5 GB of disk. `dev` passes
   `CARGO_TARGET_DIR` (relative to the checkout) into the container. Four such builds were run at
   once while setting this up, each in its own target directory, and all passed.
-- **The gating is temporary.** Every gate is marked `// feature-gate: remove when screens merge`,
-  in `main.rs`, `app.rs` and `shell.rs` only, plus the `[features]` block in `Cargo.toml`. To
-  remove: delete the four features and `default`, delete every marked `#[cfg(...)]` line (keep the
-  item under it), delete the `cfg_attr(..., allow(dead_code, unused_imports))` at the top of
-  `main.rs` and the `#[allow(unreachable_patterns)]` arm in `shell::screen`.
+- **The gating is temporary.** Every gate is marked `// feature-gate: ...` (`grep -rn
+  feature-gate src`): in `main.rs`, `app.rs`, `shell.rs`, `menu.rs`, `view_prefs.rs` and the
+  cross-screen tests (`menu_tests.rs`, `view_prefs_tests.rs`, `first_run_tests.rs`,
+  `projections/tests.rs`), plus the `[features]` block in `Cargo.toml`. To remove: delete the
+  four features and `default`, delete every marked `#[cfg(...)]` line (keep the item or block
+  under it), delete the marked `#[allow(...)]` lines, the `let _ = s;` / `let _ = tx;` that
+  only quiet a compiled-out block, the `cfg_attr(..., allow(dead_code, unused_imports))` at the
+  top of `main.rs` and the `#[allow(unreachable_patterns)]` arm in `shell::screen`. Then run
+  clippy: the crate-wide `allow` currently hides unused imports in every partial build.
+- The cross-screen tests (`first_run_tests`, `robustness_tests`, `keyboard_tests`,
+  `perf_tests`) need networth, expenses and projections together; `first_run_tests` also checks
+  Overview when it is built.
 
 ## Rune reference
 
@@ -140,6 +159,41 @@ Rules from Rune that apply to this app:
   print "Blocking waiting for file lock" briefly. That's expected; separate `CARGO_TARGET_DIR`s
   keep the builds themselves apart.
 
+Met while building the screens (each checked against Rune's source or a headless test):
+
+- **Button icons:** `Button::icon(&icons::X)` (or `ui::buttons::section_add`), never
+  `.leading(rune::icon(..).color(fixed))`: a fixed colour vanishes on a primary (contrast)
+  button in one theme. For a custom leading element use `.leading_with(|ink| …color(ink))`.
+- **`Button::size(ControlSize)` is deprecated**; use `.control_size(ControlSize::Small)`.
+- **`rune::Key` has no `Space`:** Space is `Key::Text(" ".into())`.
+- **Shortcut keys in tests** are `KeyEvent { key: Key::Command('n'), mods: Mods::CMD }`.
+- **Headless `rt.click` misses elements below the fold** (the test window is 1180×760). Scroll
+  first, `rt.update(|_, tx| tx.scroll_center_in_instant("<feature>/page", key))`, use a taller
+  runtime, or focus the control and press Space (`tx.focus(key, true)`).
+- **`TextInput`** has `.select_all_on_focus(..)` and `.autofocus()` (exposed on `AmountField`).
+- **Kit `Table` in a scrolling page** needs a parent with a set height (`.h(..)`), and every
+  `TableState` its own `.key(..)` (`TableState::new().key("expenses/bills/table")`).
+- **A field still focused re-calls its `on_edit` lens** after Enter, blur or Esc, so a draft
+  created lazily in the lens (Projections' assumption cells) comes straight back: make the
+  re-created draft harmless (it shows the current value), don't rely on it staying gone.
+- **Escape reaches a focused text field's ancestors only through `on_key_preview`**: Rune's key
+  routing skips the `on_key` bubble walk while a text field has focus (README, "Key routing",
+  steps 4–5). Projections' Esc-to-revert uses the preview and is tested headlessly. (An earlier
+  note said headless tests never deliver Escape; that's not so.) Enter in a field with
+  `on_submit` keeps its focus.
+- **The modal hides the page from the accessibility tree:** with a dialog open,
+  `accessibility_json` lists only the dialog, so check the page after closing it.
+- **Kit `LineChart` x labels:** it labels every ⌈points / max_x_labels⌉-th point; pick
+  `max_x_labels` so the stride lands on round times (`projections::chart::chart_plan`).
+- **`Select` type-ahead** joins keys typed within about a second into one prefix; tests let 90
+  frames pass between choices.
+- **clippy rejects methods named `from_*` taking `&self`** (`wrong_self_convention`).
+- **A focused-control shortcut and the menu:** on macOS a menu item's key equivalent is taken
+  by the menu before the window sees the key, so the window's `on_key` only handles shortcuts
+  in headless runs and on other platforms. `menu.rs` keeps both paths on one table.
+- **Window size in a view:** `cx.window_size()`; `ui::section_body_width` turns it into the
+  width a section's body gets (for "this table will scroll sideways" decisions).
+
 ## Architecture
 
 One crate. Modules are split by feature so several engineers can work at once without touching the
@@ -147,30 +201,36 @@ same files. **Stay inside the files your task owns.** If you must change a share
 smallest additive change and say so in your final report.
 
 ```
-src/main.rs            mods, spec() (AppSpec), rune_app() (chrome + quit hook), scenes(), main
+src/main.rs            mods, spec() (AppSpec), rune_app() (chrome, menus, quit hook), main
 src/app.rs             App, Route, Scene; edit/poll/flush save plumbing          (shared)
 src/shell.rs           window: sidebar nav, notice banner, route → screen, keys  (shared)
+src/menu.rs            menu bar items + shortcuts from one COMMANDS table       (shared)
+src/view_prefs.rs      window/screen/sidebar/projection choices kept between launches
 src/store.rs           data folder, load (corrupt-file rule), background saver   (shared)
-src/testutil.rs        test helpers: TempDir, headless runtime, a11y-tree queries
+src/testutil.rs        test helpers: TempDir, headless runtime, a11y-tree queries, focused_key
+src/first_run_tests.rs a new user's first month end to end, quit and reopened
+src/robustness_tests.rs extreme documents, future files, unwritable folders
+src/keyboard_tests.rs  Tab order, dialog focus, accessible names
+src/perf_tests.rs      timings with ten years of data (ignored; --profile perf)
 src/model/             pure domain code, no Rune imports, fully unit-tested
   mod.rs               Data (the saved document), Settings, VERSION, normalize, new_id
   ids.rs               AccountId, SnapshotId, CategoryId, BillId, ScenarioId
   money.rs             Money (i64 cents): parse, format, format_signed/whole/compact/plain
   date.rs              Date (calendar date): today, month arithmetic, iso/short formats
-  accounts.rs          Account, AccountCategory, AccountKind, Snapshot, Balance, Totals  (net worth)
-  expenses.rs          ExpenseCategory, Bill, DEFAULT_CATEGORIES                         (expenses)
-  projection.rs        Scenario, ScenarioPreset, Assumption                              (projections)
-  demo.rs              realistic deterministic sample document; demo::today() = 2026-11-20
-src/ui/                shared widgets (see "Shared widgets"), theme, icons, the widget gallery
-src/overview/mod.rs    STUB  — overview engineer
-src/networth/          worked example — net worth engineer
-  mod.rs               Ui, SCENES, view (header, totals, account list)
-  add_account.rs       the "Add account" FormDialog
-  actions.rs           impl App { open_add_account, cancel_add_account, submit_add_account }
-  tests.rs             headless tests driving the dialog end to end
-src/expenses/mod.rs    STUB  — expenses engineer
-src/projections/mod.rs STUB  — projections engineer
-src/settings/          currency symbol, data file location (complete)
+  accounts.rs          accounts, snapshots, totals, compare, history, balances form (net worth)
+  expenses.rs          categories, bills, periods, year/month/category rollups      (expenses)
+  projection.rs        scenarios, assumptions, rates as typed, the projection engine (projections)
+  overview.rs          the Overview's figures                                       (overview)
+  demo.rs              demo::data() (realistic, today() = 2026-11-20) and demo::extreme()
+src/ui/                shared widgets (see "Shared widgets"), theme, icons, buttons, the gallery
+src/overview/          the landing dashboard (mod, net_worth, tiles, welcome, scenes, tests)
+src/networth/          accounts, update balances, compare, history (one file per view or dialog;
+                       scenes.rs, actions.rs, tests.rs, update_tests.rs)
+src/expenses/          year figures, chart, year over year, grid (summary.rs), bill list (bills.rs),
+                       bill dialog (bill_form.rs), categories dialog, actions.rs, tests.rs
+src/projections/       chart, assumptions, milestones, scenario dialogs, actions.rs, tests.rs
+src/settings/          currency symbol, data file location
+packaging/             Dockerfile, build-mac.sh, package-mac.sh, icon/make_icon.py
 scripts/snaps.sh       render scenes in light and dark
 ```
 
@@ -184,6 +244,8 @@ pub struct App {
     pub notice: Option<String>,// shown above every screen (load problem, save failure)
     pub data_path: Option<PathBuf>,
     pub sidebar: PaneState,
+    pub placement: Option<WindowPlacement>, // the window's last place (on_placement), saved on quit
+    pub remember_view: bool,   // only the real app saves view_prefs; scenes and tests never do
     pub overview: overview::Ui,     // one per feature, defined in the feature's module,
     pub networth: networth::Ui,     // the feature's to extend (open dialogs, drafts,
     pub expenses: expenses::Ui,     // selections, chart hover, chosen year/horizon…)
@@ -204,6 +266,23 @@ app.edit(|d: &mut Data| …) -> R        app.symbol()   app.navigate(route)   ap
   impl blocks anywhere in the crate), so nobody edits `app.rs` to add one. Pure data operations go
   on `Data` in the feature's model file, with unit tests, and the `App` method wraps them in `edit`.
 - Feature `Ui` structs must be `Default` (`App::new` builds them with `Default::default()`).
+- **Menu bar and shortcuts** (`menu.rs`). macOS gives the app menu (About, Services, Hide,
+  Quit ⌘Q → `on_quit` → `App::flush`); `rune_app` adds `App::standard_menus` (Edit: Undo, Redo,
+  Cut, Copy, Paste, Select All for text fields; Window: Minimize ⌘M, Close ⌘W) and the items in
+  `menu::COMMANDS`: About Money; Settings… ⌘,; File › Add Bill… ⌘N, Add Account… ⇧⌘N, Update
+  Balances… ⌘U (each switches to its screen and opens its dialog, from anywhere); View ›
+  Overview ⌘1, Net Worth ⌘2, Expenses ⌘3, Projections ⌘4 (fixed numbers, whatever is compiled
+  in), Toggle Sidebar ⌃⌘S (⇧⌘B also works). Commands do nothing while a dialog is open. To add
+  one, add a row to `COMMANDS`; the menu item and the key handler both come from it, and
+  `menu_tests` checks shortcuts are unique and parse. Buttons elsewhere that do the same thing
+  call the same function (`menu::update_balances`, `menu::add_account`, `menu::add_bill`).
+- **Closing the window quits** (one window; `on_quit` saves first). Decided in the polish pass:
+  simpler than a windowless app that keeps running, and nothing is lost either way.
+- **View choices between launches** (`view_prefs.rs`): window place and size, the screen, the
+  sidebar, Projections' horizon and edited scenario. They live in Rune's preferences store
+  (`rune::prefs`, `~/Library/Application Support/local.money.app/prefs.json`), not in the data
+  file: they aren't the user's data and shouldn't make `money.json` change. Read once in
+  `main`, written once in `on_quit`; ignored when missing or nonsensical.
 
 ### A screen
 
@@ -232,11 +311,22 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 
 | Scene | Shows |
 | --- | --- |
-| `overview`, `overview-empty` | Overview stub with demo data / empty state |
-| `networth`, `networth-empty` | Net worth with demo data / empty state |
-| `networth-add`, `networth-add-invalid` | the Add account dialog, empty / with inline errors |
-| `expenses`, `expenses-empty` | Expenses stub |
-| `projections`, `projections-empty` | Projections stub |
+| `overview`, `overview-empty`, `overview-no-snapshot`, `overview-one-snapshot`, `overview-no-bills`, `overview-bills-only`, `overview-stale`, `overview-new-year`, `overview-one-scenario`, `overview-hover` | the Overview (see `src/overview/scenes.rs`) |
+| `networth`, `networth-empty` | Net worth with demo data / no accounts |
+| `networth-extreme` | `demo::extreme()`: amounts at the limit, 100 accounts, a 60-character name, year 1 to 9999 |
+| `networth-no-snapshot`, `networth-one-snapshot` | accounts but no balances / a single snapshot |
+| `networth-archived` | archived accounts listed |
+| `networth-add`, `networth-add-invalid`, `networth-edit` | Add account (empty / inline errors), Edit account |
+| `networth-update`, `networth-update-replace`, `networth-update-invalid`, `networth-update-long` | Update balances: new, replacing a same-date snapshot, errors, 18 accounts (scrolls) |
+| `networth-compare`, `networth-compare-year`, `networth-compare-one` | Compare: latest two, a year apart across a closed account, only one snapshot |
+| `networth-history`, `networth-history-breakdown`, `networth-history-one`, `networth-delete-snapshot` | History: selected snapshot, chart with assets and liabilities, one snapshot, delete confirm |
+| `expenses`, `expenses-empty`, `expenses-extreme` | Expenses with demo data / no bills / extreme amounts and dates |
+| `expenses-utilities`, `expenses-2025`, `expenses-2024`, `expenses-new-year` | utilities only; a past year; the partial first year; January before any bill |
+| `expenses-add`, `expenses-add-next`, `expenses-add-invalid`, `expenses-edit`, `expenses-delete` | the bill dialog: new, after one bill (stays open), errors, editing; delete confirm |
+| `expenses-categories`, `expenses-category-edit` | the categories dialog; its add form |
+| `projections`, `projections-empty`, `projections-extreme`, `projections-no-snapshot` | Projections with demo data / no accounts / extreme / no balances yet |
+| `projections-single`, `projections-editing`, `projections-invalid` | one scenario; assumptions being typed; inline errors |
+| `projections-rename`, `projections-delete`, `projections-breakdown`, `projections-archived` | rename / delete dialogs; 40 years with assets and liabilities; an archived account held flat |
 | `settings`, `settings-invalid` | Settings, valid / invalid currency symbol |
 | `notice` | the corrupt-file notice banner |
 | `widgets`, `widgets-confirm` | every shared widget; the confirm dialog open |
@@ -253,7 +343,7 @@ so a broken scene fails `cargo test`.
 `networth/tests.rs` is the example to copy. The pattern:
 
 ```rust
-use crate::testutil::{TempDir, frames, node, press, runtime, shows_text, type_text};
+use crate::testutil::{TempDir, focused_key, frames, node, press, runtime, shows_text, type_text};
 let mut rt = runtime(App::scene(demo::data(), Route::NetWorth)); // real view/poll/keys/quit hook, strict keys
 rt.frame(0.0);
 rt.click("networth/add-account"); frames(&mut rt, 2);            // click by key, let it settle
@@ -271,6 +361,9 @@ assert!(node(&tree, &format!("networth/account-{id}")).is_some()); // node by ke
 - To test saving, give the `App` a real store on a temp dir (`App::new(data, Some(Store::open(dir)),
   demo::today())`), then `rt.state.flush()` and `store::load(&dir)`.
 - `rt.update(|s, tx| tx.focus("key", false))` focuses a field directly.
+- `focused_key(&rt)` is the key of the focused element; `runtime_with(app, dark)` for dark.
+- Copy `first_run_tests.rs` for a flow across screens (menu shortcuts, quit and reopen from a
+  temp data folder), `keyboard_tests.rs` for focus checks.
 - Pure logic (model, parsing, arithmetic) is tested without a runtime, in `*_tests.rs` beside the
   file (`#[cfg(test)] #[path = "foo_tests.rs"] mod tests;`) or `tests.rs` in a module directory.
 
@@ -282,20 +375,22 @@ all.
 
 | Need | Use |
 | --- | --- |
-| Any amount on screen | `MoneyText::new(m, sym)` — tabular figures, end-aligned in the width you give it, negatives in the loss colour. `.change()` for signed, gain/loss-coloured deltas (`.good_when_down()` for debt and spending), `.muted()`, `.compact()` (`$1.25M`), `.whole()` (`$461,876`), `.style(..)`, `.align_start()` |
+| Any amount on screen | `MoneyText::new(m, sym)` — tabular figures, end-aligned in the width you give it, negatives in the loss colour. `.change()` for signed, gain/loss-coloured deltas (`.good_when_down()` for debt and spending; combines with `.whole()`: `+$62`), `.muted()`, `.compact()` (`$1.25M`, `$2.5T`), `.whole()` (`$461,876`), `.style(..)`, `.align_start()` |
 | A change with its percent | `DeltaBadge::new(change, old.change_ratio(new), sym)` (`.good_when_down()`) |
-| A headline figure | `StatCard::new(label, amount, sym).delta(..).caption(..).on_press(..)`; whole units unless `.cents()`. Put several in a `row().gap(16.0)` with `.grow(1.0).w(0.0)` each |
+| A headline figure | `StatCard::new(label, amount, sym).delta(..).caption(..).on_press(..)`; whole units unless `.cents()`, compact past ten billion. Put several in a `row().gap(16.0)` with `.grow(1.0).w(0.0)` each |
 | The top of a screen | `PageHeader::new(title).subtitle(..).action(button)`, inside `page(k, key, header, sections)` |
 | A titled block | `section(k, key, title, trailing, body)`: a card with a heading |
 | Nothing to show yet | `EmptyState::new(title, message).icon(..).action(key, label, handler)` |
-| A form | `FormDialog::new(key, title).open(..).field(..).submit(label, handler).on_cancel(handler).build(k, layer)` — Enter submits, Esc/scrim cancel, Tab follows field order, first field focused on open; buttons keyed `{key}/submit`, `{key}/cancel` |
-| Typing an amount | `AmountDraft` in your `Ui`; `AmountField::new(&draft, sym).label(..).help(..).key(..).build(k, lens)`; on submit `draft.validate(sym, allow_negative) -> Option<Money>` |
+| A form | `FormDialog::new(key, title).open(..).field(..).submit(label, handler).on_cancel(handler).build(k, layer)` — Enter submits, Esc/scrim cancel, Tab follows field order, first field focused on open; buttons keyed `{key}/submit`, `{key}/cancel`; `.description(..)`, `.error(..)`, `.width(..)`, `.cancel_label("Done")` once a form that stays open has saved something |
+| Typing an amount | `AmountDraft` in your `Ui`; `AmountField::new(&draft, sym).label(..).help(..).key(..).build(k, lens)`; on submit `draft.validate(sym, allow_negative) -> Option<Money>`. `.select_all_on_focus()` (Tab or autofocus selects a prefilled value), `.autofocus()` (focused when its dialog opens), `.bare()` (just the input, for lists that lay out their own labels; show `draft.error` yourself), `.placeholder(..)` |
 | Typing text | `TextDraft` in your `Ui`; `LabeledInput::new(&draft, label).key(..).build(k, lens)`; on submit `draft.require(message)` |
 | Picking a date | `DateDraft::new(app.today)` in your `Ui`; `DateInput::new(&draft).label(..).build(k, layer, lens)`; `draft.validate() -> Option<Date>` (kit `DateField`, YYYY-MM-DD with a calendar) |
 | Choosing from a list | kit `Select` with a `SelectState` in your `Ui` (`add_account.rs` shows it); `SegmentedControl` for 2–4 options |
 | Destructive confirm | `ConfirmDialog::new(key, title, consequence).open(..).confirm(label, handler).on_cancel(handler).build(k, layer)` |
 | Charts | `MoneyLineChart` / `MoneyBarChart` (below) |
 | Growing lists (bills, snapshots) | kit `Table` (see `crates/rune-kit/examples/table.rs`); render amount cells as `Cell::el(MoneyText…build(k).w_full())` |
+| Buttons | `ui::buttons::primary` (the screen's main action, last in the header), `secondary` (other header actions, before it), `section_add` ("New …" in a section, with a plus), `section_action` (small and quiet: a section heading's or a row's actions). Icons with the kit's `.icon(&icons::X)`. A label ends in "…" when the button opens a dialog asking for more (`Edit…`, `Delete…`, `Rename…`, `Categories…`) |
+| How wide a section is | `ui::section_body_width(cx.window_size().0, sidebar_width)` (approximate) |
 | Icons | `ui::icons::*` (16-point line icons; add new ones there) |
 | Colours | `ui::gain(k)`, `ui::loss(k)`, `k.c.*`; `ui::theme::card_fill(k)` for custom cards |
 
@@ -313,7 +408,9 @@ a late event can't panic.
   violet, amber, teal, rose, slate — never the gain/loss green and red, so a line's colour doesn't
   read as good or bad. A legend appears with two or more series and becomes the hover readout.
 - The value axis is fitted to the data (`nice_range`) rather than the kit's always-from-zero, so a
-  net worth between $400K and $450K isn't a flat line. `.include_zero()` when zero matters.
+  net worth between $400K and $450K isn't a flat line. Its headroom never crosses zero: values
+  all ≥ 0 never get a negative axis (and all ≤ 0 never a positive one). `.include_zero()` when
+  zero matters. (`.keep_sign()` from the Projections build is now a no-op, kept so callers build.)
 - Ticks and readouts are compact money (`$450K`). `.height(..)` (default 160), `.max_x_labels(..)`.
 - `MoneyBarChart::new(key, sym).bars((label, Money)…)` is zero-based, accent-coloured (`.color(..)`),
   `.horizontal()` for long labels.
@@ -324,8 +421,15 @@ a late event can't panic.
 - **Theme.** `ui::theme::kit(dark)` builds the kit from Money's palette (`Kit::from_palette` with
   a warm off-white / deep slate ground and a calm blue accent), with `success`/`danger` replaced by
   the gain green and loss red and `warning` by an amber, each tuned per theme. Cards are white on
-  the light page and a step lighter on the dark one. Primary buttons are `ButtonVariant::Contrast`,
-  secondary `Neutral`, dismissive `Ghost`, destructive `Danger`.
+  the light page and a step lighter on the dark one; the window ground behind the sidebar
+  (`k.c.bg_deep`) is a step darker in dark and greyer in light than the page, so the two read
+  apart. Buttons through `ui::buttons` (Contrast primary, Neutral secondary, Ghost section
+  actions); dialogs' own buttons come from `FormDialog`/`ConfirmDialog` (Ghost Cancel, Danger
+  confirm).
+- **Wording.** Screen and section titles, buttons, headings and dialog titles in sentence case
+  ("Update balances", "Add bill"); native menu items in Mac title case ("Update Balances…").
+  Table column headings in sentence case, never all caps. Empty states name the next step and
+  their button does it directly (Projections' "Update balances" opens the form on Net worth).
 - **Amounts.** Display with `MoneyText` or `Money::format*`; never format cents yourself. Liabilities
   are positive amounts owed, shown without a minus. A drop in a liability or in spending is good:
   use `good_when_down`. The display minus is U+2212 (`−`); parsing accepts it and `-`.
@@ -405,6 +509,23 @@ net-worth history chart; and where the Expected scenario puts net worth in 10 ye
 links to its screen. With no data, it explains the first step (add accounts) instead of zeros.
 
 **Settings.** Currency symbol, and where the data file lives.
+
+**Behaviour decided while building** (by the engineers, within the spec; change only on
+purpose):
+
+- Update balances: a blank amount leaves that account out of the snapshot (it isn't recorded
+  as zero); negative balances are allowed (an overdrawn account, a card in credit); editing a
+  snapshot and changing its date moves it to that date (replacing any snapshot there, with a
+  warning before saving).
+- Expenses: when the previous year is only partly tracked, year-over-year comparisons and
+  averages start from the month tracking began, in both years, and say so.
+- Projections: a new scenario starts from the Expected defaults (`Scenario::preset =
+  Expected`); a duplicate keeps its original's; names are at most 40 characters. An archived
+  account that still has a balance in the latest snapshot is held flat (0%, nothing monthly)
+  so a projection's "Now" equals Net worth's figure; recording it at zero drops it.
+- The app: closing the window quits (after saving); menu commands wait while a dialog is
+  open; view choices (window, screen, sidebar, projection horizon and scenario) are remembered
+  outside the data file.
 
 ## Quality bar
 
