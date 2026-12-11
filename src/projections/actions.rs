@@ -1,0 +1,318 @@
+//! Projections' changes to the app: `impl App` methods the view's handlers call. Every change
+//! to saved data goes through `self.edit(..)`.
+
+use rune::TextEdit;
+
+use super::{CellDraft, Field, NameForm};
+use crate::app::App;
+use crate::model::projection::{MAX_HORIZON_YEARS, MAX_RATE_BP, MAX_SCENARIO_NAME, format_rate, parse_rate};
+use crate::model::{AccountId, Assumption, Money, Scenario, ScenarioId, ScenarioPreset};
+use crate::ui::TextDraft;
+
+/// A value typed into an assumption field.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Value {
+    Rate(i32),
+    Monthly(Money),
+}
+
+/// How far ↑/↓ nudges a field: a quarter point, or 50 of the currency.
+const RATE_STEP_BP: i32 = 25;
+const MONTHLY_STEP_CENTS: i64 = 50_00;
+
+/// A monthly amount for its field: `1,650` or `1,650.50` (no symbol; parses back).
+pub fn format_monthly(m: Money) -> String {
+    let s = m.format("");
+    s.strip_suffix(".00").map(str::to_owned).unwrap_or(s)
+}
+
+/// What a field shows when nobody is typing in it.
+pub fn field_text(a: &Assumption, field: Field) -> String {
+    match field {
+        Field::Rate => format_rate(a.annual_rate_bp),
+        Field::Monthly => format_monthly(a.monthly),
+    }
+}
+
+impl App {
+    /// The scenario whose assumptions are shown: the selected one, else the first.
+    pub fn edited_scenario(&self) -> Option<&Scenario> {
+        let d = &self.data;
+        self.projections.selected.and_then(|id| d.scenario(id)).or_else(|| d.scenarios.first())
+    }
+
+    fn edited_scenario_id(&self) -> Option<ScenarioId> {
+        self.edited_scenario().map(|s| s.id)
+    }
+
+    /// The assumption `account` has in the edited scenario (set or default).
+    pub fn current_assumption(&self, account: AccountId) -> Option<Assumption> {
+        let a = self.data.account(account)?;
+        Some(self.edited_scenario()?.assumption(a))
+    }
+
+    pub fn select_scenario(&mut self, id: ScenarioId) {
+        if self.edited_scenario_id() != Some(id) {
+            self.projections.cells.clear();
+        }
+        self.projections.selected = Some(id);
+    }
+
+    pub fn set_projection_horizon(&mut self, years: u32) {
+        self.projections.horizon = years.clamp(1, MAX_HORIZON_YEARS);
+        self.projections.hover = None;
+    }
+
+    // ---- Assumption fields ----
+
+    pub fn assumption_cell(&self, account: AccountId, field: Field) -> Option<&CellDraft> {
+        self.projections.cells.iter().find(|c| c.account == account && c.field == field)
+    }
+
+    /// The field's draft, created from the current value when typing starts.
+    pub fn assumption_cell_mut(&mut self, account: AccountId, field: Field) -> &mut CellDraft {
+        let ui_has = self.projections.cells.iter().position(|c| c.account == account && c.field == field);
+        let at = match ui_has {
+            Some(i) => i,
+            None => {
+                let current = self.current_assumption(account).unwrap_or_default();
+                let original = self.edited_scenario().and_then(|s| s.assumptions.iter().find(|a| a.account == account).copied());
+                self.projections.cells.push(CellDraft {
+                    account,
+                    field,
+                    edit: TextEdit::new(field_text(&current, field)),
+                    error: None,
+                    original,
+                });
+                self.projections.cells.len() - 1
+            }
+        };
+        &mut self.projections.cells[at]
+    }
+
+    /// Starts typing in a field (focus does this in the app; scenes and tests call it).
+    pub fn start_assumption_edit(&mut self, account: AccountId, field: Field) {
+        self.assumption_cell_mut(account, field);
+    }
+
+    /// Replaces a field's text as if typed (scenes).
+    pub fn type_assumption(&mut self, account: AccountId, field: Field, text: &str) {
+        self.assumption_cell_mut(account, field).edit = TextEdit::new(text);
+        self.assumption_typed(account, field);
+    }
+
+    fn parse_assumption_cell(&self, account: AccountId, field: Field) -> Option<Result<Value, String>> {
+        let text = &self.assumption_cell(account, field)?.edit.text;
+        Some(match field {
+            Field::Rate => parse_rate(text).map(Value::Rate).map_err(|e| e.to_string()),
+            Field::Monthly => {
+                Money::parse_non_negative(text, self.symbol()).map(Value::Monthly).map_err(|e| e.to_string())
+            }
+        })
+    }
+
+    /// Sets the value in the edited scenario, if it differs from what's there (so focusing a
+    /// default and leaving it doesn't turn it into a set value).
+    fn apply_assumption(&mut self, account: AccountId, value: Value) {
+        let (Some(id), Some(mut a)) = (self.edited_scenario_id(), self.current_assumption(account)) else { return };
+        let before = a;
+        match value {
+            Value::Rate(bp) => a.annual_rate_bp = bp,
+            Value::Monthly(m) => a.monthly = m,
+        }
+        if a != before {
+            self.edit(|d| d.set_assumption(id, a));
+        }
+    }
+
+    /// Typing: a valid value applies at once (the chart follows); an invalid one waits.
+    pub fn assumption_typed(&mut self, account: AccountId, field: Field) {
+        if let Some(c) = self.projections.cells.iter_mut().find(|c| c.account == account && c.field == field) {
+            c.error = None;
+        }
+        if let Some(Ok(v)) = self.parse_assumption_cell(account, field) {
+            self.apply_assumption(account, v);
+        }
+    }
+
+    /// Enter, Tab or leaving the field: apply and tidy the text, or show why it can't be used.
+    /// Returns whether the value was accepted.
+    pub fn commit_assumption(&mut self, account: AccountId, field: Field) -> bool {
+        match self.parse_assumption_cell(account, field) {
+            None => true,
+            Some(Ok(v)) => {
+                self.apply_assumption(account, v);
+                self.projections.cells.retain(|c| !(c.account == account && c.field == field));
+                true
+            }
+            Some(Err(e)) => {
+                self.assumption_cell_mut(account, field).error = Some(e);
+                false
+            }
+        }
+    }
+
+    /// Esc: puts back the assumption as it was before this field was edited.
+    pub fn revert_assumption(&mut self, account: AccountId, field: Field) {
+        let Some(at) = self.projections.cells.iter().position(|c| c.account == account && c.field == field) else { return };
+        let draft = self.projections.cells.remove(at);
+        let Some(id) = self.edited_scenario_id() else { return };
+        let now = self.edited_scenario().and_then(|s| s.assumptions.iter().find(|a| a.account == account).copied());
+        if now == draft.original {
+            return;
+        }
+        // Only this field's half goes back; the other half may have its own edit.
+        match (draft.original, now) {
+            (Some(orig), Some(mut cur)) => {
+                match field {
+                    Field::Rate => cur.annual_rate_bp = orig.annual_rate_bp,
+                    Field::Monthly => cur.monthly = orig.monthly,
+                }
+                self.edit(|d| d.set_assumption(id, cur));
+            }
+            (None, Some(_)) => {
+                let other = match field {
+                    Field::Rate => Field::Monthly,
+                    Field::Monthly => Field::Rate,
+                };
+                if self.assumption_cell(account, other).is_none() {
+                    self.edit(|d| d.reset_assumption(id, account));
+                } else if let Some(a) = self.data.account(account).cloned() {
+                    let default = self.edited_scenario().map(|s| s.default_assumption(&a));
+                    if let (Some(def), Some(mut cur)) = (default, now) {
+                        match field {
+                            Field::Rate => cur.annual_rate_bp = def.annual_rate_bp,
+                            Field::Monthly => cur.monthly = def.monthly,
+                        }
+                        self.edit(|d| d.set_assumption(id, cur));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// ↑/↓: nudges the value by a quarter point (rates) or 50 (amounts), from what's typed if
+    /// it's valid, else from the current value.
+    pub fn step_assumption(&mut self, account: AccountId, field: Field, up: bool) {
+        let Some(current) = self.current_assumption(account) else { return };
+        let typed = self.parse_assumption_cell(account, field).and_then(Result::ok);
+        let next = match (field, typed) {
+            (Field::Rate, t) => {
+                let bp = match t {
+                    Some(Value::Rate(bp)) => bp,
+                    _ => current.annual_rate_bp,
+                };
+                let step = if up { RATE_STEP_BP } else { -RATE_STEP_BP };
+                Value::Rate((bp + step).clamp(-MAX_RATE_BP, MAX_RATE_BP))
+            }
+            (Field::Monthly, t) => {
+                let m = match t {
+                    Some(Value::Monthly(m)) => m,
+                    _ => current.monthly,
+                };
+                let step = Money::from_cents(if up { MONTHLY_STEP_CENTS } else { -MONTHLY_STEP_CENTS });
+                Value::Monthly((m + step).max(Money::ZERO))
+            }
+        };
+        self.apply_assumption(account, next);
+        let shown = self.current_assumption(account).unwrap_or_default();
+        let c = self.assumption_cell_mut(account, field);
+        c.edit = TextEdit::new(field_text(&shown, field));
+        c.error = None;
+    }
+
+    /// Back to the scenario's default for `account`.
+    pub fn reset_assumption_to_default(&mut self, account: AccountId) {
+        self.projections.cells.retain(|c| c.account != account);
+        if let Some(id) = self.edited_scenario_id() {
+            self.edit(|d| d.reset_assumption(id, account));
+        }
+    }
+
+    // ---- Scenarios ----
+
+    pub fn open_new_scenario(&mut self) {
+        self.projections.name_form = Some(NameForm::default());
+    }
+
+    pub fn open_rename_scenario(&mut self) {
+        let Some(s) = self.edited_scenario() else { return };
+        self.projections.name_form = Some(NameForm { renaming: Some(s.id), name: TextDraft::new(&s.name) });
+    }
+
+    pub fn cancel_scenario_name(&mut self) {
+        self.projections.name_form = None;
+    }
+
+    /// Adds or renames, if the name is usable; otherwise shows why. Returns the scenario's id.
+    pub fn submit_scenario_name(&mut self) -> Option<ScenarioId> {
+        let form = self.projections.name_form.as_ref()?;
+        let renaming = form.renaming;
+        let name = form.name.value().to_owned();
+        let error = if name.is_empty() {
+            Some("Enter a name for the scenario.".to_owned())
+        } else if name.chars().count() > MAX_SCENARIO_NAME {
+            Some(format!("Keep it under {MAX_SCENARIO_NAME} characters."))
+        } else if self.data.scenario_name_taken(&name, renaming) {
+            Some(format!("There's already a scenario called “{name}”."))
+        } else {
+            None
+        };
+        if let Some(e) = error {
+            if let Some(f) = &mut self.projections.name_form {
+                f.name.error = Some(e);
+            }
+            return None;
+        }
+        let id = match renaming {
+            Some(id) => {
+                self.edit(|d| d.rename_scenario(id, &name));
+                id
+            }
+            // A new scenario starts from the Expected defaults rather than 0% everywhere.
+            None => self.edit(|d| d.add_scenario(&name, Some(ScenarioPreset::Expected))),
+        };
+        self.projections.name_form = None;
+        self.select_scenario(id);
+        Some(id)
+    }
+
+    /// Copies the edited scenario and selects the copy.
+    pub fn duplicate_edited_scenario(&mut self) -> Option<ScenarioId> {
+        let id = self.edited_scenario_id()?;
+        let copy = self.edit(|d| d.duplicate_scenario(id))?;
+        self.select_scenario(copy);
+        Some(copy)
+    }
+
+    pub fn ask_delete_scenario(&mut self) {
+        if self.data.scenarios.len() > 1 {
+            self.projections.deleting = self.edited_scenario_id();
+        }
+    }
+
+    pub fn cancel_delete_scenario(&mut self) {
+        self.projections.deleting = None;
+    }
+
+    pub fn confirm_delete_scenario(&mut self) -> bool {
+        let Some(id) = self.projections.deleting.take() else { return false };
+        let at = self.data.scenarios.iter().position(|s| s.id == id);
+        let deleted = self.edit(|d| d.delete_scenario(id));
+        if deleted {
+            // Select its neighbour (the one before, else the new first).
+            let next = at.and_then(|i| self.data.scenarios.get(i.saturating_sub(1))).map(|s| s.id);
+            self.projections.cells.clear();
+            self.projections.selected = next;
+            self.projections.hover = None;
+        }
+        deleted
+    }
+
+    pub fn restore_default_scenarios(&mut self) {
+        if self.data.scenarios.is_empty() {
+            self.edit(|d| d.add_default_scenarios());
+        }
+    }
+}

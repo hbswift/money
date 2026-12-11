@@ -1,0 +1,361 @@
+//! Headless UI tests: the main flows on the Projections screen, driven with clicks and keys.
+
+use rune::{Key, Runtime};
+
+use super::Field;
+use super::chart::{chart_plan, point_label};
+use crate::app::{App, Route};
+use crate::model::{AccountCategory, AccountId, Data, Money, ScenarioId, demo};
+use crate::store::{self, Store};
+use crate::testutil::{TempDir, frames, has_state, node, press, runtime, shows_text, type_text};
+
+fn open(app: App) -> Runtime<App> {
+    let mut rt = runtime(app);
+    rt.frame(0.0);
+    frames(&mut rt, 1);
+    rt
+}
+
+fn account(s: &App, name: &str) -> AccountId {
+    s.data.accounts.iter().find(|a| a.name == name).map(|a| a.id).unwrap_or_else(|| panic!("no account {name}"))
+}
+
+fn edited(rt: &Runtime<App>) -> ScenarioId {
+    rt.state.edited_scenario().map(|s| s.id).unwrap_or_else(|| panic!("a scenario is edited"))
+}
+
+/// The account's balance at the horizon in the edited scenario, as the table shows it.
+fn end_of(s: &App, id: AccountId) -> Money {
+    let sc = s.edited_scenario().cloned().unwrap_or_else(|| panic!("scenario"));
+    let p = s.data.project(&sc, s.projections.horizon).unwrap_or_else(|| panic!("projects"));
+    p.account(id).map(|a| a.end).unwrap_or_else(|| panic!("account projected"))
+}
+
+/// Scrolls the page so `key` is in view (the test window is the default size, and the
+/// assumptions sit below the chart), then clicks it.
+fn click(rt: &mut Runtime<App>, key: &str) {
+    let k = key.to_owned();
+    rt.update(move |_, tx| tx.scroll_center_in_instant("projections/page", k));
+    frames(rt, 3);
+    rt.click(key);
+}
+
+/// Clicks a field and empties it.
+fn clear_field(rt: &mut Runtime<App>, key: &str) {
+    click(rt, key);
+    frames(rt, 2);
+    press(rt, Key::End);
+    for _ in 0..12 {
+        press(rt, Key::Backspace);
+    }
+}
+
+#[test]
+fn editing_a_rate_moves_the_projection_and_saves() {
+    let dir = TempDir::new("projections-edit");
+    let mut app = App::new(demo::data(), Some(Store::open(dir.0.clone())), demo::today());
+    app.route = Route::Projections;
+    let mut rt = open(app);
+    let brokerage = account(&rt.state, "Brokerage");
+    let scenario = edited(&rt);
+    let before = end_of(&rt.state, brokerage);
+    let before_net = rt.state.data.project_all(10)[0].end().net_worth;
+    assert!(shows_text(&rt.accessibility_json(), &before.format_whole("$")));
+
+    let key = format!("projections/rate-{brokerage}");
+    clear_field(&mut rt, &key);
+    type_text(&mut rt, "9.50");
+    // It applies while typing: the figure moved before Enter.
+    let rate = rt.state.current_assumption(brokerage).map(|a| a.annual_rate_bp);
+    assert_eq!(rate, Some(950));
+    let after = end_of(&rt.state, brokerage);
+    assert!(after > before, "{after:?} > {before:?}");
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, &after.format_whole("$")), "the table shows the new end balance");
+    let net = rt.state.data.project_all(10)[0].end().net_worth;
+    assert!(net > before_net);
+    assert!(shows_text(&tree, &net.format_whole("$")), "the milestone table follows");
+
+    press(&mut rt, Key::Enter);
+    frames(&mut rt, 1);
+    let shown = rt.state.assumption_cell(brokerage, Field::Rate).map(|c| c.edit.text.clone());
+    assert!(shown.is_none() || shown.as_deref() == Some("9.5"), "Enter tidies the field: {shown:?}");
+
+    // ↑ nudges a quarter point.
+    click(&mut rt, &format!("projections/rate-{brokerage}"));
+    press(&mut rt, Key::Up);
+    assert_eq!(rt.state.current_assumption(brokerage).map(|a| a.annual_rate_bp), Some(975));
+
+    // The monthly contribution, then Tab away commits it.
+    let key = format!("projections/monthly-{brokerage}");
+    clear_field(&mut rt, &key);
+    type_text(&mut rt, "$1,250");
+    press(&mut rt, Key::Tab);
+    frames(&mut rt, 1);
+    assert_eq!(rt.state.current_assumption(brokerage).map(|a| a.monthly), Some(Money::from_cents(125_000)));
+    let cell = rt.state.assumption_cell(brokerage, Field::Monthly);
+    assert!(cell.is_none_or(|c| c.error.is_none() && c.edit.text == "1,250"), "tidied: {cell:?}");
+
+    rt.state.flush();
+    let saved = store::load(&dir.0).data;
+    let a = saved.scenario(scenario).and_then(|s| s.assumptions.iter().find(|a| a.account == brokerage).copied());
+    assert_eq!(a.map(|a| (a.annual_rate_bp, a.monthly)), Some((975, Money::from_cents(125_000))));
+    assert!(rt.duplicate_keys().is_empty(), "{:?}", rt.duplicate_keys());
+}
+
+#[test]
+fn bad_input_shows_an_inline_message_and_esc_puts_it_back() {
+    let mut rt = open(App::scene(demo::data(), Route::Projections));
+    let k401 = account(&rt.state, "401(k)");
+    let original = rt.state.current_assumption(k401);
+    let key = format!("projections/rate-{k401}");
+    clear_field(&mut rt, &key);
+    type_text(&mut rt, "abc");
+    press(&mut rt, Key::Enter);
+    frames(&mut rt, 1);
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "Enter a number, like 6.5"));
+    let input = node(&tree, &key).and_then(|n| node(n, "input"));
+    assert!(input.is_some_and(|n| has_state(n, "invalid")), "marked invalid: {input:?}");
+
+    // An absurd rate is refused too, and the last good value stays in force.
+    for _ in 0..3 {
+        press(&mut rt, Key::Backspace);
+    }
+    type_text(&mut rt, "650");
+    press(&mut rt, Key::Enter);
+    assert!(shows_text(&rt.accessibility_json(), "between −50% and 50%"));
+    assert_eq!(rt.state.current_assumption(k401).map(|a| a.annual_rate_bp), Some(600), "6 applied while typing; 65 and 650 are out of range");
+
+    // Reverting (what Esc does; see the note in assumptions.rs) restores what was there before
+    // the edit and clears the message.
+    rt.update(move |s, _| s.revert_assumption(k401, Field::Rate));
+    frames(&mut rt, 1);
+    assert_eq!(rt.state.current_assumption(k401), original);
+    let cell = rt.state.assumption_cell(k401, Field::Rate);
+    assert!(cell.is_none_or(|c| c.error.is_none() && c.edit.text == "4"), "{cell:?}");
+    assert!(!shows_text(&rt.accessibility_json(), "between −50% and 50%"));
+
+    // A bad amount.
+    let key = format!("projections/monthly-{k401}");
+    clear_field(&mut rt, &key);
+    type_text(&mut rt, "12.345");
+    press(&mut rt, Key::Enter);
+    assert!(shows_text(&rt.accessibility_json(), "Use at most two decimal places."));
+    assert_eq!(rt.state.current_assumption(k401), original.map(|a| crate::model::Assumption { monthly: Money::from_cents(1234), ..a }), "12.34 was valid on the way");
+}
+
+#[test]
+fn reset_returns_an_account_to_the_scenario_default() {
+    let mut rt = open(App::scene(demo::data(), Route::Projections));
+    let car = account(&rt.state, "Subaru Outback");
+    let scenario = edited(&rt);
+    assert!(rt.state.data.scenario(scenario).is_some_and(|s| s.is_custom(car)));
+    click(&mut rt, &format!("projections/reset-{car}"));
+    frames(&mut rt, 2);
+    let s = rt.state.data.scenario(scenario).cloned().unwrap_or_else(|| panic!("scenario"));
+    assert!(!s.is_custom(car));
+    let a = rt.state.data.account(car).cloned().unwrap_or_else(|| panic!("car"));
+    assert_eq!(s.assumption(&a).annual_rate_bp, -1500, "Conservative's vehicle default");
+    let tree = rt.accessibility_json();
+    assert!(node(&tree, &format!("projections/default-{car}")).is_some(), "marked Default");
+    assert!(node(&tree, &format!("projections/reset-{car}")).is_none());
+
+    // Editing a default makes it the user's again; focusing and leaving without a change doesn't.
+    let home = account(&rt.state, "Home");
+    click(&mut rt, &format!("projections/reset-{home}"));
+    frames(&mut rt, 2);
+    click(&mut rt, &format!("projections/rate-{home}"));
+    frames(&mut rt, 1);
+    press(&mut rt, Key::Tab);
+    frames(&mut rt, 1);
+    assert!(!rt.state.data.scenario(scenario).is_some_and(|s| s.is_custom(home)), "still default");
+    press(&mut rt, Key::Up);
+    assert!(rt.state.data.scenario(scenario).is_some_and(|s| s.is_custom(home)), "nudged: now set");
+}
+
+#[test]
+fn scenarios_add_rename_duplicate_delete() {
+    let mut rt = open(App::scene(demo::data(), Route::Projections));
+    assert_eq!(rt.state.data.scenarios.len(), 3);
+
+    // Add.
+    click(&mut rt, "projections/new-scenario");
+    frames(&mut rt, 2);
+    assert!(rt.state.projections.name_form.is_some());
+    press(&mut rt, Key::Enter);
+    assert!(shows_text(&rt.accessibility_json(), "Enter a name for the scenario."));
+    type_text(&mut rt, "expected");
+    press(&mut rt, Key::Enter);
+    assert!(shows_text(&rt.accessibility_json(), "already a scenario called"));
+    for _ in 0..8 {
+        press(&mut rt, Key::Backspace);
+    }
+    type_text(&mut rt, "Retire early");
+    press(&mut rt, Key::Enter);
+    frames(&mut rt, 2);
+    assert!(rt.state.projections.name_form.is_none());
+    assert_eq!(rt.state.data.scenarios.len(), 4);
+    let added = rt.state.data.scenarios[3].id;
+    assert_eq!(edited(&rt), added, "the new scenario is selected");
+    let tree = rt.accessibility_json();
+    assert!(node(&tree, &format!("projections/scenario-{added}")).is_some());
+    assert!(shows_text(&tree, "Editing Retire early"));
+    assert!(shows_text(&tree, "Retire early"), "a fourth line in the chart legend and table");
+
+    // Rename.
+    click(&mut rt, "projections/rename-scenario");
+    frames(&mut rt, 2);
+    press(&mut rt, Key::End);
+    type_text(&mut rt, " at 50");
+    press(&mut rt, Key::Enter);
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.data.scenario(added).map(|s| s.name.as_str()), Some("Retire early at 50"));
+
+    // Duplicate the Expected scenario, after selecting it.
+    let expected = rt.state.data.scenarios[1].id;
+    click(&mut rt, &format!("projections/scenario-{expected}"));
+    frames(&mut rt, 1);
+    assert_eq!(edited(&rt), expected);
+    click(&mut rt, "projections/duplicate-scenario");
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.data.scenarios.len(), 5);
+    let copy = rt.state.data.scenarios[2].clone();
+    assert_eq!(copy.name, "Expected copy");
+    assert_eq!(edited(&rt), copy.id);
+    assert_eq!(Some(&copy.assumptions), rt.state.data.scenario(expected).map(|s| &s.assumptions));
+
+    // Delete it: confirm, and the one before it is selected.
+    click(&mut rt, "projections/delete-scenario");
+    frames(&mut rt, 2);
+    assert!(shows_text(&rt.accessibility_json(), "Delete “Expected copy”?"));
+    click(&mut rt, "projections/delete/confirm");
+    frames(&mut rt, 2);
+    assert!(rt.state.data.scenario(copy.id).is_none());
+    assert_eq!(edited(&rt), expected);
+
+    // Down to one: Delete is disabled and deleting is refused.
+    while rt.state.data.scenarios.len() > 1 {
+        click(&mut rt, "projections/delete-scenario");
+        frames(&mut rt, 2);
+        click(&mut rt, "projections/delete/confirm");
+        frames(&mut rt, 2);
+    }
+    click(&mut rt, "projections/delete-scenario");
+    frames(&mut rt, 2);
+    assert!(rt.state.projections.deleting.is_none());
+    assert_eq!(rt.state.data.scenarios.len(), 1);
+    assert!(rt.duplicate_keys().is_empty(), "{:?}", rt.duplicate_keys());
+}
+
+#[test]
+fn the_horizon_changes_the_chart_and_milestones() {
+    let mut rt = open(App::scene(demo::data(), Route::Projections));
+    assert_eq!(rt.state.projections.horizon, 10);
+    let tree = rt.accessibility_json();
+    assert!(node(&tree, "projections/milestone-10").is_some());
+    assert!(node(&tree, "projections/milestone-20").is_none());
+
+    click(&mut rt, "projections/horizon-more");
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.projections.horizon, 11);
+    let tree = rt.accessibility_json();
+    assert!(node(&tree, "projections/milestone-11").is_some(), "the final year is always a row");
+    assert!(shows_text(&tree, "Projected net worth over the next 11 years"));
+
+    rt.update(|s, _| s.set_projection_horizon(40));
+    frames(&mut rt, 2);
+    let tree = rt.accessibility_json();
+    for y in [1, 5, 10, 20, 30, 40] {
+        assert!(node(&tree, &format!("projections/milestone-{y}")).is_some(), "year {y}");
+    }
+    assert!(shows_text(&tree, "40 yrs"), "the chart reaches 40 years");
+    click(&mut rt, "projections/horizon-more");
+    frames(&mut rt, 1);
+    assert_eq!(rt.state.projections.horizon, 40, "+ is disabled at 40");
+
+    rt.update(|s, _| s.set_projection_horizon(1));
+    frames(&mut rt, 2);
+    click(&mut rt, "projections/horizon-less");
+    frames(&mut rt, 1);
+    assert_eq!(rt.state.projections.horizon, 1, "− is disabled at 1");
+    let tree = rt.accessibility_json();
+    assert!(node(&tree, "projections/milestone-1").is_some());
+    assert!(node(&tree, "projections/milestone-5").is_none());
+    assert!(shows_text(&tree, "11 mo"), "a one-year chart is monthly");
+}
+
+#[test]
+fn the_breakdown_shows_assets_and_liabilities() {
+    let mut rt = open(App::scene(demo::data(), Route::Projections));
+    let p = rt.state.data.project_all(10);
+    let liabilities = p[0].at_year(5).liabilities.format_whole("$");
+    assert!(!shows_text(&rt.accessibility_json(), &liabilities));
+    rt.update(|s, _| s.projections.breakdown = true);
+    frames(&mut rt, 2);
+    assert!(shows_text(&rt.accessibility_json(), &liabilities));
+}
+
+#[test]
+fn empty_and_thin_states() {
+    let rt = open(App::scene(Data::new_file(), Route::Projections));
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "No accounts to project"));
+    assert!(node(&tree, "projections/start").is_some());
+
+    let mut d = Data::new_file();
+    d.add_account("Checking", AccountCategory::Cash);
+    let mut rt = open(App::scene(d, Route::Projections));
+    assert!(shows_text(&rt.accessibility_json(), "Record your balances first"));
+    click(&mut rt, "projections/start");
+    frames(&mut rt, 1);
+    assert_eq!(rt.state.route, Route::NetWorth);
+
+    let mut d = demo::data();
+    d.scenarios.clear();
+    let mut rt = open(App::scene(d, Route::Projections));
+    assert!(shows_text(&rt.accessibility_json(), "No scenarios"));
+    click(&mut rt, "projections/restore");
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.data.scenarios.len(), 3);
+    assert!(node(&rt.accessibility_json(), "projections/chart").is_some());
+}
+
+#[test]
+fn a_debt_that_grows_is_called_out() {
+    let mut rt = open(App::scene(demo::data(), Route::Projections));
+    assert!(node(&rt.accessibility_json(), "projections/growing-debts").is_none());
+    let card = account(&rt.state, "Visa Signature");
+    rt.update(|s, _| {
+        s.type_assumption(card, Field::Rate, "24");
+        s.commit_assumption(card, Field::Rate);
+    });
+    frames(&mut rt, 2);
+    let tree = rt.accessibility_json();
+    assert!(node(&tree, "projections/growing-debts").is_some());
+    assert!(shows_text(&tree, "Visa Signature in Conservative"));
+    assert!(shows_text(&tree, "Grows every month"));
+}
+
+#[test]
+fn chart_labels_land_on_round_times() {
+    for years in 1..=40u32 {
+        let (step, max) = chart_plan(years);
+        let points = (years * 12 / step) as usize + 1;
+        // What the kit does with `max_x_labels`: every ceil(n / max)-th point.
+        let stride = points.div_ceil(max) as u32 * step;
+        let round = match years {
+            1 => 3,
+            2..=3 => 6,
+            _ => 12,
+        };
+        assert_eq!(stride % round, 0, "{years} years: labels every {stride} months");
+        assert!(points.div_ceil(points.div_ceil(max)) <= 13, "{years} years: not too many labels");
+    }
+    assert_eq!(point_label(0), "Now");
+    assert_eq!(point_label(3), "3 mo");
+    assert_eq!(point_label(12), "1 yr");
+    assert_eq!(point_label(18), "1 yr 6 mo");
+    assert_eq!(point_label(480), "40 yrs");
+}
+

@@ -75,6 +75,7 @@ pub struct MoneyLineChart {
     labels: Vec<String>,
     series: Vec<(String, Vec<Money>)>,
     zero: bool,
+    keep_sign: bool,
     height: Option<f32>,
     max_x_labels: Option<usize>,
     hovered: Option<usize>,
@@ -90,6 +91,7 @@ impl MoneyLineChart {
             labels: Vec::new(),
             series: Vec::new(),
             zero: false,
+            keep_sign: false,
             height: None,
             max_x_labels: None,
             hovered: None,
@@ -121,6 +123,13 @@ impl MoneyLineChart {
         self
     }
 
+    /// Keeps the axis's headroom from crossing zero when every value is on one side of it, so
+    /// an all-positive series isn't drawn above a band of negative amounts.
+    pub fn keep_sign(mut self) -> Self {
+        self.keep_sign = true;
+        self
+    }
+
     /// The plot's height in points (default 160).
     pub fn height(mut self, h: f32) -> Self {
         self.height = Some(h);
@@ -144,7 +153,21 @@ impl MoneyLineChart {
 
     pub fn build(self, k: &Kit) -> El {
         let all = self.series.iter().flat_map(|(_, v)| v.iter().copied());
-        let (lo, hi) = if self.zero { nice_range(all.chain([Money::ZERO])) } else { nice_range(all) };
+        let (min, max) = self
+            .series
+            .iter()
+            .flat_map(|(_, v)| v.iter().copied())
+            .fold((Money::ZERO, Money::ZERO), |(a, b), m| (a.min(m), b.max(m)));
+        let (mut lo, mut hi) = if self.zero { nice_range(all.chain([Money::ZERO])) } else { nice_range(all) };
+        if self.keep_sign {
+            // Only when the values actually sit on one side (all zero: leave it alone).
+            if !min.is_negative() && max.is_positive() {
+                lo = lo.max(0.0);
+            }
+            if !max.is_positive() && min.is_negative() {
+                hi = hi.min(0.0);
+            }
+        }
         let mut chart = LineChart::new(self.key).labels(self.labels).range(lo, hi).format(compact(&self.symbol)).hovered(self.hovered);
         for (i, (name, values)) in self.series.iter().enumerate() {
             chart = chart.series_colored(name.clone(), units(values), series_color(k, i));
