@@ -1,50 +1,81 @@
 #![forbid(unsafe_code)]
+// feature-gate: with some screens compiled out, code only they use is unused. Remove when the
+// screens merge (see "Per-feature builds" in AGENTS.md).
+#![cfg_attr(
+    not(all(feature = "overview", feature = "networth", feature = "expenses", feature = "projections")),
+    allow(dead_code, unused_imports)
+)]
 
-mod view;
+mod app;
+mod model;
+mod settings;
+mod shell;
+mod store;
+#[cfg(test)]
+mod testutil;
+mod ui;
+
+#[cfg(feature = "expenses")] // feature-gate: remove when screens merge
+mod expenses;
+#[cfg(feature = "networth")] // feature-gate: remove when screens merge
+mod networth;
+#[cfg(feature = "overview")] // feature-gate: remove when screens merge
+mod overview;
+#[cfg(feature = "projections")] // feature-gate: remove when screens merge
+mod projections;
 
 use rune::AppSpec;
 
-#[derive(Default)]
-pub struct State {
-    pub on: bool,
+use app::{App, Scene};
+use model::Data;
+
+/// Every headless scene: each screen's `SCENES`, then the shell's. `--list-scenes` prints them.
+fn scenes() -> Vec<Scene> {
+    let mut all: Vec<Scene> = Vec::new();
+    #[cfg(feature = "overview")] // feature-gate: remove when screens merge
+    all.extend_from_slice(overview::SCENES);
+    #[cfg(feature = "networth")] // feature-gate: remove when screens merge
+    all.extend_from_slice(networth::SCENES);
+    #[cfg(feature = "expenses")] // feature-gate: remove when screens merge
+    all.extend_from_slice(expenses::SCENES);
+    #[cfg(feature = "projections")] // feature-gate: remove when screens merge
+    all.extend_from_slice(projections::SCENES);
+    all.extend_from_slice(settings::SCENES);
+    all.extend_from_slice(ui::gallery::SCENES);
+    all
+}
+
+/// The app's spec. In a headless run (`--snap`, `--tree`, `--list-scenes`, tests) the initial
+/// state is an empty document that is never saved; scenes replace it.
+pub fn spec() -> AppSpec<App> {
+    AppSpec {
+        min_size: Some(shell::MIN_WINDOW_SIZE),
+        scenes: scenes().leak(),
+        setup: Some(|s, waker| s.set_waker(waker)),
+        poll: Some(|s, _, _| s.poll()),
+        on_key: Some(shell::on_key),
+        ..AppSpec::new("Money", shell::WINDOW_SIZE, || App::scene(Data::new_file(), shell::first_route()), shell::view)
+    }
+}
+
+/// The app with its window chrome and quit hook: what `main` runs and tests drive headlessly.
+pub fn rune_app() -> rune::App<App> {
+    rune::App::new(spec()).chrome(shell::CHROME).on_quit(|s, _| s.flush())
 }
 
 fn main() {
-    rune::run(AppSpec::<State> {
-        scenes: &[("on", |s| s.on = true)],
-        ..AppSpec::new("Money", (360.0, 220.0), State::default, view::view)
-    });
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use rune::{Env, Runtime};
-
-    #[test]
-    fn tapping_the_switch_springs_the_knob_across() {
-        let env = Env {
-            system_dark: true,
-            scale: 2.0,
+    #[cfg(target_os = "macos")]
+    rune::prewarm_gpu();
+    let mut app = rune_app();
+    if !rune::is_headless() {
+        // Read the document before the event loop starts, so the first frame shows it and no
+        // file I/O happens during frames.
+        let dir = store::data_dir();
+        let loaded = match &dir {
+            Some(d) => store::load(d),
+            None => store::Loaded { data: Data::new_file(), notice: None, writable: false },
         };
-        let mut rt = Runtime::new(State::default(), view::view, (360.0, 220.0), env);
-        rt.frame(0.0);
-        let knob_x = |rt: &Runtime<State>| rt.presented("knob").unwrap().0[0];
-        let off = knob_x(&rt);
-
-        let (x, y) = rt.find("switch").unwrap();
-        rt.pointer_down(x, y);
-        rt.pointer_up(x, y);
-        for _ in 0..6 {
-            rt.frame(1.0 / 60.0);
-        }
-        assert!(rt.state.on);
-        let mid = knob_x(&rt);
-        for _ in 0..60 {
-            rt.frame(1.0 / 60.0);
-        }
-        let on = knob_x(&rt);
-        assert!(off < mid && mid < on, "knob travels: {off} -> {mid} -> {on}");
-        assert!((on - off - 16.0).abs() < 0.01);
+        app = app.init(move || App::from_loaded(loaded, dir));
     }
+    app.run();
 }

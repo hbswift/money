@@ -1,4 +1,4 @@
 [dev]
-patch = ["src/view.rs", "src/ui/**/*.rs"]
+patch = ["src/shell.rs", "src/ui/**/*.rs", "src/overview/**/*.rs", "src/networth/**/*.rs", "src/expenses/**/*.rs", "src/projections/**/*.rs", "src/settings/**/*.rs"]
 features = []
 bin = "money"

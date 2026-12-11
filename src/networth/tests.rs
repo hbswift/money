@@ -1,0 +1,131 @@
+//! Headless UI tests: the worked example of driving a screen with clicks and keys.
+
+use rune::Key;
+
+use crate::app::{App, Route};
+use crate::model::{AccountCategory, Data, Money, demo};
+use crate::store::{self, Store};
+use crate::testutil::{TempDir, frames, has_state, node, press, runtime, shows_text, type_text};
+
+fn open_dialog(rt: &mut rune::Runtime<App>) {
+    rt.click("networth/add-account");
+    frames(rt, 2);
+    assert!(rt.state.networth.add.is_some(), "the dialog opened");
+}
+
+#[test]
+fn add_account_end_to_end_saves_and_shows_it() {
+    let dir = TempDir::new("add-account");
+    let store = Store::open(dir.0.clone());
+    let mut app = App::new(Data::new_file(), Some(store), demo::today());
+    app.route = Route::NetWorth;
+    let mut rt = runtime(app);
+    rt.frame(0.0);
+
+    // Empty state first, with its own way in.
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "No accounts yet"));
+    assert!(node(&tree, "networth/empty-add").is_some());
+
+    open_dialog(&mut rt);
+    // The name field has focus as the dialog opens: type straight away.
+    type_text(&mut rt, "Joint Checking");
+    // Tab to the category picker, then to the balance field.
+    press(&mut rt, Key::Tab);
+    press(&mut rt, Key::Tab);
+    type_text(&mut rt, "$2,500.75");
+    assert_eq!(rt.state.networth.add.as_ref().map(|a| a.balance.edit.text.as_str()), Some("$2,500.75"));
+
+    // Enter submits from inside a field.
+    press(&mut rt, Key::Enter);
+    frames(&mut rt, 2);
+    assert!(rt.state.networth.add.is_none(), "the dialog closed");
+    let account = rt.state.data.accounts.first().cloned().unwrap_or_else(|| panic!("an account was added"));
+    assert_eq!((account.name.as_str(), account.category), ("Joint Checking", AccountCategory::Cash));
+    assert_eq!(rt.state.data.latest_balance(account.id), Some(Money::from_cents(250_075)));
+    assert_eq!(rt.state.data.latest_snapshot().map(|s| s.date), Some(demo::today()), "recorded today");
+
+    // It re-rendered: the row and its balance are on screen.
+    let tree = rt.accessibility_json();
+    assert!(node(&tree, &format!("networth/account-{}", account.id)).is_some());
+    assert!(shows_text(&tree, "$2,500.75"));
+
+    // And it was saved: the poll handed it to the store; quitting flushes it to disk.
+    rt.state.flush();
+    let loaded = store::load(&dir.0);
+    assert!(loaded.data.accounts.iter().any(|a| a.name == "Joint Checking"));
+    assert!(rt.duplicate_keys().is_empty(), "{:?}", rt.duplicate_keys());
+}
+
+#[test]
+fn invalid_input_shows_inline_errors_and_keeps_the_dialog_open() {
+    let mut rt = runtime(App::scene(demo::data(), Route::NetWorth));
+    rt.frame(0.0);
+    let before = rt.state.data.accounts.len();
+    open_dialog(&mut rt);
+
+    // Empty name and a bad amount.
+    press(&mut rt, Key::Tab);
+    press(&mut rt, Key::Tab);
+    type_text(&mut rt, "12.345");
+    rt.click("networth/add/submit");
+    frames(&mut rt, 2);
+    assert!(rt.state.networth.add.is_some(), "still open");
+    assert_eq!(rt.state.data.accounts.len(), before, "nothing added");
+    assert!(!rt.state.is_dirty());
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "Enter a name for the account."));
+    assert!(shows_text(&tree, "Use at most two decimal places."));
+    let input = node(&tree, "networth/add/balance").and_then(|n| node(n, "input"));
+    assert!(input.is_some_and(|n| has_state(n, "invalid")), "the balance input is marked invalid: {input:?}");
+
+    // A duplicate name is refused too (case-insensitive).
+    rt.update(|_, tx| tx.focus("networth/add/name", false));
+    frames(&mut rt, 1);
+    type_text(&mut rt, "brokerage");
+    rt.click("networth/add/submit");
+    frames(&mut rt, 2);
+    assert!(shows_text(&rt.accessibility_json(), "You already have an account named"));
+
+    // Esc cancels without saving.
+    press(&mut rt, Key::Escape);
+    frames(&mut rt, 2);
+    assert!(rt.state.networth.add.is_none());
+    assert_eq!(rt.state.data.accounts.len(), before);
+}
+
+#[test]
+fn typing_clears_a_fields_error() {
+    let mut app = App::scene(demo::data(), Route::NetWorth);
+    app.open_add_account();
+    assert!(app.submit_add_account().is_none());
+    assert!(app.networth.add.as_ref().is_some_and(|a| a.name.error.is_some()));
+    let mut rt = runtime(app);
+    rt.frame(0.0);
+    rt.update(|_, tx| tx.focus("networth/add/name", false));
+    frames(&mut rt, 1);
+    type_text(&mut rt, "S");
+    assert!(rt.state.networth.add.as_ref().is_some_and(|a| a.name.error.is_none()));
+}
+
+#[test]
+fn liabilities_and_blank_balances() {
+    let mut app = App::scene(Data::new_file(), Route::NetWorth);
+    app.open_add_account();
+    if let Some(a) = &mut app.networth.add {
+        a.name.edit = rune::TextEdit::new("Car loan");
+        a.category = AccountCategory::Loan;
+    }
+    let id = app.submit_add_account();
+    assert!(id.is_some());
+    assert!(app.is_dirty());
+    assert!(app.data.snapshots.is_empty(), "no balance typed, no snapshot");
+    assert!(app.data.accounts[0].is_liability());
+
+    app.open_add_account();
+    if let Some(a) = &mut app.networth.add {
+        a.name.edit = rune::TextEdit::new("Card");
+        a.balance.edit = rune::TextEdit::new("-5");
+    }
+    assert!(app.submit_add_account().is_none(), "negative balances are refused");
+}
