@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Run a command inside the build container. This host has no Rust toolchain; the container has
+# Rust 1.99.1, the `rune` CLI, software Vulkan for headless renders, and the macOS cross tools.
+#
+#   ./dev cargo test
+#   ./dev cargo run -- --snap /tmp/out.png --scene overview --settle --scale 2
+#
+# The checkout is mounted at its own absolute path, so paths in compiler output match the host.
+# Caches (cargo registry and git checkouts) are shared in $RUNE_BUILD_CACHE; build output goes to
+# ./target in this checkout unless CARGO_TARGET_DIR is set.
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd -P)"
+CACHE="${RUNE_BUILD_CACHE:-$HOME/.cache/rune-cross}"
+IMAGE="rune-mac-cross:latest"
+mkdir -p "$CACHE/cargo" "$CACHE/xdg"
+docker image inspect "$IMAGE" >/dev/null 2>&1 || docker build -t "$IMAGE" "$HERE/packaging"
+
+# A git worktree keeps its metadata in the main repository; mount that too so git works inside.
+MOUNTS=(-v "$HERE:$HERE")
+COMMON="$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+if [ -n "$COMMON" ] && [ "${COMMON#"$HERE"/}" = "$COMMON" ]; then
+  MOUNTS+=(-v "$(dirname "$COMMON"):$(dirname "$COMMON")")
+fi
+case "$PWD/" in "$HERE"/*) WORKDIR="$PWD" ;; *) WORKDIR="$HERE" ;; esac
+
+exec docker run --rm --user "$(id -u):$(id -g)" "${MOUNTS[@]}" -v "$CACHE:/cache" -w "$WORKDIR" \
+  -e CARGO_HOME=/cache/cargo -e XDG_CACHE_HOME=/cache/xdg -e HOME=/cache/xdg \
+  -e PATH=/cache/cargo/bin:/usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+  ${CARGO_TARGET_DIR:+-e CARGO_TARGET_DIR="$CARGO_TARGET_DIR"} ${MONEY_DATA_DIR:+-e MONEY_DATA_DIR="$MONEY_DATA_DIR"} \
+  "$IMAGE" "$@"
