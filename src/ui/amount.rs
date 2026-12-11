@@ -109,11 +109,45 @@ pub struct AmountField<'a> {
     help: Option<String>,
     key: Option<String>,
     placeholder: String,
+    select_all: bool,
+    autofocus: bool,
+    bare: bool,
 }
 
 impl<'a> AmountField<'a> {
     pub fn new(draft: &'a AmountDraft, symbol: &'a str) -> AmountField<'a> {
-        AmountField { draft, symbol, label: "Amount".into(), help: None, key: None, placeholder: "0.00".into() }
+        AmountField {
+            draft,
+            symbol,
+            label: "Amount".into(),
+            help: None,
+            key: None,
+            placeholder: "0.00".into(),
+            select_all: false,
+            autofocus: false,
+            bare: false,
+        }
+    }
+
+    /// Selects the whole amount when the field is reached with Tab (or autofocus), so typing
+    /// replaces a prefilled value.
+    pub fn select_all_on_focus(mut self) -> Self {
+        self.select_all = true;
+        self
+    }
+
+    /// Focused when its dialog opens, instead of the dialog's first field.
+    pub fn autofocus(mut self) -> Self {
+        self.autofocus = true;
+        self
+    }
+
+    /// Only the input, without the visible label, help or error around it: for a list of amounts
+    /// that lays out its own labels. The label stays the input's accessible name and the error
+    /// its invalid state; show `draft.error` yourself.
+    pub fn bare(mut self) -> Self {
+        self.bare = true;
+        self
     }
 
     pub fn label(mut self, label: impl Into<String>) -> Self {
@@ -150,9 +184,16 @@ impl<'a> AmountField<'a> {
             .leading(text(self.symbol.to_owned()).font(k.ty.ui_compact).color(k.c.text_muted).pl(8.0))
             .on_edit(lens(draft, edit_of))
             .on_change(move |s: &mut S, _: &mut Tx| *clear(s) = None)
-            .build(k);
+            .select_all_on_focus(self.select_all);
+        if self.autofocus {
+            input = input.autofocus();
+        }
+        let mut input = input.build(k);
         if let Some(key) = self.key {
             input = input.key(key);
+        }
+        if self.bare {
+            return input;
         }
         let mut field = Field::new().label(self.label).control(input).error_opt(self.draft.error.clone());
         if let Some(h) = self.help {
