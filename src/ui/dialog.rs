@@ -54,6 +54,7 @@ pub struct FormDialog<S> {
     fields: Vec<El>,
     error: Option<String>,
     submit_label: String,
+    cancel_label: String,
     submit: Option<Handler<S>>,
     cancel: Option<Handler<S>>,
     width: f32,
@@ -69,6 +70,7 @@ impl<S: 'static> FormDialog<S> {
             fields: Vec::new(),
             error: None,
             submit_label: "Save".into(),
+            cancel_label: "Cancel".into(),
             submit: None,
             cancel: None,
             width: 420.0,
@@ -110,6 +112,13 @@ impl<S: 'static> FormDialog<S> {
         self
     }
 
+    /// The dismiss button's label (default "Cancel"): "Done" once a form that stays open for
+    /// another entry has saved something.
+    pub fn cancel_label(mut self, label: impl Into<String>) -> Self {
+        self.cancel_label = label.into();
+        self
+    }
+
     /// Cancel, Esc and the scrim: close without saving.
     pub fn on_cancel(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
         self.cancel = Some(Rc::new(f));
@@ -119,7 +128,7 @@ impl<S: 'static> FormDialog<S> {
     /// Mounts the dialog in `layer` when open (nothing otherwise).
     pub fn build(self, k: &Kit, layer: &mut Vec<El>) {
         let submit = press(Button::new(self.submit_label).variant(ButtonVariant::Contrast), &self.submit).build(k);
-        let cancel = press(Button::new("Cancel").variant(ButtonVariant::Ghost), &self.cancel).build(k);
+        let cancel = press(Button::new(self.cancel_label).variant(ButtonVariant::Ghost), &self.cancel).build(k);
         let footer = row()
             .gap(8.0)
             .child(cancel.key(format!("{}/cancel", self.key)))

@@ -69,7 +69,7 @@ impl MoneyText {
         self
     }
 
-    /// `$461,876` instead of `$461,876.00` (headline figures).
+    /// `$461,876` instead of `$461,876.00` (headline figures). With [`Self::change`]: `+$1,205`.
     pub fn whole(mut self) -> Self {
         self.whole = true;
         self
@@ -88,6 +88,11 @@ impl MoneyText {
             (Tone::Change { .. }, true) => {
                 let sign = if m.is_positive() { "+" } else { "" };
                 format!("{sign}{}", m.format_compact(s))
+            }
+            (Tone::Change { .. }, false) if self.whole => {
+                let body = m.abs().format_whole(s);
+                let sign = if body == format!("{s}0") { "" } else if m.is_positive() { "+" } else { "\u{2212}" };
+                format!("{sign}{body}")
             }
             (Tone::Change { .. }, false) => m.format_signed(s),
             (_, true) => m.format_compact(s),
