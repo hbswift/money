@@ -92,7 +92,7 @@ impl ViewPrefs {
     pub fn capture(app: &App) -> ViewPrefs {
         #[allow(unused_mut)] // feature-gate: Projections' fields
         let mut p = ViewPrefs {
-            route: Some(route_name(app.route).to_owned()).filter(|_| app.route != Route::Widgets),
+            route: (app.route != Route::Widgets).then(|| route_name(app.route).to_owned()),
             sidebar_open: Some(app.sidebar.is_open()),
             sidebar_width: Some(app.sidebar.width()),
             window: app.placement.as_ref().map(SavedWindow::from_placement),

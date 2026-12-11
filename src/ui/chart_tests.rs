@@ -26,8 +26,8 @@ fn negative_values_never_get_a_positive_axis() {
 #[test]
 fn a_narrow_band_is_fitted_not_drawn_from_zero() {
     let (lo, hi) = nice_range(units(&[400_000.0, 450_000.0]));
-    assert!(lo >= 350_000.0 && lo <= 400_000.0, "{lo}");
-    assert!(hi >= 450_000.0 && hi <= 500_000.0, "{hi}");
+    assert!((350_000.0..=400_000.0).contains(&lo), "{lo}");
+    assert!((450_000.0..=500_000.0).contains(&hi), "{hi}");
 }
 
 #[test]

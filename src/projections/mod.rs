@@ -147,7 +147,7 @@ pub const SCENES: &[Scene] = &[
         let mut d = demo::data();
         let old = d.accounts.iter().find(|a| a.archived).map(|a| a.id);
         if let (Some(id), Some(last)) = (old, d.latest_snapshot().map(|x| x.date)) {
-            d.record_balance(last, id, crate::model::Money::from_cents(1_250_00));
+            d.record_balance(last, id, crate::model::Money::from_cents(125_000));
         }
         *s = App::scene(d, Route::Projections);
     }),
