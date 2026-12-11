@@ -7,7 +7,6 @@ fn a_view_survives_a_round_trip_through_json() {
     let mut app = App::scene(demo::data(), Route::Settings);
     app.sidebar.set_open(false);
     app.placement = Some(rune::WindowPlacement { position: (40, 60), content_size: (2400, 1600), scale: 2.0, ..Default::default() });
-    #[cfg(feature = "projections")] // feature-gate: remove when screens merge
     {
         app.route = Route::Projections;
         app.set_projection_horizon(25);
@@ -23,7 +22,6 @@ fn a_view_survives_a_round_trip_through_json() {
     back.apply(&mut fresh);
     assert_eq!(fresh.route, app.route);
     assert!(!fresh.sidebar.is_open());
-    #[cfg(feature = "projections")] // feature-gate: remove when screens merge
     {
         assert_eq!(fresh.projections.horizon, 25);
         assert_eq!(fresh.projections.selected, app.projections.selected);
@@ -42,7 +40,6 @@ fn nonsense_is_ignored() {
     let mut app = App::scene(demo::data(), Route::Settings);
     prefs.apply(&mut app);
     assert_eq!(app.route, Route::Settings);
-    #[cfg(feature = "projections")] // feature-gate: remove when screens merge
     {
         assert_eq!(app.projections.horizon, crate::model::projection::MAX_HORIZON_YEARS);
         assert_eq!(app.projections.selected, None);

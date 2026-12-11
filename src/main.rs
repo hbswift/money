@@ -1,10 +1,4 @@
 #![forbid(unsafe_code)]
-// feature-gate: with some screens compiled out, code only they use is unused. Remove when the
-// screens merge (see "Per-feature builds" in AGENTS.md).
-#![cfg_attr(
-    not(all(feature = "overview", feature = "networth", feature = "expenses", feature = "projections")),
-    allow(dead_code, unused_imports)
-)]
 
 mod app;
 mod menu;
@@ -14,24 +8,20 @@ mod shell;
 mod store;
 #[cfg(test)]
 mod testutil;
-#[cfg(all(test, feature = "networth", feature = "expenses", feature = "projections"))] // feature-gate: remove when screens merge
+#[cfg(test)]
 mod first_run_tests;
-#[cfg(all(test, feature = "networth", feature = "expenses", feature = "projections"))] // feature-gate: remove when screens merge
+#[cfg(test)]
 mod perf_tests;
-#[cfg(all(test, feature = "networth", feature = "expenses", feature = "projections"))] // feature-gate: remove when screens merge
+#[cfg(test)]
 mod robustness_tests;
-#[cfg(all(test, feature = "networth", feature = "expenses", feature = "projections"))] // feature-gate: remove when screens merge
+#[cfg(test)]
 mod keyboard_tests;
 mod ui;
 mod view_prefs;
 
-#[cfg(feature = "expenses")] // feature-gate: remove when screens merge
 mod expenses;
-#[cfg(feature = "networth")] // feature-gate: remove when screens merge
 mod networth;
-#[cfg(feature = "overview")] // feature-gate: remove when screens merge
 mod overview;
-#[cfg(feature = "projections")] // feature-gate: remove when screens merge
 mod projections;
 
 use rune::AppSpec;
@@ -42,13 +32,9 @@ use model::Data;
 /// Every headless scene: each screen's `SCENES`, then the shell's. `--list-scenes` prints them.
 fn scenes() -> Vec<Scene> {
     let mut all: Vec<Scene> = Vec::new();
-    #[cfg(feature = "overview")] // feature-gate: remove when screens merge
     all.extend_from_slice(overview::SCENES);
-    #[cfg(feature = "networth")] // feature-gate: remove when screens merge
     all.extend_from_slice(networth::SCENES);
-    #[cfg(feature = "expenses")] // feature-gate: remove when screens merge
     all.extend_from_slice(expenses::SCENES);
-    #[cfg(feature = "projections")] // feature-gate: remove when screens merge
     all.extend_from_slice(projections::SCENES);
     all.extend_from_slice(settings::SCENES);
     all.extend_from_slice(ui::gallery::SCENES);

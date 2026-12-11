@@ -21,13 +21,9 @@ pub const CHROME: Chrome = Chrome { full_size_content: true, traffic_lights: Som
 
 /// The screens in sidebar order (Settings sits in the sidebar's footer).
 const NAV: &[(Route, &str, &rune::Icon)] = &[
-    #[cfg(feature = "overview")] // feature-gate: remove when screens merge
     (Route::Overview, "Overview", &icons::OVERVIEW),
-    #[cfg(feature = "networth")] // feature-gate: remove when screens merge
     (Route::NetWorth, "Net worth", &icons::NET_WORTH),
-    #[cfg(feature = "expenses")] // feature-gate: remove when screens merge
     (Route::Expenses, "Expenses", &icons::EXPENSES),
-    #[cfg(feature = "projections")] // feature-gate: remove when screens merge
     (Route::Projections, "Projections", &icons::PROJECTIONS),
 ];
 
@@ -71,18 +67,12 @@ fn sidebar(s: &App, k: &Kit) -> El {
 /// The screen for the current route.
 fn screen(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> El {
     match s.route {
-        #[cfg(feature = "overview")] // feature-gate: remove when screens merge
         Route::Overview => crate::overview::view(s, cx, k, layer),
-        #[cfg(feature = "networth")] // feature-gate: remove when screens merge
         Route::NetWorth => crate::networth::view(s, cx, k, layer),
-        #[cfg(feature = "expenses")] // feature-gate: remove when screens merge
         Route::Expenses => crate::expenses::view(s, cx, k, layer),
-        #[cfg(feature = "projections")] // feature-gate: remove when screens merge
         Route::Projections => crate::projections::view(s, cx, k, layer),
         Route::Settings => crate::settings::view(s, cx, k, layer),
         Route::Widgets => crate::ui::gallery::view(s, cx, k, layer),
-        #[allow(unreachable_patterns)] // feature-gate: a route whose feature is compiled out
-        _ => crate::settings::view(s, cx, k, layer),
     }
 }
 

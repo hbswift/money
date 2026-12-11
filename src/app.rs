@@ -54,13 +54,9 @@ pub struct App {
 
     // Each feature's transient view state (open dialogs, drafts, selections, hover). The type
     // lives in the feature's module and is the feature's to extend.
-    #[cfg(feature = "overview")] // feature-gate: remove when screens merge
     pub overview: crate::overview::Ui,
-    #[cfg(feature = "networth")] // feature-gate: remove when screens merge
     pub networth: crate::networth::Ui,
-    #[cfg(feature = "expenses")] // feature-gate: remove when screens merge
     pub expenses: crate::expenses::Ui,
-    #[cfg(feature = "projections")] // feature-gate: remove when screens merge
     pub projections: crate::projections::Ui,
     pub settings: crate::settings::Ui,
     pub gallery: crate::ui::gallery::Ui,
@@ -84,13 +80,9 @@ impl App {
             sidebar: PaneState::new(220.0).range(180.0, 320.0),
             placement: None,
             remember_view: false,
-            #[cfg(feature = "overview")] // feature-gate: remove when screens merge
             overview: Default::default(),
-            #[cfg(feature = "networth")] // feature-gate: remove when screens merge
             networth: Default::default(),
-            #[cfg(feature = "expenses")] // feature-gate: remove when screens merge
             expenses: Default::default(),
-            #[cfg(feature = "projections")] // feature-gate: remove when screens merge
             projections: Default::default(),
             settings,
             gallery: Default::default(),

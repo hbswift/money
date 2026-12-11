@@ -210,7 +210,6 @@ fn a_new_users_first_month_survives_quitting_and_shows_on_every_screen() {
     assert!(shows_text(&tree, "Now: net worth $2,720"));
     assert!(node(&tree, "projections/chart").is_some());
 
-    #[cfg(feature = "overview")] // feature-gate: remove when screens merge
     {
         shortcut(&mut rt, '1');
         assert_eq!(rt.state.route, Route::Overview);

@@ -90,7 +90,6 @@ impl ViewPrefs {
 
     /// What `app` shows now, and the window's last placement.
     pub fn capture(app: &App) -> ViewPrefs {
-        #[allow(unused_mut)] // feature-gate: Projections' fields
         let mut p = ViewPrefs {
             route: (app.route != Route::Widgets).then(|| route_name(app.route).to_owned()),
             sidebar_open: Some(app.sidebar.is_open()),
@@ -98,7 +97,6 @@ impl ViewPrefs {
             window: app.placement.as_ref().map(SavedWindow::from_placement),
             ..ViewPrefs::default()
         };
-        #[cfg(feature = "projections")] // feature-gate: remove when screens merge
         {
             p.horizon = Some(app.projections.horizon);
             p.scenario = app.projections.selected.map(|id| id.0);
@@ -118,7 +116,6 @@ impl ViewPrefs {
         if let Some(open) = self.sidebar_open {
             app.sidebar.set_open(open);
         }
-        #[cfg(feature = "projections")] // feature-gate: remove when screens merge
         {
             if let Some(h) = self.horizon {
                 app.set_projection_horizon(h);

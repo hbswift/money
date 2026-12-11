@@ -28,6 +28,7 @@ pub fn block(s: &App, k: &Kit) -> El {
              and debts. Add them on the Net worth screen, then record what each holds.",
             "overview/add-accounts",
             "Add accounts",
+            crate::menu::add_account,
         );
     }
     let Some(now) = d.net_worth_now(s.today) else {
@@ -37,15 +38,15 @@ pub fn block(s: &App, k: &Kit) -> El {
              and do it again each month to see it change.",
             if n == 1 { "" } else { "s" }
         );
-        return prompt(k, "Record your first balances", &msg, "overview/record-balances", "Record balances");
+        return prompt(k, "Record your first balances", &msg, "overview/record-balances", "Record balances", crate::menu::update_balances);
     };
     figures(s, k, &now)
 }
 
-fn prompt(k: &Kit, title: &str, message: &str, key: &str, action: &str) -> El {
+fn prompt(k: &Kit, title: &str, message: &str, key: &str, action: &str, run: fn(&mut App, &mut Tx)) -> El {
     EmptyState::new(title, message)
         .icon(&icons::NET_WORTH)
-        .action(key, action, |s: &mut App, _: &mut Tx| s.navigate(Route::NetWorth))
+        .action(key, action, run)
         .build(k)
         .key("overview/net-worth-start")
 }
@@ -156,7 +157,7 @@ pub fn stale_reminder(s: &App, k: &Kit) -> Option<El> {
     let go = Button::new("Update balances")
         .control_size(ControlSize::Regular)
         .variant(ButtonVariant::Neutral)
-        .on_press(|s: &mut App, _: &mut Tx| s.navigate(Route::NetWorth))
+        .on_press(crate::menu::update_balances)
         .build(k)
         .key("overview/stale-update");
     Some(

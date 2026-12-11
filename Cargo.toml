@@ -4,14 +4,6 @@ version = "0.1.0"
 edition = "2024"
 
 [features]
-# Each feature screen builds behind its own feature so one engineer can compile and test only their
-# screen while the others are mid-edit (`--no-default-features --features expenses`). Temporary:
-# remove these four once the screens are merged (see "Per-feature builds" in AGENTS.md).
-default = ["overview", "networth", "expenses", "projections"]
-overview = []
-networth = []
-expenses = []
-projections = []
 hot = ["rune/hot"]
 
 [dependencies]

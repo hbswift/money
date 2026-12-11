@@ -60,42 +60,15 @@ python3 -I packaging/icon/make_icon.py /abs/out   # the app icon: PNGs at every 
   tests) never load or save it: `main` checks `rune::is_headless()`, and scene/test `App`s have no
   store. Tests that need a real file use `testutil::TempDir` and an explicit `Store`.
 
-## Per-feature builds (parallel work in one checkout)
+## Working in parallel
 
-The four screens are Cargo features, all on by default: `overview`, `networth`, `expenses`,
-`projections`. Build and test **only your screen** with your own target directory, so another
-engineer's half-finished directory can't break your build and two builds never fight over
-`target/`:
-
-```sh
-# Net worth engineer
-CARGO_TARGET_DIR=target/networth ./dev cargo test --no-default-features --features networth
-CARGO_TARGET_DIR=target/networth ./dev cargo clippy --all-targets --no-default-features --features networth
-CARGO_TARGET_DIR=target/networth FEATURES="--no-default-features --features networth" scripts/snaps.sh networth
-
-# Expenses: same with expenses (target/expenses); Projections: projections (target/projections);
-# Overview: overview (target/overview).
-```
-
-- With a feature off, its module, its `App` field, its sidebar entry, its route arm and its scenes
-  are compiled out. `Route` keeps every variant; a compiled-out route shows Settings.
-- `model/`, `store.rs`, `ui/`, `settings/` and the shell are always built. If you change one of
-  them (additively, and say so in your report), also run the full build: `./dev cargo test`.
-- Each target directory costs a first build (see above) and about 5 GB of disk. `dev` passes
-  `CARGO_TARGET_DIR` (relative to the checkout) into the container. Four such builds were run at
-  once while setting this up, each in its own target directory, and all passed.
-- **The gating is temporary.** Every gate is marked `// feature-gate: ...` (`grep -rn
-  feature-gate src`): in `main.rs`, `app.rs`, `shell.rs`, `menu.rs`, `view_prefs.rs` and the
-  cross-screen tests (`menu_tests.rs`, `view_prefs_tests.rs`, `first_run_tests.rs`,
-  `projections/tests.rs`), plus the `[features]` block in `Cargo.toml`. To remove: delete the
-  four features and `default`, delete every marked `#[cfg(...)]` line (keep the item or block
-  under it), delete the marked `#[allow(...)]` lines, the `let _ = s;` / `let _ = tx;` that
-  only quiet a compiled-out block, the `cfg_attr(..., allow(dead_code, unused_imports))` at the
-  top of `main.rs` and the `#[allow(unreachable_patterns)]` arm in `shell::screen`. Then run
-  clippy: the crate-wide `allow` currently hides unused imports in every partial build.
-- The cross-screen tests (`first_run_tests`, `robustness_tests`, `keyboard_tests`,
-  `perf_tests`) need networth, expenses and projections together; `first_run_tests` also checks
-  Overview when it is built.
+The screens were first built by several engineers at once in this one checkout, each compiling
+only their own screen behind a temporary Cargo feature. Those features are gone: the crate now
+builds as one piece and `./dev cargo test` is the only test command. If parallel work in a single
+checkout is needed again, give each engineer their own target directory
+(`CARGO_TARGET_DIR=target/<name> ./dev cargo …`; `dev` passes it through) so builds don't contend,
+and keep each to their own module directory. Each target directory costs a first build and
+about 5 GB of disk.
 
 ## Rune reference
 

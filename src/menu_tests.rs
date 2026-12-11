@@ -6,7 +6,6 @@ use rune::{Key, KeyEvent, Mods};
 
 use super::{COMMANDS, items};
 use crate::app::{App, Route};
-#[allow(unused_imports)] // feature-gate: some tests are compiled out with their screens
 use crate::model::{Data, demo};
 use crate::testutil::{frames, runtime};
 
@@ -33,7 +32,6 @@ fn every_command_has_a_menu_item_and_a_parseable_unique_shortcut() {
     assert_eq!(items().len(), COMMANDS.len() + 1);
 }
 
-#[cfg(all(feature = "networth", feature = "expenses", feature = "projections"))] // feature-gate: remove when screens merge
 #[test]
 fn number_shortcuts_switch_screens_and_comma_opens_settings() {
     let mut rt = runtime(App::scene(demo::data(), Route::Settings));
@@ -48,7 +46,6 @@ fn number_shortcuts_switch_screens_and_comma_opens_settings() {
     assert_eq!(rt.state.route, Route::Settings);
 }
 
-#[cfg(feature = "expenses")] // feature-gate: remove when screens merge
 #[test]
 fn add_bill_works_from_any_screen_with_focus_on_the_category() {
     let mut rt = runtime(App::scene(demo::data(), Route::Projections));
@@ -61,7 +58,6 @@ fn add_bill_works_from_any_screen_with_focus_on_the_category() {
     assert_eq!(focused.as_deref(), Some("expenses/bill/category-trigger"), "category has focus");
 }
 
-#[cfg(feature = "networth")] // feature-gate: remove when screens merge
 #[test]
 fn update_balances_works_from_any_screen() {
     let mut rt = runtime(App::scene(demo::data(), Route::Expenses));
@@ -78,7 +74,6 @@ fn update_balances_works_from_any_screen() {
     assert!(rt.state.networth.update.is_none());
 }
 
-#[cfg(all(feature = "networth", feature = "expenses"))] // feature-gate: remove when screens merge
 #[test]
 fn commands_wait_while_a_dialog_is_open() {
     let mut rt = runtime(App::scene(demo::data(), Route::Expenses));

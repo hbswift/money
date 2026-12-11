@@ -169,10 +169,13 @@ fn a_new_file_gets_the_welcome_and_the_first_step() {
     rt.click("overview/start");
     frames(&mut rt, 2);
     assert_eq!(rt.state.route, Route::NetWorth);
+    assert!(rt.state.networth.add.is_some(), "the Add account dialog opens");
+    rt.update(|s, _| s.cancel_add_account());
     back_to_overview(&mut rt);
     rt.click("overview/start-bills");
     frames(&mut rt, 2);
     assert_eq!(rt.state.route, Route::Expenses);
+    assert!(rt.state.expenses.form.is_some(), "the Add bill dialog opens");
 }
 
 #[test]
@@ -187,6 +190,7 @@ fn accounts_without_balances_ask_for_the_first_snapshot() {
     rt.click("overview/record-balances");
     frames(&mut rt, 2);
     assert_eq!(rt.state.route, Route::NetWorth);
+    assert!(rt.state.networth.update.is_some(), "the balances form opens");
 }
 
 #[test]
@@ -237,6 +241,7 @@ fn bills_without_accounts_show_spending_and_ask_for_accounts() {
     rt.click("overview/add-accounts");
     frames(&mut rt, 2);
     assert_eq!(rt.state.route, Route::NetWorth);
+    assert!(rt.state.networth.add.is_some(), "the Add account dialog opens");
 }
 
 #[test]
@@ -253,6 +258,7 @@ fn old_balances_get_a_gentle_reminder_with_the_way_to_update() {
     rt.click("overview/stale-update");
     frames(&mut rt, 2);
     assert_eq!(rt.state.route, Route::NetWorth);
+    assert!(rt.state.networth.update.is_some(), "the balances form opens");
 }
 
 #[test]

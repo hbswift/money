@@ -1,10 +1,10 @@
 //! A brand-new file: what Money does, and the first step.
 
-use rune::{El, Tx, col, icon, row, text};
+use rune::{El, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, Kit};
 
 use super::card;
-use crate::app::{App, Route};
+use crate::app::App;
 use crate::ui::theme::SECTION_TITLE;
 use crate::ui::{PageHeader, icons, page};
 
@@ -43,12 +43,12 @@ pub fn view(_s: &App, k: &Kit) -> El {
     let features = row().w_full().gap(28.0).children(FEATURES.into_iter().map(feature));
     let start = Button::new("Add your accounts")
         .variant(ButtonVariant::Contrast)
-        .on_press(|s: &mut App, _: &mut Tx| s.navigate(Route::NetWorth))
+        .on_press(crate::menu::add_account)
         .build(k)
         .key("overview/start");
     let bills = Button::new("Start with bills")
         .variant(ButtonVariant::Ghost)
-        .on_press(|s: &mut App, _: &mut Tx| s.navigate(Route::Expenses))
+        .on_press(crate::menu::add_bill)
         .build(k)
         .key("overview/start-bills");
     let step = row()
