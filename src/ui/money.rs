@@ -1,0 +1,115 @@
+//! Amounts on screen.
+
+use rune::{Align, El, TextStyle, text};
+use rune_kit::Kit;
+
+use super::theme::{gain, loss, tabular};
+use crate::model::Money;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Tone {
+    /// Base text colour; negative amounts in the loss colour.
+    Plain,
+    /// Muted text colour; negative amounts in the loss colour.
+    Muted,
+    /// A change: `+`/`−` sign, gain or loss colour (inverted with `good_when_down`), zero muted.
+    Change { good_when_down: bool },
+}
+
+/// An amount as text: tabular figures, aligned to the end of whatever width it is given (give it
+/// `.w(..)`, `.w_full()` or a grown column), negatives always distinguishable.
+///
+/// ```ignore
+/// MoneyText::new(balance, s.data.symbol()).build(k)                 // $1,234.50
+/// MoneyText::new(change, sym).change().build(k)                     // +$120.00 in green
+/// MoneyText::new(debt_change, sym).change().good_when_down().build(k) // −$500.00 in green
+/// MoneyText::new(total, sym).style(theme::FIGURE).build(k)
+/// ```
+pub struct MoneyText {
+    amount: Money,
+    symbol: String,
+    style: Option<TextStyle>,
+    tone: Tone,
+    compact: bool,
+    whole: bool,
+    align: Align,
+}
+
+impl MoneyText {
+    pub fn new(amount: Money, symbol: &str) -> MoneyText {
+        MoneyText { amount, symbol: symbol.to_owned(), style: None, tone: Tone::Plain, compact: false, whole: false, align: Align::End }
+    }
+
+    /// The text style (default `k.ty.ui`); tabular figures are added for you.
+    pub fn style(mut self, style: TextStyle) -> Self {
+        self.style = Some(style);
+        self
+    }
+
+    pub fn muted(mut self) -> Self {
+        self.tone = Tone::Muted;
+        self
+    }
+
+    /// Shows a change: always signed, coloured as a gain when positive.
+    pub fn change(mut self) -> Self {
+        self.tone = Tone::Change { good_when_down: false };
+        self
+    }
+
+    /// With [`Self::change`]: a decrease is the good direction (debt, spending).
+    pub fn good_when_down(mut self) -> Self {
+        self.tone = Tone::Change { good_when_down: true };
+        self
+    }
+
+    /// `$1.25M` instead of `$1,250,000.00`.
+    pub fn compact(mut self) -> Self {
+        self.compact = true;
+        self
+    }
+
+    /// `$461,876` instead of `$461,876.00` (headline figures).
+    pub fn whole(mut self) -> Self {
+        self.whole = true;
+        self
+    }
+
+    /// Start-aligned instead of end-aligned (a figure under a label, not in a column).
+    pub fn align_start(mut self) -> Self {
+        self.align = Align::Start;
+        self
+    }
+
+    pub fn build(self, k: &Kit) -> El {
+        let m = self.amount;
+        let s = &self.symbol;
+        let label = match (self.tone, self.compact) {
+            (Tone::Change { .. }, true) => {
+                let sign = if m.is_positive() { "+" } else { "" };
+                format!("{sign}{}", m.format_compact(s))
+            }
+            (Tone::Change { .. }, false) => m.format_signed(s),
+            (_, true) => m.format_compact(s),
+            _ if self.whole => m.format_whole(s),
+            (_, false) => m.format(s),
+        };
+        let color = match self.tone {
+            _ if m.is_zero() && self.tone != Tone::Plain => k.c.text_muted,
+            Tone::Change { good_when_down } => {
+                if m.is_positive() != good_when_down { gain(k) } else { loss(k) }
+            }
+            _ if m.is_negative() => loss(k),
+            Tone::Muted => k.c.text_muted,
+            Tone::Plain => k.c.text_base,
+        };
+        text(label).font(tabular(self.style.unwrap_or(k.ty.ui))).color(color).align(self.align).single_line()
+    }
+}
+
+/// A ratio as a percent: `0.0213` → `2.1%`, `1.5` → `150%`, `-0.004` → `−0.4%`.
+pub fn percent(ratio: f64) -> String {
+    let pct = ratio * 100.0;
+    let body = if pct.abs() >= 100.0 { format!("{:.0}%", pct.abs()) } else { format!("{:.1}%", pct.abs()) };
+    if pct < 0.0 && body != "0.0%" { format!("\u{2212}{body}") } else { body }
+}

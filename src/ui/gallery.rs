@@ -1,0 +1,174 @@
+//! Every shared widget on one page, for review in both themes: `--scene widgets` (and
+//! `widgets-confirm` with the confirm dialog open). Not reachable from the sidebar.
+
+use rune::{Cx, El, Tx, col, row, text};
+use rune_kit::{Button, ButtonVariant, Kit};
+
+use super::{
+    AmountDraft, AmountField, ConfirmDialog, DateDraft, DateInput, DeltaBadge, EmptyState, LabeledInput, MoneyBarChart,
+    MoneyLineChart, MoneyText, PageHeader, StatCard, TextDraft, icons, page, section, theme,
+};
+use crate::app::{App, Route, Scene};
+use crate::model::{Money, demo};
+
+/// Drafts the gallery's fields edit.
+#[derive(Default)]
+pub struct Ui {
+    pub amount: AmountDraft,
+    pub bad_amount: AmountDraft,
+    pub name: TextDraft,
+    pub date: DateDraft,
+    pub confirm: bool,
+    pub hover: Option<usize>,
+}
+
+pub const SCENES: &[Scene] = &[
+    ("widgets", |s| setup(s, false)),
+    ("widgets-confirm", |s| setup(s, true)),
+];
+
+fn setup(s: &mut App, confirm: bool) {
+    *s = App::scene(demo::data(), Route::Widgets);
+    let g = &mut s.gallery;
+    g.amount = AmountDraft::new(Some(Money::from_cents(123_450)));
+    g.bad_amount = AmountDraft { edit: rune::TextEdit::new("12.345"), error: None };
+    g.bad_amount.validate("$", true);
+    g.name = TextDraft::new("Everyday Checking");
+    g.date = DateDraft::new(s.today);
+    g.confirm = confirm;
+}
+
+fn units(n: i64) -> Money {
+    Money::from_units(n)
+}
+
+pub fn view(s: &App, _cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> El {
+    let sym = s.symbol();
+    let g = &s.gallery;
+    let header = PageHeader::new("Widgets")
+        .subtitle("Shared components in src/ui")
+        .action(Button::new("Secondary").build(k))
+        .action(Button::new("Primary").variant(ButtonVariant::Contrast).build(k))
+        .build(k);
+
+    let stats = row()
+        .w_full()
+        .gap(16.0)
+        .child(
+            StatCard::new("Net worth", units(412_345), sym)
+                .delta(DeltaBadge::new(units(8_120), Some(0.0201), sym))
+                .caption("since Oct 1, 2026")
+                .build(k)
+                .grow(1.0)
+                .w(0.0),
+        )
+        .child(
+            StatCard::new("Liabilities", units(318_900), sym)
+                .delta(DeltaBadge::new(units(-2_410), Some(-0.0075), sym).good_when_down())
+                .build(k)
+                .grow(1.0)
+                .w(0.0),
+        )
+        .child(
+            StatCard::new("Spent this year", units(24_310), sym)
+                .delta(DeltaBadge::new(units(1_950), Some(0.087), sym).good_when_down())
+                .caption("vs last year to date")
+                .build(k)
+                .grow(1.0)
+                .w(0.0),
+        );
+
+    let amount_row = |label: &str, m: MoneyText| {
+        row()
+            .w_full()
+            .h(28.0)
+            .items_center()
+            .child(text(label.to_owned()).font(k.ty.ui).color(k.c.text_muted).grow(1.0))
+            .child(col().w(180.0).child(m.build(k).w_full()))
+    };
+    let money = col()
+        .w_full()
+        .child(amount_row("Plain", MoneyText::new(units(1_234_567), sym)))
+        .child(amount_row("Negative", MoneyText::new(Money::from_cents(-5_000), sym)))
+        .child(amount_row("Muted", MoneyText::new(units(980), sym).muted()))
+        .child(amount_row("Change, up", MoneyText::new(units(1_204), sym).change()))
+        .child(amount_row("Change, down", MoneyText::new(units(-310), sym).change()))
+        .child(amount_row("Debt change, down (good)", MoneyText::new(units(-2_410), sym).change().good_when_down()))
+        .child(amount_row("Compact", MoneyText::new(units(1_250_000), sym).compact()))
+        .child(
+            row()
+                .gap(8.0)
+                .pt(8.0)
+                .child(DeltaBadge::new(units(8_120), Some(0.0201), sym).build(k))
+                .child(DeltaBadge::new(units(-950), Some(-0.031), sym).build(k))
+                .child(DeltaBadge::new(Money::ZERO, Some(0.0), sym).build(k)),
+        );
+
+    let form = row()
+        .w_full()
+        .gap(16.0)
+        .child(
+            col().grow(1.0).w(0.0).child(
+                AmountField::new(&g.amount, sym)
+                    .label("Amount")
+                    .help("Accepts 1234.5, 1,234.50, $1,234.50, -50")
+                    .build(k, |s: &mut App| &mut s.gallery.amount),
+            ),
+        )
+        .child(
+            col()
+                .grow(1.0)
+                .w(0.0)
+                .child(AmountField::new(&g.bad_amount, sym).label("Invalid amount").build(k, |s: &mut App| &mut s.gallery.bad_amount)),
+        )
+        .child(col().grow(1.0).w(0.0).child(LabeledInput::new(&g.name, "Name").build(k, |s: &mut App| &mut s.gallery.name)))
+        .child(col().w(200.0).child(DateInput::new(&g.date).label("Date").build(k, layer, |s: &mut App| &mut s.gallery.date)));
+
+    let months: Vec<String> = (0..12).map(|i| s.today.add_months(i - 11).month_short().to_owned()).collect();
+    let wave = |base: i64, step: i64, wobble: i64| -> Vec<Money> {
+        (0..12).map(|i| units(base + step * i + wobble * ((i * 7) % 5 - 2))).collect()
+    };
+    let line = MoneyLineChart::new("gallery/line", sym)
+        .label("Three scenarios")
+        .labels(months.clone())
+        .series("Conservative", wave(400_000, 4_000, 1_000))
+        .series("Expected", wave(400_000, 7_000, 1_500))
+        .series("Optimistic", wave(400_000, 10_000, 2_000))
+        .hovered(g.hover)
+        .on_hover(|s: &mut App, i| s.gallery.hover = i)
+        .build(k);
+    let bars = MoneyBarChart::new("gallery/bars", sym)
+        .label("Spending by month")
+        .bars(months.iter().zip(wave(2_000, 20, 300)).map(|(m, v)| (m.clone(), v)))
+        .build(k);
+    let charts = row().w_full().gap(16.0).child(col().grow(1.0).w(0.0).child(line)).child(col().grow(1.0).w(0.0).child(bars));
+
+    let empty = EmptyState::new("No bills yet", "An empty state explains what the screen is for and offers the first step.")
+        .icon(&icons::EXPENSES)
+        .action("gallery/empty", "Add a bill", |_: &mut App, _: &mut Tx| {})
+        .build(k);
+
+    ConfirmDialog::new(
+        "gallery/confirm",
+        "Delete this snapshot?",
+        "The balances recorded on Nov 1, 2026 will be removed. This can't be undone.",
+    )
+    .open(g.confirm)
+    .confirm("Delete snapshot", |s: &mut App, _: &mut Tx| s.gallery.confirm = false)
+    .on_cancel(|s: &mut App, _: &mut Tx| s.gallery.confirm = false)
+    .build(k, layer);
+
+    let headline = text("Figure").font(theme::FIGURE).color(k.c.text_base);
+    page(
+        k,
+        "gallery",
+        header,
+        [
+            stats,
+            section(k, "gallery/money", "Amounts", Some(headline), money),
+            section(k, "gallery/form", "Inputs", None, form),
+            section(k, "gallery/charts", "Charts", None, charts),
+            empty,
+        ],
+    )
+}

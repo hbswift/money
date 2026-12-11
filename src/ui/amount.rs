@@ -1,0 +1,203 @@
+//! Form inputs with inline validation: an amount field and a plain text field.
+//!
+//! The pattern for every form field: keep a draft (`AmountDraft` / `TextDraft`: the `TextEdit`
+//! plus its error) in your feature's `Ui`, build the field with a lens to that draft, and call
+//! `validate` on submit. Typing clears the error; a failed `validate` shows it under the field.
+
+use rune::{El, TextEdit, Tx, text};
+use rune_kit::{Field, Kit, TextInput};
+
+use super::theme::tabular;
+use crate::model::{Money, ParseMoneyError};
+
+/// An amount being typed, and why it was rejected.
+#[derive(Clone, Debug, Default)]
+pub struct AmountDraft {
+    pub edit: TextEdit,
+    pub error: Option<String>,
+}
+
+impl AmountDraft {
+    /// Prefilled with `amount` as plain digits (`1234.50`), or empty.
+    pub fn new(amount: Option<Money>) -> AmountDraft {
+        AmountDraft { edit: TextEdit::new(amount.map(Money::format_plain).unwrap_or_default()), error: None }
+    }
+
+    /// The typed amount, without touching the error.
+    pub fn parse(&self, symbol: &str, allow_negative: bool) -> Result<Money, ParseMoneyError> {
+        if allow_negative { Money::parse(&self.edit.text, symbol) } else { Money::parse_non_negative(&self.edit.text, symbol) }
+    }
+
+    /// The typed amount, or `None` with the reason stored to show under the field.
+    pub fn validate(&mut self, symbol: &str, allow_negative: bool) -> Option<Money> {
+        match self.parse(symbol, allow_negative) {
+            Ok(m) => {
+                self.error = None;
+                Some(m)
+            }
+            Err(e) => {
+                self.error = Some(e.to_string());
+                None
+            }
+        }
+    }
+}
+
+/// Text being typed (a name, a payee), and why it was rejected.
+#[derive(Clone, Debug, Default)]
+pub struct TextDraft {
+    pub edit: TextEdit,
+    pub error: Option<String>,
+}
+
+impl TextDraft {
+    pub fn new(text: &str) -> TextDraft {
+        TextDraft { edit: TextEdit::new(text), error: None }
+    }
+
+    /// The text, trimmed.
+    pub fn value(&self) -> &str {
+        self.edit.text.trim()
+    }
+
+    /// The trimmed text, or `None` with `message` stored when it's empty.
+    pub fn require(&mut self, message: &str) -> Option<String> {
+        let v = self.value().to_owned();
+        if v.is_empty() {
+            self.error = Some(message.to_owned());
+            None
+        } else {
+            self.error = None;
+            Some(v)
+        }
+    }
+}
+
+/// Coerces a closure into the higher-ranked lens shape the kit wants.
+fn lens<S: 'static, D: 'static, T: 'static>(f: impl for<'a> Fn(&'a mut S) -> &'a mut D, g: fn(&mut D) -> &mut T) -> impl for<'a> Fn(&'a mut S) -> &'a mut T {
+    move |s| g(f(s))
+}
+
+fn edit_of(d: &mut AmountDraft) -> &mut TextEdit {
+    &mut d.edit
+}
+
+fn error_of(d: &mut AmountDraft) -> &mut Option<String> {
+    &mut d.error
+}
+
+fn text_edit_of(d: &mut TextDraft) -> &mut TextEdit {
+    &mut d.edit
+}
+
+fn text_error_of(d: &mut TextDraft) -> &mut Option<String> {
+    &mut d.error
+}
+
+/// A labelled amount field showing the currency symbol and its draft's error.
+///
+/// ```ignore
+/// AmountField::new(&ui.balance, s.data.symbol())
+///     .label("Balance")
+///     .key("networth/add/balance")
+///     .build(k, |s: &mut App| &mut s.networth.add.balance)
+/// ```
+pub struct AmountField<'a> {
+    draft: &'a AmountDraft,
+    symbol: &'a str,
+    label: String,
+    help: Option<String>,
+    key: Option<String>,
+    placeholder: String,
+}
+
+impl<'a> AmountField<'a> {
+    pub fn new(draft: &'a AmountDraft, symbol: &'a str) -> AmountField<'a> {
+        AmountField { draft, symbol, label: "Amount".into(), help: None, key: None, placeholder: "0.00".into() }
+    }
+
+    pub fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = label.into();
+        self
+    }
+
+    /// Help under the field (replaced by the error when there is one).
+    pub fn help(mut self, help: impl Into<String>) -> Self {
+        self.help = Some(help.into());
+        self
+    }
+
+    /// The input's key (focus, tests): feature-prefixed, e.g. `networth/add/balance`.
+    pub fn key(mut self, key: impl Into<String>) -> Self {
+        self.key = Some(key.into());
+        self
+    }
+
+    pub fn placeholder(mut self, p: impl Into<String>) -> Self {
+        self.placeholder = p.into();
+        self
+    }
+
+    /// `draft` reaches the same draft this field was built from.
+    pub fn build<S: 'static>(self, k: &Kit, draft: impl for<'s> Fn(&'s mut S) -> &'s mut AmountDraft + Clone + 'static) -> El {
+        let clear = lens(draft.clone(), error_of);
+        let mut input = TextInput::new(&self.draft.edit)
+            .label(self.label.clone())
+            .placeholder(self.placeholder)
+            .width(None)
+            .text_style(tabular(k.ty.ui_compact))
+            .invalid(self.draft.error.is_some())
+            .leading(text(self.symbol.to_owned()).font(k.ty.ui_compact).color(k.c.text_muted).pl(8.0))
+            .on_edit(lens(draft, edit_of))
+            .on_change(move |s: &mut S, _: &mut Tx| *clear(s) = None)
+            .build(k);
+        if let Some(key) = self.key {
+            input = input.key(key);
+        }
+        let mut field = Field::new().label(self.label).control(input).error_opt(self.draft.error.clone());
+        if let Some(h) = self.help {
+            field = field.suffix(h);
+        }
+        field.build(k)
+    }
+}
+
+/// A labelled single-line text field showing its draft's error.
+pub struct LabeledInput<'a> {
+    draft: &'a TextDraft,
+    label: String,
+    placeholder: String,
+    key: Option<String>,
+}
+
+impl<'a> LabeledInput<'a> {
+    pub fn new(draft: &'a TextDraft, label: impl Into<String>) -> LabeledInput<'a> {
+        LabeledInput { draft, label: label.into(), placeholder: String::new(), key: None }
+    }
+
+    pub fn placeholder(mut self, p: impl Into<String>) -> Self {
+        self.placeholder = p.into();
+        self
+    }
+
+    pub fn key(mut self, key: impl Into<String>) -> Self {
+        self.key = Some(key.into());
+        self
+    }
+
+    pub fn build<S: 'static>(self, k: &Kit, draft: impl for<'s> Fn(&'s mut S) -> &'s mut TextDraft + Clone + 'static) -> El {
+        let clear = lens(draft.clone(), text_error_of);
+        let mut input = TextInput::new(&self.draft.edit)
+            .label(self.label.clone())
+            .placeholder(self.placeholder)
+            .width(None)
+            .invalid(self.draft.error.is_some())
+            .on_edit(lens(draft, text_edit_of))
+            .on_change(move |s: &mut S, _: &mut Tx| *clear(s) = None)
+            .build(k);
+        if let Some(key) = self.key {
+            input = input.key(key);
+        }
+        Field::new().label(self.label).control(input).error_opt(self.draft.error.clone()).build(k)
+    }
+}

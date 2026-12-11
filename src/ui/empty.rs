@@ -1,0 +1,72 @@
+//! What a screen shows before there is anything to show: what it's for, and the first step.
+
+use rune::{El, Icon, Tx, col, icon, row, text};
+use rune_kit::{Button, ButtonVariant, Kit};
+
+use super::theme::{SECTION_TITLE, card_fill};
+
+type Action = Box<dyn FnOnce(&Kit) -> El>;
+
+/// A centred message with one primary action.
+///
+/// ```ignore
+/// EmptyState::new("No accounts yet", "Add your bank accounts, investments and debts to see your net worth.")
+///     .icon(&icons::NET_WORTH)
+///     .action("networth/empty-add", "Add account", |s: &mut App, _: &mut Tx| s.networth.open_add(s.today))
+///     .build(k)
+/// ```
+pub struct EmptyState {
+    title: String,
+    message: String,
+    icon: Option<&'static Icon>,
+    action: Option<Action>,
+}
+
+impl EmptyState {
+    pub fn new(title: impl Into<String>, message: impl Into<String>) -> EmptyState {
+        EmptyState { title: title.into(), message: message.into(), icon: None, action: None }
+    }
+
+    pub fn icon(mut self, i: &'static Icon) -> Self {
+        self.icon = Some(i);
+        self
+    }
+
+    /// The primary button: its key, label and press.
+    pub fn action<S: 'static>(mut self, key: &str, label: &str, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
+        let (key, label) = (key.to_owned(), label.to_owned());
+        self.action = Some(Box::new(move |k: &Kit| {
+            Button::new(label).variant(ButtonVariant::Contrast).on_press(f).build(k).key(key)
+        }));
+        self
+    }
+
+    pub fn build(self, k: &Kit) -> El {
+        let mut body = col().key("empty").w_full().max_w(420.0).gap(10.0).items_center();
+        if let Some(i) = self.icon {
+            body = body.child(
+                row()
+                    .size(44.0, 44.0)
+                    .radius(12.0)
+                    .center()
+                    .fill(k.c.hover)
+                    .child(icon(i, 22.0).color(k.c.icon_muted)),
+            );
+        }
+        body = body
+            .child(text(self.title).font(SECTION_TITLE).color(k.c.text_base).role("heading"))
+            .child(text(self.message).font(k.ty.ui).color(k.c.text_muted).wrap().align(rune::Align::Center));
+        if let Some(action) = self.action {
+            body = body.child(row().pt(6.0).child(action(k)));
+        }
+        col()
+            .w_full()
+            .items_center()
+            .py(48.0)
+            .px(24.0)
+            .radius(k.radius.lg)
+            .fill(card_fill(k))
+            .border(1.0, k.c.border_weak)
+            .child(body)
+    }
+}

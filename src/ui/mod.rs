@@ -1,0 +1,48 @@
+//! Shared widgets, built once so every screen looks and behaves the same. They wrap rune-kit
+//! components (never reimplement them) and follow the kit's conventions: a builder ending in
+//! `.build(k)`, or `.build(k, layer)` for anything that opens an overlay.
+//!
+//! | Need | Use |
+//! | --- | --- |
+//! | Any amount on screen | [`MoneyText`] (tabular, right-aligned, negatives in the loss colour; `.change()` for +/− coloured deltas) |
+//! | Typing an amount | [`AmountDraft`] in your `Ui` + [`AmountField`] |
+//! | Typing a name or note | [`TextDraft`] in your `Ui` + [`LabeledInput`] |
+//! | Picking a date | [`DateDraft`] in your `Ui` + [`DateInput`] |
+//! | A headline figure | [`StatCard`] (label, big number, optional [`DeltaBadge`]) |
+//! | A change with its percent | [`DeltaBadge`] |
+//! | The top of a screen | [`PageHeader`] inside [`page`] |
+//! | A titled block of content | [`section`] |
+//! | Nothing to show yet | [`EmptyState`] |
+//! | Add / edit forms | [`FormDialog`] (Enter submits, Esc cancels) |
+//! | Delete / destructive confirm | [`ConfirmDialog`] |
+//! | Charts | [`MoneyLineChart`], [`MoneyBarChart`], colours from [`series_color`] |
+//! | Icons | [`icons`] |
+
+// A library for the screens: some builder options are waiting for their first caller.
+#![allow(dead_code)]
+
+mod amount;
+mod chart;
+mod date;
+mod dialog;
+mod empty;
+pub mod gallery;
+pub mod icons;
+mod money;
+mod page;
+mod stat;
+pub mod theme;
+
+pub use amount::{AmountDraft, AmountField, LabeledInput, TextDraft};
+// Shared API: some items await the screens that use them.
+#[allow(unused_imports)]
+pub use chart::{MoneyBarChart, MoneyLineChart, nice_range, series_color};
+pub use date::{DateDraft, DateInput};
+pub use dialog::{ConfirmDialog, FormDialog};
+pub use empty::EmptyState;
+#[allow(unused_imports)]
+pub use money::{MoneyText, percent};
+pub use page::{PageHeader, page, section};
+pub use stat::{DeltaBadge, StatCard};
+#[allow(unused_imports)]
+pub use theme::{gain, loss};
