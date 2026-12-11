@@ -1,14 +1,24 @@
-//! Settings: the currency symbol, and where the data file lives.
+//! Settings: the open book (its name, colour, currency symbol and file) and every book with its
+//! file, size and when it last changed, in the folder that is the whole list.
+//!
+//! Keys: `settings/book` (rename `settings/rename`, colours `settings/color/{id}`, symbol
+//! `settings/symbol`, `settings/reveal`, `settings/export`), `settings/books` (a row
+//! `settings/books/{name}` with `…/rename`, `…/delete`, `…/open`; `settings/new-book`,
+//! `settings/reveal-folder`).
 
 #[cfg(test)]
 mod tests;
 
-use rune::{Cx, El, Tx, col, row, text};
-use rune_kit::{Button, ButtonVariant, Field, Kit, TextInput};
+use rune::{Cx, El, Tx, col, icon, row, text};
+use rune_kit::{Button, ButtonVariant, ControlSize, Kit, TextInput};
 
 use crate::app::{App, Route, Scene};
+use crate::books::folder::file_name;
+use crate::books::manage::when;
+use crate::books::new_book::{code, shorten_home, size_words};
 use crate::model::{Data, Money, demo};
-use crate::ui::{PageHeader, TextDraft, page, section, theme};
+use crate::ui::book::{book_tile, color_choice};
+use crate::ui::{Screen, TextDraft, TopBar, buttons, card, icons, page, theme};
 
 /// Settings' transient view state.
 pub struct Ui {
@@ -24,8 +34,7 @@ impl Ui {
 
 pub const SCENES: &[Scene] = &[
     ("settings", |s| {
-        *s = App::scene(demo::data(), Route::Settings);
-        s.data_path = Some("/Users/you/Library/Application Support/Money/money.json".into());
+        *s = crate::books::scenes::family(Route::Settings);
     }),
     ("settings-invalid", |s| {
         *s = App::scene(demo::data(), Route::Settings);
@@ -34,11 +43,10 @@ pub const SCENES: &[Scene] = &[
     }),
     ("notice", |s| {
         *s = App::scene(demo::data(), Route::Settings);
-        s.data_path = Some("/Users/you/Library/Application Support/Money/money.json".into());
         s.notice = Some(
-            "Money couldn't read your data file (not valid JSON: expected value at line 1 column 1). It \
-             has been kept, unchanged, as /Users/you/Library/Application Support/Money/money.json.corrupt-\
-             20261120-091500. You're starting with an empty document."
+            "Money couldn't read the book \u{201c}Theo\u{201d} (not valid JSON: expected value at line 1 column 1). Its file \
+             has been kept, unchanged, as /Users/you/Library/Application Support/Money/Books/Theo.json.corrupt-\
+             20261120-091500."
                 .into(),
         );
     }),
@@ -72,58 +80,241 @@ impl App {
             }
         }
     }
+
+    /// The open book's colour.
+    pub fn set_book_color(&mut self, color: crate::model::BookColor) {
+        if self.data.settings.color != color {
+            self.edit(|d| d.settings.color = color);
+        }
+    }
 }
 
-pub fn view(s: &App, _cx: &mut Cx<App>, k: &Kit, _layer: &mut Vec<El>) -> El {
-    let header = PageHeader::new("Settings").build(k);
+/// A label on the left, the setting on the right, a hairline above.
+fn line(k: &Kit, key: &str, label: &str, value: El) -> El {
+    row()
+        .key(key.to_owned())
+        .w_full()
+        .gap(16.0)
+        .py(12.0)
+        .items_start()
+        .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak)
+        .child(text(label.to_owned()).font(k.ty.ui).color(k.c.text_muted).w(200.0).shrink().min_w(110.0).mt(4.0))
+        .child(value.grow(1.0).shrink().min_w(0.0))
+}
+
+fn heading(k: &Kit, title: &str) -> El {
+    text(title.to_owned()).font(theme::SECTION_TITLE).color(k.c.text_base).role("heading")
+}
+
+fn small(k: &Kit, label: &str, key: &str, variant: ButtonVariant) -> Button {
+    let _ = (k, key);
+    Button::new(label).variant(variant).control_size(ControlSize::Small)
+}
+
+fn reveal_label() -> &'static str {
+    if cfg!(target_os = "macos") { "Show in Finder" } else { "Show in folder" }
+}
+
+fn this_book(s: &App, k: &Kit) -> El {
+    let name = s.book_name().to_owned();
+    let rename_target = name.clone();
+    let rename = small(k, "Rename…", "settings/rename", ButtonVariant::Neutral)
+        .on_press(move |s: &mut App, _: &mut Tx| s.open_rename_book(&rename_target))
+        .build(k)
+        .key("settings/rename");
+    let name_row = row()
+        .gap(10.0)
+        .items_center()
+        .child(book_tile(k, s.book_color(), 22.0))
+        .child(text(name.clone()).font(k.ty.ui_medium).color(k.c.text_base))
+        .child(rename);
+    let colours = color_choice(k, "settings/color", s.book_color(), |s: &mut App, c| s.set_book_color(c));
     let draft = &s.settings.symbol;
     let input = TextInput::new(&draft.edit)
         .label("Currency symbol")
-        .width(Some(120.0))
+        .width(Some(84.0))
         .invalid(draft.error.is_some())
         .on_edit(|s: &mut App| &mut s.settings.symbol.edit)
         .on_change(|s: &mut App, _: &mut Tx| s.apply_currency_symbol())
         .build(k)
         .key("settings/symbol");
-    let example = Money::from_cents(-123_456).format(s.symbol());
-    let symbol = Field::new()
-        .label("Currency symbol")
-        .control(input)
-        .suffix(format!("Amounts look like {} and {example}.", Money::from_cents(123_456).format(s.symbol())))
-        .error_opt(draft.error.clone())
-        .build(k);
-    let currency = section(k, "settings/currency", "Currency", None, symbol);
-
-    let location = match &s.data_path {
-        Some(path) => {
-            let shown = path.display().to_string();
+    let example = format!(
+        "Amounts look like {} and {}. Each book has its own symbol.",
+        Money::from_cents(123_456).format(s.symbol()),
+        Money::from_cents(-123_456).format(s.symbol())
+    );
+    let mut symbol = col().gap(6.0).child(
+        row().gap(12.0).items_center().flex_wrap().child(input).child(text(example).font(k.ty.small).color(k.c.text_muted).wrap().shrink().min_w(0.0)),
+    );
+    if let Some(e) = &draft.error {
+        symbol = symbol.child(text(e.clone()).font(k.ty.small).color(k.c.danger.fg).wrap().role("alert"));
+    }
+    let file = match (s.book_path().or_else(|| s.books.folder().map(|f| f.join(file_name(&name)))), s.saves()) {
+        (Some(path), saves) => {
+            let listed = s.books.list.iter().find(|b| b.name == name);
+            let mut facts = Vec::new();
+            if let Some(b) = listed {
+                facts.push(size_words(b.size));
+                if let Some(t) = b.modified {
+                    facts.push(format!("last changed {}", when(t, s.today)));
+                }
+            }
+            if !saves && s.books.root.is_none() && s.books.shown_folder.is_none() {
+                facts.push("changes aren't being saved".into());
+            }
             let reveal_to = path.clone();
-            col()
-                .gap(10.0)
-                .child(text(shown).font(theme::tabular(k.ty.mono)).color(k.c.text_base).selectable(true).wrap())
-                .child(
-                    row().child(
-                        Button::new(if cfg!(target_os = "macos") { "Show in Finder" } else { "Show in folder" })
-                            .variant(ButtonVariant::Neutral)
-                            .on_press(move |_: &mut App, tx: &mut Tx| {
-                                tx.reveal_path(&reveal_to).ok();
-                            })
-                            .build(k)
-                            .key("settings/reveal"),
-                    ),
-                )
+            let reveal = small(k, reveal_label(), "", ButtonVariant::Neutral)
+                .icon(&icons::FOLDER)
+                .on_press(move |_: &mut App, tx: &mut Tx| {
+                    tx.reveal_path(&reveal_to).ok();
+                })
+                .build(k)
+                .key("settings/reveal");
+            let export = small(k, "Export a copy…", "", ButtonVariant::Neutral)
+                .on_press(|s: &mut App, tx: &mut Tx| s.export_copy(tx))
+                .build(k)
+                .key("settings/export");
+            let mut c = col()
+                .gap(8.0)
+                .child(text(shorten_home(&path.display().to_string())).font(theme::tabular(k.ty.mono)).color(k.c.text_base).selectable(true).wrap());
+            if !facts.is_empty() {
+                c = c.child(text(facts.join(" \u{b7} ")).font(k.ty.small).color(k.c.text_muted));
+            }
+            c = c.child(row().gap(8.0).pt(4.0).child(reveal).child(export));
+            match &s.books.exported {
+                Some(Ok(dest)) => c = c.child(text(format!("Exported a copy to {}.", shorten_home(dest))).font(k.ty.small).color(k.c.text_muted).wrap().role("status")),
+                Some(Err(e)) => c = c.child(text(e.clone()).font(k.ty.small).color(k.c.danger.fg).wrap().role("alert")),
+                None => {}
+            }
+            c
         }
-        None => col().child(
-            text("Changes are not being saved in this session.").font(k.ty.ui).color(k.c.text_muted).wrap(),
-        ),
+        (None, _) => col().child(text("Changes are not being saved in this session.").font(k.ty.ui).color(k.c.text_muted).wrap()),
     };
-    let blurb = text(
-        "Everything you enter is kept in this one file on this Mac. Nothing is sent anywhere. Back it \
-         up like any other document.",
-    )
-    .font(k.ty.ui)
-    .color(k.c.text_muted)
-    .wrap();
-    let file = section(k, "settings/file", "Data file", None, col().w_full().gap(12.0).child(blurb).child(location));
-    page(k, "settings", header, [currency, file])
+    card(k)
+        .key("settings/book")
+        .px(24.0)
+        .pt(18.0)
+        .pb(10.0)
+        .child(heading(k, "This book").mb(12.0))
+        .child(line(k, "settings/name", "Name", name_row))
+        .child(line(k, "settings/colour", "Colour", colours))
+        .child(line(k, "settings/currency", "Currency symbol", symbol))
+        .child(line(k, "settings/file", "File", file))
+}
+
+fn all_books(s: &App, k: &Kit) -> El {
+    let new = buttons::section_add("New book…").on_press(|s: &mut App, _: &mut Tx| s.open_new_book()).build(k).key("settings/new-book");
+    let head = |t: &str, w: Option<f32>, end: bool| {
+        let t = text(t.to_owned()).font(k.ty.small).color(k.c.text_muted);
+        let t = if end { t.align(rune::Align::End) } else { t };
+        match w {
+            Some(w) => t.w(w),
+            None => t.grow(1.0).w(0.0),
+        }
+    };
+    let header = row()
+        .w_full()
+        .px(24.0)
+        .py(8.0)
+        .gap(12.0)
+        .child(head("Book", None, false))
+        .child(head("File", Some(150.0), false))
+        .child(head("Size", Some(64.0), true))
+        .child(head("Last changed", Some(140.0), false))
+        .child(row().w(220.0).a11y_hidden());
+    let rows = crate::books::switcher::entries(s).into_iter().map(|e| {
+        let listed = s.books.list.iter().find(|b| b.name == e.name);
+        let mut name = row()
+            .grow(1.0)
+            .w(0.0)
+            .gap(10.0)
+            .items_center()
+            .child(book_tile(k, e.color, 22.0))
+            .child(text(e.name.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate().shrink().min_w(0.0));
+        if e.open {
+            name = name.child(row().px(6.0).radius(4.0).fill(k.c.hover).child(text("Open").font(k.ty.small_medium).color(k.c.text_muted)));
+        }
+        if e.net_worth.is_none() {
+            name = name.child(text("Can't be read").font(k.ty.small).color(k.c.danger.fg));
+        }
+        let size = listed.map(|b| size_words(b.size)).unwrap_or_default();
+        let changed = listed.and_then(|b| b.modified).map(|t| when(t, s.today)).unwrap_or_default();
+        let (r, d, o) = (e.name.clone(), e.name.clone(), e.name.clone());
+        let mut actions = row().w(220.0).gap(2.0).justify_end().items_center();
+        if !e.open && e.net_worth.is_some() {
+            actions = actions.child(
+                buttons::section_action("Open").on_press(move |s: &mut App, _: &mut Tx| s.switch_book(&o)).build(k).key(format!("settings/books/{}/open", e.name)),
+            );
+        }
+        actions = actions
+            .child(buttons::section_action("Rename…").on_press(move |s: &mut App, _: &mut Tx| s.open_rename_book(&r)).build(k).key(format!("settings/books/{}/rename", e.name)))
+            .child(buttons::section_action("Delete…").on_press(move |s: &mut App, _: &mut Tx| s.open_delete_book(&d)).build(k).key(format!("settings/books/{}/delete", e.name)));
+        row()
+            .key(format!("settings/books/{}", e.name))
+            .w_full()
+            .px(24.0)
+            .py(10.0)
+            .gap(12.0)
+            .items_center()
+            .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak)
+            .child(name)
+            .child(row().w(150.0).child(code(k, &file_name(&e.name))))
+            .child(text(size).font(theme::tabular(k.ty.ui)).color(k.c.text_base).w(64.0).align(rune::Align::End))
+            .child(text(changed).font(k.ty.ui).color(k.c.text_base).w(140.0).single_line().truncate())
+            .child(actions)
+    });
+    let folder = s.books.folder();
+    let mut foot = row()
+        .w_full()
+        .px(24.0)
+        .py(14.0)
+        .gap(12.0)
+        .items_start()
+        .fill(k.c.hover)
+        .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak)
+        .child(icon(&icons::FOLDER, 16.0).color(k.c.icon_muted).mt(2.0))
+        .child(
+            col()
+                .grow(1.0)
+                .shrink()
+                .min_w(0.0)
+                .gap(4.0)
+                .child(
+                    text(folder.as_ref().map(|f| format!("{}/", shorten_home(&f.display().to_string()))).unwrap_or_else(|| "No folder: changes aren't being saved.".into()))
+                        .font(theme::tabular(k.ty.mono))
+                        .color(k.c.text_base)
+                        .selectable(true)
+                        .wrap(),
+                )
+                .child(
+                    text(
+                        "One file per book, and this folder is the whole list. Copy a file to back that book up. To move a \
+                         book to another Mac, copy its file there and choose New book, then A Money file.",
+                    )
+                    .font(k.ty.small)
+                    .color(k.c.text_muted)
+                    .wrap(),
+                ),
+        );
+    if let Some(f) = folder {
+        foot = foot.child(
+            small(k, reveal_label(), "", ButtonVariant::Neutral)
+                .on_press(move |_: &mut App, tx: &mut Tx| {
+                    tx.reveal_path(&f).ok();
+                })
+                .build(k)
+                .key("settings/reveal-folder"),
+        );
+    }
+    card(k)
+        .key("settings/books")
+        .clip_rounded(k.radius.lg)
+        .child(row().w_full().px(24.0).pt(16.0).pb(4.0).items_center().child(heading(k, "All books").grow(1.0)).child(new))
+        .child(header)
+        .children(rows)
+        .child(foot)
+}
+
+pub fn view(s: &App, _cx: &mut Cx<App>, k: &Kit, _layer: &mut Vec<El>) -> Screen {
+    TopBar::new("Settings").over(page(k, "settings", [this_book(s, k), all_books(s, k)]))
 }

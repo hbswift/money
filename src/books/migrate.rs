@@ -1,0 +1,184 @@
+//! The first launch after updating to books, and every launch's start: the old single
+//! `money.json` becomes the first book, then the book to show is opened. Runs in `main`, before
+//! the event loop.
+//!
+//! The move is built so the user's data can't be lost at any point:
+//!
+//! 1. `money.json` is read and parsed. If it can't be parsed (or is from a newer Money), the
+//!    corrupt-file rule applies, as it always did: it is renamed to `money.json.corrupt-<time>`,
+//!    unchanged, and the user is told. No book is made from it.
+//! 2. Its exact bytes are written to `Books/Home.json` as a new file (a temp file, then a link
+//!    that can't overwrite anything). If `Books/Home.json` is already there with different
+//!    contents, the copy goes to `Home 2.json` (and so on): no book is ever replaced. If it is
+//!    there with the same bytes (a move interrupted after this step), it is used as it is.
+//! 3. The copy is read back and compared with the original, byte for byte.
+//! 4. Only then is `money.json` renamed to `money.json.before-books`, kept as a backup, so the
+//!    next launch doesn't move it again. If that rename fails, both copies stay and the next
+//!    launch finds the identical book and finishes the job.
+//!
+//! An interruption anywhere leaves `money.json` where it was, or a full copy in Books, or both.
+
+use std::path::{Path, PathBuf};
+
+use super::folder::{self, BookFile, LEGACY_FILE, Opened};
+use crate::model::Data;
+use crate::model::book::free_name;
+
+/// The name the old file's book gets.
+pub const FIRST_BOOK: &str = "Home";
+/// What `money.json` is renamed to once its book is safely in Books.
+pub const BACKUP_FILE: &str = "money.json.before-books";
+
+/// What [`migrate`] did.
+#[derive(Debug, PartialEq)]
+pub enum Migration {
+    /// There was no `money.json`.
+    Nothing,
+    /// `money.json` is now the book `name` (the one-time note says so).
+    Moved { name: String, backup: Option<PathBuf>, warning: Option<String> },
+    /// `money.json` couldn't be parsed and was kept aside as `kept`; no book was made.
+    SetAside { kept: PathBuf, reason: String },
+    /// Something went wrong before the book was safely written: `money.json` is untouched and
+    /// the next launch tries again.
+    Failed(String),
+}
+
+/// Moves `root/money.json` into `root/Books` as described in the module docs.
+pub fn migrate(root: &Path) -> Migration {
+    let legacy = root.join(LEGACY_FILE);
+    let bytes = match std::fs::read(&legacy) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Migration::Nothing,
+        Err(e) => {
+            return Migration::Failed(format!(
+                "Money couldn't open your data file at {} ({e}). It hasn't been changed; Money will try again next time it opens.",
+                legacy.display()
+            ));
+        }
+    };
+    if let Err(reason) = folder::parse(&bytes) {
+        return match folder::set_aside(&legacy) {
+            Ok(kept) => Migration::SetAside { kept, reason: reason.detail() },
+            Err(e) => Migration::Failed(format!(
+                "Money couldn't read your data file ({}) or move it aside ({e}). It hasn't been changed.",
+                reason.detail()
+            )),
+        };
+    }
+    let taken = folder::names(root);
+    // A move cut short after the copy: the book is already there, byte for byte.
+    let finished = taken.iter().find(|n| std::fs::read(folder::book_path(root, n)).is_ok_and(|b| b == bytes)).cloned();
+    let name = match finished {
+        Some(n) => n,
+        None => {
+            let name = free_name(FIRST_BOOK, &taken);
+            let path = folder::book_path(root, &name);
+            if let Err(e) = folder::create_bytes(&path, &bytes) {
+                return Migration::Failed(format!(
+                    "Money couldn't copy your data into its Books folder ({e}). Your data file hasn't been changed; Money will try again next time it opens."
+                ));
+            }
+            if std::fs::read(&path).ok().as_deref() != Some(&bytes[..]) {
+                // Our own copy, just made, is wrong: remove it; the original is untouched.
+                std::fs::remove_file(&path).ok();
+                return Migration::Failed(
+                    "Money couldn't check the copy of your data in its Books folder. Your data file hasn't been changed; Money will try again next time it opens.".into(),
+                );
+            }
+            name
+        }
+    };
+    let backup = free_backup(root);
+    match std::fs::rename(&legacy, &backup) {
+        Ok(()) => Migration::Moved { name, backup: Some(backup), warning: None },
+        Err(e) => Migration::Moved {
+            name,
+            backup: None,
+            warning: Some(format!(
+                "Your data is now in its Books folder, but Money couldn't rename the old {LEGACY_FILE} ({e}). It's unchanged; you can delete it."
+            )),
+        },
+    }
+}
+
+fn free_backup(root: &Path) -> PathBuf {
+    let first = root.join(BACKUP_FILE);
+    if !first.exists() {
+        return first;
+    }
+    (2..).map(|n| root.join(format!("{BACKUP_FILE}-{n}"))).find(|p| !p.exists()).unwrap_or(first)
+}
+
+/// Everything `main` needs to start: the books, the one to open, what to tell the user.
+#[derive(Debug)]
+pub struct Startup {
+    pub books: Vec<BookFile>,
+    /// The book to open and its data; `None` when there are no books (the first-launch screen).
+    pub open: Option<(String, Data)>,
+    /// Problems to show in the notice banner.
+    pub notices: Vec<String>,
+    /// The book the old file became this launch (the one-time note).
+    pub migrated: Option<String>,
+}
+
+/// Migrates, lists the books and opens one: `last` (the book open when the app last quit) if
+/// it's still there, else the first by name. A book that can't be opened is set aside (or left
+/// alone) with a notice, and the next one is tried: one bad book never keeps the others shut.
+pub fn startup(root: &Path, last: Option<&str>) -> Startup {
+    let mut notices = Vec::new();
+    let mut migrated = None;
+    match migrate(root) {
+        Migration::Nothing => {}
+        Migration::Moved { name, warning, .. } => {
+            notices.extend(warning);
+            migrated = Some(name);
+        }
+        Migration::SetAside { kept, reason } => notices.push(format!(
+            "Money couldn't read your data file ({reason}). It has been kept, unchanged, as {}.",
+            kept.display()
+        )),
+        Migration::Failed(message) => notices.push(message),
+    }
+    let mut books = folder::list(root);
+    let mut order: Vec<String> = Vec::new();
+    order.extend(migrated.clone());
+    order.extend(last.map(str::to_owned));
+    order.extend(books.iter().map(|b| b.name.clone()));
+    let mut open = None;
+    let mut tried: Vec<String> = Vec::new();
+    let mut changed = false;
+    for name in order {
+        if tried.contains(&name) || !books.iter().any(|b| b.name == name) {
+            continue;
+        }
+        tried.push(name.clone());
+        match folder::open(&folder::book_path(root, &name)) {
+            Opened::Ok(data) => {
+                open = Some((name, data));
+                break;
+            }
+            Opened::SetAside { reason, kept } => {
+                changed = true;
+                notices.push(set_aside_notice(&name, &reason.detail(), &kept));
+            }
+            Opened::Failed(message) => notices.push(message),
+        }
+    }
+    if changed {
+        // Something was set aside: list again so the switcher shows the folder as it is.
+        books = folder::list(root);
+    }
+    Startup { books, open, notices, migrated }
+}
+
+/// The notice for a book whose file couldn't be read and was kept aside.
+pub fn set_aside_notice(name: &str, reason: &str, kept: &Path) -> String {
+    format!(
+        "Money couldn't read the book \u{201c}{name}\u{201d} ({reason}). Its file has been kept, unchanged, as {}.",
+        kept.display()
+    )
+}
+
+#[cfg(test)]
+#[path = "migrate_tests.rs"]
+mod tests;

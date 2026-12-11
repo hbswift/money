@@ -25,7 +25,7 @@ pub use categories::{CategoriesDialog, CategoryForm};
 use crate::app::{App, Route, Scene};
 use crate::model::expenses::{Period, Scope};
 use crate::model::{BillId, CategoryId, Data, Date, demo};
-use crate::ui::{EmptyState, PageHeader, buttons, icons, page};
+use crate::ui::{EmptyState, Screen, TopBar, buttons, icons, page};
 
 /// Expenses' transient view state.
 pub struct Ui {
@@ -155,7 +155,7 @@ pub const SCENES: &[Scene] = &[
     }),
 ];
 
-pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> El {
+pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     let d = &s.data;
     let ui = &s.expenses;
     bill_form::dialog(s, k, layer);
@@ -177,7 +177,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> El {
         (false, Scope::All) => format!("{} in {year}", plural(count, "bill")),
         (false, Scope::Utilities) => format!("{} in {year}", plural(count, "utility bill")),
     };
-    let header = PageHeader::new("Expenses").subtitle(subtitle).action(manage).action(add).build(k);
+    let header = TopBar::new("Expenses").subtitle(subtitle).action(manage).action(add);
     if d.bills.is_empty() {
         let empty = EmptyState::new(
             "No bills yet",
@@ -187,7 +187,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> El {
         .icon(&icons::EXPENSES)
         .action("expenses/empty-add", "Add bill", |s: &mut App, tx: &mut Tx| s.open_add_bill_focused(tx))
         .build(k);
-        return page(k, "expenses", header, [empty]);
+        return header.over(page(k, "expenses", [empty]));
     }
     let mut sections = vec![toolbar(s, k, layer, year), summary::figures(s, k, year)];
     if d.has_bills(Period::year(year), ui.scope) {
@@ -200,7 +200,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> El {
     } else {
         sections.push(no_bills_in_year(s, k, year));
     }
-    page(k, "expenses", header, sections)
+    header.over(page(k, "expenses", sections))
 }
 
 /// The year menu and the all / utilities switch: they set what everything below shows.

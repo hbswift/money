@@ -7,7 +7,8 @@
 //!
 //! - App menu: About Money, Settings… ⌘,
 //! - File: Add Bill… ⌘N, Add Account… ⇧⌘N, Update Balances… ⌘U (from any screen: each
-//!   switches to its screen and opens its dialog)
+//!   switches to its screen and opens its dialog); New Book…, Import a Money File…, Manage
+//!   Books… (no shortcuts; the same commands as the book switcher's)
 //! - View: Overview ⌘1, Net Worth ⌘2, Expenses ⌘3, Projections ⌘4, Toggle Sidebar ⌃⌘S
 //!
 //! On a Mac the menu takes a command's key before the window does. Everywhere else (and in
@@ -21,7 +22,8 @@ use rune::{AboutPanel, KeyEvent, MenuItem, Tx};
 
 use crate::app::{App, Route};
 
-/// One menu command and its shortcut: ⌘ plus `key` (and ⇧ when `shift`, ⌃ when `ctrl`).
+/// One menu command and its shortcut: ⌘ plus `key` (and ⇧ when `shift`, ⌃ when `ctrl`);
+/// [`NO_KEY`] for none.
 pub struct Command {
     pub id: &'static str,
     pub title: &'static str,
@@ -33,6 +35,9 @@ pub struct Command {
     pub run: fn(&mut App, &mut Tx),
 }
 
+/// A command without a shortcut.
+pub const NO_KEY: char = '\0';
+
 const fn cmd(id: &'static str, title: &'static str, menu: Option<&'static str>, key: char, run: fn(&mut App, &mut Tx)) -> Command {
     Command { id, title, menu, key, shift: false, ctrl: false, run }
 }
@@ -43,6 +48,9 @@ pub const COMMANDS: &[Command] = &[
     cmd("add-bill", "Add Bill…", Some("File"), 'n', add_bill),
     Command { shift: true, ..cmd("add-account", "Add Account…", Some("File"), 'n', add_account) },
     cmd("update-balances", "Update Balances…", Some("File"), 'u', update_balances),
+    cmd("new-book", "New Book…", Some("File"), NO_KEY, |s, _| s.open_new_book()),
+    cmd("import-book", "Import a Money File…", Some("File"), NO_KEY, |s, tx| s.open_import(tx)),
+    cmd("manage-books", "Manage Books…", Some("File"), NO_KEY, |s, _| go(s, Route::Settings)),
     cmd("go-overview", "Overview", Some("View"), '1', |s, _| go(s, Route::Overview)),
     cmd("go-networth", "Net Worth", Some("View"), '2', |s, _| go(s, Route::NetWorth)),
     cmd("go-expenses", "Expenses", Some("View"), '3', |s, _| go(s, Route::Expenses)),
@@ -51,8 +59,11 @@ pub const COMMANDS: &[Command] = &[
 ];
 
 impl Command {
-    /// The shortcut as Rune parses it (`cmd+shift+n`).
+    /// The shortcut as Rune parses it (`cmd+shift+n`); empty for none.
     pub fn shortcut(&self) -> String {
+        if self.key == NO_KEY {
+            return String::new();
+        }
         let mut s = String::from("cmd+");
         if self.ctrl {
             s.push_str("ctrl+");
@@ -72,12 +83,19 @@ impl Command {
         // Off macOS `cmd` is Ctrl, so Ctrl can't be told apart there: those commands are Mac-only
         // chords (the sidebar also has ⇧⌘B everywhere).
         let ctrl_ok = if cfg!(target_os = "macos") { ev.mods.ctrl == self.ctrl } else { !self.ctrl };
-        ev.is_command(self.key) && ev.mods.shift == self.shift && !ev.mods.alt && ctrl_ok
+        self.key != NO_KEY && ev.is_command(self.key) && ev.mods.shift == self.shift && !ev.mods.alt && ctrl_ok
     }
 }
 
-/// Whether a dialog is open on any screen (commands wait until it's closed).
+/// Whether a dialog is open on any screen (commands wait until it's closed), a book operation
+/// is under way, or there's no book yet (the first-launch screen).
 pub fn dialog_open(s: &App) -> bool {
+    {
+        let b = &s.books;
+        if s.book.is_none() || b.new_book.is_some() || b.rename.is_some() || b.delete.is_some() || b.busy.is_some() {
+            return true;
+        }
+    }
     {
         let n = &s.networth;
         if n.add.is_some() || n.edit.is_some() || n.update.is_some() || n.delete_account.is_some() || n.delete_snapshot.is_some() {
@@ -166,7 +184,9 @@ pub fn items() -> Vec<MenuItem<App>> {
         if let Some(menu) = c.menu {
             item = item.menu(menu);
         }
-        if let Ok(shortcut) = c.shortcut().parse() {
+        if c.key != NO_KEY
+            && let Ok(shortcut) = c.shortcut().parse()
+        {
             item = item.key_equivalent(shortcut);
         }
         items.push(item);

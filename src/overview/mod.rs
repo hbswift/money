@@ -26,7 +26,7 @@ use rune_kit::Kit;
 pub use scenes::SCENES;
 
 use crate::app::{App, Route};
-use crate::ui::{PageHeader, page};
+use crate::ui::{Screen, TopBar, buttons, icons, page};
 
 /// Overview's transient view state.
 #[derive(Default)]
@@ -35,19 +35,24 @@ pub struct Ui {
     pub hover: Option<usize>,
 }
 
-pub fn view(s: &App, _cx: &mut Cx<App>, k: &Kit, _layer: &mut Vec<El>) -> El {
+pub fn view(s: &App, _cx: &mut Cx<App>, k: &Kit, _layer: &mut Vec<El>) -> Screen {
     let d = &s.data;
+    let add_bill = buttons::secondary("Add bill").icon(&icons::PLUS).on_press(crate::menu::add_bill).build(k).key("overview/add-bill");
+    let bar = TopBar::new("Overview").subtitle(s.today.short()).action(add_bill);
     if d.accounts.is_empty() && d.bills.is_empty() {
-        return welcome::view(s, k);
+        let add = buttons::primary("Add account").icon(&icons::PLUS).on_press(crate::menu::add_account).build(k).key("overview/add-account");
+        return bar.action(add).over(welcome::view(s, k));
     }
-    let header = PageHeader::new("Overview").subtitle(s.today.short()).build(k);
+    let update = buttons::primary("Update balances").on_press(crate::menu::update_balances).build(k).key("overview/update-balances");
+    let bar = bar.action(update);
     let mut blocks = Vec::new();
+    blocks.extend(crate::books::note::view(s, k));
     if let Some(reminder) = net_worth::stale_reminder(s, k) {
         blocks.push(reminder);
     }
     blocks.push(net_worth::block(s, k));
     blocks.push(tiles::row_of_tiles(s, k));
-    page(k, "overview", header, blocks)
+    bar.over(page(k, "overview", blocks))
 }
 
 /// Makes `card` a button that opens `route`: pointer, Space and Return, with the kit's focus

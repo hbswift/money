@@ -1,10 +1,12 @@
-//! `App`: the one state struct. Holds the document, the route, each feature's UI state, and the
-//! save plumbing. Views read `&App`; handlers mutate `&mut App`.
+//! `App`: the one state struct. Holds the open book's document, the route, each feature's UI
+//! state, and the save plumbing. Views read `&App`; handlers mutate `&mut App`.
 //!
 //! **Saved data changes only through [`App::edit`]**, which marks the document dirty; the next
-//! `poll` (start of every frame and right after handlers) hands a copy to the background
-//! [`Store`], which coalesces and writes it. Feature-specific mutations are `impl App` blocks in
-//! the feature's own `actions.rs` that call `self.edit(..)`.
+//! `poll` (start of every frame and right after handlers) hands a copy, with the path of the
+//! book it belongs to, to the background [`Store`], which coalesces and writes it. Book
+//! operations (switch, create, rename, delete) go to the same thread, in order
+//! (`crate::books`). Feature-specific mutations are `impl App` blocks in the feature's own
+//! `actions.rs` that call `self.edit(..)`.
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -12,8 +14,10 @@ use std::time::Duration;
 use rune::Tx;
 use rune_kit::shell::PaneState;
 
+use crate::books::migrate::Startup;
+use crate::books::trash::Trash;
 use crate::model::{Data, Date, demo};
-use crate::store::{Loaded, Store};
+use crate::store::Store;
 
 /// A named headless state for `--scene`: `(name, fn(&mut App))`. Each feature lists its own
 /// in `SCENES`; `main.rs` collects them.
@@ -32,18 +36,21 @@ pub enum Route {
     Widgets,
 }
 
+/// The book a scene or test opens on.
+pub const SCENE_BOOK: &str = "Home";
+
 pub struct App {
-    /// The document. Read freely; change only through [`App::edit`].
+    /// The open book's document. Read freely; change only through [`App::edit`].
     pub data: Data,
+    /// The open book's name; `None` when there is no book (the first-launch screen).
+    pub book: Option<String>,
     /// Today's date, fixed when the app starts (the demo's date in scenes). Use this, never
     /// `Date::today()`, so scenes and tests are deterministic.
     pub today: Date,
     pub route: Route,
-    /// A problem the user must see (the data file couldn't be read, a save failed). The shell
-    /// shows it above every screen.
+    /// A problem the user must see (a book couldn't be read, a save failed). The shell shows it
+    /// above every screen.
     pub notice: Option<String>,
-    /// Where the document is saved; `None` in scenes, tests, or when saving is off.
-    pub data_path: Option<PathBuf>,
     /// The shell's sidebar width and open state.
     pub sidebar: PaneState,
     /// The window's last place on the desktop (`App::on_placement`), remembered on quit.
@@ -54,6 +61,7 @@ pub struct App {
 
     // Each feature's transient view state (open dialogs, drafts, selections, hover). The type
     // lives in the feature's module and is the feature's to extend.
+    pub books: crate::books::Ui,
     pub overview: crate::overview::Ui,
     pub networth: crate::networth::Ui,
     pub expenses: crate::expenses::Ui,
@@ -61,25 +69,29 @@ pub struct App {
     pub settings: crate::settings::Ui,
     pub gallery: crate::ui::gallery::Ui,
 
-    store: Option<Store>,
+    pub(crate) store: Option<Store>,
+    waker: Option<rune::Waker>,
     dirty: bool,
     /// The store's error as last shown, so a poll only redraws when it changes.
     save_error: Option<String>,
 }
 
 impl App {
-    /// The app over `data`, saving through `store` (none: never saves).
+    /// The app over the book [`SCENE_BOOK`] holding `data`, saving through `store` (none:
+    /// never saves; with one, to `<store root>/Books/Home.json`).
     pub fn new(data: Data, store: Option<Store>, today: Date) -> App {
         let settings = crate::settings::Ui::new(&data);
+        let books = crate::books::Ui { root: store.as_ref().map(|s| s.root().to_path_buf()), ..Default::default() };
         App {
             data,
+            book: Some(SCENE_BOOK.to_owned()),
             today,
             route: crate::shell::first_route(),
             notice: None,
-            data_path: store.as_ref().map(Store::path),
             sidebar: PaneState::new(220.0).range(180.0, 320.0),
             placement: None,
             remember_view: false,
+            books,
             overview: Default::default(),
             networth: Default::default(),
             expenses: Default::default(),
@@ -87,26 +99,39 @@ impl App {
             settings,
             gallery: Default::default(),
             store,
+            waker: None,
             dirty: false,
             save_error: None,
         }
     }
 
-    /// The real app: what `store::load` found, saving to `dir` unless loading said not to.
-    pub fn from_loaded(loaded: Loaded, dir: Option<PathBuf>) -> App {
-        let store = dir.filter(|_| loaded.writable).map(Store::open);
-        let mut app = App::new(loaded.data, store, Date::today());
-        app.notice = loaded.notice;
-        if app.store.is_none() && app.notice.is_none() {
-            app.notice = Some("Money couldn't find a folder to save in, so changes won't be kept.".into());
+    /// The real app: what `books::migrate::startup` found in the data folder `root` (`None`:
+    /// no folder could be found, so nothing is saved).
+    pub fn start(startup: Startup, root: Option<PathBuf>, trash: Trash, today: Date) -> App {
+        let store = root.map(|r| Store::open(r, trash));
+        let mut app = App::new(Data::new_file(), store, today);
+        app.books.list = startup.books;
+        app.books.note = startup.migrated;
+        match startup.open {
+            Some((name, data)) => app.open_book(name, data),
+            None => app.book = None,
         }
+        let mut notices = startup.notices;
+        if app.store.is_none() {
+            notices.push("Money couldn't find a folder to save in, so changes won't be kept.".into());
+            if app.book.is_none() {
+                app.book = Some(SCENE_BOOK.to_owned());
+            }
+        }
+        app.notice = (!notices.is_empty()).then(|| notices.join(" "));
         app
     }
 
-    /// A scene or test: `data` on the demo's date, never saved.
+    /// A scene or test: `data` as the book [`SCENE_BOOK`] on the demo's date, never saved.
     pub fn scene(data: Data, route: Route) -> App {
         let mut app = App::new(data, None, demo::today());
         app.route = route;
+        app.books.list = crate::books::scenes::listed(&app);
         app
     }
 
@@ -124,7 +149,7 @@ impl App {
 
     /// Whether this app writes to a data file (false in scenes and most tests).
     pub fn saves(&self) -> bool {
-        self.store.is_some()
+        self.store.is_some() && self.book.is_some()
     }
 
     /// Whether there are edits the store hasn't been handed yet.
@@ -132,29 +157,59 @@ impl App {
         self.dirty
     }
 
+    /// Forgets unsaved edits (a book just opened, or one gone to the Trash).
+    pub(crate) fn mark_clean(&mut self) {
+        self.dirty = false;
+    }
+
     pub fn navigate(&mut self, route: Route) {
         self.route = route;
+        if route == Route::Settings {
+            self.refresh_books();
+        }
     }
 
-    /// Gives the store's saver a way to wake the UI when a save fails or recovers.
+    /// Gives the store's thread a way to wake the UI when a reply arrives or a save fails.
     pub fn set_waker(&mut self, waker: rune::Waker) {
         if let Some(store) = &self.store {
-            store.set_waker(waker);
+            store.set_waker(waker.clone());
+        }
+        self.waker = Some(waker);
+    }
+
+    /// The UI's waker, for other threads' answers.
+    pub fn waker(&self) -> Option<rune::Waker> {
+        self.waker.clone()
+    }
+
+    /// Hands unsaved edits, with the open book's path, to the store.
+    pub(crate) fn send_save(&mut self) {
+        if !self.dirty {
+            return;
+        }
+        if let (Some(store), Some(path)) = (&self.store, self.book_path()) {
+            self.dirty = false;
+            store.save(path, self.data.clone());
+        } else if self.store.is_none() {
+            self.dirty = false;
         }
     }
 
-    /// `AppSpec::poll`: hands unsaved edits to the store and picks up save errors. Returns
-    /// whether anything on screen changed.
+    /// `AppSpec::poll`: hands unsaved edits to the store, acts on its replies and picks up save
+    /// errors. Returns whether anything on screen changed.
     pub fn poll(&mut self) -> bool {
-        if self.dirty {
-            self.dirty = false;
-            if let Some(store) = &self.store {
-                store.save(self.data.clone());
-            }
+        self.send_save();
+        let mut changed = crate::books::chooser::poll(self);
+        let replies = self.store.as_ref().map(Store::take_replies).unwrap_or_default();
+        for reply in replies {
+            changed = true;
+            self.handle_reply(reply);
         }
+        // A switch may have left the new book's edits (none) or a reply's edits to hand over.
+        self.send_save();
         let error = self.store.as_ref().and_then(Store::error);
         if error == self.save_error {
-            return false;
+            return changed;
         }
         self.save_error = error.clone();
         match error {

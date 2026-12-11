@@ -152,7 +152,7 @@ fn tab_visits_the_blocks_in_reading_order() {
             seen.push(k);
         }
     }
-    let order = ["overview/stale-update", "overview/net-worth", "overview/spending", "overview/utilities", "overview/outlook"];
+    let order = ["overview/add-bill", "overview/update-balances", "overview/stale-update", "overview/net-worth", "overview/spending", "overview/utilities", "overview/outlook"];
     assert_eq!(seen, order, "focus order");
 }
 
@@ -161,7 +161,7 @@ fn a_new_file_gets_the_welcome_and_the_first_step() {
     let mut rt = open(Data::new_file());
     let tree = rt.accessibility_json();
     assert!(has(&tree, "overview/welcome"));
-    for words in ["Welcome to Money", "Net worth", "Expenses", "Projections", "First, add your accounts"] {
+    for words in ["Home is a new, empty book", "Add accounts", "Record balances", "Log bills", "First, add Home's accounts", "Home.json"] {
         assert!(shows_text(&tree, words), "{words}");
     }
     assert!(!has(&tree, "overview/net-worth") && !has(&tree, "overview/spending"), "no zeros");

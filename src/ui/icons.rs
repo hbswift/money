@@ -62,3 +62,33 @@ pub static WARNING: Icon = Icon {
     view: 16.0,
     body: r#"<path d="M8 2.5L14 13H2Z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" fill="none"/><path d="M8 6.5V9.2" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><circle cx="8" cy="11" r="0.8" fill="currentColor"/>"#,
 };
+
+/// Line glyph helper: the mock's 1.4-point strokes, round caps and joins.
+macro_rules! line_icon {
+    ($id:ident, $name:literal, $body:literal) => {
+        pub static $id: Icon = Icon {
+            name: $name,
+            view: 16.0,
+            body: concat!(
+                r#"<g fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">"#,
+                $body,
+                "</g>"
+            ),
+        };
+    };
+}
+
+line_icon!(BOOK, "money-book", r#"<path d="M3.5 2.5h7.5a1.5 1.5 0 0 1 1.5 1.5v9.5H5a1.5 1.5 0 0 1-1.5-1.5zM3.5 12a1.5 1.5 0 0 1 1.5-1.5h7.5M6.5 5.5h3.5"/>"#);
+line_icon!(UP_DOWN, "money-updown", r#"<path d="m5 6.2 3-3 3 3M5 9.8l3 3 3-3"/>"#);
+line_icon!(CHECK, "money-check", r#"<path d="m3.5 8.5 3 3 6-7"/>"#);
+line_icon!(FOLDER, "money-folder", r#"<path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h2.6l1.4 1.6h5A1.5 1.5 0 0 1 14 6.1v5.4a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z"/>"#);
+line_icon!(FILE, "money-file", r#"<path d="M4 2h5l3 3v9H4zM9 2v3h3"/>"#);
+line_icon!(TRASH, "money-trash", r#"<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5M6.8 7v3.5M9.2 7v3.5"/>"#);
+line_icon!(IMPORT, "money-import", r#"<path d="M8 2.5v7M5 7l3 3 3-3M2.5 10.5v2a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-2"/>"#);
+line_icon!(X_CIRCLE, "money-xc", r#"<circle cx="8" cy="8" r="6"/><path d="m5.8 5.8 4.4 4.4M10.2 5.8l-4.4 4.4"/>"#);
+line_icon!(OK_CIRCLE, "money-okc", r#"<circle cx="8" cy="8" r="6"/><path d="m5.3 8.3 1.9 1.9 3.6-4.2"/>"#);
+line_icon!(CHEVRON_RIGHT, "money-right", r#"<path d="m6 3.5 4.5 4.5L6 12.5"/>"#);
+line_icon!(CHEVRON_DOWN, "money-chev", r#"<path d="m4.5 6.5 3.5 3.5 3.5-3.5"/>"#);
+line_icon!(MINUS, "money-minus", r#"<path d="M3.5 8h9"/>"#);
+line_icon!(SIDEBAR, "money-sidebar", r#"<rect x="2" y="3" width="12" height="10" rx="2"/><path d="M6 3v10"/>"#);
+line_icon!(DOTS, "money-dots", r#"<circle cx="3.5" cy="8" r=".9"/><circle cx="8" cy="8" r=".9"/><circle cx="12.5" cy="8" r=".9"/>"#);

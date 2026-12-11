@@ -6,7 +6,7 @@ use rune_kit::{Button, ButtonVariant, Kit};
 
 use super::{
     AmountDraft, AmountField, ConfirmDialog, DateDraft, DateInput, DeltaBadge, EmptyState, LabeledInput, MoneyBarChart,
-    MoneyLineChart, MoneyText, PageHeader, StatCard, TextDraft, icons, page, section, theme,
+    MoneyLineChart, MoneyText, Screen, StatCard, TopBar, TextDraft, icons, page, section, theme,
 };
 use crate::app::{App, Route, Scene};
 use crate::model::{Money, demo};
@@ -42,14 +42,13 @@ fn units(n: i64) -> Money {
     Money::from_units(n)
 }
 
-pub fn view(s: &App, _cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> El {
+pub fn view(s: &App, _cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     let sym = s.symbol();
     let g = &s.gallery;
-    let header = PageHeader::new("Widgets")
+    let header = TopBar::new("Widgets")
         .subtitle("Shared components in src/ui")
         .action(Button::new("Secondary").build(k))
-        .action(Button::new("Primary").variant(ButtonVariant::Contrast).build(k))
-        .build(k);
+        .action(Button::new("Primary").variant(ButtonVariant::Contrast).build(k));
 
     let stats = row()
         .w_full()
@@ -159,10 +158,9 @@ pub fn view(s: &App, _cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> El {
     .build(k, layer);
 
     let headline = text("Figure").font(theme::FIGURE).color(k.c.text_base);
-    page(
+    header.over(page(
         k,
         "gallery",
-        header,
         [
             stats,
             section(k, "gallery/money", "Amounts", Some(headline), money),
@@ -170,5 +168,5 @@ pub fn view(s: &App, _cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> El {
             section(k, "gallery/charts", "Charts", None, charts),
             empty,
         ],
-    )
+    ))
 }

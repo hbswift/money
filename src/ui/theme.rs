@@ -60,12 +60,51 @@ pub const SECTION_TITLE: TextStyle = TextStyle::new(15.0, 600.0).lh(20.0);
 pub const FIGURE: TextStyle = TextStyle::new(26.0, 600.0).lh(32.0).features("'tnum' 1");
 
 /// Points between a page's edge and its content, and between its sections.
-pub const PAGE_PAD: f32 = 28.0;
-pub const SECTION_GAP: f32 = 24.0;
+pub const PAGE_PAD: f32 = 24.0;
+pub const SECTION_GAP: f32 = 14.0;
 /// The widest a page's content gets, so lines of figures stay readable on big windows.
-pub const PAGE_MAX_W: f32 = 1040.0;
+pub const PAGE_MAX_W: f32 = 1440.0;
 
 /// The fill of cards and sections: white on the light page, a step up from the dark one.
 pub fn card_fill(k: &Kit) -> Color {
     if k.dark { k.c.layer_01 } else { k.c.white }
 }
+
+/// A book's colour on this theme: re-stepped for the dark surface rather than inverted. Never
+/// used for good or bad news.
+pub fn book_ink(k: &Kit, c: crate::model::BookColor) -> Color {
+    use crate::model::BookColor as B;
+    let hex = match (c, k.dark) {
+        (B::Blue, false) => "#2A62A8",
+        (B::Amber, false) => "#B06A00",
+        (B::Violet, false) => "#7450BE",
+        (B::Teal, false) => "#0E7F86",
+        (B::Rose, false) => "#B8437A",
+        (B::Slate, false) => "#56627A",
+        (B::Blue, true) => "#5B98E8",
+        (B::Amber, true) => "#C98A22",
+        (B::Violet, true) => "#9D80EA",
+        (B::Teal, true) => "#35ABB2",
+        (B::Rose, true) => "#E0709F",
+        (B::Slate, true) => "#8F9BB3",
+    };
+    rune::color::hex(hex).unwrap_or(k.c.text_accent)
+}
+
+/// What sits on a book-coloured tile (the book glyph): white on light, near-black on dark.
+pub fn on_book(k: &Kit) -> Color {
+    if k.dark { rune::color::hex("#12141A").unwrap_or(k.c.black) } else { k.c.white }
+}
+
+/// The toolbar's title (15 / 18 semibold).
+pub const TOOLBAR_TITLE: TextStyle = TextStyle::new(15.0, 650.0).lh(18.0);
+/// The toolbar's subtitle (11.5 / 14).
+pub const TOOLBAR_SUBTITLE: TextStyle = TextStyle::new(11.5, 400.0).lh(14.0);
+/// A headline figure on a screen (40 / 46 bold, tabular).
+pub const HEADLINE: TextStyle = TextStyle::new(40.0, 700.0).lh(46.0).features("'tnum' 1");
+/// A tile's figure (26 / 30 bold, tabular).
+pub const TILE_FIGURE: TextStyle = TextStyle::new(26.0, 700.0).lh(30.0).features("'tnum' 1");
+/// A card's small heading (13 / 16 semibold).
+pub const CARD_LABEL: TextStyle = TextStyle::new(13.0, 600.0).lh(16.0);
+pub const SWITCHER_NAME: TextStyle = TextStyle::new(14.0, 650.0).lh(18.0);
+pub const WELCOME_TITLE: TextStyle = TextStyle::new(26.0, 700.0).lh(32.0);

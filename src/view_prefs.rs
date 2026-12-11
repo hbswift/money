@@ -29,6 +29,10 @@ pub struct ViewPrefs {
     pub horizon: Option<u32>,
     pub scenario: Option<u64>,
     pub window: Option<SavedWindow>,
+    /// The book open when the app quit.
+    pub book: Option<String>,
+    /// The migration note not yet dismissed: the book the old file became.
+    pub note: Option<String>,
 }
 
 /// [`WindowPlacement`]'s fields that reopen a window where it was (it isn't serde).
@@ -95,6 +99,8 @@ impl ViewPrefs {
             sidebar_open: Some(app.sidebar.is_open()),
             sidebar_width: Some(app.sidebar.width()),
             window: app.placement.as_ref().map(SavedWindow::from_placement),
+            book: app.book.clone(),
+            note: app.books.note.clone(),
             ..ViewPrefs::default()
         };
         {
@@ -107,6 +113,10 @@ impl ViewPrefs {
     /// Puts the remembered view back on a freshly loaded `app`, skipping anything that no longer
     /// makes sense (a screen not in this build, a deleted scenario).
     pub fn apply(&self, app: &mut App) {
+        // The note shows only over the book it's about (renamed since? then it was seen).
+        if app.books.note.is_none() {
+            app.books.note = self.note.clone().filter(|n| app.books.list.iter().any(|b| &b.name == n));
+        }
         if let Some(route) = self.route.as_deref().and_then(route_named) {
             app.route = route;
         }

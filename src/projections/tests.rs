@@ -6,7 +6,6 @@ use super::Field;
 use super::chart::{chart_plan, point_label};
 use crate::app::{App, Route};
 use crate::model::{AccountCategory, AccountId, Data, Money, ScenarioId, demo};
-use crate::store::{self, Store};
 use crate::testutil::{TempDir, frames, has_state, node, press, runtime, shows_text, type_text};
 
 fn open(app: App) -> Runtime<App> {
@@ -53,7 +52,7 @@ fn clear_field(rt: &mut Runtime<App>, key: &str) {
 #[test]
 fn editing_a_rate_moves_the_projection_and_saves() {
     let dir = TempDir::new("projections-edit");
-    let mut app = App::new(demo::data(), Some(Store::open(dir.0.clone())), demo::today());
+    let mut app = App::new(demo::data(), Some(crate::testutil::store(&dir.0)), demo::today());
     app.route = Route::Projections;
     let mut rt = open(app);
     let brokerage = account(&rt.state, "Brokerage");
@@ -97,7 +96,7 @@ fn editing_a_rate_moves_the_projection_and_saves() {
     assert!(cell.is_none_or(|c| c.error.is_none() && c.edit.text == "1,250"), "tidied: {cell:?}");
 
     rt.state.flush();
-    let saved = store::load(&dir.0).data;
+    let saved = crate::testutil::saved(&dir.0, "Home");
     let a = saved.scenario(scenario).and_then(|s| s.assumptions.iter().find(|a| a.account == brokerage).copied());
     assert_eq!(a.map(|a| (a.annual_rate_bp, a.monthly)), Some((975, Money::from_cents(125_000))));
     assert!(rt.duplicate_keys().is_empty(), "{:?}", rt.duplicate_keys());

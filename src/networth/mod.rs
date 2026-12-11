@@ -35,7 +35,7 @@ pub use update::UpdateBalances;
 
 use crate::app::App;
 use crate::model::{AccountId, SnapshotId};
-use crate::ui::{EmptyState, PageHeader, buttons, icons, page};
+use crate::ui::{EmptyState, Screen, TopBar, buttons, icons, page};
 
 /// The views under the headline figures.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -110,7 +110,7 @@ impl Default for Ui {
     }
 }
 
-pub fn view(s: &App, _cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> El {
+pub fn view(s: &App, _cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     let d = &s.data;
     add_account::dialog(s, k, layer);
     edit_account::dialogs(s, k, layer);
@@ -126,25 +126,25 @@ pub fn view(s: &App, _cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> El {
         .icon(&icons::NET_WORTH)
         .action("networth/empty-add", "Add account", |s: &mut App, _: &mut Tx| s.open_add_account())
         .build(k);
-        return page(k, "networth", header, [empty]);
+        return header.over(page(k, "networth", [empty]));
     }
     if d.snapshots.is_empty() {
-        return page(k, "networth", header, [summary::first_snapshot(k), accounts::view(s, k)]);
+        return header.over(page(k, "networth", [summary::first_snapshot(k), accounts::view(s, k)]));
     }
     let body = match s.networth.tab {
         Tab::Accounts => accounts::view(s, k),
         Tab::Compare => compare::view(s, k, layer),
         Tab::History => history::view(s, k),
     };
-    page(k, "networth", header, [summary::totals(s, k), tabs(s, k), body])
+    header.over(page(k, "networth", [summary::totals(s, k), tabs(s, k), body]))
 }
 
-fn header(s: &App, k: &Kit) -> El {
+fn header(s: &App, k: &Kit) -> TopBar {
     let d = &s.data;
     let subtitle = match d.latest_snapshot() {
         Some(snap) => {
             let n = d.snapshots.len();
-            format!("As of {} · {n} snapshot{}", snap.date.short(), if n == 1 { "" } else { "s" })
+            format!("as of {} · {n} snapshot{}", snap.date.short(), if n == 1 { "" } else { "s" })
         }
         None => "No balances recorded yet".to_owned(),
     };
@@ -153,7 +153,7 @@ fn header(s: &App, k: &Kit) -> El {
         .on_press(|s: &mut App, _: &mut Tx| s.open_add_account())
         .build(k)
         .key("networth/add-account");
-    let mut h = PageHeader::new("Net worth").subtitle(subtitle).action(add);
+    let mut h = TopBar::new("Net worth").subtitle(subtitle).action(add);
     if d.active_accounts().next().is_some() {
         let update = buttons::primary("Update balances")
             .on_press(|s: &mut App, _: &mut Tx| s.open_update_balances(None))
@@ -161,7 +161,7 @@ fn header(s: &App, k: &Kit) -> El {
             .key("networth/update-balances");
         h = h.action(update);
     }
-    h.build(k)
+    h
 }
 
 fn tabs(s: &App, k: &Kit) -> El {

@@ -5,6 +5,7 @@
 //! `expenses.rs`, `projection.rs`) as pure functions with unit tests; views only format.
 
 pub mod accounts;
+pub mod book;
 mod date;
 pub mod demo;
 pub mod expenses;
@@ -18,6 +19,7 @@ use serde::{Deserialize, Serialize};
 // The model's API for every screen; some items await the screens that use them.
 #[allow(unused_imports)]
 pub use accounts::{Account, AccountCategory, AccountKind, Balance, Snapshot, Totals};
+pub use book::{BookColor, BookSummary};
 #[allow(unused_imports)]
 pub use date::{Date, month_short};
 pub use expenses::{Bill, ExpenseCategory};
@@ -49,17 +51,21 @@ pub struct Data {
     pub next_id: u64,
 }
 
-/// User preferences that are part of the document.
+/// User preferences that are part of the document (one book's).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     /// Shown before amounts: `$`, `€`, `£`, `kr`.
     pub currency_symbol: String,
+    /// The book's colour: says whose money this is, never good or bad. Added with books; a file
+    /// without it (or with a colour a later version added) is blue.
+    #[serde(deserialize_with = "book::lenient_color")]
+    pub color: BookColor,
 }
 
 impl Default for Settings {
     fn default() -> Settings {
-        Settings { currency_symbol: "$".into() }
+        Settings { currency_symbol: "$".into(), color: BookColor::default() }
     }
 }
 

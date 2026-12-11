@@ -1,0 +1,113 @@
+//! Books: completely separate sets of finances ("Home", "Nora", "Theo"), one file each.
+//!
+//! - `<data folder>/Books/<Name>.json` is a book; the folder is the list (no index file). The
+//!   book's name is its file's name; its colour and currency symbol are inside it.
+//! - Which book was open last is a view choice (`view_prefs`), not data.
+//! - Every file operation runs on the store's thread (`crate::store`): the UI sends a [`Job`]
+//!   and handles the [`Reply`] in `poll` ([`App::handle_reply`]). While one is under way
+//!   ([`Ui::busy`]) its dialog stays open with its button off, so nothing can be typed into a
+//!   book that is being renamed, deleted or switched away from.
+//! - `main` migrates the old single `money.json` and opens the first book before the event loop
+//!   (`migrate.rs`).
+//!
+//! [`Job`]: crate::store::Job
+//! [`Reply`]: crate::store::Reply
+
+pub mod actions;
+pub mod chooser;
+pub mod first_launch;
+pub mod folder;
+pub mod forms;
+pub mod manage;
+pub mod migrate;
+pub mod new_book;
+pub mod note;
+pub mod scenes;
+pub mod switcher;
+pub mod trash;
+
+#[cfg(test)]
+mod tests;
+#[cfg(test)]
+mod flow_tests;
+
+use std::path::PathBuf;
+
+pub use folder::BookFile;
+pub use forms::{NewBook, RenameBook};
+
+use crate::model::BookColor;
+use crate::ui::TextDraft;
+
+/// An operation sent to the store and not yet answered.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Busy {
+    /// Opening this book (switching to it, or after a delete).
+    Opening(String),
+    /// Making (or importing) this book.
+    Creating(String),
+    Renaming { from: String, to: String },
+    Trashing(String),
+    /// Reading a file offered for import.
+    Inspecting,
+    Exporting,
+}
+
+/// The books' transient view state.
+#[derive(Default)]
+pub struct Ui {
+    /// The data folder (the Books folder's parent). `None` in scenes and in tests without a
+    /// store; scenes set [`Ui::shown_folder`] to show a plausible path.
+    pub root: Option<PathBuf>,
+    /// A folder to show in Settings when there is no real one (scenes).
+    pub shown_folder: Option<PathBuf>,
+    /// The books in the folder, as last listed (the open book's own figures come from memory).
+    pub list: Vec<BookFile>,
+    pub switcher_open: bool,
+    pub new_book: Option<NewBook>,
+    pub rename: Option<RenameBook>,
+    /// The book whose delete is being confirmed.
+    pub delete: Option<String>,
+    pub busy: Option<Busy>,
+    /// The one-time note after the old file became a book: the book's name.
+    pub note: Option<String>,
+    /// The book made empty this session: its Overview says where its file is.
+    pub created: Option<String>,
+    /// The first-launch screen's form.
+    pub first: FirstLaunch,
+    /// The result of the last export, shown in Settings.
+    pub exported: Option<Result<String, String>>,
+    /// A file chooser shown without Rune's native dialogs, waiting for its answer.
+    pub chooser: Option<chooser::Waiting>,
+}
+
+/// The first-launch form: a name (Home suggested) and a colour.
+pub struct FirstLaunch {
+    pub name: TextDraft,
+    pub color: BookColor,
+}
+
+impl Default for FirstLaunch {
+    fn default() -> FirstLaunch {
+        FirstLaunch { name: TextDraft::new("Home"), color: BookColor::Blue }
+    }
+}
+
+/// Mounts whichever book dialog is open (New book, Rename, Delete) in `layer`.
+pub fn dialogs(s: &crate::app::App, k: &rune_kit::Kit, layer: &mut Vec<rune::El>) {
+    new_book::dialog(s, k, layer);
+    manage::rename_dialog(s, k, layer);
+    manage::delete_dialog(s, k, layer);
+}
+
+impl Ui {
+    /// Every book's name, as listed.
+    pub fn names(&self) -> Vec<String> {
+        self.list.iter().map(|b| b.name.clone()).collect()
+    }
+
+    /// The folder the books live in, to show (real or a scene's).
+    pub fn folder(&self) -> Option<PathBuf> {
+        self.root.as_deref().map(folder::books_dir).or_else(|| self.shown_folder.clone())
+    }
+}

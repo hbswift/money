@@ -10,7 +10,7 @@
 //! | Picking a date | [`DateDraft`] in your `Ui` + [`DateInput`] |
 //! | A headline figure | [`StatCard`] (label, big number, optional [`DeltaBadge`]) |
 //! | A change with its percent | [`DeltaBadge`] |
-//! | The top of a screen | [`PageHeader`] inside [`page`] |
+//! | The top of a screen | [`TopBar`] (the window's toolbar) over [`page`] |
 //! | A titled block of content | [`section`] |
 //! | Nothing to show yet | [`EmptyState`] |
 //! | Add / edit forms | [`FormDialog`] (Enter submits, Esc cancels) |
@@ -23,6 +23,7 @@
 #![allow(dead_code)]
 
 mod amount;
+pub mod book;
 pub mod buttons;
 mod chart;
 mod date;
@@ -34,6 +35,7 @@ mod money;
 mod page;
 mod stat;
 pub mod theme;
+mod toolbar;
 
 pub use amount::{AmountDraft, AmountField, LabeledInput, TextDraft};
 // Shared API: some items await the screens that use them.
@@ -44,7 +46,8 @@ pub use dialog::{ConfirmDialog, FormDialog};
 pub use empty::EmptyState;
 #[allow(unused_imports)]
 pub use money::{MoneyText, percent};
-pub use page::{PageHeader, page, section, section_body_width};
+pub use page::{card, page, section, section_body_width};
+pub use toolbar::{Screen, TopBar};
 pub use stat::{DeltaBadge, StatCard};
 #[allow(unused_imports)]
 pub use theme::{gain, loss};

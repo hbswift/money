@@ -60,6 +60,7 @@ pub struct FormDialog<S> {
     cancel: Option<Handler<S>>,
     secondary: Option<(String, Handler<S>)>,
     width: f32,
+    enabled: bool,
 }
 
 impl<S: 'static> FormDialog<S> {
@@ -77,7 +78,15 @@ impl<S: 'static> FormDialog<S> {
             cancel: None,
             secondary: None,
             width: 420.0,
+            enabled: true,
         }
+    }
+
+    /// Whether the primary button can be pressed (default true): off while what it needs is
+    /// missing (a file to import) or while it's under way.
+    pub fn submit_enabled(mut self, on: bool) -> Self {
+        self.enabled = on;
+        self
     }
 
     pub fn open(mut self, open: bool) -> Self {
@@ -137,7 +146,7 @@ impl<S: 'static> FormDialog<S> {
 
     /// Mounts the dialog in `layer` when open (nothing otherwise).
     pub fn build(self, k: &Kit, layer: &mut Vec<El>) {
-        let submit = press(Button::new(self.submit_label).variant(ButtonVariant::Contrast), &self.submit).build(k);
+        let submit = press(Button::new(self.submit_label).variant(ButtonVariant::Contrast).disabled(!self.enabled), &self.submit).build(k);
         let cancel = press(Button::new(self.cancel_label).variant(ButtonVariant::Ghost), &self.cancel).build(k);
         let mut footer = row().gap(8.0).child(cancel.key(format!("{}/cancel", self.key)));
         if let Some((label, handler)) = self.secondary {
@@ -176,6 +185,10 @@ pub struct ConfirmDialog<S> {
     open: bool,
     confirm: Option<Handler<S>>,
     cancel: Option<Handler<S>>,
+    body: Option<El>,
+    cancel_default: bool,
+    enabled: bool,
+    width: f32,
 }
 
 impl<S: 'static> ConfirmDialog<S> {
@@ -188,7 +201,35 @@ impl<S: 'static> ConfirmDialog<S> {
             open: false,
             confirm: None,
             cancel: None,
+            body: None,
+            cancel_default: false,
+            enabled: true,
+            width: 400.0,
         }
+    }
+
+    /// Content under the message (what goes and what stays).
+    pub fn body(mut self, e: El) -> Self {
+        self.body = Some(e);
+        self
+    }
+
+    /// Makes Cancel the default button, so Return is safe (for what can't be undone in the
+    /// app).
+    pub fn cancel_is_default(mut self) -> Self {
+        self.cancel_default = true;
+        self
+    }
+
+    /// Whether the confirm button can be pressed (off while it's under way).
+    pub fn confirm_enabled(mut self, on: bool) -> Self {
+        self.enabled = on;
+        self
+    }
+
+    pub fn width(mut self, w: f32) -> Self {
+        self.width = w;
+        self
     }
 
     pub fn open(mut self, open: bool) -> Self {
@@ -208,19 +249,22 @@ impl<S: 'static> ConfirmDialog<S> {
     }
 
     pub fn build(self, k: &Kit, layer: &mut Vec<El>) {
-        let confirm = press(Button::new(self.confirm_label).variant(ButtonVariant::Danger), &self.confirm).build(k);
-        let cancel = press(Button::new("Cancel").variant(ButtonVariant::Ghost), &self.cancel).build(k);
+        let confirm = press(Button::new(self.confirm_label).variant(ButtonVariant::Danger).disabled(!self.enabled), &self.confirm).build(k);
+        let cancel_variant = if self.cancel_default { ButtonVariant::Neutral } else { ButtonVariant::Ghost };
+        let cancel = press(Button::new("Cancel").variant(cancel_variant), &self.cancel).build(k);
+        let (cancel, confirm) =
+            if self.cancel_default { (cancel.default_button(), confirm) } else { (cancel, confirm.default_button()) };
         let footer = row()
             .gap(8.0)
             .child(cancel.key(format!("{}/cancel", self.key)))
-            .child(confirm.default_button().key(format!("{}/confirm", self.key)));
-        let d = Dialog::new(self.key.clone(), self.title)
-            .description(self.message)
-            .open(self.open)
-            .width(400.0)
-            .fit()
-            .close_button(false)
-            .footer(footer);
+            .child(confirm.key(format!("{}/confirm", self.key)));
+        let mut d = Dialog::new(self.key.clone(), self.title).open(self.open).width(self.width).fit().close_button(false).footer(footer);
+        if !self.message.is_empty() {
+            d = d.description(self.message);
+        }
+        if let Some(body) = self.body {
+            d = d.body_padded(true).child(body);
+        }
         closes(d, &self.cancel).build(k, layer);
     }
 }

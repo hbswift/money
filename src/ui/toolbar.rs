@@ -1,0 +1,52 @@
+//! What a screen puts in the window's toolbar: its title, a line under it, scope controls (a
+//! year, a filter, a horizon) and its actions. The shell lays it out in the kit's `Toolbar`,
+//! with the sidebar toggle first and the book switcher when the sidebar is hidden.
+
+use rune::El;
+
+/// A screen: its toolbar and its scrolling body.
+pub struct Screen {
+    pub bar: TopBar,
+    pub body: El,
+}
+
+/// A screen's toolbar contents.
+///
+/// ```ignore
+/// TopBar::new("Net worth").subtitle("as of Nov 1, 2026").action(add).action(update)
+/// ```
+pub struct TopBar {
+    pub title: String,
+    /// After the book's name: "Home · {subtitle}".
+    pub subtitle: Option<String>,
+    /// Controls that choose what the screen shows, after the title.
+    pub scope: Vec<El>,
+    /// Buttons at the toolbar's end; the screen's main action last.
+    pub actions: Vec<El>,
+}
+
+impl TopBar {
+    pub fn new(title: impl Into<String>) -> TopBar {
+        TopBar { title: title.into(), subtitle: None, scope: Vec::new(), actions: Vec::new() }
+    }
+
+    pub fn subtitle(mut self, s: impl Into<String>) -> Self {
+        self.subtitle = Some(s.into());
+        self
+    }
+
+    pub fn scope(mut self, e: El) -> Self {
+        self.scope.push(e);
+        self
+    }
+
+    pub fn action(mut self, e: El) -> Self {
+        self.actions.push(e);
+        self
+    }
+
+    /// The screen with this toolbar over `body`.
+    pub fn over(self, body: El) -> Screen {
+        Screen { bar: self, body }
+    }
+}

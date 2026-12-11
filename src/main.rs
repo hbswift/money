@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 mod app;
+mod books;
 mod menu;
 mod model;
 mod settings;
@@ -37,6 +38,7 @@ fn scenes() -> Vec<Scene> {
     all.extend_from_slice(expenses::SCENES);
     all.extend_from_slice(projections::SCENES);
     all.extend_from_slice(settings::SCENES);
+    all.extend_from_slice(books::scenes::SCENES);
     all.extend_from_slice(ui::gallery::SCENES);
     all
 }
@@ -74,20 +76,25 @@ fn main() {
     rune::prewarm_gpu();
     let mut app = rune_app();
     if !rune::is_headless() {
-        // Read the document before the event loop starts, so the first frame shows it and no
-        // file I/O happens during frames.
-        let dir = store::data_dir();
-        let loaded = match &dir {
-            Some(d) => store::load(d),
-            None => store::Loaded { data: Data::new_file(), notice: None, writable: false },
+        // The view as it was left: window, screen, sidebar, the open book, projection settings.
+        let mut view = view_prefs::ViewPrefs::load();
+        // Move the old money.json into Books and open a book before the event loop starts, so
+        // the first frame shows it and no file I/O happens during frames.
+        let root = store::data_dir();
+        let startup = match &root {
+            Some(r) => books::migrate::startup(r, view.book.as_deref()),
+            None => books::migrate::Startup { books: Vec::new(), open: None, notices: Vec::new(), migrated: None },
         };
-        // The view as it was left: window, screen, sidebar, projection settings.
-        let view = view_prefs::ViewPrefs::load();
+        if let Some(name) = &startup.migrated {
+            // Remember the one-time note now, so it survives even if the app doesn't quit cleanly.
+            view.note = Some(name.clone());
+            view.save();
+        }
         if let Some(placement) = view.window.and_then(|w| w.placement()) {
             app = app.window_placement(placement);
         }
         app = app.init(move || {
-            let mut a = App::from_loaded(loaded, dir);
+            let mut a = App::start(startup, root, books::trash::Trash::System, model::Date::today());
             view.apply(&mut a);
             a.remember_view = true;
             a

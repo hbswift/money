@@ -103,3 +103,39 @@ pub fn has_state(node: &Value, state: &str) -> bool {
 pub fn focused_key(rt: &Runtime<App>) -> Option<String> {
     rt.elements().into_iter().find(|e| e.focused).and_then(|e| e.key)
 }
+
+/// Where a test's deleted books go: a folder beside its books, never the real Trash.
+pub fn trash_of(root: &std::path::Path) -> crate::books::trash::Trash {
+    crate::books::trash::Trash::Folder(root.join("Trash"))
+}
+
+/// A store over the test folder `root` (books in `root/Books`, deletions in `root/Trash`).
+pub fn store(root: &std::path::Path) -> crate::store::Store {
+    crate::store::Store::open(root.to_path_buf(), trash_of(root))
+}
+
+/// The book `name` as saved in `root`.
+pub fn saved(root: &std::path::Path, name: &str) -> crate::model::Data {
+    let path = crate::books::folder::book_path(root, name);
+    crate::books::folder::read(&path).unwrap_or_else(|e| panic!("{}: {e:?}", path.display()))
+}
+
+/// The app as `main` starts it over `root` (migrating, opening `last` or the first book).
+pub fn start(root: &std::path::Path, last: Option<&str>) -> App {
+    let startup = crate::books::migrate::startup(root, last);
+    App::start(startup, Some(root.to_path_buf()), trash_of(root), crate::model::demo::today())
+}
+
+/// Runs frames until the store has answered everything asked of it (at most 5 s).
+pub fn settle(rt: &mut Runtime<App>) {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        rt.frame(DT);
+        let busy = rt.state.store.as_ref().is_some_and(crate::store::Store::busy);
+        if !busy || std::time::Instant::now() > until {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    frames(rt, 2);
+}

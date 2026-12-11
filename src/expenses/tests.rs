@@ -7,7 +7,6 @@ use super::categories::CategoriesDialog;
 use crate::app::{App, Route};
 use crate::model::expenses::{Period, Scope};
 use crate::model::{BillId, CategoryId, Data, Date, Money, demo};
-use crate::store::{self, Store};
 use crate::testutil::{TempDir, frames, has_state, node, press, runtime, shows_text, type_text};
 
 fn focused_key(rt: &Runtime<App>) -> Option<String> {
@@ -53,7 +52,7 @@ fn newest(rt: &Runtime<App>, year: i32) -> BillId {
 #[test]
 fn two_bills_in_a_row_by_keyboard_alone() {
     let dir = TempDir::new("expenses-run");
-    let mut app = App::new(demo::data(), Some(Store::open(dir.0.clone())), demo::today());
+    let mut app = App::new(demo::data(), Some(crate::testutil::store(&dir.0)), demo::today());
     app.route = Route::Expenses;
     let before = app.data.bills.len();
     let mut rt = runtime(app);
@@ -114,8 +113,8 @@ fn two_bills_in_a_row_by_keyboard_alone() {
     let tree = rt.accessibility_json();
     assert!(node(&tree, &format!("bill-{}", added[1].id)).is_some(), "listed");
     rt.state.flush();
-    let loaded = store::load(&dir.0);
-    assert_eq!(loaded.data.bills.len(), before + 2);
+    let loaded = crate::testutil::saved(&dir.0, "Home");
+    assert_eq!(loaded.bills.len(), before + 2);
     assert!(rt.duplicate_keys().is_empty(), "{:?}", rt.duplicate_keys());
 }
 

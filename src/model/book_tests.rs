@@ -1,0 +1,82 @@
+use super::*;
+use crate::model::demo;
+
+fn taken(names: &[&str]) -> Vec<String> {
+    names.iter().map(|s| (*s).to_owned()).collect()
+}
+
+#[test]
+fn names_are_trimmed_and_checked() {
+    let books = taken(&["Home", "Nora"]);
+    assert_eq!(check_name("  Lena ", &books, None), Ok("Lena".into()));
+    assert_eq!(check_name("   ", &books, None), Err(NameError::Empty));
+    assert_eq!(check_name(&"x".repeat(41), &books, None), Err(NameError::TooLong));
+    assert!(check_name(&"x".repeat(40), &books, None).is_ok());
+    assert!(matches!(check_name("a/b", &books, None), Err(NameError::BadCharacter(c)) if c == "a slash"));
+    assert!(matches!(check_name("a:b", &books, None), Err(NameError::BadCharacter(c)) if c == "a colon"));
+    assert!(matches!(check_name("a\\b", &books, None), Err(NameError::BadCharacter(_))));
+    assert!(matches!(check_name("a\tb", &books, None), Err(NameError::BadCharacter(_))));
+    assert!(matches!(check_name(".hidden", &books, None), Err(NameError::BadCharacter(_))));
+    assert!(check_name("Nora's savings", &books, None).is_ok(), "apostrophes and spaces are fine");
+    assert!(check_name("Émile & Zoë", &books, None).is_ok());
+}
+
+#[test]
+fn taken_names_compare_without_case() {
+    let books = taken(&["Home", "Nora"]);
+    assert_eq!(check_name("home", &books, None), Err(NameError::Taken("Home".into())));
+    assert_eq!(check_name("NORA", &books, None), Err(NameError::Taken("Nora".into())));
+    // Renaming a book to itself, or only changing its case, is allowed.
+    assert_eq!(check_name("nora", &books, Some("Nora")), Ok("nora".into()));
+    assert_eq!(check_name("Home", &books, Some("Nora")), Err(NameError::Taken("Home".into())));
+    let messages = [NameError::Empty, NameError::TooLong, NameError::Taken("Home".into())].map(|e| e.to_string());
+    assert!(messages.iter().all(|m| m.ends_with('.')), "{messages:?}");
+}
+
+#[test]
+fn free_names_count_up() {
+    assert_eq!(free_name("Home", &taken(&[])), "Home");
+    assert_eq!(free_name("Home", &taken(&["Home"])), "Home 2");
+    assert_eq!(free_name("Home", &taken(&["home", "Home 2"])), "Home 3");
+    assert_eq!(free_name("  ", &taken(&[])), "Book");
+}
+
+#[test]
+fn names_are_suggested_from_files() {
+    assert_eq!(suggest_name("Parents-backup"), "Parents");
+    assert_eq!(suggest_name("budget_2025"), "budget");
+    assert_eq!(suggest_name("money"), "Imported");
+    assert_eq!(suggest_name("Nora copy"), "Nora");
+    assert_eq!(suggest_name("a:b/c"), "abc");
+    assert_eq!(suggest_name(&"y".repeat(60)).chars().count(), MAX_NAME);
+}
+
+#[test]
+fn colours_read_leniently_and_suggest_unused_ones() {
+    let d: Data = serde_json::from_str(r#"{"version":1,"settings":{"currency_symbol":"€","color":"violet"}}"#)
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(d.settings.color, BookColor::Violet);
+    let d: Data = serde_json::from_str(r#"{"version":1,"settings":{"color":"chartreuse"}}"#).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(d.settings.color, BookColor::Blue, "an unknown colour is the default, not an error");
+    let d: Data = serde_json::from_str(r#"{"version":1,"settings":{"color":7}}"#).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(d.settings.color, BookColor::Blue);
+    let d: Data = serde_json::from_str(r#"{"version":1,"settings":{"currency_symbol":"£"}}"#).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!((d.settings.color, d.symbol()), (BookColor::Blue, "£"), "files from before books");
+    let json = serde_json::to_string(&Data::new_file()).unwrap_or_default();
+    assert!(json.contains(r#""color":"blue""#), "{json}");
+
+    assert_eq!(BookColor::suggest(&[]), BookColor::Blue);
+    assert_eq!(BookColor::suggest(&[BookColor::Blue, BookColor::Violet]), BookColor::Amber);
+    assert_eq!(BookColor::suggest(&BookColor::ALL), BookColor::Blue);
+}
+
+#[test]
+fn summaries_count_what_a_book_holds() {
+    let s = BookSummary::of(&demo::data());
+    assert!(s.accounts > 0 && s.snapshots > 0 && s.bills > 0 && s.scenarios == 3);
+    assert_eq!(s.net_worth, demo::data().current_totals().net_worth);
+    assert!(!s.is_empty());
+    assert!(BookSummary::of(&Data::new_file()).is_empty());
+    let one = BookSummary { accounts: 1, snapshots: 2, bills: 1, scenarios: 0, ..Default::default() };
+    assert_eq!(one.counts(), "1 account, 2 snapshots, 1 bill, 0 scenarios");
+}

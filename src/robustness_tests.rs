@@ -5,8 +5,9 @@ use rune::{Key, Runtime};
 
 use crate::app::{App, Route};
 use crate::model::{Data, MAX_CENTS, demo};
-use crate::store::{self, Store};
-use crate::testutil::{TempDir, frames, press, runtime_with, shows_text, type_text};
+use crate::books::folder::{self, book_path, books_dir};
+use crate::store::Store;
+use crate::testutil::{TempDir, frames, press, runtime_with, saved, shows_text, start, trash_of, type_text};
 
 /// Builds every screen (and its busiest states) over `data`, in both themes, with strict keys.
 fn every_screen(data: &Data) {
@@ -60,10 +61,8 @@ fn extreme_documents_render_on_every_screen_without_panicking() {
 fn extreme_documents_survive_a_save_and_reload() {
     let dir = TempDir::new("extreme");
     let d = demo::extreme();
-    store::write(&dir.0, &d).unwrap_or_else(|e| panic!("{e}"));
-    let loaded = store::load(&dir.0);
-    assert!(loaded.notice.is_none(), "{:?}", loaded.notice);
-    assert_eq!(loaded.data, d);
+    folder::write(&book_path(&dir.0, "Home"), &d).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(saved(&dir.0, "Home"), d);
 }
 
 #[test]
@@ -109,13 +108,17 @@ fn duplicating_a_long_scenario_name_stays_within_the_limit() {
 #[test]
 fn a_file_from_a_newer_version_is_kept_aside_and_the_app_says_so() {
     let dir = TempDir::new("future");
-    std::fs::write(dir.0.join(store::FILE_NAME), br#"{"version": 99, "accounts": [], "whatever": 1}"#).ok();
-    let loaded = store::load(&dir.0);
-    let notice = loaded.notice.clone().unwrap_or_default();
+    std::fs::create_dir_all(books_dir(&dir.0)).ok();
+    folder::write(&book_path(&dir.0, "Home"), &demo::data()).unwrap_or_else(|e| panic!("{e}"));
+    std::fs::write(book_path(&dir.0, "Theo"), br#"{"version": 99, "accounts": [], "whatever": 1}"#).ok();
+    // Theo was open last; it's from a newer Money, so it's kept aside and Home opens.
+    let app = start(&dir.0, Some("Theo"));
+    let notice = app.notice.clone().unwrap_or_default();
     assert!(notice.contains("newer version of Money"), "{notice}");
-    assert!(dir.files().iter().any(|f| f.starts_with("money.json.corrupt-")), "{:?}", dir.files());
+    assert_eq!(app.book.as_deref(), Some("Home"));
+    let kept = std::fs::read_dir(books_dir(&dir.0)).map(|r| r.filter_map(Result::ok).any(|e| e.file_name().to_string_lossy().starts_with("Theo.json.corrupt-"))).unwrap_or(false);
+    assert!(kept);
     // Starting on it shows the notice above every screen.
-    let app = App::from_loaded(loaded, Some(dir.0.clone()));
     let mut rt = runtime_with(app, false);
     rt.frame(0.0);
     assert!(shows_text(&rt.accessibility_json(), "newer version of Money"));
@@ -127,7 +130,7 @@ fn a_folder_that_cant_be_written_keeps_the_edits_and_says_so() {
     // The data "folder" is a file, so nothing can be written under it.
     let blocker = dir.0.join("blocker");
     std::fs::write(&blocker, b"x").ok();
-    let mut app = App::new(demo::data(), Some(Store::open(blocker.join("inner"))), demo::today());
+    let mut app = App::new(demo::data(), Some(Store::open(blocker.join("inner"), trash_of(&dir.0))), demo::today());
     app.route = Route::Expenses;
     let mut rt: Runtime<App> = runtime_with(app, false);
     rt.frame(0.0);
@@ -154,34 +157,36 @@ fn a_folder_that_cant_be_written_keeps_the_edits_and_says_so() {
 
 #[cfg(unix)]
 #[test]
-fn a_read_only_data_folder_loads_but_never_loses_edits() {
+fn a_read_only_books_folder_loads_but_never_loses_edits() {
     use std::os::unix::fs::PermissionsExt;
     let dir = TempDir::new("read-only");
-    store::write(&dir.0, &demo::data()).unwrap_or_else(|e| panic!("{e}"));
-    std::fs::set_permissions(&dir.0, std::fs::Permissions::from_mode(0o555)).ok();
-    let loaded = store::load(&dir.0);
-    assert!(loaded.notice.is_none() && loaded.writable, "a readable file loads");
-    let mut app = App::from_loaded(loaded, Some(dir.0.clone()));
+    folder::write(&book_path(&dir.0, "Home"), &demo::data()).unwrap_or_else(|e| panic!("{e}"));
+    let books = books_dir(&dir.0);
+    std::fs::set_permissions(&books, std::fs::Permissions::from_mode(0o555)).ok();
+    let mut app = start(&dir.0, None);
+    assert!(app.notice.is_none() && app.book.as_deref() == Some("Home"), "a readable book opens");
     app.edit(|d| d.add_category("Pets", false));
     app.flush();
     app.poll();
     assert!(app.notice.as_deref().is_some_and(|n| n.starts_with("Couldn't save")), "{:?}", app.notice);
     assert!(app.data.categories.iter().any(|c| c.name == "Pets"), "kept in the app");
     // Once the folder is writable again, the next save goes through and the notice clears.
-    std::fs::set_permissions(&dir.0, std::fs::Permissions::from_mode(0o755)).ok();
+    std::fs::set_permissions(&books, std::fs::Permissions::from_mode(0o755)).ok();
     app.edit(|d| d.add_category("Garden", false));
     app.flush();
     app.poll();
     assert!(app.notice.is_none(), "{:?}", app.notice);
-    let back = store::load(&dir.0).data;
+    let back = saved(&dir.0, "Home");
     assert!(back.categories.iter().any(|c| c.name == "Pets") && back.categories.iter().any(|c| c.name == "Garden"));
+    drop(app);
 
-    // A file that can't be parsed in a folder that can't be written: kept untouched, nothing saved.
-    std::fs::write(dir.0.join(store::FILE_NAME), b"{ not json").ok();
-    std::fs::set_permissions(&dir.0, std::fs::Permissions::from_mode(0o555)).ok();
-    let loaded = store::load(&dir.0);
-    std::fs::set_permissions(&dir.0, std::fs::Permissions::from_mode(0o755)).ok();
-    assert!(!loaded.writable, "saving is off");
-    assert!(loaded.notice.as_deref().is_some_and(|n| n.contains("nothing will be saved")), "{:?}", loaded.notice);
-    assert_eq!(std::fs::read(dir.0.join(store::FILE_NAME)).ok().as_deref(), Some(&b"{ not json"[..]));
+    // A book that can't be parsed in a folder that can't be written: kept untouched, not opened.
+    std::fs::write(book_path(&dir.0, "Home"), b"{ not json").ok();
+    std::fs::set_permissions(&books, std::fs::Permissions::from_mode(0o555)).ok();
+    let app = start(&dir.0, None);
+    std::fs::set_permissions(&books, std::fs::Permissions::from_mode(0o755)).ok();
+    assert!(app.book.is_none(), "not opened");
+    assert!(app.notice.as_deref().is_some_and(|n| n.contains("hasn't been changed")), "{:?}", app.notice);
+    assert_eq!(std::fs::read(book_path(&dir.0, "Home")).ok().as_deref(), Some(&b"{ not json"[..]));
+    let _ = Store::busy;
 }

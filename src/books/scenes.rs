@@ -1,0 +1,207 @@
+//! Scenes for books: the switcher, the dialogs, first launch, the migration note, a new empty
+//! book, and the small window with the sidebar hidden. They never touch a real folder: the
+//! book list is made up in memory and the folder shown is a plausible path.
+
+use std::path::PathBuf;
+use std::time::{Duration, SystemTime};
+
+use super::folder::{BookFile, Preview, ReadError, file_name};
+use super::{NewBook, RenameBook};
+use crate::app::{App, Route, SCENE_BOOK, Scene};
+use crate::model::book::BookSummary;
+use crate::model::expenses::BillInput;
+use crate::model::{AccountCategory, Balance, BookColor, Data, Date, Money, demo};
+
+/// The folder scenes show.
+pub const SHOWN_FOLDER: &str = "/Users/you/Library/Application Support/Money/Books";
+
+fn date(y: i32, m: u32, d: u32) -> Date {
+    Date::new(y, m, d).unwrap_or_else(demo::today)
+}
+
+/// A time on the demo's calendar (scenes show it as "Today, …" or a date).
+fn at(d: Date, hour: u64) -> SystemTime {
+    let days = chrono::NaiveDate::from_ymd_opt(d.year(), d.month(), d.day())
+        .and_then(|n| n.and_hms_opt(0, 0, 0))
+        .map(|n| n.and_utc().timestamp())
+        .unwrap_or(0);
+    SystemTime::UNIX_EPOCH + Duration::from_secs(days.max(0) as u64 + hour * 3600)
+}
+
+fn listed_as(name: &str, data: &Data, size: u64, modified: SystemTime) -> BookFile {
+    BookFile {
+        name: name.to_owned(),
+        path: PathBuf::from(SHOWN_FOLDER).join(file_name(name)),
+        size,
+        modified: Some(modified),
+        summary: Ok(BookSummary::of(data)),
+    }
+}
+
+/// A scene app's own book, as the folder would list it.
+pub fn listed(app: &App) -> Vec<BookFile> {
+    vec![listed_as(app.book_name(), &app.data, 212_000, at(app.today, 9))]
+}
+
+/// Nora's book: three savings accounts, no debts, a few bills; violet.
+pub fn nora() -> Data {
+    let mut d = Data::new_file();
+    d.settings.color = BookColor::Violet;
+    let plan = d.add_account("529 College Plan", AccountCategory::Investment);
+    let savings = d.add_account("Savings", AccountCategory::Cash);
+    let brokerage = d.add_account("Custodial Brokerage", AccountCategory::Investment);
+    let mut month = date(2025, 10, 1);
+    let mut i = 0.0;
+    while month <= date(2026, 11, 1) {
+        let wobble = if (i as i32) % 3 == 1 { -34.0 } else { 0.0 };
+        let balances = vec![
+            Balance { account: plan, amount: Money::from_units_f64(14_200.0 + i * 341.55) },
+            Balance { account: savings, amount: Money::from_units_f64(2_650.55 + i * 120.0) },
+            Balance { account: brokerage, amount: Money::from_units_f64(1_900.0 + i * 37.0 + wobble) },
+        ];
+        d.upsert_snapshot(month, "", balances);
+        month = month.add_months(1);
+        i += 1.0;
+    }
+    let cat = |d: &Data, n: &str| d.categories.iter().find(|c| c.name == n).map(|c| c.id).unwrap_or_default();
+    let (phone, other, subs, health) = (cat(&d, "Phone"), cat(&d, "Other"), cat(&d, "Subscriptions"), cat(&d, "Health"));
+    let mut month = date(2025, 1, 15);
+    while month <= date(2026, 11, 15) {
+        let bill = |d: &mut Data, day: u32, category, units: f64, payee: &str| {
+            d.add_bill(BillInput { date: date(month.year(), month.month(), day), category, amount: Money::from_units_f64(units), payee: payee.into(), note: String::new() });
+        };
+        bill(&mut d, 15, phone, 35.0, "Northwind Mobile");
+        bill(&mut d, 2, subs, 9.99, "Chordify");
+        if month.month().is_multiple_of(2) {
+            bill(&mut d, 8, other, 60.0, "Eastside Swim Club");
+        }
+        if month.month().is_multiple_of(5) {
+            bill(&mut d, 28, health, 25.0, "Dr. Okafor");
+        }
+        month = month.add_months(1);
+    }
+    d
+}
+
+/// Theo's book: two accounts, nine snapshots; amber.
+pub fn theo() -> Data {
+    let mut d = Data::new_file();
+    d.settings.color = BookColor::Amber;
+    let savings = d.add_account("Savings", AccountCategory::Cash);
+    let fund = d.add_account("Index fund", AccountCategory::Investment);
+    let mut month = date(2026, 3, 1);
+    let mut i = 0.0;
+    while month <= date(2026, 11, 1) {
+        d.upsert_snapshot(
+            month,
+            "",
+            vec![
+                Balance { account: savings, amount: Money::from_units_f64(3_100.0 + i * 95.0) },
+                Balance { account: fund, amount: Money::from_units_f64(6_900.0 + i * 60.0) },
+            ],
+        );
+        month = month.add_months(1);
+        i += 1.0;
+    }
+    let phone = d.categories.iter().find(|c| c.name == "Phone").map(|c| c.id).unwrap_or_default();
+    for n in 0..31 {
+        let on = date(2024, 5, 10).add_months(n);
+        d.add_bill(BillInput { date: on, category: phone, amount: Money::from_units(20), payee: "Northwind Mobile".into(), note: String::new() });
+    }
+    d
+}
+
+/// Home (the demo), Nora and Theo, with `open` open on `route`.
+pub fn family_on(open: &str, route: Route) -> App {
+    let today = demo::today();
+    let books = [("Home", demo::data(), 212_000, at(today, 9)), ("Nora", nora(), 18_000, at(date(2026, 11, 15), 18)), ("Theo", theo(), 9_000, at(date(2026, 11, 2), 12))];
+    let list: Vec<BookFile> = books.iter().map(|(n, d, size, t)| listed_as(n, d, *size, *t)).collect();
+    let data = books.iter().find(|(n, ..)| *n == open).map(|(_, d, ..)| d.clone()).unwrap_or_else(demo::data);
+    let mut app = App::scene(data.clone(), route);
+    app.book = Some(open.to_owned());
+    app.settings = crate::settings::Ui::new(&data);
+    app.books.list = list;
+    app.books.shown_folder = Some(PathBuf::from(SHOWN_FOLDER));
+    app
+}
+
+pub fn family(route: Route) -> App {
+    family_on(SCENE_BOOK, route)
+}
+
+fn preview_of(data: &Data, size: u64) -> Preview {
+    Preview { summary: BookSummary::of(data), size, modified: Some(at(date(2026, 11, 3), 10)), suggested: "Parents".into() }
+}
+
+pub const SCENES: &[Scene] = &[
+    ("books-switcher", |s| {
+        *s = family(Route::Overview);
+        s.books.switcher_open = true;
+    }),
+    ("books-nora", |s| *s = family_on("Nora", Route::Overview)),
+    ("books-nora-networth", |s| *s = family_on("Nora", Route::NetWorth)),
+    ("books-new", |s| {
+        *s = family(Route::Overview);
+        s.books.new_book = Some(NewBook::new("Lena", BookColor::Rose));
+    }),
+    ("books-new-invalid", |s| {
+        *s = family(Route::Overview);
+        let mut f = NewBook::new("nora", BookColor::Teal);
+        f.name.error = Some(crate::model::book::NameError::Taken("Nora".into()).to_string());
+        s.books.new_book = Some(f);
+    }),
+    ("books-new-file", |s| {
+        *s = family(Route::Overview);
+        let mut f = NewBook::new("Parents", BookColor::Teal);
+        f.from_file = true;
+        f.source = Some(PathBuf::from("/Users/you/Downloads/Parents-backup.json"));
+        f.preview = Some(Ok(preview_of(&demo::data(), 148_000)));
+        s.books.new_book = Some(f);
+    }),
+    ("books-new-bad-file", |s| {
+        *s = family(Route::Overview);
+        let mut f = NewBook::new("Parents", BookColor::Teal);
+        f.from_file = true;
+        f.source = Some(PathBuf::from("/Users/you/Documents/budget-2025.json"));
+        f.preview = Some(Err(ReadError::NotMoney));
+        s.books.new_book = Some(f);
+    }),
+    ("books-rename", |s| {
+        *s = family_on("Nora", Route::Settings);
+        let mut r = RenameBook::new("Nora");
+        r.name.edit = rune::TextEdit::new("Nora's savings");
+        s.books.rename = Some(r);
+    }),
+    ("books-delete", |s| {
+        *s = family(Route::Settings);
+        s.books.delete = Some("Theo".into());
+    }),
+    ("books-delete-open", |s| {
+        *s = family(Route::Settings);
+        s.books.delete = Some("Home".into());
+    }),
+    ("first-launch", |s| {
+        *s = App::scene(Data::new_file(), Route::Overview);
+        s.book = None;
+        s.books.list.clear();
+    }),
+    ("books-migrated", |s| {
+        *s = App::scene(demo::data(), Route::Overview);
+        s.books.note = Some(SCENE_BOOK.into());
+    }),
+    ("books-empty", |s| {
+        *s = family(Route::Overview);
+        let mut d = Data::new_file();
+        d.settings.color = BookColor::Rose;
+        s.data = d.clone();
+        s.book = Some("Lena".into());
+        s.settings = crate::settings::Ui::new(&d);
+        s.books.list.push(listed_as("Lena", &d, 3_000, at(demo::today(), 10)));
+        s.books.list.sort_by_key(|b| b.name.to_lowercase());
+        s.books.created = Some("Lena".into());
+    }),
+    ("books-hidden-sidebar", |s| {
+        *s = family_on("Nora", Route::NetWorth);
+        s.sidebar.set_open(false);
+    }),
+];

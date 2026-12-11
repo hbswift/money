@@ -1,0 +1,107 @@
+use super::*;
+use crate::model::{BookColor, demo};
+use crate::testutil::TempDir;
+
+fn names(root: &Path) -> Vec<String> {
+    list(root).into_iter().map(|b| b.name).collect()
+}
+
+#[test]
+fn the_folder_is_the_list() {
+    let dir = TempDir::new("list");
+    assert!(list(&dir.0).is_empty(), "no Books folder: no books");
+    create(&dir.0, "nora", &Data::new_file()).unwrap_or_else(|e| panic!("{e}"));
+    create(&dir.0, "Home", &demo::data()).unwrap_or_else(|e| panic!("{e}"));
+    let books = books_dir(&dir.0);
+    // Not books: other extensions, hidden files, kept-aside copies, temp files, folders.
+    for junk in ["notes.txt", ".Theo.json", "Old.json.corrupt-20260101-000000", "Home.json.tmp"] {
+        std::fs::write(books.join(junk), b"{}").ok();
+    }
+    std::fs::create_dir_all(books.join("Folder.json")).ok();
+    std::fs::write(books.join("Broken.json"), b"{ nope").ok();
+    let listed = list(&dir.0);
+    assert_eq!(listed.iter().map(|b| b.name.as_str()).collect::<Vec<_>>(), ["Broken", "Home", "nora"], "sorted ignoring case");
+    let home = &listed[1];
+    assert_eq!(home.summary.as_ref().map(|s| s.net_worth).ok(), Some(demo::data().current_totals().net_worth));
+    assert!(home.size > 0 && home.modified.is_some());
+    assert!(matches!(listed[0].summary, Err(ReadError::Damaged(_))), "a bad book is listed with its error, not hidden");
+    assert_eq!(std::fs::read(books.join("Broken.json")).ok().as_deref(), Some(&b"{ nope"[..]), "listing changes nothing");
+}
+
+#[test]
+fn reading_tells_apart_what_isnt_a_book() {
+    assert!(matches!(parse(b"{ cut short"), Err(ReadError::Damaged(_))));
+    assert_eq!(parse(b"[1, 2]").err(), Some(ReadError::NotMoney));
+    assert_eq!(parse(br#"{"budget": 2025, "rows": []}"#).err(), Some(ReadError::NotMoney));
+    assert!(matches!(parse(br#"{"accounts": []}"#), Err(ReadError::Damaged(e)) if e.contains("no version")));
+    assert_eq!(parse(br#"{"version": 99}"#).err(), Some(ReadError::Newer(99)));
+    assert!(matches!(parse(br#"{"version": 1, "accounts": 7}"#), Err(ReadError::Damaged(e)) if e.contains("unexpected")));
+    let ok = parse(br#"{"version": 1, "someday": true, "settings": {"currency_symbol": "\u20ac", "theme": "x"}}"#);
+    assert_eq!(ok.map(|d| d.symbol().to_owned()).ok().as_deref(), Some("€"), "unknown fields load");
+    assert_eq!(ReadError::NotMoney.to_string(), "This isn't a Money file");
+    assert_eq!(ReadError::Newer(2).to_string(), "This file is from a newer Money");
+    assert_eq!(ReadError::Damaged(String::new()).to_string(), "Money couldn't read this file");
+}
+
+#[test]
+fn a_corrupt_book_is_kept_aside_and_never_overwritten() {
+    let dir = TempDir::new("corrupt");
+    std::fs::create_dir_all(books_dir(&dir.0)).ok();
+    let path = book_path(&dir.0, "Home");
+    let original = b"{\"version\": 1, \"accounts\": [ this is not json";
+    std::fs::write(&path, original).ok();
+    let Opened::SetAside { kept, .. } = open(&path) else { panic!("set aside") };
+    assert!(!path.exists());
+    assert!(kept.file_name().is_some_and(|n| n.to_string_lossy().starts_with("Home.json.corrupt-")));
+    assert_eq!(std::fs::read(&kept).ok().as_deref(), Some(&original[..]), "kept byte for byte");
+    assert!(names(&dir.0).is_empty(), "the kept copy isn't a book");
+    // A second bad file of the same name gets its own copy.
+    std::fs::write(&path, b"[]").ok();
+    assert!(matches!(open(&path), Opened::SetAside { .. }));
+    let kept_count = std::fs::read_dir(books_dir(&dir.0)).map(|r| r.filter_map(Result::ok).filter(|e| e.file_name().to_string_lossy().contains(".corrupt-")).count()).unwrap_or(0);
+    assert_eq!(kept_count, 2);
+    // A newer file follows the same rule.
+    std::fs::write(&path, br#"{"version": 99}"#).ok();
+    assert!(matches!(open(&path), Opened::SetAside { reason: ReadError::Newer(99), .. }));
+}
+
+#[test]
+fn create_and_rename_refuse_names_in_use() {
+    let dir = TempDir::new("rename");
+    create(&dir.0, "Home", &demo::data()).unwrap_or_else(|e| panic!("{e}"));
+    create(&dir.0, "Nora", &Data::new_file()).unwrap_or_else(|e| panic!("{e}"));
+    assert!(matches!(create(&dir.0, "Home", &Data::new_file()), Err(PlaceError::Exists)));
+    assert_eq!(read(&book_path(&dir.0, "Home")).ok(), Some(demo::data()), "untouched");
+    assert!(matches!(rename(&dir.0, "Nora", "Home"), Err(PlaceError::Exists)));
+    assert_eq!(read(&book_path(&dir.0, "Home")).ok(), Some(demo::data()), "untouched");
+    rename(&dir.0, "Nora", "Nora's savings").unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(names(&dir.0), ["Home", "Nora's savings"]);
+    // Only the case changes: the same file, renamed.
+    rename(&dir.0, "Nora's savings", "nora's savings").unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(names(&dir.0), ["Home", "nora's savings"]);
+    assert!(rename(&dir.0, "Gone", "Here").is_err());
+}
+
+#[test]
+fn import_reads_first_and_copies_without_touching_the_original() {
+    let dir = TempDir::new("import");
+    let source = dir.0.join("Parents-backup.json");
+    write(&source, &demo::data()).unwrap_or_else(|e| panic!("{e}"));
+    let before = std::fs::read(&source).unwrap_or_default();
+    let p = inspect(&source).unwrap_or_else(|e| panic!("{e:?}"));
+    assert_eq!(p.suggested, "Parents");
+    assert_eq!(p.summary.accounts, demo::data().accounts.len());
+    assert!(names(&dir.0).is_empty(), "inspecting creates nothing");
+    import(&dir.0, "Parents", BookColor::Teal, &source).unwrap_or_else(|e| panic!("{e}"));
+    let book = read(&book_path(&dir.0, "Parents")).unwrap_or_else(|e| panic!("{e:?}"));
+    assert_eq!(book.settings.color, BookColor::Teal);
+    assert_eq!(book.accounts, demo::data().accounts);
+    assert_eq!(std::fs::read(&source).unwrap_or_default(), before, "the original is left as it was");
+
+    let bad = dir.0.join("budget-2025.json");
+    std::fs::write(&bad, br#"{"rows": []}"#).ok();
+    assert_eq!(inspect(&bad).err(), Some(ReadError::NotMoney));
+    assert!(import(&dir.0, "Budget", BookColor::Blue, &bad).is_err());
+    assert!(inspect(&dir.0).is_err(), "a folder isn't a file");
+    assert_eq!(names(&dir.0), ["Parents"], "nothing created from a bad file");
+}

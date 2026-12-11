@@ -1,0 +1,141 @@
+use super::*;
+use crate::books::folder::{book_path, books_dir, create, read};
+use crate::model::{BookColor, demo};
+use crate::testutil::TempDir;
+
+fn legacy(dir: &TempDir) -> PathBuf {
+    dir.0.join(LEGACY_FILE)
+}
+
+fn write_legacy(dir: &TempDir, data: &Data) -> Vec<u8> {
+    let bytes = folder::to_bytes(data).unwrap_or_default();
+    std::fs::write(legacy(dir), &bytes).ok();
+    bytes
+}
+
+#[test]
+fn nothing_to_move_without_an_old_file() {
+    let dir = TempDir::new("mig-none");
+    assert_eq!(migrate(&dir.0), Migration::Nothing);
+    let s = startup(&dir.0, None);
+    assert!(s.books.is_empty() && s.open.is_none() && s.notices.is_empty() && s.migrated.is_none());
+    assert!(dir.files().is_empty(), "starting creates nothing");
+}
+
+#[test]
+fn the_old_file_becomes_home_byte_for_byte_and_is_kept_as_a_backup() {
+    let dir = TempDir::new("mig-move");
+    let bytes = write_legacy(&dir, &demo::data());
+    let s = startup(&dir.0, None);
+    assert_eq!(s.migrated.as_deref(), Some("Home"));
+    assert!(s.notices.is_empty(), "{:?}", s.notices);
+    let (name, data) = s.open.unwrap_or_else(|| panic!("Home opened"));
+    assert_eq!((name.as_str(), data), ("Home", demo::data()));
+    assert_eq!(std::fs::read(book_path(&dir.0, "Home")).ok(), Some(bytes.clone()), "an exact copy");
+    assert!(!legacy(&dir).exists());
+    assert_eq!(std::fs::read(dir.0.join(BACKUP_FILE)).ok(), Some(bytes), "the original kept as a backup");
+    // The next launch moves nothing and opens Home.
+    let again = startup(&dir.0, Some("Home"));
+    assert!(again.migrated.is_none() && again.notices.is_empty());
+    assert_eq!(again.open.map(|(n, _)| n).as_deref(), Some("Home"));
+}
+
+#[test]
+fn files_from_before_books_keep_everything() {
+    // A file written by 0.2 (no colour field, an unknown field from the future of 0.2's time).
+    let dir = TempDir::new("mig-old-shape");
+    let json = br#"{"version":1,"settings":{"currency_symbol":"kr"},"accounts":[],"snapshots":[],"categories":[],"bills":[],"scenarios":[],"next_id":7}"#;
+    std::fs::write(legacy(&dir), json).ok();
+    let s = startup(&dir.0, None);
+    let (_, data) = s.open.unwrap_or_else(|| panic!("opened"));
+    assert_eq!((data.symbol(), data.settings.color), ("kr", BookColor::Blue));
+    assert_eq!(std::fs::read(book_path(&dir.0, "Home")).ok().as_deref(), Some(&json[..]));
+}
+
+#[test]
+fn an_existing_home_is_never_replaced() {
+    let dir = TempDir::new("mig-taken");
+    let mut other = Data::new_file();
+    other.settings.currency_symbol = "€".into();
+    create(&dir.0, "Home", &other).unwrap_or_else(|e| panic!("{e}"));
+    let bytes = write_legacy(&dir, &demo::data());
+    let s = startup(&dir.0, Some("Home"));
+    assert_eq!(s.migrated.as_deref(), Some("Home 2"));
+    assert_eq!(read(&book_path(&dir.0, "Home")).ok(), Some(other), "the book already there is untouched");
+    assert_eq!(std::fs::read(book_path(&dir.0, "Home 2")).ok(), Some(bytes));
+    assert_eq!(s.open.map(|(n, _)| n).as_deref(), Some("Home 2"), "the moved data opens, with the note");
+    assert_eq!(s.books.iter().map(|b| b.name.as_str()).collect::<Vec<_>>(), ["Home", "Home 2"]);
+}
+
+#[test]
+fn a_move_cut_short_after_the_copy_finishes_without_a_duplicate() {
+    let dir = TempDir::new("mig-resume");
+    let bytes = write_legacy(&dir, &demo::data());
+    // The copy was made, then the app stopped before renaming the old file.
+    std::fs::create_dir_all(books_dir(&dir.0)).ok();
+    std::fs::write(book_path(&dir.0, "Home"), &bytes).ok();
+    // And a temp file from a copy interrupted even earlier.
+    std::fs::write(books_dir(&dir.0).join("Home 2.json.tmp"), &bytes[..10]).ok();
+    let s = startup(&dir.0, None);
+    assert_eq!(s.migrated.as_deref(), Some("Home"));
+    assert_eq!(s.books.len(), 1, "no Home 2: {:?}", s.books.iter().map(|b| &b.name).collect::<Vec<_>>());
+    assert!(!legacy(&dir).exists() && dir.0.join(BACKUP_FILE).exists());
+}
+
+#[test]
+fn a_corrupt_old_file_is_set_aside_and_no_book_is_made() {
+    let dir = TempDir::new("mig-corrupt");
+    std::fs::write(legacy(&dir), b"{ not json").ok();
+    let s = startup(&dir.0, None);
+    assert!(s.open.is_none() && s.books.is_empty() && s.migrated.is_none());
+    assert!(s.notices.iter().any(|n| n.contains("kept, unchanged")), "{:?}", s.notices);
+    let kept: Vec<String> = dir.files().into_iter().filter(|f| f.starts_with("money.json.corrupt-")).collect();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(std::fs::read(dir.0.join(&kept[0])).ok().as_deref(), Some(&b"{ not json"[..]));
+
+    // A file from a newer Money is set aside the same way.
+    let dir = TempDir::new("mig-newer");
+    std::fs::write(legacy(&dir), br#"{"version": 99, "accounts": []}"#).ok();
+    let s = startup(&dir.0, None);
+    assert!(s.notices.iter().any(|n| n.contains("newer version")), "{:?}", s.notices);
+    assert!(!legacy(&dir).exists() && s.books.is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_move_that_cant_write_leaves_the_old_file_alone() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = TempDir::new("mig-readonly");
+    let bytes = write_legacy(&dir, &demo::data());
+    std::fs::set_permissions(&dir.0, std::fs::Permissions::from_mode(0o555)).ok();
+    let s = startup(&dir.0, None);
+    std::fs::set_permissions(&dir.0, std::fs::Permissions::from_mode(0o755)).ok();
+    assert!(s.migrated.is_none() && s.open.is_none());
+    assert!(s.notices.iter().any(|n| n.contains("hasn't been changed")), "{:?}", s.notices);
+    assert_eq!(std::fs::read(legacy(&dir)).ok(), Some(bytes.clone()), "money.json exactly as it was");
+    // Once the folder can be written, the next launch moves it.
+    let s = startup(&dir.0, None);
+    assert_eq!(s.migrated.as_deref(), Some("Home"));
+    assert_eq!(std::fs::read(book_path(&dir.0, "Home")).ok(), Some(bytes));
+}
+
+#[test]
+fn a_bad_book_never_keeps_the_others_shut() {
+    let dir = TempDir::new("mig-bad-book");
+    create(&dir.0, "Home", &demo::data()).unwrap_or_else(|e| panic!("{e}"));
+    std::fs::write(book_path(&dir.0, "Abel"), b"garbage").ok();
+    // Abel was open last and comes first by name; it can't be read.
+    let s = startup(&dir.0, Some("Abel"));
+    assert_eq!(s.open.map(|(n, _)| n).as_deref(), Some("Home"));
+    assert!(s.notices.iter().any(|n| n.contains("Abel") && n.contains("kept, unchanged")), "{:?}", s.notices);
+    assert_eq!(s.books.iter().map(|b| b.name.as_str()).collect::<Vec<_>>(), ["Home"], "listed again without it");
+}
+
+#[test]
+fn the_last_open_book_opens_again() {
+    let dir = TempDir::new("mig-last");
+    create(&dir.0, "Home", &demo::data()).unwrap_or_else(|e| panic!("{e}"));
+    create(&dir.0, "Nora", &Data::new_file()).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(startup(&dir.0, Some("Nora")).open.map(|(n, _)| n).as_deref(), Some("Nora"));
+    assert_eq!(startup(&dir.0, Some("Deleted")).open.map(|(n, _)| n).as_deref(), Some("Home"), "else the first by name");
+}

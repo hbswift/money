@@ -1,114 +1,65 @@
 use super::*;
+use crate::books::folder::{book_path, file_name};
 use crate::model::{AccountCategory, demo};
-use crate::testutil::TempDir;
+use crate::testutil::{TempDir, saved, trash_of};
 
 const WAIT: Duration = Duration::from_secs(5);
+
+fn open(dir: &TempDir) -> Store {
+    Store::open(dir.0.clone(), trash_of(&dir.0))
+}
+
+/// Runs `job` and waits for its replies.
+fn ask(store: &Store, job: Job) -> Vec<Reply> {
+    store.run(job);
+    let until = Instant::now() + WAIT;
+    while store.busy() && Instant::now() < until {
+        if store.lock().in_flight == 0 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    store.take_replies()
+}
+
+fn books_in(dir: &TempDir) -> Vec<String> {
+    folder::list(&dir.0).into_iter().map(|b| b.name).collect()
+}
 
 #[test]
 fn round_trip() {
     let dir = TempDir::new("round-trip");
     let data = demo::data();
-    let store = Store::open(dir.0.clone());
-    store.save(data.clone());
+    let store = open(&dir);
+    store.save(book_path(&dir.0, "Home"), data.clone());
     assert!(store.flush(WAIT));
     assert_eq!(store.error(), None);
-    assert_eq!(dir.files(), [FILE_NAME], "no temp file left behind");
-
-    let loaded = load(&dir.0);
-    assert_eq!(loaded.data, data);
-    assert!(loaded.notice.is_none() && loaded.writable);
-    let text = std::fs::read_to_string(store.path()).unwrap_or_default();
+    let names: Vec<String> = std::fs::read_dir(folder::books_dir(&dir.0)).map(|r| r.filter_map(Result::ok).map(|e| e.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default();
+    assert_eq!(names, ["Home.json"], "no temp file left behind");
+    assert_eq!(saved(&dir.0, "Home"), data);
+    let text = std::fs::read_to_string(book_path(&dir.0, "Home")).unwrap_or_default();
     assert!(text.contains("\"version\": 1"), "versioned JSON");
-}
-
-#[test]
-fn missing_file_is_a_new_document() {
-    let dir = TempDir::new("missing");
-    let loaded = load(&dir.0.join("not-yet"));
-    assert_eq!(loaded.data, Data::new_file());
-    assert!(loaded.notice.is_none() && loaded.writable);
-    assert!(dir.files().is_empty(), "loading creates nothing");
-}
-
-#[test]
-fn corrupt_file_is_kept_and_never_overwritten() {
-    let dir = TempDir::new("corrupt");
-    let original = b"{\"version\": 1, \"accounts\": [ this is not json";
-    std::fs::write(dir.0.join(FILE_NAME), original).ok();
-
-    let loaded = load(&dir.0);
-    assert_eq!(loaded.data, Data::new_file(), "starts empty");
-    assert!(loaded.writable);
-    let notice = loaded.notice.unwrap_or_default();
-    assert!(notice.contains("couldn't read") && notice.contains(".corrupt-"), "{notice}");
-
-    let files = dir.files();
-    assert_eq!(files.len(), 1, "{files:?}");
-    assert!(files[0].starts_with("money.json.corrupt-"), "{files:?}");
-    let kept = dir.0.join(&files[0]);
-    assert_eq!(std::fs::read(&kept).unwrap_or_default(), original, "the bad file is kept byte for byte");
-
-    // Saving afterwards writes a new file beside the kept one, which stays untouched.
-    let store = Store::open(dir.0.clone());
-    let mut data = loaded.data;
-    data.add_account("Checking", AccountCategory::Cash);
-    store.save(data.clone());
-    assert!(store.flush(WAIT));
-    assert_eq!(load(&dir.0).data, data);
-    assert_eq!(std::fs::read(&kept).unwrap_or_default(), original);
-
-    // A second bad file gets its own name rather than replacing the first copy.
-    std::fs::write(dir.0.join(FILE_NAME), b"[]").ok();
-    let again = load(&dir.0);
-    assert!(again.notice.is_some());
-    assert_eq!(dir.files().iter().filter(|f| f.contains(".corrupt-")).count(), 2);
-}
-
-#[test]
-fn newer_or_unversioned_files_are_set_aside() {
-    for (tag, json, says) in [
-        ("newer", r#"{"version": 99, "accounts": []}"#, "newer version"),
-        ("unversioned", r#"{"accounts": []}"#, "no version"),
-        ("wrong-shape", r#"{"version": 1, "accounts": 7}"#, "unexpected contents"),
-    ] {
-        let dir = TempDir::new(tag);
-        std::fs::write(dir.0.join(FILE_NAME), json).ok();
-        let loaded = load(&dir.0);
-        let notice = loaded.notice.unwrap_or_default();
-        assert!(notice.contains(says), "{tag}: {notice}");
-        assert!(!dir.0.join(FILE_NAME).exists(), "{tag}: original moved aside");
-    }
-}
-
-#[test]
-fn unknown_fields_load() {
-    let dir = TempDir::new("unknown");
-    let json = r#"{"version": 1, "someday": true, "settings": {"currency_symbol": "€", "theme": "x"}}"#;
-    std::fs::write(dir.0.join(FILE_NAME), json).ok();
-    let loaded = load(&dir.0);
-    assert!(loaded.notice.is_none());
-    assert_eq!(loaded.data.symbol(), "€");
 }
 
 #[test]
 fn quick_edits_coalesce_into_few_writes() {
     let dir = TempDir::new("coalesce");
-    let store = Store::with_timing(dir.0.clone(), Duration::from_millis(200), Duration::from_secs(10));
+    let store = Store::with_timing(dir.0.clone(), trash_of(&dir.0), Duration::from_millis(200), Duration::from_secs(10));
     let mut data = Data::new_file();
     for i in 0..50 {
         data.add_account(&format!("Account {i}"), AccountCategory::Cash);
-        store.save(data.clone());
+        store.save(book_path(&dir.0, "Home"), data.clone());
     }
     assert!(store.flush(WAIT));
     assert_eq!(store.writes(), 1);
-    assert_eq!(load(&dir.0).data.accounts.len(), 50);
+    assert_eq!(saved(&dir.0, "Home").accounts.len(), 50);
 }
 
 #[test]
 fn debounced_write_happens_without_flush_and_on_drop() {
     let dir = TempDir::new("debounce");
-    let store = Store::with_timing(dir.0.clone(), Duration::from_millis(20), Duration::from_millis(100));
-    store.save(Data::new_file());
+    let store = Store::with_timing(dir.0.clone(), trash_of(&dir.0), Duration::from_millis(20), Duration::from_millis(100));
+    store.save(book_path(&dir.0, "Home"), Data::new_file());
     let start = Instant::now();
     while store.writes() == 0 && start.elapsed() < WAIT {
         std::thread::sleep(Duration::from_millis(5));
@@ -117,20 +68,20 @@ fn debounced_write_happens_without_flush_and_on_drop() {
 
     let mut data = Data::new_file();
     data.settings.currency_symbol = "£".into();
-    let slow = Store::with_timing(dir.0.clone(), Duration::from_secs(60), Duration::from_secs(60));
-    slow.save(data);
+    let slow = Store::with_timing(dir.0.clone(), trash_of(&dir.0), Duration::from_secs(60), Duration::from_secs(60));
+    slow.save(book_path(&dir.0, "Home"), data);
     drop(slow);
-    assert_eq!(load(&dir.0).data.symbol(), "£", "dropping the store writes what was pending");
+    assert_eq!(saved(&dir.0, "Home").symbol(), "£", "dropping the store writes what was pending");
 }
 
 #[test]
 fn write_errors_are_reported() {
     let dir = TempDir::new("error");
-    // The data "folder" is a file, so creating it fails.
+    // The data "folder" is a file, so creating Books under it fails.
     let blocker = dir.0.join("blocker");
     std::fs::write(&blocker, b"x").ok();
-    let store = Store::open(blocker.join("inner"));
-    store.save(Data::new_file());
+    let store = Store::open(blocker.clone(), trash_of(&dir.0));
+    store.save(book_path(&blocker, "Home"), Data::new_file());
     assert!(store.flush(WAIT));
     assert!(store.error().is_some_and(|e| e.starts_with("Couldn't save")));
 }
@@ -143,4 +94,95 @@ fn data_dir_prefers_the_environment_override() {
     assert_eq!(data_dir_with(env(&[("MONEY_DATA_DIR", "/tmp/m"), ("HOME", "/h")])), Some(PathBuf::from("/tmp/m")));
     let fallback = data_dir_with(env(&[("MONEY_DATA_DIR", ""), ("HOME", "/h")]));
     assert!(fallback.as_deref().is_some_and(|p| p.starts_with("/h") && p.ends_with("Money")), "{fallback:?}");
+}
+
+#[test]
+fn a_pending_save_is_written_before_switching_books() {
+    let dir = TempDir::new("order");
+    folder::create(&dir.0, "Nora", &Data::new_file()).unwrap_or_else(|e| panic!("{e}"));
+    // A long debounce: only the job forces the write.
+    let store = Store::with_timing(dir.0.clone(), trash_of(&dir.0), Duration::from_secs(60), Duration::from_secs(60));
+    let mut home = demo::data();
+    home.settings.currency_symbol = "€".into();
+    store.save(book_path(&dir.0, "Home"), home.clone());
+    let replies = ask(&store, Job::Open { name: "Nora".into() });
+    assert!(matches!(replies.first(), Some(Reply::Opened { name, result: Ok(_) }) if name == "Nora"), "{replies:?}");
+    assert_eq!(saved(&dir.0, "Home"), home, "Home was written before Nora opened");
+}
+
+#[test]
+fn saves_follow_a_rename_and_never_revive_a_trashed_book() {
+    let dir = TempDir::new("follow");
+    let store = Store::with_timing(dir.0.clone(), trash_of(&dir.0), Duration::from_secs(60), Duration::from_secs(60));
+    let replies = ask(&store, Job::Create { name: "Nora".into(), data: Box::new(Data::new_file()) });
+    assert!(matches!(replies.first(), Some(Reply::Created { result: Ok(_), .. })), "{replies:?}");
+    let old_path = book_path(&dir.0, "Nora");
+    let replies = ask(&store, Job::Rename { from: "Nora".into(), to: "Nora's savings".into() });
+    assert!(matches!(replies.first(), Some(Reply::Renamed { result: Ok(()), .. })), "{replies:?}");
+    assert!(matches!(replies.last(), Some(Reply::Listed(l)) if l.iter().any(|b| b.name == "Nora's savings")));
+    // A save sent for the old name (before the UI heard of the rename) lands in the new file.
+    let mut d = Data::new_file();
+    d.settings.currency_symbol = "kr".into();
+    store.save(old_path.clone(), d);
+    assert!(store.flush(WAIT));
+    assert!(!old_path.exists(), "the old name isn't brought back");
+    assert_eq!(saved(&dir.0, "Nora's savings").symbol(), "kr");
+
+    let replies = ask(&store, Job::Trash { name: "Nora's savings".into() });
+    assert!(matches!(replies.first(), Some(Reply::Trashed { result: Ok(_), .. })), "{replies:?}");
+    store.save(old_path.clone(), Data::new_file());
+    store.save(book_path(&dir.0, "Nora's savings"), Data::new_file());
+    assert!(store.flush(WAIT));
+    assert!(books_in(&dir).is_empty(), "a late save doesn't bring a trashed book back");
+    assert!(store.error().is_some_and(|e| e.contains("Trash")), "{:?}", store.error());
+
+    // A new book of the same name is a different book: its saves go through.
+    let replies = ask(&store, Job::Create { name: "Nora's savings".into(), data: Box::new(Data::new_file()) });
+    assert!(matches!(replies.first(), Some(Reply::Created { result: Ok(_), .. })));
+    let mut e = Data::new_file();
+    e.settings.currency_symbol = "€".into();
+    store.save(book_path(&dir.0, "Nora's savings"), e);
+    assert!(store.flush(WAIT));
+    assert_eq!(saved(&dir.0, "Nora's savings").symbol(), "€");
+}
+
+#[test]
+fn create_and_rename_never_replace_another_book() {
+    let dir = TempDir::new("no-clobber");
+    let store = open(&dir);
+    let mut home = demo::data();
+    home.settings.currency_symbol = "£".into();
+    folder::create(&dir.0, "Home", &home).unwrap_or_else(|e| panic!("{e}"));
+    folder::create(&dir.0, "Nora", &Data::new_file()).unwrap_or_else(|e| panic!("{e}"));
+    let replies = ask(&store, Job::Create { name: "Home".into(), data: Box::new(Data::new_file()) });
+    assert!(matches!(replies.first(), Some(Reply::Created { result: Err(e), .. }) if e.contains("already")), "{replies:?}");
+    let replies = ask(&store, Job::Rename { from: "Nora".into(), to: "Home".into() });
+    assert!(matches!(replies.first(), Some(Reply::Renamed { result: Err(_), .. })), "{replies:?}");
+    assert_eq!(saved(&dir.0, "Home"), home, "Home untouched");
+    assert_eq!(books_in(&dir), ["Home", "Nora"]);
+}
+
+#[test]
+fn trash_moves_the_file_and_export_writes_a_copy_outside_books() {
+    let dir = TempDir::new("trash-export");
+    let store = open(&dir);
+    folder::create(&dir.0, "Theo", &demo::data()).unwrap_or_else(|e| panic!("{e}"));
+    let replies = ask(&store, Job::Trash { name: "Theo".into() });
+    let Some(Reply::Trashed { result: Ok(went), .. }) = replies.first() else { panic!("{replies:?}") };
+    assert!(went.starts_with(dir.0.join("Trash")), "{}", went.display());
+    assert_eq!(folder::read(went).ok(), Some(demo::data()), "the file is whole in the Trash");
+    assert!(books_in(&dir).is_empty());
+    // Trashing what isn't there changes nothing and says so.
+    let replies = ask(&store, Job::Trash { name: "Theo".into() });
+    assert!(matches!(replies.first(), Some(Reply::Trashed { result: Err(_), .. })));
+
+    let dest = dir.0.join("backup.json");
+    let replies = ask(&store, Job::Export { data: Box::new(demo::data()), dest: dest.clone() });
+    assert!(matches!(replies.first(), Some(Reply::Exported { result: Ok(()), .. })), "{replies:?}");
+    assert_eq!(folder::read(&dest).ok(), Some(demo::data()));
+    let inside = folder::books_dir(&dir.0).join(file_name("Sneaky"));
+    std::fs::create_dir_all(folder::books_dir(&dir.0)).ok();
+    let replies = ask(&store, Job::Export { data: Box::new(demo::data()), dest: inside.clone() });
+    assert!(matches!(replies.first(), Some(Reply::Exported { result: Err(_), .. })), "{replies:?}");
+    assert!(!inside.exists(), "an export never becomes a book");
 }

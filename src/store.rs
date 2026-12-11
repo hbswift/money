@@ -1,36 +1,40 @@
-//! Loading and saving the document: versioned JSON in the platform data folder, written
-//! atomically on a background thread, coalescing bursts of edits into few writes.
+//! All of the app's file work, on one background thread: saving the open book, and every book
+//! operation (listing, opening, creating, importing, renaming, moving to the Trash, exporting).
+//! The UI thread never touches a file during frames or input; it hands the thread a message and
+//! picks up the [`Reply`] in `poll`.
 //!
-//! - **Where:** `$MONEY_DATA_DIR/money.json` when that variable is set, else the platform data
-//!   folder (`~/Library/Application Support/Money/money.json` on macOS).
-//! - **Load** ([`load`]) runs once in `main` before the event loop. A missing file is a new
-//!   document. A file that cannot be parsed (or was written by a newer version) is never
-//!   overwritten: it is renamed to `money.json.corrupt-<timestamp>`, the app starts empty and
-//!   says so. If it cannot even be renamed or read, the app starts empty with saving off.
-//! - **Save** ([`Store::save`]) hands a copy of the document to the saver thread, which writes
-//!   once edits pause for [`DEBOUNCE`] (at most [`MAX_DELAY`] after the first unsaved edit):
-//!   to `money.json.tmp`, fsync, then rename over `money.json`. [`Store::flush`] writes now and
-//!   waits; the app calls it on quit.
+//! - **Where:** `<data folder>/Books/<Name>.json` (see `books::folder`). The data folder is
+//!   `$MONEY_DATA_DIR` when set, else the platform data folder (`~/Library/Application
+//!   Support/Money` on macOS).
+//! - **Save** ([`Store::save`]) hands the thread a copy of a book and the path it belongs at;
+//!   the thread writes once edits pause for [`DEBOUNCE`] (at most [`MAX_DELAY`] after the first
+//!   unsaved edit), atomically. [`Store::flush`] writes now and waits; the app calls it on quit.
+//! - **Order:** messages run in the order sent, and a pending save is written before any book
+//!   operation runs. So "save this book, then open that one" can't happen the other way round,
+//!   and a save always lands in the file of the book it came from. If that book was renamed in
+//!   the meantime, the save follows it to its new name; if it went to the Trash, the save is
+//!   refused (and reported) rather than bringing the file back.
 
-use std::io::Write as _;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use crate::model::{Data, VERSION};
+use crate::books::folder::{self, BookFile, Opened, Preview, ReadError};
+use crate::books::trash::Trash;
+use crate::model::{BookColor, Data};
 
-pub const FILE_NAME: &str = "money.json";
-/// Overrides the folder the data file lives in (tests, scripted runs, a second profile).
+/// Overrides the data folder (tests, scripted runs, a second profile).
 pub const DATA_DIR_ENV: &str = "MONEY_DATA_DIR";
 /// Quiet time after the last edit before the saver writes.
 pub const DEBOUNCE: Duration = Duration::from_millis(400);
 /// The longest an edit waits for a write while edits keep coming.
 pub const MAX_DELAY: Duration = Duration::from_secs(2);
 
-/// The folder for the data file: `MONEY_DATA_DIR`, else the platform data folder for "Money".
-/// `None` when neither can be found (no home folder).
+/// The data folder: `MONEY_DATA_DIR`, else the platform data folder for "Money". `None` when
+/// neither can be found (no home folder).
 pub fn data_dir() -> Option<PathBuf> {
     data_dir_with(|k| std::env::var_os(k))
 }
@@ -43,110 +47,44 @@ pub fn data_dir_with(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> Option
     rune::dirs::AppDirs::from_env("Money", var).map(|d| d.data().to_path_buf())
 }
 
-/// What [`load`] found.
+/// A book operation for the thread.
 #[derive(Debug)]
-pub struct Loaded {
-    pub data: Data,
-    /// Something the user must be told (the file was unreadable and set aside), or `None`.
-    pub notice: Option<String>,
-    /// False when saving would risk a file we could not set aside: run without a store.
-    pub writable: bool,
+pub enum Job {
+    /// Read the folder: every book with its summary.
+    List,
+    /// Open the book `name` (the corrupt-file rule applies).
+    Open { name: String },
+    /// Make a new book `name` holding `data`.
+    Create { name: String, data: Box<Data> },
+    /// Read a file offered for import, changing nothing.
+    Inspect { source: PathBuf },
+    /// Copy the Money file `source` in as the book `name`.
+    Import { name: String, color: BookColor, source: PathBuf },
+    Rename { from: String, to: String },
+    /// Move the book `name`'s file to the Trash.
+    Trash { name: String },
+    /// Write a copy of a book to `dest`, which the user chose.
+    Export { data: Box<Data>, dest: PathBuf },
 }
 
-/// Reads `dir/money.json`. Never fails: problems come back as a notice and a fresh document.
-pub fn load(dir: &Path) -> Loaded {
-    let path = dir.join(FILE_NAME);
-    let bytes = match std::fs::read(&path) {
-        Ok(bytes) => bytes,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            return Loaded { data: Data::new_file(), notice: None, writable: true };
-        }
-        Err(e) => {
-            return Loaded {
-                data: Data::new_file(),
-                notice: Some(format!(
-                    "Money couldn't open your data file at {} ({e}). Nothing will be saved until \
-                     this is fixed; quit, fix the file's permissions, and reopen.",
-                    path.display()
-                )),
-                writable: false,
-            };
-        }
-    };
-    match parse(&bytes) {
-        Ok(mut data) => {
-            data.normalize();
-            Loaded { data, notice: None, writable: true }
-        }
-        Err(reason) => match set_aside(&path) {
-            Ok(kept) => Loaded {
-                data: Data::new_file(),
-                notice: Some(format!(
-                    "Money couldn't read your data file ({reason}). It has been kept, unchanged, as \
-                     {}. You're starting with an empty document.",
-                    kept.display()
-                )),
-                writable: true,
-            },
-            Err(e) => Loaded {
-                data: Data::new_file(),
-                notice: Some(format!(
-                    "Money couldn't read your data file ({reason}) or move it aside ({e}). It has \
-                     not been changed, and nothing will be saved this session."
-                )),
-                writable: false,
-            },
-        },
-    }
-}
-
-/// Parses a saved file, refusing one from a newer version (saving over it would drop what this
-/// version doesn't know).
-pub fn parse(bytes: &[u8]) -> Result<Data, String> {
-    let value: serde_json::Value = serde_json::from_slice(bytes).map_err(|e| format!("not valid JSON: {e}"))?;
-    let version = value.get("version").and_then(serde_json::Value::as_u64);
-    match version {
-        None => return Err("it has no version number".into()),
-        Some(v) if v > u64::from(VERSION) => {
-            return Err(format!("it was saved by a newer version of Money (file version {v})"));
-        }
-        Some(_) => {}
-    }
-    let mut data: Data = serde_json::from_value(value).map_err(|e| format!("unexpected contents: {e}"))?;
-    data.version = VERSION;
-    Ok(data)
-}
-
-/// Renames `path` to `path.corrupt-<local timestamp>` (with `-2`, `-3`… if taken).
-fn set_aside(path: &Path) -> std::io::Result<PathBuf> {
-    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
-    let base = format!("{}.corrupt-{stamp}", path.display());
-    let mut target = PathBuf::from(&base);
-    let mut n = 2;
-    while target.exists() {
-        target = PathBuf::from(format!("{base}-{n}"));
-        n += 1;
-    }
-    std::fs::rename(path, &target)?;
-    Ok(target)
-}
-
-/// Writes `data` to `dir/money.json` atomically: a temp file, fsync, rename.
-pub fn write(dir: &Path, data: &Data) -> std::io::Result<()> {
-    std::fs::create_dir_all(dir)?;
-    let json = serde_json::to_vec_pretty(data).map_err(std::io::Error::other)?;
-    let tmp = dir.join(format!("{FILE_NAME}.tmp"));
-    {
-        let mut f = std::fs::File::create(&tmp)?;
-        f.write_all(&json)?;
-        f.write_all(b"\n")?;
-        f.sync_all()?;
-    }
-    std::fs::rename(&tmp, dir.join(FILE_NAME))
+/// What a [`Job`] came to. Every job that changes the folder is followed by a fresh
+/// [`Reply::Listed`].
+#[derive(Debug)]
+pub enum Reply {
+    Listed(Vec<BookFile>),
+    /// `Err` is the notice to show (the file was kept aside, or couldn't be read).
+    Opened { name: String, result: Result<Data, String> },
+    /// A new or imported book: its data on success, so it can open without reading it back.
+    Created { name: String, result: Result<Data, String> },
+    Inspected { source: PathBuf, result: Result<Preview, ReadError> },
+    Renamed { from: String, to: String, result: Result<(), String> },
+    Trashed { name: String, result: Result<PathBuf, String> },
+    Exported { dest: PathBuf, result: Result<(), String> },
 }
 
 enum Msg {
-    Save(Box<Data>),
+    Save { path: PathBuf, data: Box<Data> },
+    Job(Job),
     Flush(Sender<()>),
 }
 
@@ -155,57 +93,83 @@ struct Shared {
     error: Option<String>,
     writes: u64,
     waker: Option<rune::Waker>,
+    replies: Vec<Reply>,
+    /// Jobs sent and not yet answered.
+    in_flight: usize,
 }
 
-/// The background saver for one data folder. Dropping it writes anything pending and stops.
+/// The background thread for one data folder. Dropping it writes anything pending and stops.
 pub struct Store {
-    dir: PathBuf,
+    root: PathBuf,
     tx: Option<Sender<Msg>>,
     shared: Arc<Mutex<Shared>>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl Store {
-    /// Starts the saver thread for `dir`. Nothing is written until [`Store::save`].
-    pub fn open(dir: PathBuf) -> Store {
-        Store::with_timing(dir, DEBOUNCE, MAX_DELAY)
+    /// Starts the thread for the data folder `root`. Nothing is written until asked.
+    pub fn open(root: PathBuf, trash: Trash) -> Store {
+        Store::with_timing(root, trash, DEBOUNCE, MAX_DELAY)
     }
 
     /// [`Store::open`] with other coalescing times (tests).
-    pub fn with_timing(dir: PathBuf, debounce: Duration, max_delay: Duration) -> Store {
+    pub fn with_timing(root: PathBuf, trash: Trash, debounce: Duration, max_delay: Duration) -> Store {
         let (tx, rx) = mpsc::channel();
         let shared = Arc::new(Mutex::new(Shared::default()));
-        let (d, s) = (dir.clone(), shared.clone());
+        let (r, s) = (root.clone(), shared.clone());
         // A thread of its own rather than `rune::task`: coalescing needs `recv_timeout`.
         let thread = std::thread::Builder::new()
-            .name("money-saver".into())
-            .spawn(move || saver(&d, &rx, &s, debounce, max_delay))
+            .name("money-store".into())
+            .spawn(move || Worker { root: r, trash, shared: s, moved: HashMap::new(), gone: Vec::new() }.run(&rx, debounce, max_delay))
             .ok();
-        Store { dir, tx: thread.is_some().then_some(tx), shared, thread }
+        Store { root, tx: thread.is_some().then_some(tx), shared, thread }
     }
 
-    /// The data file's path.
-    pub fn path(&self) -> PathBuf {
-        self.dir.join(FILE_NAME)
+    /// The data folder.
+    pub fn root(&self) -> &Path {
+        &self.root
     }
 
-    /// Queues `data` to be written; a later call before the write replaces it.
-    pub fn save(&self, data: Data) {
-        let sent = self.tx.as_ref().is_some_and(|tx| tx.send(Msg::Save(Box::new(data))).is_ok());
-        if !sent {
+    /// Queues `data` to be written to `path`; a later save before the write replaces it.
+    pub fn save(&self, path: PathBuf, data: Data) {
+        if !self.send(Msg::Save { path, data: Box::new(data) }) {
             self.lock().error = Some("the background saver is not running".into());
         }
     }
 
-    /// Writes anything pending now and waits up to `timeout` for it. True when the write
-    /// finished (or there was nothing to write) in time.
-    pub fn flush(&self, timeout: Duration) -> bool {
-        let (ack, done) = mpsc::channel();
-        let Some(tx) = &self.tx else { return false };
-        tx.send(Msg::Flush(ack)).is_ok() && done.recv_timeout(timeout).is_ok()
+    /// Queues a book operation; its [`Reply`] comes back through [`Store::take_replies`].
+    pub fn run(&self, job: Job) {
+        self.lock().in_flight += 1;
+        if !self.send(Msg::Job(job)) {
+            let mut s = self.lock();
+            s.in_flight -= 1;
+            s.error = Some("the background saver is not running".into());
+        }
     }
 
-    /// Called (from the saver thread) when a write fails, so the UI's poll can show it.
+    /// Replies that have arrived since the last call.
+    pub fn take_replies(&self) -> Vec<Reply> {
+        std::mem::take(&mut self.lock().replies)
+    }
+
+    /// Whether a job is still running or its reply hasn't been taken.
+    pub fn busy(&self) -> bool {
+        let s = self.lock();
+        s.in_flight > 0 || !s.replies.is_empty()
+    }
+
+    fn send(&self, msg: Msg) -> bool {
+        self.tx.as_ref().is_some_and(|tx| tx.send(msg).is_ok())
+    }
+
+    /// Writes anything pending now and waits up to `timeout` for it (and for jobs sent before).
+    /// True when it finished in time.
+    pub fn flush(&self, timeout: Duration) -> bool {
+        let (ack, done) = mpsc::channel();
+        self.send(Msg::Flush(ack)) && done.recv_timeout(timeout).is_ok()
+    }
+
+    /// Called (from the thread) when a reply arrives or a save fails or recovers.
     pub fn set_waker(&self, waker: rune::Waker) {
         self.lock().waker = Some(waker);
     }
@@ -215,7 +179,7 @@ impl Store {
         self.lock().error.clone()
     }
 
-    /// How many writes have succeeded.
+    /// How many saves have been written.
     pub fn writes(&self) -> u64 {
         self.lock().writes
     }
@@ -234,52 +198,187 @@ impl Drop for Store {
     }
 }
 
-/// The saver thread: holds the newest unsaved document and writes it when edits pause.
-fn saver(dir: &Path, rx: &Receiver<Msg>, shared: &Mutex<Shared>, debounce: Duration, max_delay: Duration) {
-    let mut pending: Option<Box<Data>> = None;
-    let mut first = Instant::now();
-    let mut last = Instant::now();
-    let write_pending = |pending: &mut Option<Box<Data>>| {
-        let Some(data) = pending.take() else { return };
-        let result = write(dir, &data);
-        let mut s = shared.lock().unwrap_or_else(PoisonError::into_inner);
-        let was_failing = s.error.is_some();
-        match result {
-            Ok(()) => {
-                s.writes += 1;
-                s.error = None;
-            }
-            Err(e) => s.error = Some(format!("Couldn't save to {}: {e}", dir.join(FILE_NAME).display())),
-        }
-        if was_failing != s.error.is_some()
-            && let Some(w) = &s.waker
-        {
+struct Worker {
+    root: PathBuf,
+    trash: Trash,
+    shared: Arc<Mutex<Shared>>,
+    /// Books renamed this session: a save for the old path goes to the new one.
+    moved: HashMap<PathBuf, PathBuf>,
+    /// Books moved to the Trash this session: a late save for them is refused.
+    gone: Vec<PathBuf>,
+}
+
+impl Worker {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Shared> {
+        self.shared.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn wake(&self) {
+        if let Some(w) = &self.lock().waker {
             w();
         }
-    };
-    loop {
-        let msg = if pending.is_some() {
-            let due = (last + debounce).min(first + max_delay);
-            rx.recv_timeout(due.saturating_duration_since(Instant::now()))
-        } else {
-            rx.recv().map_err(|_| RecvTimeoutError::Disconnected)
-        };
-        match msg {
-            Ok(Msg::Save(data)) => {
-                last = Instant::now();
-                if pending.is_none() {
-                    first = last;
+    }
+
+    fn run(mut self, rx: &Receiver<Msg>, debounce: Duration, max_delay: Duration) {
+        let mut pending: Option<(PathBuf, Box<Data>)> = None;
+        let mut first = Instant::now();
+        let mut last = Instant::now();
+        loop {
+            let msg = if pending.is_some() {
+                let due = (last + debounce).min(first + max_delay);
+                rx.recv_timeout(due.saturating_duration_since(Instant::now()))
+            } else {
+                rx.recv().map_err(|_| RecvTimeoutError::Disconnected)
+            };
+            match msg {
+                Ok(Msg::Save { path, data }) => {
+                    last = Instant::now();
+                    match &pending {
+                        // Another book's edits are waiting: write them first.
+                        Some((p, _)) if *p != path => self.write_pending(&mut pending),
+                        _ => {}
+                    }
+                    if pending.is_none() {
+                        first = last;
+                    }
+                    pending = Some((path, data));
                 }
-                pending = Some(data);
+                Ok(Msg::Job(job)) => {
+                    self.write_pending(&mut pending);
+                    let replies = self.job(job);
+                    {
+                        let mut s = self.lock();
+                        s.in_flight = s.in_flight.saturating_sub(1);
+                        s.replies.extend(replies);
+                    }
+                    self.wake();
+                }
+                Ok(Msg::Flush(ack)) => {
+                    self.write_pending(&mut pending);
+                    ack.send(()).ok();
+                }
+                Err(RecvTimeoutError::Timeout) => self.write_pending(&mut pending),
+                Err(RecvTimeoutError::Disconnected) => {
+                    self.write_pending(&mut pending);
+                    return;
+                }
             }
-            Ok(Msg::Flush(ack)) => {
-                write_pending(&mut pending);
-                ack.send(()).ok();
+        }
+    }
+
+    /// Where a save for `path` goes now (following renames), or `None` if its book is gone.
+    fn target(&self, path: &Path) -> Option<PathBuf> {
+        let mut p = path.to_path_buf();
+        let mut hops = 0;
+        while let Some(next) = self.moved.get(&p) {
+            p = next.clone();
+            hops += 1;
+            if hops > 64 {
+                break;
             }
-            Err(RecvTimeoutError::Timeout) => write_pending(&mut pending),
-            Err(RecvTimeoutError::Disconnected) => {
-                write_pending(&mut pending);
-                return;
+        }
+        (!self.gone.contains(&p)).then_some(p)
+    }
+
+    fn write_pending(&mut self, pending: &mut Option<(PathBuf, Box<Data>)>) {
+        let Some((path, data)) = pending.take() else { return };
+        let result = match self.target(&path) {
+            Some(target) => folder::write(&target, &data).map_err(|e| format!("Couldn't save to {}: {e}", target.display())),
+            None => Err(format!("Couldn't save: {} was moved to the Trash.", path.display())),
+        };
+        let changed = {
+            let mut s = self.lock();
+            let was_failing = s.error.is_some();
+            match result {
+                Ok(()) => {
+                    s.writes += 1;
+                    s.error = None;
+                }
+                Err(e) => s.error = Some(e),
+            }
+            was_failing != s.error.is_some()
+        };
+        if changed {
+            self.wake();
+        }
+    }
+
+    /// A book now lives at `path` (made or renamed there): saves for it go there again.
+    fn revive(&mut self, path: &Path) {
+        self.gone.retain(|g| g != path);
+        self.moved.remove(path);
+    }
+
+    fn listed(&self) -> Reply {
+        Reply::Listed(folder::list(&self.root))
+    }
+
+    fn job(&mut self, job: Job) -> Vec<Reply> {
+        let root = self.root.clone();
+        match job {
+            Job::List => vec![self.listed()],
+            Job::Open { name } => {
+                let path = folder::book_path(&root, &name);
+                let result = match folder::open(&path) {
+                    Opened::Ok(data) => Ok(data),
+                    Opened::SetAside { reason, kept } => {
+                        Err(crate::books::migrate::set_aside_notice(&name, &reason.detail(), &kept))
+                    }
+                    Opened::Failed(message) => Err(message),
+                };
+                let changed = result.is_err();
+                let mut replies = vec![Reply::Opened { name, result }];
+                if changed {
+                    replies.push(self.listed());
+                }
+                replies
+            }
+            Job::Create { name, data } => {
+                let result = folder::create(&root, &name, &data).map(|path| self.revive(&path)).map(|()| *data).map_err(|e| match e {
+                    folder::PlaceError::Exists => format!("There's already a book called \u{201c}{name}\u{201d}."),
+                    folder::PlaceError::Io(e) => format!("Money couldn't create the book's file ({e})."),
+                });
+                vec![Reply::Created { name, result }, self.listed()]
+            }
+            Job::Inspect { source } => {
+                let result = folder::inspect(&source);
+                vec![Reply::Inspected { source, result }]
+            }
+            Job::Import { name, color, source } => {
+                let result = folder::import(&root, &name, color, &source)
+                    .inspect(|path| self.revive(path))
+                    .and_then(|path| folder::read(&path).map_err(|e| e.detail()))
+                    .map_err(|e| format!("Money couldn't import the file ({e}). No book was created."));
+                vec![Reply::Created { name, result }, self.listed()]
+            }
+            Job::Rename { from, to } => {
+                let old = folder::book_path(&root, &from);
+                let result = match folder::rename(&root, &from, &to) {
+                    Ok(new) => {
+                        self.revive(&new);
+                        self.moved.insert(old, new);
+                        Ok(())
+                    }
+                    Err(folder::PlaceError::Exists) => Err(format!("There's already a file called {}.", folder::file_name(&to))),
+                    Err(folder::PlaceError::Io(e)) => Err(format!("Money couldn't rename the file ({e}).")),
+                };
+                vec![Reply::Renamed { from, to, result }, self.listed()]
+            }
+            Job::Trash { name } => {
+                let path = folder::book_path(&root, &name);
+                let result = self.trash.put(&path);
+                if result.is_ok() {
+                    self.gone.push(path);
+                }
+                vec![Reply::Trashed { name, result }, self.listed()]
+            }
+            Job::Export { data, dest } => {
+                let result = if folder::in_books(&root, &dest) {
+                    Err("Choose a place outside Money's Books folder: a file there would be a book.".into())
+                } else {
+                    folder::write(&dest, &data).map_err(|e| format!("Money couldn't write the copy ({e})."))
+                };
+                vec![Reply::Exported { dest, result }]
             }
         }
     }

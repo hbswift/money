@@ -1,15 +1,18 @@
-//! The window: sidebar navigation, the notice banner, and the current screen.
+//! The window: the sidebar (book switcher, navigation), the toolbar, the notice banner and the
+//! current screen; or, with no book at all, the first-launch screen.
 //!
-//! Each screen is `fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> El`:
+//! Each screen is `fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen`:
 //! `k` is this frame's kit (light or dark), `layer` collects overlays (dialogs, popovers)
-//! mounted above the window by `rune_kit::root`.
+//! mounted above the window by `rune_kit::root`. The screen's `TopBar` goes in the window's
+//! toolbar: the sidebar toggle, the switcher when the sidebar is hidden, the title with the
+//! book's dot and name under it, the screen's scope controls, and its actions at the end.
 
-use rune::{Chrome, Cx, El, KeyEvent, Tx, col, icon, row, text};
-use rune_kit::shell::{self, Sidebar, SidebarRow, SidebarToggle, SplitView};
-use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit};
+use rune::{Chrome, Cx, El, KeyEvent, Tx, col, el, icon, row, text};
+use rune_kit::shell::{self, Sidebar, SidebarRow, SplitView, Toolbar};
+use rune_kit::{IconButton, IconButtonVariant, Kit};
 
 use crate::app::{App, Route};
-use crate::ui::{icons, theme};
+use crate::ui::{Screen, TopBar, icons, theme};
 
 /// The default window size, and the smallest it can be made, in points.
 pub const WINDOW_SIZE: (f32, f32) = (1180.0, 760.0);
@@ -49,23 +52,24 @@ fn key_of(route: Route) -> &'static str {
 }
 
 fn nav_row(s: &App, k: &Kit, route: Route, label: &str, glyph: &'static rune::Icon) -> El {
-    SidebarRow::new(label)
-        .icon(glyph)
-        .selected(s.route == route)
-        .on_select(move |s: &mut App, _: &mut Tx| s.navigate(route))
-        .build(k)
-        .key(key_of(route))
+    let selected = s.route == route;
+    let mut r = SidebarRow::new(label).selected(selected).on_select(move |s: &mut App, _: &mut Tx| s.navigate(route));
+    // The selected screen's icon takes the book's colour.
+    r = if selected { r.avatar(icon(glyph, 16.0).color(theme::book_ink(k, s.book_color()))) } else { r.icon(glyph) };
+    r.build(k).key(key_of(route))
 }
 
-fn sidebar(s: &App, k: &Kit) -> El {
+fn sidebar(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     let sb = Sidebar::new()
         .label("Sections")
+        .header(crate::books::switcher::view(s, k, layer, false))
+        .header_padding(2.0, 10.0)
         .footer(nav_row(s, k, Route::Settings, "Settings", &icons::SETTINGS));
     NAV.iter().fold(sb, |sb, (route, label, glyph)| sb.child(nav_row(s, k, *route, label, glyph))).build(k)
 }
 
 /// The screen for the current route.
-fn screen(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> El {
+fn screen(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     match s.route {
         Route::Overview => crate::overview::view(s, cx, k, layer),
         Route::NetWorth => crate::networth::view(s, cx, k, layer),
@@ -102,21 +106,89 @@ fn notice(k: &Kit, message: &str) -> El {
         )
 }
 
+fn notice_strip(s: &App, k: &Kit) -> Option<El> {
+    let n = s.notice.as_ref()?;
+    let width = theme::PAGE_MAX_W - 2.0 * theme::PAGE_PAD;
+    Some(col().w_full().items_center().px(theme::PAGE_PAD).pt(4.0).pb(10.0).child(notice(k, n).max_w(width)))
+}
+
+/// The toolbar's leading items: the sidebar toggle, the switcher (sidebar hidden), the title
+/// and its line, then the scope controls.
+fn toolbar(s: &App, k: &Kit, layer: &mut Vec<El>, bar: TopBar) -> Toolbar {
+    let open = s.sidebar.is_open();
+    let label = if open { "Hide sidebar" } else { "Show sidebar" };
+    let toggle = IconButton::new(&icons::SIDEBAR)
+        .variant(IconButtonVariant::GhostMuted)
+        .label(label)
+        .help(label)
+        .on_press(|s: &mut App, _: &mut Tx| s.sidebar.toggle())
+        .build(k)
+        .expanded(open)
+        .key("sidebar-toggle-button");
+    let mut t = Toolbar::new().leading(toggle);
+    if !open {
+        t = t.leading(crate::books::switcher::view(s, k, layer, true)).leading(separator(k));
+    }
+    let mut line = row().gap(5.0).items_center();
+    let mut words = Vec::new();
+    if open {
+        line = line.child(crate::ui::book::book_dot(k, s.book_color()));
+        words.push(s.book_name().to_owned());
+    }
+    words.extend(bar.subtitle);
+    let line = line.child(
+        text(words.join(" \u{b7} ")).font(theme::TOOLBAR_SUBTITLE).color(k.c.text_muted).single_line().truncate().shrink().min_w(0.0),
+    );
+    let titles = col()
+        .key("toolbar-title")
+        .ml(4.0)
+        .mr(4.0)
+        .shrink()
+        .min_w(0.0)
+        .child(text(bar.title).font(theme::TOOLBAR_TITLE).color(k.c.text_base).role("heading").single_line().truncate())
+        .child(line);
+    t = t.leading(titles);
+    if !bar.scope.is_empty() {
+        t = t.leading(separator(k));
+        for e in bar.scope {
+            t = t.leading(e);
+        }
+    }
+    for a in bar.actions {
+        t = t.trailing(a);
+    }
+    t
+}
+
+fn separator(k: &Kit) -> El {
+    el().w(1.0).h(20.0).mx(6.0).fill(k.c.border_weak).a11y_hidden()
+}
+
 /// The window's view (`AppSpec::view`).
 pub fn view(s: &App, cx: &mut Cx<App>) -> El {
     let k = theme::kit(cx.system_dark());
     let mut layer = Vec::new();
-    let body = screen(s, cx, &k, &mut layer);
+    if s.book.is_none() {
+        let body = if s.books_busy() { el().w_full().h_full().fill(k.c.bg_base) } else { crate::books::first_launch::view(s, &k, &mut layer) };
+        let body = col().key("first-launch-window").w_full().h_full().fill(k.c.bg_base).children(notice_strip(s, &k).map(|n| n.pt(52.0))).child(body.grow(1.0).min_h(0.0));
+        crate::books::dialogs(s, &k, &mut layer);
+        return rune_kit::root(body, layer);
+    }
+    let Screen { bar, body } = screen(s, cx, &k, &mut layer);
+    crate::books::dialogs(s, &k, &mut layer);
     let mut main = col().key("main").w_full().h_full().min_h(0.0);
-    if let Some(n) = &s.notice {
-        let width = theme::PAGE_MAX_W - 2.0 * theme::PAGE_PAD;
-        main = main.child(col().w_full().items_center().px(theme::PAGE_PAD).pt(16.0).child(notice(&k, n).max_w(width)));
+    if let Some(n) = notice_strip(s, &k) {
+        main = main.child(n);
     }
     main = main.child(col().w_full().grow(1.0).min_h(0.0).child(body));
+    let toolbar = toolbar(s, &k, &mut layer, bar);
     let split = SplitView::new(main)
-        .sidebar(&s.sidebar, |s: &mut App| &mut s.sidebar, sidebar(s, &k))
+        .sidebar(&s.sidebar, |s: &mut App| &mut s.sidebar, sidebar(s, &k, &mut layer))
+        .toolbar(toolbar)
+        .toolbar_in_panel()
+        .flat_main(true)
+        .hide_sidebar_toggle()
         .titlebar_inset(cx.titlebar_inset())
-        .sidebar_toggle(SidebarToggle::new().size(ControlSize::Regular).in_header())
         .reduced_motion(cx.is_reduced_motion())
         .build(&k);
     rune_kit::root(split, layer)
@@ -126,7 +198,7 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
 /// switch screens, ⌘, Settings, ⌘N Add Bill, ⌘U Update Balances), and ⇧⌘B / ⌃⌘S show and hide
 /// the sidebar.
 pub fn on_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if shell::is_sidebar_toggle(ev) {
+    if s.book.is_some() && shell::is_sidebar_toggle(ev) {
         s.sidebar.toggle();
         return true;
     }

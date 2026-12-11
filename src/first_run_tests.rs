@@ -7,22 +7,31 @@ use rune::{Key, KeyEvent, Mods, Runtime};
 
 use crate::app::{App, Route};
 use crate::model::{AccountCategory, AccountId, Data, Date, Money};
-use crate::store::{self, Store};
-use crate::testutil::{TempDir, focused_key, frames, node, press, runtime, shows_text, type_text};
+use crate::testutil::{TempDir, focused_key, frames, node, press, runtime, saved, settle, shows_text, trash_of, type_text};
 
 fn date(y: i32, m: u32, d: u32) -> Date {
     Date::new(y, m, d).unwrap_or_else(|| panic!("valid date"))
 }
 
-/// The app as `main` would start it on `today`, over whatever the data folder holds.
+/// The app as `main` would start it on `today`, over whatever the data folder holds. A
+/// brand-new folder shows the first-launch screen: the first book is made there ("Home").
 fn launch(dir: &TempDir, today: Date, route: Route) -> Runtime<App> {
-    let loaded = store::load(&dir.0);
-    assert!(loaded.notice.is_none(), "{:?}", loaded.notice);
-    let mut app = App::new(loaded.data, Some(Store::open(dir.0.clone())), today);
+    let startup = crate::books::migrate::startup(&dir.0, Some("Home"));
+    assert!(startup.notices.is_empty(), "{:?}", startup.notices);
+    let mut app = App::start(startup, Some(dir.0.clone()), trash_of(&dir.0), today);
+    let first = app.book.is_none();
     app.route = route;
     let mut rt = runtime(app);
     rt.frame(0.0);
     frames(&mut rt, 1);
+    if first {
+        assert!(shows_text(&rt.accessibility_json(), "Welcome to Money"));
+        rt.click("first/create");
+        settle(&mut rt);
+        assert_eq!(rt.state.book.as_deref(), Some("Home"), "the first book was made");
+        rt.update(move |s, _| s.navigate(route));
+        frames(&mut rt, 2);
+    }
     rt
 }
 
@@ -31,7 +40,7 @@ fn quit(rt: Runtime<App>, dir: &TempDir) -> Data {
     let mut rt = rt;
     rt.state.flush();
     drop(rt);
-    store::load(&dir.0).data
+    saved(&dir.0, "Home")
 }
 
 fn shortcut(rt: &mut Runtime<App>, key: char) {
@@ -93,7 +102,9 @@ fn a_new_users_first_month_survives_quitting_and_shows_on_every_screen() {
 
     let on_disk = quit(rt, &dir);
     assert_eq!(on_disk.accounts.len(), 2);
-    assert_eq!(dir.files(), vec!["money.json".to_owned()], "one file, no temp or corrupt copies");
+    assert_eq!(dir.files(), vec!["Books".to_owned()], "one folder");
+    let books: Vec<String> = std::fs::read_dir(dir.0.join("Books")).map(|r| r.filter_map(Result::ok).map(|e| e.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default();
+    assert_eq!(books, ["Home.json"], "one file, no temp or corrupt copies");
 
     // ---- November 1, reopened: new balances from the menu shortcut, then bills. ----
     let nov = date(2026, 11, 1);
@@ -196,7 +207,7 @@ fn a_new_users_first_month_survives_quitting_and_shows_on_every_screen() {
     let mut rt = launch(&dir, nov, Route::NetWorth);
     let tree = rt.accessibility_json();
     assert!(shows_text(&tree, "$2,720"), "net worth");
-    assert!(shows_text(&tree, "As of Nov 1, 2026 · 2 snapshots"));
+    assert!(shows_text(&tree, "as of Nov 1, 2026 · 2 snapshots"));
     assert!(node(&tree, &format!("networth/account-{checking}")).is_some());
     assert!(shows_text(&tree, "$3,100.00") && shows_text(&tree, "$380.00"));
 

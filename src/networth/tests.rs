@@ -4,7 +4,7 @@ use rune::Key;
 
 use crate::app::{App, Route};
 use crate::model::{AccountCategory, Data, Money, demo};
-use crate::store::{self, Store};
+use crate::testutil::{saved, store};
 use crate::testutil::{TempDir, frames, has_state, node, press, runtime, shows_text, type_text};
 
 fn open_dialog(rt: &mut rune::Runtime<App>) {
@@ -16,8 +16,7 @@ fn open_dialog(rt: &mut rune::Runtime<App>) {
 #[test]
 fn add_account_end_to_end_saves_and_shows_it() {
     let dir = TempDir::new("add-account");
-    let store = Store::open(dir.0.clone());
-    let mut app = App::new(Data::new_file(), Some(store), demo::today());
+    let mut app = App::new(Data::new_file(), Some(store(&dir.0)), demo::today());
     app.route = Route::NetWorth;
     let mut rt = runtime(app);
     rt.frame(0.0);
@@ -52,8 +51,8 @@ fn add_account_end_to_end_saves_and_shows_it() {
 
     // And it was saved: the poll handed it to the store; quitting flushes it to disk.
     rt.state.flush();
-    let loaded = store::load(&dir.0);
-    assert!(loaded.data.accounts.iter().any(|a| a.name == "Joint Checking"));
+    let loaded = saved(&dir.0, "Home");
+    assert!(loaded.accounts.iter().any(|a| a.name == "Joint Checking"));
     assert!(rt.duplicate_keys().is_empty(), "{:?}", rt.duplicate_keys());
 }
 

@@ -23,8 +23,12 @@ fn press(rt: &mut rune::Runtime<App>, key: char) {
 fn every_command_has_a_menu_item_and_a_parseable_unique_shortcut() {
     let ids: Vec<&str> = COMMANDS.iter().map(|c| c.id).collect();
     for c in COMMANDS {
-        assert!(c.shortcut().parse::<rune::Shortcut>().is_ok(), "{}: {}", c.id, c.shortcut());
         assert_eq!(ids.iter().filter(|i| **i == c.id).count(), 1, "{}", c.id);
+        if c.key == super::NO_KEY {
+            assert!(c.shortcut().is_empty(), "{}", c.id);
+            continue;
+        }
+        assert!(c.shortcut().parse::<rune::Shortcut>().is_ok(), "{}: {}", c.id, c.shortcut());
         let same = COMMANDS.iter().filter(|o| o.key == c.key && o.shift == c.shift && o.ctrl == c.ctrl).count();
         assert_eq!(same, 1, "{} shares its shortcut", c.id);
     }

@@ -8,7 +8,6 @@ use super::Tab;
 use super::scenes::{many_accounts, one_snapshot};
 use crate::app::{App, Route};
 use crate::model::{AccountId, Data, Money, demo};
-use crate::store::{self, Store};
 use crate::testutil::{TempDir, frames, has_state, node, press, runtime, shows_text, type_text};
 
 type Rt = rune::Runtime<App>;
@@ -53,7 +52,7 @@ fn open_update(rt: &mut Rt) {
 #[test]
 fn update_balances_saves_a_snapshot_and_the_screen_shows_it() {
     let dir = TempDir::new("update-balances");
-    let mut app = App::new(demo::data(), Some(Store::open(dir.0.clone())), demo::today());
+    let mut app = App::new(demo::data(), Some(crate::testutil::store(&dir.0)), demo::today());
     app.route = Route::NetWorth;
     let mut rt = runtime(app);
     rt.frame(0.0);
@@ -102,14 +101,14 @@ fn update_balances_saves_a_snapshot_and_the_screen_shows_it() {
 
     // The screen moved on: header, cards and the account's row.
     let tree = rt.accessibility_json();
-    assert!(shows_text(&tree, &format!("As of Nov 20, 2026 · {} snapshots", before + 1)));
+    assert!(shows_text(&tree, &format!("as of Nov 20, 2026 · {} snapshots", before + 1)));
     assert!(shows_text(&tree, "since Nov 1, 2026"));
     assert!(shows_text(&tree, "Everyday Checking, $5,000.00"));
     assert!(shows_text(&tree, "Since Nov 1, 2026"));
 
     rt.state.flush();
-    let loaded = store::load(&dir.0);
-    assert_eq!(loaded.data.snapshots.len(), before + 1);
+    let loaded = crate::testutil::saved(&dir.0, "Home");
+    assert_eq!(loaded.snapshots.len(), before + 1);
     assert!(rt.duplicate_keys().is_empty(), "{:?}", rt.duplicate_keys());
 }
 
@@ -275,7 +274,7 @@ fn delete_a_snapshot_with_confirmation() {
     assert!(rt.state.data.snapshot(latest).is_none());
     assert!(rt.state.is_dirty() || !rt.state.saves());
     let tree = rt.accessibility_json();
-    assert!(shows_text(&tree, "As of Oct 1, 2026 · 17 snapshots"));
+    assert!(shows_text(&tree, "as of Oct 1, 2026 · 17 snapshots"));
     assert!(shows_text(&tree, "since Sep 1, 2026"));
 }
 

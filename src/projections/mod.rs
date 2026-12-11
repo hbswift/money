@@ -22,7 +22,7 @@ use rune_kit::Kit;
 
 use crate::app::{App, Route, Scene};
 use crate::model::{AccountCategory, AccountId, Assumption, Balance, Data, Date, ScenarioId, demo};
-use crate::ui::{EmptyState, PageHeader, TextDraft, icons, page};
+use crate::ui::{EmptyState, Screen, TextDraft, TopBar, icons, page};
 
 /// The horizon a new window starts with, in years.
 pub const DEFAULT_HORIZON: u32 = 10;
@@ -184,9 +184,9 @@ fn thin_data() -> Data {
     d
 }
 
-pub fn view(s: &App, _cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> El {
+pub fn view(s: &App, _cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     let d = &s.data;
-    let header = PageHeader::new("Projections");
+    let header = TopBar::new("Projections");
     if d.active_accounts().next().is_none() {
         let empty = EmptyState::new(
             "No accounts to project",
@@ -196,7 +196,7 @@ pub fn view(s: &App, _cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> El {
         .icon(&icons::PROJECTIONS)
         .action("projections/start", "Add account", crate::menu::add_account)
         .build(k);
-        return page(k, "projections", header.subtitle("Where your net worth is heading").build(k), [empty]);
+        return header.subtitle("Where your net worth is heading").over(page(k, "projections", [empty]));
     }
     let Some(snapshot) = d.latest_snapshot() else {
         let empty = EmptyState::new(
@@ -207,7 +207,7 @@ pub fn view(s: &App, _cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> El {
         .icon(&icons::PROJECTIONS)
         .action("projections/start", "Update balances", crate::menu::update_balances)
         .build(k);
-        return page(k, "projections", header.subtitle("No balances recorded yet").build(k), [empty]);
+        return header.subtitle("No balances recorded yet").over(page(k, "projections", [empty]));
     };
     if d.scenarios.is_empty() {
         let empty = EmptyState::new(
@@ -218,7 +218,7 @@ pub fn view(s: &App, _cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> El {
         .icon(&icons::PROJECTIONS)
         .action("projections/restore", "Add default scenarios", |s: &mut App, _: &mut Tx| s.restore_default_scenarios())
         .build(k);
-        return page(k, "projections", header.subtitle("No scenarios").build(k), [empty]);
+        return header.subtitle("No scenarios").over(page(k, "projections", [empty]));
     }
     let projections = d.project_all(s.projections.horizon);
     let years = s.projections.horizon;
@@ -232,16 +232,15 @@ pub fn view(s: &App, _cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> El {
         if years == 1 { "year" } else { "years" },
     );
     dialogs::build(s, k, layer);
-    page(
+    header.subtitle(subtitle).over(page(
         k,
         "projections",
-        header.subtitle(subtitle).build(k),
         [
             chart::build(s, k, &projections, snapshot.date),
             assumptions::build(s, k, &projections),
             milestones::build(s, k, &projections),
         ],
-    )
+    ))
 }
 
 /// `1 year`, `5 years`.
