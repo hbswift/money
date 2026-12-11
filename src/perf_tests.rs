@@ -150,8 +150,8 @@ fn perf_every_screen_with_ten_years_of_data() {
     rt.update(|s, _| s.networth.update = None);
     frames(&mut rt, 2);
     let tabs = [crate::networth::Tab::Accounts, crate::networth::Tab::Snapshots];
-    report("Net worth: switch Accounts / Compare / History", time(&mut rt, 30, |rt, i| {
-        let t = tabs[i % 3];
+    report("Net worth: switch Accounts / Snapshots", time(&mut rt, 30, |rt, i| {
+        let t = tabs[i % 2];
         rt.update(move |s, _| s.networth.tab = t);
     }));
     rt.update(|s, _| s.networth.tab = crate::networth::Tab::Snapshots);

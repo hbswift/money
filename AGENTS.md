@@ -55,9 +55,9 @@ python3 -I packaging/icon/make_icon.py /abs/out   # the app icon: PNGs at every 
 - **Performance numbers** come from `--profile perf` (release codegen, no incremental), as
   Rune's own docs say. `src/perf_tests.rs` builds ten years of a heavy user's data (20
   accounts, 120 snapshots, 4,800 bills) and times one headless frame after each common input.
-  Measured at the end of the polish pass: every interaction 1.5–8 ms median (a keystroke in Add
-  bill 3.3 ms; 4.6 ms with 19,200 bills; changing the Expenses year 8 ms; first visit to a
-  screen up to 20 ms). Headless numbers leave out GPU upload and presentation. Nothing is
+  Measured after the Open Book redesign: every interaction 1.7–4.7 ms median (a keystroke in
+  Add bill 2.3 ms; 3.6 ms with 19,200 bills; changing the Expenses year 4 ms; switching screens
+  4.7 ms median, 15 ms worst). Headless numbers leave out GPU upload and presentation. Nothing is
   cached; if a screen gets slow, cache derived data with `rune::Selector` (Rune README,
   "Derived data and reactive regions") rather than per frame.
 - Never read or write the real data folder in tests or snaps. Headless runs (`--snap`, `--tree`,
