@@ -16,6 +16,11 @@ pub fn kit(dark: bool) -> Kit {
         PaletteSeed { bg: oklch(0.982, 0.002, 95.0), fg: oklch(0.23, 0.012, 265.0), accent: oklch(0.50, 0.13, 255.0) }
     };
     let mut k = Kit::from_palette(seed);
+    // The window ground around the main pane (the sidebar's backdrop). The kit makes it the page's
+    // own colour, so in dark mode the sidebar and the page were one slab split by a faint line;
+    // a step darker in dark (lighter page on a deeper ground, as macOS draws a sidebar) and a
+    // step greyer in light sets the two apart.
+    k.c.bg_deep = if dark { oklch(0.165, 0.006, 265.0) } else { oklch(0.958, 0.003, 95.0) };
     let role = |ink: Color| StateColors { bg: ink.alpha(if dark { 0.16 } else { 0.10 }), fg: ink, border: ink.alpha(0.35), icon: ink };
     k.c.success = role(gain_ink(dark));
     k.c.danger = role(loss_ink(dark));
