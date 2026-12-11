@@ -42,3 +42,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends cpio && rm -rf 
  && mv /tmp/sdk/Library/Developer/CommandLineTools/SDKs/MacOSX27.2.sdk /opt/ \
  && test -f /opt/MacOSX27.2.sdk/SDKSettings.json && rm -rf /tmp/sdk /tmp/sdk.pkg
 ENV SDKROOT=/opt/MacOSX27.2.sdk
+
+# Lints: `./dev cargo clippy` (the minimal toolchain profile above leaves clippy out).
+RUN rustup component add clippy --toolchain 1.99.1
