@@ -194,8 +194,22 @@ fn archived_accounts_and_missing_balances() {
     if let Some(a) = d.accounts.iter_mut().find(|a| a.id == fund) {
         a.archived = true;
     }
+    // Archived with a balance still in the latest snapshot: held flat, so "now" is still the
+    // net worth Net worth shows.
     let starts = d.projection_starts(&d.scenarios[0]).unwrap_or_default();
-    assert!(starts.iter().all(|a| a.account != fund), "archived accounts aren't projected");
+    let held = starts.iter().find(|a| a.account == fund);
+    assert_eq!(held.map(|a| (a.balance, a.annual_rate, a.monthly)), Some((10_000.0, 0.0, 0.0)));
+    for s in d.scenarios.clone() {
+        let p = d.project(&s, 10).unwrap_or_else(|| panic!("projects"));
+        assert_eq!(p.start(), d.current_totals(), "{}", s.name);
+        assert_eq!(p.account(fund).map(|a| a.end), Some(cents(10_000.0)), "held at its balance");
+    }
+    // Once a later snapshot records it at zero (or leaves it out), it drops out.
+    let on = Date::new(2026, 12, 1).unwrap_or_else(demo::today);
+    d.record_balance(on, fund, Money::ZERO);
+    let starts = d.projection_starts(&d.scenarios[0]).unwrap_or_default();
+    assert!(starts.iter().all(|a| a.account != fund), "an archived account at zero isn't projected");
+    assert_eq!(d.project(&d.scenarios[0], 1).map(|p| p.start()), Some(d.current_totals()));
 }
 
 #[test]

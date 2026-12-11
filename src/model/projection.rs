@@ -72,7 +72,11 @@ impl ScenarioPreset {
 pub struct Scenario {
     pub id: ScenarioId,
     pub name: String,
-    /// The built-in it started as (kept through renames; `None` for user-made scenarios).
+    /// The built-in whose default rates it uses for accounts the user hasn't set
+    /// ([`Scenario::assumption`]). Kept through renames. The three defaults have their own; a
+    /// scenario made with "New scenario" gets `Expected` (so it starts from sensible rates rather
+    /// than 0% everywhere) and a duplicate keeps its original's. `None` means every unset
+    /// account grows at 0% with nothing monthly; the app never makes one, but a file may hold it.
     #[serde(default)]
     pub preset: Option<ScenarioPreset>,
     /// Per-account assumptions the user has set. Accounts without one use
@@ -371,24 +375,39 @@ pub fn milestone_years(horizon: u32) -> Vec<u32> {
 
 impl Data {
     /// What a projection of `scenario` starts from: every active account's balance in the latest
-    /// snapshot (zero if that snapshot lacks it) with the scenario's assumption. `None` before
-    /// the first snapshot.
+    /// snapshot (zero if that snapshot lacks it) with the scenario's assumption, then every
+    /// archived account that still has a balance there, held at it (0%, nothing monthly). So
+    /// the projection's "now" is the net worth Net worth shows. `None` before the first snapshot.
     pub fn projection_starts(&self, scenario: &Scenario) -> Option<Vec<AccountStart>> {
         let snapshot = self.latest_snapshot()?;
-        let starts = self
-            .active_accounts()
-            .map(|account| {
-                let a = scenario.assumption(account);
-                AccountStart {
-                    account: account.id,
-                    liability: account.is_liability(),
-                    balance: snapshot.balance(account.id).unwrap_or(Money::ZERO).to_units_f64(),
-                    annual_rate: a.annual_rate(),
-                    monthly: a.monthly.to_units_f64(),
-                }
-            })
-            .collect();
-        Some(starts)
+        let active = self.active_accounts().map(|account| {
+            let a = scenario.assumption(account);
+            AccountStart {
+                account: account.id,
+                liability: account.is_liability(),
+                balance: snapshot.balance(account.id).unwrap_or(Money::ZERO).to_units_f64(),
+                annual_rate: a.annual_rate(),
+                monthly: a.monthly.to_units_f64(),
+            }
+        });
+        let held = self.held_accounts().map(|(account, balance)| AccountStart {
+            account: account.id,
+            liability: account.is_liability(),
+            balance: balance.to_units_f64(),
+            annual_rate: 0.0,
+            monthly: 0.0,
+        });
+        Some(active.chain(held).collect())
+    }
+
+    /// Archived accounts with a non-zero balance in the latest snapshot, and that balance:
+    /// projections hold them flat so they still count in net worth.
+    pub fn held_accounts(&self) -> impl Iterator<Item = (&Account, Money)> {
+        let snapshot = self.latest_snapshot();
+        self.accounts
+            .iter()
+            .filter(|a| a.archived)
+            .filter_map(move |a| snapshot.and_then(|s| s.balance(a.id)).filter(|m| !m.is_zero()).map(|m| (a, m)))
     }
 
     /// `scenario` projected `years` ahead from the latest snapshot.

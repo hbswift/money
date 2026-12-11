@@ -127,9 +127,9 @@ fn bad_input_shows_an_inline_message_and_esc_puts_it_back() {
     assert!(shows_text(&rt.accessibility_json(), "between −50% and 50%"));
     assert_eq!(rt.state.current_assumption(k401).map(|a| a.annual_rate_bp), Some(600), "6 applied while typing; 65 and 650 are out of range");
 
-    // Reverting (what Esc does; see the note in assumptions.rs) restores what was there before
-    // the edit and clears the message.
-    rt.update(move |s, _| s.revert_assumption(k401, Field::Rate));
+    // Esc, with the field still focused, restores what was there before the edit and clears
+    // the message.
+    press(&mut rt, Key::Escape);
     frames(&mut rt, 1);
     assert_eq!(rt.state.current_assumption(k401), original);
     let cell = rt.state.assumption_cell(k401, Field::Rate);
@@ -198,6 +198,9 @@ fn scenarios_add_rename_duplicate_delete() {
     assert_eq!(rt.state.data.scenarios.len(), 4);
     let added = rt.state.data.scenarios[3].id;
     assert_eq!(edited(&rt), added, "the new scenario is selected");
+    // It starts from the Expected defaults, as its dialog says (`Scenario::preset`).
+    let preset = rt.state.data.scenario(added).and_then(|s| s.preset);
+    assert_eq!(preset, Some(crate::model::ScenarioPreset::Expected));
     let tree = rt.accessibility_json();
     assert!(node(&tree, &format!("projections/scenario-{added}")).is_some());
     assert!(shows_text(&tree, "Editing Retire early"));
@@ -358,4 +361,5 @@ fn chart_labels_land_on_round_times() {
     assert_eq!(point_label(18), "1 yr 6 mo");
     assert_eq!(point_label(480), "40 yrs");
 }
+
 

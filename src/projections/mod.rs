@@ -142,6 +142,15 @@ pub const SCENES: &[Scene] = &[
         s.projections.selected = s.data.scenarios.get(2).map(|x| x.id);
         s.ask_delete_scenario();
     }),
+    ("projections-archived", |s| {
+        // An archived account that still has a balance in the latest snapshot: held flat.
+        let mut d = demo::data();
+        let old = d.accounts.iter().find(|a| a.archived).map(|a| a.id);
+        if let (Some(id), Some(last)) = (old, d.latest_snapshot().map(|x| x.date)) {
+            d.record_balance(last, id, crate::model::Money::from_cents(1_250_00));
+        }
+        *s = App::scene(d, Route::Projections);
+    }),
     ("projections-breakdown", |s| {
         *s = App::scene(demo::data(), Route::Projections);
         s.duplicate_edited_scenario();
