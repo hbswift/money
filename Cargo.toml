@@ -29,6 +29,12 @@ winit = { git = "https://github.com/anomalyco/rune", rev = "8aed060e62bcf8ba13ad
 sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "8aed060e62bcf8ba13ad86de58da9d9291763ecd" }
 parley_engine = { git = "https://github.com/anomalyco/rune", rev = "8aed060e62bcf8ba13ad86de58da9d9291763ecd" }
 
+# Performance numbers, as Rune takes them: release codegen without incremental, which can move
+# timings. `cargo test --profile perf -- --ignored perf_` (see src/perf_tests.rs).
+[profile.perf]
+inherits = "release"
+incremental = false
+
 [profile.rune-hot]
 inherits = "dev"
 debug = 0
