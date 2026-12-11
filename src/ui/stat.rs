@@ -100,7 +100,8 @@ impl StatCard {
             foot = foot.child(d.build(k));
         }
         if let Some(c) = self.caption {
-            foot = foot.child(text(c).font(k.ty.small).color(k.c.text_muted).single_line());
+            // Wraps rather than running out of a narrow card (three cards at the minimum width).
+            foot = foot.child(text(c).font(k.ty.small).color(k.c.text_muted).wrap().shrink().min_w(0.0));
         }
         let card = col()
             .gap(6.0)
