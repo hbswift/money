@@ -102,9 +102,9 @@ fn update_balances_saves_a_snapshot_and_the_screen_shows_it() {
     // The screen moved on: header, cards and the account's row.
     let tree = rt.accessibility_json();
     assert!(shows_text(&tree, &format!("as of Nov 20, 2026 · {} snapshots", before + 1)));
-    assert!(shows_text(&tree, "since Nov 1, 2026"));
+    assert!(shows_text(&tree, "since Nov 1"));
     assert!(shows_text(&tree, "Everyday Checking, $5,000.00"));
-    assert!(shows_text(&tree, "Since Nov 1, 2026"));
+    assert!(shows_text(&tree, "Nov 1, 2026") && shows_text(&tree, "Nov 20, 2026"), "the table compares the two");
 
     rt.state.flush();
     let loaded = crate::testutil::saved(&dir.0, "Home");
@@ -193,9 +193,9 @@ fn a_long_form_tabs_to_the_last_account() {
 #[test]
 fn edit_a_snapshot_from_history() {
     let mut rt = start(demo::data());
-    rt.click_by_role("tab", "History");
+    rt.click_by_role("tab", "Snapshots");
     frames(&mut rt, 2);
-    assert_eq!(rt.state.networth.tab, Tab::History);
+    assert_eq!(rt.state.networth.tab, Tab::Snapshots);
     let jan = rt.state.data.snapshots.iter().find(|s| s.date.iso() == "2026-01-01").map(|s| s.id).unwrap_or_else(|| panic!());
     rt.update(|s, _| s.networth.snapshots.select(jan.to_string()));
     frames(&mut rt, 1);
@@ -215,31 +215,30 @@ fn edit_a_snapshot_from_history() {
 }
 
 #[test]
-fn compare_shows_each_account_and_the_totals() {
+fn the_accounts_table_compares_two_snapshots_with_totals() {
     let mut rt = start(demo::data());
-    rt.click_by_role("tab", "Compare");
-    frames(&mut rt, 2);
     let d = rt.state.data.clone();
     let c = d.latest_comparison().unwrap_or_else(|| panic!());
     let tree = rt.accessibility_json();
     for r in c.assets.iter().chain(&c.liabilities) {
-        assert!(node(&tree, &format!("networth/compare/account-{}", r.account)).is_some(), "{} listed", r.name);
+        assert!(node(&tree, &format!("networth/account-{}", r.account)).is_some(), "{} listed", r.name);
     }
     let sym = d.symbol();
     let (from, to) = (c.totals_from(), c.totals_to());
     assert!(shows_text(&tree, &format!("Net worth: {} to {}", from.net_worth.format(sym), to.net_worth.format(sym))));
-    assert!(shows_text(&tree, &format!("Total liabilities: {} to {}", from.liabilities.format(sym), to.liabilities.format(sym))));
+    assert!(shows_text(&tree, &format!("Liabilities: {} to {}", from.liabilities.format(sym), to.liabilities.format(sym))));
+    assert!(shows_text(&tree, "Compare"), "the two pickers");
     assert!(shows_text(&tree, "Oct 1, 2026") && shows_text(&tree, "Nov 1, 2026"));
     // The closed account isn't in either of the last two snapshots.
     let closed = account(&rt, "Credit Union Savings");
-    assert!(node(&tree, &format!("networth/compare/account-{closed}")).is_none());
+    assert!(node(&tree, &format!("networth/account-{closed}")).is_none());
 
     // From the first snapshot: the closed account appears, with no balance on the right.
     let first = d.snapshots.first().map(|s| s.id);
     rt.update(|s, _| s.networth.compare.from = first);
     frames(&mut rt, 2);
     let tree = rt.accessibility_json();
-    assert!(node(&tree, &format!("networth/compare/account-{closed}")).is_some());
+    assert!(node(&tree, &format!("networth/account-{closed}")).is_some());
     assert!(shows_text(&tree, "Not recorded"));
     assert!(shows_text(&tree, "Jun 1, 2025"));
     assert!(rt.duplicate_keys().is_empty(), "{:?}", rt.duplicate_keys());
@@ -253,7 +252,7 @@ fn compare_shows_each_account_and_the_totals() {
 #[test]
 fn delete_a_snapshot_with_confirmation() {
     let mut rt = start(demo::data());
-    rt.click_by_role("tab", "History");
+    rt.click_by_role("tab", "Snapshots");
     frames(&mut rt, 2);
     let latest = rt.state.data.latest_snapshot().map(|s| s.id).unwrap_or_else(|| panic!());
     rt.update(|s, _| s.networth.snapshots.select(latest.to_string()));
@@ -275,7 +274,7 @@ fn delete_a_snapshot_with_confirmation() {
     assert!(rt.state.is_dirty() || !rt.state.saves());
     let tree = rt.accessibility_json();
     assert!(shows_text(&tree, "as of Oct 1, 2026 · 17 snapshots"));
-    assert!(shows_text(&tree, "since Sep 1, 2026"));
+    assert!(shows_text(&tree, "since Sep 1"));
 }
 
 #[test]
@@ -311,11 +310,16 @@ fn edit_rename_archive_and_restore_an_account() {
     rt.click("networth/edit/manage");
     frames(&mut rt, 3);
     assert!(rt.state.data.account(brokerage).is_some_and(|a| a.archived));
-    assert!(node(&rt.accessibility_json(), &format!("networth/account-{brokerage}")).is_none(), "hidden");
-    // Show archived, open it, restore.
+    // Still in the compared snapshots, so still in the table (marked archived), the totals
+    // adding up. An archived account outside them shows only on request.
+    assert!(node(&rt.accessibility_json(), &format!("networth/account-{brokerage}")).is_some(), "kept in the comparison");
+    let closed = account(&rt, "Credit Union Savings");
+    assert!(node(&rt.accessibility_json(), &format!("networth/account-{closed}")).is_none());
+    rt.update(|_, tx| tx.scroll_center_in_instant("networth/page", "networth/show-archived"));
+    frames(&mut rt, 2);
     rt.click("networth/show-archived");
     frames(&mut rt, 2);
-    assert!(shows_text(&rt.accessibility_json(), "Show archived (2)") || node(&rt.accessibility_json(), &format!("networth/account-{brokerage}")).is_some());
+    assert!(node(&rt.accessibility_json(), &format!("networth/account-{closed}")).is_some(), "shown on request");
     activate(&mut rt, &format!("networth/account-{brokerage}"));
     assert!(shows_text(&rt.accessibility_json(), "Restore account"));
     rt.click("networth/edit/manage");
@@ -350,14 +354,15 @@ fn thin_states() {
     frames(&mut rt, 3);
     assert!(rt.state.networth.update.is_some());
 
-    // One snapshot: figures without a change; nothing to compare; no chart yet.
+    // One snapshot: figures without a change, one balance column, no chart yet, no pickers.
     let mut rt = start(one_snapshot());
     let tree = rt.accessibility_json();
     assert!(shows_text(&tree, "First snapshot"));
-    rt.click_by_role("tab", "Compare");
+    assert!(shows_text(&tree, "The chart starts with your second snapshot."));
+    assert!(node(&tree, "networth/compare/from-trigger").is_none());
+    let d = one_snapshot();
+    assert!(shows_text(&tree, &format!("Net worth: {}", d.current_totals().net_worth.format(d.symbol()))));
+    rt.click_by_role("tab", "Snapshots");
     frames(&mut rt, 2);
-    assert!(shows_text(&rt.accessibility_json(), "Nothing to compare yet"));
-    rt.click_by_role("tab", "History");
-    frames(&mut rt, 2);
-    assert!(shows_text(&rt.accessibility_json(), "The chart starts with your second snapshot."));
+    assert!(node(&rt.accessibility_json(), "networth/snapshots").is_some());
 }

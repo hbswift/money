@@ -48,7 +48,7 @@ pub use dialog::{ConfirmDialog, FormDialog};
 pub use empty::EmptyState;
 #[allow(unused_imports)]
 pub use money::{MoneyText, percent};
-pub use page::{card, page, section, section_body_width};
+pub use page::{card, page, page_width, section, section_body_width};
 pub use toolbar::{Screen, TopBar};
 pub use stat::{ChangeText, DeltaBadge, StatCard};
 #[allow(unused_imports)]

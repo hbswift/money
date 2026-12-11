@@ -60,40 +60,26 @@ pub const SCENES: &[Scene] = &[
         *s = App::scene(many_accounts(), Route::NetWorth);
         s.open_update_balances(None);
     }),
-    ("networth-compare", |s| {
-        *s = App::scene(demo::data(), Route::NetWorth);
-        s.networth.tab = Tab::Compare;
-    }),
     ("networth-compare-year", |s| {
         // November 2026 against a year before, across the closed credit union account.
         *s = App::scene(demo::data(), Route::NetWorth);
-        s.networth.tab = Tab::Compare;
         s.networth.compare.from = s.data.snapshots.first().map(|x| x.id);
     }),
-    ("networth-compare-one", |s| {
-        *s = App::scene(one_snapshot(), Route::NetWorth);
-        s.networth.tab = Tab::Compare;
-    }),
-    ("networth-history", |s| {
+    ("networth-snapshots", |s| {
         *s = App::scene(demo::data(), Route::NetWorth);
-        s.networth.tab = Tab::History;
+        s.networth.tab = Tab::Snapshots;
         if let Some(last) = s.data.latest_snapshot() {
             s.networth.snapshots.select(last.id.to_string());
         }
     }),
-    ("networth-history-breakdown", |s| {
+    ("networth-breakdown", |s| {
         *s = App::scene(demo::data(), Route::NetWorth);
-        s.networth.tab = Tab::History;
         s.networth.breakdown = true;
         s.networth.hover = Some(12);
     }),
-    ("networth-history-one", |s| {
-        *s = App::scene(one_snapshot(), Route::NetWorth);
-        s.networth.tab = Tab::History;
-    }),
     ("networth-delete-snapshot", |s| {
         *s = App::scene(demo::data(), Route::NetWorth);
-        s.networth.tab = Tab::History;
+        s.networth.tab = Tab::Snapshots;
         s.networth.delete_snapshot = s.data.latest_snapshot().map(|x| x.id);
     }),
 ];

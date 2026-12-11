@@ -108,3 +108,8 @@ pub const TILE_FIGURE: TextStyle = TextStyle::new(26.0, 700.0).lh(30.0).features
 pub const CARD_LABEL: TextStyle = TextStyle::new(13.0, 600.0).lh(16.0);
 pub const SWITCHER_NAME: TextStyle = TextStyle::new(14.0, 650.0).lh(18.0);
 pub const WELCOME_TITLE: TextStyle = TextStyle::new(26.0, 700.0).lh(32.0);
+
+/// A faint tint for total rows and footers, a step off the card.
+pub fn tint(k: &Kit) -> Color {
+    rune::color::hex(if k.dark { "#23252C" } else { "#F6F5F2" }).unwrap_or(k.c.layer_02)
+}

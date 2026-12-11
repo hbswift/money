@@ -1,24 +1,25 @@
-//! Net worth: accounts, balance updates, snapshots, comparison, history.
+//! Net worth: accounts, balance updates, snapshots and their comparison.
 //!
-//! The page: a header (Add account, Update balances), the three headline figures with their
-//! change since the previous snapshot, then a segmented control over three views:
-//! - **Accounts**: every active account grouped as assets and liabilities, with subtotals, its
-//!   latest balance and change; a row opens "Edit account" (rename, category, archive/delete).
-//! - **Compare**: any two snapshots side by side.
-//! - **History**: the net-worth chart and the snapshot list (edit, delete).
+//! The page: the toolbar (Add account, Update balances); a block always on screen with net
+//! worth on the later of two snapshots, its change since the earlier, assets and liabilities,
+//! and the history chart marking the two; then two tabs:
+//! - **Accounts** (`table.rs`): one table that is also the comparison. Pick any two snapshots
+//!   (default: the latest and the one before) and every account shows both balances, the
+//!   change and a year's trend, with assets, liabilities and net worth as total rows. A row
+//!   opens "Edit account" (rename, category, archive/delete).
+//! - **Snapshots** (`history.rs`): every snapshot, with edit and delete.
 //!
-//! Before the first snapshot the cards and views give way to a prompt to record balances.
+//! Before the first snapshot the block and tabs give way to a prompt to record balances.
 //! Arithmetic lives in `model/accounts.rs`; these views only format and lay out.
 
-mod accounts;
 mod actions;
 mod add_account;
 mod cells;
-mod compare;
 mod edit_account;
 mod history;
 mod scenes;
 mod summary;
+mod table;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -42,18 +43,16 @@ use crate::ui::{EmptyState, Screen, TopBar, buttons, icons, page};
 pub enum Tab {
     #[default]
     Accounts,
-    Compare,
-    History,
+    Snapshots,
 }
 
 impl Tab {
-    const ALL: [Tab; 3] = [Tab::Accounts, Tab::Compare, Tab::History];
+    const ALL: [Tab; 2] = [Tab::Accounts, Tab::Snapshots];
 
     fn label(self) -> &'static str {
         match self {
             Tab::Accounts => "Accounts",
-            Tab::Compare => "Compare",
-            Tab::History => "History",
+            Tab::Snapshots => "Snapshots",
         }
     }
 }
@@ -110,7 +109,7 @@ impl Default for Ui {
     }
 }
 
-pub fn view(s: &App, _cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
+pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     let d = &s.data;
     add_account::dialog(s, k, layer);
     edit_account::dialogs(s, k, layer);
@@ -129,14 +128,15 @@ pub fn view(s: &App, _cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen 
         return header.over(page(k, "networth", [empty]));
     }
     if d.snapshots.is_empty() {
-        return header.over(page(k, "networth", [summary::first_snapshot(k), accounts::view(s, k)]));
+        return header.over(page(k, "networth", [summary::first_snapshot(k), unrecorded(s, k)]));
     }
+    let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
+    let width = crate::ui::page_width(cx.window_size().0, sidebar);
     let body = match s.networth.tab {
-        Tab::Accounts => accounts::view(s, k),
-        Tab::Compare => compare::view(s, k, layer),
-        Tab::History => history::view(s, k),
+        Tab::Accounts => table::view(s, k, table::Fit::for_width(width)),
+        Tab::Snapshots => history::view(s, k),
     };
-    header.over(page(k, "networth", [summary::totals(s, k), tabs(s, k), body]))
+    header.over(page(k, "networth", [summary::block(s, k, width < 700.0), tabs(s, k, layer), body]))
 }
 
 fn header(s: &App, k: &Kit) -> TopBar {
@@ -164,10 +164,42 @@ fn header(s: &App, k: &Kit) -> TopBar {
     h
 }
 
-fn tabs(s: &App, k: &Kit) -> El {
+/// Before the first snapshot: the accounts, each opening "Edit account".
+fn unrecorded(s: &App, k: &Kit) -> El {
+    let rows = s.data.active_accounts().map(|a| {
+        row()
+            .key(format!("networth/account-{}", a.id))
+            .w_full()
+            .px(20.0)
+            .h(36.0)
+            .gap(6.0)
+            .items_center()
+            .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak)
+            .hover_fill(k.c.hover)
+            .role("button")
+            .focusable(true)
+            .label(format!("{}, no balance yet", a.name))
+            .help("Edit account")
+            .on_press({
+                let id = a.id;
+                move |s: &mut App, _: &mut Tx| s.open_edit_account(id)
+            })
+            .child(rune::text(a.name.clone()).font(k.ty.ui).color(k.c.text_base).grow(1.0).shrink().min_w(0.0).single_line().truncate())
+            .child(rune::text(a.category.label()).font(k.ty.ui).color(k.c.text_muted))
+    });
+    crate::ui::card(k)
+        .key("networth/accounts")
+        .clip_rounded(k.radius.lg)
+        .child(rune::text("Accounts").font(crate::ui::theme::CARD_LABEL).color(k.c.text_base).px(20.0).py(12.0))
+        .children(rows)
+}
+
+fn tabs(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     let labels: Vec<&str> = Tab::ALL.iter().map(|t| t.label()).collect();
     let current = Tab::ALL.iter().position(|t| *t == s.networth.tab);
+    let n = s.data.snapshots.len();
     let control = SegmentedControl::new(&labels, current)
+        .trailing(1, rune::text(n.to_string()).font(k.ty.small).color(k.c.text_muted))
         .label("View")
         .as_tabs()
         .scrolls(false)
@@ -179,5 +211,11 @@ fn tabs(s: &App, k: &Kit) -> El {
         })
         .build(k)
         .key("networth/tabs");
-    row().w_full().child(control)
+    let mut r = row().key("networth/tab-row").w_full().gap(12.0).items_center().flex_wrap().child(control).child(row().grow(1.0));
+    if s.networth.tab == Tab::Accounts
+        && let Some(p) = table::pickers(s, k, layer)
+    {
+        r = r.child(p);
+    }
+    r
 }

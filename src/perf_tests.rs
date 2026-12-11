@@ -149,12 +149,12 @@ fn perf_every_screen_with_ten_years_of_data() {
     report("Net worth: keystroke in Update balances", time(&mut rt, 40, |rt, i| rt.key(typed((b'0' + (i % 10) as u8) as char))));
     rt.update(|s, _| s.networth.update = None);
     frames(&mut rt, 2);
-    let tabs = [crate::networth::Tab::Accounts, crate::networth::Tab::Compare, crate::networth::Tab::History];
+    let tabs = [crate::networth::Tab::Accounts, crate::networth::Tab::Snapshots];
     report("Net worth: switch Accounts / Compare / History", time(&mut rt, 30, |rt, i| {
         let t = tabs[i % 3];
         rt.update(move |s, _| s.networth.tab = t);
     }));
-    rt.update(|s, _| s.networth.tab = crate::networth::Tab::History);
+    rt.update(|s, _| s.networth.tab = crate::networth::Tab::Snapshots);
     frames(&mut rt, 2);
     report("Net worth: hover the history chart", time(&mut rt, 40, |rt, i| {
         rt.update(move |s, _| s.networth.hover = Some(i % 120));

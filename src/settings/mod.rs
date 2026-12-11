@@ -270,7 +270,7 @@ fn all_books(s: &App, k: &Kit) -> El {
         .py(14.0)
         .gap(12.0)
         .items_start()
-        .fill(k.c.hover)
+        .fill(theme::tint(k))
         .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak)
         .child(icon(&icons::FOLDER, 16.0).color(k.c.icon_muted).mt(2.0))
         .child(

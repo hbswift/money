@@ -1,55 +1,20 @@
-//! History: net worth over time (optionally with assets and liabilities), and every snapshot
-//! with its note, net worth and change, editable and deletable.
+//! Snapshots: every snapshot with its note, net worth and change, editable and deletable.
 
 use std::borrow::Cow;
 
 use rune::{Align, El, Tx, col, row, text};
-use rune_kit::{Cell, Kit, SegmentedControl, Table, TableColumn};
+use rune_kit::{Cell, Kit, Table, TableColumn};
 
 use crate::app::App;
 use crate::model::SnapshotId;
 use crate::model::accounts::HistoryEntry;
-use crate::ui::{ConfirmDialog, MoneyLineChart, MoneyText, buttons, section};
+use crate::ui::{ConfirmDialog, MoneyText, buttons, section};
 
 /// Rows the snapshot list shows before it scrolls.
 const VISIBLE_ROWS: usize = 10;
 
 pub fn view(s: &App, k: &Kit) -> El {
-    let history = s.data.history();
-    col().w_full().gap(crate::ui::theme::SECTION_GAP).child(chart(s, k, &history)).child(list(s, k, &history))
-}
-
-fn chart(s: &App, k: &Kit, history: &[HistoryEntry]) -> El {
-    let sym = s.symbol();
-    let toggle = SegmentedControl::new(&["Net worth", "With assets & liabilities"], Some(usize::from(s.networth.breakdown)))
-        .label("Chart lines")
-        .fit()
-        .on_pick(|s: &mut App, i: usize, _: &mut Tx| s.networth.breakdown = i == 1)
-        .build(k)
-        .key("networth/chart-lines");
-    let body = if history.len() < 2 {
-        col()
-            .w_full()
-            .h(120.0)
-            .center()
-            .child(text("The chart starts with your second snapshot.").font(k.ty.ui).color(k.c.text_muted))
-    } else {
-        let mut c = MoneyLineChart::new("networth/chart", sym)
-            .label("Net worth over time")
-            .labels(history.iter().map(|h| h.date.month_year()))
-            .series("Net worth", history.iter().map(|h| h.totals.net_worth).collect());
-        if s.networth.breakdown {
-            c = c
-                .series("Assets", history.iter().map(|h| h.totals.assets).collect())
-                .series("Liabilities", history.iter().map(|h| h.totals.liabilities).collect());
-        }
-        c.height(200.0)
-            .max_x_labels(6)
-            .hovered(s.networth.hover)
-            .on_hover(|s: &mut App, i| s.networth.hover = i)
-            .build(k)
-    };
-    section(k, "networth/history-chart", "Net worth over time", Some(toggle), body)
+    list(s, k, &s.data.history())
 }
 
 /// The selected snapshot in the list, if it still exists.
