@@ -81,9 +81,11 @@ python3 -I scripts/tax-tables.py [--offline|--check]   # regenerate src/model/ta
   minimum size; `SNAPS=/abs/dir` writes elsewhere.
 - Write snapshots outside the repo or under `target/` so they are never committed.
 - `packaging/build-mac.sh` cross-builds the macOS dmg. It is slow; leave it to the orchestrator
-  unless your task says otherwise. `package-mac.sh` draws the icon with `packaging/icon/
-  make_icon.py` (standard library only; the geometry is in the script, `Money.svg` it writes
-  is a picture of it) into `Contents/Resources/Money.icns` and sets `CFBundleIconFile`.
+  unless your task says otherwise. `package-mac.sh` makes the icon with `packaging/icon/
+  make_icon.py` (standard library only) from the owner's artwork, `packaging/icon/Money.png`
+  (December 2026: a mint "M" on a dark rounded square): the script puts its rounded square on
+  Apple's icon grid and resamples it to every size, into `Contents/Resources/Money.icns`, and
+  the package sets `CFBundleIconFile`. To change the icon, replace `Money.png`.
 - **The build number** is compiled in: `build.rs` sets `MONEY_BUILD` (the `MONEY_BUILD`
   variable when it is a number, else `git rev-list --count HEAD`, else `0`, quietly; git
   works inside `./dev`), and About Money passes it with the version to Rune's `AboutPanel`
@@ -395,7 +397,7 @@ src/retirement/        Retirement: mod.rs (Ui, scenes, the page, the answer card
                        dialog, the year table, the assumptions)
 src/settings/          this book (name, colour, currency, password, file, export), all books, and
                        this Mac (security.rs: how long books stay unlocked)
-packaging/             Dockerfile, build-mac.sh, package-mac.sh, icon/make_icon.py
+packaging/             Dockerfile, build-mac.sh, package-mac.sh, icon/make_icon.py + Money.png (the artwork)
 scripts/snaps.sh       render scenes in light and dark
 scripts/tax-tables.py  download, check and write the bundled tax tables (standard library only)
 ```
