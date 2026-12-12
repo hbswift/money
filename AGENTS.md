@@ -266,6 +266,7 @@ src/shell.rs           window: switcher + nav sidebar, toolbar, notice, route â†
 src/menu.rs            menu bar items + shortcuts from one COMMANDS table       (shared)
 src/view_prefs.rs      window/screen/sidebar/book/projection choices kept between launches
 src/store.rs           data folder; the one background thread: saves + every book job (shared)
+src/store_secure.rs    that thread's part for encrypted books: open, write, set a password
 src/books/             books: one file each in <data folder>/Books
   folder.rs            list/read/parse/create/rename/import/export, corrupt-file rule (sync)
   migrate.rs           money.json â†’ Books/Home.json, and startup (which book opens)
