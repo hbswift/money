@@ -77,6 +77,13 @@ python3 -I scripts/tax-tables.py [--offline|--check]   # regenerate src/model/ta
   unless your task says otherwise. `package-mac.sh` draws the icon with `packaging/icon/
   make_icon.py` (standard library only; the geometry is in the script, `Money.svg` it writes
   is a picture of it) into `Contents/Resources/Money.icns` and sets `CFBundleIconFile`.
+- **The build number** is compiled in: `build.rs` sets `MONEY_BUILD` (the `MONEY_BUILD`
+  variable when it is a number, else `git rev-list --count HEAD`, else `0`, quietly; git
+  works inside `./dev`), and About Money passes it with the version to Rune's `AboutPanel`
+  (`menu::about_version`), so the panel reads "Version 0.2.0 (99)" with or without a
+  bundle. `package-mac.sh` exports the same number before compiling and writes it to
+  `Info.plist`'s `CFBundleVersion`; `./dev` passes `MONEY_BUILD` through. A commit reruns
+  the build script (it watches `.git/logs/HEAD`). The panel itself has not been seen on a Mac.
 - **Performance numbers** come from `--profile perf` (release codegen, no incremental), as
   Rune's own docs say. `src/perf_tests.rs` builds ten years of a heavy user's data (20
   accounts, 120 snapshots, 4,800 bills) and times one headless frame after each common input.
