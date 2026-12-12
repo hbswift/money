@@ -2,6 +2,8 @@
 //! book, and the small window with the sidebar hidden. They never touch a real folder: the
 //! book list is made up in memory and the folder shown is a plausible path.
 
+use super::lock::{PasswordForm, PasswordStep};
+use super::vault::Security;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
@@ -130,7 +132,7 @@ pub fn family(route: Route) -> App {
 }
 
 fn preview_of(data: &Data, size: u64) -> Preview {
-    Preview { summary: BookSummary::of(data), size, modified: Some(at(date(2026, 11, 3), 10)), suggested: "Parents".into() }
+    Preview { summary: BookSummary::of(data), size, modified: Some(at(date(2026, 11, 3), 10)), suggested: "Parents".into(), encrypted: false }
 }
 
 pub const SCENES: &[Scene] = &[
@@ -204,4 +206,89 @@ pub const SCENES: &[Scene] = &[
         *s = family_on("Nora", Route::NetWorth);
         s.sidebar.set_open(false);
     }),
+    // ---- A book with a password ----
+    ("books-locked", |s| locked_scene(s, false)),
+    ("books-locked-touch-id", |s| {
+        locked_scene(s, true);
+        if let Some(l) = &mut s.books.locked {
+            l.touch_id_note = Some("No fingerprint was given. Use the password instead.".into());
+        }
+    }),
+    ("books-locked-wrong", |s| {
+        locked_scene(s, false);
+        if let Some(l) = &mut s.books.locked {
+            l.password = crate::ui::PasswordDraft::holding("not the password");
+            l.password.error = Some("That isn't this book's password.".into());
+        }
+    }),
+    ("books-switcher-locked", |s| {
+        // Home is open; Nora is encrypted and locked: named, coloured, "Locked", not counted.
+        *s = family(Route::Overview);
+        lock_in_list(s, "Nora");
+        s.books.switcher_open = true;
+    }),
+    ("books-new-password", |s| {
+        *s = family(Route::Overview);
+        let mut f = NewBook::new("Lena", BookColor::Rose);
+        f.password = crate::ui::PasswordDraft::holding("correct horse battery");
+        f.again = crate::ui::PasswordDraft::holding("correct horse battery");
+        s.books.new_book = Some(f);
+    }),
+    ("books-new-locked-file", |s| {
+        // An encrypted file chosen for import: its password is asked for before any preview.
+        *s = family(Route::Overview);
+        let mut f = NewBook::new("Parents", BookColor::Teal);
+        f.from_file = true;
+        f.source = Some(PathBuf::from("/Users/you/Downloads/Parents-backup.json"));
+        f.preview = Some(Err(ReadError::Locked { color: BookColor::Teal, wrong: false }));
+        s.books.new_book = Some(f);
+    }),
+    ("books-password-set", |s| {
+        *s = family(Route::Settings);
+        s.books.password_form = Some(PasswordForm::new(PasswordStep::Set));
+    }),
+    ("books-password-change", |s| {
+        secured_scene(s, true);
+        let mut f = PasswordForm::new(PasswordStep::Change);
+        f.current = crate::ui::PasswordDraft::holding("old");
+        f.current.error = Some("That isn't this book's password.".into());
+        s.books.password_form = Some(f);
+    }),
+    ("books-password-remove", |s| {
+        secured_scene(s, false);
+        s.books.password_form = Some(PasswordForm::new(PasswordStep::Remove));
+    }),
+    ("books-touch-id-offer", |s| {
+        secured_scene(s, false);
+        s.route = Route::Overview;
+        s.books.touch_id_offer = Some("salt".into());
+    }),
+    ("settings-encrypted", |s| secured_scene(s, true)),
 ];
+
+/// The family's books with Nora on screen, locked.
+fn locked_scene(s: &mut App, touch_id: bool) {
+    *s = family(Route::Overview);
+    lock_in_list(s, "Nora");
+    s.show_locked("Nora".into(), BookColor::Violet, touch_id);
+    s.books.list = family(Route::Overview).books.list;
+    lock_in_list(s, "Nora");
+}
+
+/// Marks `name` in the folder's list as encrypted and not unlocked.
+fn lock_in_list(s: &mut App, name: &str) {
+    for b in &mut s.books.list {
+        if b.name == name {
+            let color = b.summary.as_ref().map(|x| x.color).unwrap_or_default();
+            b.summary = Err(ReadError::Locked { color, wrong: false });
+        }
+    }
+}
+
+/// Settings over an encrypted Home, unlocked two hours ago (`touch_id`: with a sensor, turned on).
+fn secured_scene(s: &mut App, touch_id: bool) {
+    *s = family(Route::Settings);
+    let at = s.vault_now() - 2 * 3_600;
+    s.books.security = Some(Security { id: "salt".into(), unlocked_at: at, window: 12 * 3_600, touch_id, can_touch_id: touch_id });
+}
+

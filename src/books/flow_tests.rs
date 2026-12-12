@@ -10,7 +10,7 @@ use crate::model::{AccountCategory, BookColor, Data, demo};
 use crate::testutil::{TempDir, frames, node, press, runtime, saved, settle, shows_text, start, type_text};
 
 fn names(dir: &TempDir) -> Vec<String> {
-    folder::list(&dir.0).into_iter().map(|b| b.name).collect()
+    folder::list(&dir.0, &Default::default()).into_iter().map(|b| b.name).collect()
 }
 
 /// A folder holding Home (the demo) and Nora, opened on `open`.
@@ -420,7 +420,7 @@ fn an_export_left_waiting_never_writes_an_empty_book_after_the_last_one_is_delet
     rt.frame(0.0);
     // A backup already sits where the copy would go.
     let backup = dir.0.join("backup.json");
-    folder::export(&backup, &demo::data()).unwrap_or_else(|e| panic!("{e}"));
+    folder::export(&backup, &demo::data(), None).unwrap_or_else(|e| panic!("{e}"));
     rt.update(|s, tx| s.export_copy(tx));
     frames(&mut rt, 2);
     assert!(rt.file_dialog().is_some());

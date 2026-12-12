@@ -187,7 +187,11 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
         crate::books::dialogs(s, &k, &mut layer);
         return rune_kit::root(body, layer);
     }
-    let Screen { bar, body } = screen(s, cx, &k, &mut layer);
+    // A locked book shows its lock screen whatever screen was asked for.
+    let Screen { bar, body } = match &s.books.locked {
+        Some(l) => crate::books::lock::screen(s, &k, l),
+        None => screen(s, cx, &k, &mut layer),
+    };
     crate::books::dialogs(s, &k, &mut layer);
     let sidebar_w = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
     let narrow = cx.window_size().0 - sidebar_w < 760.0;

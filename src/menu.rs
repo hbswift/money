@@ -8,7 +8,7 @@
 //! - App menu: About Money, Settings… ⌘,
 //! - File: Add Bill… ⌘N, Add Account… ⇧⌘N, Update Balances… ⌘U (from any screen: each
 //!   switches to its screen and opens its dialog); New Book…, Import a Money File…, Manage
-//!   Books… (no shortcuts; the same commands as the book switcher's)
+//!   Books…, Lock Now (no shortcuts; the same commands as the book switcher's)
 //! - View: Overview ⌘1, Net Worth ⌘2, Expenses ⌘3, Projections ⌘4, Pay ⌘5, Retirement ⌘6, Toggle Sidebar ⌃⌘S
 //!
 //! On a Mac the menu takes a command's key before the window does. Everywhere else (and in
@@ -51,6 +51,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("new-book", "New Book…", Some("File"), NO_KEY, |s, _| s.open_new_book()),
     cmd("import-book", "Import a Money File…", Some("File"), NO_KEY, |s, tx| s.open_import(tx)),
     cmd("manage-books", "Manage Books…", Some("File"), NO_KEY, |s, _| go(s, Route::Settings)),
+    cmd("lock-now", "Lock Now", Some("File"), NO_KEY, |s, _| s.lock_now()),
     cmd("go-overview", "Overview", Some("View"), '1', |s, _| go(s, Route::Overview)),
     cmd("go-networth", "Net Worth", Some("View"), '2', |s, _| go(s, Route::NetWorth)),
     cmd("go-expenses", "Expenses", Some("View"), '3', |s, _| go(s, Route::Expenses)),
@@ -95,6 +96,9 @@ pub fn dialog_open(s: &App) -> bool {
     {
         let b = &s.books;
         if s.book.is_none() || b.new_book.is_some() || b.rename.is_some() || b.delete.is_some() || b.busy.is_some() {
+            return true;
+        }
+        if b.locked.is_some() || b.password_form.is_some() || b.touch_id_offer.is_some() {
             return true;
         }
     }

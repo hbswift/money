@@ -11,6 +11,7 @@ use rune::{El, Tx, icon, row, text};
 use rune_kit::{Kit, Menu, MenuItem};
 
 use crate::app::{App, Route};
+use super::folder::ReadError;
 use crate::model::{BookColor, Money};
 use crate::ui::book::book_tile;
 use crate::ui::{icons, theme};
@@ -19,8 +20,10 @@ use crate::ui::{icons, theme};
 pub struct Entry {
     pub name: String,
     pub color: BookColor,
-    /// `None` when its file can't be read.
+    /// `None` when its file can't be read, or is locked.
     pub net_worth: Option<Money>,
+    /// Encrypted and not unlocked: its name and colour are all that can be read.
+    pub locked: bool,
     pub symbol: String,
     pub open: bool,
 }
@@ -34,15 +37,18 @@ pub fn entries(s: &App) -> Vec<Entry> {
         .map(|b| {
             let open = s.book.as_deref() == Some(b.name.as_str());
             match (&b.summary, open) {
+                (_, true) if s.is_locked() => Entry { name: b.name.clone(), color: s.book_color(), net_worth: None, symbol: String::new(), open, locked: true },
                 (_, true) => Entry {
                     name: b.name.clone(),
                     color: s.book_color(),
                     net_worth: Some(s.data.current_totals().net_worth),
                     symbol: s.symbol().to_owned(),
                     open,
+                    locked: false,
                 },
-                (Ok(sum), false) => Entry { name: b.name.clone(), color: sum.color, net_worth: Some(sum.net_worth), symbol: sum.symbol.clone(), open },
-                (Err(_), false) => Entry { name: b.name.clone(), color: BookColor::Slate, net_worth: None, symbol: String::new(), open },
+                (Ok(sum), false) => Entry { name: b.name.clone(), color: sum.color, net_worth: Some(sum.net_worth), symbol: sum.symbol.clone(), open, locked: false },
+                (Err(ReadError::Locked { color, .. }), false) => Entry { name: b.name.clone(), color: *color, net_worth: None, symbol: String::new(), open, locked: true },
+                (Err(_), false) => Entry { name: b.name.clone(), color: BookColor::Slate, net_worth: None, symbol: String::new(), open, locked: false },
             }
         })
         .collect();
@@ -50,14 +56,29 @@ pub fn entries(s: &App) -> Vec<Entry> {
     if let Some(name) = &s.book
         && !out.iter().any(|e| e.open)
     {
-        out.push(Entry { name: name.clone(), color: s.book_color(), net_worth: Some(s.data.current_totals().net_worth), symbol: s.symbol().to_owned(), open: true });
+        let locked = s.is_locked();
+        let net_worth = (!locked).then(|| s.data.current_totals().net_worth);
+        out.push(Entry { name: name.clone(), color: s.book_color(), net_worth, symbol: s.symbol().to_owned(), open: true, locked });
         out.sort_by_key(|e| e.name.to_lowercase());
     }
     out
 }
 
 /// "All three together $498,382": the books' net worths added up, when they share a currency.
-pub fn together(list: &[Entry]) -> Option<(String, Money, String)> {
+/// Locked books can't be counted: the line then adds up the open ones and says so
+/// ("2 open books together", with how many are locked).
+pub fn together(all: &[Entry]) -> Option<(String, Money, String)> {
+    let locked = all.iter().filter(|e| e.locked).count();
+    let open: Vec<&Entry> = all.iter().filter(|e| !e.locked).collect();
+    if locked > 0 {
+        if open.len() < 2 || open.iter().any(|e| e.net_worth.is_none() || e.symbol != open[0].symbol) {
+            return None;
+        }
+        let total = open.iter().filter_map(|e| e.net_worth).fold(Money::ZERO, |a, b| a + b);
+        let words = format!("{} open books together \u{b7} {locked} locked, not counted", open.len());
+        return Some((words, total, open[0].symbol.clone()));
+    }
+    let list = all;
     if list.len() < 2 {
         return None;
     }
@@ -105,6 +126,7 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, bar: bool) -> El {
     for e in &list {
         let worth = match e.net_worth {
             Some(m) => m.format_whole(&e.symbol),
+            None if e.locked => "Locked".to_owned(),
             None => "Can't be read".to_owned(),
         };
         let target = e.name.clone();
@@ -127,6 +149,12 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, bar: bool) -> El {
                 .gap(12.0)
                 .child(text(words).font(k.ty.ui).color(k.c.text_muted).grow(1.0))
                 .child(text(total.format_whole(&symbol)).font(theme::tabular(k.ty.ui)).color(k.c.text_muted)),
+        );
+    }
+    // "Lock Home": only for an encrypted book that is open.
+    if s.security().is_some() && !s.is_locked() {
+        menu = menu.separator().item(
+            MenuItem::new(format!("Lock {}", s.book_name())).key("books/menu/lock").icon(&icons::LOCK).on_select(|s: &mut App| s.lock_now()),
         );
     }
     menu.separator()

@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use crate::books::folder::{Preview, ReadError};
 use crate::model::BookColor;
-use crate::ui::TextDraft;
+use crate::ui::{PasswordDraft, TextDraft};
 
 /// New book: a name, a colour, and what to start from.
 pub struct NewBook {
@@ -21,6 +21,11 @@ pub struct NewBook {
     pub suggested: String,
     /// A problem with the whole form (the store refused it).
     pub error: Option<String>,
+    /// An optional password for a new empty book, typed twice.
+    pub password: PasswordDraft,
+    pub again: PasswordDraft,
+    /// The password of an encrypted file chosen for import (asked for before its preview).
+    pub file_password: PasswordDraft,
 }
 
 impl NewBook {
@@ -33,10 +38,18 @@ impl NewBook {
             preview: None,
             suggested: name.to_owned(),
             error: None,
+            password: PasswordDraft::default(),
+            again: PasswordDraft::default(),
+            file_password: PasswordDraft::default(),
         }
     }
 
     /// Whether the chosen file was read and is a Money file.
+    /// The chosen file is encrypted and hasn't been opened yet (no password, or a wrong one).
+    pub fn file_locked(&self) -> bool {
+        matches!(self.preview, Some(Err(ReadError::Locked { .. })))
+    }
+
     pub fn importable(&self) -> bool {
         matches!(self.preview, Some(Ok(_)))
     }

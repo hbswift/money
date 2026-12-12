@@ -16,6 +16,7 @@ use rune_kit::shell::PaneState;
 
 use crate::books::migrate::Startup;
 use crate::books::trash::Trash;
+use crate::books::vault::{Keys, Vault};
 use crate::model::{Data, Date, demo};
 use crate::store::Store;
 
@@ -114,13 +115,31 @@ impl App {
     /// The real app: what `books::migrate::startup` found in the data folder `root` (`None`:
     /// no folder could be found, so nothing is saved).
     pub fn start(startup: Startup, root: Option<PathBuf>, trash: Trash, today: Date) -> App {
-        let store = root.map(|r| Store::open(r, trash));
+        // Never the real Keychain from here: `main` passes the system's vault itself.
+        App::start_with(startup, root, trash, today, (Keys::default(), Vault::memory()))
+    }
+
+    /// [`App::start`] with the keys `main` already holds and the vault to use (the Keychain).
+    pub fn start_with(startup: Startup, root: Option<PathBuf>, trash: Trash, today: Date, (keys, vault): (Keys, Vault)) -> App {
+        let policy = vault.policy();
+        let store = root.map(|r| Store::open_with(r, trash, keys, vault));
         let mut app = App::new(Data::new_file(), store, today);
         app.books.list = startup.books;
         app.books.note = startup.migrated;
-        match startup.open {
-            Some((name, data)) => app.open_book(name, data),
-            None => app.book = None,
+        app.books.lock_after = policy;
+        match (startup.open, startup.locked) {
+            (Some((name, data)), _) => {
+                app.open_book(name, data);
+                app.books.security = startup.security;
+            }
+            (None, Some((name, color))) => {
+                // Its lock screen; the store says in a moment whether a fingerprint opens it.
+                app.show_locked(name.clone(), color, false);
+                if let Some(store) = &app.store {
+                    store.run(crate::store::Job::Open { name });
+                }
+            }
+            (None, None) => app.book = None,
         }
         let mut notices = startup.notices;
         if app.store.is_none() {
@@ -155,7 +174,7 @@ impl App {
 
     /// Whether this app writes to a data file (false in scenes and most tests).
     pub fn saves(&self) -> bool {
-        self.store.is_some() && self.book.is_some()
+        self.store.is_some() && self.book.is_some() && self.books.locked.is_none()
     }
 
     /// Whether there are edits the store hasn't been handed yet.
@@ -184,6 +203,7 @@ impl App {
             store.set_waker(waker.clone());
         }
         self.waker = Some(waker);
+        self.arm_lock_timer();
     }
 
     /// The UI's waker, for other threads' answers.
@@ -206,6 +226,11 @@ impl App {
         if !self.dirty {
             return;
         }
+        // A locked book has nothing in memory to save: its file is never written from here.
+        if self.books.locked.is_some() {
+            self.dirty = false;
+            return;
+        }
         if let (Some(store), Some(path)) = (&self.store, self.book_path()) {
             self.dirty = false;
             store.save(path, self.data.clone());
@@ -219,6 +244,8 @@ impl App {
     pub fn poll(&mut self) -> bool {
         self.send_save();
         let mut changed = crate::books::chooser::poll(self);
+        // The set time is up: the open book asks for its password (or a fingerprint) again.
+        changed |= self.lock_if_time_is_up();
         let replies = self.store.as_ref().map(Store::take_replies).unwrap_or_default();
         for reply in replies {
             changed = true;

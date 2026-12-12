@@ -18,6 +18,7 @@ pub mod chooser;
 pub mod crypt;
 pub mod first_launch;
 pub mod folder;
+pub mod lock;
 pub mod forms;
 pub mod manage;
 pub mod migrate;
@@ -26,11 +27,14 @@ pub mod note;
 pub mod scenes;
 pub mod switcher;
 pub mod trash;
+pub mod vault;
 
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod flow_tests;
+#[cfg(test)]
+mod lock_tests;
 
 use std::path::PathBuf;
 
@@ -49,6 +53,8 @@ pub enum Busy {
     Creating(String),
     Renaming { from: String, to: String },
     Trashing(String),
+    /// Setting, changing or removing this book's password.
+    Securing(String),
     /// Reading a file offered for import.
     Inspecting,
     Exporting,
@@ -85,6 +91,19 @@ pub struct Ui {
     pub epoch: u64,
     /// A file chooser shown without Rune's native dialogs, waiting for its answer.
     pub chooser: Option<chooser::Waiting>,
+    /// The book on screen is encrypted and locked: its lock screen shows in place of its
+    /// screens, and nothing of it is in memory.
+    pub locked: Option<lock::Locked>,
+    /// The open book's lock, when it has a password (`None`: a plain file).
+    pub security: Option<vault::Security>,
+    /// The set / change / remove password dialog, while open.
+    pub password_form: Option<lock::PasswordForm>,
+    /// "Use Touch ID to unlock this book on this Mac?" is up, for the book with this salt.
+    pub touch_id_offer: Option<String>,
+    /// The books (by salt) that offer has been made for on this Mac: it is made once.
+    pub touch_id_asked: Vec<String>,
+    /// How long books stay unlocked on this Mac (a preference of this Mac's, not the book's).
+    pub lock_after: vault::LockAfter,
 }
 
 /// The first-launch form: a name (Home suggested) and a colour.
@@ -101,6 +120,7 @@ impl Default for FirstLaunch {
 
 /// Mounts whichever book dialog is open (New book, Rename, Delete) in `layer`.
 pub fn dialogs(s: &crate::app::App, k: &rune_kit::Kit, layer: &mut Vec<rune::El>) {
+    lock::dialogs(s, k, layer);
     new_book::dialog(s, k, layer);
     manage::rename_dialog(s, k, layer);
     manage::delete_dialog(s, k, layer);

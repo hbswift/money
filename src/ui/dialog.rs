@@ -242,6 +242,8 @@ pub struct ConfirmDialog<S> {
     cancel_default: bool,
     enabled: bool,
     width: f32,
+    plain: bool,
+    cancel_label: String,
 }
 
 impl<S: 'static> ConfirmDialog<S> {
@@ -258,12 +260,27 @@ impl<S: 'static> ConfirmDialog<S> {
             cancel_default: false,
             enabled: true,
             width: 400.0,
+            plain: false,
+            cancel_label: "Cancel".into(),
         }
     }
 
     /// Content under the message (what goes and what stays).
     pub fn body(mut self, e: El) -> Self {
         self.body = Some(e);
+        self
+    }
+
+    /// For a question that isn't destructive ("Use Touch ID?"): the confirm button takes the
+    /// primary look instead of the danger one.
+    pub fn plain(mut self) -> Self {
+        self.plain = true;
+        self
+    }
+
+    /// The dismiss button's label (default "Cancel").
+    pub fn cancel_label(mut self, label: impl Into<String>) -> Self {
+        self.cancel_label = label.into();
         self
     }
 
@@ -302,9 +319,10 @@ impl<S: 'static> ConfirmDialog<S> {
     }
 
     pub fn build(self, k: &Kit, layer: &mut Vec<El>) {
-        let confirm = press(Button::new(self.confirm_label).variant(ButtonVariant::Danger).disabled(!self.enabled), &self.confirm).build(k);
+        let variant = if self.plain { ButtonVariant::Contrast } else { ButtonVariant::Danger };
+        let confirm = press(Button::new(self.confirm_label).variant(variant).disabled(!self.enabled), &self.confirm).build(k);
         let cancel_variant = if self.cancel_default { ButtonVariant::Neutral } else { ButtonVariant::Ghost };
-        let cancel = press(Button::new("Cancel").variant(cancel_variant), &self.cancel).build(k);
+        let cancel = press(Button::new(self.cancel_label).variant(cancel_variant), &self.cancel).build(k);
         let (cancel, confirm) =
             if self.cancel_default { (cancel.default_button(), confirm) } else { (cancel, confirm.default_button()) };
         let footer = row()

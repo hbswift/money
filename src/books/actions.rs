@@ -6,6 +6,7 @@ use super::{Busy, NewBook, RenameBook, folder};
 use crate::app::{App, Route};
 use crate::model::book::{check_name, free_name};
 use crate::model::{BookColor, Data};
+use super::crypt::Secret;
 use crate::store::{Job, Reply};
 
 impl App {
@@ -41,6 +42,11 @@ impl App {
     /// Whether a book operation is waiting for the store.
     pub fn books_busy(&self) -> bool {
         self.books.busy.is_some()
+    }
+
+    /// [`App::send`] for the books' other modules.
+    pub(super) fn send_job(&mut self, job: Job, busy: Busy) -> bool {
+        self.send(job, busy)
     }
 
     fn send(&mut self, job: Job, busy: Busy) -> bool {
@@ -86,6 +92,13 @@ impl App {
     /// Makes `name` (holding `data`) the open book. The previous book's view state goes; the
     /// screen, the sidebar and the projection horizon stay.
     pub fn open_book(&mut self, name: String, data: Data) {
+        // Whatever book was locked on screen is left; the store says what this one's lock is.
+        self.books.locked = None;
+        self.books.security = None;
+        self.books.password_form = None;
+        self.books.touch_id_offer = None;
+        self.pay = Default::default();
+        self.retirement = Default::default();
         let horizon = self.projections.horizon;
         self.data = data;
         self.book = Some(name);
@@ -136,11 +149,16 @@ impl App {
     pub fn inspect_import(&mut self, source: std::path::PathBuf) {
         let Some(f) = &mut self.books.new_book else { return };
         f.from_file = true;
+        if f.source.as_ref() != Some(&source) {
+            // Another file: the password typed for the last one isn't this one's.
+            f.file_password.clear();
+        }
         f.source = Some(source.clone());
         f.preview = None;
         f.error = None;
         if let Some(store) = &self.store {
-            store.run(Job::Inspect { source });
+            let password = (!f.file_password.is_empty()).then(|| Secret::new(f.file_password.text()));
+            store.run(Job::Inspect { source, password });
             // Reading a file is nothing to wait for if something weightier is already under way.
             if self.books.busy.is_none() {
                 self.books.busy = Some(Busy::Inspecting);
@@ -150,6 +168,18 @@ impl App {
 
     /// The New book dialog's button: checks the name, then makes the book (empty, or from the
     /// chosen file) on the store's thread. The dialog stays open until it's made.
+    /// Reads the encrypted file chosen for import with the password typed for it.
+    pub fn read_locked_import(&mut self) {
+        let Some(f) = &mut self.books.new_book else { return };
+        if f.file_password.is_empty() {
+            f.file_password.error = Some("Enter the file's password.".into());
+            return;
+        }
+        if let Some(source) = f.source.clone() {
+            self.inspect_import(source);
+        }
+    }
+
     pub fn submit_new_book(&mut self) {
         if self.books_busy() {
             return;
@@ -167,16 +197,28 @@ impl App {
         let color = f.color;
         let job = if f.from_file {
             match (&f.source, f.importable()) {
-                (Some(source), true) => Job::Import { name: name.clone(), color, source: source.clone() },
+                (Some(source), true) => {
+                    let password = (!f.file_password.is_empty()).then(|| Secret::new(f.file_password.text()));
+                    Job::Import { name: name.clone(), color, source: source.clone(), password }
+                }
                 _ => {
                     f.error = Some("Choose a Money file to import first.".into());
                     return;
                 }
             }
         } else {
+            // A password is optional: left empty, the book is a plain file as before.
+            let password = if f.password.is_empty() && f.again.is_empty() {
+                None
+            } else {
+                match super::lock::check_new(&mut f.password, &mut f.again) {
+                    Some(p) => Some(p),
+                    None => return,
+                }
+            };
             let mut data = Data::new_file();
             data.settings.color = color;
-            Job::Create { name: name.clone(), data: Box::new(data) }
+            Job::Create { name: name.clone(), data: Box::new(data), password }
         };
         if !self.send(job, Busy::Creating(name.clone())) {
             // No folder to save in (scenes): the book exists only in memory.
@@ -204,7 +246,7 @@ impl App {
         first.name.error = None;
         let mut data = Data::new_file();
         data.settings.color = first.color;
-        if !self.send(Job::Create { name: name.clone(), data: Box::new(data.clone()) }, Busy::Creating(name.clone())) {
+        if !self.send(Job::Create { name: name.clone(), data: Box::new(data.clone()), password: None }, Busy::Creating(name.clone())) {
             self.open_book(name, data);
         }
     }
@@ -301,7 +343,7 @@ impl App {
                 return;
             }
             let data = Box::new(s.data.clone());
-            if !s.send(Job::Export { data, dest }, Busy::Exporting) {
+            if !s.send(Job::Export { book: book.clone(), data, dest }, Busy::Exporting) {
                 s.books.exported = Some(Err("Changes aren't being saved in this session, so there's no file to copy.".into()));
             }
         });
@@ -313,6 +355,35 @@ impl App {
     pub fn handle_reply(&mut self, reply: Reply) {
         match reply {
             Reply::Listed(list) => self.books.list = list,
+            Reply::Locked { name, color, touch_id } => {
+                self.books.busy = None;
+                self.books.delete = None;
+                self.show_locked(name, color, touch_id);
+            }
+            Reply::WrongPassword { name } => {
+                self.books.busy = None;
+                if let Some(l) = self.books.locked.as_mut().filter(|l| l.name == name) {
+                    // Said under the field: no counter, no lock-out, nothing renamed.
+                    l.password.error = Some("That isn't this book's password.".into());
+                }
+            }
+            Reply::TouchIdFailed { name, why } => {
+                self.books.busy = None;
+                match self.books.locked.as_mut().filter(|l| l.name == name) {
+                    Some(l) => l.touch_id_note = Some(why),
+                    None => self.notice = Some(format!("Touch ID wasn't turned on: {why}.")),
+                }
+            }
+            Reply::Secured { name, security } => self.book_secured(&name, security),
+            Reply::PasswordSet { name, result } => {
+                self.books.busy = None;
+                match (result, &mut self.books.password_form) {
+                    (Ok(_), _) => self.books.password_form = None,
+                    (Err(None), Some(f)) => f.current.error = Some("That isn't this book's password.".into()),
+                    (Err(Some(why)), Some(f)) => f.error = Some(format!("The password of \u{201c}{name}\u{201d} wasn't changed: {why}.")),
+                    (Err(_), None) => {}
+                }
+            }
             Reply::Opened { name, result } => {
                 self.books.busy = None;
                 match result {
@@ -322,6 +393,12 @@ impl App {
                     }
                     Err(notice) => {
                         self.notice = Some(notice);
+                        // A locked book that turned out damaged was set aside: leave it.
+                        if self.books.locked.as_ref().is_some_and(|l| l.name == name) {
+                            self.books.locked = None;
+                            self.book = None;
+                            self.data = Data::new_file();
+                        }
                         if self.book.is_none() {
                             // Opening the next book after a delete failed: try the one after, and
                             // not this one again (the folder's list still has it).
@@ -361,6 +438,10 @@ impl App {
                     {
                         f.suggested = free_name(&p.suggested, &names);
                         f.name = crate::ui::TextDraft::new(&f.suggested);
+                    }
+                    // A wrong password for an encrypted file is said under its field.
+                    if let Err(super::folder::ReadError::Locked { wrong: true, .. }) = &result {
+                        f.file_password.error = Some("That isn't this file's password.".into());
                     }
                     f.preview = Some(result);
                     f.error = None;

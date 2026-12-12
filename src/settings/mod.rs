@@ -9,6 +9,8 @@
 #[cfg(test)]
 mod tests;
 
+mod security;
+
 use rune::{Cx, El, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit, TextInput};
 
@@ -24,11 +26,13 @@ use crate::ui::{Screen, TextDraft, TopBar, buttons, card, icons, page, theme};
 pub struct Ui {
     /// The currency symbol field. Valid input applies as you type.
     pub symbol: TextDraft,
+    /// The "ask for a book's password again" menu.
+    pub lock_menu: rune_kit::SelectState,
 }
 
 impl Ui {
     pub fn new(data: &Data) -> Ui {
-        Ui { symbol: TextDraft::new(data.symbol()) }
+        Ui { symbol: TextDraft::new(data.symbol()), lock_menu: Default::default() }
     }
 }
 
@@ -169,6 +173,7 @@ fn this_book(s: &App, k: &Kit) -> El {
                 })
                 .build(k)
                 .key("settings/reveal");
+            // An encrypted book's copy is encrypted too, with the same password.
             let export = small("Export a copy…")
                 .on_press(|s: &mut App, tx: &mut Tx| s.export_copy(tx))
                 .build(k)
@@ -198,6 +203,7 @@ fn this_book(s: &App, k: &Kit) -> El {
         .child(line(k, "settings/name", "Name", name_row))
         .child(line(k, "settings/colour", "Colour", colours))
         .child(line(k, "settings/currency", "Currency symbol", symbol))
+        .child(line(k, "settings/password", "Password", security::password(s, k)))
         .child(line(k, "settings/file", "File", file))
 }
 
@@ -316,8 +322,8 @@ fn all_books(s: &App, k: &Kit, roomy: bool) -> El {
         .child(foot)
 }
 
-pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, _layer: &mut Vec<El>) -> Screen {
+pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
     let roomy = crate::ui::page_width(cx.window_size().0, sidebar) >= 760.0;
-    TopBar::new("Settings").over(page(k, "settings", [this_book(s, k), all_books(s, k, roomy)]))
+    TopBar::new("Settings").over(page(k, "settings", [this_book(s, k), all_books(s, k, roomy), security::this_mac(s, k, layer)]))
 }

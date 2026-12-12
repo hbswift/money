@@ -11,7 +11,9 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use crate::model::{BookSummary, Data, VERSION};
+use super::crypt::{self, Envelope, EnvelopeError, Lock};
+use super::vault::Keys;
+use crate::model::{BookColor, BookSummary, Data, VERSION};
 
 /// The folder of books inside the data folder.
 pub const BOOKS_DIR: &str = "Books";
@@ -62,6 +64,9 @@ pub enum ReadError {
     NotMoney,
     /// Saved by a newer Money (its file version).
     Newer(u64),
+    /// Encrypted, and not opened: no password was given, or (`wrong`) the one given isn't its
+    /// password. Never damage: a damaged encrypted file is [`ReadError::Damaged`].
+    Locked { color: BookColor, wrong: bool },
 }
 
 impl std::fmt::Display for ReadError {
@@ -71,6 +76,8 @@ impl std::fmt::Display for ReadError {
             ReadError::Damaged(_) => f.write_str("Money couldn't read this file"),
             ReadError::NotMoney => f.write_str("This isn't a Money file"),
             ReadError::Newer(_) => f.write_str("This file is from a newer Money"),
+            ReadError::Locked { wrong: false, .. } => f.write_str("This book has a password"),
+            ReadError::Locked { wrong: true, .. } => f.write_str("That isn't this book's password"),
         }
     }
 }
@@ -83,6 +90,8 @@ impl ReadError {
             ReadError::Damaged(e) => e.clone(),
             ReadError::NotMoney => "it holds none of what Money saves: no version, accounts or bills".into(),
             ReadError::Newer(v) => format!("it was saved by a newer version of Money (file version {v})"),
+            ReadError::Locked { wrong: false, .. } => "it is encrypted: its password is needed to read it".into(),
+            ReadError::Locked { wrong: true, .. } => "the file is intact, but that password doesn't open it".into(),
         }
     }
 }
@@ -113,16 +122,68 @@ pub fn parse(bytes: &[u8]) -> Result<Data, ReadError> {
     Ok(data)
 }
 
-/// Reads and parses the file at `path`.
+/// How to get into an encrypted book.
+#[derive(Clone, Copy)]
+pub enum Access<'a> {
+    /// No way in: an encrypted book reads as [`ReadError::Locked`].
+    None,
+    /// With its password.
+    Password(&'a str),
+    /// With a key from this session or the Keychain.
+    Key(&'a Lock),
+}
+
+/// What an encrypted book's file holds once it is opened, and the lock to save it with.
+fn open_envelope(bytes: &[u8], access: Access) -> Result<(Data, Lock), ReadError> {
+    let e = Envelope::parse(bytes).map_err(|e| match e {
+        EnvelopeError::Damaged(why) => ReadError::Damaged(why),
+        EnvelopeError::Newer(v) => ReadError::Newer(v),
+    })?;
+    let locked = |wrong: bool| ReadError::Locked { color: e.color, wrong };
+    let (plain, lock) = match access {
+        Access::None => return Err(locked(false)),
+        Access::Password(p) => e.open(p).map_err(|_| locked(true))?,
+        // A key that doesn't fit (the file was replaced by another copy) is no key.
+        Access::Key(k) => (e.open_with(k).map_err(|_| locked(false))?, k.clone()),
+    };
+    // It decrypted, so the password is right; what's inside must be a book.
+    let data = parse(&plain).map_err(|inner| match inner {
+        ReadError::Newer(v) => ReadError::Newer(v),
+        other => ReadError::Damaged(format!("the encrypted book's contents can't be read ({})", other.detail())),
+    })?;
+    Ok((data, lock))
+}
+
+/// Parses a book file, plain or encrypted. The lock comes back for an encrypted one.
+pub fn parse_with(bytes: &[u8], access: Access) -> Result<(Data, Option<Lock>), ReadError> {
+    if crypt::is_envelope(bytes) {
+        return open_envelope(bytes, access).map(|(d, l)| (d, Some(l)));
+    }
+    parse(bytes).map(|d| (d, None))
+}
+
+#[cfg(test)]
+/// Reads and parses the plain file at `path` (an encrypted one reads as locked).
 pub fn read(path: &Path) -> Result<Data, ReadError> {
+    read_with(path, Access::None).map(|(d, _)| d)
+}
+
+/// Reads and parses the file at `path`, plain or encrypted.
+pub fn read_with(path: &Path, access: Access) -> Result<(Data, Option<Lock>), ReadError> {
     let bytes = std::fs::read(path).map_err(|e| ReadError::Io(e.to_string()))?;
-    parse(&bytes)
+    parse_with(&bytes, access)
+}
+
+/// Reads the book at `path` with this session's key for it, if it has one.
+pub fn read_keyed(path: &Path, keys: &Keys) -> Result<Data, ReadError> {
+    let key = keys.get(path);
+    read_with(path, key.as_ref().map_or(Access::None, Access::Key)).map(|(d, _)| d)
 }
 
 /// The books in `root`'s Books folder, by name (ignoring case). A missing folder is no books.
 /// A file that can't be read is still listed, with its error: one bad book never hides the
 /// others.
-pub fn list(root: &Path) -> Vec<BookFile> {
+pub fn list(root: &Path, keys: &Keys) -> Vec<BookFile> {
     let Ok(entries) = std::fs::read_dir(books_dir(root)) else { return Vec::new() };
     let mut books: Vec<BookFile> = entries
         .filter_map(Result::ok)
@@ -134,7 +195,7 @@ pub fn list(root: &Path) -> Vec<BookFile> {
             }
             let meta = std::fs::metadata(e.path()).ok().filter(std::fs::Metadata::is_file)?;
             let path = e.path();
-            let summary = read(&path).map(|d| BookSummary::of(&d));
+            let summary = read_keyed(&path, keys).map(|d| BookSummary::of(&d));
             Some(BookFile { name, path, size: meta.len(), modified: meta.modified().ok(), summary })
         })
         .collect();
@@ -185,16 +246,40 @@ pub fn to_bytes(data: &Data) -> std::io::Result<Vec<u8>> {
 }
 
 /// Writes `data` to `path` atomically, replacing what was there: for saving the open book.
+/// The bytes of `data`'s file: plain JSON, or under `lock` the encrypted envelope (a fresh
+/// nonce every time).
+pub fn file_bytes(data: &Data, lock: Option<&Lock>) -> std::io::Result<Vec<u8>> {
+    let plain = to_bytes(data)?;
+    match lock {
+        Some(lock) => crypt::seal(&plain, lock, data.settings.color).map_err(std::io::Error::other),
+        None => Ok(plain),
+    }
+}
+
+#[cfg(test)]
 pub fn write(path: &Path, data: &Data) -> std::io::Result<()> {
-    let tmp = write_tmp(path, &to_bytes(data)?)?;
+    write_with(path, data, None)
+}
+
+/// Writes `data` to `path` atomically, encrypted when `lock` is given.
+pub fn write_with(path: &Path, data: &Data, lock: Option<&Lock>) -> std::io::Result<()> {
+    let tmp = write_tmp(path, &file_bytes(data, lock)?)?;
     std::fs::rename(&tmp, path)
+}
+
+/// Whether the file at `path` is an encrypted book (by how such a file begins).
+pub fn is_encrypted(path: &Path) -> bool {
+    use std::io::Read as _;
+    let mut head = [0u8; 96];
+    let n = std::fs::File::open(path).and_then(|mut f| f.read(&mut head)).unwrap_or(0);
+    String::from_utf8_lossy(&head[..n]).contains(crypt::MARKER)
 }
 
 /// Writes a copy of `data` to `dest`, a place the user chose (replacing a file of that name,
 /// which the Save dialog asked about). Outside Books the folder isn't ours, so the temp file
 /// takes a name nothing else there has and never touches a neighbour.
-pub fn export(dest: &Path, data: &Data) -> std::io::Result<()> {
-    let bytes = to_bytes(data)?;
+pub fn export(dest: &Path, data: &Data, lock: Option<&Lock>) -> std::io::Result<()> {
+    let bytes = file_bytes(data, lock)?;
     let name = dest.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "book.json".into());
     let stamp = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or_default();
     for attempt in 0..16u32 {
@@ -259,10 +344,16 @@ pub fn create_bytes(path: &Path, bytes: &[u8]) -> Result<(), PlaceError> {
     placed
 }
 
+#[cfg(test)]
 /// A new book file for `data` called `name`, refusing a name in use.
 pub fn create(root: &Path, name: &str, data: &Data) -> Result<PathBuf, PlaceError> {
+    create_with(root, name, data, None)
+}
+
+/// Creates the book `name`, encrypted when `lock` is given.
+pub fn create_with(root: &Path, name: &str, data: &Data, lock: Option<&Lock>) -> Result<PathBuf, PlaceError> {
     let path = book_path(root, name);
-    create_bytes(&path, &to_bytes(data).map_err(PlaceError::Io)?)?;
+    create_bytes(&path, &file_bytes(data, lock).map_err(PlaceError::Io)?)?;
     Ok(path)
 }
 
@@ -299,20 +390,31 @@ pub enum Opened {
     Ok(Box<Data>),
     /// It couldn't be parsed, so it was renamed to `kept` (never changed) and isn't a book any
     /// more.
+    /// Encrypted, and no key for it in this session: left exactly as it is, to be unlocked.
+    Locked { color: BookColor },
     SetAside { reason: ReadError, kept: PathBuf },
     /// It couldn't be read, or couldn't be moved aside: left exactly as it is.
     Failed(String),
 }
 
+#[cfg(test)]
 /// Opens a book, applying the corrupt-file rule: a file that can't be parsed (or comes from a
 /// newer Money) is renamed to `<Name>.json.corrupt-<timestamp>` and never overwritten.
 pub fn open(path: &Path) -> Opened {
+    open_with(path, Access::None).0
+}
+
+/// [`open`] with a way into an encrypted book. A wrong password or key never sets the file
+/// aside: only one that is damaged, or holds something other than a book. The lock comes back
+/// when an encrypted book opened.
+pub fn open_with(path: &Path, access: Access) -> (Opened, Option<Lock>) {
     let bytes = match std::fs::read(path) {
         Ok(b) => b,
-        Err(e) => return Opened::Failed(format!("Money couldn't open {} ({e}). It hasn't been changed.", path.display())),
+        Err(e) => return (Opened::Failed(format!("Money couldn't open {} ({e}). It hasn't been changed.", path.display())), None),
     };
-    match parse(&bytes) {
-        Ok(data) => Opened::Ok(Box::new(data)),
+    let opened = match parse_with(&bytes, access) {
+        Ok((data, lock)) => return (Opened::Ok(Box::new(data)), lock),
+        Err(ReadError::Locked { color, .. }) => Opened::Locked { color },
         Err(reason) => match set_aside(path) {
             Ok(kept) => Opened::SetAside { reason, kept },
             Err(e) => Opened::Failed(format!(
@@ -321,7 +423,8 @@ pub fn open(path: &Path) -> Opened {
                 reason.detail()
             )),
         },
-    }
+    };
+    (opened, None)
 }
 
 /// Renames `path` to `path.corrupt-<local timestamp>` (with `-2`, `-3`… if taken).
@@ -346,31 +449,47 @@ pub struct Preview {
     pub modified: Option<SystemTime>,
     /// A book name from the file's name (`Parents-backup.json` → `Parents`).
     pub suggested: String,
+    /// The file is encrypted (and the password given opened it).
+    pub encrypted: bool,
 }
 
+#[cfg(test)]
 /// Reads `source` for the import preview. Changes nothing anywhere.
 pub fn inspect(source: &Path) -> Result<Preview, ReadError> {
+    inspect_with(source, None)
+}
+
+/// [`inspect`], with the password of an encrypted file: asked for before the preview.
+pub fn inspect_with(source: &Path, password: Option<&str>) -> Result<Preview, ReadError> {
     let meta = std::fs::metadata(source).map_err(|e| ReadError::Io(e.to_string()))?;
     if !meta.is_file() {
         return Err(ReadError::Io("it's a folder, not a file".into()));
     }
-    let data = read(source)?;
+    let (data, lock) = read_with(source, password.map_or(Access::None, Access::Password))?;
     let stem = source.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     Ok(Preview {
         summary: BookSummary::of(&data),
         size: meta.len(),
         modified: meta.modified().ok(),
         suggested: crate::model::book::suggest_name(&stem),
+        encrypted: lock.is_some(),
     })
 }
 
+#[cfg(test)]
 /// Copies the Money file at `source` in as a new book `name` with `color`. The source is read
 /// (again, in case it changed since the preview) and never modified.
 pub fn import(root: &Path, name: &str, color: crate::model::BookColor, source: &Path) -> Result<(PathBuf, Data), String> {
-    let mut data = read(source).map_err(|e| format!("{e}: {}", e.detail()))?;
+    import_with(root, name, color, source, None).map(|(p, d, _)| (p, d))
+}
+
+/// [`import`], with the password of an encrypted file. The new book keeps that password (the
+/// same key and salt, under a fresh nonce); its lock comes back so it can be saved again.
+pub fn import_with(root: &Path, name: &str, color: BookColor, source: &Path, password: Option<&str>) -> Result<(PathBuf, Data, Option<Lock>), String> {
+    let (mut data, lock) = read_with(source, password.map_or(Access::None, Access::Password)).map_err(|e| format!("{e}: {}", e.detail()))?;
     data.settings.color = color;
-    let path = create(root, name, &data).map_err(|e| e.to_string())?;
-    Ok((path, data))
+    let path = create_with(root, name, &data, lock.as_ref()).map_err(|e| e.to_string())?;
+    Ok((path, data, lock))
 }
 
 /// Whether `path` is inside the Books folder (where an export must not go: it would be a book).

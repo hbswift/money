@@ -16,7 +16,10 @@ revision `8aed060e62bc`.
 - **Expenses are logged bill by bill** (date, category, amount), not estimated from recurring amounts.
 - **Projections are per account, with scenarios.** Each account has its own growth rate and monthly
   contribution or payment, and named scenarios are drawn side by side.
-- Single user, no login, no encryption. Each book has one currency (symbol configurable, default
+- Single user, no login. **A book may have a password** (the owner's call, December 2026,
+  reversing "no encryption"): then its file is encrypted (Argon2id into AES-256-GCM, nothing
+  public-key; `src/books/ENCRYPTION.md` is the specification). A book without one is a plain
+  file, as before. Each book has one currency (symbol configurable, default
   `$`). Books are separate: no shared categories, no merged dashboard (one total line in the
   switcher, when the books share a currency, is all).
 
@@ -169,6 +172,27 @@ Met while building the screens (each checked against Rune's source or a headless
 - **`Select` type-ahead** joins keys typed within about a second into one prefix; tests let 90
   frames pass between choices.
 - **clippy rejects methods named `from_*` taking `&self`** (`wrong_self_convention`).
+- **Rune has a Keychain (`rune::credentials`) but no Touch ID on macOS at this revision**
+  (`rune::user_presence` answers "unavailable" on desktop). Touch ID is `osascript` calling
+  LocalAuthentication (`vault::system_presence`), as the Trash is; untested on a Mac.
+  `Credentials::system()` is in-memory in headless runs, but a plain unit test can't be told
+  from the app: tests use `Credentials::memory()` (through `Vault::scripted`).
+- **A password field** is the kit `TextInput` with `.secure()` and `.autofill(..)` over a
+  `TextEdit::default().secure()` (`ui::PasswordInput`). Select-all and paste work in it; copy
+  and cut don't.
+- **`.autofocus()` only works inside a modal.** For a field on a page (the lock screen) set
+  `edit.focused = true` on its `TextEdit` when the state is created.
+- **`testutil::TempDir(path)` deletes `path` when dropped**: never build one just to call
+  `.files()` on a folder you still need.
+- **Key derivation in debug builds:** `argon2`, `blake2`, `aes`, `aes-gcm`, `ghash` and
+  `polyval` are built with `opt-level = 3` in the dev profile (Cargo.toml), or every password
+  would take seconds in tests. `crypt::Cost::TEST` is for unit tests of the envelope only;
+  the flows use the real cost.
+- **Cross-checking mac-only code** (`#[cfg(target_os = "macos")]`) needs the cross tools'
+  environment: `./dev bash -c 'MACOSX_DEPLOYMENT_TARGET=13.0 cargo zigbuild --target
+  aarch64-apple-darwin'` (a plain `cargo check --target` fails in a C build script).
+- `scripts/snap1.sh <scene> <light|dark> <WxH> [scale]` renders one scene at any size into
+  `target/snaps-todo/` (a tall size shows a whole page).
 - **A kit `Menu` stays open after `on_select`** unless the handler closes it (its open flag is
   app state): that is how the Tags menu lets several tags be ticked. While a menu is open or
   closing, the accessibility tree holds only the menu; tests wait ~30 frames after closing
@@ -239,6 +263,11 @@ src/books/             books: one file each in <data folder>/Books
   folder.rs            list/read/parse/create/rename/import/export, corrupt-file rule (sync)
   migrate.rs           money.json → Books/Home.json, and startup (which book opens)
   trash.rs             moving a deleted book to the Trash (macOS, freedesktop, test folder)
+  ENCRYPTION.md        how a book with a password is encrypted, and what is kept in the Keychain
+  crypt.rs             the encrypted envelope: Lock (key + salt + cost), seal, Envelope::open
+  vault.rs             Keys (this session's), Vault (the Keychain: unlock window, Touch ID),
+                       LockAfter (this Mac's time-to-lock), Presence (a fingerprint), Security
+  lock.rs              the lock screen, set/change/remove password, the Touch ID offer, Lock now
   actions.rs           App methods: switch, new, import, rename, delete, export; store replies
   switcher.rs          the switcher (sidebar / toolbar) and its menu
   new_book.rs, manage.rs, forms.rs   New book, Rename, Delete dialogs and their drafts
@@ -292,7 +321,8 @@ src/pay/               Pay: mod.rs (Ui, scenes, the page, household strip), pers
 src/retirement/        Retirement: mod.rs (Ui, scenes, the page, the answer card), inputs.rs (the
                        dials), lists.rs (what counts and how it's taxed, other income and its
                        dialog, the year table, the assumptions)
-src/settings/          this book (name, colour, symbol, file, export) and all books
+src/settings/          this book (name, colour, symbol, password, file, export), all books, and
+                       this Mac (security.rs: how long books stay unlocked)
 packaging/             Dockerfile, build-mac.sh, package-mac.sh, icon/make_icon.py
 scripts/snaps.sh       render scenes in light and dark
 ```
@@ -309,7 +339,8 @@ pub struct App {
     pub sidebar: PaneState,
     pub placement: Option<WindowPlacement>, // the window's last place (on_placement), saved on quit
     pub remember_view: bool,   // only the real app saves view_prefs; scenes and tests never do
-    pub books: books::Ui,           // the folder's list, switcher, book dialogs, busy, note…
+    pub books: books::Ui,           // the folder's list, switcher, book dialogs, busy, note,
+                                    // locked (the lock screen), security (the open book's lock)…
     pub overview: overview::Ui,     // one per feature, defined in the feature's module,
     pub networth: networth::Ui,     // the feature's to extend (open dialogs, drafts,
     pub expenses: expenses::Ui,     // selections, chart hover, chosen year/horizon…)
@@ -443,6 +474,8 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 | `books-switcher`, `books-nora`, `books-nora-networth` | the switcher open over Home; Nora (violet, no debts) on Overview / Net worth |
 | `books-new`, `books-new-invalid`, `books-new-file`, `books-new-bad-file` | New book: empty; a taken name; a Money file read and summarised; a file that isn't one |
 | `books-rename`, `books-delete`, `books-delete-open` | Rename "Nora"; Delete "Theo"; Delete the open book |
+| `books-locked`, `books-locked-touch-id`, `books-locked-wrong`, `books-switcher-locked` | a locked book's screen; with Touch ID and a note that no fingerprint was given; a wrong password; the switcher with a locked book ("Locked", not counted) |
+| `books-new-password`, `books-new-locked-file`, `books-password-set`, `books-password-change`, `books-password-remove`, `books-touch-id-offer`, `settings-encrypted` | New book with a password; an encrypted file chosen for import (its password asked first); the set / change / remove dialogs; the Touch ID offer; Settings for an encrypted book |
 | `first-launch`, `books-migrated`, `books-empty`, `books-hidden-sidebar` | no book yet; the note after migrating; a new empty book; the switcher in the toolbar |
 | `widgets`, `widgets-confirm` | every shared widget; the confirm dialog open |
 
@@ -606,6 +639,13 @@ How the code implements these:
   over 40 characters, `/`, `:`, `\`, control characters, a leading dot, and a name another
   book has ignoring case (a Mac's disk ignores case). Its colour (`settings.color`, one of six
   `BookColor`s, read leniently: unknown means blue) and currency symbol are inside it.
+- **An encrypted book** is one JSON envelope (`money_encrypted`, the KDF settings and salt,
+  the colour, a nonce, the ciphertext, a checksum): see `books/ENCRYPTION.md`. The checksum
+  tells damage (the corrupt-file rule) from a wrong password (nothing renamed, said under the
+  field). A locked book is never set aside, summarised or written. The Keychain holds the
+  book's key, never its password, through `rune::credentials` (`vault.rs`); tests and scenes
+  get an in-memory vault (`Vault::memory` / `Vault::scripted`) and can't reach the real one:
+  only `main` passes `Vault::system` to `App::start_with`.
 - **The corrupt-file rule, per book** (`books::folder::open`): a file that can't be parsed, has
   no version, or comes from a newer version is renamed to `<Name>.json.corrupt-<YYYYMMDD-HHMMSS>`
   (never overwritten; no longer a `.json`, so no longer a book) and the app says so and opens
@@ -741,9 +781,26 @@ default, and moves the file to the Trash; the next book opens, or the first-laun
 none is left. The book's colour tints the switcher, the toolbar dot, the selected sidebar icon
 and single-series charts, and never stands for good or bad.
 
-**Settings.** This book: name (Rename…), colour, currency symbol, its file (Show in Finder,
-Export a copy…). All books: each with its file, size and when it last changed (Open, Rename…,
-Delete…), New book…, and the folder they live in.
+**A book with a password.** Optional, one per book, set when the book is made (typed twice)
+or in Settings (Set / Change / Remove password…). Its file is then encrypted; every save
+encrypts it again. Opened without its key it shows a lock screen (name, colour, "Locked",
+the password field, Unlock on Return) and nothing of it is in memory. After a successful
+unlock it stays unlocked on this Mac for a set time that survives quitting (this Mac's
+setting in Settings: every time the app opens, 15 minutes, 1 hour, 4 hours, 12 hours by
+default, 1 day, 1 week; counted per book from its unlock), then asks again, also while open.
+Straight after the password, once per book per Mac, the app offers Touch ID; with it on, a
+fingerprint opens the book when the time is up. "Lock now" (File menu, the switcher,
+Settings) forgets both and only the password opens it. A wrong password is said under the
+field; a damaged file gets the corrupt-file rule. Changing the password warns that older
+copies keep the old one; an export is encrypted the same; an encrypted file being imported
+asks for its password before its preview and keeps it. A locked book shows "Locked" in the
+switcher and isn't counted in the line adding books up. "A forgotten password cannot be
+recovered" is said where a password is set, on the lock screen and in Settings. No hint.
+
+**Settings.** This book: name (Rename…), colour, currency symbol, password, its file (Show in
+Finder, Export a copy…). All books: each with its file, size and when it last changed (Open,
+Rename…, Delete…), New book…, and the folder they live in. This Mac: how long books with a
+password stay unlocked.
 
 **Behaviour decided while building** (by the engineers, within the spec; change only on
 purpose):
@@ -804,6 +861,14 @@ purpose):
   (`Quantity`, saved as a string). There is no per-holding "since" column: holdings aren't in
   snapshots (TODO.md's design; the mockup drew one). Removing a holding asks first. Deleting
   an account that has no history deletes its holdings; archiving keeps them.
+- Encrypted books (the choices beyond TODO.md are listed in `ENCRYPTION.md` and TODO.md):
+  the key is derived once per unlock and kept in memory (`vault::Keys`) on the store's
+  thread, which is the only code that reads or writes book files; the app never holds a key
+  or, after sending it, a password. Changing or removing a password asks for the current
+  one. The store refuses to write a readable file over an encrypted one it has no key for.
+  When the set time runs out the Touch ID item stays (a fingerprint opens the book); "Lock
+  now" removes it too. Whether Touch ID was offered for a book is remembered in this Mac's
+  preferences by the book's salt.
 - Places: groups come in the order each place first appears among the accounts (the order
   accounts were added), not by size, so the table, Update balances and Projections agree and
   nothing jumps when a balance changes; names are compared ignoring case and outer space and

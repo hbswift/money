@@ -3,7 +3,7 @@ use crate::app::Route;
 use crate::model::{BookColor, Money};
 
 fn entry(name: &str, cents: Option<i64>, symbol: &str) -> Entry {
-    Entry { name: name.into(), color: BookColor::Blue, net_worth: cents.map(Money::from_cents), symbol: symbol.into(), open: false }
+    Entry { name: name.into(), color: BookColor::Blue, net_worth: cents.map(Money::from_cents), symbol: symbol.into(), open: false, locked: false }
 }
 
 #[test]

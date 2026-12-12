@@ -81,6 +81,26 @@ pub enum EnvelopeError {
     Newer(u64),
 }
 
+/// A password on its way to the store's thread: never printed, wiped when dropped.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Secret(Zeroizing<String>);
+
+impl Secret {
+    pub fn new(text: &str) -> Secret {
+        Secret(Zeroizing::new(text.to_owned()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        self.0.as_str()
+    }
+}
+
+impl std::fmt::Debug for Secret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("<password>")
+    }
+}
+
 /// The password (or the remembered key) doesn't open this book. Never damage: that is
 /// [`EnvelopeError::Damaged`], found before a key is tried.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

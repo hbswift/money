@@ -3,13 +3,13 @@ use crate::model::{BookColor, demo};
 use crate::testutil::TempDir;
 
 fn names(root: &Path) -> Vec<String> {
-    list(root).into_iter().map(|b| b.name).collect()
+    list(root, &Default::default()).into_iter().map(|b| b.name).collect()
 }
 
 #[test]
 fn the_folder_is_the_list() {
     let dir = TempDir::new("list");
-    assert!(list(&dir.0).is_empty(), "no Books folder: no books");
+    assert!(list(&dir.0, &Default::default()).is_empty(), "no Books folder: no books");
     create(&dir.0, "nora", &Data::new_file()).unwrap_or_else(|e| panic!("{e}"));
     create(&dir.0, "Home", &demo::data()).unwrap_or_else(|e| panic!("{e}"));
     let books = books_dir(&dir.0);
@@ -19,7 +19,7 @@ fn the_folder_is_the_list() {
     }
     std::fs::create_dir_all(books.join("Folder.json")).ok();
     std::fs::write(books.join("Broken.json"), b"{ nope").ok();
-    let listed = list(&dir.0);
+    let listed = list(&dir.0, &Default::default());
     assert_eq!(listed.iter().map(|b| b.name.as_str()).collect::<Vec<_>>(), ["Broken", "Home", "nora"], "sorted ignoring case");
     let home = &listed[1];
     assert_eq!(home.summary.as_ref().map(|s| s.net_worth).ok(), Some(demo::data().current_totals().net_worth));
@@ -137,7 +137,7 @@ fn an_export_leaves_its_neighbours_alone() {
     std::fs::write(&neighbour, b"mine").ok();
     let mut d = Data::new_file();
     d.settings.currency_symbol = "kr".into();
-    export(&dest, &d).unwrap_or_else(|e| panic!("{e}"));
+    export(&dest, &d, None).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(read(&dest).ok(), Some(d));
     assert_eq!(std::fs::read(&neighbour).ok().as_deref(), Some(&b"mine"[..]));
     assert_eq!(dir.files(), ["Home.json", "Home.json.tmp"], "nothing else left in the folder");
