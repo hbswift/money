@@ -18,6 +18,7 @@ pub mod overview;
 pub mod pay;
 pub mod places;
 pub mod projection;
+pub mod retire;
 pub mod tags;
 mod trend;
 
@@ -60,6 +61,9 @@ pub struct Data {
     /// Salaries, taxes and deductions, bonuses and raises (`model::pay`).
     #[serde(skip_serializing_if = "pay::Pay::is_empty")]
     pub pay: pay::Pay,
+    /// The Retirement page's inputs (`model::retire`).
+    #[serde(skip_serializing_if = "retire::Retirement::is_default")]
+    pub retire: retire::Retirement,
     /// Projections' "A regular investment" inputs.
     #[serde(skip_serializing_if = "invest::InvestPlan::is_default")]
     pub invest: invest::InvestPlan,
@@ -99,6 +103,7 @@ impl Default for Data {
             scenarios: Vec::new(),
             holdings: Vec::new(),
             pay: pay::Pay::default(),
+            retire: retire::Retirement::default(),
             invest: invest::InvestPlan::default(),
             next_id: 1,
         }
@@ -156,6 +161,7 @@ impl Data {
             .chain(self.bills.iter().map(|b| b.id.0))
             .chain(self.scenarios.iter().map(|s| s.id.0))
             .chain(self.holdings.iter().map(|h| h.id.0))
+            .chain(self.retire.incomes.iter().map(|i| i.id))
             .chain(self.pay.people.iter().flat_map(|p| {
                 std::iter::once(p.id.0).chain(p.lines.iter().map(|l| l.id.0)).chain(p.bonuses.iter().map(|b| b.id.0))
             }))

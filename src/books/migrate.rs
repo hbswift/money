@@ -184,7 +184,7 @@ pub fn startup(root: &Path, last: Option<&str>) -> Startup {
         tried.push(name.clone());
         match folder::open(&folder::book_path(root, &name)) {
             Opened::Ok(data) => {
-                open = Some((name, data));
+                open = Some((name, *data));
                 break;
             }
             Opened::SetAside { reason, kept } => {

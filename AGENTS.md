@@ -266,12 +266,14 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
   invest.rs            what a regular investment grows to (the arithmetic is in its header)  (projections)
   pay.rs               salaries, the user's own tax and deduction lines, bonuses, raises;
                        take-home arithmetic (written out in its header)                      (pay)
+  retire.rs            the Retirement test: year by year, grossed-up withdrawals, the earliest
+                       age, the 4% rule (the arithmetic and a worked example in its header) (retirement)
   tags.rs              tags on bills: parsing a typed field, the filter, rename/merge/delete  (expenses)
   places.rs            where accounts are held: groups, subtotals, the places that moved  (net worth)
   demo.rs              demo::data() (realistic, today() = 2026-11-20) and demo::extreme()
   demo_more.rs         the demo with later features' data: placed() (accounts held at places),
                        tagged() (bills with tags), held() (placed, with holdings in two accounts),
-                       paid() (a couple's pay)
+                       paid() (a couple's pay), retiring() (the Retirement page filled in)
 src/ui/                shared widgets (see "Shared widgets"), theme, icons, buttons, the gallery
 src/overview/          the landing dashboard (net_worth, tiles, lists, welcome = a new empty book)
 src/networth/          summary block + chart (summary.rs), accounts/compare table (table.rs),
@@ -287,6 +289,9 @@ src/projections/       chart + horizon (chart.rs), assumptions, milestones, dial
 src/pay/               Pay: mod.rs (Ui, scenes, the page, household strip), person.rs (summary,
                        the payslip table, what if), future.rs (bonuses, coming years, past
                        salaries), forms.rs (person, salary, raises), line_forms.rs (line, bonus)
+src/retirement/        Retirement: mod.rs (Ui, scenes, the page, the answer card), inputs.rs (the
+                       dials), lists.rs (what counts and how it's taxed, other income and its
+                       dialog, the year table, the assumptions)
 src/settings/          this book (name, colour, symbol, file, export) and all books
 packaging/             Dockerfile, build-mac.sh, package-mac.sh, icon/make_icon.py
 scripts/snaps.sh       render scenes in light and dark
@@ -299,7 +304,7 @@ pub struct App {
     pub data: Data,            // the open book's document; read freely, change only via App::edit
     pub book: Option<String>,  // the open book's name; None: no book (the first-launch screen)
     pub today: Date,           // fixed at start (demo::today() in scenes): use this, never Date::today()
-    pub route: Route,          // Overview | NetWorth | Expenses | Projections | Pay | Settings | Widgets
+    pub route: Route,          // Overview | NetWorth | Expenses | Projections | Pay | Retirement | Settings | Widgets
     pub notice: Option<String>,// shown above every screen (load problem, save failure)
     pub sidebar: PaneState,
     pub placement: Option<WindowPlacement>, // the window's last place (on_placement), saved on quit
@@ -310,6 +315,7 @@ pub struct App {
     pub expenses: expenses::Ui,     // selections, chart hover, chosen year/horizon…)
     pub projections: projections::Ui,
     pub pay: pay::Ui,
+    pub retirement: retirement::Ui,
     pub settings: settings::Ui,
     pub gallery: ui::gallery::Ui,
     /* pub(crate) store; private: waker, dirty flag, last save error */
@@ -361,7 +367,7 @@ app.open_delete_book(name)  app.export_copy(tx)  app.refresh_books()
   `menu::COMMANDS`: About Money; Settings… ⌘,; File › Add Bill… ⌘N, Add Account… ⇧⌘N, Update
   Balances… ⌘U (each switches to its screen and opens its dialog, from anywhere), New Book…,
   Import a Money File…, Manage Books… (no shortcuts, `menu::NO_KEY`; the switcher's commands);
-  View › Overview ⌘1, Net Worth ⌘2, Expenses ⌘3, Projections ⌘4, Pay ⌘5, Toggle Sidebar ⌃⌘S (⇧⌘B
+  View › Overview ⌘1, Net Worth ⌘2, Expenses ⌘3, Projections ⌘4, Pay ⌘5, Retirement ⌘6, Toggle Sidebar ⌃⌘S (⇧⌘B
   also works). Commands do nothing while a dialog is open, a book job is under way, or there is
   no book. To add one, add a row to `COMMANDS`; the menu item and the key handler both come from
   it, and `menu_tests` checks shortcuts are unique and parse. Buttons elsewhere that do the same
@@ -430,6 +436,8 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 | `projections-rename`, `projections-delete`, `projections-breakdown`, `projections-archived` | rename / delete dialogs; 40 years, hovered; an archived account held flat |
 | `pay`, `pay-second`, `pay-one`, `pay-empty`, `pay-what-if` | `demo_more::paid()`: a couple's Pay page on the first person / the second; one person with no lines yet; nobody yet; a what-if salary typed |
 | `pay-add-person`, `pay-edit-person`, `pay-salary`, `pay-line`, `pay-line-invalid`, `pay-bonus`, `pay-raises`, `pay-delete-person` | Pay's dialogs: add / edit person, change salary, a line (and its inline errors), a bonus, raises, delete confirm |
+| `retirement`, `retirement-short`, `retirement-couple`, `retirement-setup`, `retirement-empty` | `demo_more::retiring()`: the plan works, with an earlier age offered; the money runs out; two people; a book whose page hasn't been filled in; a book with no accounts |
+| `retirement-income`, `retirement-invalid` | the income dialog; inline errors under two dials |
 | `settings`, `settings-invalid` | Settings for Home with Nora and Theo listed / an invalid currency symbol |
 | `notice` | the notice banner (a book kept aside) |
 | `books-switcher`, `books-nora`, `books-nora-networth` | the switcher open over Home; Nora (violet, no debts) on Overview / Net worth |
@@ -699,6 +707,21 @@ withholding), the coming five years under a yearly raise (a year can have its ow
 salaries with the date each took effect. Several people get a household total. It says it is
 an estimate, not tax advice. Nothing of Pay is on the Overview.
 
+**Retirement.** A screen of its own (sidebar, View › Retirement ⌘6): from your age, the age
+you would like to retire at and what you expect to spend each month, whether the money lasts
+and the earliest age at which it would. It starts from this book's accounts (the latest
+balances, with a tick-list of what counts: not the house or the car by default, never a
+debt). Taxes are a rate per kind of money, typed with federal and state combined: taxed as
+income (401(k), IRA), taxed on gains (brokerage), not taxed (Roth, HSA, cash); each account's
+kind is asked for on this page, starting from a guess (`Account::tax`). Spending is in
+today's money and rises with inflation (3% to start); results are in today's money. The test
+is year by year until an end age (95 to start); growth and contributions before retirement
+come from a Projections scenario (Expected to start), with one rate after; other income
+(Social Security, a pension) is lines from an age, taxed or not; money is spent in a fixed
+order (gains-taxed, income-taxed, untaxed); one or two people. The 4% rule's figure sits
+beside the answer as a cross-check. The page lists its assumptions and says it is an
+estimate, not financial or tax advice. Inputs are saved in the book (`Data::retire`).
+
 **Overview.** The landing screen: net worth now and its change since the last snapshot; assets and
 liabilities, each with a bar of what it's made of; this year's spending and utilities against
 last year's to the same date; the net-worth history chart; where the Expected scenario puts net
@@ -745,6 +768,13 @@ purpose):
 - The app: closing the window quits (after saving); menu commands wait while a dialog is
   open; view choices (window, screen, sidebar, open book, projection horizon and scenario) are
   remembered outside the data files.
+- Retirement: ages are kept as a birth year, so they follow the calendar. With two people the
+  household is retired once both have reached their age, and "earlier" moves both by the same
+  number of years; the money must last until the younger reaches the end age (that year not
+  included). A retired year's spending comes out at the start of the year and the rest then
+  grows. The gains rate is applied to the whole withdrawal (said on the page). Income beyond
+  a year's spending isn't saved. The inputs are dials (applied as typed). The owner hasn't
+  confirmed the year-by-year test against the 4% rule; both are shown (see TODO.md).
 - Pay: a fixed line is an amount per payday (as a payslip prints it), times the paydays in a
   year; a percentage is of gross pay for before-tax and after-tax lines and of taxable pay
   (gross less before-tax lines) for taxes; rounding is to the cent, half away from zero. The

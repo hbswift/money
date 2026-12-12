@@ -81,6 +81,10 @@ pub struct Account {
     /// (`model::places`).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub place: String,
+    /// How withdrawals are taxed, once set on the Retirement page (`None`: a guess from its
+    /// kind and name, `model::retire`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tax: Option<super::retire::TaxTreatment>,
 }
 
 impl Account {
@@ -174,7 +178,7 @@ impl Data {
     /// is the caller's.
     pub fn add_account(&mut self, name: &str, category: AccountCategory) -> AccountId {
         let id = AccountId(self.new_id());
-        self.accounts.push(Account { id, name: name.trim().to_owned(), category, archived: false, place: String::new() });
+        self.accounts.push(Account { id, name: name.trim().to_owned(), category, archived: false, place: String::new(), tax: None });
         id
     }
 

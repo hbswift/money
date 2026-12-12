@@ -296,7 +296,7 @@ pub fn rename(root: &Path, from: &str, to: &str) -> Result<PathBuf, PlaceError> 
 /// What opening a book found.
 #[derive(Debug)]
 pub enum Opened {
-    Ok(Data),
+    Ok(Box<Data>),
     /// It couldn't be parsed, so it was renamed to `kept` (never changed) and isn't a book any
     /// more.
     SetAside { reason: ReadError, kept: PathBuf },
@@ -312,7 +312,7 @@ pub fn open(path: &Path) -> Opened {
         Err(e) => return Opened::Failed(format!("Money couldn't open {} ({e}). It hasn't been changed.", path.display())),
     };
     match parse(&bytes) {
-        Ok(data) => Opened::Ok(data),
+        Ok(data) => Opened::Ok(Box::new(data)),
         Err(reason) => match set_aside(path) {
             Ok(kept) => Opened::SetAside { reason, kept },
             Err(e) => Opened::Failed(format!(

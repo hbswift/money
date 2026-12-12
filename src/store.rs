@@ -363,7 +363,7 @@ impl Worker {
                         // here now (put back in Finder, say) is the book being opened: its saves
                         // go to it, not to where the old one went.
                         self.revive(&path);
-                        Ok(data)
+                        Ok(*data)
                     }
                     Opened::SetAside { reason, kept } => {
                         Err(crate::books::migrate::set_aside_notice(&name, &reason.detail(), &kept))

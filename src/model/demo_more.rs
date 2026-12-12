@@ -129,3 +129,15 @@ pub fn paid() -> Data {
     }
     d
 }
+
+/// The demo document with the Retirement page filled in: 42 now, hoping to retire at 65 on
+/// $5,500 a month, with Social Security from 67.
+pub fn retiring() -> Data {
+    use super::retire::{Income, Retiree};
+    let mut d = demo::data();
+    d.retire.people = vec![Retiree { name: String::new(), born: demo::today().year() - 42, retire_age: 65 }];
+    d.retire.monthly_spend = super::Money::from_cents(550_000);
+    let id = d.new_id();
+    d.retire.incomes.push(Income { id, name: "Social Security".into(), monthly: super::Money::from_cents(240_000), person: 0, from_age: 67, to_age: None, taxed: true });
+    d
+}

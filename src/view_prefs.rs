@@ -73,6 +73,7 @@ fn route_name(r: Route) -> &'static str {
         Route::Expenses => "expenses",
         Route::Projections => "projections",
         Route::Pay => "pay",
+        Route::Retirement => "retirement",
         Route::Settings => "settings",
         Route::Widgets => "widgets",
     }

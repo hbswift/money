@@ -1,0 +1,238 @@
+//! Headless tests for Retirement: the three things it asks for, the answer, what counts and
+//! how it's taxed, other income, a partner, and input that can't be used.
+
+use rune::{Key, KeyEvent, Mods, Runtime};
+
+use super::Input;
+use crate::app::{App, Route};
+use crate::model::retire::TaxTreatment;
+use crate::model::{AccountId, Data, Money, demo, demo_more};
+use crate::testutil::{TempDir, frames, node, press, runtime, saved, shows_text, store, type_text};
+
+fn tall(data: Data) -> Runtime<App> {
+    let app = App::scene(data, Route::Retirement);
+    let mut rt = crate::rune_app().init(move || app).headless_runtime((1180.0, 2600.0), rune::Env::new(false, 1.0));
+    rt.set_strict_keys(true);
+    rt.frame(0.0);
+    rt
+}
+
+fn name_of(rt: &Runtime<App>, key: &str) -> String {
+    let tree = rt.accessibility_json();
+    node(&tree, key).and_then(|n| n["name"].as_str()).unwrap_or_else(|| panic!("{key} isn't shown")).to_owned()
+}
+
+fn id(rt: &Runtime<App>, name: &str) -> AccountId {
+    rt.state.data.accounts.iter().find(|a| a.name == name).map(|a| a.id).unwrap_or_else(|| panic!("no account {name}"))
+}
+
+#[test]
+fn three_things_typed_give_an_answer_from_the_books_accounts_and_are_saved() {
+    let dir = TempDir::new("retire");
+    let mut rt = runtime(App::new(demo::data(), Some(store(&dir.0)), demo::today()));
+    rt.frame(0.0);
+    rt.key(KeyEvent { key: Key::Command('6'), mods: Mods::CMD });
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.route, Route::Retirement);
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "Tell it three things") && shows_text(&tree, "not financial or tax advice"));
+    assert!(node(&tree, "retirement/verdict").is_none());
+    // Age, Tab, the age to retire at, Tab, spending.
+    rt.update(|_, tx| tx.focus("retirement/in/age-0", false));
+    frames(&mut rt, 1);
+    type_text(&mut rt, "42");
+    press(&mut rt, Key::Tab);
+    type_text(&mut rt, "65");
+    // Tab passes "Add a partner" on the way to the spending.
+    press(&mut rt, Key::Tab);
+    press(&mut rt, Key::Tab);
+    type_text(&mut rt, "5,500");
+    let d = &rt.state.data;
+    assert_eq!(d.retire.people.iter().map(|p| (p.born, p.retire_age)).collect::<Vec<_>>(), [(1984, 65)]);
+    assert_eq!(d.retire.monthly_spend, Money::from_cents(550_000));
+    let a = d.retirement_answer(demo::today()).unwrap_or_else(|| panic!("ready"));
+    // It starts from this book's accounts: the counted ones' latest balances.
+    let counted: Money = d.retirement_pots().iter().map(|p| Money::from_units_f64(p.start.balance)).sum();
+    assert_eq!(a.asked.rows[0].start, counted);
+    assert_eq!(name_of(&rt, "retirement/counted-total"), format!("Counted toward retirement: {}", counted.format("$")));
+    let verdict = name_of(&rt, "retirement/verdict");
+    match a.asked.runs_out_at {
+        None => assert_eq!(verdict, "Yes: retiring at 65 works"),
+        Some(age) => assert_eq!(verdict, format!("Not at 65: the money runs out when you are {age}")),
+    }
+    assert_eq!(name_of(&rt, "retirement/at-retirement"), format!("saved by 2049, in today's money: {}", a.asked.at_retirement.format("$")));
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "The 4% rule, as a cross-check: 25 times a year's spending is $1,650,000"));
+    assert!(shows_text(&tree, "Money is spent in a fixed order"));
+    assert!(node(&tree, "retirement/year-2049").is_some());
+
+    rt.state.flush();
+    assert_eq!(saved(&dir.0, "Home").retire, rt.state.data.retire);
+}
+
+#[test]
+fn the_answer_follows_the_model_and_says_the_earliest_age() {
+    let rt = tall(demo_more::retiring());
+    let d = &rt.state.data;
+    let a = d.retirement_answer(demo::today()).unwrap_or_else(|| panic!("ready"));
+    let earliest = a.earliest.unwrap_or_else(|| panic!("some age works"));
+    assert!(a.asked.lasts() && earliest < 65, "the demo plan works with room to spare: {earliest}");
+    assert_eq!(name_of(&rt, "retirement/verdict"), "Yes: retiring at 65 works");
+    let n = 65 - earliest;
+    assert_eq!(name_of(&rt, "retirement/earliest"), format!("You could retire {n} year{} earlier: at {earliest} is the earliest at which the money lasts until 95.", if n == 1 { "" } else { "s" }));
+    assert_eq!(name_of(&rt, "retirement/left"), format!("left at 95: {}", a.asked.left().format("$")));
+    for y in &a.asked.rows {
+        assert_eq!(name_of(&rt, &format!("retirement/year-{}", y.year)), format!("{}, age {}: {} at the end", y.year, y.ages[0], y.end.format("$")));
+    }
+    assert!(rt.duplicate_keys().is_empty(), "{:?}", rt.duplicate_keys());
+
+    // Asking for too much too soon: it says when the money runs out and what would work.
+    let mut d = demo_more::retiring();
+    d.retire.monthly_spend = Money::from_cents(900_000);
+    d.retire.people[0].retire_age = 52;
+    let rt = tall(d);
+    let a = rt.state.data.retirement_answer(demo::today()).unwrap_or_else(|| panic!("ready"));
+    let out = a.asked.runs_out_at.unwrap_or_else(|| panic!("it can't last"));
+    assert_eq!(name_of(&rt, "retirement/verdict"), format!("Not at 52: the money runs out when you are {out}"));
+    let tree = rt.accessibility_json();
+    match a.earliest {
+        Some(e) => assert!(shows_text(&tree, &format!("The earliest that works is {} years later, at {e}.", e - 52))),
+        None => assert!(shows_text(&tree, "No retirement age up to 95 makes the money last")),
+    }
+    let short = a.asked.rows.iter().find(|y| !y.unmet.is_zero()).unwrap_or_else(|| panic!("a short year"));
+    assert!(name_of(&rt, &format!("retirement/year-{}", short.year)).ends_with(", short"));
+}
+
+#[test]
+fn accounts_are_ticked_and_their_tax_treatment_asked_for_here() {
+    let mut rt = tall(demo_more::retiring());
+    let (home, roth, brokerage, mortgage) = (id(&rt, "Home"), id(&rt, "Roth IRA"), id(&rt, "Brokerage"), id(&rt, "Mortgage"));
+    let d = &rt.state.data;
+    // The guesses: not the house or the car; debts aren't listed; a Roth isn't taxed.
+    let at = |id: AccountId| d.account(id).unwrap_or_else(|| panic!("account"));
+    assert!(!d.counts_toward_retirement(at(home)) && d.counts_toward_retirement(at(roth)));
+    assert_eq!((at(roth).tax, at(roth).tax_treatment(), at(brokerage).tax_treatment()), (None, TaxTreatment::Free, TaxTreatment::Taxable));
+    let tree = rt.accessibility_json();
+    assert!(node(&tree, &format!("retirement/account-{mortgage}")).is_none());
+    assert!(shows_text(&tree, "a guess"));
+    let before = d.retirement_answer(demo::today()).map(|a| a.asked.at_retirement).unwrap_or_default();
+    // Tick the house: it counts, and the answer moves.
+    rt.click(&format!("retirement/account-{home}/counts"));
+    frames(&mut rt, 2);
+    let d = &rt.state.data;
+    assert!(d.counts_toward_retirement(at_now(d, home)));
+    assert!(d.retirement_answer(demo::today()).map(|a| a.asked.at_retirement).unwrap_or_default() > before);
+    // Untick it again from the keyboard (Space on the tick).
+    rt.update(move |_, tx| tx.focus(format!("retirement/account-{home}/counts"), true));
+    frames(&mut rt, 1);
+    press(&mut rt, Key::Text(" ".into()));
+    frames(&mut rt, 2);
+    assert!(!rt.state.data.counts_toward_retirement(at_now(&rt.state.data, home)));
+    // Say the brokerage account isn't taxed: it's remembered on the account.
+    rt.click(&format!("retirement/account-{brokerage}/tax/segment2"));
+    frames(&mut rt, 2);
+    assert_eq!(at_now(&rt.state.data, brokerage).tax, Some(TaxTreatment::Free));
+    assert!(rt.state.is_dirty() || !rt.state.saves());
+}
+
+fn at_now(d: &Data, id: AccountId) -> &crate::model::Account {
+    d.account(id).unwrap_or_else(|| panic!("account"))
+}
+
+#[test]
+fn other_income_is_added_edited_and_removed() {
+    let mut rt = tall(demo_more::retiring());
+    let before = rt.state.data.retirement_answer(demo::today()).map(|a| a.asked.left()).unwrap_or_default();
+    rt.click("retirement/incomes/add");
+    frames(&mut rt, 3);
+    assert!(crate::menu::dialog_open(&rt.state));
+    // Name, Tab, a month, Tab, from age, Tab, until age (left empty: for life); Enter.
+    type_text(&mut rt, "Pension");
+    press(&mut rt, Key::Tab);
+    type_text(&mut rt, "850");
+    press(&mut rt, Key::Tab);
+    type_text(&mut rt, "65");
+    press(&mut rt, Key::Enter);
+    frames(&mut rt, 3);
+    assert!(rt.state.retirement.income_form.is_none());
+    let line = rt.state.data.retire.incomes.last().cloned().unwrap_or_else(|| panic!("a line"));
+    assert_eq!((line.name.as_str(), line.monthly, line.from_age, line.to_age, line.taxed), ("Pension", Money::from_cents(85_000), 65, None, true));
+    assert_eq!(name_of(&rt, &format!("retirement/income-{}", line.id)), "Pension, $850.00 a month, from 65, for life · taxed as income");
+    assert!(rt.state.data.retirement_answer(demo::today()).map(|a| a.asked.left()).unwrap_or_default() > before, "more is left");
+    // Edit it from its row: until 75, not taxed.
+    rt.click(&format!("retirement/income-{}", line.id));
+    frames(&mut rt, 3);
+    rt.update(|s, _| {
+        if let Some(f) = &mut s.retirement.income_form {
+            f.to.edit = rune::TextEdit::new("60");
+            f.taxed = false;
+        }
+    });
+    rt.click("retirement/income-form/submit");
+    frames(&mut rt, 3);
+    assert!(shows_text(&rt.accessibility_json(), "Enter a later age than it starts at"));
+    rt.update(|s, _| {
+        if let Some(f) = &mut s.retirement.income_form {
+            f.to.edit = rune::TextEdit::new("75");
+        }
+    });
+    rt.click("retirement/income-form/submit");
+    frames(&mut rt, 3);
+    let now = rt.state.data.retire.incomes.iter().find(|i| i.id == line.id).cloned().unwrap_or_else(|| panic!("still there"));
+    assert_eq!((now.to_age, now.taxed), (Some(75), false));
+    // Remove it.
+    rt.update(move |s, _| s.open_edit_income(line.id));
+    frames(&mut rt, 3);
+    rt.click("retirement/income-form/remove");
+    frames(&mut rt, 3);
+    assert!(rt.state.data.retire.incomes.iter().all(|i| i.id != line.id));
+}
+
+#[test]
+fn a_partner_is_added_and_removed_and_bad_input_is_refused_under_its_field() {
+    let mut rt = tall(demo_more::retiring());
+    rt.click("retirement/add-partner");
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.data.retire.people.len(), 2);
+    rt.update(|_, tx| tx.focus("retirement/in/age-1", false));
+    frames(&mut rt, 1);
+    type_text(&mut rt, "38");
+    press(&mut rt, Key::Tab);
+    type_text(&mut rt, "58");
+    let p = rt.state.data.retire.people[1].clone();
+    assert_eq!((demo::today().year() - p.born, p.retire_age), (38, 58));
+    let a = rt.state.data.retirement_answer(demo::today()).unwrap_or_else(|| panic!("ready"));
+    assert_eq!(a.asked.years_to_retire, 23, "retired once both are: you at 65");
+    assert_eq!(a.asked.rows.len(), 57, "until the younger is 95");
+    assert!(name_of(&rt, "retirement/verdict").contains("when you are 65 and your partner 58"));
+    assert!(name_of(&rt, "retirement/year-2026").starts_with("2026, age 42 & 38"));
+    rt.click("retirement/remove-partner");
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.data.retire.people.len(), 1);
+    assert!(node(&rt.accessibility_json(), "retirement/in/age-1").is_none());
+
+    // A retirement age already passed, and a tax rate over 100: refused, the old values stand.
+    for (input, typed, said) in [
+        (Input::RetireAge(0), "30", "That age has passed"),
+        (Input::IncomeTax, "150", "Enter a percentage from 0 to 100."),
+        (Input::EndAge, "old", "Enter an age from 50 to 120."),
+        (Input::Spend, "12.345", "Use at most two decimal places."),
+    ] {
+        rt.update(move |s, _| s.retirement_type(input, typed));
+        frames(&mut rt, 2);
+        assert!(shows_text(&rt.accessibility_json(), said), "{said}");
+    }
+    let r = &rt.state.data.retire;
+    assert_eq!((r.people[0].retire_age, r.income_tax_bp, r.end_age, r.monthly_spend), (65, 2_200, 95, Money::from_cents(550_000)));
+}
+
+#[test]
+fn a_book_without_assets_says_where_to_start() {
+    let mut rt = runtime(App::scene(Data::new_file(), Route::Retirement));
+    rt.frame(0.0);
+    assert!(shows_text(&rt.accessibility_json(), "No accounts to retire on"));
+    rt.click("retirement/start");
+    frames(&mut rt, 3);
+    assert_eq!(rt.state.route, Route::NetWorth);
+    assert!(rt.state.networth.add.is_some());
+}
