@@ -93,8 +93,8 @@ fn a_filing_status_and_a_state_are_chosen_by_keyboard_and_the_tax_is_worked_out_
     assert_eq!(name_of(&rt, "pay/net"), "Take-home pay: $50,559.62 a year");
     assert_eq!(name_of(&rt, "pay/paycheck"), "Each payday: $1,944.60", "26 paydays");
     let tree = rt.accessibility_json();
-    assert!(shows_text(&tree, "for a single filer, on Jo's pay alone, after the standard deduction and the state's own personal exemption or credit"));
-    assert!(shows_text(&tree, "A federal or state tax line typed by hand still counts"));
+    assert!(shows_text(&tree, "for a single filer, on Jo's pay alone, after the standard deduction and whatever deduction, exemption or credit the state's own table gives"));
+    assert!(shows_text(&tree, "A federal or state income tax line typed by hand still counts"));
     assert!(shows_text(&tree, "Only the income tax worked out from the tables comes off so far."));
     assert!(shows_text(&tree, "single \u{b7} Oregon"), "said under the name");
     assert!(!shows_text(&tree, "joint filer"), "nothing about joint filing for a single filer");
@@ -137,7 +137,7 @@ fn set_by_mouse_on_a_typed_payslip_then_cleared_the_page_is_as_it_was() {
     assert_eq!(name_of(&rt, "pay/worked-state"), "Oregon income tax, worked out from the 2026 table, $6,701.38 a year");
     assert_eq!(name_of(&rt, "pay/take-home"), "Take-home a year: $56,236.29", "70,043.67 − 7,106 − 6,701.38");
     let tree = rt.accessibility_json();
-    assert!(shows_text(&tree, "A federal or state tax line typed by hand still counts: remove it, or the tax is taken off twice."));
+    assert!(shows_text(&tree, "A federal or state income tax line typed by hand still counts: remove it, or that tax is taken off twice."));
     assert!(shows_text(&tree, "a joint filer's tax is understated when the spouse also earns"));
     assert!(shows_text(&tree, "no itemizing, no other credits, no dependents, no local taxes"));
     assert!(shows_text(&tree, "phase-outs or recapture"));
@@ -252,16 +252,16 @@ fn the_page_says_what_was_and_wasnt_worked_out() {
     // A state with no tax on wages: a note, not a $0 row.
     let rt = scene("pay-tax-no-state-tax");
     assert!(shown_key(&rt, "pay/worked-federal") && !shown_key(&rt, "pay/worked-state"));
-    assert_eq!(name_of(&rt, "pay/tax-notes/no-wage-tax"), "Texas has no income tax on wages, so there is no state line.");
-    assert!(name_of(&rt, "pay/tax-notes/worked").starts_with("Federal income tax is worked out from Money's tables for a single filer, on Alex's pay alone, after the standard deduction. A federal tax line"));
+    assert_eq!(name_of(&rt, "pay/tax-notes/no-wage-tax"), "Texas has no income tax on wages, so Money works out no state line.");
+    assert!(name_of(&rt, "pay/tax-notes/worked").starts_with("Federal income tax is worked out from Money's tables for a single filer, on Alex's pay alone, after the standard deduction. A federal income tax line"));
     assert!(!shown_key(&rt, "pay/tax-notes/joint"));
     // The closing statement speaks of what was worked out for this person: no state here.
     assert!(name_of(&rt, "pay/estimate").contains("Federal income tax comes from the tables"));
-    assert!(name_of(&rt, "pay/estimate-tables").starts_with("The tables take the standard deduction only: no itemizing, no credits, no dependents. Texas's figures"));
+    assert_eq!(name_of(&rt, "pay/estimate-tables"), "The tables take the standard deduction only: no itemizing, no credits, no dependents.");
     // With a state's table in use it names the state's allowances and what isn't computed.
     let rt = scene("pay");
     assert!(name_of(&rt, "pay/estimate").contains("Federal and state income tax come from the tables"));
-    assert!(name_of(&rt, "pay/estimate-tables").contains("a state's own personal exemption or credit, nothing else"));
+    assert!(name_of(&rt, "pay/estimate-tables").contains("whatever deduction, personal exemption or credit a state's own table gives, nothing else"));
 
     // A state without a filing status: nothing is worked out, and the page says why.
     let rt = scene("pay-tax-needs-filing");
@@ -284,4 +284,49 @@ fn the_page_says_what_was_and_wasnt_worked_out() {
     let rt = scene("pay-typed");
     assert!(!shown_key(&rt, "pay/tax-notes") && !shown_key(&rt, "pay/years/tables") && !shown_key(&rt, "pay/worked-federal"));
     assert_eq!(name_of(&rt, "pay/take-home"), "Take-home a year: $70,043.67");
+}
+
+#[test]
+fn the_forms_help_follows_what_is_worked_out_for_the_person() {
+    let help = |rt: &Runtime<App>| name_of(rt, "pay/person-form/tax-help");
+    let line_help = |rt: &mut Runtime<App>| {
+        rt.click("pay/add-line");
+        frames(rt, 3);
+        let tree = rt.accessibility_json();
+        press(rt, Key::Escape);
+        frames(rt, 30);
+        tree
+    };
+
+    // A filing status and a state that taxes wages: both are worked out.
+    let mut rt = scene("pay");
+    assert!(shows_text(&line_help(&mut rt), "Federal and state income tax are already worked out from the tables."));
+    rt.click("pay/edit-person");
+    frames(&mut rt, 3);
+    assert_eq!(help(&rt), "Federal and Oregon income tax are worked out from Money's tables. A federal or state income tax line typed by hand still counts: remove it, or that tax is taken off twice.");
+
+    // A state with no tax on wages: federal only, and nothing suggests typing a state line.
+    let mut rt = scene("pay-tax-no-state-tax");
+    let tree = line_help(&mut rt);
+    assert!(shows_text(&tree, "Federal income tax is already worked out from the tables, and this state has none on wages."));
+    assert!(!shows_text(&tree, "state income tax, Social Security"));
+    rt.click("pay/edit-person");
+    frames(&mut rt, 3);
+    assert_eq!(help(&rt), "Federal income tax is worked out from Money's tables; Texas has no income tax on wages. A federal income tax line typed by hand still counts: remove it, or that tax is taken off twice.");
+    // Without a filing status Texas is never said to have an income tax, in the form or on the page.
+    pick(&mut rt, "pay/person-form/filing", "none");
+    assert_eq!(help(&rt), "Texas has no income tax on wages. Choose a filing status to have federal income tax worked out.");
+    rt.click("pay/person-form/submit");
+    frames(&mut rt, 3);
+    assert_eq!(name_of(&rt, "pay/tax-notes/needs-filing"), "Texas is set as Alex's state and has no income tax on wages. Choose a filing status under Edit\u{2026} to have federal income tax worked out.");
+
+    // A filing status and no state: the state's income tax is still the person's to type.
+    rt.click("pay/edit-person");
+    frames(&mut rt, 3);
+    pick(&mut rt, "pay/person-form/filing", "single");
+    pick(&mut rt, "pay/person-form/state", "none");
+    assert_eq!(help(&rt), "Federal income tax is worked out from Money's tables. A federal income tax line typed by hand still counts: remove it, or that tax is taken off twice.");
+    rt.click("pay/person-form/submit");
+    frames(&mut rt, 3);
+    assert!(shows_text(&line_help(&mut rt), "On taxable pay: state income tax, Social Security, Medicare. Federal income tax is already worked out from the tables."));
 }

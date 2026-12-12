@@ -70,7 +70,8 @@ One JSON object, so a book is still one `.json` file:
   without it reads as the book icon and opens as it always did (its header has no icon
   part). An `icon` containing `|`, the header's separator, is damage.
 - `check` is **not** security: it is a plain SHA-256 over the associated-data string, the
-  nonce and the ciphertext, so that damage (a cut-short download, a bad disk) can be told from
+  nonce and the ciphertext (the last two as their base64 text, as in the file), each of the
+  three followed by one zero byte, so that damage (a cut-short download, a bad disk) can be told from
   a wrong password. If `check` doesn't match, the file is damaged and gets the corrupt-file
   rule (`.corrupt-<time>` copy, never overwritten). If `check` matches and decryption fails,
   the password is wrong: said under the field, nothing renamed, no counter or lock-out.

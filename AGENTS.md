@@ -941,13 +941,15 @@ out on their own pay, the way an employer withholds (said plainly where joint fi
 use, because it understates a two-earner couple's tax). The worked-out lines are named with
 the table year they come from, can't be edited or removed as lines (they go when the status
 or state is cleared) and don't change what a typed percentage is of. Nobody's typed lines
-are altered, so a federal or state tax line typed by hand still counts: the form and the
-page say to remove it, or the tax is taken off twice. Social
+are altered, so a federal or state income tax line typed by hand still counts: the form
+and the page say to remove it, or that tax is taken off twice (an income tax line only: a
+state's other typed taxes, such as disability insurance, stay). Social
 Security, Medicare and everything else stay typed: the tables hold none of that. The
-standard deduction and a state's own personal exemption or credit, nothing else: no
-itemizing, no other credits, no dependents, no local taxes, none of the phase-outs or
+standard deduction and whatever deduction, personal exemption or credit a state's own table
+gives (some give none), nothing else: no itemizing, no other credits, no dependents, no local taxes, none of the phase-outs or
 recapture some states apply at higher incomes (the closing statement says so, and speaks of
-state tax only when a state's table is in use). With
+state tax only when a state's table is in use; a state with no tax on wages is never said
+to have an income tax, with or without a filing status). With
 neither set the page is as it was. The page shows take-home a year and each payday, the
 lines as a payslip from gross to take-home, "what if my salary were" (percentages scale,
 fixed amounts stay, worked-out tax follows the brackets), bonuses (an amount or a percentage
@@ -1092,8 +1094,8 @@ purpose):
   even when they exceed the pay or the tax). A state's credit is its standard deduction
   and personal exemption added up where each is a credit. Notes under the payslip are
   short lines, shown only when they apply: what was worked out, and that a line typed by
-  hand for the same tax still counts and should be removed, joint filing on one pay, a head of household or separate filer on a state's single
-  schedule, no tax on wages, a table from another year, the state's own caveats verbatim
+  hand for the same tax still counts and should be removed, joint filing on one pay, a head
+  of household or separate filer on a state's single schedule, no tax on wages, a table from another year, the state's own caveats verbatim
   (not the year-wide one: the closing statement says "as of 1 January" with the table's
   date), and that the tables are in US dollars when the book's currency is another. A typed
   line that looks like a federal or state tax isn't detected or flagged (a name is a

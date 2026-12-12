@@ -267,7 +267,10 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
             LineKind::Tax if worked && p.tax_state().is_some_and(|(code, _)| super::tax::taxes_wages(code)) => {
                 "On taxable pay: Social Security, Medicare. Federal and state income tax are already worked out from the tables."
             }
-            LineKind::Tax if worked => "On taxable pay: state tax, Social Security, Medicare. Federal income tax is already worked out from the tables.",
+            LineKind::Tax if worked && p.tax_state().is_some() => {
+                "On taxable pay: Social Security, Medicare. Federal income tax is already worked out from the tables, and this state has none on wages."
+            }
+            LineKind::Tax if worked => "On taxable pay: state income tax, Social Security, Medicare. Federal income tax is already worked out from the tables.",
             LineKind::Tax => "On taxable pay: federal, state, Social Security, Medicare.",
             LineKind::AfterTax => "Doesn't change taxable pay: a Roth contribution, parking, union dues.",
         };

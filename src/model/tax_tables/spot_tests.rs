@@ -152,7 +152,9 @@ fn check_california(year: u16, filing: StateFiling, printed: &[(i64, f64)]) {
 #[test]
 fn california_is_the_franchise_tax_boards_schedule_for_the_year_before() {
     // The table "as of 1 January 2026" holds the Franchise Tax Board's **2025** Tax Rate
-    // Schedules (the sheet's note j says so): every bracket and the tax at each.
+    // Schedules (the sheet's note j says so): the brackets listed here and the tax at each.
+    // The thresholds above the last one listed (the top brackets) aren't read against the
+    // Board's schedule in this test.
     check_california(2026, StateFiling::Single, &[(11_079, 110.79), (26_264, 414.49), (41_452, 1_022.01), (57_542, 1_987.41), (72_724, 3_201.97), (371_479, 30_986.19)]);
     check_california(2026, StateFiling::Joint, &[(22_158, 221.58), (52_528, 828.98), (82_904, 2_044.02), (115_084, 3_974.82), (145_448, 6_403.94), (742_958, 61_972.37), (891_542, 77_276.52)]);
     // Known disagreement, recorded in the bundle's caveats: the Board's own 2026 schedules
