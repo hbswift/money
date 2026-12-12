@@ -117,6 +117,9 @@ MONEY_TEXT_SIZE=largest scripts/snaps.sh [prefix]       # any scene at another t
   opaque shape on that grid onto a light plate in the Dock (the artwork's own square is 99%
   opaque with rounder corners, which is what the first Mac run showed). Whether the plate is
   gone has to be seen on a Mac; the script stops if the artwork doesn't cover the shape.
+  **The 16 and 32 pixel icons are `ic04` and `ic05` in ARGB, never PNG**: macOS draws a PNG
+  in the small 1x entries (`icp4`, `icp5`) as coloured noise when the file is an app's icon,
+  which is what the first Mac build's badge on the Touch ID sheet was. Unseen on a Mac since.
 - **The build number** is compiled in: `build.rs` sets `MONEY_BUILD` (the `MONEY_BUILD`
   variable when it is a number, else `git rev-list --count HEAD`, else `0`, quietly; git
   works inside `./dev`), and About Money passes it with the version to Rune's `AboutPanel`

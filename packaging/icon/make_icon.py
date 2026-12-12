@@ -300,16 +300,55 @@ def png(size, rows):
     )
 
 
-# The .icns entries, each a PNG: (type, pixel size). 'icp4'..'icp6' and 'ic07'..'ic14' all take
-# PNG data on macOS 10.7 and later; the @2x types share pixel sizes with the 1x ones.
+def packed(channel):
+    """One channel of an ARGB entry, run-length packed the way .icns does it: a lead byte N
+    below 0x80 is followed by N + 1 bytes as they are; one from 0x80 up by a single byte,
+    repeated N - 0x80 + 3 times."""
+    out, i, n = bytearray(), 0, len(channel)
+    while i < n:
+        run = 1
+        while i + run < n and run < 130 and channel[i + run] == channel[i]:
+            run += 1
+        if run >= 3:
+            out += bytes((0x80 + run - 3, channel[i]))
+            i += run
+            continue
+        start = i
+        while i < n and i - start < 128:
+            if i + 2 < n and channel[i] == channel[i + 1] == channel[i + 2]:
+                break
+            i += 1
+        out.append(i - start - 1)
+        out += channel[start:i]
+    return bytes(out)
+
+
+def argb(rows):
+    """The pixels as an .icns ARGB entry: the four letters, then the opacity, red, green and
+    blue of every pixel, each channel whole and packed by itself."""
+    flat = b"".join(rows)
+    return b"ARGB" + b"".join(packed(flat[k::4]) for k in (3, 0, 1, 2))
+
+
+# The .icns entries: (type, pixel size, PNG or ARGB). The @2x types share pixel sizes with
+# the 1x ones. **16 and 32 pixels at 1x are ARGB, never PNG**: macOS (10.15.7 on) draws a
+# PNG in the small 1x entries ('icp4', 'icp5', and 'ic04', 'ic05' alike) as coloured noise
+# when the file is an app's icon, though the same file looks right by itself. The first Mac
+# build had PNGs in 'icp4' and 'icp5', and the Touch ID sheet's badge was that noise. ARGB
+# needs macOS 11; the app needs 13. There is no 'icp6': it is 48 pixels, which macOS doesn't
+# ask an app for.
 ICNS_TYPES = [
-    (b"icp4", 16), (b"icp5", 32), (b"icp6", 64), (b"ic07", 128), (b"ic08", 256), (b"ic09", 512),
-    (b"ic10", 1024), (b"ic11", 32), (b"ic12", 64), (b"ic13", 256), (b"ic14", 512),
+    (b"ic04", 16, argb), (b"ic05", 32, argb), (b"ic11", 32, None), (b"ic12", 64, None),
+    (b"ic07", 128, None), (b"ic13", 256, None), (b"ic08", 256, None), (b"ic14", 512, None),
+    (b"ic09", 512, None), (b"ic10", 1024, None),
 ]
 
 
-def icns(pngs):
-    body = b"".join(kind + struct.pack(">I", 8 + len(pngs[size])) + pngs[size] for kind, size in ICNS_TYPES)
+def icns(pngs, rows):
+    """The file: each entry its type, its length (the eight bytes of type and length
+    included) and its data."""
+    entries = [(kind, form(rows[size]) if form else pngs[size]) for kind, size, form in ICNS_TYPES]
+    body = b"".join(kind + struct.pack(">I", 8 + len(data)) + data for kind, data in entries)
     return b"icns" + struct.pack(">I", 8 + len(body)) + body
 
 
@@ -318,17 +357,18 @@ def main():
         raise SystemExit("usage: make_icon.py OUT_DIR")
     out = sys.argv[1]
     os.makedirs(out, exist_ok=True)
-    planes, size, pngs = placed(*decode(SOURCE)), CANVAS, {}
-    smallest = min(s for _, s in ICNS_TYPES)
+    planes, size, pngs, rows = placed(*decode(SOURCE)), CANVAS, {}, {}
+    smallest = min(s for _, s, _ in ICNS_TYPES)
     while size >= smallest:
-        pngs[size] = png(size, pixels(planes))
+        rows[size] = pixels(planes)
+        pngs[size] = png(size, rows[size])
         with open(os.path.join(out, f"icon_{size}.png"), "wb") as f:
             f.write(pngs[size])
         if size > smallest:
             planes = halved(planes)
         size //= 2
     with open(os.path.join(out, "Money.icns"), "wb") as f:
-        f.write(icns(pngs))
+        f.write(icns(pngs, rows))
     print(os.path.join(out, "Money.icns"))
 
 
