@@ -9,7 +9,7 @@
 //! - File: Add Bill… ⌘N, Add Account… ⇧⌘N, Update Balances… ⌘U (from any screen: each
 //!   switches to its screen and opens its dialog); New Book…, Import a Money File…, Manage
 //!   Books… (no shortcuts; the same commands as the book switcher's)
-//! - View: Overview ⌘1, Net Worth ⌘2, Expenses ⌘3, Projections ⌘4, Toggle Sidebar ⌃⌘S
+//! - View: Overview ⌘1, Net Worth ⌘2, Expenses ⌘3, Projections ⌘4, Pay ⌘5, Toggle Sidebar ⌃⌘S
 //!
 //! On a Mac the menu takes a command's key before the window does. Everywhere else (and in
 //! headless tests) the same keys reach [`on_key`], which runs the same command. Commands do
@@ -55,6 +55,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("go-networth", "Net Worth", Some("View"), '2', |s, _| go(s, Route::NetWorth)),
     cmd("go-expenses", "Expenses", Some("View"), '3', |s, _| go(s, Route::Expenses)),
     cmd("go-projections", "Projections", Some("View"), '4', |s, _| go(s, Route::Projections)),
+    cmd("go-pay", "Pay", Some("View"), '5', |s, _| go(s, Route::Pay)),
     Command { ctrl: true, ..cmd("toggle-sidebar", "Toggle Sidebar", Some("View"), 's', |s, _| s.sidebar.toggle()) },
 ];
 
@@ -116,6 +117,9 @@ pub fn dialog_open(s: &App) -> bool {
         if p.name_form.is_some() || p.deleting.is_some() {
             return true;
         }
+    }
+    if s.pay.dialog_open() {
+        return true;
     }
     false
 }

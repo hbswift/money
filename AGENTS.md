@@ -252,7 +252,8 @@ src/keyboard_tests.rs  Tab order, dialog focus, accessible names
 src/perf_tests.rs      timings with ten years of data (ignored; --profile perf)
 src/model/             pure domain code, no Rune imports, fully unit-tested
   mod.rs               Data (the saved document), Settings, VERSION, normalize, new_id
-  ids.rs               AccountId, SnapshotId, CategoryId, BillId, ScenarioId, HoldingId
+  ids.rs               AccountId, SnapshotId, CategoryId, BillId, ScenarioId, HoldingId,
+                       PersonId, PayLineId, BonusId
   money.rs             Money (i64 cents): parse, format, format_signed/whole/compact/plain
   date.rs              Date (calendar date): today, month arithmetic, iso/short formats
   accounts.rs          accounts, snapshots, totals, compare, history, balances form (net worth)
@@ -263,11 +264,14 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
   trend.rs             an account's balances over the last 12 months             (net worth)
   holdings.rs          what an account holds: Quantity (8 decimals), Holding, Allocation     (net worth)
   invest.rs            what a regular investment grows to (the arithmetic is in its header)  (projections)
+  pay.rs               salaries, the user's own tax and deduction lines, bonuses, raises;
+                       take-home arithmetic (written out in its header)                      (pay)
   tags.rs              tags on bills: parsing a typed field, the filter, rename/merge/delete  (expenses)
   places.rs            where accounts are held: groups, subtotals, the places that moved  (net worth)
   demo.rs              demo::data() (realistic, today() = 2026-11-20) and demo::extreme()
   demo_more.rs         the demo with later features' data: placed() (accounts held at places),
-                       tagged() (bills with tags), held() (placed, with holdings in two accounts)
+                       tagged() (bills with tags), held() (placed, with holdings in two accounts),
+                       paid() (a couple's pay)
 src/ui/                shared widgets (see "Shared widgets"), theme, icons, buttons, the gallery
 src/overview/          the landing dashboard (net_worth, tiles, lists, welcome = a new empty book)
 src/networth/          summary block + chart (summary.rs), accounts/compare table (table.rs),
@@ -280,6 +284,9 @@ src/expenses/          stat strip + monthly bars (summary.rs), year over year + 
                        bill form's field, the toolbar filter, the Tags dialog), actions.rs, tests.rs
 src/projections/       chart + horizon (chart.rs), assumptions, milestones, dialogs, tests.rs;
                        invest.rs: the second view, "A regular investment" (invest_tests.rs)
+src/pay/               Pay: mod.rs (Ui, scenes, the page, household strip), person.rs (summary,
+                       the payslip table, what if), future.rs (bonuses, coming years, past
+                       salaries), forms.rs (person, salary, raises), line_forms.rs (line, bonus)
 src/settings/          this book (name, colour, symbol, file, export) and all books
 packaging/             Dockerfile, build-mac.sh, package-mac.sh, icon/make_icon.py
 scripts/snaps.sh       render scenes in light and dark
@@ -292,7 +299,7 @@ pub struct App {
     pub data: Data,            // the open book's document; read freely, change only via App::edit
     pub book: Option<String>,  // the open book's name; None: no book (the first-launch screen)
     pub today: Date,           // fixed at start (demo::today() in scenes): use this, never Date::today()
-    pub route: Route,          // Overview | NetWorth | Expenses | Projections | Settings | Widgets
+    pub route: Route,          // Overview | NetWorth | Expenses | Projections | Pay | Settings | Widgets
     pub notice: Option<String>,// shown above every screen (load problem, save failure)
     pub sidebar: PaneState,
     pub placement: Option<WindowPlacement>, // the window's last place (on_placement), saved on quit
@@ -302,6 +309,7 @@ pub struct App {
     pub networth: networth::Ui,     // the feature's to extend (open dialogs, drafts,
     pub expenses: expenses::Ui,     // selections, chart hover, chosen year/horizon…)
     pub projections: projections::Ui,
+    pub pay: pay::Ui,
     pub settings: settings::Ui,
     pub gallery: ui::gallery::Ui,
     /* pub(crate) store; private: waker, dirty flag, last save error */
@@ -353,7 +361,7 @@ app.open_delete_book(name)  app.export_copy(tx)  app.refresh_books()
   `menu::COMMANDS`: About Money; Settings… ⌘,; File › Add Bill… ⌘N, Add Account… ⇧⌘N, Update
   Balances… ⌘U (each switches to its screen and opens its dialog, from anywhere), New Book…,
   Import a Money File…, Manage Books… (no shortcuts, `menu::NO_KEY`; the switcher's commands);
-  View › Overview ⌘1, Net Worth ⌘2, Expenses ⌘3, Projections ⌘4, Toggle Sidebar ⌃⌘S (⇧⌘B
+  View › Overview ⌘1, Net Worth ⌘2, Expenses ⌘3, Projections ⌘4, Pay ⌘5, Toggle Sidebar ⌃⌘S (⇧⌘B
   also works). Commands do nothing while a dialog is open, a book job is under way, or there is
   no book. To add one, add a row to `COMMANDS`; the menu item and the key handler both come from
   it, and `menu_tests` checks shortcuts are unique and parse. Buttons elsewhere that do the same
@@ -420,6 +428,8 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 | `projections-single`, `projections-editing`, `projections-invalid` | one scenario; assumptions being typed; inline errors |
 | `projections-invest`, `projections-invest-biweekly`, `projections-invest-empty`, `projections-invest-invalid` | "A regular investment": the owner's example ($1,500 monthly, 10%, 20 years); $700 every two weeks compounded monthly, hovered; nothing typed yet (an example); inline errors |
 | `projections-rename`, `projections-delete`, `projections-breakdown`, `projections-archived` | rename / delete dialogs; 40 years, hovered; an archived account held flat |
+| `pay`, `pay-second`, `pay-one`, `pay-empty`, `pay-what-if` | `demo_more::paid()`: a couple's Pay page on the first person / the second; one person with no lines yet; nobody yet; a what-if salary typed |
+| `pay-add-person`, `pay-edit-person`, `pay-salary`, `pay-line`, `pay-line-invalid`, `pay-bonus`, `pay-raises`, `pay-delete-person` | Pay's dialogs: add / edit person, change salary, a line (and its inline errors), a bonus, raises, delete confirm |
 | `settings`, `settings-invalid` | Settings for Home with Nora and Theo listed / an invalid currency symbol |
 | `notice` | the notice banner (a book kept aside) |
 | `books-switcher`, `books-nora`, `books-nora-networth` | the switcher open over Home; Nora (violet, no debts) on Overview / Net worth |
@@ -678,6 +688,17 @@ two, and a table of the years along the way with the rate two points either side
 is yearly by default with a visible Yearly/Monthly switch; the screen states which is in use
 and gives the other answer. The inputs are saved with the book (`Data::invest`).
 
+**Pay.** A screen of its own (sidebar, View › Pay ⌘5), feeding nothing else. One or more
+people, each with a salary, how often they are paid (weekly, every two weeks, twice a month,
+monthly), and the taxes and deductions of their payslip as their own lines: a percentage or
+an amount per payday, coming off before tax (lowers taxable pay), as a tax (on taxable pay)
+or after tax. No tax tables. The page shows take-home a year and each payday, the lines as a
+payslip from gross to take-home, "what if my salary were" (percentages scale, fixed amounts
+stay), bonuses (an amount or a percentage of salary, every year or once, with their own
+withholding), the coming five years under a yearly raise (a year can have its own), and past
+salaries with the date each took effect. Several people get a household total. It says it is
+an estimate, not tax advice. Nothing of Pay is on the Overview.
+
 **Overview.** The landing screen: net worth now and its change since the last snapshot; assets and
 liabilities, each with a bar of what it's made of; this year's spending and utilities against
 last year's to the same date; the net-worth history chart; where the Expected scenario puts net
@@ -724,6 +745,16 @@ purpose):
 - The app: closing the window quits (after saving); menu commands wait while a dialog is
   open; view choices (window, screen, sidebar, open book, projection horizon and scenario) are
   remembered outside the data files.
+- Pay: a fixed line is an amount per payday (as a payslip prints it), times the paydays in a
+  year; a percentage is of gross pay for before-tax and after-tax lines and of taxable pay
+  (gross less before-tax lines) for taxes; rounding is to the cent, half away from zero. The
+  coming years start from today's salary for the whole of this year (no proration of a
+  mid-year change), and a raise applies at the start of each following year. A year's
+  take-home includes bonuses after withholding; a payday's share doesn't. Lines, bonuses and
+  past salaries are removed without a confirmation (they are quick to re-enter); a person is
+  deleted only after one, with Cancel the default. Changing the usual raise carries to years
+  that had none of their own. Deductions are written with a minus in the muted ink, not the
+  loss colour.
 - A regular investment: a year counts 52 weekly or 26 two-weekly deposits; rates are limited
   like the scenarios' (−50% to 50%), years to 1–60; an empty amount shows an example rather
   than zeros; the first deposit is today (beginning) or one period on (end); fields apply as

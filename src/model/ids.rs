@@ -34,4 +34,10 @@ id_type! {
     ScenarioId,
     /// A [`super::holdings::Holding`].
     HoldingId,
+    /// A [`super::pay::Person`].
+    PersonId,
+    /// A [`super::pay::PayLine`].
+    PayLineId,
+    /// A [`super::pay::Bonus`].
+    BonusId,
 }

@@ -84,3 +84,48 @@ pub fn held() -> Data {
     }
     d
 }
+
+/// The demo document with a couple's pay: Alex, paid every two weeks, with the payslip worked
+/// by hand in `model/pay_tests.rs`, past salaries, a yearly bonus and a signing bonus, and a
+/// promotion in 2028; and Sam, paid monthly.
+pub fn paid() -> Data {
+    use super::pay::{Bonus, Frequency, LineKind as K, Value as V};
+    use super::{BonusId, Date, Money};
+    let mut d = demo::data();
+    let on = |y, m, day| Date::new(y, m, day).unwrap_or_else(demo::today);
+    let usd = |units: i64| Money::from_cents(units * 100);
+    let alex = d.add_person("Alex", Frequency::EveryTwoWeeks, usd(104_000), on(2026, 3, 1));
+    for (name, kind, value) in [
+        ("401(k)", K::BeforeTax, V::Percent(600)),
+        ("Health insurance", K::BeforeTax, V::Amount(usd(85))),
+        ("Federal tax", K::Tax, V::Percent(1_400)),
+        ("State tax", K::Tax, V::Percent(450)),
+        ("Social Security", K::Tax, V::Percent(620)),
+        ("Medicare", K::Tax, V::Percent(145)),
+        ("Parking", K::AfterTax, V::Amount(usd(20))),
+    ] {
+        d.save_pay_line(alex, None, name, kind, value);
+    }
+    d.save_bonus(alex, None, Bonus { id: BonusId(0), name: "Annual bonus".into(), value: V::Percent(1_000), year: None, withholding_bp: 2_200 });
+    d.save_bonus(alex, None, Bonus { id: BonusId(0), name: "Signing bonus".into(), value: V::Amount(usd(5_000)), year: Some(2026), withholding_bp: 2_200 });
+    if let Some(p) = d.person_mut(alex) {
+        p.set_salary(on(2024, 1, 15), usd(92_000));
+        p.set_salary(on(2025, 3, 1), usd(98_000));
+        p.set_raises(300, [(2028, 800)]);
+    }
+    let sam = d.add_person("Sam", Frequency::Monthly, usd(68_400), on(2025, 9, 1));
+    for (name, kind, value) in [
+        ("403(b)", K::BeforeTax, V::Percent(500)),
+        ("Dental", K::BeforeTax, V::Amount(usd(18))),
+        ("Federal tax", K::Tax, V::Percent(1_100)),
+        ("State tax", K::Tax, V::Percent(400)),
+        ("Social Security", K::Tax, V::Percent(620)),
+        ("Medicare", K::Tax, V::Percent(145)),
+    ] {
+        d.save_pay_line(sam, None, name, kind, value);
+    }
+    if let Some(p) = d.person_mut(sam) {
+        p.set_raises(250, []);
+    }
+    d
+}

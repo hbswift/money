@@ -31,6 +31,7 @@ pub enum Route {
     NetWorth,
     Expenses,
     Projections,
+    Pay,
     Settings,
     /// The shared-widget gallery (`--scene widgets`); not in the sidebar.
     Widgets,
@@ -66,6 +67,7 @@ pub struct App {
     pub networth: crate::networth::Ui,
     pub expenses: crate::expenses::Ui,
     pub projections: crate::projections::Ui,
+    pub pay: crate::pay::Ui,
     pub settings: crate::settings::Ui,
     pub gallery: crate::ui::gallery::Ui,
 
@@ -96,6 +98,7 @@ impl App {
             networth: Default::default(),
             expenses: Default::default(),
             projections: Default::default(),
+            pay: Default::default(),
             settings,
             gallery: Default::default(),
             store,

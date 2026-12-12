@@ -28,6 +28,7 @@ const NAV: &[(Route, &str, &rune::Icon)] = &[
     (Route::NetWorth, "Net worth", &icons::NET_WORTH),
     (Route::Expenses, "Expenses", &icons::EXPENSES),
     (Route::Projections, "Projections", &icons::PROJECTIONS),
+    (Route::Pay, "Pay", &icons::PAY),
 ];
 
 /// Every screen this build can show: the sidebar's, then Settings.
@@ -46,6 +47,7 @@ fn key_of(route: Route) -> &'static str {
         Route::NetWorth => "nav/networth",
         Route::Expenses => "nav/expenses",
         Route::Projections => "nav/projections",
+        Route::Pay => "nav/pay",
         Route::Settings => "nav/settings",
         Route::Widgets => "nav/widgets",
     }
@@ -75,6 +77,7 @@ fn screen(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         Route::NetWorth => crate::networth::view(s, cx, k, layer),
         Route::Expenses => crate::expenses::view(s, cx, k, layer),
         Route::Projections => crate::projections::view(s, cx, k, layer),
+        Route::Pay => crate::pay::view(s, cx, k, layer),
         Route::Settings => crate::settings::view(s, cx, k, layer),
         Route::Widgets => crate::ui::gallery::view(s, cx, k, layer),
     }

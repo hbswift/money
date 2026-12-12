@@ -23,6 +23,7 @@ mod view_prefs;
 mod expenses;
 mod networth;
 mod overview;
+mod pay;
 mod projections;
 
 use rune::AppSpec;
@@ -37,6 +38,7 @@ fn scenes() -> Vec<Scene> {
     all.extend_from_slice(networth::SCENES);
     all.extend_from_slice(expenses::SCENES);
     all.extend_from_slice(projections::SCENES);
+    all.extend_from_slice(pay::SCENES);
     all.extend_from_slice(settings::SCENES);
     all.extend_from_slice(books::scenes::SCENES);
     all.extend_from_slice(ui::gallery::SCENES);
