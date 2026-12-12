@@ -10,7 +10,7 @@ use rune::{Align, Color, Cursor, El, Tx, col, el, row, text};
 use rune_kit::Kit;
 
 use crate::app::App;
-use crate::model::holdings::{Allocation, Holding};
+use crate::model::holdings::{Allocation, Holding, Kind};
 use crate::model::{Account, Money};
 use crate::ui::graphics::split_bar;
 use crate::ui::theme::{book_ink, tabular, tint};
@@ -156,6 +156,11 @@ pub fn view(s: &App, k: &Kit, a: &Account, width: f32) -> El {
     if let Some(at) = d.prices_as_of(id) {
         facts.push_str(&format!(" \u{b7} prices from {}", crate::books::lock::clock_words(at.max(0) as u64, s.vault_now())));
     }
+    // Physical metal: what its price is, and isn't.
+    let metals: Vec<_> = holdings.iter().filter_map(|h| h.metal).collect();
+    if !metals.is_empty() {
+        body = body.child(text(super::holding_form::metal_note(&metals)).font(k.ty.small).color(k.c.text_muted).wrap().key("networth/holdings/metal-note"));
+    }
     let count = text(facts).font(k.ty.small).color(k.c.text_muted).single_line().key("networth/holdings/facts");
     section(k, "networth/holdings", "Holdings", Some(count), body)
 }
@@ -169,7 +174,8 @@ fn lead(k: &Kit, swatch: Color, name: &str, note: &str) -> El {
         .gap(8.0)
         .items_center()
         .child(el().w(10.0).h(10.0).radius(3.0).fill(swatch).a11y_hidden())
-        .child(text(name.to_owned()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate().shrink().min_w(0.0));
+        // A ticker or a coin's symbol stays whole; the note beside it gives way first.
+        .child(text(name.to_owned()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate().shrink().min_w(44.0));
     if !note.is_empty() {
         r = r.child(text(note.to_owned()).font(k.ty.ui).color(k.c.text_muted).single_line().truncate().shrink_by(4.0).min_w(0.0));
     }
@@ -186,7 +192,7 @@ fn head(k: &Kit, fit: Fit) -> El {
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
         .child(text("Holding").font(k.ty.small).color(k.c.text_muted).grow(1.0).w(0.0).min_w(0.0));
     if fit.shares {
-        r = r.child(h("Shares", SHARES_W));
+        r = r.child(h("Held", SHARES_W));
     }
     if fit.price {
         r = r.child(h("Price", PRICE_W));
@@ -204,11 +210,18 @@ fn holding_row(s: &App, k: &Kit, fit: Fit, h: &Holding, al: &Allocation, swatch:
     let id = h.id;
     // A price in another currency than the book's isn't converted: the holding says so.
     let foreign = h.quote.as_ref().filter(|q| !q.currency.eq_ignore_ascii_case(&s.data.currency_code())).map(|q| format!("priced in {}, not converted", q.currency));
-    let note = match (&foreign, h.has_ticker()) {
-        (Some(f), _) => f.as_str(),
-        (None, true) => h.name.as_str(),
-        (None, false) => "",
+    // A coin says its name and its CoinGecko id; metal that it is the physical thing.
+    let described = match h.kind() {
+        Kind::Ticker => h.name.clone(),
+        Kind::Coin => match crate::model::coins::coin(&h.coin) {
+            Some((_, name)) => format!("{name} \u{b7} CoinGecko id {}", h.coin),
+            None => format!("CoinGecko id {}", h.coin),
+        },
+        Kind::Metal(m) if h.name.is_empty() => format!("physical \u{b7} priced from {} futures", m.symbol()),
+        Kind::Metal(m) => format!("{} \u{b7} priced from {} futures", h.name, m.symbol()),
+        Kind::Other => String::new(),
     };
+    let note = foreign.as_deref().unwrap_or(&described);
     let cell = |t: String, w: f32| text(t).font(tabular(k.ty.ui)).color(k.c.text_base).align(Align::End).w(w).single_line();
     let dash = |w: f32| text("\u{2014}").font(k.ty.ui).color(k.c.text_faint).align(Align::End).w(w);
     let mut r = row()
@@ -227,7 +240,7 @@ fn holding_row(s: &App, k: &Kit, fit: Fit, h: &Holding, al: &Allocation, swatch:
         .on_press(move |s: &mut App, tx: &mut Tx| s.open_edit_holding(id, tx))
         .child(lead(k, swatch, h.label(), note));
     if fit.shares {
-        r = r.child(if h.quantity.is_zero() { dash(SHARES_W) } else { cell(h.quantity.to_string(), SHARES_W) });
+        r = r.child(if h.quantity.is_zero() { dash(SHARES_W) } else { cell(h.quantity_words(), SHARES_W) });
     }
     if fit.price {
         r = r.child(match h.price() {
@@ -235,7 +248,7 @@ fn holding_row(s: &App, k: &Kit, fit: Fit, h: &Holding, al: &Allocation, swatch:
             None => dash(PRICE_W),
         });
     }
-    let value = if h.has_ticker() && h.value.is_zero() {
+    let value = if h.is_priced() && h.value.is_zero() {
         text("No value yet").font(k.ty.ui).color(k.c.text_muted).align(Align::End).w(VALUE_W).single_line()
     } else {
         MoneyText::new(h.value, sym).style(tabular(k.ty.ui)).build(k).w(VALUE_W)

@@ -6,7 +6,7 @@ fn cents(n: i64) -> Money {
 }
 
 fn input(ticker: &str, shares: &str, value: i64) -> HoldingInput {
-    HoldingInput { name: String::new(), ticker: ticker.to_owned(), quantity: Quantity::parse(shares).unwrap_or_default(), value: cents(value) }
+    HoldingInput { name: String::new(), ticker: ticker.to_owned(), quantity: Quantity::parse(shares).unwrap_or_default(), value: cents(value), ..Default::default() }
 }
 
 fn fixture() -> (Data, AccountId) {
@@ -44,7 +44,7 @@ fn whatever_the_holdings_dont_account_for_is_unallocated() {
     assert_eq!(d.allocation(a), Allocation { balance: cents(3_120_418), allocated: Money::ZERO, unallocated: cents(3_120_418), over: Money::ZERO, holdings: 0 });
     let vti = d.add_holding(a, input("VTI", "62", 1_806_680));
     d.add_holding(a, input("VXUS", "110", 750_750));
-    d.add_holding(a, HoldingInput { name: "Cash sweep".into(), ticker: String::new(), quantity: Quantity::ZERO, value: cents(509_796) });
+    d.add_holding(a, HoldingInput { name: "Cash sweep".into(), ticker: String::new(), quantity: Quantity::ZERO, value: cents(509_796), ..Default::default() });
     let al = d.allocation(a);
     assert_eq!((al.allocated, al.unallocated, al.over, al.holdings), (cents(3_067_226), cents(53_192), Money::ZERO, 3));
     // The parts add up to the balance, and shares to one.

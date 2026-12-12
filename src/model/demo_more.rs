@@ -70,8 +70,7 @@ pub fn held() -> Data {
         name: name.to_owned(),
         ticker: ticker.to_owned(),
         quantity: Quantity::parse(shares).unwrap_or_default(),
-        value: super::Money::from_cents(cents),
-    };
+        value: super::Money::from_cents(cents), ..Default::default() };
     if let Some(a) = account(&d, "Brokerage") {
         d.add_holding(a, holding("Vanguard Total Stock Market ETF", "VTI", "135", 3_933_900));
         d.add_holding(a, holding("Vanguard Total Intl Stock ETF", "VXUS", "240", 1_638_000));
@@ -139,5 +138,31 @@ pub fn retiring() -> Data {
     d.retire.monthly_spend = super::Money::from_cents(550_000);
     let id = d.new_id();
     d.retire.incomes.push(Income { id, name: "Social Security".into(), monthly: super::Money::from_cents(240_000), person: 0, from_age: 67, to_age: None, taxed: true });
+    d
+}
+
+/// [`held`] with a crypto account on an exchange (two coins) and a hardware wallet (one), and
+/// physical gold and silver in a safe: what item 5 adds.
+pub fn hoard() -> Data {
+    use super::holdings::{HoldingInput, Metal, Quantity, WeightUnit};
+    use super::{AccountCategory as C, Money};
+    let mut d = held();
+    let Some(on) = d.latest_snapshot().map(|s| s.date) else { return d };
+    let q = |t: &str| Quantity::parse(t).unwrap_or_default();
+    let coin = |id: &str, n: &str, cents: i64| HoldingInput { coin: id.into(), quantity: q(n), value: Money::from_cents(cents), ..Default::default() };
+    let exchange = d.add_account("Coinbase", C::Crypto);
+    d.set_place(exchange, "Coinbase");
+    d.record_balance(on, exchange, Money::from_cents(289_010));
+    d.add_holding(exchange, coin("bitcoin", "0.04", 189_704));
+    d.add_holding(exchange, coin("ethereum", "0.5", 72_835));
+    let wallet = d.add_account("Cold storage", C::Crypto);
+    d.set_place(wallet, "Ledger Nano X");
+    d.record_balance(on, wallet, Money::from_cents(474_260));
+    d.add_holding(wallet, coin("bitcoin", "0.1", 474_260));
+    let safe = d.add_account("Bullion", C::OtherAsset);
+    d.set_place(safe, "Home safe");
+    d.record_balance(on, safe, Money::from_cents(2_620_000));
+    d.add_holding(safe, HoldingInput { metal: Some(Metal::Gold), quantity: q("5"), value: Money::from_cents(1_876_700), name: "Maple Leaf coins".into(), ..Default::default() });
+    d.add_holding(safe, HoldingInput { metal: Some(Metal::Silver), unit: WeightUnit::Gram, quantity: q("5000"), value: Money::from_cents(705_467), ..Default::default() });
     d
 }

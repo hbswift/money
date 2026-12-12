@@ -15,7 +15,8 @@ revision `8aed060e62bc`.
   local file; the Books folder is the list of books. **The one network access is "Refresh
   prices"** (the owner's call, December 2026, reversing "no network access at all"): only
   when its button is pressed, after a consent per book, sending the ticker symbols of the
-  book's holdings to Yahoo Finance and nothing else (`src/prices/`). Nothing runs in the
+  book's holdings (and metals' futures symbols) to Yahoo Finance, and its coins' ids with the
+  book's currency code to CoinGecko, and nothing else (`src/prices/`). Nothing runs in the
   background, and scenes, snaps and tests have no network source at all.
 - **Expenses are logged bill by bill** (date, category, amount), not estimated from recurring amounts.
 - **Projections are per account, with scenarios.** Each account has its own growth rate and monthly
@@ -199,7 +200,9 @@ Met while building the screens (each checked against Rune's source or a headless
   environment: `./dev bash -c 'MACOSX_DEPLOYMENT_TARGET=13.0 cargo zigbuild --target
   aarch64-apple-darwin'` (a plain `cargo check --target` fails in a C build script).
 - `scripts/snap1.sh <scene> <light|dark> <WxH> [scale]` renders one scene at any size into
-  `target/snaps-todo/` (a tall size shows a whole page).
+  `target/snaps-todo/` (a tall size shows a whole page). `scripts/sheet.sh <scene>…` makes one
+  contact sheet per scene in `target/snaps-todo/sheets/`: light and dark at the default size
+  above, both at 860x560 below, so all four can be looked at in one image.
 - **A kit `Menu` stays open after `on_select`** unless the handler closes it (its open flag is
   app state): that is how the Tags menu lets several tags be ticked. While a menu is open or
   closing, the accessibility tree holds only the menu; tests wait ~30 frames after closing
@@ -299,7 +302,9 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
   overview.rs          the Overview's figures, composition, biggest changes          (overview)
   book.rs              book colour, name rules, BookSummary                          (books)
   trend.rs             an account's balances over the last 12 months             (net worth)
-  holdings.rs          what an account holds: Quantity (8 decimals), Holding, Allocation     (net worth)
+  holdings.rs          what an account holds: Quantity (8 decimals), Holding (a ticker, a coin,
+                       metal by weight, or a name and amount), Allocation                (net worth)
+  coins.rs             the bundled coin list: symbol, name, CoinGecko id
   invest.rs            what a regular investment grows to (the arithmetic is in its header)  (projections)
   pay.rs               salaries, the user's own tax and deduction lines, bonuses, raises;
                        take-home arithmetic (written out in its header)                      (pay)
@@ -312,6 +317,7 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
   demo.rs              demo::data() (realistic, today() = 2026-11-20) and demo::extreme()
   demo_more.rs         the demo with later features' data: placed() (accounts held at places),
                        tagged() (bills with tags), held() (placed, with holdings in two accounts),
+                       hoard() (held, with crypto accounts and physical gold and silver),
                        paid() (a couple's pay), retiring() (the Retirement page filled in)
 src/ui/                shared widgets (see "Shared widgets"), theme, icons, buttons, the gallery
 src/overview/          the landing dashboard (net_worth, tiles, lists, welcome = a new empty book)
@@ -326,7 +332,9 @@ src/expenses/          stat strip + monthly bars (summary.rs), year over year + 
 src/projections/       chart + horizon (chart.rs), assumptions, milestones, dialogs, tests.rs;
                        invest.rs: the second view, "A regular investment" (invest_tests.rs)
 src/prices/            Refresh prices: mod.rs (button, consent, banner, undo, the fetching thread),
-                       source.rs (the Source seam: Yahoo over ureq/rustls; Canned for tests)
+                       source.rs (the Source seam: Online = Yahoo for tickers and metals,
+                       CoinGecko for coins, over ureq/rustls; Canned for tests), fixtures/ (real
+                       answers from both services, trimmed, read by the tests)
 src/pay/               Pay: mod.rs (Ui, scenes, the page, household strip), person.rs (summary,
                        the payslip table, what if), future.rs (bonuses, coming years, past
                        salaries), forms.rs (person, salary, raises), line_forms.rs (line, bonus)
@@ -463,6 +471,7 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 | `networth-account`, `networth-account-over`, `networth-account-empty`, `networth-account-liability` | `demo_more::held()`: an account's page with four holdings and a little unallocated; holdings that exceed the balance (amber, with the one-button fix); no holdings yet; a debt's page (balance and history only) |
 | `networth-holding-add`, `networth-holding-add-over`, `networth-holding-next`, `networth-holding-edit` | the holding dialog: a ticker, shares and a value; one that would exceed the balance; after "Add another"; editing a holding without a ticker |
 | `networth-refresh-consent`, `networth-refreshing`, `networth-refreshed`, `networth-refresh-partial`, `networth-refresh-offline`, `networth-account-priced` | Refresh prices (canned answers): the first-time consent; under way; done, with accounts carried forward; some symbols not priced; no answer at all; an account's page with "prices from" and a holding priced in another currency |
+| `networth-crypto`, `networth-metal`, `networth-holding-coin`, `networth-holding-metal`, `networth-crypto-consent`, `networth-crypto-refreshed` | `demo_more::hoard()`: a crypto account's page (coins with their CoinGecko ids); physical gold and silver with the futures-price note; the holding dialog on Crypto and on Metal; the consent naming Yahoo and CoinGecko; a refresh in which CoinGecko refused |
 | `overview-places`, `projections-places` | "Biggest changes" read by place; assumptions under place headings with their subtotal at the horizon |
 | `networth-add`, `networth-add-next`, `networth-add-invalid`, `networth-edit` | Add account (empty / after "Add another" / inline errors), Edit account |
 | `networth-update`, `networth-update-replace`, `networth-update-invalid`, `networth-update-long` | Update balances: new, replacing a same-date snapshot, errors, 18 accounts (scrolls) |
@@ -720,9 +729,20 @@ balance are allowed and shown in amber (a note, a piece of the bar, their own ro
 button records their total as today's balance. Holdings are the account's current make-up
 (`Data::holdings`), not part of snapshots.
 
+**Crypto and metals.** "Crypto" is an account kind whose place ("Held at") is the exchange or
+the hardware wallet, so it groups like everything else. A holding can be a coin, picked from
+a list bundled with the app that shows and stores its CoinGecko id, with how many; or
+physical metal (gold, silver, platinum, palladium) with a weight in troy ounces or grams,
+priced from the front-month futures symbol (`GC=F`, `SI=F`, `PL=F`, `PA=F`). The screen says
+that this is the futures price, close to but not the spot price, and that coins and small
+bars carry a premium the app doesn't know; the value can be typed instead. Metal held as a
+fund is an ordinary ticker. Both are refreshed by the same button, with the same consent
+(which names each service and what it is sent), "as of" time and failure states.
+
 **Refresh prices.** A button on Net worth and on an account's page (when the book holds
-anything with a ticker) asks Yahoo Finance's chart endpoint for each ticker's price, off the
-UI thread, and can be stopped. The first time in a book a consent lists exactly what is sent
+anything a price can be fetched for) asks Yahoo Finance's chart endpoint for each ticker's
+price and CoinGecko's simple price for every coin at once, off the UI thread, and can be
+stopped. The first time in a book a consent lists exactly what is sent
 (the symbols) and to whom, and asks the book's currency code; Settings keeps the statement
 and an off switch. A holding priced in the book's currency becomes shares times price; one
 in another currency is left as typed and says so. A refresh that priced something is the
@@ -889,6 +909,16 @@ purpose):
   banner is up (it isn't kept in the file). Requests go one symbol at a time; after a refusal
   (HTTP 429) or two requests without an answer the rest aren't tried. The quote's time is
   shown as the newest among what was priced, and per account on its page.
+- Crypto and metals: coins come only from the bundled list (30 of them; there is no free
+  entry of an id); all coins are asked for in one request, in the book's currency, so they
+  succeed or fail together; a metal's quantity is its weight as typed (grams are converted at
+  31.1034768 to the troy ounce when priced); no growth is assumed for a Crypto account in
+  Projections' presets (0%); a Crypto account is "taxed on gains" for Retirement until said
+  otherwise. In the category list "cr" now reaches Crypto before Credit card.
+- Yahoo's two hosts: `query1` is asked first; when it answers 429 the same request goes to
+  `query2` (the same service) and the rest of that refresh stays there; if that refuses too
+  the refresh reports "refused for now". An unknown ticker is Yahoo's HTTP 404, read from the
+  error's body. The consent and Settings name both hosts.
 - Holdings: an account row opens its page rather than "Edit account" (which is a button on
   the page; rows in the list shown before the first snapshot still open the dialog). Debts
   have a page without holdings. A ticker holding may carry an optional name; with no value

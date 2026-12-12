@@ -53,7 +53,8 @@ impl ScenarioPreset {
             AccountCategory::Investment | AccountCategory::Retirement => [400, 600, 800],
             AccountCategory::Property => [200, 300, 400],
             AccountCategory::Vehicle => [-1500, -1200, -1000],
-            AccountCategory::OtherAsset => [0, 0, 0],
+            // No growth is assumed for coins: the owner sets a rate if they want one.
+            AccountCategory::OtherAsset | AccountCategory::Crypto => [0, 0, 0],
             AccountCategory::Mortgage => [600, 600, 600],
             AccountCategory::Loan => [700, 700, 700],
             AccountCategory::CreditCard => [2200, 2200, 2200],

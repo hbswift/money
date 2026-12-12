@@ -74,11 +74,12 @@ pub fn held_at(
     s: &App,
     k: &Kit,
     prefix: &'static str,
-    draft: &TextDraft,
+    (draft, crypto): (&TextDraft, bool),
     lens: impl for<'a> Fn(&'a mut App) -> &'a mut TextDraft + Clone + 'static,
 ) -> El {
     let field = LabeledInput::new(draft, "Held at")
-        .placeholder("Optional: a bank, a broker, a wallet")
+        // A crypto account's place is the exchange or the hardware wallet.
+        .placeholder(if crypto { "The exchange or the hardware wallet" } else { "Optional: a bank, a broker, a wallet" })
         .select_all_on_focus()
         .key(format!("{prefix}/place"))
         .build(k, lens.clone());

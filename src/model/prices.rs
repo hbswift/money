@@ -117,16 +117,22 @@ impl QuoteError {
 /// What to ask a price service for. Only this ever leaves the Mac.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Ask {
-    /// A ticker, as Yahoo Finance writes it.
+    /// A ticker, as Yahoo Finance writes it (a metal's futures symbol is one).
     Ticker(String),
+    /// A coin, by its CoinGecko id.
+    Coin(String),
 }
 
 impl Ask {
-    /// The symbol as sent.
+    /// The symbol or id as sent.
     pub fn symbol(&self) -> &str {
         match self {
-            Ask::Ticker(s) => s,
+            Ask::Ticker(s) | Ask::Coin(s) => s,
         }
+    }
+
+    pub fn is_coin(&self) -> bool {
+        matches!(self, Ask::Coin(_))
     }
 }
 
@@ -174,7 +180,12 @@ pub struct Undo {
 impl Holding {
     /// What a price service is asked for this holding, if anything.
     pub fn ask(&self) -> Option<Ask> {
-        self.has_ticker().then(|| Ask::Ticker(self.ticker.clone()))
+        match self.kind() {
+            super::holdings::Kind::Ticker => Some(Ask::Ticker(self.ticker.clone())),
+            super::holdings::Kind::Coin => Some(Ask::Coin(self.coin.clone())),
+            super::holdings::Kind::Metal(m) => Some(Ask::Ticker(m.symbol().to_owned())),
+            super::holdings::Kind::Other => None,
+        }
     }
 }
 
@@ -222,7 +233,7 @@ impl Data {
                 report.other_currency.push((h.id, quote.currency.clone()));
                 continue;
             }
-            let value = Money::from_units_f64(h.quantity.to_f64() * quote.price);
+            let value = Money::from_units_f64(h.priced_quantity() * quote.price);
             report.priced.push((h.id, value, h.value));
             report.as_of = report.as_of.max(Some(quote.at));
             match deltas.iter_mut().find(|(a, _)| *a == h.account) {

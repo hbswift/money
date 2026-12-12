@@ -100,9 +100,10 @@ impl App {
         };
         let stop = Arc::new(AtomicBool::new(false));
         let (inbox, flag, waker) = (self.prices.inbox.clone(), stop.clone(), self.waker());
+        let currency = self.data.currency_code();
         let n = asks.len();
         let spawned = std::thread::Builder::new().name("money-prices".into()).spawn(move || {
-            let answers = source.fetch(&asks, &flag);
+            let answers = source.fetch(&asks, &currency, &flag);
             *inbox.lock().unwrap_or_else(PoisonError::into_inner) = Some(answers);
             if let Some(w) = waker {
                 w();
@@ -161,7 +162,7 @@ pub fn button(s: &App, k: &Kit) -> Option<El> {
     }
     let resting = s.vault_now() < s.prices.rest_until;
     let label = if s.prices.running() { "Refreshing\u{2026}" } else { "Refresh prices" };
-    let help = if resting { "Just refreshed: wait a minute before asking again" } else { "Ask Yahoo Finance for today's prices of your holdings" };
+    let help = if resting { "Just refreshed: wait a minute before asking again" } else { "Ask Yahoo Finance and CoinGecko for today's prices of your holdings" };
     Some(
         buttons::secondary(label)
             .icon(&icons::REFRESH)
@@ -189,11 +190,11 @@ pub fn summary(s: &App, r: &Report) -> (String, Vec<String>, bool) {
     let mut notes = Vec::new();
     let (headline, good) = if let Some(only) = r.sole_failure() {
         let why = match only {
-            QuoteError::Offline => "Yahoo Finance didn't answer. Check the connection and try again; nothing was changed.",
-            QuoteError::RateLimited => "Yahoo Finance is refusing requests for now (too many). Try again later; nothing was changed.",
+            QuoteError::Offline => "No answer came back. Check the connection and try again; nothing was changed.",
+            QuoteError::RateLimited => "The price service is refusing requests for now (too many). Try again later; nothing was changed.",
             QuoteError::Stopped => "Stopped before any price came back; nothing was changed.",
-            QuoteError::Unknown => "Yahoo Finance knows none of these symbols; nothing was changed.",
-            QuoteError::Unreadable => "Yahoo Finance answered with something Money couldn't read; nothing was changed.",
+            QuoteError::Unknown => "None of these symbols was found; nothing was changed.",
+            QuoteError::Unreadable => "The answer wasn't one Money could read; nothing was changed.",
         };
         (format!("No prices were refreshed. {why}"), false)
     } else if r.priced.is_empty() {
@@ -224,7 +225,7 @@ pub fn banner(s: &App, k: &Kit) -> Option<El> {
         State::Idle | State::Consent { .. } => return None,
         State::Running { asked, .. } => {
             let stop = small("Stop").on_press(|s: &mut App, _: &mut Tx| s.stop_refresh()).build(k).key("prices/banner/stop");
-            (&icons::REFRESH, k.c.text_muted, format!("Asking Yahoo Finance for {asked} price{}\u{2026}", if *asked == 1 { "" } else { "s" }), Vec::new(), vec![stop])
+            (&icons::REFRESH, k.c.text_muted, format!("Asking for {asked} price{}\u{2026}", if *asked == 1 { "" } else { "s" }), Vec::new(), vec![stop])
         }
         State::Done(r) => {
             let (headline, notes, good) = summary(s, r);
@@ -262,8 +263,36 @@ pub fn banner(s: &App, k: &Kit) -> Option<El> {
 /// The first-time consent: exactly what is sent, to whom, and what never is.
 pub fn consent_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let State::Consent { code } = &s.prices.state else { return };
-    let asks: Vec<String> = s.data.price_asks().iter().map(|a: &Ask| a.symbol().to_owned()).collect();
+    let asks = s.data.price_asks();
+    let of = |coins: bool| -> Vec<String> { asks.iter().filter(|a: &&Ask| a.is_coin() == coins).map(|a| a.symbol().to_owned()).collect() };
+    let (tickers, coins) = (of(false), of(true));
     let para = |t: String| text(t).font(k.ty.ui).color(k.c.text_base).wrap();
+    // Exactly what goes to whom, service by service.
+    let mut sent: Vec<El> = Vec::new();
+    if !tickers.is_empty() {
+        sent.push(
+            para(format!(
+                "Sent to Yahoo Finance ({}): {} symbol{}, and nothing else: {}.",
+                source::YAHOO_HOSTS.join(" or "),
+                tickers.len(),
+                if tickers.len() == 1 { "" } else { "s" },
+                listed(&tickers)
+            ))
+            .key("prices/consent/sent"),
+        );
+    }
+    if !coins.is_empty() {
+        sent.push(
+            para(format!(
+                "Sent to CoinGecko ({}): {} coin id{} and this book's currency code, and nothing else: {}.",
+                source::COINGECKO_HOST,
+                coins.len(),
+                if coins.len() == 1 { "" } else { "s" },
+                listed(&coins)
+            ))
+            .key("prices/consent/sent-coins"),
+        );
+    }
     let field = LabeledInput::new(code, "This book's currency")
         .help("Its three-letter code. A price in another currency is not converted: that holding keeps the value you typed.")
         .key("prices/consent/code")
@@ -281,9 +310,9 @@ pub fn consent_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .open(true)
         .width(480.0)
         .description(format!("Until now nothing in \u{201c}{}\u{201d} has left this Mac. Refreshing prices is the one exception, and only when you press the button.", s.book_name()))
-        .field(para(format!("Sent to Yahoo Finance ({}): {} symbol{}, and nothing else: {}.", source::YAHOO_HOST, asks.len(), if asks.len() == 1 { "" } else { "s" }, listed(&asks))).key("prices/consent/sent"))
-        .field(para("Never sent: how many shares you hold, any amount or balance, account names, or anything else in the book. As with any website, Yahoo sees this Mac's internet address.".into()))
-        .field(para("The service is unofficial and free: it can be wrong, refuse, or stop working. Prices show when they were quoted, and a refresh can be undone.".into()))
+        .field(col().w_full().gap(8.0).children(sent))
+        .field(para("Never sent: how much of anything you hold, any amount or balance, account names, or anything else in the book. As with any website, each service sees this Mac's internet address.".into()))
+        .field(para("These services are free and not guaranteed: a price can be wrong, and they can refuse or stop working. Prices show when they were quoted, and a refresh can be undone.".into()))
         .field(field)
         .cancel_label("Not now")
         .submit("Refresh prices", |s: &mut App, _: &mut Tx| s.confirm_price_consent())

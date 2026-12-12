@@ -1,30 +1,42 @@
-//! Where prices come from: the app's only network access. [`Source`] is the seam: [`Yahoo`] is
-//! the real one (asked only when "Refresh prices" is pressed, off the UI thread, sending the
-//! ticker symbols and nothing else), [`Canned`] answers from a list for tests. Scenes, snaps
-//! and tests never have the real one: only `main` gives the app a [`Yahoo`].
+//! Where prices come from: the app's only network access. [`Source`] is the seam: [`Online`]
+//! is the real one (asked only when "Refresh prices" is pressed, off the UI thread), `Canned`
+//! answers from a list for tests. Scenes, snaps and tests never have the real one: only
+//! `main` gives the app an [`Online`].
 //!
-//! Yahoo's chart endpoint (`https://query1.finance.yahoo.com/v8/finance/chart/<symbol>`) is
-//! unofficial: it can change, refuse (HTTP 429) or go away. Every way it can fail is an answer
-//! here, never a panic. The response shape is in [`parse_yahoo`]'s tests.
+//! Two services, and exactly what each is sent:
+//!
+//! - **Yahoo Finance's chart endpoint**, one request per ticker
+//!   (`https://query1.finance.yahoo.com/v8/finance/chart/<symbol>`): the ticker symbols of
+//!   stocks and funds, and the futures symbols of metals (`GC=F`, `SI=F`, `PL=F`, `PA=F`).
+//!   `query1` and `query2` are the same service; when the first refuses (HTTP 429) the second
+//!   is asked, and used for the rest of that refresh.
+//! - **CoinGecko's simple price**, one request for every coin
+//!   (`https://api.coingecko.com/api/v3/simple/price?ids=…&vs_currencies=…`): the coins' ids
+//!   and the book's currency code. Coins therefore succeed or fail together.
+//!
+//! Both are free and can change, refuse or go away. Every way they can fail is an answer
+//! here, never a panic. The shapes they answer with are in `fixtures/` (real answers, captured
+//! on 2026-12-11 and trimmed), which the tests read.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use crate::model::prices::{Answer, Ask, Quote, QuoteError};
 
-/// Something that can price a list of symbols. `stop` is checked between requests.
+/// Something that can price a list of symbols and coins. `currency` is the book's code (what
+/// coins are priced in); `stop` is checked between requests.
 pub trait Source: Send + Sync {
-    fn fetch(&self, asks: &[Ask], stop: &AtomicBool) -> Vec<Answer>;
+    fn fetch(&self, asks: &[Ask], currency: &str, stop: &AtomicBool) -> Vec<Answer>;
 }
 
-/// Answers from a list; a symbol not in it is unknown. For tests.
+/// Answers from a list; anything not in it is unknown. For tests.
 #[cfg(test)]
 #[derive(Clone, Default)]
 pub struct Canned(pub Vec<Answer>);
 
 #[cfg(test)]
 impl Source for Canned {
-    fn fetch(&self, asks: &[Ask], stop: &AtomicBool) -> Vec<Answer> {
+    fn fetch(&self, asks: &[Ask], _: &str, stop: &AtomicBool) -> Vec<Answer> {
         asks.iter()
             .map(|ask| {
                 let result = if stop.load(Ordering::Relaxed) {
@@ -38,21 +50,21 @@ impl Source for Canned {
     }
 }
 
-/// Yahoo Finance's chart endpoint.
-pub struct Yahoo;
+/// The two hosts of Yahoo Finance's chart endpoint, in the order they are asked.
+pub const YAHOO_HOSTS: [&str; 2] = ["query1.finance.yahoo.com", "query2.finance.yahoo.com"];
+/// CoinGecko's host.
+pub const COINGECKO_HOST: &str = "api.coingecko.com";
 
-/// Who is asked, for the consent dialog and Settings.
-pub const YAHOO_HOST: &str = "query1.finance.yahoo.com";
+/// Yahoo refuses clients that don't say they are a browser.
+const USER_AGENT: &str = "Mozilla/5.0";
 
-/// Yahoo answers 429 to clients that don't look like a browser.
-const USER_AGENT: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15";
-
-/// `GC=F` → `GC%3DF`: a symbol as one path segment.
+/// `GC=F` → `GC%3DF`: a symbol as one path segment (or one query value).
 pub fn path_segment(symbol: &str) -> String {
     symbol.bytes().map(|b| if b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_') { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
 }
 
-/// Reads one chart response: the latest price, its currency and when it was quoted.
+/// Reads one Yahoo chart response: the latest price, its currency and when it was quoted.
+/// Yahoo's "no such symbol" (which arrives with HTTP 404) is [`QuoteError::Unknown`].
 pub fn parse_yahoo(body: &str) -> Result<Quote, QuoteError> {
     let v: serde_json::Value = serde_json::from_str(body).map_err(|_| QuoteError::Unreadable)?;
     let chart = v.get("chart").ok_or(QuoteError::Unreadable)?;
@@ -66,58 +78,130 @@ pub fn parse_yahoo(body: &str) -> Result<Quote, QuoteError> {
     Ok(Quote { price, currency, at })
 }
 
-impl Yahoo {
-    fn one(agent: &ureq::Agent, symbol: &str) -> Result<Quote, QuoteError> {
-        let url = format!("https://{YAHOO_HOST}/v8/finance/chart/{}?range=1d&interval=1d", path_segment(symbol));
-        match agent.get(&url).set("User-Agent", USER_AGENT).set("Accept", "application/json").call() {
-            Ok(response) => {
-                let body = response.into_string().map_err(|_| QuoteError::Unreadable)?;
-                parse_yahoo(&body)
+/// Reads CoinGecko's simple-price answer for `ids` in `currency`: a coin it leaves out is
+/// unknown; one without a price in that currency is unreadable.
+pub fn parse_coingecko(body: &str, ids: &[String], currency: &str) -> Vec<(String, Result<Quote, QuoteError>)> {
+    let parsed: Option<serde_json::Value> = serde_json::from_str(body).ok().filter(serde_json::Value::is_object);
+    let key = currency.to_lowercase();
+    ids.iter()
+        .map(|id| {
+            let result = match &parsed {
+                None => Err(QuoteError::Unreadable),
+                Some(v) => match v.get(id) {
+                    None => Err(QuoteError::Unknown),
+                    Some(coin) => match coin.get(&key).and_then(serde_json::Value::as_f64).filter(|p| p.is_finite() && *p >= 0.0) {
+                        Some(price) => Ok(Quote { price, currency: currency.to_uppercase(), at: coin.get("last_updated_at").and_then(serde_json::Value::as_i64).unwrap_or(0) }),
+                        None => Err(QuoteError::Unreadable),
+                    },
+                },
+            };
+            (id.clone(), result)
+        })
+        .collect()
+}
+
+/// What one HTTP answer means for a Yahoo symbol. `status` is the HTTP status, `body` what
+/// came with it (an error status still has a body: Yahoo's 404 carries its JSON error).
+pub fn read_yahoo(status: u16, body: &str) -> Result<Quote, QuoteError> {
+    match status {
+        200..=299 => parse_yahoo(body),
+        429 => Err(QuoteError::RateLimited),
+        // An unknown ticker: HTTP 404 with `chart.error` inside. Anything else on a 404 is
+        // still "not found".
+        404 => match parse_yahoo(body) {
+            Ok(quote) => Ok(quote),
+            Err(_) => Err(QuoteError::Unknown),
+        },
+        _ => Err(QuoteError::Unreadable),
+    }
+}
+
+/// The real source: Yahoo Finance for tickers, CoinGecko for coins.
+pub struct Online;
+
+/// One GET: the status and the body, whatever the status (ureq reports 4xx and 5xx as an
+/// error value whose response still has to be read), or `None` when nothing answered.
+fn get(agent: &ureq::Agent, url: &str) -> Option<(u16, String)> {
+    let response = match agent.get(url).set("User-Agent", USER_AGENT).set("Accept", "application/json").call() {
+        Ok(r) => r,
+        Err(ureq::Error::Status(_, r)) => r,
+        Err(ureq::Error::Transport(_)) => return None,
+    };
+    let status = response.status();
+    Some((status, response.into_string().unwrap_or_default()))
+}
+
+impl Online {
+    /// Asks Yahoo for one symbol at `hosts[*host]`, moving on to the next host (for the rest
+    /// of the refresh) when this one refuses.
+    fn ticker(agent: &ureq::Agent, symbol: &str, host: &mut usize) -> Result<Quote, QuoteError> {
+        loop {
+            let url = format!("https://{}/v8/finance/chart/{}?range=1d&interval=1d", YAHOO_HOSTS[*host], path_segment(symbol));
+            let answer = match get(agent, &url) {
+                Some((status, body)) => read_yahoo(status, &body),
+                None => Err(QuoteError::Offline),
+            };
+            if answer == Err(QuoteError::RateLimited) && *host + 1 < YAHOO_HOSTS.len() {
+                *host += 1;
+                continue;
             }
-            Err(ureq::Error::Status(429, _)) => Err(QuoteError::RateLimited),
-            Err(ureq::Error::Status(404, response)) => {
-                // Yahoo's "no such symbol" is a 404 with its usual JSON error inside.
-                match response.into_string().map(|b| parse_yahoo(&b)) {
-                    Ok(Err(QuoteError::Unknown)) | Err(_) => Err(QuoteError::Unknown),
-                    Ok(other) => other,
-                }
-            }
-            Err(ureq::Error::Status(..)) => Err(QuoteError::Unreadable),
-            Err(ureq::Error::Transport(_)) => Err(QuoteError::Offline),
+            return answer;
+        }
+    }
+
+    fn coins(agent: &ureq::Agent, ids: &[String], currency: &str) -> Vec<(String, Result<Quote, QuoteError>)> {
+        let all = |e: QuoteError| ids.iter().map(|id| (id.clone(), Err(e.clone()))).collect();
+        let list: Vec<String> = ids.iter().map(|id| path_segment(id)).collect();
+        let url = format!("https://{COINGECKO_HOST}/api/v3/simple/price?ids={}&vs_currencies={}&include_last_updated_at=true", list.join(","), path_segment(&currency.to_lowercase()));
+        match get(agent, &url) {
+            None => all(QuoteError::Offline),
+            Some((200..=299, body)) => parse_coingecko(&body, ids, currency),
+            Some((429, _)) => all(QuoteError::RateLimited),
+            Some(_) => all(QuoteError::Unreadable),
         }
     }
 }
 
-impl Source for Yahoo {
-    fn fetch(&self, asks: &[Ask], stop: &AtomicBool) -> Vec<Answer> {
+impl Source for Online {
+    fn fetch(&self, asks: &[Ask], currency: &str, stop: &AtomicBool) -> Vec<Answer> {
         let agent = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(8)).timeout(Duration::from_secs(15)).build();
-        let mut out = Vec::with_capacity(asks.len());
-        // Once the service refuses, or two requests in a row get no answer, the rest aren't
-        // tried: they would only fail the same way, slowly.
+        let stopped = || stop.load(Ordering::Relaxed);
+        // Every coin in one request.
+        let ids: Vec<String> = asks.iter().filter(|a| a.is_coin()).map(|a| a.symbol().to_owned()).collect();
+        let coins = if ids.is_empty() {
+            Vec::new()
+        } else if stopped() {
+            ids.iter().map(|id| (id.clone(), Err(QuoteError::Stopped))).collect()
+        } else {
+            Online::coins(&agent, &ids, currency)
+        };
+        // Tickers one at a time. Once both hosts refuse, or two requests in a row get no
+        // answer, the rest aren't tried: they would only fail the same way, slowly.
         let mut give_up: Option<QuoteError> = None;
-        let mut silent = 0;
-        for ask in asks {
-            let result = if stop.load(Ordering::Relaxed) {
-                Err(QuoteError::Stopped)
-            } else if let Some(e) = &give_up {
-                Err(e.clone())
-            } else {
-                let Ask::Ticker(symbol) = ask;
-                let r = Yahoo::one(&agent, symbol);
-                match &r {
-                    Err(QuoteError::RateLimited) => give_up = Some(QuoteError::RateLimited),
-                    Err(QuoteError::Offline) => {
-                        silent += 1;
-                        if silent >= 2 {
-                            give_up = Some(QuoteError::Offline);
+        let (mut silent, mut host) = (0, 0);
+        asks.iter()
+            .map(|ask| {
+                let result = match ask {
+                    Ask::Coin(id) => coins.iter().find(|(c, _)| c == id).map_or(Err(QuoteError::Unknown), |(_, r)| r.clone()),
+                    Ask::Ticker(_) if stopped() => Err(QuoteError::Stopped),
+                    Ask::Ticker(_) if give_up.is_some() => Err(give_up.clone().unwrap_or(QuoteError::Offline)),
+                    Ask::Ticker(symbol) => {
+                        let r = Online::ticker(&agent, symbol, &mut host);
+                        match &r {
+                            Err(QuoteError::RateLimited) => give_up = Some(QuoteError::RateLimited),
+                            Err(QuoteError::Offline) => {
+                                silent += 1;
+                                if silent >= 2 {
+                                    give_up = Some(QuoteError::Offline);
+                                }
+                            }
+                            _ => silent = 0,
                         }
+                        r
                     }
-                    _ => silent = 0,
-                }
-                r
-            };
-            out.push((ask.clone(), result));
-        }
-        out
+                };
+                (ask.clone(), result)
+            })
+            .collect()
     }
 }

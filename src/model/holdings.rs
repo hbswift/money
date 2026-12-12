@@ -90,6 +90,87 @@ impl<'de> Deserialize<'de> for Quantity {
     }
 }
 
+/// A precious metal held physically, priced from its front-month futures contract at Yahoo
+/// (per troy ounce): close to, but not, the spot price.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Metal {
+    Gold,
+    Silver,
+    Platinum,
+    Palladium,
+}
+
+impl Metal {
+    pub const ALL: [Metal; 4] = [Metal::Gold, Metal::Silver, Metal::Platinum, Metal::Palladium];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Metal::Gold => "Gold",
+            Metal::Silver => "Silver",
+            Metal::Platinum => "Platinum",
+            Metal::Palladium => "Palladium",
+        }
+    }
+
+    /// The futures symbol its price comes from.
+    pub fn symbol(self) -> &'static str {
+        match self {
+            Metal::Gold => "GC=F",
+            Metal::Silver => "SI=F",
+            Metal::Platinum => "PL=F",
+            Metal::Palladium => "PA=F",
+        }
+    }
+}
+
+/// What a weight of metal is measured in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WeightUnit {
+    #[default]
+    TroyOunce,
+    Gram,
+}
+
+/// Grams in a troy ounce.
+pub const GRAMS_PER_TROY_OUNCE: f64 = 31.103_476_8;
+
+impl WeightUnit {
+    pub fn is_troy_ounce(&self) -> bool {
+        *self == WeightUnit::TroyOunce
+    }
+
+    /// `oz t`, `g`.
+    pub fn short(self) -> &'static str {
+        match self {
+            WeightUnit::TroyOunce => "oz t",
+            WeightUnit::Gram => "g",
+        }
+    }
+
+    /// A weight in this unit as troy ounces (what the price is per).
+    pub fn troy_ounces(self, weight: f64) -> f64 {
+        match self {
+            WeightUnit::TroyOunce => weight,
+            WeightUnit::Gram => weight / GRAMS_PER_TROY_OUNCE,
+        }
+    }
+}
+
+/// What kind of thing a holding is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// A stock or fund: a ticker and shares.
+    Ticker,
+    /// A coin: a CoinGecko id and how many.
+    Coin,
+    /// Physical metal: which, and its weight.
+    Metal(Metal),
+    /// A name and an amount.
+    Other,
+}
+
 /// One thing an account holds.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Holding {
@@ -102,7 +183,15 @@ pub struct Holding {
     /// only a name and an amount.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub ticker: String,
-    /// Shares held; zero for a holding without a ticker.
+    /// A coin's CoinGecko id (`bitcoin`), from the bundled list (`model::coins`).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub coin: String,
+    /// Physical metal, with the unit its weight (`quantity`) is in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metal: Option<Metal>,
+    #[serde(default, skip_serializing_if = "WeightUnit::is_troy_ounce")]
+    pub unit: WeightUnit,
+    /// Shares, coins or weight held; zero for a holding that is only a name and an amount.
     #[serde(default, skip_serializing_if = "Quantity::is_zero_ref")]
     pub quantity: Quantity,
     /// What it is worth: as typed, or (after a price refresh) the quantity times the price.
@@ -123,24 +212,63 @@ impl Holding {
         !self.ticker.is_empty()
     }
 
-    /// The short name rows lead with: the ticker, else the name.
-    pub fn label(&self) -> &str {
-        if self.has_ticker() { &self.ticker } else { &self.name }
+    pub fn kind(&self) -> Kind {
+        match self.metal {
+            Some(m) => Kind::Metal(m),
+            None if !self.coin.is_empty() => Kind::Coin,
+            None if self.has_ticker() => Kind::Ticker,
+            None => Kind::Other,
+        }
     }
 
-    /// The price one share works out to from the value, when there are shares and a value.
+    /// Whether a refresh can price it (anything but a plain name and amount).
+    pub fn is_priced(&self) -> bool {
+        self.kind() != Kind::Other
+    }
+
+    /// The short name rows lead with: the ticker, the coin's symbol, the metal, else the name.
+    pub fn label(&self) -> &str {
+        match self.kind() {
+            Kind::Ticker => &self.ticker,
+            Kind::Coin => super::coins::coin(&self.coin).map_or(self.coin.as_str(), |(symbol, _)| symbol),
+            Kind::Metal(m) => m.label(),
+            Kind::Other => &self.name,
+        }
+    }
+
+    /// What a price multiplies: shares, coins, or troy ounces (grams converted).
+    pub fn priced_quantity(&self) -> f64 {
+        match self.metal {
+            Some(_) => self.unit.troy_ounces(self.quantity.to_f64()),
+            None => self.quantity.to_f64(),
+        }
+    }
+
+    /// The price one share (coin, troy ounce) works out to from the value, when there is a
+    /// quantity and a value.
     pub fn price(&self) -> Option<f64> {
-        (!self.quantity.is_zero() && !self.value.is_zero()).then(|| self.value.to_units_f64() / self.quantity.to_f64())
+        (!self.quantity.is_zero() && !self.value.is_zero()).then(|| self.value.to_units_f64() / self.priced_quantity())
+    }
+
+    /// How much is held, for reading: `62`, `0.05`, `5 oz t`, `250 g`.
+    pub fn quantity_words(&self) -> String {
+        match self.metal {
+            Some(_) => format!("{} {}", self.quantity, self.unit.short()),
+            None => self.quantity.to_string(),
+        }
     }
 }
 
 /// What the holding form produces.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct HoldingInput {
     pub name: String,
     pub ticker: String,
     pub quantity: Quantity,
     pub value: Money,
+    pub coin: String,
+    pub metal: Option<Metal>,
+    pub unit: WeightUnit,
 }
 
 /// A ticker as stored: trimmed and upper-cased. `Err` says why it can't be one.
@@ -220,8 +348,8 @@ impl Data {
     /// Adds a holding to `account`. Returns its id.
     pub fn add_holding(&mut self, account: AccountId, input: HoldingInput) -> HoldingId {
         let id = HoldingId(self.new_id());
-        let HoldingInput { name, ticker, quantity, value } = input;
-        self.holdings.push(Holding { id, account, name: name.trim().to_owned(), ticker, quantity, value, quote: None });
+        let HoldingInput { name, ticker, quantity, value, coin, metal, unit } = input;
+        self.holdings.push(Holding { id, account, name: name.trim().to_owned(), ticker, coin, metal, unit, quantity, value, quote: None });
         id
     }
 
@@ -229,11 +357,14 @@ impl Data {
     pub fn update_holding(&mut self, id: HoldingId, input: HoldingInput) -> bool {
         let Some(h) = self.holdings.iter_mut().find(|h| h.id == id) else { return false };
         h.name = input.name.trim().to_owned();
-        if h.ticker != input.ticker {
-            // Another ticker: the old one's price isn't this one's.
+        if h.ticker != input.ticker || h.coin != input.coin || h.metal != input.metal {
+            // Another ticker, coin or metal: the old one's price isn't this one's.
             h.quote = None;
         }
         h.ticker = input.ticker;
+        h.coin = input.coin;
+        h.metal = input.metal;
+        h.unit = input.unit;
         h.quantity = input.quantity;
         h.value = input.value;
         true

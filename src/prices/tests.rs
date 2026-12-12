@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use rune::Runtime;
 
-use super::source::{Canned, parse_yahoo, path_segment};
+use super::source::{Canned, parse_coingecko, parse_yahoo, path_segment, read_yahoo};
 use super::{REST, State};
 use crate::app::{App, Route};
 use crate::model::prices::{Ask, By, Quote, QuoteError, RecordedBy};
@@ -62,8 +62,9 @@ fn the_first_refresh_asks_first_and_says_exactly_what_is_sent() {
     assert!(crate::menu::dialog_open(&rt.state));
     let tree = rt.accessibility_json();
     let sent = node(&tree, "prices/consent/sent").and_then(|n| n["name"].as_str()).unwrap_or_default().to_owned();
-    assert_eq!(sent, "Sent to Yahoo Finance (query1.finance.yahoo.com): 4 symbols, and nothing else: AAPL, BND, VTI and VXUS.");
-    assert!(shows_text(&tree, "Never sent: how many shares you hold"));
+    assert_eq!(sent, "Sent to Yahoo Finance (query1.finance.yahoo.com or query2.finance.yahoo.com): 4 symbols, and nothing else: AAPL, BND, VTI and VXUS.");
+    assert!(node(&tree, "prices/consent/sent-coins").is_none(), "no coins in this book: CoinGecko isn't asked or named");
+    assert!(shows_text(&tree, "Never sent: how much of anything you hold"));
     assert_eq!(rt.state.data, before);
     // "Not now" leaves everything as it was.
     rt.click("prices/consent/cancel");
@@ -181,7 +182,7 @@ fn every_failure_has_its_own_words_and_changes_nothing_it_shouldnt() {
     finish(&mut rt);
     assert_eq!(rt.state.data.snapshots, before.snapshots);
     let tree = rt.accessibility_json();
-    assert!(shows_text(&tree, "No prices were refreshed. Yahoo Finance didn't answer."));
+    assert!(shows_text(&tree, "No prices were refreshed. No answer came back."));
     assert!(node(&tree, "prices/banner/undo").is_none(), "nothing to undo");
     // Refused for now.
     let limited: Vec<_> = ["VTI", "VXUS", "AAPL", "BND"].iter().map(|t| (ask(t), Err(QuoteError::RateLimited))).collect();
@@ -191,7 +192,7 @@ fn every_failure_has_its_own_words_and_changes_nothing_it_shouldnt() {
         s.refresh_prices();
     });
     finish(&mut rt);
-    assert!(shows_text(&rt.accessibility_json(), "Yahoo Finance is refusing requests for now (too many)."));
+    assert!(shows_text(&rt.accessibility_json(), "The price service is refusing requests for now (too many)."));
     // Some priced, one not found (absent from the canned answers), one in another currency.
     let partial = vec![(ask("VTI"), ok(300.0, "USD")), (ask("VXUS"), ok(55.0, "GBP")), (ask("AAPL"), Err(QuoteError::Unreadable))];
     let mut rt = start(partial);
@@ -231,7 +232,7 @@ fn a_book_without_tickers_has_no_button_and_stopping_asks_for_no_more() {
     assert!(node(&rt.accessibility_json(), "prices/refresh").is_none());
     // Stopped before anything was asked: every answer is "stopped", and nothing changes.
     let stop = std::sync::atomic::AtomicBool::new(true);
-    let answers = super::Source::fetch(&Canned(all_good()), &[ask("VTI"), ask("BND")], &stop);
+    let answers = super::Source::fetch(&Canned(all_good()), &[ask("VTI"), ask("BND")], "USD", &stop);
     assert!(answers.iter().all(|(_, r)| *r == Err(QuoteError::Stopped)));
     let mut d = demo_more::held();
     let before = d.clone();
@@ -240,15 +241,90 @@ fn a_book_without_tickers_has_no_button_and_stopping_asks_for_no_more() {
     assert_eq!(report.sole_failure(), Some(&QuoteError::Stopped));
 }
 
-/// The shapes Yahoo's chart endpoint answers with (from its long-standing public behaviour;
-/// see TODO.md for what could be confirmed at build time).
+/// Real answers from the two services, captured on 2026-12-11 and trimmed (`fixtures/`):
+/// Yahoo's for AAPL and for gold futures (HTTP 200), its answer for an unknown symbol (HTTP
+/// 404), and CoinGecko's simple price.
 #[test]
-fn yahoos_answers_are_read_and_anything_else_is_an_error_not_a_panic() {
-    let good = r#"{"chart":{"result":[{"meta":{"currency":"USD","symbol":"GC=F","exchangeName":"CMX","instrumentType":"FUTURE","regularMarketTime":1797040000,"regularMarketPrice":3753.4,"chartPreviousClose":3700.1},"timestamp":[1797040000],"indicators":{"quote":[{}]}}],"error":null}}"#;
-    assert_eq!(parse_yahoo(good), Ok(Quote { price: 3753.4, currency: "USD".into(), at: 1_797_040_000 }));
-    let missing = r#"{"chart":{"result":null,"error":{"code":"Not Found","description":"No data found, symbol may be delisted"}}}"#;
-    assert_eq!(parse_yahoo(missing), Err(QuoteError::Unknown));
-    for bad in ["", "Too Many Requests", "<html>", "{}", r#"{"chart":{"result":[],"error":null}}"#, r#"{"chart":{"result":[{"meta":{"currency":"USD"}}],"error":null}}"#, r#"{"chart":{"result":[{"meta":{"regularMarketPrice":"12","currency":"USD"}}],"error":null}}"#] {
+fn the_services_real_answers_are_read() {
+    let aapl = include_str!("fixtures/yahoo-aapl.json");
+    assert_eq!(read_yahoo(200, aapl), Ok(Quote { price: 338.65, currency: "USD".into(), at: 1_797_022_801 }));
+    let gold = include_str!("fixtures/yahoo-gold.json");
+    assert_eq!(read_yahoo(200, gold), Ok(Quote { price: 3753.4, currency: "USD".into(), at: 1_797_026_395 }));
+    // An unknown ticker arrives as a 404 whose body carries Yahoo's error: "not found", not
+    // a generic failure. A 404 with any other body is still "not found".
+    let unknown = include_str!("fixtures/yahoo-unknown.json");
+    assert_eq!(read_yahoo(404, unknown), Err(QuoteError::Unknown));
+    assert_eq!(parse_yahoo(unknown), Err(QuoteError::Unknown));
+    assert_eq!(read_yahoo(404, "<html>Not Found</html>"), Err(QuoteError::Unknown));
+    // Refused: plain text, HTTP 429.
+    assert_eq!(read_yahoo(429, "Too Many Requests\n"), Err(QuoteError::RateLimited));
+    assert_eq!(read_yahoo(500, "oops"), Err(QuoteError::Unreadable));
+    assert_eq!(read_yahoo(200, "Too Many Requests\n"), Err(QuoteError::Unreadable));
+
+    let cg = include_str!("fixtures/coingecko-simple-price.json");
+    let ids: Vec<String> = ["bitcoin", "ethereum", "notacoinxyz"].iter().map(|s| (*s).to_owned()).collect();
+    let read = parse_coingecko(cg, &ids, "usd");
+    assert_eq!(read[0], ("bitcoin".to_owned(), Ok(Quote { price: 47_426.0, currency: "USD".into(), at: 1_797_047_828 })));
+    assert_eq!(read[1].1, Ok(Quote { price: 1_456.7, currency: "USD".into(), at: 1_797_047_835 }));
+    assert_eq!(read[2].1, Err(QuoteError::Unknown), "a coin CoinGecko leaves out of its answer");
+    // Asked in a currency it didn't answer in, or answered with something else entirely.
+    assert!(parse_coingecko(cg, &ids[..1], "XYZ").iter().all(|(_, r)| *r == Err(QuoteError::Unreadable)));
+    assert!(parse_coingecko("Throttled", &ids, "usd").iter().all(|(_, r)| *r == Err(QuoteError::Unreadable)));
+}
+
+/// Coins and metal through the same button: the consent names both services and what each is
+/// sent; metal is priced per troy ounce (grams converted); coins fail together.
+#[test]
+fn coins_and_metal_refresh_with_everything_else() {
+    use crate::model::prices::Ask;
+    let coin = |id: &str| Ask::Coin(id.into());
+    let mut answers = all_good();
+    answers.extend([(ask("GC=F"), ok(3_800.0, "USD")), (ask("SI=F"), ok(45.0, "USD")), (coin("bitcoin"), ok(50_000.0, "USD")), (coin("ethereum"), ok(1_500.0, "USD"))]);
+    let mut app = App::scene(demo_more::hoard(), Route::NetWorth);
+    app.price_source = Some(Arc::new(Canned(answers)));
+    let mut rt = runtime(app);
+    rt.frame(0.0);
+    let before = rt.state.data.clone();
+    rt.click("prices/refresh");
+    frames(&mut rt, 3);
+    let tree = rt.accessibility_json();
+    let said = |key: &str| node(&tree, key).and_then(|n| n["name"].as_str()).unwrap_or_default().to_owned();
+    assert_eq!(said("prices/consent/sent"), "Sent to Yahoo Finance (query1.finance.yahoo.com or query2.finance.yahoo.com): 6 symbols, and nothing else: AAPL, BND, GC=F, SI=F, VTI and VXUS.");
+    assert_eq!(said("prices/consent/sent-coins"), "Sent to CoinGecko (api.coingecko.com): 2 coin ids and this book's currency code, and nothing else: bitcoin and ethereum.");
+    rt.click("prices/consent/submit");
+    finish(&mut rt);
+    let d = &rt.state.data;
+    let (exchange, wallet, safe) = (id(&rt, "Coinbase"), id(&rt, "Cold storage"), id(&rt, "Bullion"));
+    // 0.04 BTC × 50,000 + 0.5 ETH × 1,500 = 2,750; the wallet's 0.1 BTC = 5,000.
+    assert_eq!(d.holdings_of(exchange).map(|h| h.value).collect::<Vec<_>>(), [Money::from_cents(200_000), Money::from_cents(75_000)]);
+    assert_eq!(d.holdings_of(wallet).map(|h| h.value).collect::<Vec<_>>(), [Money::from_cents(500_000)]);
+    // 5 oz t of gold × 3,800 = 19,000; 5,000 g of silver = 160.7537 oz t × 45 = 7,233.92.
+    assert_eq!(d.holdings_of(safe).map(|h| h.value).collect::<Vec<_>>(), [Money::from_cents(1_900_000), Money::from_cents(723_392)]);
+    let moved = |a| d.latest_balance(a).unwrap_or_default() - before.latest_balance(a).unwrap_or_default();
+    assert_eq!(moved(exchange), Money::from_cents(275_000 - 189_704 - 72_835));
+    assert_eq!(moved(safe), Money::from_cents(1_900_000 + 723_392 - 1_876_700 - 705_467));
+    assert!(shows_text(&rt.accessibility_json(), "8 of 8 prices refreshed"));
+
+    // CoinGecko refuses: every coin fails the same way, and the rest is still refreshed.
+    let mut answers = all_good();
+    answers.extend([(ask("GC=F"), ok(3_800.0, "USD")), (ask("SI=F"), ok(45.0, "USD")), (coin("bitcoin"), Err(QuoteError::RateLimited)), (coin("ethereum"), Err(QuoteError::RateLimited))]);
+    let mut app = App::scene(demo_more::hoard(), Route::NetWorth);
+    app.data.settings.price_consent = true;
+    app.price_source = Some(Arc::new(Canned(answers)));
+    let mut rt = runtime(app);
+    rt.frame(0.0);
+    rt.click("prices/refresh");
+    finish(&mut rt);
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "6 of 8 prices refreshed"));
+    assert!(shows_text(&tree, "Not priced: bitcoin: refused for now (too many requests); ethereum: refused for now (too many requests)."));
+    assert_eq!(rt.state.data.holdings_of(id(&rt, "Coinbase")).map(|h| h.value).collect::<Vec<_>>(), [Money::from_cents(189_704), Money::from_cents(72_835)], "left as they were");
+}
+
+/// What isn't a price is an error, never a panic.
+#[test]
+fn anything_else_is_an_error_not_a_panic() {
+    for bad in ["", "<html>", "{}", r#"{"chart":{"result":[],"error":null}}"#, r#"{"chart":{"result":[{"meta":{"currency":"USD"}}],"error":null}}"#, r#"{"chart":{"result":[{"meta":{"regularMarketPrice":"12","currency":"USD"}}],"error":null}}"#] {
         assert_eq!(parse_yahoo(bad), Err(QuoteError::Unreadable), "{bad}");
     }
     assert_eq!((path_segment("GC=F"), path_segment("BRK-B"), path_segment("^GSPC"), path_segment("VOD.L")), ("GC%3DF".to_owned(), "BRK-B".to_owned(), "%5EGSPC".to_owned(), "VOD.L".to_owned()));

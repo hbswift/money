@@ -102,6 +102,47 @@ pub const SCENES: &[Scene] = &[
             h.quote = Some(crate::model::prices::Quote { price: 57.2, currency: "GBP".into(), at: 1_795_190_400 });
         }
     }),
+    // ---- Crypto and metals (canned prices) ----
+    ("networth-crypto", |s| hoard_scene(s, "Coinbase")),
+    ("networth-metal", |s| hoard_scene(s, "Bullion")),
+    ("networth-holding-coin", |s| {
+        hoard_scene(s, "Coinbase");
+        let Some(a) = s.networth.account.and_then(|id| s.data.account(id)).cloned() else { return };
+        let mut f = super::HoldingForm::for_account(&a);
+        f.coin = "solana".into();
+        f.shares.edit = rune::TextEdit::new("12.5");
+        f.value.edit = rune::TextEdit::new("1,480");
+        s.networth.holding = Some(f);
+    }),
+    ("networth-holding-metal", |s| {
+        hoard_scene(s, "Bullion");
+        let Some(id) = s.networth.account else { return };
+        let mut f = super::HoldingForm::new(id);
+        f.kind = super::holding_form::FormKind::Metal;
+        f.metal = crate::model::holdings::Metal::Platinum;
+        f.unit = crate::model::holdings::WeightUnit::Gram;
+        f.shares.edit = rune::TextEdit::new("100");
+        s.networth.holding = Some(f);
+    }),
+    ("networth-crypto-consent", |s| {
+        *s = App::scene(crate::model::demo_more::hoard(), Route::NetWorth);
+        s.refresh_prices();
+    }),
+    ("networth-crypto-refreshed", |s| {
+        // Yahoo answered for the tickers and the metals; CoinGecko refused, so every coin failed.
+        use crate::model::prices::{Ask, Quote, QuoteError};
+        *s = App::scene(crate::model::demo_more::hoard(), Route::NetWorth);
+        s.data.settings.price_consent = true;
+        let at = 1_795_190_400;
+        let mut answers: Vec<_> = [("VTI", 296.1), ("VXUS", 69.4), ("AAPL", 248.3), ("BND", 72.8), ("GC=F", 3_781.0), ("SI=F", 44.2)]
+            .iter()
+            .map(|(t, p)| (Ask::Ticker((*t).into()), Ok(Quote { price: *p, currency: "USD".into(), at })))
+            .collect();
+        answers.extend(["bitcoin", "ethereum"].iter().map(|id| (Ask::Coin((*id).into()), Err(QuoteError::RateLimited))));
+        let (report, undo) = s.data.apply_prices(s.today, &answers);
+        s.prices.undo = report.snapshot.then_some(undo);
+        s.prices.state = crate::prices::State::Done(Box::new(report));
+    }),
     ("networth-add-invalid", |s| {
         *s = App::scene(demo::data(), Route::NetWorth);
         s.open_add_account();
@@ -231,4 +272,10 @@ fn refreshed_scene(s: &mut App, answers: &[(&str, Result<f64, crate::model::pric
     s.prices.undo = report.snapshot.then_some(undo);
     s.prices.rest_until = s.vault_now() + crate::prices::REST;
     s.prices.state = crate::prices::State::Done(Box::new(report));
+}
+
+/// The page of `name` in the demo with crypto and metal (`demo_more::hoard`).
+fn hoard_scene(s: &mut App, name: &str) {
+    *s = App::scene(crate::model::demo_more::hoard(), Route::NetWorth);
+    s.networth.account = s.data.accounts.iter().find(|a| a.name == name).map(|a| a.id);
 }

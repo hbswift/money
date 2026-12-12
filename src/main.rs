@@ -112,7 +112,7 @@ fn main() {
             view.apply(&mut a);
             a.remember_view = true;
             // The one way out to the network, and only the real app has it.
-            a.price_source = Some(std::sync::Arc::new(prices::source::Yahoo));
+            a.price_source = Some(std::sync::Arc::new(prices::source::Online));
             a.arm_lock_timer();
             a
         });

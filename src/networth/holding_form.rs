@@ -1,7 +1,9 @@
 //! The holding dialog (add and edit) and "Remove holding?".
 //!
-//! A holding with a ticker is a number of shares, and optionally what they are worth today
-//! (from a statement). One without is a name and an amount. Under the fields the dialog says
+//! A holding is a stock or fund (a ticker and shares), a coin (picked from the bundled list,
+//! which shows its CoinGecko id, and how many), physical metal (which, and its weight in troy
+//! ounces or grams), or anything else (a name and an amount). The first three can be given a
+//! value today as well, used until prices are refreshed. Under the fields the dialog says
 //! what the account will have left unallocated, or by how much its holdings will exceed its
 //! balance: that is allowed, not refused, because the usual cause is a balance out of date.
 //! "Add another" (Command-Enter) saves and stays for the next, keeping the kind.
@@ -10,55 +12,123 @@
 //! `…/name`, `…/shares`, `…/value`, `…/after`, `…/remove`; `networth/remove-holding`.
 
 use rune::{El, Tx, col, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Field, Kit, SegmentedControl};
+use rune_kit::{Button, ButtonVariant, ControlSize, Field, Kit, SegmentedControl, Select, SelectAppearance, SelectOption, SelectState};
 
 use crate::app::App;
-use crate::model::holdings::{Holding, HoldingInput, Quantity, parse_ticker};
+use crate::model::coins::{COINS, picker_label};
+use crate::model::holdings::{Holding, HoldingInput, Kind, Metal, Quantity, WeightUnit, parse_ticker};
 use crate::model::{AccountId, HoldingId, Money};
 use crate::ui::{AmountDraft, AmountField, ConfirmDialog, FormDialog, LabeledInput, TextDraft};
 
+/// What the form is adding.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FormKind {
+    #[default]
+    Ticker,
+    Coin,
+    Metal,
+    Other,
+}
+
+impl FormKind {
+    const ALL: [FormKind; 4] = [FormKind::Ticker, FormKind::Coin, FormKind::Metal, FormKind::Other];
+}
+
 /// The form's state while the dialog is open.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct HoldingForm {
     pub account: AccountId,
     /// The holding being edited; `None` when adding.
     pub editing: Option<HoldingId>,
-    /// A stock or fund (a ticker and shares) rather than a name and an amount.
-    pub with_ticker: bool,
+    pub kind: FormKind,
     pub ticker: TextDraft,
     pub name: TextDraft,
+    /// Shares, coins, or the metal's weight.
     pub shares: TextDraft,
     pub value: AmountDraft,
+    /// The coin's CoinGecko id.
+    pub coin: String,
+    pub coin_menu: SelectState,
+    pub metal: Metal,
+    pub metal_menu: SelectState,
+    pub unit: WeightUnit,
     /// Holdings added since the dialog opened ("Add another"), oldest first.
     pub added: Vec<HoldingId>,
 }
 
+impl Default for HoldingForm {
+    fn default() -> HoldingForm {
+        HoldingForm {
+            account: AccountId::default(),
+            editing: None,
+            kind: FormKind::Ticker,
+            ticker: TextDraft::default(),
+            name: TextDraft::default(),
+            shares: TextDraft::default(),
+            value: AmountDraft::default(),
+            coin: "bitcoin".to_owned(),
+            coin_menu: SelectState::default(),
+            metal: Metal::Gold,
+            metal_menu: SelectState::default(),
+            unit: WeightUnit::TroyOunce,
+            added: Vec::new(),
+        }
+    }
+}
+
 impl HoldingForm {
     pub fn new(account: AccountId) -> HoldingForm {
-        HoldingForm { account, with_ticker: true, ..HoldingForm::default() }
+        HoldingForm { account, ..HoldingForm::default() }
+    }
+
+    /// A new holding in `account`, starting on what the account most likely holds.
+    pub fn for_account(a: &crate::model::Account) -> HoldingForm {
+        let kind = if a.category == crate::model::AccountCategory::Crypto { FormKind::Coin } else { FormKind::Ticker };
+        HoldingForm { kind, ..HoldingForm::new(a.id) }
     }
 
     pub fn edit(h: &Holding) -> HoldingForm {
         HoldingForm {
             account: h.account,
             editing: Some(h.id),
-            with_ticker: h.has_ticker(),
+            kind: match h.kind() {
+                Kind::Ticker => FormKind::Ticker,
+                Kind::Coin => FormKind::Coin,
+                Kind::Metal(_) => FormKind::Metal,
+                Kind::Other => FormKind::Other,
+            },
+            coin: if h.coin.is_empty() { "bitcoin".to_owned() } else { h.coin.clone() },
+            metal: h.metal.unwrap_or(Metal::Gold),
+            unit: h.unit,
             ticker: TextDraft::new(&h.ticker),
             name: TextDraft::new(&h.name),
             shares: TextDraft::new(&if h.quantity.is_zero() { String::new() } else { h.quantity.plain() }),
             value: AmountDraft::new((!h.value.is_zero()).then_some(h.value)),
-            added: Vec::new(),
+            ..HoldingForm::default()
         }
     }
 
     /// The field focus starts on (and returns to after "Add another").
     pub fn first_field(&self) -> &'static str {
-        if self.with_ticker { "networth/holding/ticker" } else { "networth/holding/name" }
+        match self.kind {
+            FormKind::Ticker => "networth/holding/ticker",
+            FormKind::Coin | FormKind::Metal => "networth/holding/shares",
+            FormKind::Other => "networth/holding/name",
+        }
     }
 
-    /// Ready for the next holding: the kind is kept, the rest cleared.
+    /// Ready for the next holding: the kind (and the coin, metal and unit) kept, the rest
+    /// cleared.
     fn next(&mut self) {
-        *self = HoldingForm { account: self.account, with_ticker: self.with_ticker, added: std::mem::take(&mut self.added), ..HoldingForm::default() };
+        *self = HoldingForm {
+            account: self.account,
+            kind: self.kind,
+            coin: self.coin.clone(),
+            metal: self.metal,
+            unit: self.unit,
+            added: std::mem::take(&mut self.added),
+            ..HoldingForm::default()
+        };
     }
 
     /// What the form would add to the account's holdings, as far as it can be read while
@@ -74,7 +144,7 @@ fn form(s: &mut App) -> &mut HoldingForm {
 
 impl App {
     pub fn open_add_holding(&mut self, account: AccountId, tx: &mut Tx) {
-        let f = HoldingForm::new(account);
+        let f = self.data.account(account).map_or_else(|| HoldingForm::new(account), HoldingForm::for_account);
         tx.focus_when_shown(f.first_field(), false);
         self.networth.holding = Some(f);
     }
@@ -110,44 +180,62 @@ impl App {
     fn save_holding(&mut self, stay: bool) -> Option<HoldingId> {
         let symbol = self.symbol().to_owned();
         let f = self.networth.holding.as_mut()?;
-        let input = if f.with_ticker {
-            let ticker = match parse_ticker(&f.ticker.edit.text) {
-                Ok(t) => {
-                    f.ticker.error = None;
-                    Some(t)
-                }
-                Err(e) => {
-                    f.ticker.error = Some(e);
-                    None
-                }
-            };
-            let shares = match Quantity::parse(&f.shares.edit.text) {
-                Ok(q) if q.is_zero() => {
-                    f.shares.error = Some("Enter how many shares.".to_owned());
-                    None
-                }
-                Ok(q) => {
-                    f.shares.error = None;
-                    Some(q)
-                }
-                Err(e) => {
-                    f.shares.error = Some(e);
-                    None
-                }
-            };
-            // The value is optional: a ticker without one is worth nothing until it's typed
-            // (or, once prices can be refreshed, priced).
-            let value = if f.value.edit.text.trim().is_empty() {
+        // How many: shares, coins or weight. Not for a plain name and amount.
+        let quantity = |f: &mut HoldingForm, missing: &str| match Quantity::parse(&f.shares.edit.text) {
+            Ok(q) if q.is_zero() => {
+                f.shares.error = Some(missing.to_owned());
+                None
+            }
+            Ok(q) => {
+                f.shares.error = None;
+                Some(q)
+            }
+            Err(e) => {
+                f.shares.error = Some(e);
+                None
+            }
+        };
+        // The value is optional for what a refresh can price: without one it is worth nothing
+        // until it's typed or priced.
+        let optional_value = |f: &mut HoldingForm| {
+            if f.value.edit.text.trim().is_empty() {
                 f.value.error = None;
                 Some(Money::ZERO)
             } else {
                 f.value.validate(&symbol, false)
-            };
-            HoldingInput { ticker: ticker?, quantity: shares?, value: value?, name: f.name.value().to_owned() }
-        } else {
-            let name = f.name.require("Enter a name for the holding.");
-            let value = f.value.validate(&symbol, false);
-            HoldingInput { name: name?, value: value?, ticker: String::new(), quantity: Quantity::ZERO }
+            }
+        };
+        let input = match f.kind {
+            FormKind::Ticker => {
+                let ticker = match parse_ticker(&f.ticker.edit.text) {
+                    Ok(t) => {
+                        f.ticker.error = None;
+                        Some(t)
+                    }
+                    Err(e) => {
+                        f.ticker.error = Some(e);
+                        None
+                    }
+                };
+                let shares = quantity(f, "Enter how many shares.");
+                let value = optional_value(f);
+                HoldingInput { ticker: ticker?, quantity: shares?, value: value?, name: f.name.value().to_owned(), ..Default::default() }
+            }
+            FormKind::Coin => {
+                let coins = quantity(f, "Enter how many coins.");
+                let value = optional_value(f);
+                HoldingInput { coin: f.coin.clone(), quantity: coins?, value: value?, ..Default::default() }
+            }
+            FormKind::Metal => {
+                let weight = quantity(f, "Enter its weight.");
+                let value = optional_value(f);
+                HoldingInput { metal: Some(f.metal), unit: f.unit, quantity: weight?, value: value?, name: f.name.value().to_owned(), ..Default::default() }
+            }
+            FormKind::Other => {
+                let name = f.name.require("Enter a name for the holding.");
+                let value = f.value.validate(&symbol, false);
+                HoldingInput { name: name?, value: value?, ..Default::default() }
+            }
         };
         let account = f.account;
         match f.editing {
@@ -252,12 +340,14 @@ fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &HoldingForm) {
         });
     }
     if !editing {
-        let kind = SegmentedControl::new(&["A stock or fund", "Something without a ticker"], Some(usize::from(!f.with_ticker)))
+        let at = FormKind::ALL.iter().position(|x| *x == f.kind);
+        let kind = SegmentedControl::new(&["Ticker", "Crypto", "Metal", "Other"], at)
             .label("What it is")
             .width(None)
             .on_pick(|s: &mut App, i: usize, tx: &mut Tx| {
                 let f = form(s);
-                f.with_ticker = i == 0;
+                f.kind = FormKind::ALL.get(i).copied().unwrap_or_default();
+                f.shares.error = None;
                 tx.focus_when_shown(f.first_field(), false);
             })
             .build(k)
@@ -267,27 +357,75 @@ fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &HoldingForm) {
     let name = |label: &str, placeholder: &str| {
         LabeledInput::new(&f.name, label).placeholder(placeholder).key("networth/holding/name").build(k, |s: &mut App| &mut form(s).name)
     };
-    if f.with_ticker {
-        let ticker = LabeledInput::new(&f.ticker, "Ticker")
-            .placeholder("VTI")
-            .help("As Yahoo Finance writes it: VTI, BRK-B.")
-            .key("networth/holding/ticker")
-            .build(k, |s: &mut App| &mut form(s).ticker);
-        let shares = LabeledInput::new(&f.shares, "Shares").placeholder("62").key("networth/holding/shares").build(k, |s: &mut App| &mut form(s).shares);
-        // What one share comes to, once both are typed.
-        let per = Quantity::parse(&f.shares.edit.text).ok().filter(|q| !q.is_zero()).zip(f.value.parse(sym, false).ok().filter(|v| !v.is_zero()));
+    let amount_of = |label: &str, placeholder: &str| LabeledInput::new(&f.shares, label).placeholder(placeholder).key("networth/holding/shares").build(k, |s: &mut App| &mut form(s).shares);
+    // What one share, coin or ounce comes to, once both are typed.
+    let per = Quantity::parse(&f.shares.edit.text).ok().filter(|q| !q.is_zero()).zip(f.value.parse(sym, false).ok().filter(|v| !v.is_zero()));
+    let value_today = |each: &str, unit: fn(f64) -> f64| {
         let help = match per {
-            Some((q, v)) => format!("{} a share. From your statement.", Money::from_units_f64(v.to_units_f64() / q.to_f64()).format(sym)),
-            None => "Optional. What the shares are worth today, from your statement.".to_owned(),
+            Some((q, v)) => format!("{} {each}. From your statement, until prices are refreshed.", Money::from_units_f64(v.to_units_f64() / unit(q.to_f64())).format(sym)),
+            None => "Optional. What it is worth today; a refresh replaces it with the quantity times the price.".to_owned(),
         };
-        let value = AmountField::new(&f.value, sym).label("Value today").help(help).key("networth/holding/value").build(k, |s: &mut App| &mut form(s).value);
-        d = d
-            .field(row().w_full().gap(12.0).items_start().child(col().grow(1.0).w(0.0).child(ticker)).child(col().grow(1.0).w(0.0).child(shares)))
-            .field(value)
-            .field(name("Name", "Optional: Vanguard Total Stock Market ETF"));
-    } else {
-        let value = AmountField::new(&f.value, sym).label("Amount").key("networth/holding/value").build(k, |s: &mut App| &mut form(s).value);
-        d = d.field(name("Name", "Money market fund")).field(value);
+        AmountField::new(&f.value, sym).label("Value today").help(help).key("networth/holding/value").build(k, |s: &mut App| &mut form(s).value)
+    };
+    let pair = |a: El, b: El| row().w_full().gap(12.0).items_start().child(col().grow(1.0).w(0.0).child(a)).child(col().grow(1.0).w(0.0).child(b));
+    match f.kind {
+        FormKind::Ticker => {
+            let ticker = LabeledInput::new(&f.ticker, "Ticker")
+                .placeholder("VTI")
+                .help("As Yahoo Finance writes it: VTI, BRK-B.")
+                .key("networth/holding/ticker")
+                .build(k, |s: &mut App| &mut form(s).ticker);
+            d = d.field(pair(ticker, amount_of("Shares", "62"))).field(value_today("a share", |q| q)).field(name("Name", "Optional: Vanguard Total Stock Market ETF"));
+        }
+        FormKind::Coin => {
+            // The bundled list; each line ends in the CoinGecko id, which is what is stored
+            // and what a refresh asks for.
+            let options: Vec<SelectOption> = COINS.iter().map(|(_, _, id)| SelectOption::new(*id, picker_label(id))).collect();
+            let coin = Select::options("networth/holding/coin", &options)
+                .appearance(SelectAppearance::Field)
+                .fill()
+                .label("Coin")
+                .current(Some(f.coin.as_str()))
+                .open_state(&f.coin_menu, |s: &mut App| &mut form(s).coin_menu)
+                .on_choose(|s: &mut App, id: &str, _: &mut Tx| form(s).coin = id.to_owned())
+                .build(k, layer)
+                .key("networth/holding/coin-trigger");
+            let coin = Field::new().label("Coin").control(coin).suffix(format!("Priced by CoinGecko as \u{201c}{}\u{201d}. Where it is kept (an exchange, a hardware wallet) is the account's \u{201c}Held at\u{201d}.", f.coin)).build(k);
+            d = d.field(coin).field(amount_of("How many", "0.05")).field(value_today("a coin", |q| q));
+        }
+        FormKind::Metal => {
+            let labels: Vec<&str> = Metal::ALL.iter().map(|m| m.label()).collect();
+            let metal = Select::new("networth/holding/metal", &labels)
+                .appearance(SelectAppearance::Field)
+                .fill()
+                .label("Metal")
+                .current(Some(f.metal.label()))
+                .open_state(&f.metal_menu, |s: &mut App| &mut form(s).metal_menu)
+                .on_choose(|s: &mut App, label: &str, _: &mut Tx| {
+                    if let Some(m) = Metal::ALL.into_iter().find(|m| m.label() == label) {
+                        form(s).metal = m;
+                    }
+                })
+                .build(k, layer)
+                .key("networth/holding/metal-trigger");
+            let unit = SegmentedControl::new(&["Troy ounces", "Grams"], Some(usize::from(f.unit == WeightUnit::Gram)))
+                .label("Weighed in")
+                .width(None)
+                .on_pick(|s: &mut App, i: usize, _: &mut Tx| form(s).unit = if i == 1 { WeightUnit::Gram } else { WeightUnit::TroyOunce })
+                .build(k)
+                .key("networth/holding/unit");
+            let u = f.unit;
+            let each = if u == WeightUnit::Gram { "a troy ounce (31.1 g)" } else { "a troy ounce" };
+            d = d
+                .field(pair(Field::new().label("Metal").control(metal).build(k), amount_of("Weight", "10")))
+                .field(Field::new().label("Weighed in").control(unit).build(k))
+                .field(value_today(each, if u == WeightUnit::Gram { |q| WeightUnit::Gram.troy_ounces(q) } else { |q| q }))
+                .field(text(metal_note(&[f.metal])).font(k.ty.small).color(k.c.text_muted).wrap().key("networth/holding/metal-note"));
+        }
+        FormKind::Other => {
+            let value = AmountField::new(&f.value, sym).label("Amount").key("networth/holding/value").build(k, |s: &mut App| &mut form(s).value);
+            d = d.field(name("Name", "Money market fund")).field(value);
+        }
     }
     d = d.field(after(s, k, f));
     if editing {
@@ -315,4 +453,14 @@ fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &HoldingForm) {
         }
     }
     d.on_cancel(|s: &mut App, _: &mut Tx| s.networth.holding = None).build(k, layer);
+}
+
+/// What the screen says wherever physical metal is priced.
+pub fn metal_note(metals: &[Metal]) -> String {
+    let mut symbols: Vec<&str> = metals.iter().map(|m| m.symbol()).collect();
+    symbols.dedup();
+    format!(
+        "Priced from the front-month futures price at Yahoo Finance ({}, per troy ounce): close to, but not, the spot price. Coins and small bars sell for more than their metal, a premium Money doesn't know. Type the value instead if you prefer.",
+        symbols.join(", ")
+    )
 }

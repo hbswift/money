@@ -91,7 +91,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .help(help)
         .key("networth/add/balance")
         .build(k, |s: &mut App| &mut add(s).balance);
-    let place = super::places::held_at(s, k, "networth/add", &form.place, |s: &mut App| &mut add(s).place);
+    let place = super::places::held_at(s, k, "networth/add", (&form.place, form.category == AccountCategory::Crypto), |s: &mut App| &mut add(s).place);
     let mut dialog = FormDialog::new("networth/add", "Add account")
         .open(true)
         .field(name)

@@ -18,6 +18,8 @@ pub enum AccountCategory {
     Cash,
     Investment,
     Retirement,
+    /// Coins on an exchange or in a wallet (the place says which).
+    Crypto,
     Property,
     Vehicle,
     OtherAsset,
@@ -29,10 +31,11 @@ pub enum AccountCategory {
 
 impl AccountCategory {
     /// Every category, assets first, in the order pickers list them.
-    pub const ALL: [AccountCategory; 10] = [
+    pub const ALL: [AccountCategory; 11] = [
         AccountCategory::Cash,
         AccountCategory::Investment,
         AccountCategory::Retirement,
+        AccountCategory::Crypto,
         AccountCategory::Property,
         AccountCategory::Vehicle,
         AccountCategory::OtherAsset,
@@ -57,6 +60,7 @@ impl AccountCategory {
             AccountCategory::Cash => "Cash",
             AccountCategory::Investment => "Investment",
             AccountCategory::Retirement => "Retirement",
+            AccountCategory::Crypto => "Crypto",
             AccountCategory::Property => "Property",
             AccountCategory::Vehicle => "Vehicle",
             AccountCategory::OtherAsset => "Other asset",

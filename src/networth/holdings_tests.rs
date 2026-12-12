@@ -104,14 +104,14 @@ fn holdings_are_added_by_keyboard_with_command_enter_for_a_run() {
     rt.key(KeyEvent { key: Key::Enter, mods: Mods::CMD });
     frames(&mut rt, 2);
     let form = rt.state.networth.holding.as_ref().unwrap_or_else(|| panic!("still open"));
-    assert!(form.with_ticker && form.ticker.edit.text.is_empty() && form.added.len() == 1);
+    assert!(form.kind == super::holding_form::FormKind::Ticker && form.ticker.edit.text.is_empty() && form.added.len() == 1);
     let tree = rt.accessibility_json();
     assert!(shows_text(&tree, "Added VTI · $18,212.50."));
     let ticker = node(&tree, "networth/holding/ticker").and_then(|n| node(n, "input"));
     assert!(ticker.is_some_and(|n| has_state(n, "focused")), "focus is back in Ticker");
 
     // The next: something without a ticker is a name and an amount.
-    rt.click("networth/holding/kind/segment1");
+    rt.click("networth/holding/kind/segment3");
     frames(&mut rt, 3);
     type_text(&mut rt, "Stable value fund");
     press(&mut rt, Key::Tab);
@@ -236,4 +236,112 @@ fn a_holding_is_edited_and_removed_from_its_row() {
     frames(&mut rt, 3);
     assert!(rt.state.data.holding(aapl.0).is_none());
     assert_eq!(rt.state.data.allocation(a).unallocated, unallocated + aapl.1);
+}
+
+/// Item 5: a crypto account's holdings are coins from the bundled list (the CoinGecko id is
+/// stored and shown), and physical metal is a metal and a weight, with what its price is said.
+#[test]
+fn coins_and_metal_are_added_from_the_same_dialog() {
+    use crate::model::holdings::{Kind, Metal, WeightUnit};
+    use crate::model::{AccountCategory, Data};
+    let mut d = Data::new_file();
+    let wallet = d.add_account("Cold storage", AccountCategory::Crypto);
+    d.set_place(wallet, "Ledger Nano X");
+    let safe = d.add_account("Bullion", AccountCategory::OtherAsset);
+    d.record_balance(crate::model::demo::today(), wallet, Money::from_cents(500_000));
+    d.record_balance(crate::model::demo::today(), safe, Money::from_cents(2_000_000));
+    let mut rt = runtime(App::scene(d, Route::NetWorth));
+    rt.frame(0.0);
+    assert!(shows_text(&rt.accessibility_json(), "Crypto"), "the kind is listed");
+    rt.update(move |s, _| s.open_account(wallet));
+    frames(&mut rt, 2);
+    assert!(shows_text(&rt.accessibility_json(), "Ledger Nano X · Crypto"), "its place is the wallet");
+    // In a crypto account the dialog opens on Crypto, focus on how many.
+    rt.click("networth/account/add-holding");
+    frames(&mut rt, 3);
+    let f = rt.state.networth.holding.clone().unwrap_or_else(|| panic!("the dialog"));
+    assert_eq!((f.kind, f.coin.as_str()), (super::holding_form::FormKind::Coin, "bitcoin"));
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "Priced by CoinGecko as “bitcoin”."));
+    type_text(&mut rt, "0.1");
+    press(&mut rt, Key::Tab);
+    type_text(&mut rt, "4,742.60");
+    assert!(shows_text(&rt.accessibility_json(), "$47,426.00 a coin."));
+    // Another coin for the next one: Command-Enter keeps the kind.
+    rt.key(KeyEvent { key: Key::Enter, mods: Mods::CMD });
+    frames(&mut rt, 2);
+    rt.update(|s, _| {
+        if let Some(f) = &mut s.networth.holding {
+            f.coin = "ethereum".into();
+        }
+    });
+    type_text(&mut rt, "1.5");
+    press(&mut rt, Key::Enter);
+    frames(&mut rt, 3);
+    let held: Vec<(Kind, String, String, String)> = rt.state.data.holdings_of(wallet).map(|h| (h.kind(), h.coin.clone(), h.label().to_owned(), h.quantity.plain())).collect();
+    assert_eq!(held, [(Kind::Coin, "bitcoin".to_owned(), "BTC".to_owned(), "0.1".to_owned()), (Kind::Coin, "ethereum".to_owned(), "ETH".to_owned(), "1.5".to_owned())]);
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "Bitcoin · CoinGecko id bitcoin") && shows_text(&tree, "No value yet"), "the id is shown; ETH has no value until one is typed or fetched");
+    assert_eq!(rt.state.data.price_asks().len(), 2);
+
+    // Metal: which, its weight, and the unit; the dialog and the page say what the price is.
+    rt.update(move |s, tx| {
+        s.open_account(safe);
+        s.open_add_holding(safe, tx);
+    });
+    frames(&mut rt, 3);
+    rt.click("networth/holding/kind/segment2");
+    frames(&mut rt, 3);
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "close to, but not, the spot price") && shows_text(&tree, "Coins and small bars sell for more than their metal"));
+    rt.update(|s, _| {
+        if let Some(f) = &mut s.networth.holding {
+            f.metal = Metal::Silver;
+        }
+    });
+    rt.click("networth/holding/unit/segment1");
+    frames(&mut rt, 2);
+    rt.update(|_, tx| tx.focus("networth/holding/shares", false));
+    frames(&mut rt, 1);
+    type_text(&mut rt, "311.034768");
+    // Tab passes the unit switch on the way to the value.
+    press(&mut rt, Key::Tab);
+    press(&mut rt, Key::Tab);
+    type_text(&mut rt, "450");
+    assert!(shows_text(&rt.accessibility_json(), "$45.00 a troy ounce (31.1 g)."), "ten troy ounces' worth");
+    press(&mut rt, Key::Enter);
+    frames(&mut rt, 3);
+    let h = rt.state.data.holdings_of(safe).next().cloned().unwrap_or_else(|| panic!("the silver"));
+    assert_eq!((h.kind(), h.unit, h.label(), h.quantity_words().as_str()), (Kind::Metal(Metal::Silver), WeightUnit::Gram, "Silver", "311.034768 g"));
+    assert_eq!(h.ask(), Some(crate::model::prices::Ask::Ticker("SI=F".into())), "priced from the futures symbol");
+    assert!((h.priced_quantity() - 10.0).abs() < 1e-9);
+    let tree = rt.accessibility_json();
+    assert!(node(&tree, "networth/holdings/metal-note").is_some() && shows_text(&tree, "priced from SI=F futures"));
+    // A weight is needed.
+    rt.update(move |s, tx| {
+        s.open_add_holding(safe, tx);
+        if let Some(f) = &mut s.networth.holding {
+            f.kind = super::holding_form::FormKind::Metal;
+        }
+        s.submit_holding();
+    });
+    frames(&mut rt, 2);
+    assert!(shows_text(&rt.accessibility_json(), "Enter how many."));
+}
+
+#[test]
+fn old_books_read_without_the_new_kinds_and_new_ones_round_trip() {
+    use crate::model::holdings::{Holding, Kind, Metal};
+    use crate::model::{Account, AccountCategory, AccountKind};
+    let old: Holding = serde_json::from_str(r#"{"id":9,"account":2,"ticker":"VTI","quantity":"3","value":90000}"#).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!((old.kind(), old.coin.as_str(), old.metal), (Kind::Ticker, "", None));
+    assert!(!serde_json::to_string(&old).unwrap_or_default().contains("coin"), "nothing new is written for it");
+    let d = demo_more::hoard();
+    let back: crate::model::Data = serde_json::from_str(&serde_json::to_string(&d).unwrap_or_default()).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(back.holdings, d.holdings);
+    let crypto: Account = serde_json::from_str(r#"{"id":1,"name":"Coinbase","category":"crypto"}"#).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!((crypto.category, crypto.kind()), (AccountCategory::Crypto, AccountKind::Asset));
+    assert_eq!(Metal::ALL.map(Metal::symbol), ["GC=F", "SI=F", "PL=F", "PA=F"]);
+    assert!(crate::model::coins::COINS.iter().all(|(s, n, id)| !s.is_empty() && !n.is_empty() && id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')));
+    assert_eq!(crate::model::coins::picker_label("bitcoin"), "Bitcoin · BTC · bitcoin");
 }

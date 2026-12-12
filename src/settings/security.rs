@@ -56,8 +56,9 @@ pub fn password(s: &App, k: &Kit) -> El {
 pub fn prices(s: &App, k: &Kit) -> El {
     let on = s.data.settings.price_consent;
     let said = format!(
-        "Money goes to the internet only when you press Refresh prices on Net worth. It sends the ticker symbols of this book's holdings to Yahoo Finance ({}) and nothing else: no amounts, no share counts, no names.",
-        crate::prices::source::YAHOO_HOST
+        "Money goes to the internet only when you press Refresh prices on Net worth. It sends the ticker symbols of this book's holdings (and metals' futures symbols) to Yahoo Finance ({}), and its coins' ids with the book's currency code to CoinGecko ({}). Nothing else: no amounts, no quantities, no names.",
+        crate::prices::source::YAHOO_HOSTS.join(" or "),
+        crate::prices::source::COINGECKO_HOST
     );
     let allow = Checkbox::new(on)
         .label("Allow Refresh prices for this book")
@@ -67,7 +68,7 @@ pub fn prices(s: &App, k: &Kit) -> El {
         })
         .build(k)
         .key("settings/price-consent");
-    col().gap(8.0).child(text(said).font(k.ty.small).color(k.c.text_muted).wrap()).child(allow)
+    col().gap(8.0).child(text(said).font(k.ty.ui).color(k.c.text_muted).wrap()).child(allow)
 }
 
 /// "This Mac": how long a book stays unlocked. Kept with this Mac's preferences, not in any

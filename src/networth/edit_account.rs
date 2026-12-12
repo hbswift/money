@@ -56,7 +56,7 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .build(k, layer)
             .key("networth/edit/category-trigger");
         let category = Field::new().label("Category").control(category).build(k);
-        let place = super::places::held_at(s, k, "networth/edit", &f.place, |s: &mut App| &mut form(s).place);
+        let place = super::places::held_at(s, k, "networth/edit", (&f.place, f.category == AccountCategory::Crypto), |s: &mut App| &mut form(s).place);
         let has_history = s.data.account_has_history(f.id);
         let (message, button) = if account.archived {
             (

@@ -6,6 +6,7 @@
 
 pub mod accounts;
 pub mod book;
+pub mod coins;
 mod date;
 pub mod demo;
 pub mod demo_more;

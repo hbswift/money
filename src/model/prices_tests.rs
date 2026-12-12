@@ -30,7 +30,7 @@ fn book() -> Book {
     let last = demo::today().add_months(-1);
     let bal = |account, cents| Balance { account, amount: usd(cents), by: By::Typed };
     d.upsert_snapshot(last, "", vec![bal(brokerage, 1_000_000), bal(ira, 500_000), bal(checking, 250_000)]);
-    let hold = |ticker: &str, shares: &str, cents: i64| HoldingInput { name: String::new(), ticker: ticker.into(), quantity: Quantity::parse(shares).unwrap_or_default(), value: usd(cents) };
+    let hold = |ticker: &str, shares: &str, cents: i64| HoldingInput { name: String::new(), ticker: ticker.into(), quantity: Quantity::parse(shares).unwrap_or_default(), value: usd(cents), ..Default::default() };
     d.add_holding(brokerage, hold("VTI", "10", 290_000));
     d.add_holding(brokerage, hold("BND", "20", 146_000));
     d.add_holding(ira, hold("VOD.L", "100", 80_000));
@@ -40,7 +40,7 @@ fn book() -> Book {
 #[test]
 fn only_the_symbols_are_asked_for_each_once() {
     let mut b = book();
-    let again = HoldingInput { name: String::new(), ticker: "VTI".into(), quantity: Quantity::parse("1").unwrap_or_default(), value: usd(29_000) };
+    let again = HoldingInput { name: String::new(), ticker: "VTI".into(), quantity: Quantity::parse("1").unwrap_or_default(), value: usd(29_000), ..Default::default() };
     b.d.add_holding(b.ira, again);
     assert_eq!(b.d.price_asks(), [ticker("BND"), ticker("VOD.L"), ticker("VTI")]);
     assert_eq!(b.d.currency_code(), "USD", "guessed from the $ until the book says otherwise");
@@ -88,7 +88,7 @@ fn a_balance_typed_that_day_stands() {
         Balance { account: b.ira, amount: usd(500_000), by: By::Kept },
         Balance { account: b.checking, amount: usd(250_000), by: By::Kept },
     ]);
-    let ira_hold = HoldingInput { name: String::new(), ticker: "VXUS".into(), quantity: Quantity::parse("10").unwrap_or_default(), value: usd(68_000) };
+    let ira_hold = HoldingInput { name: String::new(), ticker: "VXUS".into(), quantity: Quantity::parse("10").unwrap_or_default(), value: usd(68_000), ..Default::default() };
     b.d.add_holding(b.ira, ira_hold);
     let answers = vec![(ticker("VTI"), quote(300.0, "USD")), (ticker("BND"), quote(72.5, "USD")), (ticker("VXUS"), quote(70.0, "USD"))];
     let (report, _) = b.d.apply_prices(today, &answers);

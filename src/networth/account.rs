@@ -48,7 +48,7 @@ pub fn view(s: &App, cx: &mut rune::Cx<App>, k: &Kit, a: &Account) -> Screen {
         .build(k)
         .key("networth/account/edit");
     let mut bar = TopBar::new(a.name.clone()).subtitle(words.join(" \u{b7} ")).scope(back);
-    if let Some(refresh) = crate::prices::button(s, k).filter(|_| s.data.holdings_of(id).any(|h| h.has_ticker())) {
+    if let Some(refresh) = crate::prices::button(s, k).filter(|_| s.data.holdings_of(id).any(|h| h.is_priced())) {
         bar = bar.action(refresh);
     }
     let mut bar = bar.action(edit);

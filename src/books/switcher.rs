@@ -147,7 +147,18 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, bar: bool) -> El {
                 .px(10.0)
                 .py(6.0)
                 .gap(12.0)
-                .child(text(words).font(k.ty.ui).color(k.c.text_muted).grow(1.0))
+                .child({
+                    // "2 open books together", and under it what the total leaves out.
+                    let (main, note) = match words.split_once(" \u{b7} ") {
+                        Some((main, note)) => (main.to_owned(), Some(note.to_owned())),
+                        None => (words.clone(), None),
+                    };
+                    let mut c = rune::col().grow(1.0).shrink().min_w(0.0).child(text(main).font(k.ty.ui).color(k.c.text_muted));
+                    if let Some(n) = note {
+                        c = c.child(text(n).font(k.ty.small).color(k.c.text_muted));
+                    }
+                    c
+                })
                 .child(text(total.format_whole(&symbol)).font(theme::tabular(k.ty.ui)).color(k.c.text_muted)),
         );
     }

@@ -152,6 +152,7 @@ pub fn share_label(c: AccountCategory) -> &'static str {
         AccountCategory::Cash => "Cash",
         AccountCategory::Investment => "Investments",
         AccountCategory::Retirement => "Retirement",
+        AccountCategory::Crypto => "Crypto",
         AccountCategory::Property => "Property",
         AccountCategory::Vehicle => "Vehicle",
         AccountCategory::OtherAsset => "Other",
