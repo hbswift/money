@@ -211,7 +211,6 @@ impl App {
         self.send_save();
         let mut changed = crate::books::chooser::poll(self);
         let replies = self.store.as_ref().map(Store::take_replies).unwrap_or_default();
-        let notice_before = self.notice.clone();
         for reply in replies {
             changed = true;
             self.handle_reply(reply);
@@ -219,25 +218,34 @@ impl App {
         // A switch may have left the new book's edits (none) or a reply's edits to hand over.
         self.send_save();
         let error = self.store.as_ref().and_then(Store::error);
-        if error == self.save_error {
-            return changed;
+        let previous = std::mem::replace(&mut self.save_error, error.clone());
+        let news = error != previous;
+        if news && let (Some(old), Some(n)) = (&previous, &self.notice) {
+            // The failure the notice told of is over or has changed: take it out, or put the
+            // new one in its place.
+            self.notice = match &error {
+                Some(new) if n.contains(old.as_str()) => Some(n.replace(old.as_str(), new)),
+                None if n.contains(old.as_str()) || n.starts_with("Couldn't save") => None,
+                _ => self.notice.take(),
+            };
         }
-        self.save_error = error.clone();
-        // What a reply in this same poll just put in the notice, if anything.
-        let said = self.notice.clone().filter(|n| Some(n) != notice_before.as_ref());
-        match error {
-            // A reply that tells of this very failure in full (a switch or a delete refused
-            // because of it) says more than the bare error: keep its words.
-            Some(e) if said.as_deref().is_some_and(|n| n.contains(&e)) => {}
-            // A reply about something else: the failed save must still be reported, first.
-            Some(e) => self.notice = Some(match said {
-                Some(other) => format!("{e}. {other}"),
-                None => e,
-            }),
-            None if self.notice.as_deref().is_some_and(|n| n.starts_with("Couldn't save")) => self.notice = None,
-            None => {}
+        // While a save is failing, whatever the notice says, it says that too, and first:
+        // another message arriving (in this poll, a later one, or from a handler) never hides
+        // it. A reply that already tells of the failure in full (a switch or a delete refused
+        // because of it) is left in its own words. Dismissing the notice still works.
+        let mut restated = false;
+        if let Some(e) = &error {
+            match &self.notice {
+                Some(n) if n.contains(e.as_str()) => {}
+                Some(n) => {
+                    self.notice = Some(format!("{e}. {n}"));
+                    restated = true;
+                }
+                None if news => self.notice = Some(e.clone()),
+                None => {}
+            }
         }
-        true
+        changed || news || restated
     }
 
     /// `App::on_quit`: writes everything now, waiting a few seconds at most, and remembers the

@@ -453,3 +453,42 @@ fn a_failed_save_is_reported_even_when_another_failure_arrives_with_it() {
     assert!(notice.contains("Nora") && notice.contains("Nothing was deleted"), "and the delete that failed is still told: {notice}");
     assert!(book_path(&dir.0, "Nora").exists());
 }
+
+#[test]
+fn a_standing_save_failure_isnt_hidden_by_a_later_notice_and_can_be_dismissed() {
+    let (dir, mut rt) = family("flow-standing", "Home");
+    let blocker = std::path::PathBuf::from(format!("{}.tmp", book_path(&dir.0, "Home").display()));
+    std::fs::create_dir(&blocker).unwrap_or_else(|e| panic!("{e}"));
+    std::fs::write(dir.0.join("Trash"), b"x").ok();
+    // The save fails and is reported on its own, in one poll…
+    rt.update(|s, _| {
+        s.edit(|d| d.settings.currency_symbol = "€".into());
+        s.flush();
+    });
+    settle(&mut rt);
+    let first = rt.state.notice.clone().unwrap_or_default();
+    assert!(first.starts_with("Couldn't save"), "{first}");
+    // …and a delete of another book fails later, in another.
+    rt.update(|s, _| {
+        s.open_delete_book("Nora");
+        s.confirm_delete_book();
+    });
+    settle(&mut rt);
+    let notice = rt.state.notice.clone().unwrap_or_default();
+    assert!(notice.starts_with(&first), "the unsaved edit is still told, first: {notice}");
+    assert!(notice.contains("Nora") && notice.contains("Nothing was deleted"), "{notice}");
+    // The notice can still be dismissed, and doesn't come back by itself.
+    rt.update(|s, tx| s.dismiss_notice(tx));
+    frames(&mut rt, 3);
+    assert!(rt.state.notice.is_none());
+    // A handler's message while the failure stands carries it too.
+    rt.update(|s, _| s.notice = Some("Something else happened.".into()));
+    frames(&mut rt, 2);
+    assert!(rt.state.notice.as_deref().is_some_and(|n| n.starts_with(&first) && n.ends_with("Something else happened.")));
+    // Once the save goes through, the notice about it goes.
+    std::fs::remove_dir(&blocker).ok();
+    rt.update(|s, _| s.flush());
+    settle(&mut rt);
+    assert!(rt.state.notice.is_none(), "{:?}", rt.state.notice);
+    assert_eq!(saved(&dir.0, "Home").symbol(), "€");
+}
