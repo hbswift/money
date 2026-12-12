@@ -1216,7 +1216,9 @@ answered and whether or not turning it on worked, and never again**; Settings ha
 Touch ID", or the switch) asks for a fingerprint first, and says once, above every screen,
 why if it stays off. With it on, a fingerprint opens the book in place of the password,
 when the time is up and after "Lock now" (File menu, the switcher, Settings), which locks
-at once and leaves Touch ID as it is. It stays on through a change of password and goes
+at once and leaves Touch ID as it is. **Opening the app on a locked book that a fingerprint
+opens asks for the fingerprint at once, without a press** (the owner's call, December 2026);
+a book locked while the app is open waits for its button. It stays on through a change of password and goes
 with the password or the book. A book whose latest changes couldn't be saved, or whose file has been moved away,
 isn't locked: it stays open and says why. A wrong password is said under the
 field; a damaged file gets the corrupt-file rule. Changing the password warns that older
@@ -1437,6 +1439,12 @@ purpose):
   there is no offer, and Settings says "Touch ID isn't available on this Mac." The wait for
   a fingerprint is on the store's thread with every save queued behind it, so quitting takes
   the sheet down (`touch_id::stop_waiting`, from `App::flush`) and the saves are written.
+  **The fingerprint asked for at launch** is the lock screen's own button pressed for the
+  owner (`Locked::at_launch`, set in `App::start_with`, used once when the store says a
+  fingerprint opens the book: `handle_reply`): no fingerprint given leaves the lock screen
+  with its note and the password field, and nothing asks again by itself. Only the screen
+  the app started on: not "Lock now", not the time running out, not switching to a locked
+  book.
   **A Keychain that won't delete is said, not just logged:** Touch ID that couldn't be
   turned off stays shown as on with a notice, and "Lock now" whose unlock-window key the
   Keychain kept locks the book here and says it may open without its password at the next

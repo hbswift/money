@@ -58,15 +58,19 @@ fn touch_id_is_offered_once_and_then_a_fingerprint_opens_the_book() {
     assert_eq!(rt.state.security().map(|s| s.touch_id), Some(true));
     assert!(rt.state.books.touch_id_offer.is_none() && rt.state.books.touch_id_asked.len() == 1 && rt.state.notice.is_none());
     assert!(!rt.state.books_busy());
-    // The time is up again: a fingerprint is asked for instead of the password.
+    // The time is up again: opening the app asks for a fingerprint instead of the password,
+    // without a press. None given (the sheet was cancelled): the lock screen, which says so.
+    vault.script_fingerprints(&[false]);
     let mut rt = relaunch(rt, &dir, &vault, t0 + 30 * HOUR);
-    assert!(rt.state.is_locked());
+    assert!(rt.state.is_locked(), "no fingerprint, no book");
     assert!(node(&rt.accessibility_json(), "books/lock/touch-id").is_some());
+    assert!(shows_text(&rt.accessibility_json(), "No fingerprint was given. Use the password instead."));
+    assert!(!rt.state.books_busy());
+    // The button asks again.
     vault.script_fingerprints(&[false, true]);
     rt.click("books/lock/touch-id");
     settle(&mut rt);
-    assert!(rt.state.is_locked(), "no fingerprint, no book");
-    assert!(shows_text(&rt.accessibility_json(), "No fingerprint was given. Use the password instead."));
+    assert!(rt.state.is_locked());
     rt.click("books/lock/touch-id");
     settle(&mut rt);
     assert!(!rt.state.is_locked());
@@ -74,11 +78,13 @@ fn touch_id_is_offered_once_and_then_a_fingerprint_opens_the_book() {
     assert!(rt.state.books.touch_id_offer.is_none(), "not offered twice");
     // Turning it on sticks: after Lock now a fingerprint still opens the book, and the
     // password does too, with no offer.
+    // A book locked while the app is open waits for a press: the fingerprint that would be
+    // given isn't asked for.
+    vault.script_fingerprints(&[true]);
     rt.update(|s, _| s.lock_now());
     settle(&mut rt);
-    assert!(rt.state.is_locked());
+    assert!(rt.state.is_locked(), "Lock now doesn't ask for a fingerprint the moment it has locked");
     assert!(node(&rt.accessibility_json(), "books/lock/touch-id").is_some(), "Lock now leaves Touch ID on");
-    vault.script_fingerprints(&[true]);
     rt.click("books/lock/touch-id");
     settle(&mut rt);
     assert!(!rt.state.is_locked() && rt.state.security().map(|s| s.touch_id) == Some(true));
@@ -87,6 +93,47 @@ fn touch_id_is_offered_once_and_then_a_fingerprint_opens_the_book() {
     unlock(&mut rt, "hunter2");
     assert!(!rt.state.is_locked() && rt.state.books.touch_id_offer.is_none());
     assert_eq!(rt.state.security().map(|s| s.touch_id), Some(true), "still on after the password opened it");
+}
+
+/// How many times a fingerprint has been asked for to unlock a book, by the log.
+fn asked_to_unlock(rt: &Runtime<App>) -> usize {
+    rt.state.log.recent_text().matches("[touch-id] asked to unlock").count()
+}
+
+#[test]
+fn opening_the_app_on_a_locked_book_asks_for_the_fingerprint_itself() {
+    let vault = Vault::scripted(true);
+    let dir = with_private(&vault);
+    let t0 = vault.now();
+    vault.set_now(t0 + 13 * HOUR);
+    // Touch ID is off: the app starts on the lock screen and asks for nothing.
+    let mut rt = launch(&dir, Some("Private"), &vault);
+    assert!(rt.state.is_locked() && asked_to_unlock(&rt) == 0);
+    unlock(&mut rt, "hunter2");
+    vault.script_fingerprints(&[true]);
+    rt.click("books/touch-id-offer/confirm");
+    settle(&mut rt);
+    assert_eq!(rt.state.security().map(|s| s.touch_id), Some(true));
+    // Locked, quit, opened again: the fingerprint is asked for without a press, and opens
+    // the book.
+    rt.update(|s, _| s.lock_now());
+    settle(&mut rt);
+    assert!(rt.state.is_locked() && asked_to_unlock(&rt) == 0, "not on locking");
+    vault.script_fingerprints(&[true]);
+    let mut rt = relaunch(rt, &dir, &vault, t0 + 14 * HOUR);
+    assert!(!rt.state.is_locked() && !rt.state.books_busy());
+    assert_eq!(rt.state.data.accounts.len(), 1);
+    assert_eq!(asked_to_unlock(&rt), 1, "{}", rt.state.log.recent_text());
+    // Only the screen the app started on: the time running out with the app open locks the
+    // book and waits.
+    vault.script_fingerprints(&[true]);
+    rt.update(|s, _| s.lock_now());
+    settle(&mut rt);
+    assert!(rt.state.is_locked() && asked_to_unlock(&rt) == 1);
+    // And still within its unlock window it opens as before, with no fingerprint at all.
+    unlock(&mut rt, "hunter2");
+    let rt = relaunch(rt, &dir, &vault, t0 + 15 * HOUR);
+    assert!(!rt.state.is_locked() && asked_to_unlock(&rt) == 1, "{}", rt.state.log.recent_text());
 }
 
 #[test]

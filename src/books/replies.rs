@@ -15,7 +15,15 @@ impl App {
                 // A Rename dialog left open goes too: renaming under the lock screen would
                 // leave it asking for the book by its old name.
                 self.books.rename = None;
+                // The lock screen the app started on asks for the fingerprint itself, once:
+                // a book locked while the app is open (Lock now, its time up) waits for a
+                // press, or it would ask the moment it was locked.
+                let at_launch = self.books.locked.as_ref().is_some_and(|l| l.at_launch && l.name == name);
                 self.show_locked(name, color, icon, touch_id);
+                if at_launch && touch_id {
+                    self.log.line("touch-id", "the app started on a locked book a fingerprint opens: asking for one");
+                    self.unlock_with_touch_id();
+                }
             }
             // The book stays open, with why.
             Reply::LockRefused { why, writes, .. } => self.lock_was_refused(why, writes),

@@ -168,6 +168,11 @@ impl App {
             (None, Some((name, color, icon))) => {
                 // Its lock screen; the store says in a moment whether a fingerprint opens it.
                 app.show_locked(name.clone(), color, icon, false);
+                // Opening the app is asking for the book: where a fingerprint opens it, the
+                // sheet comes up by itself (`handle_reply`), as it never does after a lock.
+                if let Some(l) = &mut app.books.locked {
+                    l.at_launch = true;
+                }
                 if let Some(store) = &app.store {
                     store.run(crate::store::Job::Open { name });
                 }

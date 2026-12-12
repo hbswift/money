@@ -39,6 +39,9 @@ pub struct Locked {
     pub touch_id: bool,
     /// Why the last try with Touch ID didn't open it.
     pub touch_id_note: Option<String>,
+    /// The lock screen the app started on, before the store has said whether a fingerprint
+    /// opens the book: if one does, it is asked for without a press, once.
+    pub at_launch: bool,
 }
 
 /// What the password dialog is doing.
@@ -122,7 +125,7 @@ impl App {
         // The password field has the focus as the lock screen appears: type and press Return.
         let mut password = PasswordDraft::default();
         password.edit.focused = true;
-        self.books.locked = Some(Locked { name, color, icon, touch_id, touch_id_note: keep.and_then(|l| l.touch_id_note), password });
+        self.books.locked = Some(Locked { name, color, icon, touch_id, touch_id_note: keep.and_then(|l| l.touch_id_note), password, at_launch: false });
     }
 
     /// Tries the typed password.

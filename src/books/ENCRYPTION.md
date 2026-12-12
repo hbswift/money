@@ -140,7 +140,9 @@ control object, not synchronizable). Two items per book, named by the book's sal
   knows to show "Unlock with Touch ID": the item is the app's to read at any time, see
   below), asks for a fingerprint (LocalAuthentication, biometrics only, called from the
   app's own process: `touch_id.rs`), and reads the item again and uses the key only once the
-  fingerprint is given. The offer is made once per book per Mac, whatever is answered, and
+  fingerprint is given. It asks when "Unlock with Touch ID" is pressed, and once by itself
+  when the app starts on a locked book a fingerprint opens (never the moment a book is
+  locked). The offer is made once per book per Mac, whatever is answered, and
   never again (remembered in this Mac's preferences by salt, and carried to the new salt
   when the password changes).
 
