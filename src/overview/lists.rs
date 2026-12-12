@@ -38,7 +38,15 @@ fn head(k: &Kit, title: String, link: &str, key: &str, route: Route) -> El {
         .focusable(true)
         .press_on_return()
         .cursor(rune::Cursor::Pointer)
-        .on_press(move |s: &mut App, _: &mut Tx| s.navigate(route))
+        .on_press(move |s: &mut App, _: &mut Tx| {
+            // "All accounts" and "All bills" mean those lists, whichever tab was left showing.
+            match route {
+                Route::NetWorth => s.networth.tab = crate::networth::Tab::Accounts,
+                Route::Expenses => s.expenses.grid_tab = false,
+                _ => {}
+            }
+            s.navigate(route);
+        })
         .child(text(link.to_owned()).font(k.ty.ui).color(k.c.text_muted).a11y_hidden())
         .child(icon(&icons::CHEVRON_RIGHT, 12.0).color(k.c.text_muted));
     row()

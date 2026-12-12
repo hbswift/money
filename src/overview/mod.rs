@@ -53,7 +53,8 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, _layer: &mut Vec<El>) -> Screen 
     }
     blocks.push(net_worth::block(s, k));
     let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
-    blocks.push(tiles::row_of_tiles(s, k, cx.window_size().0 - sidebar < 820.0));
+    let page_w = crate::ui::page_width(cx.window_size().0, sidebar);
+    blocks.push(tiles::row_of_tiles(s, k, cx.window_size().0 - sidebar < 820.0, page_w));
     blocks.extend(lists::view(s, k));
     bar.over(page(k, "overview", blocks))
 }

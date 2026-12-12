@@ -21,8 +21,10 @@ const FIGURE_W: f32 = 46.0;
 
 /// Whether `columns` milestone years fit in a card `width` wide without their figures
 /// touching. When they don't (long horizons have up to six), the card takes the full width.
-pub fn fits(columns: usize, width: f32) -> bool {
-    width >= NAME_W + 2.0 * PAD + columns as f32 * (FIGURE_W + GAP)
+pub fn fits(columns: usize, width: f32, symbol: &str) -> bool {
+    // `FIGURE_W` is for a one-character symbol; each further character adds about its width.
+    let figure = FIGURE_W + 8.0 * symbol.chars().count().saturating_sub(1) as f32;
+    width >= NAME_W + 2.0 * PAD + columns as f32 * (figure + GAP)
 }
 
 pub fn build(s: &App, k: &Kit, projections: &[Projection]) -> El {

@@ -189,6 +189,9 @@ impl App {
 
     /// The first-launch screen's "Create book".
     pub fn create_first_book(&mut self) {
+        if self.books_busy() {
+            return;
+        }
         let names = self.taken_names();
         let first = &mut self.books.first;
         let name = match check_name(first.name.value(), &names, None) {
@@ -288,8 +291,9 @@ impl App {
             // The chooser can stay up while the window is used: only export the book it was
             // opened for (not one opened, renamed or made under that name since), and not in
             // the middle of another book operation.
-            if s.books.epoch != epoch {
-                s.books.exported = Some(Err(format!("\u{201c}{book}\u{201d} is no longer the open book, so no copy was made. Open it and export again.")));
+            if s.books.epoch != epoch || s.book.is_none() {
+                s.books.exported =
+                    Some(Err(format!("The open book changed while the Save dialog for \u{201c}{book}\u{201d} was up, so no copy was made. Export again from the book you want.")));
                 return;
             }
             if s.books_busy() {
@@ -386,8 +390,10 @@ impl App {
                             self.books.note = None;
                         }
                         if self.book.as_deref() == Some(&name) {
-                            // Its file is in the Trash: nothing more of it is saved.
+                            // Its file is in the Trash: nothing more of it is saved, and a
+                            // chooser still waiting to export it has nothing to export.
                             self.mark_clean();
+                            self.books.epoch += 1;
                             self.book = None;
                             self.data = Data::new_file();
                             self.open_next(&name);

@@ -185,7 +185,9 @@ impl App {
     /// After a failed save the file is behind the app: marks the book unsaved again, so the
     /// next hand-over retries (before switching books, say).
     pub(crate) fn resave_after_failure(&mut self) {
-        if self.save_error.is_some() && self.book.is_some() {
+        // The store's own word, not the copy `poll` last took: a failure may be newer than it.
+        let failed = self.save_error.is_some() || self.store.as_ref().is_some_and(|s| s.error().is_some());
+        if failed && self.book.is_some() {
             self.dirty = true;
         }
     }
@@ -209,10 +211,14 @@ impl App {
         self.send_save();
         let mut changed = crate::books::chooser::poll(self);
         let replies = self.store.as_ref().map(Store::take_replies).unwrap_or_default();
+        let notice_before = self.notice.clone();
         for reply in replies {
             changed = true;
             self.handle_reply(reply);
         }
+        // A reply that explains a failed save in full (a switch or a delete refused because of
+        // it) says more than the bare error: keep its words.
+        let explained = self.notice != notice_before && self.notice.is_some();
         // A switch may have left the new book's edits (none) or a reply's edits to hand over.
         self.send_save();
         let error = self.store.as_ref().and_then(Store::error);
@@ -221,6 +227,7 @@ impl App {
         }
         self.save_error = error.clone();
         match error {
+            Some(_) if explained => {}
             Some(e) => self.notice = Some(e),
             None if self.notice.as_deref().is_some_and(|n| n.starts_with("Couldn't save")) => self.notice = None,
             None => {}

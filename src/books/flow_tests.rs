@@ -326,7 +326,7 @@ fn an_export_never_writes_another_book_under_the_first_ones_name() {
     rt.resolve_file_dialog(Some(dest.clone())).unwrap_or_else(|e| panic!("{e}"));
     settle(&mut rt);
     assert!(!dest.exists(), "Nora wasn't written out as Home");
-    assert!(matches!(&rt.state.books.exported, Some(Err(e)) if e.contains("no longer the open book")), "{:?}", rt.state.books.exported);
+    assert!(matches!(&rt.state.books.exported, Some(Err(e)) if e.contains("open book changed")), "{:?}", rt.state.books.exported);
     // From the book it's started in, it works.
     rt.update(|s, tx| s.export_copy(tx));
     frames(&mut rt, 2);
@@ -347,7 +347,11 @@ fn a_failed_save_stops_a_switch_and_the_edit_survives() {
     settle(&mut rt);
     assert_eq!(rt.state.book.as_deref(), Some("Home"), "still in Home");
     assert_eq!(rt.state.symbol(), "€", "with the edit");
-    assert!(rt.state.notice.as_deref().is_some_and(|n| n.starts_with("Couldn't save")), "{:?}", rt.state.notice);
+    assert!(
+        rt.state.notice.as_deref().is_some_and(|n| n.starts_with("Couldn't save") && n.contains("stayed in this book")),
+        "the notice says what happened, not just that a save failed: {:?}",
+        rt.state.notice
+    );
     // The cause fixed, switching again saves Home (without another edit) and opens Nora.
     std::fs::remove_dir(&blocker).ok();
     rt.update(|s, _| s.switch_book("Nora"));
@@ -406,4 +410,28 @@ fn quitting_retries_a_save_that_failed_earlier() {
     std::fs::remove_dir(&blocker).ok();
     rt.update(|s, _| s.flush());
     assert_eq!(saved(&dir.0, "Home").symbol(), "€", "the edit was written on the way out");
+}
+
+#[test]
+fn an_export_left_waiting_never_writes_an_empty_book_after_the_last_one_is_deleted() {
+    let dir = TempDir::new("flow-export-last");
+    folder::create(&dir.0, "Home", &demo::data()).unwrap_or_else(|e| panic!("{e}"));
+    let mut rt = runtime(start(&dir.0, Some("Home")));
+    rt.frame(0.0);
+    // A backup already sits where the copy would go.
+    let backup = dir.0.join("backup.json");
+    folder::export(&backup, &demo::data()).unwrap_or_else(|e| panic!("{e}"));
+    rt.update(|s, tx| s.export_copy(tx));
+    frames(&mut rt, 2);
+    assert!(rt.file_dialog().is_some());
+    // With the chooser still up, the only book is deleted.
+    rt.update(|s, _| s.open_delete_book("Home"));
+    frames(&mut rt, 2);
+    rt.click("books/delete/confirm");
+    settle(&mut rt);
+    assert!(rt.state.book.is_none());
+    rt.resolve_file_dialog(Some(backup.clone())).unwrap_or_else(|e| panic!("{e}"));
+    settle(&mut rt);
+    assert_eq!(folder::read(&backup).ok(), Some(demo::data()), "the backup wasn't replaced by an empty book");
+    assert!(matches!(&rt.state.books.exported, Some(Err(_))), "{:?}", rt.state.books.exported);
 }

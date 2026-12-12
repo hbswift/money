@@ -295,3 +295,27 @@ fn a_book_whose_latest_changes_arent_saved_doesnt_go_to_the_trash() {
     let trashed = std::fs::read(dir.0.join("Trash").join("Home.json")).ok().and_then(|b| folder::parse(&b).ok());
     assert_eq!(trashed, Some(edited), "what went to the Trash is the book as it was on screen");
 }
+
+#[test]
+fn a_late_save_that_fails_for_a_book_already_left_doesnt_hold_the_next_one() {
+    // An edit made while a switch was under way is saved after the other book has opened. If
+    // that one save fails, the app has nothing more of the old book to retry with, so it must
+    // not go on refusing every switch (it used to, until relaunch).
+    let dir = TempDir::new("stay-late");
+    for name in ["Home", "Nora", "Theo"] {
+        folder::create(&dir.0, name, &Data::new_file()).unwrap_or_else(|e| panic!("{e}"));
+    }
+    let store = Store::with_timing(dir.0.clone(), trash_of(&dir.0), Duration::from_secs(60), Duration::from_secs(60));
+    assert!(matches!(ask(&store, Job::Open { name: "Nora".into() }).first(), Some(Reply::Opened { result: Ok(_), .. })));
+    let home = book_path(&dir.0, "Home");
+    std::fs::create_dir(format!("{}.tmp", home.display())).unwrap_or_else(|e| panic!("{e}"));
+    store.save(home, Data::new_file());
+    assert!(store.flush(WAIT));
+    assert!(store.error().is_some(), "the failure is reported");
+    // The open book, Nora, saves: the app has moved on.
+    store.save(book_path(&dir.0, "Nora"), Data::new_file());
+    let replies = ask(&store, Job::Open { name: "Theo".into() });
+    assert!(matches!(replies.first(), Some(Reply::Opened { result: Ok(_), .. })), "{replies:?}");
+    let replies = ask(&store, Job::Trash { name: "Home".into() });
+    assert!(matches!(replies.first(), Some(Reply::Trashed { result: Ok(_), .. })), "{replies:?}");
+}

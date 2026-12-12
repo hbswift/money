@@ -15,15 +15,17 @@ use crate::ui::theme::{TILE_FIGURE, book_ink};
 use crate::ui::{ChangeText, MoneyText, card, icons};
 
 /// `narrow`: the window is near its smallest, so the figures step down a size.
-pub fn row_of_tiles(s: &App, k: &Kit, narrow: bool) -> El {
+/// `page_w`: the page's width, for whether a tile has room for its small chart.
+pub fn row_of_tiles(s: &App, k: &Kit, narrow: bool, page_w: f32) -> El {
+    let tile_w = (page_w - 2.0 * 14.0) / 3.0;
     let fig = if narrow { rune::TextStyle { size: 21.0, line_height: 26.0, ..TILE_FIGURE } } else { TILE_FIGURE };
     let mut r = row().key("overview/tiles").w_full().gap(14.0).items_stretch();
     if s.data.bills.is_empty() {
         r = r.child(no_bills(k).grow(2.0).w(0.0));
     } else {
         r = r
-            .child(spending(s, k, Scope::All, fig, narrow).grow(1.0).w(0.0))
-            .child(spending(s, k, Scope::Utilities, fig, narrow).grow(1.0).w(0.0));
+            .child(spending(s, k, Scope::All, fig, narrow, tile_w).grow(1.0).w(0.0))
+            .child(spending(s, k, Scope::Utilities, fig, narrow, tile_w).grow(1.0).w(0.0));
     }
     r.child(outlook(s, k, fig).grow(1.0).w(0.0))
 }
@@ -66,7 +68,7 @@ fn versus(cmp: &Comparison) -> String {
 }
 
 /// Spending (or utilities) this year so far, against last year to the same date.
-fn spending(s: &App, k: &Kit, scope: Scope, style: rune::TextStyle, narrow: bool) -> El {
+fn spending(s: &App, k: &Kit, scope: Scope, style: rune::TextStyle, narrow: bool, tile_w: f32) -> El {
     let d = &s.data;
     let sym = s.symbol();
     let year = s.today.year();
@@ -98,9 +100,12 @@ fn spending(s: &App, k: &Kit, scope: Scope, style: rune::TextStyle, narrow: bool
         foot = foot.child(caption(k, words.clone()));
         said += &format!(". {words}");
     }
-    let figure = MoneyText::new(fig.total, sym).whole().style(style).align_start().build(k).shrink().truncate();
+    let figure = MoneyText::new(fig.total, sym).whole().compact_if_huge().style(style).align_start().build(k).shrink().truncate();
     let mut top = row().w_full().gap(12.0).items_end().child(figure.grow(1.0).min_w(0.0));
-    if scope == Scope::All && !narrow {
+    // The small chart only where the figure keeps its room beside it: the amount matters more.
+    let figure_w = fig.total.format_whole(sym).chars().count() as f32 * 0.6 * style.size;
+    let room = tile_w - 2.0 * 18.0 >= figure_w + 12.0 + 128.0;
+    if scope == Scope::All && !narrow && room {
         let months: Vec<f64> = d.monthly_totals(year, scope).iter().take(s.today.month() as usize).map(|m| m.to_units_f64()).collect();
         top = top.child(mini_bars(&months, book_ink(k, s.book_color()).alpha(0.55), 128.0, 30.0));
     }
@@ -167,7 +172,7 @@ fn outlook(s: &App, k: &Kit, style: rune::TextStyle) -> El {
     if !o.is_expected {
         said += " (there is no Expected scenario)";
     }
-    let figure = MoneyText::new(o.net_worth, sym).whole().style(style).align_start().build(k).shrink().truncate();
+    let figure = MoneyText::new(o.net_worth, sym).whole().compact_if_huge().style(style).align_start().build(k).shrink().truncate();
     let mut body = col().w_full().gap(6.0).child(figure).child(row().min_h(22.0).items_center().child(caption(k, scenario)));
     if o.has_range() {
         let (low, high) = (o.low.format_compact(sym), o.high.format_compact(sym));

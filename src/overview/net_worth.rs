@@ -70,6 +70,11 @@ fn side(s: &App, k: &Kit, kind: AccountKind, total: Money, change: Option<Money>
     let parts = s.data.composition(kind);
     let mut c = col().w_full().gap(8.0).child(head);
     if parts.is_empty() {
+        // Nothing to draw a bar of. With a total all the same (an overdrawn account as the
+        // only asset), "nothing recorded" would be untrue: say nothing.
+        if !total.is_zero() {
+            return c;
+        }
         let words = if liability { "Nothing owed" } else { "Nothing recorded" };
         return c.child(text(words).font(k.ty.small).color(k.c.text_muted));
     }

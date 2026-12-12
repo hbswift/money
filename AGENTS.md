@@ -312,7 +312,8 @@ app.open_delete_book(name)  app.export_copy(tx)  app.refresh_books()
   even if its file has been renamed away in Finder (it still saves under its name).
   *Known limit:* the outgoing book stays editable for the moment a switch takes; an edit made
   then is saved to the right file, but if that one save fails the edit is gone (the failure
-  is still reported).
+  is reported until the next successful save). It doesn't hold the app in the new book: any
+  successful save clears the store's record, since the app only ever saves the open book.
 - **Feature methods** live in the feature's own `actions.rs` as `impl App { … }` blocks (Rust allows
   impl blocks anywhere in the crate), so nobody edits `app.rs` to add one. Pure data operations go
   on `Data` in the feature's model file, with unit tests, and the `App` method wraps them in `edit`.

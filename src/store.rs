@@ -309,9 +309,11 @@ impl Worker {
         let result = match self.target(&path) {
             Some(target) => match folder::write(&target, &data) {
                 Ok(()) => {
-                    if self.unsaved.as_ref().is_some_and(|(p, _)| *p == target) {
-                        self.unsaved = None;
-                    }
+                    // The app only ever saves the open book. If this is the book that failed, it
+                    // is saved now; if it is another, the app has moved on from the one that
+                    // failed (an edit made while a switch was under way) and holds nothing more
+                    // of it to save. Either way there is no longer a reason to refuse a switch.
+                    self.unsaved = None;
                     Ok(())
                 }
                 Err(e) => {

@@ -165,7 +165,7 @@ pub fn grid(s: &App, k: &Kit, year: i32, width: f32) -> El {
             if amount.is_zero() {
                 return Cell::el(text("–").font(font).color(k.c.text_faint).align(Align::End).w_full());
             }
-            Cell::el(MoneyText::new(amount, "").whole().style(font).build(k).w_full())
+            Cell::el(MoneyText::new(amount, "").whole().compact_if_huge().style(font).build(k).w_full())
         });
     // The pinned column and sticky header paint the kit's base fill; make it the card's.
     let mut on_card = k.clone();

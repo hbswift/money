@@ -53,8 +53,9 @@ impl Fit {
 }
 
 /// A pick in the left (`earlier`) or right picker. It replaces that side of the pair as shown,
-/// and the pair is stored earlier first again, so each picker always holds what it shows and
-/// changing one never moves the other.
+/// and the pair is stored earlier first again, so each picker always holds what it shows. The
+/// other picker keeps its date unless the pick crosses it (a later date on the left than the
+/// one on the right): then the two swap sides.
 pub fn choose(s: &mut App, earlier: bool, id: SnapshotId) {
     let Some((Some(from), to)) = picked(s) else { return };
     let (a, b) = if earlier { (id, to) } else { (from, id) };
@@ -174,11 +175,16 @@ fn cells(s: &App, k: &Kit, c: &Cols, trend: Option<El>, v: Vals) -> Vec<El> {
     out.push(amount(to, false));
     if c.from.is_some() {
         let change = to.unwrap_or_default() - from.unwrap_or_default();
-        let mut m = MoneyText::new(change, sym).change().compact_if_huge().style(style);
-        if liability {
-            m = m.good_when_down();
+        if from.is_some() && to.is_none() {
+            // Left blank in the later snapshot: not recorded isn't a fall to zero.
+            out.push(text("\u{2014}").font(k.ty.ui).color(k.c.text_faint).align(Align::End).w(CHANGE_W).label("No change to show"));
+        } else {
+            let mut m = MoneyText::new(change, sym).change().compact_if_huge().style(style);
+            if liability {
+                m = m.good_when_down();
+            }
+            out.push(m.build(k).w(CHANGE_W));
         }
-        out.push(m.build(k).w(CHANGE_W));
         if c.fit.pct {
             let ratio = from.zip(to).and_then(|(a, b)| a.change_ratio(b));
             let words = match (from, to, ratio) {
