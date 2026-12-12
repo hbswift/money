@@ -209,7 +209,7 @@ fn holding_row(s: &App, k: &Kit, fit: Fit, h: &Holding, al: &Allocation, swatch:
     let sym = s.symbol();
     let id = h.id;
     // A price in another currency than the book's isn't converted: the holding says so.
-    let foreign = h.quote.as_ref().filter(|q| !q.currency.eq_ignore_ascii_case(&s.data.currency_code())).map(|q| format!("priced in {}, not converted", q.currency));
+    let foreign = h.quote.as_ref().filter(|q| q.currency != s.data.currency_code()).map(|q| format!("priced in {}, not converted", q.currency));
     // A coin says its name and its CoinGecko id; metal that it is the physical thing.
     let described = match h.kind() {
         Kind::Ticker => h.name.clone(),

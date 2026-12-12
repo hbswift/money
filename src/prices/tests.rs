@@ -74,7 +74,7 @@ fn the_first_refresh_asks_first_and_says_exactly_what_is_sent() {
     rt.click("prices/refresh");
     frames(&mut rt, 3);
     rt.update(|s, _| {
-        if let State::Consent { code } = &mut s.prices.state {
+        if let State::Consent { code, .. } = &mut s.prices.state {
             code.edit = rune::TextEdit::new("dollars");
         }
         s.confirm_price_consent();
@@ -82,7 +82,7 @@ fn the_first_refresh_asks_first_and_says_exactly_what_is_sent() {
     frames(&mut rt, 2);
     assert!(shows_text(&rt.accessibility_json(), "Enter the currency's three-letter code, like USD."));
     rt.update(|s, _| {
-        if let State::Consent { code } = &mut s.prices.state {
+        if let State::Consent { code, .. } = &mut s.prices.state {
             code.edit = rune::TextEdit::new("usd");
         }
     });
@@ -104,7 +104,7 @@ fn the_first_refresh_asks_first_and_says_exactly_what_is_sent() {
 #[test]
 fn a_refresh_is_todays_snapshot_and_can_be_undone() {
     let mut rt = start(all_good());
-    rt.update(|s, _| s.data.settings.price_consent = true);
+    rt.update(|s, _| s.data.agree_to(&crate::model::prices::Service::ALL));
     let (brokerage, roth, checking) = (id(&rt, "Brokerage"), id(&rt, "Roth IRA"), id(&rt, "Everyday Checking"));
     let before = rt.state.data.clone();
     let was = before.latest_balance(brokerage).unwrap_or_default();
@@ -149,7 +149,7 @@ fn a_balance_typed_today_stands_and_the_banner_says_so() {
     let mut rt = start(all_good());
     let brokerage = id(&rt, "Brokerage");
     rt.update(move |s, _| {
-        s.data.settings.price_consent = true;
+        s.data.agree_to(&crate::model::prices::Service::ALL);
         // Typed in Update balances this morning: the brokerage line changed, the rest left.
         s.open_update_balances(None);
         if let Some(l) = s.networth.update.as_mut().and_then(|f| f.lines.iter_mut().find(|l| l.account == brokerage)) {
@@ -176,7 +176,7 @@ fn every_failure_has_its_own_words_and_changes_nothing_it_shouldnt() {
     // Offline: nothing changes, no snapshot.
     let offline: Vec<_> = ["VTI", "VXUS", "AAPL", "BND"].iter().map(|t| (ask(t), Err(QuoteError::Offline))).collect();
     let mut rt = start(offline);
-    rt.update(|s, _| s.data.settings.price_consent = true);
+    rt.update(|s, _| s.data.agree_to(&crate::model::prices::Service::ALL));
     let before = rt.state.data.clone();
     rt.click("prices/refresh");
     finish(&mut rt);
@@ -188,7 +188,7 @@ fn every_failure_has_its_own_words_and_changes_nothing_it_shouldnt() {
     let limited: Vec<_> = ["VTI", "VXUS", "AAPL", "BND"].iter().map(|t| (ask(t), Err(QuoteError::RateLimited))).collect();
     let mut rt = start(limited);
     rt.update(|s, _| {
-        s.data.settings.price_consent = true;
+        s.data.agree_to(&crate::model::prices::Service::ALL);
         s.refresh_prices();
     });
     finish(&mut rt);
@@ -197,7 +197,7 @@ fn every_failure_has_its_own_words_and_changes_nothing_it_shouldnt() {
     let partial = vec![(ask("VTI"), ok(300.0, "USD")), (ask("VXUS"), ok(55.0, "GBP")), (ask("AAPL"), Err(QuoteError::Unreadable))];
     let mut rt = start(partial);
     rt.update(|s, _| {
-        s.data.settings.price_consent = true;
+        s.data.agree_to(&crate::model::prices::Service::ALL);
         s.refresh_prices();
     });
     finish(&mut rt);
@@ -215,7 +215,7 @@ fn every_failure_has_its_own_words_and_changes_nothing_it_shouldnt() {
     // No source at all (a scene): it says it couldn't ask rather than pretend.
     let mut rt = runtime(App::scene(demo_more::held(), Route::NetWorth));
     rt.update(|s, _| {
-        s.data.settings.price_consent = true;
+        s.data.agree_to(&crate::model::prices::Service::ALL);
         s.refresh_prices();
     });
     frames(&mut rt, 2);
@@ -309,7 +309,7 @@ fn coins_and_metal_refresh_with_everything_else() {
     let mut answers = all_good();
     answers.extend([(ask("GC=F"), ok(3_800.0, "USD")), (ask("SI=F"), ok(45.0, "USD")), (coin("bitcoin"), Err(QuoteError::RateLimited)), (coin("ethereum"), Err(QuoteError::RateLimited))]);
     let mut app = App::scene(demo_more::hoard(), Route::NetWorth);
-    app.data.settings.price_consent = true;
+    app.data.agree_to(&crate::model::prices::Service::ALL);
     app.price_source = Some(Arc::new(Canned(answers)));
     let mut rt = runtime(app);
     rt.frame(0.0);
@@ -328,4 +328,133 @@ fn anything_else_is_an_error_not_a_panic() {
         assert_eq!(parse_yahoo(bad), Err(QuoteError::Unreadable), "{bad}");
     }
     assert_eq!((path_segment("GC=F"), path_segment("BRK-B"), path_segment("^GSPC"), path_segment("VOD.L")), ("GC%3DF".to_owned(), "BRK-B".to_owned(), "%5EGSPC".to_owned(), "VOD.L".to_owned()));
+}
+
+/// A taller window on `route`, so Settings' lines are all on screen.
+fn tall(data: crate::model::Data, route: Route, answers: Vec<(Ask, Result<Quote, QuoteError>)>) -> Runtime<App> {
+    let mut app = App::scene(data, route);
+    app.price_source = Some(Arc::new(Canned(answers)));
+    let mut rt = crate::rune_app().init(move || app).headless_runtime((1180.0, 2200.0), rune::Env::new(false, 1.0));
+    rt.set_strict_keys(true);
+    rt.frame(0.0);
+    rt
+}
+
+#[test]
+fn undo_goes_once_something_has_been_edited_since() {
+    use crate::model::holdings::{HoldingInput, Quantity};
+    let mut rt = start(all_good());
+    rt.update(|s, _| s.data.agree_to(&crate::model::prices::Service::ALL));
+    rt.click("prices/refresh");
+    finish(&mut rt);
+    assert!(node(&rt.accessibility_json(), "prices/banner/undo").is_some());
+    // A holding added after the refresh: Undo would put the old list back and wipe it.
+    let brokerage = id(&rt, "Brokerage");
+    rt.update(move |s, _| {
+        s.edit(|d| {
+            d.add_holding(brokerage, HoldingInput { name: String::new(), ticker: "MSFT".into(), quantity: Quantity::parse("2").unwrap_or_default(), value: Money::from_cents(90_000), ..Default::default() });
+        });
+    });
+    frames(&mut rt, 2);
+    assert!(node(&rt.accessibility_json(), "prices/banner/undo").is_none(), "no longer offered");
+    assert!(node(&rt.accessibility_json(), "prices/banner/dismiss").is_some());
+    let edited = rt.state.data.clone();
+    rt.update(|s, _| s.undo_refresh());
+    assert!(rt.state.data == edited, "and does nothing if asked anyway");
+}
+
+#[test]
+fn each_service_is_agreed_to_before_anything_goes_to_it() {
+    use crate::model::holdings::{HoldingInput, Quantity};
+    use crate::model::prices::Service;
+    let mut answers = all_good();
+    answers.push((Ask::Coin("bitcoin".into()), ok(50_000.0, "USD")));
+    let mut rt = start(answers);
+    // Tickers only: the consent names Yahoo, and that is all that is agreed to.
+    rt.click("prices/refresh");
+    frames(&mut rt, 3);
+    rt.click("prices/consent/submit");
+    finish(&mut rt);
+    assert!(rt.state.data.agreed_to(Service::Yahoo) && !rt.state.data.agreed_to(Service::CoinGecko));
+    // A coin is added later. The next refresh would reach CoinGecko: it asks first, naming
+    // it and what it would be sent, and nothing is fetched meanwhile.
+    let brokerage = id(&rt, "Brokerage");
+    rt.update(move |s, _| {
+        s.edit(|d| {
+            d.add_holding(brokerage, HoldingInput { coin: "bitcoin".into(), quantity: Quantity::parse("0.01").unwrap_or_default(), value: Money::from_cents(40_000), ..Default::default() });
+        });
+        s.dismiss_prices();
+        s.prices.rest_until = 0;
+    });
+    frames(&mut rt, 2);
+    rt.click("prices/refresh");
+    frames(&mut rt, 3);
+    assert!(matches!(&rt.state.prices.state, State::Consent { services, .. } if *services == [Service::CoinGecko]), "asks before sending coin ids");
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "Refresh prices from another service?") && shows_text(&tree, "has asked only Yahoo Finance"));
+    let coins = node(&tree, "prices/consent/sent-coins").and_then(|n| n["name"].as_str()).unwrap_or_default().to_owned();
+    assert_eq!(coins, "Sent to CoinGecko (api.coingecko.com): 1 coin id and this book's currency code, and nothing else: bitcoin.");
+    assert!(node(&tree, "prices/consent/sent").is_none(), "Yahoo was agreed to already");
+    // "Not now": nothing was sent and nothing agreed.
+    rt.click("prices/consent/cancel");
+    frames(&mut rt, 3);
+    assert!(!rt.state.data.agreed_to(Service::CoinGecko) && matches!(rt.state.prices.state, State::Idle));
+    rt.click("prices/refresh");
+    frames(&mut rt, 3);
+    rt.click("prices/consent/submit");
+    finish(&mut rt);
+    assert!(rt.state.data.agreed_to(Service::CoinGecko));
+    assert!(shows_text(&rt.accessibility_json(), "5 of 5 prices refreshed"));
+}
+
+#[test]
+fn settings_can_only_turn_consent_off_and_a_changed_symbol_asks_the_currency_again() {
+    use crate::model::prices::Service;
+    let mut rt = tall(demo_more::held(), Route::Settings, all_good());
+    // Not agreed yet: there is nothing in Settings to turn it on with.
+    let tree = rt.accessibility_json();
+    assert!(node(&tree, "settings/price-consent").is_none() && node(&tree, "settings/price-consent-off").is_some());
+    assert!(shows_text(&tree, "Refresh prices asks first"));
+    // Agreed (through the dialog): the switch is there, and turns it off.
+    rt.update(|s, _| {
+        s.edit(|d| {
+            d.agree_to(&[Service::Yahoo]);
+            d.settings.currency_code = "USD".into();
+        });
+    });
+    frames(&mut rt, 2);
+    assert!(shows_text(&rt.accessibility_json(), "Allowed for Yahoo Finance."));
+    rt.click("settings/price-consent");
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.data.services_to_ask(), [Service::Yahoo], "asked again before anything is sent");
+    assert!(node(&rt.accessibility_json(), "settings/price-consent").is_none(), "and it can't be ticked back on here");
+    // The currency symbol changes to one Money can't guess a code from: the old code goes.
+    rt.update(|s, _| {
+        s.edit(|d| d.agree_to(&[Service::Yahoo]));
+        s.settings.symbol.edit = rune::TextEdit::new("kr");
+        s.apply_currency_symbol();
+    });
+    assert_eq!((rt.state.data.settings.currency_code.as_str(), rt.state.data.currency_code().as_str()), ("", ""));
+    // A refresh then asks for the code rather than sending without one.
+    rt.update(|s, _| {
+        s.navigate(Route::NetWorth);
+        s.refresh_prices();
+    });
+    frames(&mut rt, 3);
+    assert!(matches!(&rt.state.prices.state, State::Consent { services, .. } if services.is_empty()), "nothing new to agree to, only the currency");
+    assert!(shows_text(&rt.accessibility_json(), "What is this book's currency?"));
+    rt.click("prices/consent/submit");
+    frames(&mut rt, 2);
+    assert!(shows_text(&rt.accessibility_json(), "Enter the currency's three-letter code, like USD."));
+    assert!(!rt.state.prices.running());
+    rt.update(|s, _| {
+        if let State::Consent { code, .. } = &mut s.prices.state {
+            code.edit = rune::TextEdit::new("sek");
+        }
+    });
+    rt.click("prices/consent/submit");
+    finish(&mut rt);
+    assert_eq!(rt.state.data.settings.currency_code, "SEK");
+    // The prices came back in dollars: left as typed, and it says which currency.
+    assert!(shows_text(&rt.accessibility_json(), "not converted to SEK"));
 }

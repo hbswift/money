@@ -134,6 +134,14 @@ impl Ask {
     pub fn is_coin(&self) -> bool {
         matches!(self, Ask::Coin(_))
     }
+
+    /// The service it is sent to.
+    pub fn service(&self) -> Service {
+        match self {
+            Ask::Ticker(_) => Service::Yahoo,
+            Ask::Coin(_) => Service::CoinGecko,
+        }
+    }
 }
 
 /// One answer.
@@ -175,6 +183,37 @@ pub struct Undo {
     /// The day's snapshot as it was (`None`: there was none).
     pub snapshot: Option<Snapshot>,
     pub holdings: Vec<Holding>,
+    /// The holdings and the day's snapshot as the refresh left them: undoing is only offered
+    /// (and only done) while they are still exactly that, so it never wipes a later edit.
+    pub after: (Vec<Holding>, Option<Snapshot>),
+}
+
+/// A price service: who a refresh asks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Service {
+    /// Yahoo Finance: tickers, and metals' futures symbols.
+    Yahoo,
+    /// CoinGecko: coins, with the book's currency code.
+    CoinGecko,
+}
+
+impl Service {
+    pub const ALL: [Service; 2] = [Service::Yahoo, Service::CoinGecko];
+
+    /// The name it is saved under in the book.
+    pub fn id(self) -> &'static str {
+        match self {
+            Service::Yahoo => "yahoo",
+            Service::CoinGecko => "coingecko",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Service::Yahoo => "Yahoo Finance",
+            Service::CoinGecko => "CoinGecko",
+        }
+    }
 }
 
 impl Holding {
@@ -217,19 +256,78 @@ impl Data {
         asks
     }
 
+    /// The services a refresh would contact now: those its asks go to.
+    pub fn price_services(&self) -> Vec<Service> {
+        let mut services: Vec<Service> = self.price_asks().iter().map(Ask::service).collect();
+        services.sort();
+        services.dedup();
+        services
+    }
+
+    /// Whether the owner agreed, for this book, to `service` being asked.
+    pub fn agreed_to(&self, service: Service) -> bool {
+        self.settings.price_consent && self.settings.price_services.iter().any(|s| s == service.id())
+    }
+
+    /// The services a refresh would contact that haven't been agreed to: each is named in the
+    /// consent, with what it would be sent, before anything goes to it.
+    pub fn services_to_ask(&self) -> Vec<Service> {
+        self.price_services().into_iter().filter(|s| !self.agreed_to(*s)).collect()
+    }
+
+    /// Remembers the owner's consent to `services`.
+    pub fn agree_to(&mut self, services: &[Service]) {
+        // An older file's bare flag named no service: it counts for none.
+        if !self.settings.price_consent {
+            self.settings.price_services.clear();
+        }
+        for s in services {
+            if !self.settings.price_services.iter().any(|x| x == s.id()) {
+                self.settings.price_services.push(s.id().to_owned());
+            }
+        }
+        self.settings.price_consent = !self.settings.price_services.is_empty();
+    }
+
+    /// The off switch: every service is asked about again before anything is sent.
+    pub fn withdraw_price_consent(&mut self) {
+        self.settings.price_consent = false;
+        self.settings.price_services.clear();
+    }
+
+    /// Whether `undo` may still be used: the holdings and that day's snapshot are exactly what
+    /// the refresh left.
+    pub fn can_undo_prices(&self, undo: &Undo) -> bool {
+        self.holdings == undo.after.0 && self.snapshot_on(undo.date) == undo.after.1.as_ref()
+    }
+
     /// Applies fetched prices on `today` (see the module docs). Returns what happened and how
     /// to undo it.
     pub fn apply_prices(&mut self, today: Date, answers: &[Answer]) -> (Report, Undo) {
-        let undo = Undo { date: today, snapshot: self.snapshot_on(today).cloned(), holdings: self.holdings.clone() };
+        let (report, mut undo) = self.reprice(today, answers);
+        undo.after = (self.holdings.clone(), self.snapshot_on(today).cloned());
+        (report, undo)
+    }
+
+    fn reprice(&mut self, today: Date, answers: &[Answer]) -> (Report, Undo) {
+        let undo = Undo { date: today, snapshot: self.snapshot_on(today).cloned(), holdings: self.holdings.clone(), after: (Vec::new(), None) };
         let currency = self.currency_code();
+        // Holdings of archived accounts aren't asked for, and aren't repriced by an answer
+        // that came for another account's holding of the same thing.
+        let archived: Vec<AccountId> = self.accounts.iter().filter(|a| a.archived).map(|a| a.id).collect();
         let mut report = Report { asked: answers.len(), answered: answers.iter().filter(|(_, r)| r.is_ok()).count(), ..Report::default() };
         report.failed = answers.iter().filter_map(|(a, r)| r.as_ref().err().map(|e| (a.symbol().to_owned(), e.clone()))).collect();
         // Reprice the holdings; what each account's holdings moved by.
         let mut deltas: Vec<(AccountId, Money)> = Vec::new();
         for h in &mut self.holdings {
+            if archived.contains(&h.account) {
+                continue;
+            }
             let Some(quote) = h.ask().and_then(|ask| answers.iter().find(|(a, _)| *a == ask)).and_then(|(_, r)| r.as_ref().ok()) else { continue };
             h.quote = Some(quote.clone());
-            if currency.is_empty() || !quote.currency.eq_ignore_ascii_case(&currency) {
+            // Exactly the book's code: Yahoo quotes London shares in `GBp` (pence), which is
+            // not `GBP`, and a price in pence must never be read as pounds.
+            if currency.is_empty() || quote.currency != currency {
                 report.other_currency.push((h.id, quote.currency.clone()));
                 continue;
             }
@@ -270,14 +368,23 @@ impl Data {
             };
             balances.push(balance);
         }
+        // Only accounts that have never had a balance were repriced: there is nothing to
+        // record (an account with no balance stays without one), so no empty snapshot.
+        if balances.is_empty() && existing.is_none() {
+            return (report, undo);
+        }
         let note = existing.map(|s| s.note.clone()).unwrap_or_default();
         self.upsert_snapshot(today, &note, balances);
         report.snapshot = true;
         (report, undo)
     }
 
-    /// Puts back what a refresh changed.
+    /// Puts back what a refresh changed, unless something was edited since
+    /// ([`Data::can_undo_prices`]): then nothing is touched.
     pub fn undo_prices(&mut self, undo: Undo) {
+        if !self.can_undo_prices(&undo) {
+            return;
+        }
         self.holdings = undo.holdings;
         match undo.snapshot {
             Some(s) => {

@@ -232,7 +232,9 @@ impl Data {
     pub fn record_balance(&mut self, date: Date, account: AccountId, amount: Money) -> SnapshotId {
         if let Some(s) = self.snapshots.iter_mut().find(|s| s.date == date) {
             match s.balances.iter_mut().find(|b| b.account == account) {
-                Some(b) => b.amount = amount,
+                // Recorded by hand now, whatever put the earlier figure there: it stands if
+                // prices are refreshed later that day.
+                Some(b) => *b = Balance { account, amount, by: super::prices::By::Typed },
                 None => s.balances.push(Balance { account, amount, by: Default::default() }),
             }
             return s.id;
@@ -449,45 +451,6 @@ impl Data {
         let totals = s.totals(&self.accounts);
         let change = i.checked_sub(1).and_then(|p| self.snapshots.get(p)).map(|p| totals.since(p.totals(&self.accounts)));
         Some(HistoryEntry { id: s.id, date: s.date, note: s.note.clone(), totals, change })
-    }
-
-    /// What the "Update balances" form lists, assets first, each prefilled. A new snapshot
-    /// (`editing` = `None`) lists every active account with its latest balance. Editing a
-    /// snapshot lists the accounts it records (archived ones included) with those balances,
-    /// plus active accounts it lacks, empty.
-    pub fn balance_form(&self, editing: Option<SnapshotId>) -> Vec<(AccountId, Option<Money>)> {
-        let snap = editing.and_then(|id| self.snapshot(id));
-        let mut rows: Vec<(AccountKind, AccountId, Option<Money>)> = self
-            .accounts
-            .iter()
-            .filter_map(|a| match snap {
-                Some(s) => {
-                    let b = s.balance(a.id);
-                    (b.is_some() || !a.archived).then_some((a.kind(), a.id, b))
-                }
-                None => (!a.archived).then(|| (a.kind(), a.id, self.latest_balance(a.id))),
-            })
-            .collect();
-        rows.sort_by_key(|(kind, ..)| *kind == AccountKind::Liability);
-        rows.into_iter().map(|(_, id, b)| (id, b)).collect()
-    }
-
-    /// The snapshot that saving the form on `date` would replace: the one already on that date,
-    /// unless it's the snapshot being edited.
-    pub fn snapshot_replaced(&self, editing: Option<SnapshotId>, date: Date) -> Option<&Snapshot> {
-        self.snapshot_on(date).filter(|s| Some(s.id) != editing)
-    }
-
-    /// Saves the "Update balances" form: records `balances` on `date`, replacing any snapshot on
-    /// that date. When `editing` names a snapshot whose date was changed, it is moved (removed
-    /// from its old date) rather than copied. Returns the saved snapshot's id.
-    pub fn save_snapshot(&mut self, editing: Option<SnapshotId>, date: Date, note: &str, balances: Vec<Balance>) -> SnapshotId {
-        if let Some(id) = editing
-            && self.snapshot(id).is_some_and(|s| s.date != date)
-        {
-            self.delete_snapshot(id);
-        }
-        self.upsert_snapshot(date, note, balances)
     }
 
     /// Removes a snapshot. Returns whether it existed.

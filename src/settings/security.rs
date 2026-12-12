@@ -10,6 +10,7 @@ use rune_kit::{Checkbox, Kit, Select};
 use crate::app::App;
 use crate::books::lock::{NO_RECOVERY, PasswordStep, clock_words};
 use crate::books::vault::LockAfter;
+use crate::model::prices::Service;
 use crate::ui::card;
 
 fn small(label: &str) -> rune_kit::Button {
@@ -54,20 +55,30 @@ pub fn password(s: &App, k: &Kit) -> El {
 /// The "Prices" line of "This book": the app's only network access, said plainly, with its
 /// off switch.
 pub fn prices(s: &App, k: &Kit) -> El {
-    let on = s.data.settings.price_consent;
+    let agreed: Vec<&str> = Service::ALL.into_iter().filter(|x| s.data.agreed_to(*x)).map(Service::label).collect();
     let said = format!(
         "Money goes to the internet only when you press Refresh prices on Net worth. It sends the ticker symbols of this book's holdings (and metals' futures symbols) to Yahoo Finance ({}), and its coins' ids with the book's currency code to CoinGecko ({}). Nothing else: no amounts, no quantities, no names.",
         crate::prices::source::YAHOO_HOSTS.join(" or "),
         crate::prices::source::COINGECKO_HOST
     );
-    let allow = Checkbox::new(on)
-        .label("Allow Refresh prices for this book")
-        .description(if on { "Untick to be asked again before anything is sent." } else { "Off: nothing in this book has left this Mac. Refresh prices asks first." })
-        .on_toggle(move |s: &mut App| {
-            s.edit(|d| d.settings.price_consent = !on);
-        })
-        .build(k)
-        .key("settings/price-consent");
+    // An off switch only: agreeing happens in the dialog Refresh prices shows, which says
+    // exactly what would be sent and asks the book's currency.
+    let allow = if agreed.is_empty() {
+        text("Not allowed for this book yet. Refresh prices asks first, naming each service and what it would be sent.")
+            .font(k.ty.ui)
+            .color(k.c.text_base)
+            .wrap()
+            .key("settings/price-consent-off")
+    } else {
+        Checkbox::new(true)
+            .label("Allow Refresh prices for this book")
+            .description(format!("Allowed for {}. Untick to be asked again before anything is sent.", agreed.join(" and ")))
+            .on_toggle(|s: &mut App| {
+                s.edit(|d| d.withdraw_price_consent());
+            })
+            .build(k)
+            .key("settings/price-consent")
+    };
     col().gap(8.0).child(text(said).font(k.ty.ui).color(k.c.text_muted).wrap()).child(allow)
 }
 

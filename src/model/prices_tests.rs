@@ -151,3 +151,113 @@ fn old_files_read_as_typed_and_plain_balances_are_written_as_before() {
     assert!(!json.contains("currency_code") && !json.contains("price_consent"));
     assert_eq!((guess_currency("€"), guess_currency("kr")), ("EUR", ""));
 }
+
+#[test]
+fn undo_is_only_for_what_the_refresh_left() {
+    let today = demo::today();
+    let answers = [(ticker("VTI"), quote(300.0, "USD"))];
+    // A holding added after the refresh: undoing would wipe it, so it isn't done.
+    let mut b = book();
+    let (_, undo) = b.d.apply_prices(today, &answers);
+    assert!(b.d.can_undo_prices(&undo));
+    let added = HoldingInput { name: String::new(), ticker: "AAPL".into(), quantity: Quantity::parse("3").unwrap_or_default(), value: usd(75_000), ..Default::default() };
+    b.d.add_holding(b.brokerage, added);
+    assert!(!b.d.can_undo_prices(&undo));
+    let edited = b.d.clone();
+    b.d.undo_prices(undo);
+    assert!(b.d == edited, "nothing was touched");
+    assert_eq!(b.d.holdings.len(), 4);
+    // Balances updated that day after the refresh: the same.
+    let mut b = book();
+    let (_, undo) = b.d.apply_prices(today, &answers);
+    b.d.record_balance(today, b.checking, usd(123_400));
+    assert!(!b.d.can_undo_prices(&undo));
+    b.d.undo_prices(undo);
+    assert_eq!(b.d.snapshot_on(today).and_then(|s| s.balance(b.checking)), Some(usd(123_400)), "the balance typed since is still there");
+}
+
+#[test]
+fn pence_are_never_read_as_pounds() {
+    let mut b = book();
+    b.d.settings.currency_symbol = "£".into();
+    assert_eq!(b.d.currency_code(), "GBP");
+    // Yahoo quotes London shares in GBp (pence): 100 VOD.L at 72.1p is £72.10, not £7,210.
+    let (report, _) = b.d.apply_prices(demo::today(), &[(ticker("VOD.L"), quote(72.1, "GBp")), (ticker("VTI"), quote(300.0, "USD"))]);
+    let vod = b.d.holdings_of(b.ira).next().cloned().unwrap_or_else(|| panic!("the IRA's holding"));
+    assert_eq!(vod.value, usd(80_000), "left as typed");
+    assert_eq!(report.other_currency.iter().map(|(_, c)| c.as_str()).collect::<Vec<_>>(), ["USD", "GBp"]);
+    assert!(report.priced.is_empty() && !report.snapshot);
+    // A price that really is in pounds is used.
+    let (report, _) = b.d.apply_prices(demo::today(), &[(ticker("VOD.L"), quote(0.75, "GBP"))]);
+    assert_eq!(report.priced, [(vod.id, usd(7_500), usd(80_000))]);
+}
+
+#[test]
+fn consent_is_per_service() {
+    let mut b = book();
+    assert_eq!(b.d.price_services(), [Service::Yahoo]);
+    assert_eq!(b.d.services_to_ask(), [Service::Yahoo]);
+    b.d.agree_to(&[Service::Yahoo]);
+    assert!(b.d.agreed_to(Service::Yahoo) && !b.d.agreed_to(Service::CoinGecko));
+    assert!(b.d.services_to_ask().is_empty());
+    // A coin is added later: CoinGecko hasn't been agreed to, whatever was said about Yahoo.
+    b.d.add_holding(b.brokerage, HoldingInput { coin: "bitcoin".into(), quantity: Quantity::parse("0.1").unwrap_or_default(), value: usd(500_000), ..Default::default() });
+    assert_eq!(b.d.price_services(), [Service::Yahoo, Service::CoinGecko]);
+    assert_eq!(b.d.services_to_ask(), [Service::CoinGecko]);
+    b.d.agree_to(&[Service::CoinGecko]);
+    assert!(b.d.services_to_ask().is_empty());
+    // It is saved by name, and a name this version doesn't know doesn't spoil the file.
+    let json = serde_json::to_string(&b.d.settings).unwrap_or_default();
+    assert!(json.contains(r#""price_services":["yahoo","coingecko"]"#), "{json}");
+    let later: crate::model::Settings = serde_json::from_str(r#"{"price_consent":true,"price_services":["yahoo","another"]}"#).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(later.price_services, ["yahoo", "another"]);
+    // The off switch asks about everything again.
+    b.d.withdraw_price_consent();
+    assert_eq!(b.d.services_to_ask(), [Service::Yahoo, Service::CoinGecko]);
+    // A file from before consent named its services: the bare flag agrees to none of them.
+    let mut old = book();
+    old.d.settings.price_consent = true;
+    assert_eq!(old.d.services_to_ask(), [Service::Yahoo]);
+    old.d.agree_to(&[]);
+    assert!(!old.d.settings.price_consent);
+    assert!(!serde_json::to_string(&Data::new_file()).unwrap_or_default().contains("price_services"));
+}
+
+#[test]
+fn a_balance_recorded_by_hand_over_a_priced_one_stands() {
+    let mut b = book();
+    let today = demo::today();
+    b.d.apply_prices(today, &[(ticker("VTI"), quote(300.0, "USD"))]);
+    assert_eq!(b.d.snapshot_on(today).and_then(|s| s.by(b.brokerage)), Some(By::Priced));
+    // The owner records the account's balance by hand that day (its page's one-button fix,
+    // "record this balance"): typed now, whatever it was before.
+    b.d.record_balance(today, b.brokerage, usd(1_234_500));
+    assert_eq!(b.d.snapshot_on(today).and_then(|s| s.by(b.brokerage)), Some(By::Typed));
+    let (report, _) = b.d.apply_prices(today, &[(ticker("VTI"), quote(310.0, "USD"))]);
+    assert_eq!(b.d.snapshot_on(today).and_then(|s| s.balance(b.brokerage)), Some(usd(1_234_500)), "a later refresh leaves it");
+    assert_eq!(report.stood, [b.brokerage]);
+}
+
+#[test]
+fn archived_accounts_arent_repriced_and_no_empty_snapshot_is_made() {
+    // An archived account holding the same ticker as an active one: asked for once, for the
+    // active one; the archived account's holding keeps its value and has no quote.
+    let mut b = book();
+    let old = b.d.add_account("Old brokerage", C::Investment);
+    let h = b.d.add_holding(old, HoldingInput { name: String::new(), ticker: "VTI".into(), quantity: Quantity::parse("4").unwrap_or_default(), value: usd(100_000), ..Default::default() });
+    b.d.set_archived(old, true);
+    let (report, _) = b.d.apply_prices(demo::today(), &[(ticker("VTI"), quote(300.0, "USD"))]);
+    let held = b.d.holdings.iter().find(|x| x.id == h).cloned().unwrap_or_else(|| panic!("the archived account's holding"));
+    assert_eq!((held.value, held.quote), (usd(100_000), None));
+    assert_eq!(report.priced.len(), 1);
+    // Only an account that has never had a balance is priced: its holding is repriced, and
+    // no snapshot is recorded (it would have no balances in it).
+    let mut d = Data::new_file();
+    let a = d.add_account("New brokerage", C::Investment);
+    d.add_holding(a, HoldingInput { name: String::new(), ticker: "VTI".into(), quantity: Quantity::parse("10").unwrap_or_default(), value: usd(290_000), ..Default::default() });
+    let (report, undo) = d.apply_prices(demo::today(), &[(ticker("VTI"), quote(300.0, "USD"))]);
+    assert!(d.snapshots.is_empty() && !report.snapshot);
+    assert_eq!(d.holdings_of(a).map(|h| h.value).collect::<Vec<_>>(), [usd(300_000)]);
+    assert_eq!(d.latest_balance(a), None, "it stays without a balance");
+    assert!(undo.snapshot.is_none());
+}

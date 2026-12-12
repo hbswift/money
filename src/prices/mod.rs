@@ -1,11 +1,13 @@
-//! "Refresh prices": the button, the first-time consent, the banner that says what happened,
-//! and undo. This is the app's only network access: only on the button, never in the
-//! background, sending the ticker symbols of the book's holdings and nothing else. What a
+//! "Refresh prices": the button, the consent, the banner that says what happened, and undo.
+//! This is the app's only network access: only on the button, never in the background,
+//! sending the ticker symbols and coin ids of the book's holdings and nothing else. What a
 //! fetched price does to the book is `model::prices`; where it comes from is `source.rs`.
 //!
-//! States: asking for consent (once per book), refreshing (can be stopped), done (what
-//! changed, with Undo), and the failures: offline, refused for now, some symbols not found.
-//! The button rests for a minute after a refresh.
+//! States: asking for consent (once per book for each service, naming what it would be
+//! sent, before anything goes to it; and whenever the book's currency code isn't known),
+//! refreshing (can be stopped), done (what changed, with Undo while nothing has been edited
+//! since), and the failures: offline, refused for now, some symbols not found. The button
+//! rests for a minute after a refresh.
 //!
 //! Keys: `prices/refresh` (the button), `prices/banner` (`/stop`, `/undo`, `/dismiss`),
 //! `prices/consent` (`/code`).
@@ -24,7 +26,7 @@ pub use source::Source;
 
 use crate::app::App;
 use crate::books::lock::clock_words;
-use crate::model::prices::{Answer, Ask, QuoteError, Report, Undo};
+use crate::model::prices::{Answer, Ask, QuoteError, Report, Service, Undo};
 use crate::ui::{FormDialog, LabeledInput, TextDraft, buttons, icons};
 
 /// How long the button rests after a refresh, in seconds.
@@ -35,8 +37,10 @@ pub const REST: u64 = 60;
 pub enum State {
     #[default]
     Idle,
-    /// The first time in this book: what is sent and to whom, and the book's currency.
-    Consent { code: Box<TextDraft> },
+    /// Before a service is first asked in this book: what is sent and to whom (`services`:
+    /// the ones not agreed to yet), and the book's currency. With no service to agree to,
+    /// only the currency is asked for (it isn't known).
+    Consent { code: Box<TextDraft>, services: Vec<Service> },
     /// Asking the service; `stop` ends it after the request under way.
     Running { stop: Arc<AtomicBool>, asked: usize },
     /// What happened, until dismissed or the next refresh.
@@ -62,29 +66,33 @@ impl Ui {
 }
 
 impl App {
-    /// The button: asks for consent the first time in this book, then refreshes.
+    /// The button: asks first when the refresh would contact a service this book hasn't
+    /// agreed to (or the book's currency isn't known), then refreshes.
     pub fn refresh_prices(&mut self) {
         if self.prices.running() || self.is_locked() || self.data.price_asks().is_empty() || self.vault_now() < self.prices.rest_until {
             return;
         }
-        if !self.data.settings.price_consent {
-            self.prices.state = State::Consent { code: Box::new(TextDraft::new(&self.data.currency_code())) };
+        let services = self.data.services_to_ask();
+        let code = self.data.currency_code();
+        if !services.is_empty() || code.is_empty() {
+            self.prices.state = State::Consent { code: Box::new(TextDraft::new(&code)), services };
             return;
         }
         self.start_refresh();
     }
 
-    /// "Refresh prices" in the consent dialog: remembers the consent and the currency in the
-    /// book, then refreshes.
+    /// "Refresh prices" in the consent dialog: remembers the consent to the services it named
+    /// and the currency in the book, then refreshes.
     pub fn confirm_price_consent(&mut self) {
-        let State::Consent { code } = &mut self.prices.state else { return };
+        let State::Consent { code, services } = &mut self.prices.state else { return };
         let typed = code.value().to_uppercase();
         if typed.len() != 3 || !typed.chars().all(|c| c.is_ascii_alphabetic()) {
             code.error = Some("Enter the currency's three-letter code, like USD.".into());
             return;
         }
+        let services = std::mem::take(services);
         self.edit(|d| {
-            d.settings.price_consent = true;
+            d.agree_to(&services);
             d.settings.currency_code = typed;
         });
         self.start_refresh();
@@ -92,6 +100,12 @@ impl App {
 
     fn start_refresh(&mut self) {
         let asks = self.data.price_asks();
+        // Never without the owner's word for every service it would reach, or without the
+        // currency the prices are asked in: the button asks for both first.
+        if !self.data.services_to_ask().is_empty() || self.data.currency_code().is_empty() {
+            self.prices.state = State::Idle;
+            return;
+        }
         let Some(source) = self.price_source.clone() else {
             // No way to ask (a scene, a test without a source): say so rather than pretend.
             let failed = asks.iter().map(|a| (a.symbol().to_owned(), QuoteError::Offline)).collect();
@@ -139,8 +153,18 @@ impl App {
         true
     }
 
+    /// Whether the last refresh can still be undone: nothing it touched has been edited since
+    /// (a holding added, balances updated that day). Otherwise undoing would wipe that edit.
+    pub fn can_undo_refresh(&self) -> bool {
+        self.prices.undo.as_ref().is_some_and(|u| self.data.can_undo_prices(u))
+    }
+
     /// Puts back what the last refresh changed.
     pub fn undo_refresh(&mut self) {
+        if !self.can_undo_refresh() {
+            self.prices.undo = None;
+            return;
+        }
         if let Some(undo) = self.prices.undo.take() {
             self.edit(|d| d.undo_prices(undo));
             self.prices.state = State::Idle;
@@ -230,7 +254,7 @@ pub fn banner(s: &App, k: &Kit) -> Option<El> {
         State::Done(r) => {
             let (headline, notes, good) = summary(s, r);
             let mut actions = Vec::new();
-            if s.prices.undo.is_some() {
+            if s.can_undo_refresh() {
                 actions.push(small("Undo").on_press(|s: &mut App, _: &mut Tx| s.undo_refresh()).build(k).key("prices/banner/undo"));
             }
             actions.push(small("Dismiss").on_press(|s: &mut App, _: &mut Tx| s.dismiss_prices()).build(k).key("prices/banner/dismiss"));
@@ -260,60 +284,76 @@ pub fn banner(s: &App, k: &Kit) -> Option<El> {
     )
 }
 
-/// The first-time consent: exactly what is sent, to whom, and what never is.
+/// The consent: exactly what is sent, to whom, and what never is. It names the services this
+/// book hasn't agreed to yet and what each would be sent; with none to agree to it only asks
+/// for the book's currency.
 pub fn consent_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
-    let State::Consent { code } = &s.prices.state else { return };
+    let State::Consent { code, services } = &s.prices.state else { return };
     let asks = s.data.price_asks();
-    let of = |coins: bool| -> Vec<String> { asks.iter().filter(|a: &&Ask| a.is_coin() == coins).map(|a| a.symbol().to_owned()).collect() };
-    let (tickers, coins) = (of(false), of(true));
+    let of = |service: Service| -> Vec<String> { asks.iter().filter(|a: &&Ask| a.service() == service).map(|a| a.symbol().to_owned()).collect() };
     let para = |t: String| text(t).font(k.ty.ui).color(k.c.text_base).wrap();
-    // Exactly what goes to whom, service by service.
+    // Exactly what goes to whom, service by service: only the ones being agreed to now.
     let mut sent: Vec<El> = Vec::new();
-    if !tickers.is_empty() {
-        sent.push(
-            para(format!(
-                "Sent to Yahoo Finance ({}): {} symbol{}, and nothing else: {}.",
+    for service in services {
+        let symbols = of(*service);
+        let plural = if symbols.len() == 1 { "" } else { "s" };
+        sent.push(match service {
+            Service::Yahoo => para(format!(
+                "Sent to Yahoo Finance ({}): {} symbol{plural}, and nothing else: {}.",
                 source::YAHOO_HOSTS.join(" or "),
-                tickers.len(),
-                if tickers.len() == 1 { "" } else { "s" },
-                listed(&tickers)
+                symbols.len(),
+                listed(&symbols)
             ))
             .key("prices/consent/sent"),
-        );
-    }
-    if !coins.is_empty() {
-        sent.push(
-            para(format!(
-                "Sent to CoinGecko ({}): {} coin id{} and this book's currency code, and nothing else: {}.",
+            Service::CoinGecko => para(format!(
+                "Sent to CoinGecko ({}): {} coin id{plural} and this book's currency code, and nothing else: {}.",
                 source::COINGECKO_HOST,
-                coins.len(),
-                if coins.len() == 1 { "" } else { "s" },
-                listed(&coins)
+                symbols.len(),
+                listed(&symbols)
             ))
             .key("prices/consent/sent-coins"),
-        );
+        });
     }
     let field = LabeledInput::new(code, "This book's currency")
         .help("Its three-letter code. A price in another currency is not converted: that holding keeps the value you typed.")
         .key("prices/consent/code")
         .build(k, |s: &mut App| {
             if !matches!(s.prices.state, State::Consent { .. }) {
-                s.prices.state = State::Consent { code: Box::default() };
+                s.prices.state = State::Consent { code: Box::default(), services: Vec::new() };
             }
             match &mut s.prices.state {
-                State::Consent { code } => code,
+                State::Consent { code, .. } => code,
                 // Unreachable: set just above.
                 _ => &mut s.expenses.category_form.name,
             }
         });
-    FormDialog::new("prices/consent", "Refresh prices from the internet?")
-        .open(true)
-        .width(480.0)
-        .description(format!("Until now nothing in \u{201c}{}\u{201d} has left this Mac. Refreshing prices is the one exception, and only when you press the button.", s.book_name()))
-        .field(col().w_full().gap(8.0).children(sent))
-        .field(para("Never sent: how much of anything you hold, any amount or balance, account names, or anything else in the book. As with any website, each service sees this Mac's internet address.".into()))
-        .field(para("These services are free and not guaranteed: a price can be wrong, and they can refuse or stop working. Prices show when they were quoted, and a refresh can be undone.".into()))
-        .field(field)
+    let book = s.book_name();
+    let agreed: Vec<String> = Service::ALL.into_iter().filter(|x| s.data.agreed_to(*x)).map(|x| x.label().to_owned()).collect();
+    let naming: Vec<String> = services.iter().map(|x| x.label().to_owned()).collect();
+    let (title, about) = if services.is_empty() {
+        (
+            "What is this book's currency?",
+            format!("Prices are asked for and compared in the currency of \u{201c}{book}\u{201d}, and Money can't tell it from the symbol {}. Nothing new is sent: the same services as before.", s.symbol()),
+        )
+    } else if agreed.is_empty() {
+        (
+            "Refresh prices from the internet?",
+            format!("Until now nothing in \u{201c}{book}\u{201d} has left this Mac. Refreshing prices is the one exception, and only when you press the button."),
+        )
+    } else {
+        (
+            "Refresh prices from another service?",
+            format!("So far refreshing prices in \u{201c}{book}\u{201d} has asked only {}. The book now holds something priced by {}, which hasn't been asked before. Only when you press the button.", listed(&agreed), listed(&naming)),
+        )
+    };
+    let mut d = FormDialog::new("prices/consent", title).open(true).width(480.0).description(about);
+    if !services.is_empty() {
+        d = d
+            .field(col().w_full().gap(8.0).children(sent))
+            .field(para("Never sent: how much of anything you hold, any amount or balance, account names, or anything else in the book. As with any website, each service sees this Mac's internet address.".into()))
+            .field(para("These services are free and not guaranteed: a price can be wrong, and they can refuse or stop working. Prices show when they were quoted, and a refresh can be undone.".into()));
+    }
+    d.field(field)
         .cancel_label("Not now")
         .submit("Refresh prices", |s: &mut App, _: &mut Tx| s.confirm_price_consent())
         .on_cancel(|s: &mut App, _: &mut Tx| s.prices.state = State::Idle)

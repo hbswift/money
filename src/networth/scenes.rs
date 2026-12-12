@@ -128,11 +128,24 @@ pub const SCENES: &[Scene] = &[
         *s = App::scene(crate::model::demo_more::hoard(), Route::NetWorth);
         s.refresh_prices();
     }),
+    ("networth-consent-another", |s| {
+        // Yahoo was agreed to when the book held only tickers; its first coins ask again.
+        *s = App::scene(crate::model::demo_more::hoard(), Route::NetWorth);
+        s.data.agree_to(&[crate::model::prices::Service::Yahoo]);
+        s.refresh_prices();
+    }),
+    ("networth-consent-currency", |s| {
+        // Agreed to already, but the book's symbol is one no currency code can be guessed from.
+        *s = App::scene(crate::model::demo_more::held(), Route::NetWorth);
+        s.data.agree_to(&crate::model::prices::Service::ALL);
+        s.data.settings.currency_symbol = "kr".into();
+        s.refresh_prices();
+    }),
     ("networth-crypto-refreshed", |s| {
         // Yahoo answered for the tickers and the metals; CoinGecko refused, so every coin failed.
         use crate::model::prices::{Ask, Quote, QuoteError};
         *s = App::scene(crate::model::demo_more::hoard(), Route::NetWorth);
-        s.data.settings.price_consent = true;
+        s.data.agree_to(&crate::model::prices::Service::ALL);
         let at = 1_795_190_400;
         let mut answers: Vec<_> = [("VTI", 296.1), ("VXUS", 69.4), ("AAPL", 248.3), ("BND", 72.8), ("GC=F", 3_781.0), ("SI=F", 44.2)]
             .iter()
@@ -265,7 +278,7 @@ fn holding_scene(s: &mut App, account: &str, (ticker, shares, value): (&str, &st
 fn refreshed_scene(s: &mut App, answers: &[(&str, Result<f64, crate::model::prices::QuoteError>)]) {
     use crate::model::prices::{Ask, Quote};
     *s = App::scene(crate::model::demo_more::held(), Route::NetWorth);
-    s.data.settings.price_consent = true;
+    s.data.agree_to(&crate::model::prices::Service::ALL);
     let answers: Vec<_> =
         answers.iter().map(|(t, r)| (Ask::Ticker((*t).into()), r.clone().map(|price| Quote { price, currency: "USD".into(), at: 1_795_190_400 }))).collect();
     let (report, undo) = s.data.apply_prices(s.today, &answers);

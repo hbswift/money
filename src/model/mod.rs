@@ -5,6 +5,7 @@
 //! `expenses.rs`, `projection.rs`) as pure functions with unit tests; views only format.
 
 pub mod accounts;
+mod balances;
 pub mod book;
 pub mod coins;
 mod date;
@@ -91,11 +92,16 @@ pub struct Settings {
     /// pressed (the app's only network access).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub price_consent: bool,
+    /// The price services that consent names (`yahoo`, `coingecko`): one that isn't here is
+    /// asked about, saying what it would be sent, before anything goes to it. Names, so a
+    /// service a later version adds doesn't make this file unreadable.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub price_services: Vec<String>,
 }
 
 impl Default for Settings {
     fn default() -> Settings {
-        Settings { currency_symbol: "$".into(), color: BookColor::default(), currency_code: String::new(), price_consent: false }
+        Settings { currency_symbol: "$".into(), color: BookColor::default(), currency_code: String::new(), price_consent: false, price_services: Vec::new() }
     }
 }
 
