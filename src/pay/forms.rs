@@ -1,9 +1,11 @@
-//! Pay's dialogs about a person: add / edit (name, how often they're paid, and for a new
-//! person their salary), change salary (the amount and the date it takes effect), raises (the
-//! usual one and each coming year's), and "Delete this person?".
+//! Pay's dialogs about a person: add / edit (name, how often they're paid, for a new person
+//! their salary, and the optional filing status and state that have income tax worked out
+//! from the tables: `super::tax::setup_fields`), change salary (the amount and the date it
+//! takes effect), raises (the usual one and each coming year's), and "Delete this person?".
 //!
-//! Keys: `pay/person-form` (`/name`, `/frequency`, `/salary`, `/delete`), `pay/salary-form`
-//! (`/amount`, `/from`), `pay/raises` (`/usual`, `/year-{year}`), `pay/delete-person`.
+//! Keys: `pay/person-form` (`/name`, `/frequency`, `/salary`, `/filing`, `/state`, `/tax-help`,
+//! `/delete`), `pay/salary-form` (`/amount`, `/from`), `pay/raises` (`/usual`,
+//! `/year-{year}`), `pay/delete-person`.
 
 use rune::{El, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Field, Kit, Select, SelectAppearance, SelectState};
@@ -13,6 +15,7 @@ use crate::app::App;
 use crate::model::PersonId;
 use crate::model::pay::Frequency;
 use crate::model::projection::{format_rate, parse_rate};
+use crate::model::tax_tables::Filing;
 use crate::ui::{AmountDraft, AmountField, ConfirmDialog, DateDraft, DateInput, FormDialog, LabeledInput, TextDraft};
 
 #[derive(Clone, Debug, Default)]
@@ -24,6 +27,12 @@ pub struct PersonForm {
     pub frequency_menu: SelectState,
     /// A new person's salary.
     pub salary: AmountDraft,
+    /// The filing status, when income tax is to be worked out from the tables.
+    pub filing: Option<Filing>,
+    pub filing_menu: SelectState,
+    /// The state's postal code; empty: none.
+    pub state: String,
+    pub state_menu: SelectState,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -43,7 +52,7 @@ pub struct RaiseForm {
     pub years: Vec<(i32, TextDraft)>,
 }
 
-fn person_form(s: &mut App) -> &mut PersonForm {
+pub(super) fn person_form(s: &mut App) -> &mut PersonForm {
     s.pay.person_form.get_or_insert_with(PersonForm::default)
 }
 
@@ -75,7 +84,8 @@ impl App {
 
     pub fn open_edit_person(&mut self, id: PersonId) {
         if let Some(p) = self.data.person(id) {
-            self.pay.person_form = Some(PersonForm { editing: Some(id), name: TextDraft::new(&p.name), frequency: p.frequency, ..PersonForm::default() });
+            let state = p.tax_state().map(|(code, _)| code.to_owned()).unwrap_or_default();
+            self.pay.person_form = Some(PersonForm { editing: Some(id), name: TextDraft::new(&p.name), frequency: p.frequency, filing: p.filing, state, ..PersonForm::default() });
         }
     }
 
@@ -91,7 +101,7 @@ impl App {
             f.name.error = Some("Use at most 40 characters.".to_owned());
             return None;
         }
-        let (editing, frequency) = (f.editing, f.frequency);
+        let (editing, frequency, filing, state) = (f.editing, f.frequency, f.filing, f.state.clone());
         let id = match editing {
             Some(id) => {
                 let name = name?;
@@ -99,6 +109,12 @@ impl App {
                     if let Some(p) = d.person_mut(id) {
                         p.name = name;
                         p.frequency = frequency;
+                        p.filing = filing;
+                        // A code the tables don't know (a file from elsewhere) shows as "No
+                        // state" and is left as it is unless a state is chosen here.
+                        if !state.is_empty() || p.tax_state().is_some() {
+                            p.set_tax_setup(filing, &state);
+                        }
                     }
                 });
                 id
@@ -106,7 +122,13 @@ impl App {
             None => {
                 let salary = f.salary.validate(&symbol, false);
                 let (name, salary) = (name?, salary?);
-                self.edit(|d| d.add_person(&name, frequency, salary, today))
+                self.edit(|d| {
+                    let id = d.add_person(&name, frequency, salary, today);
+                    if let Some(p) = d.person_mut(id) {
+                        p.set_tax_setup(filing, &state);
+                    }
+                    id
+                })
             }
         };
         self.pay.person_form = None;
@@ -224,9 +246,11 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .key("pay/person-form/frequency-trigger");
         let mut d = FormDialog::new("pay/person-form", if editing { "Edit person" } else { "Add person" })
             .open(true)
+            .width(460.0)
             .field(name)
             .field(Field::new().label("Paid").control(frequency).build(k));
         if editing {
+            d = d.field(super::tax::setup_fields(f, k, layer));
             let delete = Button::new("Delete person\u{2026}")
                 .variant(ButtonVariant::Danger)
                 .control_size(ControlSize::Regular)
@@ -241,7 +265,7 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
                 .help("A year, before anything comes off.")
                 .key("pay/person-form/salary")
                 .build(k, |s: &mut App| &mut person_form(s).salary);
-            d = d.field(salary);
+            d = d.field(salary).field(super::tax::setup_fields(f, k, layer));
         }
         d.submit(if editing { "Save" } else { "Add person" }, |s: &mut App, _: &mut Tx| {
             s.submit_person();

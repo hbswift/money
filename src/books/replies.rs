@@ -10,7 +10,7 @@ impl App {
     pub fn handle_reply(&mut self, reply: Reply) {
         match reply {
             Reply::Listed(list) => self.books.list = list,
-            Reply::Locked { name, color, touch_id } => {
+            Reply::Locked { name, color, icon, touch_id } => {
                 self.books.busy = None;
                 self.books.delete = None;
                 // A Rename dialog left open goes too: renaming under the lock screen would
@@ -21,7 +21,7 @@ impl App {
                 if let Some(id) = self.books.locking_now.take() {
                     self.books.touch_id_asked.retain(|asked| *asked != id);
                 }
-                self.show_locked(name, color, touch_id);
+                self.show_locked(name, color, icon, touch_id);
             }
             // The book stays open, with why.
             Reply::LockRefused { why, writes, .. } => self.lock_was_refused(why, writes),

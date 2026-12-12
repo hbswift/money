@@ -4,7 +4,7 @@ use crate::model::BookColor;
 
 fn book(password: &str) -> (Lock, Envelope) {
     let lock = Lock::with_cost(password, Cost::TEST).unwrap_or_else(|e| panic!("{e}"));
-    let file = seal(b"{}", &lock, BookColor::Blue).unwrap_or_else(|e| panic!("{e}"));
+    let file = seal(b"{}", &lock, BookColor::Blue, Default::default()).unwrap_or_else(|e| panic!("{e}"));
     (lock, Envelope::parse(&file).unwrap_or_else(|e| panic!("{e:?}")))
 }
 

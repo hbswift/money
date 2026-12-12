@@ -91,7 +91,6 @@ impl App {
     /// The app over the book [`SCENE_BOOK`] holding `data`, saving through `store` (none:
     /// never saves; with one, to `<store root>/Books/Home.json`).
     pub fn new(data: Data, store: Option<Store>, today: Date) -> App {
-        let settings = crate::settings::Ui::new(&data);
         let books = crate::books::Ui { root: store.as_ref().map(|s| s.root().to_path_buf()), ..Default::default() };
         App {
             data,
@@ -109,7 +108,7 @@ impl App {
             projections: Default::default(),
             pay: Default::default(),
             retirement: Default::default(),
-            settings,
+            settings: Default::default(),
             gallery: Default::default(),
             prices: Default::default(),
             price_source: None,
@@ -145,9 +144,9 @@ impl App {
                 app.open_book(name, data);
                 app.books.security = startup.security;
             }
-            (None, Some((name, color))) => {
+            (None, Some((name, color, icon))) => {
                 // Its lock screen; the store says in a moment whether a fingerprint opens it.
-                app.show_locked(name.clone(), color, false);
+                app.show_locked(name.clone(), color, icon, false);
                 if let Some(store) = &app.store {
                     store.run(crate::store::Job::Open { name });
                 }

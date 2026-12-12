@@ -245,30 +245,17 @@ impl Holding {
     }
 }
 
-/// The book's currency code for a symbol, when it is one of the obvious ones.
-pub fn guess_currency(symbol: &str) -> &'static str {
-    match symbol.trim() {
-        "$" | "US$" => "USD",
-        "\u{20ac}" => "EUR",
-        "\u{a3}" => "GBP",
-        "C$" | "CA$" => "CAD",
-        "A$" => "AUD",
-        "\u{a5}" => "JPY",
-        _ => "",
-    }
-}
-
 impl Data {
-    /// Whether the book says what its currency is. A refresh asks until it does: the guess
-    /// from the symbol is only what the question is prefilled with (`$` is also Canada's).
+    /// Whether the book says what its currency is (one of `model::currency`'s list). A
+    /// refresh asks until it does; nothing is sent in a currency the book didn't name.
     pub fn has_currency_code(&self) -> bool {
-        !self.settings.currency_code.trim().is_empty()
+        self.currency().is_some()
     }
 
-    /// The book's currency as a code (`USD`): what fetched prices are compared with.
+    /// The book's currency as a code (`USD`): what fetched prices are compared with. Empty
+    /// for a file that doesn't say.
     pub fn currency_code(&self) -> String {
-        let set = self.settings.currency_code.trim().to_uppercase();
-        if set.is_empty() { guess_currency(self.symbol()).to_owned() } else { set }
+        self.settings.currency_code.trim().to_uppercase()
     }
 
     /// Everything a refresh would ask for, each once, in order: exactly what is sent.

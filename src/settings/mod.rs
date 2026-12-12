@@ -1,8 +1,10 @@
-//! Settings: the open book (its name, colour, currency symbol and file) and every book with its
+//! Settings: the open book (its name, colour, icon, currency and file) and every book with its
 //! file, size and when it last changed, in the folder that is the whole list.
 //!
-//! Keys: `settings/book` (rename `settings/rename`, colours `settings/color/{id}`, symbol
-//! `settings/symbol`, `settings/reveal`, `settings/export`), `settings/books` (a row
+//! Keys: `settings/book` (rename `settings/rename`, colours `settings/color/{id}`, icons
+//! `settings/icon/{id}`, the currency list `settings/currency-pick` with its trigger `settings/currency-pick-trigger` and
+//! rows `settings/currency-pick-option-{CODE}`, `settings/reveal`, `settings/export`),
+//! `settings/books` (a row
 //! `settings/books/{name}` with `…/rename`, `…/delete`, `…/open`; `settings/new-book`,
 //! `settings/reveal-folder`).
 
@@ -12,38 +14,34 @@ mod tests;
 mod security;
 
 use rune::{Cx, El, Tx, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit, TextInput};
+use rune_kit::{Button, ButtonVariant, ControlSize, Kit, Select, SelectAppearance, SelectOption};
 
 use crate::app::{App, Route, Scene};
 use crate::books::folder::file_name;
 use crate::books::manage::when;
 use crate::books::new_book::{code, shorten_home, size_words};
-use crate::model::{Data, Money, demo};
-use crate::ui::book::{book_tile, color_choice};
-use crate::ui::{Screen, TextDraft, TopBar, buttons, card, icons, page, theme};
+use crate::model::currency::{CURRENCIES, Currency};
+use crate::model::{Money, demo};
+use crate::ui::book::{book_tile, color_choice, icon_choice};
+use crate::ui::{Screen, TopBar, buttons, card, icons, page, theme};
 
 /// Settings' transient view state.
+#[derive(Default)]
 pub struct Ui {
-    /// The currency symbol field. Valid input applies as you type.
-    pub symbol: TextDraft,
+    /// The currency list.
+    pub currency_menu: rune_kit::SelectState,
     /// The "ask for a book's password again" menu.
     pub lock_menu: rune_kit::SelectState,
-}
-
-impl Ui {
-    pub fn new(data: &Data) -> Ui {
-        Ui { symbol: TextDraft::new(data.symbol()), lock_menu: Default::default() }
-    }
 }
 
 pub const SCENES: &[Scene] = &[
     ("settings", |s| {
         *s = crate::books::scenes::family(Route::Settings);
     }),
-    ("settings-invalid", |s| {
-        *s = App::scene(demo::data(), Route::Settings);
-        s.settings.symbol.edit = rune::TextEdit::new("12");
-        s.apply_currency_symbol();
+    ("settings-currency", |s| {
+        // The currency list open, on the book's own currency.
+        *s = crate::books::scenes::family(Route::Settings);
+        s.settings.currency_menu.open();
     }),
     ("notice", |s| {
         *s = App::scene(demo::data(), Route::Settings);
@@ -56,37 +54,13 @@ pub const SCENES: &[Scene] = &[
     }),
 ];
 
-/// Why `symbol` can't be a currency symbol, if it can't.
-pub fn symbol_error(symbol: &str) -> Option<&'static str> {
-    let s = symbol.trim();
-    if s.is_empty() {
-        Some("Enter a symbol, like $ or €.")
-    } else if s.chars().count() > 4 {
-        Some("Use at most 4 characters.")
-    } else if s.chars().any(|c| c.is_ascii_digit() || "+-−.,()".contains(c)) {
-        Some("Digits, signs, commas, periods and brackets would be confused with amounts.")
-    } else {
-        None
-    }
-}
-
 impl App {
-    /// Applies the symbol field when it's valid; shows why not otherwise.
-    pub fn apply_currency_symbol(&mut self) {
-        let typed = self.settings.symbol.value().to_owned();
-        match symbol_error(&typed) {
-            Some(e) => self.settings.symbol.error = Some(e.to_owned()),
-            None => {
-                self.settings.symbol.error = None;
-                if typed != self.data.symbol() {
-                    // The code that goes with the old symbol goes too: it is guessed again
-                    // from the new one, or asked for at the next price refresh.
-                    self.edit(|d| {
-                        d.settings.currency_symbol = typed;
-                        d.settings.currency_code.clear();
-                    });
-                }
-            }
+    /// The currency list's choice: the book's code and symbol change together, in one edit.
+    /// A code that isn't in the list changes nothing.
+    pub fn set_currency(&mut self, code: &str) {
+        let Some(currency) = Currency::by_code(code) else { return };
+        if self.data.currency() != Some(currency) || self.data.symbol() != currency.symbol {
+            self.edit(|d| d.set_currency(currency));
         }
     }
 
@@ -94,6 +68,13 @@ impl App {
     pub fn set_book_color(&mut self, color: crate::model::BookColor) {
         if self.data.settings.color != color {
             self.edit(|d| d.settings.color = color);
+        }
+    }
+
+    /// The open book's icon.
+    pub fn set_book_icon(&mut self, icon: crate::model::BookIcon) {
+        if self.data.settings.icon != icon {
+            self.edit(|d| d.settings.icon = icon);
         }
     }
 }
@@ -123,7 +104,7 @@ fn reveal_label() -> &'static str {
     if cfg!(target_os = "macos") { "Show in Finder" } else { "Show in folder" }
 }
 
-fn this_book(s: &App, k: &Kit) -> El {
+fn this_book(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     let name = s.book_name().to_owned();
     let rename_target = name.clone();
     let rename = small("Rename…")
@@ -133,30 +114,36 @@ fn this_book(s: &App, k: &Kit) -> El {
     let name_row = row()
         .gap(10.0)
         .items_center()
-        .child(book_tile(k, s.book_color(), 22.0))
+        .child(book_tile(k, s.book_color(), s.book_icon(), 22.0))
         .child(text(name.clone()).font(k.ty.ui_medium).color(k.c.text_base))
         .child(rename);
     let colours = color_choice(k, "settings/color", s.book_color(), |s: &mut App, c| s.set_book_color(c));
-    let draft = &s.settings.symbol;
-    let input = TextInput::new(&draft.edit)
-        .label("Currency symbol")
-        .width(Some(84.0))
-        .invalid(draft.error.is_some())
-        .on_edit(|s: &mut App| &mut s.settings.symbol.edit)
-        .on_change(|s: &mut App, _: &mut Tx| s.apply_currency_symbol())
-        .build(k)
-        .key("settings/symbol");
+    let icons_row = icon_choice(k, "settings/icon", s.book_icon(), s.book_color(), |s: &mut App, i| s.set_book_icon(i));
+    // `CODE symbol` rows, by code. A file that doesn't say its currency shows none chosen.
+    let options = CURRENCIES.iter().map(|x| SelectOption::new(x.code, x.label()));
+    let pick = Select::options("settings/currency-pick", options)
+        .appearance(SelectAppearance::Field)
+        .label("Currency")
+        .placeholder("Choose a currency")
+        .width(140.0)
+        .current(s.data.currency().map(|x| x.code))
+        .open_state(&s.settings.currency_menu, |s: &mut App| &mut s.settings.currency_menu)
+        // Thirty rows and about seven show: the list opens on the book's currency (the kit
+        // focuses the chosen row but leaves the list at its top).
+        .on_toggle_tx(|s: &mut App, tx: &mut Tx| {
+            if let Some(chosen) = s.data.currency() {
+                tx.scroll_center_in_instant("settings/currency-pick-content", format!("settings/currency-pick-option-{}", chosen.code));
+            }
+        })
+        .on_choose(|s: &mut App, code: &str, _: &mut Tx| s.set_currency(code))
+        .build(k, layer)
+        .key("settings/currency-pick-trigger");
     let example = format!(
-        "Amounts look like {} and {}. Each book has its own symbol.",
+        "Amounts look like {} and {}. Each book has its own currency.",
         Money::from_cents(123_456).format(s.symbol()),
         Money::from_cents(-123_456).format(s.symbol())
     );
-    let mut symbol = col().gap(6.0).child(
-        row().gap(12.0).items_center().flex_wrap().child(input).child(text(example).font(k.ty.small).color(k.c.text_muted).wrap().shrink().min_w(0.0)),
-    );
-    if let Some(e) = &draft.error {
-        symbol = symbol.child(text(e.clone()).font(k.ty.small).color(k.c.danger.fg).wrap().role("alert"));
-    }
+    let currency = row().gap(12.0).items_center().flex_wrap().child(pick).child(text(example).font(k.ty.small).color(k.c.text_muted).wrap().shrink().min_w(0.0));
     let file = match (s.book_path().or_else(|| s.books.folder().map(|f| f.join(file_name(&name)))), s.saves()) {
         (Some(path), saves) => {
             let listed = s.books.list.iter().find(|b| b.name == name);
@@ -207,7 +194,8 @@ fn this_book(s: &App, k: &Kit) -> El {
         .child(heading(k, "This book").mb(12.0))
         .child(line(k, "settings/name", "Name", name_row))
         .child(line(k, "settings/colour", "Colour", colours))
-        .child(line(k, "settings/currency", "Currency symbol", symbol))
+        .child(line(k, "settings/icon-line", "Icon", icons_row))
+        .child(line(k, "settings/currency", "Currency", currency))
         .child(line(k, "settings/password", "Password", security::password(s, k)))
         .child(line(k, "settings/prices", "Prices", security::prices(s, k)))
         .child(line(k, "settings/file", "File", file))
@@ -242,7 +230,7 @@ fn all_books(s: &App, k: &Kit, roomy: bool) -> El {
             .w(0.0)
             .gap(10.0)
             .items_center()
-            .child(book_tile(k, e.color, 22.0))
+            .child(book_tile(k, e.color, e.icon, 22.0))
             .child(text(e.name.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate().shrink().min_w(0.0));
         if e.open {
             name = name.child(row().px(6.0).radius(4.0).fill(k.c.hover).child(text("Open").font(k.ty.small_medium).color(k.c.text_muted)));
@@ -340,5 +328,5 @@ fn all_books(s: &App, k: &Kit, roomy: bool) -> El {
 pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
     let roomy = crate::ui::page_width(cx.window_size().0, sidebar) >= 760.0;
-    TopBar::new("Settings").over(page(k, "settings", [this_book(s, k), all_books(s, k, roomy), security::this_mac(s, k, layer)]))
+    TopBar::new("Settings").over(page(k, "settings", [this_book(s, k, layer), all_books(s, k, roomy), security::this_mac(s, k, layer)]))
 }

@@ -1,0 +1,203 @@
+{
+  "about": "US federal income tax: brackets and the standard deduction by filing status. Written by scripts/tax-tables.py; don't edit by hand.",
+  "sources": [
+    {
+      "url": "https://raw.githubusercontent.com/PolicyEngine/policyengine-us/master/policyengine_us/parameters/gov/irs/income/bracket.yaml",
+      "fetched": "2026-12-12",
+      "sha256": "659f527cc697dfbd93b9766d5237c22ef6c7c57914bbeda19844bd5e31866b66",
+      "what": "rates and bracket thresholds",
+      "licence": "AGPL-3.0 (PolicyEngine-US). Only the statutory figures are taken, into Money's own format."
+    },
+    {
+      "url": "https://raw.githubusercontent.com/PolicyEngine/policyengine-us/master/policyengine_us/parameters/gov/irs/deductions/standard/amount.yaml",
+      "fetched": "2026-12-12",
+      "sha256": "3512f5598db8380e935685aaaa2fdf8562fb7ddabaeb53dedba8a897dbb5d076",
+      "what": "standard deduction",
+      "licence": "AGPL-3.0 (PolicyEngine-US). Only the statutory figures are taken, into Money's own format."
+    }
+  ],
+  "years": {
+    "2025": {
+      "tax_year": 2025,
+      "note": "Form 1040-ES (2025) prints the standard deduction from before the One Big Beautiful Bill Act ($15,000, $22,500, $30,000); the amounts here are the enacted ones (Rev. Proc. 2025-32, section 3.01).",
+      "checked_against": [
+        {
+          "document": "Form 1040-ES (2025), Tax Rate Schedules",
+          "url": "https://www.irs.gov/pub/irs-prior/f1040es--2025.pdf"
+        },
+        {
+          "document": "Rev. Proc. 2025-32, section 3.01: the 2025 standard deduction as amended by the One Big Beautiful Bill Act",
+          "url": "https://www.irs.gov/pub/irs-drop/rp-25-32.pdf"
+        }
+      ],
+      "filing": {
+        "single": {
+          "standard_deduction": 15750,
+          "brackets": [
+            {"over": 0, "rate_ppm": 100000},
+            {"over": 11925, "rate_ppm": 120000},
+            {"over": 48475, "rate_ppm": 220000},
+            {"over": 103350, "rate_ppm": 240000},
+            {"over": 197300, "rate_ppm": 320000},
+            {"over": 250525, "rate_ppm": 350000},
+            {"over": 626350, "rate_ppm": 370000}
+          ]
+        },
+        "married_joint": {
+          "standard_deduction": 31500,
+          "brackets": [
+            {"over": 0, "rate_ppm": 100000},
+            {"over": 23850, "rate_ppm": 120000},
+            {"over": 96950, "rate_ppm": 220000},
+            {"over": 206700, "rate_ppm": 240000},
+            {"over": 394600, "rate_ppm": 320000},
+            {"over": 501050, "rate_ppm": 350000},
+            {"over": 751600, "rate_ppm": 370000}
+          ]
+        },
+        "married_separate": {
+          "standard_deduction": 15750,
+          "brackets": [
+            {"over": 0, "rate_ppm": 100000},
+            {"over": 11925, "rate_ppm": 120000},
+            {"over": 48475, "rate_ppm": 220000},
+            {"over": 103350, "rate_ppm": 240000},
+            {"over": 197300, "rate_ppm": 320000},
+            {"over": 250525, "rate_ppm": 350000},
+            {"over": 375800, "rate_ppm": 370000}
+          ]
+        },
+        "head_of_household": {
+          "standard_deduction": 23625,
+          "brackets": [
+            {"over": 0, "rate_ppm": 100000},
+            {"over": 17000, "rate_ppm": 120000},
+            {"over": 64850, "rate_ppm": 220000},
+            {"over": 103350, "rate_ppm": 240000},
+            {"over": 197300, "rate_ppm": 320000},
+            {"over": 250500, "rate_ppm": 350000},
+            {"over": 626350, "rate_ppm": 370000}
+          ]
+        }
+      }
+    },
+    "2026": {
+      "tax_year": 2026,
+      "checked_against": [
+        {
+          "document": "Form 1040-ES (2026), Tax Rate Schedules and standard deduction",
+          "url": "https://www.irs.gov/pub/irs-prior/f1040es--2026.pdf"
+        }
+      ],
+      "filing": {
+        "single": {
+          "standard_deduction": 16100,
+          "brackets": [
+            {"over": 0, "rate_ppm": 100000},
+            {"over": 12400, "rate_ppm": 120000},
+            {"over": 50400, "rate_ppm": 220000},
+            {"over": 105700, "rate_ppm": 240000},
+            {"over": 201775, "rate_ppm": 320000},
+            {"over": 256225, "rate_ppm": 350000},
+            {"over": 640600, "rate_ppm": 370000}
+          ]
+        },
+        "married_joint": {
+          "standard_deduction": 32200,
+          "brackets": [
+            {"over": 0, "rate_ppm": 100000},
+            {"over": 24800, "rate_ppm": 120000},
+            {"over": 100800, "rate_ppm": 220000},
+            {"over": 211400, "rate_ppm": 240000},
+            {"over": 403550, "rate_ppm": 320000},
+            {"over": 512450, "rate_ppm": 350000},
+            {"over": 768700, "rate_ppm": 370000}
+          ]
+        },
+        "married_separate": {
+          "standard_deduction": 16100,
+          "brackets": [
+            {"over": 0, "rate_ppm": 100000},
+            {"over": 12400, "rate_ppm": 120000},
+            {"over": 50400, "rate_ppm": 220000},
+            {"over": 105700, "rate_ppm": 240000},
+            {"over": 201775, "rate_ppm": 320000},
+            {"over": 256225, "rate_ppm": 350000},
+            {"over": 384350, "rate_ppm": 370000}
+          ]
+        },
+        "head_of_household": {
+          "standard_deduction": 24150,
+          "brackets": [
+            {"over": 0, "rate_ppm": 100000},
+            {"over": 17700, "rate_ppm": 120000},
+            {"over": 67450, "rate_ppm": 220000},
+            {"over": 105700, "rate_ppm": 240000},
+            {"over": 201750, "rate_ppm": 320000},
+            {"over": 256200, "rate_ppm": 350000},
+            {"over": 640600, "rate_ppm": 370000}
+          ]
+        }
+      }
+    },
+    "2027": {
+      "tax_year": 2027,
+      "checked_against": [
+        {
+          "document": "Rev. Proc. 2026-35, sections 3.01 and 3.15",
+          "url": "https://www.irs.gov/pub/irs-drop/rp-26-35.pdf"
+        }
+      ],
+      "filing": {
+        "single": {
+          "standard_deduction": 16600,
+          "brackets": [
+            {"over": 0, "rate_ppm": 100000},
+            {"over": 12800, "rate_ppm": 120000},
+            {"over": 52025, "rate_ppm": 220000},
+            {"over": 109125, "rate_ppm": 240000},
+            {"over": 208325, "rate_ppm": 320000},
+            {"over": 264550, "rate_ppm": 350000},
+            {"over": 661375, "rate_ppm": 370000}
+          ]
+        },
+        "married_joint": {
+          "standard_deduction": 33200,
+          "brackets": [
+            {"over": 0, "rate_ppm": 100000},
+            {"over": 25600, "rate_ppm": 120000},
+            {"over": 104050, "rate_ppm": 220000},
+            {"over": 218250, "rate_ppm": 240000},
+            {"over": 416650, "rate_ppm": 320000},
+            {"over": 529100, "rate_ppm": 350000},
+            {"over": 793650, "rate_ppm": 370000}
+          ]
+        },
+        "married_separate": {
+          "standard_deduction": 16600,
+          "brackets": [
+            {"over": 0, "rate_ppm": 100000},
+            {"over": 12800, "rate_ppm": 120000},
+            {"over": 52025, "rate_ppm": 220000},
+            {"over": 109125, "rate_ppm": 240000},
+            {"over": 208325, "rate_ppm": 320000},
+            {"over": 264550, "rate_ppm": 350000},
+            {"over": 396825, "rate_ppm": 370000}
+          ]
+        },
+        "head_of_household": {
+          "standard_deduction": 24925,
+          "brackets": [
+            {"over": 0, "rate_ppm": 100000},
+            {"over": 18250, "rate_ppm": 120000},
+            {"over": 69650, "rate_ppm": 220000},
+            {"over": 109100, "rate_ppm": 240000},
+            {"over": 208300, "rate_ppm": 320000},
+            {"over": 264550, "rate_ppm": 350000},
+            {"over": 661350, "rate_ppm": 370000}
+          ]
+        }
+      }
+    }
+  }
+}

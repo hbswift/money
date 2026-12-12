@@ -29,7 +29,7 @@ pub fn view(s: &App, k: &Kit) -> El {
         .items_center()
         .pb(24.0)
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
-        .child(book_tile(k, s.book_color(), 52.0))
+        .child(book_tile(k, s.book_color(), s.book_icon(), 52.0))
         .child(
             col()
                 .grow(1.0)

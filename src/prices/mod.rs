@@ -4,13 +4,15 @@
 //! fetched price does to the book is `model::prices`; where it comes from is `source.rs`.
 //!
 //! States: asking for consent (once per book for each service, naming what it would be
-//! sent, before anything goes to it; and whenever the book's currency code isn't known),
+//! sent, before anything goes to it; and, for a file that doesn't say its currency, which of
+//! `model::currency`'s list it is: the same list as Settings, never free text),
 //! refreshing (can be stopped), done (what changed, with Undo while nothing has been edited
 //! since), and the failures: offline, refused for now, some symbols not found. The button
 //! rests for a minute after a refresh.
 //!
 //! Keys: `prices/refresh` (the button), `prices/banner` (`/stop`, `/undo`, `/dismiss`),
-//! `prices/consent` (`/code`).
+//! `prices/consent` (the currency list, when it is asked: `prices/consent/currency`, its
+//! trigger `prices/consent/currency-trigger`, a row `prices/consent/currency-option-{CODE}`).
 
 pub mod source;
 #[cfg(test)]
@@ -22,14 +24,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use rune::{El, Tx, col, icon, row, text};
-use rune_kit::Kit;
+use rune_kit::{Field, Kit, Select, SelectAppearance, SelectOption, SelectState};
 
 pub use source::Source;
 
 use crate::app::App;
 use crate::books::lock::clock_words;
+use crate::model::currency::{CURRENCIES, Currency};
 use crate::model::prices::{Answer, Ask, QuoteError, Report, Service, Undo};
-use crate::ui::{FormDialog, LabeledInput, TextDraft, buttons, icons};
+use crate::ui::{FormDialog, buttons, icons};
 
 /// How long the button rests after a refresh, in seconds.
 pub const REST: u64 = 60;
@@ -40,9 +43,10 @@ pub enum State {
     #[default]
     Idle,
     /// Before a service is first asked in this book: what is sent and to whom (`services`:
-    /// the ones not agreed to yet), and the book's currency. With no service to agree to,
-    /// only the currency is asked for (it isn't known).
-    Consent { code: Box<TextDraft>, services: Vec<Service> },
+    /// the ones not agreed to yet). A book whose file doesn't say its currency is asked for
+    /// it too, from the list (`currency`: the one chosen so far; `missing`: Refresh prices
+    /// was pressed with none chosen); with no service to agree to, that is all it asks.
+    Consent { currency: Option<&'static Currency>, menu: SelectState, missing: bool, services: Vec<Service> },
     /// Asking the service; `stop` ends it after the request under way. `currency`: the
     /// book's currency code it was started with, which the answers are applied in.
     Running { stop: Arc<AtomicBool>, asked: usize, currency: String },
@@ -76,30 +80,47 @@ impl App {
             return;
         }
         let services = self.data.services_to_ask();
-        // The currency is asked for whenever the book doesn't say it: a guess from the
-        // symbol is offered in the field, never acted on unseen.
+        // The currency is asked for whenever the book doesn't say it: the list starts on
+        // what its symbol suggests, when that settles it; never acted on unseen.
         if !services.is_empty() || !self.data.has_currency_code() {
-            self.prices.state = State::Consent { code: Box::new(TextDraft::new(&self.data.currency_code())), services };
+            let currency = Currency::for_symbol(self.data.symbol());
+            self.prices.state = State::Consent { currency, menu: SelectState::default(), missing: false, services };
             return;
         }
         self.start_refresh();
     }
 
     /// "Refresh prices" in the consent dialog: remembers the consent to the services it named
-    /// and the currency in the book, then refreshes.
+    /// (and, for a book that didn't say, the currency chosen), then refreshes.
     pub fn confirm_price_consent(&mut self) {
-        let State::Consent { code, services } = &mut self.prices.state else { return };
-        let typed = code.value().to_uppercase();
-        if typed.len() != 3 || !typed.chars().all(|c| c.is_ascii_alphabetic()) {
-            code.error = Some("Enter the currency's three-letter code, like USD.".into());
-            return;
-        }
+        let State::Consent { currency, services, missing, .. } = &mut self.prices.state else { return };
+        // A book that has its currency keeps it: the dialog didn't ask.
+        let chosen = match (self.data.currency(), *currency) {
+            (Some(_), _) => None,
+            (None, Some(picked)) => Some(picked),
+            (None, None) => {
+                *missing = true;
+                return;
+            }
+        };
         let services = std::mem::take(services);
         self.edit(|d| {
             d.agree_to(&services);
-            d.settings.currency_code = typed;
+            if let Some(currency) = chosen {
+                d.set_currency(currency);
+            }
         });
         self.start_refresh();
+    }
+
+    /// The consent's currency list: the row chosen.
+    pub fn choose_consent_currency(&mut self, code: &str) {
+        if let State::Consent { currency, missing, .. } = &mut self.prices.state
+            && let Some(picked) = Currency::by_code(code)
+        {
+            *currency = Some(picked);
+            *missing = false;
+        }
     }
 
     fn start_refresh(&mut self) {
@@ -317,10 +338,10 @@ pub fn banner(s: &App, k: &Kit) -> Option<El> {
 }
 
 /// The consent: exactly what is sent, to whom, and what never is. It names the services this
-/// book hasn't agreed to yet and what each would be sent; with none to agree to it only asks
-/// for the book's currency.
+/// book hasn't agreed to yet and what each would be sent. A book whose file doesn't say its
+/// currency is asked for it from the list; with no service to agree to, that is all it asks.
 pub fn consent_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
-    let State::Consent { code, services } = &s.prices.state else { return };
+    let State::Consent { currency, menu, missing, services } = &s.prices.state else { return };
     let asks = s.data.price_asks();
     let of = |service: Service| -> Vec<String> { asks.iter().filter(|a: &&Ask| a.service() == service).map(|a| a.symbol().to_owned()).collect() };
     let para = |t: String| text(t).font(k.ty.ui).color(k.c.text_base).wrap();
@@ -346,26 +367,50 @@ pub fn consent_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .key("prices/consent/sent-coins"),
         });
     }
-    let field = LabeledInput::new(code, "This book's currency")
-        .help("Its three-letter code. A price in another currency is not converted: that holding keeps the value you typed.")
-        .key("prices/consent/code")
-        .build(k, |s: &mut App| {
-            if !matches!(s.prices.state, State::Consent { .. }) {
-                s.prices.state = State::Consent { code: Box::default(), services: Vec::new() };
-            }
-            match &mut s.prices.state {
-                State::Consent { code, .. } => code,
-                // Unreachable: set just above.
-                _ => &mut s.expenses.category_form.name,
-            }
-        });
+    // Only for a book that doesn't say: the same list as Settings, so nothing outside it
+    // can be entered here.
+    let field = s.data.currency().is_none().then(|| {
+        let options = CURRENCIES.iter().map(|x| SelectOption::new(x.code, x.label()));
+        let pick = Select::options("prices/consent/currency", options)
+            .appearance(SelectAppearance::Field)
+            .fill()
+            .label("This book's currency")
+            .placeholder("Choose a currency")
+            .invalid(*missing)
+            .current(currency.map(|x| x.code))
+            .open_state(menu, |s: &mut App| {
+                if !matches!(s.prices.state, State::Consent { .. }) {
+                    s.prices.state = State::Consent { currency: None, menu: SelectState::default(), missing: false, services: Vec::new() };
+                }
+                match &mut s.prices.state {
+                    State::Consent { menu, .. } => menu,
+                    // Unreachable: set just above.
+                    _ => &mut s.settings.currency_menu,
+                }
+            })
+            // As in Settings: the list opens on the row chosen so far, not at its top.
+            .on_toggle_tx(|s: &mut App, tx: &mut Tx| {
+                if let State::Consent { currency: Some(chosen), .. } = &s.prices.state {
+                    tx.scroll_center_in_instant("prices/consent/currency-content", format!("prices/consent/currency-option-{}", chosen.code));
+                }
+            })
+            .on_choose(|s: &mut App, code: &str, _: &mut Tx| s.choose_consent_currency(code))
+            .build(k, layer)
+            .key("prices/consent/currency-trigger");
+        Field::new()
+            .label("This book's currency")
+            .control(pick)
+            .suffix("Amounts in this book are then written with its symbol. A price in another currency is not converted: that holding keeps the value you typed.")
+            .error_opt(missing.then_some("Choose this book's currency."))
+            .build(k)
+    });
     let book = s.book_name();
     let agreed: Vec<String> = Service::ALL.into_iter().filter(|x| s.data.agreed_to(*x)).map(|x| x.label().to_owned()).collect();
     let naming: Vec<String> = services.iter().map(|x| x.label().to_owned()).collect();
     let (title, about) = if services.is_empty() {
         (
             "What is this book's currency?",
-            format!("Prices are asked for and compared in the currency of \u{201c}{book}\u{201d}, and its symbol, {}, doesn't settle which that is. Nothing new is sent: the same services as before.", s.symbol()),
+            format!("Prices are asked for and compared in the currency of \u{201c}{book}\u{201d}, and its file doesn't say which that is. Nothing new is sent: the same services as before."),
         )
     } else if agreed.is_empty() {
         (
@@ -385,8 +430,10 @@ pub fn consent_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .field(para("Never sent: how much of anything you hold, any amount or balance, account names, or anything else in the book. As with any website, each service sees this Mac's internet address.".into()))
             .field(para("These services are free and not guaranteed: a price can be wrong, and they can refuse or stop working. Prices show when they were quoted, and a refresh can be undone.".into()));
     }
-    d.field(field)
-        .cancel_label("Not now")
+    if let Some(field) = field {
+        d = d.field(field);
+    }
+    d.cancel_label("Not now")
         .submit("Refresh prices", |s: &mut App, _: &mut Tx| s.confirm_price_consent())
         .on_cancel(|s: &mut App, _: &mut Tx| s.prices.state = State::Idle)
         .build(k, layer);

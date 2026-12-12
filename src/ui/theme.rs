@@ -91,7 +91,7 @@ pub fn book_ink(k: &Kit, c: crate::model::BookColor) -> Color {
     rune::color::hex(hex).unwrap_or(k.c.text_accent)
 }
 
-/// What sits on a book-coloured tile (the book glyph): white on light, near-black on dark.
+/// What sits on a book-coloured tile (the book's icon): white on light, near-black on dark.
 pub fn on_book(k: &Kit) -> Color {
     if k.dark { rune::color::hex("#12141A").unwrap_or(k.c.black) } else { k.c.white }
 }

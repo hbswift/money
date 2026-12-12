@@ -77,6 +77,33 @@ fn colours_read_leniently_and_suggest_unused_ones() {
 }
 
 #[test]
+fn icons_read_leniently_default_to_the_book_and_come_back() {
+    assert_eq!((BookIcon::default(), Data::new_file().settings.icon), (BookIcon::Book, BookIcon::Book), "a new book has the book");
+    assert_eq!((BookIcon::ALL.len(), BookIcon::ALL[0]), (BookColor::ALL.len(), BookIcon::Book), "six, as many as the colours");
+    // A file from before icons, an icon a later version added, and something that isn't a name
+    // all load, with the book.
+    for settings in [r#"{"color":"violet"}"#, r#"{"color":"violet","icon":"rocket"}"#, r#"{"color":"violet","icon":7}"#, r#"{"color":"violet","icon":null}"#] {
+        let d: Data = serde_json::from_str(&format!(r#"{{"version":1,"settings":{settings}}}"#)).unwrap_or_else(|e| panic!("{settings}: {e}"));
+        assert_eq!((d.settings.icon, d.settings.color), (BookIcon::Book, BookColor::Violet), "{settings}");
+    }
+    // Every icon is saved under its id and read back, with any colour.
+    for (icon, color) in BookIcon::ALL.into_iter().zip(BookColor::ALL.into_iter().rev()) {
+        let mut d = Data::new_file();
+        (d.settings.icon, d.settings.color) = (icon, color);
+        let json = serde_json::to_string(&d).unwrap_or_default();
+        assert!(json.contains(&format!(r#""icon":"{}""#, icon.id())), "{json}");
+        let back: Data = serde_json::from_str(&json).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!((back.settings.icon, back.settings.color), (icon, color));
+        assert_eq!(BookIcon::from_id(icon.id()), icon);
+        assert_eq!(BookSummary::of(&d).icon, icon, "the listing carries it, as it carries the colour");
+    }
+    assert_eq!(BookIcon::from_id("rocket"), BookIcon::Book);
+    let names = BookIcon::ALL.map(BookIcon::name);
+    assert_eq!(names, ["Book", "House", "Briefcase", "Piggy bank", "Sprout", "Star"]);
+    assert_eq!(BookIcon::PiggyBank.id(), "piggy-bank");
+}
+
+#[test]
 fn summaries_count_what_a_book_holds() {
     let s = BookSummary::of(&demo::data());
     assert!(s.accounts > 0 && s.snapshots > 0 && s.bills > 0 && s.scenarios == 3);

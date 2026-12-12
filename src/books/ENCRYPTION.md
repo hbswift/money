@@ -24,9 +24,14 @@ is a plain JSON file, exactly as before. A book with a password is the envelope 
      new key (a changed password) starts the count again.
    - the 16-byte tag appended to the ciphertext,
    - the **header as associated data**: the exact bytes
-     `money-encrypted:1|argon2id|19|<m>|<t>|<p>|<salt, base64>|aes-256-gcm|<colour>`.
-     Changing the format version, any KDF parameter, the salt, the cipher name or the colour
-     makes decryption fail. The nonce is authenticated by GCM itself.
+     `money-encrypted:1|icon=<icon>|argon2id|19|<m>|<t>|<p>|<salt, base64>|aes-256-gcm|<colour>`.
+     Changing the format version, the icon, any KDF parameter, the salt, the cipher name or
+     the colour makes decryption fail. The nonce is authenticated by GCM itself.
+     A file with no `icon` (see below) has the same header without the `icon=<icon>|` part,
+     which is the header from before books had icons. The icon is named second, where such a
+     file has `argon2id`, so no header with an icon is also the header of a file without
+     one: an icon can't be taken out of a file, or tucked into the colour's text, with the
+     header's bytes left as they were.
 
 3. **Nothing public-key.** No key pair, no key agreement, no signature. Argon2id and
    AES-256 keep a 256-bit key against Grover's search; there is nothing for Shor's algorithm
@@ -43,19 +48,30 @@ One JSON object, so a book is still one `.json` file:
   "kdf": { "name": "argon2id", "version": 19, "m_kib": 65536, "t": 3, "p": 1, "salt": "<base64, 16 bytes>" },
   "cipher": "aes-256-gcm",
   "color": "violet",
+  "icon": "piggy-bank",
   "nonce": "<base64, 12 bytes>",
   "ciphertext": "<base64: AES-256-GCM of the book's JSON, tag last>",
-  "check": "<hex SHA-256 of every field above, in this order>"
+  "check": "<hex SHA-256 of the header as authenticated, the nonce and the ciphertext (see `check` below)>"
 }
 ```
 
 - `money_encrypted` is the envelope's format version. A larger number than this build knows
   is "from a newer Money": opening it gives the rule for any file from a newer version (it is
   renamed to a `.corrupt-<time>` copy, never changed or overwritten, and the app says so).
-- `color` is the only thing about the book that is readable without the password (with its
-  file name): a locked book shows its name and colour in the switcher. It is authenticated.
+- `color` and `icon` are the only things about the book that are readable without the
+  password (with its file name): a locked book shows its name on its own tile, in its colour
+  with its icon, in the switcher, in Settings and on its lock screen (the owner's call for
+  the icon, December 2026: the same as the colour). Both say whose book it is and nothing of
+  what is in it; both are authenticated, and both are written again from the book on every
+  save, so they are never out of step with it. Each is one of six words; a word this build
+  doesn't know (a later Money's) reads as the default (blue, the book) and the file still
+  opens.
+- `icon` was added after the first envelopes. Every envelope written now has it. One
+  without it reads as the book icon and opens as it always did (its header has no icon
+  part). An `icon` containing `|`, the header's separator, is damage.
 - `check` is **not** security: it is a plain SHA-256 over the associated-data string, the
-  nonce and the ciphertext, so that damage (a cut-short download, a bad disk) can be told from
+  nonce and the ciphertext (the last two as their base64 text, as in the file), each of the
+  three followed by one zero byte, so that damage (a cut-short download, a bad disk) can be told from
   a wrong password. If `check` doesn't match, the file is damaged and gets the corrupt-file
   rule (`.corrupt-<time>` copy, never overwritten). If `check` matches and decryption fails,
   the password is wrong: said under the field, nothing renamed, no counter or lock-out.
@@ -74,7 +90,9 @@ the old password; the app says so. An export of an encrypted book is encrypted w
 key (a fresh nonce). An encrypted file that is imported keeps its password but not its key:
 the new book's key is derived again from that password under a new salt, so the two books
 share nothing (the Keychain's items are named by salt, and locking, deleting or re-keying one
-must not touch the other's).
+must not touch the other's). The colour and the icon in an envelope are always the book's
+own at that write: a changed or removed password and an export write the ones the book has,
+and an imported book has the ones chosen for it in the dialog, as a plain import does.
 
 A book this session has opened or made as encrypted is never written readable by a save or an
 export, whatever is at its path (a file moved away in Finder changes nothing): without its

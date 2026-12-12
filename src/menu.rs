@@ -174,10 +174,25 @@ pub fn on_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
 }
 
+/// A build number as About prints it: its digits, or `0` for anything that isn't a number.
+fn build_number(raw: &str) -> &str {
+    let t = raw.trim();
+    if !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit()) { t } else { "0" }
+}
+
+/// What About Money says: the version (Cargo's) and the build number, both compiled into the
+/// binary (`build.rs` sets `MONEY_BUILD`: the commit count, the same number the packaging
+/// writes to `Info.plist`), so the panel reads "Version 0.2.0 (96)" with or without a bundle.
+pub fn about_version() -> (&'static str, &'static str) {
+    (env!("CARGO_PKG_VERSION"), build_number(env!("MONEY_BUILD")))
+}
+
 fn about(_: &mut App, _: &mut Tx) {
+    let (version, build) = about_version();
     let panel = AboutPanel::new()
         .name("Money")
-        .version(env!("CARGO_PKG_VERSION"))
+        .version(version)
+        .build(build)
         .credits("Net worth, expenses and projections, kept in a file per book on this Mac.");
     panel.show().ok();
 }

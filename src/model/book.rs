@@ -1,7 +1,7 @@
 //! Books: one person's or household's finances, kept in one file named after the book.
 //!
-//! The pure parts live here: the colour a book carries in its own file, what a book's file name
-//! may be, and the short summary the switcher, the import preview and the delete dialog show.
+//! The pure parts live here: the colour and the icon a book carries in its own file, what a
+//! book's file name may be, and the short summary the switcher, the import preview and the delete dialog show.
 //! The files themselves are `crate::books`'s.
 
 use serde::{Deserialize, Deserializer, Serialize};
@@ -63,6 +63,61 @@ impl BookColor {
 /// Reads a colour, taking anything unknown (a later version's colour, a typo) as the default
 /// rather than refusing the whole file.
 pub fn lenient_color<'de, D: Deserializer<'de>>(d: D) -> Result<BookColor, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(serde_json::from_value(v).unwrap_or_default())
+}
+
+/// A book's icon: what its tile shows. Six, as many as the colours, and any icon goes with any
+/// colour. The drawings are `ui::icons`'s (`ui::book::glyph`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum BookIcon {
+    #[default]
+    Book,
+    House,
+    Briefcase,
+    PiggyBank,
+    Sprout,
+    Star,
+}
+
+impl BookIcon {
+    pub const ALL: [BookIcon; 6] =
+        [BookIcon::Book, BookIcon::House, BookIcon::Briefcase, BookIcon::PiggyBank, BookIcon::Sprout, BookIcon::Star];
+
+    /// The icon's name, for screen readers ("Piggy bank").
+    pub fn name(self) -> &'static str {
+        match self {
+            BookIcon::Book => "Book",
+            BookIcon::House => "House",
+            BookIcon::Briefcase => "Briefcase",
+            BookIcon::PiggyBank => "Piggy bank",
+            BookIcon::Sprout => "Sprout",
+            BookIcon::Star => "Star",
+        }
+    }
+
+    /// A stable lower-case id (`"piggy-bank"`), for keys. It is also the word saved in a
+    /// book's file and written in an encrypted book's envelope.
+    pub fn id(self) -> &'static str {
+        match self {
+            BookIcon::Book => "book",
+            BookIcon::House => "house",
+            BookIcon::Briefcase => "briefcase",
+            BookIcon::PiggyBank => "piggy-bank",
+            BookIcon::Sprout => "sprout",
+            BookIcon::Star => "star",
+        }
+    }
+
+    /// The icon `id` names; anything else (a later version's icon, a typo) is the default.
+    pub fn from_id(id: &str) -> BookIcon {
+        BookIcon::ALL.into_iter().find(|i| i.id() == id).unwrap_or_default()
+    }
+}
+
+/// Reads an icon as [`lenient_color`] reads a colour: anything unknown is the default.
+pub fn lenient_icon<'de, D: Deserializer<'de>>(d: D) -> Result<BookIcon, D::Error> {
     let v = serde_json::Value::deserialize(d)?;
     Ok(serde_json::from_value(v).unwrap_or_default())
 }
@@ -171,7 +226,11 @@ pub fn suggest_name(file_stem: &str) -> String {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct BookSummary {
     pub color: BookColor,
+    pub icon: BookIcon,
     pub symbol: String,
+    /// The book's currency code (`USD`); empty when its file doesn't say. Books are only
+    /// added up when this is the same: `$` alone is nine currencies.
+    pub code: String,
     pub accounts: usize,
     pub snapshots: usize,
     pub bills: usize,
@@ -186,7 +245,9 @@ impl BookSummary {
     pub fn of(d: &Data) -> BookSummary {
         BookSummary {
             color: d.settings.color,
+            icon: d.settings.icon,
             symbol: d.symbol().to_owned(),
+            code: d.currency_code(),
             accounts: d.accounts.len(),
             snapshots: d.snapshots.len(),
             bills: d.bills.len(),

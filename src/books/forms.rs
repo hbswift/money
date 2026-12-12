@@ -3,13 +3,15 @@
 use std::path::PathBuf;
 
 use crate::books::folder::{Preview, ReadError};
-use crate::model::BookColor;
+use crate::model::{BookColor, BookIcon};
 use crate::ui::{PasswordDraft, TextDraft};
 
-/// New book: a name, a colour, and what to start from.
+/// New book: a name, a colour, an icon, and what to start from.
 pub struct NewBook {
     pub name: TextDraft,
     pub color: BookColor,
+    /// The book's icon: the book itself until another is picked.
+    pub icon: BookIcon,
     /// "A Money file" rather than "An empty book".
     pub from_file: bool,
     /// The file chosen to import from.
@@ -33,6 +35,7 @@ impl NewBook {
         NewBook {
             name: TextDraft::new(name),
             color,
+            icon: BookIcon::default(),
             from_file: false,
             source: None,
             preview: None,

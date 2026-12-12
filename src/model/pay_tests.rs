@@ -36,7 +36,7 @@ fn alex() -> (Data, PersonId) {
 fn the_worked_payslip_comes_out_to_the_cent() {
     let (d, id) = alex();
     let p = d.person(id).unwrap_or_else(|| panic!("alex"));
-    let b = p.breakdown(usd(104_000));
+    let b = p.breakdown(usd(104_000), 2026);
     assert_eq!((b.before_tax, b.taxable), (usd(8_450), usd(95_550)));
     assert_eq!(b.taxes, Money::from_cents(1_337_700 + 429_975 + 592_410 + 138_548));
     assert_eq!(b.after_tax, usd(520));
@@ -55,7 +55,7 @@ fn the_worked_payslip_comes_out_to_the_cent() {
 fn what_if_scales_the_percentages_and_keeps_the_fixed_amounts() {
     let (d, id) = alex();
     let p = d.person(id).unwrap_or_else(|| panic!("alex"));
-    let b = p.breakdown(usd(120_000));
+    let b = p.breakdown(usd(120_000), 2026);
     // 401(k) 6% of 120,000 = 7,200; health stays 2,210; taxable 110,590.
     assert_eq!((b.before_tax, b.taxable), (usd(9_410), usd(110_590)));
     // Taxes at 14 + 4.5 + 6.2 + 1.45 = 26.15% of taxable, line by line.
@@ -64,7 +64,7 @@ fn what_if_scales_the_percentages_and_keeps_the_fixed_amounts() {
     assert_eq!(b.take_home, usd(120_000) - b.before_tax - b.taxes - b.after_tax);
     // No lines at all: everything is taken home.
     let bare = Person { lines: Vec::new(), ..p.clone() };
-    assert_eq!(bare.breakdown(usd(50_000)).take_home, usd(50_000));
+    assert_eq!(bare.breakdown(usd(50_000), 2026).take_home, usd(50_000));
 }
 
 #[test]
@@ -95,7 +95,7 @@ fn raises_compound_and_a_year_can_have_its_own() {
     // 104,000 → ×1.03 = 107,120 → ×1.08 = 115,689.60 → ×1.03 = 119,160.288 → 119,160.29
     assert_eq!(years.iter().map(|y| y.salary.cents()).collect::<Vec<_>>(), [10_400_000, 10_712_000, 11_568_960, 11_916_029]);
     assert_eq!(years[0].take_home, Money::from_cents(7_004_367));
-    assert_eq!(years[1].take_home, p.breakdown(years[1].salary).take_home);
+    assert_eq!(years[1].take_home, p.breakdown(years[1].salary, 2026).take_home);
     assert!(years.windows(2).all(|w| w[0].take_home < w[1].take_home));
 }
 
@@ -163,7 +163,7 @@ fn before_tax_lines_larger_than_the_salary_leave_nothing_to_tax() {
     // and 6% of $2,000 is $120): taxable pay is zero, not negative, and no tax is negative.
     let (d, p) = alex();
     let person = d.person(p).unwrap_or_else(|| panic!("Alex"));
-    let b = person.breakdown(usd(2_000));
+    let b = person.breakdown(usd(2_000), 2026);
     assert_eq!(b.before_tax, usd(2_330));
     assert_eq!(b.taxable, Money::ZERO);
     assert_eq!(b.taxes, Money::ZERO);

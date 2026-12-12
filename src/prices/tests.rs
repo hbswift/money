@@ -11,7 +11,8 @@ use super::{REST, State};
 use crate::app::{App, Route};
 use crate::model::prices::{Ask, By, Quote, QuoteError, RecordedBy};
 use crate::model::{AccountId, Money, demo, demo_more};
-use crate::testutil::{frames, node, runtime, shows_text};
+use crate::testutil::{frames, node, press, runtime, shows_text, type_text};
+use rune::Key;
 
 pub(super) fn ok(price: f64, currency: &str) -> Result<Quote, QuoteError> {
     Ok(Quote { price, currency: currency.into(), at: 1_797_000_000 })
@@ -70,22 +71,12 @@ fn the_first_refresh_asks_first_and_says_exactly_what_is_sent() {
     rt.click("prices/consent/cancel");
     frames(&mut rt, 3);
     assert!(matches!(rt.state.prices.state, State::Idle) && !rt.state.data.settings.price_consent);
-    // A currency that isn't a code is refused; then consent is remembered in the book.
+    // The book says its currency (a new book is US dollars), so the dialog doesn't ask for
+    // it; agreeing is remembered in the book.
     rt.click("prices/refresh");
     frames(&mut rt, 3);
-    rt.update(|s, _| {
-        if let State::Consent { code, .. } = &mut s.prices.state {
-            code.edit = rune::TextEdit::new("dollars");
-        }
-        s.confirm_price_consent();
-    });
-    frames(&mut rt, 2);
-    assert!(shows_text(&rt.accessibility_json(), "Enter the currency's three-letter code, like USD."));
-    rt.update(|s, _| {
-        if let State::Consent { code, .. } = &mut s.prices.state {
-            code.edit = rune::TextEdit::new("usd");
-        }
-    });
+    let tree = rt.accessibility_json();
+    assert!(node(&tree, "prices/consent/currency-trigger").is_none() && !shows_text(&tree, "This book's currency"));
     rt.click("prices/consent/submit");
     finish(&mut rt);
     let d = &rt.state.data;
@@ -435,7 +426,7 @@ fn each_service_is_agreed_to_before_anything_goes_to_it() {
 }
 
 #[test]
-fn settings_can_only_turn_consent_off_and_a_changed_symbol_asks_the_currency_again() {
+fn settings_can_only_turn_consent_off_and_a_book_without_a_currency_is_asked_from_the_list() {
     use crate::model::prices::Service;
     let mut rt = tall(demo_more::held(), Route::Settings, all_good());
     // Not agreed yet: there is nothing in Settings to turn it on with.
@@ -455,33 +446,39 @@ fn settings_can_only_turn_consent_off_and_a_changed_symbol_asks_the_currency_aga
     frames(&mut rt, 2);
     assert_eq!(rt.state.data.services_to_ask(), [Service::Yahoo], "asked again before anything is sent");
     assert!(node(&rt.accessibility_json(), "settings/price-consent").is_none(), "and it can't be ticked back on here");
-    // The currency symbol changes to one Money can't guess a code from: the old code goes.
+    // A file that doesn't say its currency (none was stored): a refresh asks for it, from the
+    // list, rather than sending without one or guessing from "kr".
     rt.update(|s, _| {
-        s.edit(|d| d.agree_to(&[Service::Yahoo]));
-        s.settings.symbol.edit = rune::TextEdit::new("kr");
-        s.apply_currency_symbol();
-    });
-    assert_eq!((rt.state.data.settings.currency_code.as_str(), rt.state.data.currency_code().as_str()), ("", ""));
-    // A refresh then asks for the code rather than sending without one.
-    rt.update(|s, _| {
+        s.edit(|d| {
+            d.agree_to(&[Service::Yahoo]);
+            d.settings.currency_symbol = "kr".into();
+            d.settings.currency_code.clear();
+        });
         s.navigate(Route::NetWorth);
         s.refresh_prices();
     });
     frames(&mut rt, 3);
-    assert!(matches!(&rt.state.prices.state, State::Consent { services, .. } if services.is_empty()), "nothing new to agree to, only the currency");
+    assert!(matches!(&rt.state.prices.state, State::Consent { services, currency: None, .. } if services.is_empty()), "nothing new to agree to, only the currency");
     assert!(shows_text(&rt.accessibility_json(), "What is this book's currency?"));
     rt.click("prices/consent/submit");
     frames(&mut rt, 2);
-    assert!(shows_text(&rt.accessibility_json(), "Enter the currency's three-letter code, like USD."));
+    assert!(shows_text(&rt.accessibility_json(), "Choose this book's currency."));
     assert!(!rt.state.prices.running());
-    rt.update(|s, _| {
-        if let State::Consent { code, .. } = &mut s.prices.state {
-            code.edit = rune::TextEdit::new("sek");
-        }
-    });
+    // The list is the thirty, as `CODE symbol`; there is no field to type a code into.
+    rt.click("prices/consent/currency-trigger");
+    frames(&mut rt, 30);
+    let tree = rt.accessibility_json();
+    for x in &crate::model::currency::CURRENCIES {
+        assert!(shows_text(&tree, &x.label()), "{}", x.label());
+    }
+    type_text(&mut rt, "SEK");
+    press(&mut rt, Key::Enter);
+    frames(&mut rt, 30);
+    assert!(matches!(&rt.state.prices.state, State::Consent { currency: Some(x), missing: false, .. } if x.code == "SEK"));
+    assert_eq!(rt.state.data.settings.currency_code, "", "nothing is stored until Refresh prices is pressed");
     rt.click("prices/consent/submit");
     finish(&mut rt);
-    assert_eq!(rt.state.data.settings.currency_code, "SEK");
+    assert_eq!((rt.state.data.settings.currency_code.as_str(), rt.state.data.symbol()), ("SEK", "kr"));
     // The prices came back in dollars: left as typed, and it says which currency.
     assert!(shows_text(&rt.accessibility_json(), "not converted to SEK"));
 }

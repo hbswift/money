@@ -8,6 +8,7 @@ pub mod accounts;
 mod balances;
 pub mod book;
 pub mod coins;
+pub mod currency;
 mod date;
 pub mod demo;
 pub mod demo_more;
@@ -18,11 +19,13 @@ pub mod invest;
 mod money;
 pub mod overview;
 pub mod pay;
+pub mod pay_tax;
 pub mod places;
 pub mod prices;
 pub mod projection;
 pub mod retire;
 pub mod tags;
+pub mod tax_tables;
 mod trend;
 
 use serde::{Deserialize, Serialize};
@@ -30,7 +33,7 @@ use serde::{Deserialize, Serialize};
 // The model's API for every screen; some items await the screens that use them.
 #[allow(unused_imports)]
 pub use accounts::{Account, AccountCategory, AccountKind, Balance, Snapshot, Totals};
-pub use book::{BookColor, BookSummary};
+pub use book::{BookColor, BookIcon, BookSummary};
 #[allow(unused_imports)]
 pub use date::{Date, month_short};
 pub use expenses::{Bill, ExpenseCategory};
@@ -78,14 +81,21 @@ pub struct Data {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
-    /// Shown before amounts: `$`, `€`, `£`, `kr`.
+    /// Shown before amounts: `$`, `€`, `£`, `kr`. The symbol of the book's currency
+    /// (`model::currency`), set with its code.
     pub currency_symbol: String,
     /// The book's colour: says whose money this is, never good or bad. Added with books; a file
     /// without it (or with a colour a later version added) is blue.
     #[serde(deserialize_with = "book::lenient_color")]
     pub color: BookColor,
-    /// The currency as a code (`USD`), which fetched prices are compared with. Empty: guessed
-    /// from the symbol where that is obvious.
+    /// The book's icon: what its tile shows. A file without it (or with an icon a later
+    /// version added) has the book.
+    #[serde(deserialize_with = "book::lenient_icon")]
+    pub icon: BookIcon,
+    /// The book's currency as a code (`USD`), one of `model::currency`'s list: what fetched
+    /// prices are compared with, and what says whether two books can be added up. A new book
+    /// stores `USD` ([`Data::new_file`]). Empty in a file that doesn't say: it still loads, and
+    /// Refresh prices asks before sending anything.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub currency_code: String,
     /// The owner agreed, for this book, to ask the price services when "Refresh prices" is
@@ -101,7 +111,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Settings {
-        Settings { currency_symbol: "$".into(), color: BookColor::default(), currency_code: String::new(), price_consent: false, price_services: Vec::new() }
+        Settings { currency_symbol: "$".into(), color: BookColor::default(), icon: BookIcon::default(), currency_code: String::new(), price_consent: false, price_services: Vec::new() }
     }
 }
 
@@ -128,9 +138,10 @@ impl Default for Data {
 
 impl Data {
     /// What a brand-new file contains: the default expense categories and the three default
-    /// scenarios, and nothing else.
+    /// scenarios, in US dollars, and nothing else.
     pub fn new_file() -> Data {
         let mut d = Data::default();
+        d.set_currency(&currency::DEFAULT);
         for (name, utility) in expenses::DEFAULT_CATEGORIES {
             let id = CategoryId(d.new_id());
             d.categories.push(ExpenseCategory { id, name: (*name).into(), utility: *utility, archived: false });

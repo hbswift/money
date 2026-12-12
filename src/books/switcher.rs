@@ -12,20 +12,32 @@ use rune_kit::{Kit, Menu, MenuItem};
 
 use crate::app::{App, Route};
 use super::folder::ReadError;
-use crate::model::{BookColor, Money};
+use crate::model::{BookColor, BookIcon, Money};
 use crate::ui::book::book_tile;
 use crate::ui::{icons, theme};
 
-/// One line of the menu: a book, its colour and net worth.
+/// One line of the menu: a book, its colour, its icon and net worth.
 pub struct Entry {
     pub name: String,
     pub color: BookColor,
+    pub icon: BookIcon,
     /// `None` when its file can't be read, or is locked.
     pub net_worth: Option<Money>,
-    /// Encrypted and not unlocked: its name and colour are all that can be read.
+    /// Encrypted and not unlocked: its name, colour and icon are all that can be read.
     pub locked: bool,
     pub symbol: String,
+    /// The book's currency code; empty when it can't be read or its file doesn't say.
+    pub code: String,
     pub open: bool,
+}
+
+impl Entry {
+    /// Whether this book and `other` are in the same currency: the same code (and symbol).
+    /// The symbol alone never says so (`$` is the US dollar and eight others), and a book
+    /// whose file names no currency is in none.
+    fn same_currency(&self, other: &Entry) -> bool {
+        !self.code.is_empty() && self.code == other.code && self.symbol == other.symbol
+    }
 }
 
 /// The books as the menu lists them: the folder's, with the open book's figures from memory.
@@ -37,18 +49,20 @@ pub fn entries(s: &App) -> Vec<Entry> {
         .map(|b| {
             let open = s.book.as_deref() == Some(b.name.as_str());
             match (&b.summary, open) {
-                (_, true) if s.is_locked() => Entry { name: b.name.clone(), color: s.book_color(), net_worth: None, symbol: String::new(), open, locked: true },
+                (_, true) if s.is_locked() => Entry { name: b.name.clone(), color: s.book_color(), icon: s.book_icon(), net_worth: None, symbol: String::new(), code: String::new(), open, locked: true },
                 (_, true) => Entry {
                     name: b.name.clone(),
                     color: s.book_color(),
+                    icon: s.book_icon(),
                     net_worth: Some(s.data.current_totals().net_worth),
                     symbol: s.symbol().to_owned(),
+                    code: s.data.currency_code(),
                     open,
                     locked: false,
                 },
-                (Ok(sum), false) => Entry { name: b.name.clone(), color: sum.color, net_worth: Some(sum.net_worth), symbol: sum.symbol.clone(), open, locked: false },
-                (Err(ReadError::Locked { color, .. }), false) => Entry { name: b.name.clone(), color: *color, net_worth: None, symbol: String::new(), open, locked: true },
-                (Err(_), false) => Entry { name: b.name.clone(), color: BookColor::Slate, net_worth: None, symbol: String::new(), open, locked: false },
+                (Ok(sum), false) => Entry { name: b.name.clone(), color: sum.color, icon: sum.icon, net_worth: Some(sum.net_worth), symbol: sum.symbol.clone(), code: sum.code.clone(), open, locked: false },
+                (Err(ReadError::Locked { color, icon, .. }), false) => Entry { name: b.name.clone(), color: *color, icon: *icon, net_worth: None, symbol: String::new(), code: String::new(), open, locked: true },
+                (Err(_), false) => Entry { name: b.name.clone(), color: BookColor::Slate, icon: BookIcon::default(), net_worth: None, symbol: String::new(), code: String::new(), open, locked: false },
             }
         })
         .collect();
@@ -58,20 +72,21 @@ pub fn entries(s: &App) -> Vec<Entry> {
     {
         let locked = s.is_locked();
         let net_worth = (!locked).then(|| s.data.current_totals().net_worth);
-        out.push(Entry { name: name.clone(), color: s.book_color(), net_worth, symbol: s.symbol().to_owned(), open: true, locked });
+        out.push(Entry { name: name.clone(), color: s.book_color(), icon: s.book_icon(), net_worth, symbol: s.symbol().to_owned(), code: s.data.currency_code(), open: true, locked });
         out.sort_by_key(|e| e.name.to_lowercase());
     }
     out
 }
 
-/// "All three together $498,382": the books' net worths added up, when they share a currency.
-/// Locked books can't be counted: the line then adds up the open ones and says so
+/// "All three together $498,382": the books' net worths added up, when they share a currency:
+/// the same currency code, never just the same symbol (a US-dollar book and a Canadian-dollar
+/// one both write `$`). Locked books can't be counted: the line then adds up the open ones and says so
 /// ("2 open books together", with how many are locked).
 pub fn together(all: &[Entry]) -> Option<(String, Money, String)> {
     let locked = all.iter().filter(|e| e.locked).count();
     let open: Vec<&Entry> = all.iter().filter(|e| !e.locked).collect();
     if locked > 0 {
-        if open.len() < 2 || open.iter().any(|e| e.net_worth.is_none() || e.symbol != open[0].symbol) {
+        if open.len() < 2 || open.iter().any(|e| e.net_worth.is_none() || !e.same_currency(open[0])) {
             return None;
         }
         let total = open.iter().filter_map(|e| e.net_worth).fold(Money::ZERO, |a, b| a + b);
@@ -82,10 +97,11 @@ pub fn together(all: &[Entry]) -> Option<(String, Money, String)> {
     if list.len() < 2 {
         return None;
     }
-    let symbol = list.first()?.symbol.clone();
-    if list.iter().any(|e| e.net_worth.is_none() || e.symbol != symbol) {
+    let first = list.first()?;
+    if list.iter().any(|e| e.net_worth.is_none() || !e.same_currency(first)) {
         return None;
     }
+    let symbol = first.symbol.clone();
     let total = list.iter().filter_map(|e| e.net_worth).fold(Money::ZERO, |a, b| a + b);
     let words = match list.len() {
         2 => "Both together".to_owned(),
@@ -109,7 +125,7 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, bar: bool) -> El {
         .focusable(true)
         .expanded(s.books.switcher_open)
         .on_press(|s: &mut App, _: &mut Tx| s.toggle_switcher())
-        .child(book_tile(k, color, if bar { 22.0 } else { 26.0 }))
+        .child(book_tile(k, color, s.book_icon(), if bar { 22.0 } else { 26.0 }))
         .child(if bar { name } else { name.grow(1.0).shrink().min_w(0.0) })
         .child(icon(&icons::UP_DOWN, 14.0).color(k.c.icon_muted));
     trigger = if bar {
@@ -132,7 +148,7 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, bar: bool) -> El {
         let target = e.name.clone();
         let item = MenuItem::new(e.name.clone())
             .key(format!("books/menu/book-{}", e.name))
-            .lead(book_tile(k, e.color, 20.0))
+            .lead(book_tile(k, e.color, e.icon, 20.0))
             .shortcut(worth)
             .checked(e.open)
             .on_select(move |s: &mut App| s.switch_book(&target));

@@ -2,7 +2,7 @@
 
 A personal-finance desktop app for one person on their Mac: track net worth, log bills to see annual
 utility and overall expenses, compare net-worth snapshots, and project net worth forward. Each set
-of finances is a **book** ("Home", "Nora", "Theo"): one file, one name, one colour, kept completely
+of finances is a **book** ("Home", "Nora", "Theo"): one file, one name, one colour, one icon, kept completely
 apart from the others (the "Open Book" design, built in December 2026). Built with
 [Rune](https://github.com/anomalyco/rune), a native GPU-rendered Rust UI framework, pinned to `dev`
 revision `8aed060e62bc`.
@@ -22,12 +22,36 @@ revision `8aed060e62bc`.
 - **Expenses are logged bill by bill** (date, category, amount), not estimated from recurring amounts.
 - **Projections are per account, with scenarios.** Each account has its own growth rate and monthly
   contribution or payment, and named scenarios are drawn side by side.
+- **Income tax tables are bundled, and Pay uses them** (the owner's calls, December 2026):
+  US federal brackets and standard deductions for tax years 2025, 2026 and 2027 (all four
+  filing statuses) and the states' (fifty and DC; single and married-joint) for 2025 and
+  2026, as data plus a pure model API (`src/model/tax_tables/`). **Pay works out federal and
+  state income tax from them for a person who has a filing status (and a state)**, opt-in
+  per person (`src/model/pay_tax.rs`); everyone else's taxes are typed lines as before.
+  Retirement does not use them: it still takes typed rates and says Money has no tax tables
+  there. The app fetches nothing for them:
+  `scripts/tax-tables.py` (a developer tool, run on this host) downloads the sources and
+  writes the two JSON files that are compiled in. **State tables for 2027 are not published
+  yet** (the Tax Foundation's table comes out around February 2027): the bundle says "not
+  published", never a carried-forward figure. To regenerate, see "Tax tables" under Data
+  rules.
 - Single user, no login. **A book may have a password** (the owner's call, December 2026,
   reversing "no encryption"): then its file is encrypted (Argon2id into AES-256-GCM, nothing
   public-key; `src/books/ENCRYPTION.md` is the specification). A book without one is a plain
-  file, as before. Each book has one currency (symbol configurable, default
-  `$`). Books are separate: no shared categories, no merged dashboard (one total line in the
-  switcher, when the books share a currency, is all).
+  file, as before. **Each book has one currency, chosen from a fixed list of thirty** (the
+  owner's call, December 2026, replacing a free-text symbol and a typed code): `USD $`,
+  `EUR €`… by code, each with its everyday symbol, several sharing one (`$`, `¥`, `kr`);
+  `model/currency.rs` is the list. A new book is `USD $`. There is no custom symbol and no
+  migration (no books existed). Books are separate: no shared categories, no merged
+  dashboard (one total line in the switcher, when the books share a currency **code**, is
+  all).
+- **A book has one of six icons, chosen like its colour** (the owner's call, December 2026):
+  book (the default), house, briefcase, piggy bank, sprout, star; any icon with any colour.
+  The six drawings are the ones the owner approved (`ui/icons.rs`, `BOOK` and `BOOK_*`). The
+  icon is saved in the book (`settings.icon`) and, in a book with a password, **kept
+  readable in the encrypted file beside the colour** (the owner's call too), so a locked
+  book shows its own tile. There is no migration: a file or an envelope without an icon has
+  the book.
 
 ## Build environment
 
@@ -44,6 +68,7 @@ command in a Docker container (Rust 1.99.1 with clippy, the `rune` CLI, software
 scripts/snaps.sh [prefix]           # every scene (or those starting with prefix), light + dark, into target/snaps/
 ./dev cargo test --profile perf -- --ignored --nocapture --test-threads 1 perf_   # timings (src/perf_tests.rs)
 python3 -I packaging/icon/make_icon.py /abs/out   # the app icon: PNGs at every size + Money.icns
+python3 -I scripts/tax-tables.py [--offline|--check]   # regenerate src/model/tax_tables/*.json (network; not in ./dev)
 ```
 
 - The first build in a fresh target directory compiles Rune: about 2 minutes alone, about 6 when
@@ -58,9 +83,19 @@ python3 -I packaging/icon/make_icon.py /abs/out   # the app icon: PNGs at every 
   minimum size; `SNAPS=/abs/dir` writes elsewhere.
 - Write snapshots outside the repo or under `target/` so they are never committed.
 - `packaging/build-mac.sh` cross-builds the macOS dmg. It is slow; leave it to the orchestrator
-  unless your task says otherwise. `package-mac.sh` draws the icon with `packaging/icon/
-  make_icon.py` (standard library only; the geometry is in the script, `Money.svg` it writes
-  is a picture of it) into `Contents/Resources/Money.icns` and sets `CFBundleIconFile`.
+  unless your task says otherwise. `package-mac.sh` makes the icon with `packaging/icon/
+  make_icon.py` (standard library only) from the owner's artwork, `packaging/icon/Money.png`
+  (December 2026: a mint "M" on a dark rounded square): the script puts its rounded square on
+  Apple's icon grid and resamples it to every size, into `Contents/Resources/Money.icns`, and
+  the package sets `CFBundleIconFile`. To change the icon, replace `Money.png`.
+- **The build number** is compiled in: `build.rs` sets `MONEY_BUILD` (the `MONEY_BUILD`
+  variable when it is a number, else `git rev-list --count HEAD`, else `0`, quietly; git
+  works inside `./dev`), and About Money passes it with the version to Rune's `AboutPanel`
+  (`menu::about_version`), so the panel reads "Version 0.2.0 (99)" with or without a
+  bundle. `package-mac.sh` chooses the number by the same rule (one to nine digits, else
+  the commit count, else `0`), exports it before compiling and writes it to
+  `Info.plist`'s `CFBundleVersion`; `./dev` passes `MONEY_BUILD` through. A commit reruns
+  the build script (it watches `.git/logs/HEAD`). The panel itself has not been seen on a Mac.
 - **Performance numbers** come from `--profile perf` (release codegen, no incremental), as
   Rune's own docs say. `src/perf_tests.rs` builds ten years of a heavy user's data (20
   accounts, 120 snapshots, 4,800 bills) and times one headless frame after each common input.
@@ -204,6 +239,13 @@ Met while building the screens (each checked against Rune's source or a headless
   `target/snaps-todo/` (a tall size shows a whole page). `scripts/sheet.sh <scene>…` makes one
   contact sheet per scene in `target/snaps-todo/sheets/`: light and dark at the default size
   above, both at 860x560 below, so all four can be looked at in one image.
+- **A kit `Select` with many rows** shows about seven and opens at its top, even when the
+  chosen row is further down: reveal it from `.on_toggle_tx` with
+  `tx.scroll_center_in_instant("{key}-content", "{key}-option-{id}")`. With `Select::options`
+  rows are keyed `{key}-option-{id}`; a closed list with nothing chosen has no accessibility
+  `value` (the placeholder isn't in the tree). In tests a row out of view can't be clicked
+  (type its first letters and press Enter), and a pointer left where the list opens takes
+  the highlight when rows scroll under it: `rt.pointer_move(..)` away first.
 - **A kit `Menu` stays open after `on_select`** unless the handler closes it (its open flag is
   app state): that is how the Tags menu lets several tags be ticked. While a menu is open or
   closing, the accessibility tree holds only the menu; tests wait ~30 frames after closing
@@ -278,7 +320,8 @@ src/books/             books: one file each in <data folder>/Books
   migrate.rs           money.json → Books/Home.json, and startup (which book opens)
   trash.rs             moving a deleted book to the Trash (macOS, freedesktop, test folder)
   ENCRYPTION.md        how a book with a password is encrypted, and what is kept in the Keychain
-  crypt.rs             the encrypted envelope: Lock (key + salt + cost), seal, Envelope::open
+  crypt.rs             the encrypted envelope: Lock (key + salt + cost), seal, Envelope::open;
+                       the colour and the icon readable (and authenticated) beside the ciphertext
   keys.rs              Keys: this session's keys by file, each with its unlock time and window;
                        which book is on screen; which files are known as encrypted
   vault.rs             Vault (the Keychain: unlock window, Touch ID), LockAfter (this Mac's
@@ -307,17 +350,28 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
   expenses.rs          categories, bills, periods, year/month/category rollups      (expenses)
   projection.rs        scenarios, assumptions, rates as typed, the projection engine (projections)
   overview.rs          the Overview's figures, composition, biggest changes          (overview)
-  book.rs              book colour, name rules, BookSummary                          (books)
+  book.rs              book colour (BookColor) and icon (BookIcon), each one of six and read
+                       leniently; name rules; BookSummary                            (books)
   trend.rs             an account's balances over the last 12 months             (net worth)
   holdings.rs          what an account holds: Quantity (8 decimals), Holding (a ticker, a coin,
                        metal by weight, or a name and amount), Allocation                (net worth)
   coins.rs             the bundled coin list: symbol, name, CoinGecko id
+  currency.rs          the thirty currencies a book can be in (code and symbol), `Data::currency`,
+                       `Data::set_currency`                                               (settings)
   invest.rs            what a regular investment grows to (the arithmetic is in its header)  (projections)
   pay.rs               salaries, the user's own tax and deduction lines, bonuses, raises;
                        take-home arithmetic (written out in its header)                      (pay)
+  pay_tax.rs           Pay's income tax from the tax tables: a person's filing status and
+                       state, the federal and state lines worked out (IncomeTax, Worked,
+                       StateLine), which year's table stood in (stand_ins); the rule and a
+                       worked example in its header                                          (pay)
   retire.rs            the Retirement test: year by year, grossed-up withdrawals, the earliest
                        age, the 4% rule (the arithmetic and a worked example in its header) (retirement)
   tags.rs              tags on bills: parsing a typed field, the filter, rename/merge/delete  (expenses)
+  tax_tables/          bundled income tax tables, used by Pay (pay_tax.rs): mod.rs (the API and the
+                       bracket arithmetic, written out in its header), data.rs (reads the two
+                       files), federal.json and states.json (written by scripts/tax-tables.py),
+                       tests.rs, spot_tests.rs (figures read in the IRS's and the states' documents)
   prices.rs            what fetched prices do: the day's snapshot, typed balances standing,
                        carried forward, undo; Balance provenance (By), Quote            (net worth)
   places.rs            where accounts are held: groups, subtotals, the places that moved  (net worth)
@@ -325,7 +379,9 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
   demo_more.rs         the demo with later features' data: placed() (accounts held at places),
                        tagged() (bills with tags), held() (placed, with holdings in two accounts),
                        hoard() (held, with crypto accounts and physical gold and silver),
-                       paid() (a couple's pay), retiring() (the Retirement page filled in)
+                       paid() (a couple's pay, income tax worked out from the tables),
+                       paid_typed() (the same couple with every tax typed), retiring() (the
+                       Retirement page filled in)
 src/ui/                shared widgets (see "Shared widgets"), theme, icons, buttons, the gallery
 src/overview/          the landing dashboard (net_worth, tiles, lists, welcome = a new empty book)
 src/networth/          summary block + chart (summary.rs), accounts/compare table (table.rs),
@@ -344,14 +400,18 @@ src/prices/            Refresh prices: mod.rs (button, consent, banner, undo, th
                        answers from both services, trimmed, read by the tests)
 src/pay/               Pay: mod.rs (Ui, scenes, the page, household strip), person.rs (summary,
                        the payslip table, what if), future.rs (bonuses, coming years, past
-                       salaries), forms.rs (person, salary, raises), line_forms.rs (line, bonus)
+                       salaries), forms.rs (person, salary, raises), line_forms.rs (line, bonus),
+                       tax.rs (income tax from the tables: the form's filing status and state,
+                       the notes under the payslip, the page's closing statement), tests.rs,
+                       tax_tests.rs
 src/retirement/        Retirement: mod.rs (Ui, scenes, the page, the answer card), inputs.rs (the
                        dials), lists.rs (what counts and how it's taxed, other income and its
                        dialog, the year table, the assumptions)
-src/settings/          this book (name, colour, symbol, password, file, export), all books, and
+src/settings/          this book (name, colour, currency, password, file, export), all books, and
                        this Mac (security.rs: how long books stay unlocked)
-packaging/             Dockerfile, build-mac.sh, package-mac.sh, icon/make_icon.py
+packaging/             Dockerfile, build-mac.sh, package-mac.sh, icon/make_icon.py + Money.png (the artwork)
 scripts/snaps.sh       render scenes in light and dark
+scripts/tax-tables.py  download, check and write the bundled tax tables (standard library only)
 ```
 
 ### `App`
@@ -488,7 +548,7 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 | `networth-refresh-consent`, `networth-refreshing`, `networth-refreshed`, `networth-refresh-partial`, `networth-refresh-offline`, `networth-account-priced` | Refresh prices (canned answers): the first-time consent; under way; done, with accounts carried forward; some symbols not priced; no answer at all; an account's page with "prices from" and a holding priced in another currency |
 | `networth-crypto`, `networth-metal`, `networth-holding-coin`, `networth-holding-metal`, `networth-crypto-consent`, `networth-crypto-refreshed` | `demo_more::hoard()`: a crypto account's page (coins with their CoinGecko ids); physical gold and silver with the futures-price note; the holding dialog on Crypto and on Metal; the consent naming Yahoo and CoinGecko; a refresh in which CoinGecko refused |
 | `overview-places`, `projections-places` | "Biggest changes" read by place; assumptions under place headings with their subtotal at the horizon |
-| `networth-consent-another`, `networth-consent-currency` | the consent for a service not agreed to yet (CoinGecko, after Yahoo); the book's currency asked for alone |
+| `networth-consent-another`, `networth-consent-currency` | the consent for a service not agreed to yet (CoinGecko, after Yahoo); the currency asked for alone, from the list, in a book whose file doesn't say it |
 | `networth-refresh-no-snapshot`, `networth-account-no-balance` | a refresh that repriced holdings in an account with no balance yet (no snapshot, Undo); that account's page (holdings, no balance recorded) |
 | `networth-add`, `networth-add-next`, `networth-add-invalid`, `networth-edit` | Add account (empty / after "Add another" / inline errors), Edit account |
 | `networth-update`, `networth-update-replace`, `networth-update-invalid`, `networth-update-long` | Update balances: new, replacing a same-date snapshot, errors, 18 accounts (scrolls) |
@@ -504,20 +564,22 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 | `projections-single`, `projections-editing`, `projections-invalid` | one scenario; assumptions being typed; inline errors |
 | `projections-invest`, `projections-invest-biweekly`, `projections-invest-empty`, `projections-invest-invalid` | "A regular investment": the owner's example ($1,500 monthly, 10%, 20 years); $700 every two weeks compounded monthly, hovered; nothing typed yet (an example); inline errors |
 | `projections-rename`, `projections-delete`, `projections-breakdown`, `projections-archived` | rename / delete dialogs; 40 years, hovered; an archived account held flat |
-| `pay`, `pay-second`, `pay-one`, `pay-empty`, `pay-what-if` | `demo_more::paid()`: a couple's Pay page on the first person / the second; one person with no lines yet; nobody yet; a what-if salary typed |
+| `pay`, `pay-second`, `pay-one`, `pay-empty`, `pay-what-if` | `demo_more::paid()`: a couple's Pay page on the first person / the second, both filing jointly in Oregon with federal and Oregon income tax worked out from the tables; one person with no lines yet; nobody yet; a what-if salary typed |
+| `pay-typed` | `demo_more::paid_typed()`: the couple with every tax typed and no filing status (the page with nothing worked out) |
+| `pay-tax-caveats`, `pay-tax-no-state-tax`, `pay-tax-needs-filing`, `pay-tax-next-year`, `pay-person-state` | worked-out income tax: a head of household in California (the single schedule, the state's caveat); a single filer in Texas (no state line, a note); a state set with no filing status (nothing worked out, a note); January 2027 (the 2027 federal tables, the 2026 state table standing in); Edit person with the State list open |
 | `pay-add-person`, `pay-edit-person`, `pay-salary`, `pay-line`, `pay-line-invalid`, `pay-bonus`, `pay-raises`, `pay-delete-person` | Pay's dialogs: add / edit person, change salary, a line (and its inline errors), a bonus, raises, delete confirm |
 | `retirement`, `retirement-short`, `retirement-couple`, `retirement-setup`, `retirement-empty` | `demo_more::retiring()`: the plan works, with an earlier age offered; the money runs out; two people; a book whose page hasn't been filled in; a book with no accounts |
 | `retirement-income`, `retirement-invalid` | the income dialog; inline errors under two dials |
 | `retirement-archived`, `retirement-untested`, `retirement-age-passed` | an archived account that still has a balance, in the tick-list; retiring at the end age ("Nothing to test"); 70 years old with "retire at 65" (retires now) |
-| `settings`, `settings-invalid` | Settings for Home with Nora and Theo listed / an invalid currency symbol |
+| `settings`, `settings-currency` | Settings for Home with Nora and Theo listed / the currency list open (a scene opens it at its top; pressed in the app it opens on the book's currency) |
 | `notice` | the notice banner (a book kept aside) |
-| `books-switcher`, `books-nora`, `books-nora-networth` | the switcher open over Home; Nora (violet, no debts) on Overview / Net worth |
+| `books-switcher`, `books-nora`, `books-nora-networth` | the switcher open over Home (the family's books each have an icon: Home the house, Nora the piggy bank, Theo the sprout); Nora (violet, no debts) on Overview / Net worth |
 | `books-new`, `books-new-invalid`, `books-new-file`, `books-new-bad-file` | New book: empty; a taken name; a Money file read and summarised; a file that isn't one |
 | `books-rename`, `books-delete`, `books-delete-open` | Rename "Nora"; Delete "Theo"; Delete the open book |
 | `books-locked`, `books-locked-touch-id`, `books-locked-wrong`, `books-switcher-locked` | a locked book's screen; with Touch ID and a note that no fingerprint was given; a wrong password; the switcher with a locked book ("Locked", not counted) |
 | `books-new-password`, `books-new-locked-file`, `books-password-set`, `books-password-change`, `books-password-remove`, `books-touch-id-offer`, `settings-encrypted` | New book with a password; an encrypted file chosen for import (its password asked first); the set / change / remove dialogs; the Touch ID offer; Settings for an encrypted book |
 | `settings-locked-book`, `settings-prices-allowed` | Settings with a locked book in All books ("Locked", Open); the Prices line once Refresh prices is allowed (its off switch) |
-| `first-launch`, `books-migrated`, `books-empty`, `books-hidden-sidebar` | no book yet; the note after migrating; a new empty book; the switcher in the toolbar |
+| `first-launch`, `books-migrated`, `books-empty`, `books-hidden-sidebar` | no book yet (a name, the colours, the icons); the note after migrating; a new empty book (rose, the star); the switcher in the toolbar |
 | `widgets`, `widgets-confirm` | every shared widget; the confirm dialog open |
 
 To add one, append `("networth-compare", |s| { *s = App::scene(demo::data(), Route::NetWorth); s.networth.… = …; })`
@@ -554,6 +616,10 @@ assert!(node(&tree, &format!("networth/account-{id}")).is_some()); // node by ke
   the store's thread; answer file dialogs with `rt.resolve_file_dialog(Some(path))`.
 - `rt.update(|s, tx| tx.focus("key", false))` focuses a field directly.
 - `focused_key(&rt)` is the key of the focused element; `runtime_with(app, dark)` for dark.
+- `testutil::tiles(&rt)` lists the book tiles on screen as `{colour id}/{icon id}`
+  (`violet/piggy-bank`): a tile is hidden from the accessibility tree, so it carries a Rune
+  `test_id` instead (duplicates are allowed, unlike keys). The chosen choice of an
+  `icon_choice` is a tile too. `books/icon_tests.rs` is the example.
 - Copy `first_run_tests.rs` for a flow across screens (menu shortcuts, quit and reopen from a
   temp data folder), `keyboard_tests.rs` for focus checks.
 - Pure logic (model, parsing, arithmetic) is tested without a runtime, in `*_tests.rs` beside the
@@ -572,7 +638,7 @@ all.
 | A headline figure | `StatCard::new(label, amount, sym).delta(..).caption(..).on_press(..)`; whole units unless `.cents()`, compact past ten billion. Put several in a `row().gap(16.0)` with `.grow(1.0).w(0.0)` each |
 | The top of a screen | `TopBar::new(title).subtitle(..).scope(..).action(..).over(page(k, key, sections))` (a `Screen`; the shell puts the bar in the window's toolbar) |
 | A titled block | `section(k, key, title, trailing, body)`: a card with a heading; `card(k)` for a bare card to lay out yourself |
-| A book's marks | `ui::book::book_tile(k, color, side)` (the coloured square with the book glyph), `book_dot(k, color)`, `color_choice(k, key, chosen, pick)` (six swatches, radio semantics); `theme::book_ink(k, color)` for the colour itself |
+| A book's marks | `ui::book::book_tile(k, color, icon, side)` (the coloured square with the book's icon; `glyph(icon)` is the drawing), `book_dot(k, color)`, `color_choice(k, key, chosen, pick)` (six swatches, radio semantics), `icon_choice(k, key, chosen, color, pick)` (the six icons in that colour, the chosen one the tile itself, ringed; radio semantics, keys `{key}/{icon id}`); `theme::book_ink(k, color)` for the colour itself. Always pass the icon of the book the tile stands for (`app.book_icon()`, `BookSummary::icon`, `BookFile::icon()`, `switcher::Entry::icon`, `Locked::icon`) |
 | Nothing to show yet | `EmptyState::new(title, message).icon(..).action(key, label, handler)` |
 | A form | `FormDialog::new(key, title).open(..).field(..).submit(label, handler).on_cancel(handler).build(k, layer)` — Enter submits, Esc/scrim cancel, Tab follows field order, first field focused on open; buttons keyed `{key}/submit`, `{key}/cancel`; `.description(..)`, `.error(..)`, `.width(..)`, `.secondary("Add another", handler)` for a second action that keeps the form open (Command-Enter runs it from any field or button, and both buttons print their key: ↩, ⌘↩), `.saved(Some(line))` for the green line naming what it just saved, `.cancel_label("Done")` once such a form has saved something |
 | Typing an amount | `AmountDraft` in your `Ui`; `AmountField::new(&draft, sym).label(..).help(..).key(..).build(k, lens)`; on submit `draft.validate(sym, allow_negative) -> Option<Money>`. `.select_all_on_focus()` (Tab or autofocus selects a prefilled value), `.autofocus()` (focused when its dialog opens), `.bare()` (just the input, for lists that lay out their own labels; show `draft.error` yourself), `.placeholder(..)` |
@@ -681,9 +747,16 @@ How the code implements these:
   shows them all. A book's name is its file's name: `model::book::check_name` refuses empty,
   over 40 characters, `/`, `:`, `\`, control characters, a leading dot, and a name another
   book has ignoring case (a Mac's disk ignores case). Its colour (`settings.color`, one of six
-  `BookColor`s, read leniently: unknown means blue) and currency symbol are inside it.
+  `BookColor`s, read leniently: unknown means blue), its icon (`settings.icon`, one of six
+  `BookIcon`s, read the same way: missing or unknown means the book) and currency (`settings.currency_code`
+  and `settings.currency_symbol`, one of `model::currency::CURRENCIES`, always set together
+  by `Data::set_currency`) are inside it. A file with no code still loads (`Data::currency`
+  is then `None`): Settings shows no currency chosen and Refresh prices asks for it.
 - **An encrypted book** is one JSON envelope (`money_encrypted`, the KDF settings and salt,
-  the colour, a nonce, the ciphertext, a checksum): see `books/ENCRYPTION.md`. The checksum
+  the colour, the icon, a nonce, the ciphertext, a checksum): see `books/ENCRYPTION.md`. The
+  colour and the icon are all that is readable of a locked book (both authenticated, both
+  written from the book at every save: `folder::file_bytes` is the one place that seals); an
+  envelope with no icon reads as the book. The checksum
   tells damage (the corrupt-file rule) from a wrong password (nothing renamed, said under the
   field). A locked book is never set aside, summarised or written. The Keychain holds the
   book's key, never its password, through `rune::credentials` (`vault.rs`); tests and scenes
@@ -724,6 +797,35 @@ How the code implements these:
   writes through a temp file with a name of its own (`folder::export`: the destination
   folder isn't Money's), and only ever writes the book it was started from
   (`books.epoch`).
+- **Tax tables** (`model::tax_tables`; nothing fetched by the app; a book holds only each
+  person's filing status and state, `Person::filing` and `Person::state`, which Pay reads
+  them with).
+  `federal(year, Filing)` gives a year's schedule and standard deduction; `state(year, "CA")`
+  gives `StateTax::Wages(table)`, `StateTax::NoWageTax { capital_gains }` (nine states;
+  Washington's capital gains table is kept apart from wages) or `Err(Unavailable::
+  NotPublished { latest })` / `NotBundled` / `UnknownState`; `Schedule::tax(taxable)` is the
+  tax in cents, summed exactly (rates are parts per million) and rounded once, half away
+  from zero. A state's standard deduction and exemptions are `Allowance::Deduction`,
+  `Credit` (taken off the tax, not the income) or `None`. Sources, recorded in each file
+  with URL, day fetched and SHA-256: **federal** from PolicyEngine-US's parameter files
+  (AGPL-3.0; only the statutory figures, in our format), every figure checked in
+  `spot_tests.rs` against Form 1040-ES (2025, 2026), Rev. Proc. 2025-32 (2025's standard
+  deduction, which the 2025 form prints at its pre-OBBBA amount) and Rev. Proc. 2026-35
+  (2027); **states** from the Tax Foundation's yearly spreadsheet (CC BY-NC 4.0:
+  attribution, non-commercial only), which is *as of 1 January*, so a state that indexes
+  later in the year carries the year before's brackets (California and Idaho, checked
+  against their own schedules) and mid-year laws are missing; what was found is in each
+  year's `caveats` (`tax_tables::caveats`). The sheet's footnotes are kept verbatim per
+  state and not computed: local taxes, credits, phase-outs, recapture, payroll taxes.
+  **Yearly:** add the year to `FEDERAL_YEARS` and the new spreadsheet to `STATE_SOURCES` in
+  the script (or try one with `--state 2027=URL`), run it, read the diff, and add the new
+  year's figures to `spot_tests.rs` from the primary documents. The script stops at
+  anything it doesn't recognise (a moved column, a new kind of cell, a year without a value
+  of its own) rather than guess. A workbook's sheet must be named for the year; a lone
+  sheet with another name is taken only for a year listed in `UNNAMED_SHEET` (2025's is
+  "Sheet1"), so last year's file can't be published as this year's. `--check` writes
+  nothing, the download cache included, and fails if the files would change; an unchanged
+  source keeps its "fetched" day, so a rerun gives no diff.
 - A new file holds the 13 default categories and the three default scenarios (each with a
   `ScenarioPreset`, which supplies rates for accounts the user hasn't configured:
   `Scenario::assumption(&account)`). Rates are basis points (`annual_rate_bp: 725` = 7.25%).
@@ -772,11 +874,12 @@ fund is an ordinary ticker. Both are refreshed by the same button, with the same
 anything a price can be fetched for) asks Yahoo Finance's chart endpoint for each ticker's
 price and CoinGecko's simple price for every coin at once, off the UI thread, and can be
 stopped. Before a service is first asked in a book a consent lists exactly what is sent
-(the symbols) and to whom, and asks the book's currency code; consent is per service, so a
+(the symbols) and to whom; consent is per service, so a
 book that agreed with only tickers is asked again before its first coin id goes to CoinGecko.
 Settings keeps the statement and an off switch (it can't turn consent on; turning it off
-stops a refresh under way). The currency is asked for whenever the book has no code stored
-(the guess from its symbol only prefills the question). Holdings of debts and of archived
+stops a refresh under way). The book's currency is the one chosen in Settings and isn't asked
+for; only a book whose file names none (or one outside the list) is asked, from the same list
+of thirty, never free text (the list starts on what its symbol settles, if anything). Holdings of debts and of archived
 accounts are neither asked for nor repriced (and the button isn't on their pages). Answers
 that land while Update balances or a holding's form is open wait until it closes, and are
 applied in the currency the refresh was started with, never one guessed afterwards. A holding priced in the book's currency becomes shares times price; one
@@ -826,12 +929,36 @@ and gives the other answer. The inputs are saved with the book (`Data::invest`).
 people, each with a salary, how often they are paid (weekly, every two weeks, twice a month,
 monthly), and the taxes and deductions of their payslip as their own lines: a percentage or
 an amount per payday, coming off before tax (lowers taxable pay), as a tax (on taxable pay)
-or after tax. No tax tables. The page shows take-home a year and each payday, the lines as a
-payslip from gross to take-home, "what if my salary were" (percentages scale, fixed amounts
-stay), bonuses (an amount or a percentage of salary, every year or once, with their own
-withholding), the coming five years under a yearly raise (a year can have its own), and past
-salaries with the date each took effect. Several people get a household total. It says it is
-an estimate, not tax advice. Nothing of Pay is on the Overview.
+or after tax. **Income tax can be worked out instead of typed**, opt-in per person: the
+person form has an optional filing status (single, married filing jointly, married filing
+separately, head of household) and an optional state, both chosen from lists. With a filing
+status the payslip gains "Federal income tax" (taxable pay less the standard deduction for
+the status and year, through that year's brackets); with a state as well, that state's
+income tax from its table (its standard deduction and personal exemption off the taxable
+amount where they are deductions, off the tax where they are credits); neither is ever
+below zero, and a state with no tax on wages gets a note, not a line. Each person is worked
+out on their own pay, the way an employer withholds (said plainly where joint filing is in
+use, because it understates a two-earner couple's tax). The worked-out lines are named with
+the table year they come from, can't be edited or removed as lines (they go when the status
+or state is cleared) and don't change what a typed percentage is of. Nobody's typed lines
+are altered, so a federal or state income tax line typed by hand still counts: the form
+and the page say to remove it, or that tax is taken off twice (an income tax line only: a
+state's other typed taxes, such as disability insurance, stay). Social
+Security, Medicare and everything else stay typed: the tables hold none of that. The
+standard deduction and whatever deduction, personal exemption or credit a state's own table
+gives (some give none), nothing else: no itemizing, no other credits, no dependents, no local taxes, none of the phase-outs or
+recapture some states apply at higher incomes (the closing statement says so, and speaks of
+state tax only when a state's table is in use; a state with no tax on wages is never said
+to have an income tax, with or without a filing status). With
+neither set the page is as it was. The page shows take-home a year and each payday, the
+lines as a payslip from gross to take-home, "what if my salary were" (percentages scale,
+fixed amounts stay, worked-out tax follows the brackets), bonuses (an amount or a percentage
+of salary, every year or once, with their own withholding, never put through the brackets),
+the coming five years under a yearly raise (a year can have its own; each year's tax from
+that year's tables, or the latest there are, and the page says which year's stood in), and
+past salaries with the date each took effect. Several people get a household total. It says
+it is an estimate, not tax advice, and what the tables do and don't work out. Nothing of Pay
+is on the Overview.
 
 **Retirement.** A screen of its own (sidebar, View › Retirement ⌘6): from your age, the age
 you would like to retire at and what you expect to spend each month, whether the money lasts
@@ -859,17 +986,22 @@ gives the three first steps and says where the book's file is. Just after the ol
 **Books.** Completely separate sets of finances, one file each. The switcher (first in the
 sidebar; in the toolbar when the sidebar is hidden) names the open book in its colour and lists
 every book with its net worth, a tick on the open one, a line adding them up (when they share a
-currency), then New book…, Import a Money file…, Manage books… (also under File). Switching
-saves the open book first. New book: a name, one of six colours, and an empty book (standard
+currency: the same code, never just the same symbol), then New book…, Import a Money file…, Manage books… (also under File). Switching
+saves the open book first. New book: a name, one of six colours, one of six icons (the book
+to start with), and an empty book (standard
 categories and scenarios, nothing from other books) or a Money file (read and summarised first,
 copied in). Rename renames the file. Delete lists what goes and what stays, Cancel is the
 default, and moves the file to the Trash; the next book opens, or the first-launch screen when
 none is left. The book's colour tints the switcher, the toolbar dot, the selected sidebar icon
-and single-series charts, and never stands for good or bad.
+and single-series charts, and never stands for good or bad. The book's icon (book, house,
+briefcase, piggy bank, sprout, star; any with any colour) is drawn on its tile wherever the
+book is shown: the switcher and its list, Settings, the dialogs, the welcome and first-launch
+screens, the lock screen. It is chosen under the colour in New book, on first launch and in
+Settings, from a row that shows the six in the book's colour.
 
 **A book with a password.** Optional, one per book, set when the book is made (typed twice)
 or in Settings (Set / Change / Remove password…). Its file is then encrypted; every save
-encrypts it again. Opened without its key it shows a lock screen (name, colour, "Locked",
+encrypts it again. Opened without its key it shows a lock screen (name, colour, icon, "Locked",
 the password field, Unlock on Return) and nothing of it is in memory. After a successful
 unlock it stays unlocked on this Mac for a set time that survives quitting (this Mac's
 setting in Settings: every time the app opens, 15 minutes, 1 hour, 4 hours, 12 hours by
@@ -883,11 +1015,13 @@ isn't locked: it stays open and says why. A wrong password is said under the
 field; a damaged file gets the corrupt-file rule. Changing the password warns that older
 copies keep the old one; an export is encrypted the same; an encrypted file being imported
 asks for its password before its preview and keeps it (under a key of its own). A locked
-book shows "Locked" in the switcher and in Settings (where it can be opened, to its lock
+book shows "Locked", on its own tile (its colour and icon are readable in its file), in the
+switcher and in Settings (where it can be opened, to its lock
 screen) and isn't counted in the line adding books up. "A forgotten password cannot be
 recovered" is said where a password is set, on the lock screen and in Settings. No hint.
 
-**Settings.** This book: name (Rename…), colour, currency symbol, password, its file (Show in
+**Settings.** This book: name (Rename…), colour, icon, currency (a list of thirty, `CODE symbol`
+rows by code; choosing one sets the book's code and symbol together), password, its file (Show in
 Finder, Export a copy…). All books: each with its file, size and when it last changed (Open,
 Rename…, Delete…), New book…, and the folder they live in. This Mac: how long books with a
 password stay unlocked.
@@ -941,6 +1075,34 @@ purpose):
   that had none of their own. Deductions are written with a minus in the muted ink, not the
   loss colour. Taxable pay is never below zero (before-tax lines larger than a what-if
   salary leave nothing to tax).
+- Pay's income tax from the tables (the owner's calls, December 2026: opt-in per person by
+  filing status and state; each person on their own pay; the standard deduction only; the
+  three non-joint statuses on a state's single schedule; typed lines never altered; bonuses
+  keep their own withholding; the tax year is `app.today`'s for the page and what-if and each
+  coming year's own, falling back to the latest bundled federal year or the latest published
+  state year, or the earliest for a year before the bundle, and saying so; brackets are
+  never invented). The engineer's choices beyond those: the fields are `Person::filing`
+  (saved as `single`, `married_joint`, `married_separate`, `head_of_household`) and
+  `Person::state` (a postal code), both left out of the file when unset and both read
+  leniently (anything unknown is "not set"; a code no state has is kept in the file and only
+  replaced when a state is chosen). A state set without a filing status is allowed and
+  works nothing out: the form says so as soon as it is chosen and the page says so under
+  the payslip. The form's lists are "Not set" plus the four statuses and "No state" plus
+  the states by name. The worked-out rows come first among the taxes, after a "Taxable
+  pay" row that now also shows when there are no before-tax lines, and their "As entered"
+  cell says what the table took off (`$5,820 deducted, $512 credit`: the table's amounts,
+  even when they exceed the pay or the tax). A state's credit is its standard deduction
+  and personal exemption added up where each is a credit. Notes under the payslip are
+  short lines, shown only when they apply: what was worked out, and that a line typed by
+  hand for the same tax still counts and should be removed, joint filing on one pay, a head
+  of household or separate filer on a state's single schedule, no tax on wages, a table from another year, the state's own caveats verbatim
+  (not the year-wide one: the closing statement says "as of 1 January" with the table's
+  date), and that the tables are in US dollars when the book's currency is another. A typed
+  line that looks like a federal or state tax isn't detected or flagged (a name is a
+  guess; "State disability" is a real typed tax). What if shows each worked-out tax beside
+  today's. The demo couple (`demo_more::paid()`) files jointly in Oregon with no typed
+  federal or state line; `paid_typed()` is the couple as before, used by `pay-typed` and
+  the tests of the page without tables. `Person::breakdown` takes the tax year.
 - A regular investment: a year counts 52 weekly or 26 two-weekly deposits; rates are limited
   like the scenarios' (−50% to 50%), years to 1–60; an empty amount shows an example rather
   than zeros; the first deposit is today (beginning) or one period on (end); fields apply as
@@ -969,8 +1131,18 @@ purpose):
   aren't repriced (`Account::holds_priced`), and a refresh that priced only accounts with no
   balance yet records no snapshot, in any book. Consent is kept per service
   (`Settings::price_services`; an older file's bare `price_consent` names none). Changing
-  the currency symbol clears the currency code, and a refresh asks for the currency whenever
-  none is stored (`Data::has_currency_code`), offering the guess.
+  the currency in Settings changes code and symbol together (a refresh under way still
+  applies in the currency it was started with); a refresh asks for the currency only when
+  the book names none of the thirty (`Data::has_currency_code`), and stores the one chosen
+  (code and symbol) when "Refresh prices" is pressed in that dialog.
+- Currencies: the list's rows are `CODE symbol` with no names. The symbol goes in front of
+  every amount as before (`kr1,234.56`, `CHF1,234.56`); formatting and parsing are
+  unchanged. Books are added up in the switcher only when every book has the same stored
+  code (a file that names none is in no currency). The list opens on the book's currency
+  (the kit focuses the chosen row but leaves a long list at its top: `on_toggle_tx` scrolls
+  it). Every symbol is in Rune's bundled Inter and IBM Plex Mono, which are the fonts the
+  app draws with on macOS too. CoinGecko prices in 29 of the 30: not COP (its coins come
+  back "unreadable" in a COP book).
 - Crypto and metals: coins come only from the bundled list (30 of them; there is no free
   entry of an id); all coins are asked for in one request, in the book's currency, so they
   succeed or fail together; a metal's quantity is its weight as typed (grams are converted at
@@ -1007,6 +1179,17 @@ purpose):
   forgets its Keychain items, locked or not; when the last book goes, nothing of its lock is
   left on the first-launch screen (`App::leave_book`). Whether Touch ID was offered for a book is remembered in this Mac's
   preferences by the book's salt.
+- Book icons: the glyphs use `icons.rs`'s `line_icon!` stroke (1.4 in a 16-point box, the
+  piggy bank's eye 1.75), so the book glyph is unchanged and the six match (the drawings
+  were approved at 1.2 and 1.5: the same proportions). In the chooser the chosen icon is the
+  tile itself with a ring; the others are the icon in the book's colour on a 14% tint of
+  it. A new book always starts with the book (nothing like the colour's "first unused" is
+  suggested). An imported book takes the colour and the icon chosen in the dialog, not the
+  source file's. A book whose file can't be read is listed with the book icon (and slate).
+  In an envelope the icon is named in the authenticated header before the KDF
+  (`…:1|icon=<id>|argon2id|…`), so a file with an icon and one without can never share a
+  header; an icon containing `|` is damage. The delete dialog draws the open book's tile
+  from memory, the others' from the folder's listing.
 - Places: groups come in the order each place first appears among the accounts (the order
   accounts were added), not by size, so the table, Update balances and Projections agree and
   nothing jumps when a balance changes; names are compared ignoring case and outer space and

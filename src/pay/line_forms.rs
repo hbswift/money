@@ -129,7 +129,7 @@ impl App {
     pub fn submit_line(&mut self, stay: bool) -> Option<PayLineId> {
         let symbol = self.symbol().to_owned();
         let f = self.pay.line_form.as_mut()?;
-        let name = f.name.require("Enter a name, like Federal tax.");
+        let name = f.name.require("Enter a name, like Social Security.");
         let value = if f.percent { read_percent(&mut f.rate).map(Value::Percent) } else { f.amount.validate(&symbol, false).map(Value::Amount) };
         let (name, value) = (name?, value?);
         let (person, editing, kind) = (f.person, f.editing, f.kind);
@@ -242,7 +242,12 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
         && let Some(p) = s.data.person(f.person)
     {
         let editing = f.editing.is_some();
-        let name = LabeledInput::new(&f.name, "Name").placeholder("Federal tax").key("pay/line-form/name").build(k, |s: &mut App| &mut line_form(s).name);
+        // With a filing status the tables work out income tax: the form stops suggesting it.
+        let worked = p.filing.is_some();
+        let name = LabeledInput::new(&f.name, "Name")
+            .placeholder(if worked { "Social Security" } else { "Federal tax" })
+            .key("pay/line-form/name")
+            .build(k, |s: &mut App| &mut line_form(s).name);
         let kinds = [("", "Before tax"), ("", "Tax"), ("", "After tax")];
         let kind = Select::grouped("pay/line-form/kind", &kinds)
             .appearance(SelectAppearance::Field)
@@ -259,6 +264,13 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .key("pay/line-form/kind-trigger");
         let about = match f.kind {
             LineKind::BeforeTax => "Lowers taxable pay: a 401(k) contribution, a health premium, an HSA.",
+            LineKind::Tax if worked && p.tax_state().is_some_and(|(code, _)| super::tax::taxes_wages(code)) => {
+                "On taxable pay: Social Security, Medicare. Federal and state income tax are already worked out from the tables."
+            }
+            LineKind::Tax if worked && p.tax_state().is_some() => {
+                "On taxable pay: Social Security, Medicare. Federal income tax is already worked out from the tables, and this state has none on wages."
+            }
+            LineKind::Tax if worked => "On taxable pay: state income tax, Social Security, Medicare. Federal income tax is already worked out from the tables.",
             LineKind::Tax => "On taxable pay: federal, state, Social Security, Medicare.",
             LineKind::AfterTax => "Doesn't change taxable pay: a Roth contribution, parking, union dues.",
         };
