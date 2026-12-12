@@ -13,13 +13,15 @@
 //!     refresh leaves alone);
 //!   - every other account is carried forward at its last balance and marked so, not shown as
 //!     a change of zero.
-//! - A refresh that priced nothing makes no snapshot.
+//! - A refresh that priced nothing makes no snapshot, and neither does one that moved no
+//!   recorded balance (it priced only accounts that have no balance yet), unless the day
+//!   already has a snapshot.
 //! - A refresh can be undone: the snapshot and the holdings go back to what they were.
 
 use serde::{Deserialize, Serialize};
 
 use super::holdings::Holding;
-use super::{AccountId, Balance, Data, Date, HoldingId, Money, Snapshot};
+use super::{Account, AccountId, Balance, Data, Date, HoldingId, Money, Snapshot};
 
 /// How a balance came to be in a snapshot.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -216,6 +218,14 @@ impl Service {
     }
 }
 
+impl Account {
+    /// Whether this account's holdings are priced by a refresh: an active asset's. An
+    /// archived account's aren't, nor a debt's (its page shows no holdings).
+    pub fn holds_priced(&self) -> bool {
+        !self.archived && !self.is_liability()
+    }
+}
+
 impl Holding {
     /// What a price service is asked for this holding, if anything.
     pub fn ask(&self) -> Option<Ask> {
@@ -242,6 +252,12 @@ pub fn guess_currency(symbol: &str) -> &'static str {
 }
 
 impl Data {
+    /// Whether the book says what its currency is. A refresh asks until it does: the guess
+    /// from the symbol is only what the question is prefilled with (`$` is also Canada's).
+    pub fn has_currency_code(&self) -> bool {
+        !self.settings.currency_code.trim().is_empty()
+    }
+
     /// The book's currency as a code (`USD`): what fetched prices are compared with.
     pub fn currency_code(&self) -> String {
         let set = self.settings.currency_code.trim().to_uppercase();
@@ -250,7 +266,7 @@ impl Data {
 
     /// Everything a refresh would ask for, each once, in order: exactly what is sent.
     pub fn price_asks(&self) -> Vec<Ask> {
-        let mut asks: Vec<Ask> = self.holdings.iter().filter(|h| self.account(h.account).is_some_and(|a| !a.archived)).filter_map(Holding::ask).collect();
+        let mut asks: Vec<Ask> = self.holdings.iter().filter(|h| self.account(h.account).is_some_and(Account::holds_priced)).filter_map(Holding::ask).collect();
         asks.sort();
         asks.dedup();
         asks
@@ -289,6 +305,13 @@ impl Data {
         self.settings.price_consent = !self.settings.price_services.is_empty();
     }
 
+    /// Consent to every service with the book's currency `code` stored: a book that
+    /// "Refresh prices" has been agreed for in full (scenes and tests start from this).
+    pub fn allow_prices_in(&mut self, code: &str) {
+        self.agree_to(&Service::ALL);
+        self.settings.currency_code = code.to_owned();
+    }
+
     /// The off switch: every service is asked about again before anything is sent.
     pub fn withdraw_price_consent(&mut self) {
         self.settings.price_consent = false;
@@ -312,15 +335,16 @@ impl Data {
     fn reprice(&mut self, today: Date, answers: &[Answer]) -> (Report, Undo) {
         let undo = Undo { date: today, snapshot: self.snapshot_on(today).cloned(), holdings: self.holdings.clone(), after: (Vec::new(), None) };
         let currency = self.currency_code();
-        // Holdings of archived accounts aren't asked for, and aren't repriced by an answer
-        // that came for another account's holding of the same thing.
-        let archived: Vec<AccountId> = self.accounts.iter().filter(|a| a.archived).map(|a| a.id).collect();
+        // Holdings of archived accounts and of debts (an account changed into a loan keeps
+        // them, hidden) aren't asked for, and aren't repriced by an answer that came for
+        // another account's holding of the same thing.
+        let skipped: Vec<AccountId> = self.accounts.iter().filter(|a| !a.holds_priced()).map(|a| a.id).collect();
         let mut report = Report { asked: answers.len(), answered: answers.iter().filter(|(_, r)| r.is_ok()).count(), ..Report::default() };
         report.failed = answers.iter().filter_map(|(a, r)| r.as_ref().err().map(|e| (a.symbol().to_owned(), e.clone()))).collect();
         // Reprice the holdings; what each account's holdings moved by.
         let mut deltas: Vec<(AccountId, Money)> = Vec::new();
         for h in &mut self.holdings {
-            if archived.contains(&h.account) {
+            if skipped.contains(&h.account) {
                 continue;
             }
             let Some(quote) = h.ask().and_then(|ask| answers.iter().find(|(a, _)| *a == ask)).and_then(|(_, r)| r.as_ref().ok()) else { continue };
@@ -368,9 +392,11 @@ impl Data {
             };
             balances.push(balance);
         }
-        // Only accounts that have never had a balance were repriced: there is nothing to
-        // record (an account with no balance stays without one), so no empty snapshot.
-        if balances.is_empty() && existing.is_none() {
+        // Only accounts that have never had a balance were repriced: no recorded balance
+        // moved, so there is nothing to record (an account with no balance stays without
+        // one). A snapshot of balances all carried forward would only become "the latest"
+        // and report no change since. A snapshot already on the day is kept up as before.
+        if report.moved.is_empty() && existing.is_none() {
             return (report, undo);
         }
         let note = existing.map(|s| s.note.clone()).unwrap_or_default();

@@ -131,23 +131,26 @@ fn get(agent: &ureq::Agent, url: &str) -> Option<(u16, String)> {
     Some((status, response.into_string().unwrap_or_default()))
 }
 
-impl Online {
-    /// Asks Yahoo for one symbol at `hosts[*host]`, moving on to the next host (for the rest
-    /// of the refresh) when this one refuses.
-    fn ticker(agent: &ureq::Agent, symbol: &str, host: &mut usize) -> Result<Quote, QuoteError> {
-        loop {
-            let url = format!("https://{}/v8/finance/chart/{}?range=1d&interval=1d", YAHOO_HOSTS[*host], path_segment(symbol));
-            let answer = match get(agent, &url) {
-                Some((status, body)) => read_yahoo(status, &body),
-                None => Err(QuoteError::Offline),
-            };
-            if answer == Err(QuoteError::RateLimited) && *host + 1 < YAHOO_HOSTS.len() {
-                *host += 1;
-                continue;
-            }
-            return answer;
+/// Asks Yahoo for one symbol at `hosts[*host]` through `get` (one request: the status and
+/// body, or `None` when nothing answered), moving on to the next host (for the rest of the
+/// refresh) when this one refuses. Not when `stop` was set meanwhile: a refresh that was
+/// stopped, or whose consent was withdrawn, makes no further request.
+pub fn ask_yahoo(mut get: impl FnMut(&str) -> Option<(u16, String)>, symbol: &str, host: &mut usize, stop: &AtomicBool) -> Result<Quote, QuoteError> {
+    loop {
+        let url = format!("https://{}/v8/finance/chart/{}?range=1d&interval=1d", YAHOO_HOSTS[*host], path_segment(symbol));
+        let answer = match get(&url) {
+            Some((status, body)) => read_yahoo(status, &body),
+            None => Err(QuoteError::Offline),
+        };
+        if answer == Err(QuoteError::RateLimited) && *host + 1 < YAHOO_HOSTS.len() && !stop.load(Ordering::Relaxed) {
+            *host += 1;
+            continue;
         }
+        return answer;
     }
+}
+
+impl Online {
 
     fn coins(agent: &ureq::Agent, ids: &[String], currency: &str) -> Vec<(String, Result<Quote, QuoteError>)> {
         let all = |e: QuoteError| ids.iter().map(|id| (id.clone(), Err(e.clone()))).collect();
@@ -186,7 +189,7 @@ impl Source for Online {
                     Ask::Ticker(_) if stopped() => Err(QuoteError::Stopped),
                     Ask::Ticker(_) if give_up.is_some() => Err(give_up.clone().unwrap_or(QuoteError::Offline)),
                     Ask::Ticker(symbol) => {
-                        let r = Online::ticker(&agent, symbol, &mut host);
+                        let r = ask_yahoo(|url| get(&agent, url), symbol, &mut host, stop);
                         match &r {
                             Err(QuoteError::RateLimited) => give_up = Some(QuoteError::RateLimited),
                             Err(QuoteError::Offline) => {

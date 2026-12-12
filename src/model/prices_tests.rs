@@ -261,3 +261,42 @@ fn archived_accounts_arent_repriced_and_no_empty_snapshot_is_made() {
     assert_eq!(d.latest_balance(a), None, "it stays without a balance");
     assert!(undo.snapshot.is_none());
 }
+
+#[test]
+fn a_refresh_that_moves_no_recorded_balance_makes_no_snapshot_but_can_be_undone() {
+    // The other accounts have balances; the only priced holding is in a new account that
+    // has none. Nothing recorded moved, so nothing is recorded: a snapshot of balances all
+    // carried forward would become "the latest" and read as no change since last month.
+    let mut b = book();
+    let today = demo::today();
+    let new = b.d.add_account("New brokerage", C::Investment);
+    let h = b.d.add_holding(new, HoldingInput { name: String::new(), ticker: "MSFT".into(), quantity: Quantity::parse("2").unwrap_or_default(), value: usd(80_000), ..Default::default() });
+    let before = b.d.clone();
+    let (report, undo) = b.d.apply_prices(today, &[(ticker("MSFT"), quote(450.0, "USD"))]);
+    assert_eq!(report.priced, [(h, usd(90_000), usd(80_000))]);
+    assert!(!report.snapshot && report.moved.is_empty());
+    assert_eq!(b.d.snapshot_on(today), None, "no snapshot of carried-forward balances");
+    assert_eq!(b.d.snapshots, before.snapshots);
+    assert_eq!(b.d.latest_balance(new), None);
+    // What was repriced can still be put back.
+    assert!(b.d.can_undo_prices(&undo));
+    b.d.undo_prices(undo);
+    assert!(b.d == before);
+    // With a snapshot already on the day it is kept up, as before.
+    b.d.record_balance(today, b.checking, usd(260_000));
+    let (report, _) = b.d.apply_prices(today, &[(ticker("MSFT"), quote(450.0, "USD"))]);
+    assert!(report.snapshot);
+}
+
+#[test]
+fn holdings_of_a_debt_arent_asked_for_or_repriced() {
+    // The brokerage account is changed into a loan (Edit account): its holdings are hidden
+    // from its page but still in the book. They must not be sent, or move what is owed.
+    let mut b = book();
+    b.d.update_account(b.brokerage, "Margin loan", C::Loan);
+    assert_eq!(b.d.price_asks(), [ticker("VOD.L")], "only the IRA's");
+    let before = b.d.clone();
+    let (report, _) = b.d.apply_prices(demo::today(), &[(ticker("VTI"), quote(300.0, "USD")), (ticker("BND"), quote(72.5, "USD"))]);
+    assert!(report.priced.is_empty() && !report.snapshot);
+    assert!(b.d == before, "what is owed doesn't move with a share price");
+}

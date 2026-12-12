@@ -73,9 +73,7 @@ pub fn prices(s: &App, k: &Kit) -> El {
         Checkbox::new(true)
             .label("Allow Refresh prices for this book")
             .description(format!("Allowed for {}. Untick to be asked again before anything is sent.", agreed.join(" and ")))
-            .on_toggle(|s: &mut App| {
-                s.edit(|d| d.withdraw_price_consent());
-            })
+            .on_toggle(|s: &mut App| s.withdraw_price_consent())
             .build(k)
             .key("settings/price-consent")
     };

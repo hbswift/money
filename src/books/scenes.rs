@@ -272,7 +272,7 @@ pub const SCENES: &[Scene] = &[
     ("settings-prices-allowed", |s| {
         // Refresh prices was agreed to for both services: Settings' Prices line has its off switch.
         *s = family(Route::Settings);
-        s.data.agree_to(&crate::model::prices::Service::ALL);
+        s.data.allow_prices_in("USD");
     }),
 ];
 

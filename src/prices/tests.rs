@@ -13,16 +13,16 @@ use crate::model::prices::{Ask, By, Quote, QuoteError, RecordedBy};
 use crate::model::{AccountId, Money, demo, demo_more};
 use crate::testutil::{frames, node, runtime, shows_text};
 
-fn ok(price: f64, currency: &str) -> Result<Quote, QuoteError> {
+pub(super) fn ok(price: f64, currency: &str) -> Result<Quote, QuoteError> {
     Ok(Quote { price, currency: currency.into(), at: 1_797_000_000 })
 }
 
-fn ask(t: &str) -> Ask {
+pub(super) fn ask(t: &str) -> Ask {
     Ask::Ticker(t.into())
 }
 
 /// The demo with holdings, on Net worth, with `answers` for prices.
-fn start(answers: Vec<(Ask, Result<Quote, QuoteError>)>) -> Runtime<App> {
+pub(super) fn start(answers: Vec<(Ask, Result<Quote, QuoteError>)>) -> Runtime<App> {
     let mut app = App::scene(demo_more::held(), Route::NetWorth);
     app.price_source = Some(Arc::new(Canned(answers)));
     let mut rt = runtime(app);
@@ -31,7 +31,7 @@ fn start(answers: Vec<(Ask, Result<Quote, QuoteError>)>) -> Runtime<App> {
 }
 
 /// Runs frames until the refresh is over.
-fn finish(rt: &mut Runtime<App>) {
+pub(super) fn finish(rt: &mut Runtime<App>) {
     for _ in 0..2_000 {
         rt.frame(crate::testutil::DT);
         if !rt.state.prices.running() {
@@ -43,11 +43,11 @@ fn finish(rt: &mut Runtime<App>) {
     assert!(!rt.state.prices.running(), "the refresh finished");
 }
 
-fn id(rt: &Runtime<App>, name: &str) -> AccountId {
+pub(super) fn id(rt: &Runtime<App>, name: &str) -> AccountId {
     rt.state.data.accounts.iter().find(|a| a.name == name).map(|a| a.id).unwrap_or_else(|| panic!("no account {name}"))
 }
 
-fn all_good() -> Vec<(Ask, Result<Quote, QuoteError>)> {
+pub(super) fn all_good() -> Vec<(Ask, Result<Quote, QuoteError>)> {
     vec![(ask("VTI"), ok(300.0, "USD")), (ask("VXUS"), ok(70.0, "USD")), (ask("AAPL"), ok(250.0, "USD")), (ask("BND"), ok(73.0, "USD"))]
 }
 
@@ -104,7 +104,7 @@ fn the_first_refresh_asks_first_and_says_exactly_what_is_sent() {
 #[test]
 fn a_refresh_is_todays_snapshot_and_can_be_undone() {
     let mut rt = start(all_good());
-    rt.update(|s, _| s.data.agree_to(&crate::model::prices::Service::ALL));
+    rt.update(|s, _| s.data.allow_prices_in("USD"));
     let (brokerage, roth, checking) = (id(&rt, "Brokerage"), id(&rt, "Roth IRA"), id(&rt, "Everyday Checking"));
     let before = rt.state.data.clone();
     let was = before.latest_balance(brokerage).unwrap_or_default();
@@ -149,7 +149,7 @@ fn a_balance_typed_today_stands_and_the_banner_says_so() {
     let mut rt = start(all_good());
     let brokerage = id(&rt, "Brokerage");
     rt.update(move |s, _| {
-        s.data.agree_to(&crate::model::prices::Service::ALL);
+        s.data.allow_prices_in("USD");
         // Typed in Update balances this morning: the brokerage line changed, the rest left.
         s.open_update_balances(None);
         if let Some(l) = s.networth.update.as_mut().and_then(|f| f.lines.iter_mut().find(|l| l.account == brokerage)) {
@@ -176,7 +176,7 @@ fn every_failure_has_its_own_words_and_changes_nothing_it_shouldnt() {
     // Offline: nothing changes, no snapshot.
     let offline: Vec<_> = ["VTI", "VXUS", "AAPL", "BND"].iter().map(|t| (ask(t), Err(QuoteError::Offline))).collect();
     let mut rt = start(offline);
-    rt.update(|s, _| s.data.agree_to(&crate::model::prices::Service::ALL));
+    rt.update(|s, _| s.data.allow_prices_in("USD"));
     let before = rt.state.data.clone();
     rt.click("prices/refresh");
     finish(&mut rt);
@@ -188,7 +188,7 @@ fn every_failure_has_its_own_words_and_changes_nothing_it_shouldnt() {
     let limited: Vec<_> = ["VTI", "VXUS", "AAPL", "BND"].iter().map(|t| (ask(t), Err(QuoteError::RateLimited))).collect();
     let mut rt = start(limited);
     rt.update(|s, _| {
-        s.data.agree_to(&crate::model::prices::Service::ALL);
+        s.data.allow_prices_in("USD");
         s.refresh_prices();
     });
     finish(&mut rt);
@@ -197,7 +197,7 @@ fn every_failure_has_its_own_words_and_changes_nothing_it_shouldnt() {
     let partial = vec![(ask("VTI"), ok(300.0, "USD")), (ask("VXUS"), ok(55.0, "GBP")), (ask("AAPL"), Err(QuoteError::Unreadable))];
     let mut rt = start(partial);
     rt.update(|s, _| {
-        s.data.agree_to(&crate::model::prices::Service::ALL);
+        s.data.allow_prices_in("USD");
         s.refresh_prices();
     });
     finish(&mut rt);
@@ -215,7 +215,7 @@ fn every_failure_has_its_own_words_and_changes_nothing_it_shouldnt() {
     // No source at all (a scene): it says it couldn't ask rather than pretend.
     let mut rt = runtime(App::scene(demo_more::held(), Route::NetWorth));
     rt.update(|s, _| {
-        s.data.agree_to(&crate::model::prices::Service::ALL);
+        s.data.allow_prices_in("USD");
         s.refresh_prices();
     });
     frames(&mut rt, 2);
@@ -309,7 +309,7 @@ fn coins_and_metal_refresh_with_everything_else() {
     let mut answers = all_good();
     answers.extend([(ask("GC=F"), ok(3_800.0, "USD")), (ask("SI=F"), ok(45.0, "USD")), (coin("bitcoin"), Err(QuoteError::RateLimited)), (coin("ethereum"), Err(QuoteError::RateLimited))]);
     let mut app = App::scene(demo_more::hoard(), Route::NetWorth);
-    app.data.agree_to(&crate::model::prices::Service::ALL);
+    app.data.allow_prices_in("USD");
     app.price_source = Some(Arc::new(Canned(answers)));
     let mut rt = runtime(app);
     rt.frame(0.0);
@@ -331,7 +331,7 @@ fn anything_else_is_an_error_not_a_panic() {
 }
 
 /// A taller window on `route`, so Settings' lines are all on screen.
-fn tall(data: crate::model::Data, route: Route, answers: Vec<(Ask, Result<Quote, QuoteError>)>) -> Runtime<App> {
+pub(super) fn tall(data: crate::model::Data, route: Route, answers: Vec<(Ask, Result<Quote, QuoteError>)>) -> Runtime<App> {
     let mut app = App::scene(data, route);
     app.price_source = Some(Arc::new(Canned(answers)));
     let mut rt = crate::rune_app().init(move || app).headless_runtime((1180.0, 2200.0), rune::Env::new(false, 1.0));
@@ -344,7 +344,7 @@ fn tall(data: crate::model::Data, route: Route, answers: Vec<(Ask, Result<Quote,
 fn undo_goes_once_something_has_been_edited_since() {
     use crate::model::holdings::{HoldingInput, Quantity};
     let mut rt = start(all_good());
-    rt.update(|s, _| s.data.agree_to(&crate::model::prices::Service::ALL));
+    rt.update(|s, _| s.data.allow_prices_in("USD"));
     rt.click("prices/refresh");
     finish(&mut rt);
     assert!(node(&rt.accessibility_json(), "prices/banner/undo").is_some());

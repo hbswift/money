@@ -128,6 +128,18 @@ pub const SCENES: &[Scene] = &[
         *s = App::scene(crate::model::demo_more::hoard(), Route::NetWorth);
         s.refresh_prices();
     }),
+    ("networth-refresh-no-snapshot", |s| {
+        // A new book: one account with holdings and no balance recorded yet. The refresh
+        // repriced the holding; no balance moved, so no snapshot was made (Undo still offered).
+        new_account_scene(s);
+        s.networth.account = None;
+        s.data.allow_prices_in("USD");
+        let answers = [(crate::model::prices::Ask::Ticker("VTI".into()), Ok(crate::model::prices::Quote { price: 296.1, currency: "USD".into(), at: 1_795_190_400 }))];
+        let (report, undo) = s.data.apply_prices(s.today, &answers);
+        s.prices.undo = (!report.priced.is_empty()).then_some(undo);
+        s.prices.state = crate::prices::State::Done(Box::new(report));
+    }),
+    ("networth-account-no-balance", new_account_scene),
     ("networth-consent-another", |s| {
         // Yahoo was agreed to when the book held only tickers; its first coins ask again.
         *s = App::scene(crate::model::demo_more::hoard(), Route::NetWorth);
@@ -145,7 +157,7 @@ pub const SCENES: &[Scene] = &[
         // Yahoo answered for the tickers and the metals; CoinGecko refused, so every coin failed.
         use crate::model::prices::{Ask, Quote, QuoteError};
         *s = App::scene(crate::model::demo_more::hoard(), Route::NetWorth);
-        s.data.agree_to(&crate::model::prices::Service::ALL);
+        s.data.allow_prices_in("USD");
         let at = 1_795_190_400;
         let mut answers: Vec<_> = [("VTI", 296.1), ("VXUS", 69.4), ("AAPL", 248.3), ("BND", 72.8), ("GC=F", 3_781.0), ("SI=F", 44.2)]
             .iter()
@@ -278,13 +290,23 @@ fn holding_scene(s: &mut App, account: &str, (ticker, shares, value): (&str, &st
 fn refreshed_scene(s: &mut App, answers: &[(&str, Result<f64, crate::model::prices::QuoteError>)]) {
     use crate::model::prices::{Ask, Quote};
     *s = App::scene(crate::model::demo_more::held(), Route::NetWorth);
-    s.data.agree_to(&crate::model::prices::Service::ALL);
+    s.data.allow_prices_in("USD");
     let answers: Vec<_> =
         answers.iter().map(|(t, r)| (Ask::Ticker((*t).into()), r.clone().map(|price| Quote { price, currency: "USD".into(), at: 1_795_190_400 }))).collect();
     let (report, undo) = s.data.apply_prices(s.today, &answers);
     s.prices.undo = report.snapshot.then_some(undo);
     s.prices.rest_until = s.vault_now() + crate::prices::REST;
     s.prices.state = crate::prices::State::Done(Box::new(report));
+}
+
+/// A new book's first account on its page: ten VTI typed in, no balance recorded yet.
+fn new_account_scene(s: &mut App) {
+    use crate::model::holdings::{HoldingInput, Quantity};
+    let mut d = crate::model::Data::new_file();
+    let a = d.add_account("Brokerage", crate::model::AccountCategory::Investment);
+    d.add_holding(a, HoldingInput { ticker: "VTI".into(), quantity: Quantity::parse("10").unwrap_or_default(), value: crate::model::Money::from_cents(290_000), ..Default::default() });
+    *s = App::scene(d, Route::NetWorth);
+    s.networth.account = Some(a);
 }
 
 /// The page of `name` in the demo with crypto and metal (`demo_more::hoard`).

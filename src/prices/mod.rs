@@ -15,6 +15,8 @@
 pub mod source;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod more_tests;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -73,9 +75,10 @@ impl App {
             return;
         }
         let services = self.data.services_to_ask();
-        let code = self.data.currency_code();
-        if !services.is_empty() || code.is_empty() {
-            self.prices.state = State::Consent { code: Box::new(TextDraft::new(&code)), services };
+        // The currency is asked for whenever the book doesn't say it: a guess from the
+        // symbol is offered in the field, never acted on unseen.
+        if !services.is_empty() || !self.data.has_currency_code() {
+            self.prices.state = State::Consent { code: Box::new(TextDraft::new(&self.data.currency_code())), services };
             return;
         }
         self.start_refresh();
@@ -102,7 +105,7 @@ impl App {
         let asks = self.data.price_asks();
         // Never without the owner's word for every service it would reach, or without the
         // currency the prices are asked in: the button asks for both first.
-        if !self.data.services_to_ask().is_empty() || self.data.currency_code().is_empty() {
+        if !self.data.services_to_ask().is_empty() || !self.data.has_currency_code() {
             self.prices.state = State::Idle;
             return;
         }
@@ -128,6 +131,13 @@ impl App {
         }
     }
 
+    /// Settings' off switch: every service is asked about again, and a refresh under way
+    /// stops (the request already out finishes; no other is made).
+    pub fn withdraw_price_consent(&mut self) {
+        self.stop_refresh();
+        self.edit(|d| d.withdraw_price_consent());
+    }
+
     /// Stops a refresh: the request under way finishes, the rest aren't made.
     pub fn stop_refresh(&mut self) {
         if let State::Running { stop, .. } = &self.prices.state {
@@ -138,13 +148,20 @@ impl App {
     /// `App::poll`: takes the fetching thread's answers and applies them. Returns whether
     /// anything changed.
     pub fn poll_prices(&mut self) -> bool {
+        // While Update balances is open the answers wait: its lines were filled in before
+        // them, and saving it would record those amounts over the refreshed ones as typed.
+        // They are applied when the form closes (what it typed stands, the rest is repriced).
+        if self.networth.update.is_some() {
+            return false;
+        }
         let Some(answers) = self.prices.inbox.lock().unwrap_or_else(PoisonError::into_inner).take() else { return false };
         if !self.prices.running() || self.is_locked() {
             return false;
         }
         let today = self.today;
         let (report, undo) = self.edit(|d| d.apply_prices(today, &answers));
-        self.prices.undo = report.snapshot.then_some(undo);
+        // Whatever was repriced can be put back, snapshot or no snapshot.
+        self.prices.undo = (!report.priced.is_empty()).then_some(undo);
         self.prices.rest_until = self.vault_now() + REST;
         self.prices.state = State::Done(Box::new(report));
         // The headline and the table follow the newest snapshot again.
@@ -225,7 +242,13 @@ pub fn summary(s: &App, r: &Report) -> (String, Vec<String>, bool) {
         ("No prices were refreshed, so no snapshot was made.".to_owned(), false)
     } else {
         let when = r.as_of.map(|at| format!(", quoted {}", clock_words(at.max(0) as u64, s.vault_now()))).unwrap_or_default();
-        (format!("{} of {} prices refreshed{when} \u{b7} saved as today's snapshot", r.answered, r.asked), true)
+        if r.snapshot {
+            (format!("{} of {} prices refreshed{when} \u{b7} saved as today's snapshot", r.answered, r.asked), true)
+        } else {
+            // Holdings were repriced, but only in accounts with no balance recorded yet.
+            notes.push("No snapshot was made: the repriced holdings are in accounts that have no balance recorded yet, so no balance moved. Record one on the account's page or with Update balances.".to_owned());
+            (format!("{} of {} prices refreshed{when} \u{b7} holdings repriced, no snapshot", r.answered, r.asked), true)
+        }
     };
     if !r.failed.is_empty() && r.sole_failure().is_none() {
         let each: Vec<String> = r.failed.iter().map(|(sym, e)| format!("{sym}: {}", e.words())).collect();
@@ -333,7 +356,7 @@ pub fn consent_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let (title, about) = if services.is_empty() {
         (
             "What is this book's currency?",
-            format!("Prices are asked for and compared in the currency of \u{201c}{book}\u{201d}, and Money can't tell it from the symbol {}. Nothing new is sent: the same services as before.", s.symbol()),
+            format!("Prices are asked for and compared in the currency of \u{201c}{book}\u{201d}, and its symbol, {}, doesn't settle which that is. Nothing new is sent: the same services as before.", s.symbol()),
         )
     } else if agreed.is_empty() {
         (

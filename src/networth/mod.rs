@@ -160,7 +160,9 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         // Only archived accounts left (the last snapshot was deleted): nothing to record until
         // one is restored or added, but they stay listed so they can be restored.
         let prompt = d.active_accounts().next().is_some().then(|| summary::first_snapshot(k));
-        return header.over(page(k, "networth", prompt.into_iter().chain([unrecorded(s, k)])));
+        // A refresh can have repriced holdings here too: its banner (and Undo) shows.
+        let banner = crate::prices::banner(s, k);
+        return header.over(page(k, "networth", banner.into_iter().chain(prompt).chain([unrecorded(s, k)])));
     }
     let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
     let width = crate::ui::page_width(cx.window_size().0, sidebar);
