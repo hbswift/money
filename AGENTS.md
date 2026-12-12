@@ -360,7 +360,8 @@ scripts/snaps.sh       render scenes in light and dark
 pub struct App {
     pub data: Data,            // the open book's document; read freely, change only via App::edit
     pub book: Option<String>,  // the open book's name; None: no book (the first-launch screen)
-    pub today: Date,           // fixed at start (demo::today() in scenes): use this, never Date::today()
+    pub today: Date,           // use this, never Date::today(); the real app keeps it with the calendar
+                               // (App::roll_date, from poll); fixed in scenes and tests (demo::today())
     pub route: Route,          // Overview | NetWorth | Expenses | Projections | Pay | Retirement | Settings | Widgets
     pub notice: Option<String>,// shown above every screen (load problem, save failure)
     pub sidebar: PaneState,
@@ -507,7 +508,7 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 | `pay-add-person`, `pay-edit-person`, `pay-salary`, `pay-line`, `pay-line-invalid`, `pay-bonus`, `pay-raises`, `pay-delete-person` | Pay's dialogs: add / edit person, change salary, a line (and its inline errors), a bonus, raises, delete confirm |
 | `retirement`, `retirement-short`, `retirement-couple`, `retirement-setup`, `retirement-empty` | `demo_more::retiring()`: the plan works, with an earlier age offered; the money runs out; two people; a book whose page hasn't been filled in; a book with no accounts |
 | `retirement-income`, `retirement-invalid` | the income dialog; inline errors under two dials |
-| `retirement-archived`, `retirement-untested` | an archived account that still has a balance, in the tick-list; retiring at the end age ("Nothing to test") |
+| `retirement-archived`, `retirement-untested`, `retirement-age-passed` | an archived account that still has a balance, in the tick-list; retiring at the end age ("Nothing to test"); 70 years old with "retire at 65" (retires now) |
 | `settings`, `settings-invalid` | Settings for Home with Nora and Theo listed / an invalid currency symbol |
 | `notice` | the notice banner (a book kept aside) |
 | `books-switcher`, `books-nora`, `books-nora-networth` | the switcher open over Home; Nora (violet, no debts) on Overview / Net worth |
@@ -668,7 +669,9 @@ How the code implements these:
   `$1,234.50`, `-50`, `−$50`, `($50)`, the symbol before or after; it rejects anything else with a
   `ParseMoneyError` whose `Display` is the inline message.
 - `Date` wraps `chrono::NaiveDate` (saved as `"YYYY-MM-DD"`); `Date::today()` is the local date and
-  only `App`'s constructor calls it.
+  only `main` (for `App`'s constructor) and the real app's `poll` call it: `App::roll_date`
+  moves `app.today` on when the calendar date has changed, so a refresh or a balance recorded
+  after midnight goes under the new day (one snapshot per day). Scenes and tests never roll.
 - Ids come from `Data::new_id()`, one counter across all record kinds; never reused.
 - Snapshots stay sorted by date, one per date: use `Data::upsert_snapshot` (replaces that date's)
   or `Data::record_balance` (one account; carries the others forward). `Data::delete_account`
@@ -774,8 +777,9 @@ book that agreed with only tickers is asked again before its first coin id goes 
 Settings keeps the statement and an off switch (it can't turn consent on; turning it off
 stops a refresh under way). The currency is asked for whenever the book has no code stored
 (the guess from its symbol only prefills the question). Holdings of debts and of archived
-accounts are neither asked for nor repriced. Answers that land while Update balances is
-open wait until it closes. A holding priced in the book's currency becomes shares times price; one
+accounts are neither asked for nor repriced (and the button isn't on their pages). Answers
+that land while Update balances or a holding's form is open wait until it closes, and are
+applied in the currency the refresh was started with, never one guessed afterwards. A holding priced in the book's currency becomes shares times price; one
 in another currency is left as typed and says so. A refresh that priced something is the
 day's snapshot (a later one the same day replaces it): a balance typed by hand that day
 stands, other accounts with repriced holdings move by what their holdings moved, and the rest
@@ -921,7 +925,10 @@ purpose):
   the page says "Nothing to test" and shows no "left at" figure. An archived account that
   still has a balance is in the tick-list (marked archived), because the plan starts from it
   as Projections does. An overdrawn account counts as nothing, in the plan and in the
-  tick-list's total (`Data::retirement_counted`).
+  tick-list's total (`Data::retirement_counted`). One person already past the age typed
+  retires now: the card says "retiring now (at 70)", that the age typed has passed, and
+  counts any later age from now (the view's wording; the engine and the couple's lines are
+  unchanged).
 - Pay: a fixed line is an amount per payday (as a payslip prints it), times the paydays in a
   year; a percentage is of gross pay for before-tax and after-tax lines and of taxable pay
   (gross less before-tax lines) for taxes; rounding is to the cent, half away from zero. The
@@ -975,7 +982,8 @@ purpose):
   have a page without holdings. A ticker holding may carry an optional name; with no value
   typed it is worth nothing until one is. Shares are fixed-point with eight decimals
   (`Quantity`, saved as a string; at most ten billion can be typed, and a larger number in
-  a file is an error, never a wrapped value). There is no per-holding "since" column: holdings aren't in
+  a file is an error, never a wrapped value; a comma is only a thousands separator in its
+  place, so `0,05` is refused with "use a point for decimals", not read as 5). There is no per-holding "since" column: holdings aren't in
   snapshots (TODO.md's design; the mockup drew one). Holdings in an account with no balance
   recorded yet say that, rather than "more than the balance of $0.00". Removing a holding asks first. Deleting
   an account that has no history deletes its holdings; archiving keeps them.
