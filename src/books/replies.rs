@@ -13,6 +13,9 @@ impl App {
             Reply::Locked { name, color, touch_id } => {
                 self.books.busy = None;
                 self.books.delete = None;
+                // A Rename dialog left open goes too: renaming under the lock screen would
+                // leave it asking for the book by its old name.
+                self.books.rename = None;
                 // After "Lock now" only the password opens it, and then the offer of Touch ID
                 // is made again, as the first time on this Mac.
                 if let Some(id) = self.books.locking_now.take() {

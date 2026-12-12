@@ -11,7 +11,7 @@ use rune_kit::Kit;
 
 use crate::app::App;
 use crate::model::holdings::{Allocation, Holding, Kind};
-use crate::model::{Account, Money};
+use crate::model::Account;
 use crate::ui::graphics::split_bar;
 use crate::ui::theme::{book_ink, tabular, tint};
 use crate::ui::{EmptyState, MoneyText, icons, percent, section};
@@ -200,9 +200,9 @@ fn head(k: &Kit, fit: Fit) -> El {
     r.child(h("Of account", SHARE_W)).child(h("Value", VALUE_W))
 }
 
-/// `$291.40` for a price worked out from the value and the shares.
+/// `$291.40` for a price worked out from the value and the shares (or the one fetched).
 fn price_words(p: f64, sym: &str) -> String {
-    Money::from_units_f64(p).format(sym)
+    Holding::price_words(p, sym)
 }
 
 fn holding_row(s: &App, k: &Kit, fit: Fit, h: &Holding, al: &Allocation, swatch: Color) -> El {
@@ -243,7 +243,7 @@ fn holding_row(s: &App, k: &Kit, fit: Fit, h: &Holding, al: &Allocation, swatch:
         r = r.child(if h.quantity.is_zero() { dash(SHARES_W) } else { cell(h.quantity_words(), SHARES_W) });
     }
     if fit.price {
-        r = r.child(match h.price() {
+        r = r.child(match h.price(&s.data.currency_code()) {
             Some(p) => cell(price_words(p, sym), PRICE_W),
             None => dash(PRICE_W),
         });

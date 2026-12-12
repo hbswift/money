@@ -266,19 +266,33 @@ impl Holding {
 
     /// The price one share (coin, troy ounce) works out to from the value, when there is a
     /// quantity and a value.
-    pub fn price(&self) -> Option<f64> {
+    pub fn price(&self, currency: &str) -> Option<f64> {
         if self.quantity.is_zero() || self.value.is_zero() {
             return None;
         }
         // The fetched price itself, while the value is still what it gave: a small holding's
         // value is rounded to the cent, and dividing that back misstates the price
         // (0.0001 of a coin at 47,426 is 4.74, which would read as 47,400).
+        // Only a quote in the book's currency (`currency`): one in another was never applied,
+        // and its price isn't one in this book's money.
         if let Some(q) = &self.quote
+            && q.currency == currency
             && Money::from_units_f64(self.priced_quantity() * q.price) == self.value
         {
             return Some(q.price);
         }
         Some(self.value.to_units_f64() / self.priced_quantity())
+    }
+
+    /// A price for reading: `$291.40`, and for one under a cent as many decimals as it needs
+    /// (`$0.00001234`, a coin's), where rounding to the cent would read `$0.00`.
+    pub fn price_words(price: f64, symbol: &str) -> String {
+        if price <= 0.0 || price >= 0.01 {
+            return Money::from_units_f64(price).format(symbol);
+        }
+        let digits = format!("{price:.8}");
+        let digits = digits.trim_end_matches('0');
+        if digits.ends_with('.') { format!("under {symbol}0.00000001") } else { format!("{symbol}{digits}") }
     }
 
     /// How much is held, for reading: `62`, `0.05`, `5 oz t`, `250 g`.

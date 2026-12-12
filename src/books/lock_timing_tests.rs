@@ -180,3 +180,16 @@ fn deleting_the_last_book_leaves_no_lock_to_ask_for() {
     assert!(rt.state.books.unopenable.is_empty(), "{:?}", rt.state.books.unopenable);
     assert!(!rt.state.books_busy());
 }
+
+#[test]
+fn a_rename_dialog_left_open_goes_when_the_book_locks() {
+    // Left open, it would rename the file under the lock screen, which would then ask for
+    // the book by its old name.
+    let mut app = App::scene(crate::model::demo::data(), crate::app::Route::Settings);
+    let name = app.book_name().to_owned();
+    app.open_rename_book(&name);
+    assert!(app.books.rename.is_some());
+    app.handle_reply(Reply::Locked { name, color: BookColor::default(), touch_id: false });
+    assert!(app.is_locked());
+    assert!(app.books.rename.is_none());
+}

@@ -986,8 +986,9 @@ purpose):
   a file is an error, never a wrapped value; a comma is only a thousands separator in its
   place, so `0,05` and `0,005` are refused with "use a point for decimals", not read as 5;
   a first group starting with 0 is never grouping, for amounts too). The Price column shows
-  the fetched price while the value is still what it gave (a small holding's cent-rounded
-  value divided back would misstate it). There is no per-holding "since" column: holdings aren't in
+  the fetched price while the value is still what it gave and the quote is in the book's
+  currency (a small holding's cent-rounded value divided back would misstate it), and a
+  price under a cent is written out (`$0.00001234`), not rounded to `$0.00`. There is no per-holding "since" column: holdings aren't in
   snapshots (TODO.md's design; the mockup drew one). Holdings in an account with no balance
   recorded yet say that, rather than "more than the balance of $0.00". Removing a holding asks first. Deleting
   an account that has no history deletes its holdings; archiving keeps them.
