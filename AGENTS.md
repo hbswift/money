@@ -957,7 +957,8 @@ purpose):
   (`balance + Σ(new − old)`), which for an account that isn't over-allocated is "repriced
   holdings plus the unallocated part". In Update balances a line left at the amount the form
   offered is recorded as `Kept`, not `Typed`, so a refresh later that day may still reprice
-  that account; only a changed line counts as typed by hand. Undo is offered while the
+  that account; a line whose field was touched counts as typed by hand, even at the amount
+  offered (`1,000` typed over `1000.00`). Undo is offered while the
   banner is up (it isn't kept in the file). Requests go one symbol at a time; after a refusal
   (HTTP 429) or two requests without an answer the rest aren't tried. The quote's time is
   shown as the newest among what was priced, and per account on its page. A quote's currency
@@ -988,7 +989,8 @@ purpose):
   a first group starting with 0 is never grouping, for amounts too). The Price column shows
   the fetched price while the value is still what it gave and the quote is in the book's
   currency (a small holding's cent-rounded value divided back would misstate it), and a
-  price under a cent is written out (`$0.00001234`), not rounded to `$0.00`. There is no per-holding "since" column: holdings aren't in
+  price under a unit is written to four figures, up to eight decimals (`$0.0149`,
+  `$0.00001234`), not rounded to the cent (`Holding::price_words`, also in the holding dialog). There is no per-holding "since" column: holdings aren't in
   snapshots (TODO.md's design; the mockup drew one). Holdings in an account with no balance
   recorded yet say that, rather than "more than the balance of $0.00". Removing a holding asks first. Deleting
   an account that has no history deletes its holdings; archiving keeps them.

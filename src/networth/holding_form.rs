@@ -362,7 +362,7 @@ fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &HoldingForm) {
     let per = Quantity::parse(&f.shares.edit.text).ok().filter(|q| !q.is_zero()).zip(f.value.parse(sym, false).ok().filter(|v| !v.is_zero()));
     let value_today = |each: &str, unit: fn(f64) -> f64| {
         let help = match per {
-            Some((q, v)) => format!("{} {each}. From your statement, until prices are refreshed.", Money::from_units_f64(v.to_units_f64() / unit(q.to_f64())).format(sym)),
+            Some((q, v)) => format!("{} {each}. From your statement, until prices are refreshed.", crate::model::holdings::Holding::price_words(v.to_units_f64() / unit(q.to_f64()), sym)),
             None => "Optional. What it is worth today; a refresh replaces it with the quantity times the price.".to_owned(),
         };
         AmountField::new(&f.value, sym).label("Value today").help(help).key("networth/holding/value").build(k, |s: &mut App| &mut form(s).value)

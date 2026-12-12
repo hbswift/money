@@ -5,7 +5,7 @@ use super::{AddAccount, EditAccount, UpdateBalances};
 use crate::app::App;
 use crate::model::prices::By;
 use crate::model::{AccountId, Balance, SnapshotId};
-use crate::ui::TextDraft;
+use crate::ui::{AmountDraft, TextDraft};
 
 impl App {
     /// Opens the "Add account" dialog with an empty form.
@@ -149,7 +149,9 @@ impl App {
         let symbol = self.symbol().to_owned();
         // What the form offered for each account, and what the day already records: a line
         // left as offered was recorded, not typed (a price refresh that day may update it), and
-        // a line left as the day has it keeps how it came to be there.
+        // a line left as the day has it keeps how it came to be there. A line whose field was
+        // touched was typed by hand, and stands, even when it comes to the amount offered
+        // (`1,000` over the offered `1000.00`).
         let offered = self.data.balance_form(self.networth.update.as_ref()?.editing);
         let on_day = self.networth.update.as_ref().and_then(|f| f.date.date()).and_then(|d| self.data.snapshot_on(d)).cloned();
         let form = self.networth.update.as_mut()?;
@@ -164,10 +166,11 @@ impl App {
             match line.amount.validate(&symbol, true) {
                 Some(amount) => {
                     let there = on_day.as_ref().and_then(|s| s.balances.iter().find(|b| b.account == line.account));
+                    let untouched = offered.iter().any(|(id, m)| *id == line.account && AmountDraft::new(*m).edit.text == line.amount.edit.text);
                     let by = match there {
+                        _ if !untouched => By::Typed,
                         Some(b) if b.amount == amount => b.by,
-                        _ if offered.iter().any(|(id, m)| *id == line.account && *m == Some(amount)) => By::Kept,
-                        _ => By::Typed,
+                        _ => By::Kept,
                     };
                     balances.push(Balance { account: line.account, amount, by });
                 }

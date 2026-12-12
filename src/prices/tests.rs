@@ -172,6 +172,33 @@ fn a_balance_typed_today_stands_and_the_banner_says_so() {
 }
 
 #[test]
+fn a_balance_retyped_at_the_amount_offered_was_typed_by_hand_and_stands() {
+    let mut rt = start(all_good());
+    let (brokerage, roth) = (id(&rt, "Brokerage"), id(&rt, "Roth IRA"));
+    let offered = rt.state.data.latest_snapshot().and_then(|s| s.balance(brokerage)).unwrap_or_else(|| panic!("a balance"));
+    rt.update(move |s, _| {
+        s.data.allow_prices_in("USD");
+        s.open_update_balances(None);
+        // The same amount, typed over what the form offered (grouped, where it was plain).
+        if let Some(l) = s.networth.update.as_mut().and_then(|f| f.lines.iter_mut().find(|l| l.account == brokerage)) {
+            let plain = l.amount.edit.text.clone();
+            let retyped = offered.format("");
+            assert_ne!(plain, retyped, "{plain} / {retyped}");
+            l.amount.edit = rune::TextEdit::new(retyped);
+        }
+        s.submit_update_balances();
+    });
+    let typed = rt.state.data.latest_snapshot().cloned().unwrap_or_else(|| panic!("today"));
+    assert_eq!((typed.balance(brokerage), typed.by(brokerage)), (Some(offered), Some(By::Typed)));
+    assert_eq!(typed.by(roth), Some(By::Kept), "a line left alone wasn't typed");
+    rt.update(|s, _| s.refresh_prices());
+    finish(&mut rt);
+    let snap = rt.state.data.latest_snapshot().cloned().unwrap_or_else(|| panic!("today"));
+    assert_eq!((snap.balance(brokerage), snap.by(brokerage)), (Some(offered), Some(By::Typed)), "it stands");
+    assert_eq!(snap.by(roth), Some(By::Priced));
+}
+
+#[test]
 fn every_failure_has_its_own_words_and_changes_nothing_it_shouldnt() {
     // Offline: nothing changes, no snapshot.
     let offline: Vec<_> = ["VTI", "VXUS", "AAPL", "BND"].iter().map(|t| (ask(t), Err(QuoteError::Offline))).collect();

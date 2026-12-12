@@ -284,15 +284,22 @@ impl Holding {
         Some(self.value.to_units_f64() / self.priced_quantity())
     }
 
-    /// A price for reading: `$291.40`, and for one under a cent as many decimals as it needs
-    /// (`$0.00001234`, a coin's), where rounding to the cent would read `$0.00`.
+    /// A price for reading: `$291.40`, and for one under a unit as many decimals as show four
+    /// figures of it, up to eight (`$0.0149`, `$0.00001234`, a coin's), where rounding to the
+    /// cent would read `$0.01` or `$0.00`.
     pub fn price_words(price: f64, symbol: &str) -> String {
-        if price <= 0.0 || price >= 0.01 {
+        if price <= 0.0 || price >= 1.0 {
             return Money::from_units_f64(price).format(symbol);
         }
-        let digits = format!("{price:.8}");
-        let digits = digits.trim_end_matches('0');
-        if digits.ends_with('.') { format!("under {symbol}0.00000001") } else { format!("{symbol}{digits}") }
+        let places = ((-price.log10()).ceil() as usize + 3).clamp(2, 8);
+        let digits = format!("{price:.places$}");
+        if digits.trim_matches(['0', '.']).is_empty() {
+            return format!("under {symbol}0.00000001");
+        }
+        // Trailing zeros go, but never the cents: `0.5` is `$0.50`.
+        let (whole, frac) = digits.split_once('.').unwrap_or((&digits, ""));
+        let frac = frac.trim_end_matches('0');
+        format!("{symbol}{whole}.{frac:0<2}")
     }
 
     /// How much is held, for reading: `62`, `0.05`, `5 oz t`, `250 g`.

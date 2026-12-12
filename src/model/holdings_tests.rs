@@ -186,4 +186,10 @@ fn a_price_under_a_cent_is_written_out_not_rounded_to_nothing() {
     assert_eq!(Holding::price_words(0.00001234, "$"), "$0.00001234", "a coin's price");
     assert_eq!(Holding::price_words(0.005, "$"), "$0.005");
     assert_eq!(Holding::price_words(0.000000001, "$"), "under $0.00000001");
+    // Under a unit, four figures of it: a coin at a cent and a half isn't "$0.01".
+    assert_eq!(Holding::price_words(0.0149, "$"), "$0.0149");
+    assert_eq!(Holding::price_words(0.5, "$"), "$0.50");
+    assert_eq!(Holding::price_words(0.123456, "$"), "$0.1235");
+    assert_eq!(Holding::price_words(0.999996, "$"), "$1.00");
+    assert_eq!(Holding::price_words(1.0, "$"), "$1.00");
 }
