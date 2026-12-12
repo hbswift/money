@@ -22,12 +22,14 @@ revision `8aed060e62bc`.
 - **Expenses are logged bill by bill** (date, category, amount), not estimated from recurring amounts.
 - **Projections are per account, with scenarios.** Each account has its own growth rate and monthly
   contribution or payment, and named scenarios are drawn side by side.
-- **Income tax tables are bundled, and nothing uses them yet** (the owner's call, December
-  2026): US federal brackets and standard deductions for tax years 2025, 2026 and 2027 (all
-  four filing statuses) and the states' (fifty and DC; single and married-joint) for 2025 and
-  2026, as data plus a pure model API (`src/model/tax_tables/`). No screen reads them: what
-  they feed is undecided, so Pay and Retirement still take every tax as the user's own line
-  or rate and still say Money has no tax tables. The app fetches nothing for them:
+- **Income tax tables are bundled, and Pay uses them** (the owner's calls, December 2026):
+  US federal brackets and standard deductions for tax years 2025, 2026 and 2027 (all four
+  filing statuses) and the states' (fifty and DC; single and married-joint) for 2025 and
+  2026, as data plus a pure model API (`src/model/tax_tables/`). **Pay works out federal and
+  state income tax from them for a person who has a filing status (and a state)**, opt-in
+  per person (`src/model/pay_tax.rs`); everyone else's taxes are typed lines as before.
+  Retirement does not use them: it still takes typed rates and says Money has no tax tables
+  there. The app fetches nothing for them:
   `scripts/tax-tables.py` (a developer tool, run on this host) downloads the sources and
   writes the two JSON files that are compiled in. **State tables for 2027 are not published
   yet** (the Tax Foundation's table comes out around February 2027): the bundle says "not
@@ -347,10 +349,14 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
   invest.rs            what a regular investment grows to (the arithmetic is in its header)  (projections)
   pay.rs               salaries, the user's own tax and deduction lines, bonuses, raises;
                        take-home arithmetic (written out in its header)                      (pay)
+  pay_tax.rs           Pay's income tax from the tax tables: a person's filing status and
+                       state, the federal and state lines worked out (IncomeTax, Worked,
+                       StateLine), which year's table stood in (stand_ins); the rule and a
+                       worked example in its header                                          (pay)
   retire.rs            the Retirement test: year by year, grossed-up withdrawals, the earliest
                        age, the 4% rule (the arithmetic and a worked example in its header) (retirement)
   tags.rs              tags on bills: parsing a typed field, the filter, rename/merge/delete  (expenses)
-  tax_tables/          bundled income tax tables, used by no screen yet: mod.rs (the API and the
+  tax_tables/          bundled income tax tables, used by Pay (pay_tax.rs): mod.rs (the API and the
                        bracket arithmetic, written out in its header), data.rs (reads the two
                        files), federal.json and states.json (written by scripts/tax-tables.py),
                        tests.rs, spot_tests.rs (figures read in the IRS's and the states' documents)
@@ -361,7 +367,9 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
   demo_more.rs         the demo with later features' data: placed() (accounts held at places),
                        tagged() (bills with tags), held() (placed, with holdings in two accounts),
                        hoard() (held, with crypto accounts and physical gold and silver),
-                       paid() (a couple's pay), retiring() (the Retirement page filled in)
+                       paid() (a couple's pay, income tax worked out from the tables),
+                       paid_typed() (the same couple with every tax typed), retiring() (the
+                       Retirement page filled in)
 src/ui/                shared widgets (see "Shared widgets"), theme, icons, buttons, the gallery
 src/overview/          the landing dashboard (net_worth, tiles, lists, welcome = a new empty book)
 src/networth/          summary block + chart (summary.rs), accounts/compare table (table.rs),
@@ -380,7 +388,10 @@ src/prices/            Refresh prices: mod.rs (button, consent, banner, undo, th
                        answers from both services, trimmed, read by the tests)
 src/pay/               Pay: mod.rs (Ui, scenes, the page, household strip), person.rs (summary,
                        the payslip table, what if), future.rs (bonuses, coming years, past
-                       salaries), forms.rs (person, salary, raises), line_forms.rs (line, bonus)
+                       salaries), forms.rs (person, salary, raises), line_forms.rs (line, bonus),
+                       tax.rs (income tax from the tables: the form's filing status and state,
+                       the notes under the payslip, the page's closing statement), tests.rs,
+                       tax_tests.rs
 src/retirement/        Retirement: mod.rs (Ui, scenes, the page, the answer card), inputs.rs (the
                        dials), lists.rs (what counts and how it's taxed, other income and its
                        dialog, the year table, the assumptions)
@@ -541,7 +552,9 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 | `projections-single`, `projections-editing`, `projections-invalid` | one scenario; assumptions being typed; inline errors |
 | `projections-invest`, `projections-invest-biweekly`, `projections-invest-empty`, `projections-invest-invalid` | "A regular investment": the owner's example ($1,500 monthly, 10%, 20 years); $700 every two weeks compounded monthly, hovered; nothing typed yet (an example); inline errors |
 | `projections-rename`, `projections-delete`, `projections-breakdown`, `projections-archived` | rename / delete dialogs; 40 years, hovered; an archived account held flat |
-| `pay`, `pay-second`, `pay-one`, `pay-empty`, `pay-what-if` | `demo_more::paid()`: a couple's Pay page on the first person / the second; one person with no lines yet; nobody yet; a what-if salary typed |
+| `pay`, `pay-second`, `pay-one`, `pay-empty`, `pay-what-if` | `demo_more::paid()`: a couple's Pay page on the first person / the second, both filing jointly in Oregon with federal and Oregon income tax worked out from the tables; one person with no lines yet; nobody yet; a what-if salary typed |
+| `pay-typed` | `demo_more::paid_typed()`: the couple with every tax typed and no filing status (the page with nothing worked out) |
+| `pay-tax-caveats`, `pay-tax-no-state-tax`, `pay-tax-needs-filing`, `pay-tax-next-year`, `pay-person-state` | worked-out income tax: a head of household in California (the single schedule, the state's caveat); a single filer in Texas (no state line, a note); a state set with no filing status (nothing worked out, a note); January 2027 (the 2027 federal tables, the 2026 state table standing in); Edit person with the State list open |
 | `pay-add-person`, `pay-edit-person`, `pay-salary`, `pay-line`, `pay-line-invalid`, `pay-bonus`, `pay-raises`, `pay-delete-person` | Pay's dialogs: add / edit person, change salary, a line (and its inline errors), a bonus, raises, delete confirm |
 | `retirement`, `retirement-short`, `retirement-couple`, `retirement-setup`, `retirement-empty` | `demo_more::retiring()`: the plan works, with an earlier age offered; the money runs out; two people; a book whose page hasn't been filled in; a book with no accounts |
 | `retirement-income`, `retirement-invalid` | the income dialog; inline errors under two dials |
@@ -764,7 +777,9 @@ How the code implements these:
   writes through a temp file with a name of its own (`folder::export`: the destination
   folder isn't Money's), and only ever writes the book it was started from
   (`books.epoch`).
-- **Tax tables** (`model::tax_tables`; nothing in a book, nothing fetched by the app).
+- **Tax tables** (`model::tax_tables`; nothing fetched by the app; a book holds only each
+  person's filing status and state, `Person::filing` and `Person::state`, which Pay reads
+  them with).
   `federal(year, Filing)` gives a year's schedule and standard deduction; `state(year, "CA")`
   gives `StateTax::Wages(table)`, `StateTax::NoWageTax { capital_gains }` (nine states;
   Washington's capital gains table is kept apart from wages) or `Err(Unavailable::
@@ -891,12 +906,30 @@ and gives the other answer. The inputs are saved with the book (`Data::invest`).
 people, each with a salary, how often they are paid (weekly, every two weeks, twice a month,
 monthly), and the taxes and deductions of their payslip as their own lines: a percentage or
 an amount per payday, coming off before tax (lowers taxable pay), as a tax (on taxable pay)
-or after tax. No tax tables. The page shows take-home a year and each payday, the lines as a
-payslip from gross to take-home, "what if my salary were" (percentages scale, fixed amounts
-stay), bonuses (an amount or a percentage of salary, every year or once, with their own
-withholding), the coming five years under a yearly raise (a year can have its own), and past
-salaries with the date each took effect. Several people get a household total. It says it is
-an estimate, not tax advice. Nothing of Pay is on the Overview.
+or after tax. **Income tax can be worked out instead of typed**, opt-in per person: the
+person form has an optional filing status (single, married filing jointly, married filing
+separately, head of household) and an optional state, both chosen from lists. With a filing
+status the payslip gains "Federal income tax" (taxable pay less the standard deduction for
+the status and year, through that year's brackets); with a state as well, that state's
+income tax from its table (its standard deduction and personal exemption off the taxable
+amount where they are deductions, off the tax where they are credits); neither is ever
+below zero, and a state with no tax on wages gets a note, not a line. Each person is worked
+out on their own pay, the way an employer withholds (said plainly where joint filing is in
+use, because it understates a two-earner couple's tax). The worked-out lines are named with
+the table year they come from, can't be edited or removed as lines (they go when the status
+or state is cleared), don't change what a typed percentage is of, and the page says they
+replace any federal or state line typed by hand; nobody's typed lines are altered. Social
+Security, Medicare and everything else stay typed: the tables hold none of that. The
+standard deduction only: no itemizing, no credits, no dependents, no local taxes. With
+neither set the page is as it was. The page shows take-home a year and each payday, the
+lines as a payslip from gross to take-home, "what if my salary were" (percentages scale,
+fixed amounts stay, worked-out tax follows the brackets), bonuses (an amount or a percentage
+of salary, every year or once, with their own withholding, never put through the brackets),
+the coming five years under a yearly raise (a year can have its own; each year's tax from
+that year's tables, or the latest there are, and the page says which year's stood in), and
+past salaries with the date each took effect. Several people get a household total. It says
+it is an estimate, not tax advice, and what the tables do and don't work out. Nothing of Pay
+is on the Overview.
 
 **Retirement.** A screen of its own (sidebar, View › Retirement ⌘6): from your age, the age
 you would like to retire at and what you expect to spend each month, whether the money lasts
@@ -1007,6 +1040,34 @@ purpose):
   that had none of their own. Deductions are written with a minus in the muted ink, not the
   loss colour. Taxable pay is never below zero (before-tax lines larger than a what-if
   salary leave nothing to tax).
+- Pay's income tax from the tables (the owner's calls, December 2026: opt-in per person by
+  filing status and state; each person on their own pay; the standard deduction only; the
+  three non-joint statuses on a state's single schedule; typed lines never altered; bonuses
+  keep their own withholding; the tax year is `app.today`'s for the page and what-if and each
+  coming year's own, falling back to the latest bundled federal year or the latest published
+  state year, or the earliest for a year before the bundle, and saying so; brackets are
+  never invented). The engineer's choices beyond those: the fields are `Person::filing`
+  (saved as `single`, `married_joint`, `married_separate`, `head_of_household`) and
+  `Person::state` (a postal code), both left out of the file when unset and both read
+  leniently (anything unknown is "not set"; a code no state has is kept in the file and only
+  replaced when a state is chosen). A state set without a filing status is allowed and
+  works nothing out: the form says so as soon as it is chosen and the page says so under
+  the payslip. The form's lists are "Not set" plus the four statuses and "No state" plus
+  the states by name. The worked-out rows come first among the taxes, after a "Taxable
+  pay" row that now also shows when there are no before-tax lines, and their "As entered"
+  cell says what the table took off (`$5,820 deducted, $512 credit`: the table's amounts,
+  even when they exceed the pay or the tax). A state's credit is its standard deduction
+  and personal exemption added up where each is a credit. Notes under the payslip are
+  short lines, shown only when they apply: what was worked out and that it replaces typed
+  lines, joint filing on one pay, a head of household or separate filer on a state's single
+  schedule, no tax on wages, a table from another year, the state's own caveats verbatim
+  (not the year-wide one: the closing statement says "as of 1 January" with the table's
+  date), and that the tables are in US dollars when the book's currency is another. A typed
+  line that looks like a federal or state tax isn't detected or flagged (a name is a
+  guess; "State disability" is a real typed tax). What if shows each worked-out tax beside
+  today's. The demo couple (`demo_more::paid()`) files jointly in Oregon with no typed
+  federal or state line; `paid_typed()` is the couple as before, used by `pay-typed` and
+  the tests of the page without tables. `Person::breakdown` takes the tax year.
 - A regular investment: a year counts 52 weekly or 26 two-weekly deposits; rates are limited
   like the scenarios' (−50% to 50%), years to 1–60; an empty amount shows an example rather
   than zeros; the first deposit is today (beginning) or one period on (end); fields apply as
