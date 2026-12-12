@@ -15,6 +15,7 @@
 
 pub mod actions;
 pub mod chooser;
+pub mod crypt;
 pub mod first_launch;
 pub mod folder;
 pub mod forms;
