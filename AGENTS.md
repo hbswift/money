@@ -172,13 +172,15 @@ Met while building the screens (each checked against Rune's source or a headless
 
 Met while building books and the Open Book screens:
 
-- **Native file dialogs need Rune's `native-file-dialog` feature**, which pulls in `rfd`, a crate
-  that isn't in this machine's offline cargo cache, so it is **not enabled**. `Tx::open_file` /
-  `Tx::save_file` then answer `Err` in a real window; `books::chooser` falls back to
-  `osascript`'s `choose file` / `choose file name` on macOS (a thread of its own, answer picked
-  up in `poll`). Headless runs script the dialogs: `rt.file_dialog()` shows the request,
-  `rt.resolve_file_dialog(Some(path))` answers it. Enabling the feature (one line in
-  `Cargo.toml` once `rfd` can be fetched) makes the fallback unused.
+- **Native file dialogs are Rune's `native-file-dialog` feature** (pulls in `rfd`; AppKit's
+  `NSOpenPanel` on macOS). It is **enabled** in `Cargo.toml` (the owner's call, December 2026)
+  and cross-compiles for the Mac, but has **not been seen working on a real Mac yet**. Without
+  the feature `Tx::open_file` / `Tx::save_file` answer `Err` in a real window, and
+  `books::chooser` falls back to `osascript`'s `choose file` / `choose file name` on macOS (a
+  thread of its own, answer picked up in `poll`); that fallback is still there for when the
+  native call errors, and can go once the native dialogs are confirmed on a Mac. Headless runs
+  script the dialogs: `rt.file_dialog()` shows the request, `rt.resolve_file_dialog(Some(path))`
+  answers it.
 - **`Color::alpha(a)` sets alpha, it doesn't multiply**: `ink.alpha(0.38).alpha(1.0)` is opaque.
   Multiply yourself (`Color { a: c.a * f, ..c }`).
 - **`k.c.hover` is opaque-ish, not a tint**: a row fill of `k.c.hover.alpha(0.5)` came out dark
