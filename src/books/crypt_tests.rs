@@ -27,7 +27,7 @@ fn argon2id_matches_the_rfc_9106_test_vector() {
 #[test]
 fn a_book_comes_back_with_its_password_and_with_the_remembered_key() {
     let l = lock("correct horse");
-    let file = seal(BOOK, &l, BookColor::Violet).unwrap_or_else(|e| panic!("{e}"));
+    let file = seal(BOOK, &l, BookColor::Violet, Default::default()).unwrap_or_else(|e| panic!("{e}"));
     assert!(is_envelope(&file) && !is_envelope(BOOK));
     let shown = text(&file);
     assert!(!shown.contains("quick brown fox") && !shown.contains("correct horse"), "nothing readable but the header");
@@ -45,7 +45,7 @@ fn a_book_comes_back_with_its_password_and_with_the_remembered_key() {
 #[test]
 fn a_wrong_password_is_never_taken_for_damage_and_damage_never_for_a_wrong_password() {
     let l = lock("right");
-    let file = seal(BOOK, &l, BookColor::Blue).unwrap_or_else(|e| panic!("{e}"));
+    let file = seal(BOOK, &l, BookColor::Blue, Default::default()).unwrap_or_else(|e| panic!("{e}"));
     let e = Envelope::parse(&file).unwrap_or_else(|e| panic!("{e:?}"));
     // The file is whole: a wrong password (or another book's key) is just that.
     assert_eq!(e.open("wrong").err(), Some(WrongKey));
@@ -75,10 +75,10 @@ fn a_wrong_password_is_never_taken_for_damage_and_damage_never_for_a_wrong_passw
 #[test]
 fn the_header_is_authenticated_not_just_checksummed() {
     let l = lock("right");
-    let file = seal(BOOK, &l, BookColor::Violet).unwrap_or_else(|e| panic!("{e}"));
+    let file = seal(BOOK, &l, BookColor::Violet, Default::default()).unwrap_or_else(|e| panic!("{e}"));
     let mut v: serde_json::Value = serde_json::from_slice(&file).unwrap_or_else(|e| panic!("{e}"));
     v["color"] = "rose".into();
-    let aad = associated(Cost::TEST, v["kdf"]["salt"].as_str().unwrap_or(""), "rose");
+    let aad = associated(Cost::TEST, v["kdf"]["salt"].as_str().unwrap_or(""), "rose", Some("book"));
     v["check"] = check_of(&aad, v["nonce"].as_str().unwrap_or(""), v["ciphertext"].as_str().unwrap_or("")).into();
     let forged = serde_json::to_vec(&v).unwrap_or_default();
     let e = Envelope::parse(&forged).unwrap_or_else(|e| panic!("it passes the checksum: {e:?}"));
@@ -90,7 +90,7 @@ fn the_header_is_authenticated_not_just_checksummed() {
 #[test]
 fn every_save_has_a_fresh_nonce_and_every_password_a_fresh_salt() {
     let l = lock("pw");
-    let files: Vec<serde_json::Value> = (0..40).map(|_| serde_json::from_slice(&seal(BOOK, &l, BookColor::Blue).unwrap_or_default()).unwrap_or_default()).collect();
+    let files: Vec<serde_json::Value> = (0..40).map(|_| serde_json::from_slice(&seal(BOOK, &l, BookColor::Blue, Default::default()).unwrap_or_default()).unwrap_or_default()).collect();
     let mut nonces: Vec<&str> = files.iter().filter_map(|f| f["nonce"].as_str()).collect();
     nonces.sort_unstable();
     nonces.dedup();
@@ -110,8 +110,102 @@ fn hostile_settings_are_refused_and_the_standard_ones_work() {
     assert_eq!(Cost::STANDARD, Cost { m_kib: 65_536, t: 3, p: 1 }, "64 MiB, 3 passes, 1 lane, as ENCRYPTION.md says");
     // One real derivation at the standard cost, end to end.
     let l = Lock::new("a real password").unwrap_or_else(|e| panic!("{e}"));
-    let file = seal(BOOK, &l, BookColor::Teal).unwrap_or_else(|e| panic!("{e}"));
+    let file = seal(BOOK, &l, BookColor::Teal, Default::default()).unwrap_or_else(|e| panic!("{e}"));
     let e = Envelope::parse(&file).unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!(e.open("a real password").map(|(p, _)| p).ok().as_deref(), Some(BOOK));
     assert_eq!(l.key_bytes().len(), 32);
+}
+
+/// An envelope as another Money would write it: with no `icon` (before books had icons, the
+/// header without one), or with one this Money doesn't know.
+fn sealed_as(l: &Lock, color: &str, icon: Option<&str>) -> Vec<u8> {
+    let nonce = [7u8; NONCE_LEN];
+    let salt = l.salt_id();
+    let aad = associated(l.cost, &salt, color, icon);
+    let cipher = Aes256Gcm::new_from_slice(l.key_bytes()).unwrap_or_else(|e| panic!("{e}"));
+    let sealed = cipher.encrypt(Nonce::from_slice(&nonce), Payload { msg: BOOK, aad: aad.as_bytes() }).unwrap_or_else(|e| panic!("{e}"));
+    let (nonce, ciphertext) = (B64.encode(nonce), B64.encode(sealed));
+    let file = File {
+        money_encrypted: FORMAT,
+        kdf: KdfFile { name: KDF_NAME.into(), version: ARGON2_VERSION, m_kib: l.cost.m_kib, t: l.cost.t, p: l.cost.p, salt },
+        cipher: CIPHER_NAME.into(),
+        check: check_of(&aad, &nonce, &ciphertext),
+        color: color.to_owned(),
+        icon: icon.map(str::to_owned),
+        nonce,
+        ciphertext,
+    };
+    serde_json::to_vec_pretty(&file).unwrap_or_else(|e| panic!("{e}"))
+}
+
+#[test]
+fn the_icon_is_readable_while_locked_and_authenticated_like_the_colour() {
+    let l = lock("right");
+    for icon in BookIcon::ALL {
+        let file = seal(BOOK, &l, BookColor::Violet, icon).unwrap_or_else(|e| panic!("{e}"));
+        assert!(text(&file).contains(&format!("\"icon\": \"{}\"", icon.id())), "written beside the colour");
+        let e = Envelope::parse(&file).unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!((e.icon, e.color), (icon, BookColor::Violet), "read without the password");
+        assert_eq!(e.open("right").map(|(p, _)| p).ok().as_deref(), Some(BOOK));
+    }
+    let file = seal(BOOK, &l, BookColor::Violet, BookIcon::PiggyBank).unwrap_or_else(|e| panic!("{e}"));
+    let s = text(&file);
+    let damaged = |bytes: &[u8]| matches!(Envelope::parse(bytes), Err(EnvelopeError::Damaged(_)));
+    assert!(damaged(s.replace("piggy-bank", "star").as_bytes()), "the icon changed");
+    // Changed with the checksum recomputed, it passes for whole but no longer opens: the icon
+    // is in what the cipher authenticates.
+    let forge = |change: &dyn Fn(&mut serde_json::Value) -> (String, Option<String>)| {
+        let mut v: serde_json::Value = serde_json::from_slice(&file).unwrap_or_else(|e| panic!("{e}"));
+        let (color, icon) = change(&mut v);
+        let aad = associated(Cost::TEST, v["kdf"]["salt"].as_str().unwrap_or(""), &color, icon.as_deref());
+        v["check"] = check_of(&aad, v["nonce"].as_str().unwrap_or(""), v["ciphertext"].as_str().unwrap_or("")).into();
+        serde_json::to_vec(&v).unwrap_or_default()
+    };
+    let another = forge(&|v| {
+        v["icon"] = "star".into();
+        ("violet".into(), Some("star".into()))
+    });
+    let e = Envelope::parse(&another).unwrap_or_else(|e| panic!("it passes the checksum: {e:?}"));
+    assert_eq!(e.icon, BookIcon::Star);
+    assert_eq!((e.open("right").err(), e.open_with(&l).err()), (Some(WrongKey), Some(WrongKey)));
+    // Taken out altogether (to show the default), the same; and it can't be hidden in the
+    // colour's text to keep the header's bytes, because an icon is named before the KDF.
+    let removed = forge(&|v| {
+        v.as_object_mut().map(|o| o.remove("icon"));
+        ("violet".into(), None)
+    });
+    let e = Envelope::parse(&removed).unwrap_or_else(|e| panic!("it passes the checksum: {e:?}"));
+    assert_eq!((e.icon, e.open("right").err()), (BookIcon::Book, Some(WrongKey)));
+    for hidden in ["violet|piggy-bank", "violet|icon=piggy-bank", "icon=piggy-bank|violet"] {
+        let moved = forge(&|v| {
+            v.as_object_mut().map(|o| o.remove("icon"));
+            v["color"] = hidden.into();
+            (hidden.to_owned(), None)
+        });
+        let e = Envelope::parse(&moved).unwrap_or_else(|e| panic!("it passes the checksum: {e:?}"));
+        assert_eq!(e.open("right").err(), Some(WrongKey), "{hidden}");
+    }
+    // An icon is one word: a separator in it is damage, whatever the checksum says.
+    let split = forge(&|v| {
+        v["icon"] = "star|argon2id".into();
+        ("violet".into(), Some("star|argon2id".into()))
+    });
+    assert!(damaged(&split));
+}
+
+#[test]
+fn an_envelope_without_an_icon_opens_as_the_book_and_an_unknown_icon_is_the_book() {
+    let l = lock("right");
+    // Written before books had icons.
+    let old = sealed_as(&l, "teal", None);
+    assert!(!text(&old).contains("icon"));
+    let e = Envelope::parse(&old).unwrap_or_else(|e| panic!("{e:?}"));
+    assert_eq!((e.icon, e.color), (BookIcon::Book, BookColor::Teal));
+    assert_eq!(e.open("right").map(|(p, _)| p).ok().as_deref(), Some(BOOK));
+    assert_eq!(e.open_with(&l).ok().as_deref(), Some(BOOK));
+    // Written by a later Money with an icon this one doesn't have: it opens, with the book.
+    let later = sealed_as(&l, "teal", Some("rocket"));
+    let e = Envelope::parse(&later).unwrap_or_else(|e| panic!("{e:?}"));
+    assert_eq!((e.icon, e.color), (BookIcon::Book, BookColor::Teal));
+    assert_eq!(e.open("right").map(|(p, _)| p).ok().as_deref(), Some(BOOK));
 }

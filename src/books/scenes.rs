@@ -12,7 +12,7 @@ use super::{NewBook, RenameBook};
 use crate::app::{App, Route, SCENE_BOOK, Scene};
 use crate::model::book::BookSummary;
 use crate::model::expenses::BillInput;
-use crate::model::{AccountCategory, Balance, BookColor, Data, Date, Money, demo};
+use crate::model::{AccountCategory, Balance, BookColor, BookIcon, Data, Date, Money, demo};
 
 /// The folder scenes show.
 pub const SHOWN_FOLDER: &str = "/Users/you/Library/Application Support/Money/Books";
@@ -45,10 +45,11 @@ pub fn listed(app: &App) -> Vec<BookFile> {
     vec![listed_as(app.book_name(), &app.data, 212_000, at(app.today, 9))]
 }
 
-/// Nora's book: three savings accounts, no debts, a few bills; violet.
+/// Nora's book: three savings accounts, no debts, a few bills; violet, with the piggy bank.
 pub fn nora() -> Data {
     let mut d = Data::new_file();
     d.settings.color = BookColor::Violet;
+    d.settings.icon = BookIcon::PiggyBank;
     let plan = d.add_account("529 College Plan", AccountCategory::Investment);
     let savings = d.add_account("Savings", AccountCategory::Cash);
     let brokerage = d.add_account("Custodial Brokerage", AccountCategory::Investment);
@@ -85,10 +86,11 @@ pub fn nora() -> Data {
     d
 }
 
-/// Theo's book: two accounts, nine snapshots; amber.
+/// Theo's book: two accounts, nine snapshots; amber, with the sprout.
 pub fn theo() -> Data {
     let mut d = Data::new_file();
     d.settings.color = BookColor::Amber;
+    d.settings.icon = BookIcon::Sprout;
     let savings = d.add_account("Savings", AccountCategory::Cash);
     let fund = d.add_account("Index fund", AccountCategory::Investment);
     let mut month = date(2026, 3, 1);
@@ -113,10 +115,13 @@ pub fn theo() -> Data {
     d
 }
 
-/// Home (the demo), Nora and Theo, with `open` open on `route`.
+/// Home (the demo), Nora and Theo, with `open` open on `route`. Each has an icon of its own
+/// (the house, the piggy bank, the sprout), so the switcher shows three.
 pub fn family_on(open: &str, route: Route) -> App {
     let today = demo::today();
-    let books = [("Home", demo::data(), 212_000, at(today, 9)), ("Nora", nora(), 18_000, at(date(2026, 11, 15), 18)), ("Theo", theo(), 9_000, at(date(2026, 11, 2), 12))];
+    let mut home = demo::data();
+    home.settings.icon = BookIcon::House;
+    let books = [("Home", home, 212_000, at(today, 9)), ("Nora", nora(), 18_000, at(date(2026, 11, 15), 18)), ("Theo", theo(), 9_000, at(date(2026, 11, 2), 12))];
     let list: Vec<BookFile> = books.iter().map(|(n, d, size, t)| listed_as(n, d, *size, *t)).collect();
     let data = books.iter().find(|(n, ..)| *n == open).map(|(_, d, ..)| d.clone()).unwrap_or_else(demo::data);
     let mut app = App::scene(data.clone(), route);
@@ -194,6 +199,7 @@ pub const SCENES: &[Scene] = &[
         *s = family(Route::Overview);
         let mut d = Data::new_file();
         d.settings.color = BookColor::Rose;
+        d.settings.icon = BookIcon::Star;
         s.data = d.clone();
         s.book = Some("Lena".into());
         s.books.list.push(listed_as("Lena", &d, 3_000, at(demo::today(), 10)));
@@ -238,7 +244,7 @@ pub const SCENES: &[Scene] = &[
         let mut f = NewBook::new("Parents", BookColor::Teal);
         f.from_file = true;
         f.source = Some(PathBuf::from("/Users/you/Downloads/Parents-backup.json"));
-        f.preview = Some(Err(ReadError::Locked { color: BookColor::Teal, wrong: false }));
+        f.preview = Some(Err(ReadError::Locked { color: BookColor::Teal, icon: BookIcon::default(), wrong: false }));
         s.books.new_book = Some(f);
     }),
     ("books-password-set", |s| {
@@ -278,7 +284,7 @@ pub const SCENES: &[Scene] = &[
 fn locked_scene(s: &mut App, touch_id: bool) {
     *s = family(Route::Overview);
     lock_in_list(s, "Nora");
-    s.show_locked("Nora".into(), BookColor::Violet, touch_id);
+    s.show_locked("Nora".into(), BookColor::Violet, BookIcon::PiggyBank, touch_id);
     s.books.list = family(Route::Overview).books.list;
     lock_in_list(s, "Nora");
 }
@@ -287,8 +293,8 @@ fn locked_scene(s: &mut App, touch_id: bool) {
 fn lock_in_list(s: &mut App, name: &str) {
     for b in &mut s.books.list {
         if b.name == name {
-            let color = b.summary.as_ref().map(|x| x.color).unwrap_or_default();
-            b.summary = Err(ReadError::Locked { color, wrong: false });
+            let (color, icon) = b.summary.as_ref().map(|x| (x.color, x.icon)).unwrap_or_default();
+            b.summary = Err(ReadError::Locked { color, icon, wrong: false });
         }
     }
 }

@@ -79,9 +79,9 @@ impl Worker {
                 let result = folder::inspect_with(&source, password.as_ref().map(Secret::as_str));
                 vec![Reply::Inspected { source, result }]
             }
-            Job::Import { name, color, source, password } => {
+            Job::Import { name, color, icon, source, password } => {
                 let mut security = None;
-                let result = folder::import_with(&root, &name, color, &source, password.as_ref().map(Secret::as_str))
+                let result = folder::import_with(&root, &name, color, icon, &source, password.as_ref().map(Secret::as_str))
                     .map(|(path, data, lock)| {
                         self.revive(&path);
                         security = self.keep(&path, lock);

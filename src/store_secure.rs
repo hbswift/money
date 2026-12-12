@@ -109,12 +109,12 @@ impl Worker {
                 replies.push(self.secured(&name, security));
             }
             Opened::Locked { .. } if matches!(how, How::Password(_)) => replies.push(Reply::WrongPassword { name }),
-            Opened::Locked { color } => {
+            Opened::Locked { color, icon } => {
                 // A key that no longer fits (the file was replaced) is dropped.
                 self.keys.remove(&path);
                 self.keys.set_open(Some(&path));
                 let touch_id = envelope.as_ref().is_some_and(|e| self.vault.touch_id_on(&e.salt_id())) && self.vault.presence.available();
-                replies.push(Reply::Locked { name, color, touch_id });
+                replies.push(Reply::Locked { name, color, icon, touch_id });
             }
             Opened::SetAside { reason, kept } => {
                 changed = true;
@@ -194,6 +194,6 @@ impl Worker {
         let id = lock.salt_id();
         if keep_touch_id { self.vault.forget_window(&id) } else { self.vault.forget(&id) }
         let touch_id = self.vault.touch_id_on(&envelope.salt_id()) && self.vault.presence.available();
-        vec![Reply::Locked { name, color: envelope.color, touch_id }, self.listed()]
+        vec![Reply::Locked { name, color: envelope.color, icon: envelope.icon, touch_id }, self.listed()]
     }
 }

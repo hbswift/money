@@ -29,7 +29,8 @@ rm -rf "$DIST"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 install -m755 "$TARGET_DIR/universal2-apple-darwin/release/$EXE" "$APP/Contents/MacOS/$EXE"
 
-# The app icon, drawn from packaging/icon/make_icon.py (Contents/Resources/Money.icns).
+# The app icon, made by packaging/icon/make_icon.py from packaging/icon/Money.png
+# (Contents/Resources/Money.icns).
 python3 -I packaging/icon/make_icon.py "$DIST/icon" >/dev/null
 install -m644 "$DIST/icon/Money.icns" "$APP/Contents/Resources/Money.icns"
 rm -rf "$DIST/icon"

@@ -37,6 +37,8 @@ mod tests;
 #[cfg(test)]
 mod flow_tests;
 #[cfg(test)]
+mod icon_tests;
+#[cfg(test)]
 mod lock_tests;
 #[cfg(test)]
 mod lock_edge_tests;
@@ -48,7 +50,7 @@ use std::path::PathBuf;
 pub use folder::BookFile;
 pub use forms::{NewBook, RenameBook};
 
-use crate::model::BookColor;
+use crate::model::{BookColor, BookIcon};
 use crate::ui::TextDraft;
 
 /// An operation sent to the store and not yet answered.
@@ -122,15 +124,16 @@ pub struct Ui {
     pub lock_wake: Option<u64>,
 }
 
-/// The first-launch form: a name (Home suggested) and a colour.
+/// The first-launch form: a name (Home suggested), a colour and an icon.
 pub struct FirstLaunch {
     pub name: TextDraft,
     pub color: BookColor,
+    pub icon: BookIcon,
 }
 
 impl Default for FirstLaunch {
     fn default() -> FirstLaunch {
-        FirstLaunch { name: TextDraft::new("Home"), color: BookColor::Blue }
+        FirstLaunch { name: TextDraft::new("Home"), color: BookColor::Blue, icon: BookIcon::Book }
     }
 }
 

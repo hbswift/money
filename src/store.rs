@@ -26,7 +26,7 @@ use crate::books::crypt::Secret;
 use crate::books::folder::{self, BookFile, Preview, ReadError};
 use crate::books::trash::Trash;
 use crate::books::vault::{Keys, Security, Vault};
-use crate::model::{BookColor, Data};
+use crate::model::{BookColor, BookIcon, Data};
 
 /// Overrides the data folder (tests, scripted runs, a second profile).
 pub const DATA_DIR_ENV: &str = "MONEY_DATA_DIR";
@@ -73,7 +73,7 @@ pub enum Job {
     /// Read a file offered for import, changing nothing (`password`: an encrypted file's).
     Inspect { source: PathBuf, password: Option<Secret> },
     /// Copy the Money file `source` in as the book `name`; an encrypted one keeps its password.
-    Import { name: String, color: BookColor, source: PathBuf, password: Option<Secret> },
+    Import { name: String, color: BookColor, icon: BookIcon, source: PathBuf, password: Option<Secret> },
     Rename { from: String, to: String },
     /// Move the book `name`'s file to the Trash.
     Trash { name: String },
@@ -91,7 +91,7 @@ pub enum Reply {
     Opened { name: String, result: Result<Data, String> },
     /// The book is encrypted and locked (it was opened without its key, or just locked).
     /// `touch_id`: a fingerprint opens it on this Mac.
-    Locked { name: String, color: BookColor, touch_id: bool },
+    Locked { name: String, color: BookColor, icon: BookIcon, touch_id: bool },
     /// What there is to know about the open book's lock (`None`: it has no password). Follows
     /// every reply that opened, made or re-keyed a book.
     Secured { name: String, security: Option<Security> },

@@ -9,7 +9,8 @@ use super::{
     MoneyLineChart, MoneyText, Screen, StatCard, TopBar, TextDraft, icons, page, section, theme,
 };
 use crate::app::{App, Route, Scene};
-use crate::model::{Money, demo};
+use super::book::{book_tile, color_choice, icon_choice};
+use crate::model::{BookColor, BookIcon, Money, demo};
 
 /// Drafts the gallery's fields edit.
 #[derive(Default)]
@@ -20,6 +21,8 @@ pub struct Ui {
     pub date: DateDraft,
     pub confirm: bool,
     pub hover: Option<usize>,
+    pub book_color: BookColor,
+    pub book_icon: BookIcon,
 }
 
 pub const SCENES: &[Scene] = &[
@@ -36,6 +39,8 @@ fn setup(s: &mut App, confirm: bool) {
     g.name = TextDraft::new("Everyday Checking");
     g.date = DateDraft::new(s.today);
     g.confirm = confirm;
+    g.book_color = BookColor::Teal;
+    g.book_icon = BookIcon::Sprout;
 }
 
 fn units(n: i64) -> Money {
@@ -147,6 +152,23 @@ pub fn view(s: &App, _cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen 
         .action("gallery/empty", "Add a bill", |_: &mut App, _: &mut Tx| {})
         .build(k);
 
+    // A book's marks: the two choosers (the icons drawn in the chosen colour), and every icon
+    // at each size the app draws a tile, each icon in another colour.
+    let choice = |label: &str, control: El| col().gap(8.0).child(text(label.to_owned()).font(k.ty.ui_medium).color(k.c.text_base)).child(control);
+    let choosers = row()
+        .gap(32.0)
+        .flex_wrap()
+        .child(choice("Colour", color_choice(k, "gallery/book-color", g.book_color, |s: &mut App, c| s.gallery.book_color = c)))
+        .child(choice("Icon", icon_choice(k, "gallery/book-icon", g.book_icon, g.book_color, |s: &mut App, i| s.gallery.book_icon = i)));
+    let tiles = [16.0, 20.0, 22.0, 26.0, 40.0, 52.0].map(|side: f32| {
+        row()
+            .gap(10.0)
+            .items_center()
+            .child(text(format!("{side:.0}")).font(theme::tabular(k.ty.small)).color(k.c.text_muted).w(20.0))
+            .children(BookIcon::ALL.into_iter().zip(BookColor::ALL).map(|(i, c)| row().size(52.0, side).center().child(book_tile(k, c, i, side))))
+    });
+    let marks = col().w_full().gap(16.0).child(choosers).child(col().gap(8.0).children(tiles));
+
     ConfirmDialog::new(
         "gallery/confirm",
         "Delete this snapshot?",
@@ -166,6 +188,7 @@ pub fn view(s: &App, _cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen 
             section(k, "gallery/money", "Amounts", Some(headline), money),
             section(k, "gallery/form", "Inputs", None, form),
             section(k, "gallery/charts", "Charts", None, charts),
+            section(k, "gallery/book", "A book's marks", None, marks),
             empty,
         ],
     ))

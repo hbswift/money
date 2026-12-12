@@ -17,7 +17,7 @@ use super::Busy;
 use super::crypt::Secret;
 use super::vault::{LockAfter, Security};
 use crate::app::App;
-use crate::model::{BookColor, Data};
+use crate::model::{BookColor, BookIcon, Data};
 use crate::store::Job;
 use crate::ui::book::book_tile;
 use crate::ui::{ConfirmDialog, FormDialog, PasswordDraft, PasswordInput, Screen, TopBar, icons, username};
@@ -33,6 +33,7 @@ pub const NO_RECOVERY: &str = "A forgotten password cannot be recovered: there i
 pub struct Locked {
     pub name: String,
     pub color: BookColor,
+    pub icon: BookIcon,
     pub password: PasswordDraft,
     /// A fingerprint opens it on this Mac.
     pub touch_id: bool,
@@ -108,16 +109,17 @@ impl App {
     }
 
     /// Shows `name` locked: nothing of it is in memory.
-    pub fn show_locked(&mut self, name: String, color: BookColor, touch_id: bool) {
+    pub fn show_locked(&mut self, name: String, color: BookColor, icon: BookIcon, touch_id: bool) {
         let mut empty = Data::default();
         empty.settings.color = color;
+        empty.settings.icon = icon;
         let keep = self.books.locked.take().filter(|l| l.name == name);
         self.open_book(name.clone(), empty);
         self.books.security = None;
         // The password field has the focus as the lock screen appears: type and press Return.
         let mut password = PasswordDraft::default();
         password.edit.focused = true;
-        self.books.locked = Some(Locked { name, color, touch_id, touch_id_note: keep.and_then(|l| l.touch_id_note), password });
+        self.books.locked = Some(Locked { name, color, icon, touch_id, touch_id_note: keep.and_then(|l| l.touch_id_note), password });
     }
 
     /// Tries the typed password.
@@ -350,7 +352,7 @@ pub fn screen(s: &App, k: &Kit, l: &Locked) -> Screen {
     let head = row()
         .gap(12.0)
         .items_center()
-        .child(book_tile(k, l.color, 40.0))
+        .child(book_tile(k, l.color, l.icon, 40.0))
         .child(
             col()
                 .gap(2.0)

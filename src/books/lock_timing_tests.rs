@@ -37,7 +37,7 @@ fn a_plain_book_whose_file_was_replaced_by_an_encrypted_one_keeps_the_app_in_it(
     // Someone puts an encrypted file where the open, plain Home is.
     let home = book_path(&dir.0, "Home");
     let other = Lock::with_cost("other", Cost::TEST).unwrap_or_else(|e| panic!("{e}"));
-    let put = seal(&folder::to_bytes(&Data::new_file()).unwrap_or_default(), &other, BookColor::Teal).unwrap_or_else(|e| panic!("{e}"));
+    let put = seal(&folder::to_bytes(&Data::new_file()).unwrap_or_default(), &other, BookColor::Teal, Default::default()).unwrap_or_else(|e| panic!("{e}"));
     std::fs::write(&home, &put).unwrap_or_else(|e| panic!("{e}"));
     // An edit to Home can't be saved over it. The app still holds that edit, so it must not
     // be let go of: switching away is refused, as after any failed save.
@@ -189,7 +189,7 @@ fn a_rename_dialog_left_open_goes_when_the_book_locks() {
     let name = app.book_name().to_owned();
     app.open_rename_book(&name);
     assert!(app.books.rename.is_some());
-    app.handle_reply(Reply::Locked { name, color: BookColor::default(), touch_id: false });
+    app.handle_reply(Reply::Locked { name, color: BookColor::default(), icon: Default::default(), touch_id: false });
     assert!(app.is_locked());
     assert!(app.books.rename.is_none());
 }

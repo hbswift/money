@@ -93,7 +93,13 @@ pub fn delete_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         vec![bullet(k, text("No other books. Money starts again with its welcome screen.").font(k.ty.ui).color(k.c.text_base).wrap())]
     } else {
         let tiles = row().items_center().flex_wrap().children(others.iter().enumerate().flat_map(|(i, n)| {
-            let color = s.books.list.iter().find(|b| &b.name == n).and_then(|b| b.color()).unwrap_or_default();
+            // The open book's marks are the ones on screen (its listing may be a save behind).
+            let listed = s.books.list.iter().find(|b| &b.name == n);
+            let (color, mark) = if s.book.as_deref() == Some(n.as_str()) {
+                (s.book_color(), s.book_icon())
+            } else {
+                (listed.and_then(|b| b.color()).unwrap_or_default(), listed.map(|b| b.icon()).unwrap_or_default())
+            };
             let sep = match (i, others.len()) {
                 (0, _) => None,
                 (i, n) if i + 1 == n => Some(" and "),
@@ -101,7 +107,7 @@ pub fn delete_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             };
             sep.map(|w| text(w).font(k.ty.ui).color(k.c.text_base))
                 .into_iter()
-                .chain([book_tile(k, color, 16.0).mr(4.0), text(n.clone()).font(k.ty.ui_medium).color(k.c.text_base)])
+                .chain([book_tile(k, color, mark, 16.0).mr(4.0), text(n.clone()).font(k.ty.ui_medium).color(k.c.text_base)])
         }));
         let with = tiles.child(text(", with everything in them").font(k.ty.ui).color(k.c.text_base));
         let files: Vec<String> = others.iter().map(|n| file_name(n)).collect();

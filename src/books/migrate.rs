@@ -146,8 +146,9 @@ pub struct Startup {
     pub books: Vec<BookFile>,
     /// The book to open and its data; `None` when there are no books (the first-launch screen).
     pub open: Option<(String, Data)>,
-    /// The book to start on is encrypted and locked: its name and colour (then `open` is `None`).
-    pub locked: Option<(String, crate::model::BookColor)>,
+    /// The book to start on is encrypted and locked: its name, colour and icon (then `open`
+    /// is `None`).
+    pub locked: Option<(String, crate::model::BookColor, crate::model::BookIcon)>,
     /// The lock of the book in `open`, when `main` unlocked it from the Keychain.
     pub security: Option<super::vault::Security>,
     /// Problems to show in the notice banner.
@@ -202,9 +203,9 @@ pub fn startup_with(root: &Path, last: Option<&str>, keys: &Keys) -> Startup {
                 open = Some((name, *data));
                 break;
             }
-            Opened::Locked { color } => {
+            Opened::Locked { color, icon } => {
                 // The book to open is encrypted and not unlocked: start on its lock screen.
-                locked = Some((name, color));
+                locked = Some((name, color, icon));
                 break;
             }
             Opened::SetAside { reason, kept } => {

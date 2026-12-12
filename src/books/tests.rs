@@ -4,7 +4,7 @@ use crate::model::{BookColor, Money};
 
 /// A book in the currency `code`, written with `symbol`.
 fn entry(name: &str, cents: Option<i64>, code: &str, symbol: &str) -> Entry {
-    Entry { name: name.into(), color: BookColor::Blue, net_worth: cents.map(Money::from_cents), symbol: symbol.into(), code: code.into(), open: false, locked: false }
+    Entry { name: name.into(), color: BookColor::Blue, icon: Default::default(), net_worth: cents.map(Money::from_cents), symbol: symbol.into(), code: code.into(), open: false, locked: false }
 }
 
 #[test]
