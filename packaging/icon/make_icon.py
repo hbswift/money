@@ -8,16 +8,25 @@ build container has no imaging library), deterministic: the same artwork always 
 bytes.
 
 Money.png beside this script is the owner's artwork (December 2026): a mint "M" on a dark
-rounded square, 1254 pixels square, on a transparent ground. The script changes nothing in it
-but where it sits and how big it is:
+rounded square, 1254 pixels square, on a transparent ground. The script keeps the "M" and the
+dark ground and gives the icon the outline macOS expects:
 
-- the rounded square is found by its opacity and put on Apple's macOS icon grid: 824 points of
-  a 1024 canvas, centred (the artwork has it a little smaller and a little low);
-- the near-invisible speckle outside the square (opacity of 8 in 255 or less) is made fully
-  transparent;
+- **The outline is Apple's icon shape, exactly, and fully opaque inside.** macOS 26 draws an
+  icon from an .icns as it is only when it is an opaque rounded square on Apple's grid: 824
+  points of a 1024 canvas, centred, with the system's continuous corner (radius 185.4). An
+  icon that isn't (the artwork's own square is 99% opaque, opacity 253 of 255, and its corners
+  are rounder, about radius 208) is shrunk onto a light plate in the Dock. So the script cuts
+  the shape itself (`mask`) and makes every pixel inside it opaque.
+- The artwork's square is found by its opacity, centred, and put a little larger than that
+  shape (`COVER`), so its rounder corners and the soft lighter rim along its edge fall outside
+  the cut and the dark ground runs to the icon's edge everywhere. Where the artwork is not
+  quite opaque it is laid over its own ground colour. The script stops if the artwork doesn't
+  cover the shape.
 - 1024 pixels is resampled from the artwork by area (each pixel the average of what it
-  covers, colours weighted by opacity so the edge has no fringe), and each smaller size is
-  the average of the one twice its size.
+  covers, colours weighted by opacity), and each smaller size is the average of the one twice
+  its size.
+
+Nothing is drawn outside the shape (no shadow: macOS 26 adds its own to every icon).
 
 To change the icon, replace Money.png (8-bit RGBA, not interlaced, the shape opaque on a
 transparent ground) and run this.
@@ -31,9 +40,13 @@ import zlib
 
 SOURCE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "Money.png")
 CANVAS = 1024
-BODY = 824  # the rounded square's side on the 1024 grid
+BODY = 824  # the icon shape's side on the 1024 grid
+RADIUS = 185.4  # its corner radius on that grid (Apple's macOS icon template)
+COVER = 1.06  # the artwork's square is this much larger than the shape, so its rounder corners and rim are cut off
 SPECKLE = 8  # opacity at or below this is treated as none
 SOLID = 128  # opacity above this is the shape, when measuring it
+COVERED = 240  # the artwork must be at least this opaque everywhere inside the shape
+ROWS = 8  # sub-rows per pixel when working out how much of a pixel the shape covers
 
 
 def fail(why):
@@ -134,11 +147,81 @@ def blend(lists, weights):
     return [sum(x * w for x, w in zip(items, weights)) for items in zip(*lists)]
 
 
+def corner():
+    """Apple's continuous corner (the curve of a system rounded rectangle, three cubic
+    segments), as points (u, v) in pixels: `v` down from the shape's top edge, the shape
+    starts `u` in from its left edge. From (1.53 radii, 0) on the top edge to (0, 1.53 radii)
+    on the left one."""
+    curves = [
+        ((1.528665, 0.0), (1.08849296, 0.0), (0.86840694, 0.0), (0.63149379, 0.07491139)),
+        ((0.63149379, 0.07491139), (0.37282383, 0.16905956), (0.16905956, 0.37282383), (0.07491139, 0.63149379)),
+        ((0.07491139, 0.63149379), (0.0, 0.86840694), (0.0, 1.08849296), (0.0, 1.52866498)),
+    ]
+    points, steps = [], 256
+    for p0, p1, p2, p3 in curves:
+        for i in range(steps + 1):
+            t = i / steps
+            m = 1 - t
+            points.append(tuple((m * m * m * a + 3 * m * m * t * b + 3 * m * t * t * c + t * t * t * d) * RADIUS for a, b, c, d in zip(p0, p1, p2, p3)))
+    return points
+
+
+def mask():
+    """How much of each pixel of the 1024 canvas Apple's icon shape covers (0 to 1), as rows.
+    The shape is convex and the same in all four corners: on each sub-row it is one span, whose
+    overlap with each pixel is exact."""
+    points = corner()
+    edge = (CANVAS - BODY) / 2
+    reach = points[-1][1]  # how far down an edge the corner runs
+
+    def inset(v):  # how far in from the side the shape starts, `v` from the top or bottom edge
+        if v >= reach:
+            return 0.0
+        for (u0, v0), (u1, v1) in zip(points, points[1:]):
+            if v0 <= v <= v1 and v1 > v0:
+                return u0 + (u1 - u0) * (v - v0) / (v1 - v0)
+        return points[0][0]
+
+    out = []
+    for y in range(CANVAS):
+        line = [0.0] * CANVAS
+        for k in range(ROWS):
+            v = y + (k + 0.5) / ROWS - edge
+            v = min(v, BODY - v)
+            if v <= 0:
+                continue
+            left = edge + inset(v)
+            right = CANVAS - left
+            first, last = int(left), min(CANVAS - 1, int(right))
+            for x in range(first, last + 1):
+                line[x] += max(0.0, min(right, x + 1) - max(left, x))
+        out.append([1.0 if c > ROWS - 1e-9 else c / ROWS for c in line])
+    return out
+
+
+def ground(width, height, rows, box):
+    """The artwork's ground colour: the middle (median) colour of a band just inside its
+    square's left and right edges, level with its middle, where there is no letter."""
+    x0, y0, x1, y1 = box
+    side = x1 - x0
+    reds, greens, blues = [], [], []
+    for y in range(y0 + (y1 - y0) * 2 // 5, y0 + (y1 - y0) * 3 // 5):
+        row = rows[y]
+        for x in list(range(x0 + side // 25, x0 + side // 12)) + list(range(x1 - side // 12, x1 - side // 25)):
+            reds.append(row[x * 4])
+            greens.append(row[x * 4 + 1])
+            blues.append(row[x * 4 + 2])
+    return tuple(sorted(c)[len(c) // 2] for c in (reds, greens, blues))
+
+
 def placed(width, height, rows):
-    """The artwork on the 1024 grid: four planes (red, green, blue each times opacity, and
-    opacity), each a list of rows of floats."""
-    x0, y0, x1, y1 = bounds(width, height, rows)
-    side = max(x1 - x0, y1 - y0) * CANVAS / BODY  # how much of the artwork the canvas shows
+    """The icon on the 1024 grid: four planes (red, green, blue each times opacity, and
+    opacity), each a list of rows of floats. The artwork, a little larger than Apple's shape,
+    laid over its own ground colour and cut to that shape."""
+    box = bounds(width, height, rows)
+    x0, y0, x1, y1 = box
+    base = ground(width, height, rows, box)
+    side = max(x1 - x0, y1 - y0) * CANVAS / (BODY * COVER)  # how much of the artwork the canvas shows
     left, top = (x0 + x1) / 2 - side / 2, (y0 + y1) / 2 - side / 2
     across, n_across = taps(CANVAS, left, side, width)
     down, _ = taps(CANVAS, top, side, height)
@@ -157,16 +240,23 @@ def placed(width, height, rows):
             out.append(line)
         return out
 
-    cache, planes = {}, [[], [], [], []]
-    for row in down:
+    cache, planes, thinnest = {}, [[], [], [], []], 255.0
+    for row, cover in zip(down, mask()):
         used = [(j, s) for j, s in row if s > 0]
         for j, _ in used:
             if j not in cache:
                 cache[j] = squeezed(j)
         for j in [j for j in cache if j < min((j for j, _ in used), default=0)]:
             del cache[j]
-        for k in range(4):
-            planes[k].append(blend([cache[j][k] for j, _ in used], [s for _, s in used]) if used else [0.0] * CANVAS)
+        art = [blend([cache[j][k] for j, _ in used], [s for _, s in used]) if used else [0.0] * CANVAS for k in range(4)]
+        opacity = art[3]
+        thinnest = min([thinnest] + [a for a, c in zip(opacity, cover) if c > 0])
+        # Over the ground colour (opaque from here on), then cut to the shape.
+        for k in range(3):
+            planes[k].append([(p + base[k] * (255.0 - a)) * c for p, a, c in zip(art[k], opacity, cover)])
+        planes[3].append([255.0 * c for c in cover])
+    if thinnest < COVERED:
+        fail(f"its square doesn't cover the icon shape (opacity {thinnest:.0f} somewhere inside it): raise COVER")
     return planes
 
 

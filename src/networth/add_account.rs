@@ -82,9 +82,9 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .key("networth/add/category-trigger");
     let category = Field::new().label("Category").control(category).build(k);
     let help = if form.category.kind() == crate::model::AccountKind::Liability {
-        "Optional. Enter what you owe as a positive amount."
+        "Optional. What you owe, as a positive amount; a card paid over is a negative one."
     } else {
-        "Optional. Recorded as today's balance."
+        "Optional. Recorded as today's balance. An overdrawn account is a negative amount."
     };
     let balance = AmountField::new(&form.balance, s.symbol())
         .label("Current balance")
@@ -117,7 +117,7 @@ fn added_line(s: &App, last: &Account, n: usize) -> String {
     let mut what = vec![last.name.clone(), last.category.label().to_owned()];
     what.extend(last.place().map(str::to_owned));
     if let Some(b) = s.data.latest_balance(last.id) {
-        what.push(b.format(s.symbol()));
+        what.push(if last.is_liability() { crate::ui::owed_words(b, s.symbol()) } else { b.format(s.symbol()) });
     }
     let what = what.join(" \u{b7} ");
     if n == 1 { format!("Added {what}.") } else { format!("Added {what}. {n} accounts added.") }

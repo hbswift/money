@@ -51,7 +51,9 @@ impl App {
             form.balance.error = None;
             Some(None)
         } else {
-            form.balance.validate(&symbol, false).map(Some)
+            // Below zero is allowed, as in Update balances: an overdrawn account, a card in
+            // credit.
+            form.balance.validate(&symbol, true).map(Some)
         };
         let place = super::places::validate(&mut form.place);
         let (Some(name), Some(balance), Some(place)) = (name, balance, place) else { return None };

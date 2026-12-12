@@ -23,7 +23,8 @@ impl Worker {
     /// longer time-to-lock set afterwards must not open the book again without asking.
     pub(super) fn expire_keys(&self) {
         for lock in self.keys.expire(self.vault.now(), self.vault.policy()) {
-            self.vault.forget_window(&lock.salt_id());
+            // An item the Keychain keeps has run out all the same, and opens nothing.
+            self.vault.forget_window(&lock.salt_id()).ok();
         }
     }
 
@@ -113,7 +114,7 @@ impl Worker {
                 // A key that no longer fits (the file was replaced) is dropped.
                 self.keys.remove(&path);
                 self.keys.set_open(Some(&path));
-                let touch_id = envelope.as_ref().is_some_and(|e| self.vault.touch_id_on(&e.salt_id())) && self.vault.presence.available();
+                let touch_id = envelope.as_ref().is_some_and(|e| self.vault.touch_id_on(&e.salt_id())) && self.vault.can_touch_id();
                 replies.push(Reply::Locked { name, color, icon, touch_id });
             }
             Opened::SetAside { reason, kept } => {
@@ -150,6 +151,9 @@ impl Worker {
             Some(p) => Some(Lock::new(p.as_str()).map_err(Some)?),
             None => None,
         };
+        // Touch ID, once on for a book, stays on through a change of password (the current
+        // one has just been given): the new key takes the old one's place.
+        let touch_id = old.as_ref().is_some_and(|old| self.vault.touch_id_on(&old.salt_id()));
         // A temp file renamed over the old one: no readable copy is left beside an encrypted
         // book, and no half-written one in either direction.
         folder::write_with(&path, data, lock.as_ref()).map_err(|e| Some(format!("Money couldn't rewrite the book's file ({e})")))?;
@@ -160,6 +164,9 @@ impl Worker {
         }
         Ok(match lock {
             Some(lock) => {
+                if touch_id {
+                    self.vault.carry_touch_id(&lock);
+                }
                 let security = self.vault.remember(&lock);
                 self.keys.put(&path, lock, security.unlocked_at, security.window);
                 Some(security)
@@ -171,11 +178,12 @@ impl Worker {
         })
     }
 
-    /// "Lock now", or the set time running out (`keep_touch_id`): gives up the book's key.
+    /// "Lock now", or the set time running out: gives up the book's key and its unlock window.
+    /// Touch ID, where it is on for the book, stays on: a fingerprint opens it again.
     /// Only when its file is there to show a lock screen for: a book whose file has gone
     /// (moved away in Finder) stays open, keeps its key, and is written again, encrypted, by
     /// its next save.
-    pub(super) fn lock_book(&mut self, name: String, keep_touch_id: bool) -> Vec<Reply> {
+    pub(super) fn lock_book(&mut self, name: String) -> Vec<Reply> {
         let path = folder::book_path(&self.root, &name);
         let Some(lock) = self.keys.get(&path) else {
             // No key to give up: say what the file is now.
@@ -190,10 +198,14 @@ impl Worker {
             );
             return vec![Reply::LockRefused { name, why, writes: self.lock().writes }];
         };
+        // A window that hasn't run out and can't be taken out of the Keychain is said: the
+        // book is locked here all the same (a window that has run out opens nothing).
+        let running = self.keys.held(&path).is_some_and(|(_, at, window)| window > 0 && self.vault.now() < at + window);
         self.keys.remove(&path);
-        let id = lock.salt_id();
-        if keep_touch_id { self.vault.forget_window(&id) } else { self.vault.forget(&id) }
-        let touch_id = self.vault.touch_id_on(&envelope.salt_id()) && self.vault.presence.available();
-        vec![Reply::Locked { name, color: envelope.color, icon: envelope.icon, touch_id }, self.listed()]
+        let kept = self.vault.forget_window(&lock.salt_id()).err().filter(|_| running);
+        let touch_id = self.vault.touch_id_on(&envelope.salt_id()) && self.vault.can_touch_id();
+        let mut replies = vec![Reply::Locked { name: name.clone(), color: envelope.color, icon: envelope.icon, touch_id }, self.listed()];
+        replies.extend(kept.map(|why| Reply::KeyKept { name, why }));
+        replies
     }
 }

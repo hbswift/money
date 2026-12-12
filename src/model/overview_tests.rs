@@ -199,3 +199,54 @@ fn an_account_left_out_of_the_latest_snapshot_isnt_a_change_to_zero() {
     let moves = d.biggest_changes(5);
     assert_eq!(moves.iter().map(|r| r.account).collect::<Vec<_>>(), [checking], "{moves:?}");
 }
+
+#[test]
+fn a_debt_in_credit_raises_net_worth_and_is_never_a_share_or_a_payment() {
+    use crate::model::{AccountKind, demo_more};
+    let (plain, d) = (demo_more::placed(), demo_more::overpaid());
+    let card = d.accounts.iter().find(|a| a.name == "Visa Signature").map(|a| a.id).unwrap_or_else(|| panic!("the card"));
+    let owed = plain.latest_balance(card).unwrap_or_else(|| panic!("a balance"));
+    assert!(owed.is_positive());
+    assert_eq!(d.latest_balance(card), Some(Money::from_cents(-12_000)), "the bank owes $120.00");
+    // Net worth = assets − liabilities, with the credit counted as it is: what was owed is
+    // gone, and the credit comes off the liabilities too.
+    let (before, now) = (plain.current_totals(), d.current_totals());
+    assert_eq!(now.assets, before.assets);
+    assert_eq!(now.liabilities, before.liabilities - owed - Money::from_cents(12_000));
+    assert_eq!(now.net_worth, before.net_worth + owed + Money::from_cents(12_000));
+    assert_eq!(now.net_worth, now.assets - now.liabilities);
+    // Every liability in credit: the liabilities' total is itself below zero, and net worth
+    // is assets plus that credit.
+    let mut only = Data::new_file();
+    let cash = only.add_account("Cash", AccountCategory::Cash);
+    let visa = only.add_account("Visa", AccountCategory::CreditCard);
+    only.upsert_snapshot(
+        date(2026, 11, 1),
+        "",
+        vec![Balance { account: cash, amount: Money::from_units(1_000), by: Default::default() }, Balance { account: visa, amount: Money::from_units(-50), by: Default::default() }],
+    );
+    let t = only.current_totals();
+    assert_eq!((t.assets, t.liabilities, t.net_worth), (Money::from_units(1_000), Money::from_units(-50), Money::from_units(1_050)));
+    // The bar of what liabilities are made of has no negative part: a credit takes no share,
+    // and with nothing owed at all there is no bar.
+    let shares = d.composition(AccountKind::Liability);
+    assert!(shares.iter().all(|s| s.ratio > 0.0 && s.amount.is_positive()));
+    assert!((shares.iter().map(|s| s.ratio).sum::<f64>() - 1.0).abs() < 1e-9);
+    assert!(shares.iter().all(|s| s.category != AccountCategory::CreditCard), "the card is owed nothing");
+    assert!(only.composition(AccountKind::Liability).is_empty());
+    // Among the biggest changes it is a fall in what is owed (good), by all of it.
+    let row = d.biggest_changes(20).into_iter().find(|r| r.account == card).unwrap_or_else(|| panic!("the card moved"));
+    assert!(row.is_liability() && row.change().is_negative());
+    assert_eq!(row.to, Some(Money::from_cents(-12_000)));
+    // Projections: a debt that starts in credit is held there (nothing is owed, so nothing is
+    // paid and no interest runs), so "Now" is Net worth's figure and the credit never grows.
+    let scenario = d.scenarios.first().unwrap_or_else(|| panic!("a scenario"));
+    let p = d.project(scenario, 10).unwrap_or_else(|| panic!("a projection"));
+    assert_eq!(p.at_year(0).net_worth, now.net_worth);
+    let path = p.accounts.iter().find(|a| a.account == card).unwrap_or_else(|| panic!("the card's path"));
+    assert_eq!((path.start, path.end, path.liability), (Money::from_cents(-12_000), Money::from_cents(-12_000), true));
+    assert_eq!(path.payoff, Some(crate::model::projection::Payoff::Clear));
+    // Retirement never counts a debt, in credit or not.
+    assert_eq!(d.retirement_counted(), plain.retirement_counted());
+    assert!(d.retirement_accounts().iter().all(|a| !a.is_liability()));
+}

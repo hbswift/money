@@ -10,7 +10,7 @@ use super::tests::{all_good, ask, finish, id, ok, start, tall};
 use super::{Source, State};
 use crate::app::{App, Route};
 use crate::model::holdings::{HoldingInput, Quantity};
-use crate::model::prices::{Answer, Ask, By, QuoteError, Service};
+use crate::model::prices::{Answer, Ask, By, QuoteError};
 use crate::model::{AccountCategory, Data, Money, demo};
 use crate::testutil::{frames, node, runtime, shows_text};
 
@@ -52,24 +52,23 @@ fn a_dollar_book_that_doesnt_say_which_dollar_is_asked_and_the_suggestion_isnt_a
     let mut rt = tall(crate::model::demo_more::held(), Route::NetWorth, all_good());
     rt.update(|s, _| {
         s.edit(|d| {
-            d.agree_to(&crate::model::prices::Service::ALL);
+            d.set_prices_on(true);
             d.settings.currency_code.clear();
         });
         s.refresh_prices();
     });
     frames(&mut rt, 3);
     // The refresh doesn't take "$" for US dollars: it asks, with the list starting there.
-    let State::Consent { currency, services, .. } = &rt.state.prices.state else { panic!("the currency is asked for, nothing is sent") };
-    assert!(services.is_empty());
+    let State::AskCurrency { currency, .. } = &rt.state.prices.state else { panic!("the currency is asked for, nothing is sent") };
     assert_eq!(currency.map(|x| x.code), Some("USD"), "only what the list starts on");
     assert!(shows_text(&rt.accessibility_json(), "What is this book's currency?"));
     assert!(!rt.state.prices.running() && rt.state.data.snapshot_on(demo::today()).is_none());
     assert_eq!(rt.state.data.settings.currency_code, "");
     // It is a Canadian book: said so, the dollar prices are left unconverted.
     rt.update(|s, _| {
-        s.choose_consent_currency("XXX");
-        s.choose_consent_currency("CAD");
-        s.confirm_price_consent();
+        s.choose_price_currency("XXX");
+        s.choose_price_currency("CAD");
+        s.confirm_price_currency();
     });
     finish(&mut rt);
     assert_eq!((rt.state.data.settings.currency_code.as_str(), rt.state.data.symbol()), ("CAD", "$"));
@@ -104,24 +103,34 @@ impl Source for Gated {
 }
 
 #[test]
-fn unticking_the_consent_stops_the_refresh_under_way() {
+fn switching_prices_off_stops_the_refresh_under_way() {
     let (requests, go) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicBool::new(false)));
     let mut rt = tall(crate::model::demo_more::held(), Route::Settings, Vec::new());
     rt.update(|s, _| s.data.allow_prices_in("USD"));
     rt.state.price_source = Some(Arc::new(Gated { requests: requests.clone(), go: go.clone() }));
+    let (snapshots, holdings) = (rt.state.data.snapshots.clone(), rt.state.data.holdings.clone());
     rt.update(|s, _| s.refresh_prices());
     assert!(rt.state.prices.running());
-    // The first request is out. "Allow Refresh prices" is unticked in Settings.
+    // The first request is out. The Prices switch is turned off in Settings.
     while requests.load(Ordering::Relaxed) == 0 {
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
     frames(&mut rt, 2);
-    rt.click("settings/price-consent");
+    rt.click("settings/prices-on");
     frames(&mut rt, 2);
-    assert_eq!(rt.state.data.services_to_ask(), [Service::Yahoo]);
+    assert!(!rt.state.data.prices_on());
+    assert!(!rt.state.prices.running(), "off is off at once");
     go.store(true, Ordering::Relaxed);
+    // The request already out answers; nothing of it is applied in a book whose switch is off.
+    std::thread::sleep(std::time::Duration::from_millis(150));
     finish(&mut rt);
+    frames(&mut rt, 5);
     assert_eq!(requests.load(Ordering::Relaxed), 1, "the request already out finished; no other was made");
+    assert!(matches!(rt.state.prices.state, super::State::Idle), "no banner");
+    assert!(rt.state.data.snapshots == snapshots && rt.state.data.holdings == holdings, "nothing was repriced or recorded");
+    // Switched on again, a new refresh is its own: the late answer isn't taken for its.
+    rt.update(|s, _| s.set_prices_on(true));
+    assert!(matches!(rt.state.prices.state, super::State::Idle) && !rt.state.prices.running());
 }
 
 #[test]

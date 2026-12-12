@@ -9,12 +9,12 @@ use crate::books::folder::{self, book_path, books_dir};
 use crate::model::{AccountCategory, BookColor, Data, demo};
 use crate::testutil::{TempDir, frames, node, press, runtime, saved, settle, shows_text, start, type_text};
 
-fn names(dir: &TempDir) -> Vec<String> {
+pub(super) fn names(dir: &TempDir) -> Vec<String> {
     folder::list(&dir.0, &Default::default()).into_iter().map(|b| b.name).collect()
 }
 
 /// A folder holding Home (the demo) and Nora, opened on `open`.
-fn family(tag: &str, open: &str) -> (TempDir, rune::Runtime<App>) {
+pub(super) fn family(tag: &str, open: &str) -> (TempDir, rune::Runtime<App>) {
     let dir = TempDir::new(tag);
     folder::create(&dir.0, "Home", &demo::data()).unwrap_or_else(|e| panic!("{e}"));
     let mut nora = Data::new_file();
@@ -27,7 +27,7 @@ fn family(tag: &str, open: &str) -> (TempDir, rune::Runtime<App>) {
     (dir, rt)
 }
 
-fn open_switcher(rt: &mut rune::Runtime<App>) {
+pub(super) fn open_switcher(rt: &mut rune::Runtime<App>) {
     rt.click("books/switcher-trigger");
     settle(rt);
     assert!(rt.state.books.switcher_open, "the switcher opened");
@@ -112,63 +112,6 @@ fn a_new_empty_book_is_made_from_the_keyboard_and_opens() {
     let tree = rt.accessibility_json();
     assert!(shows_text(&tree, "Lena is a new, empty book"), "the empty book's welcome");
     assert!(shows_text(&tree, "Lena.json"), "and where its file is");
-}
-
-#[test]
-fn importing_reads_the_file_first_and_copies_it_in() {
-    let (dir, mut rt) = family("flow-import", "Home");
-    let source = dir.0.join("Parents-backup.json");
-    let mut parents = demo::data();
-    parents.settings.currency_symbol = "£".into();
-    folder::write(&source, &parents).unwrap_or_else(|e| panic!("{e}"));
-    let before = std::fs::read(&source).unwrap_or_default();
-
-    open_switcher(&mut rt);
-    rt.click("books/menu/import");
-    frames(&mut rt, 2);
-    assert!(rt.state.books.new_book.as_ref().is_some_and(|f| f.from_file), "on A Money file");
-    assert!(rt.file_dialog().is_some(), "the Open dialog is up");
-    rt.resolve_file_dialog(Some(source.clone())).unwrap_or_else(|e| panic!("{e}"));
-    settle(&mut rt);
-    let f = rt.state.books.new_book.as_ref().unwrap_or_else(|| panic!("open"));
-    assert!(f.importable());
-    assert_eq!(f.name.value(), "Parents", "named from the file");
-    assert!(shows_text(&rt.accessibility_json(), "A Money file"));
-    assert_eq!(names(&dir), ["Home", "Nora"], "nothing created by reading it");
-    rt.click("books/new/submit");
-    settle(&mut rt);
-    assert_eq!(rt.state.book.as_deref(), Some("Parents"));
-    assert_eq!(saved(&dir.0, "Parents").symbol(), "£");
-    assert_eq!(saved(&dir.0, "Parents").accounts, parents.accounts);
-    assert_eq!(std::fs::read(&source).unwrap_or_default(), before, "the original is left as it was");
-}
-
-#[test]
-fn a_file_that_isnt_a_book_is_refused_in_the_dialog() {
-    let (dir, mut rt) = family("flow-import-bad", "Home");
-    let cases = [
-        ("budget-2025.json", br#"{"rows": [1, 2, 3]}"#.to_vec(), "This isn't a Money file"),
-        ("cut.json", br#"{"version": 1, "accounts": [{"#.to_vec(), "Money couldn't read this file"),
-        ("future.json", br#"{"version": 9, "accounts": []}"#.to_vec(), "This file is from a newer Money"),
-    ];
-    rt.update(|s, _| s.open_new_book());
-    frames(&mut rt, 2);
-    for (file, bytes, says) in cases {
-        let path = dir.0.join(file);
-        std::fs::write(&path, &bytes).ok();
-        rt.update(move |s, _| s.inspect_import(path));
-        settle(&mut rt);
-        let f = rt.state.books.new_book.as_ref().unwrap_or_else(|| panic!("open"));
-        assert!(!f.importable(), "{file}");
-        let tree = rt.accessibility_json();
-        assert!(shows_text(&tree, says), "{file}: {says}");
-        assert!(shows_text(&tree, "No book was created"), "{file}");
-        // Import stays off; pressing it anyway creates nothing.
-        rt.update(|s, _| s.submit_new_book());
-        settle(&mut rt);
-        assert_eq!(names(&dir), ["Home", "Nora"], "{file}");
-        assert_eq!(std::fs::read(dir.0.join(file)).unwrap_or_default(), bytes, "{file} untouched");
-    }
 }
 
 #[test]
@@ -260,6 +203,8 @@ fn first_launch_makes_the_first_book() {
     let tree = rt.accessibility_json();
     assert!(shows_text(&tree, "Welcome to Money"));
     assert!(node(&tree, "first/create").is_some() && node(&tree, "first/import").is_some());
+    assert!(node(&tree, "first/password").is_some(), "a password is offered, as in New book");
+    assert!(node(&tree, "first/again").is_none() && node(&tree, "first/password-warning").is_none(), "nothing more until one is typed");
     assert!(dir.files().is_empty(), "nothing written before asked");
     rt.click("first/color/teal");
     frames(&mut rt, 1);
@@ -267,6 +212,7 @@ fn first_launch_makes_the_first_book() {
     settle(&mut rt);
     assert_eq!(rt.state.book.as_deref(), Some("Home"));
     assert_eq!(saved(&dir.0, "Home").settings.color, BookColor::Teal);
+    assert!(rt.state.security().is_none() && !folder::is_encrypted(&book_path(&dir.0, "Home")), "no password, a plain file");
     assert!(shows_text(&rt.accessibility_json(), "Home is a new, empty book"));
 }
 

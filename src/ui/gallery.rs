@@ -169,6 +169,22 @@ pub fn view(s: &App, _cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen 
     });
     let marks = col().w_full().gap(16.0).child(choosers).child(col().gap(8.0).children(tiles));
 
+    // Tags as chips: plain, one as long as a tag can be (shortened), and one with its "x".
+    let chips = row()
+        .w_full()
+        .gap(6.0)
+        .items_center()
+        .flex_wrap()
+        .child(super::chip::chip(k, "reimbursable").key("gallery/chip-plain"))
+        .child(super::chip::chip(k, "vacation 2027").key("gallery/chip-two"))
+        .child(super::chip::Chip::<App>::new("the summer house we rent every other year").max_width(200.0).build(k).key("gallery/chip-long"))
+        .child(
+            super::chip::Chip::new("kitchen remodel")
+                .on_remove("gallery/chip-removable/remove", |_: &mut App, _: &mut Tx| {})
+                .build(k)
+                .key("gallery/chip-removable"),
+        );
+
     ConfirmDialog::new(
         "gallery/confirm",
         "Delete this snapshot?",
@@ -189,6 +205,7 @@ pub fn view(s: &App, _cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen 
             section(k, "gallery/form", "Inputs", None, form),
             section(k, "gallery/charts", "Charts", None, charts),
             section(k, "gallery/book", "A book's marks", None, marks),
+            section(k, "gallery/chips", "Tags", None, chips),
             empty,
         ],
     ))

@@ -54,7 +54,8 @@ pub fn block(s: &App, k: &Kit, narrow: bool) -> El {
             }
             None => None,
         };
-        let balance = sized(MoneyText::new(value, sym).whole().compact_if_huge().build(k));
+        let balance = MoneyText::new(value, sym).whole().compact_if_huge();
+        let balance = sized(if liability { balance.owed() } else { balance }.build(k));
         let r = row()
             .key(key.to_owned())
             .w_full()
@@ -141,7 +142,8 @@ fn chart(s: &App, k: &Kit, from: Option<crate::model::SnapshotId>, to: crate::mo
         let liabilities = free(5, Some(assets));
         p = p
             .line("Assets", history.iter().map(|h| h.totals.assets).collect(), series_color(k, assets))
-            .line("Liabilities", history.iter().map(|h| h.totals.liabilities).collect(), series_color(k, liabilities));
+            .line("Liabilities", history.iter().map(|h| h.totals.liabilities).collect(), series_color(k, liabilities))
+            .owed();
     }
     p.end_dot()
         .marks(marks)

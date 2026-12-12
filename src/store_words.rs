@@ -1,0 +1,105 @@
+//! What the store's thread writes in the log (`crate::log`) for each [`Job`] and each
+//! [`Reply`]: the book's name, the file's path, the full error text. Never a password (a
+//! [`Secret`](crate::books::crypt::Secret) is only said to be there), a salt, or anything from
+//! inside a book.
+
+use super::{Job, Reply};
+use crate::books::folder::ReadError;
+
+/// "with a password" / "without a password".
+fn with(password: bool) -> &'static str {
+    if password { "with a password" } else { "without a password" }
+}
+
+impl Job {
+    /// The job in the log's words.
+    pub(super) fn words(&self) -> String {
+        match self {
+            Job::List => "list the books".to_owned(),
+            Job::Open { name } => format!("open \u{201c}{name}\u{201d}"),
+            Job::Unlock { name, .. } => format!("unlock \u{201c}{name}\u{201d} with its password"),
+            Job::UnlockWithTouchId { name } => format!("unlock \u{201c}{name}\u{201d} with Touch ID"),
+            Job::Lock { name } => format!("lock \u{201c}{name}\u{201d}"),
+            Job::Expire { policy } => format!("lock the books in the background whose time is up (the time-to-lock is now {} seconds)", policy.seconds()),
+            Job::TouchId { name, on } => format!("turn Touch ID {} for \u{201c}{name}\u{201d}", if *on { "on" } else { "off" }),
+            Job::SetPassword { name, current, new, .. } => match (current.is_some(), new.is_some()) {
+                (false, true) => format!("set a password for \u{201c}{name}\u{201d}"),
+                (true, true) => format!("change the password of \u{201c}{name}\u{201d}"),
+                (_, false) => format!("remove the password of \u{201c}{name}\u{201d}"),
+            },
+            Job::Create { name, password, .. } => format!("create \u{201c}{name}\u{201d} {}", with(password.is_some())),
+            Job::Inspect { source, password } => format!("read {} for import, {}", source.display(), with(password.is_some())),
+            Job::Import { name, source, password } => format!("import {} as \u{201c}{name}\u{201d}, {}", source.display(), with(password.is_some())),
+            Job::Rename { from, to } => format!("rename \u{201c}{from}\u{201d} to \u{201c}{to}\u{201d}"),
+            Job::Trash { name } => format!("move \u{201c}{name}\u{201d} to the Trash"),
+            Job::Export { book, dest, .. } => format!("export \u{201c}{book}\u{201d} to {}", dest.display()),
+        }
+    }
+}
+
+fn outcome<T, E: std::fmt::Display>(result: &Result<T, E>) -> String {
+    match result {
+        Ok(_) => "done".to_owned(),
+        Err(e) => format!("failed: {e}"),
+    }
+}
+
+impl Reply {
+    /// The reply in the log's words.
+    pub(super) fn words(&self) -> String {
+        match self {
+            Reply::Listed(list) => {
+                let locked = list.iter().filter(|b| matches!(b.summary, Err(ReadError::Locked { .. }))).count();
+                let unread: Vec<String> = list
+                    .iter()
+                    .filter_map(|b| match &b.summary {
+                        Err(e) if !matches!(e, ReadError::Locked { .. }) => Some(format!("\u{201c}{}\u{201d} can't be read ({e}: {})", b.name, e.detail())),
+                        _ => None,
+                    })
+                    .collect();
+                let mut words = format!("{} book(s) in the folder, {locked} locked", list.len());
+                if !unread.is_empty() {
+                    words = format!("{words}; {}", unread.join("; "));
+                }
+                words
+            }
+            Reply::Opened { name, result } => format!("opening \u{201c}{name}\u{201d}: {}", outcome(result)),
+            Reply::Locked { name, touch_id, .. } => {
+                format!("\u{201c}{name}\u{201d} is locked ({})", if *touch_id { "a fingerprint opens it" } else { "only its password opens it" })
+            }
+            Reply::Secured { name, security } => match security {
+                Some(s) => format!(
+                    "\u{201c}{name}\u{201d} has a password; Touch ID {} for it, and {} be asked for on this Mac",
+                    if s.touch_id { "is on" } else { "is off" },
+                    if s.can_touch_id { "can" } else { "can't" }
+                ),
+                None => format!("\u{201c}{name}\u{201d} has no password"),
+            },
+            Reply::TouchIdFailed { name, why } => format!("Touch ID didn't open \u{201c}{name}\u{201d}: {why}"),
+            Reply::TouchIdSet { name, on, result } => format!("Touch ID {} for \u{201c}{name}\u{201d}: {}", if *on { "on" } else { "off" }, outcome(result)),
+            Reply::LockRefused { name, why, .. } => format!("\u{201c}{name}\u{201d} wasn't locked: {why}"),
+            Reply::KeyKept { name, why } => format!("the unlock-window key of \u{201c}{name}\u{201d} is still in the Keychain: {why}"),
+            Reply::WrongPassword { name } => format!("wrong password for \u{201c}{name}\u{201d}"),
+            Reply::PasswordSet { name, result } => match result {
+                Ok(true) => format!("\u{201c}{name}\u{201d} is encrypted with the new password"),
+                Ok(false) => format!("\u{201c}{name}\u{201d} has no password any more"),
+                Err(None) => format!("the password of \u{201c}{name}\u{201d} wasn't changed: the current password given was wrong"),
+                Err(Some(why)) => format!("the password of \u{201c}{name}\u{201d} wasn't changed: {why}"),
+            },
+            Reply::Created { name, result } => format!("creating \u{201c}{name}\u{201d}: {}", outcome(result)),
+            Reply::Inspected { source, result } => match result {
+                Ok(p) => format!("{} is a Money file ({} bytes{})", source.display(), p.size, if p.encrypted { ", encrypted" } else { "" }),
+                Err(ReadError::Locked { wrong: false, .. }) => format!("{} is encrypted: its password is needed", source.display()),
+                Err(ReadError::Locked { wrong: true, .. }) => format!("{}: the password given isn't the file's", source.display()),
+                Err(e) => format!("{} can't be imported: {e}: {}", source.display(), e.detail()),
+            },
+            Reply::Renamed { from, to, result } => format!("renaming \u{201c}{from}\u{201d} to \u{201c}{to}\u{201d}: {}", outcome(result)),
+            Reply::Trashed { name, result } => match result {
+                Ok(went) if went.as_os_str().is_empty() => format!("\u{201c}{name}\u{201d} is in the Trash"),
+                Ok(went) => format!("\u{201c}{name}\u{201d} is in the Trash, at {}", went.display()),
+                Err(why) => format!("\u{201c}{name}\u{201d} wasn't moved to the Trash: {why}"),
+            },
+            Reply::Exported { dest, result } => format!("exporting to {}: {}", dest.display(), outcome(result)),
+        }
+    }
+}

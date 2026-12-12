@@ -38,7 +38,7 @@ pub fn heading(s: &App, k: &Kit, c: &Cols, g: &PlaceGroup, liability: bool, both
         .child(text(note).font(k.ty.ui).color(k.c.text_muted).single_line().truncate().shrink_by(4.0).min_w(0.0));
     let sym = s.symbol();
     let said = match to.or(from) {
-        Some(m) => format!("{title}, {n} account{}, {}", if n == 1 { "" } else { "s" }, m.format(sym)),
+        Some(m) => format!("{title}, {n} account{}, {}", if n == 1 { "" } else { "s" }, if liability { crate::ui::owed_words(m, sym) } else { m.format(sym) }),
         None => format!("{title}, {n} account{}", if n == 1 { "" } else { "s" }),
     };
     let key = g.key();

@@ -135,7 +135,7 @@ fn a_save_that_arrives_after_the_lock_is_refused_but_doesnt_hold_the_book_shut()
     let store = Store::with_vault(dir.0.clone(), trash_of(&dir.0), vault.clone());
     assert!(matches!(ask(&store, Job::Open { name: "Private".into() }).first(), Some(Reply::Opened { result: Ok(_), .. })), "within its window");
     // The order forced: the lock, then a save for that book, then the right password.
-    store.run(Job::Lock { name: "Private".into(), keep_touch_id: false });
+    store.run(Job::Lock { name: "Private".into() });
     store.save(path.clone(), Data::new_file());
     let replies = ask(&store, Job::Unlock { name: "Private".into(), password: super::crypt::Secret::new("hunter2") });
     assert!(replies.iter().any(|r| matches!(r, Reply::Locked { name, .. } if name == "Private")), "{replies:?}");
@@ -146,7 +146,7 @@ fn a_save_that_arrives_after_the_lock_is_refused_but_doesnt_hold_the_book_shut()
     assert_ne!(file(&dir, "Private"), Vec::<u8>::new());
     // Locked again, and its file gone from the folder: a save still isn't written (it would
     // be the book in plain text, since no key is held and no file says "encrypted").
-    assert!(matches!(ask(&store, Job::Lock { name: "Private".into(), keep_touch_id: false }).first(), Some(Reply::Locked { .. })));
+    assert!(matches!(ask(&store, Job::Lock { name: "Private".into() }).first(), Some(Reply::Locked { .. })));
     std::fs::remove_file(&path).unwrap_or_else(|e| panic!("{e}"));
     store.save(path.clone(), Data::new_file());
     assert!(store.flush(WAIT));
@@ -161,7 +161,7 @@ fn a_late_save_that_fails_for_a_book_left_behind_doesnt_hold_a_locked_book_shut(
     let dir = with_private(&vault);
     let store = Store::with_vault(dir.0.clone(), trash_of(&dir.0), vault.clone());
     assert!(matches!(ask(&store, Job::Open { name: "Private".into() }).first(), Some(Reply::Opened { result: Ok(_), .. })));
-    assert!(matches!(ask(&store, Job::Lock { name: "Private".into(), keep_touch_id: false }).first(), Some(Reply::Locked { .. })));
+    assert!(matches!(ask(&store, Job::Lock { name: "Private".into() }).first(), Some(Reply::Locked { .. })));
     // Private's lock screen is up. A save for another book, left a moment ago, arrives now
     // and can't be written (a folder is in the way of its file).
     let home = book_path(&dir.0, "Elsewhere");
@@ -273,6 +273,7 @@ fn a_password_change_that_fails_leaves_the_window_and_touch_id_as_they_were() {
     let t0 = vault.now();
     let id = salt_of(&dir, "Private");
     let mut rt = launch(&dir, Some("Private"), &vault);
+    vault.script_fingerprints(&[true]);
     rt.update(|s, _| s.set_touch_id(true));
     settle(&mut rt);
     assert!(vault.touch_id_on(&id));
@@ -310,6 +311,8 @@ fn a_password_change_that_fails_leaves_the_window_and_touch_id_as_they_were() {
     assert!(rt.state.books.password_form.is_none());
     assert!(opens_with(&dir, "Private", "second").is_ok());
     assert!(!vault.touch_id_on(&id) && vault.recall(&e).is_none());
+    // Touch ID went over to the new key with the change.
+    assert!(vault.touch_id_on(&salt_of(&dir, "Private")) && rt.state.security().map(|s| s.touch_id) == Some(true));
     assert_eq!(books_in(&dir), ["Home.json", "Private.json"]);
 }
 
@@ -320,30 +323,22 @@ fn an_imported_copy_has_a_key_of_its_own_so_locking_it_leaves_the_original_alone
     let vault = Vault::scripted(false);
     let dir = with_private(&vault);
     let outside = TempDir::new("lock-copy");
-    let dest = outside.0.join("Private backup.json");
+    let dest = outside.0.join("Copy.json");
     let mut rt = launch(&dir, Some("Private"), &vault);
     rt.update(|s, tx| s.export_copy(tx));
     frames(&mut rt, 2);
     rt.resolve_file_dialog(Some(dest.clone())).unwrap_or_else(|e| panic!("{e:?}"));
     settle(&mut rt);
-    rt.update(|s, _| {
-        s.open_new_book();
-        s.inspect_import(dest.clone());
-    });
+    rt.update(|s, _| s.inspect_import(dest.clone()));
     settle(&mut rt);
     rt.update(|s, _| {
-        if let Some(f) = &mut s.books.new_book {
+        if let Some(f) = &mut s.books.import {
             f.file_password = PasswordDraft::holding("hunter2");
         }
-        s.read_locked_import();
+        s.submit_import();
     });
     settle(&mut rt);
-    rt.update(|s, _| {
-        if let Some(f) = &mut s.books.new_book {
-            f.name.edit = rune::TextEdit::new("Copy");
-        }
-        s.submit_new_book();
-    });
+    rt.update(|s, _| s.submit_import());
     settle(&mut rt);
     assert_eq!(rt.state.book.as_deref(), Some("Copy"));
     assert!(opens_with(&dir, "Copy", "hunter2").is_ok(), "the same password");
@@ -369,6 +364,7 @@ fn deleting_a_locked_book_takes_its_keychain_items_with_it() {
     let t0 = vault.now();
     let id = salt_of(&dir, "Private");
     let mut rt = launch(&dir, Some("Private"), &vault);
+    vault.script_fingerprints(&[true]);
     rt.update(|s, _| s.set_touch_id(true));
     settle(&mut rt);
     drop(rt);
@@ -414,4 +410,36 @@ fn a_locked_book_reads_locked_in_settings_and_opens_to_its_lock_screen() {
     rt.update(|s, _| s.open_new_book());
     let offered = rt.state.books.new_book.as_ref().map(|f| f.color);
     assert!(offered != Some(private) && offered != Some(crate::model::BookColor::Blue), "{offered:?}");
+}
+
+#[test]
+fn a_keychain_that_keeps_the_window_key_is_said_when_the_book_is_locked() {
+    let vault = Vault::scripted(false);
+    let dir = with_private(&vault);
+    let store = Store::with_vault(dir.0.clone(), trash_of(&dir.0), vault.clone());
+    assert!(matches!(ask(&store, Job::Open { name: "Private".into() }).first(), Some(Reply::Opened { result: Ok(_), .. })));
+    // "Lock now", well within the window, and the Keychain won't delete its key: the book is
+    // locked here, and the app is told that the key is still there.
+    vault.refuse_deletes();
+    let replies = ask(&store, Job::Lock { name: "Private".into() });
+    assert!(matches!(replies.first(), Some(Reply::Locked { .. })), "{replies:?}");
+    assert!(replies.iter().any(|r| matches!(r, Reply::KeyKept { name, .. } if name == "Private")), "{replies:?}");
+    let mut app = crate::app::App::scene(Data::new_file(), crate::app::Route::Overview);
+    for r in replies {
+        app.handle_reply(r);
+    }
+    assert!(app.is_locked());
+    assert!(app.notice.as_deref().is_some_and(|n| n.contains("couldn't remove its key from the Keychain")), "{:?}", app.notice);
+    // "Locked here" is locked: left for another book and come back to, it asks, though its
+    // key is still in the Keychain. Only its password opens it.
+    let replies = ask(&store, Job::Open { name: "Private".into() });
+    assert!(matches!(replies.first(), Some(Reply::Locked { .. })), "{replies:?}");
+    assert!(vault.log().has("it isn't used"));
+    let replies = ask(&store, Job::Unlock { name: "Private".into(), password: super::crypt::Secret::new("hunter2") });
+    assert!(matches!(replies.first(), Some(Reply::Opened { result: Ok(_), .. })), "{replies:?}");
+    // Locked once its time is up: a key that has run out opens nothing, so nothing is said.
+    vault.set_now(vault.now() + 13 * HOUR);
+    let replies = ask(&store, Job::Lock { name: "Private".into() });
+    assert!(matches!(replies.first(), Some(Reply::Locked { .. })), "{replies:?}");
+    assert!(!replies.iter().any(|r| matches!(r, Reply::KeyKept { .. })), "{replies:?}");
 }

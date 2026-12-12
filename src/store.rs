@@ -27,6 +27,7 @@ use crate::books::folder::{self, BookFile, Preview, ReadError};
 use crate::books::trash::Trash;
 use crate::books::vault::{Keys, Security, Vault};
 use crate::model::{BookColor, BookIcon, Data};
+use crate::log::Log;
 
 /// Overrides the data folder (tests, scripted runs, a second profile).
 pub const DATA_DIR_ENV: &str = "MONEY_DATA_DIR";
@@ -60,10 +61,15 @@ pub enum Job {
     Unlock { name: String, password: Secret },
     /// Open an encrypted book with a fingerprint (Touch ID was turned on for it on this Mac).
     UnlockWithTouchId { name: String },
-    /// Forget an encrypted book's key: it asks again. `keep_touch_id`: the set time ran out, so
-    /// a fingerprint still opens it; without it ("Lock now") only the password does.
-    Lock { name: String, keep_touch_id: bool },
-    /// Turn Touch ID on or off for the open book on this Mac.
+    /// Forget an encrypted book's key ("Lock now", or the set time running out): it asks
+    /// again, for its password or, where Touch ID is on for it, a fingerprint.
+    Lock { name: String },
+    /// The time-to-lock was changed to `policy`: the books left in the background whose time
+    /// is up under it lock now. (Under the setting as it was when this was asked, whatever it
+    /// is by the time this runs: a shorter time made longer again a moment later has still
+    /// locked them, and locked stays locked.)
+    Expire { policy: crate::books::vault::LockAfter },
+    /// Turn Touch ID on (asking for a fingerprint first) or off for the open book on this Mac.
     TouchId { name: String, on: bool },
     /// Set, change or (`new` = `None`) remove the open book's password. `current` is checked
     /// against a book that has one. The file is rewritten whole, in its new form.
@@ -72,8 +78,10 @@ pub enum Job {
     Create { name: String, data: Box<Data>, password: Option<Secret> },
     /// Read a file offered for import, changing nothing (`password`: an encrypted file's).
     Inspect { source: PathBuf, password: Option<Secret> },
-    /// Copy the Money file `source` in as the book `name`; an encrypted one keeps its password.
-    Import { name: String, color: BookColor, icon: BookIcon, source: PathBuf, password: Option<Secret> },
+    /// Copy the Money file `source` in as a new book called `name`, or, if a book has taken
+    /// that name meanwhile, the next free numbered one. It keeps the file's own colour and
+    /// icon; an encrypted one keeps its password.
+    Import { name: String, source: PathBuf, password: Option<Secret> },
     Rename { from: String, to: String },
     /// Move the book `name`'s file to the Trash.
     Trash { name: String },
@@ -97,10 +105,17 @@ pub enum Reply {
     Secured { name: String, security: Option<Security> },
     /// Touch ID didn't open the book (no fingerprint given, or it couldn't be asked for).
     TouchIdFailed { name: String, why: String },
+    /// Touch ID was turned on or off for the open book, or why it wasn't turned on (words
+    /// for the screen). Follows the [`Reply::Secured`] that says how things stand.
+    TouchIdSet { name: String, on: bool, result: Result<(), String> },
     /// The book wasn't locked, and stays open: its latest changes couldn't be saved, or its
     /// file isn't there to lock. `writes`: how many saves had been written by then (the app
     /// doesn't ask again on its timer until another has).
     LockRefused { name: String, why: String, writes: u64 },
+    /// The book was locked here, but the Keychain kept the key of its unlock window, which
+    /// hasn't run out: it may still open without its password at the next launch. Follows
+    /// the [`Reply::Locked`].
+    KeyKept { name: String, why: String },
     /// The password given to unlock `name` isn't its password. Nothing was changed.
     WrongPassword { name: String },
     /// A password was set, changed or removed (`Ok(encrypted now)`), or why not: `Err(None)`
@@ -258,6 +273,8 @@ impl Drop for Store {
 mod secure;
 #[path = "store_jobs.rs"]
 mod jobs;
+#[path = "store_words.rs"]
+mod words;
 
 /// How a book is being opened.
 enum How {
@@ -284,9 +301,19 @@ struct Worker {
     unsaved: Option<(PathBuf, String)>,
 }
 
+/// Whether a save has just recovered: the failing state changed, and to "no error".
+fn was_failing_before(changed: bool, shared: &Arc<Mutex<Shared>>) -> bool {
+    changed && shared.lock().unwrap_or_else(PoisonError::into_inner).error.is_none()
+}
+
 impl Worker {
     fn lock(&self) -> std::sync::MutexGuard<'_, Shared> {
         self.shared.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The app's log (carried by the vault).
+    fn log(&self) -> &Log {
+        self.vault.log()
     }
 
     fn wake(&self) {
@@ -321,10 +348,14 @@ impl Worker {
                 }
                 Ok(Msg::Job(job)) => {
                     self.write_pending(&mut pending);
+                    let asked = job.words();
                     let replies = match self.refusal(&job) {
                         Some(reply) => vec![reply],
                         None => self.job(job),
                     };
+                    // Every job and what it came to.
+                    let said: Vec<String> = replies.iter().map(Reply::words).collect();
+                    self.log().line("store", format!("{asked}: {}", if said.is_empty() { "done".to_owned() } else { said.join("; ") }));
                     {
                         let mut s = self.lock();
                         s.in_flight = s.in_flight.saturating_sub(1);
@@ -369,7 +400,7 @@ impl Worker {
             Job::Create { name, .. } | Job::Import { name, .. } => Some(Reply::Created { name: name.clone(), result: Err(stayed) }),
             // Locking drops the book from the app: the edits that couldn't be saved would go
             // with it. It stays open, and locks once it has been saved.
-            Job::Lock { name, .. } if folder::book_path(&self.root, name) == *unsaved => Some(Reply::LockRefused {
+            Job::Lock { name } if folder::book_path(&self.root, name) == *unsaved => Some(Reply::LockRefused {
                 name: name.clone(),
                 why: format!("{why}. \u{201c}{name}\u{201d} wasn't locked, so your changes aren't lost; it can be locked once it has been saved."),
                 writes: self.lock().writes,
@@ -426,10 +457,19 @@ impl Worker {
                     s.writes += 1;
                     s.error = None;
                 }
-                Err(e) => s.error = Some(e),
+                Err(e) => {
+                    // Each failure once, not once per retry of the same one.
+                    if s.error.as_deref() != Some(e.as_str()) {
+                        self.vault.log().line("save", &e);
+                    }
+                    s.error = Some(e);
+                }
             }
             was_failing != s.error.is_some()
         };
+        if was_failing_before(changed, &self.shared) {
+            self.vault.log().line("save", "saving works again");
+        }
         if changed {
             self.wake();
         }

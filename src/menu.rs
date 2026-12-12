@@ -95,7 +95,7 @@ impl Command {
 pub fn dialog_open(s: &App) -> bool {
     {
         let b = &s.books;
-        if s.book.is_none() || b.new_book.is_some() || b.rename.is_some() || b.delete.is_some() || b.busy.is_some() {
+        if s.book.is_none() || b.new_book.is_some() || b.import.is_some() || b.rename.is_some() || b.delete.is_some() || b.busy.is_some() {
             return true;
         }
         if b.locked.is_some() || b.password_form.is_some() || b.touch_id_offer.is_some() {
@@ -123,7 +123,7 @@ pub fn dialog_open(s: &App) -> bool {
             return true;
         }
     }
-    if s.pay.dialog_open() || s.retirement.income_form.is_some() || matches!(s.prices.state, crate::prices::State::Consent { .. }) {
+    if s.pay.dialog_open() || s.retirement.income_form.is_some() || matches!(s.prices.state, crate::prices::State::AskCurrency { .. }) {
         return true;
     }
     false
@@ -187,14 +187,16 @@ pub fn about_version() -> (&'static str, &'static str) {
     (env!("CARGO_PKG_VERSION"), build_number(env!("MONEY_BUILD")))
 }
 
-fn about(_: &mut App, _: &mut Tx) {
+fn about(s: &mut App, _: &mut Tx) {
     let (version, build) = about_version();
     let panel = AboutPanel::new()
         .name("Money")
         .version(version)
         .build(build)
         .credits("Net worth, expenses and projections, kept in a file per book on this Mac.");
-    panel.show().ok();
+    if let Err(e) = panel.show() {
+        s.log.line("app", format!("the About panel couldn't be shown ({e})"));
+    }
 }
 
 /// The native menu items: About, then [`COMMANDS`].

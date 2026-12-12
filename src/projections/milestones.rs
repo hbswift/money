@@ -74,8 +74,10 @@ pub fn build(s: &App, k: &Kit, projections: &[Projection]) -> El {
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
         .child(text("Scenario").font(k.ty.small).color(k.c.text_muted).w(NAME_W))
         .children(columns);
-    let figure = |m: Money, style: TextStyle, muted: bool| {
+    // `owed`: the liabilities' line, where a total below zero is a credit and not a loss.
+    let figure = |m: Money, style: TextStyle, muted: bool, owed: bool| {
         let t = MoneyText::new(m, sym).compact().style(tabular(style));
+        let t = if owed { t.owed() } else { t };
         if muted { t.muted() } else { t }.build(k).grow(1.0).w(0.0)
     };
     let mut body = card(k).key("projections/milestones").min_w(0.0).child(head).child(header);
@@ -88,15 +90,15 @@ pub fn build(s: &App, k: &Kit, projections: &[Projection]) -> El {
             .items_center()
             .child(el().size(8.0, 8.0).radius(4.0).fill(series_color(k, i)))
             .child(text(sc.name.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate().shrink().min_w(0.0));
-        let top = row().w_full().h(30.0).gap(10.0).items_center().child(name).children(at.iter().map(|t| figure(t.net_worth, k.ty.ui_medium, false)));
-        let sub = |label: &str, pick: fn(&Totals) -> Money| {
+        let top = row().w_full().h(30.0).gap(10.0).items_center().child(name).children(at.iter().map(|t| figure(t.net_worth, k.ty.ui_medium, false, false)));
+        let sub = |label: &str, pick: fn(&Totals) -> Money, owed: bool| {
             row()
                 .w_full()
                 .h(22.0)
                 .gap(10.0)
                 .items_center()
                 .child(text(label.to_owned()).font(k.ty.small).color(k.c.text_muted).w(NAME_W).pl(16.0))
-                .children(at.iter().map(|t| figure(pick(t), k.ty.small, true)))
+                .children(at.iter().map(|t| figure(pick(t), k.ty.small, true, owed)))
         };
         let mut block = col()
             .key(format!("projections/milestone-scenario-{}", sc.id))
@@ -104,8 +106,8 @@ pub fn build(s: &App, k: &Kit, projections: &[Projection]) -> El {
             .px(PAD)
             .py(6.0)
             .child(top)
-            .child(sub("Assets", |t| t.assets))
-            .child(sub("Liabilities", |t| t.liabilities));
+            .child(sub("Assets", |t| t.assets, false))
+            .child(sub("Liabilities", |t| t.liabilities, true));
         if i + 1 < n {
             block = block.border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak);
         }

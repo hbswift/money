@@ -64,20 +64,59 @@ fn a_fingerprint_releases_the_key_only_when_given_and_only_once_accepted() {
     let (lock, e) = book("pw");
     let id = lock.salt_id();
     assert!(!v.touch_id_on(&id));
-    assert_eq!(v.fingerprint(&e, "Home"), Ok(None), "nothing kept until the offer is accepted");
-    v.enable_touch_id(&lock).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(v.fingerprint(&e, "Home"), Ok(None), "nothing kept until it is turned on");
+    // Turning it on asks for a fingerprint first: without one nothing is kept, and why is said.
+    let why = v.enable_touch_id(&lock, "Home").err().unwrap_or_else(|| panic!("no fingerprint was given"));
+    assert!(why.contains("no fingerprint was given") && !v.touch_id_on(&id), "{why}");
+    v.script_fingerprints(&[true]);
+    v.enable_touch_id(&lock, "Home").unwrap_or_else(|e| panic!("{e}"));
     assert!(v.touch_id_on(&id) && v.remember(&lock).touch_id);
     v.script_fingerprints(&[false, true]);
     assert_eq!(v.fingerprint(&e, "Home"), Ok(None), "no fingerprint, no key");
     assert!(v.fingerprint(&e, "Home").ok().flatten().is_some_and(|k| k == lock));
     // The Touch ID item outlives the window; forgetting the window leaves it.
-    v.forget_window(&id);
+    assert_eq!(v.forget_window(&id), Ok(()));
     assert!(v.touch_id_on(&id));
     v.forget(&id);
     assert!(!v.touch_id_on(&id) && v.recall(&e).is_none());
-    // A Mac without a sensor can't turn it on.
+    // A Mac without a sensor can't turn it on, and says what to do.
     let plain = Vault::scripted(false);
-    assert!(plain.enable_touch_id(&lock).is_err() && !plain.remember(&lock).can_touch_id);
+    let why = plain.enable_touch_id(&lock, "Home").err().unwrap_or_else(|| panic!("no sensor"));
+    assert!(why.contains("can't be used on this Mac") && !plain.remember(&lock).can_touch_id, "{why}");
+    // A changed password's new key takes Touch ID over without a fingerprint.
+    let (next, _) = book("pw 2");
+    v.carry_touch_id(&next);
+    assert!(v.touch_id_on(&next.salt_id()));
+}
+
+#[test]
+fn every_keychain_and_touch_id_call_is_logged_without_a_secret() {
+    let v = Vault::scripted(true);
+    let (lock, e) = book("the password");
+    v.remember(&lock);
+    v.script_fingerprints(&[true, false]);
+    v.enable_touch_id(&lock, "Home").unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(v.fingerprint(&e, "Home"), Ok(None));
+    v.forget(&lock.salt_id());
+    let log = v.log();
+    for said in [
+        "[keychain] wrote the unlock-window item",
+        "[touch-id] asked to turn on Touch ID for the Money book \u{201c}Home\u{201d}: a fingerprint was given",
+        "[keychain] wrote the Touch ID item",
+        "[touch-id] turned on for \u{201c}Home\u{201d}",
+        "[touch-id] asked to unlock the Money book \u{201c}Home\u{201d}: not given",
+        "[keychain] deleted the unlock-window item",
+        "[keychain] deleted the Touch ID item",
+    ] {
+        assert!(log.has(said), "{said}\n{:#?}", log.recent());
+    }
+    // A Mac without a sensor says so in the log.
+    let plain = Vault::scripted(false);
+    assert!(!plain.can_touch_id() && plain.log().has("[touch-id] not available"));
+    // Nothing of the key, the salt that names the items, or the password is written down.
+    let all = log.recent_text();
+    let key = B64.encode(lock.key_bytes());
+    assert!(!all.contains(&key) && !all.contains(&lock.salt_id()) && !all.contains("the password"), "{all}");
 }
 
 #[test]
@@ -85,7 +124,8 @@ fn a_keychain_carried_to_another_mac_unlocks_nothing_there() {
     let v = Vault::scripted(true);
     let (lock, e) = book("pw");
     v.remember(&lock);
-    v.enable_touch_id(&lock).unwrap_or_else(|e| panic!("{e}"));
+    v.script_fingerprints(&[true]);
+    v.enable_touch_id(&lock, "Home").unwrap_or_else(|e| panic!("{e}"));
     let other = v.on_another_mac();
     other.script_fingerprints(&[true]);
     assert!(other.recall(&e).is_none(), "the window's key is this Mac's only");
@@ -110,4 +150,49 @@ fn another_books_items_dont_open_this_one_and_what_is_stored_is_not_the_password
     assert!(!text.contains("the same password") && text.contains("test-device"));
     assert_eq!(LockAfter::ALL.len(), 7);
     assert!(LockAfter::ALL.iter().all(|x| LockAfter::from_id(x.id()) == Some(*x)));
+}
+
+#[test]
+fn a_keychain_that_wont_delete_says_so_and_an_unknown_mac_deletes_nothing() {
+    let v = Vault::scripted(true);
+    let (lock, e) = book("pw");
+    let id = lock.salt_id();
+    v.remember(&lock);
+    v.script_fingerprints(&[true]);
+    v.enable_touch_id(&lock, "Home").unwrap_or_else(|e| panic!("{e}"));
+    // This Mac's id couldn't be read this time: the items are of no use now, and are kept,
+    // since they may well be this Mac's (the Touch ID offer is never made again).
+    let unknown = Vault { device: None, ..v.clone() };
+    assert!(unknown.recall(&e).is_none() && !unknown.touch_id_on(&id));
+    assert!(v.recall(&e).is_some() && v.touch_id_on(&id), "nothing was deleted");
+    // The Keychain refuses to delete: turning Touch ID off and forgetting the window fail
+    // out loud, and both items are still there.
+    v.refuse_deletes();
+    assert!(v.disable_touch_id(&id).is_err() && v.touch_id_on(&id));
+    // The window's key is still in the Keychain, and isn't used again this session until
+    // the book is unlocked properly.
+    assert!(v.forget_window(&id).is_err() && v.recall(&e).is_none());
+    assert!(v.log().has("it isn't used"));
+    v.remember(&lock);
+    assert!(v.recall(&e).is_some());
+    assert!(v.log().has("deleting the Touch ID item"));
+}
+
+#[test]
+fn a_window_that_ran_out_and_couldnt_be_deleted_isnt_brought_back_by_a_longer_setting() {
+    let v = Vault::scripted(false);
+    let (lock, e) = book("pw");
+    v.remember(&lock); // twelve hours
+    // Two hours on, the time is shortened to one hour: the window has run out. The Keychain
+    // won't delete its item.
+    v.set_now(T0 + 2 * HOUR);
+    v.set_policy(LockAfter::Hour1);
+    v.refuse_deletes();
+    assert!(v.recall(&e).is_none());
+    // Twelve hours again: the item is still there and would be within its window, but the
+    // book was locked, and locked stays locked until it is unlocked properly.
+    v.set_policy(LockAfter::Hours12);
+    assert!(v.recall(&e).is_none());
+    v.remember(&lock);
+    assert!(v.recall(&e).is_some());
 }

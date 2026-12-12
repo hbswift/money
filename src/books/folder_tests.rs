@@ -86,24 +86,54 @@ fn create_and_rename_refuse_names_in_use() {
 fn import_reads_first_and_copies_without_touching_the_original() {
     let dir = TempDir::new("import");
     let source = dir.0.join("Parents-backup.json");
-    write(&source, &demo::data()).unwrap_or_else(|e| panic!("{e}"));
+    let mut theirs = demo::data();
+    theirs.settings.color = BookColor::Teal;
+    theirs.settings.icon = BookIcon::Sprout;
+    write(&source, &theirs).unwrap_or_else(|e| panic!("{e}"));
     let before = std::fs::read(&source).unwrap_or_default();
     let p = inspect(&source).unwrap_or_else(|e| panic!("{e:?}"));
-    assert_eq!(p.suggested, "Parents");
     assert_eq!(p.summary.accounts, demo::data().accounts.len());
+    assert_eq!((p.summary.color, p.summary.icon), (BookColor::Teal, BookIcon::Sprout), "the preview has the file's own colour and icon");
     assert!(names(&dir.0).is_empty(), "inspecting creates nothing");
-    import(&dir.0, "Parents", BookColor::Teal, BookIcon::Sprout, &source).unwrap_or_else(|e| panic!("{e}"));
-    let book = read(&book_path(&dir.0, "Parents")).unwrap_or_else(|e| panic!("{e:?}"));
-    assert_eq!((book.settings.color, book.settings.icon), (BookColor::Teal, BookIcon::Sprout), "the colour and icon chosen for it");
+    // The book is named for the file, as it is.
+    assert_eq!(import_name(&source, &[]), "Parents-backup");
+    import(&dir.0, "Parents-backup", &source).unwrap_or_else(|e| panic!("{e}"));
+    let book = read(&book_path(&dir.0, "Parents-backup")).unwrap_or_else(|e| panic!("{e:?}"));
+    assert_eq!((book.settings.color, book.settings.icon), (BookColor::Teal, BookIcon::Sprout), "the colour and icon from inside the file");
     assert_eq!(book.accounts, demo::data().accounts);
     assert_eq!(std::fs::read(&source).unwrap_or_default(), before, "the original is left as it was");
 
     let bad = dir.0.join("budget-2025.json");
     std::fs::write(&bad, br#"{"rows": []}"#).ok();
     assert_eq!(inspect(&bad).err(), Some(ReadError::NotMoney));
-    assert!(import(&dir.0, "Budget", BookColor::Blue, Default::default(), &bad).is_err());
+    assert!(import(&dir.0, "Budget", &bad).is_err());
     assert!(inspect(&dir.0).is_err(), "a folder isn't a file");
-    assert_eq!(names(&dir.0), ["Parents"], "nothing created from a bad file");
+    assert_eq!(names(&dir.0), ["Parents-backup"], "nothing created from a bad file");
+}
+
+#[test]
+fn an_import_never_takes_an_existing_books_name() {
+    let dir = TempDir::new("import-numbered");
+    let source = dir.0.join("Home.json");
+    let mut theirs = demo::data();
+    theirs.settings.color = BookColor::Rose;
+    write(&source, &theirs).unwrap_or_else(|e| panic!("{e}"));
+    let mine = Data::new_file();
+    create(&dir.0, "home", &mine).unwrap_or_else(|e| panic!("{e}"));
+    // What the preview shows: numbered on, ignoring case.
+    assert_eq!(import_name(&source, &names(&dir.0)), "Home 2");
+    // And if a book takes that name in the moment before the import (or the name asked
+    // for is simply taken), the store counts on rather than failing or writing over it.
+    let (name, path, ..) = import_with(&dir.0, "home", &source, None).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!((name.as_str(), path), ("home 2", book_path(&dir.0, "home 2")));
+    let (name, ..) = import_with(&dir.0, "home 2", &source, None).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(name, "home 3");
+    assert_eq!(names(&dir.0), ["home", "home 2", "home 3"]);
+    assert_eq!(read(&book_path(&dir.0, "home")).ok(), Some(mine), "the book that was there is untouched");
+    // A file whose name can't be a book's gets the nearest one that can.
+    assert_eq!(import_name(std::path::Path::new("/tmp/.a:b.json"), &[]), "a b");
+    assert_eq!(import_name(std::path::Path::new("/tmp/.json"), &[]), "json");
+    assert_eq!(import_name(std::path::Path::new("/"), &["Imported book".into()]), "Imported book 2");
 }
 
 #[test]
@@ -158,19 +188,62 @@ fn a_write_that_fails_leaves_no_temp_file_behind() {
 
 #[test]
 fn an_imported_book_doesnt_carry_the_sources_price_consent() {
-    // The file may be someone else's export: what they agreed to send isn't agreed to here.
+    // The file may be someone else's export: what they allowed to be sent isn't allowed here.
     let dir = TempDir::new("import-consent");
     let source = dir.0.join("Theirs.json");
     let mut theirs = demo::data();
     theirs.allow_prices_in("CAD");
     write(&source, &theirs).unwrap_or_else(|e| panic!("{e}"));
     let before = std::fs::read(&source).unwrap_or_default();
-    let (_, imported) = import(&dir.0, "Theirs", BookColor::Teal, Default::default(), &source).unwrap_or_else(|e| panic!("{e}"));
+    let (_, imported) = import(&dir.0, "Theirs", &source).unwrap_or_else(|e| panic!("{e}"));
     let book = read(&book_path(&dir.0, "Theirs")).unwrap_or_else(|e| panic!("{e:?}"));
     for d in [&imported, &book] {
         assert!(!d.settings.price_consent && d.settings.price_services.is_empty());
-        assert_eq!(d.services_to_ask(), d.price_services(), "every service is asked about first");
+        assert!(!d.prices_on(), "Refresh prices starts switched off");
         assert_eq!(d.settings.currency_code, "CAD", "its currency is still its currency");
     }
     assert_eq!(std::fs::read(&source).unwrap_or_default(), before, "the source keeps what it said");
+}
+
+#[test]
+fn what_is_said_of_a_damaged_book_never_quotes_what_it_holds() {
+    // serde's own message quotes the value it didn't expect; these words reach notices and
+    // the log, which must never carry an amount, a name, a payee or a note.
+    let book = br#"{"version": 1, "accounts": [], "bills": [{"id": 1, "date": "2026-01-02", "category": 1, "amount": "4321.99", "payee": "Dr Smith-Private"}]}"#;
+    let Err(e) = parse(book) else { panic!("an amount that is text isn't a book") };
+    let said = format!("{e}: {}", e.detail());
+    assert!(said.contains("unexpected contents") && said.contains("wrong kind"), "{said}");
+    assert!(!said.contains("4321") && !said.contains("Smith"), "{said}");
+    // A deserializer of Money's own words its error with the value (a date that isn't one),
+    // and the value may hold the very phrase serde ends its own messages with.
+    let book = br#"{"version": 1, "bills": [{"id": 1, "date": "invoice, expected $4321.99 from Dr Smith", "category": 1, "amount": 100}]}"#;
+    let said = parse(book).err().map(|e| e.detail()).unwrap_or_default();
+    assert!(said.contains("unexpected contents") && !said.contains("4321") && !said.contains("Smith") && !said.contains("invoice"), "{said}");
+    // The same for an encrypted file's readable part.
+    let envelope = br#"{"money_encrypted": 1, "kdf": {"name": "argon2id", "version": 19, "m_kib": "Dr Smith 4321.99", "t": 3, "p": 1, "salt": ""}, "cipher": "aes-256-gcm", "color": "blue", "nonce": "", "data": "", "check": ""}"#;
+    let said = match open_envelope(envelope, Access::None) {
+        Err(e) => e.detail(),
+        Ok(_) => panic!("a damaged envelope isn't a book"),
+    };
+    assert!(said.contains("damaged") && !said.contains("4321") && !said.contains("Smith"), "{said}");
+    // A number where a name belongs, and JSON cut short inside a payee.
+    for bytes in [&br#"{"version": 1, "accounts": [{"id": 1, "name": 5550199}]}"#[..], &br#"{"version": 1, "bills": [{"payee": "Dr Smith-Priv"#[..]] {
+        let said = parse(bytes).err().map(|e| e.detail()).unwrap_or_default();
+        assert!(!said.is_empty() && !said.contains("5550199") && !said.contains("Smith"), "{said}");
+    }
+    // Where in the file is still said, for JSON that doesn't parse.
+    assert!(parse(b"{ nope").err().is_some_and(|e| e.detail().contains("line 1")));
+}
+
+#[test]
+fn a_file_that_stopped_being_encrypted_after_its_preview_isnt_imported() {
+    // Its preview said "encrypted, and keeps its password" (a password was typed for it). A
+    // readable file at that path now is another file: it isn't made a book without one.
+    let dir = TempDir::new("import-swapped");
+    let source = dir.0.join("Export.json");
+    write(&source, &demo::data()).unwrap_or_else(|e| panic!("{e}"));
+    let why = import_with(&dir.0, "Export", &source, Some("hunter2")).err().unwrap_or_else(|| panic!("refused"));
+    assert!(why.contains("has changed since it was read"), "{why}");
+    assert!(names(&dir.0).is_empty(), "no book was made");
+    assert!(import_with(&dir.0, "Export", &source, None).is_ok(), "chosen again, as the plain file it is");
 }

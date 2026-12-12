@@ -48,13 +48,39 @@ fn free_names_count_up() {
 }
 
 #[test]
-fn names_are_suggested_from_files() {
-    assert_eq!(suggest_name("Parents-backup"), "Parents");
-    assert_eq!(suggest_name("budget_2025"), "budget");
-    assert_eq!(suggest_name("money"), "Imported");
-    assert_eq!(suggest_name("Nora copy"), "Nora");
-    assert_eq!(suggest_name("a:b/c"), "abc");
-    assert_eq!(suggest_name(&"y".repeat(60)).chars().count(), MAX_NAME);
+fn an_imported_book_is_named_for_its_file() {
+    // The file's own name, as it is, when that can be a book's name.
+    for same in ["Home", "Parents-backup", "budget_2025", "Nora copy", "money", "Ünïcode 💰", "Home 2"] {
+        assert_eq!(name_from_file(same), same);
+    }
+    assert_eq!(name_from_file("  Home  "), "Home");
+    // One that can't be is brought as near as it can.
+    assert_eq!(name_from_file("a:b/c\\d"), "a b c d");
+    assert_eq!(name_from_file(".hidden"), "hidden");
+    assert_eq!(name_from_file("..  .x"), "x");
+    assert_eq!(name_from_file("tab\there"), "tabhere");
+    let long = name_from_file(&"y".repeat(60));
+    assert_eq!(long.chars().count(), MAX_NAME);
+    assert!(check_name(&long, &[], None).is_ok());
+    for nothing in ["", "   ", ".", "/", ":::"] {
+        assert_eq!(name_from_file(nothing), "Imported book", "{nothing:?}");
+    }
+}
+
+#[test]
+fn a_taken_name_is_numbered_on() {
+    assert_eq!(numbered_name("Home", &taken(&[])), "Home");
+    assert_eq!(numbered_name("Home", &taken(&["home"])), "Home 2");
+    assert_eq!(numbered_name("Home", &taken(&["Home", "Home 2"])), "Home 3");
+    // A name that already ends in a number counts on from it.
+    assert_eq!(numbered_name("Home 2", &taken(&["Home", "home 2"])), "Home 3");
+    assert_eq!(numbered_name("Home 2", &taken(&["Home 2", "Home 3"])), "Home 4");
+    assert_eq!(numbered_name("Home 2", &taken(&["Home"])), "Home 2", "free as it is");
+    // A year isn't a count.
+    assert_eq!(numbered_name("Budget 2025", &taken(&["Budget 2025"])), "Budget 2025 2");
+    let long = "z".repeat(MAX_NAME);
+    let next = numbered_name(&long, &taken(&[&long]));
+    assert!(next.ends_with(" 2") && next.chars().count() == MAX_NAME);
 }
 
 #[test]

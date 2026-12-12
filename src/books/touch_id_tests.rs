@@ -1,0 +1,247 @@
+//! Touch ID, headless, with a scripted fingerprint sensor: the offer made once per book per
+//! Mac and never again, turning it on and off (the offer and Settings' switch), a fingerprint
+//! opening the book after the time is up and after "Lock now", and what is said when it
+//! can't be turned on.
+
+use rune::{Key, Runtime};
+
+use super::lock::PasswordStep;
+use super::lock_tests::{HOUR, launch, opens_with, with_private};
+use super::vault::Vault;
+use crate::app::App;
+use crate::testutil::{TempDir, node, press, settle, shows_text, type_text};
+use crate::ui::PasswordDraft;
+
+/// Types the password on the lock screen and waits for the book.
+fn unlock(rt: &mut Runtime<App>, password: &'static str) {
+    rt.update(move |s, _| {
+        if let Some(l) = &mut s.books.locked {
+            l.password = PasswordDraft::holding(password);
+        }
+        s.submit_unlock();
+    });
+    settle(rt);
+}
+
+/// "Quits" and opens the app again at `now`, carrying this Mac's preferences over (which
+/// books the Touch ID offer has been made for), as the real app's do.
+fn relaunch(rt: Runtime<App>, dir: &TempDir, vault: &Vault, now: u64) -> Runtime<App> {
+    let asked = rt.state.books.touch_id_asked.clone();
+    drop(rt);
+    vault.set_now(now);
+    let mut rt = launch(dir, Some("Private"), vault);
+    rt.update(move |s, _| s.books.touch_id_asked = asked);
+    rt
+}
+
+#[test]
+fn touch_id_is_offered_once_and_then_a_fingerprint_opens_the_book() {
+    let vault = Vault::scripted(true);
+    let dir = with_private(&vault); // (the offer made at creation was declined in another "session")
+    let t0 = vault.now();
+    vault.set_now(t0 + 13 * HOUR);
+    let mut rt = launch(&dir, Some("Private"), &vault);
+    assert!(rt.state.is_locked());
+    assert!(node(&rt.accessibility_json(), "books/lock/touch-id").is_none(), "not until it's turned on");
+    type_text(&mut rt, "hunter2");
+    press(&mut rt, Key::Enter);
+    settle(&mut rt);
+    // Straight after the password: the offer, once per book per Mac. It counts as made the
+    // moment it is shown, whatever is answered.
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "Use Touch ID to unlock “Private” on this Mac?"));
+    assert_eq!(rt.state.books.touch_id_asked.len(), 1);
+    // "Use Touch ID" asks for a fingerprint, and with it given Touch ID is on.
+    vault.script_fingerprints(&[true]);
+    rt.click("books/touch-id-offer/confirm");
+    settle(&mut rt);
+    assert_eq!(rt.state.security().map(|s| s.touch_id), Some(true));
+    assert!(rt.state.books.touch_id_offer.is_none() && rt.state.books.touch_id_asked.len() == 1 && rt.state.notice.is_none());
+    assert!(!rt.state.books_busy());
+    // The time is up again: a fingerprint is asked for instead of the password.
+    let mut rt = relaunch(rt, &dir, &vault, t0 + 30 * HOUR);
+    assert!(rt.state.is_locked());
+    assert!(node(&rt.accessibility_json(), "books/lock/touch-id").is_some());
+    vault.script_fingerprints(&[false, true]);
+    rt.click("books/lock/touch-id");
+    settle(&mut rt);
+    assert!(rt.state.is_locked(), "no fingerprint, no book");
+    assert!(shows_text(&rt.accessibility_json(), "No fingerprint was given. Use the password instead."));
+    rt.click("books/lock/touch-id");
+    settle(&mut rt);
+    assert!(!rt.state.is_locked());
+    assert_eq!(rt.state.data.accounts.len(), 1);
+    assert!(rt.state.books.touch_id_offer.is_none(), "not offered twice");
+    // Turning it on sticks: after Lock now a fingerprint still opens the book, and the
+    // password does too, with no offer.
+    rt.update(|s, _| s.lock_now());
+    settle(&mut rt);
+    assert!(rt.state.is_locked());
+    assert!(node(&rt.accessibility_json(), "books/lock/touch-id").is_some(), "Lock now leaves Touch ID on");
+    vault.script_fingerprints(&[true]);
+    rt.click("books/lock/touch-id");
+    settle(&mut rt);
+    assert!(!rt.state.is_locked() && rt.state.security().map(|s| s.touch_id) == Some(true));
+    rt.update(|s, _| s.lock_now());
+    settle(&mut rt);
+    unlock(&mut rt, "hunter2");
+    assert!(!rt.state.is_locked() && rt.state.books.touch_id_offer.is_none());
+    assert_eq!(rt.state.security().map(|s| s.touch_id), Some(true), "still on after the password opened it");
+}
+
+#[test]
+fn the_touch_id_offer_never_comes_back_whatever_was_answered() {
+    let vault = Vault::scripted(true);
+    let dir = with_private(&vault);
+    let t0 = vault.now();
+    vault.set_now(t0 + 13 * HOUR);
+    let mut rt = launch(&dir, Some("Private"), &vault);
+    unlock(&mut rt, "hunter2");
+    assert!(rt.state.books.touch_id_offer.is_some());
+    // "Not now".
+    rt.click("books/touch-id-offer/cancel");
+    settle(&mut rt);
+    assert!(rt.state.books.touch_id_offer.is_none());
+    assert_eq!(rt.state.security().map(|s| s.touch_id), Some(false), "declined");
+    // Not after Lock now and the password…
+    rt.update(|s, _| s.lock_now());
+    settle(&mut rt);
+    assert!(rt.state.is_locked() && node(&rt.accessibility_json(), "books/lock/touch-id").is_none());
+    unlock(&mut rt, "hunter2");
+    assert!(!rt.state.is_locked() && rt.state.books.touch_id_offer.is_none(), "Lock now doesn't bring the offer back");
+    // …not after quitting, when the time is up…
+    let mut rt = relaunch(rt, &dir, &vault, t0 + 60 * HOUR);
+    unlock(&mut rt, "hunter2");
+    assert!(!rt.state.is_locked() && rt.state.books.touch_id_offer.is_none());
+    // …and not after the password is changed (the same book under a new key).
+    rt.update(|s, _| {
+        s.open_password_form(PasswordStep::Change);
+        if let Some(f) = &mut s.books.password_form {
+            f.current = PasswordDraft::holding("hunter2");
+            f.new = PasswordDraft::holding("second");
+            f.again = PasswordDraft::holding("second");
+        }
+        s.submit_password_form();
+    });
+    settle(&mut rt);
+    assert!(rt.state.books.password_form.is_none() && opens_with(&dir, "Private", "second").is_ok());
+    assert!(rt.state.books.touch_id_offer.is_none() && rt.state.books.touch_id_asked.len() == 2, "settled for the new key too");
+    // Settings has the switch: on asks for a fingerprint, and says why when it stays off.
+    rt.update(|s, _| s.navigate(crate::app::Route::Settings));
+    settle(&mut rt);
+    let tree = rt.accessibility_json();
+    let switch = node(&tree, "settings/touch-id").unwrap_or_else(|| panic!("the Touch ID switch"));
+    assert!(!crate::testutil::has_state(switch, "checked"), "{switch}");
+    rt.click("settings/touch-id");
+    settle(&mut rt);
+    assert_eq!(rt.state.security().map(|s| s.touch_id), Some(false), "no fingerprint was given");
+    let notice = rt.state.notice.clone().unwrap_or_default();
+    assert!(notice.contains("Touch ID wasn't turned on for “Private”: no fingerprint was given"), "{notice}");
+    assert!(shows_text(&rt.accessibility_json(), "Touch ID wasn't turned on"), "said on screen");
+    rt.update(|s, tx| s.dismiss_notice(tx));
+    vault.script_fingerprints(&[true]);
+    rt.click("settings/touch-id");
+    settle(&mut rt);
+    assert_eq!(rt.state.security().map(|s| s.touch_id), Some(true));
+    assert!(rt.state.notice.is_none() && !rt.state.books_busy());
+    // A changed password keeps Touch ID on, under the new key.
+    rt.update(|s, _| {
+        s.open_password_form(PasswordStep::Change);
+        if let Some(f) = &mut s.books.password_form {
+            f.current = PasswordDraft::holding("second");
+            f.new = PasswordDraft::holding("third");
+            f.again = PasswordDraft::holding("third");
+        }
+        s.submit_password_form();
+    });
+    settle(&mut rt);
+    assert!(opens_with(&dir, "Private", "third").is_ok());
+    assert_eq!(rt.state.security().map(|s| s.touch_id), Some(true), "Touch ID stays on through a change of password");
+    // Off in Settings: the key for it is gone, and Lock now shows no fingerprint button.
+    rt.click("settings/touch-id");
+    settle(&mut rt);
+    assert_eq!(rt.state.security().map(|s| s.touch_id), Some(false));
+    rt.update(|s, _| s.lock_now());
+    settle(&mut rt);
+    assert!(rt.state.is_locked() && node(&rt.accessibility_json(), "books/lock/touch-id").is_none());
+}
+
+#[test]
+fn an_offer_accepted_that_cant_be_carried_out_says_why_once_and_isnt_repeated() {
+    let vault = Vault::scripted(true);
+    let dir = with_private(&vault);
+    let t0 = vault.now();
+    vault.set_now(t0 + 13 * HOUR);
+    let mut rt = launch(&dir, Some("Private"), &vault);
+    unlock(&mut rt, "hunter2");
+    assert!(rt.state.books.touch_id_offer.is_some());
+    // "Use Touch ID", and then no fingerprint (the sheet was cancelled).
+    rt.click("books/touch-id-offer/confirm");
+    settle(&mut rt);
+    assert_eq!(rt.state.security().map(|s| s.touch_id), Some(false));
+    let notice = rt.state.notice.clone().unwrap_or_default();
+    assert!(notice.starts_with("Touch ID wasn't turned on for “Private”:") && notice.contains("Settings"), "{notice}");
+    rt.update(|s, tx| s.dismiss_notice(tx));
+    rt.update(|s, _| s.lock_now());
+    settle(&mut rt);
+    unlock(&mut rt, "hunter2");
+    assert!(rt.state.books.touch_id_offer.is_none() && rt.state.notice.is_none(), "neither the offer nor the complaint again");
+    // The log says what happened.
+    let log = rt.state.log.recent_text();
+    assert!(log.contains("turn Touch ID on for “Private”") && log.contains("Touch ID on for “Private”: failed: no fingerprint was given"), "{log}");
+    // A Mac without Touch ID is never offered it, and Settings says so.
+    let plain = Vault::scripted(false);
+    let dir = with_private(&plain);
+    plain.set_now(plain.now() + 13 * HOUR);
+    let mut rt = launch(&dir, Some("Private"), &plain);
+    unlock(&mut rt, "hunter2");
+    assert!(rt.state.books.touch_id_offer.is_none() && rt.state.books.touch_id_asked.is_empty());
+    rt.update(|s, _| s.navigate(crate::app::Route::Settings));
+    settle(&mut rt);
+    let tree = rt.accessibility_json();
+    assert!(node(&tree, "settings/touch-id").is_none() && shows_text(&tree, "Touch ID isn't available on this Mac."));
+}
+
+#[test]
+fn turning_touch_id_on_or_off_by_the_switch_settles_the_offer() {
+    use super::vault::Security;
+    let lock = |touch_id: bool, can_touch_id: bool| Some(Security { id: "salt".into(), unlocked_at: 0, window: 0, touch_id, can_touch_id });
+    // Unlocked while no fingerprint could be asked for (the lid shut): no offer was shown
+    // and nothing recorded. Touch ID is turned on later by the switch, then off again: the
+    // offer must not come up in answer to that.
+    let mut app = App::scene(crate::model::demo::data(), crate::app::Route::Settings);
+    let name = app.book_name().to_owned();
+    app.book_secured(&name, lock(false, false));
+    assert!(app.books.touch_id_offer.is_none() && app.books.touch_id_asked.is_empty());
+    app.set_touch_id(true);
+    assert_eq!(app.books.touch_id_asked, ["salt"], "using the switch answers the question");
+    app.book_secured(&name, lock(true, true));
+    app.set_touch_id(false);
+    app.book_secured(&name, lock(false, true));
+    assert!(app.books.touch_id_offer.is_none());
+    // A book that already has Touch ID on (turned on by an earlier build that kept no
+    // record) has had the question answered too.
+    let mut app = App::scene(crate::model::demo::data(), crate::app::Route::Settings);
+    app.book_secured(&name, lock(true, true));
+    app.book_secured(&name, lock(false, true));
+    assert!(app.books.touch_id_offer.is_none() && app.books.touch_id_asked == ["salt"]);
+}
+
+#[test]
+fn the_switch_stays_while_touch_id_is_on_though_no_fingerprint_can_be_asked_for() {
+    // Turning it off needs no fingerprint, and the switch is the only way to.
+    let mut app = App::scene(crate::model::demo::data(), crate::app::Route::Settings);
+    let name = app.book_name().to_owned();
+    app.book_secured(&name, Some(super::vault::Security { id: "salt".into(), unlocked_at: 0, window: 0, touch_id: true, can_touch_id: false }));
+    let mut rt = crate::testutil::runtime(app);
+    rt.frame(0.0);
+    let tree = rt.accessibility_json();
+    assert!(node(&tree, "settings/touch-id").is_some() && node(&tree, "settings/touch-id-unavailable").is_none());
+    rt.update(|s, _| {
+        let name = s.book_name().to_owned();
+        s.book_secured(&name, Some(super::vault::Security { id: "salt".into(), unlocked_at: 0, window: 0, touch_id: false, can_touch_id: false }));
+    });
+    crate::testutil::frames(&mut rt, 2);
+    let tree = rt.accessibility_json();
+    assert!(node(&tree, "settings/touch-id").is_none() && node(&tree, "settings/touch-id-unavailable").is_some());
+}

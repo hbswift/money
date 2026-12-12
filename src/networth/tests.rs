@@ -173,12 +173,74 @@ fn liabilities_and_blank_balances() {
     assert!(app.data.snapshots.is_empty(), "no balance typed, no snapshot");
     assert!(app.data.accounts[0].is_liability());
 
+    // What isn't an amount is still refused, under the field.
     app.open_add_account();
     if let Some(a) = &mut app.networth.add {
         a.name.edit = rune::TextEdit::new("Card");
-        a.balance.edit = rune::TextEdit::new("-5");
+        a.balance.edit = rune::TextEdit::new("12,34.567");
     }
-    assert!(app.submit_add_account().is_none(), "negative balances are refused");
+    assert!(app.submit_add_account().is_none());
+    assert!(app.networth.add.as_ref().is_some_and(|a| a.balance.error.is_some()));
+}
+
+#[test]
+fn an_account_can_start_below_zero_and_a_debt_in_credit_reads_as_a_credit() {
+    // A credit card paid over (the bank owes you) and a current account that starts
+    // overdrawn: Add account takes the balance, as Update balances always has.
+    let mut rt = runtime(App::scene(demo::data(), Route::NetWorth));
+    rt.frame(0.0);
+    let before = rt.state.data.current_totals();
+    rt.click("networth/add-account");
+    frames(&mut rt, 2);
+    type_text(&mut rt, "Store card");
+    rt.update(|s, tx| {
+        if let Some(a) = &mut s.networth.add {
+            a.category = AccountCategory::CreditCard;
+        }
+        tx.focus("networth/add/balance", false);
+    });
+    frames(&mut rt, 2);
+    assert!(shows_text(&rt.accessibility_json(), "a card paid over is a negative one"), "the field says a negative amount is welcome");
+    type_text(&mut rt, "-45.10");
+    press(&mut rt, Key::Enter);
+    frames(&mut rt, 3);
+    assert!(rt.state.networth.add.is_none(), "saved and closed, not refused");
+    let card = rt.state.data.accounts.iter().find(|a| a.name == "Store card").map(|a| a.id).unwrap_or_else(|| panic!("the card was added"));
+    assert_eq!(rt.state.data.latest_balance(card), Some(Money::from_cents(-4_510)));
+    // Net worth = assets − liabilities: the credit takes from what is owed, so net worth is
+    // up by it.
+    let now = rt.state.data.current_totals();
+    assert_eq!(now.liabilities, before.liabilities - Money::from_cents(4_510));
+    assert_eq!((now.assets, now.net_worth), (before.assets, before.net_worth + Money::from_cents(4_510)));
+    // It reads as a credit in the page's ordinary words, never as a minus (a loss).
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "$45.10 credit"), "the card's balance, in the table");
+    let row = node(&tree, &format!("networth/account-{card}")).unwrap_or_else(|| panic!("the card's row")).clone();
+    assert_eq!(row["name"].as_str(), Some("Store card, $45.10 credit"));
+    // Its balance is never written with a minus. (Its change is: what is owed fell by $45.10,
+    // which is the one signed figure in the row, and a good one.)
+    let minus = crate::testutil::find(&row, &|n| n["name"].as_str().is_some_and(|t| t.contains("$45.10") && (t.starts_with('\u{2212}') || t.starts_with('-'))));
+    assert_eq!(minus.and_then(|n| n["name"].as_str()), Some("\u{2212}$45.10"), "the change");
+    // Its own page says the same.
+    rt.update(move |s, _| s.networth.account = Some(card));
+    frames(&mut rt, 3);
+    let tree = rt.accessibility_json();
+    let balance = node(&tree, "networth/account/balance").and_then(|n| n["name"].as_str()).unwrap_or_default().to_owned();
+    assert!(balance.starts_with("Owed on") && balance.ends_with("$45.10 credit"), "{balance}");
+    // An asset below zero (overdrawn) is taken too, and stays a minus: that one is a loss.
+    let mut app = App::scene(demo::data(), Route::NetWorth);
+    app.open_add_account();
+    if let Some(a) = &mut app.networth.add {
+        a.name.edit = rune::TextEdit::new("Overdrawn current account");
+        a.category = AccountCategory::Cash;
+        a.balance.edit = rune::TextEdit::new("\u{2212}$120.00");
+    }
+    let id = app.submit_add_account().unwrap_or_else(|| panic!("an overdrawn opening balance is accepted"));
+    assert_eq!(app.data.latest_balance(id), Some(Money::from_cents(-12_000)));
+    // The shared words: a debt's amount below zero is a credit; anything else is as it was.
+    assert_eq!(crate::ui::owed_words(Money::from_cents(-12_000), "$"), "$120.00 credit");
+    assert_eq!(crate::ui::owed_words(Money::from_cents(134_499), "$"), "$1,344.99");
+    assert_eq!(crate::ui::owed_words(Money::ZERO, "$"), "$0.00");
 }
 
 #[test]
@@ -267,4 +329,39 @@ fn overviews_all_accounts_link_opens_the_accounts_whichever_tab_was_left() {
     rt.click("overview/all-bills");
     frames(&mut rt, 2);
     assert!(rt.state.route == Route::Expenses && !rt.state.expenses.grid_tab);
+}
+
+#[test]
+fn a_debt_in_credit_reads_as_a_credit_under_the_pointer_on_its_chart() {
+    let d = crate::model::demo_more::overpaid();
+    let card = d.accounts.iter().find(|a| a.name == "Visa Signature").map(|a| a.id).unwrap_or_else(|| panic!("the card"));
+    let mut app = App::scene(d, Route::NetWorth);
+    app.networth.account = Some(card);
+    let mut rt = runtime(app);
+    rt.frame(0.0);
+    frames(&mut rt, 2);
+    let tree = rt.accessibility_json().to_string();
+    assert!(tree.contains("Visa Signature $120 credit"), "the latest point's words");
+    assert!(!tree.contains("Visa Signature \u{2212}$120") && !tree.contains("Visa Signature −$120"));
+}
+
+#[test]
+fn a_credit_under_half_a_unit_is_nothing_in_whole_units() {
+    use crate::model::Money;
+    assert_eq!(crate::ui::owed_words_whole(Money::from_cents(-25), "$"), "$0");
+    assert_eq!(crate::ui::owed_words_whole(Money::from_cents(-50), "$"), "$1 credit");
+    assert_eq!(crate::ui::owed_words_whole(Money::from_cents(-12_000), "$"), "$120 credit");
+    assert_eq!(crate::ui::owed_words(Money::from_cents(-25), "$"), "$0.25 credit", "to the cent it is a credit");
+    // The same on a chart's readout, which is compact: the card 25 cents in credit.
+    let mut d = crate::model::demo_more::overpaid();
+    let card = d.accounts.iter().find(|a| a.name == "Visa Signature").map(|a| a.id).unwrap_or_else(|| panic!("the card"));
+    let latest = d.latest_snapshot().map(|s| s.date).unwrap_or_else(|| panic!("a snapshot"));
+    d.record_balance(latest, card, Money::from_cents(-25));
+    let mut app = App::scene(d, Route::NetWorth);
+    app.networth.account = Some(card);
+    let mut rt = runtime(app);
+    rt.frame(0.0);
+    frames(&mut rt, 2);
+    let tree = rt.accessibility_json().to_string();
+    assert!(tree.contains("Visa Signature $0") && !tree.contains("$0 credit"), "nothing owed, and no credit to speak of");
 }

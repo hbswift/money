@@ -274,42 +274,43 @@ impl Data {
         services
     }
 
-    /// Whether the owner agreed, for this book, to `service` being asked.
-    pub fn agreed_to(&self, service: Service) -> bool {
+    /// Whether the book's file names `service` as allowed.
+    fn allows(&self, service: Service) -> bool {
         self.settings.price_consent && self.settings.price_services.iter().any(|s| s == service.id())
     }
 
-    /// The services a refresh would contact that haven't been agreed to: each is named in the
-    /// consent, with what it would be sent, before anything goes to it.
-    pub fn services_to_ask(&self) -> Vec<Service> {
-        self.price_services().into_iter().filter(|s| !self.agreed_to(*s)).collect()
+    /// Settings' Prices switch: whether Refresh prices is on for this book. Off unless the
+    /// owner switched it on, and on means every service ([`Service::ALL`]): the switch is the
+    /// agreement to both, so nothing is asked afterwards.
+    ///
+    /// It is read from the two fields books have always had (`price_consent` and the
+    /// services it names), with no migration: a file from before the switch is on only if it
+    /// had agreed to *every* service. One that had agreed to Yahoo Finance alone, or carries
+    /// only the older bare flag (which named no service), reads as off, so nothing is ever
+    /// sent to a service the book hadn't agreed to: its owner turns the switch on.
+    pub fn prices_on(&self) -> bool {
+        Service::ALL.into_iter().all(|s| self.allows(s))
     }
 
-    /// Remembers the owner's consent to `services`.
-    pub fn agree_to(&mut self, services: &[Service]) {
-        // An older file's bare flag named no service: it counts for none.
-        if !self.settings.price_consent {
-            self.settings.price_services.clear();
+    /// Turns the Prices switch on (every service allowed) or off (none).
+    pub fn set_prices_on(&mut self, on: bool) {
+        self.settings.price_services.clear();
+        if on {
+            self.settings.price_services.extend(Service::ALL.into_iter().map(|s| s.id().to_owned()));
         }
-        for s in services {
-            if !self.settings.price_services.iter().any(|x| x == s.id()) {
-                self.settings.price_services.push(s.id().to_owned());
-            }
-        }
-        self.settings.price_consent = !self.settings.price_services.is_empty();
+        self.settings.price_consent = on;
     }
 
-    /// Consent to every service with the book's currency `code` stored: a book that
-    /// "Refresh prices" has been agreed for in full (scenes and tests start from this).
+    /// The Prices switch on, with the book's currency `code` stored (scenes and tests start
+    /// from this).
     pub fn allow_prices_in(&mut self, code: &str) {
-        self.agree_to(&Service::ALL);
+        self.set_prices_on(true);
         self.settings.currency_code = code.to_owned();
     }
 
-    /// The off switch: every service is asked about again before anything is sent.
+    /// The Prices switch off (also what an imported book starts with).
     pub fn withdraw_price_consent(&mut self) {
-        self.settings.price_consent = false;
-        self.settings.price_services.clear();
+        self.set_prices_on(false);
     }
 
     /// Whether `undo` may still be used: the holdings and that day's snapshot are exactly what

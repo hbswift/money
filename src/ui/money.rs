@@ -33,11 +33,24 @@ pub struct MoneyText {
     compact: bool,
     whole: bool,
     align: Align,
+    owed: bool,
+}
+
+/// An amount owed, in words: `$1,344.99`, or for a negative one (the lender owes you: an
+/// overpaid card) `$120.00 credit`. What [`MoneyText::owed`] draws, for labels and sentences.
+pub fn owed_words(amount: Money, symbol: &str) -> String {
+    if amount.is_negative() { format!("{} credit", amount.abs().format(symbol)) } else { amount.format(symbol) }
+}
+
+/// [`owed_words`] in whole units (`$120 credit`).
+pub fn owed_words_whole(amount: Money, symbol: &str) -> String {
+    // A credit under half a unit rounds to nothing: "$0", not "$0 credit".
+    if amount.is_negative() && amount.abs().cents() >= 50 { format!("{} credit", amount.abs().format_whole(symbol)) } else { amount.abs().format_whole(symbol) }
 }
 
 impl MoneyText {
     pub fn new(amount: Money, symbol: &str) -> MoneyText {
-        MoneyText { amount, symbol: symbol.to_owned(), style: None, tone: Tone::Plain, compact: false, whole: false, align: Align::End }
+        MoneyText { amount, symbol: symbol.to_owned(), style: None, tone: Tone::Plain, compact: false, whole: false, align: Align::End, owed: false }
     }
 
     /// The text style (default `k.ty.ui`); tabular figures are added for you.
@@ -85,6 +98,17 @@ impl MoneyText {
         self
     }
 
+    /// The amount is one that is owed (a debt's balance, the liabilities' total). Debts are
+    /// kept as positive amounts owed and shown without a minus; a negative one means the
+    /// lender owes you (a card paid over, a loan refunded), which is good news and no loss.
+    /// It is written as the amount with "credit" after it, `$120.00 credit`, in the ink any
+    /// amount has, never with a minus and never in the loss colour. Nothing changes for an
+    /// amount that is zero or more, or for a [`Self::change`].
+    pub fn owed(mut self) -> Self {
+        self.owed = true;
+        self
+    }
+
     /// Start-aligned instead of end-aligned (a figure under a label, not in a column).
     pub fn align_start(mut self) -> Self {
         self.align = Align::Start;
@@ -92,8 +116,10 @@ impl MoneyText {
     }
 
     pub fn build(self, k: &Kit) -> El {
-        let m = self.amount;
         let s = &self.symbol;
+        // Owed and below zero: the lender's debt to you, written as a credit.
+        let owed_below = self.owed && self.amount.is_negative() && !matches!(self.tone, Tone::Change { .. });
+        let m = if owed_below { self.amount.abs() } else { self.amount };
         let label = match (self.tone, self.compact) {
             (Tone::Change { .. }, true) => {
                 let sign = if m.is_positive() { "+" } else { "" };
@@ -109,6 +135,9 @@ impl MoneyText {
             _ if self.whole => m.format_whole(s),
             (_, false) => m.format(s),
         };
+        // (One that rounds to nothing as shown, in whole units or compact, is "$0", not
+        // "$0 credit".)
+        let label = if owed_below && label != format!("{s}0") { format!("{label} credit") } else { label };
         let color = match self.tone {
             // Zero as shown: a whole-unit change under half a unit reads "$0", so no colour.
             _ if (m.is_zero() || (self.whole && m.abs().cents() < 50)) && self.tone != Tone::Plain => k.c.text_muted,

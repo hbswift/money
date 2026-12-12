@@ -2,7 +2,6 @@
 
 use super::Busy;
 use crate::app::{App, Route};
-use crate::model::book::free_name;
 use crate::store::{Job, Reply};
 
 impl App {
@@ -16,15 +15,15 @@ impl App {
                 // A Rename dialog left open goes too: renaming under the lock screen would
                 // leave it asking for the book by its old name.
                 self.books.rename = None;
-                // After "Lock now" only the password opens it, and then the offer of Touch ID
-                // is made again, as the first time on this Mac.
-                if let Some(id) = self.books.locking_now.take() {
-                    self.books.touch_id_asked.retain(|asked| *asked != id);
-                }
                 self.show_locked(name, color, icon, touch_id);
             }
             // The book stays open, with why.
             Reply::LockRefused { why, writes, .. } => self.lock_was_refused(why, writes),
+            Reply::KeyKept { name, why } => {
+                self.notice = Some(format!(
+                    "\u{201c}{name}\u{201d} is locked here, but Money couldn't remove its key from the Keychain ({why}). Until the time it was unlocked for is up, it may open without its password the next time Money is opened."
+                ));
+            }
             Reply::WrongPassword { name } => {
                 self.books.busy = None;
                 if let Some(l) = self.books.locked.as_mut().filter(|l| l.name == name) {
@@ -34,9 +33,20 @@ impl App {
             }
             Reply::TouchIdFailed { name, why } => {
                 self.books.busy = None;
-                match self.books.locked.as_mut().filter(|l| l.name == name) {
-                    Some(l) => l.touch_id_note = Some(why),
-                    None => self.notice = Some(format!("Touch ID wasn't turned on: {why}.")),
+                if let Some(l) = self.books.locked.as_mut().filter(|l| l.name == name) {
+                    l.touch_id_note = Some(why);
+                }
+            }
+            Reply::TouchIdSet { name, on, result } => {
+                if self.books.busy == Some(Busy::TouchId(name.clone())) {
+                    self.books.busy = None;
+                }
+                // Why it wasn't turned on is said once, above every screen (the offer isn't
+                // made again; Settings has the switch).
+                match (on, result) {
+                    (true, Err(why)) => self.notice = Some(format!("Touch ID wasn't turned on for \u{201c}{name}\u{201d}: {why}.")),
+                    (false, Err(why)) => self.notice = Some(format!("Touch ID wasn't turned off for \u{201c}{name}\u{201d}: {why}.")),
+                    _ => {}
                 }
             }
             Reply::Secured { name, security } => self.book_secured(&name, security),
@@ -78,39 +88,20 @@ impl App {
                     Ok(data) => {
                         let empty = crate::model::BookSummary::of(&data).is_empty();
                         self.books.new_book = None;
+                        self.books.import = None;
                         self.books.first = Default::default();
                         self.open_book(name.clone(), data);
                         self.books.created = empty.then_some(name);
                         self.route = Route::Overview;
                     }
-                    Err(e) => match &mut self.books.new_book {
-                        Some(f) => f.error = Some(e),
-                        None => self.books.first.name.error = Some(e),
+                    Err(e) => match (&mut self.books.import, &mut self.books.new_book) {
+                        (Some(f), _) => f.error = Some(e),
+                        (None, Some(f)) => f.error = Some(e),
+                        (None, None) => self.books.first.name.error = Some(e),
                     },
                 }
             }
-            Reply::Inspected { source, result } => {
-                if self.books.busy == Some(Busy::Inspecting) {
-                    self.books.busy = None;
-                }
-                let names = self.taken_names();
-                if let Some(f) = &mut self.books.new_book
-                    && f.source.as_ref() == Some(&source)
-                {
-                    if let Ok(p) = &result
-                        && (f.name.value().is_empty() || f.name.value() == f.suggested)
-                    {
-                        f.suggested = free_name(&p.suggested, &names);
-                        f.name = crate::ui::TextDraft::new(&f.suggested);
-                    }
-                    // A wrong password for an encrypted file is said under its field.
-                    if let Err(super::folder::ReadError::Locked { wrong: true, .. }) = &result {
-                        f.file_password.error = Some("That isn't this file's password.".into());
-                    }
-                    f.preview = Some(result);
-                    f.error = None;
-                }
-            }
+            Reply::Inspected { source, result } => self.import_inspected(source, result),
             Reply::Renamed { from, to, result } => {
                 self.books.busy = None;
                 match result {
@@ -167,11 +158,7 @@ impl App {
             Some(next) => {
                 self.send(Job::Open { name: next.clone() }, Busy::Opening(next));
             }
-            None => {
-                self.leave_book();
-                self.books.first = Default::default();
-                self.route = Route::Overview;
-            }
+            None => self.show_first_launch(),
         }
     }
 }

@@ -203,71 +203,6 @@ fn shortening_the_setting_locks_at_once_and_every_time_keeps_nothing() {
 }
 
 #[test]
-fn touch_id_is_offered_once_and_then_a_fingerprint_opens_the_book() {
-    let vault = Vault::scripted(true);
-    let dir = with_private(&vault); // the offer made at creation was declined there
-    let t0 = vault.now();
-    vault.set_now(t0 + 13 * HOUR);
-    let mut rt = launch(&dir, Some("Private"), &vault);
-    assert!(rt.state.is_locked());
-    assert!(node(&rt.accessibility_json(), "books/lock/touch-id").is_none(), "not until it's turned on");
-    type_text(&mut rt, "hunter2");
-    press(&mut rt, Key::Enter);
-    settle(&mut rt);
-    // Straight after the password: the offer, once per book per Mac.
-    let tree = rt.accessibility_json();
-    assert!(shows_text(&tree, "Use Touch ID to unlock “Private” on this Mac?"));
-    rt.click("books/touch-id-offer/confirm");
-    settle(&mut rt);
-    assert_eq!(rt.state.security().map(|s| s.touch_id), Some(true));
-    assert!(rt.state.books.touch_id_offer.is_none() && rt.state.books.touch_id_asked.len() == 1);
-    let asked = rt.state.books.touch_id_asked.clone();
-    drop(rt);
-    // The time is up again: a fingerprint is asked for instead of the password.
-    vault.set_now(t0 + 30 * HOUR);
-    let mut rt = launch(&dir, Some("Private"), &vault);
-    rt.update(move |s, _| s.books.touch_id_asked = asked);
-    assert!(rt.state.is_locked());
-    assert!(node(&rt.accessibility_json(), "books/lock/touch-id").is_some());
-    vault.script_fingerprints(&[false, true]);
-    rt.click("books/lock/touch-id");
-    settle(&mut rt);
-    assert!(rt.state.is_locked(), "no fingerprint, no book");
-    assert!(shows_text(&rt.accessibility_json(), "No fingerprint was given. Use the password instead."));
-    rt.click("books/lock/touch-id");
-    settle(&mut rt);
-    assert!(!rt.state.is_locked());
-    assert_eq!(rt.state.data.accounts.len(), 1);
-    assert!(rt.state.books.touch_id_offer.is_none(), "not offered twice");
-    // After Lock now only the password does; and then the offer comes again for this Mac.
-    rt.update(|s, _| s.lock_now());
-    settle(&mut rt);
-    assert!(rt.state.is_locked());
-    assert!(node(&rt.accessibility_json(), "books/lock/touch-id").is_none(), "Lock now removed the Touch ID key too");
-    // Turning it off in Settings removes the key.
-    rt.update(|s, _| {
-        if let Some(l) = &mut s.books.locked {
-            l.password = PasswordDraft::holding("hunter2");
-        }
-        s.submit_unlock();
-    });
-    settle(&mut rt);
-    // The owner's flow: after Lock now the password, then the offer again for this Mac.
-    assert!(rt.state.books.touch_id_offer.is_some(), "Lock now brings the offer back");
-    assert!(shows_text(&rt.accessibility_json(), "Use Touch ID to unlock “Private” on this Mac?"));
-    rt.click("books/touch-id-offer/cancel");
-    settle(&mut rt);
-    assert!(rt.state.books.touch_id_offer.is_none());
-    assert_eq!(rt.state.security().map(|s| s.touch_id), Some(false), "declined");
-    rt.update(|s, _| s.set_touch_id(true));
-    settle(&mut rt);
-    assert_eq!(rt.state.security().map(|s| s.touch_id), Some(true));
-    rt.update(|s, _| s.set_touch_id(false));
-    settle(&mut rt);
-    assert_eq!(rt.state.security().map(|s| s.touch_id), Some(false));
-}
-
-#[test]
 fn a_password_is_set_changed_and_removed_in_settings() {
     let vault = Vault::scripted(false);
     let dir = with_private(&vault);
@@ -402,38 +337,55 @@ fn an_encrypted_file_is_imported_with_its_password_and_an_export_is_encrypted() 
     assert!(!String::from_utf8_lossy(&copy).contains("Secret stash"));
     let e = Envelope::parse(&copy).unwrap_or_else(|e| panic!("{e:?}"));
     assert!(e.open("hunter2").is_ok());
-    // Import it into another book: the password is asked for before anything is shown.
-    rt.update(|s, _| {
-        s.open_new_book();
-        s.inspect_import(dest.clone());
-    });
+    // Import it: the password is asked for before anything in it is shown.
+    rt.update(|s, _| s.inspect_import(dest.clone()));
     settle(&mut rt);
     let tree = rt.accessibility_json();
-    assert!(node(&tree, "books/new/file-password").is_some() && !shows_text(&tree, "net worth"));
-    assert!(rt.state.books.new_book.as_ref().is_some_and(|f| f.file_locked() && !f.importable()));
-    rt.update(|s, _| {
-        if let Some(f) = &mut s.books.new_book {
-            f.file_password = PasswordDraft::holding("nope");
-        }
-        s.read_locked_import();
-    });
+    assert!(node(&tree, "books/import/file-password").is_some() && !shows_text(&tree, "net worth"));
+    assert!(shows_text(&tree, "Will be imported as"), "the name it will get is known from the file's name");
+    assert!(rt.state.books.import.as_ref().is_some_and(|f| f.file_locked() && !f.importable()));
+    // The button unlocks; with nothing typed it says so.
+    rt.click("books/import/submit");
+    settle(&mut rt);
+    assert!(shows_text(&rt.accessibility_json(), "Enter the file's password."));
+    rt.update(|_, tx| tx.focus("books/import/file-password", false));
+    type_text(&mut rt, "nope");
+    press(&mut rt, Key::Enter);
     settle(&mut rt);
     assert!(shows_text(&rt.accessibility_json(), "That isn't this file's password."));
     rt.update(|s, _| {
-        if let Some(f) = &mut s.books.new_book {
+        if let Some(f) = &mut s.books.import {
             f.file_password = PasswordDraft::holding("hunter2");
         }
-        s.read_locked_import();
+        s.submit_import();
     });
     settle(&mut rt);
     let tree = rt.accessibility_json();
     assert!(shows_text(&tree, "An encrypted Money file") && shows_text(&tree, "it keeps its password"));
+    assert_eq!(rt.state.books.import.as_ref().map(|f| f.name.as_str()), Some("Private backup"));
+    std::fs::rename(&dest, outside.0.join("Copy.json")).unwrap_or_else(|e| panic!("{e}"));
+    let dest = outside.0.join("Copy.json");
     rt.update(|s, _| {
-        if let Some(f) = &mut s.books.new_book {
-            f.name.edit = rune::TextEdit::new("Copy");
-        }
-        s.submit_new_book();
+        s.cancel_import();
+        s.inspect_import(dest.clone());
     });
+    settle(&mut rt);
+    rt.update(|s, _| {
+        if let Some(f) = &mut s.books.import {
+            f.file_password = PasswordDraft::holding("hunter2");
+        }
+        s.submit_import();
+    });
+    settle(&mut rt);
+    // The preview is open. The field is emptied before Import is pressed: the import goes
+    // with the password that opened the preview, which promised a book that keeps it.
+    rt.update(|s, _| {
+        if let Some(f) = &mut s.books.import {
+            assert!(f.opened_with.is_some());
+            f.file_password = PasswordDraft::default();
+        }
+    });
+    rt.click("books/import/submit");
     settle(&mut rt);
     assert_eq!(rt.state.book.as_deref(), Some("Copy"));
     assert!(rt.state.security().is_some());

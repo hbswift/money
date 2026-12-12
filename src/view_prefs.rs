@@ -1,5 +1,6 @@
 //! View choices remembered between launches: the window's place and size, the screen shown,
-//! the sidebar, and Projections' horizon and edited scenario.
+//! the sidebar, Projections' horizon and edited scenario, and this Mac's settings (how long
+//! books stay unlocked, the appearance, the text size).
 //!
 //! They are not part of the document: moving `money.json` to another Mac shouldn't move a
 //! window, and a view choice shouldn't make the data file "changed". They live in Rune's
@@ -8,6 +9,9 @@
 //! `on_quit`, never during frames. Headless runs (scenes, `--snap`, tests) neither read nor
 //! write them. Anything missing or out of range is ignored, so an old or hand-edited file can't
 //! break a launch.
+
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, PoisonError};
 
 use rune::WindowPlacement;
 use rune::prefs::Prefs;
@@ -37,6 +41,10 @@ pub struct ViewPrefs {
     pub lock_after: Option<String>,
     /// The encrypted books (by salt) the Touch ID offer has been made for on this Mac.
     pub touch_id_asked: Vec<String>,
+    /// Light, dark or as the system (`Appearance::id`); absent: as the system.
+    pub appearance: Option<String>,
+    /// How large everything is drawn (`TextSize::id`); absent: the default size.
+    pub text_size: Option<String>,
 }
 
 /// [`WindowPlacement`]'s fields that reopen a window where it was (it isn't serde).
@@ -87,15 +95,71 @@ fn route_named(name: &str) -> Option<Route> {
     crate::shell::routes().into_iter().find(|r| route_name(*r) == name)
 }
 
+/// Keeps writes of the view choices in the order they were asked for. A setting changed in
+/// Settings is written at once on a thread of its own ([`ViewPrefs::save_soon`]); two changed
+/// quickly are two threads, and nothing else says which writes last. Each write takes a
+/// number when it is asked for, and one that finds a later number taken has been overtaken
+/// and writes nothing, so an older picture of the settings never lands on a newer one.
+pub(crate) struct Turns {
+    /// The number of the last write asked for. Taken without waiting: a setting is changed
+    /// on the UI thread, which must never wait for a file.
+    asked: AtomicU64,
+    /// Held for the length of a write, by the thread that writes.
+    writing: Mutex<()>,
+}
+
+impl Turns {
+    pub(crate) const fn new() -> Turns {
+        Turns { asked: AtomicU64::new(0), writing: Mutex::new(()) }
+    }
+
+    /// A write is asked for: its number. Never waits.
+    pub(crate) fn take(&self) -> u64 {
+        self.asked.fetch_add(1, Ordering::AcqRel) + 1
+    }
+
+    /// Runs `write` unless a later write has been asked for since `mine` was taken (looked
+    /// at once the write before has finished). Returns whether it ran.
+    pub(crate) fn write_if_latest(&self, mine: u64, write: impl FnOnce()) -> bool {
+        let _writing = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
+        let latest = self.asked.load(Ordering::Acquire) == mine;
+        if latest {
+            write();
+        }
+        latest
+    }
+}
+
+static TURNS: Turns = Turns::new();
+
 impl ViewPrefs {
     /// Reads them from Rune's preferences store (once, in `main`).
     pub fn load() -> ViewPrefs {
         Prefs::open(PREFS_ID).get(KEY).unwrap_or_default()
     }
 
-    /// Writes them (once, in `on_quit`). A failure only costs the remembered view.
+    /// Writes them and waits (in `on_quit`, and in `main` after a migration). A failure only
+    /// costs the remembered view. A write still waiting on a thread of its own is older than
+    /// this one and is passed over.
     pub fn save(&self) {
-        Prefs::open(PREFS_ID).set(KEY, self).ok();
+        let mine = TURNS.take();
+        TURNS.write_if_latest(mine, || {
+            Prefs::open(PREFS_ID).set(KEY, self).ok();
+        });
+    }
+
+    /// Writes them now, off the UI thread (a setting was changed). Writes land in the order
+    /// they were asked for, the last one winning ([`Turns`]).
+    pub fn save_soon(self) {
+        let mine = TURNS.take();
+        std::thread::Builder::new()
+            .name("money-prefs".into())
+            .spawn(move || {
+                TURNS.write_if_latest(mine, || {
+                    Prefs::open(PREFS_ID).set(KEY, &self).ok();
+                });
+            })
+            .ok();
     }
 
     /// What `app` shows now, and the window's last placement.
@@ -109,6 +173,8 @@ impl ViewPrefs {
             note: app.books.note.clone(),
             lock_after: Some(app.books.lock_after.id().to_owned()),
             touch_id_asked: app.books.touch_id_asked.clone(),
+            appearance: Some(app.appearance.id().to_owned()),
+            text_size: Some(app.text_size.id().to_owned()),
             ..ViewPrefs::default()
         };
         {
@@ -125,9 +191,21 @@ impl ViewPrefs {
         self.lock_after.as_deref().and_then(crate::books::vault::LockAfter::from_id).unwrap_or_default()
     }
 
+    /// The appearance remembered, or as the system.
+    pub fn appearance(&self) -> crate::ui::theme::Appearance {
+        self.appearance.as_deref().and_then(crate::ui::theme::Appearance::from_id).unwrap_or_default()
+    }
+
+    /// The text size remembered, or the default.
+    pub fn text_size(&self) -> crate::ui::theme::TextSize {
+        self.text_size.as_deref().and_then(crate::ui::theme::TextSize::from_id).unwrap_or_default()
+    }
+
     pub fn apply(&self, app: &mut App) {
         app.set_lock_after(self.lock_after());
         app.books.touch_id_asked = self.touch_id_asked.clone();
+        app.appearance = self.appearance();
+        app.text_size = self.text_size();
         // The note shows only over the book it's about (renamed since? then it was seen).
         if app.books.note.is_none() {
             app.books.note = self.note.clone().filter(|n| app.books.list.iter().any(|b| &b.name == n));

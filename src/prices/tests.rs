@@ -1,4 +1,4 @@
-//! Headless tests for "Refresh prices", with canned answers: consent the first time, the
+//! Headless tests for "Refresh prices", with canned answers: Settings' switch, the
 //! day's snapshot, a typed balance standing, undo, every failure state, the resting button.
 //! Nothing here touches the network: the source is [`Canned`].
 
@@ -53,43 +53,42 @@ pub(super) fn all_good() -> Vec<(Ask, Result<Quote, QuoteError>)> {
 }
 
 #[test]
-fn the_first_refresh_asks_first_and_says_exactly_what_is_sent() {
+fn the_button_is_there_only_while_the_switch_is_on_and_then_nothing_is_asked() {
     let mut rt = start(all_good());
     let before = rt.state.data.clone();
+    // Off (every book starts so): no button, and nothing can be sent.
+    assert!(!rt.state.data.prices_on());
+    assert!(node(&rt.accessibility_json(), "prices/refresh").is_none(), "no button while the switch is off");
+    rt.update(|s, _| s.refresh_prices());
+    frames(&mut rt, 3);
+    assert!(matches!(rt.state.prices.state, State::Idle) && rt.state.data == before, "asking anyway does nothing");
+    // The account's page has none either.
+    let brokerage = id(&rt, "Brokerage");
+    rt.update(move |s, _| s.networth.account = Some(brokerage));
+    frames(&mut rt, 2);
+    assert!(node(&rt.accessibility_json(), "prices/refresh").is_none());
+    // On: the button, on the page and on Net worth; pressed, it refreshes with no question.
+    rt.update(|s, _| s.set_prices_on(true));
+    frames(&mut rt, 2);
+    assert!(rt.state.data.prices_on() && rt.state.is_dirty() || !rt.state.saves());
+    assert!(node(&rt.accessibility_json(), "prices/refresh").is_some(), "on the account's page");
+    rt.update(|s, _| s.networth.account = None);
+    frames(&mut rt, 2);
     rt.click("prices/refresh");
-    frames(&mut rt, 3);
-    // Nothing is fetched yet: a consent, once per book.
-    assert!(matches!(rt.state.prices.state, State::Consent { .. }));
-    assert!(crate::menu::dialog_open(&rt.state));
-    let tree = rt.accessibility_json();
-    let sent = node(&tree, "prices/consent/sent").and_then(|n| n["name"].as_str()).unwrap_or_default().to_owned();
-    assert_eq!(sent, "Sent to Yahoo Finance (query1.finance.yahoo.com or query2.finance.yahoo.com): 4 symbols, and nothing else: AAPL, BND, VTI and VXUS.");
-    assert!(node(&tree, "prices/consent/sent-coins").is_none(), "no coins in this book: CoinGecko isn't asked or named");
-    assert!(shows_text(&tree, "Never sent: how much of anything you hold"));
-    assert_eq!(rt.state.data, before);
-    // "Not now" leaves everything as it was.
-    rt.click("prices/consent/cancel");
-    frames(&mut rt, 3);
-    assert!(matches!(rt.state.prices.state, State::Idle) && !rt.state.data.settings.price_consent);
-    // The book says its currency (a new book is US dollars), so the dialog doesn't ask for
-    // it; agreeing is remembered in the book.
-    rt.click("prices/refresh");
-    frames(&mut rt, 3);
-    let tree = rt.accessibility_json();
-    assert!(node(&tree, "prices/consent/currency-trigger").is_none() && !shows_text(&tree, "This book's currency"));
-    rt.click("prices/consent/submit");
+    assert!(rt.state.prices.running() || matches!(rt.state.prices.state, State::Done(_)), "no consent, no dialog");
+    assert!(!crate::menu::dialog_open(&rt.state));
     finish(&mut rt);
-    let d = &rt.state.data;
-    assert!(d.settings.price_consent && d.settings.currency_code == "USD");
     assert!(matches!(rt.state.prices.state, State::Done(_)));
-    // The next time it just refreshes (after its minute's rest).
+    assert!(shows_text(&rt.accessibility_json(), "4 of 4 prices refreshed"));
+    // Off again: the button goes.
     rt.update(|s, _| {
         s.dismiss_prices();
-        s.prices.rest_until = 0;
-        s.refresh_prices();
+        s.set_prices_on(false);
     });
-    assert!(rt.state.prices.running() || matches!(rt.state.prices.state, State::Done(_)));
-    finish(&mut rt);
+    frames(&mut rt, 2);
+    assert!(node(&rt.accessibility_json(), "prices/refresh").is_none());
+    let d = &rt.state.data.settings;
+    assert!(!d.price_consent && d.price_services.is_empty(), "off leaves nothing allowed in the file");
 }
 
 #[test]
@@ -290,8 +289,8 @@ fn the_services_real_answers_are_read() {
     assert!(parse_coingecko("Throttled", &ids, "usd").iter().all(|(_, r)| *r == Err(QuoteError::Unreadable)));
 }
 
-/// Coins and metal through the same button: the consent names both services and what each is
-/// sent; metal is priced per troy ounce (grams converted); coins fail together.
+/// Coins and metal through the same button, under the one switch: metal is priced per troy
+/// ounce (grams converted); coins fail together.
 #[test]
 fn coins_and_metal_refresh_with_everything_else() {
     use crate::model::prices::Ask;
@@ -299,17 +298,13 @@ fn coins_and_metal_refresh_with_everything_else() {
     let mut answers = all_good();
     answers.extend([(ask("GC=F"), ok(3_800.0, "USD")), (ask("SI=F"), ok(45.0, "USD")), (coin("bitcoin"), ok(50_000.0, "USD")), (coin("ethereum"), ok(1_500.0, "USD"))]);
     let mut app = App::scene(demo_more::hoard(), Route::NetWorth);
+    app.data.allow_prices_in("USD");
     app.price_source = Some(Arc::new(Canned(answers)));
     let mut rt = runtime(app);
     rt.frame(0.0);
     let before = rt.state.data.clone();
+    // The switch is the agreement to both services: the button refreshes, coins and all.
     rt.click("prices/refresh");
-    frames(&mut rt, 3);
-    let tree = rt.accessibility_json();
-    let said = |key: &str| node(&tree, key).and_then(|n| n["name"].as_str()).unwrap_or_default().to_owned();
-    assert_eq!(said("prices/consent/sent"), "Sent to Yahoo Finance (query1.finance.yahoo.com or query2.finance.yahoo.com): 6 symbols, and nothing else: AAPL, BND, GC=F, SI=F, VTI and VXUS.");
-    assert_eq!(said("prices/consent/sent-coins"), "Sent to CoinGecko (api.coingecko.com): 2 coin ids and this book's currency code, and nothing else: bitcoin and ethereum.");
-    rt.click("prices/consent/submit");
     finish(&mut rt);
     let d = &rt.state.data;
     let (exchange, wallet, safe) = (id(&rt, "Coinbase"), id(&rt, "Cold storage"), id(&rt, "Bullion"));
@@ -382,90 +377,100 @@ fn undo_goes_once_something_has_been_edited_since() {
 }
 
 #[test]
-fn each_service_is_agreed_to_before_anything_goes_to_it() {
-    use crate::model::holdings::{HoldingInput, Quantity};
-    use crate::model::prices::Service;
-    let mut answers = all_good();
-    answers.push((Ask::Coin("bitcoin".into()), ok(50_000.0, "USD")));
-    let mut rt = start(answers);
-    // Tickers only: the consent names Yahoo, and that is all that is agreed to.
-    rt.click("prices/refresh");
-    frames(&mut rt, 3);
-    rt.click("prices/consent/submit");
-    finish(&mut rt);
-    assert!(rt.state.data.agreed_to(Service::Yahoo) && !rt.state.data.agreed_to(Service::CoinGecko));
-    // A coin is added later. The next refresh would reach CoinGecko: it asks first, naming
-    // it and what it would be sent, and nothing is fetched meanwhile.
-    let brokerage = id(&rt, "Brokerage");
-    rt.update(move |s, _| {
-        s.edit(|d| {
-            d.add_holding(brokerage, HoldingInput { coin: "bitcoin".into(), quantity: Quantity::parse("0.01").unwrap_or_default(), value: Money::from_cents(40_000), ..Default::default() });
-        });
-        s.dismiss_prices();
-        s.prices.rest_until = 0;
-    });
-    frames(&mut rt, 2);
-    rt.click("prices/refresh");
-    frames(&mut rt, 3);
-    assert!(matches!(&rt.state.prices.state, State::Consent { services, .. } if *services == [Service::CoinGecko]), "asks before sending coin ids");
+fn settings_has_the_switch_and_what_is_sent_is_behind_the_i() {
+    let mut rt = tall(demo_more::held(), Route::Settings, all_good());
+    // Off to begin with, with no standing paragraph about it.
     let tree = rt.accessibility_json();
-    assert!(shows_text(&tree, "Refresh prices from another service?") && shows_text(&tree, "has asked only Yahoo Finance"));
-    let coins = node(&tree, "prices/consent/sent-coins").and_then(|n| n["name"].as_str()).unwrap_or_default().to_owned();
-    assert_eq!(coins, "Sent to CoinGecko (api.coingecko.com): 1 coin id and this book's currency code, and nothing else: bitcoin.");
-    assert!(node(&tree, "prices/consent/sent").is_none(), "Yahoo was agreed to already");
-    // "Not now": nothing was sent and nothing agreed.
-    rt.click("prices/consent/cancel");
-    frames(&mut rt, 3);
-    assert!(!rt.state.data.agreed_to(Service::CoinGecko) && matches!(rt.state.prices.state, State::Idle));
-    rt.click("prices/refresh");
-    frames(&mut rt, 3);
-    rt.click("prices/consent/submit");
-    finish(&mut rt);
-    assert!(rt.state.data.agreed_to(Service::CoinGecko));
-    assert!(shows_text(&rt.accessibility_json(), "5 of 5 prices refreshed"));
+    let switch = node(&tree, "settings/prices-on").unwrap_or_else(|| panic!("the switch"));
+    assert!(!crate::testutil::has_state(switch, "checked"), "{switch}");
+    assert!(shows_text(&tree, "Refresh prices from the internet"));
+    assert!(!shows_text(&tree, "Not allowed for this book yet"));
+    // The statement is the "i" button's description (so a screen reader has it), and its
+    // note when pressed: by the mouse, or the keyboard.
+    let info = node(&tree, "settings/prices-info").unwrap_or_else(|| panic!("the i"));
+    assert_eq!(info.get("name").and_then(|n| n.as_str()), Some("About refreshing prices"));
+    let said = info.get("description").and_then(|n| n.as_str()).unwrap_or_default();
+    for part in ["only when you press Refresh prices", "Yahoo Finance (query1.finance.yahoo.com or query2.finance.yahoo.com)", "CoinGecko (api.coingecko.com)", "no amounts, no quantities, no names", "your agreement to both"] {
+        assert!(said.contains(part), "{part}: {said}");
+    }
+    assert!(node(&tree, "settings/prices-info/note-content").is_none(), "closed until asked for");
+    rt.update(|_, tx| tx.scroll_center_in_instant("settings/page", "settings/prices-info"));
+    frames(&mut rt, 2);
+    rt.update(|_, tx| tx.focus("settings/prices-info", true));
+    press(&mut rt, Key::Text(" ".into()));
+    frames(&mut rt, 30);
+    assert_eq!(rt.state.settings.info, Some("settings/prices-info"));
+    assert!(shows_text(&rt.accessibility_json(), "Nothing else is sent"));
+    press(&mut rt, Key::Escape);
+    frames(&mut rt, 30);
+    assert_eq!(rt.state.settings.info, None, "Escape closes it");
+    // The switch turns it on, and off again: one click each, no dialog either way.
+    rt.click("settings/prices-on");
+    frames(&mut rt, 2);
+    assert!(rt.state.data.prices_on() && matches!(rt.state.prices.state, State::Idle));
+    assert_eq!(rt.state.data.settings.price_services, ["yahoo", "coingecko"], "both services, by the one switch");
+    let tree = rt.accessibility_json();
+    assert!(node(&tree, "settings/prices-on").is_some_and(|n| crate::testutil::has_state(n, "checked")));
+    rt.click("settings/prices-on");
+    frames(&mut rt, 2);
+    assert!(!rt.state.data.prices_on());
 }
 
 #[test]
-fn settings_can_only_turn_consent_off_and_a_book_without_a_currency_is_asked_from_the_list() {
-    use crate::model::prices::Service;
-    let mut rt = tall(demo_more::held(), Route::Settings, all_good());
-    // Not agreed yet: there is nothing in Settings to turn it on with.
-    let tree = rt.accessibility_json();
-    assert!(node(&tree, "settings/price-consent").is_none() && node(&tree, "settings/price-consent-off").is_some());
-    assert!(shows_text(&tree, "Refresh prices asks first"));
-    // Agreed (through the dialog): the switch is there, and turns it off.
-    rt.update(|s, _| {
-        s.edit(|d| {
-            d.agree_to(&[Service::Yahoo]);
-            d.settings.currency_code = "USD".into();
-        });
-    });
+fn a_file_from_before_the_switch_is_on_only_if_it_agreed_to_everything() {
+    use crate::model::Data;
+    // Both services agreed to, in the old dialog: on.
+    let both: Data = serde_json::from_str(r#"{"version":1,"settings":{"price_consent":true,"price_services":["yahoo","coingecko"]}}"#).unwrap_or_else(|e| panic!("{e}"));
+    assert!(both.prices_on());
+    // Yahoo only (the book held no coins then): off, so no coin id goes anywhere unagreed.
+    let some: Data = serde_json::from_str(r#"{"version":1,"settings":{"price_consent":true,"price_services":["yahoo"]}}"#).unwrap_or_else(|e| panic!("{e}"));
+    assert!(!some.prices_on());
+    // The older bare flag named no service: off. So is a flag withdrawn with its list left.
+    let bare: Data = serde_json::from_str(r#"{"version":1,"settings":{"price_consent":true}}"#).unwrap_or_else(|e| panic!("{e}"));
+    let withdrawn: Data = serde_json::from_str(r#"{"version":1,"settings":{"price_services":["yahoo","coingecko"]}}"#).unwrap_or_else(|e| panic!("{e}"));
+    assert!(!bare.prices_on() && !withdrawn.prices_on() && !Data::new_file().prices_on());
+    // Such a book, open: no button, and nothing is sent until its owner turns the switch on.
+    let mut held = demo_more::held();
+    held.settings.price_consent = true;
+    held.settings.price_services = vec!["yahoo".into()];
+    let mut app = App::scene(held, Route::NetWorth);
+    app.price_source = Some(Arc::new(Canned(all_good())));
+    let mut rt = runtime(app);
+    rt.frame(0.0);
+    assert!(node(&rt.accessibility_json(), "prices/refresh").is_none());
+    rt.update(|s, _| s.refresh_prices());
+    frames(&mut rt, 3);
+    assert!(matches!(rt.state.prices.state, State::Idle));
+    rt.update(|s, _| s.set_prices_on(true));
     frames(&mut rt, 2);
-    assert!(shows_text(&rt.accessibility_json(), "Allowed for Yahoo Finance."));
-    rt.click("settings/price-consent");
-    frames(&mut rt, 2);
-    assert_eq!(rt.state.data.services_to_ask(), [Service::Yahoo], "asked again before anything is sent");
-    assert!(node(&rt.accessibility_json(), "settings/price-consent").is_none(), "and it can't be ticked back on here");
+    assert!(node(&rt.accessibility_json(), "prices/refresh").is_some());
+}
+
+#[test]
+fn a_book_without_a_currency_is_asked_for_it_from_the_list() {
+    let mut rt = tall(demo_more::held(), Route::NetWorth, all_good());
     // A file that doesn't say its currency (none was stored): a refresh asks for it, from the
     // list, rather than sending without one or guessing from "kr".
     rt.update(|s, _| {
         s.edit(|d| {
-            d.agree_to(&[Service::Yahoo]);
+            d.set_prices_on(true);
             d.settings.currency_symbol = "kr".into();
             d.settings.currency_code.clear();
         });
-        s.navigate(Route::NetWorth);
-        s.refresh_prices();
     });
+    frames(&mut rt, 2);
+    rt.click("prices/refresh");
     frames(&mut rt, 3);
-    assert!(matches!(&rt.state.prices.state, State::Consent { services, currency: None, .. } if services.is_empty()), "nothing new to agree to, only the currency");
-    assert!(shows_text(&rt.accessibility_json(), "What is this book's currency?"));
-    rt.click("prices/consent/submit");
+    assert!(matches!(&rt.state.prices.state, State::AskCurrency { currency: None, .. }), "only the currency is asked for");
+    assert!(crate::menu::dialog_open(&rt.state));
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "What is this book's currency?") && !shows_text(&tree, "Sent to"));
+    rt.click("prices/currency/submit");
     frames(&mut rt, 2);
     assert!(shows_text(&rt.accessibility_json(), "Choose this book's currency."));
     assert!(!rt.state.prices.running());
     // The list is the thirty, as `CODE symbol`; there is no field to type a code into.
-    rt.click("prices/consent/currency-trigger");
+    rt.click("prices/currency/pick-trigger");
     frames(&mut rt, 30);
     let tree = rt.accessibility_json();
     for x in &crate::model::currency::CURRENCIES {
@@ -474,11 +479,22 @@ fn settings_can_only_turn_consent_off_and_a_book_without_a_currency_is_asked_fro
     type_text(&mut rt, "SEK");
     press(&mut rt, Key::Enter);
     frames(&mut rt, 30);
-    assert!(matches!(&rt.state.prices.state, State::Consent { currency: Some(x), missing: false, .. } if x.code == "SEK"));
+    assert!(matches!(&rt.state.prices.state, State::AskCurrency { currency: Some(x), missing: false, .. } if x.code == "SEK"));
     assert_eq!(rt.state.data.settings.currency_code, "", "nothing is stored until Refresh prices is pressed");
-    rt.click("prices/consent/submit");
+    rt.click("prices/currency/submit");
     finish(&mut rt);
     assert_eq!((rt.state.data.settings.currency_code.as_str(), rt.state.data.symbol()), ("SEK", "kr"));
     // The prices came back in dollars: left as typed, and it says which currency.
     assert!(shows_text(&rt.accessibility_json(), "not converted to SEK"));
+    // "Not now" leaves everything as it was.
+    rt.update(|s, _| {
+        s.edit(|d| d.settings.currency_code.clear());
+        s.dismiss_prices();
+        s.prices.rest_until = 0;
+        s.refresh_prices();
+    });
+    frames(&mut rt, 3);
+    rt.click("prices/currency/cancel");
+    frames(&mut rt, 3);
+    assert!(matches!(rt.state.prices.state, State::Idle) && rt.state.data.settings.currency_code.is_empty());
 }

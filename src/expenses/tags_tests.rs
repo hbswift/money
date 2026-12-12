@@ -1,4 +1,5 @@
-//! Headless tests for tags: typing them on a bill (Tab completes, Return saves), the filter
+//! Headless tests for tags: the bill dialog's chip field (search or create, Tab and comma,
+//! the arrows, Backspace, Esc, Return saving), the filter
 //! that applies to the whole screen, and tidying them in the Tags dialog.
 
 use rune::{Key, Runtime};
@@ -6,6 +7,7 @@ use rune::{Key, Runtime};
 use crate::app::{App, Route};
 use crate::model::expenses::{Period, Scope};
 use crate::model::tags::TagFilter;
+use super::tag_input::INPUT;
 use crate::model::{demo, demo_more};
 use crate::testutil::{focused_key, frames, node, press, runtime, shows_text, type_text};
 
@@ -20,73 +22,252 @@ fn name_of(rt: &Runtime<App>, key: &str) -> String {
     node(&tree, key).and_then(|n| n["name"].as_str()).unwrap_or_else(|| panic!("{key} isn't shown")).to_owned()
 }
 
-fn tags_text(rt: &Runtime<App>) -> String {
-    rt.state.expenses.form.as_ref().map(|f| f.tags.edit.text.clone()).unwrap_or_default()
+fn chips(rt: &Runtime<App>) -> Vec<String> {
+    rt.state.expenses.form.as_ref().map(|f| f.tags.chips.clone()).unwrap_or_default()
 }
 
-#[test]
-fn tab_completes_a_tag_and_return_saves_the_bill() {
+fn typed(rt: &Runtime<App>) -> String {
+    rt.state.expenses.form.as_ref().map(|f| f.tags.typed().to_owned()).unwrap_or_default()
+}
+
+/// The bill dialog open on a bill that can be saved, with the Tags field focused.
+fn tagging() -> Runtime<App> {
     let mut rt = start();
-    let before = rt.state.data.bills.len();
     rt.update(|s, tx| {
         s.open_add_bill();
         if let Some(f) = &mut s.expenses.form {
             f.category = s.data.categories.iter().find(|c| c.name == "Transport").map(|c| c.id);
             f.amount.edit = rune::TextEdit::new("48.50");
         }
-        tx.focus_when_shown("expenses/bill/tags", false);
+        tx.focus_when_shown(INPUT, false);
     });
     frames(&mut rt, 3);
+    rt
+}
+
+fn comma(rt: &mut Runtime<App>) {
+    press(rt, Key::Text(",".into()));
+}
+
+#[test]
+fn typing_searches_tags_tab_makes_a_chip_and_return_saves_the_bill() {
+    let mut rt = tagging();
+    let before = rt.state.data.bills.len();
+    // Nothing typed: no list, and the hint says what the field does.
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "Type to find a tag or make a new one."));
+    assert!(rt.find("expenses/bill/tag-list").is_none());
+    // Typing searches the book's tags: the match, and last the row that creates what was typed.
     type_text(&mut rt, "conf");
+    assert!(rt.find("expenses/bill/tag-option-conference").is_some() && rt.find("expenses/bill/tag-create").is_some());
     assert!(shows_text(&rt.accessibility_json(), "Tab adds “conference”."));
     press(&mut rt, Key::Tab);
-    assert_eq!(tags_text(&rt), "conference, ", "Tab took the offered tag");
+    assert_eq!((chips(&rt), typed(&rt).as_str()), (vec!["conference".to_owned()], ""), "Tab took the top match as a chip");
     assert_eq!(focused_key(&rt).as_deref(), Some("input"), "and focus stayed in the field");
-    // The caret is at the end: typing goes on from there.
+    assert!(rt.find("expenses/bill/tag-conference").is_some(), "the chip is in the field");
+    assert!(rt.find("expenses/bill/tag-list").is_none(), "the list went with the text");
+    // Ignoring case, and never offering a tag the bill already has.
     type_text(&mut rt, "RE");
+    assert!(rt.find("expenses/bill/tag-option-reimbursable").is_some());
+    type_text(&mut rt, "IMB");
     press(&mut rt, Key::Tab);
-    assert_eq!(tags_text(&rt), "conference, reimbursable, ");
+    assert_eq!(chips(&rt), ["conference", "reimbursable"], "in the spelling the book uses");
+    type_text(&mut rt, "Conference");
+    assert!(rt.find("expenses/bill/tag-list").is_none(), "already on the bill: nothing to offer");
+    press(&mut rt, Key::Tab);
+    assert_eq!((chips(&rt).len(), typed(&rt).as_str()), (2, ""), "not added twice; the text is cleared");
+    // A tag that doesn't exist: the only row creates it.
     type_text(&mut rt, "client  dinner");
-    assert!(shows_text(&rt.accessibility_json(), "A new word is a new tag."));
-    // Return still saves the bill, from the Tags field.
+    assert!(rt.find("expenses/bill/tag-create").is_some() && rt.find("expenses/bill/tag-option-conference").is_none());
+    assert!(shows_text(&rt.accessibility_json(), "Tab creates “client dinner”."));
+    // Return still saves the bill, from the Tags field, taking the text not yet a chip.
     press(&mut rt, Key::Enter);
     frames(&mut rt, 2);
     assert!(rt.state.expenses.form.is_none());
     assert_eq!(rt.state.data.bills.len(), before + 1);
     let saved = rt.state.data.bills.last().map(|b| b.tags.clone()).unwrap_or_default();
     assert_eq!(saved, ["conference", "reimbursable", "client dinner"]);
+    assert!(rt.duplicate_keys().is_empty(), "{:?}", rt.duplicate_keys());
+}
 
-    // With nothing offered, Tab leaves the field as usual.
-    rt.update(|s, tx| {
-        s.open_add_bill();
-        tx.focus_when_shown("expenses/bill/tags", false);
-    });
-    frames(&mut rt, 3);
+#[test]
+fn a_comma_the_arrows_and_backspace_work_the_field_without_the_mouse() {
+    let mut rt = tagging();
+    // A comma ends a tag: the highlighted row (the top match) is taken, and no comma is typed.
+    type_text(&mut rt, "re");
+    comma(&mut rt);
+    assert_eq!((chips(&rt), typed(&rt).as_str()), (vec!["reimbursable".to_owned()], ""));
+    // A comma with nothing typed does nothing.
+    comma(&mut rt);
+    assert_eq!((chips(&rt).len(), typed(&rt).as_str()), (1, ""));
+    // A new tag by comma: the only row is the one that creates it.
     type_text(&mut rt, "zzz");
+    comma(&mut rt);
+    assert_eq!(chips(&rt), ["reimbursable", "zzz"]);
+    // The arrows move in the list: "re" now finds the two tags that contain it ("reimbursable"
+    // is on the bill already), then the row that creates.
+    type_text(&mut rt, "re");
+    assert!(shows_text(&rt.accessibility_json(), "Tab adds “conference”. ↑ ↓ choose another."));
+    press(&mut rt, Key::Down);
+    assert!(shows_text(&rt.accessibility_json(), "Tab adds “kitchen remodel”."));
+    press(&mut rt, Key::Down);
+    assert!(shows_text(&rt.accessibility_json(), "Tab creates “re”."));
+    press(&mut rt, Key::Down);
+    assert!(shows_text(&rt.accessibility_json(), "Tab adds “conference”."), "round to the top again");
+    press(&mut rt, Key::Up);
     press(&mut rt, Key::Tab);
-    assert_eq!(tags_text(&rt), "zzz");
+    assert_eq!(chips(&rt), ["reimbursable", "zzz", "re"], "the Create row, chosen with the arrows");
+    assert_eq!(focused_key(&rt).as_deref(), Some("input"));
+    // Backspace deletes text first; in the empty field it takes the last chip away.
+    type_text(&mut rt, "ab");
+    press(&mut rt, Key::Backspace);
+    assert_eq!((chips(&rt).len(), typed(&rt).as_str()), (3, "a"));
+    press(&mut rt, Key::Backspace);
+    assert_eq!((chips(&rt).len(), typed(&rt).as_str()), (3, ""));
+    press(&mut rt, Key::Backspace);
+    assert_eq!(chips(&rt), ["reimbursable", "zzz"]);
+    press(&mut rt, Key::Backspace);
+    press(&mut rt, Key::Backspace);
+    press(&mut rt, Key::Backspace);
+    assert!(chips(&rt).is_empty() && rt.state.expenses.form.is_some(), "nothing more to take, nothing else happens");
+    // With nothing typed Tab moves on, as in any field.
+    press(&mut rt, Key::Tab);
     assert_eq!(focused_key(&rt).as_deref(), Some("expenses/bill/cancel"), "Tab moved on to the buttons");
 }
 
 #[test]
-fn add_another_clears_the_tags_and_a_long_tag_is_refused() {
+fn escape_shuts_the_list_first_and_the_dialog_after() {
+    let mut rt = tagging();
+    type_text(&mut rt, "re");
+    assert!(rt.find("expenses/bill/tag-list").is_some());
+    press(&mut rt, Key::Escape);
+    frames(&mut rt, 2);
+    assert!(rt.state.expenses.form.is_some(), "the dialog stays");
+    assert!(rt.find("expenses/bill/tag-list").is_none(), "the list is shut");
+    assert_eq!(typed(&rt), "re", "what was typed is kept");
+    // Tab with the list shut still takes the best match (the hint goes back to the plain one).
+    assert!(shows_text(&rt.accessibility_json(), "Type to find a tag or make a new one."));
+    // Typing opens it again.
+    type_text(&mut rt, "i");
+    assert!(rt.find("expenses/bill/tag-option-reimbursable").is_some());
+    press(&mut rt, Key::Escape);
+    frames(&mut rt, 2);
+    assert!(rt.state.expenses.form.is_some());
+    // The second Esc is the dialog's.
+    press(&mut rt, Key::Escape);
+    frames(&mut rt, 30);
+    assert!(rt.state.expenses.form.is_none(), "Esc closed the dialog once the list was shut");
+}
+
+#[test]
+fn a_row_can_be_clicked_and_a_chip_removed_with_its_x() {
+    let mut rt = tagging();
+    type_text(&mut rt, "re");
+    assert!(rt.find("expenses/bill/tag-option-reimbursable").is_some() && rt.find("expenses/bill/tag-option-conference").is_some());
+    rt.click("expenses/bill/tag-option-kitchen remodel");
+    frames(&mut rt, 3);
+    assert_eq!((chips(&rt), typed(&rt).as_str()), (vec!["kitchen remodel".to_owned()], ""));
+    assert_eq!(focused_key(&rt).as_deref(), Some("input"), "the field keeps the focus for the next tag");
+    type_text(&mut rt, "brand new");
+    rt.click("expenses/bill/tag-create");
+    frames(&mut rt, 3);
+    assert_eq!(chips(&rt), ["kitchen remodel", "brand new"]);
+    // The x on a chip takes it away; it is a named button, and not a Tab stop.
+    let tree = rt.accessibility_json();
+    let x = node(&tree, "expenses/bill/tag-kitchen remodel/remove").unwrap_or_else(|| panic!("the chip's x"));
+    assert_eq!((x["role"].as_str(), x["name"].as_str()), (Some("button"), Some("Remove kitchen remodel")));
+    rt.click("expenses/bill/tag-kitchen remodel/remove");
+    frames(&mut rt, 3);
+    assert_eq!(chips(&rt), ["brand new"]);
+    assert_eq!(focused_key(&rt).as_deref(), Some("input"));
+    press(&mut rt, Key::Tab);
+    assert_eq!(focused_key(&rt).as_deref(), Some("expenses/bill/cancel"), "Tab skips the chips' x");
+}
+
+#[test]
+fn command_return_adds_another_with_the_typed_tag_and_clears_the_field() {
+    let mut rt = tagging();
+    let before = rt.state.data.bills.len();
+    type_text(&mut rt, "conf");
+    press(&mut rt, Key::Tab);
+    type_text(&mut rt, "Reimbursable");
+    // Command-Return from the Tags field: saved, with the text not yet a chip taken as a tag
+    // as it stands (in the spelling the book uses), and the dialog stays for the next bill.
+    rt.key(rune::KeyEvent { key: Key::Enter, mods: rune::Mods::CMD });
+    frames(&mut rt, 3);
+    assert_eq!(rt.state.data.bills.len(), before + 1);
+    assert_eq!(rt.state.data.bills.last().map(|b| b.tags.clone()).unwrap_or_default(), ["conference", "reimbursable"]);
+    let f = rt.state.expenses.form.as_ref().unwrap_or_else(|| panic!("the dialog stays open"));
+    assert!(f.tags.chips.is_empty() && f.tags.typed().is_empty(), "everything but the date and category is cleared");
+    assert_eq!(focused_key(&rt).as_deref(), Some(super::bill_form::FIRST_FIELD), "focus is back on the first field");
+    // An edited bill opens with its tags as chips.
+    let id = rt.state.data.bills.last().map(|b| b.id).unwrap_or_default();
+    rt.update(move |s, _| {
+        s.cancel_bill_form();
+        s.open_edit_bill(id);
+    });
+    frames(&mut rt, 3);
+    assert_eq!(chips(&rt), ["conference", "reimbursable"]);
+    assert!(rt.find("expenses/bill/tag-conference").is_some() && rt.find("expenses/bill/tag-reimbursable").is_some());
+}
+
+#[test]
+fn a_tag_too_long_is_refused_and_pasted_commas_make_chips() {
     let mut app = App::scene(demo_more::tagged(), Route::Expenses);
     app.open_add_bill();
     let before = app.data.bills.len();
+    let long = "x".repeat(41);
     if let Some(f) = &mut app.expenses.form {
         f.category = app.data.categories.first().map(|c| c.id);
         f.amount.edit = rune::TextEdit::new("5");
-        f.tags.edit = rune::TextEdit::new("x".repeat(41));
+        f.tags.typing.edit = rune::TextEdit::new(long.clone());
     }
+    // Saving with it typed is refused, with why under the field; so is making it a chip.
     assert!(app.submit_bill_form_and_stay().is_none());
-    assert_eq!(app.expenses.form.as_ref().and_then(|f| f.tags.error.clone()).as_deref(), Some("A tag can be at most 40 characters."));
+    assert_eq!(app.expenses.form.as_ref().and_then(|f| f.tags.typing.error.clone()).as_deref(), Some("A tag can be at most 40 characters."));
+    let data = app.data.clone();
     if let Some(f) = &mut app.expenses.form {
-        f.tags.edit = rune::TextEdit::new("Reimbursable, one-off");
+        f.tags.typing.error = None;
+        assert!(f.tags.take(&data, None), "the key was used");
+        assert!(f.tags.chips.is_empty() && f.tags.typed() == long && f.tags.typing.error.is_some());
+        // Pasted text with commas: every finished part is a chip, the rest stays to be typed on.
+        f.tags.typing.edit = rune::TextEdit::new("Reimbursable, one-off,, conf");
+        f.tags.changed(&data);
+        assert_eq!((f.tags.chips.clone(), f.tags.typed()), (vec!["reimbursable".to_owned(), "one-off".to_owned()], "conf"));
+        assert!(f.tags.typing.error.is_none());
+        // A part too long stops there, with why.
+        f.tags.typing.edit = rune::TextEdit::new(format!("{long}, b"));
+        f.tags.changed(&data);
+        assert!(f.tags.chips.len() == 2 && f.tags.typing.error.is_some());
+        f.tags.typing.edit = rune::TextEdit::new("conf");
+        f.tags.changed(&data);
     }
     assert!(app.submit_bill_form_and_stay().is_some());
     assert_eq!(app.data.bills.len(), before + 1);
-    assert_eq!(app.data.bills.last().map(|b| b.tags.clone()).unwrap_or_default(), ["reimbursable", "one-off"], "the spelling in use is kept");
-    assert!(app.expenses.form.as_ref().is_some_and(|f| f.tags.edit.text.is_empty()), "everything but the date and category is cleared");
+    assert_eq!(app.data.bills.last().map(|b| b.tags.clone()).unwrap_or_default(), ["reimbursable", "one-off", "conf"], "the pending text is a tag as it stands, not its best match");
+    assert!(app.expenses.form.as_ref().is_some_and(|f| f.tags.chips.is_empty() && f.tags.typed().is_empty()));
+}
+
+#[test]
+fn a_tag_is_a_chip_in_the_list_the_tags_dialog_and_the_filter() {
+    let mut rt = start();
+    // The toolbar's filter names one chosen tag as its chip, several by their number.
+    rt.update(|s, _| s.toggle_tag_filter("reimbursable"));
+    frames(&mut rt, 2);
+    let trigger = |rt: &Runtime<App>| {
+        let tree = rt.accessibility_json();
+        let menu = node(&tree, "expenses/tags-menu-trigger").unwrap_or_else(|| panic!("the Tags control")).clone();
+        crate::testutil::find(&menu, &|n| n["role"] == "button").and_then(|n| n["name"].as_str()).unwrap_or_default().to_owned()
+    };
+    assert_eq!(trigger(&rt), "Tag: reimbursable", "named in words, drawn as the tag's chip");
+    rt.update(|s, _| s.toggle_tag_filter("conference"));
+    frames(&mut rt, 2);
+    assert_eq!(trigger(&rt), "2 tags");
+    // The Tags dialog lists each tag.
+    rt.update(|s, _| s.open_tags());
+    frames(&mut rt, 3);
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "kitchen remodel") && shows_text(&tree, "vacation 2027"));
 }
 
 #[test]
@@ -234,4 +415,88 @@ fn a_book_without_tags_shows_no_tags_control_or_column() {
     let tree = rt.accessibility_json();
     assert!(node(&tree, "expenses/tags-menu-trigger").is_none());
     assert!(!shows_text(&tree, "Tags"));
+}
+
+#[test]
+fn only_what_was_offered_is_taken_in_place_of_what_was_typed() {
+    use super::tag_input::TagsDraft;
+    let mut d = demo::data();
+    d.bills[0].tags = vec!["tax".into()];
+    d.bills[1].tags = vec!["tax 2026".into()];
+    d.bills[2].tags = vec!["reimbursable".into()];
+    // Typed in full, a tag the bill already has: nothing is offered (not the longer tag that
+    // starts the same), and Tab or a comma only clears the text.
+    let mut t = TagsDraft::of(&["tax".to_owned()]);
+    t.typing = crate::ui::TextDraft::new("Tax");
+    assert!(t.search(&d).is_empty() && !t.list_open(&d));
+    assert!(t.take(&d, None));
+    assert_eq!((t.chips.as_slice(), t.typed()), (&["tax".to_owned()][..], ""));
+    // The start of a tag, with the list up: the highlighted match is taken.
+    let mut t = TagsDraft { typing: crate::ui::TextDraft::new("re"), ..TagsDraft::default() };
+    assert!(t.list_open(&d) && t.take(&d, None));
+    assert_eq!(t.chips, ["reimbursable"]);
+    // The same with the list shut by Esc: nothing is offered, so what was typed is the tag.
+    let mut t = TagsDraft { typing: crate::ui::TextDraft::new("re"), closed: true, ..TagsDraft::default() };
+    assert!(!t.list_open(&d) && t.take(&d, None));
+    assert_eq!(t.chips, ["re"]);
+}
+
+#[test]
+fn a_paste_with_one_tag_too_long_keeps_only_what_isnt_a_chip_yet() {
+    use super::tag_input::TagsDraft;
+    let d = demo::data();
+    let long = "x".repeat(41);
+    let mut t = TagsDraft { typing: crate::ui::TextDraft::new(&format!("tax, {long}, fuel")), ..TagsDraft::default() };
+    t.changed(&d);
+    // "tax" is a chip and has left the text; the tag that can't be one stays, with why.
+    assert_eq!(t.chips, ["tax"]);
+    assert_eq!(t.typed(), format!("{long}, fuel"));
+    assert!(t.typing.error.is_some());
+    // The chip taken away, the long tag mended: "tax" doesn't come back from the text.
+    t.remove("tax");
+    t.typing = crate::ui::TextDraft::new("short, fuel");
+    t.changed(&d);
+    assert_eq!((t.chips.as_slice(), t.typed()), (&["short".to_owned()][..], "fuel"));
+}
+
+#[test]
+fn a_row_is_taken_by_a_press_that_lasts_longer_than_a_frame() {
+    // A real click: the button goes down, frames pass, it comes up. (`rt.click` does both at
+    // once, and so can't tell whether the press itself shut the list under the pointer.)
+    let mut rt = tagging();
+    type_text(&mut rt, "re");
+    for key in ["expenses/bill/tag-option-kitchen remodel", "expenses/bill/tag-create"] {
+        if key.ends_with("create") {
+            type_text(&mut rt, "brand new");
+        }
+        frames(&mut rt, 3);
+        let (x, y) = rt.find(key).unwrap_or_else(|| panic!("{key} is on screen"));
+        rt.pointer_move(x + 20.0, y + 10.0);
+        rt.pointer_down(x + 20.0, y + 10.0);
+        frames(&mut rt, 6);
+        rt.pointer_up(x + 20.0, y + 10.0);
+        frames(&mut rt, 3);
+    }
+    assert_eq!(chips(&rt), ["kitchen remodel", "brand new"]);
+    assert_eq!(focused_key(&rt).as_deref(), Some("input"), "the field keeps the focus for the next tag");
+}
+
+#[test]
+fn mending_a_tag_too_long_where_it_is_doesnt_move_the_caret() {
+    use super::tag_input::TagsDraft;
+    let d = demo::data();
+    let long = "x".repeat(42);
+    let mut t = TagsDraft { typing: crate::ui::TextDraft::new(&format!("food, {long}, rent")), ..TagsDraft::default() };
+    t.changed(&d);
+    assert_eq!((t.chips.as_slice(), t.typed()), (&["food".to_owned()][..], format!("{long}, rent").as_str()));
+    // One x deleted from the long tag, the caret just after it: still too long, and the
+    // text is left as it is under the caret (replacing it would send the caret to the end,
+    // and the next Backspace into "rent").
+    let mended = format!("{}, rent", "x".repeat(41));
+    let mut edit = rune::TextEdit::new(&mended);
+    edit.set_caret(41);
+    t.typing.edit = edit;
+    t.changed(&d);
+    assert_eq!(t.typed(), mended);
+    assert_eq!((t.typing.edit.anchor, t.typing.edit.focus), (41, 41), "the caret stays where the mending is");
 }

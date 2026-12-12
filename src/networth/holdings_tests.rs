@@ -372,8 +372,11 @@ fn holdings_in_an_account_with_no_balance_yet_say_so() {
 
 #[test]
 fn refresh_prices_isnt_offered_on_a_page_it_wouldnt_price() {
-    // An active asset with ticker holdings: the button is on its page.
-    let mut rt = runtime(App::scene(demo_more::held(), Route::NetWorth));
+    // An active asset with ticker holdings (and the book's Prices switch on): the button is
+    // on its page.
+    let mut held = demo_more::held();
+    held.allow_prices_in("USD");
+    let mut rt = runtime(App::scene(held, Route::NetWorth));
     let brokerage = rt.state.data.accounts.iter().find(|a| a.name == "Brokerage").map(|a| a.id).unwrap_or_else(|| panic!("Brokerage"));
     rt.update(move |s, _| s.networth.account = Some(brokerage));
     rt.frame(0.0);

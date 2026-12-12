@@ -177,6 +177,15 @@ pub fn check_name(typed: &str, taken: &[String], current: Option<&str>) -> Resul
     Ok(name.to_owned())
 }
 
+/// `base 7`, with `base` giving up its last letters when the number wouldn't fit inside the
+/// length limit.
+fn with_number(base: &str, i: u32) -> String {
+    let suffix = format!(" {i}");
+    let keep = MAX_NAME.saturating_sub(suffix.chars().count());
+    let stem: String = base.chars().take(keep).collect();
+    format!("{}{suffix}", stem.trim_end())
+}
+
 /// `base` if no book has it, else `base 2`, `base 3`…: a name that is free.
 pub fn free_name(base: &str, taken: &[String]) -> String {
     let base = base.trim();
@@ -185,40 +194,44 @@ pub fn free_name(base: &str, taken: &[String]) -> String {
     if free(base) {
         return base.to_owned();
     }
-    // The number has to fit inside the length limit, so a long base gives up its last letters.
-    (2..10_000u32)
-        .map(|i| {
-            let suffix = format!(" {i}");
-            let keep = MAX_NAME.saturating_sub(suffix.chars().count());
-            let stem: String = base.chars().take(keep).collect();
-            format!("{}{suffix}", stem.trim_end())
-        })
-        .find(|n| free(n))
-        .unwrap_or_else(|| base.to_owned())
+    (2..10_000u32).map(|i| with_number(base, i)).find(|n| free(n)).unwrap_or_else(|| base.to_owned())
 }
 
-/// A book name suggested by a file's name: `Parents-backup.json` → `Parents`. Drops the
-/// extension and a trailing "backup"/"copy"/date-ish word, turns `-` and `_` into spaces and
-/// drops characters a name can't have.
-pub fn suggest_name(file_stem: &str) -> String {
-    let cleaned: String = file_stem
-        .chars()
-        .map(|c| if matches!(c, '-' | '_' | '.') { ' ' } else { c })
-        .filter(|c| !matches!(c, '/' | ':' | '\\') && !c.is_control())
-        .collect();
-    let mut words: Vec<&str> = cleaned.split_whitespace().collect();
-    while words.len() > 1 {
-        let Some(last) = words.last() else { break };
-        let lower = last.to_lowercase();
-        let noise = matches!(lower.as_str(), "backup" | "copy" | "export" | "money") || last.chars().all(|c| c.is_ascii_digit());
-        if !noise {
-            break;
-        }
-        words.pop();
+/// [`free_name`] for a name that may already end in a number: a taken `Home 2` counts on to
+/// `Home 3`, not `Home 2 2`. What an imported book is called when its file's name is taken.
+pub fn numbered_name(base: &str, taken: &[String]) -> String {
+    let base = base.trim();
+    let free = |n: &str| check_name(n, taken, None).is_ok();
+    if base.is_empty() || free(base) {
+        return free_name(base, taken);
     }
-    let name: String = words.join(" ").chars().take(MAX_NAME).collect();
-    let name = name.trim().to_owned();
-    if name.is_empty() || name.to_lowercase() == "money" { "Imported".into() } else { name }
+    if let Some((root, number)) = base.rsplit_once(' ')
+        && let Ok(n) = number.parse::<u32>()
+        // A small number is a count; a larger one is a year or a reference, and is kept.
+        && (2..100).contains(&n)
+        && !root.trim().is_empty()
+        && let Some(next) = (n + 1..n + 10_000).map(|i| with_number(root.trim_end(), i)).find(|c| free(c))
+    {
+        return next;
+    }
+    free_name(base, taken)
+}
+
+/// The name a book imported from the file `<stem>.json` gets: the file's own name, as it is,
+/// whenever that can be a book's name. A name that can't (too long, a slash, a colon, a
+/// leading dot, nothing at all) becomes the nearest one that can: those characters turn into
+/// spaces, leading dots go, it is cut at the length limit, and a name with nothing left is
+/// "Imported book". Whether another book has the name is [`numbered_name`]'s business.
+pub fn name_from_file(file_stem: &str) -> String {
+    let name = file_stem.trim();
+    if check_name(name, &[], None).is_ok() {
+        return name.to_owned();
+    }
+    let cleaned: String = name.chars().filter(|c| !c.is_control()).map(|c| if matches!(c, '/' | ':' | '\\') { ' ' } else { c }).collect();
+    let words: Vec<&str> = cleaned.trim_start_matches(['.', ' ']).split_whitespace().collect();
+    let cut: String = words.join(" ").chars().take(MAX_NAME).collect();
+    let cut = cut.trim().to_owned();
+    if check_name(&cut, &[], None).is_ok() { cut } else { "Imported book".to_owned() }
 }
 
 /// What a book holds, in a line: for the switcher (net worth), the import preview and the

@@ -16,42 +16,53 @@ pub fn tag_key(tag: &str) -> String {
     tag.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
 }
 
-/// The tags typed in a comma-separated field: trimmed, inner space collapsed, empties and
-/// repeats (ignoring case) dropped, order kept. `Err` names a tag that is too long.
-pub fn parse_tags(text: &str) -> Result<Vec<String>, String> {
-    let mut out: Vec<String> = Vec::new();
-    for part in text.split(',') {
-        let tag = part.split_whitespace().collect::<Vec<_>>().join(" ");
-        if tag.is_empty() || out.iter().any(|t| tag_key(t) == tag_key(&tag)) {
-            continue;
-        }
-        if tag.chars().count() > MAX_TAG_LEN {
-            return Err(format!("A tag can be at most {MAX_TAG_LEN} characters."));
-        }
-        out.push(tag);
+/// One tag as typed: trimmed, inner space collapsed. `Ok(None)`: nothing was typed. `Err`
+/// says why it can't be a tag (too long). A comma never gets this far: it ends a tag.
+pub fn tidy_tag(typed: &str) -> Result<Option<String>, String> {
+    let tag = typed.replace(',', " ").split_whitespace().collect::<Vec<_>>().join(" ");
+    if tag.is_empty() {
+        return Ok(None);
     }
-    Ok(out)
+    if tag.chars().count() > MAX_TAG_LEN {
+        return Err(format!("A tag can be at most {MAX_TAG_LEN} characters."));
+    }
+    Ok(Some(tag))
 }
 
-/// The text of a tags field for `tags`.
-pub fn join_tags(tags: &[String]) -> String {
-    tags.join(", ")
+/// What a bill's tag field offers for what is being typed: the book's tags that match, and
+/// whether the typed text itself would be a new tag.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TagSearch {
+    /// The matching tags not on the bill yet, best first: those that start with what was
+    /// typed, then those that contain it, each group most used first. Six at most.
+    pub matches: Vec<TagInfo>,
+    /// The typed text, tidied, when no tag in the book is it (ignoring case and space) and
+    /// it isn't on the bill already: the list's last row, `Create "…"`.
+    pub create: Option<String>,
 }
 
-/// The part of a tags field still being typed: what follows the last comma, trimmed at the
-/// front.
-pub fn typing(text: &str) -> &str {
-    text.rsplit(',').next().unwrap_or("").trim_start()
+impl TagSearch {
+    /// How many rows the list has.
+    pub fn len(&self) -> usize {
+        self.matches.len() + usize::from(self.create.is_some())
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// The tag row `i` stands for (the matches, then the one to create).
+    pub fn row(&self, i: usize) -> Option<&str> {
+        match self.matches.get(i) {
+            Some(t) => Some(&t.name),
+            None if i == self.matches.len() => self.create.as_deref(),
+            None => None,
+        }
+    }
 }
 
-/// `text` with the part being typed replaced by `tag` and ready for the next one.
-pub fn complete(text: &str, tag: &str) -> String {
-    let head = match text.rfind(',') {
-        Some(i) => format!("{} ", &text[..=i]),
-        None => String::new(),
-    };
-    format!("{head}{tag}, ")
-}
+/// The most rows of matching tags a search lists.
+pub const MAX_MATCHES: usize = 6;
 
 /// A tag with what it's on.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -161,17 +172,45 @@ impl Data {
         tags.into_iter().map(|t| known.iter().find(|k| tag_key(&k.name) == tag_key(&t)).map_or(t, |k| k.name.clone())).collect()
     }
 
-    /// The tag to offer for what is being typed: the most used one that starts with it
-    /// (ignoring case), leaving out those in `already`. Nothing for an empty start.
-    pub fn suggest_tag(&self, start: &str, already: &[String]) -> Option<String> {
-        let start = tag_key(start);
-        if start.is_empty() {
-            return None;
+    /// Searches the book's tags for what is being typed in a bill's tag field, leaving out
+    /// the tags the bill has `already`. Compared as tags always are: ignoring case and inner
+    /// and outer space. Nothing for an empty search.
+    pub fn search_tags(&self, typed: &str, already: &[String]) -> TagSearch {
+        let key = tag_key(&typed.replace(',', " "));
+        if key.is_empty() {
+            return TagSearch::default();
         }
-        let mut tags = self.tags();
-        tags.retain(|t| tag_key(&t.name).starts_with(&start) && tag_key(&t.name) != start && !already.iter().any(|a| tag_key(a) == tag_key(&t.name)));
-        tags.sort_by_key(|t| std::cmp::Reverse(t.bills));
-        tags.into_iter().next().map(|t| t.name)
+        let on_bill = |name: &str| already.iter().any(|a| tag_key(a) == tag_key(name));
+        // What is typed is a tag the bill has: nothing is offered (not a longer tag that
+        // starts the same), so Tab or a comma only clears it.
+        if on_bill(&key) {
+            return TagSearch::default();
+        }
+        let known = self.tags();
+        let exists = known.iter().any(|t| tag_key(&t.name) == key);
+        let mut starts: Vec<TagInfo> = Vec::new();
+        let mut contains: Vec<TagInfo> = Vec::new();
+        for t in known.into_iter().filter(|t| !on_bill(&t.name)) {
+            let k = tag_key(&t.name);
+            if k.starts_with(&key) {
+                starts.push(t);
+            } else if k.contains(&key) {
+                contains.push(t);
+            }
+        }
+        // Most used first; the sort is stable, so ties stay in name order.
+        starts.sort_by_key(|t| std::cmp::Reverse(t.bills));
+        contains.sort_by_key(|t| std::cmp::Reverse(t.bills));
+        // A tag typed in full comes first whatever its use.
+        starts.sort_by_key(|t| tag_key(&t.name) != key);
+        let mut matches = starts;
+        matches.extend(contains);
+        matches.truncate(MAX_MATCHES);
+        let create = match tidy_tag(typed) {
+            Ok(Some(tag)) if !exists && !on_bill(&tag) => Some(tag),
+            _ => None,
+        };
+        TagSearch { matches, create }
     }
 
     /// Renames a tag on every bill. Renaming onto a tag that exists merges the two (a bill

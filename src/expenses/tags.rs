@@ -1,20 +1,19 @@
-//! Tags on Expenses: the Tags field of the bill dialog, the toolbar's Tags menu (the filter),
-//! and the Tags dialog where tags are tidied afterwards (rename, merge by renaming onto
-//! another, delete).
+//! Tags on Expenses: the toolbar's Tags menu (the filter), and the Tags dialog where tags
+//! are tidied afterwards (rename, merge by renaming onto another, delete). The bill dialog's
+//! Tags field is `tag_input.rs`. A tag is drawn as a chip (`ui::chip`) wherever it is named.
 //!
-//! Keys: `expenses/bill/tags` (the field), `expenses/tags-menu` (`-trigger`), its items
+//! Keys: `expenses/tags-menu` (`-trigger`), its items
 //! `expenses/tag-pick-{tag key}`, `expenses/tags-any`, `expenses/tags-all`,
 //! `expenses/tags-clear`, `expenses/tags-manage`; the dialog `expenses/tags` with rows
 //! `expenses/tag-{tag key}` (`/rename`, `/delete`), `expenses/tag-rename`,
 //! `expenses/tag-delete`.
 
-use rune::{El, Key, KeyEvent, TextEdit, Tx, col, row, text};
+use rune::{El, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, Dialog, Kit, Menu, MenuItem};
 
-use super::BillForm;
 use crate::app::App;
 use crate::model::book::plural;
-use crate::model::tags::{MAX_TAG_LEN, TagInfo, complete, parse_tags, tag_key, typing};
+use crate::model::tags::{MAX_TAG_LEN, TagInfo, tag_key};
 use crate::ui::{ConfirmDialog, EmptyState, FormDialog, LabeledInput, TextDraft, buttons, icons};
 
 /// Which part of the Tags dialog shows.
@@ -24,47 +23,6 @@ pub enum TagsDialog {
     /// Renaming `tag`; the new name is in `name`.
     Rename { tag: String, name: Box<TextDraft> },
     Delete(String),
-}
-
-/// The tag to offer for what is being typed in the bill form's Tags field.
-pub fn suggestion(s: &App) -> Option<String> {
-    let f = s.expenses.form.as_ref()?;
-    let text = &f.tags.edit.text;
-    let already = parse_tags(text.rsplit_once(',').map_or("", |(head, _)| head)).unwrap_or_default();
-    s.data.suggest_tag(typing(text), &already)
-}
-
-/// The Tags field: comma-separated, last in the form. Tab takes the offered tag (and stays in
-/// the field for the next); with nothing offered Tab moves on, and Return saves as anywhere.
-pub fn field(s: &App, k: &Kit, f: &BillForm) -> El {
-    let input = LabeledInput::new(&f.tags, "Tags")
-        .placeholder("Optional, separated by commas")
-        .key("expenses/bill/tags")
-        .build(k, |s: &mut App| &mut s.expenses.form.get_or_insert_with(BillForm::default).tags);
-    let take = |s: &mut App, ev: &KeyEvent, _: &mut Tx| {
-        if ev.key != Key::Tab || ev.mods.shift || ev.mods.cmd || ev.mods.alt || ev.mods.ctrl {
-            return false;
-        }
-        let Some(tag) = suggestion(s) else { return false };
-        let Some(f) = s.expenses.form.as_mut() else { return false };
-        let done = complete(&f.tags.edit.text, &tag);
-        let mut edit = TextEdit::new(done.clone());
-        edit.set_caret(done.len());
-        edit.focused = f.tags.edit.focused;
-        f.tags.edit = edit;
-        f.tags.error = None;
-        true
-    };
-    let hint = match suggestion(s) {
-        Some(tag) => format!("Tab adds \u{201c}{tag}\u{201d}."),
-        None => "Commas separate tags. A new word is a new tag.".to_owned(),
-    };
-    col()
-        .w_full()
-        .gap(4.0)
-        .on_key_preview(take)
-        .child(input)
-        .child(text(hint).font(k.ty.small).color(k.c.text_muted).single_line().truncate().key("expenses/bill/tags-hint").role("status"))
 }
 
 /// "9 bills · $1,392".
@@ -79,18 +37,33 @@ pub fn menu(s: &App, k: &Kit, layer: &mut Vec<El>, year: i32) -> Option<El> {
     if !s.data.bills.iter().any(|b| !b.tags.is_empty()) {
         return None;
     }
+    // What the control says is chosen: nothing ("Tags"), the one tag as its chip, or how
+    // many (the menu's ticks say which).
     let label = match ui.tags.tags.as_slice() {
         [] => "Tags".to_owned(),
         [one] => format!("Tag: {one}"),
         many => format!("{} tags", many.len()),
     };
     let variant = if ui.tags.is_active() { ButtonVariant::Neutral } else { ButtonVariant::Ghost };
-    let trigger = Button::new(label)
+    let mut trigger = Button::new(label.clone());
+    if let Some(one) = ui.tags.single() {
+        let (one, kit) = (one.to_owned(), k.clone());
+        trigger = trigger.label_with(move |style, ink| {
+            row()
+                .gap(6.0)
+                .items_center()
+                .child(text("Tag").font(style).color(ink))
+                .child(crate::ui::chip::Chip::<App>::new(one).max_width(180.0).build(&kit))
+        });
+    }
+    let trigger = trigger
         .variant(variant)
         .trailing_with(|ink| rune::icon(&icons::CHEVRON_DOWN, 12.0).color(ink))
         .help("Show only bills with these tags")
         .on_press(|s: &mut App, _: &mut Tx| s.expenses.tags_menu = !s.expenses.tags_menu)
-        .build(k);
+        .build(k)
+        // Named in words whatever is drawn in it.
+        .label(label);
     let mut m = Menu::new("expenses/tags-menu").trigger(trigger).open(ui.tags_menu).on_close(|s: &mut App| s.expenses.tags_menu = false);
     // The tags used this year (in scope), plus any chosen one that isn't.
     let mut listed = s.data.tags_in(year, ui.scope);
@@ -171,17 +144,17 @@ fn list(s: &App, k: &Kit, layer: &mut Vec<El>) {
         row()
             .key(format!("expenses/tag-{key}"))
             .w_full()
-            .min_h(40.0)
+            .min_h(48.0)
             .gap(8.0)
             .items_center()
             .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
             .child(
                 col()
-                    .gap(1.0)
                     .grow(1.0)
                     .shrink()
                     .min_w(0.0)
-                    .child(text(t.name.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate())
+                    .gap(3.0)
+                    .child(row().w_full().child(crate::ui::chip::Chip::<()>::new(t.name.clone()).shrink_to(72.0).build(k)))
                     .child(text(format!("{} in all years", facts(s, t))).font(k.ty.small).color(k.c.text_muted).single_line().truncate()),
             )
             .child(
@@ -201,7 +174,7 @@ fn list(s: &App, k: &Kit, layer: &mut Vec<El>) {
     });
     let mut body = col().key("expenses/tags/list").w_full().children(rows);
     if tags.is_empty() {
-        body = body.child(text("No tags yet. Type one in the Tags field of a bill.").font(k.ty.ui).color(k.c.text_muted));
+        body = body.child(text("No tags yet. Add one in the Tags field of a bill.").font(k.ty.ui).color(k.c.text_muted));
     }
     let done = Button::new("Done")
         .variant(ButtonVariant::Contrast)
@@ -210,7 +183,7 @@ fn list(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .default_button()
         .key("expenses/tags/done");
     Dialog::new("expenses/tags", "Tags")
-        .description("Tags are made by typing them on a bill. Renaming one to a name that exists merges the two. Deleting a tag takes it off its bills; the bills stay.")
+        .description("Tags are made on a bill. Renaming one to a name that exists merges the two. Deleting a tag takes it off its bills; the bills stay.")
         .open(true)
         .width(500.0)
         .fit()

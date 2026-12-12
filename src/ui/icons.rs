@@ -104,3 +104,17 @@ line_icon!(CHEVRON_DOWN, "money-chev", r#"<path d="m4.5 6.5 3.5 3.5 3.5-3.5"/>"#
 line_icon!(MINUS, "money-minus", r#"<path d="M3.5 8h9"/>"#);
 line_icon!(SIDEBAR, "money-sidebar", r#"<rect x="2" y="3" width="12" height="10" rx="2"/><path d="M6 3v10"/>"#);
 line_icon!(DOTS, "money-dots", r#"<circle cx="3.5" cy="8" r=".9"/><circle cx="8" cy="8" r=".9"/><circle cx="12.5" cy="8" r=".9"/>"#);
+
+/// "i" in a circle: more about this setting (`ui::info`).
+pub static INFO: Icon = Icon {
+    name: "money-info",
+    view: 16.0,
+    body: r#"<circle cx="8" cy="8" r="5.6" stroke="currentColor" stroke-width="1.2" fill="none"/><path d="M8 7.4V10.9" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="8" cy="5.2" r="0.85" fill="currentColor"/>"#,
+};
+
+/// A small "x": takes a chip away (`ui::chip`).
+pub static CLOSE_SMALL: Icon = Icon {
+    name: "money-close-small",
+    view: 10.0,
+    body: r#"<path d="M2.5 2.5L7.5 7.5M7.5 2.5L2.5 7.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>"#,
+};

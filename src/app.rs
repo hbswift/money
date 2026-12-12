@@ -42,6 +42,17 @@ pub enum Route {
 /// The book a scene or test opens on.
 pub const SCENE_BOOK: &str = "Home";
 
+/// Renders every scene at another text size (`smallest`, `small`, `large`, `largest`): a
+/// snapshot aid, so any screen can be looked at at any size (`MONEY_TEXT_SIZE=largest
+/// scripts/snaps.sh`). Only scenes read it; the app's own size is this Mac's preference.
+pub const TEXT_SIZE_ENV: &str = "MONEY_TEXT_SIZE";
+
+/// The text size scenes are built at: [`TEXT_SIZE_ENV`]'s, looked up through `var` (tests
+/// can't set process env), else the default.
+pub fn scene_text_size(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> crate::ui::theme::TextSize {
+    var(TEXT_SIZE_ENV).and_then(|v| crate::ui::theme::TextSize::from_id(v.to_str()?.trim())).unwrap_or_default()
+}
+
 pub struct App {
     /// The open book's document. Read freely; change only through [`App::edit`].
     pub data: Data,
@@ -63,6 +74,12 @@ pub struct App {
     /// Whether quitting saves the view choices (`view_prefs`): only the real app, never scenes
     /// or tests.
     pub remember_view: bool,
+    /// Light, dark or as the system: this Mac's choice (Settings › This Mac, `view_prefs`).
+    pub appearance: crate::ui::theme::Appearance,
+    /// How large everything is drawn: this Mac's choice too.
+    pub text_size: crate::ui::theme::TextSize,
+    /// The log (`crate::log`): off in scenes, in memory in tests, the file in the real app.
+    pub log: crate::log::Log,
 
     // Each feature's transient view state (open dialogs, drafts, selections, hover). The type
     // lives in the feature's module and is the feature's to extend.
@@ -101,6 +118,10 @@ impl App {
             sidebar: PaneState::new(220.0).range(180.0, 320.0),
             placement: None,
             remember_view: false,
+            appearance: Default::default(),
+            text_size: Default::default(),
+            // The store's log, so the app and its thread write to one place.
+            log: store.as_ref().map(|s| s.vault().log().clone()).unwrap_or_default(),
             books,
             overview: Default::default(),
             networth: Default::default(),
@@ -169,6 +190,7 @@ impl App {
         let mut app = App::new(data, None, demo::today());
         app.route = route;
         app.books.list = crate::books::scenes::listed(&app);
+        app.text_size = scene_text_size(|k| std::env::var_os(k));
         app
     }
 
@@ -304,6 +326,9 @@ impl App {
     /// `App::on_quit`: writes everything now, waiting a few seconds at most, and remembers the
     /// view (`view_prefs`) in the real app.
     pub fn flush(&mut self) {
+        // A Touch ID sheet still up would keep the store's thread, and every save behind it,
+        // waiting longer than quitting does: it is taken down.
+        crate::books::touch_id::stop_waiting();
         // A save that failed earlier gets one more try now, in case its cause has gone.
         self.resave_after_failure();
         self.poll();
@@ -320,6 +345,18 @@ impl App {
         if self.remember_view {
             crate::view_prefs::ViewPrefs::capture(self).save();
         }
+        self.log.line("app", "quit");
+        self.log.flush(Duration::from_secs(2));
+    }
+
+    /// Writes the view choices now, off the UI thread, rather than only at quit: for the few
+    /// that must not be lost to a crash (that the Touch ID offer has been made) and the ones
+    /// a person expects to stick the moment they choose them (appearance, text size).
+    pub(crate) fn remember_view_now(&self) {
+        if !self.remember_view {
+            return;
+        }
+        crate::view_prefs::ViewPrefs::capture(self).save_soon();
     }
 
     /// The calendar date is now `now`: `today` follows it, so what is recorded from here on

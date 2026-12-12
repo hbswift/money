@@ -56,6 +56,26 @@ pub const SCENES: &[Scene] = &[
     ("networth-account-over", |s| account_scene(s, "Roth IRA")),
     ("networth-account-empty", |s| account_scene(s, "401(k)")),
     ("networth-account-liability", |s| account_scene(s, "Mortgage")),
+    ("networth-liability-credit", |s| {
+        // A credit card paid over: it is owed to you. Written as a credit in the ordinary
+        // ink (never a minus in the loss colour), and net worth is the higher for it.
+        *s = App::scene(crate::model::demo_more::overpaid(), Route::NetWorth);
+    }),
+    ("networth-account-credit", |s| {
+        // That card's own page.
+        *s = App::scene(crate::model::demo_more::overpaid(), Route::NetWorth);
+        s.networth.account = s.data.accounts.iter().find(|a| a.name == "Visa Signature").map(|a| a.id);
+    }),
+    ("networth-add-credit", |s| {
+        // Add account with a balance below zero typed: a card that starts in credit.
+        *s = App::scene(demo::data(), Route::NetWorth);
+        s.open_add_account();
+        if let Some(f) = &mut s.networth.add {
+            f.name.edit = rune::TextEdit::new("Store card");
+            f.category = crate::model::AccountCategory::CreditCard;
+            f.balance.edit = rune::TextEdit::new("-45.10");
+        }
+    }),
     ("networth-holding-add", |s| {
         account_scene(s, "Brokerage");
         holding_scene(s, "Brokerage", ("SCHD", "25", "1,650.00"));
@@ -77,12 +97,15 @@ pub const SCENES: &[Scene] = &[
         }
     }),
     // ---- Refresh prices (canned answers: scenes never touch the network) ----
-    ("networth-refresh-consent", |s| {
+    ("networth-prices-on", |s| {
+        // Settings' Prices switch is on for the book: "Refresh prices" is in the toolbar.
+        // (With it off, as in every other scene of this book, there is no such button.)
         *s = App::scene(crate::model::demo_more::held(), Route::NetWorth);
-        s.refresh_prices();
+        s.data.allow_prices_in("USD");
     }),
     ("networth-refreshing", |s| {
         *s = App::scene(crate::model::demo_more::held(), Route::NetWorth);
+        s.data.allow_prices_in("USD");
         s.prices.state = crate::prices::State::Running { stop: Default::default(), asked: 4, currency: "USD".into() };
     }),
     ("networth-refreshed", |s| refreshed_scene(s, &[("VTI", Ok(296.1)), ("VXUS", Ok(69.4)), ("AAPL", Ok(248.3)), ("BND", Ok(72.8))])),
@@ -124,10 +147,6 @@ pub const SCENES: &[Scene] = &[
         f.shares.edit = rune::TextEdit::new("100");
         s.networth.holding = Some(f);
     }),
-    ("networth-crypto-consent", |s| {
-        *s = App::scene(crate::model::demo_more::hoard(), Route::NetWorth);
-        s.refresh_prices();
-    }),
     ("networth-refresh-no-snapshot", |s| {
         // A new book: one account with holdings and no balance recorded yet. The refresh
         // repriced the holding; no balance moved, so no snapshot was made (Undo still offered).
@@ -140,17 +159,11 @@ pub const SCENES: &[Scene] = &[
         s.prices.state = crate::prices::State::Done(Box::new(report));
     }),
     ("networth-account-no-balance", new_account_scene),
-    ("networth-consent-another", |s| {
-        // Yahoo was agreed to when the book held only tickers; its first coins ask again.
-        *s = App::scene(crate::model::demo_more::hoard(), Route::NetWorth);
-        s.data.agree_to(&[crate::model::prices::Service::Yahoo]);
-        s.refresh_prices();
-    }),
-    ("networth-consent-currency", |s| {
-        // Agreed to already, but the book's file doesn't say its currency (only "kr", which
-        // is three of them): it is asked for from the list.
+    ("networth-refresh-currency", |s| {
+        // The switch is on, but the book's file doesn't say its currency (only "kr", which
+        // is three of them): Refresh prices asks for it, from the list, before sending.
         *s = App::scene(crate::model::demo_more::held(), Route::NetWorth);
-        s.data.agree_to(&crate::model::prices::Service::ALL);
+        s.data.set_prices_on(true);
         s.data.settings.currency_symbol = "kr".into();
         s.data.settings.currency_code.clear();
         s.refresh_prices();

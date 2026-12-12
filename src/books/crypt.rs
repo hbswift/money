@@ -242,17 +242,34 @@ pub struct Envelope {
     ciphertext: Vec<u8>,
 }
 
+/// What went wrong reading JSON, **in fixed words, with where**: never serde's own message,
+/// which quotes the value it didn't expect (``invalid type: string "Dr Smith", expected
+/// i64``), and which a deserializer of ours may word with the value too (a date that isn't
+/// one). What is said of a file that can't be read goes to notices and to the log, which
+/// must never carry an amount, a name, a payee or a note.
+pub fn json_fault(e: &serde_json::Error) -> String {
+    use serde_json::error::Category;
+    let what = match e.classify() {
+        Category::Io => "it couldn't be read through",
+        Category::Eof => "it ends before it is complete",
+        Category::Syntax => "it isn't written as JSON is",
+        Category::Data => "a value is missing, of the wrong kind or out of range",
+    };
+    // A value already parsed has no place in the file to name.
+    if e.line() == 0 { what.to_owned() } else { format!("{what}, at line {}, column {}", e.line(), e.column()) }
+}
+
 impl Envelope {
     /// Reads an envelope, refusing one that is damaged or from a newer Money.
     pub fn parse(bytes: &[u8]) -> Result<Envelope, EnvelopeError> {
         let damaged = |why: &str| EnvelopeError::Damaged(format!("the encrypted file is damaged: {why}"));
-        let value: serde_json::Value = serde_json::from_slice(bytes).map_err(|e| damaged(&format!("not valid JSON ({e})")))?;
+        let value: serde_json::Value = serde_json::from_slice(bytes).map_err(|e| damaged(&format!("not valid JSON ({})", json_fault(&e))))?;
         match value.get(MARKER).and_then(serde_json::Value::as_u64) {
             Some(FORMAT) => {}
             Some(v) if v > FORMAT => return Err(EnvelopeError::Newer(v)),
             _ => return Err(damaged("no usable format version")),
         }
-        let f: File = serde_json::from_value(value).map_err(|e| damaged(&format!("a part is missing ({e})")))?;
+        let f: File = serde_json::from_value(value).map_err(|e| damaged(&format!("a part is missing or wrong ({})", json_fault(&e))))?;
         if f.kdf.name != KDF_NAME || f.kdf.version != ARGON2_VERSION || f.cipher != CIPHER_NAME {
             return Err(damaged("an unknown key derivation or cipher"));
         }

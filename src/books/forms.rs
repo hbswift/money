@@ -1,60 +1,80 @@
-//! The drafts behind the New book and Rename dialogs.
+//! The drafts behind the New book, Import and Rename dialogs.
 
 use std::path::PathBuf;
 
+use crate::books::crypt::Secret;
 use crate::books::folder::{Preview, ReadError};
 use crate::model::{BookColor, BookIcon};
 use crate::ui::{PasswordDraft, TextDraft};
 
-/// New book: a name, a colour, an icon, and what to start from.
+/// New book: a name, a colour, an icon and an optional password. Always an empty book (a
+/// Money file comes in through [`ImportBook`]).
 pub struct NewBook {
     pub name: TextDraft,
     pub color: BookColor,
     /// The book's icon: the book itself until another is picked.
     pub icon: BookIcon,
-    /// "A Money file" rather than "An empty book".
-    pub from_file: bool,
-    /// The file chosen to import from.
-    pub source: Option<PathBuf>,
-    /// What reading `source` found (`None` while it's being read, or before a choice).
-    pub preview: Option<Result<Preview, ReadError>>,
-    /// The name Money last suggested: while the field still holds it, a chosen file's own
-    /// suggestion replaces it; once something else is typed, it stays.
-    pub suggested: String,
     /// A problem with the whole form (the store refused it).
     pub error: Option<String>,
-    /// An optional password for a new empty book, typed twice.
+    /// An optional password, typed twice.
     pub password: PasswordDraft,
     pub again: PasswordDraft,
-    /// The password of an encrypted file chosen for import (asked for before its preview).
-    pub file_password: PasswordDraft,
 }
 
 impl NewBook {
     pub fn new(name: &str, color: BookColor) -> NewBook {
-        NewBook {
-            name: TextDraft::new(name),
-            color,
-            icon: BookIcon::default(),
-            from_file: false,
-            source: None,
-            preview: None,
-            suggested: name.to_owned(),
-            error: None,
-            password: PasswordDraft::default(),
-            again: PasswordDraft::default(),
-            file_password: PasswordDraft::default(),
-        }
+        NewBook { name: TextDraft::new(name), color, icon: BookIcon::default(), error: None, password: PasswordDraft::default(), again: PasswordDraft::default() }
+    }
+}
+
+/// Importing a Money file: the file chosen, what reading it found, and the name its book
+/// will get. Nothing is asked but an encrypted file's password: the name comes from the
+/// file's name, the colour and the icon from inside the file.
+pub struct ImportBook {
+    /// The file chosen.
+    pub source: PathBuf,
+    /// What reading `source` found (`None` while it is being read).
+    pub preview: Option<Result<Preview, ReadError>>,
+    /// The name the book will get: the file's name, numbered on if a book already has it.
+    pub name: String,
+    /// The password of an encrypted file (asked for before its contents can be summarised).
+    pub file_password: PasswordDraft,
+    /// The password the file was last read with. Once that reading has opened an encrypted
+    /// file, this is what the import is sent with, whatever has been done to the field
+    /// since: the preview promised a book that keeps this password.
+    pub opened_with: Option<Secret>,
+    /// A problem with the import itself (the store refused it).
+    pub error: Option<String>,
+}
+
+impl ImportBook {
+    pub fn new(source: PathBuf, name: String) -> ImportBook {
+        ImportBook { source, preview: None, name, file_password: PasswordDraft::default(), opened_with: None, error: None }
     }
 
-    /// Whether the chosen file was read and is a Money file.
     /// The chosen file is encrypted and hasn't been opened yet (no password, or a wrong one).
     pub fn file_locked(&self) -> bool {
         matches!(self.preview, Some(Err(ReadError::Locked { .. })))
     }
 
+    /// The chosen file was read and is a Money file: it can be imported.
     pub fn importable(&self) -> bool {
         matches!(self.preview, Some(Ok(_)))
+    }
+
+    /// The colour and the icon of the book in the file, once they are known: from its
+    /// summary, or, for an encrypted file not opened yet, from its envelope.
+    pub fn marks(&self) -> Option<(BookColor, BookIcon)> {
+        match &self.preview {
+            Some(Ok(p)) => Some((p.summary.color, p.summary.icon)),
+            Some(Err(ReadError::Locked { color, icon, .. })) => Some((*color, *icon)),
+            _ => None,
+        }
+    }
+
+    /// The file's name, for the dialog.
+    pub fn file(&self) -> String {
+        self.source.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
     }
 }
 

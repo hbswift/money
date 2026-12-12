@@ -26,6 +26,10 @@ pub const SCENES: &[Scene] = &[
         on(demo::data())(s);
         s.overview.hover = Some(12);
     }),
+    ("overview-liability-credit", |s| {
+        // A credit card in credit: among the biggest changes, as a credit and a good change.
+        on(crate::model::demo_more::overpaid())(s);
+    }),
     ("overview-places", |s| {
         // Accounts held at places: "Biggest changes" read by place.
         on(crate::model::demo_more::placed())(s);

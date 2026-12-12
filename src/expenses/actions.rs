@@ -84,13 +84,8 @@ impl App {
         if f.amount.error.is_some() {
             return None;
         }
-        let tags = match crate::model::tags::parse_tags(&f.tags.edit.text) {
-            Ok(tags) => tags,
-            Err(e) => {
-                f.tags.error = Some(e);
-                return None;
-            }
-        };
+        // The chips, and whatever is typed and not yet one, as it stands.
+        let tags = f.tags.for_saving(&self.data)?;
         let input = BillInput { date, category, amount, payee: f.payee.value().to_owned(), note: f.note.value().to_owned(), tags };
         match f.editing {
             Some(id) => {

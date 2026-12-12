@@ -121,9 +121,13 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
                     .pt(8.0)
                     .pb(3.0)
                     .items_center()
-                    .label(format!("{}, {}", g.title(), typed.format(sym)))
+                    .label(format!("{}, {}", g.title(), if kind == AccountKind::Liability { crate::ui::owed_words(typed, sym) } else { typed.format(sym) }))
                     .child(text(g.title().to_owned()).font(k.ty.ui_medium).color(k.c.text_base).grow(1.0).shrink().min_w(0.0).single_line().truncate())
-                    .child(MoneyText::new(typed, sym).muted().style(tabular(k.ty.ui)).build(k).w(190.0).pr(9.0)),
+                    .child({
+                        let total = MoneyText::new(typed, sym).muted().style(tabular(k.ty.ui));
+                        // A place whose debts are in credit reads as a credit, not a loss.
+                        if kind == AccountKind::Liability { total.owed() } else { total }.build(k).w(190.0).pr(9.0)
+                    }),
             );
             for l in lines.iter().filter(of_group) {
                 list = list.child(line_row(s, k, sym, l, first));

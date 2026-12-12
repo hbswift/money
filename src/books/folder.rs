@@ -11,7 +11,7 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use super::crypt::{self, Envelope, EnvelopeError, Lock};
+use super::crypt::{self, Envelope, EnvelopeError, Lock, json_fault};
 use super::vault::Keys;
 use crate::model::{BookColor, BookIcon, BookSummary, Data, VERSION};
 
@@ -122,7 +122,7 @@ const MONEY_KEYS: [&str; 6] = ["accounts", "snapshots", "bills", "categories", "
 /// version doesn't know) and JSON that isn't Money's.
 pub fn parse(bytes: &[u8]) -> Result<Data, ReadError> {
     let value: serde_json::Value =
-        serde_json::from_slice(bytes).map_err(|e| ReadError::Damaged(format!("not valid JSON: {e}")))?;
+        serde_json::from_slice(bytes).map_err(|e| ReadError::Damaged(format!("not valid JSON: {}", json_fault(&e))))?;
     let Some(obj) = value.as_object() else { return Err(ReadError::NotMoney) };
     match obj.get("version").and_then(serde_json::Value::as_u64) {
         None if ["accounts", "bills", "snapshots"].iter().any(|k| obj.contains_key(*k)) => {
@@ -135,7 +135,7 @@ pub fn parse(bytes: &[u8]) -> Result<Data, ReadError> {
         Some(_) => {}
     }
     let mut data: Data =
-        serde_json::from_value(value).map_err(|e| ReadError::Damaged(format!("unexpected contents: {e}")))?;
+        serde_json::from_value(value).map_err(|e| ReadError::Damaged(format!("unexpected contents: {}", json_fault(&e))))?;
     data.version = VERSION;
     data.normalize();
     Ok(data)
@@ -469,7 +469,7 @@ pub fn set_aside(path: &Path) -> std::io::Result<PathBuf> {
 
 #[cfg(test)]
 pub use super::import::{import, inspect};
-pub use super::import::{Preview, import_with, inspect_with};
+pub use super::import::{Preview, import_name, import_with, inspect_with};
 
 /// Whether `path` is inside the Books folder (where an export must not go: it would be a book).
 pub fn in_books(root: &Path, path: &Path) -> bool {

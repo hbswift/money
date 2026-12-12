@@ -168,6 +168,8 @@ pub(super) fn cells(s: &App, k: &Kit, c: &Cols, trend: Option<El>, v: Vals) -> V
     let amount = |m: Option<Money>, muted: bool| match m {
         Some(m) => {
             let t = MoneyText::new(m, sym).compact_if_huge().style(style);
+            // A debt below zero is a credit with the lender, not a loss.
+            let t = if liability { t.owed() } else { t };
             if muted { t.muted() } else { t }.build(k).w(AMOUNT_W)
         }
         None => text("\u{2014}").font(k.ty.ui).color(k.c.text_faint).align(Align::End).w(AMOUNT_W).label("Not recorded"),
@@ -217,9 +219,10 @@ fn total_row(s: &App, k: &Kit, c: &Cols, (key, title, note): (&str, &str, Option
     if let Some(n) = note {
         name = name.child(text(format!("\u{b7} {n}")).font(k.ty.ui).color(k.c.text_muted).single_line().truncate().shrink().min_w(0.0));
     }
+    let said = |m: Money| if v.liability { crate::ui::owed_words(m, sym) } else { m.format(sym) };
     let label = match from {
-        Some(f) => format!("{title}: {} to {}", f.format(sym), to.format(sym)),
-        None => format!("{title}: {}", to.format(sym)),
+        Some(f) => format!("{title}: {} to {}", said(f), said(to)),
+        None => format!("{title}: {}", said(to)),
     };
     let mut r = row()
         .key(key.to_owned())
@@ -257,6 +260,7 @@ fn account_row(s: &App, k: &Kit, c: &Cols, a: &Account, (from, to, carried): (Op
         row().w(TREND_W).child(sparkline(&values, k.c.text_muted, 72.0, 18.0))
     });
     let said = match to.or(from) {
+        Some(m) if a.is_liability() => format!("{}, {}", a.name, crate::ui::owed_words(m, sym)),
         Some(m) => format!("{}, {}", a.name, m.format(sym)),
         None => format!("{}, no balance yet", a.name),
     };

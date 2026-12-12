@@ -207,3 +207,19 @@ fn overview_reads_the_biggest_changes_by_place_and_projections_carry_the_heading
     assert!(node(&tree, "projections/place-liabilities-cascade bank").is_some());
     assert!(rt.duplicate_keys().is_empty(), "{:?}", rt.duplicate_keys());
 }
+
+#[test]
+fn a_place_whose_debts_are_in_credit_reads_as_a_credit_in_update_balances() {
+    // The card is $120 in credit and the only debt held where it is: the place's sum is a
+    // credit, as the card's own line is everywhere else, never a minus in the loss colour.
+    let mut d = demo_more::overpaid();
+    for a in d.accounts.iter_mut().filter(|a| a.name == "Visa Signature") {
+        a.place = "Card Co".into();
+    }
+    let mut rt = tall(d, Route::NetWorth);
+    rt.click("networth/update-balances");
+    frames(&mut rt, 3);
+    let tree = rt.accessibility_json();
+    let said = name_of(&tree, "networth/update/place-liabilities-card co");
+    assert!(said.ends_with("$120.00 credit") && !said.contains('\u{2212}'), "{said}");
+}
