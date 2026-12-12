@@ -369,7 +369,7 @@ fn a_damaged_encrypted_book_is_kept_aside_and_never_called_a_wrong_password() {
     // Damage found only once the password is given (what is inside isn't a book): the same.
     let dir = with_private(&vault);
     let lock = super::crypt::Lock::with_cost("hunter2", super::crypt::Cost::TEST).unwrap_or_else(|e| panic!("{e}"));
-    let junk = super::crypt::seal(b"not a book at all", &lock, crate::model::BookColor::Blue).unwrap_or_else(|e| panic!("{e}"));
+    let junk = super::crypt::seal(b"not a book at all", &lock, crate::model::BookColor::Blue, Default::default()).unwrap_or_else(|e| panic!("{e}"));
     std::fs::write(book_path(&dir.0, "Private"), junk).unwrap_or_else(|e| panic!("{e}"));
     vault.set_now(vault.now() + 100 * HOUR);
     let mut rt = launch(&dir, Some("Private"), &vault);

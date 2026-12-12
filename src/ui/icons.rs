@@ -79,6 +79,13 @@ macro_rules! line_icon {
 }
 
 line_icon!(BOOK, "money-book", r#"<path d="M3.5 2.5h7.5a1.5 1.5 0 0 1 1.5 1.5v9.5H5a1.5 1.5 0 0 1-1.5-1.5zM3.5 12a1.5 1.5 0 0 1 1.5-1.5h7.5M6.5 5.5h3.5"/>"#);
+// The other five a book's tile can show (`model::BookIcon`, `ui::book::glyph`); BOOK is the first.
+line_icon!(BOOK_HOUSE, "money-book-house", r#"<path d="M2.5 7.6 8 2.9l5.5 4.7M4 6.7V13h8V6.7M6.8 13V9.6h2.4V13"/>"#);
+line_icon!(BOOK_BRIEFCASE, "money-book-briefcase", r#"<path d="M3.5 5.5h9a1 1 0 0 1 1 1v5.5a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1V6.5a1 1 0 0 1 1-1zM6 5.5V4a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v1.5M2.5 8.8h11"/>"#);
+// The eye is a dot a little heavier than the line, as drawn.
+line_icon!(BOOK_PIGGY_BANK, "money-book-piggy-bank", r#"<path d="M2.8 8.6c0-2.1 2-3.7 4.6-3.7h1.3c.6 0 1.2.1 1.7.3l1.6-1v1.9c.6.5 1 1.1 1.2 1.7h.8v2.3h-1c-.3.6-.8 1.1-1.4 1.5v1.5H9.8v-.9H6.6v.9H4.8v-1.6c-1.2-.7-2-1.7-2-2.9zM6.6 6.9h2.2"/><path d="M10.9 7.8h.01" stroke-width="1.75"/>"#);
+line_icon!(BOOK_SPROUT, "money-book-sprout", r#"<path d="M8 13.5V7.4M8 9.8c-2.9 0-4.5-1.4-4.5-3.8 2.9 0 4.5 1.4 4.5 3.8zM8 7.4c0-2.4 1.6-3.9 4.5-3.9 0 2.5-1.6 3.9-4.5 3.9zM5.5 13.5h5"/>"#);
+line_icon!(BOOK_STAR, "money-book-star", r#"<path d="M8 2.7 9.47 6.28l3.86.29-2.95 2.5.91 3.76L8 10.8l-3.29 2.03.91-3.76-2.95-2.5 3.86-.29z"/>"#);
 line_icon!(UP_DOWN, "money-updown", r#"<path d="m5 6.2 3-3 3 3M5 9.8l3 3 3-3"/>"#);
 line_icon!(CHECK, "money-check", r#"<path d="m3.5 8.5 3 3 6-7"/>"#);
 line_icon!(FOLDER, "money-folder", r#"<path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h2.6l1.4 1.6h5A1.5 1.5 0 0 1 14 6.1v5.4a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z"/>"#);

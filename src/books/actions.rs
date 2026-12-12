@@ -5,7 +5,7 @@ use rune::Tx;
 use super::{Busy, NewBook, RenameBook, folder};
 use crate::app::App;
 use crate::model::book::{check_name, free_name};
-use crate::model::{BookColor, Data};
+use crate::model::{BookColor, BookIcon, Data};
 use super::crypt::Secret;
 use crate::store::Job;
 
@@ -18,6 +18,11 @@ impl App {
     /// The open book's colour.
     pub fn book_color(&self) -> BookColor {
         self.data.settings.color
+    }
+
+    /// The open book's icon.
+    pub fn book_icon(&self) -> BookIcon {
+        self.data.settings.icon
     }
 
     /// Where the open book is saved, if it is.
@@ -213,12 +218,12 @@ impl App {
             }
         };
         f.name.error = None;
-        let color = f.color;
+        let (color, icon) = (f.color, f.icon);
         let job = if f.from_file {
             match (&f.source, f.importable()) {
                 (Some(source), true) => {
                     let password = (!f.file_password.is_empty()).then(|| Secret::new(f.file_password.text()));
-                    Job::Import { name: name.clone(), color, source: source.clone(), password }
+                    Job::Import { name: name.clone(), color, icon, source: source.clone(), password }
                 }
                 _ => {
                     f.error = Some("Choose a Money file to import first.".into());
@@ -237,6 +242,7 @@ impl App {
             };
             let mut data = Data::new_file();
             data.settings.color = color;
+            data.settings.icon = icon;
             Job::Create { name: name.clone(), data: Box::new(data), password }
         };
         if !self.send(job, Busy::Creating(name.clone())) {
@@ -244,6 +250,7 @@ impl App {
             self.books.new_book = None;
             let mut data = Data::new_file();
             data.settings.color = color;
+            data.settings.icon = icon;
             self.open_book(name, data);
         }
     }
@@ -265,6 +272,7 @@ impl App {
         first.name.error = None;
         let mut data = Data::new_file();
         data.settings.color = first.color;
+        data.settings.icon = first.icon;
         if !self.send(Job::Create { name: name.clone(), data: Box::new(data.clone()), password: None }, Busy::Creating(name.clone())) {
             self.open_book(name, data);
         }

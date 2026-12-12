@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
-use crate::model::BookColor;
+use crate::model::{BookColor, BookIcon};
 
 /// The envelope's format version.
 pub const FORMAT: u64 = 1;
@@ -154,9 +154,12 @@ impl Lock {
     }
 }
 
-/// The header as the exact bytes AES-GCM authenticates (see ENCRYPTION.md).
-fn associated(cost: Cost, salt_b64: &str, color: &str) -> String {
-    format!("money-encrypted:{FORMAT}|{KDF_NAME}|{ARGON2_VERSION}|{}|{}|{}|{salt_b64}|{CIPHER_NAME}|{color}", cost.m_kib, cost.t, cost.p)
+/// The header as the exact bytes AES-GCM authenticates (see ENCRYPTION.md). A file with an
+/// `icon` names it second, where a file without one has the KDF's name: no header with an
+/// icon can be the header of a file without one, whatever its colour is made to say.
+fn associated(cost: Cost, salt_b64: &str, color: &str, icon: Option<&str>) -> String {
+    let icon = icon.map(|i| format!("icon={i}|")).unwrap_or_default();
+    format!("money-encrypted:{FORMAT}|{icon}{KDF_NAME}|{ARGON2_VERSION}|{}|{}|{}|{salt_b64}|{CIPHER_NAME}|{color}", cost.m_kib, cost.t, cost.p)
 }
 
 fn check_of(associated: &str, nonce_b64: &str, ciphertext_b64: &str) -> String {
@@ -188,16 +191,19 @@ struct File {
     kdf: KdfFile,
     cipher: String,
     color: String,
+    /// The book's icon. Envelopes written before books had icons have none (the book).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    icon: Option<String>,
     nonce: String,
     ciphertext: String,
     check: String,
 }
 
 /// Encrypts a book's JSON under `lock` with a fresh nonce: the bytes of the file to write.
-pub fn seal(plaintext: &[u8], lock: &Lock, color: BookColor) -> Result<Vec<u8>, String> {
+pub fn seal(plaintext: &[u8], lock: &Lock, color: BookColor, icon: BookIcon) -> Result<Vec<u8>, String> {
     let nonce = random::<NONCE_LEN>()?;
-    let (salt, color) = (lock.salt_id(), color_name(color));
-    let aad = associated(lock.cost, &salt, &color);
+    let (salt, color, icon) = (lock.salt_id(), color_name(color), icon.id().to_owned());
+    let aad = associated(lock.cost, &salt, &color, Some(&icon));
     let cipher = Aes256Gcm::new_from_slice(lock.key_bytes()).map_err(|_| "the key has the wrong length".to_owned())?;
     let sealed = cipher.encrypt(Nonce::from_slice(&nonce), Payload { msg: plaintext, aad: aad.as_bytes() }).map_err(|_| "the book couldn't be encrypted".to_owned())?;
     let (nonce, ciphertext) = (B64.encode(nonce), B64.encode(sealed));
@@ -207,6 +213,7 @@ pub fn seal(plaintext: &[u8], lock: &Lock, color: BookColor) -> Result<Vec<u8>, 
         cipher: CIPHER_NAME.into(),
         check: check_of(&aad, &nonce, &ciphertext),
         color,
+        icon: Some(icon),
         nonce,
         ciphertext,
     };
@@ -227,6 +234,9 @@ pub struct Envelope {
     pub salt: [u8; SALT_LEN],
     /// The book's colour: readable (and authenticated) without the password.
     pub color: BookColor,
+    /// The book's icon: readable and authenticated as the colour is. The book, in an
+    /// envelope that names none.
+    pub icon: BookIcon,
     aad: String,
     nonce: [u8; NONCE_LEN],
     ciphertext: Vec<u8>,
@@ -247,7 +257,11 @@ impl Envelope {
             return Err(damaged("an unknown key derivation or cipher"));
         }
         let cost = Cost { m_kib: f.kdf.m_kib, t: f.kdf.t, p: f.kdf.p };
-        let aad = associated(cost, &f.kdf.salt, &f.color);
+        // The icon is one word; a separator in it could pass for another part of the header.
+        if f.icon.as_deref().is_some_and(|i| i.contains('|')) {
+            return Err(damaged("its icon isn't a name"));
+        }
+        let aad = associated(cost, &f.kdf.salt, &f.color, f.icon.as_deref());
         if check_of(&aad, &f.nonce, &f.ciphertext) != f.check {
             return Err(damaged("its contents don't match its checksum"));
         }
@@ -262,7 +276,8 @@ impl Envelope {
             return Err(damaged("the ciphertext is too short"));
         }
         let color = serde_json::from_value(serde_json::Value::String(f.color)).unwrap_or_default();
-        Ok(Envelope { cost, salt, color, aad, nonce, ciphertext })
+        let icon = f.icon.as_deref().map(BookIcon::from_id).unwrap_or_default();
+        Ok(Envelope { cost, salt, color, icon, aad, nonce, ciphertext })
     }
 
     /// The salt as text: what names this book's Keychain items.

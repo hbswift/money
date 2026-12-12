@@ -1,5 +1,5 @@
 use super::*;
-use crate::model::{BookColor, demo};
+use crate::model::{BookColor, BookIcon, demo};
 use crate::testutil::TempDir;
 
 fn names(root: &Path) -> Vec<String> {
@@ -92,16 +92,16 @@ fn import_reads_first_and_copies_without_touching_the_original() {
     assert_eq!(p.suggested, "Parents");
     assert_eq!(p.summary.accounts, demo::data().accounts.len());
     assert!(names(&dir.0).is_empty(), "inspecting creates nothing");
-    import(&dir.0, "Parents", BookColor::Teal, &source).unwrap_or_else(|e| panic!("{e}"));
+    import(&dir.0, "Parents", BookColor::Teal, BookIcon::Sprout, &source).unwrap_or_else(|e| panic!("{e}"));
     let book = read(&book_path(&dir.0, "Parents")).unwrap_or_else(|e| panic!("{e:?}"));
-    assert_eq!(book.settings.color, BookColor::Teal);
+    assert_eq!((book.settings.color, book.settings.icon), (BookColor::Teal, BookIcon::Sprout), "the colour and icon chosen for it");
     assert_eq!(book.accounts, demo::data().accounts);
     assert_eq!(std::fs::read(&source).unwrap_or_default(), before, "the original is left as it was");
 
     let bad = dir.0.join("budget-2025.json");
     std::fs::write(&bad, br#"{"rows": []}"#).ok();
     assert_eq!(inspect(&bad).err(), Some(ReadError::NotMoney));
-    assert!(import(&dir.0, "Budget", BookColor::Blue, &bad).is_err());
+    assert!(import(&dir.0, "Budget", BookColor::Blue, Default::default(), &bad).is_err());
     assert!(inspect(&dir.0).is_err(), "a folder isn't a file");
     assert_eq!(names(&dir.0), ["Parents"], "nothing created from a bad file");
 }
@@ -165,7 +165,7 @@ fn an_imported_book_doesnt_carry_the_sources_price_consent() {
     theirs.allow_prices_in("CAD");
     write(&source, &theirs).unwrap_or_else(|e| panic!("{e}"));
     let before = std::fs::read(&source).unwrap_or_default();
-    let (_, imported) = import(&dir.0, "Theirs", BookColor::Teal, &source).unwrap_or_else(|e| panic!("{e}"));
+    let (_, imported) = import(&dir.0, "Theirs", BookColor::Teal, Default::default(), &source).unwrap_or_else(|e| panic!("{e}"));
     let book = read(&book_path(&dir.0, "Theirs")).unwrap_or_else(|e| panic!("{e:?}"));
     for d in [&imported, &book] {
         assert!(!d.settings.price_consent && d.settings.price_services.is_empty());

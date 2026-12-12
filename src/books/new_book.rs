@@ -1,10 +1,10 @@
-//! The New book dialog: a name, a colour, and what to start from (an empty book, or a Money
-//! file read and summarised before anything is created).
+//! The New book dialog: a name, a colour, an icon, and what to start from (an empty book, or a
+//! Money file read and summarised before anything is created).
 //!
 //! Keys: `books/new` (submit `books/new/submit`, cancel `books/new/cancel`), the name field
-//! `books/new/name`, the colours `books/new/color/{id}`, the start-with switch
-//! `books/new/start`, the file chooser button `books/new/choose`, the summary
-//! `books/new/preview`.
+//! `books/new/name`, the colours `books/new/color/{id}`, the icons `books/new/icon/{id}`, the
+//! start-with switch `books/new/start`, the file chooser button `books/new/choose`, the
+//! summary `books/new/preview`.
 
 use rune::{El, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit, SegmentedControl};
@@ -13,7 +13,7 @@ use super::folder::{Preview, ReadError, file_name};
 use super::{Busy, NewBook};
 use crate::app::App;
 use crate::model::book::plural;
-use crate::ui::book::color_choice;
+use crate::ui::book::{color_choice, icon_choice};
 use crate::ui::{FormDialog, LabeledInput, PasswordInput, icons, theme};
 
 pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
@@ -32,6 +32,11 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .field(labelled(k, "Colour", color_choice(k, "books/new/color", f.color, |s: &mut App, c| {
             if let Some(f) = &mut s.books.new_book {
                 f.color = c;
+            }
+        })))
+        .field(labelled(k, "Icon", icon_choice(k, "books/new/icon", f.icon, f.color, |s: &mut App, i| {
+            if let Some(f) = &mut s.books.new_book {
+                f.icon = i;
             }
         })))
         .field(labelled(k, "Start with", start_with(k, f.from_file)));

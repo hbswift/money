@@ -144,9 +144,9 @@ impl App {
                 app.open_book(name, data);
                 app.books.security = startup.security;
             }
-            (None, Some((name, color))) => {
+            (None, Some((name, color, icon))) => {
                 // Its lock screen; the store says in a moment whether a fingerprint opens it.
-                app.show_locked(name.clone(), color, false);
+                app.show_locked(name.clone(), color, icon, false);
                 if let Some(store) = &app.store {
                     store.run(crate::store::Job::Open { name });
                 }

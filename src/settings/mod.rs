@@ -22,7 +22,7 @@ use crate::books::manage::when;
 use crate::books::new_book::{code, shorten_home, size_words};
 use crate::model::currency::{CURRENCIES, Currency};
 use crate::model::{Money, demo};
-use crate::ui::book::{book_tile, color_choice};
+use crate::ui::book::{book_tile, color_choice, icon_choice};
 use crate::ui::{Screen, TopBar, buttons, card, icons, page, theme};
 
 /// Settings' transient view state.
@@ -70,6 +70,13 @@ impl App {
             self.edit(|d| d.settings.color = color);
         }
     }
+
+    /// The open book's icon.
+    pub fn set_book_icon(&mut self, icon: crate::model::BookIcon) {
+        if self.data.settings.icon != icon {
+            self.edit(|d| d.settings.icon = icon);
+        }
+    }
 }
 
 /// A label on the left, the setting on the right, a hairline above.
@@ -107,10 +114,11 @@ fn this_book(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     let name_row = row()
         .gap(10.0)
         .items_center()
-        .child(book_tile(k, s.book_color(), 22.0))
+        .child(book_tile(k, s.book_color(), s.book_icon(), 22.0))
         .child(text(name.clone()).font(k.ty.ui_medium).color(k.c.text_base))
         .child(rename);
     let colours = color_choice(k, "settings/color", s.book_color(), |s: &mut App, c| s.set_book_color(c));
+    let icons_row = icon_choice(k, "settings/icon", s.book_icon(), s.book_color(), |s: &mut App, i| s.set_book_icon(i));
     // `CODE symbol` rows, by code. A file that doesn't say its currency shows none chosen.
     let options = CURRENCIES.iter().map(|x| SelectOption::new(x.code, x.label()));
     let pick = Select::options("settings/currency-pick", options)
@@ -186,6 +194,7 @@ fn this_book(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         .child(heading(k, "This book").mb(12.0))
         .child(line(k, "settings/name", "Name", name_row))
         .child(line(k, "settings/colour", "Colour", colours))
+        .child(line(k, "settings/icon-line", "Icon", icons_row))
         .child(line(k, "settings/currency", "Currency", currency))
         .child(line(k, "settings/password", "Password", security::password(s, k)))
         .child(line(k, "settings/prices", "Prices", security::prices(s, k)))
@@ -221,7 +230,7 @@ fn all_books(s: &App, k: &Kit, roomy: bool) -> El {
             .w(0.0)
             .gap(10.0)
             .items_center()
-            .child(book_tile(k, e.color, 22.0))
+            .child(book_tile(k, e.color, e.icon, 22.0))
             .child(text(e.name.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate().shrink().min_w(0.0));
         if e.open {
             name = name.child(row().px(6.0).radius(4.0).fill(k.c.hover).child(text("Open").font(k.ty.small_medium).color(k.c.text_muted)));

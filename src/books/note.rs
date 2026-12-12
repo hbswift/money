@@ -55,7 +55,7 @@ pub fn view(s: &App, k: &Kit) -> Option<El> {
                     .px(16.0)
                     .py(12.0)
                     .items_center()
-                    .child(book_tile(k, s.book_color(), 22.0))
+                    .child(book_tile(k, s.book_color(), s.book_icon(), 22.0))
                     .child(words)
                     .child(row().gap(8.0).items_center().child(rename).child(new))
                     .child(close),

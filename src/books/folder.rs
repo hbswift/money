@@ -13,7 +13,7 @@ use std::time::SystemTime;
 
 use super::crypt::{self, Envelope, EnvelopeError, Lock};
 use super::vault::Keys;
-use crate::model::{BookColor, BookSummary, Data, VERSION};
+use crate::model::{BookColor, BookIcon, BookSummary, Data, VERSION};
 
 /// The folder of books inside the data folder.
 pub const BOOKS_DIR: &str = "Books";
@@ -60,6 +60,15 @@ impl BookFile {
             Err(_) => None,
         }
     }
+
+    /// The book's icon, read where its colour is; the book's own glyph when it can't be.
+    pub fn icon(&self) -> BookIcon {
+        match &self.summary {
+            Ok(summary) => summary.icon,
+            Err(ReadError::Locked { icon, .. }) => *icon,
+            Err(_) => BookIcon::default(),
+        }
+    }
 }
 
 /// Why a file isn't a book Money can open. `Display` is the plain sentence the import dialog
@@ -76,7 +85,7 @@ pub enum ReadError {
     Newer(u64),
     /// Encrypted, and not opened: no password was given, or (`wrong`) the one given isn't its
     /// password. Never damage: a damaged encrypted file is [`ReadError::Damaged`].
-    Locked { color: BookColor, wrong: bool },
+    Locked { color: BookColor, icon: BookIcon, wrong: bool },
 }
 
 impl std::fmt::Display for ReadError {
@@ -149,7 +158,7 @@ fn open_envelope(bytes: &[u8], access: Access) -> Result<(Data, Lock), ReadError
         EnvelopeError::Damaged(why) => ReadError::Damaged(why),
         EnvelopeError::Newer(v) => ReadError::Newer(v),
     })?;
-    let locked = |wrong: bool| ReadError::Locked { color: e.color, wrong };
+    let locked = |wrong: bool| ReadError::Locked { color: e.color, icon: e.icon, wrong };
     let (plain, lock) = match access {
         Access::None => return Err(locked(false)),
         Access::Password(p) => e.open(p).map_err(|_| locked(true))?,
@@ -266,7 +275,7 @@ pub fn to_bytes(data: &Data) -> std::io::Result<Vec<u8>> {
 pub fn file_bytes(data: &Data, lock: Option<&Lock>) -> std::io::Result<Vec<u8>> {
     let plain = to_bytes(data)?;
     match lock {
-        Some(lock) => crypt::seal(&plain, lock, data.settings.color).map_err(std::io::Error::other),
+        Some(lock) => crypt::seal(&plain, lock, data.settings.color, data.settings.icon).map_err(std::io::Error::other),
         None => Ok(plain),
     }
 }
@@ -408,7 +417,7 @@ pub enum Opened {
     /// It couldn't be parsed, so it was renamed to `kept` (never changed) and isn't a book any
     /// more.
     /// Encrypted, and no key for it in this session: left exactly as it is, to be unlocked.
-    Locked { color: BookColor },
+    Locked { color: BookColor, icon: BookIcon },
     SetAside { reason: ReadError, kept: PathBuf },
     /// It couldn't be read, or couldn't be moved aside: left exactly as it is.
     Failed(String),
@@ -431,7 +440,7 @@ pub fn open_with(path: &Path, access: Access) -> (Opened, Option<Lock>) {
     };
     let opened = match parse_with(&bytes, access) {
         Ok((data, lock)) => return (Opened::Ok(Box::new(data)), lock),
-        Err(ReadError::Locked { color, .. }) => Opened::Locked { color },
+        Err(ReadError::Locked { color, icon, .. }) => Opened::Locked { color, icon },
         Err(reason) => match set_aside(path) {
             Ok(kept) => Opened::SetAside { reason, kept },
             Err(e) => Opened::Failed(format!(
