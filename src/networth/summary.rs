@@ -37,30 +37,41 @@ pub fn block(s: &App, k: &Kit, narrow: bool) -> El {
         }
         None => line = line.child(text("First snapshot").font(k.ty.ui).color(k.c.text_muted)),
     }
+    // Side by side the two figures need about 320 points. Near the smallest window the column
+    // has less, so the change goes under the balance instead of spilling into the chart.
     let part = |label: &str, value: Money, old: Option<Money>, liability: bool, key: &str| {
-        let change: El = match old {
+        let sized = |e: El| if narrow { e } else { e.w(110.0) };
+        let change: Option<El> = match old {
             _ if liability && value.is_zero() && old.is_none_or(|o| o.is_zero()) => {
-                text("Nothing owed").font(k.ty.ui).color(k.c.text_muted).w(110.0).align(rune::Align::End)
+                Some(sized(text("Nothing owed").font(k.ty.ui).color(k.c.text_muted).align(rune::Align::End)))
             }
             Some(o) => {
                 let mut m = MoneyText::new(value - o, sym).whole().change();
                 if liability {
                     m = m.good_when_down();
                 }
-                m.build(k).w(110.0)
+                Some(sized(m.build(k)))
             }
-            None => row().w(110.0),
+            None => None,
         };
-        row()
+        let balance = sized(MoneyText::new(value, sym).whole().build(k));
+        let r = row()
             .key(key.to_owned())
             .w_full()
             .py(6.0)
             .gap(12.0)
             .items_center()
             .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak)
-            .child(text(label.to_owned()).font(k.ty.ui).color(k.c.text_muted).grow(1.0).w(0.0).min_w(78.0))
-            .child(MoneyText::new(value, sym).whole().build(k).w(110.0))
-            .child(change)
+            .child(text(label.to_owned()).font(k.ty.ui).color(k.c.text_muted).grow(1.0).w(0.0).min_w(78.0));
+        if narrow {
+            let mut figures = col().items_end().child(balance);
+            if let Some(c) = change {
+                figures = figures.child(c);
+            }
+            r.child(figures)
+        } else {
+            r.child(balance).child(change.unwrap_or_else(|| row().w(110.0)))
+        }
     };
     let left = col()
         .grow(0.8)
