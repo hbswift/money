@@ -63,6 +63,12 @@ pub const SCENES: &[Scene] = &[
         }
         s.data.set_archived(old, true);
     }),
+    ("retirement-age-passed", |s| {
+        // 70 this year with "retire at 65" still in the field: the test retires them now.
+        scene(s);
+        s.data.retire.people[0].born = s.today.year() - 70;
+        s.data.retire.monthly_spend = Money::from_cents(200_000);
+    }),
     ("retirement-untested", |s| {
         // Retiring at the age the money has to last to: no retired year, nothing to test.
         scene(s);
@@ -119,12 +125,17 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     bar.over(page(k, "retirement", sections))
 }
 
-/// "at 62" for one person, "when you are 62 and your partner 58" for two.
+/// "at 62" for one person, "when you are 62 and your partner 58" for two. `shift` is in
+/// years from the ages typed, as the engine's is. One person already at or past the age
+/// named retires now (nobody retires in the past), so the words give their age now: "now (at
+/// 70)". Two people's words are the ages as typed and shifted, as before.
 fn ages_words(s: &App, shift: i32) -> String {
     let p = &s.data.retire.people;
     let at = |i: usize| p.get(i).map(|x| (x.retire_age as i32 + shift).max(0)).unwrap_or(0);
+    let now = p.first().map(|x| s.today.year() - x.born).unwrap_or(0);
     match p.len() {
         2 => format!("when you are {} and your partner {}", at(0), at(1)),
+        _ if at(0) <= now => format!("now (at {now})"),
         _ => format!("at {}", at(0)),
     }
 }
@@ -149,7 +160,14 @@ fn result(s: &App, k: &Kit, answer: Option<&Answer>) -> El {
             );
         return card(k).key("retirement/ask").padding(32.0).items_center().child(ask);
     };
-    let asked_age = r.people.first().map(|p| p.retire_age).unwrap_or(0);
+    // The age the plan really retires the first person at: the one asked for, or their age
+    // now when that has passed (the engine retires them at once; nobody retires in the past).
+    let age_now = r.people.first().map(|p| (s.today.year() - p.born).max(0) as u32).unwrap_or(0);
+    let typed_age = r.people.first().map(|p| p.retire_age).unwrap_or(0);
+    // (One person. With two the ages move together and the lines stay as they were.)
+    let single = r.people.len() == 1;
+    let asked_age = if single { typed_age.max(age_now) } else { typed_age };
+    let passed = (single && typed_age < age_now).then(|| format!("The age to retire at, {typed_age}, has passed, so the test retires you now"));
     let asked = &a.asked;
     let (verdict, ink) = match asked.runs_out_at {
         // Retiring at or past the age the money has to last to: no retired year to test.
@@ -157,17 +175,25 @@ fn result(s: &App, k: &Kit, answer: Option<&Answer>) -> El {
         None => (format!("Yes: retiring {} works", ages_words(s, 0)), gain(k)),
         Some(age) => (format!("Not {}: the money runs out when you are {age}", ages_words(s, 0)), k.c.warning.fg),
     };
+    // The search's ages are the first person's; `ages_words` shifts from the ages typed.
+    let shift = |e: u32| e as i32 - typed_age as i32;
     let earliest = match a.earliest {
         Some(e) if e < asked_age => {
             let n = asked_age - e;
-            format!("You could retire {n} year{} earlier: {} is the earliest at which the money lasts until {}.", if n == 1 { "" } else { "s" }, ages_words(s, e as i32 - asked_age as i32), r.end_age)
+            format!("You could retire {n} year{} earlier: {} is the earliest at which the money lasts until {}.", if n == 1 { "" } else { "s" }, ages_words(s, shift(e)), r.end_age)
         }
+        // Retiring now: there is no "a year sooner", and no later age to offer against it.
+        Some(e) if single && e == asked_age && asked_age == age_now => "Now is the earliest there is.".to_owned(),
         Some(e) if e == asked_age => format!("That is also the earliest: a year sooner and the money doesn't last until {}.", r.end_age),
         Some(e) => {
             let n = e - asked_age;
-            format!("The earliest that works is {n} year{} later, {}.", if n == 1 { "" } else { "s" }, ages_words(s, e as i32 - asked_age as i32))
+            format!("The earliest that works is {n} year{} later, {}.", if n == 1 { "" } else { "s" }, ages_words(s, shift(e)))
         }
         None => format!("No retirement age up to {} makes the money last: spend less, save more, or add other income.", r.end_age),
+    };
+    let earliest = match passed {
+        Some(passed) => format!("{passed}. {earliest}"),
+        None => earliest,
     };
     let fp = a.four_percent;
     let rule = format!(

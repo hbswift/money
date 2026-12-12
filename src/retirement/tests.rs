@@ -301,3 +301,34 @@ fn the_total_is_what_the_plan_starts_from_and_nothing_tested_shows_no_left_at() 
     assert!(name_of(&rt, "retirement/verdict").starts_with("Nothing to test"));
     assert!(node(&tree, "retirement/left").is_none() && !shows_text(&tree, "left at 70"));
 }
+
+#[test]
+fn someone_past_their_retirement_age_retires_now_and_nothing_says_later() {
+    // 70 this year, with "retire at 65" still in the field, spending little enough to last.
+    let mut data = demo_more::retiring();
+    data.retire.people[0].born = demo::today().year() - 70;
+    data.retire.people[0].retire_age = 65;
+    data.retire.monthly_spend = Money::from_cents(200_000);
+    assert!(data.retirement_answer(demo::today()).is_some_and(|a| a.asked.lasts() && a.earliest == Some(70)));
+    let mut rt = tall(data);
+    // It used to say "Yes: retiring at 65 works" and "The earliest that works is 5 years
+    // later, at 70".
+    assert_eq!(name_of(&rt, "retirement/verdict"), "Yes: retiring now (at 70) works");
+    assert_eq!(name_of(&rt, "retirement/earliest"), "The age to retire at, 65, has passed, so the test retires you now. Now is the earliest there is.");
+    // Spending far more: retiring now doesn't work, and a later age isn't counted from 65.
+    rt.update(|s, _| s.edit(|d| d.retire.monthly_spend = Money::from_cents(3_000_000)));
+    frames(&mut rt, 2);
+    let (verdict, line) = (name_of(&rt, "retirement/verdict"), name_of(&rt, "retirement/earliest"));
+    assert!(verdict.starts_with("Not now (at 70): the money runs out when you are"), "{verdict}");
+    assert!(line.starts_with("The age to retire at, 65, has passed, so the test retires you now."), "{line}");
+    assert!(!line.contains("later, at 70") && !line.contains("later, now"), "{line}");
+    // Someone whose age hasn't come reads as before.
+    rt.update(|s, _| {
+        s.edit(|d| {
+            d.retire.monthly_spend = Money::from_cents(550_000);
+            d.retire.people[0].born = demo::today().year() - 42;
+        });
+    });
+    frames(&mut rt, 2);
+    assert_eq!(name_of(&rt, "retirement/verdict"), "Yes: retiring at 65 works");
+}
