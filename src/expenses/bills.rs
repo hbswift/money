@@ -47,7 +47,7 @@ pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, year: i32, width: 
     let (trailing, body) = if ui.grid_tab {
         (None, super::tables::grid(s, d, k, year, width))
     } else {
-        let (t, b) = section(s, d, k, layer, year);
+        let (t, b) = section(s, d, k, layer, year, width);
         (Some(t), b)
     };
     let mut head = row().w_full().gap(12.0).items_center().flex_wrap().child(tabs).child(row().grow(1.0));
@@ -58,7 +58,7 @@ pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, year: i32, width: 
 }
 
 /// The bill list's heading items and body.
-fn section(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, year: i32) -> (El, El) {
+fn section(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, year: i32, width: f32) -> (El, El) {
     let ui = &s.expenses;
     let ids = d.bill_list(year, ui.scope, ui.category);
     let current = selected(s, &ids);
@@ -100,7 +100,7 @@ fn section(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, year: i32) -> (El, E
         col()
             .w_full()
             .gap(8.0)
-            .child(table(s, k, &ids))
+            .child(table(s, k, &ids, width))
             .child(
                 text("Select a bill to edit or delete it; double-click or press Return to edit.")
                     .font(k.ty.small)
@@ -133,7 +133,9 @@ fn filter(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, year: i32) -> El {
         .build(k, layer)
 }
 
-fn table(s: &App, k: &Kit, ids: &[BillId]) -> El {
+/// `width`: the room the table has, which the Tags column gives way to in a narrow window
+/// so the amounts stay in view.
+fn table(s: &App, k: &Kit, ids: &[BillId], width: f32) -> El {
     let d = &s.data;
     // Positions in `data.bills`, so cells look bills up without searching.
     let pos: HashMap<BillId, usize> = d.bills.iter().enumerate().map(|(i, b)| (b.id, i)).collect();
@@ -154,7 +156,7 @@ fn table(s: &App, k: &Kit, ids: &[BillId]) -> El {
     .column(TableColumn::new("category", "Category").width(140.0).min(90.0))
     .column(TableColumn::new("detail", "Payee and note").flex(1.0).min(100.0));
     // The Tags column appears with the book's first tag.
-    let table = if d.bills.iter().any(|b| !b.tags.is_empty()) { table.column(TableColumn::new("tags", "Tags").width(150.0).min(70.0)) } else { table };
+    let table = if d.bills.iter().any(|b| !b.tags.is_empty()) { table.column(TableColumn::new("tags", "Tags").width((width - 110.0 - 140.0 - 112.0 - 120.0).clamp(84.0, 150.0)).min(70.0)) } else { table };
     let table = table
     .column(TableColumn::new("amount", "Amount").width(112.0).min(84.0).align(Align::End))
     .cell(move |s: &App, i, col| {
@@ -168,11 +170,14 @@ fn table(s: &App, k: &Kit, ids: &[BillId]) -> El {
                 ("", n) => Cell::text(n).muted(),
                 (p, n) => Cell::text(format!("{p} · {n}")),
             },
+            // Chips, on one line: a long tag shortens with an ellipsis, and what doesn't fit
+            // the column is cut at its edge (widen the column, or open the bill, to see all).
             "tags" => {
                 if b.tags.is_empty() {
                     Cell::text("")
                 } else {
-                    Cell::text(crate::model::tags::join_tags(&b.tags)).muted()
+                    let chips = b.tags.iter().map(|t| crate::ui::chip::Chip::<()>::new(t.clone()).shrink_to(48.0).build(&kit).key(format!("tag-{}", crate::model::tags::tag_key(t))));
+                    Cell::el(rune::row().w_full().gap(4.0).items_center().clip_rounded(0.0).label(b.tags.join(", ")).children(chips))
                 }
             }
             _ => Cell::el(MoneyText::new(b.amount, &symbol).compact_if_huge().style(kit.ty.text_small).build(&kit).w_full()),

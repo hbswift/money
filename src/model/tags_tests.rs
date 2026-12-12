@@ -22,26 +22,55 @@ fn fixture() -> Data {
 }
 
 #[test]
-fn a_typed_field_becomes_tidy_tags() {
-    assert_eq!(parse_tags(" conference,  reimbursable ,,Conference , kitchen   remodel"), Ok(vec!["conference".into(), "reimbursable".into(), "kitchen remodel".into()]));
-    assert_eq!(parse_tags(""), Ok(Vec::new()));
-    assert!(parse_tags(&"x".repeat(41)).is_err());
-    assert_eq!(join_tags(&["a".into(), "b c".into()]), "a, b c");
+fn a_typed_tag_is_tidied() {
+    // One tag as typed.
+    assert_eq!(tidy_tag("  kitchen   remodel "), Ok(Some("kitchen remodel".into())));
+    assert_eq!(tidy_tag("  "), Ok(None));
+    assert_eq!(tidy_tag(&"x".repeat(40)).map(|t| t.map(|t| t.len())), Ok(Some(40)));
+    assert_eq!(tidy_tag(&"x".repeat(41)), Err("A tag can be at most 40 characters.".into()));
 }
 
 #[test]
-fn completing_replaces_only_the_part_being_typed() {
-    assert_eq!(typing("conference, re"), "re");
-    assert_eq!(typing("re"), "re");
-    assert_eq!(typing("conference, "), "");
-    assert_eq!(complete("conference, re", "reimbursable"), "conference, reimbursable, ");
-    assert_eq!(complete("re", "reimbursable"), "reimbursable, ");
+fn typing_searches_the_books_tags_and_offers_to_create_what_isnt_one() {
     let d = fixture();
-    assert_eq!(d.suggest_tag("re", &[]), Some("reimbursable".into()));
-    assert_eq!(d.suggest_tag("RE", &["reimbursable".into()]), None, "not one already on the bill");
-    assert_eq!(d.suggest_tag("", &[]), None);
-    assert_eq!(d.suggest_tag("conference", &[]), None, "nothing to add once typed in full");
-    assert_eq!(d.suggest_tag("v", &[]), Some("vacation 2027".into()));
+    let names = |s: &TagSearch| s.matches.iter().map(|t| t.name.clone()).collect::<Vec<_>>();
+    // Nothing typed, nothing offered.
+    assert!(d.search_tags("", &[]).is_empty() && d.search_tags("  , ", &[]).is_empty());
+    // A start: the tag that begins with it, then one that only contains it, and the typed
+    // text as a new tag last.
+    let re = d.search_tags("re", &[]);
+    assert_eq!((names(&re), re.create.as_deref()), (vec!["reimbursable".to_owned(), "conference".to_owned()], Some("re")));
+    assert_eq!((re.len(), re.row(0), re.row(1), re.row(2), re.row(3)), (3, Some("reimbursable"), Some("conference"), Some("re"), None));
+    let rei = d.search_tags("rei", &[]);
+    assert_eq!((names(&rei), rei.create.as_deref()), (vec!["reimbursable".to_owned()], Some("rei")));
+    // Ignoring case and space; tags that only contain it come after those that start with it.
+    let e = d.search_tags("  E ", &[]);
+    assert_eq!(names(&e), ["conference", "reimbursable"], "both contain an e (most used first, then by name)");
+    let n = d.search_tags("N", &[]);
+    assert_eq!(names(&n), ["conference", "vacation 2027"]);
+    let c = d.search_tags("C", &[]);
+    assert_eq!(names(&c), ["conference", "vacation 2027"], "starts with c, then contains c");
+    // A tag typed in full is found, in the spelling in use, and there is nothing to create.
+    let full = d.search_tags("VACATION   2027", &[]);
+    assert_eq!((names(&full), full.create.as_deref()), (vec!["vacation 2027".to_owned()], None));
+    // A tag the bill has already isn't offered again, nor offered as a new one.
+    let had = d.search_tags("REI", &["Reimbursable".into()]);
+    assert!(had.matches.is_empty() && had.create.as_deref() == Some("REI"));
+    let same = d.search_tags("reimbursable", &["reimbursable".into()]);
+    assert!(same.is_empty(), "already on the bill: nothing to add");
+    let mine = d.search_tags("one off", &["One  Off".into()]);
+    assert!(mine.is_empty(), "a new tag already on this bill isn't made twice");
+    // Nothing matches: only the row that creates it, tidied.
+    let new = d.search_tags(" client   dinner ", &[]);
+    assert_eq!((new.matches.len(), new.create.as_deref()), (0, Some("client dinner")));
+    // Too long to be a tag: it can't be created (the field says why when it is tried).
+    assert_eq!(d.search_tags(&"x".repeat(41), &[]).create, None);
+    // At most six matches are listed.
+    let mut many = Data::new_file();
+    for i in 0..9 {
+        bill(&mut many, on(2026, 1, 1 + i), 100, &[&format!("trip {i}")]);
+    }
+    assert_eq!(many.search_tags("trip", &[]).matches.len(), MAX_MATCHES);
 }
 
 #[test]

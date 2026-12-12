@@ -111,3 +111,10 @@ pub static INFO: Icon = Icon {
     view: 16.0,
     body: r#"<circle cx="8" cy="8" r="5.6" stroke="currentColor" stroke-width="1.2" fill="none"/><path d="M8 7.4V10.9" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="8" cy="5.2" r="0.85" fill="currentColor"/>"#,
 };
+
+/// A small "x": takes a chip away (`ui::chip`).
+pub static CLOSE_SMALL: Icon = Icon {
+    name: "money-close-small",
+    view: 10.0,
+    body: r#"<path d="M2.5 2.5L7.5 7.5M7.5 2.5L2.5 7.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>"#,
+};

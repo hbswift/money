@@ -25,6 +25,7 @@
 mod amount;
 pub mod book;
 pub mod buttons;
+pub mod chip;
 mod chart;
 mod date;
 mod dialog;

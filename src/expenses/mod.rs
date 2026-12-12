@@ -14,6 +14,7 @@ mod bills;
 mod categories;
 mod summary;
 mod tables;
+mod tag_input;
 mod tags;
 #[cfg(test)]
 mod tags_tests;
@@ -97,6 +98,21 @@ impl Ui {
 
 fn tagged_scene(s: &mut App) {
     *s = App::scene(crate::model::demo_more::tagged(), Route::Expenses);
+}
+
+/// The bill dialog over the tagged demo, its Tags field focused with `chips` and `typing`.
+fn tag_field_scene(s: &mut App, chips: &[&str], typing: &str) {
+    tagged_scene(s);
+    s.open_add_bill();
+    if let Some(f) = &mut s.expenses.form {
+        f.category = s.data.categories.iter().find(|c| c.name == "Transport").map(|c| c.id);
+        f.amount.edit = rune::TextEdit::new("48.50");
+        f.payee.edit = rune::TextEdit::new("Metro Rail");
+        f.tags.chips = chips.iter().map(|c| (*c).to_owned()).collect();
+        f.tags.typing.edit = rune::TextEdit::new(typing);
+        f.tags.typing.edit.set_caret(typing.len());
+        f.tags.typing.edit.focused = true;
+    }
 }
 
 fn demo_scene(s: &mut App) {
@@ -193,15 +209,28 @@ pub const SCENES: &[Scene] = &[
         s.expenses.year = Some(2025);
     }),
     ("expenses-add-tags", |s| {
-        // The bill dialog with a tag being typed: the best match is offered, Tab takes it.
+        // The bill dialog's Tags field: one tag already a chip, another being typed, and the
+        // list under the field with the match (Tab takes it) and the row that creates.
+        tag_field_scene(s, &["conference"], "re");
+    }),
+    ("expenses-add-tags-create", |s| {
+        // What is typed is no tag yet: the list's only row creates it.
+        tag_field_scene(s, &["reimbursable"], "client dinner");
+    }),
+    ("expenses-add-tags-many", |s| {
+        // A bill with many tags, one of them as long as a tag can be: the chips wrap inside
+        // the field, and the long one is shortened.
+        tag_field_scene(s, &["conference", "reimbursable", "kitchen remodel", "client dinner", "the summer house we rent every other year", "tax 2026", "shared with Nora", "one-off"], "");
+    }),
+    ("expenses-tags-long", |s| {
+        // The bill list with tags as chips, one bill carrying a 40-character tag and several
+        // more than its column shows.
         tagged_scene(s);
-        s.open_add_bill();
-        if let Some(f) = &mut s.expenses.form {
-            f.category = s.data.categories.iter().find(|c| c.name == "Transport").map(|c| c.id);
-            f.amount.edit = rune::TextEdit::new("48.50");
-            f.payee.edit = rune::TextEdit::new("Metro Rail");
-            f.tags.edit = rune::TextEdit::new("conference, re");
+        if let Some(b) = s.data.bills.iter_mut().filter(|b| !b.tags.is_empty()).max_by_key(|b| b.date) {
+            b.tags = vec!["the summer house we rent every other year".into(), "reimbursable".into(), "conference".into()];
         }
+        // Only tagged bills, so the column is full of them.
+        s.toggle_tag_filter("reimbursable");
     }),
     ("expenses-tags-dialog", |s| {
         tagged_scene(s);

@@ -10,6 +10,7 @@ use rune::{El, Tx};
 use rune_kit::{Field, Kit, Select, SelectAppearance, SelectOption, SelectState};
 
 use super::summary::category_label;
+use super::tag_input::TagsDraft;
 use crate::app::App;
 use crate::model::{Bill, BillId, CategoryId, Date};
 use crate::ui::{AmountDraft, AmountField, ConfirmDialog, DateDraft, DateInput, FormDialog, LabeledInput, TextDraft};
@@ -29,8 +30,8 @@ pub struct BillForm {
     pub amount: AmountDraft,
     pub payee: TextDraft,
     pub note: TextDraft,
-    /// Tags, typed with commas between them.
-    pub tags: TextDraft,
+    /// The bill's tags as chips, the one being typed, and the list of matches.
+    pub tags: TagsDraft,
     /// Bills added since the dialog opened, oldest first.
     pub added: Vec<BillId>,
 }
@@ -50,7 +51,7 @@ impl BillForm {
             amount: AmountDraft::new(Some(bill.amount)),
             payee: TextDraft::new(&bill.payee),
             note: TextDraft::new(&bill.note),
-            tags: TextDraft::new(&crate::model::tags::join_tags(&bill.tags)),
+            tags: TagsDraft::of(&bill.tags),
             ..BillForm::default()
         }
     }
@@ -60,7 +61,7 @@ impl BillForm {
         self.amount = AmountDraft::default();
         self.payee = TextDraft::default();
         self.note = TextDraft::default();
-        self.tags = TextDraft::default();
+        self.tags = TagsDraft::default();
         self.category_error = None;
         self.date.error = None;
     }
@@ -116,6 +117,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .placeholder("Optional")
         .key("expenses/bill/note")
         .build(k, |s: &mut App| &mut form(s).note);
+    let (tags, tag_list) = super::tag_input::field(s, k, f);
     let editing = f.editing.is_some();
     let mut dialog = FormDialog::new("expenses/bill", if editing { "Edit bill" } else { "Add bill" })
         .open(true)
@@ -125,7 +127,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .field(amount)
         .field(payee)
         .field(note)
-        .field(super::tags::field(s, k, f))
+        .field(tags)
         .submit(if editing { "Save" } else { "Add bill" }, |s: &mut App, _: &mut Tx| {
             s.submit_bill_form();
         })
@@ -147,6 +149,8 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .cancel_label("Done");
     }
     dialog.build(k, layer);
+    // The list of matching tags hangs under the field, above the dialog.
+    layer.extend(tag_list);
 }
 
 /// "Delete this bill?" while one is waiting for confirmation.
