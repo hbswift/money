@@ -22,6 +22,21 @@ use crate::model::tax_tables::{self, Filing};
 /// The option that clears a choice.
 const NONE: &str = "none";
 
+/// What to do about a line typed by hand for a tax the tables now work out. Typed lines are
+/// never altered, so one left in place is counted as well.
+fn typed_too(state: bool) -> &'static str {
+    if state {
+        "A federal or state tax line typed by hand still counts: remove it, or the tax is taken off twice."
+    } else {
+        "A federal tax line typed by hand still counts: remove it, or the tax is taken off twice."
+    }
+}
+
+/// Whether the state with this postal code taxes wages, by its latest published table.
+pub fn taxes_wages(code: &str) -> bool {
+    tax_tables::latest_state_year().is_some_and(|year| matches!(tax_tables::state(year, code), Ok(tax_tables::StateTax::Wages(_))))
+}
+
 /// The person form's two optional choices, side by side, with what they do under them.
 pub fn setup_fields(f: &PersonForm, k: &Kit, layer: &mut Vec<El>) -> El {
     let statuses = std::iter::once(SelectOption::new(NONE, "Not set")).chain(Filing::ALL.into_iter().map(|x| SelectOption::new(filing_key(x), x.label())));
@@ -56,10 +71,13 @@ pub fn setup_fields(f: &PersonForm, k: &Kit, layer: &mut Vec<El>) -> El {
         .key("pay/person-form/state-trigger");
     let chosen = names.iter().find(|(code, _)| *code == f.state).map(|(_, name)| *name);
     let (help, urgent) = match (f.filing, chosen) {
-        (None, None) => ("Optional. Set these and Money works out federal and state income tax from its tables, in place of lines typed by hand.".to_owned(), false),
+        (None, None) => (format!("Optional. Set these and Money works out federal and state income tax from its tables. {}", typed_too(true)), false),
         (None, Some(name)) => (format!("Choose a filing status too: {name}'s income tax needs one."), true),
-        (Some(_), None) => ("Federal income tax is worked out from Money's tables. It replaces a federal tax line typed by hand.".to_owned(), false),
-        (Some(_), Some(name)) => (format!("Federal and {name} income tax are worked out from Money's tables. They replace federal and state tax lines typed by hand."), false),
+        (Some(_), None) => (format!("Federal income tax is worked out from Money's tables. {}", typed_too(false)), false),
+        (Some(_), Some(name)) if !taxes_wages(&f.state) => {
+            (format!("Federal income tax is worked out from Money's tables; {name} has no income tax on wages. {}", typed_too(false)), false)
+        }
+        (Some(_), Some(name)) => (format!("Federal and {name} income tax are worked out from Money's tables. {}", typed_too(true)), false),
     };
     let half = |field: El| col().grow(1.0).w(0.0).min_w(0.0).child(field);
     col()
@@ -104,11 +122,11 @@ pub fn notes(s: &App, k: &Kit, p: &Person, t: &IncomeTax) -> Option<El> {
             StateLine::Tax(w) => Some(w),
             _ => None,
         };
-        let (what, replace) = match state {
-            Some(w) => (format!("Federal and {} are", w.name), "They replace any federal or state tax line typed by hand: don't keep one as well."),
-            None => ("Federal income tax is".to_owned(), "It replaces any federal tax line typed by hand: don't keep one as well."),
+        let (what, after) = match state {
+            Some(w) => (format!("Federal and {} are", w.name), "after the standard deduction and the state's own personal exemption or credit"),
+            None => ("Federal income tax is".to_owned(), "after the standard deduction"),
         };
-        say("worked", format!("{what} worked out from Money's tables for {}, on {}'s pay alone and with the standard deduction only. {replace}", filing_words(filing), p.name));
+        say("worked", format!("{what} worked out from Money's tables for {}, on {}'s pay alone, {after}. {}", filing_words(filing), p.name, typed_too(state.is_some())));
         if filing == Filing::MarriedJoint {
             say("joint", "Worked out on one pay alone, the way an employer withholds, a joint filer's tax is understated when the spouse also earns.".to_owned());
         }
@@ -132,7 +150,7 @@ pub fn notes(s: &App, k: &Kit, p: &Person, t: &IncomeTax) -> Option<El> {
             }
         }
         if let Some(currency) = s.data.currency().filter(|c| c.code != "USD") {
-            say("currency", format!("The tables are in US dollars: this book's amounts ({}) are read as dollars.", currency.code));
+            say("currency", format!("The tables are in US dollars: this book's amounts ({}) are read as US dollars.", currency.code));
         }
     }
     if lines.is_empty() {
@@ -147,16 +165,22 @@ pub fn notes(s: &App, k: &Kit, p: &Person, t: &IncomeTax) -> Option<El> {
 pub fn about(k: &Kit, p: &Person, t: &IncomeTax) -> El {
     let worked = t.is_worked();
     let small = |key: &str, words: &str| text(words.to_owned()).font(k.ty.small).color(k.c.text_muted).wrap().key(key.to_owned());
-    let first = if worked {
+    let state_worked = matches!(t.state, StateLine::Tax(_));
+    let first = if state_worked {
         "An estimate, not tax advice. Federal and state income tax come from the tables bundled with Money, for the filing status and state set under Edit\u{2026}. Social Security, Medicare and every other line are as typed, and a typed percentage won't follow a bracket as pay changes."
+    } else if worked {
+        "An estimate, not tax advice. Federal income tax comes from the tables bundled with Money, for the filing status set under Edit\u{2026}. Social Security, Medicare and every other line are as typed, and a typed percentage won't follow a bracket as pay changes."
     } else {
         "An estimate from the lines you entered, not tax advice. A percentage copied from one payslip won't follow a tax bracket as pay changes: set a filing status and a state under Edit\u{2026} and Money works out federal and state income tax from its bundled tables instead. Social Security, Medicare and every other line stay as typed."
     };
     let mut out = col().w_full().gap(4.0).child(small("pay/estimate", first));
     if worked {
-        let mut tables =
-            "The tables take the standard deduction only: no itemizing, no credits, no dependents, no local taxes. State tables have two schedules, so married filing jointly uses the joint one and every other status the single one."
-                .to_owned();
+        let mut tables = if state_worked {
+            "The tables take the standard deduction and a state's own personal exemption or credit, nothing else: no itemizing, no other credits, no dependents, no local taxes, and none of the phase-outs or recapture some states apply at higher incomes. State tables have two schedules, so married filing jointly uses the joint one and every other status the single one."
+        } else {
+            "The tables take the standard deduction only: no itemizing, no credits, no dependents."
+        }
+        .to_owned();
         let table_year = match &t.state {
             StateLine::Tax(w) => Some(w.table_year),
             StateLine::NoWageTax { table_year, .. } => Some(*table_year),

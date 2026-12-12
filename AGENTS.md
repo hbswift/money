@@ -92,7 +92,8 @@ python3 -I scripts/tax-tables.py [--offline|--check]   # regenerate src/model/ta
   variable when it is a number, else `git rev-list --count HEAD`, else `0`, quietly; git
   works inside `./dev`), and About Money passes it with the version to Rune's `AboutPanel`
   (`menu::about_version`), so the panel reads "Version 0.2.0 (99)" with or without a
-  bundle. `package-mac.sh` exports the same number before compiling and writes it to
+  bundle. `package-mac.sh` chooses the number by the same rule (one to nine digits, else
+  the commit count, else `0`), exports it before compiling and writes it to
   `Info.plist`'s `CFBundleVersion`; `./dev` passes `MONEY_BUILD` through. A commit reruns
   the build script (it watches `.git/logs/HEAD`). The panel itself has not been seen on a Mac.
 - **Performance numbers** come from `--profile perf` (release codegen, no incremental), as
@@ -820,8 +821,11 @@ How the code implements these:
   the script (or try one with `--state 2027=URL`), run it, read the diff, and add the new
   year's figures to `spot_tests.rs` from the primary documents. The script stops at
   anything it doesn't recognise (a moved column, a new kind of cell, a year without a value
-  of its own) rather than guess; `--check` writes nothing and fails if the files would
-  change; an unchanged source keeps its "fetched" day, so a rerun gives no diff.
+  of its own) rather than guess. A workbook's sheet must be named for the year; a lone
+  sheet with another name is taken only for a year listed in `UNNAMED_SHEET` (2025's is
+  "Sheet1"), so last year's file can't be published as this year's. `--check` writes
+  nothing, the download cache included, and fails if the files would change; an unchanged
+  source keeps its "fetched" day, so a rerun gives no diff.
 - A new file holds the 13 default categories and the three default scenarios (each with a
   `ScenarioPreset`, which supplies rates for accounts the user hasn't configured:
   `Scenario::assumption(&account)`). Rates are basis points (`annual_rate_bp: 725` = 7.25%).
@@ -936,10 +940,14 @@ below zero, and a state with no tax on wages gets a note, not a line. Each perso
 out on their own pay, the way an employer withholds (said plainly where joint filing is in
 use, because it understates a two-earner couple's tax). The worked-out lines are named with
 the table year they come from, can't be edited or removed as lines (they go when the status
-or state is cleared), don't change what a typed percentage is of, and the page says they
-replace any federal or state line typed by hand; nobody's typed lines are altered. Social
+or state is cleared) and don't change what a typed percentage is of. Nobody's typed lines
+are altered, so a federal or state tax line typed by hand still counts: the form and the
+page say to remove it, or the tax is taken off twice. Social
 Security, Medicare and everything else stay typed: the tables hold none of that. The
-standard deduction only: no itemizing, no credits, no dependents, no local taxes. With
+standard deduction and a state's own personal exemption or credit, nothing else: no
+itemizing, no other credits, no dependents, no local taxes, none of the phase-outs or
+recapture some states apply at higher incomes (the closing statement says so, and speaks of
+state tax only when a state's table is in use). With
 neither set the page is as it was. The page shows take-home a year and each payday, the
 lines as a payslip from gross to take-home, "what if my salary were" (percentages scale,
 fixed amounts stay, worked-out tax follows the brackets), bonuses (an amount or a percentage
@@ -1083,8 +1091,8 @@ purpose):
   cell says what the table took off (`$5,820 deducted, $512 credit`: the table's amounts,
   even when they exceed the pay or the tax). A state's credit is its standard deduction
   and personal exemption added up where each is a credit. Notes under the payslip are
-  short lines, shown only when they apply: what was worked out and that it replaces typed
-  lines, joint filing on one pay, a head of household or separate filer on a state's single
+  short lines, shown only when they apply: what was worked out, and that a line typed by
+  hand for the same tax still counts and should be removed, joint filing on one pay, a head of household or separate filer on a state's single
   schedule, no tax on wages, a table from another year, the state's own caveats verbatim
   (not the year-wide one: the closing statement says "as of 1 January" with the table's
   date), and that the tables are in US dollars when the book's currency is another. A typed

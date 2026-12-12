@@ -52,7 +52,7 @@ impl BookFile {
     }
 
     /// The book's colour, where it can be read: from its summary, or for a locked book from
-    /// its envelope (the one thing readable without the password).
+    /// its envelope (with the icon, all that is readable without the password).
     pub fn color(&self) -> Option<BookColor> {
         match &self.summary {
             Ok(summary) => Some(summary.color),

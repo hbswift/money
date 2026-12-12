@@ -229,7 +229,7 @@ pub struct BookSummary {
     pub icon: BookIcon,
     pub symbol: String,
     /// The book's currency code (`USD`); empty when its file doesn't say. Books are only
-    /// added up when this is the same: `$` alone is eight currencies.
+    /// added up when this is the same: `$` alone is nine currencies.
     pub code: String,
     pub accounts: usize,
     pub snapshots: usize,

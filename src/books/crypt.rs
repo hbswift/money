@@ -1,7 +1,7 @@
 //! Encrypted books: the envelope a book with a password is saved in. Built to
 //! `ENCRYPTION.md` (beside this file), which is the specification: Argon2id turns the password
 //! into a 256-bit key, AES-256-GCM encrypts the book's JSON with it under a fresh nonce for
-//! every save, and the header (format version, KDF parameters, salt, cipher, colour) is
+//! every save, and the header (format version, icon, KDF parameters, salt, cipher, colour) is
 //! authenticated as associated data. Nothing public-key.
 //!
 //! A wrong password and a damaged file are told apart: the envelope carries a plain SHA-256

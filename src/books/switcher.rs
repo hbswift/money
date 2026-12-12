@@ -23,7 +23,7 @@ pub struct Entry {
     pub icon: BookIcon,
     /// `None` when its file can't be read, or is locked.
     pub net_worth: Option<Money>,
-    /// Encrypted and not unlocked: its name and colour are all that can be read.
+    /// Encrypted and not unlocked: its name, colour and icon are all that can be read.
     pub locked: bool,
     pub symbol: String,
     /// The book's currency code; empty when it can't be read or its file doesn't say.
@@ -33,7 +33,7 @@ pub struct Entry {
 
 impl Entry {
     /// Whether this book and `other` are in the same currency: the same code (and symbol).
-    /// The symbol alone never says so (`$` is the US dollar and seven others), and a book
+    /// The symbol alone never says so (`$` is the US dollar and eight others), and a book
     /// whose file names no currency is in none.
     fn same_currency(&self, other: &Entry) -> bool {
         !self.code.is_empty() && self.code == other.code && self.symbol == other.symbol

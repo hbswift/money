@@ -1,8 +1,8 @@
-//! Settings: the open book (its name, colour, currency and file) and every book with its
+//! Settings: the open book (its name, colour, icon, currency and file) and every book with its
 //! file, size and when it last changed, in the folder that is the whole list.
 //!
-//! Keys: `settings/book` (rename `settings/rename`, colours `settings/color/{id}`, the
-//! currency list `settings/currency-pick` with its trigger `settings/currency-pick-trigger` and
+//! Keys: `settings/book` (rename `settings/rename`, colours `settings/color/{id}`, icons
+//! `settings/icon/{id}`, the currency list `settings/currency-pick` with its trigger `settings/currency-pick-trigger` and
 //! rows `settings/currency-pick-option-{CODE}`, `settings/reveal`, `settings/export`),
 //! `settings/books` (a row
 //! `settings/books/{name}` with `…/rename`, `…/delete`, `…/open`; `settings/new-book`,

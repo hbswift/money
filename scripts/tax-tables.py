@@ -4,7 +4,7 @@
     python3 -I scripts/tax-tables.py                      # download, parse, validate, write
     python3 -I scripts/tax-tables.py --offline            # the same from the files already fetched
     python3 -I scripts/tax-tables.py --state 2027=URL     # try a year's state spreadsheet
-    python3 -I scripts/tax-tables.py --check              # write nothing; fail if the files would change
+    python3 -I scripts/tax-tables.py --check              # write nothing (not even the cache); fail if the files would change
 
 A developer tool, run on the build host. The app never fetches any of this: it reads the two
 JSON files compiled into it (src/model/tax_tables/mod.rs). Standard library only.
@@ -56,6 +56,10 @@ STATE_SOURCES = {
     2025: "https://taxfoundation.org/wp-content/uploads/2025/02/2025-State-Individual-Income-Tax-Rates-and-Brackets-2025.xlsx",
     2026: "https://taxfoundation.org/wp-content/uploads/2026/02/2026-State-Individual-Income-Tax-Rates-Brackets.xlsx",
 }
+# A workbook whose one sheet isn't named for its year says nothing of which year it holds: it is
+# taken for a year only here, where it has been checked by hand. (2025's is "Sheet1"; later
+# workbooks name a sheet per year.)
+UNNAMED_SHEET = {2025: STATE_SOURCES[2025]}
 TF_LICENCE = (
     "Tax Foundation, CC BY-NC 4.0 (https://taxfoundation.org/copyright-notice/): may be reproduced for "
     "non-commercial purposes with attribution to the Tax Foundation and a link; commercial use needs their permission."
@@ -116,8 +120,9 @@ class Bad(Exception):
 
 # ---------------------------------------------------------------- fetching
 
-def fetch(url, cache, offline):
-    """The bytes at `url`, kept in `cache` under a name made from the URL."""
+def fetch(url, cache, offline, keep=True):
+    """The bytes at `url`, kept in `cache` under a name made from the URL (unless `keep` is
+    off: --check writes nothing, the cache included)."""
     name = re.sub(r"[^A-Za-z0-9.]+", "_", url.split("://", 1)[-1])[-150:]
     path = cache / name
     if offline:
@@ -131,7 +136,8 @@ def fetch(url, cache, offline):
         data = answer.read()
     if not data:
         raise Bad(f"{url}: empty")
-    path.write_bytes(data)
+    if keep:
+        path.write_bytes(data)
     return data
 
 
@@ -256,8 +262,10 @@ SHEET_NS = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 REL_NS = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
 
 
-def sheet_rows(data, year, what):
-    """The rows of the year's sheet: [(row number, {column letter: text})], blanks dropped."""
+def sheet_rows(data, year, what, unnamed_ok=False):
+    """The rows of the year's sheet: [(row number, {column letter: text})], blanks dropped.
+    The sheet is the one named for the year; a lone sheet with another name is taken only
+    with `unnamed_ok` (UNNAMED_SHEET), or last year's workbook could pass as this year's."""
     book = zipfile.ZipFile(io.BytesIO(data))
     strings = []
     if "xl/sharedStrings.xml" in book.namelist():
@@ -267,8 +275,10 @@ def sheet_rows(data, year, what):
     named = [s for s in sheets if s[0].strip() == str(year)]
     if len(named) == 1:
         chosen = named[0]
-    elif len(sheets) == 1:
+    elif len(sheets) == 1 and unnamed_ok:
         chosen = sheets[0]
+    elif len(sheets) == 1:
+        raise Bad(f"{what}: its one sheet is named {sheets[0][0]!r}, not {year}: nothing says which year it holds (see UNNAMED_SHEET)")
     else:
         raise Bad(f"{what}: which sheet is {year}? It has {[s[0] for s in sheets]}")
     targets = {r.get("Id"): r.get("Target") for r in ET.fromstring(book.read("xl/_rels/workbook.xml.rels"))}
@@ -316,8 +326,8 @@ def whole(text, what):
     return int(float(text))
 
 
-def states(data, year, what):
-    rows = sheet_rows(data, year, what)
+def states(data, year, what, unnamed_ok=False):
+    rows = sheet_rows(data, year, what, unnamed_ok)
     head = [cells for _, cells in rows[:2]]
     expected = [
         {"B": "Single Filer", "E": "Married Filing Jointly", "H": "Standard Deduction", "J": "Personal Exemption"},
@@ -476,7 +486,9 @@ def main():
     parser.add_argument("--state", action="append", default=[], metavar="YEAR=URL", help="a state spreadsheet for a year (adds to, or replaces, STATE_SOURCES for this run)")
     parser.add_argument("--check", action="store_true", help="write nothing; exit 1 if the bundled files would change")
     args = parser.parse_args()
-    args.cache.mkdir(parents=True, exist_ok=True)
+    keep = not args.check
+    if keep:
+        args.cache.mkdir(parents=True, exist_ok=True)
     today = datetime.date.today().isoformat()
     state_sources = dict(STATE_SOURCES)
     for item in args.state:
@@ -488,7 +500,7 @@ def main():
     files = {}
     path = OUT / "federal.json"
     before = previous_sources(path)
-    brackets, deduction = fetch(PE_BRACKETS, args.cache, args.offline), fetch(PE_DEDUCTION, args.cache, args.offline)
+    brackets, deduction = fetch(PE_BRACKETS, args.cache, args.offline, keep), fetch(PE_DEDUCTION, args.cache, args.offline, keep)
     files[path] = {
         "about": "US federal income tax: brackets and the standard deduction by filing status. Written by scripts/tax-tables.py; don't edit by hand.",
         "sources": [
@@ -501,8 +513,8 @@ def main():
     before = previous_sources(path)
     sources, years = [], {}
     for year in sorted(state_sources):
-        data = fetch(state_sources[year], args.cache, args.offline)
-        years[str(year)] = states(data, year, f"the {year} spreadsheet")
+        data = fetch(state_sources[year], args.cache, args.offline, keep)
+        years[str(year)] = states(data, year, f"the {year} spreadsheet", unnamed_ok=UNNAMED_SHEET.get(year) == state_sources[year])
         sources.append(source(state_sources[year], data, today, before, what=f"state rates and brackets as of {year}-01-01", licence=TF_LICENCE))
     files[path] = {
         "about": "State individual income tax: rates and brackets for single and married-joint filers, standard deduction and personal exemption, as of 1 January of each year, from the Tax Foundation. Written by scripts/tax-tables.py; don't edit by hand.",

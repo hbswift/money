@@ -4,7 +4,7 @@
 //!
 //! The code (`USD`) is the currency: it is what fetched prices are asked for and compared in,
 //! and what decides whether two books' net worths can be added up. The symbol (`$`) is only
-//! what is written before an amount, and several currencies share one: `$` is eight of these,
+//! what is written before an amount, and several currencies share one: `$` is nine of these,
 //! `¥` is the yen and the yuan, `kr` three crowns. Two books are in the same currency only
 //! when their codes are the same.
 //!

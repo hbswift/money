@@ -51,7 +51,7 @@ One JSON object, so a book is still one `.json` file:
   "icon": "piggy-bank",
   "nonce": "<base64, 12 bytes>",
   "ciphertext": "<base64: AES-256-GCM of the book's JSON, tag last>",
-  "check": "<hex SHA-256 of every field above, in this order>"
+  "check": "<hex SHA-256 of the header as authenticated, the nonce and the ciphertext (see `check` below)>"
 }
 ```
 

@@ -93,8 +93,8 @@ fn a_filing_status_and_a_state_are_chosen_by_keyboard_and_the_tax_is_worked_out_
     assert_eq!(name_of(&rt, "pay/net"), "Take-home pay: $50,559.62 a year");
     assert_eq!(name_of(&rt, "pay/paycheck"), "Each payday: $1,944.60", "26 paydays");
     let tree = rt.accessibility_json();
-    assert!(shows_text(&tree, "for a single filer, on Jo's pay alone and with the standard deduction only"));
-    assert!(shows_text(&tree, "They replace any federal or state tax line typed by hand"));
+    assert!(shows_text(&tree, "for a single filer, on Jo's pay alone, after the standard deduction and the state's own personal exemption or credit"));
+    assert!(shows_text(&tree, "A federal or state tax line typed by hand still counts"));
     assert!(shows_text(&tree, "Only the income tax worked out from the tables comes off so far."));
     assert!(shows_text(&tree, "single \u{b7} Oregon"), "said under the name");
     assert!(!shows_text(&tree, "joint filer"), "nothing about joint filing for a single filer");
@@ -137,9 +137,10 @@ fn set_by_mouse_on_a_typed_payslip_then_cleared_the_page_is_as_it_was() {
     assert_eq!(name_of(&rt, "pay/worked-state"), "Oregon income tax, worked out from the 2026 table, $6,701.38 a year");
     assert_eq!(name_of(&rt, "pay/take-home"), "Take-home a year: $56,236.29", "70,043.67 − 7,106 − 6,701.38");
     let tree = rt.accessibility_json();
-    assert!(shows_text(&tree, "They replace any federal or state tax line typed by hand: don't keep one as well."));
+    assert!(shows_text(&tree, "A federal or state tax line typed by hand still counts: remove it, or the tax is taken off twice."));
     assert!(shows_text(&tree, "a joint filer's tax is understated when the spouse also earns"));
-    assert!(shows_text(&tree, "no itemizing, no credits, no dependents, no local taxes"));
+    assert!(shows_text(&tree, "no itemizing, no other credits, no dependents, no local taxes"));
+    assert!(shows_text(&tree, "phase-outs or recapture"));
     assert!(shows_text(&tree, "Oregon's figures are the Tax Foundation's table as of Jan 1, 2026"));
     // The typed percentages are still of taxable pay.
     let federal = alex.lines.iter().find(|l| l.name == "Federal tax").map(|l| l.id).unwrap_or_default();
@@ -252,8 +253,15 @@ fn the_page_says_what_was_and_wasnt_worked_out() {
     let rt = scene("pay-tax-no-state-tax");
     assert!(shown_key(&rt, "pay/worked-federal") && !shown_key(&rt, "pay/worked-state"));
     assert_eq!(name_of(&rt, "pay/tax-notes/no-wage-tax"), "Texas has no income tax on wages, so there is no state line.");
-    assert!(name_of(&rt, "pay/tax-notes/worked").starts_with("Federal income tax is worked out from Money's tables for a single filer, on Alex's pay alone"));
+    assert!(name_of(&rt, "pay/tax-notes/worked").starts_with("Federal income tax is worked out from Money's tables for a single filer, on Alex's pay alone, after the standard deduction. A federal tax line"));
     assert!(!shown_key(&rt, "pay/tax-notes/joint"));
+    // The closing statement speaks of what was worked out for this person: no state here.
+    assert!(name_of(&rt, "pay/estimate").contains("Federal income tax comes from the tables"));
+    assert!(name_of(&rt, "pay/estimate-tables").starts_with("The tables take the standard deduction only: no itemizing, no credits, no dependents. Texas's figures"));
+    // With a state's table in use it names the state's allowances and what isn't computed.
+    let rt = scene("pay");
+    assert!(name_of(&rt, "pay/estimate").contains("Federal and state income tax come from the tables"));
+    assert!(name_of(&rt, "pay/estimate-tables").contains("a state's own personal exemption or credit, nothing else"));
 
     // A state without a filing status: nothing is worked out, and the page says why.
     let rt = scene("pay-tax-needs-filing");
@@ -270,7 +278,7 @@ fn the_page_says_what_was_and_wasnt_worked_out() {
     let mut app = App::scene(demo_more::paid(), Route::Pay);
     app.set_currency("EUR");
     let rt = tall(app);
-    assert_eq!(name_of(&rt, "pay/tax-notes/currency"), "The tables are in US dollars: this book's amounts (EUR) are read as dollars.");
+    assert_eq!(name_of(&rt, "pay/tax-notes/currency"), "The tables are in US dollars: this book's amounts (EUR) are read as US dollars.");
 
     // Nobody set: none of it, and the page as before.
     let rt = scene("pay-typed");

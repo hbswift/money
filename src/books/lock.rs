@@ -4,8 +4,8 @@
 //! Keychain `vault.rs`, the specification `ENCRYPTION.md`.
 //!
 //! While a book is locked the app holds none of it: `App::data` is an empty document with the
-//! book's colour, nothing is saved, and menu commands wait. Unlocking is by the password, or
-//! by a fingerprint where Touch ID was turned on for the book on this Mac.
+//! book's colour and icon, nothing is saved, and menu commands wait. Unlocking is by the
+//! password, or by a fingerprint where Touch ID was turned on for the book on this Mac.
 //!
 //! Keys: `books/lock` (the screen), `books/lock/name`, `…/password`, `…/unlock`, `…/touch-id`;
 //! `books/password` (the dialog: `/current`, `/new`, `/again`), `books/touch-id-offer`.

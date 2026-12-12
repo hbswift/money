@@ -198,7 +198,12 @@ fn an_envelope_without_an_icon_opens_as_the_book_and_an_unknown_icon_is_the_book
     let l = lock("right");
     // Written before books had icons.
     let old = sealed_as(&l, "teal", None);
-    assert!(!text(&old).contains("icon"));
+    let fields: serde_json::Value = serde_json::from_slice(&old).unwrap_or_else(|e| panic!("{e}"));
+    assert!(fields.get("icon").is_none());
+    // Its header, spelled out here rather than taken from `associated`: this is what every
+    // envelope written before icons was sealed under, and it must never change.
+    let salt = l.salt_id();
+    assert_eq!(associated(Cost::TEST, &salt, "teal", None), format!("money-encrypted:1|argon2id|19|64|1|1|{salt}|aes-256-gcm|teal"));
     let e = Envelope::parse(&old).unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!((e.icon, e.color), (BookIcon::Book, BookColor::Teal));
     assert_eq!(e.open("right").map(|(p, _)| p).ok().as_deref(), Some(BOOK));
