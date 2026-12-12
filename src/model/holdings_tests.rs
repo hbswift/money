@@ -133,3 +133,18 @@ fn a_quantity_too_large_is_refused_never_wrapped() {
     assert!(serde_json::from_str::<Quantity>("\"100000000000\"").is_err());
     assert!(serde_json::from_str::<Quantity>("\"-84467440737.-9551616\"").is_err());
 }
+
+#[test]
+fn a_comma_is_a_thousands_separator_or_nothing() {
+    let q = |t: &str| Quantity::parse(t);
+    // In its place it groups thousands.
+    assert_eq!(q("1,250").map(Quantity::plain).as_deref(), Ok("1250"));
+    assert_eq!(q("1,250,000.5").map(Quantity::plain).as_deref(), Ok("1250000.5"));
+    assert_eq!(q("12,345.678").map(Quantity::plain).as_deref(), Ok("12345.678"));
+    // Anywhere else it is refused: "0,05" must never be read as 5, nor "1,5" as 15.
+    let say = "Use a point for decimals, like 0.05. Commas only separate thousands (1,250).";
+    for wrong in ["0,05", "1,5", "12,50", "1,2345", ",5", "1,250,00", "1250,000", "1.2,5", "1,,250", "1,250,"] {
+        assert_eq!(q(wrong), Err(say.to_owned()), "{wrong}");
+    }
+    assert_eq!(q("0.05").map(Quantity::plain).as_deref(), Ok("0.05"));
+}

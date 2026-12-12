@@ -49,11 +49,22 @@ impl Quantity {
     /// hold). Checked throughout: a number too large is an error, never a wrapped value.
     fn read(text: &str) -> Result<Quantity, String> {
         const TOO_MANY: &str = "That's too many: at most 10,000,000,000.";
-        let t: String = text.trim().chars().filter(|c| *c != ',').collect();
+        let t = text.trim();
         if t.is_empty() {
             return Err("Enter how many.".to_owned());
         }
-        let (whole, frac) = t.split_once('.').unwrap_or((&t, ""));
+        let (whole, frac) = t.split_once('.').unwrap_or((t, ""));
+        // A comma is only ever a thousands separator, in its place (`1,250`): `0,05` is not
+        // five, and `1,5` is not fifteen.
+        let whole = match super::money::whole_digits(whole) {
+            Ok(digits) => digits,
+            Err(super::ParseMoneyError::BadGrouping) => return Err("Use a point for decimals, like 0.05. Commas only separate thousands (1,250).".to_owned()),
+            Err(_) => return Err("Enter a number, like 62 or 12.5.".to_owned()),
+        };
+        if frac.contains(',') {
+            return Err("Use a point for decimals, like 0.05. Commas only separate thousands (1,250).".to_owned());
+        }
+        let whole = whole.as_str();
         let digits = |p: &str| p.chars().all(|c| c.is_ascii_digit());
         if (whole.is_empty() && frac.is_empty()) || !digits(whole) || !digits(frac) {
             return Err("Enter a number, like 62 or 12.5.".to_owned());

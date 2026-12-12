@@ -267,7 +267,7 @@ fn strip_symbol<'a>(s: &'a str, symbol: &str) -> &'a str {
 }
 
 /// The digits of the whole part, checking that any commas group thousands (`1,234,567`).
-fn whole_digits(whole: &str) -> Result<String, ParseMoneyError> {
+pub(super) fn whole_digits(whole: &str) -> Result<String, ParseMoneyError> {
     if !whole.chars().all(|c| c.is_ascii_digit() || c == ',') {
         return Err(ParseMoneyError::Invalid);
     }
