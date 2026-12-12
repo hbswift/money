@@ -276,7 +276,9 @@ impl Person {
             b.before_tax += m;
             amounts.push((l.id, m));
         }
-        b.taxable = salary - b.before_tax;
+        // Never below zero: before-tax lines larger than the salary (a what-if far below the
+        // fixed amounts) leave nothing to tax, not a negative tax.
+        b.taxable = (salary - b.before_tax).max(Money::ZERO);
         for l in self.lines.iter().filter(|l| l.kind != LineKind::BeforeTax) {
             let m = year_of(l.value, if l.kind == LineKind::Tax { b.taxable } else { salary });
             if l.kind == LineKind::Tax { b.taxes += m } else { b.after_tax += m }

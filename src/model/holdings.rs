@@ -20,8 +20,9 @@ use super::{AccountId, Data, Date, HoldingId, Money};
 pub struct Quantity(i64);
 
 const SCALE: i64 = 100_000_000;
-/// The most a quantity may be: a trillion.
-const MAX_WHOLE: i64 = 1_000_000_000_000;
+/// The most that may be typed: ten billion. With eight decimals an `i64` holds a little over
+/// ninety-two billion, so this leaves room and nothing typed can overflow.
+const MAX_WHOLE: i64 = 10_000_000_000;
 
 impl Quantity {
     pub const ZERO: Quantity = Quantity(0);
@@ -35,8 +36,19 @@ impl Quantity {
     }
 
     /// Parses what people type: `62`, `12.5`, `1,250.75`, `0.00042`. Not negative, at most
-    /// eight decimal places.
+    /// eight decimal places, at most ten billion.
     pub fn parse(text: &str) -> Result<Quantity, String> {
+        const TOO_MANY: &str = "That's too many: at most 10,000,000,000.";
+        match Quantity::read(text)? {
+            q if q.0 > MAX_WHOLE * SCALE => Err(TOO_MANY.to_owned()),
+            q => Ok(q),
+        }
+    }
+
+    /// [`Quantity::parse`] without the typing limit: anything that fits (what a file may
+    /// hold). Checked throughout: a number too large is an error, never a wrapped value.
+    fn read(text: &str) -> Result<Quantity, String> {
+        const TOO_MANY: &str = "That's too many: at most 10,000,000,000.";
         let t: String = text.trim().chars().filter(|c| *c != ',').collect();
         if t.is_empty() {
             return Err("Enter how many.".to_owned());
@@ -49,12 +61,9 @@ impl Quantity {
         if frac.len() > 8 {
             return Err("Use at most eight decimal places.".to_owned());
         }
-        let whole: i64 = if whole.is_empty() { 0 } else { whole.parse().map_err(|_| "That's too many.".to_owned())? };
-        if whole > MAX_WHOLE {
-            return Err("That's too many.".to_owned());
-        }
+        let whole: i64 = if whole.is_empty() { 0 } else { whole.parse().map_err(|_| TOO_MANY.to_owned())? };
         let frac: i64 = if frac.is_empty() { 0 } else { format!("{frac:0<8}").parse().map_err(|_| "Enter a number, like 62 or 12.5.".to_owned())? };
-        Ok(Quantity(whole * SCALE + frac))
+        whole.checked_mul(SCALE).and_then(|w| w.checked_add(frac)).map(Quantity).ok_or_else(|| TOO_MANY.to_owned())
     }
 
     /// For a field: plain digits, trailing zeros dropped (`62`, `12.5`), so it parses back.
@@ -86,7 +95,7 @@ impl Serialize for Quantity {
 impl<'de> Deserialize<'de> for Quantity {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Quantity, D::Error> {
         let text = String::deserialize(d)?;
-        Quantity::parse(&text).map_err(serde::de::Error::custom)
+        Quantity::read(&text).map_err(serde::de::Error::custom)
     }
 }
 

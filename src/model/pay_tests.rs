@@ -156,3 +156,18 @@ fn a_book_without_pay_is_saved_as_before_and_ids_survive_a_load() {
     let highest = d.person(id).and_then(|p| p.lines.last()).map(|l| l.id.0).unwrap_or(0);
     assert!(back.next_id > highest);
 }
+
+#[test]
+fn before_tax_lines_larger_than_the_salary_leave_nothing_to_tax() {
+    // A what-if salary below the fixed before-tax amounts ($85 a paycheck is $2,210 a year,
+    // and 6% of $2,000 is $120): taxable pay is zero, not negative, and no tax is negative.
+    let (d, p) = alex();
+    let person = d.person(p).unwrap_or_else(|| panic!("Alex"));
+    let b = person.breakdown(usd(2_000));
+    assert_eq!(b.before_tax, usd(2_330));
+    assert_eq!(b.taxable, Money::ZERO);
+    assert_eq!(b.taxes, Money::ZERO);
+    assert!(b.lines.iter().all(|(_, m)| !m.is_negative()), "{:?}", b.lines);
+    // Take-home is what the arithmetic says: the salary less every line.
+    assert_eq!(b.take_home, usd(2_000) - usd(2_330) - usd(520));
+}

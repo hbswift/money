@@ -106,3 +106,30 @@ fn a_file_without_holdings_reads_and_writes_as_before() {
     back.normalize();
     assert!(back.next_id > id.0, "ids of holdings count when a file is loaded");
 }
+
+#[test]
+fn a_quantity_too_large_is_refused_never_wrapped() {
+    let q = |t: &str| Quantity::parse(t);
+    // The most that can be typed, to the last decimal below it.
+    assert_eq!(q("10000000000").map(Quantity::plain).as_deref(), Ok("10000000000"));
+    assert_eq!(q("9,999,999,999.99999999").map(Quantity::plain).as_deref(), Ok("9999999999.99999999"));
+    // Past it: a clear refusal. One hundred billion used to overflow (a panic in a debug
+    // build; in a release build a negative number, saved as text no file could be read from).
+    for too_many in ["10000000000.00000001", "10000000001", "92233720368", "92233720369", "100000000000", "1000000000000", "99999999999999999999999999"] {
+        assert_eq!(q(too_many), Err("That's too many: at most 10,000,000,000.".to_owned()), "{too_many}");
+    }
+    // Whatever is accepted goes to text and back unchanged, typed or saved.
+    for text in ["0", "0.00000001", "62", "12.5", "1250.75", "9999999999.99999999", "10000000000"] {
+        let n = q(text).unwrap_or_else(|e| panic!("{text}: {e}"));
+        assert_eq!(q(&n.plain()), Ok(n), "{text}");
+        let json = serde_json::to_string(&n).unwrap_or_default();
+        assert!(!json.contains('-'), "{json}");
+        assert_eq!(serde_json::from_str::<Quantity>(&json).ok(), Some(n), "{text}");
+    }
+    // A file may hold more than can be typed (written before the limit), as long as it fits;
+    // what doesn't fit is an error, not another number.
+    let big = serde_json::from_str::<Quantity>("\"50000000000.5\"").unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(big.plain(), "50000000000.5");
+    assert!(serde_json::from_str::<Quantity>("\"100000000000\"").is_err());
+    assert!(serde_json::from_str::<Quantity>("\"-84467440737.-9551616\"").is_err());
+}
