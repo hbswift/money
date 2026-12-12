@@ -127,15 +127,12 @@ pub fn accounts(s: &App, k: &Kit, width: f32) -> El {
     let (d, sym) = (&s.data, s.symbol());
     let latest = d.latest_snapshot();
     let wide = width >= 700.0;
-    let mut total = Money::ZERO;
+    let total = d.retirement_counted();
     let mut rows: Vec<El> = Vec::new();
     for a in d.retirement_accounts() {
         let id = a.id;
         let on = d.counts_toward_retirement(a);
         let balance = latest.and_then(|x| x.balance(id)).unwrap_or_default();
-        if on {
-            total += balance;
-        }
         let tick = Checkbox::new(on)
             .label(a.name.clone())
             .description(match (a.place(), a.archived) {
@@ -368,7 +365,7 @@ pub fn assumptions(s: &App, k: &Kit) -> El {
             pct(r.income_tax_bp)
         ),
         "The rate on gains is applied to the whole withdrawal, which overstates the tax on money you put in yourself. There are no tax brackets, required withdrawals, penalties for early withdrawal or changes in the law here.".to_owned(),
-        format!("The money has to pay for every year until the youngest of you is {}. Income beyond a year's spending isn't saved. Debts never count; the house and the car count only if you tick them.", r.end_age),
+        format!("The money has to pay for every year until the youngest of you is {}. Income beyond a year's spending isn't saved. Debts never count; the house and the car count only if you tick them. An overdrawn account counts as nothing: it isn't taken off the others.", r.end_age),
         "This is an estimate to think with, not financial or tax advice.".to_owned(),
     ];
     let items = lines.into_iter().map(|l| {

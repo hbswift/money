@@ -393,6 +393,18 @@ impl Data {
         self.active_accounts().chain(self.held_accounts().map(|(a, _)| a)).filter(|a| !a.is_liability()).collect()
     }
 
+    /// What the plan starts from, as the tick-list totals it: the ticked accounts' latest
+    /// balances, an overdrawn one counting as nothing (the test can't spend a negative
+    /// balance, and doesn't take it off the others).
+    pub fn retirement_counted(&self) -> Money {
+        let latest = self.latest_snapshot();
+        self.retirement_accounts()
+            .into_iter()
+            .filter(|a| self.counts_toward_retirement(a))
+            .filter_map(|a| latest.and_then(|s| s.balance(a.id)))
+            .fold(Money::ZERO, |sum, m| sum + m.max(Money::ZERO))
+    }
+
     /// The counted accounts as the test starts from them: the latest balances, the scenario's
     /// rates and monthly amounts, each with its tax treatment.
     pub fn retirement_pots(&self) -> Vec<Pot> {

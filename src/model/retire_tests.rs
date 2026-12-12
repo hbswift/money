@@ -216,3 +216,21 @@ fn an_archived_account_that_still_has_a_balance_is_listed_so_the_total_is_what_t
     d.upsert_snapshot(demo::today(), "", vec![bal(savings, 10_000), bal(old, 0)]);
     assert_eq!(d.retirement_accounts().len(), 1);
 }
+
+#[test]
+fn an_overdrawn_account_counts_as_nothing_in_the_total_as_in_the_plan() {
+    let mut d = Data::new_file();
+    let (savings, checking) = (d.add_account("Savings", C::Cash), d.add_account("Checking", C::Cash));
+    let bal = |account, units| Balance { account, amount: usd(units), by: Default::default() };
+    d.upsert_snapshot(demo::today(), "", vec![bal(savings, 12_000), bal(checking, -1_000)]);
+    d.retire.people = one(60, 60);
+    d.retire.monthly_spend = usd(100);
+    d.retire.inflation_bp = 0;
+    // The plan can't spend a negative balance and doesn't take it off the savings: it
+    // starts from 12,000. The page's total says the same, not 11,000.
+    let starts = d.retirement_answer(demo::today()).map(|a| a.asked.rows[0].start);
+    assert_eq!(starts, Some(usd(12_000)));
+    assert_eq!(d.retirement_counted(), usd(12_000));
+    d.retire.counted.push((savings, false));
+    assert_eq!(d.retirement_counted(), Money::ZERO);
+}

@@ -201,7 +201,9 @@ fn result(s: &App, k: &Kit, answer: Option<&Answer>) -> El {
                 .pt(6.0)
                 .flex_wrap()
                 .child(figure(format!("saved by {retire_year}, in today's money"), asked.at_retirement, "retirement/at-retirement"))
-                .child(figure(format!("left at {}", r.end_age), asked.left(), "retirement/left")),
+                // With no retired year tested there is no "left at the end age": the rows
+                // stop at the retirement age, which is past it.
+                .children(asked.tested().then(|| figure(format!("left at {}", r.end_age), asked.left(), "retirement/left"))),
         );
     // Savings at the start of each year, in today's money; the retirement year is marked.
     let rows = &asked.rows;

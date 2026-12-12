@@ -270,3 +270,34 @@ fn an_archived_account_with_a_balance_is_in_the_tick_list_and_nothing_tested_isn
     let verdict = name_of(&rt, "retirement/verdict");
     assert!(verdict.starts_with("Nothing to test") && !verdict.contains("works"), "{verdict}");
 }
+
+#[test]
+fn the_total_is_what_the_plan_starts_from_and_nothing_tested_shows_no_left_at() {
+    // An overdrawn account: the total leaves it out, as the plan does, and the page says so.
+    let mut data = demo_more::retiring();
+    let overdrawn = data.add_account("Overdrawn", crate::model::AccountCategory::Cash);
+    let on = data.latest_snapshot().map(|s| s.date).unwrap_or_else(demo::today);
+    let before = data.retirement_counted();
+    data.record_balance(on, overdrawn, Money::from_cents(-100_000));
+    let starts = data.retirement_answer(demo::today()).map(|a| a.asked.rows[0].start).unwrap_or_default();
+    let mut rt = tall(data);
+    assert_eq!(name_of(&rt, "retirement/counted-total"), format!("Counted toward retirement: {}", before.format("$")));
+    assert_eq!(starts, before, "the plan's first year starts from the same figure");
+    assert!(shows_text(&rt.accessibility_json(), "An overdrawn account counts as nothing"));
+    // "left at 95" is there for a plan that was tested…
+    assert!(node(&rt.accessibility_json(), "retirement/left").is_some());
+    // …and not when retiring past the end age: the rows stop at the retirement age, so the
+    // last one isn't the balance at the end age.
+    rt.update(|s, _| {
+        s.edit(|d| {
+            d.retire.end_age = 70;
+            if let Some(p) = d.retire.people.first_mut() {
+                p.retire_age = 80;
+            }
+        });
+    });
+    frames(&mut rt, 2);
+    let tree = rt.accessibility_json();
+    assert!(name_of(&rt, "retirement/verdict").starts_with("Nothing to test"));
+    assert!(node(&tree, "retirement/left").is_none() && !shows_text(&tree, "left at 70"));
+}
