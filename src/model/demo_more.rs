@@ -84,11 +84,25 @@ pub fn held() -> Data {
     d
 }
 
-/// The demo document with a couple's pay: Alex, paid every two weeks, with the payslip worked
-/// by hand in `model/pay_tests.rs`, past salaries, a yearly bonus and a signing bonus, and a
-/// promotion in 2028; and Sam, paid monthly.
+/// The demo document with a couple's pay: Alex, paid every two weeks, with past salaries, a
+/// yearly bonus and a signing bonus, and a promotion in 2028; and Sam, paid monthly. Both file
+/// jointly in Oregon, so their federal and Oregon income tax is worked out from the tables
+/// (Alex's is the worked example of `model/pay_tax.rs`) and only their other lines are typed.
 pub fn paid() -> Data {
+    couple(true)
+}
+
+/// The same couple with every tax typed by hand and no filing status, as Pay was before the
+/// tables: Alex's is the payslip worked by hand in `model/pay_tests.rs`.
+pub fn paid_typed() -> Data {
+    couple(false)
+}
+
+/// `worked`: income tax from the tables (a filing status and a state, and no typed federal or
+/// state line, so nothing is counted twice) rather than typed.
+fn couple(worked: bool) -> Data {
     use super::pay::{Bonus, Frequency, LineKind as K, Value as V};
+    use super::tax_tables::Filing;
     use super::{BonusId, Date, Money};
     let mut d = demo::data();
     let on = |y, m, day| Date::new(y, m, day).unwrap_or_else(demo::today);
@@ -103,7 +117,9 @@ pub fn paid() -> Data {
         ("Medicare", K::Tax, V::Percent(145)),
         ("Parking", K::AfterTax, V::Amount(usd(20))),
     ] {
-        d.save_pay_line(alex, None, name, kind, value);
+        if !(worked && typed_income_tax(name)) {
+            d.save_pay_line(alex, None, name, kind, value);
+        }
     }
     d.save_bonus(alex, None, Bonus { id: BonusId(0), name: "Annual bonus".into(), value: V::Percent(1_000), year: None, withholding_bp: 2_200 });
     d.save_bonus(alex, None, Bonus { id: BonusId(0), name: "Signing bonus".into(), value: V::Amount(usd(5_000)), year: Some(2026), withholding_bp: 2_200 });
@@ -121,12 +137,26 @@ pub fn paid() -> Data {
         ("Social Security", K::Tax, V::Percent(620)),
         ("Medicare", K::Tax, V::Percent(145)),
     ] {
-        d.save_pay_line(sam, None, name, kind, value);
+        if !(worked && typed_income_tax(name)) {
+            d.save_pay_line(sam, None, name, kind, value);
+        }
     }
     if let Some(p) = d.person_mut(sam) {
         p.set_raises(250, []);
     }
+    if worked {
+        for id in [alex, sam] {
+            if let Some(p) = d.person_mut(id) {
+                p.set_tax_setup(Some(Filing::MarriedJoint), "OR");
+            }
+        }
+    }
     d
+}
+
+/// The demo's typed lines that the tables replace.
+fn typed_income_tax(name: &str) -> bool {
+    matches!(name, "Federal tax" | "State tax")
 }
 
 /// The demo document with the Retirement page filled in: 42 now, hoping to retire at 65 on

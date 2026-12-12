@@ -13,8 +13,10 @@ fn usd(units: i64) -> Money {
     Money::from_cents(units * 100)
 }
 
+/// The demo couple with every tax typed and no filing status: Pay as it is without the
+/// tables. (`tax_tests.rs` has the page with them.)
 fn couple() -> Runtime<App> {
-    let app = App::scene(demo_more::paid(), Route::Pay);
+    let app = App::scene(demo_more::paid_typed(), Route::Pay);
     let mut rt = crate::rune_app().init(move || app).headless_runtime((1180.0, 1700.0), rune::Env::new(false, 1.0));
     rt.set_strict_keys(true);
     rt.frame(0.0);

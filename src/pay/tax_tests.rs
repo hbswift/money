@@ -1,0 +1,279 @@
+//! Headless tests for the income tax Pay works out from the tables: a filing status and a
+//! state chosen in the person form by keyboard and by mouse, the lines appearing, clearing
+//! them, the saved file, a file without the fields, what if and the coming years, and each
+//! note the page gives.
+
+use rune::{Key, KeyEvent, Mods, Runtime};
+
+use super::shown;
+use crate::app::{App, Route};
+use crate::model::tax_tables::Filing;
+use crate::model::{Data, Money, demo, demo_more};
+use crate::testutil::{TempDir, frames, node, press, runtime, saved, settle, shows_text, start, store, type_text};
+
+fn tall(app: App) -> Runtime<App> {
+    let mut rt = crate::rune_app().init(move || app).headless_runtime((1180.0, 1900.0), rune::Env::new(false, 1.0));
+    rt.set_strict_keys(true);
+    rt.frame(0.0);
+    rt
+}
+
+/// The scene `name`, on a window tall enough to show the whole page.
+fn scene(name: &str) -> Runtime<App> {
+    let mut app = App::scene(Data::new_file(), Route::Pay);
+    let build = super::SCENES.iter().find(|(n, _)| *n == name).map(|(_, f)| *f).unwrap_or_else(|| panic!("no scene {name}"));
+    build(&mut app);
+    tall(app)
+}
+
+fn name_of(rt: &Runtime<App>, key: &str) -> String {
+    let tree = rt.accessibility_json();
+    node(&tree, key).and_then(|n| n["name"].as_str()).unwrap_or_else(|| panic!("{key} isn't shown")).to_owned()
+}
+
+fn shown_key(rt: &Runtime<App>, key: &str) -> bool {
+    node(&rt.accessibility_json(), key).is_some()
+}
+
+/// Chooses in the focused select by typing the start of an option (Down opens it).
+fn choose(rt: &mut Runtime<App>, prefix: &str) {
+    frames(rt, 90); // type-ahead joins keys typed within about a second
+    press(rt, Key::Down);
+    frames(rt, 30);
+    type_text(rt, prefix);
+    press(rt, Key::Enter);
+    frames(rt, 30);
+}
+
+/// Picks `option` of the select `key` with the mouse (scrolling its list to the row first).
+fn pick(rt: &mut Runtime<App>, key: &str, option: &str) {
+    rt.click(&format!("{key}-trigger"));
+    frames(rt, 30);
+    let (list, row) = (format!("{key}-content"), format!("{key}-option-{option}"));
+    let at = row.clone();
+    rt.update(move |_, tx| tx.scroll_center_in_instant(list, at));
+    frames(rt, 3);
+    rt.click(&row);
+    frames(rt, 30);
+}
+
+#[test]
+fn a_filing_status_and_a_state_are_chosen_by_keyboard_and_the_tax_is_worked_out_and_saved() {
+    let dir = TempDir::new("pay-tax");
+    let mut rt = runtime(App::new(Data::new_file(), Some(store(&dir.0)), demo::today()));
+    rt.frame(0.0);
+    rt.key(KeyEvent { key: Key::Command('5'), mods: Mods::CMD });
+    frames(&mut rt, 2);
+    rt.click("pay/empty-add");
+    frames(&mut rt, 3);
+    type_text(&mut rt, "Jo");
+    press(&mut rt, Key::Tab); // how often
+    press(&mut rt, Key::Tab);
+    type_text(&mut rt, "60,000");
+    press(&mut rt, Key::Tab); // filing status
+    choose(&mut rt, "Si");
+    assert_eq!(rt.state.pay.person_form.as_ref().and_then(|f| f.filing), Some(Filing::Single));
+    assert!(shows_text(&rt.accessibility_json(), "Federal income tax is worked out from Money's tables."));
+    press(&mut rt, Key::Tab); // state
+    choose(&mut rt, "Or");
+    assert_eq!(rt.state.pay.person_form.as_ref().map(|f| f.state.as_str()), Some("OR"));
+    assert!(shows_text(&rt.accessibility_json(), "Federal and Oregon income tax are worked out from Money's tables."));
+    press(&mut rt, Key::Enter); // the dialog's default button, from the keyboard throughout
+    frames(&mut rt, 3);
+    assert!(rt.state.pay.person_form.is_none());
+    let p = shown(&rt.state).cloned().unwrap_or_else(|| panic!("a person"));
+    assert_eq!((p.name.as_str(), p.filing, p.state.as_str()), ("Jo", Some(Filing::Single), "OR"));
+
+    // The two lines, worked by hand in `model/pay_tax_tests.rs`: 60,000 − 16,100 through the
+    // federal brackets is 5,020; Oregon's on 57,090, less its credit, 4,420.38.
+    assert_eq!(name_of(&rt, "pay/worked-federal"), "Federal income tax, worked out from the 2026 tables, $5,020.00 a year");
+    assert_eq!(name_of(&rt, "pay/worked-state"), "Oregon income tax, worked out from the 2026 table, $4,420.38 a year");
+    assert_eq!(name_of(&rt, "pay/taxable"), "Taxable pay: $60,000.00 a year");
+    assert_eq!(name_of(&rt, "pay/take-home"), "Take-home a year: $50,559.62");
+    assert_eq!(name_of(&rt, "pay/net"), "Take-home pay: $50,559.62 a year");
+    assert_eq!(name_of(&rt, "pay/paycheck"), "Each payday: $1,944.60", "26 paydays");
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "for a single filer, on Jo's pay alone and with the standard deduction only"));
+    assert!(shows_text(&tree, "They replace any federal or state tax line typed by hand"));
+    assert!(shows_text(&tree, "Only the income tax worked out from the tables comes off so far."));
+    assert!(shows_text(&tree, "single \u{b7} Oregon"), "said under the name");
+    assert!(!shows_text(&tree, "joint filer"), "nothing about joint filing for a single filer");
+    // They aren't lines: nothing to press, nothing in the person's lines.
+    assert!(p.lines.is_empty());
+    assert_ne!(node(&tree, "pay/worked-federal").and_then(|n| n["role"].as_str()), Some("button"));
+
+    // Saved with the book, and read back.
+    rt.state.flush();
+    let back = saved(&dir.0, "Home");
+    assert_eq!(back.pay, rt.state.data.pay);
+    let text = std::fs::read_to_string(crate::books::folder::book_path(&dir.0, "Home")).unwrap_or_default();
+    assert!(text.contains("\"filing\"") && text.contains("\"single\"") && text.contains("\"state\"") && text.contains("\"OR\""), "{text}");
+    assert!(rt.duplicate_keys().is_empty(), "{:?}", rt.duplicate_keys());
+}
+
+#[test]
+fn set_by_mouse_on_a_typed_payslip_then_cleared_the_page_is_as_it_was() {
+    let before = demo_more::paid_typed();
+    let mut rt = tall(App::scene(before.clone(), Route::Pay));
+    assert_eq!(name_of(&rt, "pay/take-home"), "Take-home a year: $70,043.67");
+    assert!(!shown_key(&rt, "pay/worked-federal") && !shown_key(&rt, "pay/tax-notes") && !shown_key(&rt, "pay/estimate-tables"));
+    assert!(shows_text(&rt.accessibility_json(), "set a filing status and a state under Edit"), "the page says what it could work out");
+
+    rt.click("pay/edit-person");
+    frames(&mut rt, 3);
+    assert!(shows_text(&rt.accessibility_json(), "Optional. Set these and Money works out federal and state income tax"));
+    // A state alone can't be worked out, and the form says so before it is saved.
+    pick(&mut rt, "pay/person-form/state", "OR");
+    assert!(shows_text(&rt.accessibility_json(), "Choose a filing status too: Oregon's income tax needs one."));
+    pick(&mut rt, "pay/person-form/filing", "married_joint");
+    rt.click("pay/person-form/submit");
+    frames(&mut rt, 3);
+    let alex = shown(&rt.state).cloned().unwrap_or_else(|| panic!("alex"));
+    assert_eq!((alex.filing, alex.state.as_str()), (Some(Filing::MarriedJoint), "OR"));
+    // Nobody's typed lines are touched: the typed federal and state tax are still there, so
+    // the tax is counted twice until they are removed, and the page says what to do.
+    assert_eq!(alex.lines, before.pay.people[0].lines);
+    assert_eq!(name_of(&rt, "pay/worked-federal"), "Federal income tax, worked out from the 2026 tables, $7,106.00 a year");
+    assert_eq!(name_of(&rt, "pay/worked-state"), "Oregon income tax, worked out from the 2026 table, $6,701.38 a year");
+    assert_eq!(name_of(&rt, "pay/take-home"), "Take-home a year: $56,236.29", "70,043.67 − 7,106 − 6,701.38");
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "They replace any federal or state tax line typed by hand: don't keep one as well."));
+    assert!(shows_text(&tree, "a joint filer's tax is understated when the spouse also earns"));
+    assert!(shows_text(&tree, "no itemizing, no credits, no dependents, no local taxes"));
+    assert!(shows_text(&tree, "Oregon's figures are the Tax Foundation's table as of Jan 1, 2026"));
+    // The typed percentages are still of taxable pay.
+    let federal = alex.lines.iter().find(|l| l.name == "Federal tax").map(|l| l.id).unwrap_or_default();
+    assert!(name_of(&rt, &format!("pay/line-{federal}")).ends_with("$13,377.00 a year"));
+
+    // Cleared again: today's page, to the cent, and the same data.
+    rt.click("pay/edit-person");
+    frames(&mut rt, 3);
+    let f = rt.state.pay.person_form.clone().unwrap_or_else(|| panic!("the form"));
+    assert_eq!((f.filing, f.state.as_str()), (Some(Filing::MarriedJoint), "OR"), "the form opens on what is set");
+    pick(&mut rt, "pay/person-form/filing", "none");
+    pick(&mut rt, "pay/person-form/state", "none");
+    rt.click("pay/person-form/submit");
+    frames(&mut rt, 3);
+    assert_eq!(rt.state.data.pay, before.pay);
+    assert_eq!(name_of(&rt, "pay/take-home"), "Take-home a year: $70,043.67");
+    assert_eq!(name_of(&rt, "pay/paycheck"), "Each payday: $2,693.99");
+    assert!(!shown_key(&rt, "pay/worked-federal") && !shown_key(&rt, "pay/worked-state") && !shown_key(&rt, "pay/tax-notes"));
+    assert!(rt.duplicate_keys().is_empty(), "{:?}", rt.duplicate_keys());
+}
+
+#[test]
+fn a_file_from_before_the_fields_opens_as_it_always_did() {
+    let dir = TempDir::new("pay-tax-old");
+    {
+        let mut old = App::new(demo_more::paid_typed(), Some(store(&dir.0)), demo::today());
+        old.edit(|_| {});
+        old.flush();
+    }
+    let path = crate::books::folder::book_path(&dir.0, "Home");
+    let text = std::fs::read_to_string(&path).unwrap_or_default();
+    assert!(text.contains("\"pay\"") && !text.contains("\"filing\"") && !text.contains("\"state\""), "a person with nothing set is saved as before");
+    let mut rt = runtime(start(&dir.0, Some("Home")));
+    rt.frame(0.0);
+    settle(&mut rt);
+    rt.key(KeyEvent { key: Key::Command('5'), mods: Mods::CMD });
+    frames(&mut rt, 3);
+    assert_eq!(rt.state.data.pay, demo_more::paid_typed().pay);
+    assert_eq!(name_of(&rt, "pay/take-home"), "Take-home a year: $70,043.67");
+    assert!(!shown_key(&rt, "pay/worked-federal"));
+    // A code that is no state's, written by hand, is "not set" on the page and in the form.
+    rt.update(|s, _| {
+        s.edit(|d| {
+            if let Some(p) = d.pay.people.first_mut() {
+                p.state = "ZZ".to_owned();
+            }
+        });
+    });
+    frames(&mut rt, 2);
+    assert_eq!(name_of(&rt, "pay/take-home"), "Take-home a year: $70,043.67");
+    rt.click("pay/edit-person");
+    frames(&mut rt, 3);
+    assert_eq!(rt.state.pay.person_form.as_ref().map(|f| f.state.as_str()), Some(""));
+    rt.click("pay/person-form/submit");
+    frames(&mut rt, 3);
+    assert_eq!(shown(&rt.state).map(|p| p.state.as_str()), Some("ZZ"), "left as it was: nothing was chosen");
+}
+
+#[test]
+fn the_demo_couple_what_if_and_the_coming_years_follow_the_tables() {
+    let mut rt = scene("pay");
+    // Alex: the worked example of `model/pay_tax.rs`.
+    assert_eq!(name_of(&rt, "pay/worked-federal"), "Federal income tax, worked out from the 2026 tables, $7,106.00 a year");
+    assert_eq!(name_of(&rt, "pay/worked-state"), "Oregon income tax, worked out from the 2026 table, $6,701.38 a year");
+    assert_eq!(name_of(&rt, "pay/take-home"), "Take-home a year: $73,913.04");
+    assert_eq!(name_of(&rt, "pay/paycheck"), "Each payday: $2,842.81");
+    let alex = shown(&rt.state).cloned().unwrap_or_else(|| panic!("alex"));
+    assert!(alex.lines.iter().all(|l| !l.name.contains("Federal") && !l.name.contains("State")), "the demo doesn't count a tax twice");
+    let h = rt.state.data.household(demo::today());
+    assert_eq!(name_of(&rt, "pay/household-take-home"), format!("Household take-home: {}", h.total().format("$")));
+    // The coming years: each year's own table where there is one, and it says where not.
+    for y in alex.outlook(demo::today(), super::YEARS_AHEAD) {
+        assert_eq!(name_of(&rt, &format!("pay/year-{}", y.year)), format!("{}: salary {}, take-home {}", y.year, y.salary.format("$"), y.total().format("$")));
+    }
+    assert_eq!(
+        name_of(&rt, "pay/years/tables"),
+        "Income tax follows each year's tables where there are any: 2028 to 2031 use the 2027 federal tables, the latest bundled; 2027 to 2031 use the 2026 state table, the latest published. Brackets are never guessed ahead; a bonus keeps its own withholding."
+    );
+    assert!(!shown_key(&rt, "pay/tax-notes/stand-in-state"), "this year's own tables: nothing to say under the payslip");
+
+    // What if 120,000: taxable 110,590; federal 8,910.80, Oregon 8,017.38; take-home
+    // 110,590 − 8,910.80 − 8,017.38 − 6,856.58 − 1,603.56 − 520 = 84,681.68.
+    rt.update(|_, tx| tx.focus("pay/what-if", false));
+    frames(&mut rt, 1);
+    type_text(&mut rt, "120,000");
+    assert_eq!(alex.breakdown(Money::from_cents(12_000_000), 2026).take_home, Money::from_cents(8_468_168));
+    assert_eq!(name_of(&rt, "pay/what-if-result"), "What if: take-home $84,681.68 a year, $10,769 more than now");
+    assert_eq!(name_of(&rt, "pay/what-if-tax"), "Federal income tax $8,911 a year (now $7,106); Oregon income tax $8,017 a year (now $6,701).");
+
+    // Sam, on their own pay.
+    rt.click("pay/people/segment1");
+    frames(&mut rt, 2);
+    assert_eq!(name_of(&rt, "pay/worked-federal"), "Federal income tax, worked out from the 2026 tables, $3,411.68 a year");
+    assert_eq!(name_of(&rt, "pay/worked-state"), "Oregon income tax, worked out from the 2026 table, $4,007.60 a year");
+    assert_eq!(name_of(&rt, "pay/take-home"), "Take-home a year: $52,390.27");
+    assert!(rt.duplicate_keys().is_empty(), "{:?}", rt.duplicate_keys());
+}
+
+#[test]
+fn the_page_says_what_was_and_wasnt_worked_out() {
+    // Next January: the federal tables for 2027 are bundled, the states' aren't published.
+    let rt = scene("pay-tax-next-year");
+    assert!(name_of(&rt, "pay/worked-federal").starts_with("Federal income tax, worked out from the 2027 tables"));
+    assert!(name_of(&rt, "pay/worked-state").starts_with("Oregon income tax, worked out from the 2026 table"));
+    assert_eq!(name_of(&rt, "pay/tax-notes/stand-in-state"), "2027 uses the 2026 state table, the latest published.");
+    assert!(!shown_key(&rt, "pay/tax-notes/stand-in-federal"));
+    assert!(name_of(&rt, "pay/years/tables").contains("2028 to 2032 use the 2027 federal tables, the latest bundled; 2027 to 2032 use the 2026 state table"));
+
+    // A state with no tax on wages: a note, not a $0 row.
+    let rt = scene("pay-tax-no-state-tax");
+    assert!(shown_key(&rt, "pay/worked-federal") && !shown_key(&rt, "pay/worked-state"));
+    assert_eq!(name_of(&rt, "pay/tax-notes/no-wage-tax"), "Texas has no income tax on wages, so there is no state line.");
+    assert!(name_of(&rt, "pay/tax-notes/worked").starts_with("Federal income tax is worked out from Money's tables for a single filer, on Alex's pay alone"));
+    assert!(!shown_key(&rt, "pay/tax-notes/joint"));
+
+    // A state without a filing status: nothing is worked out, and the page says why.
+    let rt = scene("pay-tax-needs-filing");
+    assert!(!shown_key(&rt, "pay/worked-federal") && !shown_key(&rt, "pay/worked-state") && !shown_key(&rt, "pay/tax-notes/worked"));
+    assert_eq!(name_of(&rt, "pay/tax-notes/needs-filing"), "Oregon is set as Alex's state, but its income tax needs a filing status as well: choose one under Edit\u{2026}.");
+
+    // A head of household in California: the single schedule, and what is known about the table.
+    let rt = scene("pay-tax-caveats");
+    assert_eq!(name_of(&rt, "pay/tax-notes/schedule"), "California's table has a single and a joint schedule only: head of household uses the single one.");
+    assert!(name_of(&rt, "pay/tax-notes/caveat-0").starts_with("About California's 2026 table: These are California's tax year 2025 brackets"));
+    assert!(shows_text(&rt.accessibility_json(), "California's figures are the Tax Foundation's table as of Jan 1, 2026"));
+
+    // A book in another currency is told the tables are in dollars.
+    let mut app = App::scene(demo_more::paid(), Route::Pay);
+    app.set_currency("EUR");
+    let rt = tall(app);
+    assert_eq!(name_of(&rt, "pay/tax-notes/currency"), "The tables are in US dollars: this book's amounts (EUR) are read as dollars.");
+
+    // Nobody set: none of it, and the page as before.
+    let rt = scene("pay-typed");
+    assert!(!shown_key(&rt, "pay/tax-notes") && !shown_key(&rt, "pay/years/tables") && !shown_key(&rt, "pay/worked-federal"));
+    assert_eq!(name_of(&rt, "pay/take-home"), "Take-home a year: $70,043.67");
+}

@@ -16,6 +16,8 @@ mod line_forms;
 mod person;
 mod tax;
 #[cfg(test)]
+mod tax_tests;
+#[cfg(test)]
 mod tests;
 
 use rune::{Cx, El, Tx, row, text};
@@ -26,6 +28,7 @@ pub use line_forms::{BonusForm, LineForm};
 
 use crate::app::{App, Route, Scene};
 use crate::model::pay::Person;
+use crate::model::tax_tables::Filing;
 use crate::model::{Data, Money, PersonId, demo};
 use crate::ui::theme::{CARD_LABEL, TILE_FIGURE};
 use crate::ui::{AmountDraft, EmptyState, MoneyText, Screen, TopBar, buttons, card, icons, page};
@@ -72,6 +75,14 @@ fn paid_scene(s: &mut App) {
     *s = App::scene(crate::model::demo_more::paid(), Route::Pay);
 }
 
+/// The couple's page with the first person's filing status and state set otherwise.
+fn tax_scene(s: &mut App, filing: Option<Filing>, state: &str) {
+    paid_scene(s);
+    if let Some(p) = s.data.pay.people.first_mut() {
+        p.set_tax_setup(filing, state);
+    }
+}
+
 /// Headless scenes for this screen (`--scene <name>`).
 pub const SCENES: &[Scene] = &[
     ("pay", paid_scene),
@@ -80,6 +91,30 @@ pub const SCENES: &[Scene] = &[
         // The second person of a couple's book.
         paid_scene(s);
         s.pay.person = s.data.pay.people.get(1).map(|p| p.id);
+    }),
+    ("pay-typed", |s| {
+        // Nobody has a filing status: every tax is a typed line, as before the tables.
+        *s = App::scene(crate::model::demo_more::paid_typed(), Route::Pay);
+    }),
+    ("pay-tax-caveats", |s| {
+        // A head of household in California: the state's single schedule, and its caveat.
+        tax_scene(s, Some(Filing::HeadOfHousehold), "CA");
+    }),
+    ("pay-tax-no-state-tax", |s| tax_scene(s, Some(Filing::Single), "TX")),
+    ("pay-tax-needs-filing", |s| tax_scene(s, None, "OR")),
+    ("pay-tax-next-year", |s| {
+        // January 2027: the federal tables are bundled, the states' not published yet.
+        paid_scene(s);
+        s.today = crate::model::Date::new(2027, 1, 15).unwrap_or(s.today);
+    }),
+    ("pay-person-state", |s| {
+        paid_scene(s);
+        if let Some(id) = shown(s).map(|p| p.id) {
+            s.open_edit_person(id);
+        }
+        if let Some(f) = &mut s.pay.person_form {
+            f.state_menu.open();
+        }
     }),
     ("pay-one", |s| {
         // One person, no lines yet: everything is taken home until some are added.
