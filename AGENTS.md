@@ -2,7 +2,7 @@
 
 A personal-finance desktop app for one person on their Mac: track net worth, log bills to see annual
 utility and overall expenses, compare net-worth snapshots, and project net worth forward. Each set
-of finances is a **book** ("Home", "Nora", "Theo"): one file, one name, one colour, kept completely
+of finances is a **book** ("Home", "Nora", "Theo"): one file, one name, one colour, one icon, kept completely
 apart from the others (the "Open Book" design, built in December 2026). Built with
 [Rune](https://github.com/anomalyco/rune), a native GPU-rendered Rust UI framework, pinned to `dev`
 revision `8aed060e62bc`.
@@ -43,6 +43,13 @@ revision `8aed060e62bc`.
   migration (no books existed). Books are separate: no shared categories, no merged
   dashboard (one total line in the switcher, when the books share a currency **code**, is
   all).
+- **A book has one of six icons, chosen like its colour** (the owner's call, December 2026):
+  book (the default), house, briefcase, piggy bank, sprout, star; any icon with any colour.
+  The six drawings are the ones the owner approved (`ui/icons.rs`, `BOOK` and `BOOK_*`). The
+  icon is saved in the book (`settings.icon`) and, in a book with a password, **kept
+  readable in the encrypted file beside the colour** (the owner's call too), so a locked
+  book shows its own tile. There is no migration: a file or an envelope without an icon has
+  the book.
 
 ## Build environment
 
@@ -308,7 +315,8 @@ src/books/             books: one file each in <data folder>/Books
   migrate.rs           money.json → Books/Home.json, and startup (which book opens)
   trash.rs             moving a deleted book to the Trash (macOS, freedesktop, test folder)
   ENCRYPTION.md        how a book with a password is encrypted, and what is kept in the Keychain
-  crypt.rs             the encrypted envelope: Lock (key + salt + cost), seal, Envelope::open
+  crypt.rs             the encrypted envelope: Lock (key + salt + cost), seal, Envelope::open;
+                       the colour and the icon readable (and authenticated) beside the ciphertext
   keys.rs              Keys: this session's keys by file, each with its unlock time and window;
                        which book is on screen; which files are known as encrypted
   vault.rs             Vault (the Keychain: unlock window, Touch ID), LockAfter (this Mac's
@@ -337,7 +345,8 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
   expenses.rs          categories, bills, periods, year/month/category rollups      (expenses)
   projection.rs        scenarios, assumptions, rates as typed, the projection engine (projections)
   overview.rs          the Overview's figures, composition, biggest changes          (overview)
-  book.rs              book colour, name rules, BookSummary                          (books)
+  book.rs              book colour (BookColor) and icon (BookIcon), each one of six and read
+                       leniently; name rules; BookSummary                            (books)
   trend.rs             an account's balances over the last 12 months             (net worth)
   holdings.rs          what an account holds: Quantity (8 decimals), Holding (a ticker, a coin,
                        metal by weight, or a name and amount), Allocation                (net worth)
@@ -548,13 +557,13 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 | `retirement-archived`, `retirement-untested`, `retirement-age-passed` | an archived account that still has a balance, in the tick-list; retiring at the end age ("Nothing to test"); 70 years old with "retire at 65" (retires now) |
 | `settings`, `settings-currency` | Settings for Home with Nora and Theo listed / the currency list open (a scene opens it at its top; pressed in the app it opens on the book's currency) |
 | `notice` | the notice banner (a book kept aside) |
-| `books-switcher`, `books-nora`, `books-nora-networth` | the switcher open over Home; Nora (violet, no debts) on Overview / Net worth |
+| `books-switcher`, `books-nora`, `books-nora-networth` | the switcher open over Home (the family's books each have an icon: Home the house, Nora the piggy bank, Theo the sprout); Nora (violet, no debts) on Overview / Net worth |
 | `books-new`, `books-new-invalid`, `books-new-file`, `books-new-bad-file` | New book: empty; a taken name; a Money file read and summarised; a file that isn't one |
 | `books-rename`, `books-delete`, `books-delete-open` | Rename "Nora"; Delete "Theo"; Delete the open book |
 | `books-locked`, `books-locked-touch-id`, `books-locked-wrong`, `books-switcher-locked` | a locked book's screen; with Touch ID and a note that no fingerprint was given; a wrong password; the switcher with a locked book ("Locked", not counted) |
 | `books-new-password`, `books-new-locked-file`, `books-password-set`, `books-password-change`, `books-password-remove`, `books-touch-id-offer`, `settings-encrypted` | New book with a password; an encrypted file chosen for import (its password asked first); the set / change / remove dialogs; the Touch ID offer; Settings for an encrypted book |
 | `settings-locked-book`, `settings-prices-allowed` | Settings with a locked book in All books ("Locked", Open); the Prices line once Refresh prices is allowed (its off switch) |
-| `first-launch`, `books-migrated`, `books-empty`, `books-hidden-sidebar` | no book yet; the note after migrating; a new empty book; the switcher in the toolbar |
+| `first-launch`, `books-migrated`, `books-empty`, `books-hidden-sidebar` | no book yet (a name, the colours, the icons); the note after migrating; a new empty book (rose, the star); the switcher in the toolbar |
 | `widgets`, `widgets-confirm` | every shared widget; the confirm dialog open |
 
 To add one, append `("networth-compare", |s| { *s = App::scene(demo::data(), Route::NetWorth); s.networth.… = …; })`
@@ -591,6 +600,10 @@ assert!(node(&tree, &format!("networth/account-{id}")).is_some()); // node by ke
   the store's thread; answer file dialogs with `rt.resolve_file_dialog(Some(path))`.
 - `rt.update(|s, tx| tx.focus("key", false))` focuses a field directly.
 - `focused_key(&rt)` is the key of the focused element; `runtime_with(app, dark)` for dark.
+- `testutil::tiles(&rt)` lists the book tiles on screen as `{colour id}/{icon id}`
+  (`violet/piggy-bank`): a tile is hidden from the accessibility tree, so it carries a Rune
+  `test_id` instead (duplicates are allowed, unlike keys). The chosen choice of an
+  `icon_choice` is a tile too. `books/icon_tests.rs` is the example.
 - Copy `first_run_tests.rs` for a flow across screens (menu shortcuts, quit and reopen from a
   temp data folder), `keyboard_tests.rs` for focus checks.
 - Pure logic (model, parsing, arithmetic) is tested without a runtime, in `*_tests.rs` beside the
@@ -609,7 +622,7 @@ all.
 | A headline figure | `StatCard::new(label, amount, sym).delta(..).caption(..).on_press(..)`; whole units unless `.cents()`, compact past ten billion. Put several in a `row().gap(16.0)` with `.grow(1.0).w(0.0)` each |
 | The top of a screen | `TopBar::new(title).subtitle(..).scope(..).action(..).over(page(k, key, sections))` (a `Screen`; the shell puts the bar in the window's toolbar) |
 | A titled block | `section(k, key, title, trailing, body)`: a card with a heading; `card(k)` for a bare card to lay out yourself |
-| A book's marks | `ui::book::book_tile(k, color, side)` (the coloured square with the book glyph), `book_dot(k, color)`, `color_choice(k, key, chosen, pick)` (six swatches, radio semantics); `theme::book_ink(k, color)` for the colour itself |
+| A book's marks | `ui::book::book_tile(k, color, icon, side)` (the coloured square with the book's icon; `glyph(icon)` is the drawing), `book_dot(k, color)`, `color_choice(k, key, chosen, pick)` (six swatches, radio semantics), `icon_choice(k, key, chosen, color, pick)` (the six icons in that colour, the chosen one the tile itself, ringed; radio semantics, keys `{key}/{icon id}`); `theme::book_ink(k, color)` for the colour itself. Always pass the icon of the book the tile stands for (`app.book_icon()`, `BookSummary::icon`, `BookFile::icon()`, `switcher::Entry::icon`, `Locked::icon`) |
 | Nothing to show yet | `EmptyState::new(title, message).icon(..).action(key, label, handler)` |
 | A form | `FormDialog::new(key, title).open(..).field(..).submit(label, handler).on_cancel(handler).build(k, layer)` — Enter submits, Esc/scrim cancel, Tab follows field order, first field focused on open; buttons keyed `{key}/submit`, `{key}/cancel`; `.description(..)`, `.error(..)`, `.width(..)`, `.secondary("Add another", handler)` for a second action that keeps the form open (Command-Enter runs it from any field or button, and both buttons print their key: ↩, ⌘↩), `.saved(Some(line))` for the green line naming what it just saved, `.cancel_label("Done")` once such a form has saved something |
 | Typing an amount | `AmountDraft` in your `Ui`; `AmountField::new(&draft, sym).label(..).help(..).key(..).build(k, lens)`; on submit `draft.validate(sym, allow_negative) -> Option<Money>`. `.select_all_on_focus()` (Tab or autofocus selects a prefilled value), `.autofocus()` (focused when its dialog opens), `.bare()` (just the input, for lists that lay out their own labels; show `draft.error` yourself), `.placeholder(..)` |
@@ -718,12 +731,16 @@ How the code implements these:
   shows them all. A book's name is its file's name: `model::book::check_name` refuses empty,
   over 40 characters, `/`, `:`, `\`, control characters, a leading dot, and a name another
   book has ignoring case (a Mac's disk ignores case). Its colour (`settings.color`, one of six
-  `BookColor`s, read leniently: unknown means blue) and currency (`settings.currency_code`
+  `BookColor`s, read leniently: unknown means blue), its icon (`settings.icon`, one of six
+  `BookIcon`s, read the same way: missing or unknown means the book) and currency (`settings.currency_code`
   and `settings.currency_symbol`, one of `model::currency::CURRENCIES`, always set together
   by `Data::set_currency`) are inside it. A file with no code still loads (`Data::currency`
   is then `None`): Settings shows no currency chosen and Refresh prices asks for it.
 - **An encrypted book** is one JSON envelope (`money_encrypted`, the KDF settings and salt,
-  the colour, a nonce, the ciphertext, a checksum): see `books/ENCRYPTION.md`. The checksum
+  the colour, the icon, a nonce, the ciphertext, a checksum): see `books/ENCRYPTION.md`. The
+  colour and the icon are all that is readable of a locked book (both authenticated, both
+  written from the book at every save: `folder::file_bytes` is the one place that seals); an
+  envelope with no icon reads as the book. The checksum
   tells damage (the corrupt-file rule) from a wrong password (nothing renamed, said under the
   field). A locked book is never set aside, summarised or written. The Keychain holds the
   book's key, never its password, through `rune::credentials` (`vault.rs`); tests and scenes
@@ -925,16 +942,21 @@ gives the three first steps and says where the book's file is. Just after the ol
 sidebar; in the toolbar when the sidebar is hidden) names the open book in its colour and lists
 every book with its net worth, a tick on the open one, a line adding them up (when they share a
 currency: the same code, never just the same symbol), then New book…, Import a Money file…, Manage books… (also under File). Switching
-saves the open book first. New book: a name, one of six colours, and an empty book (standard
+saves the open book first. New book: a name, one of six colours, one of six icons (the book
+to start with), and an empty book (standard
 categories and scenarios, nothing from other books) or a Money file (read and summarised first,
 copied in). Rename renames the file. Delete lists what goes and what stays, Cancel is the
 default, and moves the file to the Trash; the next book opens, or the first-launch screen when
 none is left. The book's colour tints the switcher, the toolbar dot, the selected sidebar icon
-and single-series charts, and never stands for good or bad.
+and single-series charts, and never stands for good or bad. The book's icon (book, house,
+briefcase, piggy bank, sprout, star; any with any colour) is drawn on its tile wherever the
+book is shown: the switcher and its list, Settings, the dialogs, the welcome and first-launch
+screens, the lock screen. It is chosen under the colour in New book, on first launch and in
+Settings, from a row that shows the six in the book's colour.
 
 **A book with a password.** Optional, one per book, set when the book is made (typed twice)
 or in Settings (Set / Change / Remove password…). Its file is then encrypted; every save
-encrypts it again. Opened without its key it shows a lock screen (name, colour, "Locked",
+encrypts it again. Opened without its key it shows a lock screen (name, colour, icon, "Locked",
 the password field, Unlock on Return) and nothing of it is in memory. After a successful
 unlock it stays unlocked on this Mac for a set time that survives quitting (this Mac's
 setting in Settings: every time the app opens, 15 minutes, 1 hour, 4 hours, 12 hours by
@@ -948,11 +970,12 @@ isn't locked: it stays open and says why. A wrong password is said under the
 field; a damaged file gets the corrupt-file rule. Changing the password warns that older
 copies keep the old one; an export is encrypted the same; an encrypted file being imported
 asks for its password before its preview and keeps it (under a key of its own). A locked
-book shows "Locked" in the switcher and in Settings (where it can be opened, to its lock
+book shows "Locked", on its own tile (its colour and icon are readable in its file), in the
+switcher and in Settings (where it can be opened, to its lock
 screen) and isn't counted in the line adding books up. "A forgotten password cannot be
 recovered" is said where a password is set, on the lock screen and in Settings. No hint.
 
-**Settings.** This book: name (Rename…), colour, currency (a list of thirty, `CODE symbol`
+**Settings.** This book: name (Rename…), colour, icon, currency (a list of thirty, `CODE symbol`
 rows by code; choosing one sets the book's code and symbol together), password, its file (Show in
 Finder, Export a copy…). All books: each with its file, size and when it last changed (Open,
 Rename…, Delete…), New book…, and the folder they live in. This Mac: how long books with a
@@ -1083,6 +1106,17 @@ purpose):
   forgets its Keychain items, locked or not; when the last book goes, nothing of its lock is
   left on the first-launch screen (`App::leave_book`). Whether Touch ID was offered for a book is remembered in this Mac's
   preferences by the book's salt.
+- Book icons: the glyphs use `icons.rs`'s `line_icon!` stroke (1.4 in a 16-point box, the
+  piggy bank's eye 1.75), so the book glyph is unchanged and the six match (the drawings
+  were approved at 1.2 and 1.5: the same proportions). In the chooser the chosen icon is the
+  tile itself with a ring; the others are the icon in the book's colour on a 14% tint of
+  it. A new book always starts with the book (nothing like the colour's "first unused" is
+  suggested). An imported book takes the colour and the icon chosen in the dialog, not the
+  source file's. A book whose file can't be read is listed with the book icon (and slate).
+  In an envelope the icon is named in the authenticated header before the KDF
+  (`…:1|icon=<id>|argon2id|…`), so a file with an icon and one without can never share a
+  header; an icon containing `|` is damage. The delete dialog draws the open book's tile
+  from memory, the others' from the folder's listing.
 - Places: groups come in the order each place first appears among the accounts (the order
   accounts were added), not by size, so the table, Update balances and Projections agree and
   nothing jumps when a balance changes; names are compared ignoring case and outer space and
