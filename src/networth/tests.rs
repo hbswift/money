@@ -344,3 +344,12 @@ fn a_debt_in_credit_reads_as_a_credit_under_the_pointer_on_its_chart() {
     assert!(tree.contains("Visa Signature $120 credit"), "the latest point's words");
     assert!(!tree.contains("Visa Signature \u{2212}$120") && !tree.contains("Visa Signature −$120"));
 }
+
+#[test]
+fn a_credit_under_half_a_unit_is_nothing_in_whole_units() {
+    use crate::model::Money;
+    assert_eq!(crate::ui::owed_words_whole(Money::from_cents(-25), "$"), "$0");
+    assert_eq!(crate::ui::owed_words_whole(Money::from_cents(-50), "$"), "$1 credit");
+    assert_eq!(crate::ui::owed_words_whole(Money::from_cents(-12_000), "$"), "$120 credit");
+    assert_eq!(crate::ui::owed_words(Money::from_cents(-25), "$"), "$0.25 credit", "to the cent it is a credit");
+}

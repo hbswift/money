@@ -570,8 +570,8 @@ app.set_touch_id(bool)  app.leave_book()  app.show_first_launch()  app.remember_
   most 2 s after the first) and writes atomically. `on_quit` calls `App::flush`, which writes
   now and waits (≤ 5 s). Views never write.
 - **Book operations go to the same thread, in order** (`store::Job`: List, Open, Unlock,
-  UnlockWithTouchId, Lock, TouchId, SetPassword, Create, Inspect, Import, Rename, Trash,
-  Export). Every job and what it came to is written in the log (`store_words.rs`). A pending save is always written before a job runs,
+  UnlockWithTouchId, Lock, Expire, TouchId, SetPassword, Create, Inspect, Import, Rename,
+  Trash, Export). Every job and what it came to is written in the log (`store_words.rs`). A pending save is always written before a job runs,
   so "save Home, then open Nora" can't happen the other way round. `poll` takes the
   `store::Reply`s and `App::handle_reply` (`books/replies.rs`) acts on them. While a job that
   changes the open book is under way (`books.busy`), its dialog stays open with its button off
@@ -907,7 +907,9 @@ How the code implements these:
   only `main` passes `Vault::system` to `App::start_with`. The store's thread holds this
   session's keys (`keys.rs`) with each one's unlock time and window and knows which book is
   on screen: that one is locked by the app's timer (after saving), every other one by the
-  store when its time is up (the next listing or opening; its Keychain window goes with
+  store when its time is up (the next listing or opening, and at once when the time-to-lock
+  is changed: `Job::Expire` carries the setting as it was made, so a shorter time made longer
+  again a moment later has still locked them; its Keychain window goes with
   its key, so a longer setting afterwards doesn't open it again). A file this session has known as
   encrypted is never written readable by a save or an export, whatever is at its path; a
   failed write leaves no temp file. An imported encrypted file gets a salt and key of its
@@ -954,7 +956,8 @@ How the code implements these:
   pressed is refused (the preview promised a book that keeps its password): the import is
   sent with the password that opened the preview (`ImportBook::opened_with`), whatever is in
   the field by then, and a file chosen again starts with nothing typed for it. The preview
-  goes when the open book locks: it may show what an encrypted file holds. An export (Settings › Export a copy…) is refused inside the Books folder,
+  goes when the open book locks: it may show what an encrypted file holds; a file picked
+  after the lock (the Open dialog was still up) opens none. An export (Settings › Export a copy…) is refused inside the Books folder,
   writes through a temp file with a name of its own (`folder::export`: the destination
   folder isn't Money's), and only ever writes the book it was started from
   (`books.epoch`).
@@ -1247,7 +1250,8 @@ purpose):
   isn't recorded as zero); negative balances are allowed in both (an overdrawn account, a
   card in credit: Add account used to refuse one; holdings' values stay non-negative).
   **A debt in credit** (a liability's balance below zero) is shown through
-  `MoneyText::owed()` and `ui::owed_words`: `$120.00 credit`, in the ink any amount has, on
+  `MoneyText::owed()` and `ui::owed_words`: `$120.00 credit` (in whole units a credit under
+  half a unit is `$0`, not "$0 credit"), in the ink any amount has, on
   Net worth's table and its totals, the summary, the account's page ("Owed on …: $120
   credit"), the place subtotals, Overview and Projections; its *change* is still a signed
   figure coloured as a fall in what is owed (good). The arithmetic needed nothing: net

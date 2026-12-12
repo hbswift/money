@@ -411,7 +411,7 @@ impl Vault {
         let id = e.salt_id();
         // Locked this session, though the Keychain kept its key: the key isn't used.
         if self.kept.lock().unwrap_or_else(PoisonError::into_inner).contains(&id) {
-            self.log.line("keychain", "the unlock-window item couldn't be deleted when the book was locked: it isn't used");
+            self.log.line("keychain", "an unlock-window item the Keychain wouldn't delete: it isn't used");
             return None;
         }
         let item = self.read(WINDOW, &id)?;

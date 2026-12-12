@@ -20,6 +20,7 @@ impl Job {
             Job::Unlock { name, .. } => format!("unlock \u{201c}{name}\u{201d} with its password"),
             Job::UnlockWithTouchId { name } => format!("unlock \u{201c}{name}\u{201d} with Touch ID"),
             Job::Lock { name } => format!("lock \u{201c}{name}\u{201d}"),
+            Job::Expire { policy } => format!("lock the books in the background whose time is up (the time-to-lock is now {} seconds)", policy.seconds()),
             Job::TouchId { name, on } => format!("turn Touch ID {} for \u{201c}{name}\u{201d}", if *on { "on" } else { "off" }),
             Job::SetPassword { name, current, new, .. } => match (current.is_some(), new.is_some()) {
                 (false, true) => format!("set a password for \u{201c}{name}\u{201d}"),

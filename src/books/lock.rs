@@ -236,6 +236,9 @@ impl App {
         self.books.lock_after = policy;
         if let Some(store) = &self.store {
             store.vault().set_policy(policy);
+            // The books left in the background lock by this setting now, not at the next
+            // listing: made longer again a moment later, they have still locked.
+            store.run(Job::Expire { policy });
         }
         // A shorter time takes effect now: the wake-up set for the old one would come late.
         self.arm_lock_timer();

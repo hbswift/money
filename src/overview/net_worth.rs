@@ -117,7 +117,7 @@ fn figures(s: &App, k: &Kit, now: &NetWorthNow) -> El {
     said += &format!(
         ". Assets {}, liabilities {}. Balances from {}. Opens Net worth.",
         t.assets.format_whole(sym),
-        if t.liabilities.is_negative() { format!("{} credit", t.liabilities.abs().format_whole(sym)) } else { t.liabilities.format_whole(sym) },
+        crate::ui::owed_words_whole(t.liabilities, sym),
         now.date.short()
     );
     let figure = MoneyText::new(t.net_worth, sym).whole().compact_if_huge().style(HEADLINE).align_start().build(k).shrink().truncate();

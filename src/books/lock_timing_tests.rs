@@ -209,3 +209,35 @@ fn an_import_preview_left_open_goes_when_the_book_locks() {
     app.import_inspected("/tmp/Export.json".into(), Err(crate::books::folder::ReadError::NotMoney));
     assert!(app.books.import.is_none());
 }
+
+#[test]
+fn a_shorter_time_locks_a_background_book_though_it_is_made_longer_again_at_once() {
+    // Both changes in one visit to Settings, with nothing in between that lists the folder.
+    let vault = Vault::scripted(false);
+    let dir = with_private(&vault);
+    let t0 = vault.now();
+    let mut rt = launch(&dir, Some("Private"), &vault);
+    switch(&mut rt, "Home");
+    vault.set_now(t0 + 2 * HOUR);
+    rt.update(|s, _| {
+        s.set_lock_after(LockAfter::Hour1);
+        s.set_lock_after(LockAfter::Hours12);
+    });
+    settle(&mut rt);
+    switch(&mut rt, "Private");
+    assert!(rt.state.is_locked(), "locked stays locked");
+}
+
+#[test]
+fn a_file_picked_after_the_book_locked_opens_no_preview() {
+    let app = App::scene(crate::model::demo::data(), crate::app::Route::Settings);
+    let name = app.book_name().to_owned();
+    let mut rt = crate::testutil::runtime(app);
+    rt.frame(0.0);
+    rt.update(|s, tx| s.open_import(tx));
+    crate::testutil::frames(&mut rt, 2);
+    rt.update(move |s, _| s.handle_reply(Reply::Locked { name, color: BookColor::default(), icon: Default::default(), touch_id: false }));
+    rt.resolve_file_dialog(Some("/tmp/Export.json".into())).unwrap_or_else(|e| panic!("{e:?}"));
+    crate::testutil::frames(&mut rt, 2);
+    assert!(rt.state.is_locked() && rt.state.books.import.is_none());
+}

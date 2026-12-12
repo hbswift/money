@@ -38,7 +38,9 @@ impl App {
     /// Asks for a file to import (the system's Open dialog).
     pub fn choose_import_file(&mut self, tx: &mut Tx) {
         super::chooser::open_money_file(tx, |s: &mut App, picked: Option<PathBuf>| {
-            if let Some(path) = picked {
+            // A file picked after the book locked (the Open dialog was up when its time ran
+            // out) opens nothing: no dialog of the app's stands above a lock screen.
+            if let Some(path) = picked.filter(|_| !s.is_locked()) {
                 s.inspect_import(path);
             }
         });

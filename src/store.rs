@@ -64,6 +64,11 @@ pub enum Job {
     /// Forget an encrypted book's key ("Lock now", or the set time running out): it asks
     /// again, for its password or, where Touch ID is on for it, a fingerprint.
     Lock { name: String },
+    /// The time-to-lock was changed to `policy`: the books left in the background whose time
+    /// is up under it lock now. (Under the setting as it was when this was asked, whatever it
+    /// is by the time this runs: a shorter time made longer again a moment later has still
+    /// locked them, and locked stays locked.)
+    Expire { policy: crate::books::vault::LockAfter },
     /// Turn Touch ID on (asking for a fingerprint first) or off for the open book on this Mac.
     TouchId { name: String, on: bool },
     /// Set, change or (`new` = `None`) remove the open book's password. `current` is checked

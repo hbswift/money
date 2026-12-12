@@ -44,7 +44,8 @@ pub fn owed_words(amount: Money, symbol: &str) -> String {
 
 /// [`owed_words`] in whole units (`$120 credit`).
 pub fn owed_words_whole(amount: Money, symbol: &str) -> String {
-    if amount.is_negative() { format!("{} credit", amount.abs().format_whole(symbol)) } else { amount.format_whole(symbol) }
+    // A credit under half a unit rounds to nothing: "$0", not "$0 credit".
+    if amount.is_negative() && amount.abs().cents() >= 50 { format!("{} credit", amount.abs().format_whole(symbol)) } else { amount.abs().format_whole(symbol) }
 }
 
 impl MoneyText {
@@ -117,8 +118,10 @@ impl MoneyText {
     pub fn build(self, k: &Kit) -> El {
         let s = &self.symbol;
         // Owed and below zero: the lender's debt to you, written as a credit.
-        let credit = self.owed && self.amount.is_negative() && !matches!(self.tone, Tone::Change { .. });
-        let m = if credit { self.amount.abs() } else { self.amount };
+        // (One that rounds to nothing in whole units is "$0", not "$0 credit".)
+        let owed_below = self.owed && self.amount.is_negative() && !matches!(self.tone, Tone::Change { .. });
+        let credit = owed_below && !(self.whole && self.amount.abs().cents() < 50);
+        let m = if owed_below { self.amount.abs() } else { self.amount };
         let label = match (self.tone, self.compact) {
             (Tone::Change { .. }, true) => {
                 let sign = if m.is_positive() { "+" } else { "" };

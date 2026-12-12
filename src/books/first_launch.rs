@@ -64,7 +64,7 @@ pub fn view(s: &App, k: &Kit, _layer: &mut Vec<El>, room: f32) -> El {
         .child(intro)
         .child(form.mt(4.0))
         .child(row().gap(8.0).mt(6.0).child(import).child(create))
-        .child(text("No sign-in, no bank connections. Nothing leaves this Mac.").font(k.ty.small).color(k.c.text_faint).mt(4.0));
+        .child(text("No sign-in, no bank connections. Nothing leaves this Mac unless you turn on price refresh.").font(k.ty.small).color(k.c.text_faint).mt(4.0));
     // Centred while there is room; with a password being typed in a short window it is
     // taller than the window, and scrolls.
     k.scroll_bar(
