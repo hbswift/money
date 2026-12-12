@@ -77,6 +77,10 @@ pub struct Account {
     /// Hidden from "Update balances" and new snapshots; still shown in history.
     #[serde(default)]
     pub archived: bool,
+    /// Where it is held ("Fidelity"); empty for nowhere. Accounts are grouped by it
+    /// (`model::places`).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub place: String,
 }
 
 impl Account {
@@ -170,7 +174,7 @@ impl Data {
     /// is the caller's.
     pub fn add_account(&mut self, name: &str, category: AccountCategory) -> AccountId {
         let id = AccountId(self.new_id());
-        self.accounts.push(Account { id, name: name.trim().to_owned(), category, archived: false });
+        self.accounts.push(Account { id, name: name.trim().to_owned(), category, archived: false, place: String::new() });
         id
     }
 

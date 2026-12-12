@@ -8,10 +8,12 @@ pub mod accounts;
 pub mod book;
 mod date;
 pub mod demo;
+pub mod demo_more;
 pub mod expenses;
 mod ids;
 mod money;
 pub mod overview;
+pub mod places;
 pub mod projection;
 mod trend;
 

@@ -1,4 +1,4 @@
-//! "Edit account": rename, change category, archive or restore, delete (only without history),
+//! "Edit account": rename, change category or place, archive or restore, delete (only without history),
 //! and the "Delete account?" confirmation.
 
 use rune::{El, Tx, col, row, text};
@@ -16,11 +16,19 @@ pub struct EditAccount {
     pub name: TextDraft,
     pub category: AccountCategory,
     pub category_menu: SelectState,
+    /// Where it is held; optional.
+    pub place: TextDraft,
 }
 
 impl Default for EditAccount {
     fn default() -> EditAccount {
-        EditAccount { id: AccountId::default(), name: TextDraft::default(), category: AccountCategory::Cash, category_menu: SelectState::default() }
+        EditAccount {
+            id: AccountId::default(),
+            name: TextDraft::default(),
+            category: AccountCategory::Cash,
+            category_menu: SelectState::default(),
+            place: TextDraft::default(),
+        }
     }
 }
 
@@ -48,6 +56,7 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .build(k, layer)
             .key("networth/edit/category-trigger");
         let category = Field::new().label("Category").control(category).build(k);
+        let place = super::places::held_at(s, k, "networth/edit", &f.place, |s: &mut App| &mut form(s).place);
         let has_history = s.data.account_has_history(f.id);
         let (message, button) = if account.archived {
             (
@@ -76,6 +85,7 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .open(true)
             .field(name)
             .field(category)
+            .field(place)
             .field(manage)
             .submit("Save", |s: &mut App, _: &mut Tx| {
                 s.submit_edit_account();

@@ -29,6 +29,29 @@ pub const SCENES: &[Scene] = &[
         }
         s.save_add_account_scene();
     }),
+    ("networth-places", |s| {
+        // Accounts held at places: grouped under Assets and under Liabilities, with subtotals.
+        *s = App::scene(crate::model::demo_more::placed(), Route::NetWorth);
+    }),
+    ("networth-places-collapsed", |s| {
+        *s = App::scene(crate::model::demo_more::placed(), Route::NetWorth);
+        s.networth.collapsed.insert((false, "fidelity".into()));
+        s.networth.collapsed.insert((true, "cascade bank".into()));
+    }),
+    ("networth-add-place", |s| {
+        // Add account with "Held at" being typed: the places in use that match are offered.
+        *s = App::scene(crate::model::demo_more::placed(), Route::NetWorth);
+        s.open_add_account();
+        if let Some(add) = &mut s.networth.add {
+            add.name.edit = rune::TextEdit::new("Rollover IRA");
+            add.category = crate::model::AccountCategory::Retirement;
+            add.balance.edit = rune::TextEdit::new("36,950");
+        }
+    }),
+    ("networth-update-places", |s| {
+        *s = App::scene(crate::model::demo_more::placed(), Route::NetWorth);
+        s.open_update_balances(None);
+    }),
     ("networth-add-invalid", |s| {
         *s = App::scene(demo::data(), Route::NetWorth);
         s.open_add_account();

@@ -52,7 +52,8 @@ impl App {
         } else {
             form.balance.validate(&symbol, false).map(Some)
         };
-        let (Some(name), Some(balance)) = (name, balance) else { return None };
+        let place = super::places::validate(&mut form.place);
+        let (Some(name), Some(balance), Some(place)) = (name, balance, place) else { return None };
         if form.name.error.is_some() {
             return None;
         }
@@ -60,6 +61,7 @@ impl App {
         let today = self.today;
         let id = self.edit(|d| {
             let id = d.add_account(&name, category);
+            d.set_place(id, &place);
             if let Some(amount) = balance {
                 d.record_balance(today, id, amount);
             }
@@ -78,10 +80,11 @@ impl App {
     /// Opens "Edit account" for `id`.
     pub fn open_edit_account(&mut self, id: AccountId) {
         let Some(a) = self.data.account(id) else { return };
-        self.networth.edit = Some(EditAccount { id, name: TextDraft::new(&a.name), category: a.category, ..EditAccount::default() });
+        self.networth.edit =
+            Some(EditAccount { id, name: TextDraft::new(&a.name), category: a.category, place: TextDraft::new(&a.place), ..EditAccount::default() });
     }
 
-    /// Saves the name and category if they're valid, and closes the dialog. Returns whether it
+    /// Saves the name, category and place if they're valid, and closes the dialog. Returns whether it
     /// saved.
     pub fn submit_edit_account(&mut self) -> bool {
         let data = &self.data;
@@ -92,10 +95,14 @@ impl App {
             form.name.error = Some(format!("You already have an account named “{name}”."));
             return false;
         }
+        let Some(place) = super::places::validate(&mut form.place) else { return false };
         let (id, category) = (form.id, form.category);
-        let unchanged = data.account(id).is_some_and(|a| a.name == name && a.category == category);
+        let unchanged = data.account(id).is_some_and(|a| a.name == name && a.category == category && a.place().unwrap_or("") == place);
         if !unchanged {
-            self.edit(|d| d.update_account(id, &name, category));
+            self.edit(|d| {
+                d.update_account(id, &name, category);
+                d.set_place(id, &place);
+            });
         }
         self.networth.edit = None;
         true

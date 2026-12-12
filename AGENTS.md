@@ -252,11 +252,14 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
   overview.rs          the Overview's figures, composition, biggest changes          (overview)
   book.rs              book colour, name rules, BookSummary                          (books)
   trend.rs             an account's balances over the last 12 months             (net worth)
+  places.rs            where accounts are held: groups, subtotals, the places that moved  (net worth)
   demo.rs              demo::data() (realistic, today() = 2026-11-20) and demo::extreme()
+  demo_more.rs         the demo with later features' data: placed() (accounts held at places)
 src/ui/                shared widgets (see "Shared widgets"), theme, icons, buttons, the gallery
 src/overview/          the landing dashboard (net_worth, tiles, lists, welcome = a new empty book)
 src/networth/          summary block + chart (summary.rs), accounts/compare table (table.rs),
-                       snapshots (history.rs), dialogs, actions.rs, tests.rs, update_tests.rs
+                       place headings + the "Held at" field (places.rs), snapshots (history.rs),
+                       dialogs, actions.rs, tests.rs, update_tests.rs, places_tests.rs
 src/expenses/          stat strip + monthly bars (summary.rs), year over year + grid (tables.rs),
                        bills tab (bills.rs), bill dialog, categories dialog, actions.rs, tests.rs
 src/projections/       chart + horizon (chart.rs), assumptions, milestones, dialogs, tests.rs
@@ -382,6 +385,8 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 | `networth-extreme` | `demo::extreme()`: amounts at the limit, 100 accounts, a 60-character name, year 1 to 9999 |
 | `networth-no-snapshot`, `networth-one-snapshot` | accounts but no balances / a single snapshot |
 | `networth-archived` | archived accounts listed |
+| `networth-places`, `networth-places-collapsed`, `networth-add-place`, `networth-update-places` | `demo_more::placed()`: accounts grouped by place with subtotals; two groups folded; Add account with "Held at" and its suggestions; Update balances under the same headings |
+| `overview-places`, `projections-places` | "Biggest changes" read by place; assumptions under place headings with their subtotal at the horizon |
 | `networth-add`, `networth-add-next`, `networth-add-invalid`, `networth-edit` | Add account (empty / after "Add another" / inline errors), Edit account |
 | `networth-update`, `networth-update-replace`, `networth-update-invalid`, `networth-update-long` | Update balances: new, replacing a same-date snapshot, errors, 18 accounts (scrolls) |
 | `networth-compare-year`, `networth-breakdown` | the table comparing a year apart across a closed account; the chart with assets and liabilities, hovered |
@@ -603,6 +608,15 @@ The screen shows current assets, liabilities and net worth; the change since the
 latest against the one before), listing each account's balance in both, the difference, and totals;
 a net-worth-over-time line chart; and the snapshot history with edit and delete.
 
+**Places.** An account may say where it is held ("Held at": Fidelity, a bank, a wallet): a
+name on the account, nothing more, offered again under the field once used. When any active
+account names one, Net worth's table lists Assets and Liabilities each under place headings
+with a subtotal in both snapshots and the change (a heading folds its accounts; a bank with
+savings and a mortgage shows in both halves and is never netted; accounts with no place sit
+under "No place", last). Update balances, Projections' assumptions and Overview's "Biggest
+changes" (a By account / By place switch) follow the same groups. A book that names no
+places looks as it did.
+
 **Expenses.** Bills have a date, category, amount and optional payee/note. Categories are
 user-editable and each is flagged utility or not (defaults: Electricity, Gas, Water, Internet,
 Phone, Trash as utilities; Housing, Insurance, Groceries, Transport, Subscriptions, Health, Other
@@ -665,6 +679,12 @@ purpose):
 - The app: closing the window quits (after saving); menu commands wait while a dialog is
   open; view choices (window, screen, sidebar, open book, projection horizon and scenario) are
   remembered outside the data files.
+- Places: groups come in the order each place first appears among the accounts (the order
+  accounts were added), not by size, so the table, Update balances and Projections agree and
+  nothing jumps when a balance changes; names are compared ignoring case and outer space and
+  keep their first spelling; at most 40 characters. Fold state is not remembered between
+  launches. Overview's by-place lines show only the change (no balance column), assets and
+  debts at one place on separate lines, the debt one marked "owed".
 - Open Book (December 2026): the page header became the window toolbar; Net worth's Accounts
   and Compare are one table (the two snapshots picked in its heading, the chart marking them)
   with Snapshots the only other tab, and the headline follows the later picked snapshot (two

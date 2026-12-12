@@ -34,6 +34,9 @@ use crate::ui::{Screen, TopBar, buttons, icons, page};
 pub struct Ui {
     /// The net-worth chart's hovered point.
     pub hover: Option<usize>,
+    /// "Biggest changes" reads by place rather than by account (offered when the book's
+    /// accounts name places).
+    pub changes_by_place: bool,
 }
 
 pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, _layer: &mut Vec<El>) -> Screen {

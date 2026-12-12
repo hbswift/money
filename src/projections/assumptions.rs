@@ -8,7 +8,8 @@ use super::actions::field_text;
 use super::{Field, years_word};
 use crate::app::App;
 use crate::model::projection::{AccountProjection, Payoff, Projection, format_rate_percent};
-use crate::model::{Account, AccountId, AccountKind, Assumption, Scenario};
+use crate::model::places::group_by_place;
+use crate::model::{Account, AccountId, AccountKind, Assumption, Money, Scenario};
 use crate::ui::theme::tabular;
 use crate::ui::{MoneyText, buttons, icons, series_color};
 
@@ -118,7 +119,31 @@ fn table(s: &App, k: &Kit, sc: &Scenario, p: Option<&Projection>) -> El {
             .child(heading(k, &format!("In {}", years_word(s.projections.horizon))).w(END_W).align(Align::End))
             .child(el().w(STATUS_W));
         let key = if kind == AccountKind::Asset { "projections/assets" } else { "projections/liabilities" };
-        Some(col().key(key).w_full().child(head).children(accounts.into_iter().map(|a| account_row(s, k, sc, a, p))))
+        let mut c = col().key(key).w_full().child(head);
+        if !s.data.uses_places() {
+            return Some(c.children(accounts.into_iter().map(|a| account_row(s, k, sc, a, p))));
+        }
+        // The same place headings as Net worth, each with where its accounts end up together.
+        // Assumptions stay account by account.
+        for g in group_by_place(accounts) {
+            let end: Money = g.accounts.iter().filter_map(|a| p.and_then(|p| p.account(a.id))).map(|x| x.end).sum();
+            let half = if kind == AccountKind::Asset { "assets" } else { "liabilities" };
+            c = c.child(
+                row()
+                    .key(format!("projections/place-{half}-{}", g.key()))
+                    .w_full()
+                    .gap(GAP)
+                    .pt(10.0)
+                    .pb(2.0)
+                    .items_center()
+                    .label(format!("{}, {} in {}", g.title(), end.format_whole(s.symbol()), years_word(s.projections.horizon)))
+                    .child(text(g.title().to_owned()).font(k.ty.ui_medium).color(k.c.text_base).grow(1.0).shrink().min_w(0.0).single_line().truncate())
+                    .child(MoneyText::new(end, s.symbol()).whole().compact_if_huge().muted().build(k).w(END_W))
+                    .child(el().w(STATUS_W)),
+            );
+            c = c.children(g.accounts.into_iter().map(|a| account_row(s, k, sc, a, p)));
+        }
+        Some(c)
     };
     let held: Vec<String> =
         s.data.held_accounts().map(|(a, m)| format!("{} ({})", a.name, m.format_whole(s.symbol()))).collect();

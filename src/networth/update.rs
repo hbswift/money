@@ -3,14 +3,17 @@
 //!
 //! Built for doing monthly: the first amount has focus as it opens, each amount selects itself
 //! when Tab reaches it (type to replace), Tab walks down the list, Enter saves. The list scrolls
-//! inside the dialog; the buttons stay put.
+//! inside the dialog; the buttons stay put. When accounts name places, the lines sit under the
+//! same place headings as the accounts table, each with the sum of what is typed under it.
 
 use rune::{Align, El, Tx, col, icon, row, text};
 use rune_kit::Kit;
 
 use crate::app::App;
-use crate::model::{AccountId, AccountKind, Date, SnapshotId};
-use crate::ui::{AmountDraft, AmountField, DateDraft, DateInput, FormDialog, LabeledInput, TextDraft, icons};
+use crate::model::places::group_by_place;
+use crate::model::{AccountId, AccountKind, Date, Money, SnapshotId};
+use crate::ui::theme::tabular;
+use crate::ui::{AmountDraft, AmountField, DateDraft, DateInput, FormDialog, LabeledInput, MoneyText, TextDraft, icons};
 
 /// One account's line in the form.
 #[derive(Clone, Debug)]
@@ -97,9 +100,35 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         list = list.child(
             text(title).font(k.ty.small_medium).color(k.c.text_muted).pt(if first { 0.0 } else { 12.0 }).pb(2.0),
         );
-        for l in lines {
-            list = list.child(line_row(s, k, sym, l, first));
-            first = false;
+        if !d.uses_places() {
+            for l in lines {
+                list = list.child(line_row(s, k, sym, l, first));
+                first = false;
+            }
+            continue;
+        }
+        // The table's groups and order: a heading per place with the sum of what is typed
+        // under it. Tab still walks straight down the amounts.
+        for g in group_by_place(lines.iter().filter_map(|l| d.account(l.account))) {
+            let of_group = |l: &&&BalanceLine| g.accounts.iter().any(|a| a.id == l.account);
+            let typed: Money = lines.iter().filter(of_group).filter_map(|l| l.amount.parse(sym, true).ok()).sum();
+            let half = if kind == AccountKind::Asset { "assets" } else { "liabilities" };
+            list = list.child(
+                row()
+                    .key(format!("networth/update/place-{half}-{}", g.key()))
+                    .w_full()
+                    .gap(12.0)
+                    .pt(8.0)
+                    .pb(3.0)
+                    .items_center()
+                    .label(format!("{}, {}", g.title(), typed.format(sym)))
+                    .child(text(g.title().to_owned()).font(k.ty.ui_medium).color(k.c.text_base).grow(1.0).shrink().min_w(0.0).single_line().truncate())
+                    .child(MoneyText::new(typed, sym).muted().style(tabular(k.ty.ui)).build(k).w(190.0).pr(9.0)),
+            );
+            for l in lines.iter().filter(of_group) {
+                list = list.child(line_row(s, k, sym, l, first));
+                first = false;
+            }
         }
     }
     if first {

@@ -17,9 +17,12 @@ mod add_account;
 mod cells;
 mod edit_account;
 mod history;
+mod places;
 mod scenes;
 mod summary;
 mod table;
+#[cfg(test)]
+mod places_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -80,6 +83,8 @@ pub struct Ui {
     pub update: Option<UpdateBalances>,
     /// Lists archived accounts under the active ones.
     pub show_archived: bool,
+    /// Place groups folded shut in the accounts table: `(under liabilities, place key)`.
+    pub collapsed: std::collections::BTreeSet<(bool, String)>,
     pub compare: ComparePick,
     /// The snapshot list's selection and cursor.
     pub snapshots: TableState,
@@ -100,6 +105,7 @@ impl Default for Ui {
             delete_account: None,
             update: None,
             show_archived: false,
+            collapsed: Default::default(),
             compare: ComparePick::default(),
             snapshots: TableState::new(),
             delete_snapshot: None,

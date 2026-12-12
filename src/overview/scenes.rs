@@ -26,6 +26,11 @@ pub const SCENES: &[Scene] = &[
         on(demo::data())(s);
         s.overview.hover = Some(12);
     }),
+    ("overview-places", |s| {
+        // Accounts held at places: "Biggest changes" read by place.
+        on(crate::model::demo_more::placed())(s);
+        s.overview.changes_by_place = true;
+    }),
 ];
 
 /// Accounts, no balances, no bills.

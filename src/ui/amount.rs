@@ -209,11 +209,12 @@ pub struct LabeledInput<'a> {
     label: String,
     placeholder: String,
     key: Option<String>,
+    select_all: bool,
 }
 
 impl<'a> LabeledInput<'a> {
     pub fn new(draft: &'a TextDraft, label: impl Into<String>) -> LabeledInput<'a> {
-        LabeledInput { draft, label: label.into(), placeholder: String::new(), key: None }
+        LabeledInput { draft, label: label.into(), placeholder: String::new(), key: None, select_all: false }
     }
 
     pub fn placeholder(mut self, p: impl Into<String>) -> Self {
@@ -226,6 +227,13 @@ impl<'a> LabeledInput<'a> {
         self
     }
 
+    /// Selects the whole text when Tab reaches the field, so typing replaces a value kept
+    /// from the last entry.
+    pub fn select_all_on_focus(mut self) -> Self {
+        self.select_all = true;
+        self
+    }
+
     pub fn build<S: 'static>(self, k: &Kit, draft: impl for<'s> Fn(&'s mut S) -> &'s mut TextDraft + Clone + 'static) -> El {
         let clear = lens(draft.clone(), text_error_of);
         let mut input = TextInput::new(&self.draft.edit)
@@ -235,6 +243,7 @@ impl<'a> LabeledInput<'a> {
             .invalid(self.draft.error.is_some())
             .on_edit(lens(draft, text_edit_of))
             .on_change(move |s: &mut S, _: &mut Tx| *clear(s) = None)
+            .select_all_on_focus(self.select_all)
             .build(k);
         if let Some(key) = self.key {
             input = input.key(key);

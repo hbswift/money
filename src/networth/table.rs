@@ -3,6 +3,9 @@
 //! change and its percent, and a year's trend; assets, liabilities and net worth as total rows.
 //! A row opens "Edit account". With one snapshot there is only its column.
 //!
+//! When any account names a place ("Held at"), Assets and Liabilities each list their accounts
+//! under place headings with a subtotal (`places.rs`); a heading collapses its accounts.
+//!
 //! Keys: `networth/accounts`, rows `networth/account-{id}`, totals `networth/total-assets`,
 //! `networth/total-liabilities`, `networth/total-net-worth`, `networth/show-archived`; the
 //! pickers `networth/compare/from-trigger` and `networth/compare/to-trigger`.
@@ -12,6 +15,7 @@ use rune_kit::{Kit, Select};
 
 use super::cells::signed_percent;
 use crate::app::App;
+use crate::model::places::{group_by_place, place_key};
 use crate::model::{Account, AccountKind, Date, Money, SnapshotId, Totals};
 use crate::ui::graphics::sparkline;
 use crate::ui::theme::tabular;
@@ -21,7 +25,7 @@ const AMOUNT_W: f32 = 112.0;
 const CHANGE_W: f32 = 104.0;
 const PCT_W: f32 = 62.0;
 const TREND_W: f32 = 96.0;
-const PAD: f32 = 20.0;
+pub(super) const PAD: f32 = 20.0;
 
 /// The two snapshots compared, the earlier first: the user's picks if they still exist, else
 /// the one before the latest and the latest. Picked the other way round they are still read
@@ -101,10 +105,10 @@ pub fn pickers(s: &App, k: &Kit, layer: &mut Vec<El>) -> Option<El> {
     )
 }
 
-struct Cols {
-    from: Option<Date>,
-    to: Date,
-    fit: Fit,
+pub(super) struct Cols {
+    pub from: Option<Date>,
+    pub to: Date,
+    pub fit: Fit,
 }
 
 fn head(k: &Kit, c: &Cols) -> El {
@@ -146,15 +150,15 @@ fn tone(k: &Kit, change: Money, liability: bool) -> rune::Color {
 
 /// A row's figures: the two balances, whether it's a debt, whether it's a total.
 #[derive(Clone, Copy)]
-struct Vals {
-    from: Option<Money>,
-    to: Option<Money>,
-    liability: bool,
-    strong: bool,
+pub(super) struct Vals {
+    pub from: Option<Money>,
+    pub to: Option<Money>,
+    pub liability: bool,
+    pub strong: bool,
 }
 
 /// The amount cells after the name: trend, from, to, change, percent.
-fn cells(s: &App, k: &Kit, c: &Cols, trend: Option<El>, v: Vals) -> Vec<El> {
+pub(super) fn cells(s: &App, k: &Kit, c: &Cols, trend: Option<El>, v: Vals) -> Vec<El> {
     let Vals { from, to, liability, strong } = v;
     let sym = s.symbol();
     let style = tabular(if strong { k.ty.ui_medium } else { k.ty.ui });
@@ -228,7 +232,7 @@ fn total_row(s: &App, k: &Kit, c: &Cols, (key, title, note): (&str, &str, Option
     r
 }
 
-fn account_row(s: &App, k: &Kit, c: &Cols, a: &Account, from: Option<Money>, to: Option<Money>) -> El {
+fn account_row(s: &App, k: &Kit, c: &Cols, a: &Account, (from, to): (Option<Money>, Option<Money>), indent: f32) -> El {
     let sym = s.symbol();
     let mut kind = a.category.label().to_owned();
     if a.archived {
@@ -253,7 +257,8 @@ fn account_row(s: &App, k: &Kit, c: &Cols, a: &Account, from: Option<Money>, to:
     row()
         .key(format!("networth/account-{}", a.id))
         .w_full()
-        .px(PAD)
+        .pl(PAD + indent)
+        .pr(PAD)
         .h(29.0)
         .gap(12.0)
         .items_center()
@@ -303,8 +308,26 @@ pub fn view(s: &App, k: &Kit, fit: Fit) -> El {
         };
         let v = Vals { from: tf.map(pick), to: Some(pick(tt)), liability, strong: true };
         body = body.child(total_row(s, k, &c, (key, title, note), v, false));
-        for a in accounts {
-            body = body.child(account_row(s, k, &c, a, from_snap.and_then(|f| f.balance(a.id)), to_snap.balance(a.id)));
+        let balances = |a: &Account| (from_snap.and_then(|f| f.balance(a.id)), to_snap.balance(a.id));
+        if !d.uses_places() {
+            for a in accounts {
+                body = body.child(account_row(s, k, &c, a, balances(a), 0.0));
+            }
+            continue;
+        }
+        // Grouped by where they are held, each place with its subtotal; a place in both
+        // halves says so and is never netted.
+        let other: Vec<String> = d.accounts.iter().filter(|a| a.kind() != kind && !a.archived).filter_map(|a| a.place()).map(place_key).collect();
+        for g in group_by_place(accounts) {
+            let open = !s.networth.collapsed.contains(&(liability, g.key()));
+            let both = other.contains(&g.key()) && g.place.is_some();
+            let sub = (from_snap.and_then(|f| g.subtotal(f)), g.subtotal(to_snap));
+            body = body.child(super::places::heading(s, k, &c, &g, liability, both, open, sub));
+            if open {
+                for a in &g.accounts {
+                    body = body.child(account_row(s, k, &c, a, balances(a), super::places::INDENT));
+                }
+            }
         }
     }
     let archived = d.accounts.iter().filter(|a| a.archived).count();
