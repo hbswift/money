@@ -68,7 +68,7 @@ pub fn nora() -> Data {
     let mut month = date(2025, 1, 15);
     while month <= date(2026, 11, 15) {
         let bill = |d: &mut Data, day: u32, category, units: f64, payee: &str| {
-            d.add_bill(BillInput { date: date(month.year(), month.month(), day), category, amount: Money::from_units_f64(units), payee: payee.into(), note: String::new() });
+            d.add_bill(BillInput { date: date(month.year(), month.month(), day), category, amount: Money::from_units_f64(units), payee: payee.into(), note: String::new(), tags: Vec::new() });
         };
         bill(&mut d, 15, phone, 35.0, "Northwind Mobile");
         bill(&mut d, 2, subs, 9.99, "Chordify");
@@ -106,7 +106,7 @@ pub fn theo() -> Data {
     let phone = d.categories.iter().find(|c| c.name == "Phone").map(|c| c.id).unwrap_or_default();
     for n in 0..31 {
         let on = date(2024, 5, 10).add_months(n);
-        d.add_bill(BillInput { date: on, category: phone, amount: Money::from_units(20), payee: "Northwind Mobile".into(), note: String::new() });
+        d.add_bill(BillInput { date: on, category: phone, amount: Money::from_units(20), payee: "Northwind Mobile".into(), note: String::new(), tags: Vec::new() });
     }
     d
 }

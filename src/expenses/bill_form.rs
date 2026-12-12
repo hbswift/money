@@ -29,6 +29,8 @@ pub struct BillForm {
     pub amount: AmountDraft,
     pub payee: TextDraft,
     pub note: TextDraft,
+    /// Tags, typed with commas between them.
+    pub tags: TextDraft,
     /// Bills added since the dialog opened, oldest first.
     pub added: Vec<BillId>,
 }
@@ -48,6 +50,7 @@ impl BillForm {
             amount: AmountDraft::new(Some(bill.amount)),
             payee: TextDraft::new(&bill.payee),
             note: TextDraft::new(&bill.note),
+            tags: TextDraft::new(&crate::model::tags::join_tags(&bill.tags)),
             ..BillForm::default()
         }
     }
@@ -57,6 +60,7 @@ impl BillForm {
         self.amount = AmountDraft::default();
         self.payee = TextDraft::default();
         self.note = TextDraft::default();
+        self.tags = TextDraft::default();
         self.category_error = None;
         self.date.error = None;
     }
@@ -121,6 +125,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .field(amount)
         .field(payee)
         .field(note)
+        .field(super::tags::field(s, k, f))
         .submit(if editing { "Save" } else { "Add bill" }, |s: &mut App, _: &mut Tx| {
             s.submit_bill_form();
         })

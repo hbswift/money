@@ -15,6 +15,7 @@ mod money;
 pub mod overview;
 pub mod places;
 pub mod projection;
+pub mod tags;
 mod trend;
 
 use serde::{Deserialize, Serialize};

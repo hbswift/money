@@ -11,7 +11,7 @@ use rune_kit::{Cell, Kit, Select, SelectOption, Table, TableColumn};
 use super::summary::category_label;
 use crate::app::App;
 use crate::model::expenses::{Period, Scope};
-use crate::model::{BillId, CategoryId};
+use crate::model::{BillId, CategoryId, Data};
 use crate::ui::{self, MoneyText};
 
 /// Rows shown before the list scrolls.
@@ -33,7 +33,7 @@ pub fn selected(s: &App, shown: &[BillId]) -> Option<BillId> {
 
 /// The card under the charts: a switch between the year's bills and the month-by-category
 /// grid, with the bills' actions (Edit…, Delete…, the category filter) at the heading's end.
-pub fn lower(s: &App, k: &Kit, layer: &mut Vec<El>, year: i32, width: f32) -> El {
+pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, year: i32, width: f32) -> El {
     let ui = &s.expenses;
     let grid_label = if ui.scope == Scope::Utilities { "Utilities by month" } else { "Month by category" };
     let tabs = rune_kit::SegmentedControl::new(&["Bills", grid_label], Some(usize::from(ui.grid_tab)))
@@ -45,9 +45,9 @@ pub fn lower(s: &App, k: &Kit, layer: &mut Vec<El>, year: i32, width: f32) -> El
         .build(k)
         .key("expenses/lower-tabs");
     let (trailing, body) = if ui.grid_tab {
-        (None, super::tables::grid(s, k, year, width))
+        (None, super::tables::grid(s, d, k, year, width))
     } else {
-        let (t, b) = section(s, k, layer, year);
+        let (t, b) = section(s, d, k, layer, year);
         (Some(t), b)
     };
     let mut head = row().w_full().gap(12.0).items_center().flex_wrap().child(tabs).child(row().grow(1.0));
@@ -58,8 +58,7 @@ pub fn lower(s: &App, k: &Kit, layer: &mut Vec<El>, year: i32, width: f32) -> El
 }
 
 /// The bill list's heading items and body.
-fn section(s: &App, k: &Kit, layer: &mut Vec<El>, year: i32) -> (El, El) {
-    let d = &s.data;
+fn section(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, year: i32) -> (El, El) {
     let ui = &s.expenses;
     let ids = d.bill_list(year, ui.scope, ui.category);
     let current = selected(s, &ids);
@@ -92,10 +91,11 @@ fn section(s: &App, k: &Kit, layer: &mut Vec<El>, year: i32) -> (El, El) {
                 .build(k)
                 .key("expenses/bills/delete"),
         )
-        .child(filter(s, k, layer, year));
+        .child(filter(s, d, k, layer, year));
     let body = if ids.is_empty() {
         let what = ui.category.and_then(|c| d.category(c)).map_or("bills".to_owned(), |c| format!("{} bills", c.name));
-        text(format!("No {what} in {year}.")).font(k.ty.ui).color(k.c.text_muted).key("expenses/bills/none")
+        let tagged = if ui.tags.is_active() { format!(" tagged {}", ui.tags.words()) } else { String::new() };
+        text(format!("No {what}{tagged} in {year}.")).font(k.ty.ui).color(k.c.text_muted).key("expenses/bills/none")
     } else {
         col()
             .w_full()
@@ -111,8 +111,7 @@ fn section(s: &App, k: &Kit, layer: &mut Vec<El>, year: i32) -> (El, El) {
 }
 
 /// The category filter: all categories, or one of those in scope with bills this year.
-fn filter(s: &App, k: &Kit, layer: &mut Vec<El>, year: i32) -> El {
-    let d = &s.data;
+fn filter(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, year: i32) -> El {
     let ui = &s.expenses;
     let used: Vec<CategoryId> = d.bills_in(Period::year(year), ui.scope).map(|b| b.category).collect();
     let mut options = vec![SelectOption::new("all", "All categories")];
@@ -153,7 +152,10 @@ fn table(s: &App, k: &Kit, ids: &[BillId]) -> El {
     .name("Bills")
     .column(TableColumn::new("date", "Date").width(110.0).min(96.0))
     .column(TableColumn::new("category", "Category").width(140.0).min(90.0))
-    .column(TableColumn::new("detail", "Payee and note").flex(1.0).min(100.0))
+    .column(TableColumn::new("detail", "Payee and note").flex(1.0).min(100.0));
+    // The Tags column appears with the book's first tag.
+    let table = if d.bills.iter().any(|b| !b.tags.is_empty()) { table.column(TableColumn::new("tags", "Tags").width(150.0).min(70.0)) } else { table };
+    let table = table
     .column(TableColumn::new("amount", "Amount").width(112.0).min(84.0).align(Align::End))
     .cell(move |s: &App, i, col| {
         let Some(b) = cells.get(i).and_then(|j| s.data.bills.get(*j)) else { return Cell::text("") };
@@ -166,6 +168,13 @@ fn table(s: &App, k: &Kit, ids: &[BillId]) -> El {
                 ("", n) => Cell::text(n).muted(),
                 (p, n) => Cell::text(format!("{p} · {n}")),
             },
+            "tags" => {
+                if b.tags.is_empty() {
+                    Cell::text("")
+                } else {
+                    Cell::text(crate::model::tags::join_tags(&b.tags)).muted()
+                }
+            }
             _ => Cell::el(MoneyText::new(b.amount, &symbol).compact_if_huge().style(kit.ty.text_small).build(&kit).w_full()),
         }
     })

@@ -27,7 +27,7 @@ fn fixture() -> Fixture {
 
 impl Fixture {
     fn bill(&mut self, date: Date, category: CategoryId, units: i64) -> BillId {
-        self.data.add_bill(BillInput { date, category, amount: usd(units), payee: String::new(), note: String::new() })
+        self.data.add_bill(BillInput { date, category, amount: usd(units), payee: String::new(), note: String::new(), tags: Vec::new() })
     }
 }
 
@@ -287,11 +287,11 @@ fn categories_can_be_added_renamed_flagged_and_deleted_only_when_unused() {
 fn bills_can_be_edited_and_deleted() {
     let mut f = fixture();
     let id = f.bill(d(2025, 1, 1), f.elec, 30);
-    let input = BillInput { date: d(2026, 2, 2), category: f.water, amount: usd(45), payee: "Muni".into(), note: "n".into() };
+    let input = BillInput { date: d(2026, 2, 2), category: f.water, amount: usd(45), payee: "Muni".into(), note: "n".into(), tags: Vec::new() };
     assert!(f.data.update_bill(id, input));
     let b = f.data.bill(id).cloned().unwrap_or_else(|| panic!("bill"));
     assert_eq!((b.date, b.category, b.amount, b.payee.as_str()), (d(2026, 2, 2), f.water, usd(45), "Muni"));
-    assert!(!f.data.update_bill(BillId(9_999), BillInput { date: d(2026, 1, 1), category: f.water, amount: usd(1), payee: String::new(), note: String::new() }));
+    assert!(!f.data.update_bill(BillId(9_999), BillInput { date: d(2026, 1, 1), category: f.water, amount: usd(1), payee: String::new(), note: String::new(), tags: Vec::new() }));
     assert!(f.data.delete_bill(id));
     assert!(!f.data.delete_bill(id));
     assert!(f.data.bills.is_empty());

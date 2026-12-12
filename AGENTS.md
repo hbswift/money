@@ -169,6 +169,15 @@ Met while building the screens (each checked against Rune's source or a headless
 - **`Select` type-ahead** joins keys typed within about a second into one prefix; tests let 90
   frames pass between choices.
 - **clippy rejects methods named `from_*` taking `&self`** (`wrong_self_convention`).
+- **A kit `Menu` stays open after `on_select`** unless the handler closes it (its open flag is
+  app state): that is how the Tags menu lets several tags be ticked. While a menu is open or
+  closing, the accessibility tree holds only the menu; tests wait ~30 frames after closing
+  one before reading the page.
+- **Replacing a `TextEdit`'s text from a handler** (completing a tag): build a new
+  `TextEdit::new(text)`, `set_caret(text.len())`, and carry `focused` over from the old one,
+  or the field loses the caret.
+- **Tab can be taken from a text field** with `on_key_preview` on a wrapper (return true only
+  when there is something to complete, so Tab still moves on otherwise).
 - **Command-Enter in a dialog** is caught with `on_key_preview` on the form's body *and* its
   footer (`FormDialog::secondary`): the preview walk reaches a focused text field's ancestors,
   and the kit `Dialog` gives no element around both. The key arrives as `Key::Enter` with
@@ -252,16 +261,19 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
   overview.rs          the Overview's figures, composition, biggest changes          (overview)
   book.rs              book colour, name rules, BookSummary                          (books)
   trend.rs             an account's balances over the last 12 months             (net worth)
+  tags.rs              tags on bills: parsing a typed field, the filter, rename/merge/delete  (expenses)
   places.rs            where accounts are held: groups, subtotals, the places that moved  (net worth)
   demo.rs              demo::data() (realistic, today() = 2026-11-20) and demo::extreme()
-  demo_more.rs         the demo with later features' data: placed() (accounts held at places)
+  demo_more.rs         the demo with later features' data: placed() (accounts held at places),
+                       tagged() (bills with tags)
 src/ui/                shared widgets (see "Shared widgets"), theme, icons, buttons, the gallery
 src/overview/          the landing dashboard (net_worth, tiles, lists, welcome = a new empty book)
 src/networth/          summary block + chart (summary.rs), accounts/compare table (table.rs),
                        place headings + the "Held at" field (places.rs), snapshots (history.rs),
                        dialogs, actions.rs, tests.rs, update_tests.rs, places_tests.rs
 src/expenses/          stat strip + monthly bars (summary.rs), year over year + grid (tables.rs),
-                       bills tab (bills.rs), bill dialog, categories dialog, actions.rs, tests.rs
+                       bills tab (bills.rs), bill dialog, categories dialog, tags (tags.rs: the
+                       bill form's field, the toolbar filter, the Tags dialog), actions.rs, tests.rs
 src/projections/       chart + horizon (chart.rs), assumptions, milestones, dialogs, tests.rs
 src/settings/          this book (name, colour, symbol, file, export) and all books
 packaging/             Dockerfile, build-mac.sh, package-mac.sh, icon/make_icon.py
@@ -395,6 +407,8 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 | `expenses-utilities`, `expenses-2025`, `expenses-2024`, `expenses-new-year` | utilities only; a past year; the partial first year; January before any bill |
 | `expenses-add`, `expenses-add-next`, `expenses-add-invalid`, `expenses-edit`, `expenses-delete` | the bill dialog: new, after "Add another" (stays open), errors, editing; delete confirm |
 | `expenses-categories`, `expenses-category-edit` | the categories dialog; its add form |
+| `expenses-tags`, `expenses-tags-menu`, `expenses-tags-none` | `demo_more::tagged()`: one tag chosen (its all-years total third in the strip); the Tags menu open with two ticked; a year in which the chosen tag has no bills |
+| `expenses-add-tags`, `expenses-tags-dialog`, `expenses-tag-rename` | the bill dialog with a tag being typed and one offered; the Tags dialog; renaming onto an existing tag (a merge) |
 | `projections`, `projections-empty`, `projections-extreme`, `projections-no-snapshot` | Projections with demo data / no accounts / extreme / no balances yet |
 | `projections-single`, `projections-editing`, `projections-invalid` | one scenario; assumptions being typed; inline errors |
 | `projections-rename`, `projections-delete`, `projections-breakdown`, `projections-archived` | rename / delete dialogs; 40 years, hovered; an archived account held flat |
@@ -623,7 +637,12 @@ Phone, Trash as utilities; Housing, Insurance, Groceries, Transport, Subscriptio
 as non-utilities). Pick a year: see total spent, the utilities-only total, a month-by-category
 grid, a monthly bar chart, and year-over-year comparison per category (this year, last year,
 difference). A "utilities only" filter applies to all of it. Add, edit and delete bills quickly;
-adding a run of bills in a row should not require the mouse.
+adding a run of bills in a row should not require the mouse. A bill can carry **tags** (free
+text, comma-separated in the bill dialog's last field; Tab takes the offered tag, Return still
+saves). The toolbar's Tags menu ticks one or more to filter everything on the screen, as the
+year and the utilities switch do (any of them by default, or all of them); one chosen tag
+shows its total across all years in place of the monthly average. Tags are tidied in the
+Tags dialog: rename, merge by renaming onto another, delete (the bills stay).
 
 **Projections.** Starting from the latest snapshot. Each account has assumptions: an annual rate
 (growth for assets, interest for liabilities; may be negative) and a monthly amount (contribution
@@ -679,6 +698,13 @@ purpose):
 - The app: closing the window quits (after saving); menu commands wait while a dialog is
   open; view choices (window, screen, sidebar, open book, projection horizon and scenario) are
   remembered outside the data files.
+- Tags: compared ignoring case and inner/outer space, saved in the spelling first used, at
+  most 40 characters, never containing a comma. The Tags control and the bill list's Tags
+  column appear with the book's first tag. Under a tag filter the screen's figures are
+  computed from `Data::tagged(&filter)` (the bills the filter lets through), so "since
+  tracking began" and the monthly average count from the first bill carrying the tags.
+  "Add another" clears the tags with everything else but the date and category (the owner's
+  rule in item 8; the mockup kept them). The filter isn't remembered between launches.
 - Places: groups come in the order each place first appears among the accounts (the order
   accounts were added), not by size, so the table, Update balances and Projections agree and
   nothing jumps when a balance changes; names are compared ignoring case and outer space and

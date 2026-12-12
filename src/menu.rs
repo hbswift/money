@@ -104,7 +104,7 @@ pub fn dialog_open(s: &App) -> bool {
     }
     {
         let e = &s.expenses;
-        if e.form.is_some() || e.delete.is_some() || e.categories.is_some() {
+        if e.form.is_some() || e.delete.is_some() || e.categories.is_some() || e.tags_dialog.is_some() {
             return true;
         }
     }
