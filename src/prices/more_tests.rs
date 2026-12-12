@@ -108,6 +108,7 @@ fn switching_prices_off_stops_the_refresh_under_way() {
     let mut rt = tall(crate::model::demo_more::held(), Route::Settings, Vec::new());
     rt.update(|s, _| s.data.allow_prices_in("USD"));
     rt.state.price_source = Some(Arc::new(Gated { requests: requests.clone(), go: go.clone() }));
+    let (snapshots, holdings) = (rt.state.data.snapshots.clone(), rt.state.data.holdings.clone());
     rt.update(|s, _| s.refresh_prices());
     assert!(rt.state.prices.running());
     // The first request is out. The Prices switch is turned off in Settings.
@@ -118,9 +119,18 @@ fn switching_prices_off_stops_the_refresh_under_way() {
     rt.click("settings/prices-on");
     frames(&mut rt, 2);
     assert!(!rt.state.data.prices_on());
+    assert!(!rt.state.prices.running(), "off is off at once");
     go.store(true, Ordering::Relaxed);
+    // The request already out answers; nothing of it is applied in a book whose switch is off.
+    std::thread::sleep(std::time::Duration::from_millis(150));
     finish(&mut rt);
+    frames(&mut rt, 5);
     assert_eq!(requests.load(Ordering::Relaxed), 1, "the request already out finished; no other was made");
+    assert!(matches!(rt.state.prices.state, super::State::Idle), "no banner");
+    assert!(rt.state.data.snapshots == snapshots && rt.state.data.holdings == holdings, "nothing was repriced or recorded");
+    // Switched on again, a new refresh is its own: the late answer isn't taken for its.
+    rt.update(|s, _| s.set_prices_on(true));
+    assert!(matches!(rt.state.prices.state, super::State::Idle) && !rt.state.prices.running());
 }
 
 #[test]

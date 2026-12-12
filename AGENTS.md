@@ -614,7 +614,8 @@ app.set_touch_id(bool)  app.leave_book()  app.show_first_launch()  app.remember_
   sidebar, **the open book**, **the migration note until it's dismissed**, Projections' horizon
   and edited scenario, and **this Mac's settings**: how long books stay unlocked, which books
   the Touch ID offer has been made for, the appearance and the text size (these four are
-  also written the moment they change, off the UI thread: `App::remember_view_now`). They live in Rune's preferences store (`rune::prefs`,
+  also written the moment they change, off the UI thread: `App::remember_view_now`; such
+  writes land in the order they were asked for, the newest winning: `view_prefs::Turns`). They live in Rune's preferences store (`rune::prefs`,
   `~/Library/Application Support/local.money.app/prefs.json`), not in a book file: they aren't
   the user's data. Read once in `main`, written once in `on_quit` (and once in `main` right after
   a migration, so the note survives a crash); ignored when missing or nonsensical.
@@ -744,11 +745,12 @@ assert!(node(&tree, &format!("networth/account-{id}")).is_some()); // node by ke
   `icon_choice` is a tile too. `books/icon_tests.rs` is the example.
 - A Trash that misbehaves: `Trash::Misreports(dir)` moves the file and says it failed (what
   the first Mac build did), `Trash::Pretends` says it moved it and didn't
-  (`books/flow_tests.rs`). `store.vault().log()` (and `app.log`) is an in-memory log in
+  (`books/trash_tests.rs`). `store.vault().log()` (and `app.log`) is an in-memory log in
   tests: `log.has("…")`, `log.recent_text()`.
 - Touch ID in tests: `Vault::scripted(true)` has a sensor; `vault.script_fingerprints(&[true,
-  false])` are the next answers (none scripted: not given). `books/lock_tests.rs` has
+  false])` are the next answers (none scripted: not given). `books/touch_id_tests.rs` has
   `unlock` and `relaunch` (which carries this Mac's "offer made" list over, as prefs do).
+  `vault.refuse_deletes()` makes the Keychain keep what it is asked to delete.
 - Copy `first_run_tests.rs` for a flow across screens (menu shortcuts, quit and reopen from a
   temp data folder), `keyboard_tests.rs` for focus checks.
 - Pure logic (model, parsing, arithmetic) is tested without a runtime, in `*_tests.rs` beside the
@@ -929,14 +931,18 @@ How the code implements these:
 - **Import** (`books::folder::inspect`, `import`, `import_name`): the file is read and
   summarised before anything is created (accounts, snapshots and their range, bills, net
   worth, last saved, its colour and icon); `ReadError` says "This isn't a Money file" /
-  "Money couldn't read this file" / "This file is from a newer Money". The book's name is
+  "Money couldn't read this file" / "This file is from a newer Money" (what was wrong with
+  its JSON is said without anything the file holds, `folder::json_fault`: serde's own
+  message quotes the value it didn't expect, and these words reach the log). The book's name is
   the file's (`model::book::name_from_file`: as it is when that can be a book's name, else
   the nearest that can: slashes and colons to spaces, leading dots gone, cut at 40,
   "Imported book" for nothing), numbered on when a book has it (`numbered_name`: "Home 2",
   and a taken "Home 2" goes to "Home 3"). The import re-reads the source and writes a new
   book that keeps the file's own colour and icon; if a book took the name in the meantime
   the store counts on rather than fail, and never writes over a book. The source is never
-  changed. An export (Settings › Export a copy…) is refused inside the Books folder,
+  changed. A file that was encrypted when its preview was shown and isn't when Import is
+  pressed is refused (the preview promised a book that keeps its password). The preview
+  goes when the open book locks: it may show what an encrypted file holds. An export (Settings › Export a copy…) is refused inside the Books folder,
   writes through a temp file with a name of its own (`folder::export`: the destination
   folder isn't Money's), and only ever writes the book it was started from
   (`books.epoch`).
@@ -1041,7 +1047,9 @@ the "i" beside the switch. **While the switch is on**, a button on Net worth and
 account's page (when the book holds anything a price can be fetched for) asks Yahoo
 Finance's chart endpoint for each ticker's price and CoinGecko's simple price for every
 coin at once, off the UI thread, and can be stopped; with the switch off there is no
-button and nothing can be sent. Turning it off stops a refresh under way.
+button and nothing can be sent. Turning it off stops a refresh under way: no other
+request is made, and what the one already out answers is dropped, so nothing is repriced
+or recorded in a book whose switch is off.
 The book's currency is the one chosen in Settings and isn't asked
 for; only a book whose file names none (or one outside the list) is asked, from the same list
 of thirty, never free text (the list starts on what its symbol settles, if anything). Holdings of debts and of archived
@@ -1395,8 +1403,8 @@ purpose):
   thread, which is the only code that reads or writes book files; the app never holds a key
   or, after sending it, a password. Changing or removing a password asks for the current
   one. The store refuses to write a readable file over an encrypted one it has no key for.
-  When the set time runs out the Touch ID item stays (a fingerprint opens the book); "Lock
-  now" removes it too. A password change that fails (a wrong current password, a file that
+  When the set time runs out, and after "Lock now", the Touch ID item stays (a fingerprint
+  opens the book). A password change that fails (a wrong current password, a file that
   can't be rewritten) leaves the unlock window and Touch ID as they were. Deleting a book
   forgets its Keychain items, locked or not; when the last book goes, the first-launch
   screen is a new install's: nothing of the book's lock, lock screen, dialogs, drafts,
@@ -1410,7 +1418,16 @@ purpose):
   key is kept (`Vault::enable_touch_id`: it proves the sensor works here), reads the item
   back, and answers with words for the screen when it can't (`Reply::TouchIdSet`, shown in
   the notice); the switch waits meanwhile (`Busy::TouchId`). On a Mac without Touch ID
-  there is no offer, and Settings says "Touch ID isn't available on this Mac."
+  there is no offer, and Settings says "Touch ID isn't available on this Mac." The wait for
+  a fingerprint is on the store's thread with every save queued behind it, so quitting takes
+  the sheet down (`touch_id::stop_waiting`, from `App::flush`) and the saves are written.
+  **A Keychain that won't delete is said, not just logged:** Touch ID that couldn't be
+  turned off stays shown as on with a notice, and "Lock now" whose unlock-window key the
+  Keychain kept locks the book here and says it may open without its password at the next
+  launch until that time is up (`Reply::KeyKept`). When this Mac's id can't be read
+  (`ioreg`), a Keychain item is not used and not deleted. *Known limit:* the offer is
+  remembered by the book's salt, so removing a book's password and setting one again is a
+  new lock and is offered Touch ID once more.
 - The first-launch screen: the optional password is New book's own field
   (`new_book::optional_password`), without its help line so the screen fits the smallest
   window; with a password being typed it is taller than that window and scrolls.

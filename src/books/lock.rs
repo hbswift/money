@@ -114,6 +114,9 @@ impl App {
         empty.settings.color = color;
         empty.settings.icon = icon;
         let keep = self.books.locked.take().filter(|l| l.name == name);
+        // An import preview left open goes: it may show what an encrypted file holds and
+        // carries the password typed for it, and nothing of that stays above a lock screen.
+        self.books.import = None;
         self.open_book(name.clone(), empty);
         self.books.security = None;
         // The password field has the focus as the lock screen appears: type and press Return.
@@ -236,6 +239,9 @@ impl App {
         }
         // A shorter time takes effect now: the wake-up set for the old one would come late.
         self.arm_lock_timer();
+        // And is remembered now: a shorter time lost to a crash would let the old, longer
+        // window open the book at the next launch.
+        self.remember_view_now();
     }
 
     pub fn open_password_form(&mut self, step: PasswordStep) {

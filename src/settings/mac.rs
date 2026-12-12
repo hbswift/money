@@ -56,7 +56,10 @@ impl App {
     pub fn copy_log(&mut self, tx: &mut Tx) {
         let lines = self.log.recent();
         self.settings.log_copied = Some(lines.len());
-        tx.copy(self.log.recent_text());
+        // Nothing logged: the clipboard keeps what it had (the line under the button says so).
+        if !lines.is_empty() {
+            tx.copy(lines.join("\n") + "\n");
+        }
     }
 }
 

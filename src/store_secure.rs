@@ -23,7 +23,8 @@ impl Worker {
     /// longer time-to-lock set afterwards must not open the book again without asking.
     pub(super) fn expire_keys(&self) {
         for lock in self.keys.expire(self.vault.now(), self.vault.policy()) {
-            self.vault.forget_window(&lock.salt_id());
+            // An item the Keychain keeps has run out all the same, and opens nothing.
+            self.vault.forget_window(&lock.salt_id()).ok();
         }
     }
 
@@ -197,9 +198,14 @@ impl Worker {
             );
             return vec![Reply::LockRefused { name, why, writes: self.lock().writes }];
         };
+        // A window that hasn't run out and can't be taken out of the Keychain is said: the
+        // book is locked here all the same (a window that has run out opens nothing).
+        let running = self.keys.held(&path).is_some_and(|(_, at, window)| window > 0 && self.vault.now() < at + window);
         self.keys.remove(&path);
-        self.vault.forget_window(&lock.salt_id());
+        let kept = self.vault.forget_window(&lock.salt_id()).err().filter(|_| running);
         let touch_id = self.vault.touch_id_on(&envelope.salt_id()) && self.vault.can_touch_id();
-        vec![Reply::Locked { name, color: envelope.color, icon: envelope.icon, touch_id }, self.listed()]
+        let mut replies = vec![Reply::Locked { name: name.clone(), color: envelope.color, icon: envelope.icon, touch_id }, self.listed()];
+        replies.extend(kept.map(|why| Reply::KeyKept { name, why }));
+        replies
     }
 }

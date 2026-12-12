@@ -75,7 +75,7 @@ fn a_fingerprint_releases_the_key_only_when_given_and_only_once_accepted() {
     assert_eq!(v.fingerprint(&e, "Home"), Ok(None), "no fingerprint, no key");
     assert!(v.fingerprint(&e, "Home").ok().flatten().is_some_and(|k| k == lock));
     // The Touch ID item outlives the window; forgetting the window leaves it.
-    v.forget_window(&id);
+    assert_eq!(v.forget_window(&id), Ok(()));
     assert!(v.touch_id_on(&id));
     v.forget(&id);
     assert!(!v.touch_id_on(&id) && v.recall(&e).is_none());
@@ -150,4 +150,25 @@ fn another_books_items_dont_open_this_one_and_what_is_stored_is_not_the_password
     assert!(!text.contains("the same password") && text.contains("test-device"));
     assert_eq!(LockAfter::ALL.len(), 7);
     assert!(LockAfter::ALL.iter().all(|x| LockAfter::from_id(x.id()) == Some(*x)));
+}
+
+#[test]
+fn a_keychain_that_wont_delete_says_so_and_an_unknown_mac_deletes_nothing() {
+    let v = Vault::scripted(true);
+    let (lock, e) = book("pw");
+    let id = lock.salt_id();
+    v.remember(&lock);
+    v.script_fingerprints(&[true]);
+    v.enable_touch_id(&lock, "Home").unwrap_or_else(|e| panic!("{e}"));
+    // This Mac's id couldn't be read this time: the items are of no use now, and are kept,
+    // since they may well be this Mac's (the Touch ID offer is never made again).
+    let unknown = Vault { device: None, ..v.clone() };
+    assert!(unknown.recall(&e).is_none() && !unknown.touch_id_on(&id));
+    assert!(v.recall(&e).is_some() && v.touch_id_on(&id), "nothing was deleted");
+    // The Keychain refuses to delete: turning Touch ID off and forgetting the window fail
+    // out loud, and both items are still there.
+    v.refuse_deletes();
+    assert!(v.disable_touch_id(&id).is_err() && v.touch_id_on(&id));
+    assert!(v.forget_window(&id).is_err() && v.recall(&e).is_some());
+    assert!(v.log().has("deleting the Touch ID item"));
 }

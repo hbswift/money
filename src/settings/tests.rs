@@ -145,7 +145,7 @@ fn the_appearance_follows_the_system_until_it_is_chosen() {
 }
 
 #[test]
-fn the_segments_choose_the_appearance_by_mouse_and_keyboard() {
+fn the_segments_choose_the_appearance_from_the_keyboard() {
     use crate::ui::theme::Appearance;
     let mut rt = runtime(App::scene(demo::data(), Route::Settings));
     rt.frame(0.0);
@@ -299,4 +299,16 @@ fn settings_keeps_its_explanations_behind_an_i() {
     frames(&mut rt, 30);
     assert_eq!(rt.state.settings.info, None);
     assert!(rt.duplicate_keys().is_empty(), "{:?}", rt.duplicate_keys());
+}
+
+#[test]
+fn copy_log_with_nothing_logged_leaves_the_clipboard_alone() {
+    let mut app = App::scene(demo::data(), Route::Settings);
+    app.log = crate::log::Log::memory();
+    let mut rt = runtime(app);
+    rt.frame(0.0);
+    rt.update(|s, tx| s.copy_log(tx));
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.settings.log_copied, Some(0));
+    assert!(rt.take_copy_request().is_none(), "what was on the clipboard stays");
 }

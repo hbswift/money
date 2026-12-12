@@ -158,7 +158,8 @@ impl App {
     }
 
     /// Settings' Prices switch. On is the owner's word for both services; off stops a refresh
-    /// under way (the request already out finishes; no other is made) and takes the button
+    /// under way (no other request is made, and what the one already out answers is dropped:
+    /// nothing is repriced or recorded in a book whose switch is off) and takes the button
     /// away.
     pub fn set_prices_on(&mut self, on: bool) {
         if on == self.data.prices_on() {
@@ -166,8 +167,11 @@ impl App {
         }
         if !on {
             self.stop_refresh();
-            if matches!(self.prices.state, State::AskCurrency { .. }) {
+            if matches!(self.prices.state, State::AskCurrency { .. } | State::Running { .. }) {
                 self.prices.state = State::Idle;
+                // The fetching thread still holds the old inbox: its late answer lands there,
+                // where nothing reads it.
+                self.prices.inbox = Arc::default();
             }
         }
         self.log.line("prices", format!("Refresh prices switched {} for \u{201c}{}\u{201d}", if on { "on" } else { "off" }, self.book_name()));

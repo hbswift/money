@@ -411,3 +411,30 @@ fn a_locked_book_reads_locked_in_settings_and_opens_to_its_lock_screen() {
     let offered = rt.state.books.new_book.as_ref().map(|f| f.color);
     assert!(offered != Some(private) && offered != Some(crate::model::BookColor::Blue), "{offered:?}");
 }
+
+#[test]
+fn a_keychain_that_keeps_the_window_key_is_said_when_the_book_is_locked() {
+    let vault = Vault::scripted(false);
+    let dir = with_private(&vault);
+    let store = Store::with_vault(dir.0.clone(), trash_of(&dir.0), vault.clone());
+    assert!(matches!(ask(&store, Job::Open { name: "Private".into() }).first(), Some(Reply::Opened { result: Ok(_), .. })));
+    // "Lock now", well within the window, and the Keychain won't delete its key: the book is
+    // locked here, and the app is told that the key is still there.
+    vault.refuse_deletes();
+    let replies = ask(&store, Job::Lock { name: "Private".into() });
+    assert!(matches!(replies.first(), Some(Reply::Locked { .. })), "{replies:?}");
+    assert!(replies.iter().any(|r| matches!(r, Reply::KeyKept { name, .. } if name == "Private")), "{replies:?}");
+    let mut app = crate::app::App::scene(Data::new_file(), crate::app::Route::Overview);
+    for r in replies {
+        app.handle_reply(r);
+    }
+    assert!(app.is_locked());
+    assert!(app.notice.as_deref().is_some_and(|n| n.contains("couldn't remove its key from the Keychain")), "{:?}", app.notice);
+    // Opened again (the kept key is still good), and locked once its time is up: a key that
+    // has run out opens nothing, so nothing is said of it.
+    assert!(matches!(ask(&store, Job::Open { name: "Private".into() }).first(), Some(Reply::Opened { result: Ok(_), .. })));
+    vault.set_now(vault.now() + 13 * HOUR);
+    let replies = ask(&store, Job::Lock { name: "Private".into() });
+    assert!(matches!(replies.first(), Some(Reply::Locked { .. })), "{replies:?}");
+    assert!(!replies.iter().any(|r| matches!(r, Reply::KeyKept { .. })), "{replies:?}");
+}

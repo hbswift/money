@@ -71,3 +71,21 @@ fn the_open_book_and_an_unseen_note_are_remembered() {
     prefs.apply(&mut fresh);
     assert_eq!(fresh.books.note.as_deref(), Some("Home"));
 }
+
+#[test]
+fn a_write_overtaken_by_a_later_one_writes_nothing() {
+    // Two settings changed quickly are two threads; whichever runs last, the newer picture
+    // of the settings is what ends up written.
+    let turns = super::Turns::new();
+    let (first, second) = (turns.take(), turns.take());
+    let mut written = Vec::new();
+    assert!(!turns.write_if_latest(first, || written.push("older")), "overtaken before it ran");
+    assert!(turns.write_if_latest(second, || written.push("newer")));
+    assert!(!turns.write_if_latest(first, || written.push("older")), "and after");
+    assert_eq!(written, ["newer"]);
+    // The write at quit takes the latest number, so one still waiting is passed over.
+    let waiting = turns.take();
+    let quit = turns.take();
+    assert!(turns.write_if_latest(quit, || written.push("quit")) && !turns.write_if_latest(waiting, || written.push("late")));
+    assert_eq!(written, ["newer", "quit"]);
+}

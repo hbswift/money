@@ -57,6 +57,11 @@ pub fn import(root: &Path, name: &str, source: &Path) -> Result<(PathBuf, Data),
 /// from; its lock comes back so it can be saved again.
 pub fn import_with(root: &Path, name: &str, source: &Path, password: Option<&str>) -> Result<(String, PathBuf, Data, Option<Lock>), String> {
     let (mut data, lock) = read_with(source, password.map_or(Access::None, Access::Password)).map_err(|e| format!("{e}: {}", e.detail()))?;
+    // A password was typed for it, so its preview said "encrypted, and keeps its password":
+    // a readable file there now is another file. Nothing is imported under that promise.
+    if password.is_some() && lock.is_none() {
+        return Err("the file has changed since it was read (it was encrypted, and isn't now): choose it again".into());
+    }
     let lock = match (lock, password) {
         (Some(_), Some(p)) => Some(Lock::new(p).map_err(|e| format!("Money couldn't make the book's key ({e})"))?),
         (lock, _) => lock,

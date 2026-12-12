@@ -129,7 +129,7 @@ fn saves_follow_a_rename_and_never_revive_a_trashed_book() {
     assert_eq!(saved(&dir.0, "Nora's savings").symbol(), "kr");
 
     let replies = ask(&store, Job::Trash { name: "Nora's savings".into() });
-    assert!(matches!(replies.first(), Some(Reply::Trashed { result: Ok(_), .. })), "{replies:?}");
+    assert!(matches!(trashed(&replies), Some(Reply::Trashed { result: Ok(_), .. })), "{replies:?}");
     store.save(old_path.clone(), Data::new_file());
     store.save(book_path(&dir.0, "Nora's savings"), Data::new_file());
     assert!(store.flush(WAIT));
@@ -168,13 +168,13 @@ fn trash_moves_the_file_and_export_writes_a_copy_outside_books() {
     let store = open(&dir);
     folder::create(&dir.0, "Theo", &demo::data()).unwrap_or_else(|e| panic!("{e}"));
     let replies = ask(&store, Job::Trash { name: "Theo".into() });
-    let Some(Reply::Trashed { result: Ok(went), .. }) = replies.first() else { panic!("{replies:?}") };
+    let Some(Reply::Trashed { result: Ok(went), .. }) = trashed(&replies) else { panic!("{replies:?}") };
     assert!(went.starts_with(dir.0.join("Trash")), "{}", went.display());
     assert_eq!(folder::read(went).ok(), Some(demo::data()), "the file is whole in the Trash");
     assert!(books_in(&dir).is_empty());
     // Trashing what isn't there changes nothing and says so.
     let replies = ask(&store, Job::Trash { name: "Theo".into() });
-    assert!(matches!(replies.first(), Some(Reply::Trashed { result: Err(_), .. })));
+    assert!(matches!(trashed(&replies), Some(Reply::Trashed { result: Err(_), .. })));
 
     let dest = dir.0.join("backup.json");
     let replies = ask(&store, Job::Export { book: "Home".into(), data: Box::new(demo::data()), dest: dest.clone() });
@@ -240,7 +240,7 @@ fn a_file_put_under_a_renamed_books_old_name_is_its_own_book() {
     assert_eq!(saved(&dir.0, "Household"), household, "the renamed book wasn't written over");
 
     // The same for a book put back from the Trash: its saves aren't refused.
-    assert!(matches!(ask(&store, Job::Trash { name: "Home".into() }).first(), Some(Reply::Trashed { result: Ok(_), .. })));
+    assert!(matches!(trashed(&ask(&store, Job::Trash { name: "Home".into() })), Some(Reply::Trashed { result: Ok(_), .. })));
     folder::create(&dir.0, "Home", &Data::new_file()).unwrap_or_else(|e| panic!("{e}"));
     ask(&store, Job::Open { name: "Home".into() });
     store.save(book_path(&dir.0, "Home"), edited.clone());
@@ -286,12 +286,12 @@ fn a_book_whose_latest_changes_arent_saved_doesnt_go_to_the_trash() {
     // The file on disk is behind the book on screen: "put it back and it returns as it was"
     // wouldn't be true, so it stays.
     let replies = ask(&store, Job::Trash { name: "Home".into() });
-    assert!(matches!(replies.first(), Some(Reply::Trashed { result: Err(e), .. }) if e.contains("aren't saved")), "{replies:?}");
+    assert!(matches!(trashed(&replies), Some(Reply::Trashed { result: Err(e), .. }) if e.contains("aren't saved")), "{replies:?}");
     assert!(home.exists() && !dir.0.join("Trash").join("Home.json").exists());
     std::fs::remove_dir(&blocker).ok();
     store.save(home.clone(), edited.clone());
     let replies = ask(&store, Job::Trash { name: "Home".into() });
-    assert!(matches!(replies.first(), Some(Reply::Trashed { result: Ok(_), .. })), "{replies:?}");
+    assert!(matches!(trashed(&replies), Some(Reply::Trashed { result: Ok(_), .. })), "{replies:?}");
     let trashed = std::fs::read(dir.0.join("Trash").join("Home.json")).ok().and_then(|b| folder::parse(&b).ok());
     assert_eq!(trashed, Some(edited), "what went to the Trash is the book as it was on screen");
 }
@@ -317,5 +317,10 @@ fn a_late_save_that_fails_for_a_book_already_left_doesnt_hold_the_next_one() {
     let replies = ask(&store, Job::Open { name: "Theo".into() });
     assert!(matches!(replies.first(), Some(Reply::Opened { result: Ok(_), .. })), "{replies:?}");
     let replies = ask(&store, Job::Trash { name: "Home".into() });
-    assert!(matches!(replies.first(), Some(Reply::Trashed { result: Ok(_), .. })), "{replies:?}");
+    assert!(matches!(trashed(&replies), Some(Reply::Trashed { result: Ok(_), .. })), "{replies:?}");
+}
+
+/// The answer to a delete among `replies` (the folder's new listing comes before it).
+fn trashed(replies: &[Reply]) -> Option<&Reply> {
+    replies.iter().find(|r| matches!(r, Reply::Trashed { .. }))
 }

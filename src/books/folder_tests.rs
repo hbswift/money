@@ -204,3 +204,34 @@ fn an_imported_book_doesnt_carry_the_sources_price_consent() {
     }
     assert_eq!(std::fs::read(&source).unwrap_or_default(), before, "the source keeps what it said");
 }
+
+#[test]
+fn what_is_said_of_a_damaged_book_never_quotes_what_it_holds() {
+    // serde's own message quotes the value it didn't expect; these words reach notices and
+    // the log, which must never carry an amount, a name, a payee or a note.
+    let book = br#"{"version": 1, "accounts": [], "bills": [{"id": 1, "date": "2026-01-02", "category": 1, "amount": "4321.99", "payee": "Dr Smith-Private"}]}"#;
+    let Err(e) = parse(book) else { panic!("an amount that is text isn't a book") };
+    let said = format!("{e}: {}", e.detail());
+    assert!(said.contains("unexpected contents") && said.contains("wrong kind"), "{said}");
+    assert!(!said.contains("4321") && !said.contains("Smith"), "{said}");
+    // A number where a name belongs, and JSON cut short inside a payee.
+    for bytes in [&br#"{"version": 1, "accounts": [{"id": 1, "name": 5550199}]}"#[..], &br#"{"version": 1, "bills": [{"payee": "Dr Smith-Priv"#[..]] {
+        let said = parse(bytes).err().map(|e| e.detail()).unwrap_or_default();
+        assert!(!said.is_empty() && !said.contains("5550199") && !said.contains("Smith"), "{said}");
+    }
+    // Where in the file is still said, for JSON that doesn't parse.
+    assert!(parse(b"{ nope").err().is_some_and(|e| e.detail().contains("line 1")));
+}
+
+#[test]
+fn a_file_that_stopped_being_encrypted_after_its_preview_isnt_imported() {
+    // Its preview said "encrypted, and keeps its password" (a password was typed for it). A
+    // readable file at that path now is another file: it isn't made a book without one.
+    let dir = TempDir::new("import-swapped");
+    let source = dir.0.join("Export.json");
+    write(&source, &demo::data()).unwrap_or_else(|e| panic!("{e}"));
+    let why = import_with(&dir.0, "Export", &source, Some("hunter2")).err().unwrap_or_else(|| panic!("refused"));
+    assert!(why.contains("has changed since it was read"), "{why}");
+    assert!(names(&dir.0).is_empty(), "no book was made");
+    assert!(import_with(&dir.0, "Export", &source, None).is_ok(), "chosen again, as the plain file it is");
+}

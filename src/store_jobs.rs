@@ -41,8 +41,7 @@ impl Worker {
                 let result = if on {
                     self.vault.enable_touch_id(&lock, &name)
                 } else {
-                    self.vault.disable_touch_id(&id);
-                    Ok(())
+                    self.vault.disable_touch_id(&id).map_err(|e| format!("its key couldn't be removed from the Keychain ({e}), so a fingerprint still opens the book"))
                 };
                 // The window it was unlocked for is unchanged.
                 let security = self.vault.security(&id, at, window);
@@ -136,7 +135,10 @@ impl Worker {
                     self.keys.trashed(&path);
                     self.gone.push(path);
                 }
-                vec![Reply::Trashed { name, result }, self.listed()]
+                // The folder as it is now comes first: the app picks the next book to open (or
+                // the first-launch screen) from it, not from a list read before the delete.
+                let listed = self.listed();
+                vec![listed, Reply::Trashed { name, result }]
             }
             Job::Export { book, data, dest } => {
                 let path = folder::book_path(&root, &book);

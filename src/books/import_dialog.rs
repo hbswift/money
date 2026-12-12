@@ -71,7 +71,10 @@ impl App {
 
     /// The store has read the file offered for import.
     pub fn import_inspected(&mut self, source: PathBuf, result: Result<Preview, ReadError>) {
-        if self.books.busy == Some(Busy::Inspecting) {
+        // An answer about a file that isn't the one in the preview (it was cancelled and
+        // another chosen) is late: the one being read is still being read.
+        let ours = self.books.import.as_ref().is_none_or(|f| f.source == source);
+        if ours && self.books.busy == Some(Busy::Inspecting) {
             self.books.busy = None;
         }
         let names = self.taken_names();

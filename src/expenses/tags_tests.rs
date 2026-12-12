@@ -416,3 +416,27 @@ fn a_book_without_tags_shows_no_tags_control_or_column() {
     assert!(node(&tree, "expenses/tags-menu-trigger").is_none());
     assert!(!shows_text(&tree, "Tags"));
 }
+
+#[test]
+fn only_what_was_offered_is_taken_in_place_of_what_was_typed() {
+    use super::tag_input::TagsDraft;
+    let mut d = demo::data();
+    d.bills[0].tags = vec!["tax".into()];
+    d.bills[1].tags = vec!["tax 2026".into()];
+    d.bills[2].tags = vec!["reimbursable".into()];
+    // Typed in full, a tag the bill already has: nothing is offered (not the longer tag that
+    // starts the same), and Tab or a comma only clears the text.
+    let mut t = TagsDraft::of(&["tax".to_owned()]);
+    t.typing = crate::ui::TextDraft::new("Tax");
+    assert!(t.search(&d).is_empty() && !t.list_open(&d));
+    assert!(t.take(&d, None));
+    assert_eq!((t.chips.as_slice(), t.typed()), (&["tax".to_owned()][..], ""));
+    // The start of a tag, with the list up: the highlighted match is taken.
+    let mut t = TagsDraft { typing: crate::ui::TextDraft::new("re"), ..TagsDraft::default() };
+    assert!(t.list_open(&d) && t.take(&d, None));
+    assert_eq!(t.chips, ["reimbursable"]);
+    // The same with the list shut by Esc: nothing is offered, so what was typed is the tag.
+    let mut t = TagsDraft { typing: crate::ui::TextDraft::new("re"), closed: true, ..TagsDraft::default() };
+    assert!(!t.list_open(&d) && t.take(&d, None));
+    assert_eq!(t.chips, ["re"]);
+}

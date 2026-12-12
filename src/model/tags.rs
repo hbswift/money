@@ -181,6 +181,11 @@ impl Data {
             return TagSearch::default();
         }
         let on_bill = |name: &str| already.iter().any(|a| tag_key(a) == tag_key(name));
+        // What is typed is a tag the bill has: nothing is offered (not a longer tag that
+        // starts the same), so Tab or a comma only clears it.
+        if on_bill(&key) {
+            return TagSearch::default();
+        }
         let known = self.tags();
         let exists = known.iter().any(|t| tag_key(&t.name) == key);
         let mut starts: Vec<TagInfo> = Vec::new();

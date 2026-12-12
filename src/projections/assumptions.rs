@@ -136,7 +136,7 @@ fn table(s: &App, k: &Kit, sc: &Scenario, p: Option<&Projection>) -> El {
                     .pt(10.0)
                     .pb(2.0)
                     .items_center()
-                    .label(format!("{}, {} in {}", g.title(), end.format_whole(s.symbol()), years_word(s.projections.horizon)))
+                    .label(format!("{}, {} in {}", g.title(), whole_words(kind == AccountKind::Liability, end, s.symbol()), years_word(s.projections.horizon)))
                     .child(text(g.title().to_owned()).font(k.ty.ui_medium).color(k.c.text_base).grow(1.0).shrink().min_w(0.0).single_line().truncate())
                     .child({
                         let end = MoneyText::new(end, s.symbol()).whole().compact_if_huge().muted();
@@ -149,7 +149,7 @@ fn table(s: &App, k: &Kit, sc: &Scenario, p: Option<&Projection>) -> El {
         Some(c)
     };
     let held: Vec<String> =
-        s.data.held_accounts().map(|(a, m)| format!("{} ({})", a.name, m.format_whole(s.symbol()))).collect();
+        s.data.held_accounts().map(|(a, m)| format!("{} ({})", a.name, whole_words(a.is_liability(), m, s.symbol()))).collect();
     let note = (!held.is_empty()).then(|| {
         let (what, verb) = if held.len() == 1 { ("An archived account", "is") } else { ("Archived accounts", "are") };
         text(format!(
@@ -178,7 +178,7 @@ fn account_row(s: &App, k: &Kit, sc: &Scenario, a: &Account, p: Option<&Projecti
         .grow(1.0)
         .shrink()
         .min_w(0.0)
-        .label(format!("{}, {} now", a.name, now.format_whole(sym)))
+        .label(format!("{}, {} now", a.name, whole_words(a.is_liability(), now, sym)))
         .child(text(a.name.clone()).font(k.ty.ui).color(k.c.text_base).truncate());
     let status = if sc.is_custom(a.id) {
         let id = a.id;
@@ -301,4 +301,10 @@ fn outcome(s: &App, k: &Kit, path: Option<&AccountProjection>) -> El {
         c = c.child(text(words).font(k.ty.caption()).color(color).single_line());
     }
     c
+}
+
+/// A balance in whole units for a label or a sentence: a debt in credit is a credit, never a
+/// minus.
+fn whole_words(liability: bool, amount: Money, sym: &str) -> String {
+    if liability { crate::ui::owed_words_whole(amount, sym) } else { amount.format_whole(sym) }
 }

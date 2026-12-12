@@ -19,6 +19,11 @@ impl App {
             }
             // The book stays open, with why.
             Reply::LockRefused { why, writes, .. } => self.lock_was_refused(why, writes),
+            Reply::KeyKept { name, why } => {
+                self.notice = Some(format!(
+                    "\u{201c}{name}\u{201d} is locked here, but Money couldn't remove its key from the Keychain ({why}). Until the time it was unlocked for is up, it may open without its password the next time Money is opened."
+                ));
+            }
             Reply::WrongPassword { name } => {
                 self.books.busy = None;
                 if let Some(l) = self.books.locked.as_mut().filter(|l| l.name == name) {
@@ -38,8 +43,10 @@ impl App {
                 }
                 // Why it wasn't turned on is said once, above every screen (the offer isn't
                 // made again; Settings has the switch).
-                if let (true, Err(why)) = (on, result) {
-                    self.notice = Some(format!("Touch ID wasn't turned on for \u{201c}{name}\u{201d}: {why}."));
+                match (on, result) {
+                    (true, Err(why)) => self.notice = Some(format!("Touch ID wasn't turned on for \u{201c}{name}\u{201d}: {why}.")),
+                    (false, Err(why)) => self.notice = Some(format!("Touch ID wasn't turned off for \u{201c}{name}\u{201d}: {why}.")),
+                    _ => {}
                 }
             }
             Reply::Secured { name, security } => self.book_secured(&name, security),

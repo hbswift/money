@@ -11,7 +11,8 @@
 //! safe way to ask whether Touch ID can be used without showing its sheet. Four calls and one
 //! pointer read, each with its reason beside it. Nothing here needs an entitlement, a usage
 //! description in `Info.plist`, or a permission in System Settings, and it works in an ad-hoc
-//! signed app. Both calls block (the second until the person answers, two minutes at most):
+//! signed app. Both calls block (the second until the person answers, two minutes at most, or
+//! until the app quits: `stop_waiting`):
 //! they are made on the store's thread, never the UI's. NOT RUN ON A MAC YET.
 
 /// Why a fingerprint can't be asked for, or wasn't given: LocalAuthentication's error code
@@ -32,6 +33,22 @@ impl std::fmt::Display for Refusal {
 /// How long the sheet may stay up before the app stops waiting for it.
 #[cfg(target_os = "macos")]
 const WAIT: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// The app is quitting. The wait for a fingerprint is on the store's thread, with every save
+/// queued behind it: a sheet left unanswered would hold back what was changed meanwhile for
+/// longer than quitting waits.
+static QUITTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// `App::flush` (quitting): a Touch ID sheet still up is taken down and its wait ends as "not
+/// given", so the store's thread goes on to write what is waiting. Nothing is asked after it.
+pub fn stop_waiting() {
+    QUITTING.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[cfg(target_os = "macos")]
+fn quitting() -> bool {
+    QUITTING.load(std::sync::atomic::Ordering::Relaxed)
+}
 
 /// Whether a fingerprint can be asked for on this Mac now (a sensor, and a fingerprint
 /// enrolled). Shows nothing.
@@ -61,7 +78,10 @@ mod system {
     use objc2_foundation::{NSError, NSString};
     use objc2_local_authentication::{LAContext, LAPolicy};
 
-    use super::{Refusal, WAIT};
+    use super::{Refusal, WAIT, quitting};
+
+    /// How often the wait looks up to see whether the app is quitting.
+    const STEP: std::time::Duration = std::time::Duration::from_millis(100);
 
     const POLICY: LAPolicy = LAPolicy::DeviceOwnerAuthenticationWithBiometrics;
 
@@ -81,6 +101,9 @@ mod system {
     }
 
     pub fn confirm(reason: &str) -> Result<(), Refusal> {
+        if quitting() {
+            return Err(Refusal { code: 0, message: "Money is quitting".into() });
+        }
         autoreleasepool(|_| {
             // A context of its own for every question: a used one can answer without asking.
             // SAFETY: as in `available`.
@@ -105,13 +128,19 @@ mod system {
             // sender, which is `Send`. The reason is a valid, non-empty string (checked by
             // the caller: an empty one raises). `context` outlives the wait below.
             unsafe { context.evaluatePolicy_localizedReason_reply(POLICY, &NSString::from_str(reason), &reply) };
-            match answered.recv_timeout(WAIT) {
-                Ok(said) => said,
-                Err(_) => {
-                    // SAFETY: `invalidate` takes nothing; it takes the sheet down, and a
-                    // reply that still comes finds no listener.
-                    unsafe { context.invalidate() };
-                    Err(Refusal { code: 0, message: "the Touch ID sheet wasn't answered in two minutes".into() })
+            // Waited for in short steps, so that quitting ends the wait at once.
+            let asked = std::time::Instant::now();
+            loop {
+                match answered.recv_timeout(STEP) {
+                    Ok(said) => break said,
+                    Err(mpsc::RecvTimeoutError::Timeout) if !quitting() && asked.elapsed() < WAIT => {}
+                    Err(_) => {
+                        // SAFETY: `invalidate` takes nothing; it takes the sheet down, and a
+                        // reply that still comes finds no listener.
+                        unsafe { context.invalidate() };
+                        let message = if quitting() { "Money was quit while the Touch ID sheet was up" } else { "the Touch ID sheet wasn't answered in two minutes" };
+                        break Err(Refusal { code: 0, message: message.into() });
+                    }
                 }
             }
         })

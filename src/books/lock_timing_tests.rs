@@ -193,3 +193,19 @@ fn a_rename_dialog_left_open_goes_when_the_book_locks() {
     assert!(app.is_locked());
     assert!(app.books.rename.is_none());
 }
+
+#[test]
+fn an_import_preview_left_open_goes_when_the_book_locks() {
+    // It may show what an encrypted file holds, and it carries the password typed for it.
+    let mut app = App::scene(crate::model::demo::data(), crate::app::Route::Settings);
+    let name = app.book_name().to_owned();
+    let mut preview = crate::books::forms::ImportBook::new("/tmp/Export.json".into(), "Export".into());
+    preview.file_password = crate::ui::PasswordDraft::holding("hunter2");
+    app.books.import = Some(preview);
+    app.handle_reply(Reply::Locked { name, color: BookColor::default(), icon: Default::default(), touch_id: false });
+    assert!(app.is_locked());
+    assert!(app.books.import.is_none());
+    // The file's late answer finds no preview and opens none.
+    app.import_inspected("/tmp/Export.json".into(), Err(crate::books::folder::ReadError::NotMoney));
+    assert!(app.books.import.is_none());
+}

@@ -326,6 +326,9 @@ impl App {
     /// `App::on_quit`: writes everything now, waiting a few seconds at most, and remembers the
     /// view (`view_prefs`) in the real app.
     pub fn flush(&mut self) {
+        // A Touch ID sheet still up would keep the store's thread, and every save behind it,
+        // waiting longer than quitting does: it is taken down.
+        crate::books::touch_id::stop_waiting();
         // A save that failed earlier gets one more try now, in case its cause has gone.
         self.resave_after_failure();
         self.poll();
@@ -353,8 +356,7 @@ impl App {
         if !self.remember_view {
             return;
         }
-        let prefs = crate::view_prefs::ViewPrefs::capture(self);
-        std::thread::Builder::new().name("money-prefs".into()).spawn(move || prefs.save()).ok();
+        crate::view_prefs::ViewPrefs::capture(self).save_soon();
     }
 
     /// The calendar date is now `now`: `today` follows it, so what is recorded from here on

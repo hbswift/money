@@ -77,6 +77,7 @@ impl Reply {
             Reply::TouchIdFailed { name, why } => format!("Touch ID didn't open \u{201c}{name}\u{201d}: {why}"),
             Reply::TouchIdSet { name, on, result } => format!("Touch ID {} for \u{201c}{name}\u{201d}: {}", if *on { "on" } else { "off" }, outcome(result)),
             Reply::LockRefused { name, why, .. } => format!("\u{201c}{name}\u{201d} wasn't locked: {why}"),
+            Reply::KeyKept { name, why } => format!("the unlock-window key of \u{201c}{name}\u{201d} is still in the Keychain: {why}"),
             Reply::WrongPassword { name } => format!("wrong password for \u{201c}{name}\u{201d}"),
             Reply::PasswordSet { name, result } => match result {
                 Ok(true) => format!("\u{201c}{name}\u{201d} is encrypted with the new password"),

@@ -10,6 +10,8 @@
 //! write them. Anything missing or out of range is ignored, so an old or hand-edited file can't
 //! break a launch.
 
+use std::sync::{Mutex, PoisonError};
+
 use rune::WindowPlacement;
 use rune::prefs::Prefs;
 use serde::{Deserialize, Serialize};
@@ -92,15 +94,68 @@ fn route_named(name: &str) -> Option<Route> {
     crate::shell::routes().into_iter().find(|r| route_name(*r) == name)
 }
 
+/// Keeps writes of the view choices in the order they were asked for. A setting changed in
+/// Settings is written at once on a thread of its own ([`ViewPrefs::save_soon`]); two changed
+/// quickly are two threads, and nothing else says which writes last. Each write takes a
+/// number when it is asked for, and one that finds a later number taken has been overtaken
+/// and writes nothing, so an older picture of the settings never lands on a newer one. The
+/// lock is held for the length of a write.
+pub(crate) struct Turns(Mutex<u64>);
+
+impl Turns {
+    pub(crate) const fn new() -> Turns {
+        Turns(Mutex::new(0))
+    }
+
+    /// A write is asked for: its number.
+    pub(crate) fn take(&self) -> u64 {
+        let mut n = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        *n += 1;
+        *n
+    }
+
+    /// Runs `write` unless a later write has been asked for since `mine` was taken. Returns
+    /// whether it ran.
+    pub(crate) fn write_if_latest(&self, mine: u64, write: impl FnOnce()) -> bool {
+        let n = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let latest = *n == mine;
+        if latest {
+            write();
+        }
+        latest
+    }
+}
+
+static TURNS: Turns = Turns::new();
+
 impl ViewPrefs {
     /// Reads them from Rune's preferences store (once, in `main`).
     pub fn load() -> ViewPrefs {
         Prefs::open(PREFS_ID).get(KEY).unwrap_or_default()
     }
 
-    /// Writes them (once, in `on_quit`). A failure only costs the remembered view.
+    /// Writes them and waits (in `on_quit`, and in `main` after a migration). A failure only
+    /// costs the remembered view. A write still waiting on a thread of its own is older than
+    /// this one and is passed over.
     pub fn save(&self) {
-        Prefs::open(PREFS_ID).set(KEY, self).ok();
+        let mine = TURNS.take();
+        TURNS.write_if_latest(mine, || {
+            Prefs::open(PREFS_ID).set(KEY, self).ok();
+        });
+    }
+
+    /// Writes them now, off the UI thread (a setting was changed). Writes land in the order
+    /// they were asked for, the last one winning ([`Turns`]).
+    pub fn save_soon(self) {
+        let mine = TURNS.take();
+        std::thread::Builder::new()
+            .name("money-prefs".into())
+            .spawn(move || {
+                TURNS.write_if_latest(mine, || {
+                    Prefs::open(PREFS_ID).set(KEY, &self).ok();
+                });
+            })
+            .ok();
     }
 
     /// What `app` shows now, and the window's last placement.

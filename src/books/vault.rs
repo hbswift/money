@@ -207,6 +207,8 @@ pub struct Vault {
     /// Where every Keychain and Touch ID call, and what it answered, is written down (never
     /// what an item holds, or the salt that names it).
     log: Log,
+    /// Tests: the Keychain refuses to delete (a failure the in-memory one can't have).
+    refuse_deletes: Arc<std::sync::atomic::AtomicBool>,
 }
 
 /// A Keychain item's kind, in the log's words.
@@ -222,7 +224,7 @@ impl Vault {
         if device.is_none() {
             log.line("keychain", "this Mac's hardware UUID couldn't be read (ioreg), so no key will be kept in the Keychain: books ask for their password every time, and Touch ID can't be turned on");
         }
-        Vault { creds: Credentials::system(), device, presence: Presence::System, policy: Arc::new(Mutex::new(policy)), clock: Arc::default(), real_clock: true, log }
+        Vault { creds: Credentials::system(), device, presence: Presence::System, policy: Arc::new(Mutex::new(policy)), clock: Arc::default(), real_clock: true, log, refuse_deletes: Arc::default() }
     }
 
     /// A vault of its own in memory, with no fingerprint sensor: what every `Store` gets unless
@@ -242,6 +244,7 @@ impl Vault {
             clock: Arc::new(AtomicU64::new(1_800_000_000)),
             real_clock: false,
             log: Log::memory(),
+            refuse_deletes: Arc::default(),
         }
     }
 
@@ -320,10 +323,16 @@ impl Vault {
             self.log.line("keychain", format!("reading {}: it isn't one Money wrote", kind(service)));
             return None;
         };
+        // This Mac couldn't be told just now (`ioreg` gave no id): the item unlocks nothing
+        // this time, and it is kept, since it may well be this Mac's.
+        let Some(device) = self.device.as_deref() else {
+            self.log.line("keychain", format!("reading {}: this Mac's id isn't known, so it isn't used", kind(service)));
+            return None;
+        };
         // Made on another Mac (a migrated Keychain): it unlocks nothing here.
-        if self.device.as_deref() != Some(item.device.as_str()) {
+        if device != item.device.as_str() {
             self.log.line("keychain", format!("{} was made on another Mac: deleted", kind(service)));
-            self.delete(service, id);
+            self.delete(service, id).ok();
             return None;
         }
         Some(item)
@@ -341,12 +350,29 @@ impl Vault {
         said
     }
 
-    fn delete(&self, service: &str, id: &str) {
-        match self.creds.delete_account(service, id) {
+    /// Deletes an item. `Err`: the Keychain kept it (logged); an item that wasn't there is
+    /// no failure.
+    fn delete(&self, service: &str, id: &str) -> Result<(), String> {
+        let said = if self.refuse_deletes.load(Ordering::Relaxed) {
+            Err("refused (scripted)".to_owned())
+        } else {
+            self.creds.delete_account(service, id).map_err(|e| e.to_string())
+        };
+        match said {
             Ok(true) => self.log.line("keychain", format!("deleted {}", kind(service))),
             Ok(false) => {}
-            Err(e) => self.log.line("keychain", format!("deleting {}: {e}", kind(service))),
+            Err(e) => {
+                self.log.line("keychain", format!("deleting {}: {e}", kind(service)));
+                return Err(e);
+            }
         }
+        Ok(())
+    }
+
+    /// Tests: from now on the Keychain refuses to delete.
+    #[cfg(test)]
+    pub fn refuse_deletes(&self) {
+        self.refuse_deletes.store(true, Ordering::Relaxed);
     }
 
     fn lock_of(item: &Item, e: &Envelope) -> Option<Lock> {
@@ -360,7 +386,7 @@ impl Vault {
         let (now, window) = (self.now(), self.policy().seconds());
         let id = lock.salt_id();
         if window == 0 {
-            self.delete(WINDOW, &id);
+            self.delete(WINDOW, &id).ok();
         } else {
             self.write(WINDOW, lock, now, now + window).ok();
         }
@@ -381,7 +407,7 @@ impl Vault {
         let now = self.now();
         if now >= item.at + window || now < item.at {
             self.log.line("keychain", "the unlock window has run out: the book asks again");
-            self.delete(WINDOW, &id);
+            self.delete(WINDOW, &id).ok();
             return None;
         }
         let lock = Self::lock_of(&item, e)?;
@@ -421,8 +447,10 @@ impl Vault {
         self.write(TOUCH_ID, lock, self.now(), 0).ok();
     }
 
-    pub fn disable_touch_id(&self, id: &str) {
-        self.delete(TOUCH_ID, id);
+    /// Turns Touch ID off for the book: its key leaves the Keychain. `Err`: the Keychain
+    /// kept it, so a fingerprint still opens the book.
+    pub fn disable_touch_id(&self, id: &str) -> Result<(), String> {
+        self.delete(TOUCH_ID, id)
     }
 
     /// Asks for a fingerprint and, only if it is given, reads the key kept for Touch ID.
@@ -440,14 +468,16 @@ impl Vault {
     }
 
     /// Forgets the window's key ("Lock now", an expired window): the book asks again.
-    pub fn forget_window(&self, id: &str) {
-        self.delete(WINDOW, id);
+    /// `Err`: the Keychain kept it, so until its time is up the book may still open without
+    /// its password at the next launch.
+    pub fn forget_window(&self, id: &str) -> Result<(), String> {
+        self.delete(WINDOW, id)
     }
 
     /// Forgets both items (the password was removed, the book deleted).
     pub fn forget(&self, id: &str) {
-        self.forget_window(id);
-        self.disable_touch_id(id);
+        self.forget_window(id).ok();
+        self.disable_touch_id(id).ok();
     }
 }
 

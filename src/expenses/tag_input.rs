@@ -112,7 +112,9 @@ impl TagsDraft {
             return false;
         }
         let search = self.search(d);
-        let picked = search.row(row.unwrap_or_else(|| self.chosen(&search))).map(str::to_owned);
+        // With the list shut by Esc nothing is offered, so nothing but what was typed is taken.
+        let offered = row.or_else(|| (!self.closed).then(|| self.chosen(&search)));
+        let picked = offered.and_then(|r| search.row(r)).map(str::to_owned);
         let tag = picked.unwrap_or_else(|| self.typed().to_owned());
         if self.add(d, &tag) {
             self.set_text("");

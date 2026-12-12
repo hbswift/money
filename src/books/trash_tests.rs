@@ -134,3 +134,24 @@ fn the_first_book_can_have_a_password_from_the_start() {
     rt.state.flush();
     assert!(!String::from_utf8_lossy(&std::fs::read(&path).unwrap_or_default()).contains("Secret account"));
 }
+
+#[test]
+fn the_folder_is_listed_again_before_the_next_book_is_chosen() {
+    // A book put in the folder in Finder since the last listing is the one that opens when
+    // the open book is deleted; the app isn't left on the first-launch screen beside it.
+    let dir = TempDir::new("flow-trash-finder");
+    folder::create(&dir.0, "Home", &demo::data()).unwrap_or_else(|e| panic!("{e}"));
+    let startup = crate::books::migrate::startup(&dir.0, Some("Home"));
+    let app = App::start(startup, Some(dir.0.clone()), Trash::Folder(dir.0.join("Trash")), demo::today());
+    let mut rt = runtime(app);
+    rt.frame(0.0);
+    frames(&mut rt, 1);
+    assert_eq!(rt.state.books.names(), ["Home"]);
+    folder::create(&dir.0, "Nora", &Data::new_file()).unwrap_or_else(|e| panic!("{e}"));
+    rt.update(|s, _| s.open_delete_book("Home"));
+    frames(&mut rt, 2);
+    rt.click("books/delete/confirm");
+    settle(&mut rt);
+    assert_eq!(rt.state.book.as_deref(), Some("Nora"), "{:?}", rt.state.notice);
+    assert_eq!(rt.state.books.names(), ["Nora"]);
+}

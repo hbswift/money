@@ -42,6 +42,11 @@ pub fn owed_words(amount: Money, symbol: &str) -> String {
     if amount.is_negative() { format!("{} credit", amount.abs().format(symbol)) } else { amount.format(symbol) }
 }
 
+/// [`owed_words`] in whole units (`$120 credit`).
+pub fn owed_words_whole(amount: Money, symbol: &str) -> String {
+    if amount.is_negative() { format!("{} credit", amount.abs().format_whole(symbol)) } else { amount.format_whole(symbol) }
+}
+
 impl MoneyText {
     pub fn new(amount: Money, symbol: &str) -> MoneyText {
         MoneyText { amount, symbol: symbol.to_owned(), style: None, tone: Tone::Plain, compact: false, whole: false, align: Align::End, owed: false }
