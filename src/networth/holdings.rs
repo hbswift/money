@@ -256,18 +256,29 @@ fn holding_row(s: &App, k: &Kit, fit: Fit, h: &Holding, al: &Allocation, swatch:
     r.child(text(percent(al.share(h.value))).font(tabular(k.ty.ui)).color(k.c.text_muted).align(Align::End).w(SHARE_W)).child(value)
 }
 
+/// What the over-allocated note says. `recorded`: the date of the account's latest balance;
+/// with none recorded yet there is no balance to be "more than".
+pub fn over_words(al: &Allocation, sym: &str, recorded: Option<String>) -> String {
+    match recorded {
+        Some(on) => format!(
+            "The holdings come to {}, {} more than the balance of {} recorded on {on}. If the holdings are right, the balance is out of date. Net worth keeps using the balance until you change it.",
+            al.allocated.format(sym),
+            al.over.format(sym),
+            al.balance.format(sym)
+        ),
+        None => format!(
+            "The holdings come to {}, but this account has no balance recorded yet, so Net worth doesn't count it. The button records that total as today's balance.",
+            al.allocated.format(sym)
+        ),
+    }
+}
+
 /// Amber: the holdings come to more than the balance, why that usually is, and the one-button
 /// fix.
 fn over_note(s: &App, k: &Kit, a: &Account, al: &Allocation) -> El {
     let sym = s.symbol();
     let id = a.id;
-    let on = s.data.balance_history(id).last().map(|(d, _)| d.short()).unwrap_or_default();
-    let words = format!(
-        "The holdings come to {}, {} more than the balance of {} recorded on {on}. If the holdings are right, the balance is out of date. Net worth keeps using the balance until you change it.",
-        al.allocated.format(sym),
-        al.over.format(sym),
-        al.balance.format(sym)
-    );
+    let words = over_words(al, sym, s.data.balance_history(id).last().map(|(d, _)| d.short()));
     let fix = rune_kit::Button::new(format!("Record {} as today's balance", al.allocated.format(sym)))
         .variant(rune_kit::ButtonVariant::Neutral)
         .control_size(rune_kit::ControlSize::Small)

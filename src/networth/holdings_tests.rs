@@ -345,3 +345,27 @@ fn old_books_read_without_the_new_kinds_and_new_ones_round_trip() {
     assert!(crate::model::coins::COINS.iter().all(|(s, n, id)| !s.is_empty() && !n.is_empty() && id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')));
     assert_eq!(crate::model::coins::picker_label("bitcoin"), "Bitcoin · BTC · bitcoin");
 }
+
+#[test]
+fn holdings_in_an_account_with_no_balance_yet_say_so() {
+    use crate::model::holdings::{HoldingInput, Quantity};
+    let mut data = crate::model::Data::new_file();
+    let a = data.add_account("New brokerage", crate::model::AccountCategory::Investment);
+    data.add_holding(a, HoldingInput { name: String::new(), ticker: "VTI".into(), quantity: Quantity::parse("10").unwrap_or_default(), value: Money::from_cents(290_000), ..Default::default() });
+    let mut app = App::scene(data, Route::NetWorth);
+    app.networth.account = Some(a);
+    let mut rt = runtime(app);
+    rt.frame(0.0);
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "The holdings come to $2,900.00, but this account has no balance recorded yet"));
+    assert!(!shows_text(&tree, "recorded on ."), "not a sentence with a missing date");
+    assert!(!shows_text(&tree, "more than the balance of $0.00"));
+    // With a balance recorded the note is the usual one, with its date.
+    rt.update(move |s, _| {
+        s.edit(|d| {
+            d.record_balance(crate::model::demo::today(), a, Money::from_cents(100_000));
+        });
+    });
+    frames(&mut rt, 2);
+    assert!(shows_text(&rt.accessibility_json(), "$1,900.00 more than the balance of $1,000.00 recorded on Nov 20, 2026."));
+}
