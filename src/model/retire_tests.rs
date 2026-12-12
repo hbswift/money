@@ -174,3 +174,45 @@ fn the_untouched_page_isnt_written_and_an_old_file_reads() {
     let old: Account = serde_json::from_str(r#"{"id":7,"name":"Roth IRA","category":"retirement"}"#).unwrap_or_else(|x| panic!("{x}"));
     assert_eq!((old.tax, old.tax_treatment()), (None, TaxTreatment::Free));
 }
+
+#[test]
+fn a_plan_that_tests_no_retired_year_doesnt_last() {
+    let base = Retirement { people: one(50, 90), monthly_spend: usd(1_000), inflation_bp: 0, end_age: 90, growth_after_bp: 0, ..Retirement::default() };
+    // Retiring at the end age: there is no retired year, so nothing was asked of the money.
+    let p = plan(&base, &[], 2026, 0);
+    assert!(!p.tested() && p.runs_out_at.is_none());
+    assert!(!p.lasts(), "nothing tested isn't \"it works\"");
+    assert!(!answer(&base, &[], 2026).asked.lasts());
+    // A couple with nothing saved. Moving both later pushes the partner's retirement past the
+    // end of the test, which used to count as a plan that works.
+    let couple = Retirement {
+        people: vec![Retiree { name: "A".into(), born: 1976, retire_age: 50 }, Retiree { name: "B".into(), born: 1996, retire_age: 85 }],
+        ..base.clone()
+    };
+    let shifted = plan(&couple, &[], 2026, 5);
+    assert!(!shifted.tested() && !shifted.lasts());
+    assert_eq!(answer(&couple, &[], 2026).earliest, None, "no age works with nothing saved");
+    // With money it is a real answer again.
+    assert!(plan(&couple, &[pot(1_000_000.0, TaxTreatment::Free)], 2026, 0).lasts());
+}
+
+#[test]
+fn an_archived_account_that_still_has_a_balance_is_listed_so_the_total_is_what_the_plan_starts_from() {
+    let mut d = Data::new_file();
+    let (savings, old) = (d.add_account("Savings", C::Cash), d.add_account("Old 401(k)", C::Retirement));
+    let bal = |account, units| Balance { account, amount: usd(units), by: Default::default() };
+    d.upsert_snapshot(demo::today(), "", vec![bal(savings, 10_000), bal(old, 500_000)]);
+    d.set_archived(old, true);
+    let listed: Vec<AccountId> = d.retirement_accounts().iter().map(|a| a.id).collect();
+    assert_eq!(listed, [savings, old], "the archived one is there to untick");
+    let counted = |d: &Data| -> Money {
+        d.retirement_accounts().iter().filter(|a| d.counts_toward_retirement(a)).filter_map(|a| d.latest_balance(a.id)).fold(Money::ZERO, |x, y| x + y)
+    };
+    let starts = |d: &Data| Money::from_units_f64(d.retirement_pots().iter().map(|p| p.start.balance).sum());
+    assert_eq!((counted(&d), starts(&d)), (usd(510_000), usd(510_000)));
+    d.retire.counted.push((old, false));
+    assert_eq!((counted(&d), starts(&d)), (usd(10_000), usd(10_000)));
+    // An archived account recorded at zero isn't held, and isn't listed.
+    d.upsert_snapshot(demo::today(), "", vec![bal(savings, 10_000), bal(old, 0)]);
+    assert_eq!(d.retirement_accounts().len(), 1);
+}

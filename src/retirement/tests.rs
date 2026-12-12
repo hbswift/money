@@ -236,3 +236,37 @@ fn a_book_without_assets_says_where_to_start() {
     assert_eq!(rt.state.route, Route::NetWorth);
     assert!(rt.state.networth.add.is_some());
 }
+
+#[test]
+fn an_archived_account_with_a_balance_is_in_the_tick_list_and_nothing_tested_isnt_a_yes() {
+    let mut data = demo_more::retiring();
+    let old = data.add_account("Old 401(k)", crate::model::AccountCategory::Retirement);
+    let on = data.latest_snapshot().map(|s| s.date).unwrap_or_else(demo::today);
+    data.record_balance(on, old, Money::from_cents(50_000_000));
+    data.set_archived(old, true);
+    let starts = Money::from_units_f64(data.retirement_pots().iter().map(|p| p.start.balance).sum());
+    let mut rt = tall(data);
+    // The plan starts from it, so it is listed (marked archived) and the total says so.
+    let tree = rt.accessibility_json();
+    assert!(node(&tree, &format!("retirement/account-{old}")).is_some());
+    assert!(shows_text(&tree, "archived, still has a balance"));
+    assert_eq!(name_of(&rt, "retirement/counted-total"), format!("Counted toward retirement: {}", starts.format("$")));
+    // And it can be unticked: the total and the plan drop by its half a million.
+    rt.update(move |s, _| s.set_counts_toward_retirement(old, false));
+    frames(&mut rt, 2);
+    let after = Money::from_units_f64(rt.state.data.retirement_pots().iter().map(|p| p.start.balance).sum());
+    assert_eq!(after, starts - Money::from_cents(50_000_000));
+    assert_eq!(name_of(&rt, "retirement/counted-total"), format!("Counted toward retirement: {}", after.format("$")));
+    assert!(shows_text(&rt.accessibility_json(), "Debts never count; the house and the car count only if you tick them."));
+    // Retiring at the age the money has to last to: nothing is tested, and it doesn't say yes.
+    rt.update(|s, _| {
+        s.edit(|d| {
+            if let Some(p) = d.retire.people.first_mut() {
+                p.retire_age = d.retire.end_age;
+            }
+        });
+    });
+    frames(&mut rt, 2);
+    let verdict = name_of(&rt, "retirement/verdict");
+    assert!(verdict.starts_with("Nothing to test") && !verdict.contains("works"), "{verdict}");
+}

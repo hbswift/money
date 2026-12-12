@@ -53,6 +53,21 @@ pub const SCENES: &[Scene] = &[
         s.data.retire.monthly_spend = Money::from_cents(900_000);
         s.data.retire.people[0].retire_age = 52;
     }),
+    ("retirement-archived", |s| {
+        // An archived account that still has a balance: the plan starts from it, so it is in
+        // the tick-list (marked archived) to be unticked.
+        scene(s);
+        let old = s.data.add_account("Old 401(k)", crate::model::AccountCategory::Retirement);
+        if let Some(on) = s.data.latest_snapshot().map(|x| x.date) {
+            s.data.record_balance(on, old, Money::from_cents(8_450_000));
+        }
+        s.data.set_archived(old, true);
+    }),
+    ("retirement-untested", |s| {
+        // Retiring at the age the money has to last to: no retired year, nothing to test.
+        scene(s);
+        s.data.retire.people[0].retire_age = s.data.retire.end_age;
+    }),
     ("retirement-couple", |s| {
         scene(s);
         s.data.retire.people.push(crate::model::retire::Retiree { name: String::new(), born: 1988, retire_age: 58 });
@@ -137,6 +152,8 @@ fn result(s: &App, k: &Kit, answer: Option<&Answer>) -> El {
     let asked_age = r.people.first().map(|p| p.retire_age).unwrap_or(0);
     let asked = &a.asked;
     let (verdict, ink) = match asked.runs_out_at {
+        // Retiring at or past the age the money has to last to: no retired year to test.
+        _ if !asked.tested() => (format!("Nothing to test: retiring {} leaves no retired year before {}", ages_words(s, 0), r.end_age), k.c.warning.fg),
         None => (format!("Yes: retiring {} works", ages_words(s, 0)), gain(k)),
         Some(age) => (format!("Not {}: the money runs out when you are {age}", ages_words(s, 0)), k.c.warning.fg),
     };
@@ -158,6 +175,7 @@ fn result(s: &App, k: &Kit, answer: Option<&Answer>) -> El {
         fp.needs.format_whole(sym),
         fp.has.format_whole(sym),
         match (fp.enough(), asked.lasts()) {
+            _ if !asked.tested() => "Year by year there was nothing to compare it with.",
             (true, true) => "It agrees: enough.",
             (false, false) => "It agrees: not enough.",
             (true, false) => "It says enough, but year by year the money runs out.",

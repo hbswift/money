@@ -215,8 +215,16 @@ pub struct Plan {
 }
 
 impl Plan {
+    /// Whether any retired year was tested. A retirement at or past the end age (or pushed
+    /// there for one of two people) has none: nothing was asked of the money.
+    pub fn tested(&self) -> bool {
+        self.rows.iter().any(|r| r.retired)
+    }
+
+    /// The money paid for every retired year, and there was at least one: a plan that tests
+    /// no retired year doesn't "last".
     pub fn lasts(&self) -> bool {
-        self.runs_out_at.is_none()
+        self.tested() && self.runs_out_at.is_none()
     }
 
     /// What is left at the end, in today's money.
@@ -376,6 +384,13 @@ impl Data {
             .and_then(|id| self.scenario(id))
             .or_else(|| self.scenarios.iter().find(|s| s.preset == Some(ScenarioPreset::Expected)))
             .or(self.scenarios.first())
+    }
+
+    /// The assets the tick-list shows: every active one, then archived ones that still have
+    /// a balance in the latest snapshot (Projections holds those flat, and the plan starts
+    /// from them too, so they must be there to untick).
+    pub fn retirement_accounts(&self) -> Vec<&Account> {
+        self.active_accounts().chain(self.held_accounts().map(|(a, _)| a)).filter(|a| !a.is_liability()).collect()
     }
 
     /// The counted accounts as the test starts from them: the latest balances, the scenario's
