@@ -12,7 +12,7 @@ fn input(ticker: &str, shares: &str, value: i64) -> HoldingInput {
 fn fixture() -> (Data, AccountId) {
     let mut d = Data::new_file();
     let a = d.add_account("Brokerage", C::Investment);
-    d.upsert_snapshot(demo::today().add_months(-1), "", vec![Balance { account: a, amount: cents(3_120_418) }]);
+    d.upsert_snapshot(demo::today().add_months(-1), "", vec![Balance { account: a, amount: cents(3_120_418), by: Default::default() }]);
     (d, a)
 }
 

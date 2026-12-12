@@ -17,6 +17,7 @@ mod money;
 pub mod overview;
 pub mod pay;
 pub mod places;
+pub mod prices;
 pub mod projection;
 pub mod retire;
 pub mod tags;
@@ -81,11 +82,19 @@ pub struct Settings {
     /// without it (or with a colour a later version added) is blue.
     #[serde(deserialize_with = "book::lenient_color")]
     pub color: BookColor,
+    /// The currency as a code (`USD`), which fetched prices are compared with. Empty: guessed
+    /// from the symbol where that is obvious.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub currency_code: String,
+    /// The owner agreed, for this book, to ask the price services when "Refresh prices" is
+    /// pressed (the app's only network access).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub price_consent: bool,
 }
 
 impl Default for Settings {
     fn default() -> Settings {
-        Settings { currency_symbol: "$".into(), color: BookColor::default() }
+        Settings { currency_symbol: "$".into(), color: BookColor::default(), currency_code: String::new(), price_consent: false }
     }
 }
 

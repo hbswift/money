@@ -12,7 +12,7 @@ fn units(n: i64) -> Money {
 }
 
 fn bal(account: AccountId, n: i64) -> Balance {
-    Balance { account, amount: units(n) }
+    Balance { account, amount: units(n), by: Default::default() }
 }
 
 struct Fixture {

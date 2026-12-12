@@ -229,7 +229,7 @@ fn thin_data() -> Data {
     let mut balances = Vec::new();
     for (name, category, units) in accounts {
         let account = d.add_account(name, category);
-        balances.push(Balance { account, amount: crate::model::Money::from_units_f64(units) });
+        balances.push(Balance { account, amount: crate::model::Money::from_units_f64(units), by: Default::default() });
     }
     d.upsert_snapshot(on, "", balances);
     d

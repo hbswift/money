@@ -73,6 +73,10 @@ pub struct App {
     pub retirement: crate::retirement::Ui,
     pub settings: crate::settings::Ui,
     pub gallery: crate::ui::gallery::Ui,
+    /// "Refresh prices": its state, and where prices come from (`None` in scenes and tests
+    /// unless a test supplies canned ones; only `main` supplies the network).
+    pub prices: crate::prices::Ui,
+    pub price_source: Option<std::sync::Arc<dyn crate::prices::Source>>,
 
     pub(crate) store: Option<Store>,
     waker: Option<rune::Waker>,
@@ -105,6 +109,8 @@ impl App {
             retirement: Default::default(),
             settings,
             gallery: Default::default(),
+            prices: Default::default(),
+            price_source: None,
             store,
             waker: None,
             dirty: false,
@@ -246,6 +252,7 @@ impl App {
         let mut changed = crate::books::chooser::poll(self);
         // The set time is up: the open book asks for its password (or a fingerprint) again.
         changed |= self.lock_if_time_is_up();
+        changed |= self.poll_prices();
         let replies = self.store.as_ref().map(Store::take_replies).unwrap_or_default();
         for reply in replies {
             changed = true;

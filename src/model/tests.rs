@@ -31,7 +31,7 @@ fn snapshot_totals_and_latest() {
     assert_eq!(data.account(cash).map(|a| a.name.as_str()), Some("Checking"), "names are trimmed");
     assert_eq!(data.current_totals(), Totals::default());
 
-    let bal = |a, n| Balance { account: a, amount: units(n) };
+    let bal = |a, n| Balance { account: a, amount: units(n), by: Default::default() };
     data.upsert_snapshot(d(2026, 2, 1), "", vec![bal(cash, 1_000), bal(home, 300_000), bal(mortgage, 250_000)]);
     data.upsert_snapshot(d(2026, 1, 1), "first", vec![bal(cash, 500), bal(home, 300_000), bal(mortgage, 251_000)]);
     assert_eq!(data.snapshots.iter().map(|s| s.date).collect::<Vec<_>>(), [d(2026, 1, 1), d(2026, 2, 1)]);
@@ -49,7 +49,7 @@ fn snapshot_totals_and_latest() {
     let t = data.current_totals();
     assert_eq!(t.net_worth, units(-258_000), "net worth can be negative");
     // A balance for an account the document doesn't know is ignored.
-    let stray = Balance { account: AccountId(9_999), amount: units(5) };
+    let stray = Balance { account: AccountId(9_999), amount: units(5), by: Default::default() };
     let s = Snapshot { id: SnapshotId(1), date: d(2026, 3, 1), note: String::new(), balances: vec![stray] };
     assert_eq!(s.totals(&data.accounts), Totals::default());
 }
@@ -59,7 +59,7 @@ fn deleting_an_account_with_history_archives_it() {
     let mut data = Data::new_file();
     let kept = data.add_account("Old", AccountCategory::Cash);
     let gone = data.add_account("Never used", AccountCategory::Loan);
-    data.upsert_snapshot(d(2026, 1, 1), "", vec![Balance { account: kept, amount: units(10) }]);
+    data.upsert_snapshot(d(2026, 1, 1), "", vec![Balance { account: kept, amount: units(10), by: Default::default() }]);
     assert!(data.delete_account(kept));
     assert!(data.account(kept).is_some_and(|a| a.archived));
     assert_eq!(data.active_accounts().count(), 1);
@@ -81,7 +81,7 @@ fn ids_are_unique_and_normalize_repairs_hand_edits() {
         id: SnapshotId(id),
         date: d(2026, 1, day),
         note: String::new(),
-        balances: vec![Balance { account: a, amount: units(n) }],
+        balances: vec![Balance { account: a, amount: units(n), by: Default::default() }],
     };
     data.snapshots = vec![snap(500, 9, 1), snap(501, 2, 2), snap(502, 9, 3)];
     data.next_id = 3;
@@ -130,7 +130,7 @@ fn recording_one_balance_carries_the_others_forward() {
     let mut data = Data::new_file();
     let a = data.add_account("A", AccountCategory::Cash);
     let b = data.add_account("B", AccountCategory::Loan);
-    data.upsert_snapshot(d(2026, 1, 1), "", vec![Balance { account: a, amount: units(100) }, Balance { account: b, amount: units(40) }]);
+    data.upsert_snapshot(d(2026, 1, 1), "", vec![Balance { account: a, amount: units(100), by: Default::default() }, Balance { account: b, amount: units(40), by: Default::default() }]);
     let c = data.add_account("C", AccountCategory::Investment);
 
     data.record_balance(d(2026, 2, 1), c, units(7));

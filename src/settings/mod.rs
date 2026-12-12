@@ -204,6 +204,7 @@ fn this_book(s: &App, k: &Kit) -> El {
         .child(line(k, "settings/colour", "Colour", colours))
         .child(line(k, "settings/currency", "Currency symbol", symbol))
         .child(line(k, "settings/password", "Password", security::password(s, k)))
+        .child(line(k, "settings/prices", "Prices", security::prices(s, k)))
         .child(line(k, "settings/file", "File", file))
 }
 

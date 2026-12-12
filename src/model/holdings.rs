@@ -107,6 +107,9 @@ pub struct Holding {
     pub quantity: Quantity,
     /// What it is worth: as typed, or (after a price refresh) the quantity times the price.
     pub value: Money,
+    /// The last price fetched for it (`model::prices`), with when it was quoted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quote: Option<super::prices::Quote>,
 }
 
 impl Quantity {
@@ -218,7 +221,7 @@ impl Data {
     pub fn add_holding(&mut self, account: AccountId, input: HoldingInput) -> HoldingId {
         let id = HoldingId(self.new_id());
         let HoldingInput { name, ticker, quantity, value } = input;
-        self.holdings.push(Holding { id, account, name: name.trim().to_owned(), ticker, quantity, value });
+        self.holdings.push(Holding { id, account, name: name.trim().to_owned(), ticker, quantity, value, quote: None });
         id
     }
 
@@ -226,6 +229,10 @@ impl Data {
     pub fn update_holding(&mut self, id: HoldingId, input: HoldingInput) -> bool {
         let Some(h) = self.holdings.iter_mut().find(|h| h.id == id) else { return false };
         h.name = input.name.trim().to_owned();
+        if h.ticker != input.ticker {
+            // Another ticker: the old one's price isn't this one's.
+            h.quote = None;
+        }
         h.ticker = input.ticker;
         h.quantity = input.quantity;
         h.value = input.value;

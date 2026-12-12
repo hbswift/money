@@ -47,7 +47,7 @@ fn groups_follow_first_appearance_with_no_place_last() {
 #[test]
 fn subtotals_and_the_places_that_moved_most() {
     let (mut d, ids) = fixture();
-    let bal = |i: usize, units: i64| Balance { account: ids[i], amount: Money::from_cents(units * 100) };
+    let bal = |i: usize, units: i64| Balance { account: ids[i], amount: Money::from_cents(units * 100), by: Default::default() };
     d.upsert_snapshot(on(10), "", vec![bal(0, 1_000), bal(1, 5_000), bal(2, 300_000), bal(3, 2_000), bal(4, 200_000), bal(5, 400)]);
     // The card is left blank in the later snapshot: not recorded isn't a fall to zero.
     d.upsert_snapshot(on(11), "", vec![bal(0, 1_500), bal(1, 5_600), bal(2, 300_000), bal(3, 2_100), bal(4, 199_000)]);

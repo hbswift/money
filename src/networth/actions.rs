@@ -3,6 +3,7 @@
 
 use super::{AddAccount, EditAccount, UpdateBalances};
 use crate::app::App;
+use crate::model::prices::By;
 use crate::model::{AccountId, Balance, SnapshotId};
 use crate::ui::TextDraft;
 
@@ -146,6 +147,11 @@ impl App {
     /// date), shows it and closes the form. Returns the snapshot's id.
     pub fn submit_update_balances(&mut self) -> Option<SnapshotId> {
         let symbol = self.symbol().to_owned();
+        // What the form offered for each account, and what the day already records: a line
+        // left as offered was recorded, not typed (a price refresh that day may update it), and
+        // a line left as the day has it keeps how it came to be there.
+        let offered = self.data.balance_form(self.networth.update.as_ref()?.editing);
+        let on_day = self.networth.update.as_ref().and_then(|f| f.date.date()).and_then(|d| self.data.snapshot_on(d)).cloned();
         let form = self.networth.update.as_mut()?;
         let date = form.date.validate();
         let mut balances = Vec::new();
@@ -156,7 +162,15 @@ impl App {
                 continue;
             }
             match line.amount.validate(&symbol, true) {
-                Some(amount) => balances.push(Balance { account: line.account, amount }),
+                Some(amount) => {
+                    let there = on_day.as_ref().and_then(|s| s.balances.iter().find(|b| b.account == line.account));
+                    let by = match there {
+                        Some(b) if b.amount == amount => b.by,
+                        _ if offered.iter().any(|(id, m)| *id == line.account && *m == Some(amount)) => By::Kept,
+                        _ => By::Typed,
+                    };
+                    balances.push(Balance { account: line.account, amount, by });
+                }
                 None => ok = false,
             }
         }

@@ -76,6 +76,32 @@ pub const SCENES: &[Scene] = &[
             s.networth.holding = Some(super::HoldingForm::edit(h));
         }
     }),
+    // ---- Refresh prices (canned answers: scenes never touch the network) ----
+    ("networth-refresh-consent", |s| {
+        *s = App::scene(crate::model::demo_more::held(), Route::NetWorth);
+        s.refresh_prices();
+    }),
+    ("networth-refreshing", |s| {
+        *s = App::scene(crate::model::demo_more::held(), Route::NetWorth);
+        s.prices.state = crate::prices::State::Running { stop: Default::default(), asked: 4 };
+    }),
+    ("networth-refreshed", |s| refreshed_scene(s, &[("VTI", Ok(296.1)), ("VXUS", Ok(69.4)), ("AAPL", Ok(248.3)), ("BND", Ok(72.8))])),
+    ("networth-refresh-partial", |s| {
+        use crate::model::prices::QuoteError as E;
+        refreshed_scene(s, &[("VTI", Ok(296.1)), ("VXUS", Err(E::Unknown)), ("AAPL", Ok(248.3)), ("BND", Err(E::RateLimited))]);
+    }),
+    ("networth-refresh-offline", |s| {
+        use crate::model::prices::QuoteError as E;
+        refreshed_scene(s, &[("VTI", Err(E::Offline)), ("VXUS", Err(E::Offline)), ("AAPL", Err(E::Offline)), ("BND", Err(E::Offline))]);
+    }),
+    ("networth-account-priced", |s| {
+        refreshed_scene(s, &[("VTI", Ok(296.1)), ("VXUS", Ok(69.4)), ("AAPL", Ok(248.3)), ("BND", Ok(72.8))]);
+        s.networth.account = s.data.accounts.iter().find(|a| a.name == "Brokerage").map(|a| a.id);
+        // One holding quoted in another currency: left as typed, and it says so.
+        if let Some(h) = s.data.holdings.iter_mut().find(|h| h.ticker == "BND") {
+            h.quote = Some(crate::model::prices::Quote { price: 57.2, currency: "GBP".into(), at: 1_795_190_400 });
+        }
+    }),
     ("networth-add-invalid", |s| {
         *s = App::scene(demo::data(), Route::NetWorth);
         s.open_add_account();
@@ -155,7 +181,7 @@ pub fn accounts_only() -> Data {
 pub fn one_snapshot() -> Data {
     let mut d = accounts_only();
     let b: Vec<Balance> =
-        d.accounts.iter().zip([421_055, 6_180_000, 124_510]).map(|(a, c)| Balance { account: a.id, amount: Money::from_cents(c) }).collect();
+        d.accounts.iter().zip([421_055, 6_180_000, 124_510]).map(|(a, c)| Balance { account: a.id, amount: Money::from_cents(c), by: Default::default() }).collect();
     d.upsert_snapshot(demo::today(), "Started tracking", b);
     d
 }
@@ -191,4 +217,18 @@ fn holding_scene(s: &mut App, account: &str, (ticker, shares, value): (&str, &st
     f.shares.edit = rune::TextEdit::new(shares);
     f.value.edit = rune::TextEdit::new(value);
     s.networth.holding = Some(f);
+}
+
+/// The demo with holdings just after a refresh that got `answers` (a price, or why not), as
+/// if quoted at the demo day's close.
+fn refreshed_scene(s: &mut App, answers: &[(&str, Result<f64, crate::model::prices::QuoteError>)]) {
+    use crate::model::prices::{Ask, Quote};
+    *s = App::scene(crate::model::demo_more::held(), Route::NetWorth);
+    s.data.settings.price_consent = true;
+    let answers: Vec<_> =
+        answers.iter().map(|(t, r)| (Ask::Ticker((*t).into()), r.clone().map(|price| Quote { price, currency: "USD".into(), at: 1_795_190_400 }))).collect();
+    let (report, undo) = s.data.apply_prices(s.today, &answers);
+    s.prices.undo = report.snapshot.then_some(undo);
+    s.prices.rest_until = s.vault_now() + crate::prices::REST;
+    s.prices.state = crate::prices::State::Done(Box::new(report));
 }

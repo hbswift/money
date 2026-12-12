@@ -24,6 +24,7 @@ mod expenses;
 mod networth;
 mod overview;
 mod pay;
+mod prices;
 mod projections;
 mod retirement;
 
@@ -110,6 +111,8 @@ fn main() {
             let mut a = App::start_with(startup, root, books::trash::Trash::System, model::Date::today(), (keys, vault));
             view.apply(&mut a);
             a.remember_view = true;
+            // The one way out to the network, and only the real app has it.
+            a.price_source = Some(std::sync::Arc::new(prices::source::Yahoo));
             a.arm_lock_timer();
             a
         });

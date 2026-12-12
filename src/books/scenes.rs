@@ -57,9 +57,9 @@ pub fn nora() -> Data {
     while month <= date(2026, 11, 1) {
         let wobble = if (i as i32) % 3 == 1 { -34.0 } else { 0.0 };
         let balances = vec![
-            Balance { account: plan, amount: Money::from_units_f64(14_200.0 + i * 341.55) },
-            Balance { account: savings, amount: Money::from_units_f64(2_650.55 + i * 120.0) },
-            Balance { account: brokerage, amount: Money::from_units_f64(1_900.0 + i * 37.0 + wobble) },
+            Balance { account: plan, amount: Money::from_units_f64(14_200.0 + i * 341.55), by: Default::default() },
+            Balance { account: savings, amount: Money::from_units_f64(2_650.55 + i * 120.0), by: Default::default() },
+            Balance { account: brokerage, amount: Money::from_units_f64(1_900.0 + i * 37.0 + wobble), by: Default::default() },
         ];
         d.upsert_snapshot(month, "", balances);
         month = month.add_months(1);
@@ -98,8 +98,8 @@ pub fn theo() -> Data {
             month,
             "",
             vec![
-                Balance { account: savings, amount: Money::from_units_f64(3_100.0 + i * 95.0) },
-                Balance { account: fund, amount: Money::from_units_f64(6_900.0 + i * 60.0) },
+                Balance { account: savings, amount: Money::from_units_f64(3_100.0 + i * 95.0), by: Default::default() },
+                Balance { account: fund, amount: Money::from_units_f64(6_900.0 + i * 60.0), by: Default::default() },
             ],
         );
         month = month.add_months(1);

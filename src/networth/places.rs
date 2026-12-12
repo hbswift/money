@@ -65,7 +65,7 @@ pub fn heading(s: &App, k: &Kit, c: &Cols, g: &PlaceGroup, liability: bool, both
             }
         })
         .child(name)
-        .children(cells(s, k, c, None, Vals { from, to, liability, strong: true }))
+        .children(cells(s, k, c, None, Vals { from, to, liability, strong: true, carried: false }))
 }
 
 /// The "Held at" field with the places in use offered under it. `pick` puts a suggestion in the

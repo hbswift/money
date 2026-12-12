@@ -151,7 +151,12 @@ pub fn view(s: &App, k: &Kit, a: &Account, width: f32) -> El {
             .color(k.c.text_muted)
             .wrap(),
     );
-    let count = text(section_title(holdings.len())).font(k.ty.small).color(k.c.text_muted).single_line();
+    // The date and time of the prices is always shown.
+    let mut facts = section_title(holdings.len());
+    if let Some(at) = d.prices_as_of(id) {
+        facts.push_str(&format!(" \u{b7} prices from {}", crate::books::lock::clock_words(at.max(0) as u64, s.vault_now())));
+    }
+    let count = text(facts).font(k.ty.small).color(k.c.text_muted).single_line().key("networth/holdings/facts");
     section(k, "networth/holdings", "Holdings", Some(count), body)
 }
 
@@ -197,7 +202,13 @@ fn price_words(p: f64, sym: &str) -> String {
 fn holding_row(s: &App, k: &Kit, fit: Fit, h: &Holding, al: &Allocation, swatch: Color) -> El {
     let sym = s.symbol();
     let id = h.id;
-    let note = if h.has_ticker() { h.name.as_str() } else { "" };
+    // A price in another currency than the book's isn't converted: the holding says so.
+    let foreign = h.quote.as_ref().filter(|q| !q.currency.eq_ignore_ascii_case(&s.data.currency_code())).map(|q| format!("priced in {}, not converted", q.currency));
+    let note = match (&foreign, h.has_ticker()) {
+        (Some(f), _) => f.as_str(),
+        (None, true) => h.name.as_str(),
+        (None, false) => "",
+    };
     let cell = |t: String, w: f32| text(t).font(tabular(k.ty.ui)).color(k.c.text_base).align(Align::End).w(w).single_line();
     let dash = |w: f32| text("\u{2014}").font(k.ty.ui).color(k.c.text_faint).align(Align::End).w(w);
     let mut r = row()

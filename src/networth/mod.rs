@@ -140,6 +140,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     update::dialog(s, k, layer);
     history::confirm_delete(s, k, layer);
     holding_form::dialogs(s, k, layer);
+    crate::prices::consent_dialog(s, k, layer);
     if let Some(a) = s.networth.account.and_then(|id| d.account(id)) {
         return account::view(s, cx, k, a);
     }
@@ -167,7 +168,8 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         Tab::Accounts => table::view(s, k, table::Fit::for_width(width)),
         Tab::Snapshots => history::view(s, k),
     };
-    header.over(page(k, "networth", [summary::block(s, k, width < 700.0), tabs(s, k, layer), body]))
+    let banner = crate::prices::banner(s, k);
+    header.over(page(k, "networth", banner.into_iter().chain([summary::block(s, k, width < 700.0), tabs(s, k, layer), body])))
 }
 
 fn header(s: &App, k: &Kit) -> TopBar {
@@ -184,7 +186,11 @@ fn header(s: &App, k: &Kit) -> TopBar {
         .on_press(|s: &mut App, _: &mut Tx| s.open_add_account())
         .build(k)
         .key("networth/add-account");
-    let mut h = TopBar::new("Net worth").subtitle(subtitle).action(add);
+    let mut h = TopBar::new("Net worth").subtitle(subtitle);
+    if let Some(refresh) = crate::prices::button(s, k) {
+        h = h.action(refresh);
+    }
+    let mut h = h.action(add);
     if d.active_accounts().next().is_some() {
         let update = buttons::primary("Update balances")
             .on_press(|s: &mut App, _: &mut Tx| s.open_update_balances(None))

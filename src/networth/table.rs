@@ -155,11 +155,14 @@ pub(super) struct Vals {
     pub to: Option<Money>,
     pub liability: bool,
     pub strong: bool,
+    /// The later balance was carried forward by a price refresh: said so, not shown as a
+    /// change of zero.
+    pub carried: bool,
 }
 
 /// The amount cells after the name: trend, from, to, change, percent.
 pub(super) fn cells(s: &App, k: &Kit, c: &Cols, trend: Option<El>, v: Vals) -> Vec<El> {
-    let Vals { from, to, liability, strong } = v;
+    let Vals { from, to, liability, strong, carried } = v;
     let sym = s.symbol();
     let style = tabular(if strong { k.ty.ui_medium } else { k.ty.ui });
     let amount = |m: Option<Money>, muted: bool| match m {
@@ -182,6 +185,8 @@ pub(super) fn cells(s: &App, k: &Kit, c: &Cols, trend: Option<El>, v: Vals) -> V
         if to.is_none() {
             // Left blank in the later snapshot: not recorded isn't a fall to zero.
             out.push(text("\u{2014}").font(k.ty.ui).color(k.c.text_faint).align(Align::End).w(CHANGE_W).label("No change to show"));
+        } else if carried && change.is_zero() {
+            out.push(text("carried forward").font(k.ty.small).color(k.c.text_muted).align(Align::End).w(CHANGE_W).single_line());
         } else {
             let mut m = MoneyText::new(change, sym).change().compact_if_huge().style(style);
             if liability {
@@ -194,6 +199,7 @@ pub(super) fn cells(s: &App, k: &Kit, c: &Cols, trend: Option<El>, v: Vals) -> V
             let words = match (from, to, ratio) {
                 (None, Some(_), _) => "New".to_owned(),
                 (Some(_), None, _) => "Not recorded".to_owned(),
+                _ if carried && change.is_zero() => String::new(),
                 (_, _, Some(r)) => signed_percent(r),
                 _ => String::new(),
             };
@@ -225,14 +231,14 @@ fn total_row(s: &App, k: &Kit, c: &Cols, (key, title, note): (&str, &str, Option
         .fill(crate::ui::theme::tint(k))
         .label(label)
         .child(name)
-        .children(cells(s, k, c, None, Vals { strong: true, ..v }));
+        .children(cells(s, k, c, None, Vals { strong: true, carried: false, ..v }));
     if !last {
         r = r.border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak);
     }
     r
 }
 
-fn account_row(s: &App, k: &Kit, c: &Cols, a: &Account, (from, to): (Option<Money>, Option<Money>), indent: f32) -> El {
+fn account_row(s: &App, k: &Kit, c: &Cols, a: &Account, (from, to, carried): (Option<Money>, Option<Money>, bool), indent: f32) -> El {
     let sym = s.symbol();
     let mut kind = a.category.label().to_owned();
     if a.archived {
@@ -274,7 +280,7 @@ fn account_row(s: &App, k: &Kit, c: &Cols, a: &Account, (from, to): (Option<Mone
             move |s: &mut App, _: &mut Tx| s.open_account(id)
         })
         .child(name)
-        .children(cells(s, k, c, trend, Vals { from, to, liability: a.is_liability(), strong: false }))
+        .children(cells(s, k, c, trend, Vals { from, to, liability: a.is_liability(), strong: false, carried }))
 }
 
 pub fn view(s: &App, k: &Kit, fit: Fit) -> El {
@@ -306,9 +312,10 @@ pub fn view(s: &App, k: &Kit, fit: Fit) -> El {
         } else {
             ("Assets", None, "networth/total-assets")
         };
-        let v = Vals { from: tf.map(pick), to: Some(pick(tt)), liability, strong: true };
+        let v = Vals { from: tf.map(pick), to: Some(pick(tt)), liability, strong: true, carried: false };
         body = body.child(total_row(s, k, &c, (key, title, note), v, false));
-        let balances = |a: &Account| (from_snap.and_then(|f| f.balance(a.id)), to_snap.balance(a.id));
+        let balances =
+            |a: &Account| (from_snap.and_then(|f| f.balance(a.id)), to_snap.balance(a.id), to_snap.by(a.id) == Some(crate::model::prices::By::Carried));
         if !d.uses_places() {
             for a in accounts {
                 body = body.child(account_row(s, k, &c, a, balances(a), 0.0));
@@ -331,7 +338,7 @@ pub fn view(s: &App, k: &Kit, fit: Fit) -> El {
         }
     }
     let archived = d.accounts.iter().filter(|a| a.archived).count();
-    let v = Vals { from: tf.map(|t| t.net_worth), to: Some(tt.net_worth), liability: false, strong: true };
+    let v = Vals { from: tf.map(|t| t.net_worth), to: Some(tt.net_worth), liability: false, strong: true, carried: false };
     body = body.child(total_row(s, k, &c, ("networth/total-net-worth", "Net worth", None), v, archived == 0));
     if archived > 0 {
         let label = if s.networth.show_archived { "Hide archived accounts".to_owned() } else { format!("Show archived accounts ({archived})") };

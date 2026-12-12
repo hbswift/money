@@ -99,6 +99,9 @@ impl App {
         self.books.touch_id_offer = None;
         self.pay = Default::default();
         self.retirement = Default::default();
+        // A refresh under way was for the book being left: its answers are dropped.
+        self.stop_refresh();
+        self.prices = Default::default();
         let horizon = self.projections.horizon;
         self.data = data;
         self.book = Some(name);

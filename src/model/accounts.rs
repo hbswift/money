@@ -102,6 +102,9 @@ impl Account {
 pub struct Balance {
     pub account: AccountId,
     pub amount: Money,
+    /// How it came to be recorded (typed, or by a price refresh: `model::prices`).
+    #[serde(default, skip_serializing_if = "super::prices::By::is_typed")]
+    pub by: super::prices::By,
 }
 
 /// Every account's balance on one date.
@@ -226,7 +229,7 @@ impl Data {
         if let Some(s) = self.snapshots.iter_mut().find(|s| s.date == date) {
             match s.balances.iter_mut().find(|b| b.account == account) {
                 Some(b) => b.amount = amount,
-                None => s.balances.push(Balance { account, amount }),
+                None => s.balances.push(Balance { account, amount, by: Default::default() }),
             }
             return s.id;
         }
@@ -235,10 +238,11 @@ impl Data {
             .filter(|a| a.id != account)
             .filter_map(|a| {
                 let before = self.snapshots.iter().rev().filter(|s| s.date < date).find_map(|s| s.balance(a.id));
-                before.map(|amount| Balance { account: a.id, amount })
+                // Brought along, not typed: a price refresh that day may still update it.
+                before.map(|amount| Balance { account: a.id, amount, by: super::prices::By::Kept })
             })
             .collect();
-        balances.push(Balance { account, amount });
+        balances.push(Balance { account, amount, by: Default::default() });
         self.upsert_snapshot(date, "", balances)
     }
 }

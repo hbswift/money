@@ -117,7 +117,7 @@ fn add_snapshots(d: &mut Data, a: &Accounts, rng: &mut Rng) {
         // One shared market move per month, so the investment accounts rise and fall together.
         let market = rng.range(-0.035, 0.045);
         let mut b = Vec::new();
-        let mut put = |account: AccountId, units: f64| b.push(Balance { account, amount: money(units) });
+        let mut put = |account: AccountId, units: f64| b.push(Balance { account, amount: money(units), by: Default::default() });
         put(a.checking, rng.range(3_100.0, 6_400.0));
         if i < 6 {
             put(a.old_savings, old_savings);
@@ -281,7 +281,7 @@ pub fn extreme() -> Data {
         let balances = ids
             .iter()
             .enumerate()
-            .map(|(i, id)| Balance { account: *id, amount: if i < 3 { max } else { Money::from_cents(12_345 * scale * i as i64) } })
+            .map(|(i, id)| Balance { account: *id, amount: if i < 3 { max } else { Money::from_cents(12_345 * scale * i as i64) }, by: Default::default() })
             .collect();
         d.upsert_snapshot(on, "", balances);
     }

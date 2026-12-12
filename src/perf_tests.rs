@@ -52,7 +52,7 @@ pub fn heavy() -> Data {
             .zip(&accounts)
             .map(|(id, (_, _, base))| {
                 let wobble = 1.0 + 0.004 * f64::from(m) + 0.01 * f64::from((m * 7 + id.0 as i32) % 5);
-                Balance { account: *id, amount: Money::from_units_f64(base * wobble) }
+                Balance { account: *id, amount: Money::from_units_f64(base * wobble), by: Default::default() }
             })
             .collect();
         d.upsert_snapshot(on, "", balances);

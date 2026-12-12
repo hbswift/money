@@ -101,7 +101,7 @@ fn before_retirement_the_accounts_move_as_projections_moves_them() {
     let roth = d.add_account("Roth IRA", C::Retirement);
     let house = d.add_account("House", C::Property);
     let mortgage = d.add_account("Mortgage", C::Mortgage);
-    let bal = |account, units: i64| Balance { account, amount: usd(units) };
+    let bal = |account, units: i64| Balance { account, amount: usd(units), by: Default::default() };
     d.upsert_snapshot(demo::today(), "", vec![bal(brokerage, 50_000), bal(k401, 200_000), bal(roth, 40_000), bal(house, 500_000), bal(mortgage, 300_000)]);
     let expected = d.retirement_scenario().map(|s| (s.id, s.name.clone())).unwrap_or_else(|| panic!("a scenario"));
     assert_eq!(expected.1, "Expected");

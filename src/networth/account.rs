@@ -47,7 +47,11 @@ pub fn view(s: &App, cx: &mut rune::Cx<App>, k: &Kit, a: &Account) -> Screen {
         .on_press(move |s: &mut App, _: &mut Tx| s.open_edit_account(id))
         .build(k)
         .key("networth/account/edit");
-    let mut bar = TopBar::new(a.name.clone()).subtitle(words.join(" \u{b7} ")).scope(back).action(edit);
+    let mut bar = TopBar::new(a.name.clone()).subtitle(words.join(" \u{b7} ")).scope(back);
+    if let Some(refresh) = crate::prices::button(s, k).filter(|_| s.data.holdings_of(id).any(|h| h.has_ticker())) {
+        bar = bar.action(refresh);
+    }
+    let mut bar = bar.action(edit);
     let holds = !a.is_liability();
     if holds && !a.archived {
         let add = buttons::primary("Add holding")
@@ -59,7 +63,8 @@ pub fn view(s: &App, cx: &mut rune::Cx<App>, k: &Kit, a: &Account) -> Screen {
     }
     let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
     let width = crate::ui::page_width(cx.window_size().0, sidebar);
-    let mut sections = vec![summary(s, k, a, width < 700.0)];
+    let mut sections: Vec<El> = crate::prices::banner(s, k).into_iter().collect();
+    sections.push(summary(s, k, a, width < 700.0));
     if holds {
         sections.push(super::holdings::view(s, k, a, width));
     }

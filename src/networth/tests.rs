@@ -240,7 +240,7 @@ fn a_balance_left_blank_isnt_shown_as_a_fall_to_zero() {
     let checking = d.add_account("Everyday Checking", AccountCategory::Cash);
     let savings = d.add_account("Savings", AccountCategory::Cash);
     let day = |n| crate::model::Date::new(2026, 10, n).unwrap_or_else(|| panic!("date"));
-    let bal = |account, cents| crate::model::Balance { account, amount: Money::from_cents(cents) };
+    let bal = |account, cents| crate::model::Balance { account, amount: Money::from_cents(cents), by: Default::default() };
     d.upsert_snapshot(day(1), "", vec![bal(checking, 638_710), bal(savings, 100_000)]);
     d.upsert_snapshot(day(20), "", vec![bal(savings, 110_000)]);
     let mut rt = runtime(App::scene(d, Route::NetWorth));

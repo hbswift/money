@@ -51,6 +51,25 @@ pub fn password(s: &App, k: &Kit) -> El {
     c.child(text(NO_RECOVERY).font(k.ty.small).color(k.c.text_muted).wrap())
 }
 
+/// The "Prices" line of "This book": the app's only network access, said plainly, with its
+/// off switch.
+pub fn prices(s: &App, k: &Kit) -> El {
+    let on = s.data.settings.price_consent;
+    let said = format!(
+        "Money goes to the internet only when you press Refresh prices on Net worth. It sends the ticker symbols of this book's holdings to Yahoo Finance ({}) and nothing else: no amounts, no share counts, no names.",
+        crate::prices::source::YAHOO_HOST
+    );
+    let allow = Checkbox::new(on)
+        .label("Allow Refresh prices for this book")
+        .description(if on { "Untick to be asked again before anything is sent." } else { "Off: nothing in this book has left this Mac. Refresh prices asks first." })
+        .on_toggle(move |s: &mut App| {
+            s.edit(|d| d.settings.price_consent = !on);
+        })
+        .build(k)
+        .key("settings/price-consent");
+    col().gap(8.0).child(text(said).font(k.ty.small).color(k.c.text_muted).wrap()).child(allow)
+}
+
 /// "This Mac": how long a book stays unlocked. Kept with this Mac's preferences, not in any
 /// book (a book copied to another Mac doesn't carry its lock time along).
 pub fn this_mac(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {

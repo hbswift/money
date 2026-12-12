@@ -11,8 +11,12 @@ revision `8aed060e62bc`.
 
 - **Platform:** a Rune app shipped as a macOS `.dmg` (universal, macOS 13+). Developed and built on
   this Linux server.
-- **Data entry is manual.** No bank connections, no CSV import, no network access at all. Each
-  book's data lives in one local file; the Books folder is the list of books.
+- **Data entry is manual.** No bank connections, no CSV import. Each book's data lives in one
+  local file; the Books folder is the list of books. **The one network access is "Refresh
+  prices"** (the owner's call, December 2026, reversing "no network access at all"): only
+  when its button is pressed, after a consent per book, sending the ticker symbols of the
+  book's holdings to Yahoo Finance and nothing else (`src/prices/`). Nothing runs in the
+  background, and scenes, snaps and tests have no network source at all.
 - **Expenses are logged bill by bill** (date, category, amount), not estimated from recurring amounts.
 - **Projections are per account, with scenarios.** Each account has its own growth rate and monthly
   contribution or payment, and named scenarios are drawn side by side.
@@ -172,6 +176,9 @@ Met while building the screens (each checked against Rune's source or a headless
 - **`Select` type-ahead** joins keys typed within about a second into one prefix; tests let 90
   frames pass between choices.
 - **clippy rejects methods named `from_*` taking `&self`** (`wrong_self_convention`).
+- **A background thread's answer** (prices) lands in an `Arc<Mutex<Option<..>>>` and the
+  thread calls the app's waker; `App::poll` takes it (`poll_prices`). Tests give the app a
+  `prices::source::Canned` and run frames until `!prices.running()`.
 - **Rune has a Keychain (`rune::credentials`) but no Touch ID on macOS at this revision**
   (`rune::user_presence` answers "unavailable" on desktop). Touch ID is `osascript` calling
   LocalAuthentication (`vault::system_presence`), as the Trash is; untested on a Mac.
@@ -298,6 +305,8 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
   retire.rs            the Retirement test: year by year, grossed-up withdrawals, the earliest
                        age, the 4% rule (the arithmetic and a worked example in its header) (retirement)
   tags.rs              tags on bills: parsing a typed field, the filter, rename/merge/delete  (expenses)
+  prices.rs            what fetched prices do: the day's snapshot, typed balances standing,
+                       carried forward, undo; Balance provenance (By), Quote            (net worth)
   places.rs            where accounts are held: groups, subtotals, the places that moved  (net worth)
   demo.rs              demo::data() (realistic, today() = 2026-11-20) and demo::extreme()
   demo_more.rs         the demo with later features' data: placed() (accounts held at places),
@@ -315,6 +324,8 @@ src/expenses/          stat strip + monthly bars (summary.rs), year over year + 
                        bill form's field, the toolbar filter, the Tags dialog), actions.rs, tests.rs
 src/projections/       chart + horizon (chart.rs), assumptions, milestones, dialogs, tests.rs;
                        invest.rs: the second view, "A regular investment" (invest_tests.rs)
+src/prices/            Refresh prices: mod.rs (button, consent, banner, undo, the fetching thread),
+                       source.rs (the Source seam: Yahoo over ureq/rustls; Canned for tests)
 src/pay/               Pay: mod.rs (Ui, scenes, the page, household strip), person.rs (summary,
                        the payslip table, what if), future.rs (bonuses, coming years, past
                        salaries), forms.rs (person, salary, raises), line_forms.rs (line, bonus)
@@ -450,6 +461,7 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 | `networth-places`, `networth-places-collapsed`, `networth-add-place`, `networth-update-places` | `demo_more::placed()`: accounts grouped by place with subtotals; two groups folded; Add account with "Held at" and its suggestions; Update balances under the same headings |
 | `networth-account`, `networth-account-over`, `networth-account-empty`, `networth-account-liability` | `demo_more::held()`: an account's page with four holdings and a little unallocated; holdings that exceed the balance (amber, with the one-button fix); no holdings yet; a debt's page (balance and history only) |
 | `networth-holding-add`, `networth-holding-add-over`, `networth-holding-next`, `networth-holding-edit` | the holding dialog: a ticker, shares and a value; one that would exceed the balance; after "Add another"; editing a holding without a ticker |
+| `networth-refresh-consent`, `networth-refreshing`, `networth-refreshed`, `networth-refresh-partial`, `networth-refresh-offline`, `networth-account-priced` | Refresh prices (canned answers): the first-time consent; under way; done, with accounts carried forward; some symbols not priced; no answer at all; an account's page with "prices from" and a holding priced in another currency |
 | `overview-places`, `projections-places` | "Biggest changes" read by place; assumptions under place headings with their subtotal at the horizon |
 | `networth-add`, `networth-add-next`, `networth-add-invalid`, `networth-edit` | Add account (empty / after "Add another" / inline errors), Edit account |
 | `networth-update`, `networth-update-replace`, `networth-update-invalid`, `networth-update-long` | Update balances: new, replacing a same-date snapshot, errors, 18 accounts (scrolls) |
@@ -707,6 +719,20 @@ balance are allowed and shown in amber (a note, a piece of the bar, their own ro
 button records their total as today's balance. Holdings are the account's current make-up
 (`Data::holdings`), not part of snapshots.
 
+**Refresh prices.** A button on Net worth and on an account's page (when the book holds
+anything with a ticker) asks Yahoo Finance's chart endpoint for each ticker's price, off the
+UI thread, and can be stopped. The first time in a book a consent lists exactly what is sent
+(the symbols) and to whom, and asks the book's currency code; Settings keeps the statement
+and an off switch. A holding priced in the book's currency becomes shares times price; one
+in another currency is left as typed and says so. A refresh that priced something is the
+day's snapshot (a later one the same day replaces it): a balance typed by hand that day
+stands, other accounts with repriced holdings move by what their holdings moved, and the rest
+are carried forward and labelled so rather than shown as a $0.00 change. Snapshots has a
+"Recorded by" column (Typed / Price refresh / Typed, then prices refreshed). A banner says
+what happened (how many prices, when they were quoted, what wasn't priced and why: not found,
+no answer, refused for now, unreadable) with Undo; a refresh that priced nothing makes no
+snapshot. The button rests for a minute. The default comparison is still the snapshot before.
+
 **Expenses.** Bills have a date, category, amount and optional payee/note. Categories are
 user-editable and each is flagged utility or not (defaults: Electricity, Gas, Water, Internet,
 Phone, Trash as utilities; Housing, Insurance, Groceries, Transport, Subscriptions, Health, Other
@@ -854,6 +880,14 @@ purpose):
   tracking began" and the monthly average count from the first bill carrying the tags.
   "Add another" clears the tags with everything else but the date and category (the owner's
   rule in item 8; the mockup kept them). The filter isn't remembered between launches.
+- Refresh prices: an account's balance moves by the change in its repriced holdings
+  (`balance + Σ(new − old)`), which for an account that isn't over-allocated is "repriced
+  holdings plus the unallocated part". In Update balances a line left at the amount the form
+  offered is recorded as `Kept`, not `Typed`, so a refresh later that day may still reprice
+  that account; only a changed line counts as typed by hand. Undo is offered while the
+  banner is up (it isn't kept in the file). Requests go one symbol at a time; after a refusal
+  (HTTP 429) or two requests without an answer the rest aren't tried. The quote's time is
+  shown as the newest among what was priced, and per account on its page.
 - Holdings: an account row opens its page rather than "Edit account" (which is a button on
   the page; rows in the list shown before the first snapshot still open the dialog). Debts
   have a page without holdings. A ticker holding may carry an optional name; with no value
