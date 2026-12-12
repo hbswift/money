@@ -89,7 +89,8 @@ fn changes(s: &App, k: &Kit) -> Option<El> {
         if liability {
             change = change.good_when_down();
         }
-        vec![MoneyText::new(to, sym).compact_if_huge().style(tabular(k.ty.ui)).build(k).w(96.0), change.build(k).w(88.0)]
+        let balance = MoneyText::new(to, sym).compact_if_huge().style(tabular(k.ty.ui));
+        vec![if liability { balance.owed() } else { balance }.build(k).w(96.0), change.build(k).w(88.0)]
     };
     let by_place = d.uses_places() && s.overview.changes_by_place;
     let lines: Vec<El> = if by_place {

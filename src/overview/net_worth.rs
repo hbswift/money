@@ -59,7 +59,10 @@ fn side(s: &App, k: &Kit, kind: AccountKind, total: Money, change: Option<Money>
         .gap(14.0)
         .items_center()
         .child(text(if liability { "Liabilities" } else { "Assets" }).font(k.ty.ui).color(k.c.text_muted).w(100.0))
-        .child(MoneyText::new(total, sym).whole().compact_if_huge().style(PART).align_start().build(k));
+        .child({
+            let figure = MoneyText::new(total, sym).whole().compact_if_huge().style(PART).align_start();
+            if liability { figure.owed() } else { figure }.build(k)
+        });
     if let Some(c) = change.filter(|_| !total.is_zero() || change.is_some_and(|c| !c.is_zero())) {
         let mut m = MoneyText::new(c, sym).whole().change().compact_if_huge().style(k.ty.ui).align_start();
         if liability {
@@ -114,7 +117,7 @@ fn figures(s: &App, k: &Kit, now: &NetWorthNow) -> El {
     said += &format!(
         ". Assets {}, liabilities {}. Balances from {}. Opens Net worth.",
         t.assets.format_whole(sym),
-        t.liabilities.format_whole(sym),
+        if t.liabilities.is_negative() { format!("{} credit", t.liabilities.abs().format_whole(sym)) } else { t.liabilities.format_whole(sym) },
         now.date.short()
     );
     let figure = MoneyText::new(t.net_worth, sym).whole().compact_if_huge().style(HEADLINE).align_start().build(k).shrink().truncate();

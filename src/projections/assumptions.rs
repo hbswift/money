@@ -138,7 +138,10 @@ fn table(s: &App, k: &Kit, sc: &Scenario, p: Option<&Projection>) -> El {
                     .items_center()
                     .label(format!("{}, {} in {}", g.title(), end.format_whole(s.symbol()), years_word(s.projections.horizon)))
                     .child(text(g.title().to_owned()).font(k.ty.ui_medium).color(k.c.text_base).grow(1.0).shrink().min_w(0.0).single_line().truncate())
-                    .child(MoneyText::new(end, s.symbol()).whole().compact_if_huge().muted().build(k).w(END_W))
+                    .child({
+                        let end = MoneyText::new(end, s.symbol()).whole().compact_if_huge().muted();
+                        if kind == AccountKind::Liability { end.owed() } else { end }.build(k).w(END_W)
+                    })
                     .child(el().w(STATUS_W)),
             );
             c = c.children(g.accounts.into_iter().map(|a| account_row(s, k, sc, a, p)));
@@ -279,7 +282,9 @@ fn input(s: &App, k: &Kit, a: &Account, field: Field, current: &Assumption) -> E
 fn outcome(s: &App, k: &Kit, path: Option<&AccountProjection>) -> El {
     let mut c = col().w(END_W).items_end();
     let Some(path) = path else { return c };
-    c = c.child(MoneyText::new(path.end, s.symbol()).whole().compact_if_huge().build(k).w_full());
+    // A debt that starts in credit stays there (nothing is owed, nothing is paid): a credit.
+    let end = MoneyText::new(path.end, s.symbol()).whole().compact_if_huge();
+    c = c.child(if path.liability { end.owed() } else { end }.build(k).w_full());
     let horizon_months = s.projections.horizon * 12;
     let note = match path.payoff {
         Some(Payoff::InMonths(m)) => {

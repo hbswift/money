@@ -104,16 +104,12 @@ fn summary(s: &App, k: &Kit, a: &Account, narrow: bool) -> El {
         .min_w(220.0)
         .gap(4.0)
         .child(text(label.clone()).font(CARD_LABEL).color(k.c.text_muted))
-        .child(
-            MoneyText::new(balance, sym)
-                .whole()
-                .compact_if_huge()
-                .style(super::summary::FIGURE)
-                .align_start()
-                .build(k)
-                .key("networth/account/balance")
-                .label(format!("{label}: {}", balance.format(sym))),
-        )
+        .child({
+            // A debt below zero (a card paid over) is a credit, not a loss.
+            let figure = MoneyText::new(balance, sym).whole().compact_if_huge().style(super::summary::FIGURE).align_start();
+            let said = if a.is_liability() { crate::ui::owed_words(balance, sym) } else { balance.format(sym) };
+            if a.is_liability() { figure.owed() } else { figure }.build(k).key("networth/account/balance").label(format!("{label}: {said}"))
+        })
         .child(line.mb(8.0));
     let al = d.allocation(a.id);
     if al.holdings > 0 {

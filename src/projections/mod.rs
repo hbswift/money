@@ -110,6 +110,8 @@ pub const SCENES: &[Scene] = &[
     ("projections", |s| *s = App::scene(demo::data(), Route::Projections)),
     ("projections-empty", |s| *s = App::scene(Data::new_file(), Route::Projections)),
     ("projections-places", |s| *s = App::scene(crate::model::demo_more::placed(), Route::Projections)),
+    // A card in credit: it starts below zero and is held there (nothing is owed or paid).
+    ("projections-liability-credit", |s| *s = App::scene(crate::model::demo_more::overpaid(), Route::Projections)),
     ("projections-extreme", |s| *s = App::scene(demo::extreme(), Route::Projections)),
     ("projections-no-snapshot", |s| {
         let mut d = Data::new_file();

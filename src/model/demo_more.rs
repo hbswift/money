@@ -28,6 +28,18 @@ pub fn placed() -> Data {
     d
 }
 
+/// The demo document (with places) in which the credit card was paid over: its latest
+/// balance is $120.00 below zero, so the bank owes the owner. A debt in credit is a credit,
+/// never a loss, and it raises net worth.
+pub fn overpaid() -> Data {
+    let mut d = placed();
+    let card = d.accounts.iter().find(|a| a.name == "Visa Signature").map(|a| a.id);
+    if let (Some(card), Some(latest)) = (card, d.latest_snapshot().map(|s| s.date)) {
+        d.record_balance(latest, card, super::Money::from_cents(-12_000));
+    }
+    d
+}
+
 /// The demo document with tags on some bills: a work trip's costs ("conference", most of them
 /// "reimbursable"), a remodel, and a holiday being saved for. Deterministic.
 pub fn tagged() -> Data {

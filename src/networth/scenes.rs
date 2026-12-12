@@ -56,6 +56,26 @@ pub const SCENES: &[Scene] = &[
     ("networth-account-over", |s| account_scene(s, "Roth IRA")),
     ("networth-account-empty", |s| account_scene(s, "401(k)")),
     ("networth-account-liability", |s| account_scene(s, "Mortgage")),
+    ("networth-liability-credit", |s| {
+        // A credit card paid over: it is owed to you. Written as a credit in the ordinary
+        // ink (never a minus in the loss colour), and net worth is the higher for it.
+        *s = App::scene(crate::model::demo_more::overpaid(), Route::NetWorth);
+    }),
+    ("networth-account-credit", |s| {
+        // That card's own page.
+        *s = App::scene(crate::model::demo_more::overpaid(), Route::NetWorth);
+        s.networth.account = s.data.accounts.iter().find(|a| a.name == "Visa Signature").map(|a| a.id);
+    }),
+    ("networth-add-credit", |s| {
+        // Add account with a balance below zero typed: a card that starts in credit.
+        *s = App::scene(demo::data(), Route::NetWorth);
+        s.open_add_account();
+        if let Some(f) = &mut s.networth.add {
+            f.name.edit = rune::TextEdit::new("Store card");
+            f.category = crate::model::AccountCategory::CreditCard;
+            f.balance.edit = rune::TextEdit::new("-45.10");
+        }
+    }),
     ("networth-holding-add", |s| {
         account_scene(s, "Brokerage");
         holding_scene(s, "Brokerage", ("SCHD", "25", "1,650.00"));

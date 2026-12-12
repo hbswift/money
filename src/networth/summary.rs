@@ -54,7 +54,8 @@ pub fn block(s: &App, k: &Kit, narrow: bool) -> El {
             }
             None => None,
         };
-        let balance = sized(MoneyText::new(value, sym).whole().compact_if_huge().build(k));
+        let balance = MoneyText::new(value, sym).whole().compact_if_huge();
+        let balance = sized(if liability { balance.owed() } else { balance }.build(k));
         let r = row()
             .key(key.to_owned())
             .w_full()
