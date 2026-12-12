@@ -1,6 +1,6 @@
 //! Headless UI tests: the Expenses screen driven by clicks and keys, end to end.
 
-use rune::{Key, KeyEvent, Runtime};
+use rune::{Key, KeyEvent, Mods, Runtime};
 
 use super::bill_form::FIRST_FIELD;
 use super::categories::CategoriesDialog;
@@ -90,7 +90,7 @@ fn two_bills_in_a_row_by_keyboard_alone() {
     assert_eq!((form.date.date(), form.category), (Some(demo::today()), Some(water)));
     assert!(form.amount.edit.text.is_empty() && form.payee.edit.text.is_empty());
     assert_eq!(focused_key(&rt).as_deref(), Some(FIRST_FIELD), "focus back on the first field to fill");
-    assert!(shows_text(&rt.accessibility_json(), "Added Water · $54.20"));
+    assert!(shows_text(&rt.accessibility_json(), "Added Municipal Water · Water · $54.20"));
 
     // The second bill: a different category, no payee. (Type-ahead joins keys typed within a
     // second into one prefix, so let a moment pass as a person would.)
@@ -116,6 +116,62 @@ fn two_bills_in_a_row_by_keyboard_alone() {
     let loaded = crate::testutil::saved(&dir.0, "Home");
     assert_eq!(loaded.bills.len(), before + 2);
     assert!(rt.duplicate_keys().is_empty(), "{:?}", rt.duplicate_keys());
+}
+
+/// TODO item 8's "check first": Command-Enter saves and stays while a text field has the focus
+/// (the dialog catches it in `on_key_preview`), and does what the "Add another" button does.
+#[test]
+fn command_enter_in_a_text_field_adds_the_bill_and_stays() {
+    let mut app = App::scene(demo::data(), Route::Expenses);
+    let before = app.data.bills.len();
+    app.open_add_bill();
+    let gas = category(&app.data, "Gas");
+    if let Some(f) = &mut app.expenses.form {
+        f.category = Some(gas);
+    }
+    let mut rt = runtime(app);
+    rt.frame(0.0);
+    let stay = || KeyEvent { key: Key::Enter, mods: Mods::CMD };
+    rt.update(|_, tx| tx.focus("expenses/bill/amount", false));
+    frames(&mut rt, 1);
+    type_text(&mut rt, "31.07");
+    press(&mut rt, Key::Tab);
+    type_text(&mut rt, "Northwest Gas");
+    assert!(rt.elements().into_iter().any(|e| e.focused && e.key.as_deref() == Some("input")), "a text field has the focus");
+    rt.key(stay());
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.data.bills.len(), before + 1, "saved");
+    let form = rt.state.expenses.form.as_ref().unwrap_or_else(|| panic!("still open"));
+    assert_eq!((form.added.len(), form.category, form.date.date()), (1, Some(gas), Some(demo::today())));
+    assert!(form.amount.edit.text.is_empty() && form.payee.edit.text.is_empty(), "the rest is cleared");
+    assert_eq!(focused_key(&rt).as_deref(), Some(FIRST_FIELD));
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "Added Northwest Gas · Gas · $31.07"));
+    assert!(node(&tree, "expenses/bill/cancel").is_some_and(|n| n["name"] == "Done"), "Cancel has become Done");
+
+    // An invalid form stays as it is, with its errors, and saves nothing.
+    rt.key(stay());
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.data.bills.len(), before + 1);
+    assert!(rt.state.expenses.form.as_ref().is_some_and(|f| f.amount.error.is_some()));
+
+    // From a button as well (focus on Done), and plain Enter still saves and closes.
+    rt.update(|_, tx| tx.focus("expenses/bill/amount", false));
+    frames(&mut rt, 1);
+    type_text(&mut rt, "12");
+    rt.update(|_, tx| tx.focus("expenses/bill/cancel", true));
+    frames(&mut rt, 1);
+    rt.key(stay());
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.data.bills.len(), before + 2);
+    assert!(shows_text(&rt.accessibility_json(), "2 bills added"));
+    rt.update(|_, tx| tx.focus("expenses/bill/amount", false));
+    frames(&mut rt, 1);
+    type_text(&mut rt, "13");
+    press(&mut rt, Key::Enter);
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.data.bills.len(), before + 3);
+    assert!(rt.state.expenses.form.is_none(), "Enter saves and closes");
 }
 
 #[test]

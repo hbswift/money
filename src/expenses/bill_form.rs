@@ -1,8 +1,10 @@
 //! The bill dialog (add and edit) and the delete confirmation.
 //!
 //! The dialog opens on the category. "Add bill" (or Enter) saves the bill and closes. For a run
-//! of bills, "Add another" saves and keeps the dialog open with the date and category kept, the
-//! rest cleared and focus back on the category, until Esc (or Done).
+//! of bills, "Add another" (or Command-Enter, from any field) saves and keeps the dialog open
+//! with the date and category kept, the rest cleared and focus back on the category, until Esc
+//! (or Done). A kept value is replaced by typing: the date field's parts take digits over what
+//! they hold, and the category list jumps to what is typed.
 
 use rune::{El, Tx};
 use rune_kit::{Field, Kit, Select, SelectAppearance, SelectOption, SelectState};
@@ -128,9 +130,16 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     }
     if let Some(last) = f.added.last().and_then(|id| d.bill(*id)) {
         let n = f.added.len();
-        let what = format!("{} · {} · {}", category_label(d, last.category), last.amount.format(s.symbol()), last.date.short());
-        let lead = if n == 1 { format!("Added {what}.") } else { format!("{n} bills added. Last: {what}.") };
-        dialog = dialog.description(format!("{lead} Enter the next one, or press Esc when you're done.")).cancel_label("Done");
+        let mut what = vec![category_label(d, last.category), last.amount.format(s.symbol()), last.date.short()];
+        if !last.payee.is_empty() {
+            what.insert(0, last.payee.clone());
+        }
+        let what = what.join(" \u{b7} ");
+        let line = if n == 1 { format!("Added {what}.") } else { format!("Added {what}. {n} bills added.") };
+        dialog = dialog
+            .saved(Some(line))
+            .description("The date and category are kept from the last bill; typing in either replaces it. Press Esc when you're done.")
+            .cancel_label("Done");
     }
     dialog.build(k, layer);
 }

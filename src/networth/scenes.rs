@@ -18,6 +18,17 @@ pub const SCENES: &[Scene] = &[
         *s = App::scene(demo::data(), Route::NetWorth);
         s.open_add_account();
     }),
+    ("networth-add-next", |s| {
+        // The dialog after "Add another" saved one account: ready for the next.
+        *s = App::scene(demo::data(), Route::NetWorth);
+        s.open_add_account();
+        if let Some(add) = &mut s.networth.add {
+            add.name.edit = rune::TextEdit::new("Health Savings");
+            add.category = crate::model::AccountCategory::Retirement;
+            add.balance.edit = rune::TextEdit::new("6,240.18");
+        }
+        s.save_add_account_scene();
+    }),
     ("networth-add-invalid", |s| {
         *s = App::scene(demo::data(), Route::NetWorth);
         s.open_add_account();

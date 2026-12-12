@@ -169,6 +169,11 @@ Met while building the screens (each checked against Rune's source or a headless
 - **`Select` type-ahead** joins keys typed within about a second into one prefix; tests let 90
   frames pass between choices.
 - **clippy rejects methods named `from_*` taking `&self`** (`wrong_self_convention`).
+- **Command-Enter in a dialog** is caught with `on_key_preview` on the form's body *and* its
+  footer (`FormDialog::secondary`): the preview walk reaches a focused text field's ancestors,
+  and the kit `Dialog` gives no element around both. The key arrives as `Key::Enter` with
+  `mods.cmd`; in tests `KeyEvent { key: Key::Enter, mods: Mods::CMD }`. In a form without a
+  second action Command-Enter falls through to the default button like Enter.
 
 Met while building books and the Open Book screens:
 
@@ -377,7 +382,7 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 | `networth-extreme` | `demo::extreme()`: amounts at the limit, 100 accounts, a 60-character name, year 1 to 9999 |
 | `networth-no-snapshot`, `networth-one-snapshot` | accounts but no balances / a single snapshot |
 | `networth-archived` | archived accounts listed |
-| `networth-add`, `networth-add-invalid`, `networth-edit` | Add account (empty / inline errors), Edit account |
+| `networth-add`, `networth-add-next`, `networth-add-invalid`, `networth-edit` | Add account (empty / after "Add another" / inline errors), Edit account |
 | `networth-update`, `networth-update-replace`, `networth-update-invalid`, `networth-update-long` | Update balances: new, replacing a same-date snapshot, errors, 18 accounts (scrolls) |
 | `networth-compare-year`, `networth-breakdown` | the table comparing a year apart across a closed account; the chart with assets and liabilities, hovered |
 | `networth-snapshots`, `networth-delete-snapshot` | the Snapshots tab with one selected; delete confirm |
@@ -450,7 +455,7 @@ all.
 | A titled block | `section(k, key, title, trailing, body)`: a card with a heading; `card(k)` for a bare card to lay out yourself |
 | A book's marks | `ui::book::book_tile(k, color, side)` (the coloured square with the book glyph), `book_dot(k, color)`, `color_choice(k, key, chosen, pick)` (six swatches, radio semantics); `theme::book_ink(k, color)` for the colour itself |
 | Nothing to show yet | `EmptyState::new(title, message).icon(..).action(key, label, handler)` |
-| A form | `FormDialog::new(key, title).open(..).field(..).submit(label, handler).on_cancel(handler).build(k, layer)` — Enter submits, Esc/scrim cancel, Tab follows field order, first field focused on open; buttons keyed `{key}/submit`, `{key}/cancel`; `.description(..)`, `.error(..)`, `.width(..)`, `.secondary("Add another", handler)` for a second action that keeps the form open, `.cancel_label("Done")` once such a form has saved something |
+| A form | `FormDialog::new(key, title).open(..).field(..).submit(label, handler).on_cancel(handler).build(k, layer)` — Enter submits, Esc/scrim cancel, Tab follows field order, first field focused on open; buttons keyed `{key}/submit`, `{key}/cancel`; `.description(..)`, `.error(..)`, `.width(..)`, `.secondary("Add another", handler)` for a second action that keeps the form open (Command-Enter runs it from any field or button, and both buttons print their key: ↩, ⌘↩), `.saved(Some(line))` for the green line naming what it just saved, `.cancel_label("Done")` once such a form has saved something |
 | Typing an amount | `AmountDraft` in your `Ui`; `AmountField::new(&draft, sym).label(..).help(..).key(..).build(k, lens)`; on submit `draft.validate(sym, allow_negative) -> Option<Money>`. `.select_all_on_focus()` (Tab or autofocus selects a prefilled value), `.autofocus()` (focused when its dialog opens), `.bare()` (just the input, for lists that lay out their own labels; show `draft.error` yourself), `.placeholder(..)` |
 | Typing text | `TextDraft` in your `Ui`; `LabeledInput::new(&draft, label).key(..).build(k, lens)`; on submit `draft.require(message)` |
 | Picking a date | `DateDraft::new(app.today)` in your `Ui`; `DateInput::new(&draft).label(..).build(k, layer, lens)`; `draft.validate() -> Option<Date>` (kit `DateField`, YYYY-MM-DD with a calendar) |
@@ -646,9 +651,13 @@ purpose):
   warning before saving).
 - Expenses: when the previous year is only partly tracked, year-over-year comparisons and
   averages start from the month tracking began, in both years, and say so.
-- Add bill (the owner's call, after using it): "Add bill" or Enter saves the bill and closes
-  the dialog. "Add another" saves and keeps it open, with the date and category kept, for a
-  run of bills.
+- Add bill and Add account (the owner's call): the primary button or Enter saves and closes
+  the dialog. "Add another" and Command-Enter are one action: save and keep the dialog open,
+  with the date and category kept (the category, and the place, in Add account) and the rest
+  cleared, a green line naming what was saved and counting the run, Cancel reading Done.
+  Focus goes back to the field the dialog opens on (the category in Add bill, the name in Add
+  account). The kept date and category are replaced by typing (the date field's parts and the
+  list's type-ahead do that), a kept text field is selected when focus reaches it.
 - Projections: a new scenario starts from the Expected defaults (`Scenario::preset =
   Expected`); a duplicate keeps its original's; names are at most 40 characters. An archived
   account that still has a balance in the latest snapshot is held flat (0%, nothing monthly)

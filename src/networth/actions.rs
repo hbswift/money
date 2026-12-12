@@ -20,6 +20,23 @@ impl App {
     /// and closes the dialog. Otherwise leaves it open with the errors shown. Returns the new
     /// account's id.
     pub fn submit_add_account(&mut self) -> Option<AccountId> {
+        self.save_add_account(false)
+    }
+
+    /// "Add another" (and Command-Enter): adds the account and keeps the dialog open for the
+    /// next one, with the category kept, the rest cleared and focus back on the name.
+    pub fn submit_add_account_and_stay(&mut self, tx: &mut rune::Tx) {
+        if self.save_add_account(true).is_some() && self.networth.add.is_some() {
+            tx.focus(super::add_account::FIRST_FIELD, true);
+        }
+    }
+
+    /// The "Add another" state without a `Tx`, for scenes.
+    pub(super) fn save_add_account_scene(&mut self) {
+        self.save_add_account(true);
+    }
+
+    fn save_add_account(&mut self, stay: bool) -> Option<AccountId> {
         let symbol = self.symbol().to_owned();
         let data = &self.data;
         let form = self.networth.add.as_mut()?;
@@ -48,7 +65,13 @@ impl App {
             }
             id
         });
-        self.networth.add = None;
+        match &mut self.networth.add {
+            Some(f) if stay => {
+                f.added.push(id);
+                f.next();
+            }
+            _ => self.networth.add = None,
+        }
         Some(id)
     }
 

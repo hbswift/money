@@ -93,6 +93,58 @@ fn invalid_input_shows_inline_errors_and_keeps_the_dialog_open() {
     assert_eq!(rt.state.data.accounts.len(), before);
 }
 
+/// A run of accounts by keyboard: Command-Enter (from the balance field) adds one and stays,
+/// keeping the category; "Add another" is the same action; Enter adds the last and closes.
+#[test]
+fn command_enter_adds_an_account_and_stays_for_the_next() {
+    let mut rt = runtime(App::scene(Data::new_file(), Route::NetWorth));
+    rt.frame(0.0);
+    rt.update(|s, _| s.open_add_account());
+    frames(&mut rt, 2);
+    rt.update(|s, _| {
+        if let Some(a) = &mut s.networth.add {
+            a.category = AccountCategory::Retirement;
+        }
+    });
+    frames(&mut rt, 1);
+    assert_eq!(crate::testutil::focused_key(&rt).as_deref(), Some("input"), "the name field has the focus");
+    type_text(&mut rt, "Roth IRA");
+    press(&mut rt, Key::Tab);
+    press(&mut rt, Key::Tab);
+    type_text(&mut rt, "48,315.94");
+    rt.key(rune::KeyEvent { key: Key::Enter, mods: rune::Mods::CMD });
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.data.accounts.len(), 1);
+    let form = rt.state.networth.add.as_ref().unwrap_or_else(|| panic!("still open"));
+    assert_eq!((form.added.len(), form.category), (1, AccountCategory::Retirement), "the category is kept");
+    assert!(form.name.edit.text.is_empty() && form.balance.edit.text.is_empty(), "name and balance are cleared");
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "Added Roth IRA · Retirement · $48,315.94."));
+    assert!(node(&tree, "networth/add/cancel").is_some_and(|n| n["name"] == "Done"));
+    let name = node(&tree, "networth/add/name").and_then(|n| node(n, "input"));
+    assert!(name.is_some_and(|n| has_state(n, "focused")), "focus is back on the name: {name:?}");
+
+    // The button does the same.
+    type_text(&mut rt, "HSA");
+    rt.click("networth/add/secondary");
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.data.accounts.len(), 2);
+    assert!(shows_text(&rt.accessibility_json(), "2 accounts added"));
+    // A bad form stays open with its error and adds nothing.
+    rt.key(rune::KeyEvent { key: Key::Enter, mods: rune::Mods::CMD });
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.data.accounts.len(), 2);
+    assert!(shows_text(&rt.accessibility_json(), "Enter a name for the account."));
+    // Enter adds the last one and closes.
+    type_text(&mut rt, "401(k)");
+    press(&mut rt, Key::Enter);
+    frames(&mut rt, 2);
+    assert!(rt.state.networth.add.is_none());
+    let d = &rt.state.data;
+    assert_eq!(d.accounts.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["Roth IRA", "HSA", "401(k)"]);
+    assert!(d.accounts.iter().all(|a| a.category == AccountCategory::Retirement));
+}
+
 #[test]
 fn typing_clears_a_fields_error() {
     let mut app = App::scene(demo::data(), Route::NetWorth);
