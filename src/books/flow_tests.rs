@@ -435,3 +435,21 @@ fn an_export_left_waiting_never_writes_an_empty_book_after_the_last_one_is_delet
     assert_eq!(folder::read(&backup).ok(), Some(demo::data()), "the backup wasn't replaced by an empty book");
     assert!(matches!(&rt.state.books.exported, Some(Err(_))), "{:?}", rt.state.books.exported);
 }
+
+#[test]
+fn a_failed_save_is_reported_even_when_another_failure_arrives_with_it() {
+    let (dir, mut rt) = family("flow-two-failures", "Home");
+    // Home can't be saved, and the Trash can't be opened (a file sits where its folder goes).
+    std::fs::create_dir(format!("{}.tmp", book_path(&dir.0, "Home").display())).unwrap_or_else(|e| panic!("{e}"));
+    std::fs::write(dir.0.join("Trash"), b"x").ok();
+    rt.update(|s, _| {
+        s.edit(|d| d.settings.currency_symbol = "€".into());
+        s.open_delete_book("Nora");
+        s.confirm_delete_book();
+    });
+    settle(&mut rt);
+    let notice = rt.state.notice.clone().unwrap_or_default();
+    assert!(notice.starts_with("Couldn't save"), "the unsaved edit is what matters most: {notice}");
+    assert!(notice.contains("Nora") && notice.contains("Nothing was deleted"), "and the delete that failed is still told: {notice}");
+    assert!(book_path(&dir.0, "Nora").exists());
+}

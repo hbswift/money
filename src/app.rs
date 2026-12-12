@@ -216,9 +216,6 @@ impl App {
             changed = true;
             self.handle_reply(reply);
         }
-        // A reply that explains a failed save in full (a switch or a delete refused because of
-        // it) says more than the bare error: keep its words.
-        let explained = self.notice != notice_before && self.notice.is_some();
         // A switch may have left the new book's edits (none) or a reply's edits to hand over.
         self.send_save();
         let error = self.store.as_ref().and_then(Store::error);
@@ -226,9 +223,17 @@ impl App {
             return changed;
         }
         self.save_error = error.clone();
+        // What a reply in this same poll just put in the notice, if anything.
+        let said = self.notice.clone().filter(|n| Some(n) != notice_before.as_ref());
         match error {
-            Some(_) if explained => {}
-            Some(e) => self.notice = Some(e),
+            // A reply that tells of this very failure in full (a switch or a delete refused
+            // because of it) says more than the bare error: keep its words.
+            Some(e) if said.as_deref().is_some_and(|n| n.contains(&e)) => {}
+            // A reply about something else: the failed save must still be reported, first.
+            Some(e) => self.notice = Some(match said {
+                Some(other) => format!("{e}. {other}"),
+                None => e,
+            }),
             None if self.notice.as_deref().is_some_and(|n| n.starts_with("Couldn't save")) => self.notice = None,
             None => {}
         }

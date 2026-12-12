@@ -175,7 +175,7 @@ fn cells(s: &App, k: &Kit, c: &Cols, trend: Option<El>, v: Vals) -> Vec<El> {
     out.push(amount(to, false));
     if c.from.is_some() {
         let change = to.unwrap_or_default() - from.unwrap_or_default();
-        if from.is_some() && to.is_none() {
+        if to.is_none() {
             // Left blank in the later snapshot: not recorded isn't a fall to zero.
             out.push(text("\u{2014}").font(k.ty.ui).color(k.c.text_faint).align(Align::End).w(CHANGE_W).label("No change to show"));
         } else {
