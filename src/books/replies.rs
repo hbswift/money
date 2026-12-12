@@ -14,7 +14,19 @@ impl App {
             Reply::Locked { name, color, touch_id } => {
                 self.books.busy = None;
                 self.books.delete = None;
+                // After "Lock now" only the password opens it, and then the offer of Touch ID
+                // is made again, as the first time on this Mac.
+                if let Some(id) = self.books.locking_now.take() {
+                    self.books.touch_id_asked.retain(|asked| *asked != id);
+                }
                 self.show_locked(name, color, touch_id);
+            }
+            Reply::LockRefused { why, writes, .. } => {
+                // The book stays open, with why. The timer waits for another save.
+                self.books.busy = None;
+                self.books.locking_now = None;
+                self.books.lock_refused = Some(writes);
+                self.notice = Some(why);
             }
             Reply::WrongPassword { name } => {
                 self.books.busy = None;

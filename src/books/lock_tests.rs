@@ -14,9 +14,9 @@ use crate::model::{AccountCategory, Data, Money};
 use crate::testutil::{TempDir, frames, node, press, runtime, settle, shows_text, start_with_vault, type_text};
 use crate::ui::PasswordDraft;
 
-const HOUR: u64 = 3_600;
+pub(super) const HOUR: u64 = 3_600;
 
-fn launch(dir: &TempDir, last: Option<&str>, vault: &Vault) -> Runtime<App> {
+pub(super) fn launch(dir: &TempDir, last: Option<&str>, vault: &Vault) -> Runtime<App> {
     let mut rt = runtime(start_with_vault(&dir.0, last, vault));
     rt.frame(0.0);
     settle(&mut rt);
@@ -25,7 +25,7 @@ fn launch(dir: &TempDir, last: Option<&str>, vault: &Vault) -> Runtime<App> {
 
 /// A folder with a plain "Home" and an encrypted "Private" (password `hunter2`) holding one
 /// account, made through the app.
-fn with_private(vault: &Vault) -> TempDir {
+pub(super) fn with_private(vault: &Vault) -> TempDir {
     let dir = TempDir::new("lock");
     folder::create(&dir.0, "Home", &Data::new_file()).unwrap_or_else(|e| panic!("{e}"));
     let mut rt = launch(&dir, Some("Home"), vault);
@@ -52,17 +52,17 @@ fn with_private(vault: &Vault) -> TempDir {
 }
 
 /// The file names in the Books folder, sorted.
-fn books_in(dir: &TempDir) -> Vec<String> {
+pub(super) fn books_in(dir: &TempDir) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(dir.0.join("Books")).map(|rd| rd.filter_map(Result::ok).map(|e| e.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default();
     names.sort();
     names
 }
 
-fn file(dir: &TempDir, name: &str) -> Vec<u8> {
+pub(super) fn file(dir: &TempDir, name: &str) -> Vec<u8> {
     std::fs::read(book_path(&dir.0, name)).unwrap_or_else(|e| panic!("{e}"))
 }
 
-fn opens_with(dir: &TempDir, name: &str, password: &str) -> Result<Data, WrongKey> {
+pub(super) fn opens_with(dir: &TempDir, name: &str, password: &str) -> Result<Data, WrongKey> {
     let e = Envelope::parse(&file(dir, name)).unwrap_or_else(|e| panic!("not an intact envelope: {e:?}"));
     e.open(password).map(|(plain, _)| folder::parse(&plain).unwrap_or_else(|e| panic!("{e:?}")))
 }
@@ -252,10 +252,14 @@ fn touch_id_is_offered_once_and_then_a_fingerprint_opens_the_book() {
         s.submit_unlock();
     });
     settle(&mut rt);
-    rt.update(|s, _| {
-        s.answer_touch_id_offer(false);
-        s.set_touch_id(true);
-    });
+    // The owner's flow: after Lock now the password, then the offer again for this Mac.
+    assert!(rt.state.books.touch_id_offer.is_some(), "Lock now brings the offer back");
+    assert!(shows_text(&rt.accessibility_json(), "Use Touch ID to unlock “Private” on this Mac?"));
+    rt.click("books/touch-id-offer/cancel");
+    settle(&mut rt);
+    assert!(rt.state.books.touch_id_offer.is_none());
+    assert_eq!(rt.state.security().map(|s| s.touch_id), Some(false), "declined");
+    rt.update(|s, _| s.set_touch_id(true));
     settle(&mut rt);
     assert_eq!(rt.state.security().map(|s| s.touch_id), Some(true));
     rt.update(|s, _| s.set_touch_id(false));

@@ -50,7 +50,8 @@ One JSON object, so a book is still one `.json` file:
 ```
 
 - `money_encrypted` is the envelope's format version. A larger number than this build knows
-  is "from a newer Money" and is left alone.
+  is "from a newer Money": opening it gives the rule for any file from a newer version (it is
+  renamed to a `.corrupt-<time>` copy, never changed or overwritten, and the app says so).
 - `color` is the only thing about the book that is readable without the password (with its
   file name): a locked book shows its name and colour in the switcher. It is authenticated.
 - `check` is **not** security: it is a plain SHA-256 over the associated-data string, the
@@ -66,10 +67,31 @@ One JSON object, so a book is still one `.json` file:
 
 Every save encrypts the whole book again with a fresh nonce and replaces the file atomically
 (temp file, fsync, rename), as plain books do. Setting or removing a password writes the new
-form to a temp file and renames it over the old one, so no readable copy is left beside it.
+form to a temp file and renames it over the old one, so no readable copy is left beside it;
+if the write, the fsync or the rename fails, the temp file is removed.
 Changing the password derives a new key from a new salt. Copies made earlier still open with
 the old password; the app says so. An export of an encrypted book is encrypted with the same
-key (a fresh nonce); an encrypted file that is imported keeps its own password.
+key (a fresh nonce). An encrypted file that is imported keeps its password but not its key:
+the new book's key is derived again from that password under a new salt, so the two books
+share nothing (the Keychain's items are named by salt, and locking, deleting or re-keying one
+must not touch the other's).
+
+A book this session has opened or made as encrypted is never written readable by a save or an
+export, whatever is at its path (a file moved away in Finder changes nothing): without its
+key the write is refused. Only removing the password writes it plain.
+
+## This session's keys (`keys.rs`)
+
+The store's thread holds the key of each book unlocked since the app started, with the time
+of that unlock and the window it was given. The book on screen is locked by the app's own
+timer (after saving it), by "Lock now", or by quitting. A book left in the background (the
+app switched to another) is locked by the store when its time is up: its key is dropped the
+next time the folder is listed or the book is opened, so it shows as locked and asks again.
+Switching back inside the window opens it with the unlock time and window it had. Under
+"every time the app opens" a key lasts until the app quits. "Lock now" and the timer give up
+the key only when the book's file is there to show a lock screen for, and never while the
+book's latest changes couldn't be saved (they would be lost): the book then stays open and
+the app says why.
 
 ## The key on this Mac (`vault.rs`)
 
@@ -80,13 +102,18 @@ control object, not synchronizable). Two items per book, named by the book's sal
 
 - **the unlock window** (`local.money.app.unlocked`): the key, the time of the unlock, and the
   time it stops counting. Written after a successful unlock unless the setting is "every time
-  the app opens"; deleted when it is found expired, on "Lock now", and when the password is
-  changed or removed. The time to lock is this Mac's setting (12 hours unless changed); the
+  the app opens"; deleted when it is found expired, on "Lock now", when the password is
+  changed or removed (once the file has been rewritten: a change that fails leaves both items
+  as they were), and when the book is moved to the Trash (locked or not: the salt is read
+  from its file first). The time to lock is this Mac's setting (12 hours unless changed); the
   item is honoured until `unlock time + min(setting then, setting now)`, so shortening the
   setting takes effect at once and lengthening it from the next unlock.
-- **Touch ID** (`local.money.app.touch-id`): the key, kept until the password changes or
-  "Lock now". The app asks for a fingerprint (LocalAuthentication, biometrics only) and reads
-  the item only after it is given.
+- **Touch ID** (`local.money.app.touch-id`): the key, kept until the password changes, "Lock
+  now", or the book is deleted. The app checks that the item is there (which is how it knows
+  to show "Unlock with Touch ID": the item is the app's to read at any time, see below), asks
+  for a fingerprint (LocalAuthentication, biometrics only), and reads the item again and uses
+  the key only once the fingerprint is given. After "Lock now" the password opens the book
+  and the offer of Touch ID is made again, as the first time on this Mac.
 
 Both hold the Mac's hardware UUID beside the key and are ignored (and deleted) on a Mac with
 another one, so a Keychain carried to a new Mac by Migration Assistant or a backup doesn't

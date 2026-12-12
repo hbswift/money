@@ -1,49 +1,14 @@
-//! Keys of unlocked books. [`Keys`] is this session's: the keys of the books unlocked since
-//! the app started, by file, shared by the store's thread (which encrypts every save of such a
-//! book) and `main` (which opens the first book before the event loop). The Keychain's side
-//! (the unlock window, Touch ID) is [`Vault`], further down.
+//! The Keychain's side of a book with a password: the unlock window and Touch ID ([`Vault`]),
+//! this Mac's time-to-lock ([`LockAfter`]) and what the app is told about a book's lock
+//! ([`Security`]). This session's keys are [`Keys`] (`keys.rs`).
 //!
 //! See `ENCRYPTION.md` beside this file for what is kept where and why.
 
-use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use super::crypt::Lock;
-
-/// The keys of the books unlocked in this session, by the book's file.
-#[derive(Clone, Default)]
-pub struct Keys(Arc<Mutex<HashMap<PathBuf, Lock>>>);
-
-impl Keys {
-    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<PathBuf, Lock>> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    pub fn get(&self, path: &Path) -> Option<Lock> {
-        self.lock().get(path).cloned()
-    }
-
-    pub fn put(&self, path: &Path, lock: Lock) {
-        self.lock().insert(path.to_path_buf(), lock);
-    }
-
-    /// Forgets a book's key (locked, moved to the Trash, its password removed).
-    pub fn remove(&self, path: &Path) -> Option<Lock> {
-        self.lock().remove(path)
-    }
-
-    /// The key follows a renamed book to its new file.
-    pub fn rename(&self, from: &Path, to: &Path) {
-        let mut keys = self.lock();
-        if let Some(lock) = keys.remove(from) {
-            keys.insert(to.to_path_buf(), lock);
-        }
-    }
-}
-
-// ---------------------------------------------------------------------------------------------
-// The Keychain's side: the unlock window and Touch ID. See ENCRYPTION.md.
+pub use super::keys::Keys;
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -221,6 +186,13 @@ struct Item {
     until: u64,
 }
 
+/// The item's copy of the key (base64, as written and as read back) doesn't outlive it.
+impl Drop for Item {
+    fn drop(&mut self) {
+        zeroize::Zeroize::zeroize(&mut self.key);
+    }
+}
+
 /// What the app is told about the open book's lock.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Security {
@@ -235,12 +207,18 @@ pub struct Security {
     pub can_touch_id: bool,
 }
 
+/// When a book unlocked at `at` for `window` seconds asks again under `policy` now (shortening
+/// applies at once, lengthening from the next unlock); `None`: not on a timer ("every time
+/// the app opens").
+pub fn locks_at(at: u64, window: u64, policy: LockAfter) -> Option<u64> {
+    let window = window.min(policy.seconds());
+    (window > 0).then(|| at + window)
+}
+
 impl Security {
-    /// When the book asks again under `policy` now (shortening applies at once, lengthening
-    /// from the next unlock); `None`: not on a timer ("every time the app opens").
+    /// When the book asks again under `policy` now ([`locks_at`]).
     pub fn locks_at(&self, policy: LockAfter) -> Option<u64> {
-        let window = self.window.min(policy.seconds());
-        (window > 0).then(|| self.unlocked_at + window)
+        locks_at(self.unlocked_at, self.window, policy)
     }
 }
 
@@ -427,7 +405,7 @@ impl Vault {
 pub fn prime(vault: &Vault, keys: &Keys, path: &Path) -> Option<Security> {
     let e = std::fs::read(path).ok().and_then(|bytes| Envelope::parse(&bytes).ok())?;
     let (lock, security) = vault.recall(&e)?;
-    keys.put(path, lock);
+    keys.put(path, lock, security.unlocked_at, security.window);
     Some(security)
 }
 

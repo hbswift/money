@@ -11,15 +11,21 @@ use crate::books::vault::Security;
 use crate::model::Data;
 
 impl Worker {
-    /// Writes a book's file: encrypted under its key when it has one. A file that is encrypted
-    /// on disk is never replaced by a readable one from here (only [`Job::SetPassword`] removes
-    /// a password): without its key the save is refused.
+    /// Whether the book at `target` is encrypted and its key isn't held: nothing may be
+    /// written there. "Encrypted" is what this session has known the book as (so a file moved
+    /// away in Finder changes nothing), or what the file there says.
+    pub(super) fn locked_out(&self, target: &Path) -> bool {
+        self.keys.get(target).is_none() && (self.keys.sealed(target) || folder::is_encrypted(target))
+    }
+
+    /// Writes a book's file: encrypted under its key when it has one. An encrypted book is
+    /// never replaced by a readable file from here (only [`Job::SetPassword`] removes a
+    /// password): without its key the save is refused.
     pub(super) fn write_book(&self, target: &Path, data: &Data) -> std::io::Result<()> {
-        let lock = self.keys.get(target);
-        if lock.is_none() && folder::is_encrypted(target) {
+        if self.locked_out(target) {
             return Err(std::io::Error::other("the book is locked"));
         }
-        folder::write_with(target, data, lock.as_ref())
+        folder::write_with(target, data, self.keys.get(target).as_ref())
     }
 
     /// The envelope of the encrypted book at `path`, if it is one and whole.
@@ -38,11 +44,18 @@ impl Worker {
     pub(super) fn open_book(&mut self, name: String, how: How) -> Vec<Reply> {
         let path = folder::book_path(&self.root, &name);
         let envelope = Self::envelope(&path);
-        // The key from this session, else the Keychain's while its window runs.
+        // The key from this session while its time runs (a book left in the background
+        // whose time is up asks again), else the Keychain's while its window runs. Either
+        // way the book keeps the unlock time and window it was given.
+        let now = self.vault.now();
+        self.keys.expire(now, self.vault.policy());
         let mut security = None;
-        let mut held = self.keys.get(&path);
-        if let Some((lock, s)) = envelope.as_ref().and_then(|e| self.vault.recall(e)) {
-            held = held.or(Some(lock));
+        let mut held = None;
+        if let Some((lock, at, window)) = self.keys.held(&path) {
+            security = Some(self.vault.security(&lock.salt_id(), at, window));
+            held = Some(lock);
+        } else if let Some((lock, s)) = envelope.as_ref().and_then(|e| self.vault.recall(e)) {
+            held = Some(lock);
             security = Some(s);
         }
         if matches!(how, How::TouchId) {
@@ -70,15 +83,18 @@ impl Worker {
                 // A password or a fingerprint starts the window; a key already held keeps
                 // the window it was unlocked for.
                 let security = lock.map(|lock| {
-                    self.keys.put(&path, lock.clone());
-                    match how {
-                        How::Held => security.unwrap_or_else(|| self.vault.security(&lock.salt_id(), self.vault.now(), 0)),
+                    let s = match how {
+                        How::Held => security.unwrap_or_else(|| self.vault.security(&lock.salt_id(), now, 0)),
                         _ => self.vault.remember(&lock),
-                    }
+                    };
+                    self.keys.put(&path, lock, s.unlocked_at, s.window);
+                    s
                 });
                 if security.is_none() {
-                    self.keys.remove(&path);
+                    // The file here is a plain book.
+                    self.keys.unseal(&path);
                 }
+                self.keys.set_open(Some(&path));
                 changed = !matches!(how, How::Held);
                 replies.push(Reply::Opened { name: name.clone(), result: Ok(*data) });
                 replies.push(self.secured(&name, security));
@@ -87,6 +103,7 @@ impl Worker {
             Opened::Locked { color } => {
                 // A key that no longer fits (the file was replaced) is dropped.
                 self.keys.remove(&path);
+                self.keys.set_open(Some(&path));
                 let touch_id = envelope.as_ref().is_some_and(|e| self.vault.touch_id_on(&e.salt_id())) && self.vault.presence.available();
                 replies.push(Reply::Locked { name, color, touch_id });
             }
@@ -106,18 +123,19 @@ impl Worker {
         replies
     }
 
-    /// Sets, changes or removes a book's password, rewriting its file whole.
-    pub(super) fn set_password(&mut self, name: &str, data: &Data, current: Option<&Secret>, new: Option<&Secret>) -> Result<bool, Option<String>> {
+    /// Sets, changes or removes a book's password, rewriting its file whole. `Ok`: the new
+    /// lock (`None`: no password now). On any failure nothing has changed: the file, this
+    /// session's key, and what the Keychain holds (the unlock window, Touch ID) are as they
+    /// were.
+    pub(super) fn set_password(&mut self, name: &str, data: &Data, current: Option<&Secret>, new: Option<&Secret>) -> Result<Option<Security>, Option<String>> {
         let path = folder::book_path(&self.root, name);
-        if let Some(lock) = self.keys.get(&path) {
+        let old = self.keys.get(&path);
+        match &old {
             // It has a password: the current one must be given, and be right.
-            if !current.is_some_and(|c| lock.is_password(c.as_str())) {
-                return Err(None);
-            }
-            // The old key opens nothing from now on: both Keychain items go.
-            self.vault.forget(&lock.salt_id());
-        } else if folder::is_encrypted(&path) {
-            return Err(Some("the book is locked".into()));
+            Some(lock) if !current.is_some_and(|c| lock.is_password(c.as_str())) => return Err(None),
+            Some(_) => {}
+            None if self.locked_out(&path) => return Err(Some("the book is locked".into())),
+            None => {}
         }
         let lock = match new {
             Some(p) => Some(Lock::new(p.as_str()).map_err(Some)?),
@@ -126,15 +144,47 @@ impl Worker {
         // A temp file renamed over the old one: no readable copy is left beside an encrypted
         // book, and no half-written one in either direction.
         folder::write_with(&path, data, lock.as_ref()).map_err(|e| Some(format!("Money couldn't rewrite the book's file ({e})")))?;
-        match lock {
+        // The file is rewritten: the old key opens nothing from now on, so both its Keychain
+        // items go.
+        if let Some(old) = old {
+            self.vault.forget(&old.salt_id());
+        }
+        Ok(match lock {
             Some(lock) => {
-                self.keys.put(&path, lock);
-                Ok(true)
+                let security = self.vault.remember(&lock);
+                self.keys.put(&path, lock, security.unlocked_at, security.window);
+                Some(security)
             }
             None => {
-                self.keys.remove(&path);
-                Ok(false)
+                self.keys.unseal(&path);
+                None
             }
-        }
+        })
+    }
+
+    /// "Lock now", or the set time running out (`keep_touch_id`): gives up the book's key.
+    /// Only when its file is there to show a lock screen for: a book whose file has gone
+    /// (moved away in Finder) stays open, keeps its key, and is written again, encrypted, by
+    /// its next save.
+    pub(super) fn lock_book(&mut self, name: String, keep_touch_id: bool) -> Vec<Reply> {
+        let path = folder::book_path(&self.root, &name);
+        let Some(lock) = self.keys.get(&path) else {
+            // No key to give up: say what the file is now.
+            let mut replies = self.open_book(name, How::Held);
+            replies.push(self.listed());
+            return replies;
+        };
+        let Some(envelope) = Self::envelope(&path) else {
+            let why = format!(
+                "Money couldn't lock \u{201c}{name}\u{201d}: its file can't be read where it was ({}). The book stays open, and your next change writes it there again, encrypted.",
+                path.display()
+            );
+            return vec![Reply::LockRefused { name, why, writes: self.lock().writes }];
+        };
+        self.keys.remove(&path);
+        let id = lock.salt_id();
+        if keep_touch_id { self.vault.forget_window(&id) } else { self.vault.forget(&id) }
+        let touch_id = self.vault.touch_id_on(&envelope.salt_id()) && self.vault.presence.available();
+        vec![Reply::Locked { name, color: envelope.color, touch_id }, self.listed()]
     }
 }

@@ -50,10 +50,15 @@ pub fn import(root: &Path, name: &str, color: crate::model::BookColor, source: &
     import_with(root, name, color, source, None).map(|(p, d, _)| (p, d))
 }
 
-/// [`import`], with the password of an encrypted file. The new book keeps that password (the
-/// same key and salt, under a fresh nonce); its lock comes back so it can be saved again.
+/// [`import`], with the password of an encrypted file. The new book keeps that password
+/// under a salt and key of its own (derived again), so it shares nothing in the Keychain with
+/// the book the file came from; its lock comes back so it can be saved again.
 pub fn import_with(root: &Path, name: &str, color: BookColor, source: &Path, password: Option<&str>) -> Result<(PathBuf, Data, Option<Lock>), String> {
     let (mut data, lock) = read_with(source, password.map_or(Access::None, Access::Password)).map_err(|e| format!("{e}: {}", e.detail()))?;
+    let lock = match (lock, password) {
+        (Some(_), Some(p)) => Some(Lock::new(p).map_err(|e| format!("Money couldn't make the book's key ({e})"))?),
+        (lock, _) => lock,
+    };
     data.settings.color = color;
     let path = create_with(root, name, &data, lock.as_ref()).map_err(|e| e.to_string())?;
     Ok((path, data, lock))

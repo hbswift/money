@@ -95,6 +95,8 @@ impl App {
         // Whatever book was locked on screen is left; the store says what this one's lock is.
         self.books.locked = None;
         self.books.security = None;
+        self.books.locking_now = None;
+        self.books.lock_refused = None;
         self.books.password_form = None;
         self.books.touch_id_offer = None;
         self.pay = Default::default();

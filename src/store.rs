@@ -97,6 +97,10 @@ pub enum Reply {
     Secured { name: String, security: Option<Security> },
     /// Touch ID didn't open the book (no fingerprint given, or it couldn't be asked for).
     TouchIdFailed { name: String, why: String },
+    /// The book wasn't locked, and stays open: its latest changes couldn't be saved, or its
+    /// file isn't there to lock. `writes`: how many saves had been written by then (the app
+    /// doesn't ask again on its timer until another has).
+    LockRefused { name: String, why: String, writes: u64 },
     /// The password given to unlock `name` isn't its password. Nothing was changed.
     WrongPassword { name: String },
     /// A password was set, changed or removed (`Ok(encrypted now)`), or why not: `Err(None)`
@@ -363,6 +367,13 @@ impl Worker {
         match job {
             Job::Open { name } | Job::Unlock { name, .. } | Job::UnlockWithTouchId { name } => Some(Reply::Opened { name: name.clone(), result: Err(stayed) }),
             Job::Create { name, .. } | Job::Import { name, .. } => Some(Reply::Created { name: name.clone(), result: Err(stayed) }),
+            // Locking drops the book from the app: the edits that couldn't be saved would go
+            // with it. It stays open, and locks once it has been saved.
+            Job::Lock { name, .. } if folder::book_path(&self.root, name) == *unsaved => Some(Reply::LockRefused {
+                name: name.clone(),
+                why: format!("{why}. \u{201c}{name}\u{201d} wasn't locked, so your changes aren't lost; it can be locked once it has been saved."),
+                writes: self.lock().writes,
+            }),
             // The file that would go to the Trash is older than the book on screen, so putting
             // it back wouldn't bring the book back "as it was".
             Job::Trash { name } if folder::book_path(&self.root, name) == *unsaved => Some(Reply::Trashed {
@@ -376,6 +387,10 @@ impl Worker {
     fn write_pending(&mut self, pending: &mut Option<(PathBuf, Box<Data>)>) {
         let Some((path, data)) = pending.take() else { return };
         let result = match self.target(&path) {
+            // A save that arrives after its book was locked (an edit made in the moment the
+            // lock took): refused and reported, but the app no longer holds that book, so
+            // there is nothing to keep it in and nothing to try again with. Not `unsaved`.
+            Some(target) if self.locked_out(&target) => Err(format!("Couldn't save to {}: the book is locked", target.display())),
             Some(target) => match self.write_book(&target, &data) {
                 Ok(()) => {
                     // The app only ever saves the open book. If this is the book that failed, it
@@ -416,7 +431,10 @@ impl Worker {
         self.moved.remove(path);
     }
 
+    /// The folder's books. A book left unlocked in the background whose time is up is locked
+    /// first, so it is listed as locked.
     fn listed(&self) -> Reply {
+        self.keys.expire(self.vault.now(), self.vault.policy());
         Reply::Listed(folder::list(&self.root, &self.keys))
     }
 }

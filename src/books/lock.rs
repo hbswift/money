@@ -153,16 +153,21 @@ impl App {
     /// "Lock now": saves, forgets the key on this Mac (the window and Touch ID), and shows the
     /// lock screen. Only the password opens it afterwards.
     pub fn lock_now(&mut self) {
-        self.lock_book(false);
+        if self.lock_book(false) {
+            // Once it is locked the offer of Touch ID is owed again for this Mac.
+            self.books.locking_now = self.books.security.as_ref().map(|s| s.id.clone());
+        }
     }
 
-    fn lock_book(&mut self, keep_touch_id: bool) {
+    /// Asks the store to lock the open book; whether it was asked.
+    fn lock_book(&mut self, keep_touch_id: bool) -> bool {
         self.books.switcher_open = false;
         if self.books.security.is_none() || self.is_locked() || self.books_busy() {
-            return;
+            return false;
         }
+        self.books.lock_refused = None;
         let name = self.book_name().to_owned();
-        self.send_job(Job::Lock { name: name.clone(), keep_touch_id }, Busy::Opening(name));
+        self.send_job(Job::Lock { name: name.clone(), keep_touch_id }, Busy::Opening(name))
     }
 
     /// The set time is up: the open book asks again (a fingerprint still works).
@@ -171,17 +176,26 @@ impl App {
         if self.is_locked() || self.books_busy() || self.vault_now() < at {
             return false;
         }
-        self.lock_book(true);
-        true
+        // The store refused (the book's changes couldn't be saved, or its file is away): it
+        // isn't asked again every frame, only once something more has been written.
+        if let (Some(at_writes), Some(store)) = (self.books.lock_refused, &self.store)
+            && store.writes() == at_writes
+        {
+            return false;
+        }
+        self.lock_book(true)
     }
 
     /// Wakes the window when the open book's time is up, so it locks without waiting for a
-    /// click. Only the real app: scenes and tests have no clock running.
-    pub fn arm_lock_timer(&self) {
+    /// click. Only the real app has a clock running: in scenes and tests the time it would be
+    /// set for is recorded and nothing waits.
+    pub fn arm_lock_timer(&mut self) {
+        let at = self.books.security.as_ref().and_then(|s| s.locks_at(self.books.lock_after));
+        self.books.lock_wake = at;
         if !self.remember_view {
             return;
         }
-        let Some(at) = self.books.security.as_ref().and_then(|s| s.locks_at(self.books.lock_after)) else { return };
+        let Some(at) = at else { return };
         let Some(waker) = self.waker() else { return };
         let wait = at.saturating_sub(self.vault_now()) + 1;
         std::thread::Builder::new()
@@ -199,6 +213,8 @@ impl App {
         if let Some(store) = &self.store {
             store.vault().set_policy(policy);
         }
+        // A shorter time takes effect now: the wake-up set for the old one would come late.
+        self.arm_lock_timer();
     }
 
     pub fn open_password_form(&mut self, step: PasswordStep) {

@@ -128,6 +128,11 @@ impl App {
     /// [`App::start`] with the keys `main` already holds and the vault to use (the Keychain).
     pub fn start_with(startup: Startup, root: Option<PathBuf>, trash: Trash, today: Date, (keys, vault): (Keys, Vault)) -> App {
         let policy = vault.policy();
+        // The store's thread is told which book is on screen (its key is never timed out
+        // from under it: the app locks it, after saving).
+        if let (Some(r), Some((name, _))) = (&root, &startup.open) {
+            keys.set_open(Some(&crate::books::folder::book_path(r, name)));
+        }
         let store = root.map(|r| Store::open_with(r, trash, keys, vault));
         let mut app = App::new(Data::new_file(), store, today);
         app.books.list = startup.books;
