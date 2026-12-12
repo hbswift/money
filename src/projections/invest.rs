@@ -1,0 +1,403 @@
+//! "A regular investment": Projections' second view. An amount, how often, at the beginning
+//! or the end of each period, an annual rate, a number of years and how the rate compounds;
+//! the answer, what was paid in and what grew, a chart of the two, and a table of the years
+//! along the way with two rates either side. The inputs are saved with the book
+//! (`Data::invest`); the arithmetic is `model::invest`.
+//!
+//! Like the assumptions, the fields are dials: a value applies as soon as what's typed is
+//! valid, and one that can't be used is refused under its field while the last good value
+//! stays in force.
+//!
+//! Keys: `projections/invest/{amount,cadence,when,rate,years,compounding}`, the answer
+//! `projections/invest/answer`, `…/paid-in`, `…/growth`, the chart `…/chart`, rows
+//! `…/after-{years}`, the example `…/example`.
+
+use rune::{Align, El, TextEdit, Tx, col, row, text};
+use rune_kit::{Field as KitField, Kit, SegmentedControl, Select, SelectAppearance, SelectState, TextInput};
+
+use super::years_word;
+use crate::app::App;
+use crate::model::invest::{Cadence, Compounding, InvestPlan, parse_years};
+use crate::model::projection::{format_rate, format_rate_percent, parse_rate};
+use crate::model::{Date, Money};
+use crate::ui::plot::Plot;
+use crate::ui::theme::{CARD_LABEL, HEADLINE, book_ink, tabular};
+use crate::ui::{MoneyText, card, section};
+
+/// A field being typed in, and why what it holds can't be used.
+#[derive(Clone, Debug, Default)]
+pub struct Cell {
+    pub edit: TextEdit,
+    pub error: Option<String>,
+}
+
+/// The view's transient state: the fields while typed in, the cadence menu, the chart hover.
+#[derive(Clone, Debug, Default)]
+pub struct Form {
+    pub amount: Option<Cell>,
+    pub rate: Option<Cell>,
+    pub years: Option<Cell>,
+    pub cadence_menu: SelectState,
+    pub hover: Option<usize>,
+}
+
+/// Which typed field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Input {
+    Amount,
+    Rate,
+    Years,
+}
+
+/// What a field shows for the saved plan.
+pub fn shown(p: &InvestPlan, input: Input) -> String {
+    match input {
+        Input::Amount if p.amount.is_zero() => String::new(),
+        Input::Amount => p.amount.format_plain(),
+        Input::Rate => format_rate(p.annual_rate_bp),
+        Input::Years => p.years.to_string(),
+    }
+}
+
+fn slot(f: &mut Form, input: Input) -> &mut Option<Cell> {
+    match input {
+        Input::Amount => &mut f.amount,
+        Input::Rate => &mut f.rate,
+        Input::Years => &mut f.years,
+    }
+}
+
+fn cell(f: &Form, input: Input) -> Option<&Cell> {
+    match input {
+        Input::Amount => f.amount.as_ref(),
+        Input::Rate => f.rate.as_ref(),
+        Input::Years => f.years.as_ref(),
+    }
+}
+
+/// The lens to a field's draft, created from the saved value on first use.
+fn lens(input: Input) -> impl for<'a> Fn(&'a mut App) -> &'a mut TextEdit + Clone + 'static {
+    move |s: &mut App| {
+        let current = shown(&s.data.invest, input);
+        &mut slot(&mut s.projections.invest, input).get_or_insert_with(|| Cell { edit: TextEdit::new(current), error: None }).edit
+    }
+}
+
+impl App {
+    /// A field was typed in: what it holds applies at once if it can be used.
+    pub fn invest_typed(&mut self, input: Input) {
+        let symbol = self.symbol().to_owned();
+        let Some(c) = slot(&mut self.projections.invest, input).as_mut() else { return };
+        let typed = c.edit.text.clone();
+        let mut plan = self.data.invest;
+        let result = match input {
+            // An empty amount is "nothing yet": the screen shows an example.
+            Input::Amount if typed.trim().is_empty() => {
+                plan.amount = Money::ZERO;
+                Ok(())
+            }
+            Input::Amount => Money::parse_non_negative(&typed, &symbol).map(|m| plan.amount = m).map_err(|e| e.to_string()),
+            Input::Rate => parse_rate(&typed).map(|bp| plan.annual_rate_bp = bp).map_err(|e| e.to_string()),
+            Input::Years => parse_years(&typed).map(|y| plan.years = y),
+        };
+        c.error = result.err();
+        if c.error.is_none() && plan != self.data.invest {
+            self.edit(|d| d.invest = plan);
+            self.projections.invest.hover = None;
+        }
+    }
+
+    /// Leaving a field (or Return in it): a valid one goes back to showing the saved value; an
+    /// invalid one keeps what was typed and its message.
+    pub fn invest_committed(&mut self, input: Input) {
+        let slot = slot(&mut self.projections.invest, input);
+        if slot.as_ref().is_some_and(|c| c.error.is_none()) {
+            *slot = None;
+        }
+    }
+
+    /// Changes the plan (the pickers and switches).
+    pub fn set_invest(&mut self, f: impl FnOnce(&mut InvestPlan)) {
+        let mut plan = self.data.invest;
+        f(&mut plan);
+        if plan != self.data.invest {
+            self.edit(|d| d.invest = plan);
+            self.projections.invest.hover = None;
+        }
+    }
+}
+
+/// A typed field: `around` is what sits before and after the text (`$`, `%`, `years`).
+fn typed(s: &App, k: &Kit, input: Input, (label, placeholder): (&str, &str), width: f32, (lead, trail): (Option<&str>, Option<&str>)) -> El {
+    let f = &s.projections.invest;
+    let draft = cell(f, input);
+    let fresh;
+    let edit = match draft {
+        Some(c) => &c.edit,
+        None => {
+            fresh = TextEdit::new(shown(&s.data.invest, input));
+            &fresh
+        }
+    };
+    let affix = |t: &str| text(t.to_owned()).font(k.ty.ui_compact).color(k.c.text_muted);
+    let mut field = TextInput::new(edit)
+        .label(label.to_owned())
+        .placeholder(placeholder.to_owned())
+        .width(Some(width))
+        .text_style(tabular(k.ty.ui_compact))
+        .invalid(draft.is_some_and(|c| c.error.is_some()))
+        .select_all_on_focus(true)
+        .on_edit(lens(input))
+        .on_change(move |s: &mut App, _: &mut Tx| s.invest_typed(input))
+        .on_submit(move |s: &mut App, _: &mut Tx| s.invest_committed(input))
+        .on_blur(move |s: &mut App, _: &mut Tx| s.invest_committed(input));
+    if let Some(l) = lead {
+        field = field.leading(affix(l).pl(8.0));
+    }
+    if let Some(t) = trail {
+        field = field.trailing(affix(t).pr(8.0));
+    }
+    let key = match input {
+        Input::Amount => "projections/invest/amount",
+        Input::Rate => "projections/invest/rate",
+        Input::Years => "projections/invest/years",
+    };
+    let field = KitField::new().label(label.to_owned()).control(field.build(k).key(key)).error_opt(draft.and_then(|c| c.error.clone())).build(k);
+    col().w(width).child(field)
+}
+
+fn caption(k: &Kit, words: String) -> El {
+    text(words).font(k.ty.small).color(k.c.text_muted).wrap()
+}
+
+/// "10% is the growth over a full year; one month earns 0.797%."
+pub fn compounding_words(p: &InvestPlan) -> String {
+    let rate = format_rate_percent(p.annual_rate_bp);
+    let (year, month) = p.effective();
+    match p.compounding {
+        Compounding::Yearly => format!("{rate} is the growth over a full year; one month earns {:.3}%.", month * 100.0),
+        Compounding::Monthly => format!("{rate} \u{f7} 12 is added each month: {:.2}% over a year. The scenarios work this way.", year * 100.0),
+    }
+}
+
+/// When the first deposit goes in: today at the beginning of a period, a period on at its end.
+fn first_deposit(p: &InvestPlan, today: Date) -> Date {
+    if p.at_beginning {
+        return today;
+    }
+    match p.cadence {
+        Cadence::Weekly => today.add_days(7),
+        Cadence::EveryTwoWeeks => today.add_days(14),
+        Cadence::Monthly => today.add_months(1),
+        Cadence::Quarterly => today.add_months(3),
+        Cadence::Yearly => today.add_months(12),
+    }
+}
+
+fn inputs(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
+    let p = &s.data.invest;
+    let labels: Vec<&str> = Cadence::ALL.iter().map(|c| c.label()).collect();
+    let cadence = Select::new("projections/invest/cadence", &labels)
+        .appearance(SelectAppearance::Field)
+        .fill()
+        .label("How often")
+        .current(Some(p.cadence.label()))
+        .open_state(&s.projections.invest.cadence_menu, |s: &mut App| &mut s.projections.invest.cadence_menu)
+        .on_choose(|s: &mut App, label: &str, _: &mut Tx| {
+            if let Some(c) = Cadence::ALL.into_iter().find(|c| c.label() == label) {
+                s.set_invest(|p| p.cadence = c);
+            }
+        })
+        .build(k, layer)
+        .key("projections/invest/cadence-trigger");
+    let when = SegmentedControl::new(&["The beginning", "The end"], Some(usize::from(!p.at_beginning)))
+        .label("It goes in at")
+        .width(None)
+        .on_pick(|s: &mut App, i: usize, _: &mut Tx| s.set_invest(|p| p.at_beginning = i == 0))
+        .build(k)
+        .key("projections/invest/when");
+    let compounding = SegmentedControl::new(&["Yearly", "Monthly"], Some(usize::from(p.compounding == Compounding::Monthly)))
+        .label("Compounding")
+        .width(None)
+        .on_pick(|s: &mut App, i: usize, _: &mut Tx| s.set_invest(|p| p.compounding = if i == 1 { Compounding::Monthly } else { Compounding::Yearly }))
+        .build(k)
+        .key("projections/invest/compounding");
+    let labelled = |label: &str, control: El, under: String| {
+        col().w_full().gap(5.0).child(KitField::new().label(label.to_owned()).control(control).build(k)).child(caption(k, under))
+    };
+    let mut c = col()
+        .w_full()
+        .gap(14.0)
+        .child(typed(s, k, Input::Amount, ("Amount", "1,500"), 150.0, (Some(s.symbol()), None)))
+        .child(KitField::new().label("How often").control(cadence).build(k))
+        .child(labelled("It goes in at", when, format!("of each {}; the first on {}", p.cadence.period(), first_deposit(p, s.today).short())))
+        .child(
+            row()
+                .w_full()
+                .gap(14.0)
+                .items_start()
+                .child(typed(s, k, Input::Rate, ("Annual rate", "10"), 130.0, (None, Some("%"))))
+                .child(typed(s, k, Input::Years, ("For", "20"), 130.0, (None, Some("years")))),
+        )
+        .child(labelled("Compounding", compounding, compounding_words(p)));
+    if matches!(p.cadence, Cadence::Weekly | Cadence::EveryTwoWeeks) {
+        c = c.child(caption(k, "Every two weeks counts as 26 deposits a year, weekly as 52.".into()));
+    }
+    c = c.child(
+        caption(k, "Kept apart from the scenarios: the accounts' own monthly amounts already count that money.".into())
+            .pt(12.0)
+            .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak),
+    );
+    section(k, "projections/invest/inputs", "What goes in", None, c)
+}
+
+/// Before there is an amount: an example instead of a row of zeros.
+fn example(s: &App, k: &Kit) -> El {
+    let sym = s.symbol();
+    let eg = InvestPlan { amount: Money::from_cents(150_000), ..InvestPlan::default() };
+    let words = format!(
+        "For example {} at the beginning of each month, at 10% a year, for 20 years comes to {}. The answer, the deposits and the growth appear here as you type.",
+        eg.amount.format_whole(sym),
+        eg.outcome().value.format_whole(sym)
+    );
+    card(k).key("projections/invest/example").padding(28.0).gap(8.0).items_center().child(
+        col()
+            .max_w(420.0)
+            .gap(8.0)
+            .items_center()
+            .child(text("Type an amount to see what it grows to").font(CARD_LABEL).color(k.c.text_base).align(Align::Center).wrap())
+            .child(text(words).font(k.ty.ui).color(k.c.text_muted).align(Align::Center).wrap()),
+    )
+}
+
+fn answer(s: &App, k: &Kit) -> El {
+    let (p, sym) = (&s.data.invest, s.symbol());
+    if p.amount.is_zero() {
+        return example(s, k);
+    }
+    let o = p.outcome();
+    let by = s.today.add_months(p.years as i32 * 12).month_year();
+    let figure = |m: Money, words: String, key: &str| {
+        col()
+            .key(key.to_owned())
+            .gap(1.0)
+            .label(format!("{}, {words}", m.format(sym)))
+            .child(MoneyText::new(m, sym).whole().compact_if_huge().style(tabular(k.ty.ui_medium)).align_start().build(k))
+            .child(text(words).font(k.ty.small).color(k.c.text_muted).single_line())
+    };
+    let head = col()
+        .gap(4.0)
+        .child(text(format!("In {}, by {by}", years_word(p.years))).font(CARD_LABEL).color(k.c.text_muted))
+        .child(
+            MoneyText::new(o.value, sym)
+                .whole()
+                .compact_if_huge()
+                .style(HEADLINE)
+                .align_start()
+                .build(k)
+                .key("projections/invest/answer")
+                .label(format!("In {}: {}", years_word(p.years), o.value.format(sym))),
+        )
+        .child(
+            row()
+                .gap(28.0)
+                .pt(4.0)
+                .flex_wrap()
+                .child(figure(o.paid_in, format!("paid in \u{b7} {} deposits", crate::model::group_thousands(u64::from(o.deposits))), "projections/invest/paid-in"))
+                .child(figure(o.growth(), "growth".into(), "projections/invest/growth")),
+        );
+    // The value and what was paid in, year by year; the gap between them is the growth.
+    let path = p.path();
+    let ink = book_ink(k, s.book_color());
+    let n = path.len();
+    let stride = [1usize, 2, 5, 10].into_iter().find(|x| (n - 1) / x <= 6).unwrap_or(10);
+    let start = s.today.year();
+    let chart = Plot::new("projections/invest/chart", sym)
+        .label(format!("What the plan is worth over {}", years_word(p.years)))
+        .labels(path.iter().map(|x| if x.years == 0 { "Now".to_owned() } else { format!("After {}", years_word(x.years)) }))
+        .line("Value", path.iter().map(|x| x.value).collect(), ink)
+        .line("Paid in", path.iter().map(|x| x.paid_in).collect(), k.c.text_muted)
+        .band(0, 1)
+        .end_labels()
+        .include_zero()
+        .x_labels((0..n).filter(|i| i % stride == 0).map(|i| (i, if i == 0 { "Now".to_owned() } else { (start + i as i32).to_string() })))
+        .height(200.0)
+        .hovered(s.projections.invest.hover)
+        .on_hover(|s: &mut App, i| s.projections.invest.hover = i)
+        .build(k);
+    let other = p.other_outcome();
+    let rate = format_rate_percent(p.annual_rate_bp);
+    let said = format!(
+        "Each deposit grows from the day it goes in, at {rate} a year compounded {}. Compounded {} instead, the same plan gives {}. Today's money: no inflation, fees or tax.",
+        p.compounding.word(),
+        p.compounding.other().word(),
+        other.value.format_whole(sym)
+    );
+    card(k)
+        .key("projections/invest/result")
+        .padding(20.0)
+        .gap(14.0)
+        .child(head)
+        .child(chart)
+        .child(text(said).font(k.ty.ui).color(k.c.text_muted).wrap().key("projections/invest/stated"))
+        .child(table(s, k))
+}
+
+/// The years along the way: paid in, growth, the value, and the value two points either side.
+fn table(s: &App, k: &Kit) -> El {
+    let (p, sym) = (&s.data.invest, s.symbol());
+    let (low, high) = p.nearby_rates();
+    let (low, high) = (low.max(-crate::model::projection::MAX_RATE_BP), high.min(crate::model::projection::MAX_RATE_BP));
+    const W: f32 = 96.0;
+    let h = |t: String, strong: bool| {
+        text(t).font(if strong { k.ty.small_medium } else { k.ty.small }).color(k.c.text_muted).w(W).grow(1.0).align(Align::End).single_line()
+    };
+    let head = row()
+        .w_full()
+        .gap(8.0)
+        .py(6.0)
+        .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
+        .child(text("After").font(k.ty.small).color(k.c.text_muted).w(72.0))
+        .child(h("Paid in".into(), false))
+        .child(h("Growth".into(), false))
+        .child(h(format!("At {}", format_rate_percent(p.annual_rate_bp)), true))
+        .child(h(format!("at {}", format_rate_percent(low)), false))
+        .child(h(format!("at {}", format_rate_percent(high)), false));
+    let years = p.milestone_years();
+    let last = years.len();
+    let rows = years.into_iter().enumerate().map(|(i, y)| {
+        let o = p.after(y, p.annual_rate_bp, p.compounding);
+        let amount = |m: Money, strong: bool, muted: bool| {
+            let t = MoneyText::new(m, sym).whole().compact_if_huge().style(tabular(if strong { k.ty.ui_medium } else { k.ty.ui }));
+            if muted { t.muted() } else { t }.build(k).w(W).grow(1.0)
+        };
+        let mut r = row()
+            .key(format!("projections/invest/after-{y}"))
+            .w_full()
+            .gap(8.0)
+            .h(30.0)
+            .items_center()
+            .label(format!("After {}: {}", years_word(y), o.value.format(sym)))
+            .child(text(years_word(y)).font(k.ty.ui).color(k.c.text_base).w(72.0).single_line())
+            .child(amount(o.paid_in, false, false))
+            .child(amount(o.growth(), false, false))
+            .child(amount(o.value, true, false))
+            .child(amount(p.after(y, low, p.compounding).value, false, true))
+            .child(amount(p.after(y, high, p.compounding).value, false, true));
+        if i + 1 != last {
+            r = r.border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak);
+        }
+        r
+    });
+    col().key("projections/invest/table").w_full().child(head).children(rows)
+}
+
+/// The view's two blocks: what goes in, and what comes of it. Side by side when there's room.
+pub fn build(s: &App, k: &Kit, layer: &mut Vec<El>, page_w: f32) -> El {
+    let (form, result) = (inputs(s, k, layer), answer(s, k));
+    if page_w >= 820.0 {
+        row().key("projections/invest").w_full().gap(14.0).items_start().child(form.w(330.0)).child(result.grow(1.0).w(0.0).min_w(0.0))
+    } else {
+        col().key("projections/invest").w_full().gap(14.0).child(form).child(result)
+    }
+}

@@ -13,7 +13,10 @@ mod actions;
 mod assumptions;
 mod chart;
 mod dialogs;
+pub mod invest;
 mod milestones;
+#[cfg(test)]
+mod invest_tests;
 #[cfg(test)]
 mod tests;
 
@@ -29,8 +32,21 @@ pub const DEFAULT_HORIZON: u32 = 10;
 /// Horizons one click away.
 pub const HORIZONS: [u32; 6] = [1, 5, 10, 20, 30, 40];
 
+/// Which of Projections' two views shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum View {
+    /// The scenarios, their chart, assumptions and milestones.
+    #[default]
+    Scenarios,
+    /// "A regular investment": what a steady deposit grows to (`invest.rs`).
+    Invest,
+}
+
 /// Projections' transient view state.
 pub struct Ui {
+    pub view: View,
+    /// The regular-investment view's fields while typed in.
+    pub invest: invest::Form,
     /// Years ahead, 1 to 40.
     pub horizon: u32,
     /// The scenario whose assumptions are being edited (the first when unset or gone).
@@ -50,6 +66,8 @@ pub struct Ui {
 impl Default for Ui {
     fn default() -> Ui {
         Ui {
+            view: View::default(),
+            invest: invest::Form::default(),
             horizon: DEFAULT_HORIZON,
             selected: None,
             hover: None,
@@ -153,6 +171,39 @@ pub const SCENES: &[Scene] = &[
         }
         *s = App::scene(d, Route::Projections);
     }),
+    ("projections-invest", |s| {
+        // The owner's example: $1,500 at the beginning of each month, 10%, 20 years.
+        *s = App::scene(demo::data(), Route::Projections);
+        s.projections.view = View::Invest;
+        s.data.invest.amount = crate::model::Money::from_cents(150_000);
+    }),
+    ("projections-invest-biweekly", |s| {
+        *s = App::scene(demo::data(), Route::Projections);
+        s.projections.view = View::Invest;
+        s.data.invest = crate::model::invest::InvestPlan {
+            amount: crate::model::Money::from_cents(70_000),
+            cadence: crate::model::invest::Cadence::EveryTwoWeeks,
+            at_beginning: false,
+            annual_rate_bp: 700,
+            years: 30,
+            compounding: crate::model::invest::Compounding::Monthly,
+        };
+        s.projections.invest.hover = Some(18);
+    }),
+    ("projections-invest-empty", |s| {
+        // Nothing typed yet, in a book with no accounts: an example, not a row of zeros.
+        *s = App::scene(Data::new_file(), Route::Projections);
+        s.projections.view = View::Invest;
+    }),
+    ("projections-invest-invalid", |s| {
+        *s = App::scene(demo::data(), Route::Projections);
+        s.projections.view = View::Invest;
+        s.data.invest.amount = crate::model::Money::from_cents(150_000);
+        s.projections.invest.rate = Some(invest::Cell { edit: TextEdit::new("120"), error: None });
+        s.invest_typed(invest::Input::Rate);
+        s.projections.invest.years = Some(invest::Cell { edit: TextEdit::new("0"), error: None });
+        s.invest_typed(invest::Input::Years);
+    }),
     ("projections-breakdown", |s| {
         *s = App::scene(demo::data(), Route::Projections);
         s.duplicate_edited_scenario();
@@ -184,9 +235,25 @@ fn thin_data() -> Data {
     d
 }
 
+/// The switch between the two views, first among the toolbar's scope controls.
+fn view_switch(s: &App, k: &Kit) -> El {
+    rune_kit::SegmentedControl::new(&["Scenarios", "A regular investment"], Some(usize::from(s.projections.view == View::Invest)))
+        .label("View")
+        .fit()
+        .on_pick(|s: &mut App, i: usize, _: &mut Tx| s.projections.view = if i == 1 { View::Invest } else { View::Scenarios })
+        .build(k)
+        .key("projections/view")
+}
+
 pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     let d = &s.data;
-    let header = TopBar::new("Projections");
+    let header = TopBar::new("Projections").scope(view_switch(s, k));
+    if s.projections.view == View::Invest {
+        // The calculator needs no accounts: it stands apart from the book's balances.
+        let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
+        let page_w = crate::ui::page_width(cx.window_size().0, sidebar);
+        return header.subtitle("What a regular investment grows to").over(page(k, "projections-invest", [invest::build(s, k, layer, page_w)]));
+    }
     if d.active_accounts().next().is_none() {
         let empty = EmptyState::new(
             "No accounts to project",

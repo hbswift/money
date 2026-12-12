@@ -261,6 +261,7 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
   overview.rs          the Overview's figures, composition, biggest changes          (overview)
   book.rs              book colour, name rules, BookSummary                          (books)
   trend.rs             an account's balances over the last 12 months             (net worth)
+  invest.rs            what a regular investment grows to (the arithmetic is in its header)  (projections)
   tags.rs              tags on bills: parsing a typed field, the filter, rename/merge/delete  (expenses)
   places.rs            where accounts are held: groups, subtotals, the places that moved  (net worth)
   demo.rs              demo::data() (realistic, today() = 2026-11-20) and demo::extreme()
@@ -274,7 +275,8 @@ src/networth/          summary block + chart (summary.rs), accounts/compare tabl
 src/expenses/          stat strip + monthly bars (summary.rs), year over year + grid (tables.rs),
                        bills tab (bills.rs), bill dialog, categories dialog, tags (tags.rs: the
                        bill form's field, the toolbar filter, the Tags dialog), actions.rs, tests.rs
-src/projections/       chart + horizon (chart.rs), assumptions, milestones, dialogs, tests.rs
+src/projections/       chart + horizon (chart.rs), assumptions, milestones, dialogs, tests.rs;
+                       invest.rs: the second view, "A regular investment" (invest_tests.rs)
 src/settings/          this book (name, colour, symbol, file, export) and all books
 packaging/             Dockerfile, build-mac.sh, package-mac.sh, icon/make_icon.py
 scripts/snaps.sh       render scenes in light and dark
@@ -411,6 +413,7 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 | `expenses-add-tags`, `expenses-tags-dialog`, `expenses-tag-rename` | the bill dialog with a tag being typed and one offered; the Tags dialog; renaming onto an existing tag (a merge) |
 | `projections`, `projections-empty`, `projections-extreme`, `projections-no-snapshot` | Projections with demo data / no accounts / extreme / no balances yet |
 | `projections-single`, `projections-editing`, `projections-invalid` | one scenario; assumptions being typed; inline errors |
+| `projections-invest`, `projections-invest-biweekly`, `projections-invest-empty`, `projections-invest-invalid` | "A regular investment": the owner's example ($1,500 monthly, 10%, 20 years); $700 every two weeks compounded monthly, hovered; nothing typed yet (an example); inline errors |
 | `projections-rename`, `projections-delete`, `projections-breakdown`, `projections-archived` | rename / delete dialogs; 40 years, hovered; an archived account held flat |
 | `settings`, `settings-invalid` | Settings for Home with Nora and Theo listed / an invalid currency symbol |
 | `notice` | the notice banner (a book kept aside) |
@@ -652,6 +655,14 @@ add, rename, duplicate and delete them and edit any account's assumptions per sc
 horizon (1–40 years): a chart draws every scenario's net worth as its own line, and a table gives
 each scenario's projected net worth at milestone years, with assets and liabilities.
 
+**A regular investment.** Projections' second view (a switch in the toolbar), apart from the
+scenarios so the same money isn't counted twice: an amount, how often (weekly, every two
+weeks, monthly, quarterly, yearly), at the beginning or end of each period, an annual rate
+and a number of years give what it grows to, what was paid in and the growth, a chart of the
+two, and a table of the years along the way with the rate two points either side. Compounding
+is yearly by default with a visible Yearly/Monthly switch; the screen states which is in use
+and gives the other answer. The inputs are saved with the book (`Data::invest`).
+
 **Overview.** The landing screen: net worth now and its change since the last snapshot; assets and
 liabilities, each with a bar of what it's made of; this year's spending and utilities against
 last year's to the same date; the net-worth history chart; where the Expected scenario puts net
@@ -698,6 +709,11 @@ purpose):
 - The app: closing the window quits (after saving); menu commands wait while a dialog is
   open; view choices (window, screen, sidebar, open book, projection horizon and scenario) are
   remembered outside the data files.
+- A regular investment: a year counts 52 weekly or 26 two-weekly deposits; rates are limited
+  like the scenarios' (−50% to 50%), years to 1–60; an empty amount shows an example rather
+  than zeros; the first deposit is today (beginning) or one period on (end); fields apply as
+  typed, like the assumptions. Which of the two views shows isn't remembered between
+  launches; the calculator works in a book with no accounts.
 - Tags: compared ignoring case and inner/outer space, saved in the spelling first used, at
   most 40 characters, never containing a comma. The Tags control and the bill list's Tags
   column appear with the book's first tag. Under a tag filter the screen's figures are

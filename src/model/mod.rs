@@ -11,6 +11,7 @@ pub mod demo;
 pub mod demo_more;
 pub mod expenses;
 mod ids;
+pub mod invest;
 mod money;
 pub mod overview;
 pub mod places;
@@ -51,6 +52,9 @@ pub struct Data {
     pub categories: Vec<ExpenseCategory>,
     pub bills: Vec<Bill>,
     pub scenarios: Vec<Scenario>,
+    /// Projections' "A regular investment" inputs.
+    #[serde(skip_serializing_if = "invest::InvestPlan::is_default")]
+    pub invest: invest::InvestPlan,
     /// The next id [`Data::new_id`] hands out. Ids are unique across every kind of record.
     pub next_id: u64,
 }
@@ -85,6 +89,7 @@ impl Default for Data {
             categories: Vec::new(),
             bills: Vec::new(),
             scenarios: Vec::new(),
+            invest: invest::InvestPlan::default(),
             next_id: 1,
         }
     }
