@@ -117,7 +117,7 @@ fn set_by_mouse_on_a_typed_payslip_then_cleared_the_page_is_as_it_was() {
     let mut rt = tall(App::scene(before.clone(), Route::Pay));
     assert_eq!(name_of(&rt, "pay/take-home"), "Take-home a year: $70,043.67");
     assert!(!shown_key(&rt, "pay/worked-federal") && !shown_key(&rt, "pay/tax-notes") && !shown_key(&rt, "pay/estimate-tables"));
-    assert!(shows_text(&rt.accessibility_json(), "set a filing status and a state under Edit"), "the page says what it could work out");
+    assert!(shows_text(&rt.accessibility_json(), "set a filing status under Edit\u{2026} and Money works out federal income tax"), "the page says what it could work out");
 
     rt.click("pay/edit-person");
     frames(&mut rt, 3);
@@ -319,6 +319,12 @@ fn the_forms_help_follows_what_is_worked_out_for_the_person() {
     rt.click("pay/person-form/submit");
     frames(&mut rt, 3);
     assert_eq!(name_of(&rt, "pay/tax-notes/needs-filing"), "Texas is set as Alex's state and has no income tax on wages. Choose a filing status under Edit\u{2026} to have federal income tax worked out.");
+    // The page's general invitation promises a state's income tax only of a state that taxes
+    // wages, and names the typed lines to remove as the federal or state income tax ones (a
+    // local income tax line, which Money doesn't work out, stays).
+    let invitation = name_of(&rt, "pay/estimate");
+    assert!(invitation.contains("Money works out federal income tax from its bundled tables, and the state's too with a state that taxes wages"));
+    assert!(invitation.contains("then remove a federal or state income tax line typed by hand") && !invitation.contains("any income tax line"));
 
     // A filing status and no state: the state's income tax is still the person's to type.
     rt.click("pay/edit-person");

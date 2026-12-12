@@ -143,7 +143,7 @@ pub fn lines(s: &App, k: &Kit, p: &Person, width: f32) -> El {
         let none = if b.income_tax.is_worked() {
             "Only the income tax worked out from the tables comes off so far. Add the other lines of a payslip: Social Security, Medicare, a 401(k), health insurance."
         } else {
-            "No taxes or deductions yet, so all of the salary is taken home. Add each line of a payslip: federal and state tax, Social Security, Medicare, a 401(k), health insurance. Or set a filing status and a state under Edit\u{2026} and federal and state income tax are worked out from Money's tables."
+            "No taxes or deductions yet, so all of the salary is taken home. Add each line of a payslip: federal and state tax, Social Security, Medicare, a 401(k), health insurance. Or set a filing status under Edit\u{2026} and federal income tax is worked out from Money's tables, and the state's too with a state that taxes wages."
         };
         body = body.child(text(none).font(k.ty.ui).color(k.c.text_muted).wrap().key("pay/no-lines"));
     }

@@ -177,7 +177,7 @@ pub fn about(k: &Kit, p: &Person, t: &IncomeTax) -> El {
     } else if worked {
         "An estimate, not tax advice. Federal income tax comes from the tables bundled with Money, for the filing status set under Edit\u{2026}. Social Security, Medicare and every other line are as typed, and a typed percentage won't follow a bracket as pay changes."
     } else {
-        "An estimate from the lines you entered, not tax advice. A percentage copied from one payslip won't follow a tax bracket as pay changes: set a filing status and a state under Edit\u{2026} and Money works out federal and state income tax from its bundled tables (then remove any income tax line typed by hand, which would still count). Social Security, Medicare and every other line stay as typed."
+        "An estimate from the lines you entered, not tax advice. A percentage copied from one payslip won't follow a tax bracket as pay changes: set a filing status under Edit\u{2026} and Money works out federal income tax from its bundled tables, and the state's too with a state that taxes wages (then remove a federal or state income tax line typed by hand, which would still count). Social Security, Medicare and every other line stay as typed."
     };
     let mut out = col().w_full().gap(4.0).child(small("pay/estimate", first));
     if worked {
