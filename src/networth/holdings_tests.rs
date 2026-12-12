@@ -369,3 +369,31 @@ fn holdings_in_an_account_with_no_balance_yet_say_so() {
     frames(&mut rt, 2);
     assert!(shows_text(&rt.accessibility_json(), "$1,900.00 more than the balance of $1,000.00 recorded on Nov 20, 2026."));
 }
+
+#[test]
+fn refresh_prices_isnt_offered_on_a_page_it_wouldnt_price() {
+    // An active asset with ticker holdings: the button is on its page.
+    let mut rt = runtime(App::scene(demo_more::held(), Route::NetWorth));
+    let brokerage = rt.state.data.accounts.iter().find(|a| a.name == "Brokerage").map(|a| a.id).unwrap_or_else(|| panic!("Brokerage"));
+    rt.update(move |s, _| s.networth.account = Some(brokerage));
+    rt.frame(0.0);
+    frames(&mut rt, 2);
+    assert!(node(&rt.accessibility_json(), "prices/refresh").is_some());
+    // Archived: a refresh skips its holdings, so the button isn't there (it is on Net worth,
+    // for the other accounts).
+    rt.update(move |s, _| s.edit(|d| d.set_archived(brokerage, true)));
+    frames(&mut rt, 2);
+    assert!(node(&rt.accessibility_json(), "prices/refresh").is_none(), "not on an archived account's page");
+    // Changed into a debt: the same.
+    rt.update(move |s, _| {
+        s.edit(|d| {
+            d.set_archived(brokerage, false);
+            d.update_account(brokerage, "Margin loan", crate::model::AccountCategory::Loan);
+        });
+    });
+    frames(&mut rt, 2);
+    assert!(node(&rt.accessibility_json(), "prices/refresh").is_none(), "not on a debt's page");
+    rt.update(|s, _| s.close_account());
+    frames(&mut rt, 2);
+    assert!(node(&rt.accessibility_json(), "prices/refresh").is_some(), "still on Net worth: the Roth IRA has holdings");
+}
