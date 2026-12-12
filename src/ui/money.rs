@@ -118,9 +118,7 @@ impl MoneyText {
     pub fn build(self, k: &Kit) -> El {
         let s = &self.symbol;
         // Owed and below zero: the lender's debt to you, written as a credit.
-        // (One that rounds to nothing in whole units is "$0", not "$0 credit".)
         let owed_below = self.owed && self.amount.is_negative() && !matches!(self.tone, Tone::Change { .. });
-        let credit = owed_below && !(self.whole && self.amount.abs().cents() < 50);
         let m = if owed_below { self.amount.abs() } else { self.amount };
         let label = match (self.tone, self.compact) {
             (Tone::Change { .. }, true) => {
@@ -137,7 +135,9 @@ impl MoneyText {
             _ if self.whole => m.format_whole(s),
             (_, false) => m.format(s),
         };
-        let label = if credit { format!("{label} credit") } else { label };
+        // (One that rounds to nothing as shown, in whole units or compact, is "$0", not
+        // "$0 credit".)
+        let label = if owed_below && label != format!("{s}0") { format!("{label} credit") } else { label };
         let color = match self.tone {
             // Zero as shown: a whole-unit change under half a unit reads "$0", so no colour.
             _ if (m.is_zero() || (self.whole && m.abs().cents() < 50)) && self.tone != Tone::Plain => k.c.text_muted,

@@ -352,4 +352,16 @@ fn a_credit_under_half_a_unit_is_nothing_in_whole_units() {
     assert_eq!(crate::ui::owed_words_whole(Money::from_cents(-50), "$"), "$1 credit");
     assert_eq!(crate::ui::owed_words_whole(Money::from_cents(-12_000), "$"), "$120 credit");
     assert_eq!(crate::ui::owed_words(Money::from_cents(-25), "$"), "$0.25 credit", "to the cent it is a credit");
+    // The same on a chart's readout, which is compact: the card 25 cents in credit.
+    let mut d = crate::model::demo_more::overpaid();
+    let card = d.accounts.iter().find(|a| a.name == "Visa Signature").map(|a| a.id).unwrap_or_else(|| panic!("the card"));
+    let latest = d.latest_snapshot().map(|s| s.date).unwrap_or_else(|| panic!("a snapshot"));
+    d.record_balance(latest, card, Money::from_cents(-25));
+    let mut app = App::scene(d, Route::NetWorth);
+    app.networth.account = Some(card);
+    let mut rt = runtime(app);
+    rt.frame(0.0);
+    frames(&mut rt, 2);
+    let tree = rt.accessibility_json().to_string();
+    assert!(tree.contains("Visa Signature $0") && !tree.contains("$0 credit"), "nothing owed, and no credit to speak of");
 }

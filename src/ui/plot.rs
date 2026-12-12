@@ -45,7 +45,11 @@ impl Line {
     fn words(&self, i: usize, symbol: &str) -> String {
         match self.values.get(i) {
             None => "–".to_owned(),
-            Some(v) if self.owed && v.is_negative() => format!("{} credit", v.abs().format_compact(symbol)),
+            // (A credit that rounds to nothing as shown is "$0", not "$0 credit".)
+            Some(v) if self.owed && v.is_negative() => {
+                let shown = v.abs().format_compact(symbol);
+                if shown == format!("{symbol}0") { shown } else { format!("{shown} credit") }
+            }
             Some(v) => v.format_compact(symbol),
         }
     }

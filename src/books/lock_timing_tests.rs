@@ -240,4 +240,10 @@ fn a_file_picked_after_the_book_locked_opens_no_preview() {
     rt.resolve_file_dialog(Some("/tmp/Export.json".into())).unwrap_or_else(|e| panic!("{e:?}"));
     crate::testutil::frames(&mut rt, 2);
     assert!(rt.state.is_locked() && rt.state.books.import.is_none());
+    // Asked for from the lock screen itself (its switcher offers it), an import goes ahead.
+    rt.update(|s, tx| s.open_import(tx));
+    crate::testutil::frames(&mut rt, 2);
+    rt.resolve_file_dialog(Some("/tmp/Export.json".into())).unwrap_or_else(|e| panic!("{e:?}"));
+    crate::testutil::frames(&mut rt, 2);
+    assert!(rt.state.is_locked() && rt.state.books.import.is_some());
 }

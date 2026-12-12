@@ -37,10 +37,13 @@ impl App {
 
     /// Asks for a file to import (the system's Open dialog).
     pub fn choose_import_file(&mut self, tx: &mut Tx) {
-        super::chooser::open_money_file(tx, |s: &mut App, picked: Option<PathBuf>| {
-            // A file picked after the book locked (the Open dialog was up when its time ran
-            // out) opens nothing: no dialog of the app's stands above a lock screen.
-            if let Some(path) = picked.filter(|_| !s.is_locked()) {
+        // Asked for from a lock screen (the switcher is there), the import goes ahead as from
+        // anywhere: it shows nothing of the locked book.
+        let was_locked = self.is_locked();
+        super::chooser::open_money_file(tx, move |s: &mut App, picked: Option<PathBuf>| {
+            // A file picked after the book locked meanwhile (the Open dialog was up when its
+            // time ran out) opens nothing: no preview appears over a lock screen unasked.
+            if let Some(path) = picked.filter(|_| was_locked || !s.is_locked()) {
                 s.inspect_import(path);
             }
         });
