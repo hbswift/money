@@ -14,7 +14,8 @@ revision `8aed060e62bc`.
 - **Data entry is manual.** No bank connections, no CSV import. Each book's data lives in one
   local file; the Books folder is the list of books. **The one network access is "Refresh
   prices"** (the owner's call, December 2026, reversing "no network access at all"): only
-  when its button is pressed, after a consent per book, sending the ticker symbols of the
+  when its button is pressed, after a consent per book for each service (a service is named,
+  with what it would be sent, before anything goes to it), sending the ticker symbols of the
   book's holdings (and metals' futures symbols) to Yahoo Finance, and its coins' ids with the
   book's currency code to CoinGecko, and nothing else (`src/prices/`). Nothing runs in the
   background, and scenes, snaps and tests have no network source at all.
@@ -278,8 +279,10 @@ src/books/             books: one file each in <data folder>/Books
   trash.rs             moving a deleted book to the Trash (macOS, freedesktop, test folder)
   ENCRYPTION.md        how a book with a password is encrypted, and what is kept in the Keychain
   crypt.rs             the encrypted envelope: Lock (key + salt + cost), seal, Envelope::open
-  vault.rs             Keys (this session's), Vault (the Keychain: unlock window, Touch ID),
-                       LockAfter (this Mac's time-to-lock), Presence (a fingerprint), Security
+  keys.rs              Keys: this session's keys by file, each with its unlock time and window;
+                       which book is on screen; which files are known as encrypted
+  vault.rs             Vault (the Keychain: unlock window, Touch ID), LockAfter (this Mac's
+                       time-to-lock), Presence (a fingerprint), Security
   lock.rs              the lock screen, set/change/remove password, the Touch ID offer, Lock now
   actions.rs           App methods: switch, new, import, rename, delete, export
   replies.rs           `App::handle_reply`: what happens when the store answers
@@ -299,7 +302,8 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
                        PersonId, PayLineId, BonusId
   money.rs             Money (i64 cents): parse, format, format_signed/whole/compact/plain
   date.rs              Date (calendar date): today, month arithmetic, iso/short formats
-  accounts.rs          accounts, snapshots, totals, compare, history, balances form (net worth)
+  accounts.rs          accounts, snapshots, totals, compare, history             (net worth)
+  balances.rs          the "Update balances" form's data: what it lists, saving it (net worth)
   expenses.rs          categories, bills, periods, year/month/category rollups      (expenses)
   projection.rs        scenarios, assumptions, rates as typed, the projection engine (projections)
   overview.rs          the Overview's figures, composition, biggest changes          (overview)
@@ -400,8 +404,11 @@ app.open_delete_book(name)  app.export_copy(tx)  app.refresh_books()
   other book is opened, created or imported in its place** (`Worker::refusal`): its newest
   edits exist only in memory, so the app stays in it, says why, and hands the data over again
   on the next try (`App::resave_after_failure`, also on quit). The same holds for moving
-  that book to the Trash (the file would be behind the screen), and a rename takes the record
-  of the failure to the new name. `App::flush` polls once more after waiting, so a switch or
+  that book to the Trash (the file would be behind the screen) and for locking it (the edits
+  would go with the document: `Reply::LockRefused`, and the lock timer asks again only once
+  another save has been written), and a rename takes the record of the failure to the new
+  name. A save that reaches the store after its book was locked is refused and reported but
+  not recorded as holding the app (the app no longer has that book). `App::flush` polls once more after waiting, so a switch or
   rename still under way at quit is acted on before the view is remembered. Names a new or
   renamed book can't take come from `App::taken_names`: the listed books and the open one,
   even if its file has been renamed away in Finder (it still saves under its name).
@@ -476,6 +483,7 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 | `networth-refresh-consent`, `networth-refreshing`, `networth-refreshed`, `networth-refresh-partial`, `networth-refresh-offline`, `networth-account-priced` | Refresh prices (canned answers): the first-time consent; under way; done, with accounts carried forward; some symbols not priced; no answer at all; an account's page with "prices from" and a holding priced in another currency |
 | `networth-crypto`, `networth-metal`, `networth-holding-coin`, `networth-holding-metal`, `networth-crypto-consent`, `networth-crypto-refreshed` | `demo_more::hoard()`: a crypto account's page (coins with their CoinGecko ids); physical gold and silver with the futures-price note; the holding dialog on Crypto and on Metal; the consent naming Yahoo and CoinGecko; a refresh in which CoinGecko refused |
 | `overview-places`, `projections-places` | "Biggest changes" read by place; assumptions under place headings with their subtotal at the horizon |
+| `networth-consent-another`, `networth-consent-currency` | the consent for a service not agreed to yet (CoinGecko, after Yahoo); the book's currency asked for alone |
 | `networth-add`, `networth-add-next`, `networth-add-invalid`, `networth-edit` | Add account (empty / after "Add another" / inline errors), Edit account |
 | `networth-update`, `networth-update-replace`, `networth-update-invalid`, `networth-update-long` | Update balances: new, replacing a same-date snapshot, errors, 18 accounts (scrolls) |
 | `networth-compare-year`, `networth-breakdown` | the table comparing a year apart across a closed account; the chart with assets and liabilities, hovered |
@@ -494,6 +502,7 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 | `pay-add-person`, `pay-edit-person`, `pay-salary`, `pay-line`, `pay-line-invalid`, `pay-bonus`, `pay-raises`, `pay-delete-person` | Pay's dialogs: add / edit person, change salary, a line (and its inline errors), a bonus, raises, delete confirm |
 | `retirement`, `retirement-short`, `retirement-couple`, `retirement-setup`, `retirement-empty` | `demo_more::retiring()`: the plan works, with an earlier age offered; the money runs out; two people; a book whose page hasn't been filled in; a book with no accounts |
 | `retirement-income`, `retirement-invalid` | the income dialog; inline errors under two dials |
+| `retirement-archived`, `retirement-untested` | an archived account that still has a balance, in the tick-list; retiring at the end age ("Nothing to test") |
 | `settings`, `settings-invalid` | Settings for Home with Nora and Theo listed / an invalid currency symbol |
 | `notice` | the notice banner (a book kept aside) |
 | `books-switcher`, `books-nora`, `books-nora-networth` | the switcher open over Home; Nora (violet, no debts) on Overview / Net worth |
@@ -501,6 +510,7 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 | `books-rename`, `books-delete`, `books-delete-open` | Rename "Nora"; Delete "Theo"; Delete the open book |
 | `books-locked`, `books-locked-touch-id`, `books-locked-wrong`, `books-switcher-locked` | a locked book's screen; with Touch ID and a note that no fingerprint was given; a wrong password; the switcher with a locked book ("Locked", not counted) |
 | `books-new-password`, `books-new-locked-file`, `books-password-set`, `books-password-change`, `books-password-remove`, `books-touch-id-offer`, `settings-encrypted` | New book with a password; an encrypted file chosen for import (its password asked first); the set / change / remove dialogs; the Touch ID offer; Settings for an encrypted book |
+| `settings-locked-book`, `settings-prices-allowed` | Settings with a locked book in All books ("Locked", Open); the Prices line once Refresh prices is allowed (its off switch) |
 | `first-launch`, `books-migrated`, `books-empty`, `books-hidden-sidebar` | no book yet; the note after migrating; a new empty book; the switcher in the toolbar |
 | `widgets`, `widgets-confirm` | every shared widget; the confirm dialog open |
 
@@ -670,7 +680,13 @@ How the code implements these:
   field). A locked book is never set aside, summarised or written. The Keychain holds the
   book's key, never its password, through `rune::credentials` (`vault.rs`); tests and scenes
   get an in-memory vault (`Vault::memory` / `Vault::scripted`) and can't reach the real one:
-  only `main` passes `Vault::system` to `App::start_with`.
+  only `main` passes `Vault::system` to `App::start_with`. The store's thread holds this
+  session's keys (`keys.rs`) with each one's unlock time and window and knows which book is
+  on screen: that one is locked by the app's timer (after saving), every other one by the
+  store when its time is up (the next listing or opening). A file this session has known as
+  encrypted is never written readable by a save or an export, whatever is at its path; a
+  failed write leaves no temp file. An imported encrypted file gets a salt and key of its
+  own from the same password (the Keychain's items are named by salt).
 - **The corrupt-file rule, per book** (`books::folder::open`): a file that can't be parsed, has
   no version, or comes from a newer version is renamed to `<Name>.json.corrupt-<YYYYMMDD-HHMMSS>`
   (never overwritten; no longer a `.json`, so no longer a book) and the app says so and opens
@@ -745,16 +761,18 @@ fund is an ordinary ticker. Both are refreshed by the same button, with the same
 **Refresh prices.** A button on Net worth and on an account's page (when the book holds
 anything a price can be fetched for) asks Yahoo Finance's chart endpoint for each ticker's
 price and CoinGecko's simple price for every coin at once, off the UI thread, and can be
-stopped. The first time in a book a consent lists exactly what is sent
-(the symbols) and to whom, and asks the book's currency code; Settings keeps the statement
-and an off switch. A holding priced in the book's currency becomes shares times price; one
+stopped. Before a service is first asked in a book a consent lists exactly what is sent
+(the symbols) and to whom, and asks the book's currency code; consent is per service, so a
+book that agreed with only tickers is asked again before its first coin id goes to CoinGecko.
+Settings keeps the statement and an off switch (it can't turn consent on). A holding priced in the book's currency becomes shares times price; one
 in another currency is left as typed and says so. A refresh that priced something is the
 day's snapshot (a later one the same day replaces it): a balance typed by hand that day
 stands, other accounts with repriced holdings move by what their holdings moved, and the rest
 are carried forward and labelled so rather than shown as a $0.00 change. Snapshots has a
 "Recorded by" column (Typed / Price refresh / Typed, then prices refreshed). A banner says
 what happened (how many prices, when they were quoted, what wasn't priced and why: not found,
-no answer, refused for now, unreadable) with Undo; a refresh that priced nothing makes no
+no answer, refused for now, unreadable) with Undo, offered only while the holdings and that
+day's snapshot are still exactly what the refresh left; a refresh that priced nothing makes no
 snapshot. The button rests for a minute. The default comparison is still the snapshot before.
 
 **Expenses.** Bills have a date, category, amount and optional payee/note. Categories are
@@ -837,14 +855,18 @@ encrypts it again. Opened without its key it shows a lock screen (name, colour, 
 the password field, Unlock on Return) and nothing of it is in memory. After a successful
 unlock it stays unlocked on this Mac for a set time that survives quitting (this Mac's
 setting in Settings: every time the app opens, 15 minutes, 1 hour, 4 hours, 12 hours by
-default, 1 day, 1 week; counted per book from its unlock), then asks again, also while open.
+default, 1 day, 1 week; counted per book from its unlock), then asks again, also while open
+and also when it was left for another book (it then shows "Locked" in the switcher).
 Straight after the password, once per book per Mac, the app offers Touch ID; with it on, a
 fingerprint opens the book when the time is up. "Lock now" (File menu, the switcher,
-Settings) forgets both and only the password opens it. A wrong password is said under the
+Settings) forgets both and only the password opens it, after which Touch ID is offered
+again. A book whose latest changes couldn't be saved, or whose file has been moved away,
+isn't locked: it stays open and says why. A wrong password is said under the
 field; a damaged file gets the corrupt-file rule. Changing the password warns that older
 copies keep the old one; an export is encrypted the same; an encrypted file being imported
-asks for its password before its preview and keeps it. A locked book shows "Locked" in the
-switcher and isn't counted in the line adding books up. "A forgotten password cannot be
+asks for its password before its preview and keeps it (under a key of its own). A locked
+book shows "Locked" in the switcher and in Settings (where it can be opened, to its lock
+screen) and isn't counted in the line adding books up. "A forgotten password cannot be
 recovered" is said where a password is set, on the lock screen and in Settings. No hint.
 
 **Settings.** This book: name (Rename…), colour, currency symbol, password, its file (Show in
@@ -881,7 +903,10 @@ purpose):
   included). A retired year's spending comes out at the start of the year and the rest then
   grows. The gains rate is applied to the whole withdrawal (said on the page). Income beyond
   a year's spending isn't saved. The inputs are dials (applied as typed). The owner hasn't
-  confirmed the year-by-year test against the 4% rule; both are shown (see TODO.md).
+  confirmed the year-by-year test against the 4% rule; both are shown (see TODO.md). A plan
+  with no retired year (retiring at or past the end age) tests nothing and doesn't "work":
+  the page says "Nothing to test". An archived account that still has a balance is in the
+  tick-list (marked archived), because the plan starts from it as Projections does.
 - Pay: a fixed line is an amount per payday (as a payslip prints it), times the paydays in a
   year; a percentage is of gross pay for before-tax and after-tax lines and of taxable pay
   (gross less before-tax lines) for taxes; rounding is to the cent, half away from zero. The
@@ -891,7 +916,8 @@ purpose):
   past salaries are removed without a confirmation (they are quick to re-enter); a person is
   deleted only after one, with Cancel the default. Changing the usual raise carries to years
   that had none of their own. Deductions are written with a minus in the muted ink, not the
-  loss colour.
+  loss colour. Taxable pay is never below zero (before-tax lines larger than a what-if
+  salary leave nothing to tax).
 - A regular investment: a year counts 52 weekly or 26 two-weekly deposits; rates are limited
   like the scenarios' (−50% to 50%), years to 1–60; an empty amount shows an example rather
   than zeros; the first deposit is today (beginning) or one period on (end); fields apply as
@@ -911,7 +937,13 @@ purpose):
   that account; only a changed line counts as typed by hand. Undo is offered while the
   banner is up (it isn't kept in the file). Requests go one symbol at a time; after a refusal
   (HTTP 429) or two requests without an answer the rest aren't tried. The quote's time is
-  shown as the newest among what was priced, and per account on its page.
+  shown as the newest among what was priced, and per account on its page. A quote's currency
+  must be exactly the book's code (Yahoo's `GBp` is pence, not `GBP`). A balance recorded by
+  hand over one a refresh wrote counts as typed. Holdings of archived accounts aren't
+  repriced, and a refresh that priced only accounts with no balance yet records no snapshot.
+  Consent is kept per service (`Settings::price_services`; an older file's bare
+  `price_consent` names none). Changing the currency symbol clears the currency code, and a
+  refresh without a code asks for it first.
 - Crypto and metals: coins come only from the bundled list (30 of them; there is no free
   entry of an id); all coins are asked for in one request, in the book's currency, so they
   succeed or fail together; a metal's quantity is its weight as typed (grams are converted at
@@ -926,7 +958,8 @@ purpose):
   the page; rows in the list shown before the first snapshot still open the dialog). Debts
   have a page without holdings. A ticker holding may carry an optional name; with no value
   typed it is worth nothing until one is. Shares are fixed-point with eight decimals
-  (`Quantity`, saved as a string). There is no per-holding "since" column: holdings aren't in
+  (`Quantity`, saved as a string; at most ten billion can be typed, and a larger number in
+  a file is an error, never a wrapped value). There is no per-holding "since" column: holdings aren't in
   snapshots (TODO.md's design; the mockup drew one). Removing a holding asks first. Deleting
   an account that has no history deletes its holdings; archiving keeps them.
 - Encrypted books (the choices beyond TODO.md are listed in `ENCRYPTION.md` and TODO.md):
@@ -935,7 +968,9 @@ purpose):
   or, after sending it, a password. Changing or removing a password asks for the current
   one. The store refuses to write a readable file over an encrypted one it has no key for.
   When the set time runs out the Touch ID item stays (a fingerprint opens the book); "Lock
-  now" removes it too. Whether Touch ID was offered for a book is remembered in this Mac's
+  now" removes it too. A password change that fails (a wrong current password, a file that
+  can't be rewritten) leaves the unlock window and Touch ID as they were. Deleting a book
+  forgets its Keychain items, locked or not. Whether Touch ID was offered for a book is remembered in this Mac's
   preferences by the book's salt.
 - Places: groups come in the order each place first appears among the accounts (the order
   accounts were added), not by size, so the table, Update balances and Projections agree and
