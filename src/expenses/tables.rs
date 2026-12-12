@@ -10,7 +10,7 @@ use rune_kit::{Cell, Kit, Table, TableColumn};
 use super::summary::{category_label, compared_over, day};
 use crate::app::App;
 use crate::model::expenses::{MonthGrid, Scope, YoyRow};
-use crate::model::month_short;
+use crate::model::{Data, month_short};
 use crate::ui::theme::{book_ink, card_fill, tabular};
 use crate::ui::{MoneyText, percent, section};
 
@@ -20,8 +20,7 @@ const YOY_DIFF_W: f32 = 70.0;
 const YOY_NAME_W: f32 = 104.0;
 
 /// Per category: a bar of this year's amount, this year, last year and the difference.
-pub fn year_over_year(s: &App, k: &Kit, year: i32) -> El {
-    let d = &s.data;
+pub fn year_over_year(s: &App, d: &Data, k: &Kit, year: i32) -> El {
     let yoy = d.year_over_year(year, s.today, s.expenses.scope);
     let cmp = yoy.cmp;
     let trailing = text(compared_over(&cmp)).font(k.ty.small).color(k.c.text_muted).single_line().shrink().truncate();
@@ -118,8 +117,7 @@ pub fn grid_scrolls(width: f32) -> bool {
 /// Spending by category (rows) and month (columns), with totals: the kit table, so it scrolls
 /// sideways under a pinned category column when the window is narrow. `width` is about how wide
 /// the section's body is; when the months don't fit, the heading says the table scrolls.
-pub fn grid(s: &App, k: &Kit, year: i32, width: f32) -> El {
-    let d = &s.data;
+pub fn grid(s: &App, d: &Data, k: &Kit, year: i32, width: f32) -> El {
     let grid: Rc<MonthGrid> = Rc::new(d.month_grid(year, s.expenses.scope));
     let names: Rc<Vec<String>> = Rc::new(grid.rows.iter().map(|r| category_label(d, r.category)).collect());
     let ids: Rc<Vec<String>> =

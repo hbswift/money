@@ -3,13 +3,13 @@ use crate::model::{BookColor, demo};
 use crate::testutil::TempDir;
 
 fn names(root: &Path) -> Vec<String> {
-    list(root).into_iter().map(|b| b.name).collect()
+    list(root, &Default::default()).into_iter().map(|b| b.name).collect()
 }
 
 #[test]
 fn the_folder_is_the_list() {
     let dir = TempDir::new("list");
-    assert!(list(&dir.0).is_empty(), "no Books folder: no books");
+    assert!(list(&dir.0, &Default::default()).is_empty(), "no Books folder: no books");
     create(&dir.0, "nora", &Data::new_file()).unwrap_or_else(|e| panic!("{e}"));
     create(&dir.0, "Home", &demo::data()).unwrap_or_else(|e| panic!("{e}"));
     let books = books_dir(&dir.0);
@@ -19,7 +19,7 @@ fn the_folder_is_the_list() {
     }
     std::fs::create_dir_all(books.join("Folder.json")).ok();
     std::fs::write(books.join("Broken.json"), b"{ nope").ok();
-    let listed = list(&dir.0);
+    let listed = list(&dir.0, &Default::default());
     assert_eq!(listed.iter().map(|b| b.name.as_str()).collect::<Vec<_>>(), ["Broken", "Home", "nora"], "sorted ignoring case");
     let home = &listed[1];
     assert_eq!(home.summary.as_ref().map(|s| s.net_worth).ok(), Some(demo::data().current_totals().net_worth));
@@ -137,8 +137,40 @@ fn an_export_leaves_its_neighbours_alone() {
     std::fs::write(&neighbour, b"mine").ok();
     let mut d = Data::new_file();
     d.settings.currency_symbol = "kr".into();
-    export(&dest, &d).unwrap_or_else(|e| panic!("{e}"));
+    export(&dest, &d, None).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(read(&dest).ok(), Some(d));
     assert_eq!(std::fs::read(&neighbour).ok().as_deref(), Some(&b"mine"[..]));
     assert_eq!(dir.files(), ["Home.json", "Home.json.tmp"], "nothing else left in the folder");
+}
+
+#[test]
+fn a_write_that_fails_leaves_no_temp_file_behind() {
+    // While a password is being removed the temp file is the book in plain text: it must
+    // not stay beside the encrypted one when the rename (or the write) fails.
+    let dir = TempDir::new("tmp-left");
+    let path = book_path(&dir.0, "Home");
+    // A folder where the book should go: the temp file is written, the rename over it fails.
+    std::fs::create_dir_all(&path).unwrap_or_else(|e| panic!("{e}"));
+    assert!(write(&path, &Data::new_file()).is_err());
+    let left: Vec<String> = std::fs::read_dir(books_dir(&dir.0)).map(|rd| rd.filter_map(Result::ok).map(|e| e.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default();
+    assert_eq!(left, ["Home.json"], "only the folder that was in the way");
+}
+
+#[test]
+fn an_imported_book_doesnt_carry_the_sources_price_consent() {
+    // The file may be someone else's export: what they agreed to send isn't agreed to here.
+    let dir = TempDir::new("import-consent");
+    let source = dir.0.join("Theirs.json");
+    let mut theirs = demo::data();
+    theirs.allow_prices_in("CAD");
+    write(&source, &theirs).unwrap_or_else(|e| panic!("{e}"));
+    let before = std::fs::read(&source).unwrap_or_default();
+    let (_, imported) = import(&dir.0, "Theirs", BookColor::Teal, &source).unwrap_or_else(|e| panic!("{e}"));
+    let book = read(&book_path(&dir.0, "Theirs")).unwrap_or_else(|e| panic!("{e:?}"));
+    for d in [&imported, &book] {
+        assert!(!d.settings.price_consent && d.settings.price_services.is_empty());
+        assert_eq!(d.services_to_ask(), d.price_services(), "every service is asked about first");
+        assert_eq!(d.settings.currency_code, "CAD", "its currency is still its currency");
+    }
+    assert_eq!(std::fs::read(&source).unwrap_or_default(), before, "the source keeps what it said");
 }

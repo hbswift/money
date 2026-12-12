@@ -23,7 +23,10 @@ mod view_prefs;
 mod expenses;
 mod networth;
 mod overview;
+mod pay;
+mod prices;
 mod projections;
+mod retirement;
 
 use rune::AppSpec;
 
@@ -37,6 +40,8 @@ fn scenes() -> Vec<Scene> {
     all.extend_from_slice(networth::SCENES);
     all.extend_from_slice(expenses::SCENES);
     all.extend_from_slice(projections::SCENES);
+    all.extend_from_slice(pay::SCENES);
+    all.extend_from_slice(retirement::SCENES);
     all.extend_from_slice(settings::SCENES);
     all.extend_from_slice(books::scenes::SCENES);
     all.extend_from_slice(ui::gallery::SCENES);
@@ -81,9 +86,18 @@ fn main() {
         // Move the old money.json into Books and open a book before the event loop starts, so
         // the first frame shows it and no file I/O happens during frames.
         let root = store::data_dir();
+        // The Keychain: a book unlocked within the set time opens without asking.
+        let vault = books::vault::Vault::system(view.lock_after());
+        let keys = books::vault::Keys::default();
         let startup = match &root {
-            Some(r) => books::migrate::startup(r, view.book.as_deref()),
-            None => books::migrate::Startup { books: Vec::new(), open: None, notices: Vec::new(), migrated: None },
+            Some(r) => {
+                let security = view.book.as_deref().and_then(|last| books::vault::prime(&vault, &keys, &books::folder::book_path(r, last)));
+                let mut startup = books::migrate::startup_with(r, view.book.as_deref(), &keys);
+                // Only the book that was primed has this lock (another may have opened instead).
+                startup.security = security.filter(|_| startup.open.as_ref().map(|(n, _)| n.as_str()) == view.book.as_deref());
+                startup
+            }
+            None => books::migrate::Startup { books: Vec::new(), open: None, locked: None, security: None, notices: Vec::new(), migrated: None },
         };
         if let Some(name) = &startup.migrated {
             // Remember the one-time note now, so it survives even if the app doesn't quit cleanly.
@@ -94,9 +108,12 @@ fn main() {
             app = app.window_placement(placement);
         }
         app = app.init(move || {
-            let mut a = App::start(startup, root, books::trash::Trash::System, model::Date::today());
+            let mut a = App::start_with(startup, root, books::trash::Trash::System, model::Date::today(), (keys, vault));
             view.apply(&mut a);
             a.remember_view = true;
+            // The one way out to the network, and only the real app has it.
+            a.price_source = Some(std::sync::Arc::new(prices::source::Online));
+            a.arm_lock_timer();
             a
         });
     }

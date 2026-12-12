@@ -93,7 +93,7 @@ pub fn delete_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         vec![bullet(k, text("No other books. Money starts again with its welcome screen.").font(k.ty.ui).color(k.c.text_base).wrap())]
     } else {
         let tiles = row().items_center().flex_wrap().children(others.iter().enumerate().flat_map(|(i, n)| {
-            let color = s.books.list.iter().find(|b| &b.name == n).and_then(|b| b.summary.as_ref().ok().map(|x| x.color)).unwrap_or_default();
+            let color = s.books.list.iter().find(|b| &b.name == n).and_then(|b| b.color()).unwrap_or_default();
             let sep = match (i, others.len()) {
                 (0, _) => None,
                 (i, n) if i + 1 == n => Some(" and "),

@@ -5,7 +5,7 @@
 //! `overview/bills` (link `overview/all-bills`, rows `overview/bill-{id}`).
 
 use rune::{El, TextStyle, Tx, icon, row, text};
-use rune_kit::Kit;
+use rune_kit::{Kit, SegmentedControl};
 
 use crate::app::{App, Route};
 use crate::model::Date;
@@ -84,20 +84,48 @@ fn changes(s: &App, k: &Kit) -> Option<El> {
         return None;
     }
     let sym = s.symbol();
-    let n = rows.len();
-    let lines = rows.iter().enumerate().map(|(i, r)| {
-        let mut change = MoneyText::new(r.change(), sym).change().compact_if_huge().style(tabular(k.ty.ui));
-        if r.is_liability() {
+    let amounts = |to: crate::model::Money, change: crate::model::Money, liability: bool| {
+        let mut change = MoneyText::new(change, sym).change().compact_if_huge().style(tabular(k.ty.ui));
+        if liability {
             change = change.good_when_down();
         }
-        let cells = vec![
-            MoneyText::new(r.to.unwrap_or_default(), sym).compact_if_huge().style(tabular(k.ty.ui)).build(k).w(96.0),
-            change.build(k).w(88.0),
-        ];
-        line(k, format!("overview/change-{}", r.account), None, &r.name, r.category.label(), cells, i + 1 == n)
-    });
+        vec![MoneyText::new(to, sym).compact_if_huge().style(tabular(k.ty.ui)).build(k).w(96.0), change.build(k).w(88.0)]
+    };
+    let by_place = d.uses_places() && s.overview.changes_by_place;
+    let lines: Vec<El> = if by_place {
+        // A place's assets and its debts are separate lines; the debt one says "owed" and
+        // follows the debt rule (a drop is good).
+        let places = d.biggest_place_changes(ROWS);
+        let n = places.len();
+        let line_of = |(i, p): (usize, &crate::model::places::PlaceChange)| {
+            let half = if p.liability { "liabilities" } else { "assets" };
+            let key = format!("overview/place-change-{half}-{}", p.place.as_deref().map(crate::model::places::place_key).unwrap_or_default());
+            let kind = if p.liability { "owed" } else { "" };
+            // Only the change: a place's name and "owed" need the room the balance would take.
+            let change = amounts(p.to, p.change(), p.liability).pop().into_iter().collect();
+            line(k, key, None, p.place.as_deref().unwrap_or("No place"), kind, change, i + 1 == n)
+        };
+        places.iter().enumerate().map(line_of).collect()
+    } else {
+        let n = rows.len();
+        let line_of = |(i, r): (usize, &crate::model::accounts::CompareRow)| {
+            let cells = amounts(r.to.unwrap_or_default(), r.change(), r.is_liability());
+            line(k, format!("overview/change-{}", r.account), None, &r.name, r.category.label(), cells, i + 1 == n)
+        };
+        rows.iter().enumerate().map(line_of).collect()
+    };
     let title = format!("Biggest changes since {}", day(prev, d.latest_snapshot()?.date));
-    Some(card(k).key("overview/changes").min_w(0.0).child(head(k, title, "All accounts", "overview/all-accounts", Route::NetWorth)).children(lines))
+    let mut c = card(k).key("overview/changes").min_w(0.0).child(head(k, title, "All accounts", "overview/all-accounts", Route::NetWorth));
+    if d.uses_places() {
+        let pick = SegmentedControl::new(&["By account", "By place"], Some(usize::from(by_place)))
+            .label("Biggest changes")
+            .fit()
+            .on_pick(|s: &mut App, i: usize, _: &mut Tx| s.overview.changes_by_place = i == 1)
+            .build(k)
+            .key("overview/changes-by");
+        c = c.child(row().w_full().px(20.0).pt(8.0).pb(4.0).child(pick));
+    }
+    Some(c.children(lines))
 }
 
 fn bills(s: &App, k: &Kit) -> Option<El> {

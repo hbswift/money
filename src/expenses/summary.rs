@@ -72,8 +72,7 @@ fn stat(k: &Kit, key: &str, (label, said): (String, String), figure: El, under: 
 
 /// The stat strip: total spent and utilities (or utilities alone), each against last year,
 /// and the average per month.
-pub fn strip(s: &App, k: &Kit, year: i32) -> El {
-    let d = &s.data;
+pub fn strip(s: &App, d: &Data, k: &Kit, year: i32) -> El {
     let sym = s.symbol();
     let cmp = d.comparison(year, s.today);
     let caption = |words: String| text(words).font(k.ty.ui).color(k.c.text_muted).wrap().shrink().min_w(0.0);
@@ -111,8 +110,21 @@ pub fn strip(s: &App, k: &Kit, year: i32) -> El {
                 .child(stat(k, "expenses/total", named(format!("Spent in {year}"), total.total), figure(total.total), compared(total, Scope::All)))
                 .child(rule())
                 .child(stat(k, "expenses/utilities", named("Of which utilities".into(), util.total), figure(util.total), compared(util, Scope::Utilities)))
-                .child(rule())
-                .child(stat(k, "expenses/average", named("Average per month".into(), average), figure(average), caption(format!("{over} \u{b7} utilities {}", util_avg.format_whole(sym)))));
+                .child(rule());
+            // One tag chosen: what it comes to across every year, the figure for a trip or a
+            // project. Otherwise the average per month.
+            strip = match s.expenses.tags.single() {
+                Some(tag) => {
+                    let all = s.data.tag_total(tag, Scope::All);
+                    let under = caption(format!("{} tagged {tag}", crate::model::book::plural(all.bills, "bill")));
+                    let said = format!("\u{201c}{tag}\u{201d} in all years: {}", all.total.format(sym));
+                    strip.child(stat(k, "expenses/tag-total", ("All years".to_owned(), said), figure(all.total), under))
+                }
+                None => {
+                    let under = caption(format!("{over} \u{b7} utilities {}", util_avg.format_whole(sym)));
+                    strip.child(stat(k, "expenses/average", named("Average per month".into(), average), figure(average), under))
+                }
+            };
         }
         Scope::Utilities => {
             let util = d.figure(year, s.today, Scope::Utilities);
@@ -126,8 +138,7 @@ pub fn strip(s: &App, k: &Kit, year: i32) -> El {
 }
 
 /// Bars for January to December: utilities inside each month, last year's month as a tick.
-pub fn monthly(s: &App, k: &Kit, year: i32) -> El {
-    let d = &s.data;
+pub fn monthly(s: &App, d: &Data, k: &Kit, year: i32) -> El {
     let scope = s.expenses.scope;
     let util = d.monthly_totals(year, Scope::Utilities);
     let all = d.monthly_totals(year, scope);

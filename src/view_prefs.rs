@@ -33,6 +33,10 @@ pub struct ViewPrefs {
     pub book: Option<String>,
     /// The migration note not yet dismissed: the book the old file became.
     pub note: Option<String>,
+    /// How long books with a password stay unlocked on this Mac (`LockAfter::id`).
+    pub lock_after: Option<String>,
+    /// The encrypted books (by salt) the Touch ID offer has been made for on this Mac.
+    pub touch_id_asked: Vec<String>,
 }
 
 /// [`WindowPlacement`]'s fields that reopen a window where it was (it isn't serde).
@@ -72,6 +76,8 @@ fn route_name(r: Route) -> &'static str {
         Route::NetWorth => "networth",
         Route::Expenses => "expenses",
         Route::Projections => "projections",
+        Route::Pay => "pay",
+        Route::Retirement => "retirement",
         Route::Settings => "settings",
         Route::Widgets => "widgets",
     }
@@ -101,6 +107,8 @@ impl ViewPrefs {
             window: app.placement.as_ref().map(SavedWindow::from_placement),
             book: app.book.clone(),
             note: app.books.note.clone(),
+            lock_after: Some(app.books.lock_after.id().to_owned()),
+            touch_id_asked: app.books.touch_id_asked.clone(),
             ..ViewPrefs::default()
         };
         {
@@ -112,7 +120,14 @@ impl ViewPrefs {
 
     /// Puts the remembered view back on a freshly loaded `app`, skipping anything that no longer
     /// makes sense (a screen not in this build, a deleted scenario).
+    /// The time-to-lock setting remembered, or the default (12 hours).
+    pub fn lock_after(&self) -> crate::books::vault::LockAfter {
+        self.lock_after.as_deref().and_then(crate::books::vault::LockAfter::from_id).unwrap_or_default()
+    }
+
     pub fn apply(&self, app: &mut App) {
+        app.set_lock_after(self.lock_after());
+        app.books.touch_id_asked = self.touch_id_asked.clone();
         // The note shows only over the book it's about (renamed since? then it was seen).
         if app.books.note.is_none() {
             app.books.note = self.note.clone().filter(|n| app.books.list.iter().any(|b| &b.name == n));

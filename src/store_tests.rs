@@ -23,7 +23,7 @@ fn ask(store: &Store, job: Job) -> Vec<Reply> {
 }
 
 fn books_in(dir: &TempDir) -> Vec<String> {
-    folder::list(&dir.0).into_iter().map(|b| b.name).collect()
+    folder::list(&dir.0, &Default::default()).into_iter().map(|b| b.name).collect()
 }
 
 #[test]
@@ -114,7 +114,7 @@ fn a_pending_save_is_written_before_switching_books() {
 fn saves_follow_a_rename_and_never_revive_a_trashed_book() {
     let dir = TempDir::new("follow");
     let store = Store::with_timing(dir.0.clone(), trash_of(&dir.0), Duration::from_secs(60), Duration::from_secs(60));
-    let replies = ask(&store, Job::Create { name: "Nora".into(), data: Box::new(Data::new_file()) });
+    let replies = ask(&store, Job::Create { name: "Nora".into(), data: Box::new(Data::new_file()), password: None });
     assert!(matches!(replies.first(), Some(Reply::Created { result: Ok(_), .. })), "{replies:?}");
     let old_path = book_path(&dir.0, "Nora");
     let replies = ask(&store, Job::Rename { from: "Nora".into(), to: "Nora's savings".into() });
@@ -137,7 +137,7 @@ fn saves_follow_a_rename_and_never_revive_a_trashed_book() {
     assert!(store.error().is_some_and(|e| e.contains("Trash")), "{:?}", store.error());
 
     // A new book of the same name is a different book: its saves go through.
-    let replies = ask(&store, Job::Create { name: "Nora's savings".into(), data: Box::new(Data::new_file()) });
+    let replies = ask(&store, Job::Create { name: "Nora's savings".into(), data: Box::new(Data::new_file()), password: None });
     assert!(matches!(replies.first(), Some(Reply::Created { result: Ok(_), .. })));
     let mut e = Data::new_file();
     e.settings.currency_symbol = "€".into();
@@ -154,7 +154,7 @@ fn create_and_rename_never_replace_another_book() {
     home.settings.currency_symbol = "£".into();
     folder::create(&dir.0, "Home", &home).unwrap_or_else(|e| panic!("{e}"));
     folder::create(&dir.0, "Nora", &Data::new_file()).unwrap_or_else(|e| panic!("{e}"));
-    let replies = ask(&store, Job::Create { name: "Home".into(), data: Box::new(Data::new_file()) });
+    let replies = ask(&store, Job::Create { name: "Home".into(), data: Box::new(Data::new_file()), password: None });
     assert!(matches!(replies.first(), Some(Reply::Created { result: Err(e), .. }) if e.contains("already")), "{replies:?}");
     let replies = ask(&store, Job::Rename { from: "Nora".into(), to: "Home".into() });
     assert!(matches!(replies.first(), Some(Reply::Renamed { result: Err(_), .. })), "{replies:?}");
@@ -177,12 +177,12 @@ fn trash_moves_the_file_and_export_writes_a_copy_outside_books() {
     assert!(matches!(replies.first(), Some(Reply::Trashed { result: Err(_), .. })));
 
     let dest = dir.0.join("backup.json");
-    let replies = ask(&store, Job::Export { data: Box::new(demo::data()), dest: dest.clone() });
+    let replies = ask(&store, Job::Export { book: "Home".into(), data: Box::new(demo::data()), dest: dest.clone() });
     assert!(matches!(replies.first(), Some(Reply::Exported { result: Ok(()), .. })), "{replies:?}");
     assert_eq!(folder::read(&dest).ok(), Some(demo::data()));
     let inside = folder::books_dir(&dir.0).join(file_name("Sneaky"));
     std::fs::create_dir_all(folder::books_dir(&dir.0)).ok();
-    let replies = ask(&store, Job::Export { data: Box::new(demo::data()), dest: inside.clone() });
+    let replies = ask(&store, Job::Export { book: "Home".into(), data: Box::new(demo::data()), dest: inside.clone() });
     assert!(matches!(replies.first(), Some(Reply::Exported { result: Err(_), .. })), "{replies:?}");
     assert!(!inside.exists(), "an export never becomes a book");
 }
@@ -206,7 +206,7 @@ fn a_failed_save_keeps_the_app_in_its_book() {
         matches!(replies.first(), Some(Reply::Opened { name, result: Err(e) }) if name == "Nora" && e.starts_with("Couldn't save") && e.contains("stayed")),
         "{replies:?}"
     );
-    let replies = ask(&store, Job::Create { name: "Theo".into(), data: Box::new(Data::new_file()) });
+    let replies = ask(&store, Job::Create { name: "Theo".into(), data: Box::new(Data::new_file()), password: None });
     assert!(matches!(replies.first(), Some(Reply::Created { result: Err(_), .. })), "{replies:?}");
     assert_eq!(books_in(&dir), ["Home", "Nora"], "nothing was created");
     // Renaming and listing don't replace the open book, so they still work.
@@ -225,7 +225,7 @@ fn a_file_put_under_a_renamed_books_old_name_is_its_own_book() {
     let dir = TempDir::new("reuse");
     let store = Store::with_timing(dir.0.clone(), trash_of(&dir.0), Duration::from_secs(60), Duration::from_secs(60));
     let household = demo::data();
-    ask(&store, Job::Create { name: "Home".into(), data: Box::new(household.clone()) });
+    ask(&store, Job::Create { name: "Home".into(), data: Box::new(household.clone()), password: None });
     let replies = ask(&store, Job::Rename { from: "Home".into(), to: "Household".into() });
     assert!(matches!(replies.first(), Some(Reply::Renamed { result: Ok(()), .. })), "{replies:?}");
     // In Finder, another Home.json arrives; it is opened and edited.

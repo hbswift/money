@@ -35,6 +35,7 @@ pub mod icons;
 mod money;
 pub mod month_bars;
 mod page;
+mod password;
 pub mod plot;
 mod stat;
 pub mod theme;
@@ -49,6 +50,7 @@ pub use dialog::{ConfirmDialog, FormDialog};
 pub use empty::EmptyState;
 #[allow(unused_imports)]
 pub use money::{MoneyText, percent};
+pub use password::{PasswordDraft, PasswordInput, username};
 pub use page::{card, page, page_width, section, section_body_width};
 pub use toolbar::{Screen, TopBar};
 pub use stat::{ChangeText, DeltaBadge, StatCard};

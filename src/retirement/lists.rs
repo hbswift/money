@@ -1,0 +1,380 @@
+//! The rest of the Retirement page: which accounts count and how each is taxed, other income
+//! in retirement (with its dialog), every year of the test as a table, and the assumptions in
+//! plain words.
+//!
+//! Keys: `retirement/accounts` (rows `retirement/account-{id}`, `…/counts`, `…/tax`),
+//! `retirement/incomes` (rows `retirement/income-{id}`, `retirement/incomes/add`),
+//! `retirement/income-form` (`/name`, `/monthly`, `/who`, `/from`, `/to`, `/taxed`,
+//! `/remove`), `retirement/years` (rows `retirement/year-{year}`), `retirement/assumptions`.
+
+use rune::{Align, Cursor, El, Tx, col, row, text};
+use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, Field, Kit, SegmentedControl};
+
+use crate::app::App;
+use crate::model::projection::format_rate;
+use crate::model::retire::{Answer, Income, TaxTreatment};
+use crate::model::{AccountId, Money};
+use crate::ui::theme::{tabular, tint};
+use crate::ui::{AmountDraft, AmountField, FormDialog, LabeledInput, MoneyText, TextDraft, buttons, section};
+
+/// The add / edit income dialog's state.
+#[derive(Clone, Debug, Default)]
+pub struct IncomeForm {
+    pub editing: Option<u64>,
+    pub name: TextDraft,
+    pub monthly: AmountDraft,
+    /// Whose age the ages below are: 0 (you) or 1 (your partner).
+    pub person: usize,
+    pub from: TextDraft,
+    /// Blank: for life.
+    pub to: TextDraft,
+    pub taxed: bool,
+}
+
+fn form(s: &mut App) -> &mut IncomeForm {
+    s.retirement.income_form.get_or_insert_with(IncomeForm::default)
+}
+
+impl App {
+    pub fn open_add_income(&mut self) {
+        self.retirement.income_form = Some(IncomeForm { taxed: true, ..IncomeForm::default() });
+    }
+
+    pub fn open_edit_income(&mut self, id: u64) {
+        let Some(i) = self.data.retire.incomes.iter().find(|i| i.id == id) else { return };
+        self.retirement.income_form = Some(IncomeForm {
+            editing: Some(id),
+            name: TextDraft::new(&i.name),
+            monthly: AmountDraft::new(Some(i.monthly)),
+            person: i.person,
+            from: TextDraft::new(&i.from_age.to_string()),
+            to: TextDraft::new(&i.to_age.map(|a| a.to_string()).unwrap_or_default()),
+            taxed: i.taxed,
+        });
+    }
+
+    /// Validates the income form; if it's good, saves the line and closes the dialog.
+    pub fn submit_income(&mut self) -> bool {
+        let symbol = self.symbol().to_owned();
+        let Some(f) = self.retirement.income_form.as_mut() else { return false };
+        let name = f.name.require("Enter a name, like Social Security.");
+        let monthly = f.monthly.validate(&symbol, false);
+        let age = |d: &mut TextDraft| match d.value().parse::<u32>() {
+            Ok(a) if (1..=120).contains(&a) => {
+                d.error = None;
+                Some(a)
+            }
+            _ => {
+                d.error = Some("Enter an age from 1 to 120.".to_owned());
+                None
+            }
+        };
+        let from = age(&mut f.from);
+        let to = if f.to.value().is_empty() {
+            f.to.error = None;
+            Some(None)
+        } else {
+            age(&mut f.to).map(Some)
+        };
+        let (Some(name), Some(monthly), Some(from), Some(to)) = (name, monthly, from, to) else { return false };
+        if to.is_some_and(|t| t <= from) {
+            f.to.error = Some("Enter a later age than it starts at, or leave it empty for life.".to_owned());
+            return false;
+        }
+        let (editing, person, taxed) = (f.editing, f.person, f.taxed);
+        self.edit(|d| {
+            let id = editing.unwrap_or_else(|| d.new_id());
+            let line = Income { id, name, monthly, person, from_age: from, to_age: to, taxed };
+            match d.retire.incomes.iter_mut().find(|i| i.id == id) {
+                Some(i) => *i = line,
+                None => d.retire.incomes.push(line),
+            }
+        });
+        self.retirement.income_form = None;
+        self.retirement.hover = None;
+        true
+    }
+
+    pub fn remove_income(&mut self) {
+        let Some(id) = self.retirement.income_form.take().and_then(|f| f.editing) else { return };
+        self.edit(|d| d.retire.incomes.retain(|i| i.id != id));
+    }
+
+    /// Ticks or unticks an account for retirement.
+    pub fn set_counts_toward_retirement(&mut self, id: AccountId, on: bool) {
+        self.set_retirement(|r| {
+            r.counted.retain(|(a, _)| *a != id);
+            r.counted.push((id, on));
+        });
+    }
+
+    /// Says how withdrawals from an account are taxed (asked for on this page).
+    pub fn set_tax_treatment(&mut self, id: AccountId, kind: TaxTreatment) {
+        if self.data.account(id).is_some_and(|a| a.tax != Some(kind)) {
+            self.edit(|d| {
+                if let Some(a) = d.accounts.iter_mut().find(|a| a.id == id) {
+                    a.tax = Some(kind);
+                }
+            });
+            self.retirement.hover = None;
+        }
+    }
+}
+
+/// The tick-list: every asset, whether it counts toward retirement, how it is taxed when
+/// money is taken out (a guess until it's set), and what it holds now.
+pub fn accounts(s: &App, k: &Kit, width: f32) -> El {
+    let (d, sym) = (&s.data, s.symbol());
+    let latest = d.latest_snapshot();
+    let wide = width >= 700.0;
+    let total = d.retirement_counted();
+    let mut rows: Vec<El> = Vec::new();
+    for a in d.retirement_accounts() {
+        let id = a.id;
+        let on = d.counts_toward_retirement(a);
+        let balance = latest.and_then(|x| x.balance(id)).unwrap_or_default();
+        let tick = Checkbox::new(on)
+            .label(a.name.clone())
+            .description(match (a.place(), a.archived) {
+                // Archived, but it still has a balance: the plan starts from it unless unticked.
+                (_, true) => format!("{} \u{b7} archived, still has a balance", a.category.label()),
+                (Some(p), false) => format!("{} \u{b7} {p}", a.category.label()),
+                (None, false) => a.category.label().to_owned(),
+            })
+            .on_toggle(move |s: &mut App| {
+                let now = s.data.account(id).is_some_and(|a| s.data.counts_toward_retirement(a));
+                s.set_counts_toward_retirement(id, !now);
+            })
+            .build(k)
+            .key(format!("retirement/account-{id}/counts"));
+        let kind = a.tax_treatment();
+        let labels: Vec<&str> = TaxTreatment::ALL.iter().map(|t| t.label()).collect();
+        let tax = SegmentedControl::new(&labels, TaxTreatment::ALL.iter().position(|t| *t == kind))
+            .label(format!("{}: how it is taxed", a.name))
+            .fit()
+            .on_pick(move |s: &mut App, i: usize, _: &mut Tx| {
+                if let Some(t) = TaxTreatment::ALL.get(i) {
+                    s.set_tax_treatment(id, *t);
+                }
+            })
+            .build(k)
+            .key(format!("retirement/account-{id}/tax"));
+        let guessed = a.tax.is_none() && on;
+        let amount = MoneyText::new(balance, sym).whole().compact_if_huge().style(tabular(k.ty.ui)).build(k).w(104.0);
+        let amount = if on { amount } else { amount.opacity(0.45) };
+        let mut r = row()
+            .key(format!("retirement/account-{id}"))
+            .w_full()
+            .min_h(46.0)
+            .py(5.0)
+            .gap(12.0)
+            .items_center()
+            .flex_wrap()
+            .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
+            .child(col().grow(1.0).w(0.0).min_w(180.0).child(tick));
+        if on {
+            let mut t = row().gap(8.0).items_center().child(tax);
+            if guessed && wide {
+                t = t.child(text("a guess").font(k.ty.small).color(k.c.text_muted).w(48.0));
+            } else if wide {
+                t = t.child(rune::el().w(48.0));
+            }
+            r = r.child(t);
+        }
+        rows.push(r.child(amount));
+    }
+    let footer = row()
+        .key("retirement/counted-total")
+        .w_full()
+        .h(34.0)
+        .gap(12.0)
+        .items_center()
+        .fill(tint(k))
+        .label(format!("Counted toward retirement: {}", total.format(sym)))
+        .child(text("Counted toward retirement").font(k.ty.ui_medium).color(k.c.text_base).grow(1.0).pl(2.0))
+        .child(MoneyText::new(total, sym).whole().compact_if_huge().style(tabular(k.ty.ui_medium)).build(k).w(104.0));
+    let note = text("Tick what you would live on: usually not the house or the car. Debts aren't counted; put their payments in what you spend. How each account is taxed starts as a guess from its kind and name.")
+        .font(k.ty.small)
+        .color(k.c.text_muted)
+        .wrap();
+    section(k, "retirement/accounts", "What counts toward retirement", None, col().w_full().gap(10.0).child(col().w_full().children(rows).child(footer)).child(note))
+}
+
+/// "from 67, for life · taxed".
+fn income_words(s: &App, i: &Income) -> String {
+    let whose = if s.data.retire.people.len() > 1 { if i.person == 1 { "your partner is " } else { "you are " } } else { "" };
+    let span = match i.to_age {
+        Some(to) => format!("from when {whose}{} until {to}", i.from_age),
+        None => format!("from when {whose}{}, for life", i.from_age),
+    };
+    let span = if whose.is_empty() { span.replace("from when ", "from ") } else { span };
+    format!("{span} \u{b7} {}", if i.taxed { "taxed as income" } else { "not taxed" })
+}
+
+pub fn incomes(s: &App, k: &Kit) -> El {
+    let sym = s.symbol();
+    let add = buttons::section_add("Add income").on_press(|s: &mut App, _: &mut Tx| s.open_add_income()).build(k).key("retirement/incomes/add");
+    let lines = &s.data.retire.incomes;
+    if lines.is_empty() {
+        let none = text("Nothing yet. Add what will come in each month once it starts: Social Security, a pension, rent, part-time work. In today's money; it rises with inflation.")
+            .font(k.ty.ui)
+            .color(k.c.text_muted)
+            .wrap();
+        return section(k, "retirement/incomes", "Other income in retirement", Some(add), none);
+    }
+    let rows = lines.iter().map(|i| {
+        let id = i.id;
+        row()
+            .key(format!("retirement/income-{id}"))
+            .w_full()
+            .h(34.0)
+            .gap(12.0)
+            .items_center()
+            .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
+            .hover_fill(k.c.hover)
+            .cursor(Cursor::Pointer)
+            .role("button")
+            .focusable(true)
+            .label(format!("{}, {} a month, {}", i.name, i.monthly.format(sym), income_words(s, i)))
+            .help("Edit income")
+            .on_press(move |s: &mut App, _: &mut Tx| s.open_edit_income(id))
+            .child(text(i.name.clone()).font(k.ty.ui).color(k.c.text_base).single_line().truncate().shrink().min_w(0.0))
+            .child(text(format!("\u{b7} {}", income_words(s, i))).font(k.ty.ui).color(k.c.text_muted).single_line().truncate().grow(1.0).shrink().min_w(0.0))
+            .child(MoneyText::new(i.monthly, sym).style(tabular(k.ty.ui)).build(k).w(104.0))
+            .child(text("a month").font(k.ty.small).color(k.c.text_muted).w(52.0))
+    });
+    section(k, "retirement/incomes", "Other income in retirement", Some(add), col().w_full().children(rows))
+}
+
+pub fn income_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
+    let Some(f) = &s.retirement.income_form else { return };
+    let editing = f.editing.is_some();
+    let name = LabeledInput::new(&f.name, "Name").placeholder("Social Security").key("retirement/income-form/name").build(k, |s: &mut App| &mut form(s).name);
+    let monthly = AmountField::new(&f.monthly, s.symbol())
+        .label("A month")
+        .help("In today's money, before any tax. It rises with inflation.")
+        .key("retirement/income-form/monthly")
+        .build(k, |s: &mut App| &mut form(s).monthly);
+    let from = LabeledInput::new(&f.from, "From age").placeholder("67").key("retirement/income-form/from").build(k, |s: &mut App| &mut form(s).from);
+    let to = LabeledInput::new(&f.to, "Until age").placeholder("For life").key("retirement/income-form/to").build(k, |s: &mut App| &mut form(s).to);
+    let taxed = Checkbox::new(f.taxed)
+        .label("Taxed as income")
+        .description(format!("It loses {}%, the rate for money taxed as income.", format_rate(s.data.retire.income_tax_bp)))
+        .on_toggle(|s: &mut App| {
+            let f = form(s);
+            f.taxed = !f.taxed;
+        })
+        .build(k)
+        .key("retirement/income-form/taxed");
+    let mut d = FormDialog::new("retirement/income-form", if editing { "Edit income" } else { "Add income in retirement" }).open(true).width(440.0).field(name).field(monthly);
+    if s.data.retire.people.len() > 1 {
+        let who = SegmentedControl::new(&["Your age", "Your partner's age"], Some(f.person.min(1)))
+            .label("The ages are")
+            .width(None)
+            .on_pick(|s: &mut App, i: usize, _: &mut Tx| form(s).person = i)
+            .build(k)
+            .key("retirement/income-form/who");
+        d = d.field(Field::new().label("The ages are").control(who).build(k));
+    }
+    d = d.field(row().w_full().gap(12.0).items_start().child(col().grow(1.0).w(0.0).child(from)).child(col().grow(1.0).w(0.0).child(to))).field(taxed);
+    if editing {
+        let remove = Button::new("Remove income")
+            .variant(ButtonVariant::Danger)
+            .control_size(ControlSize::Regular)
+            .on_press(|s: &mut App, _: &mut Tx| s.remove_income())
+            .build(k)
+            .key("retirement/income-form/remove");
+        d = d.field(row().w_full().pt(12.0).border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak).child(remove));
+    }
+    d.submit(if editing { "Save" } else { "Add income" }, |s: &mut App, _: &mut Tx| {
+        s.submit_income();
+    })
+    .on_cancel(|s: &mut App, _: &mut Tx| s.retirement.income_form = None)
+    .build(k, layer);
+}
+
+/// Every year of the test at the ages asked for, in today's money.
+pub fn years(s: &App, k: &Kit, a: &Answer, width: f32) -> El {
+    let sym = s.symbol();
+    const W: f32 = 100.0;
+    let (wide, mid) = (width >= 760.0, width >= 600.0);
+    let h = |t: &str| text(t.to_owned()).font(k.ty.small).color(k.c.text_muted).w(W).grow(1.0).align(Align::End).single_line();
+    let mut head = row().w_full().py(6.0).gap(8.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak).child(
+        text("Year \u{b7} age").font(k.ty.small).color(k.c.text_muted).w(112.0),
+    );
+    head = head.child(h("Start of year"));
+    if mid {
+        head = head.child(h("Spending")).child(h("Other income"));
+    }
+    if wide {
+        head = head.child(h("Tax"));
+    }
+    head = head.child(h("Taken out")).child(h("End of year"));
+    let n = a.asked.rows.len();
+    let rows = a.asked.rows.iter().enumerate().map(|(i, y)| {
+        let money = |m: Money, muted: bool| {
+            let t = MoneyText::new(m, sym).whole().compact_if_huge().style(tabular(k.ty.ui));
+            if muted { t.muted() } else { t }.build(k).w(W).grow(1.0)
+        };
+        let ages = y.ages.iter().map(u32::to_string).collect::<Vec<_>>().join(" & ");
+        let short = !y.unmet.is_zero();
+        let first_retired = y.retired && (i == 0 || !a.asked.rows[i - 1].retired);
+        let mut r = row()
+            .key(format!("retirement/year-{}", y.year))
+            .w_full()
+            .h(28.0)
+            .gap(8.0)
+            .items_center()
+            .label(format!("{}, age {ages}: {} at the end{}", y.year, y.end.format(sym), if short { ", short" } else { "" }))
+            .child(text(format!("{} \u{b7} {ages}", y.year)).font(tabular(k.ty.ui)).color(if short { k.c.warning.fg } else { k.c.text_base }).w(112.0).single_line())
+            .child(money(y.start, false));
+        if mid {
+            r = r.child(money(y.spending, !y.retired)).child(money(y.income, true));
+        }
+        if wide {
+            r = r.child(money(y.tax, true));
+        }
+        r = r.child(money(y.withdrawn, !y.retired)).child(money(y.end, false));
+        if first_retired {
+            r = r.fill(tint(k));
+        }
+        if i + 1 != n {
+            r = r.border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak);
+        }
+        r
+    });
+    let note = text("In today's money. The tinted row is the first retired year; before it the accounts grow as in Projections. A year in amber couldn't be paid in full.")
+        .font(k.ty.small)
+        .color(k.c.text_muted)
+        .wrap();
+    section(k, "retirement/years", "Year by year", None, col().w_full().gap(10.0).child(col().w_full().child(head).children(rows)).child(note))
+}
+
+/// What the test assumes, in plain words.
+pub fn assumptions(s: &App, k: &Kit) -> El {
+    let r = &s.data.retire;
+    let scenario = s.data.retirement_scenario().map(|x| x.name.clone()).unwrap_or_else(|| "the first scenario".to_owned());
+    let pct = |bp: i32| format!("{}%", format_rate(bp));
+    let lines = [
+        format!("Until retirement each counted account grows at its rate in the {scenario} scenario and gets that scenario's monthly amount, as on Projections. With two people, the household is retired once both are."),
+        format!("After retirement everything grows {} a year. Each year's spending is taken out at the start of the year, and what is left grows.", pct(r.growth_after_bp)),
+        format!("Spending and other income rise {} a year with inflation; every figure here is in today's money.", pct(r.inflation_bp)),
+        format!(
+            "Money is spent in a fixed order: accounts taxed on gains first ({} is lost to tax), then those taxed as income ({}), then untaxed money. To leave a dollar after tax, more than a dollar is taken out.",
+            pct(r.gains_tax_bp),
+            pct(r.income_tax_bp)
+        ),
+        "The rate on gains is applied to the whole withdrawal, which overstates the tax on money you put in yourself. There are no tax brackets, required withdrawals, penalties for early withdrawal or changes in the law here.".to_owned(),
+        format!("The money has to pay for every year until the youngest of you is {}. Income beyond a year's spending isn't saved. Debts never count; the house and the car count only if you tick them. An overdrawn account counts as nothing: it isn't taken off the others.", r.end_age),
+        "This is an estimate to think with, not financial or tax advice.".to_owned(),
+    ];
+    let items = lines.into_iter().map(|l| {
+        row()
+            .w_full()
+            .gap(8.0)
+            .items_start()
+            .child(text("\u{2022}").font(k.ty.ui).color(k.c.text_muted))
+            .child(text(l).font(k.ty.ui).color(k.c.text_muted).wrap().grow(1.0).shrink().min_w(0.0))
+    });
+    section(k, "retirement/assumptions", "What this assumes", None, col().w_full().gap(6.0).children(items))
+}

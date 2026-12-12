@@ -10,7 +10,7 @@ fn date(y: i32, m: u32, d: u32) -> Date {
 fn one_account(units: i64, on: Date) -> Data {
     let mut d = Data::new_file();
     let a = d.add_account("Checking", AccountCategory::Cash);
-    d.upsert_snapshot(on, "", vec![Balance { account: a, amount: Money::from_units(units) }]);
+    d.upsert_snapshot(on, "", vec![Balance { account: a, amount: Money::from_units(units), by: Default::default() }]);
     d
 }
 
@@ -72,7 +72,7 @@ fn ages_read_naturally() {
 fn the_ratio_is_against_the_previous_net_worth() {
     let mut d = one_account(1_000, date(2026, 10, 1));
     let a = d.accounts[0].id;
-    d.upsert_snapshot(date(2026, 11, 1), "", vec![Balance { account: a, amount: Money::from_units(1_100) }]);
+    d.upsert_snapshot(date(2026, 11, 1), "", vec![Balance { account: a, amount: Money::from_units(1_100), by: Default::default() }]);
     let now = d.net_worth_now(date(2026, 11, 2)).unwrap_or_else(|| panic!("snapshots"));
     assert_eq!(now.change().map(|c| c.net_worth), Some(Money::from_units(100)));
     assert!(now.ratio().is_some_and(|r| (r - 0.1).abs() < 1e-12));
@@ -165,7 +165,7 @@ fn composition_groups_the_latest_balances_by_category() {
     let mut d = Data::new_file();
     let a = d.add_account("A", AccountCategory::Cash);
     let b = d.add_account("B", AccountCategory::Investment);
-    d.upsert_snapshot(demo::today(), "", vec![Balance { account: a, amount: Money::from_units(-50) }, Balance { account: b, amount: Money::from_units(100) }]);
+    d.upsert_snapshot(demo::today(), "", vec![Balance { account: a, amount: Money::from_units(-50), by: Default::default() }, Balance { account: b, amount: Money::from_units(100), by: Default::default() }]);
     let parts = d.composition(AccountKind::Asset);
     assert_eq!(parts.len(), 1);
     assert_eq!(parts[0].ratio, 1.0);
@@ -192,7 +192,7 @@ fn an_account_left_out_of_the_latest_snapshot_isnt_a_change_to_zero() {
     let savings = d.add_account("Savings", AccountCategory::Cash);
     let checking = d.add_account("Checking", AccountCategory::Cash);
     let day = |n| date(2026, 10, n);
-    let bal = |account, cents| Balance { account, amount: Money::from_cents(cents) };
+    let bal = |account, cents| Balance { account, amount: Money::from_cents(cents), by: Default::default() };
     d.upsert_snapshot(day(1), "", vec![bal(savings, 500_000), bal(checking, 100_000)]);
     // Savings left blank this time: not recorded, which isn't the same as zero.
     d.upsert_snapshot(day(20), "", vec![bal(checking, 90_000)]);

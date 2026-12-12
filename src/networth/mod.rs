@@ -12,14 +12,22 @@
 //! Before the first snapshot the block and tabs give way to a prompt to record balances.
 //! Arithmetic lives in `model/accounts.rs`; these views only format and lay out.
 
+mod account;
 mod actions;
 mod add_account;
 mod cells;
 mod edit_account;
 mod history;
+mod holding_form;
+mod holdings;
+mod places;
 mod scenes;
 mod summary;
 mod table;
+#[cfg(test)]
+mod holdings_tests;
+#[cfg(test)]
+mod places_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -31,6 +39,7 @@ use rune_kit::{Kit, SegmentedControl, SelectState, TableState};
 
 pub use add_account::AddAccount;
 pub use edit_account::EditAccount;
+pub use holding_form::HoldingForm;
 pub use scenes::SCENES;
 pub use update::UpdateBalances;
 
@@ -78,8 +87,18 @@ pub struct Ui {
     pub delete_account: Option<AccountId>,
     /// The "Update balances" form (new or editing a snapshot), while it's open.
     pub update: Option<UpdateBalances>,
+    /// The account whose own page shows (one level below the table); `None`: the table.
+    pub account: Option<AccountId>,
+    /// That page's chart's hovered point.
+    pub account_hover: Option<usize>,
+    /// The add / edit holding dialog, while open.
+    pub holding: Option<HoldingForm>,
+    /// A holding waiting for "Remove holding?" to be confirmed.
+    pub delete_holding: Option<crate::model::HoldingId>,
     /// Lists archived accounts under the active ones.
     pub show_archived: bool,
+    /// Place groups folded shut in the accounts table: `(under liabilities, place key)`.
+    pub collapsed: std::collections::BTreeSet<(bool, String)>,
     pub compare: ComparePick,
     /// The snapshot list's selection and cursor.
     pub snapshots: TableState,
@@ -99,7 +118,12 @@ impl Default for Ui {
             edit: None,
             delete_account: None,
             update: None,
+            account: None,
+            account_hover: None,
+            holding: None,
+            delete_holding: None,
             show_archived: false,
+            collapsed: Default::default(),
             compare: ComparePick::default(),
             snapshots: TableState::new(),
             delete_snapshot: None,
@@ -115,6 +139,11 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     edit_account::dialogs(s, k, layer);
     update::dialog(s, k, layer);
     history::confirm_delete(s, k, layer);
+    holding_form::dialogs(s, k, layer);
+    crate::prices::consent_dialog(s, k, layer);
+    if let Some(a) = s.networth.account.and_then(|id| d.account(id)) {
+        return account::view(s, cx, k, a);
+    }
     let header = header(s, k);
     if d.accounts.is_empty() {
         let empty = EmptyState::new(
@@ -131,7 +160,9 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         // Only archived accounts left (the last snapshot was deleted): nothing to record until
         // one is restored or added, but they stay listed so they can be restored.
         let prompt = d.active_accounts().next().is_some().then(|| summary::first_snapshot(k));
-        return header.over(page(k, "networth", prompt.into_iter().chain([unrecorded(s, k)])));
+        // A refresh can have repriced holdings here too: its banner (and Undo) shows.
+        let banner = crate::prices::banner(s, k);
+        return header.over(page(k, "networth", banner.into_iter().chain(prompt).chain([unrecorded(s, k)])));
     }
     let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
     let width = crate::ui::page_width(cx.window_size().0, sidebar);
@@ -139,7 +170,8 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         Tab::Accounts => table::view(s, k, table::Fit::for_width(width)),
         Tab::Snapshots => history::view(s, k),
     };
-    header.over(page(k, "networth", [summary::block(s, k, width < 700.0), tabs(s, k, layer), body]))
+    let banner = crate::prices::banner(s, k);
+    header.over(page(k, "networth", banner.into_iter().chain([summary::block(s, k, width < 700.0), tabs(s, k, layer), body])))
 }
 
 fn header(s: &App, k: &Kit) -> TopBar {
@@ -156,7 +188,11 @@ fn header(s: &App, k: &Kit) -> TopBar {
         .on_press(|s: &mut App, _: &mut Tx| s.open_add_account())
         .build(k)
         .key("networth/add-account");
-    let mut h = TopBar::new("Net worth").subtitle(subtitle).action(add);
+    let mut h = TopBar::new("Net worth").subtitle(subtitle);
+    if let Some(refresh) = crate::prices::button(s, k) {
+        h = h.action(refresh);
+    }
+    let mut h = h.action(add);
     if d.active_accounts().next().is_some() {
         let update = buttons::primary("Update balances")
             .on_press(|s: &mut App, _: &mut Tx| s.open_update_balances(None))

@@ -160,8 +160,8 @@ fn small_file() -> (Data, AccountId, AccountId) {
     let loan = d.add_account("Car loan", AccountCategory::Loan);
     let on = Date::new(2026, 11, 1).unwrap_or_else(demo::today);
     d.upsert_snapshot(on, "", vec![
-        Balance { account: fund, amount: cents(10_000.0) },
-        Balance { account: loan, amount: cents(10_000.0) },
+        Balance { account: fund, amount: cents(10_000.0), by: Default::default() },
+        Balance { account: loan, amount: cents(10_000.0), by: Default::default() },
     ]);
     (d, fund, loan)
 }

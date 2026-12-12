@@ -87,7 +87,8 @@ fn a_new_users_first_month_survives_quitting_and_shows_on_every_screen() {
     frames(&mut rt, 2);
     type_text(&mut rt, "Visa");
     press(&mut rt, Key::Tab);
-    choose(&mut rt, "cr");
+    // "cr" alone is Crypto now, which the list has first; "cre" is the card.
+    choose(&mut rt, "cre");
     press(&mut rt, Key::Tab);
     type_text(&mut rt, "$450.25");
     press(&mut rt, Key::Enter);

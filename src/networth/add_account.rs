@@ -1,10 +1,10 @@
-//! The "Add account" dialog: name, category, optional current balance.
+//! The "Add account" dialog: name, category, optional current balance, and where it is held.
 
 use rune::{El, Tx};
 use rune_kit::{Field, Kit, Select, SelectAppearance, SelectState};
 
 use crate::app::App;
-use crate::model::AccountCategory;
+use crate::model::{Account, AccountCategory, AccountId};
 use crate::ui::{AmountDraft, AmountField, FormDialog, LabeledInput, TextDraft};
 
 /// The form's state while the dialog is open.
@@ -15,6 +15,22 @@ pub struct AddAccount {
     pub category_menu: SelectState,
     /// Optional: when filled, recorded as the account's balance today.
     pub balance: AmountDraft,
+    /// Where it is held ("Fidelity"); optional.
+    pub place: TextDraft,
+    /// Accounts added since the dialog opened ("Add another"), oldest first.
+    pub added: Vec<AccountId>,
+}
+
+/// Where focus goes when the dialog opens and after "Add another".
+pub const FIRST_FIELD: &str = "networth/add/name";
+
+impl AddAccount {
+    /// Ready for the next account: the category and the place are kept, name and balance
+    /// cleared.
+    pub fn next(&mut self) {
+        self.name = TextDraft::default();
+        self.balance = AmountDraft::default();
+    }
 }
 
 impl Default for AddAccount {
@@ -24,6 +40,8 @@ impl Default for AddAccount {
             category: AccountCategory::Cash,
             category_menu: SelectState::default(),
             balance: AmountDraft::default(),
+            place: TextDraft::default(),
+            added: Vec::new(),
         }
     }
 }
@@ -73,14 +91,34 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .help(help)
         .key("networth/add/balance")
         .build(k, |s: &mut App| &mut add(s).balance);
-    FormDialog::new("networth/add", "Add account")
+    let place = super::places::held_at(s, k, "networth/add", (&form.place, form.category == AccountCategory::Crypto), |s: &mut App| &mut add(s).place);
+    let mut dialog = FormDialog::new("networth/add", "Add account")
         .open(true)
         .field(name)
         .field(category)
         .field(balance)
+        .field(place)
         .submit("Add account", |s: &mut App, _: &mut Tx| {
             s.submit_add_account();
         })
-        .on_cancel(|s: &mut App, _: &mut Tx| s.cancel_add_account())
-        .build(k, layer);
+        .secondary("Add another", |s: &mut App, tx: &mut Tx| s.submit_add_account_and_stay(tx))
+        .on_cancel(|s: &mut App, _: &mut Tx| s.cancel_add_account());
+    if let Some(last) = form.added.last().and_then(|id| s.data.account(*id)) {
+        dialog = dialog.saved(Some(added_line(s, last, form.added.len()))).description(KEPT).cancel_label("Done");
+    }
+    dialog.build(k, layer);
+}
+
+/// What "Add another" keeps, said under the title once it has saved something.
+const KEPT: &str = "The category and the place are kept from the last account; name and balance are cleared. Press Esc when you're done.";
+
+/// "Added Roth IRA · Retirement · $48,315.94. 4 accounts added."
+fn added_line(s: &App, last: &Account, n: usize) -> String {
+    let mut what = vec![last.name.clone(), last.category.label().to_owned()];
+    what.extend(last.place().map(str::to_owned));
+    if let Some(b) = s.data.latest_balance(last.id) {
+        what.push(b.format(s.symbol()));
+    }
+    let what = what.join(" \u{b7} ");
+    if n == 1 { format!("Added {what}.") } else { format!("Added {what}. {n} accounts added.") }
 }

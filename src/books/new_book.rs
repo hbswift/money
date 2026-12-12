@@ -14,7 +14,7 @@ use super::{Busy, NewBook};
 use crate::app::App;
 use crate::model::book::plural;
 use crate::ui::book::color_choice;
-use crate::ui::{FormDialog, LabeledInput, icons, theme};
+use crate::ui::{FormDialog, LabeledInput, PasswordInput, icons, theme};
 
 pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let Some(f) = &s.books.new_book else { return };
@@ -37,8 +37,11 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .field(labelled(k, "Start with", start_with(k, f.from_file)));
     if f.from_file {
         d = d.field(chosen_file(s, k, f));
-        if let Some(p) = &f.preview {
-            d = d.field(preview(s, k, f, p));
+        match &f.preview {
+            // An encrypted file: its password is asked for before anything about it is shown.
+            Some(Err(ReadError::Locked { .. })) => d = d.field(file_password(k, f)),
+            Some(p) => d = d.field(preview(s, k, f, p)),
+            None => {}
         }
         if f.importable() {
             let from = f.source.as_ref().and_then(|p| p.parent()).and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned());
@@ -56,6 +59,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
                 .wrap(),
         );
         d = d.field(file_line(k, "Will be kept in its own file, ", &file_name(shown), ", beside your other books."));
+        d = d.field(new_password(k, f));
     }
     let label = if busy {
         "Creating…"
@@ -73,6 +77,41 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             }
         })
         .build(k, layer);
+}
+
+/// An optional password for a new empty book, typed twice.
+fn new_password(k: &Kit, f: &NewBook) -> El {
+    fn form(s: &mut App) -> &mut NewBook {
+        s.books.new_book.get_or_insert_with(|| NewBook::new("", Default::default()))
+    }
+    let password = PasswordInput::new(&f.password, "Password")
+        .new_password()
+        .placeholder("Optional")
+        .help("With a password the book's file is encrypted. Without one it is a plain file.")
+        .key("books/new/password")
+        .build(k, |s: &mut App| &mut form(s).password);
+    let mut c = col().w_full().gap(14.0).child(password);
+    if !f.password.is_empty() || !f.again.is_empty() {
+        c = c
+            .child(PasswordInput::new(&f.again, "The same again").new_password().key("books/new/again").build(k, |s: &mut App| &mut form(s).again))
+            .child(text(super::lock::NO_RECOVERY).font(k.ty.ui).color(k.c.warning.fg).wrap().key("books/new/password-warning"));
+    }
+    c
+}
+
+/// The password of an encrypted file chosen for import, and the button that reads it.
+fn file_password(k: &Kit, f: &NewBook) -> El {
+    let field = PasswordInput::new(&f.file_password, "The file's password")
+        .help("This file is an encrypted book. Its password is needed to read it; the book you import keeps that password.")
+        .key("books/new/file-password")
+        .build(k, |s: &mut App| &mut s.books.new_book.get_or_insert_with(|| NewBook::new("", Default::default())).file_password);
+    let read = Button::new("Read the file")
+        .variant(ButtonVariant::Neutral)
+        .control_size(ControlSize::Small)
+        .on_press(|s: &mut App, _: &mut Tx| s.read_locked_import())
+        .build(k)
+        .key("books/new/read-file");
+    col().w_full().gap(10.0).child(field).child(row().child(read))
 }
 
 /// A field's label over its control.
@@ -179,7 +218,11 @@ fn preview(s: &App, k: &Kit, f: &NewBook, p: &Result<Preview, ReadError>) -> El 
             });
             parts.push(plural(sum.bills, "bill"));
             parts.push(format!("net worth {}", sum.net_worth.format_whole(&sum.symbol)));
-            (true, format!("A Money file{saved}"), parts.join(" \u{b7} "))
+            let kind = if p.encrypted { "An encrypted Money file" } else { "A Money file" };
+            if p.encrypted {
+                parts.push("it keeps its password".to_owned());
+            }
+            (true, format!("{kind}{saved}"), parts.join(" \u{b7} "))
         }
         Err(e) => {
             let detail = match e {
@@ -187,6 +230,7 @@ fn preview(s: &App, k: &Kit, f: &NewBook, p: &Result<Preview, ReadError>) -> El 
                 ReadError::Damaged(_) => format!("{file} is damaged or cut short, so Money can't tell what's in it."),
                 ReadError::Newer(_) => "Update Money to open it.".to_owned(),
                 ReadError::Io(why) => format!("{file} couldn't be opened ({why})."),
+                ReadError::Locked { .. } => format!("{file} is encrypted."),
             };
             (false, e.to_string(), format!("{detail} No book was created and your other books are untouched."))
         }

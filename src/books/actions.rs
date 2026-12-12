@@ -3,10 +3,11 @@
 use rune::Tx;
 
 use super::{Busy, NewBook, RenameBook, folder};
-use crate::app::{App, Route};
+use crate::app::App;
 use crate::model::book::{check_name, free_name};
 use crate::model::{BookColor, Data};
-use crate::store::{Job, Reply};
+use super::crypt::Secret;
+use crate::store::Job;
 
 impl App {
     /// The open book's name ("" on the first-launch screen).
@@ -43,7 +44,12 @@ impl App {
         self.books.busy.is_some()
     }
 
-    fn send(&mut self, job: Job, busy: Busy) -> bool {
+    /// [`App::send`] for the books' other modules.
+    pub(super) fn send_job(&mut self, job: Job, busy: Busy) -> bool {
+        self.send(job, busy)
+    }
+
+    pub(super) fn send(&mut self, job: Job, busy: Busy) -> bool {
         // Hand over the open book's unsaved edits first: the store writes them before the job.
         // If the last save failed, what's on disk is behind what's here: hand it over again.
         self.resave_after_failure();
@@ -86,6 +92,18 @@ impl App {
     /// Makes `name` (holding `data`) the open book. The previous book's view state goes; the
     /// screen, the sidebar and the projection horizon stay.
     pub fn open_book(&mut self, name: String, data: Data) {
+        // Whatever book was locked on screen is left; the store says what this one's lock is.
+        self.books.locked = None;
+        self.books.security = None;
+        self.books.locking_now = None;
+        self.books.lock_refused = None;
+        self.books.password_form = None;
+        self.books.touch_id_offer = None;
+        self.pay = Default::default();
+        self.retirement = Default::default();
+        // A refresh under way was for the book being left: its answers are dropped.
+        self.stop_refresh();
+        self.prices = Default::default();
         let horizon = self.projections.horizon;
         self.data = data;
         self.book = Some(name);
@@ -103,13 +121,27 @@ impl App {
         self.mark_clean();
     }
 
+    /// No book is on screen any more (the last one was deleted, or couldn't be opened):
+    /// nothing of its lock, its dialogs or its price refresh is left to act on.
+    pub fn leave_book(&mut self) {
+        self.books.security = None;
+        self.books.locking_now = None;
+        self.books.lock_refused = None;
+        self.books.password_form = None;
+        self.books.touch_id_offer = None;
+        self.stop_refresh();
+        self.prices = Default::default();
+        self.book = None;
+        self.data = Data::new_file();
+    }
+
     // ---- New book ----
 
     /// File › New Book…: the New book dialog, starting empty.
     pub fn open_new_book(&mut self) {
         self.books.switcher_open = false;
         let names = self.taken_names();
-        let used: Vec<BookColor> = self.books.list.iter().filter_map(|b| b.summary.as_ref().ok().map(|s| s.color)).collect();
+        let used: Vec<BookColor> = self.books.list.iter().filter_map(|b| b.color()).collect();
         self.books.new_book = Some(NewBook::new(&free_name("New book", &names), BookColor::suggest(&used)));
     }
 
@@ -136,11 +168,16 @@ impl App {
     pub fn inspect_import(&mut self, source: std::path::PathBuf) {
         let Some(f) = &mut self.books.new_book else { return };
         f.from_file = true;
+        if f.source.as_ref() != Some(&source) {
+            // Another file: the password typed for the last one isn't this one's.
+            f.file_password.clear();
+        }
         f.source = Some(source.clone());
         f.preview = None;
         f.error = None;
         if let Some(store) = &self.store {
-            store.run(Job::Inspect { source });
+            let password = (!f.file_password.is_empty()).then(|| Secret::new(f.file_password.text()));
+            store.run(Job::Inspect { source, password });
             // Reading a file is nothing to wait for if something weightier is already under way.
             if self.books.busy.is_none() {
                 self.books.busy = Some(Busy::Inspecting);
@@ -150,6 +187,18 @@ impl App {
 
     /// The New book dialog's button: checks the name, then makes the book (empty, or from the
     /// chosen file) on the store's thread. The dialog stays open until it's made.
+    /// Reads the encrypted file chosen for import with the password typed for it.
+    pub fn read_locked_import(&mut self) {
+        let Some(f) = &mut self.books.new_book else { return };
+        if f.file_password.is_empty() {
+            f.file_password.error = Some("Enter the file's password.".into());
+            return;
+        }
+        if let Some(source) = f.source.clone() {
+            self.inspect_import(source);
+        }
+    }
+
     pub fn submit_new_book(&mut self) {
         if self.books_busy() {
             return;
@@ -167,16 +216,28 @@ impl App {
         let color = f.color;
         let job = if f.from_file {
             match (&f.source, f.importable()) {
-                (Some(source), true) => Job::Import { name: name.clone(), color, source: source.clone() },
+                (Some(source), true) => {
+                    let password = (!f.file_password.is_empty()).then(|| Secret::new(f.file_password.text()));
+                    Job::Import { name: name.clone(), color, source: source.clone(), password }
+                }
                 _ => {
                     f.error = Some("Choose a Money file to import first.".into());
                     return;
                 }
             }
         } else {
+            // A password is optional: left empty, the book is a plain file as before.
+            let password = if f.password.is_empty() && f.again.is_empty() {
+                None
+            } else {
+                match super::lock::check_new(&mut f.password, &mut f.again) {
+                    Some(p) => Some(p),
+                    None => return,
+                }
+            };
             let mut data = Data::new_file();
             data.settings.color = color;
-            Job::Create { name: name.clone(), data: Box::new(data) }
+            Job::Create { name: name.clone(), data: Box::new(data), password }
         };
         if !self.send(job, Busy::Creating(name.clone())) {
             // No folder to save in (scenes): the book exists only in memory.
@@ -204,7 +265,7 @@ impl App {
         first.name.error = None;
         let mut data = Data::new_file();
         data.settings.color = first.color;
-        if !self.send(Job::Create { name: name.clone(), data: Box::new(data.clone()) }, Busy::Creating(name.clone())) {
+        if !self.send(Job::Create { name: name.clone(), data: Box::new(data.clone()), password: None }, Busy::Creating(name.clone())) {
             self.open_book(name, data);
         }
     }
@@ -240,7 +301,7 @@ impl App {
         }
     }
 
-    fn renamed(&mut self, from: &str, to: &str) {
+    pub(super) fn renamed(&mut self, from: &str, to: &str) {
         if self.book.as_deref() == Some(from) {
             self.book = Some(to.to_owned());
             self.books.epoch += 1;
@@ -301,135 +362,10 @@ impl App {
                 return;
             }
             let data = Box::new(s.data.clone());
-            if !s.send(Job::Export { data, dest }, Busy::Exporting) {
+            if !s.send(Job::Export { book: book.clone(), data, dest }, Busy::Exporting) {
                 s.books.exported = Some(Err("Changes aren't being saved in this session, so there's no file to copy.".into()));
             }
         });
-    }
-
-    // ---- The store's answers ----
-
-    /// Acts on a store reply (from `poll`).
-    pub fn handle_reply(&mut self, reply: Reply) {
-        match reply {
-            Reply::Listed(list) => self.books.list = list,
-            Reply::Opened { name, result } => {
-                self.books.busy = None;
-                match result {
-                    Ok(data) => {
-                        self.books.delete = None;
-                        self.open_book(name, data);
-                    }
-                    Err(notice) => {
-                        self.notice = Some(notice);
-                        if self.book.is_none() {
-                            // Opening the next book after a delete failed: try the one after, and
-                            // not this one again (the folder's list still has it).
-                            self.books.unopenable.push(name.clone());
-                            self.open_next(&name);
-                        }
-                    }
-                }
-            }
-            Reply::Created { name, result } => {
-                self.books.busy = None;
-                match result {
-                    Ok(data) => {
-                        let empty = crate::model::BookSummary::of(&data).is_empty();
-                        self.books.new_book = None;
-                        self.books.first = Default::default();
-                        self.open_book(name.clone(), data);
-                        self.books.created = empty.then_some(name);
-                        self.route = Route::Overview;
-                    }
-                    Err(e) => match &mut self.books.new_book {
-                        Some(f) => f.error = Some(e),
-                        None => self.books.first.name.error = Some(e),
-                    },
-                }
-            }
-            Reply::Inspected { source, result } => {
-                if self.books.busy == Some(Busy::Inspecting) {
-                    self.books.busy = None;
-                }
-                let names = self.taken_names();
-                if let Some(f) = &mut self.books.new_book
-                    && f.source.as_ref() == Some(&source)
-                {
-                    if let Ok(p) = &result
-                        && (f.name.value().is_empty() || f.name.value() == f.suggested)
-                    {
-                        f.suggested = free_name(&p.suggested, &names);
-                        f.name = crate::ui::TextDraft::new(&f.suggested);
-                    }
-                    f.preview = Some(result);
-                    f.error = None;
-                }
-            }
-            Reply::Renamed { from, to, result } => {
-                self.books.busy = None;
-                match result {
-                    Ok(()) => {
-                        self.books.rename = None;
-                        self.renamed(&from, &to);
-                    }
-                    Err(e) => {
-                        if let Some(r) = &mut self.books.rename {
-                            r.name.error = Some(e);
-                        }
-                    }
-                }
-            }
-            Reply::Trashed { name, result } => {
-                self.books.busy = None;
-                match result {
-                    Ok(_) => {
-                        self.books.delete = None;
-                        self.books.list.retain(|b| b.name != name);
-                        if self.books.note.as_deref() == Some(&name) {
-                            self.books.note = None;
-                        }
-                        if self.book.as_deref() == Some(&name) {
-                            // Its file is in the Trash: nothing more of it is saved, and a
-                            // chooser still waiting to export it has nothing to export.
-                            self.mark_clean();
-                            self.books.epoch += 1;
-                            self.book = None;
-                            self.data = Data::new_file();
-                            self.open_next(&name);
-                        }
-                    }
-                    Err(e) => {
-                        self.books.delete = None;
-                        self.notice = Some(format!("Money couldn't move \u{201c}{name}\u{201d} to the Trash: {e}. Nothing was deleted."));
-                    }
-                }
-            }
-            Reply::Exported { dest, result } => {
-                // Only its own: an export finishing mustn't end the wait for another job.
-                if self.books.busy == Some(Busy::Exporting) {
-                    self.books.busy = None;
-                }
-                self.books.exported = Some(result.map(|()| dest.display().to_string()));
-            }
-        }
-    }
-
-    /// After the open book went (or failed to open), opens the next book, or shows the
-    /// first-launch screen when none is left.
-    fn open_next(&mut self, after: &str) {
-        self.books.list.retain(|b| b.name != after);
-        match self.next_book_after(after) {
-            Some(next) => {
-                self.send(Job::Open { name: next.clone() }, Busy::Opening(next));
-            }
-            None => {
-                self.book = None;
-                self.data = Data::new_file();
-                self.books.first = Default::default();
-                self.route = Route::Overview;
-            }
-        }
     }
 
     /// The migration note's close button: gone for good.

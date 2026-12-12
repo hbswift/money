@@ -43,6 +43,18 @@ fn activate(rt: &mut Rt, key: &str) {
     frames(rt, 2);
 }
 
+/// Opens "Edit account" the way a person does: the account's row opens its page, and the
+/// page's "Edit account…" opens the dialog.
+fn open_edit(rt: &mut Rt, id: AccountId) {
+    if rt.state.networth.account != Some(id) {
+        activate(rt, &format!("networth/account-{id}"));
+        assert_eq!(rt.state.networth.account, Some(id), "the row opens the account's page");
+    }
+    rt.click("networth/account/edit");
+    frames(rt, 3);
+    assert_eq!(rt.state.networth.edit.as_ref().map(|f| f.id), Some(id));
+}
+
 fn open_update(rt: &mut Rt) {
     rt.click("networth/update-balances");
     frames(rt, 3);
@@ -281,8 +293,7 @@ fn delete_a_snapshot_with_confirmation() {
 fn edit_rename_archive_and_restore_an_account() {
     let mut rt = start(demo::data());
     let brokerage = account(&rt, "Brokerage");
-    activate(&mut rt, &format!("networth/account-{brokerage}"));
-    assert_eq!(rt.state.networth.edit.as_ref().map(|f| f.id), Some(brokerage));
+    open_edit(&mut rt, brokerage);
     // Rename: select all and type.
     rt.update(|s, _| {
         if let Some(f) = &mut s.networth.edit {
@@ -305,11 +316,15 @@ fn edit_rename_archive_and_restore_an_account() {
     assert_eq!(rt.state.data.account(brokerage).map(|a| a.name.as_str()), Some("Taxable Brokerage"));
 
     // Archive: it has history, so archiving is what's offered.
-    activate(&mut rt, &format!("networth/account-{brokerage}"));
+    open_edit(&mut rt, brokerage);
     assert!(shows_text(&rt.accessibility_json(), "Archive account"));
     rt.click("networth/edit/manage");
     frames(&mut rt, 3);
     assert!(rt.state.data.account(brokerage).is_some_and(|a| a.archived));
+    // Back to the table.
+    rt.click("networth/account/back");
+    frames(&mut rt, 2);
+    assert!(rt.state.networth.account.is_none());
     // Still in the compared snapshots, so still in the table (marked archived), the totals
     // adding up. An archived account outside them shows only on request.
     assert!(node(&rt.accessibility_json(), &format!("networth/account-{brokerage}")).is_some(), "kept in the comparison");
@@ -320,7 +335,7 @@ fn edit_rename_archive_and_restore_an_account() {
     rt.click("networth/show-archived");
     frames(&mut rt, 2);
     assert!(node(&rt.accessibility_json(), &format!("networth/account-{closed}")).is_some(), "shown on request");
-    activate(&mut rt, &format!("networth/account-{brokerage}"));
+    open_edit(&mut rt, brokerage);
     assert!(shows_text(&rt.accessibility_json(), "Restore account"));
     rt.click("networth/edit/manage");
     frames(&mut rt, 3);
@@ -333,7 +348,7 @@ fn delete_an_account_without_history() {
     let id = app.edit(|d| d.add_account("Old Wallet", crate::model::AccountCategory::Cash));
     let mut rt = runtime(app);
     rt.frame(0.0);
-    activate(&mut rt, &format!("networth/account-{id}"));
+    open_edit(&mut rt, id);
     assert!(shows_text(&rt.accessibility_json(), "Delete account"));
     rt.click("networth/edit/manage");
     frames(&mut rt, 3);
@@ -341,6 +356,8 @@ fn delete_an_account_without_history() {
     rt.click("networth/delete-account/confirm");
     frames(&mut rt, 3);
     assert!(rt.state.data.account(id).is_none(), "deleted outright");
+    // Its page went with it: the table is back.
+    assert!(node(&rt.accessibility_json(), "networth/accounts").is_some());
 }
 
 #[test]
@@ -365,4 +382,48 @@ fn thin_states() {
     rt.click_by_role("tab", "Snapshots");
     frames(&mut rt, 2);
     assert!(node(&rt.accessibility_json(), "networth/snapshots").is_some());
+}
+
+#[test]
+fn a_balance_typed_again_exactly_as_offered_was_still_typed_by_hand() {
+    use crate::model::prices::By;
+    let mut rt = start(demo::data());
+    let (checking, savings) = (account(&rt, "Everyday Checking"), account(&rt, "High-Yield Savings"));
+    open_update(&mut rt);
+    // The first amount is focused with its text selected; the very same digits are typed
+    // over it, and the next line is tabbed past.
+    assert!(focused(&rt, checking));
+    let offered = line_text(&rt, checking);
+    type_text(&mut rt, &offered);
+    assert_eq!(line_text(&rt, checking), offered);
+    press(&mut rt, Key::Tab);
+    assert!(focused(&rt, savings));
+    press(&mut rt, Key::Enter);
+    frames(&mut rt, 3);
+    assert!(rt.state.networth.update.is_none(), "saved");
+    let snap = rt.state.data.snapshot_on(demo::today()).cloned().unwrap_or_else(|| panic!("today's snapshot"));
+    assert_eq!(snap.by(checking), Some(By::Typed), "typed by hand, so a refresh that day leaves it");
+    assert_eq!(snap.by(savings), Some(By::Kept), "tabbed past, not typed");
+}
+
+#[test]
+fn a_snapshot_moved_to_another_date_keeps_how_its_balances_were_recorded() {
+    use crate::model::prices::By;
+    let mut rt = start(demo::data());
+    // January's balances were typed by hand (as every snapshot from before price refreshes).
+    let jan = rt.state.data.snapshots.iter().find(|s| s.date.iso() == "2026-01-01").cloned().unwrap_or_else(|| panic!());
+    assert!(jan.balances.iter().all(|b| b.by == By::Typed));
+    let today = demo::today();
+    assert!(rt.state.data.snapshot_on(today).is_none());
+    rt.update(move |s, _| {
+        s.open_update_balances(Some(jan.id));
+        if let Some(f) = &mut s.networth.update {
+            f.date = crate::ui::DateDraft::new(today);
+        }
+        s.submit_update_balances();
+    });
+    frames(&mut rt, 2);
+    let moved = rt.state.data.snapshot_on(today).cloned().unwrap_or_else(|| panic!("moved to today"));
+    assert_eq!(moved.balances.len(), jan.balances.len());
+    assert!(moved.balances.iter().all(|b| b.by == By::Typed), "still typed by hand, so a refresh today leaves them: {:?}", moved.balances);
 }

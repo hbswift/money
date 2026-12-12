@@ -18,6 +18,156 @@ pub const SCENES: &[Scene] = &[
         *s = App::scene(demo::data(), Route::NetWorth);
         s.open_add_account();
     }),
+    ("networth-add-next", |s| {
+        // The dialog after "Add another" saved one account: ready for the next.
+        *s = App::scene(demo::data(), Route::NetWorth);
+        s.open_add_account();
+        if let Some(add) = &mut s.networth.add {
+            add.name.edit = rune::TextEdit::new("Health Savings");
+            add.category = crate::model::AccountCategory::Retirement;
+            add.balance.edit = rune::TextEdit::new("6,240.18");
+        }
+        s.save_add_account_scene();
+    }),
+    ("networth-places", |s| {
+        // Accounts held at places: grouped under Assets and under Liabilities, with subtotals.
+        *s = App::scene(crate::model::demo_more::placed(), Route::NetWorth);
+    }),
+    ("networth-places-collapsed", |s| {
+        *s = App::scene(crate::model::demo_more::placed(), Route::NetWorth);
+        s.networth.collapsed.insert((false, "fidelity".into()));
+        s.networth.collapsed.insert((true, "cascade bank".into()));
+    }),
+    ("networth-add-place", |s| {
+        // Add account with "Held at" being typed: the places in use that match are offered.
+        *s = App::scene(crate::model::demo_more::placed(), Route::NetWorth);
+        s.open_add_account();
+        if let Some(add) = &mut s.networth.add {
+            add.name.edit = rune::TextEdit::new("Rollover IRA");
+            add.category = crate::model::AccountCategory::Retirement;
+            add.balance.edit = rune::TextEdit::new("36,950");
+        }
+    }),
+    ("networth-update-places", |s| {
+        *s = App::scene(crate::model::demo_more::placed(), Route::NetWorth);
+        s.open_update_balances(None);
+    }),
+    ("networth-account", |s| account_scene(s, "Brokerage")),
+    ("networth-account-over", |s| account_scene(s, "Roth IRA")),
+    ("networth-account-empty", |s| account_scene(s, "401(k)")),
+    ("networth-account-liability", |s| account_scene(s, "Mortgage")),
+    ("networth-holding-add", |s| {
+        account_scene(s, "Brokerage");
+        holding_scene(s, "Brokerage", ("SCHD", "25", "1,650.00"));
+    }),
+    ("networth-holding-add-over", |s| {
+        // More than the balance has room for: allowed, and the dialog says what will happen.
+        account_scene(s, "Brokerage");
+        holding_scene(s, "Brokerage", ("QQQ", "12", "6,140.40"));
+    }),
+    ("networth-holding-next", |s| {
+        account_scene(s, "Brokerage");
+        holding_scene(s, "Brokerage", ("SCHD", "25", "1,650.00"));
+        s.submit_holding_and_stay_plain();
+    }),
+    ("networth-holding-edit", |s| {
+        account_scene(s, "Roth IRA");
+        if let Some(h) = s.data.holdings.iter().find(|h| h.name == "Target Retirement 2050") {
+            s.networth.holding = Some(super::HoldingForm::edit(h));
+        }
+    }),
+    // ---- Refresh prices (canned answers: scenes never touch the network) ----
+    ("networth-refresh-consent", |s| {
+        *s = App::scene(crate::model::demo_more::held(), Route::NetWorth);
+        s.refresh_prices();
+    }),
+    ("networth-refreshing", |s| {
+        *s = App::scene(crate::model::demo_more::held(), Route::NetWorth);
+        s.prices.state = crate::prices::State::Running { stop: Default::default(), asked: 4, currency: "USD".into() };
+    }),
+    ("networth-refreshed", |s| refreshed_scene(s, &[("VTI", Ok(296.1)), ("VXUS", Ok(69.4)), ("AAPL", Ok(248.3)), ("BND", Ok(72.8))])),
+    ("networth-refresh-partial", |s| {
+        use crate::model::prices::QuoteError as E;
+        refreshed_scene(s, &[("VTI", Ok(296.1)), ("VXUS", Err(E::Unknown)), ("AAPL", Ok(248.3)), ("BND", Err(E::RateLimited))]);
+    }),
+    ("networth-refresh-offline", |s| {
+        use crate::model::prices::QuoteError as E;
+        refreshed_scene(s, &[("VTI", Err(E::Offline)), ("VXUS", Err(E::Offline)), ("AAPL", Err(E::Offline)), ("BND", Err(E::Offline))]);
+    }),
+    ("networth-account-priced", |s| {
+        refreshed_scene(s, &[("VTI", Ok(296.1)), ("VXUS", Ok(69.4)), ("AAPL", Ok(248.3)), ("BND", Ok(72.8))]);
+        s.networth.account = s.data.accounts.iter().find(|a| a.name == "Brokerage").map(|a| a.id);
+        // One holding quoted in another currency: left as typed, and it says so.
+        if let Some(h) = s.data.holdings.iter_mut().find(|h| h.ticker == "BND") {
+            h.quote = Some(crate::model::prices::Quote { price: 57.2, currency: "GBP".into(), at: 1_795_190_400 });
+        }
+    }),
+    // ---- Crypto and metals (canned prices) ----
+    ("networth-crypto", |s| hoard_scene(s, "Coinbase")),
+    ("networth-metal", |s| hoard_scene(s, "Bullion")),
+    ("networth-holding-coin", |s| {
+        hoard_scene(s, "Coinbase");
+        let Some(a) = s.networth.account.and_then(|id| s.data.account(id)).cloned() else { return };
+        let mut f = super::HoldingForm::for_account(&a);
+        f.coin = "solana".into();
+        f.shares.edit = rune::TextEdit::new("12.5");
+        f.value.edit = rune::TextEdit::new("1,480");
+        s.networth.holding = Some(f);
+    }),
+    ("networth-holding-metal", |s| {
+        hoard_scene(s, "Bullion");
+        let Some(id) = s.networth.account else { return };
+        let mut f = super::HoldingForm::new(id);
+        f.kind = super::holding_form::FormKind::Metal;
+        f.metal = crate::model::holdings::Metal::Platinum;
+        f.unit = crate::model::holdings::WeightUnit::Gram;
+        f.shares.edit = rune::TextEdit::new("100");
+        s.networth.holding = Some(f);
+    }),
+    ("networth-crypto-consent", |s| {
+        *s = App::scene(crate::model::demo_more::hoard(), Route::NetWorth);
+        s.refresh_prices();
+    }),
+    ("networth-refresh-no-snapshot", |s| {
+        // A new book: one account with holdings and no balance recorded yet. The refresh
+        // repriced the holding; no balance moved, so no snapshot was made (Undo still offered).
+        new_account_scene(s);
+        s.networth.account = None;
+        s.data.allow_prices_in("USD");
+        let answers = [(crate::model::prices::Ask::Ticker("VTI".into()), Ok(crate::model::prices::Quote { price: 296.1, currency: "USD".into(), at: 1_795_190_400 }))];
+        let (report, undo) = s.data.apply_prices(s.today, &answers, "USD");
+        s.prices.undo = (!report.priced.is_empty()).then_some(undo);
+        s.prices.state = crate::prices::State::Done(Box::new(report));
+    }),
+    ("networth-account-no-balance", new_account_scene),
+    ("networth-consent-another", |s| {
+        // Yahoo was agreed to when the book held only tickers; its first coins ask again.
+        *s = App::scene(crate::model::demo_more::hoard(), Route::NetWorth);
+        s.data.agree_to(&[crate::model::prices::Service::Yahoo]);
+        s.refresh_prices();
+    }),
+    ("networth-consent-currency", |s| {
+        // Agreed to already, but the book's symbol is one no currency code can be guessed from.
+        *s = App::scene(crate::model::demo_more::held(), Route::NetWorth);
+        s.data.agree_to(&crate::model::prices::Service::ALL);
+        s.data.settings.currency_symbol = "kr".into();
+        s.refresh_prices();
+    }),
+    ("networth-crypto-refreshed", |s| {
+        // Yahoo answered for the tickers and the metals; CoinGecko refused, so every coin failed.
+        use crate::model::prices::{Ask, Quote, QuoteError};
+        *s = App::scene(crate::model::demo_more::hoard(), Route::NetWorth);
+        s.data.allow_prices_in("USD");
+        let at = 1_795_190_400;
+        let mut answers: Vec<_> = [("VTI", 296.1), ("VXUS", 69.4), ("AAPL", 248.3), ("BND", 72.8), ("GC=F", 3_781.0), ("SI=F", 44.2)]
+            .iter()
+            .map(|(t, p)| (Ask::Ticker((*t).into()), Ok(Quote { price: *p, currency: "USD".into(), at })))
+            .collect();
+        answers.extend(["bitcoin", "ethereum"].iter().map(|id| (Ask::Coin((*id).into()), Err(QuoteError::RateLimited))));
+        let (report, undo) = s.data.apply_prices(s.today, &answers, "USD");
+        s.prices.undo = report.snapshot.then_some(undo);
+        s.prices.state = crate::prices::State::Done(Box::new(report));
+    }),
     ("networth-add-invalid", |s| {
         *s = App::scene(demo::data(), Route::NetWorth);
         s.open_add_account();
@@ -97,7 +247,7 @@ pub fn accounts_only() -> Data {
 pub fn one_snapshot() -> Data {
     let mut d = accounts_only();
     let b: Vec<Balance> =
-        d.accounts.iter().zip([421_055, 6_180_000, 124_510]).map(|(a, c)| Balance { account: a.id, amount: Money::from_cents(c) }).collect();
+        d.accounts.iter().zip([421_055, 6_180_000, 124_510]).map(|(a, c)| Balance { account: a.id, amount: Money::from_cents(c), by: Default::default() }).collect();
     d.upsert_snapshot(demo::today(), "Started tracking", b);
     d
 }
@@ -117,4 +267,50 @@ pub fn many_accounts() -> Data {
         d.add_account(name, category);
     }
     d
+}
+
+/// The page of the demo account called `name`, with holdings (`demo_more::held`).
+fn account_scene(s: &mut App, name: &str) {
+    *s = App::scene(crate::model::demo_more::held(), Route::NetWorth);
+    s.networth.account = s.data.accounts.iter().find(|a| a.name == name).map(|a| a.id);
+}
+
+/// The Add holding dialog on `account` with a ticker, shares and a value typed.
+fn holding_scene(s: &mut App, account: &str, (ticker, shares, value): (&str, &str, &str)) {
+    let Some(id) = s.data.accounts.iter().find(|a| a.name == account).map(|a| a.id) else { return };
+    let mut f = super::HoldingForm::new(id);
+    f.ticker.edit = rune::TextEdit::new(ticker);
+    f.shares.edit = rune::TextEdit::new(shares);
+    f.value.edit = rune::TextEdit::new(value);
+    s.networth.holding = Some(f);
+}
+
+/// The demo with holdings just after a refresh that got `answers` (a price, or why not), as
+/// if quoted at the demo day's close.
+fn refreshed_scene(s: &mut App, answers: &[(&str, Result<f64, crate::model::prices::QuoteError>)]) {
+    use crate::model::prices::{Ask, Quote};
+    *s = App::scene(crate::model::demo_more::held(), Route::NetWorth);
+    s.data.allow_prices_in("USD");
+    let answers: Vec<_> =
+        answers.iter().map(|(t, r)| (Ask::Ticker((*t).into()), r.clone().map(|price| Quote { price, currency: "USD".into(), at: 1_795_190_400 }))).collect();
+    let (report, undo) = s.data.apply_prices(s.today, &answers, "USD");
+    s.prices.undo = report.snapshot.then_some(undo);
+    s.prices.rest_until = s.vault_now() + crate::prices::REST;
+    s.prices.state = crate::prices::State::Done(Box::new(report));
+}
+
+/// A new book's first account on its page: ten VTI typed in, no balance recorded yet.
+fn new_account_scene(s: &mut App) {
+    use crate::model::holdings::{HoldingInput, Quantity};
+    let mut d = crate::model::Data::new_file();
+    let a = d.add_account("Brokerage", crate::model::AccountCategory::Investment);
+    d.add_holding(a, HoldingInput { ticker: "VTI".into(), quantity: Quantity::parse("10").unwrap_or_default(), value: crate::model::Money::from_cents(290_000), ..Default::default() });
+    *s = App::scene(d, Route::NetWorth);
+    s.networth.account = Some(a);
+}
+
+/// The page of `name` in the demo with crypto and metal (`demo_more::hoard`).
+fn hoard_scene(s: &mut App, name: &str) {
+    *s = App::scene(crate::model::demo_more::hoard(), Route::NetWorth);
+    s.networth.account = s.data.accounts.iter().find(|a| a.name == name).map(|a| a.id);
 }

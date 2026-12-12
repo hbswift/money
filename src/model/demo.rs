@@ -117,7 +117,7 @@ fn add_snapshots(d: &mut Data, a: &Accounts, rng: &mut Rng) {
         // One shared market move per month, so the investment accounts rise and fall together.
         let market = rng.range(-0.035, 0.045);
         let mut b = Vec::new();
-        let mut put = |account: AccountId, units: f64| b.push(Balance { account, amount: money(units) });
+        let mut put = |account: AccountId, units: f64| b.push(Balance { account, amount: money(units), by: Default::default() });
         put(a.checking, rng.range(3_100.0, 6_400.0));
         if i < 6 {
             put(a.old_savings, old_savings);
@@ -227,7 +227,7 @@ fn add_bills(d: &mut Data, rng: &mut Rng) {
     bills.sort_by_key(|b| b.0);
     for (date, category, amount, payee, note) in bills {
         let id = BillId(d.new_id());
-        d.bills.push(Bill { id, date, category, amount: money(amount), payee: payee.into(), note: note.into() });
+        d.bills.push(Bill { id, date, category, amount: money(amount), payee: payee.into(), note: note.into(), tags: Vec::new() });
     }
 }
 
@@ -281,13 +281,13 @@ pub fn extreme() -> Data {
         let balances = ids
             .iter()
             .enumerate()
-            .map(|(i, id)| Balance { account: *id, amount: if i < 3 { max } else { Money::from_cents(12_345 * scale * i as i64) } })
+            .map(|(i, id)| Balance { account: *id, amount: if i < 3 { max } else { Money::from_cents(12_345 * scale * i as i64) }, by: Default::default() })
             .collect();
         d.upsert_snapshot(on, "", balances);
     }
     let Some(cat) = d.categories.first().map(|c| c.id) else { return d };
     for (on, cents) in [(date(1, 1, 1), super::MAX_CENTS), (date(2026, 3, 4), super::MAX_CENTS), (date(2026, 3, 5), super::MAX_CENTS), (date(9999, 12, 31), -super::MAX_CENTS)] {
-        d.add_bill(super::expenses::BillInput { date: on, category: cat, amount: Money::from_cents(cents), payee: "🧾 Ünïcödé payee".into(), note: String::new() });
+        d.add_bill(super::expenses::BillInput { date: on, category: cat, amount: Money::from_cents(cents), payee: "🧾 Ünïcödé payee".into(), note: String::new(), tags: Vec::new() });
     }
     let sc = d.add_scenario("🏖️ Retire by the sea 🌴", Some(ScenarioPreset::Optimistic));
     for id in &ids[..5] {

@@ -57,6 +57,7 @@ fn list(s: &App, k: &Kit, history: &[HistoryEntry]) -> El {
     .name("Snapshots")
     .column(TableColumn::new("date", "Date").width(120.0).resizable(false))
     .column(TableColumn::new("note", "Note").flex(1.0).min(80.0).resizable(false))
+    .column(TableColumn::new("by", "Recorded by").width(190.0).min(100.0).resizable(false))
     .column(TableColumn::new("net", "Net worth").width(130.0).align(Align::End).resizable(false))
     .column(TableColumn::new("change", "Change").width(130.0).align(Align::End).resizable(false))
     .cell(move |s: &App, i, column| {
@@ -64,6 +65,7 @@ fn list(s: &App, k: &Kit, history: &[HistoryEntry]) -> El {
         match column {
             "date" => Cell::text(h.date.short()),
             "note" => Cell::text(h.note.clone()).muted(),
+            "by" => Cell::text(s.data.snapshot(h.id).map(|x| x.recorded_by().label()).unwrap_or_default()).muted(),
             "net" => Cell::el(MoneyText::new(h.totals.net_worth, &sym).style(kk.ty.text_small).build(&kk).w_full()),
             _ => match h.change {
                 Some(c) => Cell::el(MoneyText::new(c.net_worth, &sym).change().style(kk.ty.text_small).build(&kk).w_full()),

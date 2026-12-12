@@ -3,8 +3,9 @@
 
 use super::{AddAccount, EditAccount, UpdateBalances};
 use crate::app::App;
+use crate::model::prices::By;
 use crate::model::{AccountId, Balance, SnapshotId};
-use crate::ui::TextDraft;
+use crate::ui::{AmountDraft, TextDraft};
 
 impl App {
     /// Opens the "Add account" dialog with an empty form.
@@ -20,6 +21,23 @@ impl App {
     /// and closes the dialog. Otherwise leaves it open with the errors shown. Returns the new
     /// account's id.
     pub fn submit_add_account(&mut self) -> Option<AccountId> {
+        self.save_add_account(false)
+    }
+
+    /// "Add another" (and Command-Enter): adds the account and keeps the dialog open for the
+    /// next one, with the category kept, the rest cleared and focus back on the name.
+    pub fn submit_add_account_and_stay(&mut self, tx: &mut rune::Tx) {
+        if self.save_add_account(true).is_some() && self.networth.add.is_some() {
+            tx.focus(super::add_account::FIRST_FIELD, true);
+        }
+    }
+
+    /// The "Add another" state without a `Tx`, for scenes.
+    pub(super) fn save_add_account_scene(&mut self) {
+        self.save_add_account(true);
+    }
+
+    fn save_add_account(&mut self, stay: bool) -> Option<AccountId> {
         let symbol = self.symbol().to_owned();
         let data = &self.data;
         let form = self.networth.add.as_mut()?;
@@ -35,7 +53,8 @@ impl App {
         } else {
             form.balance.validate(&symbol, false).map(Some)
         };
-        let (Some(name), Some(balance)) = (name, balance) else { return None };
+        let place = super::places::validate(&mut form.place);
+        let (Some(name), Some(balance), Some(place)) = (name, balance, place) else { return None };
         if form.name.error.is_some() {
             return None;
         }
@@ -43,22 +62,30 @@ impl App {
         let today = self.today;
         let id = self.edit(|d| {
             let id = d.add_account(&name, category);
+            d.set_place(id, &place);
             if let Some(amount) = balance {
                 d.record_balance(today, id, amount);
             }
             id
         });
-        self.networth.add = None;
+        match &mut self.networth.add {
+            Some(f) if stay => {
+                f.added.push(id);
+                f.next();
+            }
+            _ => self.networth.add = None,
+        }
         Some(id)
     }
 
     /// Opens "Edit account" for `id`.
     pub fn open_edit_account(&mut self, id: AccountId) {
         let Some(a) = self.data.account(id) else { return };
-        self.networth.edit = Some(EditAccount { id, name: TextDraft::new(&a.name), category: a.category, ..EditAccount::default() });
+        self.networth.edit =
+            Some(EditAccount { id, name: TextDraft::new(&a.name), category: a.category, place: TextDraft::new(&a.place), ..EditAccount::default() });
     }
 
-    /// Saves the name and category if they're valid, and closes the dialog. Returns whether it
+    /// Saves the name, category and place if they're valid, and closes the dialog. Returns whether it
     /// saved.
     pub fn submit_edit_account(&mut self) -> bool {
         let data = &self.data;
@@ -69,10 +96,14 @@ impl App {
             form.name.error = Some(format!("You already have an account named “{name}”."));
             return false;
         }
+        let Some(place) = super::places::validate(&mut form.place) else { return false };
         let (id, category) = (form.id, form.category);
-        let unchanged = data.account(id).is_some_and(|a| a.name == name && a.category == category);
+        let unchanged = data.account(id).is_some_and(|a| a.name == name && a.category == category && a.place().unwrap_or("") == place);
         if !unchanged {
-            self.edit(|d| d.update_account(id, &name, category));
+            self.edit(|d| {
+                d.update_account(id, &name, category);
+                d.set_place(id, &place);
+            });
         }
         self.networth.edit = None;
         true
@@ -116,6 +147,17 @@ impl App {
     /// date), shows it and closes the form. Returns the snapshot's id.
     pub fn submit_update_balances(&mut self) -> Option<SnapshotId> {
         let symbol = self.symbol().to_owned();
+        // What the form offered for each account, and what the day already records: a line
+        // left as offered was recorded, not typed (a price refresh that day may update it), and
+        // a line left as the day has it keeps how it came to be there. A line whose field was
+        // touched was typed by hand, and stands, even when it comes to the amount offered
+        // (`1,000` over the offered `1000.00`, or the very same digits typed again: the field
+        // knows whether it was edited).
+        let offered = self.data.balance_form(self.networth.update.as_ref()?.editing);
+        let on_day = self.networth.update.as_ref().and_then(|f| f.date.date()).and_then(|d| self.data.snapshot_on(d)).cloned();
+        // The snapshot being edited: moved to another date, its untouched lines keep how they
+        // came to be recorded (typed by hand stays typed; a price refresh's stays one).
+        let edited = self.networth.update.as_ref().and_then(|f| f.editing).and_then(|id| self.data.snapshot(id)).cloned();
         let form = self.networth.update.as_mut()?;
         let date = form.date.validate();
         let mut balances = Vec::new();
@@ -126,7 +168,17 @@ impl App {
                 continue;
             }
             match line.amount.validate(&symbol, true) {
-                Some(amount) => balances.push(Balance { account: line.account, amount }),
+                Some(amount) => {
+                    let there = on_day.as_ref().and_then(|s| s.balances.iter().find(|b| b.account == line.account));
+                    let untouched = line.amount.edit.is_pristine() && offered.iter().any(|(id, m)| *id == line.account && AmountDraft::new(*m).edit.text == line.amount.edit.text);
+                    let was = edited.as_ref().and_then(|s| s.balances.iter().find(|b| b.account == line.account));
+                    let by = match there {
+                        _ if !untouched => By::Typed,
+                        Some(b) if b.amount == amount => b.by,
+                        _ => was.filter(|b| b.amount == amount).map_or(By::Kept, |b| b.by),
+                    };
+                    balances.push(Balance { account: line.account, amount, by });
+                }
                 None => ok = false,
             }
         }

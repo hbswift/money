@@ -24,6 +24,7 @@
 use std::path::{Path, PathBuf};
 
 use super::folder::{self, BookFile, LEGACY_FILE, Opened};
+use super::vault::Keys;
 use crate::model::Data;
 use crate::model::book::free_name;
 
@@ -145,16 +146,27 @@ pub struct Startup {
     pub books: Vec<BookFile>,
     /// The book to open and its data; `None` when there are no books (the first-launch screen).
     pub open: Option<(String, Data)>,
+    /// The book to start on is encrypted and locked: its name and colour (then `open` is `None`).
+    pub locked: Option<(String, crate::model::BookColor)>,
+    /// The lock of the book in `open`, when `main` unlocked it from the Keychain.
+    pub security: Option<super::vault::Security>,
     /// Problems to show in the notice banner.
     pub notices: Vec<String>,
     /// The book the old file became this launch (the one-time note).
     pub migrated: Option<String>,
 }
 
+#[cfg(test)]
 /// Migrates, lists the books and opens one: `last` (the book open when the app last quit) if
 /// it's still there, else the first by name. A book that can't be opened is set aside (or left
 /// alone) with a notice, and the next one is tried: one bad book never keeps the others shut.
 pub fn startup(root: &Path, last: Option<&str>) -> Startup {
+    startup_with(root, last, &Keys::default())
+}
+
+/// [`startup`] with this session's keys: an encrypted book whose key is there opens; one
+/// without stays locked, and the app starts on its lock screen.
+pub fn startup_with(root: &Path, last: Option<&str>, keys: &Keys) -> Startup {
     let mut notices = Vec::new();
     let mut migrated = None;
     match migrate(root) {
@@ -169,12 +181,13 @@ pub fn startup(root: &Path, last: Option<&str>) -> Startup {
         )),
         Migration::Failed(message) => notices.push(message),
     }
-    let mut books = folder::list(root);
+    let mut books = folder::list(root, keys);
     let mut order: Vec<String> = Vec::new();
     order.extend(migrated.clone());
     order.extend(last.map(str::to_owned));
     order.extend(books.iter().map(|b| b.name.clone()));
     let mut open = None;
+    let mut locked = None;
     let mut tried: Vec<String> = Vec::new();
     let mut changed = false;
     for name in order {
@@ -182,9 +195,16 @@ pub fn startup(root: &Path, last: Option<&str>) -> Startup {
             continue;
         }
         tried.push(name.clone());
-        match folder::open(&folder::book_path(root, &name)) {
+        let path = folder::book_path(root, &name);
+        let key = keys.get(&path);
+        match folder::open_with(&path, key.as_ref().map_or(folder::Access::None, folder::Access::Key)).0 {
             Opened::Ok(data) => {
-                open = Some((name, data));
+                open = Some((name, *data));
+                break;
+            }
+            Opened::Locked { color } => {
+                // The book to open is encrypted and not unlocked: start on its lock screen.
+                locked = Some((name, color));
                 break;
             }
             Opened::SetAside { reason, kept } => {
@@ -196,9 +216,9 @@ pub fn startup(root: &Path, last: Option<&str>) -> Startup {
     }
     if changed {
         // Something was set aside: list again so the switcher shows the folder as it is.
-        books = folder::list(root);
+        books = folder::list(root, keys);
     }
-    Startup { books, open, notices, migrated }
+    Startup { books, open, locked, security: None, notices, migrated }
 }
 
 /// The notice for a book whose file couldn't be read and was kept aside.

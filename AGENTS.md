@@ -11,12 +11,21 @@ revision `8aed060e62bc`.
 
 - **Platform:** a Rune app shipped as a macOS `.dmg` (universal, macOS 13+). Developed and built on
   this Linux server.
-- **Data entry is manual.** No bank connections, no CSV import, no network access at all. Each
-  book's data lives in one local file; the Books folder is the list of books.
+- **Data entry is manual.** No bank connections, no CSV import. Each book's data lives in one
+  local file; the Books folder is the list of books. **The one network access is "Refresh
+  prices"** (the owner's call, December 2026, reversing "no network access at all"): only
+  when its button is pressed, after a consent per book for each service (a service is named,
+  with what it would be sent, before anything goes to it), sending the ticker symbols of the
+  book's holdings (and metals' futures symbols) to Yahoo Finance, and its coins' ids with the
+  book's currency code to CoinGecko, and nothing else (`src/prices/`). Nothing runs in the
+  background, and scenes, snaps and tests have no network source at all.
 - **Expenses are logged bill by bill** (date, category, amount), not estimated from recurring amounts.
 - **Projections are per account, with scenarios.** Each account has its own growth rate and monthly
   contribution or payment, and named scenarios are drawn side by side.
-- Single user, no login, no encryption. Each book has one currency (symbol configurable, default
+- Single user, no login. **A book may have a password** (the owner's call, December 2026,
+  reversing "no encryption"): then its file is encrypted (Argon2id into AES-256-GCM, nothing
+  public-key; `src/books/ENCRYPTION.md` is the specification). A book without one is a plain
+  file, as before. Each book has one currency (symbol configurable, default
   `$`). Books are separate: no shared categories, no merged dashboard (one total line in the
   switcher, when the books share a currency, is all).
 
@@ -169,6 +178,46 @@ Met while building the screens (each checked against Rune's source or a headless
 - **`Select` type-ahead** joins keys typed within about a second into one prefix; tests let 90
   frames pass between choices.
 - **clippy rejects methods named `from_*` taking `&self`** (`wrong_self_convention`).
+- **A background thread's answer** (prices) lands in an `Arc<Mutex<Option<..>>>` and the
+  thread calls the app's waker; `App::poll` takes it (`poll_prices`). Tests give the app a
+  `prices::source::Canned` and run frames until `!prices.running()`.
+- **Rune has a Keychain (`rune::credentials`) but no Touch ID on macOS at this revision**
+  (`rune::user_presence` answers "unavailable" on desktop). Touch ID is `osascript` calling
+  LocalAuthentication (`vault::system_presence`), as the Trash is; untested on a Mac.
+  `Credentials::system()` is in-memory in headless runs, but a plain unit test can't be told
+  from the app: tests use `Credentials::memory()` (through `Vault::scripted`).
+- **A password field** is the kit `TextInput` with `.secure()` and `.autofill(..)` over a
+  `TextEdit::default().secure()` (`ui::PasswordInput`). Select-all and paste work in it; copy
+  and cut don't.
+- **`.autofocus()` only works inside a modal.** For a field on a page (the lock screen) set
+  `edit.focused = true` on its `TextEdit` when the state is created.
+- **`testutil::TempDir(path)` deletes `path` when dropped**: never build one just to call
+  `.files()` on a folder you still need.
+- **Key derivation in debug builds:** `argon2`, `blake2`, `aes`, `aes-gcm`, `ghash` and
+  `polyval` are built with `opt-level = 3` in the dev profile (Cargo.toml), or every password
+  would take seconds in tests. `crypt::Cost::TEST` is for unit tests of the envelope only;
+  the flows use the real cost.
+- **Cross-checking mac-only code** (`#[cfg(target_os = "macos")]`) needs the cross tools'
+  environment: `./dev bash -c 'MACOSX_DEPLOYMENT_TARGET=13.0 cargo zigbuild --target
+  aarch64-apple-darwin'` (a plain `cargo check --target` fails in a C build script).
+- `scripts/snap1.sh <scene> <light|dark> <WxH> [scale]` renders one scene at any size into
+  `target/snaps-todo/` (a tall size shows a whole page). `scripts/sheet.sh <scene>…` makes one
+  contact sheet per scene in `target/snaps-todo/sheets/`: light and dark at the default size
+  above, both at 860x560 below, so all four can be looked at in one image.
+- **A kit `Menu` stays open after `on_select`** unless the handler closes it (its open flag is
+  app state): that is how the Tags menu lets several tags be ticked. While a menu is open or
+  closing, the accessibility tree holds only the menu; tests wait ~30 frames after closing
+  one before reading the page.
+- **Replacing a `TextEdit`'s text from a handler** (completing a tag): build a new
+  `TextEdit::new(text)`, `set_caret(text.len())`, and carry `focused` over from the old one,
+  or the field loses the caret.
+- **Tab can be taken from a text field** with `on_key_preview` on a wrapper (return true only
+  when there is something to complete, so Tab still moves on otherwise).
+- **Command-Enter in a dialog** is caught with `on_key_preview` on the form's body *and* its
+  footer (`FormDialog::secondary`): the preview walk reaches a focused text field's ancestors,
+  and the kit `Dialog` gives no element around both. The key arrives as `Key::Enter` with
+  `mods.cmd`; in tests `KeyEvent { key: Key::Enter, mods: Mods::CMD }`. In a form without a
+  second action Command-Enter falls through to the default button like Enter.
 
 Met while building books and the Open Book screens:
 
@@ -221,11 +270,22 @@ src/shell.rs           window: switcher + nav sidebar, toolbar, notice, route �
 src/menu.rs            menu bar items + shortcuts from one COMMANDS table       (shared)
 src/view_prefs.rs      window/screen/sidebar/book/projection choices kept between launches
 src/store.rs           data folder; the one background thread: saves + every book job (shared)
+src/store_secure.rs    that thread's part for encrypted books: open, write, set a password
+src/store_jobs.rs      that thread's book jobs: what each `Job` does and answers
 src/books/             books: one file each in <data folder>/Books
-  folder.rs            list/read/parse/create/rename/import/export, corrupt-file rule (sync)
+  folder.rs            list/read/parse/create/rename/export, corrupt-file rule (sync)
+  import.rs            reading a file offered for import, copying it in (re-exported by folder)
   migrate.rs           money.json → Books/Home.json, and startup (which book opens)
   trash.rs             moving a deleted book to the Trash (macOS, freedesktop, test folder)
-  actions.rs           App methods: switch, new, import, rename, delete, export; store replies
+  ENCRYPTION.md        how a book with a password is encrypted, and what is kept in the Keychain
+  crypt.rs             the encrypted envelope: Lock (key + salt + cost), seal, Envelope::open
+  keys.rs              Keys: this session's keys by file, each with its unlock time and window;
+                       which book is on screen; which files are known as encrypted
+  vault.rs             Vault (the Keychain: unlock window, Touch ID), LockAfter (this Mac's
+                       time-to-lock), Presence (a fingerprint), Security
+  lock.rs              the lock screen, set/change/remove password, the Touch ID offer, Lock now
+  actions.rs           App methods: switch, new, import, rename, delete, export
+  replies.rs           `App::handle_reply`: what happens when the store answers
   switcher.rs          the switcher (sidebar / toolbar) and its menu
   new_book.rs, manage.rs, forms.rs   New book, Rename, Delete dialogs and their drafts
   first_launch.rs, note.rs           first launch; the one-time note after migrating
@@ -238,24 +298,58 @@ src/keyboard_tests.rs  Tab order, dialog focus, accessible names
 src/perf_tests.rs      timings with ten years of data (ignored; --profile perf)
 src/model/             pure domain code, no Rune imports, fully unit-tested
   mod.rs               Data (the saved document), Settings, VERSION, normalize, new_id
-  ids.rs               AccountId, SnapshotId, CategoryId, BillId, ScenarioId
+  ids.rs               AccountId, SnapshotId, CategoryId, BillId, ScenarioId, HoldingId,
+                       PersonId, PayLineId, BonusId
   money.rs             Money (i64 cents): parse, format, format_signed/whole/compact/plain
   date.rs              Date (calendar date): today, month arithmetic, iso/short formats
-  accounts.rs          accounts, snapshots, totals, compare, history, balances form (net worth)
+  accounts.rs          accounts, snapshots, totals, compare, history             (net worth)
+  balances.rs          the "Update balances" form's data: what it lists, saving it (net worth)
   expenses.rs          categories, bills, periods, year/month/category rollups      (expenses)
   projection.rs        scenarios, assumptions, rates as typed, the projection engine (projections)
   overview.rs          the Overview's figures, composition, biggest changes          (overview)
   book.rs              book colour, name rules, BookSummary                          (books)
   trend.rs             an account's balances over the last 12 months             (net worth)
+  holdings.rs          what an account holds: Quantity (8 decimals), Holding (a ticker, a coin,
+                       metal by weight, or a name and amount), Allocation                (net worth)
+  coins.rs             the bundled coin list: symbol, name, CoinGecko id
+  invest.rs            what a regular investment grows to (the arithmetic is in its header)  (projections)
+  pay.rs               salaries, the user's own tax and deduction lines, bonuses, raises;
+                       take-home arithmetic (written out in its header)                      (pay)
+  retire.rs            the Retirement test: year by year, grossed-up withdrawals, the earliest
+                       age, the 4% rule (the arithmetic and a worked example in its header) (retirement)
+  tags.rs              tags on bills: parsing a typed field, the filter, rename/merge/delete  (expenses)
+  prices.rs            what fetched prices do: the day's snapshot, typed balances standing,
+                       carried forward, undo; Balance provenance (By), Quote            (net worth)
+  places.rs            where accounts are held: groups, subtotals, the places that moved  (net worth)
   demo.rs              demo::data() (realistic, today() = 2026-11-20) and demo::extreme()
+  demo_more.rs         the demo with later features' data: placed() (accounts held at places),
+                       tagged() (bills with tags), held() (placed, with holdings in two accounts),
+                       hoard() (held, with crypto accounts and physical gold and silver),
+                       paid() (a couple's pay), retiring() (the Retirement page filled in)
 src/ui/                shared widgets (see "Shared widgets"), theme, icons, buttons, the gallery
 src/overview/          the landing dashboard (net_worth, tiles, lists, welcome = a new empty book)
 src/networth/          summary block + chart (summary.rs), accounts/compare table (table.rs),
-                       snapshots (history.rs), dialogs, actions.rs, tests.rs, update_tests.rs
+                       place headings + the "Held at" field (places.rs), snapshots (history.rs),
+                       an account's own page (account.rs) and what it holds (holdings.rs,
+                       holding_form.rs), dialogs, actions.rs, tests.rs, update_tests.rs,
+                       places_tests.rs, holdings_tests.rs
 src/expenses/          stat strip + monthly bars (summary.rs), year over year + grid (tables.rs),
-                       bills tab (bills.rs), bill dialog, categories dialog, actions.rs, tests.rs
-src/projections/       chart + horizon (chart.rs), assumptions, milestones, dialogs, tests.rs
-src/settings/          this book (name, colour, symbol, file, export) and all books
+                       bills tab (bills.rs), bill dialog, categories dialog, tags (tags.rs: the
+                       bill form's field, the toolbar filter, the Tags dialog), actions.rs, tests.rs
+src/projections/       chart + horizon (chart.rs), assumptions, milestones, dialogs, tests.rs;
+                       invest.rs: the second view, "A regular investment" (invest_tests.rs)
+src/prices/            Refresh prices: mod.rs (button, consent, banner, undo, the fetching thread),
+                       source.rs (the Source seam: Online = Yahoo for tickers and metals,
+                       CoinGecko for coins, over ureq/rustls; Canned for tests), fixtures/ (real
+                       answers from both services, trimmed, read by the tests)
+src/pay/               Pay: mod.rs (Ui, scenes, the page, household strip), person.rs (summary,
+                       the payslip table, what if), future.rs (bonuses, coming years, past
+                       salaries), forms.rs (person, salary, raises), line_forms.rs (line, bonus)
+src/retirement/        Retirement: mod.rs (Ui, scenes, the page, the answer card), inputs.rs (the
+                       dials), lists.rs (what counts and how it's taxed, other income and its
+                       dialog, the year table, the assumptions)
+src/settings/          this book (name, colour, symbol, password, file, export), all books, and
+                       this Mac (security.rs: how long books stay unlocked)
 packaging/             Dockerfile, build-mac.sh, package-mac.sh, icon/make_icon.py
 scripts/snaps.sh       render scenes in light and dark
 ```
@@ -266,17 +360,21 @@ scripts/snaps.sh       render scenes in light and dark
 pub struct App {
     pub data: Data,            // the open book's document; read freely, change only via App::edit
     pub book: Option<String>,  // the open book's name; None: no book (the first-launch screen)
-    pub today: Date,           // fixed at start (demo::today() in scenes): use this, never Date::today()
-    pub route: Route,          // Overview | NetWorth | Expenses | Projections | Settings | Widgets
+    pub today: Date,           // use this, never Date::today(); the real app keeps it with the calendar
+                               // (App::roll_date, from poll); fixed in scenes and tests (demo::today())
+    pub route: Route,          // Overview | NetWorth | Expenses | Projections | Pay | Retirement | Settings | Widgets
     pub notice: Option<String>,// shown above every screen (load problem, save failure)
     pub sidebar: PaneState,
     pub placement: Option<WindowPlacement>, // the window's last place (on_placement), saved on quit
     pub remember_view: bool,   // only the real app saves view_prefs; scenes and tests never do
-    pub books: books::Ui,           // the folder's list, switcher, book dialogs, busy, note…
+    pub books: books::Ui,           // the folder's list, switcher, book dialogs, busy, note,
+                                    // locked (the lock screen), security (the open book's lock)…
     pub overview: overview::Ui,     // one per feature, defined in the feature's module,
     pub networth: networth::Ui,     // the feature's to extend (open dialogs, drafts,
     pub expenses: expenses::Ui,     // selections, chart hover, chosen year/horizon…)
     pub projections: projections::Ui,
+    pub pay: pay::Ui,
+    pub retirement: retirement::Ui,
     pub settings: settings::Ui,
     pub gallery: ui::gallery::Ui,
     /* pub(crate) store; private: waker, dirty flag, last save error */
@@ -298,7 +396,7 @@ app.open_delete_book(name)  app.export_copy(tx)  app.refresh_books()
 - **Book operations go to the same thread, in order** (`store::Job`: List, Open, Create,
   Inspect, Import, Rename, Trash, Export). A pending save is always written before a job runs,
   so "save Home, then open Nora" can't happen the other way round. `poll` takes the
-  `store::Reply`s and `App::handle_reply` (`books/actions.rs`) acts on them. While a job that
+  `store::Reply`s and `App::handle_reply` (`books/replies.rs`) acts on them. While a job that
   changes the open book is under way (`books.busy`), its dialog stays open with its button off
   and menu commands wait, so nothing can be typed into a book being renamed or deleted. A save
   sent for a book renamed meanwhile follows it to its new name; one for a book in the Trash is
@@ -307,15 +405,22 @@ app.open_delete_book(name)  app.export_copy(tx)  app.refresh_books()
   other book is opened, created or imported in its place** (`Worker::refusal`): its newest
   edits exist only in memory, so the app stays in it, says why, and hands the data over again
   on the next try (`App::resave_after_failure`, also on quit). The same holds for moving
-  that book to the Trash (the file would be behind the screen), and a rename takes the record
-  of the failure to the new name. `App::flush` polls once more after waiting, so a switch or
+  that book to the Trash (the file would be behind the screen) and for locking it (the edits
+  would go with the document: `Reply::LockRefused`, and the lock timer asks again a minute
+  on or once another save has been written, until the book is given a new window), and a
+  rename takes the record of the failure to the new name. A save that reaches the store
+  after its book was locked (a book this session knows as encrypted and holds no key for) is
+  refused and reported but not recorded as holding the app (the app no longer has that
+  book); a plain book whose file was replaced by an encrypted one is still on screen, so its
+  refused save is recorded like any other. `App::flush` polls once more after waiting, so a switch or
   rename still under way at quit is acted on before the view is remembered. Names a new or
   renamed book can't take come from `App::taken_names`: the listed books and the open one,
   even if its file has been renamed away in Finder (it still saves under its name).
   *Known limit:* the outgoing book stays editable for the moment a switch takes; an edit made
   then is saved to the right file, but if that one save fails the edit is gone (the failure
-  is reported until the next successful save). It doesn't hold the app in the new book: any
-  successful save clears the store's record, since the app only ever saves the open book.
+  is reported until the next successful save). It doesn't hold the app in the new book: the
+  store records a failed save as blocking only for the book on screen (`Keys::is_elsewhere`),
+  and any successful save clears the record, since the app only ever saves the open book.
 - **Feature methods** live in the feature's own `actions.rs` as `impl App { … }` blocks (Rust allows
   impl blocks anywhere in the crate), so nobody edits `app.rs` to add one. Pure data operations go
   on `Data` in the feature's model file, with unit tests, and the `App` method wraps them in `edit`.
@@ -328,7 +433,7 @@ app.open_delete_book(name)  app.export_copy(tx)  app.refresh_books()
   `menu::COMMANDS`: About Money; Settings… ⌘,; File › Add Bill… ⌘N, Add Account… ⇧⌘N, Update
   Balances… ⌘U (each switches to its screen and opens its dialog, from anywhere), New Book…,
   Import a Money File…, Manage Books… (no shortcuts, `menu::NO_KEY`; the switcher's commands);
-  View › Overview ⌘1, Net Worth ⌘2, Expenses ⌘3, Projections ⌘4, Toggle Sidebar ⌃⌘S (⇧⌘B
+  View › Overview ⌘1, Net Worth ⌘2, Expenses ⌘3, Projections ⌘4, Pay ⌘5, Retirement ⌘6, Toggle Sidebar ⌃⌘S (⇧⌘B
   also works). Commands do nothing while a dialog is open, a book job is under way, or there is
   no book. To add one, add a row to `COMMANDS`; the menu item and the key handler both come from
   it, and `menu_tests` checks shortcuts are unique and parse. Buttons elsewhere that do the same
@@ -377,7 +482,15 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 | `networth-extreme` | `demo::extreme()`: amounts at the limit, 100 accounts, a 60-character name, year 1 to 9999 |
 | `networth-no-snapshot`, `networth-one-snapshot` | accounts but no balances / a single snapshot |
 | `networth-archived` | archived accounts listed |
-| `networth-add`, `networth-add-invalid`, `networth-edit` | Add account (empty / inline errors), Edit account |
+| `networth-places`, `networth-places-collapsed`, `networth-add-place`, `networth-update-places` | `demo_more::placed()`: accounts grouped by place with subtotals; two groups folded; Add account with "Held at" and its suggestions; Update balances under the same headings |
+| `networth-account`, `networth-account-over`, `networth-account-empty`, `networth-account-liability` | `demo_more::held()`: an account's page with four holdings and a little unallocated; holdings that exceed the balance (amber, with the one-button fix); no holdings yet; a debt's page (balance and history only) |
+| `networth-holding-add`, `networth-holding-add-over`, `networth-holding-next`, `networth-holding-edit` | the holding dialog: a ticker, shares and a value; one that would exceed the balance; after "Add another"; editing a holding without a ticker |
+| `networth-refresh-consent`, `networth-refreshing`, `networth-refreshed`, `networth-refresh-partial`, `networth-refresh-offline`, `networth-account-priced` | Refresh prices (canned answers): the first-time consent; under way; done, with accounts carried forward; some symbols not priced; no answer at all; an account's page with "prices from" and a holding priced in another currency |
+| `networth-crypto`, `networth-metal`, `networth-holding-coin`, `networth-holding-metal`, `networth-crypto-consent`, `networth-crypto-refreshed` | `demo_more::hoard()`: a crypto account's page (coins with their CoinGecko ids); physical gold and silver with the futures-price note; the holding dialog on Crypto and on Metal; the consent naming Yahoo and CoinGecko; a refresh in which CoinGecko refused |
+| `overview-places`, `projections-places` | "Biggest changes" read by place; assumptions under place headings with their subtotal at the horizon |
+| `networth-consent-another`, `networth-consent-currency` | the consent for a service not agreed to yet (CoinGecko, after Yahoo); the book's currency asked for alone |
+| `networth-refresh-no-snapshot`, `networth-account-no-balance` | a refresh that repriced holdings in an account with no balance yet (no snapshot, Undo); that account's page (holdings, no balance recorded) |
+| `networth-add`, `networth-add-next`, `networth-add-invalid`, `networth-edit` | Add account (empty / after "Add another" / inline errors), Edit account |
 | `networth-update`, `networth-update-replace`, `networth-update-invalid`, `networth-update-long` | Update balances: new, replacing a same-date snapshot, errors, 18 accounts (scrolls) |
 | `networth-compare-year`, `networth-breakdown` | the table comparing a year apart across a closed account; the chart with assets and liabilities, hovered |
 | `networth-snapshots`, `networth-delete-snapshot` | the Snapshots tab with one selected; delete confirm |
@@ -385,14 +498,25 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 | `expenses-utilities`, `expenses-2025`, `expenses-2024`, `expenses-new-year` | utilities only; a past year; the partial first year; January before any bill |
 | `expenses-add`, `expenses-add-next`, `expenses-add-invalid`, `expenses-edit`, `expenses-delete` | the bill dialog: new, after "Add another" (stays open), errors, editing; delete confirm |
 | `expenses-categories`, `expenses-category-edit` | the categories dialog; its add form |
+| `expenses-tags`, `expenses-tags-menu`, `expenses-tags-none` | `demo_more::tagged()`: one tag chosen (its all-years total third in the strip); the Tags menu open with two ticked; a year in which the chosen tag has no bills |
+| `expenses-add-tags`, `expenses-tags-dialog`, `expenses-tag-rename` | the bill dialog with a tag being typed and one offered; the Tags dialog; renaming onto an existing tag (a merge) |
 | `projections`, `projections-empty`, `projections-extreme`, `projections-no-snapshot` | Projections with demo data / no accounts / extreme / no balances yet |
 | `projections-single`, `projections-editing`, `projections-invalid` | one scenario; assumptions being typed; inline errors |
+| `projections-invest`, `projections-invest-biweekly`, `projections-invest-empty`, `projections-invest-invalid` | "A regular investment": the owner's example ($1,500 monthly, 10%, 20 years); $700 every two weeks compounded monthly, hovered; nothing typed yet (an example); inline errors |
 | `projections-rename`, `projections-delete`, `projections-breakdown`, `projections-archived` | rename / delete dialogs; 40 years, hovered; an archived account held flat |
+| `pay`, `pay-second`, `pay-one`, `pay-empty`, `pay-what-if` | `demo_more::paid()`: a couple's Pay page on the first person / the second; one person with no lines yet; nobody yet; a what-if salary typed |
+| `pay-add-person`, `pay-edit-person`, `pay-salary`, `pay-line`, `pay-line-invalid`, `pay-bonus`, `pay-raises`, `pay-delete-person` | Pay's dialogs: add / edit person, change salary, a line (and its inline errors), a bonus, raises, delete confirm |
+| `retirement`, `retirement-short`, `retirement-couple`, `retirement-setup`, `retirement-empty` | `demo_more::retiring()`: the plan works, with an earlier age offered; the money runs out; two people; a book whose page hasn't been filled in; a book with no accounts |
+| `retirement-income`, `retirement-invalid` | the income dialog; inline errors under two dials |
+| `retirement-archived`, `retirement-untested`, `retirement-age-passed` | an archived account that still has a balance, in the tick-list; retiring at the end age ("Nothing to test"); 70 years old with "retire at 65" (retires now) |
 | `settings`, `settings-invalid` | Settings for Home with Nora and Theo listed / an invalid currency symbol |
 | `notice` | the notice banner (a book kept aside) |
 | `books-switcher`, `books-nora`, `books-nora-networth` | the switcher open over Home; Nora (violet, no debts) on Overview / Net worth |
 | `books-new`, `books-new-invalid`, `books-new-file`, `books-new-bad-file` | New book: empty; a taken name; a Money file read and summarised; a file that isn't one |
 | `books-rename`, `books-delete`, `books-delete-open` | Rename "Nora"; Delete "Theo"; Delete the open book |
+| `books-locked`, `books-locked-touch-id`, `books-locked-wrong`, `books-switcher-locked` | a locked book's screen; with Touch ID and a note that no fingerprint was given; a wrong password; the switcher with a locked book ("Locked", not counted) |
+| `books-new-password`, `books-new-locked-file`, `books-password-set`, `books-password-change`, `books-password-remove`, `books-touch-id-offer`, `settings-encrypted` | New book with a password; an encrypted file chosen for import (its password asked first); the set / change / remove dialogs; the Touch ID offer; Settings for an encrypted book |
+| `settings-locked-book`, `settings-prices-allowed` | Settings with a locked book in All books ("Locked", Open); the Prices line once Refresh prices is allowed (its off switch) |
 | `first-launch`, `books-migrated`, `books-empty`, `books-hidden-sidebar` | no book yet; the note after migrating; a new empty book; the switcher in the toolbar |
 | `widgets`, `widgets-confirm` | every shared widget; the confirm dialog open |
 
@@ -450,7 +574,7 @@ all.
 | A titled block | `section(k, key, title, trailing, body)`: a card with a heading; `card(k)` for a bare card to lay out yourself |
 | A book's marks | `ui::book::book_tile(k, color, side)` (the coloured square with the book glyph), `book_dot(k, color)`, `color_choice(k, key, chosen, pick)` (six swatches, radio semantics); `theme::book_ink(k, color)` for the colour itself |
 | Nothing to show yet | `EmptyState::new(title, message).icon(..).action(key, label, handler)` |
-| A form | `FormDialog::new(key, title).open(..).field(..).submit(label, handler).on_cancel(handler).build(k, layer)` — Enter submits, Esc/scrim cancel, Tab follows field order, first field focused on open; buttons keyed `{key}/submit`, `{key}/cancel`; `.description(..)`, `.error(..)`, `.width(..)`, `.secondary("Add another", handler)` for a second action that keeps the form open, `.cancel_label("Done")` once such a form has saved something |
+| A form | `FormDialog::new(key, title).open(..).field(..).submit(label, handler).on_cancel(handler).build(k, layer)` — Enter submits, Esc/scrim cancel, Tab follows field order, first field focused on open; buttons keyed `{key}/submit`, `{key}/cancel`; `.description(..)`, `.error(..)`, `.width(..)`, `.secondary("Add another", handler)` for a second action that keeps the form open (Command-Enter runs it from any field or button, and both buttons print their key: ↩, ⌘↩), `.saved(Some(line))` for the green line naming what it just saved, `.cancel_label("Done")` once such a form has saved something |
 | Typing an amount | `AmountDraft` in your `Ui`; `AmountField::new(&draft, sym).label(..).help(..).key(..).build(k, lens)`; on submit `draft.validate(sym, allow_negative) -> Option<Money>`. `.select_all_on_focus()` (Tab or autofocus selects a prefilled value), `.autofocus()` (focused when its dialog opens), `.bare()` (just the input, for lists that lay out their own labels; show `draft.error` yourself), `.placeholder(..)` |
 | Typing text | `TextDraft` in your `Ui`; `LabeledInput::new(&draft, label).key(..).build(k, lens)`; on submit `draft.require(message)` |
 | Picking a date | `DateDraft::new(app.today)` in your `Ui`; `DateInput::new(&draft).label(..).build(k, layer, lens)`; `draft.validate() -> Option<Date>` (kit `DateField`, YYYY-MM-DD with a calendar) |
@@ -545,7 +669,9 @@ How the code implements these:
   `$1,234.50`, `-50`, `−$50`, `($50)`, the symbol before or after; it rejects anything else with a
   `ParseMoneyError` whose `Display` is the inline message.
 - `Date` wraps `chrono::NaiveDate` (saved as `"YYYY-MM-DD"`); `Date::today()` is the local date and
-  only `App`'s constructor calls it.
+  only `main` (for `App`'s constructor) and the real app's `poll` call it: `App::roll_date`
+  moves `app.today` on when the calendar date has changed, so a refresh or a balance recorded
+  after midnight goes under the new day (one snapshot per day). Scenes and tests never roll.
 - Ids come from `Data::new_id()`, one counter across all record kinds; never reused.
 - Snapshots stay sorted by date, one per date: use `Data::upsert_snapshot` (replaces that date's)
   or `Data::record_balance` (one account; carries the others forward). `Data::delete_account`
@@ -556,6 +682,21 @@ How the code implements these:
   over 40 characters, `/`, `:`, `\`, control characters, a leading dot, and a name another
   book has ignoring case (a Mac's disk ignores case). Its colour (`settings.color`, one of six
   `BookColor`s, read leniently: unknown means blue) and currency symbol are inside it.
+- **An encrypted book** is one JSON envelope (`money_encrypted`, the KDF settings and salt,
+  the colour, a nonce, the ciphertext, a checksum): see `books/ENCRYPTION.md`. The checksum
+  tells damage (the corrupt-file rule) from a wrong password (nothing renamed, said under the
+  field). A locked book is never set aside, summarised or written. The Keychain holds the
+  book's key, never its password, through `rune::credentials` (`vault.rs`); tests and scenes
+  get an in-memory vault (`Vault::memory` / `Vault::scripted`) and can't reach the real one:
+  only `main` passes `Vault::system` to `App::start_with`. The store's thread holds this
+  session's keys (`keys.rs`) with each one's unlock time and window and knows which book is
+  on screen: that one is locked by the app's timer (after saving), every other one by the
+  store when its time is up (the next listing or opening; its Keychain window goes with
+  its key, so a longer setting afterwards doesn't open it again). A file this session has known as
+  encrypted is never written readable by a save or an export, whatever is at its path; a
+  failed write leaves no temp file. An imported encrypted file gets a salt and key of its
+  own from the same password (the Keychain's items are named by salt). An imported book,
+  encrypted or not, doesn't keep the source's consent to price services.
 - **The corrupt-file rule, per book** (`books::folder::open`): a file that can't be parsed, has
   no version, or comes from a newer version is renamed to `<Name>.json.corrupt-<YYYYMMDD-HHMMSS>`
   (never overwritten; no longer a `.json`, so no longer a book) and the app says so and opens
@@ -598,13 +739,72 @@ The screen shows current assets, liabilities and net worth; the change since the
 latest against the one before), listing each account's balance in both, the difference, and totals;
 a net-worth-over-time line chart; and the snapshot history with edit and delete.
 
+**Places.** An account may say where it is held ("Held at": Fidelity, a bank, a wallet): a
+name on the account, nothing more, offered again under the field once used. When any active
+account names one, Net worth's table lists Assets and Liabilities each under place headings
+with a subtotal in both snapshots and the change (a heading folds its accounts; a bank with
+savings and a mortgage shows in both halves and is never netted; accounts with no place sit
+under "No place", last). Update balances, Projections' assumptions and Overview's "Biggest
+changes" (a By account / By place switch) follow the same groups. A book that names no
+places looks as it did.
+
+**An account's page and its holdings.** A row of Net worth's table opens the account's own
+page (back with "‹ Net worth" or the sidebar): its balance and change, its balance over time,
+"Edit account…", and for an asset what it holds. A holding is a ticker and a number of shares
+(fractions allowed, with an optional value today from a statement), or without a ticker a
+name and an amount. Whatever the holdings don't account for is Unallocated, worked out, never
+typed and never negative; the total row is the balance. Holdings that come to more than the
+balance are allowed and shown in amber (a note, a piece of the bar, their own row), and one
+button records their total as today's balance. Holdings are the account's current make-up
+(`Data::holdings`), not part of snapshots.
+
+**Crypto and metals.** "Crypto" is an account kind whose place ("Held at") is the exchange or
+the hardware wallet, so it groups like everything else. A holding can be a coin, picked from
+a list bundled with the app that shows and stores its CoinGecko id, with how many; or
+physical metal (gold, silver, platinum, palladium) with a weight in troy ounces or grams,
+priced from the front-month futures symbol (`GC=F`, `SI=F`, `PL=F`, `PA=F`). The screen says
+that this is the futures price, close to but not the spot price, and that coins and small
+bars carry a premium the app doesn't know; the value can be typed instead. Metal held as a
+fund is an ordinary ticker. Both are refreshed by the same button, with the same consent
+(which names each service and what it is sent), "as of" time and failure states.
+
+**Refresh prices.** A button on Net worth and on an account's page (when the book holds
+anything a price can be fetched for) asks Yahoo Finance's chart endpoint for each ticker's
+price and CoinGecko's simple price for every coin at once, off the UI thread, and can be
+stopped. Before a service is first asked in a book a consent lists exactly what is sent
+(the symbols) and to whom, and asks the book's currency code; consent is per service, so a
+book that agreed with only tickers is asked again before its first coin id goes to CoinGecko.
+Settings keeps the statement and an off switch (it can't turn consent on; turning it off
+stops a refresh under way). The currency is asked for whenever the book has no code stored
+(the guess from its symbol only prefills the question). Holdings of debts and of archived
+accounts are neither asked for nor repriced (and the button isn't on their pages). Answers
+that land while Update balances or a holding's form is open wait until it closes, and are
+applied in the currency the refresh was started with, never one guessed afterwards. A holding priced in the book's currency becomes shares times price; one
+in another currency is left as typed and says so. A refresh that priced something is the
+day's snapshot (a later one the same day replaces it): a balance typed by hand that day
+stands, other accounts with repriced holdings move by what their holdings moved, and the rest
+are carried forward and labelled so rather than shown as a $0.00 change. Snapshots has a
+"Recorded by" column (Typed / Price refresh / Typed, then prices refreshed). A banner says
+what happened (how many prices, when they were quoted, what wasn't priced and why: not found,
+no answer, refused for now, unreadable) with Undo, offered whenever something was repriced
+and only while the holdings and that day's snapshot are still exactly what the refresh left
+and nothing has been recorded for a later day since;
+a refresh that priced nothing makes no snapshot, and neither does one that moved no recorded
+balance (it repriced only accounts with no balance yet: the banner says so), unless the day
+already has one. The button rests for a minute. The default comparison is still the snapshot before.
+
 **Expenses.** Bills have a date, category, amount and optional payee/note. Categories are
 user-editable and each is flagged utility or not (defaults: Electricity, Gas, Water, Internet,
 Phone, Trash as utilities; Housing, Insurance, Groceries, Transport, Subscriptions, Health, Other
 as non-utilities). Pick a year: see total spent, the utilities-only total, a month-by-category
 grid, a monthly bar chart, and year-over-year comparison per category (this year, last year,
 difference). A "utilities only" filter applies to all of it. Add, edit and delete bills quickly;
-adding a run of bills in a row should not require the mouse.
+adding a run of bills in a row should not require the mouse. A bill can carry **tags** (free
+text, comma-separated in the bill dialog's last field; Tab takes the offered tag, Return still
+saves). The toolbar's Tags menu ticks one or more to filter everything on the screen, as the
+year and the utilities switch do (any of them by default, or all of them); one chosen tag
+shows its total across all years in place of the monthly average. Tags are tidied in the
+Tags dialog: rename, merge by renaming onto another, delete (the bills stay).
 
 **Projections.** Starting from the latest snapshot. Each account has assumptions: an annual rate
 (growth for assets, interest for liabilities; may be negative) and a monthly amount (contribution
@@ -613,6 +813,40 @@ are named sets of these assumptions (defaults: Conservative, Expected, Optimisti
 add, rename, duplicate and delete them and edit any account's assumptions per scenario. Choose a
 horizon (1–40 years): a chart draws every scenario's net worth as its own line, and a table gives
 each scenario's projected net worth at milestone years, with assets and liabilities.
+
+**A regular investment.** Projections' second view (a switch in the toolbar), apart from the
+scenarios so the same money isn't counted twice: an amount, how often (weekly, every two
+weeks, monthly, quarterly, yearly), at the beginning or end of each period, an annual rate
+and a number of years give what it grows to, what was paid in and the growth, a chart of the
+two, and a table of the years along the way with the rate two points either side. Compounding
+is yearly by default with a visible Yearly/Monthly switch; the screen states which is in use
+and gives the other answer. The inputs are saved with the book (`Data::invest`).
+
+**Pay.** A screen of its own (sidebar, View › Pay ⌘5), feeding nothing else. One or more
+people, each with a salary, how often they are paid (weekly, every two weeks, twice a month,
+monthly), and the taxes and deductions of their payslip as their own lines: a percentage or
+an amount per payday, coming off before tax (lowers taxable pay), as a tax (on taxable pay)
+or after tax. No tax tables. The page shows take-home a year and each payday, the lines as a
+payslip from gross to take-home, "what if my salary were" (percentages scale, fixed amounts
+stay), bonuses (an amount or a percentage of salary, every year or once, with their own
+withholding), the coming five years under a yearly raise (a year can have its own), and past
+salaries with the date each took effect. Several people get a household total. It says it is
+an estimate, not tax advice. Nothing of Pay is on the Overview.
+
+**Retirement.** A screen of its own (sidebar, View › Retirement ⌘6): from your age, the age
+you would like to retire at and what you expect to spend each month, whether the money lasts
+and the earliest age at which it would. It starts from this book's accounts (the latest
+balances, with a tick-list of what counts: not the house or the car by default, never a
+debt). Taxes are a rate per kind of money, typed with federal and state combined: taxed as
+income (401(k), IRA), taxed on gains (brokerage), not taxed (Roth, HSA, cash); each account's
+kind is asked for on this page, starting from a guess (`Account::tax`). Spending is in
+today's money and rises with inflation (3% to start); results are in today's money. The test
+is year by year until an end age (95 to start); growth and contributions before retirement
+come from a Projections scenario (Expected to start), with one rate after; other income
+(Social Security, a pension) is lines from an age, taxed or not; money is spent in a fixed
+order (gains-taxed, income-taxed, untaxed); one or two people. The 4% rule's figure sits
+beside the answer as a cross-check. The page lists its assumptions and says it is an
+estimate, not financial or tax advice. Inputs are saved in the book (`Data::retire`).
 
 **Overview.** The landing screen: net worth now and its change since the last snapshot; assets and
 liabilities, each with a bar of what it's made of; this year's spending and utilities against
@@ -633,9 +867,30 @@ default, and moves the file to the Trash; the next book opens, or the first-laun
 none is left. The book's colour tints the switcher, the toolbar dot, the selected sidebar icon
 and single-series charts, and never stands for good or bad.
 
-**Settings.** This book: name (Rename…), colour, currency symbol, its file (Show in Finder,
-Export a copy…). All books: each with its file, size and when it last changed (Open, Rename…,
-Delete…), New book…, and the folder they live in.
+**A book with a password.** Optional, one per book, set when the book is made (typed twice)
+or in Settings (Set / Change / Remove password…). Its file is then encrypted; every save
+encrypts it again. Opened without its key it shows a lock screen (name, colour, "Locked",
+the password field, Unlock on Return) and nothing of it is in memory. After a successful
+unlock it stays unlocked on this Mac for a set time that survives quitting (this Mac's
+setting in Settings: every time the app opens, 15 minutes, 1 hour, 4 hours, 12 hours by
+default, 1 day, 1 week; counted per book from its unlock), then asks again, also while open
+and also when it was left for another book (it then shows "Locked" in the switcher).
+Straight after the password, once per book per Mac, the app offers Touch ID; with it on, a
+fingerprint opens the book when the time is up. "Lock now" (File menu, the switcher,
+Settings) forgets both and only the password opens it, after which Touch ID is offered
+again. A book whose latest changes couldn't be saved, or whose file has been moved away,
+isn't locked: it stays open and says why. A wrong password is said under the
+field; a damaged file gets the corrupt-file rule. Changing the password warns that older
+copies keep the old one; an export is encrypted the same; an encrypted file being imported
+asks for its password before its preview and keeps it (under a key of its own). A locked
+book shows "Locked" in the switcher and in Settings (where it can be opened, to its lock
+screen) and isn't counted in the line adding books up. "A forgotten password cannot be
+recovered" is said where a password is set, on the lock screen and in Settings. No hint.
+
+**Settings.** This book: name (Rename…), colour, currency symbol, password, its file (Show in
+Finder, Export a copy…). All books: each with its file, size and when it last changed (Open,
+Rename…, Delete…), New book…, and the folder they live in. This Mac: how long books with a
+password stay unlocked.
 
 **Behaviour decided while building** (by the engineers, within the spec; change only on
 purpose):
@@ -646,9 +901,13 @@ purpose):
   warning before saving).
 - Expenses: when the previous year is only partly tracked, year-over-year comparisons and
   averages start from the month tracking began, in both years, and say so.
-- Add bill (the owner's call, after using it): "Add bill" or Enter saves the bill and closes
-  the dialog. "Add another" saves and keeps it open, with the date and category kept, for a
-  run of bills.
+- Add bill and Add account (the owner's call): the primary button or Enter saves and closes
+  the dialog. "Add another" and Command-Enter are one action: save and keep the dialog open,
+  with the date and category kept (the category, and the place, in Add account) and the rest
+  cleared, a green line naming what was saved and counting the run, Cancel reading Done.
+  Focus goes back to the field the dialog opens on (the category in Add bill, the name in Add
+  account). The kept date and category are replaced by typing (the date field's parts and the
+  list's type-ahead do that), a kept text field is selected when focus reaches it.
 - Projections: a new scenario starts from the Expected defaults (`Scenario::preset =
   Expected`); a duplicate keeps its original's; names are at most 40 characters. An archived
   account that still has a balance in the latest snapshot is held flat (0%, nothing monthly)
@@ -656,6 +915,104 @@ purpose):
 - The app: closing the window quits (after saving); menu commands wait while a dialog is
   open; view choices (window, screen, sidebar, open book, projection horizon and scenario) are
   remembered outside the data files.
+- Retirement: ages are kept as a birth year, so they follow the calendar. With two people the
+  household is retired once both have reached their age, and "earlier" moves both by the same
+  number of years; the money must last until the younger reaches the end age (that year not
+  included). A retired year's spending comes out at the start of the year and the rest then
+  grows. The gains rate is applied to the whole withdrawal (said on the page). Income beyond
+  a year's spending isn't saved. The inputs are dials (applied as typed). The owner hasn't
+  confirmed the year-by-year test against the 4% rule; both are shown (see TODO.md). A plan
+  with no retired year (retiring at or past the end age) tests nothing and doesn't "work":
+  the page says "Nothing to test" and shows no "left at" figure. An archived account that
+  still has a balance is in the tick-list (marked archived), because the plan starts from it
+  as Projections does. An overdrawn account counts as nothing, in the plan and in the
+  tick-list's total (`Data::retirement_counted`). One person already past the age typed
+  retires now: the card says "retiring now (at 70)", that the age typed has passed, and
+  counts any later age from now (the view's wording; the engine and the couple's lines are
+  unchanged). Removing the partner removes their income lines too.
+- Pay: a fixed line is an amount per payday (as a payslip prints it), times the paydays in a
+  year; a percentage is of gross pay for before-tax and after-tax lines and of taxable pay
+  (gross less before-tax lines) for taxes; rounding is to the cent, half away from zero. The
+  coming years start from today's salary for the whole of this year (no proration of a
+  mid-year change), and a raise applies at the start of each following year. A year's
+  take-home includes bonuses after withholding; a payday's share doesn't. Lines, bonuses and
+  past salaries are removed without a confirmation (they are quick to re-enter); a person is
+  deleted only after one, with Cancel the default. Changing the usual raise carries to years
+  that had none of their own. Deductions are written with a minus in the muted ink, not the
+  loss colour. Taxable pay is never below zero (before-tax lines larger than a what-if
+  salary leave nothing to tax).
+- A regular investment: a year counts 52 weekly or 26 two-weekly deposits; rates are limited
+  like the scenarios' (−50% to 50%), years to 1–60; an empty amount shows an example rather
+  than zeros; the first deposit is today (beginning) or one period on (end); fields apply as
+  typed, like the assumptions. Which of the two views shows isn't remembered between
+  launches; the calculator works in a book with no accounts.
+- Tags: compared ignoring case and inner/outer space, saved in the spelling first used, at
+  most 40 characters, never containing a comma. The Tags control and the bill list's Tags
+  column appear with the book's first tag. Under a tag filter the screen's figures are
+  computed from `Data::tagged(&filter)` (the bills the filter lets through), so "since
+  tracking began" and the monthly average count from the first bill carrying the tags.
+  "Add another" clears the tags with everything else but the date and category (the owner's
+  rule in item 8; the mockup kept them). The filter isn't remembered between launches.
+- Refresh prices: an account's balance moves by the change in its repriced holdings
+  (`balance + Σ(new − old)`), which for an account that isn't over-allocated is "repriced
+  holdings plus the unallocated part". In Update balances a line left at the amount the form
+  offered is recorded as `Kept`, not `Typed`, so a refresh later that day may still reprice
+  that account; a line whose field was touched counts as typed by hand, even at the amount
+  offered (`1,000` typed over `1000.00`, or the same digits typed again: the field's own
+  `is_pristine`). A snapshot edited onto another date keeps how its untouched balances were
+  recorded. Undo is offered while the
+  banner is up (it isn't kept in the file). Requests go one symbol at a time; after a refusal
+  (HTTP 429) or two requests without an answer the rest aren't tried. The quote's time is
+  shown as the newest among what was priced, and per account on its page. A quote's currency
+  must be exactly the book's code (Yahoo's `GBp` is pence, not `GBP`). A balance recorded by
+  hand over one a refresh wrote counts as typed. Holdings of archived accounts and of debts
+  aren't repriced (`Account::holds_priced`), and a refresh that priced only accounts with no
+  balance yet records no snapshot, in any book. Consent is kept per service
+  (`Settings::price_services`; an older file's bare `price_consent` names none). Changing
+  the currency symbol clears the currency code, and a refresh asks for the currency whenever
+  none is stored (`Data::has_currency_code`), offering the guess.
+- Crypto and metals: coins come only from the bundled list (30 of them; there is no free
+  entry of an id); all coins are asked for in one request, in the book's currency, so they
+  succeed or fail together; a metal's quantity is its weight as typed (grams are converted at
+  31.1034768 to the troy ounce when priced); no growth is assumed for a Crypto account in
+  Projections' presets (0%); a Crypto account is "taxed on gains" for Retirement until said
+  otherwise. In the category list "cr" now reaches Crypto before Credit card.
+- Yahoo's two hosts: `query1` is asked first; when it answers 429 the same request goes to
+  `query2` (the same service) and the rest of that refresh stays there; if that refuses too
+  the refresh reports "refused for now". An unknown ticker is Yahoo's HTTP 404, read from the
+  error's body. The consent and Settings name both hosts.
+- Holdings: an account row opens its page rather than "Edit account" (which is a button on
+  the page; rows in the list shown before the first snapshot still open the dialog). Debts
+  have a page without holdings. A ticker holding may carry an optional name; with no value
+  typed it is worth nothing until one is. Shares are fixed-point with eight decimals
+  (`Quantity`, saved as a string; at most ten billion can be typed, and a larger number in
+  a file is an error, never a wrapped value; a comma is only a thousands separator in its
+  place, so `0,05` and `0,005` are refused with "use a point for decimals", not read as 5;
+  a first group starting with 0 is never grouping, for amounts too). The Price column shows
+  the fetched price while the value is still what it gave and the quote is in the book's
+  currency (a small holding's cent-rounded value divided back would misstate it), and a
+  price under a unit is written to four figures, up to eight decimals (`$0.0149`,
+  `$0.00001234`), not rounded to the cent (`Holding::price_words`, also in the holding dialog). There is no per-holding "since" column: holdings aren't in
+  snapshots (TODO.md's design; the mockup drew one). Holdings in an account with no balance
+  recorded yet say that, rather than "more than the balance of $0.00". Removing a holding asks first. Deleting
+  an account that has no history deletes its holdings; archiving keeps them.
+- Encrypted books (the choices beyond TODO.md are listed in `ENCRYPTION.md` and TODO.md):
+  the key is derived once per unlock and kept in memory (`vault::Keys`) on the store's
+  thread, which is the only code that reads or writes book files; the app never holds a key
+  or, after sending it, a password. Changing or removing a password asks for the current
+  one. The store refuses to write a readable file over an encrypted one it has no key for.
+  When the set time runs out the Touch ID item stays (a fingerprint opens the book); "Lock
+  now" removes it too. A password change that fails (a wrong current password, a file that
+  can't be rewritten) leaves the unlock window and Touch ID as they were. Deleting a book
+  forgets its Keychain items, locked or not; when the last book goes, nothing of its lock is
+  left on the first-launch screen (`App::leave_book`). Whether Touch ID was offered for a book is remembered in this Mac's
+  preferences by the book's salt.
+- Places: groups come in the order each place first appears among the accounts (the order
+  accounts were added), not by size, so the table, Update balances and Projections agree and
+  nothing jumps when a balance changes; names are compared ignoring case and outer space and
+  keep their first spelling; at most 40 characters. Fold state is not remembered between
+  launches. Overview's by-place lines show only the change (no balance column), assets and
+  debts at one place on separate lines, the debt one marked "owed".
 - Open Book (December 2026): the page header became the window toolbar; Net worth's Accounts
   and Compare are one table (the two snapshots picked in its heading, the chart marking them)
   with Snapshots the only other tab, and the headline follows the later picked snapshot (two

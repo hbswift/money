@@ -267,14 +267,15 @@ fn strip_symbol<'a>(s: &'a str, symbol: &str) -> &'a str {
 }
 
 /// The digits of the whole part, checking that any commas group thousands (`1,234,567`).
-fn whole_digits(whole: &str) -> Result<String, ParseMoneyError> {
+pub(super) fn whole_digits(whole: &str) -> Result<String, ParseMoneyError> {
     if !whole.chars().all(|c| c.is_ascii_digit() || c == ',') {
         return Err(ParseMoneyError::Invalid);
     }
     if whole.contains(',') {
         let mut groups = whole.split(',');
         let first = groups.next().unwrap_or_default();
-        if first.is_empty() || first.len() > 3 || groups.any(|g| g.len() != 3) {
+        // `0,005` is a decimal comma, not grouping: no number's first group starts with 0.
+        if first.is_empty() || first.len() > 3 || first.starts_with('0') || groups.any(|g| g.len() != 3) {
             return Err(ParseMoneyError::BadGrouping);
         }
     }

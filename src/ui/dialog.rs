@@ -2,12 +2,32 @@
 //!
 //! Both wrap the kit `Dialog`. Keyboard: the primary button is the window's default button, so
 //! Enter in any field (none of ours sets `on_submit`) submits; Esc and the scrim cancel; Tab
-//! walks the fields in order. Focus returns to whatever opened the dialog.
+//! walks the fields in order. Focus returns to whatever opened the dialog. A form with a
+//! second action ("Add another") runs it on Command-Enter, from any field or button: the
+//! dialog's body and footer catch the key with `on_key_preview`, which reaches a focused text
+//! field's ancestors (the `on_key` bubble walk does not).
 
 use std::rc::Rc;
 
-use rune::{El, Tx, col, row, text};
+use rune::{El, Key, KeyEvent, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, Dialog, Kit};
+
+use super::icons;
+
+/// The keys printed on a form's two actions when it has a second one.
+pub const RETURN_KEYCAP: &str = "\u{21a9}";
+pub const STAY_KEYCAP: &str = "\u{2318}\u{21a9}";
+
+/// Whether `ev` is Command-Enter (Ctrl-Enter off the Mac), the "save and stay" chord.
+pub fn is_stay_chord(ev: &KeyEvent) -> bool {
+    ev.key == Key::Enter && ev.mods.cmd && !ev.mods.shift && !ev.mods.alt
+}
+
+/// `b` with `keys` printed after its label, in the button's own ink, fainter.
+fn keycap(b: Button, k: &Kit, keys: &'static str) -> Button {
+    let style = k.ty.ui_compact;
+    b.trailing_with(move |ink| text(keys).font(style).color(rune::Color { a: ink.a * 0.62, ..ink }).a11y_hidden())
+}
 
 type Handler<S> = Rc<dyn Fn(&mut S, &mut Tx)>;
 
@@ -59,6 +79,7 @@ pub struct FormDialog<S> {
     submit: Option<Handler<S>>,
     cancel: Option<Handler<S>>,
     secondary: Option<(String, Handler<S>)>,
+    saved: Option<String>,
     width: f32,
     enabled: bool,
 }
@@ -77,6 +98,7 @@ impl<S: 'static> FormDialog<S> {
             submit: None,
             cancel: None,
             secondary: None,
+            saved: None,
             width: 420.0,
             enabled: true,
         }
@@ -131,8 +153,16 @@ impl<S: 'static> FormDialog<S> {
         self
     }
 
+    /// A line atop the form naming what the last "Add another" saved and counting the run
+    /// ("Added Roth IRA · Fidelity. 4 accounts added."), in the gain colour with a tick.
+    pub fn saved(mut self, line: Option<impl Into<String>>) -> Self {
+        self.saved = line.map(Into::into);
+        self
+    }
+
     /// A second action beside the primary one, such as "Add another" (save and keep the form
-    /// open). Enter still runs the primary button.
+    /// open). Enter still runs the primary button; Command-Enter runs this one, whatever in
+    /// the dialog has the focus, and both buttons print their key.
     pub fn secondary(mut self, label: impl Into<String>, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
         self.secondary = Some((label.into(), Rc::new(f)));
         self
@@ -146,15 +176,38 @@ impl<S: 'static> FormDialog<S> {
 
     /// Mounts the dialog in `layer` when open (nothing otherwise).
     pub fn build(self, k: &Kit, layer: &mut Vec<El>) {
-        let submit = press(Button::new(self.submit_label).variant(ButtonVariant::Contrast).disabled(!self.enabled), &self.submit).build(k);
+        let mut submit = Button::new(self.submit_label).variant(ButtonVariant::Contrast).disabled(!self.enabled);
+        if self.secondary.is_some() {
+            submit = keycap(submit, k, RETURN_KEYCAP).shortcut("enter");
+        }
+        let submit = press(submit, &self.submit).build(k);
         let cancel = press(Button::new(self.cancel_label).variant(ButtonVariant::Ghost), &self.cancel).build(k);
         let mut footer = row().gap(8.0).child(cancel.key(format!("{}/cancel", self.key)));
+        let mut body = col().w_full().gap(14.0);
+        if let Some(line) = self.saved {
+            let ink = super::theme::gain(k);
+            body = body.child(
+                row()
+                    .key(format!("{}/saved", self.key))
+                    .w_full()
+                    .gap(8.0)
+                    .items_start()
+                    .role("status")
+                    .child(icon(&icons::CHECK, 16.0).color(ink).mt(1.0))
+                    .child(text(line).font(k.ty.ui).color(ink).wrap().grow(1.0).shrink().min_w(0.0)),
+            );
+        }
+        body = body.children(self.fields);
         if let Some((label, handler)) = self.secondary {
-            let second = press(Button::new(label).variant(ButtonVariant::Neutral), &Some(handler)).build(k);
+            let second = keycap(Button::new(label).variant(ButtonVariant::Neutral), k, STAY_KEYCAP).shortcut("cmd+enter");
+            let second = press(second, &Some(handler.clone())).build(k);
             footer = footer.child(second.key(format!("{}/secondary", self.key)));
+            // Command-Enter from a field (body) or a button (footer).
+            let stay = move |h: Handler<S>| move |s: &mut S, ev: &KeyEvent, tx: &mut Tx| is_stay_chord(ev) && { h(s, tx); true };
+            body = body.on_key_preview(stay(handler.clone()));
+            footer = footer.on_key_preview(stay(handler));
         }
         let footer = footer.child(submit.default_button().key(format!("{}/submit", self.key)));
-        let mut body = col().w_full().gap(14.0).children(self.fields);
         if let Some(e) = self.error {
             body = body.child(text(e).font(k.ty.ui).color(k.c.danger.fg).wrap().role("alert"));
         }
@@ -189,6 +242,8 @@ pub struct ConfirmDialog<S> {
     cancel_default: bool,
     enabled: bool,
     width: f32,
+    plain: bool,
+    cancel_label: String,
 }
 
 impl<S: 'static> ConfirmDialog<S> {
@@ -205,12 +260,27 @@ impl<S: 'static> ConfirmDialog<S> {
             cancel_default: false,
             enabled: true,
             width: 400.0,
+            plain: false,
+            cancel_label: "Cancel".into(),
         }
     }
 
     /// Content under the message (what goes and what stays).
     pub fn body(mut self, e: El) -> Self {
         self.body = Some(e);
+        self
+    }
+
+    /// For a question that isn't destructive ("Use Touch ID?"): the confirm button takes the
+    /// primary look instead of the danger one.
+    pub fn plain(mut self) -> Self {
+        self.plain = true;
+        self
+    }
+
+    /// The dismiss button's label (default "Cancel").
+    pub fn cancel_label(mut self, label: impl Into<String>) -> Self {
+        self.cancel_label = label.into();
         self
     }
 
@@ -249,9 +319,10 @@ impl<S: 'static> ConfirmDialog<S> {
     }
 
     pub fn build(self, k: &Kit, layer: &mut Vec<El>) {
-        let confirm = press(Button::new(self.confirm_label).variant(ButtonVariant::Danger).disabled(!self.enabled), &self.confirm).build(k);
+        let variant = if self.plain { ButtonVariant::Contrast } else { ButtonVariant::Danger };
+        let confirm = press(Button::new(self.confirm_label).variant(variant).disabled(!self.enabled), &self.confirm).build(k);
         let cancel_variant = if self.cancel_default { ButtonVariant::Neutral } else { ButtonVariant::Ghost };
-        let cancel = press(Button::new("Cancel").variant(cancel_variant), &self.cancel).build(k);
+        let cancel = press(Button::new(self.cancel_label).variant(cancel_variant), &self.cancel).build(k);
         let (cancel, confirm) =
             if self.cancel_default { (cancel.default_button(), confirm) } else { (cancel, confirm.default_button()) };
         let footer = row()

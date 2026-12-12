@@ -1,0 +1,195 @@
+//! Encrypted books and time: a background book that locked stays locked when the setting is
+//! lengthened, a refused lock is asked for again, and which refused saves hold the app in its
+//! book. Same in-memory Keychain and test clock as `lock_tests.rs`.
+
+use super::crypt::{Cost, Lock, seal};
+use super::folder::{self, book_path};
+use super::lock::{LOCK_RETRY, PasswordStep};
+use super::lock_edge_tests::{WAIT, ask};
+use super::lock_tests::{HOUR, launch, opens_with, with_private};
+use super::vault::{LockAfter, Vault};
+use crate::app::App;
+use crate::model::{BookColor, Data};
+use crate::store::{Job, Reply, Store};
+use crate::testutil::{TempDir, settle, trash_of};
+use crate::ui::PasswordDraft;
+
+fn switch(rt: &mut rune::Runtime<App>, name: &'static str) {
+    rt.update(move |s, _| s.switch_book(name));
+    settle(rt);
+}
+
+fn private_is_listed_locked(rt: &mut rune::Runtime<App>) -> bool {
+    rt.update(|s, _| s.refresh_books());
+    settle(rt);
+    super::switcher::entries(&rt.state).into_iter().find(|e| e.name == "Private").is_some_and(|e| e.locked)
+}
+
+// ---- R3 ----
+
+#[test]
+fn a_plain_book_whose_file_was_replaced_by_an_encrypted_one_keeps_the_app_in_it() {
+    let dir = TempDir::new("replaced");
+    folder::create(&dir.0, "Home", &Data::new_file()).unwrap_or_else(|e| panic!("{e}"));
+    folder::create(&dir.0, "Nora", &Data::new_file()).unwrap_or_else(|e| panic!("{e}"));
+    let store = Store::with_vault(dir.0.clone(), trash_of(&dir.0), Vault::scripted(false));
+    assert!(matches!(ask(&store, Job::Open { name: "Home".into() }).first(), Some(Reply::Opened { result: Ok(_), .. })));
+    // Someone puts an encrypted file where the open, plain Home is.
+    let home = book_path(&dir.0, "Home");
+    let other = Lock::with_cost("other", Cost::TEST).unwrap_or_else(|e| panic!("{e}"));
+    let put = seal(&folder::to_bytes(&Data::new_file()).unwrap_or_default(), &other, BookColor::Teal).unwrap_or_else(|e| panic!("{e}"));
+    std::fs::write(&home, &put).unwrap_or_else(|e| panic!("{e}"));
+    // An edit to Home can't be saved over it. The app still holds that edit, so it must not
+    // be let go of: switching away is refused, as after any failed save.
+    let mut edited = Data::new_file();
+    edited.settings.currency_symbol = "€".into();
+    store.save(home.clone(), edited);
+    let replies = ask(&store, Job::Open { name: "Nora".into() });
+    assert!(matches!(replies.first(), Some(Reply::Opened { name, result: Err(e) }) if name == "Nora" && e.contains("stayed")), "{replies:?}");
+    assert!(store.error().is_some_and(|e| e.contains("the book is locked")));
+    assert_eq!(std::fs::read(&home).ok(), Some(put), "and the file put there is untouched");
+    assert!(store.flush(WAIT));
+}
+
+// ---- R4 ----
+
+#[test]
+fn a_background_book_that_locked_stays_locked_when_the_time_is_made_longer_again() {
+    let vault = Vault::scripted(false);
+    let dir = with_private(&vault);
+    let t0 = vault.now();
+    let mut rt = launch(&dir, Some("Private"), &vault);
+    switch(&mut rt, "Home");
+    // Two hours on the time-to-lock is shortened to an hour: Private, in the background, locks.
+    vault.set_now(t0 + 2 * HOUR);
+    rt.update(|s, _| s.set_lock_after(LockAfter::Hour1));
+    assert!(private_is_listed_locked(&mut rt));
+    // Back to twelve hours. The book had locked: it asks for its password, here and after a
+    // relaunch (its Keychain window went with its key).
+    rt.update(|s, _| s.set_lock_after(LockAfter::Hours12));
+    assert!(private_is_listed_locked(&mut rt));
+    switch(&mut rt, "Private");
+    assert!(rt.state.is_locked(), "locked stays locked");
+    drop(rt);
+    let rt = launch(&dir, Some("Private"), &vault);
+    assert!(rt.state.is_locked());
+}
+
+// ---- R5 ----
+
+#[test]
+fn a_refused_lock_is_asked_for_again_a_minute_on_and_forgotten_with_a_new_window() {
+    let vault = Vault::scripted(false);
+    let dir = with_private(&vault);
+    let outside = TempDir::new("lock-retry");
+    let (path, away) = (book_path(&dir.0, "Private"), outside.0.join("Private.json"));
+    let mut rt = launch(&dir, Some("Private"), &vault);
+    // (b) The file is moved away and the book's time runs out: the lock is refused.
+    std::fs::rename(&path, &away).unwrap_or_else(|e| panic!("{e}"));
+    let at = rt.state.security().and_then(|s| s.locks_at(LockAfter::Hours12)).unwrap_or_else(|| panic!("on a timer"));
+    vault.set_now(at);
+    settle(&mut rt);
+    assert!(!rt.state.is_locked() && rt.state.books.lock_refused.is_some());
+    // The file comes back (in Finder: nothing is written by the app, so nothing wakes it).
+    std::fs::rename(&away, &path).unwrap_or_else(|e| panic!("{e}"));
+    settle(&mut rt);
+    assert!(!rt.state.is_locked(), "not asked again every frame");
+    // A minute after the refusal it is asked again, and the book locks.
+    vault.set_now(at + LOCK_RETRY);
+    settle(&mut rt);
+    assert!(rt.state.is_locked(), "asked again without waiting for a save");
+
+    // (a) Refused again for a moved-away file; then the password is changed, which rewrites
+    // the file and starts a new window: the refusal is over, and the book locks on time.
+    super::lock_edge_tests::unlock(&mut rt, "hunter2");
+    assert!(!rt.state.is_locked());
+    std::fs::rename(&path, &away).unwrap_or_else(|e| panic!("{e}"));
+    rt.update(|s, _| s.lock_now());
+    settle(&mut rt);
+    assert!(!rt.state.is_locked() && rt.state.books.lock_refused.is_some());
+    rt.update(|s, _| {
+        s.open_password_form(PasswordStep::Change);
+        if let Some(f) = &mut s.books.password_form {
+            f.current = PasswordDraft::holding("hunter2");
+            f.new = PasswordDraft::holding("second");
+            f.again = PasswordDraft::holding("second");
+        }
+        s.submit_password_form();
+    });
+    settle(&mut rt);
+    assert!(rt.state.books.password_form.is_none() && opens_with(&dir, "Private", "second").is_ok());
+    assert_eq!(rt.state.books.lock_refused, None, "a new window: the old refusal no longer holds the timer");
+    let at = rt.state.security().and_then(|s| s.locks_at(LockAfter::Hours12)).unwrap_or_else(|| panic!("on a timer"));
+    vault.set_now(at);
+    settle(&mut rt);
+    assert!(rt.state.is_locked(), "it locks when its time is up");
+}
+
+// ---- S5 ----
+
+#[test]
+fn a_timed_lock_that_is_refused_again_doesnt_close_the_switcher() {
+    let vault = Vault::scripted(false);
+    let dir = with_private(&vault);
+    let outside = TempDir::new("lock-switcher");
+    let mut rt = launch(&dir, Some("Private"), &vault);
+    std::fs::rename(book_path(&dir.0, "Private"), outside.0.join("Private.json")).unwrap_or_else(|e| panic!("{e}"));
+    let at = rt.state.security().and_then(|s| s.locks_at(LockAfter::Hours12)).unwrap_or_else(|| panic!("on a timer"));
+    vault.set_now(at);
+    settle(&mut rt);
+    assert!(!rt.state.is_locked() && rt.state.books.lock_refused.is_some());
+    // The switcher is opened; a minute on the timer asks again (and is refused again).
+    rt.update(|s, _| s.toggle_switcher());
+    settle(&mut rt);
+    assert!(rt.state.books.switcher_open);
+    let first = rt.state.books.lock_refused;
+    vault.set_now(at + LOCK_RETRY);
+    settle(&mut rt);
+    assert_ne!(rt.state.books.lock_refused, first, "it was asked again");
+    assert!(rt.state.books.switcher_open, "and the menu wasn't closed under the pointer");
+    // "Lock now" from the menu does close it.
+    rt.update(|s, _| s.lock_now());
+    assert!(!rt.state.books.switcher_open);
+}
+
+#[test]
+fn deleting_the_last_book_leaves_no_lock_to_ask_for() {
+    let vault = Vault::scripted(false);
+    let dir = with_private(&vault);
+    let t0 = vault.now();
+    let mut rt = launch(&dir, Some("Private"), &vault);
+    assert!(rt.state.books.security.is_some(), "Private is open, inside its window");
+    for name in ["Home", "Private"] {
+        rt.update(move |s, _| {
+            s.open_delete_book(name);
+            s.confirm_delete_book();
+        });
+        settle(&mut rt);
+    }
+    assert_eq!(rt.state.book, None, "the first-launch screen");
+    assert!(rt.state.books.security.is_none(), "nothing of the deleted book's lock is left");
+    // Its time comes: there is no book to lock, so nothing is asked of the store.
+    vault.set_now(t0 + 13 * HOUR);
+    rt.update(|s, _| s.notice = None);
+    for _ in 0..5 {
+        rt.frame(0.0);
+        settle(&mut rt);
+    }
+    assert!(!rt.state.lock_if_time_is_up());
+    assert_eq!(rt.state.notice, None, "{:?}", rt.state.notice);
+    assert!(rt.state.books.unopenable.is_empty(), "{:?}", rt.state.books.unopenable);
+    assert!(!rt.state.books_busy());
+}
+
+#[test]
+fn a_rename_dialog_left_open_goes_when_the_book_locks() {
+    // Left open, it would rename the file under the lock screen, which would then ask for
+    // the book by its old name.
+    let mut app = App::scene(crate::model::demo::data(), crate::app::Route::Settings);
+    let name = app.book_name().to_owned();
+    app.open_rename_book(&name);
+    assert!(app.books.rename.is_some());
+    app.handle_reply(Reply::Locked { name, color: BookColor::default(), touch_id: false });
+    assert!(app.is_locked());
+    assert!(app.books.rename.is_none());
+}

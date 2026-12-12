@@ -28,6 +28,8 @@ const NAV: &[(Route, &str, &rune::Icon)] = &[
     (Route::NetWorth, "Net worth", &icons::NET_WORTH),
     (Route::Expenses, "Expenses", &icons::EXPENSES),
     (Route::Projections, "Projections", &icons::PROJECTIONS),
+    (Route::Pay, "Pay", &icons::PAY),
+    (Route::Retirement, "Retirement", &icons::RETIRE),
 ];
 
 /// Every screen this build can show: the sidebar's, then Settings.
@@ -46,6 +48,8 @@ fn key_of(route: Route) -> &'static str {
         Route::NetWorth => "nav/networth",
         Route::Expenses => "nav/expenses",
         Route::Projections => "nav/projections",
+        Route::Pay => "nav/pay",
+        Route::Retirement => "nav/retirement",
         Route::Settings => "nav/settings",
         Route::Widgets => "nav/widgets",
     }
@@ -75,6 +79,8 @@ fn screen(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         Route::NetWorth => crate::networth::view(s, cx, k, layer),
         Route::Expenses => crate::expenses::view(s, cx, k, layer),
         Route::Projections => crate::projections::view(s, cx, k, layer),
+        Route::Pay => crate::pay::view(s, cx, k, layer),
+        Route::Retirement => crate::retirement::view(s, cx, k, layer),
         Route::Settings => crate::settings::view(s, cx, k, layer),
         Route::Widgets => crate::ui::gallery::view(s, cx, k, layer),
     }
@@ -181,7 +187,11 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
         crate::books::dialogs(s, &k, &mut layer);
         return rune_kit::root(body, layer);
     }
-    let Screen { bar, body } = screen(s, cx, &k, &mut layer);
+    // A locked book shows its lock screen whatever screen was asked for.
+    let Screen { bar, body } = match &s.books.locked {
+        Some(l) => crate::books::lock::screen(s, &k, l),
+        None => screen(s, cx, &k, &mut layer),
+    };
     crate::books::dialogs(s, &k, &mut layer);
     let sidebar_w = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
     let narrow = cx.window_size().0 - sidebar_w < 760.0;

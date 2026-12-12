@@ -1,7 +1,10 @@
 //! Accounts: one table that is also the comparison. Every account with its balance in the two
 //! snapshots picked in the header (default: the one before the latest, and the latest), the
 //! change and its percent, and a year's trend; assets, liabilities and net worth as total rows.
-//! A row opens "Edit account". With one snapshot there is only its column.
+//! A row opens the account's own page (`account.rs`). With one snapshot there is only its column.
+//!
+//! When any account names a place ("Held at"), Assets and Liabilities each list their accounts
+//! under place headings with a subtotal (`places.rs`); a heading collapses its accounts.
 //!
 //! Keys: `networth/accounts`, rows `networth/account-{id}`, totals `networth/total-assets`,
 //! `networth/total-liabilities`, `networth/total-net-worth`, `networth/show-archived`; the
@@ -12,6 +15,7 @@ use rune_kit::{Kit, Select};
 
 use super::cells::signed_percent;
 use crate::app::App;
+use crate::model::places::{group_by_place, place_key};
 use crate::model::{Account, AccountKind, Date, Money, SnapshotId, Totals};
 use crate::ui::graphics::sparkline;
 use crate::ui::theme::tabular;
@@ -21,7 +25,7 @@ const AMOUNT_W: f32 = 112.0;
 const CHANGE_W: f32 = 104.0;
 const PCT_W: f32 = 62.0;
 const TREND_W: f32 = 96.0;
-const PAD: f32 = 20.0;
+pub(super) const PAD: f32 = 20.0;
 
 /// The two snapshots compared, the earlier first: the user's picks if they still exist, else
 /// the one before the latest and the latest. Picked the other way round they are still read
@@ -101,10 +105,10 @@ pub fn pickers(s: &App, k: &Kit, layer: &mut Vec<El>) -> Option<El> {
     )
 }
 
-struct Cols {
-    from: Option<Date>,
-    to: Date,
-    fit: Fit,
+pub(super) struct Cols {
+    pub from: Option<Date>,
+    pub to: Date,
+    pub fit: Fit,
 }
 
 fn head(k: &Kit, c: &Cols) -> El {
@@ -146,16 +150,19 @@ fn tone(k: &Kit, change: Money, liability: bool) -> rune::Color {
 
 /// A row's figures: the two balances, whether it's a debt, whether it's a total.
 #[derive(Clone, Copy)]
-struct Vals {
-    from: Option<Money>,
-    to: Option<Money>,
-    liability: bool,
-    strong: bool,
+pub(super) struct Vals {
+    pub from: Option<Money>,
+    pub to: Option<Money>,
+    pub liability: bool,
+    pub strong: bool,
+    /// The later balance was carried forward by a price refresh: said so, not shown as a
+    /// change of zero.
+    pub carried: bool,
 }
 
 /// The amount cells after the name: trend, from, to, change, percent.
-fn cells(s: &App, k: &Kit, c: &Cols, trend: Option<El>, v: Vals) -> Vec<El> {
-    let Vals { from, to, liability, strong } = v;
+pub(super) fn cells(s: &App, k: &Kit, c: &Cols, trend: Option<El>, v: Vals) -> Vec<El> {
+    let Vals { from, to, liability, strong, carried } = v;
     let sym = s.symbol();
     let style = tabular(if strong { k.ty.ui_medium } else { k.ty.ui });
     let amount = |m: Option<Money>, muted: bool| match m {
@@ -178,6 +185,8 @@ fn cells(s: &App, k: &Kit, c: &Cols, trend: Option<El>, v: Vals) -> Vec<El> {
         if to.is_none() {
             // Left blank in the later snapshot: not recorded isn't a fall to zero.
             out.push(text("\u{2014}").font(k.ty.ui).color(k.c.text_faint).align(Align::End).w(CHANGE_W).label("No change to show"));
+        } else if carried && change.is_zero() {
+            out.push(text("carried forward").font(k.ty.small).color(k.c.text_muted).align(Align::End).w(CHANGE_W).single_line());
         } else {
             let mut m = MoneyText::new(change, sym).change().compact_if_huge().style(style);
             if liability {
@@ -190,6 +199,7 @@ fn cells(s: &App, k: &Kit, c: &Cols, trend: Option<El>, v: Vals) -> Vec<El> {
             let words = match (from, to, ratio) {
                 (None, Some(_), _) => "New".to_owned(),
                 (Some(_), None, _) => "Not recorded".to_owned(),
+                _ if carried && change.is_zero() => String::new(),
                 (_, _, Some(r)) => signed_percent(r),
                 _ => String::new(),
             };
@@ -221,14 +231,14 @@ fn total_row(s: &App, k: &Kit, c: &Cols, (key, title, note): (&str, &str, Option
         .fill(crate::ui::theme::tint(k))
         .label(label)
         .child(name)
-        .children(cells(s, k, c, None, Vals { strong: true, ..v }));
+        .children(cells(s, k, c, None, Vals { strong: true, carried: false, ..v }));
     if !last {
         r = r.border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak);
     }
     r
 }
 
-fn account_row(s: &App, k: &Kit, c: &Cols, a: &Account, from: Option<Money>, to: Option<Money>) -> El {
+fn account_row(s: &App, k: &Kit, c: &Cols, a: &Account, (from, to, carried): (Option<Money>, Option<Money>, bool), indent: f32) -> El {
     let sym = s.symbol();
     let mut kind = a.category.label().to_owned();
     if a.archived {
@@ -253,7 +263,8 @@ fn account_row(s: &App, k: &Kit, c: &Cols, a: &Account, from: Option<Money>, to:
     row()
         .key(format!("networth/account-{}", a.id))
         .w_full()
-        .px(PAD)
+        .pl(PAD + indent)
+        .pr(PAD)
         .h(29.0)
         .gap(12.0)
         .items_center()
@@ -263,13 +274,13 @@ fn account_row(s: &App, k: &Kit, c: &Cols, a: &Account, from: Option<Money>, to:
         .role("button")
         .focusable(true)
         .label(said)
-        .help("Edit account")
+        .help("Open this account")
         .on_press({
             let id = a.id;
-            move |s: &mut App, _: &mut Tx| s.open_edit_account(id)
+            move |s: &mut App, _: &mut Tx| s.open_account(id)
         })
         .child(name)
-        .children(cells(s, k, c, trend, Vals { from, to, liability: a.is_liability(), strong: false }))
+        .children(cells(s, k, c, trend, Vals { from, to, liability: a.is_liability(), strong: false, carried }))
 }
 
 pub fn view(s: &App, k: &Kit, fit: Fit) -> El {
@@ -301,14 +312,33 @@ pub fn view(s: &App, k: &Kit, fit: Fit) -> El {
         } else {
             ("Assets", None, "networth/total-assets")
         };
-        let v = Vals { from: tf.map(pick), to: Some(pick(tt)), liability, strong: true };
+        let v = Vals { from: tf.map(pick), to: Some(pick(tt)), liability, strong: true, carried: false };
         body = body.child(total_row(s, k, &c, (key, title, note), v, false));
-        for a in accounts {
-            body = body.child(account_row(s, k, &c, a, from_snap.and_then(|f| f.balance(a.id)), to_snap.balance(a.id)));
+        let balances =
+            |a: &Account| (from_snap.and_then(|f| f.balance(a.id)), to_snap.balance(a.id), to_snap.by(a.id) == Some(crate::model::prices::By::Carried));
+        if !d.uses_places() {
+            for a in accounts {
+                body = body.child(account_row(s, k, &c, a, balances(a), 0.0));
+            }
+            continue;
+        }
+        // Grouped by where they are held, each place with its subtotal; a place in both
+        // halves says so and is never netted.
+        let other: Vec<String> = d.accounts.iter().filter(|a| a.kind() != kind && !a.archived).filter_map(|a| a.place()).map(place_key).collect();
+        for g in group_by_place(accounts) {
+            let open = !s.networth.collapsed.contains(&(liability, g.key()));
+            let both = other.contains(&g.key()) && g.place.is_some();
+            let sub = (from_snap.and_then(|f| g.subtotal(f)), g.subtotal(to_snap));
+            body = body.child(super::places::heading(s, k, &c, &g, liability, both, open, sub));
+            if open {
+                for a in &g.accounts {
+                    body = body.child(account_row(s, k, &c, a, balances(a), super::places::INDENT));
+                }
+            }
         }
     }
     let archived = d.accounts.iter().filter(|a| a.archived).count();
-    let v = Vals { from: tf.map(|t| t.net_worth), to: Some(tt.net_worth), liability: false, strong: true };
+    let v = Vals { from: tf.map(|t| t.net_worth), to: Some(tt.net_worth), liability: false, strong: true, carried: false };
     body = body.child(total_row(s, k, &c, ("networth/total-net-worth", "Net worth", None), v, archived == 0));
     if archived > 0 {
         let label = if s.networth.show_archived { "Hide archived accounts".to_owned() } else { format!("Show archived accounts ({archived})") };

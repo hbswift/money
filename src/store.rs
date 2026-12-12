@@ -22,8 +22,10 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use crate::books::folder::{self, BookFile, Opened, Preview, ReadError};
+use crate::books::crypt::Secret;
+use crate::books::folder::{self, BookFile, Preview, ReadError};
 use crate::books::trash::Trash;
+use crate::books::vault::{Keys, Security, Vault};
 use crate::model::{BookColor, Data};
 
 /// Overrides the data folder (tests, scripted runs, a second profile).
@@ -54,17 +56,30 @@ pub enum Job {
     List,
     /// Open the book `name` (the corrupt-file rule applies).
     Open { name: String },
-    /// Make a new book `name` holding `data`.
-    Create { name: String, data: Box<Data> },
-    /// Read a file offered for import, changing nothing.
-    Inspect { source: PathBuf },
-    /// Copy the Money file `source` in as the book `name`.
-    Import { name: String, color: BookColor, source: PathBuf },
+    /// Open an encrypted book with its password.
+    Unlock { name: String, password: Secret },
+    /// Open an encrypted book with a fingerprint (Touch ID was turned on for it on this Mac).
+    UnlockWithTouchId { name: String },
+    /// Forget an encrypted book's key: it asks again. `keep_touch_id`: the set time ran out, so
+    /// a fingerprint still opens it; without it ("Lock now") only the password does.
+    Lock { name: String, keep_touch_id: bool },
+    /// Turn Touch ID on or off for the open book on this Mac.
+    TouchId { name: String, on: bool },
+    /// Set, change or (`new` = `None`) remove the open book's password. `current` is checked
+    /// against a book that has one. The file is rewritten whole, in its new form.
+    SetPassword { name: String, data: Box<Data>, current: Option<Secret>, new: Option<Secret> },
+    /// Make a new book `name` holding `data`, encrypted with `password` if one is given.
+    Create { name: String, data: Box<Data>, password: Option<Secret> },
+    /// Read a file offered for import, changing nothing (`password`: an encrypted file's).
+    Inspect { source: PathBuf, password: Option<Secret> },
+    /// Copy the Money file `source` in as the book `name`; an encrypted one keeps its password.
+    Import { name: String, color: BookColor, source: PathBuf, password: Option<Secret> },
     Rename { from: String, to: String },
     /// Move the book `name`'s file to the Trash.
     Trash { name: String },
-    /// Write a copy of a book to `dest`, which the user chose.
-    Export { data: Box<Data>, dest: PathBuf },
+    /// Write a copy of the open book `book` to `dest`, which the user chose. An encrypted
+    /// book's copy is encrypted with the same password.
+    Export { book: String, data: Box<Data>, dest: PathBuf },
 }
 
 /// What a [`Job`] came to. Every job that changes the folder is followed by a fresh
@@ -74,6 +89,23 @@ pub enum Reply {
     Listed(Vec<BookFile>),
     /// `Err` is the notice to show (the file was kept aside, or couldn't be read).
     Opened { name: String, result: Result<Data, String> },
+    /// The book is encrypted and locked (it was opened without its key, or just locked).
+    /// `touch_id`: a fingerprint opens it on this Mac.
+    Locked { name: String, color: BookColor, touch_id: bool },
+    /// What there is to know about the open book's lock (`None`: it has no password). Follows
+    /// every reply that opened, made or re-keyed a book.
+    Secured { name: String, security: Option<Security> },
+    /// Touch ID didn't open the book (no fingerprint given, or it couldn't be asked for).
+    TouchIdFailed { name: String, why: String },
+    /// The book wasn't locked, and stays open: its latest changes couldn't be saved, or its
+    /// file isn't there to lock. `writes`: how many saves had been written by then (the app
+    /// doesn't ask again on its timer until another has).
+    LockRefused { name: String, why: String, writes: u64 },
+    /// The password given to unlock `name` isn't its password. Nothing was changed.
+    WrongPassword { name: String },
+    /// A password was set, changed or removed (`Ok(encrypted now)`), or why not: `Err(None)`
+    /// when the current password given was wrong.
+    PasswordSet { name: String, result: Result<bool, Option<String>> },
     /// A new or imported book: its data on success, so it can open without reading it back.
     Created { name: String, result: Result<Data, String> },
     Inspected { source: PathBuf, result: Result<Preview, ReadError> },
@@ -104,6 +136,7 @@ pub struct Store {
     tx: Option<Sender<Msg>>,
     shared: Arc<Mutex<Shared>>,
     thread: Option<JoinHandle<()>>,
+    vault: Vault,
 }
 
 impl Store {
@@ -112,20 +145,43 @@ impl Store {
         Store::with_timing(root, trash, DEBOUNCE, MAX_DELAY)
     }
 
+    /// [`Store::open`] sharing `keys`: the keys of books `main` unlocked before the event loop.
+    pub fn open_with(root: PathBuf, trash: Trash, keys: Keys, vault: Vault) -> Store {
+        Store::start(root, trash, (keys, vault), DEBOUNCE, MAX_DELAY)
+    }
+
     /// [`Store::open`] with other coalescing times (tests).
     pub fn with_timing(root: PathBuf, trash: Trash, debounce: Duration, max_delay: Duration) -> Store {
+        // Never the real Keychain from here: only `main` hands a store the system's vault.
+        Store::start(root, trash, (Keys::default(), Vault::memory()), debounce, max_delay)
+    }
+
+    /// A store over a vault of the test's own (a scripted fingerprint sensor and clock).
+    #[cfg(test)]
+    pub fn with_vault(root: PathBuf, trash: Trash, vault: Vault) -> Store {
+        Store::start(root, trash, (Keys::default(), vault), DEBOUNCE, MAX_DELAY)
+    }
+
+    fn start(root: PathBuf, trash: Trash, (keys, vault): (Keys, Vault), debounce: Duration, max_delay: Duration) -> Store {
+        let its_vault = vault.clone();
         let (tx, rx) = mpsc::channel();
         let shared = Arc::new(Mutex::new(Shared::default()));
         let (r, s) = (root.clone(), shared.clone());
         // A thread of its own rather than `rune::task`: coalescing needs `recv_timeout`.
         let thread = std::thread::Builder::new()
             .name("money-store".into())
-            .spawn(move || Worker { root: r, trash, shared: s, moved: HashMap::new(), gone: Vec::new(), unsaved: None }.run(&rx, debounce, max_delay))
+            .spawn(move || Worker { root: r, trash, keys, vault, shared: s, moved: HashMap::new(), gone: Vec::new(), unsaved: None }.run(&rx, debounce, max_delay))
             .ok();
-        Store { root, tx: thread.is_some().then_some(tx), shared, thread }
+        Store { root, tx: thread.is_some().then_some(tx), shared, thread, vault: its_vault }
     }
 
     /// The data folder.
+    /// The Keychain side (the unlock window, Touch ID), shared with the store's thread: the
+    /// app changes its time-to-lock setting through this, and reads its clock.
+    pub fn vault(&self) -> &Vault {
+        &self.vault
+    }
+
     pub fn root(&self) -> &Path {
         &self.root
     }
@@ -198,9 +254,26 @@ impl Drop for Store {
     }
 }
 
+#[path = "store_secure.rs"]
+mod secure;
+#[path = "store_jobs.rs"]
+mod jobs;
+
+/// How a book is being opened.
+enum How {
+    /// With what this Mac already holds: this session's key, or the Keychain's unlock window.
+    Held,
+    Password(Secret),
+    TouchId,
+}
+
 struct Worker {
     root: PathBuf,
     trash: Trash,
+    /// The keys of the encrypted books unlocked in this session: their saves are encrypted.
+    keys: Keys,
+    /// The Keychain: the unlock window and Touch ID.
+    vault: Vault,
     shared: Arc<Mutex<Shared>>,
     /// Books renamed this session: a save for the old path goes to the new one.
     moved: HashMap<PathBuf, PathBuf>,
@@ -292,8 +365,15 @@ impl Worker {
         let (unsaved, why) = self.unsaved.as_ref()?;
         let stayed = format!("{why}. Money stayed in this book so your changes aren't lost; fix that, then try again.");
         match job {
-            Job::Open { name } => Some(Reply::Opened { name: name.clone(), result: Err(stayed) }),
+            Job::Open { name } | Job::Unlock { name, .. } | Job::UnlockWithTouchId { name } => Some(Reply::Opened { name: name.clone(), result: Err(stayed) }),
             Job::Create { name, .. } | Job::Import { name, .. } => Some(Reply::Created { name: name.clone(), result: Err(stayed) }),
+            // Locking drops the book from the app: the edits that couldn't be saved would go
+            // with it. It stays open, and locks once it has been saved.
+            Job::Lock { name, .. } if folder::book_path(&self.root, name) == *unsaved => Some(Reply::LockRefused {
+                name: name.clone(),
+                why: format!("{why}. \u{201c}{name}\u{201d} wasn't locked, so your changes aren't lost; it can be locked once it has been saved."),
+                writes: self.lock().writes,
+            }),
             // The file that would go to the Trash is older than the book on screen, so putting
             // it back wouldn't bring the book back "as it was".
             Job::Trash { name } if folder::book_path(&self.root, name) == *unsaved => Some(Reply::Trashed {
@@ -307,7 +387,14 @@ impl Worker {
     fn write_pending(&mut self, pending: &mut Option<(PathBuf, Box<Data>)>) {
         let Some((path, data)) = pending.take() else { return };
         let result = match self.target(&path) {
-            Some(target) => match folder::write(&target, &data) {
+            // A save that arrives after its book was locked (an edit made in the moment the
+            // lock took): refused and reported, but the app no longer holds that book, so
+            // there is nothing to keep it in and nothing to try again with. Not `unsaved`.
+            // Only a book this session has known as encrypted and holds no key for: a plain
+            // book whose file was replaced by an encrypted one is still on screen with its
+            // edits, and its refused save is recorded like any other failed save (below).
+            Some(target) if self.keys.sealed(&target) && self.keys.get(&target).is_none() => Err(format!("Couldn't save to {}: the book is locked", target.display())),
+            Some(target) => match self.write_book(&target, &data) {
                 Ok(()) => {
                     // The app only ever saves the open book. If this is the book that failed, it
                     // is saved now; if it is another, the app has moved on from the one that
@@ -318,7 +405,14 @@ impl Worker {
                 }
                 Err(e) => {
                     let why = format!("Couldn't save to {}: {e}", target.display());
-                    self.unsaved = Some((target, why.clone()));
+                    // Recorded only for the book on screen. A late save for a book the app
+                    // has already left (an edit made while a switch was under way) is
+                    // reported, but the app holds nothing more of that book to save, so it
+                    // must not hold the app out of the one it is in now (a locked book on
+                    // screen sends no save that could clear the record).
+                    if !self.keys.is_elsewhere(&target) {
+                        self.unsaved = Some((target, why.clone()));
+                    }
                     Err(why)
                 }
             },
@@ -347,96 +441,11 @@ impl Worker {
         self.moved.remove(path);
     }
 
+    /// The folder's books. A book left unlocked in the background whose time is up is locked
+    /// first, so it is listed as locked.
     fn listed(&self) -> Reply {
-        Reply::Listed(folder::list(&self.root))
-    }
-
-    fn job(&mut self, job: Job) -> Vec<Reply> {
-        let root = self.root.clone();
-        match job {
-            Job::List => vec![self.listed()],
-            Job::Open { name } => {
-                let path = folder::book_path(&root, &name);
-                let result = match folder::open(&path) {
-                    Opened::Ok(data) => {
-                        // Whatever was renamed away from or trashed at this name earlier, the file
-                        // here now (put back in Finder, say) is the book being opened: its saves
-                        // go to it, not to where the old one went.
-                        self.revive(&path);
-                        Ok(data)
-                    }
-                    Opened::SetAside { reason, kept } => {
-                        Err(crate::books::migrate::set_aside_notice(&name, &reason.detail(), &kept))
-                    }
-                    Opened::Failed(message) => Err(message),
-                };
-                let changed = result.is_err();
-                let mut replies = vec![Reply::Opened { name, result }];
-                if changed {
-                    replies.push(self.listed());
-                }
-                replies
-            }
-            Job::Create { name, data } => {
-                let result = folder::create(&root, &name, &data).map(|path| self.revive(&path)).map(|()| *data).map_err(|e| match e {
-                    folder::PlaceError::Exists => format!("There's already a book called \u{201c}{name}\u{201d}."),
-                    folder::PlaceError::Io(e) => format!("Money couldn't create the book's file ({e})."),
-                });
-                vec![Reply::Created { name, result }, self.listed()]
-            }
-            Job::Inspect { source } => {
-                let result = folder::inspect(&source);
-                vec![Reply::Inspected { source, result }]
-            }
-            Job::Import { name, color, source } => {
-                let result = folder::import(&root, &name, color, &source)
-                    .map(|(path, data)| {
-                        self.revive(&path);
-                        data
-                    })
-                    .map_err(|e| format!("Money couldn't import the file ({e}). No book was created."));
-                vec![Reply::Created { name, result }, self.listed()]
-            }
-            Job::Rename { from, to } => {
-                let old = folder::book_path(&root, &from);
-                let result = match folder::rename(&root, &from, &to) {
-                    Ok(new) => {
-                        self.revive(&new);
-                        // The book whose save failed is now under its new name: so is the record
-                        // of that failure, or a later save there could never clear it.
-                        if let Some((p, _)) = &mut self.unsaved
-                            && *p == old
-                        {
-                            *p = new.clone();
-                        }
-                        self.moved.insert(old, new);
-                        Ok(())
-                    }
-                    Err(folder::PlaceError::Exists) => Err(format!("There's already a file called {}.", folder::file_name(&to))),
-                    Err(folder::PlaceError::Io(e)) => Err(format!("Money couldn't rename the file ({e}).")),
-                };
-                vec![Reply::Renamed { from, to, result }, self.listed()]
-            }
-            Job::Trash { name } => {
-                let path = folder::book_path(&root, &name);
-                let result = self.trash.put(&path);
-                if result.is_ok() {
-                    if self.unsaved.as_ref().is_some_and(|(p, _)| *p == path) {
-                        self.unsaved = None;
-                    }
-                    self.gone.push(path);
-                }
-                vec![Reply::Trashed { name, result }, self.listed()]
-            }
-            Job::Export { data, dest } => {
-                let result = if folder::in_books(&root, &dest) {
-                    Err("Choose a place outside Money's Books folder: a file there would be a book.".into())
-                } else {
-                    folder::export(&dest, &data).map_err(|e| format!("Money couldn't write the copy ({e})."))
-                };
-                vec![Reply::Exported { dest, result }]
-            }
-        }
+        self.expire_keys();
+        Reply::Listed(folder::list(&self.root, &self.keys))
     }
 }
 

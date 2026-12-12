@@ -51,6 +51,9 @@ pub struct Bill {
     pub payee: String,
     #[serde(default)]
     pub note: String,
+    /// Free-text tags ("vacation 2027", "reimbursable"); see `model::tags`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
 }
 
 /// What a bill form produces: a bill without its id.
@@ -61,6 +64,7 @@ pub struct BillInput {
     pub amount: Money,
     pub payee: String,
     pub note: String,
+    pub tags: Vec<String>,
 }
 
 /// Which bills count: every bill, or only those in utility categories.
@@ -390,14 +394,16 @@ impl Data {
     /// Logs a bill. Returns its id.
     pub fn add_bill(&mut self, input: BillInput) -> BillId {
         let id = BillId(self.new_id());
-        self.bills.push(Bill { id, date: input.date, category: input.category, amount: input.amount, payee: input.payee, note: input.note });
+        let tags = self.tag_spellings(input.tags);
+        self.bills.push(Bill { id, date: input.date, category: input.category, amount: input.amount, payee: input.payee, note: input.note, tags });
         id
     }
 
     /// Replaces bill `id`'s fields. False when there is no such bill.
     pub fn update_bill(&mut self, id: BillId, input: BillInput) -> bool {
+        let tags = self.tag_spellings(input.tags);
         let Some(b) = self.bills.iter_mut().find(|b| b.id == id) else { return false };
-        *b = Bill { id, date: input.date, category: input.category, amount: input.amount, payee: input.payee, note: input.note };
+        *b = Bill { id, date: input.date, category: input.category, amount: input.amount, payee: input.payee, note: input.note, tags };
         true
     }
 

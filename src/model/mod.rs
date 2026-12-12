@@ -5,14 +5,24 @@
 //! `expenses.rs`, `projection.rs`) as pure functions with unit tests; views only format.
 
 pub mod accounts;
+mod balances;
 pub mod book;
+pub mod coins;
 mod date;
 pub mod demo;
+pub mod demo_more;
 pub mod expenses;
+pub mod holdings;
 mod ids;
+pub mod invest;
 mod money;
 pub mod overview;
+pub mod pay;
+pub mod places;
+pub mod prices;
 pub mod projection;
+pub mod retire;
+pub mod tags;
 mod trend;
 
 use serde::{Deserialize, Serialize};
@@ -24,7 +34,7 @@ pub use book::{BookColor, BookSummary};
 #[allow(unused_imports)]
 pub use date::{Date, month_short};
 pub use expenses::{Bill, ExpenseCategory};
-pub use ids::{AccountId, BillId, CategoryId, ScenarioId, SnapshotId};
+pub use ids::{AccountId, BillId, BonusId, CategoryId, HoldingId, PayLineId, PersonId, ScenarioId, SnapshotId};
 #[allow(unused_imports)]
 pub use money::{MAX_CENTS, MINUS, Money, ParseMoneyError, group_thousands};
 pub use projection::{Assumption, Scenario, ScenarioPreset};
@@ -48,6 +58,18 @@ pub struct Data {
     pub categories: Vec<ExpenseCategory>,
     pub bills: Vec<Bill>,
     pub scenarios: Vec<Scenario>,
+    /// What accounts are made of (`model::holdings`): their current make-up, not history.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub holdings: Vec<holdings::Holding>,
+    /// Salaries, taxes and deductions, bonuses and raises (`model::pay`).
+    #[serde(skip_serializing_if = "pay::Pay::is_empty")]
+    pub pay: pay::Pay,
+    /// The Retirement page's inputs (`model::retire`).
+    #[serde(skip_serializing_if = "retire::Retirement::is_default")]
+    pub retire: retire::Retirement,
+    /// Projections' "A regular investment" inputs.
+    #[serde(skip_serializing_if = "invest::InvestPlan::is_default")]
+    pub invest: invest::InvestPlan,
     /// The next id [`Data::new_id`] hands out. Ids are unique across every kind of record.
     pub next_id: u64,
 }
@@ -62,11 +84,24 @@ pub struct Settings {
     /// without it (or with a colour a later version added) is blue.
     #[serde(deserialize_with = "book::lenient_color")]
     pub color: BookColor,
+    /// The currency as a code (`USD`), which fetched prices are compared with. Empty: guessed
+    /// from the symbol where that is obvious.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub currency_code: String,
+    /// The owner agreed, for this book, to ask the price services when "Refresh prices" is
+    /// pressed (the app's only network access).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub price_consent: bool,
+    /// The price services that consent names (`yahoo`, `coingecko`): one that isn't here is
+    /// asked about, saying what it would be sent, before anything goes to it. Names, so a
+    /// service a later version adds doesn't make this file unreadable.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub price_services: Vec<String>,
 }
 
 impl Default for Settings {
     fn default() -> Settings {
-        Settings { currency_symbol: "$".into(), color: BookColor::default() }
+        Settings { currency_symbol: "$".into(), color: BookColor::default(), currency_code: String::new(), price_consent: false, price_services: Vec::new() }
     }
 }
 
@@ -82,6 +117,10 @@ impl Default for Data {
             categories: Vec::new(),
             bills: Vec::new(),
             scenarios: Vec::new(),
+            holdings: Vec::new(),
+            pay: pay::Pay::default(),
+            retire: retire::Retirement::default(),
+            invest: invest::InvestPlan::default(),
             next_id: 1,
         }
     }
@@ -137,6 +176,11 @@ impl Data {
             .chain(self.categories.iter().map(|c| c.id.0))
             .chain(self.bills.iter().map(|b| b.id.0))
             .chain(self.scenarios.iter().map(|s| s.id.0))
+            .chain(self.holdings.iter().map(|h| h.id.0))
+            .chain(self.retire.incomes.iter().map(|i| i.id))
+            .chain(self.pay.people.iter().flat_map(|p| {
+                std::iter::once(p.id.0).chain(p.lines.iter().map(|l| l.id.0)).chain(p.bonuses.iter().map(|b| b.id.0))
+            }))
             .max()
             .unwrap_or(0);
         self.next_id = self.next_id.max(max + 1);
