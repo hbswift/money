@@ -87,6 +87,9 @@ impl ReadError {
     }
 }
 
+/// The top-level sections a Money file has (it is always saved with all of them).
+const MONEY_KEYS: [&str; 6] = ["accounts", "snapshots", "bills", "categories", "scenarios", "settings"];
+
 /// Parses a saved book, refusing one from a newer version (saving over it would drop what this
 /// version doesn't know) and JSON that isn't Money's.
 pub fn parse(bytes: &[u8]) -> Result<Data, ReadError> {
@@ -99,6 +102,8 @@ pub fn parse(bytes: &[u8]) -> Result<Data, ReadError> {
         }
         None => return Err(ReadError::NotMoney),
         Some(v) if v > u64::from(VERSION) => return Err(ReadError::Newer(v)),
+        // A version number alone doesn't make it Money's: it must have one of Money's sections.
+        Some(_) if !MONEY_KEYS.iter().any(|k| obj.contains_key(*k)) => return Err(ReadError::NotMoney),
         Some(_) => {}
     }
     let mut data: Data =
@@ -158,7 +163,15 @@ fn write_tmp(path: &Path, bytes: &[u8]) -> std::io::Result<PathBuf> {
         std::fs::create_dir_all(parent)?;
     }
     let tmp = tmp_path(path);
-    let mut f = std::fs::File::create(&tmp)?;
+    // A temp name left by an interrupted create can be a second name for the book itself (the
+    // link was made, the temp name not yet removed). Writing through it would write into the
+    // book in place; unlinking it first makes this a new file whatever was there.
+    match std::fs::remove_file(&tmp) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
+    let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
     f.write_all(bytes)?;
     f.sync_all()?;
     Ok(tmp)
@@ -199,7 +212,12 @@ impl std::fmt::Display for PlaceError {
 /// the old name removed. On a disk without hard links, a checked rename.
 fn move_no_clobber(from: &Path, to: &Path) -> Result<(), PlaceError> {
     match std::fs::hard_link(from, to) {
-        Ok(()) => std::fs::remove_file(from).map_err(PlaceError::Io),
+        Ok(()) => std::fs::remove_file(from).map_err(|e| {
+            // The old name couldn't be removed: take the new one away again, so the file has
+            // one name (the old one) and the move simply didn't happen.
+            std::fs::remove_file(to).ok();
+            PlaceError::Io(e)
+        }),
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(PlaceError::Exists),
         Err(_) if to.exists() => Err(PlaceError::Exists),
         Err(_) => std::fs::rename(from, to).map_err(PlaceError::Io),
@@ -326,10 +344,11 @@ pub fn inspect(source: &Path) -> Result<Preview, ReadError> {
 
 /// Copies the Money file at `source` in as a new book `name` with `color`. The source is read
 /// (again, in case it changed since the preview) and never modified.
-pub fn import(root: &Path, name: &str, color: crate::model::BookColor, source: &Path) -> Result<PathBuf, String> {
+pub fn import(root: &Path, name: &str, color: crate::model::BookColor, source: &Path) -> Result<(PathBuf, Data), String> {
     let mut data = read(source).map_err(|e| format!("{e}: {}", e.detail()))?;
     data.settings.color = color;
-    create(root, name, &data).map_err(|e| e.to_string())
+    let path = create(root, name, &data).map_err(|e| e.to_string())?;
+    Ok((path, data))
 }
 
 /// Whether `path` is inside the Books folder (where an export must not go: it would be a book).

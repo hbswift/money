@@ -31,6 +31,8 @@ impl App {
 
     fn send(&mut self, job: Job, busy: Busy) -> bool {
         // Hand over the open book's unsaved edits first: the store writes them before the job.
+        // If the last save failed, what's on disk is behind what's here: hand it over again.
+        self.resave_after_failure();
         self.send_save();
         match &self.store {
             Some(store) => {
@@ -81,6 +83,8 @@ impl App {
         self.settings = crate::settings::Ui::new(&self.data);
         self.books.switcher_open = false;
         self.books.created = None;
+        self.books.exported = None;
+        self.books.unopenable.clear();
         self.mark_clean();
     }
 
@@ -250,16 +254,23 @@ impl App {
 
     /// The book that opens after `gone` is deleted: the first other one by name.
     pub fn next_book_after(&self, gone: &str) -> Option<String> {
-        self.books.list.iter().map(|b| b.name.clone()).find(|n| n != gone)
+        self.books.list.iter().map(|b| b.name.clone()).find(|n| n != gone && !self.books.unopenable.contains(n))
     }
 
     // ---- Export ----
 
     /// Settings' "Export a copy…": the system's Save dialog, then a copy written there.
     pub fn export_copy(&mut self, tx: &mut Tx) {
-        let suggested = folder::file_name(self.book_name());
-        super::chooser::save_money_file(tx, &suggested, |s: &mut App, picked: Option<std::path::PathBuf>| {
+        let book = self.book_name().to_owned();
+        let suggested = folder::file_name(&book);
+        super::chooser::save_money_file(tx, &suggested, move |s: &mut App, picked: Option<std::path::PathBuf>| {
             let Some(dest) = picked else { return };
+            // The chooser can stay up while the window is used: only export the book it was
+            // opened for, and not in the middle of another book operation.
+            if s.book.as_deref() != Some(book.as_str()) || s.books_busy() {
+                s.books.exported = Some(Err(format!("\u{201c}{book}\u{201d} is no longer the open book, so no copy was made. Open it and export again.")));
+                return;
+            }
             let data = Box::new(s.data.clone());
             if !s.send(Job::Export { data, dest }, Busy::Exporting) {
                 s.books.exported = Some(Err("Changes aren't being saved in this session, so there's no file to copy.".into()));
@@ -283,7 +294,9 @@ impl App {
                     Err(notice) => {
                         self.notice = Some(notice);
                         if self.book.is_none() {
-                            // Opening the next book after a delete failed: try the one after.
+                            // Opening the next book after a delete failed: try the one after, and
+                            // not this one again (the folder's list still has it).
+                            self.books.unopenable.push(name.clone());
                             self.open_next(&name);
                         }
                     }

@@ -130,7 +130,16 @@ pub fn free_name(base: &str, taken: &[String]) -> String {
     if free(base) {
         return base.to_owned();
     }
-    (2..).map(|i| format!("{base} {i}")).find(|n| free(n)).unwrap_or_else(|| base.to_owned())
+    // The number has to fit inside the length limit, so a long base gives up its last letters.
+    (2..10_000u32)
+        .map(|i| {
+            let suffix = format!(" {i}");
+            let keep = MAX_NAME.saturating_sub(suffix.chars().count());
+            let stem: String = base.chars().take(keep).collect();
+            format!("{}{suffix}", stem.trim_end())
+        })
+        .find(|n| free(n))
+        .unwrap_or_else(|| base.to_owned())
 }
 
 /// A book name suggested by a file's name: `Parents-backup.json` → `Parents`. Drops the

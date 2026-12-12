@@ -70,8 +70,10 @@ fn system(path: &Path) -> Result<PathBuf, String> {
           var out = Ref(); var err = Ref();\
           var ok = $.NSFileManager.defaultManager.trashItemAtURLResultingItemURLError(url, out, err);\
           if (!ok) { throw new Error(err[0] ? ObjC.unwrap(err[0].localizedDescription) : 'not moved'); }\
-          return ObjC.unwrap(out[0].path);\
+          return out[0] ? ObjC.unwrap(out[0].path) : '';\
         }";
+    // An absolute path can't be taken for one of osascript's own options.
+    let path = &std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
     let output = std::process::Command::new("/usr/bin/osascript")
         .args(["-l", "JavaScript", "-e", SCRIPT])
         .arg(path)

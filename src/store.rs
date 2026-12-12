@@ -120,7 +120,7 @@ impl Store {
         // A thread of its own rather than `rune::task`: coalescing needs `recv_timeout`.
         let thread = std::thread::Builder::new()
             .name("money-store".into())
-            .spawn(move || Worker { root: r, trash, shared: s, moved: HashMap::new(), gone: Vec::new() }.run(&rx, debounce, max_delay))
+            .spawn(move || Worker { root: r, trash, shared: s, moved: HashMap::new(), gone: Vec::new(), unsaved: None }.run(&rx, debounce, max_delay))
             .ok();
         Store { root, tx: thread.is_some().then_some(tx), shared, thread }
     }
@@ -206,6 +206,9 @@ struct Worker {
     moved: HashMap<PathBuf, PathBuf>,
     /// Books moved to the Trash this session: a late save for them is refused.
     gone: Vec<PathBuf>,
+    /// The book whose latest save failed, with why: its newest edits exist only in the app.
+    /// While this is set no other book is opened in its place.
+    unsaved: Option<(PathBuf, String)>,
 }
 
 impl Worker {
@@ -245,7 +248,10 @@ impl Worker {
                 }
                 Ok(Msg::Job(job)) => {
                     self.write_pending(&mut pending);
-                    let replies = self.job(job);
+                    let replies = match self.refusal(&job) {
+                        Some(reply) => vec![reply],
+                        None => self.job(job),
+                    };
                     {
                         let mut s = self.lock();
                         s.in_flight = s.in_flight.saturating_sub(1);
@@ -280,10 +286,34 @@ impl Worker {
         (!self.gone.contains(&p)).then_some(p)
     }
 
+    /// Opening another book replaces the one in the app. If that one's latest save failed, its
+    /// newest edits are only in memory, so the job is refused and the app stays where it is.
+    fn refusal(&self, job: &Job) -> Option<Reply> {
+        let (_, why) = self.unsaved.as_ref()?;
+        let stayed = format!("{why}. Money stayed in this book so your changes aren't lost; fix that, then try again.");
+        match job {
+            Job::Open { name } => Some(Reply::Opened { name: name.clone(), result: Err(stayed) }),
+            Job::Create { name, .. } | Job::Import { name, .. } => Some(Reply::Created { name: name.clone(), result: Err(stayed) }),
+            _ => None,
+        }
+    }
+
     fn write_pending(&mut self, pending: &mut Option<(PathBuf, Box<Data>)>) {
         let Some((path, data)) = pending.take() else { return };
         let result = match self.target(&path) {
-            Some(target) => folder::write(&target, &data).map_err(|e| format!("Couldn't save to {}: {e}", target.display())),
+            Some(target) => match folder::write(&target, &data) {
+                Ok(()) => {
+                    if self.unsaved.as_ref().is_some_and(|(p, _)| *p == target) {
+                        self.unsaved = None;
+                    }
+                    Ok(())
+                }
+                Err(e) => {
+                    let why = format!("Couldn't save to {}: {e}", target.display());
+                    self.unsaved = Some((target, why.clone()));
+                    Err(why)
+                }
+            },
             None => Err(format!("Couldn't save: {} was moved to the Trash.", path.display())),
         };
         let changed = {
@@ -320,7 +350,13 @@ impl Worker {
             Job::Open { name } => {
                 let path = folder::book_path(&root, &name);
                 let result = match folder::open(&path) {
-                    Opened::Ok(data) => Ok(data),
+                    Opened::Ok(data) => {
+                        // Whatever was renamed away from or trashed at this name earlier, the file
+                        // here now (put back in Finder, say) is the book being opened: its saves
+                        // go to it, not to where the old one went.
+                        self.revive(&path);
+                        Ok(data)
+                    }
                     Opened::SetAside { reason, kept } => {
                         Err(crate::books::migrate::set_aside_notice(&name, &reason.detail(), &kept))
                     }
@@ -346,8 +382,10 @@ impl Worker {
             }
             Job::Import { name, color, source } => {
                 let result = folder::import(&root, &name, color, &source)
-                    .inspect(|path| self.revive(path))
-                    .and_then(|path| folder::read(&path).map_err(|e| e.detail()))
+                    .map(|(path, data)| {
+                        self.revive(&path);
+                        data
+                    })
                     .map_err(|e| format!("Money couldn't import the file ({e}). No book was created."));
                 vec![Reply::Created { name, result }, self.listed()]
             }
@@ -368,6 +406,9 @@ impl Worker {
                 let path = folder::book_path(&root, &name);
                 let result = self.trash.put(&path);
                 if result.is_ok() {
+                    if self.unsaved.as_ref().is_some_and(|(p, _)| *p == path) {
+                        self.unsaved = None;
+                    }
                     self.gone.push(path);
                 }
                 vec![Reply::Trashed { name, result }, self.listed()]

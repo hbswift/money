@@ -13,8 +13,11 @@
 //!    there with the same bytes (a move interrupted after this step), it is used as it is.
 //! 3. The copy is read back and compared with the original, byte for byte.
 //! 4. Only then is `money.json` renamed to `money.json.before-books`, kept as a backup, so the
-//!    next launch doesn't move it again. If that rename fails, both copies stay and the next
-//!    launch finds the identical book and finishes the job.
+//!    next launch doesn't move it again. If that rename fails, both copies stay, and a small
+//!    marker in Books (`.money-json-moved`, holding the old file's fingerprint) records that
+//!    this `money.json` already has its book: later launches only retry the rename, however
+//!    much the book has been edited since. Without the marker (it couldn't be written either)
+//!    the next launch finds the identical book and finishes the job.
 //!
 //! An interruption anywhere leaves `money.json` where it was, or a full copy in Books, or both.
 
@@ -65,6 +68,16 @@ pub fn migrate(root: &Path) -> Migration {
             )),
         };
     }
+    let marker = folder::books_dir(root).join(MOVED_MARKER);
+    let mark = fingerprint(&bytes);
+    if std::fs::read_to_string(&marker).is_ok_and(|m| m.trim() == mark) {
+        // This very file became a book on an earlier launch; only its rename is outstanding.
+        // Copying it again would make a stale duplicate of a book that has moved on since.
+        if std::fs::rename(&legacy, free_backup(root)).is_ok() {
+            std::fs::remove_file(&marker).ok();
+        }
+        return Migration::Nothing;
+    }
     let taken = folder::names(root);
     // A move cut short after the copy: the book is already there, byte for byte.
     let finished = taken.iter().find(|n| std::fs::read(folder::book_path(root, n)).is_ok_and(|b| b == bytes)).cloned();
@@ -90,15 +103,32 @@ pub fn migrate(root: &Path) -> Migration {
     };
     let backup = free_backup(root);
     match std::fs::rename(&legacy, &backup) {
-        Ok(()) => Migration::Moved { name, backup: Some(backup), warning: None },
-        Err(e) => Migration::Moved {
-            name,
-            backup: None,
-            warning: Some(format!(
-                "Your data is now in its Books folder, but Money couldn't rename the old {LEGACY_FILE} ({e}). It's unchanged; you can delete it."
-            )),
-        },
+        Ok(()) => {
+            std::fs::remove_file(&marker).ok();
+            Migration::Moved { name, backup: Some(backup), warning: None }
+        }
+        Err(e) => {
+            // Remember that this file has its book, so it isn't copied in again next time.
+            std::fs::write(&marker, &mark).ok();
+            Migration::Moved {
+                name,
+                backup: None,
+                warning: Some(format!(
+                    "Your data is now in its Books folder, but Money couldn't rename the old {LEGACY_FILE} ({e}). It's unchanged; you can delete it."
+                )),
+            }
+        }
     }
+}
+
+/// In Books when `money.json` was copied in but couldn't be renamed: that file's fingerprint.
+/// Not a book (no `.json`, a leading dot), so it is never listed.
+pub const MOVED_MARKER: &str = ".money-json-moved";
+
+/// A file's length and FNV-1a hash: enough to know the same `money.json` again.
+fn fingerprint(bytes: &[u8]) -> String {
+    let hash = bytes.iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x0000_0100_0000_01b3));
+    format!("{}-{hash:016x}", bytes.len())
 }
 
 fn free_backup(root: &Path) -> PathBuf {

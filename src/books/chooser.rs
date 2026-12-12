@@ -58,6 +58,10 @@ fn fallback(s: &mut App, kind: Kind, suggested: String, error: String, then: The
         s.notice = Some(format!("Money couldn't show a file chooser ({error})."));
         return;
     }
+    if s.books.chooser.is_some() {
+        // One is already up (it doesn't block the window): its answer is the one that counts.
+        return;
+    }
     let slot: Slot = Arc::new(Mutex::new(None));
     let filled = slot.clone();
     let waker = s.waker();

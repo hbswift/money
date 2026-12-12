@@ -105,3 +105,24 @@ fn import_reads_first_and_copies_without_touching_the_original() {
     assert!(inspect(&dir.0).is_err(), "a folder isn't a file");
     assert_eq!(names(&dir.0), ["Parents"], "nothing created from a bad file");
 }
+
+#[test]
+fn a_temp_name_left_linked_to_the_book_doesnt_make_saves_write_in_place() {
+    // A create interrupted after the link and before the temp name was removed: two names, one
+    // file. The next save must not write through the temp name into the book itself.
+    let dir = TempDir::new("folder-linked-tmp");
+    let path = create(&dir.0, "Home", &Data::new_file()).unwrap_or_else(|e| panic!("{e}"));
+    let tmp = std::path::PathBuf::from(format!("{}.tmp", path.display()));
+    std::fs::hard_link(&path, &tmp).unwrap_or_else(|e| panic!("{e}"));
+    let mut next = Data::new_file();
+    next.settings.currency_symbol = "€".into();
+    write(&path, &next).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(read(&path).ok(), Some(next));
+    assert!(!tmp.exists(), "the temp name is gone, so the next save is atomic again");
+}
+
+#[test]
+fn a_version_number_alone_isnt_a_money_file() {
+    assert!(matches!(parse(br#"{"version":1,"rows":[{"amount":123}]}"#), Err(ReadError::NotMoney)));
+    assert!(parse(br#"{"version":1,"settings":{}}"#).is_ok(), "any of Money's sections will do");
+}

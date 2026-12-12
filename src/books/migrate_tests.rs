@@ -139,3 +139,36 @@ fn the_last_open_book_opens_again() {
     assert_eq!(startup(&dir.0, Some("Nora")).open.map(|(n, _)| n).as_deref(), Some("Nora"));
     assert_eq!(startup(&dir.0, Some("Deleted")).open.map(|(n, _)| n).as_deref(), Some("Home"), "else the first by name");
 }
+
+#[cfg(unix)]
+#[test]
+fn an_old_file_that_cant_be_renamed_isnt_copied_in_twice() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = TempDir::new("mig-no-rename");
+    write_legacy(&dir, &demo::data());
+    // Books can be written; the data folder itself can't, so money.json can't be renamed.
+    std::fs::create_dir_all(books_dir(&dir.0)).ok();
+    let lock = |mode| std::fs::set_permissions(&dir.0, std::fs::Permissions::from_mode(mode)).ok();
+    lock(0o555);
+    let s = startup(&dir.0, None);
+    assert_eq!(s.migrated.as_deref(), Some("Home"));
+    assert!(s.notices.iter().any(|n| n.contains("couldn't rename")), "{:?}", s.notices);
+    assert!(legacy(&dir).exists());
+    // The user edits Home; its bytes no longer match the old file.
+    let mut edited = demo::data();
+    edited.settings.currency_symbol = "€".into();
+    folder::write(&book_path(&dir.0, "Home"), &edited).unwrap_or_else(|e| panic!("{e}"));
+    // Next launch: no second copy, no note, and the edited Home opens.
+    let s = startup(&dir.0, Some("Home"));
+    assert!(s.migrated.is_none() && s.notices.is_empty(), "{:?} {:?}", s.migrated, s.notices);
+    assert_eq!(s.books.iter().map(|b| b.name.as_str()).collect::<Vec<_>>(), ["Home"]);
+    assert_eq!(s.open, Some(("Home".to_owned(), edited.clone())));
+    // Once the folder can be written the rename is finished, still without a copy.
+    lock(0o755);
+    let s = startup(&dir.0, Some("Home"));
+    assert!(s.migrated.is_none());
+    assert!(!legacy(&dir).exists() && dir.0.join(BACKUP_FILE).exists());
+    assert!(!books_dir(&dir.0).join(MOVED_MARKER).exists());
+    assert_eq!(read(&book_path(&dir.0, "Home")).ok(), Some(edited));
+    assert_eq!(s.books.len(), 1);
+}

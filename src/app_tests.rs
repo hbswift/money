@@ -48,8 +48,8 @@ fn save_failures_show_a_notice() {
     std::fs::write(&blocker, "x").ok();
     let mut app = App::new(Data::new_file(), Some(Store::open(blocker, trash_of(&dir.0))), demo::today());
     app.edit(|d| d.settings.currency_symbol = "€".into());
+    // `flush` waits for the write and then picks up what came of it.
     app.flush();
-    assert!(app.poll(), "the error is news");
     assert!(app.notice.as_deref().is_some_and(|n| n.starts_with("Couldn't save")));
 }
 

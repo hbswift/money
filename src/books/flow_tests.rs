@@ -286,3 +286,86 @@ fn the_migration_note_shows_once_and_goes_for_good() {
     assert_eq!(crate::view_prefs::ViewPrefs::capture(&rt.state).note, None, "gone for good");
     assert_eq!(rt.state.data, demo::data(), "everything you had is here, unchanged");
 }
+
+#[cfg(unix)]
+#[test]
+fn deleting_the_open_book_gets_past_books_that_cant_be_opened() {
+    use std::os::unix::fs::PermissionsExt;
+    let (dir, mut rt) = family("flow-unreadable", "Home");
+    // Two books that can't be read or moved aside come before Nora by name.
+    for name in ["Abel", "Ben"] {
+        folder::create(&dir.0, name, &Data::new_file()).unwrap_or_else(|e| panic!("{e}"));
+        std::fs::set_permissions(book_path(&dir.0, name), std::fs::Permissions::from_mode(0o000)).ok();
+    }
+    std::fs::set_permissions(books_dir(&dir.0), std::fs::Permissions::from_mode(0o555)).ok();
+    rt.update(|s, _| s.refresh_books());
+    settle(&mut rt);
+    std::fs::set_permissions(books_dir(&dir.0), std::fs::Permissions::from_mode(0o755)).ok();
+    rt.update(|s, _| s.open_delete_book("Home"));
+    frames(&mut rt, 2);
+    rt.click("books/delete/confirm");
+    settle(&mut rt);
+    for name in ["Abel", "Ben"] {
+        std::fs::set_permissions(book_path(&dir.0, name), std::fs::Permissions::from_mode(0o644)).ok();
+    }
+    assert_eq!(rt.state.book.as_deref(), Some("Nora"), "it reached the book that opens");
+    assert!(!rt.state.books_busy());
+}
+
+#[test]
+fn an_export_never_writes_another_book_under_the_first_ones_name() {
+    let (dir, mut rt) = family("flow-export", "Home");
+    rt.update(|s, tx| s.export_copy(tx));
+    frames(&mut rt, 2);
+    assert!(rt.file_dialog().is_some(), "the Save dialog is up");
+    // The window stays usable under the scripted chooser on a Mac: the user switches books.
+    rt.update(|s, _| s.switch_book("Nora"));
+    settle(&mut rt);
+    assert_eq!(rt.state.book.as_deref(), Some("Nora"));
+    let dest = dir.0.join("Home-copy.json");
+    rt.resolve_file_dialog(Some(dest.clone())).unwrap_or_else(|e| panic!("{e}"));
+    settle(&mut rt);
+    assert!(!dest.exists(), "Nora wasn't written out as Home");
+    assert!(matches!(&rt.state.books.exported, Some(Err(e)) if e.contains("no longer the open book")), "{:?}", rt.state.books.exported);
+    // From the book it's started in, it works.
+    rt.update(|s, tx| s.export_copy(tx));
+    frames(&mut rt, 2);
+    rt.resolve_file_dialog(Some(dest.clone())).unwrap_or_else(|e| panic!("{e}"));
+    settle(&mut rt);
+    assert_eq!(folder::read(&dest).ok().map(|d| d.accounts.len()), Some(1), "Nora's one account");
+}
+
+#[test]
+fn a_failed_save_stops_a_switch_and_the_edit_survives() {
+    let (dir, mut rt) = family("flow-stay", "Home");
+    let blocker = std::path::PathBuf::from(format!("{}.tmp", book_path(&dir.0, "Home").display()));
+    std::fs::create_dir(&blocker).unwrap_or_else(|e| panic!("{e}"));
+    rt.update(|s, _| {
+        s.edit(|d| d.settings.currency_symbol = "€".into());
+    });
+    rt.update(|s, _| s.switch_book("Nora"));
+    settle(&mut rt);
+    assert_eq!(rt.state.book.as_deref(), Some("Home"), "still in Home");
+    assert_eq!(rt.state.symbol(), "€", "with the edit");
+    assert!(rt.state.notice.as_deref().is_some_and(|n| n.starts_with("Couldn't save")), "{:?}", rt.state.notice);
+    // The cause fixed, switching again saves Home (without another edit) and opens Nora.
+    std::fs::remove_dir(&blocker).ok();
+    rt.update(|s, _| s.switch_book("Nora"));
+    settle(&mut rt);
+    assert_eq!(rt.state.book.as_deref(), Some("Nora"));
+    assert_eq!(saved(&dir.0, "Home").symbol(), "€");
+    assert!(rt.state.notice.is_none(), "{:?}", rt.state.notice);
+}
+
+#[test]
+fn quitting_right_after_a_switch_remembers_the_book_that_opened() {
+    let (dir, mut rt) = family("flow-quit", "Home");
+    rt.update(|s, _| {
+        s.edit(|d| d.settings.currency_symbol = "€".into());
+        s.switch_book("Nora");
+        // Quit in the same breath, before the store has answered.
+        s.flush();
+    });
+    assert_eq!(rt.state.book.as_deref(), Some("Nora"));
+    assert_eq!(saved(&dir.0, "Home").symbol(), "€");
+}

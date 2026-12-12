@@ -182,6 +182,14 @@ impl App {
         self.waker.clone()
     }
 
+    /// After a failed save the file is behind the app: marks the book unsaved again, so the
+    /// next hand-over retries (before switching books, say).
+    pub(crate) fn resave_after_failure(&mut self) {
+        if self.save_error.is_some() && self.book.is_some() {
+            self.dirty = true;
+        }
+    }
+
     /// Hands unsaved edits, with the open book's path, to the store.
     pub(crate) fn send_save(&mut self) {
         if !self.dirty {
@@ -225,6 +233,13 @@ impl App {
     pub fn flush(&mut self) {
         self.poll();
         if let Some(store) = &self.store {
+            store.flush(Duration::from_secs(5));
+        }
+        // A switch, rename or new book still under way has now finished: act on it, so the book
+        // remembered for next time is the one that is really open, and write anything that left.
+        if self.poll()
+            && let Some(store) = &self.store
+        {
             store.flush(Duration::from_secs(5));
         }
         if self.remember_view {

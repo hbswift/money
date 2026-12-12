@@ -39,6 +39,12 @@ fn free_names_count_up() {
     assert_eq!(free_name("Home", &taken(&["Home"])), "Home 2");
     assert_eq!(free_name("Home", &taken(&["home", "Home 2"])), "Home 3");
     assert_eq!(free_name("  ", &taken(&[])), "Book");
+    // A name already at the length limit still gets a number that fits (this used to search
+    // for ever: every candidate was too long).
+    let long = "x".repeat(MAX_NAME);
+    let next = free_name(&long, &taken(&[&long]));
+    assert_eq!(next, format!("{} 2", "x".repeat(MAX_NAME - 2)));
+    assert!(check_name(&next, &taken(&[&long]), None).is_ok());
 }
 
 #[test]

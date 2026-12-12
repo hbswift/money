@@ -186,3 +186,65 @@ fn trash_moves_the_file_and_export_writes_a_copy_outside_books() {
     assert!(matches!(replies.first(), Some(Reply::Exported { result: Err(_), .. })), "{replies:?}");
     assert!(!inside.exists(), "an export never becomes a book");
 }
+
+#[test]
+fn a_failed_save_keeps_the_app_in_its_book() {
+    let dir = TempDir::new("stay");
+    folder::create(&dir.0, "Home", &Data::new_file()).unwrap_or_else(|e| panic!("{e}"));
+    folder::create(&dir.0, "Nora", &Data::new_file()).unwrap_or_else(|e| panic!("{e}"));
+    let store = Store::with_timing(dir.0.clone(), trash_of(&dir.0), Duration::from_secs(60), Duration::from_secs(60));
+    // Home can't be saved: a folder sits where its temp file goes. Nora could be.
+    let home = book_path(&dir.0, "Home");
+    let blocker = PathBuf::from(format!("{}.tmp", home.display()));
+    std::fs::create_dir(&blocker).unwrap_or_else(|e| panic!("{e}"));
+    let mut edited = Data::new_file();
+    edited.settings.currency_symbol = "€".into();
+    store.save(home.clone(), edited.clone());
+    // Opening another book would drop the only copy of that edit: refused, with the reason.
+    let replies = ask(&store, Job::Open { name: "Nora".into() });
+    assert!(
+        matches!(replies.first(), Some(Reply::Opened { name, result: Err(e) }) if name == "Nora" && e.starts_with("Couldn't save") && e.contains("stayed")),
+        "{replies:?}"
+    );
+    let replies = ask(&store, Job::Create { name: "Theo".into(), data: Box::new(Data::new_file()) });
+    assert!(matches!(replies.first(), Some(Reply::Created { result: Err(_), .. })), "{replies:?}");
+    assert_eq!(books_in(&dir), ["Home", "Nora"], "nothing was created");
+    // Renaming and listing don't replace the open book, so they still work.
+    assert!(matches!(ask(&store, Job::List).first(), Some(Reply::Listed(_))));
+    // Once the save goes through, the switch does too.
+    std::fs::remove_dir(&blocker).ok();
+    store.save(home, edited.clone());
+    let replies = ask(&store, Job::Open { name: "Nora".into() });
+    assert!(matches!(replies.first(), Some(Reply::Opened { result: Ok(_), .. })), "{replies:?}");
+    assert_eq!(saved(&dir.0, "Home"), edited);
+    assert!(store.error().is_none());
+}
+
+#[test]
+fn a_file_put_under_a_renamed_books_old_name_is_its_own_book() {
+    let dir = TempDir::new("reuse");
+    let store = Store::with_timing(dir.0.clone(), trash_of(&dir.0), Duration::from_secs(60), Duration::from_secs(60));
+    let household = demo::data();
+    ask(&store, Job::Create { name: "Home".into(), data: Box::new(household.clone()) });
+    let replies = ask(&store, Job::Rename { from: "Home".into(), to: "Household".into() });
+    assert!(matches!(replies.first(), Some(Reply::Renamed { result: Ok(()), .. })), "{replies:?}");
+    // In Finder, another Home.json arrives; it is opened and edited.
+    folder::create(&dir.0, "Home", &Data::new_file()).unwrap_or_else(|e| panic!("{e}"));
+    let replies = ask(&store, Job::Open { name: "Home".into() });
+    assert!(matches!(replies.first(), Some(Reply::Opened { result: Ok(_), .. })), "{replies:?}");
+    let mut edited = Data::new_file();
+    edited.settings.currency_symbol = "kr".into();
+    store.save(book_path(&dir.0, "Home"), edited.clone());
+    assert!(store.flush(WAIT));
+    assert_eq!(saved(&dir.0, "Home"), edited, "the edit went to the book that was open");
+    assert_eq!(saved(&dir.0, "Household"), household, "the renamed book wasn't written over");
+
+    // The same for a book put back from the Trash: its saves aren't refused.
+    assert!(matches!(ask(&store, Job::Trash { name: "Home".into() }).first(), Some(Reply::Trashed { result: Ok(_), .. })));
+    folder::create(&dir.0, "Home", &Data::new_file()).unwrap_or_else(|e| panic!("{e}"));
+    ask(&store, Job::Open { name: "Home".into() });
+    store.save(book_path(&dir.0, "Home"), edited.clone());
+    assert!(store.flush(WAIT));
+    assert_eq!(saved(&dir.0, "Home"), edited);
+    assert!(store.error().is_none(), "{:?}", store.error());
+}
