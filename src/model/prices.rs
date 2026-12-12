@@ -190,6 +190,11 @@ pub struct Undo {
     /// The holdings and the day's snapshot as the refresh left them: undoing is only offered
     /// (and only done) while they are still exactly that, so it never wipes a later edit.
     pub after: (Vec<Holding>, Option<Snapshot>),
+    /// The snapshots of later days as the refresh found them. A balance recorded for a later
+    /// day since (the next morning, with the banner still up) starts from the refreshed
+    /// figures: undoing under it would leave that balance and put the holdings back, and
+    /// the next refresh would count the same gain twice.
+    pub later: Vec<Snapshot>,
 }
 
 /// A price service: who a refresh asks.
@@ -323,7 +328,7 @@ impl Data {
     /// Whether `undo` may still be used: the holdings and that day's snapshot are exactly what
     /// the refresh left.
     pub fn can_undo_prices(&self, undo: &Undo) -> bool {
-        self.holdings == undo.after.0 && self.snapshot_on(undo.date) == undo.after.1.as_ref()
+        self.holdings == undo.after.0 && self.snapshot_on(undo.date) == undo.after.1.as_ref() && self.snapshots.iter().filter(|s| s.date > undo.date).eq(undo.later.iter())
     }
 
     /// Applies fetched prices on `today` (see the module docs). `currency`: the book's
@@ -333,11 +338,12 @@ impl Data {
     pub fn apply_prices(&mut self, today: Date, answers: &[Answer], currency: &str) -> (Report, Undo) {
         let (report, mut undo) = self.reprice(today, answers, &currency.trim().to_uppercase());
         undo.after = (self.holdings.clone(), self.snapshot_on(today).cloned());
+        undo.later = self.snapshots.iter().filter(|s| s.date > today).cloned().collect();
         (report, undo)
     }
 
     fn reprice(&mut self, today: Date, answers: &[Answer], currency: &str) -> (Report, Undo) {
-        let undo = Undo { date: today, snapshot: self.snapshot_on(today).cloned(), holdings: self.holdings.clone(), after: (Vec::new(), None) };
+        let undo = Undo { date: today, snapshot: self.snapshot_on(today).cloned(), holdings: self.holdings.clone(), after: (Vec::new(), None), later: Vec::new() };
         // Holdings of archived accounts and of debts (an account changed into a loan keeps
         // them, hidden) aren't asked for, and aren't repriced by an answer that came for
         // another account's holding of the same thing.

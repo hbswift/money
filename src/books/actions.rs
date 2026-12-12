@@ -121,6 +121,20 @@ impl App {
         self.mark_clean();
     }
 
+    /// No book is on screen any more (the last one was deleted, or couldn't be opened):
+    /// nothing of its lock, its dialogs or its price refresh is left to act on.
+    pub fn leave_book(&mut self) {
+        self.books.security = None;
+        self.books.locking_now = None;
+        self.books.lock_refused = None;
+        self.books.password_form = None;
+        self.books.touch_id_offer = None;
+        self.stop_refresh();
+        self.prices = Default::default();
+        self.book = None;
+        self.data = Data::new_file();
+    }
+
     // ---- New book ----
 
     /// File › New Book…: the New book dialog, starting empty.

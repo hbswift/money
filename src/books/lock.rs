@@ -165,7 +165,7 @@ impl App {
 
     /// Asks the store to lock the open book; whether it was asked.
     fn lock_book(&mut self, keep_touch_id: bool) -> bool {
-        if self.books.security.is_none() || self.is_locked() || self.books_busy() {
+        if self.book.is_none() || self.books.security.is_none() || self.is_locked() || self.books_busy() {
             return false;
         }
         self.books.lock_refused = None;

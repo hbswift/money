@@ -83,3 +83,18 @@ fn every_scene_renders_in_both_themes() {
         }
     }
 }
+
+#[test]
+fn the_real_app_follows_the_calendar_from_poll() {
+    // Only the real app (`remember_view`) reads the clock; a scene or a test keeps its date.
+    let mut app = App::scene(crate::model::demo::data(), Route::Overview);
+    let opened = app.today;
+    assert_ne!(opened, Date::today(), "the demo's date is in the past");
+    assert!(!app.poll());
+    assert_eq!(app.today, opened);
+    app.remember_view = true;
+    assert!(app.poll(), "the date moved on");
+    assert_eq!(app.today, Date::today());
+    assert!(!app.poll());
+    app.remember_view = false;
+}

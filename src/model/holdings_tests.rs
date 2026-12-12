@@ -148,3 +148,28 @@ fn a_comma_is_a_thousands_separator_or_nothing() {
     }
     assert_eq!(q("0.05").map(Quantity::plain).as_deref(), Ok("0.05"));
 }
+
+#[test]
+fn a_leading_zero_is_never_a_thousands_group() {
+    let say = "Use a point for decimals, like 0.05. Commas only separate thousands (1,250).";
+    for wrong in ["0,005", "0,125", "0,250,000", "00,500"] {
+        assert_eq!(Quantity::parse(wrong), Err(say.to_owned()), "{wrong}");
+    }
+    assert_eq!(Quantity::parse("0.005").map(Quantity::plain).as_deref(), Ok("0.005"));
+    assert_eq!(Quantity::parse("1,005").map(Quantity::plain).as_deref(), Ok("1005"));
+}
+
+#[test]
+fn a_small_holdings_price_is_the_one_fetched_not_its_rounded_value_divided_back() {
+    use crate::model::prices::Quote;
+    let (mut d, a) = fixture();
+    let id = d.add_holding(a, input("BTC-USD", "0.0001", 0));
+    let h = d.holdings.iter_mut().find(|h| h.id == id).unwrap_or_else(|| panic!("the holding"));
+    // Priced at 47,426: worth 4.74 to the cent.
+    h.quote = Some(Quote { price: 47_426.0, currency: "USD".into(), at: 0 });
+    h.value = cents(474);
+    assert_eq!(h.price(), Some(47_426.0), "not 47,400");
+    // A value typed since is no longer the quote's: the price is worked out from it.
+    h.value = cents(500);
+    assert_eq!(h.price().map(f64::round), Some(50_000.0));
+}

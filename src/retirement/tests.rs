@@ -332,3 +332,21 @@ fn someone_past_their_retirement_age_retires_now_and_nothing_says_later() {
     frames(&mut rt, 2);
     assert_eq!(name_of(&rt, "retirement/verdict"), "Yes: retiring at 65 works");
 }
+
+#[test]
+fn removing_the_partner_takes_their_income_lines_with_them() {
+    use crate::model::retire::Income;
+    let mut data = demo_more::retiring();
+    let like = data.retire.people[0].clone();
+    data.retire.people.push(like);
+    let id = data.new_id();
+    data.retire.incomes.push(Income { id, name: "Their pension".into(), monthly: Money::from_cents(200_000), person: 1, from_age: 65, to_age: None, taxed: false });
+    let mine = data.retire.incomes.iter().filter(|i| i.person == 0).count();
+    let mut rt = tall(data);
+    rt.click("retirement/remove-partner");
+    frames(&mut rt, 2);
+    let r = &rt.state.data.retire;
+    assert_eq!(r.people.len(), 1);
+    assert!(r.incomes.iter().all(|i| i.person == 0), "a pension of theirs isn't read at your age: {:?}", r.incomes);
+    assert_eq!(r.incomes.len(), mine, "your own lines stay");
+}

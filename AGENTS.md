@@ -787,7 +787,8 @@ are carried forward and labelled so rather than shown as a $0.00 change. Snapsho
 "Recorded by" column (Typed / Price refresh / Typed, then prices refreshed). A banner says
 what happened (how many prices, when they were quoted, what wasn't priced and why: not found,
 no answer, refused for now, unreadable) with Undo, offered whenever something was repriced
-and only while the holdings and that day's snapshot are still exactly what the refresh left;
+and only while the holdings and that day's snapshot are still exactly what the refresh left
+and nothing has been recorded for a later day since;
 a refresh that priced nothing makes no snapshot, and neither does one that moved no recorded
 balance (it repriced only accounts with no balance yet: the banner says so), unless the day
 already has one. The button rests for a minute. The default comparison is still the snapshot before.
@@ -928,7 +929,7 @@ purpose):
   tick-list's total (`Data::retirement_counted`). One person already past the age typed
   retires now: the card says "retiring now (at 70)", that the age typed has passed, and
   counts any later age from now (the view's wording; the engine and the couple's lines are
-  unchanged).
+  unchanged). Removing the partner removes their income lines too.
 - Pay: a fixed line is an amount per payday (as a payslip prints it), times the paydays in a
   year; a percentage is of gross pay for before-tax and after-tax lines and of taxable pay
   (gross less before-tax lines) for taxes; rounding is to the cent, half away from zero. The
@@ -983,7 +984,10 @@ purpose):
   typed it is worth nothing until one is. Shares are fixed-point with eight decimals
   (`Quantity`, saved as a string; at most ten billion can be typed, and a larger number in
   a file is an error, never a wrapped value; a comma is only a thousands separator in its
-  place, so `0,05` is refused with "use a point for decimals", not read as 5). There is no per-holding "since" column: holdings aren't in
+  place, so `0,05` and `0,005` are refused with "use a point for decimals", not read as 5;
+  a first group starting with 0 is never grouping, for amounts too). The Price column shows
+  the fetched price while the value is still what it gave (a small holding's cent-rounded
+  value divided back would misstate it). There is no per-holding "since" column: holdings aren't in
   snapshots (TODO.md's design; the mockup drew one). Holdings in an account with no balance
   recorded yet say that, rather than "more than the balance of $0.00". Removing a holding asks first. Deleting
   an account that has no history deletes its holdings; archiving keeps them.
@@ -995,7 +999,8 @@ purpose):
   When the set time runs out the Touch ID item stays (a fingerprint opens the book); "Lock
   now" removes it too. A password change that fails (a wrong current password, a file that
   can't be rewritten) leaves the unlock window and Touch ID as they were. Deleting a book
-  forgets its Keychain items, locked or not. Whether Touch ID was offered for a book is remembered in this Mac's
+  forgets its Keychain items, locked or not; when the last book goes, nothing of its lock is
+  left on the first-launch screen (`App::leave_book`). Whether Touch ID was offered for a book is remembered in this Mac's
   preferences by the book's salt.
 - Places: groups come in the order each place first appears among the accounts (the order
   accounts were added), not by size, so the table, Update balances and Projections agree and

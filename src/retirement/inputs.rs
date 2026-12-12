@@ -225,7 +225,12 @@ pub fn card(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
             .child(pair(typed(s, k, Input::Age(1), ("Partner's age", "40"), (None, None)), typed(s, k, Input::RetireAge(1), ("Retires at", "60"), (None, None))))
             .child(row().child(
                 buttons::section_action("Remove partner")
-                    .on_press(|s: &mut App, _: &mut Tx| s.set_retirement(|r| r.people.truncate(1)))
+                    .on_press(|s: &mut App, _: &mut Tx| s.set_retirement(|r| {
+                        r.people.truncate(1);
+                        // Their income lines go with them: left behind, a pension "from 65"
+                        // would be read at the remaining person's age.
+                        r.incomes.retain(|i| i.person == 0);
+                    }))
                     .build(k)
                     .key("retirement/remove-partner"),
             ));

@@ -2,7 +2,6 @@
 
 use super::Busy;
 use crate::app::{App, Route};
-use crate::model::Data;
 use crate::model::book::free_name;
 use crate::store::{Job, Reply};
 
@@ -59,8 +58,7 @@ impl App {
                         // A locked book that turned out damaged was set aside: leave it.
                         if self.books.locked.as_ref().is_some_and(|l| l.name == name) {
                             self.books.locked = None;
-                            self.book = None;
-                            self.data = Data::new_file();
+                            self.leave_book();
                         }
                         if self.book.is_none() {
                             // Opening the next book after a delete failed: try the one after, and
@@ -138,8 +136,7 @@ impl App {
                             // chooser still waiting to export it has nothing to export.
                             self.mark_clean();
                             self.books.epoch += 1;
-                            self.book = None;
-                            self.data = Data::new_file();
+                            self.leave_book();
                             self.open_next(&name);
                         }
                     }
@@ -168,8 +165,7 @@ impl App {
                 self.send(Job::Open { name: next.clone() }, Busy::Opening(next));
             }
             None => {
-                self.book = None;
-                self.data = Data::new_file();
+                self.leave_book();
                 self.books.first = Default::default();
                 self.route = Route::Overview;
             }

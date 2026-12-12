@@ -316,3 +316,25 @@ fn prices_are_applied_in_the_currency_given_and_never_without_one() {
     assert!(report.priced.is_empty() && report.other_currency.is_empty() && !report.snapshot);
     assert!(b.d == before);
 }
+
+#[test]
+fn undo_goes_once_a_later_day_has_been_recorded() {
+    // Refreshed on Friday, the banner left up overnight; on Saturday balances are updated
+    // (the brokerage left at its refreshed figure). Undoing Friday's refresh now would put
+    // the holdings back under Saturday's balance, and the next refresh would add the same
+    // gain again.
+    let friday = demo::today();
+    let answers = [(ticker("VTI"), quote(300.0, "USD"))];
+    let mut b = book();
+    let (_, undo) = b.d.apply_prices(friday, &answers, "USD");
+    assert!(b.d.can_undo_prices(&undo));
+    let refreshed = b.d.snapshot_on(friday).and_then(|s| s.balance(b.brokerage)).unwrap_or_default();
+    b.d.record_balance(friday.add_days(1), b.checking, usd(123_400));
+    assert!(!b.d.can_undo_prices(&undo), "a later day starts from the refreshed figures");
+    let kept = b.d.clone();
+    b.d.undo_prices(undo);
+    assert!(b.d == kept, "nothing was touched");
+    // So a refresh at the same prices changes nothing: the gain is counted once.
+    b.d.apply_prices(friday.add_days(1), &answers, "USD");
+    assert_eq!(b.d.snapshot_on(friday.add_days(1)).and_then(|s| s.balance(b.brokerage)), Some(refreshed));
+}

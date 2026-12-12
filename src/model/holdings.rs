@@ -267,7 +267,18 @@ impl Holding {
     /// The price one share (coin, troy ounce) works out to from the value, when there is a
     /// quantity and a value.
     pub fn price(&self) -> Option<f64> {
-        (!self.quantity.is_zero() && !self.value.is_zero()).then(|| self.value.to_units_f64() / self.priced_quantity())
+        if self.quantity.is_zero() || self.value.is_zero() {
+            return None;
+        }
+        // The fetched price itself, while the value is still what it gave: a small holding's
+        // value is rounded to the cent, and dividing that back misstates the price
+        // (0.0001 of a coin at 47,426 is 4.74, which would read as 47,400).
+        if let Some(q) = &self.quote
+            && Money::from_units_f64(self.priced_quantity() * q.price) == self.value
+        {
+            return Some(q.price);
+        }
+        Some(self.value.to_units_f64() / self.priced_quantity())
     }
 
     /// How much is held, for reading: `62`, `0.05`, `5 oz t`, `250 g`.

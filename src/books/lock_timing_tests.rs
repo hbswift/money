@@ -151,3 +151,32 @@ fn a_timed_lock_that_is_refused_again_doesnt_close_the_switcher() {
     rt.update(|s, _| s.lock_now());
     assert!(!rt.state.books.switcher_open);
 }
+
+#[test]
+fn deleting_the_last_book_leaves_no_lock_to_ask_for() {
+    let vault = Vault::scripted(false);
+    let dir = with_private(&vault);
+    let t0 = vault.now();
+    let mut rt = launch(&dir, Some("Private"), &vault);
+    assert!(rt.state.books.security.is_some(), "Private is open, inside its window");
+    for name in ["Home", "Private"] {
+        rt.update(move |s, _| {
+            s.open_delete_book(name);
+            s.confirm_delete_book();
+        });
+        settle(&mut rt);
+    }
+    assert_eq!(rt.state.book, None, "the first-launch screen");
+    assert!(rt.state.books.security.is_none(), "nothing of the deleted book's lock is left");
+    // Its time comes: there is no book to lock, so nothing is asked of the store.
+    vault.set_now(t0 + 13 * HOUR);
+    rt.update(|s, _| s.notice = None);
+    for _ in 0..5 {
+        rt.frame(0.0);
+        settle(&mut rt);
+    }
+    assert!(!rt.state.lock_if_time_is_up());
+    assert_eq!(rt.state.notice, None, "{:?}", rt.state.notice);
+    assert!(rt.state.books.unopenable.is_empty(), "{:?}", rt.state.books.unopenable);
+    assert!(!rt.state.books_busy());
+}
