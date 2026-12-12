@@ -142,7 +142,8 @@ fn chart(s: &App, k: &Kit, from: Option<crate::model::SnapshotId>, to: crate::mo
         let liabilities = free(5, Some(assets));
         p = p
             .line("Assets", history.iter().map(|h| h.totals.assets).collect(), series_color(k, assets))
-            .line("Liabilities", history.iter().map(|h| h.totals.liabilities).collect(), series_color(k, liabilities));
+            .line("Liabilities", history.iter().map(|h| h.totals.liabilities).collect(), series_color(k, liabilities))
+            .owed();
     }
     p.end_dot()
         .marks(marks)

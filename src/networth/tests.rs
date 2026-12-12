@@ -330,3 +330,17 @@ fn overviews_all_accounts_link_opens_the_accounts_whichever_tab_was_left() {
     frames(&mut rt, 2);
     assert!(rt.state.route == Route::Expenses && !rt.state.expenses.grid_tab);
 }
+
+#[test]
+fn a_debt_in_credit_reads_as_a_credit_under_the_pointer_on_its_chart() {
+    let d = crate::model::demo_more::overpaid();
+    let card = d.accounts.iter().find(|a| a.name == "Visa Signature").map(|a| a.id).unwrap_or_else(|| panic!("the card"));
+    let mut app = App::scene(d, Route::NetWorth);
+    app.networth.account = Some(card);
+    let mut rt = runtime(app);
+    rt.frame(0.0);
+    frames(&mut rt, 2);
+    let tree = rt.accessibility_json().to_string();
+    assert!(tree.contains("Visa Signature $120 credit"), "the latest point's words");
+    assert!(!tree.contains("Visa Signature \u{2212}$120") && !tree.contains("Visa Signature −$120"));
+}

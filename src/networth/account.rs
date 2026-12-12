@@ -159,10 +159,15 @@ fn chart(s: &App, k: &Kit, a: &Account, history: &[(crate::model::Date, Money)],
     }
     let labels: Vec<String> = history.iter().map(|(d, _)| d.month_year()).collect();
     let shown: Vec<(usize, String)> = every_nth(n, if narrow { 2 } else { 4 }).map(|i| (i, labels[i].clone())).collect();
-    let plot = Plot::new("networth/account/chart", s.symbol())
+    let mut plot = Plot::new("networth/account/chart", s.symbol())
         .label(format!("{} over time", a.name))
         .labels(labels)
-        .line(a.name.clone(), history.iter().map(|(_, m)| *m).collect(), book_ink(k, s.book_color()))
+        .line(a.name.clone(), history.iter().map(|(_, m)| *m).collect(), book_ink(k, s.book_color()));
+    if a.is_liability() {
+        // A debt in credit reads "$120 credit" under the pointer, as its headline does.
+        plot = plot.owed();
+    }
+    let plot = plot
         .end_dot()
         .x_labels(shown)
         .height(118.0)

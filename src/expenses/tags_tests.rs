@@ -458,3 +458,45 @@ fn a_paste_with_one_tag_too_long_keeps_only_what_isnt_a_chip_yet() {
     t.changed(&d);
     assert_eq!((t.chips.as_slice(), t.typed()), (&["short".to_owned()][..], "fuel"));
 }
+
+#[test]
+fn a_row_is_taken_by_a_press_that_lasts_longer_than_a_frame() {
+    // A real click: the button goes down, frames pass, it comes up. (`rt.click` does both at
+    // once, and so can't tell whether the press itself shut the list under the pointer.)
+    let mut rt = tagging();
+    type_text(&mut rt, "re");
+    for key in ["expenses/bill/tag-option-kitchen remodel", "expenses/bill/tag-create"] {
+        if key.ends_with("create") {
+            type_text(&mut rt, "brand new");
+        }
+        frames(&mut rt, 3);
+        let (x, y) = rt.find(key).unwrap_or_else(|| panic!("{key} is on screen"));
+        rt.pointer_move(x + 20.0, y + 10.0);
+        rt.pointer_down(x + 20.0, y + 10.0);
+        frames(&mut rt, 6);
+        rt.pointer_up(x + 20.0, y + 10.0);
+        frames(&mut rt, 3);
+    }
+    assert_eq!(chips(&rt), ["kitchen remodel", "brand new"]);
+    assert_eq!(focused_key(&rt).as_deref(), Some("input"), "the field keeps the focus for the next tag");
+}
+
+#[test]
+fn mending_a_tag_too_long_where_it_is_doesnt_move_the_caret() {
+    use super::tag_input::TagsDraft;
+    let d = demo::data();
+    let long = "x".repeat(42);
+    let mut t = TagsDraft { typing: crate::ui::TextDraft::new(&format!("food, {long}, rent")), ..TagsDraft::default() };
+    t.changed(&d);
+    assert_eq!((t.chips.as_slice(), t.typed()), (&["food".to_owned()][..], format!("{long}, rent").as_str()));
+    // One x deleted from the long tag, the caret just after it: still too long, and the
+    // text is left as it is under the caret (replacing it would send the caret to the end,
+    // and the next Backspace into "rent").
+    let mended = format!("{}, rent", "x".repeat(41));
+    let mut edit = rune::TextEdit::new(&mended);
+    edit.set_caret(41);
+    t.typing.edit = edit;
+    t.changed(&d);
+    assert_eq!(t.typed(), mended);
+    assert_eq!((t.typing.edit.anchor, t.typing.edit.focus), (41, 41), "the caret stays where the mending is");
+}

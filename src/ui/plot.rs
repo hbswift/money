@@ -36,6 +36,19 @@ struct Line {
     name: String,
     values: Vec<Money>,
     color: Color,
+    /// The values are amounts owed: one below zero is read out as a credit, not a minus.
+    owed: bool,
+}
+
+impl Line {
+    /// The value at point `i` in words, for the readout and for assistive technology.
+    fn words(&self, i: usize, symbol: &str) -> String {
+        match self.values.get(i) {
+            None => "–".to_owned(),
+            Some(v) if self.owed && v.is_negative() => format!("{} credit", v.abs().format_compact(symbol)),
+            Some(v) => v.format_compact(symbol),
+        }
+    }
 }
 
 pub struct Plot {
@@ -88,7 +101,16 @@ impl Plot {
     }
 
     pub fn line(mut self, name: impl Into<String>, values: Vec<Money>, color: Color) -> Self {
-        self.lines.push(Line { name: name.into(), values, color });
+        self.lines.push(Line { name: name.into(), values, color, owed: false });
+        self
+    }
+
+    /// The line just added is of amounts owed (a debt's balance, the liabilities' total): a
+    /// value below zero reads `$120 credit` in the readout, as it does on the rest of the page.
+    pub fn owed(mut self) -> Self {
+        if let Some(l) = self.lines.last_mut() {
+            l.owed = true;
+        }
         self
     }
 
@@ -318,7 +340,7 @@ impl Plot {
             r = r.child(text(l.clone()).font(k.ty.small).color(k.c.text_muted).single_line());
         }
         for l in &self.lines {
-            let v = l.values.get(i).map_or("–".to_owned(), |v| v.format_compact(&self.symbol));
+            let v = l.words(i, &self.symbol);
             r = r.child(
                 row()
                     .gap(5.0)
@@ -336,7 +358,7 @@ impl Plot {
         let values: Vec<String> = self
             .lines
             .iter()
-            .map(|l| format!("{} {}", l.name, l.values.get(i).map_or("–".to_owned(), |v| v.format_compact(&self.symbol))))
+            .map(|l| format!("{} {}", l.name, l.words(i, &self.symbol)))
             .collect();
         format!("{head}: {}", values.join(", "))
     }

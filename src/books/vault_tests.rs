@@ -177,3 +177,22 @@ fn a_keychain_that_wont_delete_says_so_and_an_unknown_mac_deletes_nothing() {
     assert!(v.recall(&e).is_some());
     assert!(v.log().has("deleting the Touch ID item"));
 }
+
+#[test]
+fn a_window_that_ran_out_and_couldnt_be_deleted_isnt_brought_back_by_a_longer_setting() {
+    let v = Vault::scripted(false);
+    let (lock, e) = book("pw");
+    v.remember(&lock); // twelve hours
+    // Two hours on, the time is shortened to one hour: the window has run out. The Keychain
+    // won't delete its item.
+    v.set_now(T0 + 2 * HOUR);
+    v.set_policy(LockAfter::Hour1);
+    v.refuse_deletes();
+    assert!(v.recall(&e).is_none());
+    // Twelve hours again: the item is still there and would be within its window, but the
+    // book was locked, and locked stays locked until it is unlocked properly.
+    v.set_policy(LockAfter::Hours12);
+    assert!(v.recall(&e).is_none());
+    v.remember(&lock);
+    assert!(v.recall(&e).is_some());
+}

@@ -327,9 +327,16 @@ Met after the first run on a Mac (appearance, text size, the log, chips, the imp
   only when `done`, and keep the knob's place in a draft meanwhile.
 - **A list hung under a field inside a dialog** (the tag matches): build it with
   `rune_kit::popover::raised` and `popover::anchored(k, surface, anchor_key, placement,
-  gap)` and push it to the layer *after* the dialog. It is clickable there and the field
-  keeps its focus if the row's handler calls `tx.focus(..)`; it is outside the dialog's
+  gap)` and push it to the layer *after* the dialog. **Give the list
+  `.preserve_focus_on_press(true)`** when it shows only while the field has the focus: a
+  press anywhere else takes the focus at button-down, the list is gone a frame later, and
+  the click (button-up) lands on nothing. `rt.click` presses and releases in one frame and
+  can't show this: test with `rt.pointer_down`, some frames, `rt.pointer_up` at
+  `rt.find(key)`. It is outside the dialog's
   accessibility subtree, so say what it offers in a `role("status")` line inside the dialog.
+- **A field that appears in a modal already open** (the import preview's password, once the
+  file has been read) doesn't get the focus `.autofocus()` gives at opening: set
+  `edit.focused = true` on its `TextEdit` when the state that brings it is set.
 - **Keys a focused text field would eat** (Tab, a comma, the arrows, Backspace, Escape) are
   taken in `on_key_preview` on the field's wrapper; return true only when used, so Escape
   still reaches the dialog when there is nothing of the field's to close.
@@ -801,7 +808,8 @@ a late event can't panic.
   .on_hover(..).build(k)`, with `.end_labels()` (each line named at its end with its compact
   figure, nudged apart: Projections), `.band(a, b)` (the spread between two lines shaded),
   `.end_dot()`, `.marks([i, j])` (rings on two points and the stretch between them shaded: the
-  snapshots Net worth compares), `.height(..)`, `.include_zero()`. Each point is a hover band and
+  snapshots Net worth compares), `.height(..)`, `.include_zero()`, `.owed()` after a line of
+  amounts owed (a value below zero reads `$120 credit` under the pointer, not a minus). Each point is a hover band and
   a list item named with its values. `plot::every_nth(n, max)` picks x labels.
 - **`ui::month_bars::MonthBars`**: twelve months of stacked bars (utilities under everything
   else) with last year's month as a tick; `legend_item(k, color, words, tick)` for its legend.

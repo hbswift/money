@@ -419,7 +419,9 @@ impl Vault {
         let now = self.now();
         if now >= item.at + window || now < item.at {
             self.log.line("keychain", "the unlock window has run out: the book asks again");
-            self.delete(WINDOW, &id).ok();
+            // Through `forget_window`: an item the Keychain keeps is marked as not to be
+            // used, or a longer time-to-lock set afterwards would bring it back.
+            self.forget_window(&id).ok();
             return None;
         }
         let lock = Self::lock_of(&item, e)?;

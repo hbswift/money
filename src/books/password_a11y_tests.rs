@@ -97,3 +97,21 @@ fn a_password_can_be_set_through_accessibility_typed_or_pasted() {
     frames(&mut rt, 3);
     assert_eq!(typed(&rt), "pasted secret");
 }
+
+#[test]
+fn the_files_password_takes_the_focus_when_it_appears_in_a_preview_already_open() {
+    // A file that takes a moment to read: the preview is up, saying so, before its password
+    // field exists. When the field comes, it has the focus: the password can be typed at once.
+    let mut app = App::scene(demo::data(), Route::Overview);
+    app.books.import = Some(crate::books::ImportBook::new("/tmp/Parents.json".into(), "Parents".into()));
+    let mut rt = runtime(app);
+    rt.frame(0.0);
+    frames(&mut rt, 3);
+    rt.update(|s, _| {
+        s.import_inspected("/tmp/Parents.json".into(), Err(crate::books::folder::ReadError::Locked { color: BookColor::Teal, icon: BookIcon::Book, wrong: false }));
+    });
+    frames(&mut rt, 3);
+    type_text(&mut rt, "hunter2");
+    assert_eq!(rt.state.books.import.as_ref().map(|f| f.file_password.text().to_owned()).as_deref(), Some("hunter2"));
+    assert_eq!(focused(&rt).role(), Role::PasswordInput);
+}

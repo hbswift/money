@@ -139,8 +139,12 @@ impl TagsDraft {
                 // Too long to be a tag: it stays in the field, with why, for the person to
                 // mend, and so does what follows it. What came before is chips now and
                 // leaves the text, or a chip taken away later would come back from it.
+                // (Only when something did leave: replacing the text puts the caret at its
+                // end, which mustn't happen under someone mending the tag where it is.)
                 let left = format!("{},{rest}", parts[i..].join(","));
-                self.set_text(left.trim_start());
+                if left.trim_start() != text {
+                    self.set_text(left.trim_start());
+                }
                 return;
             }
         }
@@ -328,6 +332,9 @@ fn list(s: &App, k: &Kit, search: &TagSearch, chosen: usize) -> El {
             .child(chip(k, new));
         rows.push(line(search.matches.len(), "expenses/bill/tag-create".to_owned(), format!("Create \u{201c}{new}\u{201d}"), lead, None));
     }
-    let surface = popover::raised(k, col().key("expenses/bill/tag-list").w(300.0).padding(4.0).gap(1.0).role("listbox").label("Tags").children(rows), k.radius.md);
+    // A press in the list must not take the focus from the field: the list shows only while
+    // the field has it, so it would be gone before the button came up, and the click with it.
+    let rows = col().key("expenses/bill/tag-list").w(300.0).padding(4.0).gap(1.0).role("listbox").label("Tags").preserve_focus_on_press(true).children(rows);
+    let surface = popover::raised(k, rows, k.radius.md);
     popover::anchored(k, surface, BOX, Placement::BottomStart, 4.0)
 }

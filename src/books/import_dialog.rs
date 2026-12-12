@@ -95,6 +95,11 @@ impl App {
         if let Err(ReadError::Locked { wrong: true, .. }) = &result {
             f.file_password.error = Some("That isn't this file's password.".into());
         }
+        // The password is asked for: its field has the focus, though the preview was already
+        // up (saying the file was being read) when the field came into it.
+        if matches!(&result, Err(ReadError::Locked { .. })) {
+            f.file_password.edit.focused = true;
+        }
         // Only a password that opened an encrypted file goes on to the import: a file that
         // turned out readable has none, whatever was typed for it.
         if !matches!(&result, Ok(p) if p.encrypted) {

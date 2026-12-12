@@ -26,7 +26,8 @@ pub struct Refusal {
 
 impl std::fmt::Display for Refusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{} (LocalAuthentication error {})", self.message, self.code)
+        // 0 is Money's own (the sheet timed out, the app is quitting): no code of the system's.
+        if self.code == 0 { f.write_str(&self.message) } else { write!(f, "{} (LocalAuthentication error {})", self.message, self.code) }
     }
 }
 
