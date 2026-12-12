@@ -270,8 +270,10 @@ src/menu.rs            menu bar items + shortcuts from one COMMANDS table       
 src/view_prefs.rs      window/screen/sidebar/book/projection choices kept between launches
 src/store.rs           data folder; the one background thread: saves + every book job (shared)
 src/store_secure.rs    that thread's part for encrypted books: open, write, set a password
+src/store_jobs.rs      that thread's book jobs: what each `Job` does and answers
 src/books/             books: one file each in <data folder>/Books
-  folder.rs            list/read/parse/create/rename/import/export, corrupt-file rule (sync)
+  folder.rs            list/read/parse/create/rename/export, corrupt-file rule (sync)
+  import.rs            reading a file offered for import, copying it in (re-exported by folder)
   migrate.rs           money.json → Books/Home.json, and startup (which book opens)
   trash.rs             moving a deleted book to the Trash (macOS, freedesktop, test folder)
   ENCRYPTION.md        how a book with a password is encrypted, and what is kept in the Keychain
@@ -279,7 +281,8 @@ src/books/             books: one file each in <data folder>/Books
   vault.rs             Keys (this session's), Vault (the Keychain: unlock window, Touch ID),
                        LockAfter (this Mac's time-to-lock), Presence (a fingerprint), Security
   lock.rs              the lock screen, set/change/remove password, the Touch ID offer, Lock now
-  actions.rs           App methods: switch, new, import, rename, delete, export; store replies
+  actions.rs           App methods: switch, new, import, rename, delete, export
+  replies.rs           `App::handle_reply`: what happens when the store answers
   switcher.rs          the switcher (sidebar / toolbar) and its menu
   new_book.rs, manage.rs, forms.rs   New book, Rename, Delete dialogs and their drafts
   first_launch.rs, note.rs           first launch; the one-time note after migrating
@@ -388,7 +391,7 @@ app.open_delete_book(name)  app.export_copy(tx)  app.refresh_books()
 - **Book operations go to the same thread, in order** (`store::Job`: List, Open, Create,
   Inspect, Import, Rename, Trash, Export). A pending save is always written before a job runs,
   so "save Home, then open Nora" can't happen the other way round. `poll` takes the
-  `store::Reply`s and `App::handle_reply` (`books/actions.rs`) acts on them. While a job that
+  `store::Reply`s and `App::handle_reply` (`books/replies.rs`) acts on them. While a job that
   changes the open book is under way (`books.busy`), its dialog stays open with its button off
   and menu commands wait, so nothing can be typed into a book being renamed or deleted. A save
   sent for a book renamed meanwhile follows it to its new name; one for a book in the Trash is
