@@ -32,7 +32,7 @@ use serde::{Deserialize, Serialize};
 // The model's API for every screen; some items await the screens that use them.
 #[allow(unused_imports)]
 pub use accounts::{Account, AccountCategory, AccountKind, Balance, Snapshot, Totals};
-pub use book::{BookColor, BookSummary};
+pub use book::{BookColor, BookIcon, BookSummary};
 #[allow(unused_imports)]
 pub use date::{Date, month_short};
 pub use expenses::{Bill, ExpenseCategory};
@@ -87,6 +87,10 @@ pub struct Settings {
     /// without it (or with a colour a later version added) is blue.
     #[serde(deserialize_with = "book::lenient_color")]
     pub color: BookColor,
+    /// The book's icon: what its tile shows. A file without it (or with an icon a later
+    /// version added) has the book.
+    #[serde(deserialize_with = "book::lenient_icon")]
+    pub icon: BookIcon,
     /// The book's currency as a code (`USD`), one of `model::currency`'s list: what fetched
     /// prices are compared with, and what says whether two books can be added up. A new book
     /// stores `USD` ([`Data::new_file`]). Empty in a file that doesn't say: it still loads, and
@@ -106,7 +110,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Settings {
-        Settings { currency_symbol: "$".into(), color: BookColor::default(), currency_code: String::new(), price_consent: false, price_services: Vec::new() }
+        Settings { currency_symbol: "$".into(), color: BookColor::default(), icon: BookIcon::default(), currency_code: String::new(), price_consent: false, price_services: Vec::new() }
     }
 }
 
