@@ -108,12 +108,13 @@ impl Keys {
         self.state().open.as_deref().is_some_and(|open| open != path)
     }
 
-    /// Drops the keys whose time is up at `now` under `policy`: those books ask again, and
-    /// are listed as locked. Never the key of the book on screen: the app locks that one
-    /// itself (after saving it), so a save for it always finds its key.
-    pub fn expire(&self, now: u64, policy: LockAfter) {
+    /// Drops the keys whose time is up at `now` under `policy` and returns them: those books
+    /// ask again, and are listed as locked. Never the key of the book on screen: the app
+    /// locks that one itself (after saving it), so a save for it always finds its key.
+    pub fn expire(&self, now: u64, policy: LockAfter) -> Vec<Lock> {
         let mut s = self.state();
         let open = s.open.clone();
-        s.held.retain(|path, h| Some(path) == open.as_ref() || locks_at(h.at, h.window, policy).is_none_or(|t| now < t));
+        let up: Vec<PathBuf> = s.held.iter().filter(|(path, h)| Some(*path) != open.as_ref() && locks_at(h.at, h.window, policy).is_some_and(|t| now >= t)).map(|(path, _)| path.clone()).collect();
+        up.iter().filter_map(|path| s.held.remove(path)).map(|h| h.lock).collect()
     }
 }

@@ -21,13 +21,8 @@ impl App {
                 }
                 self.show_locked(name, color, touch_id);
             }
-            Reply::LockRefused { why, writes, .. } => {
-                // The book stays open, with why. The timer waits for another save.
-                self.books.busy = None;
-                self.books.locking_now = None;
-                self.books.lock_refused = Some(writes);
-                self.notice = Some(why);
-            }
+            // The book stays open, with why.
+            Reply::LockRefused { why, writes, .. } => self.lock_was_refused(why, writes),
             Reply::WrongPassword { name } => {
                 self.books.busy = None;
                 if let Some(l) = self.books.locked.as_mut().filter(|l| l.name == name) {

@@ -22,6 +22,9 @@ use crate::store::Job;
 use crate::ui::book::book_tile;
 use crate::ui::{ConfirmDialog, FormDialog, PasswordDraft, PasswordInput, Screen, TopBar, icons, username};
 
+/// How long after the store refused to lock a book the timer asks again, in seconds.
+pub const LOCK_RETRY: u64 = 60;
+
 /// What every place that sets or asks for a password says.
 pub const NO_RECOVERY: &str = "A forgotten password cannot be recovered: there is no reset, and nobody can open the book without it.";
 
@@ -177,13 +180,40 @@ impl App {
             return false;
         }
         // The store refused (the book's changes couldn't be saved, or its file is away): it
-        // isn't asked again every frame, only once something more has been written.
-        if let (Some(at_writes), Some(store)) = (self.books.lock_refused, &self.store)
+        // isn't asked again every frame, only once something more has been written, or a
+        // minute on (the save that put a moved-away file back wakes nothing).
+        if let (Some((at_writes, retry_at)), Some(store)) = (self.books.lock_refused, &self.store)
             && store.writes() == at_writes
+            && self.vault_now() < retry_at
         {
             return false;
         }
         self.lock_book(true)
+    }
+
+    /// The store refused to lock the open book: it stays open with `why`, and the timer
+    /// asks again a minute on (waking the window for it) or once a save has been written.
+    pub fn lock_was_refused(&mut self, why: String, writes: u64) {
+        self.books.busy = None;
+        self.books.locking_now = None;
+        self.books.lock_refused = Some((writes, self.vault_now() + LOCK_RETRY));
+        self.notice = Some(why);
+        self.wake_in(LOCK_RETRY + 1);
+    }
+
+    /// Wakes the window in `secs` seconds. Only the real app has a clock running.
+    fn wake_in(&self, secs: u64) {
+        if !self.remember_view {
+            return;
+        }
+        let Some(waker) = self.waker() else { return };
+        std::thread::Builder::new()
+            .name("money-lock-timer".into())
+            .spawn(move || {
+                std::thread::sleep(std::time::Duration::from_secs(secs));
+                waker();
+            })
+            .ok();
     }
 
     /// Wakes the window when the open book's time is up, so it locks without waiting for a
@@ -196,15 +226,7 @@ impl App {
             return;
         }
         let Some(at) = at else { return };
-        let Some(waker) = self.waker() else { return };
-        let wait = at.saturating_sub(self.vault_now()) + 1;
-        std::thread::Builder::new()
-            .name("money-lock-timer".into())
-            .spawn(move || {
-                std::thread::sleep(std::time::Duration::from_secs(wait));
-                waker();
-            })
-            .ok();
+        self.wake_in(at.saturating_sub(self.vault_now()) + 1);
     }
 
     /// Changes how long books stay unlocked on this Mac.
@@ -287,6 +309,10 @@ impl App {
             && self.books.password_form.is_none()
         {
             self.books.touch_id_offer = Some(s.id.clone());
+        }
+        // A new window (unlocked again, a new password): an earlier refusal to lock is over.
+        if security.as_ref().map(|s| (&s.id, s.unlocked_at)) != self.books.security.as_ref().map(|s| (&s.id, s.unlocked_at)) {
+            self.books.lock_refused = None;
         }
         self.books.security = security;
         self.arm_lock_timer();

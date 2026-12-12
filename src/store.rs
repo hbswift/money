@@ -390,7 +390,10 @@ impl Worker {
             // A save that arrives after its book was locked (an edit made in the moment the
             // lock took): refused and reported, but the app no longer holds that book, so
             // there is nothing to keep it in and nothing to try again with. Not `unsaved`.
-            Some(target) if self.locked_out(&target) => Err(format!("Couldn't save to {}: the book is locked", target.display())),
+            // Only a book this session has known as encrypted and holds no key for: a plain
+            // book whose file was replaced by an encrypted one is still on screen with its
+            // edits, and its refused save is recorded like any other failed save (below).
+            Some(target) if self.keys.sealed(&target) && self.keys.get(&target).is_none() => Err(format!("Couldn't save to {}: the book is locked", target.display())),
             Some(target) => match self.write_book(&target, &data) {
                 Ok(()) => {
                     // The app only ever saves the open book. If this is the book that failed, it
@@ -441,7 +444,7 @@ impl Worker {
     /// The folder's books. A book left unlocked in the background whose time is up is locked
     /// first, so it is listed as locked.
     fn listed(&self) -> Reply {
-        self.keys.expire(self.vault.now(), self.vault.policy());
+        self.expire_keys();
         Reply::Listed(folder::list(&self.root, &self.keys))
     }
 }

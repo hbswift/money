@@ -40,6 +40,8 @@ mod flow_tests;
 mod lock_tests;
 #[cfg(test)]
 mod lock_edge_tests;
+#[cfg(test)]
+mod lock_timing_tests;
 
 use std::path::PathBuf;
 
@@ -112,9 +114,10 @@ pub struct Ui {
     /// "Lock now" is under way for the book with this salt: once it is locked, the Touch ID
     /// offer is owed again (the password, then the offer, as on a new Mac).
     pub locking_now: Option<String>,
-    /// The store refused to lock the open book (it couldn't be saved, or its file is away),
-    /// when it had written this many saves: the timer doesn't ask again until another is.
-    pub lock_refused: Option<u64>,
+    /// The store refused to lock the open book (it couldn't be saved, or its file is away):
+    /// how many saves it had written by then, and when the timer may ask again whether or
+    /// not another has been (a minute on). Dropped when the book is given a new window.
+    pub lock_refused: Option<(u64, u64)>,
     /// The time the lock timer was last set for (`None`: the open book isn't on a timer).
     pub lock_wake: Option<u64>,
 }

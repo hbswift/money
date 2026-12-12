@@ -18,6 +18,15 @@ impl Worker {
         self.keys.get(target).is_none() && (self.keys.sealed(target) || folder::is_encrypted(target))
     }
 
+    /// Locks the books left in the background whose time is up: their session keys are
+    /// dropped, and with each its unlock window in the Keychain. Locked stays locked: a
+    /// longer time-to-lock set afterwards must not open the book again without asking.
+    pub(super) fn expire_keys(&self) {
+        for lock in self.keys.expire(self.vault.now(), self.vault.policy()) {
+            self.vault.forget_window(&lock.salt_id());
+        }
+    }
+
     /// Writes a book's file: encrypted under its key when it has one. An encrypted book is
     /// never replaced by a readable file from here (only [`Job::SetPassword`] removes a
     /// password): without its key the save is refused.
@@ -48,7 +57,7 @@ impl Worker {
         // whose time is up asks again), else the Keychain's while its window runs. Either
         // way the book keeps the unlock time and window it was given.
         let now = self.vault.now();
-        self.keys.expire(now, self.vault.policy());
+        self.expire_keys();
         let mut security = None;
         let mut held = None;
         if let Some((lock, at, window)) = self.keys.held(&path) {

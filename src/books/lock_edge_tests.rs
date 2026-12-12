@@ -15,20 +15,20 @@ use crate::store::{Job, Reply, Store};
 use crate::testutil::{TempDir, frames, settle, trash_of};
 use crate::ui::PasswordDraft;
 
-const WAIT: Duration = Duration::from_secs(10);
+pub(super) const WAIT: Duration = Duration::from_secs(10);
 
 /// Runs `job` on `store` and waits for its replies.
-fn ask(store: &Store, job: Job) -> Vec<Reply> {
+pub(super) fn ask(store: &Store, job: Job) -> Vec<Reply> {
     store.run(job);
     assert!(store.flush(WAIT));
     store.take_replies()
 }
 
-fn salt_of(dir: &TempDir, name: &str) -> String {
+pub(super) fn salt_of(dir: &TempDir, name: &str) -> String {
     Envelope::parse(&file(dir, name)).unwrap_or_else(|e| panic!("{e:?}")).salt_id()
 }
 
-fn unlock(rt: &mut rune::Runtime<crate::app::App>, password: &'static str) {
+pub(super) fn unlock(rt: &mut rune::Runtime<crate::app::App>, password: &'static str) {
     rt.update(move |s, _| {
         if let Some(l) = &mut s.books.locked {
             l.password = PasswordDraft::holding(password);
@@ -39,7 +39,7 @@ fn unlock(rt: &mut rune::Runtime<crate::app::App>, password: &'static str) {
 }
 
 /// A folder where the temp file of `name` would go: its saves fail until it is removed.
-fn block_saves(dir: &TempDir, name: &str) -> std::path::PathBuf {
+pub(super) fn block_saves(dir: &TempDir, name: &str) -> std::path::PathBuf {
     let blocker = std::path::PathBuf::from(format!("{}.tmp", book_path(&dir.0, name).display()));
     std::fs::create_dir(&blocker).unwrap_or_else(|e| panic!("{e}"));
     blocker

@@ -86,12 +86,14 @@ The store's thread holds the key of each book unlocked since the app started, wi
 of that unlock and the window it was given. The book on screen is locked by the app's own
 timer (after saving it), by "Lock now", or by quitting. A book left in the background (the
 app switched to another) is locked by the store when its time is up: its key is dropped the
-next time the folder is listed or the book is opened, so it shows as locked and asks again.
+next time the folder is listed or the book is opened, and its unlock window is deleted from
+the Keychain with it, so it shows as locked and asks again even if the setting is made
+longer afterwards.
 Switching back inside the window opens it with the unlock time and window it had. Under
 "every time the app opens" a key lasts until the app quits. "Lock now" and the timer give up
 the key only when the book's file is there to show a lock screen for, and never while the
 book's latest changes couldn't be saved (they would be lost): the book then stays open and
-the app says why.
+the app says why. The timer asks again a minute later, and whenever a save has been written.
 
 ## The key on this Mac (`vault.rs`)
 
