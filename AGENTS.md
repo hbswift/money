@@ -405,10 +405,13 @@ app.open_delete_book(name)  app.export_copy(tx)  app.refresh_books()
   edits exist only in memory, so the app stays in it, says why, and hands the data over again
   on the next try (`App::resave_after_failure`, also on quit). The same holds for moving
   that book to the Trash (the file would be behind the screen) and for locking it (the edits
-  would go with the document: `Reply::LockRefused`, and the lock timer asks again only once
-  another save has been written), and a rename takes the record of the failure to the new
-  name. A save that reaches the store after its book was locked is refused and reported but
-  not recorded as holding the app (the app no longer has that book). `App::flush` polls once more after waiting, so a switch or
+  would go with the document: `Reply::LockRefused`, and the lock timer asks again a minute
+  on or once another save has been written, until the book is given a new window), and a
+  rename takes the record of the failure to the new name. A save that reaches the store
+  after its book was locked (a book this session knows as encrypted and holds no key for) is
+  refused and reported but not recorded as holding the app (the app no longer has that
+  book); a plain book whose file was replaced by an encrypted one is still on screen, so its
+  refused save is recorded like any other. `App::flush` polls once more after waiting, so a switch or
   rename still under way at quit is acted on before the view is remembered. Names a new or
   renamed book can't take come from `App::taken_names`: the listed books and the open one,
   even if its file has been renamed away in Finder (it still saves under its name).
@@ -485,6 +488,7 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 | `networth-crypto`, `networth-metal`, `networth-holding-coin`, `networth-holding-metal`, `networth-crypto-consent`, `networth-crypto-refreshed` | `demo_more::hoard()`: a crypto account's page (coins with their CoinGecko ids); physical gold and silver with the futures-price note; the holding dialog on Crypto and on Metal; the consent naming Yahoo and CoinGecko; a refresh in which CoinGecko refused |
 | `overview-places`, `projections-places` | "Biggest changes" read by place; assumptions under place headings with their subtotal at the horizon |
 | `networth-consent-another`, `networth-consent-currency` | the consent for a service not agreed to yet (CoinGecko, after Yahoo); the book's currency asked for alone |
+| `networth-refresh-no-snapshot`, `networth-account-no-balance` | a refresh that repriced holdings in an account with no balance yet (no snapshot, Undo); that account's page (holdings, no balance recorded) |
 | `networth-add`, `networth-add-next`, `networth-add-invalid`, `networth-edit` | Add account (empty / after "Add another" / inline errors), Edit account |
 | `networth-update`, `networth-update-replace`, `networth-update-invalid`, `networth-update-long` | Update balances: new, replacing a same-date snapshot, errors, 18 accounts (scrolls) |
 | `networth-compare-year`, `networth-breakdown` | the table comparing a year apart across a closed account; the chart with assets and liabilities, hovered |
@@ -684,10 +688,12 @@ How the code implements these:
   only `main` passes `Vault::system` to `App::start_with`. The store's thread holds this
   session's keys (`keys.rs`) with each one's unlock time and window and knows which book is
   on screen: that one is locked by the app's timer (after saving), every other one by the
-  store when its time is up (the next listing or opening). A file this session has known as
+  store when its time is up (the next listing or opening; its Keychain window goes with
+  its key, so a longer setting afterwards doesn't open it again). A file this session has known as
   encrypted is never written readable by a save or an export, whatever is at its path; a
   failed write leaves no temp file. An imported encrypted file gets a salt and key of its
-  own from the same password (the Keychain's items are named by salt).
+  own from the same password (the Keychain's items are named by salt). An imported book,
+  encrypted or not, doesn't keep the source's consent to price services.
 - **The corrupt-file rule, per book** (`books::folder::open`): a file that can't be parsed, has
   no version, or comes from a newer version is renamed to `<Name>.json.corrupt-<YYYYMMDD-HHMMSS>`
   (never overwritten; no longer a `.json`, so no longer a book) and the app says so and opens
@@ -765,16 +771,22 @@ price and CoinGecko's simple price for every coin at once, off the UI thread, an
 stopped. Before a service is first asked in a book a consent lists exactly what is sent
 (the symbols) and to whom, and asks the book's currency code; consent is per service, so a
 book that agreed with only tickers is asked again before its first coin id goes to CoinGecko.
-Settings keeps the statement and an off switch (it can't turn consent on). A holding priced in the book's currency becomes shares times price; one
+Settings keeps the statement and an off switch (it can't turn consent on; turning it off
+stops a refresh under way). The currency is asked for whenever the book has no code stored
+(the guess from its symbol only prefills the question). Holdings of debts and of archived
+accounts are neither asked for nor repriced. Answers that land while Update balances is
+open wait until it closes. A holding priced in the book's currency becomes shares times price; one
 in another currency is left as typed and says so. A refresh that priced something is the
 day's snapshot (a later one the same day replaces it): a balance typed by hand that day
 stands, other accounts with repriced holdings move by what their holdings moved, and the rest
 are carried forward and labelled so rather than shown as a $0.00 change. Snapshots has a
 "Recorded by" column (Typed / Price refresh / Typed, then prices refreshed). A banner says
 what happened (how many prices, when they were quoted, what wasn't priced and why: not found,
-no answer, refused for now, unreadable) with Undo, offered only while the holdings and that
-day's snapshot are still exactly what the refresh left; a refresh that priced nothing makes no
-snapshot. The button rests for a minute. The default comparison is still the snapshot before.
+no answer, refused for now, unreadable) with Undo, offered whenever something was repriced
+and only while the holdings and that day's snapshot are still exactly what the refresh left;
+a refresh that priced nothing makes no snapshot, and neither does one that moved no recorded
+balance (it repriced only accounts with no balance yet: the banner says so), unless the day
+already has one. The button rests for a minute. The default comparison is still the snapshot before.
 
 **Expenses.** Bills have a date, category, amount and optional payee/note. Categories are
 user-editable and each is flagged utility or not (defaults: Electricity, Gas, Water, Internet,
@@ -906,8 +918,10 @@ purpose):
   a year's spending isn't saved. The inputs are dials (applied as typed). The owner hasn't
   confirmed the year-by-year test against the 4% rule; both are shown (see TODO.md). A plan
   with no retired year (retiring at or past the end age) tests nothing and doesn't "work":
-  the page says "Nothing to test". An archived account that still has a balance is in the
-  tick-list (marked archived), because the plan starts from it as Projections does.
+  the page says "Nothing to test" and shows no "left at" figure. An archived account that
+  still has a balance is in the tick-list (marked archived), because the plan starts from it
+  as Projections does. An overdrawn account counts as nothing, in the plan and in the
+  tick-list's total (`Data::retirement_counted`).
 - Pay: a fixed line is an amount per payday (as a payslip prints it), times the paydays in a
   year; a percentage is of gross pay for before-tax and after-tax lines and of taxable pay
   (gross less before-tax lines) for taxes; rounding is to the cent, half away from zero. The
@@ -940,11 +954,12 @@ purpose):
   (HTTP 429) or two requests without an answer the rest aren't tried. The quote's time is
   shown as the newest among what was priced, and per account on its page. A quote's currency
   must be exactly the book's code (Yahoo's `GBp` is pence, not `GBP`). A balance recorded by
-  hand over one a refresh wrote counts as typed. Holdings of archived accounts aren't
-  repriced, and a refresh that priced only accounts with no balance yet records no snapshot.
-  Consent is kept per service (`Settings::price_services`; an older file's bare
-  `price_consent` names none). Changing the currency symbol clears the currency code, and a
-  refresh without a code asks for it first.
+  hand over one a refresh wrote counts as typed. Holdings of archived accounts and of debts
+  aren't repriced (`Account::holds_priced`), and a refresh that priced only accounts with no
+  balance yet records no snapshot, in any book. Consent is kept per service
+  (`Settings::price_services`; an older file's bare `price_consent` names none). Changing
+  the currency symbol clears the currency code, and a refresh asks for the currency whenever
+  none is stored (`Data::has_currency_code`), offering the guess.
 - Crypto and metals: coins come only from the bundled list (30 of them; there is no free
   entry of an id); all coins are asked for in one request, in the book's currency, so they
   succeed or fail together; a metal's quantity is its weight as typed (grams are converted at
@@ -961,7 +976,8 @@ purpose):
   typed it is worth nothing until one is. Shares are fixed-point with eight decimals
   (`Quantity`, saved as a string; at most ten billion can be typed, and a larger number in
   a file is an error, never a wrapped value). There is no per-holding "since" column: holdings aren't in
-  snapshots (TODO.md's design; the mockup drew one). Removing a holding asks first. Deleting
+  snapshots (TODO.md's design; the mockup drew one). Holdings in an account with no balance
+  recorded yet say that, rather than "more than the balance of $0.00". Removing a holding asks first. Deleting
   an account that has no history deletes its holdings; archiving keeps them.
 - Encrypted books (the choices beyond TODO.md are listed in `ENCRYPTION.md` and TODO.md):
   the key is derived once per unlock and kept in memory (`vault::Keys`) on the store's
