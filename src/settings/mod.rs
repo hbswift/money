@@ -46,16 +46,7 @@ pub struct Ui {
 /// The "i" beside a setting (`ui::info`), open while it is the one in [`Ui::info`].
 fn info(s: &App, k: &Kit, layer: &mut Vec<El>, key: &'static str, about: &str, words: &str) -> El {
     let open = s.settings.info == Some(key);
-    crate::ui::info::info_tip(
-        k,
-        layer,
-        key,
-        about,
-        words,
-        open,
-        move |s: &mut App| s.settings.info = if s.settings.info == Some(key) { None } else { Some(key) },
-        |s: &mut App| s.settings.info = None,
-    )
+    crate::ui::info::info_tip(k, layer, key, about, words, open, move |s: &mut App, open: bool| s.settings.info = open.then_some(key))
 }
 
 pub const SCENES: &[Scene] = &[
@@ -66,6 +57,25 @@ pub const SCENES: &[Scene] = &[
         // The currency list open, on the book's own currency.
         *s = crate::books::scenes::family(Route::Settings);
         s.settings.currency_menu.open();
+    }),
+    ("settings-appearance-dark", |s| {
+        // This Mac's appearance set to Dark: drawn dark whatever the system is set to.
+        *s = crate::books::scenes::family(Route::Settings);
+        s.appearance = theme::Appearance::Dark;
+    }),
+    ("settings-text-smallest", |s| {
+        *s = crate::books::scenes::family(Route::Settings);
+        s.text_size = theme::TextSize::Smallest;
+    }),
+    ("settings-text-largest", |s| {
+        // The largest text size: everything a quarter larger, the window's room a fifth less.
+        *s = crate::books::scenes::family(Route::Settings);
+        s.text_size = theme::TextSize::Largest;
+    }),
+    ("settings-log-copied", |s| {
+        // "Copy log" was pressed: how many lines went to the clipboard.
+        *s = crate::books::scenes::family(Route::Settings);
+        s.settings.log_copied = Some(212);
     }),
     ("notice", |s| {
         *s = App::scene(demo::data(), Route::Settings);

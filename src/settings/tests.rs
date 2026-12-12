@@ -94,3 +94,209 @@ fn the_list_opens_on_the_books_currency() {
     let scrolled = list_scroll(&rt.accessibility_json()).unwrap_or_else(|| panic!("the list scrolls"));
     assert!(scrolled > 400.0, "scrolled to its end, where USD is: {scrolled}");
 }
+
+// ---- This Mac: appearance, text size, the log ----
+
+/// Whether the window is drawn dark: its ground colour (the root's fill), light or dark.
+fn is_dark(rt: &rune::Runtime<App>) -> bool {
+    let [r, g, b, _] = rt.clear_color();
+    r + g + b < 1.5
+}
+
+#[test]
+fn the_appearance_follows_the_system_until_it_is_chosen() {
+    use crate::ui::theme::Appearance;
+    // Auto (the default): as the system, light or dark.
+    for system_dark in [false, true] {
+        let mut rt = crate::testutil::runtime_with(App::scene(demo::data(), Route::Settings), system_dark);
+        rt.frame(0.0);
+        assert_eq!(rt.state.appearance, Appearance::Auto);
+        assert_eq!(is_dark(&rt), system_dark);
+        // Dark, then Light, chosen in Settings: at once, whatever the system says.
+        rt.update(|_, tx| tx.scroll_center_in_instant("settings/page", "settings/appearance"));
+        frames(&mut rt, 2);
+        let tree = rt.accessibility_json();
+        assert!(shows_text(&tree, "Appearance") && shows_text(&tree, "Auto") && shows_text(&tree, "Light") && shows_text(&tree, "Dark"));
+        rt.update(|s, tx| s.set_appearance(Appearance::Dark, tx));
+        frames(&mut rt, 2);
+        assert!(is_dark(&rt), "dark over a {} system", if system_dark { "dark" } else { "light" });
+        rt.update(|s, tx| s.set_appearance(Appearance::Light, tx));
+        frames(&mut rt, 2);
+        assert!(!is_dark(&rt));
+        // It is this Mac's choice: remembered with the view, and put back at the next launch.
+        let prefs = crate::view_prefs::ViewPrefs::capture(&rt.state);
+        assert_eq!(prefs.appearance.as_deref(), Some("light"));
+        let mut next = App::scene(demo::data(), Route::Overview);
+        prefs.apply(&mut next);
+        assert_eq!(next.appearance, Appearance::Light);
+        // And every screen follows, the first-launch and lock screens too.
+        rt.update(|s, tx| {
+            s.set_appearance(Appearance::Dark, tx);
+            s.book = None;
+        });
+        frames(&mut rt, 2);
+        assert!(is_dark(&rt) && shows_text(&rt.accessibility_json(), "Welcome to Money"));
+        rt.update(|s, _| s.show_locked("Nora".into(), Default::default(), Default::default(), false));
+        frames(&mut rt, 2);
+        assert!(is_dark(&rt) && shows_text(&rt.accessibility_json(), "This book is encrypted"));
+    }
+    assert_eq!(Appearance::from_id("sepia"), None);
+    assert!(Appearance::ALL.iter().all(|a| Appearance::from_id(a.id()) == Some(*a)));
+}
+
+#[test]
+fn the_segments_choose_the_appearance_by_mouse_and_keyboard() {
+    use crate::ui::theme::Appearance;
+    let mut rt = runtime(App::scene(demo::data(), Route::Settings));
+    rt.frame(0.0);
+    rt.update(|_, tx| tx.scroll_center_in_instant("settings/page", "settings/appearance"));
+    frames(&mut rt, 2);
+    let tree = rt.accessibility_json();
+    let control = node(&tree, "settings/appearance").unwrap_or_else(|| panic!("the appearance control"));
+    assert_eq!(control.get("name").and_then(|n| n.as_str()), Some("Appearance"));
+    // The keyboard: focus the control, arrow right to Light, again to Dark.
+    rt.update(|_, tx| tx.focus("settings/appearance", true));
+    press(&mut rt, Key::Right);
+    frames(&mut rt, 20);
+    assert_eq!(rt.state.appearance, Appearance::Light);
+    press(&mut rt, Key::Right);
+    frames(&mut rt, 20);
+    assert_eq!(rt.state.appearance, Appearance::Dark);
+    assert!(is_dark(&rt));
+}
+
+#[test]
+fn the_text_size_is_five_steps_of_zoom_applied_at_once_and_remembered() {
+    use crate::ui::theme::TextSize;
+    let mut rt = runtime(App::scene(demo::data(), Route::Settings));
+    rt.frame(0.0);
+    assert_eq!((rt.state.text_size, rt.zoom()), (TextSize::Default, 1.0));
+    rt.update(|_, tx| tx.scroll_center_in_instant("settings/page", "settings/text-size"));
+    frames(&mut rt, 2);
+    // A slider of five stops, named and valued for a screen reader.
+    let tree = rt.accessibility_json();
+    let slider = node(&tree, "settings/text-size").unwrap_or_else(|| panic!("the slider"));
+    assert_eq!(slider.get("role").and_then(|r| r.as_str()), Some("slider"), "{slider}");
+    assert_eq!(slider.get("name").and_then(|n| n.as_str()), Some("Text size"));
+    assert!(slider.to_string().contains("Default"), "{slider}");
+    // The keyboard: each arrow is one step, and the whole view is zoomed at once.
+    rt.update(|_, tx| tx.focus("settings/text-size", true));
+    press(&mut rt, Key::Right);
+    frames(&mut rt, 3);
+    assert_eq!((rt.state.text_size, rt.zoom()), (TextSize::Large, 1.125));
+    press(&mut rt, Key::Right);
+    frames(&mut rt, 3);
+    assert_eq!((rt.state.text_size, rt.zoom()), (TextSize::Largest, 1.25));
+    press(&mut rt, Key::Right);
+    frames(&mut rt, 3);
+    assert_eq!(rt.state.text_size, TextSize::Largest, "the last stop");
+    assert!(shows_text(&rt.accessibility_json(), "Largest"));
+    for _ in 0..4 {
+        press(&mut rt, Key::Left);
+        frames(&mut rt, 3);
+    }
+    assert_eq!((rt.state.text_size, rt.zoom()), (TextSize::Smallest, 0.85));
+    // Remembered with the view, put back at the next launch; nonsense is the default.
+    let prefs = crate::view_prefs::ViewPrefs::capture(&rt.state);
+    assert_eq!(prefs.text_size.as_deref(), Some("smallest"));
+    let mut next = App::scene(demo::data(), Route::Overview);
+    prefs.apply(&mut next);
+    assert_eq!(next.text_size, TextSize::Smallest);
+    let odd = crate::view_prefs::ViewPrefs { text_size: Some("huge".into()), appearance: Some("".into()), ..Default::default() };
+    assert_eq!((odd.text_size(), odd.appearance()), (TextSize::Default, Default::default()));
+    // Every screen is zoomed, first launch and the lock screen too.
+    rt.update(|s, _| s.book = None);
+    frames(&mut rt, 2);
+    assert_eq!(rt.zoom(), 0.85);
+    // The smallest window grows with the size (never shrinks below the designed one), so a
+    // screen never has fewer of its own points than it was laid out for.
+    let base = crate::shell::MIN_WINDOW_SIZE;
+    assert_eq!(TextSize::Default.min_window(base), base);
+    assert_eq!(TextSize::Smallest.min_window(base), base);
+    assert_eq!(TextSize::Largest.min_window(base), (1075.0, 700.0));
+    for size in TextSize::ALL {
+        let (w, h) = size.min_window(base);
+        assert!(w / size.zoom() >= base.0 - 0.5 && h / size.zoom() >= base.1 - 0.5, "{size:?}");
+        assert_eq!(TextSize::from_id(size.id()), Some(size));
+        assert_eq!(TextSize::at_step(size.step() as f32), size);
+    }
+    assert_eq!((TextSize::at_step(f32::NAN), TextSize::at_step(9.0), TextSize::at_step(-3.0)), (TextSize::Default, TextSize::Largest, TextSize::Smallest));
+    // The traffic lights stay centred in the toolbar's band at every size.
+    assert_eq!(crate::shell::chrome(TextSize::Default), crate::shell::CHROME);
+    assert_eq!(crate::shell::chrome(TextSize::Largest).traffic_lights, Some((16.0, 23.0)));
+    // Scenes can be rendered at any size (a snapshot aid).
+    let env = |v: &'static str| move |k: &str| (k == crate::app::TEXT_SIZE_ENV).then(|| std::ffi::OsString::from(v));
+    assert_eq!(crate::app::scene_text_size(env("largest")), TextSize::Largest);
+    assert_eq!(crate::app::scene_text_size(env("nonsense")), TextSize::Default);
+    assert_eq!(crate::app::scene_text_size(|_| None), TextSize::Default);
+}
+
+#[test]
+fn the_log_file_is_named_in_settings_and_copy_log_copies_its_newest_lines() {
+    let dir = crate::testutil::TempDir::new("settings-log");
+    let log = crate::log::Log::file(&dir.0);
+    let mut app = App::scene(demo::data(), Route::Settings);
+    app.log = log.clone();
+    let mut rt = runtime(app);
+    rt.frame(0.0);
+    rt.update(|_, tx| tx.scroll_center_in_instant("settings/page", "settings/log"));
+    frames(&mut rt, 2);
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "Log file") && shows_text(&tree, "Money.log"), "the path is shown");
+    assert!(node(&tree, "settings/log/reveal").is_some() && node(&tree, "settings/log/copy").is_some());
+    // Things the app does are written down…
+    rt.update(|s, tx| {
+        s.set_prices_on(true);
+        s.set_appearance(crate::ui::theme::Appearance::Dark, tx);
+        s.set_text_size(crate::ui::theme::TextSize::Large, tx);
+    });
+    frames(&mut rt, 2);
+    // …and "Copy log" puts the newest lines on the clipboard, and says how many.
+    rt.update(|_, tx| tx.scroll_center_in_instant("settings/page", "settings/log/copy"));
+    frames(&mut rt, 2);
+    rt.click("settings/log/copy");
+    frames(&mut rt, 2);
+    let copied = rt.take_copy_request().as_deref().unwrap_or_default().to_owned();
+    assert_eq!(copied.lines().count(), 3, "{copied}");
+    for said in ["[prices] Refresh prices switched on for \u{201c}Home\u{201d}", "[app] appearance set to dark", "[app] text size set to large"] {
+        assert!(copied.contains(said), "{said}: {copied}");
+    }
+    assert!(shows_text(&rt.accessibility_json(), "Copied the newest 3 lines."));
+    // The same lines are in the file.
+    log.flush(std::time::Duration::from_secs(5));
+    assert_eq!(std::fs::read_to_string(dir.0.join(crate::log::FILE)).unwrap_or_default(), copied);
+    // A scene keeps no log and says so, unless it is given a path to show.
+    let mut rt = runtime(App::scene(demo::data(), Route::Settings));
+    rt.frame(0.0);
+    assert!(shows_text(&rt.accessibility_json(), "No log is being kept in this session."));
+    assert!(rt.state.log.path().is_none() && rt.state.log.recent().is_empty());
+}
+
+#[test]
+fn settings_keeps_its_explanations_behind_an_i() {
+    let mut rt = runtime(crate::books::scenes::family(Route::Settings));
+    rt.frame(0.0);
+    let tree = rt.accessibility_json();
+    // What used to stand on the page is each "i" button's description now.
+    for (key, part) in [
+        ("settings/password-info", "A forgotten password cannot be recovered"),
+        ("settings/prices-info", "Nothing else is sent"),
+        ("settings/folder-info", "this folder is the whole list"),
+        ("settings/lock-info", "counted for each book from when it was unlocked"),
+    ] {
+        let info = node(&tree, key).unwrap_or_else(|| panic!("{key}"));
+        let said = info.get("description").and_then(|d| d.as_str()).unwrap_or_default();
+        assert!(said.contains(part), "{key}: {said}");
+        assert_eq!(info.get("role").and_then(|r| r.as_str()), Some("button"), "{key}");
+        assert!(node(&tree, &format!("{key}/note-content")).is_none(), "{key} is closed");
+    }
+    // One opens at a time; pressing it again closes it.
+    rt.click("settings/password-info");
+    frames(&mut rt, 30);
+    assert_eq!(rt.state.settings.info, Some("settings/password-info"));
+    assert!(node(&rt.accessibility_json(), "settings/password-info/note-content").is_some());
+    press(&mut rt, Key::Escape);
+    frames(&mut rt, 30);
+    assert_eq!(rt.state.settings.info, None);
+    assert!(rt.duplicate_keys().is_empty(), "{:?}", rt.duplicate_keys());
+}

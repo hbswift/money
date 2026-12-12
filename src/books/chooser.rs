@@ -1,10 +1,10 @@
 //! Choosing a file to import or a place to export to: the system's Open and Save dialogs.
 //!
-//! Through Rune's `Tx::open_file` / `Tx::save_file` (scripted in headless tests). Rune shows
-//! native dialogs only when built with its `native-file-dialog` feature, which needs a crate
-//! this machine can't download; without it the dialog call reports an error, and on macOS the
-//! same dialog is asked of `osascript` (`choose file` / `choose file name`) on a thread of its
-//! own, its answer picked up in `poll`. Elsewhere the error is shown.
+//! Through Rune's `Tx::open_file` / `Tx::save_file` (scripted in headless tests), which show
+//! the system's own panels (Rune's `native-file-dialog` feature, on in `Cargo.toml`). If that
+//! call reports an error, on macOS the same dialog is asked of `osascript` (`choose file` /
+//! `choose file name`) on a thread of its own, its answer picked up in `poll`; elsewhere the
+//! error is shown. Either failure goes in the log (`crate::log`), with what the system said.
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -54,6 +54,11 @@ enum Kind {
 }
 
 fn fallback(s: &mut App, kind: Kind, suggested: String, error: String, then: Then) {
+    let which = match kind {
+        Kind::Open => "Open",
+        Kind::Save => "Save",
+    };
+    s.log.line("chooser", format!("the {which} dialog couldn't be shown ({error}); asking osascript instead where there is one"));
     if !cfg!(target_os = "macos") || rune::is_headless() {
         s.notice = Some(format!("Money couldn't show a file chooser ({error})."));
         return;
@@ -86,7 +91,10 @@ pub fn poll(s: &mut App) -> bool {
     let Some(waiting) = s.books.chooser.take() else { return false };
     match answer {
         Ok(picked) => (waiting.then)(s, picked),
-        Err(e) => s.notice = Some(format!("Money couldn't show a file chooser ({e}).")),
+        Err(e) => {
+            s.log.line("chooser", format!("osascript's file chooser failed: {e}"));
+            s.notice = Some(format!("Money couldn't show a file chooser ({e})."));
+        }
     }
     true
 }

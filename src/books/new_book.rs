@@ -40,7 +40,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
                 f.icon = i;
             }
         })))
-        .field(optional_password(k, "books/new", &f.password, &f.again, |s: &mut App| &mut form(s).password, |s: &mut App| &mut form(s).again))
+        .field(optional_password(k, "books/new", true, &f.password, &f.again, |s: &mut App| &mut form(s).password, |s: &mut App| &mut form(s).again))
         .field(file_line(k, "Starts empty, in its own file, ", &file_name(shown), ". Nothing is copied from your other books."))
         .error(f.error.clone())
         .submit_enabled(!busy)
@@ -55,21 +55,20 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
 
 /// An optional password for a new book, typed twice: the second field and the "cannot be
 /// recovered" statement appear once something is typed. Keys `{key}/password`,
-/// `{key}/again`, `{key}/password-warning`.
+/// `{key}/again`, `{key}/password-warning`. `roomy`: a line under the field says what a
+/// password does (where there isn't the room, the field's placeholder does).
 pub fn optional_password(
     k: &Kit,
     key: &str,
+    roomy: bool,
     password: &PasswordDraft,
     again: &PasswordDraft,
     password_lens: impl for<'s> Fn(&'s mut App) -> &'s mut PasswordDraft + Clone + 'static,
     again_lens: impl for<'s> Fn(&'s mut App) -> &'s mut PasswordDraft + Clone + 'static,
 ) -> El {
-    let first = PasswordInput::new(password, "Password")
-        .new_password()
-        .placeholder("Optional")
-        .help("With a password the book's file is encrypted.")
-        .key(format!("{key}/password"))
-        .build(k, password_lens);
+    let mut first = PasswordInput::new(password, "Password").new_password().key(format!("{key}/password"));
+    first = if roomy { first.placeholder("Optional").help("With a password the book's file is encrypted.") } else { first.placeholder("Optional: encrypts the book's file") };
+    let first = first.build(k, password_lens);
     let mut c = col().w_full().gap(14.0).child(first);
     if !password.is_empty() || !again.is_empty() {
         c = c

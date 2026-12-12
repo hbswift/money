@@ -48,21 +48,22 @@ pub fn view(s: &App, k: &Kit, _layer: &mut Vec<El>, room: f32) -> El {
         .build(k)
         .default_button()
         .key("first/create");
-    let password = optional_password(k, "first", &first.password, &first.again, |s: &mut App| &mut s.books.first.password, |s: &mut App| &mut s.books.first.again);
-    let form = col().w(312.0).gap(14.0).child(name).child(colours).child(marks).child(password);
+    let password = optional_password(k, "first", false, &first.password, &first.again, |s: &mut App| &mut s.books.first.password, |s: &mut App| &mut s.books.first.again);
+    let form = col().w(312.0).gap(12.0).child(name).child(colours).child(marks).child(password);
+    // Sized so that, with no password typed, all of it fits the smallest window.
     let content = col()
         .key("first")
         .w_full()
         .items_center()
-        .gap(14.0)
+        .gap(12.0)
         .px(24.0)
-        .py(28.0)
-        .child(book_tile(k, first.color, first.icon, 48.0))
+        .py(16.0)
+        .child(book_tile(k, first.color, first.icon, 44.0))
         .child(text("Welcome to Money").font(crate::ui::theme::WELCOME_TITLE).color(k.c.text_base).role("heading"))
         .child(intro)
-        .child(form.mt(6.0))
-        .child(row().gap(8.0).mt(8.0).child(import).child(create))
-        .child(text("No sign-in, no bank connections. Nothing leaves this Mac.").font(k.ty.small).color(k.c.text_faint).mt(8.0));
+        .child(form.mt(4.0))
+        .child(row().gap(8.0).mt(6.0).child(import).child(create))
+        .child(text("No sign-in, no bank connections. Nothing leaves this Mac.").font(k.ty.small).color(k.c.text_faint).mt(4.0));
     // Centred while there is room; with a password being typed in a short window it is
     // taller than the window, and scrolls.
     k.scroll_bar(

@@ -6,30 +6,23 @@
 //!
 //! Keys: the button is `{key}`, the open note `{key}/note-content`.
 
-use rune::{El, Tx, text};
+use rune::{El, Tx, col, text};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, Placement, Popover};
 
 use super::icons;
 
 /// The "i" button keyed `key`, named `about` ("About prices"), and its note saying `words`
-/// while `open`. `toggle` flips the caller's open flag; `close` clears it.
-pub fn info_tip<S: 'static>(
-    k: &Kit,
-    layer: &mut Vec<El>,
-    key: &str,
-    about: &str,
-    words: &str,
-    open: bool,
-    toggle: impl Fn(&mut S) + 'static,
-    close: impl Fn(&mut S) + Clone + 'static,
-) -> El {
+/// (a line break starts a new paragraph) while `open`. `set` opens or closes it in the
+/// caller's state.
+pub fn info_tip<S: 'static>(k: &Kit, layer: &mut Vec<El>, key: &str, about: &str, words: &str, open: bool, set: impl Fn(&mut S, bool) + Clone + 'static) -> El {
+    let (toggle, close) = (set.clone(), set);
     let button = IconButton::new(&icons::INFO)
         .variant(IconButtonVariant::GhostMuted)
         .control_size(ControlSize::Small)
         .label(about.to_owned())
-        .on_press(move |s: &mut S, _: &mut Tx| toggle(s))
+        .on_press(move |s: &mut S, _: &mut Tx| toggle(s, !open))
         .build(k)
-        .append_control_description(words)
+        .append_control_description(words.replace('\n', " "))
         .key(key.to_owned());
     Popover::new(format!("{key}/note"))
         .trigger(button)
@@ -37,7 +30,8 @@ pub fn info_tip<S: 'static>(
         .open(open)
         .placement(Placement::BottomStart)
         .max_width(380.0)
-        .child(text(words.to_owned()).font(k.ty.ui).color(k.c.text_base).wrap().w(340.0))
-        .on_close(close)
+        // A line break in `words` starts a new paragraph.
+        .child(col().w(340.0).gap(8.0).children(words.split('\n').filter(|p| !p.trim().is_empty()).map(|p| text(p.trim().to_owned()).font(k.ty.ui).color(k.c.text_base).wrap().w_full())))
+        .on_close(move |s: &mut S| close(s, false))
         .build(k, layer)
 }

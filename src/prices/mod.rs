@@ -369,7 +369,7 @@ pub fn banner(s: &App, k: &Kit) -> Option<El> {
 /// What Refresh prices sends and to whom, in full: what Settings' "i" beside the switch says.
 pub fn statement() -> String {
     format!(
-        "Money goes to the internet only when you press Refresh prices on Net worth, and only while this is on. It then sends the ticker symbols of this book's holdings (and metals' futures symbols) to Yahoo Finance ({}), and its coins' ids with the book's currency code to CoinGecko ({}). Nothing else is sent: no amounts, no quantities, no names. As with any website, each service sees this Mac's internet address. The services are free and not guaranteed: a price can be wrong, and they can refuse or stop working. Turning this on is your agreement to both; nothing more is asked.",
+        "Money goes to the internet only when you press Refresh prices on Net worth, and only while this is on.\nIt then sends the ticker symbols of this book's holdings (and metals' futures symbols) to Yahoo Finance ({}), and its coins' ids with the book's currency code to CoinGecko ({}). Nothing else is sent: no amounts, no quantities, no names. As with any website, each service sees this Mac's internet address.\nThe services are free and not guaranteed: a price can be wrong, and they can refuse or stop working. Turning this on is your agreement to both; nothing more is asked.",
         source::YAHOO_HOSTS.join(" or "),
         source::COINGECKO_HOST
     )

@@ -37,7 +37,16 @@ impl App {
             return;
         }
         self.text_size = size;
-        tx.set_window_size_limits(Some(size.min_window(crate::shell::MIN_WINDOW_SIZE)), None);
+        let min = size.min_window(crate::shell::MIN_WINDOW_SIZE);
+        tx.set_window_size_limits(Some(min), None);
+        // A window smaller than the new smallest size is brought up to it (not one that is
+        // zoomed to fill the screen: the system sizes that).
+        if let Some(p) = self.placement.as_ref().filter(|p| !p.maximized && !p.full_screen) {
+            let (w, h) = p.logical_content_size();
+            if w < min.0 || h < min.1 {
+                tx.resize_window((w.max(min.0), h.max(min.1)));
+            }
+        }
         self.log.line("app", format!("text size set to {}", size.id()));
         self.remember_view_now();
     }
@@ -54,7 +63,7 @@ impl App {
 fn appearance(s: &App, k: &Kit) -> El {
     let labels: Vec<&str> = Appearance::ALL.iter().map(|a| a.label()).collect();
     let chosen = Appearance::ALL.iter().position(|a| *a == s.appearance);
-    SegmentedControl::new(&labels, chosen)
+    let control = SegmentedControl::new(&labels, chosen)
         .label("Appearance")
         .on_pick(|s: &mut App, i: usize, tx: &mut Tx| {
             if let Some(a) = Appearance::ALL.get(i) {
@@ -62,7 +71,9 @@ fn appearance(s: &App, k: &Kit) -> El {
             }
         })
         .build(k)
-        .key("settings/appearance")
+        .key("settings/appearance");
+    // In a row of its own, so the line doesn't stretch it (its thumb wouldn't follow).
+    row().child(control)
 }
 
 fn text_size(s: &App, k: &Kit) -> El {

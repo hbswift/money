@@ -17,11 +17,29 @@ fn small(label: &str) -> rune_kit::Button {
     crate::ui::buttons::section_action(label.to_owned())
 }
 
+/// What a switch does when pressed.
+type Toggle = Box<dyn Fn(&mut App)>;
+
+/// A switch with its words after it, in the page's own type (the kit draws a switch's label
+/// small and before it). The switch is keyed `key` and named `label`; `toggle` is left out
+/// while it can't be pressed.
+fn switch(k: &Kit, key: &str, on: bool, label: &str, toggle: Option<Toggle>) -> El {
+    let mut control = Switch::new(on).label(label.to_owned()).hide_label();
+    if let Some(toggle) = toggle {
+        control = control.on_toggle(move |s: &mut App| toggle(s));
+    }
+    row()
+        .gap(8.0)
+        .items_center()
+        .child(control.build(k).key(key.to_owned()))
+        .child(text(label.to_owned()).font(k.ty.ui).color(k.c.text_base).a11y_hidden())
+}
+
 /// The "Password" line of "This book".
 pub fn password(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     let Some(sec) = s.security() else {
         let set = small("Set password\u{2026}").on_press(|s: &mut App, _: &mut Tx| s.open_password_form(PasswordStep::Set)).build(k).key("settings/set-password");
-        let about = format!("A password encrypts this book's file. One password per book; each book can have its own or none. {NO_RECOVERY}");
+        let about = format!("A password encrypts this book's file. One password per book; each book can have its own or none.\n{NO_RECOVERY}");
         return row()
             .gap(10.0)
             .items_center()
@@ -39,7 +57,7 @@ pub fn password(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     let remove = small("Remove password\u{2026}").on_press(|s: &mut App, _: &mut Tx| s.open_password_form(PasswordStep::Remove)).build(k).key("settings/remove-password");
     let lock = small("Lock now").icon(&crate::ui::icons::LOCK).on_press(|s: &mut App, _: &mut Tx| s.lock_now()).build(k).key("settings/lock-now");
     let about = format!(
-        "This book's file is encrypted with its password. It stays unlocked on this Mac for the time set under This Mac, then asks again. Lock now asks at once. With Touch ID on, a fingerprint opens the book in place of the password on this Mac; the password is still what opens it on another Mac or from a backup. {NO_RECOVERY}"
+        "This book's file is encrypted with its password. It stays unlocked on this Mac for the time set under This Mac, then asks again. Lock now asks at once.\nWith Touch ID on, a fingerprint opens the book in place of the password on this Mac; the password is still what opens it on another Mac or from a backup.\n{NO_RECOVERY}"
     );
     let state = row()
         .gap(6.0)
@@ -50,11 +68,9 @@ pub fn password(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         let on = sec.touch_id;
         // Turning it on asks for a fingerprint (on the store's thread): the switch waits.
         let asking = matches!(s.books.busy, Some(Busy::TouchId(_)));
-        let mut switch = Switch::new(on).label(if asking { "Unlock with Touch ID (waiting for a fingerprint\u{2026})" } else { "Unlock with Touch ID" });
-        if !asking {
-            switch = switch.on_toggle(move |s: &mut App| s.set_touch_id(!on));
-        }
-        switch.build(k).key("settings/touch-id")
+        let label = if asking { "Unlock with Touch ID (waiting for a fingerprint\u{2026})" } else { "Unlock with Touch ID" };
+        let toggle: Option<Toggle> = if asking { None } else { Some(Box::new(move |s: &mut App| s.set_touch_id(!on))) };
+        switch(k, "settings/touch-id", on, label, toggle)
     } else {
         text("Touch ID isn't available on this Mac.").font(k.ty.small).color(k.c.text_muted).key("settings/touch-id-unavailable")
     };
@@ -65,7 +81,7 @@ pub fn password(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
 /// until the owner turns it on. What is sent, and to whom, is behind the "i".
 pub fn prices(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     let on = s.data.prices_on();
-    let switch = Switch::new(on).label("Refresh prices from the internet").on_toggle(move |s: &mut App| s.set_prices_on(!on)).build(k).key("settings/prices-on");
+    let switch = switch(k, "settings/prices-on", on, "Refresh prices from the internet", Some(Box::new(move |s: &mut App| s.set_prices_on(!on))));
     row()
         .gap(6.0)
         .items_center()

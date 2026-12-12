@@ -42,6 +42,17 @@ pub enum Route {
 /// The book a scene or test opens on.
 pub const SCENE_BOOK: &str = "Home";
 
+/// Renders every scene at another text size (`smallest`, `small`, `large`, `largest`): a
+/// snapshot aid, so any screen can be looked at at any size (`MONEY_TEXT_SIZE=largest
+/// scripts/snaps.sh`). Only scenes read it; the app's own size is this Mac's preference.
+pub const TEXT_SIZE_ENV: &str = "MONEY_TEXT_SIZE";
+
+/// The text size scenes are built at: [`TEXT_SIZE_ENV`]'s, looked up through `var` (tests
+/// can't set process env), else the default.
+pub fn scene_text_size(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> crate::ui::theme::TextSize {
+    var(TEXT_SIZE_ENV).and_then(|v| crate::ui::theme::TextSize::from_id(v.to_str()?.trim())).unwrap_or_default()
+}
+
 pub struct App {
     /// The open book's document. Read freely; change only through [`App::edit`].
     pub data: Data,
@@ -179,6 +190,7 @@ impl App {
         let mut app = App::new(data, None, demo::today());
         app.route = route;
         app.books.list = crate::books::scenes::listed(&app);
+        app.text_size = scene_text_size(|k| std::env::var_os(k));
         app
     }
 

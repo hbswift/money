@@ -43,6 +43,8 @@ mod icon_tests;
 #[cfg(test)]
 mod lock_tests;
 #[cfg(test)]
+mod password_a11y_tests;
+#[cfg(test)]
 mod lock_edge_tests;
 #[cfg(test)]
 mod lock_timing_tests;

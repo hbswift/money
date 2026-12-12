@@ -138,8 +138,8 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         Some(Ok(p)) => {
             let from = f.source.parent().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned());
             let left = match from {
-                Some(dir) => format!(". The file in {dir} is left as it is."),
-                None => ". The original is left as it is.".to_owned(),
+                Some(dir) => format!(" and leaves the file in {dir} as it is."),
+                None => " and leaves the original as it is.".to_owned(),
             };
             d = d.field(book(s, k, f)).field(summary(k, p)).field(file_line(k, "Money copies it to ", &file_name(&f.name), &left));
         }
@@ -215,7 +215,7 @@ fn book(s: &App, k: &Kit, f: &ImportBook) -> El {
         .min_w(0.0)
         .gap(2.0)
         .child(text("Will be imported as").font(k.ty.small).color(k.c.text_muted))
-        .child(text(f.name.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate().key("books/import/name"));
+        .child(text(f.name.clone()).font(crate::ui::theme::SECTION_TITLE).color(k.c.text_base).single_line().truncate().key("books/import/name"));
     if !why.is_empty() {
         words = words.child(text(why.join(" ")).font(k.ty.small).color(k.c.text_muted).wrap());
     }

@@ -187,14 +187,16 @@ pub fn about_version() -> (&'static str, &'static str) {
     (env!("CARGO_PKG_VERSION"), build_number(env!("MONEY_BUILD")))
 }
 
-fn about(_: &mut App, _: &mut Tx) {
+fn about(s: &mut App, _: &mut Tx) {
     let (version, build) = about_version();
     let panel = AboutPanel::new()
         .name("Money")
         .version(version)
         .build(build)
         .credits("Net worth, expenses and projections, kept in a file per book on this Mac.");
-    panel.show().ok();
+    if let Err(e) = panel.show() {
+        s.log.line("app", format!("the About panel couldn't be shown ({e})"));
+    }
 }
 
 /// The native menu items: About, then [`COMMANDS`].
