@@ -32,4 +32,6 @@ id_type! {
     BillId,
     /// A [`super::Scenario`].
     ScenarioId,
+    /// A [`super::holdings::Holding`].
+    HoldingId,
 }

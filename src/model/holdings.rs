@@ -1,0 +1,262 @@
+//! Holdings: what an account is made of. A holding is a ticker and a number of shares, or,
+//! without a ticker, a name and an amount. Holdings are the account's current make-up, not
+//! part of each snapshot: a snapshot keeps recording one balance per account.
+//!
+//! The account's balance stays the truth. Whatever the holdings don't account for is
+//! **Unallocated**, worked out, never typed, and never shown negative: holdings that come to
+//! more than the balance leave the account *over-allocated* by the difference until its
+//! balance or its holdings are corrected (`Data::set_balance_to_holdings` records the
+//! holdings' total as today's balance).
+
+use std::fmt;
+
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+use super::{AccountId, Data, Date, HoldingId, Money};
+
+/// A number of shares (or coins, or ounces): fixed point with eight decimal places, so
+/// fractional shares and satoshis are exact. Saved as a decimal string (`"12.5"`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Quantity(i64);
+
+const SCALE: i64 = 100_000_000;
+/// The most a quantity may be: a trillion.
+const MAX_WHOLE: i64 = 1_000_000_000_000;
+
+impl Quantity {
+    pub const ZERO: Quantity = Quantity(0);
+
+    pub fn is_zero(self) -> bool {
+        self.0 == 0
+    }
+
+    pub fn to_f64(self) -> f64 {
+        self.0 as f64 / SCALE as f64
+    }
+
+    /// Parses what people type: `62`, `12.5`, `1,250.75`, `0.00042`. Not negative, at most
+    /// eight decimal places.
+    pub fn parse(text: &str) -> Result<Quantity, String> {
+        let t: String = text.trim().chars().filter(|c| *c != ',').collect();
+        if t.is_empty() {
+            return Err("Enter how many.".to_owned());
+        }
+        let (whole, frac) = t.split_once('.').unwrap_or((&t, ""));
+        let digits = |p: &str| p.chars().all(|c| c.is_ascii_digit());
+        if (whole.is_empty() && frac.is_empty()) || !digits(whole) || !digits(frac) {
+            return Err("Enter a number, like 62 or 12.5.".to_owned());
+        }
+        if frac.len() > 8 {
+            return Err("Use at most eight decimal places.".to_owned());
+        }
+        let whole: i64 = if whole.is_empty() { 0 } else { whole.parse().map_err(|_| "That's too many.".to_owned())? };
+        if whole > MAX_WHOLE {
+            return Err("That's too many.".to_owned());
+        }
+        let frac: i64 = if frac.is_empty() { 0 } else { format!("{frac:0<8}").parse().map_err(|_| "Enter a number, like 62 or 12.5.".to_owned())? };
+        Ok(Quantity(whole * SCALE + frac))
+    }
+
+    /// For a field: plain digits, trailing zeros dropped (`62`, `12.5`), so it parses back.
+    pub fn plain(self) -> String {
+        let (whole, frac) = (self.0 / SCALE, self.0 % SCALE);
+        if frac == 0 {
+            return whole.to_string();
+        }
+        format!("{whole}.{}", format!("{frac:08}").trim_end_matches('0'))
+    }
+}
+
+/// For reading: thousands grouped (`1,250.75`).
+impl fmt::Display for Quantity {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let plain = self.plain();
+        let (whole, frac) = plain.split_once('.').unwrap_or((&plain, ""));
+        let grouped = super::group_thousands(whole.parse().unwrap_or(0));
+        if frac.is_empty() { write!(f, "{grouped}") } else { write!(f, "{grouped}.{frac}") }
+    }
+}
+
+impl Serialize for Quantity {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(&self.plain())
+    }
+}
+
+impl<'de> Deserialize<'de> for Quantity {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Quantity, D::Error> {
+        let text = String::deserialize(d)?;
+        Quantity::parse(&text).map_err(serde::de::Error::custom)
+    }
+}
+
+/// One thing an account holds.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Holding {
+    pub id: HoldingId,
+    pub account: AccountId,
+    /// What it is called. For a holding with a ticker this is optional (the fund's name).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    /// The ticker as Yahoo Finance writes it (`VTI`, `BRK-B`); empty for a holding that is
+    /// only a name and an amount.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub ticker: String,
+    /// Shares held; zero for a holding without a ticker.
+    #[serde(default, skip_serializing_if = "Quantity::is_zero_ref")]
+    pub quantity: Quantity,
+    /// What it is worth: as typed, or (after a price refresh) the quantity times the price.
+    pub value: Money,
+}
+
+impl Quantity {
+    fn is_zero_ref(&self) -> bool {
+        self.is_zero()
+    }
+}
+
+impl Holding {
+    pub fn has_ticker(&self) -> bool {
+        !self.ticker.is_empty()
+    }
+
+    /// The short name rows lead with: the ticker, else the name.
+    pub fn label(&self) -> &str {
+        if self.has_ticker() { &self.ticker } else { &self.name }
+    }
+
+    /// The price one share works out to from the value, when there are shares and a value.
+    pub fn price(&self) -> Option<f64> {
+        (!self.quantity.is_zero() && !self.value.is_zero()).then(|| self.value.to_units_f64() / self.quantity.to_f64())
+    }
+}
+
+/// What the holding form produces.
+#[derive(Clone, Debug, PartialEq)]
+pub struct HoldingInput {
+    pub name: String,
+    pub ticker: String,
+    pub quantity: Quantity,
+    pub value: Money,
+}
+
+/// A ticker as stored: trimmed and upper-cased. `Err` says why it can't be one.
+pub fn parse_ticker(text: &str) -> Result<String, String> {
+    let t = text.trim().to_uppercase();
+    if t.is_empty() {
+        return Err("Enter a ticker, like VTI.".to_owned());
+    }
+    if t.chars().count() > 15 || !t.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '=' | '^')) {
+        return Err("A ticker is letters and digits, as Yahoo Finance writes it: VTI, BRK-B.".to_owned());
+    }
+    Ok(t)
+}
+
+/// How an account's balance divides between its holdings and the rest.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Allocation {
+    /// The account's latest recorded balance (zero with none).
+    pub balance: Money,
+    /// The holdings' values added up.
+    pub allocated: Money,
+    /// The balance less the holdings; never negative.
+    pub unallocated: Money,
+    /// By how much the holdings exceed the balance; zero when they don't.
+    pub over: Money,
+    pub holdings: usize,
+}
+
+impl Allocation {
+    /// What shares are measured against: the balance, or the holdings' total when that is
+    /// more (so the parts of the bar never add up to over 100%).
+    pub fn whole(&self) -> Money {
+        self.balance.max(self.allocated)
+    }
+
+    /// `part` as a fraction of [`Allocation::whole`] (zero when there is nothing).
+    pub fn share(&self, part: Money) -> f64 {
+        let whole = self.whole().to_units_f64();
+        if whole > 0.0 { (part.to_units_f64() / whole).clamp(0.0, 1.0) } else { 0.0 }
+    }
+
+    pub fn is_over(&self) -> bool {
+        self.over.is_positive()
+    }
+}
+
+impl Data {
+    pub fn holding(&self, id: HoldingId) -> Option<&Holding> {
+        self.holdings.iter().find(|h| h.id == id)
+    }
+
+    /// The account's holdings, in the order they were added.
+    pub fn holdings_of(&self, account: AccountId) -> impl Iterator<Item = &Holding> {
+        self.holdings.iter().filter(move |h| h.account == account)
+    }
+
+    /// How the account's latest balance divides between its holdings and the rest.
+    pub fn allocation(&self, account: AccountId) -> Allocation {
+        let balance = self.latest_balance(account).unwrap_or_default();
+        self.allocation_with(account, balance, Money::ZERO)
+    }
+
+    /// [`Data::allocation`] against `balance`, with `extra` more allocated: what a form shows
+    /// before the holding being typed is added.
+    pub fn allocation_with(&self, account: AccountId, balance: Money, extra: Money) -> Allocation {
+        let allocated: Money = self.holdings_of(account).map(|h| h.value).sum::<Money>() + extra;
+        let rest = balance - allocated;
+        Allocation {
+            balance,
+            allocated,
+            unallocated: rest.max(Money::ZERO),
+            over: (allocated - balance).max(Money::ZERO),
+            holdings: self.holdings_of(account).count(),
+        }
+    }
+
+    /// Adds a holding to `account`. Returns its id.
+    pub fn add_holding(&mut self, account: AccountId, input: HoldingInput) -> HoldingId {
+        let id = HoldingId(self.new_id());
+        let HoldingInput { name, ticker, quantity, value } = input;
+        self.holdings.push(Holding { id, account, name: name.trim().to_owned(), ticker, quantity, value });
+        id
+    }
+
+    /// Replaces a holding's fields. False when there is no such holding.
+    pub fn update_holding(&mut self, id: HoldingId, input: HoldingInput) -> bool {
+        let Some(h) = self.holdings.iter_mut().find(|h| h.id == id) else { return false };
+        h.name = input.name.trim().to_owned();
+        h.ticker = input.ticker;
+        h.quantity = input.quantity;
+        h.value = input.value;
+        true
+    }
+
+    /// Removes a holding (its value goes back to Unallocated). False when there is none.
+    pub fn delete_holding(&mut self, id: HoldingId) -> bool {
+        let before = self.holdings.len();
+        self.holdings.retain(|h| h.id != id);
+        self.holdings.len() != before
+    }
+
+    /// Records the holdings' total as the account's balance on `today`: the one-button answer
+    /// to an over-allocated account whose balance is out of date. Nothing happens for an
+    /// account without holdings.
+    pub fn set_balance_to_holdings(&mut self, account: AccountId, today: Date) -> bool {
+        let a = self.allocation(account);
+        if a.holdings == 0 {
+            return false;
+        }
+        self.record_balance(today, account, a.allocated);
+        true
+    }
+
+    /// The account's balance in every snapshot that records it, oldest first.
+    pub fn balance_history(&self, account: AccountId) -> Vec<(Date, Money)> {
+        self.snapshots.iter().filter_map(|s| s.balance(account).map(|b| (s.date, b))).collect()
+    }
+}
+
+#[cfg(test)]
+#[path = "holdings_tests.rs"]
+mod tests;

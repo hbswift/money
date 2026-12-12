@@ -252,7 +252,7 @@ src/keyboard_tests.rs  Tab order, dialog focus, accessible names
 src/perf_tests.rs      timings with ten years of data (ignored; --profile perf)
 src/model/             pure domain code, no Rune imports, fully unit-tested
   mod.rs               Data (the saved document), Settings, VERSION, normalize, new_id
-  ids.rs               AccountId, SnapshotId, CategoryId, BillId, ScenarioId
+  ids.rs               AccountId, SnapshotId, CategoryId, BillId, ScenarioId, HoldingId
   money.rs             Money (i64 cents): parse, format, format_signed/whole/compact/plain
   date.rs              Date (calendar date): today, month arithmetic, iso/short formats
   accounts.rs          accounts, snapshots, totals, compare, history, balances form (net worth)
@@ -261,17 +261,20 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
   overview.rs          the Overview's figures, composition, biggest changes          (overview)
   book.rs              book colour, name rules, BookSummary                          (books)
   trend.rs             an account's balances over the last 12 months             (net worth)
+  holdings.rs          what an account holds: Quantity (8 decimals), Holding, Allocation     (net worth)
   invest.rs            what a regular investment grows to (the arithmetic is in its header)  (projections)
   tags.rs              tags on bills: parsing a typed field, the filter, rename/merge/delete  (expenses)
   places.rs            where accounts are held: groups, subtotals, the places that moved  (net worth)
   demo.rs              demo::data() (realistic, today() = 2026-11-20) and demo::extreme()
   demo_more.rs         the demo with later features' data: placed() (accounts held at places),
-                       tagged() (bills with tags)
+                       tagged() (bills with tags), held() (placed, with holdings in two accounts)
 src/ui/                shared widgets (see "Shared widgets"), theme, icons, buttons, the gallery
 src/overview/          the landing dashboard (net_worth, tiles, lists, welcome = a new empty book)
 src/networth/          summary block + chart (summary.rs), accounts/compare table (table.rs),
                        place headings + the "Held at" field (places.rs), snapshots (history.rs),
-                       dialogs, actions.rs, tests.rs, update_tests.rs, places_tests.rs
+                       an account's own page (account.rs) and what it holds (holdings.rs,
+                       holding_form.rs), dialogs, actions.rs, tests.rs, update_tests.rs,
+                       places_tests.rs, holdings_tests.rs
 src/expenses/          stat strip + monthly bars (summary.rs), year over year + grid (tables.rs),
                        bills tab (bills.rs), bill dialog, categories dialog, tags (tags.rs: the
                        bill form's field, the toolbar filter, the Tags dialog), actions.rs, tests.rs
@@ -400,6 +403,8 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 | `networth-no-snapshot`, `networth-one-snapshot` | accounts but no balances / a single snapshot |
 | `networth-archived` | archived accounts listed |
 | `networth-places`, `networth-places-collapsed`, `networth-add-place`, `networth-update-places` | `demo_more::placed()`: accounts grouped by place with subtotals; two groups folded; Add account with "Held at" and its suggestions; Update balances under the same headings |
+| `networth-account`, `networth-account-over`, `networth-account-empty`, `networth-account-liability` | `demo_more::held()`: an account's page with four holdings and a little unallocated; holdings that exceed the balance (amber, with the one-button fix); no holdings yet; a debt's page (balance and history only) |
+| `networth-holding-add`, `networth-holding-add-over`, `networth-holding-next`, `networth-holding-edit` | the holding dialog: a ticker, shares and a value; one that would exceed the balance; after "Add another"; editing a holding without a ticker |
 | `overview-places`, `projections-places` | "Biggest changes" read by place; assumptions under place headings with their subtotal at the horizon |
 | `networth-add`, `networth-add-next`, `networth-add-invalid`, `networth-edit` | Add account (empty / after "Add another" / inline errors), Edit account |
 | `networth-update`, `networth-update-replace`, `networth-update-invalid`, `networth-update-long` | Update balances: new, replacing a same-date snapshot, errors, 18 accounts (scrolls) |
@@ -634,6 +639,16 @@ under "No place", last). Update balances, Projections' assumptions and Overview'
 changes" (a By account / By place switch) follow the same groups. A book that names no
 places looks as it did.
 
+**An account's page and its holdings.** A row of Net worth's table opens the account's own
+page (back with "‹ Net worth" or the sidebar): its balance and change, its balance over time,
+"Edit account…", and for an asset what it holds. A holding is a ticker and a number of shares
+(fractions allowed, with an optional value today from a statement), or without a ticker a
+name and an amount. Whatever the holdings don't account for is Unallocated, worked out, never
+typed and never negative; the total row is the balance. Holdings that come to more than the
+balance are allowed and shown in amber (a note, a piece of the bar, their own row), and one
+button records their total as today's balance. Holdings are the account's current make-up
+(`Data::holdings`), not part of snapshots.
+
 **Expenses.** Bills have a date, category, amount and optional payee/note. Categories are
 user-editable and each is flagged utility or not (defaults: Electricity, Gas, Water, Internet,
 Phone, Trash as utilities; Housing, Insurance, Groceries, Transport, Subscriptions, Health, Other
@@ -721,6 +736,13 @@ purpose):
   tracking began" and the monthly average count from the first bill carrying the tags.
   "Add another" clears the tags with everything else but the date and category (the owner's
   rule in item 8; the mockup kept them). The filter isn't remembered between launches.
+- Holdings: an account row opens its page rather than "Edit account" (which is a button on
+  the page; rows in the list shown before the first snapshot still open the dialog). Debts
+  have a page without holdings. A ticker holding may carry an optional name; with no value
+  typed it is worth nothing until one is. Shares are fixed-point with eight decimals
+  (`Quantity`, saved as a string). There is no per-holding "since" column: holdings aren't in
+  snapshots (TODO.md's design; the mockup drew one). Removing a holding asks first. Deleting
+  an account that has no history deletes its holdings; archiving keeps them.
 - Places: groups come in the order each place first appears among the accounts (the order
   accounts were added), not by size, so the table, Update balances and Projections agree and
   nothing jumps when a balance changes; names are compared ignoring case and outer space and

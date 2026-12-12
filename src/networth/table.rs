@@ -1,7 +1,7 @@
 //! Accounts: one table that is also the comparison. Every account with its balance in the two
 //! snapshots picked in the header (default: the one before the latest, and the latest), the
 //! change and its percent, and a year's trend; assets, liabilities and net worth as total rows.
-//! A row opens "Edit account". With one snapshot there is only its column.
+//! A row opens the account's own page (`account.rs`). With one snapshot there is only its column.
 //!
 //! When any account names a place ("Held at"), Assets and Liabilities each list their accounts
 //! under place headings with a subtotal (`places.rs`); a heading collapses its accounts.
@@ -268,10 +268,10 @@ fn account_row(s: &App, k: &Kit, c: &Cols, a: &Account, (from, to): (Option<Mone
         .role("button")
         .focusable(true)
         .label(said)
-        .help("Edit account")
+        .help("Open this account")
         .on_press({
             let id = a.id;
-            move |s: &mut App, _: &mut Tx| s.open_edit_account(id)
+            move |s: &mut App, _: &mut Tx| s.open_account(id)
         })
         .child(name)
         .children(cells(s, k, c, trend, Vals { from, to, liability: a.is_liability(), strong: false }))

@@ -52,6 +52,30 @@ pub const SCENES: &[Scene] = &[
         *s = App::scene(crate::model::demo_more::placed(), Route::NetWorth);
         s.open_update_balances(None);
     }),
+    ("networth-account", |s| account_scene(s, "Brokerage")),
+    ("networth-account-over", |s| account_scene(s, "Roth IRA")),
+    ("networth-account-empty", |s| account_scene(s, "401(k)")),
+    ("networth-account-liability", |s| account_scene(s, "Mortgage")),
+    ("networth-holding-add", |s| {
+        account_scene(s, "Brokerage");
+        holding_scene(s, "Brokerage", ("SCHD", "25", "1,650.00"));
+    }),
+    ("networth-holding-add-over", |s| {
+        // More than the balance has room for: allowed, and the dialog says what will happen.
+        account_scene(s, "Brokerage");
+        holding_scene(s, "Brokerage", ("QQQ", "12", "6,140.40"));
+    }),
+    ("networth-holding-next", |s| {
+        account_scene(s, "Brokerage");
+        holding_scene(s, "Brokerage", ("SCHD", "25", "1,650.00"));
+        s.submit_holding_and_stay_plain();
+    }),
+    ("networth-holding-edit", |s| {
+        account_scene(s, "Roth IRA");
+        if let Some(h) = s.data.holdings.iter().find(|h| h.name == "Target Retirement 2050") {
+            s.networth.holding = Some(super::HoldingForm::edit(h));
+        }
+    }),
     ("networth-add-invalid", |s| {
         *s = App::scene(demo::data(), Route::NetWorth);
         s.open_add_account();
@@ -151,4 +175,20 @@ pub fn many_accounts() -> Data {
         d.add_account(name, category);
     }
     d
+}
+
+/// The page of the demo account called `name`, with holdings (`demo_more::held`).
+fn account_scene(s: &mut App, name: &str) {
+    *s = App::scene(crate::model::demo_more::held(), Route::NetWorth);
+    s.networth.account = s.data.accounts.iter().find(|a| a.name == name).map(|a| a.id);
+}
+
+/// The Add holding dialog on `account` with a ticker, shares and a value typed.
+fn holding_scene(s: &mut App, account: &str, (ticker, shares, value): (&str, &str, &str)) {
+    let Some(id) = s.data.accounts.iter().find(|a| a.name == account).map(|a| a.id) else { return };
+    let mut f = super::HoldingForm::new(id);
+    f.ticker.edit = rune::TextEdit::new(ticker);
+    f.shares.edit = rune::TextEdit::new(shares);
+    f.value.edit = rune::TextEdit::new(value);
+    s.networth.holding = Some(f);
 }

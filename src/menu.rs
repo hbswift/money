@@ -101,6 +101,9 @@ pub fn dialog_open(s: &App) -> bool {
         if n.add.is_some() || n.edit.is_some() || n.update.is_some() || n.delete_account.is_some() || n.delete_snapshot.is_some() {
             return true;
         }
+        if n.holding.is_some() || n.delete_holding.is_some() {
+            return true;
+        }
     }
     {
         let e = &s.expenses;

@@ -10,6 +10,7 @@ mod date;
 pub mod demo;
 pub mod demo_more;
 pub mod expenses;
+pub mod holdings;
 mod ids;
 pub mod invest;
 mod money;
@@ -28,7 +29,7 @@ pub use book::{BookColor, BookSummary};
 #[allow(unused_imports)]
 pub use date::{Date, month_short};
 pub use expenses::{Bill, ExpenseCategory};
-pub use ids::{AccountId, BillId, CategoryId, ScenarioId, SnapshotId};
+pub use ids::{AccountId, BillId, CategoryId, HoldingId, ScenarioId, SnapshotId};
 #[allow(unused_imports)]
 pub use money::{MAX_CENTS, MINUS, Money, ParseMoneyError, group_thousands};
 pub use projection::{Assumption, Scenario, ScenarioPreset};
@@ -52,6 +53,9 @@ pub struct Data {
     pub categories: Vec<ExpenseCategory>,
     pub bills: Vec<Bill>,
     pub scenarios: Vec<Scenario>,
+    /// What accounts are made of (`model::holdings`): their current make-up, not history.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub holdings: Vec<holdings::Holding>,
     /// Projections' "A regular investment" inputs.
     #[serde(skip_serializing_if = "invest::InvestPlan::is_default")]
     pub invest: invest::InvestPlan,
@@ -89,6 +93,7 @@ impl Default for Data {
             categories: Vec::new(),
             bills: Vec::new(),
             scenarios: Vec::new(),
+            holdings: Vec::new(),
             invest: invest::InvestPlan::default(),
             next_id: 1,
         }
@@ -145,6 +150,7 @@ impl Data {
             .chain(self.categories.iter().map(|c| c.id.0))
             .chain(self.bills.iter().map(|b| b.id.0))
             .chain(self.scenarios.iter().map(|s| s.id.0))
+            .chain(self.holdings.iter().map(|h| h.id.0))
             .max()
             .unwrap_or(0);
         self.next_id = self.next_id.max(max + 1);

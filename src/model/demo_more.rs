@@ -58,3 +58,29 @@ pub fn tagged() -> Data {
     }
     d
 }
+
+/// [`placed`] with holdings in two accounts: the brokerage account almost all allocated
+/// (four funds and shares, a little left over), and the Roth IRA holding more than its
+/// balance says (a balance out of date). The 401(k) has none.
+pub fn held() -> Data {
+    use super::holdings::{HoldingInput, Quantity};
+    let mut d = placed();
+    let account = |d: &Data, name: &str| d.accounts.iter().find(|a| a.name == name).map(|a| a.id);
+    let holding = |name: &str, ticker: &str, shares: &str, cents: i64| HoldingInput {
+        name: name.to_owned(),
+        ticker: ticker.to_owned(),
+        quantity: Quantity::parse(shares).unwrap_or_default(),
+        value: super::Money::from_cents(cents),
+    };
+    if let Some(a) = account(&d, "Brokerage") {
+        d.add_holding(a, holding("Vanguard Total Stock Market ETF", "VTI", "135", 3_933_900));
+        d.add_holding(a, holding("Vanguard Total Intl Stock ETF", "VXUS", "240", 1_638_000));
+        d.add_holding(a, holding("Apple", "AAPL", "26", 629_668));
+        d.add_holding(a, holding("Vanguard Total Bond Market ETF", "BND", "60", 438_360));
+    }
+    if let Some(a) = account(&d, "Roth IRA") {
+        d.add_holding(a, holding("Vanguard Total Stock Market ETF", "VTI", "100", 2_914_000));
+        d.add_holding(a, holding("Target Retirement 2050", "", "", 2_100_000));
+    }
+    d
+}

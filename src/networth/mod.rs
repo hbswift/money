@@ -12,15 +12,20 @@
 //! Before the first snapshot the block and tabs give way to a prompt to record balances.
 //! Arithmetic lives in `model/accounts.rs`; these views only format and lay out.
 
+mod account;
 mod actions;
 mod add_account;
 mod cells;
 mod edit_account;
 mod history;
+mod holding_form;
+mod holdings;
 mod places;
 mod scenes;
 mod summary;
 mod table;
+#[cfg(test)]
+mod holdings_tests;
 #[cfg(test)]
 mod places_tests;
 #[cfg(test)]
@@ -34,6 +39,7 @@ use rune_kit::{Kit, SegmentedControl, SelectState, TableState};
 
 pub use add_account::AddAccount;
 pub use edit_account::EditAccount;
+pub use holding_form::HoldingForm;
 pub use scenes::SCENES;
 pub use update::UpdateBalances;
 
@@ -81,6 +87,14 @@ pub struct Ui {
     pub delete_account: Option<AccountId>,
     /// The "Update balances" form (new or editing a snapshot), while it's open.
     pub update: Option<UpdateBalances>,
+    /// The account whose own page shows (one level below the table); `None`: the table.
+    pub account: Option<AccountId>,
+    /// That page's chart's hovered point.
+    pub account_hover: Option<usize>,
+    /// The add / edit holding dialog, while open.
+    pub holding: Option<HoldingForm>,
+    /// A holding waiting for "Remove holding?" to be confirmed.
+    pub delete_holding: Option<crate::model::HoldingId>,
     /// Lists archived accounts under the active ones.
     pub show_archived: bool,
     /// Place groups folded shut in the accounts table: `(under liabilities, place key)`.
@@ -104,6 +118,10 @@ impl Default for Ui {
             edit: None,
             delete_account: None,
             update: None,
+            account: None,
+            account_hover: None,
+            holding: None,
+            delete_holding: None,
             show_archived: false,
             collapsed: Default::default(),
             compare: ComparePick::default(),
@@ -121,6 +139,10 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     edit_account::dialogs(s, k, layer);
     update::dialog(s, k, layer);
     history::confirm_delete(s, k, layer);
+    holding_form::dialogs(s, k, layer);
+    if let Some(a) = s.networth.account.and_then(|id| d.account(id)) {
+        return account::view(s, cx, k, a);
+    }
     let header = header(s, k);
     if d.accounts.is_empty() {
         let empty = EmptyState::new(

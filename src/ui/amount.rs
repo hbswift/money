@@ -210,11 +210,12 @@ pub struct LabeledInput<'a> {
     placeholder: String,
     key: Option<String>,
     select_all: bool,
+    help: Option<String>,
 }
 
 impl<'a> LabeledInput<'a> {
     pub fn new(draft: &'a TextDraft, label: impl Into<String>) -> LabeledInput<'a> {
-        LabeledInput { draft, label: label.into(), placeholder: String::new(), key: None, select_all: false }
+        LabeledInput { draft, label: label.into(), placeholder: String::new(), key: None, select_all: false, help: None }
     }
 
     pub fn placeholder(mut self, p: impl Into<String>) -> Self {
@@ -224,6 +225,12 @@ impl<'a> LabeledInput<'a> {
 
     pub fn key(mut self, key: impl Into<String>) -> Self {
         self.key = Some(key.into());
+        self
+    }
+
+    /// Help under the field (replaced by the error when there is one).
+    pub fn help(mut self, help: impl Into<String>) -> Self {
+        self.help = Some(help.into());
         self
     }
 
@@ -248,6 +255,10 @@ impl<'a> LabeledInput<'a> {
         if let Some(key) = self.key {
             input = input.key(key);
         }
-        Field::new().label(self.label).control(input).error_opt(self.draft.error.clone()).build(k)
+        let mut field = Field::new().label(self.label).control(input).error_opt(self.draft.error.clone());
+        if let Some(h) = self.help {
+            field = field.suffix(h);
+        }
+        field.build(k)
     }
 }

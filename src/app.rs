@@ -164,6 +164,9 @@ impl App {
 
     pub fn navigate(&mut self, route: Route) {
         self.route = route;
+        // Net worth from the sidebar or the menu means the accounts table, not the account
+        // page that was left open.
+        self.networth.account = None;
         if route == Route::Settings {
             self.refresh_books();
         }

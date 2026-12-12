@@ -13,7 +13,7 @@ use crate::ui::theme::{CARD_LABEL, book_ink};
 use crate::ui::{ChangeText, EmptyState, MoneyText, card, icons, series_color};
 
 /// The headline (34 / 40 bold, tabular).
-const FIGURE: TextStyle = TextStyle::new(34.0, 700.0).lh(40.0).features("'tnum' 1");
+pub(super) const FIGURE: TextStyle = TextStyle::new(34.0, 700.0).lh(40.0).features("'tnum' 1");
 
 /// `Oct 1` in `latest`'s year, else `Oct 1, 2025`.
 fn brief(d: Date, latest: Date) -> String {
