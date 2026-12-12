@@ -37,6 +37,19 @@ fn every_command_has_a_menu_item_and_a_parseable_unique_shortcut() {
 }
 
 #[test]
+fn about_gives_the_version_and_a_build_number() {
+    let (version, build) = super::about_version();
+    assert_eq!(version, env!("CARGO_PKG_VERSION"));
+    assert!(!build.is_empty() && build.bytes().all(|b| b.is_ascii_digit()), "{build}");
+    assert_eq!(super::build_number("96"), "96");
+    assert_eq!(super::build_number(" 96\n"), "96");
+    // Never empty (AppKit would then leave the brackets out) and never words.
+    assert_eq!(super::build_number(""), "0");
+    assert_eq!(super::build_number("unknown"), "0");
+    assert_eq!(super::build_number("9a"), "0");
+}
+
+#[test]
 fn number_shortcuts_switch_screens_and_comma_opens_settings() {
     let mut rt = runtime(App::scene(demo::data(), Route::Settings));
     rt.frame(0.0);

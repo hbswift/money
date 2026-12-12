@@ -10,8 +10,11 @@ EXE="money"
 MIN_MACOS="13.0"
 VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
 # The build number counts commits, so two builds of the same version can still be told apart
-# (About Money shows "Version <version> (<build>)").
-BUILD="$(git rev-list --count HEAD 2>/dev/null || echo 0)"
+# (About Money shows "Version <version> (<build>)"). MONEY_BUILD carries it into the binary
+# (build.rs), so About and Info.plist's CFBundleVersion are the same number.
+BUILD="${MONEY_BUILD:-$(git rev-list --count HEAD 2>/dev/null || echo 0)}"
+case "$BUILD" in '' | *[!0-9]*) BUILD=0 ;; esac
+export MONEY_BUILD="$BUILD"
 
 TARGET_DIR="${CARGO_TARGET_DIR:-target}"
 DIST="dist"
