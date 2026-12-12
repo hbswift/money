@@ -958,7 +958,9 @@ purpose):
   holdings plus the unallocated part". In Update balances a line left at the amount the form
   offered is recorded as `Kept`, not `Typed`, so a refresh later that day may still reprice
   that account; a line whose field was touched counts as typed by hand, even at the amount
-  offered (`1,000` typed over `1000.00`). Undo is offered while the
+  offered (`1,000` typed over `1000.00`, or the same digits typed again: the field's own
+  `is_pristine`). A snapshot edited onto another date keeps how its untouched balances were
+  recorded. Undo is offered while the
   banner is up (it isn't kept in the file). Requests go one symbol at a time; after a refusal
   (HTTP 429) or two requests without an answer the rest aren't tried. The quote's time is
   shown as the newest among what was priced, and per account on its page. A quote's currency

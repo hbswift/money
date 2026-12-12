@@ -151,9 +151,13 @@ impl App {
         // left as offered was recorded, not typed (a price refresh that day may update it), and
         // a line left as the day has it keeps how it came to be there. A line whose field was
         // touched was typed by hand, and stands, even when it comes to the amount offered
-        // (`1,000` over the offered `1000.00`).
+        // (`1,000` over the offered `1000.00`, or the very same digits typed again: the field
+        // knows whether it was edited).
         let offered = self.data.balance_form(self.networth.update.as_ref()?.editing);
         let on_day = self.networth.update.as_ref().and_then(|f| f.date.date()).and_then(|d| self.data.snapshot_on(d)).cloned();
+        // The snapshot being edited: moved to another date, its untouched lines keep how they
+        // came to be recorded (typed by hand stays typed; a price refresh's stays one).
+        let edited = self.networth.update.as_ref().and_then(|f| f.editing).and_then(|id| self.data.snapshot(id)).cloned();
         let form = self.networth.update.as_mut()?;
         let date = form.date.validate();
         let mut balances = Vec::new();
@@ -166,11 +170,12 @@ impl App {
             match line.amount.validate(&symbol, true) {
                 Some(amount) => {
                     let there = on_day.as_ref().and_then(|s| s.balances.iter().find(|b| b.account == line.account));
-                    let untouched = offered.iter().any(|(id, m)| *id == line.account && AmountDraft::new(*m).edit.text == line.amount.edit.text);
+                    let untouched = line.amount.edit.is_pristine() && offered.iter().any(|(id, m)| *id == line.account && AmountDraft::new(*m).edit.text == line.amount.edit.text);
+                    let was = edited.as_ref().and_then(|s| s.balances.iter().find(|b| b.account == line.account));
                     let by = match there {
                         _ if !untouched => By::Typed,
                         Some(b) if b.amount == amount => b.by,
-                        _ => By::Kept,
+                        _ => was.filter(|b| b.amount == amount).map_or(By::Kept, |b| b.by),
                     };
                     balances.push(Balance { account: line.account, amount, by });
                 }

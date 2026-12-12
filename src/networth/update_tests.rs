@@ -383,3 +383,47 @@ fn thin_states() {
     frames(&mut rt, 2);
     assert!(node(&rt.accessibility_json(), "networth/snapshots").is_some());
 }
+
+#[test]
+fn a_balance_typed_again_exactly_as_offered_was_still_typed_by_hand() {
+    use crate::model::prices::By;
+    let mut rt = start(demo::data());
+    let (checking, savings) = (account(&rt, "Everyday Checking"), account(&rt, "High-Yield Savings"));
+    open_update(&mut rt);
+    // The first amount is focused with its text selected; the very same digits are typed
+    // over it, and the next line is tabbed past.
+    assert!(focused(&rt, checking));
+    let offered = line_text(&rt, checking);
+    type_text(&mut rt, &offered);
+    assert_eq!(line_text(&rt, checking), offered);
+    press(&mut rt, Key::Tab);
+    assert!(focused(&rt, savings));
+    press(&mut rt, Key::Enter);
+    frames(&mut rt, 3);
+    assert!(rt.state.networth.update.is_none(), "saved");
+    let snap = rt.state.data.snapshot_on(demo::today()).cloned().unwrap_or_else(|| panic!("today's snapshot"));
+    assert_eq!(snap.by(checking), Some(By::Typed), "typed by hand, so a refresh that day leaves it");
+    assert_eq!(snap.by(savings), Some(By::Kept), "tabbed past, not typed");
+}
+
+#[test]
+fn a_snapshot_moved_to_another_date_keeps_how_its_balances_were_recorded() {
+    use crate::model::prices::By;
+    let mut rt = start(demo::data());
+    // January's balances were typed by hand (as every snapshot from before price refreshes).
+    let jan = rt.state.data.snapshots.iter().find(|s| s.date.iso() == "2026-01-01").cloned().unwrap_or_else(|| panic!());
+    assert!(jan.balances.iter().all(|b| b.by == By::Typed));
+    let today = demo::today();
+    assert!(rt.state.data.snapshot_on(today).is_none());
+    rt.update(move |s, _| {
+        s.open_update_balances(Some(jan.id));
+        if let Some(f) = &mut s.networth.update {
+            f.date = crate::ui::DateDraft::new(today);
+        }
+        s.submit_update_balances();
+    });
+    frames(&mut rt, 2);
+    let moved = rt.state.data.snapshot_on(today).cloned().unwrap_or_else(|| panic!("moved to today"));
+    assert_eq!(moved.balances.len(), jan.balances.len());
+    assert!(moved.balances.iter().all(|b| b.by == By::Typed), "still typed by hand, so a refresh today leaves them: {:?}", moved.balances);
+}
