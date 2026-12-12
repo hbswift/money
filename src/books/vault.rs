@@ -9,6 +9,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use super::crypt::Lock;
 pub use super::keys::Keys;
+use super::touch_id;
+use crate::log::Log;
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -88,73 +90,41 @@ impl LockAfter {
 /// Asking for a fingerprint.
 #[derive(Clone)]
 pub enum Presence {
-    /// Touch ID, where the Mac has it.
+    /// Touch ID, where the Mac has it (`touch_id.rs`: LocalAuthentication, in this process).
     System,
     /// Tests: whether there is a sensor, and what the next fingerprints answer.
     Scripted { available: bool, answers: Arc<Mutex<Vec<bool>>> },
 }
 
 impl Presence {
-    /// Whether a fingerprint can be asked for on this Mac.
-    pub fn available(&self) -> bool {
+    /// Whether a fingerprint can be asked for on this Mac; if not, why.
+    fn available(&self) -> Result<(), String> {
         match self {
-            Presence::System => system_presence(None).unwrap_or(false),
-            Presence::Scripted { available, .. } => *available,
+            Presence::System => touch_id::available().map_err(|r| r.to_string()),
+            Presence::Scripted { available: true, .. } => Ok(()),
+            Presence::Scripted { available: false, .. } => Err("no fingerprint sensor (scripted)".into()),
         }
     }
 
     /// Asks for a fingerprint, saying `reason`. `Ok(false)`: it wasn't given (cancelled, no
-    /// match).
-    pub fn confirm(&self, reason: &str) -> Result<bool, String> {
+    /// match), with the system's words for it. `Err`: it couldn't be asked for.
+    fn confirm(&self, reason: &str) -> Result<(bool, String), String> {
         match self {
-            Presence::System => system_presence(Some(reason)),
+            Presence::System => match touch_id::confirm(reason) {
+                Ok(()) => Ok((true, "a fingerprint was given".into())),
+                // Failed to match, cancelled by the person, "Use Password…", cancelled by the
+                // system (the Mac slept, another app came forward) or by the app.
+                Err(r) if matches!(r.code, -1 | -2 | -3 | -4 | -9) => Ok((false, r.to_string())),
+                Err(r) => Err(r.to_string()),
+            },
             Presence::Scripted { available: false, .. } => Err("Touch ID isn't available".into()),
             Presence::Scripted { answers, .. } => {
                 let mut a = answers.lock().unwrap_or_else(PoisonError::into_inner);
-                Ok(if a.is_empty() { false } else { a.remove(0) })
+                let given = if a.is_empty() { false } else { a.remove(0) };
+                Ok((given, "scripted".into()))
             }
         }
     }
-}
-
-/// Touch ID through LocalAuthentication, reached with `osascript`'s JavaScript bridge as
-/// `books::trash` reaches the Trash (the crate forbids `unsafe`, and the pinned Rune answers
-/// "unavailable" for user presence on macOS). Biometrics only: no fall-back to the login
-/// password, since the book's own password is the fall-back. `None`: only ask whether Touch ID
-/// can be used. NOT RUN ON A MAC YET (see ENCRYPTION.md); any failure reads as "not available",
-/// and the app asks for the password.
-#[cfg(target_os = "macos")]
-fn system_presence(reason: Option<&str>) -> Result<bool, String> {
-    const SCRIPT: &str = "ObjC.import('LocalAuthentication'); ObjC.import('Foundation');\
-        function run(argv) {\
-          var ctx = $.LAContext.alloc.init;\
-          var policy = 1;\
-          if (!ctx.canEvaluatePolicyError(policy, Ref())) { return 'unavailable'; }\
-          if (argv.length === 0) { return 'available'; }\
-          var done = false, ok = false;\
-          ctx.evaluatePolicyLocalizedReasonReply(policy, argv[0], function (success, error) { ok = success; done = true; });\
-          var until = $.NSDate.dateWithTimeIntervalSinceNow(120);\
-          while (!done && $.NSDate.date.compare(until) < 0) {\
-            $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.1));\
-          }\
-          return ok ? 'yes' : 'no';\
-        }";
-    let mut cmd = std::process::Command::new("/usr/bin/osascript");
-    cmd.args(["-l", "JavaScript", "-e", SCRIPT]);
-    if let Some(r) = reason {
-        cmd.arg(r);
-    }
-    let out = cmd.output().map_err(|e| format!("Touch ID couldn't be asked for ({e})"))?;
-    match String::from_utf8_lossy(&out.stdout).trim() {
-        "available" | "yes" => Ok(true),
-        "no" | "unavailable" => Ok(false),
-        _ => Err(format!("Touch ID couldn't be asked for ({})", String::from_utf8_lossy(&out.stderr).trim())),
-    }
-}
-
-#[cfg(not(target_os = "macos"))]
-fn system_presence(_: Option<&str>) -> Result<bool, String> {
-    Ok(false)
 }
 
 /// This Mac's hardware UUID (`ioreg`), which the Keychain items carry so that they unlock
@@ -222,7 +192,8 @@ impl Security {
     }
 }
 
-/// The Keychain as Money uses it: the unlock window and Touch ID.
+/// The Keychain as Money uses it: the unlock window and Touch ID. It also carries the app's
+/// log to the store's thread, which is where every file, Keychain and Touch ID call is made.
 #[derive(Clone)]
 pub struct Vault {
     creds: Credentials,
@@ -233,20 +204,25 @@ pub struct Vault {
     /// Seconds since 1970; tests move it.
     clock: Arc<AtomicU64>,
     real_clock: bool,
+    /// Where every Keychain and Touch ID call, and what it answered, is written down (never
+    /// what an item holds, or the salt that names it).
+    log: Log,
+}
+
+/// A Keychain item's kind, in the log's words.
+fn kind(service: &str) -> &'static str {
+    if service == TOUCH_ID { "the Touch ID item" } else { "the unlock-window item" }
 }
 
 impl Vault {
     /// The real one: the Mac's Keychain (in a headless run, Rune's in-memory stand-in) and
-    /// Touch ID.
-    pub fn system(policy: LockAfter) -> Vault {
-        Vault {
-            creds: Credentials::system(),
-            device: system_device(),
-            presence: Presence::System,
-            policy: Arc::new(Mutex::new(policy)),
-            clock: Arc::default(),
-            real_clock: true,
+    /// Touch ID, with the log the app writes.
+    pub fn system(policy: LockAfter, log: Log) -> Vault {
+        let device = system_device();
+        if device.is_none() {
+            log.line("keychain", "this Mac's hardware UUID couldn't be read (ioreg), so no key will be kept in the Keychain: books ask for their password every time, and Touch ID can't be turned on");
         }
+        Vault { creds: Credentials::system(), device, presence: Presence::System, policy: Arc::new(Mutex::new(policy)), clock: Arc::default(), real_clock: true, log }
     }
 
     /// A vault of its own in memory, with no fingerprint sensor: what every `Store` gets unless
@@ -265,7 +241,35 @@ impl Vault {
             policy: Arc::default(),
             clock: Arc::new(AtomicU64::new(1_800_000_000)),
             real_clock: false,
+            log: Log::memory(),
         }
+    }
+
+    /// The log (the app's, in the real app; in memory in tests).
+    pub fn log(&self) -> &Log {
+        &self.log
+    }
+
+    /// Whether a fingerprint can be asked for on this Mac now.
+    pub fn can_touch_id(&self) -> bool {
+        match self.presence.available() {
+            Ok(()) => true,
+            Err(why) => {
+                self.log.line("touch-id", format!("not available: {why}"));
+                false
+            }
+        }
+    }
+
+    /// Asks for a fingerprint, saying `reason`; what was answered goes in the log.
+    fn ask_fingerprint(&self, reason: &str) -> Result<bool, String> {
+        let said = self.presence.confirm(reason);
+        match &said {
+            Ok((true, _)) => self.log.line("touch-id", format!("asked to {reason}: a fingerprint was given")),
+            Ok((false, why)) => self.log.line("touch-id", format!("asked to {reason}: not given: {why}")),
+            Err(why) => self.log.line("touch-id", format!("asked to {reason}: couldn't be asked: {why}")),
+        }
+        said.map(|(given, _)| given)
     }
 
     pub fn now(&self) -> u64 {
@@ -302,11 +306,24 @@ impl Vault {
     }
 
     fn read(&self, service: &str, id: &str) -> Option<Item> {
-        let found = self.creds.read_account(service, id).ok()??;
-        let item: Item = serde_json::from_slice(found.secret()).ok()?;
+        let found = match self.creds.read_account(service, id) {
+            Ok(Some(found)) => found,
+            Ok(None) => return None,
+            Err(e) => {
+                // Denied is what a Keychain prompt answered "Deny" gives (a new build of an
+                // ad-hoc signed app is a stranger to the items an older build made).
+                self.log.line("keychain", format!("reading {}: {e}", kind(service)));
+                return None;
+            }
+        };
+        let Ok(item) = serde_json::from_slice::<Item>(found.secret()) else {
+            self.log.line("keychain", format!("reading {}: it isn't one Money wrote", kind(service)));
+            return None;
+        };
         // Made on another Mac (a migrated Keychain): it unlocks nothing here.
         if self.device.as_deref() != Some(item.device.as_str()) {
-            self.creds.delete_account(service, id).ok();
+            self.log.line("keychain", format!("{} was made on another Mac: deleted", kind(service)));
+            self.delete(service, id);
             return None;
         }
         Some(item)
@@ -316,7 +333,20 @@ impl Vault {
         let Some(device) = self.device.clone() else { return Err("this Mac couldn't be identified".into()) };
         let item = Item { v: 1, device, key: B64.encode(lock.key_bytes()), at, until };
         let bytes = zeroize::Zeroizing::new(serde_json::to_vec(&item).map_err(|e| e.to_string())?);
-        self.creds.write_account(service, &lock.salt_id(), &bytes).map_err(|e| e.to_string())
+        let said = self.creds.write_account(service, &lock.salt_id(), &bytes).map_err(|e| e.to_string());
+        match &said {
+            Ok(()) => self.log.line("keychain", format!("wrote {}", kind(service))),
+            Err(e) => self.log.line("keychain", format!("writing {}: {e}", kind(service))),
+        }
+        said
+    }
+
+    fn delete(&self, service: &str, id: &str) {
+        match self.creds.delete_account(service, id) {
+            Ok(true) => self.log.line("keychain", format!("deleted {}", kind(service))),
+            Ok(false) => {}
+            Err(e) => self.log.line("keychain", format!("deleting {}: {e}", kind(service))),
+        }
     }
 
     fn lock_of(item: &Item, e: &Envelope) -> Option<Lock> {
@@ -330,7 +360,7 @@ impl Vault {
         let (now, window) = (self.now(), self.policy().seconds());
         let id = lock.salt_id();
         if window == 0 {
-            self.creds.delete_account(WINDOW, &id).ok();
+            self.delete(WINDOW, &id);
         } else {
             self.write(WINDOW, lock, now, now + window).ok();
         }
@@ -339,7 +369,7 @@ impl Vault {
 
     /// What the app shows about a book whose lock is `id`, unlocked at `at` for `window`.
     pub fn security(&self, id: &str, at: u64, window: u64) -> Security {
-        Security { id: id.to_owned(), unlocked_at: at, window, touch_id: self.touch_id_on(id), can_touch_id: self.presence.available() }
+        Security { id: id.to_owned(), unlocked_at: at, window, touch_id: self.touch_id_on(id), can_touch_id: self.can_touch_id() }
     }
 
     /// The key kept for the window, if it is still running: until the unlock time plus the
@@ -350,7 +380,8 @@ impl Vault {
         let window = item.until.saturating_sub(item.at).min(self.policy().seconds());
         let now = self.now();
         if now >= item.at + window || now < item.at {
-            self.creds.delete_account(WINDOW, &id).ok();
+            self.log.line("keychain", "the unlock window has run out: the book asks again");
+            self.delete(WINDOW, &id);
             return None;
         }
         let lock = Self::lock_of(&item, e)?;
@@ -362,16 +393,36 @@ impl Vault {
         self.read(TOUCH_ID, id).is_some()
     }
 
-    /// Keeps the key for Touch ID (the offer was accepted).
-    pub fn enable_touch_id(&self, lock: &Lock) -> Result<(), String> {
-        if !self.presence.available() {
-            return Err("Touch ID isn't available on this Mac".into());
+    /// Turns Touch ID on for the book `book`: asks for a fingerprint (so it is known to work
+    /// here before it is relied on), then keeps the key for it. `Err` says why not, in words
+    /// for the screen.
+    pub fn enable_touch_id(&self, lock: &Lock, book: &str) -> Result<(), String> {
+        if let Err(why) = self.presence.available() {
+            self.log.line("touch-id", format!("turning on for \u{201c}{book}\u{201d}: not available: {why}"));
+            return Err(format!("Touch ID can't be used on this Mac now ({why}). Check Touch ID in System Settings, then turn it on in Money's Settings"));
         }
-        self.write(TOUCH_ID, lock, self.now(), 0)
+        match self.ask_fingerprint(&format!("turn on Touch ID for the Money book \u{201c}{book}\u{201d}")) {
+            Ok(true) => {}
+            Ok(false) => return Err("no fingerprint was given, so Touch ID stays off. It can be turned on in Settings".into()),
+            Err(why) => return Err(format!("the fingerprint couldn't be asked for ({why})")),
+        }
+        self.write(TOUCH_ID, lock, self.now(), 0).map_err(|e| format!("the Keychain didn't keep the book's key ({e}). Unlock the Mac's login keychain and allow Money, then turn Touch ID on in Settings"))?;
+        // Read back: what was written must be there to be used.
+        if !self.touch_id_on(&lock.salt_id()) {
+            return Err("the Keychain kept the book's key but wouldn't give it back. Allow Money in the Keychain's prompt, then turn Touch ID on in Settings".into());
+        }
+        self.log.line("touch-id", format!("turned on for \u{201c}{book}\u{201d}"));
+        Ok(())
+    }
+
+    /// Keeps `lock` for Touch ID without asking for a fingerprint: the book's password was
+    /// changed (its current one given a moment ago) and Touch ID was on for the old key.
+    pub fn carry_touch_id(&self, lock: &Lock) {
+        self.write(TOUCH_ID, lock, self.now(), 0).ok();
     }
 
     pub fn disable_touch_id(&self, id: &str) {
-        self.creds.delete_account(TOUCH_ID, id).ok();
+        self.delete(TOUCH_ID, id);
     }
 
     /// Asks for a fingerprint and, only if it is given, reads the key kept for Touch ID.
@@ -379,9 +430,10 @@ impl Vault {
     pub fn fingerprint(&self, e: &Envelope, book: &str) -> Result<Option<Lock>, String> {
         let id = e.salt_id();
         if !self.touch_id_on(&id) {
+            self.log.line("touch-id", format!("unlocking \u{201c}{book}\u{201d}: no key is kept for Touch ID"));
             return Ok(None);
         }
-        if !self.presence.confirm(&format!("unlock the Money book \u{201c}{book}\u{201d}"))? {
+        if !self.ask_fingerprint(&format!("unlock the Money book \u{201c}{book}\u{201d}"))? {
             return Ok(None);
         }
         Ok(self.read(TOUCH_ID, &id).and_then(|item| Self::lock_of(&item, e)))
@@ -389,10 +441,10 @@ impl Vault {
 
     /// Forgets the window's key ("Lock now", an expired window): the book asks again.
     pub fn forget_window(&self, id: &str) {
-        self.creds.delete_account(WINDOW, id).ok();
+        self.delete(WINDOW, id);
     }
 
-    /// Forgets both items (the password changed or was removed, "Lock now", the book deleted).
+    /// Forgets both items (the password was removed, the book deleted).
     pub fn forget(&self, id: &str) {
         self.forget_window(id);
         self.disable_touch_id(id);

@@ -98,13 +98,15 @@ pub struct Settings {
     /// Refresh prices asks before sending anything.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub currency_code: String,
-    /// The owner agreed, for this book, to ask the price services when "Refresh prices" is
-    /// pressed (the app's only network access).
+    /// Settings' Prices switch, with `price_services`: the owner allows, for this book, the
+    /// price services to be asked when "Refresh prices" is pressed (the app's only network
+    /// access). Read through `Data::prices_on`, which wants every service named.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub price_consent: bool,
-    /// The price services that consent names (`yahoo`, `coingecko`): one that isn't here is
-    /// asked about, saying what it would be sent, before anything goes to it. Names, so a
-    /// service a later version adds doesn't make this file unreadable.
+    /// The price services allowed (`yahoo`, `coingecko`): the switch writes them all, and is
+    /// on only while they are all here (a file from when each was agreed to separately, with
+    /// one missing, reads as off). Names, so a service a later version adds doesn't make this
+    /// file unreadable.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub price_services: Vec<String>,
 }

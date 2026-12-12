@@ -198,33 +198,40 @@ fn pence_are_never_read_as_pounds() {
 }
 
 #[test]
-fn consent_is_per_service() {
+fn the_prices_switch_is_one_agreement_to_every_service() {
     let mut b = book();
     assert_eq!(b.d.price_services(), [Service::Yahoo]);
-    assert_eq!(b.d.services_to_ask(), [Service::Yahoo]);
-    b.d.agree_to(&[Service::Yahoo]);
-    assert!(b.d.agreed_to(Service::Yahoo) && !b.d.agreed_to(Service::CoinGecko));
-    assert!(b.d.services_to_ask().is_empty());
-    // A coin is added later: CoinGecko hasn't been agreed to, whatever was said about Yahoo.
+    assert!(!b.d.prices_on(), "off until the owner turns it on");
+    b.d.set_prices_on(true);
+    assert!(b.d.prices_on());
+    // It is saved in the fields books have always had, every service by name; a name this
+    // version doesn't know doesn't spoil the file.
+    let json = serde_json::to_string(&b.d.settings).unwrap_or_default();
+    assert!(json.contains(r#""price_consent":true"#) && json.contains(r#""price_services":["yahoo","coingecko"]"#), "{json}");
+    let later: crate::model::Settings = serde_json::from_str(r#"{"price_consent":true,"price_services":["yahoo","another","coingecko"]}"#).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(later.price_services, ["yahoo", "another", "coingecko"]);
+    // A coin added later needs no second question: the switch already said both.
     b.d.add_holding(b.brokerage, HoldingInput { coin: "bitcoin".into(), quantity: Quantity::parse("0.1").unwrap_or_default(), value: usd(500_000), ..Default::default() });
     assert_eq!(b.d.price_services(), [Service::Yahoo, Service::CoinGecko]);
-    assert_eq!(b.d.services_to_ask(), [Service::CoinGecko]);
-    b.d.agree_to(&[Service::CoinGecko]);
-    assert!(b.d.services_to_ask().is_empty());
-    // It is saved by name, and a name this version doesn't know doesn't spoil the file.
-    let json = serde_json::to_string(&b.d.settings).unwrap_or_default();
-    assert!(json.contains(r#""price_services":["yahoo","coingecko"]"#), "{json}");
-    let later: crate::model::Settings = serde_json::from_str(r#"{"price_consent":true,"price_services":["yahoo","another"]}"#).unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(later.price_services, ["yahoo", "another"]);
-    // The off switch asks about everything again.
+    assert!(b.d.prices_on());
+    // Off leaves nothing in the file; turning it on twice names each service once.
     b.d.withdraw_price_consent();
-    assert_eq!(b.d.services_to_ask(), [Service::Yahoo, Service::CoinGecko]);
-    // A file from before consent named its services: the bare flag agrees to none of them.
+    assert!(!b.d.prices_on() && !b.d.settings.price_consent && b.d.settings.price_services.is_empty());
+    b.d.set_prices_on(true);
+    b.d.set_prices_on(true);
+    assert_eq!(b.d.settings.price_services, ["yahoo", "coingecko"]);
+    b.d.set_prices_on(false);
+    // A file from before the switch: on only if it had agreed to every service. One service
+    // of the two, or the older bare flag (which named none), reads as off.
     let mut old = book();
     old.d.settings.price_consent = true;
-    assert_eq!(old.d.services_to_ask(), [Service::Yahoo]);
-    old.d.agree_to(&[]);
-    assert!(!old.d.settings.price_consent);
+    assert!(!old.d.prices_on(), "the bare flag");
+    old.d.settings.price_services = vec!["yahoo".into()];
+    assert!(!old.d.prices_on(), "Yahoo alone");
+    old.d.settings.price_services = vec!["coingecko".into(), "yahoo".into()];
+    assert!(old.d.prices_on(), "both, in any order");
+    old.d.settings.price_consent = false;
+    assert!(!old.d.prices_on(), "the list without the flag");
     assert!(!serde_json::to_string(&Data::new_file()).unwrap_or_default().contains("price_services"));
 }
 

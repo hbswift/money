@@ -22,6 +22,7 @@ pub mod import;
 pub mod keys;
 pub mod lock;
 pub mod forms;
+pub mod import_dialog;
 pub mod manage;
 pub mod migrate;
 pub mod new_book;
@@ -29,6 +30,7 @@ pub mod note;
 pub mod replies;
 pub mod scenes;
 pub mod switcher;
+pub mod touch_id;
 pub mod trash;
 pub mod vault;
 
@@ -48,10 +50,10 @@ mod lock_timing_tests;
 use std::path::PathBuf;
 
 pub use folder::BookFile;
-pub use forms::{NewBook, RenameBook};
+pub use forms::{ImportBook, NewBook, RenameBook};
 
 use crate::model::{BookColor, BookIcon};
-use crate::ui::TextDraft;
+use crate::ui::{PasswordDraft, TextDraft};
 
 /// An operation sent to the store and not yet answered.
 #[derive(Clone, Debug, PartialEq)]
@@ -64,6 +66,8 @@ pub enum Busy {
     Trashing(String),
     /// Setting, changing or removing this book's password.
     Securing(String),
+    /// Turning Touch ID on for this book: the system's fingerprint sheet may be up.
+    TouchId(String),
     /// Reading a file offered for import.
     Inspecting,
     Exporting,
@@ -81,6 +85,10 @@ pub struct Ui {
     pub list: Vec<BookFile>,
     pub switcher_open: bool,
     pub new_book: Option<NewBook>,
+    /// The import preview, from the moment a file is chosen.
+    pub import: Option<ImportBook>,
+    /// Where a password field's late event lands once its dialog has closed. Never read.
+    pub scratch: PasswordDraft,
     pub rename: Option<RenameBook>,
     /// The book whose delete is being confirmed.
     pub delete: Option<String>,
@@ -109,13 +117,12 @@ pub struct Ui {
     pub password_form: Option<lock::PasswordForm>,
     /// "Use Touch ID to unlock this book on this Mac?" is up, for the book with this salt.
     pub touch_id_offer: Option<String>,
-    /// The books (by salt) that offer has been made for on this Mac: it is made once.
+    /// The books (by salt) that offer has been made for on this Mac. It is made once per
+    /// book, whatever was answered and whether or not turning Touch ID on worked, and never
+    /// again: Settings has the switch.
     pub touch_id_asked: Vec<String>,
     /// How long books stay unlocked on this Mac (a preference of this Mac's, not the book's).
     pub lock_after: vault::LockAfter,
-    /// "Lock now" is under way for the book with this salt: once it is locked, the Touch ID
-    /// offer is owed again (the password, then the offer, as on a new Mac).
-    pub locking_now: Option<String>,
     /// The store refused to lock the open book (it couldn't be saved, or its file is away):
     /// how many saves it had written by then, and when the timer may ask again whether or
     /// not another has been (a minute on). Dropped when the book is given a new window.
@@ -124,23 +131,27 @@ pub struct Ui {
     pub lock_wake: Option<u64>,
 }
 
-/// The first-launch form: a name (Home suggested), a colour and an icon.
+/// The first-launch form: a name (Home suggested), a colour, an icon and an optional
+/// password, typed twice.
 pub struct FirstLaunch {
     pub name: TextDraft,
     pub color: BookColor,
     pub icon: BookIcon,
+    pub password: PasswordDraft,
+    pub again: PasswordDraft,
 }
 
 impl Default for FirstLaunch {
     fn default() -> FirstLaunch {
-        FirstLaunch { name: TextDraft::new("Home"), color: BookColor::Blue, icon: BookIcon::Book }
+        FirstLaunch { name: TextDraft::new("Home"), color: BookColor::Blue, icon: BookIcon::Book, password: PasswordDraft::default(), again: PasswordDraft::default() }
     }
 }
 
-/// Mounts whichever book dialog is open (New book, Rename, Delete) in `layer`.
+/// Mounts whichever book dialog is open (New book, Import, Rename, Delete) in `layer`.
 pub fn dialogs(s: &crate::app::App, k: &rune_kit::Kit, layer: &mut Vec<rune::El>) {
     lock::dialogs(s, k, layer);
     new_book::dialog(s, k, layer);
+    import_dialog::dialog(s, k, layer);
     manage::rename_dialog(s, k, layer);
     manage::delete_dialog(s, k, layer);
 }

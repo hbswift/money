@@ -231,8 +231,8 @@ fn a_locked_book_shows_its_own_icon_which_its_file_keeps_readable() {
     assert!(rt.state.books.password_form.is_none());
     assert_eq!(envelope(&dir, "Private"), (BookColor::Violet, BookIcon::Star));
     assert_eq!(opens_with(&dir, "Private", "second").map(|d| d.settings.icon).ok(), Some(BookIcon::Star));
-    // An exported copy carries it; imported, the new book takes the colour and icon chosen
-    // in the dialog, in its envelope too.
+    // An exported copy carries it; imported, the new book has the file's own colour and
+    // icon, in its envelope too, and its tile shows them before the password is typed.
     let dest = outside.0.join("Private backup.json");
     rt.update(|s, tx| s.export_copy(tx));
     frames(&mut rt, 2);
@@ -240,29 +240,23 @@ fn a_locked_book_shows_its_own_icon_which_its_file_keeps_readable() {
     settle(&mut rt);
     let copy = Envelope::parse(&std::fs::read(&dest).unwrap_or_default()).unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!((copy.color, copy.icon), (BookColor::Violet, BookIcon::Star));
-    rt.update(|s, _| {
-        s.open_new_book();
-        s.inspect_import(dest.clone());
-    });
+    rt.update(|s, _| s.inspect_import(dest.clone()));
     settle(&mut rt);
+    assert!(rt.state.books.import.as_ref().is_some_and(|f| f.file_locked() && f.marks() == Some((BookColor::Violet, BookIcon::Star))));
+    assert!(tiles(&rt).iter().filter(|t| *t == "violet/star").count() >= 2, "the locked file's tile, beside the open book's: {:?}", tiles(&rt));
     rt.update(|s, _| {
-        if let Some(f) = &mut s.books.new_book {
+        if let Some(f) = &mut s.books.import {
             f.file_password = PasswordDraft::holding("second");
         }
-        s.read_locked_import();
+        s.submit_import();
     });
     settle(&mut rt);
-    rt.update(|s, _| {
-        if let Some(f) = &mut s.books.new_book {
-            f.name.edit = rune::TextEdit::new("Copy");
-            (f.color, f.icon) = (BookColor::Teal, BookIcon::House);
-        }
-        s.submit_new_book();
-    });
+    assert!(rt.state.books.import.as_ref().is_some_and(|f| f.importable()));
+    rt.update(|s, _| s.submit_import());
     settle(&mut rt);
-    assert_eq!(rt.state.book.as_deref(), Some("Copy"));
-    assert_eq!(envelope(&dir, "Copy"), (BookColor::Teal, BookIcon::House));
-    assert_eq!(opens_with(&dir, "Copy", "second").map(|d| d.settings.icon).ok(), Some(BookIcon::House));
+    assert_eq!(rt.state.book.as_deref(), Some("Private backup"), "named for the file");
+    assert_eq!(envelope(&dir, "Private backup"), (BookColor::Violet, BookIcon::Star));
+    assert_eq!(opens_with(&dir, "Private backup", "second").map(|d| d.settings.icon).ok(), Some(BookIcon::Star));
     assert_eq!(envelope(&dir, "Private"), (BookColor::Violet, BookIcon::Star), "the source book is as it was");
     rt.update(|s, _| s.answer_touch_id_offer(false));
     rt.state.flush();
@@ -297,15 +291,15 @@ fn a_locked_book_shows_its_own_icon_which_its_file_keeps_readable() {
     let seen: Vec<_> = list.iter().map(|e| (e.name.as_str(), e.locked, e.color, e.icon)).collect();
     assert_eq!(
         seen,
-        [("Copy", true, BookColor::Teal, BookIcon::House), ("Home", false, BookColor::Blue, BookIcon::Book), ("Private", true, BookColor::Violet, BookIcon::Star)]
+        [("Home", false, BookColor::Blue, BookIcon::Book), ("Private", true, BookColor::Violet, BookIcon::Star), ("Private backup", true, BookColor::Violet, BookIcon::Star)]
     );
     rt.update(|s, _| s.toggle_switcher());
     frames(&mut rt, 3);
-    assert_eq!((count(&rt, "violet/star"), count(&rt, "teal/house")), (1, 1), "{:?}", tiles(&rt));
+    assert_eq!(count(&rt, "violet/star"), 2, "the book and its imported copy: {:?}", tiles(&rt));
     rt.update(|s, _| {
         s.toggle_switcher();
         s.navigate(Route::Settings);
     });
     frames(&mut rt, 30);
-    assert_eq!((count(&rt, "violet/star"), count(&rt, "teal/house")), (1, 1), "All books: {:?}", tiles(&rt));
+    assert_eq!(count(&rt, "violet/star"), 2, "All books: {:?}", tiles(&rt));
 }

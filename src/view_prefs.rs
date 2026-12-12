@@ -1,5 +1,6 @@
 //! View choices remembered between launches: the window's place and size, the screen shown,
-//! the sidebar, and Projections' horizon and edited scenario.
+//! the sidebar, Projections' horizon and edited scenario, and this Mac's settings (how long
+//! books stay unlocked, the appearance, the text size).
 //!
 //! They are not part of the document: moving `money.json` to another Mac shouldn't move a
 //! window, and a view choice shouldn't make the data file "changed". They live in Rune's
@@ -37,6 +38,10 @@ pub struct ViewPrefs {
     pub lock_after: Option<String>,
     /// The encrypted books (by salt) the Touch ID offer has been made for on this Mac.
     pub touch_id_asked: Vec<String>,
+    /// Light, dark or as the system (`Appearance::id`); absent: as the system.
+    pub appearance: Option<String>,
+    /// How large everything is drawn (`TextSize::id`); absent: the default size.
+    pub text_size: Option<String>,
 }
 
 /// [`WindowPlacement`]'s fields that reopen a window where it was (it isn't serde).
@@ -109,6 +114,8 @@ impl ViewPrefs {
             note: app.books.note.clone(),
             lock_after: Some(app.books.lock_after.id().to_owned()),
             touch_id_asked: app.books.touch_id_asked.clone(),
+            appearance: Some(app.appearance.id().to_owned()),
+            text_size: Some(app.text_size.id().to_owned()),
             ..ViewPrefs::default()
         };
         {
@@ -125,9 +132,21 @@ impl ViewPrefs {
         self.lock_after.as_deref().and_then(crate::books::vault::LockAfter::from_id).unwrap_or_default()
     }
 
+    /// The appearance remembered, or as the system.
+    pub fn appearance(&self) -> crate::ui::theme::Appearance {
+        self.appearance.as_deref().and_then(crate::ui::theme::Appearance::from_id).unwrap_or_default()
+    }
+
+    /// The text size remembered, or the default.
+    pub fn text_size(&self) -> crate::ui::theme::TextSize {
+        self.text_size.as_deref().and_then(crate::ui::theme::TextSize::from_id).unwrap_or_default()
+    }
+
     pub fn apply(&self, app: &mut App) {
         app.set_lock_after(self.lock_after());
         app.books.touch_id_asked = self.touch_id_asked.clone();
+        app.appearance = self.appearance();
+        app.text_size = self.text_size();
         // The note shows only over the book it's about (renamed since? then it was seen).
         if app.books.note.is_none() {
             app.books.note = self.note.clone().filter(|n| app.books.list.iter().any(|b| &b.name == n));

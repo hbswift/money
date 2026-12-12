@@ -77,12 +77,15 @@ pub const SCENES: &[Scene] = &[
         }
     }),
     // ---- Refresh prices (canned answers: scenes never touch the network) ----
-    ("networth-refresh-consent", |s| {
+    ("networth-prices-on", |s| {
+        // Settings' Prices switch is on for the book: "Refresh prices" is in the toolbar.
+        // (With it off, as in every other scene of this book, there is no such button.)
         *s = App::scene(crate::model::demo_more::held(), Route::NetWorth);
-        s.refresh_prices();
+        s.data.allow_prices_in("USD");
     }),
     ("networth-refreshing", |s| {
         *s = App::scene(crate::model::demo_more::held(), Route::NetWorth);
+        s.data.allow_prices_in("USD");
         s.prices.state = crate::prices::State::Running { stop: Default::default(), asked: 4, currency: "USD".into() };
     }),
     ("networth-refreshed", |s| refreshed_scene(s, &[("VTI", Ok(296.1)), ("VXUS", Ok(69.4)), ("AAPL", Ok(248.3)), ("BND", Ok(72.8))])),
@@ -124,10 +127,6 @@ pub const SCENES: &[Scene] = &[
         f.shares.edit = rune::TextEdit::new("100");
         s.networth.holding = Some(f);
     }),
-    ("networth-crypto-consent", |s| {
-        *s = App::scene(crate::model::demo_more::hoard(), Route::NetWorth);
-        s.refresh_prices();
-    }),
     ("networth-refresh-no-snapshot", |s| {
         // A new book: one account with holdings and no balance recorded yet. The refresh
         // repriced the holding; no balance moved, so no snapshot was made (Undo still offered).
@@ -140,17 +139,11 @@ pub const SCENES: &[Scene] = &[
         s.prices.state = crate::prices::State::Done(Box::new(report));
     }),
     ("networth-account-no-balance", new_account_scene),
-    ("networth-consent-another", |s| {
-        // Yahoo was agreed to when the book held only tickers; its first coins ask again.
-        *s = App::scene(crate::model::demo_more::hoard(), Route::NetWorth);
-        s.data.agree_to(&[crate::model::prices::Service::Yahoo]);
-        s.refresh_prices();
-    }),
-    ("networth-consent-currency", |s| {
-        // Agreed to already, but the book's file doesn't say its currency (only "kr", which
-        // is three of them): it is asked for from the list.
+    ("networth-refresh-currency", |s| {
+        // The switch is on, but the book's file doesn't say its currency (only "kr", which
+        // is three of them): Refresh prices asks for it, from the list, before sending.
         *s = App::scene(crate::model::demo_more::held(), Route::NetWorth);
-        s.data.agree_to(&crate::model::prices::Service::ALL);
+        s.data.set_prices_on(true);
         s.data.settings.currency_symbol = "kr".into();
         s.data.settings.currency_code.clear();
         s.refresh_prices();

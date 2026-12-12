@@ -11,6 +11,7 @@
 #[cfg(test)]
 mod tests;
 
+mod mac;
 mod security;
 
 use rune::{Cx, El, Tx, col, icon, row, text};
@@ -32,6 +33,29 @@ pub struct Ui {
     pub currency_menu: rune_kit::SelectState,
     /// The "ask for a book's password again" menu.
     pub lock_menu: rune_kit::SelectState,
+    /// The "i" whose note is open (its key), if any.
+    pub info: Option<&'static str>,
+    /// Where the text-size knob is while it is being dragged (the size is applied on release).
+    pub text_drag: Option<f32>,
+    /// "Copy log" was pressed: how many lines went to the clipboard.
+    pub log_copied: Option<usize>,
+    /// A log path to show when there is no real log (scenes).
+    pub shown_log: Option<std::path::PathBuf>,
+}
+
+/// The "i" beside a setting (`ui::info`), open while it is the one in [`Ui::info`].
+fn info(s: &App, k: &Kit, layer: &mut Vec<El>, key: &'static str, about: &str, words: &str) -> El {
+    let open = s.settings.info == Some(key);
+    crate::ui::info::info_tip(
+        k,
+        layer,
+        key,
+        about,
+        words,
+        open,
+        move |s: &mut App| s.settings.info = if s.settings.info == Some(key) { None } else { Some(key) },
+        |s: &mut App| s.settings.info = None,
+    )
 }
 
 pub const SCENES: &[Scene] = &[
@@ -139,7 +163,7 @@ fn this_book(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         .build(k, layer)
         .key("settings/currency-pick-trigger");
     let example = format!(
-        "Amounts look like {} and {}. Each book has its own currency.",
+        "Amounts look like {} and {}.",
         Money::from_cents(123_456).format(s.symbol()),
         Money::from_cents(-123_456).format(s.symbol())
     );
@@ -160,8 +184,10 @@ fn this_book(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
             let reveal_to = path.clone();
             let reveal = small(reveal_label())
                 .icon(&icons::FOLDER)
-                .on_press(move |_: &mut App, tx: &mut Tx| {
-                    tx.reveal_path(&reveal_to).ok();
+                .on_press(move |s: &mut App, tx: &mut Tx| {
+                    if let Err(e) = tx.reveal_path(&reveal_to) {
+                        s.log.line("app", format!("{} couldn't be shown in Finder ({e})", reveal_to.display()));
+                    }
                 })
                 .build(k)
                 .key("settings/reveal");
@@ -196,14 +222,14 @@ fn this_book(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         .child(line(k, "settings/colour", "Colour", colours))
         .child(line(k, "settings/icon-line", "Icon", icons_row))
         .child(line(k, "settings/currency", "Currency", currency))
-        .child(line(k, "settings/password", "Password", security::password(s, k)))
-        .child(line(k, "settings/prices", "Prices", security::prices(s, k)))
+        .child(line(k, "settings/password", "Password", security::password(s, k, layer)))
+        .child(line(k, "settings/prices", "Prices", security::prices(s, k, layer)))
         .child(line(k, "settings/file", "File", file))
 }
 
 /// `roomy`: the page is wide enough for the size and date columns too. Near the smallest
 /// window only the book, its file and its actions fit.
-fn all_books(s: &App, k: &Kit, roomy: bool) -> El {
+fn all_books(s: &App, k: &Kit, layer: &mut Vec<El>, roomy: bool) -> El {
     let new = buttons::section_add("New book…").on_press(|s: &mut App, _: &mut Tx| s.open_new_book()).build(k).key("settings/new-book");
     let head = |t: &str, w: Option<f32>, end: bool| {
         let t = text(t.to_owned()).font(k.ty.small).color(k.c.text_muted);
@@ -295,22 +321,23 @@ fn all_books(s: &App, k: &Kit, roomy: bool) -> El {
                         .color(k.c.text_base)
                         .selectable(true)
                         .wrap(),
-                )
-                .child(
-                    text(
-                        "One file per book, and this folder is the whole list. Copy a file to back that book up. To move a \
-                         book to another Mac, copy its file there and choose New book, then A Money file.",
-                    )
-                    .font(k.ty.small)
-                    .color(k.c.text_muted)
-                    .wrap(),
                 ),
-        );
+        )
+        .child(info(
+            s,
+            k,
+            layer,
+            "settings/folder-info",
+            "About the Books folder",
+            "One file per book, and this folder is the whole list. Copy a file to back that book up. To move a book to another Mac, copy its file there and choose Import a Money file\u{2026} from the File menu.",
+        ));
     if let Some(f) = folder {
         foot = foot.child(
             small(reveal_label())
-                .on_press(move |_: &mut App, tx: &mut Tx| {
-                    tx.reveal_path(&f).ok();
+                .on_press(move |s: &mut App, tx: &mut Tx| {
+                    if let Err(e) = tx.reveal_path(&f) {
+                        s.log.line("app", format!("{} couldn't be shown in Finder ({e})", f.display()));
+                    }
                 })
                 .build(k)
                 .key("settings/reveal-folder"),
@@ -328,5 +355,6 @@ fn all_books(s: &App, k: &Kit, roomy: bool) -> El {
 pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
     let roomy = crate::ui::page_width(cx.window_size().0, sidebar) >= 760.0;
-    TopBar::new("Settings").over(page(k, "settings", [this_book(s, k, layer), all_books(s, k, roomy), security::this_mac(s, k, layer)]))
+    let sections = [this_book(s, k, layer), all_books(s, k, layer, roomy), mac::this_mac(s, k, layer)];
+    TopBar::new("Settings").over(page(k, "settings", sections))
 }

@@ -3,11 +3,21 @@
 use rune::Tx;
 
 use super::{Busy, NewBook, RenameBook, folder};
+use crate::ui::PasswordDraft;
 use crate::app::App;
 use crate::model::book::{check_name, free_name};
 use crate::model::{BookColor, BookIcon, Data};
 use super::crypt::Secret;
 use crate::store::Job;
+
+/// An optional password typed twice (New book, first launch). `Some(None)`: none was typed,
+/// so the book is a plain file. `None`: what was typed can't be used (said under its field).
+fn optional_password(password: &mut PasswordDraft, again: &mut PasswordDraft) -> Option<Option<Secret>> {
+    if password.is_empty() && again.is_empty() {
+        return Some(None);
+    }
+    super::lock::check_new(password, again).map(Some)
+}
 
 impl App {
     /// The open book's name ("" on the first-launch screen).
@@ -100,7 +110,6 @@ impl App {
         // Whatever book was locked on screen is left; the store says what this one's lock is.
         self.books.locked = None;
         self.books.security = None;
-        self.books.locking_now = None;
         self.books.lock_refused = None;
         self.books.password_form = None;
         self.books.touch_id_offer = None;
@@ -126,18 +135,30 @@ impl App {
         self.mark_clean();
     }
 
-    /// No book is on screen any more (the last one was deleted, or couldn't be opened):
-    /// nothing of its lock, its dialogs or its price refresh is left to act on.
+    /// No book is on screen any more (it was deleted, or couldn't be opened): nothing of it
+    /// is left to see or to act on. Its lock and lock screen, its dialogs and drafts, its
+    /// price refresh and every screen's state go, as when another book opens.
     pub fn leave_book(&mut self) {
-        self.books.security = None;
-        self.books.locking_now = None;
-        self.books.lock_refused = None;
-        self.books.password_form = None;
-        self.books.touch_id_offer = None;
-        self.stop_refresh();
-        self.prices = Default::default();
+        // Which books already failed to open is about the folder, not this book.
+        let unopenable = std::mem::take(&mut self.books.unopenable);
+        self.open_book(String::new(), Data::new_file());
+        self.books.unopenable = unopenable;
         self.book = None;
-        self.data = Data::new_file();
+        self.books.locked = None;
+    }
+
+    /// No book is left at all: the first-launch screen, exactly as a new install shows it
+    /// (its form untouched, no dialog, no note about a book that is gone).
+    pub fn show_first_launch(&mut self) {
+        self.leave_book();
+        self.books.rename = None;
+        self.books.delete = None;
+        self.books.new_book = None;
+        self.books.note = None;
+        self.books.created = None;
+        self.books.first = Default::default();
+        self.books.unopenable.clear();
+        self.route = crate::shell::first_route();
     }
 
     // ---- New book ----
@@ -150,60 +171,8 @@ impl App {
         self.books.new_book = Some(NewBook::new(&free_name("New book", &names), BookColor::suggest(&used)));
     }
 
-    /// File › Import a Money File…: the New book dialog on "A Money file", with the file chooser
-    /// open.
-    pub fn open_import(&mut self, tx: &mut Tx) {
-        self.open_new_book();
-        if let Some(f) = &mut self.books.new_book {
-            f.from_file = true;
-        }
-        self.choose_import_file(tx);
-    }
-
-    /// Asks for a file to import (the system's Open dialog).
-    pub fn choose_import_file(&mut self, tx: &mut Tx) {
-        super::chooser::open_money_file(tx, |s: &mut App, picked: Option<std::path::PathBuf>| {
-            if let Some(path) = picked {
-                s.inspect_import(path);
-            }
-        });
-    }
-
-    /// Reads a chosen file for the preview, creating nothing.
-    pub fn inspect_import(&mut self, source: std::path::PathBuf) {
-        let Some(f) = &mut self.books.new_book else { return };
-        f.from_file = true;
-        if f.source.as_ref() != Some(&source) {
-            // Another file: the password typed for the last one isn't this one's.
-            f.file_password.clear();
-        }
-        f.source = Some(source.clone());
-        f.preview = None;
-        f.error = None;
-        if let Some(store) = &self.store {
-            let password = (!f.file_password.is_empty()).then(|| Secret::new(f.file_password.text()));
-            store.run(Job::Inspect { source, password });
-            // Reading a file is nothing to wait for if something weightier is already under way.
-            if self.books.busy.is_none() {
-                self.books.busy = Some(Busy::Inspecting);
-            }
-        }
-    }
-
-    /// The New book dialog's button: checks the name, then makes the book (empty, or from the
-    /// chosen file) on the store's thread. The dialog stays open until it's made.
-    /// Reads the encrypted file chosen for import with the password typed for it.
-    pub fn read_locked_import(&mut self) {
-        let Some(f) = &mut self.books.new_book else { return };
-        if f.file_password.is_empty() {
-            f.file_password.error = Some("Enter the file's password.".into());
-            return;
-        }
-        if let Some(source) = f.source.clone() {
-            self.inspect_import(source);
-        }
-    }
-
+    /// The New book dialog's button: checks the name (and the password, if one was typed),
+    /// then makes the empty book on the store's thread. The dialog stays open until it's made.
     pub fn submit_new_book(&mut self) {
         if self.books_busy() {
             return;
@@ -219,38 +188,13 @@ impl App {
         };
         f.name.error = None;
         let (color, icon) = (f.color, f.icon);
-        let job = if f.from_file {
-            match (&f.source, f.importable()) {
-                (Some(source), true) => {
-                    let password = (!f.file_password.is_empty()).then(|| Secret::new(f.file_password.text()));
-                    Job::Import { name: name.clone(), color, icon, source: source.clone(), password }
-                }
-                _ => {
-                    f.error = Some("Choose a Money file to import first.".into());
-                    return;
-                }
-            }
-        } else {
-            // A password is optional: left empty, the book is a plain file as before.
-            let password = if f.password.is_empty() && f.again.is_empty() {
-                None
-            } else {
-                match super::lock::check_new(&mut f.password, &mut f.again) {
-                    Some(p) => Some(p),
-                    None => return,
-                }
-            };
-            let mut data = Data::new_file();
-            data.settings.color = color;
-            data.settings.icon = icon;
-            Job::Create { name: name.clone(), data: Box::new(data), password }
-        };
-        if !self.send(job, Busy::Creating(name.clone())) {
+        let Some(password) = optional_password(&mut f.password, &mut f.again) else { return };
+        let mut data = Data::new_file();
+        data.settings.color = color;
+        data.settings.icon = icon;
+        if !self.send(Job::Create { name: name.clone(), data: Box::new(data.clone()), password }, Busy::Creating(name.clone())) {
             // No folder to save in (scenes): the book exists only in memory.
             self.books.new_book = None;
-            let mut data = Data::new_file();
-            data.settings.color = color;
-            data.settings.icon = icon;
             self.open_book(name, data);
         }
     }
@@ -270,10 +214,12 @@ impl App {
             }
         };
         first.name.error = None;
+        // As in New book: optional, typed twice; with one the first book's file is encrypted.
+        let Some(password) = optional_password(&mut first.password, &mut first.again) else { return };
         let mut data = Data::new_file();
         data.settings.color = first.color;
         data.settings.icon = first.icon;
-        if !self.send(Job::Create { name: name.clone(), data: Box::new(data.clone()), password: None }, Busy::Creating(name.clone())) {
+        if !self.send(Job::Create { name: name.clone(), data: Box::new(data.clone()), password }, Busy::Creating(name.clone())) {
             self.open_book(name, data);
         }
     }

@@ -469,7 +469,7 @@ pub fn set_aside(path: &Path) -> std::io::Result<PathBuf> {
 
 #[cfg(test)]
 pub use super::import::{import, inspect};
-pub use super::import::{Preview, import_with, inspect_with};
+pub use super::import::{Preview, import_name, import_with, inspect_with};
 
 /// Whether `path` is inside the Books folder (where an export must not go: it would be a book).
 pub fn in_books(root: &Path, path: &Path) -> bool {

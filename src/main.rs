@@ -1,7 +1,10 @@
-#![forbid(unsafe_code)]
+// `unsafe` is denied everywhere but one small macOS-only module, `books::touch_id`, which
+// calls LocalAuthentication (its binding marks every call unsafe). Nowhere else relaxes it.
+#![deny(unsafe_code)]
 
 mod app;
 mod books;
+mod log;
 mod menu;
 mod model;
 mod settings;
@@ -61,12 +64,22 @@ pub fn spec() -> AppSpec<App> {
     }
 }
 
-/// The app with its window chrome, menus and quit hook: what `main` runs and tests drive
-/// headlessly. Quitting (⌘Q, the Dock, logging out) and closing the window both run `on_quit`,
-/// which writes any unsaved change before the process ends.
+/// The app with its window chrome, menus and quit hook, at the default text size and the
+/// system's appearance: what tests drive headlessly. Quitting (⌘Q, the Dock, logging out) and
+/// closing the window both run `on_quit`, which writes any unsaved change before the process
+/// ends.
 pub fn rune_app() -> rune::App<App> {
-    let app = rune::App::new(spec())
-        .chrome(shell::CHROME)
+    rune_app_for(Default::default(), Default::default())
+}
+
+/// [`rune_app`] for this Mac's text size and appearance (what `main` runs): the smallest
+/// window and the traffic lights' place follow the size, the window's own chrome the
+/// appearance. Both are applied again by the handlers when they are changed in Settings.
+pub fn rune_app_for(size: ui::theme::TextSize, appearance: ui::theme::Appearance) -> rune::App<App> {
+    let spec = AppSpec { min_size: Some(size.min_window(shell::MIN_WINDOW_SIZE)), ..spec() };
+    let app = rune::App::new(spec)
+        .chrome(shell::chrome(size))
+        .color_scheme(appearance.scheme())
         .standard_menus()
         .on_quit(|s, _| s.flush())
         .on_placement(|s, placement, _| {
@@ -76,46 +89,97 @@ pub fn rune_app() -> rune::App<App> {
     menu::items().into_iter().fold(app, rune::App::menu_item)
 }
 
+/// The real app's log: the file in the system's place for logs, with this session's first
+/// lines. A panic is written to it before the process goes.
+fn start_log(view: &view_prefs::ViewPrefs, root: Option<&std::path::Path>) -> log::Log {
+    let log = log::dir().map(|dir| log::Log::file(&dir)).unwrap_or_default();
+    let (version, build) = menu::about_version();
+    log.line(
+        "app",
+        format!(
+            "Money {version} ({build}) started; {} {}; appearance {}, text size {}; data folder {}",
+            std::env::consts::OS,
+            std::env::consts::ARCH,
+            view.appearance().id(),
+            view.text_size().id(),
+            root.map(|r| r.display().to_string()).unwrap_or_else(|| "not found".into()),
+        ),
+    );
+    // The system's version is asked of a command: not on this thread.
+    let later = log.clone();
+    std::thread::Builder::new().name("money-system".into()).spawn(move || later.line("app", format!("system: {}", log::system_words()))).ok();
+    let on_panic = log.clone();
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        on_panic.line("app", format!("panic: {info}"));
+        on_panic.flush(std::time::Duration::from_secs(2));
+        default(info);
+    }));
+    log
+}
+
 fn main() {
     #[cfg(target_os = "macos")]
     rune::prewarm_gpu();
-    let mut app = rune_app();
-    if !rune::is_headless() {
-        // The view as it was left: window, screen, sidebar, the open book, projection settings.
-        let mut view = view_prefs::ViewPrefs::load();
-        // Move the old money.json into Books and open a book before the event loop starts, so
-        // the first frame shows it and no file I/O happens during frames.
-        let root = store::data_dir();
-        // The Keychain: a book unlocked within the set time opens without asking.
-        let vault = books::vault::Vault::system(view.lock_after());
-        let keys = books::vault::Keys::default();
-        let startup = match &root {
-            Some(r) => {
-                let security = view.book.as_deref().and_then(|last| books::vault::prime(&vault, &keys, &books::folder::book_path(r, last)));
-                let mut startup = books::migrate::startup_with(r, view.book.as_deref(), &keys);
-                // Only the book that was primed has this lock (another may have opened instead).
-                startup.security = security.filter(|_| startup.open.as_ref().map(|(n, _)| n.as_str()) == view.book.as_deref());
-                startup
-            }
-            None => books::migrate::Startup { books: Vec::new(), open: None, locked: None, security: None, notices: Vec::new(), migrated: None },
-        };
-        if let Some(name) = &startup.migrated {
-            // Remember the one-time note now, so it survives even if the app doesn't quit cleanly.
-            view.note = Some(name.clone());
-            view.save();
-        }
-        if let Some(placement) = view.window.and_then(|w| w.placement()) {
-            app = app.window_placement(placement);
-        }
-        app = app.init(move || {
-            let mut a = App::start_with(startup, root, books::trash::Trash::System, model::Date::today(), (keys, vault));
-            view.apply(&mut a);
-            a.remember_view = true;
-            // The one way out to the network, and only the real app has it.
-            a.price_source = Some(std::sync::Arc::new(prices::source::Online));
-            a.arm_lock_timer();
-            a
-        });
+    if rune::is_headless() {
+        // Scenes, snapshots and scripted runs: no preferences, no data folder, no Keychain,
+        // no log file.
+        rune_app().run();
+        return;
     }
+    // The view as it was left: window, screen, sidebar, the open book, projection settings,
+    // and this Mac's appearance and text size.
+    let mut view = view_prefs::ViewPrefs::load();
+    let mut app = rune_app_for(view.text_size(), view.appearance());
+    // Move the old money.json into Books and open a book before the event loop starts, so
+    // the first frame shows it and no file I/O happens during frames.
+    let root = store::data_dir();
+    let log = start_log(&view, root.as_deref());
+    // The Keychain: a book unlocked within the set time opens without asking.
+    let vault = books::vault::Vault::system(view.lock_after(), log.clone());
+    let keys = books::vault::Keys::default();
+    let startup = match &root {
+        Some(r) => {
+            let security = view.book.as_deref().and_then(|last| books::vault::prime(&vault, &keys, &books::folder::book_path(r, last)));
+            let mut startup = books::migrate::startup_with(r, view.book.as_deref(), &keys);
+            // Only the book that was primed has this lock (another may have opened instead).
+            startup.security = security.filter(|_| startup.open.as_ref().map(|(n, _)| n.as_str()) == view.book.as_deref());
+            startup
+        }
+        None => books::migrate::Startup { books: Vec::new(), open: None, locked: None, security: None, notices: Vec::new(), migrated: None },
+    };
+    log.line(
+        "app",
+        format!(
+            "{} book(s) in the folder; last open: {}; opened: {}{}",
+            startup.books.len(),
+            view.book.as_deref().unwrap_or("none"),
+            match (&startup.open, &startup.locked) {
+                (Some((name, _)), _) => format!("\u{201c}{name}\u{201d}"),
+                (None, Some((name, ..))) => format!("\u{201c}{name}\u{201d}, locked"),
+                (None, None) => "none (the first-launch screen)".to_owned(),
+            },
+            if startup.notices.is_empty() { String::new() } else { format!("; said: {}", startup.notices.join(" ")) },
+        ),
+    );
+    if let Some(name) = &startup.migrated {
+        // Remember the one-time note now, so it survives even if the app doesn't quit cleanly.
+        view.note = Some(name.clone());
+        view.save();
+        log.line("app", format!("the old money.json became the book \u{201c}{name}\u{201d}"));
+    }
+    if let Some(placement) = view.window.and_then(|w| w.placement()) {
+        app = app.window_placement(placement);
+    }
+    app = app.init(move || {
+        let mut a = App::start_with(startup, root, books::trash::Trash::System, model::Date::today(), (keys, vault));
+        a.log = log;
+        view.apply(&mut a);
+        a.remember_view = true;
+        // The one way out to the network, and only the real app has it.
+        a.price_source = Some(std::sync::Arc::new(prices::source::Online));
+        a.arm_lock_timer();
+        a
+    });
     app.run();
 }

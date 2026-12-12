@@ -29,22 +29,24 @@ impl Worker {
             Job::Open { name } => self.open_book(name, How::Held),
             Job::Unlock { name, password } => self.open_book(name, How::Password(password)),
             Job::UnlockWithTouchId { name } => self.open_book(name, How::TouchId),
-            Job::Lock { name, keep_touch_id } => self.lock_book(name, keep_touch_id),
+            Job::Lock { name } => self.lock_book(name),
             Job::TouchId { name, on } => {
                 let path = folder::book_path(&root, &name);
-                let Some((lock, at, window)) = self.keys.held(&path) else { return Vec::new() };
+                // Only for a book that is unlocked here: its key is what is kept.
+                let Some((lock, at, window)) = self.keys.held(&path) else {
+                    let why = "the book has to be open and unlocked with its password first: open it, then turn Touch ID on in Settings".to_owned();
+                    return vec![Reply::TouchIdSet { name, on, result: Err(why) }];
+                };
                 let id = lock.salt_id();
-                let failed = if on { self.vault.enable_touch_id(&lock).err() } else { None };
-                if !on {
+                let result = if on {
+                    self.vault.enable_touch_id(&lock, &name)
+                } else {
                     self.vault.disable_touch_id(&id);
-                }
+                    Ok(())
+                };
                 // The window it was unlocked for is unchanged.
                 let security = self.vault.security(&id, at, window);
-                let mut replies = vec![self.secured(&name, Some(security))];
-                if let Some(why) = failed {
-                    replies.push(Reply::TouchIdFailed { name, why });
-                }
-                replies
+                vec![self.secured(&name, Some(security)), Reply::TouchIdSet { name, on, result }]
             }
             Job::SetPassword { name, data, current, new } => {
                 // On failure nothing changed, so nothing more is said: the book's lock (its
@@ -79,17 +81,19 @@ impl Worker {
                 let result = folder::inspect_with(&source, password.as_ref().map(Secret::as_str));
                 vec![Reply::Inspected { source, result }]
             }
-            Job::Import { name, color, icon, source, password } => {
+            Job::Import { name, source, password } => {
                 let mut security = None;
-                let result = folder::import_with(&root, &name, color, icon, &source, password.as_ref().map(Secret::as_str))
-                    .map(|(path, data, lock)| {
+                let mut made = name.clone();
+                let result = folder::import_with(&root, &name, &source, password.as_ref().map(Secret::as_str))
+                    .map(|(name, path, data, lock)| {
                         self.revive(&path);
                         security = self.keep(&path, lock);
+                        made = name;
                         data
                     })
                     .map_err(|e| format!("Money couldn't import the file ({e}). No book was created."));
-                let secured = result.is_ok().then(|| self.secured(&name, security));
-                let mut replies = vec![Reply::Created { name, result }];
+                let secured = result.is_ok().then(|| self.secured(&made, security));
+                let mut replies = vec![Reply::Created { name: made, result }];
                 replies.extend(secured);
                 replies.push(self.listed());
                 replies
@@ -121,7 +125,7 @@ impl Worker {
                 // items are named by the salt in its file.
                 let salt = Self::envelope(&path).map(|e| e.salt_id());
                 let key = self.keys.get(&path).map(|lock| lock.salt_id());
-                let result = self.trash.put(&path);
+                let result = self.trash.put(&path, self.vault.log());
                 if result.is_ok() {
                     if self.unsaved.as_ref().is_some_and(|(p, _)| *p == path) {
                         self.unsaved = None;

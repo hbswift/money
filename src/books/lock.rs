@@ -155,24 +155,22 @@ impl App {
         }
     }
 
-    /// "Lock now": saves, forgets the key on this Mac (the window and Touch ID), and shows the
-    /// lock screen. Only the password opens it afterwards.
+    /// "Lock now": saves, forgets the book's key and its unlock window on this Mac, and shows
+    /// the lock screen. The password opens it again, or a fingerprint where Touch ID is on
+    /// for the book (Touch ID is turned off only in Settings).
     pub fn lock_now(&mut self) {
         self.books.switcher_open = false;
-        if self.lock_book(false) {
-            // Once it is locked the offer of Touch ID is owed again for this Mac.
-            self.books.locking_now = self.books.security.as_ref().map(|s| s.id.clone());
-        }
+        self.lock_book();
     }
 
     /// Asks the store to lock the open book; whether it was asked.
-    fn lock_book(&mut self, keep_touch_id: bool) -> bool {
+    fn lock_book(&mut self) -> bool {
         if self.book.is_none() || self.books.security.is_none() || self.is_locked() || self.books_busy() {
             return false;
         }
         self.books.lock_refused = None;
         let name = self.book_name().to_owned();
-        self.send_job(Job::Lock { name: name.clone(), keep_touch_id }, Busy::Opening(name))
+        self.send_job(Job::Lock { name: name.clone() }, Busy::Opening(name))
     }
 
     /// The set time is up: the open book asks again (a fingerprint still works).
@@ -190,14 +188,13 @@ impl App {
         {
             return false;
         }
-        self.lock_book(true)
+        self.lock_book()
     }
 
     /// The store refused to lock the open book: it stays open with `why`, and the timer
     /// asks again a minute on (waking the window for it) or once a save has been written.
     pub fn lock_was_refused(&mut self, why: String, writes: u64) {
         self.books.busy = None;
-        self.books.locking_now = None;
         self.books.lock_refused = Some((writes, self.vault_now() + LOCK_RETRY));
         self.notice = Some(why);
         self.wake_in(LOCK_RETRY + 1);
@@ -278,23 +275,33 @@ impl App {
         }
     }
 
-    /// Turns Touch ID on or off for the open book on this Mac.
+    /// Turns Touch ID on or off for the open book on this Mac (Settings' switch, and "Use
+    /// Touch ID" in the offer). Turning it on asks for a fingerprint first, on the store's
+    /// thread; why it wasn't turned on, if it wasn't, comes back in the notice.
     pub fn set_touch_id(&mut self, on: bool) {
+        if self.books_busy() || self.is_locked() || self.books.security.is_none() {
+            return;
+        }
         let name = self.book_name().to_owned();
-        if let (Some(store), Some(_)) = (&self.store, &self.books.security) {
-            store.run(Job::TouchId { name, on });
+        if let Some(store) = &self.store {
+            store.run(Job::TouchId { name: name.clone(), on });
+            self.books.busy = Some(Busy::TouchId(name));
         }
     }
 
     /// Answers "Use Touch ID to unlock this book on this Mac?".
     pub fn answer_touch_id_offer(&mut self, yes: bool) {
-        let Some(id) = self.books.touch_id_offer.take() else { return };
-        // Asked once per book per Mac, whatever the answer.
-        if !self.books.touch_id_asked.contains(&id) {
-            self.books.touch_id_asked.push(id);
-        }
-        if yes {
+        if self.books.touch_id_offer.take().is_some() && yes {
             self.set_touch_id(true);
+        }
+    }
+
+    /// Remembers that the Touch ID offer has been made for the book with the salt `id`, now
+    /// and not at quit: it must not come back after a crash either.
+    fn touch_id_was_offered(&mut self, id: &str) {
+        if !self.books.touch_id_asked.iter().any(|asked| asked == id) {
+            self.books.touch_id_asked.push(id.to_owned());
+            self.remember_view_now();
         }
     }
 
@@ -303,14 +310,27 @@ impl App {
         if self.book.as_deref() != Some(name) || self.is_locked() {
             return;
         }
-        // Straight after a password opened it, once per book per Mac: offer Touch ID.
+        // The same book under a new key (its password was changed): what was settled about
+        // Touch ID for the old key is settled for the new one, so the offer isn't made twice.
+        if let (Some(old), Some(new)) = (&self.books.security, &security)
+            && old.id != new.id
+            && self.books.touch_id_asked.contains(&old.id)
+        {
+            let id = new.id.clone();
+            self.touch_id_was_offered(&id);
+        }
+        // Straight after a password opened it, once per book per Mac, whatever is answered
+        // and whether or not turning it on then works: offer Touch ID. Never again after
+        // that, "Lock now" included; Settings has the switch.
         if let Some(s) = &security
             && s.can_touch_id
             && !s.touch_id
             && !self.books.touch_id_asked.contains(&s.id)
             && self.books.password_form.is_none()
         {
-            self.books.touch_id_offer = Some(s.id.clone());
+            let id = s.id.clone();
+            self.books.touch_id_offer = Some(id.clone());
+            self.touch_id_was_offered(&id);
         }
         // A new window (unlocked again, a new password): an earlier refusal to lock is over.
         if security.as_ref().map(|s| (&s.id, s.unlocked_at)) != self.books.security.as_ref().map(|s| (&s.id, s.unlocked_at)) {
@@ -391,7 +411,7 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
         ConfirmDialog::new(
             "books/touch-id-offer",
             format!("Use Touch ID to unlock \u{201c}{}\u{201d} on this Mac?", s.book_name()),
-            "When the book asks again, a fingerprint will open it instead of the password. The password still opens it, and is what you need on another Mac, from a backup, after Lock now, or if your fingerprints change.",
+            "When the book asks again, a fingerprint will open it instead of the password. The password still opens it, and is what you need on another Mac or from a backup. Money asks this once; Touch ID can be turned on or off later in Settings.",
         )
         .open(true)
         .width(440.0)

@@ -22,6 +22,14 @@ pub const MIN_WINDOW_SIZE: (f32, f32) = (860.0, 560.0);
 /// the split view leaves clear at the top (its middle is 24 points down), only that band drags.
 pub const CHROME: Chrome = Chrome { full_size_content: true, traffic_lights: Some((16.0, 17.0)), drag_regions: true };
 
+/// [`CHROME`] for a text size: the band is 48 of the view's points, so `48 × zoom` of the
+/// window's, and the traffic lights (which the Mac draws at its own size, 14 points high)
+/// stay centred in it. Rune places them when the window is made: a text size chosen while
+/// the app runs moves the band at once and the lights at the next launch.
+pub fn chrome(size: theme::TextSize) -> Chrome {
+    Chrome { traffic_lights: Some((16.0, (24.0 * size.zoom() - 7.0).round())), ..CHROME }
+}
+
 /// The screens in sidebar order (Settings sits in the sidebar's footer).
 const NAV: &[(Route, &str, &rune::Icon)] = &[
     (Route::Overview, "Overview", &icons::OVERVIEW),
@@ -179,10 +187,18 @@ fn separator(k: &Kit) -> El {
 
 /// The window's view (`AppSpec::view`).
 pub fn view(s: &App, cx: &mut Cx<App>) -> El {
-    let k = theme::kit(cx.system_dark());
+    // This Mac's text size is the whole view's zoom (set on every run, as Rune asks), and its
+    // appearance decides light or dark unless it is left to the system.
+    cx.zoom(s.text_size.zoom());
+    let k = theme::kit(s.appearance.dark(cx.system_dark()));
     let mut layer = Vec::new();
     if s.book.is_none() {
-        let body = if s.books_busy() { el().w_full().h_full().fill(k.c.bg_base) } else { crate::books::first_launch::view(s, &k, &mut layer) };
+        // Between a deleted book and the next one opening there is nothing to show (not the
+        // first-launch form, for a moment). While the first book is being made the form
+        // stays, with its button off.
+        let room = cx.window_size().1 - if s.notice.is_some() { 120.0 } else { 0.0 };
+        let opening = matches!(s.books.busy, Some(crate::books::Busy::Opening(_) | crate::books::Busy::Trashing(_)));
+        let body = if opening { el().w_full().h_full().fill(k.c.bg_base) } else { crate::books::first_launch::view(s, &k, &mut layer, room) };
         let body = col().key("first-launch-window").w_full().h_full().fill(k.c.bg_base).children(notice_strip(s, &k).map(|n| n.pt(52.0))).child(body.grow(1.0).min_h(0.0));
         crate::books::dialogs(s, &k, &mut layer);
         return rune_kit::root(body, layer);

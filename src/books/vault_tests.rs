@@ -64,8 +64,12 @@ fn a_fingerprint_releases_the_key_only_when_given_and_only_once_accepted() {
     let (lock, e) = book("pw");
     let id = lock.salt_id();
     assert!(!v.touch_id_on(&id));
-    assert_eq!(v.fingerprint(&e, "Home"), Ok(None), "nothing kept until the offer is accepted");
-    v.enable_touch_id(&lock).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(v.fingerprint(&e, "Home"), Ok(None), "nothing kept until it is turned on");
+    // Turning it on asks for a fingerprint first: without one nothing is kept, and why is said.
+    let why = v.enable_touch_id(&lock, "Home").err().unwrap_or_else(|| panic!("no fingerprint was given"));
+    assert!(why.contains("no fingerprint was given") && !v.touch_id_on(&id), "{why}");
+    v.script_fingerprints(&[true]);
+    v.enable_touch_id(&lock, "Home").unwrap_or_else(|e| panic!("{e}"));
     assert!(v.touch_id_on(&id) && v.remember(&lock).touch_id);
     v.script_fingerprints(&[false, true]);
     assert_eq!(v.fingerprint(&e, "Home"), Ok(None), "no fingerprint, no key");
@@ -75,9 +79,44 @@ fn a_fingerprint_releases_the_key_only_when_given_and_only_once_accepted() {
     assert!(v.touch_id_on(&id));
     v.forget(&id);
     assert!(!v.touch_id_on(&id) && v.recall(&e).is_none());
-    // A Mac without a sensor can't turn it on.
+    // A Mac without a sensor can't turn it on, and says what to do.
     let plain = Vault::scripted(false);
-    assert!(plain.enable_touch_id(&lock).is_err() && !plain.remember(&lock).can_touch_id);
+    let why = plain.enable_touch_id(&lock, "Home").err().unwrap_or_else(|| panic!("no sensor"));
+    assert!(why.contains("can't be used on this Mac") && !plain.remember(&lock).can_touch_id, "{why}");
+    // A changed password's new key takes Touch ID over without a fingerprint.
+    let (next, _) = book("pw 2");
+    v.carry_touch_id(&next);
+    assert!(v.touch_id_on(&next.salt_id()));
+}
+
+#[test]
+fn every_keychain_and_touch_id_call_is_logged_without_a_secret() {
+    let v = Vault::scripted(true);
+    let (lock, e) = book("the password");
+    v.remember(&lock);
+    v.script_fingerprints(&[true, false]);
+    v.enable_touch_id(&lock, "Home").unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(v.fingerprint(&e, "Home"), Ok(None));
+    v.forget(&lock.salt_id());
+    let log = v.log();
+    for said in [
+        "[keychain] wrote the unlock-window item",
+        "[touch-id] asked to turn on Touch ID for the Money book \u{201c}Home\u{201d}: a fingerprint was given",
+        "[keychain] wrote the Touch ID item",
+        "[touch-id] turned on for \u{201c}Home\u{201d}",
+        "[touch-id] asked to unlock the Money book \u{201c}Home\u{201d}: not given",
+        "[keychain] deleted the unlock-window item",
+        "[keychain] deleted the Touch ID item",
+    ] {
+        assert!(log.has(said), "{said}\n{:#?}", log.recent());
+    }
+    // A Mac without a sensor says so in the log.
+    let plain = Vault::scripted(false);
+    assert!(!plain.can_touch_id() && plain.log().has("[touch-id] not available"));
+    // Nothing of the key, the salt that names the items, or the password is written down.
+    let all = log.recent_text();
+    let key = B64.encode(lock.key_bytes());
+    assert!(!all.contains(&key) && !all.contains(&lock.salt_id()) && !all.contains("the password"), "{all}");
 }
 
 #[test]
@@ -85,7 +124,8 @@ fn a_keychain_carried_to_another_mac_unlocks_nothing_there() {
     let v = Vault::scripted(true);
     let (lock, e) = book("pw");
     v.remember(&lock);
-    v.enable_touch_id(&lock).unwrap_or_else(|e| panic!("{e}"));
+    v.script_fingerprints(&[true]);
+    v.enable_touch_id(&lock, "Home").unwrap_or_else(|e| panic!("{e}"));
     let other = v.on_another_mac();
     other.script_fingerprints(&[true]);
     assert!(other.recall(&e).is_none(), "the window's key is this Mac's only");

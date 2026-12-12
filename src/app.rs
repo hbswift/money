@@ -63,6 +63,12 @@ pub struct App {
     /// Whether quitting saves the view choices (`view_prefs`): only the real app, never scenes
     /// or tests.
     pub remember_view: bool,
+    /// Light, dark or as the system: this Mac's choice (Settings › This Mac, `view_prefs`).
+    pub appearance: crate::ui::theme::Appearance,
+    /// How large everything is drawn: this Mac's choice too.
+    pub text_size: crate::ui::theme::TextSize,
+    /// The log (`crate::log`): off in scenes, in memory in tests, the file in the real app.
+    pub log: crate::log::Log,
 
     // Each feature's transient view state (open dialogs, drafts, selections, hover). The type
     // lives in the feature's module and is the feature's to extend.
@@ -101,6 +107,10 @@ impl App {
             sidebar: PaneState::new(220.0).range(180.0, 320.0),
             placement: None,
             remember_view: false,
+            appearance: Default::default(),
+            text_size: Default::default(),
+            // The store's log, so the app and its thread write to one place.
+            log: store.as_ref().map(|s| s.vault().log().clone()).unwrap_or_default(),
             books,
             overview: Default::default(),
             networth: Default::default(),
@@ -320,6 +330,19 @@ impl App {
         if self.remember_view {
             crate::view_prefs::ViewPrefs::capture(self).save();
         }
+        self.log.line("app", "quit");
+        self.log.flush(Duration::from_secs(2));
+    }
+
+    /// Writes the view choices now, off the UI thread, rather than only at quit: for the few
+    /// that must not be lost to a crash (that the Touch ID offer has been made) and the ones
+    /// a person expects to stick the moment they choose them (appearance, text size).
+    pub(crate) fn remember_view_now(&self) {
+        if !self.remember_view {
+            return;
+        }
+        let prefs = crate::view_prefs::ViewPrefs::capture(self);
+        std::thread::Builder::new().name("money-prefs".into()).spawn(move || prefs.save()).ok();
     }
 
     /// The calendar date is now `now`: `today` follows it, so what is recorded from here on

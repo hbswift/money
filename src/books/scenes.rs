@@ -8,14 +8,15 @@ use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
 use super::folder::{BookFile, Preview, ReadError, file_name};
-use super::{NewBook, RenameBook};
+use super::{ImportBook, NewBook, RenameBook};
 use crate::app::{App, Route, SCENE_BOOK, Scene};
 use crate::model::book::BookSummary;
 use crate::model::expenses::BillInput;
 use crate::model::{AccountCategory, Balance, BookColor, BookIcon, Data, Date, Money, demo};
 
-/// The folder scenes show.
+/// The folder scenes show, and the log file.
 pub const SHOWN_FOLDER: &str = "/Users/you/Library/Application Support/Money/Books";
+pub const SHOWN_LOG: &str = "/Users/you/Library/Logs/Money/Money.log";
 
 fn date(y: i32, m: u32, d: u32) -> Date {
     Date::new(y, m, d).unwrap_or_else(demo::today)
@@ -128,7 +129,18 @@ pub fn family_on(open: &str, route: Route) -> App {
     app.book = Some(open.to_owned());
     app.books.list = list;
     app.books.shown_folder = Some(PathBuf::from(SHOWN_FOLDER));
+    app.settings.shown_log = Some(PathBuf::from(SHOWN_LOG));
     app
+}
+
+/// The import preview over the family's books: `file` chosen, read as `preview`.
+fn importing(s: &mut App, file: &str, preview: Result<Preview, ReadError>) {
+    *s = family(Route::Overview);
+    let source = PathBuf::from(file);
+    let name = super::folder::import_name(&source, &s.taken_names());
+    let mut f = ImportBook::new(source, name);
+    f.preview = Some(preview);
+    s.books.import = Some(f);
 }
 
 pub fn family(route: Route) -> App {
@@ -136,7 +148,7 @@ pub fn family(route: Route) -> App {
 }
 
 fn preview_of(data: &Data, size: u64) -> Preview {
-    Preview { summary: BookSummary::of(data), size, modified: Some(at(date(2026, 11, 3), 10)), suggested: "Parents".into(), encrypted: false }
+    Preview { summary: BookSummary::of(data), size, modified: Some(at(date(2026, 11, 3), 10)), encrypted: false }
 }
 
 pub const SCENES: &[Scene] = &[
@@ -156,22 +168,30 @@ pub const SCENES: &[Scene] = &[
         f.name.error = Some(crate::model::book::NameError::Taken("Nora".into()).to_string());
         s.books.new_book = Some(f);
     }),
-    ("books-new-file", |s| {
-        *s = family(Route::Overview);
-        let mut f = NewBook::new("Parents", BookColor::Teal);
-        f.from_file = true;
-        f.source = Some(PathBuf::from("/Users/you/Downloads/Parents-backup.json"));
-        f.preview = Some(Ok(preview_of(&demo::data(), 148_000)));
-        s.books.new_book = Some(f);
+    ("books-import", |s| {
+        // A file chosen and read: the book's tile in the file's own colour and icon, the name
+        // it gets (the file's), what it holds, and one button.
+        let mut theirs = nora();
+        theirs.settings.color = BookColor::Teal;
+        theirs.settings.icon = BookIcon::Briefcase;
+        importing(s, "/Users/you/Downloads/Parents.json", Ok(preview_of(&theirs, 148_000)));
     }),
-    ("books-new-bad-file", |s| {
-        *s = family(Route::Overview);
-        let mut f = NewBook::new("Parents", BookColor::Teal);
-        f.from_file = true;
-        f.source = Some(PathBuf::from("/Users/you/Documents/budget-2025.json"));
-        f.preview = Some(Err(ReadError::NotMoney));
-        s.books.new_book = Some(f);
+    ("books-import-numbered", |s| {
+        // The file is called Home.json and there is a Home: the book is numbered, unasked.
+        importing(s, "/Users/you/Downloads/Home.json", Ok(preview_of(&demo::data(), 212_000)));
     }),
+    ("books-import-renamed", |s| {
+        // A file whose name can't be a book's: the nearest name that can.
+        importing(s, "/Users/you/Downloads/.Mum & Dad: 2026.json", Ok(preview_of(&theo(), 9_000)));
+    }),
+    ("books-import-reading", |s| {
+        // Just chosen: the file is being read.
+        importing(s, "/Users/you/Downloads/Parents.json", Err(ReadError::NotMoney));
+        if let Some(f) = &mut s.books.import {
+            f.preview = None;
+        }
+    }),
+    ("books-import-bad", |s| importing(s, "/Users/you/Documents/budget-2025.json", Err(ReadError::NotMoney))),
     ("books-rename", |s| {
         *s = family_on("Nora", Route::Settings);
         let mut r = RenameBook::new("Nora");
@@ -238,14 +258,19 @@ pub const SCENES: &[Scene] = &[
         f.again = crate::ui::PasswordDraft::holding("correct horse battery");
         s.books.new_book = Some(f);
     }),
-    ("books-new-locked-file", |s| {
-        // An encrypted file chosen for import: its password is asked for before any preview.
-        *s = family(Route::Overview);
-        let mut f = NewBook::new("Parents", BookColor::Teal);
-        f.from_file = true;
-        f.source = Some(PathBuf::from("/Users/you/Downloads/Parents-backup.json"));
-        f.preview = Some(Err(ReadError::Locked { color: BookColor::Teal, icon: BookIcon::default(), wrong: false }));
-        s.books.new_book = Some(f);
+    ("books-import-locked", |s| {
+        // An encrypted file chosen for import: its tile (the colour and icon are readable in
+        // it) and the name it will get, and its password asked for before anything else.
+        importing(s, "/Users/you/Downloads/Parents.json", Err(ReadError::Locked { color: BookColor::Teal, icon: BookIcon::Briefcase, wrong: false }));
+    }),
+    ("first-launch-password", |s| {
+        // The first book with a password being typed: the second field and the warning.
+        *s = App::scene(Data::new_file(), Route::Overview);
+        s.book = None;
+        s.books.list.clear();
+        s.books.first.password = crate::ui::PasswordDraft::holding("correct horse battery");
+        s.books.first.again = crate::ui::PasswordDraft::holding("correct horse");
+        s.books.first.again.error = Some("The two passwords are not the same.".into());
     }),
     ("books-password-set", |s| {
         *s = family(Route::Settings);
@@ -273,10 +298,22 @@ pub const SCENES: &[Scene] = &[
         *s = family(Route::Settings);
         lock_in_list(s, "Nora");
     }),
-    ("settings-prices-allowed", |s| {
-        // Refresh prices was agreed to for both services: Settings' Prices line has its off switch.
+    ("settings-touch-id-off", |s| {
+        // An encrypted book on a Mac with Touch ID, not turned on for it: the switch, off.
+        secured_scene(s, false);
+        if let Some(sec) = &mut s.books.security {
+            sec.can_touch_id = true;
+        }
+    }),
+    ("settings-prices-on", |s| {
+        // The Prices switch on for this book (it is off until the owner turns it on).
         *s = family(Route::Settings);
         s.data.allow_prices_in("USD");
+    }),
+    ("settings-prices-info", |s| {
+        // The "i" beside the switch, open: what is sent and to whom.
+        *s = family(Route::Settings);
+        s.settings.info = Some("settings/prices-info");
     }),
 ];
 

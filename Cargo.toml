@@ -24,6 +24,15 @@ zeroize = "1"
 # app's only network access, on a button.
 ureq = { version = "2", default-features = false, features = ["tls"] }
 
+# macOS only, and only what Rune's own dependency tree already holds at these versions (plus
+# the LocalAuthentication bindings): the Trash through NSFileManager (safe calls) and Touch ID
+# through LAContext (`src/books/touch_id.rs`, the crate's one module with `unsafe`).
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+block2 = "0.6"
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSError", "NSFileManager", "NSString", "NSURL"] }
+objc2-local-authentication = { version = "0.3.2", default-features = false, features = ["std", "block2", "LAContext"] }
+
 # Cargo does not inherit [patch.crates-io] from dependencies; keep these on the same URL and rev as `rune`.
 [patch.crates-io]
 wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "8aed060e62bcf8ba13ad86de58da9d9291763ecd" }

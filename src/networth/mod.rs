@@ -140,7 +140,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     update::dialog(s, k, layer);
     history::confirm_delete(s, k, layer);
     holding_form::dialogs(s, k, layer);
-    crate::prices::consent_dialog(s, k, layer);
+    crate::prices::currency_dialog(s, k, layer);
     if let Some(a) = s.networth.account.and_then(|id| d.account(id)) {
         return account::view(s, cx, k, a);
     }

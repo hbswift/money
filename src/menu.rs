@@ -123,7 +123,7 @@ pub fn dialog_open(s: &App) -> bool {
             return true;
         }
     }
-    if s.pay.dialog_open() || s.retirement.income_form.is_some() || matches!(s.prices.state, crate::prices::State::Consent { .. }) {
+    if s.pay.dialog_open() || s.retirement.income_form.is_some() || matches!(s.prices.state, crate::prices::State::AskCurrency { .. }) {
         return true;
     }
     false

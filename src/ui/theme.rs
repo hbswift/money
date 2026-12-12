@@ -8,7 +8,136 @@
 use rune::{Color, TextStyle, oklch};
 use rune_kit::{Kit, PaletteSeed, StateColors};
 
-/// The kit for the system appearance. Cheap enough to build once per frame (the shell does).
+/// Light or dark: this Mac's choice (Settings › This Mac), kept with the view choices, not in
+/// a book. `Auto`, the default, follows the system.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Appearance {
+    #[default]
+    Auto,
+    Light,
+    Dark,
+}
+
+impl Appearance {
+    pub const ALL: [Appearance; 3] = [Appearance::Auto, Appearance::Light, Appearance::Dark];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Appearance::Auto => "Auto",
+            Appearance::Light => "Light",
+            Appearance::Dark => "Dark",
+        }
+    }
+
+    /// The name it is remembered under in this Mac's preferences.
+    pub fn id(self) -> &'static str {
+        match self {
+            Appearance::Auto => "auto",
+            Appearance::Light => "light",
+            Appearance::Dark => "dark",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Appearance> {
+        Appearance::ALL.into_iter().find(|x| x.id() == id)
+    }
+
+    /// Whether the app draws dark, given what the system is set to.
+    pub fn dark(self, system_dark: bool) -> bool {
+        match self {
+            Appearance::Auto => system_dark,
+            Appearance::Light => false,
+            Appearance::Dark => true,
+        }
+    }
+
+    /// What the window itself is told (its title bar buttons, native menus and sheets):
+    /// Rune's per-window colour scheme, `System` to follow the Mac.
+    pub fn scheme(self) -> rune::ColorScheme {
+        match self {
+            Appearance::Auto => rune::ColorScheme::System,
+            Appearance::Light => rune::ColorScheme::Light,
+            Appearance::Dark => rune::ColorScheme::Dark,
+        }
+    }
+}
+
+/// How large everything is drawn: five steps, the middle one the size the app was designed
+/// at. This Mac's choice (Settings › This Mac), kept with the view choices. It is Rune's UI
+/// zoom (`Cx::zoom`, a browser's page zoom): type, icons, spacing and controls grow together,
+/// so no layout is asked to hold larger text in the same room. The smallest window grows
+/// with it ([`TextSize::min_window`]), so the least room a screen ever gets, in its own
+/// points, is the same at every step from the default up.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TextSize {
+    Smallest,
+    Small,
+    #[default]
+    Default,
+    Large,
+    Largest,
+}
+
+impl TextSize {
+    pub const ALL: [TextSize; 5] = [TextSize::Smallest, TextSize::Small, TextSize::Default, TextSize::Large, TextSize::Largest];
+
+    /// The zoom: 85% to 125%.
+    pub fn zoom(self) -> f32 {
+        match self {
+            TextSize::Smallest => 0.85,
+            TextSize::Small => 0.925,
+            TextSize::Default => 1.0,
+            TextSize::Large => 1.125,
+            TextSize::Largest => 1.25,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            TextSize::Smallest => "Smallest",
+            TextSize::Small => "Small",
+            TextSize::Default => "Default",
+            TextSize::Large => "Large",
+            TextSize::Largest => "Largest",
+        }
+    }
+
+    /// The name it is remembered under in this Mac's preferences.
+    pub fn id(self) -> &'static str {
+        match self {
+            TextSize::Smallest => "smallest",
+            TextSize::Small => "small",
+            TextSize::Default => "default",
+            TextSize::Large => "large",
+            TextSize::Largest => "largest",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<TextSize> {
+        TextSize::ALL.into_iter().find(|x| x.id() == id)
+    }
+
+    /// Its place among the five, 0 to 4 (the slider's value).
+    pub fn step(self) -> usize {
+        TextSize::ALL.iter().position(|x| *x == self).unwrap_or(2)
+    }
+
+    /// The step nearest `value` on the slider.
+    pub fn at_step(value: f32) -> TextSize {
+        let i = if value.is_finite() { value.round().clamp(0.0, 4.0) as usize } else { 2 };
+        TextSize::ALL[i.min(4)]
+    }
+
+    /// The smallest the window may be at this size, in the window's own points: `base` (the
+    /// smallest at the default size) scaled up with the zoom, never down, so a screen never
+    /// has fewer of its own points across than it was designed for.
+    pub fn min_window(self, base: (f32, f32)) -> (f32, f32) {
+        let k = self.zoom().max(1.0);
+        ((base.0 * k).ceil(), (base.1 * k).ceil())
+    }
+}
+
+/// The kit for the appearance in use. Cheap enough to build once per frame (the shell does).
 pub fn kit(dark: bool) -> Kit {
     let seed = if dark {
         PaletteSeed { bg: oklch(0.205, 0.006, 265.0), fg: oklch(0.945, 0.004, 265.0), accent: oklch(0.72, 0.11, 250.0) }
@@ -16,6 +145,8 @@ pub fn kit(dark: bool) -> Kit {
         PaletteSeed { bg: oklch(0.982, 0.002, 95.0), fg: oklch(0.23, 0.012, 265.0), accent: oklch(0.50, 0.13, 255.0) }
     };
     let mut k = Kit::from_palette(seed);
+    // A note opened from an "i" (`ui::info`) closes on Escape, as a dialog does.
+    k.popover_escape = true;
     // The window ground around the main pane (the sidebar's backdrop). The kit makes it the page's
     // own colour, so in dark mode the sidebar and the page were one slab split by a faint line;
     // a step darker in dark (lighter page on a deeper ground, as macOS draws a sidebar) and a

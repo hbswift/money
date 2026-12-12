@@ -32,6 +32,7 @@ mod empty;
 pub mod graphics;
 pub mod gallery;
 pub mod icons;
+pub mod info;
 mod money;
 pub mod month_bars;
 mod page;
