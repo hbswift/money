@@ -44,21 +44,31 @@ impl App {
         });
     }
 
-    /// Opens the preview on the chosen file and has it read (on the store's thread),
-    /// creating nothing. Called again for the same file with its password typed.
+    /// Opens the preview on a file just chosen and has it read (on the store's thread),
+    /// creating nothing. A file chosen again starts again: nothing typed for an earlier
+    /// reading of it is kept (the file at that path may be another by now).
     pub fn inspect_import(&mut self, source: PathBuf) {
         let name = import_name(&source, &self.taken_names());
-        let mut form = ImportBook::new(source.clone(), name);
-        if let Some(before) = self.books.import.take().filter(|f| f.source == source) {
-            // The same file, read again with the password typed for it: the question stays
-            // on screen until the answer comes.
-            form.file_password = before.file_password;
-            form.preview = before.preview.filter(|p| matches!(p, Err(ReadError::Locked { .. })));
-        }
+        self.read_for_import(ImportBook::new(source, name));
+    }
+
+    /// The preview's Unlock: the same file, read again with the password typed for it. The
+    /// question stays on screen until the answer comes.
+    fn unlock_import(&mut self) {
+        let Some(before) = self.books.import.take() else { return };
+        let name = import_name(&before.source, &self.taken_names());
+        let mut form = ImportBook::new(before.source, name);
+        form.file_password = before.file_password;
+        form.preview = before.preview.filter(|p| matches!(p, Err(ReadError::Locked { .. })));
+        self.read_for_import(form);
+    }
+
+    fn read_for_import(&mut self, mut form: ImportBook) {
         let password = (!form.file_password.is_empty()).then(|| Secret::new(form.file_password.text()));
+        form.opened_with = password.clone();
         match &self.store {
             Some(store) => {
-                store.run(Job::Inspect { source, password });
+                store.run(Job::Inspect { source: form.source.clone(), password });
                 // Reading a file is nothing to wait for if something weightier is under way.
                 if self.books.busy.is_none() {
                     self.books.busy = Some(Busy::Inspecting);
@@ -85,6 +95,14 @@ impl App {
         if let Err(ReadError::Locked { wrong: true, .. }) = &result {
             f.file_password.error = Some("That isn't this file's password.".into());
         }
+        // Only a password that opened an encrypted file goes on to the import: a file that
+        // turned out readable has none, whatever was typed for it.
+        if !matches!(&result, Ok(p) if p.encrypted) {
+            f.opened_with = None;
+        }
+        if matches!(&result, Ok(p) if !p.encrypted) {
+            f.file_password = Default::default();
+        }
         f.preview = Some(result);
         f.error = None;
     }
@@ -102,15 +120,15 @@ impl App {
                 f.file_password.error = Some("Enter the file's password.".into());
                 return;
             }
-            let source = f.source.clone();
-            self.inspect_import(source);
+            self.unlock_import();
             return;
         }
         if !f.importable() {
             return;
         }
         f.name = import_name(&f.source, &names);
-        let password = (!f.file_password.is_empty()).then(|| Secret::new(f.file_password.text()));
+        // The password its preview was opened with, not what the field holds now.
+        let password = f.opened_with.clone();
         let job = Job::Import { name: f.name.clone(), source: f.source.clone(), password };
         let busy = Busy::Creating(f.name.clone());
         if !self.send_job(job, busy)

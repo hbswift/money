@@ -10,6 +10,7 @@
 //! write them. Anything missing or out of range is ignored, so an old or hand-edited file can't
 //! break a launch.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use rune::WindowPlacement;
@@ -98,27 +99,30 @@ fn route_named(name: &str) -> Option<Route> {
 /// Settings is written at once on a thread of its own ([`ViewPrefs::save_soon`]); two changed
 /// quickly are two threads, and nothing else says which writes last. Each write takes a
 /// number when it is asked for, and one that finds a later number taken has been overtaken
-/// and writes nothing, so an older picture of the settings never lands on a newer one. The
-/// lock is held for the length of a write.
-pub(crate) struct Turns(Mutex<u64>);
+/// and writes nothing, so an older picture of the settings never lands on a newer one.
+pub(crate) struct Turns {
+    /// The number of the last write asked for. Taken without waiting: a setting is changed
+    /// on the UI thread, which must never wait for a file.
+    asked: AtomicU64,
+    /// Held for the length of a write, by the thread that writes.
+    writing: Mutex<()>,
+}
 
 impl Turns {
     pub(crate) const fn new() -> Turns {
-        Turns(Mutex::new(0))
+        Turns { asked: AtomicU64::new(0), writing: Mutex::new(()) }
     }
 
-    /// A write is asked for: its number.
+    /// A write is asked for: its number. Never waits.
     pub(crate) fn take(&self) -> u64 {
-        let mut n = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        *n += 1;
-        *n
+        self.asked.fetch_add(1, Ordering::AcqRel) + 1
     }
 
-    /// Runs `write` unless a later write has been asked for since `mine` was taken. Returns
-    /// whether it ran.
+    /// Runs `write` unless a later write has been asked for since `mine` was taken (looked
+    /// at once the write before has finished). Returns whether it ran.
     pub(crate) fn write_if_latest(&self, mine: u64, write: impl FnOnce()) -> bool {
-        let n = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let latest = *n == mine;
+        let _writing = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
+        let latest = self.asked.load(Ordering::Acquire) == mine;
         if latest {
             write();
         }

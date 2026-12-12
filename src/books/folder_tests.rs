@@ -214,6 +214,18 @@ fn what_is_said_of_a_damaged_book_never_quotes_what_it_holds() {
     let said = format!("{e}: {}", e.detail());
     assert!(said.contains("unexpected contents") && said.contains("wrong kind"), "{said}");
     assert!(!said.contains("4321") && !said.contains("Smith"), "{said}");
+    // A deserializer of Money's own words its error with the value (a date that isn't one),
+    // and the value may hold the very phrase serde ends its own messages with.
+    let book = br#"{"version": 1, "bills": [{"id": 1, "date": "invoice, expected $4321.99 from Dr Smith", "category": 1, "amount": 100}]}"#;
+    let said = parse(book).err().map(|e| e.detail()).unwrap_or_default();
+    assert!(said.contains("unexpected contents") && !said.contains("4321") && !said.contains("Smith") && !said.contains("invoice"), "{said}");
+    // The same for an encrypted file's readable part.
+    let envelope = br#"{"money_encrypted": 1, "kdf": {"name": "argon2id", "version": 19, "m_kib": "Dr Smith 4321.99", "t": 3, "p": 1, "salt": ""}, "cipher": "aes-256-gcm", "color": "blue", "nonce": "", "data": "", "check": ""}"#;
+    let said = match open_envelope(envelope, Access::None) {
+        Err(e) => e.detail(),
+        Ok(_) => panic!("a damaged envelope isn't a book"),
+    };
+    assert!(said.contains("damaged") && !said.contains("4321") && !said.contains("Smith"), "{said}");
     // A number where a name belongs, and JSON cut short inside a payee.
     for bytes in [&br#"{"version": 1, "accounts": [{"id": 1, "name": 5550199}]}"#[..], &br#"{"version": 1, "bills": [{"payee": "Dr Smith-Priv"#[..]] {
         let said = parse(bytes).err().map(|e| e.detail()).unwrap_or_default();

@@ -615,7 +615,8 @@ app.set_touch_id(bool)  app.leave_book()  app.show_first_launch()  app.remember_
   and edited scenario, and **this Mac's settings**: how long books stay unlocked, which books
   the Touch ID offer has been made for, the appearance and the text size (these four are
   also written the moment they change, off the UI thread: `App::remember_view_now`; such
-  writes land in the order they were asked for, the newest winning: `view_prefs::Turns`). They live in Rune's preferences store (`rune::prefs`,
+  writes land in the order they were asked for, the newest winning, and asking for one never
+  waits on a file: `view_prefs::Turns`). They live in Rune's preferences store (`rune::prefs`,
   `~/Library/Application Support/local.money.app/prefs.json`), not in a book file: they aren't
   the user's data. Read once in `main`, written once in `on_quit` (and once in `main` right after
   a migration, so the note survives a crash); ignored when missing or nonsensical.
@@ -932,8 +933,9 @@ How the code implements these:
   summarised before anything is created (accounts, snapshots and their range, bills, net
   worth, last saved, its colour and icon); `ReadError` says "This isn't a Money file" /
   "Money couldn't read this file" / "This file is from a newer Money" (what was wrong with
-  its JSON is said without anything the file holds, `folder::json_fault`: serde's own
-  message quotes the value it didn't expect, and these words reach the log). The book's name is
+  its JSON is said in fixed words with the place in the file, `crypt::json_fault`, for a
+  book and for an encrypted file's readable part alike: never serde's own message, which
+  quotes the value it didn't expect, and these words reach the log). The book's name is
   the file's (`model::book::name_from_file`: as it is when that can be a book's name, else
   the nearest that can: slashes and colons to spaces, leading dots gone, cut at 40,
   "Imported book" for nothing), numbered on when a book has it (`numbered_name`: "Home 2",
@@ -941,7 +943,9 @@ How the code implements these:
   book that keeps the file's own colour and icon; if a book took the name in the meantime
   the store counts on rather than fail, and never writes over a book. The source is never
   changed. A file that was encrypted when its preview was shown and isn't when Import is
-  pressed is refused (the preview promised a book that keeps its password). The preview
+  pressed is refused (the preview promised a book that keeps its password): the import is
+  sent with the password that opened the preview (`ImportBook::opened_with`), whatever is in
+  the field by then, and a file chosen again starts with nothing typed for it. The preview
   goes when the open book locks: it may show what an encrypted file holds. An export (Settings › Export a copy…) is refused inside the Books folder,
   writes through a temp file with a name of its own (`folder::export`: the destination
   folder isn't Money's), and only ever writes the book it was started from
@@ -1424,8 +1428,11 @@ purpose):
   **A Keychain that won't delete is said, not just logged:** Touch ID that couldn't be
   turned off stays shown as on with a notice, and "Lock now" whose unlock-window key the
   Keychain kept locks the book here and says it may open without its password at the next
-  launch until that time is up (`Reply::KeyKept`). When this Mac's id can't be read
-  (`ioreg`), a Keychain item is not used and not deleted. *Known limit:* the offer is
+  launch until that time is up (`Reply::KeyKept`); for the rest of the session that key
+  isn't used (`Vault::recall`), so leaving the book and coming back still asks. When this Mac's id can't be read
+  (`ioreg`), a Keychain item is not used and not deleted. The switch shows while Touch ID is
+  on even when no fingerprint can be asked for (turning it off needs none), and using the
+  switch, or having Touch ID on at all, settles the offer for that book. *Known limit:* the offer is
   remembered by the book's salt, so removing a book's password and setting one again is a
   new lock and is offered Touch ID once more.
 - The first-launch screen: the optional password is New book's own field

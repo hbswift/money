@@ -288,6 +288,11 @@ impl App {
         if self.books_busy() || self.is_locked() || self.books.security.is_none() {
             return;
         }
+        // The switch was used: the question the offer asks has been answered for this book,
+        // so the offer is never made after it (turning it off must not bring "Use Touch ID?").
+        if let Some(id) = self.books.security.as_ref().map(|s| s.id.clone()) {
+            self.touch_id_was_offered(&id);
+        }
         let name = self.book_name().to_owned();
         if let Some(store) = &self.store {
             store.run(Job::TouchId { name: name.clone(), on });
@@ -323,6 +328,10 @@ impl App {
             && self.books.touch_id_asked.contains(&old.id)
         {
             let id = new.id.clone();
+            self.touch_id_was_offered(&id);
+        }
+        // A book that has Touch ID on has had the question answered, however it was turned on.
+        if let Some(id) = security.as_ref().filter(|s| s.touch_id).map(|s| s.id.clone()) {
             self.touch_id_was_offered(&id);
         }
         // Straight after a password opened it, once per book per Mac, whatever is answered

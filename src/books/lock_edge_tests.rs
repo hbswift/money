@@ -430,9 +430,14 @@ fn a_keychain_that_keeps_the_window_key_is_said_when_the_book_is_locked() {
     }
     assert!(app.is_locked());
     assert!(app.notice.as_deref().is_some_and(|n| n.contains("couldn't remove its key from the Keychain")), "{:?}", app.notice);
-    // Opened again (the kept key is still good), and locked once its time is up: a key that
-    // has run out opens nothing, so nothing is said of it.
-    assert!(matches!(ask(&store, Job::Open { name: "Private".into() }).first(), Some(Reply::Opened { result: Ok(_), .. })));
+    // "Locked here" is locked: left for another book and come back to, it asks, though its
+    // key is still in the Keychain. Only its password opens it.
+    let replies = ask(&store, Job::Open { name: "Private".into() });
+    assert!(matches!(replies.first(), Some(Reply::Locked { .. })), "{replies:?}");
+    assert!(vault.log().has("it isn't used"));
+    let replies = ask(&store, Job::Unlock { name: "Private".into(), password: super::crypt::Secret::new("hunter2") });
+    assert!(matches!(replies.first(), Some(Reply::Opened { result: Ok(_), .. })), "{replies:?}");
+    // Locked once its time is up: a key that has run out opens nothing, so nothing is said.
     vault.set_now(vault.now() + 13 * HOUR);
     let replies = ask(&store, Job::Lock { name: "Private".into() });
     assert!(matches!(replies.first(), Some(Reply::Locked { .. })), "{replies:?}");

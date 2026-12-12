@@ -169,6 +169,11 @@ fn a_keychain_that_wont_delete_says_so_and_an_unknown_mac_deletes_nothing() {
     // out loud, and both items are still there.
     v.refuse_deletes();
     assert!(v.disable_touch_id(&id).is_err() && v.touch_id_on(&id));
-    assert!(v.forget_window(&id).is_err() && v.recall(&e).is_some());
+    // The window's key is still in the Keychain, and isn't used again this session until
+    // the book is unlocked properly.
+    assert!(v.forget_window(&id).is_err() && v.recall(&e).is_none());
+    assert!(v.log().has("it isn't used"));
+    v.remember(&lock);
+    assert!(v.recall(&e).is_some());
     assert!(v.log().has("deleting the Touch ID item"));
 }

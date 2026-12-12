@@ -33,14 +33,15 @@ pub fn view(s: &App, k: &Kit, _layer: &mut Vec<El>, room: f32) -> El {
     let name = LabeledInput::new(&first.name, "Name your first book").key("first/name").build(k, |s: &mut App| &mut s.books.first.name);
     let colours = labelled(k, "Colour", color_choice(k, "first/color", first.color, |s: &mut App, c| s.books.first.color = c));
     let marks = labelled(k, "Icon", icon_choice(k, "first/icon", first.icon, first.color, |s: &mut App, i| s.books.first.icon = i));
+    // With a password the key takes a moment to make: the button says so, and both wait.
+    let creating = matches!(s.books.busy, Some(super::Busy::Creating(_)));
     let import = Button::new("Import a Money file…")
         .variant(ButtonVariant::Neutral)
         .icon(&icons::IMPORT)
+        .disabled(creating)
         .on_press(|s: &mut App, tx: &mut Tx| s.open_import(tx))
         .build(k)
         .key("first/import");
-    // With a password the key takes a moment to make: the button says so, and waits.
-    let creating = matches!(s.books.busy, Some(super::Busy::Creating(_)));
     let create = Button::new(if creating { "Creating\u{2026}" } else { "Create book" })
         .variant(ButtonVariant::Contrast)
         .disabled(creating)

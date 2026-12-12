@@ -11,7 +11,7 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use super::crypt::{self, Envelope, EnvelopeError, Lock};
+use super::crypt::{self, Envelope, EnvelopeError, Lock, json_fault};
 use super::vault::Keys;
 use crate::model::{BookColor, BookIcon, BookSummary, Data, VERSION};
 
@@ -117,33 +117,6 @@ impl ReadError {
 
 /// The top-level sections a Money file has (it is always saved with all of them).
 const MONEY_KEYS: [&str; 6] = ["accounts", "snapshots", "bills", "categories", "scenarios", "settings"];
-
-/// What went wrong reading a book's JSON, **without anything the file holds**. serde's own
-/// message quotes the value it didn't expect (``invalid type: string "Dr Smith", expected
-/// i64``), and these words go to notices and to the log, which must never carry an amount, a
-/// name, a payee or a note. Kept: the kind of fault, what was expected (the schema's words,
-/// after the value), a missing field's name, and where in the file.
-fn json_fault(e: &serde_json::Error) -> String {
-    use serde_json::error::Category;
-    let words = e.to_string();
-    // "… at line 3 column 9" is serde_json's own ending; a value has no line.
-    let (said, place) = match (e.line(), words.rfind(" at line ")) {
-        (0, _) | (_, None) => (words.as_str(), String::new()),
-        (line, Some(at)) => (&words[..at], format!(" at line {line}, column {}", e.column())),
-    };
-    let what = match e.classify() {
-        Category::Io => "it couldn't be read through".to_owned(),
-        Category::Eof => "it ends before it is complete".to_owned(),
-        Category::Syntax => "it isn't written as JSON is".to_owned(),
-        Category::Data => match said.rsplit_once(", expected ") {
-            // The value comes before the last ", expected": what follows is the schema's.
-            Some((_, expected)) => format!("a value of the wrong kind (expected {expected})"),
-            None if said.starts_with("missing field ") => said.to_owned(),
-            None => "a value Money can't use".to_owned(),
-        },
-    };
-    format!("{what}{place}")
-}
 
 /// Parses a saved book, refusing one from a newer version (saving over it would drop what this
 /// version doesn't know) and JSON that isn't Money's.

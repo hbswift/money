@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use crate::books::crypt::Secret;
 use crate::books::folder::{Preview, ReadError};
 use crate::model::{BookColor, BookIcon};
 use crate::ui::{PasswordDraft, TextDraft};
@@ -38,13 +39,17 @@ pub struct ImportBook {
     pub name: String,
     /// The password of an encrypted file (asked for before its contents can be summarised).
     pub file_password: PasswordDraft,
+    /// The password the file was last read with. Once that reading has opened an encrypted
+    /// file, this is what the import is sent with, whatever has been done to the field
+    /// since: the preview promised a book that keeps this password.
+    pub opened_with: Option<Secret>,
     /// A problem with the import itself (the store refused it).
     pub error: Option<String>,
 }
 
 impl ImportBook {
     pub fn new(source: PathBuf, name: String) -> ImportBook {
-        ImportBook { source, preview: None, name, file_password: PasswordDraft::default(), error: None }
+        ImportBook { source, preview: None, name, file_password: PasswordDraft::default(), opened_with: None, error: None }
     }
 
     /// The chosen file is encrypted and hasn't been opened yet (no password, or a wrong one).

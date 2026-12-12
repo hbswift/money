@@ -440,3 +440,21 @@ fn only_what_was_offered_is_taken_in_place_of_what_was_typed() {
     assert!(!t.list_open(&d) && t.take(&d, None));
     assert_eq!(t.chips, ["re"]);
 }
+
+#[test]
+fn a_paste_with_one_tag_too_long_keeps_only_what_isnt_a_chip_yet() {
+    use super::tag_input::TagsDraft;
+    let d = demo::data();
+    let long = "x".repeat(41);
+    let mut t = TagsDraft { typing: crate::ui::TextDraft::new(&format!("tax, {long}, fuel")), ..TagsDraft::default() };
+    t.changed(&d);
+    // "tax" is a chip and has left the text; the tag that can't be one stays, with why.
+    assert_eq!(t.chips, ["tax"]);
+    assert_eq!(t.typed(), format!("{long}, fuel"));
+    assert!(t.typing.error.is_some());
+    // The chip taken away, the long tag mended: "tax" doesn't come back from the text.
+    t.remove("tax");
+    t.typing = crate::ui::TextDraft::new("short, fuel");
+    t.changed(&d);
+    assert_eq!((t.chips.as_slice(), t.typed()), (&["short".to_owned()][..], "fuel"));
+}

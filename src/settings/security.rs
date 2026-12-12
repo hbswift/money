@@ -64,7 +64,9 @@ pub fn password(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         .items_center()
         .child(text(again).font(k.ty.ui).color(k.c.text_base).wrap().shrink().min_w(0.0).key("settings/password-state"))
         .child(info(s, k, layer, "settings/password-info", "About this book's password", &about));
-    let touch_id: El = if sec.can_touch_id {
+    // Shown while it is on even when no fingerprint can be asked for just now (the lid shut,
+    // an outside keyboard): turning it off needs none, and it is the only way to.
+    let touch_id: El = if sec.can_touch_id || sec.touch_id {
         let on = sec.touch_id;
         // Turning it on asks for a fingerprint (on the store's thread): the switch waits.
         let asking = matches!(s.books.busy, Some(Busy::TouchId(_)));

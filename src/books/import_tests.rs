@@ -163,3 +163,18 @@ fn a_file_can_be_imported_from_the_first_launch_screen() {
     assert_eq!(names(&dir), ["Household"]);
     assert!(!rt.state.data.prices_on(), "an imported book starts with Prices off");
 }
+
+#[test]
+fn a_file_chosen_again_starts_again_with_nothing_typed_for_it() {
+    // The file at a path may be another by now (an encrypted export replaced by a plain
+    // one): a password typed for the earlier reading isn't carried to the new one.
+    let mut app = crate::app::App::scene(demo::data(), crate::app::Route::Overview);
+    let path = std::path::PathBuf::from("/tmp/Export.json");
+    let mut earlier = crate::books::forms::ImportBook::new(path.clone(), "Export".into());
+    earlier.file_password = crate::ui::PasswordDraft::holding("hunter2");
+    earlier.opened_with = Some(crate::books::crypt::Secret::new("hunter2"));
+    app.books.import = Some(earlier);
+    app.inspect_import(path);
+    let f = app.books.import.as_ref().unwrap_or_else(|| panic!("the preview"));
+    assert!(f.file_password.is_empty() && f.opened_with.is_none());
+}

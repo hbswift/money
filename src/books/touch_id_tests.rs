@@ -201,3 +201,47 @@ fn an_offer_accepted_that_cant_be_carried_out_says_why_once_and_isnt_repeated() 
     let tree = rt.accessibility_json();
     assert!(node(&tree, "settings/touch-id").is_none() && shows_text(&tree, "Touch ID isn't available on this Mac."));
 }
+
+#[test]
+fn turning_touch_id_on_or_off_by_the_switch_settles_the_offer() {
+    use super::vault::Security;
+    let lock = |touch_id: bool, can_touch_id: bool| Some(Security { id: "salt".into(), unlocked_at: 0, window: 0, touch_id, can_touch_id });
+    // Unlocked while no fingerprint could be asked for (the lid shut): no offer was shown
+    // and nothing recorded. Touch ID is turned on later by the switch, then off again: the
+    // offer must not come up in answer to that.
+    let mut app = App::scene(crate::model::demo::data(), crate::app::Route::Settings);
+    let name = app.book_name().to_owned();
+    app.book_secured(&name, lock(false, false));
+    assert!(app.books.touch_id_offer.is_none() && app.books.touch_id_asked.is_empty());
+    app.set_touch_id(true);
+    assert_eq!(app.books.touch_id_asked, ["salt"], "using the switch answers the question");
+    app.book_secured(&name, lock(true, true));
+    app.set_touch_id(false);
+    app.book_secured(&name, lock(false, true));
+    assert!(app.books.touch_id_offer.is_none());
+    // A book that already has Touch ID on (turned on by an earlier build that kept no
+    // record) has had the question answered too.
+    let mut app = App::scene(crate::model::demo::data(), crate::app::Route::Settings);
+    app.book_secured(&name, lock(true, true));
+    app.book_secured(&name, lock(false, true));
+    assert!(app.books.touch_id_offer.is_none() && app.books.touch_id_asked == ["salt"]);
+}
+
+#[test]
+fn the_switch_stays_while_touch_id_is_on_though_no_fingerprint_can_be_asked_for() {
+    // Turning it off needs no fingerprint, and the switch is the only way to.
+    let mut app = App::scene(crate::model::demo::data(), crate::app::Route::Settings);
+    let name = app.book_name().to_owned();
+    app.book_secured(&name, Some(super::vault::Security { id: "salt".into(), unlocked_at: 0, window: 0, touch_id: true, can_touch_id: false }));
+    let mut rt = crate::testutil::runtime(app);
+    rt.frame(0.0);
+    let tree = rt.accessibility_json();
+    assert!(node(&tree, "settings/touch-id").is_some() && node(&tree, "settings/touch-id-unavailable").is_none());
+    rt.update(|s, _| {
+        let name = s.book_name().to_owned();
+        s.book_secured(&name, Some(super::vault::Security { id: "salt".into(), unlocked_at: 0, window: 0, touch_id: false, can_touch_id: false }));
+    });
+    crate::testutil::frames(&mut rt, 2);
+    let tree = rt.accessibility_json();
+    assert!(node(&tree, "settings/touch-id").is_none() && node(&tree, "settings/touch-id-unavailable").is_some());
+}

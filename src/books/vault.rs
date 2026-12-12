@@ -209,6 +209,10 @@ pub struct Vault {
     log: Log,
     /// Tests: the Keychain refuses to delete (a failure the in-memory one can't have).
     refuse_deletes: Arc<std::sync::atomic::AtomicBool>,
+    /// Books (by salt) whose unlock-window key the Keychain wouldn't delete when they were
+    /// locked: for the rest of this session that key opens nothing, until the book is
+    /// unlocked with its password or a fingerprint. ("Locked here" has to mean locked.)
+    kept: Arc<Mutex<Vec<String>>>,
 }
 
 /// A Keychain item's kind, in the log's words.
@@ -224,7 +228,7 @@ impl Vault {
         if device.is_none() {
             log.line("keychain", "this Mac's hardware UUID couldn't be read (ioreg), so no key will be kept in the Keychain: books ask for their password every time, and Touch ID can't be turned on");
         }
-        Vault { creds: Credentials::system(), device, presence: Presence::System, policy: Arc::new(Mutex::new(policy)), clock: Arc::default(), real_clock: true, log, refuse_deletes: Arc::default() }
+        Vault { creds: Credentials::system(), device, presence: Presence::System, policy: Arc::new(Mutex::new(policy)), clock: Arc::default(), real_clock: true, log, refuse_deletes: Arc::default(), kept: Arc::default() }
     }
 
     /// A vault of its own in memory, with no fingerprint sensor: what every `Store` gets unless
@@ -245,6 +249,7 @@ impl Vault {
             real_clock: false,
             log: Log::memory(),
             refuse_deletes: Arc::default(),
+            kept: Arc::default(),
         }
     }
 
@@ -385,6 +390,8 @@ impl Vault {
     pub fn remember(&self, lock: &Lock) -> Security {
         let (now, window) = (self.now(), self.policy().seconds());
         let id = lock.salt_id();
+        // Unlocked properly: a key the Keychain kept at an earlier lock is in use again.
+        self.kept.lock().unwrap_or_else(PoisonError::into_inner).retain(|k| *k != id);
         if window == 0 {
             self.delete(WINDOW, &id).ok();
         } else {
@@ -402,6 +409,11 @@ impl Vault {
     /// shorter of the setting then and the setting now. An item past it is deleted.
     pub fn recall(&self, e: &Envelope) -> Option<(Lock, Security)> {
         let id = e.salt_id();
+        // Locked this session, though the Keychain kept its key: the key isn't used.
+        if self.kept.lock().unwrap_or_else(PoisonError::into_inner).contains(&id) {
+            self.log.line("keychain", "the unlock-window item couldn't be deleted when the book was locked: it isn't used");
+            return None;
+        }
         let item = self.read(WINDOW, &id)?;
         let window = item.until.saturating_sub(item.at).min(self.policy().seconds());
         let now = self.now();
@@ -471,7 +483,14 @@ impl Vault {
     /// `Err`: the Keychain kept it, so until its time is up the book may still open without
     /// its password at the next launch.
     pub fn forget_window(&self, id: &str) -> Result<(), String> {
-        self.delete(WINDOW, id)
+        let said = self.delete(WINDOW, id);
+        if said.is_err() {
+            let mut kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
+            if !kept.iter().any(|k| k == id) {
+                kept.push(id.to_owned());
+            }
+        }
+        said
     }
 
     /// Forgets both items (the password was removed, the book deleted).

@@ -133,9 +133,14 @@ impl TagsDraft {
         }
         let text = self.typed().to_owned();
         let (done, rest) = text.rsplit_once(',').unwrap_or(("", &text));
-        for part in done.split(',') {
+        let parts: Vec<&str> = done.split(',').collect();
+        for (i, part) in parts.iter().enumerate() {
             if !self.add(d, part) {
-                // Too long to be a tag: left in the field, with why, for the person to mend.
+                // Too long to be a tag: it stays in the field, with why, for the person to
+                // mend, and so does what follows it. What came before is chips now and
+                // leaves the text, or a chip taken away later would come back from it.
+                let left = format!("{},{rest}", parts[i..].join(","));
+                self.set_text(left.trim_start());
                 return;
             }
         }

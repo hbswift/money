@@ -377,6 +377,14 @@ fn an_encrypted_file_is_imported_with_its_password_and_an_export_is_encrypted() 
         s.submit_import();
     });
     settle(&mut rt);
+    // The preview is open. The field is emptied before Import is pressed: the import goes
+    // with the password that opened the preview, which promised a book that keeps it.
+    rt.update(|s, _| {
+        if let Some(f) = &mut s.books.import {
+            assert!(f.opened_with.is_some());
+            f.file_password = PasswordDraft::default();
+        }
+    });
     rt.click("books/import/submit");
     settle(&mut rt);
     assert_eq!(rt.state.book.as_deref(), Some("Copy"));
