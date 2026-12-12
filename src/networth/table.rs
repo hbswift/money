@@ -52,6 +52,18 @@ impl Fit {
     }
 }
 
+/// A pick in the left (`earlier`) or right picker. It replaces that side of the pair as shown,
+/// and the pair is stored earlier first again, so each picker always holds what it shows and
+/// changing one never moves the other.
+pub fn choose(s: &mut App, earlier: bool, id: SnapshotId) {
+    let Some((Some(from), to)) = picked(s) else { return };
+    let (a, b) = if earlier { (id, to) } else { (from, id) };
+    let date = |id: SnapshotId| s.data.snapshot(id).map(|x| x.date);
+    let (a, b) = if date(a) > date(b) { (b, a) } else { (a, b) };
+    s.networth.compare.from = Some(a);
+    s.networth.compare.to = Some(b);
+}
+
 /// "Compare [Oct 1, 2026 ▾] with [Nov 1, 2026 ▾]": every snapshot, newest first.
 pub fn pickers(s: &App, k: &Kit, layer: &mut Vec<El>) -> Option<El> {
     let d = &s.data;
@@ -75,8 +87,8 @@ pub fn pickers(s: &App, k: &Kit, layer: &mut Vec<El>) -> Option<El> {
             .build(k, layer)
             .key(format!("{key}-trigger"))
     };
-    let a = pick("networth/compare/from", "Compare", from, layer, |s, id| s.networth.compare.from = Some(id));
-    let b = pick("networth/compare/to", "With", to, layer, |s, id| s.networth.compare.to = Some(id));
+    let a = pick("networth/compare/from", "Compare", from, layer, |s, id| choose(s, true, id));
+    let b = pick("networth/compare/to", "With", to, layer, |s, id| choose(s, false, id));
     Some(
         row()
             .gap(10.0)

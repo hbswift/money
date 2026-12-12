@@ -312,7 +312,8 @@ impl Plot {
 
     /// The hovered point's label and each line's value there.
     fn readout(&self, k: &Kit, i: usize) -> El {
-        let mut r = row().key("readout").h(18.0).gap(12.0).items_center().min_w(0.0);
+        // Several lines' values don't fit one row in a narrow card: they wrap under each other.
+        let mut r = row().key("readout").w_full().min_h(18.0).gap(12.0).items_center().min_w(0.0).flex_wrap();
         if let Some(l) = self.labels.get(i) {
             r = r.child(text(l.clone()).font(k.ty.small).color(k.c.text_muted).single_line());
         }

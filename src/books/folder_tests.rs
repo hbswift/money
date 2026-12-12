@@ -126,3 +126,19 @@ fn a_version_number_alone_isnt_a_money_file() {
     assert!(matches!(parse(br#"{"version":1,"rows":[{"amount":123}]}"#), Err(ReadError::NotMoney)));
     assert!(parse(br#"{"version":1,"settings":{}}"#).is_ok(), "any of Money's sections will do");
 }
+
+#[test]
+fn an_export_leaves_its_neighbours_alone() {
+    // The folder an export goes to isn't Money's: a file there that happens to be called
+    // `<name>.tmp` is someone's, and no temp file of ours is left behind.
+    let dir = TempDir::new("folder-export");
+    let dest = dir.0.join("Home.json");
+    let neighbour = dir.0.join("Home.json.tmp");
+    std::fs::write(&neighbour, b"mine").ok();
+    let mut d = Data::new_file();
+    d.settings.currency_symbol = "kr".into();
+    export(&dest, &d).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(read(&dest).ok(), Some(d));
+    assert_eq!(std::fs::read(&neighbour).ok().as_deref(), Some(&b"mine"[..]));
+    assert_eq!(dir.files(), ["Home.json", "Home.json.tmp"], "nothing else left in the folder");
+}

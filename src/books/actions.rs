@@ -24,6 +24,20 @@ impl App {
         Some(folder::book_path(self.books.root.as_deref()?, self.book.as_deref()?))
     }
 
+    /// The names a new or renamed book can't take: every listed book's, and the open book's
+    /// even when the folder no longer lists it (its file renamed or removed in Finder). The
+    /// open book still saves under its name, so giving that name to another book would have
+    /// the next save write over it.
+    pub fn taken_names(&self) -> Vec<String> {
+        let mut names = self.books.names();
+        if let Some(open) = &self.book
+            && !names.iter().any(|n| n.to_lowercase() == open.to_lowercase())
+        {
+            names.push(open.clone());
+        }
+        names
+    }
+
     /// Whether a book operation is waiting for the store.
     pub fn books_busy(&self) -> bool {
         self.books.busy.is_some()
@@ -85,6 +99,7 @@ impl App {
         self.books.created = None;
         self.books.exported = None;
         self.books.unopenable.clear();
+        self.books.epoch += 1;
         self.mark_clean();
     }
 
@@ -93,7 +108,7 @@ impl App {
     /// File › New Book…: the New book dialog, starting empty.
     pub fn open_new_book(&mut self) {
         self.books.switcher_open = false;
-        let names = self.books.names();
+        let names = self.taken_names();
         let used: Vec<BookColor> = self.books.list.iter().filter_map(|b| b.summary.as_ref().ok().map(|s| s.color)).collect();
         self.books.new_book = Some(NewBook::new(&free_name("New book", &names), BookColor::suggest(&used)));
     }
@@ -126,7 +141,10 @@ impl App {
         f.error = None;
         if let Some(store) = &self.store {
             store.run(Job::Inspect { source });
-            self.books.busy = Some(Busy::Inspecting);
+            // Reading a file is nothing to wait for if something weightier is already under way.
+            if self.books.busy.is_none() {
+                self.books.busy = Some(Busy::Inspecting);
+            }
         }
     }
 
@@ -136,7 +154,7 @@ impl App {
         if self.books_busy() {
             return;
         }
-        let names = self.books.names();
+        let names = self.taken_names();
         let Some(f) = &mut self.books.new_book else { return };
         let name = match check_name(f.name.value(), &names, None) {
             Ok(n) => n,
@@ -171,7 +189,7 @@ impl App {
 
     /// The first-launch screen's "Create book".
     pub fn create_first_book(&mut self) {
-        let names = self.books.names();
+        let names = self.taken_names();
         let first = &mut self.books.first;
         let name = match check_name(first.name.value(), &names, None) {
             Ok(n) => n,
@@ -199,7 +217,7 @@ impl App {
         if self.books_busy() {
             return;
         }
-        let names = self.books.names();
+        let names = self.taken_names();
         let Some(r) = &mut self.books.rename else { return };
         let to = match check_name(r.name.value(), &names, Some(&r.book)) {
             Ok(n) => n,
@@ -222,6 +240,7 @@ impl App {
     fn renamed(&mut self, from: &str, to: &str) {
         if self.book.as_deref() == Some(from) {
             self.book = Some(to.to_owned());
+            self.books.epoch += 1;
         }
         if self.books.note.as_deref() == Some(from) {
             self.books.note = Some(to.to_owned());
@@ -262,13 +281,19 @@ impl App {
     /// Settings' "Export a copy…": the system's Save dialog, then a copy written there.
     pub fn export_copy(&mut self, tx: &mut Tx) {
         let book = self.book_name().to_owned();
+        let epoch = self.books.epoch;
         let suggested = folder::file_name(&book);
         super::chooser::save_money_file(tx, &suggested, move |s: &mut App, picked: Option<std::path::PathBuf>| {
             let Some(dest) = picked else { return };
             // The chooser can stay up while the window is used: only export the book it was
-            // opened for, and not in the middle of another book operation.
-            if s.book.as_deref() != Some(book.as_str()) || s.books_busy() {
+            // opened for (not one opened, renamed or made under that name since), and not in
+            // the middle of another book operation.
+            if s.books.epoch != epoch {
                 s.books.exported = Some(Err(format!("\u{201c}{book}\u{201d} is no longer the open book, so no copy was made. Open it and export again.")));
+                return;
+            }
+            if s.books_busy() {
+                s.books.exported = Some(Err("Money was in the middle of another book operation, so no copy was made. Export again.".into()));
                 return;
             }
             let data = Box::new(s.data.clone());
@@ -323,7 +348,7 @@ impl App {
                 if self.books.busy == Some(Busy::Inspecting) {
                     self.books.busy = None;
                 }
-                let names = self.books.names();
+                let names = self.taken_names();
                 if let Some(f) = &mut self.books.new_book
                     && f.source.as_ref() == Some(&source)
                 {
@@ -375,7 +400,10 @@ impl App {
                 }
             }
             Reply::Exported { dest, result } => {
-                self.books.busy = None;
+                // Only its own: an export finishing mustn't end the wait for another job.
+                if self.books.busy == Some(Busy::Exporting) {
+                    self.books.busy = None;
+                }
                 self.books.exported = Some(result.map(|()| dest.display().to_string()));
             }
         }

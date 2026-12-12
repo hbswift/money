@@ -369,3 +369,41 @@ fn quitting_right_after_a_switch_remembers_the_book_that_opened() {
     assert_eq!(rt.state.book.as_deref(), Some("Nora"));
     assert_eq!(saved(&dir.0, "Home").symbol(), "€");
 }
+
+#[test]
+fn the_open_books_name_stays_taken_when_its_file_is_renamed_in_finder() {
+    let (dir, mut rt) = family("flow-reserve", "Home");
+    // In Finder, the open book's file gets another name; Money still has Home open.
+    std::fs::rename(book_path(&dir.0, "Home"), book_path(&dir.0, "Household")).unwrap_or_else(|e| panic!("{e}"));
+    rt.update(|s, _| s.refresh_books());
+    settle(&mut rt);
+    assert!(!rt.state.books.names().iter().any(|n| n == "Home"), "the folder no longer lists Home");
+    // Nora can't be renamed to Home: the open book's next save would land on top of her.
+    rt.update(|s, _| {
+        s.open_rename_book("Nora");
+        if let Some(r) = &mut s.books.rename {
+            r.name = crate::ui::TextDraft::new("Home");
+        }
+        s.submit_rename_book();
+    });
+    settle(&mut rt);
+    assert!(rt.state.books.rename.as_ref().is_some_and(|r| r.name.error.is_some()), "refused in the dialog");
+    assert!(book_path(&dir.0, "Nora").exists() && !book_path(&dir.0, "Home").exists());
+    assert_eq!(saved(&dir.0, "Nora").accounts.len(), 1, "Nora untouched");
+}
+
+#[test]
+fn quitting_retries_a_save_that_failed_earlier() {
+    let (dir, mut rt) = family("flow-quit-retry", "Home");
+    let blocker = std::path::PathBuf::from(format!("{}.tmp", book_path(&dir.0, "Home").display()));
+    std::fs::create_dir(&blocker).unwrap_or_else(|e| panic!("{e}"));
+    rt.update(|s, _| {
+        s.edit(|d| d.settings.currency_symbol = "€".into());
+        s.flush();
+    });
+    assert!(rt.state.notice.as_deref().is_some_and(|n| n.starts_with("Couldn't save")));
+    // The cause goes away; nothing more is typed; the user quits.
+    std::fs::remove_dir(&blocker).ok();
+    rt.update(|s, _| s.flush());
+    assert_eq!(saved(&dir.0, "Home").symbol(), "€", "the edit was written on the way out");
+}

@@ -231,6 +231,8 @@ impl App {
     /// `App::on_quit`: writes everything now, waiting a few seconds at most, and remembers the
     /// view (`view_prefs`) in the real app.
     pub fn flush(&mut self) {
+        // A save that failed earlier gets one more try now, in case its cause has gone.
+        self.resave_after_failure();
         self.poll();
         if let Some(store) = &self.store {
             store.flush(Duration::from_secs(5));

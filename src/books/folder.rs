@@ -184,11 +184,33 @@ pub fn to_bytes(data: &Data) -> std::io::Result<Vec<u8>> {
     Ok(json)
 }
 
-/// Writes `data` to `path` atomically, replacing what was there: for saving the open book, and
-/// for an export the user chose the destination of.
+/// Writes `data` to `path` atomically, replacing what was there: for saving the open book.
 pub fn write(path: &Path, data: &Data) -> std::io::Result<()> {
     let tmp = write_tmp(path, &to_bytes(data)?)?;
     std::fs::rename(&tmp, path)
+}
+
+/// Writes a copy of `data` to `dest`, a place the user chose (replacing a file of that name,
+/// which the Save dialog asked about). Outside Books the folder isn't ours, so the temp file
+/// takes a name nothing else there has and never touches a neighbour.
+pub fn export(dest: &Path, data: &Data) -> std::io::Result<()> {
+    let bytes = to_bytes(data)?;
+    let name = dest.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "book.json".into());
+    let stamp = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or_default();
+    for attempt in 0..16u32 {
+        let tmp = dest.with_file_name(format!(".{name}.{}-{stamp}-{attempt}.tmp", std::process::id()));
+        let mut f = match std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp) {
+            Ok(f) => f,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        };
+        let written = f.write_all(&bytes).and_then(|()| f.sync_all()).and_then(|()| std::fs::rename(&tmp, dest));
+        if written.is_err() {
+            std::fs::remove_file(&tmp).ok();
+        }
+        return written;
+    }
+    Err(std::io::Error::new(std::io::ErrorKind::AlreadyExists, "no free temporary name beside the destination"))
 }
 
 /// Why a create or rename didn't happen.

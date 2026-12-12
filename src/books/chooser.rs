@@ -60,6 +60,7 @@ fn fallback(s: &mut App, kind: Kind, suggested: String, error: String, then: The
     }
     if s.books.chooser.is_some() {
         // One is already up (it doesn't block the window): its answer is the one that counts.
+        s.notice = Some("A file chooser is already open; it may be behind this window. Answer or cancel it first.".into());
         return;
     }
     let slot: Slot = Arc::new(Mutex::new(None));

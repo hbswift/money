@@ -304,8 +304,15 @@ app.open_delete_book(name)  app.export_copy(tx)  app.refresh_books()
   file put there in Finder is its own book). **While the open book's last save has failed, no
   other book is opened, created or imported in its place** (`Worker::refusal`): its newest
   edits exist only in memory, so the app stays in it, says why, and hands the data over again
-  on the next try (`App::resave_after_failure`). `App::flush` polls once more after waiting,
-  so a switch or rename still under way at quit is acted on before the view is remembered.
+  on the next try (`App::resave_after_failure`, also on quit). The same holds for moving
+  that book to the Trash (the file would be behind the screen), and a rename takes the record
+  of the failure to the new name. `App::flush` polls once more after waiting, so a switch or
+  rename still under way at quit is acted on before the view is remembered. Names a new or
+  renamed book can't take come from `App::taken_names`: the listed books and the open one,
+  even if its file has been renamed away in Finder (it still saves under its name).
+  *Known limit:* the outgoing book stays editable for the moment a switch takes; an edit made
+  then is saved to the right file, but if that one save fails the edit is gone (the failure
+  is still reported).
 - **Feature methods** live in the feature's own `actions.rs` as `impl App { … }` blocks (Rust allows
   impl blocks anywhere in the crate), so nobody edits `app.rs` to add one. Pure data operations go
   on `Data` in the feature's model file, with unit tests, and the `App` method wraps them in `edit`.
@@ -569,7 +576,10 @@ How the code implements these:
   anything is created (accounts, snapshots and their range, bills, net worth, last saved);
   `ReadError` says "This isn't a Money file" / "Money couldn't read this file" / "This file is
   from a newer Money". The import re-reads the source and writes a new book; the source is
-  never changed. An export (Settings › Export a copy…) is refused inside the Books folder.
+  never changed. An export (Settings › Export a copy…) is refused inside the Books folder,
+  writes through a temp file with a name of its own (`folder::export`: the destination
+  folder isn't Money's), and only ever writes the book it was started from
+  (`books.epoch`).
 - A new file holds the 13 default categories and the three default scenarios (each with a
   `ScenarioPreset`, which supplies rates for accounts the user hasn't configured:
   `Scenario::assumption(&account)`). Rates are basis points (`annual_rate_bp: 725` = 7.25%).

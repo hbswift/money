@@ -248,3 +248,50 @@ fn a_file_put_under_a_renamed_books_old_name_is_its_own_book() {
     assert_eq!(saved(&dir.0, "Home"), edited);
     assert!(store.error().is_none(), "{:?}", store.error());
 }
+
+#[test]
+fn a_rename_carries_the_failed_save_with_it() {
+    let dir = TempDir::new("stay-rename");
+    folder::create(&dir.0, "Home", &Data::new_file()).unwrap_or_else(|e| panic!("{e}"));
+    folder::create(&dir.0, "Nora", &Data::new_file()).unwrap_or_else(|e| panic!("{e}"));
+    let store = Store::with_timing(dir.0.clone(), trash_of(&dir.0), Duration::from_secs(60), Duration::from_secs(60));
+    let home = book_path(&dir.0, "Home");
+    std::fs::create_dir(format!("{}.tmp", home.display())).unwrap_or_else(|e| panic!("{e}"));
+    let mut edited = Data::new_file();
+    edited.settings.currency_symbol = "€".into();
+    store.save(home, edited.clone());
+    // Renamed while unsaved: the book can be saved under its new name, and once it has been,
+    // nothing holds the app in it any longer (this used to refuse every switch until relaunch).
+    let replies = ask(&store, Job::Rename { from: "Home".into(), to: "Household".into() });
+    assert!(matches!(replies.first(), Some(Reply::Renamed { result: Ok(()), .. })), "{replies:?}");
+    let replies = ask(&store, Job::Open { name: "Nora".into() });
+    assert!(matches!(replies.first(), Some(Reply::Opened { result: Err(_), .. })), "still unsaved: {replies:?}");
+    store.save(book_path(&dir.0, "Household"), edited.clone());
+    let replies = ask(&store, Job::Open { name: "Nora".into() });
+    assert!(matches!(replies.first(), Some(Reply::Opened { result: Ok(_), .. })), "{replies:?}");
+    assert_eq!(saved(&dir.0, "Household"), edited);
+}
+
+#[test]
+fn a_book_whose_latest_changes_arent_saved_doesnt_go_to_the_trash() {
+    let dir = TempDir::new("stay-trash");
+    folder::create(&dir.0, "Home", &Data::new_file()).unwrap_or_else(|e| panic!("{e}"));
+    let store = Store::with_timing(dir.0.clone(), trash_of(&dir.0), Duration::from_secs(60), Duration::from_secs(60));
+    let home = book_path(&dir.0, "Home");
+    let blocker = PathBuf::from(format!("{}.tmp", home.display()));
+    std::fs::create_dir(&blocker).unwrap_or_else(|e| panic!("{e}"));
+    let mut edited = Data::new_file();
+    edited.settings.currency_symbol = "€".into();
+    store.save(home.clone(), edited.clone());
+    // The file on disk is behind the book on screen: "put it back and it returns as it was"
+    // wouldn't be true, so it stays.
+    let replies = ask(&store, Job::Trash { name: "Home".into() });
+    assert!(matches!(replies.first(), Some(Reply::Trashed { result: Err(e), .. }) if e.contains("aren't saved")), "{replies:?}");
+    assert!(home.exists() && !dir.0.join("Trash").join("Home.json").exists());
+    std::fs::remove_dir(&blocker).ok();
+    store.save(home.clone(), edited.clone());
+    let replies = ask(&store, Job::Trash { name: "Home".into() });
+    assert!(matches!(replies.first(), Some(Reply::Trashed { result: Ok(_), .. })), "{replies:?}");
+    let trashed = std::fs::read(dir.0.join("Trash").join("Home.json")).ok().and_then(|b| folder::parse(&b).ok());
+    assert_eq!(trashed, Some(edited), "what went to the Trash is the book as it was on screen");
+}

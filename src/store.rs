@@ -289,11 +289,17 @@ impl Worker {
     /// Opening another book replaces the one in the app. If that one's latest save failed, its
     /// newest edits are only in memory, so the job is refused and the app stays where it is.
     fn refusal(&self, job: &Job) -> Option<Reply> {
-        let (_, why) = self.unsaved.as_ref()?;
+        let (unsaved, why) = self.unsaved.as_ref()?;
         let stayed = format!("{why}. Money stayed in this book so your changes aren't lost; fix that, then try again.");
         match job {
             Job::Open { name } => Some(Reply::Opened { name: name.clone(), result: Err(stayed) }),
             Job::Create { name, .. } | Job::Import { name, .. } => Some(Reply::Created { name: name.clone(), result: Err(stayed) }),
+            // The file that would go to the Trash is older than the book on screen, so putting
+            // it back wouldn't bring the book back "as it was".
+            Job::Trash { name } if folder::book_path(&self.root, name) == *unsaved => Some(Reply::Trashed {
+                name: name.clone(),
+                result: Err(format!("its latest changes aren't saved yet ({why}), so the file in the Trash would be out of date")),
+            }),
             _ => None,
         }
     }
@@ -394,6 +400,13 @@ impl Worker {
                 let result = match folder::rename(&root, &from, &to) {
                     Ok(new) => {
                         self.revive(&new);
+                        // The book whose save failed is now under its new name: so is the record
+                        // of that failure, or a later save there could never clear it.
+                        if let Some((p, _)) = &mut self.unsaved
+                            && *p == old
+                        {
+                            *p = new.clone();
+                        }
                         self.moved.insert(old, new);
                         Ok(())
                     }
@@ -417,7 +430,7 @@ impl Worker {
                 let result = if folder::in_books(&root, &dest) {
                     Err("Choose a place outside Money's Books folder: a file there would be a book.".into())
                 } else {
-                    folder::write(&dest, &data).map_err(|e| format!("Money couldn't write the copy ({e})."))
+                    folder::export(&dest, &data).map_err(|e| format!("Money couldn't write the copy ({e})."))
                 };
                 vec![Reply::Exported { dest, result }]
             }

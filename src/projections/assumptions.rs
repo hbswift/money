@@ -254,7 +254,7 @@ fn input(s: &App, k: &Kit, a: &Account, field: Field, current: &Assumption) -> E
 fn outcome(s: &App, k: &Kit, path: Option<&AccountProjection>) -> El {
     let mut c = col().w(END_W).items_end();
     let Some(path) = path else { return c };
-    c = c.child(MoneyText::new(path.end, s.symbol()).whole().build(k).w_full());
+    c = c.child(MoneyText::new(path.end, s.symbol()).whole().compact_if_huge().build(k).w_full());
     let horizon_months = s.projections.horizon * 12;
     let note = match path.payoff {
         Some(Payoff::InMonths(m)) => {

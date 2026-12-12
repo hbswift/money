@@ -98,5 +98,6 @@ pub fn view(s: &App, k: &Kit) -> El {
             .key("overview/reveal");
         file = file.child(reveal.ml(8.0));
     }
-    page(k, "overview", [body, file])
+    // (A book that came from the old file with no accounts or bills still gets its note.)
+    page(k, "overview", crate::books::note::view(s, k).into_iter().chain([body, file]))
 }

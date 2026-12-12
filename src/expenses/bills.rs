@@ -166,7 +166,7 @@ fn table(s: &App, k: &Kit, ids: &[BillId]) -> El {
                 ("", n) => Cell::text(n).muted(),
                 (p, n) => Cell::text(format!("{p} · {n}")),
             },
-            _ => Cell::el(MoneyText::new(b.amount, &symbol).style(kit.ty.text_small).build(&kit).w_full()),
+            _ => Cell::el(MoneyText::new(b.amount, &symbol).compact_if_huge().style(kit.ty.text_small).build(&kit).w_full()),
         }
     })
     .on_open(|s: &mut App, id: &str, tx: &mut Tx| {

@@ -81,9 +81,9 @@ pub fn year_over_year(s: &App, k: &Kit, year: i32) -> El {
             .label(format!("{name}: {} in {year}, {} in {}, difference {}{pct}", r.this.format_whole(sym), r.last.format_whole(sym), year - 1, r.diff().format_whole(sym)))
             .child(text(name).font(font).color(k.c.text_base).single_line().w(YOY_NAME_W).truncate())
             .child(bar)
-            .child(MoneyText::new(r.this, sym).style(tabular(font)).whole().build(k).w(YOY_AMOUNT_W))
-            .child(MoneyText::new(r.last, sym).style(tabular(font)).whole().muted().build(k).w(YOY_AMOUNT_W))
-            .child(MoneyText::new(r.diff(), sym).style(tabular(font)).whole().change().good_when_down().build(k).w(YOY_DIFF_W));
+            .child(MoneyText::new(r.this, sym).style(tabular(font)).whole().compact_if_huge().build(k).w(YOY_AMOUNT_W))
+            .child(MoneyText::new(r.last, sym).style(tabular(font)).whole().compact_if_huge().muted().build(k).w(YOY_AMOUNT_W))
+            .child(MoneyText::new(r.diff(), sym).style(tabular(font)).whole().change().good_when_down().compact_if_huge().build(k).w(YOY_DIFF_W));
         if total {
             line = line.border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak).mt(2.0);
         }

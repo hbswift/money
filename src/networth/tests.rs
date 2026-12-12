@@ -159,3 +159,25 @@ fn an_archived_account_can_still_be_reached_when_no_snapshot_is_left() {
     frames(&mut rt, 2);
     assert!(shows_text(&rt.accessibility_json(), "Restore account"));
 }
+
+#[test]
+fn each_snapshot_picker_keeps_what_it_shows_when_the_other_changes() {
+    let mut app = App::scene(demo::data(), Route::NetWorth);
+    let ids: Vec<_> = app.data.snapshots.iter().map(|s| s.id).collect();
+    let (first, second, prev, latest) = (ids[0], ids[1], ids[ids.len() - 2], ids[ids.len() - 1]);
+    assert_eq!(super::table::picked(&app), Some((Some(prev), latest)));
+    // An older date in the right picker: the pair reads earlier to later, first then prev.
+    super::table::choose(&mut app, false, first);
+    assert_eq!(super::table::picked(&app), Some((Some(first), prev)));
+    // Now the right picker (showing prev) goes to the latest: the left one stays where it was.
+    super::table::choose(&mut app, false, latest);
+    assert_eq!(super::table::picked(&app), Some((Some(first), latest)));
+    // And the left one changes without moving the right.
+    super::table::choose(&mut app, true, second);
+    assert_eq!(super::table::picked(&app), Some((Some(second), latest)));
+    // A later date on the left swaps them, and both pickers still hold what they show.
+    super::table::choose(&mut app, false, prev);
+    super::table::choose(&mut app, true, latest);
+    assert_eq!(super::table::picked(&app), Some((Some(prev), latest)));
+    assert_eq!((app.networth.compare.from, app.networth.compare.to), (Some(prev), Some(latest)));
+}

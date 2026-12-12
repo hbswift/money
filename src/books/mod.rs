@@ -75,10 +75,13 @@ pub struct Ui {
     pub created: Option<String>,
     /// The first-launch screen's form.
     pub first: FirstLaunch,
-    /// The result of the last export, shown in Settings.
     /// Books that failed to open while looking for one to show after a delete: not tried again.
     pub unopenable: Vec<String>,
+    /// The result of the last export, shown in Settings.
     pub exported: Option<Result<String, String>>,
+    /// Goes up whenever the open book becomes another (opened, made, or renamed): how a
+    /// waiting file chooser knows the book it was opened for is still the one on screen.
+    pub epoch: u64,
     /// A file chooser shown without Rune's native dialogs, waiting for its answer.
     pub chooser: Option<chooser::Waiting>,
 }

@@ -78,12 +78,12 @@ fn changes(s: &App, k: &Kit) -> Option<El> {
     let sym = s.symbol();
     let n = rows.len();
     let lines = rows.iter().enumerate().map(|(i, r)| {
-        let mut change = MoneyText::new(r.change(), sym).change().style(tabular(k.ty.ui));
+        let mut change = MoneyText::new(r.change(), sym).change().compact_if_huge().style(tabular(k.ty.ui));
         if r.is_liability() {
             change = change.good_when_down();
         }
         let cells = vec![
-            MoneyText::new(r.to.unwrap_or_default(), sym).style(tabular(k.ty.ui)).build(k).w(96.0),
+            MoneyText::new(r.to.unwrap_or_default(), sym).compact_if_huge().style(tabular(k.ty.ui)).build(k).w(96.0),
             change.build(k).w(88.0),
         ];
         line(k, format!("overview/change-{}", r.account), None, &r.name, r.category.label(), cells, i + 1 == n)
@@ -106,7 +106,7 @@ fn bills(s: &App, k: &Kit) -> Option<El> {
         let category = d.category(b.category).map(|c| c.name.as_str()).unwrap_or("");
         let (name, kind) = if b.payee.trim().is_empty() { (category, "") } else { (b.payee.as_str(), category) };
         let date = text(day(b.date, s.today)).font(k.ty.ui).color(k.c.text_muted).single_line().w(date_w).mr(8.0);
-        let cells = vec![MoneyText::new(b.amount, sym).style(tabular(k.ty.ui)).build(k).w(90.0)];
+        let cells = vec![MoneyText::new(b.amount, sym).compact_if_huge().style(tabular(k.ty.ui)).build(k).w(90.0)];
         line(k, format!("overview/bill-{}", b.id), Some(date), name, kind, cells, i + 1 == n)
     });
     Some(card(k).key("overview/bills").min_w(0.0).child(head(k, "Latest bills".into(), "All bills", "overview/all-bills", Route::Expenses)).children(lines))
