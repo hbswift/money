@@ -50,6 +50,16 @@ impl BookFile {
     pub fn file_name(&self) -> String {
         file_name(&self.name)
     }
+
+    /// The book's colour, where it can be read: from its summary, or for a locked book from
+    /// its envelope (the one thing readable without the password).
+    pub fn color(&self) -> Option<BookColor> {
+        match &self.summary {
+            Ok(summary) => Some(summary.color),
+            Err(ReadError::Locked { color, .. }) => Some(*color),
+            Err(_) => None,
+        }
+    }
 }
 
 /// Why a file isn't a book Money can open. `Display` is the plain sentence the import dialog

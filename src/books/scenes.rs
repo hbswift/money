@@ -264,6 +264,16 @@ pub const SCENES: &[Scene] = &[
         s.books.touch_id_offer = Some("salt".into());
     }),
     ("settings-encrypted", |s| secured_scene(s, true)),
+    ("settings-locked-book", |s| {
+        // Nora is encrypted and locked: "Locked" in All books, with Open (to its lock screen).
+        *s = family(Route::Settings);
+        lock_in_list(s, "Nora");
+    }),
+    ("settings-prices-allowed", |s| {
+        // Refresh prices was agreed to for both services: Settings' Prices line has its off switch.
+        *s = family(Route::Settings);
+        s.data.agree_to(&crate::model::prices::Service::ALL);
+    }),
 ];
 
 /// The family's books with Nora on screen, locked.

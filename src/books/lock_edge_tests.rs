@@ -365,3 +365,34 @@ fn deleting_a_locked_book_takes_its_keychain_items_with_it() {
     assert_eq!(books_in(&dir), ["Home.json"]);
     assert!(!vault.touch_id_on(&id), "and went with the book");
 }
+
+// ---- C1, C2 ----
+
+#[test]
+fn a_locked_book_reads_locked_in_settings_and_opens_to_its_lock_screen() {
+    let vault = Vault::scripted(false);
+    let dir = with_private(&vault);
+    vault.set_now(vault.now() + 30 * HOUR);
+    let mut rt = launch(&dir, Some("Home"), &vault);
+    rt.update(|s, _| s.navigate(crate::app::Route::Settings));
+    settle(&mut rt);
+    rt.update(|_, tx| tx.scroll_center_in_instant("settings/page", "settings/books/Private"));
+    frames(&mut rt, 2);
+    let tree = rt.accessibility_json();
+    let row = crate::testutil::node(&tree, "settings/books/Private").unwrap_or_else(|| panic!("listed"));
+    assert!(crate::testutil::shows_text(row, "Locked"), "{row}");
+    assert!(!crate::testutil::shows_text(&tree, "Can't be read"), "nothing is wrong with it");
+    // It has an Open button, which goes to its lock screen.
+    rt.click("settings/books/Private/open");
+    settle(&mut rt);
+    assert_eq!((rt.state.book.as_deref(), rt.state.is_locked()), (Some("Private"), true));
+    // Its colour is known without the password: a new book isn't offered the same one, and
+    // the Delete dialog shows it among what stays.
+    rt.update(|s, _| s.switch_book("Home"));
+    settle(&mut rt);
+    let private = rt.state.books.list.iter().find(|b| b.name == "Private").and_then(|b| b.color()).unwrap_or_else(|| panic!("a colour"));
+    assert_ne!(private, crate::model::BookColor::Blue, "it was given the next colour after Home's");
+    rt.update(|s, _| s.open_new_book());
+    let offered = rt.state.books.new_book.as_ref().map(|f| f.color);
+    assert!(offered != Some(private) && offered != Some(crate::model::BookColor::Blue), "{offered:?}");
+}

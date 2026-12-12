@@ -127,7 +127,7 @@ impl App {
     pub fn open_new_book(&mut self) {
         self.books.switcher_open = false;
         let names = self.taken_names();
-        let used: Vec<BookColor> = self.books.list.iter().filter_map(|b| b.summary.as_ref().ok().map(|s| s.color)).collect();
+        let used: Vec<BookColor> = self.books.list.iter().filter_map(|b| b.color()).collect();
         self.books.new_book = Some(NewBook::new(&free_name("New book", &names), BookColor::suggest(&used)));
     }
 
