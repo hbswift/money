@@ -233,8 +233,13 @@ fn write_tmp(path: &Path, bytes: &[u8]) -> std::io::Result<PathBuf> {
         Err(e) => return Err(e),
     }
     let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
-    f.write_all(bytes)?;
-    f.sync_all()?;
+    // Whatever goes wrong from here, the temp file doesn't stay: while a password is being
+    // removed it is the book in plain text.
+    if let Err(e) = f.write_all(bytes).and_then(|()| f.sync_all()) {
+        drop(f);
+        std::fs::remove_file(&tmp).ok();
+        return Err(e);
+    }
     Ok(tmp)
 }
 
@@ -264,7 +269,9 @@ pub fn write(path: &Path, data: &Data) -> std::io::Result<()> {
 /// Writes `data` to `path` atomically, encrypted when `lock` is given.
 pub fn write_with(path: &Path, data: &Data, lock: Option<&Lock>) -> std::io::Result<()> {
     let tmp = write_tmp(path, &file_bytes(data, lock)?)?;
-    std::fs::rename(&tmp, path)
+    std::fs::rename(&tmp, path).inspect_err(|_| {
+        std::fs::remove_file(&tmp).ok();
+    })
 }
 
 /// Whether the file at `path` is an encrypted book (by how such a file begins).

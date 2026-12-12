@@ -142,3 +142,16 @@ fn an_export_leaves_its_neighbours_alone() {
     assert_eq!(std::fs::read(&neighbour).ok().as_deref(), Some(&b"mine"[..]));
     assert_eq!(dir.files(), ["Home.json", "Home.json.tmp"], "nothing else left in the folder");
 }
+
+#[test]
+fn a_write_that_fails_leaves_no_temp_file_behind() {
+    // While a password is being removed the temp file is the book in plain text: it must
+    // not stay beside the encrypted one when the rename (or the write) fails.
+    let dir = TempDir::new("tmp-left");
+    let path = book_path(&dir.0, "Home");
+    // A folder where the book should go: the temp file is written, the rename over it fails.
+    std::fs::create_dir_all(&path).unwrap_or_else(|e| panic!("{e}"));
+    assert!(write(&path, &Data::new_file()).is_err());
+    let left: Vec<String> = std::fs::read_dir(books_dir(&dir.0)).map(|rd| rd.filter_map(Result::ok).map(|e| e.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default();
+    assert_eq!(left, ["Home.json"], "only the folder that was in the way");
+}
