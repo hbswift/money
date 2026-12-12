@@ -24,6 +24,7 @@ pub mod prices;
 pub mod projection;
 pub mod retire;
 pub mod tags;
+pub mod tax_tables;
 mod trend;
 
 use serde::{Deserialize, Serialize};

@@ -22,6 +22,17 @@ revision `8aed060e62bc`.
 - **Expenses are logged bill by bill** (date, category, amount), not estimated from recurring amounts.
 - **Projections are per account, with scenarios.** Each account has its own growth rate and monthly
   contribution or payment, and named scenarios are drawn side by side.
+- **Income tax tables are bundled, and nothing uses them yet** (the owner's call, December
+  2026): US federal brackets and standard deductions for tax years 2025, 2026 and 2027 (all
+  four filing statuses) and the states' (fifty and DC; single and married-joint) for 2025 and
+  2026, as data plus a pure model API (`src/model/tax_tables/`). No screen reads them: what
+  they feed is undecided, so Pay and Retirement still take every tax as the user's own line
+  or rate and still say Money has no tax tables. The app fetches nothing for them:
+  `scripts/tax-tables.py` (a developer tool, run on this host) downloads the sources and
+  writes the two JSON files that are compiled in. **State tables for 2027 are not published
+  yet** (the Tax Foundation's table comes out around February 2027): the bundle says "not
+  published", never a carried-forward figure. To regenerate, see "Tax tables" under Data
+  rules.
 - Single user, no login. **A book may have a password** (the owner's call, December 2026,
   reversing "no encryption"): then its file is encrypted (Argon2id into AES-256-GCM, nothing
   public-key; `src/books/ENCRYPTION.md` is the specification). A book without one is a plain
@@ -48,6 +59,7 @@ command in a Docker container (Rust 1.99.1 with clippy, the `rune` CLI, software
 scripts/snaps.sh [prefix]           # every scene (or those starting with prefix), light + dark, into target/snaps/
 ./dev cargo test --profile perf -- --ignored --nocapture --test-threads 1 perf_   # timings (src/perf_tests.rs)
 python3 -I packaging/icon/make_icon.py /abs/out   # the app icon: PNGs at every size + Money.icns
+python3 -I scripts/tax-tables.py [--offline|--check]   # regenerate src/model/tax_tables/*.json (network; not in ./dev)
 ```
 
 - The first build in a fresh target directory compiles Rune: about 2 minutes alone, about 6 when
@@ -331,6 +343,10 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
   retire.rs            the Retirement test: year by year, grossed-up withdrawals, the earliest
                        age, the 4% rule (the arithmetic and a worked example in its header) (retirement)
   tags.rs              tags on bills: parsing a typed field, the filter, rename/merge/delete  (expenses)
+  tax_tables/          bundled income tax tables, used by no screen yet: mod.rs (the API and the
+                       bracket arithmetic, written out in its header), data.rs (reads the two
+                       files), federal.json and states.json (written by scripts/tax-tables.py),
+                       tests.rs, spot_tests.rs (figures read in the IRS's and the states' documents)
   prices.rs            what fetched prices do: the day's snapshot, typed balances standing,
                        carried forward, undo; Balance provenance (By), Quote            (net worth)
   places.rs            where accounts are held: groups, subtotals, the places that moved  (net worth)
@@ -365,6 +381,7 @@ src/settings/          this book (name, colour, currency, password, file, export
                        this Mac (security.rs: how long books stay unlocked)
 packaging/             Dockerfile, build-mac.sh, package-mac.sh, icon/make_icon.py
 scripts/snaps.sh       render scenes in light and dark
+scripts/tax-tables.py  download, check and write the bundled tax tables (standard library only)
 ```
 
 ### `App`
@@ -740,6 +757,30 @@ How the code implements these:
   writes through a temp file with a name of its own (`folder::export`: the destination
   folder isn't Money's), and only ever writes the book it was started from
   (`books.epoch`).
+- **Tax tables** (`model::tax_tables`; nothing in a book, nothing fetched by the app).
+  `federal(year, Filing)` gives a year's schedule and standard deduction; `state(year, "CA")`
+  gives `StateTax::Wages(table)`, `StateTax::NoWageTax { capital_gains }` (nine states;
+  Washington's capital gains table is kept apart from wages) or `Err(Unavailable::
+  NotPublished { latest })` / `NotBundled` / `UnknownState`; `Schedule::tax(taxable)` is the
+  tax in cents, summed exactly (rates are parts per million) and rounded once, half away
+  from zero. A state's standard deduction and exemptions are `Allowance::Deduction`,
+  `Credit` (taken off the tax, not the income) or `None`. Sources, recorded in each file
+  with URL, day fetched and SHA-256: **federal** from PolicyEngine-US's parameter files
+  (AGPL-3.0; only the statutory figures, in our format), every figure checked in
+  `spot_tests.rs` against Form 1040-ES (2025, 2026), Rev. Proc. 2025-32 (2025's standard
+  deduction, which the 2025 form prints at its pre-OBBBA amount) and Rev. Proc. 2026-35
+  (2027); **states** from the Tax Foundation's yearly spreadsheet (CC BY-NC 4.0:
+  attribution, non-commercial only), which is *as of 1 January*, so a state that indexes
+  later in the year carries the year before's brackets (California and Idaho, checked
+  against their own schedules) and mid-year laws are missing; what was found is in each
+  year's `caveats` (`tax_tables::caveats`). The sheet's footnotes are kept verbatim per
+  state and not computed: local taxes, credits, phase-outs, recapture, payroll taxes.
+  **Yearly:** add the year to `FEDERAL_YEARS` and the new spreadsheet to `STATE_SOURCES` in
+  the script (or try one with `--state 2027=URL`), run it, read the diff, and add the new
+  year's figures to `spot_tests.rs` from the primary documents. The script stops at
+  anything it doesn't recognise (a moved column, a new kind of cell, a year without a value
+  of its own) rather than guess; `--check` writes nothing and fails if the files would
+  change; an unchanged source keeps its "fetched" day, so a rerun gives no diff.
 - A new file holds the 13 default categories and the three default scenarios (each with a
   `ScenarioPreset`, which supplies rates for accounts the user hasn't configured:
   `Scenario::assumption(&account)`). Rates are basis points (`annual_rate_bp: 725` = 7.25%).
