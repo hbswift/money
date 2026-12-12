@@ -92,7 +92,8 @@ the new book's key is derived again from that password under a new salt, so the 
 share nothing (the Keychain's items are named by salt, and locking, deleting or re-keying one
 must not touch the other's). The colour and the icon in an envelope are always the book's
 own at that write: a changed or removed password and an export write the ones the book has,
-and an imported book has the ones chosen for it in the dialog, as a plain import does.
+and an imported book keeps the ones in the file it came from (read from its envelope and
+shown on the import preview before the password is given), as a plain import does.
 
 A book this session has opened or made as encrypted is never written readable by a save or an
 export, whatever is at its path (a file moved away in Finder changes nothing): without its
@@ -102,7 +103,8 @@ key the write is refused. Only removing the password writes it plain.
 
 The store's thread holds the key of each book unlocked since the app started, with the time
 of that unlock and the window it was given. The book on screen is locked by the app's own
-timer (after saving it), by "Lock now", or by quitting. A book left in the background (the
+timer (after saving it), by "Lock now", or by quitting. A book made with a password (New
+book, or the first book on the first-launch screen) has its key here from the start. A book left in the background (the
 app switched to another) is locked by the store when its time is up: its key is dropped the
 next time the folder is listed or the book is opened, and its unlock window is deleted from
 the Keychain with it, so it shows as locked and asks again even if the setting is made
@@ -128,16 +130,33 @@ control object, not synchronizable). Two items per book, named by the book's sal
   from its file first). The time to lock is this Mac's setting (12 hours unless changed); the
   item is honoured until `unlock time + min(setting then, setting now)`, so shortening the
   setting takes effect at once and lengthening it from the next unlock.
-- **Touch ID** (`local.money.app.touch-id`): the key, kept until the password changes, "Lock
-  now", or the book is deleted. The app checks that the item is there (which is how it knows
-  to show "Unlock with Touch ID": the item is the app's to read at any time, see below), asks
-  for a fingerprint (LocalAuthentication, biometrics only), and reads the item again and uses
-  the key only once the fingerprint is given. After "Lock now" the password opens the book
-  and the offer of Touch ID is made again, as the first time on this Mac.
+- **Touch ID** (`local.money.app.touch-id`): the key, kept from when Touch ID is turned on
+  for the book (the one-time offer's "Use Touch ID", or Settings' switch; either asks for a
+  fingerprint first, so it is known to work on this Mac before it is relied on) until it is
+  turned off in Settings, the password is removed, or the book is deleted. A changed
+  password moves it to the new key (the current password has just been given). "Lock now"
+  and the unlock window running out leave it: they forget the window's item only, and a
+  fingerprint opens the book again. The app checks that the item is there (which is how it
+  knows to show "Unlock with Touch ID": the item is the app's to read at any time, see
+  below), asks for a fingerprint (LocalAuthentication, biometrics only, called from the
+  app's own process: `touch_id.rs`), and reads the item again and uses the key only once the
+  fingerprint is given. The offer is made once per book per Mac, whatever is answered, and
+  never again (remembered in this Mac's preferences by salt, and carried to the new salt
+  when the password changes).
 
 Both hold the Mac's hardware UUID beside the key and are ignored (and deleted) on a Mac with
 another one, so a Keychain carried to a new Mac by Migration Assistant or a backup doesn't
 unlock anything there: the password is asked for.
+
+An ad-hoc signed build has no identity to the Keychain but its own hash. The items above
+are the app's to read without a prompt only for the build that wrote them: a newer build
+asks macOS for them, macOS asks the person for the login keychain's password ("Always
+Allow" lasts until the next build), and if that is declined the item reads as absent: the
+book asks for its password, and Touch ID shows as off until it is turned on again. Nothing
+is lost either way (the password always opens the book), and a Developer ID signature would
+end it. Every read, write and delete of an item, and every Touch ID question with what
+LocalAuthentication answered, is written in the app's log (`src/log.rs`), without the key,
+the salt or what an item holds.
 
 ### What this does and doesn't keep to the owner's rules
 
@@ -177,10 +196,18 @@ The audit statuses are from memory and should be confirmed before relying on the
 
 ## Not verified
 
-Nothing here has run on a Mac. Never exercised against the real thing: the Keychain items
-(Rune's Keychain backend says the same of itself), the Touch ID prompt (`osascript` calling
-LocalAuthentication, so the sheet names `osascript`), the hardware UUID lookup (`ioreg`), and
-whether 1Password recognises the password fields in a Rune window. The encryption itself, the
+The first run on a Mac (December 2026) showed the Touch ID offer appearing (so the
+availability check answered) and the fingerprint never being asked for: it was
+asked of `osascript` with a JavaScript function as the reply block, which never fired. It is
+now LocalAuthentication called from the app's own process (`touch_id.rs`), which has been
+compiled and linked for the Mac and not yet run on one. Still never exercised against the
+real thing: that call, the Keychain items across builds (above), and the hardware UUID
+lookup (`ioreg`). 1Password: the password fields are secure text fields to macOS
+accessibility (role text field, subrole secure text field, named, focusable, settable:
+`books/password_a11y_tests.rs`), which is what its Universal Autofill looks for, but since
+1Password 8.7.1 it also checks the app's code signature and refuses an ad-hoc signed app,
+which this build is; until the app has a Developer ID signature the way in is Quick Access
+or Copy, and Paste. The encryption itself, the
 file format, the wrong-password / damaged distinction, the unlock window's arithmetic and
 every flow in the app are tested on Linux with an in-memory credential store and a scripted
 fingerprint.

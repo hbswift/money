@@ -95,7 +95,7 @@ impl Command {
 pub fn dialog_open(s: &App) -> bool {
     {
         let b = &s.books;
-        if s.book.is_none() || b.new_book.is_some() || b.rename.is_some() || b.delete.is_some() || b.busy.is_some() {
+        if s.book.is_none() || b.new_book.is_some() || b.import.is_some() || b.rename.is_some() || b.delete.is_some() || b.busy.is_some() {
             return true;
         }
         if b.locked.is_some() || b.password_form.is_some() || b.touch_id_offer.is_some() {

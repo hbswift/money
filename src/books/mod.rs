@@ -39,6 +39,12 @@ mod tests;
 #[cfg(test)]
 mod flow_tests;
 #[cfg(test)]
+mod import_tests;
+#[cfg(test)]
+mod trash_tests;
+#[cfg(test)]
+mod touch_id_tests;
+#[cfg(test)]
 mod icon_tests;
 #[cfg(test)]
 mod lock_tests;

@@ -14,11 +14,13 @@ revision `8aed060e62bc`.
 - **Data entry is manual.** No bank connections, no CSV import. Each book's data lives in one
   local file; the Books folder is the list of books. **The one network access is "Refresh
   prices"** (the owner's call, December 2026, reversing "no network access at all"): only
-  when its button is pressed, after a consent per book for each service (a service is named,
-  with what it would be sent, before anything goes to it), sending the ticker symbols of the
-  book's holdings (and metals' futures symbols) to Yahoo Finance, and its coins' ids with the
-  book's currency code to CoinGecko, and nothing else (`src/prices/`). Nothing runs in the
-  background, and scenes, snaps and tests have no network source at all.
+  when its button is pressed, and **only in a book whose Prices switch is on** (Settings ›
+  This book; off until the owner turns it on, and turning it on is the agreement to both
+  services: the owner's call after the first run on a Mac, replacing a consent dialog per
+  service). It sends the ticker symbols of the book's holdings (and metals' futures
+  symbols) to Yahoo Finance, and its coins' ids with the book's currency code to CoinGecko,
+  and nothing else (`src/prices/`). Nothing runs in the background, and scenes, snaps and
+  tests have no network source at all.
 - **Expenses are logged bill by bill** (date, category, amount), not estimated from recurring amounts.
 - **Projections are per account, with scenarios.** Each account has its own growth rate and monthly
   contribution or payment, and named scenarios are drawn side by side.
@@ -53,6 +55,25 @@ revision `8aed060e62bc`.
   book shows its own tile. There is no migration: a file or an envelope without an icon has
   the book.
 
+- **After the first run on a Mac** (the owner's calls, December 2026; each is in the spec
+  and the behaviour notes below): the first-launch screen offers the optional password New
+  book does; the **Touch ID offer is made once per book per Mac and never again**, Settings
+  has the switch, and "Lock now" leaves Touch ID on; **importing asks nothing about the
+  book** (its name from the file's name, numbered when taken, its colour and icon from
+  inside the file) and is a flow of its own with one preview and one button, New book
+  making empty books only; **Prices is a per-book switch**, the button showing only while
+  it is on; Settings keeps its explanations behind an "i"; **Appearance** (Auto, Light,
+  Dark) and **Text size** (five steps) are this Mac's settings; the app keeps a **log
+  file** the owner can copy; **tags are chips**, searched or created as they are typed; an
+  account may **start below zero**, and a debt in credit reads as a credit.
+- **The Trash and Touch ID are called from the app's own process** (the first Mac run
+  showed the `osascript` bridges failing: a delete that had happened was reported as
+  failed, and a fingerprint was never asked for). `NSFileManager` through
+  `objc2-foundation`'s safe binding, `LAContext` through `objc2-local-authentication`. The
+  crate now **denies** `unsafe` (it used to forbid it) with **one exception, the macOS half
+  of `src/books/touch_id.rs`**: LocalAuthentication's binding marks every call unsafe and
+  no crate offers a safe way to ask whether Touch ID can be used. Keep it to that module.
+
 ## Build environment
 
 This host has **no Rust toolchain and no display**. Run everything through `./dev`, which executes a
@@ -69,6 +90,8 @@ scripts/snaps.sh [prefix]           # every scene (or those starting with prefix
 ./dev cargo test --profile perf -- --ignored --nocapture --test-threads 1 perf_   # timings (src/perf_tests.rs)
 python3 -I packaging/icon/make_icon.py /abs/out   # the app icon: PNGs at every size + Money.icns
 python3 -I scripts/tax-tables.py [--offline|--check]   # regenerate src/model/tax_tables/*.json (network; not in ./dev)
+MONEY_TEXT_SIZE=largest scripts/snaps.sh [prefix]       # any scene at another text size (smallest, small, large, largest)
+./dev bash -c 'MACOSX_DEPLOYMENT_TARGET=13.0 cargo zigbuild --target aarch64-apple-darwin'   # compile and link the mac-only code
 ```
 
 - The first build in a fresh target directory compiles Rune: about 2 minutes alone, about 6 when
@@ -87,7 +110,13 @@ python3 -I scripts/tax-tables.py [--offline|--check]   # regenerate src/model/ta
   make_icon.py` (standard library only) from the owner's artwork, `packaging/icon/Money.png`
   (December 2026: a mint "M" on a dark rounded square): the script puts its rounded square on
   Apple's icon grid and resamples it to every size, into `Contents/Resources/Money.icns`, and
-  the package sets `CFBundleIconFile`. To change the icon, replace `Money.png`.
+  the package sets `CFBundleIconFile`. To change the icon, replace `Money.png`. **The script
+  cuts the icon's outline itself**: Apple's continuous-corner shape (824 of 1024, radius
+  185.4), every pixel inside opaque, the artwork 6% larger than the shape so its own rounder
+  corners and soft rim fall outside the cut. macOS 26 shrinks an `.icns` icon that isn't an
+  opaque shape on that grid onto a light plate in the Dock (the artwork's own square is 99%
+  opaque with rounder corners, which is what the first Mac run showed). Whether the plate is
+  gone has to be seen on a Mac; the script stops if the artwork doesn't cover the shape.
 - **The build number** is compiled in: `build.rs` sets `MONEY_BUILD` (the `MONEY_BUILD`
   variable when it is a number, else `git rev-list --count HEAD`, else `0`, quietly; git
   works inside `./dev`), and About Money passes it with the version to Rune's `AboutPanel`
@@ -176,8 +205,9 @@ Rules from Rune that apply to this app:
 - **`AppSpec::scenes` wants a `&'static` slice**: `main.rs` builds a `Vec` and leaks it once.
 - **Headless runs skip `App::on_ready`**, and `rune::is_headless()` answers before `run`: that's
   how `main` avoids reading the real data file in `--snap`/`--tree`.
-- **`std::env::set_var` is `unsafe` in edition 2024** and the crate forbids unsafe: functions that
-  read the environment take a lookup closure (`store::data_dir_with`) so tests can inject values.
+- **`std::env::set_var` is `unsafe` in edition 2024** and the crate denies unsafe (one module
+  excepted: `books/touch_id.rs`): functions that read the environment take a lookup closure
+  (`store::data_dir_with`, `log::dir_with`, `app::scene_text_size`) so tests can inject values.
 - **`--theme light|dark`** is Rune's flag for the system appearance in headless runs;
   `Env::new(dark, scale)` in tests.
 - Concurrent `./dev cargo` runs share the registry cache in `~/.cache/rune-cross`; a second run may
@@ -217,10 +247,21 @@ Met while building the screens (each checked against Rune's source or a headless
   thread calls the app's waker; `App::poll` takes it (`poll_prices`). Tests give the app a
   `prices::source::Canned` and run frames until `!prices.running()`.
 - **Rune has a Keychain (`rune::credentials`) but no Touch ID on macOS at this revision**
-  (`rune::user_presence` answers "unavailable" on desktop). Touch ID is `osascript` calling
-  LocalAuthentication (`vault::system_presence`), as the Trash is; untested on a Mac.
-  `Credentials::system()` is in-memory in headless runs, but a plain unit test can't be told
-  from the app: tests use `Credentials::memory()` (through `Vault::scripted`).
+  (`rune::user_presence` answers "unavailable" on desktop). Touch ID is LocalAuthentication
+  called from the app's own process (`books/touch_id.rs`, on the store's thread: it blocks
+  until the sheet is answered), not `osascript` (whose JavaScript reply block never fired);
+  still unseen on a Mac. `Credentials::system()` is in-memory in headless runs, but a plain
+  unit test can't be told from the app: tests use `Credentials::memory()` (through
+  `Vault::scripted`, whose fingerprints are scripted too: `vault.script_fingerprints(&[true])`
+  before anything that asks for one, turning Touch ID on included).
+- **The Keychain and an ad-hoc signature:** Rune's items are plain generic passwords in the
+  login keychain, whose access list names the app by its code signature. An ad-hoc signed
+  build has no identity but its own hash, so every new build is a stranger to the items an
+  older build made: macOS asks for the login password before handing one over ("Always
+  Allow" lasts until the next build), and "Deny" reads as "nothing kept" (the book asks for
+  its password; Touch ID shows off). `Vault::read` logs which. A Developer ID signature
+  would end that (and is what 1Password's Universal Autofill requires before it fills an
+  app: an ad-hoc signed Money is refused whatever its fields expose).
 - **A password field** is the kit `TextInput` with `.secure()` and `.autofill(..)` over a
   `TextEdit::default().secure()` (`ui::PasswordInput`). Select-all and paste work in it; copy
   and cut don't.
@@ -260,6 +301,47 @@ Met while building the screens (each checked against Rune's source or a headless
   and the kit `Dialog` gives no element around both. The key arrives as `Key::Enter` with
   `mods.cmd`; in tests `KeyEvent { key: Key::Enter, mods: Mods::CMD }`. In a form without a
   second action Command-Enter falls through to the default button like Enter.
+
+Met after the first run on a Mac (appearance, text size, the log, chips, the import preview):
+
+- **Light or dark by choice:** the kit's dark flag is ours to decide (`Appearance::dark(cx
+  .system_dark())` in the shell), and the window's own chrome follows through Rune's colour
+  scheme: `rune::App::color_scheme(..)` at launch, `Tx::set_color_scheme(..)` when it is
+  changed (ignored headlessly). `cx.system_dark()` stays the system's.
+- **Text size is `cx.zoom(k)`**, set on every run of the view (a run that doesn't is
+  unzoomed). The view lays out in `window / k` points, so `cx.window_size()` shrinks as the
+  zoom grows: the smallest window is raised with it (`TextSize::min_window`,
+  `AppSpec::min_size` at launch and `Tx::set_window_size_limits` on a change), or a screen
+  would get fewer points than it was laid out for. `rt.zoom()` reads it in tests. Rune
+  places the traffic lights only when the window is made (`Chrome::traffic_lights`,
+  `shell::chrome(size)`): a size chosen while running moves the toolbar band at once and
+  the lights at the next launch.
+- **A kit `Popover` closes on Escape only if `k.popover_escape` is set** (`theme::kit` sets
+  it). Its trigger is wrapped and keyed `{key}-trigger`; key your own button inside it.
+- **A kit `Switch` draws its label small and before the track**: `settings/security.rs`'s
+  `switch` hides it (it stays the accessible name) and writes the words after, in the
+  page's type. A `SegmentedControl` stretched by a growing parent leaves its thumb behind:
+  put it in a `row()` of its own.
+- **The kit `Slider`** has `.range(..).step(1.0).keyboard_step(1.0)`, `role` slider, a
+  `value_text`, and `on_change_tx(|s, value, done, tx|)`: apply a costly change (the zoom)
+  only when `done`, and keep the knob's place in a draft meanwhile.
+- **A list hung under a field inside a dialog** (the tag matches): build it with
+  `rune_kit::popover::raised` and `popover::anchored(k, surface, anchor_key, placement,
+  gap)` and push it to the layer *after* the dialog. It is clickable there and the field
+  keeps its focus if the row's handler calls `tx.focus(..)`; it is outside the dialog's
+  accessibility subtree, so say what it offers in a `role("status")` line inside the dialog.
+- **Keys a focused text field would eat** (Tab, a comma, the arrows, Backspace, Escape) are
+  taken in `on_key_preview` on the field's wrapper; return true only when used, so Escape
+  still reaches the dialog when there is nothing of the field's to close.
+- **`rt.accessibility_action(key, ..)` takes the first node with that key**, and the kit
+  keys every editor `input`: act on a field when it is the only editor on screen, or check
+  the node through `rt.accessibility_tree()` (`rune::accesskit`). The `--tree` dump leaves a
+  secure field's name out; `rt.accessibility_json()` and the tree itself have it.
+- **`rt.take_copy_request()`** is what a handler's `tx.copy(..)` put on the clipboard;
+  `rt.clear_color()` is the window's ground (light or dark); `rt.find(key)` says whether an
+  element outside the accessibility tree (an anchored list) is mounted.
+- **`El::append_control_description(..)`** is how a built control gets an accessible
+  description (the "i" buttons); `El::a11y_selected(..)` marks a list row.
 
 Met while building books and the Open Book screens:
 
@@ -305,33 +387,47 @@ same files. **Stay inside the files your task owns.** If you must change a share
 smallest additive change and say so in your final report.
 
 ```
-src/main.rs            mods, spec() (AppSpec), rune_app() (chrome, menus, quit hook), main
+src/main.rs            mods, spec() (AppSpec), rune_app() / rune_app_for(text size, appearance)
+                       (chrome, menus, quit hook), start_log(), main
 src/app.rs             App, Route, Scene; edit/poll/flush save plumbing          (shared)
 src/shell.rs           window: switcher + nav sidebar, toolbar, notice, route → screen, keys
                        (or the first-launch screen when there's no book)        (shared)
 src/menu.rs            menu bar items + shortcuts from one COMMANDS table       (shared)
-src/view_prefs.rs      window/screen/sidebar/book/projection choices kept between launches
+src/view_prefs.rs      window/screen/sidebar/book/projection choices kept between launches, and
+                       this Mac's settings (time-to-lock, appearance, text size)
+src/log.rs             the log file: Log (off / memory / file, written by a thread of its own,
+                       capped at 1 MB with one older file), where it goes, what never goes in it
 src/store.rs           data folder; the one background thread: saves + every book job (shared)
 src/store_secure.rs    that thread's part for encrypted books: open, write, set a password
 src/store_jobs.rs      that thread's book jobs: what each `Job` does and answers
+src/store_words.rs     what each `Job` and `Reply` is called in the log (never a secret)
 src/books/             books: one file each in <data folder>/Books
   folder.rs            list/read/parse/create/rename/export, corrupt-file rule (sync)
-  import.rs            reading a file offered for import, copying it in (re-exported by folder)
+  import.rs            reading a file offered for import, the name its book gets, copying it in
+                       (numbering on if the name was taken meanwhile; re-exported by folder)
   migrate.rs           money.json → Books/Home.json, and startup (which book opens)
-  trash.rs             moving a deleted book to the Trash (macOS, freedesktop, test folder)
+  trash.rs             moving a deleted book to the Trash (macOS: NSFileManager in-process;
+                       freedesktop; a test folder), judged by what is on disk afterwards
   ENCRYPTION.md        how a book with a password is encrypted, and what is kept in the Keychain
   crypt.rs             the encrypted envelope: Lock (key + salt + cost), seal, Envelope::open;
                        the colour and the icon readable (and authenticated) beside the ciphertext
   keys.rs              Keys: this session's keys by file, each with its unlock time and window;
                        which book is on screen; which files are known as encrypted
-  vault.rs             Vault (the Keychain: unlock window, Touch ID), LockAfter (this Mac's
-                       time-to-lock), Presence (a fingerprint), Security
-  lock.rs              the lock screen, set/change/remove password, the Touch ID offer, Lock now
+  vault.rs             Vault (the Keychain: unlock window, Touch ID; it also carries the log to
+                       the store's thread), LockAfter (this Mac's time-to-lock), Presence (a
+                       fingerprint), Security
+  touch_id.rs          LocalAuthentication's LAContext: can a fingerprint be asked for, and
+                       asking (the crate's one module with `unsafe`, macOS only)
+  lock.rs              the lock screen, set/change/remove password, the one-time Touch ID offer
+                       and its switch, Lock now
   actions.rs           App methods: switch, new, import, rename, delete, export
   replies.rs           `App::handle_reply`: what happens when the store answers
   switcher.rs          the switcher (sidebar / toolbar) and its menu
-  new_book.rs, manage.rs, forms.rs   New book, Rename, Delete dialogs and their drafts
-  first_launch.rs, note.rs           first launch; the one-time note after migrating
+  new_book.rs, manage.rs, forms.rs   New book (empty books only), Rename, Delete dialogs and
+                       their drafts; the optional password typed twice
+  import_dialog.rs     Import a Money file…: the file chooser, then one preview and one button
+  first_launch.rs, note.rs           first launch (a name, colour, icon, optional password);
+                       the one-time note after migrating
   chooser.rs           Open / Save dialogs (Rune's, or osascript where Rune has none)
   scenes.rs            Home/Nora/Theo scenes (demo Nora and Theo data)
 src/testutil.rs        test helpers: TempDir, headless runtime, a11y-tree queries, focused_key
@@ -351,7 +447,8 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
   projection.rs        scenarios, assumptions, rates as typed, the projection engine (projections)
   overview.rs          the Overview's figures, composition, biggest changes          (overview)
   book.rs              book colour (BookColor) and icon (BookIcon), each one of six and read
-                       leniently; name rules; BookSummary                            (books)
+                       leniently; name rules, a name from a file's name, numbering a taken
+                       name on; BookSummary                                          (books)
   trend.rs             an account's balances over the last 12 months             (net worth)
   holdings.rs          what an account holds: Quantity (8 decimals), Holding (a ticker, a coin,
                        metal by weight, or a name and amount), Allocation                (net worth)
@@ -367,17 +464,20 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
                        worked example in its header                                          (pay)
   retire.rs            the Retirement test: year by year, grossed-up withdrawals, the earliest
                        age, the 4% rule (the arithmetic and a worked example in its header) (retirement)
-  tags.rs              tags on bills: parsing a typed field, the filter, rename/merge/delete  (expenses)
+  tags.rs              tags on bills: tidying a typed tag, searching the book's tags for what
+                       is typed (TagSearch), the filter, rename/merge/delete            (expenses)
   tax_tables/          bundled income tax tables, used by Pay (pay_tax.rs): mod.rs (the API and the
                        bracket arithmetic, written out in its header), data.rs (reads the two
                        files), federal.json and states.json (written by scripts/tax-tables.py),
                        tests.rs, spot_tests.rs (figures read in the IRS's and the states' documents)
   prices.rs            what fetched prices do: the day's snapshot, typed balances standing,
-                       carried forward, undo; Balance provenance (By), Quote            (net worth)
+                       carried forward, undo; Balance provenance (By), Quote; the Prices
+                       switch (`Data::prices_on`)                                       (net worth)
   places.rs            where accounts are held: groups, subtotals, the places that moved  (net worth)
   demo.rs              demo::data() (realistic, today() = 2026-11-20) and demo::extreme()
   demo_more.rs         the demo with later features' data: placed() (accounts held at places),
-                       tagged() (bills with tags), held() (placed, with holdings in two accounts),
+                       overpaid() (placed, with the credit card $120 in credit), tagged() (bills
+                       with tags), held() (placed, with holdings in two accounts),
                        hoard() (held, with crypto accounts and physical gold and silver),
                        paid() (a couple's pay, income tax worked out from the tables),
                        paid_typed() (the same couple with every tax typed), retiring() (the
@@ -390,11 +490,13 @@ src/networth/          summary block + chart (summary.rs), accounts/compare tabl
                        holding_form.rs), dialogs, actions.rs, tests.rs, update_tests.rs,
                        places_tests.rs, holdings_tests.rs
 src/expenses/          stat strip + monthly bars (summary.rs), year over year + grid (tables.rs),
-                       bills tab (bills.rs), bill dialog, categories dialog, tags (tags.rs: the
-                       bill form's field, the toolbar filter, the Tags dialog), actions.rs, tests.rs
+                       bills tab (bills.rs), bill dialog, categories dialog, tags (tag_input.rs:
+                       the bill form's chip field and its list of matches; tags.rs: the toolbar
+                       filter, the Tags dialog), actions.rs, tests.rs, tags_tests.rs
 src/projections/       chart + horizon (chart.rs), assumptions, milestones, dialogs, tests.rs;
                        invest.rs: the second view, "A regular investment" (invest_tests.rs)
-src/prices/            Refresh prices: mod.rs (button, consent, banner, undo, the fetching thread),
+src/prices/            Refresh prices: mod.rs (the button, shown while the book's Prices switch
+                       is on; the currency question, banner, undo, the fetching thread),
                        source.rs (the Source seam: Online = Yahoo for tickers and metals,
                        CoinGecko for coins, over ureq/rustls; Canned for tests), fixtures/ (real
                        answers from both services, trimmed, read by the tests)
@@ -407,8 +509,10 @@ src/pay/               Pay: mod.rs (Ui, scenes, the page, household strip), pers
 src/retirement/        Retirement: mod.rs (Ui, scenes, the page, the answer card), inputs.rs (the
                        dials), lists.rs (what counts and how it's taxed, other income and its
                        dialog, the year table, the assumptions)
-src/settings/          this book (name, colour, currency, password, file, export), all books, and
-                       this Mac (security.rs: how long books stay unlocked)
+src/settings/          this book (name, colour, icon, currency, password and Touch ID, the Prices
+                       switch, file, export: security.rs has the password and prices lines), all
+                       books, and this Mac (mac.rs: appearance, text size, how long books stay
+                       unlocked, the log file)
 packaging/             Dockerfile, build-mac.sh, package-mac.sh, icon/make_icon.py + Money.png (the artwork)
 scripts/snaps.sh       render scenes in light and dark
 scripts/tax-tables.py  download, check and write the bundled tax tables (standard library only)
@@ -427,6 +531,9 @@ pub struct App {
     pub sidebar: PaneState,
     pub placement: Option<WindowPlacement>, // the window's last place (on_placement), saved on quit
     pub remember_view: bool,   // only the real app saves view_prefs; scenes and tests never do
+    pub appearance: Appearance,// Auto | Light | Dark: this Mac's (ui::theme), set in Settings
+    pub text_size: TextSize,   // five steps of UI zoom: this Mac's
+    pub log: Log,              // crate::log: off in scenes, in memory in tests, the file in the app
     pub books: books::Ui,           // the folder's list, switcher, book dialogs, busy, note,
                                     // locked (the lock screen), security (the open book's lock)…
     pub overview: overview::Ui,     // one per feature, defined in the feature's module,
@@ -446,6 +553,8 @@ app.edit(|d| …)  app.symbol()  app.navigate(route)  app.is_dirty()  app.saves(
 app.book_name()  app.book_color()  app.book_path()  app.books_busy()
 app.switch_book(name)  app.open_new_book()  app.open_import(tx)  app.open_rename_book(name)
 app.open_delete_book(name)  app.export_copy(tx)  app.refresh_books()
+app.set_appearance(a, tx)  app.set_text_size(size, tx)  app.copy_log(tx)  app.set_prices_on(bool)
+app.set_touch_id(bool)  app.leave_book()  app.show_first_launch()  app.remember_view_now()
 ```
 
 - **Mutations.** Every change to saved data is `self.edit(|d| …)`. It marks the document dirty;
@@ -453,8 +562,9 @@ app.open_delete_book(name)  app.export_copy(tx)  app.refresh_books()
   path**, to the `Store`'s thread, which coalesces bursts (writes 400 ms after the last edit, at
   most 2 s after the first) and writes atomically. `on_quit` calls `App::flush`, which writes
   now and waits (≤ 5 s). Views never write.
-- **Book operations go to the same thread, in order** (`store::Job`: List, Open, Create,
-  Inspect, Import, Rename, Trash, Export). A pending save is always written before a job runs,
+- **Book operations go to the same thread, in order** (`store::Job`: List, Open, Unlock,
+  UnlockWithTouchId, Lock, TouchId, SetPassword, Create, Inspect, Import, Rename, Trash,
+  Export). Every job and what it came to is written in the log (`store_words.rs`). A pending save is always written before a job runs,
   so "save Home, then open Nora" can't happen the other way round. `poll` takes the
   `store::Reply`s and `App::handle_reply` (`books/replies.rs`) acts on them. While a job that
   changes the open book is under way (`books.busy`), its dialog stays open with its button off
@@ -502,7 +612,9 @@ app.open_delete_book(name)  app.export_copy(tx)  app.refresh_books()
   simpler than a windowless app that keeps running, and nothing is lost either way.
 - **View choices between launches** (`view_prefs.rs`): window place and size, the screen, the
   sidebar, **the open book**, **the migration note until it's dismissed**, Projections' horizon
-  and edited scenario. They live in Rune's preferences store (`rune::prefs`,
+  and edited scenario, and **this Mac's settings**: how long books stay unlocked, which books
+  the Touch ID offer has been made for, the appearance and the text size (these four are
+  also written the moment they change, off the UI thread: `App::remember_view_now`). They live in Rune's preferences store (`rune::prefs`,
   `~/Library/Application Support/local.money.app/prefs.json`), not in a book file: they aren't
   the user's data. Read once in `main`, written once in `on_quit` (and once in `main` right after
   a migration, so the note survives a crash); ignored when missing or nonsensical.
@@ -545,12 +657,13 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 | `networth-places`, `networth-places-collapsed`, `networth-add-place`, `networth-update-places` | `demo_more::placed()`: accounts grouped by place with subtotals; two groups folded; Add account with "Held at" and its suggestions; Update balances under the same headings |
 | `networth-account`, `networth-account-over`, `networth-account-empty`, `networth-account-liability` | `demo_more::held()`: an account's page with four holdings and a little unallocated; holdings that exceed the balance (amber, with the one-button fix); no holdings yet; a debt's page (balance and history only) |
 | `networth-holding-add`, `networth-holding-add-over`, `networth-holding-next`, `networth-holding-edit` | the holding dialog: a ticker, shares and a value; one that would exceed the balance; after "Add another"; editing a holding without a ticker |
-| `networth-refresh-consent`, `networth-refreshing`, `networth-refreshed`, `networth-refresh-partial`, `networth-refresh-offline`, `networth-account-priced` | Refresh prices (canned answers): the first-time consent; under way; done, with accounts carried forward; some symbols not priced; no answer at all; an account's page with "prices from" and a holding priced in another currency |
-| `networth-crypto`, `networth-metal`, `networth-holding-coin`, `networth-holding-metal`, `networth-crypto-consent`, `networth-crypto-refreshed` | `demo_more::hoard()`: a crypto account's page (coins with their CoinGecko ids); physical gold and silver with the futures-price note; the holding dialog on Crypto and on Metal; the consent naming Yahoo and CoinGecko; a refresh in which CoinGecko refused |
+| `networth-prices-on`, `networth-refreshing`, `networth-refreshed`, `networth-refresh-partial`, `networth-refresh-offline`, `networth-account-priced` | Refresh prices (canned answers): the button in the toolbar, there because the book's Prices switch is on (every other scene of that book has it off and shows no button); under way; done, with accounts carried forward; some symbols not priced; no answer at all; an account's page with "prices from" and a holding priced in another currency |
+| `networth-crypto`, `networth-metal`, `networth-holding-coin`, `networth-holding-metal`, `networth-crypto-refreshed` | `demo_more::hoard()`: a crypto account's page (coins with their CoinGecko ids); physical gold and silver with the futures-price note; the holding dialog on Crypto and on Metal; a refresh in which CoinGecko refused |
 | `overview-places`, `projections-places` | "Biggest changes" read by place; assumptions under place headings with their subtotal at the horizon |
-| `networth-consent-another`, `networth-consent-currency` | the consent for a service not agreed to yet (CoinGecko, after Yahoo); the currency asked for alone, from the list, in a book whose file doesn't say it |
+| `networth-refresh-currency` | the one question Refresh prices still asks: the currency, from the list, in a book whose file doesn't say it |
 | `networth-refresh-no-snapshot`, `networth-account-no-balance` | a refresh that repriced holdings in an account with no balance yet (no snapshot, Undo); that account's page (holdings, no balance recorded) |
-| `networth-add`, `networth-add-next`, `networth-add-invalid`, `networth-edit` | Add account (empty / after "Add another" / inline errors), Edit account |
+| `networth-add`, `networth-add-next`, `networth-add-invalid`, `networth-edit`, `networth-add-credit` | Add account (empty / after "Add another" / inline errors), Edit account; Add account with a balance below zero typed (a card that starts in credit) |
+| `networth-liability-credit`, `networth-account-credit`, `overview-liability-credit`, `projections-liability-credit` | `demo_more::overpaid()`: the credit card $120 in credit, written "$120.00 credit" in the ordinary ink: Net worth's table (its change a fall in what is owed), the card's own page, Overview's biggest changes, Projections (held where it starts) |
 | `networth-update`, `networth-update-replace`, `networth-update-invalid`, `networth-update-long` | Update balances: new, replacing a same-date snapshot, errors, 18 accounts (scrolls) |
 | `networth-compare-year`, `networth-breakdown` | the table comparing a year apart across a closed account; the chart with assets and liabilities, hovered |
 | `networth-snapshots`, `networth-delete-snapshot` | the Snapshots tab with one selected; delete confirm |
@@ -559,7 +672,8 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 | `expenses-add`, `expenses-add-next`, `expenses-add-invalid`, `expenses-edit`, `expenses-delete` | the bill dialog: new, after "Add another" (stays open), errors, editing; delete confirm |
 | `expenses-categories`, `expenses-category-edit` | the categories dialog; its add form |
 | `expenses-tags`, `expenses-tags-menu`, `expenses-tags-none` | `demo_more::tagged()`: one tag chosen (its all-years total third in the strip); the Tags menu open with two ticked; a year in which the chosen tag has no bills |
-| `expenses-add-tags`, `expenses-tags-dialog`, `expenses-tag-rename` | the bill dialog with a tag being typed and one offered; the Tags dialog; renaming onto an existing tag (a merge) |
+| `expenses-add-tags`, `expenses-add-tags-create`, `expenses-add-tags-many` | the bill dialog's Tags field: a chip, a tag being typed and the list of matches under it (with the row that creates last); typed text that is no tag yet (only `Create`); eight chips, one 40 characters long, wrapping inside the field |
+| `expenses-tags-long`, `expenses-tags-dialog`, `expenses-tag-rename` | the bill list's Tags column as chips (one bill with a 40-character tag and more than fit), the toolbar filter naming its one tag as a chip; the Tags dialog; renaming onto an existing tag (a merge) |
 | `projections`, `projections-empty`, `projections-extreme`, `projections-no-snapshot` | Projections with demo data / no accounts / extreme / no balances yet |
 | `projections-single`, `projections-editing`, `projections-invalid` | one scenario; assumptions being typed; inline errors |
 | `projections-invest`, `projections-invest-biweekly`, `projections-invest-empty`, `projections-invest-invalid` | "A regular investment": the owner's example ($1,500 monthly, 10%, 20 years); $700 every two weeks compounded monthly, hovered; nothing typed yet (an example); inline errors |
@@ -571,21 +685,29 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 | `retirement`, `retirement-short`, `retirement-couple`, `retirement-setup`, `retirement-empty` | `demo_more::retiring()`: the plan works, with an earlier age offered; the money runs out; two people; a book whose page hasn't been filled in; a book with no accounts |
 | `retirement-income`, `retirement-invalid` | the income dialog; inline errors under two dials |
 | `retirement-archived`, `retirement-untested`, `retirement-age-passed` | an archived account that still has a balance, in the tick-list; retiring at the end age ("Nothing to test"); 70 years old with "retire at 65" (retires now) |
-| `settings`, `settings-currency` | Settings for Home with Nora and Theo listed / the currency list open (a scene opens it at its top; pressed in the app it opens on the book's currency) |
+| `settings`, `settings-currency` | Settings for Home with Nora and Theo listed (the Prices switch off, the explanations behind their "i"s, This Mac with Appearance, Text size, the time-to-lock and the log file) / the currency list open (a scene opens it at its top; pressed in the app it opens on the book's currency) |
+| `settings-appearance-dark`, `settings-text-smallest`, `settings-text-largest`, `settings-log-copied` | This Mac's settings at work: Appearance set to Dark (drawn dark whatever `--theme` says); the smallest and the largest text size; "Copy log" pressed |
 | `notice` | the notice banner (a book kept aside) |
 | `books-switcher`, `books-nora`, `books-nora-networth` | the switcher open over Home (the family's books each have an icon: Home the house, Nora the piggy bank, Theo the sprout); Nora (violet, no debts) on Overview / Net worth |
-| `books-new`, `books-new-invalid`, `books-new-file`, `books-new-bad-file` | New book: empty; a taken name; a Money file read and summarised; a file that isn't one |
+| `books-new`, `books-new-invalid` | New book (always an empty one): a name, colour, icon and optional password; a taken name |
+| `books-import`, `books-import-numbered`, `books-import-renamed`, `books-import-reading`, `books-import-bad`, `books-import-locked` | Import a Money file…: the preview (the file's own colour and icon on the tile, the name the book gets, what it holds, one button); a name that is taken, numbered ("Home 2"); a file name that can't be a book's, brought as near as can be; just chosen, being read; a file that isn't a Money file; an encrypted file (tile and name shown, its password asked for first) |
 | `books-rename`, `books-delete`, `books-delete-open` | Rename "Nora"; Delete "Theo"; Delete the open book |
 | `books-locked`, `books-locked-touch-id`, `books-locked-wrong`, `books-switcher-locked` | a locked book's screen; with Touch ID and a note that no fingerprint was given; a wrong password; the switcher with a locked book ("Locked", not counted) |
-| `books-new-password`, `books-new-locked-file`, `books-password-set`, `books-password-change`, `books-password-remove`, `books-touch-id-offer`, `settings-encrypted` | New book with a password; an encrypted file chosen for import (its password asked first); the set / change / remove dialogs; the Touch ID offer; Settings for an encrypted book |
-| `settings-locked-book`, `settings-prices-allowed` | Settings with a locked book in All books ("Locked", Open); the Prices line once Refresh prices is allowed (its off switch) |
-| `first-launch`, `books-migrated`, `books-empty`, `books-hidden-sidebar` | no book yet (a name, the colours, the icons); the note after migrating; a new empty book (rose, the star); the switcher in the toolbar |
-| `widgets`, `widgets-confirm` | every shared widget; the confirm dialog open |
+| `books-new-password`, `first-launch-password`, `books-password-set`, `books-password-change`, `books-password-remove`, `books-touch-id-offer`, `settings-encrypted`, `settings-touch-id-off` | New book with a password; the first-launch screen with one being typed (the second field, a mismatch, the warning); the set / change / remove dialogs; the Touch ID offer; Settings for an encrypted book (the Touch ID switch on); the same with the switch off |
+| `settings-locked-book`, `settings-prices-on`, `settings-prices-info` | Settings with a locked book in All books ("Locked", Open); the Prices switch on; the "i" beside it open (what is sent and to whom) |
+| `first-launch`, `books-migrated`, `books-empty`, `books-hidden-sidebar` | no book yet (a name, the colours, the icons, an optional password); the note after migrating; a new empty book (rose, the star); the switcher in the toolbar |
+| `widgets`, `widgets-confirm` | every shared widget (the tag chips among them); the confirm dialog open |
 
 To add one, append `("networth-compare", |s| { *s = App::scene(demo::data(), Route::NetWorth); s.networth.… = …; })`
 to your `SCENES`. Name it `<feature>-<state>`. Scenes start from `App::scene`, so they use
 `demo::today()` and have no store: they can never touch the real data file. Light and dark are
-not separate scenes: pass `--theme light|dark` (the snaps script does both).
+not separate scenes: pass `--theme light|dark` (the snaps script does both). Nor is the text
+size: `MONEY_TEXT_SIZE=largest` (or `smallest`, `small`, `large`) in the environment renders
+any scene at that size (`app::scene_text_size`; `./dev` passes it through). At the largest
+size the app's smallest window is 1075×700, which lays out exactly as 860×560 does at the
+default: render `--size 1075x700` for "the smallest window at the largest text" (860×560
+at the largest size is a window the app doesn't allow, and its 688×448 points are fewer
+than the screens were laid out for).
 `app_tests::every_scene_renders_in_both_themes` builds every scene in both themes with strict keys,
 so a broken scene fails `cargo test`.
 
@@ -620,6 +742,13 @@ assert!(node(&tree, &format!("networth/account-{id}")).is_some()); // node by ke
   (`violet/piggy-bank`): a tile is hidden from the accessibility tree, so it carries a Rune
   `test_id` instead (duplicates are allowed, unlike keys). The chosen choice of an
   `icon_choice` is a tile too. `books/icon_tests.rs` is the example.
+- A Trash that misbehaves: `Trash::Misreports(dir)` moves the file and says it failed (what
+  the first Mac build did), `Trash::Pretends` says it moved it and didn't
+  (`books/flow_tests.rs`). `store.vault().log()` (and `app.log`) is an in-memory log in
+  tests: `log.has("…")`, `log.recent_text()`.
+- Touch ID in tests: `Vault::scripted(true)` has a sensor; `vault.script_fingerprints(&[true,
+  false])` are the next answers (none scripted: not given). `books/lock_tests.rs` has
+  `unlock` and `relaunch` (which carries this Mac's "offer made" list over, as prefs do).
 - Copy `first_run_tests.rs` for a flow across screens (menu shortcuts, quit and reopen from a
   temp data folder), `keyboard_tests.rs` for focus checks.
 - Pure logic (model, parsing, arithmetic) is tested without a runtime, in `*_tests.rs` beside the
@@ -634,6 +763,7 @@ all.
 | Need | Use |
 | --- | --- |
 | Any amount on screen | `MoneyText::new(m, sym)` — tabular figures, end-aligned in the width you give it, negatives in the loss colour. `.change()` for signed, gain/loss-coloured deltas (`.good_when_down()` for debt and spending; combines with `.whole()`: `+$62`), `.muted()`, `.compact()` (`$1.25M`, `$2.5T`), `.compact_if_huge()` (compact only from ten billion up: what headlines and table cells use so extreme amounts don't overlap), `.whole()` (`$461,876`), `.style(..)`, `.align_start()` |
+| An amount owed | `MoneyText::new(m, sym).owed()` (with any of the above) for a debt's balance or the liabilities' total: unchanged from zero up, and below zero (the lender owes you) written `$120.00 credit` in the ordinary ink, never a minus or the loss colour. `ui::owed_words(m, sym)` for labels and sentences |
 | A change with its percent | `ChangeText::new(change, ratio, sym)`: plain coloured text in whole units, `↓ $3,517 · 0.8%` (`.good_when_down()`, `.style(..)`) — what the Open Book screens use. `DeltaBadge` is the older tinted pill (gallery only) |
 | A headline figure | `StatCard::new(label, amount, sym).delta(..).caption(..).on_press(..)`; whole units unless `.cents()`, compact past ten billion. Put several in a `row().gap(16.0)` with `.grow(1.0).w(0.0)` each |
 | The top of a screen | `TopBar::new(title).subtitle(..).scope(..).action(..).over(page(k, key, sections))` (a `Screen`; the shell puts the bar in the window's toolbar) |
@@ -648,6 +778,8 @@ all.
 | Destructive confirm | `ConfirmDialog::new(key, title, consequence).open(..).confirm(label, handler).on_cancel(handler).build(k, layer)`; `.body(el)` for content under it (Delete book's goes/stays), `.cancel_is_default()` so Return is safe, `.confirm_enabled(..)`, `.width(..)`. `FormDialog::submit_enabled(..)` turns its button off (nothing to import yet, a job under way) |
 | Charts | `Plot`, `MonthBars`, `MoneyLineChart` / `MoneyBarChart` (below); `ui::graphics::{split_bar, sparkline, mini_bars}` for small pictures |
 | Growing lists (bills, snapshots) | kit `Table` (see `crates/rune-kit/examples/table.rs`); render amount cells as `Cell::el(MoneyText…build(k).w_full())` |
+| A tag | `ui::chip::chip(k, label)`: a small neutral pill, the same wherever a tag is named. `Chip::new(label).max_width(..)` (a long name ends in an ellipsis), `.shrink_to(min)` (gives way in a crowded table cell, never to a stub), `.on_remove(key, handler)` (an "x": a named button, not a Tab stop). Unkeyed root: key the ones you list |
+| An explanation kept off the page | `ui::info::info_tip(k, layer, key, "About …", words, open, set)`: a small "i" button (named, its whole text as its accessible description) that opens a note beside it; Space/Return open it, Escape closes it. Settings keeps one open id in `settings::Ui::info` (`settings::info`) |
 | Buttons | `ui::buttons::primary` (the screen's main action, last in the header), `secondary` (other header actions, before it), `section_add` ("New …" in a section, with a plus), `section_action` (small and quiet: a section heading's or a row's actions). Icons with the kit's `.icon(&icons::X)`. A label ends in "…" when the button opens a dialog asking for more (`Edit…`, `Delete…`, `Rename…`, `Categories…`) |
 | How wide a section is | `ui::section_body_width(cx.window_size().0, sidebar_width)`, `ui::page_width(..)` (approximate) |
 | Icons | `ui::icons::*` (16-point line icons; add new ones there) |
@@ -769,7 +901,7 @@ How the code implements these:
   encrypted is never written readable by a save or an export, whatever is at its path; a
   failed write leaves no temp file. An imported encrypted file gets a salt and key of its
   own from the same password (the Keychain's items are named by salt). An imported book,
-  encrypted or not, doesn't keep the source's consent to price services.
+  encrypted or not, starts with its Prices switch off, whatever the source's was.
 - **The corrupt-file rule, per book** (`books::folder::open`): a file that can't be parsed, has
   no version, or comes from a newer version is renamed to `<Name>.json.corrupt-<YYYYMMDD-HHMMSS>`
   (never overwritten; no longer a `.json`, so no longer a book) and the app says so and opens
@@ -785,15 +917,26 @@ How the code implements these:
   `money.json` is untouched or a verified copy exists, and the next launch finishes the job.
   If that last rename fails, `Books/.money-json-moved` records the old file's fingerprint, so
   later launches only retry the rename and never copy the same file in again as "Home 2".
-- **Trash** (`books::trash`): on macOS `NSFileManager.trashItemAtURL` through `osascript -l
-  JavaScript` (Finder's Move to Trash, Put Back works; no extra crate, no automation prompt);
-  on Linux the freedesktop Trash; in tests `Trash::Folder(dir)`. Always a rename/move, checked
-  afterwards; on any failure the file stays and the user is told. No delete fallback.
-- **Import** (`books::folder::inspect`, `import`): the file is read and summarised before
-  anything is created (accounts, snapshots and their range, bills, net worth, last saved);
-  `ReadError` says "This isn't a Money file" / "Money couldn't read this file" / "This file is
-  from a newer Money". The import re-reads the source and writes a new book; the source is
-  never changed. An export (Settings › Export a copy…) is refused inside the Books folder,
+- **Trash** (`books::trash`): on macOS `-[NSFileManager trashItemAtURL:resultingItemURL:
+  error:]` called from the app's own process through `objc2-foundation`'s safe binding
+  (Finder's Move to Trash, Put Back works; no permission is needed for the app's own file);
+  on Linux the freedesktop Trash; in tests `Trash::Folder(dir)`. Always a rename/move, never
+  a delete, and no delete fallback. **Whether it worked is what is true on disk afterwards,
+  not what the call said**: a file gone from its place was moved (the first Mac build's
+  `osascript` moved it and then reported a failure, so a delete that had happened was called
+  failed and the book stayed listed), one still there wasn't, and the user is told. What the
+  call answered goes in the log either way.
+- **Import** (`books::folder::inspect`, `import`, `import_name`): the file is read and
+  summarised before anything is created (accounts, snapshots and their range, bills, net
+  worth, last saved, its colour and icon); `ReadError` says "This isn't a Money file" /
+  "Money couldn't read this file" / "This file is from a newer Money". The book's name is
+  the file's (`model::book::name_from_file`: as it is when that can be a book's name, else
+  the nearest that can: slashes and colons to spaces, leading dots gone, cut at 40,
+  "Imported book" for nothing), numbered on when a book has it (`numbered_name`: "Home 2",
+  and a taken "Home 2" goes to "Home 3"). The import re-reads the source and writes a new
+  book that keeps the file's own colour and icon; if a book took the name in the meantime
+  the store counts on rather than fail, and never writes over a book. The source is never
+  changed. An export (Settings › Export a copy…) is refused inside the Books folder,
   writes through a temp file with a name of its own (`folder::export`: the destination
   folder isn't Money's), and only ever writes the book it was started from
   (`books.epoch`).
@@ -826,6 +969,23 @@ How the code implements these:
   "Sheet1"), so last year's file can't be published as this year's. `--check` writes
   nothing, the download cache included, and fails if the files would change; an unchanged
   source keeps its "fetched" day, so a rerun gives no diff.
+- **The log** (`src/log.rs`): `Money.log` in `~/Library/Logs/Money/` (`$MONEY_DATA_DIR/Logs/`
+  when that is set; `$XDG_STATE_HOME/Money/` or `~/.local/state/Money/` on Linux), one line
+  per event with a local timestamp to the millisecond, set aside as `Money.1.log` at 1 MB
+  (two files at most). Written by a thread of the log's own; `Log::line` only formats and
+  hands over, and a log that can't be written is dropped without a word. The newest 400
+  lines (with the tail of the file from before this launch) are kept in memory for "Copy
+  log". In it: the app starting (version, build, system, appearance, text size, data
+  folder, what opened), every store job and its outcome with the full error text, saves
+  that fail (once each) and recover, the Trash call's raw answer and whether the file was
+  still in place, every Keychain and Touch ID call and what it answered (with
+  LocalAuthentication's code and words), price refreshes (how many asked of which service,
+  answered, repriced, and each kind of failure), file choosers and Finder reveals that
+  failed, a panic. **Never in it:** passwords, keys, salts, what a Keychain item holds,
+  amounts, balances, account names, ticker symbols, payees or notes. Book names and file
+  paths are. Only `main` makes a `Log::file`, and only for a real window: scenes have
+  `Log::off`, tests `Log::memory` (through the store's vault, which carries the log to the
+  store's thread).
 - A new file holds the 13 default categories and the three default scenarios (each with a
   `ScenarioPreset`, which supplies rates for accounts the user hasn't configured:
   `Scenario::assumption(&account)`). Rates are basis points (`annual_rate_bp: 725` = 7.25%).
@@ -836,6 +996,10 @@ How the code implements these:
 liabilities (mortgage, loan, credit card, other). "Update balances" opens a form listing every
 active account, prefilled with its latest balance, with a date (default today) and optional note;
 saving records a **snapshot**. One snapshot per date: saving again on the same date replaces it.
+A balance may be below zero wherever one is typed (Add account's opening balance as well as
+Update balances): an overdrawn account, or a debt in credit (a card paid over). A liability
+below zero is the lender owing you: it is written as a credit ("$120.00 credit") in the
+ordinary ink, never with a minus or in the loss colour, and it raises net worth.
 The screen shows current assets, liabilities and net worth; the change since the previous snapshot
 (amount and percent) in total and per account; a **compare** view for any two snapshots (default:
 latest against the one before), listing each account's balance in both, the difference, and totals;
@@ -867,17 +1031,18 @@ physical metal (gold, silver, platinum, palladium) with a weight in troy ounces 
 priced from the front-month futures symbol (`GC=F`, `SI=F`, `PL=F`, `PA=F`). The screen says
 that this is the futures price, close to but not the spot price, and that coins and small
 bars carry a premium the app doesn't know; the value can be typed instead. Metal held as a
-fund is an ordinary ticker. Both are refreshed by the same button, with the same consent
-(which names each service and what it is sent), "as of" time and failure states.
+fund is an ordinary ticker. Both are refreshed by the same button, under the same Prices
+switch, with the same "as of" time and failure states.
 
-**Refresh prices.** A button on Net worth and on an account's page (when the book holds
-anything a price can be fetched for) asks Yahoo Finance's chart endpoint for each ticker's
-price and CoinGecko's simple price for every coin at once, off the UI thread, and can be
-stopped. Before a service is first asked in a book a consent lists exactly what is sent
-(the symbols) and to whom; consent is per service, so a
-book that agreed with only tickers is asked again before its first coin id goes to CoinGecko.
-Settings keeps the statement and an off switch (it can't turn consent on; turning it off
-stops a refresh under way). The book's currency is the one chosen in Settings and isn't asked
+**Refresh prices.** Settings › This book has a **Prices switch, off until the owner turns it
+on**; turning it on is the agreement to both services (Yahoo Finance for tickers and metals,
+CoinGecko for coins), and there is no dialog afterwards. What is sent and to whom is behind
+the "i" beside the switch. **While the switch is on**, a button on Net worth and on an
+account's page (when the book holds anything a price can be fetched for) asks Yahoo
+Finance's chart endpoint for each ticker's price and CoinGecko's simple price for every
+coin at once, off the UI thread, and can be stopped; with the switch off there is no
+button and nothing can be sent. Turning it off stops a refresh under way.
+The book's currency is the one chosen in Settings and isn't asked
 for; only a book whose file names none (or one outside the list) is asked, from the same list
 of thirty, never free text (the list starts on what its symbol settles, if anything). Holdings of debts and of archived
 accounts are neither asked for nor repriced (and the button isn't on their pages). Answers
@@ -903,8 +1068,15 @@ as non-utilities). Pick a year: see total spent, the utilities-only total, a mon
 grid, a monthly bar chart, and year-over-year comparison per category (this year, last year,
 difference). A "utilities only" filter applies to all of it. Add, edit and delete bills quickly;
 adding a run of bills in a row should not require the mouse. A bill can carry **tags** (free
-text, comma-separated in the bill dialog's last field; Tab takes the offered tag, Return still
-saves). The toolbar's Tags menu ticks one or more to filter everything on the screen, as the
+text). The bill dialog's last field is a **chip input**: the bill's tags are chips in the
+field (an "x" on each; Backspace in the empty field takes the last away); typing searches
+the book's tags and lists the matches under the field, with `Create "…"` last when what is
+typed is no tag yet; the arrows move in the list, and Tab, a comma or a click takes the
+highlighted row (the best match unless moved) and keeps the field focused for the next;
+Return still saves the bill and Command-Return still adds another, taking any text not yet
+a chip as a tag; Esc shuts the list before the dialog. **A tag is drawn as a chip wherever
+it is named** (the bill list's column, the Tags dialog, the toolbar filter when one is
+chosen). The toolbar's Tags menu ticks one or more to filter everything on the screen, as the
 year and the utilities switch do (any of them by default, or all of them); one chosen tag
 shows its total across all years in place of the monthly average. Tags are tidied in the
 Tags dialog: rename, merge by renaming onto another, delete (the bills stay).
@@ -980,7 +1152,9 @@ liabilities, each with a bar of what it's made of; this year's spending and util
 last year's to the same date; the net-worth history chart; where the Expected scenario puts net
 worth in 10 years; the accounts that moved most since the last snapshot; and the latest bills. Each block
 links to its screen. With no data (a new, empty book), it names the book, says nothing is shared with the others,
-gives the three first steps and says where the book's file is. Just after the old
+gives the three first steps and says where the book's file is. With no book at all the
+first-launch screen asks for the first book's name, colour, icon and an optional password
+(typed twice; with one the book is encrypted from the start), or imports a file. Just after the old
 `money.json` became the first book, a one-time note says so (Rename…, New book…).
 
 **Books.** Completely separate sets of finances, one file each. The switcher (first in the
@@ -988,9 +1162,15 @@ sidebar; in the toolbar when the sidebar is hidden) names the open book in its c
 every book with its net worth, a tick on the open one, a line adding them up (when they share a
 currency: the same code, never just the same symbol), then New book…, Import a Money file…, Manage books… (also under File). Switching
 saves the open book first. New book: a name, one of six colours, one of six icons (the book
-to start with), and an empty book (standard
-categories and scenarios, nothing from other books) or a Money file (read and summarised first,
-copied in). Rename renames the file. Delete lists what goes and what stays, Cancel is the
+to start with), an optional password, and always an empty book (standard categories and
+scenarios, nothing from other books). **Import a Money file…** (the switcher, the File
+menu, the first-launch screen) is a flow of its own: the system's Open dialog, the file
+read as soon as it is chosen, then one preview (the book's tile in the file's own colour
+and icon, the name it will get, what the file holds) and one Import button. Nothing is
+asked about the book: its name is the file's name (numbered, "Home 2", when a book has it,
+and the preview says so), its colour and icon come from inside the file. An encrypted file
+asks for its password before its contents are shown (its tile and name are known before).
+Rename renames the file. Delete lists what goes and what stays, Cancel is the
 default, and moves the file to the Trash; the next book opens, or the first-launch screen when
 none is left. The book's colour tints the switcher, the toolbar dot, the selected sidebar icon
 and single-series charts, and never stands for good or bad. The book's icon (book, house,
@@ -1007,10 +1187,14 @@ unlock it stays unlocked on this Mac for a set time that survives quitting (this
 setting in Settings: every time the app opens, 15 minutes, 1 hour, 4 hours, 12 hours by
 default, 1 day, 1 week; counted per book from its unlock), then asks again, also while open
 and also when it was left for another book (it then shows "Locked" in the switcher).
-Straight after the password, once per book per Mac, the app offers Touch ID; with it on, a
-fingerprint opens the book when the time is up. "Lock now" (File menu, the switcher,
-Settings) forgets both and only the password opens it, after which Touch ID is offered
-again. A book whose latest changes couldn't be saved, or whose file has been moved away,
+Straight after the password the app offers Touch ID, **once per book per Mac whatever is
+answered and whether or not turning it on worked, and never again**; Settings has an
+"Unlock with Touch ID" switch for a book with a password. Turning it on (the offer's "Use
+Touch ID", or the switch) asks for a fingerprint first, and says once, above every screen,
+why if it stays off. With it on, a fingerprint opens the book in place of the password,
+when the time is up and after "Lock now" (File menu, the switcher, Settings), which locks
+at once and leaves Touch ID as it is. It stays on through a change of password and goes
+with the password or the book. A book whose latest changes couldn't be saved, or whose file has been moved away,
 isn't locked: it stays open and says why. A wrong password is said under the
 field; a damaged file gets the corrupt-file rule. Changing the password warns that older
 copies keep the old one; an export is encrypted the same; an encrypted file being imported
@@ -1018,19 +1202,38 @@ asks for its password before its preview and keeps it (under a key of its own). 
 book shows "Locked", on its own tile (its colour and icon are readable in its file), in the
 switcher and in Settings (where it can be opened, to its lock
 screen) and isn't counted in the line adding books up. "A forgotten password cannot be
-recovered" is said where a password is set, on the lock screen and in Settings. No hint.
+recovered" is said where a password is set (New book, first launch, the password dialogs),
+on the lock screen, and behind the "i" of Settings' Password line. No hint.
 
 **Settings.** This book: name (Rename…), colour, icon, currency (a list of thirty, `CODE symbol`
-rows by code; choosing one sets the book's code and symbol together), password, its file (Show in
-Finder, Export a copy…). All books: each with its file, size and when it last changed (Open,
-Rename…, Delete…), New book…, and the folder they live in. This Mac: how long books with a
-password stay unlocked.
+rows by code; choosing one sets the book's code and symbol together), password (and, with
+one, Lock now and the Touch ID switch), the Prices switch, its file (Show in Finder, Export
+a copy…). All books: each with its file, size and when it last changed (Open, Rename…,
+Delete…), New book…, and the folder they live in. This Mac (kept with the view choices,
+never in a book): **Appearance** (Auto, the default, follows the system; Light; Dark;
+applied at once to every screen, first launch and the lock screen included, and to the
+window's own chrome), **Text size** (a slider of five steps, 85% to 125%, the middle one
+the size the app was designed at; the whole interface is zoomed, at once), how long books
+with a password stay unlocked, and the **log file** (its path, Show in Finder, Copy log:
+the newest 400 lines to the clipboard). The page keeps short labels and controls; each
+longer explanation is behind an "i" (a button that opens a note). What a person must see
+before acting stays in view where they act ("A forgotten password cannot be recovered" in
+the dialogs that set one, in New book, on first launch and on the lock screen).
 
 **Behaviour decided while building** (by the engineers, within the spec; change only on
 purpose):
 
-- Update balances: a blank amount leaves that account out of the snapshot (it isn't recorded
-  as zero); negative balances are allowed (an overdrawn account, a card in credit); editing a
+- Update balances and Add account: a blank amount leaves that account out of the snapshot (it
+  isn't recorded as zero); negative balances are allowed in both (an overdrawn account, a
+  card in credit: Add account used to refuse one; holdings' values stay non-negative).
+  **A debt in credit** (a liability's balance below zero) is shown through
+  `MoneyText::owed()` and `ui::owed_words`: `$120.00 credit`, in the ink any amount has, on
+  Net worth's table and its totals, the summary, the account's page ("Owed on …: $120
+  credit"), the place subtotals, Overview and Projections; its *change* is still a signed
+  figure coloured as a fall in what is owed (good). The arithmetic needed nothing: net
+  worth is assets − liabilities with the credit counted as it is, the liabilities' bar
+  gives a credit no share (`Data::composition`), a projection holds a debt that starts at
+  or below zero where it is (`AccountStart::step`), and Retirement never counts a debt. Editing a
   snapshot and changing its date moves it to that date (replacing any snapshot there, with a
   warning before saving).
 - Expenses: when the previous year is only partly tracked, year-over-year comparisons and
@@ -1110,11 +1313,31 @@ purpose):
   launches; the calculator works in a book with no accounts.
 - Tags: compared ignoring case and inner/outer space, saved in the spelling first used, at
   most 40 characters, never containing a comma. The Tags control and the bill list's Tags
-  column appear with the book's first tag. Under a tag filter the screen's figures are
+  column appear with the book's first tag. **The chip field** (`expenses/tag_input.rs`,
+  `Data::search_tags`): matches are the book's tags that start with what is typed, then
+  those that contain it, each group most used first, six at most, never one the bill has;
+  `Create "…"` is offered only when no tag in the book is what was typed. Tab or a comma
+  with text that is already a chip on the bill just clears it. A comma in pasted text ends
+  a tag too (everything before the last comma becomes chips, as typed). Text not yet a
+  chip is saved as it stands, never as its best match. A tag too long is refused under the
+  field, on Tab as on saving. The list shows only while the field has the focus; the
+  chips' "x" buttons are not Tab stops (Backspace is the keyboard's way), so Tab from Note
+  reaches the field and Tab from the empty field reaches the buttons. In the bill list a
+  chip gives way to its neighbours down to a readable width and what doesn't fit the column
+  is cut at its edge; in a narrow window the Tags column gives way so Amount stays in view. Under a tag filter the screen's figures are
   computed from `Data::tagged(&filter)` (the bills the filter lets through), so "since
   tracking began" and the monthly average count from the first bill carrying the tags.
   "Add another" clears the tags with everything else but the date and category (the owner's
   rule in item 8; the mockup kept them). The filter isn't remembered between launches.
+- The Prices switch (the owner's call, replacing the consent dialog): `Data::prices_on()` is
+  read from the two fields books have always had (`settings.price_consent` and the services
+  it names in `price_services`), with no new field and no migration. On writes both
+  services; off clears both. **A file from before the switch is on only if it had agreed to
+  every service**: one that agreed to Yahoo Finance alone (it held no coins then), or
+  carries only the older bare flag, reads as off, so nothing is ever sent to a service the
+  book hadn't agreed to, and its owner turns the switch on once. The demo data is off; a
+  scene or test that wants the button calls `allow_prices_in("USD")`. The only dialog left
+  is the currency question (`prices/currency`), for a file that names none.
 - Refresh prices: an account's balance moves by the change in its repriced holdings
   (`balance + Σ(new − old)`), which for an account that isn't over-allocated is "repriced
   holdings plus the unallocated part". In Update balances a line left at the amount the form
@@ -1129,8 +1352,7 @@ purpose):
   must be exactly the book's code (Yahoo's `GBp` is pence, not `GBP`). A balance recorded by
   hand over one a refresh wrote counts as typed. Holdings of archived accounts and of debts
   aren't repriced (`Account::holds_priced`), and a refresh that priced only accounts with no
-  balance yet records no snapshot, in any book. Consent is kept per service
-  (`Settings::price_services`; an older file's bare `price_consent` names none). Changing
+  balance yet records no snapshot, in any book. Changing
   the currency in Settings changes code and symbol together (a refresh under way still
   applies in the currency it was started with); a refresh asks for the currency only when
   the book names none of the thirty (`Data::has_currency_code`), and stores the one chosen
@@ -1152,7 +1374,7 @@ purpose):
 - Yahoo's two hosts: `query1` is asked first; when it answers 429 the same request goes to
   `query2` (the same service) and the rest of that refresh stays there; if that refuses too
   the refresh reports "refused for now". An unknown ticker is Yahoo's HTTP 404, read from the
-  error's body. The consent and Settings name both hosts.
+  error's body. Settings' "i" beside the Prices switch names both hosts.
 - Holdings: an account row opens its page rather than "Edit account" (which is a button on
   the page; rows in the list shown before the first snapshot still open the dialog). Debts
   have a page without holdings. A ticker holding may carry an optional name; with no value
@@ -1176,16 +1398,46 @@ purpose):
   When the set time runs out the Touch ID item stays (a fingerprint opens the book); "Lock
   now" removes it too. A password change that fails (a wrong current password, a file that
   can't be rewritten) leaves the unlock window and Touch ID as they were. Deleting a book
-  forgets its Keychain items, locked or not; when the last book goes, nothing of its lock is
-  left on the first-launch screen (`App::leave_book`). Whether Touch ID was offered for a book is remembered in this Mac's
-  preferences by the book's salt.
+  forgets its Keychain items, locked or not; when the last book goes, the first-launch
+  screen is a new install's: nothing of the book's lock, lock screen, dialogs, drafts,
+  screens' state or note is left (`App::leave_book`, `App::show_first_launch`). Whether
+  Touch ID was offered for a book is remembered in this Mac's preferences by the book's
+  salt, written when the offer is *shown* (so a crash can't bring it back), and carried to
+  the new salt when the password is changed.
+- Touch ID after the first Mac run: "Lock now" forgets the unlock window only (`Job::Lock`
+  has no "keep Touch ID" flag any more); Touch ID is turned off only by its switch, by
+  removing the password, or with the book. Turning it on asks for a fingerprint before the
+  key is kept (`Vault::enable_touch_id`: it proves the sensor works here), reads the item
+  back, and answers with words for the screen when it can't (`Reply::TouchIdSet`, shown in
+  the notice); the switch waits meanwhile (`Busy::TouchId`). On a Mac without Touch ID
+  there is no offer, and Settings says "Touch ID isn't available on this Mac."
+- The first-launch screen: the optional password is New book's own field
+  (`new_book::optional_password`), without its help line so the screen fits the smallest
+  window; with a password being typed it is taller than that window and scrolls.
+- Importing: the name shown in the preview is worked out again when the file has been read
+  and when Import is pressed; the store numbers on if a book took it in between. A file's
+  name is kept as it is (`Parents-backup.json` is the book "Parents-backup"; nothing is
+  stripped or tidied) unless it can't be a book's name. "Choose another…" in the preview
+  asks for a file again. With no folder to save in (a scene), the preview says so.
+- Appearance and text size: both are applied by the shell on every frame (`theme::kit(
+  appearance.dark(system))`, `cx.zoom(text_size.zoom())`), so scenes, the lock screen and
+  first launch follow without anything of their own. The text size is a UI zoom, not
+  larger type in the same layout: nothing overflows that didn't before, and the smallest
+  window grows with it (1075×700 at the largest) so a screen never has fewer points than
+  860×560. Below the default the smallest window stays 860×560. While the slider's knob is
+  dragged only the knob moves; the size is applied on release (at once from the keyboard).
+- Settings' explanations: the Password, Prices, Books-folder and time-to-lock paragraphs
+  are each behind an "i"; the currency line keeps its one-line example; the file's path,
+  size and date stay.
 - Book icons: the glyphs use `icons.rs`'s `line_icon!` stroke (1.4 in a 16-point box, the
   piggy bank's eye 1.75), so the book glyph is unchanged and the six match (the drawings
   were approved at 1.2 and 1.5: the same proportions). In the chooser the chosen icon is the
   tile itself with a ring; the others are the icon in the book's colour on a 14% tint of
   it. A new book always starts with the book (nothing like the colour's "first unused" is
-  suggested). An imported book takes the colour and the icon chosen in the dialog, not the
-  source file's. A book whose file can't be read is listed with the book icon (and slate).
+  suggested). An imported book keeps the colour and the icon of the file it came from (the
+  owner's call after the first Mac run, reversing "the ones chosen in the dialog"); an
+  encrypted file's are read from its envelope before its password is given, and shown on
+  the preview's tile. A book whose file can't be read is listed with the book icon (and slate).
   In an envelope the icon is named in the authenticated header before the KDF
   (`…:1|icon=<id>|argon2id|…`), so a file with an icon and one without can never share a
   header; an icon containing `|` is damage. The delete dialog draws the open book's tile
