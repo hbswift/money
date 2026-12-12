@@ -188,9 +188,9 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
     let (toolbar, scope_row) = toolbar(s, &k, &mut layer, bar, narrow);
     let mut main = col().key("main").w_full().h_full().min_h(0.0);
     if let Some(n) = notice_strip(s, &k) {
-        main = main.child(n);
+        main = main.child(n.key("main-notice"));
     }
-    main = main.children(scope_row).child(col().w_full().grow(1.0).min_h(0.0).child(body));
+    main = main.children(scope_row).child(col().key("main-body").w_full().grow(1.0).min_h(0.0).child(body));
     let split = SplitView::new(main)
         .sidebar(&s.sidebar, |s: &mut App| &mut s.sidebar, sidebar(s, &k, &mut layer))
         .toolbar(toolbar)

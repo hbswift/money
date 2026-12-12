@@ -301,6 +301,7 @@ impl Plot {
                 .gap(6.0)
                 .items_center()
                 .absolute(0.0, at - LINE / 2.0)
+                .w(150.0)
                 .h(LINE)
                 .child(text(v.format_compact(&self.symbol)).font(tabular(k.ty.ui_medium)).color(k.c.text_base).single_line())
                 .child(text(l.name.clone()).font(k.ty.ui).color(k.c.text_muted).single_line().truncate().shrink().min_w(0.0));

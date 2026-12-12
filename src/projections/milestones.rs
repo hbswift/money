@@ -15,6 +15,15 @@ use crate::ui::{MoneyText, card, series_color};
 
 const NAME_W: f32 = 150.0;
 const PAD: f32 = 20.0;
+const GAP: f32 = 10.0;
+/// The least a column can be for compact figures (`$1.21M`) to stay apart.
+const FIGURE_W: f32 = 46.0;
+
+/// Whether `columns` milestone years fit in a card `width` wide without their figures
+/// touching. When they don't (long horizons have up to six), the card takes the full width.
+pub fn fits(columns: usize, width: f32) -> bool {
+    width >= NAME_W + 2.0 * PAD + columns as f32 * (FIGURE_W + GAP)
+}
 
 pub fn build(s: &App, k: &Kit, projections: &[Projection]) -> El {
     let Some(first) = projections.first() else { return el() };

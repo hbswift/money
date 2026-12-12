@@ -377,3 +377,12 @@ fn chart_labels_land_on_round_times() {
 }
 
 
+
+#[test]
+fn milestones_sit_beside_the_assumptions_only_when_their_columns_fit() {
+    // The default window gives the card about 363 points: three years fit, six don't.
+    assert!(super::milestones::fits(3, 363.0));
+    assert!(!super::milestones::fits(4, 363.0));
+    assert!(!super::milestones::fits(6, 363.0));
+    assert!(super::milestones::fits(6, 530.0));
+}

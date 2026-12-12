@@ -93,7 +93,7 @@ pub fn strip(s: &App, k: &Kit, year: i32) -> El {
             None => caption(nothing_before(&cmp)),
         }
     };
-    let figure = |m| MoneyText::new(m, sym).whole().style(TILE_FIGURE).align_start().build(k).shrink().truncate();
+    let figure = |m| MoneyText::new(m, sym).whole().compact_if_huge().style(TILE_FIGURE).align_start().build(k).shrink().truncate();
     let named = |label: String, m: Money| {
         let said = format!("{label}: {}", m.format(sym));
         (label, said)

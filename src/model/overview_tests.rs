@@ -185,3 +185,17 @@ fn biggest_changes_and_latest_bills() {
     assert!(bills.windows(2).all(|w| w[0].date >= w[1].date));
     assert_eq!(bills.first().map(|b| b.date), d.bills.iter().map(|b| b.date).max());
 }
+
+#[test]
+fn an_account_left_out_of_the_latest_snapshot_isnt_a_change_to_zero() {
+    let mut d = Data::new_file();
+    let savings = d.add_account("Savings", AccountCategory::Cash);
+    let checking = d.add_account("Checking", AccountCategory::Cash);
+    let day = |n| date(2026, 10, n);
+    let bal = |account, cents| Balance { account, amount: Money::from_cents(cents) };
+    d.upsert_snapshot(day(1), "", vec![bal(savings, 500_000), bal(checking, 100_000)]);
+    // Savings left blank this time: not recorded, which isn't the same as zero.
+    d.upsert_snapshot(day(20), "", vec![bal(checking, 90_000)]);
+    let moves = d.biggest_changes(5);
+    assert_eq!(moves.iter().map(|r| r.account).collect::<Vec<_>>(), [checking], "{moves:?}");
+}

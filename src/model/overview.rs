@@ -188,10 +188,11 @@ impl Data {
     }
 
     /// The accounts that moved most between the previous snapshot and the latest, by the size
-    /// of the change, at most `n`, unchanged ones left out.
+    /// of the change, at most `n`, unchanged ones left out. An account left blank in the
+    /// latest snapshot isn't recorded at zero, so it has no change to show.
     pub fn biggest_changes(&self, n: usize) -> Vec<CompareRow> {
         let Some(c) = self.latest_comparison() else { return Vec::new() };
-        let mut rows: Vec<CompareRow> = c.assets.into_iter().chain(c.liabilities).filter(|r| !r.change().is_zero()).collect();
+        let mut rows: Vec<CompareRow> = c.assets.into_iter().chain(c.liabilities).filter(|r| r.to.is_some() && !r.change().is_zero()).collect();
         rows.sort_by_key(|r| std::cmp::Reverse(r.change().abs()));
         rows.truncate(n);
         rows

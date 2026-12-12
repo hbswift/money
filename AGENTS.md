@@ -300,7 +300,12 @@ app.open_delete_book(name)  app.export_copy(tx)  app.refresh_books()
   changes the open book is under way (`books.busy`), its dialog stays open with its button off
   and menu commands wait, so nothing can be typed into a book being renamed or deleted. A save
   sent for a book renamed meanwhile follows it to its new name; one for a book in the Trash is
-  refused and reported, never written.
+  refused and reported, never written. Opening a book clears any such redirect at its name (a
+  file put there in Finder is its own book). **While the open book's last save has failed, no
+  other book is opened, created or imported in its place** (`Worker::refusal`): its newest
+  edits exist only in memory, so the app stays in it, says why, and hands the data over again
+  on the next try (`App::resave_after_failure`). `App::flush` polls once more after waiting,
+  so a switch or rename still under way at quit is acted on before the view is remembered.
 - **Feature methods** live in the feature's own `actions.rs` as `impl App { … }` blocks (Rust allows
   impl blocks anywhere in the crate), so nobody edits `app.rs` to add one. Pure data operations go
   on `Data` in the feature's model file, with unit tests, and the `App` method wraps them in `edit`.
@@ -428,7 +433,7 @@ all.
 
 | Need | Use |
 | --- | --- |
-| Any amount on screen | `MoneyText::new(m, sym)` — tabular figures, end-aligned in the width you give it, negatives in the loss colour. `.change()` for signed, gain/loss-coloured deltas (`.good_when_down()` for debt and spending; combines with `.whole()`: `+$62`), `.muted()`, `.compact()` (`$1.25M`, `$2.5T`), `.whole()` (`$461,876`), `.style(..)`, `.align_start()` |
+| Any amount on screen | `MoneyText::new(m, sym)` — tabular figures, end-aligned in the width you give it, negatives in the loss colour. `.change()` for signed, gain/loss-coloured deltas (`.good_when_down()` for debt and spending; combines with `.whole()`: `+$62`), `.muted()`, `.compact()` (`$1.25M`, `$2.5T`), `.compact_if_huge()` (compact only from ten billion up: what headlines and table cells use so extreme amounts don't overlap), `.whole()` (`$461,876`), `.style(..)`, `.align_start()` |
 | A change with its percent | `ChangeText::new(change, ratio, sym)`: plain coloured text in whole units, `↓ $3,517 · 0.8%` (`.good_when_down()`, `.style(..)`) — what the Open Book screens use. `DeltaBadge` is the older tinted pill (gallery only) |
 | A headline figure | `StatCard::new(label, amount, sym).delta(..).caption(..).on_press(..)`; whole units unless `.cents()`, compact past ten billion. Put several in a `row().gap(16.0)` with `.grow(1.0).w(0.0)` each |
 | The top of a screen | `TopBar::new(title).subtitle(..).scope(..).action(..).over(page(k, key, sections))` (a `Screen`; the shell puts the bar in the window's toolbar) |
@@ -554,6 +559,8 @@ How the code implements these:
   as is if it holds the same bytes, which is a move cut short), read back and compared, and only
   then is `money.json` renamed to `money.json.before-books` (kept). At every point either
   `money.json` is untouched or a verified copy exists, and the next launch finishes the job.
+  If that last rename fails, `Books/.money-json-moved` records the old file's fingerprint, so
+  later launches only retry the rename and never copy the same file in again as "Home 2".
 - **Trash** (`books::trash`): on macOS `NSFileManager.trashItemAtURL` through `osascript -l
   JavaScript` (Finder's Move to Trash, Put Back works; no extra crate, no automation prompt);
   on Linux the freedesktop Trash; in tests `Trash::Folder(dir)`. Always a rename/move, checked
@@ -638,11 +645,16 @@ purpose):
   remembered outside the data files.
 - Open Book (December 2026): the page header became the window toolbar; Net worth's Accounts
   and Compare are one table (the two snapshots picked in its heading, the chart marking them)
-  with Snapshots the only other tab, and the headline follows the later picked snapshot; an
+  with Snapshots the only other tab, and the headline follows the later picked snapshot (two
+  snapshots picked the other way round are still read earlier to later: `table::picked`); an
   archived account recorded in either compared snapshot stays in the table (marked archived)
   so totals add up, and "Show archived accounts" adds the rest. Expenses' bill list and the
   month-by-category grid are tabs under the charts. Projections' milestones always show assets
-  and liabilities (compact amounts); the scenario actions are in a "…" menu.
+  and liabilities (compact amounts) and sit beside the assumptions only while their year
+  columns fit (`milestones::fits`; from about 20 years they take the full width below); the
+  scenario actions are in a "…" menu. Overview's biggest changes leave out an account that
+  was left blank in the latest snapshot (not recorded isn't zero). A month's spending bar is as
+  tall as its total, refunds included.
 
 ## Quality bar
 

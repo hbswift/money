@@ -46,7 +46,7 @@ pub fn block(s: &App, k: &Kit, narrow: bool) -> El {
                 Some(sized(text("Nothing owed").font(k.ty.ui).color(k.c.text_muted).align(rune::Align::End)))
             }
             Some(o) => {
-                let mut m = MoneyText::new(value - o, sym).whole().change();
+                let mut m = MoneyText::new(value - o, sym).whole().change().compact_if_huge();
                 if liability {
                     m = m.good_when_down();
                 }
@@ -54,7 +54,7 @@ pub fn block(s: &App, k: &Kit, narrow: bool) -> El {
             }
             None => None,
         };
-        let balance = sized(MoneyText::new(value, sym).whole().build(k));
+        let balance = sized(MoneyText::new(value, sym).whole().compact_if_huge().build(k));
         let r = row()
             .key(key.to_owned())
             .w_full()
@@ -80,7 +80,7 @@ pub fn block(s: &App, k: &Kit, narrow: bool) -> El {
         .min_w(220.0)
         .gap(4.0)
         .child(text(format!("Net worth on {}", to_snap.date.short())).font(CARD_LABEL).color(k.c.text_muted))
-        .child(MoneyText::new(now.net_worth, sym).whole().style(FIGURE).align_start().build(k).key("networth/headline"))
+        .child(MoneyText::new(now.net_worth, sym).whole().compact_if_huge().style(FIGURE).align_start().build(k).key("networth/headline"))
         .child(line.mb(8.0))
         .child(part("Assets", now.assets, before.map(|b| b.1.assets), false, "networth/headline-assets"))
         .child(
@@ -130,9 +130,18 @@ fn chart(s: &App, k: &Kit, from: Option<crate::model::SnapshotId>, to: crate::mo
         .labels(labels)
         .line("Net worth", history.iter().map(|h| h.totals.net_worth).collect(), book_ink(k, s.book_color()));
     if s.networth.breakdown {
+        // Amber and slate, unless one is the book's own colour (the net worth line): then the
+        // next colour along that is neither.
+        let book = s.book_color();
+        let others = crate::model::BookColor::ALL;
+        let free = |want: usize, taken: Option<usize>| {
+            (0..others.len()).map(|step| (want + step) % others.len()).find(|i| others[*i] != book && Some(*i) != taken).unwrap_or(want)
+        };
+        let assets = free(1, None);
+        let liabilities = free(5, Some(assets));
         p = p
-            .line("Assets", history.iter().map(|h| h.totals.assets).collect(), series_color(k, 1))
-            .line("Liabilities", history.iter().map(|h| h.totals.liabilities).collect(), series_color(k, 5));
+            .line("Assets", history.iter().map(|h| h.totals.assets).collect(), series_color(k, assets))
+            .line("Liabilities", history.iter().map(|h| h.totals.liabilities).collect(), series_color(k, liabilities));
     }
     p.end_dot()
         .marks(marks)

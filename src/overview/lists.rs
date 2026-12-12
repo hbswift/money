@@ -100,10 +100,12 @@ fn bills(s: &App, k: &Kit) -> Option<El> {
     }
     let sym = s.symbol();
     let n = latest.len();
+    // A bill from another year shows its year too, and needs the room.
+    let date_w = if latest.iter().any(|b| b.date.year() != s.today.year()) { 92.0 } else { 52.0 };
     let lines = latest.iter().enumerate().map(|(i, b)| {
         let category = d.category(b.category).map(|c| c.name.as_str()).unwrap_or("");
         let (name, kind) = if b.payee.trim().is_empty() { (category, "") } else { (b.payee.as_str(), category) };
-        let date = text(day(b.date, s.today)).font(k.ty.ui).color(k.c.text_muted).single_line().w(52.0).mr(8.0);
+        let date = text(day(b.date, s.today)).font(k.ty.ui).color(k.c.text_muted).single_line().w(date_w).mr(8.0);
         let cells = vec![MoneyText::new(b.amount, sym).style(tabular(k.ty.ui)).build(k).w(90.0)];
         line(k, format!("overview/bill-{}", b.id), Some(date), name, kind, cells, i + 1 == n)
     });

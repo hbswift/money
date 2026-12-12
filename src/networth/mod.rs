@@ -128,7 +128,10 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         return header.over(page(k, "networth", [empty]));
     }
     if d.snapshots.is_empty() {
-        return header.over(page(k, "networth", [summary::first_snapshot(k), unrecorded(s, k)]));
+        // Only archived accounts left (the last snapshot was deleted): nothing to record until
+        // one is restored or added, but they stay listed so they can be restored.
+        let prompt = d.active_accounts().next().is_some().then(|| summary::first_snapshot(k));
+        return header.over(page(k, "networth", prompt.into_iter().chain([unrecorded(s, k)])));
     }
     let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
     let width = crate::ui::page_width(cx.window_size().0, sidebar);
@@ -164,9 +167,11 @@ fn header(s: &App, k: &Kit) -> TopBar {
     h
 }
 
-/// Before the first snapshot: the accounts, each opening "Edit account".
+/// Before the first snapshot: the accounts (active first, then any archived ones, marked),
+/// each opening "Edit account".
 fn unrecorded(s: &App, k: &Kit) -> El {
-    let rows = s.data.active_accounts().map(|a| {
+    let listed = s.data.active_accounts().chain(s.data.accounts.iter().filter(|a| a.archived));
+    let rows = listed.map(|a| {
         row()
             .key(format!("networth/account-{}", a.id))
             .w_full()
@@ -178,14 +183,14 @@ fn unrecorded(s: &App, k: &Kit) -> El {
             .hover_fill(k.c.hover)
             .role("button")
             .focusable(true)
-            .label(format!("{}, no balance yet", a.name))
+            .label(if a.archived { format!("{}, archived", a.name) } else { format!("{}, no balance yet", a.name) })
             .help("Edit account")
             .on_press({
                 let id = a.id;
                 move |s: &mut App, _: &mut Tx| s.open_edit_account(id)
             })
             .child(rune::text(a.name.clone()).font(k.ty.ui).color(k.c.text_base).grow(1.0).shrink().min_w(0.0).single_line().truncate())
-            .child(rune::text(a.category.label()).font(k.ty.ui).color(k.c.text_muted))
+            .child(rune::text(if a.archived { format!("{} \u{b7} archived", a.category.label()) } else { a.category.label().to_owned() }).font(k.ty.ui).color(k.c.text_muted))
     });
     crate::ui::card(k)
         .key("networth/accounts")

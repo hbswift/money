@@ -23,14 +23,20 @@ const PCT_W: f32 = 62.0;
 const TREND_W: f32 = 96.0;
 const PAD: f32 = 20.0;
 
-/// The two snapshots compared: the user's picks if they still exist, else the one before the
-/// latest and the latest. With one snapshot, `from` is `None`.
+/// The two snapshots compared, the earlier first: the user's picks if they still exist, else
+/// the one before the latest and the latest. Picked the other way round they are still read
+/// earlier to later, so a change is always "since" the older date. With one snapshot, `from`
+/// is `None`.
 pub fn picked(s: &App) -> Option<(Option<SnapshotId>, SnapshotId)> {
     let d = &s.data;
     let exists = |id: Option<SnapshotId>| id.filter(|id| d.snapshot(*id).is_some());
     let to = exists(s.networth.compare.to).or_else(|| d.latest_snapshot().map(|x| x.id))?;
     let from = if d.snapshots.len() > 1 { exists(s.networth.compare.from).or_else(|| d.previous_snapshot().map(|x| x.id)) } else { None };
-    Some((from, to))
+    let date = |id: SnapshotId| d.snapshot(id).map(|x| x.date);
+    match from {
+        Some(f) if date(f) > date(to) => Some((Some(to), f)),
+        _ => Some((from, to)),
+    }
 }
 
 /// Which columns fit: the trend and the percent go first when the table is narrow.
@@ -141,7 +147,7 @@ fn cells(s: &App, k: &Kit, c: &Cols, trend: Option<El>, v: Vals) -> Vec<El> {
     let style = tabular(if strong { k.ty.ui_medium } else { k.ty.ui });
     let amount = |m: Option<Money>, muted: bool| match m {
         Some(m) => {
-            let t = MoneyText::new(m, sym).style(style);
+            let t = MoneyText::new(m, sym).compact_if_huge().style(style);
             if muted { t.muted() } else { t }.build(k).w(AMOUNT_W)
         }
         None => text("\u{2014}").font(k.ty.ui).color(k.c.text_faint).align(Align::End).w(AMOUNT_W).label("Not recorded"),
@@ -156,7 +162,7 @@ fn cells(s: &App, k: &Kit, c: &Cols, trend: Option<El>, v: Vals) -> Vec<El> {
     out.push(amount(to, false));
     if c.from.is_some() {
         let change = to.unwrap_or_default() - from.unwrap_or_default();
-        let mut m = MoneyText::new(change, sym).change().style(style);
+        let mut m = MoneyText::new(change, sym).change().compact_if_huge().style(style);
         if liability {
             m = m.good_when_down();
         }

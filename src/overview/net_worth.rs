@@ -59,9 +59,9 @@ fn side(s: &App, k: &Kit, kind: AccountKind, total: Money, change: Option<Money>
         .gap(14.0)
         .items_center()
         .child(text(if liability { "Liabilities" } else { "Assets" }).font(k.ty.ui).color(k.c.text_muted).w(100.0))
-        .child(MoneyText::new(total, sym).whole().style(PART).align_start().build(k));
+        .child(MoneyText::new(total, sym).whole().compact_if_huge().style(PART).align_start().build(k));
     if let Some(c) = change.filter(|_| !total.is_zero() || change.is_some_and(|c| !c.is_zero())) {
-        let mut m = MoneyText::new(c, sym).whole().change().style(k.ty.ui).align_start();
+        let mut m = MoneyText::new(c, sym).whole().change().compact_if_huge().style(k.ty.ui).align_start();
         if liability {
             m = m.good_when_down();
         }
@@ -112,7 +112,7 @@ fn figures(s: &App, k: &Kit, now: &NetWorthNow) -> El {
         t.liabilities.format_whole(sym),
         now.date.short()
     );
-    let figure = MoneyText::new(t.net_worth, sym).whole().style(HEADLINE).align_start().build(k).shrink().truncate();
+    let figure = MoneyText::new(t.net_worth, sym).whole().compact_if_huge().style(HEADLINE).align_start().build(k).shrink().truncate();
     let left = col()
         .grow(1.0)
         .w(0.0)

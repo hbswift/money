@@ -126,6 +126,7 @@ impl MonthBars {
         let c = &k.c;
         let n = self.months.len().max(1);
         let tops = self.months.iter().flat_map(|m| [m.low + m.high, m.last_year.unwrap_or_default()]).chain([Money::ZERO]);
+        // (A month's two parts sum to its total even when a refund makes one negative.)
         let (_, hi) = nice_range(tops);
         let hi = hi.max(1.0);
         let y = |v: f32| (1.0 - (v / hi).clamp(0.0, 1.0)) * VIEW;
@@ -148,12 +149,17 @@ impl MonthBars {
             let (low, high) = (m.low.to_units_f64() as f32, m.high.to_units_f64() as f32);
             let dim = self.hovered.is_some_and(|h| h != i);
             let fade = |c: Color| if dim { Color { a: c.a * 0.55, ..c } } else { c };
+            // A refund can make one part negative. The bar is as tall as the month's total (what
+            // the readout says), with the lower part drawn up to at most that.
+            let total = (low + high).max(0.0);
+            let low = low.clamp(0.0, total);
+            let high = total - low;
             if low > 0.0 {
                 bars = bars.rect([x, y(low), w, VIEW - y(low)], fade(self.colors.0));
             }
             if high > 0.0 {
-                let top = y(low.max(0.0) + high);
-                bars = bars.rect([x, top, w, y(low.max(0.0)) - top], fade(self.colors.1));
+                let top = y(low + high);
+                bars = bars.rect([x, top, w, y(low) - top], fade(self.colors.1));
             }
             if let Some(l) = m.last_year.filter(|l| l.is_positive()) {
                 let ly = y(l.to_units_f64() as f32);

@@ -201,7 +201,9 @@ fn this_book(s: &App, k: &Kit) -> El {
         .child(line(k, "settings/file", "File", file))
 }
 
-fn all_books(s: &App, k: &Kit) -> El {
+/// `roomy`: the page is wide enough for the size and date columns too. Near the smallest
+/// window only the book, its file and its actions fit.
+fn all_books(s: &App, k: &Kit, roomy: bool) -> El {
     let new = buttons::section_add("New book…").on_press(|s: &mut App, _: &mut Tx| s.open_new_book()).build(k).key("settings/new-book");
     let head = |t: &str, w: Option<f32>, end: bool| {
         let t = text(t.to_owned()).font(k.ty.small).color(k.c.text_muted);
@@ -218,8 +220,8 @@ fn all_books(s: &App, k: &Kit) -> El {
         .gap(12.0)
         .child(head("Book", None, false))
         .child(head("File", Some(150.0), false))
-        .child(head("Size", Some(64.0), true))
-        .child(head("Last changed", Some(140.0), false))
+        .children(roomy.then(|| head("Size", Some(64.0), true)))
+        .children(roomy.then(|| head("Last changed", Some(140.0), false)))
         .child(row().w(220.0).a11y_hidden());
     let rows = crate::books::switcher::entries(s).into_iter().map(|e| {
         let listed = s.books.list.iter().find(|b| b.name == e.name);
@@ -258,8 +260,8 @@ fn all_books(s: &App, k: &Kit) -> El {
             .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak)
             .child(name)
             .child(row().w(150.0).child(code(k, &file_name(&e.name))))
-            .child(text(size).font(theme::tabular(k.ty.ui)).color(k.c.text_base).w(64.0).align(rune::Align::End))
-            .child(text(changed).font(k.ty.ui).color(k.c.text_base).w(140.0).single_line().truncate())
+            .children(roomy.then(|| text(size).font(theme::tabular(k.ty.ui)).color(k.c.text_base).w(64.0).align(rune::Align::End)))
+            .children(roomy.then(|| text(changed).font(k.ty.ui).color(k.c.text_base).w(140.0).single_line().truncate()))
             .child(actions)
     });
     let folder = s.books.folder();
@@ -314,6 +316,8 @@ fn all_books(s: &App, k: &Kit) -> El {
         .child(foot)
 }
 
-pub fn view(s: &App, _cx: &mut Cx<App>, k: &Kit, _layer: &mut Vec<El>) -> Screen {
-    TopBar::new("Settings").over(page(k, "settings", [this_book(s, k), all_books(s, k)]))
+pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, _layer: &mut Vec<El>) -> Screen {
+    let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
+    let roomy = crate::ui::page_width(cx.window_size().0, sidebar) >= 760.0;
+    TopBar::new("Settings").over(page(k, "settings", [this_book(s, k), all_books(s, k, roomy)]))
 }

@@ -128,3 +128,34 @@ fn liabilities_and_blank_balances() {
     }
     assert!(app.submit_add_account().is_none(), "negative balances are refused");
 }
+
+#[test]
+fn snapshots_picked_the_other_way_round_still_read_earlier_to_later() {
+    let mut app = App::scene(demo::data(), Route::NetWorth);
+    let (prev, latest) = (app.data.previous_snapshot().map(|s| s.id), app.data.latest_snapshot().map(|s| s.id));
+    app.networth.compare.from = latest;
+    app.networth.compare.to = prev;
+    assert_eq!(super::table::picked(&app), latest.map(|l| (prev, l)), "the later one is the one compared to");
+    let mut rt = runtime(app);
+    rt.frame(0.0);
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "Net worth on Nov 1, 2026") && shows_text(&tree, "since Oct 1"), "the headline follows the later date");
+}
+
+#[test]
+fn an_archived_account_can_still_be_reached_when_no_snapshot_is_left() {
+    let mut d = Data::new_file();
+    let id = d.add_account("Old savings", AccountCategory::Cash);
+    let snap = d.record_balance(demo::today(), id, Money::from_cents(10_000));
+    assert!(d.delete_account(id) && d.accounts.iter().any(|a| a.archived), "an account with history is archived");
+    d.delete_snapshot(snap);
+    let mut rt = runtime(App::scene(d, Route::NetWorth));
+    rt.frame(0.0);
+    let tree = rt.accessibility_json();
+    assert!(node(&tree, &format!("networth/account-{id}")).is_some(), "listed, so it can be restored");
+    assert!(shows_text(&tree, "archived"));
+    assert!(node(&tree, "networth/first-update").is_none(), "nothing to record balances for yet");
+    rt.click(&format!("networth/account-{id}"));
+    frames(&mut rt, 2);
+    assert!(shows_text(&rt.accessibility_json(), "Restore account"));
+}

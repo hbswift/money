@@ -69,6 +69,16 @@ impl MoneyText {
         self
     }
 
+    /// [`Self::compact`] when the amount is ten billion or more, where the digits written out
+    /// don't fit a column or a headline (`$1T` rather than `$1,000,000,925,505`). Otherwise
+    /// as it was.
+    pub fn compact_if_huge(mut self) -> Self {
+        if self.amount.abs() >= Money::from_cents(1_000_000_000_000) {
+            self.compact = true;
+        }
+        self
+    }
+
     /// `$461,876` instead of `$461,876.00` (headline figures). With [`Self::change`]: `+$1,205`.
     pub fn whole(mut self) -> Self {
         self.whole = true;

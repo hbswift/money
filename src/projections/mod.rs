@@ -233,7 +233,9 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         .key("projections/new-scenario");
     let header = header.subtitle(subtitle).scope(presets).scope(stepper).action(add);
     let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
-    let wide = crate::ui::page_width(cx.window_size().0, sidebar) >= 860.0;
+    let page_w = crate::ui::page_width(cx.window_size().0, sidebar);
+    let columns = crate::model::projection::milestone_years(s.projections.horizon).len();
+    let wide = page_w >= 860.0 && milestones::fits(columns, (page_w - 14.0) * 0.85 / 2.0);
     let (milestones, assumptions) = (milestones::build(s, k, &projections), assumptions::build(s, k, layer, &projections));
     let lower = if wide {
         rune::row().key("projections/lower").w_full().gap(14.0).items_start().child(milestones.grow(0.85).w(0.0)).child(assumptions.grow(1.15).w(0.0))
