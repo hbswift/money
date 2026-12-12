@@ -147,10 +147,12 @@ pub const SCENES: &[Scene] = &[
         s.refresh_prices();
     }),
     ("networth-consent-currency", |s| {
-        // Agreed to already, but the book's symbol is one no currency code can be guessed from.
+        // Agreed to already, but the book's file doesn't say its currency (only "kr", which
+        // is three of them): it is asked for from the list.
         *s = App::scene(crate::model::demo_more::held(), Route::NetWorth);
         s.data.agree_to(&crate::model::prices::Service::ALL);
         s.data.settings.currency_symbol = "kr".into();
+        s.data.settings.currency_code.clear();
         s.refresh_prices();
     }),
     ("networth-crypto-refreshed", |s| {

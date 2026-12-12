@@ -43,7 +43,7 @@ fn only_the_symbols_are_asked_for_each_once() {
     let again = HoldingInput { name: String::new(), ticker: "VTI".into(), quantity: Quantity::parse("1").unwrap_or_default(), value: usd(29_000), ..Default::default() };
     b.d.add_holding(b.ira, again);
     assert_eq!(b.d.price_asks(), [ticker("BND"), ticker("VOD.L"), ticker("VTI")]);
-    assert_eq!(b.d.currency_code(), "USD", "guessed from the $ until the book says otherwise");
+    assert_eq!(b.d.currency_code(), "USD", "a new book is US dollars, stored");
     assert!(Data::new_file().price_asks().is_empty());
 }
 
@@ -148,8 +148,11 @@ fn old_files_read_as_typed_and_plain_balances_are_written_as_before() {
     let priced = Balance { by: By::Priced, ..b };
     assert!(serde_json::to_string(&priced).unwrap_or_default().contains(r#""by":"priced""#));
     let json = serde_json::to_string(&Data::new_file()).unwrap_or_default();
-    assert!(!json.contains("currency_code") && !json.contains("price_consent"));
-    assert_eq!((guess_currency("€"), guess_currency("kr")), ("EUR", ""));
+    assert!(json.contains(r#""currency_code":"USD""#) && !json.contains("price_consent"));
+    // A file that names no currency has none: nothing is guessed from its symbol.
+    let old: Data = serde_json::from_str(r#"{"version":1,"settings":{"currency_symbol":"€"}}"#).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!((old.currency_code().as_str(), old.has_currency_code()), ("", false));
+    assert!(!serde_json::to_string(&old).unwrap_or_default().contains("currency_code"));
 }
 
 #[test]
@@ -179,8 +182,10 @@ fn undo_is_only_for_what_the_refresh_left() {
 #[test]
 fn pence_are_never_read_as_pounds() {
     let mut b = book();
-    b.d.settings.currency_symbol = "£".into();
-    assert_eq!(b.d.currency_code(), "GBP");
+    if let Some(pounds) = crate::model::currency::Currency::by_code("GBP") {
+        b.d.set_currency(pounds);
+    }
+    assert_eq!((b.d.currency_code().as_str(), b.d.symbol()), ("GBP", "£"));
     // Yahoo quotes London shares in GBp (pence): 100 VOD.L at 72.1p is £72.10, not £7,210.
     let (report, _) = b.d.apply_prices(demo::today(), &[(ticker("VOD.L"), quote(72.1, "GBp")), (ticker("VTI"), quote(300.0, "USD"))], "GBP");
     let vod = b.d.holdings_of(b.ira).next().cloned().unwrap_or_else(|| panic!("the IRA's holding"));

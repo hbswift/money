@@ -121,7 +121,6 @@ pub fn family_on(open: &str, route: Route) -> App {
     let data = books.iter().find(|(n, ..)| *n == open).map(|(_, d, ..)| d.clone()).unwrap_or_else(demo::data);
     let mut app = App::scene(data.clone(), route);
     app.book = Some(open.to_owned());
-    app.settings = crate::settings::Ui::new(&data);
     app.books.list = list;
     app.books.shown_folder = Some(PathBuf::from(SHOWN_FOLDER));
     app
@@ -197,7 +196,6 @@ pub const SCENES: &[Scene] = &[
         d.settings.color = BookColor::Rose;
         s.data = d.clone();
         s.book = Some("Lena".into());
-        s.settings = crate::settings::Ui::new(&d);
         s.books.list.push(listed_as("Lena", &d, 3_000, at(demo::today(), 10)));
         s.books.list.sort_by_key(|b| b.name.to_lowercase());
         s.books.created = Some("Lena".into());

@@ -25,9 +25,13 @@ revision `8aed060e62bc`.
 - Single user, no login. **A book may have a password** (the owner's call, December 2026,
   reversing "no encryption"): then its file is encrypted (Argon2id into AES-256-GCM, nothing
   public-key; `src/books/ENCRYPTION.md` is the specification). A book without one is a plain
-  file, as before. Each book has one currency (symbol configurable, default
-  `$`). Books are separate: no shared categories, no merged dashboard (one total line in the
-  switcher, when the books share a currency, is all).
+  file, as before. **Each book has one currency, chosen from a fixed list of thirty** (the
+  owner's call, December 2026, replacing a free-text symbol and a typed code): `USD $`,
+  `EUR €`… by code, each with its everyday symbol, several sharing one (`$`, `¥`, `kr`);
+  `model/currency.rs` is the list. A new book is `USD $`. There is no custom symbol and no
+  migration (no books existed). Books are separate: no shared categories, no merged
+  dashboard (one total line in the switcher, when the books share a currency **code**, is
+  all).
 
 ## Build environment
 
@@ -204,6 +208,13 @@ Met while building the screens (each checked against Rune's source or a headless
   `target/snaps-todo/` (a tall size shows a whole page). `scripts/sheet.sh <scene>…` makes one
   contact sheet per scene in `target/snaps-todo/sheets/`: light and dark at the default size
   above, both at 860x560 below, so all four can be looked at in one image.
+- **A kit `Select` with many rows** shows about seven and opens at its top, even when the
+  chosen row is further down: reveal it from `.on_toggle_tx` with
+  `tx.scroll_center_in_instant("{key}-content", "{key}-option-{id}")`. With `Select::options`
+  rows are keyed `{key}-option-{id}`; a closed list with nothing chosen has no accessibility
+  `value` (the placeholder isn't in the tree). In tests a row out of view can't be clicked
+  (type its first letters and press Enter), and a pointer left where the list opens takes
+  the highlight when rows scroll under it: `rt.pointer_move(..)` away first.
 - **A kit `Menu` stays open after `on_select`** unless the handler closes it (its open flag is
   app state): that is how the Tags menu lets several tags be ticked. While a menu is open or
   closing, the accessibility tree holds only the menu; tests wait ~30 frames after closing
@@ -312,6 +323,8 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
   holdings.rs          what an account holds: Quantity (8 decimals), Holding (a ticker, a coin,
                        metal by weight, or a name and amount), Allocation                (net worth)
   coins.rs             the bundled coin list: symbol, name, CoinGecko id
+  currency.rs          the thirty currencies a book can be in (code and symbol), `Data::currency`,
+                       `Data::set_currency`                                               (settings)
   invest.rs            what a regular investment grows to (the arithmetic is in its header)  (projections)
   pay.rs               salaries, the user's own tax and deduction lines, bonuses, raises;
                        take-home arithmetic (written out in its header)                      (pay)
@@ -348,7 +361,7 @@ src/pay/               Pay: mod.rs (Ui, scenes, the page, household strip), pers
 src/retirement/        Retirement: mod.rs (Ui, scenes, the page, the answer card), inputs.rs (the
                        dials), lists.rs (what counts and how it's taxed, other income and its
                        dialog, the year table, the assumptions)
-src/settings/          this book (name, colour, symbol, password, file, export), all books, and
+src/settings/          this book (name, colour, currency, password, file, export), all books, and
                        this Mac (security.rs: how long books stay unlocked)
 packaging/             Dockerfile, build-mac.sh, package-mac.sh, icon/make_icon.py
 scripts/snaps.sh       render scenes in light and dark
@@ -488,7 +501,7 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 | `networth-refresh-consent`, `networth-refreshing`, `networth-refreshed`, `networth-refresh-partial`, `networth-refresh-offline`, `networth-account-priced` | Refresh prices (canned answers): the first-time consent; under way; done, with accounts carried forward; some symbols not priced; no answer at all; an account's page with "prices from" and a holding priced in another currency |
 | `networth-crypto`, `networth-metal`, `networth-holding-coin`, `networth-holding-metal`, `networth-crypto-consent`, `networth-crypto-refreshed` | `demo_more::hoard()`: a crypto account's page (coins with their CoinGecko ids); physical gold and silver with the futures-price note; the holding dialog on Crypto and on Metal; the consent naming Yahoo and CoinGecko; a refresh in which CoinGecko refused |
 | `overview-places`, `projections-places` | "Biggest changes" read by place; assumptions under place headings with their subtotal at the horizon |
-| `networth-consent-another`, `networth-consent-currency` | the consent for a service not agreed to yet (CoinGecko, after Yahoo); the book's currency asked for alone |
+| `networth-consent-another`, `networth-consent-currency` | the consent for a service not agreed to yet (CoinGecko, after Yahoo); the currency asked for alone, from the list, in a book whose file doesn't say it |
 | `networth-refresh-no-snapshot`, `networth-account-no-balance` | a refresh that repriced holdings in an account with no balance yet (no snapshot, Undo); that account's page (holdings, no balance recorded) |
 | `networth-add`, `networth-add-next`, `networth-add-invalid`, `networth-edit` | Add account (empty / after "Add another" / inline errors), Edit account |
 | `networth-update`, `networth-update-replace`, `networth-update-invalid`, `networth-update-long` | Update balances: new, replacing a same-date snapshot, errors, 18 accounts (scrolls) |
@@ -509,7 +522,7 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 | `retirement`, `retirement-short`, `retirement-couple`, `retirement-setup`, `retirement-empty` | `demo_more::retiring()`: the plan works, with an earlier age offered; the money runs out; two people; a book whose page hasn't been filled in; a book with no accounts |
 | `retirement-income`, `retirement-invalid` | the income dialog; inline errors under two dials |
 | `retirement-archived`, `retirement-untested`, `retirement-age-passed` | an archived account that still has a balance, in the tick-list; retiring at the end age ("Nothing to test"); 70 years old with "retire at 65" (retires now) |
-| `settings`, `settings-invalid` | Settings for Home with Nora and Theo listed / an invalid currency symbol |
+| `settings`, `settings-currency` | Settings for Home with Nora and Theo listed / the currency list open (a scene opens it at its top; pressed in the app it opens on the book's currency) |
 | `notice` | the notice banner (a book kept aside) |
 | `books-switcher`, `books-nora`, `books-nora-networth` | the switcher open over Home; Nora (violet, no debts) on Overview / Net worth |
 | `books-new`, `books-new-invalid`, `books-new-file`, `books-new-bad-file` | New book: empty; a taken name; a Money file read and summarised; a file that isn't one |
@@ -681,7 +694,10 @@ How the code implements these:
   shows them all. A book's name is its file's name: `model::book::check_name` refuses empty,
   over 40 characters, `/`, `:`, `\`, control characters, a leading dot, and a name another
   book has ignoring case (a Mac's disk ignores case). Its colour (`settings.color`, one of six
-  `BookColor`s, read leniently: unknown means blue) and currency symbol are inside it.
+  `BookColor`s, read leniently: unknown means blue) and currency (`settings.currency_code`
+  and `settings.currency_symbol`, one of `model::currency::CURRENCIES`, always set together
+  by `Data::set_currency`) are inside it. A file with no code still loads (`Data::currency`
+  is then `None`): Settings shows no currency chosen and Refresh prices asks for it.
 - **An encrypted book** is one JSON envelope (`money_encrypted`, the KDF settings and salt,
   the colour, a nonce, the ciphertext, a checksum): see `books/ENCRYPTION.md`. The checksum
   tells damage (the corrupt-file rule) from a wrong password (nothing renamed, said under the
@@ -772,11 +788,12 @@ fund is an ordinary ticker. Both are refreshed by the same button, with the same
 anything a price can be fetched for) asks Yahoo Finance's chart endpoint for each ticker's
 price and CoinGecko's simple price for every coin at once, off the UI thread, and can be
 stopped. Before a service is first asked in a book a consent lists exactly what is sent
-(the symbols) and to whom, and asks the book's currency code; consent is per service, so a
+(the symbols) and to whom; consent is per service, so a
 book that agreed with only tickers is asked again before its first coin id goes to CoinGecko.
 Settings keeps the statement and an off switch (it can't turn consent on; turning it off
-stops a refresh under way). The currency is asked for whenever the book has no code stored
-(the guess from its symbol only prefills the question). Holdings of debts and of archived
+stops a refresh under way). The book's currency is the one chosen in Settings and isn't asked
+for; only a book whose file names none (or one outside the list) is asked, from the same list
+of thirty, never free text (the list starts on what its symbol settles, if anything). Holdings of debts and of archived
 accounts are neither asked for nor repriced (and the button isn't on their pages). Answers
 that land while Update balances or a holding's form is open wait until it closes, and are
 applied in the currency the refresh was started with, never one guessed afterwards. A holding priced in the book's currency becomes shares times price; one
@@ -859,7 +876,7 @@ gives the three first steps and says where the book's file is. Just after the ol
 **Books.** Completely separate sets of finances, one file each. The switcher (first in the
 sidebar; in the toolbar when the sidebar is hidden) names the open book in its colour and lists
 every book with its net worth, a tick on the open one, a line adding them up (when they share a
-currency), then New book…, Import a Money file…, Manage books… (also under File). Switching
+currency: the same code, never just the same symbol), then New book…, Import a Money file…, Manage books… (also under File). Switching
 saves the open book first. New book: a name, one of six colours, and an empty book (standard
 categories and scenarios, nothing from other books) or a Money file (read and summarised first,
 copied in). Rename renames the file. Delete lists what goes and what stays, Cancel is the
@@ -887,7 +904,8 @@ book shows "Locked" in the switcher and in Settings (where it can be opened, to 
 screen) and isn't counted in the line adding books up. "A forgotten password cannot be
 recovered" is said where a password is set, on the lock screen and in Settings. No hint.
 
-**Settings.** This book: name (Rename…), colour, currency symbol, password, its file (Show in
+**Settings.** This book: name (Rename…), colour, currency (a list of thirty, `CODE symbol`
+rows by code; choosing one sets the book's code and symbol together), password, its file (Show in
 Finder, Export a copy…). All books: each with its file, size and when it last changed (Open,
 Rename…, Delete…), New book…, and the folder they live in. This Mac: how long books with a
 password stay unlocked.
@@ -969,8 +987,18 @@ purpose):
   aren't repriced (`Account::holds_priced`), and a refresh that priced only accounts with no
   balance yet records no snapshot, in any book. Consent is kept per service
   (`Settings::price_services`; an older file's bare `price_consent` names none). Changing
-  the currency symbol clears the currency code, and a refresh asks for the currency whenever
-  none is stored (`Data::has_currency_code`), offering the guess.
+  the currency in Settings changes code and symbol together (a refresh under way still
+  applies in the currency it was started with); a refresh asks for the currency only when
+  the book names none of the thirty (`Data::has_currency_code`), and stores the one chosen
+  (code and symbol) when "Refresh prices" is pressed in that dialog.
+- Currencies: the list's rows are `CODE symbol` with no names. The symbol goes in front of
+  every amount as before (`kr1,234.56`, `CHF1,234.56`); formatting and parsing are
+  unchanged. Books are added up in the switcher only when every book has the same stored
+  code (a file that names none is in no currency). The list opens on the book's currency
+  (the kit focuses the chosen row but leaves a long list at its top: `on_toggle_tx` scrolls
+  it). Every symbol is in Rune's bundled Inter and IBM Plex Mono, which are the fonts the
+  app draws with on macOS too. CoinGecko prices in 29 of the 30: not COP (its coins come
+  back "unreadable" in a COP book).
 - Crypto and metals: coins come only from the bundled list (30 of them; there is no free
   entry of an id); all coins are asked for in one request, in the book's currency, so they
   succeed or fail together; a metal's quantity is its weight as typed (grams are converted at

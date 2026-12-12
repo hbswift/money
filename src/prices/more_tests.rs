@@ -47,39 +47,32 @@ fn repricing_only_accounts_without_a_balance_says_so_and_can_be_undone() {
 // ---- R2 ----
 
 #[test]
-fn a_changed_symbol_asks_the_currency_again_even_when_it_could_be_guessed() {
-    // A Canadian book: C$, CAD typed when Refresh prices was agreed to.
-    let mut rt = tall(crate::model::demo_more::held(), Route::Settings, all_good());
+fn a_dollar_book_that_doesnt_say_which_dollar_is_asked_and_the_suggestion_isnt_acted_on() {
+    // A Canadian book whose file names no currency: only "$".
+    let mut rt = tall(crate::model::demo_more::held(), Route::NetWorth, all_good());
     rt.update(|s, _| {
         s.edit(|d| {
-            d.settings.currency_symbol = "C$".into();
-            d.allow_prices_in("CAD");
+            d.agree_to(&crate::model::prices::Service::ALL);
+            d.settings.currency_code.clear();
         });
-        // The symbol is changed to a plain $.
-        s.settings.symbol.edit = rune::TextEdit::new("$");
-        s.apply_currency_symbol();
-    });
-    assert_eq!(rt.state.data.settings.currency_code, "", "the old code went with the old symbol");
-    // The next refresh doesn't take the guess for the answer: it asks, offering the guess.
-    rt.update(|s, _| {
-        s.navigate(Route::NetWorth);
         s.refresh_prices();
     });
     frames(&mut rt, 3);
-    let State::Consent { code, services } = &rt.state.prices.state else { panic!("the currency is asked for, nothing is sent") };
+    // The refresh doesn't take "$" for US dollars: it asks, with the list starting there.
+    let State::Consent { currency, services, .. } = &rt.state.prices.state else { panic!("the currency is asked for, nothing is sent") };
     assert!(services.is_empty());
-    assert_eq!(code.value(), "USD", "the guess is only what the field starts with");
+    assert_eq!(currency.map(|x| x.code), Some("USD"), "only what the list starts on");
     assert!(shows_text(&rt.accessibility_json(), "What is this book's currency?"));
     assert!(!rt.state.prices.running() && rt.state.data.snapshot_on(demo::today()).is_none());
-    // It is still a Canadian book: said so, the dollar prices are left unconverted.
+    assert_eq!(rt.state.data.settings.currency_code, "");
+    // It is a Canadian book: said so, the dollar prices are left unconverted.
     rt.update(|s, _| {
-        if let State::Consent { code, .. } = &mut s.prices.state {
-            code.edit = rune::TextEdit::new("CAD");
-        }
+        s.choose_consent_currency("XXX");
+        s.choose_consent_currency("CAD");
         s.confirm_price_consent();
     });
     finish(&mut rt);
-    assert_eq!(rt.state.data.settings.currency_code, "CAD");
+    assert_eq!((rt.state.data.settings.currency_code.as_str(), rt.state.data.symbol()), ("CAD", "$"));
     assert!(shows_text(&rt.accessibility_json(), "not converted to CAD"));
     assert!(rt.state.data.snapshot_on(demo::today()).is_none(), "no US-dollar price became a balance");
 }
@@ -275,7 +268,6 @@ fn answers_are_applied_in_the_currency_the_refresh_was_started_with() {
     // A Canadian book; the refresh asks in CAD and its first request is out.
     let (requests, go) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicBool::new(false)));
     let mut data = crate::model::demo_more::held();
-    data.settings.currency_symbol = "C$".into();
     data.allow_prices_in("CAD");
     let mut app = App::scene(data, Route::NetWorth);
     app.price_source = Some(Arc::new(Gated { requests: requests.clone(), go: go.clone() }));
@@ -285,13 +277,9 @@ fn answers_are_applied_in_the_currency_the_refresh_was_started_with() {
     while requests.load(Ordering::Relaxed) == 0 {
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
-    // Meanwhile the symbol is changed to a plain $ in Settings: the stored code goes, and
-    // the guess from "$" would be USD.
-    rt.update(|s, _| {
-        s.settings.symbol.edit = rune::TextEdit::new("$");
-        s.apply_currency_symbol();
-    });
-    assert_eq!((rt.state.data.settings.currency_code.as_str(), rt.state.data.currency_code().as_str()), ("", "USD"));
+    // Meanwhile the book's currency is changed to US dollars in Settings.
+    rt.update(|s, _| s.set_currency("USD"));
+    assert_eq!(rt.state.data.currency_code(), "USD");
     let before = rt.state.data.clone();
     go.store(true, Ordering::Relaxed);
     finish(&mut rt);

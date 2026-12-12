@@ -1,7 +1,7 @@
 //! Books: completely separate sets of finances ("Home", "Nora", "Theo"), one file each.
 //!
 //! - `<data folder>/Books/<Name>.json` is a book; the folder is the list (no index file). The
-//!   book's name is its file's name; its colour and currency symbol are inside it.
+//!   book's name is its file's name; its colour and currency (code and symbol) are inside it.
 //! - Which book was open last is a view choice (`view_prefs`), not data.
 //! - Every file operation runs on the store's thread (`crate::store`): the UI sends a [`Job`]
 //!   and handles the [`Reply`] in `poll` ([`App::handle_reply`]). While one is under way

@@ -172,6 +172,9 @@ pub fn suggest_name(file_stem: &str) -> String {
 pub struct BookSummary {
     pub color: BookColor,
     pub symbol: String,
+    /// The book's currency code (`USD`); empty when its file doesn't say. Books are only
+    /// added up when this is the same: `$` alone is eight currencies.
+    pub code: String,
     pub accounts: usize,
     pub snapshots: usize,
     pub bills: usize,
@@ -187,6 +190,7 @@ impl BookSummary {
         BookSummary {
             color: d.settings.color,
             symbol: d.symbol().to_owned(),
+            code: d.currency_code(),
             accounts: d.accounts.len(),
             snapshots: d.snapshots.len(),
             bills: d.bills.len(),

@@ -112,7 +112,7 @@ impl App {
         self.expenses = Default::default();
         self.projections = Default::default();
         self.set_projection_horizon(horizon);
-        self.settings = crate::settings::Ui::new(&self.data);
+        self.settings = Default::default();
         self.books.switcher_open = false;
         self.books.created = None;
         self.books.exported = None;

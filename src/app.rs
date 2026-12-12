@@ -91,7 +91,6 @@ impl App {
     /// The app over the book [`SCENE_BOOK`] holding `data`, saving through `store` (none:
     /// never saves; with one, to `<store root>/Books/Home.json`).
     pub fn new(data: Data, store: Option<Store>, today: Date) -> App {
-        let settings = crate::settings::Ui::new(&data);
         let books = crate::books::Ui { root: store.as_ref().map(|s| s.root().to_path_buf()), ..Default::default() };
         App {
             data,
@@ -109,7 +108,7 @@ impl App {
             projections: Default::default(),
             pay: Default::default(),
             retirement: Default::default(),
-            settings,
+            settings: Default::default(),
             gallery: Default::default(),
             prices: Default::default(),
             price_source: None,
