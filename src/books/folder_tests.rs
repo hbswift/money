@@ -155,3 +155,22 @@ fn a_write_that_fails_leaves_no_temp_file_behind() {
     let left: Vec<String> = std::fs::read_dir(books_dir(&dir.0)).map(|rd| rd.filter_map(Result::ok).map(|e| e.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default();
     assert_eq!(left, ["Home.json"], "only the folder that was in the way");
 }
+
+#[test]
+fn an_imported_book_doesnt_carry_the_sources_price_consent() {
+    // The file may be someone else's export: what they agreed to send isn't agreed to here.
+    let dir = TempDir::new("import-consent");
+    let source = dir.0.join("Theirs.json");
+    let mut theirs = demo::data();
+    theirs.allow_prices_in("CAD");
+    write(&source, &theirs).unwrap_or_else(|e| panic!("{e}"));
+    let before = std::fs::read(&source).unwrap_or_default();
+    let (_, imported) = import(&dir.0, "Theirs", BookColor::Teal, &source).unwrap_or_else(|e| panic!("{e}"));
+    let book = read(&book_path(&dir.0, "Theirs")).unwrap_or_else(|e| panic!("{e:?}"));
+    for d in [&imported, &book] {
+        assert!(!d.settings.price_consent && d.settings.price_services.is_empty());
+        assert_eq!(d.services_to_ask(), d.price_services(), "every service is asked about first");
+        assert_eq!(d.settings.currency_code, "CAD", "its currency is still its currency");
+    }
+    assert_eq!(std::fs::read(&source).unwrap_or_default(), before, "the source keeps what it said");
+}

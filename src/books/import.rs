@@ -60,6 +60,9 @@ pub fn import_with(root: &Path, name: &str, color: BookColor, source: &Path, pas
         (lock, _) => lock,
     };
     data.settings.color = color;
+    // A new book in this app (the file may be someone else's export): what its owner agreed
+    // to send to price services isn't agreed to here. Its first refresh asks.
+    data.withdraw_price_consent();
     let path = create_with(root, name, &data, lock.as_ref()).map_err(|e| e.to_string())?;
     Ok((path, data, lock))
 }
