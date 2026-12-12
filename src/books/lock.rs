@@ -156,6 +156,7 @@ impl App {
     /// "Lock now": saves, forgets the key on this Mac (the window and Touch ID), and shows the
     /// lock screen. Only the password opens it afterwards.
     pub fn lock_now(&mut self) {
+        self.books.switcher_open = false;
         if self.lock_book(false) {
             // Once it is locked the offer of Touch ID is owed again for this Mac.
             self.books.locking_now = self.books.security.as_ref().map(|s| s.id.clone());
@@ -164,7 +165,6 @@ impl App {
 
     /// Asks the store to lock the open book; whether it was asked.
     fn lock_book(&mut self, keep_touch_id: bool) -> bool {
-        self.books.switcher_open = false;
         if self.books.security.is_none() || self.is_locked() || self.books_busy() {
             return false;
         }

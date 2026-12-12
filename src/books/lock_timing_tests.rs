@@ -124,3 +124,30 @@ fn a_refused_lock_is_asked_for_again_a_minute_on_and_forgotten_with_a_new_window
     settle(&mut rt);
     assert!(rt.state.is_locked(), "it locks when its time is up");
 }
+
+// ---- S5 ----
+
+#[test]
+fn a_timed_lock_that_is_refused_again_doesnt_close_the_switcher() {
+    let vault = Vault::scripted(false);
+    let dir = with_private(&vault);
+    let outside = TempDir::new("lock-switcher");
+    let mut rt = launch(&dir, Some("Private"), &vault);
+    std::fs::rename(book_path(&dir.0, "Private"), outside.0.join("Private.json")).unwrap_or_else(|e| panic!("{e}"));
+    let at = rt.state.security().and_then(|s| s.locks_at(LockAfter::Hours12)).unwrap_or_else(|| panic!("on a timer"));
+    vault.set_now(at);
+    settle(&mut rt);
+    assert!(!rt.state.is_locked() && rt.state.books.lock_refused.is_some());
+    // The switcher is opened; a minute on the timer asks again (and is refused again).
+    rt.update(|s, _| s.toggle_switcher());
+    settle(&mut rt);
+    assert!(rt.state.books.switcher_open);
+    let first = rt.state.books.lock_refused;
+    vault.set_now(at + LOCK_RETRY);
+    settle(&mut rt);
+    assert_ne!(rt.state.books.lock_refused, first, "it was asked again");
+    assert!(rt.state.books.switcher_open, "and the menu wasn't closed under the pointer");
+    // "Lock now" from the menu does close it.
+    rt.update(|s, _| s.lock_now());
+    assert!(!rt.state.books.switcher_open);
+}
