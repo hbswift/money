@@ -236,7 +236,7 @@ fn a_book_without_tickers_has_no_button_and_stopping_asks_for_no_more() {
     assert!(answers.iter().all(|(_, r)| *r == Err(QuoteError::Stopped)));
     let mut d = demo_more::held();
     let before = d.clone();
-    let (report, _) = d.apply_prices(demo::today(), &answers);
+    let (report, _) = d.apply_prices(demo::today(), &answers, "USD");
     assert!(!report.snapshot && d == before);
     assert_eq!(report.sole_failure(), Some(&QuoteError::Stopped));
 }

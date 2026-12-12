@@ -47,8 +47,10 @@ pub struct App {
     pub data: Data,
     /// The open book's name; `None` when there is no book (the first-launch screen).
     pub book: Option<String>,
-    /// Today's date, fixed when the app starts (the demo's date in scenes). Use this, never
-    /// `Date::today()`, so scenes and tests are deterministic.
+    /// Today's date: use this, never `Date::today()`, so scenes and tests are deterministic.
+    /// The real app keeps it up with the calendar ([`App::roll_date`], from `poll`), so
+    /// something recorded after midnight goes under the new day; in scenes and tests it stays
+    /// the date they were given (the demo's).
     pub today: Date,
     pub route: Route,
     /// A problem the user must see (a book couldn't be read, a save failed). The shell shows it
@@ -255,6 +257,10 @@ impl App {
     pub fn poll(&mut self) -> bool {
         self.send_save();
         let mut changed = crate::books::chooser::poll(self);
+        // Only the real app follows the clock: scenes and tests keep the date they were given.
+        if self.remember_view {
+            changed |= self.roll_date(Date::today());
+        }
         // The set time is up: the open book asks for its password (or a fingerprint) again.
         changed |= self.lock_if_time_is_up();
         changed |= self.poll_prices();
@@ -315,6 +321,15 @@ impl App {
         if self.remember_view {
             crate::view_prefs::ViewPrefs::capture(self).save();
         }
+    }
+
+    /// The calendar date is now `now`: `today` follows it, so what is recorded from here on
+    /// (a price refresh's snapshot, a new balance, a bill's default date) goes under the day
+    /// it happens on, not the day the app was opened. Returns whether the date changed.
+    pub fn roll_date(&mut self, now: Date) -> bool {
+        let moved = now != self.today;
+        self.today = now;
+        moved
     }
 
     /// Hides the notice banner.

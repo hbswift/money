@@ -43,8 +43,9 @@ pub enum State {
     /// the ones not agreed to yet), and the book's currency. With no service to agree to,
     /// only the currency is asked for (it isn't known).
     Consent { code: Box<TextDraft>, services: Vec<Service> },
-    /// Asking the service; `stop` ends it after the request under way.
-    Running { stop: Arc<AtomicBool>, asked: usize },
+    /// Asking the service; `stop` ends it after the request under way. `currency`: the
+    /// book's currency code it was started with, which the answers are applied in.
+    Running { stop: Arc<AtomicBool>, asked: usize, currency: String },
     /// What happened, until dismissed or the next refresh.
     Done(Box<Report>),
 }
@@ -117,17 +118,19 @@ impl App {
         };
         let stop = Arc::new(AtomicBool::new(false));
         let (inbox, flag, waker) = (self.prices.inbox.clone(), stop.clone(), self.waker());
-        let currency = self.data.currency_code();
+        // The stored code (the guard above saw to it that there is one), not a guess.
+        let currency = self.data.settings.currency_code.trim().to_uppercase();
+        let sent = currency.clone();
         let n = asks.len();
         let spawned = std::thread::Builder::new().name("money-prices".into()).spawn(move || {
-            let answers = source.fetch(&asks, &currency, &flag);
+            let answers = source.fetch(&asks, &sent, &flag);
             *inbox.lock().unwrap_or_else(PoisonError::into_inner) = Some(answers);
             if let Some(w) = waker {
                 w();
             }
         });
         if spawned.is_ok() {
-            self.prices.state = State::Running { stop, asked: n };
+            self.prices.state = State::Running { stop, asked: n, currency };
         }
     }
 
@@ -151,15 +154,21 @@ impl App {
         // While Update balances is open the answers wait: its lines were filled in before
         // them, and saving it would record those amounts over the refreshed ones as typed.
         // They are applied when the form closes (what it typed stands, the rest is repriced).
-        if self.networth.update.is_some() {
+        // The same for a holding being added or edited: saving its form would write the value
+        // it was opened with back over the repriced one.
+        if self.networth.update.is_some() || self.networth.holding.is_some() {
             return false;
         }
         let Some(answers) = self.prices.inbox.lock().unwrap_or_else(PoisonError::into_inner).take() else { return false };
-        if !self.prices.running() || self.is_locked() {
+        // In the currency the refresh was started with (what the service was asked for),
+        // whatever has happened to the book's symbol or code since.
+        let State::Running { currency, .. } = &self.prices.state else { return false };
+        let currency = currency.clone();
+        if self.is_locked() {
             return false;
         }
         let today = self.today;
-        let (report, undo) = self.edit(|d| d.apply_prices(today, &answers));
+        let (report, undo) = self.edit(|d| d.apply_prices(today, &answers, &currency));
         // Whatever was repriced can be put back, snapshot or no snapshot.
         self.prices.undo = (!report.priced.is_empty()).then_some(undo);
         self.prices.rest_until = self.vault_now() + REST;
@@ -256,7 +265,7 @@ pub fn summary(s: &App, r: &Report) -> (String, Vec<String>, bool) {
     }
     if !r.other_currency.is_empty() {
         let each: Vec<String> = r.other_currency.iter().map(|(id, cur)| format!("{} (priced in {cur})", name(*id))).collect();
-        notes.push(format!("Left as typed, not converted to {}: {}.", d.currency_code(), listed(&each)));
+        notes.push(format!("Left as typed, not converted to {}: {}.", r.currency, listed(&each)));
     }
     if !r.stood.is_empty() {
         let each: Vec<String> = r.stood.iter().filter_map(|id| d.account(*id).map(|a| a.name.clone())).collect();

@@ -52,7 +52,7 @@ fn a_refresh_reprices_holdings_and_is_the_days_snapshot() {
     let mut b = book();
     let today = demo::today();
     let answers = vec![(ticker("VTI"), quote(300.0, "USD")), (ticker("BND"), quote(72.5, "USD")), (ticker("VOD.L"), quote(72.1, "GBp"))];
-    let (report, _) = b.d.apply_prices(today, &answers);
+    let (report, _) = b.d.apply_prices(today, &answers, "USD");
     // VTI 10 × 300 = 3,000 (+100); BND 20 × 72.50 = 1,450 (−10): the account moves by +90,
     // and the unallocated 5,640 is left alone.
     assert_eq!((report.asked, report.answered, report.priced.len()), (3, 3, 2));
@@ -72,7 +72,7 @@ fn a_refresh_reprices_holdings_and_is_the_days_snapshot() {
     assert_eq!(b.d.snapshots.len(), 2);
     assert_eq!(b.d.prices_as_of(b.brokerage), Some(1_797_000_000));
     // A later refresh the same day replaces it (one snapshot per date).
-    let (again, _) = b.d.apply_prices(today, &[(ticker("VTI"), quote(310.0, "USD")), (ticker("BND"), quote(72.5, "USD"))]);
+    let (again, _) = b.d.apply_prices(today, &[(ticker("VTI"), quote(310.0, "USD")), (ticker("BND"), quote(72.5, "USD"))], "USD");
     assert_eq!(b.d.snapshots.len(), 2);
     assert_eq!(again.moved, [(b.brokerage, usd(1_019_000), usd(1_009_000))]);
     assert_eq!(b.d.snapshot_on(today).map(|s| s.recorded_by()), Some(RecordedBy::Refresh));
@@ -91,7 +91,7 @@ fn a_balance_typed_that_day_stands() {
     let ira_hold = HoldingInput { name: String::new(), ticker: "VXUS".into(), quantity: Quantity::parse("10").unwrap_or_default(), value: usd(68_000), ..Default::default() };
     b.d.add_holding(b.ira, ira_hold);
     let answers = vec![(ticker("VTI"), quote(300.0, "USD")), (ticker("BND"), quote(72.5, "USD")), (ticker("VXUS"), quote(70.0, "USD"))];
-    let (report, _) = b.d.apply_prices(today, &answers);
+    let (report, _) = b.d.apply_prices(today, &answers, "USD");
     let snap = b.d.snapshot_on(today).cloned().unwrap_or_else(|| panic!("today"));
     // The typed balance stands (its holdings are repriced; Unallocated absorbs the difference).
     assert_eq!((snap.balance(b.brokerage), snap.by(b.brokerage)), (Some(usd(1_050_000)), Some(By::Typed)));
@@ -108,12 +108,12 @@ fn nothing_priced_makes_no_snapshot_and_failures_are_named() {
     let mut b = book();
     let before = b.d.clone();
     let offline = vec![(ticker("VTI"), Err(QuoteError::Offline)), (ticker("BND"), Err(QuoteError::Offline)), (ticker("VOD.L"), Err(QuoteError::Offline))];
-    let (report, _) = b.d.apply_prices(demo::today(), &offline);
+    let (report, _) = b.d.apply_prices(demo::today(), &offline, "USD");
     assert!(!report.snapshot && b.d == before, "nothing changed");
     assert_eq!(report.sole_failure(), Some(&QuoteError::Offline));
     // Some priced, one unknown, one refused: the priced ones are saved and the rest named.
     let partial = vec![(ticker("VTI"), quote(300.0, "USD")), (ticker("BND"), Err(QuoteError::Unknown)), (ticker("VOD.L"), Err(QuoteError::RateLimited))];
-    let (report, _) = b.d.apply_prices(demo::today(), &partial);
+    let (report, _) = b.d.apply_prices(demo::today(), &partial, "USD");
     assert!(report.snapshot);
     assert_eq!((report.asked, report.answered), (3, 1));
     assert_eq!(report.failed, [("BND".to_owned(), QuoteError::Unknown), ("VOD.L".to_owned(), QuoteError::RateLimited)]);
@@ -126,7 +126,7 @@ fn a_refresh_can_be_undone() {
     let mut b = book();
     let before = b.d.clone();
     let today = demo::today();
-    let (_, undo) = b.d.apply_prices(today, &[(ticker("VTI"), quote(300.0, "USD"))]);
+    let (_, undo) = b.d.apply_prices(today, &[(ticker("VTI"), quote(300.0, "USD"))], "USD");
     assert!(b.d != before);
     b.d.undo_prices(undo);
     assert_eq!(b.d.snapshots, before.snapshots);
@@ -134,7 +134,7 @@ fn a_refresh_can_be_undone() {
     // With a snapshot already on the day: back to exactly that one.
     b.d.upsert_snapshot(today, "typed", vec![Balance { account: b.checking, amount: usd(260_000), by: By::Typed }]);
     let typed = b.d.snapshot_on(today).cloned();
-    let (_, undo) = b.d.apply_prices(today, &[(ticker("VTI"), quote(300.0, "USD"))]);
+    let (_, undo) = b.d.apply_prices(today, &[(ticker("VTI"), quote(300.0, "USD"))], "USD");
     assert_ne!(b.d.snapshot_on(today).cloned(), typed);
     b.d.undo_prices(undo);
     assert_eq!(b.d.snapshot_on(today).cloned(), typed);
@@ -158,7 +158,7 @@ fn undo_is_only_for_what_the_refresh_left() {
     let answers = [(ticker("VTI"), quote(300.0, "USD"))];
     // A holding added after the refresh: undoing would wipe it, so it isn't done.
     let mut b = book();
-    let (_, undo) = b.d.apply_prices(today, &answers);
+    let (_, undo) = b.d.apply_prices(today, &answers, "USD");
     assert!(b.d.can_undo_prices(&undo));
     let added = HoldingInput { name: String::new(), ticker: "AAPL".into(), quantity: Quantity::parse("3").unwrap_or_default(), value: usd(75_000), ..Default::default() };
     b.d.add_holding(b.brokerage, added);
@@ -169,7 +169,7 @@ fn undo_is_only_for_what_the_refresh_left() {
     assert_eq!(b.d.holdings.len(), 4);
     // Balances updated that day after the refresh: the same.
     let mut b = book();
-    let (_, undo) = b.d.apply_prices(today, &answers);
+    let (_, undo) = b.d.apply_prices(today, &answers, "USD");
     b.d.record_balance(today, b.checking, usd(123_400));
     assert!(!b.d.can_undo_prices(&undo));
     b.d.undo_prices(undo);
@@ -182,13 +182,13 @@ fn pence_are_never_read_as_pounds() {
     b.d.settings.currency_symbol = "£".into();
     assert_eq!(b.d.currency_code(), "GBP");
     // Yahoo quotes London shares in GBp (pence): 100 VOD.L at 72.1p is £72.10, not £7,210.
-    let (report, _) = b.d.apply_prices(demo::today(), &[(ticker("VOD.L"), quote(72.1, "GBp")), (ticker("VTI"), quote(300.0, "USD"))]);
+    let (report, _) = b.d.apply_prices(demo::today(), &[(ticker("VOD.L"), quote(72.1, "GBp")), (ticker("VTI"), quote(300.0, "USD"))], "GBP");
     let vod = b.d.holdings_of(b.ira).next().cloned().unwrap_or_else(|| panic!("the IRA's holding"));
     assert_eq!(vod.value, usd(80_000), "left as typed");
     assert_eq!(report.other_currency.iter().map(|(_, c)| c.as_str()).collect::<Vec<_>>(), ["USD", "GBp"]);
     assert!(report.priced.is_empty() && !report.snapshot);
     // A price that really is in pounds is used.
-    let (report, _) = b.d.apply_prices(demo::today(), &[(ticker("VOD.L"), quote(0.75, "GBP"))]);
+    let (report, _) = b.d.apply_prices(demo::today(), &[(ticker("VOD.L"), quote(0.75, "GBP"))], "GBP");
     assert_eq!(report.priced, [(vod.id, usd(7_500), usd(80_000))]);
 }
 
@@ -227,13 +227,13 @@ fn consent_is_per_service() {
 fn a_balance_recorded_by_hand_over_a_priced_one_stands() {
     let mut b = book();
     let today = demo::today();
-    b.d.apply_prices(today, &[(ticker("VTI"), quote(300.0, "USD"))]);
+    b.d.apply_prices(today, &[(ticker("VTI"), quote(300.0, "USD"))], "USD");
     assert_eq!(b.d.snapshot_on(today).and_then(|s| s.by(b.brokerage)), Some(By::Priced));
     // The owner records the account's balance by hand that day (its page's one-button fix,
     // "record this balance"): typed now, whatever it was before.
     b.d.record_balance(today, b.brokerage, usd(1_234_500));
     assert_eq!(b.d.snapshot_on(today).and_then(|s| s.by(b.brokerage)), Some(By::Typed));
-    let (report, _) = b.d.apply_prices(today, &[(ticker("VTI"), quote(310.0, "USD"))]);
+    let (report, _) = b.d.apply_prices(today, &[(ticker("VTI"), quote(310.0, "USD"))], "USD");
     assert_eq!(b.d.snapshot_on(today).and_then(|s| s.balance(b.brokerage)), Some(usd(1_234_500)), "a later refresh leaves it");
     assert_eq!(report.stood, [b.brokerage]);
 }
@@ -246,7 +246,7 @@ fn archived_accounts_arent_repriced_and_no_empty_snapshot_is_made() {
     let old = b.d.add_account("Old brokerage", C::Investment);
     let h = b.d.add_holding(old, HoldingInput { name: String::new(), ticker: "VTI".into(), quantity: Quantity::parse("4").unwrap_or_default(), value: usd(100_000), ..Default::default() });
     b.d.set_archived(old, true);
-    let (report, _) = b.d.apply_prices(demo::today(), &[(ticker("VTI"), quote(300.0, "USD"))]);
+    let (report, _) = b.d.apply_prices(demo::today(), &[(ticker("VTI"), quote(300.0, "USD"))], "USD");
     let held = b.d.holdings.iter().find(|x| x.id == h).cloned().unwrap_or_else(|| panic!("the archived account's holding"));
     assert_eq!((held.value, held.quote), (usd(100_000), None));
     assert_eq!(report.priced.len(), 1);
@@ -255,7 +255,7 @@ fn archived_accounts_arent_repriced_and_no_empty_snapshot_is_made() {
     let mut d = Data::new_file();
     let a = d.add_account("New brokerage", C::Investment);
     d.add_holding(a, HoldingInput { name: String::new(), ticker: "VTI".into(), quantity: Quantity::parse("10").unwrap_or_default(), value: usd(290_000), ..Default::default() });
-    let (report, undo) = d.apply_prices(demo::today(), &[(ticker("VTI"), quote(300.0, "USD"))]);
+    let (report, undo) = d.apply_prices(demo::today(), &[(ticker("VTI"), quote(300.0, "USD"))], "USD");
     assert!(d.snapshots.is_empty() && !report.snapshot);
     assert_eq!(d.holdings_of(a).map(|h| h.value).collect::<Vec<_>>(), [usd(300_000)]);
     assert_eq!(d.latest_balance(a), None, "it stays without a balance");
@@ -272,7 +272,7 @@ fn a_refresh_that_moves_no_recorded_balance_makes_no_snapshot_but_can_be_undone(
     let new = b.d.add_account("New brokerage", C::Investment);
     let h = b.d.add_holding(new, HoldingInput { name: String::new(), ticker: "MSFT".into(), quantity: Quantity::parse("2").unwrap_or_default(), value: usd(80_000), ..Default::default() });
     let before = b.d.clone();
-    let (report, undo) = b.d.apply_prices(today, &[(ticker("MSFT"), quote(450.0, "USD"))]);
+    let (report, undo) = b.d.apply_prices(today, &[(ticker("MSFT"), quote(450.0, "USD"))], "USD");
     assert_eq!(report.priced, [(h, usd(90_000), usd(80_000))]);
     assert!(!report.snapshot && report.moved.is_empty());
     assert_eq!(b.d.snapshot_on(today), None, "no snapshot of carried-forward balances");
@@ -284,7 +284,7 @@ fn a_refresh_that_moves_no_recorded_balance_makes_no_snapshot_but_can_be_undone(
     assert!(b.d == before);
     // With a snapshot already on the day it is kept up, as before.
     b.d.record_balance(today, b.checking, usd(260_000));
-    let (report, _) = b.d.apply_prices(today, &[(ticker("MSFT"), quote(450.0, "USD"))]);
+    let (report, _) = b.d.apply_prices(today, &[(ticker("MSFT"), quote(450.0, "USD"))], "USD");
     assert!(report.snapshot);
 }
 
@@ -296,7 +296,23 @@ fn holdings_of_a_debt_arent_asked_for_or_repriced() {
     b.d.update_account(b.brokerage, "Margin loan", C::Loan);
     assert_eq!(b.d.price_asks(), [ticker("VOD.L")], "only the IRA's");
     let before = b.d.clone();
-    let (report, _) = b.d.apply_prices(demo::today(), &[(ticker("VTI"), quote(300.0, "USD")), (ticker("BND"), quote(72.5, "USD"))]);
+    let (report, _) = b.d.apply_prices(demo::today(), &[(ticker("VTI"), quote(300.0, "USD")), (ticker("BND"), quote(72.5, "USD"))], "USD");
     assert!(report.priced.is_empty() && !report.snapshot);
     assert!(b.d == before, "what is owed doesn't move with a share price");
+}
+
+#[test]
+fn prices_are_applied_in_the_currency_given_and_never_without_one() {
+    // The book's symbol is "$" (a guess would say USD), but the refresh was started for CAD.
+    let mut b = book();
+    let before = b.d.clone();
+    let (report, _) = b.d.apply_prices(demo::today(), &[(ticker("VTI"), quote(300.0, "USD"))], "CAD");
+    assert!(report.priced.is_empty() && !report.snapshot);
+    assert_eq!(report.other_currency.iter().map(|(_, c)| c.as_str()).collect::<Vec<_>>(), ["USD"]);
+    assert_eq!((b.d.snapshots.clone(), b.d.holdings.iter().map(|h| h.value).collect::<Vec<_>>()), (before.snapshots.clone(), before.holdings.iter().map(|h| h.value).collect::<Vec<_>>()));
+    // With no currency at all nothing is applied, guessable symbol or not.
+    let mut b = book();
+    let (report, _) = b.d.apply_prices(demo::today(), &[(ticker("VTI"), quote(300.0, "USD"))], " ");
+    assert!(report.priced.is_empty() && report.other_currency.is_empty() && !report.snapshot);
+    assert!(b.d == before);
 }

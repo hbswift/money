@@ -168,6 +168,8 @@ pub struct Report {
     pub snapshot: bool,
     /// The newest quote time among what was priced.
     pub as_of: Option<i64>,
+    /// The book's currency code the prices were applied in.
+    pub currency: String,
 }
 
 impl Report {
@@ -324,23 +326,29 @@ impl Data {
         self.holdings == undo.after.0 && self.snapshot_on(undo.date) == undo.after.1.as_ref()
     }
 
-    /// Applies fetched prices on `today` (see the module docs). Returns what happened and how
-    /// to undo it.
-    pub fn apply_prices(&mut self, today: Date, answers: &[Answer]) -> (Report, Undo) {
-        let (report, mut undo) = self.reprice(today, answers);
+    /// Applies fetched prices on `today` (see the module docs). `currency`: the book's
+    /// currency code the refresh was started with (what was sent to the service): never a
+    /// guess made now, and with none nothing is applied. Returns what happened and how to
+    /// undo it.
+    pub fn apply_prices(&mut self, today: Date, answers: &[Answer], currency: &str) -> (Report, Undo) {
+        let (report, mut undo) = self.reprice(today, answers, &currency.trim().to_uppercase());
         undo.after = (self.holdings.clone(), self.snapshot_on(today).cloned());
         (report, undo)
     }
 
-    fn reprice(&mut self, today: Date, answers: &[Answer]) -> (Report, Undo) {
+    fn reprice(&mut self, today: Date, answers: &[Answer], currency: &str) -> (Report, Undo) {
         let undo = Undo { date: today, snapshot: self.snapshot_on(today).cloned(), holdings: self.holdings.clone(), after: (Vec::new(), None) };
-        let currency = self.currency_code();
         // Holdings of archived accounts and of debts (an account changed into a loan keeps
         // them, hidden) aren't asked for, and aren't repriced by an answer that came for
         // another account's holding of the same thing.
         let skipped: Vec<AccountId> = self.accounts.iter().filter(|a| !a.holds_priced()).map(|a| a.id).collect();
-        let mut report = Report { asked: answers.len(), answered: answers.iter().filter(|(_, r)| r.is_ok()).count(), ..Report::default() };
+        let mut report = Report { asked: answers.len(), answered: answers.iter().filter(|(_, r)| r.is_ok()).count(), currency: currency.to_owned(), ..Report::default() };
         report.failed = answers.iter().filter_map(|(a, r)| r.as_ref().err().map(|e| (a.symbol().to_owned(), e.clone()))).collect();
+        // Without the currency the prices were asked in there is nothing to compare them
+        // with: nothing is touched.
+        if currency.is_empty() {
+            return (report, undo);
+        }
         // Reprice the holdings; what each account's holdings moved by.
         let mut deltas: Vec<(AccountId, Money)> = Vec::new();
         for h in &mut self.holdings {
@@ -351,7 +359,7 @@ impl Data {
             h.quote = Some(quote.clone());
             // Exactly the book's code: Yahoo quotes London shares in `GBp` (pence), which is
             // not `GBP`, and a price in pence must never be read as pounds.
-            if currency.is_empty() || quote.currency != currency {
+            if quote.currency != currency {
                 report.other_currency.push((h.id, quote.currency.clone()));
                 continue;
             }

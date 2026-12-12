@@ -83,7 +83,7 @@ pub const SCENES: &[Scene] = &[
     }),
     ("networth-refreshing", |s| {
         *s = App::scene(crate::model::demo_more::held(), Route::NetWorth);
-        s.prices.state = crate::prices::State::Running { stop: Default::default(), asked: 4 };
+        s.prices.state = crate::prices::State::Running { stop: Default::default(), asked: 4, currency: "USD".into() };
     }),
     ("networth-refreshed", |s| refreshed_scene(s, &[("VTI", Ok(296.1)), ("VXUS", Ok(69.4)), ("AAPL", Ok(248.3)), ("BND", Ok(72.8))])),
     ("networth-refresh-partial", |s| {
@@ -135,7 +135,7 @@ pub const SCENES: &[Scene] = &[
         s.networth.account = None;
         s.data.allow_prices_in("USD");
         let answers = [(crate::model::prices::Ask::Ticker("VTI".into()), Ok(crate::model::prices::Quote { price: 296.1, currency: "USD".into(), at: 1_795_190_400 }))];
-        let (report, undo) = s.data.apply_prices(s.today, &answers);
+        let (report, undo) = s.data.apply_prices(s.today, &answers, "USD");
         s.prices.undo = (!report.priced.is_empty()).then_some(undo);
         s.prices.state = crate::prices::State::Done(Box::new(report));
     }),
@@ -164,7 +164,7 @@ pub const SCENES: &[Scene] = &[
             .map(|(t, p)| (Ask::Ticker((*t).into()), Ok(Quote { price: *p, currency: "USD".into(), at })))
             .collect();
         answers.extend(["bitcoin", "ethereum"].iter().map(|id| (Ask::Coin((*id).into()), Err(QuoteError::RateLimited))));
-        let (report, undo) = s.data.apply_prices(s.today, &answers);
+        let (report, undo) = s.data.apply_prices(s.today, &answers, "USD");
         s.prices.undo = report.snapshot.then_some(undo);
         s.prices.state = crate::prices::State::Done(Box::new(report));
     }),
@@ -293,7 +293,7 @@ fn refreshed_scene(s: &mut App, answers: &[(&str, Result<f64, crate::model::pric
     s.data.allow_prices_in("USD");
     let answers: Vec<_> =
         answers.iter().map(|(t, r)| (Ask::Ticker((*t).into()), r.clone().map(|price| Quote { price, currency: "USD".into(), at: 1_795_190_400 }))).collect();
-    let (report, undo) = s.data.apply_prices(s.today, &answers);
+    let (report, undo) = s.data.apply_prices(s.today, &answers, "USD");
     s.prices.undo = report.snapshot.then_some(undo);
     s.prices.rest_until = s.vault_now() + crate::prices::REST;
     s.prices.state = crate::prices::State::Done(Box::new(report));

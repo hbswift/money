@@ -194,3 +194,111 @@ fn prices_that_land_while_update_balances_is_open_wait_for_it_to_close() {
     assert_eq!(today.by(checking), Some(By::Kept));
     assert!(matches!(rt.state.prices.state, State::Done(_)));
 }
+
+// ---- S1 ----
+
+#[test]
+fn a_refresh_after_midnight_is_the_new_days_snapshot() {
+    let mut rt = start(all_good());
+    rt.update(|s, _| s.data.allow_prices_in("USD"));
+    let friday = demo::today();
+    rt.click("prices/refresh");
+    finish(&mut rt);
+    let fridays = rt.state.data.snapshot_on(friday).cloned().unwrap_or_else(|| panic!("Friday's snapshot"));
+    // Money is left open overnight. The calendar moves on, and `today` with it.
+    let saturday = friday.add_days(1);
+    let mut moved = (false, true);
+    rt.update(|s, _| {
+        moved = (s.roll_date(saturday), s.roll_date(saturday));
+        s.dismiss_prices();
+        s.prices.rest_until = 0;
+    });
+    assert_eq!(moved, (true, false), "it says when the date changed, once");
+    assert_eq!(rt.state.today, saturday);
+    rt.click("prices/refresh");
+    finish(&mut rt);
+    // One snapshot per day: Saturday's refresh is Saturday's, and Friday's is as it was.
+    assert_eq!(rt.state.data.snapshot_on(friday), Some(&fridays));
+    assert!(rt.state.data.snapshot_on(saturday).is_some(), "recorded under the day it happened on");
+}
+
+// ---- S2 ----
+
+#[test]
+fn prices_that_land_while_a_holding_is_being_edited_wait_for_it() {
+    let mut rt = start(all_good());
+    rt.update(|s, _| s.data.allow_prices_in("USD"));
+    let brokerage = id(&rt, "Brokerage");
+    let vti = rt.state.data.holdings_of(brokerage).find(|h| h.ticker == "VTI").cloned().unwrap_or_else(|| panic!("VTI"));
+    let was = rt.state.data.latest_balance(brokerage).unwrap_or_default();
+    // The refresh starts, and the holding's form is opened before its answers are applied.
+    rt.update(|s, tx| {
+        s.refresh_prices();
+        s.open_edit_holding(vti.id, tx);
+    });
+    let before = rt.state.data.clone();
+    for _ in 0..40 {
+        rt.frame(crate::testutil::DT);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert!(rt.state.prices.running() && rt.state.data == before, "the answers wait for the form");
+    // Only its name is changed, and it is saved: with the value the form was opened with.
+    let mut saved = None;
+    rt.update(|s, _| {
+        if let Some(f) = &mut s.networth.holding {
+            f.name.edit = rune::TextEdit::new("Total market");
+        }
+        saved = s.submit_holding();
+    });
+    assert!(saved.is_some() && rt.state.networth.holding.is_none());
+    finish(&mut rt);
+    // Then the prices: the holding is worth its shares at the new price, counted once.
+    let now = rt.state.data.holding(vti.id).cloned().unwrap_or_else(|| panic!("still there"));
+    let priced = Money::from_units_f64(vti.quantity.to_f64() * 300.0);
+    assert_eq!((now.name.as_str(), now.value), ("Total market", priced));
+    let after = rt.state.data.latest_balance(brokerage).unwrap_or_default();
+    assert_ne!(after, was);
+    // A second refresh at the same prices moves nothing: the gain isn't counted again.
+    rt.update(|s, _| {
+        s.dismiss_prices();
+        s.prices.rest_until = 0;
+        s.refresh_prices();
+    });
+    finish(&mut rt);
+    assert_eq!(rt.state.data.latest_balance(brokerage), Some(after));
+}
+
+// ---- S3 ----
+
+#[test]
+fn answers_are_applied_in_the_currency_the_refresh_was_started_with() {
+    // A Canadian book; the refresh asks in CAD and its first request is out.
+    let (requests, go) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicBool::new(false)));
+    let mut data = crate::model::demo_more::held();
+    data.settings.currency_symbol = "C$".into();
+    data.allow_prices_in("CAD");
+    let mut app = App::scene(data, Route::NetWorth);
+    app.price_source = Some(Arc::new(Gated { requests: requests.clone(), go: go.clone() }));
+    let mut rt = runtime(app);
+    rt.frame(0.0);
+    rt.update(|s, _| s.refresh_prices());
+    while requests.load(Ordering::Relaxed) == 0 {
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    // Meanwhile the symbol is changed to a plain $ in Settings: the stored code goes, and
+    // the guess from "$" would be USD.
+    rt.update(|s, _| {
+        s.settings.symbol.edit = rune::TextEdit::new("$");
+        s.apply_currency_symbol();
+    });
+    assert_eq!((rt.state.data.settings.currency_code.as_str(), rt.state.data.currency_code().as_str()), ("", "USD"));
+    let before = rt.state.data.clone();
+    go.store(true, Ordering::Relaxed);
+    finish(&mut rt);
+    // The answers are in US dollars; the refresh was for a CAD book. Nothing becomes a balance.
+    assert_eq!(rt.state.data.snapshot_on(demo::today()), None);
+    assert_eq!(rt.state.data.snapshots, before.snapshots);
+    let values = |d: &Data| d.holdings.iter().map(|h| h.value).collect::<Vec<_>>();
+    assert_eq!(values(&rt.state.data), values(&before));
+    assert!(shows_text(&rt.accessibility_json(), "not converted to CAD"));
+}
