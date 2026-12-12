@@ -103,6 +103,11 @@ impl Keys {
         self.state().open = path.map(Path::to_path_buf);
     }
 
+    /// Whether another book than the one at `path` is known to be on screen.
+    pub fn is_elsewhere(&self, path: &Path) -> bool {
+        self.state().open.as_deref().is_some_and(|open| open != path)
+    }
+
     /// Drops the keys whose time is up at `now` under `policy`: those books ask again, and
     /// are listed as locked. Never the key of the book on screen: the app locks that one
     /// itself (after saving it), so a save for it always finds its key.

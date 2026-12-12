@@ -402,7 +402,14 @@ impl Worker {
                 }
                 Err(e) => {
                     let why = format!("Couldn't save to {}: {e}", target.display());
-                    self.unsaved = Some((target, why.clone()));
+                    // Recorded only for the book on screen. A late save for a book the app
+                    // has already left (an edit made while a switch was under way) is
+                    // reported, but the app holds nothing more of that book to save, so it
+                    // must not hold the app out of the one it is in now (a locked book on
+                    // screen sends no save that could clear the record).
+                    if !self.keys.is_elsewhere(&target) {
+                        self.unsaved = Some((target, why.clone()));
+                    }
                     Err(why)
                 }
             },

@@ -156,6 +156,25 @@ fn a_save_that_arrives_after_the_lock_is_refused_but_doesnt_hold_the_book_shut()
 }
 
 #[test]
+fn a_late_save_that_fails_for_a_book_left_behind_doesnt_hold_a_locked_book_shut() {
+    let vault = Vault::scripted(false);
+    let dir = with_private(&vault);
+    let store = Store::with_vault(dir.0.clone(), trash_of(&dir.0), vault.clone());
+    assert!(matches!(ask(&store, Job::Open { name: "Private".into() }).first(), Some(Reply::Opened { result: Ok(_), .. })));
+    assert!(matches!(ask(&store, Job::Lock { name: "Private".into(), keep_touch_id: false }).first(), Some(Reply::Locked { .. })));
+    // Private's lock screen is up. A save for another book, left a moment ago, arrives now
+    // and can't be written (a folder is in the way of its file).
+    let home = book_path(&dir.0, "Elsewhere");
+    std::fs::create_dir_all(home.join("in the way")).unwrap_or_else(|e| panic!("{e}"));
+    store.save(home, Data::new_file());
+    assert!(store.flush(WAIT));
+    assert!(store.error().is_some_and(|e| e.contains("Couldn't save")), "it is reported: {:?}", store.error());
+    // The right password still opens the book on screen.
+    let replies = ask(&store, Job::Unlock { name: "Private".into(), password: super::crypt::Secret::new("hunter2") });
+    assert!(replies.iter().any(|r| matches!(r, Reply::Opened { name, result: Ok(_) } if name == "Private")), "{replies:?}");
+}
+
+#[test]
 fn the_store_never_drops_the_key_of_the_book_on_screen_but_does_one_left_behind() {
     let vault = Vault::scripted(false);
     let dir = with_private(&vault);
