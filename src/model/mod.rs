@@ -19,6 +19,7 @@ pub mod invest;
 mod money;
 pub mod overview;
 pub mod pay;
+pub mod pay_tax;
 pub mod places;
 pub mod prices;
 pub mod projection;

@@ -94,7 +94,7 @@ fn a_first_person_and_their_payslip_are_entered_by_keyboard_and_saved() {
         ]
     );
     // Taxable pay 104,000 − 2,210 = 101,790; taxes 24.7% of it, line by line.
-    let b = p.breakdown(usd(104_000));
+    let b = p.breakdown(usd(104_000), 2026);
     assert_eq!(b.taxable, usd(101_790));
     assert_eq!(b.take_home, usd(101_790) - Money::from_cents(1_425_060 + 458_055 + 631_098));
     assert_eq!(name_of(&rt, "pay/net"), format!("Take-home pay: {} a year", b.take_home.format("$")));
@@ -130,7 +130,7 @@ fn a_couples_page_has_a_household_total_and_a_switch() {
     frames(&mut rt, 2);
     let sam = shown(&rt.state).cloned().unwrap_or_else(|| panic!("sam"));
     assert_eq!(sam.name, "Sam");
-    let take_home = sam.breakdown(usd(68_400)).take_home;
+    let take_home = sam.breakdown(usd(68_400), 2026).take_home;
     assert_eq!(name_of(&rt, "pay/take-home"), format!("Take-home a year: {}", take_home.format("$")));
     assert_eq!(name_of(&rt, "pay/paycheck"), format!("Each payday: {}", sam.per_period(take_home).format("$")));
     assert!(shows_text(&rt.accessibility_json(), "paid monthly"));
@@ -144,7 +144,7 @@ fn what_if_runs_the_same_lines_over_another_salary() {
     frames(&mut rt, 1);
     type_text(&mut rt, "120,000");
     let alex = shown(&rt.state).cloned().unwrap_or_else(|| panic!("alex"));
-    let b = alex.breakdown(usd(120_000));
+    let b = alex.breakdown(usd(120_000), 2026);
     assert_eq!(b.after_tax, usd(520), "the fixed amounts stay");
     let more = b.take_home - Money::from_cents(7_004_367);
     assert_eq!(name_of(&rt, "pay/what-if-result"), format!("What if: take-home {} a year, {} more than now", b.take_home.format("$"), more.format_whole("$")));

@@ -2,8 +2,8 @@
 //! salaries with the date each took effect.
 //!
 //! Keys: `pay/bonuses` (rows `pay/bonus-{id}`, `pay/bonuses/add`), `pay/years` (rows
-//! `pay/year-{year}`, `pay/years/edit`), `pay/past` (rows `pay/salary-{iso date}`,
-//! `…/remove`).
+//! `pay/year-{year}`, `pay/years/edit`, `pay/years/said`, `pay/years/tables`), `pay/past`
+//! (rows `pay/salary-{iso date}`, `…/remove`).
 
 use rune::{Align, Cursor, El, Tx, col, row, text};
 use rune_kit::Kit;
@@ -13,6 +13,7 @@ use super::person::pct;
 use crate::app::App;
 use crate::model::Money;
 use crate::model::pay::{Bonus, Person, Value};
+use crate::model::pay_tax::{IncomeTax, stand_ins};
 use crate::ui::theme::{tabular, tint};
 use crate::ui::{MoneyText, buttons, section};
 
@@ -149,7 +150,18 @@ pub fn years(s: &App, k: &Kit, p: &Person, width: f32) -> El {
         said.push_str(&format!(", with {own} year{} set on {} own", if own == 1 { "" } else { "s" }, if own == 1 { "its" } else { "their" }));
     }
     said.push_str(". Take-home includes bonuses after withholding; a payday's share doesn't. Percentages scale with the salary; fixed amounts stay.");
-    let body = col().w_full().gap(10.0).child(col().w_full().child(head).children(lines)).child(text(said).font(k.ty.small).color(k.c.text_muted).wrap().key("pay/years/said"));
+    let mut notes = col().w_full().gap(4.0).child(text(said).font(k.ty.small).color(k.c.text_muted).wrap().key("pay/years/said"));
+    // Worked-out income tax: each year's own tables, and where another year's stood in.
+    if rows.iter().any(|y| y.income_tax.is_worked()) {
+        let taxes: Vec<IncomeTax> = rows.iter().map(|y| y.income_tax.clone()).collect();
+        let mut tables = "Income tax follows each year's tables; a bonus keeps its own withholding.".to_owned();
+        let used = super::tax::stand_in_words(&stand_ins(&taxes));
+        if !used.is_empty() {
+            tables = format!("Income tax follows each year's tables where there are any: {}. Brackets are never guessed ahead; a bonus keeps its own withholding.", used.join("; "));
+        }
+        notes = notes.child(text(tables).font(k.ty.small).color(k.c.text_muted).wrap().key("pay/years/tables"));
+    }
+    let body = col().w_full().gap(10.0).child(col().w_full().child(head).children(lines)).child(notes);
     section(k, "pay/years", "The coming years", Some(edit), body)
 }
 

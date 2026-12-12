@@ -1,6 +1,9 @@
 //! Pay: each person's salary, the taxes and deductions that come off it, bonuses and raises,
-//! and the take-home pay that leaves. No tax tables: every tax and deduction is the user's
-//! own line, an amount or a percentage copied from a payslip. An estimate, not tax advice.
+//! and the take-home pay that leaves. Taxes and deductions are the user's own lines, an amount
+//! or a percentage copied from a payslip; for a person with a filing status (and a state),
+//! federal (and that state's) income tax is worked out from the bundled tables instead of
+//! typed (`model::pay_tax` has that rule and its worked example). Social Security, Medicare
+//! and everything else are always typed lines. An estimate, not tax advice.
 //!
 //! The arithmetic, in whole cents (a percentage is rounded half away from zero):
 //!
@@ -14,17 +17,23 @@
 //!   - **after tax** (a parking fee, a Roth contribution): of gross pay; it doesn't change
 //!     taxable pay.
 //! - `take-home = gross − before-tax lines − taxes − after-tax lines`, and a pay period's
-//!   share is the year's divided by `n`.
+//!   share is the year's divided by `n`. The taxes are the typed tax lines and, for a person
+//!   with a filing status, the income tax worked out from the tables on taxable pay
+//!   (`model::pay_tax`); the worked-out tax doesn't change what a typed percentage is of.
 //! - "What if my salary were X" runs the same lines over X: percentages scale, fixed amounts
-//!   stay.
+//!   stay, and worked-out income tax follows the brackets.
 //! - A bonus is a fixed amount or a percentage of the year's salary, every year or in one
 //!   year, with its own withholding percentage: `net = gross − gross × withholding`. It is
 //!   added on top of take-home.
 //! - A raise is one percentage applied at the start of each coming year, unless that year has
 //!   its own: `salary(y) = salary(y − 1) × (1 + raise(y))`. A percentage bonus grows with it.
+//!   Each coming year's worked-out income tax is from that year's tables where there are
+//!   any, and says which year's stood in where there aren't.
 
 use serde::{Deserialize, Serialize};
 
+use super::pay_tax::IncomeTax;
+use super::tax_tables::Filing;
 use super::{BonusId, Data, Date, Money, PayLineId, PersonId};
 
 /// How often someone is paid.
@@ -173,6 +182,14 @@ pub struct Person {
     /// Years with a raise of their own.
     #[serde(default)]
     pub raises: Vec<YearRaise>,
+    /// The filing status; set, federal income tax is worked out from the tables
+    /// (`model::pay_tax`). Read leniently: an unknown one is "not set".
+    #[serde(default, with = "super::pay_tax::saved_filing", skip_serializing_if = "Option::is_none")]
+    pub filing: Option<Filing>,
+    /// The state whose income tax is worked out as well, as its postal code (`OR`, `DC`);
+    /// empty: none. A code that is no state's is treated as not set (`Person::tax_state`).
+    #[serde(default, deserialize_with = "super::pay_tax::lenient_text", skip_serializing_if = "String::is_empty")]
+    pub state: String,
 }
 
 /// Everything Pay saves in a book.
@@ -202,11 +219,14 @@ pub struct Breakdown {
     pub before_tax: Money,
     /// Gross less the before-tax lines.
     pub taxable: Money,
+    /// The typed tax lines and the income tax worked out from the tables.
     pub taxes: Money,
     pub after_tax: Money,
     pub take_home: Money,
-    /// Each line's amount for the year, in the person's order.
+    /// Each typed line's amount for the year, in the person's order.
     pub lines: Vec<(PayLineId, Money)>,
+    /// What the tables work out (nothing for a person with no filing status).
+    pub income_tax: IncomeTax,
 }
 
 impl Breakdown {
@@ -239,6 +259,8 @@ pub struct YearPay {
     pub take_home: Money,
     pub bonus_gross: Money,
     pub bonus_net: Money,
+    /// The year's worked-out income tax, with the table year each figure came from.
+    pub income_tax: IncomeTax,
 }
 
 impl YearPay {
@@ -262,8 +284,9 @@ impl Person {
         self.salaries.insert(at, Salary { from, annual });
     }
 
-    /// A year of `salary` after this person's lines (see the module docs).
-    pub fn breakdown(&self, salary: Money) -> Breakdown {
+    /// A year of `salary` after this person's lines, and after the income tax the tables work
+    /// out for tax year `year` when a filing status is set (see the module docs).
+    pub fn breakdown(&self, salary: Money, year: i32) -> Breakdown {
         let n = self.frequency.per_year();
         let year_of = |v: Value, base: Money| match v {
             Value::Amount(m) => Money::from_cents(m.cents().saturating_mul(n)),
@@ -279,6 +302,8 @@ impl Person {
         // Never below zero: before-tax lines larger than the salary (a what-if far below the
         // fixed amounts) leave nothing to tax, not a negative tax.
         b.taxable = (salary - b.before_tax).max(Money::ZERO);
+        b.income_tax = self.income_tax(b.taxable, year);
+        b.taxes = b.income_tax.total();
         for l in self.lines.iter().filter(|l| l.kind != LineKind::BeforeTax) {
             let m = year_of(l.value, if l.kind == LineKind::Tax { b.taxable } else { salary });
             if l.kind == LineKind::Tax { b.taxes += m } else { b.after_tax += m }
@@ -337,13 +362,15 @@ impl Person {
                 salary += percent_of(salary, bp);
             }
             let paid = self.bonuses_in(year, salary);
+            let b = self.breakdown(salary, year);
             out.push(YearPay {
                 year,
                 raise_bp: raise,
                 salary,
-                take_home: self.breakdown(salary).take_home,
+                take_home: b.take_home,
                 bonus_gross: paid.iter().map(|b| b.gross).sum(),
                 bonus_net: paid.iter().map(|b| b.net).sum(),
+                income_tax: b.income_tax,
             });
         }
         out
@@ -385,6 +412,8 @@ impl Data {
             bonuses: Vec::new(),
             raise_bp: 0,
             raises: Vec::new(),
+            filing: None,
+            state: String::new(),
         });
         id
     }

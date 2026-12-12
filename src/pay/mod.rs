@@ -1,16 +1,20 @@
 //! Pay: each person's salary, the taxes and deductions that come off it (the user's own
-//! lines, copied from a payslip), take-home pay per year and per pay period, bonuses, and the
-//! coming years under a raise. A page of its own: nothing here feeds Projections or Expenses.
+//! lines, copied from a payslip, and for a person with a filing status the federal and state
+//! income tax worked out from the bundled tables), take-home pay per year and per pay period,
+//! bonuses, and the coming years under a raise. A page of its own: nothing here feeds
+//! Projections or Expenses.
 //!
 //! The page shows one person at a time (a switch in the toolbar when there are several) under
 //! a household total: their salary and take-home; the lines as a small payslip from gross to
 //! take-home; "what if my salary were"; bonuses; the coming years; past salaries. Every figure
-//! comes from `model::pay`; an estimate, not tax advice, and the page says so.
+//! comes from `model::pay` and `model::pay_tax`; an estimate, not tax advice, and the page
+//! says so, with what the tables do and don't work out (`tax.rs`).
 
 mod forms;
 mod future;
 mod line_forms;
 mod person;
+mod tax;
 #[cfg(test)]
 mod tests;
 
@@ -177,15 +181,8 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     sections.push(future::bonuses(s, k, p, width));
     sections.push(future::years(s, k, p, width));
     sections.push(future::past(s, k, p));
-    sections.push(
-        text(
-            "An estimate from the lines you entered: Money has no tax tables, and a percentage copied from one payslip won't follow a tax bracket as pay changes. Not tax advice.",
-        )
-        .font(k.ty.small)
-        .color(k.c.text_muted)
-        .wrap()
-        .key("pay/estimate"),
-    );
+    let now = p.salary_on(s.today).map(|x| p.breakdown(x.annual, s.today.year())).unwrap_or_default();
+    sections.push(tax::about(k, p, &now.income_tax));
     bar.over(page(k, "pay", sections))
 }
 

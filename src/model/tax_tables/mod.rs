@@ -1,8 +1,9 @@
 //! Bundled income tax tables: US federal brackets and standard deductions for tax years 2025
-//! to 2027, and the states' (all fifty and DC) for 2025 and 2026. **No screen uses them yet**
-//! (the owner's call, December 2026: the tables are bundled; what they feed is undecided), and
-//! the app fetches nothing for them: `federal.json` and `states.json` beside this file are
-//! compiled in, written by `scripts/tax-tables.py` on the build host (rerun yearly).
+//! to 2027, and the states' (all fifty and DC) for 2025 and 2026. **Pay uses them** for a
+//! person with a filing status (the owner's call, December 2026; `model::pay_tax` has the
+//! rule); Retirement does not. The app fetches nothing for them: `federal.json` and
+//! `states.json` beside this file are compiled in, written by `scripts/tax-tables.py` on the
+//! build host (rerun yearly).
 //!
 //! Where the figures come from (each file records its sources, the day fetched and a hash):
 //!
@@ -48,9 +49,6 @@
 //! Taxable means after deductions: taking a standard deduction or an exemption off income
 //! first is the caller's step ([`Federal::standard_deduction`], [`Allowance`]).
 
-// Nothing in the app calls this yet; the tests do.
-#![allow(dead_code)]
-
 mod data;
 #[cfg(test)]
 mod spot_tests;
@@ -67,11 +65,13 @@ pub struct Rate(pub u32);
 
 impl Rate {
     /// The rate as a percentage: 22.0, 5.525.
+    #[allow(dead_code)] // tested API; Pay shows amounts, not rates
     pub fn percent(self) -> f64 {
         f64::from(self.0) / 10_000.0
     }
 
     /// `22%`, `5.525%`: as many decimals as the rate has, up to four.
+    #[allow(dead_code)] // tested API; Pay shows amounts, not rates
     pub fn words(self) -> String {
         let (whole, fraction) = (self.0 / 10_000, self.0 % 10_000);
         if fraction == 0 {
@@ -100,6 +100,7 @@ impl Schedule {
         Schedule { brackets }
     }
 
+    #[allow(dead_code)] // tested API; Pay only asks a schedule for the tax
     pub fn brackets(&self) -> &[Bracket] {
         &self.brackets
     }
@@ -216,12 +217,14 @@ impl StateTable {
     }
 
     /// The exemption for each dependent.
+    #[allow(dead_code)] // tested API; Pay doesn't collect dependents
     pub fn dependent_exemption(&self) -> Allowance {
         self.dependent_exemption
     }
 
     /// What the source says about this state beyond the figures (local taxes, phase-outs,
     /// recapture, which year an indexed amount is from…): kept, not computed.
+    #[allow(dead_code)] // tested API; Pay shows the caveats found, not the sheet's footnotes
     pub fn notes(&self) -> &[String] {
         &self.notes
     }
