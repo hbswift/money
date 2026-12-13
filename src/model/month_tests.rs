@@ -54,3 +54,16 @@ fn nothing_to_say_is_no_section() {
     let d = crate::model::demo::data();
     assert!(d.month_signals(crate::model::demo::today(), 10).is_empty());
 }
+
+/// Astra 14: with no income this month there is no cash row, so a missing loan's reminder
+/// surfaces on its own rather than being taken for the cash row's alert.
+#[test]
+fn without_income_a_missing_loan_is_its_reminder() {
+    let mut d = missing_student_loan();
+    let today = crate::model::demo::today();
+    d.receipts.retain(|r| r.date.first_of_month() != today.first_of_month());
+    let rows = d.month_signals(today, 10);
+    assert!(rows.iter().all(|r| !matches!(r, Signal::Gap { .. } | Signal::Gaps { .. } | Signal::Cash { .. })), "{rows:?}");
+    // Water and the student loan are both due: two reminders.
+    assert!(matches!(rows[0], Signal::Reminders(2)), "{rows:?}");
+}

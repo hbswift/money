@@ -40,7 +40,11 @@ impl Data {
     pub fn month_signals(&self, today: Date, years: u32) -> Vec<Signal> {
         let month = today.first_of_month();
         let period = Period { from: month, to: today };
-        let gaps: Vec<AccountId> = self.loan_gaps(period, today).into_iter().filter(|g| g.month == month).map(|g| g.debt).collect();
+        // The cash row (or a missing loan in its place) shows only with income recorded this
+        // month; without it a loan's reminder surfaces on its own (B3, Shared Overview).
+        let flow = self.flow(period);
+        let cash = flow.kept().is_some();
+        let gaps: Vec<AccountId> = if cash { self.loan_gaps(period, today).into_iter().filter(|g| g.month == month).map(|g| g.debt).collect() } else { Vec::new() };
         let mut out = Vec::new();
         let pending: Vec<_> = self.pending_reminders(today).into_iter()
             .filter(|(id, _, date)| !self.reminder(*id).and_then(|r| r.debt).is_some_and(|d| gaps.contains(&d) && date.first_of_month() == month))
@@ -62,8 +66,7 @@ impl Data {
         }
         match gaps.as_slice() {
             [] => {
-                let flow = self.flow(period);
-                if flow.kept().is_some() {
+                if cash {
                     out.push(Signal::Cash { flow, logged_only: !self.unlinked_loans(today).is_empty() });
                 }
             }
