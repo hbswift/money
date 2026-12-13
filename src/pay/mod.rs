@@ -14,13 +14,15 @@ mod forms;
 mod future;
 mod line_forms;
 mod person;
+mod summary;
+mod what_if;
 mod tax;
 #[cfg(test)]
 mod tax_tests;
 #[cfg(test)]
 mod tests;
 
-use rune::{Cx, El, Tx, row, text};
+use rune::{Cx, El, Tx, col, row};
 use rune_kit::{Kit, SegmentedControl, Select, SelectState};
 
 pub use forms::{PersonForm, RaiseForm, SalaryForm};
@@ -30,8 +32,8 @@ use crate::app::{App, Route, Scene};
 use crate::model::pay::Person;
 use crate::model::tax_tables::Filing;
 use crate::model::{Data, Money, PersonId, demo};
-use crate::ui::theme::{CARD_LABEL, TILE_FIGURE};
-use crate::ui::{AmountDraft, EmptyState, MoneyText, Screen, TopBar, buttons, card, icons, page};
+use crate::ui::theme;
+use crate::ui::{AmountDraft, EmptyState, Screen, TopBar, buttons, icons, page};
 
 /// Years ahead the "Coming years" table shows.
 pub const YEARS_AHEAD: u32 = 5;
@@ -51,6 +53,8 @@ pub struct Ui {
     pub delete_person: Option<PersonId>,
     /// "What if my salary were": the amount being tried.
     pub what_if: AmountDraft,
+    pub household_details: bool,
+    pub compare_taxes: bool,
 }
 
 impl Ui {
@@ -122,6 +126,10 @@ pub const SCENES: &[Scene] = &[
         d.add_person("Jordan", crate::model::pay::Frequency::Monthly, Money::from_cents(7_200_000), demo::today());
         *s = App::scene(d, Route::Pay);
     }),
+    ("pay-household", |s| {
+        paid_scene(s);
+        s.pay.household_details = true;
+    }),
     ("pay-what-if", |s| {
         paid_scene(s);
         s.pay.what_if.edit = rune::TextEdit::new("120,000");
@@ -182,7 +190,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     forms::dialogs(s, k, layer);
     line_forms::dialogs(s, k, layer);
     let bar = TopBar::new("Pay");
-    let add_person = buttons::secondary("Add person").icon(&icons::PLUS).on_press(|s: &mut App, _: &mut Tx| s.open_add_person()).build(k).key("pay/add-person");
+    let add_person = buttons::secondary("Add person").icon(&icons::PERSON).on_press(|s: &mut App, _: &mut Tx| s.open_add_person()).build(k).key("pay/add-person");
     let Some(p) = shown(s) else {
         let empty = EmptyState::new(
             "No pay yet",
@@ -194,10 +202,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         return bar.subtitle("Salaries and take-home pay").over(page(k, "pay", [empty]));
     };
     let people = &s.data.pay.people;
-    let subtitle = match people.len() {
-        1 => "Take-home pay \u{b7} an estimate, not tax advice".to_owned(),
-        n => format!("{n} people \u{b7} an estimate, not tax advice"),
-    };
+    let subtitle = format!("{} estimate", s.today.year());
     let add_line = buttons::primary("Add line").icon(&icons::PLUS).on_press(|s: &mut App, _: &mut Tx| s.open_add_line()).build(k).key("pay/add-line");
     let mut bar = bar.subtitle(subtitle);
     if people.len() > 1 {
@@ -206,18 +211,22 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     let bar = bar.action(add_person).action(add_line);
     let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
     let width = crate::ui::page_width(cx.window_size().0, sidebar);
-    let mut sections = Vec::new();
-    if people.len() > 1 {
-        sections.push(household(s, k));
-    }
-    sections.push(person::summary(s, k, p, width));
-    sections.push(person::lines(s, k, p, width));
-    sections.push(person::what_if(s, k, p));
+    let now = p.salary_on(s.today).map(|x| p.breakdown(x.annual, s.today.year())).unwrap_or_default();
+    let wide = width >= 834.0;
+    let side_w = if wide { (width / 3.0).clamp(289.0, 376.0) } else { width };
+    let mut side = col().gap(16.0).w(side_w).child(what_if::build(s, k, p, &now, side_w));
+    if people.len() > 1 { side = side.child(summary::household(s, k, side_w)); }
+    let lines = person::lines(s, k, p, &now);
+    let middle = if wide {
+        row().w_full().items_start().gap(29.0).child(lines.grow(1.0).w(0.0).min_w(0.0)).child(side)
+    } else {
+        col().w_full().gap(20.0).child(lines.w_full()).child(side)
+    };
+    let mut sections = vec![summary::payday(s, k, p, &now, width), middle.pb(23.0)];
     sections.push(future::bonuses(s, k, p, width));
     sections.push(future::years(s, k, p, width));
     sections.push(future::past(s, k, p));
-    let now = p.salary_on(s.today).map(|x| p.breakdown(x.annual, s.today.year())).unwrap_or_default();
-    sections.push(tax::about(k, p, &now.income_tax));
+    sections.push(person::explanation(s, k, p, &now));
     bar.over(page(k, "pay", sections))
 }
 
@@ -226,12 +235,14 @@ fn switch(s: &App, k: &Kit, layer: &mut Vec<El>, shown: &Person) -> El {
     let people = &s.data.pay.people;
     let names: Vec<&str> = people.iter().map(|p| p.name.as_str()).collect();
     let at = people.iter().position(|p| p.id == shown.id);
-    if people.len() <= 4 {
+    let longest = names.iter().map(|name| rune::text::measure(name, &[], k.ty.ui_medium, None).0).fold(0.0f32, f32::max);
+    let slot = (longest.ceil() + 22.0).max(52.0);
+    if people.len() <= 4 && slot * people.len() as f32 <= 256.0 {
         return SegmentedControl::new(&names, at)
             .label("Person")
-            .fit()
+            .segment_size(slot, 30.0)
             .on_pick(|s: &mut App, i: usize, _: &mut Tx| s.show_person_at(i))
-            .build(k)
+            .build(&theme::segments(k))
             .key("pay/people");
     }
     // Names can repeat; the menu's values are positions.
@@ -241,51 +252,15 @@ fn switch(s: &App, k: &Kit, layer: &mut Vec<El>, shown: &Person) -> El {
         .label("Person")
         .current(current.as_deref())
         .open_state(&s.pay.people_menu, |s: &mut App| &mut s.pay.people_menu)
+        .on_toggle_tx(move |_: &mut App, tx: &mut Tx| {
+            if let Some(at) = at { tx.scroll_center_in_instant("pay/people-content", format!("pay/people-option-{at}")); }
+        })
         .on_choose(|s: &mut App, i: &str, _: &mut Tx| {
             if let Ok(i) = i.parse() {
                 s.show_person_at(i);
             }
         })
-        .build(k, layer)
-}
-
-/// One labelled figure of a strip.
-pub(super) fn figure(k: &Kit, sym: &str, key: &str, label: &str, m: Money, under: String) -> El {
-    rune::col()
-        .key(key.to_owned())
-        .label(format!("{label}: {}", m.format(sym)))
-        .grow(1.0)
-        .w(0.0)
-        .min_w(0.0)
-        .gap(2.0)
-        .px(24.0)
-        .child(text(label.to_owned()).font(CARD_LABEL).color(k.c.text_muted).single_line().truncate())
-        .child(MoneyText::new(m, sym).whole().compact_if_huge().style(TILE_FIGURE).align_start().build(k).shrink().truncate())
-        .child(text(under).font(k.ty.ui).color(k.c.text_muted).wrap().shrink().min_w(0.0))
-}
-
-pub(super) fn rule(k: &Kit) -> El {
-    rune::el().w(1.0).h(64.0).fill(k.c.border_weak).a11y_hidden()
-}
-
-/// Everyone's pay this year, added up.
-fn household(s: &App, k: &Kit) -> El {
-    let sym = s.symbol();
-    let h = s.data.household(s.today);
-    let n = s.data.pay.people.len();
-    let month = Money::from_cents((h.total().cents() + 6) / 12);
-    let bonus = if h.bonus_net.is_zero() { "after taxes and deductions".to_owned() } else { format!("with {} of bonuses after withholding", h.bonus_net.format_whole(sym)) };
-    let strip = row()
-        .key("pay/household")
-        .w_full()
-        .py(16.0)
-        .items_center()
-        .child(figure(k, sym, "pay/household-salary", "Household salaries", h.salary, format!("{n} people, {}", s.today.year())))
-        .child(rule(k))
-        .child(figure(k, sym, "pay/household-take-home", "Household take-home", h.total(), bonus))
-        .child(rule(k))
-        .child(figure(k, sym, "pay/household-month", "A month", month, "a twelfth of the year's take-home".into()));
-    card(k).child(strip)
+        .build(k, layer).max_w(250.0)
 }
 
 impl App {

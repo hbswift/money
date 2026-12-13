@@ -112,9 +112,15 @@ pub fn stand_in_words(used: &[StandIn]) -> Vec<String> {
 
 /// The quiet notes under the payslip, when the tables are in use (or would be, but for a
 /// missing filing status).
-pub fn notes(s: &App, k: &Kit, p: &Person, t: &IncomeTax) -> Option<El> {
+pub fn notes(s: &App, k: &Kit, p: &Person, t: &IncomeTax, inline: bool) -> Option<El> {
+    // Keep limitations specific to the selected state, tax year or currency
+    // beside the payslip. Put the background explanation under How it works.
     let mut lines: Vec<(String, String)> = Vec::new();
-    let mut say = |key: &str, words: String| lines.push((format!("pay/tax-notes/{key}"), words));
+    let mut say = |key: &str, words: String| {
+        if inline != matches!(key, "worked" | "joint") {
+            lines.push((format!("pay/tax-notes/{key}"), words));
+        }
+    };
     if let StateLine::NeedsFiling { name } = &t.state {
         let words = if p.tax_state().is_some_and(|(code, _)| !taxes_wages(code)) {
             format!("{name} is set as {}'s state and has no income tax on wages. Choose a filing status under Edit\u{2026} to have federal income tax worked out.", p.name)
@@ -163,7 +169,7 @@ pub fn notes(s: &App, k: &Kit, p: &Person, t: &IncomeTax) -> Option<El> {
         return None;
     }
     let texts = lines.into_iter().map(|(key, words)| text(words).font(k.ty.small).color(k.c.text_muted).wrap().key(key));
-    Some(col().key("pay/tax-notes").w_full().gap(4.0).children(texts))
+    Some(col().key(if inline { "pay/tax-alerts" } else { "pay/tax-notes" }).w_full().gap(4.0).children(texts))
 }
 
 /// The page's closing statement: what is an estimate of what, and what the tables do and

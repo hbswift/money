@@ -114,6 +114,9 @@ fn a_couples_page_has_a_household_total_and_a_switch() {
     let mut rt = couple();
     let d = &rt.state.data;
     let h = d.household(demo::today());
+    rt.click("pay/household-toggle");
+    frames(&mut rt, 2);
+    assert!(rt.state.pay.household_details);
     assert_eq!(name_of(&rt, "pay/household-salary"), format!("Household salaries: {}", h.salary.format("$")));
     assert_eq!(name_of(&rt, "pay/household-take-home"), format!("Household take-home: {}", h.total().format("$")));
     assert_eq!(name_of(&rt, "pay/take-home"), "Take-home a year: $70,043.67", "the payslip worked by hand in the model's tests");
@@ -302,4 +305,36 @@ fn a_line_is_edited_and_removed_and_a_person_deleted_only_on_purpose() {
     let tree = rt.accessibility_json();
     assert!(node(&tree, "pay/household").is_none(), "one person: no household strip");
     assert!(node(&tree, "pay/people").is_none());
+}
+
+#[test]
+fn the_payday_delta_is_the_difference_between_the_two_paychecks() {
+    let mut rt = runtime(App::scene(demo_more::paid(), Route::Pay));
+    rt.frame(0.0);
+    let sam = rt.state.data.pay.people[1].id;
+    rt.click("pay/what-if");
+    frames(&mut rt, 2);
+    type_text(&mut rt, "120,000");
+    assert_eq!(name_of(&rt, "pay/what-if-delta"), "+$414.18");
+    assert!(shows_text(&rt.accessibility_json(), "$3,256.99"));
+    rt.click(&format!("pay/household-{sam}"));
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.pay.person, Some(sam));
+    assert!(rt.state.pay.what_if.edit.text.is_empty());
+    assert!(rt.find("pay/what-if-delta").is_none());
+    assert!(!rt.state.is_dirty());
+}
+
+#[test]
+fn pay_with_deductions_above_gross_is_signed_and_explained() {
+    let mut data = Data::new_file();
+    let person = data.add_person("Jay", Frequency::Monthly, usd(1200), demo::today());
+    data.save_pay_line(person, None, "Insurance", LineKind::BeforeTax, Value::Amount(usd(200)));
+    let mut rt = runtime(App::scene(data, Route::Pay));
+    rt.frame(0.0);
+    assert_eq!(name_of(&rt, "pay/paycheck"), "Each payday: −$100.00");
+    assert!(shows_text(&rt.accessibility_json(), "Taxes and deductions exceed gross pay."));
+    rt.click("pay/how-it-works");
+    frames(&mut rt, 4);
+    assert_eq!(focused_key(&rt).as_deref(), Some("pay/explanation"));
 }

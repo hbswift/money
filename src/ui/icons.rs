@@ -29,6 +29,7 @@ outline!(SEARCH, r#"<circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/>"
 outline!(SETTINGS, r#"<path d="m10 2-.6 2.2-2 .9-2.1-1.2-2.7 3 1.3 2-.7 2-2 .7v2.5l2.3.7.9 2-1 2 2.9 2.4 1.9-1.4 2 .7.7 2h3.3l.7-2 2-.9 2 1 2.6-3-1.2-1.8.7-2 2-.8v-3l-2.2-.6-.9-2 1-2-3-2.5-2 1.4-2-.7-.7-1.6z"/><circle cx="12" cy="12" r="3.6"/>"#);
 outline!(RETIRE, r#"<path d="M2 16h20M5 20h14M6.5 16a5.5 5.5 0 0 1 11 0M12 3v3M4.5 5.7l2.1 2.2m12.9-2.2-2.1 2.2M2 11l2.2.7m17.8-.7-2.2.7"/>"#);
 outline!(SIDEBAR, r#"<rect x="2" y="3.5" width="20" height="17" rx="3"/><path d="M9 3.5v17M5.3 7h.6m-.6 3h.6"/>"#);
+outline!(PERSON, r#"<circle cx="12" cy="7.2" r="4.6"/><path d="M3.5 21c.4-4.7 3.4-7.1 8.5-7.1s8.1 2.4 8.5 7.1z"/>"#);
 outline!(PAY, r#"<rect x="2" y="5" width="20" height="14" rx="3"/><circle cx="12" cy="12" r="3.2"/><path d="M5.5 12h.2m12.6 0h.2"/>"#);
 
 pub static PLUS: Icon = Icon {
