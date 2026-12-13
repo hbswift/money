@@ -180,17 +180,19 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, bar: bool) -> El {
                 .child(text(total.format_whole(&symbol)).font(theme::tabular(theme::CARD_LABEL)).color(k.c.text_base).single_line().truncate().shrink()),
         );
     }
+    // MenuItem uses icon_base for both the checkmark and stock icons.
+    // Keep only the checkmark in this book’s colour.
+    let action = |glyph| icon(glyph, k.text_size(14.0)).color(k.c.icon_muted);
     // "Lock Home": only for an encrypted book that is open.
     if s.security().is_some() && !s.is_locked() {
         menu = menu.separator().item(
-            MenuItem::new(format!("Lock {}", s.book_name())).key("books/menu/lock").icon(&icons::LOCK).on_select(|s: &mut App| s.lock_now()),
+            MenuItem::new(format!("Lock {}", s.book_name())).key("books/menu/lock").lead(action(&icons::LOCK)).on_select(|s: &mut App| s.lock_now()),
         );
     }
     let mut look = k.clone();
     look.radius.md = 17.0;
     look.c.hover = theme::selected(k);
-    look.c.icon_base = k.c.icon_muted;
-    look.c.icon_muted = theme::book_ink(k, color);
+    look.c.icon_base = theme::book_ink(k, color);
     look.elevation.floating = vec![
         rune::Shadow { y: 3.0, blur: 9.0, color: k.c.black.alpha(0.10), ..Default::default() },
         rune::Shadow { y: 16.0, blur: 40.0, color: k.c.black.alpha(if k.dark { 0.4 } else { 0.16 }), ..Default::default() },
@@ -205,12 +207,12 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, bar: bool) -> El {
         ..rune_kit::MenuMetrics::kit(k)
     });
     menu.separator()
-        .item(MenuItem::new("New book…").key("books/menu/new").icon(&icons::PLUS).on_select(|s: &mut App| s.open_new_book()))
-        .item(MenuItem::new("Import a Money file…").key("books/menu/import").icon(&icons::IMPORT).on_select_tx(|s: &mut App, tx: &mut Tx| s.open_import(tx)))
+        .item(MenuItem::new("New book…").key("books/menu/new").lead(action(&icons::PLUS)).on_select(|s: &mut App| s.open_new_book()))
+        .item(MenuItem::new("Import a Money file…").key("books/menu/import").lead(action(&icons::IMPORT)).on_select_tx(|s: &mut App, tx: &mut Tx| s.open_import(tx)))
         .item(
             MenuItem::new("Manage books…")
                 .key("books/menu/manage")
-                .icon(&icons::SETTINGS)
+                .lead(action(&icons::SLIDERS))
                 .on_select(|s: &mut App| {
                     s.books.switcher_open = false;
                     s.navigate(Route::Settings);

@@ -143,19 +143,26 @@ fn disclosure(s: &App, k: &Kit, p: &Person, b: &Breakdown) -> El {
     } else {
         "This estimate uses the lines you entered. Changes to salary may change your actual rates.".to_owned()
     };
-    let action = row().key("pay/how-it-works").role("link").label("How it works").focusable(true)
+    let link = "How it works";
+    let style = theme::body(12.5, 540.0, 17.0);
+    let action = row().key("pay/how-it-works").role("link").label(link).focusable(true)
         .press_on_return().cursor(Cursor::Pointer).radius(4.0).hover_fill(k.c.hover)
         .on_press(|_: &mut App, tx: &mut Tx| {
             tx.scroll_center_in_instant("pay/page", "pay/explanation");
             tx.focus("pay/explanation", true);
         })
-        .child(text("How it works").font(k.ty.small_medium).color(k.c.text_accent).single_line());
+        .child(text(link).font(style).color(k.c.text_accent).single_line());
+    let slot = rune::InlineBox::new(rune::text::measure(link, &[], style, None).0.ceil() + 1.0, 17.0)
+        .align(rune::InlineAlign::TextCenter);
+    let message = format!("{message} ");
+    let end = message.len();
     let mut note = col().w(0.0).grow(1.0).min_w(0.0).gap(3.0)
-        .child(text(message).font(theme::body(12.5, 450.0, 17.0)).color(k.c.text_muted).wrap());
+        .child(text(message).font(theme::body(12.5, 450.0, 17.0)).color(k.c.text_muted).wrap()
+            .inline(end, slot, k.focus_ring(action, 2.0, 2.0)));
     if let Some(alerts) = tax::notes(s, k, p, &b.income_tax, true) { note = note.child(alerts); }
     row().w_full().items_start().gap(7.0).pt(10.0)
         .child(icon(&icons::INFO, 14.0).mt(2.0).color(k.c.icon_muted))
-        .child(note.child(row().child(k.focus_ring(action, 2.0, 2.0))))
+        .child(note)
 }
 
 pub fn explanation(s: &App, k: &Kit, p: &Person, b: &Breakdown) -> El {
