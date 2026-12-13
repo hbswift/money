@@ -56,7 +56,7 @@ fn menu_commands_and_shortcuts_open_no_form_and_edits_change_nothing() {
     frames(&mut rt, 2);
     assert_eq!(rt.state.route, Route::Expenses);
     assert!(rt.state.expenses.form.is_none());
-    rt.update(|s, tx| crate::menu::add_account(s, tx));
+    rt.update(crate::menu::add_account);
     frames(&mut rt, 2);
     assert!(rt.state.networth.add.is_none());
     // The backstop: an edit made anyway changes nothing that is shown.

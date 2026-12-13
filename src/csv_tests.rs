@@ -23,12 +23,12 @@ fn the_costco_drill_exports_exactly_its_fourteen_bills() {
     frames(&mut rt, 2);
     let dest = dir.0.join("Costco.csv");
     // Cancelling the panel keeps the dialog and its filter.
-    rt.resolve_file_dialog(None);
+    let _ = rt.resolve_file_dialog(None);
     frames(&mut rt, 2);
     assert!(rt.state.csv.dialog.as_ref().is_some_and(|d| d.filters.payee.as_deref() == Some("costco")));
     rt.click("csv/submit");
     frames(&mut rt, 2);
-    rt.resolve_file_dialog(Some(dest.clone()));
+    let _ = rt.resolve_file_dialog(Some(dest.clone()));
     settle(&mut rt);
     frames(&mut rt, 3);
     assert!(rt.state.csv.dialog.is_none());

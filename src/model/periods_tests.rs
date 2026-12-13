@@ -50,13 +50,13 @@ fn thirteen_buckets_with_prior_ticks_only_where_tracked() {
     let full = last_12(today);
     let b = buckets(full);
     assert_eq!(b.len(), 13);
-    assert_eq!(sum(&d.bills, b[0].period()), Money::from_cents(18_712));
-    assert_eq!(sum(&d.bills, b[12].period()), Money::from_cents(473_320));
+    assert_eq!(d.total(b[0].period(), crate::model::expenses::Scope::All), Money::from_cents(18_712));
+    assert_eq!(d.total(b[12].period(), crate::model::expenses::Scope::All), Money::from_cents(473_320));
     let m = matched(full, d.first_bill_date()).unwrap_or_else(|| panic!("no comparison"));
     let prior = |i: usize| {
         let p = b[i].year_before();
         let cut = Period { from: p.from.max(m.prior.from), to: p.to.min(m.prior.to) };
-        (cut.from <= cut.to).then(|| sum(&d.bills, cut))
+        (cut.from <= cut.to).then(|| d.total(cut, crate::model::expenses::Scope::All))
     };
     assert_eq!(prior(0), None);
     assert_eq!(prior(1), Some(Money::from_cents(519_726)));

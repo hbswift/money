@@ -43,7 +43,7 @@ fn pay_fills_the_draft_and_saving_records_one_receipt() {
     app.open_receipt_form(&mut tx);
     app.fill_receipt_from_pay(1, &mut tx);
     let f = app.cashflow.form.as_ref().unwrap_or_else(|| panic!("form"));
-    assert_eq!((f.amount.edit.text.as_str(), f.source.value()), ("4365.86", "Sam"));
+    assert_eq!((f.amount.edit.text.as_str(), f.source.value()), ("4,365.86", "Sam"));
     let n = app.data.receipts.len();
     let pay_before = app.data.pay.clone();
     app.save_receipt(false, false).unwrap_or_else(|| panic!("saved"));

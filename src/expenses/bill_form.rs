@@ -227,6 +227,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     layer.extend(tag_list);
 }
 
+#[allow(clippy::too_many_arguments)]
 /// "Pays debt": None first, then the book's mortgages, loans and other debts (and the
 /// chosen one, archived or not). `None` when there is nothing to offer and nothing chosen.
 pub fn debt_select(

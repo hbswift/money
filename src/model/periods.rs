@@ -26,7 +26,7 @@
 //! 21–30, 2025 ($187.12) stay in the total and out of the change. Average $64,738.62 ÷ 12 =
 //! $5,394.89.
 
-use super::expenses::{Bill, Period};
+use super::expenses::Period;
 use super::{Date, Money};
 
 /// What the Expenses period picker (and Cash flow's) is set to.
@@ -185,11 +185,6 @@ pub fn buckets(p: Period) -> Vec<Bucket> {
         m = m.add_months(1);
     }
     out
-}
-
-/// The signed sum of `bills` dated in `p`.
-pub fn sum<'a>(bills: impl IntoIterator<Item = &'a Bill>, p: Period) -> Money {
-    bills.into_iter().filter(|b| p.contains(b.date)).map(|b| b.amount).sum()
 }
 
 /// The months a non-calendar period's average divides by (at least 1 when it has bills).

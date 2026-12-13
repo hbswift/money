@@ -249,7 +249,9 @@ fn due(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> El {
                     .child(text(second).font(theme::body(if compact { 11.8 } else { 12.5 }, 450.0, 17.0)).color(k.c.text_muted).single_line().truncate()));
             let actions = row().gap(10.0).items_center().child(skip).child(other).child(log);
             if compact {
-                return col().w_full().gap(10.0).child(head).child(well.child(col().w_full().gap(8.0).child(lead).child(row().w_full().justify_end().child(actions))));
+                let _ = well;
+                return col().w_full().gap(10.0).child(head).child(col().key("expenses/due").w_full().gap(8.0).py(12.0).px(16.0).radius(15.0).fill(theme::tint(k))
+                    .child(lead.w_full()).child(row().w_full().justify_end().child(actions)));
             }
             well.child(lead).child(actions)
         }

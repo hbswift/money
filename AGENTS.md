@@ -79,6 +79,17 @@ revision `8aed060e62bc`.
   (Remove or Keep; copies in the extra folder are named and left alone); **restoring is
   importing** (a new book, "Home 2", never a replacement). The log never holds passwords,
   keys, salts, amounts, account names, tickers, payees or notes.
+- **Item 14, phase 2** (the owner's calls of December 2026, built from Astra's designs,
+  windows 13–80): **Cash flow is a screen of its own**, fourth in the sidebar (⌘4; Projections
+  ⌘5, Pay ⌘6, Retirement ⌘7); **Budgets and Recurring bills are Expenses views** behind a
+  visible switch (no "…" menu); **Export CSV…** sits beside the bill filters; **Add income can
+  be filled from Pay** (the one exception to "Pay feeds nothing else": a button per person
+  fills the draft's amount and source with Pay's take-home per payday; Pay is never counted
+  as income by itself, and a saved receipt keeps no link to Pay); **a loan payment is an
+  ordinary bill** with an optional "Pays debt" link, so nothing is typed twice (the savings
+  rate counts the mortgage bill the owner logs). Income is only the receipts recorded.
+  Budgets repeat until changed and never roll over. CSV is a readable extract; a Money file
+  is still the complete copy, and there is no CSV import.
 - **The Trash and Touch ID are called from the app's own process** (the first Mac run
   showed the `osascript` bridges failing: a delete that had happened was reported as
   failed, and a fingerprint was never asked for). `NSFileManager` through
@@ -501,6 +512,19 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
                        deleted book's 60 days (the arithmetic in its header)          (backups)
   tags.rs              tags on bills: tidying a typed tag, searching the book's tags for what
                        is typed (TagSearch), the filter, rename/merge/delete            (expenses)
+  periods.rs           Expenses' periods (B10): the choices, the matched comparison, month
+                       buckets, the average's months (the rules in its header)          (expenses)
+  spending.rs          Expenses' figures over any period: the window, figures, months,
+                       categories, grid and list                                         (expenses)
+  payees.rs            spending by payee (B9): the key, the ranking                     (expenses)
+  budgets.rs           budget targets per category and year (carried forward), a month's and
+                       the year's lines                                                   (expenses)
+  reminders.rs         recurring bills (B3): occurrences, pending, matches, resolutions (expenses)
+  loans.rs             which debts a bill may pay, loan gaps, unlinked loans          (cash flow)
+  income.rs            receipts, Flow (income, spent, linked), the savings rate      (cash flow)
+  csv.rs               the CSV file contract: cells, quoting, the formula guard, amounts   (csv)
+  household.rs         the designed household (Home on Nov 20, 2026: 505 bills with 72 loan
+                       bills linked, 7 reminders, 34 receipts, 2026 budgets) and its variants
   tax_tables/          bundled income tax tables, used by Pay (pay_tax.rs): mod.rs (the API and the
                        bracket arithmetic, written out in its header), data.rs (reads the two
                        files), federal.json and states.json (written by scripts/tax-tables.py),
@@ -524,10 +548,23 @@ src/networth/          summary block + chart (summary.rs), accounts/compare tabl
                        an account's own page (account.rs) and what it holds (holdings.rs,
                        holding_form.rs), dialogs, actions.rs, tests.rs, update_tests.rs,
                        places_tests.rs, holdings_tests.rs
-src/expenses/          stat strip + monthly bars (summary.rs), year over year + grid (tables.rs),
-                       bills tab (bills.rs), bill dialog, categories dialog, tags (tag_input.rs:
-                       the bill form's chip field and its list of matches; tags.rs: the toolbar
-                       filter, the Tags dialog), actions.rs, tests.rs, tags_tests.rs
+src/expenses/          three views under a fixed row (mod.rs: View, the switch, the scope):
+                       Spending: the period (period.rs: the picker, Choose dates, the date line
+                       and "Which dates are compared?"), stat strip + monthly bars (summary.rs),
+                       by category + grid (tables.rs), bills tab (bills.rs, with Export CSV…, the
+                       payee and budget drills), Payees (payees.rs); Budgets (budgets.rs,
+                       budget_grid.rs, budget_editor.rs); Recurring bills (recurring.rs: the
+                       well, the reminders, suggestions; reminder_form.rs: the reminder form,
+                       the match review, delete); the bill dialog (with "Pays debt"), categories
+                       dialog, tags (tag_input.rs, tags.rs), actions.rs, tests.rs, tags_tests.rs,
+                       budget_tests.rs, recurring_tests.rs
+src/cashflow/          Cash flow (B2): mod.rs (Ui, the period picker, the view), months.rs (By
+                       month: figures, the months table, the month detail, Choose dates),
+                       income.rs (the Income list, no income yet), receipt_form.rs (Add / Edit
+                       income, the Pay buttons, duplicate and delete), loans.rs (gap and
+                       unlinked notes, Link a bill, the months review), scenes.rs, tests.rs
+src/csv.rs             CSV export (B7, bills): the dialog, the filters carried in, the write
+                       on the store's thread (never into Books or the history), its scenes
 src/projections/       chart + horizon (chart.rs), assumptions, milestones, dialogs, tests.rs;
                        invest.rs: the second view, "A regular investment" (invest_tests.rs)
 src/prices/            Refresh prices: mod.rs (the button, shown while the book's Prices switch
@@ -567,7 +604,7 @@ pub struct App {
     pub book: Option<String>,  // the open book's name; None: no book (the first-launch screen)
     pub today: Date,           // use this, never Date::today(); the real app keeps it with the calendar
                                // (App::roll_date, from poll); fixed in scenes and tests (demo::today())
-    pub route: Route,          // Overview | NetWorth | Expenses | Projections | Pay | Retirement | Settings | Widgets
+    pub route: Route,          // Overview | NetWorth | Expenses | CashFlow | Projections | Pay | Retirement | Settings | Widgets
     pub notice: Option<String>,// shown above every screen (load problem, save failure)
     pub sidebar: PaneState,
     pub placement: Option<WindowPlacement>, // the window's last place (on_placement), saved on quit
@@ -580,6 +617,8 @@ pub struct App {
     pub overview: overview::Ui,     // one per feature, defined in the feature's module,
     pub networth: networth::Ui,     // the feature's to extend (open dialogs, drafts,
     pub expenses: expenses::Ui,     // selections, chart hover, chosen year/horizon…)
+    pub cashflow: cashflow::Ui,     // Cash flow's period, view, receipt form, dialogs
+    pub csv: csv::Ui,               // the CSV export dialog and its result
     pub projections: projections::Ui,
     pub pay: pay::Ui,
     pub retirement: retirement::Ui,
@@ -641,10 +680,11 @@ app.set_touch_id(bool)  app.leave_book()  app.show_first_launch()  app.remember_
 - **Menu bar and shortcuts** (`menu.rs`). macOS gives the app menu (About, Services, Hide,
   Quit ⌘Q → `on_quit` → `App::flush`); `rune_app` adds `App::standard_menus` (Edit: Undo, Redo,
   Cut, Copy, Paste, Select All for text fields; Window: Minimize ⌘M, Close ⌘W) and the items in
-  `menu::COMMANDS`: About Money; Settings… ⌘,; File › Add Bill… ⌘N, Add Account… ⇧⌘N, Update
-  Balances… ⌘U (each switches to its screen and opens its dialog, from anywhere), New Book…,
-  Import a Money File…, Manage Books… (no shortcuts, `menu::NO_KEY`; the switcher's commands);
-  View › Overview ⌘1, Net Worth ⌘2, Expenses ⌘3, Projections ⌘4, Pay ⌘5, Retirement ⌘6, Toggle Sidebar ⌃⌘S (⇧⌘B
+  `menu::COMMANDS`: About Money; Settings… ⌘,; File › Add Bill… ⌘N, Add Income… ⌘I, Add
+  Account… ⇧⌘N, Update Balances… ⌘U (each switches to its screen and opens its dialog, from
+  anywhere), New Book…, Import a Money File…, Export CSV…, Manage Books… (no shortcuts,
+  `menu::NO_KEY`; the switcher's commands); View › Overview ⌘1, Net Worth ⌘2, Expenses ⌘3,
+  Cash Flow ⌘4, Projections ⌘5, Pay ⌘6, Retirement ⌘7, Toggle Sidebar ⌃⌘S (⇧⌘B
   also works). Commands do nothing while a dialog is open, a book job is under way, or there is
   no book. To add one, add a row to `COMMANDS`; the menu item and the key handler both come from
   it, and `menu_tests` checks shortcuts are unique and parse. Buttons elsewhere that do the same
@@ -717,6 +757,15 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 | `expenses-tags`, `expenses-tags-menu`, `expenses-tags-none` | `demo_more::tagged()`: one tag chosen (its all-years total third in the strip); the Tags menu open with two ticked; a year in which the chosen tag has no bills |
 | `expenses-add-tags`, `expenses-add-tags-create`, `expenses-add-tags-many` | the bill dialog's Tags field: a chip, a tag being typed and the list of matches under it (with the row that creates last); typed text that is no tag yet (only `Create`); eight chips, one 40 characters long, wrapping inside the field |
 | `expenses-tags-long`, `expenses-tags-dialog`, `expenses-tag-rename` | the bill list's Tags column as chips (one bill with a 40-character tag and more than fit), the toolbar filter naming its one tag as a chip; the Tags dialog; renaming onto an existing tag (a merge) |
+| `expenses-spending`, `expenses-period-menu`, `-rolling`, `-comparison`, `-dates`, `-invalid`, `-empty` (each `expenses-period-…`) | `model::household` (Home, Nov 20, 2026): window 13, Spending in 2026; 61–66: the period menu, the last 12 months, "Which dates are compared?" open, Choose dates, a reversed end, Jan – Mar 2024 with nothing in it |
+| `expenses-period-full-months`, `-fixed`, `-one-day`, `-leap`, `-no-prior`, `-first-month`, `-tags`, `-utilities`, `-refund`, `-long`, `-date-incomplete`, `-filter-empty`, `-rollover` (each `expenses-period-…`) | B10's other states: 12 full months; fixed dates the next day; one day; from Feb 29, 2028; no earlier period; tracking began inside the period; a tag; utilities only; a net refund; 36 months (the chart scrolls); an incomplete Through; no tag match; the day after (a moving period moves) |
+| `expenses-payees`, `-list`, `-costco`, `-search-empty` (each `expenses-payees…`), and `-no-bills`, `-unnamed`, `-spelling`, `-net-refund`, `-ascending`, `-filtered`, `-no-prior`, `-tags`, `-empty-drill`, `-overflow` | 57–60: the Payees tab (58 is the same page scrolled: render a tall window), Costco's 14 bills under its chip, a search with no match; and B9's other states |
+| `expenses-budget-month`, `-year`, `-grid`, `-empty`, `-edit` (each `expenses-budget-…`), and `-invalid`, `-all-under`, `-over`, `-exact`, `-refund`, `-no-bills`, `-yearly-only`, `-partial`, `-bills`, `-remove-last`, `-long` | 14–18: Budgets this month, this year, the grid, none yet, Set budgets; and B1's other states (`-bills`: Gas's November bill on Spending under its chip) |
+| `expenses-recurring`, `-first`, `-repeat`, `-log`, `-match`, `-loan-setup`, `-loan-due` (each `expenses-recurring…`), `expenses-linked-bills`, `expenses-mortgage-bill` | 23–27, 73, 74, 79, 80: reminders with Water due; no reminders yet with bills to repeat; Repeat a bill; Log bill… prefilled; a Nov 3 bill that may match; a loan reminder from the EdLoan bill; the student loan due; the bill list with "Pays …" lines (render tall); Edit bill on the mortgage payment |
+| `expenses-recurring-empty-book`, `-new`, `-invalid`, `-duplicate`, `-upcoming`, `-past-due`, `-blank-amount`, `-choose-bill`, `-no-match`, `-linked`, `-saved`, `-paused`, `-end-of-month`, `-delete`, `expenses-bill-no-debts`, `-loan-match`, `-loan-refund`, `-loan-archived` | B3's other states (the Overview rows, 28, 29, 76 and their variants, are phase 3) |
+| `cashflow`, `cashflow-empty`, `cashflow-months`, `-income`, `-income-pay`, `-income-empty`, `-incomplete`, `-missing-loans`, `-log-bill`, `-unlinked-loan`, `-link-bill`, `-income-reuse`, `-month-detail` | Cash flow, 19–22, 67–72, 78: by month; the receipts; Add income filled from Alex's pay; no income; the student loan missing; three loans missing (the review); Log bill for it; a loan with no link; Link a bill; Add income with nobody in Pay; November's detail |
+| `cashflow-income-new`, `-pay-single`, `-pay-check`, `-pay-unavailable`, `-invalid`, `-another`, `-duplicate`, `-edit`, `-delete`, `-filter-empty`, `cashflow-partial`, `-no-bills`, `-blank`, `-refund`, `-card`, `-bill-already-logged`, `-months-missing`, `-debt-credit`, `-link-empty`, `-period-future` | B2's other states |
+| `settings-csv`, `expenses-csv-bills`, `expenses-bills-compact`, `settings-csv-readable`, `expenses-csv-filtered`, `-tags-notes`, `settings-csv-spreadsheet-text`, `-dates`, `-writing`, `-written`, `-failed`, `-permission`, `-full`, `-managed`, `-picker-error` | 46, 47, 77 and B7's bills states: Settings' Export CSV…; the dialog from Spending in a book with a password; the compact list; and the export's other states |
 | `projections`, `projections-empty`, `projections-extreme`, `projections-no-snapshot` | Projections with demo data / no accounts / extreme / no balances yet |
 | `projections-single`, `projections-editing`, `projections-invalid` | one scenario; assumptions being typed; inline errors |
 | `projections-invest`, `projections-invest-biweekly`, `projections-invest-empty`, `projections-invest-invalid` | "A regular investment": the owner's example ($1,500 monthly, 10%, 20 years); $700 every two weeks compounded monthly, hovered; nothing typed yet (an example); inline errors |
@@ -1208,6 +1257,40 @@ year and the utilities switch do (any of them by default, or all of them); one c
 shows its total across all years in place of the monthly average. Tags are tidied in the
 Tags dialog: rename, merge by renaming onto another, delete (the bills stay).
 
+**Expenses' three views** (phase 2 of item 14): a fixed row under the toolbar holds the
+switch **Spending / Budgets / Recurring bills** and the view's scope at its end (All spending
+/ Utilities only; This month / This year / Grid). **Periods**: the year picker is a menu of
+calendar years, the last 12 months, the last 12 full months and Choose dates…; a calendar
+year keeps the year arithmetic; any other period shows its dates and what changes compare
+("Which dates are compared?"), every amount the full period's and only changes over the
+matched windows; the chart has one bucket per month the period touches. **Payees** is a tab
+beside Bills and Month by category: the period's bills grouped by payee (case and spaces
+ignored, blank as "No payee"), share, spent and the matched change, a search, and a row
+opening its bills under a payee chip. **Budgets**: a target per category per year, monthly or
+yearly, carried forward until changed (never rolled over), shown for a month, the year so
+far, or a grid of months, against all the year's bills; a row opens its bills on Spending.
+**Recurring bills**: reminders that a bill is usually logged by now (one at a time, with
+Skip once, Use existing… or Review…, and Log bill… opening the ordinary bill form
+prefilled); a reminder never counts as a bill or adds one. **Pays debt**: a bill (and a
+reminder) may say which mortgage, loan or other debt it pays; the bill counts in spending
+in full as ever, and the link is what cash flow's loan checks read. **Export CSV…** beside
+the filters exports the list's bills.
+
+**Cash flow.** A screen of its own (sidebar, View › Cash Flow ⌘4; File › Add Income… ⌘I):
+receipts that actually arrived (date, positive amount, source, note) against every logged
+bill once, over its own period (B10's presets, never past today). By month: income, spent,
+kept and the savings rate (kept ÷ income, to a tenth of a percent) for each month and the
+period; Income: the receipts, a source filter, two recent entries to reuse. A month known
+to be missing a loan payment (a reminder's date or a run of linked bills with no positive
+linked bill that month) shows its spending but withholds kept and the rate, with Link a
+bill… and Log bill…; a loan nothing is linked to only qualifies the rate ("Logged bills
+only"). Nothing is inferred from balances, Pay or projections.
+
+**CSV export** (bills; snapshots come with phase 3). One open book, one dataset, the period
+and the list's filters, optional tags and notes, a preview, a note that anyone with the file
+can read it (amber in a book with a password), the Mac's save panel, then a UTF-8 file with
+CRLF ends, ISO dates, plain signed amounts and the formula guard.
+
 **Projections.** Starting from the latest snapshot. Each account has assumptions: an annual rate
 (growth for assets, interest for liabilities; may be negative) and a monthly amount (contribution
 for assets, payment for liabilities). Monthly compounding; a liability stops at zero. **Scenarios**
@@ -1224,7 +1307,11 @@ two, and a table of the years along the way with the rate two points either side
 is yearly by default with a visible Yearly/Monthly switch; the screen states which is in use
 and gives the other answer. The inputs are saved with the book (`Data::invest`).
 
-**Pay.** A screen of its own (sidebar, View › Pay ⌘5), feeding nothing else. One or more
+**Pay.** A screen of its own (sidebar, View › Pay ⌘6), feeding nothing else **except** one
+owner-approved exception: Add income (Cash flow) offers a button per person that fills the
+receipt draft's amount and source with Pay's current take-home per payday (no bonuses, no
+what-if), editable, never saved by itself; a saved receipt keeps no link to Pay, and
+changing Pay never changes one. One or more
 people, each with a salary, how often they are paid (weekly, every two weeks, twice a month,
 monthly), and the taxes and deductions of their payslip as their own lines: a percentage or
 an amount per payday, coming off before tax (lowers taxable pay), as a tax (on taxable pay)
@@ -1259,7 +1346,7 @@ past salaries with the date each took effect. Several people get a household tot
 it is an estimate, not tax advice, and what the tables do and don't work out. Nothing of Pay
 is on the Overview.
 
-**Retirement.** A screen of its own (sidebar, View › Retirement ⌘6): from your age, the age
+**Retirement.** A screen of its own (sidebar, View › Retirement ⌘7): from your age, the age
 you would like to retire at and what you expect to spend each month, whether the money lasts
 and the earliest age at which it would. It starts from this book's accounts (the latest
 balances, with a tick-list of what counts: not the house or the car by default, never a
@@ -1674,6 +1761,28 @@ purpose):
   scenario actions are in a "…" menu. Overview's biggest changes leave out an account that
   was left blank in the latest snapshot (not recorded isn't zero). A month's spending bar is as
   tall as its total, refunds included.
+
+**Decided while building item 14's phase 2** (the engineer's choices within the designs):
+
+- The Spending period, Budgets' place, Cash flow's period, the payee and budget drills and
+  the CSV dialog are this session's, per open book (`App::open_book` resets them); nothing
+  of them is saved. A calendar year in Expenses keeps the year arithmetic exactly; Overview
+  keeps the calendar year whatever Expenses shows.
+- The designed household (`model::household`) is `demo_more::paid()` with Home's house icon,
+  the three loan bills a month from December 2024 (linked, answering three monthly
+  reminders), Water, Fiberlink, City Power & Light and Waste Services reminders, 34 receipts
+  and the 2026 budgets; `demo::data()` is unchanged.
+- A budget's bills open on Spending under a temporary period and a category chip; the
+  Budgets segment (or Back to budgets) puts Spending's own filter back.
+- A bill saved from a reminder answers that occurrence only when it is positive and pays
+  the reminder's debt (or the reminder has none); a refund, or a bill moved to another debt,
+  says the reminder is still open. Deleting a bill that answered one, editing it into a
+  refund or off the reminder's debt opens the occurrence again, said in the status line.
+- Cash flow's month detail opens Spending's bills on that month's dates (with a "Linked
+  loan bills" chip for that link); the receipts link opens Income on those dates.
+- CSV: written by the store's thread through a temp file beside the destination (as an
+  export is), refused inside Books or the backup history; the log names the destination
+  and the row count, never a cell. File › Export CSV… and Settings start on every bill.
 
 ## Quality bar
 

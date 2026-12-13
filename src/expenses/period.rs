@@ -10,7 +10,7 @@ use rune_kit::{Button, ButtonVariant, Kit, Menu, MenuItem};
 
 use crate::app::App;
 use crate::model::expenses::{Period, Scope};
-use crate::model::periods::{Choice, range_label, range_no_year, range_words};
+use crate::model::periods::{Choice, range_no_year, range_words};
 use crate::model::spending::Window;
 use crate::model::{Data, Date, Money};
 use crate::ui::{DateDraft, DateInput, FormDialog, icons, theme};
@@ -136,14 +136,6 @@ pub struct Note {
     pub before: Vec<String>,
     pub rows: Vec<(String, String)>,
     pub after: Vec<String>,
-}
-
-impl Note {
-    /// The whole note as one text (the button's accessible description).
-    pub fn words(&self) -> String {
-        let rows = self.rows.iter().map(|(a, b)| format!("{a} {b}"));
-        self.before.iter().cloned().chain(rows).chain(self.after.iter().cloned()).collect::<Vec<_>>().join("\n")
-    }
 }
 
 /// The note for a non-calendar window.
@@ -272,8 +264,7 @@ pub fn axis_labels(buckets: &[(Date, Date)], width: f32) -> Vec<String> {
         if n <= 12 && !long && buckets.first().is_some_and(|b| b.0.month() == 1) {
             return from.month_short().to_owned();
         }
-        if end && n > 1 { year }
-        else if long && from.month() == 1 { year }
+        if (end && n > 1) || (long && from.month() == 1) { year }
         else if every > 1 && i % every != 0 { String::new() }
         else { from.month_short().to_owned() }
     }).collect::<Vec<String>>();
@@ -296,9 +287,4 @@ pub fn bucket_words(from: Date, to: Date, total: Money, utilities: Money, prior:
     let dates = if from.day() == 1 && to == to.last_of_month() { from.month_year() } else { span(Period { from, to }) };
     let prior = prior.map_or_else(|| "no prior record".to_owned(), |p| format!("prior year {}", p.format(sym)));
     format!("{dates}, total {}, utilities {}, other spending {}, {prior}", total.format(sym), utilities.format(sym), (total - utilities).format(sym))
-}
-
-/// The toolbar label for a range (re-exported for tests).
-pub fn label(p: Period) -> String {
-    range_label(p)
 }

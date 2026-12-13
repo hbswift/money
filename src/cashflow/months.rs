@@ -9,7 +9,8 @@ use crate::expenses::period::DatesForm;
 use crate::model::expenses::Period;
 use crate::model::income::{Flow, rate_words};
 use crate::model::loans::Gap;
-use crate::model::periods::{Choice, buckets, range_words};
+use crate::model::periods::{Choice, buckets};
+
 use crate::model::{Date, Money};
 use crate::ui::{DateDraft, DateInput, EmptyState, FormDialog, MoneyText, icons, theme};
 

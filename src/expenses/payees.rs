@@ -236,7 +236,7 @@ pub fn drill_line(s: &App, d: &Data, k: &Kit, key: &str, ids: &[BillId]) -> El {
         .map_or_else(|| "No payee".to_owned(), |b| if key.is_empty() { "No payee".to_owned() } else { payees::tidy(&b.payee) });
     let sum: crate::model::Money = ids.iter().filter_map(|id| d.bill(*id)).map(|b| b.amount).sum();
     let chip = crate::ui::chip::Chip::new(label.clone()).max_width(220.0)
-        .on_remove(&format!("expenses/payee-chip/remove"), |s: &mut App, _: &mut Tx| s.expenses.payee = None)
+        .on_remove("expenses/payee-chip/remove", |s: &mut App, _: &mut Tx| s.expenses.payee = None)
         .build(k)
         .key("expenses/payee-chip");
     let summary = format!("{}  \u{b7}  {}", crate::model::book::plural(ids.len(), "bill"), sum.format(s.symbol()));
