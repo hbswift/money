@@ -10,6 +10,9 @@ use super::{Readable, Review};
 use crate::app::{App, Route};
 use crate::store::{Job, Reply};
 
+/// What the notice says when the backup catalog had to be made again.
+pub const REBUILT: &str = "Money\u{2019}s list of backups couldn\u{2019}t be read and was made again from the folders it found. If you copied backups to another folder, choose it again in Settings \u{203a} Backups.";
+
 impl App {
     fn backup_job(&self, job: Job) -> bool {
         match &self.store {
@@ -124,10 +127,18 @@ impl App {
     }
 
     /// The store's answers about backups (from `handle_reply`).
+    /// The backups as the store reads them now (a rebuilt catalog is said once).
+    pub fn take_backups_state(&mut self, state: crate::backups::State) {
+        if state.rebuilt {
+            self.notice = Some(REBUILT.to_owned());
+        }
+        self.backups.state = state;
+    }
+
     pub fn backup_reply(&mut self, reply: Reply) {
         match reply {
             Reply::Backups(state) => {
-                self.backups.state = *state;
+                self.take_backups_state(*state);
                 self.backups.checking = false;
             }
             Reply::FolderChecked { path, result } => {
@@ -143,6 +154,10 @@ impl App {
                 }
             }
             Reply::ReadableRemoved { name, removed, failed } => {
+                // A late answer about a book the app has left says nothing over another.
+                if self.book.as_deref() != Some(name.as_str()) {
+                    return;
+                }
                 if failed == 0 {
                     self.backups.readable = None;
                 } else if let Some(r) = self.backups.readable.as_mut().filter(|r| r.book == name) {

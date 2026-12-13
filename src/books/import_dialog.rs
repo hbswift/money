@@ -65,6 +65,8 @@ impl App {
         let mut form = ImportBook::new(before.source, name);
         form.file_password = before.file_password;
         form.preview = before.preview.filter(|p| matches!(p, Err(ReadError::Locked { .. })));
+        // A backup being restored stays one: its own words, its changed-since check, its notice.
+        form.backup = before.backup;
         self.read_for_import(form);
     }
 

@@ -170,8 +170,22 @@ pub fn startup(root: &Path, last: Option<&str>) -> Startup {
 
 /// [`startup`] with this session's keys: an encrypted book whose key is there opens; one
 /// without stays locked, and the app starts on its lock screen.
+#[cfg(test)]
 pub fn startup_with(root: &Path, last: Option<&str>, keys: &Keys) -> Startup {
+    startup_owning(root, last, keys, true)
+}
+
+/// What the notice says when the data folder's lock couldn't be taken.
+pub const NOT_ALONE: &str = "Money couldn\u{2019}t confirm it is the only copy open on this folder. If Money is open somewhere else, quit one of them.";
+
+/// [`startup_with`]; `owns`: this process holds the data folder's lock. Without it, nothing
+/// that assumes no other copy is at work runs (sweeping temp files, putting back books set
+/// aside), and a notice says so.
+pub fn startup_owning(root: &Path, last: Option<&str>, keys: &Keys, owns: bool) -> Startup {
     let mut notices = Vec::new();
+    if !owns {
+        notices.push(NOT_ALONE.to_owned());
+    }
     let mut migrated = None;
     match migrate(root) {
         Migration::Nothing => {}
@@ -187,9 +201,11 @@ pub fn startup_with(root: &Path, last: Option<&str>, keys: &Keys) -> Startup {
     }
     // Writes cut short by a crash leave temp files; this process holds the folder now, so
     // none of them is a write under way.
-    super::write::sweep_temps(&folder::books_dir(root));
-    // Books an older Money set aside as "from a newer Money" are books again.
-    notices.extend(super::recover::put_back(root).iter().map(super::recover::Recovered::words));
+    if owns {
+        super::write::sweep_temps(&folder::books_dir(root));
+        // Books an older Money set aside as "from a newer Money" are books again.
+        notices.extend(super::recover::put_back(root).iter().map(super::recover::Recovered::words));
+    }
     let mut books = folder::list(root, keys);
     let mut order: Vec<String> = Vec::new();
     order.extend(migrated.clone());

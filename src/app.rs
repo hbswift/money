@@ -320,7 +320,7 @@ impl App {
         changed |= self.lock_if_time_is_up();
         changed |= self.poll_prices();
         if let Some(state) = self.store.as_ref().and_then(Store::take_backups) {
-            self.backups.state = state;
+            self.take_backups_state(state);
             changed = true;
         }
         let replies = self.store.as_ref().map(Store::take_replies).unwrap_or_default();

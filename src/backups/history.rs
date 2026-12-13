@@ -62,6 +62,10 @@ pub struct Catalog {
     /// Every extra folder ever chosen.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub used: Vec<PathBuf>,
+    /// A damaged catalog was set aside and this one made from the folders found: said once
+    /// (the extra folder it named is forgotten), then cleared.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub rebuilt: bool,
 }
 
 /// One book's history.
@@ -187,7 +191,9 @@ impl Catalog {
             }
             Err(_) => {
                 folder::set_aside(&path)?;
-                Ok(Catalog::found(root, Catalog::default(), today))
+                let c = Catalog { rebuilt: true, ..Catalog::default() };
+                c.save(root).ok();
+                Ok(Catalog::found(root, c, today))
             }
         }
     }
@@ -208,14 +214,17 @@ impl Catalog {
         c.version = 1;
         let Ok(entries) = std::fs::read_dir(backups_dir(root)) else { return c };
         let live = folder::names(root);
+        // A Books folder that can't be read says nothing about which books are gone.
+        let books_read = std::fs::read_dir(folder::books_dir(root)).is_ok();
         for e in entries.filter_map(Result::ok) {
             let Some(dir) = e.file_name().to_str().map(str::to_owned) else { continue };
             // Only a folder that holds copies is taken as a book's history.
             if !e.path().is_dir() || !plain_folder(&dir) || c.books.iter().any(|b| b.folder == dir) || copies_in(&e.path()).is_empty() {
                 continue;
             }
-            let name = copies_in(&e.path()).first().and_then(|(_, p)| p.file_stem()).map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| dir.clone());
-            let deleted = (!live.iter().any(|n| same(n, &name))).then(|| Date::from_naive(today));
+            // Named for its newest copy: a renamed book's later copies carry its new name.
+            let name = copies_in(&e.path()).last().and_then(|(_, p)| p.file_stem()).map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| dir.clone());
+            let deleted = (books_read && !live.iter().any(|n| same(n, &name))).then(|| Date::from_naive(today));
             c.books.push(Entry { folder: dir, name, color: BookColor::default(), icon: BookIcon::default(), deleted });
         }
         c
@@ -399,7 +408,8 @@ pub fn list(root: &Path, today: NaiveDate) -> State {
         Ok(c) => c,
         Err(e) => return State { status: Status::Failed(e.to_string()), ..State::default() },
     };
-    if expire(root, &mut c, today) {
+    let rebuilt = std::mem::take(&mut c.rebuilt);
+    if expire(root, &mut c, today) || rebuilt {
         c.save(root).ok();
     }
     let mut books: Vec<History> = c
@@ -443,7 +453,7 @@ pub fn list(root: &Path, today: NaiveDate) -> State {
         failure: if x.path.is_dir() { x.failure() } else { Some(Failure::Unavailable) },
     });
     let used = c.used.iter().map(|p| super::state::Used { path: p.clone(), there: p.is_dir() }).collect();
-    State { status: Status::Ready, books, folder, used }
+    State { status: Status::Ready, books, folder, used, rebuilt }
 }
 
 /// The book `from` is now called `to`: its history follows it (its folder renamed where the
@@ -484,15 +494,15 @@ pub fn deleted(root: &Path, name: &str, today: NaiveDate) -> std::io::Result<()>
     c.save(root)
 }
 
-/// The book `name`'s copies on this Mac that anyone can read: every copy that isn't
-/// encrypted (a damaged one too: its contents may still be read with a text editor).
+/// The book `name`'s copies on this Mac that anyone can read: intact plain Money files (the
+/// handoff counts "intact readable files").
 pub fn readable(root: &Path, name: &str, today: NaiveDate) -> Vec<PathBuf> {
     let Ok(c) = Catalog::load(root, today) else { return Vec::new() };
     let Some(e) = c.live(name) else { return Vec::new() };
     copies_in(&backups_dir(root).join(&e.folder))
         .into_iter()
         .map(|(_, p)| p)
-        .filter(|p| std::fs::read(p).is_ok_and(|b| !folder::is_encrypted_bytes(&b)))
+        .filter(|p| std::fs::read(p).is_ok_and(|b| !folder::is_encrypted_bytes(&b) && folder::parse_with(&b, folder::Access::None).is_ok()))
         .collect()
 }
 

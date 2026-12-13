@@ -20,6 +20,8 @@ pub struct State {
     pub folder: Option<Folder>,
     /// Every extra folder ever chosen on this Mac (copies there are never removed).
     pub used: Vec<Used>,
+    /// The catalog was damaged and has just been made again (said once, in the notice).
+    pub rebuilt: bool,
 }
 
 /// An extra folder chosen at some time, and whether it is there now.

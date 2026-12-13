@@ -312,6 +312,12 @@ impl App {
 
     /// Settings' "Export a copy…": the system's Save dialog, then a copy written there.
     pub fn export_copy(&mut self, tx: &mut Tx) {
+        // A newer Money's book: the copy is the file's own bytes, never a document this build
+        // read (which may have dropped what it doesn't know).
+        if self.read_only() {
+            self.export_raw(tx);
+            return;
+        }
         let book = self.book_name().to_owned();
         let epoch = self.books.epoch;
         let suggested = folder::file_name(&book);

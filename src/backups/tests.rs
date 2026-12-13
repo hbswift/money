@@ -311,6 +311,13 @@ fn a_newer_moneys_book_is_looked_at_and_never_written() {
     rt.resolve_file_dialog(Some(dest.clone())).unwrap_or_else(|e| panic!("{e:?}"));
     settle(&mut rt);
     assert_eq!(std::fs::read(&dest).unwrap_or_default(), json);
+    // Settings › Export a copy… does the same (it used to send the document, and was refused).
+    let dest2 = out.0.join("Home settings copy.json");
+    rt.update(|s, tx| s.export_copy(tx));
+    frames(&mut rt, 2);
+    rt.resolve_file_dialog(Some(dest2.clone())).unwrap_or_else(|e| panic!("{e:?}"));
+    settle(&mut rt);
+    assert_eq!(std::fs::read(&dest2).unwrap_or_default(), json);
 }
 
 /// Every file under `dir`.
@@ -367,4 +374,29 @@ fn a_history_that_cant_be_written_fails_saves_but_never_loses_the_edits_at_quit(
     assert!(crate::testutil::saved(&dir.0, "Home").accounts.iter().any(|a| a.name == "Kept at quit"));
     assert_eq!(app.books.unkept, ["Home"]);
     assert!(crate::view_prefs::unkept_words(&app.books.unkept).is_some_and(|w| w.contains("saved Home without a backup")));
+}
+
+#[test]
+fn restoring_an_encrypted_backup_stays_a_restore_through_its_password() {
+    let (dir, _vault, mut rt) = setup("backups-restore-encrypted");
+    // An encrypted copy of Home in the history (made by hand, as a day with a password left it).
+    let lock = crate::books::crypt::Lock::with_cost("old password", crate::books::crypt::Cost::TEST).unwrap_or_else(|e| panic!("{e}"));
+    let copy = crate::backups::history::backups_dir(&dir.0).join("Home").join("2026-11-19 090000").join("Home.json");
+    std::fs::create_dir_all(copy.parent().unwrap_or(&dir.0)).unwrap_or_else(|e| panic!("{e}"));
+    folder::write_with(&copy, &demo::data(), Some(&lock)).unwrap_or_else(|e| panic!("{e:?}"));
+    let at = chrono::NaiveDate::from_ymd_opt(2026, 11, 19).and_then(|d| d.and_hms_opt(9, 0, 0)).unwrap_or_default();
+    rt.update(|s, _| s.restore_backup(copy.clone(), "Home".into(), at));
+    settle(&mut rt);
+    assert!(rt.state.books.import.as_ref().is_some_and(|f| f.backup.is_some() && f.file_locked()));
+    rt.update(|s, _| if let Some(f) = &mut s.books.import { f.file_password = crate::ui::PasswordDraft::holding("old password"); });
+    rt.update(|s, _| s.submit_import());
+    settle(&mut rt);
+    // Unlocked, it is still a backup's preview (its words, its checks), not a plain import.
+    let f = rt.state.books.import.as_ref().unwrap_or_else(|| panic!("the preview went"));
+    assert!(f.backup.is_some(), "still a restore after Unlock");
+    assert!(f.preview.as_ref().is_some_and(|p| p.is_ok()));
+    rt.click("books/import/submit");
+    settle(&mut rt);
+    assert_eq!(rt.state.book.as_deref(), Some("Home 2"));
+    assert!(folder::is_encrypted(&book_path(&dir.0, "Home 2")), "the restored book keeps the password it had that day");
 }

@@ -163,12 +163,14 @@ fn main() {
                 rune::MessageDialog::new(title).detail(words).kind(rune::MessageKind::Info).button(rune::MessageButton::default_action("OK")).show();
                 return;
             }
-            // An unwritable data folder: the app goes on, as it did before the lock, and its
-            // saves say what is wrong.
+            // The lock couldn't be taken (an unwritable folder, or a lock file Money can't
+            // open): the app goes on, but runs nothing that assumes it is alone and says so
+            // above every screen (`migrate::NOT_ALONE`).
             Err(books::single::Held::Io(e)) => unlocked = Some(e),
         }
     }
     let log = start_log(&view, root.as_deref());
+    let unlocked_owns = unlocked.is_none();
     if let Some(e) = unlocked {
         log.line("app", format!("the data folder couldn't be locked for this copy of Money ({e})"));
     }
@@ -178,7 +180,7 @@ fn main() {
     let startup = match &root {
         Some(r) => {
             let security = view.book.as_deref().and_then(|last| books::vault::prime(&vault, &keys, &books::folder::book_path(r, last)));
-            let mut startup = books::migrate::startup_with(r, view.book.as_deref(), &keys);
+            let mut startup = books::migrate::startup_owning(r, view.book.as_deref(), &keys, unlocked_owns);
             // Only the book that was primed has this lock (another may have opened instead).
             startup.security = security.filter(|_| startup.open.as_ref().map(|(n, _)| n.as_str()) == view.book.as_deref());
             startup

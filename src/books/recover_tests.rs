@@ -39,8 +39,8 @@ fn a_taken_name_leaves_the_file_aside_and_says_so() {
     aside(&dir.0, "Home.json", b"{\"version\": 2, \"accounts\": [], \"settings\": {}}");
     let kept = aside(&dir.0, "Home.json.corrupt-20261120-091500", &bytes);
     let found = put_back(&dir.0);
-    assert_eq!(found, vec![Recovered::Taken { file: "Home.json".into() }]);
-    assert_eq!(found[0].words(), "Home.json is already in Books. The other file was left where it was.");
+    assert!(matches!(&found[..], [Recovered::Taken { file, aside }] if file == "Home.json" && aside.starts_with("Home.json.corrupt-")));
+    assert!(found[0].words().starts_with("Home.json is already in Books. The other file was left where it was, as Home.json.corrupt-"));
     assert!(kept.exists());
 }
 

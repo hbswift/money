@@ -163,6 +163,23 @@ fn a_damaged_catalog_is_kept_aside_and_made_again() {
     assert_eq!(state.live("Home").map(|h| h.copies.len()), Some(1));
     let aside = std::fs::read_dir(backups_dir(&dir.0)).map(|d| d.filter_map(Result::ok).filter(|e| e.file_name().to_string_lossy().starts_with("catalog.json.corrupt-")).count()).unwrap_or(0);
     assert_eq!(aside, 1);
+    assert!(state.rebuilt, "said once");
+    assert!(!list(&dir.0, NaiveDate::from_ymd_opt(2026, 11, 20).unwrap()).rebuilt, "and not again");
+}
+
+#[test]
+fn a_rebuilt_catalog_names_a_renamed_books_folder_by_its_newest_copy() {
+    let dir = TempDir::new("history-rebuilt-renamed");
+    let backups = backups_dir(&dir.0);
+    // A book first called Home, then Household: its folder holds copies of both names.
+    for (stamp, file) in [("2026-10-01 090000", "Home.json"), ("2026-11-01 090000", "Household.json")] {
+        let p = backups.join("Home").join(stamp).join(file);
+        std::fs::create_dir_all(p.parent().unwrap_or(&backups)).unwrap_or_else(|e| panic!("{e}"));
+        std::fs::write(&p, b"{}").unwrap_or_else(|e| panic!("{e}"));
+    }
+    write(&book_path(&dir.0, "Household"), &Data::new_file()).unwrap_or_else(|e| panic!("{e}"));
+    let state = list(&dir.0, NaiveDate::from_ymd_opt(2026, 11, 20).unwrap());
+    assert_eq!(state.live("Household").map(|h| h.copies.len()), Some(2), "not marked deleted: {state:?}");
 }
 
 #[test]
@@ -202,6 +219,7 @@ fn a_damaged_catalog_naming_books_or_a_path_never_removes_anything_outside_the_h
 fn a_stray_folder_isnt_taken_as_a_history_and_expiry_removes_only_copies() {
     let dir = TempDir::new("history-stray");
     let backups = backups_dir(&dir.0);
+    std::fs::create_dir_all(crate::books::folder::books_dir(&dir.0)).unwrap_or_else(|e| panic!("{e}"));
     // A folder of someone's own files in Backups: not a history, never adopted.
     let stray = backups.join("Photos");
     std::fs::create_dir_all(&stray).unwrap_or_else(|e| panic!("{e}"));

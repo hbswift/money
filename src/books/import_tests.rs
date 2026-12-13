@@ -178,3 +178,13 @@ fn a_file_chosen_again_starts_again_with_nothing_typed_for_it() {
     let f = app.books.import.as_ref().unwrap_or_else(|| panic!("the preview"));
     assert!(f.file_password.is_empty() && f.opened_with.is_none());
 }
+
+#[test]
+fn a_file_from_a_newer_money_is_refused_in_the_preview_not_after_import() {
+    let dir = TempDir::new("import-newer-level");
+    let mut newer = demo::data();
+    newer.level = crate::model::LEVEL + 1;
+    let source = dir.0.join("Newer.json");
+    std::fs::write(&source, serde_json::to_vec_pretty(&newer).unwrap_or_default()).unwrap_or_else(|e| panic!("{e}"));
+    assert!(matches!(folder::inspect(&source), Err(folder::ReadError::Newer(_))));
+}

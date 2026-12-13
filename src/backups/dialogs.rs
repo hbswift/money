@@ -151,9 +151,14 @@ fn readable(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let mut body = col().w_full().gap(15.0);
     // The folders copies may have gone to: never touched from here.
     let used = &s.backups.state.used;
-    if !used.is_empty() {
+    {
         let mut lines = col().w_full().gap(6.0);
-        for (i, u) in used.iter().enumerate() {
+        // With no folder known, the handoff's fallback: copies saved elsewhere (an export, a
+        // file copied in Finder) are out of Money's reach too.
+        if used.is_empty() {
+            lines = lines.child(text("Money can\u{2019}t remove copies you saved elsewhere.").font(k.ty.ui).color(k.c.text_base).wrap());
+        }
+        for u in used {
             let (path, there) = (&u.path, u.there);
             let name = destination_name(path);
             lines = lines.child(text(format!("Money won\u{2019}t remove files in {name}. You can review those copies in Finder.")).font(k.ty.ui).color(k.c.text_base).wrap());
@@ -173,7 +178,7 @@ fn readable(s: &App, k: &Kit, layer: &mut Vec<El>) {
                 })
                 .build(&link)
                 .label(format!("Show {name} in Finder"))
-                .key(format!("backups/readable/reveal-{i}"));
+                .key(format!("backups/readable/reveal-{}", path.display()));
             lines = lines.child(row().child(reveal));
             if !there {
                 lines = lines.child(text(format!("Reconnect {name} to show this folder.")).font(k.ty.small).color(k.c.text_muted).wrap());

@@ -21,8 +21,8 @@ const MARK: &str = ".json.corrupt-";
 pub enum Recovered {
     /// The file is the book `file` again.
     PutBack { file: String },
-    /// A book has that name; the file aside was left as it was.
-    Taken { file: String },
+    /// A book has that name; the file aside (`aside`, its name in Books) was left as it was.
+    Taken { file: String, aside: String },
 }
 
 impl Recovered {
@@ -30,7 +30,7 @@ impl Recovered {
     pub fn words(&self) -> String {
         match self {
             Recovered::PutBack { file } => format!("Put {file} back in Books."),
-            Recovered::Taken { file } => format!("{file} is already in Books. The other file was left where it was."),
+            Recovered::Taken { file, aside } => format!("{file} is already in Books. The other file was left where it was, as {aside} in the Books folder: rename it to end in .json and import it to open it as another book."),
         }
     }
 }
@@ -72,15 +72,16 @@ pub fn put_back(root: &Path) -> Vec<Recovered> {
             continue;
         }
         let file = folder::file_name(&name);
+        let aside_name = aside.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let target = folder::book_path(root, &name);
         let taken = folder::names(root).iter().any(|n| n.to_lowercase() == name.to_lowercase());
         if taken {
-            done.push(Recovered::Taken { file });
+            done.push(Recovered::Taken { file, aside: aside_name });
             continue;
         }
         match folder::move_no_clobber(&aside, &target) {
             Ok(()) => done.push(Recovered::PutBack { file }),
-            Err(folder::PlaceError::Exists) => done.push(Recovered::Taken { file }),
+            Err(folder::PlaceError::Exists) => done.push(Recovered::Taken { file, aside: aside_name }),
             Err(folder::PlaceError::Io(_)) => {}
         }
     }
