@@ -1,0 +1,304 @@
+//! The Spending period (B10): the picker beside the title (calendar years, the last 12
+//! months, the last 12 full months, Choose dates…), the Choose dates dialog, and the line
+//! above the figures that names the dates and what changes compare.
+//!
+//! The period is this session's, per open book (`expenses::Ui::period`): nothing of it is
+//! saved, and opening another book starts again on the current year.
+
+use rune::{El, Tx, col, el, row, text};
+use rune_kit::{Button, ButtonVariant, Kit, Menu, MenuItem};
+
+use crate::app::App;
+use crate::model::expenses::{Period, Scope};
+use crate::model::periods::{Choice, range_label, range_no_year, range_words};
+use crate::model::spending::Window;
+use crate::model::{Data, Date, Money};
+use crate::ui::{DateDraft, DateInput, FormDialog, icons, theme};
+
+/// The Choose dates dialog's two dates.
+#[derive(Clone, Debug)]
+pub struct DatesForm {
+    pub from: DateDraft,
+    pub to: DateDraft,
+}
+
+/// The picker beside the title: a menu named "Spending period, {selection}".
+pub fn picker(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
+    let ui = &s.expenses;
+    let choice = ui.choice(s.today);
+    let label = choice.label();
+    let trigger = Button::new(label.clone())
+        .variant(ButtonVariant::Ghost)
+        .trailing_with(|ink| rune::icon(&icons::CHEVRON_DOWN, 12.0).color(ink))
+        .on_press(|s: &mut App, _: &mut Tx| s.expenses.period_menu = !s.expenses.period_menu)
+        .build(k)
+        .key("expenses/period-button")
+        .label(format!("Spending period, {label}"))
+        .help(range_words(choice.resolve(s.today)));
+    let mut m = Menu::new("expenses/period")
+        .trigger(trigger)
+        .open(ui.period_menu)
+        .min_width(217.0)
+        .max_width(217.0)
+        .focus_return("expenses/period-button")
+        .on_close(|s: &mut App| s.expenses.period_menu = false);
+    if ui.period_menu {
+        m = m.group_label("Calendar years");
+        for year in s.data.bill_years(s.today) {
+            m = m.item(MenuItem::new(year.to_string()).key(format!("expenses/period-{year}"))
+                .checked(choice == Choice::Year(year))
+                .on_select(move |s: &mut App| s.set_spending_period(Choice::Year(year))));
+        }
+        m = m.separator().group_label("Through today")
+            .item(MenuItem::new("Last 12 months").key("expenses/period-last-12").checked(choice == Choice::Last12)
+                .on_select(|s: &mut App| s.set_spending_period(Choice::Last12)))
+            .separator()
+            .item(MenuItem::new("Last 12 full months").key("expenses/period-full-months").checked(choice == Choice::Last12Full)
+                .on_select(|s: &mut App| s.set_spending_period(Choice::Last12Full)))
+            .item(MenuItem::new("Choose dates\u{2026}").key("expenses/period-dates").checked(matches!(choice, Choice::Dates(_)))
+                .on_select(|s: &mut App| s.open_choose_dates()));
+    }
+    m.build(k, layer)
+}
+
+/// The Choose dates dialog (64, 65): From and Through, a preview of what they hold, and Show
+/// spending, off while the dates are incomplete or reversed.
+pub fn dates_dialog(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>) {
+    let Some(form) = &s.expenses.dates else { return };
+    let (from, to) = (form.from.date(), form.to.date());
+    let fields = row().w_full().gap(17.0).items_start()
+        .child(col().grow(1.0).w(0.0).child(DateInput::new(&form.from).label("From").inline(true).key("expenses/dates/from")
+            .build(k, layer, |s: &mut App| &mut s.expenses.dates.get_or_insert_with(|| blank(s.today)).from)))
+        .child(col().grow(1.0).w(0.0).child(DateInput::new(&form.to).label("Through").inline(true).key("expenses/dates/to")
+            .build(k, layer, |s: &mut App| &mut s.expenses.dates.get_or_insert_with(|| blank(s.today)).to)));
+    let preview = match (from, to) {
+        (Some(a), Some(b)) if b < a => callout(k, &format!("Choose an end date on or after {}.", a.short())),
+        (Some(a), Some(b)) => {
+            let p = Period { from: a, to: b };
+            let n = d.bills_in(p, s.expenses.scope).count();
+            let sum = d.total(p, s.expenses.scope);
+            preview(k, &crate::model::book::plural(n, "bill"), &sum.format(s.symbol()), &range_words(p))
+        }
+        _ => el(),
+    };
+    let ok = matches!((from, to), (Some(a), Some(b)) if a <= b);
+    FormDialog::new("expenses/dates", "Choose dates")
+        .in_book(s, k)
+        .width(456.0)
+        .open(true)
+        .field(fields)
+        .field(preview.mt(16.0))
+        .field(row().w_full().gap(8.0).items_start().mt(16.0)
+            .child(rune::icon(&icons::INFO, 14.0).color(k.c.icon_muted).mt(2.0).a11y_hidden())
+            .child(text("Both dates are included. A custom period stays fixed. Last 12 months moves forward daily.")
+                .font(k.ty.small).color(k.c.text_muted).wrap().grow(1.0).w(0.0)))
+        .submit_enabled(ok)
+        .submit("Show spending", |s: &mut App, tx: &mut Tx| s.submit_choose_dates(tx))
+        .on_cancel(|s: &mut App, _: &mut Tx| s.expenses.dates = None)
+        .build(k, layer);
+}
+
+fn blank(today: Date) -> DatesForm {
+    DatesForm { from: DateDraft::new(today), to: DateDraft::new(today) }
+}
+
+fn preview(k: &Kit, count: &str, sum: &str, range: &str) -> El {
+    row().key("expenses/dates/preview").w_full().gap(12.0).items_center().py(11.0).px(13.0).radius(10.0).fill(theme::tint(k)).role("status")
+        .label(format!("{range}: {count}, {sum}"))
+        .child(text(count.to_owned()).font(k.ty.ui_medium).color(k.c.text_base).grow(1.0))
+        .child(text(sum.to_owned()).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base).single_line())
+}
+
+fn callout(k: &Kit, words: &str) -> El {
+    row().key("expenses/dates/error").w_full().gap(9.0).items_start().py(11.0).px(13.0).radius(10.0)
+        .fill(k.c.danger.bg).role("alert").label(words.to_owned())
+        .child(rune::icon(&icons::WARNING, 16.0).color(k.c.danger.fg))
+        .child(text(words.to_owned()).font(theme::body(13.0, 450.0, 19.0)).color(k.c.text_base).wrap().grow(1.0).w(0.0))
+}
+
+/// One to ten in words, numerals after.
+fn count_words(n: i64) -> String {
+    const WORDS: [&str; 11] = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
+    usize::try_from(n).ok().and_then(|i| WORDS.get(i)).map_or_else(|| n.to_string(), |w| (*w).to_owned())
+}
+
+/// `Nov 21 – 30, 2025`: a span inside one month said once.
+fn span(p: Period) -> String {
+    if p.from.year() == p.to.year() && p.from.month() == p.to.month() && p.from != p.to {
+        return format!("{} {} \u{2013} {}, {}", p.from.month_short(), p.from.day(), p.to.day(), p.to.year());
+    }
+    range_words(p)
+}
+
+/// What the "Which dates are compared?" note says, paragraph by paragraph, with the two
+/// amount rows as `(range, amount)` pairs.
+pub struct Note {
+    pub before: Vec<String>,
+    pub rows: Vec<(String, String)>,
+    pub after: Vec<String>,
+}
+
+impl Note {
+    /// The whole note as one text (the button's accessible description).
+    pub fn words(&self) -> String {
+        let rows = self.rows.iter().map(|(a, b)| format!("{a} {b}"));
+        self.before.iter().cloned().chain(rows).chain(self.after.iter().cloned()).collect::<Vec<_>>().join("\n")
+    }
+}
+
+/// The note for a non-calendar window.
+pub fn note(s: &App, d: &Data, w: &Window, scope: Scope) -> Note {
+    let sym = s.symbol();
+    let Some(last) = w.last.filter(|p| d.has_bills(*p, scope)) else {
+        return Note { before: vec!["There are no earlier bills for these dates. Money shows the full total without a change.".into()], rows: Vec::new(), after: Vec::new() };
+    };
+    let mut before = Vec::new();
+    let mut after = Vec::new();
+    let (full, this, prior) = (d.total(w.full, scope), d.total(w.this, scope), d.total(last, scope));
+    if let (Some(first), Some(_)) = (d.first_bill_date(), w.since) {
+        let original = w.full.from.with_year(w.full.from.year() - 1);
+        let months = crate::model::periods::buckets(Period { from: original, to: last.from.add_days(-1) }).len();
+        if s.expenses.tags.is_active() {
+            before.push(format!("The first matching bill is dated {}.", first.short()));
+        } else if months > 1 {
+            before.push("Tracking began after the earlier period started.".into());
+        } else {
+            before.push(format!("{}\u{2019}s first bill is dated {}. There\u{2019}s no earlier {} to compare.", s.book_name(), first.short(), original.month_long()));
+        }
+    } else {
+        before.push("The same dates are used in both years.".into());
+    }
+    if last.to >= w.this.from {
+        before.push("These ranges share some dates.".into());
+    }
+    let rows = vec![
+        (range_words(w.this), this.format(sym)),
+        (range_words(last), prior.format(sym)),
+        ("Change".to_owned(), (this - prior).format_signed(sym)),
+    ];
+    if w.this.from > w.full.from {
+        let cut = Period { from: w.full.from, to: w.this.from.add_days(-1) };
+        let days = cut.from.days_until(cut.to) + 1;
+        let tail = if days == 1 { "That day is omitted only from changes.".to_owned() } else { format!("Those {} days are omitted only from changes.", count_words(days)) };
+        after.push(format!("The full {} includes {} from {}. {tail}", full.format(sym), (full - this).format(sym), span(cut)));
+    }
+    Note { before, rows, after }
+}
+
+/// The line over the figures on a non-calendar page (62): the dates and their kind, and what
+/// changes compare with the "i".
+pub fn date_line(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &Window, compact: bool) -> El {
+    let scope = s.expenses.scope;
+    let mut left = row().gap(10.0).items_center().shrink().min_w(0.0)
+        .child(text(range_words(w.full)).font(theme::body(13.5, 560.0, 19.0)).color(k.c.text_base).single_line());
+    if !compact {
+        left = left.child(text(w.choice.kind_words()).font(theme::body(13.5, 450.0, 19.0)).color(k.c.text_muted).single_line());
+    }
+    let has_last = w.last.is_some_and(|p| d.has_bills(p, scope));
+    let long = w.this.from.add_months(12) <= w.this.to;
+    let words = match (has_last, compact, long) {
+        (false, _, _) => "No earlier period to compare".to_owned(),
+        (true, true, _) => format!("Changes use {}.", range_no_year(w.this)),
+        (true, false, true) => "Changes compare the same dates one year earlier.".to_owned(),
+        (true, false, false) => format!("Changes compare {} in both years.", range_no_year(w.this)),
+    };
+    let note = note(s, d, w, scope);
+    let tip = crate::ui::info::info_tip_rows(k, layer, "expenses/compared", "Which dates are compared?", &note.before, &note.rows, &note.after,
+        s.expenses.period_info, |s: &mut App, open| s.expenses.period_info = open);
+    let right = row().gap(8.0).items_center().shrink().min_w(0.0)
+        .child(text(words).font(theme::body(13.0, 450.0, 19.0)).color(k.c.text_muted).wrap().shrink().min_w(0.0))
+        .child(tip);
+    row().key("expenses/period-line").w_full().min_h(24.0).gap(16.0).items_center().flex_wrap().justify_between()
+        .label(format!("{} {}", range_words(w.full), w.choice.kind_words()))
+        .child(left).child(right)
+}
+
+impl App {
+    /// The period the Spending page shows.
+    pub fn set_spending_period(&mut self, choice: Choice) {
+        self.expenses.period = Some(choice);
+        self.expenses.period_menu = false;
+        self.expenses.period_info = false;
+        self.expenses.hover = None;
+    }
+
+    /// Choose dates…: the dialog, prefilled with the last fixed range or the dates shown.
+    pub fn open_choose_dates(&mut self) {
+        self.expenses.period_menu = false;
+        let p = self.expenses.last_dates.unwrap_or_else(|| self.expenses.choice(self.today).resolve(self.today));
+        self.expenses.dates = Some(DatesForm { from: DateDraft::new(p.from), to: DateDraft::new(p.to) });
+    }
+
+    /// Show spending: both dates at once, or nothing while they're incomplete or reversed.
+    pub fn submit_choose_dates(&mut self, _tx: &mut Tx) {
+        let Some(f) = &mut self.expenses.dates else { return };
+        let (from, to) = (f.from.validate(), f.to.validate());
+        let (Some(from), Some(to)) = (from, to) else { return };
+        if to < from {
+            return;
+        }
+        let p = Period { from, to };
+        self.expenses.dates = None;
+        self.expenses.last_dates = Some(p);
+        self.set_spending_period(Choice::Dates(p));
+    }
+}
+
+/// `Spent in 12 months`, `Spent in this period`: the strip's first title off the calendar.
+pub fn spent_title(choice: Choice) -> &'static str {
+    match choice {
+        Choice::Dates(_) => "Spent in this period",
+        _ => "Spent in 12 months",
+    }
+}
+
+/// `in 12 months` / `in this period`, for the utilities-only titles.
+pub fn in_period(choice: Choice) -> &'static str {
+    match choice {
+        Choice::Dates(_) => "in this period",
+        _ => "in 12 months",
+    }
+}
+
+/// A bucket's axis label: the end months with a year (`Nov ’25`), every January with one on
+/// a long period, other months short; thinned so labels don't collide.
+pub fn axis_labels(buckets: &[(Date, Date)], width: f32) -> Vec<String> {
+    let n = buckets.len();
+    let long = n > 13;
+    let every = if n == 0 { 1 } else { ((n as f32 * 34.0) / width.max(1.0)).ceil().max(1.0) as usize };
+    let labels = buckets.iter().enumerate().map(|(i, (from, _))| {
+        let end = i == 0 || i + 1 == n;
+        let year = format!("{} \u{2019}{:02}", from.month_short(), from.year().rem_euclid(100));
+        if n <= 12 && !long && buckets.first().is_some_and(|b| b.0.month() == 1) {
+            return from.month_short().to_owned();
+        }
+        if end && n > 1 { year }
+        else if long && from.month() == 1 { year }
+        else if every > 1 && i % every != 0 { String::new() }
+        else { from.month_short().to_owned() }
+    }).collect::<Vec<String>>();
+    // Neighbours that would collide: a label with a year next to another label gives way
+    // (the last end month never does).
+    let mut out = labels;
+    for i in 1..n {
+        let (a, b) = (out[i - 1].len(), out[i].len());
+        if a == 0 || b == 0 || (a < 5 && b < 5) || n <= 13 {
+            continue;
+        }
+        if i + 1 == n { out[i - 1].clear() } else { out[i].clear() }
+    }
+    out
+}
+
+/// A bucket's accessible name: `{dates}, total {a}, utilities {b}, other spending {c}, prior
+/// year {d}` (or `no prior record`).
+pub fn bucket_words(from: Date, to: Date, total: Money, utilities: Money, prior: Option<Money>, sym: &str) -> String {
+    let dates = if from.day() == 1 && to == to.last_of_month() { from.month_year() } else { span(Period { from, to }) };
+    let prior = prior.map_or_else(|| "no prior record".to_owned(), |p| format!("prior year {}", p.format(sym)));
+    format!("{dates}, total {}, utilities {}, other spending {}, {prior}", total.format(sym), utilities.format(sym), (total - utilities).format(sym))
+}
+
+/// The toolbar label for a range (re-exported for tests).
+pub fn label(p: Period) -> String {
+    range_label(p)
+}

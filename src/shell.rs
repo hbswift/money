@@ -154,7 +154,11 @@ fn sidebar_toggle(k: &Kit, open: bool) -> El {
         .key("sidebar-toggle-button")
 }
 
-fn toolbar(s: &App, k: &Kit, layer: &mut Vec<El>, bar: TopBar, available: f32, inset: f32) -> (Toolbar, Option<El>) {
+fn toolbar(s: &App, k: &Kit, layer: &mut Vec<El>, mut bar: TopBar, available: f32, inset: f32) -> (Toolbar, Option<El>) {
+    // A screen's own fixed row sits under the toolbar at every size, before any controls
+    // the room test moves down.
+    let fixed = bar.row.take().map(|r| col().key("view-row").w_full().items_center().px(theme::PAGE_PAD).pb(6.0)
+        .child(r.w_full().h(30.0).max_w(theme::PAGE_MAX_W - 2.0 * theme::PAGE_PAD)));
     let open = s.sidebar.is_open();
     let mut t = Toolbar::new();
     if !open {
@@ -217,6 +221,8 @@ fn toolbar(s: &App, k: &Kit, layer: &mut Vec<El>, bar: TopBar, available: f32, i
     }
     let below = (!below.is_empty()).then(|| row().key("scope-row").w_full().gap(8.0).items_center()
         .flex_wrap().px(theme::PAGE_PAD).pb(6.0).children(below));
+    let rows: Vec<El> = fixed.into_iter().chain(below).collect();
+    let below = (!rows.is_empty()).then(|| col().w_full().children(rows));
     (t, below)
 }
 

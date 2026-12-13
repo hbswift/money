@@ -13,7 +13,12 @@ use crate::ui::TextDraft;
 impl App {
     /// Shows `year`.
     pub fn set_expense_year(&mut self, year: i32) {
-        self.expenses.year = Some(year);
+        self.set_spending_period(crate::model::periods::Choice::Year(year));
+    }
+
+    /// Spending, Budgets or Recurring bills.
+    pub fn set_expenses_view(&mut self, view: super::View) {
+        self.expenses.view = view;
         self.expenses.hover = None;
     }
 

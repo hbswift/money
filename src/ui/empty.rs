@@ -20,12 +20,14 @@ pub struct EmptyState {
     message: String,
     icon: Option<&'static Icon>,
     action: Option<Action>,
+    before: Option<Action>,
+    glyph: Option<&'static Icon>,
     short: bool,
 }
 
 impl EmptyState {
     pub fn new(title: impl Into<String>, message: impl Into<String>) -> EmptyState {
-        EmptyState { title: title.into(), message: message.into(), icon: None, action: None, short: false }
+        EmptyState { title: title.into(), message: message.into(), icon: None, action: None, before: None, glyph: None, short: false }
     }
 
     pub fn icon(mut self, i: &'static Icon) -> Self {
@@ -34,10 +36,17 @@ impl EmptyState {
     }
 
     /// The primary button: its key, label and press.
+    /// A leading icon on the primary button (set before [`EmptyState::action`]).
+    pub fn action_icon(mut self, glyph: &'static Icon) -> Self {
+        self.glyph = Some(glyph);
+        self
+    }
+
     pub fn action<S: 'static>(mut self, key: &str, label: &str, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
-        let (key, label) = (key.to_owned(), label.to_owned());
+        let (key, label, glyph) = (key.to_owned(), label.to_owned(), self.glyph);
         self.action = Some(Box::new(move |k: &Kit| {
-            Button::new(label).variant(ButtonVariant::Contrast).disabled(super::edits::locked()).on_press(f).build(k).key(key)
+            let b = Button::new(label).variant(ButtonVariant::Contrast).disabled(super::edits::locked()).on_press(f);
+            match glyph { Some(g) => b.icon(g), None => b }.build(k).key(key)
         }));
         self
     }
@@ -47,6 +56,13 @@ impl EmptyState {
     pub fn neutral_action<S: 'static>(mut self, key: &str, label: &str, glyph: &'static Icon, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
         let (key, label) = (key.to_owned(), label.to_owned());
         self.action = Some(Box::new(move |k: &Kit| Button::new(label).variant(ButtonVariant::Neutral).icon(glyph).disabled(super::edits::locked()).on_press(f).build(k).key(key)));
+        self
+    }
+
+    /// A neutral button before the primary one (66: "Choose dates…" beside "Add bill…").
+    pub fn before_action<S: 'static>(mut self, key: &str, label: &str, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
+        let (key, label) = (key.to_owned(), label.to_owned());
+        self.before = Some(Box::new(move |k: &Kit| Button::new(label).variant(ButtonVariant::Neutral).on_press(f).build(k).key(key)));
         self
     }
 
@@ -71,8 +87,8 @@ impl EmptyState {
         body = body
             .child(text(self.title).font(SECTION_TITLE).color(k.c.text_base).role("heading"))
             .child(text(self.message).font(k.ty.ui).color(k.c.text_muted).wrap().align(rune::Align::Center));
-        if let Some(action) = self.action {
-            body = body.child(row().pt(6.0).child(action(k)));
+        if self.action.is_some() || self.before.is_some() {
+            body = body.child(row().pt(6.0).gap(10.0).children(self.before.map(|b| b(k))).children(self.action.map(|a| a(k))));
         }
         col()
             .w_full()

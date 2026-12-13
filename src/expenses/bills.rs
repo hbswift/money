@@ -10,7 +10,7 @@ use rune_kit::{Cell, Kit, Select, SelectOption, SortDir, Table, TableColumn, Tab
 
 use super::summary::category_label;
 use crate::app::App;
-use crate::model::expenses::{Period, Scope};
+use crate::model::expenses::Scope;
 use crate::model::{BillId, CategoryId, Data};
 use crate::ui::{self, MoneyText, badges, icons, theme};
 
@@ -33,40 +33,77 @@ pub fn selected(s: &App, shown: &[BillId]) -> Option<BillId> {
 
 /// The list and the grid share the year, scope and tag choices. Category
 /// and free-text filters are local to the list.
-pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, year: i32, width: f32) -> El {
+pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &crate::model::spending::Window, width: f32) -> El {
+    let within = w.in_words();
     let ui = &s.expenses;
+    let compact = width < 682.0;
     let grid_label = if ui.scope == Scope::Utilities { "Utilities by month" } else { "Month by category" };
-    let tabs = rune_kit::SegmentedControl::new(&["Bills", grid_label], Some(usize::from(ui.grid_tab)))
-        .label("Show").as_tabs().scrolls(false).width(Some(190.0))
-        .on_pick(|s: &mut App, i: usize, _: &mut Tx| s.expenses.grid_tab = i == 1)
+    let tab = if ui.payees_tab { 2 } else { usize::from(ui.grid_tab) };
+    let tabs = rune_kit::SegmentedControl::new(&["Bills", grid_label, "Payees"], Some(tab))
+        .label("Show").as_tabs().scrolls(false)
+        .on_pick(|s: &mut App, i: usize, _: &mut Tx| {
+            s.expenses.grid_tab = i == 1;
+            s.expenses.payees_tab = i == 2;
+        })
         .build(&theme::segments(k)).key("expenses/lower-tabs");
-    let mut head = row().w_full().gap(14.0).items_center().flex_wrap().child(tabs);
-    let tags = (!ui.tags.is_active()).then(|| super::tags::menu(s, k, layer, year)).flatten();
-    let body = if ui.grid_tab {
-        head = head.child(el().grow(1.0)).children(tags);
-        super::tables::grid(s, d, k, year, width)
-    } else {
-        let ids = if ui.search.text.trim().is_empty() {
-            d.bill_list(year, ui.scope, ui.category)
+    let export = rune_kit::Button::new("Export CSV\u{2026}").variant(rune_kit::ButtonVariant::Neutral)
+        .control_size(rune_kit::ControlSize::Small).icon(&icons::FILE)
+        .on_press(|s: &mut App, _: &mut Tx| {
+            let from = if s.expenses.payees_tab { crate::csv::Origin::Payees } else if s.expenses.grid_tab { crate::csv::Origin::Grid } else { crate::csv::Origin::Bills };
+            s.open_csv_export(Some(from));
+        })
+        .build(k).key("expenses/export-csv");
+    let tags = (!ui.tags.is_active()).then(|| super::tags::menu(s, k, layer, w)).flatten();
+    // Wide: one row (tabs, count, spacer, filters, Export CSV…). Compact: tabs and Export on
+    // the first line, the count and filters on the second (77).
+    let lay = |count: Option<El>, actions: Option<El>, controls: Vec<El>| -> El {
+        if compact {
+            col().w_full().gap(8.0)
+                .child(row().w_full().gap(14.0).items_center().child(tabs.clone()).child(el().grow(1.0)).child(export.clone()))
+                .child(row().w_full().gap(14.0).items_center().flex_wrap().children(count).children(actions).child(el().grow(1.0)).children(controls))
         } else {
-            d.matching_bills(year, ui.scope, ui.category, &ui.search.text)
-        };
+            row().w_full().gap(14.0).items_center().flex_wrap().child(tabs.clone()).children(count).children(actions)
+                .child(el().grow(1.0)).child(row().gap(12.0).items_center().children(controls)).child(export.clone())
+        }
+    };
+    if ui.payees_tab {
+        let ranking = super::payees::ranking(s, d, w);
+        let count = text(super::payees::count_words(&ranking)).font(k.ty.small).color(k.c.text_muted).single_line();
+        let head = lay(Some(count), None, vec![filter(s, d, k, layer, w), super::payees::search(s, k)]);
+        let body = super::payees::list(s, d, k, w, ranking, width);
+        return col().key("expenses/lower").w_full().mt(3.0).pt(19.0).gap(13.0)
+            .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base).child(head).child(body);
+    }
+    let (head, body) = if ui.grid_tab {
+        (lay(None, None, tags.into_iter().collect()), super::tables::grid(s, d, k, w, width))
+    } else {
+        let mut ids = d.matching_in(w.full, ui.scope, ui.category, &ui.search.text);
+        if let Some(key) = &ui.payee {
+            ids = super::payees::drill_ids(d, ids, key);
+        }
         let current = selected(s, &ids);
         let count = crate::model::book::plural(ids.len(), "bill");
         let order = if ui.bills.sort() == Some(("date", SortDir::Ascending)) { "oldest first" } else { "newest first" };
-        head = head.child(text(count.clone()).font(k.ty.small).color(k.c.text_muted)
-            .label(format!("{count} in {year} · {order}")).single_line());
-        if current.is_some() { head = head.child(actions(k, current)); }
-        let controls = row().key("expenses/bills").gap(8.0).items_center().flex_wrap()
-            .child(filter(s, d, k, layer, year)).children(tags).child(search(s, k));
-        head = head.child(el().grow(1.0)).child(controls);
+        let count_el = (ui.payee.is_none()).then(|| text(count.clone()).font(k.ty.small).color(k.c.text_muted)
+            .label(format!("{count} {within} \u{b7} {order}")).single_line());
+        let actions_el = current.is_some().then(|| actions(k, current));
+        let mut controls = vec![filter(s, d, k, layer, w)];
+        controls.extend(tags);
+        controls.push(search(s, k));
+        let mut head = lay(count_el, actions_el, controls);
+        if let Some(key) = &ui.payee {
+            head = col().w_full().gap(12.0).child(head).child(super::payees::drill_line(s, d, k, key, &ids));
+        }
         let mut list = col().w_full().gap(8.0);
         if ids.is_empty() {
             let what = ui.category.and_then(|c| d.category(c)).map_or("bills".to_owned(), |c| format!("{} bills", c.name));
             let tagged = if ui.tags.is_active() { format!(" tagged {}", ui.tags.words()) } else { String::new() };
-            let matching = if ui.search.text.is_empty() { String::new() } else { format!(" matching “{}”", ui.search.text.trim()) };
-            list = list.child(text(format!("No {what}{tagged}{matching} in {year}.")).font(k.ty.ui).color(k.c.text_muted)
-                .wrap().key("expenses/bills/none").py(18.0));
+            let matching = if ui.search.text.is_empty() { String::new() } else { format!(" matching \u{201c}{}\u{201d}", ui.search.text.trim()) };
+            let words = match &ui.payee {
+                Some(_) => "No bills for this payee in this period.".to_owned(),
+                None => format!("No {what}{tagged}{matching} {within}."),
+            };
+            list = list.child(text(words).font(k.ty.ui).color(k.c.text_muted).wrap().key("expenses/bills/none").py(18.0));
         } else {
             list = list.child(table(s, k, &ids, width));
         }
@@ -74,7 +111,7 @@ pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, year: i32, width: 
             .child(text("Select a bill to edit or delete it. Double-click or press Return to edit.")
                 .font(k.ty.small).color(k.c.text_muted).wrap().shrink().min_w(0.0).grow(1.0));
         if current.is_none() { hint = hint.child(actions(k, None)); }
-        list.child(hint)
+        (head, list.child(hint))
     };
     col().key("expenses/lower").w_full().mt(3.0).pt(19.0).gap(10.0)
         .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base).child(head).child(body)
@@ -113,9 +150,9 @@ fn search(s: &App, k: &Kit) -> El {
 }
 
 /// The category filter: all categories, or one of those in scope with bills this year.
-fn filter(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, year: i32) -> El {
+fn filter(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &crate::model::spending::Window) -> El {
     let ui = &s.expenses;
-    let used: Vec<CategoryId> = d.bills_in(Period::year(year), ui.scope).map(|b| b.category).collect();
+    let used: Vec<CategoryId> = d.bills_in(w.full, ui.scope).map(|b| b.category).collect();
     let mut options = vec![SelectOption::new("all", "All categories")];
     options.extend(
         d.categories
@@ -160,7 +197,7 @@ fn table(s: &App, k: &Kit, ids: &[BillId], width: f32) -> El {
     // A tag from another year should still be manageable, without
     // reserving a whole column for empty cells. Keep columns stable
     // while typing in Search or narrowing to one category.
-    let tagged = width >= 545.0 && d.bills_in(Period::year(s.expenses.year(s.today)), s.expenses.scope)
+    let tagged = width >= 545.0 && d.bills_in(s.expenses.choice(s.today).resolve(s.today), s.expenses.scope)
         .any(|b| !b.tags.is_empty());
     let category_weight = if width < 740.0 || tagged { 0.74 } else { 1.28 };
     let table = Table::new(

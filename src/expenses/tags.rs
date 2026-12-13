@@ -32,7 +32,7 @@ fn facts(s: &App, t: &TagInfo) -> String {
 
 /// The toolbar's Tags control: tick tags to filter everything on the screen. `None` while the
 /// book has no tags.
-pub fn menu(s: &App, k: &Kit, layer: &mut Vec<El>, year: i32) -> Option<El> {
+pub fn menu(s: &App, k: &Kit, layer: &mut Vec<El>, w: &crate::model::spending::Window) -> Option<El> {
     let ui = &s.expenses;
     if !s.data.bills.iter().any(|b| !b.tags.is_empty()) {
         return None;
@@ -68,16 +68,17 @@ pub fn menu(s: &App, k: &Kit, layer: &mut Vec<El>, year: i32) -> Option<El> {
     // A closed menu shows none of its items (the kit builds its trigger alone), so the year's
     // bills are read for their tags only while it is open, not on every frame.
     if ui.tags_menu {
-        m = items(s, m, year);
+        m = items(s, m, w);
     }
     Some(m.build(k, layer))
 }
 
 /// The open menu's rows: the tags to tick, any or all of them, and what else it offers.
-fn items(s: &App, mut m: Menu, year: i32) -> Menu {
+fn items(s: &App, mut m: Menu, w: &crate::model::spending::Window) -> Menu {
+    let within = w.in_words();
     let ui = &s.expenses;
     // The tags used this year (in scope), plus any chosen one that isn't.
-    let mut listed = s.data.tags_in(year, ui.scope);
+    let mut listed = s.data.tags_during(w.full, ui.scope);
     for t in &ui.tags.tags {
         if !listed.iter().any(|x| tag_key(&x.name) == tag_key(t)) {
             listed.push(TagInfo { name: t.clone(), bills: 0, total: crate::model::Money::ZERO });
@@ -88,13 +89,13 @@ fn items(s: &App, mut m: Menu, year: i32) -> Menu {
         let item = MenuItem::new(t.name.clone())
             .key(format!("expenses/tag-pick-{}", tag_key(&t.name)))
             .checked(ui.tags.has(&t.name))
-            .badge(if t.bills == 0 { format!("none in {year}") } else { facts(s, t) })
+            .badge(if t.bills == 0 { format!("none {within}") } else { facts(s, t) })
             // Ticking leaves the menu open: tick as many as you like.
             .on_select(move |s: &mut App| s.toggle_tag_filter(&name));
         m = m.item(item);
     }
     if listed.is_empty() {
-        m = m.item(MenuItem::new(format!("No tagged bills in {year}")).key("expenses/tags-none").on_select(|_: &mut App| {}));
+        m = m.item(MenuItem::new(format!("No tagged bills {within}")).key("expenses/tags-none").on_select(|_: &mut App| {}));
     }
     m = m
         .separator()
@@ -110,16 +111,20 @@ fn items(s: &App, mut m: Menu, year: i32) -> Menu {
 
 /// In place of the charts when no bill in the year passes the tag filter: the filter is named,
 /// the all-years figure says whether the tag has bills at all, and there are two ways out.
-pub fn nothing_tagged(s: &App, k: &Kit, year: i32) -> El {
+pub fn nothing_tagged(s: &App, k: &Kit, w: &crate::model::spending::Window) -> El {
+    let within = w.in_words();
     let ui = &s.expenses;
-    let mut message = format!("No bill dated {year} is tagged {}.", ui.tags.words());
+    let mut message = match w.year() {
+        Some(year) => format!("No bill dated {year} is tagged {}.", ui.tags.words()),
+        None => format!("No bill {within} is tagged {}.", ui.tags.words()),
+    };
     if let Some(tag) = ui.tags.single() {
         let all = s.data.tag_total(tag, ui.scope);
         if all.bills > 0 {
             message = format!("{message} Across all years it has {}.", facts(s, &all));
         }
     }
-    EmptyState::new(format!("Nothing tagged in {year}"), message)
+    EmptyState::new(format!("Nothing tagged {within}"), message)
         .icon(&icons::EXPENSES)
         .action("expenses/tags-empty-clear", "Show all bills", |s: &mut App, _: &mut Tx| s.clear_tag_filter())
         .build(k)

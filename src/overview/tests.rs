@@ -364,7 +364,7 @@ fn dashboard_links_follow_the_scope_of_the_figure() {
     rt.click("overview/utilities");
     frames(&mut rt, 2);
     let ui = &rt.state.expenses;
-    assert_eq!((ui.scope, ui.year(demo::today())), (Scope::Utilities, demo::today().year()));
+    assert_eq!((ui.scope, ui.choice(demo::today())), (Scope::Utilities, crate::model::periods::Choice::Year(demo::today().year())));
     assert!(ui.search.text.is_empty() && !ui.tags.is_active() && ui.category.is_none() && !ui.grid_tab);
     back_to_overview(&mut rt);
     rt.click("overview/all-bills");

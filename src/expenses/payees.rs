@@ -1,0 +1,274 @@
+//! Spending by payee (B9): the Payees tab under Expenses' charts, ranking the period's bills
+//! by who was paid, and the drill into one payee's bills (a chip on the Bills tab).
+//!
+//! The arithmetic is `model::payees::rank`; this module chooses the bills (the period, scope,
+//! tags, category and the payee search) and lays the ranking out.
+
+use std::borrow::Cow;
+use std::rc::Rc;
+
+use rune::{Align, El, Tx, col, icon, row, text};
+use rune_kit::{Cell, Kit, Table, TableColumn, TableStyle, TextInput};
+
+use super::summary::category_label;
+use crate::app::App;
+use crate::model::expenses::Bill;
+use crate::model::payees::{self, Payees};
+use crate::model::spending::Window;
+use crate::model::{BillId, Data};
+use crate::ui::{EmptyState, MoneyText, badges, icons, theme};
+
+/// The bills a ranking is made from: the period, scope, tags (already in `d`), the category
+/// filter and the payee search.
+fn chosen<'a>(s: &App, d: &'a Data, p: crate::model::expenses::Period) -> Vec<&'a Bill> {
+    let ui = &s.expenses;
+    let query = payees::key(&ui.payee_search.text);
+    d.bills_in(p, ui.scope)
+        .filter(|b| ui.category.is_none_or(|c| b.category == c))
+        .filter(|b| query.is_empty() || label_key(b).contains(&query))
+        .collect()
+}
+
+/// What a payee search compares with: the payee's key, or "no payee" for a blank one.
+fn label_key(b: &Bill) -> String {
+    let k = payees::key(&b.payee);
+    if k.is_empty() { "no payee".to_owned() } else { k }
+}
+
+/// The ranking for the page as it stands.
+pub fn ranking(s: &App, d: &Data, w: &Window) -> Payees {
+    let current = chosen(s, d, w.full);
+    let prior: Option<Vec<&Bill>> = w.last.map(|p| chosen(s, d, p)).filter(|b| !b.is_empty());
+    let mut r = payees::rank(current.iter().copied(), prior.as_ref().map(|p| (w.this, p.as_slice())));
+    if s.expenses.payees.sort() == Some(("spent", rune_kit::SortDir::Ascending)) {
+        r.rows.reverse();
+    }
+    r
+}
+
+/// The bills of one payee (its exact key) in the list, newest first.
+pub fn drill_ids(d: &Data, ids: Vec<BillId>, key: &str) -> Vec<BillId> {
+    ids.into_iter().filter(|id| d.bill(*id).is_some_and(|b| payees::key(&b.payee) == key)).collect()
+}
+
+/// The payee search ("Find a payee").
+pub fn search(s: &App, k: &Kit) -> El {
+    let mut look = k.clone();
+    look.c.bg_base = theme::group(k);
+    look.ty.ui_compact = theme::body(12.5, 450.0, 17.0);
+    look.elevation = look.elevation.with_input(Vec::new());
+    look.metrics.field = Some(rune_kit::FieldMetrics { radius: 15.0, padding_x: 10.0, ..rune_kit::FieldMetrics::kit(k) });
+    let search = TextInput::new(&s.expenses.payee_search).width(Some(155.0)).height(30.0).label("Find a payee")
+        .placeholder("Find a payee").leading_icon(&icons::SEARCH).leading_icon_size(15.0)
+        .on_edit(|s: &mut App| &mut s.expenses.payee_search);
+    let search = if s.expenses.payee_search.text.is_empty() { search } else {
+        search.clear_button().on_action(|s: &mut App, tx: &mut Tx| s.clear_payee_search(tx))
+    };
+    search.build(&look).key("expenses/payees/search")
+}
+
+/// `{n} payees` for the controls row.
+pub fn count_words(r: &Payees) -> String {
+    crate::model::book::plural(r.rows.len(), "payee")
+}
+
+/// The ranking table, its pinned total and the note under it; or the empty states.
+pub fn list(s: &App, d: &Data, k: &Kit, w: &Window, r: Payees, width: f32) -> El {
+    let ui = &s.expenses;
+    let sym = s.symbol().to_owned();
+    let within = match w.year() { Some(y) => format!("in {y}"), None => "in this period".to_owned() };
+    if r.rows.is_empty() {
+        let query = ui.payee_search.text.trim().to_owned();
+        if !query.is_empty() {
+            let all = all_payees(s, d, w);
+            let message = if all == 1 {
+                format!("Clear the search to see 1 payee {within}. You can enter or change a payee when you edit a bill.")
+            } else {
+                format!("Clear the search to see all {all} payees {within}. You can enter or change a payee when you edit a bill.")
+            };
+            return EmptyState::new(format!("No payees match \u{201c}{query}\u{201d}"), message)
+                .icon(&icons::SEARCH).short()
+                .before_action("expenses/payees/clear", "Clear search", |s: &mut App, tx: &mut Tx| s.clear_payee_search(tx))
+                .build(k).key("expenses/payees/none");
+        }
+        let category = ui.category.map(|c| category_label(d, c)).unwrap_or_default();
+        return EmptyState::new(format!("No payees in {category} {within}"), "")
+            .icon(&icons::EXPENSES).short()
+            .before_action("expenses/payees/all-categories", "Show all categories", |s: &mut App, _: &mut Tx| s.expenses.category = None)
+            .build(k).key("expenses/payees/none");
+    }
+    let compact = width < 682.0;
+    let has_change = r.change.is_some();
+    let versus = match w.year() {
+        Some(y) if compact => format!("vs. {}", y - 1),
+        Some(y) if w.to_date && w.since.is_none() => format!("vs. {} to date", y - 1),
+        Some(y) => format!("vs. {}", y - 1),
+        None if w.since.is_some() => "vs. matched dates".to_owned(),
+        None => "vs. prior year".to_owned(),
+    };
+    let max = r.max_spent();
+    let rows = Rc::new(r);
+    let count = rows.rows.len();
+    let row_h = if compact { 38.0 } else { 40.0 };
+    let style = TableStyle {
+        row_height: row_h, header_height: 32.0, cell_pad: 0.0, font: k.ty.ui,
+        header_font: theme::body(12.0, 475.0, 17.0), text: k.c.text_muted, selected: theme::selected(k),
+        rule: k.c.border_weak, ..TableStyle::from_kit(k)
+    };
+    let visible = if compact { 7 } else { 12 };
+    let height = style.header_height + row_h * count.min(visible) as f32 + 2.0;
+    let kit = k.clone();
+    let (cells, ids) = (rows.clone(), rows.clone());
+    let ink = theme::book_ink(k, s.book_color()).alpha(0.86);
+    let multi_year = rows.rows.iter().any(|p| p.last.year() != w.full.to.year()) || w.full.from.year() != w.full.to.year();
+    let mut table = Table::new(
+        |s: &App| &s.expenses.payees,
+        |s: &mut App| &mut s.expenses.payees,
+        move |_: &App| count,
+        move |_: &App, i| Cow::Owned(ids.rows.get(i).map(|p| format!("payee-{}", p.key)).unwrap_or_default()),
+    )
+    .name("Payees").style(style)
+    .column(TableColumn::new("payee", "Payee").flex(if compact { 1.63 } else { 1.92 }).min(110.0).resizable(false))
+    .column(TableColumn::new("bills", "Bills").flex(if compact { 0.38 } else { 0.46 }).min(36.0).align(Align::End).resizable(false));
+    if !compact {
+        table = table.column(TableColumn::new("last", "Last bill").flex(0.83).min(64.0).align(Align::End).resizable(false))
+            .column(TableColumn::new("bar", "").label("Share of spending").flex(1.55).min(40.0).resizable(false))
+            .column(TableColumn::new("share", "Share").flex(0.58).min(50.0).align(Align::End).resizable(false));
+    }
+    table = table.column(TableColumn::new("spent", "Spent").flex(if compact { 0.82 } else { 0.96 }).min(80.0).align(Align::End).sortable().resizable(false));
+    if has_change {
+        table = table.column(TableColumn::new("change", versus).flex(if compact { 0.86 } else { 1.04 }).min(80.0).align(Align::End).resizable(false));
+    }
+    let table = table
+        .column(TableColumn::new("open", "").label("Show bills").width(16.0).min(12.0).resizable(false))
+        .cell(move |s: &App, i, column| {
+            let k = &kit;
+            let Some(p) = cells.rows.get(i) else { return Cell::text("") };
+            match column {
+                "payee" => {
+                    let category = category_label(&s.data, p.category);
+                    Cell::el(row().w_full().gap(8.0).items_center().pl(7.0)
+                        .child(badges::bill(k, &category, &p.label).disc(26.0))
+                        .child(text(p.label.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate().help_when_truncated(p.label.clone()).shrink().min_w(0.0)))
+                }
+                "bills" => Cell::el(text(p.bills.to_string()).font(theme::tabular(k.ty.ui)).color(k.c.text_base).align(Align::End).w_full()),
+                "last" => {
+                    let words = if multi_year { p.last.short() } else { format!("{} {}", p.last.month_short(), p.last.day()) };
+                    Cell::el(text(words).font(theme::tabular(k.ty.ui)).color(k.c.text_muted).align(Align::End).w_full())
+                }
+                "bar" => {
+                    let ratio = if max.is_positive() && p.spent.is_positive() { (p.spent.to_units_f64() / max.to_units_f64()) as f32 } else { 0.0 };
+                    Cell::el(row().w_full().items_center().pl(11.0).a11y_hidden().child(rune::el().w_frac(ratio).h(6.0).radius(3.0).fill(ink)))
+                }
+                "share" => {
+                    let words = cells.share_tenths(p.spent).map_or_else(|| "\u{2014}".to_owned(), crate::model::income::rate_words);
+                    Cell::el(text(words).font(theme::tabular(k.ty.ui)).color(k.c.text_base).align(Align::End).w_full())
+                }
+                "spent" => Cell::el(MoneyText::new(p.spent, &sym).compact_if_huge().style(k.ty.ui_medium).build(k).w_full()),
+                "change" => match p.change {
+                    Some(c) => Cell::el(MoneyText::new(c, &sym).change().good_when_down().compact_if_huge().build(k).w_full()),
+                    None => Cell::el(text("\u{2014}").font(k.ty.ui).color(k.c.text_faint).align(Align::End).w_full().help(format!("No earlier bills for {}", p.label))),
+                },
+                _ => Cell::el(row().w_full().justify_end().child(icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.icon_muted))),
+            }
+        })
+        .on_open(|s: &mut App, id: &str, tx: &mut Tx| {
+            if let Some(key) = id.strip_prefix("payee-") {
+                s.show_payee(key.to_owned(), tx);
+            }
+        })
+        .row({
+            let rule = k.c.border_weak;
+            move |_, _, r| r.border_sides([0.0, 0.0, 1.0, 0.0], rule)
+        })
+        .scroll_bar(true)
+        .build(s, k)
+        .h(height);
+    let total_words = if count == 1 { "1 payee".to_owned() } else { format!("All {count} payees") };
+    // The total keeps the table's tracks, so its figures sit under their columns.
+    let cell = |weight: f32, child: El| row().grow(weight).w(0.0).min_w(0.0).justify_end().child(child);
+    let strong = |words: String| text(words).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base).single_line();
+    let mut total = row().key("expenses/payees/total").w_full().h(row_h).items_center()
+        .fill(theme::tint(k)).radius(8.0)
+        .label(format!("{total_words}, {} bills, {}", rows.bills, rows.total.format(s.symbol())))
+        .child(row().grow(if compact { 1.63 } else { 1.92 }).w(0.0).min_w(0.0).pl(7.0).child(text(total_words).font(k.ty.ui_medium).color(k.c.text_base).single_line()))
+        .child(cell(if compact { 0.38 } else { 0.46 }, strong(rows.bills.to_string())));
+    if !compact {
+        let share = if rows.total.is_positive() { "100%".to_owned() } else { String::new() };
+        total = total.child(rune::el().grow(0.83 + 1.55).w(0.0)).child(cell(0.58, strong(share)));
+    }
+    total = total.child(cell(if compact { 0.82 } else { 0.96 }, MoneyText::new(rows.total, s.symbol()).compact_if_huge().style(k.ty.ui_medium).build(k)));
+    if let Some(c) = rows.change {
+        total = total.child(cell(if compact { 0.86 } else { 1.04 }, MoneyText::new(c, s.symbol()).change().good_when_down().compact_if_huge().style(k.ty.ui_medium).build(k)));
+    }
+    total = total.child(rune::el().w(16.0));
+    let only_blank = rows.rows.len() == 1 && rows.rows[0].key.is_empty();
+    let note = if only_blank {
+        "Add a payee when you edit a bill to see separate totals.".to_owned()
+    } else if compact {
+        format!("Select a payee for its bills. Changes compare {} in both years.", crate::model::periods::range_no_year(w.this))
+    } else {
+        "Select a payee for its bills. Case and extra spaces are ignored. Unnamed bills appear under \u{201c}No payee\u{201d}.".to_owned()
+    };
+    col().key("expenses/payees").w_full().gap(0.0)
+        .child(table)
+        .child(total)
+        .child(row().w_full().gap(8.0).items_center().pt(12.0)
+            .child(icon(&icons::INFO, 14.0).color(k.c.icon_muted).a11y_hidden())
+            .child(text(note).font(k.ty.small).color(k.c.text_muted).wrap().grow(1.0).w(0.0)))
+}
+
+/// How many payees the period has without the search.
+fn all_payees(s: &App, d: &Data, w: &Window) -> usize {
+    let ui = &s.expenses;
+    let mut keys: Vec<String> = d.bills_in(w.full, ui.scope)
+        .filter(|b| ui.category.is_none_or(|c| b.category == c))
+        .map(|b| payees::key(&b.payee)).collect();
+    keys.sort_unstable();
+    keys.dedup();
+    keys.len()
+}
+
+/// The drill's line under the controls: the removable payee chip, its bills and sum, and
+/// All payees.
+pub fn drill_line(s: &App, d: &Data, k: &Kit, key: &str, ids: &[BillId]) -> El {
+    let label = d.bills.iter().filter(|b| payees::key(&b.payee) == key).max_by_key(|b| (b.date, b.id))
+        .map_or_else(|| "No payee".to_owned(), |b| if key.is_empty() { "No payee".to_owned() } else { payees::tidy(&b.payee) });
+    let sum: crate::model::Money = ids.iter().filter_map(|id| d.bill(*id)).map(|b| b.amount).sum();
+    let chip = crate::ui::chip::Chip::new(label.clone()).max_width(220.0)
+        .on_remove(&format!("expenses/payee-chip/remove"), |s: &mut App, _: &mut Tx| s.expenses.payee = None)
+        .build(k)
+        .key("expenses/payee-chip");
+    let summary = format!("{}  \u{b7}  {}", crate::model::book::plural(ids.len(), "bill"), sum.format(s.symbol()));
+    let all = crate::ui::buttons::section_action("All payees")
+        .on_press(|s: &mut App, _: &mut Tx| {
+            s.expenses.payee = None;
+            s.expenses.payees_tab = true;
+            s.expenses.grid_tab = false;
+        })
+        .build(k).key("expenses/payees/back");
+    row().key("expenses/payee-line").w_full().gap(12.0).items_center().flex_wrap()
+        .label(format!("Payee {label}, {summary}"))
+        .child(text("Payee").font(k.ty.small).color(k.c.text_muted))
+        .child(chip)
+        .child(text(summary).font(theme::tabular(k.ty.ui)).color(k.c.text_base).single_line())
+        .child(rune::el().grow(1.0))
+        .child(all)
+}
+
+impl App {
+    /// A payee's bills: the Bills tab with that payee's exact key as a chip.
+    pub fn show_payee(&mut self, key: String, _tx: &mut Tx) {
+        self.expenses.payee = Some(key);
+        self.expenses.payees_tab = false;
+        self.expenses.grid_tab = false;
+        self.expenses.search = rune::TextEdit::default();
+        self.expenses.bills.clear_selection();
+    }
+
+    /// Clear search: the payee list again, focus back in the search.
+    pub fn clear_payee_search(&mut self, tx: &mut Tx) {
+        self.expenses.payee_search = rune::TextEdit::default();
+        tx.focus("expenses/payees/search", false);
+    }
+}

@@ -249,7 +249,7 @@ fn thousands_of_bills_mount_only_the_visible_rows() {
             tags: Vec::new(), debt: None });
     }
     let mut app = App::scene(data, Route::Expenses);
-    app.expenses.year = Some(2026);
+    app.expenses.period = Some(crate::model::periods::Choice::Year(2026));
     let mut rt = runtime(app);
     let started = std::time::Instant::now();
     rt.frame(0.0);
@@ -292,11 +292,11 @@ fn delete_a_bill_after_confirming() {
 fn switch_year() {
     let mut rt = demo_runtime();
     assert!(shows_text(&rt.accessibility_json(), "bills in 2026"));
-    rt.click("expenses/year-trigger");
+    rt.click("expenses/period-button");
     frames(&mut rt, 2);
-    rt.click("expenses/year-option-2025");
+    rt.click("expenses/period-2025");
     frames(&mut rt, 2);
-    assert_eq!(rt.state.expenses.year, Some(2025));
+    assert_eq!(rt.state.expenses.period, Some(crate::model::periods::Choice::Year(2025)));
     let tree = rt.accessibility_json();
     assert!(shows_text(&tree, "bills in 2025"));
     assert!(shows_text(&tree, "By category"));
