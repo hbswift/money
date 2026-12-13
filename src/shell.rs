@@ -267,7 +267,8 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
             (1.0, theme::pair(&k, "#d2e4fb", "#101925")),
         ]);
     if s.sidebar.is_open() {
-        split = split.child(sidebar_toggle(&k, true).absolute(sidebar_w - 46.0, (BAND - 32.0) / 2.0));
+        // Painted above the split view, but first in the window's tab order.
+        split = split.child(sidebar_toggle(&k, true).tab_index(1).absolute(sidebar_w - 46.0, (BAND - 32.0) / 2.0));
     }
     rune_kit::root(split, layer)
 }

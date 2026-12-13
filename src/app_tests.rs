@@ -103,9 +103,12 @@ fn the_real_app_follows_the_calendar_from_poll() {
 fn centered_pickers_keep_clear_of_the_title_and_actions() {
     // Exercise the cutover from a separate row to the drag band, including
     // a long subtitle and the extra book picker when the sidebar is hidden.
-    for (scene, control) in [("projections-invest", "projections/view"), ("expenses", "expenses/scope"), ("pay-what-if", "pay/people")] {
+    for (scene, control) in [
+        ("projections-invest", "projections/view"), ("projections-empty", "projections/view"),
+        ("expenses", "expenses/scope"), ("pay-what-if", "pay/people"),
+    ] {
         let (_, setup) = crate::scenes().into_iter().find(|(name, _)| *name == scene).unwrap();
-        for (sidebar, width) in [(true, 1012.0), (false, 1040.0), (false, 1180.0), (false, 1320.0)] {
+        for (sidebar, width) in [(true, 1012.0), (true, 1180.0), (false, 1040.0), (false, 1180.0), (false, 1320.0)] {
             let mut app = App::scene(Data::new_file(), crate::shell::first_route());
             setup(&mut app);
             app.book = Some("Retirement savings and home improvements".to_owned());
@@ -116,9 +119,14 @@ fn centered_pickers_keep_clear_of_the_title_and_actions() {
             let elements = rt.elements();
             let bounds = |key: &str| elements.iter().find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("{scene}: missing {key}")).rect;
             let title = bounds("toolbar-title");
-            if scene == "projections-invest" {
+            if scene.starts_with("projections-") {
                 let needed = rune::text::measure("Projections", &[], crate::ui::theme::TOOLBAR_TITLE, None).0;
                 assert!(bounds("toolbar-heading")[2] >= needed - 1.0, "title cut short at {width}");
+            }
+            if scene == "projections-empty" && sidebar && width == 1180.0 {
+                let subtitle = "Where your net worth is heading";
+                assert!(elements.iter().any(|e| e.help.as_deref() == Some(subtitle)
+                    || (e.text.as_deref() == Some(subtitle) && !e.text_cut)));
             }
             let picker = bounds(control);
             let trailing = bounds("trailing");

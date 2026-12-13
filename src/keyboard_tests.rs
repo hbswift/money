@@ -63,10 +63,11 @@ fn tab_order(route: Route, n: usize) -> Vec<String> {
 #[test]
 fn tab_follows_the_visual_order() {
     // Sidebar first (top to bottom), then the page header's actions left to right, then the page.
-    let nw = tab_order(Route::NetWorth, 8);
+    let nw = tab_order(Route::NetWorth, 9);
+    assert_eq!(nw[0], "sidebar-toggle-button", "{nw:?}");
     let at = |keys: &[String], k: &str| keys.iter().position(|x| x == k).unwrap_or_else(|| panic!("{k} not in {keys:?}"));
     assert!(at(&nw, "networth/add-account") < at(&nw, "networth/update-balances"), "{nw:?}");
-    let ex = tab_order(Route::Expenses, 8);
+    let ex = tab_order(Route::Expenses, 9);
     assert!(at(&ex, "expenses/manage-categories") < at(&ex, "expenses/add-bill"), "{ex:?}");
     let mut rt = open(Route::Projections);
     rt.click("projections/horizon-presets/segment6"); // Custom reveals the stepper.
