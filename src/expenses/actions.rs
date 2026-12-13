@@ -18,6 +18,10 @@ impl App {
 
     /// Spending, Budgets or Recurring bills.
     pub fn set_expenses_view(&mut self, view: super::View) {
+        // Leaving a budget's bills puts Spending back as it was.
+        if let Some(d) = self.expenses.drill.take() {
+            self.expenses.category = d.before;
+        }
         self.expenses.view = view;
         self.expenses.hover = None;
     }

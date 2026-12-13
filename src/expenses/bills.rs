@@ -94,6 +94,9 @@ pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &crate::model::
         if let Some(key) = &ui.payee {
             head = col().w_full().gap(12.0).child(head).child(super::payees::drill_line(s, d, k, key, &ids));
         }
+        if let Some(drill) = ui.drill {
+            head = col().w_full().gap(12.0).child(head).child(budget_line(s, d, k, drill, &ids));
+        }
         let mut list = col().w_full().gap(8.0);
         if ids.is_empty() {
             let what = ui.category.and_then(|c| d.category(c)).map_or("bills".to_owned(), |c| format!("{} bills", c.name));
@@ -115,6 +118,22 @@ pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &crate::model::
     };
     col().key("expenses/lower").w_full().mt(3.0).pt(19.0).gap(10.0)
         .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base).child(head).child(body)
+}
+
+/// A budget's bills: the category chip (removable), the dates, and the way back to Budgets.
+fn budget_line(s: &App, d: &Data, k: &Kit, drill: super::Drill, ids: &[BillId]) -> El {
+    let sum: crate::model::Money = ids.iter().filter_map(|id| d.bill(*id)).map(|b| b.amount).sum();
+    let mut line = row().key("expenses/budget-line").w_full().gap(12.0).items_center().flex_wrap();
+    if s.expenses.category == Some(drill.category) {
+        let name = category_label(d, drill.category);
+        line = line.child(crate::ui::chip::Chip::new(name.clone()).max_width(220.0)
+            .on_remove("expenses/budget-chip/remove", |s: &mut App, _: &mut Tx| s.expenses.category = None)
+            .build(k).key("expenses/budget-chip").label(name));
+    }
+    line.child(text(crate::model::periods::range_words(drill.span)).font(k.ty.ui).color(k.c.text_muted).single_line())
+        .child(text(format!("{}  \u{b7}  {}", crate::model::book::plural(ids.len(), "bill"), sum.format(s.symbol()))).font(theme::tabular(k.ty.ui)).color(k.c.text_base).single_line())
+        .child(el().grow(1.0))
+        .child(ui::buttons::section_action("Back to budgets").on_press(|s: &mut App, _: &mut Tx| s.set_expenses_view(super::View::Budgets)).build(k).key("expenses/budget-back"))
 }
 
 fn actions(k: &Kit, current: Option<BillId>) -> El {

@@ -11,6 +11,11 @@
 mod actions;
 mod bill_form;
 mod bills;
+mod budget_editor;
+#[cfg(test)]
+mod budget_tests;
+mod budget_grid;
+pub mod budgets;
 mod categories;
 mod payees;
 pub mod period;
@@ -46,8 +51,27 @@ pub enum View {
     Recurring,
 }
 
+/// A budget's bills shown on Spending: the category (until its chip is removed), the dates,
+/// and the category filter there was before.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Drill {
+    pub category: CategoryId,
+    pub span: Period,
+    pub before: Option<CategoryId>,
+}
+
 /// Expenses' transient view state.
 pub struct Ui {
+    /// Budgets: month, year or grid.
+    pub budget_view: budgets::BudgetView,
+    /// Budgets' year, month and grid page (seeded from Spending on first arrival).
+    pub budget_place: Option<budgets::Place>,
+    pub budget_year_menu: SelectState,
+    pub budget_month_menu: SelectState,
+    /// The budget editor, while open.
+    pub budget_editor: Option<budget_editor::BudgetEditor>,
+    /// A budget's bills on Spending, while shown.
+    pub drill: Option<Drill>,
     /// Spending, Budgets or Recurring bills.
     pub view: View,
     /// The Spending period; `None` follows today's calendar year (across New Year too).
@@ -108,6 +132,12 @@ impl Default for Ui {
         let mut payees = TableState::new().key("expenses/payees/table");
         payees.set_sort("spent", rune_kit::SortDir::Descending);
         Ui {
+            budget_view: Default::default(),
+            budget_place: None,
+            budget_year_menu: SelectState::default(),
+            budget_month_menu: SelectState::default(),
+            budget_editor: None,
+            drill: None,
             view: View::Spending,
             period: None,
             period_menu: false,
@@ -141,8 +171,11 @@ impl Default for Ui {
 }
 
 impl Ui {
-    /// The period shown.
+    /// The period shown (a budget's dates while its bills are shown).
     pub fn choice(&self, today: Date) -> Choice {
+        if let Some(d) = self.drill {
+            return Choice::Dates(d.span);
+        }
         self.period.unwrap_or(Choice::Year(today.year()))
     }
 }
@@ -170,6 +203,30 @@ fn tag_field_scene(s: &mut App, chips: &[&str], typing: &str) {
 /// budgets, on Nov 20, 2026.
 pub fn home_scene(s: &mut App) {
     *s = App::scene(crate::model::household::household(), Route::Expenses);
+}
+
+fn budget_scene(s: &mut App) {
+    home_scene(s);
+    s.set_expenses_view(View::Budgets);
+}
+
+fn set_target(s: &mut App, name: &str, cents: i64, cadence: crate::model::budgets::Cadence) {
+    if let Some(id) = s.data.categories.iter().find(|c| c.name == name).map(|c| c.id) {
+        s.data.set_targets(2026, &[(id, Some((crate::model::Money::from_cents(cents), cadence)))]);
+    }
+}
+
+/// Types into the open budget editor: `(category, amount, yearly)`.
+fn set_editor(s: &mut App, rows: &[(&str, &str, bool)]) {
+    let names: Vec<(CategoryId, String)> = s.data.categories.iter().map(|c| (c.id, c.name.clone())).collect();
+    let Some(e) = &mut s.expenses.budget_editor else { return };
+    for (name, amount, yearly) in rows {
+        let Some(id) = names.iter().find(|(_, n)| n == name).map(|(id, _)| *id) else { continue };
+        if let Some(r) = e.rows.iter_mut().find(|r| r.category == id) {
+            r.amount.edit = rune::TextEdit::new(*amount);
+            r.cadence = if *yearly { crate::model::budgets::Cadence::Yearly } else { crate::model::budgets::Cadence::Monthly };
+        }
+    }
 }
 
 fn payees_scene(s: &mut App) {
@@ -201,6 +258,88 @@ fn demo_scene(s: &mut App) {
 pub const SCENES: &[Scene] = &[
     ("expenses", demo_scene),
     ("expenses-spending", home_scene),
+    ("expenses-budget-month", budget_scene),
+    ("expenses-budget-year", |s| {
+        budget_scene(s);
+        s.expenses.budget_view = budgets::BudgetView::Year;
+    }),
+    ("expenses-budget-grid", |s| {
+        budget_scene(s);
+        s.expenses.budget_view = budgets::BudgetView::Grid;
+    }),
+    ("expenses-budget-empty", |s| {
+        budget_scene(s);
+        s.data.budgets.clear();
+    }),
+    ("expenses-budget-edit", |s| {
+        budget_scene(s);
+        s.data.budgets.clear();
+        s.open_budget_editor();
+        set_editor(s, &[("Housing", "3,000", false), ("Transport", "670", false), ("Groceries", "600", false), ("Insurance", "3,200", true), ("Electricity", "120", false), ("Health", "1,200", true), ("Gas", "80", false)]);
+    }),
+    ("expenses-budget-invalid", |s| {
+        budget_scene(s);
+        s.open_budget_editor();
+        set_editor(s, &[("Gas", "0", false)]);
+        s.save_budgets();
+    }),
+    ("expenses-budget-all-under", |s| {
+        budget_scene(s);
+        set_target(s, "Gas", 10_000, crate::model::budgets::Cadence::Monthly);
+    }),
+    ("expenses-budget-over", |s| {
+        budget_scene(s);
+        set_target(s, "Groceries", 20_000, crate::model::budgets::Cadence::Monthly);
+    }),
+    ("expenses-budget-exact", |s| {
+        budget_scene(s);
+        set_target(s, "Internet", 8_499, crate::model::budgets::Cadence::Monthly);
+    }),
+    ("expenses-budget-refund", |s| {
+        budget_scene(s);
+        if let Some(category) = s.data.categories.iter().find(|c| c.name == "Gas").map(|c| c.id) {
+            s.data.add_bill(crate::model::expenses::BillInput { date: Date::new(2026, 11, 18).unwrap_or(s.today), category, amount: crate::model::Money::from_cents(-10_000), payee: "Northern Gas Co.".into(), note: "Refund".into(), tags: Vec::new(), debt: None });
+        }
+    }),
+    ("expenses-budget-no-bills", |s| {
+        budget_scene(s);
+        s.data.bills.clear();
+    }),
+    ("expenses-budget-yearly-only", |s| {
+        budget_scene(s);
+        let monthly: Vec<CategoryId> = s.data.budgets.iter().filter(|t| t.cadence == crate::model::budgets::Cadence::Monthly).map(|t| t.category).collect();
+        s.data.budgets.retain(|t| !monthly.contains(&t.category));
+    }),
+    ("expenses-budget-partial", |s| {
+        budget_scene(s);
+        let start = Date::new(2026, 7, 1).unwrap_or(s.today);
+        s.data.bills.retain(|b| b.date >= start);
+    }),
+    ("expenses-budget-bills", |s| {
+        budget_scene(s);
+        if let Some(gas) = s.data.categories.iter().find(|c| c.name == "Gas").map(|c| c.id) {
+            let from = Date::new(2026, 11, 1).unwrap_or(s.today);
+            s.show_budget_bills(gas, Period { from, to: s.today });
+        }
+    }),
+    ("expenses-budget-remove-last", |s| {
+        budget_scene(s);
+        let keep = s.data.categories.iter().find(|c| c.name == "Gas").map(|c| c.id);
+        s.data.budgets.retain(|t| Some(t.category) == keep);
+        s.open_budget_editor();
+        set_editor(s, &[("Gas", "", false)]);
+        s.save_budgets();
+    }),
+    ("expenses-budget-long", |s| {
+        budget_scene(s);
+        if let Some(c) = crate::model::currency::Currency::by_code("EUR") {
+            s.data.set_currency(c);
+        }
+        for i in 0..23 {
+            let id = s.data.add_category(&format!("Household project number {i} with a very long descriptive name"), false);
+            s.data.set_targets(2026, &[(id, Some((crate::model::Money::from_cents(10_000 + i * 100), crate::model::budgets::Cadence::Monthly)))]);
+        }
+    }),
     ("expenses-payees", payees_scene),
     ("expenses-payees-list", payees_scene),
     ("expenses-payees-costco", |s| {
@@ -529,14 +668,16 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     bill_form::delete_dialog(s, k, layer);
     categories::dialog(s, k, layer);
     tags::dialogs(s, k, layer);
-    let add = buttons::primary("Add bill\u{2026}")
+    let add = |primary: bool| if primary { buttons::primary("Add bill\u{2026}") } else { buttons::secondary("Add bill\u{2026}") }
         .icon(&icons::PLUS)
         .on_press(|s: &mut App, tx: &mut Tx| s.open_add_bill_focused(tx))
         .build(k)
         .key("expenses/add-bill");
     match s.expenses.view {
-        View::Spending => spending(s, cx, k, layer, add),
-        View::Budgets | View::Recurring => {
+        View::Spending => spending(s, cx, k, layer, add(true)),
+        View::Budgets => budgets::view(s, cx, k, layer, add(!s.data.has_targets(s.budget_place().year)), |scope| view_row(s, k, scope)),
+        View::Recurring => {
+            let add = add(true);
             let header = TopBar::new("Expenses").action(add).fixed_row(view_row(s, k, None));
             header.over(page(k, "expenses", []))
         }
