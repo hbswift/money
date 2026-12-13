@@ -33,22 +33,19 @@ pub(super) struct Crossing {
     pub month: usize,
 }
 
-/// The first month with nonnegative net worth for someone starting below
-/// zero, otherwise the next whole million in the currency of this book.
-/// Look at actual monthly balances. An annual interpolation can be wrong
-/// when contributions change at payoff or the scenario later declines.
-pub(super) fn crossing(p: &Projection) -> Option<Crossing> {
-    let amount = target(p)?;
+/// The first month the projection reaches the quick question's target (B5's milestone chip
+/// is B6's question: the amount typed in Goals, or the chip's, or a million). Look at actual
+/// monthly balances. An annual interpolation can be wrong when contributions change at
+/// payoff or the scenario later declines.
+pub(super) fn crossing(s: &App, p: &Projection) -> Option<Crossing> {
+    let amount = target(s)?;
     let month = p.points.iter().position(|t| t.net_worth >= amount)?;
     Some(Crossing { amount, month })
 }
 
-/// The quick question's target: break even from below zero, else the next whole million.
-pub(super) fn target(p: &Projection) -> Option<Money> {
-    let start = p.start().net_worth;
-    if start.is_negative() { return Some(Money::ZERO); }
-    let million = Money::from_units(1_000_000).cents();
-    Some(Money::from_cents((start.cents() / million + 1).checked_mul(million)?))
+/// The quick question's target, the one the Goals view asks about.
+pub(super) fn target(s: &App) -> Option<Money> {
+    super::goals::quick_target(s)
 }
 
 pub fn summary(s: &App, k: &Kit, projections: &[Projection], start: Date) -> El {
@@ -98,13 +95,11 @@ pub fn summary(s: &App, k: &Kit, projections: &[Projection], start: Date) -> El 
         let row = if i + 1 < projections.len() { row.border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak) } else { row };
         body = body.child(k.focus_ring(row, 2.0, 2.0));
     }
-    if let Some(amount) = target(selected) {
+    if let Some(amount) = target(s) {
         let hit = selected.points.iter().position(|t| t.net_worth >= amount);
-        let target = if amount.is_zero() { "Break even".to_owned() } else {
-            let n = amount.cents() / 100_000_000;
-            if n == 1 { format!("{}1 million", s.symbol()) } else { format!("{}{n} million", s.symbol()) }
-        };
+        let target = if amount == Money::from_units(1_000_000) { format!("{}1 million", s.symbol()) } else { amount.format_whole(s.symbol()) };
         let label = match hit {
+            Some(0) => format!("{target} reached"),
             Some(m) => {
                 let at = start.add_months(m as i32);
                 format!("{target} in {} {}", at.month_long(), at.year())

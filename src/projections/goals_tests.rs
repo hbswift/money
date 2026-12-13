@@ -53,3 +53,19 @@ fn a_goal_added_in_the_form_is_saved_shown_and_deleted() {
     assert!(rt.state.data.goals.is_empty());
     assert!(rt.state.projections.goals.open.is_none());
 }
+
+/// Astra 18: the Scenarios chip and the chart's marked month answer the Goals question as
+/// typed ($1.5 million), and the chip takes that amount back to Goals.
+#[test]
+fn the_milestone_chip_answers_the_goals_question() {
+    let mut app = App::scene(crate::model::household::household(), Route::Projections);
+    app.projections.view = crate::projections::View::Goals;
+    app.projections.goals.target = Some(crate::ui::AmountDraft::grouped(Some(crate::model::Money::from_units(1_500_000))));
+    app.projections.view = crate::projections::View::Scenarios;
+    let mut rt = crate::testutil::runtime(app);
+    crate::testutil::frames(&mut rt, 3);
+    let tree = rt.accessibility_json();
+    assert!(crate::testutil::shows_text(&tree, "$1,500,000 in"), "{tree}");
+    rt.update(|s, _| s.open_quick_goal(crate::model::Money::from_units(1_500_000)));
+    assert_eq!(crate::projections::goals::quick_target(&rt.state), Some(crate::model::Money::from_units(1_500_000)));
+}

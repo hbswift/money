@@ -49,7 +49,7 @@ pub fn build(s: &App, k: &Kit, layer: &mut Vec<El>, (projections, nominal): (&[P
     let selected = s.edited_scenario();
     let primary = projections.iter().position(|p| Some(p.scenario) == selected.map(|sc| sc.id)).unwrap_or(0);
     let Some(p) = projections.get(primary) else { return rune::el() };
-    let milestone = super::milestones::crossing(p);
+    let milestone = super::milestones::crossing(s, p);
     let current = snapshot.months_until(s.today) == 0;
     let description = if current { format!("Projected net worth over the next {}", years_word(years)) }
         else { format!("Projected net worth over {} from {}", years_word(years), snapshot.short()) };

@@ -405,7 +405,7 @@ fn the_highlighted_million_uses_the_first_month_of_the_selected_scenario() {
     let scenario = rt.state.data.expected_scenario().unwrap();
     assert_eq!(edited(&rt), scenario.id);
     let expected = rt.state.data.project(scenario, 10).unwrap();
-    let goal = super::milestones::crossing(&expected).unwrap();
+    let goal = super::milestones::crossing(&rt.state, &expected).unwrap();
     assert_eq!((goal.amount, goal.month), (Money::from_units(1_000_000), 67));
     assert!(expected.at_month(66).net_worth < goal.amount && expected.at_month(67).net_worth >= goal.amount);
     let tree = rt.accessibility_json();
