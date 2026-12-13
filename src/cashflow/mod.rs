@@ -167,7 +167,7 @@ impl App {
         self.cashflow.source = None;
         self.cashflow.income = true;
         tx.scroll_center_in_instant("cashflow/page", format!("cashflow/receipt-{id}"));
-        tx.focus(&format!("cashflow/receipt-{id}"), false);
+        tx.focus(format!("cashflow/receipt-{id}"), false);
     }
 }
 
