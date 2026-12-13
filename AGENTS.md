@@ -1055,9 +1055,10 @@ How the code implements these:
 - **The format guard** (TODO item 13): `VERSION` is 2, so builds from before the guard (which
   know only 1) set a book this build saved aside as "from a newer Money" rather than open it
   and drop what they don't know. `LEVEL` (the file's `level`, 0 in a file from before) goes
-  up whenever a build adds something to the file (it is 3: 1 the guard itself, 2 budgets,
+  up whenever a build adds something to the file (it is 4: 1 the guard itself, 2 budgets,
   reminders, receipts and "Pays debt", 3 amounts between snapshots, holding costs, goals and
-  an inflation rate). A book whose level is above this build's
+  an inflation rate, 4 a reminder's answers kept from an earlier schedule,
+  `Reminder::earlier`). A book whose level is above this build's
   opens read-only (`Data::is_newer`): a line under the toolbar says so with "Export a copy…"
   of the file's own bytes (`Job::ExportRaw`), `App::edit` changes a throwaway copy, toolbar
   actions and the menu's add commands are gone, prices can't be refreshed, and nothing is
@@ -1116,11 +1117,32 @@ How the code implements these:
   deleted one's name gets a folder of its own, `Cabin 2`), each book's colour and icon,
   when a book was deleted, the extra folder (`path`, `since`, `last_ok`, `failure`,
   `pending`) and every extra folder ever used. A catalog that can't be parsed is set aside
-  and made again from the folders (a book no longer in Books counts as deleted that day).
-  The copy is kept inside `write::replace`, after the read-back and before the rename:
-  if it can't be kept the save fails with "Money couldn’t keep a backup of {book}. Check
-  free space and try saving again." and the book's file is untouched. The copy's
-  time is the vault's clock in local time (`Worker::local_now`), so tests move it.
+  and made again from the folders: only a folder holding copies in Money's own shape is
+  taken as a history, named from its newest copy (a renamed book keeps its history), and it
+  counts as deleted that day only when Books could be read and has no such book; the notice
+  strip says once that the list was made again and that an extra folder must be chosen
+  again (`backups::actions::REBUILT`). **What Money removes** (expiry, pruning, readable
+  copies after a password): only a copy it identifies (`<one plain folder>/<stamp>/<file>.json`,
+  `history::plain_copy`), then that copy's folder and the book's only when empty; a
+  catalog's folder names are checked to be one plain path component inside Backups
+  (`plain_folder`), so a damaged catalog naming `Books`, `..` or a path removes nothing. A
+  book's newest copy is always kept, however old (`model::retention`). The copy is kept
+  inside `write::replace`, after the read-back and before the rename: if it can't be kept
+  the save fails with "Money couldn’t keep a backup of {book}. Check free space and try
+  saving again." (or, when the Backups folder can't be written, "…it can’t write to its
+  Backups folder. Check the folder’s permissions and try saving again.") and the book's
+  file is untouched. A catalog that can't be read doesn't stop the copy (it is kept
+  without the catalog). **At quit the owner's edits outrank the history**: a save that
+  fails only because the copy can't be kept is written anyway (read back as always), the
+  log says so, and the next launch's notice says the version it replaced wasn't kept
+  (`Store::flush_quitting`, `view_prefs::unkept_words`). The extra folder is probed and
+  written by a thread of its own (`extra::run`, answers back through the store's queue,
+  `Msg::Folder`): no save or job waits on a slow or hung mount, and listing the history
+  never probes a folder it merely remembers. Copies waiting for it follow a rename; one
+  that can't be read stays waiting, one gone from this Mac is dropped. Temp files a crash
+  left in the history are swept at start (not in the extra folder: another Mac may write
+  there). The copy's time is the vault's clock in local time (`Worker::local_now`), so
+  tests move it.
 - **Migration** (`books::migrate`, run in `main` before the event loop): `money.json` from before
   books is parsed (unparseable: the corrupt-file rule, no book made); its exact bytes are
   written as a new `Books/Home.json` (`Home 2.json`… if Home exists with other contents; reused
@@ -1916,7 +1938,92 @@ purpose):
   A passed target month shows what was recorded that month ("Recorded in Mar 2027: …") or
   "No snapshot for …". The milestone chip on Scenarios is a button to Goals with its target.
 - The Overview's cash row opens Cash flow's month detail for this month; the budget row opens
-  Budgets on this month (Budgets has no selected row to put Gas in).
+  Budgets on this month with that category's row scrolled to the middle (Budgets has no
+  selected row to put Gas in).
+
+**Decided in review round 1** (2026-12-13; three outside reviews, every change tested):
+
+- **A book from a newer Money, both ways** (`ui::edits`): the `Off` scope covers the screens
+  and the dialogs they share (the bill form, Link a bill, the link question); a control's
+  own `.disabled(..)` never turns the lock back off (`row_edit(..).disabled(x ||
+  locked())`); Skip once, Use existing…, Review…, Link a bill…, Log bill…, Add cost…, the
+  Inflation Apply and the reminder and goal forms' choices are off; Export CSV… is off with
+  B7's "Open this book in a newer Money to export CSV." (`csv::NEWER`). What only looks,
+  filters, navigates or makes another book stays on: `edits::looking()` lifts the scope
+  (Choose dates, the Goals what-if, View reminders, New book…, Show all bills, the Backups
+  page) and `FormDialog::only_looks()` keeps a Done dialog's button on (Review balances,
+  Review months, a month's detail; its Add income… still goes).
+- **Menu commands wait for every dialog**: each feature's `Ui::dialog_open()`, ORed in
+  `menu::dialog_open`; `app_tests::every_scene_renders_in_both_themes` checks it for every
+  scene whose accessibility tree is a modal's (a few menus and popovers excepted).
+- **Entering a screen starts at its start** (`App::navigate`): Expenses on Spending (a
+  drill ended), Cash flow on By month, Holdings and Goals on their lists. What opens a page
+  sets it after navigating.
+- **A reminder edited** (`Reminder::reschedule`): a new repeat or next date starts the
+  schedule at that date exactly; an answer on or after it stays as the new schedule's
+  occurrence in its month when there is one, every other is kept with its date and bill
+  (`earlier`), so no bill is ever offered as a match twice. Resuming one on an archived or
+  removed debt asks for another or None.
+- **Linking a payment** (`Data::reminder_linked_by`): answers a reminder only when it is that
+  reminder's bill (an active reminder for the debt, the bill's payee and category, the
+  month's unanswered occurrence, exactly one), and Link a bill says "This also clears the
+  {date} reminder for {payee}." first. A choice the search hides is never what Link bill or
+  Use this bill links. Both lists show every candidate (virtual rows). From Saved vs grew
+  the list is its exact dates and any bill but zero (a refund corrects the payments). Use
+  this bill goes through the link question like every other linking edit, and Use bills
+  over a saved amount shown in Money in and out clears both. A debt's payments close when
+  their last bill goes.
+- **A snapshot moved to a free date keeps its id** (`Data::save_snapshot`), so Saved vs
+  grew's entries stay while it keeps its neighbours; the count asked about first is the
+  save's own.
+- **Accounts and categories that go**: archiving a debt pauses its reminders (bills keep
+  their links); deleting one with no history unlinks its bills and pauses and unlinks its
+  reminders, which its confirmation says. A goal never counts an account that is gone or is
+  now a debt; the goal form lists it so it can be unticked and won't save it. A category a
+  bill, a reminder or a budget names is in use (archived, never deleted).
+- **Drills** (`App::start_drill`, `end_drill`): a budget's bills and a Cash flow month's open
+  on Spending with Utilities only, a tag filter and the category set aside and put back when
+  the drill ends; a Cash flow month is a removable date chip over Spending's own period.
+  Choosing a period ends a drill.
+- **Cash flow's loans**: a gap needs its due date inside the chosen dates and counts a payment
+  anywhere in that elapsed month up to today. A month neither paid nor a gap
+  (`Data::loan_notes`: a skipped occurrence, a paused schedule, no schedule and nothing yet
+  this month) qualifies the rate as Logged bills only, on Cash flow and the Overview, and
+  its detail says why; a payment outside the chosen dates is said in the detail. The
+  Overview's cash row (or a missing loan in its place) needs income this month; without it
+  the loan's reminder shows on its own. A net refund keeps its minus in Spent.
+- **Budgets' This year** runs to the current month (December for a past year), whatever month
+  This month last showed.
+- **The milestone chip is the Goals question**: its target (typed, the chip's, or a million)
+  is what the chip and the chart's marked month answer; "$1 million" or the grouped amount;
+  "reached" at the start; "Future amounts" in a book not in dollars.
+- **A holding's page**: one row per account (keyed by account), metal in troy ounces so one
+  price compares like with like, prices in `Holding::price_words` and compared to eight
+  decimals.
+- **CSV**: Choose dates… (Export dates, its own preview, Use dates; each dataset keeps its
+  last dates on the list); the preview's cells are the file's (with the apostrophe), and
+  whether any is guarded is asked without building the file; the formula guard looks past
+  any leading whitespace; the managed-folder check compares resolved paths; an answer is
+  said only for the write this book's dialog started, and Cancel waits while one is under
+  way.
+- **Payees** fold case as Unicode does where lowercasing differs (Straße, STRASSE); a payee
+  typed as "No payee" reads "No payee (named)" beside unnamed bills. A bill or income added
+  outside the period shown keeps the period and says so, with Show bill / Show entry.
+  Income sources' ids are kept apart from All sources.
+- **Return on a focused row** does what a click does, everywhere a row is a button; radio
+  rows in dialogs keep Return for the default button.
+- **Cash flow's Income list** works out its sources once a frame and builds only the rows in
+  view (600 receipts: 174 ms a frame before, 12 ms after; a keystroke in Add income 167 ms
+  before, 1.9 ms after, `perf_cash_flow_income_with_ten_years_of_receipts`).
+- **When the data folder's lock can't be taken** (not "already open", an I/O error): startup
+  skips the temp-file sweep and putting set-aside books back, and says above every screen
+  "Money couldn’t confirm it is the only copy open on this folder. If Money is open
+  somewhere else, quit one of them." (`migrate::NOT_ALONE`).
+- The readable-copies question always says "Money can’t remove copies you saved
+  elsewhere." when no extra folder was ever chosen. A book set aside by an older Money whose
+  name is taken says where the file is and how to open it. Restoring an encrypted copy stays
+  a restore through its password; importing or restoring a newer file is refused at its
+  preview with the newer-Money words.
 
 ## Quality bar
 
