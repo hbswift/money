@@ -36,6 +36,7 @@ pub mod retire;
 pub mod retention;
 pub mod saved;
 pub mod goals;
+pub mod month;
 pub mod inflation;
 pub mod spending;
 pub mod tags;

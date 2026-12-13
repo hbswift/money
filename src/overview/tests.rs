@@ -380,3 +380,41 @@ fn dashboard_links_follow_the_scope_of_the_figure() {
     assert_eq!(rt.state.projections.view, crate::projections::View::Scenarios);
     assert_eq!(rt.state.projections.horizon, OUTLOOK_YEARS);
 }
+
+#[test]
+fn the_month_section_shows_each_signal_alone_all_together_and_none() {
+    use super::scenes::{month_all, no_extras};
+    use crate::model::household::{household, with_goals};
+    let keys = ["overview/month/reminder", "overview/month/budget", "overview/month/cash", "overview/month/goal"];
+    let shown = |d: crate::model::Data| {
+        let mut rt = crate::testutil::runtime(App::scene(d, Route::Overview));
+        rt.frame(0.0);
+        let tree = rt.accessibility_json();
+        (crate::testutil::node(&tree, "overview/month").is_some(), keys.map(|k| crate::testutil::node(&tree, k).is_some()))
+    };
+    assert_eq!(shown(month_all()), (true, [true, true, true, true]));
+    assert_eq!(shown(no_extras()), (false, [false; 4]));
+    // Each alone: the household with only that feature in use.
+    let full = with_goals(household());
+    let only = |keep: usize| {
+        let mut d = no_extras();
+        match keep {
+            0 => d.reminders = full.reminders.iter().filter(|r| r.payee == "Municipal Water").cloned().collect(),
+            1 => d.budgets = full.budgets.clone(),
+            2 => d.receipts = full.receipts.clone(),
+            _ => d.goals = full.goals.clone(),
+        }
+        d
+    };
+    for (i, _) in keys.iter().enumerate() {
+        let (section, rows) = shown(only(i));
+        assert!(section, "{}", keys[i]);
+        let mut want = [false; 4];
+        want[i] = true;
+        assert_eq!(rows, want, "{}", keys[i]);
+    }
+    // Pay puts nothing on the Overview, whatever it holds.
+    let mut paid = no_extras();
+    paid.pay = crate::model::demo_more::paid().pay;
+    assert_eq!(shown(paid), (false, [false; 4]));
+}

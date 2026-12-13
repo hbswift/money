@@ -1,0 +1,166 @@
+//! Overview's month section (windows 28, 29, 76): this month's reminder, budget overrun, cash
+//! flow and nearest dated goal, each only when it applies (`model::month`). Two columns of
+//! two at full width, one list when narrow; nothing at all when there is nothing to say.
+
+use rune::{El, Tx, col, el, icon, row, text};
+use rune_kit::Kit;
+
+use crate::app::{App, Route};
+use crate::model::month::Signal;
+use crate::ui::badges::Mark;
+use crate::ui::{buttons, icons, theme};
+
+/// What a row's trailing end holds.
+enum End {
+    Button(El),
+    Value(String, rune::Color),
+    Meter(i64),
+}
+
+struct Line {
+    key: String,
+    mark: El,
+    title: String,
+    under: String,
+    end: End,
+    said: String,
+    open: Option<fn(&mut App, &mut Tx)>,
+    then: Option<Box<dyn Fn(&mut App, &mut Tx)>>,
+}
+
+fn line(s: &App, k: &Kit, sig: &Signal) -> Option<Line> {
+    let sym = s.symbol();
+    let d = &s.data;
+    let small = |label: String, key: String, f: Box<dyn Fn(&mut App, &mut Tx)>| {
+        buttons::secondary(label).icon(&icons::PLUS).control_size(rune_kit::ControlSize::Small).on_press(move |s: &mut App, tx: &mut Tx| f(s, tx)).build(k).key(key)
+    };
+    Some(match sig.clone() {
+        Signal::Reminder { id, occurrence, matches, .. } => {
+            let r = d.reminder(id)?;
+            let category = crate::expenses::category_name(d, r.category);
+            let (label, said) = if matches > 0 { ("Review\u{2026}".to_owned(), format!("Review a possible match for {}\u{2026}", r.payee)) } else { ("Log bill\u{2026}".to_owned(), format!("Log {} bill\u{2026}", r.payee)) };
+            let button = small(label, "overview/month/reminder-action".into(), Box::new(move |s, tx| s.log_reminder_bill(id, occurrence, tx)));
+            Line { key: "overview/month/reminder".into(), mark: crate::ui::badges::bill(k, &category, &r.payee).disc(30.0), title: r.payee.clone(), under: "Usually logged by now".into(), end: End::Button(button), said, open: None, then: None }
+        }
+        Signal::Reminders(n) => {
+            let button = buttons::secondary("View reminders").control_size(rune_kit::ControlSize::Small).on_press(open_reminders).build(k).key("overview/month/reminders-action");
+            Line { key: "overview/month/reminders".into(), mark: Mark(&icons::CALENDAR, theme::book_ink(k, s.book_color())).disc(30.0), title: format!("{n} reminders to review"), under: "Usually logged by now".into(), end: End::Button(button), said: format!("{n} reminders to review"), open: None, then: None }
+        }
+        Signal::Budget { category, spent, limit } => {
+            let name = crate::expenses::category_name(d, category);
+            let over = spent - limit;
+            let said = format!("{name} budget, {} over", over.format(sym));
+            let open: Box<dyn Fn(&mut App, &mut Tx)> = Box::new(move |s, _| open_budget(s, category));
+            Line { key: "overview/month/budget".into(), mark: crate::ui::badges::bill(k, &name, "").disc(30.0), title: format!("{name} budget"), under: format!("{} spent of {}", spent.format(sym), crate::model::budgets::limit_words(limit, sym)), end: End::Value(format!("{} over", over.format(sym)), crate::ui::loss(k)), said, open: None, then: Some(open) }
+        }
+        Signal::Cash { flow, logged_only } => {
+            let kept = flow.kept()?;
+            let rate = crate::model::income::rate_words(flow.rate_tenths()?);
+            let (value, ink, word) = if kept.is_negative() { (format!("{} short", kept.abs().format(sym)), crate::ui::loss(k), "short") } else { (format!("{} kept", kept.format(sym)), k.c.text_base, "kept") };
+            let under = if logged_only { format!("{rate} \u{b7} Logged bills only") } else { format!("{rate} savings rate so far") };
+            Line { key: "overview/month/cash".into(), mark: cash_mark(k), title: "Cash flow".into(), under, end: End::Value(value, ink), said: format!("Cash flow, {rate} savings rate, {} {word}", kept.abs().format(sym)), open: Some(open_cash), then: None }
+        }
+        Signal::Gap { debt, month } => {
+            let name = d.debt_label(debt);
+            let button = small("Log bill\u{2026}".into(), "overview/month/gap-action".into(), Box::new(move |s, tx| s.log_loan_bill(debt, month, tx)));
+            Line { key: "overview/month/cash".into(), mark: cash_mark(k), title: "Cash flow".into(), under: format!("No bill linked to {name}"), end: End::Button(button), said: format!("Cash flow, no bill linked to {name}"), open: Some(open_cash), then: None }
+        }
+        Signal::Gaps { count, month } => {
+            let label = format!("Review {}\u{2026}", month.month_long());
+            let button = buttons::secondary(label).control_size(rune_kit::ControlSize::Small)
+                .on_press(move |s: &mut App, _: &mut Tx| { s.navigate(Route::CashFlow); s.cashflow.review = Some(month); }).build(k).key("overview/month/gaps-action");
+            Line { key: "overview/month/cash".into(), mark: cash_mark(k), title: "Cash flow".into(), under: format!("No bills linked to {count} loans"), end: End::Button(button), said: format!("Cash flow, no bills linked to {count} loans"), open: Some(open_cash), then: None }
+        }
+        Signal::Goal { id, balance, target, tenths, as_of } => {
+            let g = d.goal(id)?;
+            let first = g.accounts.first().and_then(|a| d.account(*a));
+            let mark = first.map_or_else(|| Mark(&icons::BOOK_STAR, theme::book_ink(k, s.book_color())).disc(30.0), |a| crate::ui::badges::account(k, a.category, &a.name).disc(30.0));
+            let open: Box<dyn Fn(&mut App, &mut Tx)> = Box::new(move |s, _| { s.navigate(Route::Projections); s.projections.view = crate::projections::View::Goals; s.projections.goals.open = Some(id); });
+            Line { key: "overview/month/goal".into(), mark, title: g.name.clone(), under: format!("As of {} {}  \u{b7}  {} of {}", as_of.month_short(), as_of.day(), balance.format_whole(sym), target.format_whole(sym)), end: End::Meter(tenths), said: format!("{}, {} of {}", g.name, balance.format(sym), target.format_whole(sym)), open: None, then: Some(open) }
+        }
+    })
+}
+
+fn cash_mark(k: &Kit) -> El {
+    Mark(&icons::COINS, theme::teal(k)).disc(30.0)
+}
+
+fn open_reminders(s: &mut App, _: &mut Tx) {
+    s.navigate(Route::Expenses);
+    s.set_expenses_view(crate::expenses::View::Recurring);
+}
+
+fn open_cash(s: &mut App, _: &mut Tx) {
+    s.navigate(Route::CashFlow);
+    s.cashflow.income = false;
+    s.cashflow.period = None;
+    s.cashflow.month = Some(s.today.first_of_month());
+}
+
+fn open_budget(s: &mut App, _category: crate::model::CategoryId) {
+    s.navigate(Route::Expenses);
+    s.expenses.budget_place = Some(crate::expenses::budgets::Place { year: s.today.year(), month: s.today.month(), grid_end: s.today.month() });
+    s.expenses.budget_view = crate::expenses::budgets::BudgetView::Month;
+    s.set_expenses_view(crate::expenses::View::Budgets);
+}
+
+fn build_line(s: &App, k: &Kit, l: Line, rule: bool) -> El {
+    let pressable = l.open.is_some() || l.then.is_some();
+    let chevron = pressable && !matches!(l.end, End::Button(_));
+    let end = match l.end {
+        End::Button(b) => b,
+        End::Value(v, ink) => text(v).font(theme::tabular(theme::body(13.3, 550.0, 18.0))).color(ink).single_line(),
+        End::Meter(t) => row().gap(10.0).items_center()
+            .child(crate::projections::goals::meter(s, k, t, Some(60.0), 6.0))
+            .child(text(crate::projections::goals::percent_words(t)).font(theme::tabular(theme::body(13.3, 550.0, 18.0))).color(k.c.text_base)),
+    };
+    let mut r = row().key(l.key).w_full().min_h(48.0).gap(10.0).items_center()
+        .child(l.mark)
+        .child(col().grow(1.0).w(0.0).min_w(0.0).gap(1.0)
+            .child(text(l.title).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate())
+            .child(text(l.under).font(k.ty.small).color(k.c.text_muted).wrap()))
+        .child(end);
+    if pressable {
+        r = r.role("button").label(l.said).focusable(true).press_on_return().cursor(rune::Cursor::Pointer).hover_fill(k.c.hover);
+        if chevron {
+            r = r.child(icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.icon_muted));
+        }
+        if let Some(f) = l.open {
+            r = r.on_press(f);
+        } else if let Some(f) = l.then {
+            r = r.on_press(move |s: &mut App, tx: &mut Tx| f(s, tx));
+        }
+    } else {
+        r = r.label(l.said);
+    }
+    let r = if pressable { k.focus_ring(r, 2.0, 2.0) } else { r };
+    if rule { col().w_full().child(r).child(row().w_full().pl(42.0).child(el().h(1.0).w_full().fill(k.c.border_weak))) } else { r }
+}
+
+/// The section, or nothing.
+pub fn view(s: &App, k: &Kit, page_w: f32) -> Option<El> {
+    let signals = s.data.month_signals(s.today, s.projections.horizon);
+    let lines: Vec<Line> = signals.iter().filter_map(|x| line(s, k, x)).collect();
+    if lines.is_empty() {
+        return None;
+    }
+    let head = row().gap(12.0).items_end()
+        .child(text(s.today.month_long()).font(theme::SECTION_TITLE).color(k.c.text_base).role("heading"))
+        .child(text(format!("through {} {}", s.today.month_short(), s.today.day())).font(k.ty.small).color(k.c.text_muted).pb(2.0));
+    let n = lines.len();
+    let body = if page_w < 700.0 || n == 1 {
+        let mut c = col().w_full();
+        for (i, l) in lines.into_iter().enumerate() {
+            c = c.child(build_line(s, k, l, i + 1 < n));
+        }
+        if n == 1 && page_w >= 700.0 { row().w_full().gap(37.0).child(c.grow(1.0).w(0.0)).child(el().grow(1.0).w(0.0)) } else { c }
+    } else {
+        let split = if n == 2 { 1 } else { 2 };
+        let (mut left, mut right) = (col().grow(1.0).w(0.0), col().grow(1.0).w(0.0));
+        for (i, l) in lines.into_iter().enumerate() {
+            if i < split { left = left.child(build_line(s, k, l, i + 1 < split)); } else { right = right.child(build_line(s, k, l, i + 1 < n)); }
+        }
+        row().w_full().gap(37.0).items_start().child(left).child(right)
+    };
+    Some(col().key("overview/month").w_full().gap(5.0).child(head).child(body))
+}

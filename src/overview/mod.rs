@@ -14,6 +14,7 @@
 //! Arithmetic comes from the feature models and `model::overview`; this module only lays out.
 
 mod lists;
+mod month;
 mod net_worth;
 mod scenes;
 #[cfg(test)]
@@ -42,13 +43,13 @@ pub struct Ui {
 
 pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, _layer: &mut Vec<El>) -> Screen {
     let d = &s.data;
-    let add_bill = buttons::secondary("Add bill").icon(&icons::PLUS).on_press(crate::menu::add_bill).build(k).key("overview/add-bill");
+    let add_bill = buttons::secondary("Add bill\u{2026}").icon(&icons::PLUS).on_press(crate::menu::add_bill).build(k).key("overview/add-bill");
     let bar = TopBar::new("Overview").subtitle(s.today.short()).action(add_bill);
     if d.accounts.is_empty() && d.bills.is_empty() {
-        let add = buttons::primary("Add account").icon(&icons::PLUS).on_press(crate::menu::add_account).build(k).key("overview/add-account");
+        let add = buttons::primary("Add account\u{2026}").icon(&icons::PLUS).on_press(crate::menu::add_account).build(k).key("overview/add-account");
         return bar.action(add).over(welcome::view(s, k));
     }
-    let update = buttons::primary("Update balances").on_press(crate::menu::update_balances).build(k).key("overview/update-balances");
+    let update = buttons::primary("Update balances\u{2026}").on_press(crate::menu::update_balances).build(k).key("overview/update-balances");
     let bar = bar.action(update);
     let mut blocks = Vec::new();
     blocks.extend(crate::books::note::view(s, k));
@@ -59,6 +60,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, _layer: &mut Vec<El>) -> Screen 
     let page_w = crate::ui::page_width(cx.window_size().0, sidebar);
     blocks.push(net_worth::block(s, k, page_w));
     blocks.push(tiles::row_of_tiles(s, k, cx.window_size().0 - sidebar < 820.0, page_w));
+    blocks.extend(month::view(s, k, page_w));
     blocks.extend(lists::view(s, k, page_w));
     bar.over(page(k, "overview", blocks))
 }
