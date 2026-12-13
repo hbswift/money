@@ -86,7 +86,7 @@ impl App {
         }
         // The chips, and whatever is typed and not yet one, as it stands.
         let tags = f.tags.for_saving(&self.data)?;
-        let input = BillInput { date, category, amount, payee: f.payee.value().to_owned(), note: f.note.value().to_owned(), tags };
+        let input = BillInput { date, category, amount, payee: f.payee.value().to_owned(), note: f.note.value().to_owned(), tags, debt: None };
         match f.editing {
             Some(id) => {
                 self.edit(|d| d.update_bill(id, input));

@@ -72,8 +72,7 @@ pub fn heavy() -> Data {
                 amount,
                 payee: format!("Payee {}", i % 17),
                 note: String::new(),
-                tags: Vec::new(),
-            });
+                tags: Vec::new(), debt: None });
         }
     }
     d
@@ -189,8 +188,7 @@ fn perf_expenses_with_twenty_thousand_bills() {
                 amount: b.amount,
                 payee: b.payee.clone(),
                 note: String::new(),
-                tags: Vec::new(),
-            });
+                tags: Vec::new(), debt: None });
         }
     }
     println!("perf: data: {} bills", d.bills.len());

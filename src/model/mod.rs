@@ -5,6 +5,7 @@
 //! `expenses.rs`, `projection.rs`) as pure functions with unit tests; views only format.
 
 pub mod accounts;
+pub mod budgets;
 mod balances;
 pub mod book;
 pub mod coins;
@@ -14,15 +15,21 @@ pub mod demo;
 pub mod demo_more;
 pub mod expenses;
 pub mod holdings;
+pub mod household;
+pub mod income;
 mod ids;
 pub mod invest;
+pub mod loans;
 mod money;
 pub mod overview;
 pub mod pay;
+pub mod payees;
 pub mod pay_tax;
+pub mod periods;
 pub mod places;
 pub mod prices;
 pub mod projection;
+pub mod reminders;
 pub mod retire;
 pub mod retention;
 pub mod tags;
@@ -38,7 +45,7 @@ pub use book::{BookColor, BookIcon, BookSummary};
 #[allow(unused_imports)]
 pub use date::{Date, month_short};
 pub use expenses::{Bill, ExpenseCategory};
-pub use ids::{AccountId, BillId, BonusId, CategoryId, HoldingId, PayLineId, PersonId, ScenarioId, SnapshotId};
+pub use ids::{AccountId, BillId, BonusId, CategoryId, HoldingId, PayLineId, PersonId, ReceiptId, ReminderId, ScenarioId, SnapshotId};
 #[allow(unused_imports)]
 pub use money::{MAX_CENTS, MINUS, Money, ParseMoneyError, group_thousands};
 pub use projection::{Assumption, Scenario, ScenarioPreset};
@@ -53,7 +60,7 @@ pub const VERSION: u32 = 2;
 /// above this build's opens read-only ([`Data::is_newer`]): this build would drop what it
 /// doesn't know, so it writes nothing. Adding a field means `#[serde(default)]` **and**
 /// raising this.
-pub const LEVEL: u32 = 1;
+pub const LEVEL: u32 = 2;
 
 /// The whole saved document.
 ///
@@ -85,6 +92,15 @@ pub struct Data {
     /// Projections' "A regular investment" inputs.
     #[serde(skip_serializing_if = "invest::InvestPlan::is_default")]
     pub invest: invest::InvestPlan,
+    /// Budget targets by category and year (`model::budgets`). Level 2.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub budgets: Vec<budgets::Target>,
+    /// Recurring-bill reminders (`model::reminders`). Level 2.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub reminders: Vec<reminders::Reminder>,
+    /// Income received (`model::income`). Level 2.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub receipts: Vec<income::Receipt>,
     /// The next id [`Data::new_id`] hands out. Ids are unique across every kind of record.
     pub next_id: u64,
 }
@@ -146,6 +162,9 @@ impl Default for Data {
             pay: pay::Pay::default(),
             retire: retire::Retirement::default(),
             invest: invest::InvestPlan::default(),
+            budgets: Vec::new(),
+            reminders: Vec::new(),
+            receipts: Vec::new(),
             next_id: 1,
         }
     }
@@ -210,6 +229,8 @@ impl Data {
             .chain(self.scenarios.iter().map(|s| s.id.0))
             .chain(self.holdings.iter().map(|h| h.id.0))
             .chain(self.retire.incomes.iter().map(|i| i.id))
+            .chain(self.reminders.iter().map(|r| r.id.0))
+            .chain(self.receipts.iter().map(|r| r.id.0))
             .chain(self.pay.people.iter().flat_map(|p| {
                 std::iter::once(p.id.0).chain(p.lines.iter().map(|l| l.id.0)).chain(p.bonuses.iter().map(|b| b.id.0))
             }))

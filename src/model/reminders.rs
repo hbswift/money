@@ -1,0 +1,215 @@
+//! Recurring bills (B3): reminders that a bill is usually logged by now. A reminder never
+//! counts as a bill and never adds one by itself: it only offers the ordinary bill form,
+//! prefilled, or a bill already logged to use.
+//!
+//! - **Occurrences.** Occurrence `i` (from zero) is the anchor moved `i × every` months, the
+//!   day clamped only in the result (a Jan 31 anchor: Feb 28 or 29, then Mar 31). The next
+//!   reminder is the earliest occurrence neither resolved by a bill nor skipped; it is
+//!   pending on or before today. One resolution per occurrence; a bill resolves at most one.
+//! - **Last logged** is the most recent existing positive bill a resolution links (or the
+//!   bill the reminder was made from).
+//! - **Matches.** A bill may answer a reminder when it is positive, has the same payee (B9's
+//!   key), the same category, falls in the occurrence's calendar month, resolves no other
+//!   occurrence, and pays no other debt.
+
+use serde::{Deserialize, Serialize};
+
+use super::expenses::Bill;
+use super::{AccountId, BillId, CategoryId, Data, Date, ReminderId, payees};
+
+/// How often a reminder comes round, in months.
+pub const EVERY: [u8; 5] = [1, 2, 3, 6, 12];
+
+/// One reminder.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Reminder {
+    pub id: ReminderId,
+    pub payee: String,
+    pub category: CategoryId,
+    /// The debt each bill confirmed from it pays, by default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub debt: Option<AccountId>,
+    /// The bill it was made from (the last confirmed reference at the start).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seed: Option<BillId>,
+    /// Months between occurrences (one of [`EVERY`]).
+    pub every: u8,
+    /// Occurrence zero's date.
+    pub anchor: Date,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub paused: bool,
+    /// Fill in the last amount when a bill is logged from it.
+    #[serde(default = "yes")]
+    pub fill_amount: bool,
+    /// What became of each occurrence answered so far.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub resolved: Vec<Resolution>,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// An occurrence answered: by a bill, or skipped (`bill` none).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Resolution {
+    pub occurrence: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bill: Option<BillId>,
+}
+
+/// `Monthly`, `Every 3 months`, `Yearly`.
+pub fn every_words(every: u8) -> String {
+    match every {
+        1 => "Monthly".into(),
+        12 => "Yearly".into(),
+        n => format!("Every {n} months"),
+    }
+}
+
+/// The form's choice: `Every month`, `Every 2 months`, `Every year`.
+pub fn every_choice(every: u8) -> String {
+    match every {
+        1 => "Every month".into(),
+        12 => "Every year".into(),
+        n => format!("Every {n} months"),
+    }
+}
+
+impl Reminder {
+    /// Occurrence `i`'s date.
+    pub fn date_of(&self, i: u32) -> Date {
+        self.anchor.add_months(i.saturating_mul(u32::from(self.every)).min(i32::MAX as u32) as i32)
+    }
+
+    pub fn resolution(&self, i: u32) -> Option<&Resolution> {
+        self.resolved.iter().find(|r| r.occurrence == i)
+    }
+
+    /// The earliest occurrence neither resolved nor skipped, and its date.
+    pub fn next(&self) -> (u32, Date) {
+        let mut i = 0;
+        while self.resolution(i).is_some() && i < 100_000 {
+            i += 1;
+        }
+        (i, self.date_of(i))
+    }
+
+    /// The occurrence due on or before `today`, if it is active.
+    pub fn pending(&self, today: Date) -> Option<(u32, Date)> {
+        let (i, d) = self.next();
+        (!self.paused && d <= today).then_some((i, d))
+    }
+
+    /// Whether `bill` resolves one of this reminder's occurrences.
+    pub fn resolves(&self, bill: BillId) -> bool {
+        self.resolved.iter().any(|r| r.bill == Some(bill))
+    }
+}
+
+impl Data {
+    pub fn reminder(&self, id: ReminderId) -> Option<&Reminder> {
+        self.reminders.iter().find(|r| r.id == id)
+    }
+
+    pub fn reminder_mut(&mut self, id: ReminderId) -> Option<&mut Reminder> {
+        self.reminders.iter_mut().find(|r| r.id == id)
+    }
+
+    /// The most recent existing positive bill a reminder links (or its seed).
+    pub fn last_logged(&self, r: &Reminder) -> Option<&Bill> {
+        r.resolved
+            .iter()
+            .filter_map(|x| x.bill)
+            .chain(r.seed)
+            .filter_map(|id| self.bill(id))
+            .filter(|b| b.amount > super::Money::ZERO)
+            .max_by(|a, b| a.date.cmp(&b.date).then(a.id.cmp(&b.id)))
+    }
+
+    /// Whether `bill` resolves an occurrence of any reminder (other than `except`).
+    pub fn bill_resolves_any(&self, bill: BillId, except: Option<ReminderId>) -> bool {
+        self.reminders.iter().any(|r| Some(r.id) != except && r.resolves(bill))
+    }
+
+    /// Bills that may answer occurrence `i` of reminder `r`: positive, the same payee and
+    /// category, in that occurrence's calendar month, resolving nothing else, paying no other
+    /// debt. Nearest the occurrence's date first, then newest.
+    pub fn reminder_matches(&self, r: &Reminder, i: u32) -> Vec<&Bill> {
+        let due = r.date_of(i);
+        let key = payees::key(&r.payee);
+        let mut v: Vec<&Bill> = self
+            .bills
+            .iter()
+            .filter(|b| {
+                b.amount > super::Money::ZERO
+                    && payees::key(&b.payee) == key
+                    && b.category == r.category
+                    && b.date.year() == due.year()
+                    && b.date.month() == due.month()
+                    && !self.bill_resolves_any(b.id, None)
+                    && (b.debt.is_none() || b.debt == r.debt)
+            })
+            .collect();
+        v.sort_by(|a, b| {
+            let da = due.days_until(a.date).abs();
+            let db = due.days_until(b.date).abs();
+            da.cmp(&db).then(b.date.cmp(&a.date)).then(b.id.cmp(&a.id))
+        });
+        v
+    }
+
+    /// The pending occurrences, earliest first, then by payee.
+    pub fn pending_reminders(&self, today: Date) -> Vec<(ReminderId, u32, Date)> {
+        let mut v: Vec<(ReminderId, u32, Date, String)> =
+            self.reminders.iter().filter_map(|r| r.pending(today).map(|(i, d)| (r.id, i, d, r.payee.to_lowercase()))).collect();
+        v.sort_by(|a, b| a.2.cmp(&b.2).then_with(|| a.3.cmp(&b.3)));
+        v.into_iter().map(|(id, i, d, _)| (id, i, d)).collect()
+    }
+
+    /// Resolves occurrence `i` of reminder `id` by `bill` (`None`: skipped). A bill already
+    /// resolving another occurrence isn't used twice.
+    pub fn resolve_reminder(&mut self, id: ReminderId, i: u32, bill: Option<BillId>) -> bool {
+        if let Some(b) = bill
+            && self.bill_resolves_any(b, None)
+        {
+            return false;
+        }
+        let Some(r) = self.reminder_mut(id) else { return false };
+        if r.resolution(i).is_some() {
+            return false;
+        }
+        r.resolved.push(Resolution { occurrence: i, bill });
+        r.resolved.sort_by_key(|x| x.occurrence);
+        true
+    }
+
+    /// Undoes a skip of occurrence `i`.
+    pub fn unskip_reminder(&mut self, id: ReminderId, i: u32) -> bool {
+        let Some(r) = self.reminder_mut(id) else { return false };
+        let before = r.resolved.len();
+        r.resolved.retain(|x| !(x.occurrence == i && x.bill.is_none()));
+        r.resolved.len() != before
+    }
+
+    /// A bill deleted or made a refund: the occurrence it resolved is open again. Returns the
+    /// reminders reopened, with the occurrence's date.
+    pub fn reopen_for_bill(&mut self, bill: BillId) -> Vec<(ReminderId, Date)> {
+        let mut out = Vec::new();
+        for r in &mut self.reminders {
+            let dates: Vec<Date> = r.resolved.iter().filter(|x| x.bill == Some(bill)).map(|x| r.date_of(x.occurrence)).collect();
+            if !dates.is_empty() {
+                r.resolved.retain(|x| x.bill != Some(bill));
+                out.extend(dates.into_iter().map(|d| (r.id, d)));
+            }
+            if r.seed == Some(bill) {
+                r.seed = None;
+            }
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+#[path = "reminders_tests.rs"]
+mod tests;

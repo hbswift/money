@@ -61,3 +61,30 @@ fn every_file_carries_this_builds_version_and_level_and_a_newer_book_is_never_wr
     assert!(write(&book_path(&dir.0, "Home"), &newer).is_err());
     assert!(names(&dir.0).is_empty());
 }
+
+#[test]
+fn a_book_saved_by_this_build_opens_read_only_in_the_build_before() {
+    // This build writes level 2 (budgets, reminders, receipts, "Pays debt"). The build before
+    // knew level 1: it reads the file (the new sections are fields it skips, as every build
+    // skips fields it doesn't know) and its guard opens a higher level read-only.
+    const BEFORE: u32 = 1;
+    let bytes = to_bytes(&crate::model::household::household()).unwrap_or_default();
+    let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap_or_default();
+    assert_eq!(json["level"], 2);
+    assert!(json["budgets"].is_array() && json["reminders"].is_array() && json["receipts"].is_array());
+    assert!(json["bills"].as_array().is_some_and(|b| b.iter().any(|b| b.get("debt").is_some())));
+    // Phase 1's document shape, with none of the new fields: it still parses.
+    #[derive(serde::Deserialize)]
+    #[allow(dead_code)]
+    struct Before {
+        version: u32,
+        level: u32,
+        accounts: Vec<serde_json::Value>,
+        bills: Vec<serde_json::Value>,
+    }
+    let before: Before = serde_json::from_slice(&bytes).unwrap_or_else(|e| panic!("{e}"));
+    assert!(before.level > BEFORE, "the build before opens it read-only");
+    // And this build reads its own file as its own.
+    let read = crate::books::folder::parse(&bytes).unwrap_or_else(|e| panic!("{e:?}"));
+    assert!(!read.is_newer());
+}

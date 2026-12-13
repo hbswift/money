@@ -40,4 +40,8 @@ id_type! {
     PayLineId,
     /// A [`super::pay::Bonus`].
     BonusId,
+    /// A [`super::reminders::Reminder`].
+    ReminderId,
+    /// A [`super::income::Receipt`].
+    ReceiptId,
 }

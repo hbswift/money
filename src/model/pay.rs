@@ -314,6 +314,13 @@ impl Person {
         b
     }
 
+    /// Take-home per payday on `today`'s salary, the regular payslip Pay shows (no bonuses,
+    /// no what-if): what Add income can fill in (B2).
+    pub fn payday_take_home(&self, today: Date) -> Option<Money> {
+        let salary = self.salary_on(today)?;
+        Some(self.per_period(self.breakdown(salary.annual, today.year()).take_home))
+    }
+
     /// A year's amount as one pay period's share (rounded to the cent).
     pub fn per_period(&self, year: Money) -> Money {
         let n = self.frequency.per_year();
