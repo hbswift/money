@@ -45,11 +45,14 @@ pub struct ImportBook {
     pub opened_with: Option<Secret>,
     /// A problem with the import itself (the store refused it).
     pub error: Option<String>,
+    /// Restoring a backup from the history on this Mac (`crate::backups`): which book's, and
+    /// when it was made. The preview speaks of a backup then.
+    pub backup: Option<crate::backups::restore::Origin>,
 }
 
 impl ImportBook {
     pub fn new(source: PathBuf, name: String) -> ImportBook {
-        ImportBook { source, preview: None, name, file_password: PasswordDraft::default(), opened_with: None, error: None }
+        ImportBook { source, preview: None, name, file_password: PasswordDraft::default(), opened_with: None, error: None, backup: None }
     }
 
     /// The chosen file is encrypted and hasn't been opened yet (no password, or a wrong one).

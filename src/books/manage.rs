@@ -120,13 +120,17 @@ pub fn delete_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         }
         vec![bullet(k, with), bullet(k, file_row)]
     };
+    let mut stays_lines = stays_lines;
+    stays_lines.extend(backup_lines(s, k, name));
     let stays = block(k, "books/delete/stays", false, "Stays", stays_lines);
-    let mut after = format!("Changed your mind later? Put {file} back from the Trash and {name} returns as it was.");
-    if s.book.as_deref() == Some(name.as_str())
-        && let Some(next) = s.next_book_after(name)
-    {
-        after.push_str(&format!(" After deleting, Money opens {next}."));
-    }
+    let after = if s.book.as_deref() == Some(name.as_str()) {
+        match s.next_book_after(name) {
+            Some(next) => format!("Money will open {next}. You can put {file} back from the Trash or restore a backup from Settings."),
+            None => format!("Money will return to the welcome screen. You can put {file} back from the Trash or restore a backup there."),
+        }
+    } else {
+        format!("Changed your mind later? Put {file} back from the Trash and {name} returns as it was, or restore a backup from Settings.")
+    };
     let body = col()
         .w_full()
         .gap(10.0)
@@ -135,7 +139,7 @@ pub fn delete_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .child(text(after).font(k.ty.small).color(k.c.text_muted).wrap().mt(4.0));
     ConfirmDialog::new("books/delete", format!("Delete the book \u{201c}{name}\u{201d}?"), "")
         .open(true)
-        .width(460.0)
+        .width(465.0)
         .body(body)
         .cancel_is_default()
         .confirm_enabled(!busy)
@@ -148,6 +152,23 @@ pub fn delete_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             }
         })
         .build(k, layer);
+}
+
+/// What stays of the book's backups (`crate::backups`): its copies on this Mac, for 60
+/// days, and those in the extra folder, for good.
+fn backup_lines(s: &App, k: &Kit, name: &str) -> Vec<El> {
+    let line = |t: String| bullet(k, text(t).font(k.ty.ui).color(k.c.text_base).wrap());
+    let until = s.today.add_days(crate::model::retention::DELETED_DAYS).short();
+    let count = s.backups.state.live(name).map_or(0, |h| h.copies.len());
+    let mut lines = vec![line(match count {
+        0 => format!("There are no backups of {name} on this Mac."),
+        1 => format!("The backup of {name} on this Mac stays for 60 days, until {until}."),
+        n => format!("The {n} backups of {name} on this Mac stay for 60 days, until {until}."),
+    })];
+    if let Some(f) = &s.backups.state.folder {
+        lines.push(line(format!("Copies in {} stay there until you remove them.", crate::backups::state::destination_name(&f.path))));
+    }
+    lines
 }
 
 fn inline(k: &Kit, before: &str, file: &str, after: &str) -> El {

@@ -241,6 +241,12 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
         (None, Some(n)) => crate::books::guard::screen(s, &k, n),
         (None, None) => screen(s, cx, &k, &mut layer),
     };
+    // A newer Money's book can't be changed: its screens keep their scope, not their actions
+    // (every toolbar action adds or changes something).
+    let mut bar = bar;
+    if s.read_only() {
+        bar.actions.clear();
+    }
     crate::books::dialogs(s, &k, &mut layer);
     let sidebar_w = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
     let (toolbar, scope_row) = toolbar(s, &k, &mut layer, bar, cx.window_size().0 - sidebar_w, cx.titlebar_inset());

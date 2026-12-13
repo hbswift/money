@@ -111,6 +111,7 @@ pub fn write(path: &Path, data: &Data) -> std::io::Result<()> {
 }
 
 /// Writes `data` to `path` atomically, encrypted when `lock` is given, after reading it back.
+#[cfg(test)]
 pub fn write_with(path: &Path, data: &Data, lock: Option<&Lock>) -> std::io::Result<()> {
     replace(path, data, lock, || Ok(()))
 }

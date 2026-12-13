@@ -19,7 +19,14 @@ pub struct State {
     /// The extra folder, while one is chosen.
     pub folder: Option<Folder>,
     /// Every extra folder ever chosen on this Mac (copies there are never removed).
-    pub used: Vec<PathBuf>,
+    pub used: Vec<Used>,
+}
+
+/// An extra folder chosen at some time, and whether it is there now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Used {
+    pub path: PathBuf,
+    pub there: bool,
 }
 
 /// Whether the history has been read.

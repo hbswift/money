@@ -139,7 +139,12 @@ impl App {
         f.name = import_name(&f.source, &names);
         // The password its preview was opened with, not what the field holds now.
         let password = f.opened_with.clone();
-        let job = Job::Import { name: f.name.clone(), source: f.source.clone(), password };
+        // A backup is imported only as its preview showed it (the store looks again).
+        let expect = f.backup.as_ref().and_then(|_| match &f.preview {
+            Some(Ok(p)) => Some(crate::backups::restore::Seen { size: p.size, modified: p.modified }),
+            _ => None,
+        });
+        let job = Job::Import { name: f.name.clone(), source: f.source.clone(), password, expect };
         let busy = Busy::Creating(f.name.clone());
         if !self.send_job(job, busy)
             && let Some(f) = &mut self.books.import
@@ -155,12 +160,20 @@ impl App {
             if self.books.busy == Some(Busy::Inspecting) {
                 self.books.busy = None;
             }
+            // A backup's preview opened from the first-launch screen's list goes back to it.
+            if std::mem::take(&mut self.backups.recovery_back) {
+                self.backups.recovery = true;
+            }
         }
     }
 }
 
 pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let Some(f) = &s.books.import else { return };
+    // A backup from the history: the same preview, in a backup's words (windows 11 and 12).
+    if let Some(origin) = &f.backup {
+        return crate::backups::restore::dialog(s, k, layer, f, origin);
+    }
     let importing = matches!(s.books.busy, Some(Busy::Creating(_)));
     let reading = s.books.busy == Some(Busy::Inspecting);
     let mut d = FormDialog::new("books/import", "Import a Money file").open(true).width(456.0).field(chosen_file(k, f, importing || reading));

@@ -96,7 +96,11 @@ impl Worker {
                 let result = folder::inspect_with(&source, password.as_ref().map(Secret::as_str));
                 vec![Reply::Inspected { source, result }]
             }
-            Job::Import { name, source, password } => {
+            Job::Import { name, source, password, expect } => {
+                // A backup restored is imported only as its preview showed it.
+                if let Some(why) = expect.and_then(|seen| crate::backups::restore::changed(&source, seen)) {
+                    return vec![Reply::Created { name, result: Err(why.to_owned()) }];
+                }
                 let mut security = None;
                 let mut made = name.clone();
                 let result = folder::import_with(&root, &name, &source, password.as_ref().map(Secret::as_str))

@@ -123,6 +123,10 @@ pub fn dialog_open(s: &App) -> bool {
             return true;
         }
     }
+    let b = &s.backups;
+    if b.review.is_some() || b.stopping || b.readable.is_some() || b.recovery {
+        return true;
+    }
     if s.pay.dialog_open() || s.retirement.income_form.is_some() || matches!(s.prices.state, crate::prices::State::AskCurrency { .. }) {
         return true;
     }

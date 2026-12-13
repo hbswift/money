@@ -195,6 +195,9 @@ impl App {
             }
         }
         app.notice = (!notices.is_empty()).then(|| notices.join(" "));
+        // The backups: Settings shows them, and the first-launch screen offers a deleted
+        // book's.
+        app.refresh_backups();
         app
     }
 
@@ -245,8 +248,12 @@ impl App {
         // Net worth from the sidebar or the menu means the accounts table, not the account
         // page that was left open.
         self.networth.account = None;
+        // Settings from the sidebar or the menu is its own page, not the Backups page left
+        // open.
+        self.backups.close_page();
         if route == Route::Settings {
             self.refresh_books();
+            self.refresh_backups();
         }
     }
 

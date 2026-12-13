@@ -95,6 +95,13 @@ impl App {
                 match result {
                     Ok(data) => {
                         let empty = crate::model::BookSummary::of(&data).is_empty();
+                        // A backup restored under another name than its preview said (a book
+                        // took that one meanwhile) says so.
+                        if self.books.import.as_ref().is_some_and(|f| f.backup.is_some() && f.name != name) {
+                            self.notice = Some(format!("Imported as {name}."));
+                        }
+                        self.backups.recovery_back = false;
+                        self.backups.recovery = false;
                         self.books.new_book = None;
                         self.books.import = None;
                         self.books.first = Default::default();
@@ -102,6 +109,7 @@ impl App {
                         self.books.created = empty.then_some(name);
                         self.route = Route::Overview;
                     }
+                    Err(e) if self.books.import.as_ref().is_some_and(|f| f.backup.is_some()) => self.backup_import_failed(e),
                     Err(e) => match (&mut self.books.import, &mut self.books.new_book) {
                         (Some(f), _) => f.error = Some(e),
                         (None, Some(f)) => f.error = Some(e),

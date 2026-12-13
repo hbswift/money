@@ -19,8 +19,9 @@ pub mod extra;
 pub mod history;
 pub mod state;
 mod actions;
+pub mod restore;
 mod dialogs;
-mod page;
+pub mod page;
 pub mod scenes;
 
 #[cfg(test)]
@@ -57,6 +58,8 @@ pub struct Ui {
     pub readable: Option<Readable>,
     /// The first-launch screen's list of deleted books' backups is open.
     pub recovery: bool,
+    /// A backup's preview was opened from that list: cancelling it goes back to the list.
+    pub recovery_back: bool,
     /// The extra folder is being tried again.
     pub checking: bool,
     /// What the last action did, for the screen to say ("Removed 4 readable backups.").

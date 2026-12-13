@@ -47,6 +47,7 @@ fn scenes() -> Vec<Scene> {
     all.extend_from_slice(pay::SCENES);
     all.extend_from_slice(retirement::SCENES);
     all.extend_from_slice(settings::SCENES);
+    all.extend_from_slice(backups::SCENES);
     all.extend_from_slice(books::scenes::SCENES);
     all.extend_from_slice(ui::gallery::SCENES);
     all
@@ -142,6 +143,7 @@ fn main() {
     let root = store::data_dir();
     // One copy of the app at a time: a second one says so and quits before it reads or
     // writes anything (`books::single`). Held until the process ends.
+    let mut unlocked = None;
     if let Some(r) = &root {
         match books::single::acquire(r) {
             Ok(held) => {
@@ -154,10 +156,13 @@ fn main() {
             }
             // An unwritable data folder: the app goes on, as it did before the lock, and its
             // saves say what is wrong.
-            Err(books::single::Held::Io(_)) => {}
+            Err(books::single::Held::Io(e)) => unlocked = Some(e),
         }
     }
     let log = start_log(&view, root.as_deref());
+    if let Some(e) = unlocked {
+        log.line("app", format!("the data folder couldn't be locked for this copy of Money ({e})"));
+    }
     // The Keychain: a book unlocked within the set time opens without asking.
     let vault = books::vault::Vault::system(view.lock_after(), log.clone());
     let keys = books::vault::Keys::default();

@@ -29,7 +29,7 @@ impl Job {
             },
             Job::Create { name, password, .. } => format!("create \u{201c}{name}\u{201d} {}", with(password.is_some())),
             Job::Inspect { source, password } => format!("read {} for import, {}", source.display(), with(password.is_some())),
-            Job::Import { name, source, password } => format!("import {} as \u{201c}{name}\u{201d}, {}", source.display(), with(password.is_some())),
+            Job::Import { name, source, password, .. } => format!("import {} as \u{201c}{name}\u{201d}, {}", source.display(), with(password.is_some())),
             Job::Rename { from, to } => format!("rename \u{201c}{from}\u{201d} to \u{201c}{to}\u{201d}"),
             Job::Trash { name } => format!("move \u{201c}{name}\u{201d} to the Trash"),
             Job::Export { book, dest, .. } => format!("export \u{201c}{book}\u{201d} to {}", dest.display()),

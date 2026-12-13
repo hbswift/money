@@ -5,7 +5,7 @@
 //! does, however it ends, so a crash never leaves the folder locked.
 
 use std::fs::{File, OpenOptions, TryLockError};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// The lock file, in the data folder (not in Books: it is no book).
 pub const LOCK_FILE: &str = ".money.lock";
@@ -14,7 +14,6 @@ pub const LOCK_FILE: &str = ".money.lock";
 #[derive(Debug)]
 pub struct DataLock {
     _file: File,
-    pub path: PathBuf,
 }
 
 /// Why the data folder couldn't be held.
@@ -33,7 +32,7 @@ pub fn acquire(root: &Path) -> Result<DataLock, Held> {
     let path = root.join(LOCK_FILE);
     let file = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(&path).map_err(Held::Io)?;
     match file.try_lock() {
-        Ok(()) => Ok(DataLock { _file: file, path }),
+        Ok(()) => Ok(DataLock { _file: file }),
         Err(TryLockError::WouldBlock) => Err(Held::Elsewhere),
         Err(TryLockError::Error(e)) => Err(Held::Io(e)),
     }

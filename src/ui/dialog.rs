@@ -301,6 +301,9 @@ pub struct ConfirmDialog<S> {
     width: f32,
     plain: bool,
     cancel_label: String,
+    apart: bool,
+    badge: Option<El>,
+    close_only: bool,
 }
 
 impl<S: 'static> ConfirmDialog<S> {
@@ -319,7 +322,32 @@ impl<S: 'static> ConfirmDialog<S> {
             width: 400.0,
             plain: false,
             cancel_label: "Cancel".into(),
+            apart: false,
+            badge: None,
+            close_only: false,
         }
+    }
+
+    /// No confirm button: only the dismiss one (labelled with [`ConfirmDialog::cancel_label`]),
+    /// the default, for a list to act on from its own rows.
+    pub fn close_only(mut self) -> Self {
+        self.close_only = true;
+        self
+    }
+
+    /// The destructive button on its own at the footer's leading edge (a neutral button in
+    /// the loss ink), the safe one at the trailing edge as the primary, default button: for
+    /// a choice whose safe answer is the expected one (Keep backups).
+    pub fn apart(mut self) -> Self {
+        self.apart = true;
+        self.cancel_default = true;
+        self
+    }
+
+    /// A mark at the title's trailing edge (the book the question is about).
+    pub fn badge(mut self, e: El) -> Self {
+        self.badge = Some(e);
+        self
     }
 
     /// Content under the message (what goes and what stays).
@@ -376,16 +404,17 @@ impl<S: 'static> ConfirmDialog<S> {
     }
 
     pub fn build(self, k: &Kit, layer: &mut Vec<El>) {
+        if self.apart {
+            return self.build_apart(k, layer);
+        }
         let variant = if self.plain { ButtonVariant::Contrast } else { ButtonVariant::Danger };
         let confirm = press(Button::new(self.confirm_label).variant(variant).disabled(!self.enabled), &self.confirm).build(k);
         let cancel_variant = if self.cancel_default { ButtonVariant::Neutral } else { ButtonVariant::Ghost };
         let cancel = press(Button::new(self.cancel_label).variant(cancel_variant), &self.cancel).build(k);
         let (cancel, confirm) =
-            if self.cancel_default { (cancel.default_button(), confirm) } else { (cancel, confirm.default_button()) };
-        let footer = row()
-            .gap(8.0)
-            .child(cancel.key(format!("{}/cancel", self.key)))
-            .child(confirm.key(format!("{}/confirm", self.key)));
+            if self.cancel_default || self.close_only { (cancel.default_button(), confirm) } else { (cancel, confirm.default_button()) };
+        let footer = row().gap(8.0).child(cancel.key(format!("{}/cancel", self.key)));
+        let footer = if self.close_only { footer } else { footer.child(confirm.key(format!("{}/confirm", self.key))) };
         let mut d = Dialog::new(self.key.clone(), self.title).open(self.open).width(self.width).fit().close_button(false).footer(footer);
         if !self.message.is_empty() {
             d = d.description(self.message);
@@ -393,6 +422,47 @@ impl<S: 'static> ConfirmDialog<S> {
         if let Some(body) = self.body {
             d = d.body_padded(true).child(body);
         }
+        closes(d, &self.cancel).build(k, layer);
+    }
+
+    fn build_apart(self, k: &Kit, layer: &mut Vec<El>) {
+        let mut loss = k.clone();
+        loss.c.text_base = k.c.danger.fg;
+        let confirm = press(Button::new(self.confirm_label).variant(ButtonVariant::Neutral).disabled(!self.enabled), &self.confirm).build(&loss);
+        let cancel = press(Button::new(self.cancel_label).variant(ButtonVariant::Contrast), &self.cancel).build(k).default_button();
+        let footer = row()
+            .w_full()
+            .gap(8.0)
+            .items_center()
+            .child(confirm.key(format!("{}/confirm", self.key)))
+            .child(rune::el().grow(1.0))
+            .child(cancel.key(format!("{}/cancel", self.key)));
+        let mut body = col().w_full().gap(15.0);
+        let header = self.badge.is_none();
+        if let Some(badge) = self.badge {
+            body = body.child(
+                row()
+                    .w_full()
+                    .gap(12.0)
+                    .items_center()
+                    .child(text(self.title.clone()).font(theme::body(18.0, 640.0, 24.0)).color(k.c.text_base).role("heading").wrap().grow(1.0).shrink().min_w(0.0))
+                    .child(badge),
+            );
+        }
+        if !self.message.is_empty() {
+            body = body.child(text(self.message.clone()).font(k.ty.ui).color(k.c.text_base).wrap());
+        }
+        body = body.children(self.body);
+        let d = Dialog::new(self.key.clone(), self.title)
+            .open(self.open)
+            .width(self.width)
+            .fit()
+            .header(header)
+            .close_button(false)
+            .body_padded(true)
+            .body_scrollable(true)
+            .child(body)
+            .footer(footer);
         closes(d, &self.cancel).build(k, layer);
     }
 }

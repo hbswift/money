@@ -59,7 +59,7 @@ fn copies_made_after_the_folder_was_chosen_go_there_and_nothing_earlier() {
     let f = state.folder.unwrap_or_else(|| panic!("no folder"));
     assert_eq!(f.last_ok, Some(at(2026, 11, 20, 9, 0)));
     assert_eq!(f.failure, None);
-    assert_eq!(state.used, vec![out.0.clone()]);
+    assert_eq!(state.used.iter().map(|u| u.path.clone()).collect::<Vec<_>>(), vec![out.0.clone()]);
 }
 
 #[test]
@@ -95,5 +95,5 @@ fn stopping_leaves_the_files_there_and_forgets_what_waits() {
     assert!(out.0.join("Home").join("2026-11-20 090000").join("Home.json").is_file());
     let state = list(&dir.0, NaiveDate::from_ymd_opt(2026, 11, 20).unwrap());
     assert!(state.folder.is_none());
-    assert_eq!(state.used, vec![out.0.clone()]);
+    assert_eq!(state.used.iter().map(|u| u.path.clone()).collect::<Vec<_>>(), vec![out.0.clone()]);
 }

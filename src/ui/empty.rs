@@ -20,11 +20,12 @@ pub struct EmptyState {
     message: String,
     icon: Option<&'static Icon>,
     action: Option<Action>,
+    short: bool,
 }
 
 impl EmptyState {
     pub fn new(title: impl Into<String>, message: impl Into<String>) -> EmptyState {
-        EmptyState { title: title.into(), message: message.into(), icon: None, action: None }
+        EmptyState { title: title.into(), message: message.into(), icon: None, action: None, short: false }
     }
 
     pub fn icon(mut self, i: &'static Icon) -> Self {
@@ -38,6 +39,20 @@ impl EmptyState {
         self.action = Some(Box::new(move |k: &Kit| {
             Button::new(label).variant(ButtonVariant::Contrast).on_press(f).build(k).key(key)
         }));
+        self
+    }
+
+    /// A quieter button (neutral, with a leading icon) for a next step that isn't the
+    /// screen's main one (the Backups page's "Import a Money file…").
+    pub fn neutral_action<S: 'static>(mut self, key: &str, label: &str, glyph: &'static Icon, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
+        let (key, label) = (key.to_owned(), label.to_owned());
+        self.action = Some(Box::new(move |k: &Kit| Button::new(label).variant(ButtonVariant::Neutral).icon(glyph).on_press(f).build(k).key(key)));
+        self
+    }
+
+    /// The shorter panel (30 points above and below, not 48), inside a section.
+    pub fn short(mut self) -> Self {
+        self.short = true;
         self
     }
 
@@ -62,7 +77,7 @@ impl EmptyState {
         col()
             .w_full()
             .items_center()
-            .py(48.0)
+            .py(if self.short { 30.0 } else { 48.0 })
             .px(24.0)
             .radius(k.radius.lg)
             .fill(card_fill(k))

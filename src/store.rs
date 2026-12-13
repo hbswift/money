@@ -81,7 +81,7 @@ pub enum Job {
     /// Copy the Money file `source` in as a new book called `name`, or, if a book has taken
     /// that name meanwhile, the next free numbered one. It keeps the file's own colour and
     /// icon; an encrypted one keeps its password.
-    Import { name: String, source: PathBuf, password: Option<Secret> },
+    Import { name: String, source: PathBuf, password: Option<Secret>, expect: Option<crate::backups::restore::Seen> },
     Rename { from: String, to: String },
     /// Move the book `name`'s file to the Trash.
     Trash { name: String },

@@ -235,6 +235,7 @@ fn this_book(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         .child(line(k, "settings/password", "Password", security::password(s, k, layer)))
         .child(line(k, "settings/prices", "Prices", security::prices(s, k, layer)))
         .child(line(k, "settings/file", "File", file))
+        .child(line(k, "settings/book-backups", "Backups", crate::backups::page::book_line(s, k)))
 }
 
 /// `roomy`: the page is wide enough for the size and date columns too. Near the smallest
@@ -363,6 +364,10 @@ fn all_books(s: &App, k: &Kit, layer: &mut Vec<El>, roomy: bool) -> El {
 }
 
 pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
+    // The Backups page is Settings' own sub-page (Settings stays selected in the sidebar).
+    if s.backups.page {
+        return crate::backups::view(s, cx, k, layer);
+    }
     let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
     let roomy = crate::ui::page_width(cx.window_size().0, sidebar) >= 760.0;
     let sections = [this_book(s, k, layer), all_books(s, k, layer, roomy), mac::this_mac(s, k, layer)];

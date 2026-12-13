@@ -110,6 +110,9 @@ impl App {
         // Whatever book was locked on screen is left; the store says what this one's lock is.
         self.books.locked = None;
         self.books.newer = None;
+        // The question about one book's readable backups isn't asked over another's.
+        self.backups.readable = None;
+        self.backups.said = None;
         self.books.security = None;
         self.books.lock_refused = None;
         self.books.password_form = None;

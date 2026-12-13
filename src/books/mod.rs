@@ -173,6 +173,7 @@ pub fn dialogs(s: &crate::app::App, k: &rune_kit::Kit, layer: &mut Vec<rune::El>
     import_dialog::dialog(s, k, layer);
     manage::rename_dialog(s, k, layer);
     manage::delete_dialog(s, k, layer);
+    crate::backups::dialogs(s, k, layer);
 }
 
 impl Ui {

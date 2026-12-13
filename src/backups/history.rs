@@ -374,7 +374,8 @@ pub fn list(root: &Path, today: NaiveDate) -> State {
         last_ok: x.last_ok.and_then(time_of),
         failure: if x.path.is_dir() { x.failure() } else { Some(Failure::Unavailable) },
     });
-    State { status: Status::Ready, books, folder, used: c.used.clone() }
+    let used = c.used.iter().map(|p| super::state::Used { path: p.clone(), there: p.is_dir() }).collect();
+    State { status: Status::Ready, books, folder, used }
 }
 
 /// The book `from` is now called `to`: its history follows it (its folder renamed where the

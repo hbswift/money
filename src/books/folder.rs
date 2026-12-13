@@ -248,8 +248,9 @@ pub fn names(root: &Path) -> Vec<String> {
         .collect()
 }
 
-#[allow(unused_imports)]
-pub use super::write::{PlaceError, create_bytes, export, export_bytes, file_bytes, move_no_clobber, to_bytes, write_with};
+pub use super::write::{PlaceError, create_bytes, export, export_bytes, file_bytes, move_no_clobber, to_bytes};
+#[cfg(test)]
+pub use super::write::write_with;
 
 /// Whether `bytes` are an encrypted book's (by how such a file begins).
 pub fn is_encrypted_bytes(bytes: &[u8]) -> bool {

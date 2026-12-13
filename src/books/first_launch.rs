@@ -78,7 +78,7 @@ pub fn view(s: &App, k: &Kit, width: f32, room: f32) -> El {
     form.c.text_base = k.c.text_accent;
     let import = Button::new("Import a Money file…")
         .variant(ButtonVariant::Ghost)
-        .leading_with(|ink| icon(&icons::IMPORT, 23.0).color(ink))
+        .leading_with(move |ink| icon(&icons::IMPORT, if small { 19.0 } else { 23.0 }).color(ink))
         .disabled(creating)
         .on_press(|s: &mut App, tx: &mut Tx| s.open_import(tx))
         .build(&form).key("first/import");
@@ -89,11 +89,38 @@ pub fn view(s: &App, k: &Kit, width: f32, room: f32) -> El {
         .child(colours.gap(if small { 8.0 } else { 12.0 }))
         .child(marks.gap(if small { 8.0 } else { 13.0 })).child(password)
         .child(create.mt(if small { 2.0 } else { 9.0 }))
-        .child(row().w_full().justify_center().child(import));
+        .child(recovery(s, &form, import, small));
     let page = k.scroll_bar(col().key("first/page").grow(1.0).w(0.0).h_full().min_h(0.0)
         .scroll(rune::ScrollSpec::default())
         .child(col().w_full().min_h(room.max(0.0)).px(32.0).pt(if small || expanded { 24.0 } else { 55.0 }).pb(24.0).items_center().justify_center().child(content)));
     row().w_full().h_full().window_drag().child(intro).child(page)
+}
+
+/// Import a Money file…, and with deleted books' backups still on this Mac, Restore a
+/// backup… beside it (a divider between) and until when they are there (window 10).
+fn recovery(s: &App, form: &Kit, import: El, small: bool) -> El {
+    let deleted: Vec<&crate::backups::state::History> = s.backups.state.deleted().collect();
+    if deleted.is_empty() {
+        return row().w_full().justify_center().child(import);
+    }
+    let restore = Button::new("Restore a backup\u{2026}")
+        .variant(ButtonVariant::Ghost)
+        .leading_with(move |ink| icon(&icons::FOLDER, if small { 18.0 } else { 21.0 }).color(ink))
+        .on_press(|s: &mut App, _: &mut Tx| s.backups.recovery = true)
+        .build(form)
+        .key("first/restore");
+    let until = match deleted.as_slice() {
+        [one] => one.deadline().map(|d| format!("{}\u{2019}s backups are available until {}.", one.name, d.short())).unwrap_or_default(),
+        many => format!("Backups of {} deleted books are available.", many.len()),
+    };
+    let line = theme::body(if small { 12.6 } else { 13.6 }, 450.0, 20.0);
+    let divider = rune::el().w(1.0).h(18.0).fill(form.c.border_base).a11y_hidden();
+    col()
+        .w_full()
+        .items_center()
+        .gap(3.0)
+        .child(row().w_full().justify_center().items_center().gap(if small { 4.0 } else { 12.0 }).flex_wrap().child(import).child(divider).child(restore))
+        .child(text(until).font(line).color(form.c.text_muted).align(Align::Center).wrap().key("first/backups-until"))
 }
 
 /// Generous targets also let the preview grow on large screens without
