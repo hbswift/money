@@ -17,10 +17,10 @@
 use super::expenses::Period;
 use super::{BillId, Data, Date, Money};
 
-/// The file and whether an apostrophe was added anywhere.
+/// The file and how many rows it has (whether an apostrophe was added anywhere is
+/// [`bills_guarded`] / [`balances_guarded`], asked without building the file).
 pub struct Csv {
     pub text: String,
-    pub guarded: bool,
     pub rows: usize,
 }
 
@@ -32,12 +32,38 @@ pub fn amount(m: Money) -> String {
     format!("{sign}{}.{:02}", a / 100, a % 100)
 }
 
+/// Whether a spreadsheet could take `s` for a formula: its first character that isn't
+/// whitespace of any kind (a space, a tab, a no-break space…) is `=`, `+`, `-` or `@`, or it
+/// begins with a tab, CR or LF.
+pub fn needs_guard(s: &str) -> bool {
+    matches!(s.trim_start().chars().next(), Some('=' | '+' | '-' | '@')) || s.starts_with(['\t', '\r', '\n'])
+}
+
+/// The cell's text as the file holds it, before quoting: with its leading apostrophe when
+/// guarded (what the preview shows).
+pub fn guarded(s: &str) -> String {
+    if needs_guard(s) { format!("'{s}") } else { s.to_owned() }
+}
+
+/// Whether any text cell of the bills `ids` would be guarded (without building the file).
+pub fn bills_guarded(d: &Data, ids: &[BillId], tags: bool, notes: bool) -> bool {
+    ids.iter().filter_map(|id| d.bill(*id)).any(|b| {
+        needs_guard(&b.payee)
+            || d.category(b.category).is_some_and(|c| needs_guard(&c.name))
+            || (tags && needs_guard(&b.tags.join(", ")))
+            || (notes && needs_guard(&b.note))
+    })
+}
+
+/// [`bills_guarded`] for balances.
+pub fn balances_guarded(rows: &[BalanceRow], notes: bool) -> bool {
+    rows.iter().any(|r| needs_guard(&r.account) || (notes && needs_guard(&r.note)))
+}
+
 /// A text cell, guarded and quoted as the contract says. Returns whether it was guarded.
 pub fn text_cell(s: &str) -> (String, bool) {
-    // The first character that isn't whitespace of any kind (a space, a tab, a no-break space…).
-    let first = s.trim_start().chars().next();
-    let guard = matches!(first, Some('=' | '+' | '-' | '@')) || s.starts_with(['\t', '\r', '\n']);
-    let mut v = if guard { format!("'{s}") } else { s.to_owned() };
+    let guard = needs_guard(s);
+    let mut v = guarded(s);
     let quote = v.contains([',', '"', '\n', '\r']) || v.starts_with(char::is_whitespace) || v.ends_with(char::is_whitespace);
     if quote {
         v = format!("\"{}\"", v.replace('"', "\"\""));
@@ -53,32 +79,28 @@ pub fn bills(d: &Data, ids: &[BillId], tags: bool, notes: bool) -> Csv {
     if notes { head.push("Note".into()); }
     let mut text = head.iter().map(|h| text_cell(h).0).collect::<Vec<_>>().join(",");
     text.push_str("\r\n");
-    let mut guarded = false;
     let mut rows = 0;
     for b in ids.iter().filter_map(|id| d.bill(*id)) {
         let category = d.category(b.category).map_or_else(|| "Unknown category".to_owned(), |c| c.name.clone());
         let mut cells = vec![b.date.iso()];
         for t in [b.payee.clone(), category] {
-            let (c, g) = text_cell(&t);
-            guarded |= g;
+            let c = text_cell(&t).0;
             cells.push(c);
         }
         cells.push(amount(b.amount));
         if tags {
-            let (c, g) = text_cell(&b.tags.join(", "));
-            guarded |= g;
+            let c = text_cell(&b.tags.join(", ")).0;
             cells.push(c);
         }
         if notes {
-            let (c, g) = text_cell(&b.note);
-            guarded |= g;
+            let c = text_cell(&b.note).0;
             cells.push(c);
         }
         text.push_str(&cells.join(","));
         text.push_str("\r\n");
         rows += 1;
     }
-    Csv { text, guarded, rows }
+    Csv { text, rows }
 }
 
 /// One recorded balance as the CSV has it.
@@ -149,20 +171,17 @@ pub fn balances(d: &Data, rows: &[BalanceRow], notes: bool) -> Csv {
     if notes { head.push("Snapshot note".into()); }
     let mut text = head.iter().map(|h| text_cell(h).0).collect::<Vec<_>>().join(",");
     text.push_str("\r\n");
-    let mut guarded = false;
     for r in rows {
-        let (account, g) = text_cell(&r.account);
-        guarded |= g;
+        let account = text_cell(&r.account).0;
         let mut cells = vec![r.date.iso(), account, r.kind().to_owned(), amount(r.amount)];
         if notes {
-            let (c, g) = text_cell(&r.note);
-            guarded |= g;
+            let c = text_cell(&r.note).0;
             cells.push(c);
         }
         text.push_str(&cells.join(","));
         text.push_str("\r\n");
     }
-    Csv { text, guarded, rows: rows.len() }
+    Csv { text, rows: rows.len() }
 }
 
 #[cfg(test)]

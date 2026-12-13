@@ -53,9 +53,12 @@ fn period_select(s: &App, k: &Kit, layer: &mut Vec<El>, d: &Dialog) -> El {
     }
     options.push(SelectOption::new("last12", "Last 12 months"));
     options.push(SelectOption::new("full", "Last 12 full months"));
-    if let Some(Choice::Dates(p)) = period {
+    // The dates last chosen for this dataset stay offered after another period is picked.
+    let custom = if d.snapshots { d.snap_custom } else { d.custom }.or(match period { Some(Choice::Dates(p)) => Some(p), _ => None });
+    if let Some(p) = custom {
         options.push(SelectOption::new("custom", crate::model::periods::range_words(p)));
     }
+    options.push(SelectOption::new("choose", "Choose dates\u{2026}"));
     let current = match period {
         None => "all".to_owned(),
         Some(Choice::Year(y)) => y.to_string(),
@@ -66,13 +69,21 @@ fn period_select(s: &App, k: &Kit, layer: &mut Vec<El>, d: &Dialog) -> El {
     Select::options("csv/period", &options).appearance(rune_kit::SelectAppearance::Field).fill().label("Period").current(Some(&current))
         .open_state(&d.period_menu, |s: &mut App| &mut s.csv.dialog.get_or_insert_with(Dialog::default).period_menu)
         .on_choose(|s: &mut App, id: &str, _: &mut Tx| {
+            let today = s.today;
             let Some(d) = &mut s.csv.dialog else { return };
+            let custom = if d.snapshots { d.snap_custom } else { d.custom };
             let slot = if d.snapshots { &mut d.snap_period } else { &mut d.period };
+            if id == "choose" {
+                // Prefilled with the dates shown (all dates: the book's own, or today).
+                let shown = slot.map(|c| c.resolve(today)).unwrap_or(crate::model::expenses::Period { from: today, to: today });
+                d.dates = Some(crate::expenses::period::DatesForm { from: crate::ui::DateDraft::new(shown.from), to: crate::ui::DateDraft::new(shown.to) });
+                return;
+            }
             *slot = match id {
                 "all" => None,
                 "last12" => Some(Choice::Last12),
                 "full" => Some(Choice::Last12Full),
-                "custom" => *slot,
+                "custom" => custom.map(Choice::Dates).or(*slot),
                 y => y.parse().ok().map(Choice::Year).or(*slot),
             };
         })
@@ -80,6 +91,11 @@ fn period_select(s: &App, k: &Kit, layer: &mut Vec<El>, d: &Dialog) -> El {
 }
 
 /// A preview cell: one line, cut with its whole text as help; amounts trail.
+/// A bill's category as the file names it.
+fn d_category(s: &App, c: crate::model::CategoryId) -> String {
+    s.data.category(c).map_or_else(|| "Unknown category".to_owned(), |c| c.name.clone())
+}
+
 fn cell(w: String, grow: f32, end: bool, font: TextStyle, ink: Color) -> El {
     let t = text(w.clone()).font(font).color(ink).single_line().truncate().help_when_truncated(w);
     row().grow(grow).w(0.0).min_w(0.0).child(if end { t.align(rune::Align::End).w_full() } else { t })
@@ -136,21 +152,25 @@ fn bills_body(s: &App, k: &Kit, d: &Dialog, mut form: FormDialog<App>, code: &st
     form = form.field(row().w_full().gap(21.0)
         .child(Checkbox::new(d.tags).label("Include tags").on_toggle(|s: &mut App| if let Some(d) = &mut s.csv.dialog { d.tags = !d.tags; }).build(k).key("csv/tags"))
         .child(Checkbox::new(d.notes).label("Include notes").on_toggle(|s: &mut App| if let Some(d) = &mut s.csv.dialog { d.notes = !d.notes; }).build(k).key("csv/notes")));
-    let all = crate::model::csv::bills(&s.data, &ids, d.tags, d.notes);
+    // Whether any cell is guarded, without building the whole file every frame.
+    let guarded = crate::model::csv::bills_guarded(&s.data, &ids, d.tags, d.notes);
     let mut cols: Vec<(String, f32, bool)> = vec![("Date".into(), 1.0, false), ("Payee".into(), 1.27, false), ("Category".into(), 1.09, false), (format!("Amount ({code})"), 1.0, true)];
     if d.tags { cols.push(("Tags".into(), 1.0, false)); }
     if d.notes { cols.push(("Note".into(), 1.0, false)); }
     let sample: Vec<BillId> = ids.iter().take(3).copied().collect();
     let rows = sample.iter().filter_map(|id| s.data.bill(*id)).map(|b| {
-        let mut vals = vec![b.date.iso(), b.payee.clone(), crate::expenses::category_name(&s.data, b.category), crate::model::csv::amount(b.amount)];
-        if d.tags { vals.push(b.tags.join(", ")); }
-        if d.notes { vals.push(crate::model::csv::text_cell(&b.note).0); }
+        // Each cell as the file holds it (its apostrophe, if guarded), without the quoting.
+        let g = crate::model::csv::guarded;
+        let category = d_category(s, b.category);
+        let mut vals = vec![b.date.iso(), g(&b.payee), g(&category), crate::model::csv::amount(b.amount)];
+        if d.tags { vals.push(g(&b.tags.join(", "))); }
+        if d.notes { vals.push(g(&b.note)); }
         vals
     }).collect();
     let count = format!("{}  \u{b7}  {}", plural(ids.len(), "bill"), total.format(sym));
     let table = preview_table(k, format!("CSV preview, {count}"), &cols, rows);
     let mut lines = vec![format!("One row per bill. Amounts are in {code}. Refunds have a minus sign.")];
-    if all.guarded { lines.push("Money added a leading apostrophe to text that a spreadsheet could treat as a formula.".into()); }
+    if guarded { lines.push("Money added a leading apostrophe to text that a spreadsheet could treat as a formula.".into()); }
     (form.field(preview(k, count, table, lines)), ids.len())
 }
 
@@ -172,24 +192,80 @@ fn snapshots_body(s: &App, k: &Kit, d: &Dialog, mut form: FormDialog<App>, code:
     }
     form = form.field(row().w_full()
         .child(Checkbox::new(d.snap_notes).label("Include snapshot notes").on_toggle(|s: &mut App| if let Some(d) = &mut s.csv.dialog { d.snap_notes = !d.snap_notes; }).build(k).key("csv/snapshot-notes")));
-    let all = crate::model::csv::balances(&s.data, &rows, d.snap_notes);
+    let guarded = crate::model::csv::balances_guarded(&rows, d.snap_notes);
     let mut cols: Vec<(String, f32, bool)> = vec![("Date".into(), 1.05, false), ("Account".into(), 1.52, false), ("Kind".into(), 0.85, false), (format!("Balance ({code})"), 1.03, true)];
     if d.snap_notes { cols.push(("Snapshot note".into(), 1.0, false)); }
     let sample = crate::model::csv::balance_sample(&rows).into_iter().filter_map(|i| rows.get(i)).map(|r| {
-        let mut vals = vec![r.date.iso(), r.account.clone(), r.kind().to_owned(), crate::model::csv::amount(r.amount)];
-        if d.snap_notes { vals.push(crate::model::csv::text_cell(&r.note).0); }
+        let g = crate::model::csv::guarded;
+        let mut vals = vec![r.date.iso(), g(&r.account), r.kind().to_owned(), crate::model::csv::amount(r.amount)];
+        if d.snap_notes { vals.push(g(&r.note)); }
         vals
     }).collect();
     let count = format!("{}  \u{b7}  {}", plural(crate::model::csv::snapshot_count(&rows), "snapshot"), plural(rows.len(), "balance"));
     let table = preview_table(k, format!("CSV preview, {count}"), &cols, sample);
     let mut lines = vec!["One row per recorded balance, including archived accounts. Debt amounts show what was owed.".to_owned()];
     if rows.iter().any(|r| r.debt && r.amount.is_negative()) { lines.push("A negative debt balance is a credit.".into()); }
-    if all.guarded { lines.push("Money added a leading apostrophe to text that a spreadsheet could treat as a formula.".into()); }
+    if guarded { lines.push("Money added a leading apostrophe to text that a spreadsheet could treat as a formula.".into()); }
     (form.field(preview(k, count, table, lines)), rows.len())
+}
+
+/// The dates being chosen (made, harmlessly, if a late event finds none).
+fn dates_of(s: &mut App) -> &mut crate::expenses::period::DatesForm {
+    let today = s.today;
+    s.csv.dialog.get_or_insert_with(Dialog::default).dates
+        .get_or_insert_with(|| crate::expenses::period::DatesForm { from: crate::ui::DateDraft::new(today), to: crate::ui::DateDraft::new(today) })
+}
+
+/// Choose dates… for this export only (B7 workflow 3; B10's dates sheet): Use dates goes
+/// back to the same draft, Cancel keeps the old period.
+fn dates_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, d: &Dialog, form: &crate::expenses::period::DatesForm) {
+    let (from, to) = (form.from.date(), form.to.date());
+    let fields = row().w_full().gap(17.0).items_start()
+        .child(col().grow(1.0).w(0.0).child(crate::ui::DateInput::new(&form.from).label("From").inline(true).key("csv/dates/from")
+            .build(k, layer, |s: &mut App| &mut dates_of(s).from)))
+        .child(col().grow(1.0).w(0.0).child(crate::ui::DateInput::new(&form.to).label("Through").inline(true).key("csv/dates/to")
+            .build(k, layer, |s: &mut App| &mut dates_of(s).to)));
+    let preview = match (from, to) {
+        (Some(a), Some(b)) if b < a => text(format!("Choose an end date on or after {}.", a.short())).font(k.ty.small).color(k.c.danger.fg).role("alert"),
+        (Some(a), Some(b)) => {
+            let p = crate::model::expenses::Period { from: a, to: b };
+            let words = if d.snapshots {
+                let rows = crate::model::csv::balance_rows(&s.data, p);
+                format!("{}  \u{b7}  {}", plural(crate::model::csv::snapshot_count(&rows), "snapshot"), plural(rows.len(), "balance"))
+            } else {
+                let ids = s.csv_bills_in(p);
+                let total: Money = ids.iter().filter_map(|id| s.data.bill(*id)).map(|b| b.amount).sum();
+                format!("{}  \u{b7}  {}", plural(ids.len(), "bill"), total.format(s.symbol()))
+            };
+            text(words).font(theme::tabular(k.ty.ui)).color(k.c.text_base).role("status")
+        }
+        _ => rune::el(),
+    };
+    let ok = matches!((from, to), (Some(a), Some(b)) if a <= b);
+    FormDialog::new("csv/dates", "Export dates").in_book(s, k).width(456.0).open(true)
+        .field(fields)
+        .field(preview.key("csv/dates/preview"))
+        .field(text("These dates apply only to this export.").font(k.ty.small).color(k.c.text_muted).wrap())
+        .submit_enabled(ok)
+        .submit("Use dates", |s: &mut App, _: &mut Tx| {
+            let Some(d) = &mut s.csv.dialog else { return };
+            let Some(f) = &mut d.dates else { return };
+            let (Some(from), Some(to)) = (f.from.validate(), f.to.validate()) else { return };
+            if to < from { return; }
+            let p = crate::model::expenses::Period { from, to };
+            if d.snapshots { d.snap_period = Some(Choice::Dates(p)); d.snap_custom = Some(p); } else { d.period = Some(Choice::Dates(p)); d.custom = Some(p); }
+            d.dates = None;
+            d.error = None;
+        })
+        .on_cancel(|s: &mut App, _: &mut Tx| if let Some(d) = &mut s.csv.dialog { d.dates = None; })
+        .build(k, layer);
 }
 
 pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let Some(d) = &s.csv.dialog else { return };
+    if let Some(form) = &d.dates {
+        return dates_dialog(s, k, layer, d, form);
+    }
     let code = s.data.currency().map_or("", |c| c.code).to_owned();
     let dataset = SegmentedControl::new(&["Bills", "Snapshots"], Some(usize::from(d.snapshots))).label("What to export").width(None)
         .on_pick(|s: &mut App, i: usize, _: &mut Tx| if let Some(d) = &mut s.csv.dialog { d.snapshots = i == 1; d.error = None; })
@@ -226,6 +302,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     }
     form.submit_enabled(rows > 0 && !d.writing)
         .submit("Choose location\u{2026}", |s: &mut App, tx: &mut Tx| s.choose_csv_location(tx))
-        .on_cancel(|s: &mut App, _: &mut Tx| s.csv.dialog = None)
+        // Not while the file is being written: its answer belongs to this dialog.
+        .on_cancel(|s: &mut App, _: &mut Tx| if !s.csv.dialog.as_ref().is_some_and(|d| d.writing) { s.csv.dialog = None })
         .build(k, layer);
 }

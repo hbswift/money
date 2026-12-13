@@ -60,6 +60,11 @@ pub struct Dialog {
     /// Snapshots' own period (`None`: all dates) and notes.
     pub snap_period: Option<Choice>,
     pub snap_notes: bool,
+    /// Choose dates… while open (B7 workflow 3), for the dataset shown.
+    pub dates: Option<crate::expenses::period::DatesForm>,
+    /// Each dataset's last chosen dates, still offered once another period is picked.
+    pub custom: Option<Period>,
+    pub snap_custom: Option<Period>,
     pub writing: bool,
     pub error: Option<(String, String)>,
 }
@@ -70,6 +75,9 @@ pub struct Ui {
     pub dialog: Option<Dialog>,
     /// "Exported 232 bills to Home - Bills - 2026.csv." with its path, for Show in Finder.
     pub done: Option<(String, PathBuf)>,
+    /// A write under way: the book it was started in (`books.epoch`) and whether it is
+    /// snapshots. An answer for another book, or none under way, is only logged.
+    pub writing: Option<(u64, bool)>,
 }
 
 /// Why a CSV wasn't written.
@@ -102,8 +110,11 @@ impl WriteError {
 
 /// Writes `bytes` to `dest` (on the store's thread): refused inside Books or the history.
 pub fn write(root: &Path, dest: &Path, bytes: &[u8]) -> Result<(), WriteError> {
-    let history = crate::backups::history::backups_dir(root);
-    if crate::books::folder::in_books(root, dest) || dest.starts_with(&history) {
+    // Compared as the disk resolves them (a link or `..` can't lead into the history).
+    let canon = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let history = canon(&crate::backups::history::backups_dir(root));
+    let into_history = dest.parent().is_some_and(|p| canon(p).starts_with(&history));
+    if crate::books::folder::in_books(root, dest) || into_history {
         return Err(WriteError::Managed);
     }
     if let Some(parent) = dest.parent()
@@ -138,6 +149,9 @@ impl App {
         if let Some(origin) = from {
             let ui = &self.expenses;
             d.period = Some(ui.choice(self.today));
+            if let Some(Choice::Dates(p)) = d.period {
+                d.custom = Some(p);
+            }
             d.filters.scope = ui.scope;
             d.filters.tags = ui.tags.clone();
             if origin != Origin::Grid {
@@ -162,7 +176,12 @@ impl App {
     /// The bills the dialog exports, newest first.
     pub fn csv_bills(&self) -> Vec<BillId> {
         let Some(d) = &self.csv.dialog else { return Vec::new() };
-        let span = csv_span(self, d);
+        self.csv_bills_in(csv_span(self, d))
+    }
+
+    /// [`App::csv_bills`] over `span` (Choose dates…'s preview).
+    pub fn csv_bills_in(&self, span: Period) -> Vec<BillId> {
+        let Some(d) = &self.csv.dialog else { return Vec::new() };
         let f = &d.filters;
         let tagged = f.tags.is_active().then(|| self.data.tagged(&f.tags));
         let data = tagged.as_ref().unwrap_or(&self.data);
@@ -236,6 +255,7 @@ impl App {
         match &self.store {
             Some(store) => {
                 store.run(job);
+                self.csv.writing = Some((self.books.epoch, d.snapshots));
                 if let Some(d) = &mut self.csv.dialog {
                     d.writing = true;
                     d.error = None;
@@ -251,10 +271,15 @@ impl App {
 
     /// The store's answer.
     pub fn csv_written(&mut self, dest: PathBuf, rows: usize, result: Result<(), WriteError>) {
+        // Only the write this book's dialog started is said (the log has every one).
+        let Some((epoch, snapshots)) = self.csv.writing.take() else { return };
+        if epoch != self.books.epoch {
+            return;
+        }
         match result {
             Ok(()) => {
                 let name = dest.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                let word = if self.csv.dialog.as_ref().is_some_and(|d| d.snapshots) { "balance" } else { "bill" };
+                let word = if snapshots { "balance" } else { "bill" };
                 self.csv.dialog = None;
                 self.csv.done = Some((format!("Exported {} to {name}.", crate::model::book::plural(rows, word)), dest));
             }

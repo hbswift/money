@@ -49,7 +49,25 @@ fn a_csv_is_never_written_into_books_or_the_backup_history() {
     assert_eq!(into_books, Err(super::WriteError::Managed));
     let into_history = super::write(&dir.0, &crate::backups::history::backups_dir(&dir.0).join("x.csv"), b"a");
     assert_eq!(into_history, Err(super::WriteError::Managed));
+    // A way round through a link, or `..`, leads to the same refusal (Gemini 11).
+    let history = crate::backups::history::backups_dir(&dir.0);
+    std::fs::create_dir_all(&history).ok();
+    #[cfg(unix)]
+    {
+        let link = dir.0.join("Shortcut");
+        std::os::unix::fs::symlink(&history, &link).ok();
+        assert_eq!(super::write(&dir.0, &link.join("x.csv"), b"a"), Err(super::WriteError::Managed));
+    }
+    assert_eq!(super::write(&dir.0, &dir.0.join("Books").join("..").join("Backups").join("x.csv"), b"a"), Err(super::WriteError::Managed));
     assert!(super::write(&dir.0, &dir.0.join("out.csv"), b"a").is_ok());
+}
+
+/// A CSV answer for no write under way (the dialog was for another book) changes nothing.
+#[test]
+fn a_late_csv_answer_says_nothing() {
+    let mut app = App::scene(household(), Route::Expenses);
+    app.csv_written(std::path::PathBuf::from("/tmp/x.csv"), 3, Ok(()));
+    assert!(app.csv.done.is_none());
 }
 
 #[test]
@@ -88,4 +106,34 @@ fn file_on_net_worth_exports_every_balance() {
     // The log names the destination and the count, never a cell.
     let log = rt.state.log.recent_text();
     assert!(!log.contains("3278.07") && !log.contains("Everyday Checking"));
+}
+
+/// Astra 20: Choose dates… picks any dates for this export only, with its own preview; the
+/// dates stay offered after another period is picked; the caller's period is untouched.
+#[test]
+fn choose_dates_sets_this_exports_dates_only() {
+    let mut app = App::scene(household(), Route::NetWorth);
+    app.open_csv_export(None);
+    let mut rt = runtime(app);
+    frames(&mut rt, 3);
+    let day = |y, m, d| crate::model::Date::new(y, m, d).unwrap_or_else(|| panic!("date"));
+    rt.update(move |s, _| if let Some(d) = &mut s.csv.dialog {
+        d.dates = Some(crate::expenses::period::DatesForm { from: crate::ui::DateDraft::new(day(2026, 9, 15)), to: crate::ui::DateDraft::new(day(2026, 10, 14)) });
+    });
+    frames(&mut rt, 3);
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "Export dates") && shows_text(&tree, "These dates apply only to this export."), "{tree}");
+    assert!(shows_text(&tree, "1 snapshot"), "{tree}");
+    rt.click("csv/dates/submit");
+    frames(&mut rt, 3);
+    let p = crate::model::expenses::Period { from: day(2026, 9, 15), to: day(2026, 10, 14) };
+    let d = rt.state.csv.dialog.as_ref().unwrap_or_else(|| panic!("the export draft is back"));
+    assert!(d.dates.is_none());
+    assert_eq!(d.snap_period, Some(crate::model::periods::Choice::Dates(p)));
+    assert!(rt.state.csv_balances().iter().all(|r| p.contains(r.date)));
+    // Another period, then the dates again from the list.
+    rt.update(|s, _| if let Some(d) = &mut s.csv.dialog { d.snap_period = None; });
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.csv.dialog.as_ref().and_then(|d| d.snap_custom), Some(p));
+    assert_eq!(rt.state.expenses.period, None, "the caller's period is untouched");
 }
