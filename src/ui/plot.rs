@@ -392,17 +392,18 @@ impl Plot {
             plot = hv(plot, None);
         }
 
-        let mut xs = row().key("x-axis").w_full().pt(10.0).h(26.0).a11y_hidden();
-        for i in 0..n {
-            let slot = row().w_frac(band_width(i)).min_w(0.0);
-            let mut slot = if i == 0 { slot } else if i == n - 1 { slot.justify_end() } else { slot.justify_center() };
-            if let Some((_, words)) = self.x_labels.iter().find(|(j, _)| *j == i) {
-                let emphasis = self.phases.as_ref().is_some_and(|p| p.index == i);
-                let ink = if emphasis { c.text_accent } else { c.text_muted };
-                let style = if emphasis { theme::body(11.8, 600.0, 16.0) } else { font };
-                slot = slot.child(text(words.clone()).font(style).color(ink).single_line().shrink_by(0.0));
-            }
-            xs = xs.child(slot);
+        // A forty-year forecast has 481 monthly hits, but only a handful
+        // of axis labels. Pin just those labels at their plotted positions.
+        let mut xs = el().key("x-axis").w_full().h(26.0).a11y_hidden();
+        for &(i, ref words) in &self.x_labels {
+            if i >= n { continue; }
+            let pin = row().w(0.0);
+            let pin = if i == 0 { pin } else if i == n - 1 { pin.justify_end() } else { pin.justify_center() };
+            let emphasis = self.phases.as_ref().is_some_and(|p| p.index == i);
+            let ink = if emphasis { c.text_accent } else { c.text_muted };
+            let style = if emphasis { theme::body(11.8, 600.0, 16.0) } else { font };
+            let label = text(words.clone()).font(style).color(ink).single_line().shrink_by(0.0);
+            xs = xs.child(row().absolute(0.0, 10.0).w_full().child(el().w_frac(x(i) / VIEW)).child(pin.child(label)));
         }
         let body = col().grow(1.0).w(0.0).min_w(0.0).child(plot).child(xs);
         let mut frame = row().key("frame").w_full().items_start().pt(8.0);
