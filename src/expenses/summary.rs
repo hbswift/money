@@ -72,13 +72,20 @@ pub fn strip(s: &App, d: &Data, k: &Kit, year: i32, width: f32) -> El {
             None => caption(nothing_before(&cmp)),
         }
     };
-    let n = if scope == Scope::All { 3.0 } else { 2.0 };
     let padding = if compact { 14.0 } else { 34.0 };
-    let major_weight = if compact { 1.0 } else { 1.16 };
-    let column = (width - (n - 1.0) * (2.0 * padding + 1.0)) / (n - 1.0 + major_weight);
-    let stat = |key: &str, title: &str, label: &str, value: Money, under: El, major: bool| {
+    // Give the total the widest column. In a narrow window use equal widths.
+    let weights = match (scope, compact) {
+        (Scope::All, false) => [1.22, 0.95, 1.0],
+        (Scope::All, true) => [1.0, 1.0, 1.0],
+        (Scope::Utilities, false) => [1.16, 1.0, 0.0],
+        (Scope::Utilities, true) => [1.0, 1.0, 0.0],
+    };
+    let rules = if scope == Scope::All { 2.0 } else { 1.0 };
+    let column = (width - rules * (2.0 * padding + 1.0)) / weights.iter().sum::<f32>();
+    let stat = |key: &str, title: &str, label: &str, value: Money, under: El, index: usize| {
+        let major = index == 0;
         let size = match (major, compact) { (true, false) => 38.0, (false, false) => 32.0, (_, true) => 28.0 };
-        let weight = if major { major_weight } else { 1.0 };
+        let weight = weights[index];
         let amount = headline(k, &value.format_whole(sym), &value.format_compact(sym), column * weight - 3.0, size);
         col().key(key.to_owned()).label(format!("{label}: {}", value.format(sym)))
             .grow(weight).w(0.0).min_w(0.0).gap(3.0)
@@ -101,24 +108,24 @@ pub fn strip(s: &App, d: &Data, k: &Kit, year: i32, width: f32) -> El {
                 format!("Spent in {year}")
             };
             strip = strip
-                .child(stat("expenses/total", &title, &format!("Spent in {year}"), total.total, compared(total, Scope::All), true))
+                .child(stat("expenses/total", &title, &format!("Spent in {year}"), total.total, compared(total, Scope::All), 0))
                 .child(rule())
-                .child(stat("expenses/utilities", "Utilities", "Of which utilities", util.total, compared(util, Scope::Utilities), false))
+                .child(stat("expenses/utilities", "Utilities", "Of which utilities", util.total, compared(util, Scope::Utilities), 1))
                 .child(rule());
             if let Some(tag) = s.expenses.tags.single() {
                 let all = s.data.tag_total(tag, Scope::All);
                 let under = caption(format!("{} tagged {tag}", crate::model::book::plural(all.bills, "bill")));
-                strip.child(stat("expenses/tag-total", "All years", &format!("“{tag}” in all years"), all.total, under, false))
+                strip.child(stat("expenses/tag-total", "All years", &format!("“{tag}” in all years"), all.total, under, 2))
             } else {
                 let (util_avg, _) = d.monthly_average(year, s.today, Scope::Utilities);
                 let under = caption(format!("Including {} for utilities", util_avg.format_whole(sym))).help(format!("Average over {over}"));
-                strip.child(stat("expenses/average", "Monthly average", "Average per month", average, under, false))
+                strip.child(stat("expenses/average", "Monthly average", "Average per month", average, under, 2))
             }
         }
         Scope::Utilities => {
             let title = format!("Utilities in {year}");
-            strip.child(stat("expenses/utilities", &title, &title, util.total, compared(util, scope), true)).child(rule())
-                .child(stat("expenses/average", "Utilities per month", "Utilities per month", average, caption(format!("Over {over}")), false))
+            strip.child(stat("expenses/utilities", &title, &title, util.total, compared(util, scope), 0)).child(rule())
+                .child(stat("expenses/average", "Utilities per month", "Utilities per month", average, caption(format!("Over {over}")), 1))
         }
     }
 }

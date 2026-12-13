@@ -485,3 +485,17 @@ fn utilities_group_and_category_comparison_switch_independently() {
     frames(&mut rt, 2);
     assert!(rt.find(&water).is_none());
 }
+
+#[test]
+fn a_tag_from_last_year_keeps_the_menu_without_an_empty_column() {
+    let mut d = demo::data();
+    let last = demo::today().year() - 1;
+    d.bills.iter_mut().find(|b| b.date.year() == last).unwrap().tags.push("travel".into());
+    let mut rt = runtime(App::scene(d, Route::Expenses));
+    rt.frame(0.0);
+    assert!(rt.find("expenses/tags-menu-trigger").is_some());
+    assert!(!shows_text(&rt.accessibility_json(), "Resize Tags"));
+    rt.update(|s, _| s.set_expense_year(last));
+    frames(&mut rt, 2);
+    assert!(shows_text(&rt.accessibility_json(), "Resize Tags"));
+}

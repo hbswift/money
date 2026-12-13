@@ -76,7 +76,7 @@ pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, year: i32, width: 
         if current.is_none() { hint = hint.child(actions(k, None)); }
         list.child(hint)
     };
-    col().key("expenses/lower").w_full().mt(2.0).pt(19.0).gap(7.0)
+    col().key("expenses/lower").w_full().mt(3.0).pt(19.0).gap(10.0)
         .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base).child(head).child(body)
 }
 
@@ -157,6 +157,12 @@ fn table(s: &App, k: &Kit, ids: &[BillId], width: f32) -> El {
     let kit = k.clone();
     let symbol = s.symbol().to_owned();
     let (cells, ids_of) = (rows.clone(), rows);
+    // A tag from another year should still be manageable, without
+    // reserving a whole column for empty cells. Keep columns stable
+    // while typing in Search or narrowing to one category.
+    let tagged = width >= 545.0 && d.bills_in(Period::year(s.expenses.year(s.today)), s.expenses.scope)
+        .any(|b| !b.tags.is_empty());
+    let category_weight = if width < 740.0 || tagged { 0.74 } else { 1.28 };
     let table = Table::new(
         |s: &App| &s.expenses.bills,
         |s: &mut App| &mut s.expenses.bills,
@@ -166,10 +172,9 @@ fn table(s: &App, k: &Kit, ids: &[BillId], width: f32) -> El {
     .name("Bills").style(style)
     .column(TableColumn::new("date", "Date").width(if width > 780.0 { 146.0 } else { 104.0 }).min(90.0).sortable())
     .column(TableColumn::new("detail", "Payee").flex(1.0).min(78.0))
-    .column(TableColumn::new("category", "Category").flex(if width >= 740.0 { 1.20 } else { 0.74 }).min(70.0));
+    .column(TableColumn::new("category", "Category").flex(category_weight).min(70.0));
     // The chips yield space to the amount as the window narrows.
-    let tagged = d.bills.iter().any(|b| !b.tags.is_empty());
-    let table = if tagged && width >= 545.0 {
+    let table = if tagged {
         table.column(TableColumn::new("tags", "Tags").width((width * 0.19).clamp(80.0, 165.0)).min(66.0))
     } else { table };
     let table = table

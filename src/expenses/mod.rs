@@ -133,6 +133,13 @@ fn demo_scene(s: &mut App) {
 /// Headless scenes for this screen (`--scene <name>`).
 pub const SCENES: &[Scene] = &[
     ("expenses", demo_scene),
+    ("expenses-ledger", |s| {
+        // There are tags to manage, though none apply to this year's bills.
+        demo_scene(s);
+        if let Some(b) = s.data.bills.iter_mut().find(|b| b.date.year() == s.today.year() - 1) {
+            b.tags.push("reimbursable".into());
+        }
+    }),
     ("expenses-hover", |s| {
         demo_scene(s);
         s.expenses.hover = Some(2);
