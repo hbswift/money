@@ -156,9 +156,9 @@ pub(super) fn cells(s: &App, k: &Kit, c: &Cols, trend: Option<El>, v: Vals) -> V
         None => text("\u{2014}").font(k.ty.ui).color(k.c.text_faint).align(Align::End).w(c.fit.amount).label("Not recorded"),
     };
     let mut out = Vec::new();
-    if c.fit.trend {
-        out.push(trend.unwrap_or_else(|| row().w(TREND_W)));
-    }
+    // Group labels can use the empty trend column. All amounts stay
+    // aligned from the trailing edge of the row.
+    out.extend(trend);
     if c.from.is_some() {
         out.push(amount(from, true));
     }

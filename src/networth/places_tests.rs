@@ -38,6 +38,10 @@ fn the_table_groups_accounts_by_place_with_subtotals_and_folds() {
     assert!(node(&tree, "networth/place-assets-cascade bank").is_some());
     assert!(node(&tree, "networth/place-liabilities-cascade bank").is_some());
     assert!(shows_text(&tree, "also under Liabilities") && shows_text(&tree, "also under Assets"));
+    // The cross-reference fits in the unused sparkline space at the default width.
+    let rows = rt.elements();
+    let height = |key| rows.iter().find(|e| e.key.as_deref() == Some(key)).unwrap().visible[3];
+    assert_eq!(height("networth/place-assets-cascade bank"), height("networth/place-assets-fidelity"));
     // Accounts without a place sit under "No place", last in each half.
     assert!(name_of(&tree, "networth/place-assets-").starts_with("No place, 2 accounts"));
     assert!(name_of(&tree, "networth/place-liabilities-").starts_with("No place, 1 account,"));
