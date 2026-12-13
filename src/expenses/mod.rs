@@ -74,13 +74,23 @@ pub enum View {
     Recurring,
 }
 
-/// A budget's bills shown on Spending: the category (until its chip is removed), the dates,
-/// and the category filter there was before.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Bills shown on Spending for another screen (B1 workflow 5, B2 workflow 2): a budget's
+/// (its category, until its chip is removed) or a Cash flow month's (none), under temporary
+/// dates. The filters that could hide them are set aside and put back when it ends.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Drill {
-    pub category: CategoryId,
+    /// The budget's category; `None` for a Cash flow month.
+    pub category: Option<CategoryId>,
     pub span: Period,
-    pub before: Option<CategoryId>,
+    pub before: Before,
+}
+
+/// Spending's filters before a drill.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Before {
+    pub category: Option<CategoryId>,
+    pub scope: Scope,
+    pub tags: crate::model::tags::TagFilter,
 }
 
 /// Expenses' transient view state.
@@ -224,7 +234,7 @@ impl Default for Ui {
 impl Ui {
     /// The period shown (a budget's dates while its bills are shown).
     pub fn choice(&self, today: Date) -> Choice {
-        if let Some(d) = self.drill {
+        if let Some(d) = &self.drill {
             return Choice::Dates(d.span);
         }
         self.period.unwrap_or(Choice::Year(today.year()))

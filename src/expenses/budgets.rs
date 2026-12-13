@@ -8,7 +8,6 @@ use rune::{Align, Cx, El, Tx, col, el, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit, SegmentedControl, Select, SelectOption};
 
 use super::summary::category_label;
-use super::View;
 use crate::app::App;
 use crate::model::budgets::{Cadence, Line, limit_words, remaining_words};
 use crate::model::expenses::Period;
@@ -64,13 +63,7 @@ impl App {
     pub fn show_budget_bills(&mut self, category: CategoryId, span: Period) {
         let p = self.budget_place();
         self.expenses.budget_place = Some(p);
-        self.expenses.drill = Some(super::Drill { category, span, before: self.expenses.category });
-        self.expenses.category = Some(category);
-        self.expenses.view = View::Spending;
-        self.expenses.grid_tab = false;
-        self.expenses.payees_tab = false;
-        self.expenses.payee = None;
-        self.expenses.search = rune::TextEdit::default();
+        self.start_drill(Some(category), span);
     }
 }
 

@@ -210,6 +210,8 @@ pub fn date_line(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &Window, co
 impl App {
     /// The period the Spending page shows.
     pub fn set_spending_period(&mut self, choice: Choice) {
+        // Choosing a period ends a drill's temporary dates (Gemini 7: the choice would be hidden).
+        self.end_drill();
         self.expenses.period = Some(choice);
         self.expenses.period_menu = false;
         self.expenses.period_info = false;

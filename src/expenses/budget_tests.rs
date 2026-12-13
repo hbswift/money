@@ -93,3 +93,33 @@ fn a_first_setup_needs_one_target() {
     let submit = node(&tree, "expenses/budget-editor/submit");
     assert!(submit.is_some_and(|n| crate::testutil::has_state(n, "disabled")), "Save budgets is off until something is typed");
 }
+
+/// Astra 11, Gemini 7: a drill sets aside the filters that could hide its bills and puts them
+/// back when it ends; choosing a period ends it rather than being ignored; Cash flow's month is
+/// a removable date chip over Spending's own period.
+#[test]
+fn drills_set_filters_aside_and_put_them_back() {
+    use crate::model::expenses::{Period, Scope};
+    use crate::model::Date;
+    let mut app = App::scene(crate::model::household::household(), Route::Expenses);
+    let housing = app.data.categories.iter().find(|c| c.name == "Housing").map(|c| c.id).unwrap_or_else(|| panic!("Housing"));
+    app.set_expense_scope(Scope::Utilities);
+    let nov = Period { from: Date::new(2026, 11, 1).unwrap_or_else(|| panic!()), to: Date::new(2026, 11, 30).unwrap_or_else(|| panic!()) };
+    app.show_budget_bills(housing, nov);
+    assert_eq!(app.expenses.scope, Scope::All, "Utilities only would hide Housing's bills");
+    assert!(!app.data.matching_in(nov, app.expenses.scope, app.expenses.category, "").is_empty());
+    app.set_expenses_view(crate::expenses::View::Budgets);
+    assert_eq!(app.expenses.scope, Scope::Utilities, "put back");
+    // A period chosen during a drill is the period shown.
+    app.show_budget_bills(housing, nov);
+    app.set_spending_period(crate::model::periods::Choice::Year(2025));
+    assert!(app.expenses.drill.is_none());
+    assert_eq!(app.expenses.choice(app.today), crate::model::periods::Choice::Year(2025));
+    // Cash flow's month: Spending's own period stays underneath, back when the chip goes.
+    app.show_bills_for(nov, true);
+    assert_eq!(app.expenses.choice(app.today), crate::model::periods::Choice::Dates(nov));
+    assert_eq!(app.expenses.scope, Scope::All);
+    app.end_drill();
+    assert_eq!(app.expenses.choice(app.today), crate::model::periods::Choice::Year(2025));
+    assert_eq!(app.expenses.scope, Scope::Utilities);
+}

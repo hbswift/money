@@ -323,12 +323,10 @@ impl App {
 
     /// The bills of `p` on Expenses (only the linked loan bills when `linked`).
     pub fn show_bills_for(&mut self, p: Period, linked: bool) {
+        // A temporary month over Spending's own period, with the filters that could hide its
+        // bills set aside (B2 workflow 2): removing its chip puts them back.
         self.navigate(crate::app::Route::Expenses);
-        self.set_expenses_view(crate::expenses::View::Spending);
-        self.set_spending_period(Choice::Dates(p));
-        self.expenses.grid_tab = false;
-        self.expenses.payees_tab = false;
-        self.expenses.search = rune::TextEdit::default();
+        self.start_drill(None, p);
         self.expenses.linked_only = linked;
     }
 

@@ -16,12 +16,37 @@ impl App {
         self.set_spending_period(crate::model::periods::Choice::Year(year));
     }
 
+    /// Starts showing another screen's bills on Spending over `span` (a budget's `category`,
+    /// or a Cash flow month's with none): every filter that could hide them is set aside.
+    pub fn start_drill(&mut self, category: Option<CategoryId>, span: crate::model::expenses::Period) {
+        self.end_drill();
+        let ui = &mut self.expenses;
+        let before = super::Before { category: ui.category, scope: ui.scope, tags: std::mem::take(&mut ui.tags) };
+        ui.drill = Some(super::Drill { category, span, before });
+        ui.category = category;
+        ui.scope = Scope::All;
+        ui.view = super::View::Spending;
+        ui.grid_tab = false;
+        ui.payees_tab = false;
+        ui.payee = None;
+        ui.search = rune::TextEdit::default();
+        ui.hover = None;
+    }
+
+    /// Ends a drill: Spending's own period and filters come back.
+    pub fn end_drill(&mut self) {
+        if let Some(d) = self.expenses.drill.take() {
+            self.expenses.category = d.before.category;
+            self.expenses.scope = d.before.scope;
+            self.expenses.tags = d.before.tags;
+            self.expenses.linked_only = false;
+        }
+    }
+
     /// Spending, Budgets or Recurring bills.
     pub fn set_expenses_view(&mut self, view: super::View) {
         // Leaving a budget's bills puts Spending back as it was.
-        if let Some(d) = self.expenses.drill.take() {
-            self.expenses.category = d.before;
-        }
+        self.end_drill();
         self.expenses.view = view;
         self.expenses.linked_only = false;
         self.expenses.hover = None;

@@ -103,7 +103,7 @@ pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &crate::model::
             head = col().w_full().gap(12.0).child(head).child(row().w_full().gap(12.0).items_center()
                 .child(crate::ui::chip::Chip::new("Linked loan bills").on_remove("expenses/linked-chip/remove", |s: &mut App, _: &mut Tx| s.expenses.linked_only = false).build(k).key("expenses/linked-chip")));
         }
-        if let Some(drill) = ui.drill {
+        if let Some(drill) = &ui.drill {
             head = col().w_full().gap(12.0).child(head).child(budget_line(s, d, k, drill, &ids));
         }
         let mut list = col().w_full().gap(8.0);
@@ -129,17 +129,25 @@ pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &crate::model::
         .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base).child(head).child(body)
 }
 
-/// A budget's bills: the category chip (removable), the dates, and the way back to Budgets.
-fn budget_line(s: &App, d: &Data, k: &Kit, drill: super::Drill, ids: &[BillId]) -> El {
+/// A drill's line: a budget's (the category chip, removable; the dates; the way back to
+/// Budgets) or a Cash flow month's (its dates as a chip whose removal puts Spending back).
+fn budget_line(s: &App, d: &Data, k: &Kit, drill: &super::Drill, ids: &[BillId]) -> El {
     let sum: crate::model::Money = ids.iter().filter_map(|id| d.bill(*id)).map(|b| b.amount).sum();
     let mut line = row().key("expenses/budget-line").w_full().gap(12.0).items_center().flex_wrap();
-    if s.expenses.category == Some(drill.category) {
-        let name = category_label(d, drill.category);
+    let dates = crate::model::periods::range_words(drill.span);
+    let Some(category) = drill.category else {
+        return line.child(crate::ui::chip::Chip::new(dates.clone()).max_width(260.0)
+                .on_remove("expenses/drill-dates/remove", |s: &mut App, _: &mut Tx| s.end_drill())
+                .build(k).key("expenses/drill-dates").label(dates))
+            .child(text(format!("{}  \u{b7}  {}", crate::model::book::plural(ids.len(), "bill"), sum.format(s.symbol()))).font(theme::tabular(k.ty.ui)).color(k.c.text_base).single_line());
+    };
+    if s.expenses.category == Some(category) {
+        let name = category_label(d, category);
         line = line.child(crate::ui::chip::Chip::new(name.clone()).max_width(220.0)
             .on_remove("expenses/budget-chip/remove", |s: &mut App, _: &mut Tx| s.expenses.category = None)
             .build(k).key("expenses/budget-chip").label(name));
     }
-    line.child(text(crate::model::periods::range_words(drill.span)).font(k.ty.ui).color(k.c.text_muted).single_line())
+    line.child(text(dates).font(k.ty.ui).color(k.c.text_muted).single_line())
         .child(text(format!("{}  \u{b7}  {}", crate::model::book::plural(ids.len(), "bill"), sum.format(s.symbol()))).font(theme::tabular(k.ty.ui)).color(k.c.text_base).single_line())
         .child(el().grow(1.0))
         .child(ui::buttons::section_action("Back to budgets").on_press(|s: &mut App, _: &mut Tx| s.set_expenses_view(super::View::Budgets)).build(k).key("expenses/budget-back"))
