@@ -431,11 +431,19 @@ fn the_highlighted_million_uses_the_first_month_of_the_selected_scenario() {
 
 #[test]
 fn the_projection_calendar_starts_on_the_snapshot_even_when_it_is_stale() {
-    let mut app = App::scene(demo::data(), Route::Projections);
+    let mut app = App::scene(demo::data(), Route::Overview);
     app.today = app.today.add_months(14);
-    let rt = open(app);
+    let mut rt = open(app);
+    let overview = rt.accessibility_json();
+    assert!(shows_text(&overview, "Expected scenario · 2036"));
+    assert!(!shows_text(&overview, "Expected scenario · 2038"));
+    assert!(shows_text(&overview, "10-year projection from Nov 1, 2026"));
+    rt.click("overview/outlook");
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.route, Route::Projections);
     let tree = rt.accessibility_json();
     assert!(shows_text(&tree, "Expected net worth in 2036"));
     assert!(shows_text(&tree, "$1 million in June 2032"));
     assert!(node(&tree, "projections/stale").is_some());
+    assert!(shows_text(&tree, "Projected net worth over 10 years from Nov 1, 2026"));
 }

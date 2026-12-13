@@ -49,13 +49,17 @@ pub fn build(s: &App, k: &Kit, projections: &[Projection], snapshot: Date, width
     let primary = projections.iter().position(|p| Some(p.scenario) == selected.map(|sc| sc.id)).unwrap_or(0);
     let Some(p) = projections.get(primary) else { return rune::el() };
     let milestone = super::milestones::crossing(p);
+    let current = snapshot.months_until(s.today) == 0;
+    let description = if current { format!("Projected net worth over the next {}", years_word(years)) }
+        else { format!("Projected net worth over {} from {}", years_word(years), snapshot.short()) };
     let mut chart = Plot::new("projections/chart", sym)
-        .label(format!("Projected net worth over the next {}", years_word(years)))
+        .label(description)
         .labels((0..=years * 12).map(|m| {
-            if m == 0 { "Now".into() }
+            if m == 0 && current { "Now".into() }
+            else if m == 0 { snapshot.short() }
             else { format!("{} · {}", snapshot.add_months(m as i32).month_year(), point_label(m)) }
         }))
-        .x_labels(time_labels(snapshot, years, width))
+        .x_labels(time_labels(snapshot, years, width, current))
         .height(216.0)
         .forecast(primary, milestone.map(|m| m.month))
         .hovered(s.projections.hover)
@@ -93,7 +97,7 @@ pub fn build(s: &App, k: &Kit, projections: &[Projection], snapshot: Date, width
 
 /// Use the snapshot as the date of month zero everywhere, including
 /// when the last recorded balances belong to a previous year.
-fn time_labels(snapshot: Date, years: u32, width: f32) -> Vec<(usize, String)> {
+fn time_labels(snapshot: Date, years: u32, width: f32, current: bool) -> Vec<(usize, String)> {
     let (step, max_labels) = chart_plan(years);
     let mut months: Vec<u32> = if years <= 3 {
         let n = (years * 12 / step) as usize + 1;
@@ -112,7 +116,9 @@ fn time_labels(snapshot: Date, years: u32, width: f32) -> Vec<(usize, String)> {
         months.push(years * 12);
     }
     months.into_iter().map(|m| {
-        let label = if m == 0 || years <= 3 { point_label(m) } else { snapshot.add_months(m as i32).year().to_string() };
+        let label = if m == 0 && !current { "Start".to_owned() }
+            else if m == 0 || years <= 3 { point_label(m) }
+            else { snapshot.add_months(m as i32).year().to_string() };
         (m as usize, label)
     }).collect()
 }

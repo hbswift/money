@@ -172,12 +172,18 @@ fn outlook(s: &App, k: &Kit, style: rune::TextStyle, tile_w: f32) -> El {
         let body = message(k, head, words);
         return tile(k, key, Destination::Outlook, title.clone(), format!("{title}: {words} Opens Projections."), body);
     };
-    let when = s.today.add_months(o.years as i32 * 12).year();
+    // Projections always starts at the last recorded balances. A book
+    // opened in a later year still has the same forecast and end date.
+    let start = d.latest_snapshot().map_or(s.today, |snap| snap.date);
+    let when = start.add_months(o.years as i32 * 12).year();
+    let current = start.months_until(s.today) == 0;
+    let title = if current { title } else { format!("{OUTLOOK_YEARS}-year projection from {}", start.short()) };
     let scenario = format!("{} scenario · {when}", o.name);
     let mut said = format!("{title}: {} under the {} scenario", o.net_worth.format_whole(sym), o.name);
     if !o.is_expected {
         said += " (there is no Expected scenario)";
     }
+    said += &format!(", ending in {when}");
     let words = o.net_worth.format_whole(sym);
     let figure = headline(k, o.net_worth, sym, tile_w - 36.0, style.size);
     let mut top = row().w_full().gap(6.0).items_center().min_h(37.0).child(figure.grow(1.0).shrink());
@@ -191,5 +197,7 @@ fn outlook(s: &App, k: &Kit, style: rune::TextStyle, tile_w: f32) -> El {
         body = body.help(format!("Range {low} – {high} across {} scenarios", o.scenarios));
     }
     said += ". Opens Projections.";
-    tile(k, key, Destination::Outlook, format!("Net worth in {OUTLOOK_YEARS} years"), said, body)
+    let label = if current { format!("Net worth in {OUTLOOK_YEARS} years") }
+        else { format!("{OUTLOOK_YEARS}-year projection") };
+    tile(k, key, Destination::Outlook, label, said, body)
 }
