@@ -325,6 +325,15 @@ impl Data {
         months
     }
 
+    /// Each prior-year comparison starts with the first tracked month.
+    /// A tracked month without bills is a real zero, even after filtering.
+    pub fn prior_months(&self, year: i32, scope: Scope) -> [Option<Money>; 12] {
+        if !self.has_bills(Period::year(year - 1), scope) { return [None; 12]; }
+        let first = self.first_bill_date().filter(|d| d.year() == year - 1).map_or(1, |d| d.month() as usize);
+        let prior = self.monthly_totals(year - 1, scope);
+        std::array::from_fn(|i| (i + 1 >= first).then_some(prior[i]))
+    }
+
     /// Spending by category and month in `year`, with row and column totals.
     pub fn month_grid(&self, year: i32, scope: Scope) -> MonthGrid {
         let mut by_category: HashMap<CategoryId, [Money; 12]> = HashMap::new();

@@ -317,6 +317,14 @@ fn switch_year() {
     let tree = rt.accessibility_json();
     assert!(shows_text(&tree, "Both years Dec 1 – Dec 31"));
     assert!(shows_text(&tree, "compared from December on"));
+    // The monthly chart and its spoken comparison have the same start.
+    rt.update(|s, _| s.expenses.hover = Some(0));
+    frames(&mut rt, 2);
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "January 2025"));
+    assert!(!shows_text(&tree, "than January 2024"));
+    assert!(!shows_text(node(&tree, "expenses/monthly-band-0").unwrap(), "last year"));
+    assert!(shows_text(node(&tree, "expenses/monthly-band-11").unwrap(), "last year"));
 }
 
 #[test]

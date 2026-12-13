@@ -135,12 +135,12 @@ pub fn monthly(s: &App, d: &Data, k: &Kit, year: i32) -> El {
     let scope = s.expenses.scope;
     let util = d.monthly_totals(year, Scope::Utilities);
     let all = d.monthly_totals(year, scope);
-    let last = d.monthly_totals(year - 1, scope);
-    let has_last = d.has_bills(Period::year(year - 1), scope);
+    let last = d.prior_months(year, scope);
+    let has_last = last.iter().any(Option::is_some);
     let ink = theme::pair(k, "#0b9999", "#4ac7c8");
     let other = theme::pair(k, "#a6caff", "#435f85");
     let months: Vec<Month> = (0..12).map(|i| {
-        Month { low: util[i], high: all[i] - util[i], last_year: has_last.then_some(last[i]) }
+        Month { low: util[i], high: all[i] - util[i], last_year: last[i] }
     }).collect();
     let what = if scope == Scope::Utilities { "Utilities" } else { "Spending" };
     let tip = s.expenses.hover.and_then(|i| months.get(i).map(|m| readout(s, d, k, year, i, m)));
