@@ -22,6 +22,8 @@ pub struct State {
     pub used: Vec<Used>,
     /// The catalog was damaged and has just been made again (said once, in the notice).
     pub rebuilt: bool,
+    /// When the store read it (a count): of two that cross on the way, the later stands.
+    pub seq: u64,
 }
 
 /// An extra folder chosen at some time, and whether it is there now.

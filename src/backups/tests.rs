@@ -400,3 +400,27 @@ fn restoring_an_encrypted_backup_stays_a_restore_through_its_password() {
     assert_eq!(rt.state.book.as_deref(), Some("Home 2"));
     assert!(folder::is_encrypted(&book_path(&dir.0, "Home 2")), "the restored book keeps the password it had that day");
 }
+
+#[test]
+fn an_extra_folder_that_hangs_never_holds_up_the_next_save() {
+    let (dir, vault, mut rt) = setup("backups-hangs");
+    let out = TempDir::new("backups-hangs-out");
+    let disk = out.0.join("hangs");
+    std::fs::create_dir_all(&disk).ok();
+    rt.update(|s, _| s.review_backup_folder(disk.clone()));
+    settle(&mut rt);
+    rt.update(|s, _| s.start_copying());
+    settle(&mut rt);
+    // The day's first change keeps a copy, which goes to the folder thread (stuck for 3 s).
+    edit_and_save(&mut rt, "Joint");
+    // The next day's change is written at once, whatever the folder thread is doing.
+    vault.set_now(local(2026, 11, 21, 9));
+    let started = std::time::Instant::now();
+    rt.update(|s, _| { s.edit(|d| d.add_account("Next day", AccountCategory::Cash)); });
+    rt.update(|s, _| { s.poll(); });
+    if let Some(store) = &rt.state.store {
+        assert!(store.flush(std::time::Duration::from_secs(2)), "the save waited for the extra folder");
+    }
+    assert!(started.elapsed() < std::time::Duration::from_secs(2));
+    assert!(crate::testutil::saved(&dir.0, "Home").accounts.iter().any(|a| a.name == "Next day"));
+}

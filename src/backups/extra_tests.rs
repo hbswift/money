@@ -97,3 +97,19 @@ fn stopping_leaves_the_files_there_and_forgets_what_waits() {
     assert!(state.folder.is_none());
     assert_eq!(state.used.iter().map(|u| u.path.clone()).collect::<Vec<_>>(), vec![out.0.clone()]);
 }
+
+#[test]
+fn a_waiting_copy_that_cant_be_read_stays_waiting_and_one_that_aged_out_goes() {
+    let dir = TempDir::new("extra-pending-read");
+    let out = TempDir::new("extra-pending-read-out");
+    choose(&dir.0, &out.0, at(2026, 11, 19, 9, 0)).unwrap_or_else(|e| panic!("{e}"));
+    let mut c = Catalog::load(&dir.0, at(2026, 11, 20, 9, 0).date()).unwrap_or_else(|e| panic!("{e}"));
+    let (odd, gone) = ("Home/2026-11-20 090000/Home.json".to_owned(), "Home/2026-11-01 090000/Home.json".to_owned());
+    // Something that can't be read as a file (not "not found") at the first; nothing at the second.
+    std::fs::create_dir_all(backups_dir(&dir.0).join(&odd)).unwrap_or_else(|e| panic!("{e}"));
+    if let Some(x) = &mut c.extra { x.pending = vec![odd.clone(), gone.clone()]; }
+    c.save(&dir.0).unwrap_or_else(|e| panic!("{e}"));
+    assert!(prepare(&dir.0, at(2026, 11, 20, 9, 0), &[]).unwrap_or_else(|e| panic!("{e}")).is_none());
+    let c = Catalog::load(&dir.0, at(2026, 11, 20, 9, 0).date()).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(c.extra.map(|x| x.pending).unwrap_or_default(), [odd]);
+}

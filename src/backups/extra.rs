@@ -92,45 +92,136 @@ fn target(dest: &Path, rel: &str) -> Option<PathBuf> {
     Some(free)
 }
 
-/// Copies what waits to the extra folder, oldest first, and records how it went. A copy no
-/// longer on this Mac (aged out meanwhile) is dropped.
-pub fn copy_pending(root: &Path, now: NaiveDateTime) -> std::io::Result<()> {
+/// What the folder thread is asked: everything that touches the extra folder (or a folder
+/// once used) happens there, never on the store's thread, so a disk that hangs holds no save
+/// up. Its answers go back to the store's thread, the only one that writes the catalog.
+#[derive(Debug)]
+pub enum Ask {
+    /// Copy these copies (their path under Backups and their bytes, read on the store's
+    /// thread) to `dest`, oldest first.
+    Copy { dest: PathBuf, items: Vec<(String, Vec<u8>)>, now: NaiveDateTime },
+    /// Whether these folders are there.
+    Probe { folders: Vec<PathBuf> },
+    /// Whether `path` can be the extra folder of `root` ([`check`]); `choose`: and if so,
+    /// make it the extra folder (the store records it).
+    Check { root: PathBuf, path: PathBuf, choose: bool },
+}
+
+/// What the folder thread found.
+#[derive(Debug, PartialEq)]
+pub enum Answer {
+    /// `tried`: what was asked; `done`: what was copied; `failure`: how it stopped
+    /// (`unavailable` or `failed`), if it did.
+    Copied { dest: PathBuf, tried: Vec<String>, done: Vec<String>, failure: Option<String>, now: NaiveDateTime },
+    Probed { there: Vec<(PathBuf, bool)> },
+    Checked { path: PathBuf, result: Result<(), Problem>, choose: bool },
+}
+
+/// Does what the folder thread is asked (on that thread: this is the only code that touches
+/// the extra folder).
+pub fn run(ask: Ask) -> Answer {
+    match ask {
+        Ask::Probe { folders } => Answer::Probed { there: folders.into_iter().map(|p| { let t = p.is_dir(); (p, t) }).collect() },
+        Ask::Check { root, path, choose } => {
+            let result = check(&root, &path);
+            Answer::Checked { path, result, choose }
+        }
+        Ask::Copy { dest, items, now } => {
+            // Tests stand in for a disk that hangs with a folder of this name.
+            #[cfg(test)]
+            if dest.file_name().is_some_and(|n| n == "hangs") {
+                std::thread::sleep(std::time::Duration::from_secs(3));
+            }
+            let tried: Vec<String> = items.iter().map(|(r, _)| r.clone()).collect();
+            if !dest.is_dir() {
+                return Answer::Copied { dest, tried, done: Vec::new(), failure: Some("unavailable".into()), now };
+            }
+            let mut done = Vec::new();
+            let mut failure = None;
+            for (rel, bytes) in items {
+                let written = target(&dest, &rel).ok_or_else(|| std::io::Error::other("no free name")).and_then(|to| folder::create_bytes(&to, &bytes).map_err(|e| std::io::Error::other(e.to_string())));
+                match written {
+                    Ok(()) => done.push(rel),
+                    Err(_) => {
+                        failure = Some(if dest.is_dir() { "failed".to_owned() } else { "unavailable".to_owned() });
+                        break;
+                    }
+                }
+            }
+            Answer::Copied { dest, tried, done, failure, now }
+        }
+    }
+}
+
+/// On the store's thread: what waits for the extra folder and isn't already being copied
+/// (`busy`), read from this Mac. A waiting copy no longer on this Mac (aged out meanwhile)
+/// is dropped; one that can't be read for another reason stays waiting.
+pub fn prepare(root: &Path, now: NaiveDateTime, busy: &[String]) -> std::io::Result<Option<Ask>> {
     let mut c = Catalog::load(root, now.date())?;
-    let Some(extra) = &mut c.extra else { return Ok(()) };
-    if extra.pending.is_empty() {
-        // Nothing waits: only whether the folder is there now.
-        let now_failure = (!extra.path.is_dir()).then(|| "unavailable".to_owned());
-        if extra.failure.is_some() && now_failure != extra.failure {
-            extra.failure = now_failure;
-            return c.save(root);
+    let Some(extra) = &mut c.extra else { return Ok(None) };
+    let mut items = Vec::new();
+    let mut gone = Vec::new();
+    for rel in extra.pending.iter().filter(|r| !busy.contains(r)) {
+        match std::fs::read(backups_dir(root).join(rel)) {
+            Ok(bytes) => items.push((rel.clone(), bytes)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => gone.push(rel.clone()),
+            Err(_) => {}
         }
-        return Ok(());
     }
-    if !extra.path.is_dir() {
-        extra.failure = Some("unavailable".into());
-        return c.save(root);
+    let dest = extra.path.clone();
+    if !gone.is_empty() {
+        extra.pending.retain(|r| !gone.contains(r));
+        c.save(root)?;
     }
-    let mut left = Vec::new();
-    let mut failed = false;
-    for rel in std::mem::take(&mut extra.pending) {
-        let source = backups_dir(root).join(&rel);
-        let Ok(bytes) = std::fs::read(&source) else { continue };
-        if failed {
-            left.push(rel);
-            continue;
+    Ok((!items.is_empty()).then_some(Ask::Copy { dest, items, now }))
+}
+
+/// On the store's thread: records what the folder thread found. Copies made leave the
+/// waiting list (an answer about a folder no longer chosen changes nothing); a probe of the
+/// chosen folder with nothing waiting only says whether it is there. True when the catalog
+/// changed.
+pub fn record(root: &Path, answer: &Answer, today: chrono::NaiveDate) -> std::io::Result<bool> {
+    let mut c = Catalog::load(root, today)?;
+    let Some(extra) = &mut c.extra else { return Ok(false) };
+    let before = extra.clone();
+    match answer {
+        Answer::Copied { dest, done, failure, now, .. } if *dest == extra.path => {
+            extra.pending.retain(|p| !done.contains(p));
+            if !done.is_empty() {
+                extra.last_ok = Some(super::history::stamp_of(*now));
+            }
+            extra.failure = failure.clone();
         }
-        let written = target(&extra.path, &rel).ok_or_else(|| std::io::Error::other("no free name")).and_then(|to| folder::create_bytes(&to, &bytes).map_err(|e| std::io::Error::other(e.to_string())));
-        match written {
-            Ok(()) => extra.last_ok = Some(super::history::stamp_of(now)),
-            Err(_) => {
-                failed = true;
-                left.push(rel);
+        Answer::Probed { there } => {
+            if let Some((_, is)) = there.iter().find(|(p, _)| *p == extra.path)
+                && (extra.pending.is_empty() || !is)
+            {
+                extra.failure = if *is { None } else { Some("unavailable".into()) };
             }
         }
+        Answer::Copied { .. } | Answer::Checked { .. } => {}
     }
-    extra.pending = left;
-    extra.failure = failed.then(|| if extra.path.is_dir() { "failed".to_owned() } else { "unavailable".to_owned() });
-    c.save(root)
+    let changed = *extra != before;
+    if changed {
+        c.save(root)?;
+    }
+    Ok(changed)
+}
+
+/// Copies what waits now, in this thread (tests).
+#[cfg(test)]
+pub fn copy_pending(root: &Path, now: NaiveDateTime) -> std::io::Result<()> {
+    match prepare(root, now, &[])? {
+        Some(ask) => record(root, &run(ask), now.date()).map(|_| ()),
+        None => {
+            // Nothing waits: only whether the folder is there now.
+            let c = Catalog::load(root, now.date())?;
+            if let Some(x) = c.extra {
+                record(root, &run(Ask::Probe { folders: vec![x.path] }), now.date())?;
+            }
+            Ok(())
+        }
+    }
 }
 
 #[cfg(test)]

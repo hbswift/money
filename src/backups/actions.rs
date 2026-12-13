@@ -129,6 +129,10 @@ impl App {
     /// The store's answers about backups (from `handle_reply`).
     /// The backups as the store reads them now (a rebuilt catalog is said once).
     pub fn take_backups_state(&mut self, state: crate::backups::State) {
+        // Read earlier than what is shown (a job's answer and a pushed state can cross).
+        if state.seq != 0 && state.seq < self.backups.state.seq {
+            return;
+        }
         if state.rebuilt {
             self.notice = Some(REBUILT.to_owned());
         }

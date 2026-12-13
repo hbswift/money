@@ -27,9 +27,107 @@ impl Worker {
         self.local_now().date()
     }
 
-    /// The backups as they are now.
+    /// The backups as they are now (what the folder thread last found filled in).
     pub(super) fn backups(&self) -> Reply {
-        Reply::Backups(Box::new(history::list(&self.root, self.local_today())))
+        Reply::Backups(Box::new(self.state()))
+    }
+
+    fn state(&self) -> crate::backups::State {
+        let mut state = history::list(&self.root, self.local_today());
+        self.reads.set(self.reads.get() + 1);
+        state.seq = self.reads.get();
+        for u in &mut state.used {
+            u.there = self.there.get(&u.path).copied().unwrap_or(true);
+        }
+        state
+    }
+
+    /// Hands the folder thread whatever waits for the extra folder (and isn't already on its
+    /// way). Nothing here touches the extra folder.
+    pub(super) fn send_copies(&mut self) {
+        let Some(tx) = &self.folder else { return };
+        match extra::prepare(&self.root, self.local_now(), &self.folder_busy) {
+            Ok(Some(ask)) => {
+                if let extra::Ask::Copy { items, .. } = &ask {
+                    self.folder_busy.extend(items.iter().map(|(r, _)| r.clone()));
+                }
+                if tx.send(ask).is_ok() {
+                    self.lock().in_flight += 1;
+                }
+            }
+            Ok(None) => {}
+            Err(e) => self.log().line("backups", format!("the extra folder's record couldn't be read: {e}")),
+        }
+    }
+
+    /// Hands the folder thread `ask`.
+    fn ask_folder(&mut self, ask: extra::Ask) {
+        if let Some(tx) = &self.folder
+            && tx.send(ask).is_ok()
+        {
+            self.lock().in_flight += 1;
+        }
+    }
+
+    /// Asks the folder thread whether the extra folder, and every folder once chosen, is there.
+    pub(super) fn send_probe(&mut self) {
+        let Some(tx) = &self.folder else { return };
+        let Ok(c) = history::Catalog::load(&self.root, self.local_today()) else { return };
+        let mut folders: Vec<std::path::PathBuf> = c.used.clone();
+        if let Some(x) = &c.extra
+            && !folders.contains(&x.path)
+        {
+            folders.push(x.path.clone());
+        }
+        if !folders.is_empty() && tx.send(extra::Ask::Probe { folders }).is_ok() {
+            self.lock().in_flight += 1;
+        }
+    }
+
+    /// What the folder thread found: recorded in the catalog (here, the only thread that
+    /// writes it), and the app told.
+    pub(super) fn folder_answer(&mut self, answer: extra::Answer) {
+        let again;
+        match &answer {
+            extra::Answer::Copied { tried, failure, .. } => {
+                self.folder_busy.retain(|r| !tried.contains(r));
+                again = failure.is_none();
+            }
+            extra::Answer::Probed { there } => {
+                for (p, is) in there {
+                    self.there.insert(p.clone(), *is);
+                }
+                // The folder is back: what waited goes now.
+                again = true;
+            }
+            extra::Answer::Checked { path, result, choose } => {
+                again = false;
+                if *choose {
+                    let done = match result {
+                        Ok(()) => extra::choose(&self.root, path, self.local_now()).map_err(|e| e.to_string()),
+                        Err(p) => Err(p.words().to_owned()),
+                    };
+                    if let Err(e) = &done {
+                        self.log().line("backups", format!("the extra folder wasn't changed: {e}"));
+                    }
+                    let state = self.backups();
+                    self.lock().replies.push(state);
+                } else {
+                    self.lock().replies.push(Reply::FolderChecked { path: path.clone(), result: *result });
+                }
+                self.wake();
+            }
+        }
+        if let Err(e) = extra::record(&self.root, &answer, self.local_today()) {
+            self.log().line("backups", format!("the extra folder's record couldn't be written: {e}"));
+        }
+        if let extra::Answer::Copied { done, failure: Some(why), .. } = &answer {
+            self.log().line("backups", format!("copying to the extra folder stopped ({why}) after {} copied", done.len()));
+        }
+        if again {
+            self.send_copies();
+        }
+        self.push_backups();
     }
 
     /// Replaces the book at `target` with `data` (under `lock`), keeping the file it replaces
@@ -66,17 +164,15 @@ impl Worker {
 
     /// After a copy was kept: it goes on to the extra folder (a folder that isn't there
     /// only waits), and the app is told how the backups stand.
-    pub(super) fn after_keep(&self) {
-        if let Err(e) = extra::copy_pending(&self.root, self.local_now()) {
-            self.log().line("backups", format!("the extra folder's record couldn't be written: {e}"));
-        }
+    pub(super) fn after_keep(&mut self) {
         self.log().line("backups", "a backup was kept");
+        self.send_copies();
         self.push_backups();
     }
 
     /// Tells the app how the backups stand, unasked.
     pub(super) fn push_backups(&self) {
-        let state = history::list(&self.root, self.local_today());
+        let state = self.state();
         self.lock().backups = Some(state);
         self.wake();
     }
@@ -85,23 +181,29 @@ impl Worker {
     pub(super) fn backup_job(&mut self, job: Job) -> Vec<Reply> {
         let now = self.local_now();
         match job {
-            Job::Backups => vec![self.backups()],
-            Job::CheckFolder { path } => {
-                let result = extra::check(&self.root, &path);
-                vec![Reply::FolderChecked { path, result }]
+            Job::Backups => {
+                self.send_probe();
+                vec![self.backups()]
             }
-            Job::SetFolder { path } => {
-                let done = match &path {
-                    Some(p) => extra::check(&self.root, p).map_err(|e| e.words().to_owned()).and_then(|()| extra::choose(&self.root, p, now).map_err(|e| e.to_string())),
-                    None => extra::stop(&self.root, now).map_err(|e| e.to_string()),
-                };
-                if let Err(e) = &done {
+            // Looking at a folder offered as the extra folder happens on the folder thread;
+            // its answer comes as a reply of its own.
+            Job::CheckFolder { path } => {
+                self.ask_folder(extra::Ask::Check { root: self.root.clone(), path, choose: false });
+                Vec::new()
+            }
+            Job::SetFolder { path: Some(p) } => {
+                self.ask_folder(extra::Ask::Check { root: self.root.clone(), path: p, choose: true });
+                Vec::new()
+            }
+            Job::SetFolder { path: None } => {
+                if let Err(e) = extra::stop(&self.root, now) {
                     self.log().line("backups", format!("the extra folder wasn't changed: {e}"));
                 }
                 vec![self.backups()]
             }
             Job::RetryFolder => {
-                extra::copy_pending(&self.root, now).ok();
+                self.send_probe();
+                self.send_copies();
                 vec![self.backups()]
             }
             Job::RemoveReadable { name } => {

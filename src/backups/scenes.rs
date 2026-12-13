@@ -85,7 +85,7 @@ fn used(there: bool) -> Vec<Used> {
 /// today at 9:00 AM).
 fn backed_up(route: Route) -> App {
     let mut s = family(route);
-    s.backups.state = State { status: Status::Ready, books: vec![home(), cabin()], folder: Some(archive(Some(at(11, 20, 9, 0)), None)), used: used(true), rebuilt: false };
+    s.backups.state = State { status: Status::Ready, books: vec![home(), cabin()], folder: Some(archive(Some(at(11, 20, 9, 0)), None)), used: used(true), rebuilt: false, seq: 0 };
     s
 }
 
@@ -128,7 +128,7 @@ fn last_book_gone(s: &mut App) {
     *s = App::scene(Data::new_file(), Route::Overview);
     s.book = None;
     s.books.list.clear();
-    s.backups.state = State { status: Status::Ready, books: vec![cabin()], folder: Some(archive(Some(at(11, 4, 8, 42)), None)), used: used(true), rebuilt: false };
+    s.backups.state = State { status: Status::Ready, books: vec![cabin()], folder: Some(archive(Some(at(11, 4, 8, 42)), None)), used: used(true), rebuilt: false, seq: 0 };
 }
 
 pub const SCENES: &[Scene] = &[
@@ -141,7 +141,7 @@ pub const SCENES: &[Scene] = &[
         home.settings.icon = BookIcon::House;
         *s = family(Route::Settings);
         s.data = home;
-        s.backups.state = State { status: Status::Ready, books: Vec::new(), folder: None, used: Vec::new(), rebuilt: false };
+        s.backups.state = State { status: Status::Ready, books: Vec::new(), folder: None, used: Vec::new(), rebuilt: false, seq: 0 };
         s.backups.page = true;
     }),
     ("settings-backups-folder", |s| {
@@ -251,7 +251,7 @@ pub const SCENES: &[Scene] = &[
         let mut h = home();
         h.name = "Household".into();
         h.dir = PathBuf::from(SHOWN_BACKUPS).join("Household");
-        s.backups.state = State { status: Status::Ready, books: vec![h, cabin()], folder: Some(archive(Some(at(11, 20, 9, 0)), None)), used: used(true), rebuilt: false };
+        s.backups.state = State { status: Status::Ready, books: vec![h, cabin()], folder: Some(archive(Some(at(11, 20, 9, 0)), None)), used: used(true), rebuilt: false, seq: 0 };
         s.backups.page = true;
     }),
     ("books-recovery-list", |s| {

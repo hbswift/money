@@ -55,6 +55,11 @@ pub use messages::{Job, Reply};
 enum Msg {
     Save { path: PathBuf, data: Box<Data> },
     Job(Job),
+    /// What the folder thread found (`backups::extra`).
+    Folder(crate::backups::extra::Answer),
+    /// The store is going: write what is pending and stop (the folder thread may still be
+    /// busy with a disk that hangs; it is not waited for).
+    Stop,
     /// Write now; `quitting`: the app is quitting, so the owner's edits outrank the history.
     Flush(Sender<()>, bool),
 }
@@ -111,10 +116,28 @@ impl Store {
         let (tx, rx) = mpsc::channel();
         let shared = Arc::new(Mutex::new(Shared::default()));
         let (r, s) = (root.clone(), shared.clone());
+        // The folder thread: the extra folder is only ever touched there. Its answers come
+        // back on the store's own queue.
+        let (ask_tx, ask_rx) = mpsc::channel::<crate::backups::extra::Ask>();
+        let back = tx.clone();
+        let folder = std::thread::Builder::new()
+            .name("money-folder".into())
+            .spawn(move || {
+                while let Ok(ask) = ask_rx.recv() {
+                    if back.send(Msg::Folder(crate::backups::extra::run(ask))).is_err() {
+                        break;
+                    }
+                }
+            })
+            .ok()
+            .map(|_| ask_tx);
         // A thread of its own rather than `rune::task`: coalescing needs `recv_timeout`.
         let thread = std::thread::Builder::new()
             .name("money-store".into())
-            .spawn(move || Worker { root: r, trash, keys, vault, shared: s, moved: HashMap::new(), gone: Vec::new(), unsaved: None, quitting: false }.run(&rx, debounce, max_delay))
+            .spawn(move || {
+                Worker { root: r, trash, keys, vault, shared: s, moved: HashMap::new(), gone: Vec::new(), unsaved: None, quitting: false, folder, folder_busy: Vec::new(), reads: std::cell::Cell::new(0), there: HashMap::new() }
+                    .run(&rx, debounce, max_delay)
+            })
             .ok();
         Store { root, tx: thread.is_some().then_some(tx), shared, thread, vault: its_vault }
     }
@@ -210,6 +233,9 @@ impl Store {
 
 impl Drop for Store {
     fn drop(&mut self) {
+        // The folder thread holds a way back to the store's queue, so the store is told to
+        // stop rather than left to notice the queue close.
+        self.send(Msg::Stop);
         self.tx = None;
         if let Some(t) = self.thread.take() {
             t.join().ok();
@@ -253,6 +279,14 @@ struct Worker {
     unsaved: Option<(PathBuf, String)>,
     /// Inside a quitting flush: a save the history can't back up is written anyway.
     quitting: bool,
+    /// The folder thread: every probe of and copy to the extra folder (`backups::extra`).
+    folder: Option<Sender<crate::backups::extra::Ask>>,
+    /// Copies sent to the folder thread and not yet answered (not sent twice).
+    folder_busy: Vec<String>,
+    /// How many times the backups have been read (each `State` carries it).
+    reads: std::cell::Cell<u64>,
+    /// What the folder thread last found about folders once chosen (unknown: there).
+    there: HashMap<PathBuf, bool>,
 }
 
 /// Whether a save has just recovered: the failing state changed, and to "no error".
@@ -322,6 +356,15 @@ impl Worker {
                     self.write_pending(&mut pending);
                     self.quitting = false;
                     ack.send(()).ok();
+                }
+                Ok(Msg::Folder(answer)) => {
+                    self.folder_answer(answer);
+                    let mut s = self.lock();
+                    s.in_flight = s.in_flight.saturating_sub(1);
+                }
+                Ok(Msg::Stop) => {
+                    self.write_pending(&mut pending);
+                    return;
                 }
                 Err(RecvTimeoutError::Timeout) => self.write_pending(&mut pending),
                 Err(RecvTimeoutError::Disconnected) => {

@@ -446,14 +446,12 @@ pub fn list(root: &Path, today: NaiveDate) -> State {
         (Some(_), None) => std::cmp::Ordering::Greater,
         (Some(x), Some(y)) => y.cmp(&x).then_with(|| a.name.cmp(&b.name)),
     });
-    // Whether the folder is there is looked at now, not only at the last copy.
-    let folder = c.extra.as_ref().map(|x| Folder {
-        path: x.path.clone(),
-        last_ok: x.last_ok.and_then(time_of),
-        failure: if x.path.is_dir() { x.failure() } else { Some(Failure::Unavailable) },
-    });
-    let used = c.used.iter().map(|p| super::state::Used { path: p.clone(), there: p.is_dir() }).collect();
-    State { status: Status::Ready, books, folder, used, rebuilt }
+    // No folder outside the history is looked at here (a disk that hangs would hold up the
+    // store's thread): how the extra folder stands is what the folder thread last found, and
+    // whether a folder once used is there is filled in by the store from its probes.
+    let folder = c.extra.as_ref().map(|x| Folder { path: x.path.clone(), last_ok: x.last_ok.and_then(time_of), failure: x.failure() });
+    let used = c.used.iter().map(|p| super::state::Used { path: p.clone(), there: true }).collect();
+    State { status: Status::Ready, books, folder, used, rebuilt, seq: 0 }
 }
 
 /// The book `from` is now called `to`: its history follows it (its folder renamed where the
