@@ -79,3 +79,15 @@ fn days_are_counted_across_a_leap_day() {
     assert_eq!(sort_out(&[at(2028, 3, 1, 8, 0)], today), vec![Some(Kept::Daily)]);
     assert_eq!(sort_out(&[at(2028, 2, 29, 8, 0)], today), vec![Some(Kept::Monthly)]);
 }
+
+#[test]
+fn a_books_newest_copy_stays_however_old_it_is() {
+    let t = |y, m, d| NaiveDate::from_ymd_opt(y, m, d).and_then(|d| d.and_hms_opt(9, 0, 0)).unwrap_or_else(|| panic!("date"));
+    let copies = [t(2024, 3, 1), t(2024, 6, 1), t(2024, 9, 1)];
+    // Two years later every copy is past the twelfth month: only the newest stays.
+    let today = NaiveDate::from_ymd_opt(2026, 11, 20).unwrap_or_else(|| panic!("date"));
+    assert_eq!(sort_out(&copies, today), [None, None, Some(Kept::Monthly)]);
+    // A clock set far ahead: the same.
+    let far = NaiveDate::from_ymd_opt(2090, 1, 1).unwrap_or_else(|| panic!("date"));
+    assert_eq!(sort_out(&copies, far), [None, None, Some(Kept::Monthly)]);
+}

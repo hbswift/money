@@ -11,6 +11,9 @@
 //!   older than the daily window is kept, as `Monthly`; a bucket's days inside the window
 //!   don't count for it. Everything else (a second copy in a bucket, anything older than the
 //!   twelfth month) is removed.
+//! - **The newest copy always stays**, whatever its age: a book left alone for more than a
+//!   year (or a clock set far ahead) never loses its whole history; it keeps its latest copy,
+//!   as `Monthly`, until a newer one is made.
 //! - A **deleted book** is frozen: its copies keep the labels they had on the day it was
 //!   deleted and nothing is removed, until the day 60 days after the delete, when all of them
 //!   go.
@@ -73,8 +76,13 @@ pub fn sort_out(at: &[NaiveDateTime], today: NaiveDate) -> Vec<Option<Kept>> {
         }
     }
     let mut taken: Vec<i32> = Vec::new();
+    let newest = at.iter().max().copied();
+    let mut newest_seen = false;
     at.iter()
         .map(|t| {
+            // The newest copy (the first of several made at the same instant) is never removed.
+            let is_newest = !newest_seen && Some(*t) == newest;
+            newest_seen |= is_newest;
             let day = t.date();
             if day > first_out {
                 return Some(Kept::Daily);
@@ -82,7 +90,7 @@ pub fn sort_out(at: &[NaiveDateTime], today: NaiveDate) -> Vec<Option<Kept>> {
             let b = month_index(day);
             // The latest of its bucket, once (two copies made at the same instant: the first).
             let best = latest.iter().any(|(k, best)| *k == b && best == t) && !taken.contains(&b);
-            best.then(|| {
+            (best || is_newest).then(|| {
                 taken.push(b);
                 Kept::Monthly
             })

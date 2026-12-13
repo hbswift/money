@@ -178,3 +178,83 @@ fn a_copy_that_cant_be_kept_fails_the_save_and_leaves_the_book() {
     assert_eq!(e, "Money couldn\u{2019}t keep a backup of Home. Check free space and try saving again.");
     assert_eq!(std::fs::read(&path).unwrap_or_default(), before);
 }
+
+#[test]
+fn a_damaged_catalog_naming_books_or_a_path_never_removes_anything_outside_the_history() {
+    let dir = TempDir::new("history-escape");
+    let home = book_path(&dir.0, "Home");
+    write(&home, &Data::new_file()).unwrap_or_else(|e| panic!("{e}"));
+    std::fs::create_dir_all(backups_dir(&dir.0)).unwrap_or_else(|e| panic!("{e}"));
+    // A catalog that parses, with a deleted book whose 60 days are long over, pointing at
+    // Books and at a path.
+    let bad = r#"{"version":1,"books":[
+        {"folder":"../Books","name":"Gone","deleted":"2020-01-01"},
+        {"folder":"/tmp","name":"Gone2","deleted":"2020-01-01"},
+        {"folder":"..","name":"Gone3","deleted":"2020-01-01"}]}"#;
+    std::fs::write(backups_dir(&dir.0).join(CATALOG), bad).unwrap_or_else(|e| panic!("{e}"));
+    let _ = list(&dir.0, NaiveDate::from_ymd_opt(2026, 11, 20).unwrap());
+    assert!(home.exists(), "the book is still there");
+    assert!(plain_folder("Home") && plain_folder("Home 2"));
+    assert!(!plain_folder("..") && !plain_folder("../Books") && !plain_folder("/tmp") && !plain_folder(".hidden") && !plain_folder("catalog.json"));
+}
+
+#[test]
+fn a_stray_folder_isnt_taken_as_a_history_and_expiry_removes_only_copies() {
+    let dir = TempDir::new("history-stray");
+    let backups = backups_dir(&dir.0);
+    // A folder of someone's own files in Backups: not a history, never adopted.
+    let stray = backups.join("Photos");
+    std::fs::create_dir_all(&stray).unwrap_or_else(|e| panic!("{e}"));
+    std::fs::write(stray.join("note.txt"), b"mine").unwrap_or_else(|e| panic!("{e}"));
+    // A deleted book's history with one extra file of someone's own beside its copy.
+    let cabin = backups.join("Cabin");
+    let copy = cabin.join("2026-01-01 090000").join("Cabin.json");
+    std::fs::create_dir_all(copy.parent().unwrap_or(&cabin)).unwrap_or_else(|e| panic!("{e}"));
+    std::fs::write(&copy, b"{}").unwrap_or_else(|e| panic!("{e}"));
+    std::fs::write(cabin.join("readme.txt"), b"mine").unwrap_or_else(|e| panic!("{e}"));
+    let day = |y, m, d| NaiveDate::from_ymd_opt(y, m, d).unwrap();
+    let state = list(&dir.0, day(2026, 3, 1));
+    assert!(state.books.iter().all(|h| h.name != "Photos"), "no history made of a stray folder");
+    // Cabin counts as deleted from Mar 1; on May 1 its 60 days are over.
+    let _ = list(&dir.0, day(2026, 5, 1));
+    assert!(!copy.exists(), "the copy went");
+    assert!(cabin.join("readme.txt").exists(), "a file Money didn't make stays");
+    assert!(stray.join("note.txt").exists());
+    let c = Catalog::load(&dir.0, day(2026, 5, 1)).unwrap_or_else(|e| panic!("{e}"));
+    assert!(c.books.iter().any(|b| b.folder == "Cabin"), "kept in the catalog while its folder holds anything");
+    // Once the folder is empty the entry goes.
+    std::fs::remove_file(cabin.join("readme.txt")).ok();
+    let _ = list(&dir.0, day(2026, 5, 2));
+    let c = Catalog::load(&dir.0, day(2026, 5, 2)).unwrap_or_else(|e| panic!("{e}"));
+    assert!(c.books.iter().all(|b| b.folder != "Cabin"));
+    assert!(!cabin.exists());
+}
+
+#[test]
+fn a_catalog_that_cant_be_read_doesnt_stop_the_copy() {
+    let dir = TempDir::new("history-no-catalog");
+    let path = book_path(&dir.0, "Home");
+    write(&path, &Data::new_file()).unwrap_or_else(|e| panic!("{e}"));
+    // A folder where the catalog file should be: it can't be read or set aside.
+    std::fs::create_dir_all(backups_dir(&dir.0).join(CATALOG)).unwrap_or_else(|e| panic!("{e}"));
+    assert!(Catalog::load(&dir.0, NaiveDate::from_ymd_opt(2026, 11, 20).unwrap()).is_err());
+    assert!(matches!(save(&dir.0, "Home", &edited(1), at(2026, 11, 20, 9, 0)), Keep::Copy(_)));
+    assert_eq!(copies_in(&backups_dir(&dir.0).join("Home")).len(), 1);
+}
+
+#[test]
+fn copies_waiting_for_the_extra_folder_follow_a_rename() {
+    let dir = TempDir::new("history-rename-pending");
+    let path = book_path(&dir.0, "Home");
+    write(&path, &Data::new_file()).unwrap_or_else(|e| panic!("{e}"));
+    let out = TempDir::new("history-rename-pending-out");
+    crate::backups::extra::choose(&dir.0, &out.0.join("Archive"), at(2026, 11, 19, 9, 0)).unwrap_or_else(|e| panic!("{e}"));
+    let Keep::Copy(rel) = save(&dir.0, "Home", &edited(1), at(2026, 11, 20, 9, 0)) else { panic!("no copy") };
+    assert!(rel.starts_with("Home/"));
+    rename(&dir.0, "Home", "Household", NaiveDate::from_ymd_opt(2026, 11, 20).unwrap()).unwrap_or_else(|e| panic!("{e}"));
+    let c = Catalog::load(&dir.0, NaiveDate::from_ymd_opt(2026, 11, 20).unwrap()).unwrap_or_else(|e| panic!("{e}"));
+    let pending = c.extra.map(|x| x.pending).unwrap_or_default();
+    assert_eq!(pending.len(), 1);
+    assert!(pending[0].starts_with("Household/") && pending[0].ends_with("/Home.json"), "{pending:?}");
+    assert!(backups_dir(&dir.0).join(&pending[0]).exists());
+}
