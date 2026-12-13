@@ -114,6 +114,10 @@ pub struct NameForm {
 /// Headless scenes for this screen (`--scene <name>`).
 pub const SCENES: &[Scene] = &[
     ("projections", |s| *s = App::scene(demo::data(), Route::Projections)),
+    ("projections-stale", |s| {
+        *s = App::scene(demo::data(), Route::Projections);
+        s.today = s.today.add_months(14);
+    }),
     ("projections-years", |s| {
         *s = App::scene(demo::data(), Route::Projections);
         s.projections.by_year = true;
@@ -327,7 +331,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         rune::col().gap(20.0).child(summary.w_full()).child(assumptions.w_full())
     };
     let lower = lower.key("projections/lower").w_full().pt(16.0).border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak);
-    let detail = milestones::build(s, k, &projections, page_w);
+    let detail = milestones::build(s, k, &projections, snapshot.date, page_w);
     header.over(page(k, "projections", [chart, lower, detail]))
 }
 

@@ -408,7 +408,10 @@ fn the_highlighted_million_uses_the_first_month_of_the_selected_scenario() {
     let goal = super::milestones::crossing(&expected).unwrap();
     assert_eq!((goal.amount, goal.month), (Money::from_units(1_000_000), 67));
     assert!(expected.at_month(66).net_worth < goal.amount && expected.at_month(67).net_worth >= goal.amount);
-    assert!(shows_text(&rt.accessibility_json(), "$1 million in June 2032"));
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "$1 million in June 2032"));
+    assert!(shows_text(&tree, "In 5 years and 7 months at this pace"));
+    assert!(shows_text(&tree, "Now: net worth"));
     let conservative = rt.state.data.scenarios[0].id;
     rt.click("projections/scenarios-trigger");
     frames(&mut rt, 18);
@@ -446,4 +449,9 @@ fn the_projection_calendar_starts_on_the_snapshot_even_when_it_is_stale() {
     assert!(shows_text(&tree, "$1 million in June 2032"));
     assert!(node(&tree, "projections/stale").is_some());
     assert!(shows_text(&tree, "Projected net worth over 10 years from Nov 1, 2026"));
+    assert!(shows_text(&tree, "5 years and 7 months from Nov 2026"));
+    assert!(!shows_text(&tree, "In 5 years and 7 months"));
+    assert!(shows_text(&tree, "Nov 1, 2026: net worth"));
+    assert!(!shows_text(&tree, "Now: net worth"));
+    assert!(shows_text(&tree, "Nov 2027 (1 year from start)"));
 }

@@ -105,7 +105,11 @@ pub fn summary(s: &App, k: &Kit, projections: &[Projection], start: Date) -> El 
         if years > 0 { span.push(crate::model::book::plural(years, "year")); }
         if months > 0 { span.push(crate::model::book::plural(months, "month")); }
         let label = format!("{target} in {} {}", at.month_long(), at.year());
-        let time = format!("In {} at this pace", span.join(" and "));
+        // Month zero is the balance snapshot. An older forecast can even
+        // cross the threshold before today, so it isn't a countdown.
+        let span = span.join(" and ");
+        let time = if start.months_until(s.today) == 0 { format!("In {span} at this pace") }
+            else { format!("{span} from {}", start.month_year()) };
         let color = series_color(k, index);
         let lead = row().size(34.0, 34.0).radius(17.0).center().fill(color.alpha(0.14))
             .child(icon(&icons::PROJECTIONS, 19.0).color(if index == 1 { theme::amber(k) } else { color }));
@@ -142,13 +146,15 @@ fn annual(s: &App, k: &Kit, p: &Projection, start: Date, name: &str) -> El {
     table
 }
 
-pub fn build(s: &App, k: &Kit, projections: &[Projection], width: f32) -> El {
+pub fn build(s: &App, k: &Kit, projections: &[Projection], snapshot: Date, width: f32) -> El {
     let Some(first) = projections.first() else { return el() };
     let sym = s.symbol();
     let years = milestone_years(s.projections.horizon);
-    let today = s.data.latest_snapshot().map_or(s.today, |snap| snap.date);
+    let current = snapshot.months_until(s.today) == 0;
     let name_width = if fits(years.len(), width, sym) { NAME_W } else { 103.0 };
-    let start = first.start();
+    let start = first.start().net_worth.format_whole(sym);
+    let (shown, said) = if current { (format!("Now {start}"), format!("Now: net worth {start}")) }
+        else { (format!("{} · {start}", snapshot.month_year()), format!("{}: net worth {start}", snapshot.short())) };
     let head = row()
         .w_full()
         .px(PAD)
@@ -157,15 +163,17 @@ pub fn build(s: &App, k: &Kit, projections: &[Projection], width: f32) -> El {
         .items_center()
         .child(text("Assets and liabilities").font(SECTION_TITLE).color(k.c.text_base).role("heading").grow(1.0))
         .child(
-            text(format!("Now {}", start.net_worth.format_whole(sym)))
+            text(shown)
                 .font(k.ty.small)
                 .color(k.c.text_muted)
                 .key("projections/milestone-now")
-                .label(format!("Now: net worth {}", start.net_worth.format_whole(sym))),
+                .label(said),
         );
     let columns = years.iter().map(|y| {
-        let when = today.add_months(*y as i32 * 12).year();
-        let label = if *y == 1 { "1 year".to_owned() } else { format!("{y} years") };
+        let at = snapshot.add_months(*y as i32 * 12);
+        let span = super::years_word(*y);
+        let label = if current { format!("In {span} ({})", at.year()) }
+            else { format!("{} ({span} from start)", at.month_year()) };
         let summary: Vec<String> = s
             .data
             .scenarios
@@ -173,9 +181,9 @@ pub fn build(s: &App, k: &Kit, projections: &[Projection], width: f32) -> El {
             .zip(projections)
             .map(|(sc, p)| format!("{} {}", sc.name, p.at_year(*y).net_worth.format_whole(sym)))
             .collect();
-        text(when.to_string())
+        text(at.year().to_string())
             .key(format!("projections/milestone-{y}"))
-            .label(format!("In {label} ({when}): {}", summary.join(", ")))
+            .label(format!("{label}: {}", summary.join(", ")))
             .font(k.ty.small)
             .color(k.c.text_muted)
             .grow(1.0)
