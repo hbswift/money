@@ -33,6 +33,9 @@ pub mod projection;
 pub mod reminders;
 pub mod retire;
 pub mod retention;
+pub mod saved;
+pub mod goals;
+pub mod inflation;
 pub mod spending;
 pub mod tags;
 pub mod tax_tables;
@@ -47,7 +50,7 @@ pub use book::{BookColor, BookIcon, BookSummary};
 #[allow(unused_imports)]
 pub use date::{Date, month_short};
 pub use expenses::{Bill, ExpenseCategory};
-pub use ids::{AccountId, BillId, BonusId, CategoryId, HoldingId, PayLineId, PersonId, ReceiptId, ReminderId, ScenarioId, SnapshotId};
+pub use ids::{AccountId, BillId, BonusId, CategoryId, HoldingId, PayLineId, PersonId, ReceiptId, ReminderId, GoalId, ScenarioId, SnapshotId};
 #[allow(unused_imports)]
 pub use money::{MAX_CENTS, MINUS, Money, ParseMoneyError, group_thousands};
 pub use projection::{Assumption, Scenario, ScenarioPreset};
@@ -62,7 +65,7 @@ pub const VERSION: u32 = 2;
 /// above this build's opens read-only ([`Data::is_newer`]): this build would drop what it
 /// doesn't know, so it writes nothing. Adding a field means `#[serde(default)]` **and**
 /// raising this.
-pub const LEVEL: u32 = 2;
+pub const LEVEL: u32 = 3;
 
 /// The whole saved document.
 ///
@@ -103,6 +106,16 @@ pub struct Data {
     /// Income received (`model::income`). Level 2.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub receipts: Vec<income::Receipt>,
+    /// Net paid in between adjacent snapshots (`model::saved`). Level 3.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub paid_in: Vec<saved::PaidIn>,
+    /// Goals (`model::goals`). Level 3.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub goals: Vec<goals::Goal>,
+    /// Projections in today's money and the inflation rate it uses (`model::inflation`).
+    /// Level 3.
+    #[serde(skip_serializing_if = "inflation::Inflation::is_default")]
+    pub inflation: inflation::Inflation,
     /// The next id [`Data::new_id`] hands out. Ids are unique across every kind of record.
     pub next_id: u64,
 }
@@ -167,6 +180,9 @@ impl Default for Data {
             budgets: Vec::new(),
             reminders: Vec::new(),
             receipts: Vec::new(),
+            paid_in: Vec::new(),
+            goals: Vec::new(),
+            inflation: Default::default(),
             next_id: 1,
         }
     }
@@ -233,6 +249,7 @@ impl Data {
             .chain(self.retire.incomes.iter().map(|i| i.id))
             .chain(self.reminders.iter().map(|r| r.id.0))
             .chain(self.receipts.iter().map(|r| r.id.0))
+            .chain(self.goals.iter().map(|g| g.id.0))
             .chain(self.pay.people.iter().flat_map(|p| {
                 std::iter::once(p.id.0).chain(p.lines.iter().map(|l| l.id.0)).chain(p.bonuses.iter().map(|b| b.id.0))
             }))

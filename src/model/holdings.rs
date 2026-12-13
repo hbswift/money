@@ -219,6 +219,9 @@ pub struct Holding {
     /// The last price fetched for it (`model::prices`), with when it was quoted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quote: Option<super::prices::Quote>,
+    /// The total cost of the whole position still held (B4), when entered. Level 3.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost: Option<Money>,
 }
 
 impl Quantity {
@@ -401,7 +404,7 @@ impl Data {
     pub fn add_holding(&mut self, account: AccountId, input: HoldingInput) -> HoldingId {
         let id = HoldingId(self.new_id());
         let HoldingInput { name, ticker, quantity, value, coin, metal, unit } = input;
-        self.holdings.push(Holding { id, account, name: name.trim().to_owned(), ticker, coin, metal, unit, quantity, value, quote: None });
+        self.holdings.push(Holding { id, account, name: name.trim().to_owned(), ticker, coin, metal, unit, quantity, value, quote: None, cost: None });
         id
     }
 

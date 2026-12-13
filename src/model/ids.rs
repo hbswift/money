@@ -44,4 +44,6 @@ id_type! {
     ReminderId,
     /// A [`super::income::Receipt`].
     ReceiptId,
+    /// A [`super::goals::Goal`].
+    GoalId,
 }

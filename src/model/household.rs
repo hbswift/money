@@ -175,3 +175,36 @@ pub fn unlinked_student_loan() -> Data {
 #[cfg(test)]
 #[path = "household_tests.rs"]
 mod tests;
+
+/// What the owner entered between the Oct 1 and Nov 1, 2026 snapshots (B4, window 30):
+/// every account but the three loans, whose payments come from their linked bills.
+pub fn with_paid_in(mut d: Data) -> Data {
+    let (Some(e), Some(l)) = (d.snapshot_on(on(2026, 10, 1)).map(|s| s.id), d.snapshot_on(on(2026, 11, 1)).map(|s| s.id)) else { return d };
+    for (name, cents) in [("Everyday Checking", -310_903), ("High-Yield Savings", 45_000), ("Brokerage", 50_000), ("401(k)", 165_000), ("Roth IRA", 55_000), ("Home", 0), ("Subaru Outback", 0), ("Visa Signature", 77_216)] {
+        if let Some(a) = account(&d, name) {
+            d.set_paid_in(a, e, l, Some(Money::from_cents(cents)), None);
+        }
+    }
+    d
+}
+
+/// Window 32: only Brokerage, the 401(k) and the Roth IRA entered.
+pub fn partly_paid_in(mut d: Data) -> Data {
+    d = with_paid_in(d);
+    let keep: Vec<AccountId> = ["Brokerage", "401(k)", "Roth IRA"].iter().filter_map(|n| account(&d, n)).collect();
+    d.paid_in.retain(|p| keep.contains(&p.account));
+    d
+}
+
+/// The placed Home with holdings (`demo_more::held`) and Brokerage's costs (B4, window 34):
+/// VTI $32,400, VXUS $15,600, AAPL $6,500, BND none.
+pub fn held_costs() -> Data {
+    let mut d = demo_more::held();
+    for (ticker, cents) in [("VTI", 3_240_000), ("VXUS", 1_560_000), ("AAPL", 650_000)] {
+        let brokerage = account(&d, "Brokerage");
+        if let Some(h) = d.holdings.iter_mut().find(|h| h.ticker == ticker && Some(h.account) == brokerage) {
+            h.cost = Some(Money::from_cents(cents));
+        }
+    }
+    d
+}
