@@ -13,6 +13,41 @@ pub fn split_bar(parts: &[(f64, Color)], h: f32) -> El {
     r
 }
 
+/// A circular breakdown. Gaps come out of the wedges, so the positions
+/// on the dial reflect cumulative shares even with very small holdings.
+pub fn ring(parts: &[(f64, Color)], size: f32, width: f32) -> El {
+    use std::f32::consts::{FRAC_PI_2, TAU};
+    let mut shape = Shape::new();
+    let c = size / 2.0;
+    let radius = c - width / 2.0;
+    let mut start = -FRAC_PI_2;
+    let gaps = parts.iter().filter(|p| p.0 > 0.0).count() > 1;
+    for &(ratio, color) in parts {
+        if ratio <= 0.0 { continue; }
+        let angle = ratio as f32 * TAU;
+        let inset = if gaps { (2.2 / radius).min(angle / 4.0) } else { 0.0 };
+        let steps = (radius * angle / 2.8).ceil().max(2.0) as usize;
+        // A continuous mesh avoids drawing an antialiased seam at every
+        // segment junction, especially on a wide ring at 1×.
+        let pair = |i: usize| {
+            let t = if !gaps && i == steps { 0.0 } else { i as f32 / steps as f32 };
+            let angle = start + inset + (angle - 2.0 * inset) * t;
+            let at = |r: f32| [c + angle.cos() * r, c + angle.sin() * r];
+            [at(c), at(c - width)]
+        };
+        let mut points = Vec::with_capacity(6 * steps);
+        let mut last = pair(0);
+        for i in 1..=steps {
+            let next = pair(i);
+            points.extend([last[0], last[1], next[0], next[0], last[1], next[1]]);
+            last = next;
+        }
+        shape = shape.triangles(points, [color]);
+        start += angle;
+    }
+    canvas(shape.view_box(size, size)).size(size, size).a11y_hidden()
+}
+
 /// A line through `values` in a `w`×`h` box, scaled to their own range.
 pub fn sparkline(values: &[f64], color: Color, w: f32, h: f32) -> El {
     let finite: Vec<f64> = values.iter().copied().filter(|v| v.is_finite()).collect();

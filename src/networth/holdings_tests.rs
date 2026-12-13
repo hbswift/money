@@ -400,3 +400,25 @@ fn refresh_prices_isnt_offered_on_a_page_it_wouldnt_price() {
     frames(&mut rt, 2);
     assert!(node(&rt.accessibility_json(), "prices/refresh").is_some(), "still on Net worth: the Roth IRA has holdings");
 }
+
+#[test]
+fn range_and_sort_change_the_view_without_reordering_the_books_holdings() {
+    let mut rt = start();
+    let a = open(&mut rt, "Brokerage");
+    let original: Vec<_> = rt.state.data.holdings_of(a).map(|h| h.id).collect();
+    rt.click("networth/account/range/segment0");
+    frames(&mut rt, 3);
+    assert_eq!(rt.state.networth.account_range, crate::ui::plot::Range::SixMonths);
+    rt.click("networth/holdings/order-trigger");
+    frames(&mut rt, 4);
+    rt.click_by_role("option", "By name");
+    frames(&mut rt, 4);
+    assert_eq!(rt.state.networth.holding_order, super::holdings::Order::Name);
+    let ordinate = |ticker: &str| {
+        let h = rt.state.data.holdings_of(a).find(|h| h.label() == ticker).unwrap_or_else(|| panic!("{ticker}"));
+        rt.presented(&format!("networth/holding-{}", h.id)).unwrap_or_else(|| panic!("no row")).0[1]
+    };
+    assert!(ordinate("AAPL") < ordinate("VTI"));
+    assert_eq!(rt.state.data.holdings_of(a).map(|h| h.id).collect::<Vec<_>>(), original);
+    assert_eq!(rt.state.data.allocation(a).unallocated, Money::from_cents(177_757));
+}

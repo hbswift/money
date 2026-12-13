@@ -229,6 +229,7 @@ pub fn kit(dark: bool) -> Kit {
 /// current segment stays raised in dark mode too.
 pub fn segments(k: &Kit) -> Kit {
     let mut control = k.clone();
+    control.segments_fit_labels = true;
     control.c.bg_base = pair(k, "#ffffff", "#494e58");
     control.c.layer_01 = pair(k, "#eff1f5", "#2a2e35");
     control.c.border_base = Color::TRANSPARENT;

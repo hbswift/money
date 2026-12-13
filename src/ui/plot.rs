@@ -141,8 +141,7 @@ impl Plot {
     /// Fill beneath a single history line, and put amounts on its right.
     pub fn history(mut self) -> Self {
         self.area = true;
-        self.end_dot = true;
-        self
+        self.end_dot()
     }
 
     /// Points to mark with a ring; with two, the stretch between them is shaded.

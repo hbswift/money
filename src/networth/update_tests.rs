@@ -79,7 +79,7 @@ fn update_balances_saves_a_snapshot_and_the_screen_shows_it() {
         assert!(amount_input(&tree, a.id).is_some(), "{} is listed", a.name);
     }
     assert!(amount_input(&tree, account(&rt, "Credit Union Savings")).is_none());
-    assert_eq!(line_text(&rt, checking), "3278.07");
+    assert_eq!(line_text(&rt, checking), "3,278.07");
     assert!(shows_text(&tree, "Save snapshot"));
 
     // The first amount has focus with its text selected: typing replaces it.
@@ -426,4 +426,74 @@ fn a_snapshot_moved_to_another_date_keeps_how_its_balances_were_recorded() {
     let moved = rt.state.data.snapshot_on(today).cloned().unwrap_or_else(|| panic!("moved to today"));
     assert_eq!(moved.balances.len(), jan.balances.len());
     assert!(moved.balances.iter().all(|b| b.by == By::Typed), "still typed by hand, so a refresh today leaves them: {:?}", moved.balances);
+}
+
+#[test]
+fn a_live_preview_treats_a_smaller_debt_as_a_gain_and_matches_the_saved_snapshot() {
+    let mut rt = start(demo::data());
+    let card = account(&rt, "Visa Signature");
+    let before = rt.state.data.current_totals();
+    open_update(&mut rt);
+    type_text(&mut rt, "4,478.07");
+    rt.update(move |_, tx| tx.focus(format!("networth/update/amount-{card}"), false));
+    frames(&mut rt, 2);
+    type_text(&mut rt, "1,094.99");
+    let tree = rt.accessibility_json();
+    let summary = node(&tree, "networth/update/preview").and_then(|n| n["name"].as_str()).unwrap_or_default();
+    assert_eq!(summary, "New net worth $463,326.00, +$1,450.00 since Nov 1, 2026");
+    assert_eq!(rt.state.data.current_totals(), before);
+    press(&mut rt, Key::Enter);
+    frames(&mut rt, 3);
+    assert_eq!(rt.state.data.current_totals().net_worth, Money::from_units(463_326));
+}
+
+#[test]
+fn the_preview_only_counts_recorded_amounts_and_never_shows_a_partial_sum_for_a_typo() {
+    let mut rt = start(demo::data());
+    let checking = account(&rt, "Everyday Checking");
+    let prev = rt.state.data.current_totals().net_worth;
+    let balance = rt.state.data.latest_balance(checking).unwrap_or_default();
+    open_update(&mut rt);
+    type_text(&mut rt, "4,12x");
+    assert!(!shows_text(&rt.accessibility_json(), "New net worth $"));
+    rt.update(move |s, _| {
+        if let Some(f) = &mut s.networth.update {
+            f.lines[0].amount.edit = rune::TextEdit::default();
+        }
+    });
+    frames(&mut rt, 2);
+    assert!(shows_text(&rt.accessibility_json(), &format!("New net worth {}", (prev - balance).format("$"))));
+    press(&mut rt, Key::Escape);
+    frames(&mut rt, 3);
+    assert_eq!(rt.state.data.current_totals().net_worth, prev);
+}
+
+#[test]
+fn folding_assets_and_liabilities_keeps_both_totals_and_both_dates() {
+    let mut rt = start(demo::data());
+    let checking = format!("networth/account-{}", account(&rt, "Everyday Checking"));
+    let mortgage = format!("networth/account-{}", account(&rt, "Mortgage"));
+    for (key, assets, debts) in [("assets", false, true), ("liabilities", false, false), ("assets", true, false)] {
+        rt.click(&format!("networth/total-{key}"));
+        frames(&mut rt, 2);
+        assert_eq!(rt.find(&checking).is_some(), assets);
+        assert_eq!(rt.find(&mortgage).is_some(), debts);
+        for target in ["networth/total-net-worth", "networth/compare/from-trigger", "networth/compare/to-trigger"] {
+            assert!(rt.find(target).is_some());
+        }
+    }
+}
+
+#[test]
+fn the_inline_date_edits_by_segment_and_opens_its_calendar() {
+    let mut rt = start(demo::data());
+    open_update(&mut rt);
+    rt.click("networth/update/date-day");
+    frames(&mut rt, 2);
+    press(&mut rt, Key::Up);
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.networth.update.as_ref().and_then(|f| f.date.date()).map(|d| d.day()), Some(21));
+    rt.click("networth/update/date-picker");
+    frames(&mut rt, 3);
+    assert!(rt.state.networth.update.as_ref().is_some_and(|f| f.date.state.is_picker_open()));
 }

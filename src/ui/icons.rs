@@ -23,6 +23,7 @@ macro_rules! outline {
 outline!(NET_WORTH, r#"<path d="M2.5 8 12 2.8 21.5 8H2.5ZM5 10.5v7m4.7-7v7m4.6-7v7m4.7-7v7M2.5 20.5h19"/>"#);
 outline!(EXPENSES, r#"<path d="M4.5 3h15v18l-3.8-2-3.7 2-3.7-2-3.8 2zM8 7.5h8M8 11h8M8 14.5h5"/>"#);
 outline!(PROJECTIONS, r#"<path d="m2 18 7.5-8 4.5 4.5L22 5M15 5h7v7"/>"#);
+outline!(CALENDAR, r#"<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7.5 3v4m9-4v4M3 10h18m-13 4h.2m4 0h.2m4 0h.2M8 17h.2m4 0h.2"/>"#);
 outline!(SETTINGS, r#"<path d="m10 2-.6 2.2-2 .9-2.1-1.2-2.7 3 1.3 2-.7 2-2 .7v2.5l2.3.7.9 2-1 2 2.9 2.4 1.9-1.4 2 .7.7 2h3.3l.7-2 2-.9 2 1 2.6-3-1.2-1.8.7-2 2-.8v-3l-2.2-.6-.9-2 1-2-3-2.5-2 1.4-2-.7-.7-1.6z"/><circle cx="12" cy="12" r="3.6"/>"#);
 outline!(RETIRE, r#"<path d="M2 16h20M5 20h14M6.5 16a5.5 5.5 0 0 1 11 0M12 3v3M4.5 5.7l2.1 2.2m12.9-2.2-2.1 2.2M2 11l2.2.7m17.8-.7-2.2.7"/>"#);
 outline!(SIDEBAR, r#"<rect x="2" y="3.5" width="20" height="17" rx="3"/><path d="M9 3.5v17M5.3 7h.6m-.6 3h.6"/>"#);

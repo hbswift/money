@@ -153,7 +153,7 @@ impl App {
         // left as offered was recorded, not typed (a price refresh that day may update it), and
         // a line left as the day has it keeps how it came to be there. A line whose field was
         // touched was typed by hand, and stands, even when it comes to the amount offered
-        // (`1,000` over the offered `1000.00`, or the very same digits typed again: the field
+        // (`1000` over the offered `1,000.00`, or the very same digits typed again: the field
         // knows whether it was edited).
         let offered = self.data.balance_form(self.networth.update.as_ref()?.editing);
         let on_day = self.networth.update.as_ref().and_then(|f| f.date.date()).and_then(|d| self.data.snapshot_on(d)).cloned();
@@ -172,7 +172,7 @@ impl App {
             match line.amount.validate(&symbol, true) {
                 Some(amount) => {
                     let there = on_day.as_ref().and_then(|s| s.balances.iter().find(|b| b.account == line.account));
-                    let untouched = line.amount.edit.is_pristine() && offered.iter().any(|(id, m)| *id == line.account && AmountDraft::new(*m).edit.text == line.amount.edit.text);
+                    let untouched = line.amount.edit.is_pristine() && offered.iter().any(|(id, m)| *id == line.account && AmountDraft::grouped(*m).edit.text == line.amount.edit.text);
                     let was = edited.as_ref().and_then(|s| s.balances.iter().find(|b| b.account == line.account));
                     let by = match there {
                         _ if !untouched => By::Typed,

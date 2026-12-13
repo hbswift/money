@@ -1,7 +1,7 @@
 //! Date entry: the kit's segmented `DateField` (YYYY-MM-DD, with a calendar popover), bridged to
 //! the model's [`Date`].
 
-use rune::El;
+use rune::{El, icon, row, text};
 use rune_kit::{DateField, DateFieldState, DateValue, Field, Kit};
 
 use crate::model::Date;
@@ -58,11 +58,19 @@ pub struct DateInput<'a> {
     draft: &'a DateDraft,
     label: String,
     key: Option<String>,
+    inline: Option<bool>,
 }
 
 impl<'a> DateInput<'a> {
     pub fn new(draft: &'a DateDraft) -> DateInput<'a> {
-        DateInput { draft, label: "Date".into(), key: None }
+        DateInput { draft, label: "Date".into(), key: None, inline: None }
+    }
+
+    /// In a form row, show a short date until its editing segments have
+    /// focus. Keep the same accessible field and calendar button throughout.
+    pub fn inline(mut self, boxed: bool) -> Self {
+        self.inline = Some(boxed);
+        self
     }
 
     pub fn label(mut self, label: impl Into<String>) -> Self {
@@ -82,14 +90,37 @@ impl<'a> DateInput<'a> {
         draft: impl for<'s> Fn(&'s mut S) -> &'s mut DateDraft + Clone + 'static,
     ) -> El {
         let clear = draft.clone();
-        let mut input = DateField::new(&self.draft.state)
+        let mut field = DateField::new(&self.draft.state)
             .label(self.label.clone())
             .invalid(self.draft.error.is_some())
             .on_edit(move |s: &mut S| &mut draft(s).state)
-            .on_change(move |s: &mut S, _| clear(s).error = None)
-            .build(k, layer);
-        if let Some(key) = self.key {
-            input = input.key(key);
+            .on_change(move |s: &mut S, _| clear(s).error = None);
+        if let Some(boxed) = self.inline {
+            field = field.date_order(rune_kit::DateOrder::Mdy).width(Some(150.0)).height(33.0);
+            if !boxed { field = field.plain(); }
+        }
+        if let Some(key) = self.key { field = field.key(key); }
+        let input = field.build(k, layer);
+        if let Some(boxed) = self.inline {
+            let mut control = rune::col().w(150.0).gap(4.0).child(input);
+            if let Some(d) = self.draft.date()
+                && !self.draft.state.is_focused() && !self.draft.state.is_picker_open()
+            {
+                let short = text(d.short()).font(k.ty.ui_medium).color(k.c.text_base).single_line();
+                let calendar = icon(&super::icons::CALENDAR, 15.0).color(k.c.icon_muted);
+                let face = row().absolute(0.0, 0.0).size(150.0, 33.0).items_center().gap(8.0)
+                    .fill(super::theme::card_fill(k)).a11y_hidden();
+                control = control.child(if boxed {
+                    face.px(10.0).radius(9.0).border(1.0, k.c.border_weak).child(calendar).child(short)
+                        .child(icon(&super::icons::CHEVRON_DOWN, 13.0).color(k.c.icon_muted))
+                } else {
+                    face.justify_end().child(short).child(calendar)
+                });
+            }
+            if let Some(error) = &self.draft.error {
+                control = control.child(text(error.clone()).font(k.ty.small).color(k.c.danger.fg).wrap().role("alert"));
+            }
+            return control;
         }
         Field::new().label(self.label).control(input).error_opt(self.draft.error.clone()).build(k)
     }

@@ -7,13 +7,13 @@
 //! same place headings as the accounts table, each with the sum of what is typed under it.
 
 use rune::{Align, El, Tx, col, icon, row, text};
-use rune_kit::Kit;
+use rune_kit::{Kit, TextInput};
 
 use crate::app::App;
 use crate::model::places::group_by_place;
-use crate::model::{AccountId, AccountKind, Date, Money, SnapshotId};
-use crate::ui::theme::tabular;
-use crate::ui::{AmountDraft, AmountField, DateDraft, DateInput, FormDialog, LabeledInput, MoneyText, TextDraft, icons};
+use crate::model::{AccountId, AccountKind, Date, Money, Snapshot, SnapshotId, Totals};
+use crate::ui::theme::{self, tabular};
+use crate::ui::{AmountDraft, AmountField, DateDraft, DateInput, FormDialog, MoneyText, TextDraft, badges, icons};
 
 /// One account's line in the form.
 #[derive(Clone, Debug)]
@@ -35,13 +35,30 @@ pub struct UpdateBalances {
 }
 
 impl UpdateBalances {
+    /// Compare with the most recent record at or before the chosen date.
+    /// When moving a snapshot, its old position will no longer exist.
+    fn baseline<'a>(&self, data: &'a crate::model::Data) -> Option<&'a Snapshot> {
+        let on = self.date.date()?;
+        data.snapshots.iter().rev().find(|snap| snap.date == on || (snap.date < on && Some(snap.id) != self.editing))
+    }
+
+    /// Empty cells are omitted on save. One incomplete or invalid entry
+    /// suppresses the estimate instead of quietly using a partial total.
+    fn preview(&self, data: &crate::model::Data) -> Option<Totals> {
+        self.date.date()?;
+        let cells: Vec<_> = self.lines.iter().filter(|l| !l.amount.edit.text.trim().is_empty())
+            .map(|l| l.amount.parse(data.symbol(), true).map(|m| (l.account, m)))
+            .collect::<Result<_, _>>().ok()?;
+        (!cells.is_empty()).then(|| Totals::from_balances(&data.accounts, cells))
+    }
+
     /// The form for a new snapshot on `today`, or for editing `editing`, prefilled from `data`.
     pub fn new(data: &crate::model::Data, editing: Option<SnapshotId>, today: Date) -> UpdateBalances {
         let snap = editing.and_then(|id| data.snapshot(id));
         let lines = data
             .balance_form(editing)
             .into_iter()
-            .map(|(account, amount)| BalanceLine { account, amount: AmountDraft::new(amount) })
+            .map(|(account, amount)| BalanceLine { account, amount: AmountDraft::grouped(amount) })
             .collect();
         UpdateBalances {
             editing: snap.map(|s| s.id),
@@ -75,20 +92,24 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let Some(f) = &s.networth.update else { return };
     let d = &s.data;
     let sym = s.symbol();
-    let date = DateInput::new(&f.date).label("Date").key("networth/update/date").build(k, layer, |s: &mut App| &mut form(s).date);
-    let note = LabeledInput::new(&f.note, "Note")
-        .placeholder("Optional")
-        .key("networth/update/note")
-        .build(k, |s: &mut App| &mut form(s).note);
-    let top = row()
-        .w_full()
-        .gap(12.0)
-        .items_start()
-        .child(col().w(180.0).child(date))
-        .child(col().grow(1.0).shrink().min_w(0.0).child(note));
-
+    let before = f.baseline(d);
+    let date = DateInput::new(&f.date).label("Date").inline(true).key("networth/update/date").build(k, layer, |s: &mut App| &mut form(s).date);
+    let note = TextInput::new(&f.note.edit).label("Note").placeholder("Add a note to this snapshot").height(33.0)
+        .width(None).on_edit(|s: &mut App| &mut form(s).note.edit).build(k).key("networth/update/note");
+    let top = row().w_full().gap(11.0).items_start().child(date)
+        .child(col().w(0.0).grow(1.0).min_w(0.0).child(note));
     let replaced = f.date.date().and_then(|on| d.snapshot_replaced(f.editing, on));
-    let mut list = col().key("networth/update/lines").w_full();
+    let stamp = before.map(|b| if f.date.date().is_some_and(|d| d.year() == b.date.year()) {
+        format!("{} {}", b.date.month_short(), b.date.day())
+    } else { b.date.short() }).unwrap_or_else(|| "Previous".to_owned());
+    let heading = |label: &str| text(label.to_owned()).font(k.ty.small_medium).color(k.c.text_muted).align(Align::End).single_line();
+    let headers = row().w_full().gap(12.0).px(13.0).h(31.0).items_center()
+        .child(heading("Account").align(Align::Start).grow(1.0))
+        .child(heading(&stamp).w(113.0).pr(11.0))
+        .child(heading("New balance").w(FIELD).pr(8.0))
+        .child(heading("Change").w(102.0));
+    let mut list = col().key("networth/update/lines").w_full()
+        .fill(theme::card_fill(k)).radius(14.0).border(1.0, k.c.border_weak).pb(7.0).child(headers);
     let mut first = true;
     for kind in [AccountKind::Asset, AccountKind::Liability] {
         let lines: Vec<&BalanceLine> =
@@ -96,13 +117,17 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         if lines.is_empty() {
             continue;
         }
-        let title = if kind == AccountKind::Asset { "Assets" } else { "Liabilities · amounts owed" };
-        list = list.child(
-            text(title).font(k.ty.small_medium).color(k.c.text_muted).pt(if first { 0.0 } else { 12.0 }).pb(2.0),
-        );
+        let debt = kind == AccountKind::Liability;
+        let title = if debt { "Liabilities" } else { "Assets" };
+        let mut group = row().w_full().h(25.0).px(13.0).gap(8.0).fill(theme::group(k)).items_center()
+            .child(text(title).font(theme::body(12.5, 620.0, 17.0)).color(k.c.text_base));
+        if debt {
+            group = group.child(text("Amounts owed").font(k.ty.small).color(k.c.text_muted));
+        }
+        list = list.child(group);
         if !d.uses_places() {
             for l in lines {
-                list = list.child(line_row(s, k, sym, l, first));
+                list = list.child(line_row(s, k, before, l, first));
                 first = false;
             }
             continue;
@@ -118,7 +143,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
                     .key(format!("networth/update/place-{half}-{}", g.key()))
                     .w_full()
                     .gap(12.0)
-                    .pt(8.0)
+                    .pt(8.0).pl(13.0).pr(132.0)
                     .pb(3.0)
                     .items_center()
                     .label(format!("{}, {}", g.title(), if kind == AccountKind::Liability { crate::ui::owed_words(typed, sym) } else { typed.format(sym) }))
@@ -126,11 +151,11 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
                     .child({
                         let total = MoneyText::new(typed, sym).muted().style(tabular(k.ty.ui));
                         // A place whose debts are in credit reads as a credit, not a loss.
-                        if kind == AccountKind::Liability { total.owed() } else { total }.build(k).w(190.0).pr(9.0)
+                        if kind == AccountKind::Liability { total.owed() } else { total }.build(k).w(FIELD).pr(9.0)
                     }),
             );
             for l in lines.iter().filter(of_group) {
-                list = list.child(line_row(s, k, sym, l, first));
+                list = list.child(line_row(s, k, before, l, first));
                 first = false;
             }
         }
@@ -139,16 +164,10 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         list = list.child(text("No active accounts. Add an account first.").font(k.ty.ui).color(k.c.text_muted));
     }
 
-    let editing = f.editing.and_then(|id| d.snapshot(id));
-    let (title, description) = match editing {
-        Some(snap) => ("Edit snapshot".to_owned(), format!("The balances recorded on {}.", snap.date.short())),
-        None => (
-            "Update balances".to_owned(),
-            "Each account starts at its last recorded balance. Change the ones that moved.".to_owned(),
-        ),
-    };
+    let title = if f.editing.is_some() { "Edit snapshot" } else { "Update balances" };
     let submit = if replaced.is_some() { "Replace snapshot" } else { "Save snapshot" };
-    let mut dialog = FormDialog::new("networth/update", title).open(true).description(description).width(540.0).field(top);
+    let mut dialog = FormDialog::new("networth/update", title).open(true).in_book(s, k)
+        .width(660.0).field(top).preview(preview(s, k, f, before));
     if let Some(r) = replaced {
         dialog = dialog.field(replace_warning(k, r.date));
     }
@@ -187,41 +206,78 @@ fn replace_warning(k: &Kit, on: Date) -> El {
         )
 }
 
-fn line_row(s: &App, k: &Kit, sym: &str, l: &BalanceLine, first: bool) -> El {
+const FIELD: f32 = 127.0;
+
+fn line_row(s: &App, k: &Kit, before: Option<&Snapshot>, l: &BalanceLine, first: bool) -> El {
     let Some(a) = s.data.account(l.account) else { return col() };
-    let id = l.account;
-    let mut sub = a.category.label().to_owned();
-    if a.archived {
-        sub.push_str(" · archived");
-    }
+    let id = a.id;
+    let sym = s.symbol();
+    let old = before.and_then(|snap| snap.balance(id));
+    let value = l.amount.parse(sym, true).ok();
+    let delta = value.zip(old).map(|(now, was)| now - was).filter(|d| !d.is_zero());
     let mut field = AmountField::new(&l.amount, sym)
         .label(a.name.clone())
         .placeholder("Not recorded")
         .key(format!("networth/update/amount-{id}"))
-        .select_all_on_focus()
-        .bare();
-    if first {
-        field = field.autofocus();
+        .select_all_on_focus().column(FIELD, 26.0);
+    if first { field = field.autofocus(); }
+    let mut look = k.clone();
+    let changed = value.is_some() && value != old;
+    if !l.amount.edit.focused {
+        look.c.bg_base = if changed { theme::selected(k) } else { theme::pair(k, "#f6f8fb", "#2a2e35") };
     }
-    let input = field.build(k, move |s: &mut App| line(s, id));
-    let mut cell = col().w(190.0).gap(4.0).child(input);
+    look.ty.ui_compact = theme::body(13.2, if changed { 580.0 } else { 490.0 }, 17.0);
+    look.elevation = look.elevation.with_input([rune::Shadow {
+        spread: 0.85, color: if changed { k.c.bg_accent.alpha(0.38) } else { k.c.border_base }, ..Default::default()
+    }]);
+    look.metrics.field = Some(rune_kit::FieldMetrics { radius: 6.0, ..rune_kit::FieldMetrics::kit(k) });
+    let input = field.build(&look, move |s: &mut App| line(s, id))
+        .focus_ring(2.0, 1.0, k.c.bg_accent.alpha(0.4));
+    let mut cell = col().w(FIELD).gap(4.0).child(input);
     if let Some(e) = &l.amount.error {
         cell = cell.child(text(e.clone()).font(k.ty.small_medium).color(k.c.danger.fg).align(Align::End).w_full().wrap().role("alert"));
     }
-    row()
-        .key(format!("networth/update/line-{id}"))
-        .w_full()
-        .gap(12.0)
-        .py(5.0)
-        .items_center()
-        .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
-        .child(
-            col()
-                .grow(1.0)
-                .shrink()
-                .min_w(0.0)
-                .child(text(a.name.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate())
-                .child(text(sub).font(k.ty.small).color(k.c.text_muted).single_line().truncate()),
-        )
+    let dash = || text("—").font(k.ty.ui).color(k.c.text_faint).align(Align::End);
+    let previous = old.map_or_else(dash, |amount| {
+        let old = MoneyText::new(amount, sym).muted().compact_if_huge();
+        if a.is_liability() { old.owed() } else { old }.build(k)
+    });
+    let change = delta.map_or_else(dash, |amount| {
+        let change = MoneyText::new(amount, sym).change().compact_if_huge().style(k.ty.ui_medium);
+        if a.is_liability() { change.good_when_down() } else { change }.build(k)
+    });
+    let name = if a.archived { format!("{} · archived", a.name) } else { a.name.clone() };
+    row().key(format!("networth/update/line-{id}")).w_full()
+        .gap(12.0).px(13.0).py(4.2).items_center()
+        .child(row().w(0.0).grow(1.0).min_w(0.0).items_center().gap(9.0)
+            .child(badges::account(k, a.category, &a.name).glyph(16.0))
+            .child(text(name.clone()).font(k.ty.ui).color(k.c.text_base).single_line().truncate().shrink().min_w(0.0).help(name)))
+        .child(previous.w(113.0).pr(11.0).truncate())
         .child(cell)
+        .child(change.w(102.0).truncate())
+}
+
+fn preview(s: &App, k: &Kit, f: &UpdateBalances, before: Option<&Snapshot>) -> El {
+    let sym = s.symbol();
+    let mut panel = col().key("networth/update/preview").role("status").gap(1.0)
+        .child(text("New net worth").font(k.ty.small).color(k.c.text_muted));
+    let Some(totals) = f.preview(&s.data) else {
+        return panel.child(text("—").font(theme::display(20.0)).color(k.c.text_muted).label("Enter valid balances"));
+    };
+    let now = totals.net_worth;
+    let mut figures = row().w_full().gap(9.0).items_center()
+        .child(MoneyText::new(now, sym).whole().compact_if_huge().style(theme::display(20.0)).align_start().build(k)
+            .help(now.format(sym)).shrink().truncate());
+    let mut label = format!("New net worth {}", now.format(sym));
+    if let Some(previous) = before {
+        let delta = now - previous.totals(&s.data.accounts).net_worth;
+        if !delta.is_zero() {
+            let change = MoneyText::new(delta, sym).change().compact_if_huge().style(k.ty.ui_medium);
+            let change = if delta.cents() % 100 == 0 { change.whole() } else { change };
+            label.push_str(&format!(", {} since {}", delta.format_signed(sym), previous.date.short()));
+            figures = figures.child(change.build(k).shrink().truncate());
+        }
+    }
+    panel = panel.label(label.clone()).help(label);
+    panel.child(figures)
 }

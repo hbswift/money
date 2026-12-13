@@ -159,7 +159,8 @@ fn toolbar(s: &App, k: &Kit, layer: &mut Vec<El>, bar: TopBar, available: f32) -
     }
     let mut titles = row().key("toolbar-title").items_center().gap(13.0)
         .ml(if open { theme::PAGE_PAD - 12.0 } else { 8.0 }).shrink().min_w(0.0)
-        .child(text(bar.title).font(theme::TOOLBAR_TITLE).color(k.c.text_base).role("heading").single_line().truncate().shrink());
+        .children(bar.back)
+        .child(text(bar.title).font(theme::TOOLBAR_TITLE).color(k.c.text_base).role("heading").single_line().truncate().shrink().min_w(0.0));
     let room = available - if open { 0.0 } else { 235.0 };
     let narrow = room < 805.0;
     if let Some(subtitle) = bar.subtitle

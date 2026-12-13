@@ -23,6 +23,12 @@ impl AmountDraft {
         AmountDraft { edit: TextEdit::new(amount.map(Money::format_plain).unwrap_or_default()), error: None }
     }
 
+    /// A prefilled balance in a column of amounts. Keep the separator
+    /// in the editable text so selection, typing and paste agree.
+    pub fn grouped(amount: Option<Money>) -> AmountDraft {
+        AmountDraft { edit: TextEdit::new(amount.map(|m| m.format("")).unwrap_or_default()), error: None }
+    }
+
     /// The typed amount, without touching the error.
     pub fn parse(&self, symbol: &str, allow_negative: bool) -> Result<Money, ParseMoneyError> {
         if allow_negative { Money::parse(&self.edit.text, symbol) } else { Money::parse_non_negative(&self.edit.text, symbol) }
@@ -112,6 +118,7 @@ pub struct AmountField<'a> {
     select_all: bool,
     autofocus: bool,
     bare: bool,
+    column: Option<(f32, f32)>,
 }
 
 impl<'a> AmountField<'a> {
@@ -126,6 +133,7 @@ impl<'a> AmountField<'a> {
             select_all: false,
             autofocus: false,
             bare: false,
+            column: None,
         }
     }
 
@@ -146,6 +154,14 @@ impl<'a> AmountField<'a> {
     /// that lays out its own labels. The label stays the input's accessible name and the error
     /// its invalid state; show `draft.error` yourself.
     pub fn bare(mut self) -> Self {
+        self.bare = true;
+        self
+    }
+
+    /// In a ledger, use the flexible space after the fixed currency
+    /// symbol to right-align the digits. Long entries scroll normally.
+    pub fn column(mut self, width: f32, height: f32) -> Self {
+        self.column = Some((width, height));
         self.bare = true;
         self
     }
@@ -175,16 +191,27 @@ impl<'a> AmountField<'a> {
     /// `draft` reaches the same draft this field was built from.
     pub fn build<S: 'static>(self, k: &Kit, draft: impl for<'s> Fn(&'s mut S) -> &'s mut AmountDraft + Clone + 'static) -> El {
         let clear = lens(draft.clone(), error_of);
+        let style = tabular(k.ty.ui_compact);
+        let prefix = text(self.symbol.to_owned()).font(style).color(k.c.text_muted);
+        let prefix = if let Some((width, _)) = self.column {
+            let contents = if self.draft.edit.text.is_empty() { &self.placeholder } else { &self.draft.edit.text };
+            let measure = |t: &str| rune::text::measure(t, &[], style, None).0.ceil();
+            let space = width - 2.0 * k.metrics.field.unwrap_or_else(|| rune_kit::FieldMetrics::kit(k)).padding_x - 9.0 - measure(contents);
+            prefix.w(space.max(measure(self.symbol)))
+        } else { prefix.pl(8.0) };
         let mut input = TextInput::new(&self.draft.edit)
             .label(self.label.clone())
             .placeholder(self.placeholder)
             .width(None)
-            .text_style(tabular(k.ty.ui_compact))
+            .text_style(style)
             .invalid(self.draft.error.is_some())
-            .leading(text(self.symbol.to_owned()).font(k.ty.ui_compact).color(k.c.text_muted).pl(8.0))
+            .leading(prefix)
             .on_edit(lens(draft, edit_of))
             .on_change(move |s: &mut S, _: &mut Tx| *clear(s) = None)
             .select_all_on_focus(self.select_all);
+        if let Some((_, h)) = self.column {
+            input = input.height(h);
+        }
         if self.autofocus {
             input = input.autofocus();
         }
