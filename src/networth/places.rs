@@ -21,12 +21,19 @@ pub const INDENT: f32 = 22.0;
 #[allow(clippy::too_many_arguments)]
 pub fn heading(s: &App, k: &Kit, c: &Cols, g: &PlaceGroup, liability: bool, both: bool, open: bool, (from, to): (Option<Money>, Option<Money>)) -> El {
     let n = g.accounts.len();
-    let mut note = format!("\u{b7} {n} account{}", if n == 1 { "" } else { "s" });
+    let stacked = both || !c.fit.pct;
+    let prefix = if stacked { "" } else { "· " };
+    let mut note = format!("{prefix}{n} account{}", if n == 1 { "" } else { "s" });
     if both {
         note.push_str(if liability { " \u{b7} also under Assets" } else { " \u{b7} also under Liabilities" });
     }
     let title = g.title().to_owned();
     let ink = if g.place.is_some() { k.c.text_base } else { k.c.text_muted };
+    let detail = if stacked { col().gap(1.0) } else { row().gap(6.0).items_center() };
+    let detail = detail.grow(1.0).w(0.0).min_w(0.0)
+        .child(text(title.clone()).font(k.ty.ui_medium).color(ink).single_line().truncate()
+            .shrink().min_w(0.0).help_when_truncated(title.clone()))
+        .child(text(note).font(k.ty.small).color(k.c.text_muted).wrap().shrink_by(8.0).min_w(0.0));
     let name = row()
         .grow(1.0)
         .w(0.0)
@@ -34,8 +41,7 @@ pub fn heading(s: &App, k: &Kit, c: &Cols, g: &PlaceGroup, liability: bool, both
         .gap(6.0)
         .items_center()
         .child(icon(if open { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT }, 14.0).color(k.c.text_muted))
-        .child(text(title.clone()).font(k.ty.ui_medium).color(ink).single_line().truncate().shrink().min_w(0.0))
-        .child(text(note).font(k.ty.ui).color(k.c.text_muted).single_line().truncate().shrink_by(4.0).min_w(0.0));
+        .child(detail);
     let sym = s.symbol();
     let said = match to.or(from) {
         Some(m) => format!("{title}, {n} account{}, {}", if n == 1 { "" } else { "s" }, if liability { crate::ui::owed_words(m, sym) } else { m.format(sym) }),
@@ -47,7 +53,7 @@ pub fn heading(s: &App, k: &Kit, c: &Cols, g: &PlaceGroup, liability: bool, both
         .key(format!("networth/place-{half}-{key}"))
         .w_full()
         .px(PAD)
-        .h(31.0)
+        .min_h(31.0).py(4.0)
         .gap(12.0)
         .items_center()
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)

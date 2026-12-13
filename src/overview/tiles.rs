@@ -87,7 +87,7 @@ fn spending(s: &App, k: &Kit, scope: Scope, style: rune::TextStyle, narrow: bool
             Scope::All => "Nothing logged yet this year",
             Scope::Utilities => "No utility bills yet this year",
         };
-        foot = foot.child(caption(k, words.to_owned()));
+        foot = foot.child(caption(k, if narrow { "Nothing logged yet" } else { words }.to_owned()));
         said += &format!(". {words}");
     } else if let Some((change, ratio)) = fig.change() {
         let words = match (cmp.to_date, cmp.since, narrow) {
@@ -178,7 +178,10 @@ fn outlook(s: &App, k: &Kit, style: rune::TextStyle, tile_w: f32) -> El {
     let when = start.add_months(o.years as i32 * 12).year();
     let current = start.months_until(s.today) == 0;
     let title = if current { title } else { format!("{OUTLOOK_YEARS}-year projection from {}", start.short()) };
-    let scenario = format!("{} scenario · {when}", o.name);
+    // Reserve room for a disclosure arrow and both card insets.
+    let compact = tile_w < 211.0;
+    let scenario = if compact { format!("{} · {when}", o.name) }
+        else { format!("{} scenario · {when}", o.name) };
     let mut said = format!("{title}: {} under the {} scenario", o.net_worth.format_whole(sym), o.name);
     if !o.is_expected {
         said += " (there is no Expected scenario)";
@@ -197,7 +200,7 @@ fn outlook(s: &App, k: &Kit, style: rune::TextStyle, tile_w: f32) -> El {
         body = body.help(format!("Range {low} – {high} across {} scenarios", o.scenarios));
     }
     said += ". Opens Projections.";
-    let label = if current { format!("Net worth in {OUTLOOK_YEARS} years") }
+    let label = if current && !compact { format!("Net worth in {OUTLOOK_YEARS} years") }
         else { format!("{OUTLOOK_YEARS}-year projection") };
     tile(k, key, Destination::Outlook, label, said, body)
 }
