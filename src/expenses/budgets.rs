@@ -135,7 +135,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El, ro
     };
     let scope = SegmentedControl::new(&labels, Some(index))
         .label("Budget view")
-        .fit()
+        .width(Some(theme::segments_width(k, &labels.iter().map(String::as_str).collect::<Vec<_>>())))
         .on_pick(move |s: &mut App, i: usize, _: &mut Tx| {
             s.expenses.budget_view = match (i, has_monthly) {
                 (0, true) => BudgetView::Month,

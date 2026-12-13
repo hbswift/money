@@ -242,7 +242,7 @@ fn view_row(s: &App, k: &Kit, scope: Option<El>) -> El {
     let index = match s.expenses.view { View::Spending => 0, View::Budgets => 1, View::Recurring => 2 };
     let switch = SegmentedControl::new(&["Spending", "Budgets", "Recurring bills"], Some(index))
         .label("Expenses view")
-        .fit()
+        .width(Some(crate::ui::theme::segments_width(k, &["Spending", "Budgets", "Recurring bills"])))
         .on_pick(|s: &mut App, i: usize, _: &mut Tx| s.set_expenses_view(match i { 1 => View::Budgets, 2 => View::Recurring, _ => View::Spending }))
         .build(&crate::ui::theme::segments(k))
         .key("expenses/view");
@@ -335,7 +335,7 @@ fn spending(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El) ->
 fn scope_switch(s: &App, k: &Kit) -> El {
     SegmentedControl::new(&["All spending", "Utilities only"], Some(usize::from(s.expenses.scope == Scope::Utilities)))
         .label("Show")
-        .segment_size(98.0, 30.0)
+        .width(Some(crate::ui::theme::segments_width(k, &["All spending", "Utilities only"])))
         .on_pick(|s: &mut App, i: usize, _: &mut Tx| {
             s.set_expense_scope(if i == 1 { Scope::Utilities } else { Scope::All });
         })

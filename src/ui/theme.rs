@@ -311,3 +311,16 @@ pub const TILE_FIGURE: TextStyle = display(28.0);
 pub const CARD_LABEL: TextStyle = body(14.0, 570.0, 19.0);
 pub const SWITCHER_NAME: TextStyle = body(16.5, 645.0, 21.0).tracking(-0.33);
 pub const WELCOME_TITLE: TextStyle = display(28.0);
+
+/// The width a `SegmentedControl` built on `segments(k)` needs for each segment to be as wide
+/// as its own label (the designs' switches): pass it to `.width(Some(..))`, which with
+/// `segments_fit_labels` gives label-sized segments. The kit's default (232) cuts a longer
+/// set of labels, and `.fit()` makes every segment as wide as the widest.
+pub fn segments_width(k: &Kit, labels: &[&str]) -> f32 {
+    let control = segments(k);
+    let m = control.metrics.segmented.unwrap_or_else(|| SegmentedMetrics::kit(&control));
+    let font = TextStyle { line_height: control.text_size(13.0), ..control.ty.ui };
+    let n = labels.len().max(1) as f32;
+    let need: f32 = labels.iter().map(|l| rune::text::measure(l, &[], font, None).0 + 2.0 * m.padding_x).sum();
+    (need + 2.0 * m.inset + m.gap * (n - 1.0) + 0.5).ceil()
+}

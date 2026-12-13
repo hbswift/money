@@ -123,7 +123,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     months::detail_dialog(s, k, layer);
     months::dates_dialog(s, k, layer);
     let scope = SegmentedControl::new(&["By month", "Income"], Some(usize::from(s.cashflow.income)))
-        .label("Cash flow view").fit()
+        .label("Cash flow view").width(Some(crate::ui::theme::segments_width(k, &["By month", "Income"])))
         .on_pick(|s: &mut App, i: usize, _: &mut Tx| s.cashflow.income = i == 1)
         .build(&crate::ui::theme::segments(k)).key("cashflow/view");
     let add_bill = buttons::secondary("Add bill\u{2026}").icon(&icons::PLUS)
