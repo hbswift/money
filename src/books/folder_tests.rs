@@ -318,6 +318,9 @@ fn a_wrong_value_in_a_book_is_said_as_it_always_was_with_its_place() {
         r#"{"version": 1, "bills": [{"id": 1, "date": "2026-02-03", "category": 1, "amount": 9223372036854775808}]}"#,
         r#"{"version": 1, "settings": {}, "retire": {"counted": [[1, true, 99]]}}"#,
         r#"{"version": 1, "settings": {}, "invest": {"cadence": 12}}"#,
+        r#"{"version": 1, "settings": {}, "pay": {"people": [{"id": 1, "name": "a", "lines": [{"id": 2, "name": "tax", "value": {"amount": 100, "percent": 10}}]}]}}"#,
+        r#"{"version": 1, "settings": {}, "pay": {"people": [{"id": 1, "name": "a", "lines": [{"id": 2, "name": "tax", "value": {}}]}]}}"#,
+        r#"{"version": 1, "settings": {}, "pay": {"people": [{"id": 1, "name": "a", "bonuses": [{"id": 2, "name": "b", "value": 7}]}]}}"#,
         r#"{"version": 1, "settings": ["$", "blue", "book", "", false, [], 1, 2, 3]}"#,
     ] {
         let (Err(ReadError::Damaged(now)), Err(ReadError::Damaged(before))) = (parse(book.as_bytes()), parse_as_it_was(book.as_bytes())) else {
