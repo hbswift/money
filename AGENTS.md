@@ -66,6 +66,19 @@ revision `8aed060e62bc`.
   Dark) and **Text size** (five steps) are this Mac's settings; the app keeps a **log
   file** the owner can copy; **tags are chips**, searched or created as they are typed; an
   account may **start below zero**, and a debt in credit reads as a credit.
+- **Keep a book from being lost** (TODO item 13, the owner's calls of December 2026, built
+  from Astra's designs, windows 01–12): **one copy of the app per data folder**; every save
+  **read back** before it replaces the book; the **format guard** (`VERSION` 2 and a format
+  `LEVEL`; a book from a newer Money opens **read-only**, never written) with the books
+  older builds set aside put back; and **backups**: a history on this Mac, always on, one
+  copy a day for 30 days then one a month for a year, a deleted book's kept **60 days**
+  after the delete, a renamed book's following it; an optional **extra folder, one for
+  this Mac, that gets copies made after it was chosen of every book** (no earlier history
+  is copied over); the app **talks to no service for backups**, it only writes files;
+  **setting a password asks each time** about the readable copies left on this Mac
+  (Remove or Keep; copies in the extra folder are named and left alone); **restoring is
+  importing** (a new book, "Home 2", never a replacement). The log never holds passwords,
+  keys, salts, amounts, account names, tickers, payees or notes.
 - **The Trash and Touch ID are called from the app's own process** (the first Mac run
   showed the `osascript` bridges failing: a delete that had happened was reported as
   failed, and a fingerprint was never asked for). `NSFileManager` through
@@ -411,8 +424,16 @@ src/store.rs           data folder; the one background thread: saves + every boo
 src/store_secure.rs    that thread's part for encrypted books: open, write, set a password
 src/store_jobs.rs      that thread's book jobs: what each `Job` does and answers
 src/store_words.rs     what each `Job` and `Reply` is called in the log (never a secret)
+src/store_backups.rs   that thread's part for backups: the copy kept before a save replaces a
+                       book, the extra folder, the backup jobs
 src/books/             books: one file each in <data folder>/Books
-  folder.rs            list/read/parse/create/rename/export, corrupt-file rule (sync)
+  folder.rs            list/read/parse/create/rename, corrupt-file rule, a newer book (sync)
+  write.rs             writing: a temp file of this process's own, read back and compared before
+                       it replaces anything, never a newer Money's book; export; sweeping temps
+  single.rs            one copy of the app per data folder (a lock beside Books)
+  recover.rs           putting back the books an older Money set aside as "from a newer Money"
+  guard.rs             a newer Money's book: the read-only line, the unreadable page, Export a
+                       copy of the file's own bytes
   sniff.rs             one pass over a file's top level (JSON? an object? an encrypted book? which
                        version? any of Money's sections?), before a book is parsed
   import.rs            reading a file offered for import, the name its book gets, copying it in
@@ -476,6 +497,8 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
                        worked example in its header                                          (pay)
   retire.rs            the Retirement test: year by year, grossed-up withdrawals, the earliest
                        age, the 4% rule (the arithmetic and a worked example in its header) (retirement)
+  retention.rs         how long backups are kept: daily for 30 days, monthly for a year, a
+                       deleted book's 60 days (the arithmetic in its header)          (backups)
   tags.rs              tags on bills: tidying a typed tag, searching the book's tags for what
                        is typed (TagSearch), the filter, rename/merge/delete            (expenses)
   tax_tables/          bundled income tax tables, used by Pay (pay_tax.rs): mod.rs (the API and the
@@ -525,6 +548,12 @@ src/settings/          this book (name, colour, icon, currency, password and Tou
                        switch, file, export: security.rs has the password and prices lines), all
                        books, and this Mac (mac.rs: appearance, text size, how long books stay
                        unlocked, the log file)
+src/backups/           Backups: mod.rs (Ui), state.rs (what the store says: every book's copies, the
+                       extra folder), history.rs (the history on this Mac and its catalog, on the
+                       store's thread), extra.rs (the extra folder), page.rs (the page, and the
+                       Settings lines), dialogs.rs (choosing and stopping the folder, readable
+                       copies after a password, the first-launch recovery list), restore.rs (the
+                       import preview in a backup's words), actions.rs, scenes.rs, tests.rs
 packaging/             Dockerfile, build-mac.sh, package-mac.sh, icon/make_icon.py + Money.png (the artwork)
 scripts/snaps.sh       render scenes in light and dark
 scripts/tax-tables.py  download, check and write the bundled tax tables (standard library only)
@@ -710,6 +739,11 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 | `books-new-password`, `first-launch-password`, `books-password-set`, `books-password-change`, `books-password-remove`, `books-touch-id-offer`, `settings-encrypted`, `settings-touch-id-off` | New book with a password; the first-launch screen with one being typed (the second field, a mismatch, the warning); the set / change / remove dialogs; the Touch ID offer; Settings for an encrypted book (the Touch ID switch on); the same with the switch off |
 | `settings-locked-book`, `settings-prices-on`, `settings-prices-info` | Settings with a locked book in All books ("Locked", Open); the Prices switch on; the "i" beside it open (what is sent and to whom) |
 | `first-launch`, `books-migrated`, `books-empty`, `books-hidden-sidebar` | no book yet (a name, the colours, the icons, an optional password); the note after migrating; a new empty book (rose, the star); the switcher in the toolbar |
+| `settings-backups`, `settings-backups-history`, `settings-backups-first`, `settings-backups-folder`, `settings-backups-offline`, `settings-backups-stop`, `settings-backups-password`, `settings-backups-delete`, `settings-backups-deleted` | Backups (windows 01–09): Settings' This Mac line (render a tall window: scenes don't scroll); the page with Home's eight copies, copying to Archive; a new Home with no history and no folder; Archive under review before Start copying; Archive unplugged, last copied 4 days ago; Stop copying; Remove 4 readable backups after a password; Delete Home with its copies staying until Jan 19, 2027; Cabin deleted, kept until Jan 3, 2027 |
+| `books-first-launch-recovery`, `books-recovery-list`, `books-restore-locked`, `books-restore-preview` | windows 10–12: the first-launch screen with Restore a backup… and Cabin's date; its list of deleted books' backups; restoring Home's Nov 20 copy (its password asked for), then its preview as Home 2 |
+| `settings-backups-off`, `-pending`, `-choose-denied`, `-choose-managed`, `-copy-failed`, `-local-error`, `-loading`, `-list-error`, `-no-deleted`, `-remove-failed`, `-no-readable`, `-before-deadline`, `-rename` (each `settings-backups-…`) | the chapter's other states: no folder; a folder chosen, nothing copied yet; a folder that can't be written; Books chosen; a copy that failed; the save notice when a copy can't be kept; reading; the history unreadable; no deleted books; readable copies that couldn't be removed; nothing readable left; Cabin on Jan 2, 2027; Home renamed Household |
+| `books-restore-readable`, `-wrong-password`, `-missing`, `-damaged`, `-changed`, `-newer`, `-write-failed`, `-race` (each `books-restore-…`) | restoring: a readable copy; a wrong password; a copy gone; damaged; changed since its preview; from a newer Money; a new book that couldn't be written; numbered on to Home 3 |
+| `books-newer-read-only`, `books-newer-unreadable`, `books-recovered-newer` | a newer Money's book, read-only (the line and Export a copy…); one this build can't read (its page); a book an older Money set aside, put back |
 | `widgets`, `widgets-confirm` | every shared widget (the tag chips among them); the confirm dialog open |
 
 To add one, append `("networth-compare", |s| { *s = App::scene(demo::data(), Route::NetWorth); s.networth.… = …; })`
@@ -858,8 +892,9 @@ a late event can't panic.
 - **Ids, not indices**, in keys, closures and UI state.
 - **No `unwrap`/`expect`** on anything derived from input or the file; tests may panic freely.
 - **Files** under ~500 lines; tests in a sibling `*_tests.rs` or `tests.rs`.
-- **New schema fields** go in with `#[serde(default)]` (no version bump); don't rename or remove
-  fields. The schema should not need changing for the specified features.
+- **New schema fields** go in with `#[serde(default)]` **and raise `model::LEVEL`** (no version
+  bump); don't rename or remove fields. A build that knows a lower level opens the book
+  read-only and writes nothing (`books::guard`), so nothing it doesn't know is dropped.
 
 ## Data rules
 
@@ -867,10 +902,14 @@ a late event can't panic.
   `f64` and round to cents at the edge.
 - Liabilities are stored as positive balances owed; net worth = assets − liabilities.
 - Dates are calendar dates (`YYYY-MM-DD`) in local time, no time-of-day.
-- The saved file is JSON with a top-level `"version"`. Unknown fields must not make loading fail
-  destructively: if a file cannot be parsed, keep it (rename to a `.corrupt-<timestamp>` copy), tell
-  the user, and start empty. Never silently overwrite data that failed to load.
-- Saves are atomic (write a temp file, then rename).
+- The saved file is JSON with a top-level `"version"` (2) and `"level"`. Unknown fields must not
+  make loading fail destructively: if a file cannot be parsed, keep it (rename to a
+  `.corrupt-<timestamp>` copy), tell the user, and start empty. Never silently overwrite data
+  that failed to load. A file from a newer Money is never set aside: it opens read-only, or
+  when it can't be read at all is shown as such, and is never written.
+- Saves are atomic (write a temp file, then rename), read back before the rename, and keep the
+  version they replace in the history on this Mac (the day's first change).
+- One copy of the app writes a data folder at a time.
 - Deleting an account that has snapshot history archives it instead, so history stays intact.
 - **One file per book**, `<data folder>/Books/<Name>.json`; the folder is the list (no index).
   Nothing ever replaces a file that holds another book. A deleted book's file is *moved* to the
@@ -920,8 +959,26 @@ How the code implements these:
   failed write leaves no temp file. An imported encrypted file gets a salt and key of its
   own from the same password (the Keychain's items are named by salt). An imported book,
   encrypted or not, starts with its Prices switch off, whatever the source's was.
-- **The corrupt-file rule, per book** (`books::folder::open`): a file that can't be parsed, has
-  no version, or comes from a newer version is renamed to `<Name>.json.corrupt-<YYYYMMDD-HHMMSS>`
+- **The format guard** (TODO item 13): `VERSION` is 2, so builds from before the guard (which
+  know only 1) set a book this build saved aside as "from a newer Money" rather than open it
+  and drop what they don't know. `LEVEL` (the file's `level`, 0 in a file from before) goes
+  up whenever a build adds something to the file. A book whose level is above this build's
+  opens read-only (`Data::is_newer`): a line under the toolbar says so with "Export a copy…"
+  of the file's own bytes (`Job::ExportRaw`), `App::edit` changes a throwaway copy, toolbar
+  actions and the menu's add commands are gone, prices can't be refreshed, and nothing is
+  written (`write::to_bytes` refuses it, whoever asks). A file of a higher version, or a
+  newer level this build can't parse, is `Opened::Newer`: left as it is, never set aside,
+  shown as a page of its own ("Open this book in a newer Money to see all its data.") with
+  the same copy. Every file written is stamped with this build's version and level; an
+  older book becomes this build's at its next save.
+- **Books set aside by older builds** (`books::recover`, at every start): a
+  `<Name>.json.corrupt-<stamp>` this build can read (a plain book that parses, or an
+  encrypted one whose envelope is whole) is put back as `<Name>.json` when nothing has that
+  name ("Put Home.json back in Books."); with the name taken it stays where it is, and that
+  is said ("Home.json is already in Books. The other file was left where it was."). The
+  newest of several is the one considered. A damaged file stays aside.
+- **The corrupt-file rule, per book** (`books::folder::open`): a file that can't be parsed or
+  has no version is renamed to `<Name>.json.corrupt-<YYYYMMDD-HHMMSS>`
   (never overwritten; no longer a `.json`, so no longer a book) and the app says so and opens
   another book. One that can't be read or renamed is left alone and not opened. Listing never
   changes a file: an unreadable book is listed with its error ("Can't be read").
@@ -942,8 +999,33 @@ How the code implements these:
   and a fault inside a book is said with its line and column, always as a wrong value
   (`crypt::value_fault`: the file is JSON by then, though serde_json calls some wrong
   values faults of syntax).
-- Writes go to `<file>.tmp`, fsync, rename. Creating and renaming place the file with a hard
-  link (which can't overwrite) and refuse a name that's there.
+- Writes go to a temp file of this process's own beside the target
+  (`.<file>.<pid>-<n>.tmp`, `create_new`, never listed as a book), fsync, **read back**
+  (decrypted with the key held, parsed, compared with the document as loading would read
+  it: `write::verify`), then rename; on any failure the temp file goes and the book's file
+  is as it was. Creating places the file with a hard link (which can't overwrite) and
+  refuses a name that's there, after the same read-back; renaming does the hard link too.
+  Temp files left by a crash are removed at start, while this process holds the folder.
+  Tests make a book's saves fail by putting a folder at `<file>.tmp` (`write_tmp` checks
+  for one under `cfg(test)`).
+- **One writer** (`books::single`): `main` takes `std::fs::File::try_lock` on
+  `<data folder>/.money.lock` before reading anything and holds it until the process ends;
+  a second copy shows the native alert "Money is already open" / "Use the other Money
+  window to open your books." (OK) and quits. A folder that can't be locked (unwritable)
+  doesn't stop the app; it is logged.
+- **Backups** (`backups::history`, `backups::extra`, on the store's thread): see the product
+  spec's Backups. `<data folder>/Backups/<book folder>/<YYYY-MM-DD HHMMSS>/<Name>.json`, each
+  copy the book's file byte for byte (encrypted as it was that day, or readable), with
+  `Backups/catalog.json` (this Mac's, never in a book): which folder is which book (names
+  compared ignoring case; a renamed book's folder is renamed with it; a new book with a
+  deleted one's name gets a folder of its own, `Cabin 2`), each book's colour and icon,
+  when a book was deleted, the extra folder (`path`, `since`, `last_ok`, `failure`,
+  `pending`) and every extra folder ever used. A catalog that can't be parsed is set aside
+  and made again from the folders (a book no longer in Books counts as deleted that day).
+  The copy is kept inside `write::replace`, after the read-back and before the rename:
+  if it can't be kept the save fails with "Money couldn’t keep a backup of {book}. Check
+  free space and try saving again." and the book's file is untouched. The copy's
+  time is the vault's clock in local time (`Worker::local_now`), so tests move it.
 - **Migration** (`books::migrate`, run in `main` before the event loop): `money.json` from before
   books is parsed (unparseable: the corrupt-file rule, no book made); its exact bytes are
   written as a new `Books/Home.json` (`Home 2.json`… if Home exists with other contents; reused
@@ -1252,16 +1334,53 @@ screen) and isn't counted in the line adding books up. "A forgotten password can
 recovered" is said where a password is set (New book, first launch, the password dialogs),
 on the lock screen, and behind the "i" of Settings' Password line. No hint.
 
+**Backups.** (The owner's calls in TODO item 13; the design is Astra's, windows 01–12.)
+**The history on this Mac** is always on, for every book, with no switch: before a save
+replaces a book's file, the version it replaces is kept (the day's first change keeps the
+day's version; a later save that day keeps nothing more; opening, reading, a failed save
+or a save that changes nothing keep nothing; a change of password is a replacement too).
+A copy is an ordinary Money file, encrypted exactly as the book was that day, or readable.
+Copies younger than 30 days are kept as Daily; older, the latest of each of twelve months
+as Monthly; the rest go. A deleted book's copies stay, as they were labelled on the day it
+was deleted, until 60 days after, then go. **The extra folder** (one for this Mac, off
+until chosen; Google Drive's or iCloud Drive's folder, Dropbox, a disk) gets a copy of
+every backup made after it was chosen, of every book, as `<Book>/<when>/<Book>.json`,
+never replacing a file there; a folder that isn't there never holds a save up (the copy
+waits for Try again or the next backup). Choosing one shows what will happen first (who
+can read the copies, that only files are written); Books and the history itself can't
+be chosen, nor a folder that can't be written. Stop leaves both sets of files where they
+are. **The Backups page** (Settings › This Mac › Backups › Manage backups, or This book ›
+Backups › View backups; under Settings, which stays selected, with "‹ Settings" back):
+where backups go; the history by book or deleted book (a list of each with its tile),
+each copy's date, time, Kept as, Encrypted or Readable (from the file itself), size, and
+Restore…; a deleted book says when it was deleted and until when its copies stay.
+**Restore…** opens the import preview on the copy: an encrypted one asks for the password
+the book had that day (even when the book is open with Touch ID), then shows what it
+holds; Import makes a new book ("Home 2"), and neither the book nor the copy changes.
+**Setting a password** with readable copies left on this Mac asks "Remove {n} readable
+backups?" (Keep backups the default, Return and Escape; Remove only by a deliberate
+press), naming the extra folders whose copies stay readable. **Deleting a book** says
+how many of its copies stay and until when. **With no book left** the first-launch screen
+offers "Restore a backup…" beside "Import a Money file…" while a deleted book's copies
+remain, with the date they go.
+
+**A book from a newer Money** opens to look at: a line above every screen says so, with
+"Export a copy…" of the file as it is; nothing can be changed and nothing is written. One
+this build can't read at all shows "Open this book in a newer Money to see all its data."
+with the same copy. Neither is ever set aside. **A second copy of the app** says "Money is
+already open" and quits.
+
 **Settings.** This book: name (Rename…), colour, icon, currency (a list of thirty, `CODE symbol`
 rows by code; choosing one sets the book's code and symbol together), password (and, with
 one, Lock now and the Touch ID switch), the Prices switch, its file (Show in Finder, Export
-a copy…). All books: each with its file, size and when it last changed (Open, Rename…,
+a copy…), its backups (the most recent copy, View backups ›). All books: each with its file, size and when it last changed (Open, Rename…,
 Delete…), New book…, and the folder they live in. This Mac (kept with the view choices,
 never in a book): **Appearance** (Auto, the default, follows the system; Light; Dark;
 applied at once to every screen, first launch and the lock screen included, and to the
 window's own chrome), **Text size** (a slider of five steps, 85% to 125%, the middle one
 the size the app was designed at; the whole interface is zoomed, at once), how long books
-with a password stay unlocked, and the **log file** (its path, Show in Finder, Copy log:
+with a password stay unlocked, **Backups** (on this Mac and in the extra folder, when the
+last copy was made, Manage backups ›), and the **log file** (its path, Show in Finder, Copy log:
 the newest 400 lines to the clipboard). The page keeps short labels and controls; each
 longer explanation is behind an "i" (a button that opens a note). What a person must see
 before acting stays in view where they act ("A forgotten password cannot be recovered" in
@@ -1485,6 +1604,35 @@ purpose):
   name is kept as it is (`Parents-backup.json` is the book "Parents-backup"; nothing is
   stripped or tidied) unless it can't be a book's name. "Choose another…" in the preview
   asks for a file again. With no folder to save in (a scene), the preview says so.
+- Backups (the engineer's choices within item 13 and the design): the history lives beside
+  Books in `Backups/`, a folder per book named for it (renamed with it) and a folder per
+  copy named for its local time, the file keeping the book's name so a restore numbers on
+  from it. Copies are copied, not hard-linked (a file edited in place in Finder would take
+  its backups with it). "No change" is judged on the plain JSON (an encrypted book's old
+  file decrypted with the key held); a change of password always keeps. The extra folder
+  and its record live in the history's catalog, on the store's thread (this Mac's, like
+  the view choices, but written only by the thread that writes files). Whether a folder
+  is there is looked at whenever the history is read, not only when a copy is tried. Its
+  name on screen is a removable disk's (`/Volumes/Archive/…` is "Archive"), else the
+  folder's own. The readable-copies question is asked after every password set or change
+  that leaves readable copies, over the book it concerns (not over another opened
+  meanwhile); a removal that partly fails keeps the dialog with "{n} readable backups
+  couldn’t be removed." and Try again; "Removed {n} readable backups." is said on This
+  book's Backups line. The extra folders named there are every one ever chosen on this
+  Mac; with none, the note is left out. The history's table is drawn row by row (it holds
+  42 copies at most: 30 daily and 12 monthly) and scrolls under its header past eight rows
+  in the default window (six under a warning; four and two in the smallest), more in a
+  taller one. Restore from the first-launch list hides the list while its preview is up
+  and brings it back on Cancel. A restore that had to number on further than its preview
+  said is announced in the notice ("Imported as Home 3."). A copy that changed between
+  its preview and Import (its size or time) is read again and must be imported again; one
+  that went says so and Import is off.
+- The format guard (the engineer's choices): a newer book's toolbar actions are left out
+  and the menu's Add Bill, Add Account and Update Balances only switch screen; buttons on
+  the pages stay, and what they would change goes nowhere (`App::edit` changes a copy).
+  The read-only line sits under the toolbar like the notice, which can sit above it. A
+  book an older Money set aside whose name is taken is said at every start until it is
+  dealt with.
 - Appearance and text size: both are applied by the shell on every frame (`theme::kit(
   appearance.dark(system))`, `cx.zoom(text_size.zoom())`), so scenes, the lock screen and
   first launch follow without anything of their own. The text size is a UI zoom, not

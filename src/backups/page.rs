@@ -178,7 +178,7 @@ pub fn warning(k: &Kit, key: &str, heading: String, words: String, action: Optio
                 .min_w(0.0)
                 .gap(2.0)
                 .child(text(heading).font(rune::TextStyle { size: body.size, ..k.ty.ui_medium }).color(k.c.text_base).wrap())
-                .child(text(words).font(body).color(k.c.text_base).wrap()),
+                .children((!words.is_empty()).then(|| text(words).font(body).color(k.c.text_base).wrap())),
         )
         .children(action)
 }
@@ -392,7 +392,7 @@ fn history(s: &App, k: &Kit, layer: &mut Vec<El>, fit: Fit) -> El {
         Status::Loading => return c.child(text("Reading backups\u{2026}").font(k.ty.ui).color(k.c.text_muted).role("status").key("backups/loading")),
         Status::Failed(_) => {
             let retry = small("Try again", ButtonVariant::Neutral).on_press(|s: &mut App, _: &mut Tx| s.refresh_backups()).build(k).key("backups/list-retry");
-            return c.child(warning(k, "backups/list-error", "Money couldn\u{2019}t read this backup history.".into(), "Its files are still in the Backups folder beside Books.".into(), Some(retry), fit.compact));
+            return c.child(warning(k, "backups/list-error", "Money couldn\u{2019}t read this backup history.".into(), String::new(), Some(retry), fit.compact));
         }
         Status::Ready => {}
     }
