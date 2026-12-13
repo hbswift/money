@@ -218,7 +218,7 @@ pub fn field(s: &App, k: &Kit, f: &BillForm) -> (El, Option<El>) {
     let open = !t.closed && !search.is_empty() && t.typing.edit.focused;
     let chosen = t.chosen(&search);
     let editing = t.typing.edit.focused || !t.typed().is_empty() || t.typing.error.is_some();
-    let mut input = TextInput::new(&t.typing.edit)
+    let mut input = TextInput::new(&t.typing.edit).disabled(crate::ui::edits::locked())
         .label("Tags")
         .placeholder(if t.chips.is_empty() { "Add a tag" } else { "" })
         .plain().height(29.0)

@@ -26,17 +26,26 @@ impl App {
         self.backup_job(Job::Backups);
     }
 
-    /// Opens the Backups page under Settings with the open book's history (from This
-    /// book's "View backups", `history`, or This Mac's "Manage backups"). Both open the page
-    /// at its top, which shows where backups go and the open book's history; the keyboard
-    /// focus isn't moved into it (Rune can't focus an element before it is mounted).
-    pub fn open_backups(&mut self, history: bool) {
+    /// Opens the Backups page under Settings with the open book's history: from This book's
+    /// "View backups" (`history`) the focus goes to the history's book list, from This Mac's
+    /// "Manage backups" to the folder's button, each once it is on screen.
+    pub fn open_backups(&mut self, history: bool, tx: &mut Tx) {
         self.navigate(Route::Settings);
         self.backups.page = true;
         self.backups.deleted_scope = false;
         self.backups.chosen = None;
         self.backups.chosen_deleted = None;
-        self.log.line("backups", if history { "the Backups page opened from This book" } else { "the Backups page opened from This Mac" });
+        let target = if history {
+            "backups/book-button"
+        } else if self.backups.state.folder.is_some() {
+            "backups/change"
+        } else {
+            "backups/choose"
+        };
+        tx.focus_when_shown(target, true);
+        if history {
+            tx.scroll_center_in_instant("backups/page/page", target);
+        }
         self.refresh_backups();
     }
 

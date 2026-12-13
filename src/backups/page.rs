@@ -17,7 +17,7 @@ use super::state::{Copy, Failure, History, Status, count_words, destination_name
 use crate::app::App;
 use crate::model::Date;
 use crate::ui::book::book_tile;
-use crate::ui::{EmptyState, Screen, TopBar, buttons, card, icons, page, theme};
+use crate::ui::{EmptyState, Screen, TopBar, buttons, card, icons, theme};
 
 /// What the page says under Restore's buttons.
 pub const RESTORE_HINT: &str = "Restore opens the import preview. It makes a new book and leaves every existing book unchanged.";
@@ -256,7 +256,7 @@ pub(super) fn book_menu(s: &App, k: &Kit, layer: &mut Vec<El>, list: &[Pick], at
         .child(book_tile(k, pick.color, pick.icon, 21.0))
         .child(text(name.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate().max_w(220.0))
         .child(icon(&icons::CHEVRON_DOWN, 13.0).color(k.c.icon_muted));
-    let trigger = k.focus_ring(k.interactive(trigger), 2.0, 1.0);
+    let trigger = k.focus_ring(k.interactive(trigger.key("backups/book-button")), 2.0, 1.0);
     let mut menu = Menu::new("backups/book").trigger(trigger).open(s.backups.book_menu).min_width(220.0).on_close(|s: &mut App| s.backups.book_menu = false).group_label("Book for backup history");
     for (n, p) in list.iter().enumerate() {
         let book = p.name.clone();
@@ -359,6 +359,15 @@ pub(super) fn table(k: &Kit, fit: Fit, h: &History) -> El {
     col().key("backups/table").w_full().role("table").label(format!("Backups of {} on this Mac", h.name)).child(header).child(body)
 }
 
+/// "Show in Finder ›" for a folder of the history.
+fn reveal_link(k: &Kit, key: &str, dir: std::path::PathBuf) -> El {
+    buttons::link(k, key, if cfg!(target_os = "macos") { "Show in Finder" } else { "Show in folder" }.to_owned(), move |s: &mut App, tx: &mut Tx| {
+        if let Err(e) = tx.reveal_path(&dir) {
+            s.log.line("app", format!("{} couldn't be shown in Finder ({e})", dir.display()));
+        }
+    })
+}
+
 fn hint(k: &Kit) -> El {
     row()
         .key("backups/hint")
@@ -392,7 +401,12 @@ fn history(s: &App, k: &Kit, layer: &mut Vec<El>, fit: Fit) -> El {
         Status::Loading => return c.child(text("Reading backups\u{2026}").font(k.ty.ui).color(k.c.text_muted).role("status").key("backups/loading")),
         Status::Failed(_) => {
             let retry = small("Try again", ButtonVariant::Neutral).on_press(|s: &mut App, _: &mut Tx| s.refresh_backups()).build(k).key("backups/list-retry");
-            return c.child(warning(k, "backups/list-error", "Money couldn\u{2019}t read this backup history.".into(), String::new(), Some(retry), fit.compact));
+            c = c.child(warning(k, "backups/list-error", "Money couldn\u{2019}t read this backup history.".into(), String::new(), Some(retry), fit.compact));
+            // The history's folder can still be shown, whatever couldn't be read in it.
+            if let Some(dir) = s.books.folder().and_then(|f| f.parent().map(|p| p.join(super::history::BACKUPS_DIR))) {
+                c = c.child(row().w_full().justify_end().child(reveal_link(k, "backups/list-reveal", dir)));
+            }
+            return c;
         }
         Status::Ready => {}
     }
@@ -417,12 +431,7 @@ fn history(s: &App, k: &Kit, layer: &mut Vec<El>, fit: Fit) -> El {
         .child(text(count_words(copies)).font(k.ty.small).color(k.c.text_muted).key("backups/count"))
         .child(rune::el().grow(1.0));
     if let Some(h) = pick.filter(|h| !h.copies.is_empty()) {
-        let dir = h.dir.clone();
-        bar = bar.child(buttons::link(k, "backups/reveal", if cfg!(target_os = "macos") { "Show in Finder" } else { "Show in folder" }.to_owned(), move |s: &mut App, tx: &mut Tx| {
-            if let Err(e) = tx.reveal_path(&dir) {
-                s.log.line("app", format!("{} couldn't be shown in Finder ({e})", dir.display()));
-            }
-        }));
+        bar = bar.child(reveal_link(k, "backups/reveal", h.dir.clone()));
     }
     c = c.child(bar);
     if let Some(h) = pick
@@ -468,7 +477,9 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     let mut sections = vec![where_card(s, k, layer, fit)];
     sections.extend(folder_warning(s, k, fit));
     sections.push(history(s, k, layer, fit));
-    TopBar::new("Backups").back(back).over(page(k, "backups/page", sections))
+    // The design's compact page has 16 between its sections.
+    let gap = if fit.compact { 16.0 } else { theme::SECTION_GAP };
+    TopBar::new("Backups").back(back).over(crate::ui::page_gapped(k, "backups/page", gap, sections))
 }
 
 /// Settings › This Mac › Backups (window 01).
@@ -492,7 +503,7 @@ pub fn mac_line(s: &App, k: &Kit) -> El {
         .gap(12.0)
         .items_center()
         .child(words)
-        .child(buttons::link(k, "settings/backups/manage", "Manage backups".into(), |s: &mut App, _: &mut Tx| s.open_backups(false)))
+        .child(buttons::link(k, "settings/backups/manage", "Manage backups".into(), |s: &mut App, tx: &mut Tx| s.open_backups(false, tx)))
 }
 
 /// Settings › This book › Backups (window 07).
@@ -508,7 +519,7 @@ pub fn book_line(s: &App, k: &Kit) -> El {
         .items_center()
         .child(text(words).font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).shrink().min_w(0.0))
         .children(s.backups.said.clone().map(|t| text(t).font(k.ty.small).color(k.c.text_muted).role("status").key("settings/book-backups/said")))
-        .child(buttons::link(k, "settings/book-backups/view", "View backups".into(), |s: &mut App, _: &mut Tx| s.open_backups(true)))
+        .child(buttons::link(k, "settings/book-backups/view", "View backups".into(), |s: &mut App, tx: &mut Tx| s.open_backups(true, tx)))
 }
 
 fn st_latest(s: &App) -> Option<chrono::NaiveDateTime> {

@@ -309,7 +309,7 @@ fn over_note(s: &App, k: &Kit, a: &Account, al: &Allocation) -> El {
     let sym = s.symbol();
     let id = a.id;
     let words = over_words(al, sym, s.data.balance_history(id).last().map(|(d, _)| d.short()));
-    let fix = rune_kit::Button::new(format!("Record {} as today's balance", al.allocated.format(sym)))
+    let fix = rune_kit::Button::new(format!("Record {} as today's balance", al.allocated.format(sym))).disabled(crate::ui::edits::locked())
         .variant(rune_kit::ButtonVariant::Neutral)
         .control_size(rune_kit::ControlSize::Small)
         .on_press(move |s: &mut App, _: &mut Tx| s.set_balance_to_holdings(id))

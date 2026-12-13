@@ -40,7 +40,7 @@ pub fn taxes_wages(code: &str) -> bool {
 /// The person form's two optional choices, side by side, with what they do under them.
 pub fn setup_fields(f: &PersonForm, k: &Kit, layer: &mut Vec<El>) -> El {
     let statuses = std::iter::once(SelectOption::new(NONE, "Not set")).chain(Filing::ALL.into_iter().map(|x| SelectOption::new(filing_key(x), x.label())));
-    let filing = Select::options("pay/person-form/filing", statuses)
+    let filing = Select::options("pay/person-form/filing", statuses).disabled(crate::ui::edits::locked())
         .appearance(SelectAppearance::Field)
         .fill()
         .label("Filing status")
@@ -53,7 +53,7 @@ pub fn setup_fields(f: &PersonForm, k: &Kit, layer: &mut Vec<El>) -> El {
     let mut names = tax_tables::state_names();
     names.sort_by_key(|(_, name)| *name);
     let states = std::iter::once(SelectOption::new(NONE, "No state")).chain(names.iter().map(|(code, name)| SelectOption::new(*code, *name)));
-    let state = Select::options("pay/person-form/state", states)
+    let state = Select::options("pay/person-form/state", states).disabled(crate::ui::edits::locked())
         .appearance(SelectAppearance::Field)
         .fill()
         .label("State")

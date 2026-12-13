@@ -94,7 +94,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let sym = s.symbol();
     let before = f.baseline(d);
     let date = DateInput::new(&f.date).label("Date").inline(true).key("networth/update/date").build(k, layer, |s: &mut App| &mut form(s).date);
-    let note = TextInput::new(&f.note.edit).label("Note").placeholder("Add a note to this snapshot").height(33.0)
+    let note = TextInput::new(&f.note.edit).disabled(crate::ui::edits::locked()).label("Note").placeholder("Add a note to this snapshot").height(33.0)
         .width(None).on_edit(|s: &mut App| &mut form(s).note.edit).build(k).key("networth/update/note");
     let top = row().w_full().gap(11.0).items_start().child(date)
         .child(col().w(0.0).grow(1.0).min_w(0.0).child(note));

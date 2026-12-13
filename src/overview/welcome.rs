@@ -55,8 +55,8 @@ pub fn view(s: &App, k: &Kit) -> El {
             .child(text(line).font(k.ty.ui).color(k.c.text_muted).wrap())
     };
     let steps = row().w_full().gap(28.0).py(24.0).border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak).children(steps.into_iter().enumerate().map(step));
-    let start = Button::new("Add accounts").variant(ButtonVariant::Contrast).on_press(crate::menu::add_account).build(k).key("overview/start");
-    let bills = Button::new("Start with bills").variant(ButtonVariant::Ghost).on_press(crate::menu::add_bill).build(k).key("overview/start-bills");
+    let start = Button::new("Add accounts").disabled(crate::ui::edits::locked()).variant(ButtonVariant::Contrast).on_press(crate::menu::add_account).build(k).key("overview/start");
+    let bills = Button::new("Start with bills").disabled(crate::ui::edits::locked()).variant(ButtonVariant::Ghost).on_press(crate::menu::add_bill).build(k).key("overview/start-bills");
     let cta = row()
         .w_full()
         .gap(16.0)

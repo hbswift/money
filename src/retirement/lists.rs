@@ -7,6 +7,7 @@
 //! `retirement/income-form` (`/name`, `/monthly`, `/who`, `/from`, `/to`, `/taxed`,
 //! `/remove`), `retirement/years` (rows `retirement/year-{year}`), `retirement/assumptions`.
 
+use crate::ui::edits::OffWhenLocked;
 use rune::{Align, Cursor, El, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, Field, Kit, SegmentedControl};
 
@@ -133,7 +134,7 @@ pub fn accounts(s: &App, k: &Kit, width: f32) -> El {
         let id = a.id;
         let on = d.counts_toward_retirement(a);
         let balance = latest.and_then(|x| x.balance(id)).unwrap_or_default();
-        let tick = Checkbox::new(on)
+        let tick = Checkbox::new(on).disabled(crate::ui::edits::locked())
             .label(a.name.clone())
             .description(match (a.place(), a.archived) {
                 // Archived, but it still has a balance: the plan starts from it unless unticked.
@@ -149,7 +150,7 @@ pub fn accounts(s: &App, k: &Kit, width: f32) -> El {
             .key(format!("retirement/account-{id}/counts"));
         let kind = a.tax_treatment();
         let labels: Vec<&str> = TaxTreatment::ALL.iter().map(|t| t.label()).collect();
-        let tax = SegmentedControl::new(&labels, TaxTreatment::ALL.iter().position(|t| *t == kind))
+        let tax = SegmentedControl::new(&labels, TaxTreatment::ALL.iter().position(|t| *t == kind)).off_when_locked()
             .label(format!("{}: how it is taxed", a.name))
             .width(Some(310.0))
             .on_pick(move |s: &mut App, i: usize, _: &mut Tx| {
@@ -258,7 +259,7 @@ pub fn income_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .build(k, |s: &mut App| &mut form(s).monthly);
     let from = LabeledInput::new(&f.from, "From age").placeholder("67").key("retirement/income-form/from").build(k, |s: &mut App| &mut form(s).from);
     let to = LabeledInput::new(&f.to, "Until age").placeholder("For life").key("retirement/income-form/to").build(k, |s: &mut App| &mut form(s).to);
-    let taxed = Checkbox::new(f.taxed)
+    let taxed = Checkbox::new(f.taxed).disabled(crate::ui::edits::locked())
         .label("Taxed as income")
         .description(format!("It loses {}%, the rate for money taxed as income.", format_rate(s.data.retire.income_tax_bp)))
         .on_toggle(|s: &mut App| {
@@ -269,7 +270,7 @@ pub fn income_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .key("retirement/income-form/taxed");
     let mut d = FormDialog::new("retirement/income-form", if editing { "Edit income" } else { "Add income in retirement" }).open(true).width(440.0).field(name).field(monthly);
     if s.data.retire.people.len() > 1 {
-        let who = SegmentedControl::new(&["Your age", "Your partner's age"], Some(f.person.min(1)))
+        let who = SegmentedControl::new(&["Your age", "Your partner's age"], Some(f.person.min(1))).off_when_locked()
             .label("The ages are")
             .width(None)
             .on_pick(|s: &mut App, i: usize, _: &mut Tx| form(s).person = i)
@@ -279,7 +280,7 @@ pub fn income_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     }
     d = d.field(row().w_full().gap(12.0).items_start().child(col().grow(1.0).w(0.0).child(from)).child(col().grow(1.0).w(0.0).child(to))).field(taxed);
     if editing {
-        let remove = Button::new("Remove income")
+        let remove = Button::new("Remove income").disabled(crate::ui::edits::locked())
             .variant(ButtonVariant::Danger)
             .control_size(ControlSize::Regular)
             .on_press(|s: &mut App, _: &mut Tx| s.remove_income())

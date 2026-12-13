@@ -231,7 +231,7 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
         let editing = f.editing.is_some();
         let name = LabeledInput::new(&f.name, "Name").placeholder("Alex").key("pay/person-form/name").build(k, |s: &mut App| &mut person_form(s).name);
         let labels: Vec<&str> = Frequency::ALL.iter().map(|x| x.label()).collect();
-        let frequency = Select::new("pay/person-form/frequency", &labels)
+        let frequency = Select::new("pay/person-form/frequency", &labels).disabled(crate::ui::edits::locked())
             .appearance(SelectAppearance::Field)
             .fill()
             .label("Paid")
@@ -251,7 +251,7 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .field(Field::new().label("Paid").control(frequency).build(k));
         if editing {
             d = d.field(super::tax::setup_fields(f, k, layer));
-            let delete = Button::new("Delete person\u{2026}")
+            let delete = Button::new("Delete person\u{2026}").disabled(crate::ui::edits::locked())
                 .variant(ButtonVariant::Danger)
                 .control_size(ControlSize::Regular)
                 .on_press(|s: &mut App, _: &mut Tx| s.ask_delete_person())

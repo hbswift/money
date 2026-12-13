@@ -25,7 +25,7 @@ pub fn selected(s: &App) -> Option<SnapshotId> {
 
 fn list(s: &App, k: &Kit, history: &[HistoryEntry]) -> El {
     let sel = selected(s);
-    let edit = buttons::section_action("Edit…")
+    let edit = buttons::row_edit("Edit…")
         .disabled(sel.is_none())
         .on_press(|s: &mut App, _: &mut Tx| {
             if let Some(id) = selected(s) {
@@ -34,7 +34,7 @@ fn list(s: &App, k: &Kit, history: &[HistoryEntry]) -> El {
         })
         .build(k)
         .key("networth/snapshot-edit");
-    let delete = buttons::section_action("Delete…")
+    let delete = buttons::row_edit("Delete…")
         .disabled(sel.is_none())
         .on_press(|s: &mut App, _: &mut Tx| s.networth.delete_snapshot = selected(s))
         .build(k)

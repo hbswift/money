@@ -194,7 +194,9 @@ impl<S: 'static> FormDialog<S> {
 
     /// Mounts the dialog in `layer` when open (nothing otherwise).
     pub fn build(self, k: &Kit, layer: &mut Vec<El>) {
-        let mut submit = Button::new(self.submit_label).variant(ButtonVariant::Contrast).disabled(!self.enabled);
+        // A book that can't be changed (`ui::edits`): its forms can't be submitted, and say why.
+        let locked = super::edits::locked();
+        let mut submit = Button::new(self.submit_label).variant(ButtonVariant::Contrast).disabled(!self.enabled || locked);
         if self.secondary.is_some() {
             submit = keycap(submit, k, RETURN_KEYCAP).shortcut("enter");
         }
@@ -234,8 +236,11 @@ impl<S: 'static> FormDialog<S> {
                     .child(text(line).font(k.ty.ui).color(ink).wrap().grow(1.0).shrink().min_w(0.0)),
             );
         }
+        if locked {
+            body = body.child(text(super::edits::WHY).font(k.ty.ui).color(k.c.text_muted).wrap().role("status").key(format!("{}/locked", self.key)));
+        }
         body = body.children(self.fields);
-        if let Some((label, handler)) = self.secondary {
+        if let Some((label, handler)) = self.secondary.filter(|_| !locked) {
             let second = keycap(Button::new(label).variant(ButtonVariant::Neutral), k, STAY_KEYCAP).shortcut("cmd+enter");
             let second = press(second, &Some(handler.clone())).build(k);
             footer = footer.child(second.key(format!("{}/secondary", self.key)));
@@ -408,7 +413,8 @@ impl<S: 'static> ConfirmDialog<S> {
             return self.build_apart(k, layer);
         }
         let variant = if self.plain { ButtonVariant::Contrast } else { ButtonVariant::Danger };
-        let confirm = press(Button::new(self.confirm_label).variant(variant).disabled(!self.enabled), &self.confirm).build(k);
+        let locked = super::edits::locked();
+        let confirm = press(Button::new(self.confirm_label).variant(variant).disabled(!self.enabled || locked), &self.confirm).build(k);
         let cancel_variant = if self.cancel_default { ButtonVariant::Neutral } else { ButtonVariant::Ghost };
         let cancel = press(Button::new(self.cancel_label).variant(cancel_variant), &self.cancel).build(k);
         let (cancel, confirm) =

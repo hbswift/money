@@ -143,7 +143,7 @@ pub fn years(s: &App, k: &Kit, p: &Person, width: f32) -> El {
         }
         r
     });
-    let edit = buttons::section_action("Raises\u{2026}").on_press(|s: &mut App, _: &mut Tx| s.open_raises()).build(k).key("pay/years/edit");
+    let edit = buttons::row_edit("Raises\u{2026}").on_press(|s: &mut App, _: &mut Tx| s.open_raises()).build(k).key("pay/years/edit");
     let own = p.raises.len();
     let mut said = format!("A raise of {} at the start of each year", pct(p.raise_bp));
     if own > 0 {
@@ -195,7 +195,7 @@ pub fn past(s: &App, k: &Kit, p: &Person) -> El {
             .child(text(change.unwrap_or_default()).font(tabular(k.ty.ui)).color(k.c.text_muted).w(64.0).align(Align::End));
         if !only {
             r = r.child(
-                buttons::section_action("Remove")
+                buttons::row_edit("Remove")
                     .on_press(move |s: &mut App, _: &mut Tx| s.remove_salary(from))
                     .build(k)
                     .label(format!("Remove the salary from {}", from.short()))

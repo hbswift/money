@@ -225,7 +225,7 @@ fn typed(s: &App, k: &Kit, input: Input, label: &str, placeholder: &str) -> El {
         }
     };
     let affix = |t: &str| text(t.to_owned()).font(k.ty.ui).color(k.c.text_muted).single_line();
-    let mut field = TextInput::new(edit)
+    let mut field = TextInput::new(edit).disabled(crate::ui::edits::locked())
         .label(label.to_owned()).placeholder(placeholder.to_owned())
         .width(None).height(32.0).caret_color(theme::blue(k))
         .text_style(tabular(theme::body(14.0, 530.0, 18.0)))
@@ -291,7 +291,7 @@ fn heading(s: &App, k: &Kit) -> El {
 fn scenario(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     let options: Vec<SelectOption> = s.data.scenarios.iter().map(|x| SelectOption::new(x.id.to_string(), x.name.clone())).collect();
     let current = s.data.retirement_scenario().map(|x| x.id.to_string());
-    let trigger = Select::options("retirement/in/scenario", &options)
+    let trigger = Select::options("retirement/in/scenario", &options).disabled(crate::ui::edits::locked())
         .appearance(SelectAppearance::Field).fill()
         .label("Before retirement").current(current.as_deref())
         .open_state(&s.retirement.scenario_menu, |s: &mut App| &mut s.retirement.scenario_menu)

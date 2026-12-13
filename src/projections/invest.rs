@@ -12,6 +12,7 @@
 //! `projections/invest/answer`, `…/paid-in`, `…/growth`, the chart `…/chart`, rows
 //! `…/after-{years}`, the example `…/example`.
 
+use crate::ui::edits::OffWhenLocked;
 use rune::{Align, El, TextEdit, Tx, col, row, text};
 use rune_kit::{Field as KitField, Kit, SegmentedControl, Select, SelectAppearance, SelectState, TextInput};
 
@@ -140,7 +141,7 @@ fn typed(s: &App, k: &Kit, input: Input, (label, placeholder): (&str, &str), wid
         }
     };
     let affix = |t: &str| text(t.to_owned()).font(k.ty.ui_compact).color(k.c.text_muted);
-    let mut field = TextInput::new(edit)
+    let mut field = TextInput::new(edit).disabled(crate::ui::edits::locked())
         .label(label.to_owned())
         .placeholder(placeholder.to_owned())
         .width(Some(width))
@@ -197,7 +198,7 @@ fn first_deposit(p: &InvestPlan, today: Date) -> Date {
 fn inputs(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     let p = &s.data.invest;
     let labels: Vec<&str> = Cadence::ALL.iter().map(|c| c.label()).collect();
-    let cadence = Select::new("projections/invest/cadence", &labels)
+    let cadence = Select::new("projections/invest/cadence", &labels).disabled(crate::ui::edits::locked())
         .appearance(SelectAppearance::Field)
         .fill()
         .label("How often")
@@ -210,13 +211,13 @@ fn inputs(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         })
         .build(k, layer)
         .key("projections/invest/cadence-trigger");
-    let when = SegmentedControl::new(&["The beginning", "The end"], Some(usize::from(!p.at_beginning)))
+    let when = SegmentedControl::new(&["The beginning", "The end"], Some(usize::from(!p.at_beginning))).off_when_locked()
         .label("It goes in at")
         .width(None)
         .on_pick(|s: &mut App, i: usize, _: &mut Tx| s.set_invest(|p| p.at_beginning = i == 0))
         .build(k)
         .key("projections/invest/when");
-    let compounding = SegmentedControl::new(&["Yearly", "Monthly"], Some(usize::from(p.compounding == Compounding::Monthly)))
+    let compounding = SegmentedControl::new(&["Yearly", "Monthly"], Some(usize::from(p.compounding == Compounding::Monthly))).off_when_locked()
         .label("Compounding")
         .width(None)
         .on_pick(|s: &mut App, i: usize, _: &mut Tx| s.set_invest(|p| p.compounding = if i == 1 { Compounding::Monthly } else { Compounding::Yearly }))

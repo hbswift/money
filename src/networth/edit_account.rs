@@ -61,17 +61,17 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
         let (message, button) = if account.archived {
             (
                 "Archived: left out of Update balances. Its history stays in past snapshots.",
-                Button::new("Restore account").on_press(|s: &mut App, _: &mut Tx| s.set_account_archived(false)),
+                Button::new("Restore account").disabled(crate::ui::edits::locked()).on_press(|s: &mut App, _: &mut Tx| s.set_account_archived(false)),
             )
         } else if has_history {
             (
                 "Archive an account you've closed: it leaves Update balances, and past snapshots keep its balances.",
-                Button::new("Archive account").on_press(|s: &mut App, _: &mut Tx| s.set_account_archived(true)),
+                Button::new("Archive account").disabled(crate::ui::edits::locked()).on_press(|s: &mut App, _: &mut Tx| s.set_account_archived(true)),
             )
         } else {
             (
                 "No balances have been recorded for this account, so it can be deleted.",
-                Button::new("Delete account").variant(ButtonVariant::Danger).on_press(|s: &mut App, _: &mut Tx| s.ask_delete_account()),
+                Button::new("Delete account").disabled(crate::ui::edits::locked()).variant(ButtonVariant::Danger).on_press(|s: &mut App, _: &mut Tx| s.ask_delete_account()),
             )
         };
         let manage = col()

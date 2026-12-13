@@ -81,16 +81,16 @@ fn menu(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         .trigger(trigger)
         .open(s.projections.menu_open)
         .on_close(|s: &mut App| s.projections.menu_open = false)
-        .item(MenuItem::new("Rename…").key("projections/rename-scenario").on_select(|s: &mut App| {
+        .item(MenuItem::new("Rename…").disabled(crate::ui::edits::locked()).key("projections/rename-scenario").on_select(|s: &mut App| {
             s.projections.menu_open = false;
             s.open_rename_scenario();
         }))
-        .item(MenuItem::new("Duplicate").key("projections/duplicate-scenario").on_select(|s: &mut App| {
+        .item(MenuItem::new("Duplicate").disabled(crate::ui::edits::locked()).key("projections/duplicate-scenario").on_select(|s: &mut App| {
             s.projections.menu_open = false;
             s.duplicate_edited_scenario();
         }));
     if s.data.scenarios.len() > 1 {
-        m = m.separator().item(MenuItem::new("Delete…").key("projections/delete-scenario").danger(true).on_select(|s: &mut App| {
+        m = m.separator().item(MenuItem::new("Delete…").disabled(crate::ui::edits::locked()).key("projections/delete-scenario").danger(true).on_select(|s: &mut App| {
             s.projections.menu_open = false;
             s.ask_delete_scenario();
         }));
@@ -179,6 +179,7 @@ fn account_row(s: &App, k: &Kit, sc: &Scenario, a: &Account, p: Option<&Projecti
         let default = sc.default_assumption(a);
         IconButton::new(&icons::RESET_VALUE)
             .variant(IconButtonVariant::GhostMuted).control_size(ControlSize::Small)
+            .disabled(crate::ui::edits::locked())
             .help(format!("Reset {} to {} a year and nothing monthly", a.name, format_rate_percent(default.annual_rate_bp)))
             .label(format!("Reset {}", a.name))
             .on_press(move |s: &mut App, _: &mut Tx| s.reset_assumption_to_default(id))
@@ -234,7 +235,7 @@ fn input(s: &App, k: &Kit, a: &Account, field: Field, current: &Assumption) -> E
         (Field::Monthly, true) => ("monthly payment", MONTHLY_W, "monthly"),
     };
     let affix = |t: &str| text(t.to_owned()).font(k.ty.ui_compact).color(k.c.text_muted);
-    let mut input = TextInput::new(edit)
+    let mut input = TextInput::new(edit).disabled(crate::ui::edits::locked())
         .label(format!("{} {what}", a.name))
         .width(Some(width)).height(28.0).caret_color(theme::blue(k))
         .text_style(tabular(k.ty.ui_compact))

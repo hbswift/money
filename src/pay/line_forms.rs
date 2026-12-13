@@ -8,6 +8,7 @@
 //! `pay/bonus-form` (`/name`, `/how`, `/rate`, `/amount`, `/when`, `/year`, `/withholding`,
 //! `/remove`).
 
+use crate::ui::edits::OffWhenLocked;
 use rune::{El, Tx, col, row};
 use rune_kit::{Button, ButtonVariant, ControlSize, Field, Kit, SegmentedControl, Select, SelectAppearance, SelectState};
 
@@ -226,7 +227,7 @@ impl App {
 
 /// A "Remove" button under a form's fields.
 fn remove(k: &Kit, label: &str, key: &str, f: fn(&mut App)) -> El {
-    let b = Button::new(label.to_owned())
+    let b = Button::new(label.to_owned()).disabled(crate::ui::edits::locked())
         .variant(ButtonVariant::Danger)
         .control_size(ControlSize::Regular)
         .on_press(move |s: &mut App, _: &mut Tx| f(s))
@@ -274,7 +275,7 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
             LineKind::Tax => "On taxable pay: federal, state, Social Security, Medicare.",
             LineKind::AfterTax => "Doesn't change taxable pay: a Roth contribution, parking, union dues.",
         };
-        let how = SegmentedControl::new(&["A percentage", "An amount each payday"], Some(usize::from(!f.percent)))
+        let how = SegmentedControl::new(&["A percentage", "An amount each payday"], Some(usize::from(!f.percent))).off_when_locked()
             .label("It is")
             .width(None)
             .on_pick(|s: &mut App, i: usize, _: &mut Tx| line_form(s).percent = i == 0)
@@ -329,7 +330,7 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
     {
         let editing = f.editing.is_some();
         let name = LabeledInput::new(&f.name, "Name").placeholder("Annual bonus").key("pay/bonus-form/name").build(k, |s: &mut App| &mut bonus_form(s).name);
-        let how = SegmentedControl::new(&["A percentage of salary", "An amount"], Some(usize::from(!f.percent)))
+        let how = SegmentedControl::new(&["A percentage of salary", "An amount"], Some(usize::from(!f.percent))).off_when_locked()
             .label("It is")
             .width(None)
             .on_pick(|s: &mut App, i: usize, _: &mut Tx| bonus_form(s).percent = i == 0)
@@ -344,7 +345,7 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
         } else {
             AmountField::new(&f.amount, sym).label("Amount").help("Before anything is withheld.").key("pay/bonus-form/amount").build(k, |s: &mut App| &mut bonus_form(s).amount)
         };
-        let when = SegmentedControl::new(&["Every year", "Once"], Some(usize::from(f.once)))
+        let when = SegmentedControl::new(&["Every year", "Once"], Some(usize::from(f.once))).off_when_locked()
             .label("Paid")
             .width(None)
             .on_pick(|s: &mut App, i: usize, _: &mut Tx| bonus_form(s).once = i == 1)

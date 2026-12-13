@@ -86,7 +86,7 @@ fn amount(s: &App, k: &Kit, f: &BillForm) -> El {
     let size = (45.0 * (364.0 / measure(45.0)).min(1.0)).max(21.0);
     let width = (measure(size) + 29.0).min(400.0);
     let help = "A refund is a negative amount.";
-    let input = TextInput::new(&a.edit)
+    let input = TextInput::new(&a.edit).disabled(crate::ui::edits::locked())
         .label("Amount").description(a.error.as_deref().unwrap_or(help)).placeholder("0.00")
         .plain().caret_color(theme::blue(k)).text_style(theme::display(size)).width(Some(width)).height(56.0)
         .leading(text(symbol.to_owned()).font(theme::display(size * 0.86)).color(k.c.text_muted).mr(-4.0))
@@ -115,7 +115,7 @@ fn detail(k: &Kit, entry: &TextDraft, label: &str, placeholder: &str, key: &str,
     let style = theme::body(14.0, 520.0, 19.0);
     let shown = if entry.edit.text.is_empty() { placeholder } else { &entry.edit.text };
     let space = (270.0 - rune::text::measure(shown, &[], style, None).0.ceil() - 25.0).max(0.0);
-    TextInput::new(&entry.edit).label(label).placeholder(placeholder).text_style(style)
+    TextInput::new(&entry.edit).disabled(crate::ui::edits::locked()).label(label).placeholder(placeholder).text_style(style)
         .plain().width(Some(270.0)).height(36.0).leading(el().w(space))
         .on_edit(move |s: &mut App| &mut get(form(s)).edit)
         .build(k).key(key).mr(-8.0)
@@ -143,7 +143,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         })
         .collect();
     let current = f.category.map(|c| c.to_string());
-    let mut select = Select::options("expenses/bill/category", &options)
+    let mut select = Select::options("expenses/bill/category", &options).disabled(crate::ui::edits::locked())
         .label("Category")
         .placeholder("Choose…")
         .invalid(f.category_error.is_some())

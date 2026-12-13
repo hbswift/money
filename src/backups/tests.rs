@@ -52,7 +52,7 @@ fn a_save_keeps_the_book_as_it_was_and_restoring_it_makes_a_new_book() {
     rt.update(|s, _| s.navigate(Route::Settings));
     settle(&mut rt);
     assert!(shows_text(&rt.accessibility_json(), "Most recent copy today at 9:00 AM"));
-    rt.update(|s, _| s.open_backups(true));
+    rt.update(|s, tx| s.open_backups(true, tx));
     settle(&mut rt);
     let tree = rt.accessibility_json();
     assert!(shows_text(&tree, "1 backup") && shows_text(&tree, "Readable"));
@@ -76,7 +76,7 @@ fn a_save_keeps_the_book_as_it_was_and_restoring_it_makes_a_new_book() {
 fn a_restore_waits_for_a_free_name_and_says_so() {
     let (dir, _vault, mut rt) = setup("backups-race");
     edit_and_save(&mut rt, "Joint");
-    rt.update(|s, _| s.open_backups(true));
+    rt.update(|s, tx| s.open_backups(true, tx));
     settle(&mut rt);
     rt.click("backups/restore-0");
     settle(&mut rt);
@@ -92,7 +92,7 @@ fn a_restore_waits_for_a_free_name_and_says_so() {
 fn a_backup_that_changed_or_went_since_its_preview_isnt_imported() {
     let (dir, _vault, mut rt) = setup("backups-changed");
     edit_and_save(&mut rt, "Joint");
-    rt.update(|s, _| s.open_backups(true));
+    rt.update(|s, tx| s.open_backups(true, tx));
     settle(&mut rt);
     let copy = rt.state.backups.state.live("Home").map(|h| h.copies[0].path.clone()).unwrap_or_default();
     rt.click("backups/restore-0");
@@ -117,7 +117,7 @@ fn a_backup_that_changed_or_went_since_its_preview_isnt_imported() {
 fn an_import_that_cant_write_its_book_says_so_and_keeps_the_preview() {
     let (dir, _vault, mut rt) = setup("backups-write-failed");
     edit_and_save(&mut rt, "Joint");
-    rt.update(|s, _| s.open_backups(true));
+    rt.update(|s, tx| s.open_backups(true, tx));
     settle(&mut rt);
     rt.click("backups/restore-0");
     settle(&mut rt);
@@ -134,7 +134,7 @@ fn an_import_that_cant_write_its_book_says_so_and_keeps_the_preview() {
 fn an_extra_folder_is_reviewed_then_gets_the_next_days_copy() {
     let (dir, vault, mut rt) = setup("backups-folder");
     let out = TempDir::new("backups-folder-out");
-    rt.update(|s, _| s.open_backups(false));
+    rt.update(|s, tx| s.open_backups(false, tx));
     settle(&mut rt);
     rt.click("backups/choose");
     frames(&mut rt, 2);
@@ -179,7 +179,7 @@ fn a_folder_that_isnt_there_never_stops_a_save() {
     edit_and_save(&mut rt, "Joint");
     assert!(rt.state.store.as_ref().is_some_and(|s| s.error().is_none()), "the save went through");
     assert_eq!(crate::testutil::saved(&dir.0, "Home").accounts.len(), demo::data().accounts.len() + 1);
-    rt.update(|s, _| s.open_backups(false));
+    rt.update(|s, tx| s.open_backups(false, tx));
     settle(&mut rt);
     let tree = rt.accessibility_json();
     assert!(shows_text(&tree, "Archive is unavailable"), "{tree}");
@@ -326,4 +326,20 @@ fn walk(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
         }
     }
     out
+}
+
+#[test]
+fn view_and_manage_backups_put_the_focus_where_they_lead() {
+    let (_dir, _vault, mut rt) = setup("backups-focus");
+    edit_and_save(&mut rt, "Joint");
+    rt.update(|s, tx| s.open_backups(true, tx));
+    settle(&mut rt);
+    frames(&mut rt, 3);
+    assert_eq!(crate::testutil::focused_key(&rt).as_deref(), Some("backups/book-button"));
+    rt.update(|s, _| s.close_backups());
+    frames(&mut rt, 2);
+    rt.update(|s, tx| s.open_backups(false, tx));
+    settle(&mut rt);
+    frames(&mut rt, 3);
+    assert_eq!(crate::testutil::focused_key(&rt).as_deref(), Some("backups/choose"));
 }

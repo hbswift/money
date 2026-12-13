@@ -155,7 +155,7 @@ fn this_book(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     let icons_row = icon_choice(k, "settings/icon", s.book_icon(), s.book_color(), |s: &mut App, i| s.set_book_icon(i));
     // `CODE symbol` rows, by code. A file that doesn't say its currency shows none chosen.
     let options = CURRENCIES.iter().map(|x| SelectOption::new(x.code, x.label()));
-    let pick = Select::options("settings/currency-pick", options)
+    let pick = Select::options("settings/currency-pick", options).disabled(crate::ui::edits::locked())
         .appearance(SelectAppearance::Field)
         .label("Currency")
         .placeholder("Choose a currency")

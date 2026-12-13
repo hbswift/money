@@ -82,11 +82,11 @@ pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, year: i32, width: 
 
 fn actions(k: &Kit, current: Option<BillId>) -> El {
     row().items_center().gap(2.0)
-        .child(ui::buttons::section_action("Edit…").disabled(current.is_none())
+        .child(ui::buttons::row_edit("Edit…").disabled(current.is_none())
             .on_press(move |s: &mut App, tx: &mut Tx| {
                 if let Some(id) = current { s.open_edit_bill_focused(id, tx); }
             }).build(k).key("expenses/bills/edit"))
-        .child(ui::buttons::section_action("Delete…").disabled(current.is_none())
+        .child(ui::buttons::row_edit("Delete…").disabled(current.is_none())
             .on_press(move |s: &mut App, _: &mut Tx| {
                 if let Some(id) = current { s.ask_delete_bill(id); }
             }).build(k).key("expenses/bills/delete"))

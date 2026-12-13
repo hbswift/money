@@ -94,7 +94,8 @@ impl<'a> DateInput<'a> {
             .label(self.label.clone())
             .invalid(self.draft.error.is_some())
             .on_edit(move |s: &mut S| &mut draft(s).state)
-            .on_change(move |s: &mut S, _| clear(s).error = None);
+            .on_change(move |s: &mut S, _| clear(s).error = None)
+            .disabled(super::edits::locked());
         if let Some(boxed) = self.inline {
             field = field.date_order(rune_kit::DateOrder::Mdy).width(Some(150.0)).height(33.0);
             if !boxed { field = field.plain(); }

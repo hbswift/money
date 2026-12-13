@@ -239,7 +239,11 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
     let Screen { bar, body } = match (&s.books.locked, &s.books.newer) {
         (Some(l), _) => crate::books::lock::screen(s, &k, l),
         (None, Some(n)) => crate::books::guard::screen(s, &k, n),
-        (None, None) => screen(s, cx, &k, &mut layer),
+        (None, None) => {
+            // A newer Money's book: whatever would change it is built disabled (`ui::edits`).
+            let _off = crate::ui::edits::Off::new(s.read_only());
+            screen(s, cx, &k, &mut layer)
+        }
     };
     // A newer Money's book can't be changed: its screens keep their scope, not their actions
     // (every toolbar action adds or changes something).

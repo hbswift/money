@@ -11,6 +11,7 @@
 //! Keys: `networth/holding` (`/submit`, `/secondary`, `/cancel`), `…/kind`, `…/ticker`,
 //! `…/name`, `…/shares`, `…/value`, `…/after`, `…/remove`; `networth/remove-holding`.
 
+use crate::ui::edits::OffWhenLocked;
 use rune::{El, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Field, Kit, SegmentedControl, Select, SelectAppearance, SelectOption, SelectState};
 
@@ -341,7 +342,7 @@ fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &HoldingForm) {
     }
     if !editing {
         let at = FormKind::ALL.iter().position(|x| *x == f.kind);
-        let kind = SegmentedControl::new(&["Ticker", "Crypto", "Metal", "Other"], at)
+        let kind = SegmentedControl::new(&["Ticker", "Crypto", "Metal", "Other"], at).off_when_locked()
             .label("What it is")
             .width(None)
             .on_pick(|s: &mut App, i: usize, tx: &mut Tx| {
@@ -381,7 +382,7 @@ fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &HoldingForm) {
             // The bundled list; each line ends in the CoinGecko id, which is what is stored
             // and what a refresh asks for.
             let options: Vec<SelectOption> = COINS.iter().map(|(_, _, id)| SelectOption::new(*id, picker_label(id))).collect();
-            let coin = Select::options("networth/holding/coin", &options)
+            let coin = Select::options("networth/holding/coin", &options).disabled(crate::ui::edits::locked())
                 .appearance(SelectAppearance::Field)
                 .fill()
                 .label("Coin")
@@ -395,7 +396,7 @@ fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &HoldingForm) {
         }
         FormKind::Metal => {
             let labels: Vec<&str> = Metal::ALL.iter().map(|m| m.label()).collect();
-            let metal = Select::new("networth/holding/metal", &labels)
+            let metal = Select::new("networth/holding/metal", &labels).disabled(crate::ui::edits::locked())
                 .appearance(SelectAppearance::Field)
                 .fill()
                 .label("Metal")
@@ -408,7 +409,7 @@ fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &HoldingForm) {
                 })
                 .build(k, layer)
                 .key("networth/holding/metal-trigger");
-            let unit = SegmentedControl::new(&["Troy ounces", "Grams"], Some(usize::from(f.unit == WeightUnit::Gram)))
+            let unit = SegmentedControl::new(&["Troy ounces", "Grams"], Some(usize::from(f.unit == WeightUnit::Gram))).off_when_locked()
                 .label("Weighed in")
                 .width(None)
                 .on_pick(|s: &mut App, i: usize, _: &mut Tx| form(s).unit = if i == 1 { WeightUnit::Gram } else { WeightUnit::TroyOunce })
@@ -429,7 +430,7 @@ fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &HoldingForm) {
     }
     d = d.field(after(s, k, f));
     if editing {
-        let remove = Button::new("Remove holding\u{2026}")
+        let remove = Button::new("Remove holding\u{2026}").disabled(crate::ui::edits::locked())
             .variant(ButtonVariant::Danger)
             .control_size(ControlSize::Regular)
             .on_press(|s: &mut App, _: &mut Tx| s.ask_remove_holding())

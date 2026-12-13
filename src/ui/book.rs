@@ -61,6 +61,7 @@ pub fn color_choice<S: 'static>(
         let ink = book_ink(k, c);
         let dot = el().size(24.0, 24.0).radius(12.0).fill(ink);
         let pick = pick.clone();
+        let off = super::edits::locked();
         let mut s = row()
             .key(format!("{key}/{}", c.id()))
             .size(30.0, 30.0)
@@ -69,13 +70,16 @@ pub fn color_choice<S: 'static>(
             .role("radio")
             .label(c.name())
             .checked(on)
-            .focusable(true)
-            .on_press(move |s: &mut S, _: &mut Tx| pick(s, c))
+            .focusable(!off)
+            .disabled(off)
             .child(dot);
+        if !off {
+            s = s.on_press(move |s: &mut S, _: &mut Tx| pick(s, c));
+        }
         if on {
             s = s.border(2.0, ink);
         }
-        k.focus_ring(s, 2.0, 1.0)
+        k.disabled_dim(k.focus_ring(s, 2.0, 1.0), off)
     });
     row().key(key.to_owned()).role("radiogroup").label("Colour").gap(4.0).items_center().children(swatches)
 }
@@ -101,6 +105,7 @@ pub fn icon_choice<S: 'static>(
             row().size(24.0, 24.0).radius(6.0).fill(Color { a: ink.a * 0.14, ..ink }).center().child(icon(glyph(i), 14.0).color(ink))
         };
         let pick = pick.clone();
+        let off = super::edits::locked();
         let mut s = row()
             .key(format!("{key}/{}", i.id()))
             .size(30.0, 30.0)
@@ -109,13 +114,16 @@ pub fn icon_choice<S: 'static>(
             .role("radio")
             .label(i.name())
             .checked(on)
-            .focusable(true)
-            .on_press(move |s: &mut S, _: &mut Tx| pick(s, i))
+            .focusable(!off)
+            .disabled(off)
             .child(tile);
+        if !off {
+            s = s.on_press(move |s: &mut S, _: &mut Tx| pick(s, i));
+        }
         if on {
             s = s.border(2.0, ink);
         }
-        k.focus_ring(s, 2.0, 1.0)
+        k.disabled_dim(k.focus_ring(s, 2.0, 1.0), off)
     });
     row().key(key.to_owned()).role("radiogroup").label("Icon").gap(4.0).items_center().children(choices)
 }
