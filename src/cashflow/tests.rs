@@ -1,0 +1,92 @@
+//! Cash flow (B2): the months and the period to the cent, the loan gap withholding the rate,
+//! Pay filling a draft only, a receipt saved and its duplicate check, a bill linked.
+
+use crate::app::{App, Route};
+use crate::model::household::{bill_on, household, missing_student_loan, unlinked_student_loan};
+use crate::model::{Date, Money};
+
+fn day(y: i32, m: u32, d: u32) -> Date {
+    Date::new(y, m, d).unwrap_or_else(|| panic!("date"))
+}
+
+#[test]
+fn the_year_and_november_match_the_design() {
+    let app = App::scene(household(), Route::CashFlow);
+    let months = super::months::rows(&app);
+    assert_eq!(months.len(), 11);
+    let nov = &months[0];
+    assert_eq!(super::months::month_words(nov.span, false), "Nov 1 \u{2013} 20");
+    assert_eq!((nov.flow.income, nov.flow.spent, nov.flow.kept(), nov.flow.rate_tenths()), (Money::from_cents(284_281), Money::from_cents(473_320), Some(Money::from_cents(-189_039)), Some(-665)));
+    let march = months.iter().find(|m| m.span.from.month() == 3).unwrap_or_else(|| panic!("march"));
+    assert_eq!((march.flow.income, march.flow.rate_tenths()), (Money::from_cents(1_395_145), Some(512)));
+    let total = app.data.flow(app.cashflow_span());
+    assert_eq!((total.income, total.spent, total.linked, total.rate_tenths()), (Money::from_cents(11_213_098), Money::from_cents(5_960_337), Money::from_cents(3_817_000), Some(468)));
+}
+
+#[test]
+fn a_missing_loan_payment_withholds_kept_and_the_rate() {
+    let app = App::scene(missing_student_loan(), Route::CashFlow);
+    let gaps = app.data.loan_gaps(app.cashflow_span(), app.today);
+    assert_eq!(gaps.len(), 1);
+    assert_eq!(gaps[0].month, day(2026, 11, 1));
+    let mut rt = crate::testutil::runtime(app);
+    rt.frame(0.0);
+    let tree = rt.accessibility_json();
+    assert!(crate::testutil::shows_text(&tree, "No bill linked to Student Loan in November."));
+    assert!(crate::testutil::shows_text(&tree, "Savings rate: incomplete"));
+}
+
+#[test]
+fn pay_fills_the_draft_and_saving_records_one_receipt() {
+    let mut app = App::scene(household(), Route::CashFlow);
+    let mut tx = rune::Tx::default();
+    app.open_receipt_form(&mut tx);
+    app.fill_receipt_from_pay(1, &mut tx);
+    let f = app.cashflow.form.as_ref().unwrap_or_else(|| panic!("form"));
+    assert_eq!((f.amount.edit.text.as_str(), f.source.value()), ("4365.86", "Sam"));
+    let n = app.data.receipts.len();
+    let pay_before = app.data.pay.clone();
+    app.save_receipt(false, false).unwrap_or_else(|| panic!("saved"));
+    assert_eq!(app.data.receipts.len(), n + 1);
+    assert_eq!(app.data.pay, pay_before, "Pay is never changed");
+    // The same source, amount and date again asks first.
+    app.open_receipt_form(&mut tx);
+    app.fill_receipt_from_pay(1, &mut tx);
+    assert!(app.save_receipt(false, false).is_none());
+    assert!(app.cashflow.duplicate);
+    assert!(app.save_receipt(false, true).is_some());
+    assert_eq!(app.data.receipts.len(), n + 2);
+}
+
+#[test]
+fn a_receipt_must_be_positive_and_not_in_the_future() {
+    let mut app = App::scene(household(), Route::CashFlow);
+    let mut tx = rune::Tx::default();
+    app.open_receipt_form(&mut tx);
+    if let Some(f) = &mut app.cashflow.form {
+        f.amount.edit = rune::TextEdit::new("0");
+        f.date = crate::ui::DateDraft::new(day(2026, 11, 21));
+    }
+    assert!(app.save_receipt(false, false).is_none());
+    let f = app.cashflow.form.as_ref().unwrap_or_else(|| panic!("form"));
+    assert_eq!(f.amount.error.as_deref(), Some("Enter a positive amount."));
+    assert_eq!(f.date.error.as_deref(), Some("Enter a date on or before today."));
+}
+
+#[test]
+fn linking_a_bill_already_logged_changes_no_spending() {
+    let mut app = App::scene(unlinked_student_loan(), Route::CashFlow);
+    let student = app.data.accounts.iter().find(|a| a.name == "Student Loan").map(|a| a.id).unwrap_or_default();
+    assert_eq!(app.data.unlinked_loans(app.today), vec![student]);
+    let before = app.data.flow(app.cashflow_span());
+    app.open_link_bill(student, day(2026, 11, 1));
+    let bill = bill_on(&app.data, "EdLoan Services", day(2026, 11, 15));
+    if let Some(l) = &mut app.cashflow.link {
+        l.chosen = bill;
+    }
+    app.link_bill();
+    let after = app.data.flow(app.cashflow_span());
+    assert_eq!((after.spent, after.income), (before.spent, before.income));
+    assert_eq!(after.linked - before.linked, Money::from_cents(31_000));
+    assert!(app.data.unlinked_loans(app.today).is_empty());
+}
