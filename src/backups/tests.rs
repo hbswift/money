@@ -343,3 +343,28 @@ fn view_and_manage_backups_put_the_focus_where_they_lead() {
     frames(&mut rt, 3);
     assert_eq!(crate::testutil::focused_key(&rt).as_deref(), Some("backups/choose"));
 }
+
+#[test]
+fn a_history_that_cant_be_written_fails_saves_but_never_loses_the_edits_at_quit() {
+    let dir = TempDir::new("backups-unwritable-quit");
+    folder::write(&book_path(&dir.0, "Home"), &demo::data()).unwrap_or_else(|e| panic!("{e:?}"));
+    // A file where the Backups folder goes: no copy can ever be kept.
+    std::fs::write(dir.0.join(crate::backups::history::BACKUPS_DIR), b"not a folder").unwrap_or_else(|e| panic!("{e}"));
+    let mut app = App::new(demo::data(), Some(crate::testutil::store(&dir.0)), demo::today());
+    app.edit(|d| {
+        d.add_account("Kept at quit", AccountCategory::Cash);
+    });
+    app.poll();
+    if let Some(store) = &app.store {
+        store.flush(std::time::Duration::from_secs(5));
+    }
+    app.poll();
+    // During the session the save fails, and says why.
+    assert!(app.notice.as_deref().is_some_and(|n| n.contains("couldn\u{2019}t keep a backup of Home")), "{:?}", app.notice);
+    assert!(folder::read(&book_path(&dir.0, "Home")).is_ok_and(|d| d.accounts.iter().all(|a| a.name != "Kept at quit")));
+    // At quit the edits outrank the history: the book is written, and the next launch is told.
+    app.flush();
+    assert!(crate::testutil::saved(&dir.0, "Home").accounts.iter().any(|a| a.name == "Kept at quit"));
+    assert_eq!(app.books.unkept, ["Home"]);
+    assert!(crate::view_prefs::unkept_words(&app.books.unkept).is_some_and(|w| w.contains("saved Home without a backup")));
+}

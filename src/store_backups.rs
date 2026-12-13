@@ -49,6 +49,21 @@ impl Worker {
         Ok(matches!(kept, Keep::Copy(_)))
     }
 
+    /// At quit, a save that failed only because no backup could be kept: the book is written
+    /// without one (the edits outrank the history), read back as always, and that is logged
+    /// and told to the next launch. Any other failure stands.
+    pub(super) fn unkept_at_quit(&self, target: &Path, data: &Data, e: std::io::Error) -> std::io::Result<bool> {
+        let unkept = e.get_ref().is_some_and(|r| r.is::<history::KeepFailed>());
+        if !self.quitting || !unkept || self.locked_out(target) {
+            return Err(e);
+        }
+        crate::books::write::replace(target, data, self.keys.get(target).as_ref(), || Ok(()))?;
+        let name = target.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        self.log().line("save", format!("saved \u{201c}{name}\u{201d} at quit without a backup of the version it replaced ({e})"));
+        self.lock().unkept.push(name);
+        Ok(false)
+    }
+
     /// After a copy was kept: it goes on to the extra folder (a folder that isn't there
     /// only waits), and the app is told how the backups stand.
     pub(super) fn after_keep(&self) {

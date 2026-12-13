@@ -55,7 +55,8 @@ pub use messages::{Job, Reply};
 enum Msg {
     Save { path: PathBuf, data: Box<Data> },
     Job(Job),
-    Flush(Sender<()>),
+    /// Write now; `quitting`: the app is quitting, so the owner's edits outrank the history.
+    Flush(Sender<()>, bool),
 }
 
 #[derive(Default)]
@@ -69,6 +70,8 @@ struct Shared {
     /// The backups as they stood after something changed them unasked (a save that kept a
     /// copy, a rename, a delete), not yet taken by the app.
     backups: Option<crate::backups::State>,
+    /// Books written at quit without a backup of the version they replaced.
+    unkept: Vec<String>,
 }
 
 /// The background thread for one data folder. Dropping it writes anything pending and stops.
@@ -111,7 +114,7 @@ impl Store {
         // A thread of its own rather than `rune::task`: coalescing needs `recv_timeout`.
         let thread = std::thread::Builder::new()
             .name("money-store".into())
-            .spawn(move || Worker { root: r, trash, keys, vault, shared: s, moved: HashMap::new(), gone: Vec::new(), unsaved: None }.run(&rx, debounce, max_delay))
+            .spawn(move || Worker { root: r, trash, keys, vault, shared: s, moved: HashMap::new(), gone: Vec::new(), unsaved: None, quitting: false }.run(&rx, debounce, max_delay))
             .ok();
         Store { root, tx: thread.is_some().then_some(tx), shared, thread, vault: its_vault }
     }
@@ -169,7 +172,20 @@ impl Store {
     /// True when it finished in time.
     pub fn flush(&self, timeout: Duration) -> bool {
         let (ack, done) = mpsc::channel();
-        self.send(Msg::Flush(ack)) && done.recv_timeout(timeout).is_ok()
+        self.send(Msg::Flush(ack, false)) && done.recv_timeout(timeout).is_ok()
+    }
+
+    /// [`Store::flush`] at quit: a save that fails only because no backup of the version it
+    /// replaces could be kept is written anyway (read back as always), and said
+    /// ([`Store::take_unkept`]).
+    pub fn flush_quitting(&self, timeout: Duration) -> bool {
+        let (ack, done) = mpsc::channel();
+        self.send(Msg::Flush(ack, true)) && done.recv_timeout(timeout).is_ok()
+    }
+
+    /// The books saved at quit without a backup of the version they replaced.
+    pub fn take_unkept(&self) -> Vec<String> {
+        std::mem::take(&mut self.lock().unkept)
     }
 
     /// Called (from the thread) when a reply arrives or a save fails or recovers.
@@ -235,6 +251,8 @@ struct Worker {
     /// The book whose latest save failed, with why: its newest edits exist only in the app.
     /// While this is set no other book is opened in its place.
     unsaved: Option<(PathBuf, String)>,
+    /// Inside a quitting flush: a save the history can't back up is written anyway.
+    quitting: bool,
 }
 
 /// Whether a save has just recovered: the failing state changed, and to "no error".
@@ -299,8 +317,10 @@ impl Worker {
                     }
                     self.wake();
                 }
-                Ok(Msg::Flush(ack)) => {
+                Ok(Msg::Flush(ack, quitting)) => {
+                    self.quitting = quitting;
                     self.write_pending(&mut pending);
+                    self.quitting = false;
                     ack.send(()).ok();
                 }
                 Err(RecvTimeoutError::Timeout) => self.write_pending(&mut pending),
@@ -361,7 +381,7 @@ impl Worker {
             // book whose file was replaced by an encrypted one is still on screen with its
             // edits, and its refused save is recorded like any other failed save (below).
             Some(target) if self.keys.sealed(&target) && self.keys.get(&target).is_none() => Err(format!("Couldn't save to {}: the book is locked", target.display())),
-            Some(target) => match self.write_book(&target, &data) {
+            Some(target) => match self.write_book(&target, &data).or_else(|e| self.unkept_at_quit(&target, &data, e)) {
                 Ok(kept) => {
                     if kept {
                         self.after_keep();

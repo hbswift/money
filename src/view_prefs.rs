@@ -47,6 +47,9 @@ pub struct ViewPrefs {
     pub text_size: Option<String>,
     /// The books whose Projections show today's money (B5).
     pub todays_money: Vec<String>,
+    /// Books saved at the last quit without a backup of the version they replaced: said once
+    /// at this launch.
+    pub unkept: Vec<String>,
 }
 
 /// [`WindowPlacement`]'s fields that reopen a window where it was (it isn't serde).
@@ -184,6 +187,7 @@ impl ViewPrefs {
             p.horizon = Some(app.projections.horizon);
             p.scenario = app.projections.selected.map(|id| id.0);
             p.todays_money = app.projections.real_books.clone();
+            p.unkept = app.books.unkept.clone();
         }
         p
     }
@@ -225,6 +229,9 @@ impl ViewPrefs {
         }
         {
             app.projections.real_books = self.todays_money.clone();
+            if let Some(words) = unkept_words(&self.unkept) {
+                app.notice = Some(words);
+            }
             if let Some(h) = self.horizon {
                 app.set_projection_horizon(h);
             }
@@ -233,6 +240,15 @@ impl ViewPrefs {
                 app.select_scenario(id);
             }
         }
+    }
+}
+
+/// What the next launch says about books saved at quit without a backup.
+pub fn unkept_words(books: &[String]) -> Option<String> {
+    match books {
+        [] => None,
+        [one] => Some(format!("When Money last quit, it saved {one} without a backup of the version it replaced: the backup history couldn\u{2019}t be written.")),
+        many => Some(format!("When Money last quit, it saved {} without a backup of the versions they replaced: the backup history couldn\u{2019}t be written.", many.join(", "))),
     }
 }
 

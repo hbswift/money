@@ -370,15 +370,20 @@ impl App {
         // A save that failed earlier gets one more try now, in case its cause has gone.
         self.resave_after_failure();
         self.poll();
+        // At quit the owner's edits outrank the history: a save that could only fail for want
+        // of a backup is written anyway (said at the next launch).
         if let Some(store) = &self.store {
-            store.flush(Duration::from_secs(5));
+            store.flush_quitting(Duration::from_secs(5));
         }
         // A switch, rename or new book still under way has now finished: act on it, so the book
         // remembered for next time is the one that is really open, and write anything that left.
         if self.poll()
             && let Some(store) = &self.store
         {
-            store.flush(Duration::from_secs(5));
+            store.flush_quitting(Duration::from_secs(5));
+        }
+        if let Some(store) = &self.store {
+            self.books.unkept.extend(store.take_unkept());
         }
         if self.remember_view {
             crate::view_prefs::ViewPrefs::capture(self).save();

@@ -97,6 +97,9 @@ pub struct Ui {
     pub root: Option<PathBuf>,
     /// A folder to show in Settings when there is no real one (scenes).
     pub shown_folder: Option<PathBuf>,
+    /// Books saved at quit without a backup of the version they replaced (said at the next
+    /// launch, through this Mac's view choices).
+    pub unkept: Vec<String>,
     /// The books in the folder, as last listed (the open book's own figures come from memory).
     pub list: Vec<BookFile>,
     pub switcher_open: bool,
