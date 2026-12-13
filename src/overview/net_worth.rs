@@ -6,7 +6,7 @@ use rune::{El, TextStyle, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 
 use super::{change_words, link};
-use crate::app::{App, Route};
+use crate::app::App;
 use crate::model::accounts::AccountKind;
 use crate::model::overview::{NetWorthNow, age_words, share_label};
 use crate::model::{Date, Money};
@@ -127,7 +127,7 @@ fn figures(s: &App, k: &Kit, now: &NetWorthNow, width: f32) -> El {
         .child(head).child(figure.mt(6.0)).child(line.mt(4.0))
         .child(side(s, k, AccountKind::Asset, t.assets, change.map(|c| c.assets)).mt(21.0))
         .child(side(s, k, AccountKind::Liability, t.liabilities, change.map(|c| c.liabilities)).mt(15.0));
-    let left = link(k, left, Route::NetWorth, said).key("overview/net-worth");
+    let left = link(k, left, super::Destination::NetWorth, said).key("overview/net-worth");
     let right = chart(s, k, !stacked && width - left_w - gap < 430.0);
     if stacked {
         col().w_full().gap(18.0).child(left).child(right)

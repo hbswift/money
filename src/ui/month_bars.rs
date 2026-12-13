@@ -12,11 +12,11 @@
 
 use std::rc::Rc;
 
-use rune::{Color, El, LineCap, Shape, canvas, col, el, row, text};
+use rune::{Color, El, LineCap, Shape, StrokeStyle, canvas, col, el, row, text};
 use rune_kit::Kit;
 
 use super::chart::nice_range;
-use super::theme::tabular;
+use super::theme;
 use crate::model::{Money, month_short};
 
 const VIEW: f32 = 100.0;
@@ -40,6 +40,7 @@ pub struct MonthBars {
     colors: (Color, Color),
     height: f32,
     hovered: Option<usize>,
+    readout: Option<El>,
     hover: Option<Hover>,
 }
 
@@ -54,6 +55,7 @@ impl MonthBars {
             colors: (Color::BLACK, Color::BLACK),
             height: 200.0,
             hovered: None,
+            readout: None,
             hover: None,
         }
     }
@@ -87,6 +89,11 @@ impl MonthBars {
 
     pub fn hovered(mut self, i: Option<usize>) -> Self {
         self.hovered = i;
+        self
+    }
+
+    pub fn readout(mut self, tip: Option<El>) -> Self {
+        self.readout = tip;
         self
     }
 
@@ -126,61 +133,71 @@ impl MonthBars {
         let c = &k.c;
         let n = self.months.len().max(1);
         let tops = self.months.iter().flat_map(|m| [m.low + m.high, m.last_year.unwrap_or_default()]).chain([Money::ZERO]);
-        // (A month's two parts sum to its total even when a refund makes one negative.)
-        let (_, hi) = nice_range(tops);
-        let hi = hi.max(1.0);
-        let y = |v: f32| (1.0 - (v / hi).clamp(0.0, 1.0)) * VIEW;
+        let (lo, hi) = nice_range(tops);
+        let h = self.height;
+        let y = |v: f32| (1.0 - (v - lo) / (hi - lo)).clamp(0.0, 1.0) * h;
         let step = {
-            let raw = hi / 3.0;
+            let raw = (hi - lo) / 4.0;
             let p = 10f32.powf(raw.log10().floor());
             p * [1.0, 2.0, 2.5, 5.0, 10.0].into_iter().find(|m| raw / p <= *m).unwrap_or(10.0)
         };
-        let ticks: Vec<f32> = (0..12).map(|i| i as f32 * step).take_while(|t| *t <= hi + step * 1e-3).collect();
         let mut grid = Shape::new();
-        for &t in &ticks {
-            grid = grid.line([0.0, y(t)], [VIEW, y(t)], 1.0, LineCap::Butt, c.border_weak);
+        let font = theme::body(11.8, 450.0, 16.0);
+        let mut ticks = Vec::new();
+        let mut axis_w = 26.0_f32;
+        for i in (lo / step).ceil() as i32..=(hi / step).floor() as i32 {
+            let t = i as f32 * step;
+            let gy = y(t) * VIEW / h;
+            let words = super::chart::tick_label(t, &self.symbol);
+            axis_w = axis_w.max(rune::text::measure(&words, &[], font, None).0.ceil());
+            ticks.push((y(t), words));
+            grid = if i == 0 {
+                grid.line([0.0, gy], [VIEW, gy], 1.0, LineCap::Butt, c.border_base)
+            } else {
+                grid.stroke_styled(vec![[0.0, gy], [VIEW, gy]], false, 1.0,
+                    StrokeStyle::new().with_dash_array([3.0, 3.0]), c.border_weak)
+            };
         }
-        let slot = VIEW / n as f32;
-        let mut bars = Shape::new();
-        let mut marks = Shape::new();
+        let mut axis = el().key("y-axis").w(axis_w).h(h).mr(10.0).a11y_hidden();
+        for (at, words) in ticks {
+            axis = axis.child(text(words).font(font).color(c.text_muted).single_line()
+                .w(axis_w).align(rune::Align::End).absolute(0.0, at - 8.0));
+        }
+        let mut bars = row().key("bars").absolute(0.0, 0.0).w_full().h_full().a11y_hidden();
         for (i, m) in self.months.iter().enumerate() {
-            let x = i as f32 * slot + slot * 0.18;
-            let w = slot * 0.64;
-            let (low, high) = (m.low.to_units_f64() as f32, m.high.to_units_f64() as f32);
-            let dim = self.hovered.is_some_and(|h| h != i);
-            let fade = |c: Color| if dim { Color { a: c.a * 0.55, ..c } } else { c };
-            // A refund can make one part negative. The bar is as tall as the month's total (what
-            // the readout says), with the lower part drawn up to at most that.
-            let total = (low + high).max(0.0);
-            let low = low.clamp(0.0, total);
-            let high = total - low;
-            if low > 0.0 {
-                bars = bars.rect([x, y(low), w, VIEW - y(low)], fade(self.colors.0));
+            let selected = self.hovered == Some(i);
+            let fade = |c: Color| if !selected && self.hovered.is_some() { c.alpha(c.a * 0.78) } else { c };
+            let high_ink = if selected { theme::blue(k) } else { fade(self.colors.1) };
+            // A refund can bring a component below zero. Draw the net
+            // total (including wholly negative months), with the utility
+            // share clipped to that total. The readout gives both figures.
+            let total = (m.low + m.high).to_units_f64() as f32;
+            let utilities = (m.low.to_units_f64() as f32).clamp(total.min(0.0), total.max(0.0));
+            let (zero, split, end) = (y(0.0), y(utilities), y(total));
+            let mut bar = col().w_frac(0.56).h_full();
+            let outer = if total < 0.0 { [0.0, 0.0, 4.5, 4.5] } else { [4.5, 4.5, 0.0, 0.0] };
+            if utilities != 0.0 {
+                bar = bar.child(el().absolute(0.0, zero.min(split)).w_full().h((zero - split).abs())
+                    .corners(if split == end { outer } else { [0.0; 4] }).fill(fade(self.colors.0)));
             }
-            if high > 0.0 {
-                let top = y(low + high);
-                bars = bars.rect([x, top, w, y(low) - top], fade(self.colors.1));
+            if split != end {
+                let gap = if utilities != 0.0 { 1.0_f32.min((end - split).abs() / 2.0) } else { 0.0 };
+                let top = if total < 0.0 { split + gap } else { end };
+                bar = bar.child(el().absolute(0.0, top).w_full().h((end - split).abs() - gap).corners(outer).fill(high_ink));
             }
-            if let Some(l) = m.last_year.filter(|l| l.is_positive()) {
-                let ly = y(l.to_units_f64() as f32);
-                marks = marks.line([x - slot * 0.06, ly], [x + w + slot * 0.06, ly], 2.0, LineCap::Butt, c.text_base);
+            if let Some(last) = m.last_year.filter(|l| !l.is_zero()) {
+                let at = y(last.to_units_f64() as f32);
+                bar = bar.child(el().absolute(0.0, at - 0.85).w_full().h(1.7).radius(1.0).fill(theme::secondary(k)));
             }
+            let slot = row().w_frac(1.0 / n as f32).h_full().justify_center();
+            let slot = if selected {
+                slot.child(el().absolute(2.0, -8.0).w_frac(0.9).h(h + 8.0).radius(7.0).fill(theme::blue(k).alpha(0.09)))
+            } else { slot };
+            bars = bars.child(slot.child(bar));
         }
-        let h = self.height;
-        let font = k.ty.small.lh(16.0);
-        let mut axis = el().key("y-axis").w(48.0).h(h).mr(8.0).a11y_hidden();
-        for &t in &ticks {
-            let at = y(t) / VIEW * h;
-            let words = Money::from_units_f64(f64::from(t)).format_compact(&self.symbol);
-            axis = axis.child(text(words).font(tabular(font)).color(c.text_muted).single_line().w(48.0).align(rune::Align::End).absolute(0.0, at - 8.0));
-        }
-        let mut plot = el()
-            .key(format!("{}-plot", self.key))
-            .w_full()
-            .h(h)
+        let mut plot = el().key(format!("{}-plot", self.key)).w_full().h(h)
             .child(canvas(grid.view_box(VIEW, VIEW)).key("grid").absolute(0.0, 0.0).w_full().h_full().a11y_hidden())
-            .child(canvas(bars.view_box(VIEW, VIEW)).key("bars").absolute(0.0, 0.0).w_full().h_full().a11y_hidden())
-            .child(canvas(marks.view_box(VIEW, VIEW)).key("ticks").absolute(0.0, 0.0).w_full().h_full().a11y_hidden());
+            .child(bars);
         let mut hits = row().key("bands").role("list").absolute(0.0, 0.0).w_full().h_full();
         for (i, m) in self.months.iter().enumerate() {
             let band = el().key(format!("{}-band-{i}", self.key)).role("listitem").label(self.item(i, m)).position_in_set(i + 1, n).w_frac(1.0 / n as f32).h_full();
@@ -189,22 +206,31 @@ impl MonthBars {
                 None => band,
             });
         }
+        if let (Some(i), Some(tip)) = (self.hovered, self.readout) {
+            let layer = row().absolute(0.0, -8.0).w_full().items_start();
+            let layer = if i < n / 2 {
+                layer.child(el().w_frac((i + 1) as f32 / n as f32)).child(tip)
+            } else {
+                layer.justify_end().child(tip).child(el().w_frac((n - i) as f32 / n as f32))
+            };
+            plot = plot.child(layer);
+        }
         plot = plot.child(hits);
         if let Some(hv) = &self.hover {
             plot = hv(plot, None);
         }
-        let mut xs = row().key("x-axis").w_full().pt(6.0).a11y_hidden();
+        let mut xs = row().key("x-axis").w_full().pt(9.0).a11y_hidden();
         for i in 0..n {
-            let ink = if self.hovered == Some(i) { c.text_base } else { c.text_muted };
+            let ink = if self.hovered == Some(i) { theme::blue(k) } else { c.text_muted };
             xs = xs.child(row().w_frac(1.0 / n as f32).justify_center().child(text(month_short(i as u32 + 1)).font(font).color(ink).single_line()));
         }
-        let body = col().grow(1.0).min_w(0.0).child(plot).child(xs);
+        let body = col().grow(1.0).w(0.0).min_w(0.0).child(plot).child(xs);
         col().key(self.key.clone()).role("group").label(self.label).w_full().child(row().w_full().items_start().pt(8.0).child(axis).child(body))
     }
 }
 
 /// A legend entry: a swatch (or a tick when `tick`) and its words.
 pub fn legend_item(k: &Kit, color: Color, words: &str, tick: bool) -> El {
-    let mark = if tick { el().size(14.0, 2.0).fill(color) } else { el().size(11.0, 11.0).radius(2.5).fill(color) };
-    row().gap(6.0).items_center().child(mark.a11y_hidden()).child(text(words.to_owned()).font(k.ty.ui).color(k.c.text_muted).single_line())
+    let mark = if tick { el().size(14.0, 2.0).fill(color) } else { el().size(8.0, 8.0).radius(4.0).fill(color) };
+    row().gap(6.0).items_center().child(mark.a11y_hidden()).child(text(words.to_owned()).font(k.ty.small).color(k.c.text_muted).single_line())
 }

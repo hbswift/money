@@ -6,7 +6,8 @@ use rune::{El, col, row, text};
 use rune_kit::Kit;
 
 use super::{change_words, heading, link};
-use crate::app::{App, Route};
+use super::Destination;
+use crate::app::App;
 use crate::model::Date;
 use crate::model::expenses::{Comparison, Period, Scope};
 use crate::model::overview::OUTLOOK_YEARS;
@@ -31,7 +32,7 @@ pub fn row_of_tiles(s: &App, k: &Kit, narrow: bool, page_w: f32) -> El {
 }
 
 /// A tile: heading, then `body`, on a card that opens `route`.
-fn tile(k: &Kit, key: &str, route: Route, title: String, said: String, body: El) -> El {
+fn tile(k: &Kit, key: &str, route: Destination, title: String, said: String, body: El) -> El {
     let c = card(k).min_w(0.0).min_h(124.0).px(17.0).py(16.0).gap(8.0).child(heading(k, title)).child(body);
     link(k, c, route, said).key(key.to_owned())
 }
@@ -121,7 +122,7 @@ fn spending(s: &App, k: &Kit, scope: Scope, style: rune::TextStyle, narrow: bool
         body = body.help(shown);
     }
     said += ". Opens Expenses.";
-    tile(k, key, Route::Expenses, title, said, body)
+    tile(k, key, Destination::Spending(scope), title, said, body)
 }
 
 /// A second line under a spending figure (as shown, and in full for assistive technology): the
@@ -151,7 +152,7 @@ fn no_bills(k: &Kit) -> El {
         "Log bills as you pay them to see this year's spending and utilities against last year's.",
     );
     let said = "Spending: no bills logged yet. Opens Expenses.".to_owned();
-    tile(k, "overview/spending", Route::Expenses, "Spending".into(), said, body)
+    tile(k, "overview/spending", Destination::Spending(Scope::All), "Spending".into(), said, body)
 }
 
 /// Net worth in ten years under the Expected scenario, and the range across scenarios.
@@ -169,7 +170,7 @@ fn outlook(s: &App, k: &Kit, style: rune::TextStyle, tile_w: f32) -> El {
             ("Not yet", "Record your balances to see where your net worth is heading.")
         };
         let body = message(k, head, words);
-        return tile(k, key, Route::Projections, title.clone(), format!("{title}: {words} Opens Projections."), body);
+        return tile(k, key, Destination::Outlook, title.clone(), format!("{title}: {words} Opens Projections."), body);
     };
     let when = s.today.add_months(o.years as i32 * 12).year();
     let scenario = format!("{} scenario · {when}", o.name);
@@ -190,5 +191,5 @@ fn outlook(s: &App, k: &Kit, style: rune::TextStyle, tile_w: f32) -> El {
         body = body.help(format!("Range {low} – {high} across {} scenarios", o.scenarios));
     }
     said += ". Opens Projections.";
-    tile(k, key, Route::Projections, format!("Net worth in {OUTLOOK_YEARS} years"), said, body)
+    tile(k, key, Destination::Outlook, format!("Net worth in {OUTLOOK_YEARS} years"), said, body)
 }

@@ -24,6 +24,8 @@ outline!(NET_WORTH, r#"<path d="M2.5 8 12 2.8 21.5 8H2.5ZM5 10.5v7m4.7-7v7m4.6-7
 outline!(EXPENSES, r#"<path d="M4.5 3h15v18l-3.8-2-3.7 2-3.7-2-3.8 2zM8 7.5h8M8 11h8M8 14.5h5"/>"#);
 outline!(PROJECTIONS, r#"<path d="m2 18 7.5-8 4.5 4.5L22 5M15 5h7v7"/>"#);
 outline!(CALENDAR, r#"<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7.5 3v4m9-4v4M3 10h18m-13 4h.2m4 0h.2m4 0h.2M8 17h.2m4 0h.2"/>"#);
+outline!(SLIDERS, r#"<path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/>"#);
+outline!(SEARCH, r#"<circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/>"#);
 outline!(SETTINGS, r#"<path d="m10 2-.6 2.2-2 .9-2.1-1.2-2.7 3 1.3 2-.7 2-2 .7v2.5l2.3.7.9 2-1 2 2.9 2.4 1.9-1.4 2 .7.7 2h3.3l.7-2 2-.9 2 1 2.6-3-1.2-1.8.7-2 2-.8v-3l-2.2-.6-.9-2 1-2-3-2.5-2 1.4-2-.7-.7-1.6z"/><circle cx="12" cy="12" r="3.6"/>"#);
 outline!(RETIRE, r#"<path d="M2 16h20M5 20h14M6.5 16a5.5 5.5 0 0 1 11 0M12 3v3M4.5 5.7l2.1 2.2m12.9-2.2-2.1 2.2M2 11l2.2.7m17.8-.7-2.2.7"/>"#);
 outline!(SIDEBAR, r#"<rect x="2" y="3.5" width="20" height="17" rx="3"/><path d="M9 3.5v17M5.3 7h.6m-.6 3h.6"/>"#);
@@ -40,6 +42,7 @@ outline!(FALL, r#"<path d="M4 4l16 16M5 20h15V5"/>"#);
 outline!(COINS, r#"<ellipse cx="9.5" cy="6" rx="7" ry="3"/><path d="M2.5 6v9c0 1.6 3 3 7 3M2.5 10.5c0 1.7 3 3 6.5 3m7.5-7.5v2"/><circle cx="16.5" cy="15.5" r="5.5"/>"#);
 outline!(CARD, r#"<rect x="2" y="4.5" width="20" height="15" rx="3"/><path d="M2 9h20M5.5 15h5"/>"#);
 outline!(CAR, r#"<path d="m4 11 2.1-5c.3-.6.9-1 1.6-1h8.6c.7 0 1.3.4 1.6 1l2.1 5m-18 0h20M3.5 18v-5a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2v5zM6 18v2m12-2v2M6 14.5h2m8 0h2"/>"#);
+outline!(TRAIN, r#"<rect x="5" y="2" width="14" height="17" rx="4"/><path d="M5 11h14M12 2v9M8.5 15h.25m6.5 0h.25M9 19l-3 3m9-3 3 3"/>"#);
 outline!(CART, r#"<path d="M1 3h3l3.2 12h11.6l2.7-9H5M10 19.5a1 1 0 1 1-2 0 1 1 0 0 1 2 0Zm9 0a1 1 0 1 1-2 0 1 1 0 0 1 2 0Z"/>"#);
 outline!(FLAME, r#"<path d="M12 2c.4 5.4-1.5 8-3 9.6L7 8c-1.6 2.6-3.2 4.4-3.2 7a8.2 7.2 0 0 0 16.4 0C20.2 9.6 16 5 12 2Z"/>"#);
 outline!(CLOUD, r#"<path d="M6.75 18.5h10.6A4.85 4.85 0 0 0 18.2 9a6.4 6.4 0 0 0-12.4 0 4.85 4.85 0 0 0 .95 9.5Z"/>"#);

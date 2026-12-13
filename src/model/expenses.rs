@@ -385,8 +385,27 @@ impl Data {
     /// Ids of the bills in `year` and `scope` (and `category`, if given), newest first; bills on
     /// the same date newest-logged first.
     pub fn bill_list(&self, year: i32, scope: Scope, category: Option<CategoryId>) -> Vec<BillId> {
-        let mut bills: Vec<&Bill> =
-            self.bills_in(Period::year(year), scope).filter(|b| category.is_none_or(|c| b.category == c)).collect();
+        self.matching_bills(year, scope, category, "")
+    }
+
+    /// Search only within the visible bill list. Summaries and the monthly
+    /// grid still describe the entire year, scope and active tag filter.
+    pub fn matching_bills(&self, year: i32, scope: Scope, category: Option<CategoryId>, search: &str) -> Vec<BillId> {
+        let query = search.trim().to_lowercase();
+        let matches = |b: &&Bill| {
+            query.is_empty()
+                || b.payee.to_lowercase().contains(&query)
+                || b.note.to_lowercase().contains(&query)
+                || b.tags.iter().any(|t| t.to_lowercase().contains(&query))
+                || self.category(b.category).is_some_and(|c| c.name.to_lowercase().contains(&query))
+                || b.amount.format_plain().contains(&query)
+                || b.amount.format(self.symbol()).contains(&query)
+                || b.date.short().to_lowercase().contains(&query)
+        };
+        let mut bills: Vec<&Bill> = self.bills_in(Period::year(year), scope)
+            .filter(|b| category.is_none_or(|c| b.category == c))
+            .filter(matches)
+            .collect();
         bills.sort_unstable_by(|a, b| b.date.cmp(&a.date).then(b.id.cmp(&a.id)));
         bills.into_iter().map(|b| b.id).collect()
     }

@@ -58,6 +58,8 @@ pub fn bill(k: &Kit, category: &str, payee: &str) -> Mark {
         "housing" | "rent" => Mark(&i::BOOK_HOUSE, blue),
         "insurance" => Mark(&i::SHIELD, theme::violet(k)),
         "groceries" | "shopping" => Mark(&i::CART, theme::amber(k)),
+        "transport" | "transportation" if payee.to_ascii_lowercase().contains("rail") =>
+            Mark(&i::TRAIN, theme::pair(k, "#555de4", "#a09cff")),
         "transport" | "transportation" => Mark(&i::CAR, theme::violet(k)),
         "subscriptions" => {
             let name = payee.to_lowercase();

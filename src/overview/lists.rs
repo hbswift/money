@@ -7,7 +7,8 @@
 use rune::{Align, El, Tx, col, icon, row, text};
 use rune_kit::{Kit, SegmentedControl};
 
-use crate::app::{App, Route};
+use super::Destination;
+use crate::app::App;
 use crate::model::{AccountCategory, Date, Money};
 use crate::ui::{MoneyText, badges, icons, theme};
 
@@ -31,7 +32,7 @@ pub fn view(s: &App, k: &Kit, width: f32) -> Option<El> {
 }
 
 /// A list heading: its title and a link to the screen with the rest.
-fn head(k: &Kit, title: String, link: &str, key: &str, route: Route) -> El {
+fn head(k: &Kit, title: String, link: &str, key: &str, route: Destination) -> El {
     let go = row()
         .key(key.to_owned())
         .gap(4.0)
@@ -41,15 +42,7 @@ fn head(k: &Kit, title: String, link: &str, key: &str, route: Route) -> El {
         .focusable(true)
         .press_on_return()
         .cursor(rune::Cursor::Pointer)
-        .on_press(move |s: &mut App, _: &mut Tx| {
-            // "All accounts" and "All bills" mean those lists, whichever tab was left showing.
-            match route {
-                Route::NetWorth => s.networth.tab = crate::networth::Tab::Accounts,
-                Route::Expenses => s.expenses.grid_tab = false,
-                _ => {}
-            }
-            s.navigate(route);
-        })
+        .on_press(move |s: &mut App, _: &mut Tx| route.open(s))
         .child(text(link.to_owned()).font(k.ty.ui).color(k.c.text_accent).a11y_hidden())
         .child(icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.text_accent));
     let (main, since) = title.split_once(" since ").map_or((title.as_str(), None), |(a, b)| (a, Some(b)));
@@ -123,7 +116,7 @@ fn changes(s: &App, k: &Kit) -> Option<El> {
         rows.iter().enumerate().map(line_of).collect()
     };
     let title = format!("Biggest changes since {}", day(prev, d.latest_snapshot()?.date));
-    let mut c = col().key("overview/changes").min_w(0.0).child(head(k, title, "All accounts", "overview/all-accounts", Route::NetWorth));
+    let mut c = col().key("overview/changes").min_w(0.0).child(head(k, title, "All accounts", "overview/all-accounts", Destination::Accounts));
     if d.uses_places() {
         let pick = SegmentedControl::new(&["By account", "By place"], Some(usize::from(by_place)))
             .label("Biggest changes")
@@ -154,7 +147,7 @@ fn bills(s: &App, k: &Kit) -> Option<El> {
         let amount = MoneyText::new(b.amount, sym).compact_if_huge().style(theme::CARD_LABEL).build(k).min_w(84.0);
         line(k, format!("overview/bill-{}", b.id), mark, name, kind, vec![date, amount], i + 1 == n)
     });
-    Some(col().key("overview/bills").min_w(0.0).child(head(k, "Latest bills".into(), "All bills", "overview/all-bills", Route::Expenses)).children(lines))
+    Some(col().key("overview/bills").min_w(0.0).child(head(k, "Latest bills".into(), "All bills", "overview/all-bills", Destination::LatestBills)).children(lines))
 }
 
 /// `Nov 18`, or `Nov 18, 2025` when not in `now`'s year.

@@ -19,6 +19,8 @@ pub struct TopBar {
     pub title: String,
     /// A return link on a detail page.
     pub back: Option<El>,
+    /// An interactive subtitle such as the year on Expenses.
+    pub context: Option<El>,
     /// Secondary context alongside the title, e.g. the snapshot count.
     pub subtitle: Option<String>,
     /// Controls that choose what the screen shows, after the title.
@@ -29,11 +31,16 @@ pub struct TopBar {
 
 impl TopBar {
     pub fn new(title: impl Into<String>) -> TopBar {
-        TopBar { title: title.into(), back: None, subtitle: None, scope: Vec::new(), actions: Vec::new() }
+        TopBar { title: title.into(), back: None, context: None, subtitle: None, scope: Vec::new(), actions: Vec::new() }
     }
 
     pub fn back(mut self, e: El) -> Self {
         self.back = Some(e);
+        self
+    }
+
+    pub fn context(mut self, e: El) -> Self {
+        self.context = Some(e);
         self
     }
 

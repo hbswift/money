@@ -434,3 +434,54 @@ fn empty_and_thin_states() {
     assert!(node(&tree, "expenses/total").is_some());
     assert!(!shows_text(&tree, "100%"), "an empty year isn't shown as a saving");
 }
+
+#[test]
+fn search_and_date_sort_filter_only_the_bill_list_and_open_the_matching_row() {
+    let mut rt = demo_runtime();
+    let d = demo::data();
+    let year = demo::today().year();
+    let all = d.bill_list(year, Scope::All, None);
+    let ids = d.matching_bills(year, Scope::All, None, " COSTCO ");
+    assert!(ids.len() > 1 && ids.len() < all.len());
+    assert!(ids.iter().all(|id| d.bill(*id).is_some_and(|b| b.payee == "Costco")));
+    let total = d.total(Period::year(year), Scope::All).format_whole(d.symbol());
+    rt.click("expenses/bills/search");
+    frames(&mut rt, 2);
+    type_text(&mut rt, "Costco");
+    assert!(shows_text(&rt.accessibility_json(), &total));
+    assert!(rt.find(&format!("bill-{}", all[0])).is_none());
+    assert!(rt.find(&format!("bill-{}", ids[0])).is_some());
+    rt.click("date");
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.expenses.bills.sort(), Some(("date", rune_kit::SortDir::Ascending)));
+    let oldest = *ids.last().unwrap();
+    rt.click(&format!("expenses/bills/open-{oldest}"));
+    frames(&mut rt, 3);
+    assert_eq!(rt.state.expenses.form.as_ref().and_then(|f| f.editing), Some(oldest));
+    press(&mut rt, Key::Escape);
+    frames(&mut rt, 30);
+    rt.click("action");
+    frames(&mut rt, 2);
+    assert!(rt.state.expenses.search.text.is_empty());
+    assert!(rt.find(&format!("bill-{}", all.last().unwrap())).is_some());
+    assert!(!rt.state.is_dirty());
+}
+
+#[test]
+fn utilities_group_and_category_comparison_switch_independently() {
+    let mut rt = demo_runtime();
+    let water = format!("expenses/yoy-{}", category(&rt.state.data, "Water"));
+    assert!(rt.find(&water).is_none());
+    rt.click("expenses/utilities-group");
+    frames(&mut rt, 2);
+    assert!(rt.find(&water).is_some());
+    rt.click("expenses/comparison-trigger");
+    frames(&mut rt, 15);
+    rt.click("expenses/comparison-option-percent");
+    frames(&mut rt, 25);
+    assert!(matches!(rt.state.expenses.comparison, super::tables::Column::Percent));
+    assert!(rt.find(&water).is_some());
+    rt.click("expenses/utilities-group");
+    frames(&mut rt, 2);
+    assert!(rt.find(&water).is_none());
+}

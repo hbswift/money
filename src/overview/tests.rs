@@ -350,3 +350,33 @@ fn a_card_payment_adds_to_net_worth() {
     assert!(shows_text(row, &(-card.change()).format_signed(d.symbol())));
     assert!(shows_text(row, "Lower card balance"));
 }
+
+#[test]
+fn dashboard_links_follow_the_scope_of_the_figure() {
+    let mut rt = open(demo::data());
+    rt.update(|s, _| {
+        s.set_expense_year(2025);
+        s.expenses.category = s.data.categories.first().map(|c| c.id);
+        s.expenses.tags.toggle("travel");
+        s.expenses.search = rune::TextEdit::new("bus");
+        s.expenses.grid_tab = true;
+    });
+    rt.click("overview/utilities");
+    frames(&mut rt, 2);
+    let ui = &rt.state.expenses;
+    assert_eq!((ui.scope, ui.year(demo::today())), (Scope::Utilities, demo::today().year()));
+    assert!(ui.search.text.is_empty() && !ui.tags.is_active() && ui.category.is_none() && !ui.grid_tab);
+    back_to_overview(&mut rt);
+    rt.click("overview/all-bills");
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.expenses.scope, Scope::All);
+    back_to_overview(&mut rt);
+    rt.update(|s, _| {
+        s.projections.view = crate::projections::View::Invest;
+        s.set_projection_horizon(5);
+    });
+    rt.click("overview/outlook");
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.projections.view, crate::projections::View::Scenarios);
+    assert_eq!(rt.state.projections.horizon, OUTLOOK_YEARS);
+}

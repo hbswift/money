@@ -132,6 +132,8 @@ fn a_comma_the_arrows_and_backspace_work_the_field_without_the_mouse() {
     assert!(chips(&rt).is_empty() && rt.state.expenses.form.is_some(), "nothing more to take, nothing else happens");
     // With nothing typed Tab moves on, as in any field.
     press(&mut rt, Key::Tab);
+    assert!(rt.state.expenses.form.as_ref().is_some_and(|f| f.note.edit.focused), "Tab went to Note");
+    press(&mut rt, Key::Tab);
     assert_eq!(focused_key(&rt).as_deref(), Some("expenses/bill/cancel"), "Tab moved on to the buttons");
 }
 
@@ -181,7 +183,7 @@ fn a_row_can_be_clicked_and_a_chip_removed_with_its_x() {
     assert_eq!(chips(&rt), ["brand new"]);
     assert_eq!(focused_key(&rt).as_deref(), Some("input"));
     press(&mut rt, Key::Tab);
-    assert_eq!(focused_key(&rt).as_deref(), Some("expenses/bill/cancel"), "Tab skips the chips' x");
+    assert!(rt.state.expenses.form.as_ref().is_some_and(|f| f.note.edit.focused), "Tab skips the chips' x");
 }
 
 #[test]

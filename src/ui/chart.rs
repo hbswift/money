@@ -66,9 +66,23 @@ fn units(values: &[Money]) -> Vec<f32> {
     values.iter().map(|m| m.to_units_f64() as f32).collect()
 }
 
+/// An axis can span the sum of many accounts or bills, well above
+/// the maximum for a single entered amount. Keep cents on small ranges
+/// and avoid a floating point wobble at the K, M, B and T boundaries.
+pub(super) fn tick_label(value: f32, symbol: &str) -> String {
+    let mag = f64::from(value.abs());
+    let (divisor, suffix) = [(1e12, "T"), (1e9, "B"), (1e6, "M"), (1e3, "K")]
+        .into_iter().find(|(d, _)| mag >= *d * 0.9999995).unwrap_or((1.0, ""));
+    let v = mag / divisor;
+    let digits = format!("{v:.2}");
+    let digits = digits.trim_end_matches('0').trim_end_matches('.');
+    let sign = if value < 0.0 && digits != "0" { "−" } else { "" };
+    format!("{sign}{symbol}{digits}{suffix}")
+}
+
 fn compact(symbol: &str) -> impl Fn(f32) -> String + 'static {
     let symbol = symbol.to_owned();
-    move |v: f32| Money::from_units_f64(f64::from(v)).format_compact(&symbol)
+    move |v: f32| tick_label(v, &symbol)
 }
 
 /// One or more series of amounts over shared x labels (months, years). Two screens need

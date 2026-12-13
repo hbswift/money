@@ -44,3 +44,13 @@ fn degenerate_inputs() {
     let (lo, hi) = nice_range(units(&[250.0]));
     assert!(lo <= 250.0 && hi >= 250.0 && lo < hi && lo >= 0.0);
 }
+
+#[test]
+fn labels_distinguish_aggregate_trillions_and_fractional_ticks() {
+    let label = |v| super::tick_label(v, "$");
+    assert_eq!(label(1e12), "$1T");
+    assert_eq!(label(2e12), "$2T");
+    assert_eq!(label(1.25e6), "$1.25M");
+    assert_eq!(label(-0.25), "−$0.25");
+    assert_eq!(label(-0.0), "$0");
+}

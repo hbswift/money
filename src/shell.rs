@@ -163,7 +163,9 @@ fn toolbar(s: &App, k: &Kit, layer: &mut Vec<El>, bar: TopBar, available: f32) -
         .child(text(bar.title).font(theme::TOOLBAR_TITLE).color(k.c.text_base).role("heading").single_line().truncate().shrink().min_w(0.0));
     let room = available - if open { 0.0 } else { 235.0 };
     let narrow = room < 805.0;
-    if let Some(subtitle) = bar.subtitle
+    if let Some(control) = bar.context {
+        titles = titles.child(el().w(1.0).h(14.0).fill(k.c.border_base).a11y_hidden()).child(control.ml(-8.0));
+    } else if let Some(subtitle) = bar.subtitle
         && (room >= 730.0 || bar.actions.is_empty())
     {
         titles = titles.child(el().w(1.0).h(14.0).fill(k.c.border_base).a11y_hidden())

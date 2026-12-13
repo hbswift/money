@@ -217,7 +217,7 @@ impl Plot {
         let h = self.height;
         while t <= hi + step * 1e-3 && ticks.len() < 12 {
             let at = (1.0 - (t - lo) / (hi - lo)) * h;
-            let words = Money::from_units_f64(f64::from(t)).format_compact(&self.symbol);
+            let words = super::chart::tick_label(t, &self.symbol);
             axis_w = axis_w.max(rune::text::measure(&words, &[], font, None).0.ceil() + 2.0);
             // A short plot may not have space for every tick label.
             if ticks.last().is_none_or(|(prev, _): &(f32, String)| prev - at > 16.0) {
