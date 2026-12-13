@@ -342,7 +342,7 @@ fn answer(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     let said = if real { format!(
         "In today\u{2019}s money, each deposit counts at its value when it goes in. Before adjusting for inflation, you pay in {} and end with {}. Fees and taxes are excluded.",
         nominal.paid_in.format_whole(sym), nominal.value.format_whole(sym)) } else { format!(
-        "Each deposit grows from the day it goes in, at {rate} a year compounded {}. Compounded {} instead, the same plan gives {}. Today's money: no inflation, fees or tax.",
+        "Each deposit grows from the day it goes in, at {rate} a year compounded {}. Compounded {} instead, the same plan gives {}. Future amounts: no inflation, fees or tax.",
         p.compounding.word(),
         p.compounding.other().word(),
         other.value.format_whole(sym)

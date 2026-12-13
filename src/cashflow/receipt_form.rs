@@ -165,6 +165,8 @@ fn detail(k: &Kit, entry: &TextDraft, label: &str, key: &str, get: fn(&mut Recei
         .text_style(style).plain().width(Some(260.0)).height(36.0).leading(el().w(space))
         .invalid(entry.error.is_some())
         .on_edit(move |s: &mut App| &mut get(form(s)).edit)
+        // Typing clears the field's error, as every other field does.
+        .on_change(move |s: &mut App, _: &mut Tx| get(form(s)).error = None)
         .build(k).key(key.to_owned()).mr(-8.0)
 }
 
@@ -245,7 +247,8 @@ fn receipt_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ReceiptForm) {
     let date = DateInput::new(&f.date).inline(false).label("Date").key("cashflow/receipt/date").build(k, layer, |s: &mut App| &mut form(s).date);
     let details = col().w_full().px(15.0).radius(14.0).fill(theme::card_fill(k)).border(1.0, k.c.border_weak)
         .child(line(k, "Source", detail(k, &f.source, "Source", "cashflow/receipt/source", |f| &mut f.source), f.source.error.as_ref(), false))
-        .child(line(k, "Date", date, f.date.error.as_ref(), false))
+        // The date field says its own error.
+        .child(line(k, "Date", date, None, false))
         .child(line(k, "Note", detail(k, &f.note, "Note", "cashflow/receipt/note", |f| &mut f.note), f.note.error.as_ref(), true));
     let mut d = FormDialog::new("cashflow/receipt", if editing { "Edit income" } else { "Add income" })
         .in_book(s, k).width(462.0).open(true)

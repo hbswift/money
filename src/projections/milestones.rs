@@ -106,7 +106,8 @@ pub fn summary(s: &App, k: &Kit, projections: &[Projection], start: Date) -> El 
             }
             None => format!("{target} not reached in {}", super::years_word(selected.years())),
         };
-        let units = if s.todays_money() { "Today\u{2019}s money" } else { "Future dollars" };
+        // B5: "Future dollars" in a dollar book, "Future amounts" in any other.
+        let units = if s.todays_money() { "Today\u{2019}s money" } else if s.symbol().contains('$') { "Future dollars" } else { "Future amounts" };
         let time = format!("{}  \u{b7}  {units}", sc.name);
         let color = series_color(k, index);
         let lead = row().size(34.0, 34.0).radius(17.0).center().fill(color.alpha(0.14))

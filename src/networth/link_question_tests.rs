@@ -194,3 +194,25 @@ fn use_bills_over_a_saved_amount_shown_as_a_draft_clears_both() {
     frames(&mut rt, 2);
     assert_eq!(rt.state.data.paid_pair(m, e, l).amount, None);
 }
+
+/// Gemini 14: deleting the last linked bill from inside a debt's payments goes back to Money
+/// in and out rather than leaving the payments open over no bills.
+#[test]
+fn the_payments_close_when_their_last_bill_goes() {
+    let d = household();
+    let (m, e, l, bill) = ids(&d);
+    let mut rt = runtime(App::scene(d, Route::NetWorth));
+    rt.frame(0.0);
+    rt.update(move |s, _| {
+        s.open_saved_pair(e, l);
+        s.open_saved_payments(m);
+    });
+    frames(&mut rt, 2);
+    assert!(rt.state.networth.saved.as_ref().is_some_and(|f| f.adjust.is_some()));
+    rt.update(move |s, _| {
+        s.expenses.delete = Some(bill);
+        s.confirm_delete_bill();
+    });
+    frames(&mut rt, 2);
+    assert!(rt.state.networth.saved.as_ref().is_some_and(|f| f.adjust.is_none()), "back to Money in and out");
+}

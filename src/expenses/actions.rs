@@ -162,6 +162,7 @@ impl App {
                     if reopen { d.reopen_for_bill(id) } else { Vec::new() }
                 });
                 self.expenses.form = None;
+                self.settle_saved_adjust();
                 if let Some((rid, date)) = reopened.first() {
                     let payee = self.data.reminder(*rid).map(|r| r.payee.clone()).unwrap_or_default();
                     self.expenses.status = Some(super::recurring::Status::said(format!("The {} reminder for {payee} is open again.", date.short())));
@@ -220,6 +221,7 @@ impl App {
                 d.resolve_link_changes(&links);
                 r
             });
+            self.settle_saved_adjust();
             if let Some((rid, date)) = reopened.first() {
                 let payee = self.data.reminder(*rid).map(|r| r.payee.clone()).unwrap_or_default();
                 self.expenses.status = Some(super::recurring::Status::said(format!("The {} reminder for {payee} is open again.", date.short())));

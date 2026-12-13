@@ -191,10 +191,12 @@ fn amounts_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &SavedForm) {
             .child(cell(2, head("Net paid in", true), true)).child(cell(3, head("Growth & costs", true), true)));
     let mut blanks = 0;
     let mut any_linked = false;
+    // Worked out once for the dialog, not once per account (Gemini 19).
+    let split = d.split(f.from, f.to);
     for (i, ln) in f.lines.iter().enumerate() {
         let Some(acc) = d.account(ln.account) else { continue };
         let p = d.paid_pair(ln.account, f.from, f.to);
-        let change = d.split(f.from, f.to).and_then(|x| x.rows.into_iter().find(|r| r.account == ln.account)).and_then(|r| r.change);
+        let change = split.as_ref().and_then(|x| x.rows.iter().find(|r| r.account == ln.account)).and_then(|r| r.change);
         let (what_el, paid_el, paid): (El, El, Option<Money>) = if p.bills > 0 {
             any_linked = true;
             let bills_sum = p.amount.map(|m| m - p.adjustment.unwrap_or_default()).unwrap_or_default();

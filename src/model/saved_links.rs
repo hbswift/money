@@ -41,7 +41,7 @@ pub struct LinkChange {
 
 /// How many bills linked to `account` fall in the pair `from`–`to` of `d` (0 when the pair
 /// isn't there).
-fn linked(d: &Data, account: AccountId, from: SnapshotId, to: SnapshotId) -> usize {
+pub fn linked(d: &Data, account: AccountId, from: SnapshotId, to: SnapshotId) -> usize {
     match (d.snapshot(from), d.snapshot(to)) {
         (Some(e), Some(l)) => d.linked_between(account, e.date, l.date).len(),
         _ => 0,

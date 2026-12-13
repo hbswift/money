@@ -241,3 +241,24 @@ fn income_outside_the_period_and_a_source_called_all() {
     assert!(crate::testutil::node(&tree, &format!("cashflow/receipt-{id}")).is_some(), "{tree}");
     assert!(crate::testutil::shows_text(&tree, "1 entry"), "only the one from All");
 }
+
+/// Gemini 17: typing in Source clears its error, and a date's error is said once.
+#[test]
+fn the_income_forms_errors_clear_and_are_said_once() {
+    let mut app = App::scene(household(), Route::CashFlow);
+    let mut tx = rune::Tx::default();
+    app.open_receipt_form(&mut tx);
+    if let Some(f) = &mut app.cashflow.form {
+        f.source.error = Some("Use at most 80 characters.".into());
+        f.date.error = Some("Enter a date on or before today.".into());
+    }
+    let mut rt = crate::testutil::runtime(app);
+    crate::testutil::frames(&mut rt, 2);
+    let tree = rt.accessibility_json().to_string();
+    assert_eq!(tree.matches("Enter a date on or before today.").count(), 1, "{tree}");
+    rt.update(|_, tx| tx.focus("cashflow/receipt/source", false));
+    crate::testutil::frames(&mut rt, 1);
+    crate::testutil::type_text(&mut rt, "x");
+    crate::testutil::frames(&mut rt, 1);
+    assert!(rt.state.cashflow.form.as_ref().is_some_and(|f| f.source.error.is_none()));
+}

@@ -90,6 +90,16 @@ impl App {
         None
     }
 
+    /// A debt's payments left with no linked bill (the last one unlinked or deleted from
+    /// inside it) go back to Money in and out (B4 point 8), its adjustment draft with them.
+    pub fn settle_saved_adjust(&mut self) {
+        let Some(f) = &mut self.networth.saved else { return };
+        let Some(a) = &f.adjust else { return };
+        if crate::model::saved_links::linked(&self.data, a.account, f.from, f.to) == 0 {
+            f.adjust = None;
+        }
+    }
+
     /// Typed amounts in Money in and out that the bills replaced go with the saved ones.
     pub fn clear_replaced_drafts(&mut self, changes: &[LinkChange]) {
         let Some(f) = &mut self.networth.saved else { return };

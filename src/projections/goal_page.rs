@@ -38,7 +38,11 @@ fn note(s: &App, g: &Goal, st: &Status) -> String {
         let all = if n == 2 { "Both scenarios".to_owned() } else { format!("All {} scenarios", count_words(n)) };
         return format!("{all} reach {target} after {}. {tail}", due.month_long());
     }
-    format!("{} of {n} scenarios reach {target} by {}. {tail}", count_words(by).replace("no", "None"), due.month_year())
+    let some = count_words(by);
+    let some = some.get(..1).map_or_else(String::new, str::to_uppercase) + some.get(1..).unwrap_or("");
+    let some = if by == 0 { "None".to_owned() } else { some };
+    let verb = if by == 1 { "reaches" } else { "reach" };
+    format!("{some} of {} scenarios {verb} {target} by {}. {tail}", count_words(n), due.month_year())
 }
 
 pub fn view(s: &App, k: &Kit, g: &Goal) -> Screen {
