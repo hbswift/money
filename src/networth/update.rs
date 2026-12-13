@@ -32,6 +32,10 @@ pub struct UpdateBalances {
     pub lines: Vec<BalanceLine>,
     /// A problem with the form as a whole.
     pub error: Option<String>,
+    /// Saving would break this many amounts between snapshots (Saved vs grew): asked first.
+    pub breaking: Option<usize>,
+    /// The owner said Continue to that.
+    pub break_ok: bool,
 }
 
 impl UpdateBalances {
@@ -66,6 +70,8 @@ impl UpdateBalances {
             note: TextDraft::new(snap.map_or("", |s| s.note.as_str())),
             lines,
             error: None,
+            breaking: None,
+            break_ok: false,
         }
     }
 }
@@ -90,6 +96,17 @@ fn line(s: &mut App, account: AccountId) -> &mut AmountDraft {
 /// Mounts the dialog in `layer` while it's open.
 pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let Some(f) = &s.networth.update else { return };
+    if let Some(n) = f.breaking {
+        let words = if n == 1 { "This change will remove 1 amount between snapshots. Enter it again for the new dates.".to_owned() } else { format!("This change will remove {n} amounts between snapshots. Enter them again for the new dates.") };
+        crate::ui::ConfirmDialog::new("networth/update/break", "Change these snapshots?", words).width(440.0).open(true).cancel_is_default()
+            .confirm("Continue", |s: &mut App, _: &mut Tx| {
+                if let Some(f) = &mut s.networth.update { f.breaking = None; f.break_ok = true; }
+                s.submit_update_balances();
+            })
+            .on_cancel(|s: &mut App, _: &mut Tx| if let Some(f) = &mut s.networth.update { f.breaking = None; })
+            .build(k, layer);
+        return;
+    }
     let d = &s.data;
     let sym = s.symbol();
     let before = f.baseline(d);

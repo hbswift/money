@@ -97,14 +97,23 @@ fn list(s: &App, k: &Kit, history: &[HistoryEntry]) -> El {
 pub fn confirm_delete(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let Some(snap) = s.networth.delete_snapshot.and_then(|id| s.data.snapshot(id)) else { return };
     let n = snap.balances.len();
+    let mut after = s.data.clone();
+    after.snapshots.retain(|x| x.id != snap.id);
+    let broken = after.broken_paid_in();
+    let extra = match broken {
+        0 => String::new(),
+        1 => " This change will remove 1 amount between snapshots. Enter it again for the new dates.".to_owned(),
+        n => format!(" This change will remove {n} amounts between snapshots. Enter them again for the new dates."),
+    };
     ConfirmDialog::new(
         "networth/delete-snapshot",
         format!("Delete the snapshot of {}?", snap.date.short()),
         format!(
-            "Its {n} balance{} and note will be removed from your history. This can't be undone.",
+            "Its {n} balance{} and note will be removed from your history. This can't be undone.{extra}",
             if n == 1 { "" } else { "s" }
         ),
     )
+    .cancel_is_default()
     .open(true)
     .confirm("Delete snapshot", |s: &mut App, _: &mut Tx| s.confirm_delete_snapshot())
     .on_cancel(|s: &mut App, _: &mut Tx| s.networth.delete_snapshot = None)

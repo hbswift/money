@@ -18,10 +18,16 @@ mod add_account;
 mod cells;
 mod edit_account;
 mod history;
+mod holding_cost;
 mod holding_form;
 mod holdings;
 mod places;
+mod saved;
+mod saved_form;
+#[cfg(test)]
+mod saved_tests;
 mod scenes;
+pub mod scenes_saved;
 mod summary;
 mod table;
 #[cfg(test)]
@@ -53,15 +59,21 @@ pub enum Tab {
     #[default]
     Accounts,
     Snapshots,
+    /// What was paid in and what grew between two snapshots (B4).
+    Saved,
+    /// Every holding across the book's accounts (B8).
+    Holdings,
 }
 
 impl Tab {
-    const ALL: [Tab; 2] = [Tab::Accounts, Tab::Snapshots];
+    const ALL: [Tab; 4] = [Tab::Accounts, Tab::Snapshots, Tab::Saved, Tab::Holdings];
 
     fn label(self) -> &'static str {
         match self {
             Tab::Accounts => "Accounts",
             Tab::Snapshots => "Snapshots",
+            Tab::Saved => "Saved vs grew",
+            Tab::Holdings => "Holdings",
         }
     }
 }
@@ -113,6 +125,13 @@ pub struct Ui {
     pub breakdown: bool,
     /// The history chart's hovered point.
     pub hover: Option<usize>,
+    /// Money in and out (Saved vs grew), while open.
+    pub saved: Option<saved_form::SavedForm>,
+    /// An account's holdings listed as Cost and gain.
+    pub cost_view: bool,
+    pub cost_menu: SelectState,
+    /// Choose an interval, while open.
+    pub choose: Option<saved_form::Choose>,
 }
 
 impl Default for Ui {
@@ -138,6 +157,10 @@ impl Default for Ui {
             delete_snapshot: None,
             breakdown: false,
             hover: None,
+            saved: None,
+            cost_view: false,
+            cost_menu: SelectState::default(),
+            choose: None,
         }
     }
 }
@@ -149,6 +172,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     update::dialog(s, k, layer);
     history::confirm_delete(s, k, layer);
     holding_form::dialogs(s, k, layer);
+    saved_form::dialogs(s, k, layer);
     crate::prices::currency_dialog(s, k, layer);
     if let Some(a) = s.networth.account.and_then(|id| d.account(id)) {
         return account::view(s, cx, k, a, layer);
@@ -179,6 +203,8 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     let body = match s.networth.tab {
         Tab::Accounts => table::view(s, k, fit),
         Tab::Snapshots => history::view(s, k),
+        Tab::Saved => saved::view(s, k, width < 682.0),
+        Tab::Holdings => rune::el(),
     };
     let banner = crate::prices::banner(s, k);
     let ledger = rune::col().w_full().gap(10.0).child(tabs(s, k, layer, fit)).child(body);
@@ -194,7 +220,7 @@ fn header(s: &App, k: &Kit) -> TopBar {
         }
         None => "No balances recorded yet".to_owned(),
     };
-    let add = buttons::secondary("Add account")
+    let add = buttons::secondary("Add account\u{2026}")
         .icon(&icons::PLUS)
         .on_press(|s: &mut App, _: &mut Tx| s.open_add_account())
         .build(k)
@@ -205,7 +231,7 @@ fn header(s: &App, k: &Kit) -> TopBar {
     }
     let mut h = h.action(add);
     if d.active_accounts().next().is_some() {
-        let update = buttons::primary("Update balances")
+        let update = buttons::primary("Update balances\u{2026}")
             .on_press(|s: &mut App, _: &mut Tx| s.open_update_balances(None))
             .build(k)
             .key("networth/update-balances");
@@ -250,7 +276,7 @@ fn tabs(s: &App, k: &Kit, layer: &mut Vec<El>, fit: table::Fit) -> El {
     let labels: Vec<&str> = Tab::ALL.iter().map(|t| t.label()).collect();
     let current = Tab::ALL.iter().position(|t| *t == s.networth.tab);
     let control = SegmentedControl::new(&labels, current)
-        .segment_size(85.0, 30.0)
+        .width(Some(crate::ui::theme::segments_width(k, &labels)))
         .label("View")
         .as_tabs()
         .scrolls(false)
@@ -265,6 +291,11 @@ fn tabs(s: &App, k: &Kit, layer: &mut Vec<El>, fit: table::Fit) -> El {
         .child(row().grow(1.0).child(control));
     if s.networth.tab == Tab::Accounts
         && let Some(p) = table::pickers(s, k, layer, fit)
+    {
+        r = r.child(p);
+    }
+    if s.networth.tab == Tab::Saved
+        && let Some(p) = saved::controls(s, k, layer)
     {
         r = r.child(p);
     }

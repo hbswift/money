@@ -117,6 +117,12 @@ fn picker(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     m.build(k, layer)
 }
 
+/// Link a bill and the months review, for screens that open them (Saved vs grew, the
+/// Overview).
+pub fn shared_dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
+    loans::dialogs(s, k, layer);
+}
+
 pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     receipt_form::dialogs(s, k, layer);
     loans::dialogs(s, k, layer);

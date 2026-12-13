@@ -55,6 +55,10 @@ pub struct HoldingForm {
     pub unit: WeightUnit,
     /// Holdings added since the dialog opened ("Add another"), oldest first.
     pub added: Vec<HoldingId>,
+    /// The total cost of the position (optional).
+    pub cost: AmountDraft,
+    /// The quantity when the form opened (a change asks to check the cost).
+    pub opened_quantity: Option<Quantity>,
 }
 
 impl Default for HoldingForm {
@@ -73,6 +77,8 @@ impl Default for HoldingForm {
             metal_menu: SelectState::default(),
             unit: WeightUnit::TroyOunce,
             added: Vec::new(),
+            cost: AmountDraft::default(),
+            opened_quantity: None,
         }
     }
 }
@@ -105,6 +111,8 @@ impl HoldingForm {
             name: TextDraft::new(&h.name),
             shares: TextDraft::new(&if h.quantity.is_zero() { String::new() } else { h.quantity.plain() }),
             value: AmountDraft::new((!h.value.is_zero()).then_some(h.value)),
+            cost: AmountDraft::grouped(h.cost),
+            opened_quantity: Some(h.quantity),
             ..HoldingForm::default()
         }
     }
@@ -238,6 +246,20 @@ impl App {
                 HoldingInput { name: name?, value: value?, ..Default::default() }
             }
         };
+        let cost = if f.cost.edit.text.trim().is_empty() {
+            f.cost.error = None;
+            Some(None)
+        } else {
+            match f.cost.validate(&symbol, true) {
+                Some(m) if m.is_negative() => {
+                    f.cost.error = Some("Enter a positive amount.".into());
+                    None
+                }
+                Some(m) => Some(Some(m)),
+                None => None,
+            }
+        };
+        let input = HoldingInput { cost: cost?, ..input };
         let account = f.account;
         match f.editing {
             Some(id) => {
@@ -428,6 +450,7 @@ fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &HoldingForm) {
             d = d.field(name("Name", "Money market fund")).field(value);
         }
     }
+    d = d.field(super::holding_cost::cost_field(s, k, f));
     d = d.field(after(s, k, f));
     if editing {
         let remove = Button::new("Remove holding\u{2026}").disabled(crate::ui::edits::locked())

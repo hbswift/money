@@ -39,6 +39,18 @@ use rune_kit::{Kit, SegmentedControl, SelectState, TableState};
 
 pub use bill_form::{BillForm, FIRST_FIELD};
 
+/// The bill form and its delete confirmation, for screens that open them (the Overview,
+/// Saved vs grew).
+pub fn shared_dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
+    bill_form::dialog(s, k, layer);
+    bill_form::delete_dialog(s, k, layer);
+    recurring_dialogs(s, k, layer);
+}
+
+fn recurring_dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
+    reminder_form::dialogs(s, k, layer);
+}
+
 /// A category's name as Expenses shows it (archived and unknown marked).
 pub fn category_name(d: &Data, id: CategoryId) -> String {
     summary::category_label(d, id)

@@ -194,7 +194,16 @@ impl App {
             return None;
         }
         let (editing, note) = (form.editing, form.note.value().to_owned());
-        let id = self.edit(|d| d.save_snapshot(editing, date, &note, balances));
+        let breaking = self.data.paid_in_broken_by(date, editing);
+        if breaking > 0 && !form.break_ok {
+            form.breaking = Some(breaking);
+            return None;
+        }
+        let id = self.edit(|d| {
+            let id = d.save_snapshot(editing, date, &note, balances);
+            d.prune_paid_in();
+            id
+        });
         self.networth.update = None;
         // Show what changed: Compare and the cards default to the latest two again.
         self.networth.compare.from = None;
@@ -205,7 +214,10 @@ impl App {
     /// Deletes the snapshot awaiting confirmation.
     pub fn confirm_delete_snapshot(&mut self) {
         if let Some(id) = self.networth.delete_snapshot.take() {
-            self.edit(|d| d.delete_snapshot(id));
+            self.edit(|d| {
+                d.delete_snapshot(id);
+                d.prune_paid_in();
+            });
             self.networth.snapshots.clear_selection();
         }
     }

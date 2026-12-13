@@ -279,6 +279,14 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
     }
     crate::books::dialogs(s, &k, &mut layer);
     crate::csv::dialog(s, &k, &mut layer);
+    // The bill form and Link a bill open from other screens too (Net worth's Saved vs grew,
+    // the Overview): mounted wherever their own screen isn't.
+    if s.route != Route::Expenses && s.books.locked.is_none() {
+        crate::expenses::shared_dialogs(s, &k, &mut layer);
+    }
+    if s.route != Route::CashFlow && s.books.locked.is_none() {
+        crate::cashflow::shared_dialogs(s, &k, &mut layer);
+    }
     let sidebar_w = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
     let (toolbar, scope_row) = toolbar(s, &k, &mut layer, bar, cx.window_size().0 - sidebar_w, cx.titlebar_inset());
     let mut main = col().key("main").w_full().h_full().min_h(0.0);

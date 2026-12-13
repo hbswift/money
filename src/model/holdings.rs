@@ -324,6 +324,8 @@ pub struct HoldingInput {
     pub coin: String,
     pub metal: Option<Metal>,
     pub unit: WeightUnit,
+    /// The total cost of the position (B4), when entered.
+    pub cost: Option<Money>,
 }
 
 /// A ticker as stored: trimmed and upper-cased. `Err` says why it can't be one.
@@ -403,8 +405,8 @@ impl Data {
     /// Adds a holding to `account`. Returns its id.
     pub fn add_holding(&mut self, account: AccountId, input: HoldingInput) -> HoldingId {
         let id = HoldingId(self.new_id());
-        let HoldingInput { name, ticker, quantity, value, coin, metal, unit } = input;
-        self.holdings.push(Holding { id, account, name: name.trim().to_owned(), ticker, coin, metal, unit, quantity, value, quote: None, cost: None });
+        let HoldingInput { name, ticker, quantity, value, coin, metal, unit, cost } = input;
+        self.holdings.push(Holding { id, account, name: name.trim().to_owned(), ticker, coin, metal, unit, quantity, value, quote: None, cost });
         id
     }
 
@@ -422,6 +424,7 @@ impl Data {
         h.unit = input.unit;
         h.quantity = input.quantity;
         h.value = input.value;
+        h.cost = input.cost;
         true
     }
 
