@@ -42,6 +42,7 @@ pub fn odd_files() -> Vec<Vec<u8>> {
         r#"{"version": 1, "accounts": [{"id": 1, "name": "a", "category": "cash", "later": "\udc00"}]}"#,
         r#"{"version": 1, "accounts": [{"id": 1, "name": "\ud800", "category": "cash"}]}"#,
         r#"{"version": 1, "accounts": [], "\ud800": 1}"#,
+        r#"{"version": 1, "accounts": [], "later": {"deep": [{"\udc00": 1}]}}"#,
         r#"{"version": 1, "accounts": [], "later": "\ud83d\ude00", "\u0062ills": []}"#,
         // Numbers nothing can hold, and ones only a float can.
         r#"{"version": 1, "accounts": [], "later": 1e400}"#,
@@ -71,6 +72,7 @@ pub fn odd_files() -> Vec<Vec<u8>> {
         r#"{"version": 1, "accounts": [], "later": "ab?"}"#,
         r#"{"version": 1, "accounts": [{"id": 1, "name": "?", "category": "cash"}]}"#,
         r#"{"version": 1, "accounts": [], "la?er": 1}"#,
+        r#"{"version": 1, "accounts": [], "later": [{"k?y": 1}]}"#,
         r#"{"version": 99, "accounts": "?"}"#,
         r#"{"money_encrypted": 1, "data": "?"}"#,
         r#"["caf?"]"#,
@@ -82,6 +84,8 @@ pub fn odd_files() -> Vec<Vec<u8>> {
     for levels in [120, 125, 126, 127, 128, 200, 5000] {
         files.push(deep(levels).into_bytes());
         files.push(format!("{}{}", "[".repeat(levels), "]".repeat(levels)).into_bytes());
+        // And in objects, which a value inside a field Money doesn't know may be.
+        files.push(format!(r#"{{"version": 1, "accounts": [], "later": {}1{}}}"#, r#"{"a": "#.repeat(levels), "}".repeat(levels)).into_bytes());
     }
     files
 }

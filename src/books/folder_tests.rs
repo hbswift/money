@@ -300,6 +300,37 @@ fn a_file_that_is_damaged_or_odd_is_read_as_it_always_was() {
 }
 
 #[test]
+fn a_wrong_value_in_a_book_is_said_as_it_always_was_with_its_place() {
+    // Each is JSON, and each has a value Money can't take where it reads one. serde_json
+    // calls some of these faults of syntax when it reads from the bytes (the kinds, the
+    // amount-or-percent, the pair), which a file that is JSON must never be told.
+    for book in [
+        r#"{"version": 1, "accounts": 7}"#,
+        r#"{"version": 1, "accounts": [{"id": 1, "name": "a", "category": 0}]}"#,
+        r#"{"version": 1, "accounts": [{"id": 1, "name": "a", "category": null}]}"#,
+        r#"{"version": 1, "accounts": [{"id": 1, "name": "a", "category": {}}]}"#,
+        r#"{"version": 1, "accounts": [{"id": 1, "name": "a", "category": []}]}"#,
+        r#"{"version": 1, "accounts": [{"id": 1, "name": "a", "category": "castle"}]}"#,
+        r#"{"version": 1, "accounts": [{"id": "one", "name": "a", "category": "cash"}]}"#,
+        r#"{"version": 1, "accounts": [{"name": "a", "category": "cash"}]}"#,
+        r#"{"version": 1, "bills": [{"id": 1, "date": "2026-02-30", "category": 1, "amount": 100}]}"#,
+        r#"{"version": 1, "bills": [{"id": 1, "date": "2026-02-03", "category": 1, "amount": 1.5}]}"#,
+        r#"{"version": 1, "bills": [{"id": 1, "date": "2026-02-03", "category": 1, "amount": 9223372036854775808}]}"#,
+        r#"{"version": 1, "settings": {}, "retire": {"counted": [[1, true, 99]]}}"#,
+        r#"{"version": 1, "settings": {}, "invest": {"cadence": 12}}"#,
+        r#"{"version": 1, "settings": ["$", "blue", "book", "", false, [], 1, 2, 3]}"#,
+    ] {
+        let (Err(ReadError::Damaged(now)), Err(ReadError::Damaged(before))) = (parse(book.as_bytes()), parse_as_it_was(book.as_bytes())) else {
+            panic!("{book}: {:?}, and as it was {:?}", parse(book.as_bytes()).err(), parse_as_it_was(book.as_bytes()).err())
+        };
+        assert_eq!(before, "unexpected contents: a value is missing, of the wrong kind or out of range", "{book}");
+        let (words, place) = now.split_once(", at line 1, column ").unwrap_or((&now, ""));
+        assert_eq!(words, before, "{book}");
+        assert!(place.parse::<usize>().is_ok_and(|column| column > 14 && column <= book.len() + 1), "{book}: {now}");
+    }
+}
+
+#[test]
 fn a_book_read_straight_from_its_bytes_is_the_book_read_through_a_value() {
     use crate::model::demo_more as more;
     let books = [

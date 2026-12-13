@@ -939,7 +939,9 @@ How the code implements these:
   from reading through a `Value`: a section or field Money reads, given twice in one
   object, is damage ("unexpected contents", the corrupt-file rule), where a `Value`
   silently kept the last (a field Money doesn't read, given twice, is skipped as ever);
-  and a fault inside a book is said with its line and column.
+  and a fault inside a book is said with its line and column, always as a wrong value
+  (`crypt::value_fault`: the file is JSON by then, though serde_json calls some wrong
+  values faults of syntax).
 - Writes go to `<file>.tmp`, fsync, rename. Creating and renaming place the file with a hard
   link (which can't overwrite) and refuse a name that's there.
 - **Migration** (`books::migrate`, run in `main` before the event loop): `money.json` from before

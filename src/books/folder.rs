@@ -11,7 +11,7 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use super::crypt::{self, Envelope, EnvelopeError, Lock, json_fault};
+use super::crypt::{self, Envelope, EnvelopeError, Lock, json_fault, value_fault};
 use super::sniff::{self, Top};
 use super::vault::Keys;
 use crate::model::{BookColor, BookIcon, BookSummary, Data, VERSION};
@@ -141,8 +141,9 @@ fn plain(bytes: &[u8], top: Option<Top>) -> Result<Data, ReadError> {
         Some(_) if !top.money => return Err(ReadError::NotMoney),
         Some(_) => {}
     }
+    // `top` was read from these bytes, so they are JSON: what fails here is a value.
     let mut data: Data =
-        serde_json::from_slice(bytes).map_err(|e| ReadError::Damaged(format!("unexpected contents: {}", json_fault(&e))))?;
+        serde_json::from_slice(bytes).map_err(|e| ReadError::Damaged(format!("unexpected contents: {}", value_fault(&e))))?;
     data.version = VERSION;
     data.normalize();
     Ok(data)
