@@ -170,30 +170,41 @@ impl Money {
 
     /// `$1,234.50`, `−$50.00`: grouped, two decimals, typographic minus before the symbol.
     pub fn format(self, symbol: &str) -> String {
-        let sign = if self.0 < 0 { MINUS.to_string() } else { String::new() };
-        format!("{sign}{symbol}{}", self.grouped_abs())
+        let mut out = String::with_capacity(symbol.len() + 28);
+        if self.0 < 0 {
+            out.push(MINUS);
+        }
+        out.push_str(symbol);
+        push_grouped_cents(&mut out, self.0.unsigned_abs());
+        out
     }
 
     /// `$1,235`, `−$50`: rounded to whole units (half away from zero), for headline figures
     /// where cents are noise.
     pub fn format_whole(self, symbol: &str) -> String {
-        let sign = if self.0 < 0 { MINUS.to_string() } else { String::new() };
         let abs = self.0.unsigned_abs();
         let units = abs / 100 + u64::from(abs % 100 >= 50);
-        if units == 0 {
-            return format!("{symbol}0");
+        let mut out = String::with_capacity(symbol.len() + 28);
+        // Nothing is neither more nor less than nothing: `$0`, never `−$0`.
+        if self.0 < 0 && units != 0 {
+            out.push(MINUS);
         }
-        format!("{sign}{symbol}{}", group_thousands(units))
+        out.push_str(symbol);
+        push_grouped(&mut out, units);
+        out
     }
 
     /// `+$1,234.50` / `−$50.00` / `$0.00`: for changes and deltas.
     pub fn format_signed(self, symbol: &str) -> String {
-        let sign = match self.0 {
-            0 => "",
-            c if c > 0 => "+",
-            _ => "\u{2212}",
-        };
-        format!("{sign}{symbol}{}", self.grouped_abs())
+        let mut out = String::with_capacity(symbol.len() + 28);
+        match self.0 {
+            0 => {}
+            c if c > 0 => out.push('+'),
+            _ => out.push(MINUS),
+        }
+        out.push_str(symbol);
+        push_grouped_cents(&mut out, self.0.unsigned_abs());
+        out
     }
 
     /// `1234.50` / `-50.00`: what an amount field is prefilled with (no symbol or grouping, so
@@ -206,7 +217,7 @@ impl Money {
 
     /// `$950`, `$12.5K`, `$1.25M`, `−$3B`: short labels for chart axes and dense summaries.
     pub fn format_compact(self, symbol: &str) -> String {
-        let sign = if self.0 < 0 { MINUS.to_string() } else { String::new() };
+        use std::fmt::Write as _;
         let units = self.0.unsigned_abs() as f64 / 100.0;
         let (value, suffix) = match units {
             u if u >= 1e12 => (u / 1e12, "T"),
@@ -215,37 +226,65 @@ impl Money {
             u if u >= 1e3 => (u / 1e3, "K"),
             u => (u, ""),
         };
-        let mut digits = if suffix.is_empty() || value >= 100.0 {
-            format!("{value:.0}")
-        } else if value >= 10.0 {
-            format!("{value:.1}")
-        } else {
-            format!("{value:.2}")
-        };
-        if digits.contains('.') {
-            let trimmed = digits.trim_end_matches('0').trim_end_matches('.').len();
-            digits.truncate(trimmed);
+        let mut out = String::with_capacity(symbol.len() + 16);
+        if self.0 < 0 {
+            out.push(MINUS);
         }
-        format!("{sign}{symbol}{digits}{suffix}")
+        out.push_str(symbol);
+        // Writing to a `String` cannot fail.
+        let digits = out.len();
+        let _ = if suffix.is_empty() || value >= 100.0 {
+            write!(out, "{value:.0}")
+        } else if value >= 10.0 {
+            write!(out, "{value:.1}")
+        } else {
+            write!(out, "{value:.2}")
+        };
+        if out[digits..].contains('.') {
+            let kept = digits + out[digits..].trim_end_matches('0').trim_end_matches('.').len();
+            out.truncate(kept);
+        }
+        out.push_str(suffix);
+        out
     }
+}
 
-    /// `1,234.50` for the absolute value.
-    fn grouped_abs(self) -> String {
-        let abs = self.0.unsigned_abs();
-        format!("{}.{:02}", group_thousands(abs / 100), abs % 100)
+/// Appends `1,234.50` for `cents`.
+fn push_grouped_cents(out: &mut String, cents: u64) {
+    push_grouped(out, cents / 100);
+    let part = (cents % 100) as u8;
+    out.push('.');
+    out.push(char::from(b'0' + part / 10));
+    out.push(char::from(b'0' + part % 10));
+}
+
+/// Appends `n` grouped in thousands (`1,234,567`), straight into `out`: an amount is written
+/// hundreds of times a frame, and each used to build three or four strings on the way.
+fn push_grouped(out: &mut String, n: u64) {
+    // A `u64` has at most twenty digits; they come out lowest first.
+    let mut digits = [0u8; 20];
+    let mut len = 0;
+    let mut rest = n;
+    loop {
+        digits[len] = b'0' + (rest % 10) as u8;
+        len += 1;
+        rest /= 10;
+        if rest == 0 {
+            break;
+        }
+    }
+    for place in (0..len).rev() {
+        out.push(char::from(digits[place]));
+        if place > 0 && place % 3 == 0 {
+            out.push(',');
+        }
     }
 }
 
 /// `1234567` as `1,234,567`.
 pub fn group_thousands(n: u64) -> String {
-    let digits = n.to_string();
-    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
-    for (i, ch) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(ch);
-    }
+    let mut out = String::with_capacity(26);
+    push_grouped(&mut out, n);
     out
 }
 

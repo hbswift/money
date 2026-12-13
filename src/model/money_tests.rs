@@ -147,3 +147,99 @@ fn serializes_as_plain_cents() {
     let back: Money = serde_json::from_str("99").unwrap_or_default();
     assert_eq!(back, Money::from_cents(99));
 }
+
+/// The formats as they were first written (a string built per part), kept here as the
+/// reference the one-string versions are checked against.
+mod plainly {
+    use super::MINUS;
+
+    pub fn grouped(n: u64) -> String {
+        let digits = n.to_string();
+        let mut out = String::new();
+        for (i, ch) in digits.chars().enumerate() {
+            if i > 0 && (digits.len() - i).is_multiple_of(3) {
+                out.push(',');
+            }
+            out.push(ch);
+        }
+        out
+    }
+
+    fn sign(cents: i64) -> String {
+        if cents < 0 { MINUS.to_string() } else { String::new() }
+    }
+
+    pub fn format(cents: i64, symbol: &str) -> String {
+        let abs = cents.unsigned_abs();
+        format!("{}{symbol}{}.{:02}", sign(cents), grouped(abs / 100), abs % 100)
+    }
+
+    pub fn whole(cents: i64, symbol: &str) -> String {
+        let abs = cents.unsigned_abs();
+        let units = abs / 100 + u64::from(abs % 100 >= 50);
+        if units == 0 { format!("{symbol}0") } else { format!("{}{symbol}{}", sign(cents), grouped(units)) }
+    }
+
+    pub fn signed(cents: i64, symbol: &str) -> String {
+        let abs = cents.unsigned_abs();
+        let plus = if cents > 0 { "+" } else { "" };
+        format!("{plus}{}{symbol}{}.{:02}", sign(cents), grouped(abs / 100), abs % 100)
+    }
+
+    pub fn compact(cents: i64, symbol: &str) -> String {
+        let units = cents.unsigned_abs() as f64 / 100.0;
+        let (value, suffix) = match units {
+            u if u >= 1e12 => (u / 1e12, "T"),
+            u if u >= 1e9 => (u / 1e9, "B"),
+            u if u >= 1e6 => (u / 1e6, "M"),
+            u if u >= 1e3 => (u / 1e3, "K"),
+            u => (u, ""),
+        };
+        let mut digits = if suffix.is_empty() || value >= 100.0 {
+            format!("{value:.0}")
+        } else if value >= 10.0 {
+            format!("{value:.1}")
+        } else {
+            format!("{value:.2}")
+        };
+        if digits.contains('.') {
+            let trimmed = digits.trim_end_matches('0').trim_end_matches('.').len();
+            digits.truncate(trimmed);
+        }
+        format!("{}{symbol}{digits}{suffix}", sign(cents))
+    }
+}
+
+#[test]
+fn every_format_reads_as_it_did_when_built_part_by_part() {
+    // The edges of every digit count and of every rounding and compact step, both signs, and
+    // a spread in between.
+    let mut amounts: Vec<i64> = vec![0, i64::MAX, i64::MIN, i64::MIN + 1, MAX_CENTS, -MAX_CENTS];
+    let mut power: i64 = 1;
+    for _ in 0..18 {
+        for near in [-51, -50, -49, -1, 0, 1, 49, 50, 51] {
+            for scale in [1, 5, 9] {
+                let n = power.saturating_mul(scale).saturating_add(near);
+                amounts.extend([n, -n]);
+            }
+        }
+        power *= 10;
+    }
+    let mut seed: u64 = 0x9E37_79B9_7F4A_7C15;
+    for i in 0..20_000 {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        // Every magnitude, not only the largest: fewer bits kept as `i` goes round.
+        amounts.push((seed as i64) >> (i % 60));
+    }
+    for cents in amounts {
+        let m = Money::from_cents(cents);
+        for symbol in ["$", "\u{20ac}", "kr", "CHF", ""] {
+            assert_eq!(m.format(symbol), plainly::format(cents, symbol), "format {cents}");
+            assert_eq!(m.format_whole(symbol), plainly::whole(cents, symbol), "whole {cents}");
+            assert_eq!(m.format_signed(symbol), plainly::signed(cents, symbol), "signed {cents}");
+            assert_eq!(m.format_compact(symbol), plainly::compact(cents, symbol), "compact {cents}");
+        }
+        assert_eq!(group_thousands(cents.unsigned_abs()), plainly::grouped(cents.unsigned_abs()));
+    }
+    assert_eq!(group_thousands(u64::MAX), "18,446,744,073,709,551,615");
+}
