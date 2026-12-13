@@ -184,18 +184,12 @@ impl Data {
     }
 
     /// How many entries a snapshot dated `date` (new, or `moving` to that date) would break.
+    /// Worked out on the save itself (`Data::save_snapshot` on a copy), so what is counted is
+    /// what saving would remove.
     pub fn paid_in_broken_by(&self, date: Date, moving: Option<SnapshotId>) -> usize {
         let mut d = self.clone();
-        if let Some(id) = moving {
-            if let Some(s) = d.snapshots.iter_mut().find(|s| s.id == id) {
-                s.date = date;
-            }
-            d.snapshots.sort_by_key(|s| s.date);
-        } else if d.snapshot_on(date).is_none() {
-            let id = SnapshotId(u64::MAX);
-            d.snapshots.push(super::Snapshot { id, date, note: String::new(), balances: Vec::new() });
-            d.snapshots.sort_by_key(|s| s.date);
-        }
+        let balances = moving.and_then(|id| d.snapshot(id)).map(|s| s.balances.clone()).unwrap_or_default();
+        d.save_snapshot(moving, date, "", balances);
         d.broken_paid_in()
     }
 }

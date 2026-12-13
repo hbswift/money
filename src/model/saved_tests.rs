@@ -67,3 +67,28 @@ fn a_snapshot_between_a_pair_breaks_its_entries() {
     d.prune_paid_in();
     assert_eq!(d.paid_in.len(), n - 8);
 }
+
+/// Astra 2: a snapshot moved to a free date between the same neighbours keeps its id, so its
+/// pairs' entries stay; the count asked about first is the save's own.
+#[test]
+fn moving_a_snapshot_between_the_same_neighbours_keeps_what_was_entered() {
+    let mut d = crate::model::household::with_paid_in(crate::model::household::household());
+    let oct = d.snapshot_on(Date::new(2026, 10, 1).unwrap_or_else(|| panic!("date"))).map(|s| s.id).unwrap_or_else(|| panic!("Oct 1"));
+    let before = d.paid_in.clone();
+    assert!(before.iter().any(|p| p.from == oct || p.to == oct), "entries on Oct 1's pairs");
+    let to = Date::new(2026, 10, 2).unwrap_or_else(|| panic!("date"));
+    assert_eq!(d.paid_in_broken_by(to, Some(oct)), 0);
+    let balances = d.snapshot(oct).map(|s| s.balances.clone()).unwrap_or_default();
+    let id = d.save_snapshot(Some(oct), to, "", balances);
+    d.prune_paid_in();
+    assert_eq!(id, oct, "the same snapshot, on its new date");
+    assert_eq!(d.paid_in, before, "nothing entered for its pairs went");
+    // Moved across a neighbour, its pairs break, and the count said so beforehand.
+    let far = Date::new(2026, 11, 10).unwrap_or_else(|| panic!("date"));
+    let said = d.paid_in_broken_by(far, Some(oct));
+    assert!(said > 0);
+    let balances = d.snapshot(oct).map(|s| s.balances.clone()).unwrap_or_default();
+    d.save_snapshot(Some(oct), far, "", balances);
+    let broken = d.broken_paid_in();
+    assert_eq!(broken, said);
+}
