@@ -251,6 +251,7 @@ pub(super) fn book_menu(s: &App, k: &Kit, layer: &mut Vec<El>, list: &[Pick], at
         .role("button")
         .label(format!("Book for backup history, {name}"))
         .focusable(true)
+        .press_on_return()
         .expanded(s.backups.book_menu)
         .on_press(|s: &mut App, _: &mut Tx| s.backups.book_menu = !s.backups.book_menu)
         .child(book_tile(k, pick.color, pick.icon, 21.0))
@@ -263,7 +264,7 @@ pub(super) fn book_menu(s: &App, k: &Kit, layer: &mut Vec<El>, list: &[Pick], at
         let dir = p.history.filter(|h| h.deleted.is_some()).map(|h| h.dir.clone());
         menu = menu.item(
             MenuItem::new(label_of(p, list))
-                .key(format!("backups/book/{n}"))
+                .key(format!("backups/book/{}", p.history.map_or_else(|| p.name.clone(), |h| h.dir.display().to_string())))
                 .lead(book_tile(k, p.color, p.icon, 20.0))
                 .checked(n == at)
                 .on_select(move |s: &mut App| {
@@ -276,6 +277,11 @@ pub(super) fn book_menu(s: &App, k: &Kit, layer: &mut Vec<El>, list: &[Pick], at
         );
     }
     menu.build(k, layer)
+}
+
+/// A copy's key: when it was made (one copy per instant in a book's history).
+pub fn copy_key(c: &Copy) -> String {
+    c.at.format("%Y%m%d-%H%M%S").to_string()
 }
 
 /// The table's column widths at `width`: date, time, kept as, file, size, the button.
@@ -321,7 +327,7 @@ pub(super) fn table(k: &Kit, fit: Fit, h: &History) -> El {
     let mut link = k.clone();
     link.c.text_base = k.c.text_accent;
     link.ty.small_medium = theme::body(13.1, 530.0, 18.0);
-    let rows = h.copies.iter().enumerate().map(|(n, c): (usize, &Copy)| {
+    let rows = h.copies.iter().map(|c: &Copy| {
         let day = Date::from_naive(c.at.date()).short();
         let time = time_words(c.at);
         let restore_label = format!("Restore {} from {day} at {time}\u{2026}", h.name);
@@ -331,12 +337,12 @@ pub(super) fn table(k: &Kit, fit: Fit, h: &History) -> El {
             .on_press(move |s: &mut App, _: &mut Tx| s.restore_backup(path.clone(), book.clone(), at))
             .build(&link)
             .label(restore_label)
-            .key(format!("backups/restore-{n}"));
+            .key(format!("backups/restore-{}", copy_key(c)));
         let (glyph, kind) = if c.encrypted { (&icons::LOCK, "Encrypted") } else { (&icons::FILE, "Readable") };
         let file = row().gap(7.0).items_center().child(icon(glyph, 14.0).color(k.c.icon_muted)).child(text(kind).font(k.ty.ui).color(k.c.text_base).single_line());
         rule(
             row()
-                .key(format!("backups/row-{n}"))
+                .key(format!("backups/row-{}", copy_key(c)))
                 .w_full()
                 .h(row_h)
                 .px(inset)

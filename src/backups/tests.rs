@@ -31,6 +31,12 @@ fn launch(dir: &TempDir, vault: &Vault, last: Option<&str>) -> Runtime<App> {
     rt
 }
 
+/// Restore… on the newest copy shown.
+fn restore_newest(rt: &mut Runtime<App>) {
+    let key = rt.state.backups.state.books.iter().flat_map(|h| h.copies.first()).max_by_key(|c| c.at).map(crate::backups::page::copy_key).unwrap_or_default();
+    rt.click(&format!("backups/restore-{key}"));
+}
+
 /// An edit to the open book, written now.
 fn edit_and_save(rt: &mut Runtime<App>, name: &str) {
     rt.update(|s, _| {
@@ -57,7 +63,7 @@ fn a_save_keeps_the_book_as_it_was_and_restoring_it_makes_a_new_book() {
     let tree = rt.accessibility_json();
     assert!(shows_text(&tree, "1 backup") && shows_text(&tree, "Readable"));
     // Restore…: the import preview, in a backup's words, then a new book.
-    rt.click("backups/restore-0");
+    restore_newest(&mut rt);
     settle(&mut rt);
     let tree = rt.accessibility_json();
     assert!(shows_text(&tree, "Readable Money file \u{b7} Nov 20, 2026"), "{tree}");
@@ -78,7 +84,7 @@ fn a_restore_waits_for_a_free_name_and_says_so() {
     edit_and_save(&mut rt, "Joint");
     rt.update(|s, tx| s.open_backups(true, tx));
     settle(&mut rt);
-    rt.click("backups/restore-0");
+    restore_newest(&mut rt);
     settle(&mut rt);
     // Home 2 appears (in Finder, say) while the preview is up.
     folder::create(&dir.0, "Home 2", &Data::new_file()).unwrap_or_else(|e| panic!("{e}"));
@@ -95,7 +101,7 @@ fn a_backup_that_changed_or_went_since_its_preview_isnt_imported() {
     rt.update(|s, tx| s.open_backups(true, tx));
     settle(&mut rt);
     let copy = rt.state.backups.state.live("Home").map(|h| h.copies[0].path.clone()).unwrap_or_default();
-    rt.click("backups/restore-0");
+    restore_newest(&mut rt);
     settle(&mut rt);
     // Changed: read again, and looked at again before it can be imported.
     folder::write(&copy, &Data::new_file()).unwrap_or_else(|e| panic!("{e}"));
@@ -119,7 +125,7 @@ fn an_import_that_cant_write_its_book_says_so_and_keeps_the_preview() {
     edit_and_save(&mut rt, "Joint");
     rt.update(|s, tx| s.open_backups(true, tx));
     settle(&mut rt);
-    rt.click("backups/restore-0");
+    restore_newest(&mut rt);
     settle(&mut rt);
     // A folder where the new book's temp file goes (tests' way of failing a write).
     std::fs::create_dir_all(folder::books_dir(&dir.0).join("Home 2.json.tmp")).ok();
@@ -253,13 +259,13 @@ fn a_deleted_books_copies_stay_and_can_be_restored_from_the_first_launch_screen(
     rt.click("first/restore");
     frames(&mut rt, 3);
     assert!(shows_text(&rt.accessibility_json(), "Cabin was deleted on Nov 4, 2026"));
-    rt.click("backups/restore-0");
+    restore_newest(&mut rt);
     settle(&mut rt);
     assert!(!rt.state.backups.recovery, "the list steps aside for the preview");
     rt.click("books/import/cancel");
     frames(&mut rt, 3);
     assert!(rt.state.backups.recovery, "and comes back when it is cancelled");
-    rt.click("backups/restore-0");
+    restore_newest(&mut rt);
     settle(&mut rt);
     rt.click("books/import/submit");
     settle(&mut rt);
