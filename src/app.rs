@@ -91,6 +91,8 @@ pub struct App {
     pub pay: crate::pay::Ui,
     pub retirement: crate::retirement::Ui,
     pub settings: crate::settings::Ui,
+    /// Backups (`crate::backups`): this Mac's, kept when another book opens.
+    pub backups: crate::backups::Ui,
     pub gallery: crate::ui::gallery::Ui,
     /// "Refresh prices": its state, and where prices come from (`None` in scenes and tests
     /// unless a test supplies canned ones; only `main` supplies the network).
@@ -130,6 +132,7 @@ impl App {
             pay: Default::default(),
             retirement: Default::default(),
             settings: Default::default(),
+            backups: Default::default(),
             gallery: Default::default(),
             prices: Default::default(),
             price_source: None,
@@ -164,6 +167,11 @@ impl App {
             (Some((name, data)), _) => {
                 app.open_book(name, data);
                 app.books.security = startup.security;
+            }
+            (None, _) if startup.newer.is_some() => {
+                if let Some((name, color, icon)) = startup.newer {
+                    app.show_newer(name, color, icon);
+                }
             }
             (None, Some((name, color, icon))) => {
                 // Its lock screen; the store says in a moment whether a fingerprint opens it.
@@ -207,13 +215,19 @@ impl App {
     /// Changes the document and schedules a save. The only way views and handlers modify
     /// [`App::data`].
     pub fn edit<R>(&mut self, f: impl FnOnce(&mut Data) -> R) -> R {
+        // A book saved by a newer Money is only looked at (`books::guard`): a change goes to a
+        // copy that is thrown away, and nothing is marked to be saved.
+        if self.read_only() {
+            let mut scratch = self.data.clone();
+            return f(&mut scratch);
+        }
         self.dirty = true;
         f(&mut self.data)
     }
 
     /// Whether this app writes to a data file (false in scenes and most tests).
     pub fn saves(&self) -> bool {
-        self.store.is_some() && self.book.is_some() && self.books.locked.is_none()
+        self.store.is_some() && self.book.is_some() && self.books.locked.is_none() && !self.read_only()
     }
 
     /// Whether there are edits the store hasn't been handed yet.
@@ -266,7 +280,8 @@ impl App {
             return;
         }
         // A locked book has nothing in memory to save: its file is never written from here.
-        if self.books.locked.is_some() {
+        // Nor is a newer Money's book (`books::guard`).
+        if self.books.locked.is_some() || self.read_only() {
             self.dirty = false;
             return;
         }
@@ -290,6 +305,10 @@ impl App {
         // The set time is up: the open book asks for its password (or a fingerprint) again.
         changed |= self.lock_if_time_is_up();
         changed |= self.poll_prices();
+        if let Some(state) = self.store.as_ref().and_then(Store::take_backups) {
+            self.backups.state = state;
+            changed = true;
+        }
         let replies = self.store.as_ref().map(Store::take_replies).unwrap_or_default();
         for reply in replies {
             changed = true;

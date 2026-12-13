@@ -38,7 +38,7 @@ fn round_trip() {
     assert_eq!(names, ["Home.json"], "no temp file left behind");
     assert_eq!(saved(&dir.0, "Home"), data);
     let text = std::fs::read_to_string(book_path(&dir.0, "Home")).unwrap_or_default();
-    assert!(text.contains("\"version\": 1"), "versioned JSON");
+    assert!(text.contains("\"version\": 2"), "versioned JSON");
 }
 
 #[test]

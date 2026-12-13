@@ -7,14 +7,13 @@
 //! holds another book: creating and renaming refuse a name that exists (a hard link, which
 //! can't overwrite, where the disk has them).
 
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use super::crypt::{self, Envelope, EnvelopeError, Lock, json_fault, value_fault};
 use super::sniff::{self, Top};
 use super::vault::Keys;
-use crate::model::{BookColor, BookIcon, BookSummary, Data, VERSION};
+use crate::model::{BookColor, BookIcon, BookSummary, Data, LEVEL, VERSION};
 
 /// The folder of books inside the data folder.
 pub const BOOKS_DIR: &str = "Books";
@@ -141,10 +140,18 @@ fn plain(bytes: &[u8], top: Option<Top>) -> Result<Data, ReadError> {
         Some(_) if !top.money => return Err(ReadError::NotMoney),
         Some(_) => {}
     }
-    // `top` was read from these bytes, so they are JSON: what fails here is a value.
-    let mut data: Data =
-        serde_json::from_slice(bytes).map_err(|e| ReadError::Damaged(format!("unexpected contents: {}", value_fault(&e))))?;
+    // `top` was read from these bytes, so they are JSON: what fails here is a value. In a
+    // book from a newer Money that is something this build doesn't know (a new kind of
+    // account, say): not damage, and never set aside for it.
+    let newer = top.level.filter(|l| *l > u64::from(LEVEL));
+    let mut data: Data = serde_json::from_slice(bytes).map_err(|e| match newer {
+        Some(level) => ReadError::Newer(level),
+        None => ReadError::Damaged(format!("unexpected contents: {}", value_fault(&e))),
+    })?;
     data.version = VERSION;
+    // An older book is this build's from now on (its next save raises it); a newer one keeps
+    // its level, which is what keeps it read-only.
+    data.level = data.level.max(LEVEL);
     data.normalize();
     Ok(data)
 }
@@ -241,65 +248,12 @@ pub fn names(root: &Path) -> Vec<String> {
         .collect()
 }
 
-fn tmp_path(path: &Path) -> PathBuf {
-    let mut s = path.as_os_str().to_owned();
-    s.push(".tmp");
-    PathBuf::from(s)
-}
+#[allow(unused_imports)]
+pub use super::write::{PlaceError, create_bytes, export, export_bytes, file_bytes, move_no_clobber, to_bytes, write_with};
 
-fn write_tmp(path: &Path, bytes: &[u8]) -> std::io::Result<PathBuf> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let tmp = tmp_path(path);
-    // A temp name left by an interrupted create can be a second name for the book itself (the
-    // link was made, the temp name not yet removed). Writing through it would write into the
-    // book in place; unlinking it first makes this a new file whatever was there.
-    match std::fs::remove_file(&tmp) {
-        Ok(()) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => return Err(e),
-    }
-    let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
-    // Whatever goes wrong from here, the temp file doesn't stay: while a password is being
-    // removed it is the book in plain text.
-    if let Err(e) = f.write_all(bytes).and_then(|()| f.sync_all()) {
-        drop(f);
-        std::fs::remove_file(&tmp).ok();
-        return Err(e);
-    }
-    Ok(tmp)
-}
-
-/// The JSON a book is saved as.
-pub fn to_bytes(data: &Data) -> std::io::Result<Vec<u8>> {
-    let mut json = serde_json::to_vec_pretty(data).map_err(std::io::Error::other)?;
-    json.push(b'\n');
-    Ok(json)
-}
-
-/// Writes `data` to `path` atomically, replacing what was there: for saving the open book.
-/// The bytes of `data`'s file: plain JSON, or under `lock` the encrypted envelope (a fresh
-/// nonce every time).
-pub fn file_bytes(data: &Data, lock: Option<&Lock>) -> std::io::Result<Vec<u8>> {
-    let plain = to_bytes(data)?;
-    match lock {
-        Some(lock) => crypt::seal(&plain, lock, data.settings.color, data.settings.icon).map_err(std::io::Error::other),
-        None => Ok(plain),
-    }
-}
-
-#[cfg(test)]
-pub fn write(path: &Path, data: &Data) -> std::io::Result<()> {
-    write_with(path, data, None)
-}
-
-/// Writes `data` to `path` atomically, encrypted when `lock` is given.
-pub fn write_with(path: &Path, data: &Data, lock: Option<&Lock>) -> std::io::Result<()> {
-    let tmp = write_tmp(path, &file_bytes(data, lock)?)?;
-    std::fs::rename(&tmp, path).inspect_err(|_| {
-        std::fs::remove_file(&tmp).ok();
-    })
+/// Whether `bytes` are an encrypted book's (by how such a file begins).
+pub fn is_encrypted_bytes(bytes: &[u8]) -> bool {
+    String::from_utf8_lossy(&bytes[..bytes.len().min(96)]).contains(crypt::MARKER)
 }
 
 /// Whether the file at `path` is an encrypted book (by how such a file begins).
@@ -309,75 +263,8 @@ pub fn is_encrypted(path: &Path) -> bool {
     let n = std::fs::File::open(path).and_then(|mut f| f.read(&mut head)).unwrap_or(0);
     String::from_utf8_lossy(&head[..n]).contains(crypt::MARKER)
 }
-
-/// Writes a copy of `data` to `dest`, a place the user chose (replacing a file of that name,
-/// which the Save dialog asked about). Outside Books the folder isn't ours, so the temp file
-/// takes a name nothing else there has and never touches a neighbour.
-pub fn export(dest: &Path, data: &Data, lock: Option<&Lock>) -> std::io::Result<()> {
-    let bytes = file_bytes(data, lock)?;
-    let name = dest.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "book.json".into());
-    let stamp = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or_default();
-    for attempt in 0..16u32 {
-        let tmp = dest.with_file_name(format!(".{name}.{}-{stamp}-{attempt}.tmp", std::process::id()));
-        let mut f = match std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp) {
-            Ok(f) => f,
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(e) => return Err(e),
-        };
-        let written = f.write_all(&bytes).and_then(|()| f.sync_all()).and_then(|()| std::fs::rename(&tmp, dest));
-        if written.is_err() {
-            std::fs::remove_file(&tmp).ok();
-        }
-        return written;
-    }
-    Err(std::io::Error::new(std::io::ErrorKind::AlreadyExists, "no free temporary name beside the destination"))
-}
-
-/// Why a create or rename didn't happen.
-#[derive(Debug)]
-pub enum PlaceError {
-    /// A file with that name is already there; nothing was changed.
-    Exists,
-    Io(std::io::Error),
-}
-
-impl std::fmt::Display for PlaceError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            PlaceError::Exists => f.write_str("a file with that name is already there"),
-            PlaceError::Io(e) => write!(f, "{e}"),
-        }
-    }
-}
-
-/// Puts `from` at `to` only if nothing is at `to`: a hard link (which can't overwrite), then
-/// the old name removed. On a disk without hard links, a checked rename.
-fn move_no_clobber(from: &Path, to: &Path) -> Result<(), PlaceError> {
-    match std::fs::hard_link(from, to) {
-        Ok(()) => std::fs::remove_file(from).map_err(|e| {
-            // The old name couldn't be removed: take the new one away again, so the file has
-            // one name (the old one) and the move simply didn't happen.
-            std::fs::remove_file(to).ok();
-            PlaceError::Io(e)
-        }),
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(PlaceError::Exists),
-        Err(_) if to.exists() => Err(PlaceError::Exists),
-        Err(_) => std::fs::rename(from, to).map_err(PlaceError::Io),
-    }
-}
-
-/// Writes `bytes` as a new file at `path`, refusing if one is there.
-pub fn create_bytes(path: &Path, bytes: &[u8]) -> Result<(), PlaceError> {
-    if path.exists() {
-        return Err(PlaceError::Exists);
-    }
-    let tmp = write_tmp(path, bytes).map_err(PlaceError::Io)?;
-    let placed = move_no_clobber(&tmp, path);
-    if placed.is_err() {
-        std::fs::remove_file(&tmp).ok();
-    }
-    placed
-}
+#[cfg(test)]
+pub use super::write::write;
 
 #[cfg(test)]
 /// A new book file for `data` called `name`, refusing a name in use.
@@ -388,7 +275,8 @@ pub fn create(root: &Path, name: &str, data: &Data) -> Result<PathBuf, PlaceErro
 /// Creates the book `name`, encrypted when `lock` is given.
 pub fn create_with(root: &Path, name: &str, data: &Data, lock: Option<&Lock>) -> Result<PathBuf, PlaceError> {
     let path = book_path(root, name);
-    create_bytes(&path, &file_bytes(data, lock).map_err(PlaceError::Io)?)?;
+    // Read back before it is put in place, as a save is.
+    super::write::create_checked(&path, &file_bytes(data, lock).map_err(PlaceError::Io)?, |tmp| super::write::verify(tmp, data, lock))?;
     Ok(path)
 }
 
@@ -427,6 +315,9 @@ pub enum Opened {
     /// more.
     /// Encrypted, and no key for it in this session: left exactly as it is, to be unlocked.
     Locked { color: BookColor, icon: BookIcon },
+    /// Saved by a newer Money in a form this build can't read (a higher file version, or
+    /// something new it doesn't know): left exactly as it is, never set aside.
+    Newer { color: BookColor, icon: BookIcon },
     SetAside { reason: ReadError, kept: PathBuf },
     /// It couldn't be read, or couldn't be moved aside: left exactly as it is.
     Failed(String),
@@ -450,6 +341,10 @@ pub fn open_with(path: &Path, access: Access) -> (Opened, Option<Lock>) {
     let opened = match parse_with(&bytes, access) {
         Ok((data, lock)) => return (Opened::Ok(Box::new(data)), lock),
         Err(ReadError::Locked { color, icon, .. }) => Opened::Locked { color, icon },
+        Err(ReadError::Newer(_)) => {
+            let (color, icon) = marks_of(&bytes);
+            Opened::Newer { color, icon }
+        }
         Err(reason) => match set_aside(path) {
             Ok(kept) => Opened::SetAside { reason, kept },
             Err(e) => Opened::Failed(format!(
@@ -460,6 +355,29 @@ pub fn open_with(path: &Path, access: Access) -> (Opened, Option<Lock>) {
         },
     };
     (opened, None)
+}
+
+/// The colour and icon a file says, as far as they can be read without opening it: an
+/// envelope's, or a plain book's `settings` (leniently); the defaults otherwise.
+pub fn marks_of(bytes: &[u8]) -> (BookColor, BookIcon) {
+    if let Ok(e) = Envelope::parse(bytes) {
+        return (e.color, e.icon);
+    }
+    #[derive(serde::Deserialize, Default)]
+    #[serde(default)]
+    struct Marks {
+        settings: MarksSettings,
+    }
+    #[derive(serde::Deserialize, Default)]
+    #[serde(default)]
+    struct MarksSettings {
+        #[serde(deserialize_with = "crate::model::book::lenient_color")]
+        color: BookColor,
+        #[serde(deserialize_with = "crate::model::book::lenient_icon")]
+        icon: BookIcon,
+    }
+    let m: Marks = serde_json::from_slice(bytes).unwrap_or_default();
+    (m.settings.color, m.settings.icon)
 }
 
 /// Renames `path` to `path.corrupt-<local timestamp>` (with `-2`, `-3`… if taken).

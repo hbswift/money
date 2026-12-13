@@ -109,6 +109,7 @@ impl App {
     pub fn open_book(&mut self, name: String, data: Data) {
         // Whatever book was locked on screen is left; the store says what this one's lock is.
         self.books.locked = None;
+        self.books.newer = None;
         self.books.security = None;
         self.books.lock_refused = None;
         self.books.password_form = None;

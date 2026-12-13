@@ -1,0 +1,222 @@
+//! Writing book files (TODO item 13's protections), synchronously, from the store's thread:
+//!
+//! - **A temp file of this process's own.** Every write goes to a new file beside its target,
+//!   named for this process and a counter (`.Home.json.4711-3.tmp`), made with `create_new`:
+//!   two copies of the app (which the data-folder lock already prevents) could never rename
+//!   each other's half-written file into place. The name starts with a dot and doesn't end in
+//!   `.json`, so it is never listed as a book.
+//! - **Read back before it replaces anything.** The temp file is forced to disk, read again,
+//!   parsed (decrypted with the key already held: no password is derived again) and compared
+//!   with the document it was written from, as loading it would read it. If it doesn't
+//!   match, the temp file goes, the book's file is left as it was, and the save fails like
+//!   any other.
+//! - **Never a newer book.** A document from a newer Money ([`Data::is_newer`]) is refused
+//!   here, whatever asked: this build would write it without what it doesn't know. Every
+//!   file written carries this build's [`VERSION`] and [`LEVEL`].
+
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::SystemTime;
+
+use super::crypt::{self, Lock};
+use super::folder::{Access, parse_with};
+use crate::model::{Data, LEVEL, VERSION};
+
+/// The temp files' counter: with the process id, a name no other write has.
+static SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// Whether `name` is one of the temp files [`write_tmp`] makes (this process's or another's).
+pub fn is_temp_name(name: &str) -> bool {
+    name.starts_with('.') && name.ends_with(".tmp") && name.contains(".json.")
+}
+
+/// Writes `bytes` to a new temp file beside `path` and forces it to disk. On any failure the
+/// temp file doesn't stay: while a password is being removed it is the book in plain text.
+pub fn write_tmp(path: &Path, bytes: &[u8]) -> std::io::Result<PathBuf> {
+    let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
+    if !dir.as_os_str().is_empty() {
+        std::fs::create_dir_all(&dir)?;
+    }
+    let file = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "book.json".into());
+    // Tests make a book's saves fail by putting a folder at `<file>.tmp` (the one temp name
+    // there was before each write had its own).
+    #[cfg(test)]
+    if dir.join(format!("{file}.tmp")).is_dir() {
+        return Err(std::io::Error::other("Is a directory (os error 21)"));
+    }
+    for _ in 0..64 {
+        let tmp = dir.join(format!(".{file}.{}-{}.tmp", std::process::id(), SEQ.fetch_add(1, Ordering::Relaxed)));
+        let mut f = match std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp) {
+            Ok(f) => f,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        };
+        if let Err(e) = f.write_all(bytes).and_then(|()| f.sync_all()) {
+            drop(f);
+            std::fs::remove_file(&tmp).ok();
+            return Err(e);
+        }
+        return Ok(tmp);
+    }
+    Err(std::io::Error::new(std::io::ErrorKind::AlreadyExists, "no free temporary name beside the book"))
+}
+
+/// The JSON a book is saved as, stamped with this build's version and level. A book from a
+/// newer Money is refused.
+pub fn to_bytes(data: &Data) -> std::io::Result<Vec<u8>> {
+    if data.is_newer() {
+        return Err(std::io::Error::other("this book was saved by a newer Money, so this one writes nothing to it"));
+    }
+    let mut json = if data.version == VERSION && data.level == LEVEL {
+        serde_json::to_vec_pretty(data)
+    } else {
+        let mut stamped = data.clone();
+        stamped.version = VERSION;
+        stamped.level = LEVEL;
+        serde_json::to_vec_pretty(&stamped)
+    }
+    .map_err(std::io::Error::other)?;
+    json.push(b'\n');
+    Ok(json)
+}
+
+/// The bytes of `data`'s file: plain JSON, or under `lock` the encrypted envelope (a fresh
+/// nonce every time).
+pub fn file_bytes(data: &Data, lock: Option<&Lock>) -> std::io::Result<Vec<u8>> {
+    let plain = to_bytes(data)?;
+    match lock {
+        Some(lock) => crypt::seal(&plain, lock, data.settings.color, data.settings.icon).map_err(std::io::Error::other),
+        None => Ok(plain),
+    }
+}
+
+/// Reads the file just written at `tmp` back and compares it with `data`, as loading would
+/// read it (sorted, numbered on: [`Data::normalize`]).
+pub fn verify(tmp: &Path, data: &Data, lock: Option<&Lock>) -> std::io::Result<()> {
+    let back = std::fs::read(tmp)?;
+    let access = lock.map_or(Access::None, Access::Key);
+    let (read, _) = parse_with(&back, access).map_err(|e| std::io::Error::other(format!("the file Money wrote couldn't be read back ({})", e.detail())))?;
+    let mut expected = data.clone();
+    expected.normalize();
+    if to_bytes(&read)? != to_bytes(&expected)? {
+        return Err(std::io::Error::other("the file Money wrote didn't read back the same as the book"));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+pub fn write(path: &Path, data: &Data) -> std::io::Result<()> {
+    write_with(path, data, None)
+}
+
+/// Writes `data` to `path` atomically, encrypted when `lock` is given, after reading it back.
+pub fn write_with(path: &Path, data: &Data, lock: Option<&Lock>) -> std::io::Result<()> {
+    replace(path, data, lock, || Ok(()))
+}
+
+/// [`write_with`], running `before` once the new file has been read back and just before it
+/// replaces the old one (the backup of the old one is kept there). If `before` fails nothing
+/// is replaced.
+pub fn replace(path: &Path, data: &Data, lock: Option<&Lock>, before: impl FnOnce() -> std::io::Result<()>) -> std::io::Result<()> {
+    let tmp = write_tmp(path, &file_bytes(data, lock)?)?;
+    let done = verify(&tmp, data, lock).and_then(|()| before()).and_then(|()| std::fs::rename(&tmp, path));
+    if done.is_err() {
+        std::fs::remove_file(&tmp).ok();
+    }
+    done
+}
+
+/// Writes a copy of `data` to `dest`, a place the user chose (replacing a file of that name,
+/// which the Save dialog asked about).
+pub fn export(dest: &Path, data: &Data, lock: Option<&Lock>) -> std::io::Result<()> {
+    export_bytes(dest, &file_bytes(data, lock)?)
+}
+
+/// Writes `bytes` to `dest` through a temp file with a name nothing else there has (the
+/// folder isn't Money's), never touching a neighbour.
+pub fn export_bytes(dest: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let name = dest.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "book.json".into());
+    let stamp = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or_default();
+    for attempt in 0..16u32 {
+        let tmp = dest.with_file_name(format!(".{name}.{}-{stamp}-{attempt}.tmp", std::process::id()));
+        let mut f = match std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp) {
+            Ok(f) => f,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        };
+        let written = f.write_all(bytes).and_then(|()| f.sync_all()).and_then(|()| std::fs::rename(&tmp, dest));
+        if written.is_err() {
+            std::fs::remove_file(&tmp).ok();
+        }
+        return written;
+    }
+    Err(std::io::Error::new(std::io::ErrorKind::AlreadyExists, "no free temporary name beside the destination"))
+}
+
+/// Why a create or rename didn't happen.
+#[derive(Debug)]
+pub enum PlaceError {
+    /// A file with that name is already there; nothing was changed.
+    Exists,
+    Io(std::io::Error),
+}
+
+impl std::fmt::Display for PlaceError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            PlaceError::Exists => f.write_str("a file with that name is already there"),
+            PlaceError::Io(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+/// Puts `from` at `to` only if nothing is at `to`: a hard link (which can't overwrite), then
+/// the old name removed. On a disk without hard links, a checked rename.
+pub fn move_no_clobber(from: &Path, to: &Path) -> Result<(), PlaceError> {
+    match std::fs::hard_link(from, to) {
+        Ok(()) => std::fs::remove_file(from).map_err(|e| {
+            // The old name couldn't be removed: take the new one away again, so the file has
+            // one name (the old one) and the move simply didn't happen.
+            std::fs::remove_file(to).ok();
+            PlaceError::Io(e)
+        }),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(PlaceError::Exists),
+        Err(_) if to.exists() => Err(PlaceError::Exists),
+        Err(_) => std::fs::rename(from, to).map_err(PlaceError::Io),
+    }
+}
+
+/// Writes `bytes` as a new file at `path`, refusing if one is there.
+pub fn create_bytes(path: &Path, bytes: &[u8]) -> Result<(), PlaceError> {
+    create_checked(path, bytes, |_| Ok(()))
+}
+
+/// [`create_bytes`], with `check` run on the temp file before it is put in place.
+pub fn create_checked(path: &Path, bytes: &[u8], check: impl FnOnce(&Path) -> std::io::Result<()>) -> Result<(), PlaceError> {
+    if path.exists() {
+        return Err(PlaceError::Exists);
+    }
+    let tmp = write_tmp(path, bytes).map_err(PlaceError::Io)?;
+    let placed = check(&tmp).map_err(PlaceError::Io).and_then(|()| move_no_clobber(&tmp, path));
+    if placed.is_err() {
+        std::fs::remove_file(&tmp).ok();
+    }
+    placed
+}
+
+/// Removes the temp files left in `dir` by a write that was cut short (a crash, a power cut).
+/// Only while this process holds the data folder (`books::single`): no other write is under
+/// way. The book beside each is whole: a temp file is only ever renamed over it complete.
+pub fn sweep_temps(dir: &Path) -> usize {
+    let Ok(entries) = std::fs::read_dir(dir) else { return 0 };
+    entries
+        .filter_map(Result::ok)
+        .filter(|e| e.file_name().to_str().is_some_and(is_temp_name) && e.path().is_file())
+        .filter(|e| std::fs::remove_file(e.path()).is_ok())
+        .count()
+}
+
+#[cfg(test)]
+#[path = "write_tests.rs"]
+mod tests;

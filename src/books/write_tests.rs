@@ -1,0 +1,63 @@
+use super::*;
+use crate::books::crypt::{Cost, Lock};
+use crate::books::folder::{book_path, books_dir, names, read};
+use crate::model::demo;
+use crate::testutil::TempDir;
+
+#[test]
+fn temp_files_are_this_processs_own_and_never_books() {
+    let dir = TempDir::new("write-temp");
+    let path = book_path(&dir.0, "Home");
+    let a = write_tmp(&path, b"one").unwrap_or_else(|e| panic!("{e}"));
+    let b = write_tmp(&path, b"two").unwrap_or_else(|e| panic!("{e}"));
+    assert_ne!(a, b);
+    let name = a.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    assert!(name.starts_with(".Home.json.") && name.contains(&std::process::id().to_string()) && is_temp_name(&name));
+    assert!(names(&dir.0).is_empty());
+    assert_eq!(sweep_temps(&books_dir(&dir.0)), 2);
+    assert!(!a.exists() && !b.exists());
+}
+
+#[test]
+fn a_save_reads_its_file_back_before_it_replaces_the_book() {
+    let dir = TempDir::new("write-verify");
+    let path = book_path(&dir.0, "Home");
+    write(&path, &demo::data()).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(read(&path).map(|d| d.accounts.len()).ok(), Some(demo::data().accounts.len()));
+    // A file that doesn't hold the document is caught.
+    let tmp = write_tmp(&path, &to_bytes(&Data::new_file()).unwrap_or_default()).unwrap_or_else(|e| panic!("{e}"));
+    let err = verify(&tmp, &demo::data(), None).err().map(|e| e.to_string()).unwrap_or_default();
+    assert!(err.contains("didn't read back the same"), "{err}");
+    // An encrypted file is read back with the key held.
+    let lock = Lock::with_cost("example only", Cost::TEST).unwrap_or_else(|e| panic!("{e}"));
+    write_with(&path, &demo::data(), Some(&lock)).unwrap_or_else(|e| panic!("{e}"));
+}
+
+#[test]
+fn a_failure_before_the_rename_leaves_the_book_as_it_was() {
+    let dir = TempDir::new("write-before");
+    let path = book_path(&dir.0, "Home");
+    write(&path, &Data::new_file()).unwrap_or_else(|e| panic!("{e}"));
+    let before = std::fs::read(&path).unwrap_or_default();
+    let r = replace(&path, &demo::data(), None, || Err(std::io::Error::other("no backup")));
+    assert!(r.is_err());
+    assert_eq!(std::fs::read(&path).unwrap_or_default(), before);
+    // No temp file is left behind.
+    assert_eq!(std::fs::read_dir(books_dir(&dir.0)).map(|d| d.count()).unwrap_or(0), 1);
+}
+
+#[test]
+fn every_file_carries_this_builds_version_and_level_and_a_newer_book_is_never_written() {
+    let mut old = demo::data();
+    old.version = 1;
+    old.level = 0;
+    let json: serde_json::Value = serde_json::from_slice(&to_bytes(&old).unwrap_or_default()).unwrap_or_default();
+    assert_eq!(json["version"], VERSION);
+    assert_eq!(json["level"], LEVEL);
+    let mut newer = demo::data();
+    newer.level = LEVEL + 1;
+    assert!(to_bytes(&newer).is_err());
+    let dir = TempDir::new("write-newer");
+    assert!(write(&book_path(&dir.0, "Home"), &newer).is_err());
+    assert!(names(&dir.0).is_empty());
+}

@@ -88,6 +88,19 @@ pub enum Job {
     /// Write a copy of the open book `book` to `dest`, which the user chose. An encrypted
     /// book's copy is encrypted with the same password.
     Export { book: String, data: Box<Data>, dest: PathBuf },
+    /// Copy the book `book`'s file to `dest` byte for byte (a newer Money's book: this build
+    /// mustn't write its reading of it).
+    ExportRaw { book: String, dest: PathBuf },
+    /// Read the history on this Mac and the extra folder (`crate::backups`).
+    Backups,
+    /// See whether `path` can be the extra folder, writing nothing that stays.
+    CheckFolder { path: PathBuf },
+    /// Make `path` the extra folder from now on (`None`: stop copying to one).
+    SetFolder { path: Option<PathBuf> },
+    /// Try the extra folder again with the copies that wait for it.
+    RetryFolder,
+    /// Remove the book `name`'s readable copies from the history on this Mac.
+    RemoveReadable { name: String },
 }
 
 /// What a [`Job`] came to. Every job that changes the folder is followed by a fresh
@@ -127,6 +140,19 @@ pub enum Reply {
     Renamed { from: String, to: String, result: Result<(), String> },
     Trashed { name: String, result: Result<PathBuf, String> },
     Exported { dest: PathBuf, result: Result<(), String> },
+    /// The book on screen was saved by a newer Money in a form this build can't read: left
+    /// as it is, shown as such (`books::guard`).
+    Newer { name: String, color: BookColor, icon: BookIcon },
+    /// The backups as they are now: after a job about them, a save that kept a copy, a
+    /// rename or a delete.
+    Backups(Box<crate::backups::State>),
+    /// Whether the folder offered as the extra folder can be one.
+    FolderChecked { path: PathBuf, result: Result<(), crate::backups::extra::Problem> },
+    /// A password was just set on `name` and `count` readable copies of it are left in the
+    /// history: the app asks what to do with them.
+    ReadableBackups { name: String, count: usize },
+    /// The readable copies of `name`: how many were removed, how many couldn't be.
+    ReadableRemoved { name: String, removed: usize, failed: usize },
 }
 
 enum Msg {
@@ -143,6 +169,9 @@ struct Shared {
     replies: Vec<Reply>,
     /// Jobs sent and not yet answered.
     in_flight: usize,
+    /// The backups as they stood after something changed them unasked (a save that kept a
+    /// copy, a rename, a delete), not yet taken by the app.
+    backups: Option<crate::backups::State>,
 }
 
 /// The background thread for one data folder. Dropping it writes anything pending and stops.
@@ -223,6 +252,12 @@ impl Store {
         std::mem::take(&mut self.lock().replies)
     }
 
+    /// The backups, when something changed them since the last call (apart from the jobs
+    /// about them, which answer with [`Reply::Backups`]).
+    pub fn take_backups(&self) -> Option<crate::backups::State> {
+        self.lock().backups.take()
+    }
+
     /// Whether a job is still running or its reply hasn't been taken.
     pub fn busy(&self) -> bool {
         let s = self.lock();
@@ -275,6 +310,8 @@ mod secure;
 mod jobs;
 #[path = "store_words.rs"]
 mod words;
+#[path = "store_backups.rs"]
+mod backups;
 
 /// How a book is being opened.
 enum How {
@@ -351,7 +388,7 @@ impl Worker {
                     let asked = job.words();
                     let replies = match self.refusal(&job) {
                         Some(reply) => vec![reply],
-                        None => self.job(job),
+                        None => self.backup_job(job),
                     };
                     // Every job and what it came to.
                     let said: Vec<String> = replies.iter().map(Reply::words).collect();
@@ -426,7 +463,10 @@ impl Worker {
             // edits, and its refused save is recorded like any other failed save (below).
             Some(target) if self.keys.sealed(&target) && self.keys.get(&target).is_none() => Err(format!("Couldn't save to {}: the book is locked", target.display())),
             Some(target) => match self.write_book(&target, &data) {
-                Ok(()) => {
+                Ok(kept) => {
+                    if kept {
+                        self.after_keep();
+                    }
                     // The app only ever saves the open book. If this is the book that failed, it
                     // is saved now; if it is another, the app has moved on from the one that
                     // failed (an edit made while a switch was under way) and holds nothing more
@@ -435,7 +475,12 @@ impl Worker {
                     Ok(())
                 }
                 Err(e) => {
-                    let why = format!("Couldn't save to {}: {e}", target.display());
+                    // A copy that couldn't be kept is said in its own words (the book was left
+                    // as it was, and the edits are still in the app).
+                    let why = match e.get_ref().and_then(|r| r.downcast_ref::<crate::backups::history::KeepFailed>()) {
+                        Some(kept) => kept.to_string(),
+                        None => format!("Couldn't save to {}: {e}", target.display()),
+                    };
                     // Recorded only for the book on screen. A late save for a book the app
                     // has already left (an edit made while a switch was under way) is
                     // reported, but the app holds nothing more of that book to save, so it

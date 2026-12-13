@@ -24,6 +24,7 @@ pub mod places;
 pub mod prices;
 pub mod projection;
 pub mod retire;
+pub mod retention;
 pub mod tags;
 pub mod tax_tables;
 mod trend;
@@ -42,9 +43,17 @@ pub use ids::{AccountId, BillId, BonusId, CategoryId, HoldingId, PayLineId, Pers
 pub use money::{MAX_CENTS, MINUS, Money, ParseMoneyError, group_thousands};
 pub use projection::{Assumption, Scenario, ScenarioPreset};
 
-/// The saved file format's version. Bump it only for a change old builds would misread, and
-/// teach `store::load` to migrate. Adding a field with `#[serde(default)]` needs no bump.
-pub const VERSION: u32 = 1;
+/// The saved file format's version. 2 since the format guard (TODO item 13): builds from
+/// before it know only 1 and set a file of 2 aside as "from a newer Money" rather than open it
+/// and drop what they don't know. Bump it only for a change no older build could read at all.
+pub const VERSION: u32 = 2;
+
+/// The format level: goes up by one whenever a build adds something to the file (a new field,
+/// a new kind of value), never for a build that changes nothing in it. A book whose level is
+/// above this build's opens read-only ([`Data::is_newer`]): this build would drop what it
+/// doesn't know, so it writes nothing. Adding a field means `#[serde(default)]` **and**
+/// raising this.
+pub const LEVEL: u32 = 1;
 
 /// The whole saved document.
 ///
@@ -54,6 +63,9 @@ pub const VERSION: u32 = 1;
 #[serde(default)]
 pub struct Data {
     pub version: u32,
+    /// The format level of the build that last saved the file ([`LEVEL`]); 0 in a file from
+    /// before the guard.
+    pub level: u32,
     pub settings: Settings,
     pub accounts: Vec<Account>,
     /// Oldest first, one per date.
@@ -123,6 +135,7 @@ impl Default for Data {
     fn default() -> Data {
         Data {
             version: VERSION,
+            level: LEVEL,
             settings: Settings::default(),
             accounts: Vec::new(),
             snapshots: Vec::new(),
@@ -161,6 +174,12 @@ impl Data {
         let id = self.next_id.max(1);
         self.next_id = id + 1;
         id
+    }
+
+    /// Whether a newer Money saved this book (its format level is above this build's): it is
+    /// shown read-only and never written, or what this build doesn't know would be lost.
+    pub fn is_newer(&self) -> bool {
+        self.level > LEVEL
     }
 
     /// The configured currency symbol.

@@ -144,22 +144,24 @@ fn duplicating_a_long_scenario_name_stays_within_the_limit() {
 }
 
 #[test]
-fn a_file_from_a_newer_version_is_kept_aside_and_the_app_says_so() {
+fn a_file_from_a_newer_version_is_left_as_it_is_and_the_app_says_so() {
     let dir = TempDir::new("future");
     std::fs::create_dir_all(books_dir(&dir.0)).ok();
     folder::write(&book_path(&dir.0, "Home"), &demo::data()).unwrap_or_else(|e| panic!("{e}"));
-    std::fs::write(book_path(&dir.0, "Theo"), br#"{"version": 99, "accounts": [], "whatever": 1}"#).ok();
-    // Theo was open last; it's from a newer Money, so it's kept aside and Home opens.
+    let theo = br#"{"version": 99, "accounts": [], "whatever": 1, "settings": {"color": "amber", "icon": "sprout"}}"#;
+    std::fs::write(book_path(&dir.0, "Theo"), theo).ok();
+    // Theo was open last; it's from a newer Money: it opens to its own page, never set aside.
     let app = start(&dir.0, Some("Theo"));
-    let notice = app.notice.clone().unwrap_or_default();
-    assert!(notice.contains("newer version of Money"), "{notice}");
-    assert_eq!(app.book.as_deref(), Some("Home"));
-    let kept = std::fs::read_dir(books_dir(&dir.0)).map(|r| r.filter_map(Result::ok).any(|e| e.file_name().to_string_lossy().starts_with("Theo.json.corrupt-"))).unwrap_or(false);
-    assert!(kept);
-    // Starting on it shows the notice above every screen.
+    assert_eq!(app.book.as_deref(), Some("Theo"));
+    assert_eq!(app.books.newer.as_ref().map(|n| (n.color, n.icon)), Some((crate::model::BookColor::Amber, crate::model::BookIcon::Sprout)));
+    assert!(!app.saves());
+    let aside = std::fs::read_dir(books_dir(&dir.0)).map(|r| r.filter_map(Result::ok).any(|e| e.file_name().to_string_lossy().contains(".corrupt-"))).unwrap_or(true);
+    assert!(!aside);
     let mut rt = runtime_with(app, false);
     rt.frame(0.0);
-    assert!(shows_text(&rt.accessibility_json(), "newer version of Money"));
+    assert!(shows_text(&rt.accessibility_json(), "Open this book in a newer Money to see all its data."));
+    rt.state.flush();
+    assert_eq!(std::fs::read(book_path(&dir.0, "Theo")).unwrap_or_default(), theo, "nothing was written to it");
 }
 
 #[test]

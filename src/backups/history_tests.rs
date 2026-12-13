@@ -1,0 +1,180 @@
+use super::*;
+use crate::books::crypt::{Cost, Lock};
+use crate::books::folder::{book_path, write, write_with};
+use crate::model::demo;
+use crate::testutil::TempDir;
+
+fn at(y: i32, m: u32, d: u32, h: u32, min: u32) -> NaiveDateTime {
+    NaiveDate::from_ymd_opt(y, m, d).and_then(|d| d.and_hms_opt(h, min, 0)).unwrap()
+}
+
+fn edited(n: i64) -> Data {
+    let mut d = demo::data();
+    d.next_id += n as u64;
+    d
+}
+
+/// Saves `data` over the book `name` as the store does: the old file kept first.
+fn save(root: &Path, name: &str, data: &Data, now: NaiveDateTime) -> Keep {
+    let path = book_path(root, name);
+    let mut kept = Keep::Nothing;
+    crate::books::write::replace(&path, data, None, || {
+        kept = keep(root, name, &path, data, None, now)?;
+        Ok(())
+    })
+    .unwrap_or_else(|e| panic!("{e}"));
+    kept
+}
+
+#[test]
+fn the_first_change_of_a_day_keeps_the_version_it_replaces() {
+    let dir = TempDir::new("history-keep");
+    let path = book_path(&dir.0, "Home");
+    write(&path, &Data::new_file()).unwrap_or_else(|e| panic!("{e}"));
+    let before = std::fs::read(&path).unwrap_or_default();
+    assert!(matches!(save(&dir.0, "Home", &edited(1), at(2026, 11, 20, 9, 0)), Keep::Copy(_)));
+    // A later save the same day keeps nothing more.
+    assert_eq!(save(&dir.0, "Home", &edited(2), at(2026, 11, 20, 15, 30)), Keep::Nothing);
+    let state = list(&dir.0, NaiveDate::from_ymd_opt(2026, 11, 20).unwrap());
+    let home = state.live("Home").unwrap_or_else(|| panic!("no history"));
+    assert_eq!(home.copies.len(), 1);
+    assert_eq!(std::fs::read(&home.copies[0].path).unwrap_or_default(), before);
+    assert_eq!(home.copies[0].path.file_name().and_then(|n| n.to_str()), Some("Home.json"));
+    assert_eq!(home.copies[0].at, at(2026, 11, 20, 9, 0));
+    // The next day keeps the next.
+    assert!(matches!(save(&dir.0, "Home", &edited(3), at(2026, 11, 21, 8, 0)), Keep::Copy(_)));
+    assert_eq!(list(&dir.0, NaiveDate::from_ymd_opt(2026, 11, 21).unwrap()).live("Home").map(|h| h.copies.len()), Some(2));
+}
+
+#[test]
+fn a_new_book_and_a_save_that_changes_nothing_keep_nothing() {
+    let dir = TempDir::new("history-nothing");
+    assert_eq!(keep(&dir.0, "Home", &book_path(&dir.0, "Home"), &demo::data(), None, at(2026, 11, 20, 9, 0)).ok(), Some(Keep::Nothing));
+    write(&book_path(&dir.0, "Home"), &demo::data()).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(save(&dir.0, "Home", &demo::data(), at(2026, 11, 20, 9, 0)), Keep::Nothing);
+    assert!(!backups_dir(&dir.0).join("Home").exists());
+}
+
+#[test]
+fn an_encrypted_book_is_kept_encrypted_exactly_as_it_was() {
+    let dir = TempDir::new("history-encrypted");
+    let path = book_path(&dir.0, "Home");
+    let lock = Lock::with_cost("example only", Cost::TEST).unwrap_or_else(|e| panic!("{e}"));
+    write_with(&path, &demo::data(), Some(&lock)).unwrap_or_else(|e| panic!("{e}"));
+    let before = std::fs::read(&path).unwrap_or_default();
+    let mut kept = Keep::Nothing;
+    crate::books::write::replace(&path, &edited(1), Some(&lock), || {
+        kept = keep(&dir.0, "Home", &path, &edited(1), Some(&lock), at(2026, 11, 20, 9, 0))?;
+        Ok(())
+    })
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert!(matches!(kept, Keep::Copy(_)));
+    let home = list(&dir.0, NaiveDate::from_ymd_opt(2026, 11, 20).unwrap()).live("Home").cloned().unwrap_or_else(|| panic!("no history"));
+    assert!(home.copies[0].encrypted);
+    assert_eq!(std::fs::read(&home.copies[0].path).unwrap_or_default(), before);
+    assert!(readable(&dir.0, "Home", NaiveDate::from_ymd_opt(2026, 11, 20).unwrap()).is_empty());
+}
+
+#[test]
+fn old_copies_age_out_daily_then_monthly() {
+    let dir = TempDir::new("history-ages");
+    write(&book_path(&dir.0, "Home"), &Data::new_file()).unwrap_or_else(|e| panic!("{e}"));
+    let mut day = at(2026, 1, 1, 9, 0);
+    let mut n = 0;
+    while day.date() <= NaiveDate::from_ymd_opt(2026, 11, 20).unwrap() {
+        n += 1;
+        save(&dir.0, "Home", &edited(n), day);
+        day += chrono::Duration::days(1);
+    }
+    let home = list(&dir.0, NaiveDate::from_ymd_opt(2026, 11, 20).unwrap()).live("Home").cloned().unwrap_or_else(|| panic!("no history"));
+    let daily = home.copies.iter().filter(|c| c.kept == Kept::Daily).count();
+    let monthly = home.copies.iter().filter(|c| c.kept == Kept::Monthly).count();
+    assert_eq!(daily, 30);
+    // Oct 2026 back to Jan 2026 (the buckets reach back to Nov 2025, before the first copy).
+    assert_eq!(monthly, 10);
+    assert_eq!(home.copies.len(), 40);
+}
+
+#[test]
+fn a_renamed_book_keeps_its_history_and_a_new_book_of_the_old_name_starts_its_own() {
+    let dir = TempDir::new("history-rename");
+    write(&book_path(&dir.0, "Home"), &Data::new_file()).unwrap_or_else(|e| panic!("{e}"));
+    save(&dir.0, "Home", &edited(1), at(2026, 11, 20, 9, 0));
+    rename(&dir.0, "Home", "Household", NaiveDate::from_ymd_opt(2026, 11, 20).unwrap()).unwrap_or_else(|e| panic!("{e}"));
+    let state = list(&dir.0, NaiveDate::from_ymd_opt(2026, 11, 20).unwrap());
+    assert!(state.live("Home").is_none());
+    assert_eq!(state.live("Household").map(|h| h.copies.len()), Some(1));
+    assert!(backups_dir(&dir.0).join("Household").is_dir());
+}
+
+#[test]
+fn a_deleted_books_copies_stay_sixty_days_then_go() {
+    let dir = TempDir::new("history-deleted");
+    write(&book_path(&dir.0, "Cabin"), &Data::new_file()).unwrap_or_else(|e| panic!("{e}"));
+    save(&dir.0, "Cabin", &edited(1), at(2026, 9, 27, 8, 22));
+    save(&dir.0, "Cabin", &edited(2), at(2026, 10, 29, 13, 33));
+    save(&dir.0, "Cabin", &edited(3), at(2026, 11, 4, 8, 42));
+    deleted(&dir.0, "Cabin", NaiveDate::from_ymd_opt(2026, 11, 4).unwrap()).unwrap_or_else(|e| panic!("{e}"));
+    // A new Cabin starts a history of its own.
+    write(&book_path(&dir.0, "Cabin"), &Data::new_file()).unwrap_or_else(|e| panic!("{e}"));
+    save(&dir.0, "Cabin", &edited(9), at(2026, 11, 20, 9, 0));
+    let state = list(&dir.0, NaiveDate::from_ymd_opt(2027, 1, 2).unwrap());
+    let gone: Vec<&History> = state.deleted().collect();
+    assert_eq!(gone.len(), 1);
+    assert_eq!(gone[0].copies.len(), 3);
+    // Frozen as they were on Nov 4: two daily, one monthly.
+    assert_eq!(gone[0].copies.iter().map(|c| c.kept).collect::<Vec<_>>(), vec![Kept::Daily, Kept::Daily, Kept::Monthly]);
+    assert_eq!(gone[0].deadline(), Date::new(2027, 1, 3));
+    assert_eq!(state.live("Cabin").map(|h| h.copies.len()), Some(1));
+    let dir_of_deleted = gone[0].dir.clone();
+    // On the deadline they go.
+    let after = list(&dir.0, NaiveDate::from_ymd_opt(2027, 1, 3).unwrap());
+    assert_eq!(after.deleted().count(), 0);
+    assert!(!dir_of_deleted.exists());
+    assert_eq!(after.live("Cabin").map(|h| h.copies.len()), Some(1));
+}
+
+#[test]
+fn readable_copies_are_counted_and_removed_and_encrypted_ones_stay() {
+    let dir = TempDir::new("history-readable");
+    let path = book_path(&dir.0, "Home");
+    write(&path, &Data::new_file()).unwrap_or_else(|e| panic!("{e}"));
+    save(&dir.0, "Home", &edited(1), at(2026, 11, 3, 9, 20));
+    save(&dir.0, "Home", &edited(2), at(2026, 11, 12, 8, 5));
+    // A password from Nov 16: the copy kept that day is the readable book before it.
+    let lock = Lock::with_cost("example only", Cost::TEST).unwrap_or_else(|e| panic!("{e}"));
+    crate::books::write::replace(&path, &edited(3), Some(&lock), || keep(&dir.0, "Home", &path, &edited(3), None, at(2026, 11, 16, 18, 40)).map(|_| ())).unwrap_or_else(|e| panic!("{e}"));
+    crate::books::write::replace(&path, &edited(4), Some(&lock), || keep(&dir.0, "Home", &path, &edited(4), Some(&lock), at(2026, 11, 19, 19, 15)).map(|_| ())).unwrap_or_else(|e| panic!("{e}"));
+    let today = NaiveDate::from_ymd_opt(2026, 11, 20).unwrap();
+    assert_eq!(readable(&dir.0, "Home", today).len(), 3);
+    assert_eq!(remove_readable(&dir.0, "Home", today), (3, 0));
+    let home = list(&dir.0, today).live("Home").cloned().unwrap_or_else(|| panic!("no history"));
+    assert_eq!(home.copies.len(), 1);
+    assert!(home.copies[0].encrypted);
+}
+
+#[test]
+fn a_damaged_catalog_is_kept_aside_and_made_again() {
+    let dir = TempDir::new("history-catalog");
+    write(&book_path(&dir.0, "Home"), &Data::new_file()).unwrap_or_else(|e| panic!("{e}"));
+    save(&dir.0, "Home", &edited(1), at(2026, 11, 20, 9, 0));
+    std::fs::write(backups_dir(&dir.0).join(CATALOG), b"{ not json").ok();
+    let state = list(&dir.0, NaiveDate::from_ymd_opt(2026, 11, 20).unwrap());
+    assert_eq!(state.live("Home").map(|h| h.copies.len()), Some(1));
+    let aside = std::fs::read_dir(backups_dir(&dir.0)).map(|d| d.filter_map(Result::ok).filter(|e| e.file_name().to_string_lossy().starts_with("catalog.json.corrupt-")).count()).unwrap_or(0);
+    assert_eq!(aside, 1);
+}
+
+#[test]
+fn a_copy_that_cant_be_kept_fails_the_save_and_leaves_the_book() {
+    let dir = TempDir::new("history-fails");
+    let path = book_path(&dir.0, "Home");
+    write(&path, &Data::new_file()).unwrap_or_else(|e| panic!("{e}"));
+    let before = std::fs::read(&path).unwrap_or_default();
+    // A file where the history's folder should be.
+    std::fs::write(backups_dir(&dir.0), b"in the way").ok();
+    let r = crate::books::write::replace(&path, &edited(1), None, || keep(&dir.0, "Home", &path, &edited(1), None, at(2026, 11, 20, 9, 0)).map(|_| ()));
+    let e = r.err().map(|e| e.to_string()).unwrap_or_default();
+    assert_eq!(e, "Money couldn\u{2019}t keep a backup of Home. Check free space and try saving again.");
+    assert_eq!(std::fs::read(&path).unwrap_or_default(), before);
+}

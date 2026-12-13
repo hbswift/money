@@ -30,6 +30,15 @@ impl Date {
         Date(Local::now().date_naive())
     }
 
+    /// The calendar date as chrono has it (for the backups' clock and retention rules).
+    pub fn naive(self) -> NaiveDate {
+        self.0
+    }
+
+    pub fn from_naive(d: NaiveDate) -> Date {
+        Date(d)
+    }
+
     pub fn year(self) -> i32 {
         self.0.year()
     }

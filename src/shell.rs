@@ -236,9 +236,10 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
         return rune_kit::root(body, layer);
     }
     // A locked book shows its lock screen whatever screen was asked for.
-    let Screen { bar, body } = match &s.books.locked {
-        Some(l) => crate::books::lock::screen(s, &k, l),
-        None => screen(s, cx, &k, &mut layer),
+    let Screen { bar, body } = match (&s.books.locked, &s.books.newer) {
+        (Some(l), _) => crate::books::lock::screen(s, &k, l),
+        (None, Some(n)) => crate::books::guard::screen(s, &k, n),
+        (None, None) => screen(s, cx, &k, &mut layer),
     };
     crate::books::dialogs(s, &k, &mut layer);
     let sidebar_w = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
@@ -247,6 +248,8 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
     if let Some(n) = notice_strip(s, &k) {
         main = main.child(n.key("main-notice"));
     }
+    // A newer Money's book: the line saying so sits directly under the toolbar.
+    main = main.children(crate::books::guard::banner(s, &k).map(|b| b.key("main-newer")));
     main = main.children(scope_row).child(col().key("main-body").w_full().grow(1.0).min_h(0.0).child(body));
     // Only the split view resolves the toolbar height (48 + the increase
     // over a 28-point control). Its children use the normal kit above.

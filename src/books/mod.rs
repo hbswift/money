@@ -20,9 +20,13 @@ pub mod first_launch;
 mod journal;
 pub mod folder;
 pub mod import;
+pub mod write;
 pub mod keys;
 pub mod lock;
 pub mod forms;
+pub mod guard;
+pub mod recover;
+pub mod single;
 pub mod import_dialog;
 pub mod manage;
 pub mod migrate;
@@ -121,6 +125,9 @@ pub struct Ui {
     /// The book on screen is encrypted and locked: its lock screen shows in place of its
     /// screens, and nothing of it is in memory.
     pub locked: Option<lock::Locked>,
+    /// The book on screen was saved by a newer Money in a form this build can't read
+    /// (`guard`): its page shows in place of its screens.
+    pub newer: Option<guard::Newer>,
     /// The open book's lock, when it has a password (`None`: a plain file).
     pub security: Option<vault::Security>,
     /// The set / change / remove password dialog, while open.

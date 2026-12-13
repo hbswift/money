@@ -7,7 +7,7 @@ fn read(text: &str) -> Option<Top> {
 #[test]
 fn the_top_level_is_read_without_the_rest() {
     let book = read(r#" {"version": 1, "accounts": [{"id": 1, "deep": {"version": 9, "money_encrypted": 1}}], "settings": {}}"#);
-    assert_eq!(book, Some(Top { envelope: false, version: Some(1), core: true, money: true }));
+    assert_eq!(book, Some(Top { envelope: false, version: Some(1), level: None, core: true, money: true }));
     assert_eq!(read(r#"{"money_encrypted": 1, "salt": "x"}"#), Some(Top { envelope: true, ..Top::default() }));
     assert_eq!(read(r#"{"version": 3, "settings": {}}"#), Some(Top { version: Some(3), money: true, ..Top::default() }));
     assert_eq!(read("{}"), Some(Top::default()));

@@ -103,7 +103,8 @@ fn a_new_users_first_month_survives_quitting_and_shows_on_every_screen() {
 
     let on_disk = quit(rt, &dir);
     assert_eq!(on_disk.accounts.len(), 2);
-    assert_eq!(dir.files(), vec!["Books".to_owned()], "one folder");
+    // The books, and the history on this Mac beside them.
+    assert_eq!(dir.files(), vec!["Backups".to_owned(), "Books".to_owned()], "two folders");
     let books: Vec<String> = std::fs::read_dir(dir.0.join("Books")).map(|r| r.filter_map(Result::ok).map(|e| e.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default();
     assert_eq!(books, ["Home.json"], "one file, no temp or corrupt copies");
 

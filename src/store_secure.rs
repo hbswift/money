@@ -31,11 +31,12 @@ impl Worker {
     /// Writes a book's file: encrypted under its key when it has one. An encrypted book is
     /// never replaced by a readable file from here (only [`Job::SetPassword`] removes a
     /// password): without its key the save is refused.
-    pub(super) fn write_book(&self, target: &Path, data: &Data) -> std::io::Result<()> {
+    /// True when the file it replaced was kept in the history (the day's first change).
+    pub(super) fn write_book(&self, target: &Path, data: &Data) -> std::io::Result<bool> {
         if self.locked_out(target) {
             return Err(std::io::Error::other("the book is locked"));
         }
-        folder::write_with(target, data, self.keys.get(target).as_ref())
+        self.replace_book(target, data, self.keys.get(target).as_ref(), None)
     }
 
     /// The envelope of the encrypted book at `path`, if it is one and whole.
@@ -110,6 +111,12 @@ impl Worker {
                 replies.push(self.secured(&name, security));
             }
             Opened::Locked { .. } if matches!(how, How::Password(_)) => replies.push(Reply::WrongPassword { name }),
+            Opened::Newer { color, icon } => {
+                // Shown as it is: nothing can be done to it here, and it is never set aside.
+                self.keys.remove(&path);
+                self.keys.set_open(Some(&path));
+                replies.push(Reply::Newer { name, color, icon });
+            }
             Opened::Locked { color, icon } => {
                 // A key that no longer fits (the file was replaced) is dropped.
                 self.keys.remove(&path);
@@ -156,7 +163,12 @@ impl Worker {
         let touch_id = old.as_ref().is_some_and(|old| self.vault.touch_id_on(&old.salt_id()));
         // A temp file renamed over the old one: no readable copy is left beside an encrypted
         // book, and no half-written one in either direction.
-        folder::write_with(&path, data, lock.as_ref()).map_err(|e| Some(format!("Money couldn't rewrite the book's file ({e})")))?;
+        // A change of password replaces the file like any save: the day's first keeps the
+        // file as it was (with its old password, or readable) in the history.
+        let kept = self.replace_book(&path, data, lock.as_ref(), Some(old.as_ref())).map_err(|e| Some(format!("Money couldn't rewrite the book's file ({e})")))?;
+        if kept {
+            self.after_keep();
+        }
         // The file is rewritten: the old key opens nothing from now on, so both its Keychain
         // items go.
         if let Some(old) = old {

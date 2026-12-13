@@ -3,6 +3,7 @@
 #![deny(unsafe_code)]
 
 mod app;
+mod backups;
 mod books;
 mod log;
 mod menu;
@@ -120,6 +121,9 @@ fn start_log(view: &view_prefs::ViewPrefs, root: Option<&std::path::Path>) -> lo
     log
 }
 
+/// The data folder, held while the app runs (`books::single`).
+static HELD: std::sync::OnceLock<books::single::DataLock> = std::sync::OnceLock::new();
+
 fn main() {
     #[cfg(target_os = "macos")]
     rune::prewarm_gpu();
@@ -136,6 +140,23 @@ fn main() {
     // Move the old money.json into Books and open a book before the event loop starts, so
     // the first frame shows it and no file I/O happens during frames.
     let root = store::data_dir();
+    // One copy of the app at a time: a second one says so and quits before it reads or
+    // writes anything (`books::single`). Held until the process ends.
+    if let Some(r) = &root {
+        match books::single::acquire(r) {
+            Ok(held) => {
+                HELD.set(held).ok();
+            }
+            Err(books::single::Held::Elsewhere) => {
+                let (title, words) = books::single::ALREADY_OPEN;
+                rune::MessageDialog::new(title).detail(words).kind(rune::MessageKind::Info).button(rune::MessageButton::default_action("OK")).show();
+                return;
+            }
+            // An unwritable data folder: the app goes on, as it did before the lock, and its
+            // saves say what is wrong.
+            Err(books::single::Held::Io(_)) => {}
+        }
+    }
     let log = start_log(&view, root.as_deref());
     // The Keychain: a book unlocked within the set time opens without asking.
     let vault = books::vault::Vault::system(view.lock_after(), log.clone());
@@ -148,7 +169,7 @@ fn main() {
             startup.security = security.filter(|_| startup.open.as_ref().map(|(n, _)| n.as_str()) == view.book.as_deref());
             startup
         }
-        None => books::migrate::Startup { books: Vec::new(), open: None, locked: None, security: None, notices: Vec::new(), migrated: None },
+        None => books::migrate::Startup { books: Vec::new(), open: None, locked: None, newer: None, security: None, notices: Vec::new(), migrated: None },
     };
     log.line(
         "app",

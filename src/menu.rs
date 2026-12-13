@@ -143,13 +143,18 @@ fn go(s: &mut App, route: Route) {
 /// File › Add Bill…: Expenses, with the bill dialog open on its first field.
 pub fn add_bill(s: &mut App, tx: &mut Tx) {
     s.navigate(Route::Expenses);
-    s.open_add_bill_focused(tx);
+    // A newer Money's book can't be changed (`books::guard`): its screen, no form.
+    if !s.read_only() {
+        s.open_add_bill_focused(tx);
+    }
 }
 
 /// File › Add Account…: Net worth, with the Add account dialog open.
 pub fn add_account(s: &mut App, _: &mut Tx) {
     s.navigate(Route::NetWorth);
-    s.open_add_account();
+    if !s.read_only() {
+        s.open_add_account();
+    }
 }
 
 /// File › Update Balances…: Net worth, with the balances form open (once there are accounts;
@@ -157,7 +162,7 @@ pub fn add_account(s: &mut App, _: &mut Tx) {
 /// balances" buttons call this too.
 pub fn update_balances(s: &mut App, _: &mut Tx) {
     s.navigate(Route::NetWorth);
-    if s.data.active_accounts().next().is_some() {
+    if s.data.active_accounts().next().is_some() && !s.read_only() {
         s.open_update_balances(None);
     }
 }
