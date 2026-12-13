@@ -45,9 +45,10 @@ impl Data {
         self.balance_at(debt, month.last_of_month()).is_none_or(|b| b > Money::ZERO)
     }
 
-    /// Whether a positive bill linked to `debt` is dated in the month starting `month`.
-    pub fn paid_in(&self, debt: AccountId, month: Date) -> bool {
-        self.bills.iter().any(|b| b.debt == Some(debt) && b.amount > Money::ZERO && b.date.first_of_month() == month)
+    /// Whether a positive bill linked to `debt` is dated in the month starting `month`, on or
+    /// before `today` (the whole elapsed month, whatever dates are chosen: B2, Loan gaps).
+    pub fn paid_in(&self, debt: AccountId, month: Date, today: Date) -> bool {
+        self.bills.iter().any(|b| b.debt == Some(debt) && b.amount > Money::ZERO && b.date.first_of_month() == month && b.date <= today)
     }
 
     /// The months of `period` (elapsed through `today`) known to be missing a payment, newest
@@ -68,10 +69,11 @@ impl Data {
                         if due > end || i > 10_000 {
                             break;
                         }
-                        // Checked against the whole month, counted within the period's months.
-                        if due.first_of_month() >= period.from.first_of_month() && r.resolution(i).is_none() {
+                        // A scheduled date inside the chosen dates (never one outside them, B2),
+                        // checked for a payment anywhere in its elapsed month.
+                        if due >= period.from && r.resolution(i).is_none() {
                             let month = due.first_of_month();
-                            if !self.paid_in(a.id, month) && self.owing(a.id, month) && !gaps.iter().any(|g| g.debt == a.id && g.month == month) {
+                            if !self.paid_in(a.id, month, today) && self.owing(a.id, month) && !gaps.iter().any(|g| g.debt == a.id && g.month == month) {
                                 gaps.push(Gap { debt: a.id, month });
                             }
                         }
@@ -82,7 +84,7 @@ impl Data {
                 // No schedule: each completed month after the first linked one.
                 let mut m = first.add_months(1).max(period.from.first_of_month());
                 while m.last_of_month() < today && m <= end {
-                    if !self.paid_in(a.id, m) && self.owing(a.id, m) {
+                    if !self.paid_in(a.id, m, today) && self.owing(a.id, m) {
                         gaps.push(Gap { debt: a.id, month: m });
                     }
                     m = m.add_months(1);

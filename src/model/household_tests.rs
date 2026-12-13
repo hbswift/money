@@ -78,3 +78,21 @@ fn a_missing_loan_bill_is_a_known_gap_and_an_unlinked_loan_is_not() {
     assert_eq!(u.flow(nov).linked, Money::from_cents(316_000));
     assert!(household().loan_gaps(Period { from: date(2026, 1, 1), to: date(2026, 11, 20) }, today).is_empty());
 }
+
+/// Astra 7: a scheduled date outside the chosen dates is never warned about, and a payment
+/// counts only once it is dated on or before today.
+#[test]
+fn a_loan_gap_needs_its_date_in_the_chosen_dates_and_a_payment_already_made() {
+    let today = demo::today();
+    let d = missing_student_loan();
+    // Nov 16–20 leaves out the Nov 15 due date.
+    assert!(d.loan_gaps(Period { from: date(2026, 11, 16), to: date(2026, 11, 20) }, today).is_empty());
+    // Nov 10–20 holds it.
+    assert_eq!(d.loan_gaps(Period { from: date(2026, 11, 10), to: date(2026, 11, 20) }, today).len(), 1);
+    // A payment dated Nov 25 (after today) doesn't cover it yet.
+    let mut later = d.clone();
+    let student = later.accounts.iter().find(|a| a.name == "Student Loan").map(|a| a.id);
+    let cat = later.categories[0].id;
+    later.add_bill(crate::model::expenses::BillInput { date: date(2026, 11, 25), category: cat, amount: Money::from_cents(31_000), payee: "EdLoan Services".into(), note: String::new(), tags: Vec::new(), debt: student });
+    assert_eq!(later.loan_gaps(Period { from: date(2026, 11, 1), to: date(2026, 11, 20) }, today).len(), 1);
+}
