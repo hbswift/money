@@ -60,7 +60,7 @@ impl Plot {
         g
     }
 
-    /// Keep the pointer and the end labels clear while inspecting a month.
+    /// Put the values on the side opposite the pointer.
     pub(super) fn forecast_readout(&self, k: &Kit, i: usize) -> El {
         let mut rows = col().key("readout").w(213.0).padding(12.0).gap(5.0).radius(12.0)
             .fill(theme::card_fill(k)).border(1.0, k.c.border_weak).shadow(3.0, 14.0, k.c.black.alpha(0.13));
@@ -69,8 +69,9 @@ impl Plot {
         }
         for l in &self.lines {
             let Some(v) = l.values.get(i) else { continue };
+            let dot = self.phases.as_ref().filter(|p| i > p.index).map_or(l.color, |p| p.after);
             rows = rows.child(row().w_full().gap(6.0).items_center()
-                .child(el().size(7.0, 7.0).radius(3.5).fill(l.color))
+                .child(el().size(7.0, 7.0).radius(3.5).fill(dot))
                 .child(text(l.name.clone()).font(k.ty.small).color(k.c.text_muted)
                     .single_line().min_w(0.0).grow(1.0).w(0.0).truncate())
                 .child(crate::ui::MoneyText::new(*v, &self.symbol).whole().compact_if_huge()

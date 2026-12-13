@@ -1,4 +1,4 @@
-//! Buttons, one way on every screen. Each returns a kit `Button` to finish as usual
+//! Buttons, one way on every screen. Except for inline links, each returns a kit `Button` to finish as usual
 //! (`.on_press(..).build(k).key(..)`).
 //!
 //! | Where | Use |
@@ -17,7 +17,9 @@
 //! `Delete…`, `Rename…`), as on the Mac; one that acts at once doesn't (`Duplicate`, `Reset`).
 //! Dialog buttons come from `FormDialog` / `ConfirmDialog`.
 
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune::{Cursor, El, Tx, icon, row, text};
+use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+use super::icons;
 
 /// The screen's main action: the contrast fill, last in the header.
 pub fn primary(label: impl Into<String>) -> Button {
@@ -37,4 +39,15 @@ pub fn section_add(label: impl Into<String>) -> Button {
 /// A quiet small action in a section's heading or on a row.
 pub fn section_action(label: impl Into<String>) -> Button {
     Button::new(label).variant(ButtonVariant::Ghost).control_size(ControlSize::Small)
+}
+
+/// A short text action with a trailing chevron, for inline use.
+pub fn link<S: 'static>(k: &Kit, key: &str, words: String, action: impl Fn(&mut S, &mut Tx) + 'static) -> El {
+    let link = row().key(key.to_owned()).gap(4.0).items_center().max_w(201.0).min_h(22.0)
+        .role("link").label(words.clone()).cursor(Cursor::Pointer).focusable(true).press_on_return()
+        .radius(6.0).hover_fill(k.c.hover).on_press(action)
+        .child(text(words.clone()).font(k.ty.ui_medium).color(k.c.text_accent).min_w(0.0)
+            .shrink().truncate().single_line().help_when_truncated(words))
+        .child(icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.text_accent));
+    k.focus_ring(link, 2.0, 2.0)
 }

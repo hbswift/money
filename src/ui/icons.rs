@@ -114,6 +114,8 @@ line_icon!(CHEVRON_RIGHT, "money-right", r#"<path d="m6 3.5 4.5 4.5L6 12.5"/>"#)
 line_icon!(LOCK, "money-lock", r#"<rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="M5.5 7V5.2a2.5 2.5 0 0 1 5 0V7"/>"#);
 line_icon!(REFRESH, "money-refresh", r#"<path d="M13 8a5 5 0 0 1-9.2 2.7M3 8a5 5 0 0 1 9.2-2.7M12.6 2.8v2.7H9.9M3.4 13.2v-2.7h2.7"/>"#);
 line_icon!(CHEVRON_LEFT, "money-left", r#"<path d="M10 3.5 5.5 8l4.5 4.5"/>"#);
+line_icon!(CHEVRON_UP, "money-up-chev", r#"<path d="m4.5 9.5 3.5-3.5 3.5 3.5"/>"#);
+outline!(BARS, r#"<path d="M3 20v-6m6 6V8m6 12v-9m6 9V3"/>"#);
 line_icon!(CHEVRON_DOWN, "money-chev", r#"<path d="m4.5 6.5 3.5 3.5 3.5-3.5"/>"#);
 line_icon!(MINUS, "money-minus", r#"<path d="M3.5 8h9"/>"#);
 line_icon!(DOTS, "money-dots", r#"<circle cx="3.5" cy="8" r=".9"/><circle cx="8" cy="8" r=".9"/><circle cx="12.5" cy="8" r=".9"/>"#);

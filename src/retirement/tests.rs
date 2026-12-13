@@ -43,8 +43,6 @@ fn three_things_typed_give_an_answer_from_the_books_accounts_and_are_saved() {
     type_text(&mut rt, "42");
     press(&mut rt, Key::Tab);
     type_text(&mut rt, "65");
-    // Tab passes "Add a partner" on the way to the spending.
-    press(&mut rt, Key::Tab);
     press(&mut rt, Key::Tab);
     type_text(&mut rt, "5,500");
     let d = &rt.state.data;
@@ -57,8 +55,11 @@ fn three_things_typed_give_an_answer_from_the_books_accounts_and_are_saved() {
     assert_eq!(name_of(&rt, "retirement/counted-total"), format!("Counted toward retirement: {}", counted.format("$")));
     let verdict = name_of(&rt, "retirement/verdict");
     match a.asked.runs_out_at {
-        None => assert_eq!(verdict, "Yes: retiring at 65 works"),
-        Some(age) => assert_eq!(verdict, format!("Not at 65: the money runs out when you are {age}")),
+        None => assert_eq!(verdict, "On track to retire at 65"),
+        Some(age) => {
+            assert_eq!(verdict, "Shortfall if you retire at 65");
+            assert_eq!(name_of(&rt, "retirement/outcome"), format!("Your savings run out at age {age}"));
+        }
     }
     assert_eq!(name_of(&rt, "retirement/at-retirement"), format!("saved by 2049, in today's money: {}", a.asked.at_retirement.format("$")));
     let tree = rt.accessibility_json();
@@ -77,9 +78,9 @@ fn the_answer_follows_the_model_and_says_the_earliest_age() {
     let a = d.retirement_answer(demo::today()).unwrap_or_else(|| panic!("ready"));
     let earliest = a.earliest.unwrap_or_else(|| panic!("some age works"));
     assert!(a.asked.lasts() && earliest < 65, "the demo plan works with room to spare: {earliest}");
-    assert_eq!(name_of(&rt, "retirement/verdict"), "Yes: retiring at 65 works");
-    let n = 65 - earliest;
-    assert_eq!(name_of(&rt, "retirement/earliest"), format!("You could retire {n} year{} earlier: at {earliest} is the earliest at which the money lasts until 95.", if n == 1 { "" } else { "s" }));
+    assert_eq!(name_of(&rt, "retirement/verdict"), "On track to retire at 65");
+    assert_eq!(name_of(&rt, "retirement/outcome"), "Your savings last to age 95");
+    assert_eq!(name_of(&rt, "retirement/earliest"), format!("With these assumptions, you could retire as early as {earliest}."));
     assert_eq!(name_of(&rt, "retirement/left"), format!("left at 95: {}", a.asked.left().format("$")));
     for y in &a.asked.rows {
         assert_eq!(name_of(&rt, &format!("retirement/year-{}", y.year)), format!("{}, age {}: {} at the end", y.year, y.ages[0], y.end.format("$")));
@@ -93,7 +94,8 @@ fn the_answer_follows_the_model_and_says_the_earliest_age() {
     let rt = tall(d);
     let a = rt.state.data.retirement_answer(demo::today()).unwrap_or_else(|| panic!("ready"));
     let out = a.asked.runs_out_at.unwrap_or_else(|| panic!("it can't last"));
-    assert_eq!(name_of(&rt, "retirement/verdict"), format!("Not at 52: the money runs out when you are {out}"));
+    assert_eq!(name_of(&rt, "retirement/verdict"), "Shortfall if you retire at 52");
+    assert_eq!(name_of(&rt, "retirement/outcome"), format!("Your savings run out at age {out}"));
     let tree = rt.accessibility_json();
     match a.earliest {
         Some(e) => assert!(shows_text(&tree, &format!("The earliest that works is {} years later, at {e}.", e - 52))),
@@ -311,15 +313,16 @@ fn someone_past_their_retirement_age_retires_now_and_nothing_says_later() {
     data.retire.monthly_spend = Money::from_cents(200_000);
     assert!(data.retirement_answer(demo::today()).is_some_and(|a| a.asked.lasts() && a.earliest == Some(70)));
     let mut rt = tall(data);
-    // It used to say "Yes: retiring at 65 works" and "The earliest that works is 5 years
+    // It used to say "On track to retire at 65" and "The earliest that works is 5 years
     // later, at 70".
-    assert_eq!(name_of(&rt, "retirement/verdict"), "Yes: retiring now (at 70) works");
+    assert_eq!(name_of(&rt, "retirement/verdict"), "On track to retire now (at 70)");
     assert_eq!(name_of(&rt, "retirement/earliest"), "The age to retire at, 65, has passed, so the test retires you now. Now is the earliest there is.");
     // Spending far more: retiring now doesn't work, and a later age isn't counted from 65.
     rt.update(|s, _| s.edit(|d| d.retire.monthly_spend = Money::from_cents(3_000_000)));
     frames(&mut rt, 2);
     let (verdict, line) = (name_of(&rt, "retirement/verdict"), name_of(&rt, "retirement/earliest"));
-    assert!(verdict.starts_with("Not now (at 70): the money runs out when you are"), "{verdict}");
+    assert_eq!(verdict, "Shortfall if you retire now (at 70)");
+    assert!(name_of(&rt, "retirement/outcome").starts_with("Your savings run out at age"));
     assert!(line.starts_with("The age to retire at, 65, has passed, so the test retires you now."), "{line}");
     assert!(!line.contains("later, at 70") && !line.contains("later, now"), "{line}");
     // Someone whose age hasn't come reads as before.
@@ -330,7 +333,7 @@ fn someone_past_their_retirement_age_retires_now_and_nothing_says_later() {
         });
     });
     frames(&mut rt, 2);
-    assert_eq!(name_of(&rt, "retirement/verdict"), "Yes: retiring at 65 works");
+    assert_eq!(name_of(&rt, "retirement/verdict"), "On track to retire at 65");
 }
 
 #[test]
@@ -349,4 +352,72 @@ fn removing_the_partner_takes_their_income_lines_with_them() {
     assert_eq!(r.people.len(), 1);
     assert!(r.incomes.iter().all(|i| i.person == 0), "a pension of theirs isn't read at your age: {:?}", r.incomes);
     assert_eq!(r.incomes.len(), mine, "your own lines stay");
+}
+
+#[test]
+fn the_last_chart_point_matches_the_final_year_and_try_age_recalculates_the_plan() {
+    let mut rt = runtime(App::scene(demo_more::retiring(), Route::Retirement));
+    rt.frame(0.0);
+    let a = rt.state.data.retirement_answer(demo::today()).unwrap_or_else(|| panic!("plan"));
+    assert_eq!(a.earliest, Some(63));
+    let end = name_of(&rt, &format!("retirement/chart-band-{}", a.asked.rows.len()));
+    assert!(end.contains("2079, age 95") && end.ends_with(&a.asked.left().format_compact("$")), "{end}");
+    assert!(shows_text(&rt.accessibility_json(), "Your projected savings at 65 are $13,208 above that amount."));
+    rt.click("retirement/try-age");
+    frames(&mut rt, 3);
+    assert_eq!(rt.state.data.retire.people[0].retire_age, 63);
+    assert!(rt.find("retirement/try-age").is_none());
+    assert_eq!(name_of(&rt, "retirement/verdict"), "On track to retire at 63");
+    rt.click("retirement/in/retire-0/up");
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.data.retire.people[0].retire_age, 64);
+    rt.update(|_, tx| tx.focus("retirement/in/retire-0", false));
+    frames(&mut rt, 2);
+    press(&mut rt, Key::Up);
+    assert_eq!(rt.state.data.retire.people[0].retire_age, 65);
+    press(&mut rt, Key::Down);
+    assert_eq!(rt.state.data.retire.people[0].retire_age, 64);
+}
+
+#[test]
+fn detail_shortcuts_reveal_their_sections_and_add_income_opens_from_the_toolbar() {
+    for (trigger, destination) in [
+        ("retirement/show-years", "retirement/years-head"),
+        ("retirement/show-accounts", "retirement/accounts"),
+        ("retirement/show-incomes", "retirement/incomes/add"),
+        ("retirement/how", "retirement/assumptions"),
+    ] {
+        let mut rt = runtime(App::scene(demo_more::retiring(), Route::Retirement));
+        rt.frame(0.0);
+        rt.click(trigger);
+        frames(&mut rt, 3);
+        assert_eq!(crate::testutil::focused_key(&rt).as_deref(), Some(destination), "{trigger}");
+        let (_, y) = rt.find(destination).unwrap_or_else(|| panic!("missing {destination}"));
+        assert!((65.0..760.0).contains(&y), "{destination} at {y}");
+    }
+    let mut rt = runtime(App::scene(demo_more::retiring(), Route::Retirement));
+    rt.frame(0.0);
+    rt.click("retirement/add-income");
+    frames(&mut rt, 3);
+    assert!(rt.state.retirement.income_form.is_some());
+}
+
+#[test]
+fn typing_the_first_plan_at_minimum_width_keeps_the_field_in_view() {
+    let app = App::scene(demo::data(), Route::Retirement);
+    let mut rt = crate::rune_app().init(move || app).headless_runtime((860.0, 560.0), rune::Env::new(true, 1.0));
+    rt.set_strict_keys(true);
+    rt.frame(0.0);
+    rt.click("retirement/in/age-0");
+    frames(&mut rt, 2);
+    type_text(&mut rt, "42");
+    press(&mut rt, Key::Tab);
+    type_text(&mut rt, "65");
+    press(&mut rt, Key::Tab);
+    type_text(&mut rt, "5,500");
+    frames(&mut rt, 20);
+    assert_eq!(rt.state.data.retire.monthly_spend, Money::from_cents(550_000));
+    assert!(rt.find("retirement/verdict").is_some());
+    let (_, y) = rt.find("retirement/in/spend").unwrap_or_else(|| panic!("missing spending"));
+    assert!((80.0..544.0).contains(&y), "spending scrolled offscreen to {y}");
 }

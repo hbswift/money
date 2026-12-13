@@ -7,7 +7,7 @@
 //! inflation,end-age,growth,income-tax,gains-tax}`, `retirement/in/scenario`,
 //! `retirement/add-partner`, `retirement/remove-partner`.
 
-use rune::{El, TextEdit, Tx, col, row, text};
+use rune::{Cursor, El, Key, KeyEvent, TextEdit, Tx, col, el, icon, row, text};
 use rune_kit::{Field, Kit, Select, SelectAppearance, SelectOption, TextInput};
 
 use crate::app::App;
@@ -15,8 +15,8 @@ use crate::model::pay::parse_percent;
 use crate::model::projection::{format_rate, parse_rate};
 use crate::model::retire::{Retiree, Retirement};
 use crate::model::{Money, ScenarioId};
+use crate::ui::{icons, theme};
 use crate::ui::theme::tabular;
-use crate::ui::{buttons, section};
 
 /// A field being typed in, and why what it holds can't be used.
 #[derive(Clone, Debug, Default)]
@@ -61,7 +61,7 @@ pub fn shown(r: &Retirement, input: Input, this_year: i32) -> String {
         Input::Age(i) => person(i).map(|p| (this_year - p.born).max(0).to_string()).unwrap_or_default(),
         Input::RetireAge(i) => person(i).map(|p| p.retire_age.to_string()).unwrap_or_default(),
         Input::Spend if r.monthly_spend.is_zero() => String::new(),
-        Input::Spend => r.monthly_spend.format_plain(),
+        Input::Spend => r.monthly_spend.format("").trim_end_matches(".00").to_owned(),
         Input::Inflation => format_rate(r.inflation_bp),
         Input::EndAge => r.end_age.to_string(),
         Input::Growth => format_rate(r.growth_after_bp),
@@ -172,8 +172,49 @@ impl App {
     }
 }
 
-/// One typed field: `around` is what sits before and after the text.
-fn typed(s: &App, k: &Kit, input: Input, (label, placeholder): (&str, &str), (lead, trail): (Option<&str>, Option<&str>)) -> El {
+/// The steppers and arrow keys share the same bounds as typing an age.
+/// Start from the last valid value if the field is mid-edit.
+fn step(s: &mut App, input: Input, up: bool) {
+    let r = &s.data.retire;
+    let year = s.today.year();
+    let (lo, hi, initial) = match input {
+        Input::EndAge => (50, 120, 95),
+        Input::Age(_) => (1, 110, 40),
+        Input::RetireAge(i) => (r.people.get(i).map_or(40, |p| (year - p.born).max(1)), 110, 65),
+        _ => return,
+    };
+    if lo > hi { return; }
+    let current = shown(r, input, year).parse::<i32>().unwrap_or(initial);
+    let value = (current + if up { 1 } else { -1 }).clamp(lo, hi);
+    let focused = slot(s, input).edit.focused;
+    s.retirement_type(input, &value.to_string());
+    let edit = &mut slot(s, input).edit;
+    edit.focused = focused;
+    edit.set_caret(edit.text.len());
+}
+
+fn arrows(k: &Kit, input: Input, name: &str) -> El {
+    let arrow = |up: bool| {
+        let (glyph, action) = if up { (&icons::CHEVRON_UP, "Increase") } else { (&icons::CHEVRON_DOWN, "Decrease") };
+        row().key(format!("{}/{}", input.key(), if up { "up" } else { "down" }))
+            .role("button").label(format!("{action} {name}")).preserve_focus_on_press(true)
+            .cursor(Cursor::Pointer).size(20.0, 15.0).items_center().justify_center().radius(4.0)
+            .hover_fill(k.c.hover).on_press(move |s: &mut App, _: &mut Tx| step(s, input, up))
+            .child(icon(glyph, 14.0).color(k.c.icon_muted).mt(if up { 4.0 } else { -4.0 }))
+    };
+    col().child(arrow(true)).child(arrow(false))
+}
+
+/// Labels, help and invalid input use the kit field so assistive
+/// technology gets the same error as the one displayed below the input.
+fn labeled(k: &Kit, name: &str, control: El, error: Option<String>) -> El {
+    let mut label = k.clone();
+    label.ty.ui_medium = theme::body(12.6, 460.0, 16.0);
+    label.c.text_base = k.c.text_muted;
+    Field::new().label(name.to_owned()).control(control).error_opt(error).build(&label)
+}
+
+fn typed(s: &App, k: &Kit, input: Input, label: &str, placeholder: &str) -> El {
     let draft = s.retirement.cells.iter().find(|(x, _)| *x == input).map(|(_, c)| c);
     let fresh;
     let edit = match draft {
@@ -183,100 +224,109 @@ fn typed(s: &App, k: &Kit, input: Input, (label, placeholder): (&str, &str), (le
             &fresh
         }
     };
-    let affix = |t: &str| text(t.to_owned()).font(k.ty.ui_compact).color(k.c.text_muted);
+    let affix = |t: &str| text(t.to_owned()).font(k.ty.ui).color(k.c.text_muted).single_line();
     let mut field = TextInput::new(edit)
-        .label(label.to_owned())
-        .placeholder(placeholder.to_owned())
-        .width(None)
-        .text_style(tabular(k.ty.ui_compact))
+        .label(label.to_owned()).placeholder(placeholder.to_owned())
+        .width(None).height(32.0).caret_color(theme::blue(k))
+        .text_style(tabular(theme::body(14.0, 530.0, 18.0)))
         .invalid(draft.is_some_and(|c| c.error.is_some()))
         .select_all_on_focus(true)
         .on_edit(move |s: &mut App| &mut slot(s, input).edit)
         .on_change(move |s: &mut App, _: &mut Tx| s.retirement_typed(input))
         .on_submit(move |s: &mut App, _: &mut Tx| s.retirement_committed(input))
         .on_blur(move |s: &mut App, _: &mut Tx| s.retirement_committed(input));
-    if let Some(l) = lead {
-        field = field.leading(affix(l).pl(8.0));
-    }
-    if let Some(t) = trail {
-        field = field.trailing(affix(t).pr(8.0));
-    }
-    let field = Field::new().label(label.to_owned()).control(field.build(k).key(input.key())).error_opt(draft.and_then(|c| c.error.clone())).build(k);
-    col().grow(1.0).w(0.0).min_w(0.0).child(field)
+    let mut look = k.clone();
+    if matches!(input, Input::RetireAge(_)) { look.c.text_base = k.c.text_accent; }
+    field = match input {
+        Input::Spend => field.leading(affix(s.symbol()).pl(2.0)),
+        Input::Growth => field.trailing(affix("% per year").pr(3.0)),
+        Input::Age(_) | Input::RetireAge(_) | Input::EndAge => field
+            .description("Use the up and down arrows to change the age by one year.")
+            .trailing(arrows(k, input, label))
+            .on_key(move |s: &mut App, ev: &KeyEvent, _: &mut Tx| {
+                if !matches!(ev.key, Key::Up | Key::Down) { return false; }
+                step(s, input, ev.key == Key::Up);
+                true
+            }),
+        _ => field.trailing(affix("%").pr(3.0)),
+    };
+    labeled(k, label, field.build(&look).key(input.key()), draft.and_then(|c| c.error.clone()))
 }
 
 fn pair(a: El, b: El) -> El {
-    row().w_full().gap(12.0).items_start().child(a).child(b)
+    let cell = |field| col().grow(1.0).w(0.0).min_w(0.0).child(field);
+    row().w_full().gap(13.0).items_start().child(cell(a)).child(cell(b))
 }
 
 fn group(k: &Kit, title: &str) -> El {
-    text(title.to_owned()).font(k.ty.small_medium).color(k.c.text_muted).pt(6.0)
+    col().w_full().gap(15.0).mt(2.0)
+        .child(el().w_full().h(1.0).fill(k.c.border_base))
+        .child(text(title.to_owned()).font(theme::body(14.0, 610.0, 19.0)).color(k.c.text_base).role("heading"))
+}
+
+fn heading(s: &App, k: &Kit) -> El {
+    let mut head = row().w_full().gap(5.0).items_center()
+        .child(text("Your plan").font(theme::SECTION_TITLE).color(k.c.text_base).role("heading").grow(1.0));
+    if !s.data.retire.people.is_empty() {
+        let remove = s.data.retire.people.len() > 1;
+        let key = if remove { "retirement/remove-partner" } else { "retirement/add-partner" };
+        let words = if remove { "Remove partner" } else { "Add partner" };
+        let button = row().key(key).role("button").label(words).press_on_return().focusable(true)
+            .cursor(Cursor::Pointer).radius(5.0).hover_fill(k.c.hover)
+            .child(text(words).font(k.ty.ui_medium).color(k.c.text_accent).single_line())
+            .on_press(move |s: &mut App, _: &mut Tx| s.set_retirement(|r| {
+                if remove {
+                    r.people.truncate(1);
+                    // A pension from their 65th birthday mustn't switch to yours.
+                    r.incomes.retain(|i| i.person == 0);
+                } else if let Some(like) = r.people.first().cloned() {
+                    r.people.push(like);
+                }
+            }));
+        head = head.child(k.focus_ring(button, 2.0, 1.0));
+    }
+    head
+}
+
+fn scenario(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
+    let options: Vec<SelectOption> = s.data.scenarios.iter().map(|x| SelectOption::new(x.id.to_string(), x.name.clone())).collect();
+    let current = s.data.retirement_scenario().map(|x| x.id.to_string());
+    let trigger = Select::options("retirement/in/scenario", &options)
+        .appearance(SelectAppearance::Field).fill()
+        .label("Before retirement").current(current.as_deref())
+        .open_state(&s.retirement.scenario_menu, |s: &mut App| &mut s.retirement.scenario_menu)
+        .on_toggle_tx(|s: &mut App, tx: &mut Tx| {
+            if let Some(sc) = s.data.retirement_scenario() {
+                tx.scroll_center_in_instant("retirement/in/scenario-content", format!("retirement/in/scenario-option-{}", sc.id));
+            }
+        })
+        .on_choose(|s: &mut App, id: &str, _: &mut Tx| {
+            s.set_retirement(|r| r.scenario = id.parse().ok().map(ScenarioId));
+        })
+        .build(k, layer).key("retirement/in/scenario-trigger").h(32.0)
+        .help("Uses each account’s growth rate and monthly amount from Projections");
+    labeled(k, "Before retirement", trigger, None)
 }
 
 pub fn card(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
-    let r = &s.data.retire;
-    let sym = s.symbol();
-    let mut c = col()
-        .w_full()
-        .gap(12.0)
-        .child(pair(typed(s, k, Input::Age(0), ("Your age", "42"), (None, None)), typed(s, k, Input::RetireAge(0), ("Retire at", "62"), (None, None))));
-    if r.people.len() > 1 {
-        c = c
-            .child(pair(typed(s, k, Input::Age(1), ("Partner's age", "40"), (None, None)), typed(s, k, Input::RetireAge(1), ("Retires at", "60"), (None, None))))
-            .child(row().child(
-                buttons::section_action("Remove partner")
-                    .on_press(|s: &mut App, _: &mut Tx| s.set_retirement(|r| {
-                        r.people.truncate(1);
-                        // Their income lines go with them: left behind, a pension "from 65"
-                        // would be read at the remaining person's age.
-                        r.incomes.retain(|i| i.person == 0);
-                    }))
-                    .build(k)
-                    .key("retirement/remove-partner"),
-            ));
-    } else if !r.people.is_empty() {
-        let add = |s: &mut App, _: &mut Tx| {
-            let year = s.today.year();
-            s.set_retirement(|r| {
-                let like = r.people.first().cloned().unwrap_or(Retiree { name: String::new(), born: year - 40, retire_age: 65 });
-                r.people.push(like);
-            });
-        };
-        c = c.child(row().child(buttons::section_add("Add a partner").on_press(add).build(k).key("retirement/add-partner")));
+    let mut look = k.clone();
+    look.c.bg_base = theme::pair(k, "#ffffff", "#2a2e36");
+    look.c.border_base = k.c.border_weak;
+    look.ty.ui_compact = theme::body(14.0, 530.0, 18.0);
+    let field = |input, name, hint| typed(s, &look, input, name, hint);
+    let mut c = col().key("retirement/inputs").gap(15.0).radius(16.0).padding(19.0).pb(17.0).fill(theme::tint(k))
+        .child(heading(s, k).mb(1.0))
+        .child(pair(field(Input::Age(0), "Your age", "42"), field(Input::RetireAge(0), "Retire at", "65")));
+    if s.data.retire.people.len() > 1 {
+        c = c.child(pair(field(Input::Age(1), "Partner’s age", "40"), field(Input::RetireAge(1), "Retires at", "60")));
     }
-    c = c
-        .child(pair(
-            typed(s, k, Input::Spend, ("Spending a month", "5,000"), (Some(sym), None)),
-            typed(s, k, Input::Inflation, ("Inflation a year", "3"), (None, Some("%"))),
-        ))
-        .child(text("In today's money, for the household. It rises with inflation; results are shown in today's money.").font(k.ty.small).color(k.c.text_muted).wrap());
-    // Growth: a Projections scenario until retirement, one rate after it.
-    let options: Vec<SelectOption> = s.data.scenarios.iter().map(|x| SelectOption::new(x.id.to_string(), x.name.clone())).collect();
-    let current = s.data.retirement_scenario().map(|x| x.id.to_string());
-    let scenario = Select::options("retirement/in/scenario", &options)
-        .appearance(SelectAppearance::Field)
-        .fill()
-        .label("Until retirement, grow as")
-        .current(current.as_deref())
-        .open_state(&s.retirement.scenario_menu, |s: &mut App| &mut s.retirement.scenario_menu)
-        .on_choose(|s: &mut App, id: &str, _: &mut Tx| {
-            let id = id.parse().ok().map(ScenarioId);
-            s.set_retirement(|r| r.scenario = id);
-        })
-        .build(k, layer)
-        .key("retirement/in/scenario-trigger");
-    c = c
+    c.child(field(Input::Spend, "Monthly spending", "5,000"))
+        .child(pair(field(Input::Inflation, "Inflation", "3"), field(Input::EndAge, "Plan to age", "95")))
         .child(group(k, "Growth"))
-        .child(Field::new().label("Until retirement, grow as").control(scenario).suffix("A Projections scenario: its rates and monthly amounts, so the two pages agree.").build(k))
-        .child(pair(
-            typed(s, k, Input::Growth, ("After retirement", "4"), (None, Some("%"))),
-            typed(s, k, Input::EndAge, ("Money lasts until", "95"), (Some("age"), None)),
-        ))
-        .child(group(k, "Tax when money is taken out, federal and state together"))
-        .child(pair(
-            typed(s, k, Input::IncomeTax, ("Taxed as income", "22"), (None, Some("%"))),
-            typed(s, k, Input::GainsTax, ("Taxed on gains", "15"), (None, Some("%"))),
-        ))
-        .child(text("A 401(k) or IRA is taxed as income; a brokerage account on its gains; a Roth, an HSA and cash not at all. Money has no tax tables: these are your own rates.").font(k.ty.small).color(k.c.text_muted).wrap());
-    section(k, "retirement/inputs", "What to test", None, c)
+        .child(scenario(s, &look, layer))
+        .child(field(Input::Growth, "After retirement", "4"))
+        .child(group(k, "Withdrawal tax rates"))
+        .child(pair(field(Input::IncomeTax, "Income", "22"), field(Input::GainsTax, "Capital gains", "15")))
+        .child(text("Use your combined federal and state rates for each type of withdrawal.")
+            .font(k.ty.small).color(k.c.text_muted).wrap())
 }

@@ -21,6 +21,9 @@
 
 mod history;
 mod labels;
+mod phases;
+
+use phases::Phases;
 
 pub use history::{Range, dates, period};
 use std::rc::Rc;
@@ -74,6 +77,7 @@ pub struct Plot {
     lines: Vec<Line>,
     band: Option<(usize, usize)>,
     forecast: Option<Forecast>,
+    phases: Option<Phases>,
     end_labels: bool,
     end_dot: bool,
     area: bool,
@@ -102,6 +106,7 @@ impl Plot {
             lines: Vec::new(),
             band: None,
             forecast: None,
+            phases: None,
             end_labels: false,
             end_dot: false,
             area: false,
@@ -216,7 +221,9 @@ impl Plot {
     pub fn build(self, k: &Kit) -> El {
         let n = self.points().max(1);
         let all = self.lines.iter().flat_map(|l| l.values.iter().copied());
-        let (lo, hi, step) = if self.forecast.is_some() {
+        let (lo, hi, step) = if self.phases.is_some() {
+            phases::range(all)
+        } else if self.forecast.is_some() {
             history_range(all.chain([Money::ZERO]))
         } else if self.area {
             history_range(all)
@@ -235,7 +242,7 @@ impl Plot {
         let mut ticks = Vec::new();
         let mut t = (lo / step).ceil() * step;
         let mut grid = Shape::new();
-        let mut axis_w = 40.0_f32;
+        let mut axis_w = if self.phases.is_some() { 34.0_f32 } else { 40.0 };
         let h = self.height;
         while t <= hi + step * 1e-3 && ticks.len() < 12 {
             let at = (1.0 - (t - lo) / (hi - lo)) * h;
@@ -298,6 +305,14 @@ impl Plot {
         }
         for (index, l) in self.lines.iter().enumerate() {
             let pts: Vec<[f32; 2]> = l.values.iter().enumerate().map(|(i, v)| [x(i), y(*v)]).collect();
+            if let Some(split) = &self.phases && let Some(at) = pts.get(split.index) {
+                (under, marks) = split.paint(k, under, marks, &pts, l.color);
+                if let Some(i) = self.hovered && let Some(point) = pts.get(i) && point != at {
+                    marks = dot(marks, *point, 11.0, c.bg_base);
+                    marks = dot(marks, *point, 8.0, if i < split.index { l.color } else { split.after });
+                }
+                continue;
+            }
             if pts.len() > 1 {
                 let path = if self.area && pts.len() < 100 { rounded(&pts) } else { pts.clone() };
                 if self.area && self.lines.len() == 1 {
@@ -354,6 +369,9 @@ impl Plot {
             .key(key).absolute(0.0, 0.0).w_full().h_full().a11y_hidden();
         let mut plot = el().key(format!("{}-plot", self.key)).w_full().h(h)
             .child(plane("grid", grid)).child(plane("under", under)).child(plane("marks", marks));
+        if let Some(split) = &self.phases {
+            plot = plot.child(split.label(k, x(split.index) / VIEW));
+        }
         let mut hits = row().key("bands").role("list").absolute(0.0, 0.0).w_full().h_full();
         for i in 0..n {
             let band = el().key(format!("{}-band-{i}", self.key)).role("listitem").label(self.item(i)).position_in_set(i + 1, n).w_frac(band_width(i)).h_full();
@@ -362,7 +380,7 @@ impl Plot {
                 None => band,
             });
         }
-        let forecast_tip = self.forecast.is_some() && self.lines.len() <= 6;
+        let forecast_tip = (self.forecast.is_some() || self.phases.is_some()) && self.lines.len() <= 6;
         if forecast_tip && let Some(i) = self.hovered.filter(|&i| i < n) {
             plot = plot.child(self.forecast_readout(k, i));
         }
@@ -376,7 +394,10 @@ impl Plot {
             let slot = row().w_frac(band_width(i)).min_w(0.0);
             let mut slot = if i == 0 { slot } else if i == n - 1 { slot.justify_end() } else { slot.justify_center() };
             if let Some((_, words)) = self.x_labels.iter().find(|(j, _)| *j == i) {
-                slot = slot.child(text(words.clone()).font(font).color(c.text_muted).single_line().shrink_by(0.0));
+                let emphasis = self.phases.as_ref().is_some_and(|p| p.index == i);
+                let ink = if emphasis { c.text_accent } else { c.text_muted };
+                let style = if emphasis { theme::body(11.8, 600.0, 16.0) } else { font };
+                slot = slot.child(text(words.clone()).font(style).color(ink).single_line().shrink_by(0.0));
             }
             xs = xs.child(slot);
         }
@@ -385,7 +406,7 @@ impl Plot {
         frame = if self.area {
             frame.child(body).child(axis.ml(13.0))
         } else {
-            frame.child(axis.mr(12.0)).child(body)
+            frame.child(axis.mr(if self.phases.is_some() { 8.0 } else { 12.0 })).child(body)
         };
         if self.end_labels && !self.stacked_legend() {
             frame = frame.child(self.gutter(k, h, &y));

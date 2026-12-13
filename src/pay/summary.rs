@@ -8,16 +8,6 @@ use crate::model::pay::{Breakdown, Person};
 use crate::model::Money;
 use crate::ui::{MoneyText, card, headline, icons, percent, series_color, theme};
 
-pub(super) fn link(k: &Kit, key: &str, words: String, action: impl Fn(&mut App, &mut Tx) + 'static) -> El {
-    let link = row().key(key.to_owned()).gap(4.0).items_center().max_w(201.0).min_h(22.0)
-        .role("link").label(words.clone()).cursor(Cursor::Pointer).focusable(true).press_on_return()
-        .radius(6.0).hover_fill(k.c.hover).on_press(action)
-        .child(text(words.clone()).font(k.ty.ui_medium).color(k.c.text_accent).min_w(0.0)
-            .shrink().truncate().single_line().help_when_truncated(words))
-        .child(icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.text_accent));
-    k.focus_ring(link, 2.0, 2.0)
-}
-
 pub(super) fn payday(s: &App, k: &Kit, p: &Person, b: &Breakdown, width: f32) -> El {
     let sym = s.symbol();
     let compact = width < 797.0;
@@ -42,7 +32,7 @@ pub(super) fn payday(s: &App, k: &Kit, p: &Person, b: &Breakdown, width: f32) ->
     let head = row().w_full().items_center().gap(7.0)
         .child(text("Annual salary").font(k.ty.ui_medium).color(k.c.text_base))
         .child(salary).child(el().grow(1.0))
-        .child(link(k, "pay/change-salary", "Change salary".into(), |s, _| s.open_change_salary()));
+        .child(crate::ui::buttons::link(k, "pay/change-salary", "Change salary".into(), |s: &mut App, _| s.open_change_salary()));
     let right = col().min_w(0.0).gap(10.0).child(head).child(shares(k, sym, b));
     let main = if compact {
         col().gap(16.0).child(left).child(right.w_full())

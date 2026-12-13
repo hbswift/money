@@ -4,7 +4,7 @@
 use rune::{Align, Cursor, El, Tx, col, icon, row, text};
 use rune_kit::Kit;
 
-use super::{summary, tax};
+use super::tax;
 use crate::app::App;
 use crate::model::Money;
 use crate::model::pay::{Breakdown, LineKind, PayLine, Person, Value};
@@ -56,7 +56,7 @@ fn amounts(k: &Kit, sym: &str, p: &Person, year: Money, deduction: bool) -> [El;
 pub fn lines(s: &App, k: &Kit, p: &Person, b: &Breakdown) -> El {
     let sym = s.symbol();
     let id = p.id;
-    let edit = summary::link(k, "pay/edit-person", format!("Edit {}", p.name), move |s, _| s.open_edit_person(id));
+    let edit = crate::ui::buttons::link(k, "pay/edit-person", format!("Edit {}", p.name), move |s: &mut App, _| s.open_edit_person(id));
     let head = row().w_full().items_center().gap(8.0)
         .child(text("Taxes and deductions").font(theme::SECTION_TITLE).color(k.c.text_base)
             .grow(1.0).shrink().min_w(0.0).single_line().truncate().role("heading")).child(edit);
