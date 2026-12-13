@@ -105,13 +105,14 @@ fn category_row(s: &App, k: &Kit, c: &ExpenseCategory) -> El {
         n => format!("{} bills", crate::model::group_thousands(n as u64)),
     });
     let ink = if c.archived { k.c.text_muted } else { k.c.text_base };
-    let names = col()
-        .gap(1.0)
+    let names = row()
+        .items_center()
+        .gap(10.0)
         .grow(1.0)
         .shrink()
         .min_w(0.0)
-        .child(text(c.name.clone()).font(k.ty.ui_medium).color(ink).single_line().truncate())
-        .child(text(facts.join(" · ")).font(k.ty.small).color(k.c.text_muted).single_line().truncate());
+        .child(text(c.name.clone()).font(k.ty.ui_medium).color(ink).single_line().truncate().shrink().min_w(0.0))
+        .child(text(facts.join(" · ")).font(k.ty.small).color(k.c.text_muted).single_line().truncate().shrink().min_w(0.0));
     let small = |label: &str| buttons::section_action(label.to_owned());
     let mut actions = row().gap(2.0).items_center().child(
         small("Edit…").on_press(move |s: &mut App, _: &mut Tx| s.open_edit_category(id)).build(k).key(format!("expenses/category-{id}/edit")),
@@ -142,7 +143,7 @@ fn category_row(s: &App, k: &Kit, c: &ExpenseCategory) -> El {
     row()
         .key(format!("expenses/category-{id}"))
         .w_full()
-        .min_h(44.0)
+        .min_h(34.0)
         .gap(8.0)
         .items_center()
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)

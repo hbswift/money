@@ -223,7 +223,7 @@ fn the_text_size_is_five_steps_of_zoom_applied_at_once_and_remembered() {
     assert_eq!((TextSize::at_step(f32::NAN), TextSize::at_step(9.0), TextSize::at_step(-3.0)), (TextSize::Default, TextSize::Largest, TextSize::Smallest));
     // The traffic lights stay centred in the toolbar's band at every size.
     assert_eq!(crate::shell::chrome(TextSize::Default), crate::shell::CHROME);
-    assert_eq!(crate::shell::chrome(TextSize::Largest).traffic_lights, Some((16.0, 23.0)));
+    assert_eq!(crate::shell::chrome(TextSize::Largest).traffic_lights, Some((21.0, 33.0)));
     // Scenes can be rendered at any size (a snapshot aid).
     let env = |v: &'static str| move |k: &str| (k == crate::app::TEXT_SIZE_ENV).then(|| std::ffi::OsString::from(v));
     assert_eq!(crate::app::scene_text_size(env("largest")), TextSize::Largest);

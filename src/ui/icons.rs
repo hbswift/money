@@ -6,38 +6,48 @@ use rune::Icon;
 pub static OVERVIEW: Icon = Icon {
     name: "money-overview",
     view: 16.0,
-    body: r#"<rect x="2.5" y="2.5" width="4.5" height="5" rx="1.2" stroke="currentColor" stroke-width="1.2" fill="none"/><rect x="9" y="2.5" width="4.5" height="3" rx="1.2" stroke="currentColor" stroke-width="1.2" fill="none"/><rect x="2.5" y="9.5" width="4.5" height="4" rx="1.2" stroke="currentColor" stroke-width="1.2" fill="none"/><rect x="9" y="7.5" width="4.5" height="6" rx="1.2" stroke="currentColor" stroke-width="1.2" fill="none"/>"#,
+    body: r#"<g fill="currentColor"><rect x="1.5" y="1.5" width="6" height="6" rx="1.6"/><rect x="8.5" y="1.5" width="6" height="6" rx="1.6"/><rect x="1.5" y="8.5" width="6" height="6" rx="1.6"/><rect x="8.5" y="8.5" width="6" height="6" rx="1.6"/></g>"#,
 };
 
-pub static NET_WORTH: Icon = Icon {
-    name: "money-networth",
-    view: 16.0,
-    body: r#"<path d="M2.5 6.2L8 3L13.5 6.2" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="M4 7.5V11.5M6.7 7.5V11.5M9.3 7.5V11.5M12 7.5V11.5M2.5 13H13.5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" fill="none"/>"#,
-};
+/// Outlines share a 24-point grid at a lighter weight than the small control glyphs.
+macro_rules! outline {
+    ($id:ident, $body:literal) => {
+        pub static $id: Icon = Icon {
+            name: concat!("money-", stringify!($id)),
+            view: 24.0,
+            body: concat!(r#"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">"#, $body, "</g>"),
+        };
+    };
+}
 
-pub static EXPENSES: Icon = Icon {
-    name: "money-expenses",
-    view: 16.0,
-    body: r#"<path d="M4 2.5H12V13.5L10.5 12.5L9 13.5L8 12.5L7 13.5L5.5 12.5L4 13.5Z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" fill="none"/><path d="M6 5.5H10M6 8H10" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>"#,
-};
-
-pub static PROJECTIONS: Icon = Icon {
-    name: "money-projections",
-    view: 16.0,
-    body: r#"<path d="M2.5 13.5H13.5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/><path d="M3 11L6.5 7.5L8.5 9.5L13 5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="M10.2 5H13V7.8" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
-};
-
-pub static SETTINGS: Icon = Icon {
-    name: "money-settings",
-    view: 16.0,
-    body: r#"<path d="M3 5H13M3 11H13" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/><circle cx="6" cy="5" r="1.6" fill="currentColor"/><circle cx="10.5" cy="11" r="1.6" fill="currentColor"/>"#,
-};
+outline!(NET_WORTH, r#"<path d="M2.5 8 12 2.8 21.5 8H2.5ZM5 10.5v7m4.7-7v7m4.6-7v7m4.7-7v7M2.5 20.5h19"/>"#);
+outline!(EXPENSES, r#"<path d="M4.5 3h15v18l-3.8-2-3.7 2-3.7-2-3.8 2zM8 7.5h8M8 11h8M8 14.5h5"/>"#);
+outline!(PROJECTIONS, r#"<path d="m2 18 7.5-8 4.5 4.5L22 5M15 5h7v7"/>"#);
+outline!(SETTINGS, r#"<path d="m10 2-.6 2.2-2 .9-2.1-1.2-2.7 3 1.3 2-.7 2-2 .7v2.5l2.3.7.9 2-1 2 2.9 2.4 1.9-1.4 2 .7.7 2h3.3l.7-2 2-.9 2 1 2.6-3-1.2-1.8.7-2 2-.8v-3l-2.2-.6-.9-2 1-2-3-2.5-2 1.4-2-.7-.7-1.6z"/><circle cx="12" cy="12" r="3.6"/>"#);
+outline!(RETIRE, r#"<path d="M2 16h20M5 20h14M6.5 16a5.5 5.5 0 0 1 11 0M12 3v3M4.5 5.7l2.1 2.2m12.9-2.2-2.1 2.2M2 11l2.2.7m17.8-.7-2.2.7"/>"#);
+outline!(SIDEBAR, r#"<rect x="2" y="3.5" width="20" height="17" rx="3"/><path d="M9 3.5v17M5.3 7h.6m-.6 3h.6"/>"#);
+outline!(PAY, r#"<rect x="2" y="5" width="20" height="14" rx="3"/><circle cx="12" cy="12" r="3.2"/><path d="M5.5 12h.2m12.6 0h.2"/>"#);
 
 pub static PLUS: Icon = Icon {
     name: "money-plus",
     view: 16.0,
-    body: r#"<path d="M8 3.5V12.5M3.5 8H12.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>"#,
+    body: r#"<path d="M8 2.5V13.5M2.5 8H13.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>"#,
 };
+
+outline!(RISE, r#"<path d="M4 20 20 4M5 4h15v15"/>"#);
+outline!(FALL, r#"<path d="M4 4l16 16M5 20h15V5"/>"#);
+outline!(COINS, r#"<ellipse cx="9.5" cy="6" rx="7" ry="3"/><path d="M2.5 6v9c0 1.6 3 3 7 3M2.5 10.5c0 1.7 3 3 6.5 3m7.5-7.5v2"/><circle cx="16.5" cy="15.5" r="5.5"/>"#);
+outline!(CARD, r#"<rect x="2" y="4.5" width="20" height="15" rx="3"/><path d="M2 9h20M5.5 15h5"/>"#);
+outline!(CAR, r#"<path d="m4 11 2.1-5c.3-.6.9-1 1.6-1h8.6c.7 0 1.3.4 1.6 1l2.1 5m-18 0h20M3.5 18v-5a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2v5zM6 18v2m12-2v2M6 14.5h2m8 0h2"/>"#);
+outline!(CART, r#"<path d="M1 3h3l3.2 12h11.6l2.7-9H5M10 19.5a1 1 0 1 1-2 0 1 1 0 0 1 2 0Zm9 0a1 1 0 1 1-2 0 1 1 0 0 1 2 0Z"/>"#);
+outline!(FLAME, r#"<path d="M12 2c.4 5.4-1.5 8-3 9.6L7 8c-1.6 2.6-3.2 4.4-3.2 7a8.2 7.2 0 0 0 16.4 0C20.2 9.6 16 5 12 2Z"/>"#);
+outline!(CLOUD, r#"<path d="M6.75 18.5h10.6A4.85 4.85 0 0 0 18.2 9a6.4 6.4 0 0 0-12.4 0 4.85 4.85 0 0 0 .95 9.5Z"/>"#);
+outline!(MUSIC, r#"<path d="M8 17.5V5l11-2v12M8 9l11-2"/><g fill="currentColor"><ellipse cx="5.3" cy="17.8" rx="2.7" ry="2.2"/><ellipse cx="16.3" cy="15" rx="2.7" ry="2.2"/></g>"#);
+outline!(BOLT, r#"<path d="M14 2 4 14h7l-1 8 10-12h-7z"/>"#);
+outline!(DROP, r#"<path d="M12 2S4.5 10 4.5 14a7.5 7.5 0 0 0 15 0C19.5 10 12 2 12 2Z"/>"#);
+outline!(SHIELD, r#"<path d="M12 2 3.5 5v6c0 5 3.5 8 8.5 11 5-3 8.5-6 8.5-11V5zM8 11.5l3 3 5-5"/>"#);
+outline!(WIFI, r#"<path d="M2 8a16 16 0 0 1 20 0M5.5 12a10 10 0 0 1 13 0M9 16a4.5 4.5 0 0 1 6 0M12 19h.01"/>"#);
+outline!(HEART, r#"<path d="M12 21 3.5 12A5.5 5.5 0 0 1 12 5a5.5 5.5 0 0 1 8.5 7Z"/>"#);
 
 pub static ARROW_UP: Icon = Icon {
     name: "money-arrow-up",
@@ -95,14 +105,11 @@ line_icon!(IMPORT, "money-import", r#"<path d="M8 2.5v7M5 7l3 3 3-3M2.5 10.5v2a1
 line_icon!(X_CIRCLE, "money-xc", r#"<circle cx="8" cy="8" r="6"/><path d="m5.8 5.8 4.4 4.4M10.2 5.8l-4.4 4.4"/>"#);
 line_icon!(OK_CIRCLE, "money-okc", r#"<circle cx="8" cy="8" r="6"/><path d="m5.3 8.3 1.9 1.9 3.6-4.2"/>"#);
 line_icon!(CHEVRON_RIGHT, "money-right", r#"<path d="m6 3.5 4.5 4.5L6 12.5"/>"#);
-line_icon!(PAY, "money-pay", r#"<rect x="2" y="4" width="12" height="8.5" rx="1.6"/><circle cx="8" cy="8.25" r="1.9"/><path d="M4.4 6.3v.1M11.6 10.1v.1"/>"#);
-line_icon!(RETIRE, "money-retire", r#"<circle cx="8" cy="5.2" r="2.7"/><path d="M8 7.9v5.6M3 13.5h10M5 10.6c1-.9 2-.9 3 0s2 .9 3 0"/>"#);
 line_icon!(LOCK, "money-lock", r#"<rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="M5.5 7V5.2a2.5 2.5 0 0 1 5 0V7"/>"#);
 line_icon!(REFRESH, "money-refresh", r#"<path d="M13 8a5 5 0 0 1-9.2 2.7M3 8a5 5 0 0 1 9.2-2.7M12.6 2.8v2.7H9.9M3.4 13.2v-2.7h2.7"/>"#);
 line_icon!(CHEVRON_LEFT, "money-left", r#"<path d="M10 3.5 5.5 8l4.5 4.5"/>"#);
 line_icon!(CHEVRON_DOWN, "money-chev", r#"<path d="m4.5 6.5 3.5 3.5 3.5-3.5"/>"#);
 line_icon!(MINUS, "money-minus", r#"<path d="M3.5 8h9"/>"#);
-line_icon!(SIDEBAR, "money-sidebar", r#"<rect x="2" y="3" width="12" height="10" rx="2"/><path d="M6 3v10"/>"#);
 line_icon!(DOTS, "money-dots", r#"<circle cx="3.5" cy="8" r=".9"/><circle cx="8" cy="8" r=".9"/><circle cx="12.5" cy="8" r=".9"/>"#);
 
 /// "i" in a circle: more about this setting (`ui::info`).

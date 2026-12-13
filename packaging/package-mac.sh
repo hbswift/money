@@ -38,6 +38,7 @@ install -m755 "$TARGET_DIR/universal2-apple-darwin/release/$EXE" "$APP/Contents/
 python3 -I packaging/icon/make_icon.py "$DIST/icon" >/dev/null
 install -m644 "$DIST/icon/Money.icns" "$APP/Contents/Resources/Money.icns"
 rm -rf "$DIST/icon"
+install -m644 assets/Inter-LICENSE.txt "$APP/Contents/Resources/Inter-LICENSE.txt"
 
 # Stamp the SDK actually linked against (zig writes its own bundled version otherwise).
 SDK_VERSION="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["Version"])' "$SDKROOT/SDKSettings.json")"

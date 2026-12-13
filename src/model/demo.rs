@@ -53,6 +53,7 @@ fn date(y: i32, m: u32, d: u32) -> Date {
 /// The sample document.
 pub fn data() -> Data {
     let mut d = Data::new_file();
+    d.settings.icon = super::BookIcon::House;
     let mut rng = Rng(0x2545_f491_4f6c_dd1d);
     let accounts = add_accounts(&mut d);
     add_snapshots(&mut d, &accounts, &mut rng);

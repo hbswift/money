@@ -152,6 +152,19 @@ impl MoneyText {
     }
 }
 
+/// Large, standalone totals use proportional display figures. Try the
+/// full amount first, then reduce its type and finally abbreviate when
+/// even a smaller headline would run into the neighbouring chart.
+pub fn headline(k: &Kit, words: &str, compact: &str, width: f32, size: f32) -> El {
+    let style = super::theme::display(size);
+    let measured = rune::text::measure(words, &[], style, None).0.max(1.0);
+    let scale = (width / measured).min(1.0);
+    let (shown, size) = if scale < 0.70 { (compact, size * 0.83) } else { (words, size * scale) };
+    text(shown.to_owned()).label(words.to_owned()).help(words.to_owned())
+        .font(super::theme::display(size)).color(k.c.text_base)
+        .single_line().truncate().min_w(0.0)
+}
+
 /// A ratio as a percent: `0.0213` → `2.1%`, `1.5` → `150%`, `-0.004` → `−0.4%`.
 pub fn percent(ratio: f64) -> String {
     let pct = ratio * 100.0;

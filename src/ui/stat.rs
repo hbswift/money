@@ -135,15 +135,27 @@ pub struct ChangeText {
     symbol: String,
     good_when_down: bool,
     style: Option<rune::TextStyle>,
+    cents: bool,
+    percent_only: bool,
 }
 
 impl ChangeText {
     pub fn new(change: Money, ratio: Option<f64>, symbol: &str) -> ChangeText {
-        ChangeText { change, ratio, symbol: symbol.to_owned(), good_when_down: false, style: None }
+        ChangeText { change, ratio, symbol: symbol.to_owned(), good_when_down: false, style: None, cents: false, percent_only: false }
     }
 
     pub fn good_when_down(mut self) -> Self {
         self.good_when_down = true;
+        self
+    }
+
+    pub fn cents(mut self) -> Self {
+        self.cents = true;
+        self
+    }
+
+    pub fn percent_only(mut self) -> Self {
+        self.percent_only = true;
         self
     }
 
@@ -154,7 +166,7 @@ impl ChangeText {
 
     pub fn build(self, k: &Kit) -> El {
         let up = self.change.is_positive();
-        let flat = self.change.abs().cents() < 50;
+        let flat = self.change.is_zero() || (!self.cents && !self.percent_only && self.change.abs().cents() < 50);
         let ink = if flat {
             k.c.text_muted
         } else if up != self.good_when_down {
@@ -162,15 +174,16 @@ impl ChangeText {
         } else {
             loss(k)
         };
-        let mut words = self.change.abs().format_whole(&self.symbol);
+        let mut words = if self.cents { self.change.abs().format(&self.symbol) } else { self.change.abs().format_whole(&self.symbol) };
         if let Some(r) = self.ratio {
-            words = format!("{words} \u{b7} {}", percent(r.abs()));
+            let pct = percent(r.abs());
+            words = if self.percent_only { pct } else { format!("{words} ({pct})") };
         }
         let direction = if flat { "No change" } else if up { "Up" } else { "Down" };
         let style = self.style.unwrap_or(k.ty.ui_medium);
         let mut r = row().gap(3.0).items_center().label(format!("{direction} {words}"));
         if !flat {
-            r = r.child(icon(if up { &icons::ARROW_UP } else { &icons::ARROW_DOWN }, 13.0).color(ink));
+            r = r.child(icon(if up { &icons::RISE } else { &icons::FALL }, style.size + 1.5).color(ink));
         }
         r.child(text(words).font(tabular(style)).color(ink).single_line().a11y_hidden())
     }

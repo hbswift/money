@@ -34,6 +34,7 @@ use crate::ui::{Screen, TopBar, buttons, icons, page};
 pub struct Ui {
     /// The net-worth chart's hovered point.
     pub hover: Option<usize>,
+    pub range: crate::ui::plot::Range,
     /// "Biggest changes" reads by place rather than by account (offered when the book's
     /// accounts name places).
     pub changes_by_place: bool,
@@ -54,11 +55,11 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, _layer: &mut Vec<El>) -> Screen 
     if let Some(reminder) = net_worth::stale_reminder(s, k) {
         blocks.push(reminder);
     }
-    blocks.push(net_worth::block(s, k));
     let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
     let page_w = crate::ui::page_width(cx.window_size().0, sidebar);
+    blocks.push(net_worth::block(s, k, page_w));
     blocks.push(tiles::row_of_tiles(s, k, cx.window_size().0 - sidebar < 820.0, page_w));
-    blocks.extend(lists::view(s, k));
+    blocks.extend(lists::view(s, k, page_w));
     bar.over(page(k, "overview", blocks))
 }
 
@@ -76,15 +77,12 @@ fn link(k: &Kit, card: El, route: Route, label: String) -> El {
     k.focus_ring(card, 2.0, 2.0)
 }
 
-/// A block's heading: its icon and name, and a chevron after it (the block opens a screen).
-fn heading(k: &Kit, glyph: &'static rune::Icon, title: String) -> El {
-    row()
-        .w_full()
-        .gap(7.0)
-        .items_center()
-        .child(rune::icon(glyph, 15.0).color(k.c.icon_muted))
-        .child(rune::text(title).font(crate::ui::theme::CARD_LABEL).color(k.c.text_base).single_line().truncate().shrink().min_w(0.0))
-        .child(rune::icon(&crate::ui::icons::CHEVRON_RIGHT, 12.0).color(k.c.text_muted))
+/// A tile opens its screen. Put the chevron at the edge of the hit area.
+fn heading(k: &Kit, title: String) -> El {
+    row().w_full().gap(4.0).items_center()
+        .child(rune::text(title).font(crate::ui::theme::CARD_LABEL).color(k.c.text_base)
+            .single_line().truncate().grow(1.0).shrink().min_w(0.0))
+        .child(rune::icon(&icons::CHEVRON_RIGHT, 14.0).color(k.c.text_faint))
 }
 
 /// `up $534.93 (2.6%)`, `down $3,517.31 (0.8%)`, `no change`: a change for assistive technology.

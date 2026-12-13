@@ -25,6 +25,7 @@
 mod amount;
 pub mod book;
 pub mod buttons;
+pub mod badges;
 pub mod chip;
 mod chart;
 mod date;
@@ -51,7 +52,7 @@ pub use date::{DateDraft, DateInput};
 pub use dialog::{ConfirmDialog, FormDialog};
 pub use empty::EmptyState;
 #[allow(unused_imports)]
-pub use money::{MoneyText, owed_words, owed_words_whole, percent};
+pub use money::{headline, MoneyText, owed_words, owed_words_whole, percent};
 pub use password::{PasswordDraft, PasswordInput, username};
 pub use page::{card, page, page_width, section, section_body_width};
 pub use toolbar::{Screen, TopBar};

@@ -5,7 +5,8 @@
 //! `k.ty` or the styles here, never raw colours. Gains are `gain(k)`, losses `loss(k)`; they are
 //! also the kit's `success`/`danger` roles, so kit components (Callout, Badge) agree.
 
-use rune::{Color, TextStyle, oklch};
+use rune::{Color, Shadow, TextStyle};
+use rune_kit::{ButtonMetrics, DialogMetrics, SegmentedMetrics};
 use rune_kit::{Kit, PaletteSeed, StateColors};
 
 /// Light or dark: this Mac's choice (Settings › This Mac), kept with the view choices, not in
@@ -137,110 +138,170 @@ impl TextSize {
     }
 }
 
-/// The kit for the appearance in use. Cheap enough to build once per frame (the shell does).
+/// A pair of sRGB values, always ordered light then dark.
+pub fn pair(k: &Kit, light: &str, dark: &str) -> Color {
+    hex(if k.dark { dark } else { light })
+}
+
+fn hex(value: &str) -> Color {
+    rune::color::hex(value).expect("Money palette uses sRGB hex values")
+}
+
 pub fn kit(dark: bool) -> Kit {
-    let seed = if dark {
-        PaletteSeed { bg: oklch(0.205, 0.006, 265.0), fg: oklch(0.945, 0.004, 265.0), accent: oklch(0.72, 0.11, 250.0) }
-    } else {
-        PaletteSeed { bg: oklch(0.982, 0.002, 95.0), fg: oklch(0.23, 0.012, 265.0), accent: oklch(0.50, 0.13, 255.0) }
+    let paint = |a, b| hex(if dark { b } else { a });
+    let seed = PaletteSeed {
+        bg: paint("#fefefe", "#191b20"),
+        fg: paint("#161920", "#f6f7fb"),
+        accent: paint("#0066df", "#62adff"),
     };
     let mut k = Kit::from_palette(seed);
-    // A note opened from an "i" (`ui::info`) closes on Escape, as a dialog does.
     k.popover_escape = true;
-    // The window ground around the main pane (the sidebar's backdrop). The kit makes it the page's
-    // own colour, so in dark mode the sidebar and the page were one slab split by a faint line;
-    // a step darker in dark (lighter page on a deeper ground, as macOS draws a sidebar) and a
-    // step greyer in light sets the two apart.
-    k.c.bg_deep = if dark { oklch(0.165, 0.006, 265.0) } else { oklch(0.958, 0.003, 95.0) };
+    let c = &mut k.c;
+    c.bg_base = seed.bg;
+    c.page = seed.bg;
+    c.bg_deep = paint("#e6eef9", "#171e29");
+    c.layer_01 = paint("#f6f8fb", "#23262c");
+    c.layer_02 = paint("#f1f4f8", "#282c34");
+    c.layer_03 = paint("#e9edf3", "#30343d");
+    c.text_base = seed.fg;
+    c.text_strong = seed.fg;
+    c.text_muted = paint("#636d7e", "#adb5c4");
+    c.text_faint = paint("#707b8d", "#9ca6b8");
+    c.icon_muted = c.text_muted;
+    c.icon_faint = c.text_faint;
+    c.icon_base = paint("#303540", "#e2e6ee");
+    c.text_accent = seed.accent;
+    c.icon_accent = seed.accent;
+    c.bg_accent = paint("#1279fb", "#2484ff");
+    c.border_focus = c.bg_accent;
+    c.bg_button_neutral = paint("#ffffff", "#343840");
+    c.bg_contrast = hex("#0669ee");
+    c.text_contrast = c.white;
+    c.icon_contrast = c.white;
+    c.contrast_hover = c.white.alpha(0.10);
+    c.contrast_pressed = c.black.alpha(0.12);
+    let rule = paint("#29364f", "#d2e1fc");
+    c.border_weak = rule.alpha(if dark { 0.105 } else { 0.11 });
+    c.border_muted = rule.alpha(0.10);
+    c.border_base = rule.alpha(0.17);
+    c.border_strong = rule.alpha(0.28);
+    c.hover = rule.alpha(0.065);
+    c.pressed = rule.alpha(0.115);
+    c.scrim = paint("#0a1830", "#020509").alpha(if dark { 0.49 } else { 0.22 });
     let role = |ink: Color| StateColors { bg: ink.alpha(if dark { 0.16 } else { 0.10 }), fg: ink, border: ink.alpha(0.35), icon: ink };
-    k.c.success = role(gain_ink(dark));
-    k.c.danger = role(loss_ink(dark));
-    k.c.warning = role(if dark { oklch(0.82, 0.13, 80.0) } else { oklch(0.62, 0.14, 70.0) });
+    c.success = role(paint("#07835c", "#55d9a2"));
+    c.danger = role(paint("#cb3a37", "#ff847e"));
+    c.warning = role(paint("#ad6205", "#ffb352"));
+    c.info = role(c.text_accent);
+
+    k.ty.ui = body(13.3, 455.0, 20.0);
+    k.ty.ui_medium = body(13.3, 550.0, 20.0);
+    k.ty.ui_compact = body(13.3, 460.0, 17.0);
+    k.ty.small = body(12.0, 445.0, 16.0);
+    k.ty.small_medium = body(12.0, 540.0, 16.0);
+    k.radius.sm = 7.0;
+    k.radius.md = 10.0;
+    k.radius.lg = 16.0;
+    k.radius.xl = 22.0;
+    let mut buttons = ButtonMetrics::kit(&k);
+    buttons.regular = ButtonMetrics { height: 32.0, padding_x: 14.0, radius: 16.0, icon: 16.0 };
+    buttons.small = ButtonMetrics { height: 25.0, padding_x: 9.0, radius: 12.5, icon: 14.0 };
+    buttons.large = ButtonMetrics { height: 36.0, padding_x: 17.0, radius: 18.0, icon: 17.0 };
+    k.metrics.button = Some(buttons);
+    k.metrics.segmented = Some(SegmentedMetrics { height: 30.0, padding_x: 9.0, radius: 15.0, inset: 2.0, gap: 0.0 });
+    let shade = paint("#172945", "#000000");
+    k.elevation.button_neutral = vec![
+        Shadow { spread: 0.75, color: rule.alpha(0.115), ..Default::default() },
+        Shadow { y: 1.5, blur: 4.0, color: shade.alpha(0.10), ..Default::default() },
+    ];
+    k.elevation.button_contrast = vec![
+        Shadow { y: 2.0, blur: 7.0, color: paint("#0849b0", "#020714").alpha(0.17), ..Default::default() },
+    ];
+    k.metrics.dialog = Some(DialogMetrics {
+        radius: 22.0, padding: 20.0, title: Some(body(18.0, 640.0, 24.0)),
+        fill: Some(paint("#ffffff", "#25282f")), border_width: 1.0,
+        border_color: Some(k.c.border_weak), ..DialogMetrics::kit(&k)
+    });
     k
 }
 
-fn gain_ink(dark: bool) -> Color {
-    if dark { oklch(0.78, 0.15, 152.0) } else { oklch(0.52, 0.13, 152.0) }
+/// The kit's thumb uses the page token. Give it its own surface so the
+/// current segment stays raised in dark mode too.
+pub fn segments(k: &Kit) -> Kit {
+    let mut control = k.clone();
+    control.c.bg_base = pair(k, "#ffffff", "#494e58");
+    control.c.layer_01 = pair(k, "#eff1f5", "#2a2e35");
+    control.c.border_base = Color::TRANSPARENT;
+    control.c.border_strong = k.c.border_weak;
+    control.ty.ui = body(12.3, 515.0, 16.0);
+    control
 }
 
-fn loss_ink(dark: bool) -> Color {
-    if dark { oklch(0.73, 0.16, 25.0) } else { oklch(0.55, 0.19, 27.0) }
+pub const fn body(size: f32, weight: f32, height: f32) -> TextStyle {
+    TextStyle::new(size, weight).lh(height).tracking(-0.012 * size).features("'cv01' 1")
 }
 
-/// Text colour for a gain (net worth up, spending down).
-pub fn gain(k: &Kit) -> Color {
-    k.c.success.fg
+pub const fn display(size: f32) -> TextStyle {
+    body(size, 645.0, size * 1.2).tracking(-0.024 * size)
 }
 
-/// Text colour for a loss (net worth down, spending up).
-pub fn loss(k: &Kit) -> Color {
-    k.c.danger.fg
+pub fn gain(k: &Kit) -> Color { k.c.success.fg }
+pub fn loss(k: &Kit) -> Color { k.c.danger.fg }
+
+/// Align amounts vertically and avoid digits shifting under the caret.
+pub const fn tabular(style: TextStyle) -> TextStyle {
+    style.features("'cv01' 1, 'tnum' 1")
 }
 
-/// Tabular figures, so digits line up in columns and don't jiggle as they change. Every amount
-/// goes through this (or `MoneyText`, which uses it).
-pub fn tabular(style: TextStyle) -> TextStyle {
-    style.features("'tnum' 1")
-}
+pub const PAGE_TITLE: TextStyle = display(22.0);
+pub const SECTION_TITLE: TextStyle = body(17.0, 640.0, 22.0).tracking(-0.34);
+pub const FIGURE: TextStyle = tabular(display(26.0));
 
-/// A page's title (22 / 28 semibold).
-pub const PAGE_TITLE: TextStyle = TextStyle::new(22.0, 600.0).lh(28.0);
-/// A section heading inside a page (15 / 20 semibold).
-pub const SECTION_TITLE: TextStyle = TextStyle::new(15.0, 600.0).lh(20.0);
-/// The big figure on a stat card (26 / 32 semibold, tabular).
-pub const FIGURE: TextStyle = TextStyle::new(26.0, 600.0).lh(32.0).features("'tnum' 1");
-
-/// Points between a page's edge and its content, and between its sections.
-pub const PAGE_PAD: f32 = 24.0;
-pub const SECTION_GAP: f32 = 14.0;
-/// The widest a page's content gets, so lines of figures stay readable on big windows.
+pub const PAGE_PAD: f32 = 31.0;
+pub const SECTION_GAP: f32 = 20.0;
 pub const PAGE_MAX_W: f32 = 1440.0;
 
-/// The fill of cards and sections: white on the light page, a step up from the dark one.
-pub fn card_fill(k: &Kit) -> Color {
-    if k.dark { k.c.layer_01 } else { k.c.white }
-}
+pub fn card_fill(k: &Kit) -> Color { pair(k, "#ffffff", "#23262c") }
+pub fn tint(k: &Kit) -> Color { pair(k, "#f6f8fb", "#23272f") }
+pub fn group(k: &Kit) -> Color { pair(k, "#f1f4f8", "#282c34") }
+pub fn selected(k: &Kit) -> Color { pair(k, "#e9f2ff", "#1b3049") }
+pub fn secondary(k: &Kit) -> Color { pair(k, "#303540", "#e2e6ee") }
+pub fn amber(k: &Kit) -> Color { pair(k, "#c26f09", "#ffb352") }
+pub fn violet(k: &Kit) -> Color { pair(k, "#8253d7", "#bc9aff") }
+pub fn teal(k: &Kit) -> Color { pair(k, "#028c95", "#4bd2d4") }
+pub fn blue(k: &Kit) -> Color { pair(k, "#1779ed", "#55a6ff") }
 
-/// A book's colour on this theme: re-stepped for the dark surface rather than inverted. Never
-/// used for good or bad news.
+/// A book's colour, re-stepped for each surface. Never implies a gain or loss.
 pub fn book_ink(k: &Kit, c: crate::model::BookColor) -> Color {
     use crate::model::BookColor as B;
-    let hex = match (c, k.dark) {
-        (B::Blue, false) => "#2A62A8",
-        (B::Amber, false) => "#B06A00",
-        (B::Violet, false) => "#7450BE",
-        (B::Teal, false) => "#0E7F86",
-        (B::Rose, false) => "#B8437A",
-        (B::Slate, false) => "#56627A",
-        (B::Blue, true) => "#5B98E8",
-        (B::Amber, true) => "#C98A22",
-        (B::Violet, true) => "#9D80EA",
-        (B::Teal, true) => "#35ABB2",
-        (B::Rose, true) => "#E0709F",
-        (B::Slate, true) => "#8F9BB3",
+    match c {
+        B::Blue => blue(k),
+        B::Amber => amber(k),
+        B::Violet => violet(k),
+        B::Teal => teal(k),
+        B::Rose => pair(k, "#cf407a", "#ff87af"),
+        B::Slate => pair(k, "#566b89", "#a3b4d1"),
+    }
+}
+
+/// Cover highlights and base dye are independent of the window appearance.
+pub fn cover(c: crate::model::BookColor) -> (Color, Color) {
+    use crate::model::BookColor as B;
+    let (light, dark) = match c {
+        B::Blue => ("#3292ff", "#045be4"),
+        B::Amber => ("#ffb534", "#e58100"),
+        B::Violet => ("#a47afb", "#7041dd"),
+        B::Teal => ("#27c0bd", "#027b8a"),
+        B::Rose => ("#ff77a0", "#d33476"),
+        B::Slate => ("#8598b6", "#465e81"),
     };
-    rune::color::hex(hex).unwrap_or(k.c.text_accent)
+    (hex(light), hex(dark))
 }
 
-/// What sits on a book-coloured tile (the book's icon): white on light, near-black on dark.
-pub fn on_book(k: &Kit) -> Color {
-    if k.dark { rune::color::hex("#12141A").unwrap_or(k.c.black) } else { k.c.white }
-}
-
-/// The toolbar's title (15 / 18 semibold).
-pub const TOOLBAR_TITLE: TextStyle = TextStyle::new(15.0, 650.0).lh(18.0);
-/// The toolbar's subtitle (11.5 / 14).
-pub const TOOLBAR_SUBTITLE: TextStyle = TextStyle::new(11.5, 400.0).lh(14.0);
-/// A headline figure on a screen (40 / 46 bold, tabular).
-pub const HEADLINE: TextStyle = TextStyle::new(40.0, 700.0).lh(46.0).features("'tnum' 1");
-/// A tile's figure (26 / 30 bold, tabular).
-pub const TILE_FIGURE: TextStyle = TextStyle::new(26.0, 700.0).lh(30.0).features("'tnum' 1");
-/// A card's small heading (13 / 16 semibold).
-pub const CARD_LABEL: TextStyle = TextStyle::new(13.0, 600.0).lh(16.0);
-pub const SWITCHER_NAME: TextStyle = TextStyle::new(14.0, 650.0).lh(18.0);
-pub const WELCOME_TITLE: TextStyle = TextStyle::new(26.0, 700.0).lh(32.0);
-
-/// A faint tint for total rows and footers, a step off the card.
-pub fn tint(k: &Kit) -> Color {
-    rune::color::hex(if k.dark { "#23252C" } else { "#F6F5F2" }).unwrap_or(k.c.layer_02)
-}
+pub const TOOLBAR_TITLE: TextStyle = body(20.5, 675.0, 26.0).tracking(-0.45);
+pub const TOOLBAR_SUBTITLE: TextStyle = body(13.0, 450.0, 18.0);
+pub const HEADLINE: TextStyle = display(40.0);
+pub const TILE_FIGURE: TextStyle = display(28.0);
+pub const CARD_LABEL: TextStyle = body(14.0, 570.0, 19.0);
+pub const SWITCHER_NAME: TextStyle = body(16.5, 645.0, 21.0).tracking(-0.33);
+pub const WELCOME_TITLE: TextStyle = display(28.0);

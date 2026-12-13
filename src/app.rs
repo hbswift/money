@@ -115,7 +115,7 @@ impl App {
             today,
             route: crate::shell::first_route(),
             notice: None,
-            sidebar: PaneState::new(220.0).range(180.0, 320.0),
+            sidebar: PaneState::new(207.0).range(180.0, 320.0),
             placement: None,
             remember_view: false,
             appearance: Default::default(),

@@ -19,8 +19,15 @@ use crate::model::Money;
 /// colours, so neighbouring lines differ strongly, even for colour-blind readers; none is the
 /// gain green or loss red).
 pub fn series_color(k: &Kit, i: usize) -> Color {
-    let c = crate::model::BookColor::ALL[i % crate::model::BookColor::ALL.len()];
-    super::theme::book_ink(k, c)
+    use super::theme::pair;
+    match i % 6 {
+        0 => pair(k, "#1982f6", "#5caeff"),
+        1 => pair(k, "#ea941b", "#ffb343"),
+        2 => pair(k, "#9366ed", "#b28bff"),
+        3 => super::theme::teal(k),
+        4 => pair(k, "#da528d", "#ff91b5"),
+        _ => pair(k, "#6c7c93", "#abb7c9"),
+    }
 }
 
 /// A value range around `values` rounded out to round steps, with a little headroom: the

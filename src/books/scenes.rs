@@ -211,6 +211,12 @@ pub const SCENES: &[Scene] = &[
         s.book = None;
         s.books.list.clear();
     }),
+    ("first-launch-house", |s| {
+        *s = App::scene(Data::new_file(), Route::Overview);
+        s.book = None;
+        s.books.list.clear();
+        s.books.first.icon = BookIcon::House;
+    }),
     ("books-migrated", |s| {
         *s = App::scene(demo::data(), Route::Overview);
         s.books.note = Some(SCENE_BOOK.into());

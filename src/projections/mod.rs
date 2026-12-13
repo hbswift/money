@@ -295,13 +295,12 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         n => format!("{n} scenarios"),
     };
     dialogs::build(s, k, layer);
-    let (presets, stepper) = chart::horizon(s, k);
     let add = crate::ui::buttons::secondary("New scenario")
         .icon(&icons::PLUS)
         .on_press(|s: &mut App, _: &mut Tx| s.open_new_scenario())
         .build(k)
         .key("projections/new-scenario");
-    let header = header.subtitle(subtitle).scope(presets).scope(stepper).action(add);
+    let header = header.subtitle(subtitle).action(add);
     let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
     let page_w = crate::ui::page_width(cx.window_size().0, sidebar);
     let columns = crate::model::projection::milestone_years(s.projections.horizon).len();

@@ -89,6 +89,7 @@ pub fn build(s: &App, k: &Kit, projections: &[Projection], snapshot: Date) -> El
         }
     }
     let caption = format!("From balances on {} \u{b7} compounded monthly \u{b7} today's money, not adjusted for inflation", snapshot.short());
+    let (presets, stepper) = horizon(s, k);
     let head = row()
         .w_full()
         .gap(16.0)
@@ -96,8 +97,8 @@ pub fn build(s: &App, k: &Kit, projections: &[Projection], snapshot: Date) -> El
         .flex_wrap()
         .child(text(format!("Net worth over {}", years_word(years))).font(crate::ui::theme::SECTION_TITLE).color(k.c.text_base).role("heading"))
         .child(row().grow(1.0))
-        .child(text(caption).font(k.ty.small).color(k.c.text_muted).wrap().shrink().min_w(0.0));
-    let mut body = card(k).key("projections/net-worth").padding(20.0).gap(8.0).child(head).child(chart.build(k));
+        .child(presets).child(stepper);
+    let mut body = card(k).key("projections/net-worth").padding(20.0).gap(8.0).child(head).child(chart.build(k)).child(text(caption).font(k.ty.small).color(k.c.text_muted).wrap());
     if let Some(stale) = stale(s, k, snapshot) {
         body = body.child(stale);
     }
@@ -108,8 +109,8 @@ pub fn build(s: &App, k: &Kit, projections: &[Projection], snapshot: Date) -> El
 }
 
 /// Common horizons one click away, and − / + for any other year from 1 to 40 (in the
-/// toolbar).
-pub fn horizon(s: &App, k: &Kit) -> (El, El) {
+/// chart header).
+fn horizon(s: &App, k: &Kit) -> (El, El) {
     let years = s.projections.horizon;
     let labels: Vec<String> = HORIZONS.iter().map(|y| format!("{y}y")).collect();
     let picked = HORIZONS.iter().position(|y| *y == years);
