@@ -97,7 +97,7 @@ pub fn assessment(s: &App, g: &Goal, st: &Status, scenario: usize) -> (String, T
 
 /// `High-Yield Savings`, `401(k) and Roth IRA`, `A, B and C`.
 pub fn account_names(s: &App, g: &Goal) -> String {
-    let names: Vec<String> = g.accounts.iter().map(|id| s.data.account(*id).map_or_else(|| "A deleted account".to_owned(), |a| a.name.clone())).collect();
+    let names: Vec<String> = g.accounts.iter().map(|id| s.data.account(*id).map_or_else(|| "A deleted account".to_owned(), |a| if a.archived { format!("{} (Archived)", a.name) } else { a.name.clone() })).collect();
     match names.as_slice() {
         [] => String::new(),
         [one] => one.clone(),
@@ -116,7 +116,7 @@ pub fn meter(s: &App, k: &Kit, tenths: i64, width: Option<f32>, height: f32) -> 
 
 /// `87.6%`.
 pub fn percent_words(tenths: i64) -> String {
-    format!("{}.{}%", tenths / 10, (tenths % 10).abs())
+    crate::model::income::rate_words(tenths)
 }
 
 /// The net-worth question: amount, horizon, one row per scenario, the switch.

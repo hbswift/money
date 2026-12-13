@@ -106,7 +106,10 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> El {
                 .children((!parts.is_empty()).then(|| ring(&parts, size, size * 0.114).absolute(0.0, 0.0)))
                 .child(text(centre).font(theme::display(26.0)).color(k.c.text_base).single_line())
                 .child(text(format!("in {}", crate::model::book::plural(p.accounts, "account"))).font(k.ty.small).color(k.c.text_muted).mt(3.0)));
-        row().w_full().gap(32.0).items_center().child(chart).child(table.grow(1.0).w(0.0))
+        // Beside a short table the ring is centred (as drawn); beside a long one it stays at its top.
+        let r = row().w_full().gap(32.0);
+        let r = if p.groups.len() > 6 { r.items_start() } else { r.items_center() };
+        r.child(chart).child(table.grow(1.0).w(0.0))
     };
     let mut out = col().key("networth/portfolio").w_full().gap(12.0).child(head).child(body);
     if !compact {

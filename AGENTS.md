@@ -90,6 +90,17 @@ revision `8aed060e62bc`.
   rate counts the mortgage bill the owner logs). Income is only the receipts recorded.
   Budgets repeat until changed and never roll over. CSV is a readable extract; a Money file
   is still the complete copy, and there is no CSV import.
+- **Item 14, phase 3** (the same designs, windows 28–56 and 76): Net worth gains **Saved vs
+  grew** (what went into each account between two snapshots, typed once or read from the
+  bills that pay a debt, against what grew) and **Holdings** (every holding across the
+  book, by holding or by kind) as tabs, and a holding an optional **cost basis**;
+  Projections gains **Today's money** (a switch, this Mac's per book, with a rate that
+  follows Retirement's unless the book sets its own) and a third view, **Goals** (when net
+  worth first reaches an amount, and named fixed targets on asset accounts); CSV exports
+  **snapshots** too; the Overview gets **one month section** (a reminder, a budget over, the
+  month's cash flow or the loan it is missing, the nearest dated goal), only what applies.
+  A logged payment is never typed again: a bill that pays a debt is what Saved vs grew
+  counts for that debt. Pay still puts nothing on the Overview.
 - **The Trash and Touch ID are called from the app's own process** (the first Mac run
   showed the `osascript` bridges failing: a delete that had happened was reported as
   failed, and a fingerprint was never asked for). `NSFileManager` through
@@ -433,6 +444,7 @@ src/log.rs             the log file: Log (off / memory / file, written by a thre
                        capped at 1 MB with one older file), where it goes, what never goes in it
 src/store.rs           data folder; the one background thread: saves + every book job (shared)
 src/store_secure.rs    that thread's part for encrypted books: open, write, set a password
+src/store_messages.rs  what the UI asks that thread (`Job`) and what it answers (`Reply`)
 src/store_jobs.rs      that thread's book jobs: what each `Job` does and answers
 src/store_words.rs     what each `Job` and `Reply` is called in the log (never a secret)
 src/store_backups.rs   that thread's part for backups: the copy kept before a save replaces a
@@ -533,6 +545,15 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
                        carried forward, undo; Balance provenance (By), Quote; the Prices
                        switch (`Data::prices_on`)                                       (net worth)
   places.rs            where accounts are held: groups, subtotals, the places that moved  (net worth)
+  saved.rs             saved versus grew (B4): amounts between snapshots (`PaidIn`), the bills
+                       that pay a debt, the split of a change into paid in and grew  (net worth)
+  portfolio.rs         holdings across accounts (B8): by holding or by kind, weights, the
+                       balances to review                                             (net worth)
+  inflation.rs         today's money (B5): the rate, a projection converted, the calculator's
+                       real figures (the arithmetic in its header)                  (projections)
+  goals.rs             goals (B6): fixed targets on asset accounts, B(t), first reaches, the
+                       target month, the list's order, Overview's nearest       (projections)
+  month.rs             Overview's month section (B3, B2, B6): the four signals and their order (overview)
   demo.rs              demo::data() (realistic, today() = 2026-11-20) and demo::extreme()
   demo_more.rs         the demo with later features' data: placed() (accounts held at places),
                        overpaid() (placed, with the credit card $120 in credit), tagged() (bills
@@ -542,12 +563,17 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
                        paid_typed() (the same couple with every tax typed), retiring() (the
                        Retirement page filled in)
 src/ui/                shared widgets (see "Shared widgets"), theme, icons, buttons, the gallery
-src/overview/          the landing dashboard (net_worth, tiles, lists, welcome = a new empty book)
+src/overview/          the landing dashboard (net_worth, tiles, month = this month's section,
+                       lists, welcome = a new empty book)
 src/networth/          summary block + chart (summary.rs), accounts/compare table (table.rs),
                        place headings + the "Held at" field (places.rs), snapshots (history.rs),
                        an account's own page (account.rs) and what it holds (holdings.rs,
-                       holding_form.rs), dialogs, actions.rs, tests.rs, update_tests.rs,
-                       places_tests.rs, holdings_tests.rs
+                       holding_form.rs, holding_cost.rs: the cost basis and Cost and gain),
+                       Saved vs grew (saved.rs: the tab; saved_form.rs: Money in and out, a
+                       debt's payments, Choose an interval), Holdings (portfolio.rs: the tab, a
+                       holding's page, Review balances, Where is the holding?), dialogs,
+                       actions.rs, scenes_saved.rs, scenes_holdings.rs, tests.rs,
+                       update_tests.rs, places_tests.rs, holdings_tests.rs, saved_tests.rs
 src/expenses/          three views under a fixed row (mod.rs: View, the switch, the scope):
                        Spending: the period (period.rs: the picker, Choose dates, the date line
                        and "Which dates are compared?"), stat strip + monthly bars (summary.rs),
@@ -563,10 +589,15 @@ src/cashflow/          Cash flow (B2): mod.rs (Ui, the period picker, the view),
                        income.rs (the Income list, no income yet), receipt_form.rs (Add / Edit
                        income, the Pay buttons, duplicate and delete), loans.rs (gap and
                        unlinked notes, Link a bill, the months review), scenes.rs, tests.rs
-src/csv.rs             CSV export (B7, bills): the dialog, the filters carried in, the write
-                       on the store's thread (never into Books or the history), its scenes
+src/csv.rs             CSV export (B7, bills and snapshots): state, the filters carried in, the
+                       write on the store's thread (never into Books or the history);
+                       csv_dialog.rs (the dialog and its preview), csv_scenes.rs
 src/projections/       chart + horizon (chart.rs), assumptions, milestones, dialogs, tests.rs;
-                       invest.rs: the second view, "A regular investment" (invest_tests.rs)
+                       invest.rs: the second view, "A regular investment" (invest_tests.rs);
+                       inflation.rs: Today's money and its rate popover; the third view, Goals
+                       (goals.rs: the question and the list; goal_form.rs: Add/Edit goal, the
+                       month picker, Delete; goal_page.rs: a goal's own page; goals_tests.rs);
+                       scenes_inflation.rs, scenes_goals.rs
 src/prices/            Refresh prices: mod.rs (the button, shown while the book's Prices switch
                        is on; the currency question, banner, undo, the fetching thread),
                        source.rs (the Source seam: Online = Yahoo for tickers and metals,
@@ -587,8 +618,8 @@ src/settings/          this book (name, colour, icon, currency, password and Tou
                        unlocked, the log file)
 src/backups/           Backups: mod.rs (Ui), state.rs (what the store says: every book's copies, the
                        extra folder), history.rs (the history on this Mac and its catalog, on the
-                       store's thread), extra.rs (the extra folder), page.rs (the page, and the
-                       Settings lines), dialogs.rs (choosing and stopping the folder, readable
+                       store's thread), extra.rs (the extra folder), page.rs (the page),
+                       settings_lines.rs (the two lines in Settings), dialogs.rs (choosing and stopping the folder, readable
                        copies after a password, the first-launch recovery list), restore.rs (the
                        import preview in a backup's words), actions.rs, scenes.rs, tests.rs
 packaging/             Dockerfile, build-mac.sh, package-mac.sh, icon/make_icon.py + Money.png (the artwork)
@@ -732,6 +763,7 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 
 | Scene | Shows |
 | --- | --- |
+| `overview-month`, `overview-no-extras`, `overview-loan-missing`, `overview-month-single`, `overview-month-small`, `overview-month-stale` | windows 28, 29, 76: the household's November with all four rows (a reminder, Gas over, $1,890.39 short, Emergency fund); none (no section); the student loan missing (its Log bill… in the cash row); one reminder; all four at 860 (one list); February 2027 |
 | `overview`, `overview-empty`, `overview-no-snapshot`, `overview-one-snapshot`, `overview-no-bills`, `overview-bills-only`, `overview-stale`, `overview-new-year`, `overview-one-scenario`, `overview-hover` | the Overview (see `src/overview/scenes.rs`); `overview-empty` is a new empty book |
 | `networth`, `networth-empty` | Net worth with demo data / no accounts |
 | `networth-extreme` | `demo::extreme()`: amounts at the limit, 100 accounts, a 60-character name, year 1 to 9999 |
@@ -750,6 +782,10 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 | `networth-update`, `networth-update-replace`, `networth-update-invalid`, `networth-update-long` | Update balances: new, replacing a same-date snapshot, errors, 18 accounts (scrolls) |
 | `networth-compare-year`, `networth-breakdown` | the table comparing a year apart across a closed account; the chart with assets and liabilities, hovered |
 | `networth-snapshots`, `networth-delete-snapshot` | the Snapshots tab with one selected; delete confirm |
+| `networth-saved`, `-empty`, `-partial`, `-entry`, `-linked-bills` (each `networth-saved…`), `networth-holding-cost`, `-cost-edit` | windows 30–35 and 75: Saved vs grew for Oct 1 – Nov 1; no amounts yet; some accounts unknown; Money in and out; the Visa's payments from its linked bills; Cost and gain; a holding with its cost basis |
+| `networth-saved-no-snapshots`, `-one`, `-reversed`, `-disjoint`, `-missing`, `-range`, `-archive-credit`, `-invalid`, `-zero`, `-snapshot-replace`, `-boundary`, `-adjusted`, `-link-existing`, `-link-replaces-net`, `-last-link` (each `networth-saved-…`), `networth-holding-cost-empty`, `-zero`, `-quantity`, `-invalid` | B4's other states |
+| `networth-holdings`, `-kind`, `-vti`, `-balances`, `-empty`, `-account` (each `networth-holdings…`) | windows 51–56: Holdings by holding; by kind; VTI's own page; Review balances; no holdings; Where is the holding? |
+| `networth-holdings-no-assets`, `-one`, `-zero`, `-mixed`, `-metals`, `-kind-ticker`, `-price-differs`, `-foreign`, `-archived`, `-balanced`, `-unrecorded`, `-long` (each `networth-holdings-…`) | B8's other states |
 | `expenses`, `expenses-empty`, `expenses-extreme` | Expenses with demo data / no bills / extreme amounts and dates |
 | `expenses-utilities`, `expenses-2025`, `expenses-2024`, `expenses-new-year` | utilities only; a past year; the partial first year; January before any bill |
 | `expenses-add`, `expenses-add-next`, `expenses-add-invalid`, `expenses-edit`, `expenses-delete` | the bill dialog: new, after "Add another" (stays open), errors, editing; delete confirm |
@@ -765,10 +801,15 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 | `expenses-recurring-empty-book`, `-new`, `-invalid`, `-duplicate`, `-upcoming`, `-past-due`, `-blank-amount`, `-choose-bill`, `-no-match`, `-linked`, `-saved`, `-paused`, `-end-of-month`, `-delete`, `expenses-bill-no-debts`, `-loan-match`, `-loan-refund`, `-loan-archived` | B3's other states (the Overview rows, 28, 29, 76 and their variants, are phase 3) |
 | `cashflow`, `cashflow-empty`, `cashflow-months`, `-income`, `-income-pay`, `-income-empty`, `-incomplete`, `-missing-loans`, `-log-bill`, `-unlinked-loan`, `-link-bill`, `-income-reuse`, `-month-detail` | Cash flow, 19–22, 67–72, 78: by month; the receipts; Add income filled from Alex's pay; no income; the student loan missing; three loans missing (the review); Log bill for it; a loan with no link; Link a bill; Add income with nobody in Pay; November's detail |
 | `cashflow-income-new`, `-pay-single`, `-pay-check`, `-pay-unavailable`, `-invalid`, `-another`, `-duplicate`, `-edit`, `-delete`, `-filter-empty`, `cashflow-partial`, `-no-bills`, `-blank`, `-refund`, `-card`, `-bill-already-logged`, `-months-missing`, `-debt-credit`, `-link-empty`, `-period-future` | B2's other states |
+| `settings-csv-snapshots`, `settings-csv-empty`, `settings-csv-foreign-credit`, `settings-csv-no-snapshots`, `settings-csv-save-cancel`, `settings-csv-unknown-outcome` | windows 48–49 and B7's other states: 204 balances from 18 snapshots; Bills in 2023 (none); a EUR book with a card $120 in credit (−120.00); no balances to export; the dialog after the save panel's Cancel; a write whose outcome can't be told |
 | `settings-csv`, `expenses-csv-bills`, `expenses-bills-compact`, `settings-csv-readable`, `expenses-csv-filtered`, `-tags-notes`, `settings-csv-spreadsheet-text`, `-dates`, `-writing`, `-written`, `-failed`, `-permission`, `-full`, `-managed`, `-picker-error` | 46, 47, 77 and B7's bills states: Settings' Export CSV…; the dialog from Spending in a book with a password; the compact list; and the export's other states |
 | `projections`, `projections-empty`, `projections-extreme`, `projections-no-snapshot` | Projections with demo data / no accounts / extreme / no balances yet |
 | `projections-single`, `projections-editing`, `projections-invalid` | one scenario; assumptions being typed; inline errors |
 | `projections-invest`, `projections-invest-biweekly`, `projections-invest-empty`, `projections-invest-invalid` | "A regular investment": the owner's example ($1,500 monthly, 10%, 20 years); $700 every two weeks compounded monthly, hovered; nothing typed yet (an example); inline errors |
+| `projections-inflation`, `-off`, `-rate`, `-empty` (each `projections-inflation…`), `projections-invest-inflation` | windows 36–40: Today's money at 3% ($1,154,509); off; the Inflation popover with 2.5% typed; no snapshot; the calculator in today's money ($601,281) |
+| `projections-inflation-custom`, `-retirement`, `-invalid`, `-zero`, `-negative-worth`, `-archived`, `-stale`, `-stepper`, `-no-crossing` (each `projections-inflation-…`), `projections-invest-inflation-end`, `-empty`, `-no-snapshot` | B5's other states |
+| `projections-goals`, `-empty`, `-add`, `-behind`, `-today` (each `projections-goals…`) | windows 41–45: the $1.5 million question and the three goals; no goals; Add goal; Emergency fund's page; the question in today's money |
+| `projections-goals-no-snapshot`, `-no-assets`, `-question-invalid`, `-reached-now`, `-unreached`, `-invalid`, `-overlap`, `-archived`, `-on-time`, `-undated`, `-past`, `-edit`, `-delete` (each `projections-goals-…`) | B6's other states |
 | `projections-rename`, `projections-delete`, `projections-breakdown`, `projections-archived` | rename / delete dialogs; 40 years, hovered; an archived account held flat |
 | `pay`, `pay-second`, `pay-one`, `pay-empty`, `pay-what-if` | `demo_more::paid()`: a couple's Pay page on the first person / the second, both filing jointly in Oregon with federal and Oregon income tax worked out from the tables; one person with no lines yet; nobody yet; a what-if salary typed |
 | `pay-typed` | `demo_more::paid_typed()`: the couple with every tax typed and no filing status (the page with nothing worked out) |
@@ -1011,7 +1052,9 @@ How the code implements these:
 - **The format guard** (TODO item 13): `VERSION` is 2, so builds from before the guard (which
   know only 1) set a book this build saved aside as "from a newer Money" rather than open it
   and drop what they don't know. `LEVEL` (the file's `level`, 0 in a file from before) goes
-  up whenever a build adds something to the file. A book whose level is above this build's
+  up whenever a build adds something to the file (it is 3: 1 the guard itself, 2 budgets,
+  reminders, receipts and "Pays debt", 3 amounts between snapshots, holding costs, goals and
+  an inflation rate). A book whose level is above this build's
   opens read-only (`Data::is_newer`): a line under the toolbar says so with "Export a copy…"
   of the file's own bytes (`Job::ExportRaw`), `App::edit` changes a throwaway copy, toolbar
   actions and the menu's add commands are gone, prices can't be refreshed, and nothing is
@@ -1286,10 +1329,34 @@ linked bill that month) shows its spending but withholds kept and the rate, with
 bill… and Log bill…; a loan nothing is linked to only qualifies the rate ("Logged bills
 only"). Nothing is inferred from balances, Pay or projections.
 
-**CSV export** (bills; snapshots come with phase 3). One open book, one dataset, the period
+**CSV export** (bills or snapshots). One open book, one dataset, the period
 and the list's filters, optional tags and notes, a preview, a note that anyone with the file
 can read it (amber in a book with a password), the Mac's save panel, then a UTF-8 file with
-CRLF ends, ISO dates, plain signed amounts and the formula guard.
+CRLF ends, ISO dates, plain signed amounts and the formula guard. **Snapshots** are one row
+per recorded balance (`Date, Account, Kind, Balance ({code})`, optionally `Snapshot note`),
+newest snapshot first and the book's account order within it, archived accounts included,
+nothing invented for a balance not recorded; a debt's cell is what was owed, so a credit is
+negative ("A negative debt balance is a credit."). Bills and Snapshots each keep their own
+period and options while the dialog is open; File › Export CSV… on Net worth starts on
+Snapshots.
+
+**Saved vs grew** (B4). A tab of Net worth: for two snapshots (adjacent by default, in either
+order), each account's net paid in, its growth and costs (the change less what was paid in)
+and the change to net worth, with totals. What was paid in between two adjacent snapshots
+is typed once per account in "Money in and out" (blank is unknown, never zero), or, for a
+debt, read from the bills linked to it with "Pays debt" in [earlier, later), plus an
+optional adjustment (a debt's payments dialog: Link a bill…, each bill opens its form). A
+bill logged from a reminder counts with no entry at all. A span of several snapshots adds
+its pairs; an account with any unknown pair shows its change only. Recording a snapshot
+inside a span that has amounts asks first ("Change these snapshots?") and removes them.
+
+**Holdings across accounts** (B8). A tab of Net worth: every holding in the book grouped by
+holding (a ticker, a coin, a metal, a named holding) or by kind, with a ring, accounts,
+shares, weight and value; a group opens its own page (each account's share). Weights use
+holdings only. A note says which accounts' holdings differ from their balance, with Review
+balances…; Add holding… asks where it goes first. A holding may carry an optional total cost
+basis: the account page's Holdings select shows Cost and gain (value less cost for what is
+still owned; a dash for no cost).
 
 **Projections.** Starting from the latest snapshot. Each account has assumptions: an annual rate
 (growth for assets, interest for liabilities; may be negative) and a monthly amount (contribution
@@ -1361,11 +1428,36 @@ order (gains-taxed, income-taxed, untaxed); one or two people. The 4% rule's fig
 beside the answer as a cross-check. The page lists its assumptions and says it is an
 estimate, not financial or tax advice. Inputs are saved in the book (`Data::retire`).
 
+**Today's money** (B5). A switch under the Projections chart (and in the calculator and the
+Goals question): every future amount shown in today's purchasing power, N ÷ (1 + p)^(t/12)
+rounded to the cent (the chart, end labels, headline, milestones, year by year, each
+account's future value, the first-crossing chip; the calculator counts each deposit at its
+value when it goes in). Rates and payments stay as entered. The rate follows Retirement's
+inflation (3% to start) unless the book sets its own in the Inflation popover (0–20%, two
+decimals; Apply only). The switch is this Mac's, per book; it starts off.
+
+**Goals** (B6). Projections' third view. Above: when each scenario's net worth first
+reaches an amount (a million to start; the milestone chip brings its own), its value at the
+horizon and over or short, in the units the switch says. Below: named goals, each a fixed
+target on one or more asset accounts with an optional month: progress (the latest balances'
+total, never inflated), the target, and under the chosen scenario the first month it is
+reached and how it stands at the target month (short, ahead, on target). A goal opens its
+own page (the accounts that count, every scenario's estimate). Goals are never added
+together and set nothing aside. Add goal… / Edit goal… (a name, a target, a month, the
+accounts); Delete asks first.
+
 **Overview.** The landing screen: net worth now and its change since the last snapshot; assets and
 liabilities, each with a bar of what it's made of; this year's spending and utilities against
 last year's to the same date; the net-worth history chart; where the Expected scenario puts net
-worth in 10 years; the accounts that moved most since the last snapshot; and the latest bills. Each block
-links to its screen. With no data (a new, empty book), it names the book, says nothing is shared with the others,
+worth in 10 years; this month's section (below); the accounts that moved most since the last
+snapshot; and the latest bills. Each block links to its screen. **This month's section**
+(B3, B2, B6) sits between the tiles and the lists, headed with the month and "through" today,
+and holds at most four rows in this order, each only when it applies: the earliest reminder
+(Log bill… or Review…; several say how many), the monthly budget furthest over, this
+month's cash flow when receipts were recorded (the savings rate, kept or short; a loan
+known to be missing its payment this month in its place, with Log bill…), and the nearest
+unfinished goal with a target month. With none of them there is no section. Pay puts
+nothing on the Overview. With no data (a new, empty book), it names the book, says nothing is shared with the others,
 gives the three first steps and says where the book's file is. With no book at all the
 first-launch screen asks for the first book's name, colour, icon and an optional password
 (typed twice; with one the book is encrypted from the start), or imports a file. Just after the old
@@ -1751,7 +1843,7 @@ purpose):
   debts at one place on separate lines, the debt one marked "owed".
 - Open Book (December 2026): the page header became the window toolbar; Net worth's Accounts
   and Compare are one table (the two snapshots picked in its heading, the chart marking them)
-  with Snapshots the only other tab, and the headline follows the later picked snapshot (two
+  with Snapshots, Saved vs grew and Holdings the other tabs (phase 3), and the headline follows the later picked snapshot (two
   snapshots picked the other way round are still read earlier to later: `table::picked`); an
   archived account recorded in either compared snapshot stays in the table (marked archived)
   so totals add up, and "Show archived accounts" adds the rest. Expenses' bill list and the
@@ -1782,7 +1874,39 @@ purpose):
   loan bills" chip for that link); the receipts link opens Income on those dates.
 - CSV: written by the store's thread through a temp file beside the destination (as an
   export is), refused inside Books or the backup history; the log names the destination
-  and the row count, never a cell. File › Export CSV… and Settings start on every bill.
+  and the row count, never a cell. File › Export CSV… and Settings start on every bill
+  (on Net worth, File starts on every balance).
+
+**Decided while building item 14's phase 3** (the engineer's choices within the designs):
+
+- **Format level 3** adds four things to a book, all left out of the file when unused:
+  `paid_in` (amounts between adjacent snapshots, per account, with a debt's optional
+  adjustment), `holding.cost` (an optional total cost basis), `goals` and `inflation`
+  (`custom_bp`, the book's own rate). A level-2 build opens such a book read-only.
+- Switches the designs draw label-sized (Expenses' and Cash flow's view rows, the scope
+  switches, Net worth's tabs, Projections' views) are measured to their labels
+  (`theme::segments_width`), not the kit's equal segments.
+- Saved vs grew: a debt's linked bills, when it has any in a pair, are what was paid in
+  (their sum plus the adjustment); a typed amount for that pair is kept but not used (no
+  "use the linked bills instead?" question). With its last linked bill gone the pair falls
+  back to a typed amount, or unknown; the adjustment is then not applied (no question).
+  Snapshot dates are the opening of their day: a bill on the later snapshot's date belongs
+  to the next pair.
+- Holdings across accounts: groups are by ticker (case-insensitive), coin id, metal or the
+  holding's name; the ring's centre is one decimal at thousands ($116.5K). Its rows open the
+  holding's own page; Review balances lists accounts whose holdings differ from the balance.
+- Today's money is remembered by book name in this Mac's view choices (a renamed book starts
+  off again). The Inflation popover has no "expanded" accessibility state (Rune has none).
+  The chart's axis keeps Money's fitted ticks rather than the design's 1.048 ceiling.
+- Goals: the month picker is a popover with a twelve-month grid and a year stepper (not two
+  Selects: a kit Select's list opened inside a popover inside a dialog would draw beneath the
+  popover). At 860 the question keeps the horizon's segmented control (it fits) and the list
+  joins balance and target ("$35,053 of $40,000"). A goal whose accounts lack a balance in
+  the latest snapshot (or are gone) is listed last with "Update the accounts for this goal."
+  A passed target month shows what was recorded that month ("Recorded in Mar 2027: …") or
+  "No snapshot for …". The milestone chip on Scenarios is a button to Goals with its target.
+- The Overview's cash row opens Cash flow's month detail for this month; the budget row opens
+  Budgets on this month (Budgets has no selected row to put Gas in).
 
 ## Quality bar
 

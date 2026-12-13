@@ -177,6 +177,8 @@ fn amounts_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &SavedForm) {
     let sym = s.symbol();
     let (Some(e), Some(l)) = (d.snapshot(f.from), d.snapshot(f.to)) else { return };
     let (a, b) = super::saved::dates(e.date, l.date);
+    // In the 667-point dialog the Net paid in track is about 118 points: the fields are laid
+    // out for that width (`AmountField::column`).
     let tracks = [1.25, 1.25, 0.94, 0.93];
     let cell = |i: usize, child: El, end: bool| {
         let c = row().grow(tracks[i]).w(0.0).min_w(0.0).items_center();
@@ -212,7 +214,7 @@ fn amounts_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &SavedForm) {
             let parsed = ln.draft.parse(sym, true).ok().filter(|_| !ln.draft.edit.text.trim().is_empty());
             if ln.draft.edit.text.trim().is_empty() { blanks += 1; }
             let field = AmountField::new(&ln.draft, sym).bare().placeholder("Unknown").label(format!("Net paid in to {}", acc.name))
-                .column(160.0, 29.0).key(format!("networth/saved-form/amount-{}", acc.id));
+                .column(118.0, 29.0).key(format!("networth/saved-form/amount-{}", acc.id));
             let field = if i == 0 { field.autofocus().select_all_on_focus() } else { field.select_all_on_focus() };
             (text(what(acc.category)).font(k.ty.ui).color(k.c.text_muted).single_line(),
              field.build(k, move |s: &mut App| &mut line(s, i).draft), parsed)

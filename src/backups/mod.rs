@@ -22,6 +22,7 @@ mod actions;
 pub mod restore;
 mod dialogs;
 pub mod page;
+pub mod settings_lines;
 pub mod scenes;
 
 #[cfg(test)]
@@ -30,7 +31,8 @@ mod tests;
 use std::path::PathBuf;
 
 pub use dialogs::dialogs;
-pub use page::{mac_line, view};
+pub use page::view;
+pub use settings_lines::mac_line;
 pub use scenes::SCENES;
 pub use state::State;
 

@@ -41,7 +41,7 @@ fn pay_fills_the_draft_and_saving_records_one_receipt() {
     let mut app = App::scene(household(), Route::CashFlow);
     let mut tx = rune::Tx::default();
     app.open_receipt_form(&mut tx);
-    app.fill_receipt_from_pay(1, &mut tx);
+    { let id = app.data.pay.people[1].id; app.fill_receipt_from_pay(id, &mut tx) };
     let f = app.cashflow.form.as_ref().unwrap_or_else(|| panic!("form"));
     assert_eq!((f.amount.edit.text.as_str(), f.source.value()), ("4,365.86", "Sam"));
     let n = app.data.receipts.len();
@@ -51,7 +51,7 @@ fn pay_fills_the_draft_and_saving_records_one_receipt() {
     assert_eq!(app.data.pay, pay_before, "Pay is never changed");
     // The same source, amount and date again asks first.
     app.open_receipt_form(&mut tx);
-    app.fill_receipt_from_pay(1, &mut tx);
+    { let id = app.data.pay.people[1].id; app.fill_receipt_from_pay(id, &mut tx) };
     assert!(app.save_receipt(false, false).is_none());
     assert!(app.cashflow.duplicate);
     assert!(app.save_receipt(false, true).is_some());

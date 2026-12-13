@@ -36,7 +36,7 @@ pub const SCENES: &[Scene] = &[
         income(s);
         form(s);
         let mut tx = rune::Tx::default();
-        s.fill_receipt_from_pay(0, &mut tx);
+        if let Some(id) = s.data.pay.people.first().map(|p| p.id) { s.fill_receipt_from_pay(id, &mut tx); }
     }),
     ("cashflow-income-empty", |s| {
         let mut d = household();
@@ -94,7 +94,7 @@ pub const SCENES: &[Scene] = &[
         s.cashflow.income = true;
         form(s);
         let mut tx = rune::Tx::default();
-        s.fill_receipt_from_pay(0, &mut tx);
+        if let Some(id) = s.data.pay.people.first().map(|p| p.id) { s.fill_receipt_from_pay(id, &mut tx); }
         if let Some(f) = &mut s.cashflow.form {
             f.amount.edit = rune::TextEdit::new("2,840.00");
         }
@@ -108,8 +108,8 @@ pub const SCENES: &[Scene] = &[
             f.date = crate::ui::DateDraft::new(day);
         }
         let mut tx = rune::Tx::default();
-        s.fill_receipt_from_pay(1, &mut tx);
-        s.fill_receipt_from_pay(0, &mut tx);
+        if let Some(id) = s.data.pay.people.get(1).map(|p| p.id) { s.fill_receipt_from_pay(id, &mut tx); }
+        if let Some(id) = s.data.pay.people.first().map(|p| p.id) { s.fill_receipt_from_pay(id, &mut tx); }
     }),
     ("cashflow-income-pay-unavailable", |s| {
         income(s);

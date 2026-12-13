@@ -74,9 +74,9 @@ impl App {
     }
 
     /// A Pay button: the person's take-home per payday and name in the amount and source.
-    pub fn fill_receipt_from_pay(&mut self, person: usize, tx: &mut Tx) {
+    pub fn fill_receipt_from_pay(&mut self, person: crate::model::PersonId, tx: &mut Tx) {
         let today = self.today;
-        let Some(p) = self.data.pay.people.get(person) else { return };
+        let Some(p) = self.data.pay.people.iter().find(|p| p.id == person) else { return };
         let Some(amount) = p.payday_take_home(today).filter(|m| m.is_positive()) else { return };
         let name = p.name.clone();
         let f = form(self);
@@ -226,11 +226,12 @@ fn receipt_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ReceiptForm) {
     }
     if !editing && !s.data.pay.people.is_empty() {
         let mut pay = row().gap(10.0).flex_wrap().justify_center().pt(8.0);
-        for (i, p) in s.data.pay.people.iter().enumerate() {
+        for p in &s.data.pay.people {
+            let id = p.id;
             let amount = p.payday_take_home(s.today).filter(|m| m.is_positive());
             let label = match amount { Some(m) => format!("{}  \u{b7}  {}", p.name, m.format(sym)), None => p.name.clone() };
             let mut b = Button::new(label).variant(ButtonVariant::Neutral).control_size(ControlSize::Small).disabled(amount.is_none() || crate::ui::edits::locked())
-                .on_press(move |s: &mut App, tx: &mut Tx| s.fill_receipt_from_pay(i, tx)).build(k).key(format!("cashflow/receipt/pay-{i}"));
+                .on_press(move |s: &mut App, tx: &mut Tx| s.fill_receipt_from_pay(id, tx)).build(k).key(format!("cashflow/receipt/pay-{id}"));
             b = match amount {
                 Some(m) => b.label(format!("Fill income from {}, {} take-home per payday", p.name, m.format(sym))),
                 None => b.append_control_description("No positive take-home amount is available. Enter what arrived."),

@@ -241,7 +241,7 @@ fn this_book(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         .child(line(k, "settings/password", "Password", security::password(s, k, layer)))
         .child(line(k, "settings/prices", "Prices", security::prices(s, k, layer)))
         .child(line(k, "settings/file", "File", file))
-        .child(line(k, "settings/book-backups", "Backups", crate::backups::page::book_line(s, k)))
+        .child(line(k, "settings/book-backups", "Backups", crate::backups::settings_lines::book_line(s, k)))
 }
 
 /// `roomy`: the page is wide enough for the size and date columns too. Near the smallest
