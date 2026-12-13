@@ -61,6 +61,7 @@ pub fn page(s: &App, k: &Kit, compact: bool) -> Vec<El> {
     let total = s.data.flow(span);
     let gaps = s.data.loan_gaps(span, s.today);
     let unlinked = s.data.unlinked_loans(s.today);
+    let unsure = s.data.loan_notes(span, s.today).iter().any(crate::model::loans::Note::qualifies);
     if total.receipts == 0 && total.bills == 0 {
         return vec![EmptyState::new("No income or bills yet", "Record what arrived and log a bill to compare them.")
             .icon(&icons::COINS)
@@ -72,7 +73,7 @@ pub fn page(s: &App, k: &Kit, compact: bool) -> Vec<El> {
     if total.receipts == 0 {
         return super::income::no_income(s, k, span, &total, &gaps);
     }
-    let mut out = vec![strip(s, k, &total, !gaps.is_empty(), !unlinked.is_empty(), compact)];
+    let mut out = vec![strip(s, k, &total, !gaps.is_empty(), !unlinked.is_empty() || unsure, compact)];
     out.extend(super::loans::notes(s, k, &gaps, &unlinked, compact));
     if months.iter().any(|m| m.flow.receipts == 0 && m.flow.bills > 0) {
         out.push(note(k, "Some months have no recorded income. The total includes their bills."));
@@ -293,6 +294,17 @@ pub fn detail_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .field(table);
     for g in &gaps {
         dialog = dialog.field(super::loans::gap_note(s, k, g.debt, g.month, true));
+    }
+    // What can't be told about a loan this month (B2, Loan gaps), said plainly.
+    for n in s.data.loan_notes(span, s.today).iter().filter(|n| n.month == first) {
+        let name = s.data.debt_label(n.debt);
+        let words = match n.why {
+            crate::model::loans::Unsure::Skipped | crate::model::loans::Unsure::Paused => format!("No payment recorded in {} for {name}.", first.month_long()),
+            crate::model::loans::Unsure::NotYet => format!("No bill linked to {name} yet this month."),
+            crate::model::loans::Unsure::Outside => format!("{name} bill outside these dates."),
+        };
+        let rate = if n.qualifies() { " The rate counts logged bills only." } else { "" };
+        dialog = dialog.field(text(format!("{words}{rate}")).font(k.ty.small).color(k.c.text_muted).wrap().role("status").key(format!("cashflow/month/note-{}", n.debt)));
     }
     dialog.field(links.mt(16.0))
         .secondary("Add income\u{2026}", |s: &mut App, tx: &mut Tx| { s.cashflow.month = None; s.open_receipt_form(tx); })

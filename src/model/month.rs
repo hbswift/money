@@ -67,7 +67,8 @@ impl Data {
         match gaps.as_slice() {
             [] => {
                 if cash {
-                    out.push(Signal::Cash { flow, logged_only: !self.unlinked_loans(today).is_empty() });
+                    let unsure = self.loan_notes(period, today).iter().any(super::loans::Note::qualifies);
+                    out.push(Signal::Cash { flow, logged_only: unsure || !self.unlinked_loans(today).is_empty() });
                 }
             }
             [debt] => out.push(Signal::Gap { debt: *debt, month }),

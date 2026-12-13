@@ -96,3 +96,37 @@ fn a_loan_gap_needs_its_date_in_the_chosen_dates_and_a_payment_already_made() {
     later.add_bill(crate::model::expenses::BillInput { date: date(2026, 11, 25), category: cat, amount: Money::from_cents(31_000), payee: "EdLoan Services".into(), note: String::new(), tags: Vec::new(), debt: student });
     assert_eq!(later.loan_gaps(Period { from: date(2026, 11, 1), to: date(2026, 11, 20) }, today).len(), 1);
 }
+
+/// Astra 8: a loan month Money can't call paid nor a known gap qualifies the rate, and says
+/// why: a skipped occurrence, a paused schedule, no schedule and nothing yet this month, or a
+/// payment outside the chosen dates (which only says so).
+#[test]
+fn loan_months_that_are_neither_paid_nor_a_gap_qualify_the_rate() {
+    use crate::model::loans::Unsure;
+    let today = demo::today();
+    let nov = Period { from: date(2026, 11, 1), to: today };
+    let student = |d: &Data| d.accounts.iter().find(|a| a.name == "Student Loan").map(|a| a.id).unwrap_or_else(|| panic!("loan"));
+    let edloan = |d: &Data| d.reminders.iter().find(|r| r.payee == "EdLoan Services").map(|r| r.id).unwrap_or_else(|| panic!("reminder"));
+    assert!(household().loan_notes(nov, today).is_empty(), "the household's November is complete");
+    // Skipped.
+    let mut d = missing_student_loan();
+    let (rid, i) = d.reminder(edloan(&d)).map(|r| (r.id, r.next().0)).unwrap_or_else(|| panic!());
+    d.resolve_reminder(rid, i, None);
+    assert!(d.loan_gaps(nov, today).is_empty());
+    assert_eq!(d.loan_notes(nov, today).iter().map(|n| (n.debt, n.why)).collect::<Vec<_>>(), [(student(&d), Unsure::Skipped)]);
+    // Paused.
+    let mut d = missing_student_loan();
+    let rid = edloan(&d);
+    if let Some(r) = d.reminder_mut(rid) { r.paused = true; }
+    assert!(d.loan_gaps(nov, today).is_empty());
+    assert!(d.loan_notes(nov, today).iter().any(|n| n.debt == student(&d) && n.why == Unsure::Paused && n.qualifies()));
+    // No schedule: nothing linked yet this month.
+    let mut d = missing_student_loan();
+    let rid = edloan(&d);
+    d.reminders.retain(|r| r.id != rid);
+    assert_eq!(d.loan_notes(nov, today).iter().map(|n| (n.debt, n.why)).collect::<Vec<_>>(), [(student(&d), Unsure::NotYet)]);
+    // Paid on Nov 15, dates Nov 16–20: covered, said in the detail.
+    let late = Period { from: date(2026, 11, 16), to: today };
+    let notes = household().loan_notes(late, today);
+    assert!(notes.iter().any(|n| n.why == Unsure::Outside && !n.qualifies()), "{notes:?}");
+}

@@ -25,6 +25,36 @@ pub struct Gap {
     pub month: Date,
 }
 
+/// Why a loan's month is neither covered nor a known gap (B2, Loan gaps): the rate then
+/// counts logged bills only, and the month's detail says which.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unsure {
+    /// Its occurrence was skipped and nothing linked was paid that month.
+    Skipped,
+    /// Its schedule is paused and nothing linked was paid that month.
+    Paused,
+    /// No schedule, and the current month has no linked bill yet.
+    NotYet,
+    /// Its payment is in the month but outside the chosen dates (the detail says so; the
+    /// month is covered).
+    Outside,
+}
+
+/// A loan's month that needs saying in Cash flow, short of a known gap.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Note {
+    pub debt: AccountId,
+    pub month: Date,
+    pub why: Unsure,
+}
+
+impl Note {
+    /// Whether the month's rate counts logged bills only.
+    pub fn qualifies(&self) -> bool {
+        self.why != Unsure::Outside
+    }
+}
+
 impl Data {
     /// The debts a bill or reminder may say it pays (active Mortgage, Loan, Other liability).
     pub fn payable_debts(&self) -> Vec<&Account> {
@@ -49,6 +79,73 @@ impl Data {
     /// before `today` (the whole elapsed month, whatever dates are chosen: B2, Loan gaps).
     pub fn paid_in(&self, debt: AccountId, month: Date, today: Date) -> bool {
         self.bills.iter().any(|b| b.debt == Some(debt) && b.amount > Money::ZERO && b.date.first_of_month() == month && b.date <= today)
+    }
+
+    /// The loans' months in `period` (elapsed through `today`) that are neither paid nor a
+    /// known gap, or paid outside the chosen dates, newest month first, then account order.
+    pub fn loan_notes(&self, period: Period, today: Date) -> Vec<Note> {
+        let end = period.to.min(today);
+        if end < period.from {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        let months: Vec<Date> = {
+            let mut v = Vec::new();
+            let mut m = period.from.first_of_month();
+            while m <= end {
+                v.push(m);
+                m = m.add_months(1);
+            }
+            v
+        };
+        for a in self.payable_debts() {
+            let reminders: Vec<&super::reminders::Reminder> = self.reminders.iter().filter(|r| r.debt == Some(a.id)).collect();
+            let linked = self.bills.iter().any(|b| b.debt == Some(a.id) && b.amount > Money::ZERO);
+            if reminders.is_empty() && !linked {
+                continue;
+            }
+            // Nothing is said before the loan's first schedule or linked bill.
+            let start = reminders.iter().map(|r| r.anchor.first_of_month())
+                .chain(self.bills.iter().filter(|b| b.debt == Some(a.id) && b.amount > Money::ZERO).map(|b| b.date.first_of_month()))
+                .min()
+                .unwrap_or(today);
+            for &m in &months {
+                if m < start || !self.owing(a.id, m) {
+                    continue;
+                }
+                let paid = self.paid_in(a.id, m, today);
+                let why = if paid {
+                    let inside = self.bills.iter().any(|b| b.debt == Some(a.id) && b.amount > Money::ZERO && period.contains(b.date));
+                    let clipped = period.from > m || period.to < m.last_of_month();
+                    (clipped && !inside && self.bills.iter().any(|b| b.debt == Some(a.id) && b.amount > Money::ZERO && b.date.first_of_month() == m)).then_some(Unsure::Outside)
+                } else if reminders.is_empty() {
+                    (m == today.first_of_month()).then_some(Unsure::NotYet)
+                } else if reminders.iter().all(|r| r.paused) {
+                    Some(Unsure::Paused)
+                } else {
+                    let skipped = reminders.iter().filter(|r| !r.paused).any(|r| {
+                        let mut i = 0u32;
+                        loop {
+                            let d = r.date_of(i);
+                            if d > end || i > 10_000 {
+                                return false;
+                            }
+                            if d >= period.from && d.first_of_month() == m && r.resolution(i).is_some_and(|x| x.bill.is_none()) {
+                                return true;
+                            }
+                            i += 1;
+                        }
+                    });
+                    skipped.then_some(Unsure::Skipped)
+                };
+                if let Some(why) = why {
+                    out.push(Note { debt: a.id, month: m, why });
+                }
+            }
+        }
+        let order: Vec<AccountId> = self.accounts.iter().map(|a| a.id).collect();
+        out.sort_by(|x, y| y.month.cmp(&x.month).then_with(|| order.iter().position(|i| *i == x.debt).cmp(&order.iter().position(|i| *i == y.debt))));
+        out
     }
 
     /// The months of `period` (elapsed through `today`) known to be missing a payment, newest
