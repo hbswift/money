@@ -11,6 +11,12 @@ fn cells_are_quoted_and_guarded_as_the_contract_says() {
     assert_eq!(text_cell(" padded"), ("\" padded\"".into(), false));
     assert_eq!(text_cell("=SUM(A1)"), ("'=SUM(A1)".into(), true));
     assert_eq!(text_cell("-5 refund"), ("'-5 refund".into(), true));
+    // The first character that isn't whitespace, whatever whitespace comes first (Astra 21,
+    // Gemini 11): spaces and a tab, a no-break space.
+    assert_eq!(text_cell(" \t=1+1"), ("' \t=1+1".into(), true));
+    assert_eq!(text_cell("\u{a0}@SUM(A1)"), ("'\u{a0}@SUM(A1)".into(), true));
+    assert_eq!(text_cell("  +44 20"), ("'  +44 20".into(), true));
+    assert_eq!(text_cell("\tTabbed"), ("'\tTabbed".into(), true));
     assert_eq!(amount(Money::from_cents(-12_000)), "-120.00");
     assert_eq!(amount(Money::from_cents(299)), "2.99");
     assert_eq!(amount(Money::from_cents(5)), "0.05");

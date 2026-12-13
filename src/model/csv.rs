@@ -34,7 +34,8 @@ pub fn amount(m: Money) -> String {
 
 /// A text cell, guarded and quoted as the contract says. Returns whether it was guarded.
 pub fn text_cell(s: &str) -> (String, bool) {
-    let first = s.trim_start_matches(' ').chars().next();
+    // The first character that isn't whitespace of any kind (a space, a tab, a no-break space…).
+    let first = s.trim_start().chars().next();
     let guard = matches!(first, Some('=' | '+' | '-' | '@')) || s.starts_with(['\t', '\r', '\n']);
     let mut v = if guard { format!("'{s}") } else { s.to_owned() };
     let quote = v.contains([',', '"', '\n', '\r']) || v.starts_with(char::is_whitespace) || v.ends_with(char::is_whitespace);
