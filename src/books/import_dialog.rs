@@ -114,7 +114,10 @@ impl App {
             f.file_password = Default::default();
         }
         f.preview = Some(result);
-        f.error = None;
+        // A backup read again because it changed keeps saying so until it is imported.
+        if f.error.as_deref() != Some(crate::backups::restore::CHANGED) {
+            f.error = None;
+        }
     }
 
     /// The preview's button: reads an encrypted file with the password typed, or imports the
@@ -140,10 +143,11 @@ impl App {
         // The password its preview was opened with, not what the field holds now.
         let password = f.opened_with.clone();
         // A backup is imported only as its preview showed it (the store looks again).
-        let expect = f.backup.as_ref().and_then(|_| match &f.preview {
+        let seen = match &f.preview {
             Some(Ok(p)) => Some(crate::backups::restore::Seen { size: p.size, modified: p.modified }),
             _ => None,
-        });
+        };
+        let expect = seen.filter(|_| f.backup.is_some());
         let job = Job::Import { name: f.name.clone(), source: f.source.clone(), password, expect };
         let busy = Busy::Creating(f.name.clone());
         if !self.send_job(job, busy)

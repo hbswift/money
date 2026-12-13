@@ -1,0 +1,329 @@
+//! Backups end to end: real files in a temp data folder, the app driven headlessly.
+
+use chrono::TimeZone;
+use rune::Runtime;
+
+use crate::app::{App, Route};
+use crate::books::folder::{self, book_path};
+use crate::books::vault::Vault;
+use crate::model::{AccountCategory, Data, demo};
+use crate::testutil::{TempDir, frames, settle, shows_text, start_with_vault};
+
+/// Seconds since 1970 for a local time on the demo's calendar.
+fn local(y: i32, m: u32, d: u32, h: u32) -> u64 {
+    chrono::Local.with_ymd_and_hms(y, m, d, h, 0, 0).single().map(|t| t.timestamp() as u64).unwrap_or(0)
+}
+
+/// A data folder with Home (the demo) and Nora, opened on Home at 9 AM on Nov 20, 2026.
+fn setup(tag: &str) -> (TempDir, Vault, Runtime<App>) {
+    let dir = TempDir::new(tag);
+    folder::create(&dir.0, "Home", &demo::data()).unwrap_or_else(|e| panic!("{e}"));
+    folder::create(&dir.0, "Nora", &Data::new_file()).unwrap_or_else(|e| panic!("{e}"));
+    let vault = Vault::scripted(false);
+    vault.set_now(local(2026, 11, 20, 9));
+    let rt = launch(&dir, &vault, Some("Home"));
+    (dir, vault, rt)
+}
+
+fn launch(dir: &TempDir, vault: &Vault, last: Option<&str>) -> Runtime<App> {
+    let mut rt = crate::testutil::runtime(start_with_vault(&dir.0, last, vault));
+    settle(&mut rt);
+    rt
+}
+
+/// An edit to the open book, written now.
+fn edit_and_save(rt: &mut Runtime<App>, name: &str) {
+    rt.update(|s, _| {
+        s.edit(|d| d.add_account(name, AccountCategory::Cash));
+    });
+    rt.state.flush();
+    settle(rt);
+}
+
+#[test]
+fn a_save_keeps_the_book_as_it_was_and_restoring_it_makes_a_new_book() {
+    let (dir, _vault, mut rt) = setup("backups-restore");
+    let before = std::fs::read(book_path(&dir.0, "Home")).unwrap_or_default();
+    edit_and_save(&mut rt, "Joint");
+    let home = rt.state.backups.state.live("Home").cloned().unwrap_or_else(|| panic!("no history: {:?}", rt.state.backups.state));
+    assert_eq!(home.copies.len(), 1);
+    assert_eq!(std::fs::read(&home.copies[0].path).unwrap_or_default(), before, "the copy is the book before the change");
+    // Settings › This book says so, and leads to the page.
+    rt.update(|s, _| s.navigate(Route::Settings));
+    settle(&mut rt);
+    assert!(shows_text(&rt.accessibility_json(), "Most recent copy today at 9:00 AM"));
+    rt.update(|s, _| s.open_backups(true));
+    settle(&mut rt);
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "1 backup") && shows_text(&tree, "Readable"));
+    // Restore…: the import preview, in a backup's words, then a new book.
+    rt.click("backups/restore-0");
+    settle(&mut rt);
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "Readable Money file \u{b7} Nov 20, 2026"), "{tree}");
+    assert!(shows_text(&tree, "There\u{2019}s already a book called Home."));
+    assert_eq!(rt.state.books.import.as_ref().map(|f| f.name.as_str()), Some("Home 2"));
+    rt.click("books/import/submit");
+    settle(&mut rt);
+    assert_eq!(rt.state.book.as_deref(), Some("Home 2"));
+    assert_eq!(crate::testutil::saved(&dir.0, "Home 2").accounts.len(), demo::data().accounts.len());
+    // Neither the book nor the copy changed.
+    assert_eq!(crate::testutil::saved(&dir.0, "Home").accounts.len(), demo::data().accounts.len() + 1);
+    assert_eq!(std::fs::read(&home.copies[0].path).unwrap_or_default(), before);
+}
+
+#[test]
+fn a_restore_waits_for_a_free_name_and_says_so() {
+    let (dir, _vault, mut rt) = setup("backups-race");
+    edit_and_save(&mut rt, "Joint");
+    rt.update(|s, _| s.open_backups(true));
+    settle(&mut rt);
+    rt.click("backups/restore-0");
+    settle(&mut rt);
+    // Home 2 appears (in Finder, say) while the preview is up.
+    folder::create(&dir.0, "Home 2", &Data::new_file()).unwrap_or_else(|e| panic!("{e}"));
+    rt.click("books/import/submit");
+    settle(&mut rt);
+    assert_eq!(rt.state.book.as_deref(), Some("Home 3"));
+    assert_eq!(rt.state.notice.as_deref(), Some("Imported as Home 3."));
+}
+
+#[test]
+fn a_backup_that_changed_or_went_since_its_preview_isnt_imported() {
+    let (dir, _vault, mut rt) = setup("backups-changed");
+    edit_and_save(&mut rt, "Joint");
+    rt.update(|s, _| s.open_backups(true));
+    settle(&mut rt);
+    let copy = rt.state.backups.state.live("Home").map(|h| h.copies[0].path.clone()).unwrap_or_default();
+    rt.click("backups/restore-0");
+    settle(&mut rt);
+    // Changed: read again, and looked at again before it can be imported.
+    folder::write(&copy, &Data::new_file()).unwrap_or_else(|e| panic!("{e}"));
+    rt.click("books/import/submit");
+    settle(&mut rt);
+    assert_eq!(rt.state.book.as_deref(), Some("Home"));
+    assert_eq!(rt.state.books.import.as_ref().and_then(|f| f.error.clone()).as_deref(), Some(super::restore::CHANGED));
+    assert_eq!(rt.state.books.import.as_ref().and_then(|f| f.preview.clone()).and_then(Result::ok).map(|p| p.summary.accounts), Some(0));
+    // Gone: said, and Import is off.
+    std::fs::remove_file(&copy).ok();
+    rt.click("books/import/submit");
+    settle(&mut rt);
+    assert_eq!(rt.state.books.import.as_ref().and_then(|f| f.error.clone()).as_deref(), Some(super::restore::GONE));
+    assert!(!rt.state.books.import.as_ref().is_some_and(crate::books::ImportBook::importable));
+    assert!(!book_path(&dir.0, "Home 2").exists());
+}
+
+#[test]
+fn an_import_that_cant_write_its_book_says_so_and_keeps_the_preview() {
+    let (dir, _vault, mut rt) = setup("backups-write-failed");
+    edit_and_save(&mut rt, "Joint");
+    rt.update(|s, _| s.open_backups(true));
+    settle(&mut rt);
+    rt.click("backups/restore-0");
+    settle(&mut rt);
+    // A folder where the new book's temp file goes (tests' way of failing a write).
+    std::fs::create_dir_all(folder::books_dir(&dir.0).join("Home 2.json.tmp")).ok();
+    rt.click("books/import/submit");
+    settle(&mut rt);
+    assert_eq!(rt.state.books.import.as_ref().and_then(|f| f.error.clone()).as_deref(), Some(super::restore::FAILED));
+    assert!(rt.state.books.import.as_ref().is_some_and(crate::books::ImportBook::importable));
+    assert_eq!(rt.state.book.as_deref(), Some("Home"));
+}
+
+#[test]
+fn an_extra_folder_is_reviewed_then_gets_the_next_days_copy() {
+    let (dir, vault, mut rt) = setup("backups-folder");
+    let out = TempDir::new("backups-folder-out");
+    rt.update(|s, _| s.open_backups(false));
+    settle(&mut rt);
+    rt.click("backups/choose");
+    frames(&mut rt, 2);
+    rt.resolve_file_dialog(Some(out.0.clone())).unwrap_or_else(|e| panic!("{e:?}"));
+    settle(&mut rt);
+    assert!(rt.state.backups.review.as_ref().is_some_and(|r| !r.checking && r.problem.is_none()), "{:?}", rt.state.backups.review);
+    assert!(shows_text(&rt.accessibility_json(), "Copy backups to this folder?"));
+    rt.click("backups/review/submit");
+    settle(&mut rt);
+    assert_eq!(rt.state.backups.state.folder.as_ref().map(|f| f.path.clone()), Some(out.0.clone()));
+    assert!(shows_text(&rt.accessibility_json(), "Waiting for the next backup"));
+    // A change today and one tomorrow: each day's first keeps a copy, and goes there too.
+    edit_and_save(&mut rt, "One");
+    vault.set_now(local(2026, 11, 21, 10));
+    edit_and_save(&mut rt, "Two");
+    let copies: Vec<_> = walk(&out.0);
+    assert_eq!(copies.len(), 2, "{copies:?}");
+    assert!(copies.iter().all(|p| p.file_name().and_then(|n| n.to_str()) == Some("Home.json")));
+    let f = rt.state.backups.state.folder.clone().unwrap_or_else(|| panic!("no folder"));
+    assert!(f.last_ok.is_some() && f.failure.is_none());
+    // Stop: nothing more goes there, and nothing there goes.
+    rt.update(|s, _| s.backups.stopping = true);
+    frames(&mut rt, 2);
+    rt.click("backups/stop-dialog/confirm");
+    settle(&mut rt);
+    assert!(rt.state.backups.state.folder.is_none());
+    assert_eq!(walk(&out.0).len(), 2);
+    let _ = dir;
+}
+
+#[test]
+fn a_folder_that_isnt_there_never_stops_a_save() {
+    let (dir, _vault, mut rt) = setup("backups-unplugged");
+    let out = TempDir::new("backups-unplugged-out");
+    let disk = out.0.join("Archive");
+    std::fs::create_dir_all(&disk).ok();
+    rt.update(|s, _| s.review_backup_folder(disk.clone()));
+    settle(&mut rt);
+    rt.update(|s, _| s.start_copying());
+    settle(&mut rt);
+    std::fs::remove_dir_all(&disk).ok();
+    edit_and_save(&mut rt, "Joint");
+    assert!(rt.state.store.as_ref().is_some_and(|s| s.error().is_none()), "the save went through");
+    assert_eq!(crate::testutil::saved(&dir.0, "Home").accounts.len(), demo::data().accounts.len() + 1);
+    rt.update(|s, _| s.open_backups(false));
+    settle(&mut rt);
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "Archive is unavailable"), "{tree}");
+    // The disk comes back: Try again copies what waited.
+    std::fs::create_dir_all(&disk).ok();
+    rt.click("backups/retry");
+    settle(&mut rt);
+    assert_eq!(walk(&disk).len(), 1);
+    assert!(!shows_text(&rt.accessibility_json(), "Archive is unavailable"));
+}
+
+#[test]
+fn books_and_the_history_cant_be_chosen_as_the_folder() {
+    let (dir, _vault, mut rt) = setup("backups-managed");
+    rt.update(|s, _| s.review_backup_folder(folder::books_dir(&dir.0)));
+    settle(&mut rt);
+    assert_eq!(rt.state.backups.review.as_ref().and_then(|r| r.problem), Some(super::extra::Problem::Managed));
+    assert!(shows_text(&rt.accessibility_json(), "Choose a folder outside Books and Money\u{2019}s backup history."));
+    rt.update(|s, _| s.start_copying());
+    settle(&mut rt);
+    assert!(rt.state.backups.state.folder.is_none(), "Start copying is off");
+}
+
+#[test]
+fn setting_a_password_offers_to_remove_the_readable_copies() {
+    let (dir, _vault, mut rt) = setup("backups-password");
+    edit_and_save(&mut rt, "Joint");
+    rt.update(|s, _| {
+        s.navigate(Route::Settings);
+        s.open_password_form(crate::books::lock::PasswordStep::Set);
+        if let Some(f) = &mut s.books.password_form {
+            f.new = crate::ui::PasswordDraft::holding("example only");
+            f.again = crate::ui::PasswordDraft::holding("example only");
+        }
+        s.submit_password_form();
+    });
+    settle(&mut rt);
+    assert_eq!(rt.state.backups.readable.as_ref().map(|r| r.count), Some(1));
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "Remove 1 readable backup?") && shows_text(&tree, "Home now has a password."), "{tree}");
+    rt.click("backups/readable/confirm");
+    settle(&mut rt);
+    assert!(rt.state.backups.readable.is_none());
+    assert_eq!(rt.state.backups.said.as_deref(), Some("Removed 1 readable backup."));
+    assert!(rt.state.backups.state.live("Home").is_none_or(|h| h.copies.iter().all(|c| c.encrypted)));
+    assert!(folder::is_encrypted(&book_path(&dir.0, "Home")), "the password stays");
+}
+
+#[test]
+fn a_deleted_books_copies_stay_and_can_be_restored_from_the_first_launch_screen() {
+    let dir = TempDir::new("backups-last");
+    folder::create(&dir.0, "Cabin", &demo::data()).unwrap_or_else(|e| panic!("{e}"));
+    let vault = Vault::scripted(false);
+    vault.set_now(local(2026, 11, 4, 8));
+    let mut rt = launch(&dir, &vault, Some("Cabin"));
+    edit_and_save(&mut rt, "Joint");
+    rt.update(|s, _| {
+        s.navigate(Route::Settings);
+        s.open_delete_book("Cabin");
+    });
+    frames(&mut rt, 3);
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "The backup of Cabin on this Mac stays for 60 days, until Jan 19, 2027."), "{tree}");
+    assert!(shows_text(&tree, "Money will return to the welcome screen."));
+    rt.click("books/delete/confirm");
+    settle(&mut rt);
+    settle(&mut rt);
+    assert!(rt.state.book.is_none());
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "Cabin\u{2019}s backups are available until Jan 3, 2027."), "{tree}");
+    rt.click("first/restore");
+    frames(&mut rt, 3);
+    assert!(shows_text(&rt.accessibility_json(), "Cabin was deleted on Nov 4, 2026"));
+    rt.click("backups/restore-0");
+    settle(&mut rt);
+    assert!(!rt.state.backups.recovery, "the list steps aside for the preview");
+    rt.click("books/import/cancel");
+    frames(&mut rt, 3);
+    assert!(rt.state.backups.recovery, "and comes back when it is cancelled");
+    rt.click("backups/restore-0");
+    settle(&mut rt);
+    rt.click("books/import/submit");
+    settle(&mut rt);
+    assert_eq!(rt.state.book.as_deref(), Some("Cabin"));
+    assert!(!rt.state.backups.recovery);
+}
+
+#[test]
+fn a_renamed_books_history_follows_it() {
+    let (_dir, _vault, mut rt) = setup("backups-rename");
+    edit_and_save(&mut rt, "Joint");
+    rt.update(|s, _| {
+        s.open_rename_book("Home");
+        if let Some(r) = &mut s.books.rename {
+            r.name.edit = rune::TextEdit::new("Household");
+        }
+        s.submit_rename_book();
+    });
+    settle(&mut rt);
+    let st = &rt.state.backups.state;
+    assert!(st.live("Home").is_none());
+    assert_eq!(st.live("Household").map(|h| h.copies.len()), Some(1));
+}
+
+#[test]
+fn a_newer_moneys_book_is_looked_at_and_never_written() {
+    let dir = TempDir::new("backups-newer");
+    let mut newer = demo::data();
+    newer.level = crate::model::LEVEL + 1;
+    let json = serde_json::to_vec_pretty(&newer).unwrap_or_default();
+    std::fs::create_dir_all(folder::books_dir(&dir.0)).ok();
+    std::fs::write(book_path(&dir.0, "Home"), &json).ok();
+    let vault = Vault::scripted(false);
+    let mut rt = launch(&dir, &vault, Some("Home"));
+    assert!(rt.state.read_only());
+    assert!(shows_text(&rt.accessibility_json(), crate::books::guard::READ_ONLY));
+    let accounts = rt.state.data.accounts.len();
+    rt.update(|s, _| {
+        s.edit(|d| d.add_account("Nope", AccountCategory::Cash));
+    });
+    assert_eq!(rt.state.data.accounts.len(), accounts, "no change is made");
+    rt.state.flush();
+    assert_eq!(std::fs::read(book_path(&dir.0, "Home")).unwrap_or_default(), json, "nothing written, quitting included");
+    // Export a copy: the file's own bytes.
+    let out = TempDir::new("backups-newer-out");
+    let dest = out.0.join("Home copy.json");
+    rt.click("books/newer/export");
+    frames(&mut rt, 2);
+    rt.resolve_file_dialog(Some(dest.clone())).unwrap_or_else(|e| panic!("{e:?}"));
+    settle(&mut rt);
+    assert_eq!(std::fs::read(&dest).unwrap_or_default(), json);
+}
+
+/// Every file under `dir`.
+fn walk(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut out = Vec::new();
+    let Ok(entries) = std::fs::read_dir(dir) else { return out };
+    for e in entries.filter_map(Result::ok) {
+        let p = e.path();
+        if p.is_dir() {
+            out.extend(walk(&p));
+        } else {
+            out.push(p);
+        }
+    }
+    out
+}
