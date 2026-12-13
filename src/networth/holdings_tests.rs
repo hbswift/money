@@ -422,3 +422,22 @@ fn range_and_sort_change_the_view_without_reordering_the_books_holdings() {
     assert_eq!(rt.state.data.holdings_of(a).map(|h| h.id).collect::<Vec<_>>(), original);
     assert_eq!(rt.state.data.allocation(a).unallocated, Money::from_cents(177_757));
 }
+
+/// Astra 19, Gemini 15: a holding's page has one row per account, metal in troy ounces with
+/// one comparable price, and a sub-cent price to its own precision.
+#[test]
+fn a_holdings_page_compares_like_with_like_per_account() {
+    let mut app = App::scene(crate::model::Data::new_file(), Route::NetWorth);
+    let scene = crate::networth::scenes_holdings::SCENES.iter().find(|(n, _)| *n == "networth-holdings-metals").unwrap_or_else(|| panic!("scene"));
+    (scene.1)(&mut app);
+    app.networth.portfolio.group = Some("metal:gold".into());
+    let brokerage = app.data.accounts.iter().find(|a| a.name == "Brokerage").map(|a| a.id).unwrap_or_else(|| panic!("Brokerage"));
+    let mut rt = runtime(app);
+    frames(&mut rt, 3);
+    let tree = rt.accessibility_json();
+    let row = node(&tree, &format!("networth/portfolio/position-{brokerage}")).unwrap_or_else(|| panic!("no Brokerage row: {tree}"));
+    assert!(shows_text(row, "2 oz t") && shows_text(row, "$2,650.00"), "{row}");
+    assert!(shows_text(&tree, "Value per troy ounce"), "{tree}");
+    assert!(!shows_text(&tree, "Prices vary"), "{tree}");
+    assert_eq!(crate::model::holdings::Holding::price_words(0.0042, "$"), "$0.0042");
+}

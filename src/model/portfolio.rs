@@ -119,7 +119,8 @@ impl Review {
     }
 }
 
-fn units(h: &Holding) -> f64 {
+/// How much `h` holds in comparable units: shares, coins, or troy ounces for metal by weight.
+pub fn units(h: &Holding) -> f64 {
     match (h.kind(), h.unit) {
         (Kind::Metal(_), WeightUnit::Gram) => h.quantity.to_f64() / 31.103_476_8,
         _ => h.quantity.to_f64(),

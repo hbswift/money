@@ -246,7 +246,7 @@ fn review_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             (Some(_), _) => (Money::ZERO.format(sym), "matched"),
             _ => ("\u{2014}".to_owned(), "Not recorded"),
         };
-        t = t.child(row().w_full().h(57.0).gap(10.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
+        t = t.child(row().key(format!("networth/portfolio/review-{id}")).w_full().h(57.0).gap(10.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
             .role("button").focusable(true).press_on_return().cursor(rune::Cursor::Pointer).hover_fill(k.c.hover).label(format!("Review balances for {}", a.name))
             .on_press(move |s: &mut App, _: &mut Tx| { s.networth.portfolio.review = false; s.open_account(id); })
             .child(cell(0, text(a.name.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate(), false))
@@ -318,8 +318,22 @@ pub fn group_page(s: &App, k: &Kit, g: &Group, p: &Portfolio) -> crate::ui::Scre
     let add = crate::ui::buttons::primary("Add holding\u{2026}").icon(&icons::PLUS)
         .on_press(|s: &mut App, tx: &mut Tx| s.open_choose_holding_account(tx)).build(k).key("networth/portfolio/group-add");
     let ticker = g.kind == Some(KindKey::Ticker);
-    let prices: Vec<Option<f64>> = members.iter().map(|h| (!h.quantity.is_zero() && h.value.is_positive()).then(|| h.value.to_units_f64() / h.quantity.to_f64())).collect();
-    let same = prices.first().copied().flatten().filter(|p0| prices.iter().all(|p| p.is_some_and(|x| (x - p0).abs() < 0.005)));
+    let metal = g.kind == Some(KindKey::Metal);
+    // One row per account (an account may hold the same thing twice, in ounces and in
+    // grams), its quantity in comparable units (troy ounces for metal), and its price per unit.
+    let mut rows: Vec<(crate::model::AccountId, f64, bool, Money)> = Vec::new();
+    for h in &members {
+        let units = crate::model::portfolio::units(h);
+        match rows.iter_mut().find(|r| r.0 == h.account) {
+            Some(r) => { r.1 += units; r.2 &= !h.quantity.is_zero(); r.3 += h.value; }
+            None => rows.push((h.account, units, !h.quantity.is_zero(), h.value)),
+        }
+    }
+    let prices: Vec<Option<f64>> = rows.iter().map(|(_, q, known, v)| (*known && *q > 0.0 && v.is_positive()).then(|| v.to_units_f64() / q)).collect();
+    // The same price to eight decimals (a sub-cent coin's prices differ well within a cent).
+    let same = prices.first().copied().flatten().filter(|p0| prices.iter().all(|p| p.is_some_and(|x| (x - p0).abs() <= p0.abs() * 1e-9)));
+    let per = if ticker { "Value per share" } else if metal { "Value per troy ounce" } else { "Value per unit" };
+    let amount_words = |q: f64| if metal { format!("{} oz t", quantity_words(q)) } else { quantity_words(q) };
     let figure = |label: &str, value: String, under: String| col().grow(1.0).w(0.0).gap(3.0)
         .child(text(label.to_owned()).font(theme::body(13.5, 500.0, 19.0)).color(k.c.text_muted))
         .child(text(value).font(theme::display(28.0)).color(k.c.text_base).single_line())
@@ -328,10 +342,10 @@ pub fn group_page(s: &App, k: &Kit, g: &Group, p: &Portfolio) -> crate::ui::Scre
     let mut strip = row().w_full().items_start()
         .child(figure("Current value", g.value.format(sym), format!("{} of entered holdings", weight_words(p, g.value))));
     if let Some(q) = g.quantity {
-        strip = strip.child(rule()).child(figure(if ticker { "Shares" } else { "Quantity" }, quantity_words(q), format!("In {}", crate::model::book::plural(g.accounts, "account"))))
+        strip = strip.child(rule()).child(figure(if ticker { "Shares" } else { "Quantity" }, amount_words(q), format!("In {}", crate::model::book::plural(g.accounts, "account"))))
             .child(rule()).child(match same {
-                Some(pr) => figure("Value per share", Money::from_units_f64(pr).format(sym), "From your holdings".into()),
-                None => figure("Value per share", "Prices vary".into(), "See each account below".into()),
+                Some(pr) => figure(per, crate::model::holdings::Holding::price_words(pr, sym), "From your holdings".into()),
+                None => figure(per, "Prices vary".into(), "See each account below".into()),
             });
     }
     let name = members.iter().find(|h| !h.name.is_empty()).map(|h| h.name.clone()).unwrap_or_else(|| g.label.clone());
@@ -342,25 +356,25 @@ pub fn group_page(s: &App, k: &Kit, g: &Group, p: &Portfolio) -> crate::ui::Scre
         .child(row().w_full().h(29.0).gap(15.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
             .child(cell(0, small("Account".into()), false)).child(cell(1, small(if ticker { "Shares".into() } else { "Quantity".into() }), true))
             .child(cell(2, small("Price".into()), true)).child(cell(3, small(format!("Share of {}", g.label)), false)).child(cell(4, small("Value".into()), true)).child(el().w(14.0)));
-    for (h, price) in members.iter().zip(&prices) {
-        let acc = d.account(h.account).map(|a| a.name.clone()).unwrap_or_default();
-        let share = if g.value.is_positive() { (h.value.to_units_f64() / g.value.to_units_f64()) as f32 } else { 0.0 };
-        let id = h.account;
-        t = t.child(row().w_full().h(53.0).gap(15.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
+    for ((id, units, known, value), price) in rows.iter().zip(&prices) {
+        let (id, value) = (*id, *value);
+        let acc = d.account(id).map(|a| a.name.clone()).unwrap_or_default();
+        let share = if g.value.is_positive() { (value.to_units_f64() / g.value.to_units_f64()) as f32 } else { 0.0 };
+        t = t.child(row().key(format!("networth/portfolio/position-{id}")).w_full().h(53.0).gap(15.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
             .role("button").focusable(true).press_on_return().cursor(rune::Cursor::Pointer).hover_fill(k.c.hover).label(format!("Review {} in {acc}", g.label))
             .on_press(move |s: &mut App, _: &mut Tx| { s.networth.portfolio.group = None; s.open_account(id); })
             .child(cell(0, text(acc.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate(), false))
-            .child(cell(1, text(if h.quantity.is_zero() { "\u{2014}".into() } else { h.quantity.plain() }).font(theme::tabular(k.ty.ui)).color(k.c.text_base), true))
-            .child(cell(2, text(price.map_or_else(|| "\u{2014}".into(), |p| Money::from_units_f64(p).format(sym))).font(theme::tabular(k.ty.ui)).color(k.c.text_base), true))
+            .child(cell(1, text(if *known { amount_words(*units) } else { "\u{2014}".into() }).font(theme::tabular(k.ty.ui)).color(k.c.text_base), true))
+            .child(cell(2, text(price.map_or_else(|| "\u{2014}".into(), |p| crate::model::holdings::Holding::price_words(p, sym))).font(theme::tabular(k.ty.ui)).color(k.c.text_base), true))
             .child(cell(3, row().w_full().gap(8.0).items_center()
                 .child(row().grow(1.0).w(0.0).pl(8.0).child(el().w_frac(share).h(6.0).radius(3.0).fill(theme::book_ink(k, s.book_color()))))
                 .child(text(format!("{:.1}%", share * 100.0)).font(theme::tabular(k.ty.ui)).color(k.c.text_muted)), false))
-            .child(cell(4, text(h.value.format(sym)).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base), true))
+            .child(cell(4, text(value.format(sym)).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base), true))
             .child(row().w(14.0).child(icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.icon_muted))));
     }
     t = t.child(row().w_full().h(45.0).gap(15.0).px(6.0).items_center().fill(theme::selected(k)).radius(8.0)
         .child(cell(0, text("Total").font(k.ty.ui_medium).color(k.c.text_base), false))
-        .child(cell(1, text(g.quantity.map_or_else(String::new, quantity_words)).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base), true))
+        .child(cell(1, text(g.quantity.map_or_else(String::new, amount_words)).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base), true))
         .child(cell(2, el(), true))
         .child(cell(3, text("100%").font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base), true))
         .child(cell(4, text(g.value.format(sym)).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base), true))
