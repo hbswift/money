@@ -1,0 +1,114 @@
+//! Recurring bills (B3): a reminder answered by a bill logged from it, skipped and undone, a
+//! refund that leaves it open, a deleted bill reopening it, a bill already logged used for it.
+
+use crate::app::{App, Route};
+use crate::model::household::{bill_on, household, missing_student_loan};
+use crate::model::{Date, Money, ReminderId};
+
+fn day(y: i32, m: u32, d: u32) -> Date {
+    Date::new(y, m, d).unwrap_or_else(|| panic!("date"))
+}
+
+fn reminder(app: &App, payee: &str) -> ReminderId {
+    app.data.reminders.iter().find(|r| r.payee == payee).map(|r| r.id).unwrap_or_else(|| panic!("no {payee}"))
+}
+
+#[test]
+fn logging_the_water_bill_answers_its_reminder_once() {
+    let mut app = App::scene(household(), Route::Expenses);
+    let water = reminder(&app, "Municipal Water");
+    assert_eq!(app.data.pending_reminders(app.today).first().map(|p| p.0), Some(water));
+    let mut tx = rune::Tx::default();
+    app.open_reminder_bill(water, 0, &mut tx);
+    let f = app.expenses.form.as_ref().unwrap_or_else(|| panic!("the bill form"));
+    assert_eq!(f.amount.edit.text, "47.68", "the last amount, filled in");
+    assert_eq!(f.date.date(), Some(day(2026, 11, 20)));
+    assert_eq!(f.hint.as_deref(), Some("Last bill on Oct 21  \u{b7}  Check this month\u{2019}s amount."));
+    let before = app.data.bills.len();
+    let id = app.submit_bill_form().unwrap_or_else(|| panic!("saved"));
+    assert_eq!(app.data.bills.len(), before + 1);
+    let r = app.data.reminder(water).unwrap_or_else(|| panic!("reminder"));
+    assert!(r.resolves(id));
+    assert_eq!(r.next().1, day(2026, 12, 20));
+    let year = crate::model::expenses::Period::year(2026);
+    assert_eq!(app.data.total(crate::model::expenses::Period { from: year.from, to: app.today }, crate::model::expenses::Scope::All), Money::from_cents(5_965_105));
+}
+
+#[test]
+fn skipping_once_moves_on_and_undo_brings_it_back() {
+    let mut app = App::scene(household(), Route::Expenses);
+    let water = reminder(&app, "Municipal Water");
+    app.skip_reminder(water, 0);
+    assert!(app.data.pending_reminders(app.today).is_empty());
+    assert_eq!(app.expenses.status.as_ref().map(|s| s.words.as_str()), Some("Skipped Municipal Water for Nov 20."));
+    app.undo_skip();
+    assert_eq!(app.data.pending_reminders(app.today).first().map(|p| p.0), Some(water));
+}
+
+#[test]
+fn a_refund_logged_from_a_reminder_leaves_it_open() {
+    let mut app = App::scene(missing_student_loan(), Route::Expenses);
+    let ed = reminder(&app, "EdLoan Services");
+    let (i, _) = app.data.reminder(ed).map(|r| r.next()).unwrap_or_else(|| panic!("next"));
+    let mut tx = rune::Tx::default();
+    app.open_reminder_bill(ed, i, &mut tx);
+    if let Some(f) = &mut app.expenses.form {
+        f.amount.edit = rune::TextEdit::new("-20.00");
+    }
+    app.submit_bill_form();
+    assert_eq!(app.expenses.status.as_ref().map(|s| s.words.as_str()), Some("Refund recorded. The reminder is still open."));
+    assert!(app.data.pending_reminders(app.today).iter().any(|p| p.0 == ed));
+}
+
+#[test]
+fn deleting_a_bill_that_answered_a_reminder_opens_it_again() {
+    let mut app = App::scene(household(), Route::Expenses);
+    let ed = reminder(&app, "EdLoan Services");
+    let bill = bill_on(&app.data, "EdLoan Services", day(2026, 11, 15)).unwrap_or_else(|| panic!("bill"));
+    app.expenses.delete = Some(bill);
+    app.confirm_delete_bill();
+    assert_eq!(app.expenses.status.as_ref().map(|s| s.words.as_str()), Some("The Nov 15, 2026 reminder for EdLoan Services is open again."));
+    assert!(app.data.pending_reminders(app.today).iter().any(|p| p.0 == ed));
+}
+
+#[test]
+fn using_a_bill_already_logged_links_it_to_the_loan_and_changes_no_spending() {
+    let mut app = App::scene(missing_student_loan(), Route::Expenses);
+    let other = app.data.categories.iter().find(|c| c.name == "Other").map(|c| c.id).unwrap_or_default();
+    let bill = app.data.add_bill(crate::model::expenses::BillInput { date: day(2026, 11, 15), category: other, amount: Money::from_cents(31_000), payee: "EdLoan Services".into(), note: String::new(), tags: Vec::new(), debt: None });
+    let ed = reminder(&app, "EdLoan Services");
+    let (i, _) = app.data.reminder(ed).map(|r| r.next()).unwrap_or_else(|| panic!("next"));
+    let total = app.data.bills.iter().map(|b| b.amount).sum::<Money>();
+    app.open_reminder_match(ed, i, false);
+    assert_eq!(app.expenses.matching.as_ref().and_then(|m| m.chosen), Some(bill), "the one candidate is chosen");
+    app.use_bill_for_reminder(ed, i, bill);
+    let student = app.data.accounts.iter().find(|a| a.name == "Student Loan").map(|a| a.id);
+    assert_eq!(app.data.bill(bill).and_then(|b| b.debt), student);
+    assert_eq!(app.data.bills.iter().map(|b| b.amount).sum::<Money>(), total);
+    assert!(!app.data.pending_reminders(app.today).iter().any(|p| p.0 == ed));
+}
+
+#[test]
+fn a_new_reminder_needs_a_payee_category_and_date_and_is_never_a_duplicate() {
+    let mut app = App::scene(household(), Route::Expenses);
+    let mut tx = rune::Tx::default();
+    app.open_new_reminder(&mut tx);
+    if let Some(f) = &mut app.expenses.reminder_form {
+        f.first = crate::ui::DateDraft::default();
+    }
+    app.save_reminder();
+    let f = app.expenses.reminder_form.as_ref().unwrap_or_else(|| panic!("form"));
+    assert_eq!(f.payee.error.as_deref(), Some("Enter a payee."));
+    assert_eq!(f.category_error.as_deref(), Some("Choose a category."));
+    assert_eq!(f.first.error.as_deref(), Some("Enter a date."));
+    let water = app.data.categories.iter().find(|c| c.name == "Water").map(|c| c.id);
+    if let Some(f) = &mut app.expenses.reminder_form {
+        f.payee = crate::ui::TextDraft::new(" municipal  water ");
+        f.category = water;
+        f.first = crate::ui::DateDraft::new(day(2026, 11, 20));
+    }
+    let n = app.data.reminders.len();
+    app.save_reminder();
+    assert!(app.expenses.reminder_form.as_ref().is_some_and(|f| f.duplicate.is_some()));
+    assert_eq!(app.data.reminders.len(), n);
+}

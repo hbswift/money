@@ -81,6 +81,9 @@ pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &crate::model::
         if let Some(key) = &ui.payee {
             ids = super::payees::drill_ids(d, ids, key);
         }
+        if ui.linked_only {
+            ids.retain(|id| d.bill(*id).is_some_and(|b| b.debt.is_some()));
+        }
         let current = selected(s, &ids);
         let count = crate::model::book::plural(ids.len(), "bill");
         let order = if ui.bills.sort() == Some(("date", SortDir::Ascending)) { "oldest first" } else { "newest first" };
@@ -93,6 +96,10 @@ pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &crate::model::
         let mut head = lay(count_el, actions_el, controls);
         if let Some(key) = &ui.payee {
             head = col().w_full().gap(12.0).child(head).child(super::payees::drill_line(s, d, k, key, &ids));
+        }
+        if ui.linked_only {
+            head = col().w_full().gap(12.0).child(head).child(row().w_full().gap(12.0).items_center()
+                .child(crate::ui::chip::Chip::new("Linked loan bills").on_remove("expenses/linked-chip/remove", |s: &mut App, _: &mut Tx| s.expenses.linked_only = false).build(k).key("expenses/linked-chip")));
         }
         if let Some(drill) = ui.drill {
             head = col().w_full().gap(12.0).child(head).child(budget_line(s, d, k, drill, &ids));
@@ -249,8 +256,15 @@ fn table(s: &App, k: &Kit, ids: &[BillId], width: f32) -> El {
                 let payee = if b.payee.is_empty() { &category } else { &b.payee };
                 let mut lead = col().w(0.0).min_w(0.0).grow(1.0)
                     .child(text(payee.clone()).font(kit.ty.ui_medium).color(kit.c.text_base).single_line().truncate().help_when_truncated(payee.clone()));
-                if !b.note.is_empty() {
-                    lead = lead.child(text(b.note.clone()).font(kit.ty.small).color(kit.c.text_muted).single_line().truncate().help_when_truncated(b.note.clone()));
+                let pays = b.debt.map(|d| format!("Pays {}", s.data.debt_label(d)));
+                let second = match (pays, b.note.is_empty()) {
+                    (Some(p), true) => Some(p),
+                    (Some(p), false) => Some(format!("{p}  \u{b7}  {}", b.note)),
+                    (None, false) => Some(b.note.clone()),
+                    (None, true) => None,
+                };
+                if let Some(second) = second {
+                    lead = lead.child(text(second.clone()).font(kit.ty.small).color(kit.c.text_muted).single_line().truncate().help_when_truncated(second));
                 }
                 Cell::el(row().w_full().gap(9.0).items_center().child(badges::bill(&kit, &category, payee).disc(28.0)).child(lead))
             }

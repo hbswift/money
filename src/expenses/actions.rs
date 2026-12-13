@@ -23,6 +23,7 @@ impl App {
             self.expenses.category = d.before;
         }
         self.expenses.view = view;
+        self.expenses.linked_only = false;
         self.expenses.hover = None;
     }
 
@@ -52,6 +53,9 @@ impl App {
 
     /// Opens the dialog on bill `id`.
     pub fn open_edit_bill(&mut self, id: BillId) {
+        if let Some(b) = self.data.bill(id) {
+            self.expenses.seen_bills.push((crate::model::payees::key(&b.payee), b.category));
+        }
         if let Some(b) = self.data.bill(id) {
             self.expenses.form = Some(BillForm::edit(b));
         }
@@ -95,15 +99,30 @@ impl App {
         }
         // The chips, and whatever is typed and not yet one, as it stands.
         let tags = f.tags.for_saving(&self.data)?;
-        let input = BillInput { date, category, amount, payee: f.payee.value().to_owned(), note: f.note.value().to_owned(), tags, debt: None };
+        let debt = f.debt;
+        let from = f.from;
+        let input = BillInput { date, category, amount, payee: f.payee.value().to_owned(), note: f.note.value().to_owned(), tags, debt };
         match f.editing {
             Some(id) => {
-                self.edit(|d| d.update_bill(id, input));
+                // A bill made a refund, or moved off the debt its reminder pays, opens that
+                // reminder's occurrence again.
+                let reopen = self.data.reminders.iter().any(|r| r.resolves(id) && (amount <= crate::model::Money::ZERO || (r.debt.is_some() && r.debt != debt)));
+                let reopened = self.edit(|d| {
+                    d.update_bill(id, input);
+                    if reopen { d.reopen_for_bill(id) } else { Vec::new() }
+                });
                 self.expenses.form = None;
+                if let Some((rid, date)) = reopened.first() {
+                    let payee = self.data.reminder(*rid).map(|r| r.payee.clone()).unwrap_or_default();
+                    self.expenses.status = Some(super::recurring::Status::said(format!("The {} reminder for {payee} is open again.", date.short())));
+                }
                 Some(id)
             }
             None => {
                 let id = self.edit(|d| d.add_bill(input));
+                if let Some((rid, i)) = from {
+                    self.answer_reminder(rid, i, id, amount, debt);
+                }
                 match &mut self.expenses.form {
                     Some(f) if stay => {
                         f.added.push(id);
@@ -127,10 +146,18 @@ impl App {
         self.expenses.delete = Some(id);
     }
 
-    /// Deletes the bill waiting for confirmation.
+    /// Deletes the bill waiting for confirmation (an occurrence it answered is open again).
     pub fn confirm_delete_bill(&mut self) {
         if let Some(id) = self.expenses.delete.take() {
-            self.edit(|d| d.delete_bill(id));
+            let reopened = self.edit(|d| {
+                let r = d.reopen_for_bill(id);
+                d.delete_bill(id);
+                r
+            });
+            if let Some((rid, date)) = reopened.first() {
+                let payee = self.data.reminder(*rid).map(|r| r.payee.clone()).unwrap_or_default();
+                self.expenses.status = Some(super::recurring::Status::said(format!("The {} reminder for {payee} is open again.", date.short())));
+            }
             self.expenses.bills.clear_selection();
         }
     }

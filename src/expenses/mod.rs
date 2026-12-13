@@ -17,6 +17,10 @@ mod budget_tests;
 mod budget_grid;
 pub mod budgets;
 mod categories;
+pub mod recurring;
+#[cfg(test)]
+mod recurring_tests;
+mod reminder_form;
 mod payees;
 pub mod period;
 mod summary;
@@ -31,7 +35,12 @@ mod tests;
 use rune::{Cx, El, Tx, row};
 use rune_kit::{Kit, SegmentedControl, SelectState, TableState};
 
-pub use bill_form::BillForm;
+pub use bill_form::{BillForm, FIRST_FIELD};
+
+/// A category's name as Expenses shows it (archived and unknown marked).
+pub fn category_name(d: &Data, id: CategoryId) -> String {
+    summary::category_label(d, id)
+}
 pub use categories::{CategoriesDialog, CategoryForm};
 pub use tags::TagsDialog;
 
@@ -72,6 +81,23 @@ pub struct Ui {
     pub budget_editor: Option<budget_editor::BudgetEditor>,
     /// A budget's bills on Spending, while shown.
     pub drill: Option<Drill>,
+    /// Recurring bills: what was just done (Skipped …, with Undo).
+    pub status: Option<recurring::Status>,
+    /// The pending reminder chosen in "{i} of {n}".
+    pub pending_pick: Option<crate::model::ReminderId>,
+    pub pending_menu: SelectState,
+    pub reminder_filter: recurring::Filter,
+    pub reminder_filter_menu: SelectState,
+    pub reminder_form: Option<reminder_form::ReminderForm>,
+    pub matching: Option<reminder_form::Matching>,
+    pub delete_reminder: Option<crate::model::ReminderId>,
+    /// The bill list narrowed to bills linked to a loan (from Cash flow's month detail).
+    pub linked_only: bool,
+    /// "Find a payee" over the bills to repeat.
+    pub suggest_search: rune::TextEdit,
+    /// Payee and category of bills opened this session, oldest first (they lead the bills
+    /// offered to repeat).
+    pub seen_bills: Vec<(String, CategoryId)>,
     /// Spending, Budgets or Recurring bills.
     pub view: View,
     /// The Spending period; `None` follows today's calendar year (across New Year too).
@@ -138,6 +164,17 @@ impl Default for Ui {
             budget_month_menu: SelectState::default(),
             budget_editor: None,
             drill: None,
+            status: None,
+            pending_pick: None,
+            pending_menu: SelectState::default(),
+            reminder_filter: Default::default(),
+            reminder_filter_menu: SelectState::default(),
+            reminder_form: None,
+            matching: None,
+            delete_reminder: None,
+            linked_only: false,
+            suggest_search: Default::default(),
+            seen_bills: Vec::new(),
             view: View::Spending,
             period: None,
             period_menu: false,
@@ -203,6 +240,49 @@ fn tag_field_scene(s: &mut App, chips: &[&str], typing: &str) {
 /// budgets, on Nov 20, 2026.
 pub fn home_scene(s: &mut App) {
     *s = App::scene(crate::model::household::household(), Route::Expenses);
+}
+
+fn recurring_scene(s: &mut App) {
+    home_scene(s);
+    s.set_expenses_view(View::Recurring);
+}
+
+fn reminder_of(s: &App, payee: &str) -> Option<crate::model::ReminderId> {
+    s.data.reminders.iter().find(|r| r.payee == payee).map(|r| r.id)
+}
+
+/// Fiberlink's reminder made on its Oct 3 bill and due Nov 3, before the Nov 3 bill answers
+/// it (27).
+fn fiberlink_due(s: &mut App) {
+    let oct = crate::model::household::bill_on(&s.data, "Fiberlink", Date::new(2026, 10, 3).unwrap_or(s.today));
+    if let Some(id) = reminder_of(s, "Fiberlink")
+        && let Some(r) = s.data.reminder_mut(id)
+    {
+        r.seed = oct;
+        r.anchor = Date::new(2026, 11, 3).unwrap_or(r.anchor);
+        r.resolved.clear();
+    }
+}
+
+/// No reminders yet, with four bills opened this session (24).
+fn first_scene(s: &mut App, mut data: Data) {
+    data.reminders.clear();
+    *s = App::scene(data, Route::Expenses);
+    s.set_expenses_view(View::Recurring);
+    for (payee, (y, m, d)) in [("Waste Services", (2026, 10, 5)), ("City Power & Light", (2026, 11, 12)), ("Fiberlink", (2026, 11, 3)), ("Municipal Water", (2026, 10, 21))] {
+        if let Some(id) = crate::model::household::bill_on(&s.data, payee, Date::new(y, m, d).unwrap_or(s.today))
+            && let Some(b) = s.data.bill(id)
+        {
+            s.expenses.seen_bills.push((crate::model::payees::key(&b.payee), b.category));
+        }
+    }
+}
+
+fn repeat_scene(s: &mut App, payee: &str, (y, m, d): (i32, u32, u32)) {
+    if let Some(id) = crate::model::household::bill_on(&s.data, payee, Date::new(y, m, d).unwrap_or(s.today)) {
+        let mut tx = rune::Tx::default();
+        s.open_repeat_bill(id, &mut tx);
+    }
 }
 
 fn budget_scene(s: &mut App) {
@@ -339,6 +419,204 @@ pub const SCENES: &[Scene] = &[
             let id = s.data.add_category(&format!("Household project number {i} with a very long descriptive name"), false);
             s.data.set_targets(2026, &[(id, Some((crate::model::Money::from_cents(10_000 + i * 100), crate::model::budgets::Cadence::Monthly)))]);
         }
+    }),
+    ("expenses-recurring", recurring_scene),
+    ("expenses-recurring-first", |s| first_scene(s, crate::model::household::household())),
+    ("expenses-recurring-repeat", |s| {
+        first_scene(s, crate::model::household::household());
+        repeat_scene(s, "Municipal Water", (2026, 10, 21));
+        // The illustration's first reminder: Nov 20.
+        if let Some(f) = &mut s.expenses.reminder_form {
+            f.first = crate::ui::DateDraft::new(s.today);
+        }
+    }),
+    ("expenses-recurring-log", |s| {
+        recurring_scene(s);
+        if let Some(id) = reminder_of(s, "Municipal Water") {
+            let mut tx = rune::Tx::default();
+            s.open_reminder_bill(id, 0, &mut tx);
+        }
+    }),
+    ("expenses-recurring-match", |s| {
+        recurring_scene(s);
+        fiberlink_due(s);
+        if let Some(id) = reminder_of(s, "Fiberlink") {
+            s.expenses.pending_pick = Some(id);
+            s.open_reminder_match(id, 0, false);
+        }
+    }),
+    ("expenses-recurring-loan-setup", |s| {
+        first_scene(s, crate::model::household::missing_student_loan());
+        if let Some(id) = crate::model::household::bill_on(&s.data, "EdLoan Services", Date::new(2026, 10, 15).unwrap_or(s.today)) {
+            let key = crate::model::payees::key("EdLoan Services");
+            let cat = s.data.bill(id).map(|b| b.category).unwrap_or_default();
+            s.expenses.seen_bills.push((key, cat));
+        }
+        repeat_scene(s, "EdLoan Services", (2026, 10, 15));
+    }),
+    ("expenses-recurring-loan-due", |s| {
+        *s = App::scene(crate::model::household::missing_student_loan(), Route::Expenses);
+        s.set_expenses_view(View::Recurring);
+        s.expenses.pending_pick = reminder_of(s, "EdLoan Services");
+    }),
+    ("expenses-linked-bills", home_scene),
+    ("expenses-mortgage-bill", |s| {
+        home_scene(s);
+        if let Some(id) = crate::model::household::bill_on(&s.data, "Cedar Mortgage", Date::new(2026, 11, 5).unwrap_or(s.today)) {
+            s.open_edit_bill(id);
+        }
+    }),
+    ("expenses-recurring-empty-book", |s| {
+        *s = App::scene(Data::new_file(), Route::Expenses);
+        s.set_expenses_view(View::Recurring);
+    }),
+    ("expenses-recurring-new", |s| {
+        recurring_scene(s);
+        let mut tx = rune::Tx::default();
+        s.open_new_reminder(&mut tx);
+    }),
+    ("expenses-recurring-invalid", |s| {
+        recurring_scene(s);
+        let mut tx = rune::Tx::default();
+        s.open_new_reminder(&mut tx);
+        if let Some(f) = &mut s.expenses.reminder_form {
+            f.every = 3;
+            f.first = crate::ui::DateDraft::default();
+        }
+        s.save_reminder();
+    }),
+    ("expenses-recurring-duplicate", |s| {
+        recurring_scene(s);
+        let mut tx = rune::Tx::default();
+        s.open_new_reminder(&mut tx);
+        let water = s.data.categories.iter().find(|c| c.name == "Water").map(|c| c.id);
+        if let Some(f) = &mut s.expenses.reminder_form {
+            f.payee = crate::ui::TextDraft::new("Municipal Water");
+            f.category = water;
+        }
+        s.save_reminder();
+    }),
+    ("expenses-recurring-upcoming", |s| {
+        recurring_scene(s);
+        for r in &mut s.data.reminders {
+            if r.next().1 <= Date::new(2026, 11, 20).unwrap_or(r.anchor) {
+                r.anchor = r.anchor.add_months(1);
+            }
+        }
+    }),
+    ("expenses-recurring-past-due", |s| {
+        recurring_scene(s);
+        fiberlink_due(s);
+    }),
+    ("expenses-recurring-blank-amount", |s| {
+        recurring_scene(s);
+        if let Some(id) = reminder_of(s, "Municipal Water") {
+            if let Some(r) = s.data.reminder_mut(id) {
+                r.fill_amount = false;
+            }
+            let mut tx = rune::Tx::default();
+            s.open_reminder_bill(id, 0, &mut tx);
+        }
+    }),
+    ("expenses-recurring-choose-bill", |s| {
+        recurring_scene(s);
+        if let Some(id) = reminder_of(s, "Municipal Water") {
+            s.open_reminder_match(id, 0, true);
+            if let Some(m) = &mut s.expenses.matching {
+                m.search = rune::TextEdit::new("water");
+            }
+        }
+    }),
+    ("expenses-recurring-no-match", |s| {
+        recurring_scene(s);
+        if let Some(id) = reminder_of(s, "Municipal Water") {
+            s.open_reminder_match(id, 0, true);
+            if let Some(m) = &mut s.expenses.matching {
+                m.search = rune::TextEdit::new("Bakery");
+            }
+        }
+    }),
+    ("expenses-recurring-linked", |s| {
+        recurring_scene(s);
+        fiberlink_due(s);
+        if let (Some(id), Some(bill)) = (reminder_of(s, "Fiberlink"), crate::model::household::bill_on(&s.data, "Fiberlink", Date::new(2026, 11, 3).unwrap_or(s.today))) {
+            s.use_bill_for_reminder(id, 0, bill);
+        }
+    }),
+    ("expenses-recurring-saved", |s| {
+        recurring_scene(s);
+        if let Some(id) = reminder_of(s, "Municipal Water") {
+            let mut tx = rune::Tx::default();
+            s.open_reminder_bill(id, 0, &mut tx);
+            s.submit_bill_form();
+        }
+    }),
+    ("expenses-recurring-paused", |s| {
+        recurring_scene(s);
+        if let Some(id) = reminder_of(s, "Municipal Water")
+            && let Some(r) = s.data.reminder_mut(id)
+        {
+            r.paused = true;
+        }
+        s.expenses.reminder_filter = recurring::Filter::Paused;
+    }),
+    ("expenses-recurring-end-of-month", |s| {
+        recurring_scene(s);
+        s.today = Date::new(2027, 3, 1).unwrap_or(s.today);
+        if let Some(id) = reminder_of(s, "Municipal Water")
+            && let Some(r) = s.data.reminder_mut(id)
+        {
+            r.anchor = Date::new(2027, 1, 31).unwrap_or(r.anchor);
+            r.resolved = vec![crate::model::reminders::Resolution { occurrence: 0, bill: None }];
+        }
+    }),
+    ("expenses-recurring-delete", |s| {
+        recurring_scene(s);
+        s.expenses.delete_reminder = reminder_of(s, "Waste Services");
+    }),
+    ("expenses-bill-no-debts", |s| {
+        *s = App::scene(demo::data(), Route::Expenses);
+        s.data.accounts.retain(|a| !matches!(a.category, crate::model::AccountCategory::Mortgage | crate::model::AccountCategory::Loan | crate::model::AccountCategory::OtherLiability));
+        s.open_add_bill();
+    }),
+    ("expenses-recurring-loan-match", |s| {
+        *s = App::scene(crate::model::household::missing_student_loan(), Route::Expenses);
+        let other = s.data.categories.iter().find(|c| c.name == "Other").map(|c| c.id).unwrap_or_default();
+        s.data.add_bill(crate::model::expenses::BillInput { date: Date::new(2026, 11, 15).unwrap_or(s.today), category: other, amount: crate::model::Money::from_cents(31_000), payee: "EdLoan Services".into(), note: String::new(), tags: Vec::new(), debt: None });
+        s.set_expenses_view(View::Recurring);
+        if let Some(id) = reminder_of(s, "EdLoan Services") {
+            s.expenses.pending_pick = Some(id);
+            let i = s.data.reminder(id).map(|r| r.next().0).unwrap_or(0);
+            s.open_reminder_match(id, i, false);
+        }
+    }),
+    ("expenses-recurring-loan-refund", |s| {
+        *s = App::scene(crate::model::household::missing_student_loan(), Route::Expenses);
+        s.set_expenses_view(View::Recurring);
+        if let Some(id) = reminder_of(s, "EdLoan Services") {
+            let i = s.data.reminder(id).map(|r| r.next().0).unwrap_or(0);
+            let mut tx = rune::Tx::default();
+            s.open_reminder_bill(id, i, &mut tx);
+            if let Some(f) = &mut s.expenses.form {
+                f.amount.edit = rune::TextEdit::new("-20.00");
+            }
+            s.submit_bill_form();
+        }
+    }),
+    ("expenses-recurring-loan-archived", |s| {
+        recurring_scene(s);
+        let auto = s.data.accounts.iter().find(|a| a.name == "Auto Loan").map(|a| a.id);
+        for a in &mut s.data.accounts {
+            if Some(a.id) == auto {
+                a.archived = true;
+            }
+        }
+        for r in &mut s.data.reminders {
+            if r.debt.is_some() && r.debt == auto {
+                r.paused = true;
+            }
+        }
+        s.expenses.reminder_filter = recurring::Filter::All;
     }),
     ("expenses-payees", payees_scene),
     ("expenses-payees-list", payees_scene),
@@ -676,11 +954,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     match s.expenses.view {
         View::Spending => spending(s, cx, k, layer, add(true)),
         View::Budgets => budgets::view(s, cx, k, layer, add(!s.data.has_targets(s.budget_place().year)), |scope| view_row(s, k, scope)),
-        View::Recurring => {
-            let add = add(true);
-            let header = TopBar::new("Expenses").action(add).fixed_row(view_row(s, k, None));
-            header.over(page(k, "expenses", []))
-        }
+        View::Recurring => recurring::view(s, cx, k, layer, add(s.data.reminders.is_empty()), |scope| view_row(s, k, scope)),
     }
 }
 
