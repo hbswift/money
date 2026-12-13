@@ -98,3 +98,30 @@ fn the_real_app_follows_the_calendar_from_poll() {
     assert!(!app.poll());
     app.remember_view = false;
 }
+
+#[test]
+fn centered_pickers_keep_clear_of_the_title_and_actions() {
+    // Exercise the cutover from a separate row to the drag band, including
+    // a long subtitle and the extra book picker when the sidebar is hidden.
+    for (scene, control) in [("projections-invest", "projections/view"), ("expenses", "expenses/scope"), ("pay-what-if", "pay/people")] {
+        let (_, setup) = crate::scenes().into_iter().find(|(name, _)| *name == scene).unwrap();
+        for (sidebar, width) in [(true, 1012.0), (false, 1040.0), (false, 1180.0), (false, 1320.0)] {
+            let mut app = App::scene(Data::new_file(), crate::shell::first_route());
+            setup(&mut app);
+            app.book = Some("Retirement savings and home improvements".to_owned());
+            app.sidebar.set_open(sidebar);
+            let mut rt = crate::rune_app().init(move || app)
+                .headless_runtime((width, 760.0), rune::Env::new(false, 1.0));
+            rt.frame(0.0);
+            let elements = rt.elements();
+            let bounds = |key: &str| elements.iter().find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("{scene}: missing {key}")).rect;
+            let title = bounds("toolbar-title");
+            let picker = bounds(control);
+            let trailing = bounds("trailing");
+            if picker[1] < title[1] + title[3] {
+                assert!(title[0] + title[2] + 6.0 <= picker[0], "{scene} at {width}: {title:?} and {picker:?}");
+                assert!(picker[0] + picker[2] <= trailing[0], "{scene} at {width}: {picker:?} and {trailing:?}");
+            }
+        }
+    }
+}

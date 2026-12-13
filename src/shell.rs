@@ -151,7 +151,7 @@ fn sidebar_toggle(k: &Kit, open: bool) -> El {
         .key("sidebar-toggle-button")
 }
 
-fn toolbar(s: &App, k: &Kit, layer: &mut Vec<El>, bar: TopBar, available: f32) -> (Toolbar, Option<El>) {
+fn toolbar(s: &App, k: &Kit, layer: &mut Vec<El>, bar: TopBar, available: f32, inset: f32) -> (Toolbar, Option<El>) {
     let open = s.sidebar.is_open();
     let mut t = Toolbar::new();
     if !open {
@@ -161,15 +161,29 @@ fn toolbar(s: &App, k: &Kit, layer: &mut Vec<El>, bar: TopBar, available: f32) -
         .ml(if open { theme::PAGE_PAD - 12.0 } else { 8.0 }).shrink().min_w(0.0)
         .children(bar.back)
         .child(text(bar.title).font(theme::TOOLBAR_TITLE).color(k.c.text_base).role("heading").single_line().truncate().shrink().min_w(0.0));
-    let room = available - if open { 0.0 } else { 235.0 };
-    let narrow = room < 805.0;
+    // Toolbar::center is pinned across the full band, independent of the
+    // leading and trailing slots. Leave half of the widest picker (260pt)
+    // and a gap on either side. When the sidebar is closed, allow for the
+    // traffic lights, toggle, book glyph, name and disclosure arrow.
+    let start = if open {
+        theme::PAGE_PAD
+    } else {
+        let name = rune::text::measure(s.book_name(), &[], k.ty.ui_medium, None).0;
+        inset + 124.0 + name.ceil().min(88.0)
+    };
+    let room = available - start + theme::PAGE_PAD;
+    let title_space = (available - 260.0) / 2.0 - start - 14.0;
+    let narrow = room < 805.0 || title_space < 184.0;
+    if !narrow && !bar.scope.is_empty() {
+        titles = titles.max_w(title_space);
+    }
     if let Some(control) = bar.context {
         titles = titles.child(el().w(1.0).h(14.0).fill(k.c.border_base).a11y_hidden()).child(control.ml(-8.0));
     } else if let Some(subtitle) = bar.subtitle
         && (room >= 730.0 || bar.actions.is_empty())
     {
         titles = titles.child(el().w(1.0).h(14.0).fill(k.c.border_base).a11y_hidden())
-            .child(text(subtitle).font(theme::TOOLBAR_SUBTITLE).color(k.c.text_muted).single_line().truncate().shrink_by(100.0).min_w(0.0));
+            .child(text(subtitle.clone()).help_when_truncated(subtitle).font(theme::TOOLBAR_SUBTITLE).color(k.c.text_muted).single_line().truncate().shrink_by(100.0).min_w(0.0));
     }
     t = t.leading(titles);
     // Move controls out of the drag band before the title or actions clip.
@@ -218,7 +232,7 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
     };
     crate::books::dialogs(s, &k, &mut layer);
     let sidebar_w = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
-    let (toolbar, scope_row) = toolbar(s, &k, &mut layer, bar, cx.window_size().0 - sidebar_w);
+    let (toolbar, scope_row) = toolbar(s, &k, &mut layer, bar, cx.window_size().0 - sidebar_w, cx.titlebar_inset());
     let mut main = col().key("main").w_full().h_full().min_h(0.0);
     if let Some(n) = notice_strip(s, &k) {
         main = main.child(n.key("main-notice"));
