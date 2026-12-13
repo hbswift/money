@@ -13,7 +13,7 @@ use crate::ui::{book, theme};
 /// Retain a single texture per requested binding. The artwork is only
 /// needed on first launch (or after deleting the last book).
 fn cover(color: BookColor) -> &'static Pixels {
-    static COVERS: [OnceLock<Pixels>; 6] = [const { OnceLock::new() }; 6];
+    static COVERS: [OnceLock<Pixels>; BookColor::ALL.len()] = [const { OnceLock::new() }; BookColor::ALL.len()];
     let index = BookColor::ALL.iter().position(|&c| c == color).expect("known book colour");
     COVERS[index].get_or_init(|| {
         if color == BookColor::Blue {
@@ -35,7 +35,7 @@ fn cover(color: BookColor) -> &'static Pixels {
             BookColor::Slate => [109, 134, 172],
             BookColor::Blue => unreachable!(),
         };
-        for pixel in bytes.chunks_exact_mut(4) {
+        for pixel in bytes.as_chunks_mut::<4>().0 {
             let base = u16::from(pixel[0]);
             let chroma = u16::from(pixel[2]).saturating_sub(base);
             if chroma > 8 {

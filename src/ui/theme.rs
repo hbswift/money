@@ -173,6 +173,10 @@ pub fn kit(dark: bool) -> Kit {
     c.text_accent = seed.accent;
     c.icon_accent = seed.accent;
     c.bg_accent = paint("#1279fb", "#2484ff");
+    // With a palette seed, the kit's switch inherits the text colour.
+    // Use a white thumb in both appearances, with only its cast shadow.
+    c.knob = c.white;
+    c.knob_on = c.white;
     c.border_focus = c.bg_accent;
     c.bg_button_neutral = paint("#ffffff", "#343840");
     c.bg_contrast = hex("#0669ee");
@@ -208,6 +212,7 @@ pub fn kit(dark: bool) -> Kit {
     buttons.small = ButtonMetrics { height: 25.0, padding_x: 9.0, radius: 12.5, icon: 14.0 };
     buttons.large = ButtonMetrics { height: 36.0, padding_x: 17.0, radius: 18.0, icon: 17.0 };
     k.metrics.button = Some(buttons);
+    k.metrics.switch_look = Some(rune_kit::SwitchLook::flat(&k));
     k.metrics.segmented = Some(SegmentedMetrics { height: 30.0, padding_x: 9.0, radius: 15.0, inset: 2.0, gap: 0.0 });
     let shade = paint("#172945", "#000000");
     k.elevation.button_neutral = vec![

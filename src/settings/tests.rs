@@ -312,3 +312,24 @@ fn copy_log_with_nothing_logged_leaves_the_clipboard_alone() {
     assert_eq!(rt.state.settings.log_copied, Some(0));
     assert!(rt.take_copy_request().is_none(), "what was on the clipboard stays");
 }
+
+#[test]
+fn the_hidden_sidebars_toggle_clears_the_window_controls_at_every_text_size() {
+    use crate::ui::theme::TextSize;
+    for size in TextSize::ALL {
+        let mut s = App::scene(demo::data(), Route::NetWorth);
+        s.sidebar.set_open(false);
+        s.text_size = size;
+        let min = size.min_window(crate::shell::MIN_WINDOW_SIZE);
+        let mut rt = crate::rune_app_for(size, Default::default())
+            .init(move || s).headless_runtime(min, rune::Env::new(false, 2.0));
+        rt.frame(0.0);
+        let toggle = rt.elements().into_iter()
+            .find(|e| e.key.as_deref() == Some("sidebar-toggle-button"))
+            .unwrap_or_else(|| panic!("missing sidebar toggle at {size:?}"));
+        // Elements are in layout points. AppKit keeps the traffic lights
+        // and their four-point clearance in unzoomed window coordinates.
+        let left = toggle.visible[0] * rt.zoom();
+        assert!(left >= crate::shell::chrome(size).titlebar_inset() + 4.0, "toggle at {left} for {size:?}");
+    }
+}
