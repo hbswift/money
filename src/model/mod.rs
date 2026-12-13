@@ -68,7 +68,7 @@ pub const VERSION: u32 = 2;
 /// above this build's opens read-only ([`Data::is_newer`]): this build would drop what it
 /// doesn't know, so it writes nothing. Adding a field means `#[serde(default)]` **and**
 /// raising this.
-pub const LEVEL: u32 = 3;
+pub const LEVEL: u32 = 4;
 
 /// The whole saved document.
 ///

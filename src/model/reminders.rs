@@ -6,6 +6,11 @@
 //!   day clamped only in the result (a Jan 31 anchor: Feb 28 or 29, then Mar 31). The next
 //!   reminder is the earliest occurrence neither resolved by a bill nor skipped; it is
 //!   pending on or before today. One resolution per occurrence; a bill resolves at most one.
+//! - **A new repeat or next date** (editing, resuming) starts the schedule again from the
+//!   new date, exactly as chosen, and changes unanswered occurrences only: an answered one
+//!   on or after that date stays answered as the new schedule's occurrence in its calendar
+//!   month, when there is one; every other stays as it was, with its date and bill
+//!   ([`Reminder::earlier`]), so its bill is never offered as a match again.
 //! - **Last logged** is the most recent existing positive bill a resolution links (or the
 //!   bill the reminder was made from).
 //! - **Matches.** A bill may answer a reminder when it is positive, has the same payee (B9's
@@ -44,6 +49,10 @@ pub struct Reminder {
     /// What became of each occurrence answered so far.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub resolved: Vec<Resolution>,
+    /// Occurrences answered under a schedule since replaced, with their dates then (format
+    /// level 4).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub earlier: Vec<Answered>,
 }
 
 fn yes() -> bool {
@@ -54,6 +63,15 @@ fn yes() -> bool {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Resolution {
     pub occurrence: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bill: Option<BillId>,
+}
+
+/// An occurrence answered under an earlier schedule: its date then, and its bill (`None`:
+/// skipped).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Answered {
+    pub date: Date,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bill: Option<BillId>,
 }
@@ -101,9 +119,32 @@ impl Reminder {
         (!self.paused && d <= today).then_some((i, d))
     }
 
-    /// Whether `bill` resolves one of this reminder's occurrences.
+    /// Whether `bill` resolves one of this reminder's occurrences, now or under an earlier
+    /// schedule.
     pub fn resolves(&self, bill: BillId) -> bool {
-        self.resolved.iter().any(|r| r.bill == Some(bill))
+        self.resolved.iter().any(|r| r.bill == Some(bill)) || self.earlier.iter().any(|r| r.bill == Some(bill))
+    }
+
+    /// A new repeat and next date: the schedule starts again at `anchor`, exactly. Answered
+    /// occurrences on or after it stay answered as the new occurrence in their calendar month
+    /// (when the new schedule has one there); every other answer is kept with its date.
+    pub fn reschedule(&mut self, every: u8, anchor: Date) {
+        let old = self.clone();
+        self.every = every.max(1);
+        self.anchor = anchor;
+        self.resolved.clear();
+        let month = |d: Date| i64::from(d.year()) * 12 + i64::from(d.month());
+        for x in &old.resolved {
+            let date = old.date_of(x.occurrence);
+            let m = month(date) - month(anchor);
+            let j = (date >= anchor && m % i64::from(self.every) == 0).then(|| u32::try_from(m / i64::from(self.every)).ok()).flatten();
+            match j {
+                Some(j) if self.resolution(j).is_none() => self.resolved.push(Resolution { occurrence: j, bill: x.bill }),
+                _ => self.earlier.push(Answered { date, bill: x.bill }),
+            }
+        }
+        self.resolved.sort_by_key(|x| x.occurrence);
+        self.earlier.sort_by_key(|x| x.date);
     }
 }
 
@@ -121,6 +162,7 @@ impl Data {
         r.resolved
             .iter()
             .filter_map(|x| x.bill)
+            .chain(r.earlier.iter().filter_map(|x| x.bill))
             .chain(r.seed)
             .filter_map(|id| self.bill(id))
             .filter(|b| b.amount > super::Money::ZERO)
@@ -202,6 +244,8 @@ impl Data {
                 r.resolved.retain(|x| x.bill != Some(bill));
                 out.extend(dates.into_iter().map(|d| (r.id, d)));
             }
+            // An answer under an earlier schedule has no occurrence to open again.
+            r.earlier.retain(|x| x.bill != Some(bill));
             if r.seed == Some(bill) {
                 r.seed = None;
             }

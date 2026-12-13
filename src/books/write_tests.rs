@@ -64,16 +64,16 @@ fn every_file_carries_this_builds_version_and_level_and_a_newer_book_is_never_wr
 
 #[test]
 fn a_book_saved_by_this_build_opens_read_only_in_the_build_before() {
-    // This build writes level 3 (level 2's budgets, reminders, receipts and "Pays debt";
-    // level 3's amounts between snapshots, holding costs, goals and an inflation rate). The
-    // build before knew level 2: it reads the file (the new sections are fields it skips, as
+    // This build writes level 4 (level 2's budgets, reminders, receipts and "Pays debt";
+    // level 3's amounts between snapshots, holding costs, goals and an inflation rate; level
+    // 4's answers kept from a reminder's earlier schedule). A build before knew level 2: it reads the file (the new sections are fields it skips, as
     // every build skips fields it doesn't know) and its guard opens a higher level read-only.
     const BEFORE: u32 = 2;
     let mut d = crate::model::household::with_goals(crate::model::household::with_paid_in(crate::model::household::household()));
     d.inflation.custom_bp = Some(250);
     let bytes = to_bytes(&d).unwrap_or_default();
     let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap_or_default();
-    assert_eq!(json["level"], 3);
+    assert_eq!(json["level"], 4);
     assert!(json["budgets"].is_array() && json["reminders"].is_array() && json["receipts"].is_array());
     assert!(json["paid_in"].is_array() && json["goals"].is_array() && json["inflation"].is_object());
     assert!(json["bills"].as_array().is_some_and(|b| b.iter().any(|b| b.get("debt").is_some())));

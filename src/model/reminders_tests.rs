@@ -8,7 +8,7 @@ fn date(y: i32, m: u32, d: u32) -> Date {
 
 #[test]
 fn an_end_of_month_anchor_clamps_only_each_result() {
-    let r = Reminder { id: ReminderId(1), payee: "Rent".into(), category: CategoryId(1), debt: None, seed: None, every: 1, anchor: date(2027, 1, 31), paused: false, fill_amount: true, resolved: Vec::new() };
+    let r = Reminder { id: ReminderId(1), payee: "Rent".into(), category: CategoryId(1), debt: None, seed: None, every: 1, anchor: date(2027, 1, 31), paused: false, fill_amount: true, resolved: Vec::new(), earlier: Vec::new() };
     assert_eq!(r.date_of(1), date(2027, 2, 28));
     assert_eq!(r.date_of(2), date(2027, 3, 31));
     assert_eq!(every_words(1), "Monthly");
@@ -52,4 +52,60 @@ fn a_bill_already_logged_this_month_is_offered_as_a_match() {
     let matches = d.reminder_matches(&r, 0);
     assert_eq!(matches.len(), 1);
     assert_eq!(matches[0].date, date(2026, 11, 3));
+}
+
+fn monthly(anchor: Date) -> Reminder {
+    Reminder { id: ReminderId(1), payee: "Rent".into(), category: CategoryId(1), debt: None, seed: None, every: 1, anchor, paused: false, fill_amount: true, resolved: Vec::new(), earlier: Vec::new() }
+}
+
+#[test]
+fn a_new_schedule_keeps_every_answer_and_changes_only_what_is_unanswered() {
+    // January, February and March answered; February's bill deleted, so February is open.
+    let mut r = monthly(date(2026, 1, 10));
+    for (i, b) in [(0, 101), (1, 102), (2, 103)] {
+        r.resolved.push(Resolution { occurrence: i, bill: Some(BillId(b)) });
+    }
+    r.resolved.retain(|x| x.bill != Some(BillId(102)));
+    assert_eq!(r.next(), (1, date(2026, 2, 10)));
+    // The owner moves the next reminder to Feb 15.
+    r.reschedule(1, date(2026, 2, 15));
+    assert_eq!(r.next(), (0, date(2026, 2, 15)), "the date chosen, exactly");
+    // March stays answered by its bill, as the new schedule's March; January is kept with its date.
+    assert_eq!(r.resolution(1).and_then(|x| x.bill), Some(BillId(103)));
+    assert_eq!(r.earlier, vec![Answered { date: date(2026, 1, 10), bill: Some(BillId(101)) }]);
+    // Neither bill is free to answer anything again.
+    assert!(r.resolves(BillId(101)) && r.resolves(BillId(103)));
+    // After February, the next is April.
+    r.resolved.push(Resolution { occurrence: 0, bill: None });
+    assert_eq!(r.next().1, date(2026, 4, 15));
+}
+
+#[test]
+fn a_next_date_at_the_end_of_a_month_is_kept_as_chosen() {
+    let mut r = monthly(date(2026, 2, 28));
+    r.resolved.push(Resolution { occurrence: 0, bill: Some(BillId(7)) });
+    r.reschedule(1, date(2026, 3, 31));
+    assert_eq!(r.next().1, date(2026, 3, 31), "not Mar 28 from an anchor worked back to Feb 28");
+    assert_eq!(r.date_of(r.next().0 + 1), date(2026, 4, 30));
+    assert_eq!(r.date_of(r.next().0 + 2), date(2026, 5, 31));
+    assert!(r.resolves(BillId(7)));
+}
+
+#[test]
+fn a_new_cadence_keeps_answers_its_months_dont_have_with_their_dates() {
+    let mut r = monthly(date(2026, 1, 5));
+    for i in 0..4 {
+        r.resolved.push(Resolution { occurrence: i, bill: Some(BillId(200 + u64::from(i))) });
+    }
+    // From Feb 5, every 2 months: February and April are the new schedule's; March isn't.
+    r.reschedule(2, date(2026, 2, 5));
+    assert_eq!(r.resolved, vec![Resolution { occurrence: 0, bill: Some(BillId(201)) }, Resolution { occurrence: 1, bill: Some(BillId(203)) }]);
+    assert_eq!(r.earlier.iter().map(|x| x.date).collect::<Vec<_>>(), vec![date(2026, 1, 5), date(2026, 3, 5)]);
+    assert_eq!(r.next().1, date(2026, 6, 5));
+    // Deleting an earlier answer's bill opens nothing (that occurrence is no longer scheduled)
+    // and frees the bill's link.
+    let mut d = Data::new_file();
+    d.reminders.push(r);
+    assert!(d.reopen_for_bill(BillId(202)).is_empty());
+    assert!(d.reminders[0].earlier.iter().all(|x| x.bill != Some(BillId(202))));
 }

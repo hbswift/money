@@ -99,14 +99,14 @@ pub fn household() -> Data {
     for (payee, every, next) in [("Municipal Water", 1, on(2026, 11, 20)), ("Fiberlink", 1, on(2026, 12, 3)), ("City Power & Light", 1, on(2026, 12, 12)), ("Waste Services", 3, on(2027, 1, 5))] {
         let Some((seed, category)) = last_bill(&d, payee) else { continue };
         let id = ReminderId(d.new_id());
-        d.reminders.push(Reminder { id, payee: payee.into(), category, debt: None, seed: Some(seed), every, anchor: next, paused: false, fill_amount: true, resolved: Vec::new() });
+        d.reminders.push(Reminder { id, payee: payee.into(), category, debt: None, seed: Some(seed), every, anchor: next, paused: false, fill_amount: true, resolved: Vec::new(), earlier: Vec::new() });
     }
     for (payee, category, debt, _, day) in LOANS {
         let debt = account(&d, debt);
         let paid: Vec<BillId> = d.bills.iter().filter(|b| b.payee == payee && b.debt == debt).map(|b| b.id).collect();
         let id = ReminderId(d.new_id());
         let resolved = paid.iter().enumerate().map(|(i, b)| Resolution { occurrence: i as u32, bill: Some(*b) }).collect();
-        d.reminders.push(Reminder { id, payee: payee.into(), category: cat(&d, category), debt, seed: None, every: 1, anchor: on(2024, 12, day), paused: false, fill_amount: true, resolved });
+        d.reminders.push(Reminder { id, payee: payee.into(), category: cat(&d, category), debt, seed: None, every: 1, anchor: on(2024, 12, day), paused: false, fill_amount: true, resolved, earlier: Vec::new() });
     }
     for (date, source, cents, note) in receipts() {
         let id = ReceiptId(d.new_id());

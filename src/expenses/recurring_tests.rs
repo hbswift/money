@@ -112,3 +112,23 @@ fn a_new_reminder_needs_a_payee_category_and_date_and_is_never_a_duplicate() {
     assert!(app.expenses.reminder_form.as_ref().is_some_and(|f| f.duplicate.is_some()));
     assert_eq!(app.data.reminders.len(), n);
 }
+
+/// Editing a loan reminder whose months were all answered: a new next date keeps every bill
+/// it was answered with, and the date is the one chosen.
+#[test]
+fn editing_a_reminder_keeps_its_answers_and_the_date_chosen() {
+    let mut app = App::scene(household(), Route::Expenses);
+    let cedar = reminder(&app, "Cedar Mortgage");
+    let answered: Vec<_> = app.data.reminder(cedar).map(|r| r.resolved.iter().filter_map(|x| x.bill).collect()).unwrap_or_default();
+    assert!(answered.len() > 2);
+    let mut tx = rune::Tx::default();
+    app.open_edit_reminder(cedar, &mut tx);
+    if let Some(f) = &mut app.expenses.reminder_form {
+        f.first = crate::ui::DateDraft::new(day(2026, 12, 31));
+    }
+    app.save_reminder();
+    assert!(app.expenses.reminder_form.is_none(), "saved");
+    let r = app.data.reminder(cedar).unwrap_or_else(|| panic!("reminder"));
+    assert_eq!(r.next().1, day(2026, 12, 31));
+    assert!(answered.iter().all(|b| r.resolves(*b)), "every bill still answers it");
+}

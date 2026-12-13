@@ -8,7 +8,7 @@ use rune_kit::{Kit, Select, SelectOption, SelectState, TextInput};
 use super::recurring::date_words;
 use super::summary::category_label;
 use crate::app::App;
-use crate::model::reminders::{EVERY, Reminder, Resolution, every_choice};
+use crate::model::reminders::{EVERY, Reminder, every_choice};
 use crate::model::{AccountId, BillId, CategoryId, Date, ReminderId, payees};
 use crate::ui::{ConfirmDialog, DateDraft, DateInput, FormDialog, LabeledInput, TextDraft, badges, theme};
 
@@ -129,23 +129,19 @@ impl App {
                     r.debt = debt;
                     r.fill_amount = fill;
                     r.paused = paused;
-                    // A new repeat or next date changes the unanswered occurrences only: the
-                    // answered ones are kept under a fresh numbering from the new anchor.
-                    let (i, next) = r.next();
+                    // A new repeat or next date changes the unanswered occurrences only
+                    // (`Reminder::reschedule`): every answer is kept with its bill.
+                    let next = r.next().1;
                     if r.every != every || next != first || resume {
                         let anchor = if resume && first < today { first_on_or_after(first, every, today) } else { first };
-                        let kept: Vec<Option<BillId>> = r.resolved.iter().filter(|x| x.occurrence < i).map(|x| x.bill).collect();
-                        let n = kept.len() as u32;
-                        r.every = every;
-                        r.anchor = anchor.add_months(-((n * u32::from(every)) as i32));
-                        r.resolved = kept.into_iter().enumerate().map(|(j, bill)| Resolution { occurrence: j as u32, bill }).collect();
+                        r.reschedule(every, anchor);
                     }
                 });
             }
             None => {
                 self.edit(|d| {
                     let id = ReminderId(d.new_id());
-                    d.reminders.push(Reminder { id, payee, category, debt, seed, every, anchor: first, paused: false, fill_amount: fill, resolved: Vec::new() });
+                    d.reminders.push(Reminder { id, payee, category, debt, seed, every, anchor: first, paused: false, fill_amount: fill, resolved: Vec::new(), earlier: Vec::new() });
                 });
             }
         }
