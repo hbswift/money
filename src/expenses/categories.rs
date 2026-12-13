@@ -132,7 +132,7 @@ fn category_row(s: &App, k: &Kit, c: &ExpenseCategory) -> El {
                 .key(format!("expenses/category-{id}/archive")),
         )
     };
-    if used == 0 {
+    if !s.data.category_in_use(id) {
         actions = actions.child(
             small("Delete…")
                 .on_press(move |s: &mut App, _: &mut Tx| s.expenses.categories = Some(CategoriesDialog::Delete(id)))

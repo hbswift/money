@@ -276,3 +276,18 @@ fn copies_waiting_for_the_extra_folder_follow_a_rename() {
     assert!(pending[0].starts_with("Household/") && pending[0].ends_with("/Home.json"), "{pending:?}");
     assert!(backups_dir(&dir.0).join(&pending[0]).exists());
 }
+
+/// Opus nit: temp files a crash left in the history (the catalog's, a copy's) are swept at
+/// start; nothing else is.
+#[test]
+fn temp_files_a_crash_left_in_the_history_are_swept() {
+    let dir = crate::testutil::TempDir::new("history-sweep");
+    let backups = super::backups_dir(&dir.0);
+    let copy = backups.join("Home").join("2026-11-20 090000");
+    std::fs::create_dir_all(&copy).ok();
+    std::fs::write(backups.join(".catalog.json.123-0.tmp"), b"x").ok();
+    std::fs::write(copy.join(".Home.json.123-1.tmp"), b"x").ok();
+    std::fs::write(copy.join("Home.json"), b"{}").ok();
+    assert_eq!(super::sweep_temps(&dir.0), 2);
+    assert!(copy.join("Home.json").exists());
+}

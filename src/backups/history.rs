@@ -46,6 +46,21 @@ pub const CATALOG: &str = "catalog.json";
 /// How a copy's folder is named: when it was made.
 const STAMP: &str = "%Y-%m-%d %H%M%S";
 
+/// Removes the temp files writes cut short by a crash left in the history (the catalog's,
+/// a copy's), when this process holds the data folder. The extra folder is left alone: it
+/// may be another Mac's too.
+pub fn sweep_temps(root: &Path) -> usize {
+    let dir = backups_dir(root);
+    let mut n = crate::books::write::sweep_temps(&dir);
+    let subdirs = |d: &Path| std::fs::read_dir(d).into_iter().flatten().filter_map(Result::ok).map(|e| e.path()).filter(|p| p.is_dir()).collect::<Vec<_>>();
+    for book in subdirs(&dir) {
+        for copy in subdirs(&book) {
+            n += crate::books::write::sweep_temps(&copy);
+        }
+    }
+    n
+}
+
 pub fn backups_dir(root: &Path) -> PathBuf {
     root.join(BACKUPS_DIR)
 }

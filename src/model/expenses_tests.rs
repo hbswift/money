@@ -374,3 +374,22 @@ fn a_comparison_month_before_the_first_tagged_bill_is_unknown_not_zero() {
     assert_eq!(prior[9], Some(Money::ZERO), "October was tracked");
     assert_eq!(tagged.prior_months(2024, Scope::All), [None; 12]);
 }
+
+/// Opus: a category a reminder or a budget names is in use: archived, never deleted, so they
+/// never point at a category that is gone.
+#[test]
+fn a_category_named_by_a_reminder_or_a_budget_isnt_deleted() {
+    let d = crate::model::household::household();
+    let water = d.reminders.iter().find(|r| r.payee == "Municipal Water").map(|r| r.category).unwrap_or_else(|| panic!("reminder"));
+    let mut bare = d.clone();
+    bare.bills.retain(|b| b.category != water);
+    assert!(bare.category_in_use(water), "its reminder names it");
+    assert!(!bare.delete_category(water));
+    let budgeted = d.budgets.first().map(|t| t.category).unwrap_or_else(|| panic!("budget"));
+    let mut bare = d.clone();
+    bare.bills.retain(|b| b.category != budgeted);
+    bare.reminders.retain(|r| r.category != budgeted);
+    assert!(!bare.delete_category(budgeted), "a budget names it");
+    bare.budgets.retain(|t| t.category != budgeted);
+    assert!(bare.delete_category(budgeted));
+}

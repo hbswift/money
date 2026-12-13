@@ -193,10 +193,12 @@ fn main() {
             "{} book(s) in the folder; last open: {}; opened: {}{}",
             startup.books.len(),
             view.book.as_deref().unwrap_or("none"),
-            match (&startup.open, &startup.locked) {
-                (Some((name, _)), _) => format!("\u{201c}{name}\u{201d}"),
-                (None, Some((name, ..))) => format!("\u{201c}{name}\u{201d}, locked"),
-                (None, None) => "none (the first-launch screen)".to_owned(),
+            match (&startup.open, &startup.locked, &startup.newer) {
+                (Some((name, d)), _, _) if d.is_newer() => format!("\u{201c}{name}\u{201d}, from a newer Money (read-only, level {})", d.level),
+                (Some((name, _)), _, _) => format!("\u{201c}{name}\u{201d}"),
+                (None, Some((name, ..)), _) => format!("\u{201c}{name}\u{201d}, locked"),
+                (None, None, Some((name, ..))) => format!("\u{201c}{name}\u{201d}, from a newer Money this build can\u{2019}t read"),
+                (None, None, None) => "none (the first-launch screen)".to_owned(),
             },
             if startup.notices.is_empty() { String::new() } else { format!("; said: {}", startup.notices.join(" ")) },
         ),

@@ -278,7 +278,7 @@ impl App {
     /// Deletes the category waiting for confirmation (only ever offered when unused).
     pub fn confirm_delete_category(&mut self) {
         if let Some(CategoriesDialog::Delete(id)) = self.expenses.categories {
-            if self.data.category_bill_count(id) == 0 {
+            if !self.data.category_in_use(id) {
                 self.edit(|d| d.delete_category(id));
             }
             if self.expenses.category == Some(id) {

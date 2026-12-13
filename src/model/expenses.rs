@@ -484,10 +484,16 @@ impl Data {
         true
     }
 
-    /// Deletes category `id` if no bill uses it. False (and nothing changes) when a bill uses
-    /// it or there is no such category: archive it instead.
+    /// Whether a bill, a reminder or a budget target names category `id` (it is then archived,
+    /// never deleted, so nothing points at a category that is gone).
+    pub fn category_in_use(&self, id: CategoryId) -> bool {
+        self.category_bill_count(id) > 0 || self.reminders.iter().any(|r| r.category == id) || self.budgets.iter().any(|t| t.category == id)
+    }
+
+    /// Deletes category `id` if nothing uses it ([`Data::category_in_use`]). False (and nothing
+    /// changes) when something does or there is no such category: archive it instead.
     pub fn delete_category(&mut self, id: CategoryId) -> bool {
-        if self.category_bill_count(id) > 0 {
+        if self.category_in_use(id) {
             return false;
         }
         let before = self.categories.len();
