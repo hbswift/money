@@ -28,7 +28,7 @@ pub fn build(s: &App, k: &Kit, layer: &mut Vec<El>, projections: &[Projection]) 
         .flex_wrap()
         .child(text("Assumptions").font(crate::ui::theme::SECTION_TITLE).color(k.c.text_base).role("heading"))
         .child(row().grow(1.0))
-        .child(picker(s, k, scenario, layer))
+        .child(picker(s, k, scenario, layer, ("projections/scenarios", "Scenario to edit")))
         .child(menu(s, k, layer));
     let defaults = match scenario.preset {
         Some(p) => format!("Accounts you haven't set use {}'s defaults for their kind.", p.name()),
@@ -43,7 +43,7 @@ pub fn build(s: &App, k: &Kit, layer: &mut Vec<El>, projections: &[Projection]) 
         .child(head).child(table(s, k, scenario, projection)).child(editing.mt(14.0))
 }
 
-fn picker(s: &App, k: &Kit, edited: &Scenario, layer: &mut Vec<El>) -> El {
+pub(super) fn picker(s: &App, k: &Kit, edited: &Scenario, layer: &mut Vec<El>, (key, label): (&'static str, &str)) -> El {
     let mut options = Vec::new();
     let mut colors = Vec::new();
     for (i, sc) in s.data.scenarios.iter().enumerate() {
@@ -53,13 +53,13 @@ fn picker(s: &App, k: &Kit, edited: &Scenario, layer: &mut Vec<El>) -> El {
     let current = edited.id.to_string();
     let dot = |ink| el().size(8.0, 8.0).radius(4.0).fill(ink);
     let ink = colors.iter().find(|(id, _)| *id == current).map_or(k.c.text_muted, |(_, c)| *c);
-    Select::options("projections/scenarios", &options).label("Scenario to edit")
+    Select::options(key, &options).label(label.to_owned())
         .leading(dot(ink)).current(Some(&current))
         .open_state(&s.projections.scenario_menu, |s: &mut App| &mut s.projections.scenario_menu)
         .option_leading(move |opt| colors.iter().find(|(id, _)| id == opt.id).map(|(_, c)| dot(*c)))
-        .on_toggle_tx(|s: &mut App, tx: &mut Tx| {
+        .on_toggle_tx(move |s: &mut App, tx: &mut Tx| {
             if let Some(sc) = s.edited_scenario() {
-                tx.scroll_center_in_instant("projections/scenarios-content", format!("projections/scenarios-option-{}", sc.id));
+                tx.scroll_center_in_instant(format!("{key}-content"), format!("{key}-option-{}", sc.id));
             }
         })
         .on_choose(|s: &mut App, id: &str, _: &mut Tx| {

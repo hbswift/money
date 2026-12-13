@@ -342,7 +342,7 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
         ConfirmDialog::new(
             "networth/remove-holding",
             format!("Remove \u{201c}{}\u{201d}?", h.label()),
-            format!("Its {} goes back to Unallocated. The account's balance doesn't change.", h.value.format(s.symbol())),
+            format!("Its {} goes back to Unallocated. The account's balance doesn't change.{}", h.value.format(s.symbol()), if h.cost.is_some() { " Its cost basis will also be removed." } else { "" }),
         )
         .open(true)
         .confirm("Remove holding", |s: &mut App, _: &mut Tx| s.confirm_remove_holding())

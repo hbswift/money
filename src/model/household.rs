@@ -208,3 +208,21 @@ pub fn held_costs() -> Data {
     }
     d
 }
+
+/// The household with B6's three goals: Emergency fund (High-Yield Savings, $40,000 by Mar
+/// 2027), Retirement savings (401(k) and Roth IRA, $250,000 by Dec 2027) and Car repairs
+/// (Everyday Checking, $3,000, no month).
+pub fn with_goals(mut d: Data) -> Data {
+    use super::goals::GoalInput;
+    let id = |d: &Data, name: &str| d.accounts.iter().find(|a| a.name == name).map(|a| a.id);
+    let goals = [
+        ("Emergency fund", 4_000_000, Some((2027, 3)), vec!["High-Yield Savings"]),
+        ("Retirement savings", 25_000_000, Some((2027, 12)), vec!["401(k)", "Roth IRA"]),
+        ("Car repairs", 300_000, None, vec!["Everyday Checking"]),
+    ];
+    for (name, cents, by, accounts) in goals {
+        let accounts = accounts.iter().filter_map(|a| id(&d, a)).collect();
+        d.add_goal(&GoalInput { name: name.into(), target: Some(Money::from_cents(cents)), by, accounts });
+    }
+    d
+}

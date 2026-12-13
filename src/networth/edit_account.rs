@@ -96,10 +96,15 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
     if let Some(id) = s.networth.delete_account
         && let Some(a) = s.data.account(id)
     {
+        let goals = match s.data.goals_using(id) {
+            0 => String::new(),
+            1 => " This account is used by 1 goal. Review it after deleting it.".to_owned(),
+            n => format!(" This account is used by {n} goals. Review them after deleting it."),
+        };
         ConfirmDialog::new(
             "networth/delete-account",
             format!("Delete “{}”?", a.name),
-            "It has no recorded balances, so nothing else changes. This can't be undone.",
+            format!("It has no recorded balances, so nothing else changes. This can't be undone.{goals}"),
         )
         .open(true)
         .confirm("Delete account", |s: &mut App, _: &mut Tx| s.confirm_delete_account())

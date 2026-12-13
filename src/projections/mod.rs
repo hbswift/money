@@ -13,10 +13,16 @@ mod actions;
 mod assumptions;
 mod chart;
 mod dialogs;
+mod goal_form;
+mod goal_page;
+pub mod goals;
 pub mod inflation;
 pub mod scenes_inflation;
+pub mod scenes_goals;
 pub mod invest;
 mod milestones;
+#[cfg(test)]
+mod goals_tests;
 #[cfg(test)]
 mod invest_tests;
 #[cfg(test)]
@@ -75,6 +81,8 @@ pub struct Ui {
     pub rate: Option<inflation::RateDraft>,
     /// Goals' net-worth question: the target typed or brought from the milestone chip.
     pub quick_target: Option<crate::model::Money>,
+    /// Goals' view state (B6).
+    pub goals: goals::State,
 }
 
 impl Default for Ui {
@@ -95,6 +103,7 @@ impl Default for Ui {
             real_books: Vec::new(),
             rate: None,
             quick_target: None,
+            goals: goals::State::default(),
         }
     }
 }
@@ -289,6 +298,22 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
         let page_w = crate::ui::page_width(cx.window_size().0, sidebar);
         return header.subtitle("What a regular investment grows to").over(page(k, "projections-invest", [invest::build(s, k, layer, page_w)]));
+    }
+    if s.projections.view == View::Goals {
+        if let Some(g) = s.projections.goals.open.and_then(|id| d.goal(id)) {
+            goal_form::dialogs(s, k, layer);
+            return goal_page::view(s, k, g);
+        }
+        let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
+        let page_w = crate::ui::page_width(cx.window_size().0, sidebar);
+        let nominal = d.project_all(s.projections.horizon);
+        let projections: Vec<_> = if s.todays_money() { nominal.iter().map(|p| p.in_todays_money(d.inflation_bp())).collect() } else { nominal };
+        let mut header = header.subtitle(match d.scenarios.len() { 1 => "1 scenario".to_owned(), n => format!("{n} scenarios") });
+        if !d.goals.is_empty() {
+            header = header.action(crate::ui::buttons::primary("Add goal\u{2026}").icon(&icons::PLUS)
+                .on_press(|s: &mut App, _: &mut Tx| s.open_goal_form(None)).build(k).key("projections/goals/add-top"));
+        }
+        return header.over(page(k, "projections-goals", goals::build(s, k, layer, &projections, page_w)));
     }
     if d.active_accounts().next().is_none() {
         let empty = EmptyState::new(

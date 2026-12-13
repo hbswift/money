@@ -132,7 +132,7 @@ fn time_labels(snapshot: Date, years: u32, width: f32, current: bool) -> Vec<(us
 
 /// Six common horizons plus a bounded custom stepper. Keep it open
 /// while stepping through preset values on the way to another year.
-fn horizon(s: &App, k: &Kit) -> El {
+pub(super) fn horizon(s: &App, k: &Kit) -> El {
     let years = s.projections.horizon;
     let mut labels: Vec<String> = HORIZONS.iter().map(|y| format!("{y}Y")).collect();
     labels.push("Custom".to_owned());
