@@ -65,6 +65,17 @@ pub fn menu(s: &App, k: &Kit, layer: &mut Vec<El>, year: i32) -> Option<El> {
         // Named in words whatever is drawn in it.
         .label(label);
     let mut m = Menu::new("expenses/tags-menu").trigger(trigger).open(ui.tags_menu).on_close(|s: &mut App| s.expenses.tags_menu = false);
+    // A closed menu shows none of its items (the kit builds its trigger alone), so the year's
+    // bills are read for their tags only while it is open, not on every frame.
+    if ui.tags_menu {
+        m = items(s, m, year);
+    }
+    Some(m.build(k, layer))
+}
+
+/// The open menu's rows: the tags to tick, any or all of them, and what else it offers.
+fn items(s: &App, mut m: Menu, year: i32) -> Menu {
+    let ui = &s.expenses;
     // The tags used this year (in scope), plus any chosen one that isn't.
     let mut listed = s.data.tags_in(year, ui.scope);
     for t in &ui.tags.tags {
@@ -94,7 +105,7 @@ pub fn menu(s: &App, k: &Kit, layer: &mut Vec<El>, year: i32) -> Option<El> {
         m = m.item(MenuItem::new("Show all bills").key("expenses/tags-clear").on_select(|s: &mut App| s.clear_tag_filter()));
     }
     m = m.item(MenuItem::new("Manage tags\u{2026}").key("expenses/tags-manage").on_select(|s: &mut App| s.open_tags()));
-    Some(m.build(k, layer))
+    m
 }
 
 /// In place of the charts when no bill in the year passes the tag filter: the filter is named,
