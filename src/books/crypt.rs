@@ -222,11 +222,6 @@ pub fn seal(plaintext: &[u8], lock: &Lock, color: BookColor, icon: BookIcon) -> 
     Ok(bytes)
 }
 
-/// Whether `bytes` are JSON that claims to be an encrypted book (whatever else is wrong with it).
-pub fn is_envelope(bytes: &[u8]) -> bool {
-    serde_json::from_slice::<serde_json::Value>(bytes).is_ok_and(|v| v.get(MARKER).is_some())
-}
-
 /// An encrypted book as read from disk, checked for damage, not yet opened.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Envelope {
@@ -253,8 +248,22 @@ pub fn json_fault(e: &serde_json::Error) -> String {
         Category::Io => "it couldn't be read through",
         Category::Eof => "it ends before it is complete",
         Category::Syntax => "it isn't written as JSON is",
-        Category::Data => "a value is missing, of the wrong kind or out of range",
+        Category::Data => WRONG_VALUE,
     };
+    placed(what, e)
+}
+
+const WRONG_VALUE: &str = "a value is missing, of the wrong kind or out of range";
+
+/// [`json_fault`] for text already known to be JSON: whatever is wrong with it is a wrong
+/// value. serde_json itself calls some of those faults of syntax (a number or an object where
+/// one of a set of words belongs, a list longer than the pair it should be), and "it isn't
+/// written as JSON is" would be untrue of a file that is.
+pub fn value_fault(e: &serde_json::Error) -> String {
+    placed(WRONG_VALUE, e)
+}
+
+fn placed(what: &str, e: &serde_json::Error) -> String {
     // A value already parsed has no place in the file to name.
     if e.line() == 0 { what.to_owned() } else { format!("{what}, at line {}, column {}", e.line(), e.column()) }
 }

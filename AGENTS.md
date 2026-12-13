@@ -413,6 +413,8 @@ src/store_jobs.rs      that thread's book jobs: what each `Job` does and answers
 src/store_words.rs     what each `Job` and `Reply` is called in the log (never a secret)
 src/books/             books: one file each in <data folder>/Books
   folder.rs            list/read/parse/create/rename/export, corrupt-file rule (sync)
+  sniff.rs             one pass over a file's top level (JSON? an object? an encrypted book? which
+                       version? any of Money's sections?), before a book is parsed
   import.rs            reading a file offered for import, the name its book gets, copying it in
                        (numbering on if the name was taken meanwhile; re-exported by folder)
   migrate.rs           money.json → Books/Home.json, and startup (which book opens)
@@ -923,6 +925,23 @@ How the code implements these:
   (never overwritten; no longer a `.json`, so no longer a book) and the app says so and opens
   another book. One that can't be read or renamed is left alone and not opened. Listing never
   changes a file: an unreadable book is listed with its error ("Can't be read").
+  **A book is parsed straight from its bytes into `Data`** (`folder::parse`), never through a
+  `serde_json::Value` (that took three times as long: about 4.6 ms against 15 for ten
+  years of a heavy user's data, and several times the book's size in memory).
+  `books::sniff` reads the top level first, building nothing, so the rules that come before
+  the contents still do: a newer version is "newer" whatever is in it, a file with no
+  version is damaged or not Money's by its sections, an encrypted file is told from a plain
+  one. **That pass checks every value as a `Value` would** (`sniff::Checked`: text that is
+  UTF-8 with no lone surrogate, numbers that fit, nesting no deeper than serde_json goes):
+  `Data` skips the fields it doesn't know without looking inside them, as serde's
+  `IgnoredAny` does, so without it a file damaged inside such a field would open, and its
+  damaged copy be lost to the next save. Never put `IgnoredAny` there. The one difference
+  from reading through a `Value`: a section or field Money reads, given twice in one
+  object, is damage ("unexpected contents", the corrupt-file rule), where a `Value`
+  silently kept the last (a field Money doesn't read, given twice, is skipped as ever);
+  and a fault inside a book is said with its line and column, always as a wrong value
+  (`crypt::value_fault`: the file is JSON by then, though serde_json calls some wrong
+  values faults of syntax).
 - Writes go to `<file>.tmp`, fsync, rename. Creating and renaming place the file with a hard
   link (which can't overwrite) and refuse a name that's there.
 - **Migration** (`books::migrate`, run in `main` before the event loop): `money.json` from before

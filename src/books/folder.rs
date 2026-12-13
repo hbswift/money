@@ -11,7 +11,8 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use super::crypt::{self, Envelope, EnvelopeError, Lock, json_fault};
+use super::crypt::{self, Envelope, EnvelopeError, Lock, json_fault, value_fault};
+use super::sniff::{self, Top};
 use super::vault::Keys;
 use crate::model::{BookColor, BookIcon, BookSummary, Data, VERSION};
 
@@ -115,27 +116,34 @@ impl ReadError {
     }
 }
 
-/// The top-level sections a Money file has (it is always saved with all of them).
-const MONEY_KEYS: [&str; 6] = ["accounts", "snapshots", "bills", "categories", "scenarios", "settings"];
-
 /// Parses a saved book, refusing one from a newer version (saving over it would drop what this
 /// version doesn't know) and JSON that isn't Money's.
 pub fn parse(bytes: &[u8]) -> Result<Data, ReadError> {
-    let value: serde_json::Value =
-        serde_json::from_slice(bytes).map_err(|e| ReadError::Damaged(format!("not valid JSON: {}", json_fault(&e))))?;
-    let Some(obj) = value.as_object() else { return Err(ReadError::NotMoney) };
-    match obj.get("version").and_then(serde_json::Value::as_u64) {
-        None if ["accounts", "bills", "snapshots"].iter().any(|k| obj.contains_key(*k)) => {
-            return Err(ReadError::Damaged("it has no version number".into()));
-        }
+    plain(bytes, top(bytes)?)
+}
+
+/// The top level of `bytes`, read in one pass that builds nothing and checks everything
+/// ([`sniff`]): what isn't JSON is found here, wherever in the file it is.
+fn top(bytes: &[u8]) -> Result<Option<Top>, ReadError> {
+    sniff::top(bytes).map_err(|e| ReadError::Damaged(format!("not valid JSON: {}", json_fault(&e))))
+}
+
+/// A book that isn't encrypted, once its top level has been read: the version and section
+/// rules first, then the book itself, parsed straight into [`Data`]. (A section or field
+/// Money reads, given twice, is unexpected contents: there is no saying which was meant.)
+fn plain(bytes: &[u8], top: Option<Top>) -> Result<Data, ReadError> {
+    let Some(top) = top else { return Err(ReadError::NotMoney) };
+    match top.version {
+        None if top.core => return Err(ReadError::Damaged("it has no version number".into())),
         None => return Err(ReadError::NotMoney),
         Some(v) if v > u64::from(VERSION) => return Err(ReadError::Newer(v)),
         // A version number alone doesn't make it Money's: it must have one of Money's sections.
-        Some(_) if !MONEY_KEYS.iter().any(|k| obj.contains_key(*k)) => return Err(ReadError::NotMoney),
+        Some(_) if !top.money => return Err(ReadError::NotMoney),
         Some(_) => {}
     }
+    // `top` was read from these bytes, so they are JSON: what fails here is a value.
     let mut data: Data =
-        serde_json::from_value(value).map_err(|e| ReadError::Damaged(format!("unexpected contents: {}", json_fault(&e))))?;
+        serde_json::from_slice(bytes).map_err(|e| ReadError::Damaged(format!("unexpected contents: {}", value_fault(&e))))?;
     data.version = VERSION;
     data.normalize();
     Ok(data)
@@ -175,10 +183,11 @@ fn open_envelope(bytes: &[u8], access: Access) -> Result<(Data, Lock), ReadError
 
 /// Parses a book file, plain or encrypted. The lock comes back for an encrypted one.
 pub fn parse_with(bytes: &[u8], access: Access) -> Result<(Data, Option<Lock>), ReadError> {
-    if crypt::is_envelope(bytes) {
+    let top = top(bytes)?;
+    if top.as_ref().is_some_and(|t| t.envelope) {
         return open_envelope(bytes, access).map(|(d, l)| (d, Some(l)));
     }
-    parse(bytes).map(|d| (d, None))
+    plain(bytes, top).map(|d| (d, None))
 }
 
 #[cfg(test)]

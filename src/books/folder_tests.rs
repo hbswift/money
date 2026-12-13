@@ -247,3 +247,147 @@ fn a_file_that_stopped_being_encrypted_after_its_preview_isnt_imported() {
     assert!(names(&dir.0).is_empty(), "no book was made");
     assert!(import_with(&dir.0, "Export", &source, None).is_ok(), "chosen again, as the plain file it is");
 }
+
+/// `parse` as it was: the file into a `serde_json::Value`, then into `Data`.
+fn parse_as_it_was(bytes: &[u8]) -> Result<Data, ReadError> {
+    let value: serde_json::Value =
+        serde_json::from_slice(bytes).map_err(|e| ReadError::Damaged(format!("not valid JSON: {}", json_fault(&e))))?;
+    let Some(obj) = value.as_object() else { return Err(ReadError::NotMoney) };
+    match obj.get("version").and_then(serde_json::Value::as_u64) {
+        None if ["accounts", "bills", "snapshots"].iter().any(|k| obj.contains_key(*k)) => {
+            return Err(ReadError::Damaged("it has no version number".into()));
+        }
+        None => return Err(ReadError::NotMoney),
+        Some(v) if v > u64::from(VERSION) => return Err(ReadError::Newer(v)),
+        Some(_) if !["accounts", "snapshots", "bills", "categories", "scenarios", "settings"].iter().any(|k| obj.contains_key(*k)) => {
+            return Err(ReadError::NotMoney);
+        }
+        Some(_) => {}
+    }
+    let mut data: Data =
+        serde_json::from_value(value).map_err(|e| ReadError::Damaged(format!("unexpected contents: {}", json_fault(&e))))?;
+    data.version = VERSION;
+    data.normalize();
+    Ok(data)
+}
+
+/// `parse_with`, with no way into an encrypted file, as it was.
+fn parse_with_as_it_was(bytes: &[u8]) -> Result<Data, ReadError> {
+    if serde_json::from_slice::<serde_json::Value>(bytes).is_ok_and(|v| v.get(crypt::MARKER).is_some()) {
+        return open_envelope(bytes, Access::None).map(|(d, _)| d);
+    }
+    parse_as_it_was(bytes)
+}
+
+fn through_a_value(bytes: &[u8]) -> Option<Data> {
+    parse_as_it_was(bytes).ok()
+}
+
+#[test]
+fn a_file_that_is_damaged_or_odd_is_read_as_it_always_was() {
+    // What is wrong inside a field Money doesn't know is still damage: `Data` skips such a
+    // field without looking, so the pass before it is the one that must (`sniff::Checked`).
+    for file in super::sniff::tests::odd_files() {
+        let shown = String::from_utf8_lossy(&file[..file.len().min(90)]).into_owned();
+        assert_eq!(parse(&file), parse_as_it_was(&file), "{shown}");
+        assert_eq!(parse_with(&file, Access::None).map(|(d, _)| d), parse_with_as_it_was(&file), "{shown}");
+    }
+    // The ones a save would have gone on to lose the damaged copy of.
+    let bad_text = b"{\"version\": 1, \"accounts\": [], \"later\": \"\xff\"}";
+    for file in [&bad_text[..], br#"{"version": 1, "accounts": [], "later": "\ud800"}"#, br#"{"version": 1, "accounts": [], "later": 1e400}"#] {
+        assert!(matches!(parse(file), Err(ReadError::Damaged(e)) if e.starts_with("not valid JSON")), "{}", String::from_utf8_lossy(file));
+    }
+}
+
+#[test]
+fn a_wrong_value_in_a_book_is_said_as_it_always_was_with_its_place() {
+    // Each is JSON, and each has a value Money can't take where it reads one. serde_json
+    // calls some of these faults of syntax when it reads from the bytes (the kinds, the
+    // amount-or-percent, the pair), which a file that is JSON must never be told.
+    for book in [
+        r#"{"version": 1, "accounts": 7}"#,
+        r#"{"version": 1, "accounts": [{"id": 1, "name": "a", "category": 0}]}"#,
+        r#"{"version": 1, "accounts": [{"id": 1, "name": "a", "category": null}]}"#,
+        r#"{"version": 1, "accounts": [{"id": 1, "name": "a", "category": {}}]}"#,
+        r#"{"version": 1, "accounts": [{"id": 1, "name": "a", "category": []}]}"#,
+        r#"{"version": 1, "accounts": [{"id": 1, "name": "a", "category": "castle"}]}"#,
+        r#"{"version": 1, "accounts": [{"id": "one", "name": "a", "category": "cash"}]}"#,
+        r#"{"version": 1, "accounts": [{"name": "a", "category": "cash"}]}"#,
+        r#"{"version": 1, "bills": [{"id": 1, "date": "2026-02-30", "category": 1, "amount": 100}]}"#,
+        r#"{"version": 1, "bills": [{"id": 1, "date": "2026-02-03", "category": 1, "amount": 1.5}]}"#,
+        r#"{"version": 1, "bills": [{"id": 1, "date": "2026-02-03", "category": 1, "amount": 9223372036854775808}]}"#,
+        r#"{"version": 1, "settings": {}, "retire": {"counted": [[1, true, 99]]}}"#,
+        r#"{"version": 1, "settings": {}, "invest": {"cadence": 12}}"#,
+        r#"{"version": 1, "settings": {}, "pay": {"people": [{"id": 1, "name": "a", "lines": [{"id": 2, "name": "tax", "value": {"amount": 100, "percent": 10}}]}]}}"#,
+        r#"{"version": 1, "settings": {}, "pay": {"people": [{"id": 1, "name": "a", "lines": [{"id": 2, "name": "tax", "value": {}}]}]}}"#,
+        r#"{"version": 1, "settings": {}, "pay": {"people": [{"id": 1, "name": "a", "bonuses": [{"id": 2, "name": "b", "value": 7}]}]}}"#,
+        r#"{"version": 1, "settings": ["$", "blue", "book", "", false, [], 1, 2, 3]}"#,
+    ] {
+        let (Err(ReadError::Damaged(now)), Err(ReadError::Damaged(before))) = (parse(book.as_bytes()), parse_as_it_was(book.as_bytes())) else {
+            panic!("{book}: {:?}, and as it was {:?}", parse(book.as_bytes()).err(), parse_as_it_was(book.as_bytes()).err())
+        };
+        assert_eq!(before, "unexpected contents: a value is missing, of the wrong kind or out of range", "{book}");
+        let (words, place) = now.split_once(", at line 1, column ").unwrap_or((&now, ""));
+        assert_eq!(words, before, "{book}");
+        assert!(place.parse::<usize>().is_ok_and(|column| column > 14 && column <= book.len() + 1), "{book}: {now}");
+    }
+}
+
+#[test]
+fn a_book_read_straight_from_its_bytes_is_the_book_read_through_a_value() {
+    use crate::model::demo_more as more;
+    let books = [
+        Data::new_file(),
+        demo::data(),
+        demo::extreme(),
+        more::placed(),
+        more::overpaid(),
+        more::tagged(),
+        more::held(),
+        more::hoard(),
+        more::paid(),
+        more::paid_typed(),
+        more::retiring(),
+    ];
+    for book in books {
+        let bytes = to_bytes(&book).unwrap_or_else(|e| panic!("{e}"));
+        let read = parse(&bytes).unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!(Some(&read), through_a_value(&bytes).as_ref());
+        assert_eq!(read, book, "and it is the book that was saved");
+        // The same bytes, however they are told apart from an encrypted file.
+        assert_eq!(parse_with(&bytes, Access::None).map(|(d, lock)| (d, lock.is_some())).ok(), Some((read, false)));
+    }
+    // Written by hand, out of order, with what a later version might add.
+    let odd = br#"
+        {"bills": [{"amount": 1250, "category": 3, "date": "2026-02-28", "id": 9, "later": [1, {"x": null}]}],
+         "settings": {"currency_symbol": "kr", "color": "mauve"}, "someday": {"deep": [[], {}]}, "version": 1}"#;
+    assert_eq!(parse(odd).ok(), through_a_value(odd));
+    assert!(parse(odd).is_ok());
+}
+
+#[test]
+fn the_rules_come_before_the_contents_and_a_fault_names_its_place() {
+    // A newer file is a newer file, whatever this version would make of what is in it.
+    assert_eq!(parse(br#"{"accounts": 7, "version": 99}"#).err(), Some(ReadError::Newer(99)));
+    // A version that isn't a whole number is no version.
+    for odd in [r#""1""#, "1.0", "-1", "null"] {
+        let book = format!(r#"{{"version": {odd}, "accounts": []}}"#);
+        assert!(matches!(parse(book.as_bytes()), Err(ReadError::Damaged(e)) if e.contains("no version")), "{odd}");
+    }
+    // What is wrong inside a book is said with where it is.
+    let said = parse(b"{\"version\": 1,\n \"accounts\": 7}").err().map(|e| e.detail()).unwrap_or_default();
+    assert!(said.starts_with("unexpected contents") && said.contains("at line 2, column"), "{said}");
+    // A section or a field Money reads, given twice, is damage (there is no saying which was
+    // meant), never one of the two taken silently. One it doesn't read is skipped as ever.
+    let twice = br#"{"version": 1, "accounts": [], "bills": [], "bills": []}"#;
+    assert!(matches!(parse(twice), Err(ReadError::Damaged(e)) if e.contains("unexpected contents")));
+    let twice = br#"{"version": 1, "accounts": [{"id": 1, "name": "a", "name": "b", "category": "cash"}]}"#;
+    assert!(matches!(parse(twice), Err(ReadError::Damaged(e)) if e.contains("unexpected contents")));
+    assert!(parse(br#"{"version": 1, "accounts": [], "later": 1, "later": 2}"#).is_ok());
+    assert!(parse_as_it_was(br#"{"version": 1, "accounts": [], "bills": [], "bills": []}"#).is_ok(), "which is the one change");
+    // An encrypted file is one whatever else it carries, and is never read as a plain book.
+    let envelope = br#"{"version": 1, "accounts": [], "money_encrypted": 1}"#;
+    assert!(matches!(parse_with(envelope, Access::None), Err(ReadError::Damaged(e)) if e.contains("encrypted file is damaged")));
+    assert!(matches!(parse_with(b"{ cut short", Access::None), Err(ReadError::Damaged(e)) if e.contains("not valid JSON")));
+    assert_eq!(parse_with(b"[1, 2]", Access::None).err(), Some(ReadError::NotMoney));
+}

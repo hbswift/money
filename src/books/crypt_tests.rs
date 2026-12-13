@@ -28,6 +28,7 @@ fn argon2id_matches_the_rfc_9106_test_vector() {
 fn a_book_comes_back_with_its_password_and_with_the_remembered_key() {
     let l = lock("correct horse");
     let file = seal(BOOK, &l, BookColor::Violet, Default::default()).unwrap_or_else(|e| panic!("{e}"));
+    let is_envelope = |bytes: &[u8]| crate::books::sniff::top(bytes).ok().flatten().is_some_and(|t| t.envelope);
     assert!(is_envelope(&file) && !is_envelope(BOOK));
     let shown = text(&file);
     assert!(!shown.contains("quick brown fox") && !shown.contains("correct horse"), "nothing readable but the header");
