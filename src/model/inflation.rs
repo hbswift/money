@@ -58,7 +58,7 @@ impl Projection {
             Totals { assets: real(x.assets, t, bp), liabilities: real(x.liabilities, t, bp), net_worth: real(x.net_worth, t, bp) }
         }).collect();
         let accounts = self.accounts.iter().map(|a| {
-            let mut a = a.clone();
+            let mut a = *a;
             a.end = real(a.end, last, bp);
             a
         }).collect();
@@ -70,7 +70,7 @@ impl Projection {
 pub fn rate_words(bp: u32) -> String {
     let whole = bp / 100;
     let frac = bp % 100;
-    let n = if frac == 0 { whole.to_string() } else if frac % 10 == 0 { format!("{whole}.{}", frac / 10) } else { format!("{whole}.{frac:02}") };
+    let n = if frac == 0 { whole.to_string() } else if frac.is_multiple_of(10) { format!("{whole}.{}", frac / 10) } else { format!("{whole}.{frac:02}") };
     format!("{n}% a year")
 }
 

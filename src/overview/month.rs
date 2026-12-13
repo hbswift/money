@@ -17,6 +17,9 @@ enum End {
     Meter(i64),
 }
 
+/// What pressing a row or its button does.
+type Action = Box<dyn Fn(&mut App, &mut Tx)>;
+
 struct Line {
     key: String,
     mark: El,
@@ -25,13 +28,13 @@ struct Line {
     end: End,
     said: String,
     open: Option<fn(&mut App, &mut Tx)>,
-    then: Option<Box<dyn Fn(&mut App, &mut Tx)>>,
+    then: Option<Action>,
 }
 
 fn line(s: &App, k: &Kit, sig: &Signal) -> Option<Line> {
     let sym = s.symbol();
     let d = &s.data;
-    let small = |label: String, key: String, f: Box<dyn Fn(&mut App, &mut Tx)>| {
+    let small = |label: String, key: String, f: Action| {
         buttons::secondary(label).icon(&icons::PLUS).control_size(rune_kit::ControlSize::Small).on_press(move |s: &mut App, tx: &mut Tx| f(s, tx)).build(k).key(key)
     };
     Some(match sig.clone() {
@@ -50,7 +53,7 @@ fn line(s: &App, k: &Kit, sig: &Signal) -> Option<Line> {
             let name = crate::expenses::category_name(d, category);
             let over = spent - limit;
             let said = format!("{name} budget, {} over", over.format(sym));
-            let open: Box<dyn Fn(&mut App, &mut Tx)> = Box::new(move |s, _| open_budget(s, category));
+            let open: Action = Box::new(move |s, _| open_budget(s, category));
             Line { key: "overview/month/budget".into(), mark: crate::ui::badges::bill(k, &name, "").disc(30.0), title: format!("{name} budget"), under: format!("{} spent of {}", spent.format(sym), crate::model::budgets::limit_words(limit, sym)), end: End::Value(format!("{} over", over.format(sym)), crate::ui::loss(k)), said, open: None, then: Some(open) }
         }
         Signal::Cash { flow, logged_only } => {
@@ -75,7 +78,7 @@ fn line(s: &App, k: &Kit, sig: &Signal) -> Option<Line> {
             let g = d.goal(id)?;
             let first = g.accounts.first().and_then(|a| d.account(*a));
             let mark = first.map_or_else(|| Mark(&icons::BOOK_STAR, theme::book_ink(k, s.book_color())).disc(30.0), |a| crate::ui::badges::account(k, a.category, &a.name).disc(30.0));
-            let open: Box<dyn Fn(&mut App, &mut Tx)> = Box::new(move |s, _| { s.navigate(Route::Projections); s.projections.view = crate::projections::View::Goals; s.projections.goals.open = Some(id); });
+            let open: Action = Box::new(move |s, _| { s.navigate(Route::Projections); s.projections.view = crate::projections::View::Goals; s.projections.goals.open = Some(id); });
             Line { key: "overview/month/goal".into(), mark, title: g.name.clone(), under: format!("As of {} {}  \u{b7}  {} of {}", as_of.month_short(), as_of.day(), balance.format_whole(sym), target.format_whole(sym)), end: End::Meter(tenths), said: format!("{}, {} of {}", g.name, balance.format(sym), target.format_whole(sym)), open: None, then: Some(open) }
         }
     })

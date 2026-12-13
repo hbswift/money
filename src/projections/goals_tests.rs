@@ -18,7 +18,7 @@ fn a_goal_added_in_the_form_is_saved_shown_and_deleted() {
     rt.click("projections/goals/add");
     frames(&mut rt, 3);
     type_text(&mut rt, "Emergency fund");
-    rt.update(|s, tx| tx.focus("projections/goal/target", false));
+    rt.update(|_, tx| tx.focus("projections/goal/target", false));
     frames(&mut rt, 1);
     type_text(&mut rt, "40000");
     let hys = rt.state.data.accounts.iter().find(|a| a.name == "High-Yield Savings").map(|a| a.id).unwrap_or_else(|| panic!("hys"));
