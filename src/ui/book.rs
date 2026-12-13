@@ -4,7 +4,7 @@ use rune::{Color, El, Icon, Tx, el, icon, row};
 use rune_kit::Kit;
 
 use super::icons;
-use super::theme::{book_ink, on_book};
+use super::theme::{book_ink, cover};
 use crate::model::{BookColor, BookIcon};
 
 /// The drawing of a book's icon.
@@ -19,23 +19,32 @@ pub fn glyph(icon: BookIcon) -> &'static Icon {
     }
 }
 
-/// A book's tile: a rounded square in its colour with its icon. `side` is 16–52 points. It is
-/// hidden from screen readers (the book's name is beside it); its test id, `book-tile/
-/// {colour id}/{icon id}`, is how a headless test sees which tile is drawn.
+/// A book is identifiable by both its mark and its binding even when locked.
+/// The page block, headband and the hinge scale with the book's height.
 pub fn book_tile(k: &Kit, color: BookColor, mark: BookIcon, side: f32) -> El {
-    row()
+    let (top, base) = cover(color);
+    let w = side * 0.80;
+    let r = side * 0.105;
+    let white = k.c.white;
+    let shade = k.c.black;
+    let front = row().absolute(0.0, 0.0).size(w, side * 0.90).radius(r)
+        .gradient(top, base)
+        .border_gradient(0.65, white.alpha(0.25), shade.alpha(0.08))
+        .center().pl(w * 0.09)
+        .child(icon(glyph(mark), side * 0.56).color(white))
+        .child(el().absolute(0.0, 0.0).size(w * 0.22, side * 0.90).radius(r)
+            .linear_gradient(90f32.to_radians(), [
+                (0.0, shade.alpha(0.16)), (0.30, white.alpha(0.25)), (0.67, shade.alpha(0.13)),
+                (0.78, white.alpha(0.30)), (1.0, white.alpha(0.0)),
+            ]));
+    el()
         .test_id(format!("book-tile/{}/{}", color.id(), mark.id()))
-        .size(side, side)
-        .radius((side * 0.27).round())
-        .fill(book_ink(k, color))
-        .center()
-        .a11y_hidden()
-        .child(icon(glyph(mark), (side * 0.54).round()).color(on_book(k)))
-}
-
-/// A book's dot (the toolbar's "● Home").
-pub fn book_dot(k: &Kit, color: BookColor) -> El {
-    el().size(7.0, 7.0).radius(3.5).fill(book_ink(k, color)).a11y_hidden()
+        .size(w, side).radius(r).fill(base).a11y_hidden()
+        .shadow(side * 0.055, side * 0.12, shade.alpha(0.18))
+        .child(el().absolute(w * 0.07, side * 0.82).size(w * 0.93, side * 0.14)
+            .radius(side * 0.04).gradient(shade.alpha(0.13), white).fill(white))
+        .child(el().absolute(w * 0.24, side * 0.87).size(w * 0.10, side * 0.17).fill(base))
+        .child(front)
 }
 
 /// The six colours as round swatches, the chosen one ringed. `key` prefixes each swatch's key

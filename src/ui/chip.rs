@@ -1,7 +1,5 @@
-//! A tag, drawn as a chip: a small rounded pill in a neutral tint, the same wherever a tag is
-//! shown (the bill dialog's field, the bill list's column, the Tags dialog, the toolbar's
-//! filter). Quiet on purpose: the page's own ink on a faint ground with a hairline edge, in
-//! both themes, and never the gain green or the loss red (a tag says nothing good or bad).
+//! A tag in a list or filter sits on a neutral tint. Editable chips in the bill
+//! sheet have a larger hit target and the same blue as the other controls.
 //!
 //! The kit has a `Badge`, but it is a square-cornered status label of a fixed width that
 //! can't shorten a long name, and anything put in it is hidden from the accessibility tree
@@ -61,23 +59,25 @@ impl<S: 'static> Chip<S> {
 
     pub fn build(self, k: &Kit) -> El {
         let font = rune::TextStyle { line_height: 16.0, ..k.ty.small_medium };
+        let removable = self.remove.is_some();
+        let ink = if removable { super::theme::pair(k, "#005bc9", "#92c6ff") } else { k.c.text_base };
+        let height = if removable { 25.0 } else { CHIP_HEIGHT };
         let name = text(self.label.clone())
             .font(font)
-            .color(k.c.text_base)
+            .color(ink)
             .single_line()
             .truncate()
             .shrink()
             .min_w(0.0);
-        let removable = self.remove.is_some();
         let mut chip = row()
-            .h(CHIP_HEIGHT)
+            .h(height)
             .pl(8.0)
-            .pr(if removable { 3.0 } else { 8.0 })
+            .pr(if removable { 5.0 } else { 8.0 })
             .gap(3.0)
             .items_center()
-            .radius(CHIP_HEIGHT / 2.0)
-            .fill(k.c.hover)
-            .border(1.0, k.c.border_weak)
+            .radius(height / 2.0)
+            .fill(if removable { super::theme::pair(k, "#e9f2ff", "#233b59") } else { k.c.hover })
+            .border(if removable { 0.0 } else { 1.0 }, k.c.border_weak)
             .child(name);
         if let Some(w) = self.max_width {
             chip = chip.max_w(w);
@@ -89,14 +89,15 @@ impl<S: 'static> Chip<S> {
         if let Some((key, f)) = self.remove {
             let x = row()
                 .key(key)
-                .size(14.0, 14.0)
+                .size(17.0, 18.0)
                 .radius(7.0)
                 .items_center()
                 .justify_center()
                 .role("button")
+                .preserve_focus_on_press(true)
                 .label(format!("Remove {}", self.label))
                 .on_press(move |s: &mut S, tx: &mut Tx| f(s, tx))
-                .child(icon(&icons::CLOSE_SMALL, 10.0).color(k.c.text_muted));
+                .child(icon(&icons::CLOSE_SMALL, 10.0).color(ink));
             chip = chip.child(k.interactive(x));
         }
         chip

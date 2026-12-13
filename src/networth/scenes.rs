@@ -201,6 +201,19 @@ pub const SCENES: &[Scene] = &[
         *s = App::scene(demo::data(), Route::NetWorth);
         s.open_update_balances(None);
     }),
+    ("networth-update-preview", |s| {
+        *s = App::scene(demo::data(), Route::NetWorth);
+        s.open_update_balances(None);
+        if let Some(f) = &mut s.networth.update {
+            for l in &mut f.lines {
+                match s.data.account(l.account).map(|a| a.name.as_str()) {
+                    Some("Everyday Checking") => l.amount.edit = rune::TextEdit::new("4,478.07"),
+                    Some("Visa Signature") => l.amount.edit = rune::TextEdit::new("1,094.99"),
+                    _ => {}
+                }
+            }
+        }
+    }),
     ("networth-update-replace", |s| {
         *s = App::scene(demo::data(), Route::NetWorth);
         s.open_update_balances(None);

@@ -1,4 +1,4 @@
-//! What a screen puts in the window's toolbar: its title, a line under it, scope controls (a
+//! What a screen puts in the window's toolbar: its title, a subtitle, scope controls (a
 //! year, a filter, a horizon) and its actions. The shell lays it out in the kit's `Toolbar`,
 //! with the sidebar toggle first and the book switcher when the sidebar is hidden.
 
@@ -17,7 +17,11 @@ pub struct Screen {
 /// ```
 pub struct TopBar {
     pub title: String,
-    /// After the book's name: "Home · {subtitle}".
+    /// A return link on a detail page.
+    pub back: Option<El>,
+    /// An interactive subtitle such as the year on Expenses.
+    pub context: Option<El>,
+    /// Secondary context alongside the title, e.g. the snapshot count.
     pub subtitle: Option<String>,
     /// Controls that choose what the screen shows, after the title.
     pub scope: Vec<El>,
@@ -27,7 +31,17 @@ pub struct TopBar {
 
 impl TopBar {
     pub fn new(title: impl Into<String>) -> TopBar {
-        TopBar { title: title.into(), subtitle: None, scope: Vec::new(), actions: Vec::new() }
+        TopBar { title: title.into(), back: None, context: None, subtitle: None, scope: Vec::new(), actions: Vec::new() }
+    }
+
+    pub fn back(mut self, e: El) -> Self {
+        self.back = Some(e);
+        self
+    }
+
+    pub fn context(mut self, e: El) -> Self {
+        self.context = Some(e);
+        self
     }
 
     pub fn subtitle(mut self, s: impl Into<String>) -> Self {

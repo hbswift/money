@@ -344,3 +344,33 @@ fn demo_data_adds_up() {
     assert!(fig.last.is_some() && fig.this > Money::ZERO);
     assert!(fig.this < data.figure(2026, today, Scope::All).this);
 }
+
+#[test]
+fn bill_search_accepts_a_displayed_amount_with_a_letter_currency_symbol() {
+    let mut f = fixture();
+    f.data.set_currency(crate::model::currency::Currency::by_code("CHF").unwrap());
+    let id = f.bill(d(2026, 1, 4), f.elec, 1234);
+    let amount = usd(1234).format(f.data.symbol());
+    for query in [amount.clone(), amount.to_lowercase()] {
+        assert_eq!(f.data.matching_bills(2026, Scope::All, None, &query), [id]);
+    }
+}
+
+#[test]
+fn a_comparison_month_before_the_first_tagged_bill_is_unknown_not_zero() {
+    let mut f = fixture();
+    f.bill(d(2024, 1, 1), f.water, 5);
+    f.bill(d(2024, 9, 1), f.elec, 40);
+    f.bill(d(2025, 1, 1), f.elec, 50);
+    for b in &mut f.data.bills {
+        if b.category == f.elec { b.tags.push("cabin".into()); }
+    }
+    let all = f.data.prior_months(2025, Scope::All);
+    assert_eq!(all[0], Some(usd(5)));
+    let tagged = f.data.tagged(&crate::model::tags::TagFilter { tags: vec!["cabin".into()], all: false });
+    let prior = tagged.prior_months(2025, Scope::All);
+    assert_eq!(prior[0], None);
+    assert_eq!(prior[8], Some(usd(40)));
+    assert_eq!(prior[9], Some(Money::ZERO), "October was tracked");
+    assert_eq!(tagged.prior_months(2024, Scope::All), [None; 12]);
+}

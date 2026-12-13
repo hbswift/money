@@ -67,8 +67,15 @@ pub fn optional_password(
     again_lens: impl for<'s> Fn(&'s mut App) -> &'s mut PasswordDraft + Clone + 'static,
 ) -> El {
     let mut first = PasswordInput::new(password, "Password").new_password().key(format!("{key}/password"));
-    first = if roomy { first.placeholder("Optional").help("With a password the book's file is encrypted.") } else { first.placeholder("Optional: encrypts the book's file") };
-    let first = first.build(k, password_lens);
+    first = if roomy {
+        first.placeholder("Optional").help("With a password the book's file is encrypted.")
+    } else {
+        first.lock_icon().placeholder("Encrypt this book")
+    };
+    let mut first = first.build(k, password_lens);
+    if !roomy {
+        first = first.gap(12.0).child(text("Optional").font(k.ty.ui).color(k.c.text_muted).pin(None, Some(0.0), Some(0.0), None));
+    }
     let mut c = col().w_full().gap(14.0).child(first);
     if !password.is_empty() || !again.is_empty() {
         c = c

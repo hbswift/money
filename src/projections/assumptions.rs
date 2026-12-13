@@ -1,8 +1,8 @@
-//! The edited scenario's assumptions: scenario chips and actions, then every active account
+//! The edited scenario's assumptions: scenario picker and actions, then every active account
 //! with its rate and monthly amount editable in place, and where it ends up.
 
 use rune::{Align, El, Key, KeyEvent, TextEdit, Tx, col, el, row, text};
-use rune_kit::{Badge, BadgeVariant, Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit, Menu, MenuItem, TextInput};
+use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, Menu, MenuItem, Select, SelectOption, TextInput};
 
 use super::actions::field_text;
 use super::{Field, years_word};
@@ -11,25 +11,24 @@ use crate::model::projection::{AccountProjection, Payoff, Projection, format_rat
 use crate::model::places::group_by_place;
 use crate::model::{Account, AccountId, AccountKind, Assumption, Money, Scenario};
 use crate::ui::theme::tabular;
-use crate::ui::{MoneyText, buttons, icons, series_color};
+use crate::ui::{MoneyText, badges, icons, series_color, theme};
 
-const RATE_W: f32 = 70.0;
-const MONTHLY_W: f32 = 88.0;
-const END_W: f32 = 88.0;
-const STATUS_W: f32 = 52.0;
-const GAP: f32 = 8.0;
+const RATE_W: f32 = 76.0;
+const MONTHLY_W: f32 = 95.0;
+const END_W: f32 = 89.0;
+const GAP: f32 = 16.0;
 
 pub fn build(s: &App, k: &Kit, layer: &mut Vec<El>, projections: &[Projection]) -> El {
     let Some(scenario) = s.edited_scenario() else { return el() };
     let projection = projections.iter().find(|p| p.scenario == scenario.id);
     let head = row()
         .w_full()
-        .gap(10.0)
+        .gap(9.0).min_h(32.0)
         .items_center()
         .flex_wrap()
         .child(text("Assumptions").font(crate::ui::theme::SECTION_TITLE).color(k.c.text_base).role("heading"))
         .child(row().grow(1.0))
-        .child(chips(s, k, scenario))
+        .child(picker(s, k, scenario, layer))
         .child(menu(s, k, layer));
     let defaults = match scenario.preset {
         Some(p) => format!("Accounts you haven't set use {}'s defaults for their kind.", p.name()),
@@ -40,32 +39,33 @@ pub fn build(s: &App, k: &Kit, layer: &mut Vec<El>, projections: &[Projection]) 
         .font(k.ty.small)
         .color(k.c.text_muted)
         .wrap();
-    crate::ui::card(k)
-        .key("projections/assumptions")
-        .min_w(0.0)
-        .padding(20.0)
-        .gap(10.0)
-        .child(head)
-        .child(editing)
-        .child(table(s, k, scenario, projection))
+    col().key("projections/assumptions").min_w(0.0)
+        .child(head).child(table(s, k, scenario, projection)).child(editing.mt(14.0))
 }
 
-/// One chip per scenario, dotted in its line's colour; the edited one pressed.
-fn chips(s: &App, k: &Kit, edited: &Scenario) -> El {
-    let chips = s.data.scenarios.iter().enumerate().map(|(i, sc)| {
-        let selected = sc.id == edited.id;
-        let id = sc.id;
-        let dot = el().size(8.0, 8.0).radius(4.0).fill(series_color(k, i));
-        Button::new(sc.name.clone())
-            .variant(if selected { ButtonVariant::Neutral } else { ButtonVariant::Ghost })
-            .control_size(ControlSize::Small)
-            .pressed(selected)
-            .leading(dot)
-            .on_press(move |s: &mut App, _: &mut Tx| s.select_scenario(id))
-            .build(k)
-            .key(format!("projections/scenario-{id}"))
-    });
-    row().key("projections/scenarios").gap(4.0).flex_wrap().label("Scenarios").children(chips)
+fn picker(s: &App, k: &Kit, edited: &Scenario, layer: &mut Vec<El>) -> El {
+    let mut options = Vec::new();
+    let mut colors = Vec::new();
+    for (i, sc) in s.data.scenarios.iter().enumerate() {
+        options.push(SelectOption::new(sc.id.to_string(), sc.name.clone()));
+        colors.push((sc.id.to_string(), series_color(k, i)));
+    }
+    let current = edited.id.to_string();
+    let dot = |ink| el().size(8.0, 8.0).radius(4.0).fill(ink);
+    let ink = colors.iter().find(|(id, _)| *id == current).map_or(k.c.text_muted, |(_, c)| *c);
+    Select::options("projections/scenarios", &options).label("Scenario to edit")
+        .leading(dot(ink)).current(Some(&current))
+        .open_state(&s.projections.scenario_menu, |s: &mut App| &mut s.projections.scenario_menu)
+        .option_leading(move |opt| colors.iter().find(|(id, _)| id == opt.id).map(|(_, c)| dot(*c)))
+        .on_toggle_tx(|s: &mut App, tx: &mut Tx| {
+            if let Some(sc) = s.edited_scenario() {
+                tx.scroll_center_in_instant("projections/scenarios-content", format!("projections/scenarios-option-{}", sc.id));
+            }
+        })
+        .on_choose(|s: &mut App, id: &str, _: &mut Tx| {
+            if let Ok(n) = id.parse() { s.select_scenario(crate::model::ScenarioId(n)); }
+        }).build(k, layer).h(28.0).px(11.0).gap(7.0).max_w(202.0).radius(14.0)
+        .fill(theme::card_fill(k)).border(1.0, k.c.border_weak).shadow(1.0, 4.0, k.c.black.alpha(0.09))
 }
 
 /// The edited scenario's actions: Rename…, Duplicate, Delete… (not the last one).
@@ -105,19 +105,20 @@ fn table(s: &App, k: &Kit, sc: &Scenario, p: Option<&Projection>) -> El {
             return None;
         }
         let (title, rate, monthly) = match kind {
-            AccountKind::Asset => ("Assets", "Growth / yr", "Monthly in"),
-            AccountKind::Liability => ("Liabilities", "Interest / yr", "Monthly payment"),
+            AccountKind::Asset => ("Account", "Growth / yr", "Monthly in"),
+            AccountKind::Liability => ("Liabilities", "Interest / yr", "Payment / mo"),
         };
+        let start = s.data.latest_snapshot().map_or(s.today, |snap| snap.date);
+        let end_year = start.add_months(s.projections.horizon as i32 * 12).year();
         let head = row()
-            .w_full()
+            .w_full().h(37.0).border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
             .gap(GAP)
-            .pb(2.0)
+            .pb(7.0)
             .items_end()
             .child(heading(k, title).grow(1.0).shrink().min_w(0.0))
-            .child(heading(k, rate).w(RATE_W))
-            .child(heading(k, monthly).w(MONTHLY_W))
-            .child(heading(k, &format!("In {}", years_word(s.projections.horizon))).w(END_W).align(Align::End))
-            .child(el().w(STATUS_W));
+            .child(heading(k, rate).w(RATE_W).align(Align::End))
+            .child(heading(k, monthly).w(MONTHLY_W).align(Align::End))
+            .child(heading(k, &format!("In {end_year}")).w(END_W).align(Align::End));
         let key = if kind == AccountKind::Asset { "projections/assets" } else { "projections/liabilities" };
         let mut c = col().key(key).w_full().child(head);
         if !s.data.uses_places() {
@@ -141,8 +142,7 @@ fn table(s: &App, k: &Kit, sc: &Scenario, p: Option<&Projection>) -> El {
                     .child({
                         let end = MoneyText::new(end, s.symbol()).whole().compact_if_huge().muted();
                         if kind == AccountKind::Liability { end.owed() } else { end }.build(k).w(END_W)
-                    })
-                    .child(el().w(STATUS_W)),
+                    }),
             );
             c = c.children(g.accounts.into_iter().map(|a| account_row(s, k, sc, a, p)));
         }
@@ -174,41 +174,36 @@ fn account_row(s: &App, k: &Kit, sc: &Scenario, a: &Account, p: Option<&Projecti
     let assumption = sc.assumption(a);
     let path = p.and_then(|p| p.account(a.id));
     let now = path.map(|x| x.start).unwrap_or_default();
-    let name = col()
-        .grow(1.0)
-        .shrink()
-        .min_w(0.0)
-        .label(format!("{}, {} now", a.name, whole_words(a.is_liability(), now, sym)))
-        .child(text(a.name.clone()).font(k.ty.ui).color(k.c.text_base).truncate());
     let status = if sc.is_custom(a.id) {
         let id = a.id;
         let default = sc.default_assumption(a);
-        buttons::section_action("Reset")
-            .help(format!("Back to the default: {} a year, nothing monthly", format_rate_percent(default.annual_rate_bp)))
-            .on_press(move |s: &mut App, _: &mut Tx| s.reset_assumption_to_default(id))
-            .build(k)
+        IconButton::new(&icons::RESET_VALUE)
+            .variant(IconButtonVariant::GhostMuted).control_size(ControlSize::Small)
+            .help(format!("Reset {} to {} a year and nothing monthly", a.name, format_rate_percent(default.annual_rate_bp)))
             .label(format!("Reset {}", a.name))
-            .key(format!("projections/reset-{id}"))
+            .on_press(move |s: &mut App, _: &mut Tx| s.reset_assumption_to_default(id))
+            .build(k).key(format!("projections/reset-{id}"))
     } else {
-        Badge::new("Default").variant(BadgeVariant::Subtle).build(k).key(format!("projections/default-{}", a.id))
+        text("Default").font(k.ty.small).color(k.c.text_muted).key(format!("projections/default-{}", a.id))
     };
-    let line = row()
-        .w_full()
-        .min_h(38.0)
-        .gap(GAP)
-        .items_center()
+    let name = row().grow(1.0).w(0.0).min_w(0.0).gap(7.0).items_center()
+        .label(format!("{}, {} now", a.name, whole_words(a.is_liability(), now, sym)))
+        .child(badges::account(k, a.category, &a.name).disc(24.0))
+        .child(text(a.name.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate()
+            .help_when_truncated(a.name.clone()).grow(1.0).min_w(0.0).shrink())
+        .child(status.group_opacity(0.0, 1.0));
+    let line = row().w_full().min_h(42.0).gap(GAP).items_center()
         .child(name)
         .child(input(s, k, a, Field::Rate, &assumption))
         .child(input(s, k, a, Field::Monthly, &assumption))
-        .child(outcome(s, k, path))
-        .child(row().w(STATUS_W).justify_end().child(status));
+        .child(outcome(s, k, path));
     let errors: Vec<El> = [Field::Rate, Field::Monthly]
         .into_iter()
         .filter_map(|f| s.assumption_cell(a.id, f).and_then(|c| c.error.clone()))
         .map(|e| text(e).font(k.ty.caption()).color(k.c.danger.fg).wrap().w_full().align(Align::End).role("alert"))
         .collect();
     col()
-        .key(format!("projections/account-{}", a.id))
+        .key(format!("projections/account-{}", a.id)).hover_group()
         .w_full()
         .pb(if errors.is_empty() { 0.0 } else { 8.0 })
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
@@ -241,7 +236,7 @@ fn input(s: &App, k: &Kit, a: &Account, field: Field, current: &Assumption) -> E
     let affix = |t: &str| text(t.to_owned()).font(k.ty.ui_compact).color(k.c.text_muted);
     let mut input = TextInput::new(edit)
         .label(format!("{} {what}", a.name))
-        .width(Some(width))
+        .width(Some(width)).height(28.0).caret_color(theme::blue(k))
         .text_style(tabular(k.ty.ui_compact))
         .invalid(draft.is_some_and(|d| d.error.is_some()))
         .on_edit(cell_lens(id, field))
@@ -259,9 +254,13 @@ fn input(s: &App, k: &Kit, a: &Account, field: Field, current: &Assumption) -> E
             }
             _ => false,
         });
+    // Leave just the measured text width to the right of the prefix.
+    // An oversized amount keeps its editable, horizontally scrolling text.
+    let measure = |v: &str| rune::text::measure(v, &[], tabular(k.ty.ui_compact), None).0.ceil();
+    let space = width - measure(&edit.text) - 25.0;
     input = match field {
-        Field::Rate => input.trailing(affix("%").pr(8.0)),
-        Field::Monthly => input.leading(affix(s.symbol()).pl(8.0)),
+        Field::Rate => input.leading(el().w((space - measure("%") - 8.0).max(0.0))).trailing(affix("%")),
+        Field::Monthly => input.leading(affix(s.symbol()).w(space.max(measure(s.symbol())))),
     };
     // Esc puts the value back. A focused text field takes keys before `on_key` (Rune's key
     // routing skips the bubble walk for it), so this catches Escape on the way down with
@@ -275,7 +274,9 @@ fn input(s: &App, k: &Kit, a: &Account, field: Field, current: &Assumption) -> E
         tx.blur();
         true
     };
-    row().on_key_preview(esc).child(input.build(k).key(format!("projections/{key}-{id}")))
+    let mut look = k.clone();
+    look.c.bg_base = theme::tint(k);
+    row().on_key_preview(esc).child(input.build(&look).key(format!("projections/{key}-{id}")))
 }
 
 /// Where the account ends up at the horizon, and for a debt, when it's paid off.
@@ -283,12 +284,12 @@ fn outcome(s: &App, k: &Kit, path: Option<&AccountProjection>) -> El {
     let mut c = col().w(END_W).items_end();
     let Some(path) = path else { return c };
     // A debt that starts in credit stays there (nothing is owed, nothing is paid): a credit.
-    let end = MoneyText::new(path.end, s.symbol()).whole().compact_if_huge();
-    c = c.child(if path.liability { end.owed() } else { end }.build(k).w_full());
+    let end = MoneyText::new(path.end, s.symbol()).whole().compact_if_huge().style(k.ty.ui_medium);
+    c = c.child(if path.liability { end.owed() } else { end }.build(k).w_full().truncate().help(whole_words(path.liability, path.end, s.symbol())));
     let horizon_months = s.projections.horizon * 12;
     let note = match path.payoff {
         Some(Payoff::InMonths(m)) => {
-            let when = s.today.add_months(m as i32).month_year();
+            let when = s.data.latest_snapshot().map_or(s.today, |snap| snap.date).add_months(m as i32).month_year();
             let color = if m <= horizon_months { crate::ui::gain(k) } else { k.c.text_muted };
             Some((format!("Paid off {when}"), color))
         }
@@ -298,7 +299,7 @@ fn outcome(s: &App, k: &Kit, path: Option<&AccountProjection>) -> El {
         Some(Payoff::Clear) | None => None,
     };
     if let Some((words, color)) = note {
-        c = c.child(text(words).font(k.ty.caption()).color(color).single_line());
+        c = c.child(text(words).font(k.ty.caption()).color(color).wrap().w_full().align(Align::End));
     }
     c
 }

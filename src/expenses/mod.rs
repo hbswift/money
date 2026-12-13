@@ -60,6 +60,11 @@ pub struct Ui {
     pub grid: TableState,
     pub year_menu: SelectState,
     pub filter_menu: SelectState,
+    /// Text search narrows the bill list only, like its category picker.
+    pub search: rune::TextEdit,
+    pub utilities_expanded: bool,
+    pub comparison: tables::Column,
+    pub comparison_menu: SelectState,
     /// The monthly chart's hovered bar.
     pub hover: Option<usize>,
     /// Under the charts: the bill list, or the month-by-category grid.
@@ -68,6 +73,8 @@ pub struct Ui {
 
 impl Default for Ui {
     fn default() -> Ui {
+        let mut bills = TableState::new().key("expenses/bills/table");
+        bills.set_sort("date", rune_kit::SortDir::Descending);
         Ui {
             year: None,
             scope: Scope::All,
@@ -79,10 +86,14 @@ impl Default for Ui {
             delete: None,
             categories: None,
             category_form: CategoryForm::default(),
-            bills: TableState::new().key("expenses/bills/table"),
+            bills,
             grid: TableState::new().key("expenses/grid/table"),
             year_menu: SelectState::default(),
             filter_menu: SelectState::default(),
+            search: Default::default(),
+            utilities_expanded: false,
+            comparison: Default::default(),
+            comparison_menu: Default::default(),
             hover: None,
             grid_tab: false,
         }
@@ -122,6 +133,25 @@ fn demo_scene(s: &mut App) {
 /// Headless scenes for this screen (`--scene <name>`).
 pub const SCENES: &[Scene] = &[
     ("expenses", demo_scene),
+    ("expenses-ledger", |s| {
+        // There are tags to manage, though none apply to this year's bills.
+        demo_scene(s);
+        if let Some(b) = s.data.bills.iter_mut().find(|b| b.date.year() == s.today.year() - 1) {
+            b.tags.push("reimbursable".into());
+        }
+    }),
+    ("expenses-hover", |s| {
+        demo_scene(s);
+        s.expenses.hover = Some(2);
+    }),
+    ("expenses-search", |s| {
+        tagged_scene(s);
+        s.expenses.search = rune::TextEdit::new("Costco");
+    }),
+    ("expenses-breakdown", |s| {
+        demo_scene(s);
+        s.expenses.utilities_expanded = true;
+    }),
     ("expenses-empty", |s| *s = App::scene(Data::new_file(), Route::Expenses)),
     ("expenses-extreme", |s| *s = App::scene(demo::extreme(), Route::Expenses)),
     ("expenses-utilities", |s| {
@@ -208,6 +238,14 @@ pub const SCENES: &[Scene] = &[
         s.toggle_tag_filter("kitchen remodel");
         s.expenses.year = Some(2025);
     }),
+    ("expenses-add-filled", |s| {
+        tag_field_scene(s, &["conference", "reimbursable"], "");
+        if let Some(f) = &mut s.expenses.form {
+            f.tags.typing.edit.focused = false;
+            f.amount.edit.set_caret(f.amount.edit.text.len());
+            f.amount.edit.focused = true;
+        }
+    }),
     ("expenses-add-tags", |s| {
         // The bill dialog's Tags field: one tag already a chip, another being typed, and the
         // list under the field with the match (Tab takes it) and the row that creates.
@@ -257,7 +295,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     categories::dialog(s, k, layer);
     tags::dialogs(s, k, layer);
     let year = ui.year(s.today);
-    let manage = buttons::secondary("Categories…")
+    let manage = buttons::secondary("Categories").icon(&icons::SLIDERS)
         .on_press(|s: &mut App, _: &mut Tx| s.open_categories())
         .build(k)
         .key("expenses/manage-categories");
@@ -276,13 +314,10 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     } else {
         format!("{} in {year}", plural(count, noun))
     };
-    let mut header = TopBar::new("Expenses").subtitle(subtitle);
+    let mut header = TopBar::new("Expenses").subtitle(subtitle.clone());
     if !s.data.bills.is_empty() {
         let (years, scope) = toolbar(s, k, layer, year);
-        header = header.scope(years).scope(scope);
-        if let Some(menu) = tags::menu(s, k, layer, year) {
-            header = header.scope(menu);
-        }
+        header = header.context(years).scope(scope);
     }
     let header = header.action(manage).action(add);
     if s.data.bills.is_empty() {
@@ -296,19 +331,28 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         .build(k);
         return header.over(page(k, "expenses", [empty]));
     }
-    let mut sections = vec![summary::strip(s, d, k, year)];
+    let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
+    let page_w = crate::ui::page_width(cx.window_size().0, sidebar);
+    let mut sections = Vec::new();
+    // A tag applies to the whole page. Keep the active filter and a way
+    // to clear it above all the affected figures, even on empty years.
+    if (ui.tags.is_active() || !d.has_bills(Period::year(year), ui.scope))
+        && let Some(menu) = tags::menu(s, k, layer, year)
+    {
+        sections.push(row().w_full().gap(10.0).items_center().child(menu)
+            .child(rune::text(subtitle.clone()).font(k.ty.ui).color(k.c.text_muted).shrink().wrap()));
+    }
+    sections.push(summary::strip(s, d, k, year, page_w).description(subtitle));
     if d.has_bills(Period::year(year), ui.scope) {
-        let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
-        let page_w = crate::ui::page_width(cx.window_size().0, sidebar);
-        let charts = row().key("expenses/charts").w_full().gap(14.0).items_stretch();
-        let (monthly, yoy) = (summary::monthly(s, d, k, year), tables::year_over_year(s, d, k, year));
-        sections.push(if page_w >= 900.0 {
-            charts.child(monthly.grow(1.0).w(0.0)).child(yoy.grow(1.0).w(0.0))
+        let monthly = summary::monthly(s, d, k, year);
+        let yoy = tables::year_over_year(s, d, k, layer, year);
+        sections.push(if page_w >= 833.0 {
+            row().key("expenses/charts").w_full().gap(38.0).items_start()
+                .child(monthly.grow(1.42).w(0.0)).child(yoy.grow(1.0).w(0.0))
         } else {
-            rune::col().w_full().gap(14.0).child(monthly).child(yoy)
+            rune::col().key("expenses/charts").w_full().gap(22.0).child(monthly.w_full()).child(yoy.w_full())
         });
-        let width = crate::ui::section_body_width(cx.window_size().0, sidebar);
-        sections.push(bills::lower(s, d, k, layer, year, width));
+        sections.push(bills::lower(s, d, k, layer, year, page_w));
     } else if ui.tags.is_active() {
         sections.push(tags::nothing_tagged(s, k, year));
     } else {
@@ -333,14 +377,14 @@ fn toolbar(s: &App, k: &Kit, layer: &mut Vec<El>, year: i32) -> (El, El) {
                 s.set_expense_year(y);
             }
         })
-        .width(92.0)
         .build(k, layer);
     let scope = SegmentedControl::new(&["All spending", "Utilities only"], Some(usize::from(ui.scope == Scope::Utilities)))
         .label("Show")
+        .segment_size(98.0, 30.0)
         .on_pick(|s: &mut App, i: usize, _: &mut Tx| {
             s.set_expense_scope(if i == 1 { Scope::Utilities } else { Scope::All });
         })
-        .build(k)
+        .build(&crate::ui::theme::segments(k))
         .key("expenses/scope");
     (year_menu, scope)
 }

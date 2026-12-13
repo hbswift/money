@@ -6,14 +6,14 @@
 //! (or Done). A kept value is replaced by typing: the date field's parts take digits over what
 //! they hold, and the category list jumps to what is typed.
 
-use rune::{El, Tx};
-use rune_kit::{Field, Kit, Select, SelectAppearance, SelectOption, SelectState};
+use rune::{El, Tx, col, el, row, text};
+use rune_kit::{Kit, Select, SelectOption, SelectState, TextInput};
 
 use super::summary::category_label;
 use super::tag_input::TagsDraft;
 use crate::app::App;
 use crate::model::{Bill, BillId, CategoryId, Date};
-use crate::ui::{AmountDraft, AmountField, ConfirmDialog, DateDraft, DateInput, FormDialog, LabeledInput, TextDraft};
+use crate::ui::{AmountDraft, ConfirmDialog, DateDraft, DateInput, FormDialog, TextDraft, badges, icons, theme};
 
 /// Where focus goes when the dialog opens and after each bill is added.
 pub const FIRST_FIELD: &str = "expenses/bill/category-trigger";
@@ -73,11 +73,66 @@ fn form(s: &mut App) -> &mut BillForm {
     s.expenses.form.get_or_insert_with(BillForm::default)
 }
 
+/// Keep the amount centred as the digits change. Reduce the type before
+/// a large balance needs horizontal scrolling in the editor.
+fn amount(s: &App, k: &Kit, f: &BillForm) -> El {
+    let a = &f.amount;
+    let shown = if a.edit.text.is_empty() { "0.00" } else { &a.edit.text };
+    let symbol = s.symbol();
+    let measure = |size| {
+        rune::text::measure(shown, &[], theme::display(size), None).0.ceil()
+            + rune::text::measure(symbol, &[], theme::display(size * 0.86), None).0.ceil()
+    };
+    let size = (45.0 * (364.0 / measure(45.0)).min(1.0)).max(21.0);
+    let width = (measure(size) + 29.0).min(400.0);
+    let help = "A refund is a negative amount.";
+    let input = TextInput::new(&a.edit)
+        .label("Amount").description(a.error.as_deref().unwrap_or(help)).placeholder("0.00")
+        .plain().caret_color(theme::blue(k)).text_style(theme::display(size)).width(Some(width)).height(56.0)
+        .leading(text(symbol.to_owned()).font(theme::display(size * 0.86)).color(k.c.text_muted).mr(-4.0))
+        .invalid(a.error.is_some())
+        .on_edit(|s: &mut App| &mut form(s).amount.edit)
+        .on_change(|s: &mut App, _: &mut Tx| form(s).amount.error = None)
+        .build(k).key("expenses/bill/amount").help(help);
+    let mut line = col().w_full().items_center().pt(5.0).pb(6.0)
+        .child(text("Amount").font(k.ty.ui_medium).color(k.c.text_muted))
+        .child(input);
+    if let Some(why) = &a.error {
+        line = line.child(error(k, why));
+    } else if a.edit.focused && a.edit.text.is_empty() {
+        line = line.child(text(help).font(k.ty.small).color(k.c.text_muted));
+    }
+    line
+}
+
+fn error(k: &Kit, message: &str) -> El {
+    text(message.to_owned()).font(k.ty.small).color(k.c.danger.fg).wrap().role("alert")
+}
+
+/// The field fills the row, including the space to the left of its value.
+fn detail(k: &Kit, entry: &TextDraft, label: &str, placeholder: &str, key: &str,
+          get: fn(&mut BillForm) -> &mut TextDraft) -> El {
+    let style = theme::body(14.0, 520.0, 19.0);
+    let shown = if entry.edit.text.is_empty() { placeholder } else { &entry.edit.text };
+    let space = (270.0 - rune::text::measure(shown, &[], style, None).0.ceil() - 25.0).max(0.0);
+    TextInput::new(&entry.edit).label(label).placeholder(placeholder).text_style(style)
+        .plain().width(Some(270.0)).height(36.0).leading(el().w(space))
+        .on_edit(move |s: &mut App| &mut get(form(s)).edit)
+        .build(k).key(key).mr(-8.0)
+}
+
+fn line(k: &Kit, label: &str, value: El, last: bool) -> El {
+    let line = row().w_full().gap(8.0).min_h(49.0).items_center()
+        .child(text(label.to_owned()).font(theme::body(14.0, 450.0, 19.0)).color(k.c.text_muted))
+        .child(col().grow(1.0).w(0.0).min_w(0.0).items_end().child(value));
+    if last { line } else { line.border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak) }
+}
+
 /// Mounts the bill dialog in `layer` while it's open.
 pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let Some(f) = &s.expenses.form else { return };
     let d = &s.data;
-    let date = DateInput::new(&f.date).label("Date").key("expenses/bill/date").build(k, layer, |s: &mut App| &mut form(s).date);
+    let date = DateInput::new(&f.date).inline(false).label("Date").key("expenses/bill/date").build(k, layer, |s: &mut App| &mut form(s).date);
     // Active categories, plus the bill's own if it has since been archived.
     let mut shown: Vec<_> = d.categories.iter().filter(|c| !c.archived || Some(c.id) == f.category).collect();
     shown.sort_by_key(|c| !c.utility); // stable: utilities first, each group in list order
@@ -88,46 +143,47 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         })
         .collect();
     let current = f.category.map(|c| c.to_string());
-    let category = Select::options("expenses/bill/category", &options)
-        .appearance(SelectAppearance::Field)
-        .fill()
+    let mut select = Select::options("expenses/bill/category", &options)
         .label("Category")
         .placeholder("Choose…")
         .invalid(f.category_error.is_some())
         .current(current.as_deref())
         .open_state(&f.category_menu, |s: &mut App| &mut form(s).category_menu)
+        .on_toggle_tx(|s: &mut App, tx: &mut Tx| {
+            if let Some(id) = form(s).category {
+                tx.scroll_center_in_instant("expenses/bill/category-content", format!("expenses/bill/category-option-{id}"));
+            }
+        })
         .on_choose(|s: &mut App, id: &str, _: &mut Tx| {
             let f = form(s);
             f.category = id.parse().ok().map(CategoryId);
             f.category_error = None;
-        })
-        .build(k, layer)
-        .key(FIRST_FIELD);
-    let category = Field::new().label("Category").control(category).error_opt(f.category_error.clone()).build(k);
-    let amount = AmountField::new(&f.amount, s.symbol())
-        .label("Amount")
-        .help("A refund is a negative amount.")
-        .key("expenses/bill/amount")
-        .build(k, |s: &mut App| &mut form(s).amount);
-    let payee = LabeledInput::new(&f.payee, "Payee")
-        .placeholder("Optional")
-        .key("expenses/bill/payee")
-        .build(k, |s: &mut App| &mut form(s).payee);
-    let note = LabeledInput::new(&f.note, "Note")
-        .placeholder("Optional")
-        .key("expenses/bill/note")
-        .build(k, |s: &mut App| &mut form(s).note);
+        });
+    if let Some(id) = f.category {
+        select = select.leading(badges::bill(k, &category_label(d, id), &f.payee.edit.text).disc(25.0));
+    }
+    let mut look = k.clone();
+    look.glyph.chevron_down = &icons::UP_DOWN;
+    look.ty.ui_medium = theme::body(14.0, 525.0, 19.0);
+    // The established keyboard path starts with category, then amount,
+    // payee and the remaining rows in visual order.
+    let select = select.build(&look, layer).key(FIRST_FIELD).tab_index(1).max_w(280.0);
+    let mut category = col().items_end().gap(2.0).child(select);
+    if let Some(why) = &f.category_error { category = category.child(error(k, why)); }
+    let payee = detail(k, &f.payee, "Payee", "Add a payee", "expenses/bill/payee", |f| &mut f.payee);
+    let note = detail(k, &f.note, "Note", "Add a note", "expenses/bill/note", |f| &mut f.note);
     let (tags, tag_list) = super::tag_input::field(s, k, f);
+    let details = col().w_full().px(15.0).radius(14.0).fill(theme::card_fill(k)).border(1.0, k.c.border_weak)
+        .child(line(k, "Payee", payee, false))
+        .child(line(k, "Category", category, false))
+        .child(line(k, "Date", date, false))
+        .child(line(k, "Tags", tags, false))
+        .child(line(k, "Note", note, true));
     let editing = f.editing.is_some();
     let mut dialog = FormDialog::new("expenses/bill", if editing { "Edit bill" } else { "Add bill" })
         .open(true)
-        .width(440.0)
-        .field(date)
-        .field(category)
-        .field(amount)
-        .field(payee)
-        .field(note)
-        .field(tags)
+        .in_book(s, k).width(462.0)
+        .field(amount(s, k, f)).field(details.mb(8.0))
         .submit(if editing { "Save" } else { "Add bill" }, |s: &mut App, _: &mut Tx| {
             s.submit_bill_form();
         })

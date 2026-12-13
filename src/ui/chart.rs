@@ -19,8 +19,15 @@ use crate::model::Money;
 /// colours, so neighbouring lines differ strongly, even for colour-blind readers; none is the
 /// gain green or loss red).
 pub fn series_color(k: &Kit, i: usize) -> Color {
-    let c = crate::model::BookColor::ALL[i % crate::model::BookColor::ALL.len()];
-    super::theme::book_ink(k, c)
+    use super::theme::pair;
+    match i % 6 {
+        0 => pair(k, "#1982f6", "#5caeff"),
+        1 => pair(k, "#ea941b", "#ffb343"),
+        2 => pair(k, "#9366ed", "#b28bff"),
+        3 => super::theme::teal(k),
+        4 => pair(k, "#da528d", "#ff91b5"),
+        _ => pair(k, "#6c7c93", "#abb7c9"),
+    }
 }
 
 /// A value range around `values` rounded out to round steps, with a little headroom: the
@@ -59,9 +66,25 @@ fn units(values: &[Money]) -> Vec<f32> {
     values.iter().map(|m| m.to_units_f64() as f32).collect()
 }
 
+/// An axis can span the sum of many accounts or bills, well above
+/// the maximum for a single entered amount. Keep cents on small ranges
+/// and avoid a floating point wobble at the K, M, B and T boundaries.
+pub(super) fn tick_label(value: f32, symbol: &str) -> String {
+    let mag = f64::from(value.abs());
+    let (divisor, suffix) = [(1e12, "T"), (1e9, "B"), (1e6, "M"), (1e3, "K")]
+        .into_iter().find(|(d, _)| mag >= *d * 0.9999995).unwrap_or((1.0, ""));
+    let v = mag / divisor;
+    // A fitted history can move in half-percent ticks near a unit
+    // boundary. In particular $1M and $1.005M must stay distinct.
+    let digits = if divisor > 1.0 && v < 10.0 { format!("{v:.3}") } else { format!("{v:.2}") };
+    let digits = digits.trim_end_matches('0').trim_end_matches('.');
+    let sign = if value < 0.0 && digits != "0" { "−" } else { "" };
+    format!("{sign}{symbol}{digits}{suffix}")
+}
+
 fn compact(symbol: &str) -> impl Fn(f32) -> String + 'static {
     let symbol = symbol.to_owned();
-    move |v: f32| Money::from_units_f64(f64::from(v)).format_compact(&symbol)
+    move |v: f32| tick_label(v, &symbol)
 }
 
 /// One or more series of amounts over shared x labels (months, years). Two screens need

@@ -48,6 +48,10 @@ pub fn owed_words_whole(amount: Money, symbol: &str) -> String {
     if amount.is_negative() && amount.abs().cents() >= 50 { format!("{} credit", amount.abs().format_whole(symbol)) } else { amount.abs().format_whole(symbol) }
 }
 
+fn huge(amount: Money) -> bool {
+    amount.abs() >= Money::from_cents(1_000_000_000_000)
+}
+
 impl MoneyText {
     pub fn new(amount: Money, symbol: &str) -> MoneyText {
         MoneyText { amount, symbol: symbol.to_owned(), style: None, tone: Tone::Plain, compact: false, whole: false, align: Align::End, owed: false }
@@ -86,7 +90,7 @@ impl MoneyText {
     /// don't fit a column or a headline (`$1T` rather than `$1,000,000,925,505`). Otherwise
     /// as it was.
     pub fn compact_if_huge(mut self) -> Self {
-        if self.amount.abs() >= Money::from_cents(1_000_000_000_000) {
+        if huge(self.amount) {
             self.compact = true;
         }
         self
@@ -115,12 +119,12 @@ impl MoneyText {
         self
     }
 
-    pub fn build(self, k: &Kit) -> El {
+    fn words(&self, compact: bool) -> String {
         let s = &self.symbol;
         // Owed and below zero: the lender's debt to you, written as a credit.
         let owed_below = self.owed && self.amount.is_negative() && !matches!(self.tone, Tone::Change { .. });
         let m = if owed_below { self.amount.abs() } else { self.amount };
-        let label = match (self.tone, self.compact) {
+        let label = match (self.tone, compact) {
             (Tone::Change { .. }, true) => {
                 let sign = if m.is_positive() { "+" } else { "" };
                 format!("{sign}{}", m.format_compact(s))
@@ -137,19 +141,79 @@ impl MoneyText {
         };
         // (One that rounds to nothing as shown, in whole units or compact, is "$0", not
         // "$0 credit".)
-        let label = if owed_below && label != format!("{s}0") { format!("{label} credit") } else { label };
-        let color = match self.tone {
+        if owed_below && label != format!("{s}0") { format!("{label} credit") } else { label }
+    }
+
+    fn ink(&self, k: &Kit) -> rune::Color {
+        let m = self.amount;
+        match self.tone {
             // Zero as shown: a whole-unit change under half a unit reads "$0", so no colour.
             _ if (m.is_zero() || (self.whole && m.abs().cents() < 50)) && self.tone != Tone::Plain => k.c.text_muted,
             Tone::Change { good_when_down } => {
                 if m.is_positive() != good_when_down { gain(k) } else { loss(k) }
             }
-            _ if m.is_negative() => loss(k),
+            _ if m.is_negative() && !self.owed => loss(k),
             Tone::Muted => k.c.text_muted,
             Tone::Plain => k.c.text_base,
-        };
-        text(label).font(tabular(self.style.unwrap_or(k.ty.ui))).color(color).align(self.align).single_line()
+        }
     }
+
+    pub fn build(self, k: &Kit) -> El {
+        text(self.words(self.compact)).font(tabular(self.style.unwrap_or(k.ty.ui)))
+            .color(self.ink(k)).align(self.align).single_line()
+    }
+
+    /// Keep the amount intact in a fixed column. When the number would
+    /// get too small, abbreviate it and keep the full amount on hover.
+    pub fn column(self, k: &Kit, width: f32) -> El {
+        let base = tabular(self.style.unwrap_or(k.ty.ui));
+        let full = self.words(false);
+        let style = fit_style(&full, base, width);
+        let number = if !self.compact && style.size >= base.size * 0.85 {
+            text(full).font(style)
+        } else {
+            let short = self.words(true);
+            let style = fit_style(&short, base, width);
+            text(short).font(style).label(full.clone()).help(full)
+        };
+        number.w(width).color(self.ink(k)).align(self.align).single_line()
+    }
+}
+
+/// A whole-unit headline. Keep the original figure for help and accessibility.
+pub fn headline(k: &Kit, amount: Money, symbol: &str, width: f32, size: f32) -> El {
+    headline_label(k, Some(amount), &amount.format_whole(symbol), &amount.format_compact(symbol), width, size)
+}
+
+/// Also handles cents, signed changes, credits, and retirement income
+/// labels (which can be a source count instead of a monetary amount).
+pub fn headline_label(k: &Kit, amount: Option<Money>, words: &str, compact: &str, width: f32, size: f32) -> El {
+    let (shown, style) = fitted(amount, words, compact, width, size);
+    text(shown.to_owned()).label(words.to_owned()).help(words.to_owned())
+        .font(style).color(k.c.text_base).single_line().min_w(0.0)
+}
+
+fn fitted<'a>(amount: Option<Money>, words: &'a str, compact: &'a str, width: f32, size: f32) -> (&'a str, TextStyle) {
+    let base = super::theme::display(size);
+    if !amount.is_some_and(huge) {
+        let style = fit_style(words, base, width);
+        if style.size >= size * 0.7 { return (words, style); }
+    }
+    (compact, fit_style(compact, base, width))
+}
+
+/// Reshape at the new optical size instead of assuming glyph advances
+/// scale exactly. Preserve line height so neighbouring columns stay aligned.
+fn fit_style(words: &str, mut style: TextStyle, width: f32) -> TextStyle {
+    let room = (width - 2.0).max(1.0);
+    for _ in 0..3 {
+        let measured = rune::text::measure(words, &[], style, None).0;
+        if measured <= room { break; }
+        let scale = room / measured;
+        style.size *= scale;
+        style.tracking *= scale;
+    }
+    style
 }
 
 /// A ratio as a percent: `0.0213` → `2.1%`, `1.5` → `150%`, `-0.004` → `−0.4%`.
@@ -158,3 +222,7 @@ pub fn percent(ratio: f64) -> String {
     let body = if pct.abs() >= 100.0 { format!("{:.0}%", pct.abs()) } else { format!("{:.1}%", pct.abs()) };
     if pct < 0.0 && body != "0.0%" { format!("\u{2212}{body}") } else { body }
 }
+
+#[cfg(test)]
+#[path = "money_tests.rs"]
+mod tests;

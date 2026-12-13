@@ -5,14 +5,14 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use rune::{Align, El, Tx, col, row, text};
-use rune_kit::{Cell, Kit, Select, SelectOption, Table, TableColumn};
+use rune::{Align, El, Tx, col, el, icon, row, text};
+use rune_kit::{Cell, Kit, Select, SelectOption, SortDir, Table, TableColumn, TableStyle, TextInput};
 
 use super::summary::category_label;
 use crate::app::App;
 use crate::model::expenses::{Period, Scope};
 use crate::model::{BillId, CategoryId, Data};
-use crate::ui::{self, MoneyText};
+use crate::ui::{self, MoneyText, badges, icons, theme};
 
 /// Rows shown before the list scrolls.
 const VISIBLE_ROWS: usize = 12;
@@ -28,86 +28,88 @@ pub fn parse_row_id(s: &str) -> Option<BillId> {
 
 /// The selected bill, if it is in the list shown.
 pub fn selected(s: &App, shown: &[BillId]) -> Option<BillId> {
-    s.expenses.bills.cursor().and_then(parse_row_id).filter(|id| shown.contains(id))
+    s.expenses.bills.cursor().filter(|id| s.expenses.bills.is_selected(id)).and_then(parse_row_id).filter(|id| shown.contains(id))
 }
 
-/// The card under the charts: a switch between the year's bills and the month-by-category
-/// grid, with the bills' actions (Edit…, Delete…, the category filter) at the heading's end.
+/// The list and the grid share the year, scope and tag choices. Category
+/// and free-text filters are local to the list.
 pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, year: i32, width: f32) -> El {
     let ui = &s.expenses;
     let grid_label = if ui.scope == Scope::Utilities { "Utilities by month" } else { "Month by category" };
     let tabs = rune_kit::SegmentedControl::new(&["Bills", grid_label], Some(usize::from(ui.grid_tab)))
-        .label("Show")
-        .as_tabs()
-        .scrolls(false)
-        .fit()
+        .label("Show").as_tabs().scrolls(false).width(Some(190.0))
         .on_pick(|s: &mut App, i: usize, _: &mut Tx| s.expenses.grid_tab = i == 1)
-        .build(k)
-        .key("expenses/lower-tabs");
-    let (trailing, body) = if ui.grid_tab {
-        (None, super::tables::grid(s, d, k, year, width))
+        .build(&theme::segments(k)).key("expenses/lower-tabs");
+    let mut head = row().w_full().gap(14.0).items_center().flex_wrap().child(tabs);
+    let tags = (!ui.tags.is_active()).then(|| super::tags::menu(s, k, layer, year)).flatten();
+    let body = if ui.grid_tab {
+        head = head.child(el().grow(1.0)).children(tags);
+        super::tables::grid(s, d, k, year, width)
     } else {
-        let (t, b) = section(s, d, k, layer, year, width);
-        (Some(t), b)
+        let ids = if ui.search.text.trim().is_empty() {
+            d.bill_list(year, ui.scope, ui.category)
+        } else {
+            d.matching_bills(year, ui.scope, ui.category, &ui.search.text)
+        };
+        let current = selected(s, &ids);
+        let count = crate::model::book::plural(ids.len(), "bill");
+        let order = if ui.bills.sort() == Some(("date", SortDir::Ascending)) { "oldest first" } else { "newest first" };
+        head = head.child(text(count.clone()).font(k.ty.small).color(k.c.text_muted)
+            .label(format!("{count} in {year} · {order}")).single_line());
+        if current.is_some() { head = head.child(actions(k, current)); }
+        let controls = row().key("expenses/bills").gap(8.0).items_center().flex_wrap()
+            .child(filter(s, d, k, layer, year)).children(tags).child(search(s, k));
+        head = head.child(el().grow(1.0)).child(controls);
+        let mut list = col().w_full().gap(8.0);
+        if ids.is_empty() {
+            let what = ui.category.and_then(|c| d.category(c)).map_or("bills".to_owned(), |c| format!("{} bills", c.name));
+            let tagged = if ui.tags.is_active() { format!(" tagged {}", ui.tags.words()) } else { String::new() };
+            let matching = if ui.search.text.is_empty() { String::new() } else { format!(" matching “{}”", ui.search.text.trim()) };
+            list = list.child(text(format!("No {what}{tagged}{matching} in {year}.")).font(k.ty.ui).color(k.c.text_muted)
+                .wrap().key("expenses/bills/none").py(18.0));
+        } else {
+            list = list.child(table(s, k, &ids, width));
+        }
+        let mut hint = row().w_full().items_center().gap(8.0)
+            .child(text("Select a bill to edit or delete it. Double-click or press Return to edit.")
+                .font(k.ty.small).color(k.c.text_muted).wrap().shrink().min_w(0.0).grow(1.0));
+        if current.is_none() { hint = hint.child(actions(k, None)); }
+        list.child(hint)
     };
-    let mut head = row().w_full().gap(12.0).items_center().flex_wrap().child(tabs).child(row().grow(1.0));
-    if let Some(t) = trailing {
-        head = head.child(t);
-    }
-    ui::card(k).key("expenses/lower").padding(16.0).gap(12.0).child(head).child(body)
+    col().key("expenses/lower").w_full().mt(3.0).pt(19.0).gap(10.0)
+        .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base).child(head).child(body)
 }
 
-/// The bill list's heading items and body.
-fn section(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, year: i32, width: f32) -> (El, El) {
-    let ui = &s.expenses;
-    let ids = d.bill_list(year, ui.scope, ui.category);
-    let current = selected(s, &ids);
-    let count = format!("{} in {year} \u{b7} newest first", crate::model::book::plural(ids.len(), "bill"));
-    // Edit… and Delete… act on the selected bill, as Edit… and Delete… on Net worth's snapshots.
-    let trailing = row()
-        .key("expenses/bills")
-        .gap(6.0)
-        .items_center()
-        .child(text(count).font(k.ty.small).color(k.c.text_muted).single_line().mr(6.0))
-        .child(
-            ui::buttons::section_action("Edit…")
-                .disabled(current.is_none())
-                .on_press(move |s: &mut App, tx: &mut Tx| {
-                    if let Some(id) = current {
-                        s.open_edit_bill_focused(id, tx);
-                    }
-                })
-                .build(k)
-                .key("expenses/bills/edit"),
-        )
-        .child(
-            ui::buttons::section_action("Delete…")
-                .disabled(current.is_none())
-                .on_press(move |s: &mut App, _: &mut Tx| {
-                    if let Some(id) = current {
-                        s.ask_delete_bill(id);
-                    }
-                })
-                .build(k)
-                .key("expenses/bills/delete"),
-        )
-        .child(filter(s, d, k, layer, year));
-    let body = if ids.is_empty() {
-        let what = ui.category.and_then(|c| d.category(c)).map_or("bills".to_owned(), |c| format!("{} bills", c.name));
-        let tagged = if ui.tags.is_active() { format!(" tagged {}", ui.tags.words()) } else { String::new() };
-        text(format!("No {what}{tagged} in {year}.")).font(k.ty.ui).color(k.c.text_muted).key("expenses/bills/none")
-    } else {
-        col()
-            .w_full()
-            .gap(8.0)
-            .child(table(s, k, &ids, width))
-            .child(
-                text("Select a bill to edit or delete it; double-click or press Return to edit.")
-                    .font(k.ty.small)
-                    .color(k.c.text_muted),
-            )
+fn actions(k: &Kit, current: Option<BillId>) -> El {
+    row().items_center().gap(2.0)
+        .child(ui::buttons::section_action("Edit…").disabled(current.is_none())
+            .on_press(move |s: &mut App, tx: &mut Tx| {
+                if let Some(id) = current { s.open_edit_bill_focused(id, tx); }
+            }).build(k).key("expenses/bills/edit"))
+        .child(ui::buttons::section_action("Delete…").disabled(current.is_none())
+            .on_press(move |s: &mut App, _: &mut Tx| {
+                if let Some(id) = current { s.ask_delete_bill(id); }
+            }).build(k).key("expenses/bills/delete"))
+}
+
+fn search(s: &App, k: &Kit) -> El {
+    let mut look = k.clone();
+    look.c.bg_base = theme::group(k);
+    look.ty.ui_compact = theme::body(12.5, 450.0, 17.0);
+    look.elevation = look.elevation.with_input(Vec::new());
+    look.metrics.field = Some(rune_kit::FieldMetrics { radius: 15.0, padding_x: 10.0, ..rune_kit::FieldMetrics::kit(k) });
+    let search = TextInput::new(&s.expenses.search).width(Some(154.0)).height(30.0).label("Search bills")
+        .placeholder("Search bills").leading_icon(&icons::SEARCH).leading_icon_size(15.0)
+        .on_edit(|s: &mut App| &mut s.expenses.search)
+        .on_change(|s: &mut App, _: &mut Tx| s.expenses.bills.clear_selection());
+    let search = if s.expenses.search.text.is_empty() { search } else {
+        search.clear_button().on_action(|s: &mut App, tx: &mut Tx| {
+            s.expenses.search = rune::TextEdit::default();
+            s.expenses.bills.clear_selection();
+            tx.focus("expenses/bills/search", false);
+        })
     };
-    (trailing, body)
+    search.build(&look).key("expenses/bills/search")
 }
 
 /// The category filter: all categories, or one of those in scope with bills this year.
@@ -123,6 +125,9 @@ fn filter(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, year: i32) -> El {
             .map(|c| SelectOption::new(c.id.to_string(), category_label(d, c.id))),
     );
     let current = ui.category.map_or("all".to_owned(), |c| c.to_string());
+    let mut look = k.clone();
+    look.c.text_base = k.c.text_muted;
+    look.ty.ui_medium = theme::body(12.8, 485.0, 18.0);
     Select::options("expenses/bills/filter", &options)
         .label("Category")
         .current(Some(&current))
@@ -130,7 +135,7 @@ fn filter(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, year: i32) -> El {
         .on_choose(|s: &mut App, id: &str, _: &mut Tx| {
             s.expenses.category = id.parse().ok().map(CategoryId);
         })
-        .build(k, layer)
+        .build(&look, layer).max_w(186.0)
 }
 
 /// `width`: the room the table has, which the Tags column gives way to in a narrow window
@@ -139,37 +144,67 @@ fn table(s: &App, k: &Kit, ids: &[BillId], width: f32) -> El {
     let d = &s.data;
     // Positions in `data.bills`, so cells look bills up without searching.
     let pos: HashMap<BillId, usize> = d.bills.iter().enumerate().map(|(i, b)| (b.id, i)).collect();
-    let rows: Rc<Vec<usize>> = Rc::new(ids.iter().filter_map(|id| pos.get(id).copied()).collect());
+    let mut rows: Vec<usize> = ids.iter().filter_map(|id| pos.get(id).copied()).collect();
+    if s.expenses.bills.sort() == Some(("date", SortDir::Ascending)) { rows.reverse(); }
+    let rows = Rc::new(rows);
     let count = rows.len();
-    let height = k.text_size(30.0) + k.text_size(28.0) * count.min(VISIBLE_ROWS) as f32 + 2.0;
+    let style = TableStyle {
+        row_height: 43.0, header_height: 33.0, cell_pad: 2.0, font: k.ty.ui,
+        header_font: theme::body(12.5, 475.0, 18.0), text: k.c.text_muted, selected: theme::selected(k),
+        rule: k.c.border_weak, ..TableStyle::from_kit(k)
+    };
+    let height = style.header_height + style.row_height * count.min(VISIBLE_ROWS) as f32 + 2.0;
     let kit = k.clone();
     let symbol = s.symbol().to_owned();
     let (cells, ids_of) = (rows.clone(), rows);
+    // A tag from another year should still be manageable, without
+    // reserving a whole column for empty cells. Keep columns stable
+    // while typing in Search or narrowing to one category.
+    let tagged = width >= 545.0 && d.bills_in(Period::year(s.expenses.year(s.today)), s.expenses.scope)
+        .any(|b| !b.tags.is_empty());
+    let category_weight = if width < 740.0 || tagged { 0.74 } else { 1.28 };
     let table = Table::new(
         |s: &App| &s.expenses.bills,
         |s: &mut App| &mut s.expenses.bills,
         move |_: &App| count,
         move |s: &App, i| Cow::Owned(ids_of.get(i).and_then(|j| s.data.bills.get(*j)).map(|b| row_id(b.id)).unwrap_or_default()),
     )
-    .name("Bills")
-    .column(TableColumn::new("date", "Date").width(110.0).min(96.0))
-    .column(TableColumn::new("category", "Category").width(140.0).min(90.0))
-    .column(TableColumn::new("detail", "Payee and note").flex(1.0).min(100.0));
-    // The Tags column appears with the book's first tag.
-    let table = if d.bills.iter().any(|b| !b.tags.is_empty()) { table.column(TableColumn::new("tags", "Tags").width((width - 110.0 - 140.0 - 112.0 - 120.0).clamp(84.0, 150.0)).min(70.0)) } else { table };
+    .name("Bills").style(style)
+    .column(TableColumn::new("date", "Date").width(if width > 780.0 { 146.0 } else { 104.0 }).min(90.0).sortable())
+    .column(TableColumn::new("detail", "Payee").flex(1.0).min(78.0))
+    .column(TableColumn::new("category", "Category").flex(category_weight).min(70.0));
+    // The chips yield space to the amount as the window narrows.
+    let table = if tagged {
+        table.column(TableColumn::new("tags", "Tags").width((width * 0.19).clamp(80.0, 165.0)).min(66.0))
+    } else { table };
+    let amount_w = if width >= 740.0 { 125.0 } else { 93.0 };
+    let amount_min = 84.0;
+    let cell_w = s.expenses.bills.column_width("amount").unwrap_or(amount_w).max(amount_min) - 2.0 * style.cell_pad;
     let table = table
-    .column(TableColumn::new("amount", "Amount").width(112.0).min(84.0).align(Align::End))
-    .cell(move |s: &App, i, col| {
+    .column(TableColumn::new("amount", "Amount").width(amount_w).min(amount_min).align(Align::End))
+    .column(TableColumn::new("open", "").label("Edit bill").width(27.0).min(24.0).resizable(false))
+    .cell(move |s: &App, i, column| {
         let Some(b) = cells.get(i).and_then(|j| s.data.bills.get(*j)) else { return Cell::text("") };
-        match col {
+        match column {
             "date" => Cell::text(b.date.short()),
             "category" => Cell::text(category_label(&s.data, b.category)),
-            "detail" => match (b.payee.trim(), b.note.trim()) {
-                ("", "") => Cell::text("—").muted(),
-                (p, "") => Cell::text(p),
-                ("", n) => Cell::text(n).muted(),
-                (p, n) => Cell::text(format!("{p} · {n}")),
-            },
+            "detail" => {
+                let category = category_label(&s.data, b.category);
+                let payee = if b.payee.is_empty() { &category } else { &b.payee };
+                let mut lead = col().w(0.0).min_w(0.0).grow(1.0)
+                    .child(text(payee.clone()).font(kit.ty.ui_medium).color(kit.c.text_base).single_line().truncate().help_when_truncated(payee.clone()));
+                if !b.note.is_empty() {
+                    lead = lead.child(text(b.note.clone()).font(kit.ty.small).color(kit.c.text_muted).single_line().truncate().help_when_truncated(b.note.clone()));
+                }
+                Cell::el(row().w_full().gap(9.0).items_center().child(badges::bill(&kit, &category, payee).disc(28.0)).child(lead))
+            }
+            "open" => {
+                let id = b.id;
+                Cell::el(row().size(23.0, 26.0).radius(8.0).center().key(format!("expenses/bills/open-{id}"))
+                    .cursor(rune::Cursor::Pointer).hover_fill(kit.c.hover).role("button").label("Edit bill")
+                    .on_press(move |s: &mut App, tx: &mut Tx| s.open_edit_bill_focused(id, tx))
+                    .child(icon(&icons::CHEVRON_RIGHT, 13.0).color(kit.c.icon_muted)))
+            }
             // Chips, on one line: a long tag shortens with an ellipsis, and what doesn't fit
             // the column is cut at its edge (widen the column, or open the bill, to see all).
             "tags" => {
@@ -177,10 +212,10 @@ fn table(s: &App, k: &Kit, ids: &[BillId], width: f32) -> El {
                     Cell::text("")
                 } else {
                     let chips = b.tags.iter().map(|t| crate::ui::chip::Chip::<()>::new(t.clone()).shrink_to(48.0).build(&kit).key(format!("tag-{}", crate::model::tags::tag_key(t))));
-                    Cell::el(rune::row().w_full().gap(4.0).items_center().clip_rounded(0.0).label(b.tags.join(", ")).children(chips))
+                    Cell::el(rune::row().w_full().gap(4.0).items_center().clip_rounded(0.0).label(b.tags.join(", ")).help(b.tags.join(", ")).children(chips))
                 }
             }
-            _ => Cell::el(MoneyText::new(b.amount, &symbol).compact_if_huge().style(kit.ty.text_small).build(&kit).w_full()),
+            _ => Cell::el(MoneyText::new(b.amount, &symbol).compact_if_huge().style(kit.ty.ui_medium).column(&kit, cell_w)),
         }
     })
     .on_open(|s: &mut App, id: &str, tx: &mut Tx| {
@@ -188,9 +223,12 @@ fn table(s: &App, k: &Kit, ids: &[BillId], width: f32) -> El {
             s.open_edit_bill_focused(id, tx);
         }
     })
-    .zebra(true)
+    .row({
+        let rule = k.c.border_weak;
+        move |_, _, r| r.border_sides([0.0, 0.0, 1.0, 0.0], rule)
+    })
     .scroll_bar(true)
     .build(s, k)
     .h(height);
-    col().w_full().clip_rounded(k.radius.md).child(table)
+    col().w_full().child(table)
 }

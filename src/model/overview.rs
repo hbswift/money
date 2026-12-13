@@ -71,6 +71,9 @@ pub struct Outlook {
     pub high: Money,
     /// How many scenarios the range spans.
     pub scenarios: usize,
+    /// The annual path of each scenario in book order, for the small chart.
+    /// Reuse the calculations that produced the headline and range.
+    pub annual: Vec<Vec<Money>>,
 }
 
 impl Outlook {
@@ -110,10 +113,12 @@ impl Data {
     pub fn outlook(&self, years: u32) -> Option<Outlook> {
         let chosen = self.expected_scenario()?;
         let mut picked = None;
+        let mut annual = Vec::with_capacity(self.scenarios.len());
         let (mut low, mut high) = (None::<Money>, None::<Money>);
         for s in &self.scenarios {
             let p = self.project(s, years)?;
             let end = p.at_year(years).net_worth;
+            annual.push(p.points.iter().step_by(12).map(|t| t.net_worth).collect());
             low = Some(low.map_or(end, |l| l.min(end)));
             high = Some(high.map_or(end, |h| h.max(end)));
             if s.id == chosen.id {
@@ -133,6 +138,7 @@ impl Data {
             low: low.unwrap_or(net_worth),
             high: high.unwrap_or(net_worth),
             scenarios: self.scenarios.len(),
+            annual,
         })
     }
 }

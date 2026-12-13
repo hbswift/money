@@ -169,11 +169,11 @@ fn a_balance_retyped_at_the_amount_offered_was_typed_by_hand_and_stands() {
     rt.update(move |s, _| {
         s.data.allow_prices_in("USD");
         s.open_update_balances(None);
-        // The same amount, typed over what the form offered (grouped, where it was plain).
+        // The same amount, typed over what the form offered (plain, where it was grouped).
         if let Some(l) = s.networth.update.as_mut().and_then(|f| f.lines.iter_mut().find(|l| l.account == brokerage)) {
-            let plain = l.amount.edit.text.clone();
-            let retyped = offered.format("");
-            assert_ne!(plain, retyped, "{plain} / {retyped}");
+            let grouped = l.amount.edit.text.clone();
+            let retyped = offered.format_plain();
+            assert_ne!(grouped, retyped, "{grouped} / {retyped}");
             l.amount.edit = rune::TextEdit::new(retyped);
         }
         s.submit_update_balances();

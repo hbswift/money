@@ -325,6 +325,15 @@ impl Data {
         months
     }
 
+    /// Each prior-year comparison starts with the first tracked month.
+    /// A tracked month without bills is a real zero, even after filtering.
+    pub fn prior_months(&self, year: i32, scope: Scope) -> [Option<Money>; 12] {
+        if !self.has_bills(Period::year(year - 1), scope) { return [None; 12]; }
+        let first = self.first_bill_date().filter(|d| d.year() == year - 1).map_or(1, |d| d.month() as usize);
+        let prior = self.monthly_totals(year - 1, scope);
+        std::array::from_fn(|i| (i + 1 >= first).then_some(prior[i]))
+    }
+
     /// Spending by category and month in `year`, with row and column totals.
     pub fn month_grid(&self, year: i32, scope: Scope) -> MonthGrid {
         let mut by_category: HashMap<CategoryId, [Money; 12]> = HashMap::new();
@@ -385,8 +394,28 @@ impl Data {
     /// Ids of the bills in `year` and `scope` (and `category`, if given), newest first; bills on
     /// the same date newest-logged first.
     pub fn bill_list(&self, year: i32, scope: Scope, category: Option<CategoryId>) -> Vec<BillId> {
-        let mut bills: Vec<&Bill> =
-            self.bills_in(Period::year(year), scope).filter(|b| category.is_none_or(|c| b.category == c)).collect();
+        self.matching_bills(year, scope, category, "")
+    }
+
+    /// Search only within the visible bill list. Summaries and the monthly
+    /// grid still describe the entire year, scope and active tag filter.
+    pub fn matching_bills(&self, year: i32, scope: Scope, category: Option<CategoryId>, search: &str) -> Vec<BillId> {
+        let query = search.trim().to_lowercase();
+        let symbol = self.symbol().to_lowercase();
+        let matches = |b: &&Bill| {
+            query.is_empty()
+                || b.payee.to_lowercase().contains(&query)
+                || b.note.to_lowercase().contains(&query)
+                || b.tags.iter().any(|t| t.to_lowercase().contains(&query))
+                || self.category(b.category).is_some_and(|c| c.name.to_lowercase().contains(&query))
+                || b.amount.format_plain().contains(&query)
+                || b.amount.format(&symbol).contains(&query)
+                || b.date.short().to_lowercase().contains(&query)
+        };
+        let mut bills: Vec<&Bill> = self.bills_in(Period::year(year), scope)
+            .filter(|b| category.is_none_or(|c| b.category == c))
+            .filter(matches)
+            .collect();
         bills.sort_unstable_by(|a, b| b.date.cmp(&a.date).then(b.id.cmp(&a.id)));
         bills.into_iter().map(|b| b.id).collect()
     }

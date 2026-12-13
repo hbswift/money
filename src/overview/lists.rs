@@ -4,31 +4,35 @@
 //! Keys: `overview/changes` (link `overview/all-accounts`, rows `overview/change-{id}`),
 //! `overview/bills` (link `overview/all-bills`, rows `overview/bill-{id}`).
 
-use rune::{El, TextStyle, Tx, icon, row, text};
+use rune::{Align, El, Tx, col, icon, row, text};
 use rune_kit::{Kit, SegmentedControl};
 
-use crate::app::{App, Route};
-use crate::model::Date;
-use crate::ui::theme::{CARD_LABEL, tabular};
-use crate::ui::{MoneyText, card, icons};
+use super::Destination;
+use crate::app::App;
+use crate::model::{AccountCategory, Date, Money};
+use crate::ui::{MoneyText, badges, icons, theme};
 
-const ROWS: usize = 5;
+pub(super) const ROWS: usize = 4;
 
-pub fn view(s: &App, k: &Kit) -> Option<El> {
+pub fn view(s: &App, k: &Kit, width: f32) -> Option<El> {
     let changes = changes(s, k);
     let bills = bills(s, k);
     if changes.is_none() && bills.is_none() {
         return None;
     }
-    let mut r = row().key("overview/lists").w_full().gap(14.0).items_stretch();
-    for block in [changes, bills].into_iter().flatten() {
-        r = r.child(block.grow(1.0).w(0.0));
+    let stacked = width < 755.0;
+    let mut r = if stacked { col().gap(20.0) } else { row().gap(37.0).items_start() };
+    r = r.key("overview/lists").w_full().pt(4.0);
+    for (block, weight) in [(changes, 1.055), (bills, 1.0)] {
+        if let Some(block) = block {
+            r = r.child(if stacked { block.w_full() } else { block.grow(weight).w(0.0) });
+        }
     }
     Some(r)
 }
 
-/// A list card's heading: its title and a link to the screen with the rest.
-fn head(k: &Kit, title: String, link: &str, key: &str, route: Route) -> El {
+/// A list heading: its title and a link to the screen with the rest.
+fn head(k: &Kit, title: String, link: &str, key: &str, route: Destination) -> El {
     let go = row()
         .key(key.to_owned())
         .gap(4.0)
@@ -38,42 +42,36 @@ fn head(k: &Kit, title: String, link: &str, key: &str, route: Route) -> El {
         .focusable(true)
         .press_on_return()
         .cursor(rune::Cursor::Pointer)
-        .on_press(move |s: &mut App, _: &mut Tx| {
-            // "All accounts" and "All bills" mean those lists, whichever tab was left showing.
-            match route {
-                Route::NetWorth => s.networth.tab = crate::networth::Tab::Accounts,
-                Route::Expenses => s.expenses.grid_tab = false,
-                _ => {}
-            }
-            s.navigate(route);
-        })
-        .child(text(link.to_owned()).font(k.ty.ui).color(k.c.text_muted).a11y_hidden())
-        .child(icon(&icons::CHEVRON_RIGHT, 12.0).color(k.c.text_muted));
-    row()
-        .w_full()
-        .px(20.0)
-        .py(9.0)
-        .items_center()
-        .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
-        .child(text(title).font(TextStyle { size: 15.0, line_height: 20.0, ..CARD_LABEL }).color(k.c.text_base).role("heading").grow(1.0).shrink().min_w(0.0).single_line().truncate())
+        .on_press(move |s: &mut App, _: &mut Tx| route.open(s))
+        .child(text(link.to_owned()).font(k.ty.ui).color(k.c.text_accent).a11y_hidden())
+        .child(icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.text_accent));
+    let (main, since) = title.split_once(" since ").map_or((title.as_str(), None), |(a, b)| (a, Some(b)));
+    row().w_full().gap(8.0).h(35.0).pb(6.0).items_center().label(title.clone())
+        .child(text(main.to_owned()).font(theme::SECTION_TITLE).color(k.c.text_base).role("heading").single_line())
+        .children(since.map(|d| text(format!("since {d}")).font(k.ty.ui).color(k.c.text_muted).single_line().truncate().shrink().min_w(0.0)))
+        .child(rune::el().grow(1.0))
         .child(k.focus_ring(go, 2.0, 2.0))
 }
 
-/// A row: a name with a muted second part, then cells at the end.
-fn line(k: &Kit, key: String, lead: Option<El>, name: &str, kind: &str, cells: Vec<El>, last: bool) -> El {
-    let mut who = row().grow(1.0).w(0.0).min_w(0.0).gap(4.0).items_center();
-    if let Some(l) = lead {
-        who = who.child(l);
-    }
-    who = who.child(text(name.to_owned()).font(k.ty.ui).color(k.c.text_base).single_line().truncate().shrink().min_w(0.0));
+fn line(k: &Kit, key: String, mark: badges::Mark, name: &str, kind: &str, cells: Vec<El>, last: bool) -> El {
+    let mut who = col().grow(1.0).w(0.0).min_w(0.0).gap(1.0)
+        .child(text(name.to_owned()).font(theme::CARD_LABEL).color(k.c.text_base).single_line().truncate());
     if !kind.is_empty() {
-        who = who.child(text(format!("\u{b7} {kind}")).font(k.ty.ui).color(k.c.text_muted).single_line().truncate().shrink_by(4.0).min_w(0.0));
+        who = who.child(text(kind.to_owned()).font(k.ty.small).color(k.c.text_muted).single_line().truncate());
     }
-    let mut r = row().key(key).w_full().px(20.0).h(32.0).gap(14.0).items_center().child(who).children(cells);
-    if !last {
-        r = r.border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak);
-    }
-    r
+    let mut content = row().grow(1.0).min_w(0.0).h_full().gap(10.0).items_center().child(who).children(cells);
+    if !last { content = content.border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak); }
+    row().key(key).w_full().h(53.0).gap(11.0).items_center().child(mark.disc(32.0)).child(content)
+}
+
+fn movement(k: &Kit, sym: &str, to: Money, change: Money, debt: bool) -> El {
+    // This column is the effect on net worth. The underlying balance
+    // (including any credit) stays available under the pointer.
+    let effect = if debt { -change } else { change };
+    let balance = if debt { crate::ui::owed_words(to, sym) } else { to.format(sym) };
+    let hint = format!("Balance {balance}. Change to net worth {}", effect.format_signed(sym));
+    MoneyText::new(effect, sym).change().compact_if_huge().style(theme::CARD_LABEL)
+        .build(k).help(hint.clone()).description(hint)
 }
 
 fn changes(s: &App, k: &Kit) -> Option<El> {
@@ -84,14 +82,6 @@ fn changes(s: &App, k: &Kit) -> Option<El> {
         return None;
     }
     let sym = s.symbol();
-    let amounts = |to: crate::model::Money, change: crate::model::Money, liability: bool| {
-        let mut change = MoneyText::new(change, sym).change().compact_if_huge().style(tabular(k.ty.ui));
-        if liability {
-            change = change.good_when_down();
-        }
-        let balance = MoneyText::new(to, sym).compact_if_huge().style(tabular(k.ty.ui));
-        vec![if liability { balance.owed() } else { balance }.build(k).w(96.0), change.build(k).w(88.0)]
-    };
     let by_place = d.uses_places() && s.overview.changes_by_place;
     let lines: Vec<El> = if by_place {
         // A place's assets and its debts are separate lines; the debt one says "owed" and
@@ -101,30 +91,40 @@ fn changes(s: &App, k: &Kit) -> Option<El> {
         let line_of = |(i, p): (usize, &crate::model::places::PlaceChange)| {
             let half = if p.liability { "liabilities" } else { "assets" };
             let key = format!("overview/place-change-{half}-{}", p.place.as_deref().map(crate::model::places::place_key).unwrap_or_default());
-            let kind = if p.liability { "owed" } else { "" };
-            // Only the change: a place's name and "owed" need the room the balance would take.
-            let change = amounts(p.to, p.change(), p.liability).pop().into_iter().collect();
-            line(k, key, None, p.place.as_deref().unwrap_or("No place"), kind, change, i + 1 == n)
+            let name = p.place.as_deref().unwrap_or("No place");
+            let category = if p.liability { AccountCategory::OtherLiability } else { AccountCategory::OtherAsset };
+            let amount = movement(k, sym, p.to, p.change(), p.liability);
+            let kind = if p.liability { "Amount owed" } else { "Assets" };
+            line(k, key, badges::account(k, category, name), name, kind, vec![amount], i + 1 == n)
         };
         places.iter().enumerate().map(line_of).collect()
     } else {
         let n = rows.len();
         let line_of = |(i, r): (usize, &crate::model::accounts::CompareRow)| {
-            let cells = amounts(r.to.unwrap_or_default(), r.change(), r.is_liability());
-            line(k, format!("overview/change-{}", r.account), None, &r.name, r.category.label(), cells, i + 1 == n)
+            let to = r.to.unwrap_or_default();
+            let amount = movement(k, sym, to, r.change(), r.is_liability());
+            let mark = badges::account(k, r.category, &r.name);
+            let kind = if r.is_liability() && to.is_negative() {
+                crate::ui::owed_words(to, sym)
+            } else if r.category == AccountCategory::CreditCard && r.change().is_negative() {
+                "Lower card balance".into()
+            } else if r.is_liability() {
+                format!("{} owed", if r.change().is_negative() { "Less" } else { "More" })
+            } else { r.category.label().into() };
+            line(k, format!("overview/change-{}", r.account), mark, &r.name, &kind, vec![amount], i + 1 == n)
         };
         rows.iter().enumerate().map(line_of).collect()
     };
     let title = format!("Biggest changes since {}", day(prev, d.latest_snapshot()?.date));
-    let mut c = card(k).key("overview/changes").min_w(0.0).child(head(k, title, "All accounts", "overview/all-accounts", Route::NetWorth));
+    let mut c = col().key("overview/changes").min_w(0.0).child(head(k, title, "All accounts", "overview/all-accounts", Destination::Accounts));
     if d.uses_places() {
         let pick = SegmentedControl::new(&["By account", "By place"], Some(usize::from(by_place)))
             .label("Biggest changes")
             .fit()
             .on_pick(|s: &mut App, i: usize, _: &mut Tx| s.overview.changes_by_place = i == 1)
-            .build(k)
+            .build(&theme::segments(k))
             .key("overview/changes-by");
-        c = c.child(row().w_full().px(20.0).pt(8.0).pb(4.0).child(pick));
+        c = c.child(row().w_full().pb(6.0).child(pick));
     }
     Some(c.children(lines))
 }
@@ -142,11 +142,12 @@ fn bills(s: &App, k: &Kit) -> Option<El> {
     let lines = latest.iter().enumerate().map(|(i, b)| {
         let category = d.category(b.category).map(|c| c.name.as_str()).unwrap_or("");
         let (name, kind) = if b.payee.trim().is_empty() { (category, "") } else { (b.payee.as_str(), category) };
-        let date = text(day(b.date, s.today)).font(k.ty.ui).color(k.c.text_muted).single_line().w(date_w).mr(8.0);
-        let cells = vec![MoneyText::new(b.amount, sym).compact_if_huge().style(tabular(k.ty.ui)).build(k).w(90.0)];
-        line(k, format!("overview/bill-{}", b.id), Some(date), name, kind, cells, i + 1 == n)
+        let mark = badges::bill(k, category, &b.payee);
+        let date = text(day(b.date, s.today)).font(k.ty.small).color(k.c.text_muted).single_line().align(Align::End).w(date_w);
+        let amount = MoneyText::new(b.amount, sym).compact_if_huge().style(theme::CARD_LABEL).build(k).min_w(84.0);
+        line(k, format!("overview/bill-{}", b.id), mark, name, kind, vec![date, amount], i + 1 == n)
     });
-    Some(card(k).key("overview/bills").min_w(0.0).child(head(k, "Latest bills".into(), "All bills", "overview/all-bills", Route::Expenses)).children(lines))
+    Some(col().key("overview/bills").min_w(0.0).child(head(k, "Latest bills".into(), "All bills", "overview/all-bills", Destination::LatestBills)).children(lines))
 }
 
 /// `Nov 18`, or `Nov 18, 2025` when not in `now`'s year.

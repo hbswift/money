@@ -17,6 +17,7 @@ pub mod actions;
 pub mod chooser;
 pub mod crypt;
 pub mod first_launch;
+mod journal;
 pub mod folder;
 pub mod import;
 pub mod keys;
@@ -151,7 +152,9 @@ pub struct FirstLaunch {
 
 impl Default for FirstLaunch {
     fn default() -> FirstLaunch {
-        FirstLaunch { name: TextDraft::new("Home"), color: BookColor::Blue, icon: BookIcon::Book, password: PasswordDraft::default(), again: PasswordDraft::default() }
+        let mut name = TextDraft::new("Home");
+        name.edit.focused = true;
+        FirstLaunch { name, color: BookColor::Blue, icon: BookIcon::Book, password: PasswordDraft::default(), again: PasswordDraft::default() }
     }
 }
 

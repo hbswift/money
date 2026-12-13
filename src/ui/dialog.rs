@@ -12,7 +12,7 @@ use std::rc::Rc;
 use rune::{El, Key, KeyEvent, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, Dialog, Kit};
 
-use super::icons;
+use super::{icons, theme};
 
 /// The keys printed on a form's two actions when it has a second one.
 pub const RETURN_KEYCAP: &str = "\u{21a9}";
@@ -82,6 +82,8 @@ pub struct FormDialog<S> {
     saved: Option<String>,
     width: f32,
     enabled: bool,
+    book: Option<El>,
+    preview: Option<El>,
 }
 
 impl<S: 'static> FormDialog<S> {
@@ -101,7 +103,23 @@ impl<S: 'static> FormDialog<S> {
             saved: None,
             width: 420.0,
             enabled: true,
+            book: None,
+            preview: None,
         }
+    }
+
+    /// For data entry, keep the destination book in view and the action bar
+    /// pinned while the list of fields scrolls.
+    pub fn in_book(mut self, s: &crate::app::App, k: &Kit) -> Self {
+        self.book = Some(row().gap(7.0).items_center().shrink().min_w(0.0)
+            .child(super::book::book_tile(k, s.book_color(), s.book_icon(), 20.0))
+            .child(text(s.book_name().to_owned()).font(k.ty.ui).color(k.c.text_muted).single_line().truncate().shrink().min_w(0.0)));
+        self
+    }
+
+    pub fn preview(mut self, e: El) -> Self {
+        self.preview = Some(e);
+        self
     }
 
     /// Whether the primary button can be pressed (default true): off while what it needs is
@@ -182,8 +200,27 @@ impl<S: 'static> FormDialog<S> {
         }
         let submit = press(submit, &self.submit).build(k);
         let cancel = press(Button::new(self.cancel_label).variant(ButtonVariant::Ghost), &self.cancel).build(k);
-        let mut footer = row().gap(8.0).child(cancel.key(format!("{}/cancel", self.key)));
-        let mut body = col().w_full().gap(14.0);
+        let sheet = self.book.is_some();
+        let cancel = cancel.key(format!("{}/cancel", self.key));
+        let mut footer = row().gap(8.0).items_center();
+        let mut body = col().w_full().gap(if sheet { 17.0 } else { 14.0 });
+        if let Some(book) = self.book {
+            let head = row().w_full().items_center().gap(12.0)
+                .child(text(self.title.clone()).font(theme::display(19.0)).color(k.c.text_base).role("heading").single_line())
+                .child(rune::el().grow(1.0)).child(book);
+            body = body.px(24.0).pt(24.0).pb(2.0).child(head);
+            if let Some(d) = &self.description {
+                body = body.child(text(d.clone()).font(k.ty.small).color(k.c.text_muted).wrap());
+            }
+            footer = footer.w_full().px(4.0);
+            if let Some(preview) = self.preview {
+                footer = footer.child(preview.grow(1.0).w(0.0).min_w(0.0)).child(cancel);
+            } else {
+                footer = footer.child(cancel.ml(-10.0)).child(rune::el().grow(1.0));
+            }
+        } else {
+            footer = footer.child(cancel);
+        }
         if let Some(line) = self.saved {
             let ink = super::theme::gain(k);
             body = body.child(
@@ -215,15 +252,35 @@ impl<S: 'static> FormDialog<S> {
             .open(self.open)
             .width(self.width)
             .fit()
-            .body_padded(true)
+            .header(!sheet)
+            .body_padded(!sheet)
             .body_scrollable(true)
             .close_button(false)
             .child(body)
             .footer(footer);
-        if let Some(desc) = self.description {
-            d = d.description(desc);
+        if sheet {
+            // Blur below the modal, leaving its own calendar and menus sharp.
+            if self.open {
+                layer.insert(0, rune::el().key(format!("{}/frost", self.key)).absolute(0.0, 0.0)
+                    .w_full().h_full().backdrop_blur(2.1).a11y_hidden());
+            }
+            let mut look = k.clone();
+            look.c.border_base = rune::Color::TRANSPARENT;
+            look.elevation.overlay = vec![
+                rune::Shadow { y: 4.0, blur: 10.0, color: k.c.black.alpha(0.13), ..Default::default() },
+                rune::Shadow { y: 20.0, blur: 58.0, color: k.c.black.alpha(if k.dark { 0.5 } else { 0.20 }), ..Default::default() },
+            ];
+            if let Some(m) = &mut look.metrics.dialog {
+                m.fill = Some(theme::pair(k, "#f6f7f9", "#26292f"));
+                m.border_color = Some(theme::pair(k, "#18243b", "#ffffff").alpha(0.16));
+            }
+            closes(d, &self.cancel).build(&look, layer);
+        } else {
+            if let Some(desc) = self.description {
+                d = d.description(desc);
+            }
+            closes(d, &self.cancel).build(k, layer);
         }
-        closes(d, &self.cancel).build(k, layer);
     }
 }
 

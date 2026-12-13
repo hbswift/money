@@ -47,12 +47,13 @@ pub struct PasswordInput<'a> {
     placeholder: String,
     new: bool,
     autofocus: bool,
+    lock: bool,
 }
 
 impl<'a> PasswordInput<'a> {
     /// A field for the password a book already has (`current-password`).
     pub fn new(draft: &'a PasswordDraft, label: impl Into<String>) -> PasswordInput<'a> {
-        PasswordInput { draft, label: label.into(), key: None, help: None, placeholder: String::new(), new: false, autofocus: false }
+        PasswordInput { draft, label: label.into(), key: None, help: None, placeholder: String::new(), new: false, autofocus: false, lock: false }
     }
 
     /// A password being set (`new-password`), so a password manager offers to make one.
@@ -76,6 +77,11 @@ impl<'a> PasswordInput<'a> {
         self
     }
 
+    pub fn lock_icon(mut self) -> Self {
+        self.lock = true;
+        self
+    }
+
     pub fn autofocus(mut self) -> Self {
         self.autofocus = true;
         self
@@ -92,6 +98,9 @@ impl<'a> PasswordInput<'a> {
             .invalid(self.draft.error.is_some())
             .on_edit(move |s: &mut S| &mut edit(s).edit)
             .on_change(move |s: &mut S, _: &mut Tx| clear(s).error = None);
+        if self.lock {
+            input = input.leading_icon(&super::icons::LOCK).leading_icon_size(k.ty.ui_compact.size + 4.0);
+        }
         if self.autofocus {
             input = input.autofocus();
         }

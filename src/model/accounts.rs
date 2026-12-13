@@ -138,11 +138,18 @@ impl Snapshot {
     /// Assets, liabilities and net worth, classifying each balance by its account in
     /// `accounts` (archived ones included). Balances of unknown accounts are ignored.
     pub fn totals(&self, accounts: &[Account]) -> Totals {
+        Totals::from_balances(accounts, self.balances.iter().map(|b| (b.account, b.amount)))
+    }
+}
+
+impl Totals {
+    /// The same arithmetic for recorded balances and the preview while typing.
+    pub fn from_balances(accounts: &[Account], balances: impl IntoIterator<Item = (AccountId, Money)>) -> Totals {
         let mut t = Totals::default();
-        for b in &self.balances {
-            match accounts.iter().find(|a| a.id == b.account).map(Account::kind) {
-                Some(AccountKind::Asset) => t.assets += b.amount,
-                Some(AccountKind::Liability) => t.liabilities += b.amount,
+        for (account, amount) in balances {
+            match accounts.iter().find(|a| a.id == account).map(Account::kind) {
+                Some(AccountKind::Asset) => t.assets += amount,
+                Some(AccountKind::Liability) => t.liabilities += amount,
                 None => {}
             }
         }

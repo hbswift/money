@@ -49,7 +49,10 @@ pub struct Ui {
     pub invest: invest::Form,
     /// Years ahead, 1 to 40.
     pub horizon: u32,
-    /// The scenario whose assumptions are being edited (the first when unset or gone).
+    pub custom_horizon: bool,
+    pub by_year: bool,
+    pub scenario_menu: rune_kit::SelectState,
+    /// The scenario whose assumptions are being edited (Overview's choice by default).
     pub selected: Option<ScenarioId>,
     /// The chart point under the pointer.
     pub hover: Option<usize>,
@@ -69,6 +72,9 @@ impl Default for Ui {
             view: View::default(),
             invest: invest::Form::default(),
             horizon: DEFAULT_HORIZON,
+            custom_horizon: false,
+            by_year: false,
+            scenario_menu: Default::default(),
             selected: None,
             hover: None,
             menu_open: false,
@@ -108,6 +114,18 @@ pub struct NameForm {
 /// Headless scenes for this screen (`--scene <name>`).
 pub const SCENES: &[Scene] = &[
     ("projections", |s| *s = App::scene(demo::data(), Route::Projections)),
+    ("projections-stale", |s| {
+        *s = App::scene(demo::data(), Route::Projections);
+        s.today = s.today.add_months(14);
+    }),
+    ("projections-years", |s| {
+        *s = App::scene(demo::data(), Route::Projections);
+        s.projections.by_year = true;
+    }),
+    ("projections-custom", |s| {
+        *s = App::scene(demo::data(), Route::Projections);
+        s.set_projection_horizon(7);
+    }),
     ("projections-empty", |s| *s = App::scene(Data::new_file(), Route::Projections)),
     ("projections-places", |s| *s = App::scene(crate::model::demo_more::placed(), Route::Projections)),
     // A card in credit: it starts below zero and is held there (nothing is owed or paid).
@@ -239,11 +257,11 @@ fn thin_data() -> Data {
 
 /// The switch between the two views, first among the toolbar's scope controls.
 fn view_switch(s: &App, k: &Kit) -> El {
-    rune_kit::SegmentedControl::new(&["Scenarios", "A regular investment"], Some(usize::from(s.projections.view == View::Invest)))
+    rune_kit::SegmentedControl::new(&["Scenarios", "Regular investment"], Some(usize::from(s.projections.view == View::Invest)))
         .label("View")
-        .fit()
+        .width(Some(228.0)).scrolls(false)
         .on_pick(|s: &mut App, i: usize, _: &mut Tx| s.projections.view = if i == 1 { View::Invest } else { View::Scenarios })
-        .build(k)
+        .build(&crate::ui::theme::segments(k))
         .key("projections/view")
 }
 
@@ -295,24 +313,26 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         n => format!("{n} scenarios"),
     };
     dialogs::build(s, k, layer);
-    let (presets, stepper) = chart::horizon(s, k);
-    let add = crate::ui::buttons::secondary("New scenario")
+    let add = crate::ui::buttons::primary("New scenario")
         .icon(&icons::PLUS)
         .on_press(|s: &mut App, _: &mut Tx| s.open_new_scenario())
         .build(k)
         .key("projections/new-scenario");
-    let header = header.subtitle(subtitle).scope(presets).scope(stepper).action(add);
+    let header = header.subtitle(subtitle).action(add);
     let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
     let page_w = crate::ui::page_width(cx.window_size().0, sidebar);
-    let columns = crate::model::projection::milestone_years(s.projections.horizon).len();
-    let wide = page_w >= 860.0 && milestones::fits(columns, (page_w - 14.0) * 0.85 / 2.0, s.symbol());
-    let (milestones, assumptions) = (milestones::build(s, k, &projections), assumptions::build(s, k, layer, &projections));
+    let wide = page_w >= 875.0;
+    let chart = chart::build(s, k, &projections, snapshot.date, page_w);
+    let assumptions = assumptions::build(s, k, layer, &projections);
+    let summary = milestones::summary(s, k, &projections, snapshot.date);
     let lower = if wide {
-        rune::row().key("projections/lower").w_full().gap(14.0).items_start().child(milestones.grow(0.85).w(0.0)).child(assumptions.grow(1.15).w(0.0))
+        rune::row().gap(38.0).items_start().child(summary.grow(0.77).w(0.0)).child(assumptions.grow(1.23).w(0.0))
     } else {
-        rune::col().key("projections/lower").w_full().gap(14.0).child(assumptions).child(milestones)
+        rune::col().gap(20.0).child(summary.w_full()).child(assumptions.w_full())
     };
-    header.over(page(k, "projections", [chart::build(s, k, &projections, snapshot.date), lower]))
+    let lower = lower.key("projections/lower").w_full().pt(16.0).border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak);
+    let detail = milestones::build(s, k, &projections, snapshot.date, page_w);
+    header.over(page(k, "projections", [chart, lower, detail]))
 }
 
 /// `1 year`, `5 years`.

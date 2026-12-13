@@ -63,13 +63,31 @@ fn tab_order(route: Route, n: usize) -> Vec<String> {
 #[test]
 fn tab_follows_the_visual_order() {
     // Sidebar first (top to bottom), then the page header's actions left to right, then the page.
-    let nw = tab_order(Route::NetWorth, 8);
+    let nw = tab_order(Route::NetWorth, 9);
+    assert_eq!(nw[0], "sidebar-toggle-button", "{nw:?}");
     let at = |keys: &[String], k: &str| keys.iter().position(|x| x == k).unwrap_or_else(|| panic!("{k} not in {keys:?}"));
     assert!(at(&nw, "networth/add-account") < at(&nw, "networth/update-balances"), "{nw:?}");
-    let ex = tab_order(Route::Expenses, 8);
+    let ex = tab_order(Route::Expenses, 9);
     assert!(at(&ex, "expenses/manage-categories") < at(&ex, "expenses/add-bill"), "{ex:?}");
-    let pr = tab_order(Route::Projections, 12);
-    assert!(at(&pr, "projections/horizon-less") < at(&pr, "projections/horizon-more"), "{pr:?}");
+    let mut rt = open(Route::Projections);
+    rt.click("projections/horizon-presets/segment6"); // Custom reveals the stepper.
+    frames(&mut rt, 3);
+    assert_eq!(focused_key(&rt).as_deref(), Some("projections/horizon-less"));
+    press(&mut rt, Key::Tab);
+    assert_eq!(focused_key(&rt).as_deref(), Some("projections/horizon-more"));
+}
+
+#[test]
+fn the_sidebar_toggle_is_first_in_the_accessibility_tree_and_clickable_in_both_positions() {
+    let mut rt = open(Route::Overview);
+    for open in [true, false] {
+        let tree = rt.accessibility_json();
+        let first = find(&tree, &|n| n["role"] == "button").unwrap_or_else(|| panic!("no buttons"));
+        assert_eq!(first["name"], if open { "Hide sidebar" } else { "Show sidebar" }, "{first}");
+        rt.click("sidebar-toggle-button");
+        frames(&mut rt, 35);
+        assert_eq!(rt.state.sidebar.is_open(), !open);
+    }
 }
 
 #[test]

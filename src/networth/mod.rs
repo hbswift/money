@@ -6,7 +6,7 @@
 //! - **Accounts** (`table.rs`): one table that is also the comparison. Pick any two snapshots
 //!   (default: the latest and the one before) and every account shows both balances, the
 //!   change and a year's trend, with assets, liabilities and net worth as total rows. A row
-//!   opens "Edit account" (rename, category, archive/delete).
+//!   opens the account, its chart and any holdings.
 //! - **Snapshots** (`history.rs`): every snapshot, with edit and delete.
 //!
 //! Before the first snapshot the block and tabs give way to a prompt to record balances.
@@ -91,6 +91,9 @@ pub struct Ui {
     pub account: Option<AccountId>,
     /// That page's chart's hovered point.
     pub account_hover: Option<usize>,
+    pub account_range: crate::ui::plot::Range,
+    pub holding_order: holdings::Order,
+    pub order_menu: SelectState,
     /// The add / edit holding dialog, while open.
     pub holding: Option<HoldingForm>,
     /// A holding waiting for "Remove holding?" to be confirmed.
@@ -99,6 +102,8 @@ pub struct Ui {
     pub show_archived: bool,
     /// Place groups folded shut in the accounts table: `(under liabilities, place key)`.
     pub collapsed: std::collections::BTreeSet<(bool, String)>,
+    /// Fold Assets and Liabilities independently of their place groups.
+    pub folded: [bool; 2],
     pub compare: ComparePick,
     /// The snapshot list's selection and cursor.
     pub snapshots: TableState,
@@ -120,10 +125,14 @@ impl Default for Ui {
             update: None,
             account: None,
             account_hover: None,
+            account_range: Default::default(),
+            holding_order: Default::default(),
+            order_menu: Default::default(),
             holding: None,
             delete_holding: None,
             show_archived: false,
             collapsed: Default::default(),
+            folded: [false; 2],
             compare: ComparePick::default(),
             snapshots: TableState::new(),
             delete_snapshot: None,
@@ -142,7 +151,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     holding_form::dialogs(s, k, layer);
     crate::prices::currency_dialog(s, k, layer);
     if let Some(a) = s.networth.account.and_then(|id| d.account(id)) {
-        return account::view(s, cx, k, a);
+        return account::view(s, cx, k, a, layer);
     }
     let header = header(s, k);
     if d.accounts.is_empty() {
@@ -166,20 +175,22 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     }
     let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
     let width = crate::ui::page_width(cx.window_size().0, sidebar);
+    let fit = table::Fit::for_width(width);
     let body = match s.networth.tab {
-        Tab::Accounts => table::view(s, k, table::Fit::for_width(width)),
+        Tab::Accounts => table::view(s, k, fit),
         Tab::Snapshots => history::view(s, k),
     };
     let banner = crate::prices::banner(s, k);
-    header.over(page(k, "networth", banner.into_iter().chain([summary::block(s, k, width < 700.0), tabs(s, k, layer), body])))
+    let ledger = rune::col().w_full().gap(10.0).child(tabs(s, k, layer, fit)).child(body);
+    header.over(page(k, "networth", banner.into_iter().chain([summary::block(s, k, width), ledger])))
 }
 
 fn header(s: &App, k: &Kit) -> TopBar {
     let d = &s.data;
     let subtitle = match d.latest_snapshot() {
-        Some(snap) => {
+        Some(_) => {
             let n = d.snapshots.len();
-            format!("as of {} · {n} snapshot{}", snap.date.short(), if n == 1 { "" } else { "s" })
+            format!("{n} snapshot{}", if n == 1 { "" } else { "s" })
         }
         None => "No balances recorded yet".to_owned(),
     };
@@ -235,26 +246,25 @@ fn unrecorded(s: &App, k: &Kit) -> El {
         .children(rows)
 }
 
-fn tabs(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
+fn tabs(s: &App, k: &Kit, layer: &mut Vec<El>, fit: table::Fit) -> El {
     let labels: Vec<&str> = Tab::ALL.iter().map(|t| t.label()).collect();
     let current = Tab::ALL.iter().position(|t| *t == s.networth.tab);
-    let n = s.data.snapshots.len();
     let control = SegmentedControl::new(&labels, current)
-        .trailing(1, rune::text(n.to_string()).font(k.ty.small).color(k.c.text_muted))
+        .segment_size(85.0, 30.0)
         .label("View")
         .as_tabs()
         .scrolls(false)
-        .fit()
         .on_pick(|s: &mut App, i: usize, _: &mut Tx| {
             if let Some(t) = Tab::ALL.get(i) {
                 s.networth.tab = *t;
             }
         })
-        .build(k)
+        .build(&crate::ui::theme::segments(k))
         .key("networth/tabs");
-    let mut r = row().key("networth/tab-row").w_full().gap(12.0).items_center().flex_wrap().child(control).child(row().grow(1.0));
+    let mut r = row().key("networth/tab-row").w_full().gap(6.0).items_center().justify_end().flex_wrap()
+        .child(row().grow(1.0).child(control));
     if s.networth.tab == Tab::Accounts
-        && let Some(p) = table::pickers(s, k, layer)
+        && let Some(p) = table::pickers(s, k, layer, fit)
     {
         r = r.child(p);
     }

@@ -57,6 +57,45 @@ fn extreme_documents_render_on_every_screen_without_panicking() {
 }
 
 #[test]
+fn a_trillion_dollar_balance_is_abbreviated_and_keeps_its_full_label() {
+    let d = demo::extreme();
+    let full = d.current_totals().net_worth.format_whole(d.symbol());
+    for dark in [false, true] {
+        let mut rt = runtime_with(App::scene(d.clone(), Route::NetWorth), dark);
+        rt.frame(0.0);
+        frames(&mut rt, 2);
+        let value = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("networth/headline")).unwrap();
+        assert_eq!(value.text.as_deref(), Some("$1T"));
+        assert_eq!(value.accessible_name.as_deref(), Some(full.as_str()));
+    }
+}
+
+#[test]
+fn letter_currency_symbols_leave_room_for_the_amount() {
+    let currency = crate::model::currency::Currency::by_code("CHF").unwrap();
+    for (name, setup) in crate::scenes() {
+        if !matches!(name, "networth" | "networth-extreme" | "expenses-hover") { continue; }
+        for size in [(860.0, 560.0), (1180.0, 760.0)] {
+            let mut app = App::scene(Data::new_file(), Route::Overview);
+            setup(&mut app);
+            app.data.set_currency(currency);
+            let mut rt = crate::rune_app().init(move || app).headless_runtime(size, rune::Env::new(false, 1.0));
+            rt.frame(0.0);
+            frames(&mut rt, 1);
+            let amounts: Vec<_> = rt.elements().into_iter()
+                .filter(|e| e.text.as_deref().is_some_and(|t| t.contains("CHF"))).collect();
+            assert!(!amounts.is_empty(), "{name}");
+            for e in amounts {
+                assert!(!e.text_cut, "{name} {size:?}: {:?} in {}", e.text, e.path);
+                if let Some([width, _]) = e.text_size {
+                    assert!(width <= e.rect[2] + 1.0, "{name} {size:?}: {:?} too wide", e.text);
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn extreme_documents_survive_a_save_and_reload() {
     let dir = TempDir::new("extreme");
     let d = demo::extreme();
@@ -188,4 +227,35 @@ fn a_read_only_books_folder_loads_but_never_loses_edits() {
     assert!(app.notice.as_deref().is_some_and(|n| n.contains("hasn't been changed")), "{:?}", app.notice);
     assert_eq!(std::fs::read(book_path(&dir.0, "Home")).ok().as_deref(), Some(&b"{ not json"[..]));
     let _ = Store::busy;
+}
+
+#[test]
+fn a_resized_bill_column_keeps_the_exact_amount_on_hover() {
+    let mut data = demo::data();
+    data.set_currency(crate::model::currency::Currency::by_code("CHF").unwrap());
+    let amount = crate::model::Money::from_cents(12_345_678_989);
+    data.bills.iter_mut().max_by_key(|b| b.date).unwrap().amount = amount;
+    let mut rt = runtime_with(App::scene(data, Route::Expenses), false);
+    rt.frame(0.0);
+    frames(&mut rt, 2);
+    let drag = |rt: &mut Runtime<App>, dx: f32| {
+        let grip = rt.elements().into_iter().find(|e| e.accessible_name.as_deref() == Some("Resize Amount")).unwrap();
+        let [x, y, w, h] = grip.rect;
+        let (x, y) = (x + w / 2.0, y + h / 2.0);
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        frames(rt, 1);
+        rt.pointer_move(x + dx, y);
+        frames(rt, 2);
+        rt.pointer_up(x + dx, y);
+        frames(rt, 2);
+    };
+    drag(&mut rt, -70.0);
+    assert_eq!(rt.state.expenses.bills.column_width("amount"), Some(84.0));
+    let full = amount.format("CHF");
+    assert!(rt.elements().iter().any(|e| e.text.as_deref() == Some("CHF123M")
+        && e.help.as_deref() == Some(&full) && !e.text_cut));
+    drag(&mut rt, 110.0);
+    assert!(rt.state.expenses.bills.column_width("amount").unwrap() >= 180.0);
+    assert!(rt.elements().iter().any(|e| e.text.as_deref() == Some(&full) && !e.text_cut));
 }

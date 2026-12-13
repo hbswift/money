@@ -151,13 +151,13 @@ pub fn accounts(s: &App, k: &Kit, width: f32) -> El {
         let labels: Vec<&str> = TaxTreatment::ALL.iter().map(|t| t.label()).collect();
         let tax = SegmentedControl::new(&labels, TaxTreatment::ALL.iter().position(|t| *t == kind))
             .label(format!("{}: how it is taxed", a.name))
-            .fit()
+            .width(Some(310.0))
             .on_pick(move |s: &mut App, i: usize, _: &mut Tx| {
                 if let Some(t) = TaxTreatment::ALL.get(i) {
                     s.set_tax_treatment(id, *t);
                 }
             })
-            .build(k)
+            .build(&crate::ui::theme::segments(k))
             .key(format!("retirement/account-{id}/tax"));
         let guessed = a.tax.is_none() && on;
         let amount = MoneyText::new(balance, sym).whole().compact_if_huge().style(tabular(k.ty.ui)).build(k).w(104.0);
@@ -198,6 +198,7 @@ pub fn accounts(s: &App, k: &Kit, width: f32) -> El {
         .color(k.c.text_muted)
         .wrap();
     section(k, "retirement/accounts", "What counts toward retirement", None, col().w_full().gap(10.0).child(col().w_full().children(rows).child(footer)).child(note))
+        .focusable(true).tab_index(-1).role("group").label("What counts toward retirement")
 }
 
 /// "from 67, for life · taxed".
@@ -299,7 +300,8 @@ pub fn years(s: &App, k: &Kit, a: &Answer, width: f32) -> El {
     const W: f32 = 100.0;
     let (wide, mid) = (width >= 760.0, width >= 600.0);
     let h = |t: &str| text(t.to_owned()).font(k.ty.small).color(k.c.text_muted).w(W).grow(1.0).align(Align::End).single_line();
-    let mut head = row().w_full().py(6.0).gap(8.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak).child(
+    let mut head = row().key("retirement/years-head").role("group").label("Year by year")
+        .focusable(true).tab_index(-1).w_full().py(6.0).gap(8.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak).child(
         text("Year \u{b7} age").font(k.ty.small).color(k.c.text_muted).w(112.0),
     );
     head = head.child(h("Start of year"));
@@ -351,11 +353,11 @@ pub fn years(s: &App, k: &Kit, a: &Answer, width: f32) -> El {
 }
 
 /// What the test assumes, in plain words.
-pub fn assumptions(s: &App, k: &Kit) -> El {
+pub fn assumptions(s: &App, k: &Kit, answer: Option<&Answer>) -> El {
     let r = &s.data.retire;
     let scenario = s.data.retirement_scenario().map(|x| x.name.clone()).unwrap_or_else(|| "the first scenario".to_owned());
     let pct = |bp: i32| format!("{}%", format_rate(bp));
-    let lines = [
+    let mut lines = vec![
         format!("Until retirement each counted account grows at its rate in the {scenario} scenario and gets that scenario's monthly amount, as on Projections. With two people, the household is retired once both are."),
         format!("After retirement everything grows {} a year. Each year's spending is taken out at the start of the year, and what is left grows.", pct(r.growth_after_bp)),
         format!("Spending and other income rise {} a year with inflation; every figure here is in today's money.", pct(r.inflation_bp)),
@@ -364,10 +366,25 @@ pub fn assumptions(s: &App, k: &Kit) -> El {
             pct(r.gains_tax_bp),
             pct(r.income_tax_bp)
         ),
+        "Retirement uses the rates you enter here. It doesn’t use Pay’s tax tables. A traditional 401(k) or IRA is usually taxed as income, a brokerage account on gains, and a Roth, HSA or cash account is usually untaxed.".to_owned(),
         "The rate on gains is applied to the whole withdrawal, which overstates the tax on money you put in yourself. There are no tax brackets, required withdrawals, penalties for early withdrawal or changes in the law here.".to_owned(),
         format!("The money has to pay for every year until the youngest of you is {}. Income beyond a year's spending isn't saved. Debts never count; the house and the car count only if you tick them. An overdrawn account counts as nothing: it isn't taken off the others.", r.end_age),
         "This is an estimate to think with, not financial or tax advice.".to_owned(),
     ];
+    if let Some(a) = answer {
+        let fp = a.four_percent;
+        let check = match (fp.enough(), a.asked.lasts()) {
+            _ if !a.asked.tested() => "There’s no retired year to compare.",
+            (true, true) => "Both estimates suggest you have enough.",
+            (false, false) => "Both estimates show a shortfall.",
+            (true, false) => "This rule suggests you have enough, but the yearly plan runs short.",
+            (false, true) => "This rule suggests a shortfall, but the yearly plan covers every year.",
+        };
+        lines.insert(0, format!(
+            "The 4% rule, as a cross-check: 25 times a year's spending is {}. Your projected savings at retirement are {}. {check} The rule leaves out taxes, other income and how long the money must last.",
+            fp.needs.format_whole(s.symbol()), fp.has.format_whole(s.symbol())
+        ));
+    }
     let items = lines.into_iter().map(|l| {
         row()
             .w_full()
@@ -377,4 +394,5 @@ pub fn assumptions(s: &App, k: &Kit) -> El {
             .child(text(l).font(k.ty.ui).color(k.c.text_muted).wrap().grow(1.0).shrink().min_w(0.0))
     });
     section(k, "retirement/assumptions", "What this assumes", None, col().w_full().gap(6.0).children(items))
+        .focusable(true).tab_index(-1).role("group").label("What this assumes")
 }

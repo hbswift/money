@@ -223,7 +223,7 @@ fn the_text_size_is_five_steps_of_zoom_applied_at_once_and_remembered() {
     assert_eq!((TextSize::at_step(f32::NAN), TextSize::at_step(9.0), TextSize::at_step(-3.0)), (TextSize::Default, TextSize::Largest, TextSize::Smallest));
     // The traffic lights stay centred in the toolbar's band at every size.
     assert_eq!(crate::shell::chrome(TextSize::Default), crate::shell::CHROME);
-    assert_eq!(crate::shell::chrome(TextSize::Largest).traffic_lights, Some((16.0, 23.0)));
+    assert_eq!(crate::shell::chrome(TextSize::Largest).traffic_lights, Some((21.0, 33.0)));
     // Scenes can be rendered at any size (a snapshot aid).
     let env = |v: &'static str| move |k: &str| (k == crate::app::TEXT_SIZE_ENV).then(|| std::ffi::OsString::from(v));
     assert_eq!(crate::app::scene_text_size(env("largest")), TextSize::Largest);
@@ -311,4 +311,25 @@ fn copy_log_with_nothing_logged_leaves_the_clipboard_alone() {
     frames(&mut rt, 2);
     assert_eq!(rt.state.settings.log_copied, Some(0));
     assert!(rt.take_copy_request().is_none(), "what was on the clipboard stays");
+}
+
+#[test]
+fn the_hidden_sidebars_toggle_clears_the_window_controls_at_every_text_size() {
+    use crate::ui::theme::TextSize;
+    for size in TextSize::ALL {
+        let mut s = App::scene(demo::data(), Route::NetWorth);
+        s.sidebar.set_open(false);
+        s.text_size = size;
+        let min = size.min_window(crate::shell::MIN_WINDOW_SIZE);
+        let mut rt = crate::rune_app_for(size, Default::default())
+            .init(move || s).headless_runtime(min, rune::Env::new(false, 2.0));
+        rt.frame(0.0);
+        let toggle = rt.elements().into_iter()
+            .find(|e| e.key.as_deref() == Some("sidebar-toggle-button"))
+            .unwrap_or_else(|| panic!("missing sidebar toggle at {size:?}"));
+        // Elements are in layout points. AppKit keeps the traffic lights
+        // and their four-point clearance in unzoomed window coordinates.
+        let left = toggle.visible[0] * rt.zoom();
+        assert!(left >= crate::shell::chrome(size).titlebar_inset() + 4.0, "toggle at {left} for {size:?}");
+    }
 }

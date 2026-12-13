@@ -284,7 +284,7 @@ fn without_an_expected_scenario_the_outlook_names_the_one_it_uses() {
     let tree = rt.accessibility_json();
     let said = name(&tree, "overview/outlook");
     assert!(said.contains("under the Retire at 55 scenario (there is no Expected scenario)"), "{said}");
-    assert!(shows_text(&tree, "Retire at 55 scenario, 2036"));
+    assert!(shows_text(&tree, "Retire at 55 scenario · 2036"));
     assert!(!said.contains("across"), "one scenario, no range: {said}");
 }
 
@@ -293,10 +293,10 @@ fn the_lists_show_the_biggest_changes_and_latest_bills_and_lead_on() {
     let d = demo::data();
     let mut rt = open(d.clone());
     let tree = rt.accessibility_json();
-    for r in d.biggest_changes(5) {
+    for r in d.biggest_changes(super::lists::ROWS) {
         assert!(has(&tree, &format!("overview/change-{}", r.account)), "{}", r.name);
     }
-    for b in d.latest_bills(5) {
+    for b in d.latest_bills(super::lists::ROWS) {
         assert!(has(&tree, &format!("overview/bill-{}", b.id)));
     }
     assert!(shows_text(&tree, "Biggest changes since Oct 1"));
@@ -319,5 +319,64 @@ fn a_book_with_no_debts_says_nothing_owed() {
     };
     let tree = rt.accessibility_json();
     assert!(shows_text(&tree, "Nothing owed"));
-    assert!(shows_text(&tree, "Nora"), "the toolbar names the book");
+    assert!(shows_text(&tree, "Nora"), "the switcher names the book");
+}
+
+#[test]
+fn range_ends_at_the_last_snapshot_and_does_not_open_net_worth() {
+    let mut rt = open(demo::data());
+    for (index, count, first) in [(0, 7, "May 1, 2026"), (1, 13, "Nov 1, 2025"), (2, 18, "Jun 1, 2025")] {
+        rt.update(|s, _| s.overview.hover = Some(8));
+        frames(&mut rt, 1);
+        rt.click(&format!("overview/range/segment{index}"));
+        frames(&mut rt, 3);
+        assert_eq!(rt.state.route, Route::Overview);
+        assert_eq!(rt.state.overview.hover, None);
+        let tree = rt.accessibility_json();
+        assert!(name(&tree, "overview/chart-band-0").contains(first));
+        assert!(name(&tree, &format!("overview/chart-band-{}", count - 1)).contains("Nov 1, 2026"));
+        assert!(!has(&tree, &format!("overview/chart-band-{count}")));
+    }
+}
+
+#[test]
+fn a_card_payment_adds_to_net_worth() {
+    let d = demo::data();
+    let rows = d.biggest_changes(super::lists::ROWS);
+    let card = rows.iter().find(|r| r.is_liability() && r.change().is_negative()).unwrap();
+    let rt = open(d.clone());
+    let tree = rt.accessibility_json();
+    let row = node(&tree, &format!("overview/change-{}", card.account)).unwrap();
+    assert!(shows_text(row, &(-card.change()).format_signed(d.symbol())));
+    assert!(shows_text(row, "Lower card balance"));
+}
+
+#[test]
+fn dashboard_links_follow_the_scope_of_the_figure() {
+    let mut rt = open(demo::data());
+    rt.update(|s, _| {
+        s.set_expense_year(2025);
+        s.expenses.category = s.data.categories.first().map(|c| c.id);
+        s.expenses.tags.toggle("travel");
+        s.expenses.search = rune::TextEdit::new("bus");
+        s.expenses.grid_tab = true;
+    });
+    rt.click("overview/utilities");
+    frames(&mut rt, 2);
+    let ui = &rt.state.expenses;
+    assert_eq!((ui.scope, ui.year(demo::today())), (Scope::Utilities, demo::today().year()));
+    assert!(ui.search.text.is_empty() && !ui.tags.is_active() && ui.category.is_none() && !ui.grid_tab);
+    back_to_overview(&mut rt);
+    rt.click("overview/all-bills");
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.expenses.scope, Scope::All);
+    back_to_overview(&mut rt);
+    rt.update(|s, _| {
+        s.projections.view = crate::projections::View::Invest;
+        s.set_projection_horizon(5);
+    });
+    rt.click("overview/outlook");
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.projections.view, crate::projections::View::Scenarios);
+    assert_eq!(rt.state.projections.horizon, OUTLOOK_YEARS);
 }

@@ -1,6 +1,6 @@
 //! A screen's frame: a scrolling page under the toolbar, and titled sections.
 
-use rune::{El, ScrollSpec, col, row, text};
+use rune::{El, ScrollSpec, Shadow, col, row, text};
 use rune_kit::Kit;
 
 use super::theme::{PAGE_MAX_W, PAGE_PAD, SECTION_GAP, SECTION_TITLE, card_fill};
@@ -30,7 +30,7 @@ pub fn page(k: &Kit, key: &str, children: impl IntoIterator<Item = El>) -> El {
         .w_full()
         .max_w(PAGE_MAX_W)
         .px(PAGE_PAD)
-        .pt(4.0)
+        .pt(14.0)
         .pb(PAGE_PAD)
         .gap(SECTION_GAP)
         .children(children);
@@ -68,5 +68,8 @@ pub fn section(k: &Kit, key: &str, title: &str, trailing: Option<El>, body: El) 
 
 /// An empty card: rounded, filled and outlined like every block on a page.
 pub fn card(k: &Kit) -> El {
+    let ink = super::theme::pair(k, "#243654", "#000000");
     col().w_full().radius(k.radius.lg).fill(card_fill(k)).border(1.0, k.c.border_weak)
+        .box_shadow(Shadow { y: 1.0, blur: 2.0, color: ink.alpha(0.055), ..Default::default() })
+        .box_shadow(Shadow { y: 5.0, blur: 15.0, color: ink.alpha(0.045), ..Default::default() })
 }

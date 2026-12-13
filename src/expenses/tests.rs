@@ -317,6 +317,14 @@ fn switch_year() {
     let tree = rt.accessibility_json();
     assert!(shows_text(&tree, "Both years Dec 1 – Dec 31"));
     assert!(shows_text(&tree, "compared from December on"));
+    // The monthly chart and its spoken comparison have the same start.
+    rt.update(|s, _| s.expenses.hover = Some(0));
+    frames(&mut rt, 2);
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "January 2025"));
+    assert!(!shows_text(&tree, "than January 2024"));
+    assert!(!shows_text(node(&tree, "expenses/monthly-band-0").unwrap(), "last year"));
+    assert!(shows_text(node(&tree, "expenses/monthly-band-11").unwrap(), "last year"));
 }
 
 #[test]
@@ -433,4 +441,69 @@ fn empty_and_thin_states() {
     assert!(shows_text(&tree, &format!("By Jan 4, 2026 you had logged {}", last.format("$"))));
     assert!(node(&tree, "expenses/total").is_some());
     assert!(!shows_text(&tree, "100%"), "an empty year isn't shown as a saving");
+}
+
+#[test]
+fn search_and_date_sort_filter_only_the_bill_list_and_open_the_matching_row() {
+    let mut rt = demo_runtime();
+    let d = demo::data();
+    let year = demo::today().year();
+    let all = d.bill_list(year, Scope::All, None);
+    let ids = d.matching_bills(year, Scope::All, None, " COSTCO ");
+    assert!(ids.len() > 1 && ids.len() < all.len());
+    assert!(ids.iter().all(|id| d.bill(*id).is_some_and(|b| b.payee == "Costco")));
+    let total = d.total(Period::year(year), Scope::All).format_whole(d.symbol());
+    rt.click("expenses/bills/search");
+    frames(&mut rt, 2);
+    type_text(&mut rt, "Costco");
+    assert!(shows_text(&rt.accessibility_json(), &total));
+    assert!(rt.find(&format!("bill-{}", all[0])).is_none());
+    assert!(rt.find(&format!("bill-{}", ids[0])).is_some());
+    rt.click("date");
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.expenses.bills.sort(), Some(("date", rune_kit::SortDir::Ascending)));
+    let oldest = *ids.last().unwrap();
+    rt.click(&format!("expenses/bills/open-{oldest}"));
+    frames(&mut rt, 3);
+    assert_eq!(rt.state.expenses.form.as_ref().and_then(|f| f.editing), Some(oldest));
+    press(&mut rt, Key::Escape);
+    frames(&mut rt, 30);
+    rt.click("action");
+    frames(&mut rt, 2);
+    assert!(rt.state.expenses.search.text.is_empty());
+    assert!(rt.find(&format!("bill-{}", all.last().unwrap())).is_some());
+    assert!(!rt.state.is_dirty());
+}
+
+#[test]
+fn utilities_group_and_category_comparison_switch_independently() {
+    let mut rt = demo_runtime();
+    let water = format!("expenses/yoy-{}", category(&rt.state.data, "Water"));
+    assert!(rt.find(&water).is_none());
+    rt.click("expenses/utilities-group");
+    frames(&mut rt, 2);
+    assert!(rt.find(&water).is_some());
+    rt.click("expenses/comparison-trigger");
+    frames(&mut rt, 15);
+    rt.click("expenses/comparison-option-percent");
+    frames(&mut rt, 25);
+    assert!(matches!(rt.state.expenses.comparison, super::tables::Column::Percent));
+    assert!(rt.find(&water).is_some());
+    rt.click("expenses/utilities-group");
+    frames(&mut rt, 2);
+    assert!(rt.find(&water).is_none());
+}
+
+#[test]
+fn a_tag_from_last_year_keeps_the_menu_without_an_empty_column() {
+    let mut d = demo::data();
+    let last = demo::today().year() - 1;
+    d.bills.iter_mut().find(|b| b.date.year() == last).unwrap().tags.push("travel".into());
+    let mut rt = runtime(App::scene(d, Route::Expenses));
+    rt.frame(0.0);
+    assert!(rt.find("expenses/tags-menu-trigger").is_some());
+    assert!(!shows_text(&rt.accessibility_json(), "Resize Tags"));
+    rt.update(|s, _| s.set_expense_year(last));
+    frames(&mut rt, 2);
+    assert!(shows_text(&rt.accessibility_json(), "Resize Tags"));
 }

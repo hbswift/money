@@ -22,15 +22,15 @@
 //! `expenses/bill/tag-option-{tag key}` and `expenses/bill/tag-create`.
 
 use rune::{El, Key, KeyEvent, TextEdit, Tx, col, icon, row, text};
-use rune_kit::{Field, FieldMetrics, Kit, Placement, TextInput, popover};
+use rune_kit::{Kit, Placement, TextInput, popover};
 
 use super::BillForm;
 use crate::app::App;
 use crate::model::Data;
 use crate::model::book::plural;
 use crate::model::tags::{TagSearch, tag_key, tidy_tag};
-use crate::ui::chip::{CHIP_HEIGHT, Chip, chip};
-use crate::ui::{TextDraft, icons};
+use crate::ui::chip::{Chip, chip};
+use crate::ui::{TextDraft, icons, theme};
 
 /// The field's text input, and its box (what the list hangs under).
 pub const INPUT: &str = "expenses/bill/tags";
@@ -210,28 +210,30 @@ fn on_key(s: &mut App, ev: &KeyEvent, _: &mut Tx) -> bool {
     }
 }
 
-/// The Tags field, last in the bill form, and the list to mount above the dialog while it is
+/// The Tags field and the list to mount above the dialog while it is
 /// open (push it to the layer after the dialog).
 pub fn field(s: &App, k: &Kit, f: &BillForm) -> (El, Option<El>) {
     let t = &f.tags;
     let search = t.search(&s.data);
     let open = !t.closed && !search.is_empty() && t.typing.edit.focused;
     let chosen = t.chosen(&search);
-    let input = TextInput::new(&t.typing.edit)
+    let editing = t.typing.edit.focused || !t.typed().is_empty() || t.typing.error.is_some();
+    let mut input = TextInput::new(&t.typing.edit)
         .label("Tags")
-        .placeholder(if t.chips.is_empty() { "Optional" } else { "" })
-        .plain()
-        .width(Some(110.0))
+        .placeholder(if t.chips.is_empty() { "Add a tag" } else { "" })
+        .plain().height(29.0)
+        .width(Some(if editing { 126.0 } else if t.chips.is_empty() { 101.0 } else { 38.0 }))
         .invalid(t.typing.error.is_some())
         .on_edit(|s: &mut App| &mut draft(s).typing.edit)
         .on_change(|s: &mut App, _: &mut Tx| {
             if let Some(f) = s.expenses.form.as_mut() {
                 f.tags.changed(&s.data);
             }
-        })
-        .build(k)
-        .grow(1.0)
-        .key(INPUT);
+        });
+    if !editing {
+        input = input.leading(icon(&icons::PLUS, 16.0).color(theme::blue(k)));
+    }
+    let input = input.build(k).key(INPUT).mr(-7.0);
     let chips = t.chips.iter().map(|tag| {
         let gone = tag.clone();
         Chip::new(tag.clone())
@@ -243,29 +245,8 @@ pub fn field(s: &App, k: &Kit, f: &BillForm) -> (El, Option<El>) {
             .build(k)
             .key(format!("expenses/bill/tag-{}", tag_key(tag)))
     });
-    // The box of a text field, drawn here so the chips sit inside it and it can grow by a
-    // line when they don't fit on one.
-    let m = FieldMetrics::kit(k);
-    let mut boxed = row()
-        .key(BOX)
-        .w_full()
-        .min_h(m.height)
-        .pl(if t.chips.is_empty() { 0.0 } else { 4.0 })
-        .py((m.height - CHIP_HEIGHT) / 2.0)
-        .gap(4.0)
-        .items_center()
-        .flex_wrap()
-        .radius(m.radius)
-        .fill(k.c.bg_base)
-        .children(chips)
-        .child(input);
-    boxed = if t.typing.error.is_some() {
-        boxed.outline(m.focus_width, m.focus_offset, k.c.danger.fg)
-    } else if t.typing.edit.focused {
-        boxed.outline(m.focus_width, m.focus_offset, k.c.border_focus)
-    } else {
-        k.elevate(boxed, k.elevation.input())
-    };
+    let boxed = row().key(BOX).w_full().min_h(30.0).gap(6.0).items_center().justify_end()
+        .flex_wrap().children(chips).child(input);
     let hint = match (search.row(chosen), open) {
         (Some(tag), true) => {
             let verb = if chosen >= search.matches.len() { "creates" } else { "adds" };
@@ -274,13 +255,13 @@ pub fn field(s: &App, k: &Kit, f: &BillForm) -> (El, Option<El>) {
         }
         _ => "Type to find a tag or make a new one. Tab or a comma adds it.".to_owned(),
     };
-    let field = Field::new().label("Tags").control(boxed).error_opt(t.typing.error.clone()).build(k);
-    let el = col()
-        .w_full()
-        .gap(4.0)
-        .on_key_preview(on_key)
-        .child(field)
-        .child(text(hint).font(k.ty.small).color(k.c.text_muted).single_line().truncate().key("expenses/bill/tags-hint").role("status"));
+    let mut el = col().w_full().py(7.0).gap(2.0).on_key_preview(on_key).child(boxed);
+    if let Some(why) = &t.typing.error {
+        el = el.child(text(why.clone()).font(k.ty.small).color(k.c.danger.fg).role("alert").wrap());
+    } else if editing {
+        el = el.child(text(hint).font(k.ty.small).color(k.c.text_muted).wrap()
+            .key("expenses/bill/tags-hint").role("status"));
+    }
     (el, open.then(|| list(s, k, &search, chosen)))
 }
 

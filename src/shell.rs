@@ -4,8 +4,7 @@
 //! Each screen is `fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen`:
 //! `k` is this frame's kit (light or dark), `layer` collects overlays (dialogs, popovers)
 //! mounted above the window by `rune_kit::root`. The screen's `TopBar` goes in the window's
-//! toolbar: the sidebar toggle, the switcher when the sidebar is hidden, the title with the
-//! book's dot and name under it, the screen's scope controls, and its actions at the end.
+//! toolbar. The toggle sits in the sidebar title bar until the sidebar is hidden.
 
 use rune::{Chrome, Cx, El, KeyEvent, Tx, col, el, icon, row, text};
 use rune_kit::shell::{self, Sidebar, SidebarRow, SplitView, Toolbar};
@@ -18,16 +17,14 @@ use crate::ui::{Screen, TopBar, icons, theme};
 pub const WINDOW_SIZE: (f32, f32) = (1180.0, 760.0);
 pub const MIN_WINDOW_SIZE: (f32, f32) = (860.0, 560.0);
 
-/// macOS: content under a transparent title bar, traffic lights centred in the 48-point band
-/// the split view leaves clear at the top (its middle is 24 points down), only that band drags.
-pub const CHROME: Chrome = Chrome { full_size_content: true, traffic_lights: Some((16.0, 17.0)), drag_regions: true };
+/// macOS draws the 14-point window buttons. Centre them in the 64-point drag band.
+const BAND: f32 = 64.0;
+pub const CHROME: Chrome = Chrome { full_size_content: true, traffic_lights: Some((21.0, 25.0)), drag_regions: true };
 
-/// [`CHROME`] for a text size: the band is 48 of the view's points, so `48 × zoom` of the
-/// window's, and the traffic lights (which the Mac draws at its own size, 14 points high)
-/// stay centred in it. Rune places them when the window is made: a text size chosen while
-/// the app runs moves the band at once and the lights at the next launch.
+/// Rune places the buttons at launch. When zoom changes, the new position
+/// takes effect the next time the window opens.
 pub fn chrome(size: theme::TextSize) -> Chrome {
-    Chrome { traffic_lights: Some((16.0, (24.0 * size.zoom() - 7.0).round())), ..CHROME }
+    Chrome { traffic_lights: Some((21.0, (BAND * 0.5 * size.zoom() - 7.0).round())), ..CHROME }
 }
 
 /// The screens in sidebar order (Settings sits in the sidebar's footer).
@@ -65,19 +62,30 @@ fn key_of(route: Route) -> &'static str {
 
 fn nav_row(s: &App, k: &Kit, route: Route, label: &str, glyph: &'static rune::Icon) -> El {
     let selected = s.route == route;
-    let mut r = SidebarRow::new(label).selected(selected).on_select(move |s: &mut App, _: &mut Tx| s.navigate(route));
-    // The selected screen's icon takes the book's colour.
-    r = if selected { r.avatar(icon(glyph, 16.0).color(theme::book_ink(k, s.book_color()))) } else { r.icon(glyph) };
-    r.build(k).key(key_of(route))
+    let mut nav = k.clone();
+    let ink = theme::book_ink(k, s.book_color());
+    nav.c.text_muted = theme::pair(k, "#303b4c", "#dfe5f0");
+    nav.c.text_base = if k.dark { ink.mix(k.c.white, 0.17) } else { ink.mix(k.c.black, 0.32) };
+    let glyph_ink = if selected { nav.c.text_base } else { nav.c.text_muted };
+    let row = SidebarRow::new(label)
+        .selected(selected)
+        .height(37.0)
+        .title_style(theme::body(14.3, if selected { 600.0 } else { 475.0 }, 19.0))
+        .avatar(icon(glyph, 18.5).color(glyph_ink))
+        .on_select(move |s: &mut App, _: &mut Tx| s.navigate(route))
+        .build(&nav).key(key_of(route)).px(14.0).gap(14.0);
+    if selected { row.fill(ink.alpha(if k.dark { 0.20 } else { 0.137 })) } else { row }
 }
 
 fn sidebar(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     let sb = Sidebar::new()
         .label("Sections")
+        .inset(12.0)
+        .row_gap(3.0)
         .header(crate::books::switcher::view(s, k, layer, false))
-        .header_padding(2.0, 10.0)
+        .header_padding(3.0, 17.0)
         .footer(nav_row(s, k, Route::Settings, "Settings", &icons::SETTINGS));
-    NAV.iter().fold(sb, |sb, (route, label, glyph)| sb.child(nav_row(s, k, *route, label, glyph))).build(k)
+    NAV.iter().fold(sb, |sb, (route, label, glyph)| sb.child(nav_row(s, k, *route, label, glyph))).build(k).pb(7.0)
 }
 
 /// The screen for the current route.
@@ -126,63 +134,87 @@ fn notice_strip(s: &App, k: &Kit) -> Option<El> {
     Some(col().w_full().items_center().px(theme::PAGE_PAD).pt(4.0).pb(10.0).child(notice(k, n).max_w(width)))
 }
 
-/// The toolbar's leading items: the sidebar toggle, the switcher (sidebar hidden), the title
-/// and its line, then the scope controls.
-fn toolbar(s: &App, k: &Kit, layer: &mut Vec<El>, bar: TopBar, narrow: bool) -> (Toolbar, Option<El>) {
-    let open = s.sidebar.is_open();
+fn sidebar_toggle(k: &Kit, open: bool) -> El {
     let label = if open { "Hide sidebar" } else { "Show sidebar" };
-    let toggle = IconButton::new(&icons::SIDEBAR)
+    let mut buttons = k.clone();
+    let mut sizes = rune_kit::IconButtonMetrics::kit(k);
+    sizes.regular.icon = 19.0;
+    sizes.regular.size = 32.0;
+    buttons.metrics.icon_button = Some(sizes);
+    IconButton::new(&icons::SIDEBAR)
         .variant(IconButtonVariant::GhostMuted)
         .label(label)
         .help(label)
         .on_press(|s: &mut App, _: &mut Tx| s.sidebar.toggle())
-        .build(k)
+        .build(&buttons)
         .expanded(open)
-        .key("sidebar-toggle-button");
-    let mut t = Toolbar::new().leading(toggle);
-    if !open {
-        t = t.leading(crate::books::switcher::view(s, k, layer, true)).leading(separator(k));
-    }
-    let mut line = row().gap(5.0).items_center();
-    let mut words = Vec::new();
-    if open {
-        line = line.child(crate::ui::book::book_dot(k, s.book_color()));
-        words.push(s.book_name().to_owned());
-    }
-    words.extend(bar.subtitle);
-    let line = line.child(
-        text(words.join(" \u{b7} ")).font(theme::TOOLBAR_SUBTITLE).color(k.c.text_muted).single_line().truncate().shrink().min_w(0.0),
-    );
-    let titles = col()
-        .key("toolbar-title")
-        .ml(4.0)
-        .mr(4.0)
-        .shrink()
-        .min_w(0.0)
-        .child(text(bar.title).font(theme::TOOLBAR_TITLE).color(k.c.text_base).role("heading").single_line().truncate())
-        .child(line);
-    t = t.leading(titles);
-    // Near the smallest window the scope controls leave the toolbar for a row atop the page,
-    // so the title stays readable.
-    let mut below = None;
-    if !bar.scope.is_empty() {
-        if narrow {
-            below = Some(row().key("scope-row").w_full().gap(8.0).items_center().flex_wrap().px(theme::PAGE_PAD).pb(10.0).children(bar.scope));
-        } else {
-            t = t.leading(separator(k));
-            for e in bar.scope {
-                t = t.leading(e);
-            }
-        }
-    }
-    for a in bar.actions {
-        t = t.trailing(a);
-    }
-    (t, below)
+        .key("sidebar-toggle-button")
 }
 
-fn separator(k: &Kit) -> El {
-    el().w(1.0).h(20.0).mx(6.0).fill(k.c.border_weak).a11y_hidden()
+fn toolbar(s: &App, k: &Kit, layer: &mut Vec<El>, bar: TopBar, available: f32, inset: f32) -> (Toolbar, Option<El>) {
+    let open = s.sidebar.is_open();
+    let mut t = Toolbar::new();
+    if !open {
+        t = t.leading(sidebar_toggle(k, false)).leading(crate::books::switcher::view(s, k, layer, true));
+    }
+    let mut titles = row().key("toolbar-title").items_center().gap(13.0)
+        .ml(if open { theme::PAGE_PAD - 12.0 } else { 8.0 }).shrink().min_w(0.0)
+        .children(bar.back)
+        .child(text(bar.title.clone()).key("toolbar-heading").font(theme::TOOLBAR_TITLE).color(k.c.text_base).role("heading").single_line().truncate().shrink().min_w(0.0));
+    // Toolbar::center is pinned across the full band, independent of the
+    // leading and trailing slots. Leave half of the widest picker (260pt)
+    // and a gap on either side. When the sidebar is closed, allow for the
+    // traffic lights, toggle, book glyph, name and disclosure arrow.
+    let start = if open {
+        theme::PAGE_PAD
+    } else {
+        let name = rune::text::measure(s.book_name(), &[], k.ty.ui_medium, None).0;
+        inset + 124.0 + name.ceil().min(88.0)
+    };
+    let room = available - start + theme::PAGE_PAD;
+    let title_space = (available - 260.0) / 2.0 - start - 14.0;
+    let narrow = room < 805.0 || title_space < 184.0;
+    let centered = !narrow && !bar.scope.is_empty();
+    // A partial subtitle beside a shortened screen name is hard to read.
+    // Keep the title and leave the description on hover when it won't fit.
+    let fits = |subtitle: &str| {
+        let title = rune::text::measure(&bar.title, &[], theme::TOOLBAR_TITLE, None).0;
+        let detail = rune::text::measure(subtitle, &[], theme::TOOLBAR_SUBTITLE, None).0;
+        title.ceil() + 27.0 + detail.ceil() <= title_space
+    };
+    if let Some(control) = bar.context {
+        titles = titles.child(el().w(1.0).h(14.0).fill(k.c.border_base).a11y_hidden()).child(control.ml(-8.0));
+    } else if let Some(subtitle) = bar.subtitle
+        && (room >= 730.0 || bar.actions.is_empty())
+    {
+        if centered && !fits(&subtitle) {
+            titles = titles.help(subtitle);
+        } else {
+            titles = titles.child(el().w(1.0).h(14.0).fill(k.c.border_base).a11y_hidden())
+                .child(text(subtitle).font(theme::TOOLBAR_SUBTITLE).color(k.c.text_muted)
+                    .single_line().truncate().shrink_by(100.0).min_w(0.0));
+        }
+    }
+    t = t.leading(titles);
+    // Move controls out of the drag band before the title or actions clip.
+    let mut below = Vec::new();
+    if !bar.scope.is_empty() {
+        if narrow {
+            below.extend(bar.scope);
+        } else {
+            t = t.center(row().items_center().gap(12.0).children(bar.scope));
+        }
+    }
+    if !bar.actions.is_empty() {
+        if room < 520.0 || (room < 700.0 && bar.actions.len() > 2) {
+            below.extend(bar.actions);
+        } else {
+            t = t.trailing(row().items_center().gap(10.0).mr(theme::PAGE_PAD - 12.0).children(bar.actions));
+        }
+    }
+    let below = (!below.is_empty()).then(|| row().key("scope-row").w_full().gap(8.0).items_center()
+        .flex_wrap().px(theme::PAGE_PAD).pb(6.0).children(below));
+    (t, below)
 }
 
 /// The window's view (`AppSpec::view`).
@@ -198,7 +230,7 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
         // stays, with its button off.
         let room = cx.window_size().1 - if s.notice.is_some() { 120.0 } else { 0.0 };
         let opening = matches!(s.books.busy, Some(crate::books::Busy::Opening(_) | crate::books::Busy::Trashing(_)));
-        let body = if opening { el().w_full().h_full().fill(k.c.bg_base) } else { crate::books::first_launch::view(s, &k, &mut layer, room) };
+        let body = if opening { el().w_full().h_full().fill(k.c.bg_base) } else { crate::books::first_launch::view(s, &k, cx.window_size().0, room) };
         let body = col().key("first-launch-window").w_full().h_full().fill(k.c.bg_base).children(notice_strip(s, &k).map(|n| n.pt(52.0))).child(body.grow(1.0).min_h(0.0));
         crate::books::dialogs(s, &k, &mut layer);
         return rune_kit::root(body, layer);
@@ -210,13 +242,15 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
     };
     crate::books::dialogs(s, &k, &mut layer);
     let sidebar_w = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
-    let narrow = cx.window_size().0 - sidebar_w < 760.0;
-    let (toolbar, scope_row) = toolbar(s, &k, &mut layer, bar, narrow);
+    let (toolbar, scope_row) = toolbar(s, &k, &mut layer, bar, cx.window_size().0 - sidebar_w, cx.titlebar_inset());
     let mut main = col().key("main").w_full().h_full().min_h(0.0);
     if let Some(n) = notice_strip(s, &k) {
         main = main.child(n.key("main-notice"));
     }
     main = main.children(scope_row).child(col().key("main-body").w_full().grow(1.0).min_h(0.0).child(body));
+    // Only the split view resolves the toolbar height (48 + the increase
+    // over a 28-point control). Its children use the normal kit above.
+    let shell = k.with_text_scale(1.0 + (BAND - 48.0) / 28.0);
     let split = SplitView::new(main)
         .sidebar(&s.sidebar, |s: &mut App| &mut s.sidebar, sidebar(s, &k, &mut layer))
         .toolbar(toolbar)
@@ -225,8 +259,19 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
         .hide_sidebar_toggle()
         .titlebar_inset(cx.titlebar_inset())
         .reduced_motion(cx.is_reduced_motion())
-        .build(&k);
-    rune_kit::root(split, layer)
+        .build(&shell)
+        .linear_gradient(164f32.to_radians(), [
+            (0.0, theme::pair(&k, "#f8fcff", "#1c304a")),
+            (0.35, theme::pair(&k, "#ebf1fa", "#171f2b")),
+            (0.72, theme::pair(&k, "#e3edf9", "#151a22")),
+            (1.0, theme::pair(&k, "#d2e4fb", "#101925")),
+        ]);
+    // Keep the toggle first for both Tab and accessibility. It paints
+    // above the split's drag region, still below menus and dialogs.
+    let toggle = s.sidebar.is_open().then(|| {
+        sidebar_toggle(&k, true).absolute(sidebar_w - 46.0, (BAND - 32.0) / 2.0).paint_order(1)
+    });
+    rune_kit::root(el().w_full().h_full().children(toggle).child(split), layer)
 }
 
 /// Window-wide keys (`AppSpec::on_key`): the menu commands' shortcuts (`crate::menu`: ⌘1–⌘4

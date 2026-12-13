@@ -1,67 +1,26 @@
-//! One person's pay now: the summary (salary, take-home a year and a payday), the lines as a
-//! small payslip from gross to take-home, and "what if my salary were".
-//!
-//! Keys: `pay/person`, `pay/salary`, `pay/take-home`, `pay/paycheck`, `pay/edit-person`,
-//! `pay/change-salary`; `pay/lines`, rows `pay/line-{id}` (press: edit), `pay/gross`,
-//! `pay/taxable`, `pay/net`, and the rows worked out from the tax tables `pay/worked-federal`,
-//! `pay/worked-state` (not lines: nothing to press); `pay/what-if` (the field),
-//! `pay/what-if-result`, `pay/what-if-tax`.
+//! The payslip, from gross to net. Pay items that come from the book
+//! open their editor. Calculated rows name the year of the table used.
 
-use rune::{Align, Cursor, El, Tx, col, row, text};
+use rune::{Align, Cursor, El, Tx, col, icon, row, text};
 use rune_kit::Kit;
 
-use super::{figure, rule, tax};
+use super::tax;
 use crate::app::App;
 use crate::model::Money;
 use crate::model::pay::{Breakdown, LineKind, PayLine, Person, Value};
 use crate::model::pay_tax::{Level, Worked};
 use crate::model::projection::format_rate;
-use crate::ui::theme::{tabular, tint};
-use crate::ui::{AmountField, MoneyText, buttons, card, percent, section};
+use crate::model::tax_tables::Filing;
+use crate::ui::theme::{self, tabular};
+use crate::ui::icons;
 
-const RATE_W: f32 = 130.0;
-const AMOUNT_W: f32 = 112.0;
+const AMOUNT_W: f32 = 111.0;
 
 /// `6.2%`.
 pub fn pct(bp: i32) -> String {
     format!("{}%", format_rate(bp))
 }
 
-pub fn summary(s: &App, k: &Kit, p: &Person, _width: f32) -> El {
-    let sym = s.symbol();
-    let Some(salary) = p.salary_on(s.today) else { return card(k) };
-    let b = p.breakdown(salary.annual, s.today.year());
-    let n = p.frequency.per_year();
-    let kept = if salary.annual.is_positive() { percent(b.take_home.to_units_f64() / salary.annual.to_units_f64()) } else { "0%".to_owned() };
-    let id = p.id;
-    let mut paid = format!("\u{b7} paid {}", p.frequency.words());
-    if let Some(setup) = tax::setup_words(p) {
-        paid.push_str(&format!(" \u{b7} {setup}"));
-    }
-    let head = row()
-        .w_full()
-        .px(24.0)
-        .pt(14.0)
-        .gap(8.0)
-        .items_center()
-        .child(text(p.name.clone()).font(crate::ui::theme::SECTION_TITLE).color(k.c.text_base).role("heading").single_line().truncate().shrink().min_w(0.0))
-        .child(text(paid).font(k.ty.ui).color(k.c.text_muted).single_line().truncate().grow(1.0).shrink().min_w(0.0))
-        .child(buttons::section_action("Change salary\u{2026}").on_press(|s: &mut App, _: &mut Tx| s.open_change_salary()).build(k).key("pay/change-salary"))
-        .child(buttons::section_action("Edit\u{2026}").on_press(move |s: &mut App, _: &mut Tx| s.open_edit_person(id)).build(k).label(format!("Edit {}", p.name)).key("pay/edit-person"));
-    let strip = row()
-        .w_full()
-        .pt(10.0)
-        .pb(16.0)
-        .items_center()
-        .child(figure(k, sym, "pay/salary", "Salary", salary.annual, format!("a year, since {}", salary.from.short())))
-        .child(rule(k))
-        .child(figure(k, sym, "pay/take-home", "Take-home a year", b.take_home, format!("{kept} of the salary")))
-        .child(rule(k))
-        .child(figure(k, sym, "pay/paycheck", "Each payday", p.per_period(b.take_home), format!("{n} a year, of {} gross", p.per_period(salary.annual).format_whole(sym))));
-    card(k).key("pay/person").child(head).child(strip)
-}
-
-/// How a line is written: `6.2% of taxable pay`, or `$85.00 a payday`.
 pub fn line_rate(l: &PayLine, sym: &str) -> String {
     match l.value {
         Value::Percent(bp) => format!("{} {}", pct(bp), l.kind.base()),
@@ -69,222 +28,150 @@ pub fn line_rate(l: &PayLine, sym: &str) -> String {
     }
 }
 
-/// The lines as a payslip: gross, what comes off before tax, taxable pay, taxes, what comes
-/// off after, take-home; each for a payday and for the year.
-pub fn lines(s: &App, k: &Kit, p: &Person, width: f32) -> El {
-    let sym = s.symbol();
-    let Some(salary) = p.salary_on(s.today) else { return card(k) };
-    let b = p.breakdown(salary.annual, s.today.year());
-    let wide = width >= 620.0;
-    let h = |t: &str, w: f32| text(t.to_owned()).font(k.ty.small).color(k.c.text_muted).w(w).align(Align::End).single_line();
-    let mut head = row().w_full().py(6.0).gap(12.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak).child(
-        text("Line").font(k.ty.small).color(k.c.text_muted).grow(1.0).w(0.0).min_w(0.0),
-    );
-    if wide {
-        head = head.child(h("As entered", RATE_W + 60.0));
+fn line(k: &Kit, name: &str, note: &str, total: bool) -> El {
+    let style = if total { theme::body(13.4, 625.0, 18.0) } else { k.ty.ui };
+    let mut lead = row().w(0.0).min_w(0.0).grow(1.0).gap(9.0).items_center()
+        .child(text(name.to_owned()).font(style).color(k.c.text_base).shrink().min_w(0.0)
+            .single_line().truncate().help_when_truncated(name.to_owned()));
+    if !note.is_empty() {
+        lead = lead.child(text(note.to_owned()).font(k.ty.small).color(k.c.text_muted)
+            .single_line().shrink_by(3.0).min_w(0.0).truncate().help_when_truncated(note.to_owned()));
     }
-    head = head.child(h("A payday", AMOUNT_W)).child(h("A year", AMOUNT_W));
-    let amounts = |year: Money, strong: bool, minus: bool| {
-        let style = tabular(if strong { k.ty.ui_medium } else { k.ty.ui });
-        let show = |m: Money| {
-            // What comes off is written with a minus, in the muted ink: a deduction isn't a
-            // loss, so it doesn't take the loss colour.
-            if minus {
-                text(format!("{}{}", crate::model::MINUS, m.format(sym))).font(style).color(k.c.text_muted).align(Align::End).w(AMOUNT_W).single_line()
-            } else {
-                MoneyText::new(m, sym).style(style).build(k).w(AMOUNT_W)
-            }
+    let r = row().w_full().px(11.0).gap(14.0).items_center().child(lead);
+    if total { r.h(36.0).radius(8.0) } else { r.h(34.0).border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak) }
+}
+
+fn amounts(k: &Kit, sym: &str, p: &Person, year: Money, deduction: bool) -> [El; 2] {
+    let style = tabular(if deduction { k.ty.ui } else { theme::body(13.4, 625.0, 18.0) });
+    let show = |m: Money| {
+        let signed = if deduction { -m } else { m };
+        let color = if !deduction && m.is_negative() { theme::loss(k) } else { k.c.text_base };
+        let full = signed.format(sym);
+        let shown = if rune::text::measure(&full, &[], style, None).0 > AMOUNT_W - 1.0 { signed.format_compact(sym) } else { full.clone() };
+        text(shown).font(style).color(color).align(Align::End).w(AMOUNT_W).single_line().truncate().help(full)
+    };
+    [show(p.per_period(year)), show(year)]
+}
+
+pub fn lines(s: &App, k: &Kit, p: &Person, b: &Breakdown) -> El {
+    let sym = s.symbol();
+    let id = p.id;
+    let edit = crate::ui::buttons::link(k, "pay/edit-person", format!("Edit {}", p.name), move |s: &mut App, _| s.open_edit_person(id));
+    let head = row().w_full().items_center().gap(8.0)
+        .child(text("Taxes and deductions").font(theme::SECTION_TITLE).color(k.c.text_base)
+            .grow(1.0).shrink().min_w(0.0).single_line().truncate().role("heading")).child(edit);
+    let mut body = col().key("pay/lines").gap(5.0).child(head);
+    if let Some(setup) = tax::setup_words(p) {
+        let name = match setup.chars().next() {
+            Some(ch) => format!("{}{}", ch.to_uppercase(), &setup[ch.len_utf8()..]),
+            None => String::new(),
         };
-        [show(p.per_period(year)), show(year)]
+        body = body.child(text(name).font(theme::body(12.5, 450.0, 18.0)).color(k.c.text_muted)
+            .label(format!("Filing as {setup}")).wrap());
+    }
+    let h = |t| text(t).font(k.ty.small).color(k.c.text_muted).w(AMOUNT_W).align(Align::End).single_line();
+    let labels = row().w_full().h(27.0).px(11.0).gap(14.0).items_center()
+        .child(text("Pay item").font(k.ty.small).color(k.c.text_muted).grow(1.0))
+        .child(h("Each payday")).child(h("Annual"));
+    let total = |key: &str, title: &str, year: Money, net: bool| {
+        line(k, title, "", true).key(key.to_owned())
+            .label(format!("{title}: {} a year", year.format(sym)))
+            .fill(if net { theme::selected(k) } else { theme::group(k) })
+            .children(amounts(k, sym, p, year, false))
     };
-    let total = |key: &str, label: &str, note: &str, year: Money, strong: bool| {
-        let mut r = row()
-            .key(key.to_owned())
-            .w_full()
-            .h(32.0)
-            .gap(12.0)
-            .items_center()
-            .label(format!("{label}: {} a year", year.format(sym)))
-            .child(
-                row()
-                    .grow(1.0)
-                    .w(0.0)
-                    .min_w(0.0)
-                    .gap(6.0)
-                    .child(text(label.to_owned()).font(k.ty.ui_medium).color(k.c.text_base).single_line())
-                    .child(text(note.to_owned()).font(k.ty.ui).color(k.c.text_muted).single_line().truncate().shrink().min_w(0.0)),
-            );
-        if wide {
-            r = r.child(rune::el().w(RATE_W + 60.0));
-        }
-        let r = r.children(amounts(year, true, false));
-        if strong { r.fill(tint(k)) } else { r.border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak) }
-    };
-    let mut table = col().w_full().child(head).child(total("pay/gross", "Gross pay", "the salary", b.gross, false));
+    let mut table = col().w_full().pt(10.0).child(labels)
+        .child(total("pay/gross", "Gross pay", b.gross, false));
     let of_kind = |kind: LineKind| p.lines.iter().filter(move |l| l.kind == kind);
     for l in of_kind(LineKind::BeforeTax) {
-        table = table.child(line_row(s, k, l, &b, wide, amounts(b.line(l.id), false, true)));
+        table = table.child(line_row(k, p, l, b, sym));
     }
-    // Worked-out income tax starts from taxable pay, so the row shows with it as well.
-    let any_before = of_kind(LineKind::BeforeTax).next().is_some();
-    if any_before || b.income_tax.is_worked() {
-        let note = if any_before { "gross less the before-tax lines" } else { "all of gross: no before-tax lines" };
-        table = table.child(total("pay/taxable", "Taxable pay", note, b.taxable, false));
+    if of_kind(LineKind::BeforeTax).next().is_some() || b.income_tax.is_worked() {
+        table = table.child(total("pay/taxable", "Taxable pay", b.taxable, false));
     }
     for w in b.income_tax.lines() {
-        table = table.child(worked_row(k, w, sym, wide, amounts(w.tax, false, true)));
+        table = table.child(worked_row(k, p, w, sym));
     }
     for l in of_kind(LineKind::Tax).chain(of_kind(LineKind::AfterTax)) {
-        table = table.child(line_row(s, k, l, &b, wide, amounts(b.line(l.id), false, true)));
+        table = table.child(line_row(k, p, l, b, sym));
     }
-    table = table.child(total("pay/net", "Take-home pay", "what reaches the bank", b.take_home, true));
-    let mut body = col().w_full().gap(10.0).child(table);
+    table = table.child(total("pay/net", "Take-home pay", b.take_home, true));
+    body = body.child(table);
     if p.lines.is_empty() {
         let none = if b.income_tax.is_worked() {
-            "Only the income tax worked out from the tables comes off so far. Add the other lines of a payslip: Social Security, Medicare, a 401(k), health insurance."
+            "Only the income tax worked out from the tables comes off so far. Add the other lines from your payslip."
         } else {
-            "No taxes or deductions yet, so all of the salary is taken home. Add each line of a payslip: federal and state tax, Social Security, Medicare, a 401(k), health insurance. Or set a filing status under Edit\u{2026} and federal income tax is worked out from Money's tables, and the state's too with a state that taxes wages."
+            "No taxes or deductions yet. Add lines from your payslip or edit your filing status to use Money’s tax tables."
         };
-        body = body.child(text(none).font(k.ty.ui).color(k.c.text_muted).wrap().key("pay/no-lines"));
+        body = body.child(text(none).font(k.ty.ui).color(k.c.text_muted).wrap().key("pay/no-lines").pt(7.0));
     }
-    if let Some(notes) = tax::notes(s, k, p, &b.income_tax) {
-        body = body.child(notes);
-    }
-    let add = buttons::section_add("Add line").on_press(|s: &mut App, _: &mut Tx| s.open_add_line()).build(k).key("pay/lines/add");
-    section(k, "pay/lines", "Taxes and deductions", Some(add), body)
+    body.child(disclosure(s, k, p, b))
 }
 
-fn line_row(s: &App, k: &Kit, l: &PayLine, b: &Breakdown, wide: bool, amounts: [El; 2]) -> El {
-    let sym = s.symbol();
+fn line_row(k: &Kit, p: &Person, l: &PayLine, b: &Breakdown, sym: &str) -> El {
     let id = l.id;
-    let mut r = row()
-        .key(format!("pay/line-{id}"))
-        .w_full()
-        .h(32.0)
-        .gap(12.0)
-        .items_center()
-        .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
-        .hover_fill(k.c.hover)
-        .cursor(Cursor::Pointer)
-        .role("button")
-        .focusable(true)
+    let note = match (l.value, l.kind) {
+        (Value::Percent(bp), LineKind::Tax) => pct(bp),
+        (Value::Percent(bp), kind) => format!("{} {}", pct(bp), kind.label().to_lowercase()),
+        (Value::Amount(_), kind) => kind.label().to_owned(),
+    };
+    let r = line(k, &l.name, &note, false).key(format!("pay/line-{id}")).children(amounts(k, sym, p, b.line(id), true))
+        .hover_fill(k.c.hover).cursor(Cursor::Pointer).role("button").focusable(true).press_on_return()
         .label(format!("{}, {}, {} a year", l.name, l.kind.label(), b.line(id).format(sym)))
-        .help("Edit line")
-        .on_press(move |s: &mut App, _: &mut Tx| s.open_edit_line(id))
-        .child(
-            row()
-                .grow(1.0)
-                .w(0.0)
-                .min_w(0.0)
-                .gap(6.0)
-                .pl(14.0)
-                .child(text(l.name.clone()).font(k.ty.ui).color(k.c.text_base).single_line().truncate().shrink().min_w(0.0))
-                .child(text(format!("\u{b7} {}", l.kind.label().to_lowercase())).font(k.ty.ui).color(k.c.text_muted).single_line()),
-        );
-    if wide {
-        r = r.child(text(line_rate(l, sym)).font(tabular(k.ty.ui)).color(k.c.text_muted).w(RATE_W + 60.0).align(Align::End).single_line().truncate());
-    }
-    r.children(amounts)
+        .help(format!("Edit {} · {}", l.name, line_rate(l, sym)))
+        .on_press(move |s: &mut App, _: &mut Tx| s.open_edit_line(id));
+    k.focus_ring(r, 2.0, 1.0)
 }
 
-/// An income tax worked out from the tables: a row like a line's, but nothing to press (it
-/// goes when the filing status or the state is cleared), and named with where it comes from.
-fn worked_row(k: &Kit, w: &Worked, sym: &str, wide: bool, amounts: [El; 2]) -> El {
+fn worked_row(k: &Kit, p: &Person, w: &Worked, sym: &str) -> El {
     let (key, tables) = match w.level {
         Level::Federal => ("pay/worked-federal", "tables"),
         Level::State => ("pay/worked-state", "table"),
     };
     let from = format!("from the {} {tables}", w.table_year);
-    let mut r = row()
-        .key(key)
-        .w_full()
-        .h(32.0)
-        .gap(12.0)
-        .items_center()
-        .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
-        .label(format!("{}, worked out {from}, {} a year", w.name, w.tax.format(sym)))
-        .child(
-            row()
-                .grow(1.0)
-                .w(0.0)
-                .min_w(0.0)
-                .gap(6.0)
-                .pl(14.0)
-                .child(text(w.name.clone()).font(k.ty.ui).color(k.c.text_base).single_line().truncate().shrink().min_w(0.0))
-                .child(text(format!("\u{b7} {from}")).font(k.ty.ui).color(k.c.text_muted).single_line().truncate().shrink_by(4.0).min_w(0.0)),
-        );
-    if wide {
-        r = r.child(text(w.allowances(sym)).font(tabular(k.ty.ui)).color(k.c.text_muted).w(RATE_W + 60.0).align(Align::End).single_line().truncate());
-    }
-    r.children(amounts)
+    line(k, &w.name, &format!("{} table", w.table_year), false)
+        .key(key).label(format!("{}, worked out {from}, {} a year", w.name, w.tax.format(sym)))
+        .help(format!("{} · {}", w.name, w.allowances(sym))).children(amounts(k, sym, p, w.tax, true))
 }
 
-/// "What if my salary were X": the same lines over another salary. Percentages scale, fixed
-/// amounts stay, and income tax worked out from the tables follows the brackets.
-pub fn what_if(s: &App, k: &Kit, p: &Person) -> El {
-    let sym = s.symbol();
-    let draft = &s.pay.what_if;
-    let field = AmountField::new(draft, sym)
-        .label("What if my salary were")
-        .placeholder("120,000")
-        .key("pay/what-if")
-        .bare()
-        .build(k, |s: &mut App| &mut s.pay.what_if);
-    let year = s.today.year();
-    let today = p.salary_on(s.today).map(|x| p.breakdown(x.annual, year)).unwrap_or_default();
-    let now = today.take_home;
-    let typed = draft.edit.text.trim();
-    let mut taxes: Option<El> = None;
-    let result: El = if typed.is_empty() {
-        let hint = if today.income_tax.is_worked() {
-            "Type a salary to see its take-home pay: percentages scale with it, fixed amounts stay as they are, and income tax follows the brackets."
-        } else {
-            "Type a salary to see its take-home pay: percentages scale with it, fixed amounts stay as they are."
-        };
-        text(hint).font(k.ty.ui).color(k.c.text_muted).wrap()
+/// Leave the most important limitation next to the payslip. The link
+/// takes the reader straight to the full assumptions and sources below.
+fn disclosure(s: &App, k: &Kit, p: &Person, b: &Breakdown) -> El {
+    let message = if b.income_tax.filing == Some(Filing::MarriedJoint) && b.income_tax.is_worked() {
+        format!("Money estimates withholding using {}’s pay alone. With two incomes, this can underestimate the household’s tax.", p.name)
+    } else if b.income_tax.is_worked() {
+        format!("Money estimates income tax using {}’s pay alone. Other deductions use the amounts you entered.", p.name)
     } else {
-        match draft.parse(sym, false) {
-            Ok(salary) => {
-                let b = p.breakdown(salary, year);
-                // What the brackets make of it, beside today's figure.
-                let each: Vec<String> = b
-                    .income_tax
-                    .lines()
-                    .map(|w| {
-                        let was = today.income_tax.lines().find(|x| x.level == w.level).map(|x| x.tax).unwrap_or_default();
-                        format!("{} {} a year (now {})", w.name, w.tax.format_whole(sym), was.format_whole(sym))
-                    })
-                    .collect();
-                if !each.is_empty() {
-                    taxes = Some(text(format!("{}.", each.join("; "))).font(k.ty.ui).color(k.c.text_muted).wrap().key("pay/what-if-tax"));
-                }
-                let more = b.take_home - now;
-                let words = if more.is_zero() {
-                    "the same as now".to_owned()
-                } else if more.is_positive() {
-                    format!("{} more than now", more.format_whole(sym))
-                } else {
-                    format!("{} less than now", (-more).format_whole(sym))
-                };
-                text(format!(
-                    "Take-home {} a year, {} a payday: {words}.",
-                    b.take_home.format_whole(sym),
-                    p.per_period(b.take_home).format(sym)
-                ))
-                .font(k.ty.ui_medium)
-                .color(k.c.text_base)
-                .wrap()
-                .label(format!("What if: take-home {} a year, {words}", b.take_home.format(sym)))
-            }
-            Err(e) => text(e.to_string()).font(k.ty.ui).color(k.c.danger.fg).wrap().role("alert"),
-        }
+        "This estimate uses the lines you entered. Changes to salary may change your actual rates.".to_owned()
     };
-    let body = row()
-        .w_full()
-        .gap(16.0)
-        .items_center()
-        .flex_wrap()
-        .child(col().w(170.0).child(field))
-        .child(col().grow(1.0).w(0.0).min_w(220.0).gap(4.0).child(result.key("pay/what-if-result")).children(taxes));
-    section(k, "pay/what-if-block", "What if my salary were", None, body)
+    let link = "How it works";
+    let style = theme::body(12.5, 540.0, 17.0);
+    let action = row().key("pay/how-it-works").role("link").label(link).focusable(true)
+        .press_on_return().cursor(Cursor::Pointer).radius(4.0).hover_fill(k.c.hover)
+        .on_press(|_: &mut App, tx: &mut Tx| {
+            tx.scroll_center_in_instant("pay/page", "pay/explanation");
+            tx.focus("pay/explanation", true);
+        })
+        .child(text(link).font(style).color(k.c.text_accent).single_line());
+    let slot = rune::InlineBox::new(rune::text::measure(link, &[], style, None).0.ceil() + 1.0, 17.0)
+        .align(rune::InlineAlign::TextCenter);
+    let message = format!("{message} ");
+    let end = message.len();
+    let mut note = col().w(0.0).grow(1.0).min_w(0.0).gap(3.0)
+        .child(text(message).font(theme::body(12.5, 450.0, 17.0)).color(k.c.text_muted).wrap()
+            .inline(end, slot, k.focus_ring(action, 2.0, 2.0)));
+    if let Some(alerts) = tax::notes(s, k, p, &b.income_tax, true) { note = note.child(alerts); }
+    row().w_full().items_start().gap(7.0).pt(10.0)
+        .child(icon(&icons::INFO, 14.0).mt(2.0).color(k.c.icon_muted))
+        .child(note)
+}
+
+pub fn explanation(s: &App, k: &Kit, p: &Person, b: &Breakdown) -> El {
+    let mut body = col().key("pay/explanation").w_full().gap(9.0).pb(8.0).focusable(true).tab_index(-1)
+        .role("group").label("How it works")
+        .child(text("How it works").font(theme::SECTION_TITLE).color(k.c.text_base).role("heading"));
+    body = body.children(tax::notes(s, k, p, &b.income_tax, false));
+    for w in b.income_tax.lines() {
+        body = body.child(text(format!("{} · {}", w.name, w.allowances(s.symbol()))).font(k.ty.ui).color(k.c.text_muted).wrap());
+    }
+    body.child(tax::about(k, p, &b.income_tax))
 }

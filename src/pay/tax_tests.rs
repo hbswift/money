@@ -230,6 +230,11 @@ fn the_demo_couple_what_if_and_the_coming_years_follow_the_tables() {
     assert_eq!(name_of(&rt, "pay/what-if-result"), "What if: take-home $84,681.68 a year, $10,769 more than now");
     assert_eq!(name_of(&rt, "pay/what-if-tax"), "Federal income tax $8,911 a year (now $7,106); Oregon income tax $8,017 a year (now $6,701).");
 
+    assert!(rt.find("pay/tax-comparison").is_none());
+    rt.click("pay/compare-taxes");
+    frames(&mut rt, 2);
+    assert!(name_of(&rt, "pay/tax-comparison").contains("Federal income tax $8,911"));
+
     // Sam, on their own pay.
     rt.click("pay/people/segment1");
     frames(&mut rt, 2);

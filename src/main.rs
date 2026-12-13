@@ -55,6 +55,8 @@ fn scenes() -> Vec<Scene> {
 /// state is an empty document that is never saved; scenes replace it.
 pub fn spec() -> AppSpec<App> {
     AppSpec {
+        // Optical sizes and intermediate weights for display figures and table labels.
+        fonts: &[include_bytes!("../assets/InterVariable.ttf")],
         min_size: Some(shell::MIN_WINDOW_SIZE),
         scenes: scenes().leak(),
         setup: Some(|s, waker| s.set_waker(waker)),
