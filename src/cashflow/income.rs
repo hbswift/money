@@ -13,13 +13,42 @@ use crate::model::income::Receipt;
 use crate::model::payees;
 use crate::ui::{EmptyState, MoneyText, icons, theme};
 
-/// A source's decorative colour: a stable slot by first use (Alex blue, Sam teal).
-fn source_ink(s: &App, k: &Kit, source: &str) -> rune::Color {
-    let sources = s.data.receipt_sources();
-    let mut order: Vec<String> = sources.clone();
-    order.reverse();
-    let i = order.iter().position(|x| payees::key(x) == payees::key(source)).unwrap_or(0);
+/// A source's decorative colour: a stable slot by first use (Alex blue, Sam teal). `order` is
+/// the sources' keys, first used first (see `page`).
+fn source_ink(order: &[String], k: &Kit, source: &str) -> rune::Color {
+    let key = payees::key(source);
+    let i = order.iter().position(|x| *x == key).unwrap_or(0);
     [theme::blue(k), theme::teal(k), theme::violet(k), theme::amber(k)][i % 4]
+}
+
+/// The Income list's row height and its date and amount columns.
+fn dims(compact: bool) -> (f32, f32, f32) {
+    if compact { (48.0, 112.0, 114.0) } else { (43.0, 146.0, 125.0) }
+}
+
+/// One receipt's row on the Income list.
+fn receipt_row(s: &App, k: &Kit, order: &[String], r: &Receipt, compact: bool) -> El {
+    let (row_h, date_w, amount_w) = dims(compact);
+    let id = r.id;
+    let ink = source_ink(order, k, r.source_label());
+    let note_text = if r.note.is_empty() { "\u{2014}".to_owned() } else { r.note.clone() };
+    let mut source = col().min_w(0.0).shrink().child(text(r.source_label().to_owned()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate());
+    if compact {
+        source = source.child(text(note_text.clone()).font(k.ty.small).color(k.c.text_muted).single_line().truncate());
+    }
+    let mut line = row().key(format!("cashflow/receipt-{id}")).w_full().h(row_h).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
+        .role("button").focusable(true).press_on_return().cursor(rune::Cursor::Pointer).hover_fill(k.c.hover)
+        .label(format!("Edit {} income from {}, {}", r.source_label(), r.date.short(), r.amount.format(s.symbol())))
+        .on_press(move |s: &mut App, tx: &mut Tx| s.open_edit_receipt(id, tx))
+        .child(row().w(date_w).child(text(r.date.short()).font(k.ty.ui).color(k.c.text_muted)))
+        .child(row().grow(1.0).w(0.0).min_w(0.0).gap(9.0).items_center().child(badge(k, ink, r.source_label())).child(source));
+    if !compact {
+        line = line.child(row().grow(1.28).w(0.0).min_w(0.0).child(text(note_text).font(k.ty.ui).color(k.c.text_muted).single_line().truncate()));
+    }
+    line = line.child(row().w(amount_w).justify_end().child(MoneyText::new(r.amount, s.symbol()).style(theme::tabular(k.ty.ui_medium)).build(k)))
+        .child(row().w(if compact { 18.0 } else { 27.0 }).justify_end().child(icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.icon_muted)));
+    // Inside the list's scroll: the ring is drawn within the row.
+    k.focus_ring(line, 2.0, -2.0)
 }
 
 fn badge(_k: &Kit, ink: rune::Color, label: &str) -> El {
@@ -57,9 +86,12 @@ pub fn page(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> Vec<El> {
     // The source filter.
     let key = s.cashflow.source.clone();
     let shown: Vec<&Receipt> = all.iter().copied().filter(|r| key.as_ref().is_none_or(|k| payees::key(r.source_label()) == *k)).collect();
+    // Worked out once a frame, not once a row.
+    let names = s.data.receipt_sources();
+    let order: Vec<String> = names.iter().rev().map(|x| payees::key(x)).collect();
     let mut sources: Vec<SelectOption> = vec![SelectOption::new("all", "All sources")];
-    for src in s.data.receipt_sources() {
-        sources.push(SelectOption::new(payees::key(&src), src));
+    for src in &names {
+        sources.push(SelectOption::new(payees::key(src), src.clone()));
     }
     let current = key.clone().unwrap_or_else(|| "all".into());
     let mut quiet = k.clone();
@@ -75,7 +107,7 @@ pub fn page(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> Vec<El> {
         .child(el().grow(1.0)).child(filter);
     let mut list = col().key("cashflow/receipts").w_full().role("table").label("Income received");
     let small = |w: &str| text(w.to_owned()).font(k.ty.small).color(k.c.text_muted).single_line();
-    let (date_w, amount_w) = if compact { (112.0, 114.0) } else { (146.0, 125.0) };
+    let (row_h, date_w, amount_w) = dims(compact);
     let mut header = row().w_full().h(if compact { 30.0 } else { 33.0 }).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
         .child(row().w(date_w).child(small("Date"))).child(row().grow(1.0).w(0.0).child(small("Source")));
     if !compact {
@@ -83,31 +115,17 @@ pub fn page(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> Vec<El> {
     }
     list = list.child(header.child(row().w(amount_w).justify_end().child(small("Amount"))).child(el().w(if compact { 18.0 } else { 27.0 })));
     let visible = if compact { 5 } else { 9 };
-    let row_h = if compact { 48.0 } else { 43.0 };
-    let mut rows = col().w_full();
-    for r in &shown {
-        let id = r.id;
-        let ink = source_ink(s, k, r.source_label());
-        let note_text = if r.note.is_empty() { "\u{2014}".to_owned() } else { r.note.clone() };
-        let mut source = col().min_w(0.0).shrink().child(text(r.source_label().to_owned()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate());
-        if compact {
-            source = source.child(text(note_text.clone()).font(k.ty.small).color(k.c.text_muted).single_line().truncate());
-        }
-        let mut line = row().key(format!("cashflow/receipt-{id}")).w_full().h(row_h).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
-            .role("button").focusable(true).cursor(rune::Cursor::Pointer).hover_fill(k.c.hover)
-            .label(format!("Edit {} income from {}, {}", r.source_label(), r.date.short(), r.amount.format(s.symbol())))
-            .on_press(move |s: &mut App, tx: &mut Tx| s.open_edit_receipt(id, tx))
-            .child(row().w(date_w).child(text(r.date.short()).font(k.ty.ui).color(k.c.text_muted)))
-            .child(row().grow(1.0).w(0.0).min_w(0.0).gap(9.0).items_center().child(badge(k, ink, r.source_label())).child(source));
-        if !compact {
-            line = line.child(row().grow(1.28).w(0.0).min_w(0.0).child(text(note_text).font(k.ty.ui).color(k.c.text_muted).single_line().truncate()));
-        }
-        line = line.child(row().w(amount_w).justify_end().child(MoneyText::new(r.amount, s.symbol()).style(theme::tabular(k.ty.ui_medium)).build(k)))
-            .child(row().w(if compact { 18.0 } else { 27.0 }).justify_end().child(icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.icon_muted)));
-        rows = rows.child(line);
-    }
+    // Only the rows in view are built (a book can hold years of receipts).
+    let ids: std::rc::Rc<Vec<crate::model::ReceiptId>> = std::rc::Rc::new(shown.iter().map(|r| r.id).collect());
+    let (keys, kit, order) = (ids.clone(), k.clone(), std::rc::Rc::new(order));
+    let rows = col().key("cashflow/receipts-rows").w_full().growth(rune::GrowthSpec::default()).virtual_rows(ids.len(), row_h,
+        move |_: &App, i| keys.get(i).map_or_else(|| format!("cashflow/receipt-row-{i}"), |id| format!("cashflow/receipt-{id}")).into(),
+        move |s: &App, i| match ids.get(i).and_then(|id| s.data.receipt(*id)) {
+            Some(r) => receipt_row(s, &kit, &order, r, compact),
+            None => el().h(row_h),
+        });
     if shown.is_empty() {
-        let name = key.as_ref().and_then(|k| s.data.receipt_sources().into_iter().find(|x| payees::key(x) == *k)).unwrap_or_default();
+        let name = key.as_ref().and_then(|k| names.iter().find(|x| payees::key(x) == *k).cloned()).unwrap_or_default();
         list = list.child(col().w_full().gap(6.0).items_center().py(18.0)
             .child(text(format!("No income from {name} in this period")).font(k.ty.ui_medium).color(k.c.text_base))
             .child(crate::ui::buttons::section_action("Show all sources").on_press(|s: &mut App, _: &mut Tx| s.cashflow.source = None).build(k).key("cashflow/source-all")));

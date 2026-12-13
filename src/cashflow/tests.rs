@@ -106,3 +106,33 @@ fn a_net_refund_is_spent_below_zero_with_its_minus() {
     let shown: Vec<&str> = spent["children"].as_array().into_iter().flatten().filter_map(|c| c["name"].as_str()).collect();
     assert_eq!(shown, ["Spent", "\u{2212}", "$20", "1 bill"]);
 }
+
+/// The Income list builds only the rows in view, and a row opens its receipt by Return as by a
+/// click.
+#[test]
+fn a_long_income_list_builds_only_what_is_in_view_and_return_opens_a_row() {
+    let mut d = household();
+    let start = day(2016, 1, 1);
+    for m in 0..120 {
+        let date = start.add_months(m);
+        d.add_receipt(crate::model::income::ReceiptInput { date, amount: Money::from_cents(100_000), source: "Old job".into(), note: String::new() });
+    }
+    let mut app = App::scene(d, Route::CashFlow);
+    app.cashflow.income = true;
+    app.cashflow.period = Some(crate::model::periods::Choice::Dates(crate::model::expenses::Period { from: start, to: app.today }));
+    let mut rt = crate::testutil::runtime(app);
+    crate::testutil::frames(&mut rt, 3);
+    let shown = rt.state.data.receipts_in(rt.state.cashflow_span()).len();
+    assert!(shown > 150, "{shown}");
+    let tree = rt.accessibility_json();
+    let list = crate::testutil::node(&tree, "cashflow/receipts").unwrap_or_else(|| panic!("no list: {tree}"));
+    let built = list.to_string().matches("\"key\":\"cashflow/receipt-").count();
+    assert!(built > 0 && built < 40, "{built} rows built of {shown}");
+    // The newest receipt is first; Return on it opens its form.
+    let newest = rt.state.data.receipts_in(rt.state.cashflow_span()).first().map(|r| r.id).unwrap_or_else(|| panic!("none"));
+    let key = format!("cashflow/receipt-{newest}");
+    rt.update(move |_, tx| tx.focus(&key, true));
+    crate::testutil::press(&mut rt, rune::Key::Enter);
+    crate::testutil::frames(&mut rt, 2);
+    assert_eq!(rt.state.cashflow.form.as_ref().and_then(|f| f.editing), Some(newest));
+}
