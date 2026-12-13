@@ -236,7 +236,7 @@ pub fn incomes(s: &App, k: &Kit) -> El {
             .hover_fill(k.c.hover)
             .cursor(Cursor::Pointer)
             .role("button")
-            .focusable(true)
+            .focusable(true).press_on_return()
             .label(format!("{}, {} a month, {}", i.name, i.monthly.format(sym), income_words(s, i)))
             .help("Edit income")
             .on_press(move |s: &mut App, _: &mut Tx| s.open_edit_income(id))

@@ -277,7 +277,7 @@ fn payments_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &SavedForm, a: &Adj
     for b in bills.iter().rev() {
         let id = b.id;
         list = list.child(row().key(format!("networth/saved-payments/bill-{id}")).w_full().h(43.0).gap(10.0).items_center()
-            .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak).role("button").focusable(true).cursor(rune::Cursor::Pointer).hover_fill(k.c.hover)
+            .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak).role("button").focusable(true).press_on_return().cursor(rune::Cursor::Pointer).hover_fill(k.c.hover)
             .label(format!("Edit {} bill on {}, {}", b.payee, b.date.short(), b.amount.format(sym)))
             .on_press(move |s: &mut App, _: &mut Tx| s.open_edit_bill(id))
             .child(row().grow(1.0).w(0.0).child(text(b.date.short()).font(k.ty.ui).color(k.c.text_base)))

@@ -73,7 +73,7 @@ pub fn table(s: &App, k: &Kit, holdings: &[&Holding], al: &Allocation, shade: im
         let gain_el = gain(h).map_or_else(dash, |g| MoneyText::new(g, sym).change().style(theme::tabular(k.ty.ui)).build(k));
         t = t.child(row().key(format!("networth/holdings/cost-{id}")).w_full().h(54.0).gap(12.0).items_center()
             .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
-            .role("button").focusable(true).cursor(rune::Cursor::Pointer).hover_fill(k.c.hover)
+            .role("button").focusable(true).press_on_return().cursor(rune::Cursor::Pointer).hover_fill(k.c.hover)
             .label(format!("Edit cost for {}", h.label()))
             .help(if h.cost.is_none() { "Cost basis not entered".to_owned() } else { String::new() })
             .on_press(move |s: &mut App, tx: &mut Tx| s.open_edit_holding_cost(id, tx))

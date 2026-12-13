@@ -290,7 +290,7 @@ fn holding_row(s: &App, k: &Kit, fit: Fit, h: &Holding, al: &Allocation, swatch:
         .hover_fill(k.c.hover)
         .cursor(Cursor::Pointer)
         .role("button")
-        .focusable(true)
+        .focusable(true).press_on_return()
         .label(format!("{}, {}", h.label(), h.value.format(sym)))
         .help(if note.is_empty() { format!("Edit {}", h.label()) } else { format!("Edit {} · {note}", h.label()) })
         .description(note.to_owned())

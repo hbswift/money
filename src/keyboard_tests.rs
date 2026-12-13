@@ -109,3 +109,42 @@ fn every_control_has_a_name() {
         assert!(symbol.is_none(), "{route:?}: {symbol:?}");
     }
 }
+
+/// Return on a focused row does what a click does (Gemini 13): a reminder, a month, an account,
+/// a holding group.
+#[test]
+fn return_on_a_focused_row_opens_it() {
+    fn enter_on(app: App, key: String) -> Runtime<App> {
+        let mut rt = runtime(app);
+        rt.frame(0.0);
+        frames(&mut rt, 2);
+        rt.update(move |_, tx| tx.focus(&key, true));
+        frames(&mut rt, 1);
+        press(&mut rt, Key::Enter);
+        frames(&mut rt, 2);
+        rt
+    }
+    let home = crate::model::household::household;
+    // A reminder's row opens Edit reminder.
+    let mut app = App::scene(home(), Route::Expenses);
+    app.set_expenses_view(crate::expenses::View::Recurring);
+    let water = app.data.reminders[0].id;
+    let rt = enter_on(app, format!("expenses/reminder-{water}"));
+    assert_eq!(rt.state.expenses.reminder_form.as_ref().and_then(|f| f.editing), Some(water));
+    // A month's row on Cash flow opens its detail.
+    let app = App::scene(home(), Route::CashFlow);
+    let month = app.today.first_of_month();
+    let rt = enter_on(app, format!("cashflow/month-{}", month.iso()));
+    assert_eq!(rt.state.cashflow.month, Some(month));
+    // An account's row on Net worth opens its page.
+    let app = App::scene(demo::data(), Route::NetWorth);
+    let id = app.data.accounts[0].id;
+    let rt = enter_on(app, format!("networth/account-{id}"));
+    assert_eq!(rt.state.networth.account, Some(id));
+    // A holding's group on Holdings opens its page.
+    let mut app = App::scene(crate::model::demo_more::held(), Route::NetWorth);
+    app.networth.tab = crate::networth::Tab::Holdings;
+    let group = app.data.portfolio(crate::model::portfolio::By::Holding, None).groups.first().map(|g| g.key.clone()).unwrap_or_else(|| panic!("no holdings"));
+    let rt = enter_on(app, format!("networth/portfolio/group-{group}"));
+    assert_eq!(rt.state.networth.portfolio.group.as_deref(), Some(group.as_str()));
+}

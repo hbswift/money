@@ -330,7 +330,7 @@ fn table(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> El {
         let next_words = if r.paused { "Paused".to_owned() } else { date_words(next, s.today) };
         let mut line = row().key(format!("expenses/reminder-{}", r.id)).w_full().h(row_h).items_center()
             .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
-            .role("button").focusable(true).cursor(rune::Cursor::Pointer).hover_fill(k.c.hover)
+            .role("button").focusable(true).press_on_return().cursor(rune::Cursor::Pointer).hover_fill(k.c.hover)
             .label(format!("Edit reminder for {}", r.payee))
             .on_press(move |s: &mut App, tx: &mut Tx| s.open_edit_reminder(id, tx))
             .child(cell(tracks[0], row().gap(12.0).items_center().min_w(0.0)

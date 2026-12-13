@@ -60,7 +60,7 @@ pub fn heading(s: &App, k: &Kit, c: &Cols, g: &PlaceGroup, liability: bool, both
         .hover_fill(k.c.hover)
         .cursor(Cursor::Pointer)
         .role("button")
-        .focusable(true)
+        .focusable(true).press_on_return()
         .expanded(open)
         .label(said)
         .help(if open { "Hide its accounts" } else { "Show its accounts" })

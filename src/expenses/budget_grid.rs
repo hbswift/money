@@ -67,7 +67,7 @@ pub fn grid(s: &App, k: &Kit, place: Place, compact: bool) -> El {
             let open = year == s.today.year() && *m == s.today.month();
             let font = theme::tabular(k.ty.ui_medium);
             let mut cell = col().grow(1.0).w(0.0).items_end().gap(0.0)
-                .role("button").focusable(true).cursor(rune::Cursor::Pointer).hover_fill(k.c.hover).radius(6.0)
+                .role("button").focusable(true).press_on_return().cursor(rune::Cursor::Pointer).hover_fill(k.c.hover).radius(6.0)
                 .on_press(move |s: &mut App, _: &mut Tx| s.show_budget_bills(c, p));
             let dash = "\u{2014}";
             match cadence {

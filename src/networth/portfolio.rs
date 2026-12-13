@@ -156,7 +156,7 @@ fn groups_table(s: &App, k: &Kit, p: &Portfolio, by: By, compact: bool) -> El {
         let by_kind = by == By::Kind;
         let label = if by_kind { format!("Show {} holdings", g.label) } else { format!("Show {} across {}", g.label, crate::model::book::plural(g.accounts, "account")) };
         let mut r = row().key(format!("networth/portfolio/group-{}", g.key)).w_full().h(row_h).gap(9.0).items_center()
-            .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak).role("button").focusable(true).cursor(rune::Cursor::Pointer).hover_fill(k.c.hover)
+            .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak).role("button").focusable(true).press_on_return().cursor(rune::Cursor::Pointer).hover_fill(k.c.hover)
             .label(label)
             .on_press(move |s: &mut App, _: &mut Tx| if by_kind { s.networth.portfolio.kind = kind; } else { s.networth.portfolio.group = Some(key.clone()); })
             .child(cell(0, lead, false))
@@ -247,7 +247,7 @@ fn review_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             _ => ("\u{2014}".to_owned(), "Not recorded"),
         };
         t = t.child(row().w_full().h(57.0).gap(10.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
-            .role("button").focusable(true).cursor(rune::Cursor::Pointer).hover_fill(k.c.hover).label(format!("Review balances for {}", a.name))
+            .role("button").focusable(true).press_on_return().cursor(rune::Cursor::Pointer).hover_fill(k.c.hover).label(format!("Review balances for {}", a.name))
             .on_press(move |s: &mut App, _: &mut Tx| { s.networth.portfolio.review = false; s.open_account(id); })
             .child(cell(0, text(a.name.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate(), false))
             .child(cell(1, text(x.balance.map_or_else(|| "Not recorded".to_owned(), |b| b.format(sym))).font(theme::tabular(k.ty.ui)).color(k.c.text_base), true))
@@ -347,7 +347,7 @@ pub fn group_page(s: &App, k: &Kit, g: &Group, p: &Portfolio) -> crate::ui::Scre
         let share = if g.value.is_positive() { (h.value.to_units_f64() / g.value.to_units_f64()) as f32 } else { 0.0 };
         let id = h.account;
         t = t.child(row().w_full().h(53.0).gap(15.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
-            .role("button").focusable(true).cursor(rune::Cursor::Pointer).hover_fill(k.c.hover).label(format!("Review {} in {acc}", g.label))
+            .role("button").focusable(true).press_on_return().cursor(rune::Cursor::Pointer).hover_fill(k.c.hover).label(format!("Review {} in {acc}", g.label))
             .on_press(move |s: &mut App, _: &mut Tx| { s.networth.portfolio.group = None; s.open_account(id); })
             .child(cell(0, text(acc.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate(), false))
             .child(cell(1, text(if h.quantity.is_zero() { "\u{2014}".into() } else { h.quantity.plain() }).font(theme::tabular(k.ty.ui)).color(k.c.text_base), true))

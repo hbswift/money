@@ -74,7 +74,7 @@ pub fn bonuses(s: &App, k: &Kit, p: &Person, width: f32) -> El {
             .hover_fill(k.c.hover)
             .cursor(Cursor::Pointer)
             .role("button")
-            .focusable(true)
+            .focusable(true).press_on_return()
             .label(format!("{}, {}", b.name, bonus_words(b, sym)))
             .help("Edit bonus")
             .on_press(move |s: &mut App, _: &mut Tx| s.open_edit_bonus(id))

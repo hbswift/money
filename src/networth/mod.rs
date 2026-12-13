@@ -276,7 +276,7 @@ fn unrecorded(s: &App, k: &Kit) -> El {
             .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak)
             .hover_fill(k.c.hover)
             .role("button")
-            .focusable(true)
+            .focusable(true).press_on_return()
             .label(if a.archived { format!("{}, archived", a.name) } else { format!("{}, no balance yet", a.name) })
             .help("Edit account")
             .on_press({

@@ -136,7 +136,7 @@ pub fn year_over_year(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &Windo
             .label(words.clone()).help(words);
         if r.category.is_none() {
             lead = lead.child(icon(if expanded { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT }, 13.0).color(k.c.text_muted));
-            line = line.role("button").focusable(true).expanded(expanded).cursor(rune::Cursor::Pointer)
+            line = line.role("button").focusable(true).press_on_return().expanded(expanded).cursor(rune::Cursor::Pointer)
                 .hover_fill(k.c.hover).radius(7.0)
                 .on_press(|s: &mut App, _: &mut Tx| s.expenses.utilities_expanded = !s.expenses.utilities_expanded);
         }

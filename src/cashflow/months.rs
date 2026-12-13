@@ -209,7 +209,7 @@ fn table(s: &App, k: &Kit, months: &[MonthRow], total: &Flow, gap: bool, compact
         };
         let mut line = row().key(format!("cashflow/month-{}", first.iso())).w_full().h(row_h).gap(10.0).px(17.0).items_center()
             .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
-            .role("button").focusable(true).cursor(rune::Cursor::Pointer).hover_fill(k.c.hover)
+            .role("button").focusable(true).press_on_return().cursor(rune::Cursor::Pointer).hover_fill(k.c.hover)
             .label(format!("Show cash flow for {}, {what}", first.month_year()))
             .on_press(move |s: &mut App, _: &mut Tx| s.cashflow.month = Some(first))
             .child(cell(0, text(name).font(k.ty.ui_medium).color(k.c.text_base).single_line(), false))
