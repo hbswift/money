@@ -165,6 +165,9 @@ impl Data {
         let valid = input.accounts.iter().filter(|id| self.account(**id).is_some_and(|a| !a.is_liability())).count();
         if valid == 0 {
             e.accounts = Some("Choose at least one account.".into());
+        } else if valid < input.accounts.len() {
+            // A removed account, or one that is now a debt, can't count (Astra 10).
+            e.accounts = Some("Untick the accounts that can no longer count toward a goal.".into());
         }
         e
     }
@@ -203,8 +206,9 @@ impl Data {
         if accounts.is_empty() {
             return None;
         }
+        // Every account must still be there and still an asset (a debt never counts).
         accounts.iter().try_fold(Money::ZERO, |sum, id| {
-            self.account(*id)?;
+            self.account(*id).filter(|a| !a.is_liability())?;
             Some(sum + snapshot.balance(*id)?)
         })
     }

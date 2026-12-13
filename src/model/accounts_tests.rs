@@ -295,3 +295,25 @@ fn history_at_matches_history() {
     assert_eq!(f.data.history_at(0).as_ref(), h.first());
     assert!(f.data.history_at(2).is_none());
 }
+
+/// Astra 9, Gemini 2: archiving a debt pauses its reminders and keeps its bills' links;
+/// deleting one with no history unlinks its bills and pauses (and unlinks) its reminders.
+#[test]
+fn a_debt_archived_or_deleted_takes_its_links_with_it_as_designed() {
+    let mut d = crate::model::household::household();
+    let mortgage = d.accounts.iter().find(|a| a.name == "Mortgage").map(|a| a.id).unwrap_or_else(|| panic!("mortgage"));
+    let linked = d.bills.iter().filter(|b| b.debt == Some(mortgage)).count();
+    assert!(linked > 0);
+    d.set_archived(mortgage, true);
+    assert!(d.reminders.iter().filter(|r| r.debt == Some(mortgage)).all(|r| r.paused));
+    assert_eq!(d.bills.iter().filter(|b| b.debt == Some(mortgage)).count(), linked, "history keeps its links");
+    // A loan with no balances: delete it.
+    let loan = d.add_account("Car loan", AccountCategory::Loan);
+    let cat = d.categories[0].id;
+    let bill = d.add_bill(crate::model::expenses::BillInput { date: d.snapshots[0].date, category: cat, amount: crate::model::Money::from_cents(100), payee: "Lender".into(), note: String::new(), tags: Vec::new(), debt: Some(loan) });
+    let rid = crate::model::ReminderId(d.new_id());
+    d.reminders.push(crate::model::reminders::Reminder { id: rid, payee: "Lender".into(), category: cat, debt: Some(loan), seed: None, every: 1, anchor: d.snapshots[0].date, paused: false, fill_amount: true, resolved: Vec::new(), earlier: Vec::new() });
+    assert!(!d.delete_account(loan), "removed, not archived");
+    assert_eq!(d.bill(bill).and_then(|b| b.debt), None);
+    assert!(d.reminder(rid).is_some_and(|r| r.paused && r.debt.is_none()));
+}

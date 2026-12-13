@@ -105,10 +105,14 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
             1 => " This account is used by 1 goal. Review it after deleting it.".to_owned(),
             n => format!(" This account is used by {n} goals. Review them after deleting it."),
         };
+        // B3: a debt's bills keep their spending without the link, and its reminders pause.
+        let links = if s.data.bills.iter().any(|b| b.debt == Some(id)) || s.data.reminders.iter().any(|r| r.debt == Some(id)) {
+            format!(" Bills will stay in Expenses without the link to {}. Its reminders will be paused.", a.name)
+        } else { String::new() };
         ConfirmDialog::new(
             "networth/delete-account",
             format!("Delete “{}”?", a.name),
-            format!("It has no recorded balances, so nothing else changes. This can't be undone.{goals}{removed}"),
+            format!("It has no recorded balances, so nothing else changes. This can't be undone.{links}{goals}{removed}"),
         )
         .open(true)
         .confirm("Delete account", |s: &mut App, _: &mut Tx| s.confirm_delete_account())

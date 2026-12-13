@@ -24,6 +24,8 @@ pub struct ReminderForm {
     pub category_error: Option<String>,
     pub debt: Option<AccountId>,
     pub debt_menu: SelectState,
+    /// An archived or removed debt on a reminder being resumed (B3, account lifecycle).
+    pub debt_error: Option<String>,
     pub every: u8,
     pub every_menu: SelectState,
     pub first: DateDraft,
@@ -96,7 +98,15 @@ impl App {
         let today = self.today;
         let known: Vec<CategoryId> = self.data.categories.iter().map(|c| c.id).collect();
         let seed_date = self.expenses.reminder_form.as_ref().and_then(|f| f.seed).and_then(|b| self.data.bill(b)).map(|b| b.date);
+        // An active reminder can't pay an archived or removed debt.
+        let debt_off = self.expenses.reminder_form.as_ref().and_then(|f| (!f.paused).then_some(f.debt).flatten())
+            .and_then(|d| match self.data.account(d) {
+                None => Some("Choose an available debt or None."),
+                Some(a) if a.archived => Some("The account is archived. Choose another debt or None before resuming."),
+                Some(_) => None,
+            });
         let Some(f) = &mut self.expenses.reminder_form else { return };
+        f.debt_error = debt_off.map(str::to_owned);
         let payee = payees::tidy(f.payee.value());
         f.payee.error = if payee.is_empty() { Some("Enter a payee.".into()) } else if payee.chars().count() > 80 { Some("Use at most 80 characters.".into()) } else { None };
         let category = f.category.filter(|c| known.contains(c));
@@ -107,7 +117,7 @@ impl App {
         {
             f.first.error = Some("Choose a reminder after the last bill.".into());
         }
-        if f.payee.error.is_some() || f.category_error.is_some() || f.first.error.is_some() {
+        if f.payee.error.is_some() || f.category_error.is_some() || f.first.error.is_some() || f.debt_error.is_some() {
             return;
         }
         let (Some(category), Some(first)) = (category, first) else { return };
@@ -224,11 +234,12 @@ fn reminder_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         }
         dialog = dialog.field(field);
     }
-    if let Some(debt) = super::bill_form::debt_select(s, k, layer, f.debt, &f.debt_menu, true, "expenses/reminder/debt", |s: &mut App| &mut form(s).debt_menu, |s: &mut App, id| form(s).debt = id) {
+    if let Some(debt) = super::bill_form::debt_select(s, k, layer, f.debt, &f.debt_menu, true, "expenses/reminder/debt", |s: &mut App| &mut form(s).debt_menu, |s: &mut App, id| { let f = form(s); f.debt = id; f.debt_error = None; }) {
         dialog = dialog.field(col().w_full().gap(6.0)
             .child(row().gap(6.0).child(text("Pays debt").font(k.ty.ui_medium).color(k.c.text_base)).child(text("(optional)").font(k.ty.ui).color(k.c.text_muted)))
             .child(debt.w_full())
-            .child(text("The link carries over to each bill you confirm.").font(k.ty.small).color(k.c.text_muted)));
+            .child(text("The link carries over to each bill you confirm.").font(k.ty.small).color(k.c.text_muted))
+            .children(f.debt_error.clone().map(|e| text(e).font(k.ty.small).color(k.c.danger.fg).role("alert").wrap())));
     }
     let every: Vec<SelectOption> = EVERY.iter().map(|n| SelectOption::new(n.to_string(), every_choice(*n))).collect();
     let current = f.every.to_string();

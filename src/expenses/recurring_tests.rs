@@ -132,3 +132,24 @@ fn editing_a_reminder_keeps_its_answers_and_the_date_chosen() {
     assert_eq!(r.next().1, day(2026, 12, 31));
     assert!(answered.iter().all(|b| r.resolves(*b)), "every bill still answers it");
 }
+
+/// Astra 9: a reminder paused because its debt was archived can't be resumed on that debt.
+#[test]
+fn resuming_a_reminder_on_an_archived_debt_asks_for_another() {
+    let mut app = App::scene(household(), Route::Expenses);
+    let cedar = reminder(&app, "Cedar Mortgage");
+    let mortgage = app.data.reminder(cedar).and_then(|r| r.debt).unwrap_or_else(|| panic!("debt"));
+    app.edit(|d| d.set_archived(mortgage, true));
+    assert!(app.data.reminder(cedar).is_some_and(|r| r.paused));
+    let mut tx = rune::Tx::default();
+    app.open_edit_reminder(cedar, &mut tx);
+    if let Some(f) = &mut app.expenses.reminder_form { f.paused = false; }
+    app.save_reminder();
+    let f = app.expenses.reminder_form.as_ref().unwrap_or_else(|| panic!("still open"));
+    assert_eq!(f.debt_error.as_deref(), Some("The account is archived. Choose another debt or None before resuming."));
+    assert!(app.data.reminder(cedar).is_some_and(|r| r.paused));
+    // None: it resumes as an ordinary reminder.
+    if let Some(f) = &mut app.expenses.reminder_form { f.debt = None; }
+    app.save_reminder();
+    assert!(app.data.reminder(cedar).is_some_and(|r| !r.paused && r.debt.is_none()));
+}

@@ -148,11 +148,19 @@ fn accounts(s: &App, k: &Kit, f: &GoalForm) -> El {
     let mut list = col().w_full();
     let n = ids.len();
     for (i, id) in ids.iter().copied().enumerate() {
-        let Some(a) = s.data.account(id) else { continue };
         let on = f.accounts.contains(&id);
-        let balance = snapshot.and_then(|x| x.balance(id));
-        let name = if a.archived { format!("{} (Archived)", a.name) } else { a.name.clone() };
-        let said = format!("Count {}, {}", a.name, balance.map_or("Balance not recorded".to_owned(), |b| b.format(sym)));
+        // A chosen account that is gone, or is now a debt, stays listed so it can be unticked.
+        let a = s.data.account(id);
+        let usable = a.is_some_and(|a| !a.is_liability());
+        if a.is_none() && !on { continue }
+        let label = a.map_or_else(|| "Removed account".to_owned(), |a| a.name.clone());
+        let balance = if usable { snapshot.and_then(|x| x.balance(id)) } else { None };
+        let name = match a {
+            Some(a) if a.is_liability() => format!("{} (a debt: can\u{2019}t count)", a.name),
+            Some(a) if a.archived => format!("{} (Archived)", a.name),
+            _ => label.clone(),
+        };
+        let said = format!("Count {label}, {}", balance.map_or("Balance not recorded".to_owned(), |b| b.format(sym)));
         let check = Checkbox::new(on).disabled(crate::ui::edits::locked()).label(said).hide_label().on_toggle(move |s: &mut App| {
             let f = form(s);
             if let Some(p) = f.accounts.iter().position(|x| *x == id) { f.accounts.remove(p); } else { f.accounts.push(id); }
@@ -160,11 +168,12 @@ fn accounts(s: &App, k: &Kit, f: &GoalForm) -> El {
         }).build(k).key(format!("projections/goal/account-{id}"));
         let mut line = row().w_full().h(36.0).px(14.0).gap(12.0).items_center()
             .child(check)
-            .child(crate::ui::badges::account(k, a.category, &a.name).glyph(15.0))
+            .child(a.map_or_else(|| el().w(15.0), |a| crate::ui::badges::account(k, a.category, &a.name).glyph(15.0)))
             .child(text(name).font(k.ty.ui).color(k.c.text_base).single_line().truncate().grow(1.0).w(0.0))
             .child(match balance {
                 Some(b) => MoneyText::new(b, sym).style(theme::tabular(k.ty.ui)).build(k),
-                None => text("Balance not recorded").font(k.ty.small).color(k.c.text_muted),
+                None if usable => text("Balance not recorded").font(k.ty.small).color(k.c.text_muted),
+                None => el(),
             });
         if i + 1 < n { line = line.border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak); }
         list = list.child(line);

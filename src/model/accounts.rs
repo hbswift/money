@@ -205,14 +205,21 @@ impl Data {
     /// Returns true if it was archived rather than removed.
     pub fn delete_account(&mut self, id: AccountId) -> bool {
         if self.account_has_history(id) {
-            if let Some(a) = self.accounts.iter_mut().find(|a| a.id == id) {
-                a.archived = true;
-            }
+            self.set_archived(id, true);
             true
         } else {
             self.accounts.retain(|a| a.id != id);
             self.holdings.retain(|h| h.account != id);
             self.paid_in.retain(|p| p.account != id);
+            // Bills stay in Expenses without the link; its reminders are paused and lose it
+            // too, never pointing at an account that is gone (B3, account lifecycle).
+            for b in self.bills.iter_mut().filter(|b| b.debt == Some(id)) {
+                b.debt = None;
+            }
+            for r in self.reminders.iter_mut().filter(|r| r.debt == Some(id)) {
+                r.debt = None;
+                r.paused = true;
+            }
             for s in &mut self.scenarios {
                 s.assumptions.retain(|x| x.account != id);
             }
@@ -402,9 +409,16 @@ impl Data {
     }
 
     /// Archives (hides from new snapshots) or restores an account.
+    /// Archives or restores an account. Archiving a debt pauses the reminders that pay it
+    /// (its bills keep their link: B3, account lifecycle).
     pub fn set_archived(&mut self, id: AccountId, archived: bool) {
         if let Some(a) = self.accounts.iter_mut().find(|a| a.id == id) {
             a.archived = archived;
+        }
+        if archived {
+            for r in self.reminders.iter_mut().filter(|r| r.debt == Some(id)) {
+                r.paused = true;
+            }
         }
     }
 

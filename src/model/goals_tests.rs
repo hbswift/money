@@ -68,3 +68,20 @@ fn an_account_without_a_balance_leaves_a_goal_undetermined_and_overlaps_are_allo
     assert!(d.goal_status(goal(&d, "Unrecorded"), 10).is_none());
     assert_eq!(d.goal_order(10).last().map(|(g, _)| g.name.as_str()), Some("Unrecorded"));
 }
+
+/// Astra 10: an account that became a debt, or is gone, never counts toward a goal, and a
+/// goal holding one can't be saved until it is unticked.
+#[test]
+fn a_goal_counts_only_accounts_that_are_still_assets() {
+    let mut d = crate::model::household::household();
+    let savings = d.accounts.iter().find(|a| !a.is_liability() && !a.archived).map(|a| a.id).unwrap_or_else(|| panic!("an asset"));
+    assert!(d.goal_balance(&[savings]).is_some());
+    let name = d.account(savings).map(|a| a.name.clone()).unwrap_or_default();
+    d.update_account(savings, &name, crate::model::AccountCategory::Loan);
+    assert_eq!(d.goal_balance(&[savings]), None, "a debt doesn't count");
+    let other = d.accounts.iter().find(|a| !a.is_liability() && !a.archived).map(|a| a.id).unwrap_or_else(|| panic!("an asset"));
+    let input = GoalInput { name: "Fund".into(), target: Some(Money::from_cents(100)), by: None, accounts: vec![savings, other] };
+    assert!(d.check_goal(&input, None).accounts.is_some(), "the debt must be unticked first");
+    let input = GoalInput { accounts: vec![other], ..input };
+    assert!(d.check_goal(&input, None).accounts.is_none());
+}
