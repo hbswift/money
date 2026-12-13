@@ -1,0 +1,231 @@
+//! The Export CSV dialog (windows 46–50): the dataset, its period and options, a preview of
+//! three rows, the readable-file note, Choose location….
+
+use rune::{Color, El, TextStyle, Tx, col, row, text};
+use rune_kit::{Checkbox, Kit, SegmentedControl, Select, SelectOption};
+
+use super::{Dialog, Filters};
+use crate::app::App;
+use crate::model::book::plural;
+use crate::model::expenses::Scope;
+use crate::model::periods::Choice;
+use crate::model::{BillId, Date, Money};
+use crate::ui::{FormDialog, icons, theme};
+
+/// The filters said in a line: scope, tags, category, payee, linked, search.
+fn filter_words(s: &App, f: &Filters) -> String {
+    let mut parts = Vec::new();
+    if f.scope == Scope::Utilities { parts.push("Utilities only".to_owned()); }
+    if f.tags.is_active() { parts.push(format!("Tagged {}", f.tags.words())); }
+    if let Some(c) = f.category { parts.push(crate::expenses::category_name(&s.data, c)); }
+    if let Some(p) = &f.payee { parts.push(s.data.bills.iter().find(|b| crate::model::payees::key(&b.payee) == *p).map_or_else(|| "No payee".to_owned(), |b| crate::model::payees::tidy(&b.payee))); }
+    if !f.payee_search.is_empty() { parts.push(format!("Payees matching \u{201c}{}\u{201d}", f.payee_search)); }
+    if f.linked { parts.push("Linked loan bills".into()); }
+    if !f.search.is_empty() { parts.push(format!("\u{201c}{}\u{201d}", f.search)); }
+    parts.join(" \u{b7} ")
+}
+
+/// The Period list for the chosen dataset: all dates, the years from the latest record (or
+/// today) down to the one before the earliest, the two rolling periods, a custom range.
+fn period_select(s: &App, k: &Kit, layer: &mut Vec<El>, d: &Dialog) -> El {
+    let dates: Vec<Date> = if d.snapshots { s.data.snapshots.iter().filter(|x| !x.balances.is_empty()).map(|x| x.date).collect() } else { s.data.bills.iter().map(|b| b.date).collect() };
+    let period = if d.snapshots { d.snap_period } else { d.period };
+    let first = dates.iter().min().copied();
+    let last = dates.iter().max().copied();
+    let mut options = Vec::new();
+    let all = match (first, last) {
+        (Some(a), Some(b)) => format!("All dates  \u{b7}  {} \u{2013} {}", a.month_year(), b.month_year()),
+        _ => "All dates".into(),
+    };
+    options.push(SelectOption::new("all", all));
+    let top = last.map_or(s.today.year(), |l| l.year().max(s.today.year()));
+    let bottom = first.map_or(s.today.year(), |f| (f.year() - 1).max(1));
+    for y in (bottom..=top).rev() {
+        let inside = dates.iter().copied().filter(|d| d.year() == y).max();
+        let label = match inside {
+            Some(b) => {
+                let end = if y < s.today.year() { Date::new(y, 12, 31).unwrap_or(b) } else { b.max(s.today.min(Date::new(y, 12, 31).unwrap_or(s.today))) };
+                format!("{y}  \u{b7}  Jan 1 \u{2013} {} {}", end.month_short(), end.day())
+            }
+            None => y.to_string(),
+        };
+        options.push(SelectOption::new(y.to_string(), label));
+    }
+    options.push(SelectOption::new("last12", "Last 12 months"));
+    options.push(SelectOption::new("full", "Last 12 full months"));
+    if let Some(Choice::Dates(p)) = period {
+        options.push(SelectOption::new("custom", crate::model::periods::range_words(p)));
+    }
+    let current = match period {
+        None => "all".to_owned(),
+        Some(Choice::Year(y)) => y.to_string(),
+        Some(Choice::Last12) => "last12".into(),
+        Some(Choice::Last12Full) => "full".into(),
+        Some(Choice::Dates(_)) => "custom".into(),
+    };
+    Select::options("csv/period", &options).appearance(rune_kit::SelectAppearance::Field).fill().label("Period").current(Some(&current))
+        .open_state(&d.period_menu, |s: &mut App| &mut s.csv.dialog.get_or_insert_with(Dialog::default).period_menu)
+        .on_choose(|s: &mut App, id: &str, _: &mut Tx| {
+            let Some(d) = &mut s.csv.dialog else { return };
+            let slot = if d.snapshots { &mut d.snap_period } else { &mut d.period };
+            *slot = match id {
+                "all" => None,
+                "last12" => Some(Choice::Last12),
+                "full" => Some(Choice::Last12Full),
+                "custom" => *slot,
+                y => y.parse().ok().map(Choice::Year).or(*slot),
+            };
+        })
+        .build(k, layer)
+}
+
+/// A preview cell: one line, cut with its whole text as help; amounts trail.
+fn cell(w: String, grow: f32, end: bool, font: TextStyle, ink: Color) -> El {
+    let t = text(w.clone()).font(font).color(ink).single_line().truncate().help_when_truncated(w);
+    row().grow(grow).w(0.0).min_w(0.0).child(if end { t.align(rune::Align::End).w_full() } else { t })
+}
+
+/// The three-row preview table.
+fn preview_table(k: &Kit, label: String, cols: &[(String, f32, bool)], rows: Vec<Vec<String>>) -> El {
+    let mut table = col().key("csv/preview").w_full().radius(11.0).border(1.0, k.c.border_weak).clip_rounded(11.0).label(label)
+        .child(row().w_full().h(29.0).gap(9.0).px(12.0).items_center().fill(theme::tint(k))
+            .children(cols.iter().map(|(h, g, e)| cell(h.clone(), *g, *e, k.ty.small_medium, k.c.text_muted))));
+    for vals in rows {
+        table = table.child(row().w_full().h(34.0).gap(9.0).px(12.0).items_center().border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak)
+            .children(vals.into_iter().zip(cols).map(|(v, (_, g, e))| cell(v, *g, *e, theme::tabular(theme::body(12.8, 450.0, 18.0)), k.c.text_base))));
+    }
+    table
+}
+
+/// Preview's heading, its count, the table and the lines under it.
+fn preview(k: &Kit, count: String, table: El, lines: Vec<String>) -> El {
+    col().w_full().gap(8.0)
+        .child(row().w_full().items_center()
+            .child(text("Preview").font(k.ty.ui_medium).color(k.c.text_base).grow(1.0))
+            .child(text(count).font(theme::tabular(k.ty.ui)).color(k.c.text_muted).role("status")))
+        .child(table)
+        .children(lines.into_iter().map(|l| text(l).font(k.ty.small).color(k.c.text_muted).wrap()))
+}
+
+/// The period in an empty state's title: `2023`, or its dates.
+fn period_words(s: &App, period: Option<Choice>) -> String {
+    match period {
+        Some(Choice::Year(y)) => y.to_string(),
+        Some(c) => crate::model::periods::range_words(c.resolve(s.today)),
+        None => "this book".into(),
+    }
+}
+
+/// Bills: options, preview. Returns how many rows would be written.
+fn bills_body(s: &App, k: &Kit, d: &Dialog, mut form: FormDialog<App>, code: &str) -> (FormDialog<App>, usize) {
+    let ids = s.csv_bills();
+    if s.data.bills.is_empty() {
+        return (form.field(crate::ui::EmptyState::new("No bills to export", "Log a bill in Expenses or choose Snapshots.").icon(&icons::FILE).short()
+            .action("csv/choose-snapshots", "Choose Snapshots", |s: &mut App, _: &mut Tx| if let Some(d) = &mut s.csv.dialog { d.snapshots = true; })
+            .build(k)), 0);
+    }
+    if ids.is_empty() {
+        let title = format!("No bills in {}", period_words(s, d.period));
+        let body = format!("Choose another period or export all {} in {}.", plural(s.data.bills.len(), "bill"), s.book_name());
+        return (form.field(crate::ui::EmptyState::new(title, body).icon(&icons::FILE).short()
+            .before_action("csv/use-all", "Use all dates", |s: &mut App, _: &mut Tx| if let Some(d) = &mut s.csv.dialog { d.period = None; d.filters = Filters::default(); })
+            .build(k)), 0);
+    }
+    let sym = s.symbol();
+    let total: Money = ids.iter().filter_map(|id| s.data.bill(*id)).map(|b| b.amount).sum();
+    form = form.field(row().w_full().gap(21.0)
+        .child(Checkbox::new(d.tags).label("Include tags").on_toggle(|s: &mut App| if let Some(d) = &mut s.csv.dialog { d.tags = !d.tags; }).build(k).key("csv/tags"))
+        .child(Checkbox::new(d.notes).label("Include notes").on_toggle(|s: &mut App| if let Some(d) = &mut s.csv.dialog { d.notes = !d.notes; }).build(k).key("csv/notes")));
+    let all = crate::model::csv::bills(&s.data, &ids, d.tags, d.notes);
+    let mut cols: Vec<(String, f32, bool)> = vec![("Date".into(), 1.0, false), ("Payee".into(), 1.27, false), ("Category".into(), 1.09, false), (format!("Amount ({code})"), 1.0, true)];
+    if d.tags { cols.push(("Tags".into(), 1.0, false)); }
+    if d.notes { cols.push(("Note".into(), 1.0, false)); }
+    let sample: Vec<BillId> = ids.iter().take(3).copied().collect();
+    let rows = sample.iter().filter_map(|id| s.data.bill(*id)).map(|b| {
+        let mut vals = vec![b.date.iso(), b.payee.clone(), crate::expenses::category_name(&s.data, b.category), crate::model::csv::amount(b.amount)];
+        if d.tags { vals.push(b.tags.join(", ")); }
+        if d.notes { vals.push(crate::model::csv::text_cell(&b.note).0); }
+        vals
+    }).collect();
+    let count = format!("{}  \u{b7}  {}", plural(ids.len(), "bill"), total.format(sym));
+    let table = preview_table(k, format!("CSV preview, {count}"), &cols, rows);
+    let mut lines = vec![format!("One row per bill. Amounts are in {code}. Refunds have a minus sign.")];
+    if all.guarded { lines.push("Money added a leading apostrophe to text that a spreadsheet could treat as a formula.".into()); }
+    (form.field(preview(k, count, table, lines)), ids.len())
+}
+
+/// Snapshots: notes, preview. Returns how many rows would be written.
+fn snapshots_body(s: &App, k: &Kit, d: &Dialog, mut form: FormDialog<App>, code: &str) -> (FormDialog<App>, usize) {
+    let recorded: usize = s.data.snapshots.iter().map(|x| x.balances.len()).sum();
+    if recorded == 0 {
+        return (form.field(crate::ui::EmptyState::new("No balances to export", "Update balances in Net worth or choose Bills.").icon(&icons::FILE).short()
+            .action("csv/choose-bills", "Choose Bills", |s: &mut App, _: &mut Tx| if let Some(d) = &mut s.csv.dialog { d.snapshots = false; })
+            .build(k)), 0);
+    }
+    let rows = s.csv_balances();
+    if rows.is_empty() {
+        let title = format!("No balances in {}", period_words(s, d.snap_period));
+        let body = format!("Choose another period or export all {} in {}.", plural(recorded, "balance"), s.book_name());
+        return (form.field(crate::ui::EmptyState::new(title, body).icon(&icons::FILE).short()
+            .before_action("csv/use-all", "Use all dates", |s: &mut App, _: &mut Tx| if let Some(d) = &mut s.csv.dialog { d.snap_period = None; })
+            .build(k)), 0);
+    }
+    form = form.field(row().w_full()
+        .child(Checkbox::new(d.snap_notes).label("Include snapshot notes").on_toggle(|s: &mut App| if let Some(d) = &mut s.csv.dialog { d.snap_notes = !d.snap_notes; }).build(k).key("csv/snapshot-notes")));
+    let all = crate::model::csv::balances(&s.data, &rows, d.snap_notes);
+    let mut cols: Vec<(String, f32, bool)> = vec![("Date".into(), 1.05, false), ("Account".into(), 1.52, false), ("Kind".into(), 0.85, false), (format!("Balance ({code})"), 1.03, true)];
+    if d.snap_notes { cols.push(("Snapshot note".into(), 1.0, false)); }
+    let sample = crate::model::csv::balance_sample(&rows).into_iter().filter_map(|i| rows.get(i)).map(|r| {
+        let mut vals = vec![r.date.iso(), r.account.clone(), r.kind().to_owned(), crate::model::csv::amount(r.amount)];
+        if d.snap_notes { vals.push(crate::model::csv::text_cell(&r.note).0); }
+        vals
+    }).collect();
+    let count = format!("{}  \u{b7}  {}", plural(crate::model::csv::snapshot_count(&rows), "snapshot"), plural(rows.len(), "balance"));
+    let table = preview_table(k, format!("CSV preview, {count}"), &cols, sample);
+    let mut lines = vec!["One row per recorded balance, including archived accounts. Debt amounts show what was owed.".to_owned()];
+    if rows.iter().any(|r| r.debt && r.amount.is_negative()) { lines.push("A negative debt balance is a credit.".into()); }
+    if all.guarded { lines.push("Money added a leading apostrophe to text that a spreadsheet could treat as a formula.".into()); }
+    (form.field(preview(k, count, table, lines)), rows.len())
+}
+
+pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
+    let Some(d) = &s.csv.dialog else { return };
+    let code = s.data.currency().map_or("", |c| c.code).to_owned();
+    let dataset = SegmentedControl::new(&["Bills", "Snapshots"], Some(usize::from(d.snapshots))).label("What to export").width(None)
+        .on_pick(|s: &mut App, i: usize, _: &mut Tx| if let Some(d) = &mut s.csv.dialog { d.snapshots = i == 1; d.error = None; })
+        .build(&theme::segments(k)).key("csv/dataset");
+    let mut form = FormDialog::new("csv", "Export CSV").in_book(s, k).width(535.0).open(true)
+        .field(row().w_full().child(dataset))
+        .field(col().w_full().gap(6.0).child(text("Period").font(k.ty.ui_medium).color(k.c.text_base)).child(period_select(s, k, layer, d)));
+    if !d.snapshots && !d.filters.is_empty() {
+        form = form.field(row().w_full().gap(10.0).items_center()
+            .child(text(format!("Filtered to {}", filter_words(s, &d.filters))).font(k.ty.small).color(k.c.text_muted).wrap().grow(1.0).w(0.0))
+            .child(crate::ui::buttons::section_action("Clear filters").on_press(|s: &mut App, _: &mut Tx| if let Some(d) = &mut s.csv.dialog { d.filters = Filters::default(); }).build(k).key("csv/clear-filters")));
+    }
+    let (mut form, rows) = if d.snapshots { snapshots_body(s, k, d, form, &code) } else { bills_body(s, k, d, form, &code) };
+    if let Some((head, detail)) = &d.error {
+        form = form.field(row().key("csv/error").w_full().gap(9.0).items_start().py(11.0).px(13.0).radius(10.0).fill(k.c.danger.bg).role("alert")
+            .child(rune::icon(&icons::WARNING, 16.0).color(k.c.danger.fg))
+            .child(col().grow(1.0).w(0.0).child(text(head.clone()).font(k.ty.ui_medium).color(k.c.text_base)).child(text(detail.clone()).font(k.ty.ui).color(k.c.text_base).wrap())));
+    }
+    if rows > 0 {
+        form = form.field(if s.books.security.is_some() {
+            row().key("csv/warning").w_full().gap(9.0).items_start().py(11.0).px(13.0).radius(10.0).fill(k.c.warning.bg).border(1.0, k.c.warning.border).role("status")
+                .child(rune::icon(&icons::WARNING, 16.0).color(k.c.warning.fg))
+                .child(col().grow(1.0).w(0.0)
+                    .child(text("Anyone with the CSV can read it.").font(k.ty.ui_medium).color(k.c.text_base))
+                    .child(text(format!("{} stays encrypted. Its password won\u{2019}t protect the CSV.", s.book_name())).font(k.ty.ui).color(k.c.text_base).wrap()))
+        } else {
+            row().key("csv/warning").w_full().gap(9.0).items_start().py(11.0).px(13.0).radius(10.0).fill(theme::tint(k)).role("status")
+                .child(rune::icon(&icons::INFO, 16.0).color(k.c.icon_muted))
+                .child(text("Anyone with the CSV can read it. Money saves it without a password.").font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).w(0.0))
+        });
+    }
+    if d.writing {
+        form = form.field(text("Saving CSV\u{2026}").font(k.ty.small).color(k.c.text_muted).role("status"));
+    }
+    form.submit_enabled(rows > 0 && !d.writing)
+        .submit("Choose location\u{2026}", |s: &mut App, tx: &mut Tx| s.choose_csv_location(tx))
+        .on_cancel(|s: &mut App, _: &mut Tx| s.csv.dialog = None)
+        .build(k, layer);
+}

@@ -51,3 +51,41 @@ fn a_csv_is_never_written_into_books_or_the_backup_history() {
     assert_eq!(into_history, Err(super::WriteError::Managed));
     assert!(super::write(&dir.0, &dir.0.join("out.csv"), b"a").is_ok());
 }
+
+#[test]
+fn file_on_net_worth_exports_every_balance() {
+    let dir = TempDir::new("csv-snapshots");
+    let mut app = App::new(household(), Some(store(&dir.0)), crate::model::demo::today());
+    app.navigate(Route::NetWorth);
+    let mut rt = runtime(app);
+    rt.frame(0.0);
+    rt.update(|s, _| s.open_csv_export(None));
+    frames(&mut rt, 3);
+    assert!(rt.state.csv.dialog.as_ref().is_some_and(|d| d.snapshots));
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "18 snapshots"));
+    assert!(shows_text(&tree, "204 balances"));
+    assert!(shows_text(&tree, "394828.92"));
+    // Bills keeps its own period; a bill filter never reaches balances.
+    rt.update(|s, _| if let Some(d) = &mut s.csv.dialog { d.snapshots = false; d.period = Some(crate::model::periods::Choice::Year(2023)); });
+    frames(&mut rt, 2);
+    assert!(shows_text(&rt.accessibility_json(), "No bills in 2023"));
+    rt.update(|s, _| if let Some(d) = &mut s.csv.dialog { d.snapshots = true; d.snap_notes = true; });
+    frames(&mut rt, 2);
+    assert!(shows_text(&rt.accessibility_json(), "204 balances"));
+    rt.click("csv/submit");
+    frames(&mut rt, 2);
+    let dest = dir.0.join("Balances.csv");
+    let _ = rt.resolve_file_dialog(Some(dest.clone()));
+    settle(&mut rt);
+    frames(&mut rt, 3);
+    assert_eq!(rt.state.csv.done.as_ref().map(|d| d.0.as_str()), Some("Exported 204 balances to Balances.csv."));
+    let text = std::fs::read_to_string(&dest).unwrap_or_else(|e| panic!("{e}"));
+    let lines: Vec<&str> = text.split("\r\n").filter(|l| !l.is_empty()).collect();
+    assert_eq!(lines.len(), 205);
+    assert_eq!(lines[0], "Date,Account,Kind,Balance (USD),Snapshot note");
+    assert_eq!(lines[1], "2026-11-01,Everyday Checking,Asset,3278.07,");
+    // The log names the destination and the count, never a cell.
+    let log = rt.state.log.recent_text();
+    assert!(!log.contains("3278.07") && !log.contains("Everyday Checking"));
+}

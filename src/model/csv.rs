@@ -8,8 +8,14 @@
 //! Bills: `Date, Payee, Category, Amount ({code})`, then `Tags` and `Note` when asked for;
 //! one row per bill, newest first (same day: latest entered first). The debt link is not
 //! exported.
+//!
+//! Snapshots: `Date, Account, Kind, Balance ({code})`, then `Snapshot note` when asked for;
+//! one row per recorded balance, newest snapshot first, accounts in the book's order within
+//! a date (archived ones included). Kind is `Asset` or `Debt`; a debt's cell is what was
+//! owed, so a credit is negative. Nothing is invented for a balance that wasn't recorded.
 
-use super::{BillId, Data, Money};
+use super::expenses::Period;
+use super::{BillId, Data, Date, Money};
 
 /// The file and whether an apostrophe was added anywhere.
 pub struct Csv {
@@ -72,6 +78,90 @@ pub fn bills(d: &Data, ids: &[BillId], tags: bool, notes: bool) -> Csv {
         rows += 1;
     }
     Csv { text, guarded, rows }
+}
+
+/// One recorded balance as the CSV has it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BalanceRow {
+    pub date: Date,
+    pub account: String,
+    pub debt: bool,
+    pub amount: Money,
+    pub note: String,
+}
+
+impl BalanceRow {
+    pub fn kind(&self) -> &'static str {
+        if self.debt { "Debt" } else { "Asset" }
+    }
+}
+
+/// Every balance recorded on a date in `span`, in the file's order.
+pub fn balance_rows(d: &Data, span: Period) -> Vec<BalanceRow> {
+    let mut out = Vec::new();
+    for s in d.snapshots.iter().rev().filter(|s| s.date >= span.from && s.date <= span.to) {
+        for a in &d.accounts {
+            if let Some(b) = s.balances.iter().find(|b| b.account == a.id) {
+                out.push(BalanceRow { date: s.date, account: a.name.clone(), debt: a.is_liability(), amount: b.amount, note: s.note.clone() });
+            }
+        }
+    }
+    out
+}
+
+/// How many snapshot dates the rows come from.
+pub fn snapshot_count(rows: &[BalanceRow]) -> usize {
+    let mut n = 0;
+    let mut last = None;
+    for r in rows {
+        if last != Some(r.date) {
+            n += 1;
+            last = Some(r.date);
+        }
+    }
+    n
+}
+
+/// The preview's three rows: the first two assets and the first debt on the latest date,
+/// spare places filled with the next rows, all in the file's order.
+pub fn balance_sample(rows: &[BalanceRow]) -> Vec<usize> {
+    let Some(first) = rows.first() else { return Vec::new() };
+    let latest: Vec<usize> = (0..rows.len()).take_while(|i| rows[*i].date == first.date).collect();
+    let mut picked: Vec<usize> = latest.iter().copied().filter(|i| !rows[*i].debt).take(2).collect();
+    picked.extend(latest.iter().copied().filter(|i| rows[*i].debt).take(1));
+    for i in 0..rows.len() {
+        if picked.len() >= 3 {
+            break;
+        }
+        if !picked.contains(&i) {
+            picked.push(i);
+        }
+    }
+    picked.sort_unstable();
+    picked
+}
+
+/// The balances as a file.
+pub fn balances(d: &Data, rows: &[BalanceRow], notes: bool) -> Csv {
+    let code = d.currency().map_or("", |c| c.code);
+    let mut head = vec!["Date".to_owned(), "Account".to_owned(), "Kind".to_owned(), format!("Balance ({code})")];
+    if notes { head.push("Snapshot note".into()); }
+    let mut text = head.iter().map(|h| text_cell(h).0).collect::<Vec<_>>().join(",");
+    text.push_str("\r\n");
+    let mut guarded = false;
+    for r in rows {
+        let (account, g) = text_cell(&r.account);
+        guarded |= g;
+        let mut cells = vec![r.date.iso(), account, r.kind().to_owned(), amount(r.amount)];
+        if notes {
+            let (c, g) = text_cell(&r.note);
+            guarded |= g;
+            cells.push(c);
+        }
+        text.push_str(&cells.join(","));
+        text.push_str("\r\n");
+    }
+    Csv { text, guarded, rows: rows.len() }
 }
 
 #[cfg(test)]
