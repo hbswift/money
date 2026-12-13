@@ -37,7 +37,8 @@ fn ages(s: &App, shift: i32) -> String {
     let at = |i: usize| (people[i].retire_age as i32 + shift).max(0);
     let now = s.today.year() - people[0].born;
     match people.len() {
-        2 => format!("when you are {} and your partner {}", at(0), at(1)),
+        // The two chosen retirement ages need not fall in the same year.
+        2 => format!("at {}, with your partner retiring at {}", at(0), at(1)),
         _ if at(0) <= now => format!("now (at {now})"),
         _ => format!("at {}", at(0)),
     }

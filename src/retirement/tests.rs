@@ -206,7 +206,7 @@ fn a_partner_is_added_and_removed_and_bad_input_is_refused_under_its_field() {
     let a = rt.state.data.retirement_answer(demo::today()).unwrap_or_else(|| panic!("ready"));
     assert_eq!(a.asked.years_to_retire, 23, "retired once both are: you at 65");
     assert_eq!(a.asked.rows.len(), 57, "until the younger is 95");
-    assert!(name_of(&rt, "retirement/verdict").contains("when you are 65 and your partner 58"));
+    assert!(name_of(&rt, "retirement/verdict").contains("at 65, with your partner retiring at 58"));
     assert!(name_of(&rt, "retirement/year-2026").starts_with("2026, age 42 & 38"));
     rt.click("retirement/remove-partner");
     frames(&mut rt, 2);
