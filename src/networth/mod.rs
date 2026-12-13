@@ -22,12 +22,14 @@ mod holding_cost;
 mod holding_form;
 mod holdings;
 mod places;
+pub mod portfolio;
 mod saved;
 mod saved_form;
 #[cfg(test)]
 mod saved_tests;
 mod scenes;
 pub mod scenes_saved;
+pub mod scenes_holdings;
 mod summary;
 mod table;
 #[cfg(test)]
@@ -129,6 +131,8 @@ pub struct Ui {
     pub saved: Option<saved_form::SavedForm>,
     /// An account's holdings listed as Cost and gain.
     pub cost_view: bool,
+    /// Holdings across accounts.
+    pub portfolio: portfolio::State,
     pub cost_menu: SelectState,
     /// Choose an interval, while open.
     pub choose: Option<saved_form::Choose>,
@@ -159,6 +163,7 @@ impl Default for Ui {
             hover: None,
             saved: None,
             cost_view: false,
+            portfolio: Default::default(),
             cost_menu: SelectState::default(),
             choose: None,
         }
@@ -173,9 +178,16 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     history::confirm_delete(s, k, layer);
     holding_form::dialogs(s, k, layer);
     saved_form::dialogs(s, k, layer);
+    portfolio::choose_dialog(s, k, layer);
     crate::prices::currency_dialog(s, k, layer);
     if let Some(a) = s.networth.account.and_then(|id| d.account(id)) {
         return account::view(s, cx, k, a, layer);
+    }
+    if let Some(key) = &s.networth.portfolio.group {
+        let p = d.portfolio(crate::model::portfolio::By::Holding, None);
+        if let Some(g) = p.groups.iter().find(|g| &g.key == key) {
+            return portfolio::group_page(s, k, g, &p);
+        }
     }
     let header = header(s, k);
     if d.accounts.is_empty() {
@@ -204,7 +216,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         Tab::Accounts => table::view(s, k, fit),
         Tab::Snapshots => history::view(s, k),
         Tab::Saved => saved::view(s, k, width < 682.0),
-        Tab::Holdings => rune::el(),
+        Tab::Holdings => portfolio::view(s, k, layer, width < 682.0),
     };
     let banner = crate::prices::banner(s, k);
     let ledger = rune::col().w_full().gap(10.0).child(tabs(s, k, layer, fit)).child(body);
@@ -298,6 +310,9 @@ fn tabs(s: &App, k: &Kit, layer: &mut Vec<El>, fit: table::Fit) -> El {
         && let Some(p) = saved::controls(s, k, layer)
     {
         r = r.child(p);
+    }
+    if s.networth.tab == Tab::Holdings && !s.data.holdings.is_empty() {
+        r = r.child(portfolio::controls(s, k, layer));
     }
     r
 }

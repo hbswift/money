@@ -28,6 +28,7 @@ pub mod payees;
 pub mod pay_tax;
 pub mod periods;
 pub mod places;
+pub mod portfolio;
 pub mod prices;
 pub mod projection;
 pub mod reminders;
