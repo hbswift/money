@@ -247,3 +247,67 @@ fn a_file_that_stopped_being_encrypted_after_its_preview_isnt_imported() {
     assert!(names(&dir.0).is_empty(), "no book was made");
     assert!(import_with(&dir.0, "Export", &source, None).is_ok(), "chosen again, as the plain file it is");
 }
+
+/// A book as it was read before: into a `serde_json::Value` first, then into `Data`.
+fn through_a_value(bytes: &[u8]) -> Option<Data> {
+    let value: serde_json::Value = serde_json::from_slice(bytes).ok()?;
+    let mut data: Data = serde_json::from_value(value).ok()?;
+    data.version = crate::model::VERSION;
+    data.normalize();
+    Some(data)
+}
+
+#[test]
+fn a_book_read_straight_from_its_bytes_is_the_book_read_through_a_value() {
+    use crate::model::demo_more as more;
+    let books = [
+        Data::new_file(),
+        demo::data(),
+        demo::extreme(),
+        more::placed(),
+        more::overpaid(),
+        more::tagged(),
+        more::held(),
+        more::hoard(),
+        more::paid(),
+        more::paid_typed(),
+        more::retiring(),
+    ];
+    for book in books {
+        let bytes = to_bytes(&book).unwrap_or_else(|e| panic!("{e}"));
+        let read = parse(&bytes).unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!(Some(&read), through_a_value(&bytes).as_ref());
+        assert_eq!(read, book, "and it is the book that was saved");
+        // The same bytes, however they are told apart from an encrypted file.
+        assert_eq!(parse_with(&bytes, Access::None).map(|(d, lock)| (d, lock.is_some())).ok(), Some((read, false)));
+    }
+    // Written by hand, out of order, with what a later version might add.
+    let odd = br#"
+        {"bills": [{"amount": 1250, "category": 3, "date": "2026-02-28", "id": 9, "later": [1, {"x": null}]}],
+         "settings": {"currency_symbol": "kr", "color": "mauve"}, "someday": {"deep": [[], {}]}, "version": 1}"#;
+    assert_eq!(parse(odd).ok(), through_a_value(odd));
+    assert!(parse(odd).is_ok());
+}
+
+#[test]
+fn the_rules_come_before_the_contents_and_a_fault_names_its_place() {
+    // A newer file is a newer file, whatever this version would make of what is in it.
+    assert_eq!(parse(br#"{"accounts": 7, "version": 99}"#).err(), Some(ReadError::Newer(99)));
+    // A version that isn't a whole number is no version.
+    for odd in [r#""1""#, "1.0", "-1", "null"] {
+        let book = format!(r#"{{"version": {odd}, "accounts": []}}"#);
+        assert!(matches!(parse(book.as_bytes()), Err(ReadError::Damaged(e)) if e.contains("no version")), "{odd}");
+    }
+    // What is wrong inside a book is said with where it is.
+    let said = parse(b"{\"version\": 1,\n \"accounts\": 7}").err().map(|e| e.detail()).unwrap_or_default();
+    assert!(said.starts_with("unexpected contents") && said.contains("at line 2, column"), "{said}");
+    // A section given twice is damage (there is no saying which was meant), never one of the
+    // two taken silently.
+    let twice = br#"{"version": 1, "accounts": [], "bills": [], "bills": []}"#;
+    assert!(matches!(parse(twice), Err(ReadError::Damaged(e)) if e.contains("unexpected contents")));
+    // An encrypted file is one whatever else it carries, and is never read as a plain book.
+    let envelope = br#"{"version": 1, "accounts": [], "money_encrypted": 1}"#;
+    assert!(matches!(parse_with(envelope, Access::None), Err(ReadError::Damaged(e)) if e.contains("encrypted file is damaged")));
+    assert!(matches!(parse_with(b"{ cut short", Access::None), Err(ReadError::Damaged(e)) if e.contains("not valid JSON")));
+    assert_eq!(parse_with(b"[1, 2]", Access::None).err(), Some(ReadError::NotMoney));
+}

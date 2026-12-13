@@ -29,6 +29,7 @@ pub mod new_book;
 pub mod note;
 pub mod replies;
 pub mod scenes;
+mod sniff;
 pub mod switcher;
 pub mod touch_id;
 pub mod trash;

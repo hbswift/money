@@ -222,11 +222,6 @@ pub fn seal(plaintext: &[u8], lock: &Lock, color: BookColor, icon: BookIcon) -> 
     Ok(bytes)
 }
 
-/// Whether `bytes` are JSON that claims to be an encrypted book (whatever else is wrong with it).
-pub fn is_envelope(bytes: &[u8]) -> bool {
-    serde_json::from_slice::<serde_json::Value>(bytes).is_ok_and(|v| v.get(MARKER).is_some())
-}
-
 /// An encrypted book as read from disk, checked for damage, not yet opened.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Envelope {
