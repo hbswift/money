@@ -392,6 +392,7 @@ impl Data {
     /// grid still describe the entire year, scope and active tag filter.
     pub fn matching_bills(&self, year: i32, scope: Scope, category: Option<CategoryId>, search: &str) -> Vec<BillId> {
         let query = search.trim().to_lowercase();
+        let symbol = self.symbol().to_lowercase();
         let matches = |b: &&Bill| {
             query.is_empty()
                 || b.payee.to_lowercase().contains(&query)
@@ -399,7 +400,7 @@ impl Data {
                 || b.tags.iter().any(|t| t.to_lowercase().contains(&query))
                 || self.category(b.category).is_some_and(|c| c.name.to_lowercase().contains(&query))
                 || b.amount.format_plain().contains(&query)
-                || b.amount.format(self.symbol()).contains(&query)
+                || b.amount.format(&symbol).contains(&query)
                 || b.date.short().to_lowercase().contains(&query)
         };
         let mut bills: Vec<&Bill> = self.bills_in(Period::year(year), scope)
