@@ -74,7 +74,9 @@ pub(super) fn tick_label(value: f32, symbol: &str) -> String {
     let (divisor, suffix) = [(1e12, "T"), (1e9, "B"), (1e6, "M"), (1e3, "K")]
         .into_iter().find(|(d, _)| mag >= *d * 0.9999995).unwrap_or((1.0, ""));
     let v = mag / divisor;
-    let digits = format!("{v:.2}");
+    // A fitted history can move in half-percent ticks near a unit
+    // boundary. In particular $1M and $1.005M must stay distinct.
+    let digits = if divisor > 1.0 && v < 10.0 { format!("{v:.3}") } else { format!("{v:.2}") };
     let digits = digits.trim_end_matches('0').trim_end_matches('.');
     let sign = if value < 0.0 && digits != "0" { "−" } else { "" };
     format!("{sign}{symbol}{digits}{suffix}")

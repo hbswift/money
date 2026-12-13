@@ -116,6 +116,10 @@ fn centered_pickers_keep_clear_of_the_title_and_actions() {
             let elements = rt.elements();
             let bounds = |key: &str| elements.iter().find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("{scene}: missing {key}")).rect;
             let title = bounds("toolbar-title");
+            if scene == "projections-invest" {
+                let needed = rune::text::measure("Projections", &[], crate::ui::theme::TOOLBAR_TITLE, None).0;
+                assert!(bounds("toolbar-heading")[2] >= needed - 1.0, "title cut short at {width}");
+            }
             let picker = bounds(control);
             let trailing = bounds("trailing");
             if picker[1] < title[1] + title[3] {

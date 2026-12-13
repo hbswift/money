@@ -240,11 +240,15 @@ impl Plot {
         let c = &k.c;
         let font = theme::body(11.7, 445.0, 16.0);
         let mut ticks = Vec::new();
-        let mut t = (lo / step).ceil() * step;
+        // Derive every tick from its ordinal. Repeated floating point
+        // addition can otherwise turn the zero line into a small amount.
+        let first = (lo / step - 1e-4).ceil() as i32;
+        let last = (hi / step + 1e-4).floor() as i32;
         let mut grid = Shape::new();
         let mut axis_w = if self.phases.is_some() { 34.0_f32 } else { 40.0 };
         let h = self.height;
-        while t <= hi + step * 1e-3 && ticks.len() < 12 {
+        for i in (first..=last).take(12) {
+            let t = i as f32 * step;
             let at = (1.0 - (t - lo) / (hi - lo)) * h;
             let words = super::chart::tick_label(t, &self.symbol);
             axis_w = axis_w.max(rune::text::measure(&words, &[], font, None).0.ceil() + 2.0);
@@ -259,7 +263,6 @@ impl Plot {
                         StrokeStyle::new().with_dash_array([3.0, 3.0]), c.border_weak)
                 };
             }
-            t += step;
         }
         let mut under = Shape::new();
         if let [a, b] = self.marks[..] {

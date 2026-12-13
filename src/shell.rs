@@ -160,7 +160,7 @@ fn toolbar(s: &App, k: &Kit, layer: &mut Vec<El>, bar: TopBar, available: f32, i
     let mut titles = row().key("toolbar-title").items_center().gap(13.0)
         .ml(if open { theme::PAGE_PAD - 12.0 } else { 8.0 }).shrink().min_w(0.0)
         .children(bar.back)
-        .child(text(bar.title).font(theme::TOOLBAR_TITLE).color(k.c.text_base).role("heading").single_line().truncate().shrink().min_w(0.0));
+        .child(text(bar.title.clone()).key("toolbar-heading").font(theme::TOOLBAR_TITLE).color(k.c.text_base).role("heading").single_line().truncate().shrink().min_w(0.0));
     // Toolbar::center is pinned across the full band, independent of the
     // leading and trailing slots. Leave half of the widest picker (260pt)
     // and a gap on either side. When the sidebar is closed, allow for the
@@ -174,16 +174,26 @@ fn toolbar(s: &App, k: &Kit, layer: &mut Vec<El>, bar: TopBar, available: f32, i
     let room = available - start + theme::PAGE_PAD;
     let title_space = (available - 260.0) / 2.0 - start - 14.0;
     let narrow = room < 805.0 || title_space < 184.0;
-    if !narrow && !bar.scope.is_empty() {
-        titles = titles.max_w(title_space);
-    }
+    let centered = !narrow && !bar.scope.is_empty();
+    // A partial subtitle beside a shortened screen name is hard to read.
+    // Keep the title and leave the description on hover when it won't fit.
+    let fits = |subtitle: &str| {
+        let title = rune::text::measure(&bar.title, &[], theme::TOOLBAR_TITLE, None).0;
+        let detail = rune::text::measure(subtitle, &[], theme::TOOLBAR_SUBTITLE, None).0;
+        title.ceil() + 27.0 + detail.ceil() <= title_space
+    };
     if let Some(control) = bar.context {
         titles = titles.child(el().w(1.0).h(14.0).fill(k.c.border_base).a11y_hidden()).child(control.ml(-8.0));
     } else if let Some(subtitle) = bar.subtitle
         && (room >= 730.0 || bar.actions.is_empty())
     {
-        titles = titles.child(el().w(1.0).h(14.0).fill(k.c.border_base).a11y_hidden())
-            .child(text(subtitle.clone()).help_when_truncated(subtitle).font(theme::TOOLBAR_SUBTITLE).color(k.c.text_muted).single_line().truncate().shrink_by(100.0).min_w(0.0));
+        if centered && !fits(&subtitle) {
+            titles = titles.help(subtitle);
+        } else {
+            titles = titles.child(el().w(1.0).h(14.0).fill(k.c.border_base).a11y_hidden())
+                .child(text(subtitle).font(theme::TOOLBAR_SUBTITLE).color(k.c.text_muted)
+                    .single_line().truncate().shrink_by(100.0).min_w(0.0));
+        }
     }
     t = t.leading(titles);
     // Move controls out of the drag band before the title or actions clip.

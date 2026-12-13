@@ -51,6 +51,9 @@ fn labels_distinguish_aggregate_trillions_and_fractional_ticks() {
     assert_eq!(label(1e12), "$1T");
     assert_eq!(label(2e12), "$2T");
     assert_eq!(label(1.25e6), "$1.25M");
+    assert_eq!(label(1.005e12), "$1.005T");
+    assert_eq!(label(1.005e6), "$1.005M");
+    assert_eq!(label(-1_005.0), "−$1.005K");
     assert_eq!(label(-0.25), "−$0.25");
     assert_eq!(label(-0.0), "$0");
 }
