@@ -418,3 +418,24 @@ fn the_month_section_shows_each_signal_alone_all_together_and_none() {
     paid.pay = crate::model::demo_more::paid().pay;
     assert_eq!(shown(paid), (false, [false; 4]));
 }
+
+/// The budget row opens Budgets with that budget's row in view, centred (Budgets selects no
+/// row).
+#[test]
+fn the_budget_row_opens_budgets_with_its_row_in_view() {
+    let d = super::scenes::month_all();
+    let gas = d.categories.iter().find(|c| c.name == "Gas").map(|c| c.id).unwrap_or_else(|| panic!("no Gas"));
+    let mut rt = crate::rune_app().init(move || App::scene(d, Route::Overview)).headless_runtime((1180.0, 560.0), rune::Env::new(false, 1.0));
+    rt.set_strict_keys(true);
+    frames(&mut rt, 2);
+    rt.update(|_, tx| tx.scroll_center_in_instant("overview/page", "overview/month/budget"));
+    frames(&mut rt, 2);
+    rt.click("overview/month/budget");
+    frames(&mut rt, 4);
+    assert_eq!(rt.state.expenses.view, crate::expenses::View::Budgets);
+    let tree = rt.accessibility_json();
+    let row = crate::testutil::node(&tree, &format!("expenses/budget-monthly-{gas}")).unwrap_or_else(|| panic!("no Gas row: {tree}"));
+    let b = row["bounds"].as_array().map(|b| b.iter().filter_map(serde_json::Value::as_f64).collect::<Vec<_>>()).unwrap_or_default();
+    let centre = b[1] + b[3] / 2.0;
+    assert!((200.0..460.0).contains(&centre), "Gas's row at {b:?}");
+}

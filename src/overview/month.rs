@@ -53,7 +53,7 @@ fn line(s: &App, k: &Kit, sig: &Signal) -> Option<Line> {
             let name = crate::expenses::category_name(d, category);
             let over = spent - limit;
             let said = format!("{name} budget, {} over", over.format(sym));
-            let open: Action = Box::new(move |s, _| open_budget(s, category));
+            let open: Action = Box::new(move |s, tx| open_budget(s, category, tx));
             Line { key: "overview/month/budget".into(), mark: crate::ui::badges::bill(k, &name, "").disc(30.0), title: format!("{name} budget"), under: format!("{} spent of {}", spent.format(sym), crate::model::budgets::limit_words(limit, sym)), end: End::Value(format!("{} over", over.format(sym)), crate::ui::loss(k)), said, open: None, then: Some(open) }
         }
         Signal::Cash { flow, logged_only } => {
@@ -100,11 +100,13 @@ fn open_cash(s: &mut App, _: &mut Tx) {
     s.cashflow.month = Some(s.today.first_of_month());
 }
 
-fn open_budget(s: &mut App, _category: crate::model::CategoryId) {
+fn open_budget(s: &mut App, category: crate::model::CategoryId, tx: &mut Tx) {
     s.navigate(Route::Expenses);
     s.expenses.budget_place = Some(crate::expenses::budgets::Place { year: s.today.year(), month: s.today.month(), grid_end: s.today.month() });
     s.expenses.budget_view = crate::expenses::budgets::BudgetView::Month;
     s.set_expenses_view(crate::expenses::View::Budgets);
+    // The budget the row named, in view on arrival (Budgets selects no row).
+    tx.scroll_center_in_instant("expenses/page", format!("expenses/budget-monthly-{category}"));
 }
 
 fn build_line(s: &App, k: &Kit, l: Line, rule: bool) -> El {
