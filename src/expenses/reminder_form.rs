@@ -345,17 +345,34 @@ fn match_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
                     s.open_reminder_bill(rid, i, tx);
                 }).build(k).key("expenses/match/log")));
         } else {
-            let rows = col().w_full().gap(8.0).role("radiogroup").label("Bills").children(pool.iter().take(60).map(|b| bill_card(s, k, b.id, m.chosen == Some(b.id), true)));
+            // Every candidate, built only while in view.
+            let ids: std::rc::Rc<Vec<BillId>> = std::rc::Rc::new(pool.iter().map(|b| b.id).collect());
+            let (keys, kit) = (ids.clone(), k.clone());
+            let rows = col().key("expenses/match/bills").w_full().gap(8.0).role("radiogroup").label("Bills").growth(rune::GrowthSpec::default())
+                .virtual_rows(ids.len(), 55.0,
+                    move |_: &App, i| keys.get(i).map_or_else(|| format!("expenses/match/row-{i}"), |id| format!("expenses/match/bill-{id}")).into(),
+                    move |s: &App, i| {
+                        let Some(id) = ids.get(i).copied() else { return el() };
+                        let chosen = s.expenses.matching.as_ref().is_some_and(|m| m.chosen == Some(id));
+                        bill_card(s, &kit, id, chosen, true)
+                    });
             dialog = dialog.field(rune::el().w_full().h((pool.len().min(5) as f32) * 63.0).scroll(rune::ScrollSpec::default()).child(rows));
         }
-        if let Some(b) = m.chosen.and_then(|id| s.data.bill(id)) {
+        // What is chosen counts only while the search still shows it.
+        let shown = m.chosen.filter(|id| pool.iter().any(|b| b.id == *id));
+        if let Some(b) = shown.and_then(|id| s.data.bill(id)) {
             dialog = dialog.field(text(format!("Use {} on {} for the {} reminder on {}?", b.payee, b.date.short(), r.payee, due.short())).font(k.ty.ui).color(k.c.text_base).wrap());
         }
     }
     if let Some(e) = &m.error {
         dialog = dialog.field(text(e.clone()).font(k.ty.small).color(k.c.danger.fg).role("alert"));
     }
-    let chosen = m.chosen;
+    let chosen = if m.choose {
+        let query = payees::key(&m.search.text);
+        m.chosen.filter(|id| s.data.bill(*id).is_some_and(|b| query.is_empty() || payees::key(&b.payee).contains(&query)))
+    } else {
+        m.chosen
+    };
     dialog.submit_enabled(chosen.is_some())
         .submit("Use this bill", move |s: &mut App, _: &mut Tx| if let Some(b) = chosen { s.use_bill_for_reminder(rid, i, b) })
         .on_cancel(|s: &mut App, _: &mut Tx| s.expenses.matching = None)

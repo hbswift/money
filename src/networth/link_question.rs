@@ -33,7 +33,12 @@ pub struct LinkQuestion {
 
 /// "Oct 1 through Oct 31, 2026".
 pub fn span_words(c: &LinkChange) -> String {
-    crate::model::periods::range_words(crate::model::expenses::Period { from: c.first, to: c.through }).replace(" \u{2013} ", " through ")
+    span_words_of(crate::model::expenses::Period { from: c.first, to: c.through })
+}
+
+/// [`span_words`] for any dates.
+pub fn span_words_of(p: crate::model::expenses::Period) -> String {
+    crate::model::periods::range_words(p).replace(" \u{2013} ", " through ")
 }
 
 /// The question's lines, one per affected pair, oldest first.

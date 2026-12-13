@@ -105,10 +105,12 @@ impl Data {
             .collect()
     }
 
-    /// The bills of `month` (cut to `period`) that could be linked to `debt`: no link yet,
-    /// positive, newest first.
-    pub fn linkable_bills(&self, period: Period) -> Vec<&super::Bill> {
-        let mut v: Vec<&super::Bill> = self.bills.iter().filter(|b| period.contains(b.date) && b.debt.is_none() && b.amount > Money::ZERO).collect();
+    /// The bills of `period` that could be linked to a debt: no link yet, newest first;
+    /// positive (a payment, Cash flow's month), or any but zero when `signed` (Saved vs grew's
+    /// exact interval, where a refund corrects the payments).
+    pub fn linkable_bills(&self, period: Period, signed: bool) -> Vec<&super::Bill> {
+        let ok = |m: Money| if signed { m != Money::ZERO } else { m > Money::ZERO };
+        let mut v: Vec<&super::Bill> = self.bills.iter().filter(|b| period.contains(b.date) && b.debt.is_none() && ok(b.amount)).collect();
         v.sort_by(|a, b| b.date.cmp(&a.date).then(b.id.cmp(&a.id)));
         v
     }

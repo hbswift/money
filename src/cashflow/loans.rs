@@ -19,6 +19,9 @@ use crate::ui::{FormDialog, badges, buttons, icons, theme};
 pub struct LinkDialog {
     pub debt: AccountId,
     pub span: Option<Period>,
+    /// Saved vs grew's interval (B4 point 8): its exact dates, and a bill of any sign (a
+    /// refund corrects the payments). Cash flow's month takes payments only.
+    pub exact: bool,
     pub search: rune::TextEdit,
     pub chosen: Option<BillId>,
     pub error: Option<String>,
@@ -119,7 +122,7 @@ impl App {
     /// day before `to` (B4, point 8).
     pub fn open_link_bill_span(&mut self, debt: AccountId, from: Date, to: Date) {
         self.cashflow.review = None;
-        self.cashflow.link = Some(LinkDialog { debt, span: Some(Period { from, to: to.add_days(-1) }), ..LinkDialog::default() });
+        self.cashflow.link = Some(LinkDialog { debt, span: Some(Period { from, to: to.add_days(-1) }), exact: true, ..LinkDialog::default() });
     }
 
     /// Log bill… for `debt`: the reminder's prefilled form when one is due in that month,
@@ -144,16 +147,13 @@ impl App {
     pub fn link_bill(&mut self) {
         let Some(l) = self.cashflow.link.clone() else { return };
         let Some(id) = l.chosen else { return };
-        let ok = self.data.bill(id).is_some_and(|b| b.debt.is_none() && b.amount.is_positive() && l.span.is_none_or(|p| p.contains(b.date)));
+        let ok = self.data.bill(id).is_some_and(|b| b.debt.is_none() && (b.amount.is_positive() || (l.exact && !b.amount.is_zero())) && l.span.is_none_or(|p| p.contains(b.date)));
         if !ok {
             if let Some(d) = &mut self.cashflow.link { d.error = Some("That bill is no longer available. Choose another bill.".into()); }
             return;
         }
-        let month = self.data.bill(id).map(|b| b.date.first_of_month());
-        let occurrence: Vec<(crate::model::ReminderId, u32)> = self.data.reminders.iter().filter(|r| r.debt == Some(l.debt)).filter_map(|r| {
-            let (i, d) = r.next();
-            (Some(d.first_of_month()) == month).then_some((r.id, i))
-        }).collect();
+        // The one reminder occurrence this payment answers, said in the dialog (B3 point 8).
+        let occurrence = self.data.reminder_linked_by(id, l.debt);
         let mut trial = self.data.clone();
         if let Some(b) = trial.bills.iter_mut().find(|b| b.id == id) {
             b.debt = Some(l.debt);
@@ -164,8 +164,8 @@ impl App {
             if let Some(b) = d.bills.iter_mut().find(|b| b.id == id) {
                 b.debt = Some(l.debt);
             }
-            if let [(rid, i)] = occurrence.as_slice() {
-                d.resolve_reminder(*rid, *i, Some(id));
+            if let Some((rid, i, _)) = occurrence {
+                d.resolve_reminder(rid, i, Some(id));
             }
             d.resolve_link_changes(&links);
         });
@@ -178,18 +178,39 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
     review_dialog(s, k, layer);
 }
 
+/// A bill on Link a bill's list, chosen or not.
+fn bill_row(s: &App, k: &Kit, id: BillId, on: bool) -> El {
+    let Some(b) = s.data.bill(id) else { return el() };
+    let cat = crate::expenses::category_name(&s.data, b.category);
+    row().key(format!("cashflow/link/bill-{id}")).w_full().gap(10.0).items_center().py(12.0).px(14.0).radius(12.0)
+        .fill(if on { theme::selected(k) } else { theme::tint(k) })
+        .role("radio").a11y_selected(on).focusable(true).cursor(rune::Cursor::Pointer).hover_fill(k.c.hover)
+        .label(format!("{}, {}, {}, {}", b.payee, cat, b.date.short(), b.amount.format(s.symbol())))
+        .on_press(move |s: &mut App, _: &mut Tx| if let Some(l) = &mut s.cashflow.link { l.chosen = Some(id); l.error = None; })
+        .child(badges::bill(k, &cat, &b.payee).disc(30.0))
+        .child(col().grow(1.0).w(0.0).min_w(0.0)
+            .child(text(b.payee.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate())
+            .child(text(format!("{cat}  \u{b7}  {}", b.date.short())).font(k.ty.small).color(k.c.text_muted).single_line()))
+        .child(text(b.amount.format(s.symbol())).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base))
+}
+
 fn link_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let Some(l) = &s.cashflow.link else { return };
     let name = s.data.debt_label(l.debt);
     let query = payees::key(&l.search.text);
     let span = l.span.unwrap_or(Period { from: s.today.first_of_month(), to: s.today });
-    let pool: Vec<&crate::model::Bill> = s.data.linkable_bills(span).into_iter().filter(|b| query.is_empty() || payees::key(&b.payee).contains(&query)).collect();
-    let chosen = l.chosen.or_else(|| (pool.len() == 1 && !query.is_empty()).then(|| pool[0].id));
+    let pool: Vec<&crate::model::Bill> = s.data.linkable_bills(span, l.exact).into_iter().filter(|b| query.is_empty() || payees::key(&b.payee).contains(&query)).collect();
+    // What is chosen counts only while the search still shows it.
+    let chosen = l.chosen.filter(|id| pool.iter().any(|b| b.id == *id)).or_else(|| (pool.len() == 1 && !query.is_empty()).then(|| pool[0].id));
     let search = TextInput::new(&l.search).label("Find a payee").placeholder("Find a payee").leading_icon(&icons::SEARCH).width(None).height(30.0)
         .on_edit(|s: &mut App| &mut s.cashflow.link.get_or_insert_with(LinkDialog::default).search)
         .build(k).key("cashflow/link/search");
     let mut d = FormDialog::new("cashflow/link", format!("Link a bill to {name}")).in_book(s, k).width(470.0).open(true)
-        .description(format!("Choose a bill you already logged in {} {}.", span.from.month_long(), span.from.year()))
+        .description(if l.exact {
+            format!("Choose a bill you already logged from {}.", crate::networth::link_question::span_words_of(span))
+        } else {
+            format!("Choose a bill you already logged in {} {}.", span.from.month_long(), span.from.year())
+        })
         .field(search);
     if pool.is_empty() {
         let (debt, month) = (l.debt, span.from);
@@ -198,23 +219,19 @@ fn link_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .child(text("Try another payee or log the bill yourself.").font(k.ty.small).color(k.c.text_muted))
             .child(buttons::row_edit("Log bill\u{2026}").on_press(move |s: &mut App, tx: &mut Tx| { s.cashflow.link = None; s.log_loan_bill(debt, month, tx); }).build(k).key("cashflow/link/log")));
     } else {
-        let mut list = col().w_full().gap(8.0).role("radiogroup").label("Bills");
-        for b in pool.iter().take(60) {
-            let cat = crate::expenses::category_name(&s.data, b.category);
-            let id = b.id;
-            let on = chosen == Some(id);
-            list = list.child(row().key(format!("cashflow/link/bill-{id}")).w_full().gap(10.0).items_center().py(12.0).px(14.0).radius(12.0)
-                .fill(if on { theme::selected(k) } else { theme::tint(k) })
-                .role("radio").a11y_selected(on).focusable(true).cursor(rune::Cursor::Pointer).hover_fill(k.c.hover)
-                .label(format!("{}, {}, {}, {}", b.payee, cat, b.date.short(), b.amount.format(s.symbol())))
-                .on_press(move |s: &mut App, _: &mut Tx| if let Some(l) = &mut s.cashflow.link { l.chosen = Some(id); l.error = None; })
-                .child(badges::bill(k, &cat, &b.payee).disc(30.0))
-                .child(col().grow(1.0).w(0.0).min_w(0.0)
-                    .child(text(b.payee.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate())
-                    .child(text(format!("{cat}  \u{b7}  {}", b.date.short())).font(k.ty.small).color(k.c.text_muted).single_line()))
-                .child(text(b.amount.format(s.symbol())).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base)));
-        }
+        // Every candidate, built only while in view.
+        let ids: std::rc::Rc<Vec<BillId>> = std::rc::Rc::new(pool.iter().map(|b| b.id).collect());
+        let (keys, kit) = (ids.clone(), k.clone());
+        let list = col().key("cashflow/link/bills").w_full().gap(8.0).role("radiogroup").label("Bills").growth(rune::GrowthSpec::default())
+            .virtual_rows(ids.len(), 58.0,
+                move |_: &App, i| keys.get(i).map_or_else(|| format!("cashflow/link/row-{i}"), |id| format!("cashflow/link/bill-{id}")).into(),
+                move |s: &App, i| ids.get(i).map_or_else(el, |id| bill_row(s, &kit, *id, chosen == Some(*id))));
         d = d.field(rune::el().w_full().h((pool.len().min(5) as f32) * 66.0).scroll(rune::ScrollSpec::default()).child(list));
+    }
+    if let Some((rid, _, due)) = chosen.and_then(|id| s.data.reminder_linked_by(id, l.debt))
+        && let Some(r) = s.data.reminder(rid)
+    {
+        d = d.field(text(format!("This also clears the {} reminder for {}.", due.short(), r.payee)).font(k.ty.ui).color(k.c.text_muted).wrap().key("cashflow/link/clears"));
     }
     if let Some(e) = &l.error {
         d = d.field(text(e.clone()).font(k.ty.small).color(k.c.danger.fg).role("alert"));

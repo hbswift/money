@@ -245,10 +245,11 @@ fn saving_on_a_date_with_a_snapshot_replaces_it() {
 fn editing_a_snapshots_date_moves_it() {
     let mut f = fixture();
     let [jan, feb] = ids(&f.data)[..] else { panic!() };
-    // Feb 1 → Mar 1: moved, not copied.
+    // Feb 1 → Mar 1: moved, not copied, keeping its id (a free date).
     let id = f.data.save_snapshot(Some(feb), d(2026, 3, 1), "", vec![bal(f.cash, 9)]);
     assert_eq!(f.data.snapshots.iter().map(|s| s.date).collect::<Vec<_>>(), [d(2026, 1, 1), d(2026, 3, 1)]);
-    assert!(f.data.snapshot(feb).is_none());
+    assert_eq!(id, feb);
+    assert_eq!(f.data.snapshot(feb).map(|s| s.date), Some(d(2026, 3, 1)));
     // Mar 1 → Jan 1, onto January: January is replaced, one snapshot left.
     assert_eq!(f.data.snapshot_replaced(Some(id), d(2026, 1, 1)).map(|s| s.id), Some(jan));
     f.data.save_snapshot(Some(id), d(2026, 1, 1), "", vec![bal(f.cash, 3)]);

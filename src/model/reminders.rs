@@ -226,6 +226,33 @@ impl Data {
         true
     }
 
+    /// The one reminder occurrence that linking `bill` to `debt` answers (B3 point 8): an active
+    /// reminder for that debt with the bill's payee and category, whose occurrence in the
+    /// bill's calendar month is unanswered. None when there is no such occurrence, or more
+    /// than one (they stay pending until reviewed), or the bill isn't a payment.
+    pub fn reminder_linked_by(&self, bill: BillId, debt: AccountId) -> Option<(ReminderId, u32, Date)> {
+        let b = self.bill(bill).filter(|b| b.amount > super::Money::ZERO && !self.bill_resolves_any(b.id, None))?;
+        let key = payees::key(&b.payee);
+        let month = b.date.first_of_month();
+        let mut found = self.reminders.iter()
+            .filter(|r| !r.paused && r.debt == Some(debt) && r.category == b.category && payees::key(&r.payee) == key)
+            .filter_map(|r| {
+                let mut i = 0u32;
+                loop {
+                    let d = r.date_of(i);
+                    if d.first_of_month() > month || i > 10_000 {
+                        return None;
+                    }
+                    if d.first_of_month() == month && r.resolution(i).is_none() {
+                        return Some((r.id, i, d));
+                    }
+                    i += 1;
+                }
+            });
+        let first = found.next()?;
+        found.next().is_none().then_some(first)
+    }
+
     /// Undoes a skip of occurrence `i`.
     pub fn unskip_reminder(&mut self, id: ReminderId, i: u32) -> bool {
         let Some(r) = self.reminder_mut(id) else { return false };

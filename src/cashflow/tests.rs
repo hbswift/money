@@ -136,3 +136,78 @@ fn a_long_income_list_builds_only_what_is_in_view_and_return_opens_a_row() {
     crate::testutil::frames(&mut rt, 2);
     assert_eq!(rt.state.cashflow.form.as_ref().and_then(|f| f.editing), Some(newest));
 }
+
+/// The household with November's Cedar Mortgage bill unlinked and its reminder open again,
+/// and an unrelated bill from another payee in the same month.
+fn cedar_open() -> (App, crate::model::AccountId, crate::model::BillId, crate::model::BillId, crate::model::ReminderId) {
+    let mut d = household();
+    let mortgage = d.accounts.iter().find(|a| a.name == "Mortgage").map(|a| a.id).unwrap_or_else(|| panic!("mortgage"));
+    let cedar = bill_on(&d, "Cedar Mortgage", day(2026, 11, 5)).unwrap_or_else(|| panic!("Cedar bill"));
+    if let Some(b) = d.bills.iter_mut().find(|b| b.id == cedar) { b.debt = None; }
+    let rid = d.reminders.iter().find(|r| r.payee == "Cedar Mortgage").map(|r| r.id).unwrap_or_else(|| panic!("reminder"));
+    if let Some(r) = d.reminder_mut(rid) { r.resolved.retain(|x| x.bill != Some(cedar)); }
+    let other = d.categories.iter().find(|c| c.name == "Other").map(|c| c.id).unwrap_or_default();
+    let extra = d.add_bill(crate::model::expenses::BillInput { date: day(2026, 11, 10), category: other, amount: Money::from_cents(50_000), payee: "Extra principal".into(), note: String::new(), tags: Vec::new(), debt: None });
+    (App::scene(d, Route::CashFlow), mortgage, cedar, extra, rid)
+}
+
+/// Astra 5: linking a payment answers a reminder only when it is that reminder's bill (its
+/// payee and category, in its month), and the dialog says so first.
+#[test]
+fn linking_a_payment_clears_only_its_own_reminder_and_says_so() {
+    let (mut app, mortgage, cedar, extra, rid) = cedar_open();
+    let open = |app: &App| app.data.reminder(rid).map(|r| r.resolved.len()).unwrap_or_default();
+    let before = open(&app);
+    assert_eq!(app.data.reminder_linked_by(extra, mortgage), None);
+    app.open_link_bill(mortgage, day(2026, 11, 1));
+    if let Some(l) = &mut app.cashflow.link { l.chosen = Some(extra); }
+    app.link_bill();
+    assert_eq!(app.data.bill(extra).and_then(|b| b.debt), Some(mortgage), "linked");
+    assert_eq!(open(&app), before, "Cedar's reminder is still open");
+    // The Cedar bill itself: the dialog names the reminder it clears, and linking clears it.
+    app.open_link_bill(mortgage, day(2026, 11, 1));
+    if let Some(l) = &mut app.cashflow.link { l.chosen = Some(cedar); }
+    let mut rt = crate::testutil::runtime(app);
+    crate::testutil::frames(&mut rt, 3);
+    assert!(crate::testutil::shows_text(&rt.accessibility_json(), "This also clears the Nov 5, 2026 reminder for Cedar Mortgage."));
+    rt.click("cashflow/link/submit");
+    crate::testutil::frames(&mut rt, 2);
+    assert!(rt.state.data.reminder(rid).is_some_and(|r| r.resolves(cedar)));
+}
+
+/// Astra 15: a bill the search no longer shows can't be linked by Return; Saved vs grew's
+/// interval offers a refund too, and its own dates.
+#[test]
+fn link_a_bill_links_only_what_is_shown_and_saved_vs_grew_takes_any_sign() {
+    let (mut app, mortgage, _, extra, _) = cedar_open();
+    app.open_link_bill(mortgage, day(2026, 11, 1));
+    if let Some(l) = &mut app.cashflow.link {
+        l.chosen = Some(extra);
+        l.search = rune::TextEdit::new("cedar");
+    }
+    let mut rt = crate::testutil::runtime(app);
+    crate::testutil::frames(&mut rt, 3);
+    let tree = rt.accessibility_json();
+    let submit = crate::testutil::node(&tree, "cashflow/link/submit").unwrap_or_else(|| panic!("{tree}"));
+    // Only the Cedar bill is shown, so it, not the hidden one, is what Link bill would link.
+    rt.click("cashflow/link/submit");
+    crate::testutil::frames(&mut rt, 2);
+    assert!(!crate::testutil::has_state(submit, "disabled"));
+    assert_eq!(rt.state.data.bill(extra).and_then(|b| b.debt), None, "the hidden bill isn't linked");
+    // Saved vs grew: a refund in Oct 1 – Oct 31 can be linked, and the dates are the interval's.
+    let other = rt.state.data.categories.iter().find(|c| c.name == "Other").map(|c| c.id).unwrap_or_default();
+    rt.update(move |s, _| {
+        s.edit(|d| { d.add_bill(crate::model::expenses::BillInput { date: day(2026, 10, 20), category: other, amount: Money::from_cents(-1_500), payee: "Lender refund".into(), note: String::new(), tags: Vec::new(), debt: None }); });
+        s.open_link_bill_span(mortgage, day(2026, 10, 1), day(2026, 11, 1));
+    });
+    crate::testutil::frames(&mut rt, 3);
+    let refund = bill_on(&rt.state.data, "Lender refund", day(2026, 10, 20)).unwrap_or_else(|| panic!("refund"));
+    let tree = rt.accessibility_json();
+    assert!(crate::testutil::shows_text(&tree, "Choose a bill you already logged from Oct 1 through Oct 31, 2026."), "{tree}");
+    assert!(crate::testutil::node(&tree, &format!("cashflow/link/bill-{refund}")).is_some(), "the refund is offered: {tree}");
+    rt.click(&format!("cashflow/link/bill-{refund}"));
+    crate::testutil::frames(&mut rt, 1);
+    rt.click("cashflow/link/submit");
+    crate::testutil::frames(&mut rt, 2);
+    assert_eq!(rt.state.data.bill(refund).and_then(|b| b.debt), Some(mortgage));
+}
