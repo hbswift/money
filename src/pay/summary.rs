@@ -6,14 +6,14 @@ use rune_kit::Kit;
 use crate::app::App;
 use crate::model::pay::{Breakdown, Person};
 use crate::model::Money;
-use crate::ui::{MoneyText, card, headline, icons, percent, series_color, theme};
+use crate::ui::{MoneyText, card, headline, headline_label, icons, percent, series_color, theme};
 
 pub(super) fn payday(s: &App, k: &Kit, p: &Person, b: &Breakdown, width: f32) -> El {
     let sym = s.symbol();
     let compact = width < 797.0;
     let left_w = if compact { width } else { (width * 0.332).clamp(250.0, 402.0) };
     let pay = p.per_period(b.take_home);
-    let amount = headline(k, &pay.format(sym), &pay.format_compact(sym), left_w - 2.0, 42.0)
+    let amount = headline_label(k, Some(pay), &pay.format(sym), &pay.format_compact(sym), left_w - 2.0, 42.0)
         .key("pay/paycheck").label(format!("Each payday: {}", pay.format(sym)));
     let title = format!("{}’s take-home pay", p.name);
     let n = p.frequency.per_year();
@@ -91,7 +91,7 @@ pub(super) fn household(s: &App, k: &Kit, width: f32) -> El {
         .on_press(|s: &mut App, _: &mut Tx| s.pay.household_details = !s.pay.household_details)
         .child(text("Household take-home").font(theme::SECTION_TITLE).color(k.c.text_base))
         .child(icon(if expanded { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT }, 14.0).color(k.c.icon_muted));
-    let value = headline(k, &total.format_whole(sym), &total.format_compact(sym), width - 40.0, 28.0)
+    let value = headline(k, total, sym, width - 40.0, 28.0)
         .key("pay/household-take-home").label(format!("Household take-home: {}", total.format(sym)));
     let top = col().w_full().gap(3.0).child(row().child(k.focus_ring(head, 2.0, 2.0))).pt(1.0)
         .child(if total.is_negative() { value.mt(8.0).color(theme::loss(k)) } else { value.mt(8.0) })

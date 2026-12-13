@@ -86,7 +86,7 @@ pub fn strip(s: &App, d: &Data, k: &Kit, year: i32, width: f32) -> El {
         let major = index == 0;
         let size = match (major, compact) { (true, false) => 38.0, (false, false) => 32.0, (_, true) => 28.0 };
         let weight = weights[index];
-        let amount = headline(k, &value.format_whole(sym), &value.format_compact(sym), column * weight - 3.0, size);
+        let amount = headline(k, value, sym, column * weight - 3.0, size);
         col().key(key.to_owned()).label(format!("{label}: {}", value.format(sym)))
             .grow(weight).w(0.0).min_w(0.0).gap(3.0)
             .child(text(title.to_owned()).font(theme::body(13.5, 500.0, 19.0)).color(k.c.text_muted).single_line().truncate())

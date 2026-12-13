@@ -108,7 +108,7 @@ fn spending(s: &App, k: &Kit, scope: Scope, style: rune::TextStyle, narrow: bool
         said += &format!(". {words}");
     }
     let value = fig.total.format_whole(sym);
-    let figure = headline(k, &value, &fig.total.format_compact(sym), tile_w - 36.0, style.size);
+    let figure = headline(k, fig.total, sym, tile_w - 36.0, style.size);
     let mut top = row().w_full().gap(8.0).items_center().min_h(37.0).child(figure.grow(1.0).shrink());
     let room = tile_w - 36.0 - rune::text::measure(&value, &[], style, None).0;
     if !narrow && room >= 96.0 {
@@ -179,7 +179,7 @@ fn outlook(s: &App, k: &Kit, style: rune::TextStyle, tile_w: f32) -> El {
         said += " (there is no Expected scenario)";
     }
     let words = o.net_worth.format_whole(sym);
-    let figure = headline(k, &words, &o.net_worth.format_compact(sym), tile_w - 36.0, style.size);
+    let figure = headline(k, o.net_worth, sym, tile_w - 36.0, style.size);
     let mut top = row().w_full().gap(6.0).items_center().min_h(37.0).child(figure.grow(1.0).shrink());
     if tile_w - 36.0 - rune::text::measure(&words, &[], style, None).0 > 86.0 {
         top = top.child(crate::ui::graphics::fan(k, &o.annual));

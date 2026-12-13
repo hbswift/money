@@ -52,7 +52,7 @@ pub use date::{DateDraft, DateInput};
 pub use dialog::{ConfirmDialog, FormDialog};
 pub use empty::EmptyState;
 #[allow(unused_imports)]
-pub use money::{headline, MoneyText, owed_words, owed_words_whole, percent};
+pub use money::{headline, headline_label, MoneyText, owed_words, owed_words_whole, percent};
 pub use password::{PasswordDraft, PasswordInput, username};
 pub use page::{card, page, page_width, section};
 pub use toolbar::{Screen, TopBar};

@@ -45,7 +45,7 @@ pub fn block(s: &App, k: &Kit, width: f32) -> El {
     };
     let left = col().w(left_w)
         .child(text(format!("Net worth on {}", to_snap.date.short())).font(theme::body(13.5, 500.0, 19.0)).color(k.c.text_muted))
-        .child(headline(k, &now.net_worth.format_whole(sym), &now.net_worth.format_compact(sym), left_w, 41.0)
+        .child(headline(k, now.net_worth, sym, left_w, 41.0)
             .key("networth/headline").mt(3.0))
         .child(change.mt(1.0))
         .child(row().w_full().items_center().mt(11.0)

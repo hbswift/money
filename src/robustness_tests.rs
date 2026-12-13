@@ -57,6 +57,20 @@ fn extreme_documents_render_on_every_screen_without_panicking() {
 }
 
 #[test]
+fn a_trillion_dollar_balance_is_abbreviated_and_keeps_its_full_label() {
+    let d = demo::extreme();
+    let full = d.current_totals().net_worth.format_whole(d.symbol());
+    for dark in [false, true] {
+        let mut rt = runtime_with(App::scene(d.clone(), Route::NetWorth), dark);
+        rt.frame(0.0);
+        frames(&mut rt, 2);
+        let value = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("networth/headline")).unwrap();
+        assert_eq!(value.text.as_deref(), Some("$1T"));
+        assert_eq!(value.accessible_name.as_deref(), Some(full.as_str()));
+    }
+}
+
+#[test]
 fn extreme_documents_survive_a_save_and_reload() {
     let dir = TempDir::new("extreme");
     let d = demo::extreme();

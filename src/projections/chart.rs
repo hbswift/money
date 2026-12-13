@@ -72,7 +72,7 @@ pub fn build(s: &App, k: &Kit, projections: &[Projection], snapshot: Date, width
     let stat = col().min_w(0.0).gap(1.0)
         .child(text(title.clone()).font(theme::body(14.0, 515.0, 19.0)).color(k.c.text_muted)
             .role("heading").single_line().truncate().help_when_truncated(title))
-        .child(headline(k, &end.format_whole(sym), &end.format_compact(sym), stat_width, 38.0));
+        .child(headline(k, end, sym, stat_width, 38.0));
     let controls = col().items_end().gap(10.0).pt(3.0).child(horizon(s, k))
         .child(text(start).font(theme::body(12.5, 465.0, 18.0)).color(k.c.text_muted).wrap().max_w(330.0));
     let head = if width >= 645.0 {

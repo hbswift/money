@@ -48,7 +48,7 @@ impl Plot {
                 .single_line().truncate().help_when_truncated(l.name.clone()).shrink().min_w(0.0);
             let dot = el().size(7.5, 7.5).radius(4.0).mt(if expanded { 6.0 } else { 0.0 }).fill(l.color);
             let content = if expanded {
-                let amount = crate::ui::headline(k, &v.format_whole(&self.symbol), &v.format_compact(&self.symbol), width - 18.0, 17.4);
+                let amount = crate::ui::headline(k, *v, &self.symbol, width - 18.0, 17.4);
                 row().gap(8.0).items_start().pt(4.0).child(dot)
                     .child(col().w(0.0).grow(1.0).min_w(0.0).child(name).child(amount))
             } else {

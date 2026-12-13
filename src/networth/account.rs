@@ -11,7 +11,7 @@ use crate::app::App;
 use crate::model::{Account, Money};
 use crate::ui::plot::{self, Plot};
 use crate::ui::theme::{self, CARD_LABEL, book_ink};
-use crate::ui::{ChangeText, MoneyText, Screen, TopBar, buttons, card, headline, icons, page};
+use crate::ui::{ChangeText, MoneyText, Screen, TopBar, buttons, card, headline_label, icons, page};
 
 impl App {
     /// Opens an account's page on Net worth.
@@ -113,7 +113,7 @@ fn summary(s: &App, k: &Kit, a: &Account, width: f32) -> El {
     let short = if credit { format!("{} credit", balance.abs().format_compact(sym)) } else { balance.format_compact(sym) };
     let mut left = col().w(left_w).pt(3.0)
         .child(text(label.clone()).font(theme::body(14.0, 500.0, 19.0)).color(k.c.text_muted))
-        .child(headline(k, &said, &short, left_w, 41.0)
+        .child(headline_label(k, Some(balance), &said, &short, left_w, 41.0)
             .key("networth/account/balance").label(format!("{label}: {said}")).mt(8.0))
         .child(line.mt(4.0).mb(20.0));
     let al = d.allocation(a.id);

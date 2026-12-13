@@ -8,7 +8,7 @@ use super::{Input, jump, timeline};
 use crate::app::App;
 use crate::model::Money;
 use crate::model::retire::Answer;
-use crate::ui::{buttons, card, headline, icons, theme};
+use crate::ui::{buttons, card, headline, headline_label, icons, theme};
 
 pub(super) fn build(s: &App, k: &Kit, answer: Option<&Answer>, width: f32, narrow: bool) -> El {
     let Some(a) = answer else {
@@ -133,7 +133,7 @@ fn figures(s: &App, k: &Kit, a: &Answer, width: f32) -> El {
     let figure = |key: &str, title: String, m: Money, label: String| {
         col().key(key.to_owned()).gap(4.0).label(label)
             .child(text(title).font(k.ty.ui).color(k.c.text_muted).wrap())
-            .child(headline(k, &m.format_whole(sym), &m.format_compact(sym), (width - 80.0) / 2.0, 23.0))
+            .child(headline(k, m, sym, (width - 80.0) / 2.0, 23.0))
     };
     let first = figure("retirement/at-retirement", format!("At retirement in {retire_year}"), plan.at_retirement,
         format!("saved by {retire_year}, in today's money: {}", plan.at_retirement.format(sym)));
@@ -149,38 +149,38 @@ fn figures(s: &App, k: &Kit, a: &Answer, width: f32) -> El {
 fn shortcuts(s: &App, k: &Kit, width: f32) -> El {
     let sym = s.symbol();
     let w = (width - 14.0) * 0.5;
-    let tile = |key: &'static str, title: &'static str, value: String, compact: String, note: String, target: &'static str| {
+    let tile = |key: &'static str, title: &'static str, amount: Option<Money>, value: String, compact: String, note: String, target: &'static str| {
         let top = row().w_full().gap(5.0).items_center()
             .child(text(title).font(theme::body(14.0, 610.0, 19.0)).color(k.c.text_base))
             .child(icon(&icons::CHEVRON_RIGHT, 14.0).color(k.c.icon_muted));
         let body = card(k).key(key).w(w).padding(15.0).role("link").label(format!("{title}, {value}, {note}"))
             .focusable(true).press_on_return().hover_fill(theme::tint(k)).cursor(Cursor::Pointer)
             .on_press(move |_: &mut App, tx: &mut Tx| jump(tx, target)).child(top)
-            .child(headline(k, &value, &compact, w - 32.0, 22.0).mt(7.0))
+            .child(headline_label(k, amount, &value, &compact, w - 32.0, 22.0).mt(7.0))
             .child(text(note.clone()).font(k.ty.ui).color(k.c.text_muted).mt(3.0)
                 .min_w(0.0).single_line().truncate().help_when_truncated(note));
         k.focus_ring(body, 2.0, 2.0)
     };
     let total = s.data.retirement_counted();
     let n = s.data.retirement_accounts().into_iter().filter(|a| s.data.counts_toward_retirement(a)).count();
-    let accounts = tile("retirement/show-accounts", "Retirement savings", total.format_whole(sym), total.format_compact(sym),
+    let accounts = tile("retirement/show-accounts", "Retirement savings", Some(total), total.format_whole(sym), total.format_compact(sym),
         format!("{n} account{} included", if n == 1 { "" } else { "s" }), "retirement/accounts");
     // Pensions can start and stop at different ages. Adding the nominal
     // payments of several lines can invent a monthly income that never exists.
-    let (value, compact, note) = match s.data.retire.incomes.as_slice() {
-        [] => ("None yet".to_owned(), "None".to_owned(), "Add a pension or other income".to_owned()),
+    let (amount, value, compact, note) = match s.data.retire.incomes.as_slice() {
+        [] => (None, "None yet".to_owned(), "None".to_owned(), "Add a pension or other income".to_owned()),
         [i] => {
             let when = i.to_age.map_or_else(|| format!("from age {}", i.from_age), |to| format!("ages {}–{}", i.from_age, to.saturating_sub(1)));
             let who = if i.person == 0 { "" } else { "Partner’s " };
-            (format!("{} / month", i.monthly.format_whole(sym)), format!("{} / mo", i.monthly.format_compact(sym)),
+            (Some(i.monthly), format!("{} / month", i.monthly.format_whole(sym)), format!("{} / mo", i.monthly.format_compact(sym)),
                 format!("{who}{} {when}", i.name))
         }
         lines => {
             let n = format!("{} sources", lines.len());
-            (n.clone(), n, lines.iter().map(|i| i.name.as_str()).collect::<Vec<_>>().join(" · "))
+            (None, n.clone(), n, lines.iter().map(|i| i.name.as_str()).collect::<Vec<_>>().join(" · "))
         }
     };
-    let income = tile("retirement/show-incomes", "Other income", value, compact, note, "retirement/incomes/add");
+    let income = tile("retirement/show-incomes", "Other income", amount, value, compact, note, "retirement/incomes/add");
     row().w_full().gap(14.0).child(accounts).child(income)
 }
 

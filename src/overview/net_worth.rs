@@ -122,7 +122,7 @@ fn figures(s: &App, k: &Kit, now: &NetWorthNow, width: f32) -> El {
         .child(icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.text_faint))
         .child(rune::el().grow(1.0))
         .child(text(when).font(theme::body(12.5, 450.0, 18.0)).color(k.c.text_muted));
-    let figure = headline(k, &t.net_worth.format_whole(sym), &t.net_worth.format_compact(sym), left_w, 49.0);
+    let figure = headline(k, t.net_worth, sym, left_w, 49.0);
     let left = col().w(left_w)
         .child(head).child(figure.mt(6.0)).child(line.mt(4.0))
         .child(side(s, k, AccountKind::Asset, t.assets, change.map(|c| c.assets)).mt(21.0))

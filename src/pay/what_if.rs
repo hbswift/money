@@ -6,7 +6,7 @@ use rune_kit::{Kit, TextInput};
 use crate::app::App;
 use crate::model::Money;
 use crate::model::pay::{Breakdown, Person};
-use crate::ui::{MoneyText, headline, icons, theme};
+use crate::ui::{MoneyText, headline_label, icons, theme};
 
 pub(super) fn build(s: &App, k: &Kit, p: &Person, now: &Breakdown, width: f32) -> El {
     let sym = s.symbol();
@@ -56,7 +56,7 @@ fn comparison(s: &App, k: &Kit, p: &Person, now: &Breakdown, b: &Breakdown, widt
     };
     let ink = if delta.is_positive() { theme::gain(k) } else if delta.is_negative() { theme::loss(k) } else { k.c.text_base };
     let compact = format!("{}{}", if delta.is_positive() { "+" } else { "" }, delta.format_compact(sym));
-    let change = headline(k, &delta.format_signed(sym), &compact, width - 90.0, 24.0)
+    let change = headline_label(k, Some(delta), &delta.format_signed(sym), &compact, width - 90.0, 24.0)
         .key("pay/what-if-delta").color(ink);
     let lead = row().w_full().gap(7.0).items_center().flex_wrap()
         .child(change).child(text("each payday").font(k.ty.ui).color(k.c.text_muted).pt(5.0));

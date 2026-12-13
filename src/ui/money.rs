@@ -48,6 +48,10 @@ pub fn owed_words_whole(amount: Money, symbol: &str) -> String {
     if amount.is_negative() && amount.abs().cents() >= 50 { format!("{} credit", amount.abs().format_whole(symbol)) } else { amount.abs().format_whole(symbol) }
 }
 
+fn huge(amount: Money) -> bool {
+    amount.abs() >= Money::from_cents(1_000_000_000_000)
+}
+
 impl MoneyText {
     pub fn new(amount: Money, symbol: &str) -> MoneyText {
         MoneyText { amount, symbol: symbol.to_owned(), style: None, tone: Tone::Plain, compact: false, whole: false, align: Align::End, owed: false }
@@ -86,7 +90,7 @@ impl MoneyText {
     /// don't fit a column or a headline (`$1T` rather than `$1,000,000,925,505`). Otherwise
     /// as it was.
     pub fn compact_if_huge(mut self) -> Self {
-        if self.amount.abs() >= Money::from_cents(1_000_000_000_000) {
+        if huge(self.amount) {
             self.compact = true;
         }
         self
@@ -152,17 +156,40 @@ impl MoneyText {
     }
 }
 
-/// Large, standalone totals use proportional display figures. Try the
-/// full amount first, then reduce its type and finally abbreviate when
-/// even a smaller headline would run into the neighbouring chart.
-pub fn headline(k: &Kit, words: &str, compact: &str, width: f32, size: f32) -> El {
-    let style = super::theme::display(size);
-    let measured = rune::text::measure(words, &[], style, None).0.max(1.0);
-    let scale = (width / measured).min(1.0);
-    let (shown, size) = if scale < 0.70 { (compact, size * 0.83) } else { (words, size * scale) };
+/// A whole-unit headline. Keep the original figure for help and accessibility.
+pub fn headline(k: &Kit, amount: Money, symbol: &str, width: f32, size: f32) -> El {
+    headline_label(k, Some(amount), &amount.format_whole(symbol), &amount.format_compact(symbol), width, size)
+}
+
+/// Also handles cents, signed changes, credits, and retirement income
+/// labels (which can be a source count instead of a monetary amount).
+pub fn headline_label(k: &Kit, amount: Option<Money>, words: &str, compact: &str, width: f32, size: f32) -> El {
+    let (shown, style) = fitted(amount, words, compact, width, size);
     text(shown.to_owned()).label(words.to_owned()).help(words.to_owned())
-        .font(super::theme::display(size)).color(k.c.text_base)
-        .single_line().truncate().min_w(0.0)
+        .font(style).color(k.c.text_base).single_line().min_w(0.0)
+}
+
+fn fitted<'a>(amount: Option<Money>, words: &'a str, compact: &'a str, width: f32, size: f32) -> (&'a str, TextStyle) {
+    // Reserve a little room for pixel rounding. Reshaping the font at
+    // a smaller size needn't scale the measured advance exactly.
+    let room = (width - 3.0).max(1.0);
+    let measure = |s: &str, size| rune::text::measure(s, &[], super::theme::display(size), None).0;
+    if !amount.is_some_and(huge) {
+        let full = measure(words, size);
+        if full <= room { return (words, super::theme::display(size)); }
+        let smaller = size * room / full;
+        if smaller >= size * 0.7 && measure(words, smaller) <= width - 1.0 {
+            return (words, super::theme::display(smaller));
+        }
+    }
+    // The short form can still include a currency code and “credit”.
+    let mut small = size;
+    for _ in 0..3 {
+        let measured = measure(compact, small);
+        if measured <= room { break; }
+        small *= room / measured;
+    }
+    (compact, super::theme::display(small))
 }
 
 /// A ratio as a percent: `0.0213` → `2.1%`, `1.5` → `150%`, `-0.004` → `−0.4%`.
@@ -171,3 +198,7 @@ pub fn percent(ratio: f64) -> String {
     let body = if pct.abs() >= 100.0 { format!("{:.0}%", pct.abs()) } else { format!("{:.1}%", pct.abs()) };
     if pct < 0.0 && body != "0.0%" { format!("\u{2212}{body}") } else { body }
 }
+
+#[cfg(test)]
+#[path = "money_tests.rs"]
+mod tests;
