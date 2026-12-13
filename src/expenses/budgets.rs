@@ -152,7 +152,14 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El, ro
 fn tables(s: &App, k: &Kit, layer: &mut Vec<El>, place: Place, view: BudgetView, compact: bool) -> Vec<El> {
     let sym = s.symbol();
     let year = place.year;
-    let month = place.month;
+    // This year's comparison runs to the current month (December for a past year), whatever
+    // month was last chosen under This month (Astra 13); that choice is This month's.
+    let month = match view {
+        BudgetView::Month => place.month,
+        _ if year == s.today.year() => s.today.month(),
+        _ if year < s.today.year() => 12,
+        _ => place.month,
+    };
     let (year_monthly, yearly) = s.data.budget_year(year, month, s.today);
     let monthly = if view == BudgetView::Month { s.data.budget_month(year, month, s.today) } else { year_monthly };
     let first = s.data.first_budget_month(year).unwrap_or(1);

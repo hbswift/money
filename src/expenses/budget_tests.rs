@@ -123,3 +123,18 @@ fn drills_set_filters_aside_and_put_them_back() {
     assert_eq!(app.expenses.choice(app.today), crate::model::periods::Choice::Year(2025));
     assert_eq!(app.expenses.scope, Scope::Utilities);
 }
+
+/// Astra 13: This year runs to the current month whatever month was last chosen under This
+/// month (the design's $49,170 of monthly limits through November).
+#[test]
+fn this_year_runs_to_today_whatever_month_was_chosen() {
+    let mut rt = budgets_runtime();
+    rt.update(|s, _| {
+        if let Some(p) = &mut s.expenses.budget_place { p.month = 3; }
+        s.expenses.budget_view = crate::expenses::budgets::BudgetView::Year;
+    });
+    frames(&mut rt, 2);
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "$49,170.00"), "{tree}");
+    assert!(shows_text(&tree, "Jan \u{2013} Nov"), "{tree}");
+}
