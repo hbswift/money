@@ -151,7 +151,7 @@ pub(super) fn cells(s: &App, k: &Kit, c: &Cols, trend: Option<El>, v: Vals) -> V
             let t = MoneyText::new(m, sym).compact_if_huge().style(style);
             // A debt below zero is a credit with the lender, not a loss.
             let t = if liability { t.owed() } else { t };
-            if muted { t.muted() } else { t }.build(k).w(c.fit.amount).truncate()
+            if muted { t.muted() } else { t }.column(k, c.fit.amount)
         }
         None => text("\u{2014}").font(k.ty.ui).color(k.c.text_faint).align(Align::End).w(c.fit.amount).label("Not recorded"),
     };
@@ -175,7 +175,7 @@ pub(super) fn cells(s: &App, k: &Kit, c: &Cols, trend: Option<El>, v: Vals) -> V
             if liability {
                 m = m.good_when_down();
             }
-            out.push(m.build(k).w(c.fit.change).truncate());
+            out.push(m.column(k, c.fit.change));
         }
         if c.fit.pct {
             let ratio = from.zip(to).and_then(|(a, b)| a.change_ratio(b));
@@ -187,7 +187,9 @@ pub(super) fn cells(s: &App, k: &Kit, c: &Cols, trend: Option<El>, v: Vals) -> V
                 _ => String::new(),
             };
             let ink = if ratio.is_some() { tone(k, change, liability) } else { k.c.text_muted };
-            out.push(text(words).font(tabular(if strong { k.ty.small_medium } else { k.ty.small })).color(ink).w(PCT_W).align(Align::End).single_line().truncate());
+            let label = if to.is_none() { text("—").label(words.clone()).help(words) }
+                else { text(words.clone()).help_when_truncated(words) };
+            out.push(label.font(tabular(if strong { k.ty.small_medium } else { k.ty.small })).color(ink).w(PCT_W).align(Align::End).single_line().truncate());
         }
     }
     out
@@ -245,7 +247,10 @@ fn account_row(s: &App, k: &Kit, c: &Cols, a: &Account, (from, to, carried): (Op
         .child(badges::account(k, a.category, &a.name).glyph(16.0))
         .child(text(a.name.clone()).font(k.ty.ui_medium).color(if a.archived { k.c.text_muted } else { k.c.text_base })
             .single_line().truncate().shrink().min_w(0.0));
-    if (c.fit.pct && !a.name.to_lowercase().contains(&kind.to_lowercase())) || a.archived {
+    if a.archived && !c.fit.pct {
+        // In the compact table keep the status visible beside a long name.
+        name = name.child(text("archived").font(k.ty.small).color(k.c.text_muted).single_line());
+    } else if c.fit.pct && !a.name.to_lowercase().contains(&kind.to_lowercase()) {
         name = name.child(text(kind.clone()).font(k.ty.small).color(k.c.text_muted).single_line().truncate().shrink_by(5.0).min_w(0.0));
     }
     let trend = c.fit.trend.then(|| {

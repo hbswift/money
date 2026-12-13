@@ -177,8 +177,11 @@ fn table(s: &App, k: &Kit, ids: &[BillId], width: f32) -> El {
     let table = if tagged {
         table.column(TableColumn::new("tags", "Tags").width((width * 0.19).clamp(80.0, 165.0)).min(66.0))
     } else { table };
+    let amount_w = if width >= 740.0 { 125.0 } else { 93.0 };
+    let amount_min = 84.0;
+    let cell_w = s.expenses.bills.column_width("amount").unwrap_or(amount_w).max(amount_min) - 2.0 * style.cell_pad;
     let table = table
-    .column(TableColumn::new("amount", "Amount").width(if width >= 740.0 { 125.0 } else { 93.0 }).min(84.0).align(Align::End))
+    .column(TableColumn::new("amount", "Amount").width(amount_w).min(amount_min).align(Align::End))
     .column(TableColumn::new("open", "").label("Edit bill").width(27.0).min(24.0).resizable(false))
     .cell(move |s: &App, i, column| {
         let Some(b) = cells.get(i).and_then(|j| s.data.bills.get(*j)) else { return Cell::text("") };
@@ -209,10 +212,10 @@ fn table(s: &App, k: &Kit, ids: &[BillId], width: f32) -> El {
                     Cell::text("")
                 } else {
                     let chips = b.tags.iter().map(|t| crate::ui::chip::Chip::<()>::new(t.clone()).shrink_to(48.0).build(&kit).key(format!("tag-{}", crate::model::tags::tag_key(t))));
-                    Cell::el(rune::row().w_full().gap(4.0).items_center().clip_rounded(0.0).label(b.tags.join(", ")).children(chips))
+                    Cell::el(rune::row().w_full().gap(4.0).items_center().clip_rounded(0.0).label(b.tags.join(", ")).help(b.tags.join(", ")).children(chips))
                 }
             }
-            _ => Cell::el(MoneyText::new(b.amount, &symbol).compact_if_huge().style(kit.ty.ui_medium).build(&kit).w_full().truncate()),
+            _ => Cell::el(MoneyText::new(b.amount, &symbol).compact_if_huge().style(kit.ty.ui_medium).column(&kit, cell_w)),
         }
     })
     .on_open(|s: &mut App, id: &str, tx: &mut Tx| {

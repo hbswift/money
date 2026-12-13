@@ -71,6 +71,9 @@ pub fn year_over_year(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, year: i32
     group.sort_by_key(|r| std::cmp::Reverse(r.this));
     let peak = rows.iter().chain(&group).map(|r| r.this.abs()).max().unwrap_or_default().max(Money::from_units(1));
     let expanded = s.expenses.utilities_expanded;
+    // Leave more room for the amounts when the book uses a wider symbol such as CHF.
+    let symbol_width = |sym: &str| rune::text::measure(sym, &[], theme::tabular(k.ty.ui_medium), None).0;
+    let extra = (symbol_width(sym) - symbol_width("$")).max(0.0).ceil();
     let line = |r: &YoyRow, child: bool| {
         let (name, key) = match r.category {
             Some(id) => (category_label(d, id), format!("expenses/yoy-{id}")),
@@ -97,19 +100,20 @@ pub fn year_over_year(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, year: i32
                 .on_press(|s: &mut App, _: &mut Tx| s.expenses.utilities_expanded = !s.expenses.utilities_expanded);
         }
         line = line.child(lead).child(bar)
-            .child(MoneyText::new(r.this, sym).whole().style(k.ty.ui_medium).compact_if_huge().build(k).w(63.0).truncate());
+            .child(MoneyText::new(r.this, sym).whole().style(k.ty.ui_medium).compact_if_huge().column(k, 63.0 + extra));
         if yoy.has_last {
             let col = match s.expenses.comparison {
-                Column::Difference => MoneyText::new(r.diff(), sym).whole().change().good_when_down().compact_if_huge().build(k),
-                Column::Previous => MoneyText::new(r.last, sym).whole().muted().compact_if_huge().build(k),
+                Column::Difference => MoneyText::new(r.diff(), sym).whole().change().good_when_down().compact_if_huge().column(k, 51.0 + extra),
+                Column::Previous => MoneyText::new(r.last, sym).whole().muted().compact_if_huge().column(k, 65.0 + extra),
                 Column::Percent => {
                     let words = r.ratio().map_or_else(|| "—".to_owned(), percent);
                     let ink = if r.last.is_zero() || r.diff().is_zero() { k.c.text_muted }
                         else if r.diff().is_negative() { crate::ui::gain(k) } else { crate::ui::loss(k) };
-                    text(words).align(Align::End).font(theme::tabular(k.ty.ui)).color(ink)
+                    text(words.clone()).align(Align::End).font(theme::tabular(k.ty.ui)).color(ink)
+                        .w(65.0).single_line().truncate().help_when_truncated(words)
                 }
             };
-            line = line.child(col.w(if s.expenses.comparison == Column::Difference { 51.0 } else { 65.0 }).single_line().truncate());
+            line = line.child(col);
         }
         line
     };

@@ -281,7 +281,7 @@ fn holding_row(s: &App, k: &Kit, fit: Fit, h: &Holding, al: &Allocation, swatch:
     let value = if h.is_priced() && h.value.is_zero() {
         text("No value yet").font(k.ty.ui).color(k.c.text_muted).align(Align::End).w(VALUE_W).single_line()
     } else {
-        MoneyText::new(h.value, sym).compact_if_huge().style(tabular(k.ty.ui_medium)).build(k).w(VALUE_W).truncate()
+        MoneyText::new(h.value, sym).compact_if_huge().style(tabular(k.ty.ui_medium)).column(k, VALUE_W)
     };
     r.child(text(percent(al.share(h.value))).font(tabular(k.ty.ui)).color(k.c.text_muted).align(Align::End).w(SHARE_W)).child(value)
 }

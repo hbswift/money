@@ -119,12 +119,12 @@ impl MoneyText {
         self
     }
 
-    pub fn build(self, k: &Kit) -> El {
+    fn words(&self, compact: bool) -> String {
         let s = &self.symbol;
         // Owed and below zero: the lender's debt to you, written as a credit.
         let owed_below = self.owed && self.amount.is_negative() && !matches!(self.tone, Tone::Change { .. });
         let m = if owed_below { self.amount.abs() } else { self.amount };
-        let label = match (self.tone, self.compact) {
+        let label = match (self.tone, compact) {
             (Tone::Change { .. }, true) => {
                 let sign = if m.is_positive() { "+" } else { "" };
                 format!("{sign}{}", m.format_compact(s))
@@ -141,18 +141,42 @@ impl MoneyText {
         };
         // (One that rounds to nothing as shown, in whole units or compact, is "$0", not
         // "$0 credit".)
-        let label = if owed_below && label != format!("{s}0") { format!("{label} credit") } else { label };
-        let color = match self.tone {
+        if owed_below && label != format!("{s}0") { format!("{label} credit") } else { label }
+    }
+
+    fn ink(&self, k: &Kit) -> rune::Color {
+        let m = self.amount;
+        match self.tone {
             // Zero as shown: a whole-unit change under half a unit reads "$0", so no colour.
             _ if (m.is_zero() || (self.whole && m.abs().cents() < 50)) && self.tone != Tone::Plain => k.c.text_muted,
             Tone::Change { good_when_down } => {
                 if m.is_positive() != good_when_down { gain(k) } else { loss(k) }
             }
-            _ if m.is_negative() => loss(k),
+            _ if m.is_negative() && !self.owed => loss(k),
             Tone::Muted => k.c.text_muted,
             Tone::Plain => k.c.text_base,
+        }
+    }
+
+    pub fn build(self, k: &Kit) -> El {
+        text(self.words(self.compact)).font(tabular(self.style.unwrap_or(k.ty.ui)))
+            .color(self.ink(k)).align(self.align).single_line()
+    }
+
+    /// Keep the amount intact in a fixed column. When the number would
+    /// get too small, abbreviate it and keep the full amount on hover.
+    pub fn column(self, k: &Kit, width: f32) -> El {
+        let base = tabular(self.style.unwrap_or(k.ty.ui));
+        let full = self.words(false);
+        let style = fit_style(&full, base, width);
+        let number = if !self.compact && style.size >= base.size * 0.85 {
+            text(full).font(style)
+        } else {
+            let short = self.words(true);
+            let style = fit_style(&short, base, width);
+            text(short).font(style).label(full.clone()).help(full)
         };
-        text(label).font(tabular(self.style.unwrap_or(k.ty.ui))).color(color).align(self.align).single_line()
+        number.w(width).color(self.ink(k)).align(self.align).single_line()
     }
 }
 
@@ -170,26 +194,26 @@ pub fn headline_label(k: &Kit, amount: Option<Money>, words: &str, compact: &str
 }
 
 fn fitted<'a>(amount: Option<Money>, words: &'a str, compact: &'a str, width: f32, size: f32) -> (&'a str, TextStyle) {
-    // Reserve a little room for pixel rounding. Reshaping the font at
-    // a smaller size needn't scale the measured advance exactly.
-    let room = (width - 3.0).max(1.0);
-    let measure = |s: &str, size| rune::text::measure(s, &[], super::theme::display(size), None).0;
+    let base = super::theme::display(size);
     if !amount.is_some_and(huge) {
-        let full = measure(words, size);
-        if full <= room { return (words, super::theme::display(size)); }
-        let smaller = size * room / full;
-        if smaller >= size * 0.7 && measure(words, smaller) <= width - 1.0 {
-            return (words, super::theme::display(smaller));
-        }
+        let style = fit_style(words, base, width);
+        if style.size >= size * 0.7 { return (words, style); }
     }
-    // The short form can still include a currency code and “credit”.
-    let mut small = size;
+    (compact, fit_style(compact, base, width))
+}
+
+/// Reshape at the new optical size instead of assuming glyph advances
+/// scale exactly. Preserve line height so neighbouring columns stay aligned.
+fn fit_style(words: &str, mut style: TextStyle, width: f32) -> TextStyle {
+    let room = (width - 2.0).max(1.0);
     for _ in 0..3 {
-        let measured = measure(compact, small);
+        let measured = rune::text::measure(words, &[], style, None).0;
         if measured <= room { break; }
-        small *= room / measured;
+        let scale = room / measured;
+        style.size *= scale;
+        style.tracking *= scale;
     }
-    (compact, super::theme::display(small))
+    style
 }
 
 /// A ratio as a percent: `0.0213` → `2.1%`, `1.5` → `150%`, `-0.004` → `−0.4%`.

@@ -39,9 +39,12 @@ pub fn block(s: &App, k: &Kit, width: f32) -> El {
         let full = if debt { crate::ui::owed_words_whole(value, sym) } else { value.format_whole(sym) };
         let amount = MoneyText::new(value, sym).whole().compact_if_huge().align_start().style(theme::body(16.0, 620.0, 22.0));
         let amount = if debt { amount.owed() } else { amount };
-        col().key(key.to_owned()).gap(2.0).grow(if debt { 1.25 } else { 1.0 }).w(0.0).min_w(0.0)
+        let weight = if debt { 1.25 } else { 1.0 };
+        // Leave room for the 1pt separator and its 22pt trailing margin.
+        let column = (left_w - 23.0) * weight / 2.25;
+        col().key(key.to_owned()).gap(2.0).grow(weight).w(0.0).min_w(0.0)
             .child(text(title.to_owned()).font(theme::TOOLBAR_SUBTITLE).color(k.c.text_muted))
-            .child(amount.build(k).w_full().truncate().help(full))
+            .child(amount.column(k, column).help(full))
     };
     let left = col().w(left_w)
         .child(text(format!("Net worth on {}", to_snap.date.short())).font(theme::body(13.5, 500.0, 19.0)).color(k.c.text_muted))

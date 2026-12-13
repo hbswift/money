@@ -168,7 +168,8 @@ fn readout(s: &App, d: &Data, k: &Kit, year: i32, i: usize, month: &Month) -> El
     let name = Date::new(year, m, 1).map_or_else(|| month_short(m), |date| date.month_long());
     let largest = d.bills_in(Period::year(year), s.expenses.scope).filter(|b| b.date.month() == m).max_by_key(|b| b.amount);
     let total = month.low + month.high;
-    let mut tip = col().key("expenses/monthly/readout").w(188.0).padding(13.0).gap(6.0)
+    let extra = (rune::text::measure(sym, &[], k.ty.ui_medium, None).0 - 10.0).max(0.0).ceil();
+    let mut tip = col().key("expenses/monthly/readout").w(188.0 + extra).padding(13.0).gap(6.0)
         .fill(theme::card_fill(k)).radius(14.0).border(1.0, k.c.border_base)
         .shadow(4.0, 17.0, k.c.black.alpha(0.12))
         .child(row().w_full().items_center().gap(6.0)
