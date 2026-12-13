@@ -164,6 +164,10 @@ impl Worker {
                 vec![listed, Reply::Trashed { name, result }]
             }
             job @ (Job::ExportRaw { .. } | Job::Backups | Job::CheckFolder { .. } | Job::SetFolder { .. } | Job::RetryFolder | Job::RemoveReadable { .. }) => self.backup_job(job),
+            Job::WriteCsv { book: _, dest, text, rows } => {
+                let result = crate::csv::write(&root, &dest, text.as_bytes());
+                vec![Reply::CsvWritten { dest, rows, result }]
+            }
             Job::Export { book, data, dest } => {
                 let path = folder::book_path(&root, &book);
                 let lock = self.keys.get(&path);

@@ -212,7 +212,13 @@ fn this_book(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
             if !facts.is_empty() {
                 c = c.child(text(facts.join(" \u{b7} ")).font(k.ty.small).color(k.c.text_muted));
             }
-            c = c.child(row().gap(8.0).pt(4.0).child(reveal).child(export));
+            let csv = small("Export CSV\u{2026}")
+                .icon(&icons::FILE)
+                .disabled(s.read_only())
+                .on_press(|s: &mut App, _: &mut Tx| s.open_csv_export(None))
+                .build(k)
+                .key("settings/export-csv");
+            c = c.child(row().gap(8.0).pt(4.0).child(reveal).child(export).child(csv));
             match &s.books.exported {
                 Some(Ok(dest)) => c = c.child(text(format!("Exported a copy to {}.", shorten_home(dest))).font(k.ty.small).color(k.c.text_muted).wrap().role("status")),
                 Some(Err(e)) => c = c.child(text(e.clone()).font(k.ty.small).color(k.c.danger.fg).wrap().role("alert")),

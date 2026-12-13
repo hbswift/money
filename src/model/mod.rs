@@ -9,6 +9,7 @@ pub mod budgets;
 mod balances;
 pub mod book;
 pub mod coins;
+pub mod csv;
 pub mod currency;
 mod date;
 pub mod demo;

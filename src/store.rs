@@ -88,6 +88,9 @@ pub enum Job {
     /// Write a copy of the open book `book` to `dest`, which the user chose. An encrypted
     /// book's copy is encrypted with the same password.
     Export { book: String, data: Box<Data>, dest: PathBuf },
+    /// Write a CSV extract of the open book to `dest`, which the user chose (`crate::csv`):
+    /// never inside Books or the backup history. Its contents are never logged.
+    WriteCsv { book: String, dest: PathBuf, text: String, rows: usize },
     /// Copy the book `book`'s file to `dest` byte for byte (a newer Money's book: this build
     /// mustn't write its reading of it).
     ExportRaw { book: String, dest: PathBuf },
@@ -140,6 +143,8 @@ pub enum Reply {
     Renamed { from: String, to: String, result: Result<(), String> },
     Trashed { name: String, result: Result<PathBuf, String> },
     Exported { dest: PathBuf, result: Result<(), String> },
+    /// A CSV written (or why not), with the rows it holds.
+    CsvWritten { dest: PathBuf, rows: usize, result: Result<(), crate::csv::WriteError> },
     /// The book on screen was saved by a newer Money in a form this build can't read: left
     /// as it is, shown as such (`books::guard`).
     Newer { name: String, color: BookColor, icon: BookIcon },

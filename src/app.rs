@@ -90,6 +90,8 @@ pub struct App {
     pub networth: crate::networth::Ui,
     pub expenses: crate::expenses::Ui,
     pub cashflow: crate::cashflow::Ui,
+    /// The CSV export dialog (`crate::csv`).
+    pub csv: crate::csv::Ui,
     pub projections: crate::projections::Ui,
     pub pay: crate::pay::Ui,
     pub retirement: crate::retirement::Ui,
@@ -132,6 +134,7 @@ impl App {
             networth: Default::default(),
             expenses: Default::default(),
             cashflow: Default::default(),
+            csv: Default::default(),
             projections: Default::default(),
             pay: Default::default(),
             retirement: Default::default(),

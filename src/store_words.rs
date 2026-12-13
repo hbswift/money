@@ -33,6 +33,7 @@ impl Job {
             Job::Rename { from, to } => format!("rename \u{201c}{from}\u{201d} to \u{201c}{to}\u{201d}"),
             Job::Trash { name } => format!("move \u{201c}{name}\u{201d} to the Trash"),
             Job::Export { book, dest, .. } => format!("export \u{201c}{book}\u{201d} to {}", dest.display()),
+            Job::WriteCsv { book, dest, rows, .. } => format!("write a CSV of {rows} rows from \u{201c}{book}\u{201d} to {}", dest.display()),
             Job::ExportRaw { book, dest } => format!("copy the file of \u{201c}{book}\u{201d} as it is to {}", dest.display()),
             Job::Backups => "read the backups".to_owned(),
             Job::CheckFolder { path } => format!("check {} as the extra backup folder", path.display()),
@@ -106,6 +107,7 @@ impl Reply {
                 Ok(went) => format!("\u{201c}{name}\u{201d} is in the Trash, at {}", went.display()),
                 Err(why) => format!("\u{201c}{name}\u{201d} wasn't moved to the Trash: {why}"),
             },
+            Reply::CsvWritten { dest, rows, result } => format!("writing a CSV of {rows} rows to {}: {}", dest.display(), match result { Ok(()) => "written".to_owned(), Err(e) => format!("{e:?}") }),
             Reply::Exported { dest, result } => format!("exporting to {}: {}", dest.display(), outcome(result)),
             Reply::Newer { name, .. } => format!("\u{201c}{name}\u{201d} was saved by a newer Money and can't be read here; left as it is"),
             Reply::Backups(state) => {

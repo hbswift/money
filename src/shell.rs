@@ -137,6 +137,23 @@ fn notice_strip(s: &App, k: &Kit) -> Option<El> {
     Some(col().w_full().items_center().px(theme::PAGE_PAD).pt(4.0).pb(10.0).child(notice(k, n).max_w(width)))
 }
 
+/// "Exported 232 bills to Home - Bills - 2026.csv." with Show in Finder, after a CSV export.
+fn csv_done(s: &App, k: &Kit) -> Option<El> {
+    let (words, path) = s.csv.done.clone()?;
+    let width = theme::PAGE_MAX_W - 2.0 * theme::PAGE_PAD;
+    let strip = row().key("csv-done").w_full().max_w(width).gap(10.0).px(16.0).py(8.0).items_center()
+        .fill(theme::tint(k)).radius(k.radius.md).role("status")
+        .child(text(words).font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).shrink().min_w(0.0))
+        .child(crate::ui::buttons::section_action("Show in Finder").on_press(move |s: &mut App, tx: &mut Tx| {
+            if let Err(e) = tx.reveal_path(&path) {
+                s.log.line("app", format!("{} couldn't be shown in Finder ({e})", path.display()));
+            }
+        }).build(k).key("csv-done/reveal"))
+        .child(IconButton::new(k.glyph.close).variant(IconButtonVariant::GhostMuted).label("Dismiss")
+            .on_press(|s: &mut App, _: &mut Tx| s.csv.done = None).build(k).key("csv-done/dismiss"));
+    Some(col().w_full().items_center().px(theme::PAGE_PAD).pt(4.0).pb(10.0).child(strip))
+}
+
 fn sidebar_toggle(k: &Kit, open: bool) -> El {
     let label = if open { "Hide sidebar" } else { "Show sidebar" };
     let mut buttons = k.clone();
@@ -261,6 +278,7 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
         bar.actions.clear();
     }
     crate::books::dialogs(s, &k, &mut layer);
+    crate::csv::dialog(s, &k, &mut layer);
     let sidebar_w = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
     let (toolbar, scope_row) = toolbar(s, &k, &mut layer, bar, cx.window_size().0 - sidebar_w, cx.titlebar_inset());
     let mut main = col().key("main").w_full().h_full().min_h(0.0);
@@ -269,6 +287,7 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
     }
     // A newer Money's book: the line saying so sits directly under the toolbar.
     main = main.children(crate::books::guard::banner(s, &k).map(|b| b.key("main-newer")));
+    main = main.children(csv_done(s, &k));
     main = main.children(scope_row).child(col().key("main-body").w_full().grow(1.0).min_h(0.0).child(body));
     // Only the split view resolves the toolbar height (48 + the increase
     // over a 28-point control). Its children use the normal kit above.

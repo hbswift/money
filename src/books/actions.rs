@@ -128,6 +128,8 @@ impl App {
         self.overview = Default::default();
         self.networth = Default::default();
         self.expenses = Default::default();
+        self.cashflow = Default::default();
+        self.csv = Default::default();
         self.projections = Default::default();
         self.set_projection_horizon(horizon);
         self.settings = Default::default();

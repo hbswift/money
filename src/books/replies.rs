@@ -161,6 +161,7 @@ impl App {
                 self.show_newer(name, color, icon);
             }
             reply @ (Reply::Backups(_) | Reply::FolderChecked { .. } | Reply::ReadableBackups { .. } | Reply::ReadableRemoved { .. }) => self.backup_reply(reply),
+            Reply::CsvWritten { dest, rows, result } => self.csv_written(dest, rows, result),
             Reply::Exported { dest, result } => {
                 // Only its own: an export finishing mustn't end the wait for another job.
                 if self.books.busy == Some(Busy::Exporting) {
