@@ -138,3 +138,59 @@ fn a_new_bill_paying_the_debt_asks_before_it_replaces_the_typed_amount() {
     assert!(app.expenses.form.is_none());
     assert_eq!(app.data.paid_pair(m, e, l).amount, Some(Money::from_cents(5_000)), "the bill is what was paid in");
 }
+
+/// `typed()` with the Oct 5 bill no longer answering the mortgage reminder: (reminder,
+/// occurrence).
+fn unanswered(d: &mut Data, bill: BillId) -> (crate::model::ReminderId, u32) {
+    let r = d.reminders.iter_mut().find(|r| r.payee == "Cedar Mortgage").unwrap_or_else(|| panic!("reminder"));
+    let at = r.resolved.iter().position(|x| x.bill == Some(bill)).unwrap_or_else(|| panic!("resolution"));
+    let i = r.resolved.remove(at).occurrence;
+    (r.id, i)
+}
+
+#[test]
+fn answering_a_reminder_with_a_logged_bill_asks_before_it_replaces_the_typed_amount() {
+    let mut d = typed();
+    let (m, e, l, bill) = ids(&d);
+    let (rid, i) = unanswered(&mut d, bill);
+    let mut rt = runtime(App::scene(d, Route::Expenses));
+    rt.frame(0.0);
+    let before = rt.state.data.clone();
+    rt.update(move |s, _| s.use_bill_for_reminder(rid, i, bill));
+    frames(&mut rt, 3);
+    assert!(shows_text(&rt.accessibility_json(), "Mortgage already has $2,640.00 entered for Oct 1 through Oct 31, 2026."));
+    rt.click("networth/link-question/cancel");
+    frames(&mut rt, 3);
+    assert_eq!(rt.state.data, before, "Cancel links nothing and answers nothing");
+    rt.update(move |s, _| s.use_bill_for_reminder(rid, i, bill));
+    frames(&mut rt, 3);
+    rt.click("networth/link-question/confirm");
+    frames(&mut rt, 3);
+    let d = &rt.state.data;
+    assert_eq!(d.bill(bill).and_then(|b| b.debt), Some(m));
+    assert!(d.paid_in.iter().all(|p| p.account != m), "the typed $2,640 is gone");
+    assert!(d.reminder(rid).is_some_and(|r| r.resolved.iter().any(|x| x.occurrence == i && x.bill == Some(bill))));
+    assert_eq!(d.paid_pair(m, e, l).amount, Some(Money::from_cents(264_000)));
+}
+
+/// A saved amount shown again in Money in and out: Use bills clears both the draft and the
+/// saved amount, so losing the bill later leaves the pair unknown, not the old amount.
+#[test]
+fn use_bills_over_a_saved_amount_shown_as_a_draft_clears_both() {
+    let mut rt = runtime(App::scene(typed(), Route::NetWorth));
+    rt.frame(0.0);
+    let (m, e, l, bill) = ids(&rt.state.data);
+    rt.update(move |s, _| s.open_saved_pair(e, l));
+    frames(&mut rt, 2);
+    let shown = rt.state.networth.saved.as_ref().and_then(|f| f.lines.iter().find(|x| x.account == m)).map(|x| x.draft.edit.text.clone());
+    assert!(shown.is_some_and(|t| !t.trim().is_empty()), "the saved amount is prefilled");
+    link(&mut rt);
+    rt.click("networth/link-question/confirm");
+    frames(&mut rt, 3);
+    assert!(rt.state.data.paid_in.iter().all(|p| p.account != m), "the saved $2,640 went too");
+    // Cancel Money in and out, then take the bill's link away again: nothing comes back.
+    rt.update(|s, _| s.networth.saved = None);
+    rt.update(move |s, _| s.edit(|d| if let Some(b) = d.bills.iter_mut().find(|b| b.id == bill) { b.debt = None; }));
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.data.paid_pair(m, e, l).amount, None);
+}

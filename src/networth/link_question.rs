@@ -10,7 +10,7 @@ use rune_kit::Kit;
 
 use crate::app::App;
 use crate::model::saved_links::{LinkChange, LinkKind, gains_bills, link_changes};
-use crate::model::{BillId, Data};
+use crate::model::{BillId, Data, ReminderId};
 use crate::ui::ConfirmDialog;
 
 /// The edit that asked, to be run again once the owner agrees.
@@ -20,6 +20,8 @@ pub enum Then {
     DeleteBill(BillId),
     LinkBill,
     UpdateBalances,
+    /// A reminder answered with a bill already logged (Use this bill), which links it.
+    UseBill { reminder: ReminderId, occurrence: u32, bill: BillId },
 }
 
 /// The question while it is asked.
@@ -106,6 +108,7 @@ impl App {
             }
             Then::LinkBill => self.link_bill(),
             Then::UpdateBalances => { self.submit_update_balances(); }
+            Then::UseBill { reminder, occurrence, bill } => self.use_bill_for_reminder(reminder, occurrence, bill),
         }
         self.networth.link_ok = None;
     }

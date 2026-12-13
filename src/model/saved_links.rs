@@ -80,7 +80,9 @@ impl Data {
     /// Applies the owner's "Use bills" / "Continue": each replaced amount and each orphaned
     /// adjustment goes; an entry left with neither goes too.
     pub fn resolve_link_changes(&mut self, changes: &[LinkChange]) {
-        for c in changes.iter().filter(|c| !c.draft) {
+        // A typed amount the bills replace takes the saved one for its pair with it: the owner
+        // agreed to the bills for that pair, whichever of the two was shown.
+        for c in changes {
             if let Some(p) = self.paid_in.iter_mut().find(|p| p.account == c.account && p.from == c.from && p.to == c.to) {
                 match c.kind {
                     LinkKind::Replaced => p.amount = None,

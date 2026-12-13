@@ -150,12 +150,23 @@ impl App {
             }
             return;
         }
-        self.edit(|d| {
+        let link = |d: &mut crate::model::Data| {
             if b.debt.is_none() && r.debt.is_some()
                 && let Some(x) = d.bills.iter_mut().find(|x| x.id == bill)
             {
                 x.debt = r.debt;
             }
+        };
+        // Linking the bill may replace an amount entered in Saved vs grew: asked first, as
+        // every other edit that links a bill (B4).
+        let mut trial = self.data.clone();
+        link(&mut trial);
+        let then = crate::networth::link_question::Then::UseBill { reminder: rid, occurrence: i, bill };
+        let Some(links) = self.links_settled(then, &trial) else { return };
+        self.clear_replaced_drafts(&links);
+        self.edit(|d| {
+            link(d);
+            d.resolve_link_changes(&links);
             d.resolve_reminder(rid, i, Some(bill))
         });
         self.expenses.matching = None;
