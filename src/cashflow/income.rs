@@ -90,15 +90,16 @@ pub fn page(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> Vec<El> {
     let names = s.data.receipt_sources();
     let order: Vec<String> = names.iter().rev().map(|x| payees::key(x)).collect();
     let mut sources: Vec<SelectOption> = vec![SelectOption::new("all", "All sources")];
+    // Sources' ids apart from the "all" choice (a source may be called "All").
     for src in &names {
-        sources.push(SelectOption::new(payees::key(src), src.clone()));
+        sources.push(SelectOption::new(format!("src:{}", payees::key(src)), src.clone()));
     }
-    let current = key.clone().unwrap_or_else(|| "all".into());
+    let current = key.as_ref().map_or_else(|| "all".into(), |k| format!("src:{k}"));
     let mut quiet = k.clone();
     quiet.c.text_base = k.c.text_muted;
     let filter = Select::options("cashflow/source", &sources).label("Income source").current(Some(&current))
         .open_state(&s.cashflow.source_menu, |s: &mut App| &mut s.cashflow.source_menu)
-        .on_choose(|s: &mut App, id: &str, _: &mut Tx| s.cashflow.source = (id != "all").then(|| id.to_owned()))
+        .on_choose(|s: &mut App, id: &str, _: &mut Tx| s.cashflow.source = id.strip_prefix("src:").map(str::to_owned))
         .build(&quiet, layer).mr(-5.0);
     let count = if shown.len() == 1 { "1 entry".to_owned() } else { format!("{} entries", shown.len()) };
     let head = row().w_full().min_h(28.0).gap(12.0).items_center()

@@ -43,6 +43,19 @@ impl App {
         }
     }
 
+    /// Show bill: the bill's calendar year, the bill selected and in view.
+    pub fn show_outside_bill(&mut self, tx: &mut Tx) {
+        let Some(id) = self.expenses.outside.take() else { return };
+        let Some(year) = self.data.bill(id).map(|b| b.date.year()) else { return };
+        self.set_spending_period(crate::model::periods::Choice::Year(year));
+        self.expenses.grid_tab = false;
+        self.expenses.payees_tab = false;
+        let row = super::bills::row_id(id);
+        self.expenses.bills.clear_selection();
+        self.expenses.bills.select(row.clone());
+        self.expenses.bills.reveal(row, tx);
+    }
+
     /// Spending, Budgets or Recurring bills.
     pub fn set_expenses_view(&mut self, view: super::View) {
         // Leaving a budget's bills puts Spending back as it was.
@@ -164,6 +177,9 @@ impl App {
                 if let Some((rid, i)) = from {
                     self.answer_reminder(rid, i, id, amount, debt);
                 }
+                // Added on Spending outside its period: the period stays, and says so.
+                let shown = self.expenses.choice(self.today).resolve(self.today);
+                self.expenses.outside = (self.route == crate::app::Route::Expenses && self.expenses.view == super::View::Spending && !shown.contains(date)).then_some(id);
                 match &mut self.expenses.form {
                     Some(f) if stay => {
                         f.added.push(id);

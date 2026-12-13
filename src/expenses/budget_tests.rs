@@ -138,3 +138,31 @@ fn this_year_runs_to_today_whatever_month_was_chosen() {
     assert!(shows_text(&tree, "$49,170.00"), "{tree}");
     assert!(shows_text(&tree, "Jan \u{2013} Nov"), "{tree}");
 }
+
+/// Astra minor (B10 workflow 7): a bill added outside the dates shown keeps the period, says
+/// so, and Show bill goes to its year with it selected.
+#[test]
+fn a_bill_added_outside_the_period_says_so() {
+    use crate::model::Date;
+    let mut app = App::scene(household(), Route::Expenses);
+    let sep = crate::model::expenses::Period { from: Date::new(2026, 9, 1).unwrap_or_else(|| panic!()), to: Date::new(2026, 9, 30).unwrap_or_else(|| panic!()) };
+    app.set_spending_period(crate::model::periods::Choice::Dates(sep));
+    let mut tx = rune::Tx::default();
+    app.open_add_bill_focused(&mut tx);
+    let other = category(&app, "Other");
+    if let Some(f) = &mut app.expenses.form {
+        f.category = Some(other);
+        f.amount = crate::ui::AmountDraft::grouped(Some(crate::model::Money::from_cents(1_000)));
+        f.date = crate::ui::DateDraft::new(Date::new(2026, 10, 2).unwrap_or_else(|| panic!()));
+    }
+    let id = app.submit_bill_form().unwrap_or_else(|| panic!("saved"));
+    assert_eq!(app.expenses.outside, Some(id));
+    assert_eq!(app.expenses.choice(app.today), crate::model::periods::Choice::Dates(sep), "the period stays");
+    let mut rt = runtime(app);
+    frames(&mut rt, 2);
+    assert!(shows_text(&rt.accessibility_json(), "Bill added outside this period."));
+    rt.click("expenses/outside/show");
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.expenses.choice(rt.state.today), crate::model::periods::Choice::Year(2026));
+    assert!(rt.state.expenses.bills.is_selected(&crate::expenses::bills::row_id(id)));
+}

@@ -103,6 +103,12 @@ pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &crate::model::
             head = col().w_full().gap(12.0).child(head).child(row().w_full().gap(12.0).items_center()
                 .child(crate::ui::chip::Chip::new("Linked loan bills").on_remove("expenses/linked-chip/remove", |s: &mut App, _: &mut Tx| s.expenses.linked_only = false).build(k).key("expenses/linked-chip")));
         }
+        if ui.outside.is_some() {
+            head = col().w_full().gap(12.0).child(head).child(row().key("expenses/outside").w_full().gap(10.0).items_center().role("status")
+                .child(text("Bill added outside this period.").font(k.ty.ui).color(k.c.text_muted))
+                .child(ui::buttons::section_action("Show bill").on_press(|s: &mut App, tx: &mut Tx| s.show_outside_bill(tx)).build(k).key("expenses/outside/show"))
+                .child(ui::buttons::section_action("Dismiss").on_press(|s: &mut App, _: &mut Tx| s.expenses.outside = None).build(k).key("expenses/outside/dismiss")));
+        }
         if let Some(drill) = &ui.drill {
             head = col().w_full().gap(12.0).child(head).child(budget_line(s, d, k, drill, &ids));
         }

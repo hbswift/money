@@ -22,7 +22,44 @@ use super::{CategoryId, Date, Money};
 
 /// The grouping key of a payee: trimmed, inner space collapsed, case folded ("" for none).
 pub fn key(payee: &str) -> String {
-    payee.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
+    fold(&payee.split_whitespace().collect::<Vec<_>>().join(" "))
+}
+
+/// Unicode case folding as far as lowercasing differs from it (B9 grouping 1): `Straße` and
+/// `STRASSE` are one payee, as are a final and a medial sigma.
+fn fold(s: &str) -> String {
+    let lower = s.to_lowercase();
+    if lower.is_ascii() {
+        return lower;
+    }
+    let mut out = String::with_capacity(lower.len());
+    for c in lower.chars() {
+        match c {
+            '\u{df}' | '\u{1e9e}' => out.push_str("ss"),
+            '\u{3c2}' => out.push('\u{3c3}'),
+            '\u{17f}' => out.push('s'),
+            '\u{fb00}' => out.push_str("ff"),
+            '\u{fb01}' => out.push_str("fi"),
+            '\u{fb02}' => out.push_str("fl"),
+            '\u{fb03}' => out.push_str("ffi"),
+            '\u{fb04}' => out.push_str("ffl"),
+            '\u{fb05}' | '\u{fb06}' => out.push_str("st"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// A payee's label: "No payee" for none; a typed "No payee" is "No payee (named)" when
+/// unnamed bills are also listed, so the two are told apart (B9 grouping 1).
+pub fn label(tidy_name: &str, key: &str, unnamed_too: bool) -> String {
+    if key.is_empty() {
+        "No payee".to_owned()
+    } else if unnamed_too && key == "no payee" {
+        "No payee (named)".to_owned()
+    } else {
+        tidy_name.to_owned()
+    }
 }
 
 /// The tidy spelling of a payee (trimmed, inner space collapsed).
@@ -77,6 +114,8 @@ pub fn rank<'a>(bills: impl IntoIterator<Item = &'a Bill>, matched: Option<(Peri
     let mut count = 0;
     let mut current_matched: HashMap<String, Money> = HashMap::new();
     let mut current_total = Money::ZERO;
+    let bills: Vec<&Bill> = bills.into_iter().collect();
+    let unnamed = bills.iter().any(|b| key(&b.payee).is_empty());
     for b in bills {
         let k = key(&b.payee);
         total += b.amount;
@@ -88,7 +127,7 @@ pub fn rank<'a>(bills: impl IntoIterator<Item = &'a Bill>, matched: Option<(Peri
             current_total += b.amount;
         }
         let tie = BillTie { date: b.date, id: b.id.0 };
-        let label = if k.is_empty() { "No payee".to_owned() } else { tidy(&b.payee) };
+        let label = label(&tidy(&b.payee), &k, unnamed);
         let e = groups.entry(k.clone()).or_insert_with(|| (PayeeRow { key: k.clone(), label: label.clone(), category: b.category, bills: 0, spent: Money::ZERO, last: b.date, change: None }, tie));
         e.0.bills += 1;
         e.0.spent += b.amount;
@@ -142,5 +181,16 @@ mod tests {
         assert_eq!(key("  Maple   Ridge  HOA "), "maple ridge hoa");
         assert_eq!(key("   "), "");
         assert_eq!(tidy("  Maple   Ridge "), "Maple Ridge");
+    }
+
+    /// Astra minor: Unicode case folding groups `Straße` with `STRASSE`; a typed "No payee" is
+    /// told apart from unnamed bills.
+    #[test]
+    fn folding_and_a_payee_typed_as_no_payee() {
+        assert_eq!(key("  Straße  Markt "), key("STRASSE MARKT"));
+        assert_eq!(key("ΟΔΟΣ"), key("οδος"));
+        assert_eq!(label("No payee", "no payee", true), "No payee (named)");
+        assert_eq!(label("No payee", "no payee", false), "No payee");
+        assert_eq!(label("", "", true), "No payee");
     }
 }

@@ -117,6 +117,8 @@ pub struct Ui {
     pub delete_reminder: Option<crate::model::ReminderId>,
     /// The bill list narrowed to bills linked to a loan (from Cash flow's month detail).
     pub linked_only: bool,
+    /// A bill just added on a date the period shown leaves out (B10 workflow 7).
+    pub outside: Option<BillId>,
     /// "Find a payee" over the bills to repeat.
     pub suggest_search: rune::TextEdit,
     /// Payee and category of bills opened this session, oldest first (they lead the bills
@@ -197,6 +199,7 @@ impl Default for Ui {
             matching: None,
             delete_reminder: None,
             linked_only: false,
+            outside: None,
             suggest_search: Default::default(),
             seen_bills: Vec::new(),
             view: View::Spending,

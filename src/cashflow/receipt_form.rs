@@ -127,6 +127,8 @@ impl App {
             None => {
                 let kept = (input.date, input.source.clone());
                 let id = self.edit(|d| d.add_receipt(input));
+                // Outside the period shown: it stays, and says so (B2 workflow 6).
+                self.cashflow.outside = (self.route == crate::app::Route::CashFlow && !self.cashflow_span().contains(kept.0)).then_some(id);
                 if stay {
                     let f = form(self);
                     f.added.push(id);

@@ -211,3 +211,33 @@ fn link_a_bill_links_only_what_is_shown_and_saved_vs_grew_takes_any_sign() {
     crate::testutil::frames(&mut rt, 2);
     assert_eq!(rt.state.data.bill(refund).and_then(|b| b.debt), Some(mortgage));
 }
+
+/// Astra minors: income added outside the period shown says so and Show entry goes to it; a
+/// source called "All" is a source, not the "All sources" choice.
+#[test]
+fn income_outside_the_period_and_a_source_called_all() {
+    let mut app = App::scene(household(), Route::CashFlow);
+    app.set_cashflow_period(crate::model::periods::Choice::Dates(crate::model::expenses::Period { from: day(2026, 9, 1), to: day(2026, 9, 30) }));
+    let mut tx = rune::Tx::default();
+    app.open_receipt_form(&mut tx);
+    if let Some(f) = &mut app.cashflow.form {
+        f.amount = crate::ui::AmountDraft::grouped(Some(Money::from_cents(10_000)));
+        f.source = crate::ui::TextDraft::new("All");
+        f.date = crate::ui::DateDraft::new(day(2026, 10, 2));
+    }
+    let id = app.save_receipt(false, false).unwrap_or_else(|| panic!("saved"));
+    assert_eq!(app.cashflow.outside, Some(id));
+    let mut rt = crate::testutil::runtime(app);
+    crate::testutil::frames(&mut rt, 2);
+    assert!(crate::testutil::shows_text(&rt.accessibility_json(), "Income added outside this period."));
+    rt.click("cashflow/outside/show");
+    crate::testutil::frames(&mut rt, 2);
+    assert_eq!(rt.state.cashflow.period, Some(crate::model::periods::Choice::Year(2026)));
+    assert!(rt.state.cashflow.income);
+    // The source "All" filters to itself.
+    rt.update(|s, _| s.cashflow.source = Some(crate::model::payees::key("All")));
+    crate::testutil::frames(&mut rt, 2);
+    let tree = rt.accessibility_json();
+    assert!(crate::testutil::node(&tree, &format!("cashflow/receipt-{id}")).is_some(), "{tree}");
+    assert!(crate::testutil::shows_text(&tree, "1 entry"), "only the one from All");
+}

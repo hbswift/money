@@ -33,6 +33,8 @@ pub use receipt_form::ReceiptForm;
 pub struct Ui {
     /// The Income list rather than By month.
     pub income: bool,
+    /// A receipt just added on a date the period shown leaves out (B2 workflow 6).
+    pub outside: Option<crate::model::ReceiptId>,
     /// Cash flow's own period; `None` follows the current year.
     pub period: Option<Choice>,
     pub period_menu: bool,
@@ -76,6 +78,7 @@ impl App {
     }
 
     pub fn set_cashflow_period(&mut self, choice: Choice) {
+        self.cashflow.outside = None;
         self.cashflow.period = Some(choice);
         self.cashflow.period_menu = false;
         self.cashflow.page = 0;
@@ -145,8 +148,27 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
     let width = crate::ui::page_width(cx.window_size().0, sidebar);
     let compact = width < 682.0;
-    let sections = if s.cashflow.income { income::page(s, k, layer, compact) } else { months::page(s, k, compact) };
+    let mut sections = if s.cashflow.income { income::page(s, k, layer, compact) } else { months::page(s, k, compact) };
+    if s.cashflow.outside.is_some() {
+        sections.insert(0, row().key("cashflow/outside").w_full().gap(10.0).items_center().role("status")
+            .child(rune::text("Income added outside this period.").font(k.ty.ui).color(k.c.text_muted))
+            .child(buttons::section_action("Show entry").on_press(|s: &mut App, tx: &mut Tx| s.show_outside_receipt(tx)).build(k).key("cashflow/outside/show"))
+            .child(buttons::section_action("Dismiss").on_press(|s: &mut App, _: &mut Tx| s.cashflow.outside = None).build(k).key("cashflow/outside/dismiss")));
+    }
     header.over(page_gapped(k, "cashflow", if compact { 13.0 } else { 20.0 }, sections))
+}
+
+impl App {
+    /// Show entry: Income on the receipt's calendar year, every source, the row in view.
+    pub fn show_outside_receipt(&mut self, tx: &mut Tx) {
+        let Some(id) = self.cashflow.outside.take() else { return };
+        let Some(year) = self.data.receipt(id).map(|r| r.date.year()) else { return };
+        self.cashflow.period = Some(Choice::Year(year));
+        self.cashflow.source = None;
+        self.cashflow.income = true;
+        tx.scroll_center_in_instant("cashflow/page", format!("cashflow/receipt-{id}"));
+        tx.focus(&format!("cashflow/receipt-{id}"), false);
+    }
 }
 
 impl Ui {

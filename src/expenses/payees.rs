@@ -233,7 +233,7 @@ fn all_payees(s: &App, d: &Data, w: &Window) -> usize {
 /// All payees.
 pub fn drill_line(s: &App, d: &Data, k: &Kit, key: &str, ids: &[BillId]) -> El {
     let label = d.bills.iter().filter(|b| payees::key(&b.payee) == key).max_by_key(|b| (b.date, b.id))
-        .map_or_else(|| "No payee".to_owned(), |b| if key.is_empty() { "No payee".to_owned() } else { payees::tidy(&b.payee) });
+        .map_or_else(|| "No payee".to_owned(), |b| payees::label(&payees::tidy(&b.payee), key, d.bills.iter().any(|b| b.payee.trim().is_empty())));
     let sum: crate::model::Money = ids.iter().filter_map(|id| d.bill(*id)).map(|b| b.amount).sum();
     let chip = crate::ui::chip::Chip::new(label.clone()).max_width(220.0)
         .on_remove("expenses/payee-chip/remove", |s: &mut App, _: &mut Tx| s.expenses.payee = None)
