@@ -37,6 +37,7 @@ pub static PLUS: Icon = Icon {
     body: r#"<path d="M8 2.5V13.5M2.5 8H13.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>"#,
 };
 
+outline!(RESET_VALUE, r#"<path d="m8 3-5 5 5 5M3 8h11.5a6 6 0 1 1 0 12H10"/>"#);
 outline!(RISE, r#"<path d="M4 20 20 4M5 4h15v15"/>"#);
 outline!(FALL, r#"<path d="M4 4l16 16M5 20h15V5"/>"#);
 outline!(COINS, r#"<ellipse cx="9.5" cy="6" rx="7" ry="3"/><path d="M2.5 6v9c0 1.6 3 3 7 3M2.5 10.5c0 1.7 3 3 6.5 3m7.5-7.5v2"/><circle cx="16.5" cy="15.5" r="5.5"/>"#);

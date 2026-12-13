@@ -68,6 +68,7 @@ fn editing_a_rate_moves_the_projection_and_saves() {
     let dir = TempDir::new("projections-edit");
     let mut app = App::new(demo::data(), Some(crate::testutil::store(&dir.0)), demo::today());
     app.route = Route::Projections;
+    app.select_scenario(app.data.scenarios[0].id);
     let mut rt = open(app);
     let brokerage = account(&rt.state, "Brokerage");
     let scenario = edited(&rt);
@@ -118,7 +119,9 @@ fn editing_a_rate_moves_the_projection_and_saves() {
 
 #[test]
 fn bad_input_shows_an_inline_message_and_esc_puts_it_back() {
-    let mut rt = open(App::scene(demo::data(), Route::Projections));
+    let mut app = App::scene(demo::data(), Route::Projections);
+    app.select_scenario(app.data.scenarios[0].id);
+    let mut rt = open(app);
     let k401 = account(&rt.state, "401(k)");
     let original = rt.state.current_assumption(k401);
     let key = format!("projections/rate-{k401}");
@@ -160,7 +163,9 @@ fn bad_input_shows_an_inline_message_and_esc_puts_it_back() {
 
 #[test]
 fn reset_returns_an_account_to_the_scenario_default() {
-    let mut rt = open(App::scene(demo::data(), Route::Projections));
+    let mut app = App::scene(demo::data(), Route::Projections);
+    app.select_scenario(app.data.scenarios[0].id);
+    let mut rt = open(app);
     let car = account(&rt.state, "Subaru Outback");
     let scenario = edited(&rt);
     assert!(rt.state.data.scenario(scenario).is_some_and(|s| s.is_custom(car)));
@@ -272,6 +277,9 @@ fn the_horizon_changes_the_chart_and_milestones() {
     assert!(node(&tree, "projections/milestone-10").is_some());
     assert!(node(&tree, "projections/milestone-20").is_none());
 
+    rt.click("projections/horizon-presets/segment6");
+    frames(&mut rt, 2);
+    assert!(rt.state.projections.custom_horizon);
     click(&mut rt, "projections/horizon-more");
     frames(&mut rt, 2);
     assert_eq!(rt.state.projections.horizon, 11);
@@ -340,7 +348,9 @@ fn empty_and_thin_states() {
 
 #[test]
 fn a_debt_that_grows_is_called_out() {
-    let mut rt = open(App::scene(demo::data(), Route::Projections));
+    let mut app = App::scene(demo::data(), Route::Projections);
+    app.select_scenario(app.data.scenarios[0].id);
+    let mut rt = open(app);
     assert!(node(&rt.accessibility_json(), "projections/growing-debts").is_none());
     let card = account(&rt.state, "Visa Signature");
     rt.update(|s, _| {
@@ -379,12 +389,53 @@ fn chart_labels_land_on_round_times() {
 
 
 #[test]
-fn milestones_sit_beside_the_assumptions_only_when_their_columns_fit() {
-    // The default window gives the card about 363 points: three years fit, six don't.
+fn detailed_milestone_columns_use_the_available_width() {
+    // Three years fit in 363 points where six don't.
     assert!(super::milestones::fits(3, 363.0, "$"));
     assert!(!super::milestones::fits(4, 363.0, "$"));
     assert!(!super::milestones::fits(6, 363.0, "$"));
     assert!(super::milestones::fits(6, 530.0, "$"));
     // A three-letter symbol widens every figure: the same three columns no longer fit.
     assert!(!super::milestones::fits(3, 363.0, "USD"));
+}
+
+#[test]
+fn the_highlighted_million_uses_the_first_month_of_the_selected_scenario() {
+    let mut rt = open(App::scene(demo::data(), Route::Projections));
+    let scenario = rt.state.data.expected_scenario().unwrap();
+    assert_eq!(edited(&rt), scenario.id);
+    let expected = rt.state.data.project(scenario, 10).unwrap();
+    let goal = super::milestones::crossing(&expected).unwrap();
+    assert_eq!((goal.amount, goal.month), (Money::from_units(1_000_000), 67));
+    assert!(expected.at_month(66).net_worth < goal.amount && expected.at_month(67).net_worth >= goal.amount);
+    assert!(shows_text(&rt.accessibility_json(), "$1 million in June 2032"));
+    let conservative = rt.state.data.scenarios[0].id;
+    rt.click("projections/scenarios-trigger");
+    frames(&mut rt, 18);
+    rt.click(&format!("projections/scenarios-option-{conservative}"));
+    frames(&mut rt, 24);
+    assert_eq!(edited(&rt), conservative);
+    assert!(!shows_text(&rt.accessibility_json(), "$1 million in June 2032"));
+    rt.click("projections/by-year");
+    frames(&mut rt, 2);
+    assert!(rt.find("projections/annual-10").is_some());
+    rt.click("projections/horizon-presets/segment1");
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.projections.horizon, 5);
+    assert!(rt.find("projections/annual-5").is_some() && rt.find("projections/annual-6").is_none());
+    rt.click("projections/by-year");
+    frames(&mut rt, 2);
+    assert!(rt.find("projections/crossing").is_none(), "no crossing inside five years");
+    assert!(!rt.state.is_dirty());
+}
+
+#[test]
+fn the_projection_calendar_starts_on_the_snapshot_even_when_it_is_stale() {
+    let mut app = App::scene(demo::data(), Route::Projections);
+    app.today = app.today.add_months(14);
+    let rt = open(app);
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "Expected net worth in 2036"));
+    assert!(shows_text(&tree, "$1 million in June 2032"));
+    assert!(node(&tree, "projections/stale").is_some());
 }

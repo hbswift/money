@@ -19,14 +19,18 @@
 //! halfway to the adjacent point in either direction. Every band is a list item named with its values,
 //! so the chart reads the same to assistive technology as the kit's.
 
+mod history;
+mod labels;
+
+pub use history::{Range, dates, period};
 use std::rc::Rc;
 
 use rune::{Align, Color, El, LineCap, Shape, ShapeGradient, StrokeStyle, canvas, col, el, row, text};
 use rune_kit::Kit;
 
 use super::chart::nice_range;
-use super::theme::{self, tabular};
-use crate::model::{Date, Money};
+use super::theme;
+use crate::model::Money;
 
 const VIEW: f32 = 100.0;
 
@@ -55,6 +59,13 @@ impl Line {
     }
 }
 
+/// Emphasise the scenario being edited and the first month it
+/// reaches its next milestone, if one falls inside the horizon.
+struct Forecast {
+    series: usize,
+    crossing: Option<usize>,
+}
+
 pub struct Plot {
     key: String,
     symbol: String,
@@ -62,6 +73,7 @@ pub struct Plot {
     labels: Vec<String>,
     lines: Vec<Line>,
     band: Option<(usize, usize)>,
+    forecast: Option<Forecast>,
     end_labels: bool,
     end_dot: bool,
     area: bool,
@@ -74,6 +86,13 @@ pub struct Plot {
 }
 
 impl Plot {
+    pub fn forecast(mut self, series: usize, crossing: Option<usize>) -> Self {
+        self.forecast = Some(Forecast { series, crossing });
+        self.end_labels = true;
+        self.zero = true;
+        self
+    }
+
     pub fn new(key: impl Into<String>, symbol: &str) -> Plot {
         Plot {
             key: key.into(),
@@ -82,6 +101,7 @@ impl Plot {
             labels: Vec::new(),
             lines: Vec::new(),
             band: None,
+            forecast: None,
             end_labels: false,
             end_dot: false,
             area: false,
@@ -196,7 +216,9 @@ impl Plot {
     pub fn build(self, k: &Kit) -> El {
         let n = self.points().max(1);
         let all = self.lines.iter().flat_map(|l| l.values.iter().copied());
-        let (lo, hi, step) = if self.area {
+        let (lo, hi, step) = if self.forecast.is_some() {
+            history_range(all.chain([Money::ZERO]))
+        } else if self.area {
             history_range(all)
         } else {
             let (lo, hi) = if self.zero { nice_range(all.chain([Money::ZERO])) } else { nice_range(all) };
@@ -241,7 +263,26 @@ impl Plot {
                 under = under.line([at, 0.0], [at, VIEW], 1.0, LineCap::Butt, ink.alpha(0.42));
             }
         }
-        if let Some((a, b)) = self.band
+        if self.forecast.is_some() && self.lines.len() >= 2 {
+            // A user-defined scenario can cross another before the end.
+            // Bound the spread at each month, not just at the horizon.
+            let mut envelope = Vec::with_capacity(n * 2);
+            for i in 0..n {
+                if let Some(v) = self.lines.iter().filter_map(|l| l.values.get(i)).max() {
+                    envelope.push([x(i), y(*v)]);
+                }
+            }
+            for i in (0..n).rev() {
+                if let Some(v) = self.lines.iter().filter_map(|l| l.values.get(i)).min() {
+                    envelope.push([x(i), y(*v)]);
+                }
+            }
+            if let Some(top) = self.lines.iter().max_by_key(|l| l.values.last()) {
+                under = under.fill_gradient(envelope, ShapeGradient::vertical(
+                    top.color.alpha(if k.dark { 0.19 } else { 0.14 }), theme::blue(k).alpha(0.035),
+                ));
+            }
+        } else if let Some((a, b)) = self.band
             && let (Some(la), Some(lb)) = (self.lines.get(a), self.lines.get(b))
         {
             let m = la.values.len().min(lb.values.len());
@@ -255,7 +296,7 @@ impl Plot {
         if let Some(i) = self.hovered.filter(|&i| i < n) {
             marks = marks.line([x(i), 0.0], [x(i), VIEW], 1.0, LineCap::Butt, c.border_base);
         }
-        for l in &self.lines {
+        for (index, l) in self.lines.iter().enumerate() {
             let pts: Vec<[f32; 2]> = l.values.iter().enumerate().map(|(i, v)| [x(i), y(*v)]).collect();
             if pts.len() > 1 {
                 let path = if self.area && pts.len() < 100 { rounded(&pts) } else { pts.clone() };
@@ -266,7 +307,12 @@ impl Plot {
                         l.color.alpha(if k.dark { 0.28 } else { 0.22 }), l.color.alpha(0.005),
                     ));
                 }
-                marks = marks.stroke(path, 2.4, l.color);
+                let weight = match &self.forecast {
+                    Some(f) if f.series == index => 3.0,
+                    Some(_) => 2.1,
+                    None => 2.4,
+                };
+                marks = marks.stroke(path, weight, l.color);
             }
             if (self.end_dot || self.end_labels || pts.len() == 1) && let Some(p) = pts.last() {
                 if self.area && self.marks.is_empty() {
@@ -287,6 +333,19 @@ impl Plot {
                 marks = dot(marks, *p, 8.0, l.color);
             }
         }
+        if let Some(f) = &self.forecast
+            && let Some(line) = self.lines.get(f.series)
+            && let Some(i) = f.crossing
+            && let Some(v) = line.values.get(i)
+        {
+            let point = [x(i), y(*v)];
+            let ink = line.color;
+            under = under.stroke_styled(vec![point, [point[0], VIEW]], false, 1.0,
+                StrokeStyle::new().with_dash_array([3.0, 3.0]), ink.alpha(0.48));
+            marks = dot(marks, point, 20.0, ink.alpha(0.15));
+            marks = dot(marks, point, 12.0, c.bg_base);
+            marks = dot(marks, point, 8.0, ink);
+        }
         let mut axis = el().key("y-axis").w(axis_w).h(h).a11y_hidden();
         for (at, words) in ticks {
             axis = axis.child(text(words).font(font).color(c.text_muted).single_line().w(axis_w).align(Align::End).absolute(0.0, at - 8.0));
@@ -302,6 +361,10 @@ impl Plot {
                 Some(hv) => hv(band, Some(i)),
                 None => band,
             });
+        }
+        let forecast_tip = self.forecast.is_some() && self.lines.len() <= 6;
+        if forecast_tip && let Some(i) = self.hovered.filter(|&i| i < n) {
+            plot = plot.child(self.forecast_readout(k, i));
         }
         plot = plot.child(hits);
         if let Some(hv) = &self.hover {
@@ -324,15 +387,16 @@ impl Plot {
         } else {
             frame.child(axis.mr(12.0)).child(body)
         };
-        if self.end_labels {
+        if self.end_labels && !self.stacked_legend() {
             frame = frame.child(self.gutter(k, h, &y));
         }
         let mut root = col().key(self.key.clone()).role("group").w_full().child(frame);
+        if self.stacked_legend() { root = root.child(self.legend(k)); }
         if let Some(l) = &self.label {
             root = root.label(l.clone());
         }
         // Keep targets stationary as the pointer moves through them.
-        if let Some(i) = self.hovered.filter(|&i| i < n) {
+        if let Some(i) = self.hovered.filter(|&i| i < n && !forecast_tip) {
             root = root.child(self.readout(k, i).absolute(0.0, 0.0).radius(10.0)
                 .px(10.0).py(6.0).fill(theme::card_fill(k)).border(1.0, k.c.border_weak)
                 .shadow(3.0, 12.0, k.c.black.alpha(0.09)));
@@ -340,68 +404,6 @@ impl Plot {
         root
     }
 
-    /// The end labels, nudged apart so they never overlap.
-    fn gutter(&self, k: &Kit, h: f32, y: &dyn Fn(Money) -> f32) -> El {
-        const LINE: f32 = 20.0;
-        let mut ends: Vec<(f32, &Line, Money)> =
-            self.lines.iter().filter_map(|l| l.values.last().map(|v| (y(*v) / VIEW * h, l, *v))).collect();
-        ends.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let mut placed: Vec<f32> = Vec::new();
-        for (at, ..) in &ends {
-            let lowest = placed.last().map_or(f32::MIN, |p| p + LINE);
-            placed.push(at.max(lowest));
-        }
-        // Pushed past the bottom: shift the stack up.
-        if let Some(over) = placed.last().map(|p| p + LINE / 2.0 - h).filter(|o| *o > 0.0) {
-            for p in &mut placed {
-                *p -= over;
-            }
-        }
-        let mut g = el().key("end-labels").w(150.0).h(h).ml(10.0).a11y_hidden();
-        for ((_, l, v), at) in ends.iter().zip(placed) {
-            let words = row()
-                .gap(6.0)
-                .items_center()
-                .absolute(0.0, at - LINE / 2.0)
-                .w(150.0)
-                .h(LINE)
-                .child(text(v.format_compact(&self.symbol)).font(tabular(k.ty.ui_medium)).color(k.c.text_base).single_line())
-                .child(text(l.name.clone()).font(k.ty.ui).color(k.c.text_muted).single_line().truncate().shrink().min_w(0.0));
-            g = g.child(words);
-        }
-        g
-    }
-
-    /// The hovered point's label and each line's value there.
-    fn readout(&self, k: &Kit, i: usize) -> El {
-        // Several lines' values don't fit one row in a narrow card: they wrap under each other.
-        let mut r = row().key("readout").w_full().min_h(18.0).gap(12.0).items_center().min_w(0.0).flex_wrap();
-        if let Some(l) = self.labels.get(i) {
-            r = r.child(text(l.clone()).font(k.ty.small).color(k.c.text_muted).single_line());
-        }
-        for l in &self.lines {
-            let v = l.words(i, &self.symbol);
-            r = r.child(
-                row()
-                    .gap(5.0)
-                    .items_center()
-                    .child(el().size(7.0, 7.0).radius(3.5).fill(l.color))
-                    .child(text(format!("{} {v}", l.name)).font(tabular(k.ty.small)).color(k.c.text_base).single_line()),
-            );
-        }
-        r
-    }
-
-    /// What assistive technology reads for point `i`: `Jun 2025: Net worth $412K`.
-    fn item(&self, i: usize) -> String {
-        let head = self.labels.get(i).cloned().unwrap_or_else(|| (i + 1).to_string());
-        let values: Vec<String> = self
-            .lines
-            .iter()
-            .map(|l| format!("{} {}", l.name, l.words(i, &self.symbol)))
-            .collect();
-        format!("{head}: {}", values.join(", "))
-    }
 }
 
 /// Ease the final tenth of each segment into its neighbour. Both halves
@@ -447,65 +449,6 @@ fn history_range(values: impl Iterator<Item = Money>) -> (f32, f32, f32) {
     if min >= 0.0 { lo = lo.max(0.0); }
     if max <= 0.0 && min < 0.0 { hi = hi.min(0.0); }
     (lo as f32, hi as f32, step as f32)
-}
-
-/// Calendar intervals ending on the latest recorded date. Shared by the
-/// overview and account pages, each with its own selection and hover.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Range {
-    SixMonths,
-    Year,
-    #[default]
-    All,
-}
-
-impl Range {
-    pub fn slice<T>(self, history: &[T], date: impl Fn(&T) -> Date) -> &[T] {
-        let months = match self { Self::SixMonths => 6, Self::Year => 12, Self::All => return history };
-        let Some(end) = history.last() else { return history; };
-        let start = date(end).add_months(-months);
-        &history[history.partition_point(|entry| date(entry) < start)..]
-    }
-
-    pub fn picker<S: 'static>(self, k: &Kit, key: &str, choose: impl Fn(&mut S, Self) + Clone + 'static) -> El {
-        let options = [Self::SixMonths, Self::Year, Self::All];
-        let selected = options.iter().position(|r| *r == self);
-        rune_kit::SegmentedControl::new(&["6M", "1Y", "All"], selected).label("History range")
-            .help(0, "Last six months").help(1, "Last year").help(2, "All snapshots")
-            .segment_size(39.5, 27.0)
-            .on_pick(move |s: &mut S, i: usize, _: &mut rune::Tx| {
-                if let Some(range) = options.get(i) { choose(s, *range); }
-            })
-            .build(&theme::segments(k)).key(key.to_owned())
-    }
-}
-
-pub fn period(first: Date, last: Date) -> String {
-    if first == last { last.short() }
-    else if first.month_year() == last.month_year() { format!("{} – {}", first.short(), last.short()) }
-    else { format!("{} – {}", first.month_year(), last.month_year()) }
-}
-
-/// Include both ends, writing the year at the first tick and when it changes.
-pub fn dates(dates: &[Date], narrow: bool) -> Vec<(usize, String)> {
-    let n = dates.len();
-    if n < 2 { return Vec::new(); }
-    let steps = (n - 1).min(if narrow { 1 } else { 4 });
-    let daily = dates.windows(2).any(|p| p[0].month_year() == p[1].month_year());
-    let mut year = None;
-    (0..=steps).map(|j| {
-        let i = (n - 1) * j / steps;
-        let d = dates[i];
-        let words = if daily {
-            format!("{} {}", d.month_short(), d.day())
-        } else if year == Some(d.year()) {
-            d.month_short().to_owned()
-        } else {
-            d.month_year()
-        };
-        year = Some(d.year());
-        (i, words)
-    }).collect()
 }
 
 /// A round gridline step for a span: 1, 2, 2.5 or 5 times a power of ten, about four steps.

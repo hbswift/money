@@ -105,6 +105,8 @@ impl Destination {
             Self::Outlook => {
                 s.projections.view = crate::projections::View::Scenarios;
                 s.set_projection_horizon(crate::model::overview::OUTLOOK_YEARS);
+                s.projections.custom_horizon = false;
+                if let Some(sc) = s.data.expected_scenario() { s.select_scenario(sc.id); }
                 Route::Projections
             }
         };

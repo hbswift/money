@@ -35,10 +35,10 @@ pub fn field_text(a: &Assumption, field: Field) -> String {
 }
 
 impl App {
-    /// The scenario whose assumptions are shown: the selected one, else the first.
+    /// The scenario whose assumptions are shown: the selected one, else the same scenario as Overview.
     pub fn edited_scenario(&self) -> Option<&Scenario> {
         let d = &self.data;
-        self.projections.selected.and_then(|id| d.scenario(id)).or_else(|| d.scenarios.first())
+        self.projections.selected.and_then(|id| d.scenario(id)).or_else(|| d.expected_scenario())
     }
 
     fn edited_scenario_id(&self) -> Option<ScenarioId> {

@@ -68,8 +68,12 @@ fn tab_follows_the_visual_order() {
     assert!(at(&nw, "networth/add-account") < at(&nw, "networth/update-balances"), "{nw:?}");
     let ex = tab_order(Route::Expenses, 8);
     assert!(at(&ex, "expenses/manage-categories") < at(&ex, "expenses/add-bill"), "{ex:?}");
-    let pr = tab_order(Route::Projections, 12);
-    assert!(at(&pr, "projections/horizon-less") < at(&pr, "projections/horizon-more"), "{pr:?}");
+    let mut rt = open(Route::Projections);
+    rt.click("projections/horizon-presets/segment6"); // Custom reveals the stepper.
+    frames(&mut rt, 3);
+    assert_eq!(focused_key(&rt).as_deref(), Some("projections/horizon-less"));
+    press(&mut rt, Key::Tab);
+    assert_eq!(focused_key(&rt).as_deref(), Some("projections/horizon-more"));
 }
 
 #[test]

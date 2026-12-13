@@ -1,16 +1,16 @@
 //! The chart: every scenario's net worth over the horizon, each line named at its end with its
 //! figure and the spread between them shaded; what the projection is (and isn't); warnings
-//! about debts that never shrink; and the horizon control the toolbar shows.
+//! about debts that never shrink; and the horizon above the plot.
 
-use rune::{El, Tx, icon, row, text};
+use rune::{El, Tx, col, icon, row, text};
 use rune_kit::{Callout, ControlSize, IconButton, IconButtonVariant, Kit, SegmentedControl};
 
 use super::{HORIZONS, years_word};
 use crate::app::App;
 use crate::model::projection::{MAX_HORIZON_YEARS, Projection};
-use crate::model::{Date, Money};
+use crate::model::Date;
 use crate::ui::plot::Plot;
-use crate::ui::{buttons, card, icons, series_color};
+use crate::ui::{buttons, headline, icons, series_color, theme};
 
 /// How the chart samples a horizon: months between points, and the most x labels to ask the
 /// kit for so that the labels it shows land on round times. The kit labels every
@@ -42,86 +42,105 @@ pub fn point_label(month: u32) -> String {
     }
 }
 
-pub fn build(s: &App, k: &Kit, projections: &[Projection], snapshot: Date) -> El {
+pub fn build(s: &App, k: &Kit, projections: &[Projection], snapshot: Date, width: f32) -> El {
     let years = s.projections.horizon;
-    let (step, max_labels) = chart_plan(years);
-    let months: Vec<u32> = (0..=years * 12).step_by(step as usize).collect();
-    let n = months.len();
-    // Shown under the axis: "Now", then calendar years (or months within a year or two).
-    // Past three years, a label every 1, 2, 5 or 10 years, at most six.
-    let stride_years = [1u32, 2, 5, 10].into_iter().find(|y| years / y < 6).unwrap_or(10);
-    let picked: Vec<usize> = if years <= 3 {
-        crate::ui::plot::every_nth(n, max_labels).collect()
-    } else {
-        (0..n).filter(|i| months[*i].is_multiple_of(stride_years * 12)).collect()
-    };
-    let shown: Vec<(usize, String)> = picked
-        .into_iter()
-        .map(|i| {
-            let m = months[i];
-            let words = match (m, years) {
-                (0, _) => "Now".to_owned(),
-                (m, 0..=3) => point_label(m),
-                (m, _) => s.today.add_months(m as i32).year().to_string(),
-            };
-            (i, words)
-        })
-        .collect();
-    let mut chart = Plot::new("projections/chart", s.symbol())
+    let sym = s.symbol();
+    let selected = s.edited_scenario();
+    let primary = projections.iter().position(|p| Some(p.scenario) == selected.map(|sc| sc.id)).unwrap_or(0);
+    let Some(p) = projections.get(primary) else { return rune::el() };
+    let milestone = super::milestones::crossing(p);
+    let mut chart = Plot::new("projections/chart", sym)
         .label(format!("Projected net worth over the next {}", years_word(years)))
-        .labels(months.iter().map(|m| point_label(*m)))
-        .x_labels(shown)
-        .height(250.0)
-        .end_labels()
+        .labels((0..=years * 12).map(|m| {
+            if m == 0 { "Now".into() }
+            else { format!("{} · {}", snapshot.add_months(m as i32).month_year(), point_label(m)) }
+        }))
+        .x_labels(time_labels(snapshot, years, width))
+        .height(216.0)
+        .forecast(primary, milestone.map(|m| m.month))
         .hovered(s.projections.hover)
         .on_hover(|s: &mut App, i| s.projections.hover = i);
-    let ends: Vec<Money> = projections.iter().map(|p| p.at_month(years * 12).net_worth).collect();
-    for (i, (scenario, p)) in s.data.scenarios.iter().zip(projections).enumerate() {
-        let values: Vec<Money> = months.iter().map(|m| p.at_month(*m).net_worth).collect();
-        chart = chart.line(scenario.name.clone(), values, series_color(k, i));
+    for (i, (scenario, projection)) in s.data.scenarios.iter().zip(projections).enumerate() {
+        chart = chart.line(scenario.name.clone(), projection.points.iter().map(|t| t.net_worth).collect(), series_color(k, i));
     }
-    // The spread between the most cautious and the most hopeful scenario, shaded.
-    if ends.len() > 1 {
-        let low = ends.iter().enumerate().min_by_key(|(_, m)| **m).map(|(i, _)| i).unwrap_or(0);
-        let high = ends.iter().enumerate().max_by_key(|(_, m)| **m).map(|(i, _)| i).unwrap_or(0);
-        if low != high {
-            chart = chart.band(low, high);
-        }
-    }
-    let caption = format!("From balances on {} \u{b7} compounded monthly \u{b7} today's money, not adjusted for inflation", snapshot.short());
-    let (presets, stepper) = horizon(s, k);
-    let head = row()
-        .w_full()
-        .gap(16.0)
-        .items_center()
-        .flex_wrap()
-        .child(text(format!("Net worth over {}", years_word(years))).font(crate::ui::theme::SECTION_TITLE).color(k.c.text_base).role("heading"))
-        .child(row().grow(1.0))
-        .child(presets).child(stepper);
-    let mut body = card(k).key("projections/net-worth").padding(20.0).gap(8.0).child(head).child(chart.build(k)).child(text(caption).font(k.ty.small).color(k.c.text_muted).wrap());
-    if let Some(stale) = stale(s, k, snapshot) {
-        body = body.child(stale);
-    }
-    if let Some(w) = growing_debts(s, k, projections) {
-        body = body.child(w);
-    }
+    let scenario = selected.map_or("Projected", |sc| sc.name.as_str());
+    let end_year = snapshot.add_months(years as i32 * 12).year();
+    let title = format!("{scenario} net worth in {end_year}");
+    let end = p.end().net_worth;
+    let start = format!("Starting from {} on {}", p.start().net_worth.format_whole(sym), snapshot.short());
+    let stat_width = if width >= 645.0 { width - 347.0 } else { width };
+    let stat = col().min_w(0.0).gap(1.0)
+        .child(text(title.clone()).font(theme::body(14.0, 515.0, 19.0)).color(k.c.text_muted)
+            .role("heading").single_line().truncate().help_when_truncated(title))
+        .child(headline(k, &end.format_whole(sym), &end.format_compact(sym), stat_width, 38.0));
+    let controls = col().items_end().gap(10.0).pt(3.0).child(horizon(s, k))
+        .child(text(start).font(theme::body(12.5, 465.0, 18.0)).color(k.c.text_muted).wrap().max_w(330.0));
+    let head = if width >= 645.0 {
+        row().w_full().gap(17.0).items_start().child(stat.w(0.0).grow(1.0)).child(controls)
+    } else {
+        col().w_full().gap(8.0).items_start().child(stat.w_full()).child(controls.items_start())
+    };
+    let note = row().gap(6.0).items_center().pt(2.0)
+        .child(icon(&icons::INFO, 13.5).color(k.c.icon_muted))
+        .child(text("Values compound monthly and exclude inflation.").font(k.ty.small)
+            .color(k.c.text_muted).wrap().shrink().min_w(0.0));
+    let mut body = col().key("projections/net-worth").w_full().gap(12.0)
+        .child(head).child(chart.build(k)).child(note);
+    if let Some(stale) = stale(s, k, snapshot) { body = body.child(stale); }
+    if let Some(w) = growing_debts(s, k, projections) { body = body.child(w); }
     body
 }
 
-/// Common horizons one click away, and − / + for any other year from 1 to 40 (in the
-/// chart header).
-fn horizon(s: &App, k: &Kit) -> (El, El) {
-    let years = s.projections.horizon;
-    let labels: Vec<String> = HORIZONS.iter().map(|y| format!("{y}y")).collect();
-    let picked = HORIZONS.iter().position(|y| *y == years);
-    let mut presets = SegmentedControl::new(&labels, picked).label("Horizon").fit().on_pick(|s: &mut App, i: usize, _: &mut Tx| {
-        if let Some(y) = HORIZONS.get(i) {
-            s.set_projection_horizon(*y);
-        }
-    });
-    for (i, y) in HORIZONS.iter().enumerate() {
-        presets = presets.help(i, years_word(*y));
+/// Use the snapshot as the date of month zero everywhere, including
+/// when the last recorded balances belong to a previous year.
+fn time_labels(snapshot: Date, years: u32, width: f32) -> Vec<(usize, String)> {
+    let (step, max_labels) = chart_plan(years);
+    let mut months: Vec<u32> = if years <= 3 {
+        let n = (years * 12 / step) as usize + 1;
+        let limit = if width < 680.0 { max_labels.min(4) } else { max_labels };
+        crate::ui::plot::every_nth(n, limit).map(|i| i as u32 * step).collect()
+    } else {
+        let count = if width < 690.0 { 4 } else { 6 };
+        let stride = [1u32, 2, 5, 10].into_iter().find(|y| years / y < count).unwrap_or(10);
+        (0..=years).step_by(stride as usize).map(|y| y * 12).collect()
+    };
+    // Custom lengths need a final label too. Drop a neighbour too
+    // close to it, e.g. 10Y on an 11Y projection.
+    if months.last() != Some(&(years * 12)) {
+        let gap = 12 * years - months.last().copied().unwrap_or_default();
+        if gap * (if width < 690.0 { 5 } else { 9 }) < 12 * years { months.pop(); }
+        months.push(years * 12);
     }
+    months.into_iter().map(|m| {
+        let label = if m == 0 || years <= 3 { point_label(m) } else { snapshot.add_months(m as i32).year().to_string() };
+        (m as usize, label)
+    }).collect()
+}
+
+/// Six common horizons plus a bounded custom stepper. Keep it open
+/// while stepping through preset values on the way to another year.
+fn horizon(s: &App, k: &Kit) -> El {
+    let years = s.projections.horizon;
+    let mut labels: Vec<String> = HORIZONS.iter().map(|y| format!("{y}Y")).collect();
+    labels.push("Custom".to_owned());
+    let preset = HORIZONS.iter().position(|y| *y == years);
+    let custom = s.projections.custom_horizon || preset.is_none();
+    let picked = if custom { Some(HORIZONS.len()) } else { preset };
+    let mut presets = SegmentedControl::new(&labels, picked).label("Horizon").width(Some(320.0)).scrolls(false)
+        .on_pick(|s: &mut App, i: usize, tx: &mut Tx| {
+            s.projections.custom_horizon = i == HORIZONS.len();
+            if let Some(y) = HORIZONS.get(i) {
+                s.set_projection_horizon(*y);
+            } else {
+                let focus = if s.projections.horizon > 1 { "projections/horizon-less" } else { "projections/horizon-more" };
+                tx.focus_when_shown(focus, true);
+            }
+        });
+    for (i, y) in HORIZONS.iter().enumerate() { presets = presets.help(i, years_word(*y)); }
+    let mut look = theme::segments(k);
+    look.ty.ui_medium = theme::body(12.0, 530.0, 16.0);
+    let presets = presets.build(&look).key("projections/horizon-presets");
+    if !custom { return presets; }
     let nudge = |glyph: &'static rune::Icon, help: &str, key: &str, delta: i32, enabled: bool| {
         IconButton::new(glyph)
             .variant(IconButtonVariant::GhostMuted)
@@ -144,7 +163,7 @@ fn horizon(s: &App, k: &Kit) -> (El, El) {
         .child(nudge(&icons::MINUS, "One year less", "projections/horizon-less", -1, years > 1))
         .child(readout)
         .child(nudge(&icons::PLUS, "One year more", "projections/horizon-more", 1, years < MAX_HORIZON_YEARS));
-    (presets.build(k).key("projections/horizon-presets"), stepper)
+    col().items_end().gap(5.0).child(presets).child(stepper)
 }
 
 /// A nudge when the projection's starting balances are three months old or more.
