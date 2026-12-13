@@ -3,7 +3,7 @@
 
 use crate::app::{App, Route};
 use crate::model::household::{bill_on, household, missing_student_loan, unlinked_student_loan};
-use crate::model::{Date, Money};
+use crate::model::{Data, Date, Money};
 
 fn day(y: i32, m: u32, d: u32) -> Date {
     Date::new(y, m, d).unwrap_or_else(|| panic!("date"))
@@ -89,4 +89,20 @@ fn linking_a_bill_already_logged_changes_no_spending() {
     assert_eq!((after.spent, after.income), (before.spent, before.income));
     assert_eq!(after.linked - before.linked, Money::from_cents(31_000));
     assert!(app.data.unlinked_loans(app.today).is_empty());
+}
+
+/// A net refund keeps its minus in the strip, as Kept does (B2: exact signed cells).
+#[test]
+fn a_net_refund_is_spent_below_zero_with_its_minus() {
+    let mut app = App::scene(Data::new_file(), Route::CashFlow);
+    let scene = super::scenes::SCENES.iter().find(|(name, _)| *name == "cashflow-refund").unwrap_or_else(|| panic!("scene"));
+    (scene.1)(&mut app);
+    let mut rt = crate::testutil::runtime(app);
+    crate::testutil::frames(&mut rt, 2);
+    let tree = rt.accessibility_json();
+    let strip = crate::testutil::node(&tree, "cashflow/figures").unwrap_or_else(|| panic!("no strip: {tree}"));
+    let spent = crate::testutil::find(strip, &|n| n["name"].as_str().is_some_and(|s| s.starts_with("Spent: "))).unwrap_or_else(|| panic!("no Spent: {strip}"));
+    assert_eq!(spent["name"], "Spent: \u{2212}$20.00");
+    let shown: Vec<&str> = spent["children"].as_array().into_iter().flatten().filter_map(|c| c["name"].as_str()).collect();
+    assert_eq!(shown, ["Spent", "\u{2212}", "$20", "1 bill"]);
 }
