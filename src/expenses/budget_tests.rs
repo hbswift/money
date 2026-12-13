@@ -130,7 +130,7 @@ fn drills_set_filters_aside_and_put_them_back() {
 fn this_year_runs_to_today_whatever_month_was_chosen() {
     let mut rt = budgets_runtime();
     rt.update(|s, _| {
-        if let Some(p) = &mut s.expenses.budget_place { p.month = 3; }
+        s.expenses.budget_place = Some(crate::expenses::budgets::Place { year: 2026, month: 3, grid_end: 3 });
         s.expenses.budget_view = crate::expenses::budgets::BudgetView::Year;
     });
     frames(&mut rt, 2);
