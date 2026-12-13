@@ -251,7 +251,7 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
     // Only the split view resolves the toolbar height (48 + the increase
     // over a 28-point control). Its children use the normal kit above.
     let shell = k.with_text_scale(1.0 + (BAND - 48.0) / 28.0);
-    let mut split = SplitView::new(main)
+    let split = SplitView::new(main)
         .sidebar(&s.sidebar, |s: &mut App| &mut s.sidebar, sidebar(s, &k, &mut layer))
         .toolbar(toolbar)
         .toolbar_in_panel()
@@ -266,11 +266,12 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
             (0.72, theme::pair(&k, "#e3edf9", "#151a22")),
             (1.0, theme::pair(&k, "#d2e4fb", "#101925")),
         ]);
-    if s.sidebar.is_open() {
-        // Painted above the split view, but first in the window's tab order.
-        split = split.child(sidebar_toggle(&k, true).tab_index(1).absolute(sidebar_w - 46.0, (BAND - 32.0) / 2.0));
-    }
-    rune_kit::root(split, layer)
+    // Keep the toggle first for both Tab and accessibility. It paints
+    // above the split's drag region, still below menus and dialogs.
+    let toggle = s.sidebar.is_open().then(|| {
+        sidebar_toggle(&k, true).absolute(sidebar_w - 46.0, (BAND - 32.0) / 2.0).paint_order(1)
+    });
+    rune_kit::root(el().w_full().h_full().children(toggle).child(split), layer)
 }
 
 /// Window-wide keys (`AppSpec::on_key`): the menu commands' shortcuts (`crate::menu`: ⌘1–⌘4

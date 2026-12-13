@@ -78,6 +78,19 @@ fn tab_follows_the_visual_order() {
 }
 
 #[test]
+fn the_sidebar_toggle_is_first_in_the_accessibility_tree_and_clickable_in_both_positions() {
+    let mut rt = open(Route::Overview);
+    for open in [true, false] {
+        let tree = rt.accessibility_json();
+        let first = find(&tree, &|n| n["role"] == "button").unwrap_or_else(|| panic!("no buttons"));
+        assert_eq!(first["name"], if open { "Hide sidebar" } else { "Show sidebar" }, "{first}");
+        rt.click("sidebar-toggle-button");
+        frames(&mut rt, 35);
+        assert_eq!(rt.state.sidebar.is_open(), !open);
+    }
+}
+
+#[test]
 fn every_control_has_a_name() {
     for route in [Route::NetWorth, Route::Expenses, Route::Projections, Route::Settings] {
         let rt = open(route);
