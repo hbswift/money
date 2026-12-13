@@ -255,6 +255,12 @@ impl App {
         // Net worth from the sidebar or the menu means the accounts table, not the account
         // page that was left open.
         self.networth.account = None;
+        // The same for the other screens' pages: Expenses opens on Spending, Cash flow on By
+        // month, Holdings on its list, Goals on its list. (What opens a page sets it after.)
+        self.set_expenses_view(crate::expenses::View::Spending);
+        self.cashflow.income = false;
+        self.networth.portfolio.group = None;
+        self.projections.goals.open = None;
         // Settings from the sidebar or the menu is its own page, not the Backups page left
         // open.
         self.backups.close_page();

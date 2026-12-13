@@ -155,3 +155,22 @@ fn centered_pickers_keep_clear_of_the_title_and_actions() {
     }
 }
 
+
+/// The sidebar, the menu and the shortcuts enter a screen at its start, not a sub-page left
+/// open there (Budgets, Income, a holding's page, a goal's page).
+#[test]
+fn entering_a_screen_starts_on_its_first_view() {
+    let mut app = App::scene(crate::model::household::household(), Route::Expenses);
+    app.set_expenses_view(crate::expenses::View::Budgets);
+    app.cashflow.income = true;
+    app.networth.portfolio.group = Some("VTI".into());
+    app.projections.goals.open = Some(crate::model::GoalId(1));
+    app.navigate(Route::Overview);
+    for route in [Route::Expenses, Route::CashFlow, Route::NetWorth, Route::Projections] {
+        app.navigate(route);
+    }
+    assert_eq!(app.expenses.view, crate::expenses::View::Spending);
+    assert!(!app.cashflow.income);
+    assert!(app.networth.portfolio.group.is_none());
+    assert!(app.projections.goals.open.is_none());
+}
