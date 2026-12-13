@@ -382,3 +382,10 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
 fn years_word(n: u32) -> String {
     if n == 1 { "1 year".to_owned() } else { format!("{n} years") }
 }
+
+impl Ui {
+    /// A dialog (or the Inflation popover) of Projections' is open (menu commands wait).
+    pub fn dialog_open(&self) -> bool {
+        self.name_form.is_some() || self.deleting.is_some() || self.rate.is_some() || self.goals.form.is_some() || self.goals.deleting.is_some()
+    }
+}

@@ -400,3 +400,12 @@ fn no_bills_in_year(s: &App, k: &Kit, year: i32) -> El {
 fn plural(n: usize, noun: &str) -> String {
     if n == 1 { format!("1 {noun}") } else { format!("{} {noun}s", crate::model::group_thousands(n as u64)) }
 }
+
+impl Ui {
+    /// A dialog of Expenses' is open (menu commands wait for it).
+    pub fn dialog_open(&self) -> bool {
+        self.form.is_some() || self.delete.is_some() || self.categories.is_some() || self.tags_dialog.is_some()
+            || self.budget_editor.is_some() || self.dates.is_some() || self.reminder_form.is_some() || self.matching.is_some()
+            || self.delete_reminder.is_some()
+    }
+}

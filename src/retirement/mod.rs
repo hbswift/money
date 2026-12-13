@@ -155,3 +155,10 @@ impl App {
         self.retirement.cells.retain(|(i, _)| !matches!(i, Input::Age(n) | Input::RetireAge(n) if *n >= people.max(1)));
     }
 }
+
+impl Ui {
+    /// Retirement's income dialog is open.
+    pub fn dialog_open(&self) -> bool {
+        self.income_form.is_some()
+    }
+}

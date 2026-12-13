@@ -98,44 +98,20 @@ impl Command {
 /// Whether a dialog is open on any screen (commands wait until it's closed), a book operation
 /// is under way, or there's no book yet (the first-launch screen).
 pub fn dialog_open(s: &App) -> bool {
-    {
-        let b = &s.books;
-        if s.book.is_none() || b.new_book.is_some() || b.import.is_some() || b.rename.is_some() || b.delete.is_some() || b.busy.is_some() {
-            return true;
-        }
-        if b.locked.is_some() || b.password_form.is_some() || b.touch_id_offer.is_some() {
-            return true;
-        }
-    }
-    {
-        let n = &s.networth;
-        if n.add.is_some() || n.edit.is_some() || n.update.is_some() || n.delete_account.is_some() || n.delete_snapshot.is_some() {
-            return true;
-        }
-        if n.holding.is_some() || n.delete_holding.is_some() {
-            return true;
-        }
-    }
-    {
-        let e = &s.expenses;
-        if e.form.is_some() || e.delete.is_some() || e.categories.is_some() || e.tags_dialog.is_some() {
-            return true;
-        }
-    }
-    {
-        let p = &s.projections;
-        if p.name_form.is_some() || p.deleting.is_some() {
-            return true;
-        }
-    }
-    let b = &s.backups;
-    if b.review.is_some() || b.stopping || b.readable.is_some() || b.recovery {
-        return true;
-    }
-    if s.pay.dialog_open() || s.retirement.income_form.is_some() || matches!(s.prices.state, crate::prices::State::AskCurrency { .. }) {
-        return true;
-    }
-    false
+    // Each feature says whether one of its dialogs is open (`Ui::dialog_open`), so a dialog
+    // added to a feature is known here without being listed again.
+    s.book.is_none()
+        || s.books.dialog_open()
+        || s.networth.dialog_open()
+        || s.expenses.dialog_open()
+        || s.cashflow.dialog_open()
+        || s.csv.dialog_open()
+        || s.projections.dialog_open()
+        || s.backups.dialog_open()
+        || s.pay.dialog_open()
+        || s.retirement.dialog_open()
+        || s.gallery.confirm
+        || matches!(s.prices.state, crate::prices::State::AskCurrency { .. })
 }
 
 /// Runs `command` unless a dialog is open.

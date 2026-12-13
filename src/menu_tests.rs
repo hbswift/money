@@ -147,3 +147,4 @@ fn the_book_commands_open_their_dialogs_and_wait_for_them() {
     press(&mut rt, '2');
     assert_eq!(rt.state.route, Route::Settings);
 }
+

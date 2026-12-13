@@ -298,3 +298,10 @@ pub use scenes::SCENES;
 #[cfg(test)]
 #[path = "csv_tests.rs"]
 mod tests;
+
+impl Ui {
+    /// The Export CSV dialog is open.
+    pub fn dialog_open(&self) -> bool {
+        self.dialog.is_some()
+    }
+}

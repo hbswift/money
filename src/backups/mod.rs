@@ -98,3 +98,10 @@ impl Ui {
         *self = Ui { state, ..Ui::default() };
     }
 }
+
+impl Ui {
+    /// A dialog of the backups' is open (menu commands wait for it).
+    pub fn dialog_open(&self) -> bool {
+        self.review.is_some() || self.stopping || self.readable.is_some() || self.recovery
+    }
+}

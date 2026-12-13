@@ -148,3 +148,10 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     let sections = if s.cashflow.income { income::page(s, k, layer, compact) } else { months::page(s, k, compact) };
     header.over(page_gapped(k, "cashflow", if compact { 13.0 } else { 20.0 }, sections))
 }
+
+impl Ui {
+    /// A dialog of Cash flow's is open (menu commands wait for it).
+    pub fn dialog_open(&self) -> bool {
+        self.form.is_some() || self.delete.is_some() || self.dates.is_some() || self.month.is_some() || self.review.is_some() || self.link.is_some()
+    }
+}

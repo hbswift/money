@@ -192,3 +192,12 @@ impl Ui {
         self.root.as_deref().map(folder::books_dir).or_else(|| self.shown_folder.clone())
     }
 }
+
+impl Ui {
+    /// A book dialog is open, a book job is under way, the lock screen or a newer Money's
+    /// unreadable book is on screen: menu commands wait.
+    pub fn dialog_open(&self) -> bool {
+        self.new_book.is_some() || self.import.is_some() || self.rename.is_some() || self.delete.is_some() || self.busy.is_some()
+            || self.locked.is_some() || self.password_form.is_some() || self.touch_id_offer.is_some() || self.newer.is_some()
+    }
+}

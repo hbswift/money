@@ -325,3 +325,12 @@ fn tabs(s: &App, k: &Kit, layer: &mut Vec<El>, fit: table::Fit) -> El {
     }
     r
 }
+
+impl Ui {
+    /// A dialog of Net worth's is open (menu commands wait for it).
+    pub fn dialog_open(&self) -> bool {
+        self.add.is_some() || self.edit.is_some() || self.update.is_some() || self.delete_account.is_some() || self.delete_snapshot.is_some()
+            || self.holding.is_some() || self.delete_holding.is_some() || self.saved.is_some() || self.choose.is_some() || self.link_question.is_some()
+            || self.portfolio.review || self.portfolio.choose.is_some()
+    }
+}

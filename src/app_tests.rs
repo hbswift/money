@@ -71,6 +71,14 @@ fn quitting_flushes_pending_edits() {
 
 #[test]
 fn every_scene_renders_in_both_themes() {
+    // And every scene with a dialog open holds the menu's commands (`menu::dialog_open`):
+    // with a modal up only the modal is in the accessibility tree, so the sidebar's rows are
+    // gone. Scenes with only a menu or a list open, or the sidebar hidden, are the exceptions.
+    const NOT_DIALOGS: &[&str] = &[
+        "expenses-period-menu", "expenses-tags-menu", "settings-currency", "books-switcher", "books-switcher-locked",
+        "books-hidden-sidebar",
+    ];
+    let mut missed = Vec::new();
     for (name, setup) in crate::scenes() {
         for dark in [false, true] {
             let mut app = App::scene(Data::new_file(), crate::shell::first_route());
@@ -80,8 +88,17 @@ fn every_scene_renders_in_both_themes() {
             rt.frame(0.0);
             frames(&mut rt, 2);
             assert!(rt.duplicate_keys().is_empty(), "{name}: duplicate keys {:?}", rt.duplicate_keys());
+            let s = &rt.state;
+            if !dark && s.book.is_some() && s.books.locked.is_none() && s.books.newer.is_none() {
+                let tree = rt.accessibility_json();
+                let modal = crate::testutil::node(&tree, "nav/overview").is_none() && crate::testutil::node(&tree, "nav/settings").is_none();
+                if modal && !NOT_DIALOGS.contains(&name) && !crate::menu::dialog_open(s) {
+                    missed.push(name);
+                }
+            }
         }
     }
+    assert!(missed.is_empty(), "a dialog is open but menu commands would run: {missed:?}");
 }
 
 #[test]
@@ -137,3 +154,4 @@ fn centered_pickers_keep_clear_of_the_title_and_actions() {
         }
     }
 }
+
