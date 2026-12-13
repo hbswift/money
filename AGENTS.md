@@ -168,7 +168,10 @@ MONEY_TEXT_SIZE=largest scripts/snaps.sh [prefix]       # any scene at another t
   accounts, 120 snapshots, 4,800 bills) and times one headless frame after each common input.
   Measured after the Open Book redesign: every interaction 1.7–4.7 ms median (a keystroke in
   Add bill 2.3 ms; 3.6 ms with 19,200 bills; changing the Expenses year 4 ms; switching screens
-  4.7 ms median, 15 ms worst). Headless numbers leave out GPU upload and presentation. Nothing is
+  4.7 ms median, 15 ms worst). Measured again after item 14's phase 3 (2026-12-13, the
+  same data): 2.2–6.6 ms median (a keystroke in Add bill 3.4 ms; 4.6 ms with 19,200 bills;
+  changing the Expenses year 5.2 ms; a keystroke in a 40-year rate 6.6 ms; switching screens
+  5.4 ms median, 19 ms worst). Headless numbers leave out GPU upload and presentation. Nothing is
   cached; if a screen gets slow, cache derived data with `rune::Selector` (Rune README,
   "Derived data and reactive regions") rather than per frame.
 - Never read or write the real data folder in tests or snaps. Headless runs (`--snap`, `--tree`,
