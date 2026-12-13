@@ -122,6 +122,10 @@ pub fn write(root: &Path, dest: &Path, bytes: &[u8]) -> Result<(), WriteError> {
     })
 }
 
+/// Why Export CSV… is off in a book from a newer Money (B7): only its file's own bytes are
+/// exported, through Export a copy….
+pub const NEWER: &str = "Open this book in a newer Money to export CSV.";
+
 impl App {
     /// File › Export CSV…, Settings › Export CSV… (`None`: every bill, or every balance
     /// from File while on Net worth) and the Expenses button (the list's period and filters

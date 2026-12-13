@@ -124,11 +124,15 @@ fn question(s: &App, k: &Kit, layer: &mut Vec<El>, projections: &[Projection], s
     let sym = s.symbol();
     let typed = s.projections.goals.target.clone().unwrap_or_else(|| draft(quick_target(s)));
     let target = quick_target(s);
-    let field = AmountField::new(&typed, sym).bare().label("Net worth target").key("projections/goals/target").select_all_on_focus()
-        .build(k, |s: &mut App| {
-            let fresh = draft(quick_target(s));
-            s.projections.goals.target.get_or_insert(fresh)
-        });
+    // A what-if, never saved: usable in a book that can't be changed.
+    let field = {
+        let _looking = crate::ui::edits::looking();
+        AmountField::new(&typed, sym).bare().label("Net worth target").key("projections/goals/target").select_all_on_focus()
+            .build(k, |s: &mut App| {
+                let fresh = draft(quick_target(s));
+                s.projections.goals.target.get_or_insert(fresh)
+            })
+    };
     let field = col().w(148.0).child(field).children(typed.error.clone().or_else(|| (s.projections.goals.target.is_some() && target.is_none() && typed.parse(sym, false).is_ok()).then(|| "Enter a positive amount.".to_owned()))
         .map(|e| text(e).font(k.ty.small).color(k.c.danger.fg).role("alert").wrap()));
     let title = text("Net worth target").font(theme::body(20.0, 650.0, 26.0)).color(k.c.text_base).role("heading");

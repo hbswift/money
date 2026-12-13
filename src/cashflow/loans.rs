@@ -30,10 +30,10 @@ fn month_name(d: Date) -> &'static str {
 
 /// The two actions on a loan: Link a bill… and Log bill…
 fn actions(k: &Kit, key: &str, debt: AccountId, month: Date, link_first: bool) -> El {
-    let link = buttons::section_action("Link a bill\u{2026}")
+    let link = buttons::row_edit("Link a bill\u{2026}")
         .on_press(move |s: &mut App, _: &mut Tx| s.open_link_bill(debt, month))
         .build(k).key(format!("{key}/link"));
-    let log = buttons::section_action("Log bill\u{2026}")
+    let log = buttons::row_edit("Log bill\u{2026}")
         .on_press(move |s: &mut App, tx: &mut Tx| s.log_loan_bill(debt, month, tx))
         .build(k).key(format!("{key}/log"));
     if link_first { row().gap(6.0).child(link).child(log) } else { row().gap(6.0).child(log).child(link) }
@@ -99,7 +99,7 @@ pub fn notes(s: &App, k: &Kit, gaps: &[Gap], unlinked: &[AccountId], compact: bo
         many => {
             let first = many[0];
             let month = s.today.first_of_month();
-            let review = buttons::section_action("Review loans\u{2026}")
+            let review = buttons::row_edit("Review loans\u{2026}")
                 .on_press(move |s: &mut App, _: &mut Tx| s.open_link_bill(first, month)).build(k).key("cashflow/review-loans");
             out.push(callout(k, false, &format!("{} loans have no linked bills. The rate counts all logged bills.", many.len()), Some(review), compact).key("cashflow/unlinked"));
         }
@@ -196,7 +196,7 @@ fn link_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         d = d.field(col().w_full().gap(4.0).items_center().py(16.0)
             .child(text("No matching bills").font(k.ty.ui_medium).color(k.c.text_base))
             .child(text("Try another payee or log the bill yourself.").font(k.ty.small).color(k.c.text_muted))
-            .child(buttons::section_action("Log bill\u{2026}").on_press(move |s: &mut App, tx: &mut Tx| { s.cashflow.link = None; s.log_loan_bill(debt, month, tx); }).build(k).key("cashflow/link/log")));
+            .child(buttons::row_edit("Log bill\u{2026}").on_press(move |s: &mut App, tx: &mut Tx| { s.cashflow.link = None; s.log_loan_bill(debt, month, tx); }).build(k).key("cashflow/link/log")));
     } else {
         let mut list = col().w_full().gap(8.0).role("radiogroup").label("Bills");
         for b in pool.iter().take(60) {
@@ -237,7 +237,7 @@ fn review_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let here: Vec<&Gap> = all.iter().filter(|g| g.month == month).collect();
     let p = Period { from: month.max(span.from), to: month.last_of_month().min(span.to) };
     let f = s.data.flow(p);
-    let mut d = FormDialog::new("cashflow/review", format!("{} {}", month.month_long(), month.year())).in_book(s, k).width(484.0).open(true)
+    let mut d = FormDialog::new("cashflow/review", format!("{} {}", month.month_long(), month.year())).in_book(s, k).width(484.0).open(true).only_looks()
         .description(format!("{}  \u{b7}  {} spent through {}", crate::model::book::plural(f.bills, "bill"), f.spent.format(s.symbol()), p.to.short()));
     let mut months: Vec<Date> = all.iter().map(|g| g.month).collect();
     months.sort_unstable_by(|a, b| b.cmp(a));

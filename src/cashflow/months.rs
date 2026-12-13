@@ -80,7 +80,7 @@ pub fn page(s: &App, k: &Kit, compact: bool) -> Vec<El> {
     if total.bills == 0 {
         out.push(row().w_full().gap(10.0).items_center()
             .child(note(k, "No bills logged for this period. The rate uses recorded bills only.").grow(1.0).w(0.0))
-            .child(crate::ui::buttons::section_action("Add bill\u{2026}").on_press(|s: &mut App, tx: &mut Tx| s.open_add_bill_focused(tx)).build(k).key("cashflow/no-bills-add")));
+            .child(crate::ui::buttons::row_edit("Add bill\u{2026}").on_press(|s: &mut App, tx: &mut Tx| s.open_add_bill_focused(tx)).build(k).key("cashflow/no-bills-add")));
     }
     out.push(table(s, k, &months, &total, !gaps.is_empty(), compact));
     let words = if compact {
@@ -286,7 +286,7 @@ pub fn detail_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         links = links.child(link("cashflow/month-detail/linked", words, true, |s, p| s.show_bills_for(p, true)));
     }
     let mut dialog = FormDialog::new("cashflow/month", format!("{} {}", first.month_long(), first.year()))
-        .in_book(s, k).width(466.0).open(true)
+        .in_book(s, k).width(466.0).open(true).only_looks()
         .description(month_words(p, false))
         .field(table);
     for g in &gaps {
@@ -329,6 +329,8 @@ impl App {
 /// Cash flow's Choose dates dialog: "Show cash flow", previewing entries and bills.
 pub fn dates_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let Some(form) = &s.cashflow.dates else { return };
+    // Dates only choose what is shown: usable in a book that can't be changed.
+    let _looking = crate::ui::edits::looking();
     let blank = |today: Date| DatesForm { from: DateDraft::new(today), to: DateDraft::new(today) };
     let (from, to) = (form.from.date(), form.to.date());
     let fields = row().w_full().gap(17.0).items_start()

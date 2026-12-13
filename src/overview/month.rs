@@ -46,7 +46,7 @@ fn line(s: &App, k: &Kit, sig: &Signal) -> Option<Line> {
             Line { key: "overview/month/reminder".into(), mark: crate::ui::badges::bill(k, &category, &r.payee).disc(30.0), title: r.payee.clone(), under: "Usually logged by now".into(), end: End::Button(button), said, open: None, then: None }
         }
         Signal::Reminders(n) => {
-            let button = buttons::secondary("View reminders").control_size(rune_kit::ControlSize::Small).on_press(open_reminders).build(k).key("overview/month/reminders-action");
+            let button = { let _looking = crate::ui::edits::looking(); buttons::secondary("View reminders") }.control_size(rune_kit::ControlSize::Small).on_press(open_reminders).build(k).key("overview/month/reminders-action");
             Line { key: "overview/month/reminders".into(), mark: Mark(&icons::CALENDAR, theme::book_ink(k, s.book_color())).disc(30.0), title: format!("{n} reminders to review"), under: "Usually logged by now".into(), end: End::Button(button), said: format!("{n} reminders to review"), open: None, then: None }
         }
         Signal::Budget { category, spent, limit } => {

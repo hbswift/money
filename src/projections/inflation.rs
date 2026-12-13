@@ -99,7 +99,8 @@ fn rate_button(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     let button = k.focus_ring(button, 2.0, 2.0);
     let Some(r) = &s.projections.rate else { return button };
     let retire = number(s.data.retire.inflation_bp.clamp(0, crate::model::inflation::MAX_BP as i32) as u32);
-    let field = TextInput::new(&r.edit).label("Other annual rate").width(Some(88.0)).disabled(r.follow)
+    let locked = crate::ui::edits::locked();
+    let field = TextInput::new(&r.edit).label("Other annual rate").width(Some(88.0)).disabled(r.follow || locked)
         .text_style(theme::tabular(k.ty.ui)).invalid(r.error.is_some()).select_all_on_focus(true)
         .trailing(text("%").font(k.ty.ui).color(k.c.text_muted).pr(8.0))
         .on_edit(|s: &mut App| &mut s.projections.rate.get_or_insert_with(Default::default).edit)
@@ -123,7 +124,7 @@ fn rate_button(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         .child(el().w_full().h(1.0).fill(k.c.border_weak))
         .child(row().w_full().gap(8.0).items_center().child(el().grow(1.0))
             .child(Button::new("Cancel").variant(ButtonVariant::Ghost).on_press(|s: &mut App, _: &mut Tx| s.projections.rate = None).build(k).key("projections/inflation-cancel"))
-            .child(Button::new("Apply").variant(ButtonVariant::Contrast).on_press(|s: &mut App, _: &mut Tx| s.apply_inflation_rate()).build(k).key("projections/inflation-apply")));
+            .child(Button::new("Apply").variant(ButtonVariant::Contrast).disabled(locked).on_press(|s: &mut App, _: &mut Tx| s.apply_inflation_rate()).build(k).key("projections/inflation-apply")));
     Popover::new("projections/inflation")
         .trigger(button)
         .label("Inflation")

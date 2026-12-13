@@ -214,8 +214,9 @@ fn this_book(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
             }
             let csv = small("Export CSV\u{2026}")
                 .icon(&icons::FILE)
-                .disabled(s.read_only())
-                .on_press(|s: &mut App, _: &mut Tx| s.open_csv_export(None))
+                .disabled(s.read_only());
+            let csv = if s.read_only() { csv.help(crate::csv::NEWER) } else { csv };
+            let csv = csv.on_press(|s: &mut App, _: &mut Tx| s.open_csv_export(None))
                 .build(k)
                 .key("settings/export-csv");
             c = c.child(row().gap(8.0).pt(4.0).child(reveal).child(export).child(csv));
@@ -247,7 +248,8 @@ fn this_book(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
 /// `roomy`: the page is wide enough for the size and date columns too. Near the smallest
 /// window only the book, its file and its actions fit.
 fn all_books(s: &App, k: &Kit, layer: &mut Vec<El>, roomy: bool) -> El {
-    let new = buttons::section_add("New book…").on_press(|s: &mut App, _: &mut Tx| s.open_new_book()).build(k).key("settings/new-book");
+    // A new book is another book: on while this one can't be changed.
+    let new = { let _looking = crate::ui::edits::looking(); buttons::section_add("New book…") }.on_press(|s: &mut App, _: &mut Tx| s.open_new_book()).build(k).key("settings/new-book");
     let head = |t: &str, w: Option<f32>, end: bool| {
         let t = text(t.to_owned()).font(k.ty.small).color(k.c.text_muted);
         let t = if end { t.align(rune::Align::End) } else { t };

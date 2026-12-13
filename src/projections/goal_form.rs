@@ -153,7 +153,7 @@ fn accounts(s: &App, k: &Kit, f: &GoalForm) -> El {
         let balance = snapshot.and_then(|x| x.balance(id));
         let name = if a.archived { format!("{} (Archived)", a.name) } else { a.name.clone() };
         let said = format!("Count {}, {}", a.name, balance.map_or("Balance not recorded".to_owned(), |b| b.format(sym)));
-        let check = Checkbox::new(on).label(said).hide_label().on_toggle(move |s: &mut App| {
+        let check = Checkbox::new(on).disabled(crate::ui::edits::locked()).label(said).hide_label().on_toggle(move |s: &mut App| {
             let f = form(s);
             if let Some(p) = f.accounts.iter().position(|x| *x == id) { f.accounts.remove(p); } else { f.accounts.push(id); }
             f.errors.accounts = None;
@@ -220,7 +220,7 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .submit(if f.editing.is_some() { "Save changes" } else { "Save goal" }, |s: &mut App, _: &mut Tx| s.save_goal_form())
             .on_cancel(|s: &mut App, _: &mut Tx| s.projections.goals.form = None);
         if let Some(id) = f.editing {
-            d = d.preview(row().child(crate::ui::buttons::section_action("Delete\u{2026}").on_press(move |s: &mut App, _: &mut Tx| s.projections.goals.deleting = Some(id)).build(k).key("projections/goal/delete")));
+            d = d.preview(row().child(crate::ui::buttons::row_edit("Delete\u{2026}").on_press(move |s: &mut App, _: &mut Tx| s.projections.goals.deleting = Some(id)).build(k).key("projections/goal/delete")));
         }
         d.build(k, layer);
     }

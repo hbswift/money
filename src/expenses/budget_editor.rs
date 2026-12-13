@@ -122,7 +122,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         let current = match r.cadence { Cadence::Monthly => "monthly", Cadence::Yearly => "yearly" };
         let mut quiet = k.clone();
         quiet.c.text_base = k.c.text_muted;
-        let cadence = Select::options(format!("expenses/budget-editor/often-{}", r.category), &cadences)
+        let cadence = Select::options(format!("expenses/budget-editor/often-{}", r.category), &cadences).disabled(crate::ui::edits::locked())
             .label(format!("How often for {name}"))
             .current(Some(current))
             .open_state(&r.menu, move |s: &mut App| &mut row_mut(s, i).menu)

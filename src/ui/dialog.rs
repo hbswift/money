@@ -84,6 +84,7 @@ pub struct FormDialog<S> {
     enabled: bool,
     book: Option<El>,
     preview: Option<El>,
+    looks: bool,
 }
 
 impl<S: 'static> FormDialog<S> {
@@ -105,7 +106,16 @@ impl<S: 'static> FormDialog<S> {
             enabled: true,
             book: None,
             preview: None,
+            looks: false,
         }
+    }
+
+    /// A dialog that only shows something (its button is Done): it stays usable in a book
+    /// that can't be changed (`ui::edits`), whatever it holds that would change the book
+    /// still built disabled.
+    pub fn only_looks(mut self) -> Self {
+        self.looks = true;
+        self
     }
 
     /// For data entry, keep the destination book in view and the action bar
@@ -195,7 +205,7 @@ impl<S: 'static> FormDialog<S> {
     /// Mounts the dialog in `layer` when open (nothing otherwise).
     pub fn build(self, k: &Kit, layer: &mut Vec<El>) {
         // A book that can't be changed (`ui::edits`): its forms can't be submitted, and say why.
-        let locked = super::edits::locked();
+        let locked = super::edits::locked() && !self.looks;
         let mut submit = Button::new(self.submit_label).variant(ButtonVariant::Contrast).disabled(!self.enabled || locked);
         if self.secondary.is_some() {
             submit = keycap(submit, k, RETURN_KEYCAP).shortcut("enter");
@@ -240,7 +250,7 @@ impl<S: 'static> FormDialog<S> {
             body = body.child(text(super::edits::WHY).font(k.ty.ui).color(k.c.text_muted).wrap().role("status").key(format!("{}/locked", self.key)));
         }
         body = body.children(self.fields);
-        if let Some((label, handler)) = self.secondary.filter(|_| !locked) {
+        if let Some((label, handler)) = self.secondary.filter(|_| !super::edits::locked()) {
             let second = keycap(Button::new(label).variant(ButtonVariant::Neutral), k, STAY_KEYCAP).shortcut("cmd+enter");
             let second = press(second, &Some(handler.clone())).build(k);
             footer = footer.child(second.key(format!("{}/secondary", self.key)));

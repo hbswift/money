@@ -124,6 +124,8 @@ pub fn nothing_tagged(s: &App, k: &Kit, w: &crate::model::spending::Window) -> E
             message = format!("{message} Across all years it has {}.", facts(s, &all));
         }
     }
+    // Clearing a filter changes nothing in the book.
+    let _looking = crate::ui::edits::looking();
     EmptyState::new(format!("Nothing tagged {within}"), message)
         .icon(&icons::EXPENSES)
         .action("expenses/tags-empty-clear", "Show all bills", |s: &mut App, _: &mut Tx| s.clear_tag_filter())

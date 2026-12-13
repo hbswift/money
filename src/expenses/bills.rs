@@ -48,7 +48,9 @@ pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &crate::model::
         .build(&theme::segments(k)).key("expenses/lower-tabs");
     let export = rune_kit::Button::new("Export CSV\u{2026}").variant(rune_kit::ButtonVariant::Neutral)
         .control_size(rune_kit::ControlSize::Small).icon(&icons::FILE)
-        .on_press(|s: &mut App, _: &mut Tx| {
+        .disabled(s.read_only());
+    let export = if s.read_only() { export.help(crate::csv::NEWER) } else { export };
+    let export = export.on_press(|s: &mut App, _: &mut Tx| {
             let from = if s.expenses.payees_tab { crate::csv::Origin::Payees } else if s.expenses.grid_tab { crate::csv::Origin::Grid } else { crate::csv::Origin::Bills };
             s.open_csv_export(Some(from));
         })
@@ -145,11 +147,11 @@ fn budget_line(s: &App, d: &Data, k: &Kit, drill: super::Drill, ids: &[BillId]) 
 
 fn actions(k: &Kit, current: Option<BillId>) -> El {
     row().items_center().gap(2.0)
-        .child(ui::buttons::row_edit("Edit…").disabled(current.is_none())
+        .child(ui::buttons::row_edit("Edit…").disabled(current.is_none() || crate::ui::edits::locked())
             .on_press(move |s: &mut App, tx: &mut Tx| {
                 if let Some(id) = current { s.open_edit_bill_focused(id, tx); }
             }).build(k).key("expenses/bills/edit"))
-        .child(ui::buttons::row_edit("Delete…").disabled(current.is_none())
+        .child(ui::buttons::row_edit("Delete…").disabled(current.is_none() || crate::ui::edits::locked())
             .on_press(move |s: &mut App, _: &mut Tx| {
                 if let Some(id) = current { s.ask_delete_bill(id); }
             }).build(k).key("expenses/bills/delete"))

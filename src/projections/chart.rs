@@ -197,7 +197,7 @@ fn stale(s: &App, k: &Kit, snapshot: Date) -> Option<El> {
                     .shrink()
                     .min_w(0.0),
             )
-            .child(buttons::section_action("Update balances").on_press(crate::menu::update_balances).build(k).key("projections/stale-update"))
+            .child(buttons::row_edit("Update balances").on_press(crate::menu::update_balances).build(k).key("projections/stale-update"))
     })
 }
 

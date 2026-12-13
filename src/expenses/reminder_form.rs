@@ -214,7 +214,7 @@ fn reminder_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         let current = f.category.map(|c| c.to_string());
         let mut field = col().w_full().gap(6.0)
             .child(text("Category").font(k.ty.ui_medium).color(k.c.text_base))
-            .child(Select::options("expenses/reminder/category", &options).appearance(rune_kit::SelectAppearance::Field).fill().label("Category").placeholder("Choose a category")
+            .child(Select::options("expenses/reminder/category", &options).disabled(crate::ui::edits::locked()).appearance(rune_kit::SelectAppearance::Field).fill().label("Category").placeholder("Choose a category")
                 .invalid(f.category_error.is_some()).current(current.as_deref())
                 .open_state(&f.category_menu, |s: &mut App| &mut form(s).category_menu)
                 .on_choose(|s: &mut App, id: &str, _: &mut Tx| {
@@ -238,7 +238,7 @@ fn reminder_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let current = f.every.to_string();
     let repeat = col().grow(1.0).w(0.0).gap(6.0)
         .child(text("Repeat").font(k.ty.ui_medium).color(k.c.text_base))
-        .child(Select::options("expenses/reminder/every", &every).appearance(rune_kit::SelectAppearance::Field).fill().label("Repeat").current(Some(&current))
+        .child(Select::options("expenses/reminder/every", &every).disabled(crate::ui::edits::locked()).appearance(rune_kit::SelectAppearance::Field).fill().label("Repeat").current(Some(&current))
             .open_state(&f.every_menu, |s: &mut App| &mut form(s).every_menu)
             .on_choose(|s: &mut App, id: &str, _: &mut Tx| form(s).every = id.parse().unwrap_or(1))
             .build(k, layer).w_full().key("expenses/reminder/every-trigger"));
@@ -256,7 +256,7 @@ fn reminder_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     };
     dialog = dialog.field(col().w_full().gap(6.0)
         .child(text("When I log a bill").font(k.ty.ui_medium).color(k.c.text_base))
-        .child(Select::options("expenses/reminder/fill", &fills).appearance(rune_kit::SelectAppearance::Field).fill().label("When I log a bill").current(Some(if f.fill { "fill" } else { "blank" }))
+        .child(Select::options("expenses/reminder/fill", &fills).disabled(crate::ui::edits::locked()).appearance(rune_kit::SelectAppearance::Field).fill().label("When I log a bill").current(Some(if f.fill { "fill" } else { "blank" }))
             .open_state(&f.fill_menu, |s: &mut App| &mut form(s).fill_menu)
             .on_choose(|s: &mut App, id: &str, _: &mut Tx| form(s).fill = id == "fill")
             .build(k, layer).w_full())
@@ -267,10 +267,10 @@ fn reminder_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .child(crate::ui::buttons::section_action("Show reminder").on_press(move |s: &mut App, tx: &mut Tx| s.open_edit_reminder(id, tx)).build(k).key("expenses/reminder/show-duplicate")));
     }
     if let Some(id) = f.editing {
-        let pause = crate::ui::buttons::section_action(if f.paused { "Resume reminder" } else { "Pause reminder" })
+        let pause = crate::ui::buttons::row_edit(if f.paused { "Resume reminder" } else { "Pause reminder" })
             .on_press(|s: &mut App, _: &mut Tx| { let f = form(s); f.paused = !f.paused; })
             .build(k).key("expenses/reminder/pause");
-        let delete = crate::ui::buttons::section_action("Delete\u{2026}")
+        let delete = crate::ui::buttons::row_edit("Delete\u{2026}")
             .on_press(move |s: &mut App, _: &mut Tx| s.expenses.delete_reminder = Some(id))
             .build(k).key("expenses/reminder/delete");
         dialog = dialog.field(row().w_full().gap(8.0).child(pause).child(delete));
@@ -344,7 +344,7 @@ fn match_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             dialog = dialog.field(col().w_full().gap(4.0).items_center().py(16.0)
                 .child(text("No matching bills").font(k.ty.ui_medium).color(k.c.text_base))
                 .child(text("Try another payee or log the bill yourself.").font(k.ty.small).color(k.c.text_muted))
-                .child(crate::ui::buttons::section_action("Log bill\u{2026}").on_press(move |s: &mut App, tx: &mut Tx| {
+                .child(crate::ui::buttons::row_edit("Log bill\u{2026}").on_press(move |s: &mut App, tx: &mut Tx| {
                     s.expenses.matching = None;
                     s.open_reminder_bill(rid, i, tx);
                 }).build(k).key("expenses/match/log")));

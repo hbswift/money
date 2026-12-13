@@ -113,7 +113,7 @@ fn category_row(s: &App, k: &Kit, c: &ExpenseCategory) -> El {
         .min_w(0.0)
         .child(text(c.name.clone()).font(k.ty.ui_medium).color(ink).single_line().truncate().shrink().min_w(0.0))
         .child(text(facts.join(" · ")).font(k.ty.small).color(k.c.text_muted).single_line().truncate().shrink().min_w(0.0));
-    let small = |label: &str| buttons::section_action(label.to_owned());
+    let small = |label: &str| buttons::row_edit(label.to_owned());
     let mut actions = row().gap(2.0).items_center().child(
         small("Edit…").on_press(move |s: &mut App, _: &mut Tx| s.open_edit_category(id)).build(k).key(format!("expenses/category-{id}/edit")),
     );

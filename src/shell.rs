@@ -277,8 +277,11 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
     if s.read_only() {
         bar.actions.clear();
     }
+    // Making, opening or exporting books never changes the one on screen.
     crate::books::dialogs(s, &k, &mut layer);
     crate::csv::dialog(s, &k, &mut layer);
+    // The dialogs the screens share are a newer book's too: built disabled the same way.
+    let off = crate::ui::edits::Off::new(s.read_only());
     // The bill form and Link a bill open from other screens too (Net worth's Saved vs grew,
     // the Overview): mounted wherever their own screen isn't.
     if s.route != Route::Expenses && s.books.locked.is_none() {
@@ -292,6 +295,7 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
     if s.books.locked.is_none() {
         crate::networth::link_question::dialog(s, &k, &mut layer);
     }
+    drop(off);
     let sidebar_w = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
     let (toolbar, scope_row) = toolbar(s, &k, &mut layer, bar, cx.window_size().0 - sidebar_w, cx.titlebar_inset());
     let mut main = col().key("main").w_full().h_full().min_h(0.0);

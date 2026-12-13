@@ -464,6 +464,9 @@ fn history(s: &App, k: &Kit, layer: &mut Vec<El>, fit: Fit) -> El {
 
 /// The Backups page, under Settings.
 pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
+    // Nothing here changes the book on screen (a restore is a new book; the folder is this
+    // Mac's): usable in a book that can't be changed.
+    let _looking = crate::ui::edits::looking();
     let missing = s.backups.state.folder.as_ref().is_some_and(|f| f.failure.is_some());
     let deleted_note = s.backups.deleted_scope && shown(s).1.is_some();
     let fit = Fit::of(s, cx, missing || deleted_note);

@@ -69,3 +69,111 @@ fn menu_commands_and_shortcuts_open_no_form_and_edits_change_nothing() {
     assert_eq!(rt.state.data.bills.len(), bills);
     assert!(!rt.state.is_dirty());
 }
+
+/// The designed household (reminders due, linked loans, receipts), saved by a newer Money.
+fn newer_home(route: Route) -> App {
+    let mut d = crate::model::household::household();
+    d.level = LEVEL + 1;
+    App::scene(d, route)
+}
+
+/// A window tall enough to show a whole page.
+fn tall(app: App) -> rune::Runtime<App> {
+    let mut rt = crate::rune_app().init(move || app).headless_runtime((1180.0, 2600.0), rune::Env::new(false, 1.0));
+    rt.set_strict_keys(true);
+    frames(&mut rt, 3);
+    rt
+}
+
+fn off(tree: &serde_json::Value, key: &str) -> bool {
+    let n = node(tree, key).unwrap_or_else(|| panic!("no {key}: {tree}"));
+    has_state(n, "disabled")
+}
+
+/// The input inside a field (the kit keys every editor `input`).
+fn input_off(tree: &serde_json::Value, key: &str) -> bool {
+    let n = node(tree, key).unwrap_or_else(|| panic!("no {key}: {tree}"));
+    has_state(node(n, "input").unwrap_or(n), "disabled")
+}
+
+#[test]
+fn whatever_would_change_the_book_is_off_wherever_it_is_built() {
+    let mut app = newer_home(Route::Expenses);
+    app.set_expenses_view(crate::expenses::View::Recurring);
+    let mut rt = tall(app);
+    let tree = rt.accessibility_json();
+    // A reminder's actions (Skip once, Use existing… or Review…, Log bill…).
+    assert!(off(&tree, "expenses/due/skip"));
+    assert!(off(&tree, "expenses/due/log"));
+    assert!(node(&tree, "expenses/due/review").or_else(|| node(&tree, "expenses/due/existing")).is_some_and(|n| has_state(n, "disabled")), "{tree}");
+    // A selected bill's Edit… and Delete…, which used to come back on with the selection.
+    rt.update(|s, _| s.set_expenses_view(crate::expenses::View::Spending));
+    frames(&mut rt, 3);
+    let newest = rt.state.data.bills.iter().max_by_key(|b| (b.date, b.id)).map(|b| b.id).unwrap_or_else(|| panic!("no bills"));
+    rt.click(&format!("bill-{newest}"));
+    frames(&mut rt, 2);
+    let tree = rt.accessibility_json();
+    assert!(off(&tree, "expenses/bills/edit"));
+    assert!(off(&tree, "expenses/bills/delete"));
+    // Export CSV… says why it's off (B7).
+    assert!(off(&tree, "expenses/export-csv"));
+    assert!(shows_text(&tree, crate::csv::NEWER), "{tree}");
+    // The dialogs the screens share (the bill form from Net worth, Link a bill from Saved vs
+    // grew): built off like the screens' own.
+    rt.update(|s, _| {
+        s.navigate(Route::NetWorth);
+        s.open_edit_bill(newest);
+    });
+    frames(&mut rt, 3);
+    let tree = rt.accessibility_json();
+    assert!(off(&tree, "expenses/bill/submit"));
+    assert!(shows_text(&tree, crate::ui::edits::WHY), "{tree}");
+    rt.update(|s, _| s.expenses.form = None);
+    frames(&mut rt, 2);
+    let debt = rt.state.data.accounts.iter().find(|a| a.is_liability() && !a.archived).map(|a| a.id).unwrap_or_else(|| panic!("no debt"));
+    rt.update(|s, _| s.open_link_bill(debt, s.today.first_of_month()));
+    frames(&mut rt, 3);
+    let tree = rt.accessibility_json();
+    assert!(off(&tree, "cashflow/link/submit"), "{tree}");
+    assert!(!rt.state.is_dirty());
+}
+
+#[test]
+fn what_only_looks_filters_or_goes_elsewhere_stays_on() {
+    let mut rt = tall(newer_home(Route::Expenses));
+    // Choose dates: both fields and Show spending.
+    rt.update(|s, _| s.open_choose_dates());
+    frames(&mut rt, 3);
+    let tree = rt.accessibility_json();
+    assert!(!off(&tree, "expenses/dates/submit"), "{tree}");
+    assert!(!shows_text(&tree, crate::ui::edits::WHY), "{tree}");
+    rt.click("expenses/dates/submit");
+    frames(&mut rt, 2);
+    assert!(rt.state.expenses.dates.is_none());
+    // A month's detail on Cash flow: Done closes it; Add income… isn't offered.
+    rt.update(|s, _| {
+        s.navigate(Route::CashFlow);
+        s.cashflow.month = Some(s.today.first_of_month());
+    });
+    frames(&mut rt, 3);
+    let tree = rt.accessibility_json();
+    assert!(!off(&tree, "cashflow/month/submit"), "{tree}");
+    assert!(!shows_text(&tree, "Add income"), "{tree}");
+    rt.click("cashflow/month/submit");
+    frames(&mut rt, 2);
+    assert!(rt.state.cashflow.month.is_none());
+    // Goals' what-if target can be typed in.
+    rt.update(|s, _| {
+        s.navigate(Route::Projections);
+        s.projections.view = crate::projections::View::Goals;
+    });
+    frames(&mut rt, 3);
+    let tree = rt.accessibility_json();
+    assert!(!input_off(&tree, "projections/goals/target"), "{tree}");
+    // New book… makes another book.
+    rt.update(|s, _| s.navigate(Route::Settings));
+    frames(&mut rt, 3);
+    let tree = rt.accessibility_json();
+    assert!(!off(&tree, "settings/new-book"), "{tree}");
+    assert!(!rt.state.is_dirty());
+}

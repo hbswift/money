@@ -255,7 +255,7 @@ fn review_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .child(cell(3, col().items_end().child(text(amount).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base)).child(text(caption).font(k.ty.small).color(k.c.text_muted)), true))
             .child(row().w(12.0).child(icon(&icons::CHEVRON_RIGHT, 12.0).color(k.c.icon_muted))));
     }
-    FormDialog::new("networth/portfolio/review-dialog", "Review balances").in_book(s, k).width(542.0).open(true)
+    FormDialog::new("networth/portfolio/review-dialog", "Review balances").in_book(s, k).only_looks().width(542.0).open(true)
         .field(t)
         .field(text("Current holdings can change between snapshots. Select an account to check its values. Net worth uses the snapshot balances.").font(k.ty.small).color(k.c.text_muted).wrap())
         .submit("Done", |s: &mut App, _: &mut Tx| s.networth.portfolio.review = false)

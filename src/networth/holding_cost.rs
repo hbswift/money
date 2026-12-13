@@ -67,7 +67,7 @@ pub fn table(s: &App, k: &Kit, holdings: &[&Holding], al: &Allocation, shade: im
         let label = h.label().to_owned();
         let cost_el = match h.cost {
             Some(c) => text(c.format(sym)).font(theme::tabular(k.ty.ui)).color(k.c.text_base).single_line(),
-            None => crate::ui::buttons::section_action("Add cost\u{2026}").on_press(move |s: &mut App, tx: &mut Tx| s.open_edit_holding_cost(id, tx)).build(k)
+            None => crate::ui::buttons::row_edit("Add cost\u{2026}").on_press(move |s: &mut App, tx: &mut Tx| s.open_edit_holding_cost(id, tx)).build(k)
                 .label(format!("Add cost for {label}\u{2026}")).key(format!("networth/holdings/add-cost-{id}")),
         };
         let gain_el = gain(h).map_or_else(dash, |g| MoneyText::new(g, sym).change().style(theme::tabular(k.ty.ui)).build(k));

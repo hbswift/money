@@ -207,7 +207,7 @@ fn amounts_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &SavedForm) {
             };
             let account = ln.account;
             let label = if p.bills == 1 { format!("Review 1 linked bill for {}, net paid in {}", acc.name, total.format_signed(sym)) } else { format!("Review {} linked bills for {}, net paid in {}", p.bills, acc.name, total.format_signed(sym)) };
-            (crate::ui::buttons::section_action(words).on_press(move |s: &mut App, _: &mut Tx| s.open_saved_payments(account)).build(k)
+            (crate::ui::buttons::row_edit(words).on_press(move |s: &mut App, _: &mut Tx| s.open_saved_payments(account)).build(k)
                 .label(label).key(format!("networth/saved-form/bills-{}", acc.id)),
              text(total.format_signed(sym)).font(theme::tabular(k.ty.ui)).color(k.c.text_base).single_line(), Some(total))
         } else {
@@ -220,7 +220,7 @@ fn amounts_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &SavedForm) {
             // a net figure typed when there is none (B4, point 2).
             let what_el = if d.payable_debts().iter().any(|x| x.id == acc.id) {
                 let (debt, first, next) = (acc.id, e.date, l.date);
-                crate::ui::buttons::section_action("Link a bill\u{2026}").on_press(move |s: &mut App, _: &mut Tx| s.open_link_bill_span(debt, first, next)).build(k)
+                crate::ui::buttons::row_edit("Link a bill\u{2026}").on_press(move |s: &mut App, _: &mut Tx| s.open_link_bill_span(debt, first, next)).build(k)
                     .append_control_description(format!("Link an existing bill for {} instead of entering an amount.", acc.name))
                     .key(format!("networth/saved-form/link-{}", acc.id))
             } else {
@@ -247,7 +247,7 @@ fn amounts_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &SavedForm) {
         .child(text("A blank means unknown. Enter 0 for none.").font(k.ty.small).color(k.c.text_muted).grow(1.0).w(0.0));
     if blanks > 0 {
         let words = if blanks == 1 { format!("Set 1 blank to {zero}") } else { format!("Set {blanks} blanks to {zero}") };
-        helper = helper.child(crate::ui::buttons::section_action(words).on_press(|s: &mut App, _: &mut Tx| s.zero_saved_blanks()).build(k).key("networth/saved-form/zero"));
+        helper = helper.child(crate::ui::buttons::row_edit(words).on_press(|s: &mut App, _: &mut Tx| s.zero_saved_blanks()).build(k).key("networth/saved-form/zero"));
     }
     let note = if any_linked { "Loan amounts come from linked bills. Select the bill count to adjust for borrowing. Enter both sides of a transfer and use a minus sign for withdrawals." } else { "Enter both sides of a transfer and use a minus sign for withdrawals." };
     FormDialog::new("networth/saved-form", "Money in and out").in_book(s, k).width(667.0).open(true)
@@ -296,7 +296,7 @@ fn payments_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &SavedForm, a: &Adj
         .field(col().w_full().gap(6.0)
             .child(row().w_full().items_center()
                 .child(text("Linked bills").font(k.ty.ui_medium).color(k.c.text_base).grow(1.0))
-                .child(crate::ui::buttons::section_action("Link a bill\u{2026}").on_press(move |s: &mut App, _: &mut Tx| s.open_link_bill_span(debt, first, next)).build(k).key("networth/saved-payments/link")))
+                .child(crate::ui::buttons::row_edit("Link a bill\u{2026}").on_press(move |s: &mut App, _: &mut Tx| s.open_link_bill_span(debt, first, next)).build(k).key("networth/saved-payments/link")))
             .child(rune::el().w_full().h(30.0 + 43.0 * bills.len().min(5) as f32).scroll(rune::ScrollSpec::default()).child(list)))
         .field(field)
         .field(row().w_full().py(11.0).px(13.0).radius(10.0).fill(theme::tint(k)).role("status")

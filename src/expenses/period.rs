@@ -65,6 +65,8 @@ pub fn picker(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
 /// spending, off while the dates are incomplete or reversed.
 pub fn dates_dialog(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>) {
     let Some(form) = &s.expenses.dates else { return };
+    // Dates only choose what is shown: usable in a book that can't be changed.
+    let _looking = crate::ui::edits::looking();
     let (from, to) = (form.from.date(), form.to.date());
     let fields = row().w_full().gap(17.0).items_start()
         .child(col().grow(1.0).w(0.0).child(DateInput::new(&form.from).label("From").inline(true).key("expenses/dates/from")

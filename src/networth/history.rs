@@ -26,7 +26,7 @@ pub fn selected(s: &App) -> Option<SnapshotId> {
 fn list(s: &App, k: &Kit, history: &[HistoryEntry]) -> El {
     let sel = selected(s);
     let edit = buttons::row_edit("Edit…")
-        .disabled(sel.is_none())
+        .disabled(sel.is_none() || crate::ui::edits::locked())
         .on_press(|s: &mut App, _: &mut Tx| {
             if let Some(id) = selected(s) {
                 s.open_update_balances(Some(id));
@@ -35,7 +35,7 @@ fn list(s: &App, k: &Kit, history: &[HistoryEntry]) -> El {
         .build(k)
         .key("networth/snapshot-edit");
     let delete = buttons::row_edit("Delete…")
-        .disabled(sel.is_none())
+        .disabled(sel.is_none() || crate::ui::edits::locked())
         .on_press(|s: &mut App, _: &mut Tx| s.networth.delete_snapshot = selected(s))
         .build(k)
         .key("networth/snapshot-delete");

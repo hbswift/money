@@ -249,7 +249,7 @@ fn receipt_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ReceiptForm) {
         .in_book(s, k).width(462.0).open(true)
         .field(top).field(details.mb(8.0));
     if let Some(id) = f.editing {
-        d = d.field(row().w_full().child(crate::ui::buttons::section_action("Delete\u{2026}")
+        d = d.field(row().w_full().child(crate::ui::buttons::row_edit("Delete\u{2026}")
             .on_press(move |s: &mut App, _: &mut Tx| s.cashflow.delete = Some(id)).build(k).key("cashflow/receipt/delete")))
             .submit("Save changes", |s: &mut App, _: &mut Tx| { s.save_receipt(false, false); });
     } else {

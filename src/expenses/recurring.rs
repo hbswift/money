@@ -226,15 +226,15 @@ fn due(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> El {
             };
             let name = category_label(&s.data, r.category);
             let payee = r.payee.clone();
-            let skip = buttons::section_action("Skip once")
+            let skip = buttons::row_edit("Skip once")
                 .on_press(move |s: &mut App, _: &mut Tx| s.skip_reminder(id, i)).build(k)
                 .label(format!("Skip {payee} on {}", date_words(date, s.today))).key("expenses/due/skip");
             let other = if matches.is_empty() {
-                rune_kit::Button::new("Use existing\u{2026}").variant(rune_kit::ButtonVariant::Neutral).control_size(rune_kit::ControlSize::Small)
+                rune_kit::Button::new("Use existing\u{2026}").variant(rune_kit::ButtonVariant::Neutral).control_size(rune_kit::ControlSize::Small).disabled(crate::ui::edits::locked())
                     .on_press(move |s: &mut App, _: &mut Tx| s.open_reminder_match(id, i, true)).build(k)
                     .label(format!("Use an existing bill for {payee}\u{2026}")).key("expenses/due/existing")
             } else {
-                rune_kit::Button::new("Review\u{2026}").variant(rune_kit::ButtonVariant::Neutral).control_size(rune_kit::ControlSize::Small)
+                rune_kit::Button::new("Review\u{2026}").variant(rune_kit::ButtonVariant::Neutral).control_size(rune_kit::ControlSize::Small).disabled(crate::ui::edits::locked())
                     .on_press(move |s: &mut App, _: &mut Tx| s.open_reminder_match(id, i, false)).build(k)
                     .label(format!("Review a possible match for {payee}\u{2026}")).key("expenses/due/review")
             };
