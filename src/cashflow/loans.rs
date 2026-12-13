@@ -115,6 +115,13 @@ impl App {
         self.cashflow.link = Some(LinkDialog { debt, span: Some(span), ..LinkDialog::default() });
     }
 
+    /// Link a bill… for `debt` over Saved vs grew's pair: its included dates, `from` up to the
+    /// day before `to` (B4, point 8).
+    pub fn open_link_bill_span(&mut self, debt: AccountId, from: Date, to: Date) {
+        self.cashflow.review = None;
+        self.cashflow.link = Some(LinkDialog { debt, span: Some(Period { from, to: to.add_days(-1) }), ..LinkDialog::default() });
+    }
+
     /// Log bill… for `debt`: the reminder's prefilled form when one is due in that month,
     /// else the ordinary bill form with the debt chosen and the month's latest elapsed day.
     pub fn log_loan_bill(&mut self, debt: AccountId, month: Date, tx: &mut Tx) {
@@ -147,6 +154,12 @@ impl App {
             let (i, d) = r.next();
             (Some(d.first_of_month()) == month).then_some((r.id, i))
         }).collect();
+        let mut trial = self.data.clone();
+        if let Some(b) = trial.bills.iter_mut().find(|b| b.id == id) {
+            b.debt = Some(l.debt);
+        }
+        let Some(links) = self.links_settled(crate::networth::link_question::Then::LinkBill, &trial) else { return };
+        self.clear_replaced_drafts(&links);
         self.edit(|d| {
             if let Some(b) = d.bills.iter_mut().find(|b| b.id == id) {
                 b.debt = Some(l.debt);
@@ -154,6 +167,7 @@ impl App {
             if let [(rid, i)] = occurrence.as_slice() {
                 d.resolve_reminder(*rid, *i, Some(id));
             }
+            d.resolve_link_changes(&links);
         });
         self.cashflow.link = None;
     }

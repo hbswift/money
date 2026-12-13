@@ -278,9 +278,17 @@ pub fn delete_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         bill.amount.format(s.symbol()),
         bill.date.short()
     );
-    ConfirmDialog::new("expenses/delete-bill", "Delete this bill?", what)
-        .open(true)
-        .confirm("Delete bill", |s: &mut App, _: &mut Tx| s.confirm_delete_bill())
+    // Deleting the last linked bill in a Saved vs grew pair takes its adjustment too: said
+    // here (B4, point 4), and confirming agrees.
+    let mut trial = s.data.clone();
+    trial.delete_bill(bill.id);
+    let orphaned = s.link_changes_to(&trial);
+    let mut d = ConfirmDialog::new("expenses/delete-bill", "Delete this bill?", what).open(true);
+    if !orphaned.is_empty() {
+        let lines = crate::networth::link_question::lines(s, &orphaned, true);
+        d = d.cancel_is_default().body(rune::col().w_full().gap(8.0).children(lines.into_iter().map(|l| rune::text(l).font(k.ty.ui).color(k.c.text_base).wrap().w_full())).key("expenses/delete-bill/adjustments"));
+    }
+    d.confirm("Delete bill", |s: &mut App, _: &mut Tx| s.confirm_delete_bill())
         .on_cancel(|s: &mut App, _: &mut Tx| s.expenses.delete = None)
         .build(k, layer);
 }

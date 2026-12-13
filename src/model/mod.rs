@@ -35,6 +35,7 @@ pub mod reminders;
 pub mod retire;
 pub mod retention;
 pub mod saved;
+pub mod saved_links;
 pub mod goals;
 pub mod month;
 pub mod inflation;

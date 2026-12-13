@@ -102,13 +102,25 @@ impl App {
         let debt = f.debt;
         let from = f.from;
         let input = BillInput { date, category, amount, payee: f.payee.value().to_owned(), note: f.note.value().to_owned(), tags, debt };
-        match f.editing {
+        let editing = f.editing;
+        // Saved vs grew: the first linked bill in a pair replaces a typed amount, the last one
+        // leaving orphans an adjustment. Asked first; resolved in the same edit.
+        let mut trial = self.data.clone();
+        match editing {
+            Some(id) => { trial.update_bill(id, input.clone()); }
+            None => { trial.add_bill(input.clone()); }
+        }
+        let then = crate::networth::link_question::Then::SaveBill { stay };
+        let links = self.links_settled(then, &trial)?;
+        self.clear_replaced_drafts(&links);
+        match editing {
             Some(id) => {
                 // A bill made a refund, or moved off the debt its reminder pays, opens that
                 // reminder's occurrence again.
                 let reopen = self.data.reminders.iter().any(|r| r.resolves(id) && (amount <= crate::model::Money::ZERO || (r.debt.is_some() && r.debt != debt)));
                 let reopened = self.edit(|d| {
                     d.update_bill(id, input);
+                    d.resolve_link_changes(&links);
                     if reopen { d.reopen_for_bill(id) } else { Vec::new() }
                 });
                 self.expenses.form = None;
@@ -119,7 +131,11 @@ impl App {
                 Some(id)
             }
             None => {
-                let id = self.edit(|d| d.add_bill(input));
+                let id = self.edit(|d| {
+                    let id = d.add_bill(input);
+                    d.resolve_link_changes(&links);
+                    id
+                });
                 if let Some((rid, i)) = from {
                     self.answer_reminder(rid, i, id, amount, debt);
                 }
@@ -149,9 +165,18 @@ impl App {
     /// Deletes the bill waiting for confirmation (an occurrence it answered is open again).
     pub fn confirm_delete_bill(&mut self) {
         if let Some(id) = self.expenses.delete.take() {
+            // The delete confirmation names an adjustment it would orphan: confirming it agrees.
+            let mut trial = self.data.clone();
+            trial.delete_bill(id);
+            let then = crate::networth::link_question::Then::DeleteBill(id);
+            if self.networth.link_ok.is_none() && !self.link_changes_to(&trial).is_empty() {
+                self.networth.link_ok = Some(then);
+            }
+            let Some(links) = self.links_settled(then, &trial) else { return };
             let reopened = self.edit(|d| {
                 let r = d.reopen_for_bill(id);
                 d.delete_bill(id);
+                d.resolve_link_changes(&links);
                 r
             });
             if let Some((rid, date)) = reopened.first() {

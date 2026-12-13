@@ -138,6 +138,8 @@ impl App {
                     Ok(_) => {
                         self.books.delete = None;
                         self.books.list.retain(|b| b.name != name);
+                        // A later book given this name starts with Today's money off.
+                        self.projections.real_books.retain(|b| !b.eq_ignore_ascii_case(&name));
                         if self.books.note.as_deref() == Some(&name) {
                             self.books.note = None;
                         }

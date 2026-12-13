@@ -287,6 +287,11 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
     if s.route != Route::CashFlow && s.books.locked.is_none() {
         crate::cashflow::shared_dialogs(s, &k, &mut layer);
     }
+    // Saved vs grew's question about a typed amount or an adjustment, over whichever dialog
+    // asked it.
+    if s.books.locked.is_none() {
+        crate::networth::link_question::dialog(s, &k, &mut layer);
+    }
     let sidebar_w = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
     let (toolbar, scope_row) = toolbar(s, &k, &mut layer, bar, cx.window_size().0 - sidebar_w, cx.titlebar_inset());
     let mut main = col().key("main").w_full().h_full().min_h(0.0);

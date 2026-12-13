@@ -216,8 +216,17 @@ fn amounts_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &SavedForm) {
             let field = AmountField::new(&ln.draft, sym).bare().placeholder("Unknown").label(format!("Net paid in to {}", acc.name))
                 .column(118.0, 29.0).key(format!("networth/saved-form/amount-{}", acc.id));
             let field = if i == 0 { field.autofocus().select_all_on_focus() } else { field.select_all_on_focus() };
-            (text(what(acc.category)).font(k.ty.ui).color(k.c.text_muted).single_line(),
-             field.build(k, move |s: &mut App| &mut line(s, i).draft), parsed)
+            // A loan with no bill in the pair: Link a bill… (an existing bill, never retyped), or
+            // a net figure typed when there is none (B4, point 2).
+            let what_el = if d.payable_debts().iter().any(|x| x.id == acc.id) {
+                let (debt, first, next) = (acc.id, e.date, l.date);
+                crate::ui::buttons::section_action("Link a bill\u{2026}").on_press(move |s: &mut App, _: &mut Tx| s.open_link_bill_span(debt, first, next)).build(k)
+                    .append_control_description(format!("Link an existing bill for {} instead of entering an amount.", acc.name))
+                    .key(format!("networth/saved-form/link-{}", acc.id))
+            } else {
+                text(what(acc.category)).font(k.ty.ui).color(k.c.text_muted).single_line()
+            };
+            (what_el, field.build(k, move |s: &mut App| &mut line(s, i).draft), parsed)
         };
         let growth = change.zip(paid).map(|(c, p)| c - p);
         let mut r = row().w_full().h(36.0).gap(15.0).px(11.0).items_center().border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak)
@@ -258,7 +267,7 @@ fn payments_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &SavedForm, a: &Adj
     let span = crate::model::periods::range_words(crate::model::expenses::Period { from: e.date, to: last }).replace(" \u{2013} ", " through ");
     let bills = d.linked_between(a.account, e.date, l.date);
     let sum: Money = bills.iter().map(|b| b.amount).sum();
-    let (debt, month) = (a.account, e.date);
+    let (debt, first, next) = (a.account, e.date, l.date);
     let mut list = col().key("networth/saved-payments/bills").w_full()
         .child(row().w_full().h(30.0).gap(10.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
             .child(row().grow(1.0).w(0.0).child(text("Date").font(k.ty.small).color(k.c.text_muted)))
@@ -287,7 +296,7 @@ fn payments_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &SavedForm, a: &Adj
         .field(col().w_full().gap(6.0)
             .child(row().w_full().items_center()
                 .child(text("Linked bills").font(k.ty.ui_medium).color(k.c.text_base).grow(1.0))
-                .child(crate::ui::buttons::section_action("Link a bill\u{2026}").on_press(move |s: &mut App, _: &mut Tx| s.open_link_bill(debt, month)).build(k).key("networth/saved-payments/link")))
+                .child(crate::ui::buttons::section_action("Link a bill\u{2026}").on_press(move |s: &mut App, _: &mut Tx| s.open_link_bill_span(debt, first, next)).build(k).key("networth/saved-payments/link")))
             .child(rune::el().w_full().h(30.0 + 43.0 * bills.len().min(5) as f32).scroll(rune::ScrollSpec::default()).child(list)))
         .field(field)
         .field(row().w_full().py(11.0).px(13.0).radius(10.0).fill(theme::tint(k)).role("status")

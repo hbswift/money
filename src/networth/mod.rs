@@ -21,6 +21,9 @@ mod history;
 mod holding_cost;
 mod holding_form;
 mod holdings;
+pub mod link_question;
+#[cfg(test)]
+mod link_question_tests;
 mod places;
 pub mod portfolio;
 mod saved;
@@ -136,6 +139,10 @@ pub struct Ui {
     pub cost_menu: SelectState,
     /// Choose an interval, while open.
     pub choose: Option<saved_form::Choose>,
+    /// "Use the linked bills instead?" / "Remove this adjustment?", while asked.
+    pub link_question: Option<link_question::LinkQuestion>,
+    /// The owner's agreement to the question, for the one edit run again with it.
+    pub link_ok: Option<link_question::Then>,
 }
 
 impl Default for Ui {
@@ -166,6 +173,8 @@ impl Default for Ui {
             portfolio: Default::default(),
             cost_menu: SelectState::default(),
             choose: None,
+            link_question: None,
+            link_ok: None,
         }
     }
 }

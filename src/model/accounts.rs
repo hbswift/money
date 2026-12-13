@@ -212,6 +212,7 @@ impl Data {
         } else {
             self.accounts.retain(|a| a.id != id);
             self.holdings.retain(|h| h.account != id);
+            self.paid_in.retain(|p| p.account != id);
             for s in &mut self.scenarios {
                 s.assumptions.retain(|x| x.account != id);
             }

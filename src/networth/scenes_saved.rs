@@ -190,10 +190,23 @@ pub const SCENES: &[Scene] = &[
             d.set_paid_in(m, e, l, Some(Money::from_cents(264_000)), None);
         }
         saved(s, d);
+        // Link a bill… chooses the Oct 5 payment: the $2,640 typed for October would be
+        // replaced, so the question is asked (Cancel leaves both as they were).
+        let bill = s.data.bills.iter().find(|b| b.payee == "Cedar Mortgage" && b.date == on(2026, 10, 5)).map(|b| b.id);
+        if let Some(m) = acct(&s.data, "Mortgage") {
+            s.open_link_bill_span(m, on(2026, 10, 1), on(2026, 11, 1));
+            if let Some(l) = &mut s.cashflow.link { l.chosen = bill; }
+            s.link_bill();
+        }
     }),
     ("networth-saved-last-link", |s| {
+        // A −$100 adjustment on the student loan's October payments, then its one linked
+        // bill asked to be deleted: the confirmation says the adjustment goes too.
         let mut d = household::with_paid_in(household());
         let bill = d.bills.iter().find(|b| b.payee == "EdLoan Services" && b.date == on(2026, 10, 15)).map(|b| b.id);
+        if let (Some(a), Some(e), Some(l)) = (acct(&d, "Student Loan"), d.snapshot_on(on(2026, 10, 1)).map(|x| x.id), d.snapshot_on(on(2026, 11, 1)).map(|x| x.id)) {
+            d.set_paid_in(a, e, l, None, Some(Money::from_cents(-10_000)));
+        }
         saved(s, std::mem::take(&mut d));
         s.expenses.delete = bill;
     }),

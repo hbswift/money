@@ -199,9 +199,15 @@ impl App {
             form.breaking = Some(breaking);
             return None;
         }
+        // A snapshot moved to another date can carry bills into or out of a pair.
+        let mut trial = self.data.clone();
+        trial.save_snapshot(editing, date, &note, balances.clone());
+        trial.prune_paid_in();
+        let links = self.links_settled(super::link_question::Then::UpdateBalances, &trial)?;
         let id = self.edit(|d| {
             let id = d.save_snapshot(editing, date, &note, balances);
             d.prune_paid_in();
+            d.resolve_link_changes(&links);
             id
         });
         self.networth.update = None;

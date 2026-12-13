@@ -263,7 +263,7 @@ impl App {
         }
     }
 
-    pub(super) fn renamed(&mut self, from: &str, to: &str) {
+    pub(crate) fn renamed(&mut self, from: &str, to: &str) {
         if self.book.as_deref() == Some(from) {
             self.book = Some(to.to_owned());
             self.books.epoch += 1;
@@ -277,6 +277,12 @@ impl App {
         for b in &mut self.books.list {
             if b.name == from {
                 b.name = to.to_owned();
+            }
+        }
+        // This Mac's Today's money choice is the book's, whatever it is called.
+        for b in &mut self.projections.real_books {
+            if b.eq_ignore_ascii_case(from) {
+                *b = to.to_owned();
             }
         }
     }

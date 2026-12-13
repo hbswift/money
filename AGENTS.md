@@ -1890,16 +1890,23 @@ purpose):
   switches, Net worth's tabs, Projections' views) are measured to their labels
   (`theme::segments_width`), not the kit's equal segments.
 - Saved vs grew: a debt's linked bills, when it has any in a pair, are what was paid in
-  (their sum plus the adjustment); a typed amount for that pair is kept but not used (no
-  "use the linked bills instead?" question). With its last linked bill gone the pair falls
-  back to a typed amount, or unknown; the adjustment is then not applied (no question).
-  Snapshot dates are the opening of their day: a bill on the later snapshot's date belongs
-  to the next pair.
+  (their sum plus the adjustment). An edit that would bring the first linked bill into a
+  pair holding an entered amount (saved, or typed in an open Money in and out), or take the
+  last one out of a pair holding an adjustment, is first run on a copy
+  (`model::saved_links::link_changes`): it asks "Use the linked bills instead?" (440 pt,
+  Cancel the default, one line per pair oldest first, "Use bills") or, with only orphans,
+  "Remove this adjustment?" ("Continue"), and the agreed edit clears the amount or the
+  adjustment in the same edit (`networth::link_question`; saving or deleting a bill, Link
+  bill, Update balances). Deleting a bill says it in its own confirmation ("This also
+  removes the … adjustment for … from … through …."). Cancel aborts the edit and leaves its
+  dialog open. A debt row with no bill in Money in and out offers Link a bill… for the
+  pair's own dates. Snapshot dates are the opening of their day: a bill on the later
+  snapshot's date belongs to the next pair.
 - Holdings across accounts: groups are by ticker (case-insensitive), coin id, metal or the
   holding's name; the ring's centre is one decimal at thousands ($116.5K). Its rows open the
   holding's own page; Review balances lists accounts whose holdings differ from the balance.
-- Today's money is remembered by book name in this Mac's view choices (a renamed book starts
-  off again). The Inflation popover has no "expanded" accessibility state (Rune has none).
+- Today's money is remembered by book name in this Mac's view choices; a rename carries it
+  to the new name and a deleted book's goes with it. The Inflation popover has no "expanded" accessibility state (Rune has none).
   The chart's axis keeps Money's fitted ticks rather than the design's 1.048 ceiling.
 - Goals: the month picker is a popover with a twelve-month grid and a year stepper (not two
   Selects: a kit Select's list opened inside a popover inside a dialog would draw beneath the
