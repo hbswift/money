@@ -11,7 +11,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{Data, Money};
+use super::projection::Projection;
+use super::{Data, Money, Totals};
 
 /// What a book keeps: its own rate, when it doesn't follow Retirement's.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -46,9 +47,23 @@ pub fn real(nominal: Money, t: u32, bp: u32) -> Money {
     Money::from_units_f64(nominal.to_units_f64() / d)
 }
 
-/// `nominal` at `years` (fractional) in today's money.
-pub fn real_at(nominal: f64, years: f64, bp: u32) -> f64 {
-    nominal / (1.0 + f64::from(bp) / 10_000.0).powf(years)
+impl Projection {
+    /// The same projection in today's money at `bp`: every month's assets, liabilities and
+    /// net worth each converted once, and each account's end balance at the horizon. The
+    /// start (month zero) and the payoff dates are unchanged.
+    pub fn in_todays_money(&self, bp: u32) -> Projection {
+        let last = self.points.len().saturating_sub(1) as u32;
+        let points = self.points.iter().enumerate().map(|(t, x)| {
+            let t = t as u32;
+            Totals { assets: real(x.assets, t, bp), liabilities: real(x.liabilities, t, bp), net_worth: real(x.net_worth, t, bp) }
+        }).collect();
+        let accounts = self.accounts.iter().map(|a| {
+            let mut a = a.clone();
+            a.end = real(a.end, last, bp);
+            a
+        }).collect();
+        Projection { scenario: self.scenario, points, accounts }
+    }
 }
 
 /// `3% a year`, `2.5% a year`: the rate with no needless zeros.

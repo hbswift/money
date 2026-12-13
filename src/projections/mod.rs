@@ -13,6 +13,8 @@ mod actions;
 mod assumptions;
 mod chart;
 mod dialogs;
+pub mod inflation;
+pub mod scenes_inflation;
 pub mod invest;
 mod milestones;
 #[cfg(test)]
@@ -40,6 +42,8 @@ pub enum View {
     Scenarios,
     /// "A regular investment": what a steady deposit grows to (`invest.rs`).
     Invest,
+    /// Goals (B6): a net-worth question and named account goals (`goals.rs`).
+    Goals,
 }
 
 /// Projections' transient view state.
@@ -64,6 +68,13 @@ pub struct Ui {
     pub name_form: Option<NameForm>,
     /// The scenario waiting for delete confirmation.
     pub deleting: Option<ScenarioId>,
+    /// The books whose Projections show today's money on this Mac (kept when another book
+    /// opens, remembered between launches).
+    pub real_books: Vec<String>,
+    /// The inflation rate popover, while open.
+    pub rate: Option<inflation::RateDraft>,
+    /// Goals' net-worth question: the target typed or brought from the milestone chip.
+    pub quick_target: Option<crate::model::Money>,
 }
 
 impl Default for Ui {
@@ -81,6 +92,9 @@ impl Default for Ui {
             cells: Vec::new(),
             name_form: None,
             deleting: None,
+            real_books: Vec::new(),
+            rate: None,
+            quick_target: None,
         }
     }
 }
@@ -257,10 +271,12 @@ fn thin_data() -> Data {
 
 /// The switch between the two views, first among the toolbar's scope controls.
 fn view_switch(s: &App, k: &Kit) -> El {
-    rune_kit::SegmentedControl::new(&["Scenarios", "Regular investment"], Some(usize::from(s.projections.view == View::Invest)))
+    let labels = ["Scenarios", "Regular investment", "Goals"];
+    let at = match s.projections.view { View::Scenarios => 0, View::Invest => 1, View::Goals => 2 };
+    rune_kit::SegmentedControl::new(&labels, Some(at))
         .label("View")
-        .width(Some(228.0)).scrolls(false)
-        .on_pick(|s: &mut App, i: usize, _: &mut Tx| s.projections.view = if i == 1 { View::Invest } else { View::Scenarios })
+        .width(Some(crate::ui::theme::segments_width(k, &labels))).scrolls(false)
+        .on_pick(|s: &mut App, i: usize, _: &mut Tx| s.projections.view = match i { 1 => View::Invest, 2 => View::Goals, _ => View::Scenarios })
         .build(&crate::ui::theme::segments(k))
         .key("projections/view")
 }
@@ -286,13 +302,14 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         return header.subtitle("Where your net worth is heading").over(page(k, "projections", [empty]));
     }
     let Some(snapshot) = d.latest_snapshot() else {
-        let empty = EmptyState::new(
-            "Record your balances first",
-            "A projection needs somewhere to start: record what each account holds today. \
-             Projections start from your latest balances.",
-        )
+        let words = if s.data.currency().is_none_or(|c| c.code == "USD") {
+            "Enter today\u{2019}s balances to compare scenarios in future dollars or today\u{2019}s money. You can try a regular investment without a snapshot."
+        } else {
+            "Enter today\u{2019}s balances to compare scenarios in future amounts or today\u{2019}s money. You can try a regular investment without a snapshot."
+        };
+        let empty = EmptyState::new("Start with your balances", words)
         .icon(&icons::PROJECTIONS)
-        .action("projections/start", "Update balances", crate::menu::update_balances)
+        .action("projections/start", "Update balances\u{2026}", crate::menu::update_balances)
         .build(k);
         return header.subtitle("No balances recorded yet").over(page(k, "projections", [empty]));
     };
@@ -307,13 +324,14 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         .build(k);
         return header.subtitle("No scenarios").over(page(k, "projections", [empty]));
     }
-    let projections = d.project_all(s.projections.horizon);
+    let nominal = d.project_all(s.projections.horizon);
+    let projections: Vec<_> = if s.todays_money() { nominal.iter().map(|p| p.in_todays_money(d.inflation_bp())).collect() } else { nominal.clone() };
     let subtitle = match d.scenarios.len() {
         1 => "1 scenario".to_owned(),
         n => format!("{n} scenarios"),
     };
     dialogs::build(s, k, layer);
-    let add = crate::ui::buttons::primary("New scenario")
+    let add = crate::ui::buttons::primary("New scenario\u{2026}")
         .icon(&icons::PLUS)
         .on_press(|s: &mut App, _: &mut Tx| s.open_new_scenario())
         .build(k)
@@ -322,7 +340,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
     let page_w = crate::ui::page_width(cx.window_size().0, sidebar);
     let wide = page_w >= 875.0;
-    let chart = chart::build(s, k, &projections, snapshot.date, page_w);
+    let chart = chart::build(s, k, layer, (&projections, &nominal), snapshot.date, page_w);
     let assumptions = assumptions::build(s, k, layer, &projections);
     let summary = milestones::summary(s, k, &projections, snapshot.date);
     let lower = if wide {

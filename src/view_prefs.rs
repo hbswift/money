@@ -45,6 +45,8 @@ pub struct ViewPrefs {
     pub appearance: Option<String>,
     /// How large everything is drawn (`TextSize::id`); absent: the default size.
     pub text_size: Option<String>,
+    /// The books whose Projections show today's money (B5).
+    pub todays_money: Vec<String>,
 }
 
 /// [`WindowPlacement`]'s fields that reopen a window where it was (it isn't serde).
@@ -181,6 +183,7 @@ impl ViewPrefs {
         {
             p.horizon = Some(app.projections.horizon);
             p.scenario = app.projections.selected.map(|id| id.0);
+            p.todays_money = app.projections.real_books.clone();
         }
         p
     }
@@ -221,6 +224,7 @@ impl ViewPrefs {
             app.sidebar.set_open(open);
         }
         {
+            app.projections.real_books = self.todays_money.clone();
             if let Some(h) = self.horizon {
                 app.set_projection_horizon(h);
             }

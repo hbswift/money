@@ -330,7 +330,7 @@ fn empty_and_thin_states() {
     let mut d = Data::new_file();
     d.add_account("Checking", AccountCategory::Cash);
     let mut rt = open(App::scene(d, Route::Projections));
-    assert!(shows_text(&rt.accessibility_json(), "Record your balances first"));
+    assert!(shows_text(&rt.accessibility_json(), "Start with your balances"));
     click(&mut rt, "projections/start");
     frames(&mut rt, 1);
     assert_eq!(rt.state.route, Route::NetWorth);
@@ -410,7 +410,7 @@ fn the_highlighted_million_uses_the_first_month_of_the_selected_scenario() {
     assert!(expected.at_month(66).net_worth < goal.amount && expected.at_month(67).net_worth >= goal.amount);
     let tree = rt.accessibility_json();
     assert!(shows_text(&tree, "$1 million in June 2032"));
-    assert!(shows_text(&tree, "In 5 years and 7 months at this pace"));
+    assert!(shows_text(&tree, "Expected first reaches $1 million in June 2032, Future dollars"));
     assert!(shows_text(&tree, "Now: net worth"));
     let conservative = rt.state.data.scenarios[0].id;
     rt.click("projections/scenarios-trigger");
@@ -428,7 +428,7 @@ fn the_highlighted_million_uses_the_first_month_of_the_selected_scenario() {
     assert!(rt.find("projections/annual-5").is_some() && rt.find("projections/annual-6").is_none());
     rt.click("projections/by-year");
     frames(&mut rt, 2);
-    assert!(rt.find("projections/crossing").is_none(), "no crossing inside five years");
+    assert!(shows_text(&rt.accessibility_json(), "$1 million not reached in 5 years"), "no crossing inside five years");
     assert!(!rt.state.is_dirty());
 }
 
@@ -449,9 +449,43 @@ fn the_projection_calendar_starts_on_the_snapshot_even_when_it_is_stale() {
     assert!(shows_text(&tree, "$1 million in June 2032"));
     assert!(node(&tree, "projections/stale").is_some());
     assert!(shows_text(&tree, "Projected net worth over 10 years from Nov 1, 2026"));
-    assert!(shows_text(&tree, "5 years and 7 months from Nov 2026"));
-    assert!(!shows_text(&tree, "In 5 years and 7 months"));
     assert!(shows_text(&tree, "Nov 1, 2026: net worth"));
     assert!(!shows_text(&tree, "Now: net worth"));
     assert!(shows_text(&tree, "Nov 2027 (1 year from start)"));
+}
+
+#[test]
+fn todays_money_converts_every_output_and_the_rate_applies_only_on_apply() {
+    use crate::testutil::{frames, runtime, shows_text};
+    let mut rt = runtime(App::scene(crate::model::household::household(), Route::Projections));
+    rt.frame(0.0);
+    assert!(shows_text(&rt.accessibility_json(), "$1,551,563"));
+    rt.click("projections/todays-money");
+    frames(&mut rt, 2);
+    assert!(rt.state.todays_money());
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "$1,154,509"));
+    assert!(shows_text(&tree, "$1,551,563 before inflation."));
+    assert!(shows_text(&tree, "$1 million in September 2034"));
+    // Other rate typed but not applied: nothing moves; 20.01 is refused under the field.
+    rt.click("projections/inflation-rate");
+    frames(&mut rt, 3);
+    rt.update(|s, _| if let Some(r) = &mut s.projections.rate { r.follow = false; r.edit = rune::TextEdit::new("20.01"); });
+    frames(&mut rt, 2);
+    rt.click("projections/inflation-apply");
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.projections.rate.as_ref().and_then(|r| r.error.as_deref()), Some("Enter a rate from 0 to 20."));
+    assert_eq!(rt.state.data.inflation.custom_bp, None);
+    rt.update(|s, _| if let Some(r) = &mut s.projections.rate { r.edit = rune::TextEdit::new("2.5"); r.error = None; });
+    frames(&mut rt, 2);
+    rt.click("projections/inflation-apply");
+    frames(&mut rt, 3);
+    assert_eq!(rt.state.data.inflation.custom_bp, Some(250));
+    assert_eq!(rt.state.data.retire.inflation_bp, 300);
+    assert!(shows_text(&rt.accessibility_json(), "$1,212,079"));
+    // Off keeps the rate for next time.
+    rt.click("projections/todays-money");
+    frames(&mut rt, 2);
+    assert!(!rt.state.todays_money());
+    assert_eq!(rt.state.data.inflation.custom_bp, Some(250));
 }

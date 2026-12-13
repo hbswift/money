@@ -171,12 +171,12 @@ fn caption(k: &Kit, words: String) -> El {
     text(words).font(k.ty.small).color(k.c.text_muted).wrap()
 }
 
-/// "10% is the growth over a full year; one month earns 0.797%."
+/// "10% is the growth over a full year. One month earns 0.797%."
 pub fn compounding_words(p: &InvestPlan) -> String {
     let rate = format_rate_percent(p.annual_rate_bp);
     let (year, month) = p.effective();
     match p.compounding {
-        Compounding::Yearly => format!("{rate} is the growth over a full year; one month earns {:.3}%.", month * 100.0),
+        Compounding::Yearly => format!("{rate} is the growth over a full year. One month earns {:.3}%.", month * 100.0),
         Compounding::Monthly => format!("{rate} \u{f7} 12 is added each month: {:.2}% over a year. The scenarios work this way.", year * 100.0),
     }
 }
@@ -231,7 +231,7 @@ fn inputs(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         .gap(14.0)
         .child(typed(s, k, Input::Amount, ("Amount", "1,500"), 150.0, (Some(s.symbol()), None)))
         .child(KitField::new().label("How often").control(cadence).build(k))
-        .child(labelled("It goes in at", when, format!("of each {}; the first on {}", p.cadence.period(), first_deposit(p, s.today).short())))
+        .child(labelled("It goes in at", when, format!("Of each {}, starting {}", p.cadence.period(), first_deposit(p, s.today).short())))
         .child(
             row()
                 .w_full()
@@ -245,7 +245,7 @@ fn inputs(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         c = c.child(caption(k, "Every two weeks counts as 26 deposits a year, weekly as 52.".into()));
     }
     c = c.child(
-        caption(k, "Kept apart from the scenarios: the accounts' own monthly amounts already count that money.".into())
+        caption(k, "Kept apart from scenarios. Their accounts already include monthly amounts.".into())
             .pt(12.0)
             .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak),
     );
@@ -271,12 +271,19 @@ fn example(s: &App, k: &Kit) -> El {
     )
 }
 
-fn answer(s: &App, k: &Kit) -> El {
+/// The plan after `years`, in today's money when the switch is on (B5).
+fn at(s: &App, years: u32, rate_bp: i32, compounding: Compounding) -> crate::model::invest::Outcome {
+    let p = &s.data.invest;
+    if s.todays_money() { p.after_real(years, rate_bp, compounding, s.data.inflation_bp()) } else { p.after(years, rate_bp, compounding) }
+}
+
+fn answer(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     let (p, sym) = (&s.data.invest, s.symbol());
     if p.amount.is_zero() {
         return example(s, k);
     }
-    let o = p.outcome();
+    let real = s.todays_money();
+    let o = at(s, p.years, p.annual_rate_bp, p.compounding);
     let by = s.today.add_months(p.years as i32 * 12).month_year();
     let figure = |m: Money, words: String, key: &str| {
         col()
@@ -286,9 +293,12 @@ fn answer(s: &App, k: &Kit) -> El {
             .child(MoneyText::new(m, sym).whole().compact_if_huge().style(tabular(k.ty.ui_medium)).align_start().build(k))
             .child(text(words).font(k.ty.small).color(k.c.text_muted).single_line())
     };
+    let switch = super::inflation::control(s, k, layer, "projections/invest/todays-money");
     let head = col()
         .gap(4.0)
-        .child(text(format!("In {}, by {by}", years_word(p.years))).font(CARD_LABEL).color(k.c.text_muted))
+        .child(row().w_full().gap(12.0).items_center().flex_wrap()
+            .child(text(format!("In {}, by {by}", years_word(p.years))).font(CARD_LABEL).color(k.c.text_muted).grow(1.0))
+            .child(switch))
         .child(
             MoneyText::new(o.value, sym)
                 .whole()
@@ -305,16 +315,16 @@ fn answer(s: &App, k: &Kit) -> El {
                 .pt(4.0)
                 .flex_wrap()
                 .child(figure(o.paid_in, format!("paid in \u{b7} {} deposits", crate::model::group_thousands(u64::from(o.deposits))), "projections/invest/paid-in"))
-                .child(figure(o.growth(), "growth".into(), "projections/invest/growth")),
+                .child(figure(o.growth(), if real { "growth after inflation".into() } else { "growth".into() }, "projections/invest/growth")),
         );
     // The value and what was paid in, year by year; the gap between them is the growth.
-    let path = p.path();
+    let path: Vec<_> = (0..=p.years).map(|y| at(s, y, p.annual_rate_bp, p.compounding)).collect();
     let ink = book_ink(k, s.book_color());
     let n = path.len();
     let stride = [1usize, 2, 5, 10].into_iter().find(|x| (n - 1) / x <= 6).unwrap_or(10);
     let start = s.today.year();
     let chart = Plot::new("projections/invest/chart", sym)
-        .label(format!("What the plan is worth over {}", years_word(p.years)))
+        .label(format!("What the plan is worth over {}, {}", years_word(p.years), if real { "today\u{2019}s money" } else { "future amounts" }))
         .labels(path.iter().map(|x| if x.years == 0 { "Now".to_owned() } else { format!("After {}", years_word(x.years)) }))
         .line("Value", path.iter().map(|x| x.value).collect(), ink)
         .line("Paid in", path.iter().map(|x| x.paid_in).collect(), k.c.text_muted)
@@ -328,12 +338,15 @@ fn answer(s: &App, k: &Kit) -> El {
         .build(k);
     let other = p.other_outcome();
     let rate = format_rate_percent(p.annual_rate_bp);
-    let said = format!(
+    let nominal = p.outcome();
+    let said = if real { format!(
+        "In today\u{2019}s money, each deposit counts at its value when it goes in. Before adjusting for inflation, you pay in {} and end with {}. Fees and taxes are excluded.",
+        nominal.paid_in.format_whole(sym), nominal.value.format_whole(sym)) } else { format!(
         "Each deposit grows from the day it goes in, at {rate} a year compounded {}. Compounded {} instead, the same plan gives {}. Today's money: no inflation, fees or tax.",
         p.compounding.word(),
         p.compounding.other().word(),
         other.value.format_whole(sym)
-    );
+    ) };
     card(k)
         .key("projections/invest/result")
         .padding(20.0)
@@ -362,12 +375,12 @@ fn table(s: &App, k: &Kit) -> El {
         .child(h("Paid in".into(), false))
         .child(h("Growth".into(), false))
         .child(h(format!("At {}", format_rate_percent(p.annual_rate_bp)), true))
-        .child(h(format!("at {}", format_rate_percent(low)), false))
-        .child(h(format!("at {}", format_rate_percent(high)), false));
+        .child(h(format!("At {}", format_rate_percent(low)), false))
+        .child(h(format!("At {}", format_rate_percent(high)), false));
     let years = p.milestone_years();
     let last = years.len();
     let rows = years.into_iter().enumerate().map(|(i, y)| {
-        let o = p.after(y, p.annual_rate_bp, p.compounding);
+        let o = at(s, y, p.annual_rate_bp, p.compounding);
         let amount = |m: Money, strong: bool, muted: bool| {
             let t = MoneyText::new(m, sym).whole().compact_if_huge().style(tabular(if strong { k.ty.ui_medium } else { k.ty.ui }));
             if muted { t.muted() } else { t }.build(k).w(W).grow(1.0)
@@ -383,8 +396,8 @@ fn table(s: &App, k: &Kit) -> El {
             .child(amount(o.paid_in, false, false))
             .child(amount(o.growth(), false, false))
             .child(amount(o.value, true, false))
-            .child(amount(p.after(y, low, p.compounding).value, false, true))
-            .child(amount(p.after(y, high, p.compounding).value, false, true));
+            .child(amount(at(s, y, low, p.compounding).value, false, true))
+            .child(amount(at(s, y, high, p.compounding).value, false, true));
         if i + 1 != last {
             r = r.border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak);
         }
@@ -395,7 +408,8 @@ fn table(s: &App, k: &Kit) -> El {
 
 /// The view's two blocks: what goes in, and what comes of it. Side by side when there's room.
 pub fn build(s: &App, k: &Kit, layer: &mut Vec<El>, page_w: f32) -> El {
-    let (form, result) = (inputs(s, k, layer), answer(s, k));
+    let form = inputs(s, k, layer);
+    let result = answer(s, k, layer);
     if page_w >= 820.0 {
         row().key("projections/invest").w_full().gap(14.0).items_start().child(form.w(330.0)).child(result.grow(1.0).w(0.0).min_w(0.0))
     } else {

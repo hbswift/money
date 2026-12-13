@@ -38,13 +38,17 @@ pub(super) struct Crossing {
 /// Look at actual monthly balances. An annual interpolation can be wrong
 /// when contributions change at payoff or the scenario later declines.
 pub(super) fn crossing(p: &Projection) -> Option<Crossing> {
-    let start = p.start().net_worth;
-    let amount = if start.is_negative() { Money::ZERO } else {
-        let million = Money::from_units(1_000_000).cents();
-        Money::from_cents((start.cents() / million + 1).checked_mul(million)?)
-    };
+    let amount = target(p)?;
     let month = p.points.iter().position(|t| t.net_worth >= amount)?;
     Some(Crossing { amount, month })
+}
+
+/// The quick question's target: break even from below zero, else the next whole million.
+pub(super) fn target(p: &Projection) -> Option<Money> {
+    let start = p.start().net_worth;
+    if start.is_negative() { return Some(Money::ZERO); }
+    let million = Money::from_units(1_000_000).cents();
+    Some(Money::from_cents((start.cents() / million + 1).checked_mul(million)?))
 }
 
 pub fn summary(s: &App, k: &Kit, projections: &[Projection], start: Date) -> El {
@@ -94,31 +98,38 @@ pub fn summary(s: &App, k: &Kit, projections: &[Projection], start: Date) -> El 
         let row = if i + 1 < projections.len() { row.border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak) } else { row };
         body = body.child(k.focus_ring(row, 2.0, 2.0));
     }
-    if let Some(hit) = crossing(selected) {
-        let at = start.add_months(hit.month as i32);
-        let target = if hit.amount.is_zero() { "Break even".to_owned() } else {
-            let n = hit.amount.cents() / 100_000_000;
-            format!("{}{n} million", s.symbol())
+    if let Some(amount) = target(selected) {
+        let hit = selected.points.iter().position(|t| t.net_worth >= amount);
+        let target = if amount.is_zero() { "Break even".to_owned() } else {
+            let n = amount.cents() / 100_000_000;
+            if n == 1 { format!("{}1 million", s.symbol()) } else { format!("{}{n} million", s.symbol()) }
         };
-        let (years, months) = (hit.month / 12, hit.month % 12);
-        let mut span = Vec::new();
-        if years > 0 { span.push(crate::model::book::plural(years, "year")); }
-        if months > 0 { span.push(crate::model::book::plural(months, "month")); }
-        let label = format!("{target} in {} {}", at.month_long(), at.year());
-        // Month zero is the balance snapshot. An older forecast can even
-        // cross the threshold before today, so it isn't a countdown.
-        let span = span.join(" and ");
-        let time = if start.months_until(s.today) == 0 { format!("In {span} at this pace") }
-            else { format!("{span} from {}", start.month_year()) };
+        let label = match hit {
+            Some(m) => {
+                let at = start.add_months(m as i32);
+                format!("{target} in {} {}", at.month_long(), at.year())
+            }
+            None => format!("{target} not reached in {}", super::years_word(selected.years())),
+        };
+        let units = if s.todays_money() { "Today\u{2019}s money" } else { "Future dollars" };
+        let time = format!("{}  \u{b7}  {units}", sc.name);
         let color = series_color(k, index);
         let lead = row().size(34.0, 34.0).radius(17.0).center().fill(color.alpha(0.14))
             .child(icon(&icons::PROJECTIONS, 19.0).color(if index == 1 { theme::amber(k) } else { color }));
-        body = body.child(row().key("projections/crossing").w_full().mt(14.0).padding(14.0).min_h(66.0)
+        let named = match hit {
+            Some(_) => format!("{} first reaches {}, {units}", sc.name, label),
+            None => format!("{}, {label}, {units}", sc.name),
+        };
+        let goal = amount;
+        body = body.child(k.focus_ring(row().key("projections/crossing").w_full().mt(14.0).padding(14.0).min_h(66.0)
             .items_center().gap(12.0).radius(14.0).fill(theme::tint(k))
-            .label(format!("{}, {label}. {time}.", sc.name)).child(lead)
+            .role("button").label(named).focusable(true).press_on_return().cursor(rune::Cursor::Pointer).hover_fill(k.c.hover)
+            .on_press(move |s: &mut App, _: &mut Tx| s.open_quick_goal(goal))
+            .child(lead)
             .child(col().grow(1.0).w(0.0).min_w(0.0).gap(3.0)
                 .child(text(label).font(k.ty.ui_medium).color(k.c.text_base).wrap())
-                .child(text(time).font(k.ty.small).color(k.c.text_muted).wrap())));
+                .child(text(time).font(k.ty.small).color(k.c.text_muted).wrap()))
+            .child(icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.icon_muted)), 2.0, 2.0));
     }
     body
 }

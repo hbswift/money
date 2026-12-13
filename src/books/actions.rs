@@ -123,6 +123,7 @@ impl App {
         self.stop_refresh();
         self.prices = Default::default();
         let horizon = self.projections.horizon;
+        let real_books = std::mem::take(&mut self.projections.real_books);
         self.data = data;
         self.book = Some(name);
         self.overview = Default::default();
@@ -132,6 +133,7 @@ impl App {
         self.csv = Default::default();
         self.projections = Default::default();
         self.set_projection_horizon(horizon);
+        self.projections.real_books = real_books;
         self.settings = Default::default();
         self.books.switcher_open = false;
         self.books.created = None;
