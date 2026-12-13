@@ -2,9 +2,13 @@
 //! claim to be an encrypted book, which version does it give, and does it have any of Money's
 //! sections. A book is then parsed straight into [`Data`](crate::model::Data): reading a file
 //! into a `serde_json::Value` first cost more time and memory than the book itself.
+//!
+//! The pass is as strict as reading into a `Value` was ([`Checked`]): a file is JSON here
+//! exactly when it was JSON there. That matters past this pass too, because `Data` skips the
+//! fields it doesn't know without looking inside them.
 
 use serde::Deserialize;
-use serde::de::{Deserializer, IgnoredAny, MapAccess, Visitor};
+use serde::de::{Deserializer, MapAccess, SeqAccess, Visitor};
 
 use super::crypt::MARKER;
 
@@ -25,6 +29,60 @@ pub struct Top {
     pub core: bool,
     /// It has one of Money's sections.
     pub money: bool,
+}
+
+/// Any JSON value, checked as reading it into a `serde_json::Value` checks it and built into
+/// nothing: its text is UTF-8 with no half of a surrogate pair on its own, its numbers are
+/// ones a `Value` can hold, and it is nested no deeper than serde_json goes. (serde's own
+/// `IgnoredAny` checks none of those: it only finds where a value ends.)
+struct Checked;
+
+impl<'de> Deserialize<'de> for Checked {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Checked, D::Error> {
+        struct Any;
+        impl<'de> Visitor<'de> for Any {
+            type Value = Checked;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("any JSON value")
+            }
+
+            fn visit_bool<E>(self, _: bool) -> Result<Checked, E> {
+                Ok(Checked)
+            }
+
+            fn visit_i64<E>(self, _: i64) -> Result<Checked, E> {
+                Ok(Checked)
+            }
+
+            fn visit_u64<E>(self, _: u64) -> Result<Checked, E> {
+                Ok(Checked)
+            }
+
+            fn visit_f64<E>(self, _: f64) -> Result<Checked, E> {
+                Ok(Checked)
+            }
+
+            fn visit_str<E>(self, _: &str) -> Result<Checked, E> {
+                Ok(Checked)
+            }
+
+            fn visit_unit<E>(self) -> Result<Checked, E> {
+                Ok(Checked)
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Checked, A::Error> {
+                while seq.next_element::<Checked>()?.is_some() {}
+                Ok(Checked)
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Checked, A::Error> {
+                while map.next_entry::<Checked, Checked>()?.is_some() {}
+                Ok(Checked)
+            }
+        }
+        d.deserialize_any(Any)
+    }
 }
 
 impl<'de> Deserialize<'de> for Top {
@@ -49,7 +107,7 @@ impl<'de> Deserialize<'de> for Top {
                     top.envelope |= key == MARKER;
                     top.core |= CORE_KEYS.contains(&key.as_str());
                     top.money |= MONEY_KEYS.contains(&key.as_str());
-                    map.next_value::<IgnoredAny>()?;
+                    map.next_value::<Checked>()?;
                 }
                 Ok(top)
             }
@@ -65,43 +123,10 @@ pub fn top(bytes: &[u8]) -> Result<Option<Top>, serde_json::Error> {
     if first == Some(&b'{') {
         serde_json::from_slice::<Top>(bytes).map(Some)
     } else {
-        serde_json::from_slice::<IgnoredAny>(bytes).map(|_| None)
+        serde_json::from_slice::<Checked>(bytes).map(|_| None)
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn read(text: &str) -> Option<Top> {
-        top(text.as_bytes()).unwrap_or_else(|e| panic!("{text}: {e}"))
-    }
-
-    #[test]
-    fn the_top_level_is_read_without_the_rest() {
-        let book = read(r#" {"version": 1, "accounts": [{"id": 1, "deep": {"version": 9, "money_encrypted": 1}}], "settings": {}}"#);
-        assert_eq!(book, Some(Top { envelope: false, version: Some(1), core: true, money: true }));
-        assert_eq!(read(r#"{"money_encrypted": 1, "salt": "x"}"#), Some(Top { envelope: true, ..Top::default() }));
-        assert_eq!(read(r#"{"version": 3, "settings": {}}"#), Some(Top { version: Some(3), money: true, ..Top::default() }));
-        assert_eq!(read("{}"), Some(Top::default()));
-    }
-
-    #[test]
-    fn a_version_is_a_whole_number_from_zero_up() {
-        for odd in [r#""1""#, "1.0", "-1", "null", "[1]", r#"{"n": 1}"#, "true"] {
-            assert_eq!(read(&format!(r#"{{"version": {odd}, "bills": []}}"#)).and_then(|t| t.version), None, "{odd}");
-        }
-        assert_eq!(read(r#"{"version": 0}"#).and_then(|t| t.version), Some(0));
-        assert_eq!(read(r#"{"version": 1, "version": 99}"#).and_then(|t| t.version), Some(99), "the last one");
-    }
-
-    #[test]
-    fn json_that_is_no_object_and_text_that_is_no_json() {
-        for other in ["[1, 2]", "\n\t 7", r#""text""#, "null", "true"] {
-            assert_eq!(read(other), None, "{other}");
-        }
-        for broken in ["", "   ", "{", r#"{"version": 1,}"#, r#"{"version": 1} x"#, "[1, 2", "\u{feff}{}", r#"{"bills": [}"#] {
-            assert!(top(broken.as_bytes()).is_err(), "{broken}");
-        }
-    }
-}
+#[path = "sniff_tests.rs"]
+pub(super) mod tests;

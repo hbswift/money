@@ -248,13 +248,55 @@ fn a_file_that_stopped_being_encrypted_after_its_preview_isnt_imported() {
     assert!(import_with(&dir.0, "Export", &source, None).is_ok(), "chosen again, as the plain file it is");
 }
 
-/// A book as it was read before: into a `serde_json::Value` first, then into `Data`.
-fn through_a_value(bytes: &[u8]) -> Option<Data> {
-    let value: serde_json::Value = serde_json::from_slice(bytes).ok()?;
-    let mut data: Data = serde_json::from_value(value).ok()?;
-    data.version = crate::model::VERSION;
+/// `parse` as it was: the file into a `serde_json::Value`, then into `Data`.
+fn parse_as_it_was(bytes: &[u8]) -> Result<Data, ReadError> {
+    let value: serde_json::Value =
+        serde_json::from_slice(bytes).map_err(|e| ReadError::Damaged(format!("not valid JSON: {}", json_fault(&e))))?;
+    let Some(obj) = value.as_object() else { return Err(ReadError::NotMoney) };
+    match obj.get("version").and_then(serde_json::Value::as_u64) {
+        None if ["accounts", "bills", "snapshots"].iter().any(|k| obj.contains_key(*k)) => {
+            return Err(ReadError::Damaged("it has no version number".into()));
+        }
+        None => return Err(ReadError::NotMoney),
+        Some(v) if v > u64::from(VERSION) => return Err(ReadError::Newer(v)),
+        Some(_) if !["accounts", "snapshots", "bills", "categories", "scenarios", "settings"].iter().any(|k| obj.contains_key(*k)) => {
+            return Err(ReadError::NotMoney);
+        }
+        Some(_) => {}
+    }
+    let mut data: Data =
+        serde_json::from_value(value).map_err(|e| ReadError::Damaged(format!("unexpected contents: {}", json_fault(&e))))?;
+    data.version = VERSION;
     data.normalize();
-    Some(data)
+    Ok(data)
+}
+
+/// `parse_with`, with no way into an encrypted file, as it was.
+fn parse_with_as_it_was(bytes: &[u8]) -> Result<Data, ReadError> {
+    if serde_json::from_slice::<serde_json::Value>(bytes).is_ok_and(|v| v.get(crypt::MARKER).is_some()) {
+        return open_envelope(bytes, Access::None).map(|(d, _)| d);
+    }
+    parse_as_it_was(bytes)
+}
+
+fn through_a_value(bytes: &[u8]) -> Option<Data> {
+    parse_as_it_was(bytes).ok()
+}
+
+#[test]
+fn a_file_that_is_damaged_or_odd_is_read_as_it_always_was() {
+    // What is wrong inside a field Money doesn't know is still damage: `Data` skips such a
+    // field without looking, so the pass before it is the one that must (`sniff::Checked`).
+    for file in super::sniff::tests::odd_files() {
+        let shown = String::from_utf8_lossy(&file[..file.len().min(90)]).into_owned();
+        assert_eq!(parse(&file), parse_as_it_was(&file), "{shown}");
+        assert_eq!(parse_with(&file, Access::None).map(|(d, _)| d), parse_with_as_it_was(&file), "{shown}");
+    }
+    // The ones a save would have gone on to lose the damaged copy of.
+    let bad_text = b"{\"version\": 1, \"accounts\": [], \"later\": \"\xff\"}";
+    for file in [&bad_text[..], br#"{"version": 1, "accounts": [], "later": "\ud800"}"#, br#"{"version": 1, "accounts": [], "later": 1e400}"#] {
+        assert!(matches!(parse(file), Err(ReadError::Damaged(e)) if e.starts_with("not valid JSON")), "{}", String::from_utf8_lossy(file));
+    }
 }
 
 #[test]
@@ -301,10 +343,14 @@ fn the_rules_come_before_the_contents_and_a_fault_names_its_place() {
     // What is wrong inside a book is said with where it is.
     let said = parse(b"{\"version\": 1,\n \"accounts\": 7}").err().map(|e| e.detail()).unwrap_or_default();
     assert!(said.starts_with("unexpected contents") && said.contains("at line 2, column"), "{said}");
-    // A section given twice is damage (there is no saying which was meant), never one of the
-    // two taken silently.
+    // A section or a field Money reads, given twice, is damage (there is no saying which was
+    // meant), never one of the two taken silently. One it doesn't read is skipped as ever.
     let twice = br#"{"version": 1, "accounts": [], "bills": [], "bills": []}"#;
     assert!(matches!(parse(twice), Err(ReadError::Damaged(e)) if e.contains("unexpected contents")));
+    let twice = br#"{"version": 1, "accounts": [{"id": 1, "name": "a", "name": "b", "category": "cash"}]}"#;
+    assert!(matches!(parse(twice), Err(ReadError::Damaged(e)) if e.contains("unexpected contents")));
+    assert!(parse(br#"{"version": 1, "accounts": [], "later": 1, "later": 2}"#).is_ok());
+    assert!(parse_as_it_was(br#"{"version": 1, "accounts": [], "bills": [], "bills": []}"#).is_ok(), "which is the one change");
     // An encrypted file is one whatever else it carries, and is never read as a plain book.
     let envelope = br#"{"version": 1, "accounts": [], "money_encrypted": 1}"#;
     assert!(matches!(parse_with(envelope, Access::None), Err(ReadError::Damaged(e)) if e.contains("encrypted file is damaged")));

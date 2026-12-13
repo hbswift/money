@@ -216,14 +216,14 @@ fn every_format_reads_as_it_did_when_built_part_by_part() {
     // a spread in between.
     let mut amounts: Vec<i64> = vec![0, i64::MAX, i64::MIN, i64::MIN + 1, MAX_CENTS, -MAX_CENTS];
     let mut power: i64 = 1;
-    for _ in 0..18 {
+    for _ in 0..19 {
         for near in [-51, -50, -49, -1, 0, 1, 49, 50, 51] {
             for scale in [1, 5, 9] {
                 let n = power.saturating_mul(scale).saturating_add(near);
                 amounts.extend([n, -n]);
             }
         }
-        power *= 10;
+        power = power.saturating_mul(10);
     }
     let mut seed: u64 = 0x9E37_79B9_7F4A_7C15;
     for i in 0..20_000 {
@@ -233,7 +233,8 @@ fn every_format_reads_as_it_did_when_built_part_by_part() {
     }
     for cents in amounts {
         let m = Money::from_cents(cents);
-        for symbol in ["$", "\u{20ac}", "kr", "CHF", ""] {
+        // The last two end in what a compact figure is trimmed of: only the figure is.
+        for symbol in ["$", "\u{20ac}", "kr", "CHF", "", "Fr.", "R0"] {
             assert_eq!(m.format(symbol), plainly::format(cents, symbol), "format {cents}");
             assert_eq!(m.format_whole(symbol), plainly::whole(cents, symbol), "whole {cents}");
             assert_eq!(m.format_signed(symbol), plainly::signed(cents, symbol), "signed {cents}");

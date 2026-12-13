@@ -122,14 +122,15 @@ pub fn parse(bytes: &[u8]) -> Result<Data, ReadError> {
     plain(bytes, top(bytes)?)
 }
 
-/// The top level of `bytes`, read in one pass that builds nothing ([`sniff`]).
+/// The top level of `bytes`, read in one pass that builds nothing and checks everything
+/// ([`sniff`]): what isn't JSON is found here, wherever in the file it is.
 fn top(bytes: &[u8]) -> Result<Option<Top>, ReadError> {
     sniff::top(bytes).map_err(|e| ReadError::Damaged(format!("not valid JSON: {}", json_fault(&e))))
 }
 
 /// A book that isn't encrypted, once its top level has been read: the version and section
-/// rules first, then the book itself, parsed straight into [`Data`]. (A key given twice is
-/// unexpected contents: there is no saying which was meant.)
+/// rules first, then the book itself, parsed straight into [`Data`]. (A section or field
+/// Money reads, given twice, is unexpected contents: there is no saying which was meant.)
 fn plain(bytes: &[u8], top: Option<Top>) -> Result<Data, ReadError> {
     let Some(top) = top else { return Err(ReadError::NotMoney) };
     match top.version {

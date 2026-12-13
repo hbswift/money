@@ -926,14 +926,20 @@ How the code implements these:
   another book. One that can't be read or renamed is left alone and not opened. Listing never
   changes a file: an unreadable book is listed with its error ("Can't be read").
   **A book is parsed straight from its bytes into `Data`** (`folder::parse`), never through a
-  `serde_json::Value` (that took three times as long: about 4 ms against 13 to 15 for ten
+  `serde_json::Value` (that took three times as long: about 4.6 ms against 15 for ten
   years of a heavy user's data, and several times the book's size in memory).
   `books::sniff` reads the top level first, building nothing, so the rules that come before
   the contents still do: a newer version is "newer" whatever is in it, a file with no
   version is damaged or not Money's by its sections, an encrypted file is told from a plain
-  one. Read this way a key given twice in one object is damage ("unexpected contents", the
-  corrupt-file rule), where a `Value` silently kept the last; and a fault inside a book is
-  said with its line and column.
+  one. **That pass checks every value as a `Value` would** (`sniff::Checked`: text that is
+  UTF-8 with no lone surrogate, numbers that fit, nesting no deeper than serde_json goes):
+  `Data` skips the fields it doesn't know without looking inside them, as serde's
+  `IgnoredAny` does, so without it a file damaged inside such a field would open, and its
+  damaged copy be lost to the next save. Never put `IgnoredAny` there. The one difference
+  from reading through a `Value`: a section or field Money reads, given twice in one
+  object, is damage ("unexpected contents", the corrupt-file rule), where a `Value`
+  silently kept the last (a field Money doesn't read, given twice, is skipped as ever);
+  and a fault inside a book is said with its line and column.
 - Writes go to `<file>.tmp`, fsync, rename. Creating and renaming place the file with a hard
   link (which can't overwrite) and refuse a name that's there.
 - **Migration** (`books::migrate`, run in `main` before the event loop): `money.json` from before
