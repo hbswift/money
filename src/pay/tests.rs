@@ -33,8 +33,8 @@ fn a_first_person_and_their_payslip_are_entered_by_keyboard_and_saved() {
     let dir = TempDir::new("pay");
     let mut rt = runtime(App::new(Data::new_file(), Some(store(&dir.0)), demo::today()));
     rt.frame(0.0);
-    // ⌘5 opens Pay; with nobody yet it says what to do first.
-    rt.key(KeyEvent { key: Key::Command('5'), mods: Mods::CMD });
+    // ⌘6 opens Pay; with nobody yet it says what to do first.
+    rt.key(KeyEvent { key: Key::Command('6'), mods: Mods::CMD });
     frames(&mut rt, 2);
     assert_eq!(rt.state.route, Route::Pay);
     assert!(shows_text(&rt.accessibility_json(), "No pay yet"));

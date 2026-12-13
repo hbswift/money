@@ -58,7 +58,11 @@ fn number_shortcuts_switch_screens_and_comma_opens_settings() {
     press(&mut rt, '3');
     assert_eq!(rt.state.route, Route::Expenses);
     press(&mut rt, '4');
+    assert_eq!(rt.state.route, Route::CashFlow);
+    press(&mut rt, '5');
     assert_eq!(rt.state.route, Route::Projections);
+    press(&mut rt, '7');
+    assert_eq!(rt.state.route, Route::Retirement);
     press(&mut rt, ',');
     assert_eq!(rt.state.route, Route::Settings);
 }

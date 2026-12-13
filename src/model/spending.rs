@@ -1,0 +1,282 @@
+//! Expenses' figures for any period (B10): the full period's sums, the matched windows its
+//! changes use, the month buckets, by category, the grid and the list. A calendar year keeps
+//! `model::expenses`' year arithmetic exactly (its comparison, its average, its twelve months);
+//! every other period follows `model::periods`.
+//!
+//! Every amount shown is the full period's ([`Window::full`]); only differences use the
+//! matched windows ([`Window::this`] against [`Window::last`]).
+
+use std::collections::HashMap;
+
+use super::expenses::{Bill, Period, Scope};
+use super::periods::{self, Bucket, Choice};
+use super::{BillId, CategoryId, Data, Date, Money};
+
+/// What a period is compared over.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Window {
+    pub choice: Choice,
+    /// Every bill dated in it counts in the figures.
+    pub full: Period,
+    /// The part of `full` compared.
+    pub this: Period,
+    /// The same dates a year earlier (from the first tracked month); `None` when nothing of it
+    /// falls on or after the first bill.
+    pub last: Option<Period>,
+    /// A calendar year that is the current one: compared to today's date.
+    pub to_date: bool,
+    /// Tracking began inside the earlier window: the first tracked month.
+    pub since: Option<Date>,
+}
+
+impl Window {
+    /// The calendar year, when the period is one.
+    pub fn year(&self) -> Option<i32> {
+        match self.choice {
+            Choice::Year(y) => Some(y),
+            _ => None,
+        }
+    }
+
+    /// `in 2026` or `from Nov 21, 2025 through Nov 20, 2026`, for sentences.
+    pub fn in_words(&self) -> String {
+        match self.choice {
+            Choice::Year(y) => format!("in {y}"),
+            _ if self.full.from == self.full.to => format!("on {}", self.full.from.short()),
+            _ => format!("from {} through {}", self.full.from.short(), self.full.to.short()),
+        }
+    }
+}
+
+/// A headline figure: the full sum, and the matched sums its change compares.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Figure {
+    pub total: Money,
+    pub this: Money,
+    /// `None` when the earlier window has no bill in scope: nothing to compare.
+    pub last: Option<Money>,
+}
+
+impl Figure {
+    /// The change and its ratio (`None` when the earlier sum is zero).
+    pub fn change(&self) -> Option<(Money, Option<f64>)> {
+        self.last.map(|last| (self.this - last, last.change_ratio(self.this)))
+    }
+}
+
+/// One month bucket of the chart: its dates, the total and the utilities in it, and the same
+/// days a year earlier (cut to the earlier window), `None` before tracking or with nothing to
+/// compare.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Month {
+    pub from: Date,
+    pub to: Date,
+    pub total: Money,
+    pub utilities: Money,
+    pub prior: Option<Money>,
+}
+
+/// A category's line beside the chart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CategoryRow {
+    pub category: CategoryId,
+    /// The full period's sum (what is shown).
+    pub full: Money,
+    /// The matched sums the change compares.
+    pub this: Money,
+    pub last: Money,
+}
+
+impl CategoryRow {
+    pub fn diff(&self) -> Money {
+        self.this - self.last
+    }
+}
+
+/// One category's line of the month grid.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GridRow {
+    pub category: CategoryId,
+    pub months: Vec<Money>,
+    pub total: Money,
+}
+
+/// Spending by category and month bucket, with row and column totals.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Grid {
+    pub buckets: Vec<Bucket>,
+    pub rows: Vec<GridRow>,
+    pub months: Vec<Money>,
+    pub total: Money,
+}
+
+impl Data {
+    /// The window `choice` stands for on `today`.
+    pub fn window(&self, choice: Choice, today: Date) -> Window {
+        if let Choice::Year(year) = choice {
+            let cmp = self.comparison(year, today);
+            return Window { choice, full: Period::year(year), this: cmp.this, last: Some(cmp.last), to_date: cmp.to_date, since: cmp.since };
+        }
+        let full = choice.resolve(today);
+        match periods::matched(full, self.first_bill_date()) {
+            Some(m) => Window { choice, full, this: m.current, last: Some(m.prior), to_date: false, since: m.clipped },
+            None => Window { choice, full, this: full, last: None, to_date: false, since: None },
+        }
+    }
+
+    /// The headline figure for `scope` over `w`.
+    pub fn figure_in(&self, w: &Window, scope: Scope) -> Figure {
+        let last = w.last.filter(|p| self.has_bills(*p, scope)).map(|p| self.total(p, scope));
+        Figure { total: self.total(w.full, scope), this: self.total(w.this, scope), last }
+    }
+
+    /// The average per month and the months it divides by.
+    pub fn average_in(&self, w: &Window, today: Date, scope: Scope) -> (Money, i64) {
+        if let Some(year) = w.year() {
+            let (avg, n) = self.monthly_average(year, today, scope);
+            return (avg, i64::from(n));
+        }
+        let months = periods::average_months(w.choice, w.full, self.first_bill_date());
+        (periods::average(self.total(w.full, scope), months), months)
+    }
+
+    /// The tracking began inside the period: the first tracked month, for "Since …".
+    pub fn tracked_since(&self, w: &Window) -> Option<Date> {
+        let first = self.first_bill_date()?.first_of_month();
+        (first > w.full.from).then_some(first)
+    }
+
+    /// The chart's buckets: twelve months for a calendar year, else every month the period
+    /// touches (partial ends included).
+    pub fn months_in(&self, w: &Window, scope: Scope) -> Vec<Month> {
+        let buckets = buckets_of(w);
+        let mut months: Vec<Month> = buckets.iter().map(|b| Month { from: b.from, to: b.to, total: Money::ZERO, utilities: Money::ZERO, prior: None }).collect();
+        let utilities = self.utility_set();
+        for b in self.bills_in(w.full, scope) {
+            if let Some(m) = months.iter_mut().find(|m| m.from <= b.date && b.date <= m.to) {
+                m.total += b.amount;
+                if utilities.contains(&b.category) {
+                    m.utilities += b.amount;
+                }
+            }
+        }
+        if let Some(year) = w.year() {
+            for (m, prior) in months.iter_mut().zip(self.prior_months(year, scope)) {
+                m.prior = prior;
+            }
+            return months;
+        }
+        let Some(last) = w.last.filter(|p| self.has_bills(*p, scope)) else { return months };
+        for (m, b) in months.iter_mut().zip(&buckets) {
+            let before = b.year_before();
+            let cut = Period { from: before.from.max(last.from), to: before.to.min(last.to) };
+            if cut.from <= cut.to {
+                m.prior = Some(self.total(cut, scope));
+            }
+        }
+        months
+    }
+
+    /// By category: the full sum shown, and the matched sums the change compares. Categories
+    /// with a bill in either, in category order (unknown ones last).
+    pub fn categories_in(&self, w: &Window, scope: Scope) -> (Vec<CategoryRow>, bool) {
+        let mut sums: HashMap<CategoryId, (Money, Money, Money)> = HashMap::new();
+        // A calendar year shows what it compares (the year so far), as it always has.
+        let shown = if w.year().is_some() { w.this } else { w.full };
+        for b in self.bills_in(shown, scope) {
+            sums.entry(b.category).or_default().0 += b.amount;
+        }
+        for b in self.bills_in(w.this, scope) {
+            sums.entry(b.category).or_default().1 += b.amount;
+        }
+        let last = w.last.filter(|p| self.has_bills(*p, scope));
+        if let Some(p) = last {
+            for b in self.bills_in(p, scope) {
+                sums.entry(b.category).or_default().2 += b.amount;
+            }
+        }
+        let rows = self
+            .category_order(sums.keys().copied())
+            .into_iter()
+            .map(|category| {
+                let (full, this, last) = sums.get(&category).copied().unwrap_or_default();
+                CategoryRow { category, full, this, last }
+            })
+            .collect();
+        (rows, last.is_some())
+    }
+
+    /// Spending by category and month bucket over the full period.
+    pub fn grid_in(&self, w: &Window, scope: Scope) -> Grid {
+        let buckets = buckets_of(w);
+        let n = buckets.len();
+        let mut by: HashMap<CategoryId, Vec<Money>> = HashMap::new();
+        for b in self.bills_in(w.full, scope) {
+            if let Some(i) = buckets.iter().position(|m| m.from <= b.date && b.date <= m.to) {
+                by.entry(b.category).or_insert_with(|| vec![Money::ZERO; n])[i] += b.amount;
+            }
+        }
+        let mut order: Vec<CategoryId> = self
+            .categories
+            .iter()
+            .filter(|c| (!c.archived && (scope == Scope::All || c.utility)) || by.contains_key(&c.id))
+            .map(|c| c.id)
+            .collect();
+        let mut unknown: Vec<CategoryId> = by.keys().filter(|id| self.category(**id).is_none()).copied().collect();
+        unknown.sort_unstable();
+        order.extend(unknown);
+        let rows: Vec<GridRow> = order
+            .into_iter()
+            .map(|category| {
+                let months = by.get(&category).cloned().unwrap_or_else(|| vec![Money::ZERO; n]);
+                GridRow { category, total: months.iter().copied().sum(), months }
+            })
+            .collect();
+        let months: Vec<Money> = (0..n).map(|i| rows.iter().map(|r| r.months[i]).sum()).collect();
+        Grid { total: months.iter().copied().sum(), months, rows, buckets }
+    }
+
+    /// Bills dated in `p` in `scope` (and `category`), matching `search`, newest first; bills on
+    /// one date newest-logged first.
+    pub fn matching_in(&self, p: Period, scope: Scope, category: Option<CategoryId>, search: &str) -> Vec<BillId> {
+        let query = search.trim().to_lowercase();
+        let symbol = self.symbol().to_lowercase();
+        let matches = |b: &&Bill| {
+            query.is_empty()
+                || b.payee.to_lowercase().contains(&query)
+                || b.note.to_lowercase().contains(&query)
+                || b.tags.iter().any(|t| t.to_lowercase().contains(&query))
+                || self.category(b.category).is_some_and(|c| c.name.to_lowercase().contains(&query))
+                || b.amount.format_plain().contains(&query)
+                || b.amount.format(&symbol).contains(&query)
+                || b.date.short().to_lowercase().contains(&query)
+        };
+        let mut bills: Vec<&Bill> = self.bills_in(p, scope).filter(|b| category.is_none_or(|c| b.category == c)).filter(matches).collect();
+        bills.sort_unstable_by(|a, b| b.date.cmp(&a.date).then(b.id.cmp(&a.id)));
+        bills.into_iter().map(|b| b.id).collect()
+    }
+
+    fn utility_set(&self) -> Vec<CategoryId> {
+        self.categories.iter().filter(|c| c.utility).map(|c| c.id).collect()
+    }
+
+    /// `ids` in category order, unknown categories last (by id).
+    pub fn category_order(&self, ids: impl IntoIterator<Item = CategoryId>) -> Vec<CategoryId> {
+        let ids: Vec<CategoryId> = ids.into_iter().collect();
+        let mut order: Vec<CategoryId> = self.categories.iter().map(|c| c.id).filter(|id| ids.contains(id)).collect();
+        let mut unknown: Vec<CategoryId> = ids.iter().filter(|id| self.category(**id).is_none()).copied().collect();
+        unknown.sort_unstable();
+        unknown.dedup();
+        order.extend(unknown);
+        order
+    }
+}
+
+/// The chart's months: a calendar year's twelve, else the months the period touches.
+fn buckets_of(w: &Window) -> Vec<Bucket> {
+    periods::buckets(w.full)
+}
+
+#[cfg(test)]
+#[path = "spending_tests.rs"]
+mod tests;

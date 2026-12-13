@@ -24,6 +24,8 @@ mod keyboard_tests;
 mod ui;
 mod view_prefs;
 
+mod cashflow;
+mod csv;
 mod expenses;
 mod networth;
 mod overview;
@@ -43,6 +45,7 @@ fn scenes() -> Vec<Scene> {
     all.extend_from_slice(overview::SCENES);
     all.extend_from_slice(networth::SCENES);
     all.extend_from_slice(expenses::SCENES);
+    all.extend_from_slice(cashflow::SCENES);
     all.extend_from_slice(projections::SCENES);
     all.extend_from_slice(pay::SCENES);
     all.extend_from_slice(retirement::SCENES);

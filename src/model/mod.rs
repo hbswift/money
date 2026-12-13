@@ -32,6 +32,7 @@ pub mod projection;
 pub mod reminders;
 pub mod retire;
 pub mod retention;
+pub mod spending;
 pub mod tags;
 pub mod tax_tables;
 mod trend;

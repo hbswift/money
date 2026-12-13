@@ -32,6 +32,7 @@ const NAV: &[(Route, &str, &rune::Icon)] = &[
     (Route::Overview, "Overview", &icons::OVERVIEW),
     (Route::NetWorth, "Net worth", &icons::NET_WORTH),
     (Route::Expenses, "Expenses", &icons::EXPENSES),
+    (Route::CashFlow, "Cash flow", &icons::COINS),
     (Route::Projections, "Projections", &icons::PROJECTIONS),
     (Route::Pay, "Pay", &icons::PAY),
     (Route::Retirement, "Retirement", &icons::RETIRE),
@@ -52,6 +53,7 @@ fn key_of(route: Route) -> &'static str {
         Route::Overview => "nav/overview",
         Route::NetWorth => "nav/networth",
         Route::Expenses => "nav/expenses",
+        Route::CashFlow => "nav/cashflow",
         Route::Projections => "nav/projections",
         Route::Pay => "nav/pay",
         Route::Retirement => "nav/retirement",
@@ -94,6 +96,7 @@ fn screen(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         Route::Overview => crate::overview::view(s, cx, k, layer),
         Route::NetWorth => crate::networth::view(s, cx, k, layer),
         Route::Expenses => crate::expenses::view(s, cx, k, layer),
+        Route::CashFlow => crate::cashflow::view(s, cx, k, layer),
         Route::Projections => crate::projections::view(s, cx, k, layer),
         Route::Pay => crate::pay::view(s, cx, k, layer),
         Route::Retirement => crate::retirement::view(s, cx, k, layer),
@@ -287,7 +290,7 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
     rune_kit::root(el().w_full().h_full().children(toggle).child(split), layer)
 }
 
-/// Window-wide keys (`AppSpec::on_key`): the menu commands' shortcuts (`crate::menu`: ⌘1–⌘4
+/// Window-wide keys (`AppSpec::on_key`): the menu commands' shortcuts (`crate::menu`: ⌘1–⌘7
 /// switch screens, ⌘, Settings, ⌘N Add Bill, ⌘U Update Balances), and ⇧⌘B / ⌃⌘S show and hide
 /// the sidebar.
 pub fn on_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {

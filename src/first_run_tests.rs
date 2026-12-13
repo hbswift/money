@@ -164,7 +164,7 @@ fn a_new_users_first_month_survives_quitting_and_shows_on_every_screen() {
     assert_eq!(rt.state.data.bills.len(), 2);
 
     // Projections: Checking grows at 3% in the scenario being edited.
-    shortcut(&mut rt, '4');
+    shortcut(&mut rt, '5');
     assert_eq!(rt.state.route, Route::Projections);
     let checking = account(&rt.state.data, "Checking");
     let field = format!("projections/rate-{checking}");
@@ -219,7 +219,7 @@ fn a_new_users_first_month_survives_quitting_and_shows_on_every_screen() {
     assert!(shows_text(&tree, "$139"), "spent this year, whole units: 42.50 + 96.41");
     assert!(shows_text(&tree, "$96"), "utilities: the electricity bill");
 
-    shortcut(&mut rt, '4');
+    shortcut(&mut rt, '5');
     let tree = rt.accessibility_json();
     // The projection starts where Net worth stands.
     assert!(shows_text(&tree, "Now: net worth $2,720"));

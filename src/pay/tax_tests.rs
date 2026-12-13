@@ -62,7 +62,7 @@ fn a_filing_status_and_a_state_are_chosen_by_keyboard_and_the_tax_is_worked_out_
     let dir = TempDir::new("pay-tax");
     let mut rt = runtime(App::new(Data::new_file(), Some(store(&dir.0)), demo::today()));
     rt.frame(0.0);
-    rt.key(KeyEvent { key: Key::Command('5'), mods: Mods::CMD });
+    rt.key(KeyEvent { key: Key::Command('6'), mods: Mods::CMD });
     frames(&mut rt, 2);
     rt.click("pay/empty-add");
     frames(&mut rt, 3);
@@ -176,7 +176,7 @@ fn a_file_from_before_the_fields_opens_as_it_always_did() {
     let mut rt = runtime(start(&dir.0, Some("Home")));
     rt.frame(0.0);
     settle(&mut rt);
-    rt.key(KeyEvent { key: Key::Command('5'), mods: Mods::CMD });
+    rt.key(KeyEvent { key: Key::Command('6'), mods: Mods::CMD });
     frames(&mut rt, 3);
     assert_eq!(rt.state.data.pay, demo_more::paid_typed().pay);
     assert_eq!(name_of(&rt, "pay/take-home"), "Take-home a year: $70,043.67");
