@@ -139,8 +139,13 @@ impl App {
         if state.seq != 0 && state.seq < self.backups.state.seq {
             return;
         }
+        // Added to what the start already said (a book set aside, put back, not alone…).
         if state.rebuilt {
-            self.notice = Some(REBUILT.to_owned());
+            self.notice = Some(match self.notice.take() {
+                Some(before) if before.contains(REBUILT) => before,
+                Some(before) => format!("{before} {REBUILT}"),
+                None => REBUILT.to_owned(),
+            });
         }
         self.backups.state = state;
     }

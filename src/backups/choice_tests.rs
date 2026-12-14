@@ -83,3 +83,24 @@ fn a_failed_choice_sends_what_waits_to_the_old_folder() {
     assert_eq!(walk(&a).len(), 1, "the copy went to the folder still chosen");
     assert!(rt.state.notice.as_deref().is_some_and(|n| n.starts_with("Money didn\u{2019}t start copying backups to hangs.")), "{:?}", rt.state.notice);
 }
+
+/// Opus round 3, 2 / Gemini round 3, 5: a rebuilt catalog's notice goes after what the start
+/// said, never in its place.
+#[test]
+fn a_rebuilt_catalogs_notice_adds_to_the_startup_notices() {
+    let (dir, vault, mut rt) = setup("choice-rebuilt");
+    // A copy, so the history has a catalog to damage.
+    save_now(&mut rt, "Joint");
+    settle_long(&mut rt);
+    rt.state.flush();
+    drop(rt);
+    let catalog = crate::backups::history::backups_dir(&dir.0).join(crate::backups::history::CATALOG);
+    std::fs::write(&catalog, b"{ damaged").unwrap_or_else(|e| panic!("{e}"));
+    let mut app = crate::testutil::start_with_vault(&dir.0, Some("Home"), &vault);
+    app.notice = Some("Put Home.json back in Books.".into());
+    let mut rt = crate::testutil::runtime(app);
+    crate::testutil::settle(&mut rt);
+    let notice = rt.state.notice.clone().unwrap_or_default();
+    assert!(notice.starts_with("Put Home.json back in Books. "), "{notice}");
+    assert!(notice.ends_with(super::actions::REBUILT), "{notice}");
+}

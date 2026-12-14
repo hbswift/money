@@ -57,7 +57,12 @@ pub fn aside_parts(file: &str) -> Option<(String, String)> {
 pub fn put_back(root: &Path) -> Vec<Recovered> {
     let dir = books_dir(root);
     let Ok(entries) = std::fs::read_dir(&dir) else { return Vec::new() };
-    // The newest file aside per book name (the stamps sort as times).
+    // The newest file aside per book name: by time, then by its number (`-10` after `-9`).
+    let order = |stamp: &str| {
+        let mut parts = stamp.splitn(3, '-');
+        let (day, time) = (parts.next().unwrap_or_default().to_owned(), parts.next().unwrap_or_default().to_owned());
+        (day, time, parts.next().map_or(0, |n| n.parse::<u64>().unwrap_or(u64::MAX)))
+    };
     let mut newest: Vec<(String, String, PathBuf)> = Vec::new();
     for e in entries.filter_map(Result::ok) {
         let Some(file) = e.file_name().to_str().map(str::to_owned) else { continue };
@@ -66,7 +71,7 @@ pub fn put_back(root: &Path) -> Vec<Recovered> {
             continue;
         }
         match newest.iter_mut().find(|(n, ..)| *n == name) {
-            Some((_, s, p)) if stamp > *s => {
+            Some((_, s, p)) if order(&stamp) > order(s) => {
                 *s = stamp;
                 *p = e.path();
             }

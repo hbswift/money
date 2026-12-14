@@ -56,6 +56,20 @@ fn the_newest_of_several_is_the_one_put_back() {
     assert_eq!(std::fs::read(book_path(&dir.0, "Home")).unwrap_or_default(), newer);
 }
 
+/// Opus round 3, 3: a tenth file set aside in the same second is newer than the ninth.
+#[test]
+fn a_tenth_set_aside_in_one_second_is_newer_than_the_ninth() {
+    let dir = TempDir::new("recover-tenth");
+    let mut older = demo::data();
+    older.settings.currency_symbol = "€".into();
+    aside(&dir.0, "Home.json.corrupt-20261120-091500-9", &to_bytes(&older).unwrap_or_default());
+    let newer = to_bytes(&demo::data()).unwrap_or_default();
+    aside(&dir.0, "Home.json.corrupt-20261120-091500-10", &newer);
+    aside(&dir.0, "Home.json.corrupt-20261120-091500", &to_bytes(&older).unwrap_or_default());
+    assert_eq!(put_back(&dir.0).len(), 1);
+    assert_eq!(std::fs::read(book_path(&dir.0, "Home")).unwrap_or_default(), newer);
+}
+
 #[test]
 fn an_encrypted_book_is_recognised_without_its_password() {
     let dir = TempDir::new("recover-encrypted");
