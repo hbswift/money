@@ -8,7 +8,9 @@
 //! - **by the view**, `TextInput::replace_ranges(commas(&edit.text))`: the element's own, so
 //!   every run of the view draws them right whatever happened to the draft (the runtime puts
 //!   them on the field while it edits it, and takes them off again);
-//! - **on the draft's `TextEdit`** ([`draw`]), wherever its text is set: built ([`edit`]),
+//! - **on the draft's `TextEdit`** ([`draw`], which also takes the commas out of a grouped
+//!   number pasted, dropped or set in one edit: `model::grouping::without_commas`), wherever
+//!   its text is set: built ([`edit`]),
 //!   replaced ([`set_text`]) and after every edit (the field's `on_change`). Rune copies the
 //!   draft's `TextEdit` into the field when the field gains focus without running the view
 //!   (`sync_input_focus` in `runtime/input/focus/mod.rs`), and a copy without them would
@@ -35,24 +37,69 @@ pub fn commas(text: &str) -> Vec<(Range<usize>, String)> {
         .collect()
 }
 
-/// Puts on `edit` the replacements that draw its text grouped (none when it isn't a number
-/// or holds a comma).
-pub fn draw(edit: &mut TextEdit) {
-    edit.set_replacements(commas(&edit.text));
+/// What a numeric field held after its last change: its text and its undo and redo steps.
+/// Kept beside the field's `TextEdit` in its draft, and kept by [`draw`], so a grouped number
+/// arriving in one edit (a paste, a drop, accessibility's SetValue) can be told from typing
+/// (`model::grouping::without_commas`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Prior {
+    text: String,
+    undo: usize,
+    redo: usize,
 }
 
-/// A numeric field's `TextEdit` holding `text`, drawn grouped.
-pub fn edit(text: impl Into<String>) -> TextEdit {
+impl Prior {
+    fn state(&self) -> grouping::State<'_> {
+        grouping::State { text: &self.text, undo: self.undo, redo: self.redo }
+    }
+}
+
+/// After a numeric field's text was set or changed: takes the commas out of a grouped number
+/// that just arrived in one edit (one undo step with that edit, the caret mapped), puts on
+/// `edit` the replacements that draw its text grouped, and remembers it in `prior`. The one
+/// call wherever a numeric field's text is set: built ([`edit`]), replaced ([`set_text`]) and
+/// in the field's `on_change`.
+///
+/// A `prior` out of date (the text replaced some other way) is caught: the commas are taken
+/// out only when undoing the field's newest step gives back exactly `prior`'s text, so the
+/// change is that one edit. Rune keeps no public content revision on a `TextEdit`; the undo is
+/// tried on a copy, and only once the text has passed the rule's other tests (rarely).
+pub fn draw(edit: &mut TextEdit, prior: &mut Prior) {
+    let (undo, redo) = edit.history_len();
+    let now = grouping::State { text: &edit.text, undo, redo };
+    if let Some(plain) = grouping::without_commas(prior.state(), now)
+        && undoes_to(edit, &prior.text)
+    {
+        edit.amend_text(plain);
+    }
+    edit.set_replacements(commas(&edit.text));
+    let (undo, redo) = edit.history_len();
+    if prior.text != edit.text {
+        prior.text.clone_from(&edit.text);
+    }
+    (prior.undo, prior.redo) = (undo, redo);
+}
+
+/// Whether undoing `edit`'s newest step gives back exactly `text` (tried on a copy).
+fn undoes_to(edit: &TextEdit, text: &str) -> bool {
+    let mut probe = edit.clone();
+    probe.undo();
+    probe.text == text
+}
+
+/// A numeric field's `TextEdit` holding `text`, drawn grouped, and its [`Prior`].
+pub fn edit(text: impl Into<String>) -> (TextEdit, Prior) {
     let mut e = TextEdit::new(text);
-    draw(&mut e);
-    e
+    let mut prior = Prior::default();
+    draw(&mut e, &mut prior);
+    (e, prior)
 }
 
 /// Replaces a numeric field's text as the app sets it (focus kept, caret at the end, the
 /// history and "pristine" start again), drawn grouped.
-pub fn set_text(edit: &mut TextEdit, text: impl Into<String>) {
+pub fn set_text(edit: &mut TextEdit, prior: &mut Prior, text: impl Into<String>) {
     edit.replace_text(text);
-    draw(edit);
+    draw(edit, prior);
 }
 
 #[cfg(test)]
@@ -62,3 +109,7 @@ mod tests;
 #[cfg(test)]
 #[path = "grouping_own_tests.rs"]
 mod own_tests;
+
+#[cfg(test)]
+#[path = "grouping_paste_tests.rs"]
+mod paste_tests;

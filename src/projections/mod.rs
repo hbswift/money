@@ -123,6 +123,8 @@ pub struct CellDraft {
     pub field: Field,
     pub edit: TextEdit,
     pub error: Option<String>,
+    /// A monthly cell as its last change left it (`ui::grouping::draw` keeps it).
+    pub prior: crate::ui::grouping::Prior,
     /// What the user had set before this edit (`None`: the default), for Esc.
     pub original: Option<Assumption>,
 }

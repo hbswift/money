@@ -23,6 +23,8 @@ use crate::ui::theme::tabular;
 pub struct Cell {
     pub edit: TextEdit,
     pub error: Option<String>,
+    /// The spending field as its last change left it (`ui::grouping::draw` keeps it).
+    pub prior: crate::ui::grouping::Prior,
 }
 
 /// Which field.
@@ -129,11 +131,11 @@ fn slot(s: &mut App, input: Input) -> &mut Cell {
         Some(i) => i,
         None => {
             let current = shown(&s.data.retire, input, s.today.year());
-            let mut edit = TextEdit::new(current);
+            let mut cell = Cell { edit: TextEdit::new(current), error: None, prior: Default::default() };
             if input == Input::Spend {
-                crate::ui::grouping::draw(&mut edit);
+                crate::ui::grouping::draw(&mut cell.edit, &mut cell.prior);
             }
-            cells.push((input, Cell { edit, error: None }));
+            cells.push((input, cell));
             cells.len() - 1
         }
     };
@@ -145,7 +147,8 @@ impl App {
     pub fn retirement_typed(&mut self, input: Input) {
         let (symbol, year) = (self.symbol().to_owned(), self.today.year());
         if input == Input::Spend {
-            crate::ui::grouping::draw(&mut slot(self, input).edit);
+            let c = slot(self, input);
+            crate::ui::grouping::draw(&mut c.edit, &mut c.prior);
         }
         let typed = slot(self, input).edit.text.clone();
         let mut r = self.data.retire.clone();

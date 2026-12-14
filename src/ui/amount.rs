@@ -16,18 +16,21 @@ use crate::model::{Money, ParseMoneyError};
 pub struct AmountDraft {
     pub edit: TextEdit,
     pub error: Option<String>,
+    /// What the field held after its last change (`ui::grouping::draw` keeps it).
+    pub prior: grouping::Prior,
 }
 
 impl AmountDraft {
     /// `text` in the field, as if typed there.
     pub fn with_text(text: impl Into<String>) -> AmountDraft {
-        AmountDraft { edit: grouping::edit(text), error: None }
+        let (edit, prior) = grouping::edit(text);
+        AmountDraft { edit, error: None, prior }
     }
 
     /// Replaces the text as the app sets it (focus kept, caret at the end; the history and
     /// "pristine" start again). The one way to change a draft's text.
     pub fn set_text(&mut self, text: impl Into<String>) {
-        grouping::set_text(&mut self.edit, text);
+        grouping::set_text(&mut self.edit, &mut self.prior, text);
     }
 
     /// Prefilled with `amount` (`1234.50`, `-50.00`: drawn `1,234.50`), or empty.
@@ -69,25 +72,29 @@ pub struct TextDraft {
     pub error: Option<String>,
     /// A quantity ([`TextDraft::number`]): its thousands are drawn grouped.
     number: bool,
+    /// What a quantity's field held after its last change (`ui::grouping::draw` keeps it).
+    prior: grouping::Prior,
 }
 
 impl TextDraft {
     pub fn new(text: &str) -> TextDraft {
-        TextDraft { edit: TextEdit::new(text), error: None, number: false }
+        TextDraft { edit: TextEdit::new(text), error: None, number: false, prior: grouping::Prior::default() }
     }
 
     /// A quantity being typed (shares, coins, a weight), for [`LabeledInput::number`]: drawn
     /// with its thousands grouped.
     pub fn number(text: &str) -> TextDraft {
-        TextDraft { edit: grouping::edit(text), error: None, number: true }
+        let (edit, prior) = grouping::edit(text);
+        TextDraft { edit, error: None, number: true, prior }
     }
 
     /// Replaces the text as the app sets it (focus kept, caret at the end; the history and
     /// "pristine" start again).
     pub fn set_text(&mut self, text: impl Into<String>) {
-        self.edit.replace_text(text);
         if self.number {
-            grouping::draw(&mut self.edit);
+            grouping::set_text(&mut self.edit, &mut self.prior, text);
+        } else {
+            self.edit.replace_text(text);
         }
     }
 
@@ -227,7 +234,7 @@ impl<'a> AmountField<'a> {
             .on_edit(edit_of(draft.clone(), |d: &mut AmountDraft| &mut d.edit))
             .on_change(move |s: &mut S, _: &mut Tx| {
                 let d = draft(s);
-                grouping::draw(&mut d.edit);
+                grouping::draw(&mut d.edit, &mut d.prior);
                 d.error = None;
             })
             .select_all_on_focus(self.select_all)
@@ -315,7 +322,7 @@ impl<'a> LabeledInput<'a> {
                 let d = draft(s);
                 if number {
                     d.number = true;
-                    grouping::draw(&mut d.edit);
+                    grouping::draw(&mut d.edit, &mut d.prior);
                 }
                 d.error = None;
             })

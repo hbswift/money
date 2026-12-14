@@ -78,13 +78,12 @@ impl App {
             None => {
                 let current = self.current_assumption(account).unwrap_or_default();
                 let original = self.edited_scenario().and_then(|s| s.assumptions.iter().find(|a| a.account == account).copied());
-                self.projections.cells.push(CellDraft {
-                    account,
-                    field,
-                    edit: if field == Field::Monthly { crate::ui::grouping::edit(field_text(&current, field)) } else { TextEdit::new(field_text(&current, field)) },
-                    error: None,
-                    original,
-                });
+                let (edit, prior) = if field == Field::Monthly {
+                    crate::ui::grouping::edit(field_text(&current, field))
+                } else {
+                    (TextEdit::new(field_text(&current, field)), Default::default())
+                };
+                self.projections.cells.push(CellDraft { account, field, edit, error: None, prior, original });
                 self.projections.cells.len() - 1
             }
         };
@@ -130,7 +129,7 @@ impl App {
     pub fn assumption_typed(&mut self, account: AccountId, field: Field) {
         if let Some(c) = self.projections.cells.iter_mut().find(|c| c.account == account && c.field == field) {
             if field == Field::Monthly {
-                crate::ui::grouping::draw(&mut c.edit);
+                crate::ui::grouping::draw(&mut c.edit, &mut c.prior);
             }
             c.error = None;
         }
@@ -222,9 +221,10 @@ impl App {
         self.apply_assumption(account, next);
         let shown = self.current_assumption(account).unwrap_or_default();
         let c = self.assumption_cell_mut(account, field);
-        c.edit.replace_text(field_text(&shown, field));
         if field == Field::Monthly {
-            crate::ui::grouping::draw(&mut c.edit);
+            crate::ui::grouping::set_text(&mut c.edit, &mut c.prior, field_text(&shown, field));
+        } else {
+            c.edit.replace_text(field_text(&shown, field));
         }
         c.error = None;
     }

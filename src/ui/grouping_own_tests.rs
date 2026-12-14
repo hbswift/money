@@ -125,13 +125,19 @@ fn undo_and_redo_never_turn_a_persons_comma_into_grouping() {
 }
 
 #[test]
-fn accessibilitys_set_value_is_the_text_exactly() {
+fn accessibilitys_set_value_keeps_a_persons_comma_and_draws_a_grouped_number() {
     let mut rt = add_account("1000");
+    // A grouped number set whole loses its commas (`grouping_paste_tests`): the same look.
     set_value(&mut rt, "1,000,000");
-    reads(&rt, "1,000,000", "1,000,000");
+    reads(&rt, "1000000", "1,000,000");
     assert!(!refused(&mut rt), "a grouped number set whole is the number it reads");
     set_value(&mut rt, "1000000");
     reads(&rt, "1000000", "1,000,000");
+    // Set over the person's comma, it is left exactly as set.
+    set_value(&mut rt, "1,5");
+    set_value(&mut rt, "1,000,000");
+    reads(&rt, "1,000,000", "1,000,000");
+    assert!(!refused(&mut rt));
     // Over a part selected: the whole value is replaced.
     keys(&mut rt, shift(Key::Left));
     keys(&mut rt, shift(Key::Left));
@@ -196,7 +202,7 @@ fn a_grouped_number_pasted_is_kept_as_pasted_and_never_stuck() {
     paste(&mut rt, "1,234.56");
     reads(&rt, "1,234.56", "1,234.56");
     assert!(!refused(&mut rt), "accepted as 1,234.56");
-    // Known limit: a digit added to it isn't regrouped (its commas are the person's).
+    // Pasted over the person's own comma, it stays theirs: a digit added isn't regrouped.
     press(&mut rt, Key::Home);
     type_text(&mut rt, "9");
     reads(&rt, "91,234.56", "91,234.56");

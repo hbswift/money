@@ -110,7 +110,7 @@ fn amount(s: &App, k: &Kit, f: &BillForm) -> El {
         .on_edit(|s: &mut App| &mut form(s).amount.edit)
         .on_change(|s: &mut App, _: &mut Tx| {
             let a = &mut form(s).amount;
-            crate::ui::grouping::draw(&mut a.edit);
+            crate::ui::grouping::draw(&mut a.edit, &mut a.prior);
             a.error = None;
         })
         .build(k).key("expenses/bill/amount").help(help);

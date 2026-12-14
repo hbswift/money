@@ -19,6 +19,24 @@
 //! and the field shows exactly the text, which parses or is refused as it always was (`0,05`,
 //! `12,34`, `2,5000` refused; `1,234` accepted as 1234). When the last comma goes, grouping is
 //! drawn again. So nothing has to remember who put a comma where.
+//!
+//! **A grouped number that arrives in one edit loses its commas** ([`without_commas`]): pasted,
+//! dropped or set by accessibility, `1,234,567.50` becomes the text `1234567.50`, which looks
+//! the same (its commas are drawn now) and keeps regrouping as it is edited. Only when all of:
+//! 1. the text before the change held no comma;
+//! 2. the text after it is a correctly grouped number: the shape above with commas in the
+//!    whole part, each in its place (`drawn` of the text without them is the text itself, so
+//!    `12,34`, `1,23,456`, `0,123` and `1,234.5,6` don't qualify), at least one;
+//! 3. the change brought in at least two characters at once, a comma among them (what lies
+//!    between the two texts' common prefix and common suffix, in the new text): a character
+//!    typed by hand never qualifies, so `2`, `2,`, `2,5`, `2,50`, `2,500` typed stays as typed;
+//! 4. it was no undo or redo: no redo step before or after, and no fewer undo steps.
+//!
+//! Otherwise the text is left as it is. Removing the commas never changes the value: `Money`
+//! and `Quantity` read a correctly grouped number as the same number without its commas.
+//! One case the rule leaves alone on purpose: a grouped number pasted over the same digits
+//! (`1,234` over a selected `1234`) brings in only its comma, one character, which typing
+//! could have done too; it stays the person's text, and reads the same.
 
 /// The byte offsets of the digits drawn with a comma before them (each begins a group of
 /// three in the whole part), in order; empty when the text isn't grouped (see the header).
@@ -53,6 +71,40 @@ pub fn drawn(text: &str) -> String {
     }
     out.push_str(&text[from..]);
     out
+}
+
+/// A numeric field's text and its undo and redo steps (`TextEdit::history_len`), before or
+/// after a change.
+#[derive(Clone, Copy, Debug)]
+pub struct State<'a> {
+    pub text: &'a str,
+    pub undo: usize,
+    pub redo: usize,
+}
+
+/// The text to amend `after` to (its commas taken out), when the change from `before` brought
+/// in a correctly grouped number in one edit; `None` leaves the text as it is (the header has
+/// the four conditions).
+pub fn without_commas(before: State, after: State) -> Option<String> {
+    let no_undo_or_redo = before.redo == 0 && after.redo == 0 && after.undo >= before.undo;
+    if before.text.contains(',') || !after.text.contains(',') || !no_undo_or_redo {
+        return None;
+    }
+    let inserted = inserted(before.text, after.text);
+    if inserted.chars().count() < 2 || !inserted.contains(',') {
+        return None;
+    }
+    let plain = after.text.replace(',', "");
+    (drawn(&plain) == after.text).then_some(plain)
+}
+
+/// What `after` holds between the common prefix and the common suffix it shares with `before`
+/// (the suffix never overlapping the prefix in either text).
+fn inserted<'a>(before: &str, after: &'a str) -> &'a str {
+    let prefix: usize = before.chars().zip(after.chars()).take_while(|(a, b)| a == b).map(|(a, _)| a.len_utf8()).sum();
+    let (b, a) = (&before[prefix..], &after[prefix..]);
+    let suffix: usize = b.chars().rev().zip(a.chars().rev()).take_while(|(x, y)| x == y).map(|(x, _)| x.len_utf8()).sum();
+    &a[..a.len() - suffix]
 }
 
 #[cfg(test)]

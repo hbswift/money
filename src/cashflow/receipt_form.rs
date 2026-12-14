@@ -227,7 +227,7 @@ fn receipt_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ReceiptForm) {
         .on_edit(|s: &mut App| &mut form(s).amount.edit)
         .on_change(|s: &mut App, _: &mut Tx| {
             let a = &mut form(s).amount;
-            crate::ui::grouping::draw(&mut a.edit);
+            crate::ui::grouping::draw(&mut a.edit, &mut a.prior);
             a.error = None;
         })
         .build(k).key("cashflow/receipt/amount");

@@ -31,11 +31,13 @@ use crate::ui::{MoneyText, card, section};
 pub struct Cell {
     pub edit: TextEdit,
     pub error: Option<String>,
+    /// The amount's field as its last change left it (`ui::grouping::draw` keeps it).
+    pub prior: crate::ui::grouping::Prior,
 }
 
 impl Cell {
     pub fn new(text: impl Into<String>) -> Cell {
-        Cell { edit: TextEdit::new(text), error: None }
+        Cell { edit: TextEdit::new(text), error: None, prior: Default::default() }
     }
 
     /// Replaces the text as the app sets it (focus kept, caret at the end).
@@ -95,7 +97,7 @@ fn lens(input: Input) -> impl for<'a> Fn(&'a mut App) -> &'a mut TextEdit + Clon
         &mut slot(&mut s.projections.invest, input).get_or_insert_with(|| {
             let mut c = Cell::new(current);
             if input == Input::Amount {
-                crate::ui::grouping::draw(&mut c.edit);
+                crate::ui::grouping::draw(&mut c.edit, &mut c.prior);
             }
             c
         }).edit
@@ -108,7 +110,7 @@ impl App {
         let symbol = self.symbol().to_owned();
         let Some(c) = slot(&mut self.projections.invest, input).as_mut() else { return };
         if input == Input::Amount {
-            crate::ui::grouping::draw(&mut c.edit);
+            crate::ui::grouping::draw(&mut c.edit, &mut c.prior);
         }
         let typed = c.edit.text.clone();
         let mut plan = self.data.invest;
