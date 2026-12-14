@@ -360,7 +360,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
              Start from the three defaults: Conservative, Expected and Optimistic.",
         )
         .icon(&icons::PROJECTIONS)
-        .action("projections/restore", "Add default scenarios", |s: &mut App, _: &mut Tx| s.restore_default_scenarios())
+        .action("projections/restore", "Add default scenarios", crate::instant::switching(|s: &mut App, _: &mut Tx| s.restore_default_scenarios()))
         .build(k);
         return header.subtitle("No scenarios").over(page(k, "projections", [empty]));
     }

@@ -2435,11 +2435,26 @@ and 8 out of 10; every change tested; no new saved field, `LEVEL` stays 4):
   screen's test takes the lock from the store's reply in the poll, with nothing reset.
 - **Projections' monthly cell measures what it draws** (`model::grouping::drawn`), and the
   Monthly column is 104 pt (was 95) so a seven-digit amount fits grouped, as it did
-  ungrouped (`projections-monthly-grouped`). The investment's Amount cell is set only
-  through `ui::grouping::set_text`.
+  ungrouped (`projections-monthly-grouped`), behind a one-character symbol such as `$`; a
+  wider one (`CHF`) still clips the last digit, as it did before grouping. The investment's
+  Amount cell is set only through `ui::grouping::set_text`.
 - QA's C-25 says what one ⌘Z gives after Delete then forward delete (both back: rune-edit
   joins a forward delete onto a Backspace run), and R-09 opens a payee with a double-click
   or Return.
+
+**Decided in review round 4 of the three asks** (2026-12-14; three outside reviews, 9, 9 and
+9.5 out of 10, each "merge as it stands"; nits only):
+
+- `Shown` tracks the scenario *effectively* shown (`App::edited_scenario`), like the account
+  and the person: renaming or choosing the Expected scenario while none was chosen switches
+  nothing, so the commit that closes its dialog or menu is not made instant; "Add default
+  scenarios" lands its own switch.
+- QA's D-18 opens a payee with a double-click or Return, and D-30 puts the window's size
+  back. The lock screen's instant test waits up to a minute for the store's answer (a busy
+  host).
+- **Known, older than this work:** `backups::choice_tests::
+  the_first_folder_says_checking_until_it_is_recorded` races the folder thread (it assumes
+  no answer within ten frames) and can fail on a loaded host; it passes alone.
 
 ## Quality bar
 

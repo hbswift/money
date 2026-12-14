@@ -595,8 +595,9 @@ In QA Home. The bills are in section 4.
   `$1,000.00`; City Power 2 bills `$230.00`; Costco 3 bills `$210.65` (the lower-case one
   with a trailing space is counted with the others); Fiberlink 1 bill `$60.00`; a total
   line "All 4 payees, 7 bills, $1,500.65". Type `cost` in "Find a payee". **Expect:** only
-  Costco. Clear it, click Costco. **Expect:** the Bills tab under a "Costco" chip with 3
-  bills; removing the chip shows all 7.
+  Costco. Clear it, double-click Costco (or click it and press Return: one click only
+  selects the row). **Expect:** the Bills tab under a "Costco" chip with 3 bills; removing
+  the chip shows all 7.
 - **D-19** **Budgets: set.** Switch "Expenses view" to "Budgets". **Expect:** "No budgets
   yet" with "Set budgets…". Set "Budget year" to 2025, then "Set budgets…" (or "Edit
   budgets…"). **Expect:** "Set budgets" saying the targets apply to all of 2025 and carry
@@ -651,7 +652,8 @@ In QA Home. The bills are in section 4.
   and its ⌄ are in the same place, the same size and the same distance apart (the year
   doesn't move toward the divider, the ⌄ doesn't move toward the year); on Recurring bills
   the year is gone and the title hasn't moved. Do the same with the sidebar hidden
-  (⌃⌘S) and with the window as small as it goes, then show the sidebar again.
+  (⌃⌘S) and with the window as small as it goes, then show the sidebar again and drag the
+  window back to the size it had.
 
 ### E. Cash flow
 

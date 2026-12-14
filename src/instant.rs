@@ -88,7 +88,9 @@ impl App {
             cashflow_income: self.cashflow.income,
             projections: self.projections.view,
             by_year: self.projections.by_year,
-            scenario: self.projections.selected,
+            // The scenario whose assumptions are shown, not the stored choice: with none chosen
+            // the Expected one shows, and choosing or renaming that same one switches nothing.
+            scenario: self.edited_scenario().map(|sc| sc.id),
             goal: self.projections.goals.open,
             person: crate::pay::shown(self).map(|p| p.id),
             backups: self.backups.page,

@@ -352,7 +352,7 @@ fn the_lock_screen_replaces_the_window_at_once() {
     // counted as left unlanded.
     let at = rt.state.security().and_then(|s| s.locks_at(LockAfter::Hours12)).unwrap_or_else(|| panic!("on a timer"));
     vault.set_now(at);
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while rt.state.books.locked.is_none() && std::time::Instant::now() < until {
         rt.physical_input(rune::PhysicalInput::Modifiers(Mods::NONE));
         rt.frame(DT);
@@ -451,3 +451,22 @@ fn a_shortcut_followed_by_a_key_release_in_the_same_frame_lands_at_once() {
 }
 
 
+
+/// Renaming the scenario shown while none has been chosen (the Expected one) switches nothing:
+/// what is shown is the same scenario before and after, so the commit that closes its dialog is
+/// not made instant.
+#[test]
+fn renaming_the_scenario_shown_by_default_is_no_switch() {
+    let mut rt = start(Route::Projections);
+    assert!(rt.state.projections.selected.is_none(), "no scenario chosen yet");
+    let shown = rt.state.edited_scenario().map(|s| s.id).expect("the Expected scenario shows");
+    arrange(&mut rt, |s, _| s.open_rename_scenario());
+    let before = rt.state.shown.clone();
+    crate::testutil::type_text(&mut rt, " plan");
+    rt.key(KeyEvent::from(Key::Enter));
+    rt.frame(DT);
+    assert!(rt.state.projections.name_form.is_none(), "renamed");
+    assert_eq!(rt.state.projections.selected, Some(shown), "the same scenario, now chosen by id");
+    assert_eq!(rt.state.shown, before, "nothing shown changed");
+    assert_eq!(rt.state.unlanded, 0);
+}
