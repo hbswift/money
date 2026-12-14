@@ -208,8 +208,18 @@ fn use_existing_says_the_bill_will_be_linked_to_the_debt() {
     paid.debt = None;
     paid.payee = "EdLoan EFT".into();
     let eft = paid.id;
+    let category = paid.category;
     d.bills.push(paid);
-    let linked = bill_on(&d, "EdLoan Services", day(2026, 10, 15)).unwrap_or_else(|| panic!("october"));
+    // An extra payment that already pays the loan and answers no reminder, so the list offers it.
+    let linked = d.add_bill(crate::model::expenses::BillInput {
+        date: day(2026, 11, 10),
+        category,
+        amount: Money::from_units(50),
+        payee: "EdLoan extra".into(),
+        note: String::new(),
+        tags: Vec::new(),
+        debt: Some(student),
+    });
     let i = d.reminder(ed).map(|r| r.next().0).unwrap_or_else(|| panic!("reminder"));
     let mut app = App::scene(d, Route::Expenses);
     app.expenses.view = crate::expenses::View::Recurring;
@@ -229,7 +239,7 @@ fn use_existing_says_the_bill_will_be_linked_to_the_debt() {
     });
     frames(&mut rt, 3);
     assert!(!shows_text(&rt.accessibility_json(), line));
-    // A bill that already pays the debt gains nothing.
+    // A bill that already pays the debt gains nothing: the question is asked, without the line.
     assert_eq!(rt.state.data.bill(linked).and_then(|b| b.debt), Some(student));
     rt.update(|s, _| {
         if let Some(m) = &mut s.expenses.matching {
@@ -238,7 +248,9 @@ fn use_existing_says_the_bill_will_be_linked_to_the_debt() {
         }
     });
     frames(&mut rt, 3);
-    assert!(!shows_text(&rt.accessibility_json(), line));
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "Use EdLoan extra on Nov 10, 2026"), "the linked bill is offered and asked about");
+    assert!(!shows_text(&tree, line));
     // Using the unlinked bill links it, as said.
     rt.update(|s, _| {
         if let Some(m) = &mut s.expenses.matching {

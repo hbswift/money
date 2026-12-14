@@ -12,8 +12,9 @@
 //!   only excused once that day has come. A skipped occurrence, or one answered by another
 //!   month's bill, is no gap: the month counts logged bills only and says no payment was
 //!   recorded in it.
-//!   An occurrence answered by a bill that pays another debt belongs to that debt (the
-//!   reminder's debt was changed since): it raises nothing for the reminder's debt now.
+//!   An occurrence answered by a bill that pays another debt, or none, was answered before
+//!   the reminder had this debt (it was changed or first set since): it raises nothing for
+//!   the reminder's debt now.
 //!   With no reminder, each completed month after the first linked one without a linked bill
 //!   is a gap. A debt paid off (its latest balance at or before the month's end zero or in
 //!   credit) or archived raises none.
