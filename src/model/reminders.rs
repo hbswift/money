@@ -125,6 +125,30 @@ impl Reminder {
         self.resolved.iter().any(|r| r.bill == Some(bill)) || self.earlier.iter().any(|r| r.bill == Some(bill))
     }
 
+    /// Resuming on `today` (B3 workflow 9): the first occurrence of the original schedule on
+    /// or after today, and its date. Counted from the anchor, so a 31st stays the 31st where
+    /// the month has one.
+    pub fn resume_from(&self, today: Date) -> (u32, Date) {
+        let (mut i, _) = self.next();
+        while self.date_of(i) < today && i < 100_000 {
+            i += 1;
+        }
+        (i, self.date_of(i))
+    }
+
+    /// Resumes at occurrence `from` of the original schedule: the occurrences missed while it
+    /// was paused are recorded as skipped (never surfaced as due, never paid), and the
+    /// anchor, with its day of the month, stays.
+    pub fn resume_at(&mut self, from: u32) {
+        self.paused = false;
+        for i in 0..from {
+            if self.resolution(i).is_none() {
+                self.resolved.push(Resolution { occurrence: i, bill: None });
+            }
+        }
+        self.resolved.sort_by_key(|x| x.occurrence);
+    }
+
     /// A new repeat and next date: the schedule starts again at `anchor`, exactly. Answered
     /// occurrences on or after it stay answered as the new occurrence in their calendar month
     /// (when the new schedule has one there); every other answer is kept with its date.

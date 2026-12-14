@@ -139,6 +139,14 @@ impl App {
                     r.debt = debt;
                     r.fill_amount = fill;
                     r.paused = paused;
+                    // Resumed on the date proposed (the original schedule's first on or after
+                    // today): the schedule and its day of the month stay, the months paused are
+                    // passed over (`Reminder::resume_at`).
+                    let (from, proposed) = r.resume_from(today);
+                    if resume && r.every == every && first == proposed {
+                        r.resume_at(from);
+                        return;
+                    }
                     // A new repeat or next date changes the unanswered occurrences only
                     // (`Reminder::reschedule`): every answer is kept with its bill.
                     let next = r.next().1;
@@ -275,7 +283,17 @@ fn reminder_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     }
     if let Some(id) = f.editing {
         let pause = crate::ui::buttons::row_edit(if f.paused { "Resume reminder" } else { "Pause reminder" })
-            .on_press(|s: &mut App, _: &mut Tx| { let f = form(s); f.paused = !f.paused; })
+            .on_press(|s: &mut App, _: &mut Tx| {
+                // Resuming proposes the first date of the original schedule on or after today,
+                // shown in Next reminder before Save.
+                let today = s.today;
+                let proposal = s.expenses.reminder_form.as_ref().and_then(|f| f.editing).and_then(|id| s.data.reminder(id)).map(|r| r.resume_from(today).1);
+                let f = form(s);
+                f.paused = !f.paused;
+                if !f.paused && let Some(d) = proposal {
+                    f.first = DateDraft::new(d);
+                }
+            })
             .build(k).key("expenses/reminder/pause");
         let delete = crate::ui::buttons::row_edit("Delete\u{2026}")
             .on_press(move |s: &mut App, _: &mut Tx| s.expenses.delete_reminder = Some(id))

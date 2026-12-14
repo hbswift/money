@@ -153,3 +153,35 @@ fn resuming_a_reminder_on_an_archived_debt_asks_for_another() {
     app.save_reminder();
     assert!(app.data.reminder(cedar).is_some_and(|r| !r.paused && r.debt.is_none()));
 }
+
+/// Astra round 2, 7 (B3 workflows 5 and 9): resuming proposes the original schedule's first
+/// date on or after today, shows it in the form, and keeps the day of the month: a reminder
+/// on the 31st paused at Feb 28 resumes on Mar 31, then Apr 30, then May 31.
+#[test]
+fn a_resumed_reminder_keeps_its_day_of_the_month() {
+    let mut app = App::scene(crate::model::Data::new_file(), Route::Expenses);
+    app.today = day(2027, 3, 10);
+    let cat = app.data.categories[0].id;
+    let id = app.edit(|d| {
+        let id = ReminderId(d.new_id());
+        d.reminders.push(crate::model::reminders::Reminder { id, payee: "Gym".into(), category: cat, debt: None, seed: None, every: 1, anchor: day(2027, 1, 31), paused: true, fill_amount: true, resolved: vec![crate::model::reminders::Resolution { occurrence: 0, bill: None }], earlier: Vec::new() });
+        id
+    });
+    assert_eq!(app.data.reminder(id).map(|r| r.next().1), Some(day(2027, 2, 28)));
+    app.set_expenses_view(super::View::Recurring);
+    let mut tx = rune::Tx::default();
+    app.open_edit_reminder(id, &mut tx);
+    let mut rt = crate::testutil::runtime(app);
+    crate::testutil::frames(&mut rt, 3);
+    rt.update(|_, tx| tx.focus("expenses/reminder/pause", true));
+    crate::testutil::frames(&mut rt, 1);
+    crate::testutil::press(&mut rt, rune::Key::Text(" ".into()));
+    crate::testutil::frames(&mut rt, 2);
+    assert_eq!(rt.state.expenses.reminder_form.clone().and_then(|mut f| f.first.validate()), Some(day(2027, 3, 31)), "the proposal is shown");
+    rt.update(|s, _| s.save_reminder());
+    let r = rt.state.data.reminder(id).cloned().unwrap_or_else(|| panic!("reminder"));
+    assert!(!r.paused);
+    assert_eq!(r.next().1, day(2027, 3, 31));
+    assert_eq!(r.pending(day(2027, 3, 10)), None, "nothing missed while paused is due");
+    assert_eq!((r.date_of(r.next().0 + 1), r.date_of(r.next().0 + 2)), (day(2027, 4, 30), day(2027, 5, 31)));
+}
