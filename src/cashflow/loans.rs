@@ -96,7 +96,8 @@ pub fn notes(s: &App, k: &Kit, gaps: &[Gap], unlinked: &[AccountId], compact: bo
         [] => {}
         [debt] => {
             let name = s.data.debt_label(*debt);
-            let month = s.today.first_of_month();
+            // The latest elapsed month of the dates chosen.
+            let month = s.cashflow_span().to.first_of_month();
             out.push(callout(k, false, &format!("No bills are linked to {name}. The rate counts all logged bills."), Some(actions(k, "cashflow/unlinked", *debt, month, false)), compact).key("cashflow/unlinked"));
         }
         many => {
@@ -140,8 +141,22 @@ impl App {
     /// Log bill… for `debt`: the reminder's prefilled form when one is due in that month,
     /// else the ordinary bill form with the debt chosen and the month's latest elapsed day.
     pub fn log_loan_bill(&mut self, debt: AccountId, month: Date, tx: &mut Tx) {
+        // That month's own unanswered occurrence, whatever earlier one is still open.
+        let month = month.first_of_month();
         let due = self.data.reminders.iter().filter(|r| r.debt == Some(debt) && !r.paused)
-            .find_map(|r| { let (i, d) = r.next(); (d.first_of_month() == month.first_of_month() && d <= self.today).then_some((r.id, i)) });
+            .find_map(|r| {
+                let mut i = 0u32;
+                loop {
+                    let d = r.date_of(i);
+                    if d.first_of_month() > month || d > self.today || i > 10_000 {
+                        return None;
+                    }
+                    if d.first_of_month() == month && r.resolution(i).is_none() {
+                        return Some((r.id, i));
+                    }
+                    i += 1;
+                }
+            });
         if let Some((id, i)) = due {
             self.log_reminder_bill(id, i, tx);
             return;
@@ -202,13 +217,13 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
 
 /// Loans without linked bills (B2, "No link to a loan at all"): 68's list, the neutral line
 /// in place of the warning, each loan's Link a bill… and Log bill… for the latest elapsed
-/// month.
+/// month of the dates chosen.
 fn review_loans_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     if !s.cashflow.review_loans {
         return;
     }
     let loans = s.data.unlinked_loans(s.today);
-    let month = s.today.first_of_month();
+    let month = s.cashflow_span().to.first_of_month();
     let mut table = col().key("cashflow/review-loans/list").w_full().role("table").label("Loans without linked bills")
         .child(row().w_full().h(29.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
             .child(text("No bills linked").font(k.ty.small).color(k.c.text_muted)));

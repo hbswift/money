@@ -72,3 +72,57 @@ fn a_bill_moved_off_its_debt_still_opens_its_occurrence_again() {
     assert!(app.submit_bill_form().is_some());
     assert!(!app.data.reminder(ed).is_some_and(|r| r.resolves(bill)));
 }
+
+/// Astra 5: Log bill… on November's review, with October still open too, is about November's
+/// occurrence: the bill already logged in November is offered, and October stays open.
+#[test]
+fn log_bill_from_a_later_months_review_is_about_that_month() {
+    let mut d = crate::model::household::missing_student_loan();
+    let student = id(&d, "Student Loan");
+    let ed = reminder(&d, "EdLoan Services");
+    let october = bill_on(&d, "EdLoan Services", day(2026, 10, 15)).unwrap_or_else(|| panic!("october"));
+    d.reopen_for_bill(october);
+    d.bills.retain(|b| b.id != october);
+    // November's payment, logged but not linked.
+    let h = household();
+    let mut paid = bill_on(&h, "EdLoan Services", day(2026, 11, 15)).and_then(|b| h.bill(b).cloned()).unwrap_or_else(|| panic!("bill"));
+    paid.debt = None;
+    let nov_bill = paid.id;
+    d.bills.push(paid);
+    let mut app = App::scene(d, Route::CashFlow);
+    app.cashflow.review = Some(day(2026, 11, 1));
+    let mut rt = runtime(app);
+    frames(&mut rt, 3);
+    rt.click(&format!("cashflow/review/{student}/log"));
+    frames(&mut rt, 3);
+    let m = rt.state.expenses.matching.as_ref().unwrap_or_else(|| panic!("the match question"));
+    let due = rt.state.data.reminder(ed).map(|r| r.date_of(m.occurrence));
+    assert_eq!(due, Some(day(2026, 11, 15)), "November's occurrence");
+    rt.click("expenses/match/submit");
+    frames(&mut rt, 3);
+    assert_eq!(rt.state.data.bill(nov_bill).and_then(|b| b.debt), Some(student));
+    let year = crate::model::expenses::Period { from: day(2026, 1, 1), to: day(2026, 11, 20) };
+    let gaps = rt.state.data.loan_gaps(year, rt.state.today);
+    assert_eq!(gaps.iter().map(|g| g.month).collect::<Vec<_>>(), vec![day(2026, 10, 1)], "October stays open");
+}
+
+/// Astra 7: with Last 12 full months chosen, the unlinked loan's actions are about October
+/// (the latest month of those dates), not today's month.
+#[test]
+fn a_periods_loan_actions_use_its_latest_month() {
+    let mut app = App::scene(crate::model::household::unlinked_student_loan(), Route::CashFlow);
+    app.set_cashflow_period(crate::model::periods::Choice::Last12Full);
+    let mut rt = runtime(app);
+    frames(&mut rt, 3);
+    assert!(node(&rt.accessibility_json(), "cashflow/unlinked/link").is_some());
+    rt.click("cashflow/unlinked/link");
+    frames(&mut rt, 3);
+    let span = rt.state.cashflow.link.as_ref().and_then(|l| l.span);
+    assert_eq!(span, Some(crate::model::expenses::Period { from: day(2026, 10, 1), to: day(2026, 10, 31) }));
+    rt.click("cashflow/link/cancel");
+    frames(&mut rt, 3);
+    rt.click("cashflow/unlinked/log");
+    frames(&mut rt, 3);
+    let date = rt.state.expenses.form.as_ref().and_then(|f| f.date.date());
+    assert_eq!(date, Some(day(2026, 10, 31)));
+}
