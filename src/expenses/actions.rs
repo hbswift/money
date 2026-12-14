@@ -209,8 +209,8 @@ impl App {
                 // changed or first set since leaves its past answers as they were made, so
                 // giving an unlinked answer a debt keeps the answer, and so does an edit to
                 // anything else.
-                let was = self.data.bill(id).and_then(|b| b.debt);
-                let reopen = self.data.reminders.iter().any(|r| r.resolves(id) && (amount <= crate::model::Money::ZERO || (was.is_some() && was != debt)));
+                // (`Data::edit_reopens`: not when the new debt is the reminder's own.)
+                let reopen = self.data.edit_reopens(id, amount, debt);
                 let reopened = self.edit(|d| {
                     d.update_bill(id, input);
                     d.resolve_link_changes(&links);

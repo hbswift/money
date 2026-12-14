@@ -157,3 +157,20 @@ fn undoing_a_skip_checks_the_date_it_was_made_for() {
     // Made for the date it now has, it is undone.
     assert!(d.unskip_reminder(water, 2, date(2026, 12, 20)));
 }
+
+#[test]
+fn an_edit_reopens_on_a_refund_or_a_debt_that_isnt_the_reminders() {
+    let mut d = household();
+    let ed = d.reminders.iter().find(|r| r.payee == "EdLoan Services").map(|r| r.id).unwrap_or_else(|| panic!("reminder"));
+    let student = d.accounts.iter().find(|a| a.name == "Student Loan").map(|a| a.id);
+    let auto = d.accounts.iter().find(|a| a.name == "Auto Loan").map(|a| a.id);
+    let bill = crate::model::household::bill_on(&d, "EdLoan Services", date(2026, 11, 15)).unwrap_or_else(|| panic!("bill"));
+    let amount = Money::from_cents(31_000);
+    assert!(!d.edit_reopens(bill, amount, student), "nothing about its link changed");
+    assert!(d.edit_reopens(bill, Money::from_cents(-100), student), "a refund");
+    assert!(d.edit_reopens(bill, amount, None), "moved off the debt it paid");
+    assert!(d.edit_reopens(bill, amount, auto), "moved to a debt that isn't the reminder's");
+    // The reminder's debt changed to the Auto Loan: the old bill brought to it still matches.
+    if let Some(r) = d.reminder_mut(ed) { r.debt = auto; }
+    assert!(!d.edit_reopens(bill, amount, auto));
+}
