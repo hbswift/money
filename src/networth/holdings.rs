@@ -41,6 +41,18 @@ fn sort(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         .build(&look, layer).mr(-5.0)
 }
 
+/// Holdings or Cost and gain: how the holdings are listed, for this visit.
+fn view_select(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
+    let labels = ["Holdings", "Cost and gain"];
+    let mut quiet = k.clone();
+    quiet.c.text_base = k.c.text_muted;
+    Select::new("networth/holdings/view", &labels).label("Holdings view")
+        .current(Some(if s.networth.cost_view { "Cost and gain" } else { "Holdings" }))
+        .open_state(&s.networth.cost_menu, |s: &mut App| &mut s.networth.cost_menu)
+        .on_choose(|s: &mut App, chosen: &str, _: &mut Tx| s.networth.cost_view = chosen == "Cost and gain")
+        .build(&quiet, layer).mr(-5.0)
+}
+
 fn shade(k: &Kit, i: usize) -> Color {
     let palette = [theme::blue(k), theme::teal(k), theme::violet(k), theme::pair(k, "#eda23b", "#ffb342"),
         theme::pair(k, "#e85b88", "#ff88b0"), theme::pair(k, "#58719a", "#8098c6")];
@@ -109,14 +121,25 @@ pub fn view(s: &App, k: &Kit, a: &Account, width: f32, layer: &mut Vec<El>) -> E
         header = header.child(text(words.clone()).font(k.ty.small).color(k.c.text_muted).wrap().min_w(0.0).shrink()
             .key("networth/holdings/facts").help(words));
     }
-    header = header.child(el().grow(1.0)).child(sort(s, k, layer));
+    let cost = s.networth.cost_view;
+    header = header.child(el().grow(1.0));
+    if !cost {
+        header = header.child(sort(s, k, layer));
+    }
+    header = header.child(view_select(s, k, layer));
     let mut body = col().key("networth/holdings").w_full().gap(10.0).child(header);
     if al.is_over() {
         body = body.child(over_note(s, k, a, &al));
     }
-    let mut table = col().child(head(k, fit));
-    for (i, h) in holdings.iter().enumerate() {
-        table = table.child(holding_row(s, k, fit, h, &al, shade(k, i)));
+    let mut table = if cost {
+        super::holding_cost::table(s, k, &holdings, &al, |i| shade(k, i), unallocated_ink(k))
+    } else {
+        col().child(head(k, fit))
+    };
+    if !cost {
+        for (i, h) in holdings.iter().enumerate() {
+            table = table.child(holding_row(s, k, fit, h, &al, shade(k, i)));
+        }
     }
     let dash = |w: f32| text("\u{2014}").font(k.ty.ui).color(k.c.text_faint).align(Align::End).w(w);
     let plain_row = |key: &str, swatch: Color, name: &str, note: &str, amount: El, share: String, said: String| {
@@ -137,7 +160,9 @@ pub fn view(s: &App, k: &Kit, a: &Account, width: f32, layer: &mut Vec<El>) -> E
         }
         r.child(text(share).font(tabular(k.ty.ui)).color(k.c.text_muted).align(Align::End).w(SHARE_W)).child(amount.w(VALUE_W).truncate().single_line())
     };
-    if al.is_over() {
+    if cost {
+        // Cost and gain lists Unallocated itself.
+    } else if al.is_over() {
         // The overshoot has its own row, in amber, instead of a negative Unallocated.
         let amount = text(format!("+{}", al.over.format(sym))).font(tabular(k.ty.ui)).color(k.c.warning.fg).align(Align::End);
         table = table.child(plain_row(
@@ -181,7 +206,9 @@ pub fn view(s: &App, k: &Kit, a: &Account, width: f32, layer: &mut Vec<El>) -> E
     } else {
         col().w_full().gap(12.0).child(chart).child(table.w_full())
     };
-    let explanation = if al.is_over() {
+    let explanation = if cost {
+        "Gain is current value less the cost you entered for what you still own. A dash means no cost was entered."
+    } else if al.is_over() {
         "Weights show each holding’s share of the total value of the holdings."
     } else {
         "Unallocated is the difference between the recorded balance and the value of your holdings."
@@ -263,7 +290,7 @@ fn holding_row(s: &App, k: &Kit, fit: Fit, h: &Holding, al: &Allocation, swatch:
         .hover_fill(k.c.hover)
         .cursor(Cursor::Pointer)
         .role("button")
-        .focusable(true)
+        .focusable(true).press_on_return()
         .label(format!("{}, {}", h.label(), h.value.format(sym)))
         .help(if note.is_empty() { format!("Edit {}", h.label()) } else { format!("Edit {} · {note}", h.label()) })
         .description(note.to_owned())
@@ -309,7 +336,7 @@ fn over_note(s: &App, k: &Kit, a: &Account, al: &Allocation) -> El {
     let sym = s.symbol();
     let id = a.id;
     let words = over_words(al, sym, s.data.balance_history(id).last().map(|(d, _)| d.short()));
-    let fix = rune_kit::Button::new(format!("Record {} as today's balance", al.allocated.format(sym)))
+    let fix = rune_kit::Button::new(format!("Record {} as today's balance", al.allocated.format(sym))).disabled(crate::ui::edits::locked())
         .variant(rune_kit::ButtonVariant::Neutral)
         .control_size(rune_kit::ControlSize::Small)
         .on_press(move |s: &mut App, _: &mut Tx| s.set_balance_to_holdings(id))

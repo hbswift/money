@@ -31,7 +31,7 @@ fn three_things_typed_give_an_answer_from_the_books_accounts_and_are_saved() {
     let dir = TempDir::new("retire");
     let mut rt = runtime(App::new(demo::data(), Some(store(&dir.0)), demo::today()));
     rt.frame(0.0);
-    rt.key(KeyEvent { key: Key::Command('6'), mods: Mods::CMD });
+    rt.key(KeyEvent { key: Key::Command('7'), mods: Mods::CMD });
     frames(&mut rt, 2);
     assert_eq!(rt.state.route, Route::Retirement);
     let tree = rt.accessibility_json();

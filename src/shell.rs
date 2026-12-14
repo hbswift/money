@@ -32,6 +32,7 @@ const NAV: &[(Route, &str, &rune::Icon)] = &[
     (Route::Overview, "Overview", &icons::OVERVIEW),
     (Route::NetWorth, "Net worth", &icons::NET_WORTH),
     (Route::Expenses, "Expenses", &icons::EXPENSES),
+    (Route::CashFlow, "Cash flow", &icons::COINS),
     (Route::Projections, "Projections", &icons::PROJECTIONS),
     (Route::Pay, "Pay", &icons::PAY),
     (Route::Retirement, "Retirement", &icons::RETIRE),
@@ -52,6 +53,7 @@ fn key_of(route: Route) -> &'static str {
         Route::Overview => "nav/overview",
         Route::NetWorth => "nav/networth",
         Route::Expenses => "nav/expenses",
+        Route::CashFlow => "nav/cashflow",
         Route::Projections => "nav/projections",
         Route::Pay => "nav/pay",
         Route::Retirement => "nav/retirement",
@@ -94,6 +96,7 @@ fn screen(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         Route::Overview => crate::overview::view(s, cx, k, layer),
         Route::NetWorth => crate::networth::view(s, cx, k, layer),
         Route::Expenses => crate::expenses::view(s, cx, k, layer),
+        Route::CashFlow => crate::cashflow::view(s, cx, k, layer),
         Route::Projections => crate::projections::view(s, cx, k, layer),
         Route::Pay => crate::pay::view(s, cx, k, layer),
         Route::Retirement => crate::retirement::view(s, cx, k, layer),
@@ -134,6 +137,23 @@ fn notice_strip(s: &App, k: &Kit) -> Option<El> {
     Some(col().w_full().items_center().px(theme::PAGE_PAD).pt(4.0).pb(10.0).child(notice(k, n).max_w(width)))
 }
 
+/// "Exported 232 bills to Home - Bills - 2026.csv." with Show in Finder, after a CSV export.
+fn csv_done(s: &App, k: &Kit) -> Option<El> {
+    let (words, path) = s.csv.done.clone()?;
+    let width = theme::PAGE_MAX_W - 2.0 * theme::PAGE_PAD;
+    let strip = row().key("csv-done").w_full().max_w(width).gap(10.0).px(16.0).py(8.0).items_center()
+        .fill(theme::tint(k)).radius(k.radius.md).role("status")
+        .child(text(words).font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).shrink().min_w(0.0))
+        .child(crate::ui::buttons::section_action("Show in Finder").on_press(move |s: &mut App, tx: &mut Tx| {
+            if let Err(e) = tx.reveal_path(&path) {
+                s.log.line("app", format!("{} couldn't be shown in Finder ({e})", path.display()));
+            }
+        }).build(k).key("csv-done/reveal"))
+        .child(IconButton::new(k.glyph.close).variant(IconButtonVariant::GhostMuted).label("Dismiss")
+            .on_press(|s: &mut App, _: &mut Tx| s.csv.done = None).build(k).key("csv-done/dismiss"));
+    Some(col().w_full().items_center().px(theme::PAGE_PAD).pt(4.0).pb(10.0).child(strip))
+}
+
 fn sidebar_toggle(k: &Kit, open: bool) -> El {
     let label = if open { "Hide sidebar" } else { "Show sidebar" };
     let mut buttons = k.clone();
@@ -151,7 +171,11 @@ fn sidebar_toggle(k: &Kit, open: bool) -> El {
         .key("sidebar-toggle-button")
 }
 
-fn toolbar(s: &App, k: &Kit, layer: &mut Vec<El>, bar: TopBar, available: f32, inset: f32) -> (Toolbar, Option<El>) {
+fn toolbar(s: &App, k: &Kit, layer: &mut Vec<El>, mut bar: TopBar, available: f32, inset: f32) -> (Toolbar, Option<El>) {
+    // A screen's own fixed row sits under the toolbar at every size, before any controls
+    // the room test moves down.
+    let fixed = bar.row.take().map(|r| col().key("view-row").w_full().items_center().px(theme::PAGE_PAD).pb(6.0)
+        .child(r.w_full().h(30.0).max_w(theme::PAGE_MAX_W - 2.0 * theme::PAGE_PAD)));
     let open = s.sidebar.is_open();
     let mut t = Toolbar::new();
     if !open {
@@ -214,6 +238,8 @@ fn toolbar(s: &App, k: &Kit, layer: &mut Vec<El>, bar: TopBar, available: f32, i
     }
     let below = (!below.is_empty()).then(|| row().key("scope-row").w_full().gap(8.0).items_center()
         .flex_wrap().px(theme::PAGE_PAD).pb(6.0).children(below));
+    let rows: Vec<El> = fixed.into_iter().chain(below).collect();
+    let below = (!rows.is_empty()).then(|| col().w_full().children(rows));
     (t, below)
 }
 
@@ -236,17 +262,49 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
         return rune_kit::root(body, layer);
     }
     // A locked book shows its lock screen whatever screen was asked for.
-    let Screen { bar, body } = match &s.books.locked {
-        Some(l) => crate::books::lock::screen(s, &k, l),
-        None => screen(s, cx, &k, &mut layer),
+    let Screen { bar, body } = match (&s.books.locked, &s.books.newer) {
+        (Some(l), _) => crate::books::lock::screen(s, &k, l),
+        (None, Some(n)) => crate::books::guard::screen(s, &k, n),
+        (None, None) => {
+            // A newer Money's book: whatever would change it is built disabled (`ui::edits`).
+            let _off = crate::ui::edits::Off::new(s.read_only());
+            screen(s, cx, &k, &mut layer)
+        }
     };
+    // A newer Money's book can't be changed: its screens keep their scope, not their actions
+    // (every toolbar action adds or changes something).
+    let mut bar = bar;
+    if s.read_only() {
+        bar.actions.clear();
+    }
+    // Making, opening or exporting books never changes the one on screen.
     crate::books::dialogs(s, &k, &mut layer);
+    crate::csv::dialog(s, &k, &mut layer);
+    // The dialogs the screens share are a newer book's too: built disabled the same way.
+    let off = crate::ui::edits::Off::new(s.read_only());
+    // The bill form and Link a bill open from other screens too (Net worth's Saved vs grew,
+    // the Overview): mounted wherever their own screen isn't.
+    if s.route != Route::Expenses && s.books.locked.is_none() {
+        crate::expenses::shared_dialogs(s, &k, &mut layer);
+    }
+    if s.route != Route::CashFlow && s.books.locked.is_none() {
+        crate::cashflow::shared_dialogs(s, &k, &mut layer);
+    }
+    // Saved vs grew's question about a typed amount or an adjustment, over whichever dialog
+    // asked it.
+    if s.books.locked.is_none() {
+        crate::networth::link_question::dialog(s, &k, &mut layer);
+    }
+    drop(off);
     let sidebar_w = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
     let (toolbar, scope_row) = toolbar(s, &k, &mut layer, bar, cx.window_size().0 - sidebar_w, cx.titlebar_inset());
     let mut main = col().key("main").w_full().h_full().min_h(0.0);
     if let Some(n) = notice_strip(s, &k) {
         main = main.child(n.key("main-notice"));
     }
+    // A newer Money's book: the line saying so sits directly under the toolbar.
+    main = main.children(crate::books::guard::banner(s, &k).map(|b| b.key("main-newer")));
+    main = main.children(csv_done(s, &k));
     main = main.children(scope_row).child(col().key("main-body").w_full().grow(1.0).min_h(0.0).child(body));
     // Only the split view resolves the toolbar height (48 + the increase
     // over a 28-point control). Its children use the normal kit above.
@@ -274,7 +332,7 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
     rune_kit::root(el().w_full().h_full().children(toggle).child(split), layer)
 }
 
-/// Window-wide keys (`AppSpec::on_key`): the menu commands' shortcuts (`crate::menu`: ⌘1–⌘4
+/// Window-wide keys (`AppSpec::on_key`): the menu commands' shortcuts (`crate::menu`: ⌘1–⌘7
 /// switch screens, ⌘, Settings, ⌘N Add Bill, ⌘U Update Balances), and ⇧⌘B / ⌃⌘S show and hide
 /// the sidebar.
 pub fn on_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {

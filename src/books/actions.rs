@@ -109,6 +109,10 @@ impl App {
     pub fn open_book(&mut self, name: String, data: Data) {
         // Whatever book was locked on screen is left; the store says what this one's lock is.
         self.books.locked = None;
+        self.books.newer = None;
+        // The question about one book's readable backups isn't asked over another's.
+        self.backups.readable = None;
+        self.backups.said = None;
         self.books.security = None;
         self.books.lock_refused = None;
         self.books.password_form = None;
@@ -119,13 +123,17 @@ impl App {
         self.stop_refresh();
         self.prices = Default::default();
         let horizon = self.projections.horizon;
+        let real_books = std::mem::take(&mut self.projections.real_books);
         self.data = data;
         self.book = Some(name);
         self.overview = Default::default();
         self.networth = Default::default();
         self.expenses = Default::default();
+        self.cashflow = Default::default();
+        self.csv = Default::default();
         self.projections = Default::default();
         self.set_projection_horizon(horizon);
+        self.projections.real_books = real_books;
         self.settings = Default::default();
         self.books.switcher_open = false;
         self.books.created = None;
@@ -255,7 +263,7 @@ impl App {
         }
     }
 
-    pub(super) fn renamed(&mut self, from: &str, to: &str) {
+    pub(crate) fn renamed(&mut self, from: &str, to: &str) {
         if self.book.as_deref() == Some(from) {
             self.book = Some(to.to_owned());
             self.books.epoch += 1;
@@ -269,6 +277,12 @@ impl App {
         for b in &mut self.books.list {
             if b.name == from {
                 b.name = to.to_owned();
+            }
+        }
+        // This Mac's Today's money choice is the book's, whatever it is called.
+        for b in &mut self.projections.real_books {
+            if b.eq_ignore_ascii_case(from) {
+                *b = to.to_owned();
             }
         }
     }
@@ -298,6 +312,12 @@ impl App {
 
     /// Settings' "Export a copy…": the system's Save dialog, then a copy written there.
     pub fn export_copy(&mut self, tx: &mut Tx) {
+        // A newer Money's book: the copy is the file's own bytes, never a document this build
+        // read (which may have dropped what it doesn't know).
+        if self.read_only() {
+            self.export_raw(tx);
+            return;
+        }
         let book = self.book_name().to_owned();
         let epoch = self.books.epoch;
         let suggested = folder::file_name(&book);

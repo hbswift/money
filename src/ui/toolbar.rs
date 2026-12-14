@@ -27,11 +27,14 @@ pub struct TopBar {
     pub scope: Vec<El>,
     /// Buttons at the toolbar's end; the screen's main action last.
     pub actions: Vec<El>,
+    /// A fixed row under the toolbar, outside the scrolling page (Expenses' view switch and
+    /// its scope), at every window size.
+    pub row: Option<El>,
 }
 
 impl TopBar {
     pub fn new(title: impl Into<String>) -> TopBar {
-        TopBar { title: title.into(), back: None, context: None, subtitle: None, scope: Vec::new(), actions: Vec::new() }
+        TopBar { title: title.into(), back: None, context: None, subtitle: None, scope: Vec::new(), actions: Vec::new(), row: None }
     }
 
     pub fn back(mut self, e: El) -> Self {
@@ -56,6 +59,13 @@ impl TopBar {
 
     pub fn action(mut self, e: El) -> Self {
         self.actions.push(e);
+        self
+    }
+
+    /// A fixed 36-point row under the toolbar (30 for its controls, 6 below), with the page's
+    /// gutters and width limit.
+    pub fn fixed_row(mut self, e: El) -> Self {
+        self.row = Some(e);
         self
     }
 

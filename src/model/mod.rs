@@ -5,25 +5,41 @@
 //! `expenses.rs`, `projection.rs`) as pure functions with unit tests; views only format.
 
 pub mod accounts;
+pub mod budgets;
 mod balances;
 pub mod book;
 pub mod coins;
+pub mod csv;
 pub mod currency;
 mod date;
 pub mod demo;
 pub mod demo_more;
 pub mod expenses;
 pub mod holdings;
+pub mod household;
+pub mod income;
 mod ids;
 pub mod invest;
+pub mod loans;
 mod money;
 pub mod overview;
 pub mod pay;
+pub mod payees;
 pub mod pay_tax;
+pub mod periods;
 pub mod places;
+pub mod portfolio;
 pub mod prices;
 pub mod projection;
+pub mod reminders;
 pub mod retire;
+pub mod retention;
+pub mod saved;
+pub mod saved_links;
+pub mod goals;
+pub mod month;
+pub mod inflation;
+pub mod spending;
 pub mod tags;
 pub mod tax_tables;
 mod trend;
@@ -37,14 +53,22 @@ pub use book::{BookColor, BookIcon, BookSummary};
 #[allow(unused_imports)]
 pub use date::{Date, month_short};
 pub use expenses::{Bill, ExpenseCategory};
-pub use ids::{AccountId, BillId, BonusId, CategoryId, HoldingId, PayLineId, PersonId, ScenarioId, SnapshotId};
+pub use ids::{AccountId, BillId, BonusId, CategoryId, HoldingId, PayLineId, PersonId, ReceiptId, ReminderId, GoalId, ScenarioId, SnapshotId};
 #[allow(unused_imports)]
 pub use money::{MAX_CENTS, MINUS, Money, ParseMoneyError, group_thousands};
 pub use projection::{Assumption, Scenario, ScenarioPreset};
 
-/// The saved file format's version. Bump it only for a change old builds would misread, and
-/// teach `store::load` to migrate. Adding a field with `#[serde(default)]` needs no bump.
-pub const VERSION: u32 = 1;
+/// The saved file format's version. 2 since the format guard (TODO item 13): builds from
+/// before it know only 1 and set a file of 2 aside as "from a newer Money" rather than open it
+/// and drop what they don't know. Bump it only for a change no older build could read at all.
+pub const VERSION: u32 = 2;
+
+/// The format level: goes up by one whenever a build adds something to the file (a new field,
+/// a new kind of value), never for a build that changes nothing in it. A book whose level is
+/// above this build's opens read-only ([`Data::is_newer`]): this build would drop what it
+/// doesn't know, so it writes nothing. Adding a field means `#[serde(default)]` **and**
+/// raising this.
+pub const LEVEL: u32 = 4;
 
 /// The whole saved document.
 ///
@@ -54,6 +78,9 @@ pub const VERSION: u32 = 1;
 #[serde(default)]
 pub struct Data {
     pub version: u32,
+    /// The format level of the build that last saved the file ([`LEVEL`]); 0 in a file from
+    /// before the guard.
+    pub level: u32,
     pub settings: Settings,
     pub accounts: Vec<Account>,
     /// Oldest first, one per date.
@@ -73,6 +100,25 @@ pub struct Data {
     /// Projections' "A regular investment" inputs.
     #[serde(skip_serializing_if = "invest::InvestPlan::is_default")]
     pub invest: invest::InvestPlan,
+    /// Budget targets by category and year (`model::budgets`). Level 2.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub budgets: Vec<budgets::Target>,
+    /// Recurring-bill reminders (`model::reminders`). Level 2.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub reminders: Vec<reminders::Reminder>,
+    /// Income received (`model::income`). Level 2.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub receipts: Vec<income::Receipt>,
+    /// Net paid in between adjacent snapshots (`model::saved`). Level 3.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub paid_in: Vec<saved::PaidIn>,
+    /// Goals (`model::goals`). Level 3.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub goals: Vec<goals::Goal>,
+    /// Projections in today's money and the inflation rate it uses (`model::inflation`).
+    /// Level 3.
+    #[serde(skip_serializing_if = "inflation::Inflation::is_default")]
+    pub inflation: inflation::Inflation,
     /// The next id [`Data::new_id`] hands out. Ids are unique across every kind of record.
     pub next_id: u64,
 }
@@ -123,6 +169,7 @@ impl Default for Data {
     fn default() -> Data {
         Data {
             version: VERSION,
+            level: LEVEL,
             settings: Settings::default(),
             accounts: Vec::new(),
             snapshots: Vec::new(),
@@ -133,6 +180,12 @@ impl Default for Data {
             pay: pay::Pay::default(),
             retire: retire::Retirement::default(),
             invest: invest::InvestPlan::default(),
+            budgets: Vec::new(),
+            reminders: Vec::new(),
+            receipts: Vec::new(),
+            paid_in: Vec::new(),
+            goals: Vec::new(),
+            inflation: Default::default(),
             next_id: 1,
         }
     }
@@ -163,6 +216,12 @@ impl Data {
         id
     }
 
+    /// Whether a newer Money saved this book (its format level is above this build's): it is
+    /// shown read-only and never written, or what this build doesn't know would be lost.
+    pub fn is_newer(&self) -> bool {
+        self.level > LEVEL
+    }
+
     /// The configured currency symbol.
     pub fn symbol(&self) -> &str {
         &self.settings.currency_symbol
@@ -191,6 +250,9 @@ impl Data {
             .chain(self.scenarios.iter().map(|s| s.id.0))
             .chain(self.holdings.iter().map(|h| h.id.0))
             .chain(self.retire.incomes.iter().map(|i| i.id))
+            .chain(self.reminders.iter().map(|r| r.id.0))
+            .chain(self.receipts.iter().map(|r| r.id.0))
+            .chain(self.goals.iter().map(|g| g.id.0))
             .chain(self.pay.people.iter().flat_map(|p| {
                 std::iter::once(p.id.0).chain(p.lines.iter().map(|l| l.id.0)).chain(p.bonuses.iter().map(|b| b.id.0))
             }))

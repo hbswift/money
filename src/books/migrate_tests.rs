@@ -172,3 +172,20 @@ fn an_old_file_that_cant_be_renamed_isnt_copied_in_twice() {
     assert_eq!(read(&book_path(&dir.0, "Home")).ok(), Some(edited));
     assert_eq!(s.books.len(), 1);
 }
+
+#[test]
+fn without_the_folders_lock_nothing_that_assumes_it_is_alone_runs() {
+    let dir = TempDir::new("migrate-not-alone");
+    folder::create(&dir.0, "Home", &crate::model::demo::data()).unwrap_or_else(|e| panic!("{e}"));
+    // Another copy's write under way: a temp file of its own beside the book.
+    let other = folder::books_dir(&dir.0).join(".Home.json.99999-1.tmp");
+    std::fs::write(&other, b"half written").unwrap_or_else(|e| panic!("{e}"));
+    let s = startup_owning(&dir.0, Some("Home"), &Keys::default(), false);
+    assert!(other.exists(), "another copy's temp file is left alone");
+    assert!(s.notices.iter().any(|n| n == NOT_ALONE));
+    assert!(s.open.is_some(), "the book still opens");
+    // Holding the lock, the same file is a crash's leftover and goes.
+    let s = startup_owning(&dir.0, Some("Home"), &Keys::default(), true);
+    assert!(!other.exists());
+    assert!(s.notices.iter().all(|n| n != NOT_ALONE));
+}

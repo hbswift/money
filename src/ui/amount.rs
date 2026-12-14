@@ -208,7 +208,8 @@ impl<'a> AmountField<'a> {
             .leading(prefix)
             .on_edit(lens(draft, edit_of))
             .on_change(move |s: &mut S, _: &mut Tx| *clear(s) = None)
-            .select_all_on_focus(self.select_all);
+            .select_all_on_focus(self.select_all)
+            .disabled(super::edits::locked());
         if let Some((_, h)) = self.column {
             input = input.height(h);
         }
@@ -278,6 +279,7 @@ impl<'a> LabeledInput<'a> {
             .on_edit(lens(draft, text_edit_of))
             .on_change(move |s: &mut S, _: &mut Tx| *clear(s) = None)
             .select_all_on_focus(self.select_all)
+            .disabled(super::edits::locked())
             .build(k);
         if let Some(key) = self.key {
             input = input.key(key);

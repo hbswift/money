@@ -1,0 +1,216 @@
+//! Income and cash flow (B2): money that arrived, recorded one receipt at a time, against the
+//! bills logged, month by month.
+//!
+//! - **I** is the sum of saved receipts by receipt date (positive net amounts: what arrived
+//!   after deductions). Nothing else is income: not Pay, not a balance that rose.
+//! - **S** is every signed bill by its date, exactly once (a refund subtracts), including a
+//!   mortgage or loan paid in full. **D** is the subset of S whose bills say which debt they
+//!   pay; it is already inside S and never added again.
+//! - **Kept = I − S** and the **savings rate = 100 × Kept ÷ I**, both from cents, the rate
+//!   rounded once to a tenth of a point, ties to even. With no income there is no rate. A
+//!   month with a known loan gap (a due loan payment with no bill linked to it) withholds
+//!   both, and so does any period containing it.
+//!
+//! Worked example (the design's household, 2026 through Nov 20): 34 receipts $112,130.98; 232
+//! bills $59,603.37, of which 33 linked to loans $38,170.00; kept $52,527.61; rate
+//! 52,527.61 ÷ 112,130.98 = 46.845…%, so 46.8%. November 1–20: one receipt $2,842.81 less 17
+//! bills $4,733.20 is −$1,890.39, −66.497…%, so −66.5%.
+
+use serde::{Deserialize, Serialize};
+
+use super::expenses::Period;
+use super::{Data, Date, Money, ReceiptId};
+
+/// One amount that arrived (a paycheck after deductions, a deposit).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Receipt {
+    pub id: ReceiptId,
+    pub date: Date,
+    /// Positive.
+    pub amount: Money,
+    /// Who or what it came from ("Alex", "Rental"); blank reads "Income".
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub source: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub note: String,
+}
+
+impl Receipt {
+    /// The source as shown: "Income" when none was given.
+    pub fn source_label(&self) -> &str {
+        if self.source.trim().is_empty() { "Income" } else { self.source.trim() }
+    }
+}
+
+/// What a receipt form produces.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ReceiptInput {
+    pub date: Date,
+    pub amount: Money,
+    pub source: String,
+    pub note: String,
+}
+
+/// One month's (or a period's) cash flow.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Flow {
+    /// Receipts' sum.
+    pub income: Money,
+    pub receipts: usize,
+    /// Every bill once, signed.
+    pub spent: Money,
+    pub bills: usize,
+    /// The linked (debt-paying) bills inside `spent`.
+    pub linked: Money,
+    pub linked_bills: usize,
+}
+
+impl Flow {
+    /// Income less spending, when there is income to keep it from.
+    pub fn kept(&self) -> Option<Money> {
+        (self.receipts > 0 && self.income > Money::ZERO).then(|| self.income - self.spent)
+    }
+
+    /// The savings rate in tenths of a percent (`468` = 46.8%), rounded once, ties to even.
+    pub fn rate_tenths(&self) -> Option<i64> {
+        let kept = self.kept()?;
+        Some(rate_tenths(kept, self.income))
+    }
+
+    pub fn add(&mut self, other: &Flow) {
+        self.income += other.income;
+        self.receipts += other.receipts;
+        self.spent += other.spent;
+        self.bills += other.bills;
+        self.linked += other.linked;
+        self.linked_bills += other.linked_bills;
+    }
+}
+
+/// 1000 × `kept` ÷ `income` (tenths of a percent), rounded to the nearest, ties to even.
+pub fn rate_tenths(kept: Money, income: Money) -> i64 {
+    let (n, d) = (i128::from(kept.cents()) * 1000, i128::from(income.cents()));
+    if d == 0 {
+        return 0;
+    }
+    let q = n.div_euclid(d);
+    let r = n.rem_euclid(d);
+    // r / d compared with one half, ties to the even quotient.
+    let twice = 2 * r;
+    let up = twice > d || (twice == d && q % 2 != 0);
+    (q + i128::from(up)) as i64
+}
+
+/// `46.8%` / `−66.5%` (a rounded zero has no minus).
+pub fn rate_words(tenths: i64) -> String {
+    let sign = if tenths < 0 { "\u{2212}" } else { "" };
+    let t = tenths.abs();
+    format!("{sign}{}.{}%", t / 10, t % 10)
+}
+
+impl Data {
+    /// The receipt `id`.
+    pub fn receipt(&self, id: ReceiptId) -> Option<&Receipt> {
+        self.receipts.iter().find(|r| r.id == id)
+    }
+
+    /// Records a receipt. Returns its id.
+    pub fn add_receipt(&mut self, input: ReceiptInput) -> ReceiptId {
+        let id = ReceiptId(self.new_id());
+        self.receipts.push(Receipt { id, date: input.date, amount: input.amount, source: input.source.trim().to_owned(), note: input.note.trim().to_owned() });
+        id
+    }
+
+    pub fn update_receipt(&mut self, id: ReceiptId, input: ReceiptInput) -> bool {
+        let Some(r) = self.receipts.iter_mut().find(|r| r.id == id) else { return false };
+        *r = Receipt { id, date: input.date, amount: input.amount, source: input.source.trim().to_owned(), note: input.note.trim().to_owned() };
+        true
+    }
+
+    pub fn delete_receipt(&mut self, id: ReceiptId) -> bool {
+        let before = self.receipts.len();
+        self.receipts.retain(|r| r.id != id);
+        self.receipts.len() != before
+    }
+
+    /// The cash flow over `period` (inclusive dates).
+    pub fn flow(&self, period: Period) -> Flow {
+        let mut f = Flow::default();
+        for r in self.receipts.iter().filter(|r| period.contains(r.date)) {
+            f.income += r.amount;
+            f.receipts += 1;
+        }
+        for b in self.bills.iter().filter(|b| period.contains(b.date)) {
+            f.spent += b.amount;
+            f.bills += 1;
+            if b.debt.is_some() {
+                f.linked += b.amount;
+                f.linked_bills += 1;
+            }
+        }
+        f
+    }
+
+    /// Receipts in `period`, newest first (same day: latest entered first).
+    pub fn receipts_in(&self, period: Period) -> Vec<&Receipt> {
+        let mut v: Vec<&Receipt> = self.receipts.iter().filter(|r| period.contains(r.date)).collect();
+        v.sort_by(|a, b| b.date.cmp(&a.date).then(b.id.cmp(&a.id)));
+        v
+    }
+
+    /// The two most recent distinct source / amount / note combinations, newest first (Use a
+    /// recent entry).
+    pub fn recent_receipts(&self) -> Vec<&Receipt> {
+        let mut v: Vec<&Receipt> = self.receipts.iter().collect();
+        v.sort_by(|a, b| b.date.cmp(&a.date).then(b.id.cmp(&a.id)));
+        let mut out: Vec<&Receipt> = Vec::new();
+        for r in v {
+            if !out.iter().any(|o| o.source_label() == r.source_label() && o.amount == r.amount && o.note == r.note) {
+                out.push(r);
+            }
+            if out.len() == 2 {
+                break;
+            }
+        }
+        out
+    }
+
+    /// Another receipt (not `except`) with the same source, amount and date.
+    pub fn duplicate_receipt(&self, input: &ReceiptInput, except: Option<ReceiptId>) -> Option<&Receipt> {
+        let key = super::payees::key(&input.source);
+        self.receipts.iter().find(|r| Some(r.id) != except && r.date == input.date && r.amount == input.amount && super::payees::key(&r.source) == key)
+    }
+
+    /// Sources used, most recent first, each once (for suggestions).
+    /// Add income's suggestions for `typed` (B2, Entry and editing 5): the sources whose key
+    /// starts with what is typed, the most recent first, six at most; none for nothing typed,
+    /// nor once what is typed is a source exactly.
+    pub fn source_suggestions(&self, typed: &str) -> Vec<String> {
+        let key = super::payees::key(typed);
+        if key.is_empty() {
+            return Vec::new();
+        }
+        let all = self.receipt_sources();
+        if all.iter().any(|s| super::payees::key(s) == key) {
+            return Vec::new();
+        }
+        all.into_iter().filter(|s| super::payees::key(s).starts_with(&key)).take(6).collect()
+    }
+
+    pub fn receipt_sources(&self) -> Vec<String> {
+        let mut v: Vec<&Receipt> = self.receipts.iter().collect();
+        v.sort_by(|a, b| b.date.cmp(&a.date).then(b.id.cmp(&a.id)));
+        let mut out: Vec<String> = Vec::new();
+        for r in v {
+            let s = r.source.trim();
+            if !s.is_empty() && !out.iter().any(|o| super::payees::key(o) == super::payees::key(s)) {
+                out.push(s.to_owned());
+            }
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+#[path = "income_tests.rs"]
+mod tests;

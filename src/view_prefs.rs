@@ -45,6 +45,11 @@ pub struct ViewPrefs {
     pub appearance: Option<String>,
     /// How large everything is drawn (`TextSize::id`); absent: the default size.
     pub text_size: Option<String>,
+    /// The books whose Projections show today's money (B5).
+    pub todays_money: Vec<String>,
+    /// Books saved at the last quit without a backup of the version they replaced: said once
+    /// at this launch.
+    pub unkept: Vec<String>,
 }
 
 /// [`WindowPlacement`]'s fields that reopen a window where it was (it isn't serde).
@@ -83,6 +88,7 @@ fn route_name(r: Route) -> &'static str {
         Route::Overview => "overview",
         Route::NetWorth => "networth",
         Route::Expenses => "expenses",
+        Route::CashFlow => "cashflow",
         Route::Projections => "projections",
         Route::Pay => "pay",
         Route::Retirement => "retirement",
@@ -180,6 +186,8 @@ impl ViewPrefs {
         {
             p.horizon = Some(app.projections.horizon);
             p.scenario = app.projections.selected.map(|id| id.0);
+            p.todays_money = app.projections.real_books.clone();
+            p.unkept = app.books.unkept.clone();
         }
         p
     }
@@ -220,6 +228,14 @@ impl ViewPrefs {
             app.sidebar.set_open(open);
         }
         {
+            app.projections.real_books = self.todays_money.clone();
+            // Added to what the start already said (a book set aside, put back, the lock).
+            if let Some(words) = unkept_words(&self.unkept) {
+                app.notice = Some(match app.notice.take() {
+                    Some(before) => format!("{before} {words}"),
+                    None => words,
+                });
+            }
             if let Some(h) = self.horizon {
                 app.set_projection_horizon(h);
             }
@@ -228,6 +244,15 @@ impl ViewPrefs {
                 app.select_scenario(id);
             }
         }
+    }
+}
+
+/// What the next launch says about books saved at quit without a backup.
+pub fn unkept_words(books: &[String]) -> Option<String> {
+    match books {
+        [] => None,
+        [one] => Some(format!("When Money last quit, it saved {one} without a backup of the version it replaced: the backup history couldn\u{2019}t be written.")),
+        many => Some(format!("When Money last quit, it saved {} without a backup of the versions they replaced: the backup history couldn\u{2019}t be written.", many.join(", "))),
     }
 }
 

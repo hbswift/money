@@ -149,7 +149,12 @@ impl Data {
     /// The tags on bills dated in `year` and counting in `scope`, with their bills and total
     /// for that year.
     pub fn tags_in(&self, year: i32, scope: Scope) -> Vec<TagInfo> {
-        collect(self.bills_in(super::expenses::Period::year(year), scope))
+        self.tags_during(super::expenses::Period::year(year), scope)
+    }
+
+    /// The tags on bills dated in `p` (in `scope`).
+    pub fn tags_during(&self, p: super::expenses::Period, scope: Scope) -> Vec<TagInfo> {
+        collect(self.bills_in(p, scope))
     }
 
     /// One tag's bills and total across all years (in `scope`).

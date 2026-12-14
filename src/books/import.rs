@@ -32,6 +32,12 @@ pub fn inspect_with(source: &Path, password: Option<&str>) -> Result<Preview, Re
         return Err(ReadError::Io("it's a folder, not a file".into()));
     }
     let (data, lock) = read_with(source, password.map_or(Access::None, Access::Password))?;
+    // A file from a newer Money that this build can read is still never imported: the new
+    // book would drop what this build doesn't know (and writing it is refused). Said now, in
+    // the preview, not after Import.
+    if data.is_newer() {
+        return Err(ReadError::Newer(u64::from(data.level)));
+    }
     Ok(Preview { summary: BookSummary::of(&data), size: meta.len(), modified: meta.modified().ok(), encrypted: lock.is_some() })
 }
 

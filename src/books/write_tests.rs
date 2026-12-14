@@ -1,0 +1,123 @@
+use super::*;
+use crate::books::crypt::{Cost, Lock};
+use crate::books::folder::{book_path, books_dir, names, read};
+use crate::model::demo;
+use crate::testutil::TempDir;
+
+#[test]
+fn temp_files_are_this_processs_own_and_never_books() {
+    let dir = TempDir::new("write-temp");
+    let path = book_path(&dir.0, "Home");
+    let a = write_tmp(&path, b"one").unwrap_or_else(|e| panic!("{e}"));
+    let b = write_tmp(&path, b"two").unwrap_or_else(|e| panic!("{e}"));
+    assert_ne!(a, b);
+    let name = a.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    assert!(name.starts_with(".Home.json.") && name.contains(&std::process::id().to_string()) && is_temp_name(&name));
+    assert!(names(&dir.0).is_empty());
+    assert_eq!(sweep_temps(&books_dir(&dir.0)), 2);
+    assert!(!a.exists() && !b.exists());
+}
+
+#[test]
+fn a_save_reads_its_file_back_before_it_replaces_the_book() {
+    let dir = TempDir::new("write-verify");
+    let path = book_path(&dir.0, "Home");
+    write(&path, &demo::data()).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(read(&path).map(|d| d.accounts.len()).ok(), Some(demo::data().accounts.len()));
+    // A file that doesn't hold the document is caught.
+    let tmp = write_tmp(&path, &to_bytes(&Data::new_file()).unwrap_or_default()).unwrap_or_else(|e| panic!("{e}"));
+    let err = verify(&tmp, &demo::data(), None).err().map(|e| e.to_string()).unwrap_or_default();
+    assert!(err.contains("didn't read back the same"), "{err}");
+    // An encrypted file is read back with the key held.
+    let lock = Lock::with_cost("example only", Cost::TEST).unwrap_or_else(|e| panic!("{e}"));
+    write_with(&path, &demo::data(), Some(&lock)).unwrap_or_else(|e| panic!("{e}"));
+}
+
+#[test]
+fn a_failure_before_the_rename_leaves_the_book_as_it_was() {
+    let dir = TempDir::new("write-before");
+    let path = book_path(&dir.0, "Home");
+    write(&path, &Data::new_file()).unwrap_or_else(|e| panic!("{e}"));
+    let before = std::fs::read(&path).unwrap_or_default();
+    let r = replace(&path, &demo::data(), None, || Err(std::io::Error::other("no backup")));
+    assert!(r.is_err());
+    assert_eq!(std::fs::read(&path).unwrap_or_default(), before);
+    // No temp file is left behind.
+    assert_eq!(std::fs::read_dir(books_dir(&dir.0)).map(|d| d.count()).unwrap_or(0), 1);
+}
+
+#[test]
+fn every_file_carries_this_builds_version_and_level_and_a_newer_book_is_never_written() {
+    let mut old = demo::data();
+    old.version = 1;
+    old.level = 0;
+    let json: serde_json::Value = serde_json::from_slice(&to_bytes(&old).unwrap_or_default()).unwrap_or_default();
+    assert_eq!(json["version"], VERSION);
+    assert_eq!(json["level"], LEVEL);
+    let mut newer = demo::data();
+    newer.level = LEVEL + 1;
+    assert!(to_bytes(&newer).is_err());
+    let dir = TempDir::new("write-newer");
+    assert!(write(&book_path(&dir.0, "Home"), &newer).is_err());
+    assert!(names(&dir.0).is_empty());
+}
+
+#[test]
+fn a_book_saved_by_this_build_opens_read_only_in_the_build_before() {
+    // This build writes level 4 (level 2's budgets, reminders, receipts and "Pays debt";
+    // level 3's amounts between snapshots, holding costs, goals and an inflation rate; level
+    // 4's answers kept from a reminder's earlier schedule). A build before knew level 2: it reads the file (the new sections are fields it skips, as
+    // every build skips fields it doesn't know) and its guard opens a higher level read-only.
+    const BEFORE: u32 = 2;
+    let mut d = crate::model::household::with_goals(crate::model::household::with_paid_in(crate::model::household::household()));
+    d.inflation.custom_bp = Some(250);
+    let bytes = to_bytes(&d).unwrap_or_default();
+    let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap_or_default();
+    assert_eq!(json["level"], 4);
+    assert!(json["budgets"].is_array() && json["reminders"].is_array() && json["receipts"].is_array());
+    assert!(json["paid_in"].is_array() && json["goals"].is_array() && json["inflation"].is_object());
+    assert!(json["bills"].as_array().is_some_and(|b| b.iter().any(|b| b.get("debt").is_some())));
+    // Phase 1's document shape, with none of the new fields: it still parses.
+    #[derive(serde::Deserialize)]
+    #[allow(dead_code)]
+    struct Before {
+        version: u32,
+        level: u32,
+        accounts: Vec<serde_json::Value>,
+        bills: Vec<serde_json::Value>,
+    }
+    let before: Before = serde_json::from_slice(&bytes).unwrap_or_else(|e| panic!("{e}"));
+    assert!(before.level > BEFORE, "the build before opens it read-only");
+    // And this build reads its own file as its own.
+    let read = crate::books::folder::parse(&bytes).unwrap_or_else(|e| panic!("{e:?}"));
+    assert!(!read.is_newer());
+}
+
+#[test]
+fn a_fetched_price_reads_back_the_same_so_the_book_saves_and_saves_again() {
+    // Prices as Yahoo and CoinGecko write them (a float32 widened, more digits than an f64
+    // holds). serde_json's default parser can read such a number a hair off what it wrote, and
+    // the read-back would then refuse every save of the book (`float_roundtrip` is on).
+    let dir = TempDir::new("write-quote");
+    let path = book_path(&dir.0, "Home");
+    let mut d = crate::model::demo_more::held();
+    let mut priced = 0;
+    for (n, raw) in ["18.821670532226563", "15.28322989154136995", "0.1", "47426.000000000001", "1e-7"].iter().enumerate() {
+        let body = format!(r#"{{"chart":{{"result":[{{"meta":{{"regularMarketPrice":{raw},"currency":"USD","regularMarketTime":1763640000}}}}],"error":null}}}}"#);
+        let quote = crate::prices::source::parse_yahoo(&body).unwrap_or_else(|e| panic!("{e:?}"));
+        if let Some(h) = d.holdings.get_mut(n) {
+            h.quote = Some(quote);
+            priced += 1;
+        }
+    }
+    assert!(priced >= 2, "the demo holds enough holdings to carry the prices");
+    write(&path, &d).unwrap_or_else(|e| panic!("{e}"));
+    let back = read(&path).unwrap_or_else(|e| panic!("{e:?}"));
+    let quotes = |d: &Data| d.holdings.iter().filter_map(|h| h.quote.as_ref().map(|q| q.price.to_bits())).collect::<Vec<_>>();
+    assert_eq!(quotes(&back), quotes(&d));
+    // Reopened and saved again (and again), it still reads back the same.
+    write(&path, &back).unwrap_or_else(|e| panic!("{e}"));
+    let again = read(&path).unwrap_or_else(|e| panic!("{e:?}"));
+    write(&path, &again).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(quotes(&again), quotes(&d));
+}

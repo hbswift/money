@@ -42,18 +42,19 @@ pub fn point_label(month: u32) -> String {
     }
 }
 
-pub fn build(s: &App, k: &Kit, projections: &[Projection], snapshot: Date, width: f32) -> El {
+pub fn build(s: &App, k: &Kit, layer: &mut Vec<El>, (projections, nominal): (&[Projection], &[Projection]), snapshot: Date, width: f32) -> El {
+    let units = if s.todays_money() { "Today\u{2019}s money" } else { "Future amounts" };
     let years = s.projections.horizon;
     let sym = s.symbol();
     let selected = s.edited_scenario();
     let primary = projections.iter().position(|p| Some(p.scenario) == selected.map(|sc| sc.id)).unwrap_or(0);
     let Some(p) = projections.get(primary) else { return rune::el() };
-    let milestone = super::milestones::crossing(p);
+    let milestone = super::milestones::crossing(s, p);
     let current = snapshot.months_until(s.today) == 0;
     let description = if current { format!("Projected net worth over the next {}", years_word(years)) }
         else { format!("Projected net worth over {} from {}", years_word(years), snapshot.short()) };
     let mut chart = Plot::new("projections/chart", sym)
-        .label(description)
+        .label(format!("{description}, {units}"))
         .labels((0..=years * 12).map(|m| {
             if m == 0 && current { "Now".into() }
             else if m == 0 { snapshot.short() }
@@ -69,7 +70,7 @@ pub fn build(s: &App, k: &Kit, projections: &[Projection], snapshot: Date, width
     }
     let scenario = selected.map_or("Projected", |sc| sc.name.as_str());
     let end_year = snapshot.add_months(years as i32 * 12).year();
-    let title = format!("{scenario} net worth in {end_year}");
+    let title = if s.todays_money() { format!("{scenario} net worth in {end_year}  \u{b7}  Today\u{2019}s money") } else { format!("{scenario} net worth in {end_year}") };
     let end = p.end().net_worth;
     let start = format!("Starting from {} on {}", p.start().net_worth.format_whole(sym), snapshot.short());
     let stat_width = if width >= 645.0 { width - 347.0 } else { width };
@@ -84,10 +85,16 @@ pub fn build(s: &App, k: &Kit, projections: &[Projection], snapshot: Date, width
     } else {
         col().w_full().gap(8.0).items_start().child(stat.w_full()).child(controls.items_start())
     };
-    let note = row().gap(6.0).items_center().pt(2.0)
-        .child(icon(&icons::INFO, 13.5).color(k.c.icon_muted))
-        .child(text("Values compound monthly and exclude inflation.").font(k.ty.small)
-            .color(k.c.text_muted).wrap().shrink().min_w(0.0));
+    let nominal_end = nominal.get(primary).map_or(end, |n| n.end().net_worth);
+    let compact = width < 645.0;
+    let words = super::inflation::sentence(s, nominal_end, end, compact);
+    let switch = super::inflation::control(s, k, layer, "projections/todays-money");
+    let note = if compact {
+        col().w_full().gap(6.0).child(switch).child(text(words).font(theme::body(12.0, 450.0, 17.0)).color(k.c.text_muted).wrap())
+    } else {
+        row().w_full().gap(16.0).items_center().child(switch)
+            .child(text(words).font(k.ty.small).color(k.c.text_muted).wrap().grow(1.0).w(0.0).align(rune::Align::End))
+    };
     let mut body = col().key("projections/net-worth").w_full().gap(12.0)
         .child(head).child(chart.build(k)).child(note);
     if let Some(stale) = stale(s, k, snapshot) { body = body.child(stale); }
@@ -125,7 +132,7 @@ fn time_labels(snapshot: Date, years: u32, width: f32, current: bool) -> Vec<(us
 
 /// Six common horizons plus a bounded custom stepper. Keep it open
 /// while stepping through preset values on the way to another year.
-fn horizon(s: &App, k: &Kit) -> El {
+pub(super) fn horizon(s: &App, k: &Kit) -> El {
     let years = s.projections.horizon;
     let mut labels: Vec<String> = HORIZONS.iter().map(|y| format!("{y}Y")).collect();
     labels.push("Custom".to_owned());
@@ -190,7 +197,7 @@ fn stale(s: &App, k: &Kit, snapshot: Date) -> Option<El> {
                     .shrink()
                     .min_w(0.0),
             )
-            .child(buttons::section_action("Update balances").on_press(crate::menu::update_balances).build(k).key("projections/stale-update"))
+            .child(buttons::row_edit("Update balances").on_press(crate::menu::update_balances).build(k).key("projections/stale-update"))
     })
 }
 

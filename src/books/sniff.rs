@@ -25,6 +25,8 @@ pub struct Top {
     pub envelope: bool,
     /// Its `version`, when that is a whole number from zero up.
     pub version: Option<u64>,
+    /// Its format `level` (`model::LEVEL`), when that is a whole number from zero up.
+    pub level: Option<u64>,
     /// It has accounts, bills or snapshots.
     pub core: bool,
     /// It has one of Money's sections.
@@ -102,6 +104,10 @@ impl<'de> Deserialize<'de> for Top {
                         // One small value, read whole so "a whole number from zero up" is
                         // serde_json's own rule. A repeated key: the last one, as a map has it.
                         top.version = map.next_value::<serde_json::Value>()?.as_u64();
+                        continue;
+                    }
+                    if key == "level" {
+                        top.level = map.next_value::<serde_json::Value>()?.as_u64();
                         continue;
                     }
                     top.envelope |= key == MARKER;

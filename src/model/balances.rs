@@ -32,13 +32,20 @@ impl Data {
     }
 
     /// Saves the "Update balances" form: records `balances` on `date`, replacing any snapshot on
-    /// that date. When `editing` names a snapshot whose date was changed, it is moved (removed
-    /// from its old date) rather than copied. Returns the saved snapshot's id.
+    /// that date. When `editing` names a snapshot whose date was changed, it is moved rather
+    /// than copied: to a free date it keeps its id (so what Saved vs grew holds for its pairs
+    /// stays while it keeps its neighbours); onto another snapshot's date it goes, and that
+    /// one is replaced. Returns the saved snapshot's id.
     pub fn save_snapshot(&mut self, editing: Option<SnapshotId>, date: Date, note: &str, balances: Vec<Balance>) -> SnapshotId {
         if let Some(id) = editing
             && self.snapshot(id).is_some_and(|s| s.date != date)
         {
-            self.delete_snapshot(id);
+            if self.snapshot_on(date).is_some() {
+                self.delete_snapshot(id);
+            } else if let Some(s) = self.snapshots.iter_mut().find(|s| s.id == id) {
+                s.date = date;
+                self.snapshots.sort_by_key(|s| s.date);
+            }
         }
         self.upsert_snapshot(date, note, balances)
     }

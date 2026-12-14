@@ -10,7 +10,7 @@ hot = ["rune/hot"]
 rune = { git = "https://github.com/anomalyco/rune", rev = "8aed060e62bcf8ba13ad86de58da9d9291763ecd", features = ["native-file-dialog"] }
 rune-kit = { git = "https://github.com/anomalyco/rune", rev = "8aed060e62bcf8ba13ad86de58da9d9291763ecd", default-features = false }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["float_roundtrip"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 # Encrypted books (src/books/ENCRYPTION.md): Argon2id turns the password into the key, AES-256-GCM
 # encrypts with it. RustCrypto's implementations; nothing home-made.

@@ -72,8 +72,7 @@ pub fn heavy() -> Data {
                 amount,
                 payee: format!("Payee {}", i % 17),
                 note: String::new(),
-                tags: Vec::new(),
-            });
+                tags: Vec::new(), debt: None });
         }
     }
     d
@@ -189,8 +188,7 @@ fn perf_expenses_with_twenty_thousand_bills() {
                 amount: b.amount,
                 payee: b.payee.clone(),
                 note: String::new(),
-                tags: Vec::new(),
-            });
+                tags: Vec::new(), debt: None });
         }
     }
     println!("perf: data: {} bills", d.bills.len());
@@ -202,4 +200,36 @@ fn perf_expenses_with_twenty_thousand_bills() {
     rt.update(|_, tx| tx.focus("expenses/bill/payee", false));
     frames(&mut rt, 2);
     report("Expenses (19,200 bills): keystroke in Add bill", time(&mut rt, 40, |rt, i| rt.key(typed((b'a' + (i % 26) as u8) as char))));
+}
+
+#[test]
+#[ignore = "timing: run with --profile perf -- --ignored"]
+fn perf_cash_flow_income_with_ten_years_of_receipts() {
+    // The heavy user with two salaries paid twice a month and a monthly side income, ten
+    // years of them, all on the Income list at once.
+    let mut d = heavy();
+    let start = Date::new(2016, 12, 1).unwrap_or_else(demo::today);
+    for m in 0..120 {
+        let month = start.add_months(m);
+        for (day, source, cents) in [(1, "Alex", 284_281), (15, "Alex", 284_281), (5, "Sam", 211_050), (20, "Sam", 211_050), (28, "Side work", 40_000 + i64::from(m) * 100)] {
+            let date = Date::new(month.year(), month.month(), day).unwrap_or(month);
+            d.add_receipt(crate::model::income::ReceiptInput { date, amount: Money::from_cents(cents), source: source.into(), note: String::new() });
+        }
+    }
+    println!("perf: data: {} receipts", d.receipts.len());
+    let mut rt = crate::testutil::runtime(App::scene(d, Route::CashFlow));
+    rt.frame(0.0);
+    let all = crate::model::expenses::Period { from: start, to: demo::today() };
+    rt.update(move |s, _| s.cashflow.period = Some(crate::model::periods::Choice::Dates(all)));
+    frames(&mut rt, 2);
+    report("Cash flow: switch By month / Income (600 receipts)", time(&mut rt, 30, |rt, i| {
+        rt.update(move |s, _| s.cashflow.income = i % 2 == 0);
+    }));
+    rt.update(|s, _| s.cashflow.income = true);
+    frames(&mut rt, 2);
+    rt.update(|s, tx| s.open_receipt_form(tx));
+    frames(&mut rt, 3);
+    rt.update(|_, tx| tx.focus("cashflow/receipt/source", false));
+    frames(&mut rt, 2);
+    report("Cash flow: keystroke in Add income over the Income list", time(&mut rt, 40, |rt, i| rt.key(typed((b'a' + (i % 26) as u8) as char))));
 }

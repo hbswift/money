@@ -24,7 +24,7 @@ type Toggle = Box<dyn Fn(&mut App)>;
 /// small and before it). The switch is keyed `key` and named `label`; `toggle` is left out
 /// while it can't be pressed.
 fn switch(k: &Kit, key: &str, on: bool, label: &str, toggle: Option<Toggle>) -> El {
-    let mut control = Switch::new(on).label(label.to_owned()).hide_label();
+    let mut control = Switch::new(on).label(label.to_owned()).hide_label().disabled(toggle.is_none());
     if let Some(toggle) = toggle {
         control = control.on_toggle(move |s: &mut App| toggle(s));
     }
@@ -38,7 +38,7 @@ fn switch(k: &Kit, key: &str, on: bool, label: &str, toggle: Option<Toggle>) -> 
 /// The "Password" line of "This book".
 pub fn password(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     let Some(sec) = s.security() else {
-        let set = small("Set password\u{2026}").on_press(|s: &mut App, _: &mut Tx| s.open_password_form(PasswordStep::Set)).build(k).key("settings/set-password");
+        let set = small("Set password\u{2026}").disabled(crate::ui::edits::locked()).on_press(|s: &mut App, _: &mut Tx| s.open_password_form(PasswordStep::Set)).build(k).key("settings/set-password");
         let about = format!("A password encrypts this book's file. One password per book; each book can have its own or none.\n{NO_RECOVERY}");
         return row()
             .gap(10.0)
@@ -53,8 +53,8 @@ pub fn password(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         Some(at) => format!("Encrypted. Unlocked on this Mac until {}.", clock_words(at, s.vault_now())),
         None => "Encrypted. Asks for its password every time the app opens.".to_owned(),
     };
-    let change = small("Change password\u{2026}").on_press(|s: &mut App, _: &mut Tx| s.open_password_form(PasswordStep::Change)).build(k).key("settings/change-password");
-    let remove = small("Remove password\u{2026}").on_press(|s: &mut App, _: &mut Tx| s.open_password_form(PasswordStep::Remove)).build(k).key("settings/remove-password");
+    let change = small("Change password\u{2026}").disabled(crate::ui::edits::locked()).on_press(|s: &mut App, _: &mut Tx| s.open_password_form(PasswordStep::Change)).build(k).key("settings/change-password");
+    let remove = small("Remove password\u{2026}").disabled(crate::ui::edits::locked()).on_press(|s: &mut App, _: &mut Tx| s.open_password_form(PasswordStep::Remove)).build(k).key("settings/remove-password");
     let lock = small("Lock now").icon(&crate::ui::icons::LOCK).on_press(|s: &mut App, _: &mut Tx| s.lock_now()).build(k).key("settings/lock-now");
     let about = format!(
         "This book's file is encrypted with its password. It stays unlocked on this Mac for the time set under This Mac, then asks again. Lock now asks at once.\nWith Touch ID on, a fingerprint opens the book in place of the password on this Mac; the password is still what opens it on another Mac or from a backup.\n{NO_RECOVERY}"
@@ -83,7 +83,9 @@ pub fn password(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
 /// until the owner turns it on. What is sent, and to whom, is behind the "i".
 pub fn prices(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     let on = s.data.prices_on();
-    let switch = switch(k, "settings/prices-on", on, "Refresh prices from the internet", Some(Box::new(move |s: &mut App| s.set_prices_on(!on))));
+    // The switch is saved in the book: off in a book that can't be changed.
+    let toggle: Option<Toggle> = (!crate::ui::edits::locked()).then(|| Box::new(move |s: &mut App| s.set_prices_on(!on)) as Toggle);
+    let switch = switch(k, "settings/prices-on", on, "Refresh prices from the internet", toggle);
     row()
         .gap(6.0)
         .items_center()

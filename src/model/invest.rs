@@ -167,13 +167,36 @@ impl InvestPlan {
     /// The plan after `years` at `rate_bp` under `compounding` (see the module docs).
     pub fn after(&self, years: u32, rate_bp: i32, compounding: Compounding) -> Outcome {
         let deposits = self.cadence.per_year() * years;
+        let paid_in = Money::from_cents(self.amount.cents().saturating_mul(i64::from(deposits)));
+        Outcome { years, deposits, paid_in, value: Money::from_units_f64(self.value_units(years, rate_bp, compounding)) }
+    }
+
+    /// The end value after `years`, unrounded, in units.
+    fn value_units(&self, years: u32, rate_bp: i32, compounding: Compounding) -> f64 {
         let p = self.amount.to_units_f64();
         let i = self.period_rate(rate_bp, compounding);
-        let n = f64::from(deposits);
+        let n = f64::from(self.cadence.per_year() * years);
         let annuity = if i.abs() < 1e-12 { n } else { ((1.0 + i).powf(n) - 1.0) / i };
-        let value = p * annuity * if self.at_beginning { 1.0 + i } else { 1.0 };
-        let paid_in = Money::from_cents(self.amount.cents().saturating_mul(i64::from(deposits)));
-        Outcome { years, deposits, paid_in, value: Money::from_units_f64(value) }
+        p * annuity * if self.at_beginning { 1.0 + i } else { 1.0 }
+    }
+
+    /// [`InvestPlan::after`] in today's money at `bp` hundredths of a percent a year (B5): the
+    /// unrounded end value ÷ (1 + p)^T, and each deposit counted at its value when it goes
+    /// in, `Σ P ÷ (1 + p)^u` (u = j/f at the beginning, (j+1)/f at the end), each rounded
+    /// once. At 0% it is `after` exactly.
+    pub fn after_real(&self, years: u32, rate_bp: i32, compounding: Compounding, bp: u32) -> Outcome {
+        let nominal = self.after(years, rate_bp, compounding);
+        if bp == 0 {
+            return nominal;
+        }
+        let q = 1.0 + f64::from(bp) / 10_000.0;
+        let f = f64::from(self.cadence.per_year());
+        let n = f64::from(nominal.deposits);
+        let value = self.value_units(years, rate_bp, compounding) / q.powf(f64::from(years));
+        let v = q.powf(-1.0 / f);
+        let first = if self.at_beginning { 1.0 } else { v };
+        let paid = self.amount.to_units_f64() * first * (1.0 - v.powf(n)) / (1.0 - v);
+        Outcome { years, deposits: nominal.deposits, paid_in: Money::from_units_f64(paid), value: Money::from_units_f64(value) }
     }
 
     /// The plan as set: its years, rate and compounding.

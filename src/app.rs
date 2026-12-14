@@ -31,6 +31,8 @@ pub enum Route {
     Overview,
     NetWorth,
     Expenses,
+    /// Income against spending (`crate::cashflow`).
+    CashFlow,
     Projections,
     Pay,
     Retirement,
@@ -87,10 +89,15 @@ pub struct App {
     pub overview: crate::overview::Ui,
     pub networth: crate::networth::Ui,
     pub expenses: crate::expenses::Ui,
+    pub cashflow: crate::cashflow::Ui,
+    /// The CSV export dialog (`crate::csv`).
+    pub csv: crate::csv::Ui,
     pub projections: crate::projections::Ui,
     pub pay: crate::pay::Ui,
     pub retirement: crate::retirement::Ui,
     pub settings: crate::settings::Ui,
+    /// Backups (`crate::backups`): this Mac's, kept when another book opens.
+    pub backups: crate::backups::Ui,
     pub gallery: crate::ui::gallery::Ui,
     /// "Refresh prices": its state, and where prices come from (`None` in scenes and tests
     /// unless a test supplies canned ones; only `main` supplies the network).
@@ -126,10 +133,13 @@ impl App {
             overview: Default::default(),
             networth: Default::default(),
             expenses: Default::default(),
+            cashflow: Default::default(),
+            csv: Default::default(),
             projections: Default::default(),
             pay: Default::default(),
             retirement: Default::default(),
             settings: Default::default(),
+            backups: Default::default(),
             gallery: Default::default(),
             prices: Default::default(),
             price_source: None,
@@ -165,6 +175,11 @@ impl App {
                 app.open_book(name, data);
                 app.books.security = startup.security;
             }
+            (None, _) if startup.newer.is_some() => {
+                if let Some((name, color, icon)) = startup.newer {
+                    app.show_newer(name, color, icon);
+                }
+            }
             (None, Some((name, color, icon))) => {
                 // Its lock screen; the store says in a moment whether a fingerprint opens it.
                 app.show_locked(name.clone(), color, icon, false);
@@ -187,6 +202,9 @@ impl App {
             }
         }
         app.notice = (!notices.is_empty()).then(|| notices.join(" "));
+        // The backups: Settings shows them, and the first-launch screen offers a deleted
+        // book's.
+        app.refresh_backups();
         app
     }
 
@@ -207,13 +225,19 @@ impl App {
     /// Changes the document and schedules a save. The only way views and handlers modify
     /// [`App::data`].
     pub fn edit<R>(&mut self, f: impl FnOnce(&mut Data) -> R) -> R {
+        // A book saved by a newer Money is only looked at (`books::guard`): a change goes to a
+        // copy that is thrown away, and nothing is marked to be saved.
+        if self.read_only() {
+            let mut scratch = self.data.clone();
+            return f(&mut scratch);
+        }
         self.dirty = true;
         f(&mut self.data)
     }
 
     /// Whether this app writes to a data file (false in scenes and most tests).
     pub fn saves(&self) -> bool {
-        self.store.is_some() && self.book.is_some() && self.books.locked.is_none()
+        self.store.is_some() && self.book.is_some() && self.books.locked.is_none() && !self.read_only()
     }
 
     /// Whether there are edits the store hasn't been handed yet.
@@ -231,8 +255,19 @@ impl App {
         // Net worth from the sidebar or the menu means the accounts table, not the account
         // page that was left open.
         self.networth.account = None;
+        // The same for the other screens' pages: Expenses opens on Spending, Cash flow on By
+        // month, Holdings on its list, Goals on its list. (What opens a page sets it after.)
+        self.set_expenses_view(crate::expenses::View::Spending);
+        self.end_income_drill();
+        self.cashflow.income = false;
+        self.networth.portfolio.group = None;
+        self.projections.goals.open = None;
+        // Settings from the sidebar or the menu is its own page, not the Backups page left
+        // open.
+        self.backups.close_page();
         if route == Route::Settings {
             self.refresh_books();
+            self.refresh_backups();
         }
     }
 
@@ -266,7 +301,8 @@ impl App {
             return;
         }
         // A locked book has nothing in memory to save: its file is never written from here.
-        if self.books.locked.is_some() {
+        // Nor is a newer Money's book (`books::guard`).
+        if self.books.locked.is_some() || self.read_only() {
             self.dirty = false;
             return;
         }
@@ -290,6 +326,10 @@ impl App {
         // The set time is up: the open book asks for its password (or a fingerprint) again.
         changed |= self.lock_if_time_is_up();
         changed |= self.poll_prices();
+        if let Some(state) = self.store.as_ref().and_then(Store::take_backups) {
+            self.take_backups_state(state);
+            changed = true;
+        }
         let replies = self.store.as_ref().map(Store::take_replies).unwrap_or_default();
         for reply in replies {
             changed = true;
@@ -337,15 +377,20 @@ impl App {
         // A save that failed earlier gets one more try now, in case its cause has gone.
         self.resave_after_failure();
         self.poll();
+        // At quit the owner's edits outrank the history: a save that could only fail for want
+        // of a backup is written anyway (said at the next launch).
         if let Some(store) = &self.store {
-            store.flush(Duration::from_secs(5));
+            store.flush_quitting(Duration::from_secs(5));
         }
         // A switch, rename or new book still under way has now finished: act on it, so the book
         // remembered for next time is the one that is really open, and write anything that left.
         if self.poll()
             && let Some(store) = &self.store
         {
-            store.flush(Duration::from_secs(5));
+            store.flush_quitting(Duration::from_secs(5));
+        }
+        if let Some(store) = &self.store {
+            self.books.unkept.extend(store.take_unkept());
         }
         if self.remember_view {
             crate::view_prefs::ViewPrefs::capture(self).save();

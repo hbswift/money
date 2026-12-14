@@ -228,7 +228,7 @@ fn add_bills(d: &mut Data, rng: &mut Rng) {
     bills.sort_by_key(|b| b.0);
     for (date, category, amount, payee, note) in bills {
         let id = BillId(d.new_id());
-        d.bills.push(Bill { id, date, category, amount: money(amount), payee: payee.into(), note: note.into(), tags: Vec::new() });
+        d.bills.push(Bill { id, date, category, amount: money(amount), payee: payee.into(), note: note.into(), tags: Vec::new(), debt: None });
     }
 }
 
@@ -288,7 +288,7 @@ pub fn extreme() -> Data {
     }
     let Some(cat) = d.categories.first().map(|c| c.id) else { return d };
     for (on, cents) in [(date(1, 1, 1), super::MAX_CENTS), (date(2026, 3, 4), super::MAX_CENTS), (date(2026, 3, 5), super::MAX_CENTS), (date(9999, 12, 31), -super::MAX_CENTS)] {
-        d.add_bill(super::expenses::BillInput { date: on, category: cat, amount: Money::from_cents(cents), payee: "🧾 Ünïcödé payee".into(), note: String::new(), tags: Vec::new() });
+        d.add_bill(super::expenses::BillInput { date: on, category: cat, amount: Money::from_cents(cents), payee: "🧾 Ünïcödé payee".into(), note: String::new(), tags: Vec::new(), debt: None });
     }
     let sc = d.add_scenario("🏖️ Retire by the sea 🌴", Some(ScenarioPreset::Optimistic));
     for id in &ids[..5] {

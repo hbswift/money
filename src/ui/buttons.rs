@@ -23,17 +23,23 @@ use super::icons;
 
 /// The screen's main action: the contrast fill, last in the header.
 pub fn primary(label: impl Into<String>) -> Button {
-    Button::new(label).variant(ButtonVariant::Contrast)
+    Button::new(label).variant(ButtonVariant::Contrast).disabled(super::edits::locked())
 }
 
 /// A page-header action that isn't the main one.
 pub fn secondary(label: impl Into<String>) -> Button {
-    Button::new(label).variant(ButtonVariant::Neutral)
+    Button::new(label).variant(ButtonVariant::Neutral).disabled(super::edits::locked())
 }
 
 /// "New …" inside a section: small, neutral, with a plus.
 pub fn section_add(label: impl Into<String>) -> Button {
-    Button::new(label).variant(ButtonVariant::Neutral).control_size(ControlSize::Small).icon(&super::icons::PLUS)
+    Button::new(label).variant(ButtonVariant::Neutral).control_size(ControlSize::Small).icon(&super::icons::PLUS).disabled(super::edits::locked())
+}
+
+/// [`section_action`] for an action that changes the book (Edit…, Delete…, Remove): off
+/// while the book can't be changed (`ui::edits`).
+pub fn row_edit(label: impl Into<String>) -> Button {
+    section_action(label).disabled(super::edits::locked())
 }
 
 /// A quiet small action in a section's heading or on a row.

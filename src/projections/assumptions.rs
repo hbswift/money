@@ -28,7 +28,7 @@ pub fn build(s: &App, k: &Kit, layer: &mut Vec<El>, projections: &[Projection]) 
         .flex_wrap()
         .child(text("Assumptions").font(crate::ui::theme::SECTION_TITLE).color(k.c.text_base).role("heading"))
         .child(row().grow(1.0))
-        .child(picker(s, k, scenario, layer))
+        .child(picker(s, k, scenario, layer, ("projections/scenarios", "Scenario to edit")))
         .child(menu(s, k, layer));
     let defaults = match scenario.preset {
         Some(p) => format!("Accounts you haven't set use {}'s defaults for their kind.", p.name()),
@@ -43,7 +43,7 @@ pub fn build(s: &App, k: &Kit, layer: &mut Vec<El>, projections: &[Projection]) 
         .child(head).child(table(s, k, scenario, projection)).child(editing.mt(14.0))
 }
 
-fn picker(s: &App, k: &Kit, edited: &Scenario, layer: &mut Vec<El>) -> El {
+pub(super) fn picker(s: &App, k: &Kit, edited: &Scenario, layer: &mut Vec<El>, (key, label): (&'static str, &str)) -> El {
     let mut options = Vec::new();
     let mut colors = Vec::new();
     for (i, sc) in s.data.scenarios.iter().enumerate() {
@@ -53,13 +53,13 @@ fn picker(s: &App, k: &Kit, edited: &Scenario, layer: &mut Vec<El>) -> El {
     let current = edited.id.to_string();
     let dot = |ink| el().size(8.0, 8.0).radius(4.0).fill(ink);
     let ink = colors.iter().find(|(id, _)| *id == current).map_or(k.c.text_muted, |(_, c)| *c);
-    Select::options("projections/scenarios", &options).label("Scenario to edit")
+    Select::options(key, &options).label(label.to_owned())
         .leading(dot(ink)).current(Some(&current))
         .open_state(&s.projections.scenario_menu, |s: &mut App| &mut s.projections.scenario_menu)
         .option_leading(move |opt| colors.iter().find(|(id, _)| id == opt.id).map(|(_, c)| dot(*c)))
-        .on_toggle_tx(|s: &mut App, tx: &mut Tx| {
+        .on_toggle_tx(move |s: &mut App, tx: &mut Tx| {
             if let Some(sc) = s.edited_scenario() {
-                tx.scroll_center_in_instant("projections/scenarios-content", format!("projections/scenarios-option-{}", sc.id));
+                tx.scroll_center_in_instant(format!("{key}-content"), format!("{key}-option-{}", sc.id));
             }
         })
         .on_choose(|s: &mut App, id: &str, _: &mut Tx| {
@@ -81,16 +81,16 @@ fn menu(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         .trigger(trigger)
         .open(s.projections.menu_open)
         .on_close(|s: &mut App| s.projections.menu_open = false)
-        .item(MenuItem::new("Rename…").key("projections/rename-scenario").on_select(|s: &mut App| {
+        .item(MenuItem::new("Rename…").disabled(crate::ui::edits::locked()).key("projections/rename-scenario").on_select(|s: &mut App| {
             s.projections.menu_open = false;
             s.open_rename_scenario();
         }))
-        .item(MenuItem::new("Duplicate").key("projections/duplicate-scenario").on_select(|s: &mut App| {
+        .item(MenuItem::new("Duplicate").disabled(crate::ui::edits::locked()).key("projections/duplicate-scenario").on_select(|s: &mut App| {
             s.projections.menu_open = false;
             s.duplicate_edited_scenario();
         }));
     if s.data.scenarios.len() > 1 {
-        m = m.separator().item(MenuItem::new("Delete…").key("projections/delete-scenario").danger(true).on_select(|s: &mut App| {
+        m = m.separator().item(MenuItem::new("Delete…").disabled(crate::ui::edits::locked()).key("projections/delete-scenario").danger(true).on_select(|s: &mut App| {
             s.projections.menu_open = false;
             s.ask_delete_scenario();
         }));
@@ -179,6 +179,7 @@ fn account_row(s: &App, k: &Kit, sc: &Scenario, a: &Account, p: Option<&Projecti
         let default = sc.default_assumption(a);
         IconButton::new(&icons::RESET_VALUE)
             .variant(IconButtonVariant::GhostMuted).control_size(ControlSize::Small)
+            .disabled(crate::ui::edits::locked())
             .help(format!("Reset {} to {} a year and nothing monthly", a.name, format_rate_percent(default.annual_rate_bp)))
             .label(format!("Reset {}", a.name))
             .on_press(move |s: &mut App, _: &mut Tx| s.reset_assumption_to_default(id))
@@ -234,7 +235,7 @@ fn input(s: &App, k: &Kit, a: &Account, field: Field, current: &Assumption) -> E
         (Field::Monthly, true) => ("monthly payment", MONTHLY_W, "monthly"),
     };
     let affix = |t: &str| text(t.to_owned()).font(k.ty.ui_compact).color(k.c.text_muted);
-    let mut input = TextInput::new(edit)
+    let mut input = TextInput::new(edit).disabled(crate::ui::edits::locked())
         .label(format!("{} {what}", a.name))
         .width(Some(width)).height(28.0).caret_color(theme::blue(k))
         .text_style(tabular(k.ty.ui_compact))

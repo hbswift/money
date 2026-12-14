@@ -8,7 +8,7 @@ use crate::model::AccountCategory;
 
 /// The same glyph, either on its own or on a colour wash.
 #[derive(Clone, Copy)]
-pub struct Mark(&'static Icon, Color);
+pub struct Mark(pub &'static Icon, pub Color);
 
 impl Mark {
     pub fn glyph(self, size: f32) -> El {

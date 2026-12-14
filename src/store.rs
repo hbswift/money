@@ -23,10 +23,10 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crate::books::crypt::Secret;
-use crate::books::folder::{self, BookFile, Preview, ReadError};
+use crate::books::folder;
 use crate::books::trash::Trash;
-use crate::books::vault::{Keys, Security, Vault};
-use crate::model::{BookColor, BookIcon, Data};
+use crate::books::vault::{Keys, Vault};
+use crate::model::Data;
 use crate::log::Log;
 
 /// Overrides the data folder (tests, scripted runs, a second profile).
@@ -50,89 +50,18 @@ pub fn data_dir_with(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> Option
     rune::dirs::AppDirs::from_env("Money", var).map(|d| d.data().to_path_buf())
 }
 
-/// A book operation for the thread.
-#[derive(Debug)]
-pub enum Job {
-    /// Read the folder: every book with its summary.
-    List,
-    /// Open the book `name` (the corrupt-file rule applies).
-    Open { name: String },
-    /// Open an encrypted book with its password.
-    Unlock { name: String, password: Secret },
-    /// Open an encrypted book with a fingerprint (Touch ID was turned on for it on this Mac).
-    UnlockWithTouchId { name: String },
-    /// Forget an encrypted book's key ("Lock now", or the set time running out): it asks
-    /// again, for its password or, where Touch ID is on for it, a fingerprint.
-    Lock { name: String },
-    /// The time-to-lock was changed to `policy`: the books left in the background whose time
-    /// is up under it lock now. (Under the setting as it was when this was asked, whatever it
-    /// is by the time this runs: a shorter time made longer again a moment later has still
-    /// locked them, and locked stays locked.)
-    Expire { policy: crate::books::vault::LockAfter },
-    /// Turn Touch ID on (asking for a fingerprint first) or off for the open book on this Mac.
-    TouchId { name: String, on: bool },
-    /// Set, change or (`new` = `None`) remove the open book's password. `current` is checked
-    /// against a book that has one. The file is rewritten whole, in its new form.
-    SetPassword { name: String, data: Box<Data>, current: Option<Secret>, new: Option<Secret> },
-    /// Make a new book `name` holding `data`, encrypted with `password` if one is given.
-    Create { name: String, data: Box<Data>, password: Option<Secret> },
-    /// Read a file offered for import, changing nothing (`password`: an encrypted file's).
-    Inspect { source: PathBuf, password: Option<Secret> },
-    /// Copy the Money file `source` in as a new book called `name`, or, if a book has taken
-    /// that name meanwhile, the next free numbered one. It keeps the file's own colour and
-    /// icon; an encrypted one keeps its password.
-    Import { name: String, source: PathBuf, password: Option<Secret> },
-    Rename { from: String, to: String },
-    /// Move the book `name`'s file to the Trash.
-    Trash { name: String },
-    /// Write a copy of the open book `book` to `dest`, which the user chose. An encrypted
-    /// book's copy is encrypted with the same password.
-    Export { book: String, data: Box<Data>, dest: PathBuf },
-}
-
-/// What a [`Job`] came to. Every job that changes the folder is followed by a fresh
-/// [`Reply::Listed`].
-#[derive(Debug)]
-pub enum Reply {
-    Listed(Vec<BookFile>),
-    /// `Err` is the notice to show (the file was kept aside, or couldn't be read).
-    Opened { name: String, result: Result<Data, String> },
-    /// The book is encrypted and locked (it was opened without its key, or just locked).
-    /// `touch_id`: a fingerprint opens it on this Mac.
-    Locked { name: String, color: BookColor, icon: BookIcon, touch_id: bool },
-    /// What there is to know about the open book's lock (`None`: it has no password). Follows
-    /// every reply that opened, made or re-keyed a book.
-    Secured { name: String, security: Option<Security> },
-    /// Touch ID didn't open the book (no fingerprint given, or it couldn't be asked for).
-    TouchIdFailed { name: String, why: String },
-    /// Touch ID was turned on or off for the open book, or why it wasn't turned on (words
-    /// for the screen). Follows the [`Reply::Secured`] that says how things stand.
-    TouchIdSet { name: String, on: bool, result: Result<(), String> },
-    /// The book wasn't locked, and stays open: its latest changes couldn't be saved, or its
-    /// file isn't there to lock. `writes`: how many saves had been written by then (the app
-    /// doesn't ask again on its timer until another has).
-    LockRefused { name: String, why: String, writes: u64 },
-    /// The book was locked here, but the Keychain kept the key of its unlock window, which
-    /// hasn't run out: it may still open without its password at the next launch. Follows
-    /// the [`Reply::Locked`].
-    KeyKept { name: String, why: String },
-    /// The password given to unlock `name` isn't its password. Nothing was changed.
-    WrongPassword { name: String },
-    /// A password was set, changed or removed (`Ok(encrypted now)`), or why not: `Err(None)`
-    /// when the current password given was wrong.
-    PasswordSet { name: String, result: Result<bool, Option<String>> },
-    /// A new or imported book: its data on success, so it can open without reading it back.
-    Created { name: String, result: Result<Data, String> },
-    Inspected { source: PathBuf, result: Result<Preview, ReadError> },
-    Renamed { from: String, to: String, result: Result<(), String> },
-    Trashed { name: String, result: Result<PathBuf, String> },
-    Exported { dest: PathBuf, result: Result<(), String> },
-}
+pub use messages::{Job, Reply};
 
 enum Msg {
     Save { path: PathBuf, data: Box<Data> },
     Job(Job),
-    Flush(Sender<()>),
+    /// What the folder thread found (`backups::extra`).
+    Folder(crate::backups::extra::Answer),
+    /// The store is going: write what is pending and stop (the folder thread may still be
+    /// busy with a disk that hangs; it is not waited for).
+    Stop,
+    /// Write now; `quitting`: the app is quitting, so the owner's edits outrank the history.
+    Flush(Sender<()>, bool),
 }
 
 #[derive(Default)]
@@ -143,6 +72,11 @@ struct Shared {
     replies: Vec<Reply>,
     /// Jobs sent and not yet answered.
     in_flight: usize,
+    /// The backups as they stood after something changed them unasked (a save that kept a
+    /// copy, a rename, a delete), not yet taken by the app.
+    backups: Option<crate::backups::State>,
+    /// Books written at quit without a backup of the version they replaced.
+    unkept: Vec<String>,
 }
 
 /// The background thread for one data folder. Dropping it writes anything pending and stops.
@@ -182,10 +116,30 @@ impl Store {
         let (tx, rx) = mpsc::channel();
         let shared = Arc::new(Mutex::new(Shared::default()));
         let (r, s) = (root.clone(), shared.clone());
+        // The folder thread: the extra folder is only ever touched there. Its answers come
+        // back on the store's own queue.
+        let (ask_tx, ask_rx) = mpsc::channel::<crate::backups::extra::Ask>();
+        let back = tx.clone();
+        let folder_gen = crate::backups::extra::Generation::default();
+        let its_gen = folder_gen.clone();
+        let folder = std::thread::Builder::new()
+            .name("money-folder".into())
+            .spawn(move || {
+                while let Ok(ask) = ask_rx.recv() {
+                    if back.send(Msg::Folder(crate::backups::extra::run(ask, &its_gen))).is_err() {
+                        break;
+                    }
+                }
+            })
+            .ok()
+            .map(|_| ask_tx);
         // A thread of its own rather than `rune::task`: coalescing needs `recv_timeout`.
         let thread = std::thread::Builder::new()
             .name("money-store".into())
-            .spawn(move || Worker { root: r, trash, keys, vault, shared: s, moved: HashMap::new(), gone: Vec::new(), unsaved: None }.run(&rx, debounce, max_delay))
+            .spawn(move || {
+                Worker { root: r, trash, keys, vault, shared: s, moved: HashMap::new(), gone: Vec::new(), unsaved: None, quitting: false, folder, folder_gen, folder_busy: Vec::new(), choosing: None, reads: std::cell::Cell::new(0), there: HashMap::new() }
+                    .run(&rx, debounce, max_delay)
+            })
             .ok();
         Store { root, tx: thread.is_some().then_some(tx), shared, thread, vault: its_vault }
     }
@@ -223,6 +177,12 @@ impl Store {
         std::mem::take(&mut self.lock().replies)
     }
 
+    /// The backups, when something changed them since the last call (apart from the jobs
+    /// about them, which answer with [`Reply::Backups`]).
+    pub fn take_backups(&self) -> Option<crate::backups::State> {
+        self.lock().backups.take()
+    }
+
     /// Whether a job is still running or its reply hasn't been taken.
     pub fn busy(&self) -> bool {
         let s = self.lock();
@@ -237,7 +197,20 @@ impl Store {
     /// True when it finished in time.
     pub fn flush(&self, timeout: Duration) -> bool {
         let (ack, done) = mpsc::channel();
-        self.send(Msg::Flush(ack)) && done.recv_timeout(timeout).is_ok()
+        self.send(Msg::Flush(ack, false)) && done.recv_timeout(timeout).is_ok()
+    }
+
+    /// [`Store::flush`] at quit: a save that fails only because no backup of the version it
+    /// replaces could be kept is written anyway (read back as always), and said
+    /// ([`Store::take_unkept`]).
+    pub fn flush_quitting(&self, timeout: Duration) -> bool {
+        let (ack, done) = mpsc::channel();
+        self.send(Msg::Flush(ack, true)) && done.recv_timeout(timeout).is_ok()
+    }
+
+    /// The books saved at quit without a backup of the version they replaced.
+    pub fn take_unkept(&self) -> Vec<String> {
+        std::mem::take(&mut self.lock().unkept)
     }
 
     /// Called (from the thread) when a reply arrives or a save fails or recovers.
@@ -262,6 +235,9 @@ impl Store {
 
 impl Drop for Store {
     fn drop(&mut self) {
+        // The folder thread holds a way back to the store's queue, so the store is told to
+        // stop rather than left to notice the queue close.
+        self.send(Msg::Stop);
         self.tx = None;
         if let Some(t) = self.thread.take() {
             t.join().ok();
@@ -269,12 +245,16 @@ impl Drop for Store {
     }
 }
 
+#[path = "store_messages.rs"]
+mod messages;
 #[path = "store_secure.rs"]
 mod secure;
 #[path = "store_jobs.rs"]
 mod jobs;
 #[path = "store_words.rs"]
 mod words;
+#[path = "store_backups.rs"]
+mod backups;
 
 /// How a book is being opened.
 enum How {
@@ -299,6 +279,22 @@ struct Worker {
     /// The book whose latest save failed, with why: its newest edits exist only in the app.
     /// While this is set no other book is opened in its place.
     unsaved: Option<(PathBuf, String)>,
+    /// Inside a quitting flush: a save the history can't back up is written anyway.
+    quitting: bool,
+    /// The folder thread: every probe of and copy to the extra folder (`backups::extra`).
+    folder: Option<Sender<crate::backups::extra::Ask>>,
+    /// The extra folder's generation (`extra::Generation`): moved on at every choice and at
+    /// Stop copying, so nothing asked before writes there or changes the record.
+    folder_gen: crate::backups::extra::Generation,
+    /// Copies sent to the folder thread and not yet answered (not sent twice).
+    folder_busy: Vec<String>,
+    /// A folder being looked at to become the extra folder (its generation): meanwhile
+    /// nothing more is sent to the folder chosen before it.
+    choosing: Option<u64>,
+    /// How many times the backups have been read (each `State` carries it).
+    reads: std::cell::Cell<u64>,
+    /// What the folder thread last found about folders once chosen (unknown: there).
+    there: HashMap<PathBuf, bool>,
 }
 
 /// Whether a save has just recovered: the failing state changed, and to "no error".
@@ -351,7 +347,7 @@ impl Worker {
                     let asked = job.words();
                     let replies = match self.refusal(&job) {
                         Some(reply) => vec![reply],
-                        None => self.job(job),
+                        None => self.backup_job(job),
                     };
                     // Every job and what it came to.
                     let said: Vec<String> = replies.iter().map(Reply::words).collect();
@@ -363,9 +359,20 @@ impl Worker {
                     }
                     self.wake();
                 }
-                Ok(Msg::Flush(ack)) => {
+                Ok(Msg::Flush(ack, quitting)) => {
+                    self.quitting = quitting;
                     self.write_pending(&mut pending);
+                    self.quitting = false;
                     ack.send(()).ok();
+                }
+                Ok(Msg::Folder(answer)) => {
+                    self.folder_answer(answer);
+                    let mut s = self.lock();
+                    s.in_flight = s.in_flight.saturating_sub(1);
+                }
+                Ok(Msg::Stop) => {
+                    self.write_pending(&mut pending);
+                    return;
                 }
                 Err(RecvTimeoutError::Timeout) => self.write_pending(&mut pending),
                 Err(RecvTimeoutError::Disconnected) => {
@@ -425,8 +432,11 @@ impl Worker {
             // book whose file was replaced by an encrypted one is still on screen with its
             // edits, and its refused save is recorded like any other failed save (below).
             Some(target) if self.keys.sealed(&target) && self.keys.get(&target).is_none() => Err(format!("Couldn't save to {}: the book is locked", target.display())),
-            Some(target) => match self.write_book(&target, &data) {
-                Ok(()) => {
+            Some(target) => match self.write_book(&target, &data).or_else(|e| self.unkept_at_quit(&target, &data, e)) {
+                Ok(kept) => {
+                    if kept {
+                        self.after_keep();
+                    }
                     // The app only ever saves the open book. If this is the book that failed, it
                     // is saved now; if it is another, the app has moved on from the one that
                     // failed (an edit made while a switch was under way) and holds nothing more
@@ -435,7 +445,12 @@ impl Worker {
                     Ok(())
                 }
                 Err(e) => {
-                    let why = format!("Couldn't save to {}: {e}", target.display());
+                    // A copy that couldn't be kept is said in its own words (the book was left
+                    // as it was, and the edits are still in the app).
+                    let why = match e.get_ref().and_then(|r| r.downcast_ref::<crate::backups::history::KeepFailed>()) {
+                        Some(kept) => kept.to_string(),
+                        None => format!("Couldn't save to {}: {e}", target.display()),
+                    };
                     // Recorded only for the book on screen. A late save for a book the app
                     // has already left (an edit made while a switch was under way) is
                     // reported, but the app holds nothing more of that book to save, so it

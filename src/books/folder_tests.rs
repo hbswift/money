@@ -60,9 +60,10 @@ fn a_corrupt_book_is_kept_aside_and_never_overwritten() {
     assert!(matches!(open(&path), Opened::SetAside { .. }));
     let kept_count = std::fs::read_dir(books_dir(&dir.0)).map(|r| r.filter_map(Result::ok).filter(|e| e.file_name().to_string_lossy().contains(".corrupt-")).count()).unwrap_or(0);
     assert_eq!(kept_count, 2);
-    // A newer file follows the same rule.
+    // A newer file is never set aside: it is left as it is, to be shown as a newer Money's.
     std::fs::write(&path, br#"{"version": 99}"#).ok();
-    assert!(matches!(open(&path), Opened::SetAside { reason: ReadError::Newer(99), .. }));
+    assert!(matches!(open(&path), Opened::Newer { .. }));
+    assert!(path.exists());
 }
 
 #[test]
@@ -138,17 +139,19 @@ fn an_import_never_takes_an_existing_books_name() {
 
 #[test]
 fn a_temp_name_left_linked_to_the_book_doesnt_make_saves_write_in_place() {
-    // A create interrupted after the link and before the temp name was removed: two names, one
-    // file. The next save must not write through the temp name into the book itself.
+    // A create (by an older build) interrupted after the link and before the temp name was
+    // removed: two names, one file. Saves write to a temp file of their own, so nothing is
+    // ever written through that name into the book in place.
     let dir = TempDir::new("folder-linked-tmp");
     let path = create(&dir.0, "Home", &Data::new_file()).unwrap_or_else(|e| panic!("{e}"));
-    let tmp = std::path::PathBuf::from(format!("{}.tmp", path.display()));
+    let tmp = std::path::PathBuf::from(format!("{}.old", path.display()));
     std::fs::hard_link(&path, &tmp).unwrap_or_else(|e| panic!("{e}"));
+    let before = std::fs::read(&tmp).unwrap_or_default();
     let mut next = Data::new_file();
     next.settings.currency_symbol = "€".into();
     write(&path, &next).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(read(&path).ok(), Some(next));
-    assert!(!tmp.exists(), "the temp name is gone, so the next save is atomic again");
+    assert_eq!(std::fs::read(&tmp).unwrap_or_default(), before, "the other name still holds the old file: nothing was written in place");
 }
 
 #[test]

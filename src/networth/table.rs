@@ -227,7 +227,7 @@ fn total_row(s: &App, k: &Kit, c: &Cols, (key, title, note): (&str, &str, Option
     if last {
         r = r.mt(2.0);
     } else {
-        r = r.role("button").expanded(!folded).focusable(true).cursor(Cursor::Pointer).hover_fill(k.c.hover)
+        r = r.role("button").expanded(!folded).focusable(true).press_on_return().cursor(Cursor::Pointer).hover_fill(k.c.hover)
             .help(if folded { "Show accounts" } else { "Hide accounts" })
             .on_press(move |s: &mut App, _: &mut Tx| {
                 let hide = &mut s.networth.folded[usize::from(v.liability)];
@@ -274,7 +274,7 @@ fn account_row(s: &App, k: &Kit, c: &Cols, a: &Account, (from, to, carried): (Op
         .hover_fill(k.c.hover)
         .cursor(Cursor::Pointer)
         .role("button")
-        .focusable(true)
+        .focusable(true).press_on_return()
         .label(said)
         .help(format!("Open {} · {kind}", a.name))
         .on_press({

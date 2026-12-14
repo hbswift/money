@@ -6,10 +6,12 @@
 //! (Minimize ⌘M, Close ⌘W) with `App::standard_menus`, and adds [`COMMANDS`]:
 //!
 //! - App menu: About Money, Settings… ⌘,
-//! - File: Add Bill… ⌘N, Add Account… ⇧⌘N, Update Balances… ⌘U (from any screen: each
-//!   switches to its screen and opens its dialog); New Book…, Import a Money File…, Manage
-//!   Books…, Lock Now (no shortcuts; the same commands as the book switcher's)
-//! - View: Overview ⌘1, Net Worth ⌘2, Expenses ⌘3, Projections ⌘4, Pay ⌘5, Retirement ⌘6, Toggle Sidebar ⌃⌘S
+//! - File: Add Bill… ⌘N, Add Income… ⌘I, Add Account… ⇧⌘N, Update Balances… ⌘U (from any
+//!   screen: each switches to its screen and opens its dialog); New Book…, Import a Money
+//!   File…, Export CSV…, Manage Books…, Lock Now (no shortcuts; the book commands are the
+//!   same as the book switcher's)
+//! - View: Overview ⌘1, Net Worth ⌘2, Expenses ⌘3, Cash Flow ⌘4, Projections ⌘5, Pay ⌘6,
+//!   Retirement ⌘7, Toggle Sidebar ⌃⌘S
 //!
 //! On a Mac the menu takes a command's key before the window does. Everywhere else (and in
 //! headless tests) the same keys reach [`on_key`], which runs the same command. Commands do
@@ -46,18 +48,21 @@ const fn cmd(id: &'static str, title: &'static str, menu: Option<&'static str>, 
 pub const COMMANDS: &[Command] = &[
     cmd("settings", "Settings…", None, ',', |s, _| go(s, Route::Settings)),
     cmd("add-bill", "Add Bill…", Some("File"), 'n', add_bill),
+    cmd("add-income", "Add Income…", Some("File"), 'i', add_income),
     Command { shift: true, ..cmd("add-account", "Add Account…", Some("File"), 'n', add_account) },
     cmd("update-balances", "Update Balances…", Some("File"), 'u', update_balances),
     cmd("new-book", "New Book…", Some("File"), NO_KEY, |s, _| s.open_new_book()),
     cmd("import-book", "Import a Money File…", Some("File"), NO_KEY, |s, tx| s.open_import(tx)),
+    cmd("export-csv", "Export CSV…", Some("File"), NO_KEY, |s, _| s.open_csv_export(None)),
     cmd("manage-books", "Manage Books…", Some("File"), NO_KEY, |s, _| go(s, Route::Settings)),
     cmd("lock-now", "Lock Now", Some("File"), NO_KEY, |s, _| s.lock_now()),
     cmd("go-overview", "Overview", Some("View"), '1', |s, _| go(s, Route::Overview)),
     cmd("go-networth", "Net Worth", Some("View"), '2', |s, _| go(s, Route::NetWorth)),
     cmd("go-expenses", "Expenses", Some("View"), '3', |s, _| go(s, Route::Expenses)),
-    cmd("go-projections", "Projections", Some("View"), '4', |s, _| go(s, Route::Projections)),
-    cmd("go-pay", "Pay", Some("View"), '5', |s, _| go(s, Route::Pay)),
-    cmd("go-retirement", "Retirement", Some("View"), '6', |s, _| go(s, Route::Retirement)),
+    cmd("go-cashflow", "Cash Flow", Some("View"), '4', |s, _| go(s, Route::CashFlow)),
+    cmd("go-projections", "Projections", Some("View"), '5', |s, _| go(s, Route::Projections)),
+    cmd("go-pay", "Pay", Some("View"), '6', |s, _| go(s, Route::Pay)),
+    cmd("go-retirement", "Retirement", Some("View"), '7', |s, _| go(s, Route::Retirement)),
     Command { ctrl: true, ..cmd("toggle-sidebar", "Toggle Sidebar", Some("View"), 's', |s, _| s.sidebar.toggle()) },
 ];
 
@@ -93,40 +98,20 @@ impl Command {
 /// Whether a dialog is open on any screen (commands wait until it's closed), a book operation
 /// is under way, or there's no book yet (the first-launch screen).
 pub fn dialog_open(s: &App) -> bool {
-    {
-        let b = &s.books;
-        if s.book.is_none() || b.new_book.is_some() || b.import.is_some() || b.rename.is_some() || b.delete.is_some() || b.busy.is_some() {
-            return true;
-        }
-        if b.locked.is_some() || b.password_form.is_some() || b.touch_id_offer.is_some() {
-            return true;
-        }
-    }
-    {
-        let n = &s.networth;
-        if n.add.is_some() || n.edit.is_some() || n.update.is_some() || n.delete_account.is_some() || n.delete_snapshot.is_some() {
-            return true;
-        }
-        if n.holding.is_some() || n.delete_holding.is_some() {
-            return true;
-        }
-    }
-    {
-        let e = &s.expenses;
-        if e.form.is_some() || e.delete.is_some() || e.categories.is_some() || e.tags_dialog.is_some() {
-            return true;
-        }
-    }
-    {
-        let p = &s.projections;
-        if p.name_form.is_some() || p.deleting.is_some() {
-            return true;
-        }
-    }
-    if s.pay.dialog_open() || s.retirement.income_form.is_some() || matches!(s.prices.state, crate::prices::State::AskCurrency { .. }) {
-        return true;
-    }
-    false
+    // Each feature says whether one of its dialogs is open (`Ui::dialog_open`), so a dialog
+    // added to a feature is known here without being listed again.
+    s.book.is_none()
+        || s.books.dialog_open()
+        || s.networth.dialog_open()
+        || s.expenses.dialog_open()
+        || s.cashflow.dialog_open()
+        || s.csv.dialog_open()
+        || s.projections.dialog_open()
+        || s.backups.dialog_open()
+        || s.pay.dialog_open()
+        || s.retirement.dialog_open()
+        || s.gallery.confirm
+        || matches!(s.prices.state, crate::prices::State::AskCurrency { .. })
 }
 
 /// Runs `command` unless a dialog is open.
@@ -143,13 +128,26 @@ fn go(s: &mut App, route: Route) {
 /// File › Add Bill…: Expenses, with the bill dialog open on its first field.
 pub fn add_bill(s: &mut App, tx: &mut Tx) {
     s.navigate(Route::Expenses);
-    s.open_add_bill_focused(tx);
+    // A newer Money's book can't be changed (`books::guard`): its screen, no form.
+    if !s.read_only() {
+        s.open_add_bill_focused(tx);
+    }
+}
+
+/// File › Add Income…: Cash flow, with the receipt form open.
+pub fn add_income(s: &mut App, tx: &mut Tx) {
+    s.navigate(Route::CashFlow);
+    if !s.read_only() {
+        s.open_receipt_form(tx);
+    }
 }
 
 /// File › Add Account…: Net worth, with the Add account dialog open.
 pub fn add_account(s: &mut App, _: &mut Tx) {
     s.navigate(Route::NetWorth);
-    s.open_add_account();
+    if !s.read_only() {
+        s.open_add_account();
+    }
 }
 
 /// File › Update Balances…: Net worth, with the balances form open (once there are accounts;
@@ -157,7 +155,7 @@ pub fn add_account(s: &mut App, _: &mut Tx) {
 /// balances" buttons call this too.
 pub fn update_balances(s: &mut App, _: &mut Tx) {
     s.navigate(Route::NetWorth);
-    if s.data.active_accounts().next().is_some() {
+    if s.data.active_accounts().next().is_some() && !s.read_only() {
         s.open_update_balances(None);
     }
 }

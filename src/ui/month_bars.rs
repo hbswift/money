@@ -42,6 +42,13 @@ pub struct MonthBars {
     hovered: Option<usize>,
     readout: Option<El>,
     hover: Option<Hover>,
+    /// Labels under the bars, one per bucket (blank to skip one); January-first month names
+    /// when not given.
+    axis: Option<Vec<String>>,
+    /// Each bucket's whole accessible name, when the caller words it (B10's date ranges).
+    spoken: Option<Vec<String>>,
+    /// About how wide the plot is: past 35 points a bucket it scrolls sideways.
+    room: Option<f32>,
 }
 
 impl MonthBars {
@@ -57,6 +64,9 @@ impl MonthBars {
             hovered: None,
             readout: None,
             hover: None,
+            axis: None,
+            spoken: None,
+            room: None,
         }
     }
 
@@ -68,6 +78,25 @@ impl MonthBars {
     /// What the two parts are called (for the readout and assistive technology).
     pub fn names(mut self, low: &str, high: &str) -> Self {
         self.names = [low.to_owned(), high.to_owned()];
+        self
+    }
+
+    /// Labels under the bars, one per bucket ("" leaves a bucket unlabelled).
+    pub fn axis(mut self, labels: Vec<String>) -> Self {
+        self.axis = Some(labels);
+        self
+    }
+
+    /// Each bucket's accessible name, in full.
+    pub fn spoken(mut self, names: Vec<String>) -> Self {
+        self.spoken = Some(names);
+        self
+    }
+
+    /// About how wide the plot area will be: with buckets narrower than 35 points it keeps
+    /// 35 a bucket and scrolls sideways under a fixed value axis.
+    pub fn room(mut self, width: f32) -> Self {
+        self.room = Some(width);
         self
     }
 
@@ -114,6 +143,9 @@ impl MonthBars {
     }
 
     fn item(&self, i: usize, m: &Month) -> String {
+        if let Some(name) = self.spoken.as_ref().and_then(|s| s.get(i)) {
+            return name.clone();
+        }
         let sym = &self.symbol;
         let mut s = format!(
             "{}: {} {}, {} {}",
@@ -222,9 +254,22 @@ impl MonthBars {
         let mut xs = row().key("x-axis").w_full().pt(9.0).a11y_hidden();
         for i in 0..n {
             let ink = if self.hovered == Some(i) { theme::blue(k) } else { c.text_muted };
-            xs = xs.child(row().w_frac(1.0 / n as f32).justify_center().child(text(month_short(i as u32 + 1)).font(font).color(ink).single_line()));
+            let words = match &self.axis {
+                Some(labels) => labels.get(i).cloned().unwrap_or_default(),
+                None => month_short(i as u32 + 1).to_owned(),
+            };
+            // Labels may run past a narrow slot (`Nov ’25`): centred on it, never clipped.
+            xs = xs.child(row().w_frac(1.0 / n as f32).justify_center()
+                .child(text(words).font(font).color(ink).single_line().min_w(0.0).mx(-12.0)));
         }
         let body = col().grow(1.0).w(0.0).min_w(0.0).child(plot).child(xs);
+        let wide = self.room.map(|room| n as f32 * 35.0 - (room - axis_w - 10.0)).is_some_and(|over| over > 0.0);
+        let body = if wide {
+            k.scroll_bar(col().key(format!("{}-scroll", self.key)).grow(1.0).w(0.0).min_w(0.0).h(h + 34.0).scroll_x()
+                .child(body.grow(0.0).w(n as f32 * 35.0).min_w(n as f32 * 35.0)))
+        } else {
+            body
+        };
         col().key(self.key.clone()).role("group").label(self.label).w_full().child(row().w_full().items_start().pt(8.0).child(axis).child(body))
     }
 }

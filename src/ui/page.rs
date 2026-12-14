@@ -25,6 +25,11 @@ pub fn page_width(window_w: f32, sidebar_w: f32) -> f32 {
 /// capped at a readable width. `key` is the screen's prefix (`"networth"`), so scroll position
 /// is kept per screen.
 pub fn page(k: &Kit, key: &str, children: impl IntoIterator<Item = El>) -> El {
+    page_gapped(k, key, SECTION_GAP, children)
+}
+
+/// [`page`] with another gap between its sections (the design's compact pages use 16).
+pub fn page_gapped(k: &Kit, key: &str, gap: f32, children: impl IntoIterator<Item = El>) -> El {
     let content = col()
         .key("content")
         .w_full()
@@ -32,7 +37,7 @@ pub fn page(k: &Kit, key: &str, children: impl IntoIterator<Item = El>) -> El {
         .px(PAGE_PAD)
         .pt(14.0)
         .pb(PAGE_PAD)
-        .gap(SECTION_GAP)
+        .gap(gap)
         .children(children);
     k.scroll_bar(
         col()

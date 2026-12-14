@@ -54,6 +54,11 @@ pub struct Bill {
     /// Free-text tags ("vacation 2027", "reimbursable"); see `model::tags`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tags: Vec<String>,
+    /// "Pays debt": the liability this whole bill was paid toward (a mortgage, a loan), for
+    /// reminders, Cash flow's gap checks and Saved vs grew. It never adds spending: the bill
+    /// counts once, as any bill does. Level 2.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub debt: Option<super::AccountId>,
 }
 
 /// What a bill form produces: a bill without its id.
@@ -65,6 +70,7 @@ pub struct BillInput {
     pub payee: String,
     pub note: String,
     pub tags: Vec<String>,
+    pub debt: Option<super::AccountId>,
 }
 
 /// Which bills count: every bill, or only those in utility categories.
@@ -424,7 +430,7 @@ impl Data {
     pub fn add_bill(&mut self, input: BillInput) -> BillId {
         let id = BillId(self.new_id());
         let tags = self.tag_spellings(input.tags);
-        self.bills.push(Bill { id, date: input.date, category: input.category, amount: input.amount, payee: input.payee, note: input.note, tags });
+        self.bills.push(Bill { id, date: input.date, category: input.category, amount: input.amount, payee: input.payee, note: input.note, tags, debt: input.debt });
         id
     }
 
@@ -432,7 +438,7 @@ impl Data {
     pub fn update_bill(&mut self, id: BillId, input: BillInput) -> bool {
         let tags = self.tag_spellings(input.tags);
         let Some(b) = self.bills.iter_mut().find(|b| b.id == id) else { return false };
-        *b = Bill { id, date: input.date, category: input.category, amount: input.amount, payee: input.payee, note: input.note, tags };
+        *b = Bill { id, date: input.date, category: input.category, amount: input.amount, payee: input.payee, note: input.note, tags, debt: input.debt };
         true
     }
 
@@ -478,10 +484,16 @@ impl Data {
         true
     }
 
-    /// Deletes category `id` if no bill uses it. False (and nothing changes) when a bill uses
-    /// it or there is no such category: archive it instead.
+    /// Whether a bill, a reminder or a budget target names category `id` (it is then archived,
+    /// never deleted, so nothing points at a category that is gone).
+    pub fn category_in_use(&self, id: CategoryId) -> bool {
+        self.category_bill_count(id) > 0 || self.reminders.iter().any(|r| r.category == id) || self.budgets.iter().any(|t| t.category == id)
+    }
+
+    /// Deletes category `id` if nothing uses it ([`Data::category_in_use`]). False (and nothing
+    /// changes) when something does or there is no such category: archive it instead.
     pub fn delete_category(&mut self, id: CategoryId) -> bool {
-        if self.category_bill_count(id) > 0 {
+        if self.category_in_use(id) {
             return false;
         }
         let before = self.categories.len();

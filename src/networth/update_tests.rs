@@ -353,6 +353,7 @@ fn delete_an_account_without_history() {
     rt.click("networth/edit/manage");
     frames(&mut rt, 3);
     assert!(shows_text(&rt.accessibility_json(), "Delete “Old Wallet”?"));
+    assert!(shows_text(&rt.accessibility_json(), "so nothing else changes"));
     rt.click("networth/delete-account/confirm");
     frames(&mut rt, 3);
     assert!(rt.state.data.account(id).is_none(), "deleted outright");
@@ -496,4 +497,24 @@ fn the_inline_date_edits_by_segment_and_opens_its_calendar() {
     rt.click("networth/update/date-picker");
     frames(&mut rt, 3);
     assert!(rt.state.networth.update.as_ref().is_some_and(|f| f.date.state.is_picker_open()));
+}
+
+/// Opus round 2, 10: a debt whose bills say they pay it is deleted with what that changes
+/// said, never "nothing else changes".
+#[test]
+fn deleting_a_linked_debt_never_says_nothing_else_changes() {
+    let mut app = App::scene(demo::data(), Route::NetWorth);
+    let id = app.edit(|d| d.add_account("Car Loan", crate::model::AccountCategory::Loan));
+    app.edit(|d| {
+        if let Some(b) = d.bills.first_mut() {
+            b.debt = Some(id);
+        }
+    });
+    let mut rt = runtime(app);
+    rt.frame(0.0);
+    rt.update(|s, _| s.networth.delete_account = Some(id));
+    frames(&mut rt, 3);
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "without the link to Car Loan"), "{tree}");
+    assert!(!shows_text(&tree, "nothing else changes"), "{tree}");
 }

@@ -155,7 +155,7 @@ fn this_book(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     let icons_row = icon_choice(k, "settings/icon", s.book_icon(), s.book_color(), |s: &mut App, i| s.set_book_icon(i));
     // `CODE symbol` rows, by code. A file that doesn't say its currency shows none chosen.
     let options = CURRENCIES.iter().map(|x| SelectOption::new(x.code, x.label()));
-    let pick = Select::options("settings/currency-pick", options)
+    let pick = Select::options("settings/currency-pick", options).disabled(crate::ui::edits::locked())
         .appearance(SelectAppearance::Field)
         .label("Currency")
         .placeholder("Choose a currency")
@@ -212,7 +212,14 @@ fn this_book(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
             if !facts.is_empty() {
                 c = c.child(text(facts.join(" \u{b7} ")).font(k.ty.small).color(k.c.text_muted));
             }
-            c = c.child(row().gap(8.0).pt(4.0).child(reveal).child(export));
+            let csv = small("Export CSV\u{2026}")
+                .icon(&icons::FILE)
+                .disabled(s.read_only());
+            let csv = if s.read_only() { csv.help(crate::csv::NEWER) } else { csv };
+            let csv = csv.on_press(|s: &mut App, _: &mut Tx| s.open_csv_export(None))
+                .build(k)
+                .key("settings/export-csv");
+            c = c.child(row().gap(8.0).pt(4.0).child(reveal).child(export).child(csv));
             match &s.books.exported {
                 Some(Ok(dest)) => c = c.child(text(format!("Exported a copy to {}.", shorten_home(dest))).font(k.ty.small).color(k.c.text_muted).wrap().role("status")),
                 Some(Err(e)) => c = c.child(text(e.clone()).font(k.ty.small).color(k.c.danger.fg).wrap().role("alert")),
@@ -235,12 +242,14 @@ fn this_book(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         .child(line(k, "settings/password", "Password", security::password(s, k, layer)))
         .child(line(k, "settings/prices", "Prices", security::prices(s, k, layer)))
         .child(line(k, "settings/file", "File", file))
+        .child(line(k, "settings/book-backups", "Backups", crate::backups::settings_lines::book_line(s, k)))
 }
 
 /// `roomy`: the page is wide enough for the size and date columns too. Near the smallest
 /// window only the book, its file and its actions fit.
 fn all_books(s: &App, k: &Kit, layer: &mut Vec<El>, roomy: bool) -> El {
-    let new = buttons::section_add("New book…").on_press(|s: &mut App, _: &mut Tx| s.open_new_book()).build(k).key("settings/new-book");
+    // A new book is another book: on while this one can't be changed.
+    let new = { let _looking = crate::ui::edits::looking(); buttons::section_add("New book…") }.on_press(|s: &mut App, _: &mut Tx| s.open_new_book()).build(k).key("settings/new-book");
     let head = |t: &str, w: Option<f32>, end: bool| {
         let t = text(t.to_owned()).font(k.ty.small).color(k.c.text_muted);
         let t = if end { t.align(rune::Align::End) } else { t };
@@ -363,6 +372,10 @@ fn all_books(s: &App, k: &Kit, layer: &mut Vec<El>, roomy: bool) -> El {
 }
 
 pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
+    // The Backups page is Settings' own sub-page (Settings stays selected in the sidebar).
+    if s.backups.page {
+        return crate::backups::view(s, cx, k, layer);
+    }
     let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
     let roomy = crate::ui::page_width(cx.window_size().0, sidebar) >= 760.0;
     let sections = [this_book(s, k, layer), all_books(s, k, layer, roomy), mac::this_mac(s, k, layer)];

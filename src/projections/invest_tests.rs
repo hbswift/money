@@ -37,7 +37,7 @@ fn the_owners_example_typed_in_gives_both_figures_and_is_saved_with_the_book() {
     let tree = rt.accessibility_json();
     assert!(shows_text(&tree, "$360,000.00, paid in · 240 deposits"));
     assert!(shows_text(&tree, "compounded yearly. Compounded monthly instead, the same plan gives $1,148,545."));
-    assert!(shows_text(&tree, "10% is the growth over a full year; one month earns 0.797%."));
+    assert!(shows_text(&tree, "10% is the growth over a full year. One month earns 0.797%."));
     assert_eq!(name_of(&rt, "projections/invest/after-5"), "After 5 years: $115,757.61");
 
     // The switch: monthly compounding is now in use, and the other answer is the yearly one.
@@ -58,7 +58,7 @@ fn the_owners_example_typed_in_gives_both_figures_and_is_saved_with_the_book() {
     rt.click("projections/invest/when/segment1");
     frames(&mut rt, 2);
     assert!(!rt.state.data.invest.at_beginning);
-    assert!(shows_text(&rt.accessibility_json(), "of each month; the first on Dec 20, 2026"));
+    assert!(shows_text(&rt.accessibility_json(), "Of each month, starting Dec 20, 2026"));
 
     // Saved in the book's file, and there when it's opened again.
     rt.state.flush();
@@ -122,7 +122,7 @@ fn every_cadence_is_offered_and_the_scenarios_view_is_untouched() {
         assert_eq!(o.deposits, c.per_year() * 20);
         assert_eq!(name_of(&rt, "projections/invest/answer"), format!("In 20 years: {}", o.value.format("$")));
     }
-    assert!(shows_text(&rt.accessibility_json(), "of each year"));
+    assert!(shows_text(&rt.accessibility_json(), "Of each year"));
     rt.update(|s, _| s.set_invest(|p| p.cadence = Cadence::Weekly));
     frames(&mut rt, 2);
     assert!(shows_text(&rt.accessibility_json(), "Every two weeks counts as 26 deposits a year, weekly as 52."));

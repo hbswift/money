@@ -236,6 +236,14 @@ fn a_password_is_set_changed_and_removed_in_settings() {
     assert!(rt.state.books.password_form.is_none() && rt.state.security().is_some());
     assert_eq!(opens_with(&dir, "Home", "first").map(|d| d.accounts.len()).ok(), Some(1), "the unsaved edit went in with it");
     assert_eq!(books_in(&dir), ["Home.json", "Private.json"], "no readable copy left behind");
+    // The book as it was before the password is kept in the history, readable: the app asks
+    // about it (Keep is the safe answer).
+    frames(&mut rt, 3);
+    assert!(rt.state.backups.readable.as_ref().is_some_and(|r| r.count == 1), "{:?}", rt.state.backups.readable);
+    assert!(shows_text(&rt.accessibility_json(), "Remove 1 readable backup?"));
+    rt.click("backups/readable/cancel");
+    frames(&mut rt, 3);
+    assert!(rt.state.backups.readable.is_none());
     let old_salt = rt.state.security().map(|s| s.id.clone());
     // Change: the current password must be right; the dialog warns about older copies.
     rt.update(|s, _| s.open_password_form(PasswordStep::Change));
@@ -262,6 +270,10 @@ fn a_password_is_set_changed_and_removed_in_settings() {
     settle(&mut rt);
     assert!(opens_with(&dir, "Home", "second").is_ok() && opens_with(&dir, "Home", "first").is_err());
     assert_ne!(rt.state.security().map(|s| s.id.clone()), old_salt, "a new salt and key: the old Keychain items open nothing");
+    // The readable copy is still there: asked again, as after every password set.
+    frames(&mut rt, 3);
+    assert!(rt.state.backups.readable.as_ref().is_some_and(|r| r.count == 1));
+    rt.update(|s, _| s.keep_readable_backups());
     // The book stays open and keeps saving under the new key.
     rt.update(|s, _| {
         s.edit(|d| d.add_account("Savings", AccountCategory::Cash));

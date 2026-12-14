@@ -58,7 +58,16 @@ impl Worker {
                 // On failure nothing changed, so nothing more is said: the book's lock (its
                 // unlock window, Touch ID) is as the app has it.
                 match self.set_password(&name, &data, current.as_ref(), new.as_ref()) {
-                    Ok(security) => vec![Reply::PasswordSet { name: name.clone(), result: Ok(security.is_some()) }, self.secured(&name, security), self.listed()],
+                    Ok(security) => {
+                        let encrypted = security.is_some();
+                        let mut replies = vec![Reply::PasswordSet { name: name.clone(), result: Ok(encrypted) }, self.secured(&name, security), self.listed()];
+                        // Readable copies of it are left in the history: the app asks, each
+                        // time a password is set, whether to remove them.
+                        if encrypted {
+                            replies.extend(self.readable_left(&name));
+                        }
+                        replies
+                    }
                     Err(why) => vec![Reply::PasswordSet { name, result: Err(why) }],
                 }
             }
@@ -87,7 +96,11 @@ impl Worker {
                 let result = folder::inspect_with(&source, password.as_ref().map(Secret::as_str));
                 vec![Reply::Inspected { source, result }]
             }
-            Job::Import { name, source, password } => {
+            Job::Import { name, source, password, expect } => {
+                // A backup restored is imported only as its preview showed it.
+                if let Some(why) = expect.and_then(|seen| crate::backups::restore::changed(&source, seen)) {
+                    return vec![Reply::Created { name, result: Err(why.to_owned()) }];
+                }
                 let mut security = None;
                 let mut made = name.clone();
                 let result = folder::import_with(&root, &name, &source, password.as_ref().map(Secret::as_str))
@@ -118,6 +131,7 @@ impl Worker {
                         }
                         self.keys.rename(&old, &new);
                         self.moved.insert(old, new);
+                        self.history_renamed(&from, &to);
                         Ok(())
                     }
                     Err(folder::PlaceError::Exists) => Err(format!("There's already a file called {}.", folder::file_name(&to))),
@@ -141,17 +155,24 @@ impl Worker {
                     }
                     self.keys.trashed(&path);
                     self.gone.push(path);
+                    // Its copies on this Mac stay, as they are, for 60 days.
+                    self.history_deleted(&name);
                 }
                 // The folder as it is now comes first: the app picks the next book to open (or
                 // the first-launch screen) from it, not from a list read before the delete.
                 let listed = self.listed();
                 vec![listed, Reply::Trashed { name, result }]
             }
+            job @ (Job::ExportRaw { .. } | Job::Backups | Job::CheckFolder { .. } | Job::SetFolder { .. } | Job::RetryFolder | Job::RemoveReadable { .. }) => self.backup_job(job),
+            Job::WriteCsv { book: _, dest, text, rows } => {
+                let result = crate::csv::write(&root, &dest, text.as_bytes());
+                vec![Reply::CsvWritten { dest, rows, result }]
+            }
             Job::Export { book, data, dest } => {
                 let path = folder::book_path(&root, &book);
                 let lock = self.keys.get(&path);
-                let result = if folder::in_books(&root, &dest) {
-                    Err("Choose a place outside Money's Books folder: a file there would be a book.".into())
+                let result = if folder::in_books(&root, &dest) || folder::in_history(&root, &dest) {
+                    Err(folder::MANAGED_EXPORT.into())
                 } else if self.locked_out(&path) {
                     // An encrypted book's copy is encrypted, or isn't made.
                     Err("The book is locked, so no copy was written.".into())

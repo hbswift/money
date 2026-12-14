@@ -20,9 +20,13 @@ pub mod first_launch;
 mod journal;
 pub mod folder;
 pub mod import;
+pub mod write;
 pub mod keys;
 pub mod lock;
 pub mod forms;
+pub mod guard;
+pub mod recover;
+pub mod single;
 pub mod import_dialog;
 pub mod manage;
 pub mod migrate;
@@ -56,6 +60,8 @@ mod password_a11y_tests;
 mod lock_edge_tests;
 #[cfg(test)]
 mod lock_timing_tests;
+#[cfg(test)]
+mod guard_tests;
 
 use std::path::PathBuf;
 
@@ -91,6 +97,9 @@ pub struct Ui {
     pub root: Option<PathBuf>,
     /// A folder to show in Settings when there is no real one (scenes).
     pub shown_folder: Option<PathBuf>,
+    /// Books saved at quit without a backup of the version they replaced (said at the next
+    /// launch, through this Mac's view choices).
+    pub unkept: Vec<String>,
     /// The books in the folder, as last listed (the open book's own figures come from memory).
     pub list: Vec<BookFile>,
     pub switcher_open: bool,
@@ -121,6 +130,9 @@ pub struct Ui {
     /// The book on screen is encrypted and locked: its lock screen shows in place of its
     /// screens, and nothing of it is in memory.
     pub locked: Option<lock::Locked>,
+    /// The book on screen was saved by a newer Money in a form this build can't read
+    /// (`guard`): its page shows in place of its screens.
+    pub newer: Option<guard::Newer>,
     /// The open book's lock, when it has a password (`None`: a plain file).
     pub security: Option<vault::Security>,
     /// The set / change / remove password dialog, while open.
@@ -166,6 +178,7 @@ pub fn dialogs(s: &crate::app::App, k: &rune_kit::Kit, layer: &mut Vec<rune::El>
     import_dialog::dialog(s, k, layer);
     manage::rename_dialog(s, k, layer);
     manage::delete_dialog(s, k, layer);
+    crate::backups::dialogs(s, k, layer);
 }
 
 impl Ui {
@@ -177,5 +190,14 @@ impl Ui {
     /// The folder the books live in, to show (real or a scene's).
     pub fn folder(&self) -> Option<PathBuf> {
         self.root.as_deref().map(folder::books_dir).or_else(|| self.shown_folder.clone())
+    }
+}
+
+impl Ui {
+    /// A book dialog is open, a book job is under way, the lock screen or a newer Money's
+    /// unreadable book is on screen: menu commands wait.
+    pub fn dialog_open(&self) -> bool {
+        self.new_book.is_some() || self.import.is_some() || self.rename.is_some() || self.delete.is_some() || self.busy.is_some()
+            || self.locked.is_some() || self.password_form.is_some() || self.touch_id_offer.is_some() || self.newer.is_some()
     }
 }

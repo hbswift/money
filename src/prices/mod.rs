@@ -261,7 +261,7 @@ impl App {
 /// The toolbar's "Refresh prices": only while Settings' Prices switch is on for the book,
 /// and only for a book that holds something a price can be fetched for.
 pub fn button(s: &App, k: &Kit) -> Option<El> {
-    if !s.data.prices_on() || s.data.price_asks().is_empty() {
+    if !s.data.prices_on() || s.data.price_asks().is_empty() || s.read_only() {
         return None;
     }
     let resting = s.vault_now() < s.prices.rest_until;

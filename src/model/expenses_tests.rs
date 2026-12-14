@@ -27,7 +27,7 @@ fn fixture() -> Fixture {
 
 impl Fixture {
     fn bill(&mut self, date: Date, category: CategoryId, units: i64) -> BillId {
-        self.data.add_bill(BillInput { date, category, amount: usd(units), payee: String::new(), note: String::new(), tags: Vec::new() })
+        self.data.add_bill(BillInput { date, category, amount: usd(units), payee: String::new(), note: String::new(), tags: Vec::new(), debt: None })
     }
 }
 
@@ -287,11 +287,11 @@ fn categories_can_be_added_renamed_flagged_and_deleted_only_when_unused() {
 fn bills_can_be_edited_and_deleted() {
     let mut f = fixture();
     let id = f.bill(d(2025, 1, 1), f.elec, 30);
-    let input = BillInput { date: d(2026, 2, 2), category: f.water, amount: usd(45), payee: "Muni".into(), note: "n".into(), tags: Vec::new() };
+    let input = BillInput { date: d(2026, 2, 2), category: f.water, amount: usd(45), payee: "Muni".into(), note: "n".into(), tags: Vec::new(), debt: None };
     assert!(f.data.update_bill(id, input));
     let b = f.data.bill(id).cloned().unwrap_or_else(|| panic!("bill"));
     assert_eq!((b.date, b.category, b.amount, b.payee.as_str()), (d(2026, 2, 2), f.water, usd(45), "Muni"));
-    assert!(!f.data.update_bill(BillId(9_999), BillInput { date: d(2026, 1, 1), category: f.water, amount: usd(1), payee: String::new(), note: String::new(), tags: Vec::new() }));
+    assert!(!f.data.update_bill(BillId(9_999), BillInput { date: d(2026, 1, 1), category: f.water, amount: usd(1), payee: String::new(), note: String::new(), tags: Vec::new(), debt: None }));
     assert!(f.data.delete_bill(id));
     assert!(!f.data.delete_bill(id));
     assert!(f.data.bills.is_empty());
@@ -373,4 +373,23 @@ fn a_comparison_month_before_the_first_tagged_bill_is_unknown_not_zero() {
     assert_eq!(prior[8], Some(usd(40)));
     assert_eq!(prior[9], Some(Money::ZERO), "October was tracked");
     assert_eq!(tagged.prior_months(2024, Scope::All), [None; 12]);
+}
+
+/// Opus: a category a reminder or a budget names is in use: archived, never deleted, so they
+/// never point at a category that is gone.
+#[test]
+fn a_category_named_by_a_reminder_or_a_budget_isnt_deleted() {
+    let d = crate::model::household::household();
+    let water = d.reminders.iter().find(|r| r.payee == "Municipal Water").map(|r| r.category).unwrap_or_else(|| panic!("reminder"));
+    let mut bare = d.clone();
+    bare.bills.retain(|b| b.category != water);
+    assert!(bare.category_in_use(water), "its reminder names it");
+    assert!(!bare.delete_category(water));
+    let budgeted = d.budgets.first().map(|t| t.category).unwrap_or_else(|| panic!("budget"));
+    let mut bare = d.clone();
+    bare.bills.retain(|b| b.category != budgeted);
+    bare.reminders.retain(|r| r.category != budgeted);
+    assert!(!bare.delete_category(budgeted), "a budget names it");
+    bare.budgets.retain(|t| t.category != budgeted);
+    assert!(bare.delete_category(budgeted));
 }

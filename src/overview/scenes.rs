@@ -10,6 +10,16 @@ fn on(data: Data) -> impl FnOnce(&mut App) {
 
 pub const SCENES: &[Scene] = &[
     ("overview", |s| on(demo::data())(s)),
+    // B3, B2 and B6's month section (windows 28, 29, 76 and their variants).
+    ("overview-month", |s| on(month_all())(s)),
+    ("overview-no-extras", |s| on(no_extras())(s)),
+    ("overview-loan-missing", |s| on(crate::model::household::with_goals(crate::model::household::missing_student_loan()))(s)),
+    ("overview-month-single", |s| on(month_single())(s)),
+    ("overview-month-small", |s| on(month_all())(s)),
+    ("overview-month-stale", |s| {
+        on(month_all())(s);
+        s.today = Date::new(2027, 2, 20).unwrap_or(s.today);
+    }),
     ("overview-empty", |s| on(Data::new_file())(s)),
     ("overview-no-snapshot", |s| on(accounts_only())(s)),
     ("overview-one-snapshot", |s| on(one_snapshot())(s)),
@@ -88,5 +98,28 @@ pub fn one_scenario() -> Data {
         s.name = "Retire at 55".into();
         s.preset = None;
     }
+    d
+}
+
+/// The household with all four month signals (window 28).
+pub fn month_all() -> Data {
+    crate::model::household::with_goals(crate::model::household::household())
+}
+
+/// The household with no reminders, budgets, receipts or goals (window 29).
+pub fn no_extras() -> Data {
+    let mut d = crate::model::household::household();
+    d.reminders.clear();
+    d.budgets.clear();
+    d.receipts.clear();
+    d.goals.clear();
+    d
+}
+
+/// Just one pending reminder.
+pub fn month_single() -> Data {
+    let mut d = no_extras();
+    let full = crate::model::household::household();
+    d.reminders = full.reminders.into_iter().filter(|r| r.payee == "Municipal Water").collect();
     d
 }

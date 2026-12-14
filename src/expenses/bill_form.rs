@@ -12,7 +12,7 @@ use rune_kit::{Kit, Select, SelectOption, SelectState, TextInput};
 use super::summary::category_label;
 use super::tag_input::TagsDraft;
 use crate::app::App;
-use crate::model::{Bill, BillId, CategoryId, Date};
+use crate::model::{AccountId, Bill, BillId, CategoryId, Date, ReminderId};
 use crate::ui::{AmountDraft, ConfirmDialog, DateDraft, DateInput, FormDialog, TextDraft, badges, icons, theme};
 
 /// Where focus goes when the dialog opens and after each bill is added.
@@ -34,6 +34,15 @@ pub struct BillForm {
     pub tags: TagsDraft,
     /// Bills added since the dialog opened, oldest first.
     pub added: Vec<BillId>,
+    /// The debt the bill pays ("Pays debt"; none by default).
+    pub debt: Option<AccountId>,
+    pub debt_menu: SelectState,
+    /// The reminder occurrence this bill was opened from (Log bill…): saved positive, it
+    /// answers that occurrence once.
+    pub from: Option<(ReminderId, u32)>,
+    /// The line under the amount in place of its help ("Last bill on Oct 21 · Check this
+    /// month's amount.").
+    pub hint: Option<String>,
 }
 
 impl BillForm {
@@ -52,6 +61,7 @@ impl BillForm {
             payee: TextDraft::new(&bill.payee),
             note: TextDraft::new(&bill.note),
             tags: TagsDraft::of(&bill.tags),
+            debt: bill.debt,
             ..BillForm::default()
         }
     }
@@ -62,6 +72,10 @@ impl BillForm {
         self.payee = TextDraft::default();
         self.note = TextDraft::default();
         self.tags = TagsDraft::default();
+        // Never carried to an unrelated next bill.
+        self.debt = None;
+        self.from = None;
+        self.hint = None;
         self.category_error = None;
         self.date.error = None;
     }
@@ -85,8 +99,8 @@ fn amount(s: &App, k: &Kit, f: &BillForm) -> El {
     };
     let size = (45.0 * (364.0 / measure(45.0)).min(1.0)).max(21.0);
     let width = (measure(size) + 29.0).min(400.0);
-    let help = "A refund is a negative amount.";
-    let input = TextInput::new(&a.edit)
+    let help = f.hint.as_deref().unwrap_or("A refund is a negative amount.");
+    let input = TextInput::new(&a.edit).disabled(crate::ui::edits::locked())
         .label("Amount").description(a.error.as_deref().unwrap_or(help)).placeholder("0.00")
         .plain().caret_color(theme::blue(k)).text_style(theme::display(size)).width(Some(width)).height(56.0)
         .leading(text(symbol.to_owned()).font(theme::display(size * 0.86)).color(k.c.text_muted).mr(-4.0))
@@ -99,8 +113,8 @@ fn amount(s: &App, k: &Kit, f: &BillForm) -> El {
         .child(input);
     if let Some(why) = &a.error {
         line = line.child(error(k, why));
-    } else if a.edit.focused && a.edit.text.is_empty() {
-        line = line.child(text(help).font(k.ty.small).color(k.c.text_muted));
+    } else if f.hint.is_some() || (a.edit.focused && a.edit.text.is_empty()) {
+        line = line.child(text(help.to_owned()).font(k.ty.small).color(k.c.text_muted).wrap());
     }
     line
 }
@@ -115,7 +129,7 @@ fn detail(k: &Kit, entry: &TextDraft, label: &str, placeholder: &str, key: &str,
     let style = theme::body(14.0, 520.0, 19.0);
     let shown = if entry.edit.text.is_empty() { placeholder } else { &entry.edit.text };
     let space = (270.0 - rune::text::measure(shown, &[], style, None).0.ceil() - 25.0).max(0.0);
-    TextInput::new(&entry.edit).label(label).placeholder(placeholder).text_style(style)
+    TextInput::new(&entry.edit).disabled(crate::ui::edits::locked()).label(label).placeholder(placeholder).text_style(style)
         .plain().width(Some(270.0)).height(36.0).leading(el().w(space))
         .on_edit(move |s: &mut App| &mut get(form(s)).edit)
         .build(k).key(key).mr(-8.0)
@@ -143,7 +157,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         })
         .collect();
     let current = f.category.map(|c| c.to_string());
-    let mut select = Select::options("expenses/bill/category", &options)
+    let mut select = Select::options("expenses/bill/category", &options).disabled(crate::ui::edits::locked())
         .label("Category")
         .placeholder("Choose…")
         .invalid(f.category_error.is_some())
@@ -173,9 +187,13 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let payee = detail(k, &f.payee, "Payee", "Add a payee", "expenses/bill/payee", |f| &mut f.payee);
     let note = detail(k, &f.note, "Note", "Add a note", "expenses/bill/note", |f| &mut f.note);
     let (tags, tag_list) = super::tag_input::field(s, k, f);
-    let details = col().w_full().px(15.0).radius(14.0).fill(theme::card_fill(k)).border(1.0, k.c.border_weak)
+    let mut details = col().w_full().px(15.0).radius(14.0).fill(theme::card_fill(k)).border(1.0, k.c.border_weak)
         .child(line(k, "Payee", payee, false))
-        .child(line(k, "Category", category, false))
+        .child(line(k, "Category", category, false));
+    if let Some(debt) = debt_select(s, k, layer, f.debt, &f.debt_menu, false, "expenses/bill/debt", |s: &mut App| &mut form(s).debt_menu, |s: &mut App, id| form(s).debt = id) {
+        details = details.child(line(k, "Pays debt", debt.max_w(280.0), false));
+    }
+    let details = details
         .child(line(k, "Date", date, false))
         .child(line(k, "Tags", tags, false))
         .child(line(k, "Note", note, true));
@@ -209,18 +227,74 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     layer.extend(tag_list);
 }
 
+#[allow(clippy::too_many_arguments)]
+/// "Pays debt": None first, then the book's mortgages, loans and other debts (and the
+/// chosen one, archived or not). `None` when there is nothing to offer and nothing chosen.
+pub fn debt_select(
+    s: &App,
+    k: &Kit,
+    layer: &mut Vec<El>,
+    chosen: Option<AccountId>,
+    state: &SelectState,
+    field: bool,
+    key: &str,
+    menu: impl for<'a> Fn(&'a mut App) -> &'a mut SelectState + Clone + 'static,
+    pick: impl Fn(&mut App, Option<AccountId>) + Clone + 'static,
+) -> Option<El> {
+    let debts = s.data.payable_debts();
+    if debts.is_empty() && chosen.is_none() {
+        return None;
+    }
+    let mut options = vec![SelectOption::new("none", "None")];
+    options.extend(debts.iter().map(|a| SelectOption::new(a.id.to_string(), s.data.debt_label(a.id))));
+    if let Some(c) = chosen
+        && !debts.iter().any(|a| a.id == c)
+    {
+        options.push(SelectOption::new(c.to_string(), s.data.debt_label(c)));
+    }
+    let current = chosen.map_or_else(|| "none".to_owned(), |c| c.to_string());
+    let mut look = k.clone();
+    if !field {
+        look.glyph.chevron_down = &icons::UP_DOWN;
+        look.ty.ui_medium = theme::body(14.0, 525.0, 19.0);
+    }
+    let select = Select::options(key.to_owned(), &options).disabled(crate::ui::edits::locked());
+    let select = if field { select.appearance(rune_kit::SelectAppearance::Field).fill() } else { select };
+    Some(select
+        .label("Pays debt")
+        .current(Some(&current))
+        .open_state(state, menu)
+        .on_choose(move |s: &mut App, id: &str, _: &mut Tx| pick(s, id.parse().ok().map(AccountId)))
+        .build(&look, layer)
+        .append_control_description("Optional. Count the full bill as paid toward a debt. Credit card payments are transfers."))
+}
+
 /// "Delete this bill?" while one is waiting for confirmation.
 pub fn delete_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let Some(bill) = s.expenses.delete.and_then(|id| s.data.bill(id)) else { return };
-    let what = format!(
+    let mut what = format!(
         "{} · {} · {}. This can't be undone.",
         category_label(&s.data, bill.category),
         bill.amount.format(s.symbol()),
         bill.date.short()
     );
-    ConfirmDialog::new("expenses/delete-bill", "Delete this bill?", what)
-        .open(true)
-        .confirm("Delete bill", |s: &mut App, _: &mut Tx| s.confirm_delete_bill())
+    // B3 workflow 10: an occurrence it answered opens again, said before it happens.
+    for r in s.data.reminders.iter() {
+        for x in r.resolved.iter().filter(|x| x.bill == Some(bill.id)) {
+            what.push_str(&format!(" The {} reminder for {} will be open again.", r.date_of(x.occurrence).short(), r.payee));
+        }
+    }
+    // Deleting the last linked bill in a Saved vs grew pair takes its adjustment too: said
+    // here (B4, point 4), and confirming agrees.
+    let mut trial = s.data.clone();
+    trial.delete_bill(bill.id);
+    let orphaned = s.link_changes_to(&trial);
+    let mut d = ConfirmDialog::new("expenses/delete-bill", "Delete this bill?", what).open(true);
+    if !orphaned.is_empty() {
+        let lines = crate::networth::link_question::lines(s, &orphaned, true);
+        d = d.cancel_is_default().body(rune::col().w_full().gap(8.0).children(lines.into_iter().map(|l| rune::text(l).font(k.ty.ui).color(k.c.text_base).wrap().w_full())).key("expenses/delete-bill/adjustments"));
+    }
+    d.confirm("Delete bill", |s: &mut App, _: &mut Tx| s.confirm_delete_bill())
         .on_cancel(|s: &mut App, _: &mut Tx| s.expenses.delete = None)
         .build(k, layer);
 }

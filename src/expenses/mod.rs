@@ -11,7 +11,20 @@
 mod actions;
 mod bill_form;
 mod bills;
+mod budget_editor;
+#[cfg(test)]
+mod budget_tests;
+mod budget_grid;
+pub mod budgets;
 mod categories;
+pub mod recurring;
+#[cfg(test)]
+mod recurring_tests;
+mod reminder_form;
+mod payees;
+pub mod period;
+pub mod scenes;
+pub mod scenes_more;
 mod summary;
 mod tables;
 mod tag_input;
@@ -20,23 +33,117 @@ mod tags;
 mod tags_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod drill_tests;
 
 use rune::{Cx, El, Tx, row};
-use rune_kit::{Kit, SegmentedControl, Select, SelectOption, SelectState, TableState};
+use rune_kit::{Kit, SegmentedControl, SelectState, TableState};
 
-pub use bill_form::BillForm;
+pub use bill_form::{BillForm, FIRST_FIELD};
+
+/// The bill form and its delete confirmation, for screens that open them (the Overview,
+/// Saved vs grew).
+pub fn shared_dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
+    bill_form::dialog(s, k, layer);
+    bill_form::delete_dialog(s, k, layer);
+    recurring_dialogs(s, k, layer);
+}
+
+fn recurring_dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
+    reminder_form::dialogs(s, k, layer);
+}
+
+/// A category's name as Expenses shows it (archived and unknown marked).
+pub fn category_name(d: &Data, id: CategoryId) -> String {
+    summary::category_label(d, id)
+}
 pub use categories::{CategoriesDialog, CategoryForm};
 pub use tags::TagsDialog;
 
-use crate::app::{App, Route, Scene};
+use crate::app::App;
 use crate::model::expenses::{Period, Scope};
-use crate::model::{BillId, CategoryId, Data, Date, demo};
+use crate::model::periods::Choice;
+use crate::model::spending::Window;
+use crate::model::{BillId, CategoryId, Data, Date};
 use crate::ui::{EmptyState, Screen, TopBar, buttons, icons, page};
+
+/// Expenses' three views, behind the switch under the toolbar.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum View {
+    #[default]
+    Spending,
+    Budgets,
+    Recurring,
+}
+
+/// Bills shown on Spending for another screen (B1 workflow 5, B2 workflow 2): a budget's
+/// (its category, until its chip is removed) or a Cash flow month's (none), under temporary
+/// dates. The filters that could hide them are set aside and put back when it ends.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Drill {
+    /// The budget's category; `None` for a Cash flow month.
+    pub category: Option<CategoryId>,
+    pub span: Period,
+    pub before: Before,
+}
+
+/// Spending's filters before a drill: put back when it ends.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Before {
+    pub category: Option<CategoryId>,
+    pub scope: Scope,
+    pub tags: crate::model::tags::TagFilter,
+    /// The bill search, the exact payee (a Payees drill), the payee search and the lower tab.
+    pub search: String,
+    pub payee: Option<String>,
+    pub payee_search: String,
+    pub grid_tab: bool,
+    pub payees_tab: bool,
+}
 
 /// Expenses' transient view state.
 pub struct Ui {
-    /// The year shown; `None` follows today's year.
-    pub year: Option<i32>,
+    /// Budgets: month, year or grid.
+    pub budget_view: budgets::BudgetView,
+    /// Budgets' year, month and grid page (seeded from Spending on first arrival).
+    pub budget_place: Option<budgets::Place>,
+    pub budget_year_menu: SelectState,
+    pub budget_month_menu: SelectState,
+    /// The budget editor, while open.
+    pub budget_editor: Option<budget_editor::BudgetEditor>,
+    /// A budget's bills on Spending, while shown.
+    pub drill: Option<Drill>,
+    /// Recurring bills: what was just done (Skipped …, with Undo).
+    pub status: Option<recurring::Status>,
+    /// The pending reminder chosen in "{i} of {n}".
+    pub pending_pick: Option<crate::model::ReminderId>,
+    pub pending_menu: SelectState,
+    pub reminder_filter: recurring::Filter,
+    pub reminder_filter_menu: SelectState,
+    pub reminder_form: Option<reminder_form::ReminderForm>,
+    pub matching: Option<reminder_form::Matching>,
+    pub delete_reminder: Option<crate::model::ReminderId>,
+    /// The bill list narrowed to bills linked to a loan (from Cash flow's month detail).
+    pub linked_only: bool,
+    /// A bill just added on a date the period shown leaves out (B10 workflow 7).
+    pub outside: Option<BillId>,
+    /// "Find a payee" over the bills to repeat.
+    pub suggest_search: rune::TextEdit,
+    /// Payee and category of bills opened this session, oldest first (they lead the bills
+    /// offered to repeat).
+    pub seen_bills: Vec<(String, CategoryId)>,
+    /// Spending, Budgets or Recurring bills.
+    pub view: View,
+    /// The Spending period; `None` follows today's calendar year (across New Year too).
+    pub period: Option<Choice>,
+    /// The period menu is open.
+    pub period_menu: bool,
+    /// The last dates chosen in Choose dates…, offered again when it reopens.
+    pub last_dates: Option<Period>,
+    /// The Choose dates dialog, while open.
+    pub dates: Option<period::DatesForm>,
+    /// "Which dates are compared?" is open.
+    pub period_info: bool,
     /// All spending, or utilities only: applies to every figure, the chart, the tables and the
     /// bill list.
     pub scope: Scope,
@@ -58,7 +165,6 @@ pub struct Ui {
     pub category_form: CategoryForm,
     pub bills: TableState,
     pub grid: TableState,
-    pub year_menu: SelectState,
     pub filter_menu: SelectState,
     /// Text search narrows the bill list only, like its category picker.
     pub search: rune::TextEdit,
@@ -69,14 +175,47 @@ pub struct Ui {
     pub hover: Option<usize>,
     /// Under the charts: the bill list, or the month-by-category grid.
     pub grid_tab: bool,
+    /// Under the charts: the payee ranking (takes the place of both).
+    pub payees_tab: bool,
+    /// The bill list narrowed to one payee's exact key (the drill from Payees).
+    pub payee: Option<String>,
+    /// "Find a payee".
+    pub payee_search: rune::TextEdit,
+    /// The ranking's table (its sort: Spent, high to low first).
+    pub payees: TableState,
 }
 
 impl Default for Ui {
     fn default() -> Ui {
         let mut bills = TableState::new().key("expenses/bills/table");
         bills.set_sort("date", rune_kit::SortDir::Descending);
+        let mut payees = TableState::new().key("expenses/payees/table");
+        payees.set_sort("spent", rune_kit::SortDir::Descending);
         Ui {
-            year: None,
+            budget_view: Default::default(),
+            budget_place: None,
+            budget_year_menu: SelectState::default(),
+            budget_month_menu: SelectState::default(),
+            budget_editor: None,
+            drill: None,
+            status: None,
+            pending_pick: None,
+            pending_menu: SelectState::default(),
+            reminder_filter: Default::default(),
+            reminder_filter_menu: SelectState::default(),
+            reminder_form: None,
+            matching: None,
+            delete_reminder: None,
+            linked_only: false,
+            outside: None,
+            suggest_search: Default::default(),
+            seen_bills: Vec::new(),
+            view: View::Spending,
+            period: None,
+            period_menu: false,
+            last_dates: None,
+            dates: None,
+            period_info: false,
             scope: Scope::All,
             category: None,
             tags: Default::default(),
@@ -88,7 +227,6 @@ impl Default for Ui {
             category_form: CategoryForm::default(),
             bills,
             grid: TableState::new().key("expenses/grid/table"),
-            year_menu: SelectState::default(),
             filter_menu: SelectState::default(),
             search: Default::default(),
             utilities_expanded: false,
@@ -96,234 +234,88 @@ impl Default for Ui {
             comparison_menu: Default::default(),
             hover: None,
             grid_tab: false,
+            payees_tab: false,
+            payee: None,
+            payee_search: Default::default(),
+            payees,
         }
     }
 }
 
 impl Ui {
-    /// The year shown.
-    pub fn year(&self, today: Date) -> i32 {
-        self.year.unwrap_or(today.year())
+    /// The period shown (a budget's dates while its bills are shown).
+    pub fn choice(&self, today: Date) -> Choice {
+        if let Some(d) = &self.drill {
+            return Choice::Dates(d.span);
+        }
+        self.period.unwrap_or(Choice::Year(today.year()))
     }
 }
-
-fn tagged_scene(s: &mut App) {
-    *s = App::scene(crate::model::demo_more::tagged(), Route::Expenses);
-}
-
-/// The bill dialog over the tagged demo, its Tags field focused with `chips` and `typing`.
-fn tag_field_scene(s: &mut App, chips: &[&str], typing: &str) {
-    tagged_scene(s);
-    s.open_add_bill();
-    if let Some(f) = &mut s.expenses.form {
-        f.category = s.data.categories.iter().find(|c| c.name == "Transport").map(|c| c.id);
-        f.amount.edit = rune::TextEdit::new("48.50");
-        f.payee.edit = rune::TextEdit::new("Metro Rail");
-        f.tags.chips = chips.iter().map(|c| (*c).to_owned()).collect();
-        f.tags.typing.edit = rune::TextEdit::new(typing);
-        f.tags.typing.edit.set_caret(typing.len());
-        f.tags.typing.edit.focused = true;
-    }
-}
-
-fn demo_scene(s: &mut App) {
-    *s = App::scene(demo::data(), Route::Expenses);
-}
-
-/// Headless scenes for this screen (`--scene <name>`).
-pub const SCENES: &[Scene] = &[
-    ("expenses", demo_scene),
-    ("expenses-ledger", |s| {
-        // There are tags to manage, though none apply to this year's bills.
-        demo_scene(s);
-        if let Some(b) = s.data.bills.iter_mut().find(|b| b.date.year() == s.today.year() - 1) {
-            b.tags.push("reimbursable".into());
-        }
-    }),
-    ("expenses-hover", |s| {
-        demo_scene(s);
-        s.expenses.hover = Some(2);
-    }),
-    ("expenses-search", |s| {
-        tagged_scene(s);
-        s.expenses.search = rune::TextEdit::new("Costco");
-    }),
-    ("expenses-breakdown", |s| {
-        demo_scene(s);
-        s.expenses.utilities_expanded = true;
-    }),
-    ("expenses-empty", |s| *s = App::scene(Data::new_file(), Route::Expenses)),
-    ("expenses-extreme", |s| *s = App::scene(demo::extreme(), Route::Expenses)),
-    ("expenses-utilities", |s| {
-        demo_scene(s);
-        s.expenses.scope = Scope::Utilities;
-    }),
-    ("expenses-2025", |s| {
-        demo_scene(s);
-        s.expenses.year = Some(2025);
-    }),
-    ("expenses-2024", |s| {
-        // Tracking began in December: a thin year with nothing before it to compare with.
-        demo_scene(s);
-        s.expenses.year = Some(2024);
-    }),
-    ("expenses-new-year", |s| {
-        // January 2027 before any 2027 bill is logged: a year with no bills.
-        demo_scene(s);
-        s.today = Date::new(2027, 1, 4).unwrap_or(s.today);
-    }),
-    ("expenses-add", |s| {
-        demo_scene(s);
-        s.open_add_bill();
-    }),
-    ("expenses-add-next", |s| {
-        // The dialog after saving one bill: ready for the next, with the date kept.
-        demo_scene(s);
-        s.open_add_bill();
-        if let Some(f) = &mut s.expenses.form {
-            f.category = s.data.categories.iter().find(|c| c.name == "Water").map(|c| c.id);
-            f.amount.edit = rune::TextEdit::new("54.20");
-            f.payee.edit = rune::TextEdit::new("Municipal Water");
-        }
-        s.submit_bill_form_and_stay();
-    }),
-    ("expenses-add-invalid", |s| {
-        demo_scene(s);
-        s.open_add_bill();
-        if let Some(f) = &mut s.expenses.form {
-            f.amount.edit = rune::TextEdit::new("12.345");
-        }
-        s.submit_bill_form();
-    }),
-    ("expenses-edit", |s| {
-        demo_scene(s);
-        if let Some(id) = s.data.bill_list(2026, Scope::All, None).first().copied() {
-            s.open_edit_bill(id);
-        }
-    }),
-    ("expenses-delete", |s| {
-        demo_scene(s);
-        s.expenses.delete = s.data.bill_list(2026, Scope::All, None).first().copied();
-    }),
-    ("expenses-categories", |s| {
-        demo_scene(s);
-        // An unused category (deletable) and an archived one with bills.
-        s.data.add_category("Pets", false);
-        let old = s.data.categories.iter().find(|c| c.name == "Subscriptions").map(|c| c.id);
-        if let Some(id) = old {
-            s.data.set_category_archived(id, true);
-        }
-        s.open_categories();
-    }),
-    ("expenses-category-edit", |s| {
-        demo_scene(s);
-        s.open_categories();
-        s.open_add_category();
-    }),
-    ("expenses-tags", |s| {
-        // One tag chosen: everything on the screen is its bills, and the third figure is its
-        // total across all years.
-        tagged_scene(s);
-        s.toggle_tag_filter("reimbursable");
-    }),
-    ("expenses-tags-menu", |s| {
-        tagged_scene(s);
-        s.toggle_tag_filter("conference");
-        s.toggle_tag_filter("kitchen remodel");
-        s.expenses.tags_menu = true;
-    }),
-    ("expenses-tags-none", |s| {
-        // The tag has no bills in the year shown.
-        tagged_scene(s);
-        s.toggle_tag_filter("kitchen remodel");
-        s.expenses.year = Some(2025);
-    }),
-    ("expenses-add-filled", |s| {
-        tag_field_scene(s, &["conference", "reimbursable"], "");
-        if let Some(f) = &mut s.expenses.form {
-            f.tags.typing.edit.focused = false;
-            f.amount.edit.set_caret(f.amount.edit.text.len());
-            f.amount.edit.focused = true;
-        }
-    }),
-    ("expenses-add-tags", |s| {
-        // The bill dialog's Tags field: one tag already a chip, another being typed, and the
-        // list under the field with the match (Tab takes it) and the row that creates.
-        tag_field_scene(s, &["conference"], "re");
-    }),
-    ("expenses-add-tags-create", |s| {
-        // What is typed is no tag yet: the list's only row creates it.
-        tag_field_scene(s, &["reimbursable"], "client dinner");
-    }),
-    ("expenses-add-tags-many", |s| {
-        // A bill with many tags, one of them as long as a tag can be: the chips wrap inside
-        // the field, and the long one is shortened.
-        tag_field_scene(s, &["conference", "reimbursable", "kitchen remodel", "client dinner", "the summer house we rent every other year", "tax 2026", "shared with Nora", "one-off"], "");
-    }),
-    ("expenses-tags-long", |s| {
-        // The bill list with tags as chips, one bill carrying a 40-character tag and several
-        // more than its column shows.
-        tagged_scene(s);
-        if let Some(b) = s.data.bills.iter_mut().filter(|b| !b.tags.is_empty()).max_by_key(|b| b.date) {
-            b.tags = vec!["the summer house we rent every other year".into(), "reimbursable".into(), "conference".into()];
-        }
-        // Only tagged bills, so the column is full of them.
-        s.toggle_tag_filter("reimbursable");
-    }),
-    ("expenses-tags-dialog", |s| {
-        tagged_scene(s);
-        s.open_tags();
-    }),
-    ("expenses-tag-rename", |s| {
-        // Renaming onto a tag that exists: the dialog says the two will merge.
-        tagged_scene(s);
-        s.open_rename_tag("conference");
-        if let Some(TagsDialog::Rename { name, .. }) = &mut s.expenses.tags_dialog {
-            name.edit = rune::TextEdit::new("reimbursable");
-        }
-    }),
-];
 
 pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
-    let ui = &s.expenses;
-    // Under a tag filter every figure, chart, table and the list are computed from the bills
-    // it lets through (`Data::tagged`); the year and the scope then apply as always.
-    let tagged = ui.tags.is_active().then(|| s.data.tagged(&ui.tags));
-    let d = tagged.as_ref().unwrap_or(&s.data);
     bill_form::dialog(s, k, layer);
     bill_form::delete_dialog(s, k, layer);
     categories::dialog(s, k, layer);
     tags::dialogs(s, k, layer);
-    let year = ui.year(s.today);
-    let manage = buttons::secondary("Categories").icon(&icons::SLIDERS)
-        .on_press(|s: &mut App, _: &mut Tx| s.open_categories())
-        .build(k)
-        .key("expenses/manage-categories");
-    let add = buttons::primary("Add bill")
+    let add = |primary: bool| if primary { buttons::primary("Add bill\u{2026}") } else { buttons::secondary("Add bill\u{2026}") }
         .icon(&icons::PLUS)
         .on_press(|s: &mut App, tx: &mut Tx| s.open_add_bill_focused(tx))
         .build(k)
         .key("expenses/add-bill");
-    let count = d.bills_in(Period::year(year), ui.scope).count();
+    match s.expenses.view {
+        View::Spending => spending(s, cx, k, layer, add(true)),
+        View::Budgets => budgets::view(s, cx, k, layer, add(!s.data.has_targets(s.budget_place().year)), |scope| view_row(s, k, scope)),
+        View::Recurring => recurring::view(s, cx, k, layer, add(false), |scope| view_row(s, k, scope)),
+    }
+}
+
+/// The fixed row under the toolbar: the view switch at the leading edge and the view's own
+/// scope at the trailing edge.
+fn view_row(s: &App, k: &Kit, scope: Option<El>) -> El {
+    let index = match s.expenses.view { View::Spending => 0, View::Budgets => 1, View::Recurring => 2 };
+    let switch = SegmentedControl::new(&["Spending", "Budgets", "Recurring bills"], Some(index))
+        .label("Expenses view")
+        .width(Some(crate::ui::theme::segments_width(k, &["Spending", "Budgets", "Recurring bills"])))
+        .on_pick(|s: &mut App, i: usize, _: &mut Tx| s.set_expenses_view(match i { 1 => View::Budgets, 2 => View::Recurring, _ => View::Spending }))
+        .build(&crate::ui::theme::segments(k))
+        .key("expenses/view");
+    row().key("expenses/view-row").w_full().h(30.0).gap(8.0).items_center()
+        .child(switch).child(rune::el().grow(1.0)).children(scope)
+}
+
+fn spending(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El) -> Screen {
+    let ui = &s.expenses;
+    // Under a tag filter every figure, chart, table and the list are computed from the bills
+    // it lets through (`Data::tagged`); the period and the scope then apply as always.
+    let tagged = ui.tags.is_active().then(|| s.data.tagged(&ui.tags));
+    let d = tagged.as_ref().unwrap_or(&s.data);
+    period::dates_dialog(s, d, k, layer);
+    let w = d.window(ui.choice(s.today), s.today);
+    let manage = buttons::secondary("Categories\u{2026}").icon(&icons::SLIDERS)
+        .on_press(|s: &mut App, _: &mut Tx| s.open_categories())
+        .build(k)
+        .key("expenses/manage-categories");
+    let count = d.bills_in(w.full, ui.scope).count();
     let noun = if ui.scope == Scope::Utilities { "utility bill" } else { "bill" };
+    let within = w.in_words();
     let subtitle = if s.data.bills.is_empty() {
         "Log each bill as you pay it".to_owned()
     } else if ui.tags.is_active() {
-        let of = s.data.bills_in(Period::year(year), ui.scope).count();
-        format!("{count} of {} in {year}", plural(of, noun))
+        let of = s.data.bills_in(w.full, ui.scope).count();
+        format!("{count} of {} {within}", plural(of, noun))
     } else {
-        format!("{} in {year}", plural(count, noun))
+        format!("{} {within}", plural(count, noun))
     };
     let mut header = TopBar::new("Expenses").subtitle(subtitle.clone());
+    let scope = (!s.data.bills.is_empty()).then(|| scope_switch(s, k));
     if !s.data.bills.is_empty() {
-        let (years, scope) = toolbar(s, k, layer, year);
-        header = header.context(years).scope(scope);
+        header = header.context(period::picker(s, k, layer));
     }
-    let header = header.action(manage).action(add);
+    let header = header.action(manage).action(add).fixed_row(view_row(s, k, scope));
     if s.data.bills.is_empty() {
         let empty = EmptyState::new(
             "No bills yet",
-            "Log each bill as you pay it — date, category and amount — to see what a year of \
+            "Log each bill as you pay it \u{2014} date, category and amount \u{2014} to see what a year of \
              utilities and everything else really costs.",
         )
         .icon(&icons::EXPENSES)
@@ -333,60 +325,82 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     }
     let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
     let page_w = crate::ui::page_width(cx.window_size().0, sidebar);
+    let compact = page_w < 682.0;
     let mut sections = Vec::new();
+    // What a bill's edit or delete did to a reminder ("… is open again") is said where it
+    // was done (a skip, with its Undo, stays on Recurring bills).
+    if let Some(st) = s.expenses.status.as_ref().filter(|st| st.undo.is_none()) {
+        sections.push(recurring::status_line(k, st));
+    }
+    sections.extend(bills::outside_line(s, k));
     // A tag applies to the whole page. Keep the active filter and a way
-    // to clear it above all the affected figures, even on empty years.
-    if (ui.tags.is_active() || !d.has_bills(Period::year(year), ui.scope))
-        && let Some(menu) = tags::menu(s, k, layer, year)
+    // to clear it above all the affected figures, even on empty periods.
+    let has = d.has_bills(w.full, ui.scope);
+    if (ui.tags.is_active() || !has)
+        && let Some(menu) = tags::menu(s, k, layer, &w)
     {
         sections.push(row().w_full().gap(10.0).items_center().child(menu)
             .child(rune::text(subtitle.clone()).font(k.ty.ui).color(k.c.text_muted).shrink().wrap()));
     }
-    sections.push(summary::strip(s, d, k, year, page_w).description(subtitle));
-    if d.has_bills(Period::year(year), ui.scope) {
-        let monthly = summary::monthly(s, d, k, year);
-        let yoy = tables::year_over_year(s, d, k, layer, year);
+    if !w.choice.is_calendar() && !has && !ui.tags.is_active() {
+        // A drill into dates with no bill keeps its chip and its way back (B1 workflow 5).
+        if let Some(drill) = &ui.drill {
+            sections.push(bills::budget_line(s, d, k, drill, &[]));
+        }
+        sections.push(no_bills_in_period(s, k, &w));
+        return header.over(crate::ui::page_gapped(k, "expenses", 17.0, sections));
+    }
+    if !w.choice.is_calendar() && has {
+        sections.push(period::date_line(s, d, k, layer, &w, compact));
+    }
+    sections.push(summary::strip(s, d, k, &w, page_w).description(subtitle));
+    if has {
+        let monthly = summary::monthly(s, d, k, &w, if page_w >= 833.0 { page_w * 1.42 / 2.42 - 16.0 } else { page_w });
+        let yoy = tables::year_over_year(s, d, k, layer, &w);
         sections.push(if page_w >= 833.0 {
             row().key("expenses/charts").w_full().gap(38.0).items_start()
                 .child(monthly.grow(1.42).w(0.0)).child(yoy.grow(1.0).w(0.0))
         } else {
             rune::col().key("expenses/charts").w_full().gap(22.0).child(monthly.w_full()).child(yoy.w_full())
         });
-        sections.push(bills::lower(s, d, k, layer, year, page_w));
+        sections.push(bills::lower(s, d, k, layer, &w, page_w));
     } else if ui.tags.is_active() {
-        sections.push(tags::nothing_tagged(s, k, year));
+        sections.push(tags::nothing_tagged(s, k, &w));
     } else {
-        sections.push(no_bills_in_year(s, k, year));
+        sections.push(no_bills_in_year(s, k, w.year().unwrap_or(s.today.year())));
     }
-    header.over(page(k, "expenses", sections))
+    let gap = if w.choice.is_calendar() { 20.0 } else if compact { 15.0 } else { 17.0 };
+    header.over(crate::ui::page_gapped(k, "expenses", gap, sections))
 }
 
-/// The year menu and the all / utilities switch (in the toolbar): they set what everything
-/// below shows.
-fn toolbar(s: &App, k: &Kit, layer: &mut Vec<El>, year: i32) -> (El, El) {
-    let ui = &s.expenses;
-    let years: Vec<SelectOption> =
-        s.data.bill_years(s.today).into_iter().map(|y| SelectOption::new(y.to_string(), y.to_string())).collect();
-    let current = year.to_string();
-    let year_menu = Select::options("expenses/year", &years)
-        .label("Year")
-        .current(Some(&current))
-        .open_state(&ui.year_menu, |s: &mut App| &mut s.expenses.year_menu)
-        .on_choose(|s: &mut App, id: &str, _: &mut Tx| {
-            if let Ok(y) = id.parse() {
-                s.set_expense_year(y);
-            }
-        })
-        .build(k, layer);
-    let scope = SegmentedControl::new(&["All spending", "Utilities only"], Some(usize::from(ui.scope == Scope::Utilities)))
+/// All spending / Utilities only, at the trailing end of the view row: it sets what
+/// everything below shows.
+fn scope_switch(s: &App, k: &Kit) -> El {
+    SegmentedControl::new(&["All spending", "Utilities only"], Some(usize::from(s.expenses.scope == Scope::Utilities)))
         .label("Show")
-        .segment_size(98.0, 30.0)
+        .width(Some(crate::ui::theme::segments_width(k, &["All spending", "Utilities only"])))
         .on_pick(|s: &mut App, i: usize, _: &mut Tx| {
             s.set_expense_scope(if i == 1 { Scope::Utilities } else { Scope::All });
         })
         .build(&crate::ui::theme::segments(k))
-        .key("expenses/scope");
-    (year_menu, scope)
+        .key("expenses/scope")
+}
+
+/// A period with no bills at all (66): what it covers, and two ways on.
+fn no_bills_in_period(s: &App, k: &Kit, w: &Window) -> El {
+    let message = format!(
+        "{} has no bills from {} through {}. Choose another period or log a bill.",
+        s.book_name(),
+        if w.full.from.year() == w.full.to.year() { format!("{} {}", w.full.from.month_short(), w.full.from.day()) } else { w.full.from.short() },
+        w.full.to.short()
+    );
+    EmptyState::new("No bills for these dates", message)
+        .icon(&icons::CALENDAR)
+        .before_action("expenses/period-empty-choose", "Choose dates\u{2026}", |s: &mut App, _: &mut Tx| s.open_choose_dates())
+        .action_icon(&icons::PLUS)
+        .action("expenses/period-empty-add", "Add bill\u{2026}", |s: &mut App, tx: &mut Tx| s.open_add_bill_focused(tx))
+        .build(k)
+        .key("expenses/period-empty")
 }
 
 /// In place of the chart and tables for a year with no bills (in scope).
@@ -416,4 +430,13 @@ fn no_bills_in_year(s: &App, k: &Kit, year: i32) -> El {
 /// `1 bill`, `2 bills`.
 fn plural(n: usize, noun: &str) -> String {
     if n == 1 { format!("1 {noun}") } else { format!("{} {noun}s", crate::model::group_thousands(n as u64)) }
+}
+
+impl Ui {
+    /// A dialog of Expenses' is open (menu commands wait for it).
+    pub fn dialog_open(&self) -> bool {
+        self.form.is_some() || self.delete.is_some() || self.categories.is_some() || self.tags_dialog.is_some()
+            || self.budget_editor.is_some() || self.dates.is_some() || self.reminder_form.is_some() || self.matching.is_some()
+            || self.delete_reminder.is_some()
+    }
 }

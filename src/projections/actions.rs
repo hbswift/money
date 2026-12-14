@@ -316,3 +316,13 @@ impl App {
         }
     }
 }
+
+impl App {
+    /// The milestone chip: Goals' net-worth question with this target (B6).
+    pub fn open_quick_goal(&mut self, target: crate::model::Money) {
+        self.projections.view = super::View::Goals;
+        self.projections.quick_target = Some(target);
+        self.projections.goals.target = None;
+        self.projections.goals.open = None;
+    }
+}

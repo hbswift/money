@@ -18,14 +18,29 @@ mod add_account;
 mod cells;
 mod edit_account;
 mod history;
+mod holding_cost;
 mod holding_form;
 mod holdings;
+pub mod link_question;
+#[cfg(test)]
+mod approval_tests;
+#[cfg(test)]
+mod link_question_tests;
 mod places;
+pub mod portfolio;
+mod saved;
+mod saved_form;
+#[cfg(test)]
+mod saved_tests;
 mod scenes;
+pub mod scenes_saved;
+pub mod scenes_holdings;
 mod summary;
 mod table;
 #[cfg(test)]
 mod holdings_tests;
+#[cfg(test)]
+mod holdings_more_tests;
 #[cfg(test)]
 mod places_tests;
 #[cfg(test)]
@@ -53,15 +68,21 @@ pub enum Tab {
     #[default]
     Accounts,
     Snapshots,
+    /// What was paid in and what grew between two snapshots (B4).
+    Saved,
+    /// Every holding across the book's accounts (B8).
+    Holdings,
 }
 
 impl Tab {
-    const ALL: [Tab; 2] = [Tab::Accounts, Tab::Snapshots];
+    const ALL: [Tab; 4] = [Tab::Accounts, Tab::Snapshots, Tab::Saved, Tab::Holdings];
 
     fn label(self) -> &'static str {
         match self {
             Tab::Accounts => "Accounts",
             Tab::Snapshots => "Snapshots",
+            Tab::Saved => "Saved vs grew",
+            Tab::Holdings => "Holdings",
         }
     }
 }
@@ -113,6 +134,19 @@ pub struct Ui {
     pub breakdown: bool,
     /// The history chart's hovered point.
     pub hover: Option<usize>,
+    /// Money in and out (Saved vs grew), while open.
+    pub saved: Option<saved_form::SavedForm>,
+    /// An account's holdings listed as Cost and gain.
+    pub cost_view: bool,
+    /// Holdings across accounts.
+    pub portfolio: portfolio::State,
+    pub cost_menu: SelectState,
+    /// Choose an interval, while open.
+    pub choose: Option<saved_form::Choose>,
+    /// "Use the linked bills instead?" / "Remove this adjustment?", while asked.
+    pub link_question: Option<link_question::LinkQuestion>,
+    /// The owner's agreement to the question, for the one edit run again with it.
+    pub link_ok: Option<link_question::Then>,
 }
 
 impl Default for Ui {
@@ -138,6 +172,13 @@ impl Default for Ui {
             delete_snapshot: None,
             breakdown: false,
             hover: None,
+            saved: None,
+            cost_view: false,
+            portfolio: Default::default(),
+            cost_menu: SelectState::default(),
+            choose: None,
+            link_question: None,
+            link_ok: None,
         }
     }
 }
@@ -149,9 +190,17 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     update::dialog(s, k, layer);
     history::confirm_delete(s, k, layer);
     holding_form::dialogs(s, k, layer);
+    saved_form::dialogs(s, k, layer);
+    portfolio::choose_dialog(s, k, layer);
     crate::prices::currency_dialog(s, k, layer);
     if let Some(a) = s.networth.account.and_then(|id| d.account(id)) {
         return account::view(s, cx, k, a, layer);
+    }
+    if let Some(key) = &s.networth.portfolio.group {
+        let p = d.portfolio(crate::model::portfolio::By::Holding, None);
+        if let Some(g) = p.groups.iter().find(|g| &g.key == key) {
+            return portfolio::group_page(s, k, g, &p);
+        }
     }
     let header = header(s, k);
     if d.accounts.is_empty() {
@@ -179,6 +228,8 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     let body = match s.networth.tab {
         Tab::Accounts => table::view(s, k, fit),
         Tab::Snapshots => history::view(s, k),
+        Tab::Saved => saved::view(s, k, width < 682.0),
+        Tab::Holdings => portfolio::view(s, k, layer, width < 682.0),
     };
     let banner = crate::prices::banner(s, k);
     let ledger = rune::col().w_full().gap(10.0).child(tabs(s, k, layer, fit)).child(body);
@@ -194,7 +245,7 @@ fn header(s: &App, k: &Kit) -> TopBar {
         }
         None => "No balances recorded yet".to_owned(),
     };
-    let add = buttons::secondary("Add account")
+    let add = buttons::secondary("Add account\u{2026}")
         .icon(&icons::PLUS)
         .on_press(|s: &mut App, _: &mut Tx| s.open_add_account())
         .build(k)
@@ -205,7 +256,7 @@ fn header(s: &App, k: &Kit) -> TopBar {
     }
     let mut h = h.action(add);
     if d.active_accounts().next().is_some() {
-        let update = buttons::primary("Update balances")
+        let update = buttons::primary("Update balances\u{2026}")
             .on_press(|s: &mut App, _: &mut Tx| s.open_update_balances(None))
             .build(k)
             .key("networth/update-balances");
@@ -229,7 +280,7 @@ fn unrecorded(s: &App, k: &Kit) -> El {
             .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak)
             .hover_fill(k.c.hover)
             .role("button")
-            .focusable(true)
+            .focusable(true).press_on_return()
             .label(if a.archived { format!("{}, archived", a.name) } else { format!("{}, no balance yet", a.name) })
             .help("Edit account")
             .on_press({
@@ -250,7 +301,7 @@ fn tabs(s: &App, k: &Kit, layer: &mut Vec<El>, fit: table::Fit) -> El {
     let labels: Vec<&str> = Tab::ALL.iter().map(|t| t.label()).collect();
     let current = Tab::ALL.iter().position(|t| *t == s.networth.tab);
     let control = SegmentedControl::new(&labels, current)
-        .segment_size(85.0, 30.0)
+        .width(Some(crate::ui::theme::segments_width(k, &labels)))
         .label("View")
         .as_tabs()
         .scrolls(false)
@@ -268,5 +319,22 @@ fn tabs(s: &App, k: &Kit, layer: &mut Vec<El>, fit: table::Fit) -> El {
     {
         r = r.child(p);
     }
+    if s.networth.tab == Tab::Saved
+        && let Some(p) = saved::controls(s, k, layer)
+    {
+        r = r.child(p);
+    }
+    if s.networth.tab == Tab::Holdings && !s.data.holdings.is_empty() {
+        r = r.child(portfolio::controls(s, k, layer));
+    }
     r
+}
+
+impl Ui {
+    /// A dialog of Net worth's is open (menu commands wait for it).
+    pub fn dialog_open(&self) -> bool {
+        self.add.is_some() || self.edit.is_some() || self.update.is_some() || self.delete_account.is_some() || self.delete_snapshot.is_some()
+            || self.holding.is_some() || self.delete_holding.is_some() || self.saved.is_some() || self.choose.is_some() || self.link_question.is_some()
+            || self.portfolio.review || self.portfolio.choose.is_some()
+    }
 }

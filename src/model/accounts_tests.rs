@@ -245,10 +245,11 @@ fn saving_on_a_date_with_a_snapshot_replaces_it() {
 fn editing_a_snapshots_date_moves_it() {
     let mut f = fixture();
     let [jan, feb] = ids(&f.data)[..] else { panic!() };
-    // Feb 1 → Mar 1: moved, not copied.
+    // Feb 1 → Mar 1: moved, not copied, keeping its id (a free date).
     let id = f.data.save_snapshot(Some(feb), d(2026, 3, 1), "", vec![bal(f.cash, 9)]);
     assert_eq!(f.data.snapshots.iter().map(|s| s.date).collect::<Vec<_>>(), [d(2026, 1, 1), d(2026, 3, 1)]);
-    assert!(f.data.snapshot(feb).is_none());
+    assert_eq!(id, feb);
+    assert_eq!(f.data.snapshot(feb).map(|s| s.date), Some(d(2026, 3, 1)));
     // Mar 1 → Jan 1, onto January: January is replaced, one snapshot left.
     assert_eq!(f.data.snapshot_replaced(Some(id), d(2026, 1, 1)).map(|s| s.id), Some(jan));
     f.data.save_snapshot(Some(id), d(2026, 1, 1), "", vec![bal(f.cash, 3)]);
@@ -293,4 +294,50 @@ fn history_at_matches_history() {
     assert_eq!(f.data.history_at(1).as_ref(), h.get(1));
     assert_eq!(f.data.history_at(0).as_ref(), h.first());
     assert!(f.data.history_at(2).is_none());
+}
+
+/// Astra 9, Gemini 2: archiving a debt pauses its reminders and keeps its bills' links;
+/// deleting one with no history unlinks its bills and pauses (and unlinks) its reminders.
+#[test]
+fn a_debt_archived_or_deleted_takes_its_links_with_it_as_designed() {
+    let mut d = crate::model::household::household();
+    let mortgage = d.accounts.iter().find(|a| a.name == "Mortgage").map(|a| a.id).unwrap_or_else(|| panic!("mortgage"));
+    let linked = d.bills.iter().filter(|b| b.debt == Some(mortgage)).count();
+    assert!(linked > 0);
+    d.set_archived(mortgage, true);
+    assert!(d.reminders.iter().filter(|r| r.debt == Some(mortgage)).all(|r| r.paused));
+    assert_eq!(d.bills.iter().filter(|b| b.debt == Some(mortgage)).count(), linked, "history keeps its links");
+    // A loan with no balances: delete it.
+    let loan = d.add_account("Car loan", AccountCategory::Loan);
+    let cat = d.categories[0].id;
+    let bill = d.add_bill(crate::model::expenses::BillInput { date: d.snapshots[0].date, category: cat, amount: crate::model::Money::from_cents(100), payee: "Lender".into(), note: String::new(), tags: Vec::new(), debt: Some(loan) });
+    let rid = crate::model::ReminderId(d.new_id());
+    d.reminders.push(crate::model::reminders::Reminder { id: rid, payee: "Lender".into(), category: cat, debt: Some(loan), seed: None, every: 1, anchor: d.snapshots[0].date, paused: false, fill_amount: true, resolved: Vec::new(), earlier: Vec::new() });
+    assert!(!d.delete_account(loan), "removed, not archived");
+    assert_eq!(d.bill(bill).and_then(|b| b.debt), None);
+    assert!(d.reminder(rid).is_some_and(|r| r.paused && r.debt.is_none()));
+}
+
+/// Astra round 2, 9: a mortgage made into cash is no longer a debt bills pay: its bills lose
+/// the link (keeping their spending), its reminders pause and lose it, its adjustments go;
+/// typed amounts stay. A loan made into another kind of debt bills pay keeps everything.
+#[test]
+fn a_debt_made_into_an_asset_lets_go_of_its_payments() {
+    let mut d = crate::model::household::with_paid_in(crate::model::household::household());
+    let mortgage = d.accounts.iter().find(|a| a.name == "Mortgage").map(|a| a.id).unwrap_or_else(|| panic!("mortgage"));
+    let linked = d.bills.iter().filter(|b| b.debt == Some(mortgage)).count();
+    assert!(linked > 0);
+    let pair = (d.snapshots[d.snapshots.len() - 3].id, d.snapshots[d.snapshots.len() - 2].id);
+    d.set_paid_in(mortgage, pair.0, pair.1, None, Some(Money::from_cents(-10_000)));
+    assert_eq!(d.unpayable_links(mortgage, AccountCategory::Loan), None);
+    let (bills, reminders, adjustments) = d.unpayable_links(mortgage, AccountCategory::Cash).unwrap_or_else(|| panic!("links"));
+    assert_eq!((bills, adjustments), (linked, 1));
+    assert!(reminders > 0);
+    let spent: Money = d.bills.iter().map(|b| b.amount).sum();
+    d.update_account(mortgage, "Mortgage", AccountCategory::Cash);
+    assert!(d.bills.iter().all(|b| b.debt != Some(mortgage)));
+    assert_eq!(d.bills.iter().map(|b| b.amount).sum::<Money>(), spent, "every bill still counts");
+    assert!(d.reminders.iter().filter(|r| r.payee == "Cedar Mortgage").all(|r| r.paused && r.debt.is_none()));
+    assert!(d.paid_in.iter().all(|p| p.account != mortgage || p.adjustment.is_none()));
+    assert_eq!(d.unpayable_links(mortgage, AccountCategory::Cash), None);
 }

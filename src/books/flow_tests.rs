@@ -179,7 +179,7 @@ fn deleting_moves_the_file_to_the_trash_and_return_cancels() {
     settle(&mut rt);
     rt.update(|s, _| s.open_delete_book("Home"));
     frames(&mut rt, 2);
-    assert!(shows_text(&rt.accessibility_json(), "After deleting, Money opens Theo"));
+    assert!(shows_text(&rt.accessibility_json(), "Money will open Theo. You can put"));
     rt.click("books/delete/confirm");
     settle(&mut rt);
     assert_eq!(rt.state.book.as_deref(), Some("Theo"));

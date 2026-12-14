@@ -7,10 +7,11 @@ use std::rc::Rc;
 use rune::{Align, El, Tx, col, el, icon, row, text};
 use rune_kit::{Cell, Kit, Select, SelectOption, Table, TableColumn};
 
-use super::summary::{category_label, compared_over, day};
+use super::summary::{category_label, day};
 use crate::app::App;
-use crate::model::expenses::{MonthGrid, Scope, YoyRow};
-use crate::model::{Data, Money, month_short};
+use crate::model::expenses::{Comparison, Scope};
+use crate::model::spending::{CategoryRow, Grid, Window};
+use crate::model::{Data, Money};
 use crate::ui::theme::{self, book_ink, card_fill};
 use crate::ui::{MoneyText, icons, percent};
 
@@ -22,13 +23,19 @@ pub enum Column {
     Previous,
 }
 
-fn picker(s: &App, k: &Kit, layer: &mut Vec<El>, year: i32, to_date: bool) -> El {
-    let last = year - 1;
-    let suffix = if to_date { " to date" } else { "" };
+fn picker(s: &App, k: &Kit, layer: &mut Vec<El>, w: &Window) -> El {
+    let (versus, previous) = match w.year() {
+        Some(year) => {
+            let suffix = if w.to_date && w.since.is_none() { " to date" } else { "" };
+            (format!("vs. {}{suffix}", year - 1), format!("{}{suffix}", year - 1))
+        }
+        None if w.since.is_some() => ("vs. matched dates".to_owned(), "Matched dates earlier".to_owned()),
+        None => ("vs. prior year".to_owned(), "Prior year".to_owned()),
+    };
     let options = [
-        SelectOption::new("difference", format!("vs. {last}{suffix}")),
+        SelectOption::new("difference", versus),
         SelectOption::new("percent", "% change"),
-        SelectOption::new("previous", format!("{last}{suffix}")),
+        SelectOption::new("previous", previous),
     ];
     let current = match s.expenses.comparison {
         Column::Difference => "difference", Column::Percent => "percent", Column::Previous => "previous",
@@ -47,46 +54,80 @@ fn picker(s: &App, k: &Kit, layer: &mut Vec<El>, year: i32, to_date: bool) -> El
         .build(&look, layer).mr(-5.0)
 }
 
+/// The periods compared, said in a line.
+fn compared_over(w: &Window) -> String {
+    match w.year() {
+        Some(year) => super::summary::compared_over(&Comparison { year, this: w.this, last: w.last.unwrap_or(w.this), to_date: w.to_date, since: w.since }),
+        None => format!("Changes compare {} with {}", crate::model::periods::range_words(w.this),
+            w.last.map_or_else(|| "nothing".to_owned(), crate::model::periods::range_words)),
+    }
+}
+
+/// A row of the list: a category, or the utilities group (no category).
+#[derive(Clone, Copy)]
+struct Line {
+    category: Option<crate::model::CategoryId>,
+    full: Money,
+    this: Money,
+    last: Money,
+}
+
+impl Line {
+    fn of(r: &CategoryRow) -> Line {
+        Line { category: Some(r.category), full: r.full, this: r.this, last: r.last }
+    }
+    fn diff(&self) -> Money {
+        self.this - self.last
+    }
+    fn ratio(&self) -> Option<f64> {
+        self.last.change_ratio(self.this)
+    }
+}
+
 /// Rank comparable totals, grouping utility bills for the all-spending
 /// view. Expanding the group leaves the other categories in place.
-pub fn year_over_year(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, year: i32) -> El {
+pub fn year_over_year(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &Window) -> El {
     let scope = s.expenses.scope;
-    let yoy = d.year_over_year(year, s.today, scope);
-    let cmp = yoy.cmp;
+    let (cats, has_last) = d.categories_in(w, scope);
     let sym = s.symbol();
-    let last = year - 1;
-    let full = compared_over(&cmp);
-    let summary = format!("Total {} in {year}, {} in {last}. {full}", yoy.total.this.format(sym), yoy.total.last.format(sym));
+    let full = compared_over(w);
+    let (now_words, then_words) = match w.year() {
+        Some(year) => (format!("in {year}"), format!("in {}", year - 1)),
+        None => ("in this period".to_owned(), "a year earlier".to_owned()),
+    };
+    let total_this: Money = cats.iter().map(|r| r.full).sum();
+    let total_last: Money = cats.iter().map(|r| r.last).sum();
+    let summary = format!("Total {} {now_words}, {} {then_words}. {full}", total_this.format(sym), total_last.format(sym));
     let mut head = row().key("expenses/yoy-total").w_full().min_h(25.0).items_center().gap(8.0).label(summary)
         .child(text("By category").font(theme::SECTION_TITLE).color(k.c.text_base).role("heading").grow(1.0));
-    if yoy.has_last {
-        head = head.child(picker(s, k, layer, year, cmp.to_date && cmp.since.is_none()).help(full));
+    if has_last {
+        head = head.child(picker(s, k, layer, w).help(full));
     }
-    let utility = |r: &YoyRow| r.category.and_then(|id| d.category(id)).is_some_and(|c| c.utility);
-    let (mut group, mut rows): (Vec<_>, Vec<_>) = yoy.rows.into_iter().partition(|r| scope == Scope::All && utility(r));
+    let utility = |r: &Line| r.category.and_then(|id| d.category(id)).is_some_and(|c| c.utility);
+    let (mut group, mut rows): (Vec<Line>, Vec<Line>) = cats.iter().map(Line::of).partition(|r| scope == Scope::All && utility(r));
     if !group.is_empty() {
-        rows.push(YoyRow { category: None, this: group.iter().map(|r| r.this).sum(), last: group.iter().map(|r| r.last).sum() });
+        rows.push(Line { category: None, full: group.iter().map(|r| r.full).sum(), this: group.iter().map(|r| r.this).sum(), last: group.iter().map(|r| r.last).sum() });
     }
-    rows.sort_by_key(|r| std::cmp::Reverse(r.this));
-    group.sort_by_key(|r| std::cmp::Reverse(r.this));
-    let peak = rows.iter().chain(&group).map(|r| r.this.abs()).max().unwrap_or_default().max(Money::from_units(1));
+    rows.sort_by_key(|r| std::cmp::Reverse(r.full));
+    group.sort_by_key(|r| std::cmp::Reverse(r.full));
+    let peak = rows.iter().chain(&group).map(|r| r.full.abs()).max().unwrap_or_default().max(Money::from_units(1));
     let expanded = s.expenses.utilities_expanded;
     // Leave more room for the amounts when the book uses a wider symbol such as CHF.
     let symbol_width = |sym: &str| rune::text::measure(sym, &[], theme::tabular(k.ty.ui_medium), None).0;
     let extra = (symbol_width(sym) - symbol_width("$")).max(0.0).ceil();
-    let line = |r: &YoyRow, child: bool| {
+    let line = |r: &Line, child: bool| {
         let (name, key) = match r.category {
             Some(id) => (category_label(d, id), format!("expenses/yoy-{id}")),
             None => ("Utilities".to_owned(), "expenses/utilities-group".to_owned()),
         };
-        let ratio = (r.this.abs().to_units_f64() / peak.to_units_f64()) as f32;
+        let ratio = (r.full.abs().to_units_f64() / peak.to_units_f64()) as f32;
         let mut color = if utility(r) || r.category.is_none() { theme::teal(k) } else { book_ink(k, s.book_color()).alpha(0.8) };
-        if r.this.is_negative() { color = crate::ui::gain(k); }
+        if r.full.is_negative() { color = crate::ui::gain(k); }
         let bar = row().grow(0.75).w(0.0).min_w(0.0).items_center().a11y_hidden()
             .child(el().w_frac(ratio).h(6.0).radius(3.0).fill(color));
         let pct = r.ratio().map(|ratio| format!(" ({})", percent(ratio))).unwrap_or_default();
-        let mut words = format!("{name}: {} in {year}", r.this.format(sym));
-        if yoy.has_last { words += &format!(", {} in {last}, change {}{pct}", r.last.format(sym), r.diff().format_signed(sym)); }
+        let mut words = format!("{name}: {} {now_words}", r.full.format(sym));
+        if has_last { words += &format!(", {} {then_words}, change {}{pct}", r.last.format(sym), r.diff().format_signed(sym)); }
         let mut lead = row().grow(1.0).w(0.0).min_w(0.0).gap(5.0).items_center()
             .pl(if child { 14.0 } else { 0.0 })
             .child(text(name).font(if child { k.ty.small } else { k.ty.ui }).color(if child { k.c.text_muted } else { k.c.text_base })
@@ -95,13 +136,13 @@ pub fn year_over_year(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, year: i32
             .label(words.clone()).help(words);
         if r.category.is_none() {
             lead = lead.child(icon(if expanded { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT }, 13.0).color(k.c.text_muted));
-            line = line.role("button").focusable(true).expanded(expanded).cursor(rune::Cursor::Pointer)
+            line = line.role("button").focusable(true).press_on_return().expanded(expanded).cursor(rune::Cursor::Pointer)
                 .hover_fill(k.c.hover).radius(7.0)
                 .on_press(|s: &mut App, _: &mut Tx| s.expenses.utilities_expanded = !s.expenses.utilities_expanded);
         }
         line = line.child(lead).child(bar)
-            .child(MoneyText::new(r.this, sym).whole().style(k.ty.ui_medium).compact_if_huge().column(k, 63.0 + extra));
-        if yoy.has_last {
+            .child(MoneyText::new(r.full, sym).whole().style(k.ty.ui_medium).compact_if_huge().column(k, 63.0 + extra));
+        if has_last {
             let col = match s.expenses.comparison {
                 Column::Difference => MoneyText::new(r.diff(), sym).whole().change().good_when_down().compact_if_huge().column(k, 51.0 + extra),
                 Column::Previous => MoneyText::new(r.last, sym).whole().muted().compact_if_huge().column(k, 65.0 + extra),
@@ -122,14 +163,23 @@ pub fn year_over_year(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, year: i32
         body = body.child(line(r, false));
         if r.category.is_none() && expanded { body = body.children(group.iter().map(|r| line(r, true))); }
     }
-    if !yoy.has_last {
-        let what = if scope == Scope::Utilities { "utility bills" } else { "bills" };
-        let when = if cmp.to_date { format!(" by {}", day(cmp.last.to)) } else { String::new() };
-        let msg = format!("There are no {what} from {last}{when} to compare {year} with.");
-        body = body.child(text(msg).font(k.ty.small).color(k.c.text_muted).wrap().pt(10.0));
-    } else if let (Some(_), Some(first)) = (cmp.since, d.first_bill_date()) {
-        let msg = format!("Your bills start on {}, so both years are compared from {} on.", first.short(), cmp.this.from.month_long());
-        body = body.child(text(msg).font(k.ty.small).color(k.c.text_muted).wrap().pt(10.0));
+    let what = if scope == Scope::Utilities { "utility bills" } else { "bills" };
+    match (w.year(), has_last) {
+        (Some(year), false) => {
+            let when = match w.last { Some(last) if w.to_date => format!(" by {}", day(last.to)), _ => String::new() };
+            let msg = format!("There are no {what} from {}{when} to compare {year} with.", year - 1);
+            body = body.child(text(msg).font(k.ty.small).color(k.c.text_muted).wrap().pt(10.0));
+        }
+        (Some(_), true) => {
+            if let (Some(_), Some(first)) = (w.since, d.first_bill_date()) {
+                let msg = format!("Your bills start on {}, so both years are compared from {} on.", first.short(), w.this.from.month_long());
+                body = body.child(text(msg).font(k.ty.small).color(k.c.text_muted).wrap().pt(10.0));
+            }
+        }
+        (None, false) => {
+            body = body.child(text(format!("There are no earlier {what} for these dates.")).font(k.ty.small).color(k.c.text_muted).wrap().pt(10.0));
+        }
+        (None, true) => {}
     }
     col().key("expenses/yoy").min_w(0.0).gap(12.0).child(head).child(body)
 }
@@ -140,15 +190,16 @@ const GRID_MONTH_MIN: f32 = 56.0;
 const GRID_TOTAL_MIN: f32 = 60.0;
 
 /// Whether the grid's columns don't fit in `width` points, so it scrolls sideways.
-pub fn grid_scrolls(width: f32) -> bool {
-    width < GRID_CATEGORY_MIN + 12.0 * GRID_MONTH_MIN + GRID_TOTAL_MIN
+pub fn grid_scrolls(width: f32, months: usize) -> bool {
+    width < GRID_CATEGORY_MIN + months as f32 * GRID_MONTH_MIN + GRID_TOTAL_MIN
 }
 
 /// Spending by category (rows) and month (columns), with totals: the kit table, so it scrolls
 /// sideways under a pinned category column when the window is narrow. `width` is about how wide
 /// the section's body is; when the months don't fit, the heading says the table scrolls.
-pub fn grid(s: &App, d: &Data, k: &Kit, year: i32, width: f32) -> El {
-    let grid: Rc<MonthGrid> = Rc::new(d.month_grid(year, s.expenses.scope));
+pub fn grid(s: &App, d: &Data, k: &Kit, w: &Window, width: f32) -> El {
+    let grid: Rc<Grid> = Rc::new(d.grid_in(w, s.expenses.scope));
+    let n_months = grid.buckets.len();
     let names: Rc<Vec<String>> = Rc::new(grid.rows.iter().map(|r| category_label(d, r.category)).collect());
     let ids: Rc<Vec<String>> =
         Rc::new(grid.rows.iter().map(|r| format!("cat-{}", r.category)).chain(["total".to_owned()]).collect());
@@ -163,13 +214,16 @@ pub fn grid(s: &App, d: &Data, k: &Kit, year: i32, width: f32) -> El {
         move |_: &App| count,
         move |_: &App, i| Cow::Owned(ids.get(i).cloned().unwrap_or_default()),
     )
-    .name(format!("Spending by category and month, {year}"))
+    .name(format!("Spending by category and month, {}", match w.year() { Some(y) => y.to_string(), None => crate::model::periods::range_words(w.full) }))
     .scroll_wide(true)
     .scroll_bar(true)
     .frozen_columns(1)
     .column(TableColumn::new("category", "Category").flex(1.4).min(GRID_CATEGORY_MIN).resizable(false));
-    for m in 1..=12u32 {
-        table = table.column(TableColumn::new(format!("m{m}"), month_short(m)).flex(1.0).min(GRID_MONTH_MIN).align(Align::End).resizable(false));
+    let calendar = w.choice.is_calendar();
+    for (m, b) in grid.buckets.iter().enumerate() {
+        // Off the calendar a heading carries its year: Nov ’25 and Nov ’26 are both there.
+        let title = if calendar { b.from.month_short().to_owned() } else { format!("{} \u{2019}{:02}", b.from.month_short(), b.from.year().rem_euclid(100)) };
+        table = table.column(TableColumn::new(format!("m{m}"), title).flex(1.0).min(GRID_MONTH_MIN).align(Align::End).resizable(false));
     }
     table = table
         .column(TableColumn::new("total", "Total").flex(1.15).min(GRID_TOTAL_MIN).align(Align::End).resizable(false))
@@ -185,8 +239,8 @@ pub fn grid(s: &App, d: &Data, k: &Kit, year: i32, width: f32) -> El {
                 ("total", Some(r)) => r.total,
                 ("total", None) => g.total,
                 (m, r) => {
-                    let idx = m.trim_start_matches('m').parse::<usize>().unwrap_or(1).clamp(1, 12) - 1;
-                    r.map_or(g.months[idx], |r| r.months[idx])
+                    let idx = m.trim_start_matches('m').parse::<usize>().unwrap_or(0).min(n_months.saturating_sub(1));
+                    r.map_or_else(|| g.months.get(idx).copied().unwrap_or_default(), |r| r.months.get(idx).copied().unwrap_or_default())
                 }
             };
             let font = if col == "total" { k.ty.text_small_medium } else { font };
@@ -200,7 +254,7 @@ pub fn grid(s: &App, d: &Data, k: &Kit, year: i32, width: f32) -> El {
     on_card.c.bg_base = card_fill(k);
     let table = table.build(s, &on_card).h(height);
     let rounded = format!("Rounded to whole {}", s.symbol());
-    let note = if grid_scrolls(width) {
+    let note = if grid_scrolls(width, n_months) {
         row()
             .key("expenses/grid/scrolls")
             .gap(4.0)

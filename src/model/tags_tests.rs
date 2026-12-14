@@ -8,7 +8,7 @@ fn on(y: i32, m: u32, d: u32) -> Date {
 
 fn bill(d: &mut Data, date: Date, cents: i64, tags: &[&str]) -> BillId {
     let category = d.categories.iter().find(|c| c.name == "Transport").map(|c| c.id).unwrap_or_default();
-    d.add_bill(BillInput { date, category, amount: Money::from_cents(cents), payee: String::new(), note: String::new(), tags: tags.iter().map(|t| (*t).to_owned()).collect() })
+    d.add_bill(BillInput { date, category, amount: Money::from_cents(cents), payee: String::new(), note: String::new(), tags: tags.iter().map(|t| (*t).to_owned()).collect(), debt: None })
 }
 
 fn fixture() -> Data {

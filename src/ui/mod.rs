@@ -30,6 +30,7 @@ pub mod chip;
 mod chart;
 mod date;
 mod dialog;
+pub mod edits;
 mod empty;
 pub mod graphics;
 pub mod gallery;
@@ -54,7 +55,7 @@ pub use empty::EmptyState;
 #[allow(unused_imports)]
 pub use money::{headline, headline_label, MoneyText, owed_words, owed_words_whole, percent};
 pub use password::{PasswordDraft, PasswordInput, username};
-pub use page::{card, page, page_width, section};
+pub use page::{card, page, page_gapped, page_width, section};
 pub use toolbar::{Screen, TopBar};
 pub use stat::{ChangeText, DeltaBadge, StatCard};
 #[allow(unused_imports)]

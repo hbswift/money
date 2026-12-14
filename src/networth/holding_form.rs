@@ -11,6 +11,7 @@
 //! Keys: `networth/holding` (`/submit`, `/secondary`, `/cancel`), `…/kind`, `…/ticker`,
 //! `…/name`, `…/shares`, `…/value`, `…/after`, `…/remove`; `networth/remove-holding`.
 
+use crate::ui::edits::OffWhenLocked;
 use rune::{El, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Field, Kit, SegmentedControl, Select, SelectAppearance, SelectOption, SelectState};
 
@@ -54,6 +55,10 @@ pub struct HoldingForm {
     pub unit: WeightUnit,
     /// Holdings added since the dialog opened ("Add another"), oldest first.
     pub added: Vec<HoldingId>,
+    /// The total cost of the position (optional).
+    pub cost: AmountDraft,
+    /// The quantity when the form opened (a change asks to check the cost).
+    pub opened_quantity: Option<Quantity>,
 }
 
 impl Default for HoldingForm {
@@ -72,6 +77,8 @@ impl Default for HoldingForm {
             metal_menu: SelectState::default(),
             unit: WeightUnit::TroyOunce,
             added: Vec::new(),
+            cost: AmountDraft::default(),
+            opened_quantity: None,
         }
     }
 }
@@ -104,6 +111,8 @@ impl HoldingForm {
             name: TextDraft::new(&h.name),
             shares: TextDraft::new(&if h.quantity.is_zero() { String::new() } else { h.quantity.plain() }),
             value: AmountDraft::new((!h.value.is_zero()).then_some(h.value)),
+            cost: AmountDraft::grouped(h.cost),
+            opened_quantity: Some(h.quantity),
             ..HoldingForm::default()
         }
     }
@@ -237,6 +246,20 @@ impl App {
                 HoldingInput { name: name?, value: value?, ..Default::default() }
             }
         };
+        let cost = if f.cost.edit.text.trim().is_empty() {
+            f.cost.error = None;
+            Some(None)
+        } else {
+            match f.cost.validate(&symbol, true) {
+                Some(m) if m.is_negative() => {
+                    f.cost.error = Some("Enter a positive amount.".into());
+                    None
+                }
+                Some(m) => Some(Some(m)),
+                None => None,
+            }
+        };
+        let input = HoldingInput { cost: cost?, ..input };
         let account = f.account;
         match f.editing {
             Some(id) => {
@@ -319,7 +342,7 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
         ConfirmDialog::new(
             "networth/remove-holding",
             format!("Remove \u{201c}{}\u{201d}?", h.label()),
-            format!("Its {} goes back to Unallocated. The account's balance doesn't change.", h.value.format(s.symbol())),
+            format!("Its {} goes back to Unallocated. The account's balance doesn't change.{}", h.value.format(s.symbol()), if h.cost.is_some() { " Its cost basis will also be removed." } else { "" }),
         )
         .open(true)
         .confirm("Remove holding", |s: &mut App, _: &mut Tx| s.confirm_remove_holding())
@@ -341,7 +364,7 @@ fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &HoldingForm) {
     }
     if !editing {
         let at = FormKind::ALL.iter().position(|x| *x == f.kind);
-        let kind = SegmentedControl::new(&["Ticker", "Crypto", "Metal", "Other"], at)
+        let kind = SegmentedControl::new(&["Ticker", "Crypto", "Metal", "Other"], at).off_when_locked()
             .label("What it is")
             .width(None)
             .on_pick(|s: &mut App, i: usize, tx: &mut Tx| {
@@ -381,7 +404,7 @@ fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &HoldingForm) {
             // The bundled list; each line ends in the CoinGecko id, which is what is stored
             // and what a refresh asks for.
             let options: Vec<SelectOption> = COINS.iter().map(|(_, _, id)| SelectOption::new(*id, picker_label(id))).collect();
-            let coin = Select::options("networth/holding/coin", &options)
+            let coin = Select::options("networth/holding/coin", &options).disabled(crate::ui::edits::locked())
                 .appearance(SelectAppearance::Field)
                 .fill()
                 .label("Coin")
@@ -395,7 +418,7 @@ fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &HoldingForm) {
         }
         FormKind::Metal => {
             let labels: Vec<&str> = Metal::ALL.iter().map(|m| m.label()).collect();
-            let metal = Select::new("networth/holding/metal", &labels)
+            let metal = Select::new("networth/holding/metal", &labels).disabled(crate::ui::edits::locked())
                 .appearance(SelectAppearance::Field)
                 .fill()
                 .label("Metal")
@@ -408,7 +431,7 @@ fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &HoldingForm) {
                 })
                 .build(k, layer)
                 .key("networth/holding/metal-trigger");
-            let unit = SegmentedControl::new(&["Troy ounces", "Grams"], Some(usize::from(f.unit == WeightUnit::Gram)))
+            let unit = SegmentedControl::new(&["Troy ounces", "Grams"], Some(usize::from(f.unit == WeightUnit::Gram))).off_when_locked()
                 .label("Weighed in")
                 .width(None)
                 .on_pick(|s: &mut App, i: usize, _: &mut Tx| form(s).unit = if i == 1 { WeightUnit::Gram } else { WeightUnit::TroyOunce })
@@ -427,9 +450,10 @@ fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &HoldingForm) {
             d = d.field(name("Name", "Money market fund")).field(value);
         }
     }
+    d = d.field(super::holding_cost::cost_field(s, k, f));
     d = d.field(after(s, k, f));
     if editing {
-        let remove = Button::new("Remove holding\u{2026}")
+        let remove = Button::new("Remove holding\u{2026}").disabled(crate::ui::edits::locked())
             .variant(ButtonVariant::Danger)
             .control_size(ControlSize::Regular)
             .on_press(|s: &mut App, _: &mut Tx| s.ask_remove_holding())

@@ -180,7 +180,7 @@ pub fn stale_reminder(s: &App, k: &Kit) -> Option<El> {
         now.date.short(),
         age_words(now.age_days)
     );
-    let go = Button::new("Update balances")
+    let go = Button::new("Update balances").disabled(crate::ui::edits::locked())
         .control_size(ControlSize::Regular)
         .variant(ButtonVariant::Neutral)
         .on_press(crate::menu::update_balances)

@@ -149,6 +149,9 @@ pub struct Startup {
     /// The book to start on is encrypted and locked: its name, colour and icon (then `open`
     /// is `None`).
     pub locked: Option<(String, crate::model::BookColor, crate::model::BookIcon)>,
+    /// The book to start on was saved by a newer Money in a form this build can't read: its
+    /// name, colour and icon (then `open` is `None`).
+    pub newer: Option<(String, crate::model::BookColor, crate::model::BookIcon)>,
     /// The lock of the book in `open`, when `main` unlocked it from the Keychain.
     pub security: Option<super::vault::Security>,
     /// Problems to show in the notice banner.
@@ -167,8 +170,22 @@ pub fn startup(root: &Path, last: Option<&str>) -> Startup {
 
 /// [`startup`] with this session's keys: an encrypted book whose key is there opens; one
 /// without stays locked, and the app starts on its lock screen.
+#[cfg(test)]
 pub fn startup_with(root: &Path, last: Option<&str>, keys: &Keys) -> Startup {
+    startup_owning(root, last, keys, true)
+}
+
+/// What the notice says when the data folder's lock couldn't be taken.
+pub const NOT_ALONE: &str = "Money couldn\u{2019}t confirm it is the only copy open on this folder. If Money is open somewhere else, quit one of them.";
+
+/// [`startup_with`]; `owns`: this process holds the data folder's lock. Without it, nothing
+/// that assumes no other copy is at work runs (sweeping temp files, putting back books set
+/// aside), and a notice says so.
+pub fn startup_owning(root: &Path, last: Option<&str>, keys: &Keys, owns: bool) -> Startup {
     let mut notices = Vec::new();
+    if !owns {
+        notices.push(NOT_ALONE.to_owned());
+    }
     let mut migrated = None;
     match migrate(root) {
         Migration::Nothing => {}
@@ -182,6 +199,14 @@ pub fn startup_with(root: &Path, last: Option<&str>, keys: &Keys) -> Startup {
         )),
         Migration::Failed(message) => notices.push(message),
     }
+    // Writes cut short by a crash leave temp files; this process holds the folder now, so
+    // none of them is a write under way.
+    if owns {
+        super::write::sweep_temps(&folder::books_dir(root));
+        crate::backups::history::sweep_temps(root);
+        // Books an older Money set aside as "from a newer Money" are books again.
+        notices.extend(super::recover::put_back(root).iter().map(super::recover::Recovered::words));
+    }
     let mut books = folder::list(root, keys);
     let mut order: Vec<String> = Vec::new();
     order.extend(migrated.clone());
@@ -189,6 +214,7 @@ pub fn startup_with(root: &Path, last: Option<&str>, keys: &Keys) -> Startup {
     order.extend(books.iter().map(|b| b.name.clone()));
     let mut open = None;
     let mut locked = None;
+    let mut newer = None;
     let mut tried: Vec<String> = Vec::new();
     let mut changed = false;
     for name in order {
@@ -208,6 +234,11 @@ pub fn startup_with(root: &Path, last: Option<&str>, keys: &Keys) -> Startup {
                 locked = Some((name, color, icon));
                 break;
             }
+            Opened::Newer { color, icon } => {
+                // Shown as it is (nothing can be done to it here), never set aside.
+                newer = Some((name, color, icon));
+                break;
+            }
             Opened::SetAside { reason, kept } => {
                 changed = true;
                 notices.push(set_aside_notice(&name, &reason.detail(), &kept));
@@ -219,7 +250,7 @@ pub fn startup_with(root: &Path, last: Option<&str>, keys: &Keys) -> Startup {
         // Something was set aside: list again so the switcher shows the folder as it is.
         books = folder::list(root, keys);
     }
-    Startup { books, open, locked, security: None, notices, migrated }
+    Startup { books, open, locked, newer, security: None, notices, migrated }
 }
 
 /// The notice for a book whose file couldn't be read and was kept aside.

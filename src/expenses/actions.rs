@@ -13,7 +13,95 @@ use crate::ui::TextDraft;
 impl App {
     /// Shows `year`.
     pub fn set_expense_year(&mut self, year: i32) {
-        self.expenses.year = Some(year);
+        self.set_spending_period(crate::model::periods::Choice::Year(year));
+    }
+
+    /// Starts showing another screen's bills on Spending over `span` (a budget's `category`,
+    /// or a Cash flow month's with none): every filter that could hide them is set aside.
+    pub fn start_drill(&mut self, category: Option<CategoryId>, span: crate::model::expenses::Period) {
+        self.end_drill();
+        let ui = &mut self.expenses;
+        let before = super::Before {
+            category: ui.category,
+            scope: ui.scope,
+            tags: std::mem::take(&mut ui.tags),
+            search: ui.search.text.clone(),
+            payee: ui.payee.take(),
+            payee_search: ui.payee_search.text.clone(),
+            grid_tab: ui.grid_tab,
+            payees_tab: ui.payees_tab,
+        };
+        ui.drill = Some(super::Drill { category, span, before });
+        ui.category = category;
+        ui.scope = Scope::All;
+        ui.view = super::View::Spending;
+        ui.grid_tab = false;
+        ui.payees_tab = false;
+        ui.search = rune::TextEdit::default();
+        ui.payee_search = rune::TextEdit::default();
+        ui.hover = None;
+    }
+
+    /// Ends a drill: Spending's own period and filters come back.
+    pub fn end_drill(&mut self) {
+        if let Some(d) = self.expenses.drill.take() {
+            let b = d.before;
+            let ui = &mut self.expenses;
+            ui.category = b.category;
+            ui.scope = b.scope;
+            ui.tags = b.tags;
+            ui.search = rune::TextEdit::new(&b.search);
+            ui.payee = b.payee;
+            ui.payee_search = rune::TextEdit::new(&b.payee_search);
+            ui.grid_tab = b.grid_tab;
+            ui.payees_tab = b.payees_tab;
+            ui.linked_only = false;
+            ui.bills.clear_selection();
+        }
+    }
+
+    /// Show bill: the bill's calendar year, the bill selected and in view. A filter that would
+    /// hide it (Utilities only, a category, tags, a payee, a search, linked bills only) is
+    /// cleared first, so what is selected is shown.
+    pub fn show_outside_bill(&mut self, tx: &mut Tx) {
+        let Some(id) = self.expenses.outside.take() else { return };
+        let Some(b) = self.data.bill(id).cloned() else { return };
+        let year = b.date.year();
+        self.set_spending_period(crate::model::periods::Choice::Year(year));
+        let utility = self.data.category(b.category).is_some_and(|c| c.utility);
+        let ui = &mut self.expenses;
+        if ui.scope == Scope::Utilities && !utility {
+            ui.scope = Scope::All;
+        }
+        if ui.category.is_some_and(|c| c != b.category) {
+            ui.category = None;
+        }
+        if ui.tags.is_active() && !ui.tags.matches(&b) {
+            ui.tags = Default::default();
+        }
+        if ui.payee.as_ref().is_some_and(|p| *p != crate::model::payees::key(&b.payee)) {
+            ui.payee = None;
+        }
+        if !ui.search.text.trim().is_empty() {
+            ui.search = rune::TextEdit::default();
+        }
+        if ui.linked_only && b.debt.is_none() {
+            ui.linked_only = false;
+        }
+        self.expenses.grid_tab = false;
+        self.expenses.payees_tab = false;
+        let row = super::bills::row_id(id);
+        self.expenses.bills.clear_selection();
+        self.expenses.bills.select(row.clone());
+        self.expenses.bills.reveal(row, tx);
+    }
+
+    /// Spending, Budgets or Recurring bills.
+    pub fn set_expenses_view(&mut self, view: super::View) {
+        // Leaving a budget's bills puts Spending back as it was.
+        self.end_drill();
+        self.expenses.view = view;
+        self.expenses.linked_only = false;
         self.expenses.hover = None;
     }
 
@@ -44,6 +132,9 @@ impl App {
     /// Opens the dialog on bill `id`.
     pub fn open_edit_bill(&mut self, id: BillId) {
         if let Some(b) = self.data.bill(id) {
+            self.expenses.seen_bills.push((crate::model::payees::key(&b.payee), b.category));
+        }
+        if let Some(b) = self.data.bill(id) {
             self.expenses.form = Some(BillForm::edit(b));
         }
     }
@@ -70,6 +161,16 @@ impl App {
     }
 
     fn save_bill_form(&mut self, stay: bool) -> Option<BillId> {
+        let saved = self.save_bill_form_now(stay);
+        // A bill logged from Cash flow's review of missing loans: the review goes once nothing
+        // is left in it.
+        if saved.is_some() {
+            self.settle_loan_reviews();
+        }
+        saved
+    }
+
+    fn save_bill_form_now(&mut self, stay: bool) -> Option<BillId> {
         let symbol = self.symbol().to_owned();
         let known: Vec<CategoryId> = self.data.categories.iter().map(|c| c.id).collect();
         let f = self.expenses.form.as_mut()?;
@@ -86,15 +187,54 @@ impl App {
         }
         // The chips, and whatever is typed and not yet one, as it stands.
         let tags = f.tags.for_saving(&self.data)?;
-        let input = BillInput { date, category, amount, payee: f.payee.value().to_owned(), note: f.note.value().to_owned(), tags };
-        match f.editing {
+        let debt = f.debt;
+        let from = f.from;
+        let input = BillInput { date, category, amount, payee: f.payee.value().to_owned(), note: f.note.value().to_owned(), tags, debt };
+        let editing = f.editing;
+        // Saved vs grew: the first linked bill in a pair replaces a typed amount, the last one
+        // leaving orphans an adjustment. Asked first; resolved in the same edit.
+        let mut trial = self.data.clone();
+        match editing {
+            Some(id) => { trial.update_bill(id, input.clone()); }
+            None => { trial.add_bill(input.clone()); }
+        }
+        let then = crate::networth::link_question::Then::SaveBill { stay };
+        let links = self.links_settled(then, &trial)?;
+        self.clear_replaced_drafts(&links);
+        match editing {
             Some(id) => {
-                self.edit(|d| d.update_bill(id, input));
+                // A bill made a refund, or moved off the debt it paid, opens the occurrence it
+                // answered again. Its own link is what counts: a reminder whose debt was
+                // changed or first set since leaves its past answers as they were made, so
+                // giving an unlinked answer a debt keeps the answer, and so does an edit to
+                // anything else.
+                let was = self.data.bill(id).and_then(|b| b.debt);
+                let reopen = self.data.reminders.iter().any(|r| r.resolves(id) && (amount <= crate::model::Money::ZERO || (was.is_some() && was != debt)));
+                let reopened = self.edit(|d| {
+                    d.update_bill(id, input);
+                    d.resolve_link_changes(&links);
+                    if reopen { d.reopen_for_bill(id) } else { Vec::new() }
+                });
                 self.expenses.form = None;
+                self.settle_saved_adjust();
+                if let Some((rid, date)) = reopened.first() {
+                    let payee = self.data.reminder(*rid).map(|r| r.payee.clone()).unwrap_or_default();
+                    self.expenses.status = Some(super::recurring::Status::said(format!("The {} reminder for {payee} is open again.", date.short())));
+                }
                 Some(id)
             }
             None => {
-                let id = self.edit(|d| d.add_bill(input));
+                let id = self.edit(|d| {
+                    let id = d.add_bill(input);
+                    d.resolve_link_changes(&links);
+                    id
+                });
+                if let Some((rid, i)) = from {
+                    self.answer_reminder(rid, i, id, amount, debt);
+                }
+                // Added on Spending outside its period: the period stays, and says so.
+                let shown = self.expenses.choice(self.today).resolve(self.today);
+                self.expenses.outside = (self.route == crate::app::Route::Expenses && self.expenses.view == super::View::Spending && !shown.contains(date)).then_some(id);
                 match &mut self.expenses.form {
                     Some(f) if stay => {
                         f.added.push(id);
@@ -118,10 +258,28 @@ impl App {
         self.expenses.delete = Some(id);
     }
 
-    /// Deletes the bill waiting for confirmation.
+    /// Deletes the bill waiting for confirmation (an occurrence it answered is open again).
     pub fn confirm_delete_bill(&mut self) {
         if let Some(id) = self.expenses.delete.take() {
-            self.edit(|d| d.delete_bill(id));
+            // The delete confirmation names an adjustment it would orphan: confirming it agrees.
+            let mut trial = self.data.clone();
+            trial.delete_bill(id);
+            let then = crate::networth::link_question::Then::DeleteBill(id);
+            if self.networth.link_ok.is_none() && !self.link_changes_to(&trial).is_empty() {
+                self.networth.link_ok = Some(then);
+            }
+            let Some(links) = self.links_settled(then, &trial) else { return };
+            let reopened = self.edit(|d| {
+                let r = d.reopen_for_bill(id);
+                d.delete_bill(id);
+                d.resolve_link_changes(&links);
+                r
+            });
+            self.settle_saved_adjust();
+            if let Some((rid, date)) = reopened.first() {
+                let payee = self.data.reminder(*rid).map(|r| r.payee.clone()).unwrap_or_default();
+                self.expenses.status = Some(super::recurring::Status::said(format!("The {} reminder for {payee} is open again.", date.short())));
+            }
             self.expenses.bills.clear_selection();
         }
     }
@@ -174,7 +332,7 @@ impl App {
     /// Deletes the category waiting for confirmation (only ever offered when unused).
     pub fn confirm_delete_category(&mut self) {
         if let Some(CategoriesDialog::Delete(id)) = self.expenses.categories {
-            if self.data.category_bill_count(id) == 0 {
+            if !self.data.category_in_use(id) {
                 self.edit(|d| d.delete_category(id));
             }
             if self.expenses.category == Some(id) {

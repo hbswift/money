@@ -29,10 +29,18 @@ impl Job {
             },
             Job::Create { name, password, .. } => format!("create \u{201c}{name}\u{201d} {}", with(password.is_some())),
             Job::Inspect { source, password } => format!("read {} for import, {}", source.display(), with(password.is_some())),
-            Job::Import { name, source, password } => format!("import {} as \u{201c}{name}\u{201d}, {}", source.display(), with(password.is_some())),
+            Job::Import { name, source, password, .. } => format!("import {} as \u{201c}{name}\u{201d}, {}", source.display(), with(password.is_some())),
             Job::Rename { from, to } => format!("rename \u{201c}{from}\u{201d} to \u{201c}{to}\u{201d}"),
             Job::Trash { name } => format!("move \u{201c}{name}\u{201d} to the Trash"),
             Job::Export { book, dest, .. } => format!("export \u{201c}{book}\u{201d} to {}", dest.display()),
+            Job::WriteCsv { book, dest, rows, .. } => format!("write a CSV of {rows} rows from \u{201c}{book}\u{201d} to {}", dest.display()),
+            Job::ExportRaw { book, dest } => format!("copy the file of \u{201c}{book}\u{201d} as it is to {}", dest.display()),
+            Job::Backups => "read the backups".to_owned(),
+            Job::CheckFolder { path } => format!("check {} as the extra backup folder", path.display()),
+            Job::SetFolder { path: Some(path) } => format!("copy backups to {} from now on", path.display()),
+            Job::SetFolder { path: None } => "stop copying backups to another folder".to_owned(),
+            Job::RetryFolder => "try the extra backup folder again".to_owned(),
+            Job::RemoveReadable { name } => format!("remove the readable backups of \u{201c}{name}\u{201d}"),
         }
     }
 }
@@ -99,7 +107,33 @@ impl Reply {
                 Ok(went) => format!("\u{201c}{name}\u{201d} is in the Trash, at {}", went.display()),
                 Err(why) => format!("\u{201c}{name}\u{201d} wasn't moved to the Trash: {why}"),
             },
+            Reply::CsvWritten { dest, rows, result } => format!("writing a CSV of {rows} rows to {}: {}", dest.display(), match result { Ok(()) => "written".to_owned(), Err(e) => format!("{e:?}") }),
             Reply::Exported { dest, result } => format!("exporting to {}: {}", dest.display(), outcome(result)),
+            Reply::Newer { name, .. } => format!("\u{201c}{name}\u{201d} was saved by a newer Money and can't be read here; left as it is"),
+            Reply::Backups(state) => {
+                let copies: usize = state.books.iter().map(|b| b.copies.len()).sum();
+                let folder = match &state.folder {
+                    Some(f) => format!("; extra folder {}{}", f.path.display(), match f.failure {
+                        Some(crate::backups::state::Failure::Unavailable) => " (unavailable)",
+                        Some(crate::backups::state::Failure::Failed) => " (the last copy failed)",
+                        None => "",
+                    }),
+                    None => String::new(),
+                };
+                match &state.status {
+                    crate::backups::state::Status::Failed(e) => format!("the backups couldn't be read: {e}"),
+                    _ => format!("{copies} backup(s) of {} book(s), {} deleted{folder}", state.books.len(), state.deleted().count()),
+                }
+            }
+            Reply::FolderChecked { path, result } => match result {
+                Ok(()) => format!("{} can be the extra backup folder", path.display()),
+                Err(p) => format!("{} can't be the extra backup folder: {}", path.display(), p.words()),
+            },
+            Reply::FolderDone { path: Some(path), failed: Some(why) } => format!("{} wasn't made the extra backup folder: {why}", path.display()),
+            Reply::FolderDone { path: Some(path), failed: None } => format!("{} was looked at for the extra backup folder", path.display()),
+            Reply::FolderDone { path: None, .. } => "the extra backup folder was looked at again".to_owned(),
+            Reply::ReadableBackups { name, count } => format!("\u{201c}{name}\u{201d} has {count} readable backup(s) left on this Mac"),
+            Reply::ReadableRemoved { name, removed, failed } => format!("removed {removed} readable backup(s) of \u{201c}{name}\u{201d}; {failed} couldn't be removed"),
         }
     }
 }

@@ -3,6 +3,7 @@
 #![deny(unsafe_code)]
 
 mod app;
+mod backups;
 mod books;
 mod log;
 mod menu;
@@ -23,6 +24,8 @@ mod keyboard_tests;
 mod ui;
 mod view_prefs;
 
+mod cashflow;
+mod csv;
 mod expenses;
 mod networth;
 mod overview;
@@ -41,11 +44,19 @@ fn scenes() -> Vec<Scene> {
     let mut all: Vec<Scene> = Vec::new();
     all.extend_from_slice(overview::SCENES);
     all.extend_from_slice(networth::SCENES);
-    all.extend_from_slice(expenses::SCENES);
+    all.extend_from_slice(expenses::scenes::SCENES);
+    all.extend_from_slice(expenses::scenes_more::SCENES);
+    all.extend_from_slice(cashflow::SCENES);
+    all.extend_from_slice(networth::scenes_saved::SCENES);
+    all.extend_from_slice(networth::scenes_holdings::SCENES);
+    all.extend_from_slice(csv::SCENES);
     all.extend_from_slice(projections::SCENES);
+    all.extend_from_slice(projections::scenes_inflation::SCENES);
+    all.extend_from_slice(projections::scenes_goals::SCENES);
     all.extend_from_slice(pay::SCENES);
     all.extend_from_slice(retirement::SCENES);
     all.extend_from_slice(settings::SCENES);
+    all.extend_from_slice(backups::SCENES);
     all.extend_from_slice(books::scenes::SCENES);
     all.extend_from_slice(ui::gallery::SCENES);
     all
@@ -120,6 +131,9 @@ fn start_log(view: &view_prefs::ViewPrefs, root: Option<&std::path::Path>) -> lo
     log
 }
 
+/// The data folder, held while the app runs (`books::single`).
+static HELD: std::sync::OnceLock<books::single::DataLock> = std::sync::OnceLock::new();
+
 fn main() {
     #[cfg(target_os = "macos")]
     rune::prewarm_gpu();
@@ -136,19 +150,42 @@ fn main() {
     // Move the old money.json into Books and open a book before the event loop starts, so
     // the first frame shows it and no file I/O happens during frames.
     let root = store::data_dir();
+    // One copy of the app at a time: a second one says so and quits before it reads or
+    // writes anything (`books::single`). Held until the process ends.
+    let mut unlocked = None;
+    if let Some(r) = &root {
+        match books::single::acquire(r) {
+            Ok(held) => {
+                HELD.set(held).ok();
+            }
+            Err(books::single::Held::Elsewhere) => {
+                let (title, words) = books::single::ALREADY_OPEN;
+                rune::MessageDialog::new(title).detail(words).kind(rune::MessageKind::Info).button(rune::MessageButton::default_action("OK")).show();
+                return;
+            }
+            // The lock couldn't be taken (an unwritable folder, or a lock file Money can't
+            // open): the app goes on, but runs nothing that assumes it is alone and says so
+            // above every screen (`migrate::NOT_ALONE`).
+            Err(books::single::Held::Io(e)) => unlocked = Some(e),
+        }
+    }
     let log = start_log(&view, root.as_deref());
+    let unlocked_owns = unlocked.is_none();
+    if let Some(e) = unlocked {
+        log.line("app", format!("the data folder couldn't be locked for this copy of Money ({e})"));
+    }
     // The Keychain: a book unlocked within the set time opens without asking.
     let vault = books::vault::Vault::system(view.lock_after(), log.clone());
     let keys = books::vault::Keys::default();
     let startup = match &root {
         Some(r) => {
             let security = view.book.as_deref().and_then(|last| books::vault::prime(&vault, &keys, &books::folder::book_path(r, last)));
-            let mut startup = books::migrate::startup_with(r, view.book.as_deref(), &keys);
+            let mut startup = books::migrate::startup_owning(r, view.book.as_deref(), &keys, unlocked_owns);
             // Only the book that was primed has this lock (another may have opened instead).
             startup.security = security.filter(|_| startup.open.as_ref().map(|(n, _)| n.as_str()) == view.book.as_deref());
             startup
         }
-        None => books::migrate::Startup { books: Vec::new(), open: None, locked: None, security: None, notices: Vec::new(), migrated: None },
+        None => books::migrate::Startup { books: Vec::new(), open: None, locked: None, newer: None, security: None, notices: Vec::new(), migrated: None },
     };
     log.line(
         "app",
@@ -156,10 +193,12 @@ fn main() {
             "{} book(s) in the folder; last open: {}; opened: {}{}",
             startup.books.len(),
             view.book.as_deref().unwrap_or("none"),
-            match (&startup.open, &startup.locked) {
-                (Some((name, _)), _) => format!("\u{201c}{name}\u{201d}"),
-                (None, Some((name, ..))) => format!("\u{201c}{name}\u{201d}, locked"),
-                (None, None) => "none (the first-launch screen)".to_owned(),
+            match (&startup.open, &startup.locked, &startup.newer) {
+                (Some((name, d)), _, _) if d.is_newer() => format!("\u{201c}{name}\u{201d}, from a newer Money (read-only, level {})", d.level),
+                (Some((name, _)), _, _) => format!("\u{201c}{name}\u{201d}"),
+                (None, Some((name, ..)), _) => format!("\u{201c}{name}\u{201d}, locked"),
+                (None, None, Some((name, ..))) => format!("\u{201c}{name}\u{201d}, from a newer Money this build can\u{2019}t read"),
+                (None, None, None) => "none (the first-launch screen)".to_owned(),
             },
             if startup.notices.is_empty() { String::new() } else { format!("; said: {}", startup.notices.join(" ")) },
         ),
