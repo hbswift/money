@@ -10,7 +10,7 @@ use rune_kit::Kit;
 
 use crate::app::App;
 use crate::model::saved_links::{LinkChange, LinkKind, gains_bills, link_changes};
-use crate::model::{BillId, Data, ReminderId};
+use crate::model::{AccountId, BillId, Data, ReminderId};
 use crate::ui::ConfirmDialog;
 
 /// The edit that asked, to be run again once the owner agrees.
@@ -73,6 +73,19 @@ impl App {
                 changes.retain(|c| !(c.account == ln.account && c.from == f.from && c.to == f.to));
                 changes.push(LinkChange { kind: LinkKind::Replaced, account: ln.account, from: f.from, to: f.to, first: e.date, through: l.date.add_days(-1), amount: typed, draft: true });
             }
+            // An adjustment staged in Money in and out (or being typed in the debt's payments)
+            // that the edit would leave with no bill is asked about like a saved one.
+            for ln in &f.lines {
+                let open = f.adjust.as_ref().filter(|a| a.account == ln.account).and_then(|a| a.draft.parse(sym, true).ok().filter(|_| !a.draft.edit.text.trim().is_empty()));
+                let Some(adj) = open.or(ln.adjustment) else { continue };
+                let loses = crate::model::saved_links::linked(&self.data, ln.account, f.from, f.to) > 0 && crate::model::saved_links::linked(trial, ln.account, f.from, f.to) == 0;
+                let (Some(e), Some(l)) = (trial.snapshot(f.from), trial.snapshot(f.to)) else { continue };
+                if !loses {
+                    continue;
+                }
+                changes.retain(|c| !(c.account == ln.account && c.from == f.from && c.to == f.to));
+                changes.push(LinkChange { kind: LinkKind::Orphaned, account: ln.account, from: f.from, to: f.to, first: e.date, through: l.date.add_days(-1), amount: adj, draft: true });
+            }
             changes.sort_by_key(|c| c.first);
         }
         changes
@@ -91,12 +104,20 @@ impl App {
     }
 
     /// A debt's payments left with no linked bill (the last one unlinked or deleted from
-    /// inside it) go back to Money in and out (B4 point 8), its adjustment draft with them.
+    /// inside it) go back to Money in and out (B4 point 8), its adjustment draft with them,
+    /// and any adjustment staged there for a debt with no linked bill left goes too (the
+    /// owner agreed to that first: [`App::link_changes_to`]).
     pub fn settle_saved_adjust(&mut self) {
         let Some(f) = &mut self.networth.saved else { return };
-        let Some(a) = &f.adjust else { return };
-        if crate::model::saved_links::linked(&self.data, a.account, f.from, f.to) == 0 {
+        let (from, to) = (f.from, f.to);
+        let unlinked = |a: AccountId| crate::model::saved_links::linked(&self.data, a, from, to) == 0;
+        if f.adjust.as_ref().is_some_and(|a| unlinked(a.account)) {
             f.adjust = None;
+        }
+        for ln in f.lines.iter_mut().filter(|l| l.adjustment.is_some()) {
+            if unlinked(ln.account) {
+                ln.adjustment = None;
+            }
         }
     }
 

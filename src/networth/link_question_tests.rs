@@ -216,3 +216,36 @@ fn the_payments_close_when_their_last_bill_goes() {
     frames(&mut rt, 2);
     assert!(rt.state.networth.saved.as_ref().is_some_and(|f| f.adjust.is_none()), "back to Money in and out");
 }
+
+/// Astra round 2, 4 and Gemini round 2, 7: an adjustment staged in Money in and out (not
+/// saved yet) that an edit would leave with no bill is asked about first; agreeing clears
+/// it with the open draft, so linking the bill again never brings it back.
+#[test]
+fn a_staged_adjustment_is_asked_about_and_goes_with_its_last_bill() {
+    let mut app = App::scene(household(), Route::NetWorth);
+    let (m, e, l, bill) = ids(&app.data);
+    app.open_saved_pair(e, l);
+    app.open_saved_payments(m);
+    if let Some(a) = app.networth.saved.as_mut().and_then(|f| f.adjust.as_mut()) {
+        a.draft.edit = rune::TextEdit::new("-100");
+    }
+    app.apply_saved_adjustment();
+    app.open_saved_payments(m);
+    // The only bill's link cleared from its form.
+    app.open_edit_bill(bill);
+    if let Some(f) = &mut app.expenses.form { f.debt = None; }
+    assert!(app.submit_bill_form().is_none(), "asked, not saved");
+    let q = app.networth.link_question.clone().unwrap_or_else(|| panic!("no question"));
+    assert_eq!(q.changes.iter().map(|c| c.amount).collect::<Vec<_>>(), [Money::from_cents(-10_000)]);
+    // Continue: the bill is unlinked and the staged adjustment and its draft go.
+    let mut tx = rune::Tx::default();
+    app.answer_link_question(&mut tx);
+    assert_eq!(app.data.bill(bill).and_then(|b| b.debt), None);
+    let f = app.networth.saved.as_ref().unwrap_or_else(|| panic!("Money in and out stays"));
+    assert!(f.adjust.is_none());
+    assert!(f.lines.iter().all(|ln| ln.adjustment.is_none()));
+    // Linked again and saved: the bill alone.
+    app.edit(|d| if let Some(b) = d.bills.iter_mut().find(|b| b.id == bill) { b.debt = Some(m); });
+    app.save_saved_amounts();
+    assert_eq!(app.data.paid_pair(m, e, l).amount, Some(Money::from_cents(264_000)));
+}
