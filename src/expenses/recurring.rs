@@ -189,7 +189,7 @@ impl App {
 
 /// The Recurring bills view.
 pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El, row_of: impl Fn(Option<El>) -> El) -> Screen {
-    super::reminder_form::dialogs(s, k, layer);
+    super::reminder_form::dialogs(s, k, layer, cx.window_size().1 < 700.0);
     let header = TopBar::new("Expenses").action(add);
     let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
     let compact = crate::ui::page_width(cx.window_size().0, sidebar) < 682.0;

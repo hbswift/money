@@ -242,3 +242,22 @@ fn deleting_an_answering_bill_says_the_reminder_opens_again() {
     crate::testutil::frames(&mut rt, 30);
     assert!(crate::testutil::shows_text(&rt.accessibility_json(), "The Nov 15, 2026 reminder for EdLoan Services is open again."));
 }
+
+/// Round 4's follow-up: Use an existing bill with every candidate listed, at the smallest
+/// window: the list is three rows, so the question and "This also links the bill to …" sit
+/// above the footer, not below the body's fold (at the default size, with five rows, too).
+#[test]
+fn use_existing_keeps_its_question_in_view_at_the_smallest_window() {
+    let scene = super::scenes_more::SCENES.iter().find(|(n, _)| *n == "expenses-recurring-choose-many").unwrap_or_else(|| panic!("scene"));
+    for size in [crate::shell::MIN_WINDOW_SIZE, crate::shell::WINDOW_SIZE] {
+        let mut app = App::scene(household(), Route::Expenses);
+        (scene.1)(&mut app);
+        let mut rt = crate::rune_app().init(move || app).headless_runtime(size, rune::Env::new(false, 1.0));
+        rt.set_strict_keys(true);
+        rt.frame(0.0);
+        crate::testutil::frames(&mut rt, 3);
+        let rect = |key: &str| rt.presented(key).map(|r| r.0).unwrap_or_else(|| panic!("no {key}"));
+        let (links, question, submit) = (rect("expenses/match/links"), rect("expenses/match/question"), rect("expenses/match/submit"));
+        assert!(question[1] < links[1] && links[1] + links[3] <= submit[1], "{size:?}: question {question:?}, links {links:?}, submit {submit:?}");
+    }
+}

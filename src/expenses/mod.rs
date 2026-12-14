@@ -50,7 +50,8 @@ pub fn shared_dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
 }
 
 fn recurring_dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
-    reminder_form::dialogs(s, k, layer);
+    // Off Expenses only a match review opens (never Use an existing bill's list).
+    reminder_form::dialogs(s, k, layer, false);
 }
 
 /// A category's name as Expenses shows it (archived and unknown marked).
