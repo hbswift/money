@@ -27,3 +27,29 @@ fn by_kind_and_the_review() {
     let roth = r.iter().find(|x| d.account(x.account).is_some_and(|a| a.name == "Roth IRA")).unwrap_or_else(|| panic!("roth"));
     assert_eq!((roth.holdings, roth.over()), (Money::from_cents(5_014_000), Some(Money::from_cents(182_406))));
 }
+
+/// Astra round 2, 10: a holding's page shows one price only when every holding has it (to
+/// eight decimals), takes a coin's fetched price while it still gives the value, and never
+/// compares a price quoted in another currency.
+#[test]
+fn prices_are_each_holdings_own_never_an_average() {
+    use crate::model::holdings::{HoldingInput, Quantity};
+    use crate::model::prices::Quote;
+    let mut d = Data::new_file();
+    let a = d.add_account("Brokerage", crate::model::AccountCategory::Investment);
+    let input = |q: &str, cents: i64| HoldingInput { ticker: "VTI".into(), quantity: Quantity::parse(q).unwrap_or_default(), value: Money::from_cents(cents), ..Default::default() };
+    let one = d.add_holding(a, input("1", 1_000));
+    let two = d.add_holding(a, input("1", 2_000));
+    let h = |d: &Data, id| d.holdings.iter().find(|h| h.id == id).cloned().unwrap_or_else(|| panic!("holding"));
+    let (h1, h2) = (h(&d, one), h(&d, two));
+    assert_eq!(prices_of([&h1, &h2], "USD"), Prices::Vary, "$10 and $20 are not $15");
+    assert_eq!(prices_of([&h1], "USD"), Prices::Same(10.0));
+    // A coin: 0.0001 at a quote of 47,426 is stored as $4.74; its price is the quote.
+    let coin = HoldingInput { coin: "bitcoin".into(), quantity: Quantity::parse("0.0001").unwrap_or_default(), value: Money::from_cents(474), ..Default::default() };
+    let c = d.add_holding(a, coin);
+    if let Some(x) = d.holdings.iter_mut().find(|x| x.id == c) { x.quote = Some(Quote { price: 47_426.0, currency: "USD".into(), at: 0 }); }
+    assert_eq!(prices_of([&h(&d, c)], "USD"), Prices::Same(47_426.0));
+    // Quoted in another currency: no price in the book's money to compare.
+    if let Some(x) = d.holdings.iter_mut().find(|x| x.id == one) { x.quote = Some(Quote { price: 9.0, currency: "EUR".into(), at: 0 }); }
+    assert_eq!(prices_of([&h(&d, one)], "USD"), Prices::Unknown);
+}

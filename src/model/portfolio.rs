@@ -127,6 +127,50 @@ pub fn units(h: &Holding) -> f64 {
     }
 }
 
+/// One holding's price per comparable unit (a share, a coin, a troy ounce) in the book's
+/// money (`currency`): its fetched price while it still yields the stored value, else value ÷
+/// units ([`Holding::price`]). `None` with no quantity or value, or when its quote is in
+/// another currency (never taken for a price in the book's money: B8, aggregation 5).
+pub fn unit_price(h: &Holding, currency: &str) -> Option<f64> {
+    if h.quote.as_ref().is_some_and(|q| q.currency != currency) {
+        return None;
+    }
+    let p = h.price(currency)?;
+    // Grams are priced per troy ounce: the same as `units` counts them.
+    Some(p).filter(|p| p.is_finite() && *p > 0.0)
+}
+
+/// What several holdings' prices come to (B8, aggregation 6): the one price they all have, to
+/// eight decimals; never an average.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Prices {
+    Same(f64),
+    /// Known, and not all the same.
+    Vary,
+    /// One or more has no price to compare.
+    Unknown,
+}
+
+/// [`Prices`] for `holdings`.
+pub fn prices_of<'a>(holdings: impl IntoIterator<Item = &'a Holding>, currency: &str) -> Prices {
+    let eight = |p: f64| (p * 1e8).round() as i128;
+    let mut first: Option<f64> = None;
+    let mut vary = false;
+    for h in holdings {
+        let Some(p) = unit_price(h, currency) else { return Prices::Unknown };
+        match first {
+            None => first = Some(p),
+            Some(f) if eight(f) != eight(p) => vary = true,
+            Some(_) => {}
+        }
+    }
+    match first {
+        None => Prices::Unknown,
+        Some(_) if vary => Prices::Vary,
+        Some(f) => Prices::Same(f),
+    }
+}
+
 impl Data {
     /// The holdings Holdings shows: active asset accounts' (optionally one kind).
     fn shown_holdings(&self, kind: Option<KindKey>) -> (Vec<&Holding>, usize) {

@@ -7,7 +7,7 @@ use rune::{El, Tx, col, el, icon, row, text};
 use rune_kit::{Kit, Select, SelectOption, SelectState};
 
 use crate::app::App;
-use crate::model::portfolio::{By, Group, KindKey, Portfolio};
+use crate::model::portfolio::{By, Group, KindKey, Portfolio, Prices, prices_of};
 use crate::model::{AccountId, Money};
 use crate::ui::graphics::ring;
 use crate::ui::{EmptyState, FormDialog, icons, theme};
@@ -329,9 +329,11 @@ pub fn group_page(s: &App, k: &Kit, g: &Group, p: &Portfolio) -> crate::ui::Scre
             None => rows.push((h.account, units, !h.quantity.is_zero(), h.value)),
         }
     }
-    let prices: Vec<Option<f64>> = rows.iter().map(|(_, q, known, v)| (*known && *q > 0.0 && v.is_positive()).then(|| v.to_units_f64() / q)).collect();
-    // The same price to eight decimals (a sub-cent coin's prices differ well within a cent).
-    let same = prices.first().copied().flatten().filter(|p0| prices.iter().all(|p| p.is_some_and(|x| (x - p0).abs() <= p0.abs() * 1e-9)));
+    // Each holding's own price (its quote while it still gives the value), compared to eight
+    // decimals; one price is shown only when every holding has it, never an average.
+    let code = d.currency_code();
+    let prices: Vec<Prices> = rows.iter().map(|(id, ..)| prices_of(members.iter().copied().filter(|h| h.account == *id), &code)).collect();
+    let same = match prices_of(members.iter().copied(), &code) { Prices::Same(p) => Some(p), _ => None };
     let per = if ticker { "Value per share" } else if metal { "Value per troy ounce" } else { "Value per unit" };
     let amount_words = |q: f64| if metal { format!("{} oz t", quantity_words(q)) } else { quantity_words(q) };
     let figure = |label: &str, value: String, under: String| col().grow(1.0).w(0.0).gap(3.0)
@@ -365,7 +367,11 @@ pub fn group_page(s: &App, k: &Kit, g: &Group, p: &Portfolio) -> crate::ui::Scre
             .on_press(move |s: &mut App, _: &mut Tx| { s.networth.portfolio.group = None; s.open_account(id); })
             .child(cell(0, text(acc.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate(), false))
             .child(cell(1, text(if *known { amount_words(*units) } else { "\u{2014}".into() }).font(theme::tabular(k.ty.ui)).color(k.c.text_base), true))
-            .child(cell(2, text(price.map_or_else(|| "\u{2014}".into(), |p| crate::model::holdings::Holding::price_words(p, sym))).font(theme::tabular(k.ty.ui)).color(k.c.text_base), true))
+            .child(cell(2, text(match price {
+                Prices::Same(p) => crate::model::holdings::Holding::price_words(*p, sym),
+                Prices::Vary => "Varies".into(),
+                Prices::Unknown => "\u{2014}".into(),
+            }).font(theme::tabular(k.ty.ui)).color(k.c.text_base), true))
             .child(cell(3, row().w_full().gap(8.0).items_center()
                 .child(row().grow(1.0).w(0.0).pl(8.0).child(el().w_frac(share).h(6.0).radius(3.0).fill(theme::book_ink(k, s.book_color()))))
                 .child(text(format!("{:.1}%", share * 100.0)).font(theme::tabular(k.ty.ui)).color(k.c.text_muted)), false))
