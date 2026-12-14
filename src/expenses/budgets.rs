@@ -162,7 +162,7 @@ fn tables(s: &App, k: &Kit, layer: &mut Vec<El>, place: Place, view: BudgetView,
     };
     let (year_monthly, yearly) = s.data.budget_year(year, month, s.today);
     let monthly = if view == BudgetView::Month { s.data.budget_month(year, month, s.today) } else { year_monthly };
-    let first = s.data.first_budget_month(year).unwrap_or(1);
+    let first = s.data.first_budget_month(year, s.today).unwrap_or(1);
     let month_name = Date::new(year, month, 1).map_or_else(String::new, |d| d.month_long().to_owned());
     let this_month = year == s.today.year() && month == s.today.month();
     let cutoff = Date::new(year, month, 1).map_or(s.today, |d| d.last_of_month().min(s.today));
@@ -194,7 +194,7 @@ fn tables(s: &App, k: &Kit, layer: &mut Vec<El>, place: Place, view: BudgetView,
             .child(caption(format!("{} over", (-l.remaining()).format(sym)), crate::ui::loss(k))),
         None => row().child(caption("No categories over budget".into(), k.c.text_muted)),
     };
-    let since = (first > 1 && s.data.first_bill_date().is_some_and(|d| d.year() == year)).then(|| format!(" \u{b7} Since {}", Date::new(year, first, 1).map_or_else(String::new, |d| d.month_year())));
+    let since = (first > 1 && s.data.first_elapsed_bill(s.today).is_some_and(|d| d.year() == year)).then(|| format!(" \u{b7} Since {}", Date::new(year, first, 1).map_or_else(String::new, |d| d.month_year())));
     let cells = [
         (titles[0].clone(), spent, caption(format!("Through {} {}{}", through.month_short(), through.day(), since.unwrap_or_default()), k.c.text_muted), k.c.text_base),
         (titles[1].clone(), target, caption(if lines.len() == 1 { "1 category".to_owned() } else { format!("{} categories", lines.len()) }, k.c.text_muted), k.c.text_base),
@@ -254,7 +254,7 @@ fn tables(s: &App, k: &Kit, layer: &mut Vec<El>, place: Place, view: BudgetView,
 
 /// The month picker over the monthly table.
 fn month_select(s: &App, k: &Kit, layer: &mut Vec<El>, place: Place) -> El {
-    let first = s.data.first_budget_month(place.year).unwrap_or(1);
+    let first = s.data.first_budget_month(place.year, s.today).unwrap_or(1);
     let last = last_month(place.year, s.today);
     let options: Vec<SelectOption> = (first..=last.max(first))
         .filter_map(|m| Date::new(place.year, m, 1).map(|d| SelectOption::new(m.to_string(), d.month_long())))
@@ -351,7 +351,7 @@ pub fn page_button(k: &Kit, key: &str, label: &str, glyph: &'static rune::Icon, 
 /// Moves the grid's last visible month by `by` (clamped to the year's covered months).
 pub fn move_grid(s: &mut App, by: i32) {
     let today = s.today;
-    let first = s.data.first_budget_month(s.budget_place().year).unwrap_or(1);
+    let first = s.data.first_budget_month(s.budget_place().year, today).unwrap_or(1);
     s.set_budget_place(|p| {
         let last = last_month(p.year, today);
         p.grid_end = (p.grid_end as i32 + by).clamp(first as i32, last as i32) as u32;

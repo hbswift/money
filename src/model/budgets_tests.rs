@@ -73,3 +73,21 @@ fn remaining_words() {
     assert_eq!(limit_words(cents(300_000), "$"), "$3,000");
     assert_eq!(limit_words(cents(8_499), "$"), "$84.99");
 }
+
+/// Astra round 3, 11: a first bill dated after today starts nothing: the year's monthly
+/// targets still count from January.
+#[test]
+fn a_first_bill_dated_ahead_doesnt_move_the_budgets_start() {
+    let mut d = household();
+    let today = crate::model::demo::today();
+    d.bills.clear();
+    d.reminders.clear();
+    let before: Money = d.budget_year(2026, 11, today).0.iter().map(|l| l.target).sum();
+    assert_eq!(before, cents(4_917_000));
+    let mut bill = household().bills[0].clone();
+    bill.date = crate::model::Date::new(2026, 12, 1).unwrap_or(today);
+    d.bills.push(bill);
+    assert_eq!(d.first_budget_month(2026, today), Some(1));
+    let after: Money = d.budget_year(2026, 11, today).0.iter().map(|l| l.target).sum();
+    assert_eq!(after, before);
+}

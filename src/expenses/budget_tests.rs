@@ -224,3 +224,24 @@ fn show_bill_clears_a_filter_that_would_hide_it() {
     assert!(rt.state.data.matching_in(shown, rt.state.expenses.scope, rt.state.expenses.category, "").contains(&id), "the selected bill is in the list");
     assert!(rt.state.expenses.bills.is_selected(&crate::expenses::bills::row_id(id)));
 }
+
+/// Astra round 3, 11: a book whose only bill is dated ahead shows this year's monthly budget
+/// from January, not "Dec – Nov" and nothing.
+#[test]
+fn a_bill_dated_ahead_leaves_this_years_budget_from_january() {
+    let mut d = crate::model::household::household();
+    let mut bill = d.bills[0].clone();
+    d.bills.clear();
+    d.reminders.clear();
+    bill.date = crate::model::Date::new(2026, 12, 1).unwrap_or_else(|| panic!("date"));
+    d.bills.push(bill);
+    let mut app = App::scene(d, Route::Expenses);
+    app.expenses.view = super::View::Budgets;
+    app.expenses.budget_view = super::budgets::BudgetView::Year;
+    let mut rt = crate::testutil::runtime(app);
+    crate::testutil::frames(&mut rt, 3);
+    let tree = rt.accessibility_json();
+    assert!(crate::testutil::shows_text(&tree, "Budget for Jan \u{2013} Nov"), "{tree}");
+    assert!(!crate::testutil::shows_text(&tree, "Dec \u{2013} Nov"), "{tree}");
+    assert!(crate::testutil::shows_text(&tree, "$49,170"), "{tree}");
+}

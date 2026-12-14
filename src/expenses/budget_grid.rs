@@ -15,7 +15,7 @@ use crate::ui::{badges, icons, theme};
 pub fn grid(s: &App, k: &Kit, place: Place, compact: bool) -> El {
     let sym = s.symbol();
     let year = place.year;
-    let first = s.data.first_budget_month(year).unwrap_or(1);
+    let first = s.data.first_budget_month(year, s.today).unwrap_or(1);
     let last = last_shown(s, year);
     let count = if compact { 3 } else { 6 };
     let end = place.grid_end.clamp(first, last.max(first));

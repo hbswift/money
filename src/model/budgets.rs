@@ -98,10 +98,16 @@ impl Data {
         self.bills.iter().filter(|b| b.category == category && period.contains(b.date)).map(|b| b.amount).sum()
     }
 
-    /// The first month counted in `year`: January, or the month of the book's first bill
-    /// when tracking began that year. `None` when tracking began later.
-    pub fn first_budget_month(&self, year: i32) -> Option<u32> {
-        match self.first_bill_date() {
+    /// The first bill dated on or before `today` (a bill dated ahead hasn't started anything).
+    pub fn first_elapsed_bill(&self, today: Date) -> Option<Date> {
+        self.bills.iter().map(|b| b.date).filter(|d| *d <= today).min()
+    }
+
+    /// The first month counted in `year`: January, or the month of the book's first bill (on
+    /// or before `today`) when tracking began that year. `None` when tracking began later.
+    /// With no bill yet, January: targets start with the year.
+    pub fn first_budget_month(&self, year: i32, today: Date) -> Option<u32> {
+        match self.first_elapsed_bill(today) {
             Some(d) if d.year() == year => Some(d.month()),
             Some(d) if d.year() > year => None,
             _ => Some(1),
@@ -130,7 +136,7 @@ impl Data {
     /// Monthly targets over the year so far (one limit per covered month through `month`),
     /// and yearly targets against the year's bills to `today`.
     pub fn budget_year(&self, year: i32, month: u32, today: Date) -> (Vec<Line>, Vec<Line>) {
-        let first = self.first_budget_month(year).unwrap_or(13);
+        let first = self.first_budget_month(year, today).unwrap_or(13);
         let covered = i64::from((month + 1).saturating_sub(first));
         let from = Date::new(year, first.min(12), 1).unwrap_or(today);
         let end = Date::new(year, month, 1).map_or(today, |d| d.last_of_month().min(today.max(d)));
@@ -159,7 +165,7 @@ impl Data {
         if !self.bills.iter().any(|b| b.category == category && p.contains(b.date)) {
             return None;
         }
-        let first = self.first_budget_month(year - 1)?;
+        let first = self.first_budget_month(year - 1, p.to)?;
         let months = i64::from(13 - first);
         let total = self.category_spent(category, p).cents();
         Some(Money::from_cents((total + total.signum() * (months / 2)) / months))
