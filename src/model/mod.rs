@@ -37,6 +37,7 @@ pub mod retention;
 pub mod saved;
 pub mod saved_links;
 pub mod goals;
+pub mod grouping;
 pub mod month;
 pub mod inflation;
 pub mod spending;
