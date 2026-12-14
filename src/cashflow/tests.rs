@@ -279,3 +279,25 @@ fn the_first_month_of_the_last_12_months_says_its_payments_are_outside_the_dates
     let tree = rt.accessibility_json();
     assert!(crate::testutil::shows_text(&tree, "Mortgage bill outside these dates."), "{tree}");
 }
+
+/// Gemini round 2, 4: income recorded, but none in the chosen dates: the no-income page
+/// (22), not a blank source and a button that does nothing.
+#[test]
+fn income_with_none_in_the_dates_shows_the_no_income_page() {
+    let mut app = App::scene(household(), Route::CashFlow);
+    app.cashflow.income = true;
+    app.cashflow.period = Some(crate::model::periods::Choice::Year(2024));
+    let mut rt = crate::testutil::runtime(app);
+    crate::testutil::frames(&mut rt, 2);
+    let tree = rt.accessibility_json();
+    assert!(crate::testutil::shows_text(&tree, "No income recorded for 2024"), "{tree}");
+    assert!(!crate::testutil::shows_text(&tree, "No income from"), "{tree}");
+    // A source filter left on a source no receipt has any more says so plainly.
+    let mut app = App::scene(household(), Route::CashFlow);
+    app.cashflow.income = true;
+    app.cashflow.source = Some("gone".into());
+    let mut rt = crate::testutil::runtime(app);
+    crate::testutil::frames(&mut rt, 2);
+    let tree = rt.accessibility_json();
+    assert!(crate::testutil::shows_text(&tree, "No income from this source in this period"), "{tree}");
+}

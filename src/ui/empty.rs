@@ -59,10 +59,19 @@ impl EmptyState {
         self
     }
 
-    /// A neutral button before the primary one (66: "Choose dates…" beside "Add bill…").
+    /// A neutral button before the primary one (66: "Choose dates…" beside "Add bill…"),
+    /// one that only looks: on in a book that can't be changed.
     pub fn before_action<S: 'static>(mut self, key: &str, label: &str, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
         let (key, label) = (key.to_owned(), label.to_owned());
         self.before = Some(Box::new(move |k: &Kit| Button::new(label).variant(ButtonVariant::Neutral).on_press(f).build(k).key(key)));
+        self
+    }
+
+    /// [`EmptyState::before_action`] for a button that changes the book ("Add bill…"): off
+    /// while it can't be changed.
+    pub fn before_edit_action<S: 'static>(mut self, key: &str, label: &str, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
+        let (key, label) = (key.to_owned(), label.to_owned());
+        self.before = Some(Box::new(move |k: &Kit| Button::new(label).variant(ButtonVariant::Neutral).disabled(super::edits::locked()).on_press(f).build(k).key(key)));
         self
     }
 

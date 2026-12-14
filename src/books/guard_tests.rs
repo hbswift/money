@@ -177,3 +177,23 @@ fn what_only_looks_filters_or_goes_elsewhere_stays_on() {
     assert!(!off(&tree, "settings/new-book"), "{tree}");
     assert!(!rt.state.is_dirty());
 }
+
+/// Gemini round 2, 6: Cash flow's empty "Add bill…" is off in a newer Money's book, and the
+/// Overview's "Review {month}…" (which only looks) is on.
+#[test]
+fn cash_flows_empty_add_bill_is_off_and_the_overviews_review_is_on() {
+    let mut d = crate::model::Data::new_file();
+    d.level = LEVEL + 1;
+    let mut rt = runtime(App::scene(d, Route::CashFlow));
+    frames(&mut rt, 2);
+    let tree = rt.accessibility_json();
+    let add = node(&tree, "cashflow/blank-bill").unwrap_or_else(|| panic!("no Add bill: {tree}"));
+    assert!(has_state(add, "disabled"), "{add}");
+    let mut d = crate::model::household::missing_november_loans();
+    d.level = LEVEL + 1;
+    let mut rt = runtime(App::scene(d, Route::Overview));
+    frames(&mut rt, 2);
+    let tree = rt.accessibility_json();
+    let review = node(&tree, "overview/month/gaps-action").unwrap_or_else(|| panic!("no Review: {tree}"));
+    assert!(!has_state(review, "disabled"), "{review}");
+}

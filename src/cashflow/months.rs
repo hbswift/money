@@ -65,7 +65,7 @@ pub fn page(s: &App, k: &Kit, compact: bool) -> Vec<El> {
     if total.receipts == 0 && total.bills == 0 {
         return vec![EmptyState::new("No income or bills yet", "Record what arrived and log a bill to compare them.")
             .icon(&icons::COINS)
-            .before_action("cashflow/blank-bill", "Add bill\u{2026}", |s: &mut App, tx: &mut Tx| s.open_add_bill_focused(tx))
+            .before_edit_action("cashflow/blank-bill", "Add bill\u{2026}", |s: &mut App, tx: &mut Tx| s.open_add_bill_focused(tx))
             .action_icon(&icons::PLUS)
             .action("cashflow/blank-income", "Add income\u{2026}", |s: &mut App, tx: &mut Tx| s.open_receipt_form(tx))
             .build(k).key("cashflow/blank")];

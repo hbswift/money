@@ -70,6 +70,8 @@ fn line(s: &App, k: &Kit, sig: &Signal) -> Option<Line> {
         }
         Signal::Gaps { count, month } => {
             let label = format!("Review {}\u{2026}", month.month_long());
+            // The review only looks (its rows' actions follow the book's own lock).
+            let _looking = crate::ui::edits::looking();
             let button = buttons::secondary(label).control_size(rune_kit::ControlSize::Small)
                 .on_press(move |s: &mut App, _: &mut Tx| { s.navigate(Route::CashFlow); s.cashflow.review = Some(month); }).build(k).key("overview/month/gaps-action");
             Line { key: "overview/month/cash".into(), mark: cash_mark(k), title: "Cash flow".into(), under: format!("No bills linked to {count} loans"), end: End::Button(button), said: format!("Cash flow, no bills linked to {count} loans"), open: Some(open_cash), then: None }

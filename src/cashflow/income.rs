@@ -60,7 +60,8 @@ fn badge(_k: &Kit, ink: rune::Color, label: &str) -> El {
 pub fn page(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> Vec<El> {
     let span = s.cashflow_span();
     let all = s.data.receipts_in(span);
-    if s.data.receipts.is_empty() {
+    // No receipt in the chosen dates (whatever the source filter): 22, as By month says.
+    if all.is_empty() {
         let f = s.data.flow(span);
         return no_income(s, k, span, &f, &s.data.loan_gaps(span, s.today));
     }
@@ -126,9 +127,13 @@ pub fn page(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> Vec<El> {
             None => el().h(row_h),
         });
     if shown.is_empty() {
-        let name = key.as_ref().and_then(|k| names.iter().find(|x| payees::key(x) == *k).cloned()).unwrap_or_default();
+        // A source no receipt has any more (its last one deleted) has no spelling left.
+        let words = match key.as_ref().and_then(|k| names.iter().find(|x| payees::key(x) == *k)) {
+            Some(name) => format!("No income from {name} in this period"),
+            None => "No income from this source in this period".to_owned(),
+        };
         list = list.child(col().w_full().gap(6.0).items_center().py(18.0)
-            .child(text(format!("No income from {name} in this period")).font(k.ty.ui_medium).color(k.c.text_base))
+            .child(text(words).font(k.ty.ui_medium).color(k.c.text_base))
             .child(crate::ui::buttons::section_action("Show all sources").on_press(|s: &mut App, _: &mut Tx| s.cashflow.source = None).build(k).key("cashflow/source-all")));
     } else {
         list = list.child(rune::el().key("cashflow/receipts-scroll").w_full().h(row_h * shown.len().min(visible) as f32).scroll(rune::ScrollSpec::default()).child(rows));
