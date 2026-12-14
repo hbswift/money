@@ -35,6 +35,8 @@ mod tags_tests;
 mod tests;
 #[cfg(test)]
 mod drill_tests;
+#[cfg(test)]
+mod toolbar_tests;
 
 use rune::{Cx, El, Tx, row};
 use rune_kit::{Kit, SegmentedControl, SelectState, TableState};
@@ -61,9 +63,9 @@ pub fn category_name(d: &Data, id: CategoryId) -> String {
 pub use categories::{CategoriesDialog, CategoryForm};
 pub use tags::TagsDialog;
 
+use crate::instant::PickNow;
 use crate::app::App;
 use crate::model::expenses::{Period, Scope};
-use crate::instant::PickNow;
 use crate::model::periods::Choice;
 use crate::model::spending::Window;
 use crate::model::{BillId, CategoryId, Data, Date};
@@ -109,7 +111,8 @@ pub struct Ui {
     pub budget_view: budgets::BudgetView,
     /// Budgets' year, month and grid page (seeded from Spending on first arrival).
     pub budget_place: Option<budgets::Place>,
-    pub budget_year_menu: SelectState,
+    /// The Budgets year menu beside the title, while open.
+    pub budget_year_menu: bool,
     pub budget_month_menu: SelectState,
     /// The budget editor, while open.
     pub budget_editor: Option<budget_editor::BudgetEditor>,
@@ -196,7 +199,7 @@ impl Default for Ui {
         Ui {
             budget_view: Default::default(),
             budget_place: None,
-            budget_year_menu: SelectState::default(),
+            budget_year_menu: false,
             budget_month_menu: SelectState::default(),
             budget_editor: None,
             drill: None,

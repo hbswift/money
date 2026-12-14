@@ -22,16 +22,23 @@ pub struct DatesForm {
     pub to: DateDraft,
 }
 
+/// The button beside the title that opens a menu of what the view shows: Spending's period
+/// and Budgets' year are both this one, so the year sits in the same place, in the same type,
+/// in both views.
+pub fn trigger(k: &Kit, label: &str, on_press: impl Fn(&mut App, &mut Tx) + 'static) -> El {
+    Button::new(label.to_owned())
+        .variant(ButtonVariant::Ghost)
+        .trailing_with(|ink| rune::icon(&icons::CHEVRON_DOWN, 12.0).color(ink))
+        .on_press(on_press)
+        .build(k)
+}
+
 /// The picker beside the title: a menu named "Spending period, {selection}".
 pub fn picker(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     let ui = &s.expenses;
     let choice = ui.choice(s.today);
     let label = choice.label();
-    let trigger = Button::new(label.clone())
-        .variant(ButtonVariant::Ghost)
-        .trailing_with(|ink| rune::icon(&icons::CHEVRON_DOWN, 12.0).color(ink))
-        .on_press(|s: &mut App, _: &mut Tx| s.expenses.period_menu = !s.expenses.period_menu)
-        .build(k)
+    let trigger = trigger(k, &label, |s: &mut App, _: &mut Tx| s.expenses.period_menu = !s.expenses.period_menu)
         .key("expenses/period-button")
         .label(format!("Spending period, {label}"))
         .help(range_words(choice.resolve(s.today)));

@@ -5,7 +5,7 @@
 //! Budgets read every bill of the year, whatever Spending's filters say.
 
 use rune::{Align, Cx, El, Tx, col, el, icon, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit, SegmentedControl, Select, SelectOption};
+use rune_kit::{Button, ButtonVariant, ControlSize, Kit, Menu, MenuItem, SegmentedControl, Select, SelectOption};
 
 use super::summary::category_label;
 use crate::instant::PickNow;
@@ -68,29 +68,41 @@ impl App {
     }
 }
 
-/// The year select and the toolbar for Budgets.
+/// The year beside the title: the same menu button as Spending's period
+/// (`period::trigger`), so the title, the divider and the year stay put when the view
+/// changes.
 fn year_select(s: &App, k: &Kit, layer: &mut Vec<El>, year: i32) -> El {
-    let mut years: Vec<i32> = s.data.bill_years(s.today);
-    years.extend(s.data.budgets.iter().map(|t| t.year).filter(|y| *y <= s.today.year() + 1));
-    years.sort_unstable_by(|a, b| b.cmp(a));
-    years.dedup();
-    let options: Vec<SelectOption> = years.iter().map(|y| SelectOption::new(y.to_string(), y.to_string())).collect();
-    let current = year.to_string();
-    Select::options("expenses/budget-year", &options)
-        .label("Budget year")
-        .current(Some(&current))
-        .open_state(&s.expenses.budget_year_menu, |s: &mut App| &mut s.expenses.budget_year_menu)
-        .on_choose(|s: &mut App, id: &str, _: &mut Tx| {
-            if let Ok(y) = id.parse::<i32>() {
-                let today = s.today;
-                s.set_budget_place(|p| {
-                    p.year = y;
-                    p.month = last_month(y, today);
-                    p.grid_end = p.month;
-                });
-            }
-        })
-        .build(k, layer)
+    let label = year.to_string();
+    let trigger = super::period::trigger(k, &label, |s: &mut App, _: &mut Tx| s.expenses.budget_year_menu = !s.expenses.budget_year_menu)
+        .key("expenses/budget-year-button")
+        .label(format!("Budget year, {label}"));
+    let mut m = Menu::new("expenses/budget-year")
+        .trigger(trigger)
+        .open(s.expenses.budget_year_menu)
+        .min_width(217.0)
+        .max_width(217.0)
+        .focus_return("expenses/budget-year-button")
+        .on_close(|s: &mut App| s.expenses.budget_year_menu = false);
+    if s.expenses.budget_year_menu {
+        let mut years: Vec<i32> = s.data.bill_years(s.today);
+        years.extend(s.data.budgets.iter().map(|t| t.year).filter(|y| *y <= s.today.year() + 1));
+        years.sort_unstable_by(|a, b| b.cmp(a));
+        years.dedup();
+        m = m.group_label("Budget years");
+        for y in years {
+            m = m.item(MenuItem::new(y.to_string()).key(format!("expenses/budget-year-{y}")).checked(y == year)
+                .on_select(move |s: &mut App| {
+                    s.expenses.budget_year_menu = false;
+                    let today = s.today;
+                    s.set_budget_place(|p| {
+                        p.year = y;
+                        p.month = last_month(y, today);
+                        p.grid_end = p.month;
+                    });
+                }));
+        }
+    }
+    m.build(k, layer)
 }
 
 /// The Budgets view.
