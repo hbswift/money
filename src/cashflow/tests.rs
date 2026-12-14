@@ -449,6 +449,21 @@ fn a_month_with_nothing_recorded_shows_four_dashes() {
     assert!(crate::testutil::shows_text(sep, "$412.50"), "{sep}");
     let total = crate::testutil::node(&tree, "cashflow/total").unwrap_or_else(|| panic!("{tree}"));
     assert!(crate::testutil::shows_text(total, "$802.25"), "{total}");
+    // October's own detail dashes Spent too (review 6).
+    rt.update(|s, _| s.cashflow.month = Some(day(2026, 10, 1)));
+    crate::testutil::frames(&mut rt, 30);
+    let tree = rt.accessibility_json();
+    let detail = crate::testutil::node(&tree, "cashflow/month-detail").unwrap_or_else(|| panic!("{tree}"));
+    fn names(n: &serde_json::Value, out: &mut Vec<String>) {
+        out.extend(n.get("name").and_then(serde_json::Value::as_str).map(str::to_owned));
+        for c in n.get("children").and_then(serde_json::Value::as_array).into_iter().flatten() {
+            names(c, out);
+        }
+    }
+    let mut seen = Vec::new();
+    names(detail, &mut seen);
+    let at = seen.iter().position(|n| n == "Spent on all bills").unwrap_or_else(|| panic!("{seen:?}"));
+    assert_eq!(seen.get(at + 1).map(String::as_str), Some("\u{2014}"), "{seen:?}");
 }
 
 /// Round 4's follow-up: Review months… stays open while any month in it is still missing a
