@@ -120,7 +120,7 @@ fn update_balances_from_a_goals_page_comes_back_to_it() {
     assert_eq!((rt.state.route, rt.state.projections.goals.open), (Route::Projections, Some(goal)));
     assert!(shows_text(&rt.accessibility_json(), "Current balance"), "the goal's page");
     // From the menu (not a goal's page), the form closes on Net worth as before.
-    rt.update(|s, tx| crate::menu::update_balances(s, tx));
+    rt.update(crate::menu::update_balances);
     frames(&mut rt, 3);
     rt.click("networth/update/cancel");
     frames(&mut rt, 3);

@@ -110,3 +110,14 @@ fn an_archived_account_recorded_at_zero_keeps_the_goal_known() {
     if let Some(s) = d.snapshots.last_mut() { s.balances.retain(|b| b.account != hys); }
     assert!(d.goal_status(&g, 10).is_none());
 }
+
+/// The owner's call (2026-12-13): a goal's percentage rounds an exact half away from zero, as
+/// every other figure in Money does, not half to even as the handoff's shared rule says.
+#[test]
+fn a_goals_percentage_rounds_an_exact_half_away_from_zero() {
+    let at = |balance: i64| Status { balance: Money::from_cents(balance), as_of: crate::model::demo::today(), due_months: None, months: 0, tracks: Vec::new(), observed: None };
+    let target = Money::from_cents(10_000_000);
+    assert_eq!(at(625_000).percent_tenths(target), 63, "6.25% reads 6.3%");
+    assert_eq!(at(635_000).percent_tenths(target), 64, "6.35% reads 6.4%");
+    assert_eq!(at(-625_000).percent_tenths(target), -63);
+}
