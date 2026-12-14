@@ -194,7 +194,7 @@ impl App {
             return None;
         }
         let (editing, note) = (form.editing, form.note.value().to_owned());
-        let breaking = self.data.paid_in_broken_by(date, editing);
+        let breaking = self.data.paid_in_broken_by(date, editing, &balances);
         if breaking > 0 && !form.break_ok {
             form.breaking = Some(breaking);
             return None;

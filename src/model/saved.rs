@@ -167,29 +167,35 @@ impl Data {
         }
     }
 
-    /// Entries whose pair is no longer adjacent (a snapshot came between, or went).
+    /// Entries whose pair is no longer adjacent (a snapshot came between, or went), or whose
+    /// account no longer has a balance recorded at both ends (one was cleared).
     pub fn broken_paid_in(&self) -> usize {
-        self.paid_in.iter().filter(|p| !self.adjacent(p.from, p.to)).count()
+        self.paid_in.iter().filter(|p| !self.holds(p)).count()
     }
 
     /// Removes the entries [`Data::broken_paid_in`] counts.
     pub fn prune_paid_in(&mut self) {
-        let keep: Vec<bool> = self.paid_in.iter().map(|p| self.adjacent(p.from, p.to)).collect();
+        let keep: Vec<bool> = self.paid_in.iter().map(|p| self.holds(p)).collect();
         let mut it = keep.into_iter();
         self.paid_in.retain(|_| it.next().unwrap_or(false));
+    }
+
+    /// Whether `p` still stands: its pair adjacent, its account recorded at both ends.
+    fn holds(&self, p: &PaidIn) -> bool {
+        let recorded = |id: SnapshotId| self.snapshot(id).is_some_and(|s| s.balance(p.account).is_some());
+        self.adjacent(p.from, p.to) && recorded(p.from) && recorded(p.to)
     }
 
     fn adjacent(&self, from: SnapshotId, to: SnapshotId) -> bool {
         self.snapshot_after(from).is_some_and(|s| s.id == to)
     }
 
-    /// How many entries a snapshot dated `date` (new, or `moving` to that date) would break.
-    /// Worked out on the save itself (`Data::save_snapshot` on a copy), so what is counted is
-    /// what saving would remove.
-    pub fn paid_in_broken_by(&self, date: Date, moving: Option<SnapshotId>) -> usize {
+    /// How many entries saving `balances` as the snapshot dated `date` (new, or `moving` to
+    /// that date) would break. Worked out on the save itself (`Data::save_snapshot` on a
+    /// copy, with the balances proposed), so what is counted is what saving would remove.
+    pub fn paid_in_broken_by(&self, date: Date, moving: Option<SnapshotId>, balances: &[super::Balance]) -> usize {
         let mut d = self.clone();
-        let balances = moving.and_then(|id| d.snapshot(id)).map(|s| s.balances.clone()).unwrap_or_default();
-        d.save_snapshot(moving, date, "", balances);
+        d.save_snapshot(moving, date, "", balances.to_vec());
         d.broken_paid_in()
     }
 }
