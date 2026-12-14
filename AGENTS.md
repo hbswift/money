@@ -186,7 +186,11 @@ MONEY_TEXT_SIZE=largest scripts/snaps.sh [prefix]       # any scene at another t
   worst; a keystroke in a 40-year rate 6.6 ms; Cash flow's Income 13.1 ms, a keystroke in Add
   income over it 2.9 ms). After review round 3 (2026-12-13): within noise (switching screens
   5.1 ms median, 17 ms worst; a keystroke in a 40-year rate 6.8 ms; Cash flow's Income 13.0
-  ms, a keystroke in Add income over it 2.7 ms).
+  ms, a keystroke in Add income over it 2.7 ms). After grouping as typed and instant
+  switching (2026-12-14): a keystroke in Add bill 3.8 ms (4.5 ms with 19,200 bills), in
+  Update balances 3.7 ms, in a 40-year rate 7.6 ms; switching screens 5.7 ms median, 19 ms
+  worst; Cash flow's Income 15.1 ms, a keystroke in Add income over it 3.1 ms (a little above
+  round 3's, one run on a busy host).
   Headless numbers leave out GPU upload and presentation. Nothing is
   cached; if a screen gets slow, cache derived data with `rune::Selector` (Rune README,
   "Derived data and reactive regions") rather than per frame.
