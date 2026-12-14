@@ -22,7 +22,8 @@ const MONTHLY_STEP_CENTS: i64 = 50_00;
 
 /// A monthly amount for its field: `1,650` or `1,650.50` (no symbol; parses back).
 pub fn format_monthly(m: Money) -> String {
-    let s = m.format("");
+    // No comma in the text: the field draws its grouping (`ui::grouping`).
+    let s = m.format("").replace(',', "");
     s.strip_suffix(".00").map(str::to_owned).unwrap_or(s)
 }
 
@@ -77,12 +78,10 @@ impl App {
             None => {
                 let current = self.current_assumption(account).unwrap_or_default();
                 let original = self.edited_scenario().and_then(|s| s.assumptions.iter().find(|a| a.account == account).copied());
-                let text = field_text(&current, field);
                 self.projections.cells.push(CellDraft {
                     account,
                     field,
-                    typing: crate::ui::grouping::Typing::new(&text),
-                    edit: TextEdit::new(text),
+                    edit: if field == Field::Monthly { crate::ui::grouping::edit(field_text(&current, field)) } else { TextEdit::new(field_text(&current, field)) },
                     error: None,
                     original,
                 });
@@ -99,8 +98,7 @@ impl App {
 
     /// Replaces a field's text as if typed (scenes).
     pub fn type_assumption(&mut self, account: AccountId, field: Field, text: &str) {
-        let c = self.assumption_cell_mut(account, field);
-        c.typing.set(&mut c.edit, text);
+        self.assumption_cell_mut(account, field).edit.replace_text(text);
         self.assumption_typed(account, field);
     }
 
@@ -132,7 +130,7 @@ impl App {
     pub fn assumption_typed(&mut self, account: AccountId, field: Field) {
         if let Some(c) = self.projections.cells.iter_mut().find(|c| c.account == account && c.field == field) {
             if field == Field::Monthly {
-                crate::ui::grouping::after_edit(c);
+                crate::ui::grouping::draw(&mut c.edit);
             }
             c.error = None;
         }
@@ -224,7 +222,10 @@ impl App {
         self.apply_assumption(account, next);
         let shown = self.current_assumption(account).unwrap_or_default();
         let c = self.assumption_cell_mut(account, field);
-        c.typing.set(&mut c.edit, field_text(&shown, field));
+        c.edit.replace_text(field_text(&shown, field));
+        if field == Field::Monthly {
+            crate::ui::grouping::draw(&mut c.edit);
+        }
         c.error = None;
     }
 

@@ -1,176 +1,58 @@
-//! Thousands grouping as an amount or a quantity is typed (`model::grouping` has the rule, the
-//! two states and the caret's place). A numeric field keeps a [`Typing`] beside its
-//! `TextEdit` in its draft, and its draft implements [`Numeric`]. The field then has three
-//! hooks, all built from one lens to the draft:
+//! Thousands grouping drawn in a numeric field (`model::grouping` has the rule). The field's
+//! text is never changed: Rune draws a replacement for each digit that begins a group, the
+//! digit with a comma before it, without touching `TextEdit::text`, the undo history or
+//! "pristine". Each `,2` is one unit for the caret, a click, a selection, Backspace and
+//! Delete; the accessibility value is the drawn text; copy, cut and undo work on the text.
 //!
-//! ```ignore
-//! TextInput::new(&d.edit)
-//!     .on_edit(grouping::edit_lens(|s: &mut App| &mut s.form.amount))
-//!     .on_change(|s: &mut App, _: &mut Tx| grouping::after_edit(&mut s.form.amount))
-//!     .build(k)
-//!     .on_key_preview(grouping::comma_keys(|s: &mut App| &mut s.form.amount))
-//! ```
+//! The replacements are given twice, both worked out from the text as it is:
+//! - **by the view**, `TextInput::replace_ranges(commas(&edit.text))`: the element's own, so
+//!   every run of the view draws them right whatever happened to the draft (the runtime puts
+//!   them on the field while it edits it, and takes them off again);
+//! - **on the draft's `TextEdit`** ([`draw`]), wherever its text is set: built ([`edit`]),
+//!   replaced ([`set_text`]) and after every edit (the field's `on_change`). Rune copies the
+//!   draft's `TextEdit` into the field when the field gains focus without running the view
+//!   (`sync_input_focus` in `runtime/input/focus/mod.rs`), and a copy without them would
+//!   draw the caret and selection against the wrong characters until the next keystroke.
 //!
-//! **Knowing the edit exactly.** Rune gives `on_change` no "text before". But every edit the
-//! runtime makes to a focused field (typing, Backspace and Delete, paste, cut, undo, IME, the
-//! field's menu, a drop) runs through `with_focused_state_dyn` (`runtime/input/keys.rs`) or
-//! `edit_input_at_path` (`runtime/selection/drag/apply.rs`), and both call the field's
-//! `on_edit` lens to reach the `TextEdit` *before* the edit is applied (to read the text for
-//! `on_change` and the carets for `on_selection_change`), then again after it, then call
-//! `on_change`. So the lens ([`edit_lens`]) records what it sees ([`Typing::note`]): the text
-//! and selection whenever the text is the same as last time, and when the text has changed,
-//! what it saw before. At `on_change` the last state seen with another text than the field
-//! now holds is the field just before the edit, selection included, whoever set that text
-//! (a handler replacing it is seen too). With that and the text after, `model::grouping`
-//! knows exactly what the edit put in. An `on_key_preview` alone wouldn't do: a paste into a
-//! focused field never passes through one.
-//!
-//! When the state just before isn't one the field was left in by grouping (a handler replaced
-//! the text without [`Typing::set`]), its state is worked out from the text: the person's own
-//! if any comma is out of grouping's places. When nothing usable was recorded the model fails
-//! safe (a text with commas is left alone).
-//!
-//! The regrouping goes through `TextEdit::amend_text`, which folds it into the edit that
-//! caused it: one ⌘Z undoes a keystroke and its regrouping together, the typing run stays one
-//! undo step, and a field left at its prefilled text stays pristine (Update balances' "Kept").
-//! While an input method is composing, or the edit leaves a selection, nothing is regrouped.
+//! Replacements an edit doesn't touch move with the text and still cover their own digit;
+//! one an edit overlaps goes. So a draft whose replacements weren't drawn again can only
+//! show a comma out of place until the view runs, never another digit.
 
-use rune::{Key, KeyEvent, TextEdit, Tx};
+use std::ops::Range;
+
+use rune::TextEdit;
 
 use crate::model::grouping;
 
-/// The field as the lens saw it: its text and selection (ordered).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-struct Look {
-    text: String,
-    selection: (usize, usize),
+/// The replacements that draw `text` grouped: `1234567.5` → `[(1..2, ",2"), (4..5, ",5")]`.
+pub fn commas(text: &str) -> Vec<(Range<usize>, String)> {
+    grouping::group_starts(text)
+        .into_iter()
+        .map(|i| {
+            let digit = &text[i..i + 1];
+            (i..i + 1, format!(",{digit}"))
+        })
+        .collect()
 }
 
-impl Look {
-    fn of(edit: &TextEdit) -> Look {
-        Look { text: edit.text.clone(), selection: (edit.anchor.min(edit.focus), edit.anchor.max(edit.focus)) }
-    }
+/// Puts on `edit` the replacements that draw its text grouped (none when it isn't a number
+/// or holds a comma).
+pub fn draw(edit: &mut TextEdit) {
+    edit.set_replacements(commas(&edit.text));
 }
 
-/// A numeric field's grouping state, kept in its draft beside its `TextEdit`.
-#[derive(Clone, Debug, Default)]
-pub struct Typing {
-    /// The text as grouping last left it.
-    seen: String,
-    /// Whether `seen`'s commas are the person's own (`model::grouping`'s two states).
-    own: bool,
-    /// What the lens saw last.
-    last: Option<Look>,
-    /// What it saw before the text last changed under it.
-    earlier: Option<Look>,
+/// A numeric field's `TextEdit` holding `text`, drawn grouped.
+pub fn edit(text: impl Into<String>) -> TextEdit {
+    let mut e = TextEdit::new(text);
+    draw(&mut e);
+    e
 }
 
-impl Typing {
-    /// The state of a field showing `text` (a prefilled value is Grouped; a text whose commas
-    /// aren't where grouping puts them is the person's own).
-    pub fn new(text: &str) -> Typing {
-        Typing { seen: text.to_owned(), own: !grouping::is_grouped(text), last: None, earlier: None }
-    }
-
-    /// Replaces `edit`'s text as the app (not the person) sets it, keeping the state in step:
-    /// the caret goes to the end, the focus stays, the history and "pristine" start again
-    /// (`TextEdit::replace_text`). Use this, never `edit = TextEdit::new(..)`, for any numeric
-    /// field whose draft is already shown.
-    pub fn set(&mut self, edit: &mut TextEdit, text: impl Into<String>) {
-        edit.replace_text(text);
-        *self = Typing::new(&edit.text);
-    }
-
-    /// Records the field as the lens finds it (see the module header). Cheap when nothing
-    /// changed: one comparison.
-    pub fn note(&mut self, edit: &TextEdit) {
-        match &mut self.last {
-            Some(last) if last.text == edit.text => last.selection = (edit.anchor.min(edit.focus), edit.anchor.max(edit.focus)),
-            _ => self.earlier = self.last.replace(Look::of(edit)),
-        }
-    }
-
-    /// Whether `text`'s commas are the person's own: as grouping left it, or worked out.
-    fn own_for(&self, text: &str) -> bool {
-        if text == self.seen { self.own } else { !grouping::is_grouped(text) }
-    }
-
-    /// The field just before the edit that left `now`.
-    fn before(&self, now: &str) -> Option<&Look> {
-        match (&self.last, &self.earlier) {
-            (Some(last), earlier) if last.text == now => earlier.as_ref(),
-            (Some(last), _) => Some(last),
-            (None, _) => None,
-        }
-    }
-}
-
-/// A draft holding a numeric field: its `TextEdit` and its [`Typing`].
-pub trait Numeric {
-    fn parts(&mut self) -> (&mut TextEdit, &mut Typing);
-}
-
-/// The field's `on_edit` lens: reaches the draft's `TextEdit`, noting what it sees.
-pub fn edit_lens<S: 'static, D: Numeric + 'static>(draft: impl for<'a> Fn(&'a mut S) -> &'a mut D + Clone + 'static) -> impl for<'a> Fn(&'a mut S) -> &'a mut TextEdit + Clone + 'static {
-    move |s| {
-        let (edit, typing) = draft(s).parts();
-        typing.note(edit);
-        edit
-    }
-}
-
-/// After an edit to the draft's field (first thing in its `on_change`): regroups or leaves it
-/// as the rule says, putting the caret after the same character, and records the state.
-pub fn after_edit(draft: &mut impl Numeric) {
-    let (edit, typing) = draft.parts();
-    let before = typing.before(&edit.text).map(|look| grouping::Before { text: &look.text, selection: look.selection, own: typing.own_for(&look.text) });
-    let paused = edit.preedit().is_some() || edit.anchor != edit.focus;
-    let next = if paused {
-        let own = edit.text.contains(',') && (before.is_some_and(|b| b.own) || !grouping::is_grouped(&edit.text));
-        grouping::Next { regrouped: None, own }
-    } else {
-        grouping::regroup(before, &edit.text, edit.focus)
-    };
-    if let Some(r) = next.regrouped {
-        edit.amend_text(r.text);
-        if edit.focus != r.caret {
-            edit.set_caret(r.caret);
-        }
-    }
-    typing.seen.clone_from(&edit.text);
-    typing.own = next.own;
-}
-
-/// `text` as typing would show it (`1234.50` → `1,234.50`): for a field's prefilled value.
-pub fn shown(text: String) -> String {
-    grouping::group(&text).unwrap_or(text)
-}
-
-/// A key preview for a numeric field (or its wrapper): plain Backspace with the caret just
-/// after a grouping comma selects the digit before it with the comma (Delete: the comma and
-/// the digit after), and lets the key go on to the field, which deletes that. Only while the
-/// field is Grouped: a comma of the person's own is deleted like any character. Never takes
-/// the key.
-pub fn comma_keys<S: 'static, D: Numeric + 'static>(draft: impl for<'a> Fn(&'a mut S) -> &'a mut D + 'static) -> impl Fn(&mut S, &KeyEvent, &mut Tx) -> bool + 'static {
-    move |s: &mut S, ev: &KeyEvent, _: &mut Tx| {
-        let back = match ev.key {
-            Key::Backspace => true,
-            Key::Delete => false,
-            _ => return false,
-        };
-        if ev.mods.cmd || ev.mods.alt || ev.mods.ctrl || ev.mods.logo {
-            return false;
-        }
-        let (e, typing) = draft(s).parts();
-        if e.anchor == e.focus
-            && e.preedit().is_none()
-            && !typing.own_for(&e.text)
-            && let Some((a, b)) = grouping::comma_neighbour(&e.text, e.focus, back)
-        {
-            e.set_selection(a, b);
-        }
-        false
-    }
+/// Replaces a numeric field's text as the app sets it (focus kept, caret at the end, the
+/// history and "pristine" start again), drawn grouped.
+pub fn set_text(edit: &mut TextEdit, text: impl Into<String>) {
+    edit.replace_text(text);
+    draw(edit);
 }
 
 #[cfg(test)]

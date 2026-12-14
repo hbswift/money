@@ -30,7 +30,7 @@ pub struct State {
 /// A draft holding `m`, without cents when it is a whole amount (`1,500,000`).
 pub fn draft(m: Option<Money>) -> AmountDraft {
     match m {
-        Some(m) if m.cents() % 100 == 0 => AmountDraft::with_text(m.format_whole("")),
+        Some(m) if m.cents() % 100 == 0 => AmountDraft::with_text(m.format_whole("").replace(',', "")),
         _ => AmountDraft::grouped(m),
     }
 }

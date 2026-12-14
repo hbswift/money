@@ -133,7 +133,7 @@ pub const SCENES: &[Scene] = &[
     }),
     ("pay-what-if", |s| {
         paid_scene(s);
-        s.pay.what_if.set_text("120,000");
+        s.pay.what_if.set_text("120000");
     }),
     ("pay-add-person", |s| {
         *s = App::scene(Data::new_file(), Route::Pay);
@@ -149,7 +149,7 @@ pub const SCENES: &[Scene] = &[
         paid_scene(s);
         s.open_change_salary();
         if let Some(f) = &mut s.pay.salary_form {
-            f.amount.set_text("110,000");
+            f.amount.set_text("110000");
         }
     }),
     ("pay-line", |s| {

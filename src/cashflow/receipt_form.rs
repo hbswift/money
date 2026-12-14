@@ -213,7 +213,8 @@ fn receipt_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ReceiptForm) {
     let editing = f.editing.is_some();
     let sym = s.symbol();
     let a = &f.amount;
-    let shown = if a.edit.text.is_empty() { "0.00" } else { &a.edit.text };
+    let shown = if a.edit.text.is_empty() { "0.00".to_owned() } else { crate::model::grouping::drawn(&a.edit.text) };
+    let shown = shown.as_str();
     let measure = |size| rune::text::measure(shown, &[], theme::display(size), None).0.ceil() + rune::text::measure(sym, &[], theme::display(size * 0.86), None).0.ceil();
     let size = (45.0 * (364.0 / measure(45.0)).min(1.0)).max(21.0);
     let width = (measure(size) + 29.0).min(400.0);
@@ -222,14 +223,14 @@ fn receipt_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ReceiptForm) {
         .plain().caret_color(theme::blue(k)).text_style(theme::display(size)).width(Some(width)).height(56.0)
         .leading(text(sym.to_owned()).font(theme::display(size * 0.86)).color(k.c.text_muted).mr(-4.0))
         .invalid(a.error.is_some())
-        .on_edit(crate::ui::grouping::edit_lens(|s: &mut App| &mut form(s).amount))
+        .replace_ranges(crate::ui::grouping::commas(&a.edit.text))
+        .on_edit(|s: &mut App| &mut form(s).amount.edit)
         .on_change(|s: &mut App, _: &mut Tx| {
             let a = &mut form(s).amount;
-            crate::ui::grouping::after_edit(a);
+            crate::ui::grouping::draw(&mut a.edit);
             a.error = None;
         })
-        .build(k).key("cashflow/receipt/amount")
-        .on_key_preview(crate::ui::grouping::comma_keys(|s: &mut App| &mut form(s).amount));
+        .build(k).key("cashflow/receipt/amount");
     let mut top = col().w_full().items_center().pt(5.0).pb(6.0).gap(2.0)
         .child(text("Amount").font(k.ty.ui_medium).color(k.c.text_muted))
         .child(input);

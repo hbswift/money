@@ -25,7 +25,7 @@ pub const SCENES: &[Scene] = &[
         if let Some(add) = &mut s.networth.add {
             add.name.set_text("Health Savings");
             add.category = crate::model::AccountCategory::Retirement;
-            add.balance.set_text("6,240.18");
+            add.balance.set_text("6240.18");
         }
         s.save_add_account_scene();
     }),
@@ -45,7 +45,7 @@ pub const SCENES: &[Scene] = &[
         if let Some(add) = &mut s.networth.add {
             add.name.set_text("Rollover IRA");
             add.category = crate::model::AccountCategory::Retirement;
-            add.balance.set_text("36,950");
+            add.balance.set_text("36950");
         }
     }),
     ("networth-update-places", |s| {
@@ -134,7 +134,7 @@ pub const SCENES: &[Scene] = &[
         let mut f = super::HoldingForm::for_account(&a);
         f.coin = "solana".into();
         f.shares.set_text("12.5");
-        f.value.set_text("1,480");
+        f.value.set_text("1480");
         s.networth.holding = Some(f);
     }),
     ("networth-holding-metal", |s| {
@@ -207,8 +207,8 @@ pub const SCENES: &[Scene] = &[
         if let Some(f) = &mut s.networth.update {
             for l in &mut f.lines {
                 match s.data.account(l.account).map(|a| a.name.as_str()) {
-                    Some("Everyday Checking") => l.amount.set_text("4,478.07"),
-                    Some("Visa Signature") => l.amount.edit = rune::TextEdit::new("1,094.99"),
+                    Some("Everyday Checking") => l.amount.set_text("4478.07"),
+                    Some("Visa Signature") => l.amount.set_text("1094.99"),
                     _ => {}
                 }
             }

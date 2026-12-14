@@ -44,7 +44,7 @@ impl App {
         let rows = self.data.budget_categories(year).into_iter().map(|category| {
             let t = self.data.target(category, year);
             let amount = match t {
-                Some((m, _)) if m.cents() % 100 == 0 => AmountDraft::with_text(crate::model::group_thousands((m.cents() / 100).unsigned_abs())),
+                Some((m, _)) if m.cents() % 100 == 0 => AmountDraft::with_text((m.cents() / 100).unsigned_abs().to_string()),
                 _ => AmountDraft::grouped(t.map(|t| t.0)),
             };
             EditorRow { category, amount, cadence: t.map(|t| t.1).unwrap_or_default(), menu: SelectState::default() }

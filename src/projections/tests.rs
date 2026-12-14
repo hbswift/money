@@ -108,7 +108,8 @@ fn editing_a_rate_moves_the_projection_and_saves() {
     frames(&mut rt, 1);
     assert_eq!(rt.state.current_assumption(brokerage).map(|a| a.monthly), Some(Money::from_cents(125_000)));
     let cell = rt.state.assumption_cell(brokerage, Field::Monthly);
-    assert!(cell.is_none_or(|c| c.error.is_none() && c.edit.text == "1,250"), "tidied: {cell:?}");
+    // Tidied to the amount's own text, without commas (drawn `1,250`).
+    assert!(cell.is_none_or(|c| c.error.is_none() && c.edit.text == "1250"), "tidied: {cell:?}");
 
     rt.state.flush();
     let saved = crate::testutil::saved(&dir.0, "Home");

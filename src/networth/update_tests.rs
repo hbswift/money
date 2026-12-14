@@ -79,7 +79,9 @@ fn update_balances_saves_a_snapshot_and_the_screen_shows_it() {
         assert!(amount_input(&tree, a.id).is_some(), "{} is listed", a.name);
     }
     assert!(amount_input(&tree, account(&rt, "Credit Union Savings")).is_none());
-    assert_eq!(line_text(&rt, checking), "3,278.07");
+    // Prefilled with no comma in the text, and drawn grouped.
+    assert_eq!(line_text(&rt, checking), "3278.07");
+    assert_eq!(amount_input(&tree, checking).and_then(|n| n["value"].as_str()), Some("3,278.07"));
     assert!(shows_text(&tree, "Save snapshot"));
 
     // The first amount has focus with its text selected: typing replaces it.
@@ -459,7 +461,7 @@ fn the_preview_only_counts_recorded_amounts_and_never_shows_a_partial_sum_for_a_
     assert!(!shows_text(&rt.accessibility_json(), "New net worth $"));
     rt.update(move |s, _| {
         if let Some(f) = &mut s.networth.update {
-            f.lines[0].amount.edit = rune::TextEdit::default();
+            f.lines[0].amount.set_text("");
         }
     });
     frames(&mut rt, 2);

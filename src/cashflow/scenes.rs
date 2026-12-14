@@ -135,7 +135,7 @@ pub const SCENES: &[Scene] = &[
         let mut tx = rune::Tx::default();
         if let Some(id) = s.data.pay.people.first().map(|p| p.id) { s.fill_receipt_from_pay(id, &mut tx); }
         if let Some(f) = &mut s.cashflow.form {
-            f.amount.set_text("2,840.00");
+            f.amount.set_text("2840.00");
         }
     }),
     ("cashflow-income-pay-check", |s| {
@@ -181,7 +181,7 @@ pub const SCENES: &[Scene] = &[
         form(s);
         let day = on(s, 2026, 11, 6);
         if let Some(f) = &mut s.cashflow.form {
-            f.amount.set_text("2,842.81");
+            f.amount.set_text("2842.81");
             f.source = crate::ui::TextDraft::new("Alex");
             f.date = crate::ui::DateDraft::new(day);
         }
