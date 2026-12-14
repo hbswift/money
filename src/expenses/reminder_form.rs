@@ -55,12 +55,14 @@ pub struct Matching {
 impl App {
     /// New reminder…: an empty form dated today, monthly.
     pub fn open_new_reminder(&mut self, tx: &mut Tx) {
+        self.forget_skip_undo();
         self.expenses.reminder_form = Some(ReminderForm { every: 1, first: DateDraft::new(self.today), fill: true, ..ReminderForm::default() });
         tx.focus_when_shown("expenses/reminder/payee", true);
     }
 
     /// Repeat…: the form seeded from `bill`, first reminder a month after it.
     pub fn open_repeat_bill(&mut self, bill: BillId, tx: &mut Tx) {
+        self.forget_skip_undo();
         let Some(b) = self.data.bill(bill).cloned() else { return };
         self.expenses.reminder_form = Some(ReminderForm {
             seed: Some(bill),
@@ -77,6 +79,7 @@ impl App {
 
     /// Edit reminder: its payee, category, debt, repeat, next reminder and prefill.
     pub fn open_edit_reminder(&mut self, id: ReminderId, tx: &mut Tx) {
+        self.forget_skip_undo();
         let Some(r) = self.data.reminder(id).cloned() else { return };
         self.expenses.reminder_form = Some(ReminderForm {
             editing: Some(id),
@@ -168,6 +171,7 @@ impl App {
 
     /// Review… / Use existing…
     pub fn open_reminder_match(&mut self, id: ReminderId, i: u32, choose: bool) {
+        self.forget_skip_undo();
         let chosen = self.data.reminder(id).and_then(|r| {
             let m = self.data.reminder_matches(r, i);
             (m.len() == 1 && !choose).then(|| m[0].id)

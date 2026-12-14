@@ -46,6 +46,48 @@ fn skipping_once_moves_on_and_undo_brings_it_back() {
 }
 
 #[test]
+fn skip_onces_undo_goes_at_the_next_reminder_action_and_on_leaving_the_view() {
+    let mut app = App::scene(household(), Route::Expenses);
+    app.set_expenses_view(super::View::Recurring);
+    let water = reminder(&app, "Municipal Water");
+    let undo = |app: &App| app.expenses.status.as_ref().and_then(|s| s.undo);
+    app.skip_reminder(water, 0);
+    assert_eq!(undo(&app), Some((water, 0, day(2026, 11, 20))));
+    // Opening a reminder's form is another reminder action: the line stays, Undo goes.
+    let mut tx = rune::Tx::default();
+    app.open_edit_reminder(water, &mut tx);
+    assert_eq!(undo(&app), None);
+    assert!(app.expenses.status.is_some());
+    app.expenses.reminder_form = None;
+    // Undo now changes nothing.
+    app.undo_skip();
+    assert!(app.data.reminder(water).is_some_and(|r| r.resolution(0).is_some()));
+    // Skipping again (the next one, Dec 20), then leaving the view.
+    app.skip_reminder(water, 1);
+    assert!(undo(&app).is_some());
+    app.set_expenses_view(super::View::Spending);
+    assert_eq!(undo(&app), None);
+    app.set_expenses_view(super::View::Recurring);
+    app.skip_reminder(water, 2);
+    app.navigate(Route::Overview);
+    assert_eq!(undo(&app), None);
+}
+
+#[test]
+fn skip_onces_undo_checks_the_date_after_the_schedule_moved() {
+    let mut app = App::scene(household(), Route::Expenses);
+    let water = reminder(&app, "Municipal Water");
+    app.skip_reminder(water, 0);
+    app.skip_reminder(water, 1);
+    // The next date edited back a month behind Undo's back (as the form would after it).
+    app.edit(|d| if let Some(r) = d.reminder_mut(water) { r.reschedule(1, day(2026, 10, 20)); });
+    app.undo_skip();
+    let r = app.data.reminder(water).unwrap_or_else(|| panic!("reminder"));
+    assert!(r.resolution(1).is_some(), "Nov 20's skip stays");
+    assert!(r.resolution(2).is_some(), "Dec 20's skip stays: Undo was made for occurrence 1 on Dec 20");
+}
+
+#[test]
 fn a_refund_logged_from_a_reminder_leaves_it_open() {
     let mut app = App::scene(missing_student_loan(), Route::Expenses);
     let ed = reminder(&app, "EdLoan Services");

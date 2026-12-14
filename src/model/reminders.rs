@@ -287,9 +287,13 @@ impl Data {
         found.next().is_none().then_some(first)
     }
 
-    /// Undoes a skip of occurrence `i`.
-    pub fn unskip_reminder(&mut self, id: ReminderId, i: u32) -> bool {
+    /// Undoes a skip of occurrence `i`, made for `on`: nothing when the schedule has moved
+    /// since and occurrence `i` falls on another date (it would be another month's skip).
+    pub fn unskip_reminder(&mut self, id: ReminderId, i: u32, on: Date) -> bool {
         let Some(r) = self.reminder_mut(id) else { return false };
+        if r.date_of(i) != on {
+            return false;
+        }
         let before = r.resolved.len();
         r.resolved.retain(|x| !(x.occurrence == i && x.bill.is_none()));
         r.resolved.len() != before

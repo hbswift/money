@@ -27,7 +27,7 @@ fn logging_skipping_and_reopening() {
     // Skip, then undo.
     assert!(d.resolve_reminder(water, 0, None));
     assert!(d.pending_reminders(today).is_empty());
-    assert!(d.unskip_reminder(water, 0));
+    assert!(d.unskip_reminder(water, 0, date(2026, 11, 20)));
     // Log a bill for it: one bill, the occurrence resolved; the next is Dec 20.
     let category = d.reminder(water).map(|r| r.category).unwrap_or_default();
     let bill = d.add_bill(crate::model::expenses::BillInput { date: today, category, amount: Money::from_cents(4_768), payee: "Municipal Water".into(), note: String::new(), tags: Vec::new(), debt: None });
@@ -137,4 +137,23 @@ fn a_schedule_coming_back_finds_its_earlier_answers() {
     assert_eq!(r.resolution(0).and_then(|x| x.bill), Some(BillId(310)), "November's answer is November's again");
     assert_eq!(r.next().1, date(2026, 12, 15));
     assert_eq!(r.earlier.len(), 10);
+}
+
+#[test]
+fn undoing_a_skip_checks_the_date_it_was_made_for() {
+    let mut d = household();
+    let water = d.reminders[0].id;
+    // Nov 20 and Dec 20 skipped; then the next date is edited back to Oct 20, so the Nov skip
+    // is occurrence 1 and the Dec skip occurrence 2.
+    assert!(d.resolve_reminder(water, 0, None));
+    assert!(d.resolve_reminder(water, 1, None));
+    if let Some(r) = d.reminder_mut(water) {
+        r.reschedule(1, date(2026, 10, 20));
+    }
+    // An undo made for Dec 20 as occurrence 1 would take back Nov's skip: refused.
+    assert!(!d.unskip_reminder(water, 1, date(2026, 12, 20)));
+    let r = d.reminder(water).unwrap_or_else(|| panic!("reminder"));
+    assert!(r.resolution(1).is_some() && r.resolution(2).is_some());
+    // Made for the date it now has, it is undone.
+    assert!(d.unskip_reminder(water, 2, date(2026, 12, 20)));
 }

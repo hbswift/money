@@ -20,8 +20,9 @@ use crate::ui::{EmptyState, Screen, TopBar, badges, buttons, icons, page_gapped,
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Status {
     pub words: String,
-    /// A skip that Undo takes back.
-    pub undo: Option<(ReminderId, u32)>,
+    /// A skip that Undo takes back: the reminder, the occurrence and the date it was made
+    /// for (Undo checks it). Gone at the next reminder action and on leaving the view.
+    pub undo: Option<(ReminderId, u32, Date)>,
 }
 
 impl Status {
@@ -66,20 +67,29 @@ impl App {
         if self.edit(|d| d.resolve_reminder(id, i, None))
             && let Some((payee, date)) = payee
         {
-            self.expenses.status = Some(Status { words: format!("Skipped {payee} for {}.", date_words(date, self.today)), undo: Some((id, i)) });
+            self.expenses.status = Some(Status { words: format!("Skipped {payee} for {}.", date_words(date, self.today)), undo: Some((id, i, date)) });
             self.expenses.pending_pick = None;
         }
     }
 
     pub fn undo_skip(&mut self) {
-        if let Some(Status { undo: Some((id, i)), .. }) = self.expenses.status.take() {
-            self.edit(|d| d.unskip_reminder(id, i));
+        if let Some(Status { undo: Some((id, i, on)), .. }) = self.expenses.status.take() {
+            self.edit(|d| d.unskip_reminder(id, i, on));
+        }
+    }
+
+    /// Another reminder action, or leaving Recurring bills: the last skip can no longer be
+    /// undone (its line stays until dismissed).
+    pub(crate) fn forget_skip_undo(&mut self) {
+        if let Some(st) = &mut self.expenses.status {
+            st.undo = None;
         }
     }
 
     /// Log bill…: the ordinary bill form prefilled from the reminder (or the match review
     /// first when a bill already logged may be the one).
     pub fn log_reminder_bill(&mut self, id: ReminderId, i: u32, tx: &mut Tx) {
+        self.forget_skip_undo();
         let Some(r) = self.data.reminder(id).cloned() else { return };
         if !self.data.reminder_matches(&r, i).is_empty() {
             self.open_reminder_match(id, i, false);
@@ -90,6 +100,7 @@ impl App {
 
     /// The bill form for occurrence `i` of reminder `id`, skipping any match review.
     pub fn open_reminder_bill(&mut self, id: ReminderId, i: u32, tx: &mut Tx) {
+        self.forget_skip_undo();
         let Some(r) = self.data.reminder(id).cloned() else { return };
         let last = self.data.last_logged(&r).cloned();
         let mut f = BillForm::new(r.date_of(i), Some(r.category));
