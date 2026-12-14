@@ -169,6 +169,12 @@ impl Data {
             .max_by(|a, b| a.date.cmp(&b.date).then(a.id.cmp(&b.id)))
     }
 
+    /// Every bill that resolves an occurrence of some reminder (answered now or under an
+    /// earlier schedule): [`Data::bill_resolves_any`] for many bills at once.
+    pub fn resolving_bills(&self) -> std::collections::HashSet<BillId> {
+        self.reminders.iter().flat_map(|r| r.resolved.iter().filter_map(|x| x.bill).chain(r.earlier.iter().filter_map(|x| x.bill))).collect()
+    }
+
     /// Whether `bill` resolves an occurrence of any reminder (other than `except`).
     pub fn bill_resolves_any(&self, bill: BillId, except: Option<ReminderId>) -> bool {
         self.reminders.iter().any(|r| Some(r.id) != except && r.resolves(bill))

@@ -278,14 +278,15 @@ fn payments_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &SavedForm, a: &Adj
             .child(el().w(13.0)));
     for b in bills.iter().rev() {
         let id = b.id;
-        list = list.child(row().key(format!("networth/saved-payments/bill-{id}")).w_full().h(43.0).gap(10.0).items_center()
+        // Inside the list's scroll: the ring is drawn within the row.
+        list = list.child(k.focus_ring(row().key(format!("networth/saved-payments/bill-{id}")).w_full().h(43.0).gap(10.0).items_center()
             .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak).role("button").focusable(true).press_on_return().cursor(rune::Cursor::Pointer).hover_fill(k.c.hover)
             .label(format!("Edit {} bill on {}, {}", b.payee, b.date.short(), b.amount.format(sym)))
             .on_press(move |s: &mut App, _: &mut Tx| s.open_edit_bill(id))
             .child(row().grow(1.0).w(0.0).child(text(b.date.short()).font(k.ty.ui).color(k.c.text_base)))
             .child(row().grow(1.24).w(0.0).min_w(0.0).child(text(b.payee.clone()).font(k.ty.ui).color(k.c.text_base).single_line().truncate()))
             .child(row().grow(0.83).w(0.0).justify_end().child(text(b.amount.format(sym)).font(theme::tabular(k.ty.ui)).color(k.c.text_base)))
-            .child(row().w(13.0).child(rune::icon(&crate::ui::icons::CHEVRON_RIGHT, 13.0).color(k.c.icon_muted))));
+            .child(row().w(13.0).child(rune::icon(&crate::ui::icons::CHEVRON_RIGHT, 13.0).color(k.c.icon_muted))), 2.0, -2.0));
     }
     let parsed = if a.draft.edit.text.trim().is_empty() { Some(Money::ZERO) } else { a.draft.parse(sym, true).ok() };
     let preview = parsed.map_or_else(|| "\u{2014}".to_owned(), |adj| (sum + adj).format_signed(sym));

@@ -302,6 +302,8 @@ fn bill_card(s: &App, k: &Kit, id: BillId, chosen: bool, pick: bool) -> El {
     if pick {
         card = card.role("radio").a11y_selected(chosen).focusable(true).cursor(rune::Cursor::Pointer).hover_fill(k.c.hover)
             .on_press(move |s: &mut App, _: &mut Tx| if let Some(m) = &mut s.expenses.matching { m.chosen = Some(id); m.error = None; });
+        // Inside the list's scroll: the ring is drawn within the card.
+        card = k.focus_ring(card, 2.0, -2.0);
     }
     card
 }
@@ -335,8 +337,10 @@ fn match_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             });
     } else {
         let query = payees::key(&m.search.text);
+        // Worked out once a frame, not once a bill (a book holds thousands).
+        let resolving = s.data.resolving_bills();
         let mut pool: Vec<&crate::model::Bill> = s.data.bills.iter()
-            .filter(|b| b.amount.is_positive() && !s.data.bill_resolves_any(b.id, None) && (b.debt.is_none() || b.debt == r.debt))
+            .filter(|b| b.amount.is_positive() && !resolving.contains(&b.id) && (b.debt.is_none() || b.debt == r.debt))
             .filter(|b| query.is_empty() || payees::key(&b.payee).contains(&query))
             .collect();
         pool.sort_by(|a, b| {

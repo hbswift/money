@@ -182,7 +182,8 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
 fn bill_row(s: &App, k: &Kit, id: BillId, on: bool) -> El {
     let Some(b) = s.data.bill(id) else { return el() };
     let cat = crate::expenses::category_name(&s.data, b.category);
-    row().key(format!("cashflow/link/bill-{id}")).w_full().gap(10.0).items_center().py(12.0).px(14.0).radius(12.0)
+    // Inside the list's scroll: the ring is drawn within the card.
+    let card = row().key(format!("cashflow/link/bill-{id}")).w_full().gap(10.0).items_center().py(12.0).px(14.0).radius(12.0)
         .fill(if on { theme::selected(k) } else { theme::tint(k) })
         .role("radio").a11y_selected(on).focusable(true).cursor(rune::Cursor::Pointer).hover_fill(k.c.hover)
         .label(format!("{}, {}, {}, {}", b.payee, cat, b.date.short(), b.amount.format(s.symbol())))
@@ -191,7 +192,8 @@ fn bill_row(s: &App, k: &Kit, id: BillId, on: bool) -> El {
         .child(col().grow(1.0).w(0.0).min_w(0.0)
             .child(text(b.payee.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate())
             .child(text(format!("{cat}  \u{b7}  {}", b.date.short())).font(k.ty.small).color(k.c.text_muted).single_line()))
-        .child(text(b.amount.format(s.symbol())).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base))
+        .child(text(b.amount.format(s.symbol())).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base));
+    k.focus_ring(card, 2.0, -2.0)
 }
 
 fn link_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {

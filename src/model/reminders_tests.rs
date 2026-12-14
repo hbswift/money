@@ -109,3 +109,15 @@ fn a_new_cadence_keeps_answers_its_months_dont_have_with_their_dates() {
     assert!(d.reopen_for_bill(BillId(202)).is_empty());
     assert!(d.reminders[0].earlier.iter().all(|x| x.bill != Some(BillId(202))));
 }
+
+/// Gemini round 2, 12: the set worked out once for Use an existing bill is exactly what
+/// asking bill by bill says.
+#[test]
+fn resolving_bills_is_bill_resolves_any_for_every_bill() {
+    let d = crate::model::household::household();
+    let set = d.resolving_bills();
+    assert!(!set.is_empty());
+    for b in &d.bills {
+        assert_eq!(set.contains(&b.id), d.bill_resolves_any(b.id, None), "{:?}", b.id);
+    }
+}
