@@ -23,11 +23,14 @@ pub struct Status {
     /// A skip that Undo takes back: the reminder, the occurrence and the date it was made
     /// for (Undo checks it). Gone at the next reminder action and on leaving the view.
     pub undo: Option<(ReminderId, u32, Date)>,
+    /// A skip's line: said on Recurring bills only, until dismissed (Spending shows what a
+    /// bill's edit or delete did, never a skip).
+    pub skipped: bool,
 }
 
 impl Status {
     pub fn said(words: String) -> Status {
-        Status { words, undo: None }
+        Status { words, undo: None, skipped: false }
     }
 }
 
@@ -67,7 +70,7 @@ impl App {
         if self.edit(|d| d.resolve_reminder(id, i, None))
             && let Some((payee, date)) = payee
         {
-            self.expenses.status = Some(Status { words: format!("Skipped {payee} for {}.", date_words(date, self.today)), undo: Some((id, i, date)) });
+            self.expenses.status = Some(Status { words: format!("Skipped {payee} for {}.", date_words(date, self.today)), undo: Some((id, i, date)), skipped: true });
             self.expenses.pending_pick = None;
         }
     }

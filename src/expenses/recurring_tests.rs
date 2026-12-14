@@ -261,3 +261,67 @@ fn use_existing_keeps_its_question_in_view_at_the_smallest_window() {
         assert!(question[1] < links[1] && links[1] + links[3] <= submit[1], "{size:?}: question {question:?}, links {links:?}, submit {submit:?}");
     }
 }
+
+/// Round 4's follow-ups, review 1: a skip's line is Recurring bills' own. Spending never shows
+/// it, however it is reached (the segment, another screen and back, a reminder action first),
+/// and Recurring bills keeps it, without Undo once Undo has gone.
+#[test]
+fn a_skip_line_stays_on_recurring_bills() {
+    use crate::testutil::{frames, node, shows_text};
+    let mut app = App::scene(household(), Route::Expenses);
+    app.set_expenses_view(super::View::Recurring);
+    let water = reminder(&app, "Municipal Water");
+    let mut rt = crate::testutil::runtime(app);
+    frames(&mut rt, 3);
+    let skipped = "Skipped Municipal Water";
+    let skip = |rt: &mut rune::Runtime<App>| {
+        rt.click("expenses/due/skip");
+        frames(rt, 3);
+        assert!(shows_text(&rt.accessibility_json(), skipped));
+    };
+    let to = |rt: &mut rune::Runtime<App>, segment: usize| {
+        rt.click(&format!("expenses/view/segment{segment}"));
+        frames(rt, 30);
+    };
+    // (a) The Spending segment.
+    skip(&mut rt);
+    to(&mut rt, 0);
+    assert!(!shows_text(&rt.accessibility_json(), skipped), "not on Spending");
+    to(&mut rt, 2);
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, skipped), "still on Recurring bills");
+    assert!(node(&tree, "expenses/recurring-undo").is_none(), "without Undo");
+    assert!(node(&tree, "expenses/recurring-dismiss").is_some());
+    // (b) Another screen and back (Expenses opens on Spending).
+    let again = |rt: &mut rune::Runtime<App>| {
+        // Nov 20's skip taken back behind the line's back, so Skip once is offered again.
+        rt.update(|s, _| {
+            s.expenses.status = None;
+            s.edit(|d| d.unskip_reminder(water, 0, day(2026, 11, 20)));
+        });
+        frames(rt, 3);
+    };
+    again(&mut rt);
+    skip(&mut rt);
+    rt.update(|s, _| s.navigate(Route::Overview));
+    frames(&mut rt, 30);
+    rt.update(|s, _| s.navigate(Route::Expenses));
+    frames(&mut rt, 30);
+    assert_eq!(rt.state.expenses.view, super::View::Spending);
+    assert!(!shows_text(&rt.accessibility_json(), skipped), "not on Spending after another screen");
+    to(&mut rt, 2);
+    assert!(shows_text(&rt.accessibility_json(), skipped));
+    // (c) A reminder action (Edit reminder, cancelled), then Spending.
+    again(&mut rt);
+    skip(&mut rt);
+    rt.update(|s, tx| s.open_edit_reminder(water, tx));
+    frames(&mut rt, 3);
+    rt.update(|s, _| s.expenses.reminder_form = None);
+    frames(&mut rt, 30);
+    to(&mut rt, 0);
+    assert!(!shows_text(&rt.accessibility_json(), skipped), "not on Spending after a reminder action");
+    to(&mut rt, 2);
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, skipped));
+    assert!(node(&tree, "expenses/recurring-undo").is_none());
+}
