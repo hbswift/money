@@ -124,6 +124,19 @@ fn the_first_folder_says_checking_until_it_is_recorded() {
     let tree = rt.accessibility_json();
     assert!(crate::testutil::shows_text(&tree, "Checking folder\u{2026}"), "{tree}");
     assert!(!crate::testutil::shows_text(&tree, "No folder chosen"), "{tree}");
+    // Back to Settings (‹ Settings) before the folder has answered: its Backups line says so.
+    rt.update(|s, _| s.close_backups());
+    crate::testutil::frames(&mut rt, 10);
+    assert!(rt.state.backups.checking);
+    let tree = rt.accessibility_json();
+    assert!(crate::testutil::node(&tree, "settings/backups/manage").is_some(), "Settings' own page: {tree}");
+    assert!(crate::testutil::shows_text(&tree, "Checking folder\u{2026}"), "{tree}");
+    // And Backups opened again still does.
+    rt.update(|s, tx| s.open_backups(false, tx));
+    crate::testutil::frames(&mut rt, 10);
+    let tree = rt.accessibility_json();
+    assert!(crate::testutil::shows_text(&tree, "Checking folder\u{2026}"), "{tree}");
+    assert!(!crate::testutil::shows_text(&tree, "No folder chosen"), "{tree}");
     settle_long(&mut rt);
     assert!(!rt.state.backups.checking);
     assert_eq!(rt.state.backups.state.folder.as_ref().map(|f| f.path.clone()), Some(disk));

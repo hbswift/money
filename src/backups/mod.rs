@@ -94,10 +94,11 @@ pub struct Readable {
 }
 
 impl Ui {
-    /// Back to Settings' own page, the page's choices forgotten (the store's word kept).
+    /// Back to Settings' own page, the page's choices forgotten (the store's word kept, and
+    /// a folder still being checked: only the folder thread's answer or Stop copying ends it).
     pub fn close_page(&mut self) {
         let state = std::mem::take(&mut self.state);
-        *self = Ui { state, ..Ui::default() };
+        *self = Ui { state, checking: self.checking, ..Ui::default() };
     }
 }
 
