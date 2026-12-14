@@ -171,7 +171,10 @@ MONEY_TEXT_SIZE=largest scripts/snaps.sh [prefix]       # any scene at another t
   4.7 ms median, 15 ms worst). Measured again after item 14's phase 3 (2026-12-13, the
   same data): 2.2–6.6 ms median (a keystroke in Add bill 3.4 ms; 4.6 ms with 19,200 bills;
   changing the Expenses year 5.2 ms; a keystroke in a 40-year rate 6.6 ms; switching screens
-  5.4 ms median, 19 ms worst). Headless numbers leave out GPU upload and presentation. Nothing is
+  5.4 ms median, 19 ms worst). After review round 1 (2026-12-13): the same, within noise
+  (switching screens 5.4 ms median, 18 ms worst; a keystroke in a 40-year rate 6.9 ms), and Cash
+  flow's Income with 600 receipts 12.9 ms a frame, a keystroke in Add income over it 2.0 ms.
+  Headless numbers leave out GPU upload and presentation. Nothing is
   cached; if a screen gets slow, cache derived data with `rune::Selector` (Rune README,
   "Derived data and reactive regions") rather than per frame.
 - Never read or write the real data folder in tests or snaps. Headless runs (`--snap`, `--tree`,
