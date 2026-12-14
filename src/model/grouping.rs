@@ -1,7 +1,7 @@
 //! Thousands grouping while a number is typed (the owner's call, December 2026): every field
 //! where an amount or a quantity is typed shows `1,234,567.5` as `1234567.5` is typed, without
-//! waiting for Return or leaving the field. Pure text in, text and caret out; the fields call
-//! [`regroup`] after each edit (`ui::grouping`).
+//! waiting for Return or leaving the field. Pure text in, text, caret and state out; the
+//! fields call [`regroup`] after each edit (`ui::grouping`).
 //!
 //! **What is grouped.** A text reads as `prefix · whole part · rest`: the prefix is whatever
 //! comes before the first digit, comma or point (a currency symbol, a minus, `(`), the whole
@@ -11,18 +11,30 @@
 //! whole part with a leading zero (`034`) is left without commas: no grouped number starts
 //! with 0, and `Money::parse` refuses a first group that does.
 //!
-//! **When it is grouped (the rule).** After an edit the text is regrouped only when
-//! - the edit itself put no comma in (typing or pasting a comma leaves the text as typed), and
-//! - the text before the edit had its commas only where grouping puts them, or none at all, and
-//! - every comma in the text is in the whole part, and the rest holds no digit before a point
-//!   (`12 345` is left alone).
+//! **Two states (the rule).** A field's text is in one of two states. **Grouped**: every comma
+//! in it is grouping's (or it has none). **The person's own**: the person put a comma in; the
+//! text then holds no comma of grouping's and is never regrouped until no comma is left. After
+//! an edit:
+//! - a text with no comma is Grouped, and is grouped;
+//! - one that was the person's own stays exactly as it is;
+//! - one that was Grouped, where the edit put no comma in, is regrouped (only the whole part's
+//!   commas move; a text whose commas fall outside it, `12 345`, is left alone);
+//! - one that was Grouped, where the edit put a comma in, becomes the person's own, and
+//!   grouping's commas are taken out of what was there: `1,234` with `,` typed at its end
+//!   reads `1234,`, and `12,34` pasted over a selected `12,000.00` reads `12,34`, so a comma
+//!   meant as a decimal point is never read as grouping (`Money::parse` and `Quantity::parse`
+//!   refuse both, as they always did). The one exception: a whole, correctly grouped
+//!   number put in place of everything (`1,234.56` pasted into an empty or fully selected
+//!   field) stays Grouped: it reads the same either way, and typing on from there groups.
 //!
-//! So a comma typed as a decimal separator is never taken for grouping: `0,05` stays `0,05`
-//! (and is refused as before, "use a point for decimals"), and so does `12,34`, typed by hand,
-//! even though it would regroup to `1,234`. Once a person has typed a comma of their own, the
-//! field stays as typed until its commas are where grouping puts them again. When the text
-//! before the edit isn't known, the edit is taken as having put a comma in whenever the text
-//! holds one (so only a text with no comma at all is grouped).
+//! So `2,5000` typed in Shares stays `2,5000` (refused), `1234,567` stays `1234,567`
+//! (refused), and `1,234` typed by hand stays `1,234` (accepted as 1234, as before). What the
+//! edit put in is worked out from the text and selection just before it ([`Before`]), not
+//! guessed from the texts alone (a pasted comma can hide in what the two share). When the
+//! edit can't be known (no text before, or one that a single replacement or deletion
+//! beside the caret doesn't lead from), a text with a comma
+//! is left alone, and counts as Grouped only if it was and every comma is where grouping puts
+//! them.
 //!
 //! **The caret** stays after the same character it followed, counting everything but commas:
 //! typing `7` in `123|,456` gives `1,237|,456`, deleting the `4` of `1,234|,567` gives
@@ -102,20 +114,6 @@ pub fn group(text: &str) -> Option<String> {
     Some(format!("{}{}{}", p.prefix, group_digits(&digits), p.rest))
 }
 
-/// What one edit put in, given the text before it, the text after it and the caret after it
-/// (which an edit leaves at the end of what it put in, or where it deleted). `None` when the
-/// two texts can't be one edit apart with the caret there (the text before is out of date).
-fn inserted<'a>(before: &str, after: &'a str, caret: usize) -> Option<&'a str> {
-    if caret > after.len() || !after.is_char_boundary(caret) {
-        return None;
-    }
-    let tail = &after[caret..];
-    let head_before = before.strip_suffix(tail)?;
-    let head_after = &after[..caret];
-    let same = head_before.char_indices().zip(head_after.chars()).take_while(|((_, a), b)| a == b).last().map_or(0, |((i, a), _)| i + a.len_utf8());
-    Some(&head_after[same..])
-}
-
 /// The byte offset in `text` after `n` characters that aren't commas: the first such place,
 /// so before a comma rather than after it.
 fn offset_after(text: &str, n: usize) -> usize {
@@ -134,23 +132,100 @@ fn offset_after(text: &str, n: usize) -> usize {
     text.len()
 }
 
-/// The text after an edit, regrouped, with its caret; `None` when it stays as it is (see the
-/// module header for the rule). `before` is the text before the edit, if known; `caret` the
-/// byte offset of the caret after it.
-pub fn regroup(before: Option<&str>, after: &str, caret: usize) -> Option<Regrouped> {
-    let comma_put_in = match before.and_then(|b| Some((b, inserted(b, after, caret)?))) {
-        Some((b, put)) => put.contains(',') || !is_grouped(b),
-        None => after.contains(','),
+/// `at` brought inside `text` and back onto a character boundary.
+fn boundary(text: &str, at: usize) -> usize {
+    let mut at = at.min(text.len());
+    while !text.is_char_boundary(at) {
+        at -= 1;
+    }
+    at
+}
+
+/// A field's text just before an edit: the text, its selection (byte offsets, either order)
+/// and whether its commas are the person's own (see the module header).
+#[derive(Clone, Copy, Debug)]
+pub struct Before<'a> {
+    pub text: &'a str,
+    pub selection: (usize, usize),
+    pub own: bool,
+}
+
+/// What follows an edit: the text to show instead, if it changes, and whether the field's
+/// commas are now the person's own.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Next {
+    pub regrouped: Option<Regrouped>,
+    pub own: bool,
+}
+
+/// What one edit did to `before`: kept `before.text[..head]` and the last `tail` bytes, and put
+/// `after[head..after.len() - tail]` between them. `None` when `after` and the caret aren't
+/// what one edit of that selection leaves (typing, paste, a selection replaced, Backspace,
+/// Delete or a word deleted beside a caret).
+fn the_edit(before: &Before<'_>, after: &str, caret: usize) -> Option<(usize, usize)> {
+    let t = before.text;
+    let (a, b) = (before.selection.0.min(before.selection.1), before.selection.0.max(before.selection.1));
+    if b > t.len() || !t.is_char_boundary(a) || !t.is_char_boundary(b) {
+        return None;
+    }
+    let (head, tail) = (&t[..a], &t[b..]);
+    // The selection (or the caret) replaced by what was put in, the caret after it.
+    if after.len() >= head.len() + tail.len() && after.starts_with(head) && after.ends_with(tail) && caret == after.len() - tail.len() {
+        return Some((a, tail.len()));
+    }
+    // Deleted beside a caret: a run ending or starting at it went, nothing was put in.
+    if a == b && after.len() < t.len() && caret <= a && after.is_char_boundary(caret) {
+        let gone = t.len() - after.len();
+        if caret + gone >= a && t.starts_with(&after[..caret]) && t.ends_with(&after[caret..]) {
+            return Some((caret, after.len() - caret));
+        }
+    }
+    None
+}
+
+/// The text after an edit, given the text before it (`None`: not known) and the caret after
+/// it: what to show (regrouped, or with grouping's commas taken out when the person has just
+/// put in a comma of their own), and the state it leaves (see the module header for the
+/// rule). Never panics, whatever the offsets.
+pub fn regroup(before: Option<Before<'_>>, after: &str, caret: usize) -> Next {
+    let caret = boundary(after, caret);
+    let grouped = |text: &str, caret: usize| Next { regrouped: regrouped(text, caret), own: false };
+    if !after.contains(',') {
+        return grouped(after, caret);
+    }
+    let Some((b, (head, tail))) = before.and_then(|b| Some((b, the_edit(&b, after, caret)?))) else {
+        // Not known: left as it is, the person's own unless every comma is where grouping
+        // puts them.
+        return Next { regrouped: None, own: before.is_some_and(|b| b.own) || !is_grouped(after) };
     };
-    if comma_put_in {
+    if b.own {
+        return Next { regrouped: None, own: true };
+    }
+    let put = &after[head..after.len() - tail];
+    if !put.contains(',') {
+        return grouped(after, caret);
+    }
+    // A whole grouped number put in place of everything: as if it had been typed.
+    if head == 0 && tail == 0 && is_grouped(put) {
+        return Next { regrouped: None, own: false };
+    }
+    // The person's comma: grouping's commas go, the rest is exactly what they typed.
+    let kept_head: String = b.text[..head].chars().filter(|c| *c != ',').collect();
+    let kept_tail: String = b.text[b.text.len() - tail..].chars().filter(|c| *c != ',').collect();
+    let text = format!("{kept_head}{put}{kept_tail}");
+    let caret = kept_head.len() + put.len();
+    let regrouped = (text != after).then_some(Regrouped { text, caret });
+    Next { regrouped, own: true }
+}
+
+/// `text` regrouped with the caret after the same character, or `None` when nothing changes.
+fn regrouped(text: &str, caret: usize) -> Option<Regrouped> {
+    let grouped = group(text)?;
+    if grouped == text {
         return None;
     }
-    let text = group(after)?;
-    if text == after {
-        return None;
-    }
-    let kept = after[..caret.min(after.len())].chars().filter(|c| *c != ',').count();
-    Some(Regrouped { caret: offset_after(&text, kept), text })
+    let kept = text[..boundary(text, caret)].chars().filter(|c| *c != ',').count();
+    Some(Regrouped { caret: offset_after(&grouped, kept), text: grouped })
 }
 
 /// Backspace (`back`) or Delete with the caret at `caret` beside a grouping comma: the

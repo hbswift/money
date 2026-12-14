@@ -123,10 +123,17 @@ pub struct CellDraft {
     pub field: Field,
     pub edit: TextEdit,
     pub error: Option<String>,
-    /// What the field showed after its last edit (the monthly amount is grouped as typed).
-    pub seen: String,
+    /// Its grouping state (the monthly amount is grouped as typed): change the text with
+    /// `Typing::set`.
+    pub typing: crate::ui::grouping::Typing,
     /// What the user had set before this edit (`None`: the default), for Esc.
     pub original: Option<Assumption>,
+}
+
+impl crate::ui::grouping::Numeric for CellDraft {
+    fn parts(&mut self) -> (&mut TextEdit, &mut crate::ui::grouping::Typing) {
+        (&mut self.edit, &mut self.typing)
+    }
 }
 
 /// The scenario name dialog.

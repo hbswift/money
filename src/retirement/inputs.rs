@@ -23,8 +23,15 @@ use crate::ui::theme::tabular;
 pub struct Cell {
     pub edit: TextEdit,
     pub error: Option<String>,
-    /// What the field showed after its last edit (spending is grouped as typed).
-    pub seen: String,
+    /// Its grouping state (spending is grouped as typed): change the text with
+    /// `Typing::set`.
+    pub typing: crate::ui::grouping::Typing,
+}
+
+impl crate::ui::grouping::Numeric for Cell {
+    fn parts(&mut self) -> (&mut TextEdit, &mut crate::ui::grouping::Typing) {
+        (&mut self.edit, &mut self.typing)
+    }
 }
 
 /// Which field.
@@ -130,7 +137,7 @@ fn slot(s: &mut App, input: Input) -> &mut Cell {
         Some(i) => i,
         None => {
             let current = shown(&s.data.retire, input, s.today.year());
-            cells.push((input, Cell { edit: TextEdit::new(current.clone()), error: None, seen: current }));
+            cells.push((input, Cell { typing: crate::ui::grouping::Typing::new(&current), edit: TextEdit::new(current), error: None }));
             cells.len() - 1
         }
     };
@@ -142,8 +149,7 @@ impl App {
     pub fn retirement_typed(&mut self, input: Input) {
         let (symbol, year) = (self.symbol().to_owned(), self.today.year());
         if input == Input::Spend {
-            let c = slot(self, input);
-            crate::ui::grouping::after_edit(&mut c.edit, &mut c.seen);
+            crate::ui::grouping::after_edit(slot(self, input));
         }
         let typed = slot(self, input).edit.text.clone();
         let mut r = self.data.retire.clone();
@@ -157,7 +163,8 @@ impl App {
 
     /// Puts `text` in a field as if typed (scenes and tests).
     pub fn retirement_type(&mut self, input: Input, text: &str) {
-        slot(self, input).edit = TextEdit::new(text);
+        let c = slot(self, input);
+        c.typing.set(&mut c.edit, text);
         self.retirement_typed(input);
     }
 
@@ -237,7 +244,7 @@ fn typed(s: &App, k: &Kit, input: Input, label: &str, placeholder: &str) -> El {
         .text_style(tabular(theme::body(14.0, 530.0, 18.0)))
         .invalid(draft.is_some_and(|c| c.error.is_some()))
         .select_all_on_focus(true)
-        .on_edit(move |s: &mut App| &mut slot(s, input).edit)
+        .on_edit(crate::ui::grouping::edit_lens(move |s: &mut App| slot(s, input)))
         .on_change(move |s: &mut App, _: &mut Tx| s.retirement_typed(input))
         .on_submit(move |s: &mut App, _: &mut Tx| s.retirement_committed(input))
         .on_blur(move |s: &mut App, _: &mut Tx| s.retirement_committed(input));
@@ -258,7 +265,7 @@ fn typed(s: &App, k: &Kit, input: Input, label: &str, placeholder: &str) -> El {
     };
     let mut field = field.build(&look).key(input.key());
     if input == Input::Spend {
-        field = field.on_key_preview(crate::ui::grouping::comma_keys(move |s: &mut App| &mut slot(s, input).edit));
+        field = field.on_key_preview(crate::ui::grouping::comma_keys(move |s: &mut App| slot(s, input)));
     }
     labeled(k, label, field, draft.and_then(|c| c.error.clone()))
 }

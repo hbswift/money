@@ -81,9 +81,17 @@ fn an_amount_in_a_dialog_groups_as_it_is_typed() {
     assert_eq!(balance(&rt).text, "$9,876,543.21");
 
     // Saved as the amount it reads.
+    rt.update(|s, _| {
+        if let Some(f) = s.networth.add.as_mut() {
+            f.name.set_text("Grouped savings");
+        }
+    });
+    frames(&mut rt, 1);
     press(&mut rt, Key::Enter);
     frames(&mut rt, 2);
-    assert!(rt.state.networth.add.is_none() || rt.state.networth.add.as_ref().is_some_and(|f| f.balance.error.is_none()));
+    assert!(rt.state.networth.add.is_none(), "saved and closed");
+    let id = account(&rt.state, "Grouped savings");
+    assert_eq!(rt.state.data.latest_balance(id), Some(Money::from_cents(987_654_321)));
 }
 
 #[test]
@@ -95,8 +103,13 @@ fn a_decimal_comma_is_left_as_typed_and_refused_as_before() {
     assert_eq!(balance(&rt).text, "0,050", "the person's comma stays theirs");
     rt.key(cmd('a'));
     frames(&mut rt, 1);
-    type_text(&mut rt, "1234,5");
-    assert_eq!(balance(&rt).text, "1,234,5", "grouping stops at the person's own comma");
+    type_text(&mut rt, "1234");
+    assert_eq!(balance(&rt).text, "1,234");
+    type_text(&mut rt, ",");
+    assert_eq!(balance(&rt).text, "1234,", "the person's comma: grouping's commas go");
+    assert_eq!(balance(&rt).focus, 5, "the caret after the comma");
+    type_text(&mut rt, "567");
+    assert_eq!(balance(&rt).text, "1234,567", "never made into 1,234,567");
     rt.update(|s, _| {
         let sym = s.symbol().to_owned();
         let parsed = s.networth.add.as_mut().map(|f| f.balance.validate(&sym, true));

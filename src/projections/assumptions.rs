@@ -5,7 +5,7 @@ use rune::{Align, El, Key, KeyEvent, TextEdit, Tx, col, el, row, text};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, Menu, MenuItem, Select, SelectOption, TextInput};
 
 use super::actions::field_text;
-use super::{Field, years_word};
+use super::{CellDraft, Field, years_word};
 use crate::app::App;
 use crate::model::projection::{AccountProjection, Payoff, Projection, format_rate_percent};
 use crate::model::places::group_by_place;
@@ -213,8 +213,8 @@ fn account_row(s: &App, k: &Kit, sc: &Scenario, a: &Account, p: Option<&Projecti
 }
 
 /// The lens from the app to a field's draft, created from the current value on first use.
-fn cell_lens(account: AccountId, field: Field) -> impl for<'a> Fn(&'a mut App) -> &'a mut TextEdit + Clone + 'static {
-    move |s: &mut App| &mut s.assumption_cell_mut(account, field).edit
+fn cell_lens(account: AccountId, field: Field) -> impl for<'a> Fn(&'a mut App) -> &'a mut CellDraft + Clone + 'static {
+    move |s: &mut App| s.assumption_cell_mut(account, field)
 }
 
 fn input(s: &App, k: &Kit, a: &Account, field: Field, current: &Assumption) -> El {
@@ -240,7 +240,7 @@ fn input(s: &App, k: &Kit, a: &Account, field: Field, current: &Assumption) -> E
         .width(Some(width)).height(28.0).caret_color(theme::blue(k))
         .text_style(tabular(k.ty.ui_compact))
         .invalid(draft.is_some_and(|d| d.error.is_some()))
-        .on_edit(cell_lens(id, field))
+        .on_edit(crate::ui::grouping::edit_lens(cell_lens(id, field)))
         .on_change(move |s: &mut App, _: &mut Tx| s.assumption_typed(id, field))
         .on_submit(move |s: &mut App, _: &mut Tx| {
             s.commit_assumption(id, field);

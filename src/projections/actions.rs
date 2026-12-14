@@ -81,9 +81,9 @@ impl App {
                 self.projections.cells.push(CellDraft {
                     account,
                     field,
-                    edit: TextEdit::new(text.clone()),
+                    typing: crate::ui::grouping::Typing::new(&text),
+                    edit: TextEdit::new(text),
                     error: None,
-                    seen: text,
                     original,
                 });
                 self.projections.cells.len() - 1
@@ -99,7 +99,8 @@ impl App {
 
     /// Replaces a field's text as if typed (scenes).
     pub fn type_assumption(&mut self, account: AccountId, field: Field, text: &str) {
-        self.assumption_cell_mut(account, field).edit = TextEdit::new(text);
+        let c = self.assumption_cell_mut(account, field);
+        c.typing.set(&mut c.edit, text);
         self.assumption_typed(account, field);
     }
 
@@ -131,7 +132,7 @@ impl App {
     pub fn assumption_typed(&mut self, account: AccountId, field: Field) {
         if let Some(c) = self.projections.cells.iter_mut().find(|c| c.account == account && c.field == field) {
             if field == Field::Monthly {
-                crate::ui::grouping::after_edit(&mut c.edit, &mut c.seen);
+                crate::ui::grouping::after_edit(c);
             }
             c.error = None;
         }
@@ -223,7 +224,7 @@ impl App {
         self.apply_assumption(account, next);
         let shown = self.current_assumption(account).unwrap_or_default();
         let c = self.assumption_cell_mut(account, field);
-        c.edit = TextEdit::new(field_text(&shown, field));
+        c.typing.set(&mut c.edit, field_text(&shown, field));
         c.error = None;
     }
 

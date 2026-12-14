@@ -31,14 +31,25 @@ use crate::ui::{MoneyText, card, section};
 pub struct Cell {
     pub edit: TextEdit,
     pub error: Option<String>,
-    /// What the field showed after its last edit (the amount is grouped as typed).
-    pub seen: String,
+    /// Its grouping state (the amount is grouped as typed).
+    pub typing: crate::ui::grouping::Typing,
+}
+
+impl crate::ui::grouping::Numeric for Cell {
+    fn parts(&mut self) -> (&mut TextEdit, &mut crate::ui::grouping::Typing) {
+        (&mut self.edit, &mut self.typing)
+    }
 }
 
 impl Cell {
     pub fn new(text: impl Into<String>) -> Cell {
         let text = text.into();
-        Cell { edit: TextEdit::new(text.clone()), error: None, seen: text }
+        Cell { typing: crate::ui::grouping::Typing::new(&text), edit: TextEdit::new(text), error: None }
+    }
+
+    /// Replaces the text as the app sets it, keeping the grouping state in step.
+    pub fn set_text(&mut self, text: impl Into<String>) {
+        self.typing.set(&mut self.edit, text);
     }
 }
 
@@ -87,10 +98,10 @@ fn cell(f: &Form, input: Input) -> Option<&Cell> {
 }
 
 /// The lens to a field's draft, created from the saved value on first use.
-fn lens(input: Input) -> impl for<'a> Fn(&'a mut App) -> &'a mut TextEdit + Clone + 'static {
+fn lens(input: Input) -> impl for<'a> Fn(&'a mut App) -> &'a mut Cell + Clone + 'static {
     move |s: &mut App| {
         let current = shown(&s.data.invest, input);
-        &mut slot(&mut s.projections.invest, input).get_or_insert_with(|| Cell::new(current)).edit
+        slot(&mut s.projections.invest, input).get_or_insert_with(|| Cell::new(current))
     }
 }
 
@@ -100,7 +111,7 @@ impl App {
         let symbol = self.symbol().to_owned();
         let Some(c) = slot(&mut self.projections.invest, input).as_mut() else { return };
         if input == Input::Amount {
-            crate::ui::grouping::after_edit(&mut c.edit, &mut c.seen);
+            crate::ui::grouping::after_edit(c);
         }
         let typed = c.edit.text.clone();
         let mut plan = self.data.invest;
@@ -161,7 +172,7 @@ fn typed(s: &App, k: &Kit, input: Input, (label, placeholder): (&str, &str), wid
         .text_style(tabular(k.ty.ui_compact))
         .invalid(draft.is_some_and(|c| c.error.is_some()))
         .select_all_on_focus(true)
-        .on_edit(lens(input))
+        .on_edit(crate::ui::grouping::edit_lens(lens(input)))
         .on_change(move |s: &mut App, _: &mut Tx| s.invest_typed(input))
         .on_submit(move |s: &mut App, _: &mut Tx| s.invest_committed(input))
         .on_blur(move |s: &mut App, _: &mut Tx| s.invest_committed(input));
@@ -176,7 +187,11 @@ fn typed(s: &App, k: &Kit, input: Input, (label, placeholder): (&str, &str), wid
         Input::Rate => "projections/invest/rate",
         Input::Years => "projections/invest/years",
     };
-    let field = KitField::new().label(label.to_owned()).control(field.build(k).key(key)).error_opt(draft.and_then(|c| c.error.clone())).build(k);
+    let mut field = field.build(k).key(key);
+    if input == Input::Amount {
+        field = field.on_key_preview(crate::ui::grouping::comma_keys(lens(input)));
+    }
+    let field = KitField::new().label(label.to_owned()).control(field).error_opt(draft.and_then(|c| c.error.clone())).build(k);
     col().w(width).child(field)
 }
 
