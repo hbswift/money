@@ -41,6 +41,18 @@ fn readable(bytes: &[u8]) -> bool {
     folder::parse(bytes).is_ok() || Envelope::parse(bytes).is_ok()
 }
 
+/// `<Name>.json.corrupt-<YYYYMMDD-HHMMSS>` (with `-<n>` when that was taken), exactly as the
+/// corrupt-file rule names a file it sets aside: the book's name and the stamp. Anything
+/// else, a live book whose name merely contains the marker included, is no file aside.
+pub fn aside_parts(file: &str) -> Option<(String, String)> {
+    let at = file.rfind(MARK)?;
+    let stamp = &file[at + MARK.len()..];
+    let digits = |s: &str, n: usize| s.len() == n && s.bytes().all(|b| b.is_ascii_digit());
+    let mut parts = stamp.splitn(3, '-');
+    let (day, time, n) = (parts.next()?, parts.next()?, parts.next());
+    (digits(day, 8) && digits(time, 6) && n.is_none_or(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))).then(|| (file[..at].to_owned(), stamp.to_owned()))
+}
+
 /// Looks in `root`'s Books folder and puts back what an older Money set aside.
 pub fn put_back(root: &Path) -> Vec<Recovered> {
     let dir = books_dir(root);
@@ -49,12 +61,10 @@ pub fn put_back(root: &Path) -> Vec<Recovered> {
     let mut newest: Vec<(String, String, PathBuf)> = Vec::new();
     for e in entries.filter_map(Result::ok) {
         let Some(file) = e.file_name().to_str().map(str::to_owned) else { continue };
-        let Some(at) = file.find(MARK) else { continue };
-        let name = file[..at].to_owned();
+        let Some((name, stamp)) = aside_parts(&file) else { continue };
         if name.is_empty() || name.starts_with('.') || !e.path().is_file() {
             continue;
         }
-        let stamp = file[at + MARK.len()..].to_owned();
         match newest.iter_mut().find(|(n, ..)| *n == name) {
             Some((_, s, p)) if stamp > *s => {
                 *s = stamp;

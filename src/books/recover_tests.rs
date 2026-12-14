@@ -64,3 +64,21 @@ fn an_encrypted_book_is_recognised_without_its_password() {
     aside(&dir.0, "Cabin.json.corrupt-20261120-091500", &bytes);
     assert_eq!(put_back(&dir.0), vec![Recovered::PutBack { file: "Cabin.json".into() }]);
 }
+
+/// Astra round 2, 13: a live book whose name merely contains the marker is left alone; only
+/// the corrupt-file rule's own names (a stamp, and a number when taken) are files aside.
+#[test]
+fn a_live_book_whose_name_contains_the_marker_is_left_alone() {
+    let dir = TempDir::new("recover-live");
+    let bytes = to_bytes(&demo::data()).unwrap_or_default();
+    let live = aside(&dir.0, "House.json.corrupt-recovery.json", &bytes);
+    let other = aside(&dir.0, "Cabin.json.corrupt-20261120-091500.json", &bytes);
+    assert!(put_back(&dir.0).is_empty());
+    assert!(live.exists() && other.exists());
+    assert!(!book_path(&dir.0, "House").exists());
+    assert_eq!(aside_parts("Home.json.corrupt-20261120-091500"), Some(("Home".into(), "20261120-091500".into())));
+    assert_eq!(aside_parts("Home.json.corrupt-20261120-091500-2"), Some(("Home".into(), "20261120-091500-2".into())));
+    assert_eq!(aside_parts("A.json.corrupt-x.json.corrupt-20261120-091500"), Some(("A.json.corrupt-x".into(), "20261120-091500".into())));
+    assert_eq!(aside_parts("Home.json.corrupt-2026112-091500"), None);
+    assert_eq!(aside_parts("Home.json.corrupt-20261120-091500-"), None);
+}
