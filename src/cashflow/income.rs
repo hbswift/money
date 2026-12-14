@@ -195,7 +195,7 @@ pub fn no_income(s: &App, k: &Kit, span: Period, f: &Flow, gaps: &[Gap]) -> Vec<
     let small = |w: &str| text(w.to_owned()).font(k.ty.small).color(k.c.text_muted).single_line().align(Align::End).w_full();
     let cell = |e: El| row().grow(1.0).w(0.0).justify_end().child(e);
     let view = crate::ui::buttons::section_action(format!("View {}", crate::model::book::plural(f.bills, "bill")))
-        .on_press(move |s: &mut App, _: &mut Tx| s.show_bills_for(span, false)).build(k).key("cashflow/view-bills");
+        .on_press(crate::instant::switching(move |s: &mut App, _: &mut Tx| s.show_bills_for(span, false))).build(k).key("cashflow/view-bills");
     let dash = || text("\u{2014}").font(k.ty.ui).color(k.c.text_muted);
     out.push(col().w_full().gap(8.0)
         .child(row().w_full().items_center().child(text(format!("Through {} {}", span.to.month_short(), span.to.day())).font(theme::SECTION_TITLE).color(k.c.text_base).grow(1.0)).child(view))

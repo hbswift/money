@@ -343,7 +343,7 @@ fn table(s: &App, k: &Kit, key: &str, title: &str, trailing: El, target_head: &s
             .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
             .role("button").focusable(true).press_on_return().cursor(rune::Cursor::Pointer).hover_fill(k.c.hover)
             .label(format!("Show {name} bills for {period_words}")).help(format!("{name} \u{b7} {} of {} \u{b7} {result}", l.spent.format(sym), l.target.format(sym)))
-            .on_press(move |s: &mut App, _: &mut Tx| s.show_budget_bills(category, span))
+            .on_press(crate::instant::switching(move |s: &mut App, _: &mut Tx| s.show_budget_bills(category, span)))
             .child(cell(0, row().gap(9.0).items_center().min_w(0.0)
                 .child(badges::bill(k, &name, "").disc(badge))
                 .child(text(name.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate().shrink().min_w(0.0)), false))

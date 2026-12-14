@@ -50,6 +50,7 @@ impl App {
             tx.scroll_center_in_instant("backups/page/page", target);
         }
         self.refresh_backups();
+        self.land_switch(tx);
     }
 
     /// Back to Settings.

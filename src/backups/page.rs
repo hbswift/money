@@ -480,7 +480,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         .control_size(ControlSize::Regular)
         .icon(&icons::CHEVRON_LEFT)
         .help("Back to Settings")
-        .on_press(|s: &mut App, _: &mut Tx| s.close_backups())
+        .on_press(crate::instant::switching(|s: &mut App, _: &mut Tx| s.close_backups()))
         .build(&link)
         .label("Back to Settings")
         .ml(-16.0)

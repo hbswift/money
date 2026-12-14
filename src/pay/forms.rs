@@ -267,9 +267,9 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
                 .build(k, |s: &mut App| &mut person_form(s).salary);
             d = d.field(salary).field(super::tax::setup_fields(f, k, layer));
         }
-        d.submit(if editing { "Save" } else { "Add person" }, |s: &mut App, _: &mut Tx| {
+        d.submit(if editing { "Save" } else { "Add person" }, crate::instant::switching(|s: &mut App, _: &mut Tx| {
             s.submit_person();
-        })
+        }))
         .on_cancel(|s: &mut App, _: &mut Tx| s.pay.person_form = None)
         .build(k, layer);
     }
@@ -331,7 +331,7 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
         )
         .open(true)
         .cancel_is_default()
-        .confirm("Delete person", |s: &mut App, _: &mut Tx| s.confirm_delete_person())
+        .confirm("Delete person", crate::instant::switching(|s: &mut App, _: &mut Tx| s.confirm_delete_person()))
         .on_cancel(|s: &mut App, _: &mut Tx| s.pay.delete_person = None)
         .build(k, layer);
     }

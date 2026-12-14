@@ -126,13 +126,15 @@ fn go(s: &mut App, route: Route) {
     s.navigate(route);
 }
 
-/// File › Add Bill…: Expenses, with the bill dialog open on its first field.
+/// File › Add Bill…: Expenses, with the bill dialog open on its first field. These four are
+/// also buttons elsewhere: each lands its own switch (`crate::instant`).
 pub fn add_bill(s: &mut App, tx: &mut Tx) {
     s.navigate(Route::Expenses);
     // A newer Money's book can't be changed (`books::guard`): its screen, no form.
     if !s.read_only() {
         s.open_add_bill_focused(tx);
     }
+    s.land_switch(tx);
 }
 
 /// File › Add Income…: Cash flow, with the receipt form open.
@@ -141,24 +143,27 @@ pub fn add_income(s: &mut App, tx: &mut Tx) {
     if !s.read_only() {
         s.open_receipt_form(tx);
     }
+    s.land_switch(tx);
 }
 
 /// File › Add Account…: Net worth, with the Add account dialog open.
-pub fn add_account(s: &mut App, _: &mut Tx) {
+pub fn add_account(s: &mut App, tx: &mut Tx) {
     s.navigate(Route::NetWorth);
     if !s.read_only() {
         s.open_add_account();
     }
+    s.land_switch(tx);
 }
 
 /// File › Update Balances…: Net worth, with the balances form open (once there are accounts;
 /// before that, Net worth's empty state says to add one). Other screens' "update your
 /// balances" buttons call this too.
-pub fn update_balances(s: &mut App, _: &mut Tx) {
+pub fn update_balances(s: &mut App, tx: &mut Tx) {
     s.navigate(Route::NetWorth);
     if s.data.active_accounts().next().is_some() && !s.read_only() {
         s.open_update_balances(None);
     }
+    s.land_switch(tx);
 }
 
 /// The window's key handler (`AppSpec::on_key`, through the shell): a command's shortcut runs

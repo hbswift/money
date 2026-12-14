@@ -16,7 +16,7 @@
 mod lists;
 mod month;
 mod net_worth;
-mod scenes;
+pub(crate) mod scenes;
 #[cfg(test)]
 mod tests;
 mod tiles;
@@ -124,7 +124,7 @@ fn link(k: &Kit, card: El, route: Destination, label: String) -> El {
         .focusable(true)
         .press_on_return()
         .label(label)
-        .on_press(move |s: &mut App, _: &mut Tx| route.open(s))
+        .on_press(crate::instant::switching(move |s: &mut App, _: &mut Tx| route.open(s)))
         .hover_border(k.c.border_strong)
         .cursor(rune::Cursor::Pointer);
     k.focus_ring(card, 2.0, 2.0)

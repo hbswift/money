@@ -256,10 +256,11 @@ fn switch(s: &App, k: &Kit, layer: &mut Vec<El>, shown: &Person) -> El {
         .on_toggle_tx(move |_: &mut App, tx: &mut Tx| {
             if let Some(at) = at { tx.scroll_center_in_instant("pay/people-content", format!("pay/people-option-{at}")); }
         })
-        .on_choose(|s: &mut App, i: &str, _: &mut Tx| {
+        .on_choose(|s: &mut App, i: &str, tx: &mut Tx| {
             if let Ok(i) = i.parse() {
                 s.show_person_at(i);
             }
+            s.land_switch(tx);
         })
         .build(k, layer).max_w(250.0)
 }

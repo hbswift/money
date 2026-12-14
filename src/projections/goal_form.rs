@@ -237,7 +237,7 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
     if let Some(g) = s.projections.goals.deleting.and_then(|id| s.data.goal(id)) {
         ConfirmDialog::new("projections/goal-delete", format!("Delete \u{201c}{}\u{201d}?", g.name), "Only this goal will be removed. Your accounts, balances and other goals won\u{2019}t change.")
             .width(420.0).open(true).cancel_is_default()
-            .confirm("Delete goal", |s: &mut App, _: &mut Tx| s.delete_goal_now())
+            .confirm("Delete goal", crate::instant::switching(|s: &mut App, _: &mut Tx| s.delete_goal_now()))
             .on_cancel(|s: &mut App, _: &mut Tx| s.projections.goals.deleting = None)
             .build(k, layer);
     }

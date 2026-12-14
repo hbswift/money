@@ -108,10 +108,10 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         let n = *n;
         let words = if n == 1 { "This change will remove 1 amount between snapshots. Enter it again for the new dates.".to_owned() } else { format!("This change will remove {n} amounts between snapshots. Enter them again for the new dates.") };
         crate::ui::ConfirmDialog::new("networth/update/break", "Change these snapshots?", words).width(440.0).open(true).cancel_is_default()
-            .confirm("Continue", |s: &mut App, _: &mut Tx| {
+            .confirm("Continue", crate::instant::switching(|s: &mut App, _: &mut Tx| {
                 if let Some(f) = &mut s.networth.update { f.break_ok = f.breaking.take().map(|(_, p)| p); }
                 s.submit_update_balances();
-            })
+            }))
             .on_cancel(|s: &mut App, _: &mut Tx| if let Some(f) = &mut s.networth.update { f.breaking = None; })
             .build(k, layer);
         return;
@@ -200,10 +200,8 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     dialog
         .field(list)
         .error(f.error.clone())
-        .submit(submit, |s: &mut App, _: &mut Tx| {
-            s.submit_update_balances();
-        })
-        .on_cancel(|s: &mut App, _: &mut Tx| s.close_update_balances())
+        .submit(submit, crate::instant::switching(|s: &mut App, _: &mut Tx| { s.submit_update_balances(); }))
+        .on_cancel(crate::instant::switching(|s: &mut App, _: &mut Tx| s.close_update_balances()))
         .build(k, layer);
 }
 

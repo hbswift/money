@@ -195,7 +195,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     if s.cashflow.outside.is_some() {
         sections.insert(0, row().key("cashflow/outside").w_full().gap(10.0).items_center().role("status")
             .child(rune::text("Income added outside this period.").font(k.ty.ui).color(k.c.text_muted))
-            .child(buttons::section_action("Show entry").on_press(|s: &mut App, tx: &mut Tx| s.show_outside_receipt(tx)).build(k).key("cashflow/outside/show"))
+            .child(buttons::section_action("Show entry").on_press(crate::instant::switching(|s: &mut App, tx: &mut Tx| s.show_outside_receipt(tx))).build(k).key("cashflow/outside/show"))
             .child(buttons::section_action("Dismiss").on_press(|s: &mut App, _: &mut Tx| s.cashflow.outside = None).build(k).key("cashflow/outside/dismiss")));
     }
     header.over(page_gapped(k, "cashflow", if compact { 13.0 } else { 20.0 }, sections))

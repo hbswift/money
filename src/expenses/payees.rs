@@ -236,15 +236,15 @@ pub fn drill_line(s: &App, d: &Data, k: &Kit, key: &str, ids: &[BillId]) -> El {
         .map_or_else(|| "No payee".to_owned(), |b| payees::label(&payees::tidy(&b.payee), key, d.bills.iter().any(|b| b.payee.trim().is_empty())));
     let sum: crate::model::Money = ids.iter().filter_map(|id| d.bill(*id)).map(|b| b.amount).sum();
     let chip = crate::ui::chip::Chip::new(label.clone()).max_width(220.0)
-        .on_remove("expenses/payee-chip/remove", |s: &mut App, _: &mut Tx| s.expenses.payee = None)
+        .on_remove("expenses/payee-chip/remove", crate::instant::switching(|s: &mut App, _: &mut Tx| s.expenses.payee = None))
         .build(k)
         .key("expenses/payee-chip");
     let summary = format!("{}  \u{b7}  {}", crate::model::book::plural(ids.len(), "bill"), sum.format(s.symbol()));
     let all = crate::ui::buttons::section_action("All payees")
-        .on_press(|s: &mut App, _: &mut Tx| {
+        .on_press(crate::instant::switching(|s: &mut App, _: &mut Tx| {
             s.expenses.payee = None;
             s.set_lower_tab(2);
-        })
+        }))
         .build(k).key("expenses/payees/back");
     row().key("expenses/payee-line").w_full().gap(12.0).items_center().flex_wrap()
         .label(format!("Payee {label}, {summary}"))
@@ -268,12 +268,13 @@ impl App {
     }
 
     /// A payee's bills: the Bills tab with that payee's exact key as a chip.
-    pub fn show_payee(&mut self, key: String, _tx: &mut Tx) {
+    pub fn show_payee(&mut self, key: String, tx: &mut Tx) {
         self.expenses.payee = Some(key);
         self.expenses.payees_tab = false;
         self.expenses.grid_tab = false;
         self.expenses.search = rune::TextEdit::default();
         self.expenses.bills.clear_selection();
+        self.land_switch(tx);
     }
 
     /// Clear search: the payee list again, focus back in the search.

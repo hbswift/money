@@ -5,18 +5,28 @@
 //! that goes fades out (0.24 s), what moves springs to its new place and colours ease (a
 //! segmented control's thumb slides). A switch of screen, of a page inside one or of a view
 //! is applied instead as `Tx::instant()` applies a change: everything lands in the next
-//! frame. Two ways cover every switch:
+//! frame. Rune has no switch that turns that motion off for a part of the window only
+//! (`El::time_scale` would speed up hover and a period's change too), so every switch lands
+//! its own commit:
 //!
-//! - [`Shown`]: the screen, the page inside it and its view, compared by `main`'s poll after
-//!   every handler (`App::page_switched`). Whatever changed it (the sidebar, ⌘1–⌘7, a menu
-//!   command, a row opening an account's page, "‹ Net worth", Show bill…), the poll that
-//!   follows the handler in the same frame makes its commit instant.
+//! - [`Shown`] is what a switch changes: the screen, the book, the page inside a screen, its
+//!   view, tab, person or grouping. [`App::land_switch`] compares it with what was last shown
+//!   and, when it changed, makes the commit instant.
+//! - **Every handler that can change [`Shown`] lands its own commit**: wrap a press handler
+//!   in [`switching`], or end any other handler with `s.land_switch(tx)`. The poll that follows
+//!   a handler can't be relied on: Rune commits a handler's change before it routes the next
+//!   queued input event (a key or modifier let go in the same frame), ahead of the poll.
 //! - [`PickNow`]: every `SegmentedControl` (a view switch, a tab, a scope, a choice in a
 //!   form) picks with `on_pick_now`, which ends its handler with `tx.instant()`. clippy
 //!   refuses a plain `on_pick` (`clippy.toml`).
+//! - `main`'s poll still lands what changed [`Shown`] without a handler (a store's reply:
+//!   another book, the lock screen). A switch it finds *before* `App::poll` runs was left by a
+//!   handler that didn't land it: it is landed all the same and counted in `App::unlanded`,
+//!   which the tests (`instant_tests.rs`) keep at 0 after real clicks and keys.
 //!
 //! Left as they were: dialogs, menus, popovers and toasts opening and closing, the sidebar's
-//! collapse, hover and press feedback, scrolling.
+//! collapse, hover and press feedback, scrolling, and a period, year, filter, search or sort
+//! chosen for the same page (the owner's to decide).
 
 use rune::Tx;
 use rune_kit::SegmentedControl;
@@ -99,10 +109,8 @@ impl App {
         true
     }
 
-    /// For a handler that may switch what is shown: makes its own commit instant when it did.
-    /// Rune commits a handler's change before the next queued key event (a key's release, the
-    /// next key) is routed, which can come before the poll's check: the shortcuts, the menu
-    /// commands and the sidebar settle it themselves (`menu::run`, `shell::nav_row`).
+    /// For a handler that may switch what is shown: makes its own commit instant when it did
+    /// (see the module header; [`switching`] wraps a press handler in it).
     pub fn land_switch(&mut self, tx: &mut Tx) {
         if self.page_switched() {
             tx.instant();
@@ -110,16 +118,27 @@ impl App {
     }
 }
 
-/// `SegmentedControl::on_pick` whose change lands at once (no sliding thumb, no fades).
+/// A press handler that may switch what is shown, landing its own commit
+/// ([`App::land_switch`] after it): `.on_press(switching(move |s, _| s.open_account(id)))`.
+pub fn switching(f: impl Fn(&mut App, &mut Tx) + Clone + 'static) -> impl Fn(&mut App, &mut Tx) + Clone + 'static {
+    move |s: &mut App, tx: &mut Tx| {
+        f(s, tx);
+        s.land_switch(tx);
+    }
+}
+
+/// `SegmentedControl::on_pick` whose change lands at once (no sliding thumb, no fades), and
+/// whose switch, when it makes one, is counted as landed.
 pub trait PickNow {
-    fn on_pick_now<S: 'static>(self, f: impl Fn(&mut S, usize, &mut Tx) + Clone + 'static) -> Self;
+    fn on_pick_now(self, f: impl Fn(&mut App, usize, &mut Tx) + Clone + 'static) -> Self;
 }
 
 impl PickNow for SegmentedControl {
     #[allow(clippy::disallowed_methods)]
-    fn on_pick_now<S: 'static>(self, f: impl Fn(&mut S, usize, &mut Tx) + Clone + 'static) -> Self {
-        self.on_pick(move |s: &mut S, i: usize, tx: &mut Tx| {
+    fn on_pick_now(self, f: impl Fn(&mut App, usize, &mut Tx) + Clone + 'static) -> Self {
+        self.on_pick(move |s: &mut App, i: usize, tx: &mut Tx| {
             f(s, i, tx);
+            s.page_switched();
             tx.instant();
         })
     }

@@ -279,7 +279,7 @@ fn account_row(s: &App, k: &Kit, c: &Cols, a: &Account, (from, to, carried): (Op
         .help(format!("Open {} · {kind}", a.name))
         .on_press({
             let id = a.id;
-            move |s: &mut App, _: &mut Tx| s.open_account(id)
+            crate::instant::switching(move |s: &mut App, _: &mut Tx| s.open_account(id))
         })
         .child(name)
         .children(cells(s, k, c, trend, Vals { from, to, liability: a.is_liability(), strong: false, carried }))

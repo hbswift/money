@@ -62,8 +62,9 @@ pub(super) fn picker(s: &App, k: &Kit, edited: &Scenario, layer: &mut Vec<El>, (
                 tx.scroll_center_in_instant(format!("{key}-content"), format!("{key}-option-{}", sc.id));
             }
         })
-        .on_choose(|s: &mut App, id: &str, _: &mut Tx| {
+        .on_choose(|s: &mut App, id: &str, tx: &mut Tx| {
             if let Ok(n) = id.parse() { s.select_scenario(crate::model::ScenarioId(n)); }
+            s.land_switch(tx);
         }).build(k, layer).h(28.0).px(11.0).gap(7.0).max_w(202.0).radius(14.0)
         .fill(theme::card_fill(k)).border(1.0, k.c.border_weak).shadow(1.0, 4.0, k.c.black.alpha(0.09))
 }
@@ -85,9 +86,10 @@ fn menu(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
             s.projections.menu_open = false;
             s.open_rename_scenario();
         }))
-        .item(MenuItem::new("Duplicate").disabled(crate::ui::edits::locked()).key("projections/duplicate-scenario").on_select(|s: &mut App| {
+        .item(MenuItem::new("Duplicate").disabled(crate::ui::edits::locked()).key("projections/duplicate-scenario").on_select_tx(|s: &mut App, tx: &mut Tx| {
             s.projections.menu_open = false;
             s.duplicate_edited_scenario();
+            s.land_switch(tx);
         }));
     if s.data.scenarios.len() > 1 {
         m = m.separator().item(MenuItem::new("Delete…").disabled(crate::ui::edits::locked()).key("projections/delete-scenario").danger(true).on_select(|s: &mut App| {
