@@ -218,7 +218,16 @@ impl Data {
     pub fn goal_path(&self, scenario: &Scenario, accounts: &[AccountId], months: u32) -> Option<Vec<Money>> {
         self.goal_balance(accounts)?;
         let starts = self.projection_starts(scenario)?;
-        let chosen: Vec<_> = accounts.iter().map(|id| starts.iter().find(|a| a.account == *id).copied()).collect::<Option<_>>()?;
+        let snapshot = self.latest_snapshot()?;
+        // An archived account recorded at zero isn't in a projection (it adds nothing to net
+        // worth) but is a recorded balance: it stays flat at zero here. One with no balance
+        // recorded stays unknown.
+        let flat = |id: AccountId| {
+            let a = self.account(id).filter(|a| a.archived)?;
+            let b = snapshot.balance(id)?;
+            Some(super::projection::AccountStart { account: id, liability: a.is_liability(), balance: b.to_units_f64(), annual_rate: 0.0, monthly: 0.0 })
+        };
+        let chosen: Vec<_> = accounts.iter().map(|id| starts.iter().find(|a| a.account == *id).copied().or_else(|| flat(*id))).collect::<Option<_>>()?;
         let mut balances: Vec<f64> = chosen.iter().map(|a| a.balance).collect();
         let sum = |b: &[f64]| b.iter().map(|x| Money::from_units_f64(*x)).sum::<Money>();
         let mut path = Vec::with_capacity(months as usize + 1);

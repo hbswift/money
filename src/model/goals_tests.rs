@@ -85,3 +85,28 @@ fn a_goal_counts_only_accounts_that_are_still_assets() {
     let input = GoalInput { accounts: vec![other], ..input };
     assert!(d.check_goal(&input, None).accounts.is_none());
 }
+
+/// Astra round 2, 16: an archived account recorded at zero is a known balance (flat at zero);
+/// a goal counting it still has a status, and one whose account has no balance doesn't.
+#[test]
+fn an_archived_account_recorded_at_zero_keeps_the_goal_known() {
+    let mut d = crate::model::household::with_goals(crate::model::household::household());
+    let hys = d.accounts.iter().find(|a| a.name == "High-Yield Savings").map(|a| a.id).unwrap_or_else(|| panic!("hys"));
+    let checking = d.accounts.iter().find(|a| a.name == "Everyday Checking").map(|a| a.id).unwrap_or_else(|| panic!("checking"));
+    if let Some(s) = d.snapshots.last_mut()
+        && let Some(b) = s.balances.iter_mut().find(|b| b.account == hys)
+    {
+        b.amount = Money::ZERO;
+    }
+    if let Some(a) = d.accounts.iter_mut().find(|a| a.id == hys) { a.archived = true; }
+    let g = goal(&d, "Emergency fund").clone();
+    assert_eq!(d.goal_balance(&g.accounts), Some(Money::ZERO));
+    let status = d.goal_status(&g, 10).unwrap_or_else(|| panic!("known"));
+    assert!(status.tracks.iter().all(|t| t.end == Money::ZERO));
+    // Mixed with another account, the other's progress shows.
+    let both = [hys, checking];
+    assert!(d.goal_path(&d.scenarios[0], &both, 12).is_some());
+    // Not recorded at all: unknown.
+    if let Some(s) = d.snapshots.last_mut() { s.balances.retain(|b| b.account != hys); }
+    assert!(d.goal_status(&g, 10).is_none());
+}
