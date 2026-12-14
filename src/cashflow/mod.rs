@@ -18,7 +18,7 @@ pub mod scenes;
 mod tests;
 
 use rune::{Cx, El, Tx, row};
-use rune_kit::{Kit, Menu, MenuItem, SegmentedControl, SelectState, TableState};
+use rune_kit::{Kit, Menu, MenuItem, SegmentedControl, SelectState};
 
 use crate::app::{App, Scene};
 use crate::model::expenses::Period;
@@ -49,7 +49,6 @@ pub struct Ui {
     /// The Income list's source filter (B9's key) and its menu.
     pub source: Option<String>,
     pub source_menu: SelectState,
-    pub receipts: TableState,
     /// The month detail (78), by its first day.
     pub month: Option<Date>,
     /// The months review (68), by month, and its picker.
@@ -167,7 +166,8 @@ impl App {
         self.cashflow.source = None;
         self.cashflow.income = true;
         tx.scroll_center_in_instant("cashflow/page", format!("cashflow/receipt-{id}"));
-        tx.focus(format!("cashflow/receipt-{id}"), false);
+        // The list builds only the rows in view: the focus lands once the row is shown.
+        tx.focus_when_shown(format!("cashflow/receipt-{id}"), false);
     }
 }
 
