@@ -33,6 +33,8 @@ mod tags;
 mod tags_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod drill_tests;
 
 use rune::{Cx, El, Tx, row};
 use rune_kit::{Kit, SegmentedControl, SelectState, TableState};
@@ -330,6 +332,7 @@ fn spending(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El) ->
     if let Some(st) = s.expenses.status.as_ref().filter(|st| st.undo.is_none()) {
         sections.push(recurring::status_line(k, st));
     }
+    sections.extend(bills::outside_line(s, k));
     // A tag applies to the whole page. Keep the active filter and a way
     // to clear it above all the affected figures, even on empty periods.
     let has = d.has_bills(w.full, ui.scope);
@@ -340,6 +343,10 @@ fn spending(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El) ->
             .child(rune::text(subtitle.clone()).font(k.ty.ui).color(k.c.text_muted).shrink().wrap()));
     }
     if !w.choice.is_calendar() && !has && !ui.tags.is_active() {
+        // A drill into dates with no bill keeps its chip and its way back (B1 workflow 5).
+        if let Some(drill) = &ui.drill {
+            sections.push(bills::budget_line(s, d, k, drill, &[]));
+        }
         sections.push(no_bills_in_period(s, k, &w));
         return header.over(crate::ui::page_gapped(k, "expenses", 17.0, sections));
     }

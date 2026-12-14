@@ -243,8 +243,7 @@ pub fn drill_line(s: &App, d: &Data, k: &Kit, key: &str, ids: &[BillId]) -> El {
     let all = crate::ui::buttons::section_action("All payees")
         .on_press(|s: &mut App, _: &mut Tx| {
             s.expenses.payee = None;
-            s.expenses.payees_tab = true;
-            s.expenses.grid_tab = false;
+            s.set_lower_tab(2);
         })
         .build(k).key("expenses/payees/back");
     row().key("expenses/payee-line").w_full().gap(12.0).items_center().flex_wrap()
@@ -257,6 +256,17 @@ pub fn drill_line(s: &App, d: &Data, k: &Kit, key: &str, ids: &[BillId]) -> El {
 }
 
 impl App {
+    /// Bills (0), the grid (1) or Payees (2) under Spending's charts. The linked loan bills
+    /// a Cash flow month opened are a subset of the bill list only: leaving the list ends it
+    /// (the month's dates stay), so a ranking and the bills behind it always agree.
+    pub fn set_lower_tab(&mut self, i: usize) {
+        self.expenses.grid_tab = i == 1;
+        self.expenses.payees_tab = i == 2;
+        if i != 0 {
+            self.expenses.linked_only = false;
+        }
+    }
+
     /// A payee's bills: the Bills tab with that payee's exact key as a chip.
     pub fn show_payee(&mut self, key: String, _tx: &mut Tx) {
         self.expenses.payee = Some(key);

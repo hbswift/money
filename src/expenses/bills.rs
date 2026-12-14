@@ -41,10 +41,7 @@ pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &crate::model::
     let tab = if ui.payees_tab { 2 } else { usize::from(ui.grid_tab) };
     let tabs = rune_kit::SegmentedControl::new(&["Bills", grid_label, "Payees"], Some(tab))
         .label("Show").as_tabs().scrolls(false)
-        .on_pick(|s: &mut App, i: usize, _: &mut Tx| {
-            s.expenses.grid_tab = i == 1;
-            s.expenses.payees_tab = i == 2;
-        })
+        .on_pick(|s: &mut App, i: usize, _: &mut Tx| s.set_lower_tab(i))
         .build(&theme::segments(k)).key("expenses/lower-tabs");
     let export = rune_kit::Button::new("Export CSV\u{2026}").variant(rune_kit::ButtonVariant::Neutral)
         .control_size(rune_kit::ControlSize::Small).icon(&icons::FILE)
@@ -103,12 +100,6 @@ pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &crate::model::
             head = col().w_full().gap(12.0).child(head).child(row().w_full().gap(12.0).items_center()
                 .child(crate::ui::chip::Chip::new("Linked loan bills").on_remove("expenses/linked-chip/remove", |s: &mut App, _: &mut Tx| s.expenses.linked_only = false).build(k).key("expenses/linked-chip")));
         }
-        if ui.outside.is_some() {
-            head = col().w_full().gap(12.0).child(head).child(row().key("expenses/outside").w_full().gap(10.0).items_center().role("status")
-                .child(text("Bill added outside this period.").font(k.ty.ui).color(k.c.text_muted))
-                .child(ui::buttons::section_action("Show bill").on_press(|s: &mut App, tx: &mut Tx| s.show_outside_bill(tx)).build(k).key("expenses/outside/show"))
-                .child(ui::buttons::section_action("Dismiss").on_press(|s: &mut App, _: &mut Tx| s.expenses.outside = None).build(k).key("expenses/outside/dismiss")));
-        }
         if let Some(drill) = &ui.drill {
             head = col().w_full().gap(12.0).child(head).child(budget_line(s, d, k, drill, &ids));
         }
@@ -137,7 +128,17 @@ pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &crate::model::
 
 /// A drill's line: a budget's (the category chip, removable; the dates; the way back to
 /// Budgets) or a Cash flow month's (its dates as a chip whose removal puts Spending back).
-fn budget_line(s: &App, d: &Data, k: &Kit, drill: &super::Drill, ids: &[BillId]) -> El {
+/// "Bill added outside this period." with Show bill: above the page's figures, so it is there
+/// with no bill in the period and on every tab (B10).
+pub fn outside_line(s: &App, k: &Kit) -> Option<El> {
+    s.expenses.outside?;
+    Some(row().key("expenses/outside").w_full().gap(10.0).items_center().role("status")
+        .child(text("Bill added outside this period.").font(k.ty.ui).color(k.c.text_muted))
+        .child(ui::buttons::section_action("Show bill").on_press(|s: &mut App, tx: &mut Tx| s.show_outside_bill(tx)).build(k).key("expenses/outside/show"))
+        .child(ui::buttons::section_action("Dismiss").on_press(|s: &mut App, _: &mut Tx| s.expenses.outside = None).build(k).key("expenses/outside/dismiss")))
+}
+
+pub fn budget_line(s: &App, d: &Data, k: &Kit, drill: &super::Drill, ids: &[BillId]) -> El {
     let sum: crate::model::Money = ids.iter().filter_map(|id| d.bill(*id)).map(|b| b.amount).sum();
     let mut line = row().key("expenses/budget-line").w_full().gap(12.0).items_center().flex_wrap();
     let dates = crate::model::periods::range_words(drill.span);
