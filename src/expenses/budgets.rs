@@ -194,14 +194,15 @@ fn tables(s: &App, k: &Kit, layer: &mut Vec<El>, place: Place, view: BudgetView,
             .child(caption(format!("{} over", (-l.remaining()).format(sym)), crate::ui::loss(k))),
         None => row().child(caption("No categories over budget".into(), k.c.text_muted)),
     };
+    let since = (first > 1 && s.data.first_elapsed_bill(s.today).is_some_and(|d| d.year() == year)).then(|| format!(" \u{b7} Since {}", Date::new(year, first, 1).map_or_else(String::new, |d| d.month_year())));
     // With no bill logged yet the spent amounts are nothing recorded, never a saving (B1).
-    let since = if s.data.first_elapsed_bill(s.today).is_none() {
-        Some(" \u{b7} No bills logged yet".to_owned())
+    let spent_caption = if s.data.first_elapsed_bill(s.today).is_none() {
+        "No bills logged yet".to_owned()
     } else {
-        (first > 1 && s.data.first_elapsed_bill(s.today).is_some_and(|d| d.year() == year)).then(|| format!(" \u{b7} Since {}", Date::new(year, first, 1).map_or_else(String::new, |d| d.month_year())))
+        format!("Through {} {}{}", through.month_short(), through.day(), since.unwrap_or_default())
     };
     let cells = [
-        (titles[0].clone(), spent, caption(format!("Through {} {}{}", through.month_short(), through.day(), since.unwrap_or_default()), k.c.text_muted), k.c.text_base),
+        (titles[0].clone(), spent, caption(spent_caption, k.c.text_muted), k.c.text_base),
         (titles[1].clone(), target, caption(if lines.len() == 1 { "1 category".to_owned() } else { format!("{} categories", lines.len()) }, k.c.text_muted), k.c.text_base),
         (titles[2].clone(), left.abs(), worst_el, if left.is_negative() { crate::ui::loss(k) } else { k.c.text_base }),
     ];
