@@ -50,7 +50,8 @@ pub fn shared_dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
 }
 
 fn recurring_dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
-    reminder_form::dialogs(s, k, layer);
+    // Off Expenses only a match review opens (never Use an existing bill's list).
+    reminder_form::dialogs(s, k, layer, false);
 }
 
 /// A category's name as Expenses shows it (archived and unknown marked).
@@ -312,6 +313,15 @@ fn spending(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El) ->
         header = header.context(period::picker(s, k, layer));
     }
     let header = header.action(manage).action(add).fixed_row(view_row(s, k, scope));
+    // A budget's month (or a Cash flow month) opened in a book with no bills at all still
+    // keeps its chip and its way back over the empty dates (B1 workflow 5).
+    if s.data.bills.is_empty()
+        && let Some(drill) = &ui.drill
+    {
+        let w = s.data.window(ui.choice(s.today), s.today);
+        let sections = vec![bills::budget_line(s, &s.data, k, drill, &[]), no_bills_in_period(s, k, &w)];
+        return header.over(crate::ui::page_gapped(k, "expenses", 17.0, sections));
+    }
     if s.data.bills.is_empty() {
         let empty = EmptyState::new(
             "No bills yet",
@@ -329,7 +339,7 @@ fn spending(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El) ->
     let mut sections = Vec::new();
     // What a bill's edit or delete did to a reminder ("… is open again") is said where it
     // was done (a skip, with its Undo, stays on Recurring bills).
-    if let Some(st) = s.expenses.status.as_ref().filter(|st| st.undo.is_none()) {
+    if let Some(st) = s.expenses.status.as_ref().filter(|st| !st.skipped) {
         sections.push(recurring::status_line(k, st));
     }
     sections.extend(bills::outside_line(s, k));
@@ -388,12 +398,17 @@ fn scope_switch(s: &App, k: &Kit) -> El {
 
 /// A period with no bills at all (66): what it covers, and two ways on.
 fn no_bills_in_period(s: &App, k: &Kit, w: &Window) -> El {
-    let message = format!(
-        "{} has no bills from {} through {}. Choose another period or log a bill.",
-        s.book_name(),
-        if w.full.from.year() == w.full.to.year() { format!("{} {}", w.full.from.month_short(), w.full.from.day()) } else { w.full.from.short() },
-        w.full.to.short()
-    );
+    // One day is said as a day, never "from Jan 1 through Jan 1, 2027".
+    let message = if w.full.from == w.full.to {
+        format!("{} has no bills on {}. Choose another period or log a bill.", s.book_name(), w.full.to.short())
+    } else {
+        format!(
+            "{} has no bills from {} through {}. Choose another period or log a bill.",
+            s.book_name(),
+            if w.full.from.year() == w.full.to.year() { format!("{} {}", w.full.from.month_short(), w.full.from.day()) } else { w.full.from.short() },
+            w.full.to.short()
+        )
+    };
     EmptyState::new("No bills for these dates", message)
         .icon(&icons::CALENDAR)
         .before_action("expenses/period-empty-choose", "Choose dates\u{2026}", |s: &mut App, _: &mut Tx| s.open_choose_dates())

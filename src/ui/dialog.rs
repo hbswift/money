@@ -207,7 +207,9 @@ impl<S: 'static> FormDialog<S> {
         // A book that can't be changed (`ui::edits`): its forms can't be submitted, and say why.
         let locked = super::edits::locked() && !self.looks;
         let mut submit = Button::new(self.submit_label).variant(ButtonVariant::Contrast).disabled(!self.enabled || locked);
-        if self.secondary.is_some() {
+        // The keys are told apart only while both buttons are there: a book that can't be
+        // changed drops the second one (below), and Done then needs no ↩ of its own.
+        if self.secondary.is_some() && !super::edits::locked() {
             submit = keycap(submit, k, RETURN_KEYCAP).shortcut("enter");
         }
         let submit = press(submit, &self.submit).build(k);

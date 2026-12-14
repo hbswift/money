@@ -77,6 +77,12 @@ impl Flow {
         Some(rate_tenths(kept, self.income))
     }
 
+    /// Spent as a month's row shows it: nothing (a dash) in a month with neither a receipt
+    /// nor a bill, the four dashes of B2; a recorded zero otherwise.
+    pub fn spent_shown(&self) -> Option<Money> {
+        (self.receipts > 0 || self.bills > 0).then_some(self.spent)
+    }
+
     pub fn add(&mut self, other: &Flow) {
         self.income += other.income;
         self.receipts += other.receipts;

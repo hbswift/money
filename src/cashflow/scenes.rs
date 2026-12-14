@@ -86,6 +86,13 @@ pub const SCENES: &[Scene] = &[
         home(s, household());
         s.cashflow.month = Some(on(s, 2026, 11, 1));
     }),
+    // Round 4's follow-up: November's detail in a newer Money's book: Done without its ↩.
+    ("cashflow-month-detail-newer", |s| {
+        let mut d = household();
+        d.level = crate::model::LEVEL + 1;
+        home(s, d);
+        s.cashflow.month = Some(on(s, 2026, 11, 1));
+    }),
     // Astra round 2, 17: "a" typed in Source, Alex suggested under it; the list oldest first.
     ("cashflow-income-source-suggest", |s| {
         home(s, household());
@@ -224,6 +231,18 @@ pub const SCENES: &[Scene] = &[
         let day = Date::new(2026, 11, 2).unwrap_or(crate::model::demo::today());
         d.add_receipt(crate::model::income::ReceiptInput { date: day, amount: Money::from_cents(10_000), source: "Gift".into(), note: String::new() });
         d.add_bill(crate::model::expenses::BillInput { date: day, category: other, amount: Money::from_cents(-2_000), payee: "Store refund".into(), note: String::new(), tags: Vec::new(), debt: None });
+        home(s, d);
+    }),
+    ("cashflow-quiet-months", |s| {
+        // Income and a bill in September and November only: October (and the months before)
+        // hold neither, so their rows are four dashes, and the total adds what there is.
+        let mut d = Data::new_file();
+        let groceries = d.categories.iter().find(|c| c.name == "Groceries").map(|c| c.id).unwrap_or_default();
+        for (m, income, spent) in [(9, 320_000, 41_250), (11, 320_000, 38_975)] {
+            let day = Date::new(2026, m, 3).unwrap_or(crate::model::demo::today());
+            d.add_receipt(crate::model::income::ReceiptInput { date: day, amount: Money::from_cents(income), source: "Alex".into(), note: String::new() });
+            d.add_bill(crate::model::expenses::BillInput { date: day, category: groceries, amount: Money::from_cents(spent), payee: "Fresh Market".into(), note: String::new(), tags: Vec::new(), debt: None });
+        }
         home(s, d);
     }),
     ("cashflow-card", |s| {

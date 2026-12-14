@@ -98,6 +98,18 @@ impl Data {
         self.bills.iter().filter(|b| b.category == category && period.contains(b.date)).map(|b| b.amount).sum()
     }
 
+    /// What a budget counts of `category` in `period`: its bills' signed sum, `None` with no
+    /// bill. A period that hasn't begun (its first day after `today`) counts none: future
+    /// months are kept out (B1), even a bill already logged on their first day.
+    pub fn budget_spent(&self, category: CategoryId, period: Period, today: Date) -> Option<Money> {
+        if period.from > today {
+            return None;
+        }
+        let mut bills = self.bills.iter().filter(|b| b.category == category && period.contains(b.date)).peekable();
+        bills.peek()?;
+        Some(bills.map(|b| b.amount).sum())
+    }
+
     /// The first bill dated on or before `today` (a bill dated ahead hasn't started anything).
     pub fn first_elapsed_bill(&self, today: Date) -> Option<Date> {
         self.bills.iter().map(|b| b.date).filter(|d| *d <= today).min()
@@ -127,7 +139,7 @@ impl Data {
         let mut lines: Vec<Line> = self
             .targeted(year, Cadence::Monthly)
             .into_iter()
-            .map(|(category, limit)| Line { category, cadence: Cadence::Monthly, target: limit, spent: self.category_spent(category, period), limit })
+            .map(|(category, limit)| Line { category, cadence: Cadence::Monthly, target: limit, spent: self.budget_spent(category, period, today).unwrap_or_default(), limit })
             .collect();
         sort_by_year_spend(self, year, &mut lines);
         lines
@@ -144,14 +156,14 @@ impl Data {
         let mut monthly: Vec<Line> = self
             .targeted(year, Cadence::Monthly)
             .into_iter()
-            .map(|(category, limit)| Line { category, cadence: Cadence::Monthly, target: Money::from_cents(limit.cents() * covered), spent: self.category_spent(category, period), limit })
+            .map(|(category, limit)| Line { category, cadence: Cadence::Monthly, target: Money::from_cents(limit.cents() * covered), spent: self.budget_spent(category, period, today).unwrap_or_default(), limit })
             .collect();
         let year_to = Date::new(year, 12, 31).map_or(today, |d| d.min(today.max(Date::new(year, 1, 1).unwrap_or(today))));
         let year_period = Period { from: Date::new(year, 1, 1).unwrap_or(today), to: year_to };
         let mut yearly: Vec<Line> = self
             .targeted(year, Cadence::Yearly)
             .into_iter()
-            .map(|(category, limit)| Line { category, cadence: Cadence::Yearly, target: limit, spent: self.category_spent(category, year_period), limit })
+            .map(|(category, limit)| Line { category, cadence: Cadence::Yearly, target: limit, spent: self.budget_spent(category, year_period, today).unwrap_or_default(), limit })
             .collect();
         sort_by_year_spend(self, year, &mut monthly);
         sort_by_year_spend(self, year, &mut yearly);

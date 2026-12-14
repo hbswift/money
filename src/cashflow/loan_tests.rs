@@ -73,6 +73,25 @@ fn a_bill_moved_off_its_debt_still_opens_its_occurrence_again() {
     assert!(!app.data.reminder(ed).is_some_and(|r| r.resolves(bill)));
 }
 
+/// Round 4's follow-up: a reminder's debt changed from one loan to another, then an old
+/// answering bill edited to the new debt: it now matches the reminder, so its answer stays.
+#[test]
+fn an_old_answer_brought_to_the_reminders_new_debt_keeps_its_answer() {
+    let mut d = household();
+    let ed = reminder(&d, "EdLoan Services");
+    let new = d.add_account("Replacement loan", AccountCategory::Loan);
+    d.record_balance(day(2026, 11, 20), new, Money::from_units(2000));
+    if let Some(r) = d.reminder_mut(ed) { r.debt = Some(new); }
+    let mut app = App::scene(d, Route::Expenses);
+    let bill = bill_on(&app.data, "EdLoan Services", day(2026, 11, 15)).unwrap_or_else(|| panic!("bill"));
+    app.open_edit_bill(bill);
+    if let Some(f) = &mut app.expenses.form { f.debt = Some(new); }
+    assert!(app.submit_bill_form().is_some());
+    assert_eq!(app.data.bill(bill).and_then(|b| b.debt), Some(new));
+    assert!(app.data.reminder(ed).is_some_and(|r| r.resolves(bill)), "still the answer");
+    assert!(app.expenses.status.is_none(), "nothing reopened: {:?}", app.expenses.status.as_ref().map(|s| s.words.clone()));
+}
+
 /// Astra 5: Log bill… on November's review, with October still open too, is about November's
 /// occurrence: the bill already logged in November is offered, and October stays open.
 #[test]

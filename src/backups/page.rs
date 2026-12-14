@@ -130,7 +130,9 @@ fn where_card(s: &App, k: &Kit, layer: &mut Vec<El>, fit: Fit) -> El {
             .w_full()
             .gap(8.0)
             .items_center()
-            .child(text("No folder chosen").font(k.ty.ui).color(k.c.text_base).grow(1.0).shrink().min_w(0.0))
+            // The first folder, chosen and still being looked at: it isn't recorded yet.
+            .child(text(if s.backups.checking { "Checking folder\u{2026}" } else { "No folder chosen" }).font(k.ty.ui).color(k.c.text_base).grow(1.0).shrink().min_w(0.0)
+                .role("status").key("backups/folder-status"))
             .child(small("Choose folder\u{2026}", ButtonVariant::Neutral).icon(&icons::FOLDER).on_press(|s: &mut App, tx: &mut Tx| s.choose_backup_folder(tx)).build(k).key("backups/choose")),
     };
     let (pt, px, pb) = if fit.compact { (12.0, 15.0, 4.0) } else { (15.0, 22.0, 6.0) };

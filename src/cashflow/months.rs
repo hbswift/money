@@ -209,6 +209,7 @@ fn table(s: &App, k: &Kit, months: &[MonthRow], total: &Flow, gap: bool, compact
         let name = month_words(m.span, years);
         let first = m.span.from;
         let what = match (income, kept) {
+            (None, _) if f.spent_shown().is_none() => "No income or bills recorded".to_owned(),
             (None, _) => "No income recorded".to_owned(),
             (_, None) => "Kept and savings rate incomplete".to_owned(),
             (Some(i), Some(kp)) => format!("{} received, {} spent, {} kept, savings rate {}", i.format(sym), f.spent.format(sym), kp.format(sym), rate.map_or_else(|| "\u{2014}".into(), rate_words)),
@@ -220,7 +221,7 @@ fn table(s: &App, k: &Kit, months: &[MonthRow], total: &Flow, gap: bool, compact
             .on_press(move |s: &mut App, _: &mut Tx| s.cashflow.month = Some(first))
             .child(cell(0, text(name).font(k.ty.ui_medium).color(k.c.text_base).single_line(), false))
             .child(cell(1, figure(income), true))
-            .child(cell(2, MoneyText::new(f.spent, sym).style(theme::tabular(k.ty.ui_medium)).build(k), true));
+            .child(cell(2, figure(f.spent_shown()), true));
         if !compact {
             let bar = match (income, kept) {
                 (Some(i), Some(kp)) if i.is_positive() && !f.spent.is_negative() && !kp.is_negative() && peak.is_positive() => {
@@ -272,7 +273,7 @@ pub fn detail_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let dash = "\u{2014}".to_owned();
     let mut table = col().key("cashflow/month-detail").w_full()
         .child(line("Income received", if f.receipts > 0 { f.income.format(sym) } else { dash.clone() }, false, false))
-        .child(line("Spent on all bills", f.spent.format(sym), false, false));
+        .child(line("Spent on all bills", f.spent_shown().map_or(dash.clone(), |m| m.format(sym)), false, false));
     if f.linked_bills > 0 {
         table = table.child(line("Of which, linked loan bills", f.linked.format(sym), false, true));
     }

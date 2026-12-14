@@ -55,12 +55,14 @@ pub struct Matching {
 impl App {
     /// New reminder…: an empty form dated today, monthly.
     pub fn open_new_reminder(&mut self, tx: &mut Tx) {
+        self.forget_skip_undo();
         self.expenses.reminder_form = Some(ReminderForm { every: 1, first: DateDraft::new(self.today), fill: true, ..ReminderForm::default() });
         tx.focus_when_shown("expenses/reminder/payee", true);
     }
 
     /// Repeat…: the form seeded from `bill`, first reminder a month after it.
     pub fn open_repeat_bill(&mut self, bill: BillId, tx: &mut Tx) {
+        self.forget_skip_undo();
         let Some(b) = self.data.bill(bill).cloned() else { return };
         self.expenses.reminder_form = Some(ReminderForm {
             seed: Some(bill),
@@ -77,6 +79,7 @@ impl App {
 
     /// Edit reminder: its payee, category, debt, repeat, next reminder and prefill.
     pub fn open_edit_reminder(&mut self, id: ReminderId, tx: &mut Tx) {
+        self.forget_skip_undo();
         let Some(r) = self.data.reminder(id).cloned() else { return };
         self.expenses.reminder_form = Some(ReminderForm {
             editing: Some(id),
@@ -168,6 +171,7 @@ impl App {
 
     /// Review… / Use existing…
     pub fn open_reminder_match(&mut self, id: ReminderId, i: u32, choose: bool) {
+        self.forget_skip_undo();
         let chosen = self.data.reminder(id).and_then(|r| {
             let m = self.data.reminder_matches(r, i);
             (m.len() == 1 && !choose).then(|| m[0].id)
@@ -193,9 +197,11 @@ fn first_on_or_after(from: Date, every: u8, today: Date) -> Date {
     from.add_months(i * i32::from(every))
 }
 
-pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
+/// `short`: a window too short for five candidate rows in Use an existing bill with the
+/// question and its consequence still in view (the smallest window): three are shown.
+pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>, short: bool) {
     reminder_dialog(s, k, layer);
-    match_dialog(s, k, layer);
+    match_dialog(s, k, layer, short);
     if let Some(r) = s.expenses.delete_reminder.and_then(|id| s.data.reminder(id)) {
         ConfirmDialog::new("expenses/delete-reminder", "Delete this reminder?", format!("The reminder for {} will stop. Every bill you logged will stay in Expenses.", r.payee))
             .width(420.0)
@@ -326,7 +332,7 @@ fn bill_card(s: &App, k: &Kit, id: BillId, chosen: bool, pick: bool) -> El {
     card
 }
 
-fn match_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
+fn match_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, short: bool) {
     let Some(m) = &s.expenses.matching else { return };
     let Some(r) = s.data.reminder(m.reminder) else { return };
     let due = r.date_of(m.occurrence);
@@ -389,15 +395,18 @@ fn match_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
                         let chosen = s.expenses.matching.as_ref().is_some_and(|m| m.chosen == Some(id));
                         bill_card(s, &kit, id, chosen, true)
                     });
-            dialog = dialog.field(rune::el().w_full().h((pool.len().min(5) as f32) * 63.0).scroll(rune::ScrollSpec::default()).child(rows));
+            let visible = pool.len().min(if short { 3 } else { 5 });
+            dialog = dialog.field(rune::el().w_full().h((visible as f32) * 63.0).scroll(rune::ScrollSpec::default()).child(rows));
         }
         // What is chosen counts only while the search still shows it.
         let shown = m.chosen.filter(|id| pool.iter().any(|b| b.id == *id));
         if let Some(b) = shown.and_then(|id| s.data.bill(id)) {
-            dialog = dialog.field(text(format!("Use {} on {} for the {} reminder on {}?", b.payee, b.date.short(), r.payee, due.short())).font(k.ty.ui).color(k.c.text_base).wrap());
+            dialog = dialog.field(text(format!("Use {} on {} for the {} reminder on {}?", b.payee, b.date.short(), r.payee, due.short())).font(k.ty.ui).color(k.c.text_base).wrap()
+                .key("expenses/match/question"));
             // The same consequence the month's review states (B3): the bill gains the link.
             if let Some(debt) = r.debt.filter(|_| b.debt.is_none()) {
-                dialog = dialog.field(text(format!("This also links the bill to {}.", s.data.debt_label(debt))).font(k.ty.ui).color(k.c.text_muted).wrap());
+                dialog = dialog.field(text(format!("This also links the bill to {}.", s.data.debt_label(debt))).font(k.ty.ui).color(k.c.text_muted).wrap()
+                    .key("expenses/match/links"));
             }
         }
     }

@@ -195,8 +195,14 @@ fn tables(s: &App, k: &Kit, layer: &mut Vec<El>, place: Place, view: BudgetView,
         None => row().child(caption("No categories over budget".into(), k.c.text_muted)),
     };
     let since = (first > 1 && s.data.first_elapsed_bill(s.today).is_some_and(|d| d.year() == year)).then(|| format!(" \u{b7} Since {}", Date::new(year, first, 1).map_or_else(String::new, |d| d.month_year())));
+    // With no bill logged yet the spent amounts are nothing recorded, never a saving (B1).
+    let spent_caption = if s.data.first_elapsed_bill(s.today).is_none() {
+        "No bills logged yet".to_owned()
+    } else {
+        format!("Through {} {}{}", through.month_short(), through.day(), since.unwrap_or_default())
+    };
     let cells = [
-        (titles[0].clone(), spent, caption(format!("Through {} {}{}", through.month_short(), through.day(), since.unwrap_or_default()), k.c.text_muted), k.c.text_base),
+        (titles[0].clone(), spent, caption(spent_caption, k.c.text_muted), k.c.text_base),
         (titles[1].clone(), target, caption(if lines.len() == 1 { "1 category".to_owned() } else { format!("{} categories", lines.len()) }, k.c.text_muted), k.c.text_base),
         (titles[2].clone(), left.abs(), worst_el, if left.is_negative() { crate::ui::loss(k) } else { k.c.text_base }),
     ];
@@ -224,11 +230,10 @@ fn tables(s: &App, k: &Kit, layer: &mut Vec<El>, place: Place, view: BudgetView,
         let closed_year = view == BudgetView::Year;
         let target_head = if view == BudgetView::Month { "Monthly target".to_owned() } else { { let n = month + 1 - first.min(month); if n == 1 { "1 month".to_owned() } else { format!("{n} months") } } };
         let result_head = if closed_year { "Over or under" } else { "Remaining" };
-        let span = if view == BudgetView::Month {
-            Period { from: Date::new(year, month, 1).unwrap_or(s.today), to: cutoff }
-        } else {
-            Period { from: Date::new(year, first.min(month), 1).unwrap_or(s.today), to: cutoff }
-        };
+        // A month that hasn't begun opens on its first day, as the grid's cells and the yearly
+        // lines do: never dates that end before they start.
+        let from = Date::new(year, if view == BudgetView::Month { month } else { first.min(month) }, 1).unwrap_or(s.today);
+        let span = Period { from, to: cutoff.max(from) };
         let closed = closed_year || cutoff < s.today && cutoff == cutoff.last_of_month();
         out.push(table(s, k, "monthly", "Monthly budgets", trailing, &target_head, result_head, &monthly, span, closed, compact));
     }

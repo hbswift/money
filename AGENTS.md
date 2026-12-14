@@ -809,12 +809,12 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 | `expenses-spending`, `expenses-period-menu`, `-rolling`, `-comparison`, `-dates`, `-invalid`, `-empty` (each `expenses-period-…`) | `model::household` (Home, Nov 20, 2026): window 13, Spending in 2026; 61–66: the period menu, the last 12 months, "Which dates are compared?" open, Choose dates, a reversed end, Jan – Mar 2024 with nothing in it |
 | `expenses-period-full-months`, `-fixed`, `-one-day`, `-leap`, `-no-prior`, `-first-month`, `-tags`, `-utilities`, `-refund`, `-long`, `-date-incomplete`, `-filter-empty`, `-rollover`, `-outside` (each `expenses-period-…`) | B10's other states: 12 full months; fixed dates the next day; one day; from Feb 29, 2028; no earlier period; tracking began inside the period; a tag; utilities only; a net refund; 36 months (the chart scrolls); an incomplete Through; no tag match; the day after (a moving period moves); a bill added outside one day with no bill (the notice and Show bill above the empty state) |
 | `expenses-payees`, `-list`, `-costco`, `-search-empty` (each `expenses-payees…`), and `-no-bills`, `-unnamed`, `-spelling`, `-net-refund`, `-ascending`, `-filtered`, `-no-prior`, `-tags`, `-empty-drill`, `-overflow` | 57–60: the Payees tab (58 is the same page scrolled: render a tall window), Costco's 14 bills under its chip, a search with no match; and B9's other states |
-| `expenses-budget-month`, `-year`, `-grid`, `-empty`, `-edit` (each `expenses-budget-…`), and `-invalid`, `-all-under`, `-over`, `-exact`, `-refund`, `-no-bills`, `-yearly-only`, `-partial`, `-bills`, `-remove-last`, `-long` | 14–18: Budgets this month, this year, the grid, none yet, Set budgets; and B1's other states (`-bills`: Gas's November bill on Spending under its chip) |
+| `expenses-budget-month`, `-year`, `-grid`, `-empty`, `-edit` (each `expenses-budget-…`), and `-invalid`, `-all-under`, `-over`, `-exact`, `-refund`, `-no-bills`, `-yearly-only`, `-partial`, `-bills`, `-bills-no-bills`, `-bills-ahead`, `-remove-last`, `-long` | 14–18: Budgets this month, this year, the grid, none yet, Set budgets; and B1's other states (`-bills`: Gas's November bill on Spending under its chip; `-bills-no-bills`: the same drill in a book with no bills at all; `-bills-ahead`: Gas's January 2027, a month that hasn't begun, on its first day) |
 | `expenses-recurring`, `-first`, `-repeat`, `-log`, `-match`, `-loan-setup`, `-loan-due` (each `expenses-recurring…`), `expenses-linked-bills`, `expenses-mortgage-bill` | 23–27, 73, 74, 79, 80: reminders with Water due; no reminders yet with bills to repeat; Repeat a bill; Log bill… prefilled; a Nov 3 bill that may match; a loan reminder from the EdLoan bill; the student loan due; the bill list with "Pays …" lines (render tall); Edit bill on the mortgage payment |
-| `expenses-recurring-empty-book`, `-new`, `-invalid`, `-duplicate`, `-upcoming`, `-past-due`, `-blank-amount`, `-choose-bill`, `-choose-loan-bill` (Use existing… on a loan's reminder: the question says the bill gains the link), `-no-match`, `-linked`, `-saved`, `-paused`, `-end-of-month`, `-delete`, `expenses-bill-no-debts`, `-loan-match`, `-loan-refund`, `-loan-archived` | B3's other states (the Overview rows, 28, 29, 76 and their variants, are phase 3) |
+| `expenses-recurring-empty-book`, `-new`, `-invalid`, `-duplicate`, `-upcoming`, `-past-due`, `-blank-amount`, `-choose-bill`, `-choose-loan-bill` (Use existing… on a loan's reminder: the question says the bill gains the link), `-choose-many` (every candidate listed, the loan's payment chosen: three rows at 860×560), `-no-match`, `-linked`, `-saved`, `-paused`, `-end-of-month`, `-delete`, `expenses-bill-no-debts`, `-loan-match`, `-loan-refund`, `-loan-archived` | B3's other states (the Overview rows, 28, 29, 76 and their variants, are phase 3) |
 | `cashflow`, `cashflow-empty`, `cashflow-months`, `-income`, `-income-pay`, `-income-empty`, `-incomplete`, `-missing-loans`, `-log-bill`, `-unlinked-loan`, `-link-bill`, `-income-reuse`, `-month-detail` | Cash flow, 19–22, 67–72, 78: by month; the receipts; Add income filled from Alex's pay; no income; the student loan missing; three loans missing (the review); Log bill for it; a loan with no link; Link a bill; Add income with nobody in Pay; November's detail |
 | `cashflow-review-loans`, `cashflow-income-source-suggest`, `cashflow-income-oldest`, `cashflow-income-drill` | two loans linked to nothing, under Loans without linked bills; "a" typed in Source with Alex suggested; the Income list oldest first; November's entries under a removable date chip (Sam's filter set aside) |
-| `cashflow-income-new`, `-pay-single`, `-pay-check`, `-pay-unavailable`, `-invalid`, `-another`, `-duplicate`, `-edit`, `-delete`, `-filter-empty`, `cashflow-partial`, `-no-bills`, `-blank`, `-refund`, `-card`, `-bill-already-logged`, `-months-missing`, `-debt-credit`, `-link-empty`, `-period-future`, `cashflow-income-future` | B2's other states |
+| `cashflow-income-new`, `-pay-single`, `-pay-check`, `-pay-unavailable`, `-invalid`, `-another`, `-duplicate`, `-edit`, `-delete`, `-filter-empty`, `cashflow-partial`, `-no-bills`, `-blank`, `-refund`, `-card`, `-bill-already-logged`, `-months-missing`, `-debt-credit`, `-link-empty`, `-period-future`, `cashflow-income-future`, `cashflow-quiet-months`, `cashflow-month-detail-newer` | B2's other states (`quiet-months`: income and a bill in September and November only, the other months four dashes; `month-detail-newer`: November's detail in a newer Money's book, Done without ↩) |
 | `settings-csv-snapshots`, `settings-csv-empty`, `settings-csv-foreign-credit`, `settings-csv-no-snapshots`, `settings-csv-save-cancel`, `settings-csv-unknown-outcome` | windows 48–49 and B7's other states: 204 balances from 18 snapshots; Bills in 2023 (none); a EUR book with a card $120 in credit (−120.00); no balances to export; the dialog after the save panel's Cancel; a write whose outcome can't be told |
 | `settings-csv`, `expenses-csv-bills`, `expenses-bills-compact`, `settings-csv-readable`, `expenses-csv-filtered`, `-tags-notes`, `settings-csv-spreadsheet-text`, `-dates`, `-writing`, `-written`, `-failed`, `-permission`, `-full`, `-managed`, `-picker-error` | 46, 47, 77 and B7's bills states: Settings' Export CSV…; the dialog from Spending in a book with a password; the compact list; and the export's other states |
 | `projections`, `projections-empty`, `projections-extreme`, `projections-no-snapshot` | Projections with demo data / no accounts / extreme / no balances yet |
@@ -845,7 +845,7 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 | `first-launch`, `books-migrated`, `books-empty`, `books-hidden-sidebar` | no book yet (a name, the colours, the icons, an optional password); the note after migrating; a new empty book (rose, the star); the switcher in the toolbar |
 | `settings-backups`, `settings-backups-history`, `settings-backups-first`, `settings-backups-folder`, `settings-backups-offline`, `settings-backups-stop`, `settings-backups-password`, `settings-backups-delete`, `settings-backups-deleted` | Backups (windows 01–09): Settings' This Mac line (render a tall window: scenes don't scroll); the page with Home's eight copies, copying to Archive; a new Home with no history and no folder; Archive under review before Start copying; Archive unplugged, last copied 4 days ago; Stop copying; Remove 4 readable backups after a password; Delete Home with its copies staying until Jan 19, 2027; Cabin deleted, kept until Jan 3, 2027 |
 | `books-first-launch-recovery`, `books-recovery-list`, `books-restore-locked`, `books-restore-preview` | windows 10–12: the first-launch screen with Restore a backup… and Cabin's date; its list of deleted books' backups; restoring Home's Nov 20 copy (its password asked for), then its preview as Home 2 |
-| `settings-backups-off`, `-pending`, `-choose-denied`, `-choose-managed`, `-copy-failed`, `-local-error`, `-loading`, `-list-error`, `-no-deleted`, `-remove-failed`, `-no-readable`, `-before-deadline`, `-rename` (each `settings-backups-…`) | the chapter's other states: no folder; a folder chosen, nothing copied yet; a folder that can't be written; Books chosen; a copy that failed; the save notice when a copy can't be kept; reading; the history unreadable; no deleted books; readable copies that couldn't be removed; nothing readable left; Cabin on Jan 2, 2027; Home renamed Household |
+| `settings-backups-off`, `-pending`, `-choose-denied`, `-choose-managed`, `-copy-failed`, `-local-error`, `-loading`, `-list-error`, `-no-deleted`, `-remove-failed`, `-no-readable`, `-before-deadline`, `-rename`, `-first-checking` (each `settings-backups-…`) | the chapter's other states: no folder; a folder chosen, nothing copied yet; a folder that can't be written; Books chosen; a copy that failed; the save notice when a copy can't be kept; reading; the history unreadable; no deleted books; readable copies that couldn't be removed; nothing readable left; Cabin on Jan 2, 2027; Home renamed Household; the first extra folder being checked ("Checking folder…") |
 | `books-restore-readable`, `-wrong-password`, `-missing`, `-damaged`, `-changed`, `-newer`, `-write-failed`, `-race` (each `books-restore-…`) | restoring: a readable copy; a wrong password; a copy gone; damaged; changed since its preview; from a newer Money; a new book that couldn't be written; numbered on to Home 3 |
 | `books-newer-read-only`, `books-newer-unreadable`, `books-recovered-newer` | a newer Money's book, read-only (the line and Export a copy…); one this build can't read (its page); a book an older Money set aside, put back |
 | `widgets`, `widgets-confirm` | every shared widget (the tag chips among them); the confirm dialog open |
@@ -2163,6 +2163,52 @@ two findings, both where a debt link meets something already logged; no new save
   to {debt}." under the question, for the bill chosen and shown, when it pays no debt yet
   (the month's review already said so).
 - Review loans… with one loan left says "1 loan has no linked bills."
+
+**Decided in round 4's follow-ups** (2026-12-13; what the reviewers listed to follow, made in
+one change; no new saved field, `LEVEL` stays 4):
+
+- **Skip once's Undo** (`recurring::Status::undo`) carries the reminder, the occurrence and
+  the date it was made for; `Data::unskip_reminder` refuses when that occurrence now falls
+  on another date (the schedule moved). Undo goes at the next reminder action (any reminder
+  dialog opening: New reminder…, Repeat…, Edit, Use existing…, Review…, Log bill…) and on
+  leaving Recurring bills (`set_expenses_view` to another view, so `navigate` too; choosing
+  Recurring bills again keeps it); the "Skipped …" line stays on Recurring bills until
+  dismissed (`App::forget_skip_undo`) and is never shown on Spending (`Status::skipped`).
+- **A budget's month in a book with no bills at all** is the drill's chip, its dates and Back
+  to budgets over "No bills for these dates" (Choose dates…, Add bill…), not the book's "No
+  bills yet". Budgets with no bill dated on or before today reads "No bills logged yet"
+  under Spent in place of the Through line (the spent amounts are nothing recorded). A
+  month or year that hasn't begun (its first day after today) counts no bills, even one
+  logged on that day, in the month, the year so far, the yearly lines and the grid
+  (`Data::budget_spent`). Its row opens the bills of its first day ("Jan 1, 2027"), as a
+  grid cell's does, never dates that end before they start; an empty period of one day
+  reads "Home has no bills on Jan 1, 2027."
+- **A Cash flow month with neither a receipt nor a bill** is four dashes (`Flow::spent_shown`;
+  its row is named "No income or bills recorded", and the month's detail dashes Spent too). A
+  month with bills that net to zero, or income and no bills, keeps `$0.00`. Totals are
+  unchanged.
+- **Update balances from a goal's page** (`App::update_balances_for_goal`) opens the form on
+  Net worth as everywhere, carrying the goal (`UpdateBalances::back_to`); saved or cancelled
+  (`App::close_update_balances`) it goes back to Projections, Goals, that goal (when the goal
+  is still there). From anywhere else the form closes on Net worth. If no form can open (no
+  active account, a newer Money's book) the goal's page stays.
+- **Review months…** lists every month still missing a payment: settling the month it shows
+  moves it to the newest one left; it closes with the last (`settle_loan_reviews`).
+- **Use an existing bill** shows three candidate rows when the window is under 700 points tall
+  (five otherwise, as designed), so the question and "This also links the bill to …" stay
+  above the footer at 860×560; both lines are keyed (`expenses/match/question`, `/links`).
+- **Moving an answering bill to another debt** opens its occurrence again only when the new
+  debt isn't the reminder's (`Data::edit_reopens`): a reminder whose debt was changed, its
+  old bill brought to the new debt, keeps the answer. A reminder with no debt takes any
+  positive bill, so no change of its bill's link reopens it (a refund still does).
+- **FormDialog's Return hint** (↩ on the default button) is drawn only while the second action
+  is there: a newer Money's book drops that action, so a read-only month's Done has none.
+- **"Checking folder…"** shows for the first extra folder too, while it is looked at and not
+  yet recorded (the page's Another folder line and Settings' Backups line), and still after
+  going back to Settings and returning (`backups::Ui::close_page` keeps `checking`).
+- **A goal's percentage rounds an exact half away from zero** (6.25% reads 6.3%), like every
+  other figure in Money: the owner's call, a deliberate deviation from the handoff's shared
+  half-to-even rule (`model::goals` tests pin it).
 
 ## Quality bar
 

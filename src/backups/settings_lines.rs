@@ -16,6 +16,7 @@ pub fn mac_line(s: &App, k: &Kit) -> El {
     let (first, second) = match &st.folder {
         Some(f) if f.failure == Some(Failure::Unavailable) => (format!("{} is unavailable", destination_name(&f.path)), folder_status(s)),
         Some(f) => (format!("On this Mac and in {}", destination_name(&f.path)), folder_status(s)),
+        None if s.backups.checking => ("On this Mac".to_owned(), Some("Checking folder\u{2026}".to_owned())),
         None => ("On this Mac".to_owned(), (!any && st.status == Status::Ready).then(|| "No backups yet".to_owned())),
     };
     let words = col()

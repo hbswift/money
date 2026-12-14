@@ -287,12 +287,27 @@ impl Data {
         found.next().is_none().then_some(first)
     }
 
-    /// Undoes a skip of occurrence `i`.
-    pub fn unskip_reminder(&mut self, id: ReminderId, i: u32) -> bool {
+    /// Undoes a skip of occurrence `i`, made for `on`: nothing when the schedule has moved
+    /// since and occurrence `i` falls on another date (it would be another month's skip).
+    pub fn unskip_reminder(&mut self, id: ReminderId, i: u32, on: Date) -> bool {
         let Some(r) = self.reminder_mut(id) else { return false };
+        if r.date_of(i) != on {
+            return false;
+        }
         let before = r.resolved.len();
         r.resolved.retain(|x| !(x.occurrence == i && x.bill.is_none()));
         r.resolved.len() != before
+    }
+
+    /// Whether editing `bill` to `amount` and `debt` opens an occurrence it answered again: a
+    /// refund does; so does moving it off the debt it paid, unless it now pays the debt of a
+    /// reminder it answers (a reminder whose debt was changed since, its old bill brought to
+    /// the new debt, still matches). An unlinked answer given a debt keeps its answer, and so
+    /// does any answer of a reminder with no debt (it takes any positive bill).
+    pub fn edit_reopens(&self, bill: BillId, amount: super::Money, debt: Option<AccountId>) -> bool {
+        let was = self.bill(bill).and_then(|b| b.debt);
+        self.reminders.iter().filter(|r| r.resolves(bill))
+            .any(|r| amount <= super::Money::ZERO || (r.debt.is_some() && was.is_some() && was != debt && debt != r.debt))
     }
 
     /// A bill deleted or made a refund: the occurrence it resolved is open again. Returns the

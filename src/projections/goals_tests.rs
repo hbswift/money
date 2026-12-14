@@ -91,3 +91,38 @@ fn the_goal_forms_total_leaves_out_an_account_now_a_debt() {
     let both = only_401k + latest.balance(roth).unwrap_or_default();
     assert!(!shows_text(&tree, &both.format("$")), "the debt's balance isn't in the total: {tree}");
 }
+
+/// Round 4's follow-up: Update balances… on a goal's page opens the form on Net worth and,
+/// saved or cancelled, comes back to that goal's page. From anywhere else it stays on Net
+/// worth.
+#[test]
+fn update_balances_from_a_goals_page_comes_back_to_it() {
+    let mut app = App::scene(crate::model::household::with_goals(household()), Route::Projections);
+    app.projections.view = super::View::Goals;
+    let goal = app.data.goals.iter().find(|g| g.name == "Emergency fund").map(|g| g.id).unwrap_or_else(|| panic!("goal"));
+    app.projections.goals.open = Some(goal);
+    let mut rt = runtime(app);
+    frames(&mut rt, 2);
+    // Cancelled.
+    rt.click("projections/goal-page/update");
+    frames(&mut rt, 3);
+    assert_eq!(rt.state.route, Route::NetWorth);
+    assert!(rt.state.networth.update.is_some());
+    rt.click("networth/update/cancel");
+    frames(&mut rt, 3);
+    assert_eq!((rt.state.route, rt.state.projections.view, rt.state.projections.goals.open), (Route::Projections, super::View::Goals, Some(goal)));
+    // Saved.
+    rt.click("projections/goal-page/update");
+    frames(&mut rt, 3);
+    rt.click("networth/update/submit");
+    frames(&mut rt, 3);
+    assert!(rt.state.networth.update.is_none());
+    assert_eq!((rt.state.route, rt.state.projections.goals.open), (Route::Projections, Some(goal)));
+    assert!(shows_text(&rt.accessibility_json(), "Current balance"), "the goal's page");
+    // From the menu (not a goal's page), the form closes on Net worth as before.
+    rt.update(crate::menu::update_balances);
+    frames(&mut rt, 3);
+    rt.click("networth/update/cancel");
+    frames(&mut rt, 3);
+    assert_eq!(rt.state.route, Route::NetWorth);
+}

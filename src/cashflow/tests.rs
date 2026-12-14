@@ -428,3 +428,63 @@ fn source_suggests_the_books_sources_as_typed() {
     assert_eq!(f.source.edit.text, "Sam");
     assert!(f.source.edit.focused, "the field keeps the focus");
 }
+
+/// Round 4's follow-up (B2): a month with neither a receipt nor a bill is four dashes, Spent
+/// included; a month with bills keeps its figure and the total adds what there is.
+#[test]
+fn a_month_with_nothing_recorded_shows_four_dashes() {
+    let mut app = App::scene(Data::new_file(), Route::CashFlow);
+    let scene = crate::cashflow::SCENES.iter().find(|(n, _)| *n == "cashflow-quiet-months").unwrap_or_else(|| panic!("scene"));
+    (scene.1)(&mut app);
+    let months = super::months::rows(&app);
+    let oct = months.iter().find(|m| m.span.from.month() == 10).unwrap_or_else(|| panic!("october"));
+    assert_eq!(oct.flow.spent_shown(), None);
+    let mut rt = crate::testutil::runtime(app);
+    rt.frame(0.0);
+    let tree = rt.accessibility_json();
+    let row = crate::testutil::node(&tree, "cashflow/month-2026-10-01").unwrap_or_else(|| panic!("{tree}"));
+    assert!(crate::testutil::shows_text(row, "No income or bills recorded"), "{row}");
+    assert!(!crate::testutil::shows_text(row, "$0.00"), "{row}");
+    let sep = crate::testutil::node(&tree, "cashflow/month-2026-09-01").unwrap_or_else(|| panic!("{tree}"));
+    assert!(crate::testutil::shows_text(sep, "$412.50"), "{sep}");
+    let total = crate::testutil::node(&tree, "cashflow/total").unwrap_or_else(|| panic!("{tree}"));
+    assert!(crate::testutil::shows_text(total, "$802.25"), "{total}");
+    // October's own detail dashes Spent too (review 6).
+    rt.update(|s, _| s.cashflow.month = Some(day(2026, 10, 1)));
+    crate::testutil::frames(&mut rt, 30);
+    let tree = rt.accessibility_json();
+    let detail = crate::testutil::node(&tree, "cashflow/month-detail").unwrap_or_else(|| panic!("{tree}"));
+    fn names(n: &serde_json::Value, out: &mut Vec<String>) {
+        out.extend(n.get("name").and_then(serde_json::Value::as_str).map(str::to_owned));
+        for c in n.get("children").and_then(serde_json::Value::as_array).into_iter().flatten() {
+            names(c, out);
+        }
+    }
+    let mut seen = Vec::new();
+    names(detail, &mut seen);
+    let at = seen.iter().position(|n| n == "Spent on all bills").unwrap_or_else(|| panic!("{seen:?}"));
+    assert_eq!(seen.get(at + 1).map(String::as_str), Some("\u{2014}"), "{seen:?}");
+}
+
+/// Round 4's follow-up: Review months… stays open while any month in it is still missing a
+/// payment; settling the month it shows moves it to the newest one left, and the last closes
+/// it.
+#[test]
+fn review_months_stays_while_another_month_is_missing_a_payment() {
+    let d = crate::model::household::without_bills(household(), &[("EdLoan Services", day(2026, 10, 15)), ("EdLoan Services", day(2026, 11, 15))]);
+    let mut app = App::scene(d, Route::CashFlow);
+    let student = app.data.accounts.iter().find(|a| a.name == "Student Loan").map(|a| a.id).unwrap_or_else(|| panic!("student loan"));
+    let category = app.data.reminders.iter().find(|r| r.payee == "EdLoan Services").map(|r| r.category).unwrap_or_default();
+    assert_eq!(app.data.loan_gaps(app.cashflow_span(), app.today).len(), 2);
+    app.cashflow.review = Some(day(2026, 11, 1));
+    let settle = |app: &mut App, date: Date| {
+        let bill = app.edit(|d| d.add_bill(crate::model::expenses::BillInput { date, category, amount: Money::from_cents(31_500), payee: "EdLoan Services".into(), note: String::new(), tags: Vec::new(), debt: None }));
+        app.open_link_bill(student, date.first_of_month());
+        if let Some(l) = &mut app.cashflow.link { l.chosen = Some(bill); }
+        app.link_bill();
+    };
+    settle(&mut app, day(2026, 11, 15));
+    assert_eq!(app.cashflow.review, Some(day(2026, 10, 1)), "October is still missing its payment");
+    settle(&mut app, day(2026, 10, 15));
+    assert_eq!(app.cashflow.review, None, "nothing left in the review");
+}

@@ -104,3 +104,40 @@ fn a_rebuilt_catalogs_notice_adds_to_the_startup_notices() {
     assert!(notice.starts_with("Put Home.json back in Books. "), "{notice}");
     assert!(notice.ends_with(super::actions::REBUILT), "{notice}");
 }
+
+/// Round 4's follow-up: the first extra folder ever chosen, while the folder thread still
+/// looks at it, says "Checking folder…" on the Backups page and in Settings (it isn't
+/// recorded yet, so the page used to say "No folder chosen").
+#[test]
+fn the_first_folder_says_checking_until_it_is_recorded() {
+    let (_dir, _vault, mut rt) = setup("choice-first-checking");
+    let out = TempDir::new("choice-first-checking-out");
+    let disk = out.0.join("hangs");
+    std::fs::create_dir_all(&disk).ok();
+    rt.update(|s, tx| s.open_backups(false, tx));
+    settle_long(&mut rt);
+    rt.update(|s, _| s.review_backup_folder(disk.clone()));
+    settle_long(&mut rt);
+    rt.update(|s, _| s.start_copying());
+    crate::testutil::frames(&mut rt, 10);
+    assert!(rt.state.backups.checking);
+    let tree = rt.accessibility_json();
+    assert!(crate::testutil::shows_text(&tree, "Checking folder\u{2026}"), "{tree}");
+    assert!(!crate::testutil::shows_text(&tree, "No folder chosen"), "{tree}");
+    // Back to Settings (‹ Settings) before the folder has answered: its Backups line says so.
+    rt.update(|s, _| s.close_backups());
+    crate::testutil::frames(&mut rt, 10);
+    assert!(rt.state.backups.checking);
+    let tree = rt.accessibility_json();
+    assert!(crate::testutil::node(&tree, "settings/backups/manage").is_some(), "Settings' own page: {tree}");
+    assert!(crate::testutil::shows_text(&tree, "Checking folder\u{2026}"), "{tree}");
+    // And Backups opened again still does.
+    rt.update(|s, tx| s.open_backups(false, tx));
+    crate::testutil::frames(&mut rt, 10);
+    let tree = rt.accessibility_json();
+    assert!(crate::testutil::shows_text(&tree, "Checking folder\u{2026}"), "{tree}");
+    assert!(!crate::testutil::shows_text(&tree, "No folder chosen"), "{tree}");
+    settle_long(&mut rt);
+    assert!(!rt.state.backups.checking);
+    assert_eq!(rt.state.backups.state.folder.as_ref().map(|f| f.path.clone()), Some(disk));
+}

@@ -20,13 +20,17 @@ use crate::ui::{EmptyState, Screen, TopBar, badges, buttons, icons, page_gapped,
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Status {
     pub words: String,
-    /// A skip that Undo takes back.
-    pub undo: Option<(ReminderId, u32)>,
+    /// A skip that Undo takes back: the reminder, the occurrence and the date it was made
+    /// for (Undo checks it). Gone at the next reminder action and on leaving the view.
+    pub undo: Option<(ReminderId, u32, Date)>,
+    /// A skip's line: said on Recurring bills only, until dismissed (Spending shows what a
+    /// bill's edit or delete did, never a skip).
+    pub skipped: bool,
 }
 
 impl Status {
     pub fn said(words: String) -> Status {
-        Status { words, undo: None }
+        Status { words, undo: None, skipped: false }
     }
 }
 
@@ -66,20 +70,29 @@ impl App {
         if self.edit(|d| d.resolve_reminder(id, i, None))
             && let Some((payee, date)) = payee
         {
-            self.expenses.status = Some(Status { words: format!("Skipped {payee} for {}.", date_words(date, self.today)), undo: Some((id, i)) });
+            self.expenses.status = Some(Status { words: format!("Skipped {payee} for {}.", date_words(date, self.today)), undo: Some((id, i, date)), skipped: true });
             self.expenses.pending_pick = None;
         }
     }
 
     pub fn undo_skip(&mut self) {
-        if let Some(Status { undo: Some((id, i)), .. }) = self.expenses.status.take() {
-            self.edit(|d| d.unskip_reminder(id, i));
+        if let Some(Status { undo: Some((id, i, on)), .. }) = self.expenses.status.take() {
+            self.edit(|d| d.unskip_reminder(id, i, on));
+        }
+    }
+
+    /// Another reminder action, or leaving Recurring bills: the last skip can no longer be
+    /// undone (its line stays until dismissed).
+    pub(crate) fn forget_skip_undo(&mut self) {
+        if let Some(st) = &mut self.expenses.status {
+            st.undo = None;
         }
     }
 
     /// Log bill…: the ordinary bill form prefilled from the reminder (or the match review
     /// first when a bill already logged may be the one).
     pub fn log_reminder_bill(&mut self, id: ReminderId, i: u32, tx: &mut Tx) {
+        self.forget_skip_undo();
         let Some(r) = self.data.reminder(id).cloned() else { return };
         if !self.data.reminder_matches(&r, i).is_empty() {
             self.open_reminder_match(id, i, false);
@@ -90,6 +103,7 @@ impl App {
 
     /// The bill form for occurrence `i` of reminder `id`, skipping any match review.
     pub fn open_reminder_bill(&mut self, id: ReminderId, i: u32, tx: &mut Tx) {
+        self.forget_skip_undo();
         let Some(r) = self.data.reminder(id).cloned() else { return };
         let last = self.data.last_logged(&r).cloned();
         let mut f = BillForm::new(r.date_of(i), Some(r.category));
@@ -178,7 +192,7 @@ impl App {
 
 /// The Recurring bills view.
 pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El, row_of: impl Fn(Option<El>) -> El) -> Screen {
-    super::reminder_form::dialogs(s, k, layer);
+    super::reminder_form::dialogs(s, k, layer, cx.window_size().1 < 700.0);
     let header = TopBar::new("Expenses").action(add);
     let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
     let compact = crate::ui::page_width(cx.window_size().0, sidebar) < 682.0;
