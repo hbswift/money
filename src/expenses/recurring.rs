@@ -171,6 +171,8 @@ impl App {
         });
         self.expenses.matching = None;
         self.expenses.pending_pick = None;
+        // Used from Cash flow's review of missing loans: the review goes once nothing is left.
+        self.settle_loan_reviews();
     }
 }
 

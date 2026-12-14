@@ -309,7 +309,8 @@ pub fn detail_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         dialog = dialog.field(text(format!("{words}{rate}")).font(k.ty.small).color(k.c.text_muted).wrap().role("status").key(format!("cashflow/month/note-{}", n.debt)));
     }
     dialog.field(links.mt(16.0))
-        .secondary("Add income\u{2026}", |s: &mut App, tx: &mut Tx| { s.cashflow.month = None; s.open_receipt_form(tx); })
+        // The month waits behind the form and comes back when it closes.
+        .secondary("Add income\u{2026}", |s: &mut App, tx: &mut Tx| s.open_receipt_form(tx))
         .submit("Done", |s: &mut App, _: &mut Tx| s.cashflow.month = None)
         .on_cancel(|s: &mut App, _: &mut Tx| s.cashflow.month = None)
         .build(k, layer);

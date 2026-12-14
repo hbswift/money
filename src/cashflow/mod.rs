@@ -17,6 +17,8 @@ mod source_input;
 pub mod scenes;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod stack_tests;
 
 use rune::{Cx, El, Tx, row};
 use rune_kit::{Kit, Menu, MenuItem, SegmentedControl, SelectState};
@@ -149,7 +151,9 @@ pub fn shared_dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
 pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     receipt_form::dialogs(s, k, layer);
     loans::dialogs(s, k, layer);
-    months::detail_dialog(s, k, layer);
+    if !loans::editing_from_review(s) {
+        months::detail_dialog(s, k, layer);
+    }
     months::dates_dialog(s, k, layer);
     let scope = SegmentedControl::new(&["By month", "Income"], Some(usize::from(s.cashflow.income)))
         .label("Cash flow view").width(Some(crate::ui::theme::segments_width(k, &["By month", "Income"])))

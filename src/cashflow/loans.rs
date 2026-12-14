@@ -117,7 +117,7 @@ impl App {
         {
             self.cashflow.review = None;
         }
-        if self.cashflow.review_loans && self.data.unlinked_loans(self.today).len() < 2 {
+        if self.cashflow.review_loans && self.data.unlinked_loans(self.today).is_empty() {
             self.cashflow.review_loans = false;
         }
     }
@@ -184,9 +184,11 @@ impl App {
     }
 }
 
-/// Whether an edit started from a review is on screen (the review waits behind it).
-fn editing_from_review(s: &App) -> bool {
-    s.cashflow.link.is_some() || s.expenses.form.is_some() || s.networth.link_question.is_some()
+/// Whether an edit started from a review or a month's detail is on screen: the parent waits
+/// behind it, unmounted, and comes back on the same month when it finishes or is cancelled.
+pub(super) fn editing_from_review(s: &App) -> bool {
+    s.cashflow.link.is_some() || s.expenses.form.is_some() || s.expenses.matching.is_some()
+        || s.networth.link_question.is_some() || s.cashflow.form.is_some()
 }
 
 pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
