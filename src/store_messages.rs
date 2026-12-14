@@ -112,6 +112,10 @@ pub enum Reply {
     Backups(Box<crate::backups::State>),
     /// Whether the folder offered as the extra folder can be one.
     FolderChecked { path: PathBuf, result: Result<(), crate::backups::extra::Problem> },
+    /// The folder thread has answered a choice of folder (`path`) or a Try again (`None`):
+    /// "Checking folder…" can go. `failed`: why the folder chosen wasn't made the extra
+    /// folder.
+    FolderDone { path: Option<PathBuf>, failed: Option<String> },
     /// A password was just set on `name` and `count` readable copies of it are left in the
     /// history: the app asks what to do with them.
     ReadableBackups { name: String, count: usize },

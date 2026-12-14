@@ -129,6 +129,9 @@ impl Reply {
                 Ok(()) => format!("{} can be the extra backup folder", path.display()),
                 Err(p) => format!("{} can't be the extra backup folder: {}", path.display(), p.words()),
             },
+            Reply::FolderDone { path: Some(path), failed: Some(why) } => format!("{} wasn't made the extra backup folder: {why}", path.display()),
+            Reply::FolderDone { path: Some(path), failed: None } => format!("{} was looked at for the extra backup folder", path.display()),
+            Reply::FolderDone { path: None, .. } => "the extra backup folder was looked at again".to_owned(),
             Reply::ReadableBackups { name, count } => format!("\u{201c}{name}\u{201d} has {count} readable backup(s) left on this Mac"),
             Reply::ReadableRemoved { name, removed, failed } => format!("removed {removed} readable backup(s) of \u{201c}{name}\u{201d}; {failed} couldn't be removed"),
         }

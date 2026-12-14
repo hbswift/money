@@ -83,9 +83,13 @@ impl App {
     }
 
     /// The review's Start copying: copies of every book's new backups go there from now on.
+    /// The page says "Checking folder…" until the folder thread has answered; a folder that
+    /// can't be made the extra folder then is said in the notice.
     pub fn start_copying(&mut self) {
         let Some(r) = self.backups.review.take_if(|r| !r.checking && r.problem.is_none()) else { return };
-        self.backup_job(Job::SetFolder { path: Some(r.path) });
+        if self.backup_job(Job::SetFolder { path: Some(r.path) }) {
+            self.backups.checking = true;
+        }
     }
 
     /// The review's Cancel: nothing changes.
@@ -93,10 +97,12 @@ impl App {
         self.backups.review = None;
     }
 
-    /// Stop copying (window 06): no more copies go there; what is there stays.
+    /// Stop copying (window 06): no more copies go there; what is there stays. A choice still
+    /// being looked at is overtaken too.
     pub fn stop_copying(&mut self) {
         self.backups.stopping = false;
         self.backup_job(Job::SetFolder { path: None });
+        self.backups.checking = false;
     }
 
     /// Try again: the folder is looked at again, and what waits is copied there.
@@ -141,9 +147,13 @@ impl App {
 
     pub fn backup_reply(&mut self, reply: Reply) {
         match reply {
-            Reply::Backups(state) => {
-                self.take_backups_state(*state);
+            Reply::Backups(state) => self.take_backups_state(*state),
+            Reply::FolderDone { path, failed } => {
                 self.backups.checking = false;
+                if let Some(why) = failed {
+                    let name = path.as_deref().map(super::state::destination_name).unwrap_or_default();
+                    self.notice = Some(format!("Money didn\u{2019}t start copying backups to {name}. {why}"));
+                }
             }
             Reply::FolderChecked { path, result } => {
                 if let Some(r) = self.backups.review.as_mut().filter(|r| r.path == path) {

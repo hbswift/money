@@ -120,11 +120,13 @@ impl Store {
         // back on the store's own queue.
         let (ask_tx, ask_rx) = mpsc::channel::<crate::backups::extra::Ask>();
         let back = tx.clone();
+        let folder_gen = crate::backups::extra::Generation::default();
+        let its_gen = folder_gen.clone();
         let folder = std::thread::Builder::new()
             .name("money-folder".into())
             .spawn(move || {
                 while let Ok(ask) = ask_rx.recv() {
-                    if back.send(Msg::Folder(crate::backups::extra::run(ask))).is_err() {
+                    if back.send(Msg::Folder(crate::backups::extra::run(ask, &its_gen))).is_err() {
                         break;
                     }
                 }
@@ -135,7 +137,7 @@ impl Store {
         let thread = std::thread::Builder::new()
             .name("money-store".into())
             .spawn(move || {
-                Worker { root: r, trash, keys, vault, shared: s, moved: HashMap::new(), gone: Vec::new(), unsaved: None, quitting: false, folder, folder_busy: Vec::new(), reads: std::cell::Cell::new(0), there: HashMap::new() }
+                Worker { root: r, trash, keys, vault, shared: s, moved: HashMap::new(), gone: Vec::new(), unsaved: None, quitting: false, folder, folder_gen, folder_busy: Vec::new(), reads: std::cell::Cell::new(0), there: HashMap::new() }
                     .run(&rx, debounce, max_delay)
             })
             .ok();
@@ -281,6 +283,9 @@ struct Worker {
     quitting: bool,
     /// The folder thread: every probe of and copy to the extra folder (`backups::extra`).
     folder: Option<Sender<crate::backups::extra::Ask>>,
+    /// The extra folder's generation (`extra::Generation`): moved on at every choice and at
+    /// Stop copying, so nothing asked before writes there or changes the record.
+    folder_gen: crate::backups::extra::Generation,
     /// Copies sent to the folder thread and not yet answered (not sent twice).
     folder_busy: Vec<String>,
     /// How many times the backups have been read (each `State` carries it).

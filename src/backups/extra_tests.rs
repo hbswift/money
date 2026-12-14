@@ -109,7 +109,7 @@ fn a_waiting_copy_that_cant_be_read_stays_waiting_and_one_that_aged_out_goes() {
     std::fs::create_dir_all(backups_dir(&dir.0).join(&odd)).unwrap_or_else(|e| panic!("{e}"));
     if let Some(x) = &mut c.extra { x.pending = vec![odd.clone(), gone.clone()]; }
     c.save(&dir.0).unwrap_or_else(|e| panic!("{e}"));
-    assert!(prepare(&dir.0, at(2026, 11, 20, 9, 0), &[]).unwrap_or_else(|e| panic!("{e}")).is_none());
+    assert!(prepare(&dir.0, at(2026, 11, 20, 9, 0), &[], 0).unwrap_or_else(|e| panic!("{e}")).is_none());
     let c = Catalog::load(&dir.0, at(2026, 11, 20, 9, 0).date()).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(c.extra.map(|x| x.pending).unwrap_or_default(), [odd]);
 }
@@ -130,7 +130,7 @@ fn a_waiting_copy_behind_a_link_is_never_read() {
     let stamp = backups_dir(&dir.0).join(&rel).parent().map(Path::to_path_buf).unwrap_or_default();
     std::fs::remove_dir_all(&stamp).unwrap_or_else(|e| panic!("{e}"));
     std::os::unix::fs::symlink(&live.0, &stamp).unwrap_or_else(|e| panic!("{e}"));
-    assert!(prepare(&dir.0, at(2026, 11, 20, 9, 1), &[]).unwrap_or_else(|e| panic!("{e}")).is_none());
+    assert!(prepare(&dir.0, at(2026, 11, 20, 9, 1), &[], 0).unwrap_or_else(|e| panic!("{e}")).is_none());
     let c = Catalog::load(&dir.0, NaiveDate::from_ymd_opt(2026, 11, 20).unwrap()).unwrap_or_else(|e| panic!("{e}"));
     assert!(c.extra.is_some_and(|x| x.pending.is_empty()));
     assert!(!out.0.join("Home").exists());

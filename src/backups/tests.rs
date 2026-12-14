@@ -430,3 +430,108 @@ fn an_extra_folder_that_hangs_never_holds_up_the_next_save() {
     assert!(started.elapsed() < std::time::Duration::from_secs(2));
     assert!(crate::testutil::saved(&dir.0, "Home").accounts.iter().any(|a| a.name == "Next day"));
 }
+
+/// An edit to the open book, written now, without waiting for the extra folder.
+fn save_now(rt: &mut Runtime<App>, name: &str) {
+    rt.update(|s, _| {
+        s.edit(|d| d.add_account(name, AccountCategory::Cash));
+    });
+    rt.state.flush();
+}
+
+/// Waits (up to 10 s) until the store has nothing in hand.
+fn settle_long(rt: &mut Runtime<App>) {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while rt.state.store.as_ref().is_some_and(crate::store::Store::busy) && std::time::Instant::now() < until {
+        rt.frame(1.0 / 60.0);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    frames(rt, 3);
+}
+
+/// Gemini round 2, 1: a choice still being looked at when Stop copying is pressed never
+/// turns copying back on when its answer lands.
+#[test]
+fn stop_copying_overtakes_a_choice_still_being_looked_at() {
+    let (_dir, _vault, mut rt) = setup("backups-stop-overtakes");
+    let out = TempDir::new("backups-stop-overtakes-out");
+    let disk = out.0.join("hangs");
+    std::fs::create_dir_all(&disk).ok();
+    // The review's own look (slow too) before Start copying.
+    rt.update(|s, _| s.review_backup_folder(disk.clone()));
+    settle_long(&mut rt);
+    rt.update(|s, _| s.start_copying());
+    frames(&mut rt, 2);
+    assert!(rt.state.backups.checking, "Checking folder… while the folder thread looks");
+    rt.update(|s, _| s.stop_copying());
+    settle_long(&mut rt);
+    assert!(rt.state.backups.state.folder.is_none(), "{:?}", rt.state.backups.state.folder);
+    assert!(rt.state.notice.is_none(), "an overtaken choice is no failure: {:?}", rt.state.notice);
+    assert!(!rt.state.backups.checking);
+}
+
+/// Astra round 2, 11: copies already handed to the folder thread write nothing once copying
+/// to that folder has stopped.
+#[test]
+fn copies_already_on_their_way_stop_with_the_folder() {
+    let (_dir, _vault, mut rt) = setup("backups-stop-queued");
+    let out = TempDir::new("backups-stop-queued-out");
+    let disk = out.0.join("hangs");
+    std::fs::create_dir_all(&disk).ok();
+    rt.update(|s, _| s.review_backup_folder(disk.clone()));
+    settle_long(&mut rt);
+    rt.update(|s, _| s.start_copying());
+    settle_long(&mut rt);
+    assert_eq!(rt.state.backups.state.folder.as_ref().map(|f| f.path.clone()), Some(disk.clone()));
+    // The day's first change: its copy goes to the folder thread, which is stuck for a while.
+    save_now(&mut rt, "Joint");
+    rt.update(|s, _| s.stop_copying());
+    settle_long(&mut rt);
+    assert!(walk(&disk).is_empty(), "{:?}", walk(&disk));
+    assert!(rt.state.backups.state.folder.is_none());
+}
+
+/// Gemini round 2, 2: Try again keeps "Checking folder…" (and the button off) until the
+/// folder thread has answered.
+#[test]
+fn try_again_says_checking_until_the_folder_thread_has_answered() {
+    let (_dir, _vault, mut rt) = setup("backups-retry-checking");
+    let out = TempDir::new("backups-retry-checking-out");
+    let disk = out.0.join("hangs");
+    std::fs::create_dir_all(&disk).ok();
+    rt.update(|s, _| s.review_backup_folder(disk.clone()));
+    settle_long(&mut rt);
+    rt.update(|s, _| s.start_copying());
+    settle_long(&mut rt);
+    rt.update(|s, tx| s.open_backups(false, tx));
+    settle_long(&mut rt);
+    // A copy on its way (the folder thread stuck behind it), then Try again.
+    save_now(&mut rt, "Joint");
+    rt.update(|s, _| s.retry_backup_folder());
+    frames(&mut rt, 10);
+    assert!(rt.state.backups.checking);
+    assert!(shows_text(&rt.accessibility_json(), "Checking folder\u{2026}"));
+    settle_long(&mut rt);
+    assert!(!rt.state.backups.checking);
+    assert_eq!(walk(&disk).len(), 1, "the copy went");
+}
+
+/// Astra round 2, 11 and Gemini round 2, 1: a folder that can't be made the extra folder
+/// when Start copying is pressed is said, though the review has closed.
+#[test]
+fn a_choice_that_fails_after_the_review_closed_is_said() {
+    let (_dir, _vault, mut rt) = setup("backups-choice-fails");
+    let out = TempDir::new("backups-choice-fails-out");
+    let disk = out.0.join("Archive");
+    std::fs::create_dir_all(&disk).ok();
+    rt.update(|s, _| s.review_backup_folder(disk.clone()));
+    settle_long(&mut rt);
+    // The folder goes between the review and Start copying.
+    std::fs::remove_dir_all(&disk).ok();
+    rt.update(|s, _| s.start_copying());
+    settle_long(&mut rt);
+    assert!(rt.state.backups.state.folder.is_none());
+    let notice = rt.state.notice.clone().unwrap_or_default();
+    assert!(notice.starts_with("Money didn\u{2019}t start copying backups to Archive."), "{notice}");
+    assert!(!rt.state.backups.checking);
+}

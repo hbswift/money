@@ -46,7 +46,7 @@ impl Worker {
     /// way). Nothing here touches the extra folder.
     pub(super) fn send_copies(&mut self) {
         let Some(tx) = &self.folder else { return };
-        match extra::prepare(&self.root, self.local_now(), &self.folder_busy) {
+        match extra::prepare(&self.root, self.local_now(), &self.folder_busy, self.folder_gen.now()) {
             Ok(Some(ask)) => {
                 if let extra::Ask::Copy { items, .. } = &ask {
                     self.folder_busy.extend(items.iter().map(|(r, _)| r.clone()));
@@ -60,13 +60,13 @@ impl Worker {
         }
     }
 
-    /// Hands the folder thread `ask`.
-    fn ask_folder(&mut self, ask: extra::Ask) {
-        if let Some(tx) = &self.folder
-            && tx.send(ask).is_ok()
-        {
+    /// Hands the folder thread `ask`. Whether it went.
+    fn ask_folder(&mut self, ask: extra::Ask) -> bool {
+        let sent = self.folder.as_ref().is_some_and(|tx| tx.send(ask).is_ok());
+        if sent {
             self.lock().in_flight += 1;
         }
+        sent
     }
 
     /// Asks the folder thread whether the extra folder, and every folder once chosen, is there.
@@ -79,7 +79,7 @@ impl Worker {
         {
             folders.push(x.path.clone());
         }
-        if !folders.is_empty() && tx.send(extra::Ask::Probe { folders }).is_ok() {
+        if !folders.is_empty() && tx.send(extra::Ask::Probe { folders, era: self.folder_gen.now() }).is_ok() {
             self.lock().in_flight += 1;
         }
     }
@@ -88,37 +88,49 @@ impl Worker {
     /// writes it), and the app told.
     pub(super) fn folder_answer(&mut self, answer: extra::Answer) {
         let again;
+        // Asked before the folder was last chosen or stopped: it changes nothing.
+        let current = answer.era().is_none_or(|g| g == self.folder_gen.now());
         match &answer {
             extra::Answer::Copied { tried, failure, .. } => {
                 self.folder_busy.retain(|r| !tried.contains(r));
                 again = failure.is_none();
             }
-            extra::Answer::Probed { there } => {
+            extra::Answer::Probed { there, .. } => {
                 for (p, is) in there {
                     self.there.insert(p.clone(), *is);
                 }
                 // The folder is back: what waited goes now.
                 again = true;
             }
-            extra::Answer::Checked { path, result, choose } => {
+            extra::Answer::Checked { path, result, choose, .. } => {
                 again = false;
                 if *choose {
                     let done = match result {
-                        Ok(()) => extra::choose(&self.root, path, self.local_now()).map_err(|e| e.to_string()),
+                        _ if !current => Err("another choice was made meanwhile".to_owned()),
+                        Ok(()) => extra::choose(&self.root, path, self.local_now()).map_err(|e| format!("Money couldn\u{2019}t record the folder ({e}).")),
                         Err(p) => Err(p.words().to_owned()),
                     };
                     if let Err(e) = &done {
                         self.log().line("backups", format!("the extra folder wasn't changed: {e}"));
                     }
+                    // A choice overtaken by a newer one (or by Stop copying) is no failure to
+                    // show: what came after it says how things stand.
+                    let failed = done.err().filter(|_| current);
                     let state = self.backups();
-                    self.lock().replies.push(state);
+                    self.lock().replies.extend([state, Reply::FolderDone { path: Some(path.clone()), failed }]);
                 } else {
                     self.lock().replies.push(Reply::FolderChecked { path: path.clone(), result: *result });
                 }
                 self.wake();
             }
+            extra::Answer::Settled => {
+                again = false;
+                let state = self.backups();
+                self.lock().replies.extend([state, Reply::FolderDone { path: None, failed: None }]);
+                self.wake();
+            }
         }
-        if let Err(e) = extra::record(&self.root, &answer, self.local_today()) {
+        if let Err(e) = extra::record(&self.root, &answer, self.local_today(), self.folder_gen.now()) {
             self.log().line("backups", format!("the extra folder's record couldn't be written: {e}"));
         }
         if let extra::Answer::Copied { done, failure: Some(why), .. } = &answer {
@@ -188,23 +200,37 @@ impl Worker {
             // Looking at a folder offered as the extra folder happens on the folder thread;
             // its answer comes as a reply of its own.
             Job::CheckFolder { path } => {
-                self.ask_folder(extra::Ask::Check { root: self.root.clone(), path, choose: false });
+                let era = self.folder_gen.now();
+                self.ask_folder(extra::Ask::Check { root: self.root.clone(), path, choose: false, era });
                 Vec::new()
             }
+            // A new generation: copies already asked for stop before their next write, and
+            // an answer about an earlier choice changes nothing.
             Job::SetFolder { path: Some(p) } => {
-                self.ask_folder(extra::Ask::Check { root: self.root.clone(), path: p, choose: true });
-                Vec::new()
+                let era = self.folder_gen.next();
+                if self.ask_folder(extra::Ask::Check { root: self.root.clone(), path: p.clone(), choose: true, era }) {
+                    Vec::new()
+                } else {
+                    vec![self.backups(), Reply::FolderDone { path: Some(p), failed: Some("Money couldn\u{2019}t look at the folder.".into()) }]
+                }
             }
             Job::SetFolder { path: None } => {
+                self.folder_gen.next();
                 if let Err(e) = extra::stop(&self.root, now) {
                     self.log().line("backups", format!("the extra folder wasn't changed: {e}"));
                 }
                 vec![self.backups()]
             }
+            // "Checking folder…" stays until the folder thread has answered everything asked
+            // here (`extra::Ask::Settle` comes back last).
             Job::RetryFolder => {
                 self.send_probe();
                 self.send_copies();
-                vec![self.backups()]
+                if self.ask_folder(extra::Ask::Settle) {
+                    Vec::new()
+                } else {
+                    vec![self.backups(), Reply::FolderDone { path: None, failed: None }]
+                }
             }
             Job::RemoveReadable { name } => {
                 let (removed, failed) = history::remove_readable(&self.root, &name, now.date());
