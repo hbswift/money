@@ -229,8 +229,12 @@ impl ViewPrefs {
         }
         {
             app.projections.real_books = self.todays_money.clone();
+            // Added to what the start already said (a book set aside, put back, the lock).
             if let Some(words) = unkept_words(&self.unkept) {
-                app.notice = Some(words);
+                app.notice = Some(match app.notice.take() {
+                    Some(before) => format!("{before} {words}"),
+                    None => words,
+                });
             }
             if let Some(h) = self.horizon {
                 app.set_projection_horizon(h);

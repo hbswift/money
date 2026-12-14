@@ -89,3 +89,20 @@ fn a_write_overtaken_by_a_later_one_writes_nothing() {
     assert!(turns.write_if_latest(quit, || written.push("quit")) && !turns.write_if_latest(waiting, || written.push("late")));
     assert_eq!(written, ["newer", "quit"]);
 }
+
+/// Gemini round 2, 5 and Opus round 2, 4: the next launch's word about a book saved without a
+/// backup is added to what the start already said, never in its place.
+#[test]
+fn the_unkept_notice_adds_to_the_startup_notices() {
+    let mut app = App::scene(demo::data(), Route::Overview);
+    app.notice = Some(crate::books::migrate::NOT_ALONE.to_owned());
+    let prefs = ViewPrefs { unkept: vec!["Home".into()], ..ViewPrefs::default() };
+    prefs.apply(&mut app);
+    let notice = app.notice.clone().unwrap_or_default();
+    assert!(notice.starts_with(crate::books::migrate::NOT_ALONE), "{notice}");
+    assert!(notice.contains("it saved Home without a backup"), "{notice}");
+    // Alone, it is the notice.
+    let mut app = App::scene(demo::data(), Route::Overview);
+    prefs.apply(&mut app);
+    assert!(app.notice.is_some_and(|n| n.starts_with("When Money last quit")));
+}
