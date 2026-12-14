@@ -291,3 +291,113 @@ fn temp_files_a_crash_left_in_the_history_are_swept() {
     assert_eq!(super::sweep_temps(&dir.0), 2);
     assert!(copy.join("Home.json").exists());
 }
+
+/// Astra round 2, blocker 1: nothing under Backups that is a link is followed, adopted,
+/// swept, written or removed through, at any level. A disposable "live" folder stands in
+/// for Books.
+#[cfg(unix)]
+#[test]
+fn a_link_in_the_history_is_never_followed() {
+    use std::os::unix::fs::symlink;
+    let dir = TempDir::new("history-links");
+    let live = TempDir::new("history-links-live");
+    let book = live.0.join("Home.json");
+    let temp = live.0.join(".Home.json.1-0.tmp");
+    std::fs::write(&book, b"{}").unwrap_or_else(|e| panic!("{e}"));
+    std::fs::write(&temp, b"x").unwrap_or_else(|e| panic!("{e}"));
+    std::fs::create_dir_all(crate::books::folder::books_dir(&dir.0)).unwrap_or_else(|e| panic!("{e}"));
+    let backups = backups_dir(&dir.0);
+    // A deleted book whose copy's folder is a link to the live folder; a book's folder that is
+    // a link; a copy that is a link to a live file.
+    let cabin = backups.join("Cabin");
+    std::fs::create_dir_all(&cabin).unwrap_or_else(|e| panic!("{e}"));
+    symlink(&live.0, cabin.join("2026-05-01 120000")).unwrap_or_else(|e| panic!("{e}"));
+    symlink(&live.0, backups.join("Linked")).unwrap_or_else(|e| panic!("{e}"));
+    let lake = backups.join("Lake").join("2026-05-01 120000");
+    std::fs::create_dir_all(&lake).unwrap_or_else(|e| panic!("{e}"));
+    symlink(&book, lake.join("Lake.json")).unwrap_or_else(|e| panic!("{e}"));
+    let bad = r#"{"version":1,"books":[
+        {"folder":"Cabin","name":"Cabin","deleted":"2020-01-01"},
+        {"folder":"Linked","name":"Linked","deleted":"2020-01-01"},
+        {"folder":"Lake","name":"Lake","deleted":"2020-01-01"},
+        {"folder":"Home","name":"Home"}]}"#;
+    std::fs::write(backups.join(CATALOG), bad).unwrap_or_else(|e| panic!("{e}"));
+    // Home's own folder is a link too.
+    symlink(&live.0, backups.join("Home")).unwrap_or_else(|e| panic!("{e}"));
+    let day = NaiveDate::from_ymd_opt(2026, 11, 20).unwrap();
+    // Expiry, pruning and listing.
+    let state = list(&dir.0, day);
+    assert!(state.books.iter().all(|h| h.copies.is_empty()), "nothing through a link is listed as a copy");
+    // Readable copies (none: Home's folder is a link).
+    assert!(readable(&dir.0, "Home", day).is_empty());
+    assert_eq!(remove_readable(&dir.0, "Home", day), (0, 0));
+    // The temp-file sweep.
+    sweep_temps(&dir.0);
+    // A save of Home keeps its copy in a folder of its own, not through the link.
+    let home = book_path(&dir.0, "Home");
+    write(&home, &Data::new_file()).unwrap_or_else(|e| panic!("{e}"));
+    let Keep::Copy(rel) = save(&dir.0, "Home", &edited(1), at(2026, 11, 20, 9, 0)) else { panic!("no copy") };
+    assert!(rel.starts_with("Home 2/"), "{rel}");
+    assert!(!linked(&dir.0, &rel));
+    assert!(linked(&dir.0, "Lake/2026-05-01 120000/Lake.json"));
+    // A catalog made again adopts no link.
+    std::fs::remove_file(backups.join(CATALOG)).ok();
+    let c = Catalog::load(&dir.0, day).unwrap_or_else(|e| panic!("{e}"));
+    assert!(c.books.iter().all(|b| b.folder != "Linked" && b.folder != "Home"), "{:?}", c.books);
+    let _ = list(&dir.0, NaiveDate::from_ymd_opt(2027, 6, 1).unwrap());
+    // The live folder is as it was.
+    assert_eq!(std::fs::read(&book).ok().as_deref(), Some(&b"{}"[..]));
+    assert!(temp.exists());
+    assert_eq!(std::fs::read_dir(&live.0).map(|d| d.count()).unwrap_or(0), 2);
+}
+
+/// Opus round 2, 3: a Backups folder that can't be written is said as a permissions
+/// problem (the error's kind is kept).
+#[cfg(unix)]
+#[test]
+fn a_backups_folder_that_cant_be_written_is_said_as_such() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = TempDir::new("history-denied");
+    let path = book_path(&dir.0, "Home");
+    write(&path, &Data::new_file()).unwrap_or_else(|e| panic!("{e}"));
+    let backups = backups_dir(&dir.0);
+    std::fs::create_dir_all(&backups).unwrap_or_else(|e| panic!("{e}"));
+    std::fs::set_permissions(&backups, std::fs::Permissions::from_mode(0o500)).ok();
+    // Running as root writes anyway: nothing to test then.
+    if std::fs::write(backups.join("probe"), b"x").is_ok() {
+        return;
+    }
+    let r = crate::books::write::replace(&path, &edited(1), None, || keep(&dir.0, "Home", &path, &edited(1), None, at(2026, 11, 20, 9, 0)).map(|_| ()));
+    let e = r.err().map(|e| e.to_string()).unwrap_or_default();
+    std::fs::set_permissions(&backups, std::fs::Permissions::from_mode(0o700)).ok();
+    assert!(e.contains("can\u{2019}t write to its Backups folder"), "{e}");
+}
+
+/// Opus round 2, 2: a copy kept while the catalog couldn't be read lands in the folder named
+/// for the book, which may be a deleted book's of the same name: nothing of that book's is
+/// pruned early, and its expiry never takes the live book's copy.
+#[test]
+fn a_copy_kept_without_the_catalog_never_costs_a_deleted_books_copies_or_its_own() {
+    let dir = TempDir::new("history-fallback-deleted");
+    let path = book_path(&dir.0, "Home");
+    write(&path, &Data::new_file()).unwrap_or_else(|e| panic!("{e}"));
+    // Home's copies on three days, then Home deleted on Nov 4; a new Home starts "Home 2".
+    for (n, day) in [(1, 2), (2, 3), (3, 4)] {
+        save(&dir.0, "Home", &edited(n), at(2026, 11, day, 9, 0));
+    }
+    deleted(&dir.0, "Home", NaiveDate::from_ymd_opt(2026, 11, 4).unwrap()).unwrap_or_else(|e| panic!("{e}"));
+    let catalog = backups_dir(&dir.0).join(CATALOG);
+    let kept = std::fs::read(&catalog).unwrap_or_default();
+    // The catalog can't be read (a folder in its place) for one save, months later.
+    std::fs::rename(&catalog, backups_dir(&dir.0).join("catalog.aside")).ok();
+    std::fs::create_dir_all(&catalog).ok();
+    assert!(matches!(save(&dir.0, "Home", &edited(9), at(2027, 2, 20, 9, 0)), Keep::Copy(_)));
+    assert_eq!(copies_in(&backups_dir(&dir.0).join("Home")).len(), 4, "the deleted book's three copies weren't pruned");
+    std::fs::remove_dir(&catalog).ok();
+    std::fs::write(&catalog, kept).ok();
+    // Its 60 days are up: its own three copies go, the live book's stays.
+    let _ = list(&dir.0, NaiveDate::from_ymd_opt(2027, 2, 21).unwrap());
+    let left = copies_in(&backups_dir(&dir.0).join("Home"));
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].0, at(2027, 2, 20, 9, 0));
+}

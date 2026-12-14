@@ -162,6 +162,11 @@ pub fn prepare(root: &Path, now: NaiveDateTime, busy: &[String]) -> std::io::Res
     let mut items = Vec::new();
     let mut gone = Vec::new();
     for rel in extra.pending.iter().filter(|r| !busy.contains(r)) {
+        // A copy is read only where it is a file under Backups, never through a link.
+        if super::history::linked(root, rel) {
+            gone.push(rel.clone());
+            continue;
+        }
         match std::fs::read(backups_dir(root).join(rel)) {
             Ok(bytes) => items.push((rel.clone(), bytes)),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => gone.push(rel.clone()),

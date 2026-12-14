@@ -113,3 +113,25 @@ fn a_waiting_copy_that_cant_be_read_stays_waiting_and_one_that_aged_out_goes() {
     let c = Catalog::load(&dir.0, at(2026, 11, 20, 9, 0).date()).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(c.extra.map(|x| x.pending).unwrap_or_default(), [odd]);
 }
+
+/// Astra round 2, blocker 1: a waiting copy whose path under Backups goes through a link is
+/// never read (and so never copied out); it is dropped.
+#[cfg(unix)]
+#[test]
+fn a_waiting_copy_behind_a_link_is_never_read() {
+    let dir = TempDir::new("extra-link");
+    let out = TempDir::new("extra-link-out");
+    let live = TempDir::new("extra-link-live");
+    std::fs::write(live.0.join("Home.json"), b"{\"secret\":1}").unwrap_or_else(|e| panic!("{e}"));
+    write(&book_path(&dir.0, "Home"), &Data::new_file()).unwrap_or_else(|e| panic!("{e}"));
+    choose(&dir.0, &out.0, at(2026, 11, 19, 20, 0)).unwrap_or_else(|e| panic!("{e}"));
+    let Keep::Copy(rel) = save(&dir.0, &edited(2), at(2026, 11, 20, 9, 0)) else { panic!("no copy") };
+    // The copy's folder replaced by a link to the live folder.
+    let stamp = backups_dir(&dir.0).join(&rel).parent().map(Path::to_path_buf).unwrap_or_default();
+    std::fs::remove_dir_all(&stamp).unwrap_or_else(|e| panic!("{e}"));
+    std::os::unix::fs::symlink(&live.0, &stamp).unwrap_or_else(|e| panic!("{e}"));
+    assert!(prepare(&dir.0, at(2026, 11, 20, 9, 1), &[]).unwrap_or_else(|e| panic!("{e}")).is_none());
+    let c = Catalog::load(&dir.0, NaiveDate::from_ymd_opt(2026, 11, 20).unwrap()).unwrap_or_else(|e| panic!("{e}"));
+    assert!(c.extra.is_some_and(|x| x.pending.is_empty()));
+    assert!(!out.0.join("Home").exists());
+}

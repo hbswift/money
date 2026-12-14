@@ -52,7 +52,7 @@ const STAMP: &str = "%Y-%m-%d %H%M%S";
 pub fn sweep_temps(root: &Path) -> usize {
     let dir = backups_dir(root);
     let mut n = crate::books::write::sweep_temps(&dir);
-    let subdirs = |d: &Path| std::fs::read_dir(d).into_iter().flatten().filter_map(Result::ok).map(|e| e.path()).filter(|p| p.is_dir()).collect::<Vec<_>>();
+    let subdirs = |d: &Path| std::fs::read_dir(d).into_iter().flatten().filter_map(Result::ok).filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).map(|e| e.path()).collect::<Vec<_>>();
     for book in subdirs(&dir) {
         for copy in subdirs(&book) {
             n += crate::books::write::sweep_temps(&copy);
@@ -175,8 +175,28 @@ pub fn plain_copy(rel: &str) -> bool {
     matches!(parts.as_slice(), [book, stamp, file] if plain_folder(book) && NaiveDateTime::parse_from_str(stamp, STAMP).is_ok() && plain_folder(file) && file.ends_with(".json"))
 }
 
+/// Whether `p` is a folder itself. Nothing under Backups is read, written or removed
+/// through a link: a link there could lead to Books.
+fn real_dir(p: &Path) -> bool {
+    std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir())
+}
+
+/// Whether a link stands anywhere on the path `rel` (a [`plain_copy`] path) under Backups.
+pub fn linked(root: &Path, rel: &str) -> bool {
+    let mut at = backups_dir(root);
+    rel.split('/').any(|part| {
+        at.push(part);
+        std::fs::symlink_metadata(&at).is_ok_and(|m| m.file_type().is_symlink())
+    })
+}
+
 /// Removes one copy: its file, then its folder if that is now empty. Whether the file went.
+/// Only a file in a copy's folder, never through a link.
 fn remove_copy(file: &Path) -> bool {
+    let real = std::fs::symlink_metadata(file).is_ok_and(|m| m.is_file()) && file.parent().is_some_and(|d| real_dir(d) && d.parent().is_some_and(real_dir));
+    if !real {
+        return false;
+    }
     std::fs::remove_file(file).ok();
     if let Some(dir) = file.parent() {
         std::fs::remove_dir(dir).ok();
@@ -234,7 +254,7 @@ impl Catalog {
         for e in entries.filter_map(Result::ok) {
             let Some(dir) = e.file_name().to_str().map(str::to_owned) else { continue };
             // Only a folder that holds copies is taken as a book's history.
-            if !e.path().is_dir() || !plain_folder(&dir) || c.books.iter().any(|b| b.folder == dir) || copies_in(&e.path()).is_empty() {
+            if !e.file_type().is_ok_and(|t| t.is_dir()) || !plain_folder(&dir) || c.books.iter().any(|b| b.folder == dir) || copies_in(&e.path()).is_empty() {
                 continue;
             }
             // Named for its newest copy: a renamed book's later copies carry its new name.
@@ -267,7 +287,7 @@ impl Catalog {
 
     /// A folder name for `name` that no entry and no folder on disk has.
     fn free_folder(&self, root: &Path, name: &str) -> String {
-        let taken = |f: &str| self.books.iter().any(|b| same(&b.folder, f)) || backups_dir(root).join(f).exists() || same(f, CATALOG);
+        let taken = |f: &str| self.books.iter().any(|b| same(&b.folder, f)) || std::fs::symlink_metadata(backups_dir(root).join(f)).is_ok() || same(f, CATALOG);
         if !taken(name) {
             return name.to_owned();
         }
@@ -285,15 +305,20 @@ impl Catalog {
     }
 }
 
-/// The copies in a book's folder: when each was made and its file, oldest first.
+/// The copies in a book's folder: when each was made and its file, oldest first. A link (the
+/// book's folder, a copy's folder or its file) is never followed.
 fn copies_in(dir: &Path) -> Vec<(NaiveDateTime, PathBuf)> {
+    if !real_dir(dir) {
+        return Vec::new();
+    }
     let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
     let mut copies: Vec<(NaiveDateTime, PathBuf)> = entries
         .filter_map(Result::ok)
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
         .filter_map(|e| {
             let at = NaiveDateTime::parse_from_str(e.file_name().to_str()?, STAMP).ok()?;
-            let file = std::fs::read_dir(e.path()).ok()?.filter_map(Result::ok).map(|f| f.path()).find(|p| {
-                p.is_file() && p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.ends_with(".json") && !n.starts_with('.'))
+            let file = std::fs::read_dir(e.path()).ok()?.filter_map(Result::ok).filter(|f| f.file_type().is_ok_and(|t| t.is_file())).map(|f| f.path()).find(|p| {
+                p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.ends_with(".json") && !n.starts_with('.'))
             })?;
             Some((at, file))
         })
@@ -319,12 +344,15 @@ fn expire(root: &Path, c: &mut Catalog, today: NaiveDate) -> bool {
     c.books.retain(|b| match b.deleted {
         Some(d) if retention::expired(d.naive(), today) => {
             let dir = backups_dir(root).join(&b.folder);
-            for (_, file) in copies_in(&dir) {
+            // Only its own copies, made by the day it was deleted: one made later in its folder
+            // (a save while the catalog couldn't be read) is a live book's.
+            for (_, file) in copies_in(&dir).into_iter().filter(|(at, _)| at.date() <= d.naive()) {
                 remove_copy(&file);
             }
             std::fs::remove_dir(&dir).ok();
-            // Kept in the catalog while anything is left in its folder: tried again next time.
-            dir.exists()
+            // Kept in the catalog while anything is left in its folder (or a link stands in
+            // its place, never followed): tried again next time.
+            std::fs::symlink_metadata(&dir).is_ok()
         }
         _ => true,
     });
@@ -388,6 +416,13 @@ fn keep_if(root: &Path, name: &str, path: &Path, data: &Data, compare: Option<Op
     if !catalog && plain_folder(name) {
         c.books.push(Entry { folder: name.to_owned(), name: name.to_owned(), color: BookColor::default(), icon: BookIcon::default(), deleted: None });
     }
+    // Something other than a folder in the book's folder's place (a link) is never written
+    // through: the book's copies start a folder of their own.
+    let place = backups_dir(root).join(&c.entry_for(root, name).folder);
+    if std::fs::symlink_metadata(&place).is_ok() && !real_dir(&place) {
+        let free = c.free_folder(root, name);
+        c.entry_for(root, name).folder = free;
+    }
     let entry = c.entry_for(root, name);
     let dir = backups_dir(root).join(&entry.folder);
     if copies_in(&dir).iter().any(|(at, _)| at.date() == today) {
@@ -403,13 +438,26 @@ fn keep_if(root: &Path, name: &str, path: &Path, data: &Data, compare: Option<Op
     entry.color = data.settings.color;
     entry.icon = data.settings.icon;
     let stamp = now.format(STAMP).to_string();
+    if std::fs::symlink_metadata(dir.join(&stamp)).is_ok() {
+        return Err(failed(std::io::Error::from(std::io::ErrorKind::AlreadyExists)));
+    }
     let file = dir.join(&stamp).join(folder::file_name(name));
-    folder::create_bytes(&file, &old).map_err(|e| failed(std::io::Error::other(e.to_string())))?;
+    folder::create_bytes(&file, &old).map_err(|e| {
+        failed(match e {
+            // The kind is kept: a folder that can't be written is said as such.
+            crate::books::write::PlaceError::Io(e) => e,
+            crate::books::write::PlaceError::Exists => std::io::Error::from(std::io::ErrorKind::AlreadyExists),
+        })
+    })?;
     let rel = format!("{}/{stamp}/{}", entry.folder, folder::file_name(name));
     if let Some(extra) = &mut c.extra {
         extra.pending.push(rel.clone());
     }
-    prune(&dir, today);
+    // Without the catalog the folder may be a deleted book's of the same name: nothing is
+    // removed by today's rules then (its copies keep their 60 days).
+    if catalog {
+        prune(&dir, today);
+    }
     if catalog {
         c.save(root).map_err(failed)?;
     }
