@@ -197,3 +197,25 @@ fn cash_flows_empty_add_bill_is_off_and_the_overviews_review_is_on() {
     let review = node(&tree, "overview/month/gaps-action").unwrap_or_else(|| panic!("no Review: {tree}"));
     assert!(!has_state(review, "disabled"), "{review}");
 }
+
+/// Gemini round 3, 4: Review loans… only looks, so it opens in a newer Money's book; the
+/// actions in it are off.
+#[test]
+fn review_loans_opens_in_a_newer_book_with_its_actions_off() {
+    let mut d = crate::model::household::unlinked_student_loan();
+    let auto = d.accounts.iter().find(|a| a.name == "Auto Loan").map(|a| a.id).unwrap_or_else(|| panic!("auto"));
+    for b in &mut d.bills { if b.debt == Some(auto) { b.debt = None; } }
+    for r in &mut d.reminders { if r.debt == Some(auto) { r.debt = None; } }
+    d.level = LEVEL + 1;
+    let mut rt = runtime(App::scene(d, Route::CashFlow));
+    frames(&mut rt, 2);
+    let tree = rt.accessibility_json();
+    assert!(!off(&tree, "cashflow/review-loans"), "{tree}");
+    rt.click("cashflow/review-loans");
+    frames(&mut rt, 3);
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "Loans without linked bills"), "{tree}");
+    assert!(off(&tree, &format!("cashflow/review-loans/{auto}/link")), "{tree}");
+    assert!(off(&tree, &format!("cashflow/review-loans/{auto}/log")), "{tree}");
+    assert!(!off(&tree, "cashflow/review-loans/submit"), "Done stays on");
+}

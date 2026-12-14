@@ -100,7 +100,8 @@ pub fn notes(s: &App, k: &Kit, gaps: &[Gap], unlinked: &[AccountId], compact: bo
             out.push(callout(k, false, &format!("No bills are linked to {name}. The rate counts all logged bills."), Some(actions(k, "cashflow/unlinked", *debt, month, false)), compact).key("cashflow/unlinked"));
         }
         many => {
-            let review = buttons::row_edit("Review loans\u{2026}")
+            // It only looks (its own actions are off in a book that can't be changed).
+            let review = buttons::section_action("Review loans\u{2026}")
                 .on_press(|s: &mut App, _: &mut Tx| s.cashflow.review_loans = true).build(k).key("cashflow/review-loans");
             out.push(callout(k, false, &format!("{} loans have no linked bills. The rate counts all logged bills.", many.len()), Some(review), compact).key("cashflow/unlinked"));
         }
