@@ -219,3 +219,18 @@ fn review_loans_opens_in_a_newer_book_with_its_actions_off() {
     assert!(off(&tree, &format!("cashflow/review-loans/{auto}/log")), "{tree}");
     assert!(!off(&tree, "cashflow/review-loans/submit"), "Done stays on");
 }
+
+/// Round 4's follow-up: a month's detail in a newer Money's book has no Add income…, so its
+/// Done draws no Return hint (↩) either; in an ordinary book it has both.
+#[test]
+fn a_read_only_months_detail_draws_no_return_hint() {
+    let width = |app: App| {
+        let mut rt = tall(app);
+        rt.update(|s, _| s.cashflow.month = Some(s.today.first_of_month()));
+        frames(&mut rt, 3);
+        rt.presented("cashflow/month/submit").map(|r| r.0[2]).unwrap_or_else(|| panic!("no Done"))
+    };
+    let ordinary = width(App::scene(crate::model::household::household(), Route::CashFlow));
+    let newer = width(newer_home(Route::CashFlow));
+    assert!(newer + 10.0 < ordinary, "Done is {newer} wide in a newer book, {ordinary} with its ↩");
+}

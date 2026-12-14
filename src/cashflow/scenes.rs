@@ -86,6 +86,13 @@ pub const SCENES: &[Scene] = &[
         home(s, household());
         s.cashflow.month = Some(on(s, 2026, 11, 1));
     }),
+    // Round 4's follow-up: November's detail in a newer Money's book: Done without its ↩.
+    ("cashflow-month-detail-newer", |s| {
+        let mut d = household();
+        d.level = crate::model::LEVEL + 1;
+        home(s, d);
+        s.cashflow.month = Some(on(s, 2026, 11, 1));
+    }),
     // Astra round 2, 17: "a" typed in Source, Alex suggested under it; the list oldest first.
     ("cashflow-income-source-suggest", |s| {
         home(s, household());
