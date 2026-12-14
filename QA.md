@@ -482,8 +482,12 @@ In QA Home.
   without the commas (this is expected, not a fault). Type the name `QA Comma` again. In
   Current balance run `printf 9876543.21 | pbcopy`, then ⌘A and ⌘V. **Expect:**
   `9,876,543.21`. ⌘A, type `-2500`. **Expect:** `-2,500`. ⌘A, type `$1234`. **Expect:**
-  `$1,234`. ⌘A, type `1234`, then `,`. **Expect:** `1234,` exactly: a comma you type or
-  paste turns the grouping off, and the field shows what you typed. Type `567`.
+  `$1,234`. Run `printf 1,234,567.50 | pbcopy`, then ⌘A and ⌘V. **Expect:**
+  `1,234,567.50`, looking exactly as pasted. Click just after the `1` and type `8`.
+  **Expect:** `18,234,567.50`: a correctly grouped number you paste keeps regrouping. ⌘Z
+  twice. **Expect:** `$1,234` (one ⌘Z for the `8`, one for the paste). ⌘A, type `1234`,
+  then `,`. **Expect:** `1234,` exactly: a comma you type, or paste out of place, turns the
+  grouping off, and the field shows what you typed. Type `567`.
   **Expect:** `1234,567`, never `1,234,567`. Press Delete (⌫) four times. **Expect:**
   `1,234`: with your comma gone the grouping is back. ⌘A, type `12000.00` (**Expect:**
   `12,000.00`); run `printf 12,34 | pbcopy`, then ⌘A and ⌘V. **Expect:** `12,34` exactly

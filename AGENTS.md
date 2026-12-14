@@ -453,6 +453,12 @@ Met making switching instant and grouping amounts as typed (December 2026):
   accessibility's SetValue (it selects all inside the edit) and a comma typed over a comma
   each lost track, and a decimal comma could be read as grouping. Drawn commas need no
   tracking.
+- **Reshaping what was just pasted:** `TextEdit::amend_text(..)` in the field's
+  `on_change` rewrites the text as part of the edit that caused it (one undo step with it,
+  the caret mapped, `is_pristine` kept). `TextEdit::history_len()` gives the undo and redo
+  counts (a paste, a drop and SetValue push one step; undo moves one to redo; at the cap the
+  count stays). A `TextEdit` has no public content revision: to check that a remembered
+  text is one edit behind, undo a clone and compare (`ui::grouping::draw`).
 - **Telling motion apart in tests:** `rt.elements()` gives each element's drawn `rect`, its
   layout `target`, `opacity`, colours and `exiting`; compare a frame with the same window
   after `rt.settle_all()` (`instant_tests.rs`). A kit `Table`'s virtual rows below the window
@@ -630,7 +636,8 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
   month.rs             Overview's month section (B3, B2, B6): the four signals and their order (overview)
   grouping.rs          thousands grouping drawn as a number is typed: which digits begin a
                        group (`group_starts`), the drawn text (`drawn`); none once the text
-                       holds a comma (the rule in its header)                            (ui)
+                       holds a comma; a pasted grouping's commas taken out
+                       (`without_commas`) (the rules in its header)                      (ui)
   demo.rs              demo::data() (realistic, today() = 2026-11-20) and demo::extreme()
   demo_more.rs         the demo with later features' data: placed() (accounts held at places),
                        overpaid() (placed, with the credit card $120 in credit), tagged() (bills
@@ -641,7 +648,8 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
                        Retirement page filled in)
 src/ui/                shared widgets (see "Shared widgets"), theme, icons, buttons, the gallery;
                        grouping.rs: the replacements that draw a numeric field grouped
-                       (`commas`, for `TextInput::replace_ranges`)
+                       (`commas`, for `TextInput::replace_ranges`), and `draw` with its
+                       `Prior` (the one call wherever a numeric field's text is set)
 src/overview/          the landing dashboard (net_worth, tiles, month = this month's section,
                        lists, welcome = a new empty book)
 src/networth/          summary block + chart (summary.rs), accounts/compare table (table.rs),
@@ -993,8 +1001,8 @@ all.
 | A book's marks | `ui::book::book_tile(k, color, icon, side)` (the coloured square with the book's icon; `glyph(icon)` is the drawing), `book_dot(k, color)`, `color_choice(k, key, chosen, pick)` (six swatches, radio semantics), `icon_choice(k, key, chosen, color, pick)` (the six icons in that colour, the chosen one the tile itself, ringed; radio semantics, keys `{key}/{icon id}`); `theme::book_ink(k, color)` for the colour itself. Always pass the icon of the book the tile stands for (`app.book_icon()`, `BookSummary::icon`, `BookFile::icon()`, `switcher::Entry::icon`, `Locked::icon`) |
 | Nothing to show yet | `EmptyState::new(title, message).icon(..).action(key, label, handler)` |
 | A form | `FormDialog::new(key, title).open(..).field(..).submit(label, handler).on_cancel(handler).build(k, layer)` — Enter submits, Esc/scrim cancel, Tab follows field order, first field focused on open; buttons keyed `{key}/submit`, `{key}/cancel`; `.description(..)`, `.error(..)`, `.width(..)`, `.secondary("Add another", handler)` for a second action that keeps the form open (Command-Enter runs it from any field or button, and both buttons print their key: ↩, ⌘↩), `.saved(Some(line))` for the green line naming what it just saved, `.cancel_label("Done")` once such a form has saved something |
-| Typing an amount | `AmountDraft` in your `Ui`; `AmountField::new(&draft, sym).label(..).help(..).key(..).build(k, lens)`; on submit `draft.validate(sym, allow_negative) -> Option<Money>`. **Draws its thousands grouped as it is typed** (`ui::grouping`: the text itself never holds a comma of Money's; one the person types turns the drawing off). `AmountDraft::new(Some(m))` is prefilled `1234.50` / `-50.00` (drawn `1,234.50`), `::grouped` signed as the screens write amounts (`−50.00`, no comma), `::with_text(..)` for any text, `.set_text(..)` to replace it (focus kept, caret at the end). `.select_all_on_focus()` (Tab or autofocus selects a prefilled value), `.autofocus()` (focused when its dialog opens), `.bare()` (just the input, for lists that lay out their own labels; show `draft.error` yourself), `.placeholder(..)` |
-| An amount or quantity in a field of your own | build the input with `.replace_ranges(ui::grouping::commas(&edit.text))` from the same `TextEdit` it shows (nothing else: no state, no hooks); prefill it without commas (`Money::format_plain`, or `format(..)` with its commas taken out) and measure what it draws with `model::grouping::drawn` (the bill and income amounts, the what-if salary, Projections' monthly cells and the investment amount, Retirement's spending do this) |
+| Typing an amount | `AmountDraft` in your `Ui`; `AmountField::new(&draft, sym).label(..).help(..).key(..).build(k, lens)`; on submit `draft.validate(sym, allow_negative) -> Option<Money>`. **Draws its thousands grouped as it is typed** (`ui::grouping`: the text itself never holds a comma of Money's; one the person types turns the drawing off). `AmountDraft::new(Some(m))` is prefilled `1234.50` / `-50.00` (drawn `1,234.50`), `::grouped` signed as the screens write amounts (`−50.00`, no comma), `::with_text(..)` for any text, `.set_text(..)` to replace it (focus kept, caret at the end). A grouped number pasted into it loses its commas (it reads the same). `.select_all_on_focus()` (Tab or autofocus selects a prefilled value), `.autofocus()` (focused when its dialog opens), `.bare()` (just the input, for lists that lay out their own labels; show `draft.error` yourself), `.placeholder(..)` |
+| An amount or quantity in a field of your own | build the input with `.replace_ranges(ui::grouping::commas(&edit.text))` from the same `TextEdit` it shows; keep a `ui::grouping::Prior` beside that `TextEdit` and make `grouping::draw(&mut edit, &mut prior)` the one call wherever its text is set and in its `on_change` (`grouping::edit(text)` builds both, `grouping::set_text` replaces the text): it draws the grouping and takes a pasted grouping's commas out; prefill it without commas (`Money::format_plain`, or `format(..)` with its commas taken out) and measure what it draws with `model::grouping::drawn` (the bill and income amounts, the what-if salary, Projections' monthly cells and the investment amount, Retirement's spending do this) |
 | Typing text | `TextDraft` in your `Ui`; `LabeledInput::new(&draft, label).key(..).build(k, lens)`; on submit `draft.require(message)`. `.number()` for a quantity (a holding's shares): drawn grouped as typed like an amount |
 | Picking a date | `DateDraft::new(app.today)` in your `Ui`; `DateInput::new(&draft).label(..).build(k, layer, lens)`; `draft.validate() -> Option<Date>` (kit `DateField`, YYYY-MM-DD with a calendar) |
 | Choosing from a list | kit `Select` with a `SelectState` in your `Ui` (`add_account.rs` shows it); `SegmentedControl` for 2–4 options, picked with `.on_pick_now(..)` (`crate::instant::PickNow`; clippy refuses `on_pick`) |
@@ -2309,7 +2317,13 @@ animation or transition animation… instant", "the year… different position")
   never changes a value. Each drawn comma is one unit with the digit after it: the caret
   steps a digit at a time and never stops between them, Backspace and Delete take one
   digit, a click lands on a digit's edge, copy gives the digits without commas. Decimals
-  are drawn as typed.
+  are drawn as typed. **A correctly grouped number that arrives in one edit** (a paste, a
+  drop, accessibility's SetValue: `1,234,567.50`, `$1,234.50`, `(1,234.50)`) into a text
+  with no comma has its commas taken out (`model::grouping::without_commas`, one undo step
+  with the paste), so it looks the same and keeps regrouping. A comma typed by hand (one
+  character), misplaced commas (`12,34`, `1,5`), a text that already held a comma, an undo
+  or a redo are left as they are; so is a grouped number pasted over its own digits
+  (`1,234` over `1234` brings in only the comma).
 - **Prefilled values hold no comma** and are drawn grouped: `AmountDraft::new` (`1234.50`,
   `-50.00`), `AmountDraft::grouped` (Update balances, signed as the screens write amounts:
   `−50.00`), a holding's shares, budgets' whole targets, the Pay button in Add income,
@@ -2367,9 +2381,10 @@ and 7.5 out of 10; every change tested; no new saved field, `LEVEL` stays 4):
   kept breaking the round 1 design, which had to infer whose each comma was; drawn commas
   have nothing to infer. `Typing`, `Numeric`, `edit_lens`, `after_edit`, `comma_keys`,
   `regroup` and the caret mapping are gone; a numeric field's lens is plain again.
-  *Known limit:* a number typed or pasted with its own commas is left exactly as it is, so
+  A grouped number pasted, dropped or set whole now loses its commas (see "How grouping
+  works"); one typed by hand, or pasted into text that held a comma, stays the person's, so
   digits added to it are not regrouped (`1,234.56` with a `9` typed first reads
-  `91,234.56`, accepted; `1,234,5` would be refused), until its commas are taken out.
+  `91,234.56`, accepted) until its commas are taken out.
 - **Every switch lands its own commit** (`instant::switching`, `App::land_switch`), not only
   the shortcuts, the menu and the sidebar: an account's row and back button, a holding's
   and a kind's rows, chips and back buttons, By holding / By kind and Holdings / Cost and
