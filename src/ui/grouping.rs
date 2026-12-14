@@ -65,3 +65,7 @@ pub fn comma_keys<S: 'static>(edit: impl for<'a> Fn(&'a mut S) -> &'a mut TextEd
         false
     }
 }
+
+#[cfg(test)]
+#[path = "grouping_tests.rs"]
+mod tests;
