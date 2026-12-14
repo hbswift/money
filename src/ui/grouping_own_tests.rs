@@ -100,13 +100,11 @@ fn undo_and_redo_never_turn_a_persons_comma_into_grouping() {
     reads(&rt, "6", "6");
     undo(&mut rt);
     reads(&rt, "2,500", "2,500");
+    // The undo leaves the whole text selected: End, so the 0 is typed after it.
+    press(&mut rt, Key::End);
     type_text(&mut rt, "0");
-    let text = balance(&rt).text.clone();
-    assert!(text == "2,5000" || text == "0", "{text}");
-    if text.contains(',') {
-        reads(&rt, &text, &text);
-        assert!(refused(&mut rt), "a decimal comma stays refused");
-    }
+    reads(&rt, "2,5000", "2,5000");
+    assert!(refused(&mut rt), "a decimal comma stays refused");
     // `1234`, paste `,`, ⌘Z, type 5: never stuck on a comma nobody typed.
     let mut rt = add_account("");
     type_text(&mut rt, "1234");
@@ -148,7 +146,7 @@ fn accessibilitys_set_value_keeps_a_persons_comma_and_draws_a_grouped_number() {
 
 #[test]
 fn a_comma_typed_over_a_drawn_comma_is_the_persons() {
-    // 1|,234: shift-→ selects the unit drawn ",2" (the 2); a comma typed over it replaces the 2.
+    // 1,|234: shift-→ selects the 2; a comma typed over it replaces the 2.
     let mut rt = add_account("");
     type_text(&mut rt, "1234");
     press(&mut rt, Key::Home);
@@ -166,7 +164,7 @@ fn a_point_typed_inside_the_digits_makes_decimals() {
     let mut rt = add_account("");
     type_text(&mut rt, "1234");
     press(&mut rt, Key::Home);
-    press(&mut rt, Key::Right); // 1|,234
+    press(&mut rt, Key::Right); // 1,|234
     type_text(&mut rt, ".");
     reads(&rt, "1.234", "1.234");
     // Refused as money (three decimals), as it always was; Shares below takes it.
@@ -313,7 +311,7 @@ fn a_budget_target_set_whole_is_drawn_grouped_and_typed_into() {
     rt.update(move |_, tx| tx.focus(focus, true));
     frames(&mut rt, 2);
     press(&mut rt, Key::Home);
-    press(&mut rt, Key::Right); // 1|,200
+    press(&mut rt, Key::Right); // 1,|200
     type_text(&mut rt, "5");
     assert_eq!(text(&rt), "15200");
     assert_eq!(shown(&rt, &key).as_deref(), Some("15,200"));
@@ -354,7 +352,7 @@ fn the_regular_investments_amount_takes_one_digit_beside_a_comma() {
     assert_eq!(amount(&rt), ("1500".to_owned(), 4));
     assert_eq!(shown(&rt, "projections/invest/amount").as_deref(), Some("1,500"));
     press(&mut rt, Key::Home);
-    press(&mut rt, Key::Right); // 1|,500
+    press(&mut rt, Key::Right); // 1,|500
     press(&mut rt, Key::Delete);
     assert_eq!(amount(&rt), ("100".to_owned(), 1), "Delete takes the 5 after the comma");
     select_all(&mut rt);

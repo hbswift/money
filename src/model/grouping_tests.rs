@@ -6,11 +6,11 @@ fn draws_commas_over_a_whole_part_of_four_digits_or_more() {
     assert_eq!(drawn("1234567.5"), "1,234,567.5");
     assert_eq!(drawn("12345678901"), "12,345,678,901");
     assert_eq!(drawn("123456"), "123,456");
-    assert_eq!(group_starts("1234567.5"), vec![1, 4]);
+    assert_eq!(comma_after("1234567.5"), vec![0, 3]);
     // Nothing for three digits or fewer.
     for t in ["", "1", "12", "123", "123.4567", ".5", "-", "$"] {
         assert_eq!(drawn(t), t);
-        assert!(group_starts(t).is_empty(), "{t}");
+        assert!(comma_after(t).is_empty(), "{t}");
     }
 }
 
@@ -36,15 +36,15 @@ fn a_prefix_and_a_suffix_are_kept() {
     assert_eq!(drawn("1234 kr"), "1,234 kr");
     assert_eq!(drawn("1234$"), "1,234$");
     // Offsets are bytes: after a multi-byte prefix too.
-    assert_eq!(group_starts("\u{2212}1234"), vec![4]);
-    assert_eq!(group_starts("\u{20ac}1234"), vec![4]);
+    assert_eq!(comma_after("\u{2212}1234"), vec![3]);
+    assert_eq!(comma_after("\u{20ac}1234"), vec![3]);
 }
 
 #[test]
 fn a_comma_anywhere_is_the_persons_own_and_nothing_is_drawn() {
     for t in ["1,234", "1234,", "1234,567", "0,05", "12,34", "2,5000", "1,234,567.5", "12,34.567", "1234.5,", ",1234", "$1,234"] {
         assert_eq!(drawn(t), t, "{t}");
-        assert!(group_starts(t).is_empty(), "{t}");
+        assert!(comma_after(t).is_empty(), "{t}");
     }
 }
 

@@ -1,16 +1,21 @@
-//! Thousands grouping drawn in a numeric field (`model::grouping` has the rule). The field's
-//! text is never changed: Rune draws a replacement for each digit that begins a group, the
-//! digit with a comma before it, without touching `TextEdit::text`, the undo history or
-//! "pristine". Each `,2` is one unit for the caret, a click, a selection, Backspace and
-//! Delete; the accessibility value is the drawn text; copy, cut and undo work on the text.
+//! Thousands grouping drawn in a numeric field (`model::grouping` has the rule). Rune draws a
+//! replacement for each digit that ends a group, the digit with a comma after it (`1,` over
+//! the `1` of `1234`), without touching `TextEdit::text`, the undo history or "pristine". Each
+//! `1,` is one unit for the caret, a click, a selection, Backspace and Delete, and every
+//! displayed digit's edges are real offsets in the text; the accessibility value is the drawn
+//! text; copy, cut and undo work on the text.
+//!
+//! **The text changes in one case only:** a correctly grouped number that arrives in one edit
+//! (pasted, dropped or set by accessibility) has its commas taken out in [`draw`]
+//! (`model::grouping::without_commas`, one undo step with that edit), so it looks the same and
+//! keeps regrouping. Drawing alone never changes it.
 //!
 //! The replacements are given twice, both worked out from the text as it is:
-//! - **by the view**, `TextInput::replace_ranges(commas(&edit.text))`: the element's own, so
-//!   every run of the view draws them right whatever happened to the draft (the runtime puts
-//!   them on the field while it edits it, and takes them off again);
-//! - **on the draft's `TextEdit`** ([`draw`], which also takes the commas out of a grouped
-//!   number pasted, dropped or set in one edit: `model::grouping::without_commas`), wherever
-//!   its text is set: built ([`edit`]),
+//! - **by the view**, `TextInput::replace_ranges(commas(&edit.text))`: the element's own and
+//!   the source of what is drawn, so every run of the view draws them right whatever happened
+//!   to the draft (the runtime puts them on the field while it edits it, and takes them off
+//!   again);
+//! - **on the draft's `TextEdit`**, by [`draw`], wherever its text is set: built ([`edit`]),
 //!   replaced ([`set_text`]) and after every edit (the field's `on_change`). Rune copies the
 //!   draft's `TextEdit` into the field when the field gains focus without running the view
 //!   (`sync_input_focus` in `runtime/input/focus/mod.rs`), and a copy without them would
@@ -26,13 +31,13 @@ use rune::TextEdit;
 
 use crate::model::grouping;
 
-/// The replacements that draw `text` grouped: `1234567.5` → `[(1..2, ",2"), (4..5, ",5")]`.
+/// The replacements that draw `text` grouped: `1234567.5` → `[(0..1, "1,"), (3..4, "4,")]`.
 pub fn commas(text: &str) -> Vec<(Range<usize>, String)> {
-    grouping::group_starts(text)
+    grouping::comma_after(text)
         .into_iter()
         .map(|i| {
             let digit = &text[i..i + 1];
-            (i..i + 1, format!(",{digit}"))
+            (i..i + 1, format!("{digit},"))
         })
         .collect()
 }

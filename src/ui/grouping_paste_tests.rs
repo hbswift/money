@@ -45,7 +45,7 @@ fn a_grouped_number_pasted_loses_its_commas_and_keeps_regrouping() {
     assert_eq!(value(&mut rt), Some(Money::from_cents(123_456_750)));
     // A digit typed in the whole part regroups it.
     press(&mut rt, Key::Home);
-    press(&mut rt, Key::Right); // 1|,234,567.50
+    press(&mut rt, Key::Right); // 1,|234,567.50
     type_text(&mut rt, "8");
     reads(&rt, "18234567.50", "18,234,567.50");
     assert_eq!(value(&mut rt), Some(Money::from_cents(1_823_456_750)));

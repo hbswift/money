@@ -1,7 +1,7 @@
 //! Headless: a numeric field's grouping is drawn over its text, never put in it. The text holds
 //! what was typed; the field shows (and says to accessibility) the grouped number; the caret,
 //! Backspace, Delete, selection, copy, paste, cut, undo, a drop and accessibility's SetValue all
-//! work on the text, each drawn comma a unit with the digit after it.
+//! work on the text, each drawn comma a unit with the digit before it.
 
 use rune::accesskit::{Action, ActionData};
 use rune::{Key, KeyEvent, Mods, Runtime, TextEdit};
@@ -85,8 +85,9 @@ fn the_arrows_step_digit_by_digit_and_never_between_a_comma_and_its_digit() {
     type_text(&mut rt, "1234567.5");
     for at in (0..9).rev() {
         press(&mut rt, Key::Left);
-        // Every offset in the text is a boundary of a drawn unit (`,2` is the `2`'s byte), so
-        // the caret is drawn before a comma or after its digit, never between them.
+        // Every offset in the text is a boundary of a drawn unit (`1,` is the `1`'s byte), so
+        // the caret is drawn after a comma or before its digit, never between a digit and
+        // the comma that follows it.
         assert_eq!(balance(&rt).focus, at, "one character a press");
     }
     for at in 1..=9 {
@@ -120,26 +121,83 @@ fn a_click_puts_the_caret_in_the_digits_in_order() {
 fn backspace_and_delete_take_one_digit_a_press_beside_a_drawn_comma() {
     let mut rt = add_account("");
     type_text(&mut rt, "1234567");
-    // 1|,234,567: Delete takes the 2 (drawn ",2"), Backspace the 1.
-    for _ in 0..6 {
-        press(&mut rt, Key::Left);
-    }
+    // 1,|234,567 (offset 1, after the unit drawn "1,"): Delete takes the 2, the digit after the
+    // comma; Backspace the 1, the digit before it.
+    press(&mut rt, Key::Home);
+    press(&mut rt, Key::Right);
     assert_eq!(balance(&rt).focus, 1);
+    assert_eq!(shown_caret(&rt), 2, "drawn after the comma, never between the 1 and its comma");
     press(&mut rt, Key::Delete);
     reads(&rt, "134567", "134,567");
     assert_eq!(balance(&rt).focus, 1);
-    // 1,3|4… is 13|4567 now: Backspace takes the 3.
+    press(&mut rt, Key::Backspace);
+    reads(&rt, "34567", "34,567");
+    assert_eq!(balance(&rt).focus, 0);
+    // 34,|567 (offset 2): Backspace takes the 4 before the comma.
+    press(&mut rt, Key::Right);
     press(&mut rt, Key::Right);
     press(&mut rt, Key::Backspace);
-    reads(&rt, "14567", "14,567");
+    reads(&rt, "3567", "3,567");
+    assert_eq!(balance(&rt).focus, 1, "the caret after the 3");
+    assert_eq!(shown_caret(&rt), 2, "drawn after its comma");
+    // 3,|567: Delete takes the 5 after the comma.
+    press(&mut rt, Key::Delete);
+    reads(&rt, "367", "367");
     assert_eq!(balance(&rt).focus, 1);
-    // Backspace just after a drawn comma's digit (14,5|67) takes that digit.
-    press(&mut rt, Key::Right);
-    press(&mut rt, Key::Right);
-    press(&mut rt, Key::Backspace);
-    reads(&rt, "1467", "1,467");
-    press(&mut rt, Key::Backspace);
-    reads(&rt, "167", "167");
+}
+
+/// Where the balance's caret is drawn: its offset in what is drawn, as accessibility is told.
+fn shown_caret(rt: &Runtime<App>) -> usize {
+    use rune::accesskit::Role;
+    let tree = rt.accessibility_tree();
+    let node = tree.nodes.iter().map(|(_, n)| n).find(|n| n.role() == Role::TextInput && n.label() == Some("Current balance"));
+    let sel = node.and_then(|n| n.text_selection()).unwrap_or_else(|| panic!("the balance's caret"));
+    assert_eq!(sel.anchor, sel.focus, "a caret");
+    sel.focus.character_index
+}
+
+/// Selects the displayed character `at` (a byte offset into what is drawn, `len` bytes long)
+/// through accessibility, as an assistive tool does, on Add account's balance.
+fn select_shown(rt: &mut Runtime<App>, at: usize, len: usize) {
+    use rune::accesskit::{Role, TextPosition, TextSelection};
+    let tree = rt.accessibility_tree();
+    let id = tree
+        .nodes
+        .iter()
+        .find(|(_, n)| n.role() == Role::TextInput && n.label() == Some("Current balance"))
+        .map(|(id, _)| *id)
+        .unwrap_or_else(|| panic!("the balance's editor"));
+    let selection = TextSelection { anchor: TextPosition { node: id, character_index: at }, focus: TextPosition { node: id, character_index: at + len } };
+    assert_eq!(rt.accessibility_action_by_role("text-input", "Current balance", Action::SetTextSelection, Some(ActionData::SetTextSelection(selection))), Ok(true));
+    frames(rt, 1);
+}
+
+/// Selecting any one drawn character and typing acts as it would on the same characters in
+/// plain text: a digit is replaced; a comma selected alone is a caret after its digit, so the
+/// typed digit goes in where the comma is.
+#[test]
+fn a_drawn_character_selected_through_accessibility_is_that_character() {
+    let mut rt = add_account("");
+    for text in ["1234567", "-1234567", "$1234567", "\u{20ac}1234567"] {
+        let drawn = crate::model::grouping::drawn(text);
+        for (at, c) in drawn.char_indices() {
+            let owned = text.to_owned();
+            rt.update(move |s, tx| {
+                if let Some(f) = s.networth.add.as_mut() {
+                    f.balance.set_text(owned);
+                }
+                tx.focus(BALANCE, true);
+            });
+            frames(&mut rt, 2);
+            reads(&rt, text, &drawn);
+            select_shown(&mut rt, at, c.len_utf8());
+            type_text(&mut rt, "9");
+            let mut plain = drawn.clone();
+            plain.replace_range(at..at + c.len_utf8(), "9");
+            let want = plain.replace(',', "");
+            assert_eq!(balance(&rt).text, want, "{c:?} at {at} of {drawn} selected, 9 typed");
+        }
+    }
 }
 
 #[test]
@@ -250,4 +308,24 @@ fn a_field_reached_by_tab_still_draws_its_grouping() {
     assert!(balance(&rt).focused, "Current balance has focus");
     reads(&rt, "36950", "36,950");
     assert!(balance(&rt).is_pristine());
+}
+
+/// QA's C-25 steps, as rune-edit groups them for undo: a forward delete joins the Backspace
+/// run before it, so one ⌘Z gives both back.
+#[test]
+fn one_undo_after_backspace_then_forward_delete_gives_both_back() {
+    let mut rt = add_account("");
+    type_text(&mut rt, "1234567.5");
+    press(&mut rt, Key::Home);
+    press(&mut rt, Key::Right); // 1,|234,567.5
+    type_text(&mut rt, "9");
+    reads(&rt, "19234567.5", "19,234,567.5");
+    press(&mut rt, Key::Backspace);
+    reads(&rt, "1234567.5", "1,234,567.5");
+    press(&mut rt, Key::Delete);
+    reads(&rt, "134567.5", "134,567.5");
+    keys(&mut rt, cmd('z'));
+    reads(&rt, "19234567.5", "19,234,567.5");
+    assert_eq!(balance(&rt).focus, 2, "the caret after the 9, drawn after its comma");
+    assert_eq!(shown_caret(&rt), 3);
 }

@@ -4,9 +4,17 @@
 //!
 //! **The grouping is drawn, never typed into the text.** A field's text holds exactly what the
 //! person typed or pasted, or what the app prefilled (always without commas); the commas are
-//! drawn over it (`ui::grouping` hands Rune a replacement for each digit that begins a group:
-//! the `2` of `1234567.5` is drawn `,2`, the `5` is drawn `,5`). Parsing reads the text, so a
-//! value never depends on what is drawn.
+//! drawn over it (`ui::grouping` hands Rune a replacement for each digit that ends a group
+//! with a comma after it: the `1` of `1234567.5` is drawn `1,`, the `4` is drawn `4,`).
+//! Parsing reads the text, so a value never depends on what is drawn.
+//!
+//! **Why the digit before the comma.** Rune treats each replacement as one unit and maps an
+//! offset inside it to its end. With the comma joined to the digit before it, every displayed
+//! digit's two edges are real offsets in the text (a digit selected on screen is that digit
+//! in the text), and the comma alone maps to the caret after its digit, which is what
+//! replacing a comma in plain text amounts to once commas are dropped. The caret rests after
+//! a comma (`1,|234`), never between a digit and the comma that follows it; Backspace there
+//! takes the digit before the comma, forward delete the digit after it.
 //!
 //! **The rule.** Commas are drawn only over a text shaped like a number:
 //! - an optional prefix with no digit and no point (a currency symbol, a sign, `(`, `kr `);
@@ -34,13 +42,16 @@
 //!
 //! Otherwise the text is left as it is. Removing the commas never changes the value: `Money`
 //! and `Quantity` read a correctly grouped number as the same number without its commas.
-//! One case the rule leaves alone on purpose: a grouped number pasted over the same digits
-//! (`1,234` over a selected `1234`) brings in only its comma, one character, which typing
-//! could have done too; it stays the person's text, and reads the same.
+//! A grouped number pasted over its own digits is judged by what the paste brought in (the
+//! difference between the two texts, condition 3): `1,234` over a selected `1234` brings in
+//! only its comma, one character, which typing could have done too, so it stays the person's
+//! text (and reads the same); `1,234,567` over `1234567` brings in `,234,` and has its commas
+//! taken out.
 
-/// The byte offsets of the digits drawn with a comma before them (each begins a group of
-/// three in the whole part), in order; empty when the text isn't grouped (see the header).
-pub fn group_starts(text: &str) -> Vec<usize> {
+/// The byte offsets of the digits drawn with a comma after them (each ends a group, the next
+/// one being three digits of the whole part), in order; empty when the text isn't grouped
+/// (see the header).
+pub fn comma_after(text: &str) -> Vec<usize> {
     if text.contains(',') {
         return Vec::new();
     }
@@ -54,20 +65,20 @@ pub fn group_starts(text: &str) -> Vec<usize> {
     if len < 4 || text[start..].starts_with('0') || !rest_fits {
         return Vec::new();
     }
-    // Digits are ASCII, one byte each: a group begins wherever the digits left to its end
-    // (it included) are a multiple of three, the first digit excepted.
-    (start + 1..start + len).filter(|i| (start + len - i) % 3 == 0).collect()
+    // Digits are ASCII, one byte each: a comma follows a digit wherever the digits after it
+    // to the whole part's end are a non-zero multiple of three.
+    (start..start + len - 1).filter(|i| (start + len - 1 - i) % 3 == 0).collect()
 }
 
 /// `text` as the field draws it: `1234567.5` → `1,234,567.5`, any other text as it is.
 pub fn drawn(text: &str) -> String {
-    let starts = group_starts(text);
-    let mut out = String::with_capacity(text.len() + starts.len());
+    let after = comma_after(text);
+    let mut out = String::with_capacity(text.len() + after.len());
     let mut from = 0;
-    for i in starts {
-        out.push_str(&text[from..i]);
+    for i in after {
+        out.push_str(&text[from..=i]);
         out.push(',');
-        from = i;
+        from = i + 1;
     }
     out.push_str(&text[from..]);
     out
