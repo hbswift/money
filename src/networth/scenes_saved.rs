@@ -58,7 +58,7 @@ pub const SCENES: &[Scene] = &[
         saved(s, household::partly_paid_in(household()));
         s.open_saved_amounts();
         if let Some(f) = &mut s.networth.saved {
-            for (name, text) in [("Everyday Checking", "-3,109.03"), ("High-Yield Savings", "450.00"), ("Visa Signature", "772.16")] {
+            for (name, text) in [("Everyday Checking", "-3109.03"), ("High-Yield Savings", "450.00"), ("Visa Signature", "772.16")] {
                 let id = acct(&s.data, name);
                 if let Some(l) = f.lines.iter_mut().find(|l| Some(l.account) == id) {
                     l.draft.set_text(text);

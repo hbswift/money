@@ -78,17 +78,22 @@ pub const SCENES: &[Scene] = &[
     }),
     ("networth-holding-add", |s| {
         account_scene(s, "Brokerage");
-        holding_scene(s, "Brokerage", ("SCHD", "25", "1,650.00"));
+        holding_scene(s, "Brokerage", ("SCHD", "25", "1650.00"));
     }),
     ("networth-holding-add-over", |s| {
         // More than the balance has room for: allowed, and the dialog says what will happen.
         account_scene(s, "Brokerage");
-        holding_scene(s, "Brokerage", ("QQQ", "12", "6,140.40"));
+        holding_scene(s, "Brokerage", ("QQQ", "12", "6140.40"));
     }),
     ("networth-holding-next", |s| {
         account_scene(s, "Brokerage");
-        holding_scene(s, "Brokerage", ("SCHD", "25", "1,650.00"));
+        holding_scene(s, "Brokerage", ("SCHD", "25", "1650.00"));
         s.submit_holding_and_stay_plain();
+    }),
+    ("networth-holding-grouped", |s| {
+        // Shares and a value with thousands: drawn grouped, the texts without commas.
+        account_scene(s, "Brokerage");
+        holding_scene(s, "Brokerage", ("BND", "12345.678", "1500"));
     }),
     ("networth-holding-edit", |s| {
         account_scene(s, "Roth IRA");

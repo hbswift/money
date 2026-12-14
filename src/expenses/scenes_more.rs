@@ -92,7 +92,7 @@ pub const SCENES: &[Scene] = &[
         budget_scene(s);
         s.data.budgets.clear();
         s.open_budget_editor();
-        set_editor(s, &[("Housing", "3,000", false), ("Transport", "670", false), ("Groceries", "600", false), ("Insurance", "3,200", true), ("Electricity", "120", false), ("Health", "1,200", true), ("Gas", "80", false)]);
+        set_editor(s, &[("Housing", "3000", false), ("Transport", "670", false), ("Groceries", "600", false), ("Insurance", "3200", true), ("Electricity", "120", false), ("Health", "1200", true), ("Gas", "80", false)]);
     }),
     ("expenses-budget-invalid", |s| {
         budget_scene(s);
