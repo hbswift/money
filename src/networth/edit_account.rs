@@ -55,7 +55,25 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
             })
             .build(k, layer)
             .key("networth/edit/category-trigger");
+        // A debt bills pay made into something they can't pay: what goes, said before Save.
+        let losing = s.data.unpayable_links(f.id, f.category).map(|(bills, reminders, adjustments)| {
+            let mut words = Vec::new();
+            if bills > 0 {
+                words.push(format!("Bills will stay in Expenses without the link to {}.", account.name));
+            }
+            if reminders > 0 {
+                words.push("Its reminders will be paused.".to_owned());
+            }
+            if adjustments > 0 {
+                words.push("Its adjustments to linked bills in Saved vs grew will be removed.".to_owned());
+            }
+            format!("Only a mortgage, loan or other debt can be paid by bills. {}", words.join(" "))
+        });
         let category = Field::new().label("Category").control(category).build(k);
+        let category = match losing {
+            Some(w) => col().w_full().gap(6.0).child(category).child(text(w).font(k.ty.small).color(k.c.text_muted).wrap().role("status").key("networth/edit/category-links")),
+            None => category,
+        };
         let place = super::places::held_at(s, k, "networth/edit", (&f.place, f.category == AccountCategory::Crypto), |s: &mut App| &mut form(s).place);
         let has_history = s.data.account_has_history(f.id);
         let (message, button) = if account.archived {

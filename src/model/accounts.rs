@@ -401,11 +401,44 @@ impl Data {
     }
 
     /// Renames an account and changes its category. Returns false if there's no such account.
+    /// A debt bills can pay (a mortgage, loan or other debt) made into anything else is
+    /// treated as a deleted one is ([`Data::unpayable_links`]): its bills keep their spending
+    /// without the link, its reminders are paused and lose it, and its adjustments to linked
+    /// bills go.
     pub fn update_account(&mut self, id: AccountId, name: &str, category: AccountCategory) -> bool {
+        let drops = self.unpayable_links(id, category).is_some();
         let Some(a) = self.accounts.iter_mut().find(|a| a.id == id) else { return false };
         a.name = name.trim().to_owned();
         a.category = category;
+        if drops {
+            for b in self.bills.iter_mut().filter(|b| b.debt == Some(id)) {
+                b.debt = None;
+            }
+            for r in self.reminders.iter_mut().filter(|r| r.debt == Some(id)) {
+                r.debt = None;
+                r.paused = true;
+            }
+            for p in self.paid_in.iter_mut().filter(|p| p.account == id) {
+                p.adjustment = None;
+            }
+            self.paid_in.retain(|p| p.amount.is_some() || p.adjustment.is_some());
+        }
         true
+    }
+
+    /// What making `id` a `category` would take away, when it is a debt bills can pay and
+    /// `category` isn't one: how many bills say they pay it, its reminders, and its
+    /// adjustments between snapshots. `None` when nothing would go.
+    pub fn unpayable_links(&self, id: AccountId, category: AccountCategory) -> Option<(usize, usize, usize)> {
+        let payable = |c: AccountCategory| matches!(c, AccountCategory::Mortgage | AccountCategory::Loan | AccountCategory::OtherLiability);
+        let a = self.account(id)?;
+        if !payable(a.category) || payable(category) {
+            return None;
+        }
+        let bills = self.bills.iter().filter(|b| b.debt == Some(id)).count();
+        let reminders = self.reminders.iter().filter(|r| r.debt == Some(id)).count();
+        let adjustments = self.paid_in.iter().filter(|p| p.account == id && p.adjustment.is_some()).count();
+        (bills + reminders + adjustments > 0).then_some((bills, reminders, adjustments))
     }
 
     /// Archives (hides from new snapshots) or restores an account.

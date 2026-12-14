@@ -239,4 +239,14 @@ pub const SCENES: &[Scene] = &[
         }
         s.submit_holding();
     }),
+    // Astra round 2, 9: the mortgage about to become a cash account: what goes is said.
+    ("networth-edit-unlinks", |s| {
+        *s = App::scene(household(), Route::NetWorth);
+        if let Some(id) = s.data.accounts.iter().find(|a| a.name == "Mortgage").map(|a| a.id) {
+            s.open_edit_account(id);
+            if let Some(f) = &mut s.networth.edit {
+                f.category = crate::model::AccountCategory::Cash;
+            }
+        }
+    }),
 ];
