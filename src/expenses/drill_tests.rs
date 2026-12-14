@@ -113,3 +113,34 @@ fn a_budget_drill_in_a_book_with_no_bills_keeps_its_chip_and_way_back() {
     assert_eq!(rt.state.expenses.view, super::View::Budgets);
     assert_eq!(rt.state.expenses.category, None);
 }
+
+/// The review of round 4's follow-ups (Astra): a month that hasn't begun (Budgets on next
+/// year) opens on its first day, under This month and This year alike, never on dates that
+/// end before they start ("Jan 1, 2027 – Nov 20, 2026").
+#[test]
+fn a_budget_drill_into_a_month_not_begun_has_no_reversed_dates() {
+    use super::budgets::{BudgetView, Place};
+    let d = household();
+    let gas = d.categories.iter().find(|c| c.name == "Gas").map(|c| c.id).unwrap_or_else(|| panic!("Gas"));
+    let first = Date::new(2027, 1, 1).unwrap_or_else(|| panic!("date"));
+    for view in [BudgetView::Month, BudgetView::Year] {
+        let mut app = App::scene(d.clone(), Route::Expenses);
+        app.set_expenses_view(super::View::Budgets);
+        app.expenses.budget_place = Some(Place { year: 2027, month: 1, grid_end: 1 });
+        app.expenses.budget_view = view;
+        let mut rt = runtime(app);
+        frames(&mut rt, 3);
+        let tree = rt.accessibility_json();
+        assert!(shows_text(&tree, "Show Gas bills for Jan 1, 2027"), "{tree}");
+        assert!(!shows_text(&tree, "Nov 20, 2026"), "{tree}");
+        rt.click(&format!("expenses/budget-monthly-{gas}"));
+        frames(&mut rt, 3);
+        let span = rt.state.expenses.drill.as_ref().map(|d| d.span);
+        assert_eq!(span, Some(Period { from: first, to: first }));
+        let tree = rt.accessibility_json();
+        assert!(node(&tree, "expenses/budget-chip").is_some(), "{tree}");
+        assert!(node(&tree, "expenses/budget-back").is_some(), "{tree}");
+        assert!(!shows_text(&tree, "Nov 20, 2026"), "{tree}");
+        assert!(shows_text(&tree, "Home has no bills on Jan 1, 2027."), "{tree}");
+    }
+}

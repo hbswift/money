@@ -398,12 +398,17 @@ fn scope_switch(s: &App, k: &Kit) -> El {
 
 /// A period with no bills at all (66): what it covers, and two ways on.
 fn no_bills_in_period(s: &App, k: &Kit, w: &Window) -> El {
-    let message = format!(
-        "{} has no bills from {} through {}. Choose another period or log a bill.",
-        s.book_name(),
-        if w.full.from.year() == w.full.to.year() { format!("{} {}", w.full.from.month_short(), w.full.from.day()) } else { w.full.from.short() },
-        w.full.to.short()
-    );
+    // One day is said as a day, never "from Jan 1 through Jan 1, 2027".
+    let message = if w.full.from == w.full.to {
+        format!("{} has no bills on {}. Choose another period or log a bill.", s.book_name(), w.full.to.short())
+    } else {
+        format!(
+            "{} has no bills from {} through {}. Choose another period or log a bill.",
+            s.book_name(),
+            if w.full.from.year() == w.full.to.year() { format!("{} {}", w.full.from.month_short(), w.full.from.day()) } else { w.full.from.short() },
+            w.full.to.short()
+        )
+    };
     EmptyState::new("No bills for these dates", message)
         .icon(&icons::CALENDAR)
         .before_action("expenses/period-empty-choose", "Choose dates\u{2026}", |s: &mut App, _: &mut Tx| s.open_choose_dates())

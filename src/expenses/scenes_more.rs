@@ -147,6 +147,13 @@ pub const SCENES: &[Scene] = &[
             s.show_budget_bills(gas, Period { from, to: s.today });
         }
     }),
+    ("expenses-budget-bills-ahead", |s| {
+        budget_scene(s);
+        if let (Some(gas), Some(first)) = (s.data.categories.iter().find(|c| c.name == "Gas").map(|c| c.id), Date::new(2027, 1, 1)) {
+            s.expenses.budget_place = Some(super::budgets::Place { year: 2027, month: 1, grid_end: 1 });
+            s.show_budget_bills(gas, Period { from: first, to: first });
+        }
+    }),
     ("expenses-budget-remove-last", |s| {
         budget_scene(s);
         let keep = s.data.categories.iter().find(|c| c.name == "Gas").map(|c| c.id);

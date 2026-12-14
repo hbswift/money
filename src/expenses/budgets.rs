@@ -230,11 +230,10 @@ fn tables(s: &App, k: &Kit, layer: &mut Vec<El>, place: Place, view: BudgetView,
         let closed_year = view == BudgetView::Year;
         let target_head = if view == BudgetView::Month { "Monthly target".to_owned() } else { { let n = month + 1 - first.min(month); if n == 1 { "1 month".to_owned() } else { format!("{n} months") } } };
         let result_head = if closed_year { "Over or under" } else { "Remaining" };
-        let span = if view == BudgetView::Month {
-            Period { from: Date::new(year, month, 1).unwrap_or(s.today), to: cutoff }
-        } else {
-            Period { from: Date::new(year, first.min(month), 1).unwrap_or(s.today), to: cutoff }
-        };
+        // A month that hasn't begun opens on its first day, as the grid's cells and the yearly
+        // lines do: never dates that end before they start.
+        let from = Date::new(year, if view == BudgetView::Month { month } else { first.min(month) }, 1).unwrap_or(s.today);
+        let span = Period { from, to: cutoff.max(from) };
         let closed = closed_year || cutoff < s.today && cutoff == cutoff.last_of_month();
         out.push(table(s, k, "monthly", "Monthly budgets", trailing, &target_head, result_head, &monthly, span, closed, compact));
     }
