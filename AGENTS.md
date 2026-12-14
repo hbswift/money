@@ -593,8 +593,9 @@ src/expenses/          three views under a fixed row (mod.rs: View, the switch, 
 src/cashflow/          Cash flow (B2): mod.rs (Ui, the period picker, the view), months.rs (By
                        month: figures, the months table, the month detail, Choose dates),
                        income.rs (the Income list, no income yet), receipt_form.rs (Add / Edit
-                       income, the Pay buttons, duplicate and delete), loans.rs (gap and
-                       unlinked notes, Link a bill, the months review), scenes.rs, tests.rs
+                       income, the Pay buttons, duplicate and delete), source_input.rs (Source
+                       and its suggestions), loans.rs (gap and unlinked notes, Link a bill, the
+                       months review, Loans without linked bills), scenes.rs, tests.rs
 src/csv.rs             CSV export (B7, bills and snapshots): state, the filters carried in, the
                        write on the store's thread (never into Books or the history);
                        csv_dialog.rs (the dialog and its preview), csv_scenes.rs
@@ -784,6 +785,7 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 | `networth-refresh-currency` | the one question Refresh prices still asks: the currency, from the list, in a book whose file doesn't say it |
 | `networth-refresh-no-snapshot`, `networth-account-no-balance` | a refresh that repriced holdings in an account with no balance yet (no snapshot, Undo); that account's page (holdings, no balance recorded) |
 | `networth-add`, `networth-add-next`, `networth-add-invalid`, `networth-edit`, `networth-add-credit` | Add account (empty / after "Add another" / inline errors), Edit account; Add account with a balance below zero typed (a card that starts in credit) |
+| `networth-edit-unlinks` | Edit account on the household's Mortgage with Cash chosen: what goes with its links, said under Category before Save |
 | `networth-liability-credit`, `networth-account-credit`, `overview-liability-credit`, `projections-liability-credit` | `demo_more::overpaid()`: the credit card $120 in credit, written "$120.00 credit" in the ordinary ink: Net worth's table (its change a fall in what is owed), the card's own page, Overview's biggest changes, Projections (held where it starts) |
 | `networth-update`, `networth-update-replace`, `networth-update-invalid`, `networth-update-long` | Update balances: new, replacing a same-date snapshot, errors, 18 accounts (scrolls) |
 | `networth-compare-year`, `networth-breakdown` | the table comparing a year apart across a closed account; the chart with assets and liabilities, hovered |
@@ -806,6 +808,7 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 | `expenses-recurring`, `-first`, `-repeat`, `-log`, `-match`, `-loan-setup`, `-loan-due` (each `expenses-recurring…`), `expenses-linked-bills`, `expenses-mortgage-bill` | 23–27, 73, 74, 79, 80: reminders with Water due; no reminders yet with bills to repeat; Repeat a bill; Log bill… prefilled; a Nov 3 bill that may match; a loan reminder from the EdLoan bill; the student loan due; the bill list with "Pays …" lines (render tall); Edit bill on the mortgage payment |
 | `expenses-recurring-empty-book`, `-new`, `-invalid`, `-duplicate`, `-upcoming`, `-past-due`, `-blank-amount`, `-choose-bill`, `-no-match`, `-linked`, `-saved`, `-paused`, `-end-of-month`, `-delete`, `expenses-bill-no-debts`, `-loan-match`, `-loan-refund`, `-loan-archived` | B3's other states (the Overview rows, 28, 29, 76 and their variants, are phase 3) |
 | `cashflow`, `cashflow-empty`, `cashflow-months`, `-income`, `-income-pay`, `-income-empty`, `-incomplete`, `-missing-loans`, `-log-bill`, `-unlinked-loan`, `-link-bill`, `-income-reuse`, `-month-detail` | Cash flow, 19–22, 67–72, 78: by month; the receipts; Add income filled from Alex's pay; no income; the student loan missing; three loans missing (the review); Log bill for it; a loan with no link; Link a bill; Add income with nobody in Pay; November's detail |
+| `cashflow-review-loans`, `cashflow-income-source-suggest`, `cashflow-income-oldest` | two loans linked to nothing, under Loans without linked bills; "a" typed in Source with Alex suggested; the Income list oldest first |
 | `cashflow-income-new`, `-pay-single`, `-pay-check`, `-pay-unavailable`, `-invalid`, `-another`, `-duplicate`, `-edit`, `-delete`, `-filter-empty`, `cashflow-partial`, `-no-bills`, `-blank`, `-refund`, `-card`, `-bill-already-logged`, `-months-missing`, `-debt-credit`, `-link-empty`, `-period-future` | B2's other states |
 | `settings-csv-snapshots`, `settings-csv-empty`, `settings-csv-foreign-credit`, `settings-csv-no-snapshots`, `settings-csv-save-cancel`, `settings-csv-unknown-outcome` | windows 48–49 and B7's other states: 204 balances from 18 snapshots; Bills in 2023 (none); a EUR book with a card $120 in credit (−120.00); no balances to export; the dialog after the save panel's Cancel; a write whose outcome can't be told |
 | `settings-csv`, `expenses-csv-bills`, `expenses-bills-compact`, `settings-csv-readable`, `expenses-csv-filtered`, `-tags-notes`, `settings-csv-spreadsheet-text`, `-dates`, `-writing`, `-written`, `-failed`, `-permission`, `-full`, `-managed`, `-picker-error` | 46, 47, 77 and B7's bills states: Settings' Export CSV…; the dialog from Spending in a book with a password; the compact list; and the export's other states |
@@ -2027,6 +2030,73 @@ purpose):
   name is taken says where the file is and how to open it. Restoring an encrypted copy stays
   a restore through its password; importing or restoring a newer file is refused at its
   preview with the newer-Money words.
+
+**Decided in review round 2** (2026-12-13; the same three reviewers; every change tested; no
+new saved field, `LEVEL` stays 4):
+
+- **Floating point in a book**: `serde_json` is built with `float_roundtrip`, so the
+  read-back before a save compares exactly what was written. `Holding.quote`'s price is the
+  only `f64` a book holds (everything else is cents, basis points or `Quantity`); a test
+  saves, reopens and saves again prices as Yahoo writes them.
+- **Nothing under Backups is followed through a link** (`history::copies_in`, adoption, the
+  temp sweep, expiry, pruning, readable-copy removal; `history::linked` for the extra
+  folder's reads): a link is never read, written or removed through, and a book whose
+  folder's place is taken by one gets a folder of its own. A deleted book's expiry removes
+  only copies made by the day it was deleted, and a copy kept while the catalog can't be
+  read prunes nothing (the folder may be a deleted book's). The catalog's name is reserved
+  only at the history's top (a book called "Catalog" is copied like any other). A Backups
+  folder that can't be written keeps its error's kind (the permissions wording). Export a
+  copy and a newer book's raw export are refused inside the history (`folder::in_history`,
+  `MANAGED_EXPORT`), as a CSV is.
+- **The extra folder's generation** (`extra::Generation`, shared by the store's thread and the
+  folder thread): every choice of folder and Stop copying starts a new one; every ask and
+  answer carries it; a copy checks it before each write and an older answer changes nothing.
+  Start copying and Try again say "Checking folder…" until the folder thread has answered
+  (`Reply::FolderDone`; Try again ends with `Ask::Settle`); a folder that can't be made the
+  extra folder once its review has closed is said in the notice. One copy the folder won't
+  take stays waiting and the others still go; a folder that has gone stops the run.
+- **Startup notices add up**: the next launch's note about a book saved without a backup goes
+  after whatever the start said.
+- **Loan months** (B2, Loan gaps): an occurrence answered by a bill dated after today is still
+  checked for a payment in its month; one answered by another month's actual bill is no gap
+  but qualifies its month (`Unsure::Elsewhere`, "No payment recorded in …"); "outside these
+  dates" looks at that month's own payment; a month detail opened from a mid-month start
+  finds its notes.
+- **Saved vs grew**: an adjustment staged in Money in and out (or typed in a debt's payments)
+  is asked about like a saved one before an edit leaves it with no bill, and goes with it;
+  an entry stands only while its pair is adjacent and its account recorded at both ends
+  (clearing a balance breaks it, asked about with the balances proposed); Undo after Refresh
+  prices is withdrawn once an entry hangs on the snapshot or a balance it would remove.
+- **A debt bills pay made into another kind** (an asset, a credit card) is treated as deleting
+  it is (`Data::unpayable_links`): bills keep their spending without the link, reminders
+  pause and lose it, its adjustments go; Edit account says so under Category before Save.
+- **A holding's page**: one price only when every holding has it, to eight decimals, a coin's
+  fetched price while it gives the value, never one quoted in another currency
+  (`portfolio::prices_of`); an account holding the same thing at two prices reads "Varies".
+- **Goals**: an archived account recorded at zero is a known balance, flat at zero.
+- **Reminders**: Resume shows the original schedule's first date on or after today; saved
+  unchanged, the anchor (and its day of the month) stays and the occurrences passed while
+  paused are recorded as skipped (`Reminder::resume_at`). Rescheduling maps answers kept
+  from earlier schedules too. Deleting a bill that answered one says "The {date} reminder for
+  {payee} will be open again." first, and the "is open again" line also shows on Spending.
+  Reopening an answer kept from an earlier schedule is not done (a question for the owner).
+- **Drills** keep the destination's own selection: a Spending drill sets aside and puts back
+  the bill search, the payee, the payee search and the lower tab too; a Cash flow month's
+  income entries open under a removable date chip (`cashflow::IncomeDrill`) over Cash flow's
+  own period and source, put back when the chip goes, By month is chosen or the screen is
+  entered. Show bill clears a filter that would hide its bill.
+- **Cash flow**: Income with no receipt in the dates is 22, as By month is; Review loans…
+  opens "Loans without linked bills", every such loan with its actions; a review stays
+  behind the edits made from it until nothing is left in it; the Overview's Review {month}…
+  opens over the current year; the Income list's Date header sorts newest or oldest first;
+  Add income's Source suggests the book's sources by prefix (six, most recent first; the
+  arrows, Return, Escape; Tab keeps what was typed); Cash flow's empty Add bill… is off in a
+  newer book (`EmptyState::before_edit_action`) and the Overview's Review {month}… on.
+- **Smaller**: Delete account says "nothing else changes" only when nothing else is listed;
+  the No payee drill is named in the CSV dialog; Budgets' grid cells are keyed
+  `expenses/budget-grid-{category}-{month}`; the goal form's total adds only accounts that
+  count; Use an existing bill works out the answering bills once a frame
+  (`Data::resolving_bills`); rows in dialogs' scrolling lists draw their focus ring inside.
 
 ## Quality bar
 

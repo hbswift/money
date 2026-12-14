@@ -191,10 +191,13 @@ impl Data {
                         // A scheduled date inside the chosen dates (never one outside them, B2),
                         // checked for a payment anywhere in its elapsed month.
                         let month = due.first_of_month();
-                        if due >= period.from && self.excused(r, i, month, today).is_none() {
-                            if !self.paid_in(a.id, month, today) && self.owing(a.id, month) && !gaps.iter().any(|g| g.debt == a.id && g.month == month) {
-                                gaps.push(Gap { debt: a.id, month });
-                            }
+                        if due >= period.from
+                            && self.excused(r, i, month, today).is_none()
+                            && !self.paid_in(a.id, month, today)
+                            && self.owing(a.id, month)
+                            && !gaps.iter().any(|g| g.debt == a.id && g.month == month)
+                        {
+                            gaps.push(Gap { debt: a.id, month });
                         }
                         i += 1;
                     }
