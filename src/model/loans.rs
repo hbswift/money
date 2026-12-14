@@ -17,9 +17,9 @@
 //!   With no reminder, each completed month after the first linked one without a linked bill
 //!   is a gap. A debt paid off (its latest balance at or before the month's end zero or in
 //!   credit) or archived raises none.
-//! - **Unlinked loans**: an eligible Mortgage or Loan still owing with no bill or reminder
-//!   linked to it at all; Money can't tell whether its payment is among the bills, so the
-//!   rate is "logged bills only" (never a gap).
+//! - **Unlinked loans**: an eligible Mortgage or Loan with a balance owed recorded and no bill
+//!   or reminder linked to it at all; Money can't tell whether its payment is among the
+//!   bills, so the rate is "logged bills only" (never a gap).
 
 use super::expenses::Period;
 use super::{Account, AccountCategory, AccountId, Data, Date, Money};
@@ -229,12 +229,13 @@ impl Data {
         gaps
     }
 
-    /// Mortgages and loans still owing with no bill or reminder linked to them at all.
+    /// Mortgages and loans with no bill or reminder linked to them at all, and a balance owed
+    /// recorded (B2: without linked history or a reminder, only a balance says it is owed).
     pub fn unlinked_loans(&self, today: Date) -> Vec<AccountId> {
         self.payable_debts()
             .into_iter()
             .filter(|a| matches!(a.category, AccountCategory::Mortgage | AccountCategory::Loan))
-            .filter(|a| self.owing(a.id, today.first_of_month()))
+            .filter(|a| self.balance_at(a.id, today.last_of_month()).is_some_and(|b| b > Money::ZERO))
             .filter(|a| !self.bills.iter().any(|b| b.debt == Some(a.id)) && !self.reminders.iter().any(|r| r.debt == Some(a.id)))
             .map(|a| a.id)
             .collect()

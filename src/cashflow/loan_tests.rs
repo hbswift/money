@@ -126,3 +126,21 @@ fn a_periods_loan_actions_use_its_latest_month() {
     let date = rt.state.expenses.form.as_ref().and_then(|f| f.date.date());
     assert_eq!(date, Some(day(2026, 10, 31)));
 }
+
+/// Astra 13: a loan with no balance, no bill and no reminder says nothing about the rate; with
+/// a balance owed recorded it is an unlinked loan.
+#[test]
+fn a_loan_with_no_balance_and_nothing_linked_says_nothing() {
+    let mut d = household();
+    let other = d.add_account("Other loan", AccountCategory::Loan);
+    let today = day(2026, 11, 20);
+    assert!(d.unlinked_loans(today).is_empty());
+    let mut rt = runtime(App::scene(d.clone(), Route::CashFlow));
+    frames(&mut rt, 3);
+    let tree = rt.accessibility_json();
+    assert!(node(&tree, "cashflow/unlinked").is_none(), "{tree}");
+    d.record_balance(today, other, Money::from_units(100));
+    assert_eq!(d.unlinked_loans(today), vec![other]);
+    d.record_balance(today, other, Money::ZERO);
+    assert!(d.unlinked_loans(today).is_empty(), "paid off");
+}
