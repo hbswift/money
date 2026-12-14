@@ -12,6 +12,7 @@
 //! `projections/invest/answer`, `…/paid-in`, `…/growth`, the chart `…/chart`, rows
 //! `…/after-{years}`, the example `…/example`.
 
+use crate::instant::PickNow;
 use crate::ui::edits::OffWhenLocked;
 use rune::{Align, El, TextEdit, Tx, col, row, text};
 use rune_kit::{Field as KitField, Kit, SegmentedControl, Select, SelectAppearance, SelectState, TextInput};
@@ -214,13 +215,13 @@ fn inputs(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     let when = SegmentedControl::new(&["The beginning", "The end"], Some(usize::from(!p.at_beginning))).off_when_locked()
         .label("It goes in at")
         .width(None)
-        .on_pick(|s: &mut App, i: usize, _: &mut Tx| s.set_invest(|p| p.at_beginning = i == 0))
+        .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| s.set_invest(|p| p.at_beginning = i == 0))
         .build(k)
         .key("projections/invest/when");
     let compounding = SegmentedControl::new(&["Yearly", "Monthly"], Some(usize::from(p.compounding == Compounding::Monthly))).off_when_locked()
         .label("Compounding")
         .width(None)
-        .on_pick(|s: &mut App, i: usize, _: &mut Tx| s.set_invest(|p| p.compounding = if i == 1 { Compounding::Monthly } else { Compounding::Yearly }))
+        .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| s.set_invest(|p| p.compounding = if i == 1 { Compounding::Monthly } else { Compounding::Yearly }))
         .build(k)
         .key("projections/invest/compounding");
     let labelled = |label: &str, control: El, under: String| {

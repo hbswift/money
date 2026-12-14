@@ -58,6 +58,7 @@ pub use holding_form::HoldingForm;
 pub use scenes::SCENES;
 pub use update::UpdateBalances;
 
+use crate::instant::PickNow;
 use crate::app::App;
 use crate::model::{AccountId, SnapshotId};
 use crate::ui::{EmptyState, Screen, TopBar, buttons, icons, page};
@@ -305,7 +306,7 @@ fn tabs(s: &App, k: &Kit, layer: &mut Vec<El>, fit: table::Fit) -> El {
         .label("View")
         .as_tabs()
         .scrolls(false)
-        .on_pick(|s: &mut App, i: usize, _: &mut Tx| {
+        .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| {
             if let Some(t) = Tab::ALL.get(i) {
                 s.networth.tab = *t;
             }

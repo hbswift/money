@@ -31,6 +31,7 @@ mod tests;
 use rune::{Cx, El, TextEdit, Tx};
 use rune_kit::Kit;
 
+use crate::instant::PickNow;
 use crate::app::{App, Route, Scene};
 use crate::model::{AccountCategory, AccountId, Assumption, Balance, Data, Date, ScenarioId, demo};
 use crate::ui::{EmptyState, Screen, TextDraft, TopBar, icons, page};
@@ -285,7 +286,7 @@ fn view_switch(s: &App, k: &Kit) -> El {
     rune_kit::SegmentedControl::new(&labels, Some(at))
         .label("View")
         .width(Some(crate::ui::theme::segments_width(k, &labels))).scrolls(false)
-        .on_pick(|s: &mut App, i: usize, _: &mut Tx| s.projections.view = match i { 1 => View::Invest, 2 => View::Goals, _ => View::Scenarios })
+        .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| s.projections.view = match i { 1 => View::Invest, 2 => View::Goals, _ => View::Scenarios })
         .build(&crate::ui::theme::segments(k))
         .key("projections/view")
 }

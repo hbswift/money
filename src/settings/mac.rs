@@ -11,6 +11,7 @@ use rune::{El, Tx, col, row, text};
 use rune_kit::{Kit, SegmentedControl, Select, Slider};
 
 use super::{info, line, small};
+use crate::instant::PickNow;
 use crate::app::App;
 use crate::books::new_book::shorten_home;
 use crate::books::vault::LockAfter;
@@ -68,7 +69,7 @@ fn appearance(s: &App, k: &Kit) -> El {
     let chosen = Appearance::ALL.iter().position(|a| *a == s.appearance);
     let control = SegmentedControl::new(&labels, chosen)
         .label("Appearance")
-        .on_pick(|s: &mut App, i: usize, tx: &mut Tx| {
+        .on_pick_now(|s: &mut App, i: usize, tx: &mut Tx| {
             if let Some(a) = Appearance::ALL.get(i) {
                 s.set_appearance(*a, tx);
             }

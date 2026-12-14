@@ -8,6 +8,7 @@ use rune::{Align, Cx, El, Tx, col, el, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit, SegmentedControl, Select, SelectOption};
 
 use super::summary::category_label;
+use crate::instant::PickNow;
 use crate::app::App;
 use crate::model::budgets::{Cadence, Line, limit_words, remaining_words};
 use crate::model::expenses::Period;
@@ -129,7 +130,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El, ro
     let scope = SegmentedControl::new(&labels, Some(index))
         .label("Budget view")
         .width(Some(theme::segments_width(k, &labels.iter().map(String::as_str).collect::<Vec<_>>())))
-        .on_pick(move |s: &mut App, i: usize, _: &mut Tx| {
+        .on_pick_now(move |s: &mut App, i: usize, _: &mut Tx| {
             s.expenses.budget_view = match (i, has_monthly) {
                 (0, true) => BudgetView::Month,
                 (1, true) | (0, false) => BudgetView::Year,

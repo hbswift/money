@@ -8,6 +8,7 @@ use rune::{Align, El, Tx, col, icon, row, text};
 use rune_kit::{Kit, SegmentedControl};
 
 use super::Destination;
+use crate::instant::PickNow;
 use crate::app::App;
 use crate::model::{AccountCategory, Date, Money};
 use crate::ui::{MoneyText, badges, icons, theme};
@@ -121,7 +122,7 @@ fn changes(s: &App, k: &Kit) -> Option<El> {
         let pick = SegmentedControl::new(&["By account", "By place"], Some(usize::from(by_place)))
             .label("Biggest changes")
             .fit()
-            .on_pick(|s: &mut App, i: usize, _: &mut Tx| s.overview.changes_by_place = i == 1)
+            .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| s.overview.changes_by_place = i == 1)
             .build(&theme::segments(k))
             .key("overview/changes-by");
         c = c.child(row().w_full().pb(6.0).child(pick));

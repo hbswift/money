@@ -6,6 +6,7 @@ use rune::{El, Tx, col, icon, row, text};
 use rune_kit::{Callout, ControlSize, IconButton, IconButtonVariant, Kit, SegmentedControl};
 
 use super::{HORIZONS, years_word};
+use crate::instant::PickNow;
 use crate::app::App;
 use crate::model::projection::{MAX_HORIZON_YEARS, Projection};
 use crate::model::Date;
@@ -140,7 +141,7 @@ pub(super) fn horizon(s: &App, k: &Kit) -> El {
     let custom = s.projections.custom_horizon || preset.is_none();
     let picked = if custom { Some(HORIZONS.len()) } else { preset };
     let mut presets = SegmentedControl::new(&labels, picked).label("Horizon").width(Some(320.0)).scrolls(false)
-        .on_pick(|s: &mut App, i: usize, tx: &mut Tx| {
+        .on_pick_now(|s: &mut App, i: usize, tx: &mut Tx| {
             s.projections.custom_horizon = i == HORIZONS.len();
             if let Some(y) = HORIZONS.get(i) {
                 s.set_projection_horizon(*y);

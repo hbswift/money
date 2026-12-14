@@ -28,6 +28,7 @@ use rune_kit::{Kit, SegmentedControl, Select, SelectState};
 pub use forms::{PersonForm, RaiseForm, SalaryForm};
 pub use line_forms::{BonusForm, LineForm};
 
+use crate::instant::PickNow;
 use crate::app::{App, Route, Scene};
 use crate::model::pay::Person;
 use crate::model::tax_tables::Filing;
@@ -241,7 +242,7 @@ fn switch(s: &App, k: &Kit, layer: &mut Vec<El>, shown: &Person) -> El {
         return SegmentedControl::new(&names, at)
             .label("Person")
             .segment_size(slot, 30.0)
-            .on_pick(|s: &mut App, i: usize, _: &mut Tx| s.show_person_at(i))
+            .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| s.show_person_at(i))
             .build(&theme::segments(k))
             .key("pay/people");
     }

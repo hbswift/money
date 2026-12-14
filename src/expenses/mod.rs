@@ -63,6 +63,7 @@ pub use tags::TagsDialog;
 
 use crate::app::App;
 use crate::model::expenses::{Period, Scope};
+use crate::instant::PickNow;
 use crate::model::periods::Choice;
 use crate::model::spending::Window;
 use crate::model::{BillId, CategoryId, Data, Date};
@@ -277,7 +278,7 @@ fn view_row(s: &App, k: &Kit, scope: Option<El>) -> El {
     let switch = SegmentedControl::new(&["Spending", "Budgets", "Recurring bills"], Some(index))
         .label("Expenses view")
         .width(Some(crate::ui::theme::segments_width(k, &["Spending", "Budgets", "Recurring bills"])))
-        .on_pick(|s: &mut App, i: usize, _: &mut Tx| s.set_expenses_view(match i { 1 => View::Budgets, 2 => View::Recurring, _ => View::Spending }))
+        .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| s.set_expenses_view(match i { 1 => View::Budgets, 2 => View::Recurring, _ => View::Spending }))
         .build(&crate::ui::theme::segments(k))
         .key("expenses/view");
     row().key("expenses/view-row").w_full().h(30.0).gap(8.0).items_center()
@@ -389,7 +390,7 @@ fn scope_switch(s: &App, k: &Kit) -> El {
     SegmentedControl::new(&["All spending", "Utilities only"], Some(usize::from(s.expenses.scope == Scope::Utilities)))
         .label("Show")
         .width(Some(crate::ui::theme::segments_width(k, &["All spending", "Utilities only"])))
-        .on_pick(|s: &mut App, i: usize, _: &mut Tx| {
+        .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| {
             s.set_expense_scope(if i == 1 { Scope::Utilities } else { Scope::All });
         })
         .build(&crate::ui::theme::segments(k))

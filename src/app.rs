@@ -109,6 +109,8 @@ pub struct App {
     dirty: bool,
     /// The store's error as last shown, so a poll only redraws when it changes.
     save_error: Option<String>,
+    /// The screen, page and view as the last poll saw them (`crate::instant`).
+    pub(crate) shown: crate::instant::Shown,
 }
 
 impl App {
@@ -147,6 +149,7 @@ impl App {
             waker: None,
             dirty: false,
             save_error: None,
+            shown: Default::default(),
         }
     }
 

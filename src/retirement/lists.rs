@@ -7,6 +7,7 @@
 //! `retirement/income-form` (`/name`, `/monthly`, `/who`, `/from`, `/to`, `/taxed`,
 //! `/remove`), `retirement/years` (rows `retirement/year-{year}`), `retirement/assumptions`.
 
+use crate::instant::PickNow;
 use crate::ui::edits::OffWhenLocked;
 use rune::{Align, Cursor, El, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, Field, Kit, SegmentedControl};
@@ -153,7 +154,7 @@ pub fn accounts(s: &App, k: &Kit, width: f32) -> El {
         let tax = SegmentedControl::new(&labels, TaxTreatment::ALL.iter().position(|t| *t == kind)).off_when_locked()
             .label(format!("{}: how it is taxed", a.name))
             .width(Some(310.0))
-            .on_pick(move |s: &mut App, i: usize, _: &mut Tx| {
+            .on_pick_now(move |s: &mut App, i: usize, _: &mut Tx| {
                 if let Some(t) = TaxTreatment::ALL.get(i) {
                     s.set_tax_treatment(id, *t);
                 }
@@ -273,7 +274,7 @@ pub fn income_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         let who = SegmentedControl::new(&["Your age", "Your partner's age"], Some(f.person.min(1))).off_when_locked()
             .label("The ages are")
             .width(None)
-            .on_pick(|s: &mut App, i: usize, _: &mut Tx| form(s).person = i)
+            .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| form(s).person = i)
             .build(k)
             .key("retirement/income-form/who");
         d = d.field(Field::new().label("The ages are").control(who).build(k));

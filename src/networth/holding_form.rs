@@ -11,6 +11,7 @@
 //! Keys: `networth/holding` (`/submit`, `/secondary`, `/cancel`), `…/kind`, `…/ticker`,
 //! `…/name`, `…/shares`, `…/value`, `…/after`, `…/remove`; `networth/remove-holding`.
 
+use crate::instant::PickNow;
 use crate::ui::edits::OffWhenLocked;
 use rune::{El, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Field, Kit, SegmentedControl, Select, SelectAppearance, SelectOption, SelectState};
@@ -367,7 +368,7 @@ fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &HoldingForm) {
         let kind = SegmentedControl::new(&["Ticker", "Crypto", "Metal", "Other"], at).off_when_locked()
             .label("What it is")
             .width(None)
-            .on_pick(|s: &mut App, i: usize, tx: &mut Tx| {
+            .on_pick_now(|s: &mut App, i: usize, tx: &mut Tx| {
                 let f = form(s);
                 f.kind = FormKind::ALL.get(i).copied().unwrap_or_default();
                 f.shares.error = None;
@@ -434,7 +435,7 @@ fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &HoldingForm) {
             let unit = SegmentedControl::new(&["Troy ounces", "Grams"], Some(usize::from(f.unit == WeightUnit::Gram))).off_when_locked()
                 .label("Weighed in")
                 .width(None)
-                .on_pick(|s: &mut App, i: usize, _: &mut Tx| form(s).unit = if i == 1 { WeightUnit::Gram } else { WeightUnit::TroyOunce })
+                .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| form(s).unit = if i == 1 { WeightUnit::Gram } else { WeightUnit::TroyOunce })
                 .build(k)
                 .key("networth/holding/unit");
             let u = f.unit;
