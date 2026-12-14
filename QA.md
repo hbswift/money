@@ -7,8 +7,8 @@ seen on a Mac (marked `[mac]`; [TODO.md](TODO.md) lists them). Section 7 says wh
 leaves out.
 
 You are the tester. Read sections 1 to 4 before touching the app, then work through
-section 5 in order and finish with section 6. The whole list is 239 checks and takes
-several hours; the 39 marked `[smoke]` make a short pass (section 5 says how).
+section 5 in order and finish with section 6. The whole list is 242 checks and takes
+several hours; the 41 marked `[smoke]` make a short pass (section 5 says how).
 
 ## 1. Rules
 
@@ -75,7 +75,7 @@ RESULT: <passed> passed, <failed> failed, <blocked> blocked, <skipped> skipped, 
     "pass": "full",
     "sections": ["S", "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "T", "Z"]
   },
-  "summary": { "total": 239, "passed": 226, "failed": 3, "blocked": 8, "skipped": 2 },
+  "summary": { "total": 242, "passed": 229, "failed": 3, "blocked": 8, "skipped": 2 },
   "failures": [
     {
       "id": "M-06",
@@ -98,7 +98,7 @@ RESULT: <passed> passed, <failed> failed, <blocked> blocked, <skipped> skipped, 
 }
 ```
 
-- `results` has one entry for **every** check id in this document (239), whatever its
+- `results` has one entry for **every** check id in this document (242), whatever its
   outcome, and `summary` is counted from it: `total` is the number of ids, and the four
   counts add up to it. `passed` is the number of correct checks, `failed` the number of
   incorrect ones.
@@ -467,6 +467,20 @@ In QA Home.
   Store Card with its history. Switch back to QA Home.
 - **C-24** **The switcher adds books up.** Open the switcher. **Expect:** QA Home
   `$126,901`, QA Kid with its own net worth, and a line adding the two (both are USD).
+  Close it.
+- **C-25** `[smoke]` `[mac]` **Amounts group as they are typed.** In QA Home, "Add
+  account…", name `QA Comma`, click into Current balance and type `1234567.5`. **Expect:**
+  the commas appear while you type, without leaving the field: `1`, `12`, `123`, `1,234`, …
+  ending `1,234,567.5`, the cursor at the end throughout. Press ← five times (the cursor is
+  just after the second comma) and type `9`. **Expect:** `12,349,567.5`, the cursor just
+  after the `9`. Press ← three times (just after the first comma) and Backspace. **Expect:**
+  `1,349,567.5` (the `2` went, not the comma), the cursor after the `1`. ⌘Z. **Expect:**
+  `12,349,567.5` again. Run `printf 9876543.21 | pbcopy`, then ⌘A and ⌘V. **Expect:**
+  `9,876,543.21`. ⌘A, type `-2500`. **Expect:** `-2,500`. ⌘A, type `$1234`. **Expect:**
+  `$1,234`. ⌘A, type `0,05` and press Return. **Expect:** the field still reads `0,05` (a
+  comma you type is never made into grouping), the dialog stays open with "Check the commas:
+  use 1,234,567.89." under the field, and no account is added. Esc. On Brokerage's page,
+  "Add holding…", Shares `1234.5`. **Expect:** `1,234.5`. Esc.
 
 ### D. Expenses
 
@@ -607,6 +621,14 @@ In QA Home. The bills are in section 4.
   "Pays debt". **Expect:** the list offers None and Mortgage, and not Visa, Checking,
   Brokerage or House. Choose Mortgage and save. **Expect:** in the bill list that bill
   carries a "Pays Mortgage" line; Spent for the period still counts it in full.
+- **D-30** **The year stays put.** On Expenses, view Spending with "Spending period" 2026.
+  Note exactly where "Expenses", the thin divider after it, "2026" and its ⌄ are. Switch
+  the view to Budgets (with "Budget year" 2026), then back, several times, then to
+  Recurring bills. **Expect:** on Spending and Budgets the title, the divider, the year
+  and its ⌄ are in the same place, the same size and the same distance apart (the year
+  doesn't move toward the divider, the ⌄ doesn't move toward the year); on Recurring bills
+  the year is gone and the title hasn't moved. Do the same with the sidebar hidden
+  (⌃⌘S) and with the window as small as it goes, then show the sidebar again.
 
 ### E. Cash flow
 
@@ -1303,6 +1325,15 @@ QA Home has been changed today, so Money has kept the version it replaced.
 - **R-08** `[mac]` **Window commands.** ⌘M; click the Dock icon; the green button; Esc or
   the green button again. **Expect:** minimises and comes back; full screen lays out with
   the page's width capped and centred rather than stretched; back to a window.
+- **R-09** `[smoke]` `[mac]` **Switching is instant.** Press ⌘1 to ⌘7 one after another,
+  then click each sidebar row; on Expenses click Spending, Budgets and Recurring bills in
+  "Expenses view", and This month, This year and Grid; on Net worth click each tab and open
+  and leave an account's page; on Projections click each view; on Cash flow By month and
+  Income. **Expect:** each new screen, page or view is there completely the moment you
+  click or press: no fade or cross-fade, nothing sliding or growing into place, the
+  segmented controls' highlight jumping straight to the new segment rather than sliding,
+  the sidebar's selection moving at once. (Dialogs, menus and popovers may still fade in
+  and out: that is not this check.)
 
 ### T. How it looks
 

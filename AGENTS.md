@@ -108,6 +108,14 @@ revision `8aed060e62bc`.
   crate now **denies** `unsafe` (it used to forbid it) with **one exception, the macOS half
   of `src/books/touch_id.rs`**: LocalAuthentication's binding marks every call unsafe and
   no crate offers a safe way to ask whether Touch ID can be used. Keep it to that module.
+- **After the second run on a Mac** (the owner's calls, 14 December 2026): **every field
+  where an amount or a quantity is typed groups its thousands as it is typed**
+  (`1234567.5` reads `1,234,567.5` without leaving the field; the caret stays after the
+  same digit; `model::grouping` has the rule, `ui::grouping` applies it); **switching is
+  instant**: a screen, a page inside one, a view, a tab or any segmented control shows its
+  new state completely in the next frame, with no fade, slide or easing (`src/instant.rs`;
+  dialogs, menus and popovers keep their motion); and **Expenses' year stays put**: the
+  year beside the title is the same control, in the same place, on Spending and on Budgets.
 
 ## Build environment
 
@@ -399,6 +407,35 @@ Met after the first run on a Mac (appearance, text size, the log, chips, the imp
 - **`El::append_control_description(..)`** is how a built control gets an accessible
   description (the "i" buttons); `El::a11y_selected(..)` marks a list row.
 
+Met making switching instant and grouping amounts as typed (December 2026):
+
+- **Every element fades by default.** An element mounted after the first frame fades in
+  (0.3 s) and one removed fades out (0.24 s), layout springs and colours ease, in any
+  commit input caused (`on_press`, `on_key`, a segmented pick); a commit no input caused
+  (a poll's, a store reply's) is already instant. `tx.instant()` lands a commit at once,
+  colours included. **The poll after a handler merges into the same commit**, so `main`'s
+  poll can make a frame instant for a change a handler made without a `tx`
+  (`App::page_switched`). There is no kit or app switch that turns motion off everywhere:
+  `Kit::motion` only feeds the kit's own controls, and Reduce Motion swaps slides for fades.
+- **clippy's `disallowed-methods`** resolves a re-exported path
+  (`rune_kit::SegmentedControl::on_pick` in `clippy.toml`); the one allowed caller is
+  `instant::PickNow` (`#[allow(clippy::disallowed_methods)]`).
+- **Shaping text as it is typed:** `TextEdit::amend_text` in the field's `on_change` (the kit
+  `TextInput::on_change` is the element's `on_input_change`) folds the change into the edit
+  that caused it: one undo step, the typing run kept, `is_pristine` kept, the caret mapped
+  across the change (`set_caret` afterwards to put it elsewhere). The runtime calls a
+  field's `on_edit` lens many times per keystroke, so the lens can't be used to remember the
+  text before an edit: keep it in the draft (`seen`).
+- **A key a field would handle can be adjusted first:** `on_key_preview` on the field (it
+  reaches a focused text field itself) may change the `TextEdit`'s selection and return
+  false; the editor then applies the key to that selection (Backspace beside a grouping
+  comma deletes the comma and the digit, `grouping::comma_keys`). `rt.paste(text)` pastes in
+  tests.
+- **Telling motion apart in tests:** `rt.elements()` gives each element's drawn `rect`, its
+  layout `target`, `opacity`, colours and `exiting`; compare a frame with the same window
+  after `rt.settle_all()` (`instant_tests.rs`). A kit `Table`'s virtual rows below the window
+  are mounted over the next frames (not motion): compare only what is inside the window.
+
 Met while building books and the Open Book screens:
 
 - **Native file dialogs are Rune's `native-file-dialog` feature** (pulls in `rfd`; AppKit's
@@ -449,6 +486,8 @@ src/app.rs             App, Route, Scene; edit/poll/flush save plumbing         
 src/shell.rs           window: switcher + nav sidebar, toolbar, notice, route → screen, keys
                        (or the first-launch screen when there's no book)        (shared)
 src/menu.rs            menu bar items + shortcuts from one COMMANDS table       (shared)
+src/instant.rs         switching is instant: what is shown (`Shown`, compared by main's poll after
+                       every handler), `PickNow::on_pick_now` for every SegmentedControl
 src/view_prefs.rs      window/screen/sidebar/book/projection choices kept between launches, and
                        this Mac's settings (time-to-lock, appearance, text size)
 src/log.rs             the log file: Log (off / memory / file, written by a thread of its own,
@@ -565,6 +604,8 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
   goals.rs             goals (B6): fixed targets on asset accounts, B(t), first reaches, the
                        target month, the list's order, Overview's nearest       (projections)
   month.rs             Overview's month section (B3, B2, B6): the four signals and their order (overview)
+  grouping.rs          thousands grouping as a number is typed: when to regroup, where the caret
+                       goes, Backspace beside a comma (the rule in its header)           (ui)
   demo.rs              demo::data() (realistic, today() = 2026-11-20) and demo::extreme()
   demo_more.rs         the demo with later features' data: placed() (accounts held at places),
                        overpaid() (placed, with the credit card $120 in credit), tagged() (bills
@@ -573,7 +614,8 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
                        paid() (a couple's pay, income tax worked out from the tables),
                        paid_typed() (the same couple with every tax typed), retiring() (the
                        Retirement page filled in)
-src/ui/                shared widgets (see "Shared widgets"), theme, icons, buttons, the gallery
+src/ui/                shared widgets (see "Shared widgets"), theme, icons, buttons, the gallery;
+                       grouping.rs: grouping a numeric field as it is typed
 src/overview/          the landing dashboard (net_worth, tiles, month = this month's section,
                        lists, welcome = a new empty book)
 src/networth/          summary block + chart (summary.rs), accounts/compare table (table.rs),
@@ -678,6 +720,7 @@ app.switch_book(name)  app.open_new_book()  app.open_import(tx)  app.open_rename
 app.open_delete_book(name)  app.export_copy(tx)  app.refresh_books()
 app.set_appearance(a, tx)  app.set_text_size(size, tx)  app.copy_log(tx)  app.set_prices_on(bool)
 app.set_touch_id(bool)  app.leave_book()  app.show_first_launch()  app.remember_view_now()
+app.page_switched()        // main's poll: the screen, page or view changed (that frame lands at once)
 ```
 
 - **Mutations.** Every change to saved data is `self.edit(|d| …)`. It marks the document dirty;
@@ -924,10 +967,11 @@ all.
 | A book's marks | `ui::book::book_tile(k, color, icon, side)` (the coloured square with the book's icon; `glyph(icon)` is the drawing), `book_dot(k, color)`, `color_choice(k, key, chosen, pick)` (six swatches, radio semantics), `icon_choice(k, key, chosen, color, pick)` (the six icons in that colour, the chosen one the tile itself, ringed; radio semantics, keys `{key}/{icon id}`); `theme::book_ink(k, color)` for the colour itself. Always pass the icon of the book the tile stands for (`app.book_icon()`, `BookSummary::icon`, `BookFile::icon()`, `switcher::Entry::icon`, `Locked::icon`) |
 | Nothing to show yet | `EmptyState::new(title, message).icon(..).action(key, label, handler)` |
 | A form | `FormDialog::new(key, title).open(..).field(..).submit(label, handler).on_cancel(handler).build(k, layer)` — Enter submits, Esc/scrim cancel, Tab follows field order, first field focused on open; buttons keyed `{key}/submit`, `{key}/cancel`; `.description(..)`, `.error(..)`, `.width(..)`, `.secondary("Add another", handler)` for a second action that keeps the form open (Command-Enter runs it from any field or button, and both buttons print their key: ↩, ⌘↩), `.saved(Some(line))` for the green line naming what it just saved, `.cancel_label("Done")` once such a form has saved something |
-| Typing an amount | `AmountDraft` in your `Ui`; `AmountField::new(&draft, sym).label(..).help(..).key(..).build(k, lens)`; on submit `draft.validate(sym, allow_negative) -> Option<Money>`. `.select_all_on_focus()` (Tab or autofocus selects a prefilled value), `.autofocus()` (focused when its dialog opens), `.bare()` (just the input, for lists that lay out their own labels; show `draft.error` yourself), `.placeholder(..)` |
-| Typing text | `TextDraft` in your `Ui`; `LabeledInput::new(&draft, label).key(..).build(k, lens)`; on submit `draft.require(message)` |
+| Typing an amount | `AmountDraft` in your `Ui`; `AmountField::new(&draft, sym).label(..).help(..).key(..).build(k, lens)`; on submit `draft.validate(sym, allow_negative) -> Option<Money>`. **Groups thousands as it is typed** (`ui::grouping`; Backspace beside a comma takes the digit). `AmountDraft::new(Some(m))` is prefilled grouped (`1,234.50`, `-50.00`), `::grouped` as the screens write amounts (`−50.00`), `::with_text(..)` for any text: never build one with a struct literal, its `seen` must match its text. `.select_all_on_focus()` (Tab or autofocus selects a prefilled value), `.autofocus()` (focused when its dialog opens), `.bare()` (just the input, for lists that lay out their own labels; show `draft.error` yourself), `.placeholder(..)` |
+| An amount or quantity in a field of your own | keep a `seen: String` beside its `TextEdit` (set to the text whenever you set the text), call `ui::grouping::after_edit(&mut edit, &mut seen)` first in its `on_change`, and give the built input `.on_key_preview(ui::grouping::comma_keys(lens))`; `grouping::shown(text)` groups a value you prefill (the bill and income amounts, the what-if salary, Projections' monthly cells and the investment amount, Retirement's spending do this) |
+| Typing text | `TextDraft` in your `Ui`; `LabeledInput::new(&draft, label).key(..).build(k, lens)`; on submit `draft.require(message)`. `.number()` for a quantity (a holding's shares): grouped as typed like an amount |
 | Picking a date | `DateDraft::new(app.today)` in your `Ui`; `DateInput::new(&draft).label(..).build(k, layer, lens)`; `draft.validate() -> Option<Date>` (kit `DateField`, YYYY-MM-DD with a calendar) |
-| Choosing from a list | kit `Select` with a `SelectState` in your `Ui` (`add_account.rs` shows it); `SegmentedControl` for 2–4 options |
+| Choosing from a list | kit `Select` with a `SelectState` in your `Ui` (`add_account.rs` shows it); `SegmentedControl` for 2–4 options, picked with `.on_pick_now(..)` (`crate::instant::PickNow`; clippy refuses `on_pick`) |
 | Destructive confirm | `ConfirmDialog::new(key, title, consequence).open(..).confirm(label, handler).on_cancel(handler).build(k, layer)`; `.body(el)` for content under it (Delete book's goes/stays), `.cancel_is_default()` so Return is safe, `.confirm_enabled(..)`, `.width(..)`. `FormDialog::submit_enabled(..)` turns its button off (nothing to import yet, a job under way) |
 | Charts | `Plot`, `MonthBars`, `MoneyLineChart` / `MoneyBarChart` (below); `ui::graphics::{split_bar, sparkline, mini_bars}` for small pictures |
 | Growing lists (bills, snapshots) | kit `Table` (see `crates/rune-kit/examples/table.rs`); render amount cells as `Cell::el(MoneyText…build(k).w_full())` |
@@ -993,6 +1037,15 @@ a late event can't panic.
 - **Dates.** `app.today` for "today"; `Date::short()` (`Nov 1, 2026`) in text, `month_year()` /
   `month_short()` for chart labels, `iso()` only for storage.
 - **Arithmetic** belongs in `model/` as pure functions with tests; views only format and lay out.
+- **Numbers typed group as they are typed** (the owner's call): any new field where an amount
+  or a quantity is typed uses `AmountField`, `LabeledInput::number()` or `ui::grouping` (the
+  Shared widgets row). Years, ages, percentages, dates, tickers and searches are not grouped.
+- **Switches are instant** (the owner's call): a new page, view or tab is set from a handler
+  that `App::page_switched` sees (add its state to `instant::Shown`) or with `tx.instant()`;
+  segmented controls pick with `on_pick_now`. Don't give a page or view its own transition.
+- **A toolbar's context control** (the button after the title and its divider) is the same
+  control in every view of a screen (`expenses::period::trigger` for Spending's period and
+  Budgets' year), so nothing beside the title moves when the view changes.
 - **Ids, not indices**, in keys, closures and UI state.
 - **No `unwrap`/`expect`** on anything derived from input or the file; tests may panic freely.
 - **Files** under ~500 lines; tests in a sibling `*_tests.rs` or `tests.rs`.
@@ -2209,6 +2262,51 @@ one change; no new saved field, `LEVEL` stays 4):
 - **A goal's percentage rounds an exact half away from zero** (6.25% reads 6.3%), like every
   other figure in Money: the owner's call, a deliberate deviation from the handoff's shared
   half-to-even rule (`model::goals` tests pin it).
+
+**Decided building the owner's three asks after the second Mac run** (2026-12-14; within
+the owner's words, "any input of numbers anywhere should auto format on the fly", "no
+animation or transition animation… instant", "the year… different position"):
+
+- **When grouping applies** (`model::grouping`): after an edit the whole part of the text
+  (the digits and commas after any symbol, sign or parenthesis) is regrouped only when the
+  edit put in no comma and the text before it had its commas only where grouping puts them
+  (or none); otherwise the text stays exactly as typed and validation says what it always
+  said. So `0,05`, `12,34` and `1,5` are never made into grouping, and once a person types a
+  comma of their own the field stays as typed until its commas are in their places again.
+  A whole part starting with 0 (`034`) gets no commas (parsing refuses a first group that
+  starts with 0). Decimals are never padded, trimmed or rounded; what comes after the
+  number (a closing parenthesis, a symbol after) is kept. Paste counts as an edit like
+  typing: pasted digits are grouped, pasted commas are kept as pasted.
+- **The caret** stays after the same character it followed, commas not counted; when the
+  count falls at a comma it goes before it, beside what was typed. Backspace just after a
+  grouping comma (Delete just before one) selects the comma and the digit beyond it and
+  lets the editor delete both; beside a comma of the person's own it deletes the comma.
+  Grouping waits while an input method's composition is open, and while text is selected.
+- **Prefilled values are shown grouped**, as typing would leave them: `AmountDraft::new`
+  (`1,234.50`, `-50.00` with a plain minus, as typed), a holding's shares, the regular
+  investment's amount. Update balances already offered `AmountDraft::grouped` (`−50.00`),
+  and its "Kept" rule is unchanged: grouping as typed goes through `amend_text`, which
+  keeps a field pristine until the person types in it.
+- **Fields grouped:** every `AmountField` (Add account's balance, Update balances, Money in
+  and out and an adjustment, a holding's value and cost basis, Pay's salary (a person's and
+  a new one), an amount line and a bonus, Set budgets, a goal's target and the Goals
+  question, Retirement's other income), the bill's and the income's amount, the what-if
+  salary, Projections' monthly cells, the regular investment's amount, Retirement's monthly
+  spending, and a holding's shares (a coin's amount and a metal's weight are the same
+  field). **Not grouped:** percentages (rates, Pay's percent lines and withholding, raises,
+  the inflation rate: none reaches 1,000), years and ages, horizons, dates, tickers, names,
+  payees, notes, tags, searches and passwords.
+- **Instant switching** covers: the screen, a page inside it (an account's, a holding's or
+  a kind's, a goal's, Backups), Net worth's tab, Expenses', Cash flow's and Projections'
+  views, the open book, and every segmented control (forms' choices too, and Appearance).
+  Left with their motion: dialogs, menus, popovers, tooltips and toasts opening and
+  closing, the sidebar's collapse, hover and press feedback, scrolling, a place heading
+  folding, and the page's content changing for a period or year chosen from a menu. They
+  are the owner's to decide on.
+- **Budgets' year** became a menu ("Budget year, 2026", the years with bills or budgets,
+  newest first) behind the same ghost button and chevron as Spending's period; the kit
+  `Select` it was drew its own padding, type and chevron gap. Cash flow's period was already
+  that button. No other screen changes its toolbar control between views.
 
 ## Quality bar
 
