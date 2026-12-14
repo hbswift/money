@@ -116,7 +116,7 @@ fn a_prefilled_amount_reads_grouped_and_stays_pristine_until_typed_in() {
     let line = lines.iter().find(|l| l.amount.edit.text.contains(',')).expect("a balance over a thousand");
     assert!(line.amount.edit.is_pristine());
     let id = line.account;
-    rt.update(move |_, tx| tx.focus(&format!("networth/update/amount-{id}"), true));
+    rt.update(move |_, tx| tx.focus(format!("networth/update/amount-{id}"), true));
     frames(&mut rt, 2);
     let line = |rt: &Runtime<App>| rt.state.networth.update.as_ref().and_then(|u| u.lines.iter().find(|l| l.account == id)).map(|l| l.amount.clone()).expect("the line");
     assert!(line(&rt).edit.is_pristine(), "focusing it changes nothing");
