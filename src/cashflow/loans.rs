@@ -100,10 +100,8 @@ pub fn notes(s: &App, k: &Kit, gaps: &[Gap], unlinked: &[AccountId], compact: bo
             out.push(callout(k, false, &format!("No bills are linked to {name}. The rate counts all logged bills."), Some(actions(k, "cashflow/unlinked", *debt, month, false)), compact).key("cashflow/unlinked"));
         }
         many => {
-            let first = many[0];
-            let month = s.today.first_of_month();
             let review = buttons::row_edit("Review loans\u{2026}")
-                .on_press(move |s: &mut App, _: &mut Tx| s.open_link_bill(first, month)).build(k).key("cashflow/review-loans");
+                .on_press(|s: &mut App, _: &mut Tx| s.cashflow.review_loans = true).build(k).key("cashflow/review-loans");
             out.push(callout(k, false, &format!("{} loans have no linked bills. The rate counts all logged bills.", many.len()), Some(review), compact).key("cashflow/unlinked"));
         }
     }
@@ -111,10 +109,23 @@ pub fn notes(s: &App, k: &Kit, gaps: &[Gap], unlinked: &[AccountId], compact: bo
 }
 
 impl App {
-    /// Link a bill… for `debt` in the month starting `month` (cut to today).
+    /// After an edit made from a review (a bill linked or logged): a review with nothing left
+    /// in it goes; one with rows left stays, under the next edit.
+    pub fn settle_loan_reviews(&mut self) {
+        if let Some(m) = self.cashflow.review
+            && !self.data.loan_gaps(self.cashflow_span(), self.today).iter().any(|g| g.month == m)
+        {
+            self.cashflow.review = None;
+        }
+        if self.cashflow.review_loans && self.data.unlinked_loans(self.today).len() < 2 {
+            self.cashflow.review_loans = false;
+        }
+    }
+
+    /// Link a bill… for `debt` in the month starting `month` (cut to today). A review it was
+    /// opened from stays behind it.
     pub fn open_link_bill(&mut self, debt: AccountId, month: Date) {
         let span = Period { from: month.first_of_month(), to: month.last_of_month().min(self.today) };
-        self.cashflow.review = None;
         self.cashflow.link = Some(LinkDialog { debt, span: Some(span), ..LinkDialog::default() });
     }
 
@@ -128,7 +139,6 @@ impl App {
     /// Log bill… for `debt`: the reminder's prefilled form when one is due in that month,
     /// else the ordinary bill form with the debt chosen and the month's latest elapsed day.
     pub fn log_loan_bill(&mut self, debt: AccountId, month: Date, tx: &mut Tx) {
-        self.cashflow.review = None;
         let due = self.data.reminders.iter().filter(|r| r.debt == Some(debt) && !r.paused)
             .find_map(|r| { let (i, d) = r.next(); (d.first_of_month() == month.first_of_month() && d <= self.today).then_some((r.id, i)) });
         if let Some((id, i)) = due {
@@ -170,12 +180,50 @@ impl App {
             d.resolve_link_changes(&links);
         });
         self.cashflow.link = None;
+        self.settle_loan_reviews();
     }
+}
+
+/// Whether an edit started from a review is on screen (the review waits behind it).
+fn editing_from_review(s: &App) -> bool {
+    s.cashflow.link.is_some() || s.expenses.form.is_some() || s.networth.link_question.is_some()
 }
 
 pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
     link_dialog(s, k, layer);
-    review_dialog(s, k, layer);
+    if !editing_from_review(s) {
+        review_dialog(s, k, layer);
+        review_loans_dialog(s, k, layer);
+    }
+}
+
+/// Loans without linked bills (B2, "No link to a loan at all"): 68's list, the neutral line
+/// in place of the warning, each loan's Link a bill… and Log bill… for the latest elapsed
+/// month.
+fn review_loans_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
+    if !s.cashflow.review_loans {
+        return;
+    }
+    let loans = s.data.unlinked_loans(s.today);
+    let month = s.today.first_of_month();
+    let mut table = col().key("cashflow/review-loans/list").w_full().role("table").label("Loans without linked bills")
+        .child(row().w_full().h(29.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
+            .child(text("No bills linked").font(k.ty.small).color(k.c.text_muted)));
+    for debt in &loans {
+        let a = s.data.account(*debt);
+        let mark = a.map(|a| badges::account(k, a.category, &a.name).disc(26.0)).unwrap_or_else(el);
+        table = table.child(row().w_full().h(50.0).gap(10.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
+            .child(mark)
+            .child(text(s.data.debt_label(*debt)).font(k.ty.ui_medium).color(k.c.text_base).grow(1.0).w(0.0).single_line().truncate())
+            .child(actions(k, &format!("cashflow/review-loans/{debt}"), *debt, month, true)));
+    }
+    FormDialog::new("cashflow/review-loans", "Loans without linked bills").in_book(s, k).width(484.0).open(true).only_looks()
+        .field(callout(k, false, &format!("{} loans have no linked bills. The rate counts all logged bills.", loans.len()), None, false))
+        .field(table)
+        .field(text("If you already logged a payment, link its bill. Linking a bill keeps the amount you spent unchanged.").font(k.ty.small).color(k.c.text_muted).wrap())
+        .submit("Done", |s: &mut App, _: &mut Tx| s.cashflow.review_loans = false)
+        .on_cancel(|s: &mut App, _: &mut Tx| s.cashflow.review_loans = false)
+        .build(k, layer);
 }
 
 /// A bill on Link a bill's list, chosen or not.

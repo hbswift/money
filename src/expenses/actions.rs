@@ -161,6 +161,16 @@ impl App {
     }
 
     fn save_bill_form(&mut self, stay: bool) -> Option<BillId> {
+        let saved = self.save_bill_form_now(stay);
+        // A bill logged from Cash flow's review of missing loans: the review goes once nothing
+        // is left in it.
+        if saved.is_some() {
+            self.settle_loan_reviews();
+        }
+        saved
+    }
+
+    fn save_bill_form_now(&mut self, stay: bool) -> Option<BillId> {
         let symbol = self.symbol().to_owned();
         let known: Vec<CategoryId> = self.data.categories.iter().map(|c| c.id).collect();
         let f = self.expenses.form.as_mut()?;

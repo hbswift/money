@@ -54,6 +54,8 @@ pub struct Ui {
     /// The months review (68), by month, and its picker.
     pub review: Option<Date>,
     pub review_menu: SelectState,
+    /// Loans without linked bills (B2: several loans with nothing linked, Review loans…).
+    pub review_loans: bool,
     /// Link a bill (71): the debt and the month.
     pub link: Option<loans::LinkDialog>,
     /// The first month the compact table shows, counted back from the newest.
@@ -197,6 +199,6 @@ impl App {
 impl Ui {
     /// A dialog of Cash flow's is open (menu commands wait for it).
     pub fn dialog_open(&self) -> bool {
-        self.form.is_some() || self.delete.is_some() || self.dates.is_some() || self.month.is_some() || self.review.is_some() || self.link.is_some()
+        self.form.is_some() || self.delete.is_some() || self.dates.is_some() || self.month.is_some() || self.review.is_some() || self.review_loans || self.link.is_some()
     }
 }

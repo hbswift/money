@@ -323,3 +323,53 @@ fn a_months_income_is_a_chip_over_the_period_and_source() {
     assert_eq!(rt.state.cashflow.source.as_deref(), Some("alex"));
     assert!(rt.state.cashflow.drill.is_none());
 }
+
+/// Astra round 2, 15 (B2, Loan gaps): with several loans linked to nothing, Review loans… lists
+/// them all, each with its own actions; with several loans missing in a month, an edit from
+/// the review keeps the rows left, and the review goes once nothing is left.
+#[test]
+fn reviews_list_every_loan_and_stay_until_resolved() {
+    use crate::model::household::missing_november_loans;
+    // Two loans with nothing linked: the Student Loan and the Auto Loan.
+    let mut d = unlinked_student_loan();
+    let auto = d.accounts.iter().find(|a| a.name == "Auto Loan").map(|a| a.id).unwrap_or_else(|| panic!("auto"));
+    for b in &mut d.bills { if b.debt == Some(auto) { b.debt = None; } }
+    for r in &mut d.reminders { if r.debt == Some(auto) { r.debt = None; } }
+    let mut rt = crate::testutil::runtime(App::scene(d, Route::CashFlow));
+    crate::testutil::frames(&mut rt, 2);
+    rt.click("cashflow/review-loans");
+    crate::testutil::frames(&mut rt, 3);
+    let tree = rt.accessibility_json();
+    assert!(crate::testutil::shows_text(&tree, "Loans without linked bills"), "{tree}");
+    assert!(crate::testutil::node(&tree, &format!("cashflow/review-loans/{auto}/link")).is_some(), "the second loan has its own row: {tree}");
+    rt.click(&format!("cashflow/review-loans/{auto}/link"));
+    crate::testutil::frames(&mut rt, 3);
+    assert_eq!(rt.state.cashflow.link.as_ref().map(|l| l.debt), Some(auto));
+    assert!(rt.state.cashflow.review_loans, "the review waits behind Link a bill");
+    // Three loans missing in November: linking one keeps the other two in the review.
+    let mut app = App::scene(missing_november_loans(), Route::CashFlow);
+    app.cashflow.review = Some(day(2026, 11, 1));
+    let mortgage = app.data.accounts.iter().find(|a| a.name == "Mortgage").map(|a| a.id).unwrap_or_else(|| panic!("mortgage"));
+    let other = app.data.categories.iter().find(|c| c.name == "Housing").map(|c| c.id).unwrap_or_default();
+    let bill = app.edit(|d| d.add_bill(crate::model::expenses::BillInput { date: day(2026, 11, 5), category: other, amount: Money::from_cents(264_000), payee: "Cedar Mortgage".into(), note: String::new(), tags: Vec::new(), debt: None }));
+    app.open_link_bill(mortgage, day(2026, 11, 1));
+    if let Some(l) = &mut app.cashflow.link { l.chosen = Some(bill); }
+    app.link_bill();
+    assert_eq!(app.cashflow.review, Some(day(2026, 11, 1)), "two loans are still missing");
+    assert_eq!(app.data.loan_gaps(app.cashflow_span(), app.today).len(), 2);
+}
+
+/// Astra round 2, 15: the Overview's Review {month}… opens this month's review whatever period
+/// Cash flow showed before.
+#[test]
+fn the_overviews_review_opens_this_month_over_dates_that_hold_it() {
+    let mut app = App::scene(crate::model::household::missing_november_loans(), Route::Overview);
+    app.set_cashflow_period(crate::model::periods::Choice::Dates(crate::model::expenses::Period { from: day(2026, 10, 1), to: day(2026, 10, 31) }));
+    let mut rt = crate::testutil::runtime(app);
+    crate::testutil::frames(&mut rt, 2);
+    rt.click("overview/month/gaps-action");
+    crate::testutil::frames(&mut rt, 3);
+    assert_eq!(rt.state.route, Route::CashFlow);
+    let tree = rt.accessibility_json();
+    assert!(crate::testutil::node(&tree, "cashflow/review/loans").is_some_and(|t| t.to_string().contains("Mortgage")), "{tree}");
+}

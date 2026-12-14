@@ -56,6 +56,15 @@ pub const SCENES: &[Scene] = &[
         s.log_loan_bill(debt, month, &mut tx);
     }),
     ("cashflow-unlinked-loan", |s| home(s, household::unlinked_student_loan())),
+    // Astra round 2, 15: two loans linked to nothing, under Review loans….
+    ("cashflow-review-loans", |s| {
+        let mut d = household::unlinked_student_loan();
+        let auto = d.accounts.iter().find(|a| a.name == "Auto Loan").map(|a| a.id);
+        for b in &mut d.bills { if b.debt.is_some() && b.debt == auto { b.debt = None; } }
+        for r in &mut d.reminders { if r.debt.is_some() && r.debt == auto { r.debt = None; } }
+        home(s, d);
+        s.cashflow.review_loans = true;
+    }),
     ("cashflow-link-bill", |s| {
         home(s, household::unlinked_student_loan());
         let debt = student(s);
