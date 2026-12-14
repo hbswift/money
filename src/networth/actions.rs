@@ -214,11 +214,22 @@ impl App {
             d.resolve_link_changes(&links);
             id
         });
-        self.networth.update = None;
+        self.close_update_balances();
         // Show what changed: Compare and the cards default to the latest two again.
         self.networth.compare.from = None;
         self.networth.compare.to = None;
         Some(id)
+    }
+
+    /// Closes the balances form, saved or cancelled. Opened from a goal's page, it goes back
+    /// there (Projections, Goals, that goal) rather than leaving the owner on Net worth.
+    pub fn close_update_balances(&mut self) {
+        let back = self.networth.update.take().and_then(|f| f.back_to).filter(|g| self.data.goals.iter().any(|x| x.id == *g));
+        if let Some(goal) = back {
+            self.navigate(crate::app::Route::Projections);
+            self.projections.view = crate::projections::View::Goals;
+            self.projections.goals.open = Some(goal);
+        }
     }
 
     /// Deletes the snapshot awaiting confirmation.

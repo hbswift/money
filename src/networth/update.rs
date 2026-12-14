@@ -38,6 +38,8 @@ pub struct UpdateBalances {
     /// The change the owner said Continue to. It approves that change only: a different date
     /// or different balances ask again, and it goes when any later question is cancelled.
     pub break_ok: Option<Proposal>,
+    /// Opened from this goal's page: saved or cancelled, the owner is taken back to it.
+    pub back_to: Option<crate::model::GoalId>,
 }
 
 /// A snapshot as Update balances would save it: its date and every balance in it.
@@ -77,6 +79,7 @@ impl UpdateBalances {
             error: None,
             breaking: None,
             break_ok: None,
+            back_to: None,
         }
     }
 }
@@ -200,7 +203,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .submit(submit, |s: &mut App, _: &mut Tx| {
             s.submit_update_balances();
         })
-        .on_cancel(|s: &mut App, _: &mut Tx| s.networth.update = None)
+        .on_cancel(|s: &mut App, _: &mut Tx| s.close_update_balances())
         .build(k, layer);
 }
 
