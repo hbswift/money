@@ -173,4 +173,10 @@ fn an_edit_reopens_on_a_refund_or_a_debt_that_isnt_the_reminders() {
     // The reminder's debt changed to the Auto Loan: the old bill brought to it still matches.
     if let Some(r) = d.reminder_mut(ed) { r.debt = auto; }
     assert!(!d.edit_reopens(bill, amount, auto));
+    // Round 4's follow-ups, review 5: a reminder with no debt takes any positive bill, so
+    // no change of the bill's link reopens it; a refund still does.
+    if let Some(r) = d.reminder_mut(ed) { r.debt = None; }
+    assert!(!d.edit_reopens(bill, amount, None), "its debt removed");
+    assert!(!d.edit_reopens(bill, amount, auto), "another debt");
+    assert!(d.edit_reopens(bill, Money::from_cents(-100), student), "a refund");
 }

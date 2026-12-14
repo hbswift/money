@@ -302,11 +302,12 @@ impl Data {
     /// Whether editing `bill` to `amount` and `debt` opens an occurrence it answered again: a
     /// refund does; so does moving it off the debt it paid, unless it now pays the debt of a
     /// reminder it answers (a reminder whose debt was changed since, its old bill brought to
-    /// the new debt, still matches). An unlinked answer given a debt keeps its answer.
+    /// the new debt, still matches). An unlinked answer given a debt keeps its answer, and so
+    /// does any answer of a reminder with no debt (it takes any positive bill).
     pub fn edit_reopens(&self, bill: BillId, amount: super::Money, debt: Option<AccountId>) -> bool {
         let was = self.bill(bill).and_then(|b| b.debt);
         self.reminders.iter().filter(|r| r.resolves(bill))
-            .any(|r| amount <= super::Money::ZERO || (was.is_some() && was != debt && debt != r.debt))
+            .any(|r| amount <= super::Money::ZERO || (r.debt.is_some() && was.is_some() && was != debt && debt != r.debt))
     }
 
     /// A bill deleted or made a refund: the occurrence it resolved is open again. Returns the
