@@ -373,3 +373,58 @@ fn the_overviews_review_opens_this_month_over_dates_that_hold_it() {
     let tree = rt.accessibility_json();
     assert!(crate::testutil::node(&tree, "cashflow/review/loans").is_some_and(|t| t.to_string().contains("Mortgage")), "{tree}");
 }
+
+/// Astra round 2, 17 (B2, Entry and editing 1): the Date header turns the list oldest first
+/// and back.
+#[test]
+fn the_date_header_sorts_the_income_list() {
+    let mut app = App::scene(household(), Route::CashFlow);
+    app.cashflow.income = true;
+    let mut rt = crate::testutil::runtime(app);
+    crate::testutil::frames(&mut rt, 2);
+    let first = |rt: &rune::Runtime<App>| {
+        let tree = rt.accessibility_json().to_string();
+        let pat = "\"key\":\"cashflow/receipt-";
+        let at = tree.find(pat).map_or(0, |i| i + pat.len());
+        tree[at..].chars().take_while(|c| c.is_ascii_digit()).collect::<String>()
+    };
+    let newest = rt.state.data.receipts.iter().max_by_key(|r| (r.date, r.id)).map(|r| r.id.0.to_string()).unwrap_or_default();
+    let oldest = rt.state.data.receipts.iter().filter(|r| r.date.year() == 2026).min_by_key(|r| r.date).map(|r| r.id.0.to_string()).unwrap_or_default();
+    assert_eq!(first(&rt), newest);
+    rt.click("cashflow/receipts/sort");
+    crate::testutil::frames(&mut rt, 2);
+    assert!(rt.state.cashflow.oldest_first);
+    assert_eq!(first(&rt), oldest);
+}
+
+/// Astra round 2, 17 (B2, Entry and editing 5): Source suggests the book's sources by prefix,
+/// the most recent first; Down and Return take one, Escape shuts the list first, Tab keeps
+/// what was typed.
+#[test]
+fn source_suggests_the_books_sources_as_typed() {
+    use rune::Key;
+    assert_eq!(household().source_suggestions("a"), ["Alex"]);
+    assert!(household().source_suggestions("Alex").is_empty(), "a source exactly: nothing to suggest");
+    assert!(household().source_suggestions("").is_empty());
+    let mut app = App::scene(household(), Route::CashFlow);
+    let mut tx = rune::Tx::default();
+    app.open_receipt_form(&mut tx);
+    let mut rt = crate::testutil::runtime(app);
+    crate::testutil::frames(&mut rt, 3);
+    rt.update(|_, tx| tx.focus("cashflow/receipt/source", false));
+    crate::testutil::frames(&mut rt, 1);
+    crate::testutil::type_text(&mut rt, "s");
+    crate::testutil::frames(&mut rt, 2);
+    assert!(rt.find("cashflow/receipt/source-0").is_some(), "the list is up");
+    crate::testutil::press(&mut rt, Key::Escape);
+    crate::testutil::frames(&mut rt, 2);
+    assert!(rt.find("cashflow/receipt/source-0").is_none());
+    assert!(rt.state.cashflow.form.is_some(), "Escape shut the list, not the dialog");
+    crate::testutil::type_text(&mut rt, "a");
+    crate::testutil::frames(&mut rt, 2);
+    crate::testutil::press(&mut rt, Key::Enter);
+    crate::testutil::frames(&mut rt, 2);
+    let f = rt.state.cashflow.form.as_ref().unwrap_or_else(|| panic!("Return took the suggestion, not the form"));
+    assert_eq!(f.source.edit.text, "Sam");
+    assert!(f.source.edit.focused, "the field keeps the focus");
+}

@@ -28,6 +28,10 @@ pub struct ReceiptForm {
     pub added: Vec<ReceiptId>,
     /// Save and stay was asked for (kept while a duplicate is confirmed).
     pub stay: bool,
+    /// Source's suggestions: the highlighted one, and whether Escape (or a choice) shut them
+    /// (`cashflow::source_input`).
+    pub source_pick: usize,
+    pub source_closed: bool,
 }
 
 fn form(s: &mut App) -> &mut ReceiptForm {
@@ -246,7 +250,7 @@ fn receipt_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ReceiptForm) {
     }
     let date = DateInput::new(&f.date).inline(false).label("Date").key("cashflow/receipt/date").build(k, layer, |s: &mut App| &mut form(s).date);
     let details = col().w_full().px(15.0).radius(14.0).fill(theme::card_fill(k)).border(1.0, k.c.border_weak)
-        .child(line(k, "Source", detail(k, &f.source, "Source", "cashflow/receipt/source", |f| &mut f.source), f.source.error.as_ref(), false))
+        .child(line(k, "Source", source_field(s, k, f), f.source.error.as_ref(), false))
         // The date field says its own error.
         .child(line(k, "Date", date, None, false))
         .child(line(k, "Note", detail(k, &f.note, "Note", "cashflow/receipt/note", |f| &mut f.note), f.note.error.as_ref(), true));
@@ -267,4 +271,28 @@ fn receipt_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ReceiptForm) {
     }
     let _ = el();
     d.on_cancel(|s: &mut App, _: &mut Tx| s.cashflow.form = None).build(k, layer);
+    // The suggestions hang above the dialog.
+    layer.extend(super::source_input::list(s, k, f));
+}
+
+/// Source, with its suggestions' keys caught before the field (and the dialog) take them.
+fn source_field(s: &App, k: &Kit, f: &ReceiptForm) -> El {
+    let style = theme::body(14.0, 520.0, 19.0);
+    let entry = &f.source;
+    let shown = if entry.edit.text.is_empty() { "Optional" } else { &entry.edit.text };
+    let space = (260.0 - rune::text::measure(shown, &[], style, None).0.ceil() - 25.0).max(0.0);
+    let mut input = TextInput::new(&entry.edit).disabled(crate::ui::edits::locked()).label("Source").placeholder("Optional")
+        .text_style(style).plain().width(Some(260.0)).height(36.0).leading(el().w(space))
+        .invalid(entry.error.is_some())
+        .on_edit(|s: &mut App| &mut form(s).source.edit)
+        .on_change(|s: &mut App, _: &mut Tx| {
+            let f = form(s);
+            f.source.error = None;
+            f.source_pick = 0;
+            f.source_closed = false;
+        });
+    if let Some(words) = super::source_input::offered(s, f) {
+        input = input.description(words);
+    }
+    row().on_key_preview(super::source_input::on_key).child(input.build(k).key(super::source_input::INPUT).mr(-8.0))
 }

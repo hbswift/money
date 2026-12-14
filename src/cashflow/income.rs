@@ -51,6 +51,18 @@ fn receipt_row(s: &App, k: &Kit, order: &[String], r: &Receipt, compact: bool) -
     k.focus_ring(line, 2.0, -2.0)
 }
 
+/// The Date header: newest or oldest first (B2, Entry and editing 1).
+fn sort_date(s: &App, k: &Kit) -> El {
+    let oldest = s.cashflow.oldest_first;
+    let r = row().key("cashflow/receipts/sort").gap(4.0).items_center().radius(4.0).pr(4.0)
+        .role("button").focusable(true).press_on_return().cursor(rune::Cursor::Pointer)
+        .label("Sort income by date").append_control_description(if oldest { "Oldest first" } else { "Newest first" })
+        .on_press(|s: &mut App, _: &mut Tx| s.cashflow.oldest_first = !s.cashflow.oldest_first)
+        .child(text("Date").font(k.ty.small).color(k.c.text_muted).single_line())
+        .child(icon(if oldest { &icons::CHEVRON_UP } else { &icons::CHEVRON_DOWN }, 11.0).color(k.c.icon_muted));
+    k.interactive(r)
+}
+
 fn badge(_k: &Kit, ink: rune::Color, label: &str) -> El {
     let initial = label.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default();
     row().size(25.0, 25.0).radius(12.5).center().fill(ink.alpha(0.12)).a11y_hidden()
@@ -96,7 +108,11 @@ pub fn page(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> Vec<El> {
     }
     // The source filter.
     let key = s.cashflow.source.clone();
-    let shown: Vec<&Receipt> = all.iter().copied().filter(|r| key.as_ref().is_none_or(|k| payees::key(r.source_label()) == *k)).collect();
+    let mut shown: Vec<&Receipt> = all.iter().copied().filter(|r| key.as_ref().is_none_or(|k| payees::key(r.source_label()) == *k)).collect();
+    // Oldest first on request: days reversed, each day's entries in the same order as ever.
+    if s.cashflow.oldest_first {
+        shown.sort_by(|a, b| a.date.cmp(&b.date).then(b.id.cmp(&a.id)));
+    }
     // Worked out once a frame, not once a row.
     let names = s.data.receipt_sources();
     let order: Vec<String> = names.iter().rev().map(|x| payees::key(x)).collect();
@@ -121,7 +137,7 @@ pub fn page(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> Vec<El> {
     let small = |w: &str| text(w.to_owned()).font(k.ty.small).color(k.c.text_muted).single_line();
     let (row_h, date_w, amount_w) = dims(compact);
     let mut header = row().w_full().h(if compact { 30.0 } else { 33.0 }).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
-        .child(row().w(date_w).child(small("Date"))).child(row().grow(1.0).w(0.0).child(small("Source")));
+        .child(row().w(date_w).child(sort_date(s, k))).child(row().grow(1.0).w(0.0).child(small("Source")));
     if !compact {
         header = header.child(row().grow(1.28).w(0.0).child(small("Note")));
     }

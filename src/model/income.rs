@@ -182,6 +182,21 @@ impl Data {
     }
 
     /// Sources used, most recent first, each once (for suggestions).
+    /// Add income's suggestions for `typed` (B2, Entry and editing 5): the sources whose key
+    /// starts with what is typed, the most recent first, six at most; none for nothing typed,
+    /// nor once what is typed is a source exactly.
+    pub fn source_suggestions(&self, typed: &str) -> Vec<String> {
+        let key = super::payees::key(typed);
+        if key.is_empty() {
+            return Vec::new();
+        }
+        let all = self.receipt_sources();
+        if all.iter().any(|s| super::payees::key(s) == key) {
+            return Vec::new();
+        }
+        all.into_iter().filter(|s| super::payees::key(s).starts_with(&key)).take(6).collect()
+    }
+
     pub fn receipt_sources(&self) -> Vec<String> {
         let mut v: Vec<&Receipt> = self.receipts.iter().collect();
         v.sort_by(|a, b| b.date.cmp(&a.date).then(b.id.cmp(&a.id)));

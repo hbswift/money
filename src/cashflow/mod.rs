@@ -13,6 +13,7 @@ mod income;
 mod loans;
 mod months;
 mod receipt_form;
+mod source_input;
 pub mod scenes;
 #[cfg(test)]
 mod tests;
@@ -56,6 +57,8 @@ pub struct Ui {
     pub review_menu: SelectState,
     /// Loans without linked bills (B2: several loans with nothing linked, Review loans…).
     pub review_loans: bool,
+    /// The Income list oldest first (its Date header toggles; newest first to start).
+    pub oldest_first: bool,
     /// Link a bill (71): the debt and the month.
     pub link: Option<loans::LinkDialog>,
     /// The first month the compact table shows, counted back from the newest.

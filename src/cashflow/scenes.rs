@@ -86,6 +86,22 @@ pub const SCENES: &[Scene] = &[
         home(s, household());
         s.cashflow.month = Some(on(s, 2026, 11, 1));
     }),
+    // Astra round 2, 17: "a" typed in Source, Alex suggested under it; the list oldest first.
+    ("cashflow-income-source-suggest", |s| {
+        home(s, household());
+        form(s);
+        if let Some(f) = &mut s.cashflow.form {
+            let mut edit = rune::TextEdit::new("a");
+            edit.set_caret(1);
+            edit.focused = true;
+            f.source.edit = edit;
+        }
+    }),
+    ("cashflow-income-oldest", |s| {
+        home(s, household());
+        s.cashflow.income = true;
+        s.cashflow.oldest_first = true;
+    }),
     ("cashflow-income-new", |s| {
         let mut d = household();
         d.pay.people.clear();
