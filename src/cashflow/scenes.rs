@@ -226,6 +226,18 @@ pub const SCENES: &[Scene] = &[
         d.add_bill(crate::model::expenses::BillInput { date: day, category: other, amount: Money::from_cents(-2_000), payee: "Store refund".into(), note: String::new(), tags: Vec::new(), debt: None });
         home(s, d);
     }),
+    ("cashflow-quiet-months", |s| {
+        // Income and a bill in September and November only: October (and the months before)
+        // hold neither, so their rows are four dashes, and the total adds what there is.
+        let mut d = Data::new_file();
+        let groceries = d.categories.iter().find(|c| c.name == "Groceries").map(|c| c.id).unwrap_or_default();
+        for (m, income, spent) in [(9, 320_000, 41_250), (11, 320_000, 38_975)] {
+            let day = Date::new(2026, m, 3).unwrap_or(crate::model::demo::today());
+            d.add_receipt(crate::model::income::ReceiptInput { date: day, amount: Money::from_cents(income), source: "Alex".into(), note: String::new() });
+            d.add_bill(crate::model::expenses::BillInput { date: day, category: groceries, amount: Money::from_cents(spent), payee: "Fresh Market".into(), note: String::new(), tags: Vec::new(), debt: None });
+        }
+        home(s, d);
+    }),
     ("cashflow-card", |s| {
         let mut d = Data::new_file();
         let groceries = d.categories.iter().find(|c| c.name == "Groceries").map(|c| c.id).unwrap_or_default();

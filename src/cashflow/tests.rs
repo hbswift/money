@@ -428,3 +428,25 @@ fn source_suggests_the_books_sources_as_typed() {
     assert_eq!(f.source.edit.text, "Sam");
     assert!(f.source.edit.focused, "the field keeps the focus");
 }
+
+/// Round 4's follow-up (B2): a month with neither a receipt nor a bill is four dashes, Spent
+/// included; a month with bills keeps its figure and the total adds what there is.
+#[test]
+fn a_month_with_nothing_recorded_shows_four_dashes() {
+    let mut app = App::scene(Data::new_file(), Route::CashFlow);
+    let scene = crate::cashflow::SCENES.iter().find(|(n, _)| *n == "cashflow-quiet-months").unwrap_or_else(|| panic!("scene"));
+    (scene.1)(&mut app);
+    let months = super::months::rows(&app);
+    let oct = months.iter().find(|m| m.span.from.month() == 10).unwrap_or_else(|| panic!("october"));
+    assert_eq!(oct.flow.spent_shown(), None);
+    let mut rt = crate::testutil::runtime(app);
+    rt.frame(0.0);
+    let tree = rt.accessibility_json();
+    let row = crate::testutil::node(&tree, "cashflow/month-2026-10-01").unwrap_or_else(|| panic!("{tree}"));
+    assert!(crate::testutil::shows_text(row, "No income or bills recorded"), "{row}");
+    assert!(!crate::testutil::shows_text(row, "$0.00"), "{row}");
+    let sep = crate::testutil::node(&tree, "cashflow/month-2026-09-01").unwrap_or_else(|| panic!("{tree}"));
+    assert!(crate::testutil::shows_text(sep, "$412.50"), "{sep}");
+    let total = crate::testutil::node(&tree, "cashflow/total").unwrap_or_else(|| panic!("{tree}"));
+    assert!(crate::testutil::shows_text(total, "$802.25"), "{total}");
+}

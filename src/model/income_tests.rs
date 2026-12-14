@@ -32,3 +32,13 @@ fn recent_entries_and_duplicates() {
     let dup = ReceiptInput { date: Date::new(2026, 11, 6).unwrap_or_else(Date::today), amount: Money::from_cents(284_281), source: " alex ".into(), note: String::new() };
     assert!(d.duplicate_receipt(&dup, None).is_some());
 }
+
+#[test]
+fn a_month_with_neither_receipt_nor_bill_shows_no_spent_figure() {
+    let none = Flow::default();
+    assert_eq!(none.spent_shown(), None);
+    let income_only = Flow { income: Money::from_units(100), receipts: 1, ..Flow::default() };
+    assert_eq!(income_only.spent_shown(), Some(Money::ZERO), "income and no bills: a recorded zero");
+    let refunded = Flow { spent: Money::ZERO, bills: 2, ..Flow::default() };
+    assert_eq!(refunded.spent_shown(), Some(Money::ZERO), "bills that net to zero are $0.00");
+}
