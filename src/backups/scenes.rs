@@ -192,6 +192,12 @@ pub const SCENES: &[Scene] = &[
         *s = page();
         s.backups.state.folder = None;
     }),
+    ("settings-backups-first-checking", |s| {
+        // The first extra folder, chosen and still being looked at (not recorded yet).
+        *s = page();
+        s.backups.state.folder = None;
+        s.backups.checking = true;
+    }),
     ("settings-backups-pending", |s| {
         *s = page();
         s.backups.state.folder = Some(archive(None, None));
