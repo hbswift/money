@@ -2171,12 +2171,16 @@ one change; no new saved field, `LEVEL` stays 4):
   the date it was made for; `Data::unskip_reminder` refuses when that occurrence now falls
   on another date (the schedule moved). Undo goes at the next reminder action (any reminder
   dialog opening: New reminder…, Repeat…, Edit, Use existing…, Review…, Log bill…) and on
-  leaving Recurring bills (`set_expenses_view`, so `navigate` too); the "Skipped …" line
-  stays until dismissed (`App::forget_skip_undo`).
+  leaving Recurring bills (`set_expenses_view` to another view, so `navigate` too; choosing
+  Recurring bills again keeps it); the "Skipped …" line stays on Recurring bills until
+  dismissed (`App::forget_skip_undo`) and is never shown on Spending (`Status::skipped`).
 - **A budget's month in a book with no bills at all** is the drill's chip, its dates and Back
   to budgets over "No bills for these dates" (Choose dates…, Add bill…), not the book's "No
   bills yet". Budgets with no bill dated on or before today reads "No bills logged yet"
-  under Spent in place of the Through line (the spent amounts are nothing recorded).
+  under Spent in place of the Through line (the spent amounts are nothing recorded). A
+  month or year that hasn't begun (its first day after today) counts no bills, even one
+  logged on that day, in the month, the year so far, the yearly lines and the grid
+  (`Data::budget_spent`).
 - **A Cash flow month with neither a receipt nor a bill** is four dashes (`Flow::spent_shown`;
   its row is named "No income or bills recorded", and the month's detail dashes Spent too). A
   month with bills that net to zero, or income and no bills, keeps `$0.00`. Totals are
@@ -2193,11 +2197,13 @@ one change; no new saved field, `LEVEL` stays 4):
   above the footer at 860×560; both lines are keyed (`expenses/match/question`, `/links`).
 - **Moving an answering bill to another debt** opens its occurrence again only when the new
   debt isn't the reminder's (`Data::edit_reopens`): a reminder whose debt was changed, its
-  old bill brought to the new debt, keeps the answer.
+  old bill brought to the new debt, keeps the answer. A reminder with no debt takes any
+  positive bill, so no change of its bill's link reopens it (a refund still does).
 - **FormDialog's Return hint** (↩ on the default button) is drawn only while the second action
   is there: a newer Money's book drops that action, so a read-only month's Done has none.
 - **"Checking folder…"** shows for the first extra folder too, while it is looked at and not
-  yet recorded (the page's Another folder line and Settings' Backups line).
+  yet recorded (the page's Another folder line and Settings' Backups line), and still after
+  going back to Settings and returning (`backups::Ui::close_page` keeps `checking`).
 - **A goal's percentage rounds an exact half away from zero** (6.25% reads 6.3%), like every
   other figure in Money: the owner's call, a deliberate deviation from the handoff's shared
   half-to-even rule (`model::goals` tests pin it).
