@@ -132,3 +132,45 @@ fn an_approval_is_only_for_the_change_it_was_given_for() {
     assert!(rt.state.networth.update.is_none());
     assert_eq!(rt.state.data.paid_in.len(), before.len() - 2);
 }
+
+/// Astra round 3, 3 (left as a known limit): a snapshot that Add account inserts between a
+/// pair with amounts leaves the amounts in the book. Removing that snapshot brings them back,
+/// and nothing removes them later without the question that counts them.
+#[test]
+fn an_inserted_snapshot_never_deletes_the_amounts_around_it() {
+    let mut d = crate::model::household::held_costs();
+    let start = d.latest_snapshot().cloned().unwrap_or_else(|| panic!("snapshot"));
+    let end = d.upsert_snapshot(day(12, 1), "", start.balances.clone());
+    let brokerage = id(&d, "Brokerage");
+    d.set_paid_in(brokerage, start.id, end, Some(Money::from_units(555)), None);
+    let mut rt = runtime(App::scene(d, Route::NetWorth));
+    rt.frame(0.0);
+    rt.update(|s, _| {
+        s.open_add_account();
+        if let Some(f) = &mut s.networth.add {
+            f.name = crate::ui::TextDraft::new("New bank");
+            f.balance = AmountDraft::grouped(Some(Money::from_units(500)));
+        }
+        assert!(s.submit_add_account().is_some());
+    });
+    let inserted = rt.state.data.snapshot_on(rt.state.today).map(|s| s.id).unwrap_or_else(|| panic!("today's snapshot"));
+    assert_eq!(rt.state.data.paid_in.len(), 1, "the amount stays in the book");
+    assert_eq!(rt.state.data.broken_paid_in(), 1);
+    // A later save that would remove it asks first, counting it.
+    rt.update(|s, _| s.open_update_balances(Some(inserted)));
+    frames(&mut rt, 2);
+    rt.click("networth/update/submit");
+    frames(&mut rt, 3);
+    assert!(shows_text(&rt.accessibility_json(), "This change will remove 1 amount between snapshots."));
+    rt.click("networth/update/break/cancel");
+    rt.click("networth/update/cancel");
+    frames(&mut rt, 3);
+    assert_eq!(rt.state.data.paid_in.len(), 1);
+    // Deleting the inserted snapshot brings the pair back, amount and all.
+    rt.update(|s, _| {
+        s.networth.delete_snapshot = Some(inserted);
+        s.confirm_delete_snapshot();
+    });
+    assert_eq!(rt.state.data.broken_paid_in(), 0);
+    assert_eq!(rt.state.data.paid_in.len(), 1);
+}
