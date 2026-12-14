@@ -97,6 +97,13 @@ pub const SCENES: &[Scene] = &[
             f.source.edit = edit;
         }
     }),
+    // Astra round 2, 14: November's income entries opened from its detail, under a date chip.
+    ("cashflow-income-drill", |s| {
+        home(s, household());
+        s.cashflow.source = Some("sam".into());
+        let (from, to) = (on(s, 2026, 11, 1), on(s, 2026, 11, 20));
+        s.show_receipts_for(crate::model::expenses::Period { from, to });
+    }),
     ("cashflow-income-oldest", |s| {
         home(s, household());
         s.cashflow.income = true;
