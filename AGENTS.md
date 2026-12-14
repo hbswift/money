@@ -794,9 +794,9 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 | `networth-compare-year`, `networth-breakdown` | the table comparing a year apart across a closed account; the chart with assets and liabilities, hovered |
 | `networth-snapshots`, `networth-delete-snapshot` | the Snapshots tab with one selected; delete confirm |
 | `networth-saved`, `-empty`, `-partial`, `-entry`, `-linked-bills` (each `networth-saved…`), `networth-holding-cost`, `-cost-edit` | windows 30–35 and 75: Saved vs grew for Oct 1 – Nov 1; no amounts yet; some accounts unknown; Money in and out; the Visa's payments from its linked bills; Cost and gain; a holding with its cost basis |
-| `networth-saved-no-snapshots`, `-one`, `-reversed`, `-disjoint`, `-missing`, `-range`, `-archive-credit`, `-invalid`, `-zero`, `-snapshot-replace`, `-boundary`, `-adjusted`, `-link-existing`, `-link-replaces-net`, `-last-link` (each `networth-saved-…`), `networth-holding-cost-empty`, `-zero`, `-quantity`, `-invalid` | B4's other states |
+| `networth-saved-no-snapshots`, `-one`, `-same`, `-reversed`, `-disjoint`, `-missing`, `-range`, `-archive-credit`, `-invalid`, `-zero`, `-snapshot-replace`, `-boundary`, `-adjusted`, `-link-existing`, `-link-replaces-net`, `-last-link` (each `networth-saved-…`), `networth-holding-cost-empty`, `-zero`, `-quantity`, `-invalid` | B4's other states |
 | `networth-holdings`, `-kind`, `-vti`, `-balances`, `-empty`, `-account` (each `networth-holdings…`) | windows 51–56: Holdings by holding; by kind; VTI's own page; Review balances; no holdings; Where is the holding? |
-| `networth-holdings-no-assets`, `-one`, `-zero`, `-mixed`, `-metals`, `-kind-ticker`, `-price-differs`, `-foreign`, `-archived`, `-balanced`, `-unrecorded`, `-long` (each `networth-holdings-…`) | B8's other states |
+| `networth-holdings-balances-dates`, `-vti-unpriced`, `networth-holdings-no-assets`, `-one`, `-zero`, `-mixed`, `-metals`, `-kind-ticker`, `-price-differs`, `-foreign`, `-archived`, `-balanced`, `-unrecorded`, `-long` (each `networth-holdings-…`) | B8's other states |
 | `expenses`, `expenses-empty`, `expenses-extreme` | Expenses with demo data / no bills / extreme amounts and dates |
 | `expenses-utilities`, `expenses-2025`, `expenses-2024`, `expenses-new-year` | utilities only; a past year; the partial first year; January before any bill |
 | `expenses-add`, `expenses-add-next`, `expenses-add-invalid`, `expenses-edit`, `expenses-delete` | the bill dialog: new, after "Add another" (stays open), errors, editing; delete confirm |
@@ -805,14 +805,14 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 | `expenses-add-tags`, `expenses-add-tags-create`, `expenses-add-tags-many` | the bill dialog's Tags field: a chip, a tag being typed and the list of matches under it (with the row that creates last); typed text that is no tag yet (only `Create`); eight chips, one 40 characters long, wrapping inside the field |
 | `expenses-tags-long`, `expenses-tags-dialog`, `expenses-tag-rename` | the bill list's Tags column as chips (one bill with a 40-character tag and more than fit), the toolbar filter naming its one tag as a chip; the Tags dialog; renaming onto an existing tag (a merge) |
 | `expenses-spending`, `expenses-period-menu`, `-rolling`, `-comparison`, `-dates`, `-invalid`, `-empty` (each `expenses-period-…`) | `model::household` (Home, Nov 20, 2026): window 13, Spending in 2026; 61–66: the period menu, the last 12 months, "Which dates are compared?" open, Choose dates, a reversed end, Jan – Mar 2024 with nothing in it |
-| `expenses-period-full-months`, `-fixed`, `-one-day`, `-leap`, `-no-prior`, `-first-month`, `-tags`, `-utilities`, `-refund`, `-long`, `-date-incomplete`, `-filter-empty`, `-rollover` (each `expenses-period-…`) | B10's other states: 12 full months; fixed dates the next day; one day; from Feb 29, 2028; no earlier period; tracking began inside the period; a tag; utilities only; a net refund; 36 months (the chart scrolls); an incomplete Through; no tag match; the day after (a moving period moves) |
+| `expenses-period-full-months`, `-fixed`, `-one-day`, `-leap`, `-no-prior`, `-first-month`, `-tags`, `-utilities`, `-refund`, `-long`, `-date-incomplete`, `-filter-empty`, `-rollover`, `-outside` (each `expenses-period-…`) | B10's other states: 12 full months; fixed dates the next day; one day; from Feb 29, 2028; no earlier period; tracking began inside the period; a tag; utilities only; a net refund; 36 months (the chart scrolls); an incomplete Through; no tag match; the day after (a moving period moves); a bill added outside one day with no bill (the notice and Show bill above the empty state) |
 | `expenses-payees`, `-list`, `-costco`, `-search-empty` (each `expenses-payees…`), and `-no-bills`, `-unnamed`, `-spelling`, `-net-refund`, `-ascending`, `-filtered`, `-no-prior`, `-tags`, `-empty-drill`, `-overflow` | 57–60: the Payees tab (58 is the same page scrolled: render a tall window), Costco's 14 bills under its chip, a search with no match; and B9's other states |
 | `expenses-budget-month`, `-year`, `-grid`, `-empty`, `-edit` (each `expenses-budget-…`), and `-invalid`, `-all-under`, `-over`, `-exact`, `-refund`, `-no-bills`, `-yearly-only`, `-partial`, `-bills`, `-remove-last`, `-long` | 14–18: Budgets this month, this year, the grid, none yet, Set budgets; and B1's other states (`-bills`: Gas's November bill on Spending under its chip) |
 | `expenses-recurring`, `-first`, `-repeat`, `-log`, `-match`, `-loan-setup`, `-loan-due` (each `expenses-recurring…`), `expenses-linked-bills`, `expenses-mortgage-bill` | 23–27, 73, 74, 79, 80: reminders with Water due; no reminders yet with bills to repeat; Repeat a bill; Log bill… prefilled; a Nov 3 bill that may match; a loan reminder from the EdLoan bill; the student loan due; the bill list with "Pays …" lines (render tall); Edit bill on the mortgage payment |
 | `expenses-recurring-empty-book`, `-new`, `-invalid`, `-duplicate`, `-upcoming`, `-past-due`, `-blank-amount`, `-choose-bill`, `-no-match`, `-linked`, `-saved`, `-paused`, `-end-of-month`, `-delete`, `expenses-bill-no-debts`, `-loan-match`, `-loan-refund`, `-loan-archived` | B3's other states (the Overview rows, 28, 29, 76 and their variants, are phase 3) |
 | `cashflow`, `cashflow-empty`, `cashflow-months`, `-income`, `-income-pay`, `-income-empty`, `-incomplete`, `-missing-loans`, `-log-bill`, `-unlinked-loan`, `-link-bill`, `-income-reuse`, `-month-detail` | Cash flow, 19–22, 67–72, 78: by month; the receipts; Add income filled from Alex's pay; no income; the student loan missing; three loans missing (the review); Log bill for it; a loan with no link; Link a bill; Add income with nobody in Pay; November's detail |
 | `cashflow-review-loans`, `cashflow-income-source-suggest`, `cashflow-income-oldest`, `cashflow-income-drill` | two loans linked to nothing, under Loans without linked bills; "a" typed in Source with Alex suggested; the Income list oldest first; November's entries under a removable date chip (Sam's filter set aside) |
-| `cashflow-income-new`, `-pay-single`, `-pay-check`, `-pay-unavailable`, `-invalid`, `-another`, `-duplicate`, `-edit`, `-delete`, `-filter-empty`, `cashflow-partial`, `-no-bills`, `-blank`, `-refund`, `-card`, `-bill-already-logged`, `-months-missing`, `-debt-credit`, `-link-empty`, `-period-future` | B2's other states |
+| `cashflow-income-new`, `-pay-single`, `-pay-check`, `-pay-unavailable`, `-invalid`, `-another`, `-duplicate`, `-edit`, `-delete`, `-filter-empty`, `cashflow-partial`, `-no-bills`, `-blank`, `-refund`, `-card`, `-bill-already-logged`, `-months-missing`, `-debt-credit`, `-link-empty`, `-period-future`, `cashflow-income-future` | B2's other states |
 | `settings-csv-snapshots`, `settings-csv-empty`, `settings-csv-foreign-credit`, `settings-csv-no-snapshots`, `settings-csv-save-cancel`, `settings-csv-unknown-outcome` | windows 48–49 and B7's other states: 204 balances from 18 snapshots; Bills in 2023 (none); a EUR book with a card $120 in credit (−120.00); no balances to export; the dialog after the save panel's Cancel; a write whose outcome can't be told |
 | `settings-csv`, `expenses-csv-bills`, `expenses-bills-compact`, `settings-csv-readable`, `expenses-csv-filtered`, `-tags-notes`, `settings-csv-spreadsheet-text`, `-dates`, `-writing`, `-written`, `-failed`, `-permission`, `-full`, `-managed`, `-picker-error` | 46, 47, 77 and B7's bills states: Settings' Export CSV…; the dialog from Spending in a book with a password; the compact list; and the export's other states |
 | `projections`, `projections-empty`, `projections-extreme`, `projections-no-snapshot` | Projections with demo data / no accounts / extreme / no balances yet |
@@ -2100,6 +2100,53 @@ new saved field, `LEVEL` stays 4):
   `expenses/budget-grid-{category}-{month}`; the goal form's total adds only accounts that
   count; Use an existing bill works out the answering bills once a frame
   (`Data::resolving_bills`); rows in dialogs' scrolling lists draw their focus ring inside.
+
+**Decided in review round 3** (2026-12-13; the same three reviewers; every change tested; no
+new saved field, `LEVEL` stays 4):
+
+- **An approval is for the exact change it was asked about**: Update balances' "Change these
+  snapshots?" Continue carries the date and balances it was given for (`update::Proposal`);
+  any other proposal asks again, and cancelling a later question (the link question) drops
+  it.
+- **The extra folder while another is being looked at** (`Worker::choosing`): nothing is sent
+  to the folder chosen before; once the new one is recorded the generation moves on again
+  (so nothing asked under the choice's own generation writes to the old one); a choice that
+  fails sends what waits to the old folder again.
+- **A parent dialog waits behind its child, unmounted** (`cashflow::loans::editing_from_review`:
+  Link a bill, the bill form, the match question, the link question, Add income): a month's
+  detail and the reviews come back on the same month when the child finishes or is
+  cancelled; Add income from a month keeps the month. A review closes itself only when
+  nothing is left in it (Use this bill settles it too; Review loans when no loan is left).
+- **Cash flow's dates**: Income for dates that haven't come is By month's "These dates
+  haven't arrived yet"; the picker's tooltip and Choose dates name such dates as chosen
+  (`App::cashflow_named_span`), never a range ending before it starts. With no receipt in
+  the dates the page's Add income… is the only primary one. Review loans… only looks (on in
+  a newer Money's book, its actions off).
+- **Loans**: an occurrence answered by a bill that pays another debt belongs to that debt, so
+  a reminder whose debt is changed raises nothing about its past for the new one (the new
+  debt applies from the next unanswered occurrence); a bill edit reopens its occurrence only
+  when the bill's own link changes or it becomes a refund. Log bill… from a month's review is
+  about that month's own occurrence. The period-wide Link a bill… and Log bill… (one unlinked
+  loan, Review loans…) are about the latest month of the dates chosen. An unlinked loan (no
+  bill, no reminder) needs a balance owed recorded.
+- **Spending**: the linked loan bills a Cash flow month opens are a subset of the bill list
+  (`App::set_lower_tab`): leaving the list ends it, the month's dates stay. "Bill added
+  outside this period." sits above the page's figures (with no bill in the period, on every
+  tab); a budget's month with no bill keeps its chip and Back to budgets.
+- **Budgets** count from the first bill dated on or before today (`Data::first_elapsed_bill`),
+  January with none: a bill dated ahead starts nothing.
+- **Holdings**: Review balances heads its column with a date only when every balance shown
+  was recorded on it, otherwise "Last balance" with each one's date (`Review::on`); a
+  holding's page says "—" for a price it can't compare (not "Prices vary") and no share
+  percentages for a group worth nothing.
+- **Smaller**: the same snapshot in both Saved vs grew pickers is "Choose two different
+  snapshots" (no empty interval picker); a rebuilt catalog's notice adds to the startup
+  notices; set-aside numbers compare as numbers (`-10` after `-9`).
+- **Left as known limits** (TODO.md): a snapshot inserted between a pair with amounts by Add
+  account or a price refresh asks nothing (the amounts stay in the book, come back if it is
+  removed, and a later save that would remove them asks, counting them); two reminders for
+  one loan can give a month two outcomes; the store doesn't itself refuse a password change
+  on a newer book.
 
 ## Quality bar
 
