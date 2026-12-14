@@ -114,10 +114,13 @@ impl App {
     /// After an edit made from a review (a bill linked or logged): a review with nothing left
     /// in it goes; one with rows left stays, under the next edit.
     pub fn settle_loan_reviews(&mut self) {
-        if let Some(m) = self.cashflow.review
-            && !self.data.loan_gaps(self.cashflow_span(), self.today).iter().any(|g| g.month == m)
-        {
-            self.cashflow.review = None;
+        // The review lists every month still missing a payment (its Select): the month just
+        // settled gives way to the newest one left, and the review closes with the last.
+        if let Some(m) = self.cashflow.review {
+            let gaps = self.data.loan_gaps(self.cashflow_span(), self.today);
+            if !gaps.iter().any(|g| g.month == m) {
+                self.cashflow.review = gaps.iter().map(|g| g.month).max();
+            }
         }
         if self.cashflow.review_loans && self.data.unlinked_loans(self.today).is_empty() {
             self.cashflow.review_loans = false;

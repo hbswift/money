@@ -450,3 +450,26 @@ fn a_month_with_nothing_recorded_shows_four_dashes() {
     let total = crate::testutil::node(&tree, "cashflow/total").unwrap_or_else(|| panic!("{tree}"));
     assert!(crate::testutil::shows_text(total, "$802.25"), "{total}");
 }
+
+/// Round 4's follow-up: Review months… stays open while any month in it is still missing a
+/// payment; settling the month it shows moves it to the newest one left, and the last closes
+/// it.
+#[test]
+fn review_months_stays_while_another_month_is_missing_a_payment() {
+    let d = crate::model::household::without_bills(household(), &[("EdLoan Services", day(2026, 10, 15)), ("EdLoan Services", day(2026, 11, 15))]);
+    let mut app = App::scene(d, Route::CashFlow);
+    let student = app.data.accounts.iter().find(|a| a.name == "Student Loan").map(|a| a.id).unwrap_or_else(|| panic!("student loan"));
+    let category = app.data.reminders.iter().find(|r| r.payee == "EdLoan Services").map(|r| r.category).unwrap_or_default();
+    assert_eq!(app.data.loan_gaps(app.cashflow_span(), app.today).len(), 2);
+    app.cashflow.review = Some(day(2026, 11, 1));
+    let settle = |app: &mut App, date: Date| {
+        let bill = app.edit(|d| d.add_bill(crate::model::expenses::BillInput { date, category, amount: Money::from_cents(31_500), payee: "EdLoan Services".into(), note: String::new(), tags: Vec::new(), debt: None }));
+        app.open_link_bill(student, date.first_of_month());
+        if let Some(l) = &mut app.cashflow.link { l.chosen = Some(bill); }
+        app.link_bill();
+    };
+    settle(&mut app, day(2026, 11, 15));
+    assert_eq!(app.cashflow.review, Some(day(2026, 10, 1)), "October is still missing its payment");
+    settle(&mut app, day(2026, 10, 15));
+    assert_eq!(app.cashflow.review, None, "nothing left in the review");
+}
