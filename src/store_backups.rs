@@ -43,8 +43,13 @@ impl Worker {
     }
 
     /// Hands the folder thread whatever waits for the extra folder (and isn't already on its
-    /// way). Nothing here touches the extra folder.
+    /// way). Nothing here touches the extra folder. While another folder is being looked at
+    /// to replace it nothing goes: what waits is forgotten if that folder is chosen, and sent
+    /// here again if it isn't.
     pub(super) fn send_copies(&mut self) {
+        if self.choosing.is_some() {
+            return;
+        }
         let Some(tx) = &self.folder else { return };
         match extra::prepare(&self.root, self.local_now(), &self.folder_busy, self.folder_gen.now()) {
             Ok(Some(ask)) => {
@@ -87,7 +92,7 @@ impl Worker {
     /// What the folder thread found: recorded in the catalog (here, the only thread that
     /// writes it), and the app told.
     pub(super) fn folder_answer(&mut self, answer: extra::Answer) {
-        let again;
+        let mut again;
         // Asked before the folder was last chosen or stopped: it changes nothing.
         let current = answer.era().is_none_or(|g| g == self.folder_gen.now());
         match &answer {
@@ -102,14 +107,24 @@ impl Worker {
                 // The folder is back: what waited goes now.
                 again = true;
             }
-            extra::Answer::Checked { path, result, choose, .. } => {
+            extra::Answer::Checked { path, result, choose, era } => {
                 again = false;
                 if *choose {
+                    if self.choosing == Some(*era) {
+                        self.choosing = None;
+                    }
                     let done = match result {
                         _ if !current => Err("another choice was made meanwhile".to_owned()),
                         Ok(()) => extra::choose(&self.root, path, self.local_now()).map_err(|e| format!("Money couldn\u{2019}t record the folder ({e}).")),
                         Err(p) => Err(p.words().to_owned()),
                     };
+                    match &done {
+                        // Anything still asked for the folder chosen before (under the
+                        // generation this choice started) writes nothing more there.
+                        Ok(()) => { self.folder_gen.next(); }
+                        // Not chosen: what waits for the folder before goes there again.
+                        Err(_) => again = current,
+                    }
                     if let Err(e) = &done {
                         self.log().line("backups", format!("the extra folder wasn't changed: {e}"));
                     }
@@ -209,6 +224,7 @@ impl Worker {
             Job::SetFolder { path: Some(p) } => {
                 let era = self.folder_gen.next();
                 if self.ask_folder(extra::Ask::Check { root: self.root.clone(), path: p.clone(), choose: true, era }) {
+                    self.choosing = Some(era);
                     Vec::new()
                 } else {
                     vec![self.backups(), Reply::FolderDone { path: Some(p), failed: Some("Money couldn\u{2019}t look at the folder.".into()) }]
@@ -216,6 +232,7 @@ impl Worker {
             }
             Job::SetFolder { path: None } => {
                 self.folder_gen.next();
+                self.choosing = None;
                 if let Err(e) = extra::stop(&self.root, now) {
                     self.log().line("backups", format!("the extra folder wasn't changed: {e}"));
                 }

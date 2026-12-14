@@ -137,7 +137,7 @@ impl Store {
         let thread = std::thread::Builder::new()
             .name("money-store".into())
             .spawn(move || {
-                Worker { root: r, trash, keys, vault, shared: s, moved: HashMap::new(), gone: Vec::new(), unsaved: None, quitting: false, folder, folder_gen, folder_busy: Vec::new(), reads: std::cell::Cell::new(0), there: HashMap::new() }
+                Worker { root: r, trash, keys, vault, shared: s, moved: HashMap::new(), gone: Vec::new(), unsaved: None, quitting: false, folder, folder_gen, folder_busy: Vec::new(), choosing: None, reads: std::cell::Cell::new(0), there: HashMap::new() }
                     .run(&rx, debounce, max_delay)
             })
             .ok();
@@ -288,6 +288,9 @@ struct Worker {
     folder_gen: crate::backups::extra::Generation,
     /// Copies sent to the folder thread and not yet answered (not sent twice).
     folder_busy: Vec<String>,
+    /// A folder being looked at to become the extra folder (its generation): meanwhile
+    /// nothing more is sent to the folder chosen before it.
+    choosing: Option<u64>,
     /// How many times the backups have been read (each `State` carries it).
     reads: std::cell::Cell<u64>,
     /// What the folder thread last found about folders once chosen (unknown: there).

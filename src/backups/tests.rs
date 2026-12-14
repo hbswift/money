@@ -10,12 +10,12 @@ use crate::model::{AccountCategory, Data, demo};
 use crate::testutil::{TempDir, frames, settle, shows_text, start_with_vault};
 
 /// Seconds since 1970 for a local time on the demo's calendar.
-fn local(y: i32, m: u32, d: u32, h: u32) -> u64 {
+pub(super) fn local(y: i32, m: u32, d: u32, h: u32) -> u64 {
     chrono::Local.with_ymd_and_hms(y, m, d, h, 0, 0).single().map(|t| t.timestamp() as u64).unwrap_or(0)
 }
 
 /// A data folder with Home (the demo) and Nora, opened on Home at 9 AM on Nov 20, 2026.
-fn setup(tag: &str) -> (TempDir, Vault, Runtime<App>) {
+pub(super) fn setup(tag: &str) -> (TempDir, Vault, Runtime<App>) {
     let dir = TempDir::new(tag);
     folder::create(&dir.0, "Home", &demo::data()).unwrap_or_else(|e| panic!("{e}"));
     folder::create(&dir.0, "Nora", &Data::new_file()).unwrap_or_else(|e| panic!("{e}"));
@@ -327,7 +327,7 @@ fn a_newer_moneys_book_is_looked_at_and_never_written() {
 }
 
 /// Every file under `dir`.
-fn walk(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+pub(super) fn walk(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
     let mut out = Vec::new();
     let Ok(entries) = std::fs::read_dir(dir) else { return out };
     for e in entries.filter_map(Result::ok) {
@@ -432,7 +432,7 @@ fn an_extra_folder_that_hangs_never_holds_up_the_next_save() {
 }
 
 /// An edit to the open book, written now, without waiting for the extra folder.
-fn save_now(rt: &mut Runtime<App>, name: &str) {
+pub(super) fn save_now(rt: &mut Runtime<App>, name: &str) {
     rt.update(|s, _| {
         s.edit(|d| d.add_account(name, AccountCategory::Cash));
     });
@@ -440,7 +440,7 @@ fn save_now(rt: &mut Runtime<App>, name: &str) {
 }
 
 /// Waits (up to 10 s) until the store has nothing in hand.
-fn settle_long(rt: &mut Runtime<App>) {
+pub(super) fn settle_long(rt: &mut Runtime<App>) {
     let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
     while rt.state.store.as_ref().is_some_and(crate::store::Store::busy) && std::time::Instant::now() < until {
         rt.frame(1.0 / 60.0);

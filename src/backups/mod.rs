@@ -27,6 +27,8 @@ pub mod scenes;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod choice_tests;
 
 use std::path::PathBuf;
 
