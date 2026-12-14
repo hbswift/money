@@ -14,7 +14,7 @@ use crate::ui::theme::tabular;
 use crate::ui::{MoneyText, badges, icons, series_color, theme};
 
 const RATE_W: f32 = 76.0;
-const MONTHLY_W: f32 = 95.0;
+const MONTHLY_W: f32 = 104.0;
 const END_W: f32 = 89.0;
 const GAP: f32 = 16.0;
 
@@ -260,8 +260,10 @@ fn input(s: &App, k: &Kit, a: &Account, field: Field, current: &Assumption) -> E
         });
     // Leave just the measured text width to the right of the prefix.
     // An oversized amount keeps its editable, horizontally scrolling text.
+    // A monthly amount is measured as it is drawn, its commas included.
     let measure = |v: &str| rune::text::measure(v, &[], tabular(k.ty.ui_compact), None).0.ceil();
-    let space = width - measure(&edit.text) - 25.0;
+    let drawn = if field == Field::Monthly { crate::model::grouping::drawn(&edit.text) } else { edit.text.clone() };
+    let space = width - measure(&drawn) - 25.0;
     input = match field {
         Field::Rate => input.leading(el().w((space - measure("%") - 8.0).max(0.0))).trailing(affix("%")),
         Field::Monthly => input.leading(affix(s.symbol()).w(space.max(measure(s.symbol())))),

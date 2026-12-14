@@ -186,6 +186,18 @@ pub const SCENES: &[Scene] = &[
             s.commit_assumption(id, Field::Rate);
         }
     }),
+    ("projections-monthly-grouped", |s| {
+        *s = App::scene(demo::data(), Route::Projections);
+        if let Some(id) = demo_account(s, "401(k)") {
+            s.start_assumption_edit(id, Field::Monthly);
+            s.type_assumption(id, Field::Monthly, "9876543");
+            s.commit_assumption(id, Field::Monthly);
+        }
+        if let Some(id) = demo_account(s, "Brokerage") {
+            s.start_assumption_edit(id, Field::Monthly);
+            s.type_assumption(id, Field::Monthly, "9876543");
+        }
+    }),
     ("projections-invalid", |s| {
         *s = App::scene(demo::data(), Route::Projections);
         if let Some(id) = demo_account(s, "401(k)") {

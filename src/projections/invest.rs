@@ -40,9 +40,12 @@ impl Cell {
         Cell { edit: TextEdit::new(text), error: None, prior: Default::default() }
     }
 
-    /// Replaces the text as the app sets it (focus kept, caret at the end).
-    pub fn set_text(&mut self, text: impl Into<String>) {
-        self.edit.replace_text(text);
+    /// Replaces the Amount cell's text as the app sets it (focus kept, caret at the end), drawn
+    /// grouped through the one call that keeps the drawing and `prior` in step. Only tests set
+    /// a cell's text: the app's cells are typed in.
+    #[cfg(test)]
+    pub fn set_amount_text(&mut self, text: impl Into<String>) {
+        crate::ui::grouping::set_text(&mut self.edit, &mut self.prior, text);
     }
 }
 
