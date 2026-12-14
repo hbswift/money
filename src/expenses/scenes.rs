@@ -174,6 +174,11 @@ pub const SCENES: &[Scene] = &[
         s.today = s.today.add_days(1);
     }),
     ("expenses-period-one-day", |s| dates_scene(s, (2026, 11, 19), (2026, 11, 19))),
+    // The latest bill just added to dates with no bill (Astra round 3, 10).
+    ("expenses-period-outside", |s| {
+        dates_scene(s, (2026, 11, 18), (2026, 11, 18));
+        s.expenses.outside = s.data.bills.iter().filter(|b| b.date <= s.today).max_by_key(|b| b.date).map(|b| b.id);
+    }),
     ("expenses-period-leap", |s| {
         // Feb 29, 2028 through today, on a book whose today is in 2028.
         home_scene(s);

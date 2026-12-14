@@ -274,4 +274,10 @@ pub const SCENES: &[Scene] = &[
         home(s, household());
         s.set_cashflow_period(crate::model::periods::Choice::Dates(crate::model::expenses::Period { from: on(s, 2027, 1, 1), to: on(s, 2027, 3, 31) }));
     }),
+    // The same dates on the Income list (Gemini round 3, 3).
+    ("cashflow-income-future", |s| {
+        home(s, household());
+        s.set_cashflow_period(crate::model::periods::Choice::Dates(crate::model::expenses::Period { from: on(s, 2027, 1, 1), to: on(s, 2027, 3, 31) }));
+        s.cashflow.income = true;
+    }),
 ];

@@ -41,6 +41,16 @@ pub const SCENES: &[Scene] = &[
         holdings(s, d);
         s.networth.portfolio.review = true;
     }),
+    // VTI's page with no value or price entered anywhere (Gemini round 3, 7; Astra 16).
+    ("networth-holdings-vti-unpriced", |s| {
+        let mut d = held();
+        for h in d.holdings.iter_mut().filter(|h| h.ticker == "VTI") {
+            h.value = Money::ZERO;
+            h.quote = None;
+        }
+        holdings(s, d);
+        s.networth.portfolio.group = Some("ticker:VTI".into());
+    }),
     ("networth-holdings-empty", |s| {
         let mut d = held();
         d.holdings.clear();
