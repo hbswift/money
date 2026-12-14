@@ -262,3 +262,20 @@ fn the_income_forms_errors_clear_and_are_said_once() {
     crate::testutil::frames(&mut rt, 1);
     assert!(rt.state.cashflow.form.as_ref().is_some_and(|f| f.source.error.is_none()));
 }
+
+/// Gemini round 2, 3: the detail of a month the period starts in the middle of shows that
+/// month's loan notes.
+#[test]
+fn the_first_month_of_the_last_12_months_says_its_payments_are_outside_the_dates() {
+    let mut app = App::scene(household(), Route::CashFlow);
+    app.cashflow.period = Some(crate::model::periods::Choice::Last12);
+    let mut rt = crate::testutil::runtime(app);
+    rt.frame(0.0);
+    rt.update(|s, tx| tx.scroll_center_in_instant("cashflow/page", "cashflow/month-2025-11-21"));
+    crate::testutil::frames(&mut rt, 3);
+    rt.click("cashflow/month-2025-11-21");
+    crate::testutil::frames(&mut rt, 3);
+    assert_eq!(rt.state.cashflow.month, Some(day(2025, 11, 21)));
+    let tree = rt.accessibility_json();
+    assert!(crate::testutil::shows_text(&tree, "Mortgage bill outside these dates."), "{tree}");
+}

@@ -130,3 +130,48 @@ fn loan_months_that_are_neither_paid_nor_a_gap_qualify_the_rate() {
     let notes = household().loan_notes(late, today);
     assert!(notes.iter().any(|n| n.why == Unsure::Outside && !n.qualifies()), "{notes:?}");
 }
+
+/// The household with EdLoan's Nov 15 bill moved to `to` (its reminder still answered by it).
+fn student_bill_moved(to: Date) -> Data {
+    let mut d = household();
+    if let Some(b) = d.bills.iter_mut().find(|b| b.payee == "EdLoan Services" && b.date == date(2026, 11, 15)) {
+        b.date = to;
+    }
+    d
+}
+
+/// Astra round 2, 5: a bill dated after today is no payment, whatever reminder it answers;
+/// one in another month excuses the occurrence but leaves the month "Logged bills only";
+/// a payment in another month never stands in for this month's being inside the dates.
+#[test]
+fn a_future_or_another_months_answer_is_no_payment_this_month() {
+    use crate::model::loans::Unsure;
+    let today = demo::today();
+    let nov = Period { from: date(2026, 11, 1), to: today };
+    let student = |d: &Data| d.accounts.iter().find(|a| a.name == "Student Loan").map(|a| a.id).unwrap_or_else(|| panic!("loan"));
+    // Moved to Nov 25 (after today): November's due date has passed with nothing paid.
+    let d = student_bill_moved(date(2026, 11, 25));
+    assert_eq!(d.loan_gaps(nov, today).iter().map(|g| (g.debt, g.month)).collect::<Vec<_>>(), [(student(&d), date(2026, 11, 1))]);
+    // Moved to Oct 31: the occurrence is answered by October's payment; November says so.
+    let d = student_bill_moved(date(2026, 10, 31));
+    assert!(d.loan_gaps(nov, today).is_empty());
+    let notes = d.loan_notes(nov, today);
+    assert_eq!(notes.iter().map(|n| (n.debt, n.why)).collect::<Vec<_>>(), [(student(&d), Unsure::Elsewhere)]);
+    assert!(notes[0].qualifies());
+    // Oct 16 – Nov 20: October's mortgage (Oct 5) is outside the dates, whatever November's is.
+    let mortgage = household().accounts.iter().find(|a| a.name == "Mortgage").map(|a| a.id).unwrap_or_else(|| panic!("mortgage"));
+    let notes = household().loan_notes(Period { from: date(2026, 10, 16), to: today }, today);
+    assert!(notes.iter().any(|n| n.debt == mortgage && n.month == date(2026, 10, 1) && n.why == Unsure::Outside), "{notes:?}");
+    assert!(!notes.iter().any(|n| n.month == date(2026, 11, 1)), "{notes:?}");
+}
+
+/// Gemini round 2, 3: the last 12 months start mid-month; that first month's payments fell
+/// before the dates, and its notes say so.
+#[test]
+fn a_period_starting_mid_month_says_its_first_months_payments_are_outside() {
+    use crate::model::loans::Unsure;
+    let today = demo::today();
+    let notes = household().loan_notes(Period { from: date(2025, 11, 21), to: today }, today);
+    let first: Vec<Unsure> = notes.iter().filter(|n| n.month == date(2025, 11, 1)).map(|n| n.why).collect();
+    assert_eq!(first, [Unsure::Outside, Unsure::Outside, Unsure::Outside], "{notes:?}");
+}

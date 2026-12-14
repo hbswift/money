@@ -6,7 +6,12 @@
 //! - **Evidence of payment** for a debt in a month: a positive bill linked to it dated in
 //!   that month. A linked refund counts in spending, never as a payment.
 //! - **A known gap**: a reminder for the debt has an occurrence in the elapsed part of the
-//!   month (not skipped, not answered by a bill in another month) and no such bill exists.
+//!   month (not skipped, not answered by an actual bill in another month) and no such bill
+//!   exists. A bill dated after today is no evidence, whatever it answers: an occurrence it
+//!   answers in its own month is still checked, and one it answers in another month is
+//!   only excused once that day has come. A skipped occurrence, or one answered by another
+//!   month's bill, is no gap: the month counts logged bills only and says no payment was
+//!   recorded in it.
 //!   With no reminder, each completed month after the first linked one without a linked bill
 //!   is a gap. A debt paid off (its latest balance at or before the month's end zero or in
 //!   credit) or archived raises none.
@@ -31,6 +36,9 @@ pub struct Gap {
 pub enum Unsure {
     /// Its occurrence was skipped and nothing linked was paid that month.
     Skipped,
+    /// Its occurrence was answered by a payment in another month (on or before today), and
+    /// nothing linked was paid this month.
+    Elsewhere,
     /// Its schedule is paused and nothing linked was paid that month.
     Paused,
     /// No schedule, and the current month has no linked bill yet.
@@ -81,6 +89,17 @@ impl Data {
         self.bills.iter().any(|b| b.debt == Some(debt) && b.amount > Money::ZERO && b.date.first_of_month() == month && b.date <= today)
     }
 
+    /// Why the occurrence `i` of `r`, due in the month starting `month`, needs no bill that
+    /// month: skipped, or answered by an actual (positive, on or before `today`) bill dated in
+    /// another month. An answer by a bill in its own month, a future bill or a refund excuses
+    /// nothing: the month's own bills are what count ([`Data::paid_in`]).
+    fn excused(&self, r: &super::reminders::Reminder, i: u32, month: Date, today: Date) -> Option<Unsure> {
+        let res = r.resolution(i)?;
+        let Some(id) = res.bill else { return Some(Unsure::Skipped) };
+        let b = self.bills.iter().find(|b| b.id == id)?;
+        (b.amount > Money::ZERO && b.date <= today && b.date.first_of_month() != month).then_some(Unsure::Elsewhere)
+    }
+
     /// The loans' months in `period` (elapsed through `today`) that are neither paid nor a
     /// known gap, or paid outside the chosen dates, newest month first, then account order.
     pub fn loan_notes(&self, period: Period, today: Date) -> Vec<Note> {
@@ -115,28 +134,31 @@ impl Data {
                 }
                 let paid = self.paid_in(a.id, m, today);
                 let why = if paid {
-                    let inside = self.bills.iter().any(|b| b.debt == Some(a.id) && b.amount > Money::ZERO && period.contains(b.date));
+                    // This month's payment (on or before today) inside the chosen dates; a
+                    // payment in another month is no answer for this one.
+                    let inside = self.bills.iter().any(|b| b.debt == Some(a.id) && b.amount > Money::ZERO && b.date.first_of_month() == m && b.date <= today && period.contains(b.date));
                     let clipped = period.from > m || period.to < m.last_of_month();
-                    (clipped && !inside && self.bills.iter().any(|b| b.debt == Some(a.id) && b.amount > Money::ZERO && b.date.first_of_month() == m)).then_some(Unsure::Outside)
+                    (clipped && !inside).then_some(Unsure::Outside)
                 } else if reminders.is_empty() {
                     (m == today.first_of_month()).then_some(Unsure::NotYet)
                 } else if reminders.iter().all(|r| r.paused) {
                     Some(Unsure::Paused)
                 } else {
-                    let skipped = reminders.iter().filter(|r| !r.paused).any(|r| {
+                    reminders.iter().filter(|r| !r.paused).find_map(|r| {
                         let mut i = 0u32;
                         loop {
                             let d = r.date_of(i);
                             if d > end || i > 10_000 {
-                                return false;
+                                return None;
                             }
-                            if d >= period.from && d.first_of_month() == m && r.resolution(i).is_some_and(|x| x.bill.is_none()) {
-                                return true;
+                            if d >= period.from && d.first_of_month() == m
+                                && let Some(why) = self.excused(r, i, m, today)
+                            {
+                                return Some(why);
                             }
                             i += 1;
                         }
-                    });
-                    skipped.then_some(Unsure::Skipped)
+                    })
                 };
                 if let Some(why) = why {
                     out.push(Note { debt: a.id, month: m, why });
@@ -168,8 +190,8 @@ impl Data {
                         }
                         // A scheduled date inside the chosen dates (never one outside them, B2),
                         // checked for a payment anywhere in its elapsed month.
-                        if due >= period.from && r.resolution(i).is_none() {
-                            let month = due.first_of_month();
+                        let month = due.first_of_month();
+                        if due >= period.from && self.excused(r, i, month, today).is_none() {
                             if !self.paid_in(a.id, month, today) && self.owing(a.id, month) && !gaps.iter().any(|g| g.debt == a.id && g.month == month) {
                                 gaps.push(Gap { debt: a.id, month });
                             }

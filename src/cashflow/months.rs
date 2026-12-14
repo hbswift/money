@@ -296,10 +296,12 @@ pub fn detail_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         dialog = dialog.field(super::loans::gap_note(s, k, g.debt, g.month, true));
     }
     // What can't be told about a loan this month (B2, Loan gaps), said plainly.
-    for n in s.data.loan_notes(span, s.today).iter().filter(|n| n.month == first) {
+    // `first` is where the month starts in the chosen dates (mid-month for a period that
+    // starts mid-month); a note is about the whole calendar month.
+    for n in s.data.loan_notes(span, s.today).iter().filter(|n| n.month == first.first_of_month()) {
         let name = s.data.debt_label(n.debt);
         let words = match n.why {
-            crate::model::loans::Unsure::Skipped | crate::model::loans::Unsure::Paused => format!("No payment recorded in {} for {name}.", first.month_long()),
+            crate::model::loans::Unsure::Skipped | crate::model::loans::Unsure::Elsewhere | crate::model::loans::Unsure::Paused => format!("No payment recorded in {} for {name}.", first.month_long()),
             crate::model::loans::Unsure::NotYet => format!("No bill linked to {name} yet this month."),
             crate::model::loans::Unsure::Outside => format!("{name} bill outside these dates."),
         };
