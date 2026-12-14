@@ -21,6 +21,8 @@ mod tests;
 mod stack_tests;
 #[cfg(test)]
 mod period_tests;
+#[cfg(test)]
+mod loan_tests;
 
 use rune::{Cx, El, Tx, row};
 use rune_kit::{Kit, Menu, MenuItem, SegmentedControl, SelectState};

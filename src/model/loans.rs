@@ -12,6 +12,8 @@
 //!   only excused once that day has come. A skipped occurrence, or one answered by another
 //!   month's bill, is no gap: the month counts logged bills only and says no payment was
 //!   recorded in it.
+//!   An occurrence answered by a bill that pays another debt belongs to that debt (the
+//!   reminder's debt was changed since): it raises nothing for the reminder's debt now.
 //!   With no reminder, each completed month after the first linked one without a linked bill
 //!   is a gap. A debt paid off (its latest balance at or before the month's end zero or in
 //!   credit) or archived raises none.
@@ -100,6 +102,13 @@ impl Data {
         (b.amount > Money::ZERO && b.date <= today && b.date.first_of_month() != month).then_some(Unsure::Elsewhere)
     }
 
+    /// Whether occurrence `i` of `r` was answered by a bill paying a debt other than `debt`:
+    /// an answer keeps the debt it was made for, so a reminder whose debt was changed later
+    /// raises nothing about it for the new one (that debt's own bills are what count).
+    fn answered_for_another(&self, r: &super::reminders::Reminder, i: u32, debt: AccountId) -> bool {
+        r.resolution(i).and_then(|x| x.bill).and_then(|id| self.bill(id)).is_some_and(|b| b.debt.is_some_and(|d| d != debt))
+    }
+
     /// The loans' months in `period` (elapsed through `today`) that are neither paid nor a
     /// known gap, or paid outside the chosen dates, newest month first, then account order.
     pub fn loan_notes(&self, period: Period, today: Date) -> Vec<Note> {
@@ -152,6 +161,7 @@ impl Data {
                                 return None;
                             }
                             if d >= period.from && d.first_of_month() == m
+                                && !self.answered_for_another(r, i, a.id)
                                 && let Some(why) = self.excused(r, i, m, today)
                             {
                                 return Some(why);
@@ -192,6 +202,7 @@ impl Data {
                         // checked for a payment anywhere in its elapsed month.
                         let month = due.first_of_month();
                         if due >= period.from
+                            && !self.answered_for_another(r, i, a.id)
                             && self.excused(r, i, month, today).is_none()
                             && !self.paid_in(a.id, month, today)
                             && self.owing(a.id, month)

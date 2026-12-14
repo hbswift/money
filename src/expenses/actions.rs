@@ -203,9 +203,12 @@ impl App {
         self.clear_replaced_drafts(&links);
         match editing {
             Some(id) => {
-                // A bill made a refund, or moved off the debt its reminder pays, opens that
-                // reminder's occurrence again.
-                let reopen = self.data.reminders.iter().any(|r| r.resolves(id) && (amount <= crate::model::Money::ZERO || (r.debt.is_some() && r.debt != debt)));
+                // A bill made a refund, or moved off the debt it paid, opens the occurrence it
+                // answered again. Its own link is what counts: a reminder whose debt was
+                // changed since leaves its past answers with the debt they were made for, and
+                // an edit to anything else keeps the answer.
+                let was = self.data.bill(id).and_then(|b| b.debt);
+                let reopen = self.data.reminders.iter().any(|r| r.resolves(id) && (amount <= crate::model::Money::ZERO || (was != debt && (was.is_some() || r.debt.is_some()))));
                 let reopened = self.edit(|d| {
                     d.update_bill(id, input);
                     d.resolve_link_changes(&links);
