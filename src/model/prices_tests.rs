@@ -1,6 +1,6 @@
 use super::*;
 use crate::model::holdings::{HoldingInput, Quantity};
-use crate::model::{AccountCategory as C, demo};
+use crate::model::{AccountCategory as C, SnapshotId, demo};
 
 fn usd(cents: i64) -> Money {
     Money::from_cents(cents)
@@ -349,4 +349,38 @@ fn undo_goes_once_a_later_day_has_been_recorded() {
     // So a refresh at the same prices changes nothing: the gain is counted once.
     b.d.apply_prices(friday.add_days(1), &answers, "USD");
     assert_eq!(b.d.snapshot_on(friday.add_days(1)).and_then(|s| s.balance(b.brokerage)), Some(refreshed));
+}
+
+/// Astra round 2, blocker 3: an amount entered in Saved vs grew on the pair a refresh's
+/// snapshot closes withdraws Undo (undoing would remove the snapshot it hangs on); one on
+/// another pair doesn't.
+#[test]
+fn undo_goes_once_an_entered_amount_hangs_on_the_refreshed_snapshot() {
+    let today = demo::today();
+    let answers = [(ticker("VTI"), quote(300.0, "USD"))];
+    let mut b = book();
+    let (_, undo) = b.d.apply_prices(today, &answers, "USD");
+    let ids: Vec<SnapshotId> = b.d.snapshots.iter().map(|s| s.id).collect();
+    let [last, day] = ids[..] else { panic!("two snapshots: {ids:?}") };
+    assert!(b.d.can_undo_prices(&undo));
+    b.d.set_paid_in(b.checking, last, day, Some(usd(55_500)), None);
+    assert!(!b.d.can_undo_prices(&undo));
+    let edited = b.d.clone();
+    b.d.undo_prices(undo.clone());
+    assert!(b.d == edited, "nothing was touched");
+    assert_eq!(b.d.broken_paid_in(), 0);
+    // Taken away again, Undo is back.
+    b.d.set_paid_in(b.checking, last, day, None, None);
+    assert!(b.d.can_undo_prices(&undo));
+    // On a day that already had a snapshot, an amount on an account the day recorded before
+    // the refresh doesn't hang on it; one on a balance only the refresh carried in does.
+    let mut b = book();
+    b.d.upsert_snapshot(today, "", vec![Balance { account: b.checking, amount: usd(260_000), by: By::Typed }]);
+    let (_, undo) = b.d.apply_prices(today, &answers, "USD");
+    let ids: Vec<SnapshotId> = b.d.snapshots.iter().map(|s| s.id).collect();
+    let [last, day] = ids[..] else { panic!("two snapshots: {ids:?}") };
+    b.d.set_paid_in(b.checking, last, day, Some(usd(10_000)), None);
+    assert!(b.d.can_undo_prices(&undo));
+    b.d.set_paid_in(b.brokerage, last, day, Some(usd(10_000)), None);
+    assert!(!b.d.can_undo_prices(&undo));
 }

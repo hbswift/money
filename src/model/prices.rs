@@ -314,9 +314,20 @@ impl Data {
     }
 
     /// Whether `undo` may still be used: the holdings and that day's snapshot are exactly what
-    /// the refresh left.
+    /// the refresh left, and no amount entered in Saved vs grew hangs on a snapshot or a
+    /// balance undoing would remove.
     pub fn can_undo_prices(&self, undo: &Undo) -> bool {
-        self.holdings == undo.after.0 && self.snapshot_on(undo.date) == undo.after.1.as_ref() && self.snapshots.iter().filter(|s| s.date > undo.date).eq(undo.later.iter())
+        self.holdings == undo.after.0 && self.snapshot_on(undo.date) == undo.after.1.as_ref() && self.snapshots.iter().filter(|s| s.date > undo.date).eq(undo.later.iter()) && !self.paid_in_hangs_on(undo)
+    }
+
+    /// Whether an entered amount between snapshots needs the day's snapshot as the refresh
+    /// left it: the snapshot itself when undoing removes it, else a balance it adds.
+    fn paid_in_hangs_on(&self, undo: &Undo) -> bool {
+        let Some(day) = self.snapshot_on(undo.date) else { return false };
+        self.paid_in.iter().filter(|p| p.from == day.id || p.to == day.id).any(|p| match &undo.snapshot {
+            None => true,
+            Some(before) => before.balance(p.account).is_none(),
+        })
     }
 
     /// Applies fetched prices on `today` (see the module docs). `currency`: the book's
