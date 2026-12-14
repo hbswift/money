@@ -325,6 +325,11 @@ fn spending(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El) ->
     let page_w = crate::ui::page_width(cx.window_size().0, sidebar);
     let compact = page_w < 682.0;
     let mut sections = Vec::new();
+    // What a bill's edit or delete did to a reminder ("… is open again") is said where it
+    // was done (a skip, with its Undo, stays on Recurring bills).
+    if let Some(st) = s.expenses.status.as_ref().filter(|st| st.undo.is_none()) {
+        sections.push(recurring::status_line(k, st));
+    }
     // A tag applies to the whole page. Keep the active filter and a way
     // to clear it above all the affected figures, even on empty periods.
     let has = d.has_bills(w.full, ui.scope);

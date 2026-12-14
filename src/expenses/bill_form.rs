@@ -272,12 +272,18 @@ pub fn debt_select(
 /// "Delete this bill?" while one is waiting for confirmation.
 pub fn delete_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let Some(bill) = s.expenses.delete.and_then(|id| s.data.bill(id)) else { return };
-    let what = format!(
+    let mut what = format!(
         "{} · {} · {}. This can't be undone.",
         category_label(&s.data, bill.category),
         bill.amount.format(s.symbol()),
         bill.date.short()
     );
+    // B3 workflow 10: an occurrence it answered opens again, said before it happens.
+    for r in s.data.reminders.iter() {
+        for x in r.resolved.iter().filter(|x| x.bill == Some(bill.id)) {
+            what.push_str(&format!(" The {} reminder for {} will be open again.", r.date_of(x.occurrence).short(), r.payee));
+        }
+    }
     // Deleting the last linked bill in a Saved vs grew pair takes its adjustment too: said
     // here (B4, point 4), and confirming agrees.
     let mut trial = s.data.clone();

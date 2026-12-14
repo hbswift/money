@@ -121,3 +121,20 @@ fn resolving_bills_is_bill_resolves_any_for_every_bill() {
         assert_eq!(set.contains(&b.id), d.bill_resolves_any(b.id, None), "{:?}", b.id);
     }
 }
+
+/// Astra round 2, 6: a schedule that comes back to months answered under an earlier one
+/// finds those answers again (nothing answered is offered as due twice).
+#[test]
+fn a_schedule_coming_back_finds_its_earlier_answers() {
+    let mut r = monthly(date(2026, 1, 15));
+    for i in 0..11 {
+        r.resolved.push(Resolution { occurrence: i, bill: Some(BillId(300 + u64::from(i))) });
+    }
+    assert_eq!(r.next().1, date(2026, 12, 15));
+    r.reschedule(2, date(2026, 12, 15));
+    assert_eq!(r.earlier.len(), 11);
+    r.reschedule(1, date(2026, 11, 15));
+    assert_eq!(r.resolution(0).and_then(|x| x.bill), Some(BillId(310)), "November's answer is November's again");
+    assert_eq!(r.next().1, date(2026, 12, 15));
+    assert_eq!(r.earlier.len(), 10);
+}

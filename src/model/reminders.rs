@@ -157,9 +157,13 @@ impl Reminder {
         self.every = every.max(1);
         self.anchor = anchor;
         self.resolved.clear();
+        self.earlier.clear();
         let month = |d: Date| i64::from(d.year()) * 12 + i64::from(d.month());
-        for x in &old.resolved {
-            let date = old.date_of(x.occurrence);
+        // Answers under the schedule being replaced, and those kept from earlier ones: a
+        // schedule that comes back to a month answered before finds its answer again.
+        let answers = old.resolved.iter().map(|x| (old.date_of(x.occurrence), x.bill)).chain(old.earlier.iter().map(|x| (x.date, x.bill)));
+        for (date, bill) in answers {
+            let x = Resolution { occurrence: 0, bill };
             let m = month(date) - month(anchor);
             let j = (date >= anchor && m % i64::from(self.every) == 0).then(|| u32::try_from(m / i64::from(self.every)).ok()).flatten();
             match j {

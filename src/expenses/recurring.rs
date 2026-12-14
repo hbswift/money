@@ -199,7 +199,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El, ro
     header.action(new).fixed_row(row_of(None)).over(page_gapped(k, "expenses", if compact { 16.0 } else { 20.0 }, sections))
 }
 
-fn status_line(k: &Kit, st: &Status) -> El {
+pub(super) fn status_line(k: &Kit, st: &Status) -> El {
     let mut line = row().key("expenses/recurring-status").w_full().gap(10.0).items_center().role("status")
         .child(text(st.words.clone()).font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).w(0.0));
     if st.undo.is_some() {

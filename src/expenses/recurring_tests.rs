@@ -185,3 +185,18 @@ fn a_resumed_reminder_keeps_its_day_of_the_month() {
     assert_eq!(r.pending(day(2027, 3, 10)), None, "nothing missed while paused is due");
     assert_eq!((r.date_of(r.next().0 + 1), r.date_of(r.next().0 + 2)), (day(2027, 4, 30), day(2027, 5, 31)));
 }
+
+/// Astra round 2, 6 (B3 workflow 10): deleting a bill that answered a reminder says first that
+/// the occurrence will be open again, and after, on Spending, that it is.
+#[test]
+fn deleting_an_answering_bill_says_the_reminder_opens_again() {
+    let mut app = App::scene(household(), Route::Expenses);
+    let bill = bill_on(&app.data, "EdLoan Services", day(2026, 11, 15)).unwrap_or_else(|| panic!("bill"));
+    app.expenses.delete = Some(bill);
+    let mut rt = crate::testutil::runtime(app);
+    crate::testutil::frames(&mut rt, 3);
+    assert!(crate::testutil::shows_text(&rt.accessibility_json(), "The Nov 15, 2026 reminder for EdLoan Services will be open again."));
+    rt.update(|s, _| s.confirm_delete_bill());
+    crate::testutil::frames(&mut rt, 30);
+    assert!(crate::testutil::shows_text(&rt.accessibility_json(), "The Nov 15, 2026 reminder for EdLoan Services is open again."));
+}
