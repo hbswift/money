@@ -395,6 +395,10 @@ fn match_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         let shown = m.chosen.filter(|id| pool.iter().any(|b| b.id == *id));
         if let Some(b) = shown.and_then(|id| s.data.bill(id)) {
             dialog = dialog.field(text(format!("Use {} on {} for the {} reminder on {}?", b.payee, b.date.short(), r.payee, due.short())).font(k.ty.ui).color(k.c.text_base).wrap());
+            // The same consequence the month's review states (B3): the bill gains the link.
+            if let Some(debt) = r.debt.filter(|_| b.debt.is_none()) {
+                dialog = dialog.field(text(format!("This also links the bill to {}.", s.data.debt_label(debt))).font(k.ty.ui).color(k.c.text_muted).wrap());
+            }
         }
     }
     if let Some(e) = &m.error {

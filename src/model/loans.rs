@@ -102,11 +102,13 @@ impl Data {
         (b.amount > Money::ZERO && b.date <= today && b.date.first_of_month() != month).then_some(Unsure::Elsewhere)
     }
 
-    /// Whether occurrence `i` of `r` was answered by a bill paying a debt other than `debt`:
-    /// an answer keeps the debt it was made for, so a reminder whose debt was changed later
-    /// raises nothing about it for the new one (that debt's own bills are what count).
+    /// Whether occurrence `i` of `r` was answered by a bill that doesn't pay `debt` (another
+    /// debt, or none): an answer keeps what it was made for, so a reminder whose debt was
+    /// changed or first set later raises nothing about it for the new one (that debt's own
+    /// bills are what count). While a reminder has a debt its answers are always linked to
+    /// it, so such a bill can only be from before the change.
     fn answered_for_another(&self, r: &super::reminders::Reminder, i: u32, debt: AccountId) -> bool {
-        r.resolution(i).and_then(|x| x.bill).and_then(|id| self.bill(id)).is_some_and(|b| b.debt.is_some_and(|d| d != debt))
+        r.resolution(i).and_then(|x| x.bill).and_then(|id| self.bill(id)).is_some_and(|b| b.debt != Some(debt))
     }
 
     /// The loans' months in `period` (elapsed through `today`) that are neither paid nor a

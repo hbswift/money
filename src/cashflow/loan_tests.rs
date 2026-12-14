@@ -1,10 +1,10 @@
-//! Review round 3 (Astra 4, 5, 7, 13): Cash flow's loans where they meet reminders, bills and
-//! the chosen dates.
+//! Review rounds 3 and 4 (Astra 4, 5, 7, 13; round 4's Opus 1 and Astra 1, 2): Cash flow's
+//! loans where they meet reminders, bills and the chosen dates.
 
 use crate::app::{App, Route};
 use crate::model::household::{bill_on, household};
 use crate::model::{AccountCategory, AccountId, Data, Date, Money, ReminderId};
-use crate::testutil::{frames, node, runtime, type_text};
+use crate::testutil::{frames, node, runtime, shows_text, type_text};
 
 fn day(y: i32, m: u32, d: u32) -> Date {
     Date::new(y, m, d).unwrap_or_else(|| panic!("date"))
@@ -143,4 +143,129 @@ fn a_loan_with_no_balance_and_nothing_linked_says_nothing() {
     assert_eq!(d.unlinked_loans(today), vec![other]);
     d.record_balance(today, other, Money::ZERO);
     assert!(d.unlinked_loans(today).is_empty(), "paid off");
+}
+
+/// Round 4 (Opus 1, Astra 1): a debt first set on a reminder that had none starts at its next
+/// occurrence too. The payments already answered, logged unlinked, are no gaps on that debt;
+/// linking one of them to it by hand keeps its answer; and a due date missed from here on
+/// still counts.
+#[test]
+fn a_debt_first_set_on_a_reminder_starts_at_its_next_occurrence() {
+    let mut d = household();
+    let student = id(&d, "Student Loan");
+    let ed = reminder(&d, "EdLoan Services");
+    // The reminder was made without a debt, and its bills were logged from it unlinked.
+    if let Some(r) = d.reminder_mut(ed) {
+        r.debt = None;
+    }
+    for b in d.bills.iter_mut().filter(|b| b.payee == "EdLoan Services") {
+        b.debt = None;
+    }
+    let year = crate::model::expenses::Period { from: day(2026, 1, 1), to: day(2026, 11, 20) };
+    assert!(d.loan_gaps(year, day(2026, 11, 20)).iter().all(|g| g.debt != student));
+    let mut app = App::scene(d, Route::Expenses);
+    app.expenses.view = crate::expenses::View::Recurring;
+    let mut rt = runtime(app);
+    frames(&mut rt, 2);
+    rt.update(|s, tx| {
+        s.open_edit_reminder(ed, tx);
+        if let Some(f) = &mut s.expenses.reminder_form {
+            f.debt = Some(student);
+        }
+    });
+    frames(&mut rt, 3);
+    rt.click("expenses/reminder/submit");
+    frames(&mut rt, 3);
+    assert_eq!(rt.state.data.reminder(ed).and_then(|r| r.debt), Some(student));
+    let gaps = rt.state.data.loan_gaps(year, rt.state.today);
+    assert!(gaps.iter().all(|g| g.debt != student), "paid months read as missing: {gaps:?}");
+    // The owner links November's bill to the loan by hand: its answer stays.
+    let bill = bill_on(&rt.state.data, "EdLoan Services", day(2026, 11, 15)).unwrap_or_else(|| panic!("bill"));
+    rt.state.open_edit_bill(bill);
+    if let Some(f) = &mut rt.state.expenses.form {
+        f.debt = Some(student);
+    }
+    assert!(rt.state.submit_bill_form().is_some());
+    assert!(rt.state.data.reminder(ed).is_some_and(|r| r.resolves(bill)), "linking an answer to the reminder's own debt opened it again");
+    assert_eq!(rt.state.data.reminder(ed).map(|r| r.next().1), Some(day(2026, 12, 15)));
+    // December's payment, missed, is a gap on the debt the reminder now pays.
+    let later = crate::model::expenses::Period { from: day(2026, 1, 1), to: day(2026, 12, 20) };
+    let gaps = rt.state.data.loan_gaps(later, day(2026, 12, 20));
+    assert_eq!(gaps.iter().filter(|g| g.debt == student).count(), 1, "{gaps:?}");
+}
+
+/// Round 4 (Astra 2): Use existing… says that the bill it is about to use will be linked to
+/// the reminder's debt, as the month's review does: for the bill chosen and shown, not for
+/// one the search hides, and not for one already linked.
+#[test]
+fn use_existing_says_the_bill_will_be_linked_to_the_debt() {
+    let mut d = crate::model::household::missing_student_loan();
+    let ed = reminder(&d, "EdLoan Services");
+    let student = id(&d, "Student Loan");
+    // November's payment, logged under another name and not linked.
+    let h = household();
+    let mut paid = bill_on(&h, "EdLoan Services", day(2026, 11, 15)).and_then(|b| h.bill(b).cloned()).unwrap_or_else(|| panic!("bill"));
+    paid.debt = None;
+    paid.payee = "EdLoan EFT".into();
+    let eft = paid.id;
+    d.bills.push(paid);
+    let linked = bill_on(&d, "EdLoan Services", day(2026, 10, 15)).unwrap_or_else(|| panic!("october"));
+    let i = d.reminder(ed).map(|r| r.next().0).unwrap_or_else(|| panic!("reminder"));
+    let mut app = App::scene(d, Route::Expenses);
+    app.expenses.view = crate::expenses::View::Recurring;
+    app.open_reminder_match(ed, i, true);
+    if let Some(m) = &mut app.expenses.matching {
+        m.chosen = Some(eft);
+    }
+    let mut rt = runtime(app);
+    frames(&mut rt, 3);
+    let line = "This also links the bill to Student Loan.";
+    assert!(shows_text(&rt.accessibility_json(), line), "the consequence is said before Use this bill");
+    // A search that hides the chosen bill says nothing about it.
+    rt.update(|s, _| {
+        if let Some(m) = &mut s.expenses.matching {
+            m.search = rune::TextEdit::new("zzz");
+        }
+    });
+    frames(&mut rt, 3);
+    assert!(!shows_text(&rt.accessibility_json(), line));
+    // A bill that already pays the debt gains nothing.
+    assert_eq!(rt.state.data.bill(linked).and_then(|b| b.debt), Some(student));
+    rt.update(|s, _| {
+        if let Some(m) = &mut s.expenses.matching {
+            m.search = rune::TextEdit::new("");
+            m.chosen = Some(linked);
+        }
+    });
+    frames(&mut rt, 3);
+    assert!(!shows_text(&rt.accessibility_json(), line));
+    // Using the unlinked bill links it, as said.
+    rt.update(|s, _| {
+        if let Some(m) = &mut s.expenses.matching {
+            m.chosen = Some(eft);
+        }
+    });
+    frames(&mut rt, 3);
+    rt.click("expenses/match/submit");
+    frames(&mut rt, 3);
+    assert_eq!(rt.state.data.bill(eft).and_then(|b| b.debt), Some(student));
+}
+
+/// One loan left in Review loans… is "1 loan has", not "1 loans have".
+#[test]
+fn one_unlinked_loan_is_said_in_the_singular() {
+    let mut d = household();
+    for b in d.bills.iter_mut().filter(|b| b.payee == "EdLoan Services") {
+        b.debt = None;
+    }
+    let ed = reminder(&d, "EdLoan Services");
+    d.reminders.retain(|r| r.id != ed);
+    let mut app = App::scene(d, Route::CashFlow);
+    app.cashflow.review_loans = true;
+    let mut rt = runtime(app);
+    frames(&mut rt, 3);
+    assert_eq!(rt.state.data.unlinked_loans(rt.state.today).len(), 1);
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "1 loan has no linked bills."), "singular");
+    assert!(!shows_text(&tree, "1 loans have"));
 }

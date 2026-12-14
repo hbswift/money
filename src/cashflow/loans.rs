@@ -236,7 +236,7 @@ fn review_loans_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .child(actions(k, &format!("cashflow/review-loans/{debt}"), *debt, month, true)));
     }
     FormDialog::new("cashflow/review-loans", "Loans without linked bills").in_book(s, k).width(484.0).open(true).only_looks()
-        .field(callout(k, false, &format!("{} loans have no linked bills. The rate counts all logged bills.", loans.len()), None, false))
+        .field(callout(k, false, &if loans.len() == 1 { "1 loan has no linked bills. The rate counts all logged bills.".to_owned() } else { format!("{} loans have no linked bills. The rate counts all logged bills.", loans.len()) }, None, false))
         .field(table)
         .field(text("If you already logged a payment, link its bill. Linking a bill keeps the amount you spent unchanged.").font(k.ty.small).color(k.c.text_muted).wrap())
         .submit("Done", |s: &mut App, _: &mut Tx| s.cashflow.review_loans = false)

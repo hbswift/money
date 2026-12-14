@@ -264,6 +264,30 @@ pub const SCENES: &[Scene] = &[
             }
         }
     }),
+    ("expenses-recurring-choose-loan-bill", |s| {
+        // Round 4: Use existing… on a loan's reminder, with a payment logged under another
+        // name and not linked: the question says the bill gains the link.
+        let mut d = crate::model::household::missing_student_loan();
+        let h = crate::model::household::household();
+        let nov = crate::model::Date::new(2026, 11, 15);
+        let paid = nov.and_then(|on| crate::model::household::bill_on(&h, "EdLoan Services", on)).and_then(|b| h.bill(b).cloned());
+        let chosen = paid.as_ref().map(|b| b.id);
+        if let Some(mut b) = paid {
+            b.debt = None;
+            b.payee = "EdLoan EFT".into();
+            d.bills.push(b);
+        }
+        *s = App::scene(d, crate::app::Route::Expenses);
+        s.set_expenses_view(View::Recurring);
+        if let Some(id) = reminder_of(s, "EdLoan Services") {
+            let i = s.data.reminder(id).map_or(0, |r| r.next().0);
+            s.open_reminder_match(id, i, true);
+            if let Some(m) = &mut s.expenses.matching {
+                m.search = rune::TextEdit::new("EdLoan");
+                m.chosen = chosen;
+            }
+        }
+    }),
     ("expenses-recurring-no-match", |s| {
         recurring_scene(s);
         if let Some(id) = reminder_of(s, "Municipal Water") {
