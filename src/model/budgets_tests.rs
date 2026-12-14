@@ -91,3 +91,43 @@ fn a_first_bill_dated_ahead_doesnt_move_the_budgets_start() {
     let after: Money = d.budget_year(2026, 11, today).0.iter().map(|l| l.target).sum();
     assert_eq!(after, before);
 }
+
+/// Round 4's follow-ups, review 4 (B01: "Keep future months out"): a month or a year that
+/// hasn't begun counts no bills, even one already logged on its first day; from that day on
+/// it counts as before.
+#[test]
+fn a_period_that_hasnt_begun_counts_no_bills() {
+    let mut d = household();
+    let today = crate::model::demo::today();
+    let day = |y, m, dd| crate::model::Date::new(y, m, dd).unwrap_or(today);
+    let gas = cat(&d, "Gas");
+    let (_, yearly) = d.budget_year(2026, 11, today);
+    let yearly_cat = yearly.first().map(|l| l.category).unwrap_or_else(|| panic!("a yearly target"));
+    d.bills.clear();
+    d.reminders.clear();
+    let mut bill = household().bills[0].clone();
+    for (category, date) in [(gas, day(2026, 12, 1)), (gas, day(2027, 1, 1)), (yearly_cat, day(2027, 1, 1)), (gas, today)] {
+        bill.id = crate::model::BillId(d.new_id());
+        bill.category = category;
+        bill.date = date;
+        bill.amount = cents(5_000);
+        d.bills.push(bill.clone());
+    }
+    let spent = |lines: &[Line], c: CategoryId| lines.iter().find(|l| l.category == c).map(|l| l.spent);
+    // A bill dated today counts.
+    assert_eq!(spent(&d.budget_month(2026, 11, today), gas), Some(cents(5_000)));
+    // December hasn't begun on Nov 20: its Dec 1 bill counts nothing.
+    assert_eq!(spent(&d.budget_month(2026, 12, today), gas), Some(Money::ZERO));
+    assert_eq!(d.budget_spent(gas, Period { from: day(2026, 12, 1), to: day(2026, 12, 31) }, today), None);
+    // Next year, monthly, year so far and yearly alike.
+    assert_eq!(spent(&d.budget_month(2027, 1, today), gas), Some(Money::ZERO));
+    let (monthly, yearly) = d.budget_year(2027, 1, today);
+    assert_eq!((spent(&monthly, gas), spent(&yearly, yearly_cat)), (Some(Money::ZERO), Some(Money::ZERO)));
+    // On its first day it has begun: the day's bills count.
+    let jan1 = day(2027, 1, 1);
+    assert_eq!(spent(&d.budget_month(2027, 1, jan1), gas), Some(cents(5_000)));
+    let (monthly, yearly) = d.budget_year(2027, 1, jan1);
+    assert_eq!((spent(&monthly, gas), spent(&yearly, yearly_cat)), (Some(cents(5_000)), Some(cents(5_000))));
+    // The day before, still nothing.
+    assert_eq!(spent(&d.budget_month(2027, 1, day(2026, 12, 31)), gas), Some(Money::ZERO));
+}

@@ -62,8 +62,9 @@ pub fn grid(s: &App, k: &Kit, place: Place, compact: bool) -> El {
         }
         for m in &months {
             let p = span(*m);
-            let has = s.data.bills.iter().any(|b| b.category == c && p.contains(b.date));
-            let spent = s.data.category_spent(c, p);
+            let counted = s.data.budget_spent(c, p, s.today);
+            let has = counted.is_some();
+            let spent = counted.unwrap_or_default();
             let open = year == s.today.year() && *m == s.today.month();
             let font = theme::tabular(k.ty.ui_medium);
             let mut cell = col().grow(1.0).w(0.0).items_end().gap(0.0)
