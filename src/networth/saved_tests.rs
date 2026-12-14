@@ -69,3 +69,24 @@ fn the_household_split_matches_the_design() {
     let s = app.data.split(e, l).unwrap_or_else(|| panic!("split"));
     assert_eq!((s.paid, s.growth, s.change), (Money::from_cents(428_313), Money::from_cents(-780_044), Money::from_cents(-351_731)));
 }
+
+/// Astra round 3, 15: the same snapshot in both pickers is "Choose two different snapshots",
+/// with no Enter amounts… and no empty interval picker.
+#[test]
+fn the_same_snapshot_twice_asks_for_two() {
+    let d = crate::model::household::with_paid_in(household());
+    let nov = d.snapshot_on(day(2026, 11, 1)).map(|x| x.id);
+    let mut app = App::scene(d, Route::NetWorth);
+    app.networth.tab = super::Tab::Saved;
+    app.networth.compare.from = nov;
+    app.networth.compare.to = nov;
+    let mut rt = crate::testutil::runtime(app);
+    rt.frame(0.0);
+    let tree = rt.accessibility_json();
+    assert!(crate::testutil::shows_text(&tree, "Choose two different snapshots"), "{tree}");
+    assert!(crate::testutil::node(&tree, "networth/saved/enter").is_none());
+    assert!(crate::testutil::shows_text(&tree, "Earlier snapshot") && crate::testutil::shows_text(&tree, "Later snapshot"), "the pickers stay: {tree}");
+    rt.update(|s, _| s.open_saved_amounts());
+    assert!(rt.state.networth.choose.is_none());
+    assert!(rt.state.networth.saved.is_none());
+}

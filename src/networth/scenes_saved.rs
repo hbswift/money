@@ -88,6 +88,14 @@ pub const SCENES: &[Scene] = &[
         d.snapshots.truncate(1);
         saved(s, d);
     }),
+    // The same snapshot picked in both pickers (Astra round 3, 15).
+    ("networth-saved-same", |s| {
+        let d = household::with_paid_in(household());
+        let nov = crate::model::Date::new(2026, 11, 1).and_then(|on| d.snapshot_on(on)).map(|x| x.id);
+        saved(s, d);
+        s.networth.compare.from = nov;
+        s.networth.compare.to = nov;
+    }),
     ("networth-saved-reversed", |s| {
         saved(s, household::with_paid_in(household()));
         std::mem::swap(&mut s.networth.compare.from, &mut s.networth.compare.to);

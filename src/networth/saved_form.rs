@@ -70,10 +70,16 @@ impl App {
     /// the two snapshots aren't neighbours.
     pub fn open_saved_amounts(&mut self) {
         let Some((from, to)) = super::saved::pair(self) else { return };
+        if from == to {
+            return;
+        }
         if self.data.snapshot_after(from).map(|s| s.id) != Some(to) {
             let (Some(i), Some(j)) = (self.data.snapshots.iter().position(|s| s.id == from), self.data.snapshots.iter().position(|s| s.id == to)) else { return };
             let mut pairs: Vec<(SnapshotId, SnapshotId)> = self.data.snapshots[i..=j].windows(2).map(|w| (w[0].id, w[1].id)).collect();
             pairs.reverse();
+            if pairs.is_empty() {
+                return;
+            }
             self.networth.choose = Some(Choose { pairs, ..Choose::default() });
             return;
         }

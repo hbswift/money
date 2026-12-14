@@ -58,6 +58,11 @@ pub fn view(s: &App, k: &Kit, compact: bool) -> El {
             .icon(&icons::CALENDAR).short().build(k).key("networth/saved/one");
     }
     let Some((from, to)) = pair(s) else { return el() };
+    // The same date in both pickers (B4: "One date or same date twice"); the pickers stay.
+    if from == to {
+        return EmptyState::new("Choose two different snapshots", "A second date is needed to show a change.")
+            .icon(&icons::CALENDAR).short().build(k).key("networth/saved/same");
+    }
     let Some(split) = d.split(from, to) else { return el() };
     let (Some(e), Some(l)) = (d.snapshot(from), d.snapshot(to)) else { return el() };
     if split.rows.iter().all(|r| r.change.is_none()) {
