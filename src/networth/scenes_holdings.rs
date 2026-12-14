@@ -31,6 +31,16 @@ pub const SCENES: &[Scene] = &[
         holdings(s, held());
         s.networth.portfolio.review = true;
     }),
+    // Brokerage left blank in the latest snapshot: its last balance is an older one.
+    ("networth-holdings-balances-dates", |s| {
+        let mut d = held();
+        let brokerage = acct(&d, "Brokerage");
+        if let Some(snap) = d.snapshots.last_mut() {
+            snap.balances.retain(|b| Some(b.account) != brokerage);
+        }
+        holdings(s, d);
+        s.networth.portfolio.review = true;
+    }),
     ("networth-holdings-empty", |s| {
         let mut d = held();
         d.holdings.clear();

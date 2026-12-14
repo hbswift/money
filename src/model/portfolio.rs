@@ -107,6 +107,8 @@ pub struct Review {
     pub account: AccountId,
     pub holdings: Money,
     pub balance: Option<Money>,
+    /// The date of the snapshot `balance` was recorded in.
+    pub on: Option<super::Date>,
 }
 
 impl Review {
@@ -256,7 +258,8 @@ impl Data {
         let mut v: Vec<Review> = Vec::new();
         for a in self.accounts.iter().filter(|a| shown.iter().any(|h| h.account == a.id)) {
             let holdings = shown.iter().filter(|h| h.account == a.id).map(|h| h.value).sum();
-            v.push(Review { account: a.id, holdings, balance: self.latest_balance(a.id) });
+            let latest = self.snapshots.iter().rev().find_map(|s| s.balance(a.id).map(|b| (s.date, b)));
+            v.push(Review { account: a.id, holdings, balance: latest.map(|x| x.1), on: latest.map(|x| x.0) });
         }
         v
     }

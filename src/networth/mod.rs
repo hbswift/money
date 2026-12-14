@@ -40,6 +40,8 @@ mod table;
 #[cfg(test)]
 mod holdings_tests;
 #[cfg(test)]
+mod holdings_more_tests;
+#[cfg(test)]
 mod places_tests;
 #[cfg(test)]
 mod tests;

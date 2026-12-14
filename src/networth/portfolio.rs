@@ -228,8 +228,13 @@ fn review_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let d = &s.data;
     let sym = s.symbol();
     let r = d.holdings_review();
-    let latest = d.latest_snapshot().map(|x| x.date);
-    let heading = latest.map_or_else(|| "Last balance".to_owned(), |l| format!("{} {} balance", l.month_short(), l.day()));
+    // One date heads the column only when every balance shown was recorded on it; otherwise
+    // "Last balance", with each one's date under it (B8 point 7).
+    let mut dates: Vec<crate::model::Date> = r.iter().filter_map(|x| x.on).collect();
+    dates.sort_unstable();
+    dates.dedup();
+    let one = match dates.as_slice() { [d] => Some(*d), _ => None };
+    let heading = one.map_or_else(|| "Last balance".to_owned(), |l| format!("{} {} balance", l.month_short(), l.day()));
     let tracks = [0.94, 1.0, 0.92, 1.0];
     let cell = |i: usize, e: El, end: bool| { let c = row().grow(tracks[i]).w(0.0).min_w(0.0).items_center(); (if end { c.justify_end() } else { c }).child(e) };
     let small = |w: String| text(w).font(k.ty.small).color(k.c.text_muted).single_line();
@@ -250,7 +255,13 @@ fn review_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .role("button").focusable(true).press_on_return().cursor(rune::Cursor::Pointer).hover_fill(k.c.hover).label(format!("Review balances for {}", a.name))
             .on_press(move |s: &mut App, _: &mut Tx| { s.networth.portfolio.review = false; s.open_account(id); })
             .child(cell(0, text(a.name.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate(), false))
-            .child(cell(1, text(x.balance.map_or_else(|| "Not recorded".to_owned(), |b| b.format(sym))).font(theme::tabular(k.ty.ui)).color(k.c.text_base), true))
+            .child(cell(1, {
+                let figure = text(x.balance.map_or_else(|| "Not recorded".to_owned(), |b| b.format(sym))).font(theme::tabular(k.ty.ui)).color(k.c.text_base);
+                match x.on.filter(|_| one.is_none()) {
+                    Some(on) => col().items_end().child(figure).child(small(on.short())),
+                    None => figure,
+                }
+            }, true))
             .child(cell(2, text(x.holdings.format(sym)).font(theme::tabular(k.ty.ui)).color(k.c.text_base), true))
             .child(cell(3, col().items_end().child(text(amount).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base)).child(text(caption).font(k.ty.small).color(k.c.text_muted)), true))
             .child(row().w(12.0).child(icon(&icons::CHEVRON_RIGHT, 12.0).color(k.c.icon_muted))));
@@ -333,7 +344,7 @@ pub fn group_page(s: &App, k: &Kit, g: &Group, p: &Portfolio) -> crate::ui::Scre
     // decimals; one price is shown only when every holding has it, never an average.
     let code = d.currency_code();
     let prices: Vec<Prices> = rows.iter().map(|(id, ..)| prices_of(members.iter().copied().filter(|h| h.account == *id), &code)).collect();
-    let same = match prices_of(members.iter().copied(), &code) { Prices::Same(p) => Some(p), _ => None };
+    let all = prices_of(members.iter().copied(), &code);
     let per = if ticker { "Value per share" } else if metal { "Value per troy ounce" } else { "Value per unit" };
     let amount_words = |q: f64| if metal { format!("{} oz t", quantity_words(q)) } else { quantity_words(q) };
     let figure = |label: &str, value: String, under: String| col().grow(1.0).w(0.0).gap(3.0)
@@ -345,9 +356,11 @@ pub fn group_page(s: &App, k: &Kit, g: &Group, p: &Portfolio) -> crate::ui::Scre
         .child(figure("Current value", g.value.format(sym), format!("{} of entered holdings", weight_words(p, g.value))));
     if let Some(q) = g.quantity {
         strip = strip.child(rule()).child(figure(if ticker { "Shares" } else { "Quantity" }, amount_words(q), format!("In {}", crate::model::book::plural(g.accounts, "account"))))
-            .child(rule()).child(match same {
-                Some(pr) => figure(per, crate::model::holdings::Holding::price_words(pr, sym), "From your holdings".into()),
-                None => figure(per, "Prices vary".into(), "See each account below".into()),
+            .child(rule()).child(match all {
+                Prices::Same(pr) => figure(per, crate::model::holdings::Holding::price_words(pr, sym), "From your holdings".into()),
+                Prices::Vary => figure(per, "Prices vary".into(), "See each account below".into()),
+                // A holding with no price to compare: unknown, not varying (B8 point 6).
+                Prices::Unknown => figure(per, "\u{2014}".into(), "See each account below".into()),
             });
     }
     let name = members.iter().find(|h| !h.name.is_empty()).map(|h| h.name.clone()).unwrap_or_else(|| g.label.clone());
@@ -361,7 +374,8 @@ pub fn group_page(s: &App, k: &Kit, g: &Group, p: &Portfolio) -> crate::ui::Scre
     for ((id, units, known, value), price) in rows.iter().zip(&prices) {
         let (id, value) = (*id, *value);
         let acc = d.account(id).map(|a| a.name.clone()).unwrap_or_default();
-        let share = if g.value.is_positive() { (value.to_units_f64() / g.value.to_units_f64()) as f32 } else { 0.0 };
+        // No shares of a group worth nothing (B8 point 4: no division, a dash).
+        let share = g.value.is_positive().then(|| (value.to_units_f64() / g.value.to_units_f64()) as f32);
         t = t.child(row().key(format!("networth/portfolio/position-{id}")).w_full().h(53.0).gap(15.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
             .role("button").focusable(true).press_on_return().cursor(rune::Cursor::Pointer).hover_fill(k.c.hover).label(format!("Review {} in {acc}", g.label))
             .on_press(move |s: &mut App, _: &mut Tx| { s.networth.portfolio.group = None; s.open_account(id); })
@@ -373,8 +387,8 @@ pub fn group_page(s: &App, k: &Kit, g: &Group, p: &Portfolio) -> crate::ui::Scre
                 Prices::Unknown => "\u{2014}".into(),
             }).font(theme::tabular(k.ty.ui)).color(k.c.text_base), true))
             .child(cell(3, row().w_full().gap(8.0).items_center()
-                .child(row().grow(1.0).w(0.0).pl(8.0).child(el().w_frac(share).h(6.0).radius(3.0).fill(theme::book_ink(k, s.book_color()))))
-                .child(text(format!("{:.1}%", share * 100.0)).font(theme::tabular(k.ty.ui)).color(k.c.text_muted)), false))
+                .child(row().grow(1.0).w(0.0).pl(8.0).children(share.map(|f| el().w_frac(f).h(6.0).radius(3.0).fill(theme::book_ink(k, s.book_color())))))
+                .child(text(share.map_or_else(|| "\u{2014}".to_owned(), |f| format!("{:.1}%", f * 100.0))).font(theme::tabular(k.ty.ui)).color(k.c.text_muted)), false))
             .child(cell(4, text(value.format(sym)).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base), true))
             .child(row().w(14.0).child(icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.icon_muted))));
     }
@@ -382,7 +396,7 @@ pub fn group_page(s: &App, k: &Kit, g: &Group, p: &Portfolio) -> crate::ui::Scre
         .child(cell(0, text("Total").font(k.ty.ui_medium).color(k.c.text_base), false))
         .child(cell(1, text(g.quantity.map_or_else(String::new, amount_words)).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base), true))
         .child(cell(2, el(), true))
-        .child(cell(3, text("100%").font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base), true))
+        .child(cell(3, text(if g.value.is_positive() { "100%" } else { "\u{2014}" }).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base), true))
         .child(cell(4, text(g.value.format(sym)).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base), true))
         .child(el().w(14.0)));
     let body = col().w_full().gap(25.0)
