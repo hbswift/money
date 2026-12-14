@@ -61,7 +61,7 @@ fn start_with(app: App) -> Runtime<App> {
     let mut rt = runtime(app);
     rt.frame(0.0);
     frames(&mut rt, 30);
-    rt.state.unlanded = 0;
+    assert_eq!(rt.state.unlanded, 0, "the first frame switches nothing");
     rt
 }
 
@@ -338,18 +338,91 @@ fn the_overviews_links_switch_at_once() {
 
 #[test]
 fn the_lock_screen_replaces_the_window_at_once() {
-    let mut rt = start(Route::Overview);
-    // The store's answer lands in the same frame as a key: the poll that follows makes it
-    // instant all the same. (No handler made it, so it isn't counted as left unlanded.)
-    rt.key(KeyEvent::from(Key::Tab));
-    rt.update(|s, _| {
-        let book = s.book_name().to_owned();
-        s.show_locked(book, s.book_color(), crate::model::BookIcon::default(), false);
-    });
-    rt.frame(DT);
-    rt.state.unlanded = 0;
+    use crate::books::lock_tests::{launch, with_private};
+    use crate::books::vault::{LockAfter, Vault};
+    let vault = Vault::scripted(false);
+    let dir = with_private(&vault);
+    let mut rt = launch(&dir, Some("Private"), &vault);
+    frames(&mut rt, 30);
+    assert!(rt.state.books.locked.is_none());
+    assert_eq!(rt.state.unlanded, 0, "opening the book at launch was the store's answer, in the poll");
+    // The set time runs out: the poll asks the store to lock the book, and the store's answer
+    // shows the lock screen in a later poll, each frame with a key event (a modifier let go)
+    // routed before it. The poll lands the switch it applied; no handler made it, so it isn't
+    // counted as left unlanded.
+    let at = rt.state.security().and_then(|s| s.locks_at(LockAfter::Hours12)).unwrap_or_else(|| panic!("on a timer"));
+    vault.set_now(at);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while rt.state.books.locked.is_none() && std::time::Instant::now() < until {
+        rt.physical_input(rune::PhysicalInput::Modifiers(Mods::NONE));
+        rt.frame(DT);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
     assert!(rt.state.books.locked.is_some());
     assert_lands(&mut rt, "the lock screen");
+}
+
+/// Choosing a period from the menu while a budget's bills are shown ends that drill, which
+/// puts back Spending's own lower tab (Payees here): a switch, landed by the menu's handler.
+#[test]
+fn a_period_chosen_during_a_drill_puts_the_tab_back_at_once() {
+    use crate::model::periods::Choice;
+    for (how, item) in [("a year", "expenses/period-2025"), ("the last 12 months", "expenses/period-last-12"), ("Choose dates", "expenses/dates/submit")] {
+        let mut rt = start(Route::Expenses);
+        arrange(&mut rt, |s, _| {
+            let gas = s.data.categories.iter().find(|c| c.name == "Gas").map(|c| c.id);
+            let today = s.today;
+            s.expenses.payees_tab = true;
+            s.start_drill(gas, crate::model::expenses::Period { from: today, to: today });
+        });
+        assert!(!rt.state.expenses.payees_tab && rt.state.expenses.drill.is_some(), "the drill set Payees aside");
+        if item == "expenses/dates/submit" {
+            arrange(&mut rt, |s, _| s.open_choose_dates());
+        } else {
+            click_once(&mut rt, "expenses/period-button");
+            rt.pointer_move(1.0, 700.0);
+            frames(&mut rt, 30);
+            rt.state.unlanded = 0;
+        }
+        click_then_release(&mut rt, item);
+        assert!(rt.state.expenses.payees_tab && rt.state.expenses.drill.is_none(), "{how}: Payees is back");
+        if item == "expenses/period-2025" {
+            assert_eq!(rt.state.expenses.period, Some(Choice::Year(2025)));
+        }
+        assert_lands(&mut rt, &format!("{how} chosen during a drill"));
+    }
+}
+
+/// An account deleted from its own page: the page goes with it (the id it was opened with
+/// left as it was), and Net worth shows at once.
+#[test]
+fn deleting_the_account_shown_goes_back_to_net_worth_at_once() {
+    let mut rt = start(Route::NetWorth);
+    arrange(&mut rt, |s, _| {
+        let mut made = None;
+        s.edit(|d| made = Some(d.add_account("Never recorded", crate::model::AccountCategory::Cash)));
+        if let Some(id) = made {
+            s.open_account(id);
+            s.networth.delete_account = Some(id);
+        }
+    });
+    assert!(rt.state.networth.account.is_some_and(|id| rt.state.data.account(id).is_some()), "its page is shown");
+    click_then_release(&mut rt, "networth/delete-account/confirm");
+    assert!(rt.state.networth.account.is_none_or(|id| rt.state.data.account(id).is_none()), "deleted");
+    assert_lands(&mut rt, "the account's page gone");
+}
+
+/// The first of two people deleted while Pay shows them without one chosen: the page shows
+/// the other person at once.
+#[test]
+fn deleting_the_person_shown_shows_the_other_at_once() {
+    let mut rt = start(Route::Pay);
+    assert_eq!(rt.state.pay.person, None, "the first person, shown without being chosen");
+    let first = rt.state.data.pay.people[0].id;
+    arrange(&mut rt, move |s, _| s.pay.delete_person = Some(first));
+    click_then_release(&mut rt, "pay/delete-person/confirm");
+    assert!(rt.state.data.person(first).is_none());
+    assert_lands(&mut rt, "the other person shown");
 }
 
 /// A shortcut whose key event is followed, in the same frame, by another routed key event (the

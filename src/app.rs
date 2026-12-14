@@ -110,7 +110,7 @@ pub struct App {
     /// The store's error as last shown, so a poll only redraws when it changes.
     save_error: Option<String>,
     /// The screen, page and view as the last poll saw them (`crate::instant`).
-    pub(crate) shown: crate::instant::Shown,
+    pub(crate) shown: Option<crate::instant::Shown>,
     /// Switches a handler left for the poll to land (`crate::instant`): tests keep it at 0.
     pub(crate) unlanded: u32,
 }
@@ -151,7 +151,7 @@ impl App {
             waker: None,
             dirty: false,
             save_error: None,
-            shown: Default::default(),
+            shown: None,
             unlanded: 0,
         }
     }

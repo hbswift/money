@@ -16,7 +16,7 @@ use crate::ui::PasswordDraft;
 
 pub(super) const HOUR: u64 = 3_600;
 
-pub(super) fn launch(dir: &TempDir, last: Option<&str>, vault: &Vault) -> Runtime<App> {
+pub(crate) fn launch(dir: &TempDir, last: Option<&str>, vault: &Vault) -> Runtime<App> {
     let mut rt = runtime(start_with_vault(&dir.0, last, vault));
     rt.frame(0.0);
     settle(&mut rt);
@@ -25,7 +25,7 @@ pub(super) fn launch(dir: &TempDir, last: Option<&str>, vault: &Vault) -> Runtim
 
 /// A folder with a plain "Home" and an encrypted "Private" (password `hunter2`) holding one
 /// account, made through the app.
-pub(super) fn with_private(vault: &Vault) -> TempDir {
+pub(crate) fn with_private(vault: &Vault) -> TempDir {
     let dir = TempDir::new("lock");
     folder::create(&dir.0, "Home", &Data::new_file()).unwrap_or_else(|e| panic!("{e}"));
     let mut rt = launch(&dir, Some("Home"), vault);

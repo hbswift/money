@@ -75,7 +75,9 @@ impl App {
             route: Some(self.route),
             locked: self.books.locked.is_some(),
             newer: self.books.newer.is_some(),
-            account: self.networth.account,
+            // What is effectively shown: an account's page only while the account exists (its
+            // page goes when it is deleted, the id left as it was), the person Pay shows.
+            account: self.networth.account.filter(|id| self.data.account(*id).is_some()),
             networth_tab: self.networth.tab,
             holding_kind: self.networth.portfolio.kind,
             holdings_by: self.networth.portfolio.by,
@@ -88,25 +90,32 @@ impl App {
             by_year: self.projections.by_year,
             scenario: self.projections.selected,
             goal: self.projections.goals.open,
-            person: self.pay.person,
+            person: crate::pay::shown(self).map(|p| p.id),
             backups: self.backups.page,
         }
     }
 
     /// Whether the screen, a page inside it, its view, tab, person or grouping changed since
     /// the last call (`main`'s poll, and the shortcut and sidebar handlers, then make the
-    /// frame's commit instant). Allocates nothing unless something changed.
+    /// frame's commit instant). The first call (the first frame's poll) only records what is
+    /// shown. Allocates nothing unless something changed.
     pub fn page_switched(&mut self) -> bool {
         let plain = self.plain_shown();
         let book = self.book.as_deref();
         let holding = self.networth.portfolio.group.as_deref();
         let payee = self.expenses.payee.as_deref();
-        let was = &self.shown;
-        if plain == was.plain && book == was.book.as_deref() && holding == was.holding.as_deref() && payee == was.payee.as_deref() {
+        let seeded = self.shown.is_some();
+        if let Some(was) = &self.shown
+            && plain == was.plain
+            && book == was.book.as_deref()
+            && holding == was.holding.as_deref()
+            && payee == was.payee.as_deref()
+        {
             return false;
         }
-        self.shown = Shown { plain, book: book.map(str::to_owned), holding: holding.map(str::to_owned), payee: payee.map(str::to_owned) };
-        true
+        self.shown = Some(Shown { plain, book: book.map(str::to_owned), holding: holding.map(str::to_owned), payee: payee.map(str::to_owned) });
+        // The first call only learns what the first frame shows: nothing was switched.
+        seeded
     }
 
     /// For a handler that may switch what is shown: makes its own commit instant when it did
