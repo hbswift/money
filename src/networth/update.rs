@@ -32,11 +32,16 @@ pub struct UpdateBalances {
     pub lines: Vec<BalanceLine>,
     /// A problem with the form as a whole.
     pub error: Option<String>,
-    /// Saving would break this many amounts between snapshots (Saved vs grew): asked first.
-    pub breaking: Option<usize>,
-    /// The owner said Continue to that.
-    pub break_ok: bool,
+    /// Saving would break this many amounts between snapshots (Saved vs grew): asked first,
+    /// about exactly this change.
+    pub breaking: Option<(usize, Proposal)>,
+    /// The change the owner said Continue to. It approves that change only: a different date
+    /// or different balances ask again, and it goes when any later question is cancelled.
+    pub break_ok: Option<Proposal>,
 }
+
+/// A snapshot as Update balances would save it: its date and every balance in it.
+pub type Proposal = (Date, Vec<(AccountId, Money)>);
 
 impl UpdateBalances {
     /// Compare with the most recent record at or before the chosen date.
@@ -71,7 +76,7 @@ impl UpdateBalances {
             lines,
             error: None,
             breaking: None,
-            break_ok: false,
+            break_ok: None,
         }
     }
 }
@@ -96,11 +101,12 @@ fn line(s: &mut App, account: AccountId) -> &mut AmountDraft {
 /// Mounts the dialog in `layer` while it's open.
 pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let Some(f) = &s.networth.update else { return };
-    if let Some(n) = f.breaking {
+    if let Some((n, _)) = &f.breaking {
+        let n = *n;
         let words = if n == 1 { "This change will remove 1 amount between snapshots. Enter it again for the new dates.".to_owned() } else { format!("This change will remove {n} amounts between snapshots. Enter them again for the new dates.") };
         crate::ui::ConfirmDialog::new("networth/update/break", "Change these snapshots?", words).width(440.0).open(true).cancel_is_default()
             .confirm("Continue", |s: &mut App, _: &mut Tx| {
-                if let Some(f) = &mut s.networth.update { f.breaking = None; f.break_ok = true; }
+                if let Some(f) = &mut s.networth.update { f.break_ok = f.breaking.take().map(|(_, p)| p); }
                 s.submit_update_balances();
             })
             .on_cancel(|s: &mut App, _: &mut Tx| if let Some(f) = &mut s.networth.update { f.breaking = None; })

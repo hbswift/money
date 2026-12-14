@@ -23,6 +23,8 @@ mod holding_form;
 mod holdings;
 pub mod link_question;
 #[cfg(test)]
+mod approval_tests;
+#[cfg(test)]
 mod link_question_tests;
 mod places;
 pub mod portfolio;

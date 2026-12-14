@@ -195,8 +195,12 @@ impl App {
         }
         let (editing, note) = (form.editing, form.note.value().to_owned());
         let breaking = self.data.paid_in_broken_by(date, editing, &balances);
-        if breaking > 0 && !form.break_ok {
-            form.breaking = Some(breaking);
+        let proposal: super::update::Proposal = (date, balances.iter().map(|b| (b.account, b.amount)).collect());
+        if form.break_ok.as_ref() != Some(&proposal) {
+            form.break_ok = None;
+        }
+        if breaking > 0 && form.break_ok.is_none() {
+            form.breaking = Some((breaking, proposal));
             return None;
         }
         // A snapshot moved to another date can carry bills into or out of a pair.
