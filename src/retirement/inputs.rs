@@ -23,6 +23,8 @@ use crate::ui::theme::tabular;
 pub struct Cell {
     pub edit: TextEdit,
     pub error: Option<String>,
+    /// The spending field as its last change left it (`ui::grouping::draw` keeps it).
+    pub prior: crate::ui::grouping::Prior,
 }
 
 /// Which field.
@@ -61,7 +63,8 @@ pub fn shown(r: &Retirement, input: Input, this_year: i32) -> String {
         Input::Age(i) => person(i).map(|p| (this_year - p.born).max(0).to_string()).unwrap_or_default(),
         Input::RetireAge(i) => person(i).map(|p| p.retire_age.to_string()).unwrap_or_default(),
         Input::Spend if r.monthly_spend.is_zero() => String::new(),
-        Input::Spend => r.monthly_spend.format("").trim_end_matches(".00").to_owned(),
+        // No comma in the text: the field draws its grouping (`ui::grouping`).
+        Input::Spend => r.monthly_spend.format("").replace(',', "").trim_end_matches(".00").to_owned(),
         Input::Inflation => format_rate(r.inflation_bp),
         Input::EndAge => r.end_age.to_string(),
         Input::Growth => format_rate(r.growth_after_bp),
@@ -128,7 +131,11 @@ fn slot(s: &mut App, input: Input) -> &mut Cell {
         Some(i) => i,
         None => {
             let current = shown(&s.data.retire, input, s.today.year());
-            cells.push((input, Cell { edit: TextEdit::new(current), error: None }));
+            let mut cell = Cell { edit: TextEdit::new(current), error: None, prior: Default::default() };
+            if input == Input::Spend {
+                crate::ui::grouping::draw(&mut cell.edit, &mut cell.prior);
+            }
+            cells.push((input, cell));
             cells.len() - 1
         }
     };
@@ -139,6 +146,10 @@ impl App {
     /// A field was typed in: what it holds applies at once if it can be used.
     pub fn retirement_typed(&mut self, input: Input) {
         let (symbol, year) = (self.symbol().to_owned(), self.today.year());
+        if input == Input::Spend {
+            let c = slot(self, input);
+            crate::ui::grouping::draw(&mut c.edit, &mut c.prior);
+        }
         let typed = slot(self, input).edit.text.clone();
         let mut r = self.data.retire.clone();
         let result = apply(&mut r, input, &typed, &symbol, year);
@@ -151,7 +162,7 @@ impl App {
 
     /// Puts `text` in a field as if typed (scenes and tests).
     pub fn retirement_type(&mut self, input: Input, text: &str) {
-        slot(self, input).edit = TextEdit::new(text);
+        slot(self, input).edit.replace_text(text);
         self.retirement_typed(input);
     }
 
@@ -229,6 +240,7 @@ fn typed(s: &App, k: &Kit, input: Input, label: &str, placeholder: &str) -> El {
         .label(label.to_owned()).placeholder(placeholder.to_owned())
         .width(None).height(32.0).caret_color(theme::blue(k))
         .text_style(tabular(theme::body(14.0, 530.0, 18.0)))
+        .replace_ranges(if input == Input::Spend { crate::ui::grouping::commas(&edit.text) } else { Vec::new() })
         .invalid(draft.is_some_and(|c| c.error.is_some()))
         .select_all_on_focus(true)
         .on_edit(move |s: &mut App| &mut slot(s, input).edit)

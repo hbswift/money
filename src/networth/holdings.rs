@@ -49,7 +49,10 @@ fn view_select(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     Select::new("networth/holdings/view", &labels).label("Holdings view")
         .current(Some(if s.networth.cost_view { "Cost and gain" } else { "Holdings" }))
         .open_state(&s.networth.cost_menu, |s: &mut App| &mut s.networth.cost_menu)
-        .on_choose(|s: &mut App, chosen: &str, _: &mut Tx| s.networth.cost_view = chosen == "Cost and gain")
+        .on_choose(|s: &mut App, chosen: &str, tx: &mut Tx| {
+            s.networth.cost_view = chosen == "Cost and gain";
+            s.land_switch(tx);
+        })
         .build(&quiet, layer).mr(-5.0)
 }
 

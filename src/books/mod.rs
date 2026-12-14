@@ -53,7 +53,7 @@ mod touch_id_tests;
 #[cfg(test)]
 mod icon_tests;
 #[cfg(test)]
-mod lock_tests;
+pub(crate) mod lock_tests;
 #[cfg(test)]
 mod password_a11y_tests;
 #[cfg(test)]

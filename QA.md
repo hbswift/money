@@ -7,8 +7,8 @@ seen on a Mac (marked `[mac]`; [TODO.md](TODO.md) lists them). Section 7 says wh
 leaves out.
 
 You are the tester. Read sections 1 to 4 before touching the app, then work through
-section 5 in order and finish with section 6. The whole list is 239 checks and takes
-several hours; the 39 marked `[smoke]` make a short pass (section 5 says how).
+section 5 in order and finish with section 6. The whole list is 242 checks and takes
+several hours; the 41 marked `[smoke]` make a short pass (section 5 says how).
 
 ## 1. Rules
 
@@ -75,7 +75,7 @@ RESULT: <passed> passed, <failed> failed, <blocked> blocked, <skipped> skipped, 
     "pass": "full",
     "sections": ["S", "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "T", "Z"]
   },
-  "summary": { "total": 239, "passed": 226, "failed": 3, "blocked": 8, "skipped": 2 },
+  "summary": { "total": 242, "passed": 229, "failed": 3, "blocked": 8, "skipped": 2 },
   "failures": [
     {
       "id": "M-06",
@@ -98,7 +98,7 @@ RESULT: <passed> passed, <failed> failed, <blocked> blocked, <skipped> skipped, 
 }
 ```
 
-- `results` has one entry for **every** check id in this document (239), whatever its
+- `results` has one entry for **every** check id in this document (242), whatever its
   outcome, and `summary` is counted from it: `total` is the number of ids, and the four
   counts add up to it. `passed` is the number of correct checks, `failed` the number of
   incorrect ones.
@@ -467,6 +467,43 @@ In QA Home.
   Store Card with its history. Switch back to QA Home.
 - **C-24** **The switcher adds books up.** Open the switcher. **Expect:** QA Home
   `$126,901`, QA Kid with its own net worth, and a line adding the two (both are USD).
+  Close it.
+- **C-25** `[smoke]` `[mac]` **Amounts group as they are typed.** In QA Home, "Add
+  account…", name `QA Comma`, click into Current balance and type `1234567.5`. **Expect:**
+  the commas appear while you type, without leaving the field: `1`, `12`, `123`, `1,234`, …
+  ending `1,234,567.5`, the cursor at the end throughout. Press ← nine times. **Expect:** the
+  cursor moves one digit a press (the point counts as one) and passes a comma together with
+  the digit before it: it rests after a comma (`1,|234`), never between a digit and the
+  comma that follows it, and a comma can't be selected on its own. Press → once (just after
+  the `1`, drawn after its comma) and type `9`. **Expect:** `19,234,567.5`. Press Delete
+  (⌫). **Expect:** `1,234,567.5` (the `9` went: with the cursor after a comma, Delete takes
+  the digit before the comma). Press forward delete (fn-Delete, ⌦). **Expect:**
+  `134,567.5` (the `2`, the digit after the comma, went; a comma is never deleted on its
+  own, and the commas are drawn again for what is left). ⌘Z. **Expect:** `19,234,567.5`:
+  the Delete and the forward delete were one run of deleting, and one ⌘Z gives both back
+  (this is expected, not a fault). Drag across `4,567`, ⌘C, then
+  in Name ⌘A and ⌘V. **Expect:** Name reads `4567`: a grouped field copies its digits
+  without the commas (this is expected, not a fault). Type the name `QA Comma` again. In
+  Current balance run `printf 9876543.21 | pbcopy`, then ⌘A and ⌘V. **Expect:**
+  `9,876,543.21`. ⌘A, type `-2500`. **Expect:** `-2,500`. ⌘A, type `$1234`. **Expect:**
+  `$1,234`. Run `printf 1,234,567.50 | pbcopy`, then ⌘A and ⌘V. **Expect:**
+  `1,234,567.50`, looking exactly as pasted. Click just after the `1` and type `8`.
+  **Expect:** `18,234,567.50`: a correctly grouped number you paste keeps regrouping. ⌘Z
+  twice. **Expect:** `$1,234` (one ⌘Z for the `8`, one for the paste). ⌘A, type `1234`,
+  then `,`. **Expect:** `1234,` exactly: a comma you type, or paste out of place, turns the
+  grouping off, and the field shows what you typed. Type `567`.
+  **Expect:** `1234,567`, never `1,234,567`. Press Delete (⌫) four times. **Expect:**
+  `1,234`: with your comma gone the grouping is back. ⌘A, type `12000.00` (**Expect:**
+  `12,000.00`); run `printf 12,34 | pbcopy`, then ⌘A and ⌘V. **Expect:** `12,34` exactly
+  as pasted. ⌘A, type `0,05` and press Return. **Expect:** the field reads `0,05`, the
+  dialog stays open with "Check the commas: use 1,234,567.89." under the field, and no
+  account is added. Esc. On Brokerage's page, "Add holding…", Shares `1234.5`. **Expect:**
+  `1,234.5`. ⌘A, type `2,5000` and press Return. **Expect:** `2,5000` as typed, never
+  `25,000`, refused with a message under Shares, and nothing added. Esc. On Projections
+  choose the view "Regular investment": ⌘A in Amount, type `1500` (**Expect:** `1,500`),
+  click just after the `1` and press forward delete (fn-Delete, ⌦). **Expect:** `100`
+  (the `5`, the digit after the comma, went). ⌘Z (**Expect:** `1,500`). Then ⌘A and Delete
+  (⌫) to leave Amount empty, and choose the view "Scenarios" again.
 
 ### D. Expenses
 
@@ -558,8 +595,9 @@ In QA Home. The bills are in section 4.
   `$1,000.00`; City Power 2 bills `$230.00`; Costco 3 bills `$210.65` (the lower-case one
   with a trailing space is counted with the others); Fiberlink 1 bill `$60.00`; a total
   line "All 4 payees, 7 bills, $1,500.65". Type `cost` in "Find a payee". **Expect:** only
-  Costco. Clear it, click Costco. **Expect:** the Bills tab under a "Costco" chip with 3
-  bills; removing the chip shows all 7.
+  Costco. Clear it, double-click Costco (or click it and press Return: one click only
+  selects the row). **Expect:** the Bills tab under a "Costco" chip with 3 bills; removing
+  the chip shows all 7.
 - **D-19** **Budgets: set.** Switch "Expenses view" to "Budgets". **Expect:** "No budgets
   yet" with "Set budgets…". Set "Budget year" to 2025, then "Set budgets…" (or "Edit
   budgets…"). **Expect:** "Set budgets" saying the targets apply to all of 2025 and carry
@@ -607,6 +645,15 @@ In QA Home. The bills are in section 4.
   "Pays debt". **Expect:** the list offers None and Mortgage, and not Visa, Checking,
   Brokerage or House. Choose Mortgage and save. **Expect:** in the bill list that bill
   carries a "Pays Mortgage" line; Spent for the period still counts it in full.
+- **D-30** **The year stays put.** On Expenses, view Spending with "Spending period" 2026.
+  Note exactly where "Expenses", the thin divider after it, "2026" and its ⌄ are. Switch
+  the view to Budgets (with "Budget year" 2026), then back, several times, then to
+  Recurring bills. **Expect:** on Spending and Budgets the title, the divider, the year
+  and its ⌄ are in the same place, the same size and the same distance apart (the year
+  doesn't move toward the divider, the ⌄ doesn't move toward the year); on Recurring bills
+  the year is gone and the title hasn't moved. Do the same with the sidebar hidden
+  (⌃⌘S) and with the window as small as it goes, then show the sidebar again and drag the
+  window back to the size it had.
 
 ### E. Cash flow
 
@@ -1303,6 +1350,19 @@ QA Home has been changed today, so Money has kept the version it replaced.
 - **R-08** `[mac]` **Window commands.** ⌘M; click the Dock icon; the green button; Esc or
   the green button again. **Expect:** minimises and comes back; full screen lays out with
   the page's width capped and centred rather than stretched; back to a window.
+- **R-09** `[smoke]` `[mac]` **Switching is instant.** In QA Home (R-06 leaves QA Vault
+  open: switch to QA Home first). Press ⌘1 to ⌘7 one after another, then click each
+  sidebar row; on Expenses click Spending, Budgets and Recurring bills in "Expenses view"
+  (and, if QA Home has budgets from D-19, This month, This year and Grid on Budgets), and
+  on Spending the Payees tab, then a payee's row (a click only selects it: double-click it,
+  or press Return with it selected, to open its bills) and "All payees"; on Net worth click each tab
+  and open and leave an account's page (on Holdings, if any account has holdings, "By
+  kind" and "By holding"); on Projections click each view and "Year by year"; on Cash flow
+  By month and Income; on Pay, if it has two people, each person. **Expect:** each new screen, page or view is there completely the moment you
+  click or press: no fade or cross-fade, nothing sliding or growing into place, the
+  segmented controls' highlight jumping straight to the new segment rather than sliding,
+  the sidebar's selection moving at once. (Dialogs, menus and popovers may still fade in
+  and out: that is not this check.)
 
 ### T. How it looks
 

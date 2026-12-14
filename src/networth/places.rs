@@ -107,7 +107,7 @@ pub fn held_at(
                     .help(format!("{n} account{} held at {place}", if n == 1 { "" } else { "s" }))
                     .on_press(move |s: &mut App, tx: &mut Tx| {
                         let d = lens(s);
-                        d.edit = rune::TextEdit::new(value.clone());
+                        d.set_text(value.clone());
                         d.error = None;
                         tx.focus(format!("{prefix}/place"), false);
                     })

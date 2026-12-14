@@ -31,6 +31,7 @@ mod tests;
 use rune::{Cx, El, TextEdit, Tx};
 use rune_kit::Kit;
 
+use crate::instant::PickNow;
 use crate::app::{App, Route, Scene};
 use crate::model::{AccountCategory, AccountId, Assumption, Balance, Data, Date, ScenarioId, demo};
 use crate::ui::{EmptyState, Screen, TextDraft, TopBar, icons, page};
@@ -122,6 +123,8 @@ pub struct CellDraft {
     pub field: Field,
     pub edit: TextEdit,
     pub error: Option<String>,
+    /// A monthly cell as its last change left it (`ui::grouping::draw` keeps it).
+    pub prior: crate::ui::grouping::Prior,
     /// What the user had set before this edit (`None`: the default), for Esc.
     pub original: Option<Assumption>,
 }
@@ -183,6 +186,18 @@ pub const SCENES: &[Scene] = &[
             s.commit_assumption(id, Field::Rate);
         }
     }),
+    ("projections-monthly-grouped", |s| {
+        *s = App::scene(demo::data(), Route::Projections);
+        if let Some(id) = demo_account(s, "401(k)") {
+            s.start_assumption_edit(id, Field::Monthly);
+            s.type_assumption(id, Field::Monthly, "9876543");
+            s.commit_assumption(id, Field::Monthly);
+        }
+        if let Some(id) = demo_account(s, "Brokerage") {
+            s.start_assumption_edit(id, Field::Monthly);
+            s.type_assumption(id, Field::Monthly, "9876543");
+        }
+    }),
     ("projections-invalid", |s| {
         *s = App::scene(demo::data(), Route::Projections);
         if let Some(id) = demo_account(s, "401(k)") {
@@ -242,9 +257,9 @@ pub const SCENES: &[Scene] = &[
         *s = App::scene(demo::data(), Route::Projections);
         s.projections.view = View::Invest;
         s.data.invest.amount = crate::model::Money::from_cents(150_000);
-        s.projections.invest.rate = Some(invest::Cell { edit: TextEdit::new("120"), error: None });
+        s.projections.invest.rate = Some(invest::Cell::new("120"));
         s.invest_typed(invest::Input::Rate);
-        s.projections.invest.years = Some(invest::Cell { edit: TextEdit::new("0"), error: None });
+        s.projections.invest.years = Some(invest::Cell::new("0"));
         s.invest_typed(invest::Input::Years);
     }),
     ("projections-breakdown", |s| {
@@ -285,7 +300,7 @@ fn view_switch(s: &App, k: &Kit) -> El {
     rune_kit::SegmentedControl::new(&labels, Some(at))
         .label("View")
         .width(Some(crate::ui::theme::segments_width(k, &labels))).scrolls(false)
-        .on_pick(|s: &mut App, i: usize, _: &mut Tx| s.projections.view = match i { 1 => View::Invest, 2 => View::Goals, _ => View::Scenarios })
+        .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| s.projections.view = match i { 1 => View::Invest, 2 => View::Goals, _ => View::Scenarios })
         .build(&crate::ui::theme::segments(k))
         .key("projections/view")
 }
@@ -345,7 +360,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
              Start from the three defaults: Conservative, Expected and Optimistic.",
         )
         .icon(&icons::PROJECTIONS)
-        .action("projections/restore", "Add default scenarios", |s: &mut App, _: &mut Tx| s.restore_default_scenarios())
+        .action("projections/restore", "Add default scenarios", crate::instant::switching(|s: &mut App, _: &mut Tx| s.restore_default_scenarios()))
         .build(k);
         return header.subtitle("No scenarios").over(page(k, "projections", [empty]));
     }

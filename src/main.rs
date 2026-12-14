@@ -5,6 +5,7 @@
 mod app;
 mod backups;
 mod books;
+mod instant;
 mod log;
 mod menu;
 mod model;
@@ -71,7 +72,20 @@ pub fn spec() -> AppSpec<App> {
         min_size: Some(shell::MIN_WINDOW_SIZE),
         scenes: scenes().leak(),
         setup: Some(|s, waker| s.set_waker(waker)),
-        poll: Some(|s, _, _| s.poll()),
+        // A switch of screen, page or view lands in the frame it was made in (`instant`). A
+        // switch seen before `App::poll` runs was left by a handler that didn't land it itself
+        // (counted: tests keep the count at 0); one after it came from a store reply.
+        poll: Some(|s, _, tx| {
+            if s.page_switched() {
+                s.unlanded += 1;
+                tx.instant();
+            }
+            let changed = s.poll();
+            if s.page_switched() {
+                tx.instant();
+            }
+            changed
+        }),
         on_key: Some(shell::on_key),
         ..AppSpec::new("Money", shell::WINDOW_SIZE, || App::scene(Data::new_file(), shell::first_route()), shell::view)
     }

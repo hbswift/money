@@ -6,6 +6,7 @@ use rune::{El, Tx, col, row, text};
 use rune_kit::{Kit, SegmentedControl};
 
 use super::table::picked;
+use crate::instant::PickNow;
 use crate::app::App;
 use crate::model::{Date, Money};
 use crate::ui::plot::{self, Plot};
@@ -84,7 +85,7 @@ fn chart_head(s: &App, k: &Kit, narrow: bool) -> El {
     let toggle = SegmentedControl::new(&["Net worth", "Assets & liabilities"], Some(usize::from(s.networth.breakdown)))
         .label("Chart lines")
         .width(Some(207.0))
-        .on_pick(|s: &mut App, i: usize, _: &mut Tx| s.networth.breakdown = i == 1)
+        .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| s.networth.breakdown = i == 1)
         .build(&kit)
         .key("networth/chart-lines");
     head.child(toggle)

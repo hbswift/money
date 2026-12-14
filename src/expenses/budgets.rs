@@ -5,9 +5,10 @@
 //! Budgets read every bill of the year, whatever Spending's filters say.
 
 use rune::{Align, Cx, El, Tx, col, el, icon, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit, SegmentedControl, Select, SelectOption};
+use rune_kit::{Button, ButtonVariant, ControlSize, Kit, Menu, MenuItem, SegmentedControl, Select, SelectOption};
 
 use super::summary::category_label;
+use crate::instant::PickNow;
 use crate::app::App;
 use crate::model::budgets::{Cadence, Line, limit_words, remaining_words};
 use crate::model::expenses::Period;
@@ -67,29 +68,41 @@ impl App {
     }
 }
 
-/// The year select and the toolbar for Budgets.
+/// The year beside the title: the same menu button as Spending's period
+/// (`period::trigger`), so the title, the divider and the year stay put when the view
+/// changes.
 fn year_select(s: &App, k: &Kit, layer: &mut Vec<El>, year: i32) -> El {
-    let mut years: Vec<i32> = s.data.bill_years(s.today);
-    years.extend(s.data.budgets.iter().map(|t| t.year).filter(|y| *y <= s.today.year() + 1));
-    years.sort_unstable_by(|a, b| b.cmp(a));
-    years.dedup();
-    let options: Vec<SelectOption> = years.iter().map(|y| SelectOption::new(y.to_string(), y.to_string())).collect();
-    let current = year.to_string();
-    Select::options("expenses/budget-year", &options)
-        .label("Budget year")
-        .current(Some(&current))
-        .open_state(&s.expenses.budget_year_menu, |s: &mut App| &mut s.expenses.budget_year_menu)
-        .on_choose(|s: &mut App, id: &str, _: &mut Tx| {
-            if let Ok(y) = id.parse::<i32>() {
-                let today = s.today;
-                s.set_budget_place(|p| {
-                    p.year = y;
-                    p.month = last_month(y, today);
-                    p.grid_end = p.month;
-                });
-            }
-        })
-        .build(k, layer)
+    let label = year.to_string();
+    let trigger = super::period::trigger(k, &label, |s: &mut App, _: &mut Tx| s.expenses.budget_year_menu = !s.expenses.budget_year_menu)
+        .key("expenses/budget-year-button")
+        .label(format!("Budget year, {label}"));
+    let mut m = Menu::new("expenses/budget-year")
+        .trigger(trigger)
+        .open(s.expenses.budget_year_menu)
+        .min_width(217.0)
+        .max_width(217.0)
+        .focus_return("expenses/budget-year-button")
+        .on_close(|s: &mut App| s.expenses.budget_year_menu = false);
+    if s.expenses.budget_year_menu {
+        let mut years: Vec<i32> = s.data.bill_years(s.today);
+        years.extend(s.data.budgets.iter().map(|t| t.year).filter(|y| *y <= s.today.year() + 1));
+        years.sort_unstable_by(|a, b| b.cmp(a));
+        years.dedup();
+        m = m.group_label("Budget years");
+        for y in years {
+            m = m.item(MenuItem::new(y.to_string()).key(format!("expenses/budget-year-{y}")).checked(y == year)
+                .on_select(move |s: &mut App| {
+                    s.expenses.budget_year_menu = false;
+                    let today = s.today;
+                    s.set_budget_place(|p| {
+                        p.year = y;
+                        p.month = last_month(y, today);
+                        p.grid_end = p.month;
+                    });
+                }));
+        }
+    }
+    m.build(k, layer)
 }
 
 /// The Budgets view.
@@ -129,7 +142,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El, ro
     let scope = SegmentedControl::new(&labels, Some(index))
         .label("Budget view")
         .width(Some(theme::segments_width(k, &labels.iter().map(String::as_str).collect::<Vec<_>>())))
-        .on_pick(move |s: &mut App, i: usize, _: &mut Tx| {
+        .on_pick_now(move |s: &mut App, i: usize, _: &mut Tx| {
             s.expenses.budget_view = match (i, has_monthly) {
                 (0, true) => BudgetView::Month,
                 (1, true) | (0, false) => BudgetView::Year,
@@ -330,7 +343,7 @@ fn table(s: &App, k: &Kit, key: &str, title: &str, trailing: El, target_head: &s
             .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
             .role("button").focusable(true).press_on_return().cursor(rune::Cursor::Pointer).hover_fill(k.c.hover)
             .label(format!("Show {name} bills for {period_words}")).help(format!("{name} \u{b7} {} of {} \u{b7} {result}", l.spent.format(sym), l.target.format(sym)))
-            .on_press(move |s: &mut App, _: &mut Tx| s.show_budget_bills(category, span))
+            .on_press(crate::instant::switching(move |s: &mut App, _: &mut Tx| s.show_budget_bills(category, span)))
             .child(cell(0, row().gap(9.0).items_center().min_w(0.0)
                 .child(badges::bill(k, &name, "").disc(badge))
                 .child(text(name.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate().shrink().min_w(0.0)), false))

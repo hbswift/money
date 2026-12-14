@@ -5,6 +5,7 @@ use rune::{Color, El, TextStyle, Tx, col, row, text};
 use rune_kit::{Checkbox, Kit, SegmentedControl, Select, SelectOption};
 
 use super::{Dialog, Filters};
+use crate::instant::PickNow;
 use crate::app::App;
 use crate::model::book::plural;
 use crate::model::expenses::Scope;
@@ -272,7 +273,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     }
     let code = s.data.currency().map_or("", |c| c.code).to_owned();
     let dataset = SegmentedControl::new(&["Bills", "Snapshots"], Some(usize::from(d.snapshots))).label("What to export").width(None)
-        .on_pick(|s: &mut App, i: usize, _: &mut Tx| if let Some(d) = &mut s.csv.dialog { d.snapshots = i == 1; d.error = None; })
+        .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| if let Some(d) = &mut s.csv.dialog { d.snapshots = i == 1; d.error = None; })
         .build(&theme::segments(k)).key("csv/dataset");
     let mut form = FormDialog::new("csv", "Export CSV").in_book(s, k).width(535.0).open(true)
         .field(row().w_full().child(dataset))

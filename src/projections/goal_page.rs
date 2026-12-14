@@ -58,13 +58,14 @@ impl App {
                 self.projections.goals.open = Some(goal);
             }
         }
+        self.land_switch(tx);
     }
 }
 
 pub fn view(s: &App, k: &Kit, g: &Goal) -> Screen {
     let sym = s.symbol();
     let back = crate::ui::buttons::section_action("Goals").icon(&icons::CHEVRON_LEFT)
-        .on_press(|s: &mut App, _: &mut Tx| s.projections.goals.open = None).build(k).key("projections/goal-page/back");
+        .on_press(crate::instant::switching(|s: &mut App, _: &mut Tx| s.projections.goals.open = None)).build(k).key("projections/goal-page/back");
     let id = g.id;
     let update = crate::ui::buttons::primary("Update balances\u{2026}").on_press(move |s: &mut App, tx: &mut Tx| s.update_balances_for_goal(id, tx)).build(k).key("projections/goal-page/update");
     let edit = crate::ui::buttons::secondary("Edit goal\u{2026}").on_press(move |s: &mut App, _: &mut Tx| s.open_goal_form(Some(id))).build(k).key("projections/goal-page/edit");
@@ -101,7 +102,7 @@ pub fn view(s: &App, k: &Kit, g: &Goal) -> Screen {
         cards = cards.child(k.focus_ring(row().key(format!("projections/goal-page/account-{aid}")).w_full().padding(16.0).gap(12.0).items_center()
             .radius(14.0).fill(theme::card_fill(k)).border(1.0, k.c.border_weak)
             .role("button").label(format!("Open {}, {}", a.name, balance.format(sym))).focusable(true).press_on_return().cursor(rune::Cursor::Pointer).hover_fill(k.c.hover)
-            .on_press(move |s: &mut App, _: &mut Tx| { s.navigate(Route::NetWorth); s.open_account(aid); })
+            .on_press(crate::instant::switching(move |s: &mut App, _: &mut Tx| { s.navigate(Route::NetWorth); s.open_account(aid); }))
             .child(crate::ui::badges::account(k, a.category, &a.name).disc(30.0))
             .child(col().grow(1.0).w(0.0).gap(2.0)
                 .child(text(if a.archived { format!("{} (Archived)", a.name) } else { a.name.clone() }).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate())
@@ -119,7 +120,7 @@ pub fn view(s: &App, k: &Kit, g: &Goal) -> Screen {
     let scen = k.focus_ring(row().key("projections/goal-page/assumptions").items_center().gap(4.0)
         .role("button").label("Scenario assumptions").focusable(true).press_on_return()
         .cursor(rune::Cursor::Pointer).radius(6.0).hover_fill(k.c.hover)
-        .on_press(|s: &mut App, _: &mut Tx| { s.projections.goals.open = None; s.projections.view = super::View::Scenarios; })
+        .on_press(crate::instant::switching(|s: &mut App, _: &mut Tx| { s.projections.goals.open = None; s.projections.view = super::View::Scenarios; }))
         .child(text("Scenario assumptions").font(k.ty.ui_medium).color(k.c.text_accent))
         .child(icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.text_accent)), 2.0, 2.0);
     let h = |t: String, end: bool| { let x = text(t).font(k.ty.small).color(k.c.text_muted).grow(1.0).w(0.0).single_line(); if end { x.align(Align::End) } else { x } };

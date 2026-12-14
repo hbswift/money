@@ -72,7 +72,7 @@ fn a_new_empty_book_is_made_from_the_keyboard_and_opens() {
     frames(&mut rt, 1);
     rt.update(|s, _| {
         if let Some(f) = &mut s.books.new_book {
-            f.name.edit = rune::TextEdit::new("");
+            f.name.set_text("");
         }
     });
     type_text(&mut rt, "Nora");
@@ -83,7 +83,7 @@ fn a_new_empty_book_is_made_from_the_keyboard_and_opens() {
     for bad in ["a/b", "x:y", "   "] {
         rt.update(move |s, _| {
             if let Some(f) = &mut s.books.new_book {
-                f.name.edit = rune::TextEdit::new(bad);
+                f.name.set_text(bad);
             }
         });
         press(&mut rt, Key::Enter);
@@ -94,7 +94,7 @@ fn a_new_empty_book_is_made_from_the_keyboard_and_opens() {
 
     rt.update(|s, _| {
         if let Some(f) = &mut s.books.new_book {
-            f.name.edit = rune::TextEdit::new("Lena");
+            f.name.set_text("Lena");
         }
     });
     rt.click("books/new/color/rose");
@@ -124,7 +124,7 @@ fn renaming_renames_the_file_and_refuses_a_taken_name() {
     assert!(rt.state.books.rename.is_some());
     rt.update(|s, _| {
         if let Some(r) = &mut s.books.rename {
-            r.name.edit = rune::TextEdit::new("home");
+            r.name.set_text("home");
         }
     });
     press(&mut rt, Key::Enter);
@@ -132,7 +132,7 @@ fn renaming_renames_the_file_and_refuses_a_taken_name() {
     assert!(rt.state.books.rename.as_ref().is_some_and(|r| r.name.error.is_some()), "a taken name, ignoring case");
     rt.update(|s, _| {
         if let Some(r) = &mut s.books.rename {
-            r.name.edit = rune::TextEdit::new("Nora's savings");
+            r.name.set_text("Nora's savings");
         }
     });
     press(&mut rt, Key::Enter);

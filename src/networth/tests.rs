@@ -164,7 +164,7 @@ fn liabilities_and_blank_balances() {
     let mut app = App::scene(Data::new_file(), Route::NetWorth);
     app.open_add_account();
     if let Some(a) = &mut app.networth.add {
-        a.name.edit = rune::TextEdit::new("Car loan");
+        a.name.set_text("Car loan");
         a.category = AccountCategory::Loan;
     }
     let id = app.submit_add_account();
@@ -176,8 +176,8 @@ fn liabilities_and_blank_balances() {
     // What isn't an amount is still refused, under the field.
     app.open_add_account();
     if let Some(a) = &mut app.networth.add {
-        a.name.edit = rune::TextEdit::new("Card");
-        a.balance.edit = rune::TextEdit::new("12,34.567");
+        a.name.set_text("Card");
+        a.balance.set_text("12,34.567");
     }
     assert!(app.submit_add_account().is_none());
     assert!(app.networth.add.as_ref().is_some_and(|a| a.balance.error.is_some()));
@@ -231,9 +231,9 @@ fn an_account_can_start_below_zero_and_a_debt_in_credit_reads_as_a_credit() {
     let mut app = App::scene(demo::data(), Route::NetWorth);
     app.open_add_account();
     if let Some(a) = &mut app.networth.add {
-        a.name.edit = rune::TextEdit::new("Overdrawn current account");
+        a.name.set_text("Overdrawn current account");
         a.category = AccountCategory::Cash;
-        a.balance.edit = rune::TextEdit::new("\u{2212}$120.00");
+        a.balance.set_text("\u{2212}$120.00");
     }
     let id = app.submit_add_account().unwrap_or_else(|| panic!("an overdrawn opening balance is accepted"));
     assert_eq!(app.data.latest_balance(id), Some(Money::from_cents(-12_000)));

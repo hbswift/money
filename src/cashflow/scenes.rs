@@ -123,7 +123,7 @@ pub const SCENES: &[Scene] = &[
         home(s, d);
         form(s);
         if let Some(f) = &mut s.cashflow.form {
-            f.amount.edit = rune::TextEdit::new("500");
+            f.amount.set_text("500");
         }
     }),
     ("cashflow-income-pay-single", |s| {
@@ -135,7 +135,7 @@ pub const SCENES: &[Scene] = &[
         let mut tx = rune::Tx::default();
         if let Some(id) = s.data.pay.people.first().map(|p| p.id) { s.fill_receipt_from_pay(id, &mut tx); }
         if let Some(f) = &mut s.cashflow.form {
-            f.amount.edit = rune::TextEdit::new("2,840.00");
+            f.amount.set_text("2840.00");
         }
     }),
     ("cashflow-income-pay-check", |s| {
@@ -162,7 +162,7 @@ pub const SCENES: &[Scene] = &[
         form(s);
         let day = on(s, 2026, 11, 21);
         if let Some(f) = &mut s.cashflow.form {
-            f.amount.edit = rune::TextEdit::new("0");
+            f.amount.set_text("0");
             f.date = crate::ui::DateDraft::new(day);
         }
         s.save_receipt(false, false);
@@ -171,7 +171,7 @@ pub const SCENES: &[Scene] = &[
         income(s);
         form(s);
         if let Some(f) = &mut s.cashflow.form {
-            f.amount.edit = rune::TextEdit::new("125.00");
+            f.amount.set_text("125.00");
             f.source = crate::ui::TextDraft::new("Etsy shop");
         }
         s.save_receipt(true, false);
@@ -181,7 +181,7 @@ pub const SCENES: &[Scene] = &[
         form(s);
         let day = on(s, 2026, 11, 6);
         if let Some(f) = &mut s.cashflow.form {
-            f.amount.edit = rune::TextEdit::new("2,842.81");
+            f.amount.set_text("2842.81");
             f.source = crate::ui::TextDraft::new("Alex");
             f.date = crate::ui::DateDraft::new(day);
         }

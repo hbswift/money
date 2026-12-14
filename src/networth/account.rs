@@ -46,7 +46,7 @@ pub fn view(s: &App, cx: &mut rune::Cx<App>, k: &Kit, a: &Account, layer: &mut V
         .control_size(rune_kit::ControlSize::Regular)
         .icon(&icons::CHEVRON_LEFT)
         .help("Back to all accounts")
-        .on_press(|s: &mut App, _: &mut Tx| s.close_account())
+        .on_press(crate::instant::switching(|s: &mut App, _: &mut Tx| s.close_account()))
         .build(&link).ml(-16.0).mr(-5.0)
         .key("networth/account/back");
     let edit = buttons::secondary("Edit account\u{2026}")

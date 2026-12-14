@@ -227,7 +227,7 @@ fn a_staged_adjustment_is_asked_about_and_goes_with_its_last_bill() {
     app.open_saved_pair(e, l);
     app.open_saved_payments(m);
     if let Some(a) = app.networth.saved.as_mut().and_then(|f| f.adjust.as_mut()) {
-        a.draft.edit = rune::TextEdit::new("-100");
+        a.draft.set_text("-100");
     }
     app.apply_saved_adjustment();
     app.open_saved_payments(m);

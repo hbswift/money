@@ -91,7 +91,8 @@ fn form(s: &mut App) -> &mut BillForm {
 /// a large balance needs horizontal scrolling in the editor.
 fn amount(s: &App, k: &Kit, f: &BillForm) -> El {
     let a = &f.amount;
-    let shown = if a.edit.text.is_empty() { "0.00" } else { &a.edit.text };
+    let shown = if a.edit.text.is_empty() { "0.00".to_owned() } else { crate::model::grouping::drawn(&a.edit.text) };
+    let shown = shown.as_str();
     let symbol = s.symbol();
     let measure = |size| {
         rune::text::measure(shown, &[], theme::display(size), None).0.ceil()
@@ -105,8 +106,13 @@ fn amount(s: &App, k: &Kit, f: &BillForm) -> El {
         .plain().caret_color(theme::blue(k)).text_style(theme::display(size)).width(Some(width)).height(56.0)
         .leading(text(symbol.to_owned()).font(theme::display(size * 0.86)).color(k.c.text_muted).mr(-4.0))
         .invalid(a.error.is_some())
+        .replace_ranges(crate::ui::grouping::commas(&a.edit.text))
         .on_edit(|s: &mut App| &mut form(s).amount.edit)
-        .on_change(|s: &mut App, _: &mut Tx| form(s).amount.error = None)
+        .on_change(|s: &mut App, _: &mut Tx| {
+            let a = &mut form(s).amount;
+            crate::ui::grouping::draw(&mut a.edit, &mut a.prior);
+            a.error = None;
+        })
         .build(k).key("expenses/bill/amount").help(help);
     let mut line = col().w_full().items_center().pt(5.0).pb(6.0)
         .child(text("Amount").font(k.ty.ui_medium).color(k.c.text_muted))

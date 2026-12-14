@@ -194,12 +194,12 @@ fn invalid_bills_are_refused_with_inline_errors() {
     let groceries = category(&rt.state.data, "Groceries");
     if let Some(f) = &mut rt.state.expenses.form {
         f.category = Some(groceries);
-        f.amount.edit = rune::TextEdit::new("0");
+        f.amount.set_text("0");
     }
     assert!(rt.state.submit_bill_form().is_none());
     assert!(rt.state.expenses.form.as_ref().is_some_and(|f| f.amount.error.is_some()));
     if let Some(f) = &mut rt.state.expenses.form {
-        f.amount.edit = rune::TextEdit::new("-12.50");
+        f.amount.set_text("-12.50");
     }
     let id = rt.state.submit_bill_form();
     assert_eq!(id.and_then(|id| rt.state.data.bill(id)).map(|b| b.amount), Some(Money::from_cents(-1_250)));
@@ -377,7 +377,7 @@ fn add_and_archive_a_category() {
 
     // A duplicate name is refused.
     rt.state.open_add_category();
-    rt.state.expenses.category_form.name.edit = rune::TextEdit::new("water");
+    rt.state.expenses.category_form.name.set_text("water");
     assert!(rt.state.submit_category_form().is_none());
     assert!(rt.state.expenses.category_form.name.error.is_some());
     rt.state.expenses.categories = Some(CategoriesDialog::List);

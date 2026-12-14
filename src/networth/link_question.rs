@@ -162,7 +162,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     ConfirmDialog::new("networth/link-question", title, first)
         .width(440.0).open(true).cancel_is_default()
         .body(body)
-        .confirm(confirm, |s: &mut App, tx: &mut Tx| s.answer_link_question(tx))
+        .confirm(confirm, crate::instant::switching(|s: &mut App, tx: &mut Tx| s.answer_link_question(tx)))
         .on_cancel(|s: &mut App, _: &mut Tx| {
             s.networth.link_question = None;
             // An approval given on the way here was for the change just cancelled.

@@ -20,7 +20,12 @@ pub(super) fn build(s: &App, k: &Kit, p: &Person, now: &Breakdown, width: f32) -
         .leading(text(sym.to_owned()).font(theme::body(17.0, 500.0, 21.0)).color(k.c.text_muted).pl(4.0))
         .trailing(text("per year").font(k.ty.small).color(k.c.text_muted).pr(3.0))
         .invalid(!empty && parsed.is_err()).caret_color(theme::blue(k))
+        .replace_ranges(crate::ui::grouping::commas(&draft.edit.text))
         .on_edit(|s: &mut App| &mut s.pay.what_if.edit)
+        .on_change(|s: &mut App, _: &mut Tx| {
+            let d = &mut s.pay.what_if;
+            crate::ui::grouping::draw(&mut d.edit, &mut d.prior);
+        })
         .build(&look).key("pay/what-if");
     let head = row().w_full().items_center()
         .child(text("Try another salary").font(theme::SECTION_TITLE).color(k.c.text_base).role("heading").grow(1.0))

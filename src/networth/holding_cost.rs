@@ -21,7 +21,7 @@ pub fn cost_field(s: &App, k: &Kit, f: &HoldingForm) -> El {
     let shares = crate::model::holdings::Quantity::parse(&f.shares.edit.text).ok();
     let help = match (f.kind, shares) {
         (super::holding_form::FormKind::Ticker, Some(q)) if q.plain() == "1" => "Use the cost of the share you still own. Update this amount if your share count changes.".to_owned(),
-        (super::holding_form::FormKind::Ticker, Some(q)) if !q.is_zero() => format!("Use the cost of all {} shares you still own. Update this amount if your share count changes.", q.plain()),
+        (super::holding_form::FormKind::Ticker, Some(q)) if !q.is_zero() => format!("Use the cost of all {} shares you still own. Update this amount if your share count changes.", crate::model::grouping::drawn(&q.plain())),
         _ => "Enter the total cost of what you still own. Update it if the quantity changes.".to_owned(),
     };
     let changed = f.opened_quantity.is_some() && shares != f.opened_quantity && !f.cost.edit.text.trim().is_empty();

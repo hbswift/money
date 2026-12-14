@@ -9,6 +9,7 @@ use rune::{Align, El, Tx, col, el, icon, row, text};
 use rune_kit::{Cell, Kit, Select, SelectOption, SortDir, Table, TableColumn, TableStyle, TextInput};
 
 use super::summary::category_label;
+use crate::instant::PickNow;
 use crate::app::App;
 use crate::model::expenses::Scope;
 use crate::model::{BillId, CategoryId, Data};
@@ -41,7 +42,7 @@ pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &crate::model::
     let tab = if ui.payees_tab { 2 } else { usize::from(ui.grid_tab) };
     let tabs = rune_kit::SegmentedControl::new(&["Bills", grid_label, "Payees"], Some(tab))
         .label("Show").as_tabs().scrolls(false)
-        .on_pick(|s: &mut App, i: usize, _: &mut Tx| s.set_lower_tab(i))
+        .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| s.set_lower_tab(i))
         .build(&theme::segments(k)).key("expenses/lower-tabs");
     let export = rune_kit::Button::new("Export CSV\u{2026}").variant(rune_kit::ButtonVariant::Neutral)
         .control_size(rune_kit::ControlSize::Small).icon(&icons::FILE)
@@ -134,7 +135,7 @@ pub fn outside_line(s: &App, k: &Kit) -> Option<El> {
     s.expenses.outside?;
     Some(row().key("expenses/outside").w_full().gap(10.0).items_center().role("status")
         .child(text("Bill added outside this period.").font(k.ty.ui).color(k.c.text_muted))
-        .child(ui::buttons::section_action("Show bill").on_press(|s: &mut App, tx: &mut Tx| s.show_outside_bill(tx)).build(k).key("expenses/outside/show"))
+        .child(ui::buttons::section_action("Show bill").on_press(crate::instant::switching(|s: &mut App, tx: &mut Tx| s.show_outside_bill(tx))).build(k).key("expenses/outside/show"))
         .child(ui::buttons::section_action("Dismiss").on_press(|s: &mut App, _: &mut Tx| s.expenses.outside = None).build(k).key("expenses/outside/dismiss")))
 }
 
@@ -144,7 +145,7 @@ pub fn budget_line(s: &App, d: &Data, k: &Kit, drill: &super::Drill, ids: &[Bill
     let dates = crate::model::periods::range_words(drill.span);
     let Some(category) = drill.category else {
         return line.child(crate::ui::chip::Chip::new(dates.clone()).max_width(260.0)
-                .on_remove("expenses/drill-dates/remove", |s: &mut App, _: &mut Tx| s.end_drill())
+                .on_remove("expenses/drill-dates/remove", crate::instant::switching(|s: &mut App, _: &mut Tx| s.end_drill()))
                 .build(k).key("expenses/drill-dates").label(dates))
             .child(text(format!("{}  \u{b7}  {}", crate::model::book::plural(ids.len(), "bill"), sum.format(s.symbol()))).font(theme::tabular(k.ty.ui)).color(k.c.text_base).single_line());
     };
@@ -157,7 +158,7 @@ pub fn budget_line(s: &App, d: &Data, k: &Kit, drill: &super::Drill, ids: &[Bill
     line.child(text(dates).font(k.ty.ui).color(k.c.text_muted).single_line())
         .child(text(format!("{}  \u{b7}  {}", crate::model::book::plural(ids.len(), "bill"), sum.format(s.symbol()))).font(theme::tabular(k.ty.ui)).color(k.c.text_base).single_line())
         .child(el().grow(1.0))
-        .child(ui::buttons::section_action("Back to budgets").on_press(|s: &mut App, _: &mut Tx| s.set_expenses_view(super::View::Budgets)).build(k).key("expenses/budget-back"))
+        .child(ui::buttons::section_action("Back to budgets").on_press(crate::instant::switching(|s: &mut App, _: &mut Tx| s.set_expenses_view(super::View::Budgets))).build(k).key("expenses/budget-back"))
 }
 
 fn actions(k: &Kit, current: Option<BillId>) -> El {

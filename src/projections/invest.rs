@@ -12,6 +12,7 @@
 //! `projections/invest/answer`, `…/paid-in`, `…/growth`, the chart `…/chart`, rows
 //! `…/after-{years}`, the example `…/example`.
 
+use crate::instant::PickNow;
 use crate::ui::edits::OffWhenLocked;
 use rune::{Align, El, TextEdit, Tx, col, row, text};
 use rune_kit::{Field as KitField, Kit, SegmentedControl, Select, SelectAppearance, SelectState, TextInput};
@@ -30,6 +31,22 @@ use crate::ui::{MoneyText, card, section};
 pub struct Cell {
     pub edit: TextEdit,
     pub error: Option<String>,
+    /// The amount's field as its last change left it (`ui::grouping::draw` keeps it).
+    pub prior: crate::ui::grouping::Prior,
+}
+
+impl Cell {
+    pub fn new(text: impl Into<String>) -> Cell {
+        Cell { edit: TextEdit::new(text), error: None, prior: Default::default() }
+    }
+
+    /// Replaces the Amount cell's text as the app sets it (focus kept, caret at the end), drawn
+    /// grouped through the one call that keeps the drawing and `prior` in step. Only tests set
+    /// a cell's text: the app's cells are typed in.
+    #[cfg(test)]
+    pub fn set_amount_text(&mut self, text: impl Into<String>) {
+        crate::ui::grouping::set_text(&mut self.edit, &mut self.prior, text);
+    }
 }
 
 /// The view's transient state: the fields while typed in, the cadence menu, the chart hover.
@@ -80,7 +97,13 @@ fn cell(f: &Form, input: Input) -> Option<&Cell> {
 fn lens(input: Input) -> impl for<'a> Fn(&'a mut App) -> &'a mut TextEdit + Clone + 'static {
     move |s: &mut App| {
         let current = shown(&s.data.invest, input);
-        &mut slot(&mut s.projections.invest, input).get_or_insert_with(|| Cell { edit: TextEdit::new(current), error: None }).edit
+        &mut slot(&mut s.projections.invest, input).get_or_insert_with(|| {
+            let mut c = Cell::new(current);
+            if input == Input::Amount {
+                crate::ui::grouping::draw(&mut c.edit, &mut c.prior);
+            }
+            c
+        }).edit
     }
 }
 
@@ -89,6 +112,9 @@ impl App {
     pub fn invest_typed(&mut self, input: Input) {
         let symbol = self.symbol().to_owned();
         let Some(c) = slot(&mut self.projections.invest, input).as_mut() else { return };
+        if input == Input::Amount {
+            crate::ui::grouping::draw(&mut c.edit, &mut c.prior);
+        }
         let typed = c.edit.text.clone();
         let mut plan = self.data.invest;
         let result = match input {
@@ -152,6 +178,9 @@ fn typed(s: &App, k: &Kit, input: Input, (label, placeholder): (&str, &str), wid
         .on_change(move |s: &mut App, _: &mut Tx| s.invest_typed(input))
         .on_submit(move |s: &mut App, _: &mut Tx| s.invest_committed(input))
         .on_blur(move |s: &mut App, _: &mut Tx| s.invest_committed(input));
+    if input == Input::Amount {
+        field = field.replace_ranges(crate::ui::grouping::commas(&edit.text));
+    }
     if let Some(l) = lead {
         field = field.leading(affix(l).pl(8.0));
     }
@@ -214,13 +243,13 @@ fn inputs(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     let when = SegmentedControl::new(&["The beginning", "The end"], Some(usize::from(!p.at_beginning))).off_when_locked()
         .label("It goes in at")
         .width(None)
-        .on_pick(|s: &mut App, i: usize, _: &mut Tx| s.set_invest(|p| p.at_beginning = i == 0))
+        .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| s.set_invest(|p| p.at_beginning = i == 0))
         .build(k)
         .key("projections/invest/when");
     let compounding = SegmentedControl::new(&["Yearly", "Monthly"], Some(usize::from(p.compounding == Compounding::Monthly))).off_when_locked()
         .label("Compounding")
         .width(None)
-        .on_pick(|s: &mut App, i: usize, _: &mut Tx| s.set_invest(|p| p.compounding = if i == 1 { Compounding::Monthly } else { Compounding::Yearly }))
+        .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| s.set_invest(|p| p.compounding = if i == 1 { Compounding::Monthly } else { Compounding::Yearly }))
         .build(k)
         .key("projections/invest/compounding");
     let labelled = |label: &str, control: El, under: String| {

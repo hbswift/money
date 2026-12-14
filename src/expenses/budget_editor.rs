@@ -43,12 +43,10 @@ impl App {
         let year = self.budget_place().year;
         let rows = self.data.budget_categories(year).into_iter().map(|category| {
             let t = self.data.target(category, year);
-            let mut amount = AmountDraft::grouped(t.map(|t| t.0));
-            if let Some((m, _)) = t
-                && m.cents() % 100 == 0
-            {
-                amount.edit = rune::TextEdit::new(crate::model::group_thousands((m.cents() / 100).unsigned_abs()));
-            }
+            let amount = match t {
+                Some((m, _)) if m.cents() % 100 == 0 => AmountDraft::with_text((m.cents() / 100).unsigned_abs().to_string()),
+                _ => AmountDraft::grouped(t.map(|t| t.0)),
+            };
             EditorRow { category, amount, cadence: t.map(|t| t.1).unwrap_or_default(), menu: SelectState::default() }
         }).collect();
         self.expenses.budget_editor = Some(BudgetEditor { year, first: !self.data.has_targets(year), rows, error: None, spare: EditorRow::default() });

@@ -113,7 +113,7 @@ fn held_at_is_typed_once_kept_by_add_another_and_offered_afterwards() {
     // Too long a name is refused under the field.
     rt.update(|s, _| {
         if let Some(f) = &mut s.networth.add {
-            f.place.edit = rune::TextEdit::new("x".repeat(41));
+            f.place.set_text("x".repeat(41));
         }
     });
     press(&mut rt, Key::Enter);
@@ -131,7 +131,7 @@ fn edit_account_moves_it_to_another_place_or_none() {
     assert_eq!(rt.state.networth.edit.as_ref().map(|f| f.place.value().to_owned()).as_deref(), Some("Fidelity"));
     rt.update(|s, _| {
         if let Some(f) = &mut s.networth.edit {
-            f.place.edit = rune::TextEdit::new("Vanguard");
+            f.place.set_text("Vanguard");
         }
     });
     rt.click("networth/edit/submit");
@@ -145,7 +145,7 @@ fn edit_account_moves_it_to_another_place_or_none() {
     rt.update(move |s, _| {
         s.open_edit_account(roth);
         if let Some(f) = &mut s.networth.edit {
-            f.place.edit = rune::TextEdit::new("");
+            f.place.set_text("");
         }
         s.submit_edit_account();
     });
@@ -180,7 +180,7 @@ fn update_balances_lists_the_same_groups_and_tab_walks_straight_down() {
     let checking_id = id(&rt, "Everyday Checking");
     rt.update(move |s, _| {
         if let Some(l) = s.networth.update.as_mut().and_then(|f| f.lines.iter_mut().find(|l| l.account == checking_id)) {
-            l.amount.edit = rune::TextEdit::new("1000");
+            l.amount.set_text("1000");
         }
     });
     frames(&mut rt, 2);

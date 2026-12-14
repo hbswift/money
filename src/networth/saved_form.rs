@@ -145,7 +145,7 @@ impl App {
         let adj = f.lines.iter().find(|l| l.account == account).and_then(|l| l.adjustment);
         let mut draft = AmountDraft::grouped(adj);
         if adj.is_none() {
-            draft.edit = rune::TextEdit::default();
+            draft.set_text("");
         }
         f.adjust = Some(Adjust { account, draft });
     }

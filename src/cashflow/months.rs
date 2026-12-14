@@ -282,7 +282,7 @@ pub fn detail_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .child(line("Savings rate", rate.map_or(dash, rate_words), false, false));
     let link = |key: &str, words: String, on: bool, f: fn(&mut App, Period)| {
         crate::ui::buttons::section_action(words).disabled(!on)
-            .on_press(move |s: &mut App, _: &mut Tx| { s.cashflow.month = None; f(s, p); })
+            .on_press(crate::instant::switching(move |s: &mut App, _: &mut Tx| { s.cashflow.month = None; f(s, p); }))
             .build(k).key(key.to_owned())
     };
     let entries = if f.receipts == 1 { "View 1 income entry".to_owned() } else { format!("View {} income entries", f.receipts) };

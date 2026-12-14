@@ -52,9 +52,10 @@ pub fn controls(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     let by = Select::new("networth/portfolio/by", &labels).label("Group holdings")
         .current(Some(if s.networth.portfolio.by == By::Kind { "By kind" } else { "By holding" }))
         .open_state(&s.networth.portfolio.by_menu, |s: &mut App| &mut s.networth.portfolio.by_menu)
-        .on_choose(|s: &mut App, chosen: &str, _: &mut Tx| {
+        .on_choose(|s: &mut App, chosen: &str, tx: &mut Tx| {
             s.networth.portfolio.by = if chosen == "By kind" { By::Kind } else { By::Holding };
             s.networth.portfolio.kind = None;
+            s.land_switch(tx);
         })
         .build(&quiet, layer);
     let add = rune_kit::Button::new("Add holding\u{2026}").variant(rune_kit::ButtonVariant::Neutral).control_size(rune_kit::ControlSize::Small).icon(&icons::PLUS)
@@ -81,8 +82,8 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> El {
     let mut head = row().w_full().min_h(28.0).gap(16.0).items_center()
         .child(text(title.clone()).font(theme::SECTION_TITLE).color(k.c.text_base).role("heading"));
     if let Some(kd) = st.kind {
-        head = head.child(crate::ui::chip::Chip::new(kd.label()).on_remove("networth/portfolio/kind-remove", |s: &mut App, _: &mut Tx| s.networth.portfolio.kind = None).build(k).key("networth/portfolio/kind-chip"))
-            .child(crate::ui::buttons::section_action("All kinds").on_press(|s: &mut App, _: &mut Tx| s.networth.portfolio.kind = None).build(k).key("networth/portfolio/all-kinds"));
+        head = head.child(crate::ui::chip::Chip::new(kd.label()).on_remove("networth/portfolio/kind-remove", crate::instant::switching(|s: &mut App, _: &mut Tx| s.networth.portfolio.kind = None)).build(k).key("networth/portfolio/kind-chip"))
+            .child(crate::ui::buttons::section_action("All kinds").on_press(crate::instant::switching(|s: &mut App, _: &mut Tx| s.networth.portfolio.kind = None)).build(k).key("networth/portfolio/all-kinds"));
     }
     head = head.child(el().grow(1.0));
     if !compact {
@@ -158,7 +159,7 @@ fn groups_table(s: &App, k: &Kit, p: &Portfolio, by: By, compact: bool) -> El {
         let mut r = row().key(format!("networth/portfolio/group-{}", g.key)).w_full().h(row_h).gap(9.0).items_center()
             .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak).role("button").focusable(true).press_on_return().cursor(rune::Cursor::Pointer).hover_fill(k.c.hover)
             .label(label)
-            .on_press(move |s: &mut App, _: &mut Tx| if by_kind { s.networth.portfolio.kind = kind; } else { s.networth.portfolio.group = Some(key.clone()); })
+            .on_press(crate::instant::switching(move |s: &mut App, _: &mut Tx| if by_kind { s.networth.portfolio.kind = kind; } else { s.networth.portfolio.group = Some(key.clone()); }))
             .child(cell(0, lead, false))
             .child(cell(1, text(g.accounts.to_string()).font(theme::tabular(k.ty.ui)).color(k.c.text_base), true));
         let mut n = 2;
@@ -253,7 +254,7 @@ fn review_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         };
         t = t.child(row().key(format!("networth/portfolio/review-{id}")).w_full().h(57.0).gap(10.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
             .role("button").focusable(true).press_on_return().cursor(rune::Cursor::Pointer).hover_fill(k.c.hover).label(format!("Review balances for {}", a.name))
-            .on_press(move |s: &mut App, _: &mut Tx| { s.networth.portfolio.review = false; s.open_account(id); })
+            .on_press(crate::instant::switching(move |s: &mut App, _: &mut Tx| { s.networth.portfolio.review = false; s.open_account(id); }))
             .child(cell(0, text(a.name.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate(), false))
             .child(cell(1, {
                 let figure = text(x.balance.map_or_else(|| "Not recorded".to_owned(), |b| b.format(sym))).font(theme::tabular(k.ty.ui)).color(k.c.text_base);
@@ -325,7 +326,7 @@ pub fn group_page(s: &App, k: &Kit, g: &Group, p: &Portfolio) -> crate::ui::Scre
     let sym = s.symbol();
     let members = d.group_members(&g.members);
     let back = crate::ui::buttons::section_action("Holdings").icon(&icons::CHEVRON_LEFT)
-        .on_press(|s: &mut App, _: &mut Tx| s.networth.portfolio.group = None).build(k).key("networth/portfolio/back");
+        .on_press(crate::instant::switching(|s: &mut App, _: &mut Tx| s.networth.portfolio.group = None)).build(k).key("networth/portfolio/back");
     let add = crate::ui::buttons::primary("Add holding\u{2026}").icon(&icons::PLUS)
         .on_press(|s: &mut App, tx: &mut Tx| s.open_choose_holding_account(tx)).build(k).key("networth/portfolio/group-add");
     let ticker = g.kind == Some(KindKey::Ticker);
@@ -378,7 +379,7 @@ pub fn group_page(s: &App, k: &Kit, g: &Group, p: &Portfolio) -> crate::ui::Scre
         let share = g.value.is_positive().then(|| (value.to_units_f64() / g.value.to_units_f64()) as f32);
         t = t.child(row().key(format!("networth/portfolio/position-{id}")).w_full().h(53.0).gap(15.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
             .role("button").focusable(true).press_on_return().cursor(rune::Cursor::Pointer).hover_fill(k.c.hover).label(format!("Review {} in {acc}", g.label))
-            .on_press(move |s: &mut App, _: &mut Tx| { s.networth.portfolio.group = None; s.open_account(id); })
+            .on_press(crate::instant::switching(move |s: &mut App, _: &mut Tx| { s.networth.portfolio.group = None; s.open_account(id); }))
             .child(cell(0, text(acc.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate(), false))
             .child(cell(1, text(if *known { amount_words(*units) } else { "\u{2014}".into() }).font(theme::tabular(k.ty.ui)).color(k.c.text_base), true))
             .child(cell(2, text(match price {

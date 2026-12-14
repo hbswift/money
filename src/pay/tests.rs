@@ -202,12 +202,12 @@ fn bonuses_and_raises_change_the_coming_years() {
     rt.update(|s, _| {
         s.open_add_bonus();
         if let Some(f) = &mut s.pay.bonus_form {
-            f.name.edit = rune::TextEdit::new("Retention");
+            f.name.set_text("Retention");
             f.percent = false;
-            f.amount.edit = rune::TextEdit::new("8000");
+            f.amount.set_text("8000");
             f.once = true;
-            f.year.edit = rune::TextEdit::new("2027");
-            f.withholding.edit = rune::TextEdit::new("25");
+            f.year.set_text("2027");
+            f.withholding.set_text("25");
         }
     });
     frames(&mut rt, 2);
@@ -223,7 +223,7 @@ fn bonuses_and_raises_change_the_coming_years() {
         s.open_add_bonus();
         if let Some(f) = &mut s.pay.bonus_form {
             f.once = true;
-            f.year.edit = rune::TextEdit::new("soon");
+            f.year.set_text("soon");
         }
         s.submit_bonus();
     });
@@ -250,8 +250,8 @@ fn bonuses_and_raises_change_the_coming_years() {
     assert_eq!(form.years.iter().map(|(y, d)| (*y, d.value().to_owned())).collect::<Vec<_>>()[..2], [(2027, "3".to_owned()), (2028, "8".to_owned())]);
     rt.update(|s, _| {
         if let Some(f) = &mut s.pay.raise_form {
-            f.usual.edit = rune::TextEdit::new("4");
-            f.years[2].1.edit = rune::TextEdit::new("0");
+            f.usual.set_text("4");
+            f.years[2].1.set_text("0");
         }
     });
     rt.click("pay/raises/submit");
@@ -264,7 +264,7 @@ fn bonuses_and_raises_change_the_coming_years() {
     rt.update(|s, _| {
         s.open_raises();
         if let Some(f) = &mut s.pay.raise_form {
-            f.usual.edit = rune::TextEdit::new("lots");
+            f.usual.set_text("lots");
         }
         s.submit_raises();
     });

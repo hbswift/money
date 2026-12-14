@@ -109,7 +109,7 @@ pub(super) fn household(s: &App, k: &Kit, width: f32) -> El {
         let person = entry(&p.name, net, ink).key(format!("pay/household-{}", p.id)).role("button").focusable(true)
             .press_on_return().cursor(Cursor::Pointer).radius(5.0).hover_fill(k.c.hover)
             .label(format!("Show {}’s pay, {} a year", p.name, net.format(sym)))
-            .on_press(move |s: &mut App, _: &mut Tx| s.show_person_at(i));
+            .on_press(crate::instant::switching(move |s: &mut App, _: &mut Tx| s.show_person_at(i)));
         list = list.child(k.focus_ring(person, 2.0, 2.0));
     }
     if !h.bonus_net.is_zero() {

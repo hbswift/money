@@ -8,6 +8,7 @@
 //! `pay/bonus-form` (`/name`, `/how`, `/rate`, `/amount`, `/when`, `/year`, `/withholding`,
 //! `/remove`).
 
+use crate::instant::PickNow;
 use crate::ui::edits::OffWhenLocked;
 use rune::{El, Tx, col, row};
 use rune_kit::{Button, ButtonVariant, ControlSize, Field, Kit, SegmentedControl, Select, SelectAppearance, SelectState};
@@ -278,7 +279,7 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
         let how = SegmentedControl::new(&["A percentage", "An amount each payday"], Some(usize::from(!f.percent))).off_when_locked()
             .label("It is")
             .width(None)
-            .on_pick(|s: &mut App, i: usize, _: &mut Tx| line_form(s).percent = i == 0)
+            .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| line_form(s).percent = i == 0)
             .build(k)
             .key("pay/line-form/how");
         let value = if f.percent {
@@ -333,7 +334,7 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
         let how = SegmentedControl::new(&["A percentage of salary", "An amount"], Some(usize::from(!f.percent))).off_when_locked()
             .label("It is")
             .width(None)
-            .on_pick(|s: &mut App, i: usize, _: &mut Tx| bonus_form(s).percent = i == 0)
+            .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| bonus_form(s).percent = i == 0)
             .build(k)
             .key("pay/bonus-form/how");
         let value = if f.percent {
@@ -348,7 +349,7 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
         let when = SegmentedControl::new(&["Every year", "Once"], Some(usize::from(f.once))).off_when_locked()
             .label("Paid")
             .width(None)
-            .on_pick(|s: &mut App, i: usize, _: &mut Tx| bonus_form(s).once = i == 1)
+            .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| bonus_form(s).once = i == 1)
             .build(k)
             .key("pay/bonus-form/when");
         let withholding = LabeledInput::new(&f.withholding, "Withheld, %")

@@ -35,7 +35,7 @@ fn line(s: &App, k: &Kit, sig: &Signal) -> Option<Line> {
     let sym = s.symbol();
     let d = &s.data;
     let small = |label: String, key: String, f: Action| {
-        buttons::secondary(label).icon(&icons::PLUS).control_size(rune_kit::ControlSize::Small).on_press(move |s: &mut App, tx: &mut Tx| f(s, tx)).build(k).key(key)
+        buttons::secondary(label).icon(&icons::PLUS).control_size(rune_kit::ControlSize::Small).on_press(move |s: &mut App, tx: &mut Tx| { f(s, tx); s.land_switch(tx); }).build(k).key(key)
     };
     Some(match sig.clone() {
         Signal::Reminder { id, occurrence, matches, .. } => {
@@ -46,7 +46,7 @@ fn line(s: &App, k: &Kit, sig: &Signal) -> Option<Line> {
             Line { key: "overview/month/reminder".into(), mark: crate::ui::badges::bill(k, &category, &r.payee).disc(30.0), title: r.payee.clone(), under: "Usually logged by now".into(), end: End::Button(button), said, open: None, then: None }
         }
         Signal::Reminders(n) => {
-            let button = { let _looking = crate::ui::edits::looking(); buttons::secondary("View reminders") }.control_size(rune_kit::ControlSize::Small).on_press(open_reminders).build(k).key("overview/month/reminders-action");
+            let button = { let _looking = crate::ui::edits::looking(); buttons::secondary("View reminders") }.control_size(rune_kit::ControlSize::Small).on_press(crate::instant::switching(open_reminders)).build(k).key("overview/month/reminders-action");
             Line { key: "overview/month/reminders".into(), mark: Mark(&icons::CALENDAR, theme::book_ink(k, s.book_color())).disc(30.0), title: format!("{n} reminders to review"), under: "Usually logged by now".into(), end: End::Button(button), said: format!("{n} reminders to review"), open: None, then: None }
         }
         Signal::Budget { category, spent, limit } => {
@@ -73,13 +73,13 @@ fn line(s: &App, k: &Kit, sig: &Signal) -> Option<Line> {
             // The review only looks (its rows' actions follow the book's own lock).
             let _looking = crate::ui::edits::looking();
             let button = buttons::secondary(label).control_size(rune_kit::ControlSize::Small)
-                .on_press(move |s: &mut App, _: &mut Tx| {
+                .on_press(crate::instant::switching(move |s: &mut App, _: &mut Tx| {
                     // This month's review, over dates that hold it (not a period chosen earlier).
                     s.navigate(Route::CashFlow);
                     s.cashflow.drill = None;
                     s.cashflow.period = None;
                     s.cashflow.review = Some(month);
-                }).build(k).key("overview/month/gaps-action");
+                })).build(k).key("overview/month/gaps-action");
             Line { key: "overview/month/cash".into(), mark: cash_mark(k), title: "Cash flow".into(), under: format!("No bills linked to {count} loans"), end: End::Button(button), said: format!("Cash flow, no bills linked to {count} loans"), open: Some(open_cash), then: None }
         }
         Signal::Goal { id, balance, target, tenths, as_of } => {
@@ -140,9 +140,9 @@ fn build_line(s: &App, k: &Kit, l: Line, rule: bool) -> El {
             r = r.child(icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.icon_muted));
         }
         if let Some(f) = l.open {
-            r = r.on_press(f);
+            r = r.on_press(crate::instant::switching(f));
         } else if let Some(f) = l.then {
-            r = r.on_press(move |s: &mut App, tx: &mut Tx| f(s, tx));
+            r = r.on_press(move |s: &mut App, tx: &mut Tx| { f(s, tx); s.land_switch(tx); });
         }
     } else {
         r = r.label(l.said);

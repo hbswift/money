@@ -138,7 +138,7 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
             },
         )
         .open(true)
-        .confirm("Delete account", |s: &mut App, _: &mut Tx| s.confirm_delete_account())
+        .confirm("Delete account", crate::instant::switching(|s: &mut App, _: &mut Tx| s.confirm_delete_account()))
         .on_cancel(|s: &mut App, _: &mut Tx| s.networth.delete_account = None)
         .build(k, layer);
     }

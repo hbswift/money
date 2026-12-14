@@ -11,6 +11,7 @@
 //! Keys: `networth/holding` (`/submit`, `/secondary`, `/cancel`), `…/kind`, `…/ticker`,
 //! `…/name`, `…/shares`, `…/value`, `…/after`, `…/remove`; `networth/remove-holding`.
 
+use crate::instant::PickNow;
 use crate::ui::edits::OffWhenLocked;
 use rune::{El, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Field, Kit, SegmentedControl, Select, SelectAppearance, SelectOption, SelectState};
@@ -69,7 +70,7 @@ impl Default for HoldingForm {
             kind: FormKind::Ticker,
             ticker: TextDraft::default(),
             name: TextDraft::default(),
-            shares: TextDraft::default(),
+            shares: TextDraft::number(""),
             value: AmountDraft::default(),
             coin: "bitcoin".to_owned(),
             coin_menu: SelectState::default(),
@@ -109,7 +110,7 @@ impl HoldingForm {
             unit: h.unit,
             ticker: TextDraft::new(&h.ticker),
             name: TextDraft::new(&h.name),
-            shares: TextDraft::new(&if h.quantity.is_zero() { String::new() } else { h.quantity.plain() }),
+            shares: TextDraft::number(&if h.quantity.is_zero() { String::new() } else { h.quantity.plain() }),
             value: AmountDraft::new((!h.value.is_zero()).then_some(h.value)),
             cost: AmountDraft::grouped(h.cost),
             opened_quantity: Some(h.quantity),
@@ -367,7 +368,7 @@ fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &HoldingForm) {
         let kind = SegmentedControl::new(&["Ticker", "Crypto", "Metal", "Other"], at).off_when_locked()
             .label("What it is")
             .width(None)
-            .on_pick(|s: &mut App, i: usize, tx: &mut Tx| {
+            .on_pick_now(|s: &mut App, i: usize, tx: &mut Tx| {
                 let f = form(s);
                 f.kind = FormKind::ALL.get(i).copied().unwrap_or_default();
                 f.shares.error = None;
@@ -380,7 +381,7 @@ fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &HoldingForm) {
     let name = |label: &str, placeholder: &str| {
         LabeledInput::new(&f.name, label).placeholder(placeholder).key("networth/holding/name").build(k, |s: &mut App| &mut form(s).name)
     };
-    let amount_of = |label: &str, placeholder: &str| LabeledInput::new(&f.shares, label).placeholder(placeholder).key("networth/holding/shares").build(k, |s: &mut App| &mut form(s).shares);
+    let amount_of = |label: &str, placeholder: &str| LabeledInput::new(&f.shares, label).number().placeholder(placeholder).key("networth/holding/shares").build(k, |s: &mut App| &mut form(s).shares);
     // What one share, coin or ounce comes to, once both are typed.
     let per = Quantity::parse(&f.shares.edit.text).ok().filter(|q| !q.is_zero()).zip(f.value.parse(sym, false).ok().filter(|v| !v.is_zero()));
     let value_today = |each: &str, unit: fn(f64) -> f64| {
@@ -434,7 +435,7 @@ fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &HoldingForm) {
             let unit = SegmentedControl::new(&["Troy ounces", "Grams"], Some(usize::from(f.unit == WeightUnit::Gram))).off_when_locked()
                 .label("Weighed in")
                 .width(None)
-                .on_pick(|s: &mut App, i: usize, _: &mut Tx| form(s).unit = if i == 1 { WeightUnit::Gram } else { WeightUnit::TroyOunce })
+                .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| form(s).unit = if i == 1 { WeightUnit::Gram } else { WeightUnit::TroyOunce })
                 .build(k)
                 .key("networth/holding/unit");
             let u = f.unit;

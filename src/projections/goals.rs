@@ -30,7 +30,7 @@ pub struct State {
 /// A draft holding `m`, without cents when it is a whole amount (`1,500,000`).
 pub fn draft(m: Option<Money>) -> AmountDraft {
     match m {
-        Some(m) if m.cents() % 100 == 0 => AmountDraft { edit: rune::TextEdit::new(m.format_whole("")), error: None },
+        Some(m) if m.cents() % 100 == 0 => AmountDraft::with_text(m.format_whole("").replace(',', "")),
         _ => AmountDraft::grouped(m),
     }
 }
@@ -201,7 +201,7 @@ fn goal_row(s: &App, k: &Kit, g: &Goal, st: Option<&Status>, scenario: usize, co
     let mut r = row().key(format!("projections/goals/goal-{id}")).w_full().min_h(if compact { 50.0 } else { 66.0 }).gap(16.0).items_center()
         .role("button").focusable(true).press_on_return().cursor(rune::Cursor::Pointer).hover_fill(k.c.hover)
         .label(format!("Open goal {}", g.name))
-        .on_press(move |s: &mut App, _: &mut Tx| s.projections.goals.open = Some(id))
+        .on_press(crate::instant::switching(move |s: &mut App, _: &mut Tx| s.projections.goals.open = Some(id)))
         .child(lead);
     match st {
         Some(st) => {

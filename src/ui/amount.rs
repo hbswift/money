@@ -7,6 +7,7 @@
 use rune::{El, TextEdit, Tx, text};
 use rune_kit::{Field, Kit, TextInput};
 
+use super::grouping;
 use super::theme::tabular;
 use crate::model::{Money, ParseMoneyError};
 
@@ -15,18 +16,33 @@ use crate::model::{Money, ParseMoneyError};
 pub struct AmountDraft {
     pub edit: TextEdit,
     pub error: Option<String>,
+    /// What the field held after its last change (`ui::grouping::draw` keeps it).
+    pub prior: grouping::Prior,
 }
 
 impl AmountDraft {
-    /// Prefilled with `amount` as plain digits (`1234.50`), or empty.
-    pub fn new(amount: Option<Money>) -> AmountDraft {
-        AmountDraft { edit: TextEdit::new(amount.map(Money::format_plain).unwrap_or_default()), error: None }
+    /// `text` in the field, as if typed there.
+    pub fn with_text(text: impl Into<String>) -> AmountDraft {
+        let (edit, prior) = grouping::edit(text);
+        AmountDraft { edit, error: None, prior }
     }
 
-    /// A prefilled balance in a column of amounts. Keep the separator
-    /// in the editable text so selection, typing and paste agree.
+    /// Replaces the text as the app sets it (focus kept, caret at the end; the history and
+    /// "pristine" start again). The one way to change a draft's text.
+    pub fn set_text(&mut self, text: impl Into<String>) {
+        grouping::set_text(&mut self.edit, &mut self.prior, text);
+    }
+
+    /// Prefilled with `amount` (`1234.50`, `-50.00`: drawn `1,234.50`), or empty.
+    pub fn new(amount: Option<Money>) -> AmountDraft {
+        AmountDraft::with_text(amount.map(Money::format_plain).unwrap_or_default())
+    }
+
+    /// A prefilled balance in a column of amounts, signed as the screens write amounts
+    /// (`1234.50`, `−50.00`: drawn `1,234.50`). Like every prefilled value it holds no comma:
+    /// grouping is drawn (`ui::grouping`).
     pub fn grouped(amount: Option<Money>) -> AmountDraft {
-        AmountDraft { edit: TextEdit::new(amount.map(|m| m.format("")).unwrap_or_default()), error: None }
+        AmountDraft::with_text(amount.map(|m| m.format("").replace(',', "")).unwrap_or_default())
     }
 
     /// The typed amount, without touching the error.
@@ -54,11 +70,32 @@ impl AmountDraft {
 pub struct TextDraft {
     pub edit: TextEdit,
     pub error: Option<String>,
+    /// A quantity ([`TextDraft::number`]): its thousands are drawn grouped.
+    number: bool,
+    /// What a quantity's field held after its last change (`ui::grouping::draw` keeps it).
+    prior: grouping::Prior,
 }
 
 impl TextDraft {
     pub fn new(text: &str) -> TextDraft {
-        TextDraft { edit: TextEdit::new(text), error: None }
+        TextDraft { edit: TextEdit::new(text), error: None, number: false, prior: grouping::Prior::default() }
+    }
+
+    /// A quantity being typed (shares, coins, a weight), for [`LabeledInput::number`]: drawn
+    /// with its thousands grouped.
+    pub fn number(text: &str) -> TextDraft {
+        let (edit, prior) = grouping::edit(text);
+        TextDraft { edit, error: None, number: true, prior }
+    }
+
+    /// Replaces the text as the app sets it (focus kept, caret at the end; the history and
+    /// "pristine" start again).
+    pub fn set_text(&mut self, text: impl Into<String>) {
+        if self.number {
+            grouping::set_text(&mut self.edit, &mut self.prior, text);
+        } else {
+            self.edit.replace_text(text);
+        }
     }
 
     /// The text, trimmed.
@@ -79,25 +116,13 @@ impl TextDraft {
     }
 }
 
-/// Coerces a closure into the higher-ranked lens shape the kit wants.
-fn lens<S: 'static, D: 'static, T: 'static>(f: impl for<'a> Fn(&'a mut S) -> &'a mut D, g: fn(&mut D) -> &mut T) -> impl for<'a> Fn(&'a mut S) -> &'a mut T {
-    move |s| g(f(s))
-}
-
-fn edit_of(d: &mut AmountDraft) -> &mut TextEdit {
-    &mut d.edit
-}
-
-fn error_of(d: &mut AmountDraft) -> &mut Option<String> {
-    &mut d.error
-}
-
-fn text_edit_of(d: &mut TextDraft) -> &mut TextEdit {
-    &mut d.edit
-}
-
-fn text_error_of(d: &mut TextDraft) -> &mut Option<String> {
-    &mut d.error
+/// A lens to a draft's `TextEdit`, from a lens to the draft (higher-ranked closures don't
+/// compose inline).
+fn edit_of<S: 'static, D: 'static>(
+    draft: impl for<'s> Fn(&'s mut S) -> &'s mut D + Clone + 'static,
+    edit: fn(&mut D) -> &mut TextEdit,
+) -> impl for<'s> Fn(&'s mut S) -> &'s mut TextEdit + Clone + 'static {
+    move |s| edit(draft(s))
 }
 
 /// A labelled amount field showing the currency symbol and its draft's error.
@@ -190,13 +215,12 @@ impl<'a> AmountField<'a> {
 
     /// `draft` reaches the same draft this field was built from.
     pub fn build<S: 'static>(self, k: &Kit, draft: impl for<'s> Fn(&'s mut S) -> &'s mut AmountDraft + Clone + 'static) -> El {
-        let clear = lens(draft.clone(), error_of);
         let style = tabular(k.ty.ui_compact);
         let prefix = text(self.symbol.to_owned()).font(style).color(k.c.text_muted);
         let prefix = if let Some((width, _)) = self.column {
-            let contents = if self.draft.edit.text.is_empty() { &self.placeholder } else { &self.draft.edit.text };
+            let contents = if self.draft.edit.text.is_empty() { self.placeholder.clone() } else { crate::model::grouping::drawn(&self.draft.edit.text) };
             let measure = |t: &str| rune::text::measure(t, &[], style, None).0.ceil();
-            let space = width - 2.0 * k.metrics.field.unwrap_or_else(|| rune_kit::FieldMetrics::kit(k)).padding_x - 9.0 - measure(contents);
+            let space = width - 2.0 * k.metrics.field.unwrap_or_else(|| rune_kit::FieldMetrics::kit(k)).padding_x - 9.0 - measure(&contents);
             prefix.w(space.max(measure(self.symbol)))
         } else { prefix.pl(8.0) };
         let mut input = TextInput::new(&self.draft.edit)
@@ -206,8 +230,13 @@ impl<'a> AmountField<'a> {
             .text_style(style)
             .invalid(self.draft.error.is_some())
             .leading(prefix)
-            .on_edit(lens(draft, edit_of))
-            .on_change(move |s: &mut S, _: &mut Tx| *clear(s) = None)
+            .replace_ranges(grouping::commas(&self.draft.edit.text))
+            .on_edit(edit_of(draft.clone(), |d: &mut AmountDraft| &mut d.edit))
+            .on_change(move |s: &mut S, _: &mut Tx| {
+                let d = draft(s);
+                grouping::draw(&mut d.edit, &mut d.prior);
+                d.error = None;
+            })
             .select_all_on_focus(self.select_all)
             .disabled(super::edits::locked());
         if let Some((_, h)) = self.column {
@@ -239,11 +268,19 @@ pub struct LabeledInput<'a> {
     key: Option<String>,
     select_all: bool,
     help: Option<String>,
+    number: bool,
 }
 
 impl<'a> LabeledInput<'a> {
     pub fn new(draft: &'a TextDraft, label: impl Into<String>) -> LabeledInput<'a> {
-        LabeledInput { draft, label: label.into(), placeholder: String::new(), key: None, select_all: false, help: None }
+        LabeledInput { draft, label: label.into(), placeholder: String::new(), key: None, select_all: false, help: None, number: false }
+    }
+
+    /// A quantity (shares, coins, a weight): thousands are drawn grouped as it is typed
+    /// (`ui::grouping`).
+    pub fn number(mut self) -> Self {
+        self.number = true;
+        self
     }
 
     pub fn placeholder(mut self, p: impl Into<String>) -> Self {
@@ -270,14 +307,25 @@ impl<'a> LabeledInput<'a> {
     }
 
     pub fn build<S: 'static>(self, k: &Kit, draft: impl for<'s> Fn(&'s mut S) -> &'s mut TextDraft + Clone + 'static) -> El {
-        let clear = lens(draft.clone(), text_error_of);
         let mut input = TextInput::new(&self.draft.edit)
             .label(self.label.clone())
             .placeholder(self.placeholder)
             .width(None)
-            .invalid(self.draft.error.is_some())
-            .on_edit(lens(draft, text_edit_of))
-            .on_change(move |s: &mut S, _: &mut Tx| *clear(s) = None)
+            .invalid(self.draft.error.is_some());
+        if self.number {
+            input = input.replace_ranges(grouping::commas(&self.draft.edit.text));
+        }
+        let number = self.number;
+        let mut input = input
+            .on_edit(edit_of(draft.clone(), |d: &mut TextDraft| &mut d.edit))
+            .on_change(move |s: &mut S, _: &mut Tx| {
+                let d = draft(s);
+                if number {
+                    d.number = true;
+                    grouping::draw(&mut d.edit, &mut d.prior);
+                }
+                d.error = None;
+            })
             .select_all_on_focus(self.select_all)
             .disabled(super::edits::locked())
             .build(k);

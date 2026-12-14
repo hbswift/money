@@ -35,6 +35,8 @@ mod tags_tests;
 mod tests;
 #[cfg(test)]
 mod drill_tests;
+#[cfg(test)]
+mod toolbar_tests;
 
 use rune::{Cx, El, Tx, row};
 use rune_kit::{Kit, SegmentedControl, SelectState, TableState};
@@ -61,6 +63,7 @@ pub fn category_name(d: &Data, id: CategoryId) -> String {
 pub use categories::{CategoriesDialog, CategoryForm};
 pub use tags::TagsDialog;
 
+use crate::instant::PickNow;
 use crate::app::App;
 use crate::model::expenses::{Period, Scope};
 use crate::model::periods::Choice;
@@ -108,7 +111,8 @@ pub struct Ui {
     pub budget_view: budgets::BudgetView,
     /// Budgets' year, month and grid page (seeded from Spending on first arrival).
     pub budget_place: Option<budgets::Place>,
-    pub budget_year_menu: SelectState,
+    /// The Budgets year menu beside the title, while open.
+    pub budget_year_menu: bool,
     pub budget_month_menu: SelectState,
     /// The budget editor, while open.
     pub budget_editor: Option<budget_editor::BudgetEditor>,
@@ -195,7 +199,7 @@ impl Default for Ui {
         Ui {
             budget_view: Default::default(),
             budget_place: None,
-            budget_year_menu: SelectState::default(),
+            budget_year_menu: false,
             budget_month_menu: SelectState::default(),
             budget_editor: None,
             drill: None,
@@ -277,7 +281,7 @@ fn view_row(s: &App, k: &Kit, scope: Option<El>) -> El {
     let switch = SegmentedControl::new(&["Spending", "Budgets", "Recurring bills"], Some(index))
         .label("Expenses view")
         .width(Some(crate::ui::theme::segments_width(k, &["Spending", "Budgets", "Recurring bills"])))
-        .on_pick(|s: &mut App, i: usize, _: &mut Tx| s.set_expenses_view(match i { 1 => View::Budgets, 2 => View::Recurring, _ => View::Spending }))
+        .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| s.set_expenses_view(match i { 1 => View::Budgets, 2 => View::Recurring, _ => View::Spending }))
         .build(&crate::ui::theme::segments(k))
         .key("expenses/view");
     row().key("expenses/view-row").w_full().h(30.0).gap(8.0).items_center()
@@ -389,7 +393,7 @@ fn scope_switch(s: &App, k: &Kit) -> El {
     SegmentedControl::new(&["All spending", "Utilities only"], Some(usize::from(s.expenses.scope == Scope::Utilities)))
         .label("Show")
         .width(Some(crate::ui::theme::segments_width(k, &["All spending", "Utilities only"])))
-        .on_pick(|s: &mut App, i: usize, _: &mut Tx| {
+        .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| {
             s.set_expense_scope(if i == 1 { Scope::Utilities } else { Scope::All });
         })
         .build(&crate::ui::theme::segments(k))

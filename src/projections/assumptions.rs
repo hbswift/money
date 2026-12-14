@@ -14,7 +14,7 @@ use crate::ui::theme::tabular;
 use crate::ui::{MoneyText, badges, icons, series_color, theme};
 
 const RATE_W: f32 = 76.0;
-const MONTHLY_W: f32 = 95.0;
+const MONTHLY_W: f32 = 104.0;
 const END_W: f32 = 89.0;
 const GAP: f32 = 16.0;
 
@@ -62,8 +62,9 @@ pub(super) fn picker(s: &App, k: &Kit, edited: &Scenario, layer: &mut Vec<El>, (
                 tx.scroll_center_in_instant(format!("{key}-content"), format!("{key}-option-{}", sc.id));
             }
         })
-        .on_choose(|s: &mut App, id: &str, _: &mut Tx| {
+        .on_choose(|s: &mut App, id: &str, tx: &mut Tx| {
             if let Ok(n) = id.parse() { s.select_scenario(crate::model::ScenarioId(n)); }
+            s.land_switch(tx);
         }).build(k, layer).h(28.0).px(11.0).gap(7.0).max_w(202.0).radius(14.0)
         .fill(theme::card_fill(k)).border(1.0, k.c.border_weak).shadow(1.0, 4.0, k.c.black.alpha(0.09))
 }
@@ -85,9 +86,10 @@ fn menu(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
             s.projections.menu_open = false;
             s.open_rename_scenario();
         }))
-        .item(MenuItem::new("Duplicate").disabled(crate::ui::edits::locked()).key("projections/duplicate-scenario").on_select(|s: &mut App| {
+        .item(MenuItem::new("Duplicate").disabled(crate::ui::edits::locked()).key("projections/duplicate-scenario").on_select_tx(|s: &mut App, tx: &mut Tx| {
             s.projections.menu_open = false;
             s.duplicate_edited_scenario();
+            s.land_switch(tx);
         }));
     if s.data.scenarios.len() > 1 {
         m = m.separator().item(MenuItem::new("Delete…").disabled(crate::ui::edits::locked()).key("projections/delete-scenario").danger(true).on_select(|s: &mut App| {
@@ -240,6 +242,7 @@ fn input(s: &App, k: &Kit, a: &Account, field: Field, current: &Assumption) -> E
         .width(Some(width)).height(28.0).caret_color(theme::blue(k))
         .text_style(tabular(k.ty.ui_compact))
         .invalid(draft.is_some_and(|d| d.error.is_some()))
+        .replace_ranges(if field == Field::Monthly { crate::ui::grouping::commas(&edit.text) } else { Vec::new() })
         .on_edit(cell_lens(id, field))
         .on_change(move |s: &mut App, _: &mut Tx| s.assumption_typed(id, field))
         .on_submit(move |s: &mut App, _: &mut Tx| {
@@ -257,8 +260,10 @@ fn input(s: &App, k: &Kit, a: &Account, field: Field, current: &Assumption) -> E
         });
     // Leave just the measured text width to the right of the prefix.
     // An oversized amount keeps its editable, horizontally scrolling text.
+    // A monthly amount is measured as it is drawn, its commas included.
     let measure = |v: &str| rune::text::measure(v, &[], tabular(k.ty.ui_compact), None).0.ceil();
-    let space = width - measure(&edit.text) - 25.0;
+    let drawn = if field == Field::Monthly { crate::model::grouping::drawn(&edit.text) } else { edit.text.clone() };
+    let space = width - measure(&drawn) - 25.0;
     input = match field {
         Field::Rate => input.leading(el().w((space - measure("%") - 8.0).max(0.0))).trailing(affix("%")),
         Field::Monthly => input.leading(affix(s.symbol()).w(space.max(measure(s.symbol())))),

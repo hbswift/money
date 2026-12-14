@@ -22,16 +22,23 @@ pub struct DatesForm {
     pub to: DateDraft,
 }
 
+/// The button beside the title that opens a menu of what the view shows: Spending's period
+/// and Budgets' year are both this one, so the year sits in the same place, in the same type,
+/// in both views.
+pub fn trigger(k: &Kit, label: &str, on_press: impl Fn(&mut App, &mut Tx) + 'static) -> El {
+    Button::new(label.to_owned())
+        .variant(ButtonVariant::Ghost)
+        .trailing_with(|ink| rune::icon(&icons::CHEVRON_DOWN, 12.0).color(ink))
+        .on_press(on_press)
+        .build(k)
+}
+
 /// The picker beside the title: a menu named "Spending period, {selection}".
 pub fn picker(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     let ui = &s.expenses;
     let choice = ui.choice(s.today);
     let label = choice.label();
-    let trigger = Button::new(label.clone())
-        .variant(ButtonVariant::Ghost)
-        .trailing_with(|ink| rune::icon(&icons::CHEVRON_DOWN, 12.0).color(ink))
-        .on_press(|s: &mut App, _: &mut Tx| s.expenses.period_menu = !s.expenses.period_menu)
-        .build(k)
+    let trigger = trigger(k, &label, |s: &mut App, _: &mut Tx| s.expenses.period_menu = !s.expenses.period_menu)
         .key("expenses/period-button")
         .label(format!("Spending period, {label}"))
         .help(range_words(choice.resolve(s.today)));
@@ -47,14 +54,14 @@ pub fn picker(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         for year in s.data.bill_years(s.today) {
             m = m.item(MenuItem::new(year.to_string()).key(format!("expenses/period-{year}"))
                 .checked(choice == Choice::Year(year))
-                .on_select(move |s: &mut App| s.set_spending_period(Choice::Year(year))));
+                .on_select_tx(move |s: &mut App, tx: &mut Tx| s.choose_spending_period(Choice::Year(year), tx)));
         }
         m = m.separator().group_label("Through today")
             .item(MenuItem::new("Last 12 months").key("expenses/period-last-12").checked(choice == Choice::Last12)
-                .on_select(|s: &mut App| s.set_spending_period(Choice::Last12)))
+                .on_select_tx(|s: &mut App, tx: &mut Tx| s.choose_spending_period(Choice::Last12, tx)))
             .separator()
             .item(MenuItem::new("Last 12 full months").key("expenses/period-full-months").checked(choice == Choice::Last12Full)
-                .on_select(|s: &mut App| s.set_spending_period(Choice::Last12Full)))
+                .on_select_tx(|s: &mut App, tx: &mut Tx| s.choose_spending_period(Choice::Last12Full, tx)))
             .item(MenuItem::new("Choose dates\u{2026}").key("expenses/period-dates").checked(matches!(choice, Choice::Dates(_)))
                 .on_select(|s: &mut App| s.open_choose_dates()));
     }
@@ -219,6 +226,14 @@ impl App {
         self.expenses.hover = None;
     }
 
+    /// A period chosen from the menu: [`App::set_spending_period`], whose ending a drill may
+    /// put back the lower tab or the payee shown, so its commit is landed when it does
+    /// (`crate::instant`; a plain change of period keeps its motion).
+    pub fn choose_spending_period(&mut self, choice: Choice, tx: &mut Tx) {
+        self.set_spending_period(choice);
+        self.land_switch(tx);
+    }
+
     /// Choose dates…: the dialog, prefilled with the last fixed range or the dates shown.
     pub fn open_choose_dates(&mut self) {
         self.expenses.period_menu = false;
@@ -227,7 +242,7 @@ impl App {
     }
 
     /// Show spending: both dates at once, or nothing while they're incomplete or reversed.
-    pub fn submit_choose_dates(&mut self, _tx: &mut Tx) {
+    pub fn submit_choose_dates(&mut self, tx: &mut Tx) {
         let Some(f) = &mut self.expenses.dates else { return };
         let (from, to) = (f.from.validate(), f.to.validate());
         let (Some(from), Some(to)) = (from, to) else { return };
@@ -237,7 +252,7 @@ impl App {
         let p = Period { from, to };
         self.expenses.dates = None;
         self.expenses.last_dates = Some(p);
-        self.set_spending_period(Choice::Dates(p));
+        self.choose_spending_period(Choice::Dates(p), tx);
     }
 }
 

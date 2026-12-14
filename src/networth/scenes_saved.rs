@@ -58,10 +58,10 @@ pub const SCENES: &[Scene] = &[
         saved(s, household::partly_paid_in(household()));
         s.open_saved_amounts();
         if let Some(f) = &mut s.networth.saved {
-            for (name, text) in [("Everyday Checking", "-3,109.03"), ("High-Yield Savings", "450.00"), ("Visa Signature", "772.16")] {
+            for (name, text) in [("Everyday Checking", "-3109.03"), ("High-Yield Savings", "450.00"), ("Visa Signature", "772.16")] {
                 let id = acct(&s.data, name);
                 if let Some(l) = f.lines.iter_mut().find(|l| Some(l.account) == id) {
-                    l.draft.edit = rune::TextEdit::new(text);
+                    l.draft.set_text(text);
                 }
             }
         }
@@ -150,7 +150,7 @@ pub const SCENES: &[Scene] = &[
         if let Some(f) = &mut s.networth.saved
             && let Some(l) = f.lines.iter_mut().find(|l| Some(l.account) == id)
         {
-            l.draft.edit = rune::TextEdit::new("1.234");
+            l.draft.set_text("1.234");
         }
         s.save_saved_amounts();
     }),
@@ -236,14 +236,14 @@ pub const SCENES: &[Scene] = &[
         cost_scene(s, household::held_costs());
         edit_cost(s, "VTI");
         if let Some(f) = &mut s.networth.holding {
-            f.shares.edit = rune::TextEdit::new("120");
+            f.shares.set_text("120");
         }
     }),
     ("networth-holding-cost-invalid", |s| {
         cost_scene(s, household::held_costs());
         edit_cost(s, "VTI");
         if let Some(f) = &mut s.networth.holding {
-            f.cost.edit = rune::TextEdit::new("-50");
+            f.cost.set_text("-50");
         }
         s.submit_holding();
     }),

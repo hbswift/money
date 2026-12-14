@@ -1,0 +1,472 @@
+//! Switching is instant: after the one frame a click or a shortcut runs, the window already
+//! looks as it does once everything has settled (no fade, slide or easing left to play). Every
+//! switch is made by real input (clicks and keys: `Runtime::update` commits are unprompted and
+//! already instant in Rune), often with a key let go in the same frame, which Rune routes
+//! after committing the handler's change and before the poll; and no switch is left by its
+//! handler for the poll to land (`App::unlanded` stays 0).
+
+use rune::{Key, KeyEvent, Mods, Runtime};
+
+use crate::app::{App, Route};
+use crate::model::{demo, household};
+use crate::testutil::{DT, frames, runtime};
+
+/// Every element in the window as it is drawn: where, how opaque, its colours, whether
+/// leaving. (A table's rows below the window are mounted over the next frames as its virtual
+/// list fills in: not drawn, and not motion.)
+fn picture(rt: &Runtime<App>) -> Vec<String> {
+    let round = |r: [f32; 4]| r.map(|v| (v * 4.0).round() as i32);
+    let (w, h) = crate::shell::WINDOW_SIZE;
+    rt.elements()
+        .into_iter()
+        .filter(|e| e.rect[0] < w && e.rect[1] < h && e.rect[0] + e.rect[2] > 0.0 && e.rect[1] + e.rect[3] > 0.0)
+        .map(|e| {
+            format!(
+                "{} {:?} target {:?} opacity {:.3} scale {:.3} fill {:?} text {:?} exiting {}",
+                e.path,
+                round(e.rect),
+                round(e.target),
+                e.opacity,
+                e.scale,
+                e.fill,
+                e.text_color,
+                e.exiting
+            )
+        })
+        .collect()
+}
+
+/// What changes between the frame after a switch and the same window settled.
+fn still_moving(rt: &mut Runtime<App>) -> Vec<String> {
+    let now = picture(rt);
+    rt.settle_all();
+    rt.frame(DT);
+    let settled = picture(rt);
+    let mut diff: Vec<String> = now.iter().filter(|l| !settled.contains(l)).cloned().collect();
+    diff.extend(settled.iter().filter(|l| !now.contains(l)).map(|l| format!("settled: {l}")));
+    diff
+}
+
+fn assert_lands(rt: &mut Runtime<App>, what: &str) {
+    assert_eq!(rt.state.unlanded, 0, "{what}: its handler left the switch for the poll to land");
+    let moving = still_moving(rt);
+    assert!(moving.is_empty(), "{what} still moving after one frame:\n{}", moving.join("\n"));
+}
+
+fn start(route: Route) -> Runtime<App> {
+    start_with(App::scene(household::household(), route))
+}
+
+fn start_with(app: App) -> Runtime<App> {
+    let mut rt = runtime(app);
+    rt.frame(0.0);
+    frames(&mut rt, 30);
+    assert_eq!(rt.state.unlanded, 0, "the first frame switches nothing");
+    rt
+}
+
+/// Sets the test up as `f` says (not what is tested: an update's commit is already instant),
+/// lets it settle, and forgets the switch it made.
+fn arrange(rt: &mut Runtime<App>, f: impl FnOnce(&mut App, &mut rune::Tx) + 'static) {
+    rt.update(f);
+    frames(rt, 30);
+    rt.state.unlanded = 0;
+}
+
+/// Clicks `key` (pointer down and up in one frame) and runs just that frame: what is checked
+/// is the very next frame. The pointer is brought over the control first and left to settle,
+/// so its hover has nothing left to play.
+fn click_once(rt: &mut Runtime<App>, key: &str) {
+    let (x, y) = rt.find(key).unwrap_or_else(|| panic!("{key} is on screen"));
+    rt.pointer_move(x, y);
+    frames(rt, 30);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(DT);
+}
+
+/// [`click_once`] with a modifier key let go in the same frame: Rune commits the click's
+/// change before it routes that event, ahead of the poll.
+fn click_then_release(rt: &mut Runtime<App>, key: &str) {
+    let (x, y) = rt.find(key).unwrap_or_else(|| panic!("{key} is on screen"));
+    rt.pointer_move(x, y);
+    frames(rt, 30);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.physical_input(rune::PhysicalInput::Modifiers(Mods::NONE));
+    rt.frame(DT);
+}
+
+/// Opens the menu of the Select whose trigger is `trigger`, puts the focus on its row
+/// `option` and chooses it with Return (and a modifier let go in the same frame), running
+/// just the frame the choice lands in.
+fn choose(rt: &mut Runtime<App>, trigger: &str, option: &str) {
+    click_once(rt, trigger);
+    rt.pointer_move(1.0, 700.0);
+    frames(rt, 30);
+    let option = option.to_owned();
+    rt.update(move |_, tx| tx.focus(option, true));
+    frames(rt, 30);
+    rt.state.unlanded = 0;
+    rt.key(KeyEvent::from(Key::Enter));
+    rt.physical_input(rune::PhysicalInput::Modifiers(Mods::NONE));
+    rt.frame(DT);
+}
+
+#[test]
+fn the_sidebar_switches_screens_at_once() {
+    let mut rt = start(Route::Overview);
+    for (key, route) in [("nav/networth", Route::NetWorth), ("nav/expenses", Route::Expenses), ("nav/cashflow", Route::CashFlow), ("nav/projections", Route::Projections), ("nav/settings", Route::Settings), ("nav/overview", Route::Overview)] {
+        click_once(&mut rt, key);
+        assert_eq!(rt.state.route, route);
+        assert_lands(&mut rt, key);
+    }
+}
+
+#[test]
+fn the_shortcuts_switch_screens_at_once() {
+    let mut rt = start(Route::Overview);
+    for (c, route) in [('2', Route::NetWorth), ('3', Route::Expenses), ('4', Route::CashFlow), ('5', Route::Projections), ('6', Route::Pay), ('7', Route::Retirement), ('1', Route::Overview)] {
+        rt.key(KeyEvent { key: Key::Command(c), mods: Mods::CMD });
+        rt.frame(DT);
+        assert_eq!(rt.state.route, route);
+        assert_lands(&mut rt, &format!("\u{2318}{c}"));
+    }
+}
+
+#[test]
+fn view_switches_and_tabs_land_at_once() {
+    use crate::expenses::View as Expenses;
+    use crate::networth::Tab;
+    use crate::projections::View as Projections;
+    let mut rt = start(Route::Expenses);
+    for (key, view) in [("expenses/view/segment1", Expenses::Budgets), ("expenses/view/segment2", Expenses::Recurring), ("expenses/view/segment0", Expenses::Spending)] {
+        click_once(&mut rt, key);
+        assert_eq!(rt.state.expenses.view, view, "{key} opened");
+        assert_lands(&mut rt, key);
+    }
+    arrange(&mut rt, |s, _| s.navigate(Route::NetWorth));
+    for (key, tab) in [("networth/tabs/segment1", Tab::Snapshots), ("networth/tabs/segment2", Tab::Saved), ("networth/tabs/segment3", Tab::Holdings), ("networth/tabs/segment0", Tab::Accounts)] {
+        click_once(&mut rt, key);
+        assert_eq!(rt.state.networth.tab, tab, "{key} opened");
+        assert_lands(&mut rt, key);
+    }
+    arrange(&mut rt, |s, _| s.navigate(Route::Projections));
+    for (key, view) in [("projections/view/segment1", Projections::Invest), ("projections/view/segment2", Projections::Goals), ("projections/view/segment0", Projections::Scenarios)] {
+        click_once(&mut rt, key);
+        assert_eq!(rt.state.projections.view, view, "{key} opened");
+        assert_lands(&mut rt, key);
+    }
+    arrange(&mut rt, |s, _| s.navigate(Route::CashFlow));
+    for (key, income) in [("cashflow/view/segment1", true), ("cashflow/view/segment0", false)] {
+        click_once(&mut rt, key);
+        assert_eq!(rt.state.cashflow.income, income, "{key} opened");
+        assert_lands(&mut rt, key);
+    }
+}
+
+#[test]
+fn an_account_page_opens_and_closes_at_once() {
+    let mut rt = start_with(App::scene(crate::model::demo_more::held(), Route::NetWorth));
+    let id = rt.state.data.accounts.iter().find(|a| !a.is_liability() && !a.archived).map(|a| a.id).expect("an asset");
+    click_once(&mut rt, &format!("networth/account-{id}"));
+    assert_eq!(rt.state.networth.account, Some(id));
+    assert_lands(&mut rt, "the account's page");
+    click_once(&mut rt, "nav/networth");
+    assert_eq!(rt.state.networth.account, None);
+    assert_lands(&mut rt, "back to Net worth");
+    // The same with a modifier let go in the frame of the click: the row and the back button.
+    click_then_release(&mut rt, &format!("networth/account-{id}"));
+    assert_eq!(rt.state.networth.account, Some(id));
+    assert_lands(&mut rt, "the account's page, then a key event");
+    click_then_release(&mut rt, "networth/account/back");
+    assert_eq!(rt.state.networth.account, None);
+    assert_lands(&mut rt, "\u{2039} Net worth, then a key event");
+}
+
+/// The test itself sees motion: a dialog opening still fades in (dialogs keep their motion).
+#[test]
+fn a_dialog_still_fades_in() {
+    let mut rt = runtime(App::scene(demo::data(), Route::NetWorth));
+    rt.frame(0.0);
+    frames(&mut rt, 30);
+    click_once(&mut rt, "networth/add-account");
+    assert!(rt.state.networth.add.is_some());
+    assert!(!still_moving(&mut rt).is_empty(), "the dialog's entrance is still playing");
+}
+
+#[test]
+fn a_payee_and_the_lower_tabs_switch_at_once() {
+    let mut rt = start(Route::Expenses);
+    click_once(&mut rt, "expenses/lower-tabs/segment2");
+    assert!(rt.state.expenses.payees_tab);
+    assert_lands(&mut rt, "Payees");
+    // A row opens on Return (or a double click), after a click puts the cursor on it.
+    click_once(&mut rt, "payee-cedar mortgage");
+    rt.key(KeyEvent::from(Key::Enter));
+    rt.physical_input(rune::PhysicalInput::Modifiers(Mods::NONE));
+    rt.frame(DT);
+    assert_eq!(rt.state.expenses.payee.as_deref(), Some("cedar mortgage"), "the payee's bills");
+    assert!(!rt.state.expenses.payees_tab);
+    assert_lands(&mut rt, "a payee's row");
+    click_then_release(&mut rt, "expenses/payees/back");
+    assert!(rt.state.expenses.payees_tab && rt.state.expenses.payee.is_none());
+    assert_lands(&mut rt, "All payees");
+    click_once(&mut rt, "payee-metro auto finance");
+    rt.key(KeyEvent::from(Key::Enter));
+    rt.frame(DT);
+    assert_eq!(rt.state.expenses.payee.as_deref(), Some("metro auto finance"));
+    assert_lands(&mut rt, "another payee's row");
+    click_then_release(&mut rt, "expenses/payee-chip/remove");
+    assert!(rt.state.expenses.payee.is_none());
+    assert_lands(&mut rt, "the payee's chip removed");
+}
+
+#[test]
+fn a_person_switches_at_once() {
+    let mut rt = start(Route::Pay);
+    let second = rt.state.data.pay.people[1].id;
+    click_once(&mut rt, &format!("pay/household-{second}"));
+    assert_eq!(rt.state.pay.person, Some(second));
+    assert_lands(&mut rt, "a person's row in Household take-home");
+    let first = rt.state.data.pay.people[0].id;
+    click_then_release(&mut rt, &format!("pay/household-{first}"));
+    assert_eq!(rt.state.pay.person, Some(first));
+    assert_lands(&mut rt, "a Household take-home row, then a key event");
+    // The menu used for many or long names: the same switch, chosen with the keyboard.
+    let mut rt = start(Route::Pay);
+    arrange(&mut rt, |s, _| {
+        for name in ["A person with a long name", "Another person with a long name", "A third"] {
+            s.edit(|d| { d.add_person(name, crate::model::pay::Frequency::Monthly, crate::model::Money::from_cents(10_000_000), crate::model::demo::today()); });
+        }
+        s.show_person_at(0);
+    });
+    assert!(rt.find("pay/people-trigger").is_some(), "the menu, not the segments");
+    choose(&mut rt, "pay/people-trigger", "pay/people-option-1");
+    assert_eq!(rt.state.pay.person, Some(rt.state.data.pay.people[1].id));
+    assert_lands(&mut rt, "a person chosen from the menu");
+}
+
+#[test]
+fn holdings_groupings_and_the_cost_view_switch_at_once() {
+    let mut rt = start_with(App::scene(crate::model::demo_more::held(), Route::NetWorth));
+    arrange(&mut rt, |s, _| s.networth.tab = crate::networth::Tab::Holdings);
+    // A holding's row, its page's back button.
+    let row = rt.elements().into_iter().filter_map(|e| e.key).find(|k| k.starts_with("networth/portfolio/group-")).expect("a holding's row");
+    click_then_release(&mut rt, &row);
+    assert!(rt.state.networth.portfolio.group.is_some());
+    assert_lands(&mut rt, "a holding's page");
+    click_then_release(&mut rt, "networth/portfolio/back");
+    assert!(rt.state.networth.portfolio.group.is_none());
+    assert_lands(&mut rt, "back to Holdings");
+    // By kind, then a kind's row and its chip.
+    choose(&mut rt, "networth/portfolio/by-trigger", "option1");
+    assert_eq!(rt.state.networth.portfolio.by, crate::model::portfolio::By::Kind);
+    assert_lands(&mut rt, "By kind");
+    let row = rt.elements().into_iter().filter_map(|e| e.key).find(|k| k.starts_with("networth/portfolio/group-")).expect("a kind's row");
+    click_then_release(&mut rt, &row);
+    assert!(rt.state.networth.portfolio.kind.is_some());
+    assert_lands(&mut rt, "a kind's holdings");
+    click_then_release(&mut rt, "networth/portfolio/all-kinds");
+    assert!(rt.state.networth.portfolio.kind.is_none());
+    assert_lands(&mut rt, "All kinds");
+
+    let id = rt.state.data.accounts.iter().find(|a| !a.is_liability() && !a.archived && rt.state.data.holdings_of(a.id).next().is_some()).map(|a| a.id).expect("an account with holdings");
+    arrange(&mut rt, move |s, _| s.open_account(id));
+    choose(&mut rt, "networth/holdings/view-trigger", "option1");
+    assert!(rt.state.networth.cost_view);
+    assert_lands(&mut rt, "Cost and gain");
+}
+
+#[test]
+fn year_by_year_and_another_scenario_switch_at_once() {
+    let mut rt = start(Route::Projections);
+    click_once(&mut rt, "projections/by-year");
+    assert!(rt.state.projections.by_year);
+    assert_lands(&mut rt, "Year by year");
+    click_then_release(&mut rt, "projections/by-year");
+    assert!(!rt.state.projections.by_year);
+    assert_lands(&mut rt, "Milestones, then a key event");
+    let other = rt.state.data.scenarios.iter().map(|c| c.id).find(|id| rt.state.edited_scenario().map(|e| e.id) != Some(*id)).expect("another scenario");
+    click_then_release(&mut rt, &format!("projections/scenario-{other}"));
+    assert_eq!(rt.state.edited_scenario().map(|e| e.id), Some(other));
+    assert_lands(&mut rt, "another scenario's row");
+    // The assumptions' scenario menu: a third scenario, chosen with the keyboard.
+    let third = rt.state.data.scenarios.iter().map(|c| c.id).find(|id| *id != other).expect("a third scenario");
+    choose(&mut rt, "projections/scenarios-trigger", &format!("projections/scenarios-option-{third}"));
+    assert_eq!(rt.state.edited_scenario().map(|e| e.id), Some(third));
+    assert_lands(&mut rt, "a scenario chosen from the menu");
+}
+
+#[test]
+fn a_goal_and_its_back_button_switch_at_once() {
+    let mut rt = start_with(App::scene(crate::overview::scenes::month_all(), Route::Projections));
+    arrange(&mut rt, |s, _| s.projections.view = crate::projections::View::Goals);
+    let id = rt.state.data.goals.first().map(|g| g.id).expect("a goal");
+    click_then_release(&mut rt, &format!("projections/goals/goal-{id}"));
+    assert_eq!(rt.state.projections.goals.open, Some(id));
+    assert_lands(&mut rt, "a goal's page");
+    click_then_release(&mut rt, "projections/goal-page/back");
+    assert_eq!(rt.state.projections.goals.open, None);
+    assert_lands(&mut rt, "back to Goals");
+}
+
+#[test]
+fn the_backups_page_opens_and_closes_at_once() {
+    let mut rt = start(Route::Settings);
+    rt.update(|_, tx| tx.scroll_center_in_instant("settings/page", "settings/backups/manage"));
+    frames(&mut rt, 30);
+    click_then_release(&mut rt, "settings/backups/manage");
+    assert!(rt.state.backups.page);
+    assert_lands(&mut rt, "the Backups page");
+    click_then_release(&mut rt, "backups/back");
+    assert!(!rt.state.backups.page);
+    assert_lands(&mut rt, "back to Settings");
+}
+
+#[test]
+fn the_overviews_links_switch_at_once() {
+    for key in ["overview/net-worth", "overview/month/goal", "overview/month/budget", "overview/month/cash"] {
+        let mut rt = start_with(App::scene(crate::overview::scenes::month_all(), Route::Overview));
+        rt.update(move |_, tx| tx.scroll_center_in_instant("overview/page", key));
+        frames(&mut rt, 30);
+        click_then_release(&mut rt, key);
+        assert_ne!(rt.state.route, Route::Overview, "{key} opened its screen");
+        assert_lands(&mut rt, key);
+    }
+}
+
+#[test]
+fn the_lock_screen_replaces_the_window_at_once() {
+    use crate::books::lock_tests::{launch, with_private};
+    use crate::books::vault::{LockAfter, Vault};
+    let vault = Vault::scripted(false);
+    let dir = with_private(&vault);
+    let mut rt = launch(&dir, Some("Private"), &vault);
+    frames(&mut rt, 30);
+    assert!(rt.state.books.locked.is_none());
+    assert_eq!(rt.state.unlanded, 0, "opening the book at launch was the store's answer, in the poll");
+    // The set time runs out: the poll asks the store to lock the book, and the store's answer
+    // shows the lock screen in a later poll, each frame with a key event (a modifier let go)
+    // routed before it. The poll lands the switch it applied; no handler made it, so it isn't
+    // counted as left unlanded.
+    let at = rt.state.security().and_then(|s| s.locks_at(LockAfter::Hours12)).unwrap_or_else(|| panic!("on a timer"));
+    vault.set_now(at);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while rt.state.books.locked.is_none() && std::time::Instant::now() < until {
+        rt.physical_input(rune::PhysicalInput::Modifiers(Mods::NONE));
+        rt.frame(DT);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert!(rt.state.books.locked.is_some());
+    assert_lands(&mut rt, "the lock screen");
+}
+
+/// Choosing a period from the menu while a budget's bills are shown ends that drill, which
+/// puts back Spending's own lower tab (Payees here): a switch, landed by the menu's handler.
+#[test]
+fn a_period_chosen_during_a_drill_puts_the_tab_back_at_once() {
+    use crate::model::periods::Choice;
+    for (how, item) in [("a year", "expenses/period-2025"), ("the last 12 months", "expenses/period-last-12"), ("Choose dates", "expenses/dates/submit")] {
+        let mut rt = start(Route::Expenses);
+        arrange(&mut rt, |s, _| {
+            let gas = s.data.categories.iter().find(|c| c.name == "Gas").map(|c| c.id);
+            let today = s.today;
+            s.expenses.payees_tab = true;
+            s.start_drill(gas, crate::model::expenses::Period { from: today, to: today });
+        });
+        assert!(!rt.state.expenses.payees_tab && rt.state.expenses.drill.is_some(), "the drill set Payees aside");
+        if item == "expenses/dates/submit" {
+            arrange(&mut rt, |s, _| s.open_choose_dates());
+        } else {
+            click_once(&mut rt, "expenses/period-button");
+            rt.pointer_move(1.0, 700.0);
+            frames(&mut rt, 30);
+            rt.state.unlanded = 0;
+        }
+        click_then_release(&mut rt, item);
+        assert!(rt.state.expenses.payees_tab && rt.state.expenses.drill.is_none(), "{how}: Payees is back");
+        if item == "expenses/period-2025" {
+            assert_eq!(rt.state.expenses.period, Some(Choice::Year(2025)));
+        }
+        assert_lands(&mut rt, &format!("{how} chosen during a drill"));
+    }
+}
+
+/// An account deleted from its own page: the page goes with it (the id it was opened with
+/// left as it was), and Net worth shows at once.
+#[test]
+fn deleting_the_account_shown_goes_back_to_net_worth_at_once() {
+    let mut rt = start(Route::NetWorth);
+    arrange(&mut rt, |s, _| {
+        let mut made = None;
+        s.edit(|d| made = Some(d.add_account("Never recorded", crate::model::AccountCategory::Cash)));
+        if let Some(id) = made {
+            s.open_account(id);
+            s.networth.delete_account = Some(id);
+        }
+    });
+    assert!(rt.state.networth.account.is_some_and(|id| rt.state.data.account(id).is_some()), "its page is shown");
+    click_then_release(&mut rt, "networth/delete-account/confirm");
+    assert!(rt.state.networth.account.is_none_or(|id| rt.state.data.account(id).is_none()), "deleted");
+    assert_lands(&mut rt, "the account's page gone");
+}
+
+/// The first of two people deleted while Pay shows them without one chosen: the page shows
+/// the other person at once.
+#[test]
+fn deleting_the_person_shown_shows_the_other_at_once() {
+    let mut rt = start(Route::Pay);
+    assert_eq!(rt.state.pay.person, None, "the first person, shown without being chosen");
+    let first = rt.state.data.pay.people[0].id;
+    arrange(&mut rt, move |s, _| s.pay.delete_person = Some(first));
+    click_then_release(&mut rt, "pay/delete-person/confirm");
+    assert!(rt.state.data.person(first).is_none());
+    assert_lands(&mut rt, "the other person shown");
+}
+
+/// A shortcut whose key event is followed, in the same frame, by another routed key event (the
+/// ⌘ key let go): Rune commits the shortcut's change before routing that event, ahead of the
+/// poll. The shortcut's own handler makes that commit instant.
+#[test]
+fn a_shortcut_followed_by_a_key_release_in_the_same_frame_lands_at_once() {
+    let mut rt = start(Route::Overview);
+    for (c, route) in [('2', Route::NetWorth), ('3', Route::Expenses), ('1', Route::Overview)] {
+        rt.key(KeyEvent { key: Key::Command(c), mods: Mods::CMD });
+        rt.physical_input(rune::PhysicalInput::Modifiers(Mods::NONE));
+        rt.frame(DT);
+        assert_eq!(rt.state.route, route);
+        assert_lands(&mut rt, &format!("\u{2318}{c}, then \u{2318} let go"));
+    }
+    // A sidebar row clicked with a key event in the same frame.
+    let (x, y) = rt.find("nav/cashflow").expect("the sidebar");
+    rt.pointer_move(x, y);
+    frames(&mut rt, 30);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.physical_input(rune::PhysicalInput::Modifiers(Mods::NONE));
+    rt.frame(DT);
+    assert_eq!(rt.state.route, Route::CashFlow);
+    assert_lands(&mut rt, "a sidebar row, then a key event");
+}
+
+
+
+/// Renaming the scenario shown while none has been chosen (the Expected one) switches nothing:
+/// what is shown is the same scenario before and after, so the commit that closes its dialog is
+/// not made instant.
+#[test]
+fn renaming_the_scenario_shown_by_default_is_no_switch() {
+    let mut rt = start(Route::Projections);
+    assert!(rt.state.projections.selected.is_none(), "no scenario chosen yet");
+    let shown = rt.state.edited_scenario().map(|s| s.id).expect("the Expected scenario shows");
+    arrange(&mut rt, |s, _| s.open_rename_scenario());
+    let before = rt.state.shown.clone();
+    crate::testutil::type_text(&mut rt, " plan");
+    rt.key(KeyEvent::from(Key::Enter));
+    rt.frame(DT);
+    assert!(rt.state.projections.name_form.is_none(), "renamed");
+    assert_eq!(rt.state.projections.selected, Some(shown), "the same scenario, now chosen by id");
+    assert_eq!(rt.state.shown, before, "nothing shown changed");
+    assert_eq!(rt.state.unlanded, 0);
+}

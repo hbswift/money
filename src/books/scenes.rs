@@ -195,7 +195,7 @@ pub const SCENES: &[Scene] = &[
     ("books-rename", |s| {
         *s = family_on("Nora", Route::Settings);
         let mut r = RenameBook::new("Nora");
-        r.name.edit = rune::TextEdit::new("Nora's savings");
+        r.name.set_text("Nora's savings");
         s.books.rename = Some(r);
     }),
     ("books-delete", |s| {

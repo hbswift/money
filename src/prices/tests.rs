@@ -143,7 +143,7 @@ fn a_balance_typed_today_stands_and_the_banner_says_so() {
         // Typed in Update balances this morning: the brokerage line changed, the rest left.
         s.open_update_balances(None);
         if let Some(l) = s.networth.update.as_mut().and_then(|f| f.lines.iter_mut().find(|l| l.account == brokerage)) {
-            l.amount.edit = rune::TextEdit::new("70000");
+            l.amount.set_text("70000");
         }
         s.submit_update_balances();
     });
@@ -169,12 +169,13 @@ fn a_balance_retyped_at_the_amount_offered_was_typed_by_hand_and_stands() {
     rt.update(move |s, _| {
         s.data.allow_prices_in("USD");
         s.open_update_balances(None);
-        // The same amount, typed over what the form offered (plain, where it was grouped).
+        // The same amount, typed over what the form offered (its commas typed by hand, where
+        // the form's text has none: grouping is only drawn).
         if let Some(l) = s.networth.update.as_mut().and_then(|f| f.lines.iter_mut().find(|l| l.account == brokerage)) {
-            let grouped = l.amount.edit.text.clone();
-            let retyped = offered.format_plain();
-            assert_ne!(grouped, retyped, "{grouped} / {retyped}");
-            l.amount.edit = rune::TextEdit::new(retyped);
+            let offered_text = l.amount.edit.text.clone();
+            let retyped = offered.format("");
+            assert_ne!(offered_text, retyped, "{offered_text} / {retyped}");
+            l.amount.set_text(retyped);
         }
         s.submit_update_balances();
     });

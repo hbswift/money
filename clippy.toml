@@ -1,0 +1,5 @@
+# Every segmented control picks with `crate::instant::PickNow::on_pick_now`, whose change lands
+# at once: switching is instant (the owner's call, December 2026; `src/instant.rs`).
+disallowed-methods = [
+    { path = "rune_kit::SegmentedControl::on_pick", reason = "use `on_pick_now` (crate::instant::PickNow): switches land at once, with no animation" },
+]

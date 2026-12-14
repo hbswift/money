@@ -14,6 +14,7 @@ use rune::{Cx, El, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit, Menu, MenuItem, SegmentedControl};
 
 use super::state::{Copy, Failure, History, Status, count_words, destination_name, size_words, time_words};
+use crate::instant::PickNow;
 use crate::app::App;
 use crate::model::Date;
 use crate::ui::book::book_tile;
@@ -391,7 +392,7 @@ fn history(s: &App, k: &Kit, layer: &mut Vec<El>, fit: Fit) -> El {
     let scope = SegmentedControl::new(&["Books", "Deleted books"], Some(usize::from(s.backups.deleted_scope)))
         .label("Backup history")
         .fit()
-        .on_pick(|s: &mut App, i: usize, _: &mut Tx| {
+        .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| {
             s.backups.deleted_scope = i == 1;
             s.backups.book_menu = false;
         })
@@ -479,7 +480,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         .control_size(ControlSize::Regular)
         .icon(&icons::CHEVRON_LEFT)
         .help("Back to Settings")
-        .on_press(|s: &mut App, _: &mut Tx| s.close_backups())
+        .on_press(crate::instant::switching(|s: &mut App, _: &mut Tx| s.close_backups()))
         .build(&link)
         .label("Back to Settings")
         .ml(-16.0)

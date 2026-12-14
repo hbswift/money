@@ -29,9 +29,9 @@ pub fn build(s: &App, k: &Kit, layer: &mut Vec<El>) {
         let mut d = FormDialog::new("projections/name", title)
             .open(true)
             .field(name)
-            .submit(submit, |s: &mut App, _: &mut Tx| {
+            .submit(submit, crate::instant::switching(|s: &mut App, _: &mut Tx| {
                 s.submit_scenario_name();
-            })
+            }))
             .on_cancel(|s: &mut App, _: &mut Tx| s.cancel_scenario_name());
         if let Some(desc) = description {
             d = d.description(desc);
@@ -45,9 +45,9 @@ pub fn build(s: &App, k: &Kit, layer: &mut Vec<El>) {
             "Its line and every assumption set in it go. Your accounts and balances aren't touched.",
         )
         .open(true)
-        .confirm("Delete scenario", |s: &mut App, _: &mut Tx| {
+        .confirm("Delete scenario", crate::instant::switching(|s: &mut App, _: &mut Tx| {
             s.confirm_delete_scenario();
-        })
+        }))
         .on_cancel(|s: &mut App, _: &mut Tx| s.cancel_delete_scenario())
         .build(k, layer);
     }

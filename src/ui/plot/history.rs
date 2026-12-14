@@ -3,6 +3,7 @@
 use rune::El;
 use rune_kit::Kit;
 
+use crate::instant::PickNow;
 use crate::model::Date;
 use crate::ui::theme;
 
@@ -24,13 +25,13 @@ impl Range {
         &history[history.partition_point(|entry| date(entry) < start)..]
     }
 
-    pub fn picker<S: 'static>(self, k: &Kit, key: &str, choose: impl Fn(&mut S, Self) + Clone + 'static) -> El {
+    pub fn picker(self, k: &Kit, key: &str, choose: impl Fn(&mut crate::app::App, Self) + Clone + 'static) -> El {
         let options = [Self::SixMonths, Self::Year, Self::All];
         let selected = options.iter().position(|r| *r == self);
         rune_kit::SegmentedControl::new(&["6M", "1Y", "All"], selected).label("History range")
             .help(0, "Last six months").help(1, "Last year").help(2, "All snapshots")
             .segment_size(39.5, 27.0)
-            .on_pick(move |s: &mut S, i: usize, _: &mut rune::Tx| {
+            .on_pick_now(move |s: &mut crate::app::App, i: usize, _: &mut rune::Tx| {
                 if let Some(range) = options.get(i) { choose(s, *range); }
             })
             .build(&theme::segments(k)).key(key.to_owned())
