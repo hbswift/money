@@ -325,3 +325,23 @@ fn a_skip_line_stays_on_recurring_bills() {
     assert!(shows_text(&tree, skipped));
     assert!(node(&tree, "expenses/recurring-undo").is_none());
 }
+
+/// Round 4's follow-ups, review 3: choosing Recurring bills again while on it isn't leaving
+/// it, so the skip's Undo stays and still works.
+#[test]
+fn choosing_recurring_bills_again_keeps_undo() {
+    use crate::testutil::{frames, node};
+    let mut app = App::scene(household(), Route::Expenses);
+    app.set_expenses_view(super::View::Recurring);
+    let water = reminder(&app, "Municipal Water");
+    let mut rt = crate::testutil::runtime(app);
+    frames(&mut rt, 3);
+    rt.click("expenses/due/skip");
+    frames(&mut rt, 3);
+    rt.click("expenses/view/segment2");
+    frames(&mut rt, 30);
+    assert!(node(&rt.accessibility_json(), "expenses/recurring-undo").is_some(), "Undo still offered");
+    rt.click("expenses/recurring-undo");
+    frames(&mut rt, 3);
+    assert_eq!(rt.state.data.pending_reminders(rt.state.today).first().map(|p| p.0), Some(water));
+}

@@ -100,7 +100,10 @@ impl App {
     pub fn set_expenses_view(&mut self, view: super::View) {
         // Leaving a budget's bills puts Spending back as it was.
         self.end_drill();
-        self.forget_skip_undo();
+        // A skip's Undo goes on leaving Recurring bills, not on choosing it again.
+        if view != super::View::Recurring {
+            self.forget_skip_undo();
+        }
         self.expenses.view = view;
         self.expenses.linked_only = false;
         self.expenses.hover = None;
