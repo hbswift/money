@@ -157,22 +157,28 @@ fn same(a: &str, b: &str) -> bool {
     a.trim().to_lowercase() == b.trim().to_lowercase()
 }
 
-/// Whether `name` can be a book's folder in Backups: one plain name (never `.`, `..`, a path,
-/// a hidden name or the catalog), so joining it to Backups stays inside Backups.
-pub fn plain_folder(name: &str) -> bool {
+/// Whether `name` is one plain path component (never `.`, `..`, a path or a hidden name), so
+/// joining it to a folder stays inside that folder.
+fn plain_component(name: &str) -> bool {
     let mut parts = Path::new(name).components();
     matches!((parts.next(), parts.next()), (Some(std::path::Component::Normal(_)), None))
         && !name.starts_with('.')
         && !name.contains(['/', '\\'])
         && !name.chars().any(char::is_control)
-        && !same(name, CATALOG)
+}
+
+/// Whether `name` can be a book's folder in Backups: a plain component that isn't the
+/// catalog's name (reserved at the history's top only).
+pub fn plain_folder(name: &str) -> bool {
+    plain_component(name) && !same(name, CATALOG)
 }
 
 /// Whether `rel` is a copy's path under Backups as Money writes it: a book's folder, a
 /// folder named for when it was made, a `.json` file.
 pub fn plain_copy(rel: &str) -> bool {
     let parts: Vec<&str> = rel.split('/').collect();
-    matches!(parts.as_slice(), [book, stamp, file] if plain_folder(book) && NaiveDateTime::parse_from_str(stamp, STAMP).is_ok() && plain_folder(file) && file.ends_with(".json"))
+    // A book called "Catalog" keeps its copies as `Catalog.json`, deep in its own folder.
+    matches!(parts.as_slice(), [book, stamp, file] if plain_folder(book) && NaiveDateTime::parse_from_str(stamp, STAMP).is_ok() && plain_component(file) && file.ends_with(".json"))
 }
 
 /// Whether `p` is a folder itself. Nothing under Backups is read, written or removed

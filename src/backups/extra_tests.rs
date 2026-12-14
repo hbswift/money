@@ -150,3 +150,29 @@ fn one_copy_the_folder_wont_take_never_stops_the_others() {
     assert_eq!(failure.as_deref(), Some("failed"));
     assert!(out.0.join("Home").join("2026-11-20 090000").join("Home.json").is_file());
 }
+
+/// Astra round 2, 12: a book called "Catalog" (or "catalog") gets its copies in the extra
+/// folder like any other; the catalog's name is reserved only at the history's top.
+#[test]
+fn a_book_called_catalog_is_copied_like_any_other() {
+    for name in ["Catalog", "catalog"] {
+        let dir = TempDir::new("extra-catalog");
+        let out = TempDir::new("extra-catalog-out");
+        let path = book_path(&dir.0, name);
+        write(&path, &Data::new_file()).unwrap_or_else(|e| panic!("{e}"));
+        choose(&dir.0, &out.0, at(2026, 11, 19, 20, 0)).unwrap_or_else(|e| panic!("{e}"));
+        let now = at(2026, 11, 20, 9, 0);
+        let mut kept = Keep::Nothing;
+        crate::books::write::replace(&path, &edited(1), None, || {
+            kept = keep(&dir.0, name, &path, &edited(1), None, now)?;
+            Ok(())
+        })
+        .unwrap_or_else(|e| panic!("{e}"));
+        let Keep::Copy(rel) = kept else { panic!("no copy") };
+        assert!(crate::backups::history::plain_copy(&rel), "{rel}");
+        assert!(matches!(prepare(&dir.0, now, &[], 0), Ok(Some(_))), "{name}: the copy waits for the folder");
+        copy_pending(&dir.0, now).unwrap_or_else(|e| panic!("{e}"));
+        assert!(out.0.join(name).join("2026-11-20 090000").join(format!("{name}.json")).is_file(), "{name}");
+    }
+    assert!(!crate::backups::history::plain_folder("catalog.json") && !crate::backups::history::plain_folder("Catalog.JSON"));
+}
