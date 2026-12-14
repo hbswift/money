@@ -312,6 +312,15 @@ fn spending(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El) ->
         header = header.context(period::picker(s, k, layer));
     }
     let header = header.action(manage).action(add).fixed_row(view_row(s, k, scope));
+    // A budget's month (or a Cash flow month) opened in a book with no bills at all still
+    // keeps its chip and its way back over the empty dates (B1 workflow 5).
+    if s.data.bills.is_empty()
+        && let Some(drill) = &ui.drill
+    {
+        let w = s.data.window(ui.choice(s.today), s.today);
+        let sections = vec![bills::budget_line(s, &s.data, k, drill, &[]), no_bills_in_period(s, k, &w)];
+        return header.over(crate::ui::page_gapped(k, "expenses", 17.0, sections));
+    }
     if s.data.bills.is_empty() {
         let empty = EmptyState::new(
             "No bills yet",

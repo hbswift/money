@@ -88,3 +88,28 @@ fn a_budget_drill_into_a_month_with_no_bill_keeps_its_way_back() {
     frames(&mut rt, 3);
     assert_eq!(rt.state.expenses.view, super::View::Budgets);
 }
+
+/// Round 4's follow-up (B1 workflow 5): the same in a book with no bills at all, whose
+/// Spending is otherwise "No bills yet"; Budgets says "No bills logged yet".
+#[test]
+fn a_budget_drill_in_a_book_with_no_bills_keeps_its_chip_and_way_back() {
+    let mut d = household();
+    d.bills.clear();
+    let category = d.categories.iter().find(|c| c.name == "Groceries").map(|c| c.id);
+    let mut app = App::scene(d, Route::Expenses);
+    app.set_expenses_view(super::View::Budgets);
+    let mut rt = runtime(app);
+    frames(&mut rt, 3);
+    assert!(shows_text(&rt.accessibility_json(), "No bills logged yet"));
+    rt.update(|s, _| s.start_drill(category, Period { from: day(11, 1), to: day(11, 20) }));
+    frames(&mut rt, 3);
+    let tree = rt.accessibility_json();
+    assert!(node(&tree, "expenses/budget-chip").is_some(), "{tree}");
+    assert!(node(&tree, "expenses/budget-back").is_some(), "{tree}");
+    assert!(node(&tree, "expenses/period-empty-add").is_some(), "Add bill… in the empty list: {tree}");
+    assert!(!shows_text(&tree, "No bills yet"), "{tree}");
+    rt.click("expenses/budget-back");
+    frames(&mut rt, 3);
+    assert_eq!(rt.state.expenses.view, super::View::Budgets);
+    assert_eq!(rt.state.expenses.category, None);
+}

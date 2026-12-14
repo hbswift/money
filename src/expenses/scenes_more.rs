@@ -139,6 +139,14 @@ pub const SCENES: &[Scene] = &[
             s.show_budget_bills(gas, Period { from, to: s.today });
         }
     }),
+    ("expenses-budget-bills-no-bills", |s| {
+        budget_scene(s);
+        s.data.bills.clear();
+        if let Some(gas) = s.data.categories.iter().find(|c| c.name == "Gas").map(|c| c.id) {
+            let from = Date::new(2026, 11, 1).unwrap_or(s.today);
+            s.show_budget_bills(gas, Period { from, to: s.today });
+        }
+    }),
     ("expenses-budget-remove-last", |s| {
         budget_scene(s);
         let keep = s.data.categories.iter().find(|c| c.name == "Gas").map(|c| c.id);
