@@ -471,24 +471,31 @@ In QA Home.
 - **C-25** `[smoke]` `[mac]` **Amounts group as they are typed.** In QA Home, "Add
   account…", name `QA Comma`, click into Current balance and type `1234567.5`. **Expect:**
   the commas appear while you type, without leaving the field: `1`, `12`, `123`, `1,234`, …
-  ending `1,234,567.5`, the cursor at the end throughout. Press ← five times (the cursor is
-  just after the second comma) and type `9`. **Expect:** `12,349,567.5`, the cursor just
-  after the `9`. Press ← three times (just after the first comma) and Backspace. **Expect:**
-  `1,349,567.5` (the `2` went, not the comma), the cursor after the `1`. ⌘Z. **Expect:**
-  `12,349,567.5` again. Run `printf 9876543.21 | pbcopy`, then ⌘A and ⌘V. **Expect:**
+  ending `1,234,567.5`, the cursor at the end throughout. Press ← nine times. **Expect:** the
+  cursor moves one digit a press (the point counts as one) and passes a comma together with
+  the digit after it: it never stops between a comma and its digit, and a comma can't be
+  selected on its own. Press → once (just after the `1`) and type `9`. **Expect:**
+  `19,234,567.5`. Press Delete (⌫). **Expect:** `1,234,567.5`. Press forward delete
+  (fn-Delete, ⌦). **Expect:** `134,567.5` (the `2` went, and its comma with it; a comma is
+  never deleted on its own). ⌘Z. **Expect:** `1,234,567.5`. Drag across `4,567`, ⌘C, then
+  in Name ⌘A and ⌘V. **Expect:** Name reads `4567`: a grouped field copies its digits
+  without the commas (this is expected, not a fault). Type the name `QA Comma` again. In
+  Current balance run `printf 9876543.21 | pbcopy`, then ⌘A and ⌘V. **Expect:**
   `9,876,543.21`. ⌘A, type `-2500`. **Expect:** `-2,500`. ⌘A, type `$1234`. **Expect:**
-  `$1,234`. ⌘A, type `1234`, then `,`. **Expect:** `1,234` becomes `1234,` (a comma you
-  type is yours: grouping's commas go). Type `567`. **Expect:** `1234,567`, never
-  `1,234,567`. ⌘A, type `12000.00` (**Expect:** `12,000.00`); run `printf 12,34 | pbcopy`,
-  then ⌘A and ⌘V. **Expect:** `12,34` exactly as pasted. ⌘A, type `0,05` and press Return.
-  **Expect:** the field still reads `0,05` (a comma you type is never made into grouping),
-  the dialog stays open with "Check the commas: use 1,234,567.89." under the field, and no
-  account is added. Click just after the comma and press Backspace twice (`05` left), then
-  type `1234`. **Expect:** `123,405` (no comma of yours left: grouping again). Esc. On
-  Brokerage's page, "Add holding…", Shares `1234.5`. **Expect:** `1,234.5`. ⌘A, type
-  `2,5000`. **Expect:** `2,5000`, never `25,000`. Esc. On Projections, view "A regular
-  investment": ⌘A in Amount, type `1500`, click just after the `1` and press Delete.
-  **Expect:** `100` (the `5` went, not the comma); ⌘Z.
+  `$1,234`. ⌘A, type `1234`, then `,`. **Expect:** `1234,` exactly: a comma you type or
+  paste turns the grouping off, and the field shows what you typed. Type `567`.
+  **Expect:** `1234,567`, never `1,234,567`. Press Delete (⌫) four times. **Expect:**
+  `1,234`: with your comma gone the grouping is back. ⌘A, type `12000.00` (**Expect:**
+  `12,000.00`); run `printf 12,34 | pbcopy`, then ⌘A and ⌘V. **Expect:** `12,34` exactly
+  as pasted. ⌘A, type `0,05` and press Return. **Expect:** the field reads `0,05`, the
+  dialog stays open with "Check the commas: use 1,234,567.89." under the field, and no
+  account is added. Esc. On Brokerage's page, "Add holding…", Shares `1234.5`. **Expect:**
+  `1,234.5`. ⌘A, type `2,5000` and press Return. **Expect:** `2,5000` as typed, never
+  `25,000`, refused with a message under Shares, and nothing added. Esc. On Projections
+  choose the view "Regular investment": ⌘A in Amount, type `1500` (**Expect:** `1,500`),
+  click just after the `1` and press forward delete (fn-Delete, ⌦). **Expect:** `100`
+  (the `5` went with the comma before it). ⌘Z (**Expect:** `1,500`). Then ⌘A and Delete
+  (⌫) to leave Amount empty, and choose the view "Scenarios" again.
 
 ### D. Expenses
 
