@@ -137,3 +137,18 @@ fn choose_dates_sets_this_exports_dates_only() {
     assert_eq!(rt.state.csv.dialog.as_ref().and_then(|d| d.snap_custom), Some(p));
     assert_eq!(rt.state.expenses.period, None, "the caller's period is untouched");
 }
+
+/// Gemini round 2, 9: the "No payee" drill is named so in the export dialog.
+#[test]
+fn the_no_payee_drill_is_named_in_the_dialog() {
+    let mut app = App::scene(household(), Route::Expenses);
+    let cat = app.data.categories[0].id;
+    app.edit(|d| d.add_bill(crate::model::expenses::BillInput { date: crate::model::demo::today(), category: cat, amount: crate::model::Money::from_cents(1_000), payee: String::new(), note: String::new(), tags: Vec::new(), debt: None }));
+    app.expenses.payee = Some(String::new());
+    let mut rt = runtime(app);
+    rt.frame(0.0);
+    rt.update(|s, _| s.open_csv_export(Some(super::Origin::Bills)));
+    frames(&mut rt, 3);
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "Filtered to No payee"), "{tree}");
+}

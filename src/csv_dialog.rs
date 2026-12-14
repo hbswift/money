@@ -18,7 +18,11 @@ fn filter_words(s: &App, f: &Filters) -> String {
     if f.scope == Scope::Utilities { parts.push("Utilities only".to_owned()); }
     if f.tags.is_active() { parts.push(format!("Tagged {}", f.tags.words())); }
     if let Some(c) = f.category { parts.push(crate::expenses::category_name(&s.data, c)); }
-    if let Some(p) = &f.payee { parts.push(s.data.bills.iter().find(|b| crate::model::payees::key(&b.payee) == *p).map_or_else(|| "No payee".to_owned(), |b| crate::model::payees::tidy(&b.payee))); }
+    if let Some(p) = &f.payee {
+        // Unnamed bills (the empty key) are "No payee", as the Payees tab names them.
+        let named = (!p.is_empty()).then(|| s.data.bills.iter().find(|b| crate::model::payees::key(&b.payee) == *p).map(|b| crate::model::payees::tidy(&b.payee))).flatten();
+        parts.push(named.unwrap_or_else(|| "No payee".to_owned()));
+    }
     if !f.payee_search.is_empty() { parts.push(format!("Payees matching \u{201c}{}\u{201d}", f.payee_search)); }
     if f.linked { parts.push("Linked loan bills".into()); }
     if !f.search.is_empty() { parts.push(format!("\u{201c}{}\u{201d}", f.search)); }
