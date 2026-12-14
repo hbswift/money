@@ -34,6 +34,18 @@ fn recent_entries_and_duplicates() {
 }
 
 #[test]
+fn sources_keep_the_latest_spelling_in_receipt_order() {
+    let mut d = Data::new_file();
+    let today = crate::model::demo::today();
+    for (date, source) in [(today, "STRASSE  Markt"), (today, "Studio"), (today, "Straße Markt"), (today, " "), (today.add_days(-1), "STUDIO")] {
+        d.add_receipt(ReceiptInput { date, source: source.into(), amount: Money::from_units(1), note: String::new() });
+    }
+    assert_eq!(d.receipt_sources(), ["Straße Markt", "Studio"]);
+    assert_eq!(d.source_suggestions("st"), ["Straße Markt", "Studio"]);
+    assert!(d.source_suggestions(" strasse   markt ").is_empty());
+}
+
+#[test]
 fn a_month_with_neither_receipt_nor_bill_shows_no_spent_figure() {
     let none = Flow::default();
     assert_eq!(none.spent_shown(), None);

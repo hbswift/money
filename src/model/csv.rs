@@ -15,7 +15,7 @@
 //! owed, so a credit is negative. Nothing is invented for a balance that wasn't recorded.
 
 use super::expenses::Period;
-use super::{BillId, Data, Date, Money};
+use super::{Bill, Data, Date, Money};
 
 /// The file and how many rows it has (whether an apostrophe was added anywhere is
 /// [`bills_guarded`] / [`balances_guarded`], asked without building the file).
@@ -45,9 +45,9 @@ pub fn guarded(s: &str) -> String {
     if needs_guard(s) { format!("'{s}") } else { s.to_owned() }
 }
 
-/// Whether any text cell of the bills `ids` would be guarded (without building the file).
-pub fn bills_guarded(d: &Data, ids: &[BillId], tags: bool, notes: bool) -> bool {
-    ids.iter().filter_map(|id| d.bill(*id)).any(|b| {
+/// Whether any text cell of the selected bills would be guarded (without building the file).
+pub fn bills_guarded(d: &Data, bills: &[&Bill], tags: bool, notes: bool) -> bool {
+    bills.iter().any(|b| {
         needs_guard(&b.payee)
             || d.category(b.category).is_some_and(|c| needs_guard(&c.name))
             || (tags && needs_guard(&b.tags.join(", ")))
@@ -71,16 +71,15 @@ pub fn text_cell(s: &str) -> (String, bool) {
     (v, guard)
 }
 
-/// The bills `ids` (in that order) as a file.
-pub fn bills(d: &Data, ids: &[BillId], tags: bool, notes: bool) -> Csv {
+/// The selected bills in preview order as a file.
+pub fn bills(d: &Data, bills: &[&Bill], tags: bool, notes: bool) -> Csv {
     let code = d.currency().map_or("", |c| c.code);
     let mut head = vec!["Date".to_owned(), "Payee".to_owned(), "Category".to_owned(), format!("Amount ({code})")];
     if tags { head.push("Tags".into()); }
     if notes { head.push("Note".into()); }
     let mut text = head.iter().map(|h| text_cell(h).0).collect::<Vec<_>>().join(",");
     text.push_str("\r\n");
-    let mut rows = 0;
-    for b in ids.iter().filter_map(|id| d.bill(*id)) {
+    for b in bills {
         let category = d.category(b.category).map_or_else(|| "Unknown category".to_owned(), |c| c.name.clone());
         let mut cells = vec![b.date.iso()];
         for t in [b.payee.clone(), category] {
@@ -98,9 +97,8 @@ pub fn bills(d: &Data, ids: &[BillId], tags: bool, notes: bool) -> Csv {
         }
         text.push_str(&cells.join(","));
         text.push_str("\r\n");
-        rows += 1;
     }
-    Csv { text, rows }
+    Csv { text, rows: bills.len() }
 }
 
 /// One recorded balance as the CSV has it.

@@ -3,8 +3,7 @@
 //! say (`--profile perf`):
 //!
 //! ```sh
-//! CARGO_TARGET_DIR=target/polish ./dev cargo test --profile perf --no-default-features \
-//!     --features networth,expenses,projections -- --ignored --nocapture --test-threads 1 perf_
+//! ./dev cargo test --profile perf -- --ignored --nocapture --test-threads 1 perf_
 //! ```
 //!
 //! Each figure is the median (and worst) wall time of one headless frame after the input: the
@@ -174,9 +173,7 @@ fn perf_every_screen_with_ten_years_of_data() {
     }));
 }
 
-#[test]
-#[ignore = "timing: run with --profile perf -- --ignored"]
-fn perf_expenses_with_twenty_thousand_bills() {
+fn large_book() -> Data {
     // Four times the heavy user: the case measured at ~0.2 s per keystroke in a debug build.
     let mut d = heavy();
     let more: Vec<_> = d.bills.clone();
@@ -191,6 +188,13 @@ fn perf_expenses_with_twenty_thousand_bills() {
                 tags: Vec::new(), debt: None });
         }
     }
+    d
+}
+
+#[test]
+#[ignore = "timing: run with --profile perf -- --ignored"]
+fn perf_expenses_with_twenty_thousand_bills() {
+    let d = large_book();
     println!("perf: data: {} bills", d.bills.len());
     let mut rt = crate::testutil::runtime(App::scene(d, Route::Expenses));
     rt.frame(0.0);
@@ -200,6 +204,54 @@ fn perf_expenses_with_twenty_thousand_bills() {
     rt.update(|_, tx| tx.focus("expenses/bill/payee", false));
     frames(&mut rt, 2);
     report("Expenses (19,200 bills): keystroke in Add bill", time(&mut rt, 40, |rt, i| rt.key(typed((b'a' + (i % 26) as u8) as char))));
+}
+
+#[test]
+#[ignore = "timing: run with --profile perf -- --ignored"]
+fn perf_csv_all_bills() {
+    for d in [heavy(), large_book()] {
+        let count = d.bills.len();
+        let mut rt = crate::testutil::runtime(App::scene(d, Route::Expenses));
+        rt.frame(0.0);
+        rt.update(|s, _| s.open_csv_export(None));
+        frames(&mut rt, 3);
+        rt.settle_all();
+        rt.frame(DT);
+        assert_eq!(rt.state.csv_bills().len(), count);
+        // Runtime::click draws frames of its own. Position the pointer once so only
+        // the press, release and the single frame in time() are measured.
+        let (x, y) = rt.find("csv/notes").unwrap_or_else(|| panic!("Include notes is missing"));
+        rt.pointer_move(x, y);
+        rt.frame(DT);
+        report(&format!("Export CSV: toggle notes ({count} bills, all dates)"), time(&mut rt, 11, |rt, i| {
+            assert_eq!(rt.state.csv.dialog.as_ref().map(|d| d.notes), Some(i % 2 == 1));
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+        }));
+        assert!(rt.state.csv.dialog.as_ref().is_some_and(|d| d.notes));
+    }
+}
+
+#[test]
+#[ignore = "timing: run with --profile perf -- --ignored"]
+fn perf_typing_a_tag() {
+    let mut d = heavy();
+    for (i, b) in d.bills.iter_mut().enumerate() {
+        b.tags.push(format!("Project {}", i % 64));
+    }
+    let mut rt = crate::testutil::runtime(App::scene(d, Route::Expenses));
+    rt.frame(0.0);
+    rt.update(|s, tx| s.open_add_bill_focused(tx));
+    frames(&mut rt, 3);
+    rt.update(|_, tx| tx.focus("expenses/bill/tags", false));
+    frames(&mut rt, 2);
+    crate::testutil::type_text(&mut rt, "p");
+    // Keep the suggestion list populated throughout.
+    report("Add bill: edit a tag (4,800 bills, 64 tags)", time(&mut rt, 21, |rt, i| {
+        rt.key(if i % 2 == 0 { typed('r') } else { Key::Backspace.into() });
+    }));
+    assert_eq!(rt.state.expenses.form.as_ref().map(|f| f.tags.typed()), Some("pr"));
+    assert!(rt.find("expenses/bill/tag-list").is_some());
 }
 
 #[test]
@@ -232,4 +284,31 @@ fn perf_cash_flow_income_with_ten_years_of_receipts() {
     rt.update(|_, tx| tx.focus("cashflow/receipt/source", false));
     frames(&mut rt, 2);
     report("Cash flow: keystroke in Add income over the Income list", time(&mut rt, 40, |rt, i| rt.key(typed((b'a' + (i % 26) as u8) as char))));
+}
+
+#[test]
+#[ignore = "timing: run with --profile perf -- --ignored"]
+fn perf_typing_an_income_source() {
+    let mut d = heavy();
+    let today = demo::today();
+    for i in 0..600 {
+        d.add_receipt(crate::model::income::ReceiptInput {
+            date: today.add_months(-(i / 5)), amount: Money::from_units(100),
+            source: format!("Client {}", i % 120), note: String::new(),
+        });
+    }
+    let mut app = App::scene(d, Route::CashFlow);
+    app.cashflow.income = true;
+    let mut rt = crate::testutil::runtime(app);
+    rt.frame(0.0);
+    rt.update(|s, tx| s.open_receipt_form(tx));
+    frames(&mut rt, 3);
+    rt.update(|_, tx| tx.focus("cashflow/receipt/source", false));
+    frames(&mut rt, 2);
+    crate::testutil::type_text(&mut rt, "c");
+    report("Add income: edit source (600 receipts, 120 sources)", time(&mut rt, 21, |rt, i| {
+        rt.key(if i % 2 == 0 { typed('l') } else { Key::Backspace.into() });
+    }));
+    assert_eq!(rt.state.cashflow.form.as_ref().map(|f| f.source.edit.text.as_str()), Some("cl"));
+    assert!(rt.find("cashflow/receipt/sources").is_some());
 }

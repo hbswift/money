@@ -87,6 +87,17 @@ fn a_tag_keeps_its_first_spelling_and_is_counted_across_years() {
 }
 
 #[test]
+fn tag_totals_group_existing_spellings_and_keep_name_order_on_a_tie() {
+    let mut d = Data::new_file();
+    bill(&mut d, on(2026, 1, 1), 500, &["Trip B", "Trip A"]);
+    bill(&mut d, on(2026, 1, 2), -50, &[]);
+    // Spellings already in a file can vary even though the form reuses the first.
+    d.bills[1].tags = vec!["trip  a".into(), " TRIP B ".into()];
+    let matches = d.search_tags("trip", &[]).matches;
+    assert_eq!(matches, ["Trip A", "Trip B"].map(|name| TagInfo { name: name.into(), bills: 2, total: Money::from_cents(450) }));
+}
+
+#[test]
 fn the_filter_is_any_by_default_and_all_on_request() {
     let d = fixture();
     let mut f = TagFilter::default();

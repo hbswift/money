@@ -5,6 +5,58 @@ use crate::model::household::household;
 use crate::testutil::{TempDir, frames, runtime, settle, shows_text, store};
 
 #[test]
+fn preview_and_file_share_the_filtered_bills_including_rows_beyond_the_sample() {
+    use crate::model::{AccountCategory, Data, Money, demo, expenses::BillInput, tags::TagFilter};
+
+    let dir = TempDir::new("csv-filtered");
+    let mut data = Data::new_file();
+    let debt = data.add_account("Loan", AccountCategory::Loan);
+    let input = BillInput {
+        date: demo::today(), category: data.categories[0].id, amount: Money::from_units(10),
+        payee: "Maple  Ridge".into(), tags: vec!["Work".into(), "Shared".into()], note: "paid".into(), debt: Some(debt),
+    };
+    // The first bill entered on this date is fourth in the file, outside the preview.
+    let guarded = data.add_bill(BillInput { note: "=paid".into(), ..input.clone() });
+    let second = data.add_bill(input.clone());
+    let third = data.add_bill(input.clone());
+    let refund = data.add_bill(BillInput { amount: Money::from_units(-5), ..input.clone() });
+    data.add_bill(BillInput { debt: None, ..input.clone() });
+    data.add_bill(BillInput { tags: vec!["Work".into()], ..input.clone() });
+    data.add_bill(BillInput { note: String::new(), ..input.clone() });
+    data.add_bill(BillInput { payee: "Maple Ridge East".into(), ..input });
+
+    let mut app = App::new(data, Some(store(&dir.0)), demo::today());
+    app.navigate(Route::Expenses);
+    app.expenses.linked_only = true;
+    app.expenses.payee = Some("maple ridge".into());
+    app.expenses.search = rune::TextEdit::new("PAID");
+    app.expenses.tags = TagFilter { tags: vec!["work".into(), "SHARED".into()], all: true };
+    app.open_csv_export(Some(super::Origin::Bills));
+    assert_eq!(app.csv_bills().iter().map(|b| b.id).collect::<Vec<_>>(), [refund, third, second, guarded]);
+
+    let mut rt = runtime(app);
+    frames(&mut rt, 3);
+    let warning = "Money added a leading apostrophe";
+    assert!(!shows_text(&rt.accessibility_json(), warning));
+    rt.click("csv/tags");
+    frames(&mut rt, 2);
+    rt.click("csv/notes");
+    frames(&mut rt, 2);
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, warning) && shows_text(&tree, "4 bills") && shows_text(&tree, "$25.00"));
+    assert!(shows_text(&tree, "-5.00") && !shows_text(&tree, "=paid"));
+    rt.click("csv/submit");
+    frames(&mut rt, 2);
+    let dest = dir.0.join("Filtered.csv");
+    let _ = rt.resolve_file_dialog(Some(dest.clone()));
+    settle(&mut rt);
+    let file = std::fs::read_to_string(dest).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(file.lines().count(), 5);
+    assert!(file.lines().nth(1).is_some_and(|line| line.ends_with(",-5.00,\"Work, Shared\",paid")));
+    assert!(file.ends_with(",10.00,\"Work, Shared\",'=paid\r\n"));
+}
+
+#[test]
 fn the_costco_drill_exports_exactly_its_fourteen_bills() {
     let dir = TempDir::new("csv-costco");
     let mut app = App::new(household(), Some(store(&dir.0)), crate::model::demo::today());
@@ -143,7 +195,21 @@ fn choose_dates_sets_this_exports_dates_only() {
 fn the_no_payee_drill_is_named_in_the_dialog() {
     let mut app = App::scene(household(), Route::Expenses);
     let cat = app.data.categories[0].id;
-    app.edit(|d| d.add_bill(crate::model::expenses::BillInput { date: crate::model::demo::today(), category: cat, amount: crate::model::Money::from_cents(1_000), payee: String::new(), note: String::new(), tags: Vec::new(), debt: None }));
+    let input = crate::model::expenses::BillInput {
+        date: crate::model::demo::today(), category: cat, amount: crate::model::Money::from_cents(1_000),
+        payee: String::new(), note: String::new(), tags: Vec::new(), debt: None,
+    };
+    app.edit(|d| {
+        d.add_bill(input.clone());
+        d.add_bill(crate::model::expenses::BillInput { payee: "No payee".into(), ..input });
+    });
+    // A search on the Payees page finds both. A drill into the blank payee finds only blanks.
+    app.expenses.payee_search = rune::TextEdit::new(" NO   Payee ");
+    app.open_csv_export(Some(super::Origin::Payees));
+    let searched = app.csv_bills();
+    assert!(searched.iter().any(|b| b.payee.is_empty()) && searched.iter().any(|b| b.payee == "No payee"));
+    assert!(searched.iter().all(|b| b.payee.is_empty() || b.payee == "No payee"));
+    app.csv.dialog = None;
     app.expenses.payee = Some(String::new());
     let mut rt = runtime(app);
     rt.frame(0.0);
@@ -151,4 +217,6 @@ fn the_no_payee_drill_is_named_in_the_dialog() {
     frames(&mut rt, 3);
     let tree = rt.accessibility_json();
     assert!(shows_text(&tree, "Filtered to No payee"), "{tree}");
+    let drilled = rt.state.csv_bills();
+    assert!(!drilled.is_empty() && drilled.iter().all(|b| b.payee.is_empty()));
 }

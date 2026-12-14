@@ -180,7 +180,6 @@ fn on_key(s: &mut App, ev: &KeyEvent, _: &mut Tx) -> bool {
     }
     let Some(f) = s.expenses.form.as_mut() else { return false };
     let (t, d) = (&mut f.tags, &s.data);
-    let open = t.list_open(d);
     match &ev.key {
         // Tab takes the highlighted row; with nothing typed it moves on. (Shift-Tab always
         // moves back.)
@@ -190,9 +189,13 @@ fn on_key(s: &mut App, ev: &KeyEvent, _: &mut Tx) -> bool {
             t.take(d, None);
             true
         }
-        Key::Down | Key::Up if open => {
-            let n = t.search(d).len();
-            let at = t.chosen(&t.search(d));
+        Key::Down | Key::Up if !t.closed => {
+            let search = t.search(d);
+            if search.is_empty() {
+                return false;
+            }
+            let n = search.len();
+            let at = t.chosen(&search);
             t.highlight = if ev.key == Key::Down { (at + 1) % n } else { (at + n - 1) % n };
             true
         }
@@ -202,7 +205,7 @@ fn on_key(s: &mut App, ev: &KeyEvent, _: &mut Tx) -> bool {
             true
         }
         // Esc shuts the list first; the next one reaches the dialog.
-        Key::Escape if open => {
+        Key::Escape if t.list_open(d) => {
             t.closed = true;
             true
         }
@@ -214,8 +217,8 @@ fn on_key(s: &mut App, ev: &KeyEvent, _: &mut Tx) -> bool {
 /// open (push it to the layer after the dialog).
 pub fn field(s: &App, k: &Kit, f: &BillForm) -> (El, Option<El>) {
     let t = &f.tags;
-    let search = t.search(&s.data);
-    let open = !t.closed && !search.is_empty() && t.typing.edit.focused;
+    let search = if !t.closed && t.typing.edit.focused { t.search(&s.data) } else { TagSearch::default() };
+    let open = !search.is_empty();
     let chosen = t.chosen(&search);
     let editing = t.typing.edit.focused || !t.typed().is_empty() || t.typing.error.is_some();
     let mut input = TextInput::new(&t.typing.edit).disabled(crate::ui::edits::locked())

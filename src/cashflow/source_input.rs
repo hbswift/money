@@ -39,6 +39,9 @@ fn take(f: &mut ReceiptForm, name: &str) {
 
 /// The arrows, Return and Escape while the list is up (true: used here).
 pub fn on_key(s: &mut App, ev: &KeyEvent, _: &mut Tx) -> bool {
+    if !matches!(ev.key, Key::Down | Key::Up | Key::Enter | Key::Escape) {
+        return false;
+    }
     let Some(f) = s.cashflow.form.as_ref() else { return false };
     let list = shown(s, f);
     if list.is_empty() {
@@ -58,8 +61,7 @@ pub fn on_key(s: &mut App, ev: &KeyEvent, _: &mut Tx) -> bool {
 }
 
 /// The list under the field, while it has something to offer.
-pub fn list(s: &App, k: &Kit, f: &ReceiptForm) -> Option<El> {
-    let names = shown(s, f);
+pub fn list(k: &Kit, f: &ReceiptForm, names: &[String]) -> Option<El> {
     if names.is_empty() {
         return None;
     }
@@ -84,7 +86,6 @@ pub fn list(s: &App, k: &Kit, f: &ReceiptForm) -> Option<El> {
 }
 
 /// What the field offers, for its accessible description.
-pub fn offered(s: &App, f: &ReceiptForm) -> Option<String> {
-    let names = shown(s, f);
+pub fn offered(names: &[String]) -> Option<String> {
     (!names.is_empty()).then(|| format!("Suggestions: {}. Up and down arrows choose, Return takes one.", names.join(", ")))
 }

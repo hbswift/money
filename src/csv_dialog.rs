@@ -10,7 +10,7 @@ use crate::app::App;
 use crate::model::book::plural;
 use crate::model::expenses::Scope;
 use crate::model::periods::Choice;
-use crate::model::{BillId, Date, Money};
+use crate::model::{Date, Money};
 use crate::ui::{FormDialog, icons, theme};
 
 /// The filters said in a line: scope, tags, category, payee, linked, search.
@@ -139,13 +139,13 @@ fn period_words(s: &App, period: Option<Choice>) -> String {
 
 /// Bills: options, preview. Returns how many rows would be written.
 fn bills_body(s: &App, k: &Kit, d: &Dialog, mut form: FormDialog<App>, code: &str) -> (FormDialog<App>, usize) {
-    let ids = s.csv_bills();
+    let bills = s.csv_bills();
     if s.data.bills.is_empty() {
         return (form.field(crate::ui::EmptyState::new("No bills to export", "Log a bill in Expenses or choose Snapshots.").icon(&icons::FILE).short()
             .action("csv/choose-snapshots", "Choose Snapshots", |s: &mut App, _: &mut Tx| if let Some(d) = &mut s.csv.dialog { d.snapshots = true; })
             .build(k)), 0);
     }
-    if ids.is_empty() {
+    if bills.is_empty() {
         let title = format!("No bills in {}", period_words(s, d.period));
         let body = format!("Choose another period or export all {} in {}.", plural(s.data.bills.len(), "bill"), s.book_name());
         return (form.field(crate::ui::EmptyState::new(title, body).icon(&icons::FILE).short()
@@ -153,17 +153,16 @@ fn bills_body(s: &App, k: &Kit, d: &Dialog, mut form: FormDialog<App>, code: &st
             .build(k)), 0);
     }
     let sym = s.symbol();
-    let total: Money = ids.iter().filter_map(|id| s.data.bill(*id)).map(|b| b.amount).sum();
+    let total: Money = bills.iter().map(|b| b.amount).sum();
     form = form.field(row().w_full().gap(21.0)
         .child(Checkbox::new(d.tags).label("Include tags").on_toggle(|s: &mut App| if let Some(d) = &mut s.csv.dialog { d.tags = !d.tags; }).build(k).key("csv/tags"))
         .child(Checkbox::new(d.notes).label("Include notes").on_toggle(|s: &mut App| if let Some(d) = &mut s.csv.dialog { d.notes = !d.notes; }).build(k).key("csv/notes")));
     // Whether any cell is guarded, without building the whole file every frame.
-    let guarded = crate::model::csv::bills_guarded(&s.data, &ids, d.tags, d.notes);
+    let guarded = crate::model::csv::bills_guarded(&s.data, &bills, d.tags, d.notes);
     let mut cols: Vec<(String, f32, bool)> = vec![("Date".into(), 1.0, false), ("Payee".into(), 1.27, false), ("Category".into(), 1.09, false), (format!("Amount ({code})"), 1.0, true)];
     if d.tags { cols.push(("Tags".into(), 1.0, false)); }
     if d.notes { cols.push(("Note".into(), 1.0, false)); }
-    let sample: Vec<BillId> = ids.iter().take(3).copied().collect();
-    let rows = sample.iter().filter_map(|id| s.data.bill(*id)).map(|b| {
+    let rows = bills.iter().take(3).map(|b| {
         // Each cell as the file holds it (its apostrophe, if guarded), without the quoting.
         let g = crate::model::csv::guarded;
         let category = d_category(s, b.category);
@@ -172,11 +171,11 @@ fn bills_body(s: &App, k: &Kit, d: &Dialog, mut form: FormDialog<App>, code: &st
         if d.notes { vals.push(g(&b.note)); }
         vals
     }).collect();
-    let count = format!("{}  \u{b7}  {}", plural(ids.len(), "bill"), total.format(sym));
+    let count = format!("{}  \u{b7}  {}", plural(bills.len(), "bill"), total.format(sym));
     let table = preview_table(k, format!("CSV preview, {count}"), &cols, rows);
     let mut lines = vec![format!("One row per bill. Amounts are in {code}. Refunds have a minus sign.")];
     if guarded { lines.push("Money added a leading apostrophe to text that a spreadsheet could treat as a formula.".into()); }
-    (form.field(preview(k, count, table, lines)), ids.len())
+    (form.field(preview(k, count, table, lines)), bills.len())
 }
 
 /// Snapshots: notes, preview. Returns how many rows would be written.
@@ -238,9 +237,9 @@ fn dates_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, d: &Dialog, form: &crate:
                 let rows = crate::model::csv::balance_rows(&s.data, p);
                 format!("{}  \u{b7}  {}", plural(crate::model::csv::snapshot_count(&rows), "snapshot"), plural(rows.len(), "balance"))
             } else {
-                let ids = s.csv_bills_in(p);
-                let total: Money = ids.iter().filter_map(|id| s.data.bill(*id)).map(|b| b.amount).sum();
-                format!("{}  \u{b7}  {}", plural(ids.len(), "bill"), total.format(s.symbol()))
+                let bills = s.csv_bills_in(p);
+                let total: Money = bills.iter().map(|b| b.amount).sum();
+                format!("{}  \u{b7}  {}", plural(bills.len(), "bill"), total.format(s.symbol()))
             };
             text(words).font(theme::tabular(k.ty.ui)).color(k.c.text_base).role("status")
         }

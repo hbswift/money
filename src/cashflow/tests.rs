@@ -418,9 +418,11 @@ fn source_suggests_the_books_sources_as_typed() {
     crate::testutil::type_text(&mut rt, "s");
     crate::testutil::frames(&mut rt, 2);
     assert!(rt.find("cashflow/receipt/source-0").is_some(), "the list is up");
+    assert!(crate::testutil::shows_text(&rt.accessibility_json(), "Suggestions: Sam"));
     crate::testutil::press(&mut rt, Key::Escape);
     crate::testutil::frames(&mut rt, 2);
     assert!(rt.find("cashflow/receipt/source-0").is_none());
+    assert!(!crate::testutil::shows_text(&rt.accessibility_json(), "Suggestions:"));
     assert!(rt.state.cashflow.form.is_some(), "Escape shut the list, not the dialog");
     crate::testutil::type_text(&mut rt, "a");
     crate::testutil::frames(&mut rt, 2);

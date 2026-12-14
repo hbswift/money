@@ -16,7 +16,7 @@ use crate::model::csv::BalanceRow;
 use crate::model::expenses::{Period, Scope};
 use crate::model::periods::Choice;
 use crate::model::tags::TagFilter;
-use crate::model::{BillId, CategoryId, Date};
+use crate::model::{Bill, CategoryId, Date};
 
 /// Where an export was started from, which decides what it carries in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -171,25 +171,27 @@ impl App {
     }
 
     /// The bills the dialog exports, newest first.
-    pub fn csv_bills(&self) -> Vec<BillId> {
+    pub fn csv_bills(&self) -> Vec<&Bill> {
         let Some(d) = &self.csv.dialog else { return Vec::new() };
         self.csv_bills_in(csv_span(self, d))
     }
 
     /// [`App::csv_bills`] over `span` (Choose dates…'s preview).
-    pub fn csv_bills_in(&self, span: Period) -> Vec<BillId> {
+    pub fn csv_bills_in(&self, span: Period) -> Vec<&Bill> {
         let Some(d) = &self.csv.dialog else { return Vec::new() };
         let f = &d.filters;
-        let tagged = f.tags.is_active().then(|| self.data.tagged(&f.tags));
-        let data = tagged.as_ref().unwrap_or(&self.data);
-        let mut ids = data.matching_in(span, f.scope, f.category, &f.search);
-        ids.retain(|id| self.data.bill(*id).is_some_and(|b| {
+        self.data.matching_bill_rows(span, f.scope, f.category, &f.search, |b| {
+            if (f.linked && b.debt.is_none()) || !f.tags.matches(b) {
+                return false;
+            }
+            if f.payee.is_none() && f.payee_search.is_empty() {
+                return true;
+            }
             let key = crate::model::payees::key(&b.payee);
-            f.payee.as_ref().is_none_or(|p| *p == key)
-                && (f.payee_search.is_empty() || (if key.is_empty() { "no payee".to_owned() } else { key.clone() }).contains(&f.payee_search))
-                && (!f.linked || b.debt.is_some())
-        }));
-        ids
+            // A blank payee has an empty key in a drill but is searchable as "No payee".
+            let label = if key.is_empty() { "no payee" } else { &key };
+            f.payee.as_ref().is_none_or(|p| *p == key) && label.contains(&f.payee_search)
+        })
     }
 
     /// The balances the dialog exports, in the file's order.

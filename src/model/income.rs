@@ -16,6 +16,8 @@
 //! 52,527.61 ÷ 112,130.98 = 46.845…%, so 46.8%. November 1–20: one receipt $2,842.81 less 17
 //! bills $4,733.20 is −$1,890.39, −66.497…%, so −66.5%.
 
+use std::collections::HashSet;
+
 use serde::{Deserialize, Serialize};
 
 use super::expenses::Period;
@@ -187,7 +189,6 @@ impl Data {
         self.receipts.iter().find(|r| Some(r.id) != except && r.date == input.date && r.amount == input.amount && super::payees::key(&r.source) == key)
     }
 
-    /// Sources used, most recent first, each once (for suggestions).
     /// Add income's suggestions for `typed` (B2, Entry and editing 5): the sources whose key
     /// starts with what is typed, the most recent first, six at most; none for nothing typed,
     /// nor once what is typed is a source exactly.
@@ -203,17 +204,16 @@ impl Data {
         all.into_iter().filter(|s| super::payees::key(s).starts_with(&key)).take(6).collect()
     }
 
+    /// One spelling per source, most recent first. Later entries win ties on a date.
     pub fn receipt_sources(&self) -> Vec<String> {
         let mut v: Vec<&Receipt> = self.receipts.iter().collect();
         v.sort_by(|a, b| b.date.cmp(&a.date).then(b.id.cmp(&a.id)));
-        let mut out: Vec<String> = Vec::new();
-        for r in v {
-            let s = r.source.trim();
-            if !s.is_empty() && !out.iter().any(|o| super::payees::key(o) == super::payees::key(s)) {
-                out.push(s.to_owned());
-            }
-        }
-        out
+        let mut seen = HashSet::new();
+        v.into_iter()
+            .map(|r| r.source.trim())
+            .filter(|s| !s.is_empty() && seen.insert(super::payees::key(s)))
+            .map(str::to_owned)
+            .collect()
     }
 }
 

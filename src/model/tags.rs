@@ -5,6 +5,8 @@
 //! ignoring case and outer space, and a new bill takes the spelling already in use. Renaming a
 //! tag onto another merges the two; deleting one takes it off its bills and leaves the bills.
 
+use std::collections::BTreeMap;
+
 use super::expenses::{Bill, Scope};
 use super::{Data, Money};
 
@@ -122,22 +124,18 @@ impl TagFilter {
     }
 }
 
-fn collect(bills: impl Iterator<Item = impl std::borrow::Borrow<Bill>>) -> Vec<TagInfo> {
-    let mut out: Vec<TagInfo> = Vec::new();
+fn collect<'a>(bills: impl Iterator<Item = &'a Bill>) -> Vec<TagInfo> {
+    // Normalize once per occurrence. The first spelling wins and ties in suggestions
+    // follow the same normalized name order as the Tags menu.
+    let mut by_name = BTreeMap::new();
     for b in bills {
-        let b = b.borrow();
         for t in &b.tags {
-            match out.iter_mut().find(|x| tag_key(&x.name) == tag_key(t)) {
-                Some(x) => {
-                    x.bills += 1;
-                    x.total += b.amount;
-                }
-                None => out.push(TagInfo { name: t.clone(), bills: 1, total: b.amount }),
-            }
+            let info = by_name.entry(tag_key(t)).or_insert_with(|| TagInfo { name: t.clone(), bills: 0, total: Money::ZERO });
+            info.bills += 1;
+            info.total += b.amount;
         }
     }
-    out.sort_by_key(|t| tag_key(&t.name));
-    out
+    by_name.into_values().collect()
 }
 
 impl Data {

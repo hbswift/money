@@ -239,6 +239,12 @@ impl Data {
     /// Bills dated in `p` in `scope` (and `category`), matching `search`, newest first; bills on
     /// one date newest-logged first.
     pub fn matching_in(&self, p: Period, scope: Scope, category: Option<CategoryId>, search: &str) -> Vec<BillId> {
+        self.matching_bill_rows(p, scope, category, search, |_| true).into_iter().map(|b| b.id).collect()
+    }
+
+    /// Keep the matching bills borrowed so a preview or export can use them directly.
+    /// Apply any extra restrictions before sorting the rows.
+    pub fn matching_bill_rows(&self, p: Period, scope: Scope, category: Option<CategoryId>, search: &str, keep: impl Fn(&Bill) -> bool) -> Vec<&Bill> {
         let query = search.trim().to_lowercase();
         let symbol = self.symbol().to_lowercase();
         let matches = |b: &&Bill| {
@@ -251,9 +257,12 @@ impl Data {
                 || b.amount.format(&symbol).contains(&query)
                 || b.date.short().to_lowercase().contains(&query)
         };
-        let mut bills: Vec<&Bill> = self.bills_in(p, scope).filter(|b| category.is_none_or(|c| b.category == c)).filter(matches).collect();
+        let mut bills: Vec<&Bill> = self.bills_in(p, scope)
+            .filter(|b| category.is_none_or(|c| b.category == c) && keep(b))
+            .filter(matches)
+            .collect();
         bills.sort_unstable_by(|a, b| b.date.cmp(&a.date).then(b.id.cmp(&a.id)));
-        bills.into_iter().map(|b| b.id).collect()
+        bills
     }
 
     fn utility_set(&self) -> Vec<CategoryId> {
