@@ -324,3 +324,21 @@ fn a_late_save_that_fails_for_a_book_already_left_doesnt_hold_the_next_one() {
 fn trashed(replies: &[Reply]) -> Option<&Reply> {
     replies.iter().find(|r| matches!(r, Reply::Trashed { .. }))
 }
+
+/// Opus round 2, 9: Export a copy (and a newer book's raw copy) is refused inside the
+/// backup history, where it could take a copy's place.
+#[test]
+fn an_export_into_the_backup_history_is_refused() {
+    let dir = TempDir::new("export-history");
+    folder::create(&dir.0, "Home", &demo::data()).unwrap_or_else(|e| panic!("{e}"));
+    let copy = crate::backups::history::backups_dir(&dir.0).join("Home").join("2026-11-20 090000");
+    std::fs::create_dir_all(&copy).unwrap_or_else(|e| panic!("{e}"));
+    std::fs::write(copy.join("Home.json"), b"{}").unwrap_or_else(|e| panic!("{e}"));
+    let store = open(&dir);
+    let dest = copy.join("Home.json");
+    for job in [Job::Export { book: "Home".into(), data: Box::new(demo::data()), dest: dest.clone() }, Job::ExportRaw { book: "Home".into(), dest: dest.clone() }] {
+        let replies = ask(&store, job);
+        assert!(replies.iter().any(|r| matches!(r, Reply::Exported { result: Err(e), .. } if e == folder::MANAGED_EXPORT)), "{replies:?}");
+    }
+    assert_eq!(std::fs::read(&dest).unwrap_or_default(), b"{}");
+}

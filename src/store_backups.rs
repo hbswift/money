@@ -238,8 +238,8 @@ impl Worker {
             }
             Job::ExportRaw { book, dest } => {
                 let path = folder::book_path(&self.root, &book);
-                let result = if folder::in_books(&self.root, &dest) {
-                    Err("Choose a place outside Money's Books folder: a file there would be a book.".into())
+                let result = if folder::in_books(&self.root, &dest) || folder::in_history(&self.root, &dest) {
+                    Err(folder::MANAGED_EXPORT.into())
                 } else {
                     std::fs::read(&path).and_then(|bytes| folder::export_bytes(&dest, &bytes)).map_err(|e| format!("Money couldn't write the copy ({e})."))
                 };

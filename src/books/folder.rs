@@ -406,6 +406,17 @@ pub fn in_books(root: &Path, path: &Path) -> bool {
     path.parent().is_some_and(|p| canon(p) == canon(&dir))
 }
 
+/// Whether `path` would be written inside the backup history (compared as the disk resolves
+/// them): an export or a CSV there could take a copy's place.
+pub fn in_history(root: &Path, path: &Path) -> bool {
+    let canon = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let history = canon(&crate::backups::history::backups_dir(root));
+    path.parent().is_some_and(|p| canon(p).starts_with(&history))
+}
+
+/// What an export into Books or the history is told.
+pub const MANAGED_EXPORT: &str = "Choose a place outside Money\u{2019}s Books folder and its backup history.";
+
 #[cfg(test)]
 #[path = "folder_tests.rs"]
 mod tests;

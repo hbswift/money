@@ -111,10 +111,7 @@ impl WriteError {
 /// Writes `bytes` to `dest` (on the store's thread): refused inside Books or the history.
 pub fn write(root: &Path, dest: &Path, bytes: &[u8]) -> Result<(), WriteError> {
     // Compared as the disk resolves them (a link or `..` can't lead into the history).
-    let canon = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
-    let history = canon(&crate::backups::history::backups_dir(root));
-    let into_history = dest.parent().is_some_and(|p| canon(p).starts_with(&history));
-    if crate::books::folder::in_books(root, dest) || into_history {
+    if crate::books::folder::in_books(root, dest) || crate::books::folder::in_history(root, dest) {
         return Err(WriteError::Managed);
     }
     if let Some(parent) = dest.parent()

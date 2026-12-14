@@ -135,3 +135,18 @@ fn a_waiting_copy_behind_a_link_is_never_read() {
     assert!(c.extra.is_some_and(|x| x.pending.is_empty()));
     assert!(!out.0.join("Home").exists());
 }
+
+/// Opus round 2, 7: one copy the folder won't take stays waiting and the others still go.
+#[test]
+fn one_copy_the_folder_wont_take_never_stops_the_others() {
+    let out = TempDir::new("extra-one-fails");
+    // A file where the first book's folder would go: its copy can't be written there.
+    std::fs::write(out.0.join("Bad"), b"in the way").unwrap_or_else(|e| panic!("{e}"));
+    let items = vec![("Bad/2026-11-19 090000/Bad.json".to_owned(), b"{}".to_vec()), ("Home/2026-11-20 090000/Home.json".to_owned(), b"{}".to_vec())];
+    let era = Generation::default();
+    let answer = run(Ask::Copy { dest: out.0.clone(), items, now: at(2026, 11, 20, 9, 0), era: era.now() }, &era);
+    let Answer::Copied { done, failure, .. } = answer else { panic!("{answer:?}") };
+    assert_eq!(done, ["Home/2026-11-20 090000/Home.json"]);
+    assert_eq!(failure.as_deref(), Some("failed"));
+    assert!(out.0.join("Home").join("2026-11-20 090000").join("Home.json").is_file());
+}

@@ -190,10 +190,14 @@ pub fn run(ask: Ask, current: &Generation) -> Answer {
                 let written = target(&dest, &rel).ok_or_else(|| std::io::Error::other("no free name")).and_then(|to| folder::create_bytes(&to, &bytes).map_err(|e| std::io::Error::other(e.to_string())));
                 match written {
                     Ok(()) => done.push(rel),
-                    Err(_) => {
-                        failure = Some(if dest.is_dir() { "failed".to_owned() } else { "unavailable".to_owned() });
+                    // The folder went: nothing more can go there now.
+                    Err(_) if !dest.is_dir() => {
+                        failure = Some("unavailable".to_owned());
                         break;
                     }
+                    // One copy the folder won't take (a name its disk can't hold) stays
+                    // waiting; the others still go.
+                    Err(_) => failure = Some("failed".to_owned()),
                 }
             }
             Answer::Copied { dest, tried, done, failure, now, era }

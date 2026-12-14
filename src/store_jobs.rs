@@ -171,8 +171,8 @@ impl Worker {
             Job::Export { book, data, dest } => {
                 let path = folder::book_path(&root, &book);
                 let lock = self.keys.get(&path);
-                let result = if folder::in_books(&root, &dest) {
-                    Err("Choose a place outside Money's Books folder: a file there would be a book.".into())
+                let result = if folder::in_books(&root, &dest) || folder::in_history(&root, &dest) {
+                    Err(folder::MANAGED_EXPORT.into())
                 } else if self.locked_out(&path) {
                     // An encrypted book's copy is encrypted, or isn't made.
                     Err("The book is locked, so no copy was written.".into())
