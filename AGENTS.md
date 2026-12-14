@@ -441,8 +441,17 @@ Met making switching instant and grouping amounts as typed (December 2026):
   so each replacement is one unit for the caret, a click, a selection, Backspace and
   Delete; the accessibility value is the drawn text (and `Select(a, b)` maps through it);
   copy, cut, find and undo work on the text itself. That is how grouping is drawn
-  (`ui::grouping::commas`). Setting replacements on the draft's own `TextEdit` instead would
-  need keeping in step with every edit: don't.
+  (`ui::grouping::commas`). The view's `replace_ranges` is the source of what is drawn. The
+  draft's own `TextEdit` carries a copy too, set by the one `ui::grouping::draw` call
+  (wherever its text is set and in `on_change`), because Rune copies the draft into a field
+  that gains the focus without running the view (`sync_input_focus`): without them that copy
+  would draw the caret and selection against the wrong characters until the next keystroke.
+  Never set them on the draft any other way. **Rune maps an offset inside a replacement to
+  its end**, and word selection (a double-click) takes a replacement as one atomic unit
+  (`unit_at` in `runtime/selection/click.rs`): a replacement joins a comma to the digit
+  *before* it (`1,` over the `1`) so every drawn digit's edges are real offsets and a comma
+  selected alone is the caret after its digit; a double-click on such a digit still selects
+  only that digit (TODO.md, known limit).
 - **A key a field would handle can be adjusted first:** `on_key_preview` on the field (it
   reaches a focused text field itself) may change the `TextEdit`'s selection and return
   false; the editor then applies the key to that selection. `rt.paste(text)` pastes in
@@ -634,8 +643,8 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
   goals.rs             goals (B6): fixed targets on asset accounts, B(t), first reaches, the
                        target month, the list's order, Overview's nearest       (projections)
   month.rs             Overview's month section (B3, B2, B6): the four signals and their order (overview)
-  grouping.rs          thousands grouping drawn as a number is typed: which digits begin a
-                       group (`group_starts`), the drawn text (`drawn`); none once the text
+  grouping.rs          thousands grouping drawn as a number is typed: which digits a comma
+                       follows (`comma_after`), the drawn text (`drawn`); none once the text
                        holds a comma; a pasted grouping's commas taken out
                        (`without_commas`) (the rules in its header)                      (ui)
   demo.rs              demo::data() (realistic, today() = 2026-11-20) and demo::extreme()
@@ -896,6 +905,7 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 | `settings-csv`, `expenses-csv-bills`, `expenses-bills-compact`, `settings-csv-readable`, `expenses-csv-filtered`, `-tags-notes`, `settings-csv-spreadsheet-text`, `-dates`, `-writing`, `-written`, `-failed`, `-permission`, `-full`, `-managed`, `-picker-error` | 46, 47, 77 and B7's bills states: Settings' Export CSV…; the dialog from Spending in a book with a password; the compact list; and the export's other states |
 | `projections`, `projections-empty`, `projections-extreme`, `projections-no-snapshot` | Projections with demo data / no accounts / extreme / no balances yet |
 | `projections-single`, `projections-editing`, `projections-invalid` | one scenario; assumptions being typed; inline errors |
+| `projections-monthly-grouped` | a seven-digit monthly amount in two cells (one committed, one being typed), drawn `9,876,543` and right-aligned with its neighbours |
 | `projections-invest`, `projections-invest-biweekly`, `projections-invest-empty`, `projections-invest-invalid` | "A regular investment": the owner's example ($1,500 monthly, 10%, 20 years); $700 every two weeks compounded monthly, hovered; nothing typed yet (an example); inline errors |
 | `projections-inflation`, `-off`, `-rate`, `-empty` (each `projections-inflation…`), `projections-invest-inflation` | windows 36–40: Today's money at 3% ($1,154,509); off; the Inflation popover with 2.5% typed; no snapshot; the calculator in today's money ($601,281) |
 | `projections-inflation-custom`, `-retirement`, `-invalid`, `-zero`, `-negative-worth`, `-archived`, `-stale`, `-stepper`, `-no-crossing` (each `projections-inflation-…`), `projections-invest-inflation-end`, `-empty`, `-no-snapshot` | B5's other states |
@@ -2306,7 +2316,7 @@ the owner's words, "any input of numbers anywhere should auto format on the fly"
 animation or transition animation… instant", "the year… different position"):
 
 - **How grouping works** (the design since review round 2 below): the commas are **drawn**
-  over the field's text (`model::grouping::group_starts`, `ui::grouping::commas`, the kit
+  over the field's text (`model::grouping::comma_after`, `ui::grouping::commas`, the kit
   `TextInput::replace_ranges`), never put in it. Commas are drawn only over a text shaped
   like a number: an optional prefix with no digit or point (a symbol, a sign, `(`), a whole
   part of four or more ASCII digits not starting with 0, then nothing, a point and anything,
@@ -2314,16 +2324,21 @@ animation or transition animation… instant", "the year… different position")
   pasted: nothing is drawn, and the field shows and parses exactly what is there (`0,05`,
   `12,34`, `2,5000`, `1234,567` refused as they always were; `1,234` accepted as 1234);
   when the last comma goes the grouping is drawn again. Parsing reads the text, so drawing
-  never changes a value. Each drawn comma is one unit with the digit after it: the caret
-  steps a digit at a time and never stops between them, Backspace and Delete take one
-  digit, a click lands on a digit's edge, copy gives the digits without commas. Decimals
+  never changes a value. Each drawn comma is one unit with the digit before it (review round
+  3 of the three asks): the caret steps a digit at a time and rests after a comma, never
+  between a digit and the comma that follows it; Backspace there takes the digit before
+  the comma and forward delete the digit after it; a click lands on a digit's edge; a drawn
+  character selected through accessibility is that character (a comma alone is the caret
+  after its digit); copy gives the digits without commas. Decimals
   are drawn as typed. **A correctly grouped number that arrives in one edit** (a paste, a
   drop, accessibility's SetValue: `1,234,567.50`, `$1,234.50`, `(1,234.50)`) into a text
   with no comma has its commas taken out (`model::grouping::without_commas`, one undo step
   with the paste), so it looks the same and keeps regrouping. A comma typed by hand (one
   character), misplaced commas (`12,34`, `1,5`), a text that already held a comma, an undo
-  or a redo are left as they are; so is a grouped number pasted over its own digits
-  (`1,234` over `1234` brings in only the comma).
+  or a redo are left as they are. A grouped number pasted over its own digits is judged by
+  what the paste brought in: `1,234` over `1234` brings in only a comma (one character, as
+  typing could) and is left; `1,234,567` over `1234567` brings in `,234,` and has its
+  commas taken out.
 - **Prefilled values hold no comma** and are drawn grouped: `AmountDraft::new` (`1234.50`,
   `-50.00`), `AmountDraft::grouped` (Update balances, signed as the screens write amounts:
   `−50.00`), a holding's shares, budgets' whole targets, the Pay button in Add income,
@@ -2399,6 +2414,32 @@ and 7.5 out of 10; every change tested; no new saved field, `LEVEL` stays 4):
   (`App::unlanded`): the instant tests click and press keys for real (with a modifier let
   go in the same frame) and keep it at 0. Without the account row's own landing, that test
   sees the toolbar still sliding a frame later.
+
+**Decided in review round 3 of the three asks** (2026-12-14; three outside reviews, 8.5, 7
+and 8 out of 10; every change tested; no new saved field, `LEVEL` stays 4):
+
+- **A drawn comma is one unit with the digit before it** (`1,` over the `1`, was `,2` over
+  the `2`): an assistive tool selecting a drawn digit got a caret after it, and one
+  selecting the comma got the digit after it. Now every drawn character selected and typed
+  over acts as in plain text (`a_drawn_character_selected_through_accessibility_is_that_character`,
+  with `-`, `$` and `€` prefixes); the caret rests after a comma. **Left as a known limit**
+  (TODO.md): a double-click on a digit drawn with a comma after it selects only that digit,
+  because Rune's word selection takes a replacement as atomic; patching it inside Money
+  would take a press hook and a selection hook at every numeric field.
+- **Switches a handler missed**: a period chosen from Spending's menu or Choose dates during
+  a drill puts back the lower tab and payee (`App::choose_spending_period` lands it);
+  `Shown` tracks the account and person *effectively* shown (an account's page only while
+  the account exists; `pay::shown`'s person), so deleting the account on its own page or
+  the first of two people with none chosen is a switch, landed by its confirm. `App::shown`
+  starts empty and the first poll only records it: frame 0 counts nothing, and the lock
+  screen's test takes the lock from the store's reply in the poll, with nothing reset.
+- **Projections' monthly cell measures what it draws** (`model::grouping::drawn`), and the
+  Monthly column is 104 pt (was 95) so a seven-digit amount fits grouped, as it did
+  ungrouped (`projections-monthly-grouped`). The investment's Amount cell is set only
+  through `ui::grouping::set_text`.
+- QA's C-25 says what one ⌘Z gives after Delete then forward delete (both back: rune-edit
+  joins a forward delete onto a Backspace run), and R-09 opens a payee with a double-click
+  or Return.
 
 ## Quality bar
 
