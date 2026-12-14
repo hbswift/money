@@ -181,7 +181,8 @@ fn accounts(s: &App, k: &Kit, f: &GoalForm) -> El {
     let shown = n.min(5) as f32 * 36.0;
     let boxed = el().w_full().h(shown + 2.0).radius(12.0).border(1.0, k.c.border_weak).clip_rounded(12.0)
         .scroll(rune::ScrollSpec::default()).child(list.role("group").label("Count these accounts"));
-    let picked: Vec<Option<Money>> = f.accounts.iter().map(|id| snapshot.and_then(|x| x.balance(*id))).collect();
+    // What the rows show: an account that is gone or now a debt counts for nothing here.
+    let picked: Vec<Option<Money>> = f.accounts.iter().filter(|id| s.data.account(**id).is_some_and(|a| !a.is_liability())).map(|id| snapshot.and_then(|x| x.balance(*id))).collect();
     let total = if picked.is_empty() { None } else { picked.iter().copied().sum::<Option<Money>>() };
     let total_words = match (picked.is_empty(), total) {
         (true, _) => "\u{2014}".to_owned(),

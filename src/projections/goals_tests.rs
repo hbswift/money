@@ -69,3 +69,25 @@ fn the_milestone_chip_answers_the_goals_question() {
     rt.update(|s, _| s.open_quick_goal(crate::model::Money::from_units(1_500_000)));
     assert_eq!(crate::projections::goals::quick_target(&rt.state), Some(crate::model::Money::from_units(1_500_000)));
 }
+
+/// Gemini round 2, 11: the goal form's total adds what its rows show: an account since made
+/// a debt counts for nothing there.
+#[test]
+fn the_goal_forms_total_leaves_out_an_account_now_a_debt() {
+    let d = crate::model::household::with_goals(household());
+    let goal = d.goals.iter().find(|g| g.name == "Retirement savings").map(|g| g.id).unwrap_or_else(|| panic!("goal"));
+    let roth = d.accounts.iter().find(|a| a.name == "Roth IRA").map(|a| a.id).unwrap_or_else(|| panic!("roth"));
+    let k401 = d.accounts.iter().find(|a| a.name == "401(k)").map(|a| a.id).unwrap_or_else(|| panic!("401k"));
+    let mut app = App::scene(d, Route::Projections);
+    let latest = app.data.snapshots.last().cloned().unwrap_or_else(|| panic!("snapshot"));
+    let only_401k = latest.balance(k401).unwrap_or_default();
+    app.edit(|d| if let Some(a) = d.accounts.iter_mut().find(|a| a.id == roth) { a.category = crate::model::AccountCategory::Loan; });
+    app.projections.view = super::View::Goals;
+    app.open_goal_form(Some(goal));
+    let mut rt = runtime(app);
+    frames(&mut rt, 3);
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, &only_401k.format("$")), "{tree}");
+    let both = only_401k + latest.balance(roth).unwrap_or_default();
+    assert!(!shows_text(&tree, &both.format("$")), "the debt's balance isn't in the total: {tree}");
+}

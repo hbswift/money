@@ -166,3 +166,15 @@ fn a_bill_added_outside_the_period_says_so() {
     assert_eq!(rt.state.expenses.choice(rt.state.today), crate::model::periods::Choice::Year(2026));
     assert!(rt.state.expenses.bills.is_selected(&crate::expenses::bills::row_id(id)));
 }
+
+/// Gemini round 2, 10: each cell of the grid is a button keyed by its category and month.
+#[test]
+fn the_grids_cells_are_keyed_by_category_and_month() {
+    let mut rt = budgets_runtime();
+    rt.update(|s, _| s.expenses.budget_view = super::budgets::BudgetView::Grid);
+    frames(&mut rt, 2);
+    let gas = rt.state.data.categories.iter().find(|c| c.name == "Gas").map(|c| c.id).unwrap_or_else(|| panic!("gas"));
+    let tree = rt.accessibility_json();
+    let cell = node(&tree, &format!("expenses/budget-grid-{gas}-11")).unwrap_or_else(|| panic!("no November cell for Gas: {tree}"));
+    assert!(cell.to_string().contains("Gas, Nov"), "{cell}");
+}
