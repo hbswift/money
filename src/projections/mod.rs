@@ -123,6 +123,8 @@ pub struct CellDraft {
     pub field: Field,
     pub edit: TextEdit,
     pub error: Option<String>,
+    /// What the field showed after its last edit (the monthly amount is grouped as typed).
+    pub seen: String,
     /// What the user had set before this edit (`None`: the default), for Esc.
     pub original: Option<Assumption>,
 }
@@ -243,9 +245,9 @@ pub const SCENES: &[Scene] = &[
         *s = App::scene(demo::data(), Route::Projections);
         s.projections.view = View::Invest;
         s.data.invest.amount = crate::model::Money::from_cents(150_000);
-        s.projections.invest.rate = Some(invest::Cell { edit: TextEdit::new("120"), error: None });
+        s.projections.invest.rate = Some(invest::Cell::new("120"));
         s.invest_typed(invest::Input::Rate);
-        s.projections.invest.years = Some(invest::Cell { edit: TextEdit::new("0"), error: None });
+        s.projections.invest.years = Some(invest::Cell::new("0"));
         s.invest_typed(invest::Input::Years);
     }),
     ("projections-breakdown", |s| {

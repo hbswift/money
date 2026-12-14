@@ -77,11 +77,13 @@ impl App {
             None => {
                 let current = self.current_assumption(account).unwrap_or_default();
                 let original = self.edited_scenario().and_then(|s| s.assumptions.iter().find(|a| a.account == account).copied());
+                let text = field_text(&current, field);
                 self.projections.cells.push(CellDraft {
                     account,
                     field,
-                    edit: TextEdit::new(field_text(&current, field)),
+                    edit: TextEdit::new(text.clone()),
                     error: None,
+                    seen: text,
                     original,
                 });
                 self.projections.cells.len() - 1
@@ -128,6 +130,9 @@ impl App {
     /// Typing: a valid value applies at once (the chart follows); an invalid one waits.
     pub fn assumption_typed(&mut self, account: AccountId, field: Field) {
         if let Some(c) = self.projections.cells.iter_mut().find(|c| c.account == account && c.field == field) {
+            if field == Field::Monthly {
+                crate::ui::grouping::after_edit(&mut c.edit, &mut c.seen);
+            }
             c.error = None;
         }
         if let Some(Ok(v)) = self.parse_assumption_cell(account, field) {

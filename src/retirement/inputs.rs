@@ -23,6 +23,8 @@ use crate::ui::theme::tabular;
 pub struct Cell {
     pub edit: TextEdit,
     pub error: Option<String>,
+    /// What the field showed after its last edit (spending is grouped as typed).
+    pub seen: String,
 }
 
 /// Which field.
@@ -128,7 +130,7 @@ fn slot(s: &mut App, input: Input) -> &mut Cell {
         Some(i) => i,
         None => {
             let current = shown(&s.data.retire, input, s.today.year());
-            cells.push((input, Cell { edit: TextEdit::new(current), error: None }));
+            cells.push((input, Cell { edit: TextEdit::new(current.clone()), error: None, seen: current }));
             cells.len() - 1
         }
     };
@@ -139,6 +141,10 @@ impl App {
     /// A field was typed in: what it holds applies at once if it can be used.
     pub fn retirement_typed(&mut self, input: Input) {
         let (symbol, year) = (self.symbol().to_owned(), self.today.year());
+        if input == Input::Spend {
+            let c = slot(self, input);
+            crate::ui::grouping::after_edit(&mut c.edit, &mut c.seen);
+        }
         let typed = slot(self, input).edit.text.clone();
         let mut r = self.data.retire.clone();
         let result = apply(&mut r, input, &typed, &symbol, year);
@@ -250,7 +256,11 @@ fn typed(s: &App, k: &Kit, input: Input, label: &str, placeholder: &str) -> El {
             }),
         _ => field.trailing(affix("%").pr(3.0)),
     };
-    labeled(k, label, field.build(&look).key(input.key()), draft.and_then(|c| c.error.clone()))
+    let mut field = field.build(&look).key(input.key());
+    if input == Input::Spend {
+        field = field.on_key_preview(crate::ui::grouping::comma_keys(move |s: &mut App| &mut slot(s, input).edit));
+    }
+    labeled(k, label, field, draft.and_then(|c| c.error.clone()))
 }
 
 fn pair(a: El, b: El) -> El {

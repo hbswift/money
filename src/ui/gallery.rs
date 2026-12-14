@@ -34,7 +34,7 @@ fn setup(s: &mut App, confirm: bool) {
     *s = App::scene(demo::data(), Route::Widgets);
     let g = &mut s.gallery;
     g.amount = AmountDraft::new(Some(Money::from_cents(123_450)));
-    g.bad_amount = AmountDraft { edit: rune::TextEdit::new("12.345"), error: None };
+    g.bad_amount = AmountDraft::with_text("12.345");
     g.bad_amount.validate("$", true);
     g.name = TextDraft::new("Everyday Checking");
     g.date = DateDraft::new(s.today);

@@ -277,7 +277,11 @@ fn input(s: &App, k: &Kit, a: &Account, field: Field, current: &Assumption) -> E
     };
     let mut look = k.clone();
     look.c.bg_base = theme::tint(k);
-    row().on_key_preview(esc).child(input.build(&look).key(format!("projections/{key}-{id}")))
+    let mut input = input.build(&look).key(format!("projections/{key}-{id}"));
+    if field == Field::Monthly {
+        input = input.on_key_preview(crate::ui::grouping::comma_keys(cell_lens(id, field)));
+    }
+    row().on_key_preview(esc).child(input)
 }
 
 /// Where the account ends up at the horizon, and for a debt, when it's paid off.

@@ -223,8 +223,13 @@ fn receipt_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ReceiptForm) {
         .leading(text(sym.to_owned()).font(theme::display(size * 0.86)).color(k.c.text_muted).mr(-4.0))
         .invalid(a.error.is_some())
         .on_edit(|s: &mut App| &mut form(s).amount.edit)
-        .on_change(|s: &mut App, _: &mut Tx| form(s).amount.error = None)
-        .build(k).key("cashflow/receipt/amount");
+        .on_change(|s: &mut App, _: &mut Tx| {
+            let a = &mut form(s).amount;
+            crate::ui::grouping::after_edit(&mut a.edit, &mut a.seen);
+            a.error = None;
+        })
+        .build(k).key("cashflow/receipt/amount")
+        .on_key_preview(crate::ui::grouping::comma_keys(|s: &mut App| &mut form(s).amount.edit));
     let mut top = col().w_full().items_center().pt(5.0).pb(6.0).gap(2.0)
         .child(text("Amount").font(k.ty.ui_medium).color(k.c.text_muted))
         .child(input);

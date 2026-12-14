@@ -32,6 +32,7 @@ mod date;
 mod dialog;
 pub mod edits;
 mod empty;
+pub mod grouping;
 pub mod graphics;
 pub mod gallery;
 pub mod icons;

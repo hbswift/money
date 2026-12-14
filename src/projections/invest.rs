@@ -31,6 +31,15 @@ use crate::ui::{MoneyText, card, section};
 pub struct Cell {
     pub edit: TextEdit,
     pub error: Option<String>,
+    /// What the field showed after its last edit (the amount is grouped as typed).
+    pub seen: String,
+}
+
+impl Cell {
+    pub fn new(text: impl Into<String>) -> Cell {
+        let text = text.into();
+        Cell { edit: TextEdit::new(text.clone()), error: None, seen: text }
+    }
 }
 
 /// The view's transient state: the fields while typed in, the cadence menu, the chart hover.
@@ -55,7 +64,7 @@ pub enum Input {
 pub fn shown(p: &InvestPlan, input: Input) -> String {
     match input {
         Input::Amount if p.amount.is_zero() => String::new(),
-        Input::Amount => p.amount.format_plain(),
+        Input::Amount => crate::ui::grouping::shown(p.amount.format_plain()),
         Input::Rate => format_rate(p.annual_rate_bp),
         Input::Years => p.years.to_string(),
     }
@@ -81,7 +90,7 @@ fn cell(f: &Form, input: Input) -> Option<&Cell> {
 fn lens(input: Input) -> impl for<'a> Fn(&'a mut App) -> &'a mut TextEdit + Clone + 'static {
     move |s: &mut App| {
         let current = shown(&s.data.invest, input);
-        &mut slot(&mut s.projections.invest, input).get_or_insert_with(|| Cell { edit: TextEdit::new(current), error: None }).edit
+        &mut slot(&mut s.projections.invest, input).get_or_insert_with(|| Cell::new(current)).edit
     }
 }
 
@@ -90,6 +99,9 @@ impl App {
     pub fn invest_typed(&mut self, input: Input) {
         let symbol = self.symbol().to_owned();
         let Some(c) = slot(&mut self.projections.invest, input).as_mut() else { return };
+        if input == Input::Amount {
+            crate::ui::grouping::after_edit(&mut c.edit, &mut c.seen);
+        }
         let typed = c.edit.text.clone();
         let mut plan = self.data.invest;
         let result = match input {

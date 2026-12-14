@@ -110,7 +110,7 @@ impl HoldingForm {
             unit: h.unit,
             ticker: TextDraft::new(&h.ticker),
             name: TextDraft::new(&h.name),
-            shares: TextDraft::new(&if h.quantity.is_zero() { String::new() } else { h.quantity.plain() }),
+            shares: TextDraft::new(&if h.quantity.is_zero() { String::new() } else { crate::ui::grouping::shown(h.quantity.plain()) }),
             value: AmountDraft::new((!h.value.is_zero()).then_some(h.value)),
             cost: AmountDraft::grouped(h.cost),
             opened_quantity: Some(h.quantity),
@@ -381,7 +381,7 @@ fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &HoldingForm) {
     let name = |label: &str, placeholder: &str| {
         LabeledInput::new(&f.name, label).placeholder(placeholder).key("networth/holding/name").build(k, |s: &mut App| &mut form(s).name)
     };
-    let amount_of = |label: &str, placeholder: &str| LabeledInput::new(&f.shares, label).placeholder(placeholder).key("networth/holding/shares").build(k, |s: &mut App| &mut form(s).shares);
+    let amount_of = |label: &str, placeholder: &str| LabeledInput::new(&f.shares, label).number().placeholder(placeholder).key("networth/holding/shares").build(k, |s: &mut App| &mut form(s).shares);
     // What one share, coin or ounce comes to, once both are typed.
     let per = Quantity::parse(&f.shares.edit.text).ok().filter(|q| !q.is_zero()).zip(f.value.parse(sym, false).ok().filter(|v| !v.is_zero()));
     let value_today = |each: &str, unit: fn(f64) -> f64| {

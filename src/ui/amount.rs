@@ -7,6 +7,7 @@
 use rune::{El, TextEdit, Tx, text};
 use rune_kit::{Field, Kit, TextInput};
 
+use super::grouping;
 use super::theme::tabular;
 use crate::model::{Money, ParseMoneyError};
 
@@ -15,18 +16,27 @@ use crate::model::{Money, ParseMoneyError};
 pub struct AmountDraft {
     pub edit: TextEdit,
     pub error: Option<String>,
+    /// What the field showed after its last edit, for grouping the next one (`ui::grouping`).
+    pub seen: String,
 }
 
 impl AmountDraft {
-    /// Prefilled with `amount` as plain digits (`1234.50`), or empty.
-    pub fn new(amount: Option<Money>) -> AmountDraft {
-        AmountDraft { edit: TextEdit::new(amount.map(Money::format_plain).unwrap_or_default()), error: None }
+    /// `text` in the field, as if typed there.
+    pub fn with_text(text: impl Into<String>) -> AmountDraft {
+        let text = text.into();
+        AmountDraft { edit: TextEdit::new(text.clone()), error: None, seen: text }
     }
 
-    /// A prefilled balance in a column of amounts. Keep the separator
-    /// in the editable text so selection, typing and paste agree.
+    /// Prefilled with `amount` grouped as typing groups it (`1,234.50`, `-50.00`), or empty.
+    pub fn new(amount: Option<Money>) -> AmountDraft {
+        AmountDraft::with_text(amount.map(|m| grouping::shown(m.format_plain())).unwrap_or_default())
+    }
+
+    /// A prefilled balance in a column of amounts, written as the screens write amounts
+    /// (`1,234.50`, `−50.00`). Keep the separator in the editable text so selection, typing and
+    /// paste agree.
     pub fn grouped(amount: Option<Money>) -> AmountDraft {
-        AmountDraft { edit: TextEdit::new(amount.map(|m| m.format("")).unwrap_or_default()), error: None }
+        AmountDraft::with_text(amount.map(|m| m.format("")).unwrap_or_default())
     }
 
     /// The typed amount, without touching the error.
@@ -54,11 +64,14 @@ impl AmountDraft {
 pub struct TextDraft {
     pub edit: TextEdit,
     pub error: Option<String>,
+    /// What the field showed after its last edit, when it holds a number
+    /// ([`LabeledInput::number`]).
+    pub seen: String,
 }
 
 impl TextDraft {
     pub fn new(text: &str) -> TextDraft {
-        TextDraft { edit: TextEdit::new(text), error: None }
+        TextDraft { edit: TextEdit::new(text), error: None, seen: text.to_owned() }
     }
 
     /// The text, trimmed.
@@ -88,16 +101,8 @@ fn edit_of(d: &mut AmountDraft) -> &mut TextEdit {
     &mut d.edit
 }
 
-fn error_of(d: &mut AmountDraft) -> &mut Option<String> {
-    &mut d.error
-}
-
 fn text_edit_of(d: &mut TextDraft) -> &mut TextEdit {
     &mut d.edit
-}
-
-fn text_error_of(d: &mut TextDraft) -> &mut Option<String> {
-    &mut d.error
 }
 
 /// A labelled amount field showing the currency symbol and its draft's error.
@@ -190,7 +195,7 @@ impl<'a> AmountField<'a> {
 
     /// `draft` reaches the same draft this field was built from.
     pub fn build<S: 'static>(self, k: &Kit, draft: impl for<'s> Fn(&'s mut S) -> &'s mut AmountDraft + Clone + 'static) -> El {
-        let clear = lens(draft.clone(), error_of);
+        let typed = draft.clone();
         let style = tabular(k.ty.ui_compact);
         let prefix = text(self.symbol.to_owned()).font(style).color(k.c.text_muted);
         let prefix = if let Some((width, _)) = self.column {
@@ -206,8 +211,12 @@ impl<'a> AmountField<'a> {
             .text_style(style)
             .invalid(self.draft.error.is_some())
             .leading(prefix)
-            .on_edit(lens(draft, edit_of))
-            .on_change(move |s: &mut S, _: &mut Tx| *clear(s) = None)
+            .on_edit(lens(draft.clone(), edit_of))
+            .on_change(move |s: &mut S, _: &mut Tx| {
+                let d = typed(s);
+                grouping::after_edit(&mut d.edit, &mut d.seen);
+                d.error = None;
+            })
             .select_all_on_focus(self.select_all)
             .disabled(super::edits::locked());
         if let Some((_, h)) = self.column {
@@ -216,7 +225,7 @@ impl<'a> AmountField<'a> {
         if self.autofocus {
             input = input.autofocus();
         }
-        let mut input = input.build(k);
+        let mut input = input.build(k).on_key_preview(grouping::comma_keys(lens(draft, edit_of)));
         if let Some(key) = self.key {
             input = input.key(key);
         }
@@ -239,11 +248,19 @@ pub struct LabeledInput<'a> {
     key: Option<String>,
     select_all: bool,
     help: Option<String>,
+    number: bool,
 }
 
 impl<'a> LabeledInput<'a> {
     pub fn new(draft: &'a TextDraft, label: impl Into<String>) -> LabeledInput<'a> {
-        LabeledInput { draft, label: label.into(), placeholder: String::new(), key: None, select_all: false, help: None }
+        LabeledInput { draft, label: label.into(), placeholder: String::new(), key: None, select_all: false, help: None, number: false }
+    }
+
+    /// A quantity (shares, coins, a weight): thousands are grouped as it is typed
+    /// (`ui::grouping`).
+    pub fn number(mut self) -> Self {
+        self.number = true;
+        self
     }
 
     pub fn placeholder(mut self, p: impl Into<String>) -> Self {
@@ -270,17 +287,27 @@ impl<'a> LabeledInput<'a> {
     }
 
     pub fn build<S: 'static>(self, k: &Kit, draft: impl for<'s> Fn(&'s mut S) -> &'s mut TextDraft + Clone + 'static) -> El {
-        let clear = lens(draft.clone(), text_error_of);
+        let typed = draft.clone();
+        let number = self.number;
         let mut input = TextInput::new(&self.draft.edit)
             .label(self.label.clone())
             .placeholder(self.placeholder)
             .width(None)
             .invalid(self.draft.error.is_some())
-            .on_edit(lens(draft, text_edit_of))
-            .on_change(move |s: &mut S, _: &mut Tx| *clear(s) = None)
+            .on_edit(lens(draft.clone(), text_edit_of))
+            .on_change(move |s: &mut S, _: &mut Tx| {
+                let d = typed(s);
+                if number {
+                    grouping::after_edit(&mut d.edit, &mut d.seen);
+                }
+                d.error = None;
+            })
             .select_all_on_focus(self.select_all)
             .disabled(super::edits::locked())
             .build(k);
+        if number {
+            input = input.on_key_preview(grouping::comma_keys(lens(draft, text_edit_of)));
+        }
         if let Some(key) = self.key {
             input = input.key(key);
         }
