@@ -112,7 +112,12 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
         ConfirmDialog::new(
             "networth/delete-account",
             format!("Delete “{}”?", a.name),
-            format!("It has no recorded balances, so nothing else changes. This can't be undone.{links}{goals}{removed}"),
+            // "Nothing else changes" only when nothing else is listed after it.
+            if links.is_empty() && goals.is_empty() && removed.is_empty() {
+                "It has no recorded balances, so nothing else changes. This can't be undone.".to_owned()
+            } else {
+                format!("It has no recorded balances. This can't be undone.{links}{goals}{removed}")
+            },
         )
         .open(true)
         .confirm("Delete account", |s: &mut App, _: &mut Tx| s.confirm_delete_account())
