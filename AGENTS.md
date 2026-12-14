@@ -262,7 +262,7 @@ Rules from Rune that apply to this app:
   kit can drop them when the button is disabled.
 - **Lens closures** (`on_edit(|s: &mut App| &mut s.x.edit)`) are higher-ranked
   (`for<'a> Fn(&'a mut S) -> &'a mut T`): write them inline at the call. A generic helper that
-  composes lenses needs `'static` bounds on its type parameters (see `lens` in `ui/amount.rs`).
+  composes lenses needs `'static` bounds on its type parameters (see `edit_lens` in `ui/grouping.rs`).
 - **`AppSpec::scenes` wants a `&'static` slice**: `main.rs` builds a `Vec` and leaks it once.
 - **Headless runs skip `App::on_ready`**, and `rune::is_headless()` answers before `run`: that's
   how `main` avoids reading the real data file in `--snap`/`--tree`.
@@ -427,9 +427,17 @@ Met making switching instant and grouping amounts as typed (December 2026):
 - **Shaping text as it is typed:** `TextEdit::amend_text` in the field's `on_change` (the kit
   `TextInput::on_change` is the element's `on_input_change`) folds the change into the edit
   that caused it: one undo step, the typing run kept, `is_pristine` kept, the caret mapped
-  across the change (`set_caret` afterwards to put it elsewhere). The runtime calls a
-  field's `on_edit` lens many times per keystroke, so the lens can't be used to remember the
-  text before an edit: keep it in the draft (`seen`).
+  across the change (`set_caret` afterwards to put it elsewhere).
+- **Knowing what an edit put in:** `on_change` gets no "text before". But every edit the
+  runtime makes to a focused field (typing, Backspace, paste, cut, undo, IME, the field's
+  menu, a drop) calls the field's `on_edit` lens *before* applying it, then after
+  (`with_focused_state_dyn` in `runtime/input/keys.rs`, `edit_input_at_path` in
+  `selection/drag/apply.rs`). So a lens that records what it sees (`grouping::edit_lens`,
+  `Typing::note`: the text and selection, and the last state seen with another text) holds,
+  at `on_change`, the field exactly as it was before the edit, selection included. A paste
+  into a focused field never passes through an `on_key_preview`, so a preview alone can't
+  do this. Guessing the edit from the two texts can't either: `12,34` pasted over a
+  selected `12,000.00` looks like `34` typed over `000.00`.
 - **A key a field would handle can be adjusted first:** `on_key_preview` on the field (it
   reaches a focused text field itself) may change the `TextEdit`'s selection and return
   false; the editor then applies the key to that selection (Backspace beside a grouping
@@ -491,7 +499,8 @@ src/shell.rs           window: switcher + nav sidebar, toolbar, notice, route �
                        (or the first-launch screen when there's no book)        (shared)
 src/menu.rs            menu bar items + shortcuts from one COMMANDS table       (shared)
 src/instant.rs         switching is instant: what is shown (`Shown`, compared by main's poll after
-                       every handler), `PickNow::on_pick_now` for every SegmentedControl
+                       every handler, and by `land_switch` in the shortcuts, menu commands and
+                       sidebar), `PickNow::on_pick_now` for every SegmentedControl
 src/view_prefs.rs      window/screen/sidebar/book/projection choices kept between launches, and
                        this Mac's settings (time-to-lock, appearance, text size)
 src/log.rs             the log file: Log (off / memory / file, written by a thread of its own,
@@ -608,8 +617,9 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
   goals.rs             goals (B6): fixed targets on asset accounts, B(t), first reaches, the
                        target month, the list's order, Overview's nearest       (projections)
   month.rs             Overview's month section (B3, B2, B6): the four signals and their order (overview)
-  grouping.rs          thousands grouping as a number is typed: when to regroup, where the caret
-                       goes, Backspace beside a comma (the rule in its header)           (ui)
+  grouping.rs          thousands grouping as a number is typed: the two states (Grouped, the
+                       person's own), what an edit put in, where the caret goes, Backspace
+                       beside a comma (the rule in its header)                           (ui)
   demo.rs              demo::data() (realistic, today() = 2026-11-20) and demo::extreme()
   demo_more.rs         the demo with later features' data: placed() (accounts held at places),
                        overpaid() (placed, with the credit card $120 in credit), tagged() (bills
@@ -619,7 +629,8 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
                        paid_typed() (the same couple with every tax typed), retiring() (the
                        Retirement page filled in)
 src/ui/                shared widgets (see "Shared widgets"), theme, icons, buttons, the gallery;
-                       grouping.rs: grouping a numeric field as it is typed
+                       grouping.rs: grouping a numeric field as it is typed (Typing, Numeric,
+                       edit_lens, after_edit, comma_keys)
 src/overview/          the landing dashboard (net_worth, tiles, month = this month's section,
                        lists, welcome = a new empty book)
 src/networth/          summary block + chart (summary.rs), accounts/compare table (table.rs),
@@ -971,8 +982,8 @@ all.
 | A book's marks | `ui::book::book_tile(k, color, icon, side)` (the coloured square with the book's icon; `glyph(icon)` is the drawing), `book_dot(k, color)`, `color_choice(k, key, chosen, pick)` (six swatches, radio semantics), `icon_choice(k, key, chosen, color, pick)` (the six icons in that colour, the chosen one the tile itself, ringed; radio semantics, keys `{key}/{icon id}`); `theme::book_ink(k, color)` for the colour itself. Always pass the icon of the book the tile stands for (`app.book_icon()`, `BookSummary::icon`, `BookFile::icon()`, `switcher::Entry::icon`, `Locked::icon`) |
 | Nothing to show yet | `EmptyState::new(title, message).icon(..).action(key, label, handler)` |
 | A form | `FormDialog::new(key, title).open(..).field(..).submit(label, handler).on_cancel(handler).build(k, layer)` — Enter submits, Esc/scrim cancel, Tab follows field order, first field focused on open; buttons keyed `{key}/submit`, `{key}/cancel`; `.description(..)`, `.error(..)`, `.width(..)`, `.secondary("Add another", handler)` for a second action that keeps the form open (Command-Enter runs it from any field or button, and both buttons print their key: ↩, ⌘↩), `.saved(Some(line))` for the green line naming what it just saved, `.cancel_label("Done")` once such a form has saved something |
-| Typing an amount | `AmountDraft` in your `Ui`; `AmountField::new(&draft, sym).label(..).help(..).key(..).build(k, lens)`; on submit `draft.validate(sym, allow_negative) -> Option<Money>`. **Groups thousands as it is typed** (`ui::grouping`; Backspace beside a comma takes the digit). `AmountDraft::new(Some(m))` is prefilled grouped (`1,234.50`, `-50.00`), `::grouped` as the screens write amounts (`−50.00`), `::with_text(..)` for any text: never build one with a struct literal, its `seen` must match its text. `.select_all_on_focus()` (Tab or autofocus selects a prefilled value), `.autofocus()` (focused when its dialog opens), `.bare()` (just the input, for lists that lay out their own labels; show `draft.error` yourself), `.placeholder(..)` |
-| An amount or quantity in a field of your own | keep a `seen: String` beside its `TextEdit` (set to the text whenever you set the text), call `ui::grouping::after_edit(&mut edit, &mut seen)` first in its `on_change`, and give the built input `.on_key_preview(ui::grouping::comma_keys(lens))`; `grouping::shown(text)` groups a value you prefill (the bill and income amounts, the what-if salary, Projections' monthly cells and the investment amount, Retirement's spending do this) |
+| Typing an amount | `AmountDraft` in your `Ui`; `AmountField::new(&draft, sym).label(..).help(..).key(..).build(k, lens)`; on submit `draft.validate(sym, allow_negative) -> Option<Money>`. **Groups thousands as it is typed** (`ui::grouping`; Backspace beside a comma takes the digit). `AmountDraft::new(Some(m))` is prefilled grouped (`1,234.50`, `-50.00`), `::grouped` as the screens write amounts (`−50.00`), `::with_text(..)` for any text, `.set_text(..)` to replace it (never assign `.edit`). `.select_all_on_focus()` (Tab or autofocus selects a prefilled value), `.autofocus()` (focused when its dialog opens), `.bare()` (just the input, for lists that lay out their own labels; show `draft.error` yourself), `.placeholder(..)` |
+| An amount or quantity in a field of your own | keep a `grouping::Typing` beside its `TextEdit` in the draft and implement `grouping::Numeric` for the draft; build the input with `.on_edit(grouping::edit_lens(draft_lens))`, call `grouping::after_edit(draft)` first in its `on_change`, give the built input `.on_key_preview(grouping::comma_keys(draft_lens))`, and replace its text only with `Typing::set`; `grouping::shown(text)` groups a value you prefill (the bill and income amounts, the what-if salary, Projections' monthly cells and the investment amount, Retirement's spending do this) |
 | Typing text | `TextDraft` in your `Ui`; `LabeledInput::new(&draft, label).key(..).build(k, lens)`; on submit `draft.require(message)`. `.number()` for a quantity (a holding's shares): grouped as typed like an amount |
 | Picking a date | `DateDraft::new(app.today)` in your `Ui`; `DateInput::new(&draft).label(..).build(k, layer, lens)`; `draft.validate() -> Option<Date>` (kit `DateField`, YYYY-MM-DD with a calendar) |
 | Choosing from a list | kit `Select` with a `SelectState` in your `Ui` (`add_account.rs` shows it); `SegmentedControl` for 2–4 options, picked with `.on_pick_now(..)` (`crate::instant::PickNow`; clippy refuses `on_pick`) |
@@ -1044,8 +1055,9 @@ a late event can't panic.
 - **Numbers typed group as they are typed** (the owner's call): any new field where an amount
   or a quantity is typed uses `AmountField`, `LabeledInput::number()` or `ui::grouping` (the
   Shared widgets row). Years, ages, percentages, dates, tickers and searches are not grouped.
-- **Switches are instant** (the owner's call): a new page, view or tab is set from a handler
-  that `App::page_switched` sees (add its state to `instant::Shown`) or with `tx.instant()`;
+- **Switches are instant** (the owner's call): a new page, view, tab, person or grouping is
+  set from a handler that `App::page_switched` sees (add its state to `instant::Shown`) or
+  with `tx.instant()` (`App::land_switch` in a handler that may switch);
   segmented controls pick with `on_pick_now`. Don't give a page or view its own transition.
 - **A toolbar's context control** (the button after the title and its divider) is the same
   control in every view of a screen (`expenses::period::trigger` for Spending's period and
@@ -2271,20 +2283,26 @@ one change; no new saved field, `LEVEL` stays 4):
 the owner's words, "any input of numbers anywhere should auto format on the fly", "no
 animation or transition animation… instant", "the year… different position"):
 
-- **When grouping applies** (`model::grouping`): after an edit the whole part of the text
-  (the digits and commas after any symbol, sign or parenthesis) is regrouped only when the
-  edit put in no comma and the text before it had its commas only where grouping puts them
-  (or none); otherwise the text stays exactly as typed and validation says what it always
-  said. So `0,05`, `12,34` and `1,5` are never made into grouping, and once a person types a
-  comma of their own the field stays as typed until its commas are in their places again.
-  A whole part starting with 0 (`034`) gets no commas (parsing refuses a first group that
-  starts with 0). Decimals are never padded, trimmed or rounded; what comes after the
-  number (a closing parenthesis, a symbol after) is kept. Paste counts as an edit like
-  typing: pasted digits are grouped, pasted commas are kept as pasted.
+- **When grouping applies** (`model::grouping`, rewritten in review round 1 below): a
+  numeric field is **Grouped** (every comma is grouping's) or **the person's own** (the
+  person put a comma in; none of grouping's is left and nothing is regrouped until no comma
+  is left). A text with no comma is Grouped and grouped; a Grouped one is regrouped after an
+  edit that put no comma in (only the whole part, the digits and commas after any symbol,
+  sign or parenthesis); an edit that puts a comma into a Grouped field makes it the
+  person's own and takes grouping's commas out (`1,234` then `,` reads `1234,`), except a
+  whole correctly grouped number put in place of everything (`1,234.56` pasted into an
+  empty or fully selected field), which stays Grouped. So `0,05`, `12,34`, `2,5000`,
+  `1234,567` are never made into grouping and are refused as they always were; `1,234`
+  typed by hand stays and reads 1234. What an edit put in is known exactly (the pitfall
+  "Knowing what an edit put in"); when it can't be (an out-of-date state), a text with a
+  comma is left alone. A whole part starting with 0 (`034`) gets no commas (parsing refuses
+  a first group that starts with 0). Decimals are never padded, trimmed or rounded; what
+  comes after the number (a closing parenthesis, a symbol after) is kept.
 - **The caret** stays after the same character it followed, commas not counted; when the
   count falls at a comma it goes before it, beside what was typed. Backspace just after a
   grouping comma (Delete just before one) selects the comma and the digit beyond it and
-  lets the editor delete both; beside a comma of the person's own it deletes the comma.
+  lets the editor delete both, only while the field is Grouped; in the person's own it
+  deletes the comma.
   Grouping waits while an input method's composition is open, and while text is selected.
 - **Prefilled values are shown grouped**, as typing would leave them: `AmountDraft::new`
   (`1,234.50`, `-50.00` with a plain minus, as typed), a holding's shares, the regular
@@ -2302,7 +2320,15 @@ animation or transition animation… instant", "the year… different position")
   payees, notes, tags, searches and passwords.
 - **Instant switching** covers: the screen, a page inside it (an account's, a holding's or
   a kind's, a goal's, Backups), Net worth's tab, Expenses', Cash flow's and Projections'
-  views, the open book, and every segmented control (forms' choices too, and Appearance).
+  views, Spending's lower tab and a payee's bills (a payee row, All payees, its chip),
+  Pay's person (the segments, the menu for many or long names, a Household take-home row),
+  Holdings by holding or by kind, an account's Holdings or Cost and gain, Projections'
+  Milestones or Year by year and the scenario whose assumptions are shown, the open book,
+  the lock screen and the newer-Money page, and every segmented control (forms' choices
+  too, and Appearance). A dialog or menu opened or closed in the same commit as such a
+  switch (File › Add Bill… from another screen, Update balances from a goal's page, a
+  Select's menu closing on its choice) goes without its fade: `tx.instant()` lands the
+  whole commit. Accepted.
   Left with their motion: dialogs, menus, popovers, tooltips and toasts opening and
   closing, the sidebar's collapse, hover and press feedback, scrolling, a place heading
   folding, and the page's content changing for a period or year chosen from a menu. They
@@ -2311,6 +2337,25 @@ animation or transition animation… instant", "the year… different position")
   newest first) behind the same ghost button and chevron as Spending's period; the kit
   `Select` it was drew its own padding, type and chevron gap. Cash flow's period was already
   that button. No other screen changes its toolbar control between views.
+
+**Decided in review round 1 of the three asks** (2026-12-14; three outside reviews, every
+change tested; no new saved field, `LEVEL` stays 4):
+
+- **A comma the person supplies is never read as grouping**, typed or pasted, over a
+  selection or not: the two states above, with the edit known exactly from what the
+  field's `on_edit` lens recorded just before it (`ui::grouping::Typing`, kept in each
+  numeric draft beside its `TextEdit`; `Numeric` gives the three hooks their draft). Before,
+  `12,34` pasted over `12,000.00` became 1,234, and `2,5000` typed in Shares became 25,000.
+- **A numeric draft's text is set one way**: `AmountDraft::set_text`, `TextDraft::set_text`,
+  `Typing::set` (focus kept, caret at the end, grouping state in step), in Set budgets'
+  whole amounts, Projections' ↑/↓ and scenes and tests; a text replaced some other way is
+  still read correctly (its state is worked out from the text).
+- **The regular investment's amount** has Backspace and Delete beside a comma like every
+  other numeric field.
+- **More switches are instant** (the list above), and the shortcuts, the menu commands and
+  the sidebar make their own commits instant (`App::land_switch`): Rune commits a
+  handler's change before routing the next queued key event (a key's release in the same
+  frame), which comes ahead of the poll that would have.
 
 ## Quality bar
 

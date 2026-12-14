@@ -477,10 +477,18 @@ In QA Home.
   `1,349,567.5` (the `2` went, not the comma), the cursor after the `1`. ⌘Z. **Expect:**
   `12,349,567.5` again. Run `printf 9876543.21 | pbcopy`, then ⌘A and ⌘V. **Expect:**
   `9,876,543.21`. ⌘A, type `-2500`. **Expect:** `-2,500`. ⌘A, type `$1234`. **Expect:**
-  `$1,234`. ⌘A, type `0,05` and press Return. **Expect:** the field still reads `0,05` (a
-  comma you type is never made into grouping), the dialog stays open with "Check the commas:
-  use 1,234,567.89." under the field, and no account is added. Esc. On Brokerage's page,
-  "Add holding…", Shares `1234.5`. **Expect:** `1,234.5`. Esc.
+  `$1,234`. ⌘A, type `1234`, then `,`. **Expect:** `1,234` becomes `1234,` (a comma you
+  type is yours: grouping's commas go). Type `567`. **Expect:** `1234,567`, never
+  `1,234,567`. ⌘A, type `12000.00` (**Expect:** `12,000.00`); run `printf 12,34 | pbcopy`,
+  then ⌘A and ⌘V. **Expect:** `12,34` exactly as pasted. ⌘A, type `0,05` and press Return.
+  **Expect:** the field still reads `0,05` (a comma you type is never made into grouping),
+  the dialog stays open with "Check the commas: use 1,234,567.89." under the field, and no
+  account is added. Click just after the comma and press Backspace twice (`05` left), then
+  type `1234`. **Expect:** `123,405` (no comma of yours left: grouping again). Esc. On
+  Brokerage's page, "Add holding…", Shares `1234.5`. **Expect:** `1,234.5`. ⌘A, type
+  `2,5000`. **Expect:** `2,5000`, never `25,000`. Esc. On Projections, view "A regular
+  investment": ⌘A in Amount, type `1500`, click just after the `1` and press Delete.
+  **Expect:** `100` (the `5` went, not the comma); ⌘Z.
 
 ### D. Expenses
 
@@ -1325,11 +1333,14 @@ QA Home has been changed today, so Money has kept the version it replaced.
 - **R-08** `[mac]` **Window commands.** ⌘M; click the Dock icon; the green button; Esc or
   the green button again. **Expect:** minimises and comes back; full screen lays out with
   the page's width capped and centred rather than stretched; back to a window.
-- **R-09** `[smoke]` `[mac]` **Switching is instant.** Press ⌘1 to ⌘7 one after another,
-  then click each sidebar row; on Expenses click Spending, Budgets and Recurring bills in
-  "Expenses view", and This month, This year and Grid; on Net worth click each tab and open
-  and leave an account's page; on Projections click each view; on Cash flow By month and
-  Income. **Expect:** each new screen, page or view is there completely the moment you
+- **R-09** `[smoke]` `[mac]` **Switching is instant.** In QA Home (R-06 leaves QA Vault
+  open: switch to QA Home first). Press ⌘1 to ⌘7 one after another, then click each
+  sidebar row; on Expenses click Spending, Budgets and Recurring bills in "Expenses view"
+  (and, if QA Home has budgets from D-19, This month, This year and Grid on Budgets), and
+  on Spending the Payees tab, a payee's row and "All payees"; on Net worth click each tab
+  and open and leave an account's page (on Holdings, if any account has holdings, "By
+  kind" and "By holding"); on Projections click each view and "Year by year"; on Cash flow
+  By month and Income; on Pay, if it has two people, each person. **Expect:** each new screen, page or view is there completely the moment you
   click or press: no fade or cross-fade, nothing sliding or growing into place, the
   segmented controls' highlight jumping straight to the new segment rather than sliding,
   the sidebar's selection moving at once. (Dialogs, menus and popovers may still fade in
