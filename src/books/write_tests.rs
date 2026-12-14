@@ -92,3 +92,32 @@ fn a_book_saved_by_this_build_opens_read_only_in_the_build_before() {
     let read = crate::books::folder::parse(&bytes).unwrap_or_else(|e| panic!("{e:?}"));
     assert!(!read.is_newer());
 }
+
+#[test]
+fn a_fetched_price_reads_back_the_same_so_the_book_saves_and_saves_again() {
+    // Prices as Yahoo and CoinGecko write them (a float32 widened, more digits than an f64
+    // holds). serde_json's default parser can read such a number a hair off what it wrote, and
+    // the read-back would then refuse every save of the book (`float_roundtrip` is on).
+    let dir = TempDir::new("write-quote");
+    let path = book_path(&dir.0, "Home");
+    let mut d = crate::model::demo_more::held();
+    let mut priced = 0;
+    for (n, raw) in ["18.821670532226563", "15.28322989154136995", "0.1", "47426.000000000001", "1e-7"].iter().enumerate() {
+        let body = format!(r#"{{"chart":{{"result":[{{"meta":{{"regularMarketPrice":{raw},"currency":"USD","regularMarketTime":1763640000}}}}],"error":null}}}}"#);
+        let quote = crate::prices::source::parse_yahoo(&body).unwrap_or_else(|e| panic!("{e:?}"));
+        if let Some(h) = d.holdings.get_mut(n) {
+            h.quote = Some(quote);
+            priced += 1;
+        }
+    }
+    assert!(priced >= 2, "the demo holds enough holdings to carry the prices");
+    write(&path, &d).unwrap_or_else(|e| panic!("{e}"));
+    let back = read(&path).unwrap_or_else(|e| panic!("{e:?}"));
+    let quotes = |d: &Data| d.holdings.iter().filter_map(|h| h.quote.as_ref().map(|q| q.price.to_bits())).collect::<Vec<_>>();
+    assert_eq!(quotes(&back), quotes(&d));
+    // Reopened and saved again (and again), it still reads back the same.
+    write(&path, &back).unwrap_or_else(|e| panic!("{e}"));
+    let again = read(&path).unwrap_or_else(|e| panic!("{e:?}"));
+    write(&path, &again).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(quotes(&again), quotes(&d));
+}
