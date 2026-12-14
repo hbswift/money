@@ -473,11 +473,15 @@ In QA Home.
   the commas appear while you type, without leaving the field: `1`, `12`, `123`, `1,234`, …
   ending `1,234,567.5`, the cursor at the end throughout. Press ← nine times. **Expect:** the
   cursor moves one digit a press (the point counts as one) and passes a comma together with
-  the digit after it: it never stops between a comma and its digit, and a comma can't be
-  selected on its own. Press → once (just after the `1`) and type `9`. **Expect:**
-  `19,234,567.5`. Press Delete (⌫). **Expect:** `1,234,567.5`. Press forward delete
-  (fn-Delete, ⌦). **Expect:** `134,567.5` (the `2` went, and its comma with it; a comma is
-  never deleted on its own). ⌘Z. **Expect:** `1,234,567.5`. Drag across `4,567`, ⌘C, then
+  the digit before it: it rests after a comma (`1,|234`), never between a digit and the
+  comma that follows it, and a comma can't be selected on its own. Press → once (just after
+  the `1`, drawn after its comma) and type `9`. **Expect:** `19,234,567.5`. Press Delete
+  (⌫). **Expect:** `1,234,567.5` (the `9` went: with the cursor after a comma, Delete takes
+  the digit before the comma). Press forward delete (fn-Delete, ⌦). **Expect:**
+  `134,567.5` (the `2`, the digit after the comma, went; a comma is never deleted on its
+  own, and the commas are drawn again for what is left). ⌘Z. **Expect:** `19,234,567.5`:
+  the Delete and the forward delete were one run of deleting, and one ⌘Z gives both back
+  (this is expected, not a fault). Drag across `4,567`, ⌘C, then
   in Name ⌘A and ⌘V. **Expect:** Name reads `4567`: a grouped field copies its digits
   without the commas (this is expected, not a fault). Type the name `QA Comma` again. In
   Current balance run `printf 9876543.21 | pbcopy`, then ⌘A and ⌘V. **Expect:**
@@ -498,7 +502,7 @@ In QA Home.
   `25,000`, refused with a message under Shares, and nothing added. Esc. On Projections
   choose the view "Regular investment": ⌘A in Amount, type `1500` (**Expect:** `1,500`),
   click just after the `1` and press forward delete (fn-Delete, ⌦). **Expect:** `100`
-  (the `5` went with the comma before it). ⌘Z (**Expect:** `1,500`). Then ⌘A and Delete
+  (the `5`, the digit after the comma, went). ⌘Z (**Expect:** `1,500`). Then ⌘A and Delete
   (⌫) to leave Amount empty, and choose the view "Scenarios" again.
 
 ### D. Expenses
@@ -1348,7 +1352,8 @@ QA Home has been changed today, so Money has kept the version it replaced.
   open: switch to QA Home first). Press ⌘1 to ⌘7 one after another, then click each
   sidebar row; on Expenses click Spending, Budgets and Recurring bills in "Expenses view"
   (and, if QA Home has budgets from D-19, This month, This year and Grid on Budgets), and
-  on Spending the Payees tab, a payee's row and "All payees"; on Net worth click each tab
+  on Spending the Payees tab, then a payee's row (a click only selects it: double-click it,
+  or press Return with it selected, to open its bills) and "All payees"; on Net worth click each tab
   and open and leave an account's page (on Holdings, if any account has holdings, "By
   kind" and "By holding"); on Projections click each view and "Year by year"; on Cash flow
   By month and Income; on Pay, if it has two people, each person. **Expect:** each new screen, page or view is there completely the moment you
