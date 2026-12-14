@@ -98,6 +98,7 @@ fn open_reminders(s: &mut App, _: &mut Tx) {
 fn open_cash(s: &mut App, _: &mut Tx) {
     s.navigate(Route::CashFlow);
     s.cashflow.income = false;
+    s.cashflow.drill = None;
     s.cashflow.period = None;
     s.cashflow.month = Some(s.today.first_of_month());
 }

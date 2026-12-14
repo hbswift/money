@@ -60,12 +60,22 @@ fn badge(_k: &Kit, ink: rune::Color, label: &str) -> El {
 pub fn page(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> Vec<El> {
     let span = s.cashflow_span();
     let all = s.data.receipts_in(span);
+    // A month's drill: its dates as a removable chip (B2 workflow 2).
+    let chip = s.cashflow.drill.as_ref().map(|d| {
+        let dates = crate::model::periods::range_words(d.span);
+        row().key("cashflow/drill").w_full().gap(12.0).items_center()
+            .child(crate::ui::chip::Chip::new(dates.clone()).max_width(260.0)
+                .on_remove("cashflow/drill-dates/remove", |s: &mut App, _: &mut Tx| s.end_income_drill())
+                .build(k).key("cashflow/drill-dates").label(dates))
+    });
     // No receipt in the chosen dates (whatever the source filter): 22, as By month says.
     if all.is_empty() {
         let f = s.data.flow(span);
-        return no_income(s, k, span, &f, &s.data.loan_gaps(span, s.today));
+        let mut out: Vec<El> = chip.into_iter().collect();
+        out.extend(no_income(s, k, span, &f, &s.data.loan_gaps(span, s.today)));
+        return out;
     }
-    let mut out = Vec::new();
+    let mut out: Vec<El> = chip.into_iter().collect();
     let recent = s.data.recent_receipts();
     if !recent.is_empty() {
         let mut buttons = row().gap(12.0).flex_wrap();

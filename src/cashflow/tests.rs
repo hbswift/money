@@ -271,7 +271,7 @@ fn the_first_month_of_the_last_12_months_says_its_payments_are_outside_the_dates
     app.cashflow.period = Some(crate::model::periods::Choice::Last12);
     let mut rt = crate::testutil::runtime(app);
     rt.frame(0.0);
-    rt.update(|s, tx| tx.scroll_center_in_instant("cashflow/page", "cashflow/month-2025-11-21"));
+    rt.update(|_, tx| tx.scroll_center_in_instant("cashflow/page", "cashflow/month-2025-11-21"));
     crate::testutil::frames(&mut rt, 3);
     rt.click("cashflow/month-2025-11-21");
     crate::testutil::frames(&mut rt, 3);
@@ -300,4 +300,26 @@ fn income_with_none_in_the_dates_shows_the_no_income_page() {
     crate::testutil::frames(&mut rt, 2);
     let tree = rt.accessibility_json();
     assert!(crate::testutil::shows_text(&tree, "No income from this source in this period"), "{tree}");
+}
+
+/// Astra round 2, 14: a month's income entries open under a removable date chip; Cash flow's
+/// own period and source come back when it goes.
+#[test]
+fn a_months_income_is_a_chip_over_the_period_and_source() {
+    use crate::model::periods::Choice;
+    let mut app = App::scene(household(), Route::CashFlow);
+    app.set_cashflow_period(Choice::Last12);
+    app.cashflow.source = Some("alex".into());
+    let nov = crate::model::expenses::Period { from: day(2026, 11, 1), to: day(2026, 11, 20) };
+    app.show_receipts_for(nov);
+    assert!(app.cashflow.income && app.cashflow.source.is_none());
+    assert_eq!(app.cashflow_span(), nov);
+    let mut rt = crate::testutil::runtime(app);
+    crate::testutil::frames(&mut rt, 2);
+    assert!(crate::testutil::node(&rt.accessibility_json(), "cashflow/drill-dates").is_some());
+    rt.click("cashflow/drill-dates/remove");
+    crate::testutil::frames(&mut rt, 2);
+    assert_eq!(rt.state.cashflow.choice(rt.state.today), Choice::Last12);
+    assert_eq!(rt.state.cashflow.source.as_deref(), Some("alex"));
+    assert!(rt.state.cashflow.drill.is_none());
 }

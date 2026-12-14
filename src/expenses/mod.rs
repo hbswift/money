@@ -85,12 +85,18 @@ pub struct Drill {
     pub before: Before,
 }
 
-/// Spending's filters before a drill.
+/// Spending's filters before a drill: put back when it ends.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Before {
     pub category: Option<CategoryId>,
     pub scope: Scope,
     pub tags: crate::model::tags::TagFilter,
+    /// The bill search, the exact payee (a Payees drill), the payee search and the lower tab.
+    pub search: String,
+    pub payee: Option<String>,
+    pub payee_search: String,
+    pub grid_tab: bool,
+    pub payees_tab: bool,
 }
 
 /// Expenses' transient view state.

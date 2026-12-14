@@ -21,33 +21,73 @@ impl App {
     pub fn start_drill(&mut self, category: Option<CategoryId>, span: crate::model::expenses::Period) {
         self.end_drill();
         let ui = &mut self.expenses;
-        let before = super::Before { category: ui.category, scope: ui.scope, tags: std::mem::take(&mut ui.tags) };
+        let before = super::Before {
+            category: ui.category,
+            scope: ui.scope,
+            tags: std::mem::take(&mut ui.tags),
+            search: ui.search.text.clone(),
+            payee: ui.payee.take(),
+            payee_search: ui.payee_search.text.clone(),
+            grid_tab: ui.grid_tab,
+            payees_tab: ui.payees_tab,
+        };
         ui.drill = Some(super::Drill { category, span, before });
         ui.category = category;
         ui.scope = Scope::All;
         ui.view = super::View::Spending;
         ui.grid_tab = false;
         ui.payees_tab = false;
-        ui.payee = None;
         ui.search = rune::TextEdit::default();
+        ui.payee_search = rune::TextEdit::default();
         ui.hover = None;
     }
 
     /// Ends a drill: Spending's own period and filters come back.
     pub fn end_drill(&mut self) {
         if let Some(d) = self.expenses.drill.take() {
-            self.expenses.category = d.before.category;
-            self.expenses.scope = d.before.scope;
-            self.expenses.tags = d.before.tags;
-            self.expenses.linked_only = false;
+            let b = d.before;
+            let ui = &mut self.expenses;
+            ui.category = b.category;
+            ui.scope = b.scope;
+            ui.tags = b.tags;
+            ui.search = rune::TextEdit::new(&b.search);
+            ui.payee = b.payee;
+            ui.payee_search = rune::TextEdit::new(&b.payee_search);
+            ui.grid_tab = b.grid_tab;
+            ui.payees_tab = b.payees_tab;
+            ui.linked_only = false;
+            ui.bills.clear_selection();
         }
     }
 
-    /// Show bill: the bill's calendar year, the bill selected and in view.
+    /// Show bill: the bill's calendar year, the bill selected and in view. A filter that would
+    /// hide it (Utilities only, a category, tags, a payee, a search, linked bills only) is
+    /// cleared first, so what is selected is shown.
     pub fn show_outside_bill(&mut self, tx: &mut Tx) {
         let Some(id) = self.expenses.outside.take() else { return };
-        let Some(year) = self.data.bill(id).map(|b| b.date.year()) else { return };
+        let Some(b) = self.data.bill(id).cloned() else { return };
+        let year = b.date.year();
         self.set_spending_period(crate::model::periods::Choice::Year(year));
+        let utility = self.data.category(b.category).is_some_and(|c| c.utility);
+        let ui = &mut self.expenses;
+        if ui.scope == Scope::Utilities && !utility {
+            ui.scope = Scope::All;
+        }
+        if ui.category.is_some_and(|c| c != b.category) {
+            ui.category = None;
+        }
+        if ui.tags.is_active() && !ui.tags.matches(&b) {
+            ui.tags = Default::default();
+        }
+        if ui.payee.as_ref().is_some_and(|p| *p != crate::model::payees::key(&b.payee)) {
+            ui.payee = None;
+        }
+        if !ui.search.text.trim().is_empty() {
+            ui.search = rune::TextEdit::default();
+        }
+        if ui.linked_only && b.debt.is_none() {
+            ui.linked_only = false;
+        }
         self.expenses.grid_tab = false;
         self.expenses.payees_tab = false;
         let row = super::bills::row_id(id);

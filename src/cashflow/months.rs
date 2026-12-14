@@ -316,11 +316,25 @@ pub fn detail_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
 }
 
 impl App {
-    /// The receipts of `p` on the Income list (a temporary period of those dates).
+    /// The receipts of `p` on the Income list: a temporary date chip over every source; its
+    /// removal puts Cash flow's own period and source back (B2 workflow 2).
     pub fn show_receipts_for(&mut self, p: Period) {
-        self.cashflow.income = true;
+        let (period, source) = match self.cashflow.drill.take() {
+            Some(d) => (d.period, d.source),
+            None => (self.cashflow.period, self.cashflow.source.take()),
+        };
+        self.cashflow.drill = Some(super::IncomeDrill { span: p, period, source });
         self.cashflow.source = None;
-        self.cashflow.period = Some(Choice::Dates(p));
+        self.cashflow.income = true;
+        self.cashflow.page = 0;
+    }
+
+    /// Ends a month's drill into the Income list: its own period and source come back.
+    pub fn end_income_drill(&mut self) {
+        if let Some(d) = self.cashflow.drill.take() {
+            self.cashflow.period = d.period;
+            self.cashflow.source = d.source;
+        }
     }
 
     /// The bills of `p` on Expenses (only the linked loan bills when `linked`).

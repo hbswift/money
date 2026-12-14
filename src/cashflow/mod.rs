@@ -58,13 +58,27 @@ pub struct Ui {
     pub link: Option<loans::LinkDialog>,
     /// The first month the compact table shows, counted back from the newest.
     pub page: usize,
+    /// A month's receipts opened from its detail (B2 workflow 2): a temporary date chip over
+    /// the Income list, with the period and source it set aside.
+    pub drill: Option<IncomeDrill>,
+}
+
+/// The Income list's temporary dates, and what they set aside.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IncomeDrill {
+    pub span: Period,
+    pub period: Option<Choice>,
+    pub source: Option<String>,
 }
 
 pub const SCENES: &[Scene] = scenes::SCENES;
 
 impl Ui {
-    /// The period chosen.
+    /// The period chosen (a month's dates while its receipts are drilled into).
     pub fn choice(&self, today: Date) -> Choice {
+        if let Some(d) = &self.drill {
+            return Choice::Dates(d.span);
+        }
         self.period.unwrap_or(Choice::Year(today.year()))
     }
 }
@@ -77,6 +91,8 @@ impl App {
     }
 
     pub fn set_cashflow_period(&mut self, choice: Choice) {
+        // A period chosen ends a drill (and is kept).
+        self.cashflow.drill = None;
         self.cashflow.outside = None;
         self.cashflow.period = Some(choice);
         self.cashflow.period_menu = false;
@@ -132,7 +148,13 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     months::dates_dialog(s, k, layer);
     let scope = SegmentedControl::new(&["By month", "Income"], Some(usize::from(s.cashflow.income)))
         .label("Cash flow view").width(Some(crate::ui::theme::segments_width(k, &["By month", "Income"])))
-        .on_pick(|s: &mut App, i: usize, _: &mut Tx| s.cashflow.income = i == 1)
+        .on_pick(|s: &mut App, i: usize, _: &mut Tx| {
+            // Leaving the Income list ends a month's drill: its own period and source come back.
+            if i == 0 {
+                s.end_income_drill();
+            }
+            s.cashflow.income = i == 1;
+        })
         .build(&crate::ui::theme::segments(k)).key("cashflow/view");
     let add_bill = buttons::secondary("Add bill\u{2026}").icon(&icons::PLUS)
         .on_press(|s: &mut App, tx: &mut Tx| s.open_add_bill_focused(tx))
@@ -162,6 +184,7 @@ impl App {
     pub fn show_outside_receipt(&mut self, tx: &mut Tx) {
         let Some(id) = self.cashflow.outside.take() else { return };
         let Some(year) = self.data.receipt(id).map(|r| r.date.year()) else { return };
+        self.cashflow.drill = None;
         self.cashflow.period = Some(Choice::Year(year));
         self.cashflow.source = None;
         self.cashflow.income = true;

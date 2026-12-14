@@ -258,6 +258,7 @@ impl App {
         // The same for the other screens' pages: Expenses opens on Spending, Cash flow on By
         // month, Holdings on its list, Goals on its list. (What opens a page sets it after.)
         self.set_expenses_view(crate::expenses::View::Spending);
+        self.end_income_drill();
         self.cashflow.income = false;
         self.networth.portfolio.group = None;
         self.projections.goals.open = None;

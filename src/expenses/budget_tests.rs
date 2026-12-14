@@ -178,3 +178,49 @@ fn the_grids_cells_are_keyed_by_category_and_month() {
     let cell = node(&tree, &format!("expenses/budget-grid-{gas}-11")).unwrap_or_else(|| panic!("no November cell for Gas: {tree}"));
     assert!(cell.to_string().contains("Gas, Nov"), "{cell}");
 }
+
+/// Astra round 2, 14: a drill sets aside the bill search, the payee and the lower tab too,
+/// and puts them back when it ends.
+#[test]
+fn a_drill_puts_back_the_search_the_payee_and_the_tab() {
+    use crate::model::Date;
+    let mut app = App::scene(household(), Route::Expenses);
+    app.expenses.search = rune::TextEdit::new("cost");
+    app.expenses.payee = Some("costco".into());
+    app.expenses.payees_tab = true;
+    let nov = crate::model::expenses::Period { from: Date::new(2026, 11, 1).unwrap_or_else(|| panic!()), to: Date::new(2026, 11, 30).unwrap_or_else(|| panic!()) };
+    app.show_bills_for(nov, false);
+    assert!(app.expenses.search.text.is_empty() && app.expenses.payee.is_none() && !app.expenses.payees_tab);
+    app.end_drill();
+    assert_eq!(app.expenses.search.text, "cost");
+    assert_eq!(app.expenses.payee.as_deref(), Some("costco"));
+    assert!(app.expenses.payees_tab);
+}
+
+/// Astra round 2, 19: Show bill clears a filter that would hide the bill it selects.
+#[test]
+fn show_bill_clears_a_filter_that_would_hide_it() {
+    use crate::model::Date;
+    use crate::model::expenses::Scope;
+    let mut app = App::scene(household(), Route::Expenses);
+    app.set_expense_scope(Scope::Utilities);
+    let sep = crate::model::expenses::Period { from: Date::new(2026, 9, 1).unwrap_or_else(|| panic!()), to: Date::new(2026, 9, 30).unwrap_or_else(|| panic!()) };
+    app.set_spending_period(crate::model::periods::Choice::Dates(sep));
+    let mut tx = rune::Tx::default();
+    app.open_add_bill_focused(&mut tx);
+    let housing = category(&app, "Housing");
+    if let Some(f) = &mut app.expenses.form {
+        f.category = Some(housing);
+        f.amount = crate::ui::AmountDraft::grouped(Some(crate::model::Money::from_cents(1_000)));
+        f.date = crate::ui::DateDraft::new(Date::new(2026, 10, 2).unwrap_or_else(|| panic!()));
+    }
+    let id = app.submit_bill_form().unwrap_or_else(|| panic!("saved"));
+    let mut rt = runtime(app);
+    frames(&mut rt, 2);
+    rt.click("expenses/outside/show");
+    frames(&mut rt, 3);
+    assert_eq!(rt.state.expenses.scope, Scope::All);
+    let shown = rt.state.expenses.choice(rt.state.today).resolve(rt.state.today);
+    assert!(rt.state.data.matching_in(shown, rt.state.expenses.scope, rt.state.expenses.category, "").contains(&id), "the selected bill is in the list");
+    assert!(rt.state.expenses.bills.is_selected(&crate::expenses::bills::row_id(id)));
+}
