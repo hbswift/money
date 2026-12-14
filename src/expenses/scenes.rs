@@ -17,10 +17,10 @@ fn tag_field_scene(s: &mut App, chips: &[&str], typing: &str) {
     s.open_add_bill();
     if let Some(f) = &mut s.expenses.form {
         f.category = s.data.categories.iter().find(|c| c.name == "Transport").map(|c| c.id);
-        f.amount.edit = rune::TextEdit::new("48.50");
-        f.payee.edit = rune::TextEdit::new("Metro Rail");
+        f.amount.set_text("48.50");
+        f.payee.set_text("Metro Rail");
         f.tags.chips = chips.iter().map(|c| (*c).to_owned()).collect();
-        f.tags.typing.edit = rune::TextEdit::new(typing);
+        f.tags.typing.set_text(typing);
         f.tags.typing.edit.set_caret(typing.len());
         f.tags.typing.edit.focused = true;
     }
@@ -285,8 +285,8 @@ pub const SCENES: &[Scene] = &[
         s.open_add_bill();
         if let Some(f) = &mut s.expenses.form {
             f.category = s.data.categories.iter().find(|c| c.name == "Water").map(|c| c.id);
-            f.amount.edit = rune::TextEdit::new("54.20");
-            f.payee.edit = rune::TextEdit::new("Municipal Water");
+            f.amount.set_text("54.20");
+            f.payee.set_text("Municipal Water");
         }
         s.submit_bill_form_and_stay();
     }),
@@ -294,7 +294,7 @@ pub const SCENES: &[Scene] = &[
         demo_scene(s);
         s.open_add_bill();
         if let Some(f) = &mut s.expenses.form {
-            f.amount.edit = rune::TextEdit::new("12.345");
+            f.amount.set_text("12.345");
         }
         s.submit_bill_form();
     }),
@@ -382,7 +382,7 @@ pub const SCENES: &[Scene] = &[
         tagged_scene(s);
         s.open_rename_tag("conference");
         if let Some(TagsDialog::Rename { name, .. }) = &mut s.expenses.tags_dialog {
-            name.edit = rune::TextEdit::new("reimbursable");
+            name.set_text("reimbursable");
         }
     }),
 ];

@@ -180,7 +180,7 @@ fn a_folder_that_cant_be_written_keeps_the_edits_and_says_so() {
     rt.update(|s, _| {
         if let Some(f) = &mut s.expenses.form {
             f.category = s.data.categories.first().map(|c| c.id);
-            f.amount.edit = rune::TextEdit::new("12.34");
+            f.amount.set_text("12.34");
         }
     });
     press(&mut rt, Key::Enter);

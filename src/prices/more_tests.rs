@@ -248,7 +248,7 @@ fn prices_that_land_while_a_holding_is_being_edited_wait_for_it() {
     let mut saved = None;
     rt.update(|s, _| {
         if let Some(f) = &mut s.networth.holding {
-            f.name.edit = rune::TextEdit::new("Total market");
+            f.name.set_text("Total market");
         }
         saved = s.submit_holding();
     });

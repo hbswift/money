@@ -280,7 +280,7 @@ fn a_renamed_books_history_follows_it() {
     rt.update(|s, _| {
         s.open_rename_book("Home");
         if let Some(r) = &mut s.books.rename {
-            r.name.edit = rune::TextEdit::new("Household");
+            r.name.set_text("Household");
         }
         s.submit_rename_book();
     });

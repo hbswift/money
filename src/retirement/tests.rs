@@ -166,7 +166,7 @@ fn other_income_is_added_edited_and_removed() {
     frames(&mut rt, 3);
     rt.update(|s, _| {
         if let Some(f) = &mut s.retirement.income_form {
-            f.to.edit = rune::TextEdit::new("60");
+            f.to.set_text("60");
             f.taxed = false;
         }
     });
@@ -175,7 +175,7 @@ fn other_income_is_added_edited_and_removed() {
     assert!(shows_text(&rt.accessibility_json(), "Enter a later age than it starts at"));
     rt.update(|s, _| {
         if let Some(f) = &mut s.retirement.income_form {
-            f.to.edit = rune::TextEdit::new("75");
+            f.to.set_text("75");
         }
     });
     rt.click("retirement/income-form/submit");

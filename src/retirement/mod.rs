@@ -81,9 +81,9 @@ pub const SCENES: &[Scene] = &[
         scene(s);
         s.open_add_income();
         if let Some(f) = &mut s.retirement.income_form {
-            f.name.edit = rune::TextEdit::new("Pension");
-            f.monthly.edit = rune::TextEdit::new("850");
-            f.from.edit = rune::TextEdit::new("65");
+            f.name.set_text("Pension");
+            f.monthly.set_text("850");
+            f.from.set_text("65");
         }
     }),
     ("retirement-invalid", |s| {

@@ -95,7 +95,7 @@ fn a_refund_logged_from_a_reminder_leaves_it_open() {
     let mut tx = rune::Tx::default();
     app.open_reminder_bill(ed, i, &mut tx);
     if let Some(f) = &mut app.expenses.form {
-        f.amount.edit = rune::TextEdit::new("-20.00");
+        f.amount.set_text("-20.00");
     }
     app.submit_bill_form();
     assert_eq!(app.expenses.status.as_ref().map(|s| s.words.as_str()), Some("Refund recorded. The reminder is still open."));

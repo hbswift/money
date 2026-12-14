@@ -68,7 +68,7 @@ fn set_editor(s: &mut App, rows: &[(&str, &str, bool)]) {
     for (name, amount, yearly) in rows {
         let Some(id) = names.iter().find(|(_, n)| n == name).map(|(id, _)| *id) else { continue };
         if let Some(r) = e.rows.iter_mut().find(|r| r.category == id) {
-            r.amount.edit = rune::TextEdit::new(*amount);
+            r.amount.set_text(*amount);
             r.cadence = if *yearly { crate::model::budgets::Cadence::Yearly } else { crate::model::budgets::Cadence::Monthly };
         }
     }
@@ -398,7 +398,7 @@ pub const SCENES: &[Scene] = &[
             let mut tx = rune::Tx::default();
             s.open_reminder_bill(id, i, &mut tx);
             if let Some(f) = &mut s.expenses.form {
-                f.amount.edit = rune::TextEdit::new("-20.00");
+                f.amount.set_text("-20.00");
             }
             s.submit_bill_form();
         }

@@ -133,7 +133,7 @@ pub const SCENES: &[Scene] = &[
     }),
     ("pay-what-if", |s| {
         paid_scene(s);
-        s.pay.what_if.edit = rune::TextEdit::new("120,000");
+        s.pay.what_if.set_text("120,000");
     }),
     ("pay-add-person", |s| {
         *s = App::scene(Data::new_file(), Route::Pay);
@@ -149,24 +149,24 @@ pub const SCENES: &[Scene] = &[
         paid_scene(s);
         s.open_change_salary();
         if let Some(f) = &mut s.pay.salary_form {
-            f.amount.edit = rune::TextEdit::new("110,000");
+            f.amount.set_text("110,000");
         }
     }),
     ("pay-line", |s| {
         paid_scene(s);
         s.open_add_line();
         if let Some(f) = &mut s.pay.line_form {
-            f.name.edit = rune::TextEdit::new("HSA");
+            f.name.set_text("HSA");
             f.kind = crate::model::pay::LineKind::BeforeTax;
             f.percent = false;
-            f.amount.edit = rune::TextEdit::new("75");
+            f.amount.set_text("75");
         }
     }),
     ("pay-line-invalid", |s| {
         paid_scene(s);
         s.open_add_line();
         if let Some(f) = &mut s.pay.line_form {
-            f.rate.edit = rune::TextEdit::new("140");
+            f.rate.set_text("140");
         }
         s.submit_line(false);
     }),
@@ -265,7 +265,7 @@ fn switch(s: &App, k: &Kit, layer: &mut Vec<El>, shown: &Person) -> El {
 }
 
 impl App {
-    fn show_person_at(&mut self, i: usize) {
+    pub(crate) fn show_person_at(&mut self, i: usize) {
         if let Some(p) = self.data.pay.people.get(i) {
             self.pay.person = Some(p.id);
             self.pay.what_if = AmountDraft::default();

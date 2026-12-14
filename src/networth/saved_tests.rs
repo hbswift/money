@@ -43,13 +43,13 @@ fn money_in_and_out_saves_entries_and_an_adjustment() {
     if let Some(f) = &mut app.networth.saved
         && let Some(l) = f.lines.iter_mut().find(|l| l.account == checking)
     {
-        l.draft.edit = rune::TextEdit::new("-3,109.03");
+        l.draft.set_text("-3,109.03");
     }
     app.open_saved_payments(mortgage);
     if let Some(f) = &mut app.networth.saved
         && let Some(a) = &mut f.adjust
     {
-        a.draft.edit = rune::TextEdit::new("-100");
+        a.draft.set_text("-100");
     }
     app.apply_saved_adjustment();
     app.save_saved_amounts();

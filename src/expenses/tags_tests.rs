@@ -37,7 +37,7 @@ fn tagging() -> Runtime<App> {
         s.open_add_bill();
         if let Some(f) = &mut s.expenses.form {
             f.category = s.data.categories.iter().find(|c| c.name == "Transport").map(|c| c.id);
-            f.amount.edit = rune::TextEdit::new("48.50");
+            f.amount.set_text("48.50");
         }
         tx.focus_when_shown(INPUT, false);
     });
@@ -221,8 +221,8 @@ fn a_tag_too_long_is_refused_and_pasted_commas_make_chips() {
     let long = "x".repeat(41);
     if let Some(f) = &mut app.expenses.form {
         f.category = app.data.categories.first().map(|c| c.id);
-        f.amount.edit = rune::TextEdit::new("5");
-        f.tags.typing.edit = rune::TextEdit::new(long.clone());
+        f.amount.set_text("5");
+        f.tags.typing.set_text(long.clone());
     }
     // Saving with it typed is refused, with why under the field; so is making it a chip.
     assert!(app.submit_bill_form_and_stay().is_none());
@@ -233,15 +233,15 @@ fn a_tag_too_long_is_refused_and_pasted_commas_make_chips() {
         assert!(f.tags.take(&data, None), "the key was used");
         assert!(f.tags.chips.is_empty() && f.tags.typed() == long && f.tags.typing.error.is_some());
         // Pasted text with commas: every finished part is a chip, the rest stays to be typed on.
-        f.tags.typing.edit = rune::TextEdit::new("Reimbursable, one-off,, conf");
+        f.tags.typing.set_text("Reimbursable, one-off,, conf");
         f.tags.changed(&data);
         assert_eq!((f.tags.chips.clone(), f.tags.typed()), (vec!["reimbursable".to_owned(), "one-off".to_owned()], "conf"));
         assert!(f.tags.typing.error.is_none());
         // A part too long stops there, with why.
-        f.tags.typing.edit = rune::TextEdit::new(format!("{long}, b"));
+        f.tags.typing.set_text(format!("{long}, b"));
         f.tags.changed(&data);
         assert!(f.tags.chips.len() == 2 && f.tags.typing.error.is_some());
-        f.tags.typing.edit = rune::TextEdit::new("conf");
+        f.tags.typing.set_text("conf");
         f.tags.changed(&data);
     }
     assert!(app.submit_bill_form_and_stay().is_some());
@@ -369,7 +369,7 @@ fn tags_are_renamed_merged_and_deleted_in_the_tags_dialog() {
     frames(&mut rt, 1);
     rt.update(|s, _| {
         if let Some(super::TagsDialog::Rename { name, .. }) = &mut s.expenses.tags_dialog {
-            name.edit = rune::TextEdit::new("Reimbursable");
+            name.set_text("Reimbursable");
         }
     });
     frames(&mut rt, 2);
@@ -397,7 +397,7 @@ fn tags_are_renamed_merged_and_deleted_in_the_tags_dialog() {
     rt.update(|s, _| {
         s.open_rename_tag("kitchen remodel");
         if let Some(super::TagsDialog::Rename { name, .. }) = &mut s.expenses.tags_dialog {
-            name.edit = rune::TextEdit::new("kitchen, remodel");
+            name.set_text("kitchen, remodel");
         }
         s.submit_rename_tag();
     });

@@ -124,7 +124,7 @@ fn a_new_book_gets_the_icon_picked_in_its_dialog() {
     let color = rt.state.books.new_book.as_ref().map(|f| f.color).unwrap_or_default();
     rt.update(|s, _| {
         if let Some(f) = &mut s.books.new_book {
-            f.name.edit = rune::TextEdit::new("Lena");
+            f.name.set_text("Lena");
         }
     });
     rt.click("books/new/submit");
@@ -197,7 +197,7 @@ fn a_locked_book_shows_its_own_icon_which_its_file_keeps_readable() {
     rt.update(|s, _| {
         s.open_new_book();
         if let Some(f) = &mut s.books.new_book {
-            f.name.edit = rune::TextEdit::new("Private");
+            f.name.set_text("Private");
             (f.color, f.icon) = (BookColor::Violet, BookIcon::PiggyBank);
             f.password = PasswordDraft::holding("hunter2");
             f.again = PasswordDraft::holding("hunter2");

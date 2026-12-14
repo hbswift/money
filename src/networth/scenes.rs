@@ -23,9 +23,9 @@ pub const SCENES: &[Scene] = &[
         *s = App::scene(demo::data(), Route::NetWorth);
         s.open_add_account();
         if let Some(add) = &mut s.networth.add {
-            add.name.edit = rune::TextEdit::new("Health Savings");
+            add.name.set_text("Health Savings");
             add.category = crate::model::AccountCategory::Retirement;
-            add.balance.edit = rune::TextEdit::new("6,240.18");
+            add.balance.set_text("6,240.18");
         }
         s.save_add_account_scene();
     }),
@@ -43,9 +43,9 @@ pub const SCENES: &[Scene] = &[
         *s = App::scene(crate::model::demo_more::placed(), Route::NetWorth);
         s.open_add_account();
         if let Some(add) = &mut s.networth.add {
-            add.name.edit = rune::TextEdit::new("Rollover IRA");
+            add.name.set_text("Rollover IRA");
             add.category = crate::model::AccountCategory::Retirement;
-            add.balance.edit = rune::TextEdit::new("36,950");
+            add.balance.set_text("36,950");
         }
     }),
     ("networth-update-places", |s| {
@@ -71,9 +71,9 @@ pub const SCENES: &[Scene] = &[
         *s = App::scene(demo::data(), Route::NetWorth);
         s.open_add_account();
         if let Some(f) = &mut s.networth.add {
-            f.name.edit = rune::TextEdit::new("Store card");
+            f.name.set_text("Store card");
             f.category = crate::model::AccountCategory::CreditCard;
-            f.balance.edit = rune::TextEdit::new("-45.10");
+            f.balance.set_text("-45.10");
         }
     }),
     ("networth-holding-add", |s| {
@@ -133,8 +133,8 @@ pub const SCENES: &[Scene] = &[
         let Some(a) = s.networth.account.and_then(|id| s.data.account(id)).cloned() else { return };
         let mut f = super::HoldingForm::for_account(&a);
         f.coin = "solana".into();
-        f.shares.edit = rune::TextEdit::new("12.5");
-        f.value.edit = rune::TextEdit::new("1,480");
+        f.shares.set_text("12.5");
+        f.value.set_text("1,480");
         s.networth.holding = Some(f);
     }),
     ("networth-holding-metal", |s| {
@@ -144,7 +144,7 @@ pub const SCENES: &[Scene] = &[
         f.kind = super::holding_form::FormKind::Metal;
         f.metal = crate::model::holdings::Metal::Platinum;
         f.unit = crate::model::holdings::WeightUnit::Gram;
-        f.shares.edit = rune::TextEdit::new("100");
+        f.shares.set_text("100");
         s.networth.holding = Some(f);
     }),
     ("networth-refresh-no-snapshot", |s| {
@@ -187,7 +187,7 @@ pub const SCENES: &[Scene] = &[
         *s = App::scene(demo::data(), Route::NetWorth);
         s.open_add_account();
         if let Some(add) = &mut s.networth.add {
-            add.balance.edit = rune::TextEdit::new("12,34.567");
+            add.balance.set_text("12,34.567");
         }
         s.submit_add_account();
     }),
@@ -207,7 +207,7 @@ pub const SCENES: &[Scene] = &[
         if let Some(f) = &mut s.networth.update {
             for l in &mut f.lines {
                 match s.data.account(l.account).map(|a| a.name.as_str()) {
-                    Some("Everyday Checking") => l.amount.edit = rune::TextEdit::new("4,478.07"),
+                    Some("Everyday Checking") => l.amount.set_text("4,478.07"),
                     Some("Visa Signature") => l.amount.edit = rune::TextEdit::new("1,094.99"),
                     _ => {}
                 }
@@ -226,10 +226,10 @@ pub const SCENES: &[Scene] = &[
         s.open_update_balances(None);
         if let Some(f) = &mut s.networth.update {
             if let Some(l) = f.lines.get_mut(1) {
-                l.amount.edit = rune::TextEdit::new("4,50.1");
+                l.amount.set_text("4,50.1");
             }
             if let Some(l) = f.lines.get_mut(3) {
-                l.amount.edit = rune::TextEdit::new("lots");
+                l.amount.set_text("lots");
             }
         }
         s.submit_update_balances();
@@ -307,9 +307,9 @@ fn account_scene(s: &mut App, name: &str) {
 fn holding_scene(s: &mut App, account: &str, (ticker, shares, value): (&str, &str, &str)) {
     let Some(id) = s.data.accounts.iter().find(|a| a.name == account).map(|a| a.id) else { return };
     let mut f = super::HoldingForm::new(id);
-    f.ticker.edit = rune::TextEdit::new(ticker);
-    f.shares.edit = rune::TextEdit::new(shares);
-    f.value.edit = rune::TextEdit::new(value);
+    f.ticker.set_text(ticker);
+    f.shares.set_text(shares);
+    f.value.set_text(value);
     s.networth.holding = Some(f);
 }
 

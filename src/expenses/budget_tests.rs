@@ -52,8 +52,8 @@ fn the_editor_saves_every_row_together_and_refuses_zero() {
     rt.update(move |s, _| {
         if let Some(e) = &mut s.expenses.budget_editor {
             for r in &mut e.rows {
-                if r.category == gas { r.amount.edit = rune::TextEdit::new("0"); }
-                if r.category == other { r.amount.edit = rune::TextEdit::new("450"); r.cadence = Cadence::Monthly; }
+                if r.category == gas { r.amount.set_text("0"); }
+                if r.category == other { r.amount.set_text("450"); r.cadence = Cadence::Monthly; }
             }
         }
     });
@@ -65,7 +65,7 @@ fn the_editor_saves_every_row_together_and_refuses_zero() {
     rt.update(move |s, _| {
         if let Some(e) = &mut s.expenses.budget_editor {
             for r in &mut e.rows {
-                if r.category == gas { r.amount.edit = rune::TextEdit::new("95"); }
+                if r.category == gas { r.amount.set_text("95"); }
             }
         }
     });

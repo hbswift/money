@@ -32,7 +32,7 @@ pub(super) fn with_private(vault: &Vault) -> TempDir {
     rt.update(|s, _| {
         s.open_new_book();
         if let Some(f) = &mut s.books.new_book {
-            f.name.edit = rune::TextEdit::new("Private");
+            f.name.set_text("Private");
             f.password = PasswordDraft::holding("hunter2");
             f.again = PasswordDraft::holding("hunter2");
         }

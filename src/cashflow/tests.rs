@@ -64,7 +64,7 @@ fn a_receipt_must_be_positive_and_not_in_the_future() {
     let mut tx = rune::Tx::default();
     app.open_receipt_form(&mut tx);
     if let Some(f) = &mut app.cashflow.form {
-        f.amount.edit = rune::TextEdit::new("0");
+        f.amount.set_text("0");
         f.date = crate::ui::DateDraft::new(day(2026, 11, 21));
     }
     assert!(app.save_receipt(false, false).is_none());

@@ -218,8 +218,8 @@ fn a_holding_is_edited_and_removed_from_its_row() {
     // Fewer shares, a new value.
     rt.update(|s, _| {
         if let Some(f) = &mut s.networth.holding {
-            f.shares.edit = rune::TextEdit::new("20");
-            f.value.edit = rune::TextEdit::new("4843.60");
+            f.shares.set_text("20");
+            f.value.set_text("4843.60");
         }
     });
     rt.click("networth/holding/submit");

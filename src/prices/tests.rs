@@ -143,7 +143,7 @@ fn a_balance_typed_today_stands_and_the_banner_says_so() {
         // Typed in Update balances this morning: the brokerage line changed, the rest left.
         s.open_update_balances(None);
         if let Some(l) = s.networth.update.as_mut().and_then(|f| f.lines.iter_mut().find(|l| l.account == brokerage)) {
-            l.amount.edit = rune::TextEdit::new("70000");
+            l.amount.set_text("70000");
         }
         s.submit_update_balances();
     });
@@ -174,7 +174,7 @@ fn a_balance_retyped_at_the_amount_offered_was_typed_by_hand_and_stands() {
             let grouped = l.amount.edit.text.clone();
             let retyped = offered.format_plain();
             assert_ne!(grouped, retyped, "{grouped} / {retyped}");
-            l.amount.edit = rune::TextEdit::new(retyped);
+            l.amount.set_text(retyped);
         }
         s.submit_update_balances();
     });

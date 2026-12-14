@@ -297,7 +297,7 @@ fn edit_rename_archive_and_restore_an_account() {
     // Rename: select all and type.
     rt.update(|s, _| {
         if let Some(f) = &mut s.networth.edit {
-            f.name.edit = rune::TextEdit::new("");
+            f.name.set_text("");
         }
     });
     frames(&mut rt, 1);
@@ -307,7 +307,7 @@ fn edit_rename_archive_and_restore_an_account() {
     assert!(shows_text(&rt.accessibility_json(), "You already have an account named"), "names stay unique");
     rt.update(|s, _| {
         if let Some(f) = &mut s.networth.edit {
-            f.name.edit = rune::TextEdit::new("Taxable Brokerage");
+            f.name.set_text("Taxable Brokerage");
         }
     });
     press(&mut rt, Key::Enter);

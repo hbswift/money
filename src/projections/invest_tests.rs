@@ -99,7 +99,7 @@ fn input_that_cant_be_meant_is_refused_under_its_field_and_the_last_good_value_s
     assert!(shows_text(&rt.accessibility_json(), "Use at most two decimal places."));
     rt.update(|s, _| {
         if let Some(c) = &mut s.projections.invest.amount {
-            c.edit = rune::TextEdit::new("");
+            c.set_text("");
         }
         s.invest_typed(super::invest::Input::Amount);
     });
