@@ -118,6 +118,7 @@ pub fn dialog_open(s: &App) -> bool {
 pub fn run(s: &mut App, command: &Command, tx: &mut Tx) {
     if !dialog_open(s) {
         (command.run)(s, tx);
+        s.land_switch(tx);
     }
 }
 
@@ -205,6 +206,7 @@ pub fn items() -> Vec<MenuItem<App>> {
         let mut item = MenuItem::with_action(c.title, move |s: &mut App, tx: &mut Tx| {
             if !dialog_open(s) {
                 run(s, tx);
+                s.land_switch(tx);
             }
         })
         .id(c.id);

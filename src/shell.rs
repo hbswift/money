@@ -74,7 +74,10 @@ fn nav_row(s: &App, k: &Kit, route: Route, label: &str, glyph: &'static rune::Ic
         .height(37.0)
         .title_style(theme::body(14.3, if selected { 600.0 } else { 475.0 }, 19.0))
         .avatar(icon(glyph, 18.5).color(glyph_ink))
-        .on_select(move |s: &mut App, _: &mut Tx| s.navigate(route))
+        .on_select(move |s: &mut App, tx: &mut Tx| {
+            s.navigate(route);
+            s.land_switch(tx);
+        })
         .build(&nav).key(key_of(route)).px(14.0).gap(14.0);
     if selected { row.fill(ink.alpha(if k.dark { 0.20 } else { 0.137 })) } else { row }
 }
