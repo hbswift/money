@@ -71,6 +71,9 @@ fn badge(_k: &Kit, ink: rune::Color, label: &str) -> El {
 
 pub fn page(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> Vec<El> {
     let span = s.cashflow_span();
+    if span.from > s.today {
+        return vec![super::months::future(k)];
+    }
     let all = s.data.receipts_in(span);
     // A month's drill: its dates as a removable chip (B2 workflow 2).
     let chip = s.cashflow.drill.as_ref().map(|d| {

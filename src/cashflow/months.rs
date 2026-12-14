@@ -53,9 +53,7 @@ pub fn page(s: &App, k: &Kit, compact: bool) -> Vec<El> {
     let sym = s.symbol();
     let span = s.cashflow_span();
     if span.from > s.today {
-        return vec![EmptyState::new("These dates haven\u{2019}t arrived yet", "Choose a period through today.")
-            .icon(&icons::CALENDAR).before_action("cashflow/future-choose", "Choose dates\u{2026}", |s: &mut App, _: &mut Tx| s.open_cashflow_dates())
-            .build(k).key("cashflow/future")];
+        return vec![future(k)];
     }
     let months = rows(s);
     let total = s.data.flow(span);
@@ -93,6 +91,13 @@ pub fn page(s: &App, k: &Kit, compact: bool) -> Vec<El> {
     };
     out.push(note(k, &words));
     out
+}
+
+/// Dates that haven't arrived yet (B2): By month and Income alike.
+pub fn future(k: &Kit) -> El {
+    EmptyState::new("These dates haven\u{2019}t arrived yet", "Choose a period through today.")
+        .icon(&icons::CALENDAR).before_action("cashflow/future-choose", "Choose dates\u{2026}", |s: &mut App, _: &mut Tx| s.open_cashflow_dates())
+        .build(k).key("cashflow/future")
 }
 
 /// A quiet line with the "i".
@@ -350,7 +355,7 @@ impl App {
     /// Choose dates… for Cash flow.
     pub fn open_cashflow_dates(&mut self) {
         self.cashflow.period_menu = false;
-        let p = self.cashflow.last_dates.unwrap_or_else(|| self.cashflow_span());
+        let p = self.cashflow.last_dates.unwrap_or_else(|| self.cashflow_named_span());
         self.cashflow.dates = Some(DatesForm { from: DateDraft::new(p.from), to: DateDraft::new(p.to) });
     }
 }

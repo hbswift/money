@@ -19,6 +19,8 @@ pub mod scenes;
 mod tests;
 #[cfg(test)]
 mod stack_tests;
+#[cfg(test)]
+mod period_tests;
 
 use rune::{Cx, El, Tx, row};
 use rune_kit::{Kit, Menu, MenuItem, SegmentedControl, SelectState};
@@ -97,6 +99,13 @@ impl App {
         Period { from: p.from, to: p.to.min(self.today) }
     }
 
+    /// The dates chosen as they are named: Cash flow's dates, or the chosen dates themselves
+    /// when they haven't arrived yet (never a range that ends before it starts).
+    pub fn cashflow_named_span(&self) -> Period {
+        let span = self.cashflow_span();
+        if span.from > span.to { self.cashflow.choice(self.today).resolve(self.today) } else { span }
+    }
+
     pub fn set_cashflow_period(&mut self, choice: Choice) {
         // A period chosen ends a drill (and is kept).
         self.cashflow.drill = None;
@@ -116,7 +125,7 @@ fn picker(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         .trailing_with(|ink| rune::icon(&icons::CHEVRON_DOWN, 12.0).color(ink))
         .on_press(|s: &mut App, _: &mut Tx| s.cashflow.period_menu = !s.cashflow.period_menu)
         .build(k).key("cashflow/period-button")
-        .label(format!("Cash flow period, {label}")).help(range_words(s.cashflow_span()));
+        .label(format!("Cash flow period, {label}")).help(range_words(s.cashflow_named_span()));
     let mut m = Menu::new("cashflow/period").trigger(trigger).open(ui.period_menu).min_width(217.0).max_width(217.0)
         .focus_return("cashflow/period-button")
         .on_close(|s: &mut App| s.cashflow.period_menu = false);
@@ -170,7 +179,8 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         .build(k).key("cashflow/add-bill");
     let mut header = TopBar::new("Cash flow").context(picker(s, k, layer)).scope(row().child(scope)).action(add_bill);
     let empty = s.data.receipts.iter().all(|r| !s.cashflow_span().contains(r.date));
-    if !empty || s.cashflow.income && !s.data.receipts.is_empty() {
+    // With no receipt in the dates the page's own Add income… is the one primary button.
+    if !empty {
         header = header.action(buttons::primary("Add income\u{2026}").icon(&icons::PLUS)
             .on_press(|s: &mut App, tx: &mut Tx| s.open_receipt_form(tx))
             .build(k).key("cashflow/add-income"));
