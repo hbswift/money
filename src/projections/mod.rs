@@ -19,6 +19,7 @@ pub mod inflation;
 pub mod scenes_inflation;
 pub mod scenes_goals;
 pub mod invest;
+mod invest_table;
 mod milestones;
 #[cfg(test)]
 mod goals_tests;
@@ -238,6 +239,7 @@ pub const SCENES: &[Scene] = &[
         *s = App::scene(demo::data(), Route::Projections);
         s.projections.view = View::Invest;
         s.data.invest = crate::model::invest::InvestPlan {
+            start: crate::model::Money::ZERO,
             amount: crate::model::Money::from_cents(70_000),
             cadence: crate::model::invest::Cadence::EveryTwoWeeks,
             at_beginning: false,
@@ -246,6 +248,23 @@ pub const SCENES: &[Scene] = &[
             compounding: crate::model::invest::Compounding::Monthly,
         };
         s.projections.invest.hover = Some(18);
+    }),
+    ("projections-invest-start", |s| {
+        // The header's example: $10,000 to start and $500 at the beginning of each month, 7%,
+        // 10 years; the starting amount being typed (drawn grouped).
+        *s = App::scene(demo::data(), Route::Projections);
+        s.projections.view = View::Invest;
+        s.data.invest.amount = crate::model::Money::from_cents(50_000);
+        s.data.invest.annual_rate_bp = 700;
+        s.data.invest.years = 10;
+        s.projections.invest.start = Some(invest::Cell::new("10000"));
+        s.invest_typed(invest::Input::Start);
+    }),
+    ("projections-invest-start-only", |s| {
+        // A starting amount and no regular amount: a real answer, not the example.
+        *s = App::scene(Data::new_file(), Route::Projections);
+        s.projections.view = View::Invest;
+        s.data.invest.start = crate::model::Money::from_units(25_000);
     }),
     ("projections-invest-empty", |s| {
         // Nothing typed yet, in a book with no accounts: an example, not a row of zeros.

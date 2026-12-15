@@ -1,7 +1,7 @@
 use super::*;
 
 fn plan(units: i64, cadence: Cadence, at_beginning: bool, rate_bp: i32, years: u32, compounding: Compounding) -> InvestPlan {
-    InvestPlan { amount: Money::from_cents(units * 100), cadence, at_beginning, annual_rate_bp: rate_bp, years, compounding }
+    InvestPlan { start: Money::ZERO, amount: Money::from_cents(units * 100), cadence, at_beginning, annual_rate_bp: rate_bp, years, compounding }
 }
 
 /// Whole units, rounded: how the screen shows a figure.
@@ -106,4 +106,59 @@ fn the_untouched_plan_isnt_written_and_an_old_file_reads() {
     assert!(json.contains("every_two_weeks"));
     let back: crate::model::Data = serde_json::from_str(&json).unwrap_or_else(|x| panic!("{x}"));
     assert_eq!(back.invest, e.invest);
+}
+
+fn with_start(start: i64, units: i64, at_beginning: bool, rate_bp: i32, years: u32, compounding: Compounding) -> InvestPlan {
+    InvestPlan { start: Money::from_cents(start * 100), ..plan(units, Cadence::Monthly, at_beginning, rate_bp, years, compounding) }
+}
+
+/// Every figure here was computed independently, period by period (a deposit added, a
+/// period's growth, at 50 significant digits), not from the closed form.
+#[test]
+fn a_starting_amount_grows_for_the_whole_term_beside_the_deposits() {
+    let c = |p: InvestPlan| p.outcome().value.cents();
+    // The header's example.
+    let p = with_start(10_000, 500, true, 700, 10, Compounding::Yearly);
+    assert_eq!(c(p), 10_568_095);
+    assert_eq!(p.outcome().paid_in, Money::from_units(70_000));
+    assert_eq!(p.outcome().growth(), Money::from_cents(3_568_095));
+    assert_eq!(p.other_outcome().value.cents(), 10_714_385, "compounded monthly");
+    assert_eq!(c(with_start(10_000, 500, false, 700, 10, Compounding::Yearly)), 10_519_738);
+    assert_eq!(c(with_start(10_000, 500, true, 700, 10, Compounding::Monthly)), 10_714_385);
+    assert_eq!(c(with_start(10_000, 500, false, 700, 10, Compounding::Monthly)), 10_663_902);
+    // At 0% nothing grows; at −5% both shrink.
+    assert_eq!(c(with_start(10_000, 500, true, 0, 10, Compounding::Yearly)), 7_000_000);
+    assert_eq!(c(with_start(10_000, 500, false, -500, 10, Compounding::Yearly)), 5_302_524);
+    assert_eq!(c(with_start(10_000, 500, true, -500, 10, Compounding::Monthly)), 5_315_423);
+    // A starting amount alone is a real calculation: $25,000 at 6% for 30 years.
+    let alone = with_start(25_000, 0, true, 600, 30, Compounding::Yearly);
+    assert!(alone.has_amounts());
+    assert_eq!((c(alone), alone.outcome().paid_in), (14_358_728, Money::from_units(25_000)));
+    assert_eq!(alone.other_outcome().value.cents(), 15_056_438);
+    // Weekly deposits too.
+    let weekly = InvestPlan { start: Money::from_units(1_000), ..plan(100, Cadence::Weekly, false, 800, 5, Compounding::Yearly) };
+    assert_eq!(c(weekly), 3_315_680);
+    // Two points either side, and year zero: the start and (at the beginning) nothing yet grown.
+    assert_eq!(p.after(10, 500, Compounding::Yearly).value.cents(), 9_378_497);
+    assert_eq!(p.after(10, 900, Compounding::Yearly).value.cents(), 11_921_665);
+    assert_eq!(p.after(0, 700, Compounding::Yearly).value, Money::from_units(10_000));
+    assert_eq!(p.path()[0].paid_in, Money::from_units(10_000));
+    // In today's money at 3%: the start at its face value, each deposit at its value then.
+    let real = p.after_real(10, 700, Compounding::Yearly, 300);
+    assert_eq!((real.value.cents(), real.paid_in.cents()), (7_863_656, 6_200_916));
+    // Nothing typed in either amount: still the example.
+    assert!(!InvestPlan::default().has_amounts());
+}
+
+#[test]
+fn a_starting_amount_is_saved_only_when_there_is_one() {
+    let none = serde_json::to_string(&InvestPlan { amount: Money::from_units(100), ..InvestPlan::default() }).unwrap();
+    assert!(!none.contains("start"), "{none}");
+    let some = InvestPlan { start: Money::from_units(5_000), ..InvestPlan::default() };
+    let json = serde_json::to_string(&some).unwrap();
+    assert!(json.contains("\"start\":500000"), "{json}");
+    assert_eq!(serde_json::from_str::<InvestPlan>(&json).unwrap(), some);
+    // A file from before level 5 has none.
+    let old: InvestPlan = serde_json::from_str(r#"{"amount":150000,"cadence":"monthly","at_beginning":true,"annual_rate_bp":1000,"years":20,"compounding":"yearly"}"#).unwrap();
+    assert_eq!(old.start, Money::ZERO);
 }

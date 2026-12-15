@@ -14,9 +14,20 @@
 //!   `N` deposits grow for `N, N−1, … 1` periods: `P × (1+i) × ((1+i)^N − 1) / i`. Paid at the
 //!   **end** they grow for `N−1, … 0` periods: `P × ((1+i)^N − 1) / i`. With `i = 0` both are
 //!   `P × N`.
+//! - **A starting amount** `S` (the owner's call, 14 December 2026; zero unless typed) is
+//!   invested at time zero and grows for all `N` periods at the same rate and compounding:
+//!   `S × (1+i)^N`, added to the deposits' value. What is paid in is `S + P × N`, so the
+//!   growth is the value less both. In today's money `S` counts at its face value (it goes in
+//!   today); the deposits as before.
 //!
 //! Worked example (the owner's): $1,500 at the beginning of each month at 10% for 20 years is
 //! $1,085,980 compounded yearly and $1,148,545 compounded monthly; $360,000 is paid in.
+//!
+//! Worked example with a starting amount: $10,000 to start and $500 at the beginning of each
+//! month at 7%, 10 years, compounded yearly: `i = 1.07^(1/12) − 1 = 0.565415%`, `N = 120`,
+//! `(1+i)^120 = 1.07^10 = 1.967151`. The start grows to $19,671.51 and the deposits to
+//! `500 × 1.00565415 × (1.967151 − 1) / 0.00565415 = $86,009.44`: $105,680.95 in all, $70,000
+//! paid in, $35,680.95 of growth. (Compounded monthly: $107,143.85.)
 
 use serde::{Deserialize, Serialize};
 
@@ -105,7 +116,12 @@ impl Compounding {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct InvestPlan {
-    /// What goes in each time. Zero: nothing typed yet (the screen shows an example).
+    /// What is already invested at the start, growing for the whole term. Zero by default and
+    /// left out of the file then (format level 5 added it).
+    #[serde(default, skip_serializing_if = "is_nothing")]
+    pub start: Money,
+    /// What goes in each time. Zero (with no starting amount either): nothing typed yet (the
+    /// screen shows an example).
     pub amount: Money,
     pub cadence: Cadence,
     /// Paid at the beginning of each period (else at its end).
@@ -116,9 +132,13 @@ pub struct InvestPlan {
     pub compounding: Compounding,
 }
 
+fn is_nothing(m: &Money) -> bool {
+    m.is_zero()
+}
+
 impl Default for InvestPlan {
     fn default() -> InvestPlan {
-        InvestPlan { amount: Money::ZERO, cadence: Cadence::Monthly, at_beginning: true, annual_rate_bp: 1_000, years: 20, compounding: Compounding::Yearly }
+        InvestPlan { start: Money::ZERO, amount: Money::ZERO, cadence: Cadence::Monthly, at_beginning: true, annual_rate_bp: 1_000, years: 20, compounding: Compounding::Yearly }
     }
 }
 
@@ -141,6 +161,12 @@ impl InvestPlan {
     /// Whether this is the untouched default (not written to the file).
     pub fn is_default(&self) -> bool {
         *self == InvestPlan::default()
+    }
+
+    /// Whether anything is typed to work out: a regular amount or a starting amount. With
+    /// neither the screen shows an example; a starting amount alone is a real calculation.
+    pub fn has_amounts(&self) -> bool {
+        !self.amount.is_zero() || !self.start.is_zero()
     }
 
     /// The growth of one period, as a fraction, under `compounding` at `rate_bp`.
@@ -167,7 +193,7 @@ impl InvestPlan {
     /// The plan after `years` at `rate_bp` under `compounding` (see the module docs).
     pub fn after(&self, years: u32, rate_bp: i32, compounding: Compounding) -> Outcome {
         let deposits = self.cadence.per_year() * years;
-        let paid_in = Money::from_cents(self.amount.cents().saturating_mul(i64::from(deposits)));
+        let paid_in = self.start + Money::from_cents(self.amount.cents().saturating_mul(i64::from(deposits)));
         Outcome { years, deposits, paid_in, value: Money::from_units_f64(self.value_units(years, rate_bp, compounding)) }
     }
 
@@ -177,13 +203,14 @@ impl InvestPlan {
         let i = self.period_rate(rate_bp, compounding);
         let n = f64::from(self.cadence.per_year() * years);
         let annuity = if i.abs() < 1e-12 { n } else { ((1.0 + i).powf(n) - 1.0) / i };
-        p * annuity * if self.at_beginning { 1.0 + i } else { 1.0 }
+        self.start.to_units_f64() * (1.0 + i).powf(n) + p * annuity * if self.at_beginning { 1.0 + i } else { 1.0 }
     }
 
     /// [`InvestPlan::after`] in today's money at `bp` hundredths of a percent a year (B5): the
     /// unrounded end value ÷ (1 + p)^T, and each deposit counted at its value when it goes
-    /// in, `Σ P ÷ (1 + p)^u` (u = j/f at the beginning, (j+1)/f at the end), each rounded
-    /// once. At 0% it is `after` exactly.
+    /// in, `Σ P ÷ (1 + p)^u` (u = j/f at the beginning, (j+1)/f at the end), and a starting
+    /// amount at its face value (it goes in today), each rounded once. At 0% it is `after`
+    /// exactly.
     pub fn after_real(&self, years: u32, rate_bp: i32, compounding: Compounding, bp: u32) -> Outcome {
         let nominal = self.after(years, rate_bp, compounding);
         if bp == 0 {
@@ -195,7 +222,7 @@ impl InvestPlan {
         let value = self.value_units(years, rate_bp, compounding) / q.powf(f64::from(years));
         let v = q.powf(-1.0 / f);
         let first = if self.at_beginning { 1.0 } else { v };
-        let paid = self.amount.to_units_f64() * first * (1.0 - v.powf(n)) / (1.0 - v);
+        let paid = self.start.to_units_f64() + self.amount.to_units_f64() * first * (1.0 - v.powf(n)) / (1.0 - v);
         Outcome { years, deposits: nominal.deposits, paid_in: Money::from_units_f64(paid), value: Money::from_units_f64(value) }
     }
 

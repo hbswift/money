@@ -71,8 +71,11 @@ pub const VERSION: u32 = 2;
 /// a new kind of value), never for a build that changes nothing in it. A book whose level is
 /// above this build's opens read-only ([`Data::is_newer`]): this build would drop what it
 /// doesn't know, so it writes nothing. Adding a field means `#[serde(default)]` **and**
-/// raising this.
-pub const LEVEL: u32 = 4;
+/// raising this. 1: the guard itself; 2: budgets, reminders, receipts and "Pays debt"; 3:
+/// amounts between snapshots, holding costs, goals and an inflation rate; 4: a reminder's
+/// answers kept from an earlier schedule; 5: a regular investment's starting amount
+/// (`InvestPlan::start`).
+pub const LEVEL: u32 = 5;
 
 /// The largest id a book may hold (2^53). Money hands ids out one at a time from 1, so no book
 /// it wrote comes near; a hand-edited file with a larger id (or `next_id`) is refused as

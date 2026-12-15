@@ -63,7 +63,7 @@ fn the_owners_example_typed_in_gives_both_figures_and_is_saved_with_the_book() {
     // Saved in the book's file, and there when it's opened again.
     rt.state.flush();
     let back = saved(&dir.0, "Home");
-    let want = InvestPlan { amount: Money::from_cents(150_000), cadence: Cadence::Monthly, at_beginning: false, annual_rate_bp: 1_000, years: 30, compounding: Compounding::Monthly };
+    let want = InvestPlan { start: Money::ZERO, amount: Money::from_cents(150_000), cadence: Cadence::Monthly, at_beginning: false, annual_rate_bp: 1_000, years: 30, compounding: Compounding::Monthly };
     assert_eq!(back.invest, want);
     assert!(rt.duplicate_keys().is_empty(), "{:?}", rt.duplicate_keys());
 }
@@ -134,4 +134,53 @@ fn every_cadence_is_offered_and_the_scenarios_view_is_untouched() {
     frames(&mut rt, 2);
     assert_eq!(rt.state.projections.view, View::Scenarios);
     assert!(node(&rt.accessibility_json(), "projections/new-scenario").is_some());
+}
+
+#[test]
+fn a_starting_amount_typed_first_is_drawn_grouped_counted_everywhere_and_saved() {
+    let dir = TempDir::new("invest-start");
+    let mut app = App::new(Data::new_file(), Some(store(&dir.0)), demo::today());
+    app.route = Route::Projections;
+    app.projections.view = View::Invest;
+    let mut rt = runtime(app);
+    rt.frame(0.0);
+    // First among the inputs: Tab from it reaches the amount.
+    rt.update(|_, tx| tx.focus("projections/invest/start", false));
+    frames(&mut rt, 1);
+    type_text(&mut rt, "25000");
+    // Drawn grouped as typed; the text itself holds no comma.
+    assert_eq!(rt.state.projections.invest.start.as_ref().map(|c| c.edit.text.as_str()), Some("25000"));
+    let tree = rt.accessibility_json();
+    let field = node(&tree, "projections/invest/start").and_then(|n| node(n, "input")).unwrap_or_else(|| panic!("start field"));
+    assert_eq!(field["value"].as_str(), Some("25,000"));
+    // A starting amount alone is a real answer, not the example: $25,000 at 10% for 20 years.
+    assert!(!shows_text(&tree, "Type an amount to see what it grows to"));
+    assert_eq!(name_of(&rt, "projections/invest/answer"), "In 20 years: $168,187.50");
+    assert!(shows_text(&tree, "$25,000.00, paid in · to start"));
+    // Nothing reaches the book until the field is left.
+    assert!(rt.state.data.invest.start.is_zero());
+    press(&mut rt, Key::Tab);
+    assert_eq!(rt.state.data.invest.start, Money::from_units(25_000));
+    // With the regular amount as well: both in paid in, the chart, the table, the other answer.
+    type_text(&mut rt, "1,500");
+    press(&mut rt, Key::Enter);
+    let p = rt.state.data.invest;
+    let o = p.outcome();
+    assert_eq!(o.paid_in, Money::from_units(25_000 + 360_000));
+    // Computed period by period, apart from the closed form.
+    assert_eq!(o.value, Money::from_cents(125_416_759));
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "$385,000.00, paid in · $25,000 to start, 240 deposits"));
+    assert!(shows_text(&tree, &format!("the same plan gives {}", p.other_outcome().value.format_whole("$"))));
+    assert_eq!(name_of(&rt, "projections/invest/after-5"), format!("After 5 years: {}", p.after(5, 1_000, Compounding::Yearly).value.format("$")));
+    assert!(shows_text(&tree, "The starting amount grows from today and each deposit from the day it goes in"));
+    // Escape while typing puts back what was there before.
+    rt.update(|_, tx| tx.focus("projections/invest/start", false));
+    frames(&mut rt, 1);
+    type_text(&mut rt, "9");
+    press(&mut rt, Key::Escape);
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.data.invest.start, Money::from_units(25_000));
+    rt.state.flush();
+    assert_eq!(saved(&dir.0, "Home").invest.start, Money::from_units(25_000));
 }
