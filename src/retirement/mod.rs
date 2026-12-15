@@ -101,6 +101,17 @@ pub const SCENES: &[Scene] = &[
         ];
         s.data.retire.monthly_spend = crate::model::Money::from_units(9_000);
     }),
+    ("retirement-partner-at-age", |s| {
+        // You are 65 with 65 typed, your partner 60 with 65 typed: your partner could retire
+        // now, and you being exactly at your age doesn't hold that back (Try 65 & 60).
+        scene(s);
+        let year = s.today.year();
+        s.data.retire.people = vec![
+            crate::model::retire::Retiree { name: String::new(), born: year - 65, retire_age: 65 },
+            crate::model::retire::Retiree { name: String::new(), born: year - 60, retire_age: 65 },
+        ];
+        s.data.retire.monthly_spend = crate::model::Money::from_units(2_000);
+    }),
     ("retirement-income", |s| {
         scene(s);
         s.open_add_income();

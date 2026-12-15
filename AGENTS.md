@@ -948,9 +948,11 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 | `retirement-income`, `retirement-invalid` | the income dialog; inline errors under two dials |
 | `retirement-partner-past` | a couple: you 56 retiring at 65, your partner 67 with "retire at 65" typed (retired now; it says so, and the earliest and Try name the same ages) |
 | `retirement-partner-past-later` | the same couple spending $9,000 a month: the earliest is later ("13 years later, at 78, with your partner retiring now (at 67)", Try 78 & 67) |
+| `retirement-partner-at-age` | a couple: you 65 with 65 typed, your partner 60 with 65 typed: your partner could retire now, and the earliest is 65 & 60 (Try 65 & 60) |
 | `retirement-archived`, `retirement-untested`, `retirement-age-passed` | an archived account that still has a balance, in the tick-list; retiring at the end age ("Nothing to test"); 70 years old with "retire at 65" (retires now) |
 | `settings`, `settings-currency` | Settings for Home with Nora and Theo listed (the Prices switch off, the explanations behind their "i"s, This Mac with Appearance, Text size, the time-to-lock and the log file) / the currency list open (a scene opens it at its top; pressed in the app it opens on the book's currency) |
 | `settings-appearance-dark`, `settings-text-smallest`, `settings-text-largest`, `settings-log-copied` | This Mac's settings at work: Appearance set to Dark (drawn dark whatever `--theme` says); the smallest and the largest text size; "Copy log" pressed |
+| `networth-headline-zero`, `pay-household-zero`, `cashflow-refund-zero` | a headline that reads "$0", in the ordinary ink: net worth −$0.25; a household taking home −$0.24 a year; a net refund of $0.25 under Spent |
 | `notice` | the notice banner (a book kept aside) |
 | `books-switcher`, `books-nora`, `books-nora-networth` | the switcher open over Home (the family's books each have an icon: Home the house, Nora the piggy bank, Theo the sprout); Nora (violet, no debts) on Overview / Net worth |
 | `books-new`, `books-new-invalid` | New book (always an empty one): a name, colour, icon and optional password; a taken name |
@@ -1806,9 +1808,10 @@ purpose):
   open; view choices (window, screen, sidebar, open book, projection horizon and scenario) are
   remembered outside the data files.
 - Retirement: ages are kept as a birth year, so they follow the calendar. With two people the
-  household is retired once both have reached their age, and "earlier" moves both by the same
-  number of years, nobody before their age now (a partner already past theirs retires now and
-  bounds nothing: see "Decided fixing the audit's findings"); the money must last until the
+  household is retired once both have reached their age, and "earlier" moves the typed ages
+  by the same number of years, each person stopping at their age now (a partner at or past
+  theirs retires now while the other's is still ahead: see "Decided in review round 2 of the
+  audit fixes"); the money must last until the
   younger reaches the end age (that year not included). A retired year's spending comes out
   at the start of the year and the rest then grows. The gains rate is taken on the gain only
   (`model::retire`, Cost basis; said on the page with how much has a known cost). Income beyond
@@ -1848,9 +1851,12 @@ purpose):
   works nothing out: the form says so as soon as it is chosen and the page says so under
   the payslip. The form's lists are "Not set" plus the four statuses and "No state" plus
   the states by name. The worked-out rows come first among the taxes, after a "Taxable
-  pay" row that now also shows when there are no before-tax lines, and their "As entered"
-  cell says what the table took off (`$5,820 deducted, $512 credit`: the table's amounts,
-  even when they exceed the pay or the tax). A state's credit is its standard deduction
+  pay" row that now also shows when there are no before-tax lines. The payslip's columns
+  are Pay item, Each payday and Annual: a worked-out row's muted note beside its name is
+  the table's year ("2026 table", or "2026 table · joint, 59.6%"), and what the table took
+  off is the row's tooltip (`Federal income tax · $5,820 deducted, $512 credit`,
+  `Worked::allowances`: the table's amounts, even when they exceed the pay or the tax; on a
+  joint return "… on the joint return, a 59.6% share of …"). A state's credit is its standard deduction
   and personal exemption added up where each is a credit. Notes under the payslip are
   short lines, shown only when they apply: what was worked out, and that a line typed by
   hand for the same tax still counts and should be removed, joint filing on one pay (only
@@ -2535,12 +2541,11 @@ and 8 out of 10; every change tested; no new saved field, `LEVEL` stays 4):
 of the arithmetic, every finding verified and covered by a test that failed before; the
 three owner calls of the same day are in "Decisions" and the spec; `LEVEL` is 5):
 
-- **Retirement's earliest age**: the moves of the typed ages start where the first person
-  *not yet past* their age reaches now; someone already past theirs retires now whatever the
-  move and bounds neither end of the search, in the ages reported too (`retire::answer`;
-  review round 1 of the audit fixes made that hold for a later answer). Someone exactly at their age still bounds: that
-  is where Try leaves a partner it brought to now, and the answer must be the same after
-  pressing it. The answer is each person's age (`Answer::earliest: Option<Vec<u32>>`, never
+- **Retirement's earliest age**: someone already past their typed age retires now whatever
+  the move and bounds neither end of the search, in the ages reported too (`retire::answer`;
+  review round 1 of the audit fixes made that hold for a later answer; review round 2 made
+  each person move until they reach now, and someone exactly at their age is held at now
+  too while anyone's is still ahead). The answer is each person's age (`Answer::earliest: Option<Vec<u32>>`, never
   below their age now, `retire::retire_ages`), compared with the ages the plan as asked
   retires them at (`Answer::asked_ages`), never with the typed ages; Try sets exactly those
   ages. The verdict names a partner past their age "now (at 67)", and the line under it says
@@ -2603,7 +2608,8 @@ every change covered by a test that failed before it; no new saved field, `LEVEL
   lower bound, its upper bound (`MAX_RETIRE_AGE` less the movers' ages only), the ages
   reported, the sentence and what Try sets ("…13 years later, at 78, with your partner
   retiring now (at 67)", Try 78 & 67). Only with everyone past do all move
-  (`retire::retire_ages`). Someone exactly at their age still moves and bounds.
+  (`retire::retire_ages`). (Review round 2 replaced the rule for someone exactly at their
+  age: see below.)
 - **Retirement's known cost** is counted against each account's balance in the latest
   snapshot, the one the plan starts from (`Data::known_cost`), so the page's line and the
   pots' basis are one figure: an account that snapshot doesn't record has no known cost. A
@@ -2633,6 +2639,39 @@ every change covered by a test that failed before it; no new saved field, `LEVEL
   link at the first name, which only the exclusive rename keeps.
 - **Not reachable here**: the case-insensitive branch of `folder::rename` (this host's disk
   is case-sensitive); its step, `rename_case`, is tested directly.
+
+**Decided in review round 2 of the audit fixes** (15 December 2026; three outside reviews, 8,
+8.5 and 9 out of 10; every change covered by a test that failed before it; no new saved
+field, `LEVEL` stays 5):
+
+- **A couple's earliest age: each person moves earlier until they reach now**
+  (`retire::retire_ages`, `retire::answer`). "Ahead" are those whose typed age is above
+  their age now. While anyone is ahead, at shift `s` each of them retires at `max(typed + s,
+  age now)` and everyone else (at or past their typed age) retires now at every shift; the
+  search runs from the shift that brings the *last* of those ahead to now (everyone retiring
+  now) to the one that takes the first of them to `MAX_RETIRE_AGE`. With nobody ahead,
+  everyone retires now at shift 0 and all move later from there, up to the smallest
+  `MAX_RETIRE_AGE − typed`; the range always holds shift 0, so a plan that lasts as asked
+  always has an answer (a partner aged 111 found none). 65 typed at 65 beside 65 typed at
+  60 now answers 65 & 60 (it said 65 & 65); 60 and 62 both typed 65 answer 60 & 62 (it said
+  62 & 62). Try stays stable: someone it brought to now is no longer ahead and is held
+  there, and for those still ahead the new shifts are the old search's earlier ones
+  (`every_couples_answer_lasts_…` checks it over many couples, with "everyone now when that
+  lasts"). `plan` is unchanged: its years to retire is already the latest of those ages.
+- **A book put back after a conflicting save** syncs its folder in both outcomes (put back,
+  or the displaced file left and named): whichever names are left survive a power cut
+  (`revision::publish`).
+- **A headline that reads "$0"** takes the ordinary ink: Net worth's headline, household
+  take-home and Cash flow's Spent (and Kept) ask `Money::is_negative_whole` /
+  `Money::reads_zero_whole`, the one test of "zero in whole units" (`MoneyText::ink`,
+  `StatCard`, `owed_words_whole` and Expenses' small figures use it too). Scenes:
+  `networth-headline-zero`, `pay-household-zero`, `cashflow-refund-zero`.
+- **The payday column** gives a spare cent only to a row with an amount for the year: a row
+  that is nothing for the year (a federal tax of zero beside a negative take-home) is nothing
+  each payday (`payday::shares`; all rows only if none has an amount).
+- **Today's money under A regular investment** names what goes in: "the starting amount
+  counts at its value today" with no regular amount, "… and each deposit at its value when
+  it goes in" with both, as the nominal note does.
 
 ## Quality bar
 
