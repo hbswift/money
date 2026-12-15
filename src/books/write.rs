@@ -14,7 +14,9 @@
 //!   here, whatever asked: this build would write it without what it doesn't know. Every
 //!   file written carries this build's [`VERSION`] and [`LEVEL`].
 
-use std::io::Write as _;
+use std::fs::{self, File};
+use std::io::{self, Write as _};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::SystemTime;
@@ -34,7 +36,6 @@ pub fn is_temp_name(name: &str) -> bool {
 /// Writes `bytes` to a new temp file beside `path` and forces it to disk. On any failure the
 /// temp file doesn't stay: while a password is being removed it is the book in plain text.
 pub fn write_tmp(path: &Path, bytes: &[u8]) -> std::io::Result<PathBuf> {
-    use std::os::unix::fs::OpenOptionsExt;
     let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
     if !dir.as_os_str().is_empty() {
         std::fs::create_dir_all(&dir)?;
@@ -189,19 +190,15 @@ pub fn move_no_clobber(from: &Path, to: &Path) -> Result<(), PlaceError> {
     })
 }
 
-/// New copies can also land on backup volumes that support hard links but lack exclusive
-/// rename. Only the private temp name is ours to clean up after the link succeeds.
-fn publish_new(tmp: &Path, path: &Path) -> Result<(), PlaceError> {
-    match move_no_clobber(tmp, path) {
-        Err(PlaceError::Io(e)) if matches!(e.kind(), std::io::ErrorKind::Unsupported | std::io::ErrorKind::InvalidInput) => {
-            std::fs::hard_link(tmp, path).map_err(|e| {
-                if e.kind() == std::io::ErrorKind::AlreadyExists { PlaceError::Exists } else { PlaceError::Io(e) }
-            })?;
-            std::fs::remove_file(tmp).ok();
-            Ok(())
-        }
-        result => result,
-    }
+fn place_error(e: io::Error) -> PlaceError {
+    if e.kind() == io::ErrorKind::AlreadyExists { PlaceError::Exists } else { PlaceError::Io(e) }
+}
+
+fn unsupported(e: &io::Error) -> bool {
+    // FAT volumes can refuse links with EPERM instead of reporting ENOTSUP.
+    matches!(e.kind(), io::ErrorKind::Unsupported | io::ErrorKind::InvalidInput)
+        || e.raw_os_error() == Some(rustix::io::Errno::PERM.raw_os_error())
+        || e.raw_os_error() == Some(rustix::io::Errno::OPNOTSUPP.raw_os_error())
 }
 
 /// Writes `bytes` as a new file at `path`, refusing if one is there.
@@ -209,17 +206,68 @@ pub fn create_bytes(path: &Path, bytes: &[u8]) -> Result<(), PlaceError> {
     create_checked(path, bytes, |_| Ok(()))
 }
 
-/// [`create_bytes`], with `check` run on the temp file before it is put in place.
-pub fn create_checked<T>(path: &Path, bytes: &[u8], check: impl FnOnce(&Path) -> std::io::Result<T>) -> Result<T, PlaceError> {
+enum Destination { Book, External }
+
+/// A live book must be published in one step, after reading back its private temp.
+pub fn create_checked<T>(path: &Path, bytes: &[u8], check: impl Fn(&Path) -> io::Result<T>) -> Result<T, PlaceError> {
+    create_on(path, bytes, check, Destination::Book, move_no_clobber, |a, b| fs::hard_link(a, b))
+}
+
+/// An extra-folder backup or recovery copy can also go to a disk with neither
+/// exclusive rename nor hard links. Only there, create and check a new file directly.
+pub fn create_external_checked<T>(path: &Path, bytes: &[u8], check: impl Fn(&Path) -> io::Result<T>) -> Result<T, PlaceError> {
+    create_on(path, bytes, check, Destination::External, move_no_clobber, |a, b| fs::hard_link(a, b))
+}
+
+fn create_on<T>(
+    path: &Path, bytes: &[u8], check: impl Fn(&Path) -> io::Result<T>, dest: Destination,
+    rename: impl FnOnce(&Path, &Path) -> Result<(), PlaceError>,
+    link: impl FnOnce(&Path, &Path) -> io::Result<()>,
+) -> Result<T, PlaceError> {
     if path.exists() {
         return Err(PlaceError::Exists);
     }
     let tmp = write_tmp(path, bytes).map_err(PlaceError::Io)?;
-    let placed = check(&tmp).map_err(PlaceError::Io).and_then(|checked| publish_new(&tmp, path).map(|()| checked));
-    if placed.is_err() {
-        std::fs::remove_file(&tmp).ok();
+    let cleanup = || { fs::remove_file(&tmp).ok(); };
+    let checked = check(&tmp).inspect_err(|_| cleanup()).map_err(PlaceError::Io)?;
+    match rename(&tmp, path) {
+        Ok(()) => return Ok(checked),
+        Err(PlaceError::Io(e)) if unsupported(&e) => {}
+        Err(e) => {
+            cleanup();
+            return Err(e);
+        }
     }
-    placed
+    let linked = link(&tmp, path);
+    cleanup();
+    match linked {
+        Ok(()) => return Ok(checked),
+        Err(e) if matches!(dest, Destination::External) && unsupported(&e) => {}
+        Err(e) => return Err(place_error(e)),
+    }
+    drop(checked);
+    // The staged revision belonged to a different file. Return the one read here.
+    create_direct(path, |file| {
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        check(path)
+    })
+}
+
+/// Keep our descriptor open through verification and cleanup. If another writer
+/// replaces the name during the copy, leave their file alone and report a failure.
+fn create_direct<T>(path: &Path, finish: impl FnOnce(&mut File) -> io::Result<T>) -> Result<T, PlaceError> {
+    let mut file = File::options().write(true).create_new(true).mode(0o600).open(path).map_err(place_error)?;
+    let result = finish(&mut file);
+    let ours = file.metadata().map_err(PlaceError::Io)?;
+    let named = fs::symlink_metadata(path).map_err(PlaceError::Io)?;
+    if (ours.dev(), ours.ino()) != (named.dev(), named.ino()) {
+        return Err(PlaceError::Io(io::Error::other("the copy was replaced while Money was writing it")));
+    }
+    if result.is_err() {
+        fs::remove_file(path).ok();
+    }
+    result.map_err(PlaceError::Io)
 }
 
 /// Removes the temp files left in `dir` by a write that was cut short (a crash, a power cut).

@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use chrono::NaiveDateTime;
 
 use super::history::{Catalog, Extra, backups_dir};
-use crate::books::folder;
+use crate::books::{folder, write};
 
 /// Why a folder can't be chosen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -187,7 +187,14 @@ pub fn run(ask: Ask, current: &Generation) -> Answer {
                 if current.now() != era {
                     break;
                 }
-                let written = target(&dest, &rel).ok_or_else(|| std::io::Error::other("no free name")).and_then(|to| folder::create_bytes(&to, &bytes).map_err(|e| std::io::Error::other(e.to_string())));
+                let written = target(&dest, &rel).ok_or_else(|| std::io::Error::other("no free name")).and_then(|to| {
+                    write::create_external_checked(&to, &bytes, |copy| {
+                        if std::fs::read(copy)? != bytes {
+                            return Err(std::io::Error::other("the backup copy did not read back correctly"));
+                        }
+                        Ok(())
+                    }).map_err(std::io::Error::other)
+                });
                 match written {
                     Ok(()) => done.push(rel),
                     // The folder went: nothing more can go there now.
