@@ -36,7 +36,12 @@ impl Data {
     /// than copied: to a free date it keeps its id (so what Saved vs grew holds for its pairs
     /// stays while it keeps its neighbours); onto another snapshot's date it goes, and that
     /// one is replaced. Returns the saved snapshot's id.
-    pub fn save_snapshot(&mut self, editing: Option<SnapshotId>, date: Date, note: &str, balances: Vec<Balance>) -> SnapshotId {
+    pub fn save_snapshot(&mut self, editing: Option<SnapshotId>, date: Date, note: &str, mut balances: Vec<Balance>) -> SnapshotId {
+        // The form groups assets before debts, but a price refresh records accounts in
+        // creation order. A replacement with no edits must leave Undo available.
+        if let Some(from) = editing.and_then(|id| self.snapshot(id)).or_else(|| self.snapshot_on(date)) {
+            balances.sort_by_cached_key(|b| from.balances.iter().position(|old| old.account == b.account).unwrap_or(usize::MAX));
+        }
         if let Some(id) = editing
             && self.snapshot(id).is_some_and(|s| s.date != date)
         {

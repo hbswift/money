@@ -293,16 +293,14 @@ pub fn view(s: &App, k: &Kit, fit: Fit) -> El {
     let mut body = col().w_full().key("networth/accounts");
     let total_of = |snap: Option<&crate::model::Snapshot>| snap.map(|x| x.totals(&d.accounts));
     let (tf, tt): (Option<Totals>, Totals) = (total_of(from_snap), total_of(Some(to_snap)).unwrap_or_default());
+    let recorded = |a: &Account| to_snap.balance(a.id).is_some() || from_snap.is_some_and(|f| f.balance(a.id).is_some());
     for kind in [AccountKind::Asset, AccountKind::Liability] {
         let liability = kind == AccountKind::Liability;
         let accounts: Vec<&Account> = d
             .accounts
             .iter()
             .filter(|a| a.kind() == kind)
-            .filter(|a| {
-                let recorded = to_snap.balance(a.id).is_some() || from_snap.is_some_and(|f| f.balance(a.id).is_some());
-                !a.archived || recorded || s.networth.show_archived
-            })
+            .filter(|a| !a.archived || recorded(a) || s.networth.show_archived)
             .collect();
         let pick = |t: Totals| if liability { t.liabilities } else { t.assets };
         if accounts.is_empty() && pick(tt).is_zero() && tf.is_none_or(|t| pick(t).is_zero()) && !liability {
@@ -340,7 +338,7 @@ pub fn view(s: &App, k: &Kit, fit: Fit) -> El {
             }
         }
     }
-    let archived = d.accounts.iter().filter(|a| a.archived).count();
+    let archived = d.accounts.iter().filter(|a| a.archived && !recorded(a)).count();
     let v = Vals { from: tf.map(|t| t.net_worth), to: Some(tt.net_worth), liability: false, strong: true, carried: false };
     body = body.child(total_row(s, k, &c, ("networth/total-net-worth", "Net worth", None), v, true));
     if archived > 0 {

@@ -23,8 +23,8 @@ fn book(day: Date) -> Book {
         Balance { account: house, amount: Money::from_units(300_000), by: By::Typed },
     ]);
     data.upsert_snapshot(day, "Card in credit", vec![
-        Balance { account: cash, amount: Money::from_units(-50), by: By::Priced },
         Balance { account: card, amount: Money::from_units(-120), by: By::Carried },
+        Balance { account: cash, amount: Money::from_units(-50), by: By::Priced },
     ]);
     data.set_archived(card, true);
     Book { data, cash, house, card }
@@ -73,6 +73,9 @@ fn replacement_keeps_blanks_archived_credit_note_and_origin_after_reopen() {
         let lines = &rt.state.networth.update.as_ref().unwrap().lines;
         assert!(lines.iter().find(|l| l.account == house).unwrap().amount.edit.text.is_empty());
         let reopened = save(&mut rt, &dir);
+        // An archived balance is always on the table when it contributes to the total.
+        assert!(rt.find(&format!("networth/account-{card}")).is_some());
+        assert!(rt.find("networth/show-archived").is_none());
         assert_eq!(reopened.snapshots, data.snapshots);
         assert_eq!(reopened.current_totals().net_worth, Money::from_units(70));
     }
