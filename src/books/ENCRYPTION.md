@@ -135,6 +135,12 @@ saves and explains why. Automatic locks retry after a successful save or one min
 and Settings. Before Money checks a remembered unlock, it shows “Protected”. Neither
 state discloses a balance or contributes to the combined figure.
 
+If Money quits with a verified recovery copy while the store is still trying to
+lock the original, the Mac's preferences record that book's salt as blocked.
+The same record covers a Keychain item that couldn't be removed. Money checks
+it before the first remembered unlock on relaunch. Unlocking with a password
+or fingerprint clears that book's block. Other books keep their own deadlines.
+
 ## The key on this Mac (`vault.rs`)
 
 What is remembered is the book's 32-byte key, never the password: the key opens this one

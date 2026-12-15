@@ -1617,6 +1617,14 @@ the route used to quit. Exercise a plain book and a password-protected one.
   existing file cannot be overwritten. Import the new copy to check the last edit
   and its password. Confirm the original file's checksum. The controlled test suite
   also pauses the saver to exercise timeouts without hanging a real disk.
+- Repeat from the warning strip’s **Save a copy and quit…** action. Cancel once,
+  then save a new file and check that one verified copy is enough to quit. If
+  Lock now was waiting on the failed save, relaunch and check that the original
+  asks again. During a delayed password change, Retry must leave the error or
+  readable-backup choice visible.
+- On a case-insensitive APFS volume check a rename that changes only case. Also
+  test a fresh extra-folder copy on an exFAT drive and in a Google Drive folder
+  using disposable books. Money only writes files to the chosen location.
 - In a copy of a current plain book change only the key `bills` to `bils`. Save the
   checksum. Opening must report the problem and retain all bytes, including if moved
   aside. Recheck an older file and a newer read-only file with P-08 through P-12.
