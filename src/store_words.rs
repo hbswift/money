@@ -57,6 +57,7 @@ impl Reply {
     /// The reply in the log's words.
     pub(super) fn words(&self) -> String {
         match self {
+            Reply::ReadOnly => "folder is read-only".into(),
             Reply::WindowsCleared(_) => "remembered unlocks invalidated".into(),
             Reply::DurationApplied => "lock duration applied".into(),
             Reply::Listed(list) => {

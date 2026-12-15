@@ -71,6 +71,8 @@ pub enum Job {
 /// [`Reply::Listed`].
 #[derive(Debug)]
 pub enum Reply {
+    /// The data folder could not be locked. No file operation ran.
+    ReadOnly,
     Listed(Vec<BookFile>),
     WindowsCleared(crate::books::vault::WindowGuard),
     DurationApplied,

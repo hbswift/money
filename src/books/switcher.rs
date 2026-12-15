@@ -227,6 +227,7 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, bar: bool) -> El {
         padding: 7.0, border_width: 1.0, border_color: Some(k.c.border_base),
         ..rune_kit::MenuMetrics::kit(k)
     });
+    if s.folder_read_only() { return menu.build(&look, layer); }
     menu.separator()
         .item(MenuItem::new("New book…").key("books/menu/new").lead(action(&icons::PLUS)).on_select(|s: &mut App| s.open_new_book()))
         .item(MenuItem::new("Import a Money file…").key("books/menu/import").lead(action(&icons::IMPORT)).on_select_tx(|s: &mut App, tx: &mut Tx| s.open_import(tx)))

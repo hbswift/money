@@ -143,6 +143,7 @@ fn free_backup(root: &Path) -> PathBuf {
 /// Everything `main` needs to start: the books, the one to open, what to tell the user.
 #[derive(Debug)]
 pub struct Startup {
+    pub owns_folder: bool,
     pub books: Vec<BookFile>,
     /// The book to open and its data; `None` when there are no books (the first-launch screen).
     pub open: Option<(String, Data)>,
@@ -174,7 +175,7 @@ pub fn startup_with(root: &Path, last: Option<&str>, keys: &Keys) -> Startup {
 }
 
 /// What the notice says when the data folder's lock couldn't be taken.
-pub const NOT_ALONE: &str = "Money couldn\u{2019}t confirm it is the only copy open on this folder. If Money is open somewhere else, quit one of them.";
+pub const NOT_ALONE: &str = "Money couldn’t lock the data folder. Books are read-only. Check the folder’s permissions, then reopen Money.";
 
 /// [`startup_with`]; `owns`: this process holds the data folder's lock. Without it, nothing
 /// that assumes no other copy is at work runs (sweeping temp files, putting back books set
@@ -185,7 +186,7 @@ pub fn startup_owning(root: &Path, last: Option<&str>, keys: &Keys, owns: bool) 
         notices.push(NOT_ALONE.to_owned());
     }
     let mut migrated = None;
-    match migrate(root) {
+    match if owns { migrate(root) } else { Migration::Nothing } {
         Migration::Nothing => {}
         Migration::Moved { name, warning, .. } => {
             notices.extend(warning);
@@ -222,7 +223,7 @@ pub fn startup_owning(root: &Path, last: Option<&str>, keys: &Keys, owns: bool) 
         tried.push(name.clone());
         let path = folder::book_path(root, &name);
         let key = keys.get(&path);
-        match folder::open_with(&path, key.as_ref().map_or(folder::Access::None, folder::Access::Key)).0 {
+        match folder::open_with(&path, key.as_ref().map_or(folder::Access::None, folder::Access::Key), owns).0 {
             Opened::Ok(data) => {
                 open = Some((name, *data));
                 break;
@@ -248,7 +249,7 @@ pub fn startup_owning(root: &Path, last: Option<&str>, keys: &Keys, owns: bool) 
         // Something was set aside: list again so the switcher shows the folder as it is.
         books = folder::list(root, keys);
     }
-    Startup { books, open, locked, newer, notices, migrated }
+    Startup { owns_folder: owns, books, open, locked, newer, notices, migrated }
 }
 
 /// The notice for a book whose file couldn't be read and was kept aside.

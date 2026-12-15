@@ -162,7 +162,7 @@ impl App {
     }
 
     pub fn open_password_form(&mut self, step: PasswordStep) {
-        if !self.is_locked() && self.book.is_some() {
+        if !self.is_locked() && self.book.is_some() && !self.read_only() {
             self.books.password_form = Some(PasswordForm::new(step));
         }
     }
@@ -254,6 +254,7 @@ impl App {
         // and whether or not turning it on then works: offer Touch ID. Never again after
         // that, "Lock now" included; Settings has the switch.
         if let Some(s) = &security
+            && !self.folder_read_only()
             && !self.books.system_lock
             && !self.books.idle_due
             && s.can_touch_id

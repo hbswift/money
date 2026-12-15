@@ -84,6 +84,7 @@ struct Shared {
 
 /// The background thread for one data folder. Dropping it writes anything pending and stops.
 pub struct Store {
+    pub owns_folder: bool,
     root: PathBuf,
     tx: Option<Sender<Msg>>,
     shared: Arc<Mutex<Shared>>,
@@ -94,28 +95,30 @@ pub struct Store {
 
 impl Store {
     /// Starts the thread for the data folder `root`. Nothing is written until asked.
+    #[cfg(test)]
     pub fn open(root: PathBuf, trash: Trash) -> Store {
         Store::with_timing(root, trash, DEBOUNCE, MAX_DELAY)
     }
 
     /// Start the store using this session’s keys and the Mac’s vault.
-    pub fn open_with(root: PathBuf, trash: Trash, keys: Keys, vault: Vault) -> Store {
-        Store::start(root, trash, (keys, vault), DEBOUNCE, MAX_DELAY)
+    pub fn open_with(root: PathBuf, trash: Trash, keys: Keys, vault: Vault, owns_folder: bool) -> Store {
+        Store::start(root, trash, (keys, vault), DEBOUNCE, MAX_DELAY, owns_folder)
     }
 
     /// [`Store::open`] with other coalescing times (tests).
+    #[cfg(test)]
     pub fn with_timing(root: PathBuf, trash: Trash, debounce: Duration, max_delay: Duration) -> Store {
         // Never the real Keychain from here: only `main` hands a store the system's vault.
-        Store::start(root, trash, (Keys::default(), Vault::memory()), debounce, max_delay)
+        Store::start(root, trash, (Keys::default(), Vault::memory()), debounce, max_delay, true)
     }
 
     /// A store over a vault of the test's own (a scripted fingerprint sensor and clock).
     #[cfg(test)]
     pub fn with_vault(root: PathBuf, trash: Trash, vault: Vault) -> Store {
-        Store::start(root, trash, (Keys::default(), vault), DEBOUNCE, MAX_DELAY)
+        Store::start(root, trash, (Keys::default(), vault), DEBOUNCE, MAX_DELAY, true)
     }
 
-    fn start(root: PathBuf, trash: Trash, (keys, vault): (Keys, Vault), debounce: Duration, max_delay: Duration) -> Store {
+    fn start(root: PathBuf, trash: Trash, (keys, vault): (Keys, Vault), debounce: Duration, max_delay: Duration, owns_folder: bool) -> Store {
         let its_vault = vault.clone();
         let timers = keys.clone();
         let (tx, rx) = mpsc::channel();
@@ -142,11 +145,11 @@ impl Store {
         let thread = std::thread::Builder::new()
             .name("money-store".into())
             .spawn(move || {
-                Worker { root: r, trash, keys, vault, shared: s, moved: HashMap::new(), gone: Vec::new(), unsaved: None, quitting: false, folder, folder_gen, folder_busy: Vec::new(), choosing: None, reads: std::cell::Cell::new(0), there: HashMap::new() }
+                Worker { owns_folder, root: r, trash, keys, vault, shared: s, moved: HashMap::new(), gone: Vec::new(), unsaved: None, quitting: false, folder, folder_gen, folder_busy: Vec::new(), choosing: None, reads: std::cell::Cell::new(0), there: HashMap::new() }
                     .run(&rx, debounce, max_delay)
             })
             .ok();
-        Store { root, tx: thread.is_some().then_some(tx), shared, thread, vault: its_vault, timers }
+        Store { owns_folder, root, tx: thread.is_some().then_some(tx), shared, thread, vault: its_vault, timers }
     }
 
     pub fn activity(&self, id: String, at: u64) {
@@ -282,6 +285,7 @@ enum How {
 }
 
 struct Worker {
+    owns_folder: bool,
     root: PathBuf,
     trash: Trash,
     /// The keys of the encrypted books unlocked in this session: their saves are encrypted.
@@ -422,6 +426,14 @@ impl Worker {
     /// Opening another book replaces the one in the app. If that one's latest save failed, its
     /// newest edits are only in memory, so the job is refused and the app stays where it is.
     fn refusal(&self, job: &Job) -> Option<Reply> {
+        // Even listing the backup history can rebuild its catalog and expire copies.
+        // Fail closed for any new job until it has been checked for writes.
+        if !self.owns_folder && !matches!(job,
+            Job::List | Job::Open { .. } | Job::Unlock { .. } | Job::UnlockWithTouchId { .. }
+            | Job::Lock { .. } | Job::Expire { .. } | Job::SecureSession { .. } | Job::Inspect { .. }
+        ) {
+            return Some(Reply::ReadOnly);
+        }
         let (unsaved, why) = self.unsaved.as_ref()?;
         let stayed = format!("{why}. Money stayed in this book so your changes aren't lost; fix that, then try again.");
         match job {
@@ -447,6 +459,7 @@ impl Worker {
     fn write_pending(&mut self, pending: &mut Option<(PathBuf, Box<Data>)>) {
         let Some((path, data)) = pending.take() else { return };
         let result = match self.target(&path) {
+            _ if !self.owns_folder => Err(crate::books::migrate::NOT_ALONE.into()),
             // A save that arrives after its book was locked (an edit made in the moment the
             // lock took): refused and reported, but the app no longer holds that book, so
             // there is nothing to keep it in and nothing to try again with. Not `unsaved`.

@@ -141,7 +141,7 @@ fn reveal_label() -> &'static str {
 fn this_book(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     let name = s.book_name().to_owned();
     let rename_target = name.clone();
-    let rename = small("Rename…")
+    let rename = small("Rename…").disabled(s.folder_read_only())
         .on_press(move |s: &mut App, _: &mut Tx| s.open_rename_book(&rename_target))
         .build(k)
         .key("settings/rename");
@@ -202,7 +202,7 @@ fn this_book(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
                 .build(k)
                 .key("settings/reveal");
             // An encrypted book's copy is encrypted too, with the same password.
-            let export = small("Export a copy…")
+            let export = small("Export a copy…").disabled(s.folder_read_only())
                 .on_press(|s: &mut App, tx: &mut Tx| s.export_copy(tx))
                 .build(k)
                 .key("settings/export");
@@ -242,14 +242,14 @@ fn this_book(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         .child(line(k, "settings/password", "Password", security::password(s, k, layer)))
         .child(line(k, "settings/prices", "Prices", security::prices(s, k, layer)))
         .child(line(k, "settings/file", "File", file))
-        .child(line(k, "settings/book-backups", "Backups", crate::backups::settings_lines::book_line(s, k)))
+        .children((!s.folder_read_only()).then(|| line(k, "settings/book-backups", "Backups", crate::backups::settings_lines::book_line(s, k))))
 }
 
 /// `roomy`: the page is wide enough for the size and date columns too. Near the smallest
 /// window only the book, its file and its actions fit.
 fn all_books(s: &App, k: &Kit, layer: &mut Vec<El>, roomy: bool) -> El {
     // A new book is another book: on while this one can't be changed.
-    let new = { let _looking = crate::ui::edits::looking(); buttons::section_add("New book…") }.on_press(|s: &mut App, _: &mut Tx| s.open_new_book()).build(k).key("settings/new-book");
+    let new = { let _looking = crate::ui::edits::looking(); buttons::section_add("New book…") }.disabled(s.folder_read_only()).on_press(|s: &mut App, _: &mut Tx| s.open_new_book()).build(k).key("settings/new-book");
     let head = |t: &str, w: Option<f32>, end: bool| {
         let t = text(t.to_owned()).font(k.ty.small).color(k.c.text_muted);
         let t = if end { t.align(rune::Align::End) } else { t };
@@ -302,8 +302,8 @@ fn all_books(s: &App, k: &Kit, layer: &mut Vec<El>, roomy: bool) -> El {
             );
         }
         actions = actions
-            .child(buttons::section_action("Rename…").on_press(move |s: &mut App, _: &mut Tx| s.open_rename_book(&r)).build(k).key(format!("settings/books/{}/rename", e.name)))
-            .child(buttons::section_action("Delete…").on_press(move |s: &mut App, _: &mut Tx| s.open_delete_book(&d)).build(k).key(format!("settings/books/{}/delete", e.name)));
+            .child(buttons::section_action("Rename…").disabled(s.folder_read_only()).on_press(move |s: &mut App, _: &mut Tx| s.open_rename_book(&r)).build(k).key(format!("settings/books/{}/rename", e.name)))
+            .child(buttons::section_action("Delete…").disabled(s.folder_read_only()).on_press(move |s: &mut App, _: &mut Tx| s.open_delete_book(&d)).build(k).key(format!("settings/books/{}/delete", e.name)));
         row()
             .key(format!("settings/books/{}", e.name))
             .w_full()

@@ -72,7 +72,7 @@ pub fn password(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         // Turning it on asks for a fingerprint (on the store's thread): the switch waits.
         let asking = matches!(s.books.busy, Some(Busy::TouchId(_)));
         let label = if asking { "Unlock with Touch ID (waiting for a fingerprint\u{2026})" } else { "Unlock with Touch ID" };
-        let toggle: Option<Toggle> = if asking { None } else { Some(Box::new(move |s: &mut App| s.set_touch_id(!on))) };
+        let toggle: Option<Toggle> = if asking || s.folder_read_only() { None } else { Some(Box::new(move |s: &mut App| s.set_touch_id(!on))) };
         switch(k, "settings/touch-id", on, label, toggle)
     } else {
         text("Touch ID isn't available on this Mac.").font(k.ty.small).color(k.c.text_muted).key("settings/touch-id-unavailable")

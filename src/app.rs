@@ -172,7 +172,7 @@ impl App {
         if let (Some(r), Some((name, _))) = (&root, &startup.open) {
             keys.set_open(Some(&crate::books::folder::book_path(r, name)));
         }
-        let store = root.map(|r| Store::open_with(r, trash, keys, vault));
+        let store = root.map(|r| Store::open_with(r, trash, keys, vault, startup.owns_folder));
         let mut app = App::new(Data::new_file(), store, today);
         app.books.list = startup.books;
         app.books.note = startup.migrated;

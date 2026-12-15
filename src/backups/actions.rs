@@ -15,6 +15,7 @@ pub const REBUILT: &str = "Money\u{2019}s list of backups couldn\u{2019}t be rea
 
 impl App {
     fn backup_job(&self, job: Job) -> bool {
+        if self.folder_read_only() { return false; }
         match &self.store {
             Some(store) => {
                 store.run(job);

@@ -174,6 +174,7 @@ impl App {
 
     /// File › New Book…: the New book dialog, starting empty.
     pub fn open_new_book(&mut self) {
+        if self.folder_read_only() { return; }
         self.books.switcher_open = false;
         let names = self.taken_names();
         let used: Vec<BookColor> = self.books.list.iter().filter_map(|b| b.color()).collect();

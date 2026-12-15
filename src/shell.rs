@@ -135,7 +135,12 @@ fn notice(k: &Kit, message: &str) -> El {
 }
 
 fn notice_strip(s: &App, k: &Kit) -> Option<El> {
-    let n = s.notice.as_ref()?;
+    let mut message = s.notice.clone().unwrap_or_default();
+    if s.folder_read_only() && !message.contains(crate::books::migrate::NOT_ALONE) {
+        message = format!("{} {message}", crate::books::migrate::NOT_ALONE);
+    }
+    if message.is_empty() { return None; }
+    let n = &message;
     let width = theme::PAGE_MAX_W - 2.0 * theme::PAGE_PAD;
     Some(col().w_full().items_center().px(theme::PAGE_PAD).pt(4.0).pb(10.0).child(notice(k, n).max_w(width)))
 }
@@ -263,7 +268,7 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
         // stays, with its button off.
         let room = cx.window_size().1 - if s.notice.is_some() { 120.0 } else { 0.0 };
         let opening = matches!(s.books.busy, Some(crate::books::Busy::Opening(_) | crate::books::Busy::Trashing(_)));
-        let body = if opening { el().w_full().h_full().fill(k.c.bg_base) } else { crate::books::first_launch::view(s, &k, cx.window_size().0, room) };
+        let body = if opening || s.folder_read_only() { el().w_full().h_full().fill(k.c.bg_base) } else { crate::books::first_launch::view(s, &k, cx.window_size().0, room) };
         let body = col().key("first-launch-window").w_full().h_full().fill(k.c.bg_base).children(notice_strip(s, &k).map(|n| n.pt(52.0))).child(body.grow(1.0).min_h(0.0));
         crate::books::dialogs(s, &k, &mut layer);
         return rune_kit::root(body, layer);

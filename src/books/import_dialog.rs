@@ -31,6 +31,7 @@ impl App {
     /// File › Import a Money File…, the switcher's and the first-launch screen's command:
     /// the system's Open dialog. The file chosen is read at once.
     pub fn open_import(&mut self, tx: &mut Tx) {
+        if self.folder_read_only() { return; }
         self.books.switcher_open = false;
         self.choose_import_file(tx);
     }

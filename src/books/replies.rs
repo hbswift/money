@@ -8,6 +8,10 @@ impl App {
     /// Acts on a store reply (from `poll`).
     pub fn handle_reply(&mut self, reply: Reply) {
         match reply {
+            Reply::ReadOnly => {
+                self.books.busy = None;
+                self.notice = Some(super::migrate::NOT_ALONE.into());
+            }
             Reply::Listed(list) => self.books.list = list,
             Reply::WindowsCleared(guard) => {
                 if self.books.clearing_windows == Some(guard) {

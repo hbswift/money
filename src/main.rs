@@ -193,7 +193,7 @@ fn main() {
             Err(books::single::Held::Io(e)) => unlocked = Some(e),
         }
     }
-    let log = start_log(&view, root.as_deref());
+    let log = if unlocked.is_some() { log::Log::default() } else { start_log(&view, root.as_deref()) };
     let unlocked_owns = unlocked.is_none();
     if let Some(e) = unlocked {
         log.line("app", format!("the data folder couldn't be locked for this copy of Money ({e})"));
@@ -203,7 +203,7 @@ fn main() {
     let keys = books::vault::Keys::default();
     let startup = match &root {
         Some(r) => books::migrate::startup_owning(r, view.book.as_deref(), &keys, unlocked_owns),
-        None => books::migrate::Startup { books: Vec::new(), open: None, locked: None, newer: None, notices: Vec::new(), migrated: None },
+        None => books::migrate::Startup { owns_folder: false, books: Vec::new(), open: None, locked: None, newer: None, notices: Vec::new(), migrated: None },
     };
     log.line(
         "app",

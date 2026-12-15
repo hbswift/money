@@ -332,13 +332,13 @@ pub enum Opened {
 /// Opens a book, applying the corrupt-file rule: a file that can't be parsed (or comes from a
 /// newer Money) is renamed to `<Name>.json.corrupt-<timestamp>` and never overwritten.
 pub fn open(path: &Path) -> Opened {
-    open_with(path, Access::None).0
+    open_with(path, Access::None, true).0
 }
 
 /// [`open`] with a way into an encrypted book. A wrong password or key never sets the file
 /// aside: only one that is damaged, or holds something other than a book. The lock comes back
 /// when an encrypted book opened.
-pub fn open_with(path: &Path, access: Access) -> (Opened, Option<Lock>) {
+pub fn open_with(path: &Path, access: Access, owns: bool) -> (Opened, Option<Lock>) {
     let bytes = match std::fs::read(path) {
         Ok(b) => b,
         Err(e) => return (Opened::Failed(format!("Money couldn't open {} ({e}). It hasn't been changed.", path.display())), None),
@@ -350,6 +350,9 @@ pub fn open_with(path: &Path, access: Access) -> (Opened, Option<Lock>) {
             let (color, icon) = marks_of(&bytes);
             Opened::Newer { color, icon }
         }
+        Err(reason) if !owns => Opened::Failed(format!(
+            "Money couldn’t read {} ({}). The file is unchanged.", path.display(), reason.detail()
+        )),
         Err(reason) => match set_aside(path) {
             Ok(kept) => Opened::SetAside { reason, kept },
             Err(e) => Opened::Failed(format!(

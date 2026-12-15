@@ -189,3 +189,52 @@ fn without_the_folders_lock_nothing_that_assumes_it_is_alone_runs() {
     assert!(!other.exists());
     assert!(s.notices.iter().all(|n| n != NOT_ALONE));
 }
+
+#[test]
+fn read_only_startup_and_store_leave_books_legacy_file_and_history_alone() {
+    use crate::store::{Job, Reply};
+    use crate::testutil::{runtime, settle, trash_of};
+    use crate::books::lock_tests::with_private;
+    let vault = crate::books::vault::Vault::scripted(false);
+    let dir = with_private(&vault);
+    let old = write_legacy(&dir, &demo::data());
+    let broken = book_path(&dir.0, "Broken");
+    std::fs::write(&broken, b"{").unwrap();
+    let backup = dir.0.join("Backups/catalog.json");
+    std::fs::write(&backup, b"bad catalog").unwrap();
+    let keys = Keys::default();
+    let startup = startup_owning(&dir.0, Some("Broken"), &keys, false);
+    assert!(startup.migrated.is_none());
+    let mut rt = runtime(crate::app::App::start_with(startup, Some(dir.0.clone()), trash_of(&dir.0), demo::today(), (keys, vault)));
+    settle(&mut rt);
+    let app = &mut rt.state;
+    assert!(app.read_only() && !app.saves());
+    let original = app.data.clone();
+    app.edit(|d| d.accounts.clear());
+    assert!(!app.is_dirty());
+    assert_eq!(app.data, original);
+    let store = app.store.as_ref().unwrap();
+    let path = book_path(&dir.0, "Private");
+    let private = std::fs::read(&path).unwrap();
+    store.run(Job::Open { name: "Broken".into() });
+    store.run(Job::Unlock { name: "Private".into(), password: crate::books::crypt::Secret::new("hunter2") });
+    store.run(Job::Backups);
+    store.run(Job::RemoveReadable { name: "Home".into() });
+    store.run(Job::Trash { name: "Home".into() });
+    store.run(Job::Rename { from: "Home".into(), to: "Away".into() });
+    store.run(Job::Create { name: "Other".into(), data: Box::default(), password: None });
+    store.run(Job::SetPassword { name: "Private".into(), data: Box::default(), current: None, new: None });
+    store.save(path.clone(), demo::data());
+    store.save(book_path(&dir.0, "Home"), demo::data());
+    store.flush(std::time::Duration::from_secs(10));
+    let replies = store.take_replies();
+    assert!(replies.iter().any(|r| matches!(r, Reply::Opened { result: Ok(_), .. })));
+    assert_eq!(replies.iter().filter(|r| matches!(r, Reply::ReadOnly)).count(), 6);
+    assert_eq!(store.writes(), 0);
+    assert_eq!(std::fs::read(path).unwrap(), private);
+    assert_eq!(read(&book_path(&dir.0, "Home")).unwrap(), Data::new_file());
+    assert_eq!(std::fs::read(backup).unwrap(), b"bad catalog");
+    assert_eq!(std::fs::read(broken).unwrap(), b"{");
+    assert_eq!(std::fs::read(legacy(&dir)).unwrap(), old);
+    assert!(!book_path(&dir.0, "Other").exists());
+}

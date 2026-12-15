@@ -103,7 +103,7 @@ impl Worker {
             (_, Some(k)) => Access::Key(k),
             (_, None) => Access::None,
         };
-        let (opened, lock) = folder::open_with(&path, access);
+        let (opened, lock) = folder::open_with(&path, access, self.owns_folder);
         let mut changed = false;
         let mut replies = Vec::new();
         match opened {
