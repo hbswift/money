@@ -39,7 +39,7 @@ pub(super) fn build(s: &App, k: &Kit, p: &Person, now: &Breakdown, width: f32) -
         text(hint).font(k.ty.ui).color(k.c.text_muted).wrap()
     } else {
         match parsed {
-            Ok(salary) => comparison(s, k, p, now, &p.breakdown(salary, s.today.year()), width - 38.0),
+            Ok(salary) => comparison(s, k, p, now, &s.data.pay_breakdown(p, salary, s.today.year(), s.today), width - 38.0),
             Err(e) => text(e.to_string()).font(k.ty.ui).color(k.c.danger.fg).wrap().role("alert"),
         }
     };

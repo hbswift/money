@@ -202,17 +202,20 @@ fn a_file_from_before_the_fields_opens_as_it_always_did() {
 #[test]
 fn the_demo_couple_what_if_and_the_coming_years_follow_the_tables() {
     let mut rt = scene("pay");
-    // Alex: the worked example of `model/pay_tax.rs`.
-    assert_eq!(name_of(&rt, "pay/worked-federal"), "Federal income tax, worked out from the 2026 tables, $7,106.00 a year");
-    assert_eq!(name_of(&rt, "pay/worked-state"), "Oregon income tax, worked out from the 2026 table, $6,701.38 a year");
-    assert_eq!(name_of(&rt, "pay/take-home"), "Take-home a year: $73,913.04");
-    assert_eq!(name_of(&rt, "pay/paycheck"), "Each payday: $2,842.81");
+    // Alex: the couple's one return, the worked example of `model/pay_joint.rs`.
+    assert_eq!(name_of(&rt, "pay/worked-federal"), "Federal income tax, worked out from the 2026 tables, Alex's 59.6% share of the joint return's $17,609.08 with Sam, $10,495.33 a year");
+    assert_eq!(name_of(&rt, "pay/worked-state"), "Oregon income tax, worked out from the 2026 table, Alex's 59.6% share of the joint return's $12,368.23 with Sam, $7,371.69 a year");
+    assert_eq!(name_of(&rt, "pay/take-home"), "Take-home a year: $69,853.40");
+    assert_eq!(name_of(&rt, "pay/paycheck"), "Each payday: $2,686.67");
+    assert!(name_of(&rt, "pay/tax-notes/worked").starts_with("Federal and Oregon income tax are worked out from Money's tables for a couple filing jointly, on Alex and Sam's pay together as one return"));
+    assert!(name_of(&rt, "pay/tax-notes/worked").contains("Alex pays a 59.6% share of the couple's tax, in proportion to taxable pay."));
+    assert!(!shown_key(&rt, "pay/tax-notes/joint"), "no warning that one pay understates the tax: it doesn't");
     let alex = shown(&rt.state).cloned().unwrap_or_else(|| panic!("alex"));
     assert!(alex.lines.iter().all(|l| !l.name.contains("Federal") && !l.name.contains("State")), "the demo doesn't count a tax twice");
     let h = rt.state.data.household(demo::today());
     assert_eq!(name_of(&rt, "pay/household-take-home"), format!("Household take-home: {}", h.total().format("$")));
     // The coming years: each year's own table where there is one, and it says where not.
-    for y in alex.outlook(demo::today(), super::YEARS_AHEAD) {
+    for y in rt.state.data.pay_outlook(&alex, demo::today(), super::YEARS_AHEAD) {
         assert_eq!(name_of(&rt, &format!("pay/year-{}", y.year)), format!("{}: salary {}, take-home {}", y.year, y.salary.format("$"), y.total().format("$")));
     }
     assert_eq!(
@@ -221,26 +224,27 @@ fn the_demo_couple_what_if_and_the_coming_years_follow_the_tables() {
     );
     assert!(!shown_key(&rt, "pay/tax-notes/stand-in-state"), "this year's own tables: nothing to say under the payslip");
 
-    // What if 120,000: taxable 110,590; federal 8,910.80, Oregon 8,017.38; take-home
-    // 110,590 − 8,910.80 − 8,017.38 − 6,856.58 − 1,603.56 − 520 = 84,681.68.
+    // What if 120,000: taxable 110,590, Sam's 64,764 as it is; the couple's federal tax
+    // 20,917.88 of which Alex's share 13,192.22, Oregon 13,684.23 of which 8,630.19;
+    // take-home 110,590 − 13,192.22 − 8,630.19 − 6,856.58 − 1,603.56 − 520 = 79,787.45.
     rt.update(|_, tx| tx.focus("pay/what-if", false));
     frames(&mut rt, 1);
     type_text(&mut rt, "120,000");
-    assert_eq!(alex.breakdown(Money::from_cents(12_000_000), 2026).take_home, Money::from_cents(8_468_168));
-    assert_eq!(name_of(&rt, "pay/what-if-result"), "What if: take-home $84,681.68 a year, $10,769 more than now");
-    assert_eq!(name_of(&rt, "pay/what-if-tax"), "Federal income tax $8,911 a year (now $7,106); Oregon income tax $8,017 a year (now $6,701).");
+    assert_eq!(rt.state.data.pay_breakdown(&alex, Money::from_cents(12_000_000), 2026, demo::today()).take_home, Money::from_cents(7_978_745));
+    assert_eq!(name_of(&rt, "pay/what-if-result"), "What if: take-home $79,787.45 a year, $9,934 more than now");
+    assert_eq!(name_of(&rt, "pay/what-if-tax"), "Federal income tax $13,192 a year (now $10,495); Oregon income tax $8,630 a year (now $7,372).");
 
     assert!(rt.find("pay/tax-comparison").is_none());
     rt.click("pay/compare-taxes");
     frames(&mut rt, 2);
-    assert!(name_of(&rt, "pay/tax-comparison").contains("Federal income tax $8,911"));
+    assert!(name_of(&rt, "pay/tax-comparison").contains("Federal income tax $13,192"));
 
-    // Sam, on their own pay.
+    // Sam, the rest of the couple's tax.
     rt.click("pay/people/segment1");
     frames(&mut rt, 2);
-    assert_eq!(name_of(&rt, "pay/worked-federal"), "Federal income tax, worked out from the 2026 tables, $3,411.68 a year");
-    assert_eq!(name_of(&rt, "pay/worked-state"), "Oregon income tax, worked out from the 2026 table, $4,007.60 a year");
-    assert_eq!(name_of(&rt, "pay/take-home"), "Take-home a year: $52,390.27");
+    assert_eq!(name_of(&rt, "pay/worked-federal"), "Federal income tax, worked out from the 2026 tables, Sam's 40.4% share of the joint return's $17,609.08 with Alex, $7,113.75 a year");
+    assert_eq!(name_of(&rt, "pay/worked-state"), "Oregon income tax, worked out from the 2026 table, Sam's 40.4% share of the joint return's $12,368.23 with Alex, $4,996.54 a year");
+    assert_eq!(name_of(&rt, "pay/take-home"), "Take-home a year: $47,699.26");
     assert!(rt.duplicate_keys().is_empty(), "{:?}", rt.duplicate_keys());
 }
 

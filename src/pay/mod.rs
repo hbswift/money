@@ -222,7 +222,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     let bar = bar.action(add_person).action(add_line);
     let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
     let width = crate::ui::page_width(cx.window_size().0, sidebar);
-    let now = p.salary_on(s.today).map(|x| p.breakdown(x.annual, s.today.year())).unwrap_or_default();
+    let now = p.salary_on(s.today).map(|x| s.data.pay_breakdown(p, x.annual, s.today.year(), s.today)).unwrap_or_default();
     let wide = width >= 834.0;
     let side_w = if wide { (width / 3.0).clamp(289.0, 376.0) } else { width };
     let mut side = col().gap(16.0).w(side_w).child(what_if::build(s, k, p, &now, side_w));

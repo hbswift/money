@@ -37,8 +37,9 @@ fn loan_bills_come_after_the_days_own_bills() {
 fn pay_offers_the_designs_take_home_per_payday() {
     let d = household();
     let today = demo::today();
-    let per: Vec<(String, Option<Money>)> = d.pay.people.iter().map(|p| (p.name.clone(), p.payday_take_home(today))).collect();
-    assert_eq!(per, vec![("Alex".to_owned(), Some(Money::from_cents(284_281))), ("Sam".to_owned(), Some(Money::from_cents(436_586)))]);
+    let per: Vec<(String, Option<Money>)> = d.pay.people.iter().map(|p| (p.name.clone(), d.payday_take_home(p, today))).collect();
+    // The couple files one joint return (`model::pay_joint`; the design drew each on their own pay).
+    assert_eq!(per, vec![("Alex".to_owned(), Some(Money::from_cents(268_667))), ("Sam".to_owned(), Some(Money::from_cents(397_494)))]);
 }
 
 #[test]

@@ -43,9 +43,10 @@ fn pay_fills_the_draft_and_saving_records_one_receipt() {
     app.open_receipt_form(&mut tx);
     { let id = app.data.pay.people[1].id; app.fill_receipt_from_pay(id, &mut tx) };
     let f = app.cashflow.form.as_ref().unwrap_or_else(|| panic!("form"));
-    // No comma in the text: the field draws `4,365.86` (`ui::grouping`).
-    assert_eq!((f.amount.edit.text.as_str(), f.source.value()), ("4365.86", "Sam"));
-    assert_eq!(crate::model::grouping::drawn(&f.amount.edit.text), "4,365.86");
+    // No comma in the text: the field draws `3,974.94` (`ui::grouping`). Sam's share of the
+    // couple's joint return (`model::pay_joint`).
+    assert_eq!((f.amount.edit.text.as_str(), f.source.value()), ("3974.94", "Sam"));
+    assert_eq!(crate::model::grouping::drawn(&f.amount.edit.text), "3,974.94");
     let n = app.data.receipts.len();
     let pay_before = app.data.pay.clone();
     app.save_receipt(false, false).unwrap_or_else(|| panic!("saved"));

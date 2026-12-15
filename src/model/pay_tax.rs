@@ -17,8 +17,12 @@
 //!                                                                                 (never below zero)
 //! ```
 //!
-//! - **Each person is worked out on their own pay**, the way an employer withholds. For
-//!   someone filing jointly that understates the tax when a spouse also earns.
+//! - **Each person is worked out on their own pay**, the way an employer withholds, except
+//!   **two people who both file married jointly, who are one return** (the owner's call, 14
+//!   December 2026: `model::pay_joint` has the rule and its worked example, and
+//!   [`Person::income_tax_joint`] the arithmetic). Anyone else filing jointly (the only one,
+//!   or one of more than two) is worked out on their own pay, which understates the tax when
+//!   a spouse also earns.
 //! - **The standard deduction only**: no itemizing, no credits beyond a state's own exemption
 //!   or deduction given as one, no dependents (so no dependent exemptions), no local taxes.
 //! - **A state needs a filing status.** The state tables have two schedules: married filing
@@ -83,16 +87,76 @@ pub struct Worked {
     /// What the table takes off the tax itself: a state's deduction or exemption given as a
     /// credit. The tax is never below zero for it.
     pub credit: Money,
+    /// Worked out on a married couple's one return (`model::pay_joint`): `tax` is this
+    /// person's share of the couple's tax, and `deduction`, `taxable` and `credit` are the
+    /// return's.
+    pub joint: Option<JointShare>,
+}
+
+/// One person's share of a couple's joint return (`model::pay_joint`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct JointShare {
+    /// The couple's tax on the return.
+    pub total: Money,
+    /// The partner's name.
+    pub partner: String,
+    /// This person's part of the couple's taxable pay, in tenths of a percent (`596` = 59.6%):
+    /// the proportion the tax is shared in.
+    pub tenths: i64,
+}
+
+/// What working out one person's share of a joint return needs to know of the other.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct JointWith {
+    pub partner: String,
+    /// The partner's taxable pay for the same year.
+    pub partner_taxable: Money,
+    /// Whether this person is the first of the two in the book: theirs is the rounded share,
+    /// the other's the rest, so the two add up to the couple's tax exactly.
+    pub first: bool,
+    /// Both name the same state: its tax is on the return too.
+    pub same_state: bool,
+}
+
+/// `n × num ÷ den`, rounded half away from zero (`den` positive).
+fn ratio(n: i128, num: i128, den: i128) -> i128 {
+    let x = n * num;
+    (x + x.signum() * den / 2) / den
+}
+
+/// This person's share of a joint tax `total`, by taxable pay: `mine` and the partner's
+/// `theirs`. The first of the two takes the rounded share, the second the rest.
+pub fn joint_share(total: Money, mine: Money, theirs: Money, first: bool) -> Money {
+    let (mine, theirs) = (i128::from(mine.cents()), i128::from(theirs.cents()));
+    let both = mine + theirs;
+    if both <= 0 {
+        // No taxable pay between them, so no tax (the first carries anything all the same).
+        return if first { total } else { Money::ZERO };
+    }
+    let t = i128::from(total.cents());
+    let cents = if first { ratio(t, mine, both) } else { t - ratio(t, theirs, both) };
+    Money::from_cents(i64::try_from(cents).unwrap_or(0))
+}
+
+/// `mine` as a part of `mine + theirs`, in tenths of a percent (half away from zero).
+fn tenths_of(mine: Money, theirs: Money) -> i64 {
+    let (m, t) = (i128::from(mine.cents()), i128::from(theirs.cents()));
+    if m + t <= 0 { 0 } else { i64::try_from(ratio(1000, m, m + t)).unwrap_or(0) }
 }
 
 impl Worked {
-    /// What came off on the way, in words: `$5,820 deducted, $512 credit`.
+    /// What came off on the way, in words: `$5,820 deducted, $512 credit`. On a joint return,
+    /// the couple's: `$32,200 deducted on the joint return, a 59.6% share of $17,609.08`.
     pub fn allowances(&self, sym: &str) -> String {
-        match (self.deduction.is_zero(), self.credit.is_zero()) {
+        let base = match (self.deduction.is_zero(), self.credit.is_zero()) {
             (true, true) => "nothing deducted".to_owned(),
             (false, true) => format!("{} deducted", self.deduction.format_whole(sym)),
             (true, false) => format!("{} credit", self.credit.format_whole(sym)),
             (false, false) => format!("{} deducted, {} credit", self.deduction.format_whole(sym), self.credit.format_whole(sym)),
+        };
+        match &self.joint {
+            Some(j) => format!("{base} on the joint return, a {} share of {}", super::income::rate_words(j.tenths), j.total.format(sym)),
+            None => base,
         }
     }
 }
@@ -176,6 +240,7 @@ fn federal(filing: Filing, taxable_pay: Money, year: i32) -> Option<Worked> {
         deduction: table.standard_deduction,
         taxable,
         credit: Money::ZERO,
+        joint: None,
     })
 }
 
@@ -211,6 +276,7 @@ fn state(table: &StateTable, filing: Filing, taxable_pay: Money, table_year: u16
         deduction,
         taxable,
         credit,
+        joint: None,
     }
 }
 
@@ -246,6 +312,32 @@ impl Person {
             Some((StateTax::NoWageTax { .. }, table_year)) => StateLine::NoWageTax { name: name.to_owned(), table_year: i32::from(table_year) },
             None => StateLine::NotSet,
         };
+        out
+    }
+}
+
+impl Person {
+    /// [`Person::income_tax`] for one of a married couple filing one return
+    /// (`model::pay_joint`): federal tax on the couple's combined taxable pay, shared by
+    /// taxable pay; the state's too when both name it. `taxable_pay` is this person's.
+    pub fn income_tax_joint(&self, taxable_pay: Money, year: i32, joint: &JointWith) -> IncomeTax {
+        let mut out = self.income_tax(taxable_pay, year);
+        if self.filing != Some(Filing::MarriedJoint) {
+            return out;
+        }
+        let both = taxable_pay + joint.partner_taxable;
+        let share = |mut w: Worked| {
+            let total = w.tax;
+            w.tax = joint_share(total, taxable_pay, joint.partner_taxable, joint.first);
+            w.joint = Some(JointShare { total, partner: joint.partner.clone(), tenths: tenths_of(taxable_pay, joint.partner_taxable) });
+            w
+        };
+        out.federal = federal(Filing::MarriedJoint, both, year).map(share);
+        if let (true, StateLine::Tax(_), Some((code, _))) = (joint.same_state, &out.state, self.tax_state())
+            && let Some((StateTax::Wages(table), table_year)) = state_table(code, year)
+        {
+            out.state = StateLine::Tax(share(state(table, Filing::MarriedJoint, both, table_year)));
+        }
         out
     }
 }

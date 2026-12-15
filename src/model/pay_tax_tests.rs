@@ -340,9 +340,11 @@ fn a_household_adds_up_worked_out_taxes_too() {
     if let Some(p) = d.person_mut(sam) {
         p.set_tax_setup(Some(Filing::MarriedJoint), "OR");
     }
-    // Sam, on their own pay: 60,000 − 32,200 = 27,800 federal taxable: 2,480 + 12% × 3,000 =
-    // 2,840. Oregon joint: 54,180 taxable: 432.25 + 924.75 + 8.75% × 31,380 = 4,102.75;
-    // less 512.
+    // One joint return (`model::pay_joint`): the household carries the couple's tax once.
+    // 95,550 + 60,000 = 155,550: federal taxable 123,350: 2,480 + 9,120 + 22% × 22,550 =
+    // 16,561. Oregon 149,730: 432.25 + 924.75 + 8.75% × 126,930 = 12,463.375 → 12,463.38;
+    // less 512 = 11,951.38. Before, Sam's own pay gave 2,840 + 3,590.75.
     let h = d.household(demo::today());
-    assert_eq!(h.take_home, cents(7_391_304) + usd(60_000) - usd(2_840) - cents(359_075));
+    let alone = usd(7_106) + cents(670_138);
+    assert_eq!(h.take_home, cents(7_391_304) + alone + usd(60_000) - usd(16_561) - cents(1_195_138));
 }

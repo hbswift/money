@@ -32,7 +32,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::pay_tax::IncomeTax;
+use super::pay_tax::{IncomeTax, JointWith};
 use super::tax_tables::Filing;
 use super::{BonusId, Data, Date, Money, PayLineId, PersonId};
 
@@ -285,8 +285,26 @@ impl Person {
     }
 
     /// A year of `salary` after this person's lines, and after the income tax the tables work
-    /// out for tax year `year` when a filing status is set (see the module docs).
+    /// out for tax year `year` when a filing status is set, on this person's pay alone (see
+    /// the module docs). [`Data::pay_breakdown`] is what the screens use: it files a married
+    /// couple's one return together (`model::pay_joint`).
     pub fn breakdown(&self, salary: Money, year: i32) -> Breakdown {
+        self.breakdown_with(salary, year, None)
+    }
+
+    /// Gross pay less the before-tax lines, never below zero: what income tax is worked out on.
+    pub fn taxable_pay(&self, salary: Money) -> Money {
+        let n = self.frequency.per_year();
+        let before: Money = self.lines.iter().filter(|l| l.kind == LineKind::BeforeTax).map(|l| match l.value {
+            Value::Amount(m) => Money::from_cents(m.cents().saturating_mul(n)),
+            Value::Percent(bp) => percent_of(salary, bp),
+        }).sum();
+        (salary - before).max(Money::ZERO)
+    }
+
+    /// [`Person::breakdown`], with the income tax worked out on a joint return with `joint`'s
+    /// partner when there is one (`model::pay_joint`).
+    pub fn breakdown_with(&self, salary: Money, year: i32, joint: Option<&JointWith>) -> Breakdown {
         let n = self.frequency.per_year();
         let year_of = |v: Value, base: Money| match v {
             Value::Amount(m) => Money::from_cents(m.cents().saturating_mul(n)),
@@ -302,7 +320,10 @@ impl Person {
         // Never below zero: before-tax lines larger than the salary (a what-if far below the
         // fixed amounts) leave nothing to tax, not a negative tax.
         b.taxable = (salary - b.before_tax).max(Money::ZERO);
-        b.income_tax = self.income_tax(b.taxable, year);
+        b.income_tax = match joint {
+            Some(j) => self.income_tax_joint(b.taxable, year, j),
+            None => self.income_tax(b.taxable, year),
+        };
         b.taxes = b.income_tax.total();
         for l in self.lines.iter().filter(|l| l.kind != LineKind::BeforeTax) {
             let m = year_of(l.value, if l.kind == LineKind::Tax { b.taxable } else { salary });
@@ -312,13 +333,6 @@ impl Person {
         b.take_home = salary - b.before_tax - b.taxes - b.after_tax;
         b.lines = self.lines.iter().map(|l| (l.id, amounts.iter().find(|(id, _)| *id == l.id).map(|(_, m)| *m).unwrap_or_default())).collect();
         b
-    }
-
-    /// Take-home per payday on `today`'s salary, the regular payslip Pay shows (no bonuses,
-    /// no what-if): what Add income can fill in (B2).
-    pub fn payday_take_home(&self, today: Date) -> Option<Money> {
-        let salary = self.salary_on(today)?;
-        Some(self.per_period(self.breakdown(salary.annual, today.year()).take_home))
     }
 
     /// A year's amount as one pay period's share (rounded to the cent).
@@ -357,29 +371,10 @@ impl Person {
         self.raises = raises;
     }
 
-    /// This year at today's salary, then `years` more, each raised from the one before.
+    /// This year at today's salary, then `years` more, each raised from the one before, with
+    /// income tax on this person's pay alone ([`Data::pay_outlook`] files a couple together).
     pub fn outlook(&self, today: Date, years: u32) -> Vec<YearPay> {
-        let Some(mut salary) = self.salary_on(today).map(|s| s.annual) else { return Vec::new() };
-        let mut out = Vec::new();
-        for i in 0..=years {
-            let year = today.year() + i as i32;
-            let raise = (i > 0).then(|| self.raise_for(year));
-            if let Some(bp) = raise {
-                salary += percent_of(salary, bp);
-            }
-            let paid = self.bonuses_in(year, salary);
-            let b = self.breakdown(salary, year);
-            out.push(YearPay {
-                year,
-                raise_bp: raise,
-                salary,
-                take_home: b.take_home,
-                bonus_gross: paid.iter().map(|b| b.gross).sum(),
-                bonus_net: paid.iter().map(|b| b.net).sum(),
-                income_tax: b.income_tax,
-            });
-        }
-        out
+        self.outlook_with(today, years, |salary, year| self.breakdown(salary, year))
     }
 }
 
@@ -448,18 +443,6 @@ impl Data {
         Some(id)
     }
 
-    /// Everyone's pay this year: salaries, take-home and bonuses after withholding.
-    pub fn household(&self, today: Date) -> Household {
-        let mut h = Household::default();
-        for p in &self.pay.people {
-            if let Some(y) = p.outlook(today, 0).first() {
-                h.salary += y.salary;
-                h.take_home += y.take_home;
-                h.bonus_net += y.bonus_net;
-            }
-        }
-        h
-    }
 }
 
 /// Parses a percentage as typed (`6.2`, `6.2%`, `22`) into basis points: not negative, at

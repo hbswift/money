@@ -104,7 +104,7 @@ pub(super) fn household(s: &App, k: &Kit, width: f32) -> El {
             .truncate().min_w(0.0).w(0.0).grow(1.0).help_when_truncated(name.to_owned()))
         .child(MoneyText::new(m, sym).compact_if_huge().whole().style(k.ty.ui_medium).build(k).help(m.format(sym)));
     for (i, p) in s.data.pay.people.iter().enumerate() {
-        let net = p.outlook(s.today, 0).first().map_or(Money::ZERO, |y| y.take_home);
+        let net = s.data.pay_outlook(p, s.today, 0).first().map_or(Money::ZERO, |y| y.take_home);
         let ink = if i == 1 { theme::teal(k) } else { series_color(k, i) };
         let person = entry(&p.name, net, ink).key(format!("pay/household-{}", p.id)).role("button").focusable(true)
             .press_on_return().cursor(Cursor::Pointer).radius(5.0).hover_fill(k.c.hover)
