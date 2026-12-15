@@ -89,13 +89,61 @@ impl<'a> DateInput<'a> {
         layer: &mut Vec<El>,
         draft: impl for<'s> Fn(&'s mut S) -> &'s mut DateDraft + Clone + 'static,
     ) -> El {
+        self.build_with_change(k, layer, draft, |_| {})
+    }
+
+    /// Run a form's dependent-field update after accepting a new date.
+    pub fn build_with_change<S: 'static>(
+        self,
+        k: &Kit,
+        layer: &mut Vec<El>,
+        draft: impl for<'s> Fn(&'s mut S) -> &'s mut DateDraft + Clone + 'static,
+        change: impl Fn(&mut S) + 'static,
+    ) -> El {
+        self.field(k, layer, draft, change, None)
+    }
+
+    /// In an entry dialog, Return on a segment should submit just as it does in a text
+    /// field. The kit's on_commit also fires on blur, stepping and calendar selection.
+    pub fn build_with_submit<S: 'static>(
+        self,
+        k: &Kit,
+        layer: &mut Vec<El>,
+        draft: impl for<'s> Fn(&'s mut S) -> &'s mut DateDraft + Clone + 'static,
+        submit: fn(&mut S),
+    ) -> El {
+        self.field(k, layer, draft, |_| {}, Some(submit))
+    }
+
+    fn field<S: 'static>(
+        self,
+        k: &Kit,
+        layer: &mut Vec<El>,
+        draft: impl for<'s> Fn(&'s mut S) -> &'s mut DateDraft + Clone + 'static,
+        change: impl Fn(&mut S) + 'static,
+        submit: Option<fn(&mut S)>,
+    ) -> El {
         let clear = draft.clone();
         let mut field = DateField::new(&self.draft.state)
             .label(self.label.clone())
             .invalid(self.draft.error.is_some())
             .on_edit(move |s: &mut S| &mut draft(s).state)
-            .on_change(move |s: &mut S, _| clear(s).error = None)
+            .on_change(move |s: &mut S, _| {
+                clear(s).error = None;
+                change(s);
+            })
             .disabled(super::edits::locked());
+        if let Some(submit) = submit {
+            field = field.on_key(move |s: &mut S, ev, tx| {
+                if ev.key != rune::Key::Enter || ev.mods != rune::Mods::NONE {
+                    return false;
+                }
+                if !tx.key_repeat() {
+                    submit(s);
+                }
+                true
+            });
+        }
         if let Some(boxed) = self.inline {
             field = field.date_order(rune_kit::DateOrder::Mdy).width(Some(150.0)).height(33.0);
             if !boxed { field = field.plain(); }
