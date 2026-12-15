@@ -141,6 +141,22 @@ impl HoldingForm {
         };
     }
 
+    /// Keep showing the price that produced the rounded value while editing a priced
+    /// holding. Recompute from the typed amounts if the symbol, weight or amounts change.
+    fn quoted_price<'a>(&self, s: &'a App, quantity: Quantity, value: Money) -> Option<&'a crate::model::prices::Price> {
+        let h = s.data.holding(self.editing?)?;
+        let same = match h.kind() {
+            Kind::Ticker => self.ticker.value().eq_ignore_ascii_case(&h.ticker),
+            Kind::Coin => self.coin == h.coin,
+            Kind::Metal(m) => self.metal == m && self.unit == h.unit,
+            Kind::Other => false,
+        };
+        if !same || h.quantity != quantity || h.value != value {
+            return None;
+        }
+        h.applied_quote(&s.data.currency_code())
+    }
+
     /// What the form would add to the account's holdings, as far as it can be read while
     /// typing (zero for an amount that isn't one yet).
     fn typed_value(&self, symbol: &str) -> Money {
@@ -383,11 +399,17 @@ fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &HoldingForm) {
     };
     let amount_of = |label: &str, placeholder: &str| LabeledInput::new(&f.shares, label).number().placeholder(placeholder).key("networth/holding/shares").build(k, |s: &mut App| &mut form(s).shares);
     // What one share, coin or ounce comes to, once both are typed.
-    let per = Quantity::parse(&f.shares.edit.text).ok().filter(|q| !q.is_zero()).zip(f.value.parse(sym, false).ok().filter(|v| !v.is_zero()));
+    // A very small holding may be worth zero cents. The editor opens with a
+    // blank value in this case, but the quoted unit price still applies.
+    let value = if f.value.edit.text.trim().is_empty() { Some(Money::ZERO) } else { f.value.parse(sym, false).ok() };
+    let per = Quantity::parse(&f.shares.edit.text).ok().filter(|q| !q.is_zero()).zip(value);
     let value_today = |each: &str, unit: fn(f64) -> f64| {
-        let help = match per {
-            Some((q, v)) => format!("{} {each}. From your statement, until prices are refreshed.", crate::model::holdings::Holding::price_words(v.to_units_f64() / unit(q.to_f64()), sym)),
-            None => "Optional. What it is worth today; a refresh replaces it with the quantity times the price.".to_owned(),
+        let help = if let Some(price) = per.and_then(|(q, v)| f.quoted_price(s, q, v)) {
+            format!("{} {each}. From the last price refresh.", price.words(sym))
+        } else if let Some((q, v)) = per && !v.is_zero() {
+            format!("{} {each}. From your statement, until prices are refreshed.", Holding::price_words(v.to_units_f64() / unit(q.to_f64()), sym))
+        } else {
+            "Optional. What it is worth today; a refresh replaces it with the quantity times the price.".to_owned()
         };
         AmountField::new(&f.value, sym).label("Value today").help(help).key("networth/holding/value").build(k, |s: &mut App| &mut form(s).value)
     };

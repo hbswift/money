@@ -227,7 +227,7 @@ pub fn view(s: &App, k: &Kit, a: &Account, width: f32, layer: &mut Vec<El>) -> E
     body
 }
 
-fn lead(k: &Kit, swatch: Color, name: &str, note: &str) -> El {
+pub(super) fn lead(k: &Kit, swatch: Color, name: &str, note: &str) -> El {
     let mut words = col().gap(1.0).min_w(0.0).w(0.0).grow(1.0)
         .child(text(name.to_owned()).font(theme::body(14.0, 600.0, 19.0)).color(k.c.text_base).single_line().truncate());
     if !note.is_empty() {
@@ -255,11 +255,6 @@ fn head(k: &Kit, fit: Fit) -> El {
         r = r.child(h("Price", PRICE_W));
     }
     r.child(h("Weight", SHARE_W)).child(h("Value", VALUE_W))
-}
-
-/// `$291.40` for a price worked out from the value and the shares (or the one fetched).
-fn price_words(p: f64, sym: &str) -> String {
-    Holding::price_words(p, sym)
 }
 
 fn holding_row(s: &App, k: &Kit, fit: Fit, h: &Holding, al: &Allocation, swatch: Color) -> El {
@@ -304,7 +299,7 @@ fn holding_row(s: &App, k: &Kit, fit: Fit, h: &Holding, al: &Allocation, swatch:
     }
     if fit.price {
         r = r.child(match h.price(&s.data.currency_code()) {
-            Some(p) => cell(price_words(p, sym), PRICE_W),
+            Some(p) => cell(p.words(sym), PRICE_W),
             None => dash(PRICE_W),
         });
     }

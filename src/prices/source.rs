@@ -18,10 +18,14 @@
 //! here, never a panic. The shapes they answer with are in `fixtures/` (real answers, captured
 //! on 2026-12-11 and trimmed), which the tests read.
 
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use crate::model::prices::{Answer, Ask, Quote, QuoteError};
+use serde::Deserialize;
+use serde_json::value::RawValue;
+
+use crate::model::prices::{Answer, Ask, Price, Quote, QuoteError};
 
 /// Something that can price a list of symbols and coins. `currency` is the book's code (what
 /// coins are priced in); `stop` is checked between requests.
@@ -66,38 +70,43 @@ pub fn path_segment(symbol: &str) -> String {
 /// Reads one Yahoo chart response: the latest price, its currency and when it was quoted.
 /// Yahoo's "no such symbol" (which arrives with HTTP 404) is [`QuoteError::Unknown`].
 pub fn parse_yahoo(body: &str) -> Result<Quote, QuoteError> {
-    let v: serde_json::Value = serde_json::from_str(body).map_err(|_| QuoteError::Unreadable)?;
-    let chart = v.get("chart").ok_or(QuoteError::Unreadable)?;
-    if chart.get("error").is_some_and(|e| !e.is_null()) {
+    #[derive(Deserialize)]
+    struct Response { chart: Chart }
+    #[derive(Deserialize)]
+    struct Chart { error: Option<serde::de::IgnoredAny>, result: Option<Vec<Entry>> }
+    #[derive(Deserialize)]
+    struct Entry { meta: Meta }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Meta {
+        regular_market_price: Price,
+        currency: String,
+        regular_market_time: Option<i64>,
+    }
+
+    let Response { chart } = serde_json::from_str(body).map_err(|_| QuoteError::Unreadable)?;
+    if chart.error.is_some() {
         return Err(QuoteError::Unknown);
     }
-    let meta = chart.get("result").and_then(|r| r.get(0)).and_then(|r| r.get("meta")).ok_or(QuoteError::Unreadable)?;
-    let price = meta.get("regularMarketPrice").and_then(serde_json::Value::as_f64).filter(|p| p.is_finite() && *p >= 0.0).ok_or(QuoteError::Unreadable)?;
-    let currency = meta.get("currency").and_then(serde_json::Value::as_str).ok_or(QuoteError::Unreadable)?.to_owned();
-    let at = meta.get("regularMarketTime").and_then(serde_json::Value::as_i64).unwrap_or(0);
-    Ok(Quote { price, currency, at })
+    let meta = chart.result.and_then(|r| r.into_iter().next()).ok_or(QuoteError::Unreadable)?.meta;
+    Ok(Quote { price: meta.regular_market_price, currency: meta.currency, at: meta.regular_market_time.unwrap_or_default() })
 }
 
 /// Reads CoinGecko's simple-price answer for `ids` in `currency`: a coin it leaves out is
-/// unknown; one without a price in that currency is unreadable.
+/// unknown; one without a price in that currency is unreadable. Read each separately so
+/// that a malformed price cannot spoil the rest of the batch.
 pub fn parse_coingecko(body: &str, ids: &[String], currency: &str) -> Vec<(String, Result<Quote, QuoteError>)> {
-    let parsed: Option<serde_json::Value> = serde_json::from_str(body).ok().filter(serde_json::Value::is_object);
+    let coins = serde_json::from_str::<BTreeMap<String, &RawValue>>(body);
     let key = currency.to_lowercase();
-    ids.iter()
-        .map(|id| {
-            let result = match &parsed {
-                None => Err(QuoteError::Unreadable),
-                Some(v) => match v.get(id) {
-                    None => Err(QuoteError::Unknown),
-                    Some(coin) => match coin.get(&key).and_then(serde_json::Value::as_f64).filter(|p| p.is_finite() && *p >= 0.0) {
-                        Some(price) => Ok(Quote { price, currency: currency.to_uppercase(), at: coin.get("last_updated_at").and_then(serde_json::Value::as_i64).unwrap_or(0) }),
-                        None => Err(QuoteError::Unreadable),
-                    },
-                },
-            };
-            (id.clone(), result)
-        })
-        .collect()
+    let read = |id: &str| {
+        let coin = coins.as_ref().map_err(|_| QuoteError::Unreadable)?.get(id).ok_or(QuoteError::Unknown)?;
+        let fields: BTreeMap<String, &RawValue> = serde_json::from_str(coin.get()).map_err(|_| QuoteError::Unreadable)?;
+        let raw = fields.get(&key).ok_or(QuoteError::Unreadable)?;
+        let price = serde_json::from_str(raw.get()).map_err(|_| QuoteError::Unreadable)?;
+        let at = fields.get("last_updated_at").and_then(|v| v.get().parse().ok()).unwrap_or_default();
+        Ok(Quote { price, currency: currency.to_uppercase(), at })
+    };
+    ids.iter().map(|id| (id.clone(), read(id))).collect()
 }
 
 /// What one HTTP answer means for a Yahoo symbol. `status` is the HTTP status, `body` what

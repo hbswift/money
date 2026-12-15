@@ -1,7 +1,7 @@
 //! What the Retirement test is told: the people's ages, spending, inflation, the end age, the
 //! scenario that grows the accounts until then, growth afterwards, and the rates of tax. Each
-//! field is a dial: what is typed applies as soon as it can be used, and what can't be is
-//! refused under the field while the last good value stands.
+//! field previews a valid draft. Invalid text leaves the answer and the book at the
+//! value from before the edit.
 //!
 //! Keys: `retirement/inputs`, fields `retirement/in/{age-0,retire-0,age-1,retire-1,spend,
 //! inflation,end-age,growth,income-tax,gains-tax}`, `retirement/in/scenario`,
@@ -13,7 +13,7 @@ use rune_kit::{Field, Kit, Select, SelectAppearance, SelectOption, TextInput};
 use crate::app::App;
 use crate::model::pay::parse_percent;
 use crate::model::projection::{format_rate, parse_rate};
-use crate::model::retire::{Retiree, Retirement};
+use crate::model::retire::{MAX_RETIRE_AGE, Retiree, Retirement};
 use crate::model::{Money, ScenarioId};
 use crate::ui::{icons, theme};
 use crate::ui::theme::tabular;
@@ -93,13 +93,13 @@ pub fn apply(r: &mut Retirement, input: Input, typed: &str, symbol: &str, this_y
     let tax = |text: &str| parse_percent(text).and_then(|bp| if bp >= 10_000 { Err("Enter a percentage below 100.".to_owned()) } else { Ok(bp) });
     match input {
         Input::Age(i) => {
-            let age = whole(typed, 1, 110, "an age")?;
+            let age = whole(typed, 1, MAX_RETIRE_AGE, "an age")?;
             if let Some(p) = person(r, i, this_year) {
                 p.born = this_year - age as i32;
             }
         }
         Input::RetireAge(i) => {
-            let age = whole(typed, 1, 110, "an age")?;
+            let age = whole(typed, 1, MAX_RETIRE_AGE, "an age")?;
             let now = r.people.get(i).map(|p| this_year - p.born);
             if now.is_some_and(|now| (age as i32) < now) {
                 return Err("That age has passed: enter this year's age or later.".to_owned());
@@ -143,8 +143,18 @@ fn slot(s: &mut App, input: Input) -> &mut Cell {
 }
 
 impl App {
-    /// A field was typed in: what it holds applies at once if it can be used.
+    pub(super) fn retirement_preview(&self) -> &Retirement {
+        self.retirement.preview.as_ref().map_or(&self.data.retire, |(_, r)| r)
+    }
+
+    /// Preview a valid edit without persisting intermediate digits.
     pub fn retirement_typed(&mut self, input: Input) {
+        // A stepper click preserves focus and may precede the other field's blur.
+        if let Some((prior, _)) = self.retirement.preview
+            && prior != input
+        {
+            self.retirement_committed(prior);
+        }
         let (symbol, year) = (self.symbol().to_owned(), self.today.year());
         if input == Input::Spend {
             let c = slot(self, input);
@@ -154,10 +164,8 @@ impl App {
         let mut r = self.data.retire.clone();
         let result = apply(&mut r, input, &typed, &symbol, year);
         slot(self, input).error = result.err();
-        if slot(self, input).error.is_none() && r != self.data.retire {
-            self.edit(|d| d.retire = r);
-            self.retirement.hover = None;
-        }
+        self.retirement.preview = slot(self, input).error.is_none().then_some((input, r));
+        self.retirement.hover = None;
     }
 
     /// Puts `text` in a field as if typed (scenes and tests).
@@ -168,12 +176,24 @@ impl App {
 
     /// Leaving a field: a valid one goes back to showing the saved value.
     pub fn retirement_committed(&mut self, input: Input) {
+        if let Some((_, r)) = self.retirement.preview.take_if(|(which, _)| *which == input)
+            && r != self.data.retire
+        {
+            self.edit(|d| d.retire = r);
+        }
         self.retirement.cells.retain(|(x, c)| *x != input || c.error.is_some());
+    }
+
+    pub(crate) fn finish_retirement_inputs(&mut self) {
+        if let Some((which, _)) = self.retirement.preview {
+            self.retirement_committed(which);
+        }
+        self.retirement.cells.clear();
     }
 
     /// Changes the inputs (the pickers, ticks and buttons).
     pub fn set_retirement(&mut self, f: impl FnOnce(&mut Retirement)) {
-        let mut r = self.data.retire.clone();
+        let mut r = self.retirement.preview.take().map_or_else(|| self.data.retire.clone(), |(_, p)| p);
         f(&mut r);
         if r != self.data.retire {
             self.edit(|d| d.retire = r);
@@ -186,12 +206,12 @@ impl App {
 /// The steppers and arrow keys share the same bounds as typing an age.
 /// Start from the last valid value if the field is mid-edit.
 fn step(s: &mut App, input: Input, up: bool) {
-    let r = &s.data.retire;
+    let r = s.retirement_preview();
     let year = s.today.year();
     let (lo, hi, initial) = match input {
         Input::EndAge => (50, 120, 95),
-        Input::Age(_) => (1, 110, 40),
-        Input::RetireAge(i) => (r.people.get(i).map_or(40, |p| (year - p.born).max(1)), 110, 65),
+        Input::Age(_) => (1, MAX_RETIRE_AGE as i32, 40),
+        Input::RetireAge(i) => (r.people.get(i).map_or(40, |p| (year - p.born).max(1)), MAX_RETIRE_AGE as i32, 65),
         _ => return,
     };
     if lo > hi { return; }
@@ -199,6 +219,9 @@ fn step(s: &mut App, input: Input, up: bool) {
     let value = (current + if up { 1 } else { -1 }).clamp(lo, hi);
     let focused = slot(s, input).edit.focused;
     s.retirement_type(input, &value.to_string());
+    if !focused {
+        s.retirement_committed(input);
+    }
     let edit = &mut slot(s, input).edit;
     edit.focused = focused;
     edit.set_caret(edit.text.len());
@@ -231,7 +254,7 @@ fn typed(s: &App, k: &Kit, input: Input, label: &str, placeholder: &str) -> El {
     let edit = match draft {
         Some(c) => &c.edit,
         None => {
-            fresh = TextEdit::new(shown(&s.data.retire, input, s.today.year()));
+            fresh = TextEdit::new(shown(s.retirement_preview(), input, s.today.year()));
             &fresh
         }
     };
@@ -244,7 +267,11 @@ fn typed(s: &App, k: &Kit, input: Input, label: &str, placeholder: &str) -> El {
         .invalid(draft.is_some_and(|c| c.error.is_some()))
         .select_all_on_focus(true)
         .on_edit(move |s: &mut App| &mut slot(s, input).edit)
-        .on_change(move |s: &mut App, _: &mut Tx| s.retirement_typed(input))
+        .on_change(move |s: &mut App, tx: &mut Tx| {
+            s.retirement_typed(input);
+            // On narrow screens the first answer grows above the field being edited.
+            tx.scroll_center_unless_visible_in_instant("retirement/page", input.key());
+        })
         .on_submit(move |s: &mut App, _: &mut Tx| s.retirement_committed(input))
         .on_blur(move |s: &mut App, _: &mut Tx| s.retirement_committed(input));
     let mut look = k.clone();
@@ -263,6 +290,13 @@ fn typed(s: &App, k: &Kit, input: Input, label: &str, placeholder: &str) -> El {
         _ => field.trailing(affix("%").pr(3.0)),
     };
     labeled(k, label, field.build(&look).key(input.key()), draft.and_then(|c| c.error.clone()))
+        .on_key_preview(move |s: &mut App, ev: &KeyEvent, tx: &mut Tx| {
+            if ev.key != Key::Escape { return false; }
+            s.retirement.cells.retain(|(which, _)| *which != input);
+            s.retirement.preview = None;
+            tx.blur();
+            true
+        })
 }
 
 fn pair(a: El, b: El) -> El {
@@ -279,8 +313,8 @@ fn group(k: &Kit, title: &str) -> El {
 fn heading(s: &App, k: &Kit) -> El {
     let mut head = row().w_full().gap(5.0).items_center()
         .child(text("Your plan").font(theme::SECTION_TITLE).color(k.c.text_base).role("heading").grow(1.0));
-    if !s.data.retire.people.is_empty() {
-        let remove = s.data.retire.people.len() > 1;
+    if !s.retirement_preview().people.is_empty() {
+        let remove = s.retirement_preview().people.len() > 1;
         let key = if remove { "retirement/remove-partner" } else { "retirement/add-partner" };
         let words = if remove { "Remove partner" } else { "Add partner" };
         let button = row().key(key).role("button").label(words).press_on_return().focusable(true)
@@ -329,7 +363,7 @@ pub fn card(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     let mut c = col().key("retirement/inputs").gap(15.0).radius(16.0).padding(19.0).pb(17.0).fill(theme::tint(k))
         .child(heading(s, k).mb(1.0))
         .child(pair(field(Input::Age(0), "Your age", "42"), field(Input::RetireAge(0), "Retire at", "65")));
-    if s.data.retire.people.len() > 1 {
+    if s.retirement_preview().people.len() > 1 {
         c = c.child(pair(field(Input::Age(1), "Partner’s age", "40"), field(Input::RetireAge(1), "Retires at", "60")));
     }
     c.child(field(Input::Spend, "Monthly spending", "5,000"))

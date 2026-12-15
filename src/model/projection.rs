@@ -87,6 +87,14 @@ pub struct Scenario {
 }
 
 impl Scenario {
+    /// Replace just this account's assumptions in the scenario.
+    pub fn set_assumption(&mut self, a: Assumption) {
+        match self.assumptions.iter_mut().find(|x| x.account == a.account) {
+            Some(x) => *x = a,
+            None => self.assumptions.push(a),
+        }
+    }
+
     /// The assumption for `account`: the one the user set, else the preset's default rate (0%
     /// with no preset) and no monthly amount.
     pub fn assumption(&self, account: &Account) -> Assumption {
@@ -226,7 +234,9 @@ impl AccountStart {
             if balance <= 0.0 {
                 return balance;
             }
-            let owed = balance * (1.0 + r) - self.monthly;
+            // Only the final balance has a half-cent cutoff. Even a fraction of
+            // a cent paid off the principal changes next month's interest.
+            let owed = balance + (balance * r - self.monthly);
             if owed < DUST { 0.0 } else { owed }
         } else {
             let grown = if balance > 0.0 { (balance * (1.0 + r)).max(0.0) } else { balance };
@@ -242,19 +252,18 @@ impl AccountStart {
         if self.balance <= 0.0 {
             return Some(Payoff::Clear);
         }
-        let interest = self.balance * self.annual_rate / 12.0;
-        if self.monthly < interest - DUST {
-            return Some(Payoff::Grows);
-        }
-        if self.monthly <= interest + DUST {
-            return Some(Payoff::Never);
-        }
+        // Use the very same unrounded interest and payment as the projection.
+        // An unchanged balance repeats forever. A growing one can never fall.
         let mut b = self.balance;
         for month in 1..=PAYOFF_SEARCH_MONTHS {
-            b = self.step(b);
-            if b <= 0.0 {
+            let next = self.step(b);
+            if next <= 0.0 {
                 return Some(Payoff::InMonths(month));
             }
+            if next >= b {
+                return Some(if next > b { Payoff::Grows } else { Payoff::Never });
+            }
+            b = next;
         }
         Some(Payoff::Beyond)
     }
@@ -498,10 +507,7 @@ impl Data {
     /// Sets `a.account`'s assumption in scenario `id`, replacing any earlier one.
     pub fn set_assumption(&mut self, id: ScenarioId, a: Assumption) {
         if let Some(s) = self.scenario_mut(id) {
-            match s.assumptions.iter_mut().find(|x| x.account == a.account) {
-                Some(x) => *x = a,
-                None => s.assumptions.push(a),
-            }
+            s.set_assumption(a);
         }
     }
 

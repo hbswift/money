@@ -13,7 +13,7 @@ use rune_kit::{Button, ButtonVariant, ControlSize, Field, Kit, Select, SelectApp
 use super::YEARS_AHEAD;
 use crate::app::App;
 use crate::model::PersonId;
-use crate::model::pay::Frequency;
+use crate::model::pay::{Frequency, Salary};
 use crate::model::projection::{format_rate, parse_rate};
 use crate::model::tax_tables::Filing;
 use crate::ui::{AmountDraft, AmountField, ConfirmDialog, DateDraft, DateInput, FormDialog, LabeledInput, TextDraft};
@@ -48,7 +48,7 @@ pub struct RaiseForm {
     pub person: PersonId,
     /// The raise applied at the start of each year.
     pub usual: TextDraft,
-    /// Each coming year's raise (the usual one unless changed).
+    /// An explicit rate for a year, or empty to follow the usual rate.
     pub years: Vec<(i32, TextDraft)>,
 }
 
@@ -154,14 +154,18 @@ impl App {
         self.pay.salary_form = Some(SalaryForm { person: p.id, amount: AmountDraft::default(), from: DateDraft::new(self.today) });
     }
 
-    /// Records the new salary from its date (replacing one already on that date).
-    pub fn submit_salary(&mut self) -> bool {
+    /// Only replace the entry whose date and amount the dialog showed.
+    fn submit_salary(&mut self, warned: Option<Salary>) -> bool {
         let symbol = self.symbol().to_owned();
         let Some(f) = self.pay.salary_form.as_mut() else { return false };
         let amount = f.amount.validate(&symbol, false);
         let from = f.from.validate();
         let (Some(amount), Some(from)) = (amount, from) else { return false };
         let person = f.person;
+        if self.data.person(person).and_then(|p| p.salaries.iter().find(|s| s.from == from)).copied() != warned {
+            f.from.error = Some("Check the date and salary, then try again.".into());
+            return false;
+        }
         self.edit(|d| {
             if let Some(p) = d.person_mut(person) {
                 p.set_salary(from, amount);
@@ -186,11 +190,14 @@ impl App {
     pub fn open_raises(&mut self) {
         let Some(p) = super::shown(self) else { return };
         let first = self.today.year() + 1;
-        let years = (0..YEARS_AHEAD as i32).map(|i| (first + i, TextDraft::new(&format_rate(p.raise_for(first + i))))).collect();
+        let years = (first..first + YEARS_AHEAD as i32).map(|year| {
+            let own = p.raises.iter().find(|r| r.year == year);
+            (year, own.map(|r| TextDraft::new(&format_rate(r.bp))).unwrap_or_default())
+        }).collect();
         self.pay.raise_form = Some(RaiseForm { person: p.id, usual: TextDraft::new(&format_rate(p.raise_bp)), years });
     }
 
-    /// Saves the usual raise and the years that differ from it.
+    /// Save typed rates even if they happen to match the usual one today.
     pub fn submit_raises(&mut self) -> bool {
         let Some(f) = self.pay.raise_form.as_mut() else { return false };
         let mut ok = true;
@@ -205,15 +212,21 @@ impl App {
                 None
             }
         };
-        let was = read(&mut f.usual);
-        let years: Vec<(i32, Option<i32>)> = f.years.iter_mut().map(|(y, d)| (*y, read(d))).collect();
-        let (true, Some(usual)) = (ok, was) else { return false };
+        let usual = read(&mut f.usual);
+        let mut exceptions = Vec::new();
+        for (year, draft) in &mut f.years {
+            if draft.value().is_empty() {
+                draft.error = None;
+            } else if let Some(rate) = read(draft) {
+                exceptions.push((*year, rate));
+            }
+        }
+        let (true, Some(usual)) = (ok, usual) else { return false };
         let person = f.person;
-        // A year that had no raise of its own and still shows the old usual one follows the
-        // new usual raise; anything else that differs from it is that year's own.
-        let (old, had): (i32, Vec<i32>) = self.data.person(person).map_or((0, Vec::new()), |p| (p.raise_bp, p.raises.iter().map(|r| r.year).collect()));
-        let exceptions: Vec<(i32, i32)> =
-            years.into_iter().filter_map(|(y, bp)| bp.map(|bp| (y, bp))).filter(|(y, bp)| had.contains(y) || *bp != old).collect();
+        // The dialog only edits the five years it displays.
+        if let Some(p) = self.data.person(person) {
+            exceptions.extend(p.raises.iter().filter(|r| !f.years.iter().any(|(y, _)| *y == r.year)).map(|r| (r.year, r.bp)));
+        }
         self.edit(|d| {
             if let Some(p) = d.person_mut(person) {
                 p.set_raises(usual, exceptions);
@@ -283,14 +296,24 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .key("pay/salary-form/amount")
             .build(k, |s: &mut App| &mut salary_form(s).amount);
         let from = DateInput::new(&f.from).label("From").key("pay/salary-form/from").build(k, layer, |s: &mut App| &mut salary_form(s).from);
-        let now = p.salary_on(s.today).map(|x| x.annual.format(sym)).unwrap_or_default();
-        FormDialog::new("pay/salary-form", format!("Change {}'s salary", p.name))
+        let existing = f.from.date().and_then(|date| p.salaries.iter().find(|salary| salary.from == date)).copied();
+        let mut dialog = FormDialog::new("pay/salary-form", format!("Change {}'s salary", p.name))
             .open(true)
-            .description(format!("{now} a year now. The old salary is kept with its date."))
             .field(amount)
-            .field(from)
-            .submit("Save salary", |s: &mut App, _: &mut Tx| {
-                s.submit_salary();
+            .field(from);
+        let action = if let Some(entry) = existing {
+            let warning = format!("This will replace the salary of {} a year from {}.", entry.annual.format(sym), entry.from.short());
+            dialog = dialog.field(text(warning).key("pay/salary-form/replacement").role("alert").font(k.ty.ui_medium).color(k.c.warning.fg).wrap());
+            "Replace salary"
+        } else {
+            if let Some(now) = p.salary_on(s.today) {
+                dialog = dialog.description(format!("{} a year now. Salaries on other dates are kept.", now.annual.format(sym)));
+            }
+            "Save salary"
+        };
+        dialog
+            .submit(action, move |s: &mut App, _: &mut Tx| {
+                s.submit_salary(existing);
             })
             .on_cancel(|s: &mut App, _: &mut Tx| s.pay.salary_form = None)
             .build(k, layer);
@@ -307,14 +330,18 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
         let mut line = row().w_full().gap(10.0).flex_wrap().items_start();
         for (year, d) in &f.years {
             let year = *year;
-            let field = LabeledInput::new(d, format!("{year}, %")).select_all_on_focus().key(format!("pay/raises/year-{year}")).build(k, move |s: &mut App| year_draft(s, year));
+            let field = LabeledInput::new(d, format!("{year}, %"))
+                .placeholder("Use usual")
+                .select_all_on_focus()
+                .key(format!("pay/raises/year-{year}"))
+                .build(k, move |s: &mut App| year_draft(s, year));
             line = line.child(col().w(96.0).child(field));
         }
         years = years.child(line);
         FormDialog::new("pay/raises", format!("{}'s raises", p.name))
             .open(true)
             .width(600.0)
-            .description("One raise each year, unless a year has its own: a promotion, a freeze. A bonus given as a percentage grows with the salary.")
+            .description("Leave a year blank to use the usual raise or enter 0 to freeze the salary. A percentage bonus grows with the salary.")
             .field(usual)
             .field(years)
             .submit("Save raises", |s: &mut App, _: &mut Tx| {

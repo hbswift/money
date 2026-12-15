@@ -128,7 +128,7 @@ impl App {
 pub fn accounts(s: &App, k: &Kit, width: f32) -> El {
     let (d, sym) = (&s.data, s.symbol());
     let latest = d.latest_snapshot();
-    let wide = width >= 700.0;
+    let wide = width >= 730.0;
     let total = d.retirement_counted();
     let mut rows: Vec<El> = Vec::new();
     for a in d.retirement_accounts() {
@@ -164,26 +164,25 @@ pub fn accounts(s: &App, k: &Kit, width: f32) -> El {
         let guessed = a.tax.is_none() && on;
         let amount = MoneyText::new(balance, sym).whole().compact_if_huge().style(tabular(k.ty.ui)).build(k).w(104.0);
         let amount = if on { amount } else { amount.opacity(0.45) };
-        let mut r = row()
-            .key(format!("retirement/account-{id}"))
-            .w_full()
-            .min_h(46.0)
-            .py(5.0)
-            .gap(12.0)
-            .items_center()
-            .flex_wrap()
-            .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
-            .child(col().grow(1.0).w(0.0).min_w(180.0).child(tick));
-        if on {
-            let mut t = row().gap(8.0).items_center().child(tax);
-            if guessed && wide {
-                t = t.child(text("a guess").font(k.ty.small).color(k.c.text_muted).w(48.0));
-            } else if wide {
-                t = t.child(rune::el().w(48.0));
+        // Keep each amount on the same line as its account. Only the tax
+        // choice moves below at narrower widths.
+        let amount = amount.key(format!("retirement/account-{id}/balance"));
+        let mut name = row().w_full().gap(12.0).items_center()
+            .child(col().grow(1.0).w(0.0).min_w(0.0).child(tick));
+        let mut details = col().key(format!("retirement/account-{id}"))
+            .w_full().min_h(46.0).py(5.0).gap(6.0).justify_center()
+            .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak);
+        if on && wide {
+            let hint = if guessed { text("a guess").font(k.ty.small).color(k.c.text_muted) } else { rune::el() };
+            name = name.child(row().gap(8.0).items_center().child(tax).child(hint.w(48.0)));
+            details = details.child(name.child(amount));
+        } else {
+            details = details.child(name.child(amount));
+            if on {
+                details = details.child(row().pl(28.0).child(tax));
             }
-            r = r.child(t);
         }
-        rows.push(r.child(amount));
+        rows.push(details);
     }
     let footer = row()
         .key("retirement/counted-total")
@@ -205,7 +204,7 @@ pub fn accounts(s: &App, k: &Kit, width: f32) -> El {
 
 /// "from 67, for life · taxed".
 fn income_words(s: &App, i: &Income) -> String {
-    let whose = if s.data.retire.people.len() > 1 { if i.person == 1 { "your partner is " } else { "you are " } } else { "" };
+    let whose = if s.retirement_preview().people.len() > 1 { if i.person == 1 { "your partner is " } else { "you are " } } else { "" };
     let span = match i.to_age {
         Some(to) => format!("from when {whose}{} until {to}", i.from_age),
         None => format!("from when {whose}{}, for life", i.from_age),
@@ -270,7 +269,7 @@ pub fn income_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .build(k)
         .key("retirement/income-form/taxed");
     let mut d = FormDialog::new("retirement/income-form", if editing { "Edit income" } else { "Add income in retirement" }).open(true).width(440.0).field(name).field(monthly);
-    if s.data.retire.people.len() > 1 {
+    if s.retirement_preview().people.len() > 1 {
         let who = SegmentedControl::new(&["Your age", "Your partner's age"], Some(f.person.min(1))).off_when_locked()
             .label("The ages are")
             .width(None)
@@ -356,7 +355,7 @@ pub fn years(s: &App, k: &Kit, a: &Answer, width: f32) -> El {
 
 /// What the test assumes, in plain words.
 pub fn assumptions(s: &App, k: &Kit, answer: Option<&Answer>) -> El {
-    let r = &s.data.retire;
+    let r = s.retirement_preview();
     let scenario = s.data.retirement_scenario().map(|x| x.name.clone()).unwrap_or_else(|| "the first scenario".to_owned());
     let pct = |bp: i32| format!("{}%", format_rate(bp));
     let mut lines = vec![

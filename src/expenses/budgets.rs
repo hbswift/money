@@ -156,13 +156,14 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El, ro
     let compact = width < 682.0;
     let sections = match view {
         BudgetView::Grid => vec![super::budget_grid::grid(s, k, place, compact)],
-        BudgetView::Month | BudgetView::Year => tables(s, k, layer, place, view, compact),
+        BudgetView::Month | BudgetView::Year => tables(s, k, layer, place, view, width),
     };
     header.action(add).action(edit).fixed_row(row_of(Some(scope))).over(page_gapped(k, "expenses", if compact { 20.0 } else { 24.0 }, sections))
 }
 
 /// The strip and the two tables of the month and year views.
-fn tables(s: &App, k: &Kit, layer: &mut Vec<El>, place: Place, view: BudgetView, compact: bool) -> Vec<El> {
+fn tables(s: &App, k: &Kit, layer: &mut Vec<El>, place: Place, view: BudgetView, width: f32) -> Vec<El> {
+    let compact = width < 682.0;
     let sym = s.symbol();
     let year = place.year;
     // This year's comparison runs to the current month (December for a past year), whatever
@@ -225,7 +226,7 @@ fn tables(s: &App, k: &Kit, layer: &mut Vec<El>, place: Place, view: BudgetView,
         let size = if compact { 24.0 } else { 38.0 };
         strip = strip.child(col().grow(1.0).w(0.0).min_w(0.0).gap(3.0).label(format!("{title}: {}", amount.format(sym)))
             .child(text(title).font(theme::body(if compact { 12.0 } else { 13.5 }, 500.0, 19.0)).color(k.c.text_muted).single_line().truncate())
-            .child(row().h(if compact { 30.0 } else { 44.0 }).items_center().child(crate::ui::headline(k, amount, sym, 280.0, size).color(ink)))
+            .child(row().h(if compact { 30.0 } else { 44.0 }).items_center().child(super::summary::figure(s, k, &format!("expenses/budget-figure-{i}"), amount, (width - if compact { 58.0 } else { 114.0 }) / 3.0, size).color(ink)))
             .child(under));
         if i + 1 < n {
             strip = strip.child(el().w(1.0).h(if compact { 64.0 } else { 85.0 }).mx(if compact { 14.0 } else { 28.0 }).fill(k.c.border_weak).a11y_hidden());
@@ -367,12 +368,12 @@ pub fn page_button(k: &Kit, key: &str, label: &str, glyph: &'static rune::Icon, 
 }
 
 /// Moves the grid's last visible month by `by` (clamped to the year's covered months).
-pub fn move_grid(s: &mut App, by: i32) {
+pub fn move_grid(s: &mut App, end: u32, by: i32) {
     let today = s.today;
     let first = s.data.first_budget_month(s.budget_place().year, today).unwrap_or(1);
     s.set_budget_place(|p| {
         let last = last_month(p.year, today);
-        p.grid_end = (p.grid_end as i32 + by).clamp(first as i32, last as i32) as u32;
+        p.grid_end = (end as i32 + by).clamp(first as i32, last as i32) as u32;
     });
 }
 

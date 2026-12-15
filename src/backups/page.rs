@@ -455,7 +455,7 @@ fn history(s: &App, k: &Kit, layer: &mut Vec<El>, fit: Fit) -> El {
     match pick.filter(|h| !h.copies.is_empty()) {
         Some(h) => c.child(table(k, fit, h)).child(hint(k)),
         None => c.child(
-            EmptyState::new(format!("No backups of {name} yet"), "The first time you save a change, Money keeps the previous version here. You can also import a backup from a folder.")
+            EmptyState::new(format!("No backups of {name}"), "Money keeps the previous version here on the first change each day. You can also import a backup from a folder.")
                 .icon(&icons::FOLDER)
                 .neutral_action("backups/import", "Import a Money file\u{2026}", &icons::IMPORT, |s: &mut App, tx: &mut Tx| s.open_import(tx))
                 .short()

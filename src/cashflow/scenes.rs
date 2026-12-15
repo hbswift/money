@@ -32,6 +32,20 @@ pub const SCENES: &[Scene] = &[
     ("cashflow-empty", |s| home(s, Data::new_file())),
     ("cashflow-months", |s| home(s, household())),
     ("cashflow-income", income),
+    ("cashflow-income-notes", |s| {
+        income(s);
+        for (day, note) in [(18, ""), (19, "Friday pay")] {
+            s.data.add_receipt(crate::model::income::ReceiptInput {
+                date: on(s, 2026, 11, day), amount: Money::from_units(4_000),
+                source: "Employer".into(), note: note.into(),
+            });
+        }
+    }),
+    ("cashflow-month-no-income", |s| {
+        home(s, household());
+        s.data.receipts.retain(|r| r.date.month() != 3);
+        s.cashflow.month = Some(on(s, 2026, 3, 1));
+    }),
     ("cashflow-income-pay", |s| {
         income(s);
         form(s);

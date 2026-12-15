@@ -9,6 +9,7 @@
 //! `actions.rs` that call `self.edit(..)`.
 
 use std::path::PathBuf;
+#[cfg(test)]
 use std::time::Duration;
 
 use rune::Tx;
@@ -108,7 +109,8 @@ pub struct App {
     waker: Option<rune::Waker>,
     dirty: bool,
     /// The store's error as last shown, so a poll only redraws when it changes.
-    save_error: Option<String>,
+    pub(crate) save_error: Option<String>,
+    pub(crate) exit: crate::exit::Exit,
     /// The screen, page and view as the last poll saw them (`crate::instant`).
     pub(crate) shown: Option<crate::instant::Shown>,
     /// Switches a handler left for the poll to land (`crate::instant`): tests keep it at 0.
@@ -151,6 +153,7 @@ impl App {
             waker: None,
             dirty: false,
             save_error: None,
+            exit: Default::default(),
             shown: None,
             unlanded: 0,
         }
@@ -172,7 +175,7 @@ impl App {
         if let (Some(r), Some((name, _))) = (&root, &startup.open) {
             keys.set_open(Some(&crate::books::folder::book_path(r, name)));
         }
-        let store = root.map(|r| Store::open_with(r, trash, keys, vault));
+        let store = root.map(|r| Store::open_with(r, trash, keys, vault, startup.owns_folder, startup.revisions));
         let mut app = App::new(Data::new_file(), store, today);
         app.books.list = startup.books;
         app.books.note = startup.migrated;
@@ -202,9 +205,9 @@ impl App {
             }
             (None, None) => app.book = None,
         }
-        let mut notices = startup.notices;
+        let notices = startup.notices;
         if app.store.is_none() {
-            notices.push("Money couldn't find a folder to save in, so changes won't be kept.".into());
+            app.books.no_folder = true;
             if app.book.is_none() {
                 app.book = Some(SCENE_BOOK.to_owned());
             }
@@ -235,12 +238,19 @@ impl App {
     pub fn edit<R>(&mut self, f: impl FnOnce(&mut Data) -> R) -> R {
         // A book saved by a newer Money is only looked at (`books::guard`): a change goes to a
         // copy that is thrown away, and nothing is marked to be saved.
-        if self.read_only() {
+        if self.read_only() || self.changing_book() {
             let mut scratch = self.data.clone();
             return f(&mut scratch);
         }
         self.dirty = true;
         f(&mut self.data)
+    }
+
+    /// Do not accept late edits into a document the worker may already have
+    /// closed. Price replies wait until the job finishes or the book changes.
+    pub fn changing_book(&self) -> bool {
+        use crate::books::Busy;
+        matches!(self.books.busy, Some(Busy::Opening(_) | Busy::Locking | Busy::Creating(_) | Busy::Trashing(_) | Busy::Securing(_)))
     }
 
     /// Whether this app writes to a data file (false in scenes and most tests).
@@ -259,6 +269,7 @@ impl App {
     }
 
     pub fn navigate(&mut self, route: Route) {
+        self.finish_forecast_inputs();
         self.route = route;
         // Net worth from the sidebar or the menu means the accounts table, not the account
         // page that was left open.
@@ -296,9 +307,10 @@ impl App {
     /// After a failed save the file is behind the app: marks the book unsaved again, so the
     /// next hand-over retries (before switching books, say).
     pub(crate) fn resave_after_failure(&mut self) {
+        self.finish_forecast_inputs();
         // The store's own word, not the copy `poll` last took: a failure may be newer than it.
         let failed = self.save_error.is_some() || self.store.as_ref().is_some_and(|s| s.error().is_some());
-        if failed && self.book.is_some() {
+        if failed && self.book.is_some() && !self.changing_book() {
             self.dirty = true;
         }
     }
@@ -331,7 +343,9 @@ impl App {
         if self.remember_view {
             changed |= self.roll_date(Date::today());
         }
-        changed |= self.poll_prices();
+        if !self.changing_book() && !self.exit.pending() {
+            changed |= self.poll_prices();
+        }
         if let Some(state) = self.store.as_ref().and_then(Store::take_backups) {
             self.take_backups_state(state);
             changed = true;
@@ -367,7 +381,7 @@ impl App {
             match &self.notice {
                 Some(n) if n.contains(e.as_str()) => {}
                 Some(n) => {
-                    self.notice = Some(format!("{e}. {n}"));
+                    self.notice = Some(format!("{}. {n}", e.trim_end_matches('.')));
                     restated = true;
                 }
                 None if news => self.notice = Some(e.clone()),
@@ -375,37 +389,6 @@ impl App {
             }
         }
         changed || news || restated
-    }
-
-    /// `App::on_quit`: writes everything now, waiting a few seconds at most, and remembers the
-    /// view (`view_prefs`) in the real app.
-    pub fn flush(&mut self) {
-        // A Touch ID sheet still up would keep the store's thread, and every save behind it,
-        // waiting longer than quitting does: it is taken down.
-        crate::books::touch_id::stop_waiting();
-        // A save that failed earlier gets one more try now, in case its cause has gone.
-        self.resave_after_failure();
-        self.poll();
-        // At quit the owner's edits outrank the history: a save that could only fail for want
-        // of a backup is written anyway (said at the next launch).
-        if let Some(store) = &self.store {
-            store.flush_quitting(Duration::from_secs(5));
-        }
-        // A switch, rename or new book still under way has now finished: act on it, so the book
-        // remembered for next time is the one that is really open, and write anything that left.
-        if self.poll()
-            && let Some(store) = &self.store
-        {
-            store.flush_quitting(Duration::from_secs(5));
-        }
-        if let Some(store) = &self.store {
-            self.books.unkept.extend(store.take_unkept());
-        }
-        if self.remember_view {
-            crate::view_prefs::ViewPrefs::capture(self).save();
-        }
-        self.log.line("app", "quit");
-        self.log.flush(Duration::from_secs(2));
     }
 
     /// Writes the view choices now, off the UI thread, rather than only at quit: for the few

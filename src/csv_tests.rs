@@ -45,6 +45,12 @@ fn preview_and_file_share_the_filtered_bills_including_rows_beyond_the_sample() 
     let tree = rt.accessibility_json();
     assert!(shows_text(&tree, warning) && shows_text(&tree, "4 bills") && shows_text(&tree, "$25.00"));
     assert!(shows_text(&tree, "-5.00") && !shows_text(&tree, "=paid"));
+    // With both optional columns, ISO dates and the currency header must still fit.
+    for words in [demo::today().iso(), "Amount (USD)".to_owned()] {
+        let cell = rt.elements().into_iter().find(|e| e.text.as_ref() == Some(&words)).unwrap();
+        assert!(!cell.text_cut, "{words} clipped in {}", cell.path);
+        assert!(cell.text_size.is_some_and(|[w, _]| w <= cell.rect[2] + 1.0));
+    }
     rt.click("csv/submit");
     frames(&mut rt, 2);
     let dest = dir.0.join("Filtered.csv");

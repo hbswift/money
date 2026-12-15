@@ -4,9 +4,8 @@
 //! along the way with two rates either side. The inputs are saved with the book
 //! (`Data::invest`); the arithmetic is `model::invest`.
 //!
-//! Like the assumptions, the fields are dials: a value applies as soon as what's typed is
-//! valid, and one that can't be used is refused under its field while the last good value
-//! stays in force.
+//! Like the assumptions, a field previews a valid draft until committed. Invalid
+//! text leaves the calculation and the book at the value from before the edit.
 //!
 //! Keys: `projections/invest/{amount,cadence,when,rate,years,compounding}`, the answer
 //! `projections/invest/answer`, `…/paid-in`, `…/growth`, the chart `…/chart`, rows
@@ -14,7 +13,7 @@
 
 use crate::instant::PickNow;
 use crate::ui::edits::OffWhenLocked;
-use rune::{Align, El, TextEdit, Tx, col, row, text};
+use rune::{Align, El, Key, KeyEvent, TextEdit, Tx, col, row, text};
 use rune_kit::{Field as KitField, Kit, SegmentedControl, Select, SelectAppearance, SelectState, TextInput};
 
 use super::years_word;
@@ -52,6 +51,8 @@ impl Cell {
 /// The view's transient state: the fields while typed in, the cadence menu, the chart hover.
 #[derive(Clone, Debug, Default)]
 pub struct Form {
+    /// The valid plan currently previewed in the results.
+    preview: Option<(Input, InvestPlan)>,
     pub amount: Option<Cell>,
     pub rate: Option<Cell>,
     pub years: Option<Cell>,
@@ -108,8 +109,17 @@ fn lens(input: Input) -> impl for<'a> Fn(&'a mut App) -> &'a mut TextEdit + Clon
 }
 
 impl App {
-    /// A field was typed in: what it holds applies at once if it can be used.
+    pub(super) fn invest_preview(&self) -> &InvestPlan {
+        self.projections.invest.preview.as_ref().map_or(&self.data.invest, |(_, p)| p)
+    }
+
+    /// A field was typed in. Never send an intermediate value to the saver.
     pub fn invest_typed(&mut self, input: Input) {
+        if let Some((prior, _)) = self.projections.invest.preview
+            && prior != input
+        {
+            self.invest_committed(prior);
+        }
         let symbol = self.symbol().to_owned();
         let Some(c) = slot(&mut self.projections.invest, input).as_mut() else { return };
         if input == Input::Amount {
@@ -128,24 +138,36 @@ impl App {
             Input::Years => parse_years(&typed).map(|y| plan.years = y),
         };
         c.error = result.err();
-        if c.error.is_none() && plan != self.data.invest {
-            self.edit(|d| d.invest = plan);
-            self.projections.invest.hover = None;
-        }
+        self.projections.invest.preview = c.error.is_none().then_some((input, plan));
+        self.projections.invest.hover = None;
     }
 
     /// Leaving a field (or Return in it): a valid one goes back to showing the saved value; an
     /// invalid one keeps what was typed and its message.
     pub fn invest_committed(&mut self, input: Input) {
-        let slot = slot(&mut self.projections.invest, input);
-        if slot.as_ref().is_some_and(|c| c.error.is_none()) {
-            *slot = None;
+        let form = &mut self.projections.invest;
+        if let Some((_, plan)) = form.preview.take_if(|(which, _)| *which == input)
+            && plan != self.data.invest
+        {
+            self.edit(|d| d.invest = plan);
         }
+        slot(&mut self.projections.invest, input).take_if(|c| c.error.is_none());
+    }
+
+    pub(super) fn finish_invest_inputs(&mut self) {
+        if let Some((input, _)) = self.projections.invest.preview {
+            self.invest_committed(input);
+        }
+        let form = &mut self.projections.invest;
+        form.amount = None;
+        form.rate = None;
+        form.years = None;
     }
 
     /// Changes the plan (the pickers and switches).
     pub fn set_invest(&mut self, f: impl FnOnce(&mut InvestPlan)) {
-        let mut plan = self.data.invest;
+        let mut plan = *self.invest_preview();
+        self.projections.invest.preview = None;
         f(&mut plan);
         if plan != self.data.invest {
             self.edit(|d| d.invest = plan);
@@ -193,7 +215,14 @@ fn typed(s: &App, k: &Kit, input: Input, (label, placeholder): (&str, &str), wid
         Input::Years => "projections/invest/years",
     };
     let field = KitField::new().label(label.to_owned()).control(field.build(k).key(key)).error_opt(draft.and_then(|c| c.error.clone())).build(k);
-    col().w(width).child(field)
+    col().w(width).child(field).on_key_preview(move |s: &mut App, ev: &KeyEvent, tx: &mut Tx| {
+        if ev.key != Key::Escape { return false; }
+        let f = &mut s.projections.invest;
+        *slot(f, input) = None;
+        f.preview = None;
+        tx.blur();
+        true
+    })
 }
 
 fn caption(k: &Kit, words: String) -> El {
@@ -225,7 +254,7 @@ fn first_deposit(p: &InvestPlan, today: Date) -> Date {
 }
 
 fn inputs(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
-    let p = &s.data.invest;
+    let p = s.invest_preview();
     let labels: Vec<&str> = Cadence::ALL.iter().map(|c| c.label()).collect();
     let cadence = Select::new("projections/invest/cadence", &labels).disabled(crate::ui::edits::locked())
         .appearance(SelectAppearance::Field)
@@ -302,12 +331,12 @@ fn example(s: &App, k: &Kit) -> El {
 
 /// The plan after `years`, in today's money when the switch is on (B5).
 fn at(s: &App, years: u32, rate_bp: i32, compounding: Compounding) -> crate::model::invest::Outcome {
-    let p = &s.data.invest;
+    let p = s.invest_preview();
     if s.todays_money() { p.after_real(years, rate_bp, compounding, s.data.inflation_bp()) } else { p.after(years, rate_bp, compounding) }
 }
 
 fn answer(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
-    let (p, sym) = (&s.data.invest, s.symbol());
+    let (p, sym) = (s.invest_preview(), s.symbol());
     if p.amount.is_zero() {
         return example(s, k);
     }
@@ -388,7 +417,7 @@ fn answer(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
 
 /// The years along the way: paid in, growth, the value, and the value two points either side.
 fn table(s: &App, k: &Kit) -> El {
-    let (p, sym) = (&s.data.invest, s.symbol());
+    let (p, sym) = (s.invest_preview(), s.symbol());
     let (low, high) = p.nearby_rates();
     let (low, high) = (low.max(-crate::model::projection::MAX_RATE_BP), high.min(crate::model::projection::MAX_RATE_BP));
     const W: f32 = 96.0;

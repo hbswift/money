@@ -71,7 +71,7 @@ pub fn entries(s: &App) -> Vec<Entry> {
                     name: b.name.clone(),
                     color: s.book_color(),
                     icon: s.book_icon(),
-                    net_worth: Some(s.data.current_totals().net_worth),
+                    net_worth: s.books.newer.is_none().then(|| s.data.current_totals().net_worth),
                     symbol: s.symbol().to_owned(),
                     code: s.data.currency_code(),
                     open,
@@ -91,7 +91,7 @@ pub fn entries(s: &App) -> Vec<Entry> {
         && !out.iter().any(|e| e.open)
     {
         let locked = s.is_locked();
-        let net_worth = (!locked).then(|| s.data.current_totals().net_worth);
+        let net_worth = (!locked && s.books.newer.is_none()).then(|| s.data.current_totals().net_worth);
         out.push(Entry { name: name.clone(), color: s.book_color(), icon: s.book_icon(), net_worth, symbol: s.symbol().to_owned(), code: s.data.currency_code(), open: true, protection: locked.then_some(Protection::Locked) });
         out.sort_by_key(|e| e.name.to_lowercase());
     }
@@ -103,33 +103,30 @@ pub fn entries(s: &App) -> Vec<Entry> {
 /// one both write `$`). When a protected book's figure is hidden the line says how
 /// many books it leaves out.
 pub fn together(all: &[Entry]) -> Option<(String, Money, String)> {
-    let open: Vec<&Entry> = all.iter().filter(|e| e.protection.is_none()).collect();
-    let hidden = all.len() - open.len();
-    if hidden > 0 {
-        if open.len() < 2 || open.iter().any(|e| e.net_worth.is_none() || !e.same_currency(open[0])) {
-            return None;
+    let visible: Vec<_> = all.iter().filter(|e| e.net_worth.is_some()).collect();
+    let first = visible.first()?;
+    if visible.len() < 2 || visible.iter().any(|e| !e.same_currency(first)) {
+        return None;
+    }
+    let total = visible.iter().filter_map(|e| e.net_worth).fold(Money::ZERO, |a, b| a + b);
+    let hidden = all.len() - visible.len();
+    let words = if hidden == 0 {
+        match visible.len() {
+            2 => "Both together".to_owned(),
+            3 => "All three together".to_owned(),
+            n => format!("All {n} together"),
         }
-        let total = open.iter().filter_map(|e| e.net_worth).fold(Money::ZERO, |a, b| a + b);
-        let kind = if all.iter().any(|e| e.protection == Some(Protection::Protected)) { "protected" } else { "locked" };
-        let words = format!("{} open books together \u{b7} {hidden} {kind}, not counted", open.len());
-        return Some((words, total, open[0].symbol.clone()));
-    }
-    let list = all;
-    if list.len() < 2 {
-        return None;
-    }
-    let first = list.first()?;
-    if list.iter().any(|e| e.net_worth.is_none() || !e.same_currency(first)) {
-        return None;
-    }
-    let symbol = first.symbol.clone();
-    let total = list.iter().filter_map(|e| e.net_worth).fold(Money::ZERO, |a, b| a + b);
-    let words = match list.len() {
-        2 => "Both together".to_owned(),
-        3 => "All three together".to_owned(),
-        n => format!("All {n} together"),
+    } else {
+        let kind = if all.iter().any(|e| e.net_worth.is_none() && e.protection.is_none()) {
+            "unavailable"
+        } else if all.iter().any(|e| e.protection == Some(Protection::Protected)) {
+            "protected"
+        } else {
+            "locked"
+        };
+        format!("{} open books together · {hidden} {kind}, not counted", visible.len())
     };
-    Some((words, total, symbol))
+    Some((words, total, first.symbol.clone()))
 }
 
 /// The switcher. `bar`: the toolbar's compact pill (the sidebar is hidden).
@@ -164,7 +161,7 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, bar: bool) -> El {
         let worth = match (e.net_worth, e.protection) {
             (Some(m), _) => m.format_whole(&e.symbol),
             (_, Some(protection)) => protection.label().to_owned(),
-            _ => "Can't be read".to_owned(),
+            _ => "Unavailable".to_owned(),
         };
         let target = e.name.clone();
         let item = MenuItem::new(e.name.clone())
@@ -227,6 +224,7 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, bar: bool) -> El {
         padding: 7.0, border_width: 1.0, border_color: Some(k.c.border_base),
         ..rune_kit::MenuMetrics::kit(k)
     });
+    if s.folder_read_only() { return menu.build(&look, layer); }
     menu.separator()
         .item(MenuItem::new("New book…").key("books/menu/new").lead(action(&icons::PLUS)).on_select(|s: &mut App| s.open_new_book()))
         .item(MenuItem::new("Import a Money file…").key("books/menu/import").lead(action(&icons::IMPORT)).on_select_tx(|s: &mut App, tx: &mut Tx| s.open_import(tx)))

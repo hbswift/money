@@ -5,8 +5,8 @@
 //! empty field takes the last one away). Typing searches the book's tags (`Data::search_tags`:
 //! ignoring case and inner and outer space) and lists the matches under the field; when what
 //! is typed isn't an existing tag, the list's last row is `Create "…"`. The arrow keys move
-//! in the list. **Tab, a comma or a click takes the highlighted row** (the best match unless
-//! the arrows moved it) and makes it a chip, and the field keeps the focus for the next tag.
+//! in the list. **Tab takes the highlighted row, a comma adds the literal text**, just like
+//! pasting comma-separated tags. Clicking a row takes it. The field keeps the focus.
 //! With nothing typed Tab moves on as anywhere.
 //!
 //! **Return saves the bill** from here as from any field, and Command-Return is "Add
@@ -104,7 +104,7 @@ impl TagsDraft {
         }
     }
 
-    /// Tab, a comma or a click: the row `row` of the list (the highlighted one when `None`)
+    /// Tab or a click: the row `row` of the list (the highlighted one when `None`)
     /// becomes a chip and the text is cleared for the next tag. With no list (what is typed
     /// is already on the bill) the text is simply cleared. False when nothing was typed.
     pub fn take(&mut self, d: &Data, row: Option<usize>) -> bool {
@@ -184,11 +184,7 @@ fn on_key(s: &mut App, ev: &KeyEvent, _: &mut Tx) -> bool {
         // Tab takes the highlighted row; with nothing typed it moves on. (Shift-Tab always
         // moves back.)
         Key::Tab if !ev.mods.shift => t.take(d, None),
-        // A comma ends a tag, and is never part of one.
-        Key::Text(c) if c == "," => {
-            t.take(d, None);
-            true
-        }
+        // Let the text editor insert commas. changed() handles them exactly as on paste.
         Key::Down | Key::Up if !t.closed => {
             let search = t.search(d);
             if search.is_empty() {
@@ -256,7 +252,7 @@ pub fn field(s: &App, k: &Kit, f: &BillForm) -> (El, Option<El>) {
             let more = if search.len() > 1 { " \u{2191} \u{2193} choose another." } else { "" };
             format!("Tab {verb} \u{201c}{tag}\u{201d}.{more}")
         }
-        _ => "Type to find a tag or make a new one. Tab or a comma adds it.".to_owned(),
+        _ => "Type to find a tag or make a new one. Tab accepts a match. A comma adds what you typed.".to_owned(),
     };
     let mut el = col().w_full().py(7.0).gap(2.0).on_key_preview(on_key).child(boxed);
     if let Some(why) = &t.typing.error {

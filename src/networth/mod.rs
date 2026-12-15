@@ -47,6 +47,8 @@ mod places_tests;
 mod tests;
 #[cfg(test)]
 mod update_tests;
+#[cfg(test)]
+mod replacement_tests;
 mod update;
 
 use rune::{Cx, El, Tx, row};

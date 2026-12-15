@@ -20,7 +20,7 @@ pub fn locked() -> bool {
 }
 
 /// The words a dialog shows while its book can't be changed.
-pub const WHY: &str = "This book was saved by a newer Money. Nothing in it can be changed here.";
+pub const WHY: &str = "This book is read-only. Nothing in it can be changed here.";
 
 /// Turns book-changing controls off until dropped (when `on`).
 pub struct Off(bool);

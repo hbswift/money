@@ -42,8 +42,8 @@ impl App {
 
     /// The names a new or renamed book can't take: every listed book's, and the open book's
     /// even when the folder no longer lists it (its file renamed or removed in Finder). The
-    /// open book still saves under its name, so giving that name to another book would have
-    /// the next save write over it.
+    /// open book still owns the name until its edits are safe, even if an outside
+    /// change prevents it from saving there.
     pub fn taken_names(&self) -> Vec<String> {
         let mut names = self.books.names();
         if let Some(open) = &self.book
@@ -174,6 +174,7 @@ impl App {
 
     /// File › New Book…: the New book dialog, starting empty.
     pub fn open_new_book(&mut self) {
+        if self.folder_read_only() { return; }
         self.books.switcher_open = false;
         let names = self.taken_names();
         let used: Vec<BookColor> = self.books.list.iter().filter_map(|b| b.color()).collect();
@@ -286,17 +287,21 @@ impl App {
                 *b = to.to_owned();
             }
         }
+        self.forget_book_choices(to);
+        if let Some(id) = self.books.pending_readable.remove(from) {
+            self.books.pending_readable.insert(to.to_owned(), id);
+            self.remember_view_now();
+        }
         if self.books.touch_id_asked_plain.remove(from) {
             self.books.touch_id_asked_plain.insert(to.to_owned());
             self.remember_view_now();
-        } else {
-            self.forget_plain_offer(to);
         }
     }
 
-    /// A new book at a reused name gets its own offer, including after an import.
-    pub(super) fn forget_plain_offer(&mut self, name: &str) {
-        if self.books.touch_id_asked_plain.remove(name) {
+    /// A new book at a reused name gets its own choices, including after an import.
+    pub(super) fn forget_book_choices(&mut self, name: &str) {
+        let pending = self.books.pending_readable.remove(name);
+        if self.books.touch_id_asked_plain.remove(name) || pending.is_some() {
             self.remember_view_now();
         }
     }
@@ -328,6 +333,7 @@ impl App {
     pub fn export_copy(&mut self, tx: &mut Tx) {
         // A newer Money's book: the copy is the file's own bytes, never a document this build
         // read (which may have dropped what it doesn't know).
+        self.finish_forecast_inputs();
         if self.read_only() {
             self.export_raw(tx);
             return;

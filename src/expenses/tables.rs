@@ -7,7 +7,7 @@ use std::rc::Rc;
 use rune::{Align, El, Tx, col, el, icon, row, text};
 use rune_kit::{Cell, Kit, Select, SelectOption, Table, TableColumn};
 
-use super::summary::{category_label, day};
+use super::summary::{category_label, day, small};
 use crate::app::App;
 use crate::model::expenses::{Comparison, Scope};
 use crate::model::spending::{CategoryRow, Grid, Window};
@@ -115,6 +115,10 @@ pub fn year_over_year(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &Windo
     // Leave more room for the amounts when the book uses a wider symbol such as CHF.
     let symbol_width = |sym: &str| rune::text::measure(sym, &[], theme::tabular(k.ty.ui_medium), None).0;
     let extra = (symbol_width(sym) - symbol_width("$")).max(0.0).ceil();
+    let rounded = |m| {
+        let figure = MoneyText::new(m, sym).compact_if_huge();
+        if small(m) { figure } else { figure.whole() }
+    };
     let line = |r: &Line, child: bool| {
         let (name, key) = match r.category {
             Some(id) => (category_label(d, id), format!("expenses/yoy-{id}")),
@@ -141,11 +145,11 @@ pub fn year_over_year(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &Windo
                 .on_press(|s: &mut App, _: &mut Tx| s.expenses.utilities_expanded = !s.expenses.utilities_expanded);
         }
         line = line.child(lead).child(bar)
-            .child(MoneyText::new(r.full, sym).whole().style(k.ty.ui_medium).compact_if_huge().column(k, 63.0 + extra));
+            .child(rounded(r.full).style(k.ty.ui_medium).column(k, 63.0 + extra).help(r.full.format(sym)));
         if has_last {
             let col = match s.expenses.comparison {
-                Column::Difference => MoneyText::new(r.diff(), sym).whole().change().good_when_down().compact_if_huge().column(k, 51.0 + extra),
-                Column::Previous => MoneyText::new(r.last, sym).whole().muted().compact_if_huge().column(k, 65.0 + extra),
+                Column::Difference => rounded(r.diff()).change().good_when_down().column(k, 55.0 + extra).help(r.diff().format_signed(sym)),
+                Column::Previous => rounded(r.last).muted().column(k, 65.0 + extra).help(r.last.format(sym)),
                 Column::Percent => {
                     let words = r.ratio().map_or_else(|| "—".to_owned(), percent);
                     let ink = if r.last.is_zero() || r.diff().is_zero() { k.c.text_muted }
@@ -204,6 +208,7 @@ pub fn grid(s: &App, d: &Data, k: &Kit, w: &Window, width: f32) -> El {
     let ids: Rc<Vec<String>> =
         Rc::new(grid.rows.iter().map(|r| format!("cat-{}", r.category)).chain(["total".to_owned()]).collect());
     let count = ids.len();
+    let selected = s.expenses.grid.cursor().and_then(|id| ids.iter().position(|row| row == id));
     let row_h = k.text_size(28.0);
     let height = k.text_size(30.0) + row_h * count as f32 + 2.0;
     let kit = k.clone();
@@ -227,7 +232,7 @@ pub fn grid(s: &App, d: &Data, k: &Kit, w: &Window, width: f32) -> El {
     }
     table = table
         .column(TableColumn::new("total", "Total").flex(1.15).min(GRID_TOTAL_MIN).align(Align::End).resizable(false))
-        .cell(move |_: &App, i, col| {
+        .cell(move |s: &App, i, col| {
             let k = &kit;
             let total_row = i >= g.rows.len();
             let font = if total_row { k.ty.text_small_medium } else { k.ty.text_small };
@@ -244,16 +249,23 @@ pub fn grid(s: &App, d: &Data, k: &Kit, w: &Window, width: f32) -> El {
                 }
             };
             let font = if col == "total" { k.ty.text_small_medium } else { font };
-            if amount.is_zero() {
-                return Cell::el(text("–").font(font).color(k.c.text_faint).align(Align::End).w_full());
-            }
-            Cell::el(MoneyText::new(amount, "").whole().compact_if_huge().style(font).build(k).w_full())
+            let value = if amount.is_zero() {
+                text("–").font(font).color(k.c.text_faint).align(Align::End)
+            } else {
+                let figure = MoneyText::new(amount, "").compact_if_huge().style(font);
+                if small(amount) { figure } else { figure.whole() }.build(k)
+            };
+            let exact = amount.format(s.symbol());
+            Cell::el(value.w_full().help(exact.clone()).label(exact))
         });
     // The pinned column and sticky header paint the kit's base fill; make it the card's.
     let mut on_card = k.clone();
     on_card.c.bg_base = card_fill(k);
     let table = table.build(s, &on_card).h(height);
-    let rounded = format!("Rounded to whole {}", s.symbol());
+    let mut rounded = format!("Rounded to whole {}", s.symbol());
+    if selected != Some(grid.rows.len()) {
+        rounded.push_str(&format!(" · Total {}", grid.total.format(s.symbol())));
+    }
     let note = if grid_scrolls(width, n_months) {
         row()
             .key("expenses/grid/scrolls")
@@ -264,5 +276,21 @@ pub fn grid(s: &App, d: &Data, k: &Kit, w: &Window, width: f32) -> El {
     } else {
         text(rounded).font(k.ty.small).color(k.c.text_muted).single_line()
     };
-    col().key("expenses/grid").w_full().gap(8.0).child(col().w_full().clip_rounded(k.radius.md).child(table)).child(note)
+    // The kit table has one Tab stop and an arrow-key row cursor. Give the selected
+    // row's exact figures in reading order without adding a Tab stop for every cell.
+    let detail = selected.map(|i| {
+        let (name, amounts, total) = match grid.rows.get(i) {
+            Some(r) => (names.get(i).map_or("", String::as_str), &r.months, r.total),
+            None => ("Total", &grid.months, grid.total),
+        };
+        let mut values = vec![format!("{name} {}", total.format(s.symbol()))];
+        for (bucket, m) in grid.buckets.iter().zip(amounts).filter(|(_, m)| !m.is_zero()) {
+            let when = if calendar { bucket.from.month_short().to_owned() } else { bucket.from.month_year() };
+            values.push(format!("{when} {}", m.format(s.symbol())));
+        }
+        text(values.join(" · ")).font(k.ty.small).color(k.c.text_base).wrap().w_full()
+            .key("expenses/grid/detail").role("status")
+    });
+    col().key("expenses/grid").w_full().gap(8.0).child(col().w_full().clip_rounded(k.radius.md).child(table))
+        .child(note).children(detail)
 }

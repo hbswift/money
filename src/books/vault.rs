@@ -125,9 +125,8 @@ pub struct Vault {
     log: Log,
     /// Tests: the Keychain refuses to delete (a failure the in-memory one can't have).
     refuse_deletes: Arc<std::sync::atomic::AtomicBool>,
-    /// Books (by salt) whose unlock-window key the Keychain wouldn't delete when they were
-    /// locked: for the rest of this session that key opens nothing, until the book is
-    /// unlocked with its password or a fingerprint. ("Locked here" has to mean locked.)
+    /// Books (by salt) where a lock could not finish removing the window.
+    /// Only a password or fingerprint can re-enable automatic opening.
     kept: Arc<Mutex<Vec<String>>>,
 }
 
@@ -137,6 +136,17 @@ fn kind(service: &str) -> &'static str {
 }
 
 impl Vault {
+    /// Apply before the store tries the first remembered unlock. A recovery
+    /// quit can finish before the queued lock reaches the Keychain.
+    pub fn with_blocked_windows(mut self, ids: &[String]) -> Self {
+        self.kept = Arc::new(Mutex::new(ids.to_vec()));
+        self
+    }
+
+    pub fn blocked_windows(&self) -> Vec<String> {
+        self.kept.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
     /// The real one: the Mac's Keychain (in a headless run, Rune's in-memory stand-in) and
     /// Touch ID, with the log the app writes.
     pub fn system(policy: LockAfter, guard: WindowGuard, log: Log) -> Vault {
@@ -354,9 +364,9 @@ impl Vault {
     /// Merely opening a book never extends its window.
     pub fn recall(&self, e: &Envelope) -> Option<(Lock, Security)> {
         let id = e.salt_id();
-        // Locked this session, though the Keychain kept its key: the key isn't used.
+        // A manual lock takes priority even if the Keychain still has the key.
         if self.kept.lock().unwrap_or_else(PoisonError::into_inner).contains(&id) {
-            self.log.line("keychain", "an unlock-window item the Keychain wouldn't delete: it isn't used");
+            self.log.line("keychain", "a blocked unlock-window item: it isn't used");
             return None;
         }
         let item = self.read(WINDOW, &id)?;
@@ -428,8 +438,7 @@ impl Vault {
     }
 
     /// Forgets the window's key ("Lock now", an expired window): the book asks again.
-    /// `Err`: the Keychain kept it, so until its time is up the book may still open without
-    /// its password at the next launch.
+    /// `Err`: the Keychain kept it. Also block the window through preferences.
     pub fn forget_window(&self, id: &str) -> Result<(), String> {
         let said = self.delete(WINDOW, id);
         if said.is_err() {

@@ -2,6 +2,7 @@
 
 use super::Tab;
 use crate::app::{App, Route, Scene};
+use crate::model::prices::Price;
 use crate::model::{AccountCategory, Balance, Data, Money, demo};
 
 pub const SCENES: &[Scene] = &[
@@ -10,6 +11,12 @@ pub const SCENES: &[Scene] = &[
     ("networth-extreme", |s| *s = App::scene(demo::extreme(), Route::NetWorth)),
     ("networth-no-snapshot", |s| *s = App::scene(accounts_only(), Route::NetWorth)),
     ("networth-one-snapshot", |s| *s = App::scene(one_snapshot(), Route::NetWorth)),
+    ("networth-negative", |s| {
+        let mut data = Data::new_file();
+        let id = data.add_account("Spending", AccountCategory::Cash);
+        data.record_balance(demo::today(), id, Money::from_units(-50));
+        *s = App::scene(data, Route::NetWorth);
+    }),
     ("networth-archived", |s| {
         *s = App::scene(demo::data(), Route::NetWorth);
         s.networth.show_archived = true;
@@ -73,7 +80,7 @@ pub const SCENES: &[Scene] = &[
         if let Some(f) = &mut s.networth.add {
             f.name.set_text("Store card");
             f.category = crate::model::AccountCategory::CreditCard;
-            f.balance.set_text("-45.10");
+            f.balance.set_text("-120");
         }
     }),
     ("networth-holding-add", |s| {
@@ -122,12 +129,21 @@ pub const SCENES: &[Scene] = &[
         use crate::model::prices::QuoteError as E;
         refreshed_scene(s, &[("VTI", Err(E::Offline)), ("VXUS", Err(E::Offline)), ("AAPL", Err(E::Offline)), ("BND", Err(E::Offline))]);
     }),
+    ("networth-holding-priced", |s| {
+        account_scene(s, "Brokerage");
+        if let Some(h) = s.data.holdings.iter_mut().find(|h| h.ticker == "VTI") {
+            h.quantity = crate::model::holdings::Quantity::parse("0.5").unwrap_or_default();
+            h.value = Money::from_cents(101);
+            h.quote = Some(crate::model::prices::Quote { price: Price::sample(2.01), currency: "USD".into(), at: 1_795_190_400 });
+            s.networth.holding = Some(super::HoldingForm::edit(h));
+        }
+    }),
     ("networth-account-priced", |s| {
         refreshed_scene(s, &[("VTI", Ok(296.1)), ("VXUS", Ok(69.4)), ("AAPL", Ok(248.3)), ("BND", Ok(72.8))]);
         s.networth.account = s.data.accounts.iter().find(|a| a.name == "Brokerage").map(|a| a.id);
         // One holding quoted in another currency: left as typed, and it says so.
         if let Some(h) = s.data.holdings.iter_mut().find(|h| h.ticker == "BND") {
-            h.quote = Some(crate::model::prices::Quote { price: 57.2, currency: "GBP".into(), at: 1_795_190_400 });
+            h.quote = Some(crate::model::prices::Quote { price: Price::sample(57.2), currency: "GBP".into(), at: 1_795_190_400 });
         }
     }),
     // ---- Crypto and metals (canned prices) ----
@@ -158,7 +174,7 @@ pub const SCENES: &[Scene] = &[
         new_account_scene(s);
         s.networth.account = None;
         s.data.allow_prices_in("USD");
-        let answers = [(crate::model::prices::Ask::Ticker("VTI".into()), Ok(crate::model::prices::Quote { price: 296.1, currency: "USD".into(), at: 1_795_190_400 }))];
+        let answers = [(crate::model::prices::Ask::Ticker("VTI".into()), Ok(crate::model::prices::Quote { price: Price::sample(296.1), currency: "USD".into(), at: 1_795_190_400 }))];
         let (report, undo) = s.data.apply_prices(s.today, &answers, "USD");
         s.prices.undo = (!report.priced.is_empty()).then_some(undo);
         s.prices.state = crate::prices::State::Done(Box::new(report));
@@ -181,7 +197,7 @@ pub const SCENES: &[Scene] = &[
         let at = 1_795_190_400;
         let mut answers: Vec<_> = [("VTI", 296.1), ("VXUS", 69.4), ("AAPL", 248.3), ("BND", 72.8), ("GC=F", 3_781.0), ("SI=F", 44.2)]
             .iter()
-            .map(|(t, p)| (Ask::Ticker((*t).into()), Ok(Quote { price: *p, currency: "USD".into(), at })))
+            .map(|(t, p)| (Ask::Ticker((*t).into()), Ok(Quote { price: Price::sample(*p), currency: "USD".into(), at })))
             .collect();
         answers.extend(["bitcoin", "ethereum"].iter().map(|id| (Ask::Coin((*id).into()), Err(QuoteError::RateLimited))));
         let (report, undo) = s.data.apply_prices(s.today, &answers, "USD");
@@ -224,6 +240,7 @@ pub const SCENES: &[Scene] = &[
         s.open_update_balances(None);
         if let (Some(f), Some(last)) = (&mut s.networth.update, s.data.latest_snapshot()) {
             f.date = crate::ui::DateDraft::new(last.date);
+            f.follow_date(&s.data);
         }
     }),
     ("networth-update-invalid", |s| {
@@ -325,7 +342,7 @@ fn refreshed_scene(s: &mut App, answers: &[(&str, Result<f64, crate::model::pric
     *s = App::scene(crate::model::demo_more::held(), Route::NetWorth);
     s.data.allow_prices_in("USD");
     let answers: Vec<_> =
-        answers.iter().map(|(t, r)| (Ask::Ticker((*t).into()), r.clone().map(|price| Quote { price, currency: "USD".into(), at: 1_795_190_400 }))).collect();
+        answers.iter().map(|(t, r)| (Ask::Ticker((*t).into()), r.clone().map(|price| Quote { price: Price::sample(price), currency: "USD".into(), at: 1_795_190_400 }))).collect();
     let (report, undo) = s.data.apply_prices(s.today, &answers, "USD");
     s.prices.undo = report.snapshot.then_some(undo);
     s.prices.rest_until = s.vault_now() + crate::prices::REST;

@@ -41,11 +41,11 @@ impl Worker {
     /// never replaced by a readable file from here (only [`Job::SetPassword`] removes a
     /// password): without its key the save is refused.
     /// True when the file it replaced was kept in the history (the day's first change).
-    pub(super) fn write_book(&self, target: &Path, data: &Data) -> std::io::Result<bool> {
+    pub(super) fn write_book(&mut self, target: &Path, data: &Data) -> std::io::Result<bool> {
         if self.locked_out(target) {
             return Err(std::io::Error::other("the book is locked"));
         }
-        self.replace_book(target, data, self.keys.get(target).as_ref(), None)
+        self.replace_book(target, data, self.keys.get(target).as_ref(), false)
     }
 
     /// The envelope of the encrypted book at `path`, if it is one and whole.
@@ -103,7 +103,7 @@ impl Worker {
             (_, Some(k)) => Access::Key(k),
             (_, None) => Access::None,
         };
-        let (opened, lock) = folder::open_with(&path, access);
+        let (opened, lock) = folder::open_with(&path, access, self.owns_folder, &mut self.revisions);
         let mut changed = false;
         let mut replies = Vec::new();
         match opened {
@@ -192,7 +192,7 @@ impl Worker {
         // book, and no half-written one in either direction.
         // A change of password replaces the file like any save: the day's first keeps the
         // file as it was (with its old password, or readable) in the history.
-        let kept = self.replace_book(&path, data, lock.as_ref(), Some(old.as_ref())).map_err(|e| Some(format!("Money couldn't rewrite the book's file ({e})")))?;
+        let kept = self.replace_book(&path, data, lock.as_ref(), true).map_err(|e| Some(format!("Money couldn't rewrite the book's file ({e})")))?;
         if kept {
             self.after_keep();
         }
@@ -219,9 +219,8 @@ impl Worker {
 
     /// "Lock now", or the set time running out: gives up the book's key and its unlock window.
     /// Touch ID, where it is on for the book, stays on: a fingerprint opens it again.
-    /// Only when its file is there to show a lock screen for: a book whose file has gone
-    /// (moved away in Finder) stays open, keeps its key, and is written again, encrypted, by
-    /// its next save.
+    /// Only when its file is there to show a lock screen for. A missing book stays open
+    /// with its key so the owner can recover an encrypted copy.
     pub(super) fn lock_book(&mut self, name: String) -> Vec<Reply> {
         let path = folder::book_path(&self.root, &name);
         let Some(lock) = self.keys.get(&path) else {
@@ -232,7 +231,7 @@ impl Worker {
         };
         let Some(envelope) = Self::envelope(&path) else {
             let why = format!(
-                "Money couldn't lock \u{201c}{name}\u{201d}: its file can't be read where it was ({}). The book stays open, and your next change writes it there again, encrypted.",
+                "Money couldn't lock \u{201c}{name}\u{201d}: its file can't be read where it was ({}). The book stays open. You can export an encrypted copy.",
                 path.display()
             );
             return vec![Reply::LockRefused { name, why, writes: self.lock().writes }];

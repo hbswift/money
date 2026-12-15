@@ -28,6 +28,8 @@ use crate::ui::{EmptyState, Screen, TopBar, buttons, icons, page};
 /// Retirement's transient view state.
 #[derive(Default)]
 pub struct Ui {
+    /// A valid edit affects the answer before it affects the book.
+    preview: Option<(Input, crate::model::retire::Retirement)>,
     /// Fields being typed in.
     pub cells: Vec<(Input, Cell)>,
     pub scenario_menu: SelectState,
@@ -109,7 +111,10 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     }
     let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
     let width = crate::ui::page_width(cx.window_size().0, sidebar);
-    let answer = s.data.retirement_answer(s.today);
+    let answer = match &s.retirement.preview {
+        Some((_, r)) => r.is_ready().then(|| crate::model::retire::answer(r, &s.data.retirement_pots(), s.today.year())),
+        None => s.data.retirement_answer(s.today),
+    };
     if answer.is_some() {
         let annual = buttons::secondary("Year by year").icon(&icons::CALENDAR)
             .on_press(|_: &mut App, tx: &mut Tx| jump(tx, "retirement/years-head"))

@@ -38,9 +38,14 @@ pub const READ_ONLY: &str = "This book was saved by a newer Money. You can look 
 pub const UNREADABLE: &str = "Open this book in a newer Money to see all its data.";
 
 impl App {
-    /// Whether nothing in the open book may be changed: a newer Money saved it.
+    /// A failed folder lock also prevents managing files and maintaining backups.
+    pub fn folder_read_only(&self) -> bool {
+        self.books.no_folder || self.store.as_ref().is_some_and(|store| !store.owns_folder)
+    }
+
+    /// A newer book may still be renamed or copied if the folder is ours.
     pub fn read_only(&self) -> bool {
-        self.data.is_newer() || self.books.newer.is_some()
+        self.folder_read_only() || self.data.is_newer() || self.books.newer.is_some()
     }
 
     /// Shows `name` as a newer book this build can't read: nothing of it is in memory.
@@ -90,7 +95,7 @@ fn exported(s: &App, k: &Kit) -> Option<El> {
 
 /// The full-width line directly under the toolbar while a newer book is open.
 pub fn banner(s: &App, k: &Kit) -> Option<El> {
-    if !s.data.is_newer() || s.books.newer.is_some() || s.book.is_none() {
+    if s.folder_read_only() || !s.data.is_newer() || s.books.newer.is_some() || s.book.is_none() {
         return None;
     }
     let line = row()
@@ -134,7 +139,7 @@ pub fn screen(s: &App, k: &Kit, n: &Newer) -> Screen {
         .child(head)
         .child(text(UNREADABLE).font(k.ty.ui).color(k.c.text_base).wrap().role("status"))
         .child(text("Money hasn\u{2019}t changed its file. A copy keeps everything in it.").font(k.ty.ui).color(k.c.text_muted).wrap())
-        .child(row().child(export_button(k, "books/unreadable/export")))
+        .children((!s.folder_read_only()).then(|| row().child(export_button(k, "books/unreadable/export"))))
         .children(exported(s, k));
     let body = col().w_full().h_full().items_center().px(theme::PAGE_PAD).pt(56.0).child(panel);
     TopBar::new(n.name.clone()).subtitle("Saved by a newer Money").over(body)

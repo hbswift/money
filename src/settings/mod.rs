@@ -20,7 +20,7 @@ use rune_kit::{Button, ButtonVariant, ControlSize, Kit, Select, SelectAppearance
 use crate::app::{App, Route, Scene};
 use crate::books::folder::file_name;
 use crate::books::manage::when;
-use crate::books::new_book::{code, shorten_home, size_words};
+use crate::books::new_book::{shorten_home, size_words};
 use crate::model::currency::{CURRENCIES, Currency};
 use crate::model::{Money, demo};
 use crate::ui::book::{book_tile, color_choice, icon_choice};
@@ -141,7 +141,7 @@ fn reveal_label() -> &'static str {
 fn this_book(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     let name = s.book_name().to_owned();
     let rename_target = name.clone();
-    let rename = small("Rename…")
+    let rename = small("Rename…").disabled(s.folder_read_only())
         .on_press(move |s: &mut App, _: &mut Tx| s.open_rename_book(&rename_target))
         .build(k)
         .key("settings/rename");
@@ -149,7 +149,7 @@ fn this_book(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         .gap(10.0)
         .items_center()
         .child(book_tile(k, s.book_color(), s.book_icon(), 22.0))
-        .child(text(name.clone()).font(k.ty.ui_medium).color(k.c.text_base))
+        .child(text(name.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate().shrink().min_w(0.0).help(name.clone()))
         .child(rename);
     let colours = color_choice(k, "settings/color", s.book_color(), |s: &mut App, c| s.set_book_color(c));
     let icons_row = icon_choice(k, "settings/icon", s.book_icon(), s.book_color(), |s: &mut App, i| s.set_book_icon(i));
@@ -202,7 +202,7 @@ fn this_book(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
                 .build(k)
                 .key("settings/reveal");
             // An encrypted book's copy is encrypted too, with the same password.
-            let export = small("Export a copy…")
+            let export = small("Export a copy…").disabled(s.folder_read_only())
                 .on_press(|s: &mut App, tx: &mut Tx| s.export_copy(tx))
                 .build(k)
                 .key("settings/export");
@@ -219,7 +219,7 @@ fn this_book(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
             let csv = csv.on_press(|s: &mut App, _: &mut Tx| s.open_csv_export(None))
                 .build(k)
                 .key("settings/export-csv");
-            c = c.child(row().gap(8.0).pt(4.0).child(reveal).child(export).child(csv));
+            c = c.child(row().w_full().flex_wrap().gap(8.0).pt(4.0).child(reveal).child(export).child(csv));
             match &s.books.exported {
                 Some(Ok(dest)) => c = c.child(text(format!("Exported a copy to {}.", shorten_home(dest))).font(k.ty.small).color(k.c.text_muted).wrap().role("status")),
                 Some(Err(e)) => c = c.child(text(e.clone()).font(k.ty.small).color(k.c.danger.fg).wrap().role("alert")),
@@ -242,14 +242,14 @@ fn this_book(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         .child(line(k, "settings/password", "Password", security::password(s, k, layer)))
         .child(line(k, "settings/prices", "Prices", security::prices(s, k, layer)))
         .child(line(k, "settings/file", "File", file))
-        .child(line(k, "settings/book-backups", "Backups", crate::backups::settings_lines::book_line(s, k)))
+        .children((!s.folder_read_only()).then(|| line(k, "settings/book-backups", "Backups", crate::backups::settings_lines::book_line(s, k))))
 }
 
 /// `roomy`: the page is wide enough for the size and date columns too. Near the smallest
 /// window only the book, its file and its actions fit.
 fn all_books(s: &App, k: &Kit, layer: &mut Vec<El>, roomy: bool) -> El {
     // A new book is another book: on while this one can't be changed.
-    let new = { let _looking = crate::ui::edits::looking(); buttons::section_add("New book…") }.on_press(|s: &mut App, _: &mut Tx| s.open_new_book()).build(k).key("settings/new-book");
+    let new = { let _looking = crate::ui::edits::looking(); buttons::section_add("New book…") }.disabled(s.folder_read_only()).on_press(|s: &mut App, _: &mut Tx| s.open_new_book()).build(k).key("settings/new-book");
     let head = |t: &str, w: Option<f32>, end: bool| {
         let t = text(t.to_owned()).font(k.ty.small).color(k.c.text_muted);
         let t = if end { t.align(rune::Align::End) } else { t };
@@ -264,19 +264,21 @@ fn all_books(s: &App, k: &Kit, layer: &mut Vec<El>, roomy: bool) -> El {
         .py(8.0)
         .gap(12.0)
         .child(head("Book", None, false))
-        .child(head("File", Some(150.0), false))
+        .children(roomy.then(|| head("File", Some(150.0), false)))
         .children(roomy.then(|| head("Size", Some(64.0), true)))
         .children(roomy.then(|| head("Last changed", Some(140.0), false)))
         .child(row().w(220.0).a11y_hidden());
     let rows = crate::books::switcher::entries(s).into_iter().map(|e| {
         let listed = s.books.list.iter().find(|b| b.name == e.name);
+        let file = file_name(&e.name);
+        let filename = || row().shrink().min_w(0.0).px(4.0).radius(4.0).fill(k.c.hover)
+            .child(text(file.clone()).font(theme::tabular(k.ty.mono)).color(k.c.text_base)
+                .help(file.clone()).single_line().truncate().shrink().min_w(0.0));
         let mut name = row()
-            .grow(1.0)
-            .w(0.0)
             .gap(10.0)
             .items_center()
             .child(book_tile(k, e.color, e.icon, 22.0))
-            .child(text(e.name.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate().shrink().min_w(0.0));
+            .child(text(e.name.clone()).help(e.name.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate().shrink().min_w(0.0));
         if e.open {
             name = name.child(row().px(6.0).radius(4.0).fill(k.c.hover).child(text("Open").font(k.ty.small_medium).color(k.c.text_muted)));
         }
@@ -290,7 +292,7 @@ fn all_books(s: &App, k: &Kit, layer: &mut Vec<El>, roomy: bool) -> El {
                     .child(text(protection.label()).font(k.ty.small).color(k.c.text_muted)),
             );
         } else if e.net_worth.is_none() {
-            name = name.child(text("Can't be read").font(k.ty.small).color(k.c.danger.fg));
+            name = name.child(text("Unavailable").font(k.ty.small).color(k.c.danger.fg));
         }
         let size = listed.map(|b| size_words(b.size)).unwrap_or_default();
         let changed = listed.and_then(|b| b.modified).map(|t| when(t, s.today)).unwrap_or_default();
@@ -302,8 +304,8 @@ fn all_books(s: &App, k: &Kit, layer: &mut Vec<El>, roomy: bool) -> El {
             );
         }
         actions = actions
-            .child(buttons::section_action("Rename…").on_press(move |s: &mut App, _: &mut Tx| s.open_rename_book(&r)).build(k).key(format!("settings/books/{}/rename", e.name)))
-            .child(buttons::section_action("Delete…").on_press(move |s: &mut App, _: &mut Tx| s.open_delete_book(&d)).build(k).key(format!("settings/books/{}/delete", e.name)));
+            .child(buttons::section_action("Rename…").disabled(s.folder_read_only()).on_press(move |s: &mut App, _: &mut Tx| s.open_rename_book(&r)).build(k).key(format!("settings/books/{}/rename", e.name)))
+            .child(buttons::section_action("Delete…").disabled(s.folder_read_only()).on_press(move |s: &mut App, _: &mut Tx| s.open_delete_book(&d)).build(k).key(format!("settings/books/{}/delete", e.name)));
         row()
             .key(format!("settings/books/{}", e.name))
             .w_full()
@@ -312,8 +314,14 @@ fn all_books(s: &App, k: &Kit, layer: &mut Vec<El>, roomy: bool) -> El {
             .gap(12.0)
             .items_center()
             .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak)
-            .child(name)
-            .child(row().w(150.0).child(code(k, &file_name(&e.name))))
+            .child(if roomy {
+                name.grow(1.0).w(0.0)
+            } else {
+                col().grow(1.0).w(0.0).gap(4.0)
+                    .child(name.w_full())
+                    .child(row().w_full().pl(32.0).child(filename()))
+            })
+            .children(roomy.then(|| row().w(150.0).child(filename())))
             .children(roomy.then(|| text(size).font(theme::tabular(k.ty.ui)).color(k.c.text_base).w(64.0).align(rune::Align::End)))
             .children(roomy.then(|| text(changed).font(k.ty.ui).color(k.c.text_base).w(140.0).single_line().truncate()))
             .child(actions)
@@ -377,7 +385,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         return crate::backups::view(s, cx, k, layer);
     }
     let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
-    let roomy = crate::ui::page_width(cx.window_size().0, sidebar) >= 760.0;
+    let roomy = crate::ui::page_width(cx.window_size().0, sidebar) >= 840.0;
     let sections = [this_book(s, k, layer), all_books(s, k, layer, roomy), mac::this_mac(s, k, layer)];
     TopBar::new("Settings").over(page(k, "settings", sections))
 }

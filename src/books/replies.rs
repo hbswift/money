@@ -8,6 +8,10 @@ impl App {
     /// Acts on a store reply (from `poll`).
     pub fn handle_reply(&mut self, reply: Reply) {
         match reply {
+            Reply::ReadOnly => {
+                self.books.busy = None;
+                self.notice = Some(super::migrate::NOT_ALONE.into());
+            }
             Reply::Listed(list) => self.books.list = list,
             Reply::WindowsCleared(guard) => {
                 if self.books.clearing_windows == Some(guard) {
@@ -33,8 +37,9 @@ impl App {
             // The book stays open, with why.
             Reply::LockRefused { why, writes, .. } => self.lock_was_refused(why, writes),
             Reply::KeyKept { name, why } => {
+                self.remember_view_now();
                 self.notice = Some(format!(
-                    "\u{201c}{name}\u{201d} is locked here, but Money couldn't remove its key from the Keychain ({why}). Until the time it was unlocked for is up, it may open without its password the next time Money is opened."
+                    "\u{201c}{name}\u{201d} is locked here, but Money couldn't remove its key from the Keychain ({why}). Money will also block automatic opening in this Mac’s preferences."
                 ));
             }
             Reply::WrongPassword { name } => {
@@ -114,7 +119,7 @@ impl App {
                         self.books.import = None;
                         self.books.first = Default::default();
                         self.open_book(name.clone(), data);
-                        self.forget_plain_offer(&name);
+                        self.forget_book_choices(&name);
                         self.books.created = empty.then_some(name);
                         self.route = Route::Overview;
                     }
@@ -160,7 +165,7 @@ impl App {
                             self.leave_book();
                             self.open_next(&name);
                         }
-                        self.forget_plain_offer(&name);
+                        self.forget_book_choices(&name);
                     }
                     Err(e) => {
                         self.books.delete = None;

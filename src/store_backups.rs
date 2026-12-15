@@ -160,29 +160,38 @@ impl Worker {
     /// Replaces the book at `target` with `data` (under `lock`), keeping the file it replaces
     /// in the history first when this is the day's first change. `always`: a change of
     /// password, kept even if the contents are the same. True when a copy was kept.
-    pub(super) fn replace_book(&self, target: &Path, data: &Data, lock: Option<&Lock>, always: Option<Option<&Lock>>) -> std::io::Result<bool> {
+    pub(super) fn replace_book(&mut self, target: &Path, data: &Data, lock: Option<&Lock>, always: bool) -> std::io::Result<bool> {
         let name = target.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         let now = self.local_now();
-        let mut kept = Keep::Nothing;
-        crate::books::write::replace(target, data, lock, || {
-            kept = match always {
-                Some(old) => history::keep_any(&self.root, &name, target, data, old, now)?,
-                None => history::keep(&self.root, &name, target, data, lock, now)?,
-            };
-            Ok(())
+        let Some(previous) = self.revisions.get(target) else {
+            if always {
+                return Err(std::io::Error::other(crate::books::revision::CONFLICT));
+            }
+            // A first save without an existing file can only create, never replace.
+            let bytes = folder::file_bytes(data, lock)?;
+            let next = crate::books::write::create_checked(target, &bytes, |tmp| crate::books::revision::verify(tmp, data, lock, &bytes))
+                .map_err(std::io::Error::other)?;
+            self.revisions.insert(target.to_owned(), next);
+            return Ok(false);
+        };
+        let (next, kept) = crate::books::revision::replace(target, previous, data, lock, |old| {
+            history::stage(&self.root, &name, old, data, (!always).then_some(lock), now)
         })?;
+        self.revisions.insert(target.to_owned(), next);
         Ok(matches!(kept, Keep::Copy(_)))
     }
 
     /// At quit, a save that failed only because no backup could be kept: the book is written
     /// without one (the edits outrank the history), read back as always, and that is logged
     /// and told to the next launch. Any other failure stands.
-    pub(super) fn unkept_at_quit(&self, target: &Path, data: &Data, e: std::io::Error) -> std::io::Result<bool> {
+    pub(super) fn unkept_at_quit(&mut self, target: &Path, data: &Data, e: std::io::Error) -> std::io::Result<bool> {
         let unkept = e.get_ref().is_some_and(|r| r.is::<history::KeepFailed>());
         if !self.quitting || !unkept || self.locked_out(target) {
             return Err(e);
         }
-        crate::books::write::replace(target, data, self.keys.get(target).as_ref(), || Ok(()))?;
+        let Some(previous) = self.revisions.get(target) else { return Err(e) };
+        let (next, _) = crate::books::revision::replace(target, previous, data, self.keys.get(target).as_ref(), |_| Ok(None))?;
+        self.revisions.insert(target.to_owned(), next);
         let name = target.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         self.log().line("save", format!("saved \u{201c}{name}\u{201d} at quit without a backup of the version it replaced ({e})"));
         self.lock().unkept.push(name);
@@ -249,9 +258,13 @@ impl Worker {
                     vec![self.backups(), Reply::FolderDone { path: None, failed: None }]
                 }
             }
+            Job::CheckReadable { name } => vec![self.readable_left(name), self.backups()],
             Job::RemoveReadable { name } => {
-                let (removed, failed) = history::remove_readable(&self.root, &name, now.date());
-                vec![Reply::ReadableRemoved { name, removed, failed }, self.backups()]
+                let reply = match history::remove_readable(&self.root, &name, now.date()) {
+                    Ok((removed, failed)) => Reply::ReadableRemoved { name, removed, failed },
+                    Err(_) => Reply::ReadableBackups { name, count: None },
+                };
+                vec![reply, self.backups()]
             }
             Job::ExportRaw { book, dest } => {
                 let path = folder::book_path(&self.root, &book);
@@ -266,11 +279,10 @@ impl Worker {
         }
     }
 
-    /// The book `name` has just been given a password: how many readable copies of it the
-    /// history still holds, when there are any.
-    pub(super) fn readable_left(&self, name: &str) -> Option<Reply> {
-        let count = history::readable(&self.root, name, self.local_today()).len();
-        (count > 0).then(|| Reply::ReadableBackups { name: name.to_owned(), count })
+    /// A failed inspection must never be mistaken for an empty history.
+    pub(super) fn readable_left(&self, name: String) -> Reply {
+        let count = history::readable(&self.root, &name, self.local_today()).ok().map(|paths| paths.len());
+        Reply::ReadableBackups { name, count }
     }
 
     /// A book was renamed: its history follows it.

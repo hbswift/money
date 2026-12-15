@@ -91,10 +91,22 @@ fn typing_searches_tags_tab_makes_a_chip_and_return_saves_the_bill() {
 }
 
 #[test]
+fn a_comma_adds_the_literal_text_even_when_a_match_is_highlighted() {
+    let mut rt = tagging();
+    type_text(&mut rt, "a");
+    assert!(rt.find("expenses/bill/tag-option-reimbursable").is_some());
+    type_text(&mut rt, ",b,");
+    assert_eq!(chips(&rt), ["a", "b"]);
+    assert_eq!(typed(&rt), "");
+    press(&mut rt, Key::Enter);
+    assert_eq!(rt.state.data.bills.last().unwrap().tags, ["a", "b"]);
+}
+
+#[test]
 fn a_comma_the_arrows_and_backspace_work_the_field_without_the_mouse() {
     let mut rt = tagging();
-    // A comma ends a tag: the highlighted row (the top match) is taken, and no comma is typed.
-    type_text(&mut rt, "re");
+    // A comma takes the book's spelling for an exact match.
+    type_text(&mut rt, "REIMBURSABLE");
     comma(&mut rt);
     assert_eq!((chips(&rt), typed(&rt).as_str()), (vec!["reimbursable".to_owned()], ""));
     // A comma with nothing typed does nothing.

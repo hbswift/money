@@ -84,6 +84,9 @@ impl TaxTreatment {
     }
 }
 
+/// Upper limit for entered and suggested retirement ages.
+pub const MAX_RETIRE_AGE: u32 = 110;
+
 /// One person: the year they were born (their age follows the calendar) and the age they
 /// would like to retire at.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -350,11 +353,21 @@ pub fn plan(r: &Retirement, pots: &[Pot], this_year: i32, shift: i32) -> Plan {
 /// The plan as asked, the earliest retirement that lasts, and the 4% rule beside them.
 pub fn answer(r: &Retirement, pots: &[Pot], this_year: i32) -> Answer {
     let asked = plan(r, pots, this_year, 0);
-    let first = r.people.first();
-    let age_now = first.map(|p| (this_year - p.born).max(0)).unwrap_or(0);
-    let asked_age = first.map(|p| p.retire_age as i32).unwrap_or(0);
-    // From retiring now up to the end age, the first shift whose plan lasts.
-    let earliest = (age_now..r.end_age as i32).find(|age| plan(r, pots, this_year, age - asked_age).lasts()).map(|a| a as u32);
+    // Move the requested ages together. Intersect the shifts each person's
+    // age field permits so the result can be applied in either partner order.
+    let earliest = r.people.first().and_then(|first| {
+        let mut soonest = i32::MIN;
+        let mut latest = i32::MAX;
+        for p in &r.people {
+            let age = (this_year - p.born).max(1);
+            let requested = p.retire_age as i32;
+            soonest = soonest.max(age - requested);
+            latest = latest.min(MAX_RETIRE_AGE as i32 - requested);
+        }
+        (soonest..=latest)
+            .find(|&shift| plan(r, pots, this_year, shift).lasts())
+            .map(|shift| (first.retire_age as i32 + shift) as u32)
+    });
     let needs = Money::from_cents(r.monthly_spend.cents().saturating_mul(12 * 25));
     Answer { four_percent: FourPercent { needs, has: asked.at_retirement }, asked, earliest }
 }

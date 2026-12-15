@@ -117,7 +117,7 @@ fn set_by_mouse_on_a_typed_payslip_then_cleared_the_page_is_as_it_was() {
     let mut rt = tall(App::scene(before.clone(), Route::Pay));
     assert_eq!(name_of(&rt, "pay/take-home"), "Take-home a year: $70,043.67");
     assert!(!shown_key(&rt, "pay/worked-federal") && !shown_key(&rt, "pay/tax-notes") && !shown_key(&rt, "pay/estimate-tables"));
-    assert!(shows_text(&rt.accessibility_json(), "set a filing status under Edit\u{2026} and Money works out federal income tax"), "the page says what it could work out");
+    assert!(shows_text(&rt.accessibility_json(), "Set a filing status under Edit Alex and Money works out federal income tax"), "the page says what it could work out");
 
     rt.click("pay/edit-person");
     frames(&mut rt, 3);
@@ -271,7 +271,7 @@ fn the_page_says_what_was_and_wasnt_worked_out() {
     // A state without a filing status: nothing is worked out, and the page says why.
     let rt = scene("pay-tax-needs-filing");
     assert!(!shown_key(&rt, "pay/worked-federal") && !shown_key(&rt, "pay/worked-state") && !shown_key(&rt, "pay/tax-notes/worked"));
-    assert_eq!(name_of(&rt, "pay/tax-notes/needs-filing"), "Oregon is set as Alex's state, but its income tax needs a filing status as well: choose one under Edit\u{2026}.");
+    assert_eq!(name_of(&rt, "pay/tax-notes/needs-filing"), "Oregon is set as Alex's state, but its income tax needs a filing status as well. Choose one under Edit Alex.");
 
     // A head of household in California: the single schedule, and what is known about the table.
     let rt = scene("pay-tax-caveats");
@@ -323,7 +323,7 @@ fn the_forms_help_follows_what_is_worked_out_for_the_person() {
     assert_eq!(help(&rt), "Texas has no income tax on wages. Choose a filing status to have federal income tax worked out.");
     rt.click("pay/person-form/submit");
     frames(&mut rt, 3);
-    assert_eq!(name_of(&rt, "pay/tax-notes/needs-filing"), "Texas is set as Alex's state and has no income tax on wages. Choose a filing status under Edit\u{2026} to have federal income tax worked out.");
+    assert_eq!(name_of(&rt, "pay/tax-notes/needs-filing"), "Texas is set as Alex's state and has no income tax on wages. Choose a filing status under Edit Alex to have federal income tax worked out.");
     // The page's general invitation promises a state's income tax only of a state that taxes
     // wages, and names the typed lines to remove as the federal or state income tax ones (a
     // local income tax line, which Money doesn't work out, stays).

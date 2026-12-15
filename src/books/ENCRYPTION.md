@@ -81,10 +81,21 @@ One JSON object, so a book is still one `.json` file:
 
 ## Writing
 
-Every save encrypts the whole book again with a fresh nonce and replaces the file atomically
-(temp file, fsync, rename), as plain books do. Setting or removing a password writes the new
-form to a temp file and renames it over the old one, so no readable copy is left beside it;
-if the write, the fsync or the rename fails, the temp file is removed.
+Every save encrypts the whole book again with a fresh nonce. The store syncs and
+verifies the staged file, checks the old file against the opened revision and atomically
+exchanges the two. It checks the displaced file before deleting it. Password changes use
+the same checks. An interrupted exchange can leave a hidden `.exchange` file, potentially
+readable during a password change. Startup identifies it for inspection because it could
+also contain an outside edit. An unconfirmed save keeps normal close and quit pending.
+A separate recovery file requires the open book’s key and is checked before quitting.
+
+If Money cannot read the backup catalog, it stops before encrypting a plain book.
+Otherwise its readable copy could end up in a deleted book’s history under a reused name.
+When earlier copies might be readable, the decision to keep or remove them survives
+a lock. Money remembers the book name and salt ID in this Mac’s preferences, then
+checks that history again after unlocking. An incomplete check warns that copies may
+still be readable and offers a new check before any removal.
+
 Changing the password derives a new key from a new salt. Copies made earlier still open with
 the old password; the app says so. An export of an encrypted book is encrypted with the same
 key (a fresh nonce). An encrypted file that is imported keeps its password but not its key:
@@ -130,6 +141,12 @@ saves and explains why. Automatic locks retry after a successful save or one min
 “Lock now” uses the same save check. A confirmed lock shows “Locked” in the switcher
 and Settings. Before Money checks a remembered unlock, it shows “Protected”. Neither
 state discloses a balance or contributes to the combined figure.
+
+If Money quits with a verified recovery copy while the store is still trying to
+lock the original, the Mac's preferences record that book's salt as blocked.
+The same record covers a Keychain item that couldn't be removed. Money checks
+it before the first remembered unlock on relaunch. Unlocking with a password
+or fingerprint clears that book's block. Other books keep their own deadlines.
 
 ## The key on this Mac (`vault.rs`)
 

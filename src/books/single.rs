@@ -21,8 +21,7 @@ pub struct DataLock {
 pub enum Held {
     /// Another copy of Money has it.
     Elsewhere,
-    /// The lock file couldn't be made or locked (an unwritable folder): the app goes on, as
-    /// it did before the lock, and its saves will say what is wrong.
+    /// The lock file couldn't be made or locked (an unwritable folder): open read-only.
     Io(std::io::Error),
 }
 

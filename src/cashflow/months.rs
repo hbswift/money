@@ -298,6 +298,9 @@ pub fn detail_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .in_book(s, k).width(466.0).open(true).only_looks()
         .description(month_words(p, false))
         .field(table);
+    if f.receipts == 0 {
+        dialog = dialog.field(note(k, "No income recorded for these dates. Record income to see Kept and the savings rate.").key("cashflow/month/no-income"));
+    }
     for g in &gaps {
         dialog = dialog.field(super::loans::gap_note(s, k, g.debt, g.month, true));
     }

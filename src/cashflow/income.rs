@@ -93,15 +93,27 @@ pub fn page(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> Vec<El> {
     let mut out: Vec<El> = chip.into_iter().collect();
     let recent = s.data.recent_receipts();
     if !recent.is_empty() {
-        let mut buttons = row().gap(12.0).flex_wrap();
-        for r in recent {
+        let mut buttons = row().w_full().gap(12.0).flex_wrap();
+        for r in &recent {
             let (source, amount, note, date) = (r.source.clone(), r.amount, r.note.clone(), r.date);
+            // Two recent entries may differ only by the note they fill. Show that
+            // difference alongside each button, even for long notes with a shared prefix.
+            let same_label = recent.iter().any(|other| {
+                r.id != other.id && r.source_label() == other.source_label() && r.amount == other.amount
+            });
+            let mut spoken = format!("Use {} income of {} from {}", r.source_label(), amount.format(s.symbol()), date.short());
+            let description = if note.is_empty() { "No note".to_owned() } else { format!("Note “{note}”") };
+            if same_label { spoken.push_str(&format!(", {description}")); }
             let label = format!("{}  \u{b7}  {}\u{2026}", r.source_label(), r.amount.format(s.symbol()));
-            buttons = buttons.child(Button::new(label).variant(ButtonVariant::Neutral).icon(&icons::PLUS)
+            let button = Button::new(label).variant(ButtonVariant::Neutral).icon(&icons::PLUS)
                 .disabled(crate::ui::edits::locked())
                 .on_press(move |s: &mut App, tx: &mut Tx| s.open_receipt_from(&source, amount, &note, date, tx))
-                .build(k).label(format!("Use {} income of {} from {}", r.source_label(), r.amount.format(s.symbol()), r.date.short()))
-                .key(format!("cashflow/recent-{}", r.id)));
+                .build(k).label(spoken).key(format!("cashflow/recent-{}", r.id));
+            buttons = buttons.child(if same_label {
+                row().w_full().items_center().gap(12.0)
+                    .child(button.max_w(290.0))
+                    .child(text(description).font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).min_w(0.0).a11y_hidden())
+            } else { button });
         }
         out.push(col().w_full().gap(12.0)
             .child(row().w_full().gap(12.0).items_center()

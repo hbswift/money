@@ -45,6 +45,7 @@ fn three_things_typed_give_an_answer_from_the_books_accounts_and_are_saved() {
     type_text(&mut rt, "65");
     press(&mut rt, Key::Tab);
     type_text(&mut rt, "5,500");
+    press(&mut rt, Key::Enter);
     let d = &rt.state.data;
     assert_eq!(d.retire.people.iter().map(|p| (p.born, p.retire_age)).collect::<Vec<_>>(), [(1984, 65)]);
     assert_eq!(d.retire.monthly_spend, Money::from_cents(550_000));
@@ -201,6 +202,7 @@ fn a_partner_is_added_and_removed_and_bad_input_is_refused_under_its_field() {
     type_text(&mut rt, "38");
     press(&mut rt, Key::Tab);
     type_text(&mut rt, "58");
+    press(&mut rt, Key::Enter);
     let p = rt.state.data.retire.people[1].clone();
     assert_eq!((demo::today().year() - p.born, p.retire_age), (38, 58));
     let a = rt.state.data.retirement_answer(demo::today()).unwrap_or_else(|| panic!("ready"));
@@ -374,9 +376,9 @@ fn the_last_chart_point_matches_the_final_year_and_try_age_recalculates_the_plan
     rt.update(|_, tx| tx.focus("retirement/in/retire-0", false));
     frames(&mut rt, 2);
     press(&mut rt, Key::Up);
-    assert_eq!(rt.state.data.retire.people[0].retire_age, 65);
+    assert_eq!(rt.state.retirement_preview().people[0].retire_age, 65);
     press(&mut rt, Key::Down);
-    assert_eq!(rt.state.data.retire.people[0].retire_age, 64);
+    assert_eq!(rt.state.retirement_preview().people[0].retire_age, 64);
 }
 
 #[test]
@@ -416,8 +418,50 @@ fn typing_the_first_plan_at_minimum_width_keeps_the_field_in_view() {
     press(&mut rt, Key::Tab);
     type_text(&mut rt, "5,500");
     frames(&mut rt, 20);
-    assert_eq!(rt.state.data.retire.monthly_spend, Money::from_cents(550_000));
+    assert_eq!(rt.state.retirement_preview().monthly_spend, Money::from_cents(550_000));
     assert!(rt.find("retirement/verdict").is_some());
     let (_, y) = rt.find("retirement/in/spend").unwrap_or_else(|| panic!("missing spending"));
     assert!((80.0..544.0).contains(&y), "spending scrolled offscreen to {y}");
+}
+
+#[test]
+fn try_applies_both_earliest_ages_in_either_partner_order() {
+    for (asked, suggested) in [([65, 62], [63, 60]), ([62, 65], [60, 63])] {
+        let mut d = demo_more::retiring();
+        d.retire.monthly_spend = Money::from_units(100);
+        d.retire.people = asked.map(|retire_age| crate::model::retire::Retiree {
+            name: String::new(), born: demo::today().year() - 60, retire_age,
+        }).to_vec();
+        let mut rt = tall(d);
+        assert!(shows_text(&rt.accessibility_json(), &format!("Try {} & {}", suggested[0], suggested[1])));
+        rt.click("retirement/try-age");
+        frames(&mut rt, 2);
+        let ages = rt.state.data.retire.people.iter().map(|p| p.retire_age).collect::<Vec<_>>();
+        assert_eq!(ages, suggested);
+        assert!(rt.find("retirement/try-age").is_none());
+    }
+}
+
+#[test]
+fn a_narrow_accounts_list_keeps_the_balance_by_its_name_and_the_tax_choice_below() {
+    use crate::ui::theme::TextSize;
+    for size in [TextSize::Default, TextSize::Largest] {
+        let mut app = App::scene(demo_more::retiring(), Route::Retirement);
+        app.text_size = size;
+        let mut rt = crate::rune_app().init(move || app)
+            .headless_runtime(size.min_window((860.0, 560.0)), rune::Env::new(true, 1.0));
+        rt.frame(0.0);
+        let checked = format!("retirement/account-{}", id(&rt, "Brokerage"));
+        let unchecked = format!("retirement/account-{}", id(&rt, "Home"));
+        rt.update(|_, tx| tx.scroll_center_in_instant("retirement/page", "retirement/accounts"));
+        frames(&mut rt, 3);
+        for key in [&checked, &unchecked] {
+            let (_, y) = rt.find(&format!("{key}/counts")).unwrap();
+            let (_, amount_y) = rt.find(&format!("{key}/balance")).unwrap();
+            assert!((y - amount_y).abs() <= 1.0, "{key} at {y}, balance at {amount_y}");
+        }
+        let (_, tax_y) = rt.find(&format!("{checked}/tax")).unwrap();
+        let (_, amount_y) = rt.find(&format!("{checked}/balance")).unwrap();
+        assert!(tax_y > amount_y + 20.0);
+    }
 }

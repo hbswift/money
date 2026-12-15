@@ -85,6 +85,7 @@ pub struct Plot {
     x_labels: Vec<(usize, String)>,
     height: f32,
     zero: bool,
+    readout_below: Option<usize>,
     hovered: Option<usize>,
     hover: Option<Hover>,
 }
@@ -114,6 +115,7 @@ impl Plot {
             x_labels: Vec::new(),
             height: 160.0,
             zero: false,
+            readout_below: None,
             hovered: None,
             hover: None,
         }
@@ -167,6 +169,13 @@ impl Plot {
     pub fn history(mut self) -> Self {
         self.area = true;
         self.end_dot()
+    }
+
+    /// Reserve a row below the axes for the readout. It doubles as the legend for
+    /// the selected snapshot while the pointer is outside the chart.
+    pub fn readout_below(mut self, selected: Option<usize>) -> Self {
+        self.readout_below = selected;
+        self
     }
 
     /// Points to mark with a ring; with two, the stretch between them is shaded.
@@ -421,7 +430,10 @@ impl Plot {
             root = root.label(l.clone());
         }
         // Keep targets stationary as the pointer moves through them.
-        if let Some(i) = self.hovered.filter(|&i| i < n && !forecast_tip) {
+        if let Some(selected) = self.readout_below.filter(|&i| i < n) {
+            let i = self.hovered.filter(|&i| i < n).unwrap_or(selected);
+            root = root.child(self.readout(k, i).mt(5.0).gap(7.0));
+        } else if let Some(i) = self.hovered.filter(|&i| i < n && !forecast_tip) {
             root = root.child(self.readout(k, i).absolute(0.0, 0.0).radius(10.0)
                 .px(10.0).py(6.0).fill(theme::card_fill(k)).border(1.0, k.c.border_weak)
                 .shadow(3.0, 12.0, k.c.black.alpha(0.09)));

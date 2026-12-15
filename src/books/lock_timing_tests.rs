@@ -48,7 +48,7 @@ fn a_plain_book_whose_file_was_replaced_by_an_encrypted_one_keeps_the_app_in_it(
     assert!(matches!(replies.first(), Some(Reply::Opened { name, result: Err(e) }) if name == "Nora" && e.contains("stayed")), "{replies:?}");
     assert!(store.error().is_some_and(|e| e.contains("the book is locked")));
     assert_eq!(std::fs::read(&home).ok(), Some(put), "and the file put there is untouched");
-    assert!(store.flush(WAIT));
+    assert!(!store.flush(WAIT));
 }
 
 // ---- R4 ----
@@ -116,6 +116,11 @@ fn a_refused_lock_is_asked_for_again_a_minute_on_and_forgotten_with_a_new_window
         }
         s.submit_password_form();
     });
+    settle(&mut rt);
+    assert!(!path.exists(), "a password change cannot revive a missing book");
+    assert!(rt.state.books.password_form.as_ref().and_then(|f| f.error.as_ref()).is_some_and(|e| e.contains("outside Money")));
+    std::fs::rename(&away, &path).unwrap();
+    rt.update(|s, _| s.submit_password_form());
     settle(&mut rt);
     assert!(rt.state.books.password_form.is_none() && opens_with(&dir, "Private", "second").is_ok());
     assert_eq!(rt.state.books.lock_refused, None, "a new window: the old refusal no longer holds the timer");

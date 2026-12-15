@@ -172,6 +172,6 @@ pub fn this_mac(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         .child(line(k, "settings/appearance-line", "Appearance", appearance(s, k)))
         .child(line(k, "settings/text-size-line", "Text size", text_size(s, k)))
         .child(line(k, "settings/lock-after-line", "Ask for a book's password again", lock_after(s, k, layer)))
-        .child(line(k, "settings/backups", "Backups", crate::backups::mac_line(s, k)))
+        .children((!s.folder_read_only()).then(|| line(k, "settings/backups", "Backups", crate::backups::mac_line(s, k))))
         .child(line(k, "settings/log", "Log file", log_file(s, k)))
 }

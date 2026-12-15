@@ -57,9 +57,60 @@ fn demo_scene(s: &mut App) {
     *s = App::scene(demo::data(), Route::Expenses);
 }
 
+/// Two completed years with a refund and a 40-cent January overage.
+pub(super) fn cents() -> App {
+    use crate::model::{Money, budgets::Cadence, expenses::BillInput};
+
+    let mut s = App::scene(Data::new_file(), Route::Expenses);
+    for (year, month, day, name, cents, payee) in [
+        (2024, 1, 15, "Electricity", 10000, "City Power"),
+        (2024, 3, 10, "Groceries", 20000, "Costco"),
+        (2025, 1, 15, "Electricity", 12000, "City Power"),
+        (2025, 1, 20, "Groceries", 8040, "Costco"),
+        (2025, 2, 15, "Electricity", 11000, "City Power"),
+        (2025, 2, 18, "Internet", 6000, "Fiberlink"),
+        (2025, 3, 5, "Groceries", 15025, "costco"),
+        (2025, 3, 9, "Housing", 100000, ""),
+        (2025, 6, 1, "Groceries", -2000, "Costco"),
+    ] {
+        if let Some(c) = s.data.categories.iter().find(|c| c.name == name) {
+            s.data.add_bill(BillInput {
+                date: Date::new(year, month, day).unwrap_or(s.today),
+                category: c.id, amount: Money::from_cents(cents),
+                payee: payee.into(), tags: vec![], note: String::new(), debt: None,
+            });
+        }
+    }
+    for c in s.data.categories.clone() {
+        let target = match c.name.as_str() {
+            "Groceries" | "Electricity" => (Money::from_units(100), Cadence::Monthly),
+            "Housing" => (Money::from_units(1200), Cadence::Yearly),
+            _ => continue,
+        };
+        s.data.set_targets(2025, &[(c.id, Some(target))]);
+    }
+    s.set_spending_period(Choice::Year(2025));
+    s.expenses.budget_place = Some(super::budgets::Place { year: 2025, month: 1, grid_end: 1 });
+    s
+}
+
 /// Headless scenes for this screen (`--scene <name>`).
 pub const SCENES: &[Scene] = &[
     ("expenses", demo_scene),
+    ("expenses-one-month", |s| {
+        *s = cents();
+        dates_scene_keep(s, (2025, 1, 1), (2025, 1, 31));
+        s.expenses.hover = Some(0);
+    }),
+    ("expenses-overage", |s| {
+        *s = cents();
+        s.set_expenses_view(super::View::Budgets);
+    }),
+    ("expenses-grid-cents", |s| {
+        *s = cents();
+        s.expenses.grid_tab = true;
+        s.expenses.grid.select("total");
+    }),
     ("expenses-spending", home_scene),
     ("expenses-payees", payees_scene),
     ("expenses-payees-list", payees_scene),
@@ -289,6 +340,11 @@ pub const SCENES: &[Scene] = &[
             f.payee.set_text("Municipal Water");
         }
         s.submit_bill_form_and_stay();
+    }),
+    ("expenses-add-category", |s| {
+        demo_scene(s);
+        s.open_add_bill();
+        if let Some(f) = &mut s.expenses.form { f.category_menu.open(); }
     }),
     ("expenses-add-invalid", |s| {
         demo_scene(s);

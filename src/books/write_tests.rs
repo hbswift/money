@@ -19,6 +19,19 @@ fn temp_files_are_this_processs_own_and_never_books() {
 }
 
 #[test]
+fn a_new_copy_never_replaces_a_file_created_while_it_was_being_checked() {
+    let dir = TempDir::new("write-new");
+    let path = dir.0.join("Copy.json");
+    let result = create_checked(&path, b"local", |tmp| {
+        assert_eq!(std::fs::read(tmp)?, b"local");
+        std::fs::write(&path, b"outside")
+    });
+    assert!(matches!(result, Err(PlaceError::Exists)));
+    assert_eq!(std::fs::read(path).unwrap(), b"outside");
+    assert_eq!(dir.files(), ["Copy.json"]);
+}
+
+#[test]
 fn a_save_reads_its_file_back_before_it_replaces_the_book() {
     let dir = TempDir::new("write-verify");
     let path = book_path(&dir.0, "Home");
@@ -96,8 +109,7 @@ fn a_book_saved_by_this_build_opens_read_only_in_the_build_before() {
 #[test]
 fn a_fetched_price_reads_back_the_same_so_the_book_saves_and_saves_again() {
     // Prices as Yahoo and CoinGecko write them (a float32 widened, more digits than an f64
-    // holds). serde_json's default parser can read such a number a hair off what it wrote, and
-    // the read-back would then refuse every save of the book (`float_roundtrip` is on).
+    // holds). Keep the actual decimal, including any exponent, through verified saves.
     let dir = TempDir::new("write-quote");
     let path = book_path(&dir.0, "Home");
     let mut d = crate::model::demo_more::held();
@@ -113,11 +125,106 @@ fn a_fetched_price_reads_back_the_same_so_the_book_saves_and_saves_again() {
     assert!(priced >= 2, "the demo holds enough holdings to carry the prices");
     write(&path, &d).unwrap_or_else(|e| panic!("{e}"));
     let back = read(&path).unwrap_or_else(|e| panic!("{e:?}"));
-    let quotes = |d: &Data| d.holdings.iter().filter_map(|h| h.quote.as_ref().map(|q| q.price.to_bits())).collect::<Vec<_>>();
+    let quotes = |d: &Data| d.holdings.iter().filter_map(|h| h.quote.as_ref().map(|q| q.price.clone())).collect::<Vec<_>>();
     assert_eq!(quotes(&back), quotes(&d));
     // Reopened and saved again (and again), it still reads back the same.
     write(&path, &back).unwrap_or_else(|e| panic!("{e}"));
     let again = read(&path).unwrap_or_else(|e| panic!("{e:?}"));
     write(&path, &again).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(quotes(&again), quotes(&d));
+}
+
+fn no_rename(_: &Path, _: &Path) -> Result<(), PlaceError> {
+    Err(PlaceError::Io(io::ErrorKind::Unsupported.into()))
+}
+
+fn no_links(_: &Path, _: &Path) -> io::Result<()> {
+    Err(rustix::io::Errno::PERM.into())
+}
+
+#[test]
+fn external_copies_on_disks_without_links_or_exclusive_rename_reopen_with_their_own_revision() {
+    use crate::books::{folder, revision};
+    let key = Lock::with_cost("example only", Cost::TEST).unwrap();
+    let data = demo::data();
+    for lock in [None, Some(&key)] {
+        let dir = TempDir::new("write-external");
+        let path = dir.0.join("Copy.json");
+        let bytes = file_bytes(&data, lock).unwrap();
+        let check = |file: &Path| revision::verify(file, &data, lock, &bytes);
+        let written = create_on(&path, &bytes, check, Destination::External, no_rename, no_links).unwrap();
+        assert_eq!(written.check(&path).unwrap(), bytes);
+        assert_eq!(fs::metadata(&path).unwrap().mode() & 0o777, 0o600);
+        assert_eq!(dir.files(), ["Copy.json"]);
+        assert_eq!(read(&path).is_err(), lock.is_some());
+        let access = if lock.is_some() { Access::Password("example only") } else { Access::None };
+        let (reopened, reopened_key) = folder::read_with(&path, access).unwrap();
+        assert_eq!(reopened_key.is_some(), lock.is_some());
+        assert_eq!(to_bytes(&reopened).unwrap(), to_bytes(&data).unwrap());
+    }
+}
+
+#[test]
+fn only_external_copies_can_fall_back_and_only_after_both_operations_are_unsupported() {
+    let dir = TempDir::new("write-atomic");
+    let path = dir.0.join("Home.json");
+    let checked = |tmp: &Path| {
+        assert_ne!(tmp, path);
+        assert!(!path.exists());
+        Ok(fs::symlink_metadata(tmp)?.ino())
+    };
+    assert!(create_on(&path, b"book", checked, Destination::Book, no_rename, no_links).is_err());
+    assert!(create_on(&path, b"copy", checked, Destination::External, no_rename, |_, _| Err(io::Error::other("disk error"))).is_err());
+    assert!(dir.files().is_empty());
+    let ino = create_on(&path, b"linked", checked, Destination::External, no_rename, |a, b| fs::hard_link(a, b)).unwrap();
+    assert_eq!(ino, fs::metadata(&path).unwrap().ino());
+    fs::remove_file(&path).unwrap();
+    let ino = create_external_checked(&path, b"normal", checked).unwrap();
+    assert_eq!(ino, fs::metadata(&path).unwrap().ino());
+    assert_eq!(dir.files(), ["Home.json"]);
+}
+
+#[test]
+fn direct_copy_refuses_an_existing_file_even_if_it_arrived_during_publication() {
+    let dir = TempDir::new("write-race");
+    let path = dir.0.join("Copy.json");
+    let result = create_on(&path, b"copy", |_| Ok(()), Destination::External, no_rename, |_, dest| {
+        fs::write(dest, b"outside")?;
+        Err(io::ErrorKind::Unsupported.into())
+    });
+    assert!(matches!(result, Err(PlaceError::Exists)));
+    assert!(matches!(create_external_checked(&path, b"local", |_| Ok(())), Err(PlaceError::Exists)));
+    assert_eq!(fs::read(path).unwrap(), b"outside");
+    assert_eq!(dir.files(), ["Copy.json"]);
+}
+
+#[test]
+fn failed_direct_writes_and_checks_clean_up_only_our_own_file() {
+    let dir = TempDir::new("write-direct");
+    let path = dir.0.join("Copy.json");
+    let failed = create_direct(&path, |file| {
+        file.write_all(b"partial")?;
+        Err::<(), _>(io::Error::other("disk full"))
+    });
+    assert!(failed.is_err());
+    assert!(dir.files().is_empty());
+    for outside in [false, true] {
+        let check = |file: &Path| {
+            assert_eq!(fs::read(file)?, b"copy");
+            if file != path { return Ok(()); }
+            if outside {
+                let other = dir.0.join("outside");
+                fs::write(&other, b"outside")?;
+                fs::rename(other, file)?;
+            }
+            Err(io::Error::other("verification failed"))
+        };
+        assert!(create_on(&path, b"copy", check, Destination::External, no_rename, no_links).is_err());
+        if outside {
+            assert_eq!(fs::read(&path).unwrap(), b"outside");
+            assert_eq!(dir.files(), ["Copy.json"]);
+        } else {
+            assert!(dir.files().is_empty());
+        }
+    }
 }

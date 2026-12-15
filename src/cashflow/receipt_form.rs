@@ -254,7 +254,11 @@ fn receipt_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ReceiptForm) {
         }
         top = top.child(pay);
     }
-    let date = DateInput::new(&f.date).inline(false).label("Date").key("cashflow/receipt/date").build(k, layer, |s: &mut App| &mut form(s).date);
+    let date = DateInput::new(&f.date).inline(false).label("Date").key("cashflow/receipt/date")
+        .build_with_submit(k, layer, |s: &mut App| {
+            let ui = &mut s.cashflow;
+            ui.form.as_mut().map_or(&mut ui.closed_date, |f| &mut f.date)
+        }, |s| { s.save_receipt(false, false); });
     let sources = super::source_input::shown(s, f);
     let details = col().w_full().px(15.0).radius(14.0).fill(theme::card_fill(k)).border(1.0, k.c.border_weak)
         .child(line(k, "Source", source_field(k, f, &sources), f.source.error.as_ref(), false))

@@ -18,6 +18,8 @@ pub mod scenes;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod entry_tests;
+#[cfg(test)]
 mod stack_tests;
 #[cfg(test)]
 mod period_tests;
@@ -50,6 +52,8 @@ pub struct Ui {
     pub last_dates: Option<Period>,
     /// The receipt form, while open.
     pub form: Option<ReceiptForm>,
+    /// The kit may call the date edit lens on blur after Return closed the form.
+    closed_date: crate::ui::DateDraft,
     /// The receipt waiting for delete confirmation.
     pub delete: Option<ReceiptId>,
     /// A receipt the form would record again: waiting for "Record again".

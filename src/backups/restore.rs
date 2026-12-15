@@ -219,14 +219,14 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ImportBook, o: &Origin)
             let kind = if p.encrypted { "Encrypted" } else { "Readable" };
             let new_file = file_name(&f.name);
             let after = if p.encrypted {
-                format!(" with the same password. {} and this backup stay unchanged.", o.book)
+                " with the same password. This backup and any existing books stay unchanged."
             } else {
-                format!(" without a password. {} and this backup stay unchanged.", o.book)
+                " without a password. This backup and any existing books stay unchanged."
             };
             d = d
                 .field(becomes(s, k, f))
                 .field(note(k, true, format!("{kind} Money file \u{b7} {day}"), Some(summary_words(p))))
-                .field(file_sentence(k, "Money creates ", &new_file, &after));
+                .field(file_sentence(k, "Money creates ", &new_file, after));
         }
         Some(Err(ReadError::Locked { .. })) => d = d.field(becomes(s, k, f)).field(password(k, f, o)),
         Some(Err(e)) => {

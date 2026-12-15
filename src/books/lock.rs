@@ -162,7 +162,7 @@ impl App {
     }
 
     pub fn open_password_form(&mut self, step: PasswordStep) {
-        if !self.is_locked() && self.book.is_some() {
+        if !self.is_locked() && self.book.is_some() && !self.read_only() {
             self.books.password_form = Some(PasswordForm::new(step));
         }
     }
@@ -190,6 +190,7 @@ impl App {
             },
         };
         let name = self.book_name().to_owned();
+        self.finish_forecast_inputs();
         let data = Box::new(self.data.clone());
         if !self.send_job(Job::SetPassword { name: name.clone(), data, current, new }, Busy::Securing(name))
             && let Some(f) = &mut self.books.password_form
@@ -254,6 +255,7 @@ impl App {
         // and whether or not turning it on then works: offer Touch ID. Never again after
         // that, "Lock now" included; Settings has the switch.
         if let Some(s) = &security
+            && !self.folder_read_only()
             && !self.books.system_lock
             && !self.books.idle_due
             && s.can_touch_id
@@ -266,6 +268,7 @@ impl App {
             self.touch_id_was_offered(&id);
         }
         self.books.security = security;
+        self.resume_readable_choice(name);
         self.arm_lock_timer();
     }
 }

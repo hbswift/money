@@ -32,12 +32,12 @@ pub(super) fn build(s: &App, k: &Kit, plan: &Plan, width: f32) -> El {
     let n = plan.rows.len();
     let at = plan.years_to_retire as usize;
     let first = plan.rows.first().and_then(|r| r.ages.first()).copied().unwrap_or_default();
-    let couple = s.data.retire.people.len() > 1;
+    let couple = s.retirement_preview().people.len() > 1;
     let title = if couple { format!("Both retired · {}", s.today.year() + at as i32) }
         else { format!("Retire at {}", first + at as u32) };
     let labels = (0..=n).map(|i| {
         let year = s.today.year() + i as i32;
-        let ages = s.data.retire.people.iter().map(|p| (year - p.born).max(0).to_string()).collect::<Vec<_>>().join(" & ");
+        let ages = s.retirement_preview().people.iter().map(|p| (year - p.born).max(0).to_string()).collect::<Vec<_>>().join(" & ");
         format!("{year}, age {ages}")
     });
     let values = plan.rows.iter().map(|y| y.start).chain([plan.left()]).collect();

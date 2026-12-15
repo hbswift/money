@@ -15,6 +15,7 @@ pub const REBUILT: &str = "Money\u{2019}s list of backups couldn\u{2019}t be rea
 
 impl App {
     fn backup_job(&self, job: Job) -> bool {
+        if self.folder_read_only() { return false; }
         match &self.store {
             Some(store) => {
                 store.run(job);
@@ -113,23 +114,42 @@ impl App {
         }
     }
 
-    /// Remove the readable copies (window 07's destructive button).
-    pub fn remove_readable_backups(&mut self) {
+    /// A lock dismisses the dialog. Recount after authentication before offering to
+    /// remove anything, even when the lock happened during the password change.
+    pub fn resume_readable_choice(&mut self, name: &str) {
+        if self.backups.readable.is_none()
+            && self.security().is_some_and(|s| self.books.pending_readable.get(name) == Some(&s.id))
+            && self.backup_job(Job::CheckReadable { name: name.into() })
+        {
+            self.backups.readable = Some(Readable { book: name.into(), count: None, busy: true, failed: 0 });
+        }
+    }
+
+    /// Check again is always non-destructive. Only the counted confirmation can remove.
+    pub fn check_or_remove_readable(&mut self, remove: bool) {
         let Some(r) = &mut self.backups.readable else { return };
-        if r.busy {
+        if r.busy || r.count.is_some() != remove {
             return;
         }
         r.busy = true;
-        let job = Job::RemoveReadable { name: r.book.clone() };
+        let name = r.book.clone();
+        let job = if remove { Job::RemoveReadable { name } } else { Job::CheckReadable { name } };
         if !self.backup_job(job) {
             self.backups.readable = None;
         }
     }
 
+    fn finish_readable_choice(&mut self, name: &str) {
+        self.backups.readable = None;
+        if self.books.pending_readable.remove(name).is_some() {
+            self.remember_view_now();
+        }
+    }
+
     /// Keep backups (window 07's safe answer, and its Escape).
     pub fn keep_readable_backups(&mut self) {
-        if self.backups.readable.as_ref().is_some_and(|r| !r.busy) {
-            self.backups.readable = None;
+        if let Some(r) = self.backups.readable.take_if(|r| !r.busy) {
+            self.finish_readable_choice(&r.book);
         }
     }
 
@@ -169,7 +189,14 @@ impl App {
             }
             Reply::ReadableBackups { name, count } => {
                 // Asked over the book it is about, not over another opened meanwhile.
-                if self.book.as_deref() == Some(name.as_str()) {
+                if self.book.as_ref() != Some(&name) || self.is_locked() {
+                    return;
+                }
+                if count == Some(0) {
+                    self.finish_readable_choice(&name);
+                } else if let Some(id) = self.security().map(|s| s.id.clone()) {
+                    self.books.pending_readable.insert(name.clone(), id);
+                    self.remember_view_now();
                     self.backups.readable = Some(Readable { book: name, count, busy: false, failed: 0 });
                 }
             }
@@ -179,11 +206,11 @@ impl App {
                     return;
                 }
                 if failed == 0 {
-                    self.backups.readable = None;
+                    self.finish_readable_choice(&name);
                 } else if let Some(r) = self.backups.readable.as_mut().filter(|r| r.book == name) {
                     r.busy = false;
                     r.failed = failed;
-                    r.count = failed;
+                    r.count = Some(failed);
                 }
                 if removed > 0 {
                     self.backups.said = Some(if removed == 1 { "Removed 1 readable backup.".to_owned() } else { format!("Removed {removed} readable backups.") });

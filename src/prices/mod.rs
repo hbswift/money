@@ -23,6 +23,8 @@ pub mod source;
 mod tests;
 #[cfg(test)]
 mod more_tests;
+#[cfg(test)]
+mod decimal_tests;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -272,7 +274,12 @@ pub fn button(s: &App, k: &Kit) -> Option<El> {
             .icon(&icons::REFRESH)
             .help(help)
             .disabled(s.prices.running() || resting)
-            .on_press(|s: &mut App, _: &mut Tx| s.refresh_prices())
+            .on_press(|s: &mut App, tx: &mut Tx| {
+                s.refresh_prices();
+                // Land the progress strip and the chart below it together. The currency
+                // question, if needed, still opens like any other dialog.
+                if s.prices.running() { tx.instant(); }
+            })
             .build(k)
             .key("prices/refresh"),
     )
@@ -304,7 +311,7 @@ pub fn summary(s: &App, r: &Report) -> (String, Vec<String>, bool) {
     } else if r.priced.is_empty() {
         ("No prices were refreshed, so no snapshot was made.".to_owned(), false)
     } else {
-        let when = r.as_of.map(|at| format!(", quoted {}", clock_words(at.max(0) as u64, s.vault_now()))).unwrap_or_default();
+        let when = r.as_of.filter(|&at| at > 0).map(|at| format!(", latest quote {}", clock_words(at as u64, s.vault_now()))).unwrap_or_default();
         if r.snapshot {
             (format!("{} of {} prices refreshed{when} \u{b7} saved as today's snapshot", r.answered, r.asked), true)
         } else {

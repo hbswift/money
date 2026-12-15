@@ -21,6 +21,7 @@ mod journal;
 pub mod folder;
 pub mod import;
 pub mod write;
+pub mod revision;
 pub mod keys;
 mod inactivity;
 pub mod lock;
@@ -136,6 +137,8 @@ pub struct Ui {
     /// The book on screen was saved by a newer Money in a form this build can't read
     /// (`guard`): its page shows in place of its screens.
     pub newer: Option<guard::Newer>,
+    /// The running app could not locate a writable data folder.
+    pub no_folder: bool,
     /// The open book's lock, when it has a password (`None`: a plain file).
     pub security: Option<vault::Security>,
     /// The set / change / remove password dialog, while open.
@@ -149,6 +152,9 @@ pub struct Ui {
     /// While a book has no password it has no salt. Track the offer by its name until
     /// it gets a new salt. This never enables Touch ID or remembers a key.
     pub touch_id_asked_plain: std::collections::BTreeSet<String>,
+    /// An unanswered readable-backup decision survives locking. The name identifies
+    /// its history and the salt distinguishes this book from a replacement.
+    pub pending_readable: std::collections::BTreeMap<String, String>,
     /// How long books stay unlocked on this Mac (a preference of this Mac's, not the book's).
     pub lock_after: vault::LockAfter,
     /// Duration changes queued behind an open may precede its reply on screen.

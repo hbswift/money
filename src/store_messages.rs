@@ -63,6 +63,8 @@ pub enum Job {
     SetFolder { path: Option<PathBuf> },
     /// Try the extra folder again with the copies that wait for it.
     RetryFolder,
+    /// Check again after a lock or when Money could not inspect the history.
+    CheckReadable { name: String },
     /// Remove the book `name`'s readable copies from the history on this Mac.
     RemoveReadable { name: String },
 }
@@ -71,6 +73,8 @@ pub enum Job {
 /// [`Reply::Listed`].
 #[derive(Debug)]
 pub enum Reply {
+    /// The data folder could not be locked. No file operation ran.
+    ReadOnly,
     Listed(Vec<BookFile>),
     WindowsCleared(crate::books::vault::WindowGuard),
     DurationApplied,
@@ -92,8 +96,7 @@ pub enum Reply {
     /// doesn't ask again on its timer until another has).
     LockRefused { name: String, why: String, writes: u64 },
     /// The book was locked here, but the Keychain kept the key of its unlock window, which
-    /// hasn't run out: it may still open without its password at the next launch. Follows
-    /// the [`Reply::Locked`].
+    /// hasn't run out. Block it in preferences too. Follows the [`Reply::Locked`].
     KeyKept { name: String, why: String },
     /// The password given to unlock `name` isn't its password. Nothing was changed.
     WrongPassword { name: String },
@@ -120,9 +123,9 @@ pub enum Reply {
     /// "Checking folder…" can go. `failed`: why the folder chosen wasn't made the extra
     /// folder.
     FolderDone { path: Option<PathBuf>, failed: Option<String> },
-    /// A password was just set on `name` and `count` readable copies of it are left in the
-    /// history: the app asks what to do with them.
-    ReadableBackups { name: String, count: usize },
+    /// How many copies of `name` still need a decision after setting a password.
+    /// None means inspection failed. Only Some(0) confirms there are none.
+    ReadableBackups { name: String, count: Option<usize> },
     /// The readable copies of `name`: how many were removed, how many couldn't be.
     ReadableRemoved { name: String, removed: usize, failed: usize },
 }

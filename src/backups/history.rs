@@ -27,6 +27,7 @@
 //!   a path or a hidden name), and a folder found on disk is taken as a history only if it
 //!   holds copies.
 
+use std::io;
 use std::path::{Path, PathBuf};
 
 use chrono::{NaiveDate, NaiveDateTime};
@@ -34,7 +35,7 @@ use serde::{Deserialize, Serialize};
 
 use super::state::{Copy, Failure, Folder, History, State, Status};
 use crate::books::crypt::Lock;
-use crate::books::folder;
+use crate::books::{folder, write};
 use crate::model::book::{lenient_color, lenient_icon};
 use crate::model::retention::{self, Kept};
 use crate::model::{BookColor, BookIcon, Data, Date};
@@ -213,11 +214,19 @@ fn remove_copy(file: &Path) -> bool {
 impl Catalog {
     /// Reads the catalog of `root` (none: an empty one). One that can't be parsed is kept
     /// aside and made again from the folders found.
-    pub fn load(root: &Path, today: NaiveDate) -> std::io::Result<Catalog> {
+    pub fn load(root: &Path, today: NaiveDate) -> io::Result<Catalog> {
+        let mut c = Self::read(root)?;
+        // Ordinary history operations can use the known folders even if discovery
+        // is incomplete. A password check must know whether discovery succeeded.
+        c.discover(root, today).ok();
+        Ok(c)
+    }
+
+    fn read(root: &Path) -> io::Result<Catalog> {
         let path = backups_dir(root).join(CATALOG);
         let bytes = match std::fs::read(&path) {
             Ok(b) => b,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Catalog::found(root, Catalog::default(), today)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Catalog::default()),
             Err(e) => return Err(e),
         };
         match serde_json::from_slice::<Catalog>(&bytes) {
@@ -228,58 +237,67 @@ impl Catalog {
                 if let Some(x) = &mut c.extra {
                     x.pending.retain(|p| plain_copy(p));
                 }
-                Ok(Catalog::found(root, c, today))
+                Ok(c)
             }
             Err(_) => {
                 folder::set_aside(&path)?;
                 let c = Catalog { rebuilt: true, ..Catalog::default() };
                 c.save(root).ok();
-                Ok(Catalog::found(root, c, today))
+                Ok(c)
             }
         }
     }
 
-    /// `c` with an entry for every folder in Backups it doesn't know (a catalog lost or
-    /// damaged): a deleted book from `today`, unless a book in the folder has its name. When
-    /// it adds any, the catalog is written, so a found book's 60 days start once.
-    fn found(root: &Path, c: Catalog, today: NaiveDate) -> Catalog {
-        let known = c.books.len();
-        let c = Catalog::adopt(root, c, today);
-        if c.books.len() != known {
-            c.save(root).ok();
-        }
-        c
-    }
-
-    fn adopt(root: &Path, mut c: Catalog, today: NaiveDate) -> Catalog {
-        c.version = 1;
-        let Ok(entries) = std::fs::read_dir(backups_dir(root)) else { return c };
+    /// Adopt unknown folders after losing a catalog. Record a deleted book's
+    /// date once. An inaccessible folder might contain the book we are looking for.
+    fn discover(&mut self, root: &Path, today: NaiveDate) -> io::Result<()> {
+        self.version = 1;
+        let entries = match std::fs::read_dir(backups_dir(root)) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(e),
+        };
         let live = folder::names(root);
         // A Books folder that can't be read says nothing about which books are gone.
         let books_read = std::fs::read_dir(folder::books_dir(root)).is_ok();
-        for e in entries.filter_map(Result::ok) {
-            let Some(dir) = e.file_name().to_str().map(str::to_owned) else { continue };
-            // Only a folder that holds copies is taken as a book's history.
-            if !e.file_type().is_ok_and(|t| t.is_dir()) || !plain_folder(&dir) || c.books.iter().any(|b| b.folder == dir) || copies_in(&e.path()).is_empty() {
-                continue;
-            }
-            // Named for its newest copy: a renamed book's later copies carry its new name.
-            let name = copies_in(&e.path()).last().and_then(|(_, p)| p.file_stem()).map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| dir.clone());
-            let deleted = (books_read && !live.iter().any(|n| same(n, &name))).then(|| Date::from_naive(today));
-            c.books.push(Entry { folder: dir, name, color: BookColor::default(), icon: BookIcon::default(), deleted });
+        let known = self.books.len();
+        let mut result = Ok(());
+        for entry in entries {
+            let found = entry.and_then(|e| {
+                let Some(dir) = e.file_name().to_str().map(str::to_owned) else { return Ok(()) };
+                if !plain_folder(&dir) || self.books.iter().any(|b| b.folder == dir) || !e.file_type()?.is_dir() {
+                    return Ok(());
+                }
+                // Only a folder holding copies is a history. A renamed book's
+                // newest copy carries its new name.
+                let copies = copy_entries(&e.path())?.collect::<io::Result<Vec<_>>>()?;
+                let Some((_, path)) = copies.into_iter().max_by_key(|(at, _)| *at) else { return Ok(()) };
+                let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| dir.clone());
+                let deleted = (books_read && !live.iter().any(|n| same(n, &name))).then(|| Date::from_naive(today));
+                self.books.push(Entry { folder: dir, name, color: BookColor::default(), icon: BookIcon::default(), deleted });
+                Ok(())
+            });
+            result = result.and(found);
         }
-        c
+        if self.books.len() != known {
+            self.save(root).ok();
+        }
+        result
     }
 
     /// Writes the catalog (a temp file renamed over it).
     pub fn save(&self, root: &Path) -> std::io::Result<()> {
-        let path = backups_dir(root).join(CATALOG);
-        let mut bytes = serde_json::to_vec_pretty(self).map_err(std::io::Error::other)?;
-        bytes.push(b'\n');
-        let tmp = crate::books::write::write_tmp(&path, &bytes)?;
+        let (tmp, path) = self.stage(root)?;
         std::fs::rename(&tmp, &path).inspect_err(|_| {
             std::fs::remove_file(&tmp).ok();
         })
+    }
+
+    fn stage(&self, root: &Path) -> io::Result<(PathBuf, PathBuf)> {
+        let path = backups_dir(root).join(CATALOG);
+        let mut bytes = serde_json::to_vec_pretty(self).map_err(io::Error::other)?;
+        bytes.push(b'\n');
+        Ok((write::write_tmp(&path, &bytes)?, path))
     }
 
     /// The live book `name`'s entry.
@@ -314,23 +332,34 @@ impl Catalog {
 /// The copies in a book's folder: when each was made and its file, oldest first. A link (the
 /// book's folder, a copy's folder or its file) is never followed.
 fn copies_in(dir: &Path) -> Vec<(NaiveDateTime, PathBuf)> {
-    if !real_dir(dir) {
-        return Vec::new();
-    }
-    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
-    let mut copies: Vec<(NaiveDateTime, PathBuf)> = entries
-        .filter_map(Result::ok)
-        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
-        .filter_map(|e| {
-            let at = NaiveDateTime::parse_from_str(e.file_name().to_str()?, STAMP).ok()?;
-            let file = std::fs::read_dir(e.path()).ok()?.filter_map(Result::ok).filter(|f| f.file_type().is_ok_and(|t| t.is_file())).map(|f| f.path()).find(|p| {
-                p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.ends_with(".json") && !n.starts_with('.'))
-            })?;
-            Some((at, file))
-        })
-        .collect();
+    let mut copies: Vec<_> = copy_entries(dir).into_iter().flatten().filter_map(Result::ok).collect();
     copies.sort_by_key(|(at, _)| *at);
     copies
+}
+
+/// Listing and retention are best effort. Checking for readable backups needs
+/// the same recognition rules, but must see errors on individual entries too.
+fn copy_entries(dir: &Path) -> io::Result<impl Iterator<Item = io::Result<(NaiveDateTime, PathBuf)>>> {
+    let entries = match std::fs::symlink_metadata(dir) {
+        Ok(m) if m.is_symlink() => None,
+        Ok(_) => Some(std::fs::read_dir(dir)?),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e),
+    };
+    Ok(entries.into_iter().flatten().filter_map(|entry| entry.and_then(copy_at).transpose()))
+}
+
+fn copy_at(entry: std::fs::DirEntry) -> io::Result<Option<(NaiveDateTime, PathBuf)>> {
+    let Ok(at) = NaiveDateTime::parse_from_str(&entry.file_name().to_string_lossy(), STAMP) else { return Ok(None) };
+    if entry.file_type()?.is_dir() {
+        for file in std::fs::read_dir(entry.path())? {
+            let file = file?;
+            if file.file_name().to_str().is_some_and(|n| n.ends_with(".json") && !n.starts_with('.')) && file.file_type()?.is_file() {
+                return Ok(Some((at, file.path())));
+            }
+        }
+    }
+    Ok(None)
 }
 
 /// Removes the copies of `dir` the retention rules no longer keep on `today`.
@@ -375,7 +404,7 @@ fn plain_of(bytes: &[u8], lock: Option<&Lock>) -> Option<Vec<u8>> {
     e.open_with(lock?).ok()
 }
 
-/// What [`keep`] did.
+/// What [`commit`] did.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Keep {
     /// Nothing to keep: no file yet, today's copy already kept, or nothing changed.
@@ -387,36 +416,30 @@ pub enum Keep {
 /// Keeps the file at `path` (the book `name`'s, about to be replaced by `data`) in the
 /// history, if this is the first change of the day. Called just before the replacement:
 /// an error here stops it.
+#[cfg(test)]
 pub fn keep(root: &Path, name: &str, path: &Path, data: &Data, lock: Option<&Lock>, now: NaiveDateTime) -> std::io::Result<Keep> {
-    keep_if(root, name, path, data, Some(lock), now)
-}
-
-/// [`keep`] for a change of password (`old`: the lock the file had): a replacement even when
-/// what is inside stays the same.
-pub fn keep_any(root: &Path, name: &str, path: &Path, data: &Data, old: Option<&Lock>, now: NaiveDateTime) -> std::io::Result<Keep> {
-    let _ = old;
-    keep_if(root, name, path, data, None, now)
-}
-
-/// `compare`: the lock to read the old file with to see whether anything changed (`None`:
-/// don't look, keep it).
-fn keep_if(root: &Path, name: &str, path: &Path, data: &Data, compare: Option<Option<&Lock>>, now: NaiveDateTime) -> std::io::Result<Keep> {
-    let failed = |e: std::io::Error| std::io::Error::other(KeepFailed(name.to_owned(), e.kind()));
-    // Something other than a file at the book's place: the replacement itself will say why
-    // it fails.
-    if path.exists() && !path.is_file() {
-        return Ok(Keep::Nothing);
-    }
     let old = match std::fs::read(path) {
         Ok(b) => b,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Keep::Nothing),
-        Err(e) => return Err(failed(e)),
+        Err(e) => return Err(e),
     };
+    commit(stage(root, name, &old, data, Some(lock), now)?, || Ok(()))
+}
+
+/// The exact bytes compared with the open book, without a second lookup by name.
+/// A change of password (compare = None) counts even if the contents didn't change.
+pub fn stage(root: &Path, name: &str, old: &[u8], data: &Data, compare: Option<Option<&Lock>>, now: NaiveDateTime) -> io::Result<Option<Pending>> {
+    let failed = |e: std::io::Error| std::io::Error::other(KeepFailed(name.to_owned(), e.kind()));
     let today = now.date();
-    // A catalog that can't be read (or set aside) doesn't stop the copy being kept: it goes
-    // in the book's folder by its name, and the catalog is left as it is.
+    // Ordinary saves can keep a copy by name during a catalog outage. Never
+    // introduce a readable copy that way while setting a password. A deleted
+    // book can own that folder, hiding the new copy from the removal question.
+    let setting_password = compare.is_none() && !folder::is_encrypted_bytes(old);
     let (mut c, catalog) = match Catalog::load(root, today) {
         Ok(c) => (c, true),
+        Err(_) if setting_password => return Err(io::Error::other(
+            "Money couldn’t check which backups belong to this book. Check access to the Backups folder and try again"
+        )),
         Err(_) => (Catalog::default(), false),
     };
     if !catalog && plain_folder(name) {
@@ -432,14 +455,14 @@ fn keep_if(root: &Path, name: &str, path: &Path, data: &Data, compare: Option<Op
     let entry = c.entry_for(root, name);
     let dir = backups_dir(root).join(&entry.folder);
     if copies_in(&dir).iter().any(|(at, _)| at.date() == today) {
-        return Ok(Keep::Nothing);
+        return Ok(None);
     }
     // A save that changes nothing keeps nothing.
     if let Some(lock) = compare
-        && let (Some(before), Ok(after)) = (plain_of(&old, lock), folder::to_bytes(data))
+        && let (Some(before), Ok(after)) = (plain_of(old, lock), folder::to_bytes(data))
         && before == after
     {
-        return Ok(Keep::Nothing);
+        return Ok(None);
     }
     entry.color = data.settings.color;
     entry.icon = data.settings.icon;
@@ -448,26 +471,98 @@ fn keep_if(root: &Path, name: &str, path: &Path, data: &Data, compare: Option<Op
         return Err(failed(std::io::Error::from(std::io::ErrorKind::AlreadyExists)));
     }
     let file = dir.join(&stamp).join(folder::file_name(name));
-    folder::create_bytes(&file, &old).map_err(|e| {
-        failed(match e {
-            // The kind is kept: a folder that can't be written is said as such.
-            crate::books::write::PlaceError::Io(e) => e,
-            crate::books::write::PlaceError::Exists => std::io::Error::from(std::io::ErrorKind::AlreadyExists),
-        })
-    })?;
     let rel = format!("{}/{stamp}/{}", entry.folder, folder::file_name(name));
     if let Some(extra) = &mut c.extra {
         extra.pending.push(rel.clone());
     }
-    // Without the catalog the folder may be a deleted book's of the same name: nothing is
-    // removed by today's rules then (its copies keep their 60 days).
+    // Only a visible .json is a daily copy. Stage the checked bytes and the new
+    // catalog under sweepable names, synced before the book is exchanged.
+    let mut pending = Pending {
+        name: name.to_owned(), rel, today, new_dir: !dir.exists(), file,
+        staged: None, catalog: None,
+    };
+    pending.staged = Some(write::write_tmp(&pending.file, old).map_err(failed)?);
     if catalog {
-        prune(&dir, today);
+        pending.catalog = Some(c.stage(root).map_err(failed)?);
     }
-    if catalog {
-        c.save(root).map_err(failed)?;
+    Ok(Some(pending))
+}
+
+/// Dropping the staged copy on a conflict leaves the day available, even for a
+/// retry in the same second. Remove only the directories created for this copy.
+pub struct Pending {
+    name: String,
+    rel: String,
+    today: NaiveDate,
+    new_dir: bool,
+    file: PathBuf,
+    staged: Option<PathBuf>,
+    catalog: Option<(PathBuf, PathBuf)>,
+}
+
+impl Drop for Pending {
+    fn drop(&mut self) {
+        if let Some((tmp, _)) = &self.catalog {
+            std::fs::remove_file(tmp).ok();
+        }
+        if let Some(path) = &self.staged {
+            std::fs::remove_file(path).ok();
+        }
+        if let Some(stamp) = self.file.parent() {
+            std::fs::remove_dir(stamp).ok();
+            if self.new_dir && let Some(dir) = stamp.parent() {
+                std::fs::remove_dir(dir).ok();
+            }
+        }
     }
-    Ok(Keep::Copy(rel))
+}
+
+/// Only after the exchange has displaced the expected book can the copy and its
+/// queue entry become visible. Retain the old catalog until the last book check
+/// and unlink succeed. Pruning is irreversible, so it comes last.
+pub fn commit(pending: Option<Pending>, finish: impl FnOnce() -> io::Result<()>) -> io::Result<Keep> {
+    use rustix::fs::{CWD, RenameFlags, renameat_with};
+    let Some(mut p) = pending else {
+        finish()?;
+        return Ok(Keep::Nothing);
+    };
+    let failed = |e: io::Error| io::Error::other(KeepFailed(p.name.clone(), e.kind()));
+    let staged = p.staged.as_ref().ok_or_else(|| failed(io::ErrorKind::NotFound.into()))?;
+    renameat_with(CWD, staged, CWD, &p.file, RenameFlags::NOREPLACE).map_err(|e| failed(e.into()))?;
+    p.staged = Some(p.file.clone());
+    let mut old_catalog = false;
+    if let Some((tmp, path)) = &p.catalog {
+        old_catalog = match std::fs::symlink_metadata(path) {
+            Ok(m) if m.is_file() => true,
+            Ok(_) => return Err(failed(io::ErrorKind::AlreadyExists.into())),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => false,
+            Err(e) => return Err(failed(e)),
+        };
+        let flags = if old_catalog { RenameFlags::EXCHANGE } else { RenameFlags::NOREPLACE };
+        renameat_with(CWD, tmp, CWD, path, flags).map_err(|e| failed(e.into()))?;
+    }
+    if let Err(e) = finish() {
+        if let Some((tmp, path)) = p.catalog.take() {
+            if old_catalog {
+                if let Err(why) = std::fs::rename(&tmp, path) {
+                    // Keep the old catalog out of the normal temp sweep if the
+                    // volume also refuses to restore it during rollback.
+                    let kept = tmp.with_extension("kept");
+                    let at = if write::move_no_clobber(&tmp, &kept).is_ok() { kept } else { tmp };
+                    return Err(io::Error::other(format!("{e} Money couldn’t restore the backup catalog ({why}). Check {}.", at.display())));
+                }
+            } else {
+                std::fs::remove_file(path)?;
+            }
+        }
+        return Err(e);
+    }
+    p.staged = None;
+    // Without the catalog the folder may be a deleted book's of the same name.
+    if p.catalog.is_some() && let Some(dir) = p.file.parent().and_then(Path::parent) {
+        prune(dir, p.today);
+    }
+    Ok(Keep::Copy(std::mem::take(&mut p.rel)))
 }
 
 /// Reads the history on `today`: deleted books past their 60 days are removed, live books'
@@ -563,25 +658,36 @@ pub fn deleted(root: &Path, name: &str, today: NaiveDate) -> std::io::Result<()>
 
 /// The book `name`'s copies on this Mac that anyone can read: intact plain Money files (the
 /// handoff counts "intact readable files").
-pub fn readable(root: &Path, name: &str, today: NaiveDate) -> Vec<PathBuf> {
-    let Ok(c) = Catalog::load(root, today) else { return Vec::new() };
-    let Some(e) = c.live(name) else { return Vec::new() };
-    copies_in(&backups_dir(root).join(&e.folder))
-        .into_iter()
-        .map(|(_, p)| p)
-        .filter(|p| std::fs::read(p).is_ok_and(|b| !folder::is_encrypted_bytes(&b) && folder::parse_with(&b, folder::Access::None).is_ok()))
-        .collect()
+pub fn readable(root: &Path, name: &str, today: NaiveDate) -> io::Result<Vec<PathBuf>> {
+    let mut c = Catalog::read(root)?;
+    if c.live(name).is_none() {
+        c.discover(root, today)?;
+    }
+    let Some(e) = c.live(name) else { return Ok(Vec::new()) };
+    let mut files = Vec::new();
+    for copy in copy_entries(&backups_dir(root).join(&e.folder))? {
+        let (_, path) = copy?;
+        let bytes = std::fs::read(&path)?;
+        if !folder::is_encrypted_bytes(&bytes) && folder::parse_with(&bytes, folder::Access::None).is_ok() {
+            files.push(path);
+        }
+    }
+    files.sort(); // The stamp folders sort oldest first.
+    Ok(files)
 }
 
 /// Removes the book `name`'s readable copies on this Mac (never an encrypted one, never one
 /// elsewhere): how many went, and how many couldn't be removed.
-pub fn remove_readable(root: &Path, name: &str, today: NaiveDate) -> (usize, usize) {
+pub fn remove_readable(root: &Path, name: &str, today: NaiveDate) -> io::Result<(usize, usize)> {
+    // Complete the scan before removing anything. A failed inspection can
+    // then be retried without losing track of a partial removal.
+    let files = readable(root, name, today)?;
     let mut removed = 0;
     let mut failed = 0;
-    for file in readable(root, name, today) {
+    for file in files {
         if remove_copy(&file) { removed += 1 } else { failed += 1 }
     }
-    (removed, failed)
+    Ok((removed, failed))
 }
 
 #[cfg(test)]

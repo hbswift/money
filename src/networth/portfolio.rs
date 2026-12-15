@@ -358,7 +358,7 @@ pub fn group_page(s: &App, k: &Kit, g: &Group, p: &Portfolio) -> crate::ui::Scre
     if let Some(q) = g.quantity {
         strip = strip.child(rule()).child(figure(if ticker { "Shares" } else { "Quantity" }, amount_words(q), format!("In {}", crate::model::book::plural(g.accounts, "account"))))
             .child(rule()).child(match all {
-                Prices::Same(pr) => figure(per, crate::model::holdings::Holding::price_words(pr, sym), "From your holdings".into()),
+                Prices::Same(pr) => figure(per, pr.words(sym), "From your holdings".into()),
                 Prices::Vary => figure(per, "Prices vary".into(), "See each account below".into()),
                 // A holding with no price to compare: unknown, not varying (B8 point 6).
                 Prices::Unknown => figure(per, "\u{2014}".into(), "See each account below".into()),
@@ -383,7 +383,7 @@ pub fn group_page(s: &App, k: &Kit, g: &Group, p: &Portfolio) -> crate::ui::Scre
             .child(cell(0, text(acc.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate(), false))
             .child(cell(1, text(if *known { amount_words(*units) } else { "\u{2014}".into() }).font(theme::tabular(k.ty.ui)).color(k.c.text_base), true))
             .child(cell(2, text(match price {
-                Prices::Same(p) => crate::model::holdings::Holding::price_words(*p, sym),
+                Prices::Same(p) => p.words(sym),
                 Prices::Vary => "Varies".into(),
                 Prices::Unknown => "\u{2014}".into(),
             }).font(theme::tabular(k.ty.ui)).color(k.c.text_base), true))

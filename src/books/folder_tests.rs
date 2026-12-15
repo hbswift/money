@@ -83,6 +83,47 @@ fn create_and_rename_refuse_names_in_use() {
     assert!(rename(&dir.0, "Gone", "Here").is_err());
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn a_rename_vacates_the_old_name_in_the_same_move_that_claims_the_new_one() {
+    use rustix::fs::inotify::{self, CreateFlags, ReadFlags, WatchFlags};
+
+    let dir = TempDir::new("rename-outside");
+    let original = create(&dir.0, "Home", &Data::new_file()).unwrap();
+    let outside = dir.0.join("Outside.json");
+    std::fs::write(&outside, b"external replacement").unwrap();
+    let watch = inotify::init(CreateFlags::NONBLOCK).unwrap();
+    inotify::add_watch(&watch, books_dir(&dir.0), WatchFlags::CREATE | WatchFlags::DELETE | WatchFlags::MOVE).unwrap();
+    let renamed = rename(&dir.0, "Home", "Household").unwrap();
+    std::fs::rename(outside, &original).unwrap();
+    // Observe the move directly so this fails reliably for link + unlink, without
+    // needing a second thread to win the race between those two system calls.
+    let mut buf = [std::mem::MaybeUninit::uninit(); 512];
+    let mut events = inotify::Reader::new(watch, &mut buf);
+    let from = events.next().unwrap();
+    assert_eq!(from.events(), ReadFlags::MOVED_FROM);
+    let cookie = from.cookie();
+    let to = events.next().unwrap();
+    assert_eq!((to.events(), to.cookie()), (ReadFlags::MOVED_TO, cookie));
+    assert_eq!(std::fs::read(original).unwrap(), b"external replacement");
+    assert_eq!(read(&renamed).unwrap(), Data::new_file());
+}
+
+#[test]
+fn a_case_change_cannot_overwrite_a_link_at_the_new_name() {
+    let dir = TempDir::new("rename-link");
+    let original = create(&dir.0, "Home", &Data::new_file()).unwrap();
+    let dest = book_path(&dir.0, "home");
+    if dest.exists() { return; } // These are already one entry on a case-insensitive volume.
+    for target in [&original, &dir.0.join("missing")] {
+        std::os::unix::fs::symlink(target, &dest).unwrap();
+        assert!(matches!(rename(&dir.0, "Home", "home"), Err(PlaceError::Exists)));
+        assert_eq!(&std::fs::read_link(&dest).unwrap(), target);
+        assert!(original.is_file());
+        std::fs::remove_file(&dest).unwrap();
+    }
+}
+
 #[test]
 fn import_reads_first_and_copies_without_touching_the_original() {
     let dir = TempDir::new("import");
@@ -393,4 +434,30 @@ fn the_rules_come_before_the_contents_and_a_fault_names_its_place() {
     assert!(matches!(parse_with(envelope, Access::None), Err(ReadError::Damaged(e)) if e.contains("encrypted file is damaged")));
     assert!(matches!(parse_with(b"{ cut short", Access::None), Err(ReadError::Damaged(e)) if e.contains("not valid JSON")));
     assert_eq!(parse_with(b"[1, 2]", Access::None).err(), Some(ReadError::NotMoney));
+}
+
+#[test]
+fn a_misspelled_section_or_nested_field_never_becomes_an_empty_default() {
+    use crate::books::crypt::{Cost, Lock, seal};
+    let data = crate::model::demo::data();
+    let mut json = serde_json::to_value(&data).unwrap();
+    json["biIls"] = json.as_object_mut().unwrap().remove("bills").unwrap();
+    let damaged = serde_json::to_vec(&json).unwrap();
+    let lock = Lock::with_cost("test", Cost::TEST).unwrap();
+    for bytes in [damaged.clone(), seal(&damaged, &lock, data.settings.color, data.settings.icon).unwrap()] {
+        let dir = crate::testutil::TempDir::new("shape");
+        let path = book_path(&dir.0, "Home");
+        create_bytes(&path, &bytes).unwrap();
+        let (Opened::SetAside { kept, reason }, _) = open_with(&path, Access::Key(&lock), true, &mut Revisions::new()) else { panic!("should be kept aside") };
+        assert!(reason.detail().contains("unrecognized"));
+        assert_eq!(std::fs::read(kept).unwrap(), bytes);
+    }
+    json.as_object_mut().unwrap().remove("biIls");
+    assert!(parse(&serde_json::to_vec(&json).unwrap()).is_err(), "missing bills");
+    json["bills"] = serde_json::json!([]);
+    json["settings"]["curreny_code"] = "private".into();
+    let error = parse(&serde_json::to_vec(&json).unwrap()).unwrap_err().detail();
+    assert!(error.contains("unrecognized") && !error.contains("private"));
+    json["level"] = (crate::model::LEVEL + 1).into();
+    assert!(parse(&serde_json::to_vec(&json).unwrap()).unwrap().is_newer());
 }

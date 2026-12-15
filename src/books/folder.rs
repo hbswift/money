@@ -4,13 +4,14 @@
 //!
 //! `<data folder>/Books/<Name>.json` is one book; the folder is the whole list. Every write is
 //! atomic (a `.tmp` beside the file, fsync, rename), and nothing here ever replaces a file that
-//! holds another book: creating and renaming refuse a name that exists (a hard link, which
-//! can't overwrite, where the disk has them).
+//! holds another book. An exclusive rename claims the destination in the same step as
+//! removing the old name. New files may also be published by linking a private temp file.
 
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use super::crypt::{self, Envelope, EnvelopeError, Lock, json_fault, value_fault};
+use super::revision::{Revision, Revisions};
 use super::sniff::{self, Top};
 use super::vault::Keys;
 use crate::model::{BookColor, BookIcon, BookSummary, Data, LEVEL, VERSION};
@@ -139,6 +140,7 @@ fn plain(bytes: &[u8], top: Option<Top>) -> Result<Data, ReadError> {
         None if top.core => return Err(ReadError::Damaged("it has no version number".into())),
         None => return Err(ReadError::NotMoney),
         Some(v) if v > u64::from(VERSION) => return Err(ReadError::Newer(v)),
+        Some(_) if !top.money && top.level.is_some_and(|l| l > u64::from(LEVEL)) => return Err(ReadError::Newer(top.level.unwrap_or_default())),
         // A version number alone doesn't make it Money's: it must have one of Money's sections.
         Some(_) if !top.money => return Err(ReadError::NotMoney),
         Some(_) => {}
@@ -147,10 +149,21 @@ fn plain(bytes: &[u8], top: Option<Top>) -> Result<Data, ReadError> {
     // book from a newer Money that is something this build doesn't know (a new kind of
     // account, say): not damage, and never set aside for it.
     let newer = top.level.filter(|l| *l > u64::from(LEVEL));
-    let mut data: Data = serde_json::from_slice(bytes).map_err(|e| match newer {
+    // Version 1 accepted extensions and partial documents. With the level guard, a
+    // legitimate new field must also have a higher level. Catch ignored keys even
+    // inside records, without ever quoting a key or value in the log or notice.
+    let guarded = top.version == Some(u64::from(VERSION)) && newer.is_none();
+    let mut ignored = false;
+    let mut reader = serde_json::Deserializer::from_slice(bytes);
+    let mut data: Data = serde_ignored::deserialize(&mut reader, |_| ignored = true).map_err(|e| match newer {
         Some(level) => ReadError::Newer(level),
         None => ReadError::Damaged(format!("unexpected contents: {}", value_fault(&e))),
     })?;
+    if guarded && (ignored || (top.level.is_some() && top.sections < sniff::MONEY_KEYS.len())) {
+        return Err(ReadError::Damaged(
+            "a field is missing or unrecognized. Check the original file or import a known good copy".into()
+        ));
+    }
     data.version = VERSION;
     // An older book is this build's from now on (its next save raises it); a newer one keeps
     // its level, which is what keeps it read-only.
@@ -274,15 +287,16 @@ pub use super::write::write;
 #[cfg(test)]
 /// A new book file for `data` called `name`, refusing a name in use.
 pub fn create(root: &Path, name: &str, data: &Data) -> Result<PathBuf, PlaceError> {
-    create_with(root, name, data, None)
+    create_with(root, name, data, None).map(|(p, _)| p)
 }
 
 /// Creates the book `name`, encrypted when `lock` is given.
-pub fn create_with(root: &Path, name: &str, data: &Data, lock: Option<&Lock>) -> Result<PathBuf, PlaceError> {
+pub fn create_with(root: &Path, name: &str, data: &Data, lock: Option<&Lock>) -> Result<(PathBuf, Revision), PlaceError> {
     let path = book_path(root, name);
     // Read back before it is put in place, as a save is.
-    super::write::create_checked(&path, &file_bytes(data, lock).map_err(PlaceError::Io)?, |tmp| super::write::verify(tmp, data, lock))?;
-    Ok(path)
+    let bytes = file_bytes(data, lock).map_err(PlaceError::Io)?;
+    let rev = super::write::create_checked(&path, &bytes, |tmp| super::revision::verify(tmp, data, lock, &bytes))?;
+    Ok((path, rev))
 }
 
 /// Renames the book `from` to `to` (its file), refusing a name another file has. Changing only
@@ -295,16 +309,13 @@ pub fn rename(root: &Path, from: &str, to: &str) -> Result<PathBuf, PlaceError> 
     if from == to {
         return Ok(new);
     }
-    if from.to_lowercase() == to.to_lowercase() {
-        // The same file on a disk that ignores case; a different one where case matters.
-        let same_file = match (std::fs::canonicalize(&old), std::fs::canonicalize(&new)) {
-            (Ok(a), Ok(b)) => a == b,
-            (_, Err(_)) => true,
-            _ => false,
-        };
-        if !same_file {
-            return Err(PlaceError::Exists);
-        }
+    // On a case-insensitive disk the two spellings can already name the same entry.
+    // A missing destination or a symlink (even to the old name) never qualifies.
+    if from.to_lowercase() == to.to_lowercase()
+        && std::fs::symlink_metadata(&old).is_ok_and(|m| m.is_file())
+        && std::fs::symlink_metadata(&new).is_ok_and(|m| m.is_file())
+        && matches!((std::fs::canonicalize(&old), std::fs::canonicalize(&new)), (Ok(a), Ok(b)) if a == b)
+    {
         std::fs::rename(&old, &new).map_err(PlaceError::Io)?;
         return Ok(new);
     }
@@ -332,24 +343,30 @@ pub enum Opened {
 /// Opens a book, applying the corrupt-file rule: a file that can't be parsed (or comes from a
 /// newer Money) is renamed to `<Name>.json.corrupt-<timestamp>` and never overwritten.
 pub fn open(path: &Path) -> Opened {
-    open_with(path, Access::None).0
+    open_with(path, Access::None, true, &mut Revisions::new()).0
 }
 
 /// [`open`] with a way into an encrypted book. A wrong password or key never sets the file
 /// aside: only one that is damaged, or holds something other than a book. The lock comes back
 /// when an encrypted book opened.
-pub fn open_with(path: &Path, access: Access) -> (Opened, Option<Lock>) {
-    let bytes = match std::fs::read(path) {
+pub fn open_with(path: &Path, access: Access, owns: bool, revisions: &mut Revisions) -> (Opened, Option<Lock>) {
+    let (bytes, revision) = match Revision::read(path) {
         Ok(b) => b,
         Err(e) => return (Opened::Failed(format!("Money couldn't open {} ({e}). It hasn't been changed.", path.display())), None),
     };
     let opened = match parse_with(&bytes, access) {
-        Ok((data, lock)) => return (Opened::Ok(Box::new(data)), lock),
+        Ok((data, lock)) => {
+            revisions.insert(path.to_owned(), revision);
+            return (Opened::Ok(Box::new(data)), lock);
+        }
         Err(ReadError::Locked { color, icon, .. }) => Opened::Locked { color, icon },
         Err(ReadError::Newer(_)) => {
             let (color, icon) = marks_of(&bytes);
             Opened::Newer { color, icon }
         }
+        Err(reason) if !owns => Opened::Failed(format!(
+            "Money couldn’t read {} ({}). The file is unchanged.", path.display(), reason.detail()
+        )),
         Err(reason) => match set_aside(path) {
             Ok(kept) => Opened::SetAside { reason, kept },
             Err(e) => Opened::Failed(format!(

@@ -13,7 +13,8 @@
 //! description in `Info.plist`, or a permission in System Settings, and it works in an ad-hoc
 //! signed app. Both calls block (the second until the person answers, two minutes at most, or
 //! until the app quits: `stop_waiting`):
-//! they are made on the store's thread, never the UI's. NOT RUN ON A MAC YET.
+//! they are made on the store's thread, never the UI's.
+//! Build 317 logged setup on a Mac. The sheet and unlock flow still need a human check.
 
 /// Why a fingerprint can't be asked for, or wasn't given: LocalAuthentication's error code
 /// (`LAError`: -1 failed, -2 cancelled, -4 cancelled by the system, -5 no passcode, -6 not
@@ -44,6 +45,11 @@ static QUITTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::
 /// given", so the store's thread goes on to write what is waiting. Nothing is asked after it.
 pub fn stop_waiting() {
     QUITTING.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// A failed or timed-out save cancelled the quit request.
+pub fn resume() {
+    QUITTING.store(false, std::sync::atomic::Ordering::Relaxed);
 }
 
 #[cfg(target_os = "macos")]

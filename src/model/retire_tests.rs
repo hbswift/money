@@ -234,3 +234,21 @@ fn an_overdrawn_account_counts_as_nothing_in_the_total_as_in_the_plan() {
     d.retire.counted.push((savings, false));
     assert_eq!(d.retirement_counted(), Money::ZERO);
 }
+
+#[test]
+fn a_joint_suggestion_preserves_the_requested_gap_and_both_age_limits() {
+    let mut r = Retirement { people: one(60, 65), monthly_spend: usd(1_000), ..Retirement::default() };
+    r.people.extend(one(60, 62));
+    let pots = [pot(1_000_000.0, TaxTreatment::Free)];
+    assert_eq!(answer(&r, &pots, 2026).earliest, Some(63));
+    r.people.reverse();
+    assert_eq!(answer(&r, &pots, 2026).earliest, Some(60));
+
+    // No legal shift if someone would have to retire after the maximum age.
+    r.people = one(60, 59);
+    r.people.extend(one(65, MAX_RETIRE_AGE));
+    r.end_age = 120;
+    assert_eq!(answer(&r, &pots, 2026).earliest, None);
+    r.people.reverse();
+    assert_eq!(answer(&r, &pots, 2026).earliest, None);
+}

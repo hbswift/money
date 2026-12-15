@@ -18,6 +18,9 @@
 //!   already has a snapshot.
 //! - A refresh can be undone: the snapshot and the holdings go back to what they were.
 
+mod decimal;
+pub use decimal::Price;
+
 use serde::{Deserialize, Serialize};
 
 use super::holdings::Holding;
@@ -84,7 +87,7 @@ impl Snapshot {
 /// it was quoted (seconds since 1970).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Quote {
-    pub price: f64,
+    pub price: Price,
     pub currency: String,
     pub at: i64,
 }
@@ -368,7 +371,7 @@ impl Data {
                 report.other_currency.push((h.id, quote.currency.clone()));
                 continue;
             }
-            let value = Money::from_units_f64(h.priced_quantity() * quote.price);
+            let value = h.quoted_value(&quote.price);
             report.priced.push((h.id, value, h.value));
             report.as_of = report.as_of.max(Some(quote.at));
             match deltas.iter_mut().find(|(a, _)| *a == h.account) {

@@ -2,6 +2,7 @@
 // calls LocalAuthentication (its binding marks every call unsafe). Nowhere else relaxes it.
 #![deny(unsafe_code)]
 
+mod exit;
 mod activity;
 mod app;
 mod backups;
@@ -81,7 +82,7 @@ pub fn spec() -> AppSpec<App> {
                 s.unlanded += 1;
                 tx.instant();
             }
-            let changed = s.poll();
+            let changed = s.poll() | s.poll_recovery(tx);
             s.schedule_lock_wake(tx);
             if s.page_switched() {
                 tx.instant();
@@ -95,8 +96,7 @@ pub fn spec() -> AppSpec<App> {
 
 /// The app with its window chrome, menus and quit hook, at the default text size and the
 /// system's appearance: what tests drive headlessly. Quitting (⌘Q, the Dock, logging out) and
-/// closing the window both run `on_quit`, which writes any unsaved change before the process
-/// ends.
+/// closing the window both request consent before the final quit hook runs.
 pub fn rune_app() -> rune::App<App> {
     rune_app_for(Default::default(), Default::default())
 }
@@ -118,7 +118,9 @@ pub fn rune_app_for(size: ui::theme::TextSize, appearance: ui::theme::Appearance
                 tx.cancel_pointer();
             }
         })
-        .on_quit(|s, _| s.flush())
+        .on_close_request(|s, _| if s.may_exit() { rune::CloseResponse::Close } else { rune::CloseResponse::Defer })
+        .on_quit_request(|s, _| if s.may_exit() { rune::QuitResponse::Quit } else { rune::QuitResponse::Defer })
+        .on_quit(|s, _| s.finish_quit())
         .on_placement(|s, placement, _| {
             s.placement = Some(placement);
             false
@@ -128,8 +130,11 @@ pub fn rune_app_for(size: ui::theme::TextSize, appearance: ui::theme::Appearance
 
 /// The real app's log: the file in the system's place for logs, with this session's first
 /// lines. A panic is written to it before the process goes.
-fn start_log(view: &view_prefs::ViewPrefs, root: Option<&std::path::Path>) -> log::Log {
-    let log = log::dir().map(|dir| log::Log::file(&dir)).unwrap_or_default();
+fn start_log(view: &view_prefs::ViewPrefs, root: Option<&std::path::Path>, owns_folder: bool) -> log::Log {
+    // A redirected log lives under the data folder and needs its lock too.
+    // The standard Mac log can still explain why a folder opened read-only.
+    let log = log::dir().filter(|d| owns_folder || !root.is_some_and(|r| d.starts_with(r)))
+        .map(|dir| log::Log::file(&dir)).unwrap_or_else(log::Log::memory);
     let (version, build) = menu::about_version();
     log.line(
         "app",
@@ -176,11 +181,12 @@ fn main() {
     let root = store::data_dir();
     // One copy of the app at a time: a second one says so and quits before it reads or
     // writes anything (`books::single`). Held until the process ends.
-    let mut unlocked = None;
+    let mut owns_folder = false;
+    let mut lock_error = None;
     if let Some(r) = &root {
         match books::single::acquire(r) {
             Ok(held) => {
-                HELD.set(held).ok();
+                owns_folder = HELD.set(held).is_ok();
             }
             Err(books::single::Held::Elsewhere) => {
                 let (title, words) = books::single::ALREADY_OPEN;
@@ -190,20 +196,20 @@ fn main() {
             // The lock couldn't be taken (an unwritable folder, or a lock file Money can't
             // open): the app goes on, but runs nothing that assumes it is alone and says so
             // above every screen (`migrate::NOT_ALONE`).
-            Err(books::single::Held::Io(e)) => unlocked = Some(e),
+            Err(books::single::Held::Io(e)) => lock_error = Some(e),
         }
     }
-    let log = start_log(&view, root.as_deref());
-    let unlocked_owns = unlocked.is_none();
-    if let Some(e) = unlocked {
-        log.line("app", format!("the data folder couldn't be locked for this copy of Money ({e})"));
+    let log = start_log(&view, root.as_deref(), owns_folder);
+    if let Some(e) = lock_error {
+        log.line("app", format!("Money couldn’t lock its data folder ({e}). Opening read-only."));
     }
     // The Keychain: a book unlocked within the set time opens without asking.
-    let vault = books::vault::Vault::system(view.lock_after(), view.window_guard, log.clone());
+    let vault = books::vault::Vault::system(view.lock_after(), view.window_guard, log.clone())
+        .with_blocked_windows(&view.blocked_windows);
     let keys = books::vault::Keys::default();
     let startup = match &root {
-        Some(r) => books::migrate::startup_owning(r, view.book.as_deref(), &keys, unlocked_owns),
-        None => books::migrate::Startup { books: Vec::new(), open: None, locked: None, newer: None, notices: Vec::new(), migrated: None },
+        Some(r) => books::migrate::startup_owning(r, view.book.as_deref(), &keys, owns_folder),
+        None => books::migrate::Startup { owns_folder: false, revisions: Default::default(), books: Vec::new(), open: None, locked: None, newer: None, notices: Vec::new(), migrated: None },
     };
     log.line(
         "app",

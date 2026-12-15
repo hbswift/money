@@ -16,6 +16,15 @@ enum Value {
     Monthly(Money),
 }
 
+impl Value {
+    fn apply(self, a: &mut Assumption) {
+        match self {
+            Value::Rate(bp) => a.annual_rate_bp = bp,
+            Value::Monthly(m) => a.monthly = m,
+        }
+    }
+}
+
 /// How far ↑/↓ nudges a field: a quarter point, or 50 of the currency.
 const RATE_STEP_BP: i32 = 25;
 const MONTHLY_STEP_CENTS: i64 = 50_00;
@@ -46,15 +55,53 @@ impl App {
         self.edited_scenario().map(|s| s.id)
     }
 
-    /// The assumption `account` has in the edited scenario (set or default).
+    /// Only the chart and table see in-progress edits. The book keeps the
+    /// last committed values even if an unrelated change triggers a save.
     pub fn current_assumption(&self, account: AccountId) -> Option<Assumption> {
-        let a = self.data.account(account)?;
-        Some(self.edited_scenario()?.assumption(a))
+        let mut a = self.edited_scenario()?.assumption(self.data.account(account)?);
+        for field in [Field::Rate, Field::Monthly] {
+            if let Some(Ok(v)) = self.parse_assumption_cell(account, field) {
+                v.apply(&mut a);
+            }
+        }
+        Some(a)
+    }
+
+    pub(super) fn preview_projections(&self) -> Vec<crate::model::projection::Projection> {
+        let years = self.projections.horizon;
+        if self.projections.cells.is_empty() {
+            return self.data.project_all(years);
+        }
+        let edited = self.edited_scenario_id();
+        self.data.scenarios.iter().filter_map(|sc| {
+            if Some(sc.id) != edited {
+                return self.data.project(sc, years);
+            }
+            let mut preview = sc.clone();
+            for cell in &self.projections.cells {
+                if let Some(a) = self.current_assumption(cell.account) {
+                    preview.set_assumption(a);
+                }
+            }
+            self.data.project(&preview, years)
+        }).collect()
+    }
+
+    /// Navigation, locking and quitting may remove a field before Rune
+    /// delivers blur. Commit valid drafts and discard any invalid text.
+    pub(crate) fn finish_forecast_inputs(&mut self) {
+        for cell in std::mem::take(&mut self.projections.cells) {
+            if let Ok(value) = self.parse_assumption(cell.field, &cell.edit.text) {
+                self.apply_assumption(cell.account, value);
+            }
+        }
+        self.finish_invest_inputs();
+        self.finish_retirement_inputs();
     }
 
     pub fn select_scenario(&mut self, id: ScenarioId) {
         if self.edited_scenario_id() != Some(id) {
-            self.projections.cells.clear();
+            self.finish_forecast_inputs();
         }
         self.projections.selected = Some(id);
     }
@@ -77,13 +124,12 @@ impl App {
             Some(i) => i,
             None => {
                 let current = self.current_assumption(account).unwrap_or_default();
-                let original = self.edited_scenario().and_then(|s| s.assumptions.iter().find(|a| a.account == account).copied());
                 let (edit, prior) = if field == Field::Monthly {
                     crate::ui::grouping::edit(field_text(&current, field))
                 } else {
                     (TextEdit::new(field_text(&current, field)), Default::default())
                 };
-                self.projections.cells.push(CellDraft { account, field, edit, error: None, prior, original });
+                self.projections.cells.push(CellDraft { account, field, edit, error: None, prior });
                 self.projections.cells.len() - 1
             }
         };
@@ -102,40 +148,39 @@ impl App {
     }
 
     fn parse_assumption_cell(&self, account: AccountId, field: Field) -> Option<Result<Value, String>> {
-        let text = &self.assumption_cell(account, field)?.edit.text;
-        Some(match field {
+        Some(self.parse_assumption(field, &self.assumption_cell(account, field)?.edit.text))
+    }
+
+    fn parse_assumption(&self, field: Field, text: &str) -> Result<Value, String> {
+        match field {
             Field::Rate => parse_rate(text).map(Value::Rate).map_err(|e| e.to_string()),
             Field::Monthly => {
                 Money::parse_non_negative(text, self.symbol()).map(Value::Monthly).map_err(|e| e.to_string())
             }
-        })
+        }
     }
 
     /// Sets the value in the edited scenario, if it differs from what's there (so focusing a
     /// default and leaving it doesn't turn it into a set value).
     fn apply_assumption(&mut self, account: AccountId, value: Value) {
-        let (Some(id), Some(mut a)) = (self.edited_scenario_id(), self.current_assumption(account)) else { return };
-        let before = a;
-        match value {
-            Value::Rate(bp) => a.annual_rate_bp = bp,
-            Value::Monthly(m) => a.monthly = m,
-        }
+        let (Some(sc), Some(account)) = (self.edited_scenario(), self.data.account(account)) else { return };
+        let id = sc.id;
+        let before = sc.assumption(account);
+        let mut a = before;
+        value.apply(&mut a);
         if a != before {
             self.edit(|d| d.set_assumption(id, a));
         }
     }
 
-    /// Typing: a valid value applies at once (the chart follows); an invalid one waits.
+    /// Keep the draft for the preview, including grouping in the amount field.
     pub fn assumption_typed(&mut self, account: AccountId, field: Field) {
-        if let Some(c) = self.projections.cells.iter_mut().find(|c| c.account == account && c.field == field) {
-            if field == Field::Monthly {
-                crate::ui::grouping::draw(&mut c.edit, &mut c.prior);
-            }
-            c.error = None;
+        let Some(i) = self.projections.cells.iter().position(|c| c.account == account && c.field == field) else { return };
+        let c = &mut self.projections.cells[i];
+        if field == Field::Monthly {
+            crate::ui::grouping::draw(&mut c.edit, &mut c.prior);
         }
-        if let Some(Ok(v)) = self.parse_assumption_cell(account, field) {
-            self.apply_assumption(account, v);
-        }
+        self.projections.cells[i].error = self.parse_assumption(field, &self.projections.cells[i].edit.text).err();
     }
 
     /// Enter, Tab or leaving the field: apply and tidy the text, or show why it can't be used.
@@ -155,71 +200,27 @@ impl App {
         }
     }
 
-    /// Esc: puts back the assumption as it was before this field was edited.
+    /// Esc discards just this draft. The book hasn't been changed.
     pub fn revert_assumption(&mut self, account: AccountId, field: Field) {
-        let Some(at) = self.projections.cells.iter().position(|c| c.account == account && c.field == field) else { return };
-        let draft = self.projections.cells.remove(at);
-        let Some(id) = self.edited_scenario_id() else { return };
-        let now = self.edited_scenario().and_then(|s| s.assumptions.iter().find(|a| a.account == account).copied());
-        if now == draft.original {
-            return;
-        }
-        // Only this field's half goes back; the other half may have its own edit.
-        match (draft.original, now) {
-            (Some(orig), Some(mut cur)) => {
-                match field {
-                    Field::Rate => cur.annual_rate_bp = orig.annual_rate_bp,
-                    Field::Monthly => cur.monthly = orig.monthly,
-                }
-                self.edit(|d| d.set_assumption(id, cur));
-            }
-            (None, Some(_)) => {
-                let other = match field {
-                    Field::Rate => Field::Monthly,
-                    Field::Monthly => Field::Rate,
-                };
-                if self.assumption_cell(account, other).is_none() {
-                    self.edit(|d| d.reset_assumption(id, account));
-                } else if let Some(a) = self.data.account(account).cloned() {
-                    let default = self.edited_scenario().map(|s| s.default_assumption(&a));
-                    if let (Some(def), Some(mut cur)) = (default, now) {
-                        match field {
-                            Field::Rate => cur.annual_rate_bp = def.annual_rate_bp,
-                            Field::Monthly => cur.monthly = def.monthly,
-                        }
-                        self.edit(|d| d.set_assumption(id, cur));
-                    }
-                }
-            }
-            _ => {}
-        }
+        self.projections.cells.retain(|c| c.account != account || c.field != field);
     }
 
     /// ↑/↓: nudges the value by a quarter point (rates) or 50 (amounts), from what's typed if
     /// it's valid, else from the current value.
     pub fn step_assumption(&mut self, account: AccountId, field: Field, up: bool) {
         let Some(current) = self.current_assumption(account) else { return };
-        let typed = self.parse_assumption_cell(account, field).and_then(Result::ok);
-        let next = match (field, typed) {
-            (Field::Rate, t) => {
-                let bp = match t {
-                    Some(Value::Rate(bp)) => bp,
-                    _ => current.annual_rate_bp,
-                };
+        let next = match field {
+            Field::Rate => {
                 let step = if up { RATE_STEP_BP } else { -RATE_STEP_BP };
-                Value::Rate((bp + step).clamp(-MAX_RATE_BP, MAX_RATE_BP))
+                Value::Rate((current.annual_rate_bp + step).clamp(-MAX_RATE_BP, MAX_RATE_BP))
             }
-            (Field::Monthly, t) => {
-                let m = match t {
-                    Some(Value::Monthly(m)) => m,
-                    _ => current.monthly,
-                };
+            Field::Monthly => {
                 let step = Money::from_cents(if up { MONTHLY_STEP_CENTS } else { -MONTHLY_STEP_CENTS });
-                Value::Monthly((m + step).max(Money::ZERO))
+                Value::Monthly((current.monthly + step).max(Money::ZERO))
             }
         };
-        self.apply_assumption(account, next);
-        let shown = self.current_assumption(account).unwrap_or_default();
+        let mut shown = current;
+        next.apply(&mut shown);
         let c = self.assumption_cell_mut(account, field);
         if field == Field::Monthly {
             crate::ui::grouping::set_text(&mut c.edit, &mut c.prior, field_text(&shown, field));
@@ -287,6 +288,7 @@ impl App {
 
     /// Copies the edited scenario and selects the copy.
     pub fn duplicate_edited_scenario(&mut self) -> Option<ScenarioId> {
+        self.finish_forecast_inputs();
         let id = self.edited_scenario_id()?;
         let copy = self.edit(|d| d.duplicate_scenario(id))?;
         self.select_scenario(copy);
@@ -327,6 +329,7 @@ impl App {
 impl App {
     /// The milestone chip: Goals' net-worth question with this target (B6).
     pub fn open_quick_goal(&mut self, target: crate::model::Money) {
+        self.finish_forecast_inputs();
         self.projections.view = super::View::Goals;
         self.projections.quick_target = Some(target);
         self.projections.goals.target = None;

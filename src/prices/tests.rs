@@ -9,13 +9,13 @@ use rune::Runtime;
 use super::source::{Canned, parse_coingecko, parse_yahoo, path_segment, read_yahoo};
 use super::{REST, State};
 use crate::app::{App, Route};
-use crate::model::prices::{Ask, By, Quote, QuoteError, RecordedBy};
+use crate::model::prices::{Ask, By, Price, Quote, QuoteError, RecordedBy};
 use crate::model::{AccountId, Money, demo, demo_more};
 use crate::testutil::{frames, node, press, runtime, shows_text, type_text};
 use rune::Key;
 
 pub(super) fn ok(price: f64, currency: &str) -> Result<Quote, QuoteError> {
-    Ok(Quote { price, currency: currency.into(), at: 1_797_000_000 })
+    Ok(Quote { price: Price::sample(price), currency: currency.into(), at: 1_797_000_000 })
 }
 
 pub(super) fn ask(t: &str) -> Ask {
@@ -114,6 +114,7 @@ fn a_refresh_is_todays_snapshot_and_can_be_undone() {
     assert_eq!((snap.balance(checking), snap.by(checking)), (before.latest_balance(checking), Some(By::Carried)));
     let tree = rt.accessibility_json();
     assert!(shows_text(&tree, "4 of 4 prices refreshed") && shows_text(&tree, "saved as today's snapshot"));
+    assert!(shows_text(&tree, "latest quote"));
     assert!(shows_text(&tree, "carried forward"));
     assert!(rt.state.is_dirty() || !rt.state.saves());
     // The button rests for a minute.
@@ -265,9 +266,9 @@ fn a_book_without_tickers_has_no_button_and_stopping_asks_for_no_more() {
 #[test]
 fn the_services_real_answers_are_read() {
     let aapl = include_str!("fixtures/yahoo-aapl.json");
-    assert_eq!(read_yahoo(200, aapl), Ok(Quote { price: 338.65, currency: "USD".into(), at: 1_797_022_801 }));
+    assert_eq!(read_yahoo(200, aapl), Ok(Quote { price: Price::sample(338.65), currency: "USD".into(), at: 1_797_022_801 }));
     let gold = include_str!("fixtures/yahoo-gold.json");
-    assert_eq!(read_yahoo(200, gold), Ok(Quote { price: 3753.4, currency: "USD".into(), at: 1_797_026_395 }));
+    assert_eq!(read_yahoo(200, gold), Ok(Quote { price: Price::sample(3753.4), currency: "USD".into(), at: 1_797_026_395 }));
     // An unknown ticker arrives as a 404 whose body carries Yahoo's error: "not found", not
     // a generic failure. A 404 with any other body is still "not found".
     let unknown = include_str!("fixtures/yahoo-unknown.json");
@@ -282,8 +283,8 @@ fn the_services_real_answers_are_read() {
     let cg = include_str!("fixtures/coingecko-simple-price.json");
     let ids: Vec<String> = ["bitcoin", "ethereum", "notacoinxyz"].iter().map(|s| (*s).to_owned()).collect();
     let read = parse_coingecko(cg, &ids, "usd");
-    assert_eq!(read[0], ("bitcoin".to_owned(), Ok(Quote { price: 47_426.0, currency: "USD".into(), at: 1_797_047_828 })));
-    assert_eq!(read[1].1, Ok(Quote { price: 1_456.7, currency: "USD".into(), at: 1_797_047_835 }));
+    assert_eq!(read[0], ("bitcoin".to_owned(), Ok(Quote { price: Price::sample(47_426.0), currency: "USD".into(), at: 1_797_047_828 })));
+    assert_eq!(read[1].1, Ok(Quote { price: Price::sample(1_456.7), currency: "USD".into(), at: 1_797_047_835 }));
     assert_eq!(read[2].1, Err(QuoteError::Unknown), "a coin CoinGecko leaves out of its answer");
     // Asked in a currency it didn't answer in, or answered with something else entirely.
     assert!(parse_coingecko(cg, &ids[..1], "XYZ").iter().all(|(_, r)| *r == Err(QuoteError::Unreadable)));

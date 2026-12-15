@@ -11,7 +11,8 @@ use rune_kit::{Kit, TextInput};
 
 use crate::app::App;
 use crate::model::places::group_by_place;
-use crate::model::{AccountId, AccountKind, Date, Money, Snapshot, SnapshotId, Totals};
+use crate::model::prices::By;
+use crate::model::{AccountId, AccountKind, Data, Date, Money, Snapshot, SnapshotId, Totals};
 use crate::ui::theme::{self, tabular};
 use crate::ui::{AmountDraft, AmountField, DateDraft, DateInput, FormDialog, MoneyText, TextDraft, badges, icons};
 
@@ -20,6 +21,25 @@ use crate::ui::{AmountDraft, AmountField, DateDraft, DateInput, FormDialog, Mone
 pub struct BalanceLine {
     pub account: AccountId,
     pub amount: AmountDraft,
+    offered: String,
+    origin: By,
+}
+
+/// Even retyping the same digits counts as a hand entry. Rune reports an empty field as
+/// non-pristine even before the first edit, so check the history for an intentional blank.
+fn untouched(edit: &rune::TextEdit, offered: &str) -> bool {
+    edit.text == offered && (edit.is_pristine() || (edit.text.is_empty() && edit.history_len() == (0, 0)))
+}
+
+impl BalanceLine {
+    fn new(account: AccountId, value: Option<Money>, origin: By) -> Self {
+        let amount = AmountDraft::grouped(value);
+        Self { account, offered: amount.edit.text.clone(), amount, origin }
+    }
+
+    pub(super) fn by(&self) -> By {
+        if untouched(&self.amount.edit, &self.offered) { self.origin } else { By::Typed }
+    }
 }
 
 /// The form's state while the dialog is open.
@@ -27,6 +47,8 @@ pub struct BalanceLine {
 pub struct UpdateBalances {
     /// The snapshot being edited; `None` records a new one.
     pub editing: Option<SnapshotId>,
+    /// Where the untouched fields came from. Only Edit snapshot moves this snapshot.
+    source: Option<SnapshotId>,
     pub date: DateDraft,
     pub note: TextDraft,
     pub lines: Vec<BalanceLine>,
@@ -63,24 +85,50 @@ impl UpdateBalances {
         (!cells.is_empty()).then(|| Totals::from_balances(&data.accounts, cells))
     }
 
-    /// The form for a new snapshot on `today`, or for editing `editing`, prefilled from `data`.
-    pub fn new(data: &crate::model::Data, editing: Option<SnapshotId>, today: Date) -> UpdateBalances {
-        let snap = editing.and_then(|id| data.snapshot(id));
-        let lines = data
-            .balance_form(editing)
-            .into_iter()
-            .map(|(account, amount)| BalanceLine { account, amount: AmountDraft::grouped(amount) })
-            .collect();
-        UpdateBalances {
-            editing: snap.map(|s| s.id),
+    /// Update balances starts from today's record, if there is one. Edit snapshot always
+    /// starts from the chosen record, even when it will be moved onto another date.
+    pub fn new(data: &Data, editing: Option<SnapshotId>, today: Date) -> UpdateBalances {
+        let edited = editing.and_then(|id| data.snapshot(id));
+        let snap = edited.or_else(|| data.snapshot_on(today));
+        Self {
+            editing: edited.map(|s| s.id),
+            source: snap.map(|s| s.id),
             date: DateDraft::new(snap.map_or(today, |s| s.date)),
             note: TextDraft::new(snap.map_or("", |s| s.note.as_str())),
-            lines,
-            error: None,
-            breaking: None,
-            break_ok: None,
-            back_to: None,
+            lines: Self::rows(data, snap),
+            ..Self::default()
         }
+    }
+
+    fn rows(data: &Data, snap: Option<&Snapshot>) -> Vec<BalanceLine> {
+        data.balance_form(snap.map(|s| s.id)).into_iter().map(|(id, amount)| {
+            BalanceLine::new(id, amount, snap.and_then(|s| s.by(id)).unwrap_or(By::Kept))
+        }).collect()
+    }
+
+    /// Follow the date only in Update balances. Refresh the defaults, including omissions and
+    /// archived balances, but never replace a hand edit, even one to an archived account.
+    pub(super) fn follow_date(&mut self, data: &Data) {
+        let Some(date) = self.date.date() else { return };
+        let snap = data.snapshot_on(date);
+        let source = snap.map(|s| s.id);
+        if self.editing.is_some() || self.source == source {
+            return;
+        }
+        let old = self.source.and_then(|id| data.snapshot(id));
+        if untouched(&self.note.edit, old.map_or("", |s| s.note.as_str())) {
+            self.note = TextDraft::new(snap.map_or("", |s| s.note.as_str()));
+        }
+        let mut rows = Self::rows(data, snap);
+        for line in self.lines.drain(..).filter(|l| !untouched(&l.amount.edit, &l.offered)) {
+            if let Some(row) = rows.iter_mut().find(|r| r.account == line.account) {
+                *row = line;
+            } else {
+                rows.push(line);
+            }
+        }
+        self.lines = rows;
+        self.source = source;
     }
 }
 
@@ -94,7 +142,7 @@ fn line(s: &mut App, account: AccountId) -> &mut AmountDraft {
     let i = match f.lines.iter().position(|l| l.account == account) {
         Some(i) => i,
         None => {
-            f.lines.push(BalanceLine { account, amount: AmountDraft::default() });
+            f.lines.push(BalanceLine::new(account, None, By::Kept));
             f.lines.len() - 1
         }
     };
@@ -119,7 +167,10 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let d = &s.data;
     let sym = s.symbol();
     let before = f.baseline(d);
-    let date = DateInput::new(&f.date).label("Date").inline(true).key("networth/update/date").build(k, layer, |s: &mut App| &mut form(s).date);
+    let date = DateInput::new(&f.date).label("Date").inline(true).key("networth/update/date")
+        .build_with_change(k, layer, |s: &mut App| &mut form(s).date, |s| {
+            if let Some(f) = &mut s.networth.update { f.follow_date(&s.data); }
+        });
     let note = TextInput::new(&f.note.edit).disabled(crate::ui::edits::locked()).label("Note").placeholder("Add a note to this snapshot").height(33.0)
         .width(None).on_edit(|s: &mut App| &mut form(s).note.edit).build(k).key("networth/update/note");
     let top = row().w_full().gap(11.0).items_start().child(date)
