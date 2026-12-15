@@ -224,6 +224,7 @@ pub const SCENES: &[Scene] = &[
         s.open_update_balances(None);
         if let (Some(f), Some(last)) = (&mut s.networth.update, s.data.latest_snapshot()) {
             f.date = crate::ui::DateDraft::new(last.date);
+            f.follow_date(&s.data);
         }
     }),
     ("networth-update-invalid", |s| {

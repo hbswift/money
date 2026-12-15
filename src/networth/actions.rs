@@ -3,9 +3,8 @@
 
 use super::{AddAccount, EditAccount, UpdateBalances};
 use crate::app::App;
-use crate::model::prices::By;
 use crate::model::{AccountId, Balance, SnapshotId};
-use crate::ui::{AmountDraft, TextDraft};
+use crate::ui::TextDraft;
 
 impl App {
     /// Opens the "Add account" dialog with an empty form.
@@ -140,7 +139,7 @@ impl App {
         }
     }
 
-    /// Opens the balances form: a new snapshot (today, latest balances) or `editing` one.
+    /// Opens the balances form on today or on the snapshot being edited.
     pub fn open_update_balances(&mut self, editing: Option<SnapshotId>) {
         self.networth.update = Some(UpdateBalances::new(&self.data, editing, self.today));
     }
@@ -149,18 +148,8 @@ impl App {
     /// date), shows it and closes the form. Returns the snapshot's id.
     pub fn submit_update_balances(&mut self) -> Option<SnapshotId> {
         let symbol = self.symbol().to_owned();
-        // What the form offered for each account, and what the day already records: a line
-        // left as offered was recorded, not typed (a price refresh that day may update it), and
-        // a line left as the day has it keeps how it came to be there. A line whose field was
-        // touched was typed by hand, and stands, even when it comes to the amount offered
-        // (`1000` over the offered `1,000.00`, or the very same digits typed again: the field
-        // knows whether it was edited).
-        let offered = self.data.balance_form(self.networth.update.as_ref()?.editing);
-        let on_day = self.networth.update.as_ref().and_then(|f| f.date.date()).and_then(|d| self.data.snapshot_on(d)).cloned();
-        // The snapshot being edited: moved to another date, its untouched lines keep how they
-        // came to be recorded (typed by hand stays typed; a price refresh's stays one).
-        let edited = self.networth.update.as_ref().and_then(|f| f.editing).and_then(|id| self.data.snapshot(id)).cloned();
         let form = self.networth.update.as_mut()?;
+        form.follow_date(&self.data);
         let date = form.date.validate();
         let mut balances = Vec::new();
         let mut ok = true;
@@ -171,15 +160,7 @@ impl App {
             }
             match line.amount.validate(&symbol, true) {
                 Some(amount) => {
-                    let there = on_day.as_ref().and_then(|s| s.balances.iter().find(|b| b.account == line.account));
-                    let untouched = line.amount.edit.is_pristine() && offered.iter().any(|(id, m)| *id == line.account && AmountDraft::grouped(*m).edit.text == line.amount.edit.text);
-                    let was = edited.as_ref().and_then(|s| s.balances.iter().find(|b| b.account == line.account));
-                    let by = match there {
-                        _ if !untouched => By::Typed,
-                        Some(b) if b.amount == amount => b.by,
-                        _ => was.filter(|b| b.amount == amount).map_or(By::Kept, |b| b.by),
-                    };
-                    balances.push(Balance { account: line.account, amount, by });
+                    balances.push(Balance { account: line.account, amount, by: line.by() });
                 }
                 None => ok = false,
             }

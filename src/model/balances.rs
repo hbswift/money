@@ -5,11 +5,11 @@ use super::{AccountId, AccountKind, Balance, Data, Date, Money, Snapshot, Snapsh
 
 impl Data {
     /// What the "Update balances" form lists, assets first, each prefilled. A new snapshot
-    /// (`editing` = `None`) lists every active account with its latest balance. Editing a
+    /// (`source` = `None`) lists every active account with its latest balance. Editing or replacing a
     /// snapshot lists the accounts it records (archived ones included) with those balances,
     /// plus active accounts it lacks, empty.
-    pub fn balance_form(&self, editing: Option<SnapshotId>) -> Vec<(AccountId, Option<Money>)> {
-        let snap = editing.and_then(|id| self.snapshot(id));
+    pub fn balance_form(&self, source: Option<SnapshotId>) -> Vec<(AccountId, Option<Money>)> {
+        let snap = source.and_then(|id| self.snapshot(id));
         let mut rows: Vec<(AccountKind, AccountId, Option<Money>)> = self
             .accounts
             .iter()

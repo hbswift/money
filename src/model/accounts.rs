@@ -78,7 +78,7 @@ pub struct Account {
     pub id: AccountId,
     pub name: String,
     pub category: AccountCategory,
-    /// Hidden from "Update balances" and new snapshots; still shown in history.
+    /// Omitted from new snapshots. Still shown when editing or replacing a recorded balance.
     #[serde(default)]
     pub archived: bool,
     /// Where it is held ("Fidelity"); empty for nowhere. Accounts are grouped by it
