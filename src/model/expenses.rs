@@ -100,6 +100,13 @@ impl Period {
         }
     }
 
+    /// `year` through `today`: the whole of a past year, January 1 to today in the current one
+    /// (empty for a year that hasn't begun).
+    pub fn year_to_date(year: i32, today: Date) -> Period {
+        let whole = Period::year(year);
+        Period { from: whole.from, to: whole.to.min(today) }
+    }
+
     pub fn contains(self, d: Date) -> bool {
         self.from <= d && d <= self.to
     }
@@ -149,6 +156,10 @@ pub fn comparison(year: i32, today: Date) -> Comparison {
 pub struct Figure {
     /// Every bill dated in the year.
     pub total: Money,
+    /// Bills dated from January 1 through today: every bill of a past year, none dated ahead
+    /// in the current one. What the Overview's headline says, so it and its comparison (to
+    /// date against last year to date) describe the same thing.
+    pub to_date: Money,
     /// Bills in [`Comparison::this`] (the same as `total` except for future-dated bills in the
     /// current year, and months before tracking began in a year compared from then).
     pub this: Money,
@@ -303,7 +314,8 @@ impl Data {
     pub fn figure(&self, year: i32, today: Date, scope: Scope) -> Figure {
         let cmp = self.comparison(year, today);
         let last = self.has_bills(cmp.last, scope).then(|| self.total(cmp.last, scope));
-        Figure { total: self.total(Period::year(year), scope), this: self.total(cmp.this, scope), last }
+        let to_date = self.total(Period::year_to_date(year, today), scope);
+        Figure { total: self.total(Period::year(year), scope), to_date, this: self.total(cmp.this, scope), last }
     }
 
     /// The average per month of `year` over the months of [`Comparison::this`]: every month of
@@ -320,6 +332,15 @@ impl Data {
         // Round half away from zero.
         let cents = (total + total.signum() * (n / 2)) / n;
         (Money::from_cents(cents), months)
+    }
+
+    /// [`Data::monthly_totals`] counting only bills dated on or before `today`.
+    pub fn monthly_totals_to_date(&self, year: i32, today: Date, scope: Scope) -> [Money; 12] {
+        let mut months = [Money::ZERO; 12];
+        for b in self.bills_in(Period::year_to_date(year, today), scope) {
+            months[month_index(b.date)] += b.amount;
+        }
+        months
     }
 
     /// Totals for each month of `year` (January first).

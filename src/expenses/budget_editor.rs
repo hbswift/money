@@ -105,8 +105,8 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     for (i, r) in e.rows.iter().enumerate() {
         let name = category_label(&s.data, r.category);
         let reference = match r.cadence {
-            Cadence::Monthly => s.data.previous_monthly(r.category, e.year),
-            Cadence::Yearly => s.data.previous_yearly(r.category, e.year),
+            Cadence::Monthly => s.data.previous_monthly(r.category, e.year, s.today),
+            Cadence::Yearly => s.data.previous_yearly(r.category, e.year, s.today),
         };
         let field = AmountField::new(&r.amount, sym)
             .bare()

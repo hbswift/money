@@ -40,10 +40,35 @@ fn november_and_the_year_so_far_match_the_design() {
 #[test]
 fn the_previous_years_context_divides_by_its_covered_months() {
     let d = household();
-    assert_eq!(d.previous_monthly(cat(&d, "Housing"), 2026), Some(cents(292_500)));
-    assert_eq!(d.previous_monthly(cat(&d, "Transport"), 2026), Some(cents(63_887)));
-    assert_eq!(d.previous_monthly(cat(&d, "Gas"), 2026), Some(cents(7_311)));
-    assert_eq!(d.previous_yearly(cat(&d, "Health"), 2026), Some(cents(54_000)));
+    let today = crate::model::demo::today();
+    assert_eq!(d.previous_monthly(cat(&d, "Housing"), 2026, today), Some(cents(292_500)));
+    assert_eq!(d.previous_monthly(cat(&d, "Transport"), 2026, today), Some(cents(63_887)));
+    assert_eq!(d.previous_monthly(cat(&d, "Gas"), 2026, today), Some(cents(7_311)));
+    assert_eq!(d.previous_yearly(cat(&d, "Health"), 2026, today), Some(cents(54_000)));
+}
+
+#[test]
+fn the_current_year_as_reference_counts_through_today_over_the_months_elapsed() {
+    use crate::model::expenses::BillInput;
+    let mut d = Data::new_file();
+    let groceries = cat(&d, "Groceries");
+    let on = |m, day| Date::new(2026, m, day).unwrap_or_else(|| panic!("date"));
+    for date in [on(1, 10), on(2, 10), on(12, 20)] {
+        d.add_bill(BillInput { date, category: groceries, amount: Money::from_units(1_200), payee: String::new(), note: String::new(), tags: vec![], debt: None });
+    }
+    // Editing 2027's budgets on Feb 15, 2026: January and February, a bill in December ahead.
+    let today = on(2, 15);
+    // It read $300 (the whole year, the December bill included, over twelve months).
+    assert_eq!(d.previous_monthly(groceries, 2027, today), Some(Money::from_units(1_200)));
+    assert_eq!(d.previous_yearly(groceries, 2027, today), Some(Money::from_units(2_400)));
+    // Through Feb 9 only January's bill: over two months, February counted whole.
+    assert_eq!(d.previous_monthly(groceries, 2027, on(2, 9)), Some(Money::from_units(600)));
+    // A finished year is unchanged: all three bills over twelve months.
+    let next_year = Date::new(2027, 3, 1).unwrap_or_else(|| panic!("date"));
+    assert_eq!(d.previous_monthly(groceries, 2027, next_year), Some(Money::from_units(300)));
+    assert_eq!(d.previous_yearly(groceries, 2027, next_year), Some(Money::from_units(3_600)));
+    // A year that hasn't begun has no reference.
+    assert_eq!(d.previous_monthly(groceries, 2028, today), None);
 }
 
 #[test]

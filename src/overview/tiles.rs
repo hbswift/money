@@ -79,10 +79,11 @@ fn spending(s: &App, k: &Kit, scope: Scope, style: rune::TextStyle, narrow: bool
     };
     let fig = d.figure(year, s.today, scope);
     let cmp = d.comparison(year, s.today);
-    let mut said = format!("{title}: {}", fig.total.format_whole(sym));
+    // Through today, like the comparison beside it: a bill dated ahead isn't spent yet.
+    let mut said = format!("{title}: {}", fig.to_date.format_whole(sym));
     let mut foot = row().gap(5.0).items_center().min_h(20.0);
     // An empty year isn't a 100% saving: no comparison until something is logged.
-    if !d.has_bills(Period::year(year), scope) {
+    if !d.has_bills(Period::year_to_date(year, s.today), scope) {
         let words = match scope {
             Scope::All => "Nothing logged yet this year",
             Scope::Utilities => "No utility bills yet this year",
@@ -107,12 +108,12 @@ fn spending(s: &App, k: &Kit, scope: Scope, style: rune::TextStyle, narrow: bool
         foot = foot.child(caption(k, words.clone()));
         said += &format!(". {words}");
     }
-    let value = fig.total.format_whole(sym);
-    let figure = headline(k, fig.total, sym, tile_w - 36.0, style.size);
+    let value = fig.to_date.format_whole(sym);
+    let figure = headline(k, fig.to_date, sym, tile_w - 36.0, style.size);
     let mut top = row().w_full().gap(8.0).items_center().min_h(37.0).child(figure.grow(1.0).shrink());
     let room = tile_w - 36.0 - rune::text::measure(&value, &[], style, None).0;
     if !narrow && room >= 96.0 {
-        let months: Vec<f64> = d.monthly_totals(year, scope).iter().take(s.today.month() as usize).map(|m| m.to_units_f64()).collect();
+        let months: Vec<f64> = d.monthly_totals_to_date(year, s.today, scope).iter().take(s.today.month() as usize).map(|m| m.to_units_f64()).collect();
         let ink = if scope == Scope::All { book_ink(k, s.book_color()) } else { theme::teal(k) };
         top = top.child(mini_bars(&months, ink, 93.0, 35.0));
     }
@@ -131,7 +132,7 @@ fn context(s: &App, scope: Scope) -> Option<(String, String)> {
     let d = &s.data;
     let sym = s.symbol();
     let year = s.today.year();
-    if d.has_bills(Period::year(year), scope) {
+    if d.has_bills(Period::year_to_date(year, s.today), scope) {
         let (average, months) = d.monthly_average(year, s.today, scope);
         let over = if months == 1 { "1 month".to_owned() } else { format!("{months} months") };
         let average = average.format_whole(sym);
