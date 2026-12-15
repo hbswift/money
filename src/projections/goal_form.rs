@@ -145,6 +145,14 @@ fn accounts(s: &App, k: &Kit, f: &GoalForm) -> El {
     for id in &f.accounts {
         if !ids.contains(id) { ids.push(*id); }
     }
+    let mut checks = k.clone();
+    checks.metrics.checkbox = Some(rune_kit::CheckboxColors {
+        fill: k.c.bg_accent,
+        border: k.c.bg_accent,
+        mark: k.c.white,
+        unchecked_border: Some(k.c.icon_muted),
+        ..rune_kit::CheckboxColors::kit(k)
+    });
     let mut list = col().w_full();
     let n = ids.len();
     for (i, id) in ids.iter().copied().enumerate() {
@@ -165,7 +173,7 @@ fn accounts(s: &App, k: &Kit, f: &GoalForm) -> El {
             let f = form(s);
             if let Some(p) = f.accounts.iter().position(|x| *x == id) { f.accounts.remove(p); } else { f.accounts.push(id); }
             f.errors.accounts = None;
-        }).build(k).key(format!("projections/goal/account-{id}"));
+        }).build(&checks).key(format!("projections/goal/account-{id}"));
         let mut line = row().w_full().h(36.0).px(14.0).gap(12.0).items_center()
             .child(check)
             .child(a.map_or_else(|| el().w(15.0), |a| crate::ui::badges::account(k, a.category, &a.name).glyph(15.0)))
@@ -175,6 +183,7 @@ fn accounts(s: &App, k: &Kit, f: &GoalForm) -> El {
                 None if usable => text("Balance not recorded").font(k.ty.small).color(k.c.text_muted),
                 None => el(),
             });
+        if on { line = line.fill(theme::selected(k)); }
         if i + 1 < n { line = line.border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak); }
         list = list.child(line);
     }
