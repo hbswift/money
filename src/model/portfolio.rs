@@ -202,6 +202,13 @@ impl Data {
         (v, archived)
     }
 
+    /// Whether Holdings across accounts has anything to show: a holding of an active asset
+    /// account (a debt's and an archived account's aren't shown). The tab's controls and its
+    /// empty state both ask this.
+    pub fn has_portfolio(&self) -> bool {
+        !self.shown_holdings(None).0.is_empty()
+    }
+
     /// The holdings grouped `by`, largest value first, optionally one kind only.
     pub fn portfolio(&self, by: By, kind: Option<KindKey>) -> Portfolio {
         let (shown, archived) = self.shown_holdings(kind);

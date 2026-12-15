@@ -74,3 +74,27 @@ fn a_holding_with_no_price_is_unknown_and_a_group_worth_nothing_has_no_shares() 
     assert!(!shows_text(&tree, "0.0%"), "{tree}");
     assert!(!shows_text(&tree, "100%"), "{tree}");
 }
+
+/// Holdings of an account that is now a debt aren't shown: the tab is its empty state alone,
+/// without the grouping control and a second Add holding… over it.
+#[test]
+fn the_holdings_tab_has_no_controls_over_its_empty_state() {
+    use crate::model::accounts::{AccountCategory, Balance};
+    use crate::model::holdings::{HoldingInput, Quantity};
+    use crate::model::{Date, Money};
+    let mut d = Data::new_file();
+    let acc = d.add_account("Brokerage", AccountCategory::Investment);
+    d.upsert_snapshot(Date::new(2026, 3, 1).unwrap(), "", vec![Balance { account: acc, amount: Money::from_units(50_000), by: Default::default() }]);
+    d.add_holding(acc, HoldingInput { ticker: "VTI".into(), quantity: Quantity::parse("100").unwrap(), value: Money::from_units(30_000), ..Default::default() });
+    let shown = |d: Data| {
+        let mut app = App::scene(d, Route::NetWorth);
+        app.networth.tab = super::Tab::Holdings;
+        let mut rt = runtime(app);
+        rt.frame(0.0);
+        let tree = rt.accessibility_json();
+        (crate::testutil::node(&tree, "networth/portfolio/empty").is_some(), crate::testutil::node(&tree, "networth/portfolio/add").is_some(), shows_text(&tree, "By holding"))
+    };
+    assert_eq!(shown(d.clone()), (false, true, true), "an asset's holdings: the controls, no empty state");
+    assert!(d.update_account(acc, "Brokerage", AccountCategory::Loan));
+    assert_eq!(shown(d), (true, false, false), "a debt's: the empty state alone");
+}

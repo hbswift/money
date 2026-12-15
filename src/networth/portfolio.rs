@@ -70,13 +70,13 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> El {
     let sym = s.symbol();
     let st = &s.networth.portfolio;
     let by = if st.kind.is_some() { By::Holding } else { st.by };
-    let p = d.portfolio(by, st.kind);
-    if p.holdings == 0 && st.kind.is_none() {
+    if st.kind.is_none() && !d.has_portfolio() {
         return EmptyState::new("No holdings yet", "Choose an asset account and enter what it holds. Account balances alone can\u{2019}t tell Money how much you own of a fund.")
             .icon(&icons::NET_WORTH).action_icon(&icons::PLUS)
             .action("networth/portfolio/empty-add", "Add holding\u{2026}", |s: &mut App, tx: &mut Tx| s.open_choose_holding_account(tx))
             .build(k).key("networth/portfolio/empty");
     }
+    let p = d.portfolio(by, st.kind);
     let title = st.kind.map_or_else(|| "Current holdings".to_owned(), |kd| format!("{} holdings", kd.label()));
     let counts = format!("{} in {}", crate::model::book::plural(p.holdings, "holding"), crate::model::book::plural(p.accounts, "account"));
     let mut head = row().w_full().min_h(28.0).gap(16.0).items_center()
