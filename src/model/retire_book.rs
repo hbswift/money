@@ -67,11 +67,15 @@ impl Data {
     }
 
     /// What is known of an account's cost: its holdings' cost bases where they have one, each
-    /// counted no higher than the holding's value, the whole no higher than the latest balance
-    /// (the part of a balance not in holdings has no known cost). Nothing for a debt.
+    /// counted no higher than the holding's value, the whole no higher than the account's
+    /// balance in the latest snapshot, which is what the plan starts from (an account that
+    /// snapshot doesn't record starts at nothing, so nothing of its cost is known; the part of
+    /// a balance not in holdings has no known cost either). Nothing for a debt. The pots'
+    /// basis and the page's disclosure both read this, so they can't disagree.
     pub fn known_cost(&self, account: AccountId) -> Money {
         let cost: Money = self.holdings_of(account).filter_map(|h| h.cost.map(|c| c.min(h.value).max(Money::ZERO))).sum();
-        cost.min(self.latest_balance(account).unwrap_or_default().max(Money::ZERO))
+        let start = self.latest_snapshot().and_then(|s| s.balance(account)).unwrap_or_default();
+        cost.min(start.max(Money::ZERO))
     }
 
     /// The counted accounts taxed on gains: their balances added up, and how much of that has

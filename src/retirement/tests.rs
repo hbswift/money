@@ -556,3 +556,25 @@ fn the_page_says_the_gains_rate_is_on_the_gain_and_how_much_has_a_known_cost() {
     let tree = rt.accessibility_json();
     assert!(shows_text(&tree, &format!("Of the {} in accounts taxed on gains, $4,000 has a known cost from its holdings; the rest is treated as gain.", balance.format_whole("$"))));
 }
+
+#[test]
+fn the_known_cost_line_describes_the_balances_the_plan_starts_from() {
+    use crate::model::accounts::{AccountCategory, Balance};
+    use crate::model::retire::Retiree;
+    // An account last recorded before the latest snapshot starts the plan at nothing: its
+    // holdings' cost isn't known cost of the $10,000 the plan has (it said "All of").
+    let mut d = Data::new_file();
+    let a = d.add_account("A", AccountCategory::Investment);
+    let b = d.add_account("B", AccountCategory::Investment);
+    let bal = |account, units| Balance { account, amount: Money::from_units(units), by: Default::default() };
+    d.upsert_snapshot(crate::model::Date::new(2026, 1, 1).unwrap(), "", vec![bal(a, 20_000)]);
+    d.upsert_snapshot(crate::model::Date::new(2026, 2, 1).unwrap(), "", vec![bal(b, 10_000)]);
+    d.add_holding(a, crate::model::holdings::HoldingInput { name: "A fund".into(), value: Money::from_units(20_000), cost: Some(Money::from_units(15_000)), ..Default::default() });
+    d.retire.people.push(Retiree { name: "A".into(), born: 1966, retire_age: 60 });
+    d.retire.monthly_spend = Money::from_units(500);
+    d.retire.gains_tax_bp = 2_000;
+    let rt = tall(d);
+    let tree = rt.accessibility_json();
+    assert!(!shows_text(&tree, "All of the $10,000 in accounts taxed on gains has a known cost"));
+    assert!(shows_text(&tree, "None of the $10,000 in accounts taxed on gains has a known cost, so all of it is treated as gain."));
+}

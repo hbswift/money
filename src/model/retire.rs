@@ -29,7 +29,9 @@
 //!   gains-taxed accounts' holdings cost, where a holding has a cost (each counted no higher
 //!   than its value, an account's no higher than its balance); a holding with no cost, and the
 //!   part of a balance not in holdings, have no known basis and count as all gain (the
-//!   cautious reading). Every contribution before retirement adds to `B`; growth doesn't.
+//!   cautious reading). Every contribution before retirement adds to `B`; growth doesn't. A
+//!   negative monthly amount (only a file can hold one) comes off after the month's growth,
+//!   so it takes the share `|m| ÷ grown balance` of `B` with it.
 //! - *Each retired year*, at its start: spending is `12 × monthly spending × (1 + inflation)^t`
 //!   (typed in today's money, rising with inflation). Other income then running is inflated the
 //!   same way, and a taxed income loses the income rate. What income doesn't cover is taken
@@ -422,15 +424,17 @@ pub fn plan(r: &Retirement, pots: &[Pot], this_year: i32, shift: i32) -> Plan {
         } else {
             for ((p, b), cost) in pots.iter().zip(accounts.iter_mut()).zip(bases.iter_mut()) {
                 for _ in 0..12 {
-                    let before = *b;
                     *b = p.start.step(*b);
                     // A contribution adds to the basis, growth doesn't; money taken out
-                    // (only a file can say so) takes its share of the basis with it.
+                    // (only a file can say so) takes its share of the basis with it: the step
+                    // grows the balance first and then takes the amount, so the share is
+                    // |m| over the grown balance.
                     let m = p.start.monthly;
+                    let grown = *b - m;
                     if m >= 0.0 {
                         *cost += m;
-                    } else if before > 0.0 {
-                        *cost = (*cost * (1.0 + m / before)).max(0.0);
+                    } else if grown > 0.0 {
+                        *cost = (*cost * (1.0 + m / grown)).max(0.0);
                     }
                 }
             }

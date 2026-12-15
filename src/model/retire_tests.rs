@@ -431,6 +431,20 @@ fn contributions_add_to_the_cost_and_growth_doesnt() {
 }
 
 #[test]
+fn money_taken_out_before_retirement_takes_its_share_of_the_grown_balances_basis() {
+    // $20,000 (cost $15,000) at 12% with −$500 a month (only a file can say so), for a year,
+    // then $12,000 out at 20% on gains. Each month grows by 1% and then loses $500, taking
+    // 500 ÷ the grown balance of the basis: $16,195.25 with a basis of $10,779.35, so the year
+    // takes $12,860.12, $860.12 of it tax (exact fractions; it took the share of the balance
+    // before growth and said $866.26).
+    let r = Retirement { people: one(59, 60), monthly_spend: usd(1_000), inflation_bp: 0, end_age: 61, growth_after_bp: 0, gains_tax_bp: 2_000, ..Retirement::default() };
+    let p = plan(&r, &[pot_full(20_000.0, TaxTreatment::Taxable, 15_000.0, 0.12, -500.0)], 2026, 0);
+    assert_eq!(p.at_retirement, Money::from_cents(1_619_525));
+    let (withdrawn, tax, end) = rows(&p)[1];
+    assert!((withdrawn - 1_286_012).abs() <= 1 && (tax - 86_012).abs() <= 1 && (end - 333_513).abs() <= 1, "{:?}", rows(&p));
+}
+
+#[test]
 fn a_known_cost_can_only_bring_the_earliest_age_forward() {
     let r = Retirement { people: one(50, 65), monthly_spend: usd(3_000), inflation_bp: 0, end_age: 90, growth_after_bp: 0, gains_tax_bp: 3_000, ..Retirement::default() };
     let at = |basis| answer(&r, &[pot_full(800_000.0, TaxTreatment::Taxable, basis, 0.0, 0.0)], 2026).earliest.map(|e| e[0]);
@@ -451,6 +465,28 @@ fn an_overdrawn_account_counts_as_nothing_at_retirement_too() {
     assert_eq!(p.at_retirement, usd(200_000));
     assert!(p.rows.iter().all(|y| !y.end.is_negative() && !y.start.is_negative()));
     assert_eq!(p.rows[1].end, usd(200_000), "the overdrawn one is nothing, not a debt on the other");
+}
+
+#[test]
+fn the_known_cost_is_counted_against_the_snapshot_the_plan_starts_from() {
+    use crate::model::holdings::HoldingInput;
+    // A recorded at $20,000 on Jan 1 with a holding costing $15,000; only B ($10,000, no cost)
+    // recorded on Feb 1. The plan starts with $10,000 and no basis: the page said all $10,000
+    // had a known cost, from an older balance of A.
+    let mut d = Data::new_file();
+    let a = d.add_account("A", C::Investment);
+    let b = d.add_account("B", C::Investment);
+    let bal = |account, units| Balance { account, amount: usd(units), by: Default::default() };
+    d.upsert_snapshot(crate::model::Date::new(2026, 1, 1).unwrap(), "", vec![bal(a, 20_000)]);
+    d.upsert_snapshot(crate::model::Date::new(2026, 2, 1).unwrap(), "", vec![bal(b, 10_000)]);
+    d.add_holding(a, HoldingInput { name: "A fund".into(), value: usd(20_000), cost: Some(usd(15_000)), ..Default::default() });
+    assert_eq!(d.known_cost(a), Money::ZERO);
+    assert_eq!(d.retirement_gains_cost(), (usd(10_000), Money::ZERO));
+    let pots = d.retirement_pots();
+    assert_eq!(pots.iter().map(|p| (p.start.account, p.start.balance, p.basis)).collect::<Vec<_>>(), [(a, 0.0, 0.0), (b, 10_000.0, 0.0)]);
+    // What the pots start with is what the page counts.
+    let known: f64 = pots.iter().map(|p| p.basis).sum();
+    assert_eq!(Money::from_units_f64(known), d.retirement_gains_cost().1);
 }
 
 #[test]
