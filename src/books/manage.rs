@@ -68,7 +68,7 @@ pub fn rename_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
 /// What a book holds, for the delete dialog: from memory when it's open, else as listed.
 fn summary_of(s: &App, name: &str) -> Option<BookSummary> {
     if s.book.as_deref() == Some(name) {
-        return Some(BookSummary::of(&s.data));
+        return (!s.is_locked() && s.books.newer.is_none()).then(|| BookSummary::of(&s.data));
     }
     s.books.list.iter().find(|b| b.name == name).and_then(|b| b.summary.clone().ok())
 }
@@ -123,14 +123,18 @@ pub fn delete_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let mut stays_lines = stays_lines;
     stays_lines.extend(backup_lines(s, k, name));
     let stays = block(k, "books/delete/stays", false, "Stays", stays_lines);
-    let after = if s.book.as_deref() == Some(name.as_str()) {
+    let mut after = if s.book.as_deref() == Some(name.as_str()) {
         match s.next_book_after(name) {
-            Some(next) => format!("Money will open {next}. You can put {file} back from the Trash or restore a backup from Settings."),
-            None => format!("Money will return to the welcome screen. You can put {file} back from the Trash or restore a backup there."),
+            Some(next) => format!("Money will open {next}. "),
+            None => "Money will return to the welcome screen. ".to_owned(),
         }
     } else {
-        format!("Changed your mind later? Put {file} back from the Trash and {name} returns as it was, or restore a backup from Settings.")
+        String::new()
     };
+    after.push_str(&format!("You can put {file} back from the Trash."));
+    if s.backups.state.live(name).is_some_and(|h| !h.copies.is_empty()) {
+        after.push_str(" You can also restore a backup as a new book.");
+    }
     let body = col()
         .w_full()
         .gap(10.0)
@@ -161,12 +165,13 @@ fn backup_lines(s: &App, k: &Kit, name: &str) -> Vec<El> {
     let until = s.today.add_days(crate::model::retention::DELETED_DAYS).short();
     let count = s.backups.state.live(name).map_or(0, |h| h.copies.len());
     let mut lines = vec![line(match count {
+        0 if s.backups.state.status != crate::backups::state::Status::Ready => "Money hasn’t confirmed whether there are backups on this Mac.".to_owned(),
         0 => format!("There are no backups of {name} on this Mac."),
         1 => format!("The backup of {name} on this Mac stays for 60 days, until {until}."),
         n => format!("The {n} backups of {name} on this Mac stay for 60 days, until {until}."),
     })];
     if let Some(f) = &s.backups.state.folder {
-        lines.push(line(format!("Copies in {} stay there until you remove them.", crate::backups::state::destination_name(&f.path))));
+        lines.push(line(format!("Any copies in {} stay there until you remove them.", crate::backups::state::destination_name(&f.path))));
     }
     lines
 }

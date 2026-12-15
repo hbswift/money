@@ -157,6 +157,19 @@ pub const SCENES: &[Scene] = &[
         *s = family(Route::Overview);
         s.books.switcher_open = true;
     }),
+    ("books-switcher-unavailable", |s| {
+        *s = family(Route::Overview);
+        s.show_newer("Home".into(), BookColor::Blue, BookIcon::House);
+        s.books.switcher_open = true;
+    }),
+    ("books-no-folder-lock", |s| {
+        *s = family(Route::Settings);
+        s.books.no_folder = true;
+    }),
+    ("books-quit-unsaved", |s| {
+        secured_scene(s, true);
+        s.exit.message = Some(format!("Couldn’t save to /Users/you/Library/Application Support/Money/Books/Home.json. {}", super::revision::CONFLICT));
+    }),
     ("books-nora", |s| *s = family_on("Nora", Route::Overview)),
     ("books-nora-networth", |s| *s = family_on("Nora", Route::NetWorth)),
     ("books-new", |s| {
@@ -205,6 +218,7 @@ pub const SCENES: &[Scene] = &[
     }),
     ("books-delete-open", |s| {
         *s = family(Route::Settings);
+        s.backups.state.status = crate::backups::state::Status::Ready;
         s.books.delete = Some("Home".into());
     }),
     ("first-launch", |s| {

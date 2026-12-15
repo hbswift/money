@@ -36,7 +36,9 @@ fn a_shared_symbol_is_not_a_shared_currency() {
     // With a locked book the open ones are added up under the same rule.
     let locked = Entry { protection: Some(Protection::Locked), ..entry("Private", None, "", "") };
     let open_same = [entry("Home", Some(1), "USD", "$"), entry("Nora", Some(2), "USD", "$"), Entry { ..entry("Private", None, "", "") }];
-    assert!(together(&open_same).is_none(), "an unreadable book stops the line");
+    let (words, total, _) = together(&open_same).unwrap();
+    assert!(words.contains("1 unavailable, not counted"));
+    assert_eq!(total, Money::from_cents(3));
     let with_locked = [entry("Home", Some(1), "USD", "$"), entry("Nora", Some(2), "USD", "$"), locked];
     assert_eq!(together(&with_locked).map(|t| t.1), Some(Money::from_cents(3)));
     let mixed = [entry("Home", Some(1), "USD", "$"), entry("Nora", Some(2), "CAD", "$"), Entry { protection: Some(Protection::Protected), ..entry("Private", None, "", "") }];
@@ -52,4 +54,19 @@ fn the_open_book_shows_its_figures_from_memory() {
     assert_eq!((home.name.as_str(), home.symbol.as_str(), home.code.as_str()), ("Home", "€", "EUR"));
     assert!(together(&list).is_none(), "Home is in euros now, Nora and Theo in dollars");
     assert_eq!(list.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["Home", "Nora", "Theo"]);
+}
+
+#[test]
+fn an_unreadable_open_book_never_contributes_a_placeholder_balance() {
+    let mut app = super::scenes::family(Route::Overview);
+    app.show_newer("Home".into(), BookColor::Blue, Default::default());
+    for listed in [true, false] {
+        if !listed { app.books.list.retain(|b| b.name != "Home"); }
+        let list = entries(&app);
+        let home = list.iter().find(|e| e.open).unwrap();
+        assert!(home.net_worth.is_none() && home.protection.is_none());
+        let (line, sum, _) = together(&list).unwrap();
+        assert!(line.contains("1 unavailable"));
+        assert_eq!(sum, list.iter().filter(|e| !e.open).fold(Money::ZERO, |m, e| m + e.net_worth.unwrap()));
+    }
 }

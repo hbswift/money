@@ -17,7 +17,7 @@ pub fn mac_line(s: &App, k: &Kit) -> El {
         Some(f) if f.failure == Some(Failure::Unavailable) => (format!("{} is unavailable", destination_name(&f.path)), folder_status(s)),
         Some(f) => (format!("On this Mac and in {}", destination_name(&f.path)), folder_status(s)),
         None if s.backups.checking => ("On this Mac".to_owned(), Some("Checking folder\u{2026}".to_owned())),
-        None => ("On this Mac".to_owned(), (!any && st.status == Status::Ready).then(|| "No backups yet".to_owned())),
+        None => ("On this Mac".to_owned(), (!any && st.status == Status::Ready).then(|| "No backups".to_owned())),
     };
     let words = col()
         .grow(1.0)
@@ -39,7 +39,11 @@ pub fn book_line(s: &App, k: &Kit) -> El {
     let latest = st_latest(s);
     let words = match latest {
         Some(at) => format!("Most recent copy {}", when_words(at, s.today)),
-        None => "No backups yet".to_owned(),
+        None => match s.backups.state.status {
+            Status::Ready => "No backups",
+            Status::Loading => "Reading backups…",
+            Status::Failed(_) => "Backup history unavailable",
+        }.to_owned(),
     };
     row()
         .w_full()

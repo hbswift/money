@@ -334,3 +334,47 @@ fn the_hidden_sidebars_toggle_clears_the_window_controls_at_every_text_size() {
         assert!(left >= crate::shell::chrome(size).titlebar_inset() + 4.0, "toggle at {left} for {size:?}");
     }
 }
+
+#[test]
+fn tab_to_settings_help_follows_keyboard_navigation() {
+    for enabled in [false, true] {
+        let mut rt = runtime(crate::books::scenes::family(Route::Settings));
+        rt.set_full_keyboard_access(enabled);
+        frames(&mut rt, 2);
+        let reached = (0..70).any(|_| {
+            press(&mut rt, Key::Tab);
+            crate::testutil::focused_key(&rt).as_deref() == Some("settings/password-info")
+        });
+        assert_eq!(reached, enabled);
+        if enabled {
+            press(&mut rt, Key::Text(" ".into()));
+            frames(&mut rt, 18);
+            assert_eq!(rt.state.settings.info, Some("settings/password-info"));
+            press(&mut rt, Key::Escape);
+            frames(&mut rt, 18);
+            assert!(rt.state.settings.info.is_none());
+        }
+    }
+}
+
+#[test]
+fn all_three_file_actions_fit_the_narrow_card_at_each_zoom() {
+    use crate::ui::theme::TextSize;
+    for size in TextSize::ALL {
+        let mut s = crate::books::scenes::family(Route::Settings);
+        s.text_size = size;
+        let (width, _) = size.min_window(crate::shell::MIN_WINDOW_SIZE);
+        let mut rt = crate::rune_app_for(size, Default::default())
+            .init(move || s).headless_runtime((width, 2200.0), rune::Env::new(false, 1.0));
+        frames(&mut rt, 2);
+        let bounds = |key: &str| rt.elements().into_iter()
+            .find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("{key}")).visible;
+        let [x, y, w, h] = bounds("settings/file");
+        for key in ["settings/reveal", "settings/export", "settings/export-csv"] {
+            let [left, top, width, height] = bounds(key);
+            assert!(width > 60.0 && height > 15.0, "{key} hidden at {size:?}");
+            assert!(left >= x && top >= y && left + width <= x + w + 1.0 && top + height <= y + h + 1.0,
+                "{key} outside file row at {size:?}");
+        }
+    }
+}

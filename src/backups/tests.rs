@@ -189,12 +189,22 @@ fn a_folder_that_isnt_there_never_stops_a_save() {
     settle(&mut rt);
     let tree = rt.accessibility_json();
     assert!(shows_text(&tree, "Archive is unavailable"), "{tree}");
+    let today = rt.state.today.naive();
+    let pending = || super::history::Catalog::load(&dir.0, today).unwrap().extra.unwrap().pending;
+    assert_eq!(pending().len(), 1);
+    let original = std::fs::read(&rt.state.backups.state.live("Home").unwrap().copies[0].path).unwrap();
     // The disk comes back: Try again copies what waited.
     std::fs::create_dir_all(&disk).ok();
     rt.click("backups/retry");
     settle(&mut rt);
     assert_eq!(walk(&disk).len(), 1);
     assert!(!shows_text(&rt.accessibility_json(), "Archive is unavailable"));
+    assert!(pending().is_empty());
+    edit_and_save(&mut rt, "Later that day");
+    let copies = walk(&disk);
+    assert_eq!(copies.len(), 1);
+    assert_eq!(std::fs::read(&copies[0]).unwrap(), original);
+    assert!(pending().is_empty());
 }
 
 #[test]
@@ -211,27 +221,41 @@ fn books_and_the_history_cant_be_chosen_as_the_folder() {
 
 #[test]
 fn setting_a_password_offers_to_remove_the_readable_copies() {
-    let (dir, _vault, mut rt) = setup("backups-password");
-    edit_and_save(&mut rt, "Joint");
-    rt.update(|s, _| {
-        s.navigate(Route::Settings);
-        s.open_password_form(crate::books::lock::PasswordStep::Set);
-        if let Some(f) = &mut s.books.password_form {
-            f.new = crate::ui::PasswordDraft::holding("example only");
-            f.again = crate::ui::PasswordDraft::holding("example only");
+    for keep in [true, false] {
+        let (dir, _vault, mut rt) = setup("backups-password");
+        edit_and_save(&mut rt, "Joint");
+        let copy = rt.state.backups.state.live("Home").unwrap().copies[0].path.clone();
+        let before = std::fs::read(&copy).unwrap();
+        assert_eq!(folder::read_with(&copy, folder::Access::None).unwrap().0, demo::data());
+        rt.update(|s, _| {
+            s.navigate(Route::Settings);
+            s.open_password_form(crate::books::lock::PasswordStep::Set);
+            if let Some(f) = &mut s.books.password_form {
+                f.new = crate::ui::PasswordDraft::holding("example only");
+                f.again = crate::ui::PasswordDraft::holding("example only");
+            }
+            s.submit_password_form();
+        });
+        settle(&mut rt);
+        assert_eq!(rt.state.backups.readable.as_ref().map(|r| r.count), Some(1));
+        let tree = rt.accessibility_json();
+        assert!(shows_text(&tree, "Remove 1 readable backup?") && shows_text(&tree, "Home now has a password."), "{tree}");
+        if keep {
+            rt.click("backups/readable/cancel");
+            settle(&mut rt);
+            assert!(rt.state.backups.readable.is_none());
+            assert_eq!(std::fs::read(&copy).unwrap(), before);
+            assert!(folder::is_encrypted(&book_path(&dir.0, "Home")));
+            continue;
         }
-        s.submit_password_form();
-    });
-    settle(&mut rt);
-    assert_eq!(rt.state.backups.readable.as_ref().map(|r| r.count), Some(1));
-    let tree = rt.accessibility_json();
-    assert!(shows_text(&tree, "Remove 1 readable backup?") && shows_text(&tree, "Home now has a password."), "{tree}");
-    rt.click("backups/readable/confirm");
-    settle(&mut rt);
-    assert!(rt.state.backups.readable.is_none());
-    assert_eq!(rt.state.backups.said.as_deref(), Some("Removed 1 readable backup."));
-    assert!(rt.state.backups.state.live("Home").is_none_or(|h| h.copies.iter().all(|c| c.encrypted)));
-    assert!(folder::is_encrypted(&book_path(&dir.0, "Home")), "the password stays");
+        rt.click("backups/readable/confirm");
+        settle(&mut rt);
+        assert!(rt.state.backups.readable.is_none());
+        assert_eq!(rt.state.backups.said.as_deref(), Some("Removed 1 readable backup."));
+        assert!(rt.state.backups.state.live("Home").is_none_or(|h| h.copies.iter().all(|c| c.encrypted)));
+        assert!(folder::is_encrypted(&book_path(&dir.0, "Home")), "the password stays");
+        assert!(!copy.exists());
+    }
 }
 
 #[test]
@@ -262,6 +286,7 @@ fn a_deleted_books_copies_stay_and_can_be_restored_from_the_first_launch_screen(
     restore_newest(&mut rt);
     settle(&mut rt);
     assert!(!rt.state.backups.recovery, "the list steps aside for the preview");
+    assert!(shows_text(&rt.accessibility_json(), "This backup and any existing books stay unchanged."));
     rt.click("books/import/cancel");
     frames(&mut rt, 3);
     assert!(rt.state.backups.recovery, "and comes back when it is cancelled");
@@ -507,10 +532,13 @@ fn try_again_says_checking_until_the_folder_thread_has_answered() {
     settle_long(&mut rt);
     // A copy on its way (the folder thread stuck behind it), then Try again.
     save_now(&mut rt, "Joint");
+    // Hold the response until the assertion even on a heavily loaded builder.
+    let resume = rt.state.store.as_ref().unwrap().pause();
     rt.update(|s, _| s.retry_backup_folder());
     frames(&mut rt, 10);
     assert!(rt.state.backups.checking);
     assert!(shows_text(&rt.accessibility_json(), "Checking folder\u{2026}"));
+    resume.send(()).unwrap();
     settle_long(&mut rt);
     assert!(!rt.state.backups.checking);
     assert_eq!(walk(&disk).len(), 1, "the copy went");
@@ -534,4 +562,18 @@ fn a_choice_that_fails_after_the_review_closed_is_said() {
     let notice = rt.state.notice.clone().unwrap_or_default();
     assert!(notice.starts_with("Money didn\u{2019}t start copying backups to Archive."), "{notice}");
     assert!(!rt.state.backups.checking);
+}
+
+#[test]
+fn delete_with_no_backup_only_offers_the_trash() {
+    let (_dir, _vault, mut rt) = setup("delete-no-backup");
+    rt.update(|s, _| {
+        s.navigate(Route::Settings);
+        s.open_delete_book("Nora");
+    });
+    frames(&mut rt, 20);
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "no backups of Nora"));
+    assert!(shows_text(&tree, "put Nora.json back from the Trash"));
+    assert!(!shows_text(&tree, "restore a backup"));
 }
