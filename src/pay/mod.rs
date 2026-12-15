@@ -92,6 +92,17 @@ fn tax_scene(s: &mut App, filing: Option<Filing>, state: &str) {
 pub const SCENES: &[Scene] = &[
     ("pay", paid_scene),
     ("pay-empty", |s| *s = App::scene(Data::new_file(), Route::Pay)),
+    ("pay-household-zero", |s| {
+        // Two people each taking home −$0.12 a year: the household's −$0.24 reads "$0", in the
+        // ordinary ink.
+        let mut d = Data::new_file();
+        let from = crate::model::Date::new(2026, 1, 1).unwrap_or(demo::today());
+        for name in ["Alex", "Sam"] {
+            let id = d.add_person(name, crate::model::pay::Frequency::Monthly, Money::from_units(12_000), from);
+            d.save_pay_line(id, None, "Parking", crate::model::pay::LineKind::AfterTax, crate::model::pay::Value::Amount(Money::from_cents(100_001)));
+        }
+        *s = App::scene(d, Route::Pay);
+    }),
     ("pay-second", |s| {
         // The second person of a couple's book.
         paid_scene(s);
@@ -107,6 +118,21 @@ pub const SCENES: &[Scene] = &[
     }),
     ("pay-tax-no-state-tax", |s| tax_scene(s, Some(Filing::Single), "TX")),
     ("pay-tax-needs-filing", |s| tax_scene(s, None, "OR")),
+    ("pay-joint-states", |s| {
+        // Both file jointly, Sam in California: federal tax on one return, each state on its
+        // own pay.
+        paid_scene(s);
+        if let Some(p) = s.data.pay.people.get_mut(1) {
+            p.set_tax_setup(Some(Filing::MarriedJoint), "CA");
+        }
+    }),
+    ("pay-joint-no-state", |s| {
+        // Both file jointly, Sam with no state set.
+        paid_scene(s);
+        if let Some(p) = s.data.pay.people.get_mut(1) {
+            p.set_tax_setup(Some(Filing::MarriedJoint), "");
+        }
+    }),
     ("pay-tax-next-year", |s| {
         // January 2027: the federal tables are bundled, the states' not published yet.
         paid_scene(s);
@@ -222,7 +248,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     let bar = bar.action(add_person).action(add_line);
     let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
     let width = crate::ui::page_width(cx.window_size().0, sidebar);
-    let now = p.salary_on(s.today).map(|x| p.breakdown(x.annual, s.today.year())).unwrap_or_default();
+    let now = p.salary_on(s.today).map(|x| s.data.pay_breakdown(p, x.annual, s.today.year(), s.today)).unwrap_or_default();
     let wide = width >= 834.0;
     let side_w = if wide { (width / 3.0).clamp(289.0, 376.0) } else { width };
     let mut side = col().gap(16.0).w(side_w).child(what_if::build(s, k, p, &now, side_w));

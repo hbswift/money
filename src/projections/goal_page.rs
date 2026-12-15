@@ -26,6 +26,10 @@ fn count_words(n: usize) -> String {
 fn note(s: &App, g: &Goal, st: &Status) -> String {
     let sym = s.symbol();
     let tail = "These estimates use your monthly amounts and growth rates. No deposits are scheduled.";
+    if let (true, Some(due)) = (st.beyond(), g.due()) {
+        let end = st.as_of.first_of_month().add_months(st.months as i32);
+        return format!("{} is more than 40 years after the latest snapshot. Money projects 40 years at most, so these estimates end in {}. {tail}", due.month_year(), end.month_year());
+    }
     let (Some(d), Some(due)) = (st.due_months.filter(|d| *d >= 0), g.due()) else { return tail.into() };
     let target = g.target.format_whole(sym);
     let n = st.tracks.len();
@@ -113,7 +117,9 @@ pub fn view(s: &App, k: &Kit, g: &Goal) -> Screen {
     body = body.child(cards);
     // Estimated progress.
     let start = st.as_of.first_of_month();
-    let (at_label, gap_label) = match (st.due_months.filter(|d| *d >= 0), g.due()) {
+    // A target month beyond the 40 years projected has no figure of its own: the columns are
+    // the last month projected's, under its own name.
+    let (at_label, gap_label) = match (st.due_months.filter(|d| *d >= 0 && !st.beyond()), g.due()) {
         (Some(_), Some(due)) => (format!("By {}", due.month_year()), "Gap at target date".to_owned()),
         _ => (format!("In {}", start.add_months(st.months as i32).month_year()), "Gap at the end".to_owned()),
     };

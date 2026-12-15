@@ -17,6 +17,13 @@ pub const SCENES: &[Scene] = &[
         data.record_balance(demo::today(), id, Money::from_units(-50));
         *s = App::scene(data, Route::NetWorth);
     }),
+    ("networth-headline-zero", |s| {
+        // Net worth −$0.25 reads "$0" in the headline: the ordinary ink, not the loss colour.
+        let mut data = Data::new_file();
+        let id = data.add_account("Spending", AccountCategory::Cash);
+        data.record_balance(demo::today(), id, Money::from_cents(-25));
+        *s = App::scene(data, Route::NetWorth);
+    }),
     ("networth-archived", |s| {
         *s = App::scene(demo::data(), Route::NetWorth);
         s.networth.show_archived = true;
@@ -63,6 +70,13 @@ pub const SCENES: &[Scene] = &[
     ("networth-account-over", |s| account_scene(s, "Roth IRA")),
     ("networth-account-empty", |s| account_scene(s, "401(k)")),
     ("networth-account-liability", |s| account_scene(s, "Mortgage")),
+    ("networth-account-made-debt", |s| {
+        // Brokerage, with its holdings, made a loan: they stay in the file and count nowhere.
+        account_scene(s, "Brokerage");
+        if let Some(id) = s.networth.account {
+            s.data.update_account(id, "Brokerage", crate::model::AccountCategory::Loan);
+        }
+    }),
     ("networth-liability-credit", |s| {
         // A credit card paid over: it is owed to you. Written as a credit in the ordinary
         // ink (never a minus in the loss colour), and net worth is the higher for it.

@@ -121,3 +121,44 @@ fn a_goals_percentage_rounds_an_exact_half_away_from_zero() {
     assert_eq!(at(635_000).percent_tenths(target), 64, "6.35% reads 6.4%");
     assert_eq!(at(-625_000).percent_tenths(target), -63);
 }
+
+/// A goal for $100,000 in Jan 2066, chosen while the latest snapshot was Jan 2026 (480
+/// months), then that snapshot deleted: the latest is Nov 2025 and the month is 482 on.
+pub(crate) fn beyond_forty_years() -> (Data, GoalId) {
+    use crate::model::accounts::{AccountCategory, Balance};
+    use crate::model::projection::Assumption;
+    let mut d = Data::new_file();
+    let savings = d.add_account("Savings", AccountCategory::Investment);
+    let balance = |units| vec![Balance { account: savings, amount: Money::from_units(units), by: Default::default() }];
+    d.upsert_snapshot(Date::new(2025, 11, 1).unwrap(), "", balance(10_000));
+    let later = d.upsert_snapshot(Date::new(2026, 1, 1).unwrap(), "", balance(11_000));
+    for sc in &mut d.scenarios {
+        sc.set_assumption(Assumption { account: savings, annual_rate_bp: 700, monthly: Money::from_units(500) });
+    }
+    let input = GoalInput { name: "College".into(), target: Some(Money::from_units(100_000)), by: Some((2066, 1)), accounts: vec![savings] };
+    assert!(d.check_goal(&input, None).is_empty(), "480 months on is allowed");
+    let id = d.add_goal(&input);
+    assert!(d.delete_snapshot(later));
+    (d, id)
+}
+
+#[test]
+fn a_target_month_beyond_forty_years_has_no_balance_at_it() {
+    let (d, id) = beyond_forty_years();
+    let st = d.goal_status(d.goal(id).unwrap(), 10).unwrap();
+    assert_eq!(st.due_months, Some(482));
+    assert_eq!(st.months, 480);
+    assert!(st.beyond());
+    assert!(st.tracks.iter().all(|t| t.at_due.is_none() && matches!(t.first, First::At(m) if m < 150)));
+    // At 480 months exactly it is still worked out.
+    let mut on = d.clone();
+    on.goals[0].by = Some((2065, 11));
+    let st = on.goal_status(on.goal(id).unwrap(), 10).unwrap();
+    assert!(!st.beyond());
+    assert!(st.tracks.iter().all(|t| t.at_due == Some(t.end)));
+    // The list keeps it among the dated goals, by its month.
+    let mut more = d.clone();
+    let near = more.add_goal(&GoalInput { name: "Nearer".into(), target: Some(Money::from_units(1_000_000)), by: Some((2030, 1)), accounts: more.goals[0].accounts.clone() });
+    let order: Vec<GoalId> = more.goal_order(10).iter().map(|(g, _)| g.id).collect();
+    assert_eq!(order, [near, id]);
+}

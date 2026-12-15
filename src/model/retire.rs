@@ -5,38 +5,79 @@
 //! **The arithmetic** (nominal money in `f64`, shown in today's money, rounded at the edge):
 //!
 //! - *Years.* Year `t = 0` is this year; everyone is `t` years older in year `t`. The household
-//!   is retired once everyone has reached their retirement age; the test shifts everyone's
-//!   retirement by the same number of years to find the earliest that works. The money has to
-//!   pay for every year up to, not including, the year the youngest person reaches the end age.
+//!   is retired once everyone has reached their retirement age (someone already past theirs
+//!   retires now). The money has to pay for every year up to, not including, the year the
+//!   youngest person reaches the end age.
+//! - *The earliest age* moves the typed ages by the same number of years, earlier or later,
+//!   and takes the first move whose plan lasts. Nobody retires before their age now: each
+//!   person moves earlier until they reach now and stays there ([`retire_ages`]; the owner's
+//!   calls, 14 and 15 December 2026). While anyone's typed age is still ahead of them, only
+//!   they move; someone at or past their typed age retires now whatever the move, in the ages
+//!   reported too. The moves run from the one that brings the *last* of those ahead to now
+//!   (everyone retiring now) to the one that takes the first of them to the oldest age
+//!   allowed. When nobody is ahead, everyone retires now, or everyone moves the same
+//!   number of years later from their age now (never from a typed age that has passed);
+//!   someone already at the oldest age allowed stays at now and bounds nothing. Retirement
+//!   ages set to the answer give exactly the plan it was found with, and the same answer
+//!   again: someone the answer brought to now is no longer ahead, and for those still ahead
+//!   the new moves are the old search's, which all came short.
 //! - *Before retirement* each counted account moves as in Projections under the chosen
 //!   scenario, month by month (`AccountStart::step`: a twelfth of its annual rate, then its
-//!   monthly amount), so the two pages agree. Debts and accounts not counted are left out.
+//!   monthly amount), so the two pages agree. Debts and accounts not counted are left out, and
+//!   an account below zero (only a file can make one) counts as nothing, here and at
+//!   retirement.
 //! - *At retirement* the accounts pool into three kinds of money by their tax treatment:
 //!   taxed on gains (a brokerage account), taxed as income (a 401(k), an IRA), not taxed (a
 //!   Roth, an HSA, cash).
+//! - *Cost basis* (the owner's call, 14 December 2026, replacing "the gains rate on the whole
+//!   withdrawal"). Money taxed on gains carries a basis `B`. It starts as what the counted
+//!   gains-taxed accounts' holdings cost, where a holding has a cost (each counted no higher
+//!   than its value, an account's no higher than its balance); a holding with no cost, and the
+//!   part of a balance not in holdings, have no known basis and count as all gain (the
+//!   cautious reading). Every contribution before retirement adds to `B`; growth doesn't. A
+//!   negative monthly amount (only a file can hold one) comes off after the month's growth,
+//!   so it takes the share `|m| ÷ grown balance` of `B` with it.
 //! - *Each retired year*, at its start: spending is `12 × monthly spending × (1 + inflation)^t`
 //!   (typed in today's money, rising with inflation). Other income then running is inflated the
 //!   same way, and a taxed income loses the income rate. What income doesn't cover is taken
-//!   from savings in a fixed order: gains-taxed money, then income-taxed, then untaxed. To
-//!   leave `x` after tax at rate `τ` the withdrawal is **grossed up**: `x / (1 − τ)` comes
-//!   out and `x·τ / (1 − τ)` of it is tax. A pot that can't cover it is emptied and the rest
-//!   comes from the next. Income beyond the year's spending is not saved. What is left then
-//!   grows for the year at the after-retirement rate.
+//!   from savings in a fixed order: gains-taxed money, then income-taxed, then untaxed. Money
+//!   taxed as income loses its rate `τ` on all of a withdrawal; money taxed on gains, worth `V`
+//!   with basis `B`, loses the gains rate on the gain only, the part `g = max(0, 1 − B/V)` of
+//!   what comes out, so its rate is `τ·g`. To leave `x` after a rate `ρ` the withdrawal is
+//!   **grossed up**: `W = x / (1 − ρ)` comes out and `W·ρ` of it is tax. A withdrawal `W` from
+//!   gains-taxed money takes its share of the basis with it: `B` falls by `W·B/V`. A pot that
+//!   can't cover the year is emptied and the rest comes from the next. Income beyond the
+//!   year's spending is not saved. What is left then grows for the year at the
+//!   after-retirement rate (the basis doesn't).
 //! - *Today's money.* A nominal amount in year `t` is divided by `(1 + inflation)^t`: a real
 //!   return, not a nominal one, is what the chart and table show.
 //! - *The 4% rule*, as a cross-check only: savings at retirement (today's money) against 25
 //!   times a year's spending. It knows nothing of taxes, other income or the end age.
 //!
-//! Worked example (`retire_tests.rs`): $10,000 gains-taxed at 10%, $20,000 income-taxed at
-//! 20%, $11,000 untaxed, $1,000 a month, no growth or inflation, retiring now at 60 until 63.
-//! Year 1: 10,000 out of the first pot leaves 9,000 after tax; the other 3,000 takes 3,750
-//! from the second. Year 2: 15,000 from the second for 12,000. Year 3: its last 1,250 gives
-//! 1,000 and the untaxed pot gives 11,000. Nothing is left, and nothing was missed.
+//! Worked example, no known cost (`retire_tests.rs`): $10,000 gains-taxed at 10%, $20,000
+//! income-taxed at 20%, $11,000 untaxed, $1,000 a month, no growth or inflation, retiring now
+//! at 60 until 63. With no basis all of a gains withdrawal is gain (`g = 1`). Year 1: 10,000
+//! out of the first pot leaves 9,000 after tax; the other 3,000 takes 3,750 from the second.
+//! Year 2: 15,000 from the second for 12,000. Year 3: its last 1,250 gives 1,000 and the
+//! untaxed pot gives 11,000. Nothing is left, and nothing was missed.
+//!
+//! Worked example with a cost: $20,000 gains-taxed whose holdings cost $15,000, at 10%, and
+//! $20,000 untaxed; $1,000 a month, no growth or inflation, 60 until 63.
+//!
+//! ```text
+//! year 1  g = 1 − 15,000/20,000 = 0.25, rate 10% × 0.25 = 2.5%
+//!         W = 12,000 / 0.975 = 12,307.69, tax 307.69
+//!         B = 15,000 − 12,307.69 × 0.75 = 5,769.23;  V = 7,692.31   (g stays 0.25)
+//! year 2  7,692.31 left gives 7,500 (tax 192.31); 4,500 from the untaxed pot
+//! year 3  12,000 from the untaxed pot, 3,500 left
+//! ```
+//!
+//! Taxing the whole withdrawal (the rule before) left $2,000: $1,500 less.
 
 use serde::{Deserialize, Serialize};
 
 use super::projection::AccountStart;
-use super::{Account, AccountCategory, AccountId, AccountKind, Data, Date, Money, ScenarioId, ScenarioPreset};
+use super::{Account, AccountCategory, AccountId, Money, ScenarioId};
 
 /// How withdrawals from an account are taxed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -181,6 +222,10 @@ impl Retirement {
 pub struct Pot {
     pub start: AccountStart,
     pub kind: TaxTreatment,
+    /// The known cost basis of money taxed on gains: what its holdings with a cost cost (each
+    /// no more than its value, the whole no more than the balance). Zero is "all gain".
+    /// Contributions before retirement add to it. Unused for the other kinds.
+    pub basis: f64,
 }
 
 /// One year of the test, in today's money.
@@ -256,10 +301,58 @@ impl FourPercent {
 pub struct Answer {
     /// The plan at the ages asked for.
     pub asked: Plan,
-    /// The first person's age at the earliest retirement that lasts; `None`: none found
-    /// before the end age.
-    pub earliest: Option<u32>,
+    /// The ages the plan as asked retires each person at: the age typed, or the age now for
+    /// someone already past it ([`retire_ages`]).
+    pub asked_ages: Vec<u32>,
+    /// Each person's age at the earliest retirement that lasts (none earlier than their age
+    /// now); `None`: none found before the end age. Retirement ages set to these give the plan
+    /// this was found with.
+    pub earliest: Option<Vec<u32>>,
     pub four_percent: FourPercent,
+}
+
+/// The age each person retires at when the typed ages move by `shift` years: never before
+/// their age now. While anyone's typed age is still ahead of them, those people retire at
+/// their typed age moved (at the earliest now) and everyone else, at or past their typed age,
+/// retires now whatever the shift. With nobody ahead the household retires
+/// `shift − least_past` years from now ([`plan`]'s years to retire for that shift), and
+/// everyone moves that many years on from their age now; someone already at the oldest age
+/// allowed stays at now.
+pub fn retire_ages(r: &Retirement, this_year: i32, shift: i32) -> Vec<u32> {
+    if r.people.iter().any(|p| ahead(p, this_year)) {
+        return r
+            .people
+            .iter()
+            .map(|p| {
+                let now = age_in(p, this_year);
+                if ahead(p, this_year) { (p.retire_age as i32 + shift).max(now) as u32 } else { now as u32 }
+            })
+            .collect();
+    }
+    let later = (shift - least_past(r, this_year)).max(0);
+    r.people
+        .iter()
+        .map(|p| {
+            let now = age_in(p, this_year);
+            if now < MAX_RETIRE_AGE as i32 { (now + later) as u32 } else { now as u32 }
+        })
+        .collect()
+}
+
+/// With nobody ahead: how far past their typed age the person nearest to it is (zero or
+/// more). At that shift [`plan`] retires the household now, and each year more a year later.
+fn least_past(r: &Retirement, this_year: i32) -> i32 {
+    r.people.iter().map(|p| age_in(p, this_year) - p.retire_age as i32).min().unwrap_or(0).max(0)
+}
+
+/// A person's age in `this_year` (never below zero).
+fn age_in(p: &Retiree, this_year: i32) -> i32 {
+    (this_year - p.born).max(0)
+}
+
+/// Whether a person's typed age is still ahead of them (someone exactly at it isn't).
+fn ahead(p: &Retiree, this_year: i32) -> bool {
+    (p.retire_age as i32) > age_in(p, this_year)
 }
 
 /// Runs the test: `shift` moves everyone's retirement by that many years (negative: earlier).
@@ -272,14 +365,23 @@ pub fn plan(r: &Retirement, pots: &[Pot], this_year: i32, shift: i32) -> Plan {
     let growth = f64::from(r.growth_after_bp) / 10_000.0;
     let real = |nominal: f64, t: u32| Money::from_units_f64(nominal / (1.0 + inflation).powi(t as i32));
     let mut accounts: Vec<f64> = pots.iter().map(|p| p.start.balance.max(0.0)).collect();
+    let mut bases: Vec<f64> = pots.iter().map(|p| if p.kind == TaxTreatment::Taxable { p.basis.clamp(0.0, p.start.balance.max(0.0)) } else { 0.0 }).collect();
     let mut pools = [0.0f64; 3];
+    // The gains-taxed pool's cost basis.
+    let mut basis = 0.0f64;
     let mut out = Plan { years_to_retire: to_retire, rows: Vec::new(), at_retirement: Money::ZERO, runs_out_at: None };
-    let total = |accounts: &[f64], pools: &[f64; 3], retired: bool| if retired { pools.iter().sum::<f64>() } else { accounts.iter().sum::<f64>() };
+    // An account below zero (only a file can make one) counts as nothing, before and after.
+    let total = |accounts: &[f64], pools: &[f64; 3], retired: bool| if retired { pools.iter().sum::<f64>() } else { accounts.iter().map(|b| b.max(0.0)).sum::<f64>() };
     for t in 0..horizon {
         let retired = t >= to_retire;
         if t == to_retire {
-            for (p, b) in pots.iter().zip(&accounts) {
-                pools[p.kind.index()] += b;
+            for ((p, b), cost) in pots.iter().zip(&accounts).zip(&bases) {
+                if *b > 0.0 {
+                    pools[p.kind.index()] += b;
+                    if p.kind == TaxTreatment::Taxable {
+                        basis += cost;
+                    }
+                }
             }
             out.at_retirement = real(pools.iter().sum(), t);
         }
@@ -310,13 +412,23 @@ pub fn plan(r: &Retirement, pots: &[Pot], this_year: i32, shift: i32) -> Plan {
             let mut need = (spending - income).max(0.0);
             let (mut withdrawn, mut tax) = (0.0, 0.0);
             for kind in TaxTreatment::ALL {
-                let keep = 1.0 - r.rate(kind);
                 let pool = &mut pools[kind.index()];
-                if need <= 0.0 || *pool <= 0.0 || keep <= 0.0 {
+                if need <= 0.0 || *pool <= 0.0 {
+                    continue;
+                }
+                // Money taxed on gains is taxed only on its gain: the part 1 − B/V of what
+                // comes out (never below zero), at the gains rate.
+                let gain = if kind == TaxTreatment::Taxable { (1.0 - basis / *pool).clamp(0.0, 1.0) } else { 1.0 };
+                let keep = 1.0 - r.rate(kind) * gain;
+                if keep <= 0.0 {
                     continue;
                 }
                 // Grossed up: to leave `need` after tax, `need / keep` has to come out.
                 let gross = (need / keep).min(*pool);
+                if kind == TaxTreatment::Taxable {
+                    // The basis goes out with the withdrawal, in proportion: W × B/V.
+                    basis -= gross * basis / *pool;
+                }
                 *pool -= gross;
                 withdrawn += gross;
                 tax += gross * (1.0 - keep);
@@ -334,9 +446,20 @@ pub fn plan(r: &Retirement, pots: &[Pot], this_year: i32, shift: i32) -> Plan {
             row.tax = real(tax, t);
             row.unmet = real(need.max(0.0), t);
         } else {
-            for (p, b) in pots.iter().zip(accounts.iter_mut()) {
+            for ((p, b), cost) in pots.iter().zip(accounts.iter_mut()).zip(bases.iter_mut()) {
                 for _ in 0..12 {
                     *b = p.start.step(*b);
+                    // A contribution adds to the basis, growth doesn't; money taken out
+                    // (only a file can say so) takes its share of the basis with it: the step
+                    // grows the balance first and then takes the amount, so the share is
+                    // |m| over the grown balance.
+                    let m = p.start.monthly;
+                    let grown = *b - m;
+                    if m >= 0.0 {
+                        *cost += m;
+                    } else if grown > 0.0 {
+                        *cost = (*cost * (1.0 + m / grown)).max(0.0);
+                    }
                 }
             }
         }
@@ -345,7 +468,7 @@ pub fn plan(r: &Retirement, pots: &[Pot], this_year: i32, shift: i32) -> Plan {
     }
     if to_retire >= horizon {
         // Never retired within the horizon: nothing was tested.
-        out.at_retirement = real(accounts.iter().sum(), horizon);
+        out.at_retirement = real(accounts.iter().map(|b| b.max(0.0)).sum(), horizon);
     }
     out
 }
@@ -353,88 +476,27 @@ pub fn plan(r: &Retirement, pots: &[Pot], this_year: i32, shift: i32) -> Plan {
 /// The plan as asked, the earliest retirement that lasts, and the 4% rule beside them.
 pub fn answer(r: &Retirement, pots: &[Pot], this_year: i32) -> Answer {
     let asked = plan(r, pots, this_year, 0);
-    // Move the requested ages together. Intersect the shifts each person's
-    // age field permits so the result can be applied in either partner order.
-    let earliest = r.people.first().and_then(|first| {
-        let mut soonest = i32::MIN;
-        let mut latest = i32::MAX;
-        for p in &r.people {
-            let age = (this_year - p.born).max(1);
-            let requested = p.retire_age as i32;
-            soonest = soonest.max(age - requested);
-            latest = latest.min(MAX_RETIRE_AGE as i32 - requested);
-        }
-        (soonest..=latest)
-            .find(|&shift| plan(r, pots, this_year, shift).lasts())
-            .map(|shift| (first.retire_age as i32 + shift) as u32)
-    });
+    // While anyone's typed age is ahead of them, move those people's ages together, from the
+    // shift that brings the last of them to now (everyone retiring now) to the one that takes
+    // the first of them to the oldest age allowed; everyone else retires now at every shift
+    // ([`retire_ages`]). With nobody ahead, everyone retires now at the first shift (the same
+    // plan as asked) and all who still can move later from their age now, a year a shift, up
+    // to the first of them reaching the oldest age allowed. Either way the search includes
+    // the plan as asked.
+    let ahead: Vec<&Retiree> = r.people.iter().filter(|p| ahead(p, this_year)).collect();
+    let oldest = MAX_RETIRE_AGE as i32;
+    let (soonest, latest) = if ahead.is_empty() {
+        let now = least_past(r, this_year);
+        let room = r.people.iter().map(|p| age_in(p, this_year)).filter(|age| *age < oldest).map(|age| oldest - age).min().unwrap_or(0);
+        (now, now + room)
+    } else {
+        let soonest = ahead.iter().map(|p| age_in(p, this_year) - p.retire_age as i32).min().unwrap_or(0).min(0);
+        (soonest, ahead.iter().map(|p| oldest - p.retire_age as i32).min().unwrap_or(0).max(0))
+    };
+    let earliest = (!r.people.is_empty()).then(|| (soonest..=latest).find(|&shift| plan(r, pots, this_year, shift).lasts())).flatten()
+        .map(|shift| retire_ages(r, this_year, shift));
     let needs = Money::from_cents(r.monthly_spend.cents().saturating_mul(12 * 25));
-    Answer { four_percent: FourPercent { needs, has: asked.at_retirement }, asked, earliest }
-}
-
-impl Account {
-    /// How withdrawals are taxed: as set on the Retirement page, else the guess for its kind.
-    pub fn tax_treatment(&self) -> TaxTreatment {
-        self.tax.unwrap_or_else(|| TaxTreatment::guess(self))
-    }
-}
-
-impl Data {
-    /// Whether an account counts toward retirement: as ticked, else by its kind (not the
-    /// house or the car; never a debt).
-    pub fn counts_toward_retirement(&self, a: &Account) -> bool {
-        if a.kind() == AccountKind::Liability {
-            return false;
-        }
-        let default = !matches!(a.category, AccountCategory::Property | AccountCategory::Vehicle);
-        self.retire.counted.iter().find(|(id, _)| *id == a.id).map_or(default, |(_, on)| *on)
-    }
-
-    /// The scenario that grows the accounts until retirement.
-    pub fn retirement_scenario(&self) -> Option<&super::Scenario> {
-        self.retire
-            .scenario
-            .and_then(|id| self.scenario(id))
-            .or_else(|| self.scenarios.iter().find(|s| s.preset == Some(ScenarioPreset::Expected)))
-            .or(self.scenarios.first())
-    }
-
-    /// The assets the tick-list shows: every active one, then archived ones that still have
-    /// a balance in the latest snapshot (Projections holds those flat, and the plan starts
-    /// from them too, so they must be there to untick).
-    pub fn retirement_accounts(&self) -> Vec<&Account> {
-        self.active_accounts().chain(self.held_accounts().map(|(a, _)| a)).filter(|a| !a.is_liability()).collect()
-    }
-
-    /// What the plan starts from, as the tick-list totals it: the ticked accounts' latest
-    /// balances, an overdrawn one counting as nothing (the test can't spend a negative
-    /// balance, and doesn't take it off the others).
-    pub fn retirement_counted(&self) -> Money {
-        let latest = self.latest_snapshot();
-        self.retirement_accounts()
-            .into_iter()
-            .filter(|a| self.counts_toward_retirement(a))
-            .filter_map(|a| latest.and_then(|s| s.balance(a.id)))
-            .fold(Money::ZERO, |sum, m| sum + m.max(Money::ZERO))
-    }
-
-    /// The counted accounts as the test starts from them: the latest balances, the scenario's
-    /// rates and monthly amounts, each with its tax treatment.
-    pub fn retirement_pots(&self) -> Vec<Pot> {
-        let Some(starts) = self.retirement_scenario().and_then(|s| self.projection_starts(s)) else { return Vec::new() };
-        starts
-            .into_iter()
-            .filter_map(|start| {
-                let a = self.account(start.account)?;
-                self.counts_toward_retirement(a).then(|| Pot { start, kind: a.tax_treatment() })
-            })
-            .collect()
-    }
-
-    /// The page's answer for `today`; `None` until there is someone and something to spend.
-    pub fn retirement_answer(&self, today: Date) -> Option<Answer> {
-        self.retire.is_ready().then(|| answer(&self.retire, &self.retirement_pots(), today.year()))
-    }
+    Answer { four_percent: FourPercent { needs, has: asked.at_retirement }, asked_ages: retire_ages(r, this_year, 0), asked, earliest }
 }
 
 #[cfg(test)]

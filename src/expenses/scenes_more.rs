@@ -94,6 +94,17 @@ pub const SCENES: &[Scene] = &[
         s.open_budget_editor();
         set_editor(s, &[("Housing", "3000", false), ("Transport", "670", false), ("Groceries", "600", false), ("Insurance", "3200", true), ("Electricity", "120", false), ("Health", "1200", true), ("Gas", "80", false)]);
     }),
+    ("expenses-budget-edit-next-year", |s| {
+        // Set budgets for 2027 on Nov 20, 2026: "In 2026" counts bills through today over the
+        // months elapsed (a bill dated ahead in December left out).
+        budget_scene(s);
+        let gas = s.data.categories.iter().find(|c| c.name == "Gas").map(|c| c.id);
+        if let Some(category) = gas {
+            s.data.add_bill(crate::model::expenses::BillInput { date: crate::model::Date::new(2026, 12, 15).unwrap_or(s.today), category, amount: crate::model::Money::from_units(900), payee: "Ahead".into(), note: String::new(), tags: vec![], debt: None });
+        }
+        s.expenses.budget_place = Some(super::budgets::Place { year: 2027, month: 1, grid_end: 1 });
+        s.open_budget_editor();
+    }),
     ("expenses-budget-invalid", |s| {
         budget_scene(s);
         s.open_budget_editor();

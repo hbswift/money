@@ -25,7 +25,9 @@ mod money;
 pub mod overview;
 pub mod pay;
 pub mod payees;
+pub mod pay_joint;
 pub mod pay_tax;
+pub mod payday;
 pub mod periods;
 pub mod places;
 pub mod portfolio;
@@ -33,6 +35,7 @@ pub mod prices;
 pub mod projection;
 pub mod reminders;
 pub mod retire;
+pub mod retire_book;
 pub mod retention;
 pub mod saved;
 pub mod saved_links;
@@ -68,13 +71,17 @@ pub const VERSION: u32 = 2;
 /// a new kind of value), never for a build that changes nothing in it. A book whose level is
 /// above this build's opens read-only ([`Data::is_newer`]): this build would drop what it
 /// doesn't know, so it writes nothing. Adding a field means `#[serde(default)]` **and**
-/// raising this.
-pub const LEVEL: u32 = 4;
+/// raising this. 1: the guard itself; 2: budgets, reminders, receipts and "Pays debt"; 3:
+/// amounts between snapshots, holding costs, goals and an inflation rate; 4: a reminder's
+/// answers kept from an earlier schedule; 5: a regular investment's starting amount
+/// (`InvestPlan::start`).
+pub const LEVEL: u32 = 5;
 
 /// The whole saved document.
 ///
 /// Invariants every mutation keeps (and [`Data::normalize`] restores after loading):
-/// snapshots are sorted by date with at most one per date; `next_id` is above every id in use.
+/// snapshots are sorted by date with at most one per date; `next_id` is above every id in use
+/// (or at the top of a `u64`, after a hand-edited id there: see [`Data::new_id`]).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Data {
@@ -211,10 +218,31 @@ impl Data {
 
     /// A fresh id, unique across every kind of record in this document. Wrap it in the id type
     /// you need: `AccountId(d.new_id())`.
+    ///
+    /// Ids count on from `next_id`. A hand-edited file may hold any id up to the top of a
+    /// `u64`, so when there is no room to count on (`next_id` is `u64::MAX`, where
+    /// [`Data::normalize`] leaves it after such an id) the id is the largest one no record in
+    /// the book holds, worked out afresh each time. It never panics, wraps or returns an id a
+    /// record holds; every caller puts the new record in the book before asking again.
     pub fn new_id(&mut self) -> u64 {
         let id = self.next_id.max(1);
-        self.next_id = id + 1;
-        id
+        if id < u64::MAX {
+            self.next_id = id + 1;
+            return id;
+        }
+        let mut held: Vec<u64> = self.record_ids().collect();
+        held.sort_unstable_by(|a, b| b.cmp(a));
+        held.dedup();
+        // Walk down from the top past every id in use: the first gap is free. A book can't
+        // hold anywhere near 2^64 records, so a gap is always found.
+        let mut free = u64::MAX;
+        for h in held {
+            if h < free {
+                break;
+            }
+            free = h.saturating_sub(1);
+        }
+        free
     }
 
     /// Whether a newer Money saved this book (its format level is above this build's): it is
@@ -229,8 +257,10 @@ impl Data {
     }
 
     /// Restores the invariants after loading a file someone may have edited by hand: sorts
-    /// snapshots by date (keeping the last of any same-date duplicates) and moves `next_id`
-    /// past every id in use.
+    /// snapshots by date (keeping the last of any same-date duplicates), keeps one balance per
+    /// account in each snapshot (the last, as for same-date snapshots, so every screen reads
+    /// the same one) and moves `next_id` past every id in use (saturating: at the top of a `u64` it stays
+    /// there, and [`Data::new_id`] finds free ids below it).
     pub fn normalize(&mut self) {
         self.snapshots.sort_by_key(|s| s.date);
         let mut deduped: Vec<Snapshot> = Vec::with_capacity(self.snapshots.len());
@@ -241,7 +271,20 @@ impl Data {
             }
         }
         self.snapshots = deduped;
-        let max = self
+        for s in &mut self.snapshots {
+            s.keep_last_balances();
+        }
+        self.next_id = self.next_id.max(self.max_record_id().saturating_add(1));
+    }
+
+    /// The largest id any record holds (0 with none).
+    fn max_record_id(&self) -> u64 {
+        self.record_ids().max().unwrap_or(0)
+    }
+
+    /// Every id a record holds.
+    fn record_ids(&self) -> impl Iterator<Item = u64> + '_ {
+        self
             .accounts
             .iter()
             .map(|a| a.id.0)
@@ -257,9 +300,6 @@ impl Data {
             .chain(self.pay.people.iter().flat_map(|p| {
                 std::iter::once(p.id.0).chain(p.lines.iter().map(|l| l.id.0)).chain(p.bonuses.iter().map(|b| b.id.0))
             }))
-            .max()
-            .unwrap_or(0);
-        self.next_id = self.next_id.max(max + 1);
     }
 }
 

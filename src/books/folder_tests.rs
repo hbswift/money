@@ -461,3 +461,156 @@ fn a_misspelled_section_or_nested_field_never_becomes_an_empty_default() {
     json["level"] = (crate::model::LEVEL + 1).into();
     assert!(parse(&serde_json::to_vec(&json).unwrap()).unwrap().is_newer());
 }
+
+/// A level-4 book with one cash account and whatever else is spliced in.
+fn hand_edited(accounts: &str, snapshots: &str, next_id: &str) -> Vec<u8> {
+    format!(
+        r#"{{"version":2,"level":4,"settings":{{"currency_symbol":"$","currency_code":"USD"}},"accounts":{accounts},"snapshots":{snapshots},"bills":[],"categories":[],"scenarios":[],"next_id":{next_id}}}"#
+    )
+    .into_bytes()
+}
+
+#[test]
+fn any_id_a_file_holds_opens_takes_new_records_and_saves() {
+    // A file with an id above 2^53 used to be called damaged and set aside, a newer Money's
+    // too; one at 2^53, or just under it plus one new record, then failed every save's read-back.
+    let dir = TempDir::new("huge-ids");
+    std::fs::create_dir(books_dir(&dir.0)).unwrap();
+    let path = book_path(&dir.0, "Home");
+    let top = u64::MAX;
+    for (accounts, next_id) in [
+        (format!(r#"[{{"id":{top},"name":"A","category":"cash"}}]"#), "5".to_owned()),
+        (format!(r#"[{{"id":{top},"name":"A","category":"cash"}},{{"id":{},"name":"B","category":"cash"}}]"#, top - 1), "5".to_owned()),
+        (r#"[{"id":1,"name":"A","category":"cash"}]"#.to_owned(), top.to_string()),
+        (r#"[{"id":1,"name":"A","category":"cash"}]"#.to_owned(), (top - 1).to_string()),
+        (format!(r#"[{{"id":{},"name":"A","category":"cash"}}]"#, 1u64 << 53), "2".to_owned()),
+        (format!(r#"[{{"id":{},"name":"A","category":"cash"}}]"#, (1u64 << 53) - 1), "5".to_owned()),
+    ] {
+        let mut d = parse(&hand_edited(&accounts, "[]", &next_id)).unwrap();
+        // New records of several kinds, every id distinct from each other and from the file's.
+        for n in 0..4 {
+            d.add_account(&format!("New {n}"), crate::model::AccountCategory::Cash);
+        }
+        d.upsert_snapshot(crate::model::demo::today(), "", Vec::new());
+        d.add_category("Pets", false);
+        let mut ids: Vec<u64> = d.accounts.iter().map(|a| a.id.0).chain(d.snapshots.iter().map(|s| s.id.0)).chain(d.categories.iter().map(|c| c.id.0)).collect();
+        let count = ids.len();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), count, "an id handed out twice: {accounts} / {next_id}");
+        // Saved (read back before it replaces anything) and opened again, the same book.
+        write(&path, &d).unwrap();
+        let again = read(&path).unwrap();
+        let mut expected = d.clone();
+        expected.normalize();
+        assert_eq!(to_bytes(&again).unwrap(), to_bytes(&expected).unwrap());
+        // And it goes on taking records after reopening.
+        let mut again = again;
+        let before: Vec<u64> = again.accounts.iter().map(|a| a.id.0).collect();
+        let next = again.add_account("After", crate::model::AccountCategory::Cash);
+        assert!(!before.contains(&next.0));
+        write(&path, &again).unwrap();
+    }
+    // A newer Money's book holding such an id is still newer: never damage, never set aside.
+    let newer = String::from_utf8(hand_edited(&format!(r#"[{{"id":{top},"name":"A","category":"cash"}}]"#), "[]", &top.to_string()))
+        .unwrap()
+        .replace(r#""level":4"#, &format!(r#""level":{}"#, crate::model::LEVEL + 1));
+    assert!(parse(newer.as_bytes()).unwrap().is_newer());
+    std::fs::write(&path, &newer).unwrap();
+    assert!(matches!(open(&path), Opened::Ok(d) if d.is_newer()));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), newer);
+}
+
+#[test]
+fn new_ids_at_the_top_of_a_u64_are_the_largest_free_ones() {
+    use crate::model::{AccountId, Data};
+    // Built in memory at the very top: neither panics nor wraps.
+    let mut d = Data { next_id: u64::MAX, ..Data::default() };
+    assert_eq!(d.new_id(), u64::MAX);
+    d.normalize();
+    assert_eq!(d.next_id, u64::MAX);
+    // Records at the top and a gap below them: the gap first, then on down past what is held.
+    let mut d = Data::default();
+    for id in [u64::MAX, u64::MAX - 1, u64::MAX - 3] {
+        d.accounts.push(crate::model::Account { id: AccountId(id), name: String::new(), category: crate::model::AccountCategory::Cash, archived: false, place: String::new(), tax: None });
+    }
+    d.normalize();
+    assert_eq!(d.next_id, u64::MAX);
+    let a = d.add_account("a", crate::model::AccountCategory::Cash);
+    assert_eq!(a.0, u64::MAX - 2);
+    let b = d.add_account("b", crate::model::AccountCategory::Cash);
+    assert_eq!(b.0, u64::MAX - 4);
+    // A record deleted frees its id again; nothing a record holds is ever handed out.
+    d.accounts.retain(|x| x.id != a);
+    assert_eq!(d.new_id(), u64::MAX - 2);
+}
+
+#[test]
+fn two_balances_for_one_account_in_a_snapshot_keep_the_last() {
+    let bytes = hand_edited(
+        r#"[{"id":1,"name":"A","category":"cash"}]"#,
+        r#"[{"id":2,"date":"2026-01-01","balances":[{"account":1,"amount":10000},{"account":1,"amount":20000}]}]"#,
+        "5",
+    );
+    let d = parse(&bytes).unwrap();
+    let s = d.latest_snapshot().unwrap();
+    // `balance` read $100 and `totals` added both to $300.
+    assert_eq!(s.balances.len(), 1);
+    assert_eq!(s.balance(crate::model::AccountId(1)), Some(crate::model::Money::from_units(200)));
+    assert_eq!(s.totals(&d.accounts).assets, crate::model::Money::from_units(200));
+}
+
+#[test]
+fn setting_aside_never_writes_over_a_file_at_the_name() {
+    let dir = TempDir::new("set-aside");
+    let book = dir.0.join("Home.json");
+    std::fs::write(&book, b"damaged").unwrap();
+    // A file already at the first name, and one that appears while names are tried (the
+    // closure makes it just before handing the name over): both are passed by.
+    let first = dir.0.join("aside-1");
+    std::fs::write(&first, b"someone else's").unwrap();
+    let moved = claim_free(&book, |n| {
+        let at = dir.0.join(format!("aside-{n}"));
+        if n == 2 {
+            std::fs::write(&at, b"appeared").unwrap();
+        }
+        at
+    })
+    .unwrap();
+    assert_eq!(moved, dir.0.join("aside-3"));
+    assert_eq!(std::fs::read(&first).unwrap(), b"someone else's");
+    assert_eq!(std::fs::read(dir.0.join("aside-2")).unwrap(), b"appeared");
+    assert_eq!(std::fs::read(&moved).unwrap(), b"damaged");
+    assert!(!book.exists());
+    // A dangling link at a name: `exists()` doesn't see it, so only the exclusive rename keeps
+    // it (a plain rename put the book in its place).
+    std::fs::write(&book, b"damaged").unwrap();
+    let dangling = |n: u32| dir.0.join(format!("linked-{n}"));
+    std::os::unix::fs::symlink(dir.0.join("nowhere"), dangling(1)).unwrap();
+    assert!(!dangling(1).exists());
+    let moved = claim_free(&book, dangling).unwrap();
+    assert_eq!(moved, dangling(2));
+    assert!(std::fs::symlink_metadata(dangling(1)).is_ok_and(|m| m.file_type().is_symlink()));
+    assert_eq!(std::fs::read(&moved).unwrap(), b"damaged");
+    // And the corrupt-file rule's own names.
+    std::fs::write(&book, b"damaged again").unwrap();
+    let kept = set_aside(&book).unwrap();
+    assert!(kept.to_string_lossy().contains("Home.json.corrupt-"));
+    assert_eq!(std::fs::read(&kept).unwrap(), b"damaged again");
+}
+
+#[test]
+fn renaming_a_book_syncs_its_folder_whichever_way_it_is_renamed() {
+    let dir = TempDir::new("rename-sync");
+    create(&dir.0, "Home", &Data::new_file()).unwrap();
+    let books = books_dir(&dir.0);
+    assert!(crate::books::write::take_synced_under(&dir.0).contains(&books), "a new book");
+    rename(&dir.0, "Home", "House").unwrap();
+    assert!(crate::books::write::take_synced_under(&dir.0).contains(&books), "a rename");
+    // Only the case changing, on a disk that ignores case, is a plain rename of the one entry
+    // (this host's disk doesn't ignore case, so the step is called directly): it returned
+    // without syncing.
+    rename_case(&book_path(&dir.0, "House"), &book_path(&dir.0, "house")).unwrap();
+    assert_eq!(crate::books::write::take_synced_under(&dir.0), [books]);
+    assert!(book_path(&dir.0, "house").exists());
+}

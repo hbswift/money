@@ -115,6 +115,19 @@ pub const SCENES: &[Scene] = &[
         goals(s);
         set_goal(s, "Emergency fund", |g| g.by = None);
     }),
+    ("projections-goals-beyond", |s| {
+        // A goal for Jan 2066, chosen within 40 years of a snapshot later deleted: beyond what
+        // Money projects, said so, never another month's figure or today's balance.
+        let (d, _) = beyond();
+        *s = App::scene(d, Route::Projections);
+        s.projections.view = View::Goals;
+    }),
+    ("projections-goals-beyond-page", |s| {
+        let (d, id) = beyond();
+        *s = App::scene(d, Route::Projections);
+        s.projections.view = View::Goals;
+        s.projections.goals.open = Some(id);
+    }),
     ("projections-goals-past", |s| {
         let mut d = with_goals(household());
         if let Some(last) = d.snapshots.last().cloned() {
@@ -142,3 +155,23 @@ pub const SCENES: &[Scene] = &[
         s.projections.goals.deleting = Some(id);
     }),
 ];
+
+/// A $100,000 goal for Jan 2066 on a savings account, chosen while the latest snapshot was Jan
+/// 2026 (480 months on), then that snapshot deleted: now 482 months on.
+fn beyond() -> (crate::model::Data, crate::model::GoalId) {
+    use crate::model::accounts::{AccountCategory, Balance};
+    use crate::model::goals::GoalInput;
+    use crate::model::projection::Assumption;
+    use crate::model::{Data, Money};
+    let mut d = Data::new_file();
+    let savings = d.add_account("Savings", AccountCategory::Investment);
+    let balance = |units| vec![Balance { account: savings, amount: Money::from_units(units), by: Default::default() }];
+    d.upsert_snapshot(Date::new(2025, 11, 1).unwrap_or_else(crate::model::demo::today), "", balance(10_000));
+    let later = d.upsert_snapshot(Date::new(2026, 1, 1).unwrap_or_else(crate::model::demo::today), "", balance(11_000));
+    for sc in &mut d.scenarios {
+        sc.set_assumption(Assumption { account: savings, annual_rate_bp: 700, monthly: Money::from_units(500) });
+    }
+    let id = d.add_goal(&GoalInput { name: "College".into(), target: Some(Money::from_units(100_000)), by: Some((2066, 1)), accounts: vec![savings] });
+    d.delete_snapshot(later);
+    (d, id)
+}

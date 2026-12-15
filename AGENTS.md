@@ -66,6 +66,14 @@ revision `8aed060e62bc`.
   Dark) and **Text size** (five steps) are this Mac's settings; the app keeps a **log
   file** the owner can copy; **tags are chips**, searched or created as they are typed; an
   account may **start below zero**, and a debt in credit reads as a credit.
+- **After the audit of 14 December 2026** (the owner's calls, 14 December 2026; each in the
+  spec below): **two people who both file married jointly are one return** in Pay (reversing
+  "each person on their own pay" for that case: federal income tax on their combined taxable
+  pay, the state's too when both name it, shared by taxable pay to the cent;
+  `model::pay_joint`); **Retirement taxes money taxed on gains on its gain only** (reversing
+  "the gains rate applies to the whole withdrawal": a cost basis from the holdings' costs and
+  every contribution, `model::retire`); and **A regular investment takes a starting amount**
+  (already invested at the start, growing for the whole term; format level 5).
 - **Keep a book from being lost** (TODO item 13, the owner's calls of December 2026, built
   from Astra's designs, windows 01–12): **one copy of the app per data folder**; every save
   **read back** before it replaces the book; the **format guard** (`VERSION` 2 and a format
@@ -607,10 +615,19 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
                        take-home arithmetic (written out in its header)                      (pay)
   pay_tax.rs           Pay's income tax from the tax tables: a person's filing status and
                        state, the federal and state lines worked out (IncomeTax, Worked,
-                       StateLine), which year's table stood in (stand_ins); the rule and a
+                       StateLine), a couple's share of one joint return (`income_tax_joint`,
+                       JointShare), which year's table stood in (stand_ins); the rule and a
                        worked example in its header                                          (pay)
-  retire.rs            the Retirement test: year by year, grossed-up withdrawals, the earliest
-                       age, the 4% rule (the arithmetic and a worked example in its header) (retirement)
+  pay_joint.rs         a household's pay: who files one joint return with whom, `Data::
+                       pay_breakdown`, `pay_outlook`, `payday_take_home`, `household` (what
+                       every screen uses); the rule and a worked example in its header       (pay)
+  payday.rs            the payslip's Each payday column: shares that add up to the take-home
+                       (largest remainder; the rule and an example in its header)            (pay)
+  retire.rs            the Retirement test: year by year, grossed-up withdrawals, the gains
+                       pool's cost basis, the earliest age, the 4% rule (the arithmetic and
+                       worked examples in its header)                                  (retirement)
+  retire_book.rs       Retirement's view of the book: what counts, how it's taxed, the known
+                       cost of money taxed on gains (`known_cost`), the pots      (retirement)
   retention.rs         how long backups are kept: daily for 30 days, monthly for a year, a
                        deleted book's 60 days (the arithmetic in its header)          (backups)
   tags.rs              tags on bills: tidying a typed tag, searching the book's tags for what
@@ -692,7 +709,8 @@ src/csv.rs             CSV export (B7, bills and snapshots): state, the filters 
                        write on the store's thread (never into Books or the history);
                        csv_dialog.rs (the dialog and its preview), csv_scenes.rs
 src/projections/       chart + horizon (chart.rs), assumptions, milestones, dialogs, tests.rs;
-                       invest.rs: the second view, "A regular investment" (invest_tests.rs);
+                       invest.rs: the second view, "A regular investment" (invest_table.rs: its
+                       years table; invest_tests.rs);
                        inflation.rs: Today's money and its rate popover; the third view, Goals
                        (goals.rs: the question and the list; goal_form.rs: Add/Edit goal, the
                        month picker, Delete; goal_page.rs: a goal's own page; goals_tests.rs);
@@ -872,6 +890,7 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 | `networth-archived` | archived accounts listed |
 | `networth-places`, `networth-places-collapsed`, `networth-add-place`, `networth-update-places` | `demo_more::placed()`: accounts grouped by place with subtotals; two groups folded; Add account with "Held at" and its suggestions; Update balances under the same headings |
 | `networth-account`, `networth-account-over`, `networth-account-empty`, `networth-account-liability` | `demo_more::held()`: an account's page with four holdings and a little unallocated; holdings that exceed the balance (amber, with the one-button fix); no holdings yet; a debt's page (balance and history only) |
+| `networth-account-made-debt` | Brokerage, with its holdings, made a loan: a debt's page, nothing of the holdings (kept in the file) |
 | `networth-holding-add`, `networth-holding-add-over`, `networth-holding-next`, `networth-holding-edit`, `networth-holding-grouped` | the holding dialog: a ticker, shares and a value; one that would exceed the balance; after "Add another"; editing a holding without a ticker; shares `12345.678` and a value `1500` drawn grouped |
 | `networth-prices-on`, `networth-refreshing`, `networth-refreshed`, `networth-refresh-partial`, `networth-refresh-offline`, `networth-account-priced` | Refresh prices (canned answers): the button in the toolbar, there because the book's Prices switch is on (every other scene of that book has it off and shows no button); under way; done, with accounts carried forward; some symbols not priced; no answer at all; an account's page with "prices from" and a holding priced in another currency |
 | `networth-crypto`, `networth-metal`, `networth-holding-coin`, `networth-holding-metal`, `networth-crypto-refreshed` | `demo_more::hoard()`: a crypto account's page (coins with their CoinGecko ids); physical gold and silver with the futures-price note; the holding dialog on Crypto and on Metal; a refresh in which CoinGecko refused |
@@ -887,6 +906,7 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 | `networth-saved`, `-empty`, `-partial`, `-entry`, `-linked-bills` (each `networth-saved…`), `networth-holding-cost`, `-cost-edit` | windows 30–35 and 75: Saved vs grew for Oct 1 – Nov 1; no amounts yet; some accounts unknown; Money in and out; the Visa's payments from its linked bills; Cost and gain; a holding with its cost basis |
 | `networth-saved-no-snapshots`, `-one`, `-same`, `-reversed`, `-disjoint`, `-missing`, `-range`, `-archive-credit`, `-invalid`, `-zero`, `-snapshot-replace`, `-boundary`, `-adjusted`, `-link-existing`, `-link-replaces-net`, `-last-link` (each `networth-saved-…`), `networth-holding-cost-empty`, `-zero`, `-quantity`, `-invalid` | B4's other states |
 | `networth-holdings`, `-kind`, `-vti`, `-balances`, `-empty`, `-account` (each `networth-holdings…`) | windows 51–56: Holdings by holding; by kind; VTI's own page; Review balances; no holdings; Where is the holding? |
+| `networth-holdings-debts-only` | every holding belongs to an account made a debt: the empty state alone, no grouping control or second Add holding… |
 | `networth-holdings-balances-dates`, `-vti-unpriced`, `networth-holdings-no-assets`, `-one`, `-zero`, `-mixed`, `-metals`, `-kind-ticker`, `-price-differs`, `-foreign`, `-archived`, `-balanced`, `-unrecorded`, `-long` (each `networth-holdings-…`) | B8's other states |
 | `expenses`, `expenses-empty`, `expenses-extreme` | Expenses with demo data / no bills / extreme amounts and dates |
 | `expenses-utilities`, `expenses-2025`, `expenses-2024`, `expenses-new-year` | utilities only; a past year; the partial first year; January before any bill |
@@ -898,6 +918,7 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 | `expenses-spending`, `expenses-period-menu`, `-rolling`, `-comparison`, `-dates`, `-invalid`, `-empty` (each `expenses-period-…`) | `model::household` (Home, Nov 20, 2026): window 13, Spending in 2026; 61–66: the period menu, the last 12 months, "Which dates are compared?" open, Choose dates, a reversed end, Jan – Mar 2024 with nothing in it |
 | `expenses-period-full-months`, `-fixed`, `-one-day`, `-leap`, `-no-prior`, `-first-month`, `-tags`, `-utilities`, `-refund`, `-long`, `-date-incomplete`, `-filter-empty`, `-rollover`, `-outside` (each `expenses-period-…`) | B10's other states: 12 full months; fixed dates the next day; one day; from Feb 29, 2028; no earlier period; tracking began inside the period; a tag; utilities only; a net refund; 36 months (the chart scrolls); an incomplete Through; no tag match; the day after (a moving period moves); a bill added outside one day with no bill (the notice and Show bill above the empty state) |
 | `expenses-payees`, `-list`, `-costco`, `-search-empty` (each `expenses-payees…`), and `-no-bills`, `-unnamed`, `-spelling`, `-net-refund`, `-ascending`, `-filtered`, `-no-prior`, `-tags`, `-empty-drill`, `-overflow` | 57–60: the Payees tab (58 is the same page scrolled: render a tall window), Costco's 14 bills under its chip, a search with no match; and B9's other states |
+| `expenses-budget-edit-next-year` | Set budgets for 2027 on Nov 20, 2026: "In 2026" counts bills through today over the months elapsed (a $900 Gas bill dated Dec 15 left out) |
 | `expenses-budget-month`, `-year`, `-grid`, `-empty`, `-edit` (each `expenses-budget-…`), and `-invalid`, `-all-under`, `-over`, `-exact`, `-refund`, `-no-bills`, `-yearly-only`, `-partial`, `-bills`, `-bills-no-bills`, `-bills-ahead`, `-remove-last`, `-long` | 14–18: Budgets this month, this year, the grid, none yet, Set budgets; and B1's other states (`-bills`: Gas's November bill on Spending under its chip; `-bills-no-bills`: the same drill in a book with no bills at all; `-bills-ahead`: Gas's January 2027, a month that hasn't begun, on its first day) |
 | `expenses-recurring`, `-first`, `-repeat`, `-log`, `-match`, `-loan-setup`, `-loan-due` (each `expenses-recurring…`), `expenses-linked-bills`, `expenses-mortgage-bill` | 23–27, 73, 74, 79, 80: reminders with Water due; no reminders yet with bills to repeat; Repeat a bill; Log bill… prefilled; a Nov 3 bill that may match; a loan reminder from the EdLoan bill; the student loan due; the bill list with "Pays …" lines (render tall); Edit bill on the mortgage payment |
 | `expenses-recurring-empty-book`, `-new`, `-invalid`, `-duplicate`, `-upcoming`, `-past-due`, `-blank-amount`, `-choose-bill`, `-choose-loan-bill` (Use existing… on a loan's reminder: the question says the bill gains the link), `-choose-many` (every candidate listed, the loan's payment chosen: three rows at 860×560), `-no-match`, `-linked`, `-saved`, `-paused`, `-end-of-month`, `-delete`, `expenses-bill-no-debts`, `-loan-match`, `-loan-refund`, `-loan-archived` | B3's other states (the Overview rows, 28, 29, 76 and their variants, are phase 3) |
@@ -908,8 +929,11 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 | `settings-csv`, `expenses-csv-bills`, `expenses-bills-compact`, `settings-csv-readable`, `expenses-csv-filtered`, `-tags-notes`, `settings-csv-spreadsheet-text`, `-dates`, `-writing`, `-written`, `-failed`, `-permission`, `-full`, `-managed`, `-picker-error` | 46, 47, 77 and B7's bills states: Settings' Export CSV…; the dialog from Spending in a book with a password; the compact list; and the export's other states |
 | `projections`, `projections-empty`, `projections-extreme`, `projections-no-snapshot` | Projections with demo data / no accounts / extreme / no balances yet |
 | `projections-single`, `projections-editing`, `projections-invalid` | one scenario; assumptions being typed; inline errors |
+| `projections-cents` | one account overdrawn by 25 cents, Year by year: every compact figure reads "$0" in the ordinary ink |
 | `projections-monthly-grouped` | a seven-digit monthly amount in two cells (one committed, one being typed), drawn `9,876,543` and right-aligned with its neighbours |
 | `projections-invest`, `projections-invest-biweekly`, `projections-invest-empty`, `projections-invest-invalid` | "A regular investment": the owner's example ($1,500 monthly, 10%, 20 years); $700 every two weeks compounded monthly, hovered; nothing typed yet (an example); inline errors |
+| `projections-invest-start`, `projections-invest-start-only` | a starting amount: $10,000 being typed (drawn grouped) with $500 a month at 7% for 10 years (the model's worked example, $105,681); $25,000 to start and no regular amount (a real answer, not the example) |
+| `projections-goals-beyond`, `projections-goals-beyond-page` | a goal for Jan 2066 whose latest snapshot was deleted, so its month is 482 months on: the list says "Target past 40 years"; its page heads the columns "In Nov 2065" and "Gap at the end" and says the month is beyond the 40 years projected |
 | `projections-inflation`, `-off`, `-rate`, `-empty` (each `projections-inflation…`), `projections-invest-inflation` | windows 36–40: Today's money at 3% ($1,154,509); off; the Inflation popover with 2.5% typed; no snapshot; the calculator in today's money ($601,281) |
 | `projections-inflation-custom`, `-retirement`, `-invalid`, `-zero`, `-negative-worth`, `-archived`, `-stale`, `-stepper`, `-no-crossing` (each `projections-inflation-…`), `projections-invest-inflation-end`, `-empty`, `-no-snapshot` | B5's other states |
 | `projections-goals`, `-empty`, `-add`, `-behind`, `-today` (each `projections-goals…`) | windows 41–45: the $1.5 million question and the three goals; no goals; Add goal; Emergency fund's page; the question in today's money |
@@ -917,13 +941,18 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 | `projections-rename`, `projections-delete`, `projections-breakdown`, `projections-archived` | rename / delete dialogs; 40 years, hovered; an archived account held flat |
 | `pay`, `pay-second`, `pay-one`, `pay-empty`, `pay-what-if` | `demo_more::paid()`: a couple's Pay page on the first person / the second, both filing jointly in Oregon with federal and Oregon income tax worked out from the tables; one person with no lines yet; nobody yet; a what-if salary typed |
 | `pay-typed` | `demo_more::paid_typed()`: the couple with every tax typed and no filing status (the page with nothing worked out) |
+| `pay-joint-states`, `pay-joint-no-state` | both file jointly, Sam in California / with no state set: federal tax on one return, Oregon on Alex's pay alone, and the notes and the line under the payslip say which |
 | `pay-tax-caveats`, `pay-tax-no-state-tax`, `pay-tax-needs-filing`, `pay-tax-next-year`, `pay-person-state` | worked-out income tax: a head of household in California (the single schedule, the state's caveat); a single filer in Texas (no state line, a note); a state set with no filing status (nothing worked out, a note); January 2027 (the 2027 federal tables, the 2026 state table standing in); Edit person with the State list open |
 | `pay-add-person`, `pay-edit-person`, `pay-salary`, `pay-replace-salary`, `pay-line`, `pay-line-invalid`, `pay-bonus`, `pay-raises`, `pay-delete-person` | Pay's dialogs: add / edit person, change salary, a line (and its inline errors), a bonus, raises, delete confirm |
 | `retirement`, `retirement-short`, `retirement-couple`, `retirement-setup`, `retirement-empty` | `demo_more::retiring()`: the plan works, with an earlier age offered; the money runs out; two people; a book whose page hasn't been filled in; a book with no accounts |
 | `retirement-income`, `retirement-invalid` | the income dialog; inline errors under two dials |
+| `retirement-partner-past` | a couple: you 56 retiring at 65, your partner 67 with "retire at 65" typed (retired now; it says so, and the earliest and Try name the same ages) |
+| `retirement-partner-past-later` | the same couple spending $9,000 a month: the earliest is later ("13 years later, at 78, with your partner retiring now (at 67)", Try 78 & 67) |
+| `retirement-partner-at-age` | a couple: you 65 with 65 typed, your partner 60 with 65 typed: your partner could retire now, and the earliest is 65 & 60 (Try 65 & 60) |
 | `retirement-archived`, `retirement-untested`, `retirement-age-passed` | an archived account that still has a balance, in the tick-list; retiring at the end age ("Nothing to test"); 70 years old with "retire at 65" (retires now) |
 | `settings`, `settings-currency` | Settings for Home with Nora and Theo listed (the Prices switch off, the explanations behind their "i"s, This Mac with Appearance, Text size, the time-to-lock and the log file) / the currency list open (a scene opens it at its top; pressed in the app it opens on the book's currency) |
 | `settings-appearance-dark`, `settings-text-smallest`, `settings-text-largest`, `settings-log-copied` | This Mac's settings at work: Appearance set to Dark (drawn dark whatever `--theme` says); the smallest and the largest text size; "Copy log" pressed |
+| `networth-headline-zero`, `pay-household-zero`, `cashflow-refund-zero` | a headline that reads "$0", in the ordinary ink: net worth −$0.25; a household taking home −$0.24 a year; a net refund of $0.25 under Spent |
 | `notice` | the notice banner (a book kept aside) |
 | `books-switcher`, `books-nora`, `books-nora-networth` | the switcher open over Home (the family's books each have an icon: Home the house, Nora the piggy bank, Theo the sprout); Nora (violet, no debts) on Overview / Net worth |
 | `books-new`, `books-new-invalid` | New book (always an empty one): a name, colour, icon and optional password; a taken name |
@@ -1133,9 +1162,15 @@ How the code implements these:
   only `main` (for `App`'s constructor) and the real app's `poll` call it: `App::roll_date`
   moves `app.today` on when the calendar date has changed, so a refresh or a balance recorded
   after midnight goes under the new day (one snapshot per day). Scenes and tests never roll.
-- Ids come from `Data::new_id()`, one counter across all record kinds; never reused.
+- Ids come from `Data::new_id()`, one counter across all record kinds; never reused while a
+  record holds it. A file may hold any id up to the top of a `u64`: none is damage.
+  `normalize` moves `next_id` past every id in use, saturating at `u64::MAX`; `new_id` counts
+  on from `next_id` and, with no room left (`next_id` at the top), hands out the largest id
+  no record holds, worked out afresh each call (every caller puts its record in the book
+  before asking again). Nothing panics, wraps or hands out an id a record holds.
 - Snapshots stay sorted by date, one per date: use `Data::upsert_snapshot` (replaces that date's)
-  or `Data::record_balance` (one account; carries the others forward). `Data::delete_account`
+  or `Data::record_balance` (one account; carries the others forward). A snapshot holds one
+  balance per account: `normalize` keeps the last of two a hand-edited file gives. `Data::delete_account`
   archives an account with history. `Data::normalize` restores the invariants after loading.
 - The data folder is `$MONEY_DATA_DIR` or the platform data folder (`~/Library/Application
   Support/Money/` on macOS); books are `Books/<Name>.json` in it (`books::folder`), Settings
@@ -1170,10 +1205,11 @@ How the code implements these:
 - **The format guard** (TODO item 13): `VERSION` is 2, so builds from before the guard (which
   know only 1) set a book this build saved aside as "from a newer Money" rather than open it
   and drop what they don't know. `LEVEL` (the file's `level`, 0 in a file from before) goes
-  up whenever a build adds something to the file (it is 4: 1 the guard itself, 2 budgets,
+  up whenever a build adds something to the file (it is 5: 1 the guard itself, 2 budgets,
   reminders, receipts and "Pays debt", 3 amounts between snapshots, holding costs, goals and
   an inflation rate, 4 a reminder's answers kept from an earlier schedule,
-  `Reminder::earlier`). A book whose level is above this build's
+  `Reminder::earlier`, 5 a regular investment's starting amount, `InvestPlan::start`, left out
+  of the file while it is zero). A book whose level is above this build's
   opens read-only (`Data::is_newer`): a line under the toolbar says so with "Export a copy…"
   of the file's own bytes (`Job::ExportRaw`), `App::edit` changes a throwaway copy, toolbar
   actions and the menu's add commands are gone, prices can't be refreshed, and nothing is
@@ -1206,7 +1242,10 @@ How the code implements these:
   six core sections. Version 1 accepts its old extensions. Newer levels stay read-only
   and a higher version stays untouched. Never expose field contents in errors or logs.
 - Writes use a private file beside the book (`.<file>.<pid>-<n>.tmp`, created exclusively),
-  fsync and read-back, including decryption and comparison with the intended document.
+  fsync and read-back (and once a name is published by a rename, an exchange, a hard link or
+  a new file, its folder is synced too: `write::sync_dir_of`, for books, exports, moves, the
+  history's copies and its catalog; a folder sync that fails after the file is in place is
+  logged by the store's thread, never reported as a failed save), including decryption and comparison with the intended document.
   `books::revision` tracks the device, inode and SHA-256 digest read on open or last written.
   Listing the folder never refreshes that baseline. History gets the checked bytes.
   Open a regular file in Books. A symbolic link to a book is refused so that a save
@@ -1514,9 +1553,10 @@ horizon (1–40 years): a chart draws every scenario's net worth as its own line
 each scenario's projected net worth at milestone years, with assets and liabilities.
 
 **A regular investment.** Projections' second view (a switch in the toolbar), apart from the
-scenarios so the same money isn't counted twice: an amount, how often (weekly, every two
-weeks, monthly, quarterly, yearly), at the beginning or end of each period, an annual rate
-and a number of years give what it grows to, what was paid in and the growth, a chart of the
+scenarios so the same money isn't counted twice: a starting amount (optional, already
+invested today, growing for the whole term; the owner's call, 14 December 2026), an amount,
+how often (weekly, every two weeks, monthly, quarterly, yearly), at the beginning or end of
+each period, an annual rate and a number of years give what it grows to, what was paid in and the growth, a chart of the
 two, and a table of the years along the way with the rate two points either side. Compounding
 is yearly by default with a visible Yearly/Monthly switch; the screen states which is in use
 and gives the other answer. The inputs are saved with the book (`Data::invest`).
@@ -1536,9 +1576,20 @@ status the payslip gains "Federal income tax" (taxable pay less the standard ded
 the status and year, through that year's brackets); with a state as well, that state's
 income tax from its table (its standard deduction and personal exemption off the taxable
 amount where they are deductions, off the tax where they are credits); neither is ever
-below zero, and a state with no tax on wages gets a note, not a line. Each person is worked
-out on their own pay, the way an employer withholds (said plainly where joint filing is in
-use, because it understates a two-earner couple's tax). The worked-out lines are named with
+below zero, and a state with no tax on wages gets a note, not a line. **Two people who both
+file married jointly are one return** (the owner's call, 14 December 2026, reversing "each
+person on their own pay" for this case): when exactly two people in the book have that
+status, federal income tax is worked out once on their combined taxable pay (one joint
+standard deduction, the joint brackets) and shared between them in proportion to each one's
+taxable pay, to the cent, the shares adding up exactly to the joint tax; their state income
+tax the same way when both name the same state. When their states differ each state tax is
+on its own pay; with one person filing jointly, or more than two, everyone is worked out on
+their own pay, the way an employer withholds (said plainly, because it understates a
+two-earner couple's tax). The what-if salary, the coming years (each year's tables, each
+person's own raises) and the household total follow the joint figure; bonuses keep their own
+withholding. The payslip says a joint row is the couple's tax and this person's share of it.
+The payslip's Each payday column adds up to the take-home it shows, and every place that
+states take-home per payday states that figure (`model::payday`). The worked-out lines are named with
 the table year they come from, can't be edited or removed as lines (they go when the status
 or state is cleared) and don't change what a typed percentage is of. Nobody's typed lines
 are altered, so a federal or state income tax line typed by hand still counts: the form
@@ -1571,7 +1622,13 @@ today's money and rises with inflation (3% to start); results are in today's mon
 is year by year until an end age (95 to start); growth and contributions before retirement
 come from a Projections scenario (Expected to start), with one rate after; other income
 (Social Security, a pension) is lines from an age, taxed or not; money is spent in a fixed
-order (gains-taxed, income-taxed, untaxed); one or two people. The 4% rule's figure sits
+order (gains-taxed, income-taxed, untaxed); one or two people. **Money taxed on gains is
+taxed on its gain only** (the owner's call, 14 December 2026, reversing the gains rate on the
+whole withdrawal): it carries a cost basis, the costs of the counted accounts' holdings that
+have one (each no higher than its value) plus every contribution before retirement; a
+holding with no cost and the part of a balance not in holdings count as all gain. A
+withdrawal is taxed on the share `1 − basis ÷ value` and takes that much of the basis with
+it; the page says how much of the starting balance has a known cost. The 4% rule's figure sits
 beside the answer as a cross-check. The page lists its assumptions and says it is an
 estimate, not financial or tax advice. Inputs are saved in the book (`Data::retire`).
 
@@ -1751,10 +1808,13 @@ purpose):
   open; view choices (window, screen, sidebar, open book, projection horizon and scenario) are
   remembered outside the data files.
 - Retirement: ages are kept as a birth year, so they follow the calendar. With two people the
-  household is retired once both have reached their age, and "earlier" moves both by the same
-  number of years; the money must last until the younger reaches the end age (that year not
-  included). A retired year's spending comes out at the start of the year and the rest then
-  grows. The gains rate is applied to the whole withdrawal (said on the page). Income beyond
+  household is retired once both have reached their age, and "earlier" moves the typed ages
+  by the same number of years, each person stopping at their age now (a partner at or past
+  theirs retires now while the other's is still ahead: see "Decided in review round 2 of the
+  audit fixes"); the money must last until the
+  younger reaches the end age (that year not included). A retired year's spending comes out
+  at the start of the year and the rest then grows. The gains rate is taken on the gain only
+  (`model::retire`, Cost basis; said on the page with how much has a known cost). Income beyond
   a year's spending isn't saved. The inputs preview changes live. The owner hasn't
   confirmed the year-by-year test against the 4% rule; both are shown (see TODO.md). A plan
   with no retired year (retiring at or past the end age) tests nothing and doesn't "work":
@@ -1777,7 +1837,8 @@ purpose):
   loss colour. Taxable pay is never below zero (before-tax lines larger than a what-if
   salary leave nothing to tax).
 - Pay's income tax from the tables (the owner's calls, December 2026: opt-in per person by
-  filing status and state; each person on their own pay; the standard deduction only; the
+  filing status and state; each person on their own pay, except two people both filing
+  jointly, who are one return since 14 December 2026; the standard deduction only; the
   three non-joint statuses on a state's single schedule; typed lines never altered; bonuses
   keep their own withholding; the tax year is `app.today`'s for the page and what-if and each
   coming year's own, falling back to the latest bundled federal year or the latest published
@@ -1790,23 +1851,29 @@ purpose):
   works nothing out: the form says so as soon as it is chosen and the page says so under
   the payslip. The form's lists are "Not set" plus the four statuses and "No state" plus
   the states by name. The worked-out rows come first among the taxes, after a "Taxable
-  pay" row that now also shows when there are no before-tax lines, and their "As entered"
-  cell says what the table took off (`$5,820 deducted, $512 credit`: the table's amounts,
-  even when they exceed the pay or the tax). A state's credit is its standard deduction
+  pay" row that now also shows when there are no before-tax lines. The payslip's columns
+  are Pay item, Each payday and Annual: a worked-out row's muted note beside its name is
+  the table's year ("2026 table", or "2026 table · joint, 59.6%"), and what the table took
+  off is the row's tooltip (`Federal income tax · $5,820 deducted, $512 credit`,
+  `Worked::allowances`: the table's amounts, even when they exceed the pay or the tax; on a
+  joint return "… on the joint return, a 59.6% share of …"). A state's credit is its standard deduction
   and personal exemption added up where each is a credit. Notes under the payslip are
   short lines, shown only when they apply: what was worked out, and that a line typed by
-  hand for the same tax still counts and should be removed, joint filing on one pay, a head
+  hand for the same tax still counts and should be removed, joint filing on one pay (only
+  where the couple isn't one return; a couple's note says it is one return and the share), a head
   of household or separate filer on a state's single schedule, no tax on wages, a table from another year, the state's own caveats verbatim
   (not the year-wide one: the closing statement says "as of 1 January" with the table's
   date), and that the tables are in US dollars when the book's currency is another. A typed
   line that looks like a federal or state tax isn't detected or flagged (a name is a
   guess; "State disability" is a real typed tax). What if shows each worked-out tax beside
   today's. The demo couple (`demo_more::paid()`) files jointly in Oregon with no typed
-  federal or state line; `paid_typed()` is the couple as before, used by `pay-typed` and
+  federal or state line, so they are one return (Alex 59.6% of it: `model::pay_joint`'s
+  worked example; Alex's take-home per payday is $2,686.67, Sam's $3,974.94); `paid_typed()` is the couple as before, used by `pay-typed` and
   the tests of the page without tables. `Person::breakdown` takes the tax year.
 - A regular investment: a year counts 52 weekly or 26 two-weekly deposits; rates are limited
-  like the scenarios' (−50% to 50%), years to 1–60; an empty amount shows an example rather
-  than zeros; the first deposit is today (beginning) or one period on (end); fields preview live,
+  like the scenarios' (−50% to 50%), years to 1–60; with neither a starting amount nor an
+  amount the view shows an example rather than zeros, and a starting amount alone is a real
+  answer ("paid in · to start"); the first deposit is today (beginning) or one period on (end); fields preview live,
   like assumptions and retirement inputs. Enter, blur, navigation, switching, locking
   and quitting commit complete valid edits. Escape or invalid text restores the value
   held before editing. Which of the two views shows isn't remembered between
@@ -2469,6 +2536,171 @@ and 8 out of 10; every change tested; no new saved field, `LEVEL` stays 4):
 - **Known, older than this work:** `backups::choice_tests::
   the_first_folder_says_checking_until_it_is_recorded` races the folder thread (it assumes
   no answer within ten frames) and can fail on a loaded host; it passes alone.
+
+**Decided fixing the audit's findings** (14 December 2026; two audits of the file layer and
+of the arithmetic, every finding verified and covered by a test that failed before; the
+three owner calls of the same day are in "Decisions" and the spec; `LEVEL` is 5):
+
+- **Retirement's earliest age**: someone already past their typed age retires now whatever
+  the move and bounds neither end of the search, in the ages reported too (`retire::answer`;
+  review round 1 of the audit fixes made that hold for a later answer; review round 2 made
+  each person move until they reach now, and someone exactly at their age is held at now
+  too while anyone's is still ahead). The answer is each person's age (`Answer::earliest: Option<Vec<u32>>`, never
+  below their age now, `retire::retire_ages`), compared with the ages the plan as asked
+  retires them at (`Answer::asked_ages`), never with the typed ages; Try sets exactly those
+  ages. The verdict names a partner past their age "now (at 67)", and the line under it says
+  the typed age has passed ("Your partner's…", "Your…", "Both ages…").
+- **A goal's target month more than 480 months after the latest snapshot** (a snapshot
+  deleted or moved back after the goal was set) is *said*, not worked out: Money projects 40
+  years (`Status::beyond`). The list reads "Target past 40 years" (plain, in its date order);
+  the goal's page heads its columns with the last month projected ("In Nov 2065", "Gap at the
+  end") and says the target month is more than 40 years after the latest snapshot.
+- **Gaps under half a unit** are written to the cent ("$0.30 above target"), never "$0 short"
+  (`projections::goals::gap_amount`); the goal page already wrote cents.
+- **Overview's spending and utilities tiles** count bills from January 1 through today (the
+  headline, its spoken label, the month bars and the average's "nothing logged" test), as
+  the comparison beside them does (`Figure::to_date`, `Data::monthly_totals_to_date`). The
+  recommendation in the brief; Budgets and Cash flow already left dates that haven't come out.
+- **Set budgets' "In {year}"** for the current, unfinished year counts bills through today,
+  monthly over the months elapsed (today's month whole, from the first tracked month), and
+  yearly as the year so far; a finished year is unchanged; a year that hasn't begun has none.
+- **Money::parse** refuses a sign inside brackets ("(-50)", "(−$50.25)", "(+5)") as Invalid.
+- **The payslip's Each payday column** shares gross less take-home over the rows by the
+  largest remainder (`model::payday`): take-home per payday is still `round(take-home ÷ n)`,
+  which every screen states.
+- **A debt's holdings**: `Data::holdings_of` gives none for an account that is now a debt, so
+  no figure counts them (its page, allocations, the one-button fix, the price time, the
+  known cost Retirement reads); Holdings across accounts and a refresh already skipped debts.
+- **Short money labels** (`format_compact`) round in integers, half away from zero, roll a
+  figure that rounds to a thousand of its unit into the next (`$999,950` is `$1M`, `$999.99`
+  is `$1K`), and never write `−$0`; Holdings' ring centre (`portfolio::ring_centre`) and Cash
+  flow's Kept (a minus only when the figure shown isn't `$0`) follow; a compact change that
+  rounds to nothing has no `+`.
+- **Joint returns** (`model::pay_joint`): the first of the two in the book takes the rounded
+  share, the second the rest; a partner with no salary that year makes the return the
+  earner's alone (100%). A payslip row of a joint return reads "2026 table · joint, 59.6%",
+  and its accessible name gives the couple's tax and the partner. The disclosure under the
+  payslip says the couple's tax is worked out together and this person's share shown.
+- **Retirement's cost basis**: an account's known cost is its holdings' costs, each at most
+  its value, the whole at most the balance in the latest snapshot (`Data::known_cost`); a
+  contribution adds to it every month, a negative monthly amount (only a file) takes its share
+  of the grown balance out; at retirement an account below zero adds neither value nor basis.
+- **A starting amount** is left out of the file while zero; the example shows only with
+  neither amount; the year-zero point of the chart is the starting amount.
+- **File layer**: a folder sync after every publish, failures logged ("couldn't sync the
+  folder after writing: …", the folder and the error) by the store's thread, which collects
+  them from every thread (`write::take_unsynced`; at most 32 kept between looks); one balance per account in a snapshot; `folder::claim_free` claims a
+  set-aside or `money.json.before-books` name with the exclusive rename, trying the next name
+  when one appears meanwhile; Retirement floors each account at zero when pooling;
+  `Money::change_ratio` subtracts in `i128`.
+- **Not verified on a Mac**: whether a directory's `sync_all` (Rust's `F_FULLFSYNC` on
+  macOS) succeeds on APFS and on network or FAT volumes; a failure is only logged.
+
+**Decided in review round 1 of the audit fixes** (15 December 2026; three outside reviews;
+every change covered by a test that failed before it; no new saved field, `LEVEL` stays 5):
+
+- **Ids: counting is made safe instead of files refused.** The 2^53 rule set a newer
+  Money's book aside and made a book at or just under it fail every save's read-back (any
+  threshold has that edge). It is gone (`MAX_ID`, `highest_id`): any id a file holds opens,
+  and `Data::new_id` hands out the largest free id once it can't count on (Data rules, Ids).
+- **A couple's earliest age**: those not yet past their typed age move; while anyone does,
+  someone already past theirs is held at their age now for every shift: in the search's
+  lower bound, its upper bound (`MAX_RETIRE_AGE` less the movers' ages only), the ages
+  reported, the sentence and what Try sets ("…13 years later, at 78, with your partner
+  retiring now (at 67)", Try 78 & 67). Only with everyone past do all move
+  (`retire::retire_ages`). (Review round 2 replaced the rule for someone exactly at their
+  age: see below.)
+- **Retirement's known cost** is counted against each account's balance in the latest
+  snapshot, the one the plan starts from (`Data::known_cost`), so the page's line and the
+  pots' basis are one figure: an account that snapshot doesn't record has no known cost. A
+  negative monthly amount takes `|m| ÷ the grown balance` of the basis, as `AccountStart::step`
+  grows first.
+- **A starting amount** in A regular investment grows by the compounding alone,
+  `(1 + r)^years` or `(1 + r/12)^(12 × years)`, whatever the cadence (it differed by a cent
+  between weekly and monthly); the chart, the table and today's money read the same figure.
+- **The joint-return wording**: with one state on a person's pay alone the notes say federal
+  tax is the joint return's "after the standard deduction" (the state's own allowances only
+  when the state is on the return too), the state note says "{partner} has no state set"
+  when the partner has none, and the line under the payslip says "Money works out federal
+  income tax on … as one joint return …; Oregon income tax is on Alex's pay alone."
+- **The payday column** takes its rows in the payslip's order (before-tax lines, worked-out
+  taxes, typed taxes, after-tax lines, each kind as entered), so a tie for a cent goes to the
+  row shown higher.
+- **Holdings across accounts**: the tab's grouping control and Add holding… show only when
+  the body has something to show (`Data::has_portfolio`: a holding of an active asset
+  account), never over "No holdings yet".
+- **An amount that reads "$0" as shown** (under half a unit, whole or compact) has no gain or
+  loss colour: muted for a change or a muted figure, the ordinary ink for a plain one
+  (`MoneyText::ink`).
+- **Folder syncs**: a case-only rename (`folder::rename_case`) and a catalog put back after a
+  failed save sync their folder too. A test-only record of synced folders
+  (`write::take_synced_under`) shows that saving a book, a new book, a rename, a backup copy
+  and the catalog each sync the folder they publish into; the set-aside test meets a dangling
+  link at the first name, which only the exclusive rename keeps.
+- **Not reachable here**: the case-insensitive branch of `folder::rename` (this host's disk
+  is case-sensitive); its step, `rename_case`, is tested directly.
+
+**Decided in review round 2 of the audit fixes** (15 December 2026; three outside reviews, 8,
+8.5 and 9 out of 10; every change covered by a test that failed before it; no new saved
+field, `LEVEL` stays 5):
+
+- **A couple's earliest age: each person moves earlier until they reach now**
+  (`retire::retire_ages`, `retire::answer`). "Ahead" are those whose typed age is above
+  their age now. While anyone is ahead, at shift `s` each of them retires at `max(typed + s,
+  age now)` and everyone else (at or past their typed age) retires now at every shift; the
+  search runs from the shift that brings the *last* of those ahead to now (everyone retiring
+  now) to the one that takes the first of them to `MAX_RETIRE_AGE`. With nobody ahead,
+  everyone retires now, or all move later (round 3, below); the search always holds the plan
+  as asked, so a plan that lasts as asked always has an answer (a partner aged 111 found
+  none). 65 typed at 65 beside 65 typed at
+  60 now answers 65 & 60 (it said 65 & 65); 60 and 62 both typed 65 answer 60 & 62 (it said
+  62 & 62). Try stays stable: someone it brought to now is no longer ahead and is held
+  there, and for those still ahead the new shifts are the old search's earlier ones
+  (`every_couples_answer_lasts_…` checks it over many couples, with "everyone now when that
+  lasts"). `plan` is unchanged: its years to retire is already the latest of those ages.
+- **A book put back after a conflicting save** syncs its folder in both outcomes (put back,
+  or the displaced file left and named): whichever names are left survive a power cut
+  (`revision::publish`).
+- **A headline that reads "$0"** takes the ordinary ink: Net worth's headline, household
+  take-home and Cash flow's Spent (and Kept) ask `Money::is_negative_whole` /
+  `Money::reads_zero_whole`, the one test of "zero in whole units" (`MoneyText::ink`,
+  `ChangeText`, `owed_words_whole` and Expenses' small figures use it too). Scenes:
+  `networth-headline-zero`, `pay-household-zero`, `cashflow-refund-zero`.
+- **The payday column** gives a spare cent only to a row with an amount for the year: a row
+  that is nothing for the year (a federal tax of zero beside a negative take-home) is nothing
+  each payday (`payday::shares`; all rows only if none has an amount).
+- **Today's money under A regular investment** names what goes in: "the starting amount
+  counts at its value today" with no regular amount, "… and each deposit at its value when
+  it goes in" with both, as the nominal note does.
+
+**Decided in review round 3 of the audit fixes** (15 December 2026; three outside reviews, 8,
+9 and 8.5 out of 10; no new saved field, `LEVEL` stays 5):
+
+- **With nobody ahead, everyone moves later from their age now**, by the same number of
+  years (`retire::retire_ages`, `least_past`): round 2 moved each from their typed age, so
+  a typed age long passed held its person at "now" while the other moved. 67 and 69, both
+  typed 65 and a year short, answer 68 & 70 (it said "at 68, with your partner retiring now
+  (at 69)"); both 70, typed 60 and 68, five years short, answer 75 & 75 (it said 70 & 75).
+  Someone already at `MAX_RETIRE_AGE` stays at now and bounds nothing (60 beside a partner
+  of 111 found no age). The household's year is unchanged: at shift `s` the plan retires
+  `s − least_past` years from now, which is what the ages now say. Try is stable as before
+  (those it moved are ahead afterwards, and their earlier shifts are the ones that came
+  short).
+- **A change badge with no percentage** (last year's bills came to nothing) shows the
+  amount, so it follows the amount's rule: one that reads "$0" is "No change" in the muted
+  ink, with no arrow (`ChangeText`; Overview's spending and utilities tiles).
+- **Retirement's gains note** says "No counted account holds money taxed on gains now." when
+  the counted gains-taxed accounts come to nothing: true with no such account and with one
+  at zero (it said no account "is taxed on gains").
+- **Looked at and left** (reviewers' findings not taken, each for the reason given):
+  a starting amount whose exact value is a half-cent tie can land a cent either way
+  ($157 at 3.5% for a year: $162.49), as every projection can (f64, rounded once at the
+  edge); A regular investment's end value stops at Money's largest amount while "paid in"
+  doesn't, which a regular amount alone already reached before the starting amount; at the
+  top of a u64 ids count down, so recent-entry suggestions there are in the other order;
+  `payday::shares` takes a cent off the largest remainder when asked to take one off, which
+  a payslip never asks; a goal already reached whose month is past 40 years says "above
+  target".
 
 ## Quality bar
 

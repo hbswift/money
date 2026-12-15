@@ -70,13 +70,13 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> El {
     let sym = s.symbol();
     let st = &s.networth.portfolio;
     let by = if st.kind.is_some() { By::Holding } else { st.by };
-    let p = d.portfolio(by, st.kind);
-    if p.holdings == 0 && st.kind.is_none() {
+    if st.kind.is_none() && !d.has_portfolio() {
         return EmptyState::new("No holdings yet", "Choose an asset account and enter what it holds. Account balances alone can\u{2019}t tell Money how much you own of a fund.")
             .icon(&icons::NET_WORTH).action_icon(&icons::PLUS)
             .action("networth/portfolio/empty-add", "Add holding\u{2026}", |s: &mut App, tx: &mut Tx| s.open_choose_holding_account(tx))
             .build(k).key("networth/portfolio/empty");
     }
+    let p = d.portfolio(by, st.kind);
     let title = st.kind.map_or_else(|| "Current holdings".to_owned(), |kd| format!("{} holdings", kd.label()));
     let counts = format!("{} in {}", crate::model::book::plural(p.holdings, "holding"), crate::model::book::plural(p.accounts, "account"));
     let mut head = row().w_full().min_h(28.0).gap(16.0).items_center()
@@ -98,8 +98,7 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> El {
             .map(|(i, g)| (g.value.to_units_f64() / p.total.to_units_f64(), if p.groups.len() == 1 { theme::book_ink(k, s.book_color()) } else { shade(k, i) })).collect();
         let size = 208.0;
         // One decimal at K scale on this large ring ($116.5K); compact otherwise.
-        let units = p.total.to_units_f64();
-        let centre = if !p.total.is_positive() { "\u{2014}".into() } else if (1_000.0..1_000_000.0).contains(&units) { format!("{sym}{:.1}K", (units / 100.0).round() / 10.0) } else { p.total.format_compact(sym) };
+        let centre = if !p.total.is_positive() { "\u{2014}".into() } else { crate::model::portfolio::ring_centre(p.total, sym) };
         let words: Vec<String> = p.groups.iter().map(|g| format!("{}, {}, {}", g.label, g.value.format(sym), weight_words(&p, g.value))).collect();
         let chart = col().w(225.0).center().role("img").label(format!("Current holdings, {} in {}", p.total.format(sym), crate::model::book::plural(p.accounts, "account")))
             .help(words.join("; "))

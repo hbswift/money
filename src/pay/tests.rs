@@ -315,8 +315,8 @@ fn the_payday_delta_is_the_difference_between_the_two_paychecks() {
     rt.click("pay/what-if");
     frames(&mut rt, 2);
     type_text(&mut rt, "120,000");
-    assert_eq!(name_of(&rt, "pay/what-if-delta"), "+$414.18");
-    assert!(shows_text(&rt.accessibility_json(), "$3,256.99"));
+    assert_eq!(name_of(&rt, "pay/what-if-delta"), "+$382.08");
+    assert!(shows_text(&rt.accessibility_json(), "$3,068.75"));
     rt.click(&format!("pay/household-{sam}"));
     frames(&mut rt, 2);
     assert_eq!(rt.state.pay.person, Some(sam));
@@ -412,4 +412,25 @@ fn only_a_matching_effective_date_warns_and_replaces_one_salary() {
     rt.state.flush();
     drop(rt);
     assert_eq!(saved(&dir.0, "Home").person(id).unwrap().salaries, expected);
+}
+
+#[test]
+fn the_each_payday_column_adds_up_to_the_take_home_shown() {
+    let mut d = Data::new_file();
+    let id = d.add_person("A", Frequency::EveryTwoWeeks, Money::from_cents(7_777_777), demo::today());
+    let mut lines = Vec::new();
+    for (name, kind, bp) in [("401(k)", LineKind::BeforeTax, 701), ("Social Security", LineKind::Tax, 620), ("Medicare", LineKind::Tax, 145), ("State", LineKind::Tax, 433)] {
+        lines.extend(d.save_pay_line(id, None, name, kind, Value::Percent(bp)));
+    }
+    let mut rt = runtime(App::scene(d, Route::Pay));
+    rt.frame(0.0);
+    let tree = rt.accessibility_json();
+    let payday = |key: String| node(&tree, &key).and_then(|n| n["children"].as_array().and_then(|c| c.iter().rev().nth(1)).and_then(|c| c["name"].as_str()).map(str::to_owned)).unwrap_or_else(|| panic!("{key}"));
+    let shown: Vec<String> = lines.iter().map(|l| payday(format!("pay/line-{l}"))).collect();
+    // Each rounded on its own they came to $542.96 and missed the take-home by a cent.
+    assert_eq!(shown, ["\u{2212}$209.70", "\u{2212}$172.47", "\u{2212}$40.33", "\u{2212}$120.45"], "{tree}");
+    assert_eq!(payday("pay/gross".into()), "$2,991.45");
+    assert_eq!(payday("pay/net".into()), "$2,448.50");
+    assert_eq!(payday("pay/taxable".into()), "$2,781.75");
+    assert_eq!(name_of(&rt, "pay/paycheck"), "Each payday: $2,448.50");
 }

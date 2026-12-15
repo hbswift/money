@@ -94,7 +94,7 @@ pub(super) fn household(s: &App, k: &Kit, width: f32) -> El {
     let value = headline(k, total, sym, width - 40.0, 28.0)
         .key("pay/household-take-home").label(format!("Household take-home: {}", total.format(sym)));
     let top = col().w_full().gap(3.0).child(row().child(k.focus_ring(head, 2.0, 2.0))).pt(1.0)
-        .child(if total.is_negative() { value.mt(8.0).color(theme::loss(k)) } else { value.mt(8.0) })
+        .child(if total.is_negative_whole() { value.mt(8.0).color(theme::loss(k)) } else { value.mt(8.0) })
         .child(text(format!("{} a month on average", month.format_whole(sym))).font(k.ty.ui).color(k.c.text_muted)
             .key("pay/household-month").label(format!("A month: {}", month.format(sym))).wrap());
     let mut list = col().w_full().pt(11.0).gap(6.0).border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak);
@@ -104,7 +104,7 @@ pub(super) fn household(s: &App, k: &Kit, width: f32) -> El {
             .truncate().min_w(0.0).w(0.0).grow(1.0).help_when_truncated(name.to_owned()))
         .child(MoneyText::new(m, sym).compact_if_huge().whole().style(k.ty.ui_medium).build(k).help(m.format(sym)));
     for (i, p) in s.data.pay.people.iter().enumerate() {
-        let net = p.outlook(s.today, 0).first().map_or(Money::ZERO, |y| y.take_home);
+        let net = s.data.pay_outlook(p, s.today, 0).first().map_or(Money::ZERO, |y| y.take_home);
         let ink = if i == 1 { theme::teal(k) } else { series_color(k, i) };
         let person = entry(&p.name, net, ink).key(format!("pay/household-{}", p.id)).role("button").focusable(true)
             .press_on_return().cursor(Cursor::Pointer).radius(5.0).hover_fill(k.c.hover)

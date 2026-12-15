@@ -1,5 +1,5 @@
-//! "A regular investment": Projections' second view. An amount, how often, at the beginning
-//! or the end of each period, an annual rate, a number of years and how the rate compounds;
+//! "A regular investment": Projections' second view. A starting amount (optional), an amount,
+//! how often, at the beginning or the end of each period, an annual rate, a number of years and how the rate compounds;
 //! the answer, what was paid in and what grew, a chart of the two, and a table of the years
 //! along the way with two rates either side. The inputs are saved with the book
 //! (`Data::invest`); the arithmetic is `model::invest`.
@@ -7,7 +7,7 @@
 //! Like the assumptions, a field previews a valid draft until committed. Invalid
 //! text leaves the calculation and the book at the value from before the edit.
 //!
-//! Keys: `projections/invest/{amount,cadence,when,rate,years,compounding}`, the answer
+//! Keys: `projections/invest/{start,amount,cadence,when,rate,years,compounding}`, the answer
 //! `projections/invest/answer`, `…/paid-in`, `…/growth`, the chart `…/chart`, rows
 //! `…/after-{years}`, the example `…/example`.
 
@@ -53,6 +53,7 @@ impl Cell {
 pub struct Form {
     /// The valid plan currently previewed in the results.
     preview: Option<(Input, InvestPlan)>,
+    pub start: Option<Cell>,
     pub amount: Option<Cell>,
     pub rate: Option<Cell>,
     pub years: Option<Cell>,
@@ -63,6 +64,8 @@ pub struct Form {
 /// Which typed field.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Input {
+    /// The starting amount, already invested at the start.
+    Start,
     Amount,
     Rate,
     Years,
@@ -71,6 +74,8 @@ pub enum Input {
 /// What a field shows for the saved plan.
 pub fn shown(p: &InvestPlan, input: Input) -> String {
     match input {
+        Input::Start if p.start.is_zero() => String::new(),
+        Input::Start => p.start.format_plain(),
         Input::Amount if p.amount.is_zero() => String::new(),
         Input::Amount => p.amount.format_plain(),
         Input::Rate => format_rate(p.annual_rate_bp),
@@ -80,6 +85,7 @@ pub fn shown(p: &InvestPlan, input: Input) -> String {
 
 fn slot(f: &mut Form, input: Input) -> &mut Option<Cell> {
     match input {
+        Input::Start => &mut f.start,
         Input::Amount => &mut f.amount,
         Input::Rate => &mut f.rate,
         Input::Years => &mut f.years,
@@ -88,6 +94,7 @@ fn slot(f: &mut Form, input: Input) -> &mut Option<Cell> {
 
 fn cell(f: &Form, input: Input) -> Option<&Cell> {
     match input {
+        Input::Start => f.start.as_ref(),
         Input::Amount => f.amount.as_ref(),
         Input::Rate => f.rate.as_ref(),
         Input::Years => f.years.as_ref(),
@@ -100,7 +107,7 @@ fn lens(input: Input) -> impl for<'a> Fn(&'a mut App) -> &'a mut TextEdit + Clon
         let current = shown(&s.data.invest, input);
         &mut slot(&mut s.projections.invest, input).get_or_insert_with(|| {
             let mut c = Cell::new(current);
-            if input == Input::Amount {
+            if input.is_amount() {
                 crate::ui::grouping::draw(&mut c.edit, &mut c.prior);
             }
             c
@@ -122,12 +129,18 @@ impl App {
         }
         let symbol = self.symbol().to_owned();
         let Some(c) = slot(&mut self.projections.invest, input).as_mut() else { return };
-        if input == Input::Amount {
+        if input.is_amount() {
             crate::ui::grouping::draw(&mut c.edit, &mut c.prior);
         }
         let typed = c.edit.text.clone();
         let mut plan = self.data.invest;
         let result = match input {
+            // Nothing typed to start with is nothing to start with.
+            Input::Start if typed.trim().is_empty() => {
+                plan.start = Money::ZERO;
+                Ok(())
+            }
+            Input::Start => Money::parse_non_negative(&typed, &symbol).map(|m| plan.start = m).map_err(|e| e.to_string()),
             // An empty amount is "nothing yet": the screen shows an example.
             Input::Amount if typed.trim().is_empty() => {
                 plan.amount = Money::ZERO;
@@ -159,6 +172,7 @@ impl App {
             self.invest_committed(input);
         }
         let form = &mut self.projections.invest;
+        form.start = None;
         form.amount = None;
         form.rate = None;
         form.years = None;
@@ -200,7 +214,7 @@ fn typed(s: &App, k: &Kit, input: Input, (label, placeholder): (&str, &str), wid
         .on_change(move |s: &mut App, _: &mut Tx| s.invest_typed(input))
         .on_submit(move |s: &mut App, _: &mut Tx| s.invest_committed(input))
         .on_blur(move |s: &mut App, _: &mut Tx| s.invest_committed(input));
-    if input == Input::Amount {
+    if input.is_amount() {
         field = field.replace_ranges(crate::ui::grouping::commas(&edit.text));
     }
     if let Some(l) = lead {
@@ -210,6 +224,7 @@ fn typed(s: &App, k: &Kit, input: Input, (label, placeholder): (&str, &str), wid
         field = field.trailing(affix(t).pr(8.0));
     }
     let key = match input {
+        Input::Start => "projections/invest/start",
         Input::Amount => "projections/invest/amount",
         Input::Rate => "projections/invest/rate",
         Input::Years => "projections/invest/years",
@@ -287,6 +302,9 @@ fn inputs(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     let mut c = col()
         .w_full()
         .gap(14.0)
+        .child(col().w_full().gap(5.0)
+            .child(typed(s, k, Input::Start, ("Starting amount", "0"), 150.0, (Some(s.symbol()), None)))
+            .child(caption(k, "Already invested today. It grows for the whole term.".into())))
         .child(typed(s, k, Input::Amount, ("Amount", "1,500"), 150.0, (Some(s.symbol()), None)))
         .child(KitField::new().label("How often").control(cadence).build(k))
         .child(labelled("It goes in at", when, format!("Of each {}, starting {}", p.cadence.period(), first_deposit(p, s.today).short())))
@@ -310,7 +328,14 @@ fn inputs(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     section(k, "projections/invest/inputs", "What goes in", None, c)
 }
 
-/// Before there is an amount: an example instead of a row of zeros.
+impl Input {
+    /// An amount of money, drawn grouped as it is typed.
+    fn is_amount(self) -> bool {
+        matches!(self, Input::Start | Input::Amount)
+    }
+}
+
+/// Before there is an amount (or a starting amount): an example instead of a row of zeros.
 fn example(s: &App, k: &Kit) -> El {
     let sym = s.symbol();
     let eg = InvestPlan { amount: Money::from_cents(150_000), ..InvestPlan::default() };
@@ -330,14 +355,15 @@ fn example(s: &App, k: &Kit) -> El {
 }
 
 /// The plan after `years`, in today's money when the switch is on (B5).
-fn at(s: &App, years: u32, rate_bp: i32, compounding: Compounding) -> crate::model::invest::Outcome {
+pub(super) fn at(s: &App, years: u32, rate_bp: i32, compounding: Compounding) -> crate::model::invest::Outcome {
     let p = s.invest_preview();
     if s.todays_money() { p.after_real(years, rate_bp, compounding, s.data.inflation_bp()) } else { p.after(years, rate_bp, compounding) }
 }
 
 fn answer(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     let (p, sym) = (s.invest_preview(), s.symbol());
-    if p.amount.is_zero() {
+    // A starting amount alone is a real calculation; with neither, an example.
+    if !p.has_amounts() {
         return example(s, k);
     }
     let real = s.todays_money();
@@ -372,7 +398,7 @@ fn answer(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
                 .gap(28.0)
                 .pt(4.0)
                 .flex_wrap()
-                .child(figure(o.paid_in, format!("paid in \u{b7} {} deposits", crate::model::group_thousands(u64::from(o.deposits))), "projections/invest/paid-in"))
+                .child(figure(o.paid_in, paid_words(p, o.deposits, sym), "projections/invest/paid-in"))
                 .child(figure(o.growth(), if real { "growth after inflation".into() } else { "growth".into() }, "projections/invest/growth")),
         );
     // The value and what was paid in, year by year; the gap between them is the growth.
@@ -398,9 +424,19 @@ fn answer(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     let rate = format_rate_percent(p.annual_rate_bp);
     let nominal = p.outcome();
     let said = if real { format!(
-        "In today\u{2019}s money, each deposit counts at its value when it goes in. Before adjusting for inflation, you pay in {} and end with {}. Fees and taxes are excluded.",
+        "In today\u{2019}s money, {}. Before adjusting for inflation, you pay in {} and end with {}. Fees and taxes are excluded.",
+        match (p.start.is_zero(), p.amount.is_zero()) {
+            (true, _) => "each deposit counts at its value when it goes in",
+            (false, true) => "the starting amount counts at its value today",
+            (false, false) => "the starting amount counts at its value today and each deposit at its value when it goes in",
+        },
         nominal.paid_in.format_whole(sym), nominal.value.format_whole(sym)) } else { format!(
-        "Each deposit grows from the day it goes in, at {rate} a year compounded {}. Compounded {} instead, the same plan gives {}. Future amounts: no inflation, fees or tax.",
+        "{} at {rate} a year compounded {}. Compounded {} instead, the same plan gives {}. Future amounts: no inflation, fees or tax.",
+        match (p.start.is_zero(), p.amount.is_zero()) {
+            (true, _) => "Each deposit grows from the day it goes in,",
+            (false, true) => "The starting amount grows from today,",
+            (false, false) => "The starting amount grows from today and each deposit from the day it goes in,",
+        },
         p.compounding.word(),
         p.compounding.other().word(),
         other.value.format_whole(sym)
@@ -412,56 +448,17 @@ fn answer(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         .child(head)
         .child(chart)
         .child(text(said).font(k.ty.ui).color(k.c.text_muted).wrap().key("projections/invest/stated"))
-        .child(table(s, k))
+        .child(super::invest_table::table(s, k))
 }
 
-/// The years along the way: paid in, growth, the value, and the value two points either side.
-fn table(s: &App, k: &Kit) -> El {
-    let (p, sym) = (s.invest_preview(), s.symbol());
-    let (low, high) = p.nearby_rates();
-    let (low, high) = (low.max(-crate::model::projection::MAX_RATE_BP), high.min(crate::model::projection::MAX_RATE_BP));
-    const W: f32 = 96.0;
-    let h = |t: String, strong: bool| {
-        text(t).font(if strong { k.ty.small_medium } else { k.ty.small }).color(k.c.text_muted).w(W).grow(1.0).align(Align::End).single_line()
-    };
-    let head = row()
-        .w_full()
-        .gap(8.0)
-        .py(6.0)
-        .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
-        .child(text("After").font(k.ty.small).color(k.c.text_muted).w(72.0))
-        .child(h("Paid in".into(), false))
-        .child(h("Growth".into(), false))
-        .child(h(format!("At {}", format_rate_percent(p.annual_rate_bp)), true))
-        .child(h(format!("At {}", format_rate_percent(low)), false))
-        .child(h(format!("At {}", format_rate_percent(high)), false));
-    let years = p.milestone_years();
-    let last = years.len();
-    let rows = years.into_iter().enumerate().map(|(i, y)| {
-        let o = at(s, y, p.annual_rate_bp, p.compounding);
-        let amount = |m: Money, strong: bool, muted: bool| {
-            let t = MoneyText::new(m, sym).whole().compact_if_huge().style(tabular(if strong { k.ty.ui_medium } else { k.ty.ui }));
-            if muted { t.muted() } else { t }.build(k).w(W).grow(1.0)
-        };
-        let mut r = row()
-            .key(format!("projections/invest/after-{y}"))
-            .w_full()
-            .gap(8.0)
-            .h(30.0)
-            .items_center()
-            .label(format!("After {}: {}", years_word(y), o.value.format(sym)))
-            .child(text(years_word(y)).font(k.ty.ui).color(k.c.text_base).w(72.0).single_line())
-            .child(amount(o.paid_in, false, false))
-            .child(amount(o.growth(), false, false))
-            .child(amount(o.value, true, false))
-            .child(amount(at(s, y, low, p.compounding).value, false, true))
-            .child(amount(at(s, y, high, p.compounding).value, false, true));
-        if i + 1 != last {
-            r = r.border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak);
-        }
-        r
-    });
-    col().key("projections/invest/table").w_full().child(head).children(rows)
+/// `paid in · 240 deposits`, `paid in · $10,000 to start, 240 deposits`, `paid in · to start`.
+fn paid_words(p: &InvestPlan, deposits: u32, sym: &str) -> String {
+    let n = format!("{} deposits", crate::model::group_thousands(u64::from(deposits)));
+    match (p.start.is_zero(), p.amount.is_zero()) {
+        (true, _) => format!("paid in \u{b7} {n}"),
+        (false, true) => "paid in \u{b7} to start".to_owned(),
+        (false, false) => format!("paid in \u{b7} {} to start, {n}", p.start.format_whole(sym)),
+    }
 }
 
 /// The view's two blocks: what goes in, and what comes of it. Side by side when there's room.

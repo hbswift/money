@@ -123,11 +123,18 @@ fn publish(path: &Path, previous: &Revision, displaced: &Path, next: Revision, p
         })
     })();
     match result {
-        Ok(kept) => Ok((next, kept)),
+        Ok(kept) => {
+            // The exchanged name (and the history's) must survive a power cut too.
+            write::sync_dir_of(path);
+            Ok((next, kept))
+        }
         Err(error) => {
-            if next.check(path).is_ok() && exchange(displaced, path).is_ok()
-                && next.check(displaced).is_ok() && fs::remove_file(displaced).is_ok()
-            {
+            let put_back = next.check(path).is_ok() && exchange(displaced, path).is_ok()
+                && next.check(displaced).is_ok() && fs::remove_file(displaced).is_ok();
+            // Whichever names are left after putting the other file back must survive a
+            // power cut as well.
+            write::sync_dir_of(path);
+            if put_back {
                 return Err(error);
             }
             Err(left(error))
@@ -200,6 +207,24 @@ mod tests {
                 assert_eq!(fs::read_dir(&books).unwrap().count(), usize::from(path.exists()));
             }
         }
+    }
+
+    #[test]
+    fn a_book_put_back_after_a_conflicting_save_syncs_its_folder() {
+        let dir = TempDir::new("exchange-sync");
+        let path = dir.0.join("Home.json");
+        let staged = dir.0.join(".Home.json.1-1.exchange");
+        fs::write(&path, b"original").unwrap();
+        let (_, previous) = Revision::read(&path).unwrap();
+        fs::write(&staged, b"local").unwrap();
+        let (_, next) = Revision::read(&staged).unwrap();
+        // Another writer replaces the book just before the exchange.
+        fs::write(&path, b"external").unwrap();
+        write::take_synced_under(&dir.0);
+        assert!(publish(&path, &previous, &staged, next, None).is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"external");
+        assert!(!staged.exists());
+        assert_eq!(write::take_synced_under(&dir.0), std::slice::from_ref(&dir.0), "the names put back are synced");
     }
 
     #[test]

@@ -41,7 +41,9 @@ fn line(k: &Kit, name: &str, note: &str, total: bool) -> El {
     if total { r.h(36.0).radius(8.0) } else { r.h(34.0).border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak) }
 }
 
-fn amounts(k: &Kit, sym: &str, p: &Person, year: Money, deduction: bool) -> [El; 2] {
+/// A row's two figures: its payday share (`model::payday`: the column adds up to the
+/// take-home) and its year.
+fn amounts(k: &Kit, sym: &str, payday: Money, year: Money, deduction: bool) -> [El; 2] {
     let style = tabular(if deduction { k.ty.ui } else { theme::body(13.4, 625.0, 18.0) });
     let show = |m: Money| {
         let signed = if deduction { -m } else { m };
@@ -50,7 +52,7 @@ fn amounts(k: &Kit, sym: &str, p: &Person, year: Money, deduction: bool) -> [El;
         let shown = if rune::text::measure(&full, &[], style, None).0 > AMOUNT_W - 1.0 { signed.format_compact(sym) } else { full.clone() };
         text(shown).font(style).color(color).align(Align::End).w(AMOUNT_W).single_line().truncate().help(full)
     };
-    [show(p.per_period(year)), show(year)]
+    [show(payday), show(year)]
 }
 
 pub fn lines(s: &App, k: &Kit, p: &Person, b: &Breakdown) -> El {
@@ -73,28 +75,29 @@ pub fn lines(s: &App, k: &Kit, p: &Person, b: &Breakdown) -> El {
     let labels = row().w_full().h(27.0).px(11.0).gap(14.0).items_center()
         .child(text("Pay item").font(k.ty.small).color(k.c.text_muted).grow(1.0))
         .child(h("Each payday")).child(h("Annual"));
-    let total = |key: &str, title: &str, year: Money, net: bool| {
+    let day = p.payday(b);
+    let total = |key: &str, title: &str, payday: Money, year: Money, net: bool| {
         line(k, title, "", true).key(key.to_owned())
             .label(format!("{title}: {} a year", year.format(sym)))
             .fill(if net { theme::selected(k) } else { theme::group(k) })
-            .children(amounts(k, sym, p, year, false))
+            .children(amounts(k, sym, payday, year, false))
     };
     let mut table = col().w_full().pt(10.0).child(labels)
-        .child(total("pay/gross", "Gross pay", b.gross, false));
+        .child(total("pay/gross", "Gross pay", day.gross, b.gross, false));
     let of_kind = |kind: LineKind| p.lines.iter().filter(move |l| l.kind == kind);
     for l in of_kind(LineKind::BeforeTax) {
-        table = table.child(line_row(k, p, l, b, sym));
+        table = table.child(line_row(k, l, b, day.line(l.id), sym));
     }
     if of_kind(LineKind::BeforeTax).next().is_some() || b.income_tax.is_worked() {
-        table = table.child(total("pay/taxable", "Taxable pay", b.taxable, false));
+        table = table.child(total("pay/taxable", "Taxable pay", day.taxable, b.taxable, false));
     }
-    for w in b.income_tax.lines() {
-        table = table.child(worked_row(k, p, w, sym));
+    for (w, share) in b.income_tax.lines().zip(day.worked.iter().copied()) {
+        table = table.child(worked_row(k, p, w, share, sym));
     }
     for l in of_kind(LineKind::Tax).chain(of_kind(LineKind::AfterTax)) {
-        table = table.child(line_row(k, p, l, b, sym));
+        table = table.child(line_row(k, l, b, day.line(l.id), sym));
     }
-    table = table.child(total("pay/net", "Take-home pay", b.take_home, true));
+    table = table.child(total("pay/net", "Take-home pay", day.take_home, b.take_home, true));
     body = body.child(table);
     if p.lines.is_empty() {
         let none = if b.income_tax.is_worked() {
@@ -107,14 +110,14 @@ pub fn lines(s: &App, k: &Kit, p: &Person, b: &Breakdown) -> El {
     body.child(disclosure(s, k, p, b))
 }
 
-fn line_row(k: &Kit, p: &Person, l: &PayLine, b: &Breakdown, sym: &str) -> El {
+fn line_row(k: &Kit, l: &PayLine, b: &Breakdown, payday: Money, sym: &str) -> El {
     let id = l.id;
     let note = match (l.value, l.kind) {
         (Value::Percent(bp), LineKind::Tax) => pct(bp),
         (Value::Percent(bp), kind) => format!("{} {}", pct(bp), kind.label().to_lowercase()),
         (Value::Amount(_), kind) => kind.label().to_owned(),
     };
-    let r = line(k, &l.name, &note, false).key(format!("pay/line-{id}")).children(amounts(k, sym, p, b.line(id), true))
+    let r = line(k, &l.name, &note, false).key(format!("pay/line-{id}")).children(amounts(k, sym, payday, b.line(id), true))
         .hover_fill(k.c.hover).cursor(Cursor::Pointer).role("button").focusable(true).press_on_return()
         .label(format!("{}, {}, {} a year", l.name, l.kind.label(), b.line(id).format(sym)))
         .help(format!("Edit {} · {}", l.name, line_rate(l, sym)))
@@ -122,21 +125,40 @@ fn line_row(k: &Kit, p: &Person, l: &PayLine, b: &Breakdown, sym: &str) -> El {
     k.focus_ring(r, 2.0, 1.0)
 }
 
-fn worked_row(k: &Kit, p: &Person, w: &Worked, sym: &str) -> El {
+fn worked_row(k: &Kit, p: &Person, w: &Worked, payday: Money, sym: &str) -> El {
     let (key, tables) = match w.level {
         Level::Federal => ("pay/worked-federal", "tables"),
         Level::State => ("pay/worked-state", "table"),
     };
     let from = format!("from the {} {tables}", w.table_year);
-    line(k, &w.name, &format!("{} table", w.table_year), false)
-        .key(key).label(format!("{}, worked out {from}, {} a year", w.name, w.tax.format(sym)))
-        .help(format!("{} · {}", w.name, w.allowances(sym))).children(amounts(k, sym, p, w.tax, true))
+    // A couple's one return: this row is this person's share of the couple's tax, and says so.
+    let (note, said) = match &w.joint {
+        Some(j) => (
+            format!("{} table \u{b7} joint, {}", w.table_year, crate::model::income::rate_words(j.tenths)),
+            format!("{}, worked out {from}, {}'s {} share of the joint return's {} with {}, {} a year", w.name, p.name, crate::model::income::rate_words(j.tenths), j.total.format(sym), j.partner, w.tax.format(sym)),
+        ),
+        None => (format!("{} table", w.table_year), format!("{}, worked out {from}, {} a year", w.name, w.tax.format(sym))),
+    };
+    line(k, &w.name, &note, false)
+        .key(key).label(said)
+        .help(format!("{} · {}", w.name, w.allowances(sym))).children(amounts(k, sym, payday, w.tax, true))
 }
 
 /// Leave the most important limitation next to the payslip. The link
 /// takes the reader straight to the full assumptions and sources below.
 fn disclosure(s: &App, k: &Kit, p: &Person, b: &Breakdown) -> El {
-    let message = if b.income_tax.filing == Some(Filing::MarriedJoint) && b.income_tax.is_worked() {
+    let joint = b.income_tax.federal.as_ref().and_then(|w| w.joint.as_ref());
+    // A state on this person's pay alone (the partner's state differs, or isn't set) isn't on
+    // the joint return: say so rather than call all of the income tax joint.
+    let alone = match &b.income_tax.state {
+        crate::model::pay_tax::StateLine::Tax(w) if w.joint.is_none() => Some(w.name.clone()),
+        _ => None,
+    };
+    let message = if let (Some(j), Some(state)) = (joint, &alone) {
+        format!("Money works out federal income tax on {}’s and {}’s pay together, as one joint return, and shows {0}’s share of it; {state} is on {0}’s pay alone. Other deductions use the amounts you entered.", p.name, j.partner)
+    } else if let Some(j) = joint {
+        format!("Money works out income tax on {}’s and {}’s pay together, as one joint return, and shows {0}’s share of it. Other deductions use the amounts you entered.", p.name, j.partner)
+    } else if b.income_tax.filing == Some(Filing::MarriedJoint) && b.income_tax.is_worked() {
         format!("Money estimates withholding using {}’s pay alone. With two incomes, this can underestimate the household’s tax.", p.name)
     } else if b.income_tax.is_worked() {
         format!("Money estimates income tax using {}’s pay alone. Other deductions use the amounts you entered.", p.name)

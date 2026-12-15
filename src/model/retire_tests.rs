@@ -1,12 +1,12 @@
 use super::*;
-use crate::model::{AccountCategory as C, Balance, demo};
+use crate::model::{AccountCategory as C, Balance, Data, demo};
 
 fn usd(units: i64) -> Money {
     Money::from_cents(units * 100)
 }
 
 fn pot(units: f64, kind: TaxTreatment) -> Pot {
-    Pot { start: AccountStart { account: AccountId(0), liability: false, balance: units, annual_rate: 0.0, monthly: 0.0 }, kind }
+    Pot { start: AccountStart { account: AccountId(0), liability: false, balance: units, annual_rate: 0.0, monthly: 0.0 }, kind, basis: 0.0 }
 }
 
 fn one(age: u32, retire_age: u32) -> Vec<Retiree> {
@@ -138,16 +138,16 @@ fn the_earliest_age_is_the_first_that_lasts_and_the_four_percent_rule_sits_besid
     // 300,000 pays for 25 years: retiring at 65 it lasts to 90 exactly, and no earlier does.
     let a = answer(&base, &[pot(300_000.0, TaxTreatment::Free)], 2026);
     assert!(a.asked.lasts());
-    assert_eq!(a.earliest, Some(65));
+    assert_eq!(a.earliest, Some(vec![65]));
     assert_eq!(a.four_percent, FourPercent { needs: usd(300_000), has: usd(300_000) });
     assert!(a.four_percent.enough());
     // 420,000 pays for 35 years: 55 would do.
     let a = answer(&base, &[pot(420_000.0, TaxTreatment::Free)], 2026);
-    assert_eq!(a.earliest, Some(55));
+    assert_eq!(a.earliest, Some(vec![55]));
     // 240,000 pays for 20: asking for 65 fails at 85, and 70 is the earliest that works.
     let a = answer(&base, &[pot(240_000.0, TaxTreatment::Free)], 2026);
     assert_eq!(a.asked.runs_out_at, Some(85));
-    assert_eq!(a.earliest, Some(70));
+    assert_eq!(a.earliest, Some(vec![70]));
     assert!(!a.four_percent.enough());
     // Nothing saved: no age works.
     assert_eq!(answer(&base, &[], 2026).earliest, None);
@@ -236,19 +236,287 @@ fn an_overdrawn_account_counts_as_nothing_in_the_total_as_in_the_plan() {
 }
 
 #[test]
-fn a_joint_suggestion_preserves_the_requested_gap_and_both_age_limits() {
+fn a_joint_suggestion_moves_each_earlier_until_they_reach_now_and_keeps_the_age_limits() {
     let mut r = Retirement { people: one(60, 65), monthly_spend: usd(1_000), ..Retirement::default() };
     r.people.extend(one(60, 62));
     let pots = [pot(1_000_000.0, TaxTreatment::Free)];
-    assert_eq!(answer(&r, &pots, 2026).earliest, Some(63));
+    // It kept the gap between the typed ages (63 & 60), though both could retire now.
+    assert_eq!(answer(&r, &pots, 2026).earliest, Some(vec![60, 60]));
     r.people.reverse();
-    assert_eq!(answer(&r, &pots, 2026).earliest, Some(60));
+    assert_eq!(answer(&r, &pots, 2026).earliest, Some(vec![60, 60]));
 
-    // No legal shift if someone would have to retire after the maximum age.
+    // Someone already past their age bounds nothing: with the other typed at the oldest age
+    // allowed, both retire now (it used to find no age at all).
     r.people = one(60, 59);
     r.people.extend(one(65, MAX_RETIRE_AGE));
     r.end_age = 120;
-    assert_eq!(answer(&r, &pots, 2026).earliest, None);
+    assert_eq!(answer(&r, &pots, 2026).earliest, Some(vec![60, 65]));
     r.people.reverse();
-    assert_eq!(answer(&r, &pots, 2026).earliest, None);
+    assert_eq!(answer(&r, &pots, 2026).earliest, Some(vec![65, 60]));
+    // No legal shift if the plan needs someone to retire after the maximum age.
+    r.people = one(60, MAX_RETIRE_AGE);
+    r.end_age = 120;
+    assert_eq!(answer(&r, &[pot(10.0, TaxTreatment::Free)], 2026).earliest, None);
 }
+
+/// Alex is 56 and would retire at 65; Sam is 67 and typed 65 (two years past). Roth money only.
+fn couple_one_past(saved: f64) -> (Retirement, Vec<Pot>) {
+    let r = Retirement {
+        people: vec![Retiree { name: "Alex".into(), born: 1970, retire_age: 65 }, Retiree { name: "Sam".into(), born: 1959, retire_age: 65 }],
+        monthly_spend: usd(4_000),
+        end_age: 95,
+        growth_after_bp: 400,
+        ..Retirement::default()
+    };
+    (r, vec![pot(saved, TaxTreatment::Free)])
+}
+
+#[test]
+fn a_partner_past_their_age_retires_now_and_doesnt_bound_the_earliest() {
+    let (r, pots) = couple_one_past(2_000_000.0);
+    let a = answer(&r, &pots, 2026);
+    assert!(a.asked.lasts());
+    assert_eq!(a.asked_ages, [65, 67], "Sam retires now");
+    // It said "the earliest that works is 2 years later, at 67" beside a plan that worked.
+    let e = a.earliest.clone().unwrap();
+    assert!(e[0] <= 65 && e[1] == 67, "{e:?}");
+    // Retiring at those ages is the plan found, and finds the same answer again.
+    let mut tried = r.clone();
+    for (p, age) in tried.people.iter_mut().zip(&e) {
+        p.retire_age = *age;
+    }
+    let again = answer(&tried, &pots, 2026);
+    assert!(again.asked.lasts());
+    assert_eq!(again.earliest, Some(e.clone()));
+    assert_eq!(again.asked_ages, e);
+    // Every earlier age than the answer runs short.
+    let shift = e[0] as i32 - 65;
+    assert!(((56 - 65)..shift).all(|s| !plan(&r, &pots, 2026, s).lasts()));
+    assert!(plan(&r, &pots, 2026, shift).lasts());
+}
+
+/// Asserts what every answer must be for a couple whose second person is past their age: that
+/// partner held at their age now, the first at their typed age moved, the plan found lasting,
+/// and pressing Try (those ages typed) giving the same answer again.
+fn held_now_and_stable(r: &Retirement, pots: &[Pot]) -> Vec<u32> {
+    let a = answer(r, pots, 2026);
+    let e = a.earliest.clone().unwrap_or_else(|| panic!("no age found for {:?}", r.people));
+    assert_eq!(e[1], (2026 - r.people[1].born) as u32, "the partner past their age retires now: {e:?}");
+    let shift = e[0] as i32 - r.people[0].retire_age as i32;
+    assert!(plan(r, pots, 2026, shift).lasts());
+    assert_eq!(retire_ages(r, 2026, shift), e);
+    let mut tried = r.clone();
+    for (p, age) in tried.people.iter_mut().zip(&e) {
+        p.retire_age = *age;
+    }
+    let again = answer(&tried, pots, 2026);
+    assert!(again.asked.lasts());
+    assert_eq!(again.earliest, Some(e.clone()));
+    e
+}
+
+#[test]
+fn a_partner_past_their_age_stays_now_when_the_answer_is_later() {
+    // 56 and 67, both typed 65, too little saved: Sam is already retired. The answer moved Sam
+    // too ("…at 70, with your partner retiring at 70").
+    let (mut r, _) = couple_one_past(0.0);
+    r.monthly_spend = usd(1_000);
+    r.inflation_bp = 0;
+    r.growth_after_bp = 0;
+    let pots = [pot(300_000.0, TaxTreatment::Free)];
+    let a = answer(&r, &pots, 2026);
+    assert!(!a.asked.lasts());
+    assert_eq!(a.asked_ages, [65, 67]);
+    assert_eq!(held_now_and_stable(&r, &pots), [70, 67]);
+    // Every shift between asked and answer runs short.
+    assert!((0..5).all(|s| !plan(&r, &pots, 2026, s).lasts()));
+}
+
+#[test]
+fn a_partner_past_their_age_doesnt_cap_how_late_the_other_can_retire() {
+    // 44 and 79, typed 45 and 78: retiring at 79 lasts exactly, but the search stopped at
+    // 110 − 78 years of shift (Alex at 77) and found nothing.
+    let r = Retirement {
+        people: vec![Retiree { name: String::new(), born: 2026 - 44, retire_age: 45 }, Retiree { name: String::new(), born: 2026 - 79, retire_age: 78 }],
+        monthly_spend: usd(1_000),
+        inflation_bp: 0,
+        growth_after_bp: 0,
+        end_age: 95,
+        ..Retirement::default()
+    };
+    let pots = [pot(192_000.0, TaxTreatment::Free)];
+    assert_eq!(held_now_and_stable(&r, &pots), [79, 79]);
+    // 50 and 86, typed 60 and 85: Alex retiring at 92 lasts.
+    let (mut r, _) = couple_one_past(0.0);
+    r.people = vec![Retiree { name: String::new(), born: 1976, retire_age: 60 }, Retiree { name: String::new(), born: 1940, retire_age: 85 }];
+    let pots = [pot(600_000.0, TaxTreatment::Free)];
+    assert!(plan(&r, &pots, 2026, 32).lasts());
+    let e = held_now_and_stable(&r, &pots);
+    assert!(e[0] > 85 && e[0] <= 92, "{e:?}");
+    // Reversed, the same answer reversed.
+    let mut reversed = r.clone();
+    reversed.people.reverse();
+    let mut back = answer(&reversed, &pots, 2026).earliest.unwrap();
+    back.reverse();
+    assert_eq!(back, e);
+}
+
+#[test]
+fn both_past_their_ages_retire_now_and_now_is_the_earliest() {
+    let r = Retirement {
+        people: vec![Retiree { name: String::new(), born: 1956, retire_age: 65 }, Retiree { name: String::new(), born: 1958, retire_age: 66 }],
+        monthly_spend: usd(1_000),
+        ..Retirement::default()
+    };
+    let a = answer(&r, &[pot(1_000_000.0, TaxTreatment::Free)], 2026);
+    assert_eq!(a.asked.years_to_retire, 0);
+    assert_eq!(a.asked_ages, [70, 68]);
+    assert_eq!(a.earliest, Some(vec![70, 68]));
+    // Too little for now: the first ages that work, later, still from now.
+    let a = answer(&r, &[pot(150_000.0, TaxTreatment::Free)], 2026);
+    let e = a.earliest.unwrap();
+    assert!(e[0] >= 70 && e[1] >= 68 && e != [70, 68], "{e:?}");
+    assert!(!a.asked.lasts());
+}
+
+fn pot_full(units: f64, kind: TaxTreatment, basis: f64, rate: f64, monthly: f64) -> Pot {
+    Pot { start: AccountStart { account: AccountId(0), liability: false, balance: units, annual_rate: rate, monthly }, kind, basis }
+}
+
+/// (withdrawn, tax, end) in cents, every year.
+fn rows(p: &Plan) -> Vec<(i64, i64, i64)> {
+    p.rows.iter().map(|y| (y.withdrawn.cents(), y.tax.cents(), y.end.cents())).collect()
+}
+
+fn gains_plan(r: &Retirement, pots: &[Pot]) -> Plan {
+    plan(r, pots, 2026, 0)
+}
+
+/// The figures below come from an independent year-by-year computation of the rule as the
+/// owner stated it (written apart from this code, in Python, from the brief's words).
+#[test]
+fn the_gains_rate_is_taken_on_the_gain_only_the_headers_example() {
+    let r = Retirement { people: one(60, 60), monthly_spend: usd(1_000), inflation_bp: 0, end_age: 63, growth_after_bp: 0, income_tax_bp: 2_000, gains_tax_bp: 1_000, ..Retirement::default() };
+    let with = |basis| [pot_full(20_000.0, TaxTreatment::Taxable, basis, 0.0, 0.0), pot_full(20_000.0, TaxTreatment::Free, 0.0, 0.0, 0.0)];
+    // A $15,000 cost: 2.5% is lost on the way, the pot runs out in year 2 and the rest comes
+    // from the untaxed money.
+    assert_eq!(rows(&gains_plan(&r, &with(15_000.0))), [(1_230_769, 30_769, 2_769_231), (1_219_231, 19_231, 1_550_000), (1_200_000, 0, 350_000)]);
+    // No known cost: all of it is gain, as before.
+    assert_eq!(rows(&gains_plan(&r, &with(0.0))), [(1_333_333, 133_333, 2_666_667), (1_266_667, 66_667, 1_400_000), (1_200_000, 0, 200_000)]);
+    // All of it cost: nothing is taxed. A cost above the value counts as the value.
+    let untaxed = [(1_200_000, 0, 2_800_000), (1_200_000, 0, 1_600_000), (1_200_000, 0, 400_000)];
+    assert_eq!(rows(&gains_plan(&r, &with(20_000.0))), untaxed);
+    assert_eq!(rows(&gains_plan(&r, &with(30_000.0))), untaxed);
+}
+
+#[test]
+fn contributions_add_to_the_cost_and_growth_doesnt() {
+    // 58, retiring at 60, until 66: a gains-taxed account of $10,000 (cost $5,000) at 6% with
+    // $500 a month, and $30,000 taxed as income at 5% with $200; $1,500 a month at 3%
+    // inflation, 4% after retirement, gains 15%, income 22%.
+    let r = Retirement { people: one(58, 60), monthly_spend: usd(1_500), inflation_bp: 300, end_age: 66, growth_after_bp: 400, income_tax_bp: 2_200, gains_tax_bp: 1_500, ..Retirement::default() };
+    let pots = [pot_full(10_000.0, TaxTreatment::Taxable, 5_000.0, 0.06, 500.0), pot_full(30_000.0, TaxTreatment::Deferred, 0.0, 0.05, 200.0)];
+    let want = [(0, 0, 4_929_630), (0, 0, 5_860_402), (1_882_245, 82_245, 4_016_780), (2_223_242, 423_242, 1_810_951), (1_810_951, 398_409, 0), (0, 0, 0), (0, 0, 0), (0, 0, 0)];
+    let got = rows(&gains_plan(&r, &pots));
+    assert_eq!(got.len(), want.len());
+    for (g, w) in got.iter().zip(want) {
+        assert!((g.0 - w.0).abs() <= 1 && (g.1 - w.1).abs() <= 1 && (g.2 - w.2).abs() <= 1, "{got:?}");
+    }
+    // Growth with no cost and nothing paid in is all gain: the rule before, to the cent.
+    let r = Retirement { people: one(58, 60), monthly_spend: usd(2_000), inflation_bp: 300, end_age: 66, growth_after_bp: 500, gains_tax_bp: 1_500, ..Retirement::default() };
+    let got = rows(&gains_plan(&r, &[pot_full(100_000.0, TaxTreatment::Taxable, 0.0, 0.06, 0.0)]));
+    let want = [(0, 0, 10_307_552), (0, 0, 10_624_562), (2_823_529, 423_529, 7_952_509), (2_823_529, 423_529, 5_228_571), (2_823_529, 423_529, 2_451_742), (2_451_742, 367_761, 0), (0, 0, 0), (0, 0, 0)];
+    for (g, w) in got.iter().zip(want) {
+        assert!((g.0 - w.0).abs() <= 1 && (g.1 - w.1).abs() <= 1 && (g.2 - w.2).abs() <= 1, "{got:?}");
+    }
+}
+
+#[test]
+fn money_taken_out_before_retirement_takes_its_share_of_the_grown_balances_basis() {
+    // $20,000 (cost $15,000) at 12% with −$500 a month (only a file can say so), for a year,
+    // then $12,000 out at 20% on gains. Each month grows by 1% and then loses $500, taking
+    // 500 ÷ the grown balance of the basis: $16,195.25 with a basis of $10,779.35, so the year
+    // takes $12,860.12, $860.12 of it tax (exact fractions; it took the share of the balance
+    // before growth and said $866.26).
+    let r = Retirement { people: one(59, 60), monthly_spend: usd(1_000), inflation_bp: 0, end_age: 61, growth_after_bp: 0, gains_tax_bp: 2_000, ..Retirement::default() };
+    let p = plan(&r, &[pot_full(20_000.0, TaxTreatment::Taxable, 15_000.0, 0.12, -500.0)], 2026, 0);
+    assert_eq!(p.at_retirement, Money::from_cents(1_619_525));
+    let (withdrawn, tax, end) = rows(&p)[1];
+    assert!((withdrawn - 1_286_012).abs() <= 1 && (tax - 86_012).abs() <= 1 && (end - 333_513).abs() <= 1, "{:?}", rows(&p));
+}
+
+#[test]
+fn a_known_cost_can_only_bring_the_earliest_age_forward() {
+    let r = Retirement { people: one(50, 65), monthly_spend: usd(3_000), inflation_bp: 0, end_age: 90, growth_after_bp: 0, gains_tax_bp: 3_000, ..Retirement::default() };
+    let at = |basis| answer(&r, &[pot_full(800_000.0, TaxTreatment::Taxable, basis, 0.0, 0.0)], 2026).earliest.map(|e| e[0]);
+    let (none, half, all) = (at(0.0), at(400_000.0), at(800_000.0));
+    // All gain: 36,000 a year costs 51,428.57 out of 800,000: 15.6 years, so from 75. All cost:
+    // 22.2 years, from 68. Half: 15% on everything taken.
+    assert_eq!((none, all), (Some(75), Some(68)));
+    assert!(half > all && half < none, "{half:?}");
+}
+
+#[test]
+fn an_overdrawn_account_counts_as_nothing_at_retirement_too() {
+    // Only a file can give an asset a negative monthly amount: this one is below zero by
+    // retirement and used to take $10,000 off the other's $200,000.
+    let r = Retirement { people: one(50, 60), monthly_spend: usd(1_000), inflation_bp: 0, end_age: 65, growth_after_bp: 0, income_tax_bp: 0, gains_tax_bp: 0, ..Retirement::default() };
+    let pots = [pot_full(10_000.0, TaxTreatment::Free, 0.0, 0.0, -1_000.0), pot_full(200_000.0, TaxTreatment::Free, 0.0, 0.0, 0.0)];
+    let p = plan(&r, &pots, 2026, 0);
+    assert_eq!(p.at_retirement, usd(200_000));
+    assert!(p.rows.iter().all(|y| !y.end.is_negative() && !y.start.is_negative()));
+    assert_eq!(p.rows[1].end, usd(200_000), "the overdrawn one is nothing, not a debt on the other");
+}
+
+#[test]
+fn the_known_cost_is_counted_against_the_snapshot_the_plan_starts_from() {
+    use crate::model::holdings::HoldingInput;
+    // A recorded at $20,000 on Jan 1 with a holding costing $15,000; only B ($10,000, no cost)
+    // recorded on Feb 1. The plan starts with $10,000 and no basis: the page said all $10,000
+    // had a known cost, from an older balance of A.
+    let mut d = Data::new_file();
+    let a = d.add_account("A", C::Investment);
+    let b = d.add_account("B", C::Investment);
+    let bal = |account, units| Balance { account, amount: usd(units), by: Default::default() };
+    d.upsert_snapshot(crate::model::Date::new(2026, 1, 1).unwrap(), "", vec![bal(a, 20_000)]);
+    d.upsert_snapshot(crate::model::Date::new(2026, 2, 1).unwrap(), "", vec![bal(b, 10_000)]);
+    d.add_holding(a, HoldingInput { name: "A fund".into(), value: usd(20_000), cost: Some(usd(15_000)), ..Default::default() });
+    assert_eq!(d.known_cost(a), Money::ZERO);
+    assert_eq!(d.retirement_gains_cost(), (usd(10_000), Money::ZERO));
+    let pots = d.retirement_pots();
+    assert_eq!(pots.iter().map(|p| (p.start.account, p.start.balance, p.basis)).collect::<Vec<_>>(), [(a, 0.0, 0.0), (b, 10_000.0, 0.0)]);
+    // What the pots start with is what the page counts.
+    let known: f64 = pots.iter().map(|p| p.basis).sum();
+    assert_eq!(Money::from_units_f64(known), d.retirement_gains_cost().1);
+}
+
+#[test]
+fn a_holdings_cost_is_what_the_plan_starts_with() {
+    use crate::model::holdings::{HoldingInput, Quantity};
+    let mut d = Data::new_file();
+    let brokerage = d.add_account("Brokerage", C::Investment);
+    let roth = d.add_account("Roth IRA", C::Retirement);
+    d.upsert_snapshot(demo::today(), "", vec![
+        Balance { account: brokerage, amount: usd(50_000), by: Default::default() },
+        Balance { account: roth, amount: usd(20_000), by: Default::default() },
+    ]);
+    let h = |ticker: &str, value, cost| HoldingInput { ticker: ticker.into(), quantity: Quantity::parse("1").unwrap(), value: usd(value), cost, ..Default::default() };
+    d.add_holding(brokerage, h("VTI", 30_000, Some(usd(18_000))));
+    // A cost above the value counts as the value; one with no cost counts as all gain.
+    d.add_holding(brokerage, h("BND", 10_000, Some(usd(12_000))));
+    d.add_holding(brokerage, h("VXUS", 5_000, None));
+    d.add_holding(roth, h("VOO", 20_000, Some(usd(1_000))));
+    assert_eq!(d.known_cost(brokerage), usd(28_000));
+    assert_eq!(d.retirement_gains_cost(), (usd(50_000), usd(28_000)), "the Roth isn't taxed on gains");
+    let pots = d.retirement_pots();
+    let basis: Vec<(AccountId, f64)> = pots.iter().map(|p| (p.start.account, p.basis)).collect();
+    assert_eq!(basis, [(brokerage, 28_000.0), (roth, 0.0)]);
+    // An account made a debt counts no holdings (and no longer counts at all).
+    assert!(d.update_account(brokerage, "Brokerage", C::Loan));
+    assert_eq!(d.known_cost(brokerage), Money::ZERO);
+    assert_eq!(d.retirement_gains_cost(), (Money::ZERO, Money::ZERO));
+}
+
+/// The earliest age for couples, case by case (`retire_couple_tests.rs`).
+#[path = "retire_couple_tests.rs"]
+mod couple;

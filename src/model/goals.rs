@@ -12,6 +12,10 @@
 //!   480. "First reaches" is the first t with B(t) ≥ T, even if it later falls back.
 //! - With a target month D months after the snapshot, B(D) and T − B(D) are worked out on their
 //!   own. A target month before the snapshot's is judged from what was recorded that month.
+//! - A target month more than 480 months after the snapshot's (a month chosen within 40 years
+//!   of a snapshot later deleted or moved back) is beyond what Money projects: B(D) is not
+//!   worked out (`Status::beyond`), the screens say so and show B at month 480 under that
+//!   month's own label, never under the target month's and never today's balance in its place.
 //!
 //! Worked example (the designed household, Expected): Emergency fund, High-Yield Savings,
 //! $40,000 by Mar 2027 (D = 4): B(0) = $35,053.49, 87.6%; B(4) = $37,332.23, $2,667.77 short;
@@ -118,6 +122,12 @@ impl Status {
 
     pub fn reached(&self, target: Money) -> bool {
         self.balance >= target
+    }
+
+    /// The target month is more than the 480 months Money projects after the snapshot's: no
+    /// track has a balance at it.
+    pub fn beyond(&self) -> bool {
+        self.due_months.is_some_and(|d| d > (MAX_HORIZON_YEARS * 12) as i32)
     }
 }
 
@@ -311,4 +321,4 @@ fn dedup(ids: &[AccountId]) -> Vec<AccountId> {
 
 #[cfg(test)]
 #[path = "goals_tests.rs"]
-mod tests;
+pub(crate) mod tests;

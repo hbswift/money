@@ -81,7 +81,7 @@ impl App {
     pub fn fill_receipt_from_pay(&mut self, person: crate::model::PersonId, tx: &mut Tx) {
         let today = self.today;
         let Some(p) = self.data.pay.people.iter().find(|p| p.id == person) else { return };
-        let Some(amount) = p.payday_take_home(today).filter(|m| m.is_positive()) else { return };
+        let Some(amount) = self.data.payday_take_home(p, today).filter(|m| m.is_positive()) else { return };
         let name = p.name.clone();
         let f = form(self);
         f.amount = AmountDraft::grouped(Some(amount));
@@ -242,7 +242,7 @@ fn receipt_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ReceiptForm) {
         let mut pay = row().gap(10.0).flex_wrap().justify_center().pt(8.0);
         for p in &s.data.pay.people {
             let id = p.id;
-            let amount = p.payday_take_home(s.today).filter(|m| m.is_positive());
+            let amount = s.data.payday_take_home(p, s.today).filter(|m| m.is_positive());
             let label = match amount { Some(m) => format!("{}  \u{b7}  {}", p.name, m.format(sym)), None => p.name.clone() };
             let mut b = Button::new(label).variant(ButtonVariant::Neutral).control_size(ControlSize::Small).disabled(amount.is_none() || crate::ui::edits::locked())
                 .on_press(move |s: &mut App, tx: &mut Tx| s.fill_receipt_from_pay(id, tx)).build(k).key(format!("cashflow/receipt/pay-{id}"));

@@ -290,7 +290,9 @@ impl Catalog {
         let (tmp, path) = self.stage(root)?;
         std::fs::rename(&tmp, &path).inspect_err(|_| {
             std::fs::remove_file(&tmp).ok();
-        })
+        })?;
+        write::sync_dir_of(&path);
+        Ok(())
     }
 
     fn stage(&self, root: &Path) -> io::Result<(PathBuf, PathBuf)> {
@@ -529,6 +531,14 @@ pub fn commit(pending: Option<Pending>, finish: impl FnOnce() -> io::Result<()>)
     let failed = |e: io::Error| io::Error::other(KeepFailed(p.name.clone(), e.kind()));
     let staged = p.staged.as_ref().ok_or_else(|| failed(io::ErrorKind::NotFound.into()))?;
     renameat_with(CWD, staged, CWD, &p.file, RenameFlags::NOREPLACE).map_err(|e| failed(e.into()))?;
+    // The copy's name, and the folders made for it, survive a power cut.
+    write::sync_dir_of(&p.file);
+    if let Some(stamp) = p.file.parent() {
+        write::sync_dir_of(stamp);
+        if p.new_dir && let Some(book) = stamp.parent() {
+            write::sync_dir_of(book);
+        }
+    }
     p.staged = Some(p.file.clone());
     let mut old_catalog = false;
     if let Some((tmp, path)) = &p.catalog {
@@ -540,11 +550,12 @@ pub fn commit(pending: Option<Pending>, finish: impl FnOnce() -> io::Result<()>)
         };
         let flags = if old_catalog { RenameFlags::EXCHANGE } else { RenameFlags::NOREPLACE };
         renameat_with(CWD, tmp, CWD, path, flags).map_err(|e| failed(e.into()))?;
+        write::sync_dir_of(path);
     }
     if let Err(e) = finish() {
         if let Some((tmp, path)) = p.catalog.take() {
             if old_catalog {
-                if let Err(why) = std::fs::rename(&tmp, path) {
+                if let Err(why) = std::fs::rename(&tmp, &path) {
                     // Keep the old catalog out of the normal temp sweep if the
                     // volume also refuses to restore it during rollback.
                     let kept = tmp.with_extension("kept");
@@ -552,8 +563,10 @@ pub fn commit(pending: Option<Pending>, finish: impl FnOnce() -> io::Result<()>)
                     return Err(io::Error::other(format!("{e} Money couldn’t restore the backup catalog ({why}). Check {}.", at.display())));
                 }
             } else {
-                std::fs::remove_file(path)?;
+                std::fs::remove_file(&path)?;
             }
+            // The catalog put back (or the new one gone) survives a power cut too.
+            write::sync_dir_of(&path);
         }
         return Err(e);
     }

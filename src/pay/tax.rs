@@ -138,9 +138,29 @@ pub fn notes(s: &App, k: &Kit, p: &Person, t: &IncomeTax, inline: bool) -> Optio
             Some(w) => (format!("Federal and {} are", w.name), "after the standard deduction and whatever deduction, exemption or credit the state's own table gives"),
             None => ("Federal income tax is".to_owned(), "after the standard deduction"),
         };
-        say("worked", format!("{what} worked out from Money's tables for {}, on {}'s pay alone, {after}. {}", filing_words(filing), p.name, typed_too(state.is_some())));
-        if filing == Filing::MarriedJoint {
-            say("joint", "Worked out on one pay alone, the way an employer withholds, a joint filer's tax is understated when the spouse also earns.".to_owned());
+        let joint = t.federal.as_ref().and_then(|w| w.joint.as_ref());
+        match joint {
+            // A couple's one return (`model::pay_joint`): the couple's tax, and this person's share.
+            Some(j) => {
+                // The state's own deductions belong to the joint return only when the state is
+                // on it too; otherwise the state is on this pay alone (the note after).
+                let (what, after) = match state {
+                    Some(w) if w.joint.is_some() => (format!("Federal and {} are", w.name), after),
+                    _ => ("Federal income tax is".to_owned(), "after the standard deduction"),
+                };
+                say("worked", format!("{what} worked out from Money's tables for a couple filing jointly, on {} and {}'s pay together as one return, {after}. {} pays a {} share of the couple's tax, in proportion to taxable pay. {}", p.name, j.partner, p.name, crate::model::income::rate_words(j.tenths), typed_too(state.is_some())));
+                if let Some(w) = state.filter(|w| w.joint.is_none()) {
+                    let partner_state = s.data.joint_partner(p.id).and_then(|(partner, _)| partner.tax_state());
+                    let why = if partner_state.is_some() { "has a different state" } else { "has no state set" };
+                    say("joint", format!("{} is worked out on {}'s pay alone: {} {why}.", w.name, p.name, j.partner));
+                }
+            }
+            None => {
+                say("worked", format!("{what} worked out from Money's tables for {}, on {}'s pay alone, {after}. {}", filing_words(filing), p.name, typed_too(state.is_some())));
+                if filing == Filing::MarriedJoint {
+                    say("joint", "Worked out on one pay alone, the way an employer withholds, a joint filer's tax is understated when the spouse also earns. Money files a couple as one return only when exactly two people file jointly.".to_owned());
+                }
+            }
         }
         if let (Some(_), Some((_, name)), Filing::MarriedSeparate | Filing::HeadOfHousehold) = (state, p.tax_state(), filing) {
             say("schedule", format!("{name}'s table has a single and a joint schedule only: {} uses the single one.", filing.label().to_lowercase()));

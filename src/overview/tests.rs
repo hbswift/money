@@ -8,7 +8,7 @@ use super::scenes;
 use crate::app::{App, Route};
 use crate::model::expenses::{Period, Scope};
 use crate::model::overview::{OUTLOOK_YEARS, age_words};
-use crate::model::{Data, Date, demo};
+use crate::model::{Data, Date, Money, demo};
 use crate::testutil::{frames, node, press, runtime, shows_text};
 
 fn open(data: Data) -> Runtime<App> {
@@ -79,7 +79,7 @@ fn the_demo_dashboard_shows_the_models_figures() {
         let (average, months) = d.monthly_average(year, today, scope);
         let said = name(&tree, key);
         for expected in [
-            format!("{title}: {}", fig.total.format_whole(&sym)),
+            format!("{title}: {}", fig.to_date.format_whole(&sym)),
             format!("{} {}", if delta.is_positive() { "up" } else { "down" }, delta.abs().format(&sym)),
             format!("vs {} to {}", year - 1, day(cmp.last.to)),
             format!("{} a month on average over {months} months", average.format_whole(&sym)),
@@ -233,9 +233,9 @@ fn bills_without_accounts_show_spending_and_ask_for_accounts() {
     let tree = rt.accessibility_json();
     assert!(!has(&tree, "overview/welcome") && !has(&tree, "overview/net-worth"));
     assert!(shows_text(&tree, "Add your accounts"));
-    let total = d.figure(today.year(), today, Scope::All).total;
+    let total = d.figure(today.year(), today, Scope::All).to_date;
     assert!(name(&tree, "overview/spending").contains(&total.format_whole(d.symbol())));
-    let utilities = d.figure(today.year(), today, Scope::Utilities).total;
+    let utilities = d.figure(today.year(), today, Scope::Utilities).to_date;
     assert!(name(&tree, "overview/utilities").contains(&utilities.format_whole(d.symbol())));
     assert!(name(&tree, "overview/outlook").contains("Once your accounts have balances"));
     rt.click("overview/add-accounts");
@@ -438,4 +438,50 @@ fn the_budget_row_opens_budgets_with_its_row_in_view() {
     let b = row["bounds"].as_array().map(|b| b.iter().filter_map(serde_json::Value::as_f64).collect::<Vec<_>>()).unwrap_or_default();
     let centre = b[1] + b[3] / 2.0;
     assert!((200.0..460.0).contains(&centre), "Gas's row at {b:?}");
+}
+
+#[test]
+fn the_spending_headline_counts_through_today_like_its_comparison() {
+    use crate::model::expenses::BillInput;
+    let mut d = Data::new_file();
+    let cat = d.categories[0].id;
+    let on = |y, m, dd| Date::new(y, m, dd).unwrap_or_else(|| panic!("date"));
+    for (date, units) in [(on(2025, 3, 1), 1_000), (on(2026, 3, 1), 1_000), (on(2026, 12, 15), 500)] {
+        d.add_bill(BillInput { date, category: cat, amount: Money::from_units(units), payee: String::new(), note: String::new(), tags: vec![], debt: None });
+    }
+    let today = demo::today();
+    let fig = d.figure(2026, today, Scope::All);
+    assert_eq!((fig.total, fig.to_date, fig.this), (Money::from_units(1_500), Money::from_units(1_000), Money::from_units(1_000)));
+    assert_eq!(d.monthly_totals_to_date(2026, today, Scope::All)[11], Money::ZERO, "December's bill hasn't come");
+    assert_eq!(d.monthly_totals_to_date(2025, today, Scope::All)[2], Money::from_units(1_000), "a past year is whole");
+    let rt = open(d);
+    let tree = rt.accessibility_json();
+    let said = name(&tree, "overview/spending");
+    // It read "Spent in 2026: $1,500" beside "0% vs. last year to date".
+    assert!(said.contains("Spent in 2026: $1,000"), "{said}");
+    assert!(!said.contains("$1,500"), "{said}");
+    assert!(shows_text(&tree, "$1,000"));
+}
+
+#[test]
+fn a_change_badge_that_falls_back_to_an_amount_reading_zero_is_no_change() {
+    // Last year's bills come to nothing, so there is no percentage and the badge shows the
+    // change itself: 25 cents read "$0" with the up arrow in the loss colour.
+    use crate::model::expenses::BillInput;
+    let mut d = Data::new_file();
+    let cat = d.categories.iter().find(|c| c.utility).map(|c| c.id).unwrap();
+    for (y, day, cents) in [(2025, 1, 1000), (2025, 2, -1000), (2026, 1, 25)] {
+        d.add_bill(BillInput { date: Date::new(y, 1, day).unwrap(), category: cat, amount: Money::from_cents(cents), payee: String::new(), note: String::new(), tags: vec![], debt: None });
+    }
+    for dark in [false, true] {
+        let k = crate::ui::theme::kit(dark);
+        let mut rt = crate::testutil::runtime_with(App::scene(d.clone(), Route::Overview), dark);
+        frames(&mut rt, 3);
+        for tile in ["spending", "utilities"] {
+            let zeros: Vec<_> = rt.elements().into_iter().filter(|e| e.path.contains(&format!("#!overview%2F{tile}")) && e.text.as_deref() == Some("$0")).collect();
+            assert_eq!(zeros.len(), 2, "{tile}: the headline and the change");
+            assert!(zeros.iter().all(|e| e.text_color != Some(crate::ui::loss(&k)) && e.text_color != Some(crate::ui::gain(&k))), "{tile}, dark {dark}");
+        }
+        assert!(shows_text(&rt.accessibility_json(), "No change $0"));
+    }
 }

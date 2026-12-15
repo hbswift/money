@@ -98,7 +98,7 @@ pub fn bonuses(s: &App, k: &Kit, p: &Person, width: f32) -> El {
 /// This year at today's salary and the years after it, each raised from the one before.
 pub fn years(s: &App, k: &Kit, p: &Person, width: f32) -> El {
     let sym = s.symbol();
-    let rows = p.outlook(s.today, YEARS_AHEAD);
+    let rows = s.data.pay_outlook(p, s.today, YEARS_AHEAD);
     let (raise, bonus) = (width >= 560.0, width >= 700.0 && rows.iter().any(|y| !y.bonus_net.is_zero()));
     let mut head = row().w_full().py(6.0).gap(12.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak).child(
         text("Year").font(k.ty.small).color(k.c.text_muted).grow(1.0).w(0.0).min_w(48.0),

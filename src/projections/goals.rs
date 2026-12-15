@@ -76,23 +76,32 @@ pub fn assessment(s: &App, g: &Goal, st: &Status, scenario: usize) -> (String, T
     let Some(track) = st.tracks.get(scenario) else { return (String::new(), Tone::Plain) };
     if st.reached(g.target) {
         let over = st.balance - g.target;
-        return if over.is_zero() { ("At target".into(), Tone::Good) } else { (format!("{} above target", over.format_whole(sym)), Tone::Good) };
+        return if over.is_zero() { ("At target".into(), Tone::Good) } else { (format!("{} above target", gap_amount(over, sym)), Tone::Good) };
     }
     match (st.due_months, g.due()) {
         (Some(d), Some(_)) if d < 0 => ("Target month passed".into(), Tone::Bad),
+        // No balance is projected that far: say so, never today's balance in its place.
+        _ if st.beyond() => ("Target past 40 years".into(), Tone::Plain),
         (Some(d), Some(due)) => {
             let at = track.at_due.unwrap_or(st.balance);
             let gap = g.target - at;
             if gap.is_positive() {
-                (format!("{} short in {}", gap.format_whole(sym), due.month_short()), Tone::Bad)
+                (format!("{} short in {}", gap_amount(gap, sym), due.month_short()), Tone::Bad)
             } else if matches!(track.first, First::At(t) if (t as i32) < d) {
                 (format!("Ahead of {}", due.month_year()), Tone::Good)
             } else {
                 (format!("On target in {}", start.add_months(d).month_year()), Tone::Good)
             }
         }
-        _ => (format!("{} to go", (g.target - st.balance).format_whole(sym)), Tone::Plain),
+        _ => (format!("{} to go", gap_amount(g.target - st.balance, sym)), Tone::Plain),
     }
+}
+
+/// A gap in whole units (`$2,668`), or to the cent when it is under half a unit (`$0.30`):
+/// a gap that is there never reads `$0 short` or `$0 above target`.
+pub fn gap_amount(gap: Money, sym: &str) -> String {
+    let gap = gap.abs();
+    if gap.cents() < 50 { gap.format(sym) } else { gap.format_whole(sym) }
 }
 
 /// `High-Yield Savings`, `401(k) and Roth IRA`, `A, B and C`.
@@ -156,7 +165,7 @@ fn question(s: &App, k: &Kit, layer: &mut Vec<El>, projections: &[Projection], s
             Some(t) => {
                 let first = match p.points.iter().position(|x| x.net_worth >= t) { Some(0) => First::Now, Some(m) => First::At(m as u32), None => First::Never(years * 12) };
                 let gap = last - t;
-                let (w, tone) = if gap.is_zero() { ("At target".to_owned(), Tone::Good) } else if gap.is_positive() { (format!("{} over", gap.format_whole(sym)), Tone::Good) } else { (format!("{} short", gap.abs().format_whole(sym)), Tone::Bad) };
+                let (w, tone) = if gap.is_zero() { ("At target".to_owned(), Tone::Good) } else if gap.is_positive() { (format!("{} over", gap_amount(gap, sym)), Tone::Good) } else { (format!("{} short", gap_amount(gap, sym)), Tone::Bad) };
                 (Some(first), Some((w, tone, gap)))
             }
             None => (None, None),

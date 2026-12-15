@@ -471,3 +471,34 @@ fn a_missing_cost_has_room_for_its_help_and_add_cost_focuses_the_cost() {
     let cost = node(&tree, "networth/holding/cost").and_then(|n| node(n, "input"));
     assert!(cost.is_some_and(|n| has_state(n, "focused")));
 }
+
+#[test]
+fn an_asset_made_a_debt_keeps_its_holdings_in_the_file_but_counts_them_nowhere() {
+    use crate::model::accounts::{AccountCategory, Balance};
+    use crate::model::holdings::HoldingInput;
+    use crate::model::{Data, Date};
+    let mut d = Data::new_file();
+    let margin = d.add_account("Margin", AccountCategory::Investment);
+    let today = crate::model::demo::today();
+    d.upsert_snapshot(Date::new(2026, 3, 1).unwrap(), "", vec![Balance { account: margin, amount: Money::from_units(50_000), by: Default::default() }]);
+    d.add_holding(margin, HoldingInput { ticker: "VTI".into(), quantity: Quantity::parse("100").unwrap(), value: Money::from_units(30_000), ..Default::default() });
+    assert!(d.update_account(margin, "Margin", AccountCategory::Loan));
+    assert_eq!(d.holdings.len(), 1, "kept in the file");
+    assert_eq!(d.holdings_of(margin).count(), 0);
+    let al = d.allocation(margin);
+    assert_eq!((al.holdings, al.allocated, al.unallocated, al.over), (0, Money::ZERO, Money::from_units(50_000), Money::ZERO));
+    assert!(!d.set_balance_to_holdings(margin, today));
+    assert!(d.portfolio(crate::model::portfolio::By::Holding, None).groups.is_empty());
+    let mut app = App::scene(d.clone(), Route::NetWorth);
+    app.open_account(margin);
+    let mut rt = runtime(app);
+    rt.frame(0.0);
+    let tree = rt.accessibility_json();
+    // Its page read "In 1 holding: $30,000" and "Unallocated: $20,000" against the amount owed.
+    assert!(node(&tree, "networth/account/in-holdings").is_none(), "{tree}");
+    assert!(node(&tree, "networth/account/unallocated").is_none());
+    assert!(!shows_text(&tree, "$30,000"));
+    // Made an asset again, they are back.
+    assert!(d.update_account(margin, "Margin", AccountCategory::Investment));
+    assert_eq!(d.allocation(margin).allocated, Money::from_units(30_000));
+}

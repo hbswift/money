@@ -547,3 +547,22 @@ fn a_failure_after_publishing_the_copy_restores_the_prior_catalog_and_queue() {
         assert_eq!(sweep_temps(root), 0);
     }
 }
+
+#[test]
+fn a_catalog_put_back_after_a_failed_save_has_its_folder_synced() {
+    let dir = TempDir::new("history-rollback-sync");
+    let path = book_path(&dir.0, "Home");
+    write(&path, &Data::new_file()).unwrap_or_else(|e| panic!("{e}"));
+    // A first copy, so the catalog is there to be exchanged and put back.
+    assert!(matches!(save(&dir.0, "Home", &edited(1), at(2026, 11, 20, 9, 0)), Keep::Copy(_)));
+    let catalog = std::fs::read(backups_dir(&dir.0).join(CATALOG)).unwrap();
+    let old = std::fs::read(&path).unwrap();
+    let pending = stage(&dir.0, "Home", &old, &edited(2), Some(None), at(2026, 11, 21, 9, 0)).unwrap_or_else(|e| panic!("{e}"));
+    crate::books::write::take_synced_under(&dir.0);
+    assert!(commit(pending, || Err(io::Error::other("the book changed"))).is_err());
+    assert_eq!(std::fs::read(backups_dir(&dir.0).join(CATALOG)).unwrap(), catalog, "the old catalog is back");
+    // Synced once when the new catalog went in, and again when the old one was put back.
+    let backups = backups_dir(&dir.0);
+    let synced = crate::books::write::take_synced_under(&dir.0);
+    assert_eq!(synced.iter().filter(|d| **d == backups).count(), 2, "{synced:?}");
+}

@@ -121,6 +121,19 @@ impl Review {
     }
 }
 
+/// The figure in the middle of Holdings' ring: one decimal in thousands (`$116.5K`), rounded
+/// half away from zero from the cents; below a thousand, or once it rounds to a million (never
+/// `$1000.0K`), the ordinary compact figure.
+pub fn ring_centre(total: Money, symbol: &str) -> String {
+    let cents = total.cents();
+    let tenths = cents / 10_000 + i64::from(cents % 10_000 >= 5_000);
+    if (100_000..100_000_000).contains(&cents) && tenths < 10_000 {
+        format!("{symbol}{}.{}K", super::money::group_thousands((tenths / 10) as u64), tenths % 10)
+    } else {
+        total.format_compact(symbol)
+    }
+}
+
 /// How much `h` holds in comparable units: shares, coins, or troy ounces for metal by weight.
 pub fn units(h: &Holding) -> f64 {
     match (h.kind(), h.unit) {
@@ -187,6 +200,13 @@ impl Data {
             kind.is_none_or(|k| KindKey::of(h) == k)
         }).collect();
         (v, archived)
+    }
+
+    /// Whether Holdings across accounts has anything to show: a holding of an active asset
+    /// account (a debt's and an archived account's aren't shown). The tab's controls and its
+    /// empty state both ask this.
+    pub fn has_portfolio(&self) -> bool {
+        !self.shown_holdings(None).0.is_empty()
     }
 
     /// The holdings grouped `by`, largest value first, optionally one kind only.

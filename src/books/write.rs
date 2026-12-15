@@ -13,11 +13,17 @@
 //! - **Never a newer book.** A document from a newer Money ([`Data::is_newer`]) is refused
 //!   here, whatever asked: this build would write it without what it doesn't know. Every
 //!   file written carries this build's [`VERSION`] and [`LEVEL`].
+//! - **The folder too.** Once a name is published (a rename, an exchange, a hard link, a new
+//!   file), the folder holding it is synced as well ([`sync_dir_of`]), or a power cut straight
+//!   after a confirmed save could bring the previous version back. A folder sync that fails
+//!   after the file is in place doesn't make the write a failure (it happened): it is kept for
+//!   the log ([`take_unsynced`]) and the write goes on.
 
 use std::fs::{self, File};
 use std::io::{self, Write as _};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::SystemTime;
 
@@ -27,6 +33,60 @@ use crate::model::{Data, LEVEL, VERSION};
 
 /// The temp files' counter: with the process id, a name no other write has.
 static SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// Folders whose sync failed since the store last looked, for the log: the folder and the
+/// error, never a book's contents. At most a few are kept.
+static UNSYNCED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Syncs the folder holding `path`, so a name just published there survives a power cut. A
+/// failure is kept for the log and otherwise ignored: the file is in place either way.
+pub fn sync_dir_of(path: &Path) {
+    let dir = match path.parent() {
+        Some(d) if !d.as_os_str().is_empty() => d,
+        _ => Path::new("."),
+    };
+    sync_dir(dir);
+}
+
+/// Syncs the folder `dir` itself (one Money just made, or one whose listing changed).
+pub fn sync_dir(dir: &Path) {
+    #[cfg(test)]
+    SYNCED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(dir.to_path_buf());
+    sync_dir_with(dir, |failed| {
+        let mut kept = UNSYNCED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if kept.len() < 32 {
+            kept.push(failed);
+        }
+    });
+}
+
+/// [`sync_dir`], handing a failure (the folder and the error) to `failed` rather than
+/// returning it: there is nothing to undo.
+fn sync_dir_with(dir: &Path, failed: impl FnOnce(String)) {
+    if let Err(e) = File::open(dir).and_then(|d| d.sync_all()) {
+        failed(format!("{} ({e})", dir.display()));
+    }
+}
+
+/// Every folder [`sync_dir`] was asked to sync, in order (tests only): what shows that a
+/// publish synced the folder it published into.
+#[cfg(test)]
+static SYNCED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+/// The folders synced inside `root` since the last look, in order, taken out of the record
+/// (tests only; each test has a folder of its own, so tests running at once don't mix).
+#[cfg(test)]
+pub fn take_synced_under(root: &Path) -> Vec<PathBuf> {
+    let mut all = SYNCED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (mine, rest): (Vec<PathBuf>, Vec<PathBuf>) = all.drain(..).partition(|d| d.starts_with(root));
+    *all = rest;
+    mine
+}
+
+/// The folder syncs that failed since the last call, for the store to log.
+pub fn take_unsynced() -> Vec<String> {
+    std::mem::take(&mut *UNSYNCED.lock().unwrap_or_else(std::sync::PoisonError::into_inner))
+}
 
 /// Whether `name` is one of the temp files [`write_tmp`] makes (this process's or another's).
 pub fn is_temp_name(name: &str) -> bool {
@@ -129,8 +189,9 @@ pub fn write_with(path: &Path, data: &Data, lock: Option<&Lock>) -> std::io::Res
 pub fn replace(path: &Path, data: &Data, lock: Option<&Lock>, before: impl FnOnce() -> std::io::Result<()>) -> std::io::Result<()> {
     let tmp = write_tmp(path, &file_bytes(data, lock)?)?;
     let done = verify(&tmp, data, lock).and_then(|()| before()).and_then(|()| std::fs::rename(&tmp, path));
-    if done.is_err() {
-        std::fs::remove_file(&tmp).ok();
+    match done {
+        Ok(()) => sync_dir_of(path),
+        Err(_) => { std::fs::remove_file(&tmp).ok(); }
     }
     done
 }
@@ -154,8 +215,9 @@ pub fn export_bytes(dest: &Path, bytes: &[u8]) -> std::io::Result<()> {
             Err(e) => return Err(e),
         };
         let written = f.write_all(bytes).and_then(|()| f.sync_all()).and_then(|()| std::fs::rename(&tmp, dest));
-        if written.is_err() {
-            std::fs::remove_file(&tmp).ok();
+        match written {
+            Ok(()) => sync_dir_of(dest),
+            Err(_) => { std::fs::remove_file(&tmp).ok(); }
         }
         return written;
     }
@@ -187,7 +249,12 @@ pub fn move_no_clobber(from: &Path, to: &Path) -> Result<(), PlaceError> {
     use rustix::fs::{CWD, RenameFlags, renameat_with};
     renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE).map_err(|e| {
         if e == rustix::io::Errno::EXIST { PlaceError::Exists } else { PlaceError::Io(e.into()) }
-    })
+    })?;
+    sync_dir_of(to);
+    if from.parent() != to.parent() {
+        sync_dir_of(from);
+    }
+    Ok(())
 }
 
 fn place_error(e: io::Error) -> PlaceError {
@@ -231,6 +298,7 @@ fn create_on<T>(
     let cleanup = || { fs::remove_file(&tmp).ok(); };
     let checked = check(&tmp).inspect_err(|_| cleanup()).map_err(PlaceError::Io)?;
     match rename(&tmp, path) {
+        // (`move_no_clobber` syncs the folder.)
         Ok(()) => return Ok(checked),
         Err(PlaceError::Io(e)) if unsupported(&e) => {}
         Err(e) => {
@@ -241,7 +309,10 @@ fn create_on<T>(
     let linked = link(&tmp, path);
     cleanup();
     match linked {
-        Ok(()) => return Ok(checked),
+        Ok(()) => {
+            sync_dir_of(path);
+            return Ok(checked);
+        }
         Err(e) if matches!(dest, Destination::External) && unsupported(&e) => {}
         Err(e) => return Err(place_error(e)),
     }
@@ -266,6 +337,8 @@ fn create_direct<T>(path: &Path, finish: impl FnOnce(&mut File) -> io::Result<T>
     }
     if result.is_err() {
         fs::remove_file(path).ok();
+    } else {
+        sync_dir_of(path);
     }
     result.map_err(PlaceError::Io)
 }

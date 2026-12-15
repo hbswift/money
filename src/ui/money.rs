@@ -45,7 +45,7 @@ pub fn owed_words(amount: Money, symbol: &str) -> String {
 /// [`owed_words`] in whole units (`$120 credit`).
 pub fn owed_words_whole(amount: Money, symbol: &str) -> String {
     // A credit under half a unit rounds to nothing: "$0", not "$0 credit".
-    if amount.is_negative() && amount.abs().cents() >= 50 { format!("{} credit", amount.abs().format_whole(symbol)) } else { amount.abs().format_whole(symbol) }
+    if amount.is_negative_whole() { format!("{} credit", amount.abs().format_whole(symbol)) } else { amount.abs().format_whole(symbol) }
 }
 
 fn huge(amount: Money) -> bool {
@@ -126,8 +126,10 @@ impl MoneyText {
         let m = if owed_below { self.amount.abs() } else { self.amount };
         let label = match (self.tone, compact) {
             (Tone::Change { .. }, true) => {
-                let sign = if m.is_positive() { "+" } else { "" };
-                format!("{sign}{}", m.format_compact(s))
+                let body = m.format_compact(s);
+                // Nothing as shown has no sign either way.
+                let sign = if m.is_positive() && body != format!("{s}0") { "+" } else { "" };
+                format!("{sign}{body}")
             }
             (Tone::Change { .. }, false) if self.whole => {
                 let body = m.abs().format_whole(s);
@@ -146,9 +148,12 @@ impl MoneyText {
 
     fn ink(&self, k: &Kit) -> rune::Color {
         let m = self.amount;
+        // Zero as shown: under half a unit reads "$0" in whole units and compact alike
+        // (compact writes whole units below a thousand), so it has no gain or loss colour.
+        let reads_zero = m.is_zero() || ((self.whole || self.compact) && m.reads_zero_whole());
         match self.tone {
-            // Zero as shown: a whole-unit change under half a unit reads "$0", so no colour.
-            _ if (m.is_zero() || (self.whole && m.abs().cents() < 50)) && self.tone != Tone::Plain => k.c.text_muted,
+            _ if reads_zero && self.tone == Tone::Plain => k.c.text_base,
+            _ if reads_zero => k.c.text_muted,
             Tone::Change { good_when_down } => {
                 if m.is_positive() != good_when_down { gain(k) } else { loss(k) }
             }

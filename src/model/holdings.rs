@@ -412,9 +412,13 @@ impl Data {
         self.holdings.iter().find(|h| h.id == id)
     }
 
-    /// The account's holdings, in the order they were added.
+    /// The account's holdings, in the order they were added. None for an account that is now
+    /// a debt: what it held when it was an asset stays in the file (and is back if it is made
+    /// an asset again) but counts in no figure, its page, an allocation, a refresh or
+    /// Retirement. (Holdings across accounts and a refresh skip debts on their own.)
     pub fn holdings_of(&self, account: AccountId) -> impl Iterator<Item = &Holding> {
-        self.holdings.iter().filter(move |h| h.account == account)
+        let asset = self.account(account).is_some_and(|a| !a.is_liability());
+        self.holdings.iter().filter(move |h| asset && h.account == account)
     }
 
     /// How the account's latest balance divides between its holdings and the rest.

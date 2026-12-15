@@ -327,7 +327,7 @@ fn tabs(s: &App, k: &Kit, layer: &mut Vec<El>, fit: table::Fit) -> El {
     {
         r = r.child(p);
     }
-    if s.networth.tab == Tab::Holdings && !s.data.holdings.is_empty() {
+    if s.networth.tab == Tab::Holdings && s.data.has_portfolio() {
         r = r.child(portfolio::controls(s, k, layer));
     }
     r

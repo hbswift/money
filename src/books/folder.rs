@@ -316,11 +316,19 @@ pub fn rename(root: &Path, from: &str, to: &str) -> Result<PathBuf, PlaceError> 
         && std::fs::symlink_metadata(&new).is_ok_and(|m| m.is_file())
         && matches!((std::fs::canonicalize(&old), std::fs::canonicalize(&new)), (Ok(a), Ok(b)) if a == b)
     {
-        std::fs::rename(&old, &new).map_err(PlaceError::Io)?;
+        rename_case(&old, &new).map_err(PlaceError::Io)?;
         return Ok(new);
     }
     move_no_clobber(&old, &new)?;
     Ok(new)
+}
+
+/// A plain rename of one directory entry to another spelling of its name (only the case
+/// changes, on a disk that ignores case), with its folder synced like every other publish.
+fn rename_case(old: &Path, new: &Path) -> std::io::Result<()> {
+    std::fs::rename(old, new)?;
+    super::write::sync_dir_of(new);
+    Ok(())
 }
 
 /// What opening a book found.
@@ -406,14 +414,25 @@ pub fn marks_of(bytes: &[u8]) -> (BookColor, BookIcon) {
 pub fn set_aside(path: &Path) -> std::io::Result<PathBuf> {
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
     let base = format!("{}.corrupt-{stamp}", path.display());
-    let mut target = PathBuf::from(&base);
-    let mut n = 2;
-    while target.exists() {
-        target = PathBuf::from(format!("{base}-{n}"));
-        n += 1;
+    claim_free(path, |n| PathBuf::from(if n == 1 { base.clone() } else { format!("{base}-{n}") }))
+}
+
+/// Moves `from` to the first of `name(1)`, `name(2)`… that is free, claiming it in the same
+/// step as the move ([`move_no_clobber`]), so a file that appears at a name meanwhile is never
+/// written over: the move goes on to the next name.
+pub fn claim_free(from: &Path, name: impl Fn(u32) -> PathBuf) -> std::io::Result<PathBuf> {
+    for n in 1..=10_000 {
+        let target = name(n);
+        if target.exists() {
+            continue;
+        }
+        match move_no_clobber(from, &target) {
+            Ok(()) => return Ok(target),
+            Err(PlaceError::Exists) => continue,
+            Err(PlaceError::Io(e)) => return Err(e),
+        }
     }
-    std::fs::rename(path, &target)?;
-    Ok(target)
+    Err(std::io::Error::new(std::io::ErrorKind::AlreadyExists, "every name to move it to is taken"))
 }
 
 #[cfg(test)]

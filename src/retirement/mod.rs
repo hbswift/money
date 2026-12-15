@@ -79,6 +79,39 @@ pub const SCENES: &[Scene] = &[
         scene(s);
         s.data.retire.people.push(crate::model::retire::Retiree { name: String::new(), born: 1988, retire_age: 58 });
     }),
+    ("retirement-partner-past", |s| {
+        // Your partner is 67 with "retire at 65" still typed: retired now, and it bounds
+        // nothing; the earliest you could retire is said, and Try sets exactly that.
+        scene(s);
+        let year = s.today.year();
+        s.data.retire.people = vec![
+            crate::model::retire::Retiree { name: String::new(), born: year - 56, retire_age: 65 },
+            crate::model::retire::Retiree { name: String::new(), born: year - 67, retire_age: 65 },
+        ];
+        s.data.retire.monthly_spend = crate::model::Money::from_units(4_000);
+    }),
+    ("retirement-partner-past-later", |s| {
+        // The same couple with too little for 65: the earliest is later, and your partner,
+        // already retired, stays retired now (Try sets your age and theirs at 67).
+        scene(s);
+        let year = s.today.year();
+        s.data.retire.people = vec![
+            crate::model::retire::Retiree { name: String::new(), born: year - 56, retire_age: 65 },
+            crate::model::retire::Retiree { name: String::new(), born: year - 67, retire_age: 65 },
+        ];
+        s.data.retire.monthly_spend = crate::model::Money::from_units(9_000);
+    }),
+    ("retirement-partner-at-age", |s| {
+        // You are 65 with 65 typed, your partner 60 with 65 typed: your partner could retire
+        // now, and you being exactly at your age doesn't hold that back (Try 65 & 60).
+        scene(s);
+        let year = s.today.year();
+        s.data.retire.people = vec![
+            crate::model::retire::Retiree { name: String::new(), born: year - 65, retire_age: 65 },
+            crate::model::retire::Retiree { name: String::new(), born: year - 60, retire_age: 65 },
+        ];
+        s.data.retire.monthly_spend = crate::model::Money::from_units(2_000);
+    }),
     ("retirement-income", |s| {
         scene(s);
         s.open_add_income();

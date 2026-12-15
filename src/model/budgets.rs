@@ -170,22 +170,28 @@ impl Data {
         (monthly, yearly)
     }
 
-    /// The previous year's monthly average for `category` (the calendar year's sum over its
-    /// covered months, rounded to the cent), or `None` with no bill of it that year.
-    pub fn previous_monthly(&self, category: CategoryId, year: i32) -> Option<Money> {
-        let p = Period::year(year - 1);
+    /// The previous year's monthly average for `category`: its spending over the months it
+    /// covers, rounded to the cent (half away from zero), or `None` with no bill of it then.
+    /// A finished year is the calendar year's sum over its covered months (from the book's
+    /// first tracked month when tracking began that year). When the previous year is the
+    /// current one (editing next year's budgets) only bills dated through `today` count, over
+    /// the months elapsed: from the first tracked month through today's month, counted whole.
+    /// $1,200 in January and $1,200 in February is $1,200 a month on Feb 15, never $200.
+    pub fn previous_monthly(&self, category: CategoryId, year: i32, today: Date) -> Option<Money> {
+        let p = previous_period(year, today)?;
         if !self.bills.iter().any(|b| b.category == category && p.contains(b.date)) {
             return None;
         }
         let first = self.first_budget_month(year - 1, p.to)?;
-        let months = i64::from(13 - first);
+        let months = i64::from((p.to.month() + 1).saturating_sub(first).max(1));
         let total = self.category_spent(category, p).cents();
         Some(Money::from_cents((total + total.signum() * (months / 2)) / months))
     }
 
-    /// The previous year's whole spending on `category`, or `None` with no bill of it.
-    pub fn previous_yearly(&self, category: CategoryId, year: i32) -> Option<Money> {
-        let p = Period::year(year - 1);
+    /// The previous year's spending on `category` (through `today` when that year is the
+    /// current one), or `None` with no bill of it then.
+    pub fn previous_yearly(&self, category: CategoryId, year: i32, today: Date) -> Option<Money> {
+        let p = previous_period(year, today)?;
         self.bills.iter().any(|b| b.category == category && p.contains(b.date)).then(|| self.category_spent(category, p))
     }
 
@@ -202,6 +208,13 @@ impl Data {
         v.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.2.cmp(&b.2)));
         v.into_iter().map(|x| x.0).collect()
     }
+}
+
+/// The year before `year`, cut at `today` when it is the current year; `None` when it hasn't
+/// begun.
+fn previous_period(year: i32, today: Date) -> Option<Period> {
+    let p = Period::year_to_date(year - 1, today);
+    (p.from <= p.to).then_some(p)
 }
 
 /// The editor's order: the year's signed spending, largest first, then name.

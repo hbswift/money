@@ -247,6 +247,15 @@ pub const SCENES: &[Scene] = &[
         d.add_bill(crate::model::expenses::BillInput { date: day, category: other, amount: Money::from_cents(-2_000), payee: "Store refund".into(), note: String::new(), tags: Vec::new(), debt: None });
         home(s, d);
     }),
+    ("cashflow-refund-zero", |s| {
+        // A net refund of $0.25: Spent reads "$0" in the ordinary ink, not the gain colour.
+        let mut d = Data::new_file();
+        let other = d.categories.iter().find(|c| c.name == "Other").map(|c| c.id).unwrap_or_default();
+        let day = Date::new(2026, 11, 2).unwrap_or(crate::model::demo::today());
+        d.add_receipt(crate::model::income::ReceiptInput { date: day, amount: Money::from_cents(10_000), source: "Gift".into(), note: String::new() });
+        d.add_bill(crate::model::expenses::BillInput { date: day, category: other, amount: Money::from_cents(-25), payee: "Store refund".into(), note: String::new(), tags: Vec::new(), debt: None });
+        home(s, d);
+    }),
     ("cashflow-quiet-months", |s| {
         // Income and a bill in September and November only: October (and the months before)
         // hold neither, so their rows are four dashes, and the total adds what there is.
