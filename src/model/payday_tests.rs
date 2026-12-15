@@ -76,3 +76,16 @@ fn shares_take_the_missing_cents_by_the_largest_remainder() {
     assert_eq!(shares(&[m(1), m(2)], 3, m(1)), [m(0), m(1)]);
     assert_eq!(shares(&[], 12, Money::ZERO), Vec::<Money>::new());
 }
+
+#[test]
+fn a_tie_for_the_last_cent_goes_to_the_row_higher_on_the_payslip() {
+    // $12,006 a year paid monthly, a 1% after-tax line entered before a 1% tax: both $10.005 a
+    // payday. The payslip shows the tax first, so it takes the cent (the after-tax line did,
+    // being entered first).
+    let d = person(1_200_600, Frequency::Monthly, &[("after", LineKind::AfterTax, Value::Percent(100)), ("tax", LineKind::Tax, Value::Percent(100))]);
+    let p = &d.pay.people[0];
+    let day = p.payday(&p.breakdown(Money::from_cents(1_200_600), 2026));
+    let (after, tax) = (p.lines[0].id, p.lines[1].id);
+    assert_eq!((day.line(tax), day.line(after)), (Money::from_cents(1_001), Money::from_cents(1_000)));
+    assert_eq!(day.gross - day.line(tax) - day.line(after), day.take_home);
+}

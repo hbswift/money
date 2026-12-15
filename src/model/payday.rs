@@ -6,7 +6,7 @@
 //!   figure every screen states per payday (the payslip, the summary, what-if, Add income's
 //!   Pay button), so it is never adjusted.
 //! - The rows that come off (before-tax lines, the worked-out income taxes, typed taxes,
-//!   after-tax lines) share `gross per payday − take-home per payday` by the largest
+//!   after-tax lines, each kind in the order entered) share `gross per payday − take-home per payday` by the largest
 //!   remainder: each row's year ÷ `n` rounded down, then a cent more for the rows with the
 //!   largest remainders (ties to the row higher on the payslip) until they add up. Each row
 //!   is within a cent of its own year ÷ `n`.
@@ -20,7 +20,7 @@
 //! to $2,448.49. Rounded down they are $542.94; the largest remainder (Social Security's
 //! .4684) takes the missing cent: $209.70, $172.47, $40.33, $120.45.
 
-use super::pay::{Breakdown, Person};
+use super::pay::{Breakdown, LineKind, Person};
 use super::{Money, PayLineId};
 
 /// One payday's share of a year's payslip.
@@ -73,9 +73,11 @@ impl Person {
         let n = self.frequency.per_year();
         let gross = self.per_period(b.gross);
         let take_home = self.per_period(b.take_home);
-        // The payslip's order: before-tax lines, the worked-out taxes, the other lines.
-        let before: Vec<PayLineId> = self.lines.iter().filter(|l| l.kind == super::pay::LineKind::BeforeTax).map(|l| l.id).collect();
-        let after: Vec<PayLineId> = self.lines.iter().filter(|l| l.kind != super::pay::LineKind::BeforeTax).map(|l| l.id).collect();
+        // The payslip's order (`pay::person`): before-tax lines, the worked-out taxes, typed
+        // taxes, then after-tax lines, each kind in the order entered.
+        let of_kind = |kind: LineKind| self.lines.iter().filter(move |l| l.kind == kind).map(|l| l.id);
+        let before: Vec<PayLineId> = of_kind(LineKind::BeforeTax).collect();
+        let after: Vec<PayLineId> = of_kind(LineKind::Tax).chain(of_kind(LineKind::AfterTax)).collect();
         let worked: Vec<Money> = b.income_tax.lines().map(|w| w.tax).collect();
         let amounts: Vec<Money> = before.iter().map(|id| b.line(*id)).chain(worked.iter().copied()).chain(after.iter().map(|id| b.line(*id))).collect();
         let each = shares(&amounts, n, gross - take_home);
