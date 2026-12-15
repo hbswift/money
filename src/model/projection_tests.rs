@@ -50,6 +50,21 @@ fn a_loan_pays_off_in_the_month_the_formula_says() {
 }
 
 #[test]
+fn payoff_uses_the_full_interest_even_within_half_a_cent_of_the_payment() {
+    // At 24% a year these loans accrue $20.004, $20 and $19.996 in month one.
+    let over = debt(1_000.20, 0.24, 20.0);
+    let flat = debt(1_000.00, 0.24, 20.0);
+    let under = debt(999.80, 0.24, 20.0);
+    assert_eq!(over.payoff(), Some(Payoff::Grows));
+    assert_eq!(flat.payoff(), Some(Payoff::Never));
+    assert_eq!(under.payoff(), Some(Payoff::InMonths(431)));
+    let projection = run(&[under], 40);
+    assert!(projection.at_month(430).liabilities.is_positive());
+    assert_eq!(projection.at_month(431).liabilities, Money::ZERO);
+    assert_eq!(projection.end().liabilities, Money::ZERO);
+}
+
+#[test]
 fn a_thirty_year_mortgage_amortises_in_360_months() {
     // The level payment on 200,000 at 6% over 360 months is 1,199.10105…; at 1,199.11 the
     // 360th payment clears it, at 1,199.10 a few cents remain into month 361.

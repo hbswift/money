@@ -104,23 +104,15 @@ fn earliest(s: &App, k: &Kit, a: &Answer) -> El {
     line = line.child(label);
     if let Some(e) = a.earliest.filter(|&e| e != asked) {
         let shift = e as i32 - typed as i32;
-        // The model shifts both requested ages. Never offer a change
-        // that the user's own age fields would reject.
-        let valid = r.people.iter().all(|p| {
-            let age = p.retire_age as i32 + shift;
-            (1..=110).contains(&age) && age >= s.today.year() - p.born
-        });
-        if valid {
-            let title = if single { format!("Try age {e}") }
-                else { format!("Try {e} & {}", r.people[1].retire_age as i32 + shift) };
-            let try_age = buttons::link(k, "retirement/try-age", title, move |s: &mut App, _| {
-                s.set_retirement(|r| {
-                    for p in &mut r.people { p.retire_age = (p.retire_age as i32 + shift) as u32; }
-                });
-                s.retirement.cells.retain(|(input, _)| !matches!(input, Input::RetireAge(_)));
-            }).help("Set the retirement age in this plan");
-            line = line.child(try_age);
-        }
+        let title = if single { format!("Try age {e}") }
+            else { format!("Try {e} & {}", r.people[1].retire_age as i32 + shift) };
+        let try_age = buttons::link(k, "retirement/try-age", title, move |s: &mut App, _| {
+            s.set_retirement(|r| {
+                for p in &mut r.people { p.retire_age = (p.retire_age as i32 + shift) as u32; }
+            });
+            s.retirement.cells.retain(|(input, _)| !matches!(input, Input::RetireAge(_)));
+        }).help("Set the retirement age in this plan");
+        line = line.child(try_age);
     }
     line
 }

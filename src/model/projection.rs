@@ -226,7 +226,9 @@ impl AccountStart {
             if balance <= 0.0 {
                 return balance;
             }
-            let owed = balance * (1.0 + r) - self.monthly;
+            // Only the final balance has a half-cent cutoff. Even a fraction of
+            // a cent paid off the principal changes next month's interest.
+            let owed = balance + (balance * r - self.monthly);
             if owed < DUST { 0.0 } else { owed }
         } else {
             let grown = if balance > 0.0 { (balance * (1.0 + r)).max(0.0) } else { balance };
@@ -242,19 +244,18 @@ impl AccountStart {
         if self.balance <= 0.0 {
             return Some(Payoff::Clear);
         }
-        let interest = self.balance * self.annual_rate / 12.0;
-        if self.monthly < interest - DUST {
-            return Some(Payoff::Grows);
-        }
-        if self.monthly <= interest + DUST {
-            return Some(Payoff::Never);
-        }
+        // Use the very same unrounded interest and payment as the projection.
+        // An unchanged balance repeats forever. A growing one can never fall.
         let mut b = self.balance;
         for month in 1..=PAYOFF_SEARCH_MONTHS {
-            b = self.step(b);
-            if b <= 0.0 {
+            let next = self.step(b);
+            if next <= 0.0 {
                 return Some(Payoff::InMonths(month));
             }
+            if next >= b {
+                return Some(if next > b { Payoff::Grows } else { Payoff::Never });
+            }
+            b = next;
         }
         Some(Payoff::Beyond)
     }

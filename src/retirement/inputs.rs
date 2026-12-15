@@ -13,7 +13,7 @@ use rune_kit::{Field, Kit, Select, SelectAppearance, SelectOption, TextInput};
 use crate::app::App;
 use crate::model::pay::parse_percent;
 use crate::model::projection::{format_rate, parse_rate};
-use crate::model::retire::{Retiree, Retirement};
+use crate::model::retire::{MAX_RETIRE_AGE, Retiree, Retirement};
 use crate::model::{Money, ScenarioId};
 use crate::ui::{icons, theme};
 use crate::ui::theme::tabular;
@@ -93,13 +93,13 @@ pub fn apply(r: &mut Retirement, input: Input, typed: &str, symbol: &str, this_y
     let tax = |text: &str| parse_percent(text).and_then(|bp| if bp >= 10_000 { Err("Enter a percentage below 100.".to_owned()) } else { Ok(bp) });
     match input {
         Input::Age(i) => {
-            let age = whole(typed, 1, 110, "an age")?;
+            let age = whole(typed, 1, MAX_RETIRE_AGE, "an age")?;
             if let Some(p) = person(r, i, this_year) {
                 p.born = this_year - age as i32;
             }
         }
         Input::RetireAge(i) => {
-            let age = whole(typed, 1, 110, "an age")?;
+            let age = whole(typed, 1, MAX_RETIRE_AGE, "an age")?;
             let now = r.people.get(i).map(|p| this_year - p.born);
             if now.is_some_and(|now| (age as i32) < now) {
                 return Err("That age has passed: enter this year's age or later.".to_owned());
@@ -190,8 +190,8 @@ fn step(s: &mut App, input: Input, up: bool) {
     let year = s.today.year();
     let (lo, hi, initial) = match input {
         Input::EndAge => (50, 120, 95),
-        Input::Age(_) => (1, 110, 40),
-        Input::RetireAge(i) => (r.people.get(i).map_or(40, |p| (year - p.born).max(1)), 110, 65),
+        Input::Age(_) => (1, MAX_RETIRE_AGE as i32, 40),
+        Input::RetireAge(i) => (r.people.get(i).map_or(40, |p| (year - p.born).max(1)), MAX_RETIRE_AGE as i32, 65),
         _ => return,
     };
     if lo > hi { return; }

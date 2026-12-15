@@ -421,3 +421,21 @@ fn typing_the_first_plan_at_minimum_width_keeps_the_field_in_view() {
     let (_, y) = rt.find("retirement/in/spend").unwrap_or_else(|| panic!("missing spending"));
     assert!((80.0..544.0).contains(&y), "spending scrolled offscreen to {y}");
 }
+
+#[test]
+fn try_applies_both_earliest_ages_in_either_partner_order() {
+    for (asked, suggested) in [([65, 62], [63, 60]), ([62, 65], [60, 63])] {
+        let mut d = demo_more::retiring();
+        d.retire.monthly_spend = Money::from_units(100);
+        d.retire.people = asked.map(|retire_age| crate::model::retire::Retiree {
+            name: String::new(), born: demo::today().year() - 60, retire_age,
+        }).to_vec();
+        let mut rt = tall(d);
+        assert!(shows_text(&rt.accessibility_json(), &format!("Try {} & {}", suggested[0], suggested[1])));
+        rt.click("retirement/try-age");
+        frames(&mut rt, 2);
+        let ages = rt.state.data.retire.people.iter().map(|p| p.retire_age).collect::<Vec<_>>();
+        assert_eq!(ages, suggested);
+        assert!(rt.find("retirement/try-age").is_none());
+    }
+}
