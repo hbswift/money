@@ -164,6 +164,9 @@ fn plain(bytes: &[u8], top: Option<Top>) -> Result<Data, ReadError> {
             "a field is missing or unrecognized. Check the original file or import a known good copy".into()
         ));
     }
+    if data.highest_id() > crate::model::MAX_ID {
+        return Err(ReadError::Damaged("a record's id is larger than Money can count on from".into()));
+    }
     data.version = VERSION;
     // An older book is this build's from now on (its next save raises it); a newer one keeps
     // its level, which is what keeps it read-only.
@@ -406,14 +409,25 @@ pub fn marks_of(bytes: &[u8]) -> (BookColor, BookIcon) {
 pub fn set_aside(path: &Path) -> std::io::Result<PathBuf> {
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
     let base = format!("{}.corrupt-{stamp}", path.display());
-    let mut target = PathBuf::from(&base);
-    let mut n = 2;
-    while target.exists() {
-        target = PathBuf::from(format!("{base}-{n}"));
-        n += 1;
+    claim_free(path, |n| PathBuf::from(if n == 1 { base.clone() } else { format!("{base}-{n}") }))
+}
+
+/// Moves `from` to the first of `name(1)`, `name(2)`… that is free, claiming it in the same
+/// step as the move ([`move_no_clobber`]), so a file that appears at a name meanwhile is never
+/// written over: the move goes on to the next name.
+pub fn claim_free(from: &Path, name: impl Fn(u32) -> PathBuf) -> std::io::Result<PathBuf> {
+    for n in 1..=10_000 {
+        let target = name(n);
+        if target.exists() {
+            continue;
+        }
+        match move_no_clobber(from, &target) {
+            Ok(()) => return Ok(target),
+            Err(PlaceError::Exists) => continue,
+            Err(PlaceError::Io(e)) => return Err(e),
+        }
     }
-    std::fs::rename(path, &target)?;
-    Ok(target)
+    Err(std::io::Error::new(std::io::ErrorKind::AlreadyExists, "every name to move it to is taken"))
 }
 
 #[cfg(test)]

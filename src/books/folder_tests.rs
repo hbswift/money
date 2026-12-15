@@ -461,3 +461,77 @@ fn a_misspelled_section_or_nested_field_never_becomes_an_empty_default() {
     json["level"] = (crate::model::LEVEL + 1).into();
     assert!(parse(&serde_json::to_vec(&json).unwrap()).unwrap().is_newer());
 }
+
+/// A level-4 book with one cash account and whatever else is spliced in.
+fn hand_edited(accounts: &str, snapshots: &str, next_id: &str) -> Vec<u8> {
+    format!(
+        r#"{{"version":2,"level":4,"settings":{{"currency_symbol":"$","currency_code":"USD"}},"accounts":{accounts},"snapshots":{snapshots},"bills":[],"categories":[],"scenarios":[],"next_id":{next_id}}}"#
+    )
+    .into_bytes()
+}
+
+#[test]
+fn an_id_too_large_to_count_on_from_is_damage_never_a_panic_or_a_wrap() {
+    // It panicked (debug) or wrapped to 0 (release), and new records would have reused ids.
+    for (accounts, next_id) in [
+        (r#"[{"id":18446744073709551615,"name":"A","category":"cash"}]"#, "5"),
+        (r#"[{"id":18446744073709551614,"name":"A","category":"cash"}]"#, "5"),
+        (r#"[{"id":1,"name":"A","category":"cash"}]"#, "18446744073709551615"),
+    ] {
+        let got = parse(&hand_edited(accounts, "[]", next_id));
+        assert!(matches!(&got, Err(ReadError::Damaged(why)) if why.contains("id")), "{got:?}");
+    }
+    // Up to the limit it opens, and ids go on from there, never twice.
+    let mut d = parse(&hand_edited(&format!(r#"[{{"id":{},"name":"A","category":"cash"}}]"#, crate::model::MAX_ID - 1), "[]", "5")).unwrap();
+    assert_eq!(d.new_id(), crate::model::MAX_ID);
+    assert_eq!(d.new_id(), crate::model::MAX_ID + 1);
+    // Even a document built in memory at the very top neither panics nor wraps.
+    let mut top = Data { next_id: u64::MAX, ..Data::default() };
+    assert_eq!(top.new_id(), u64::MAX);
+    top.normalize();
+    assert_eq!(top.next_id, u64::MAX);
+}
+
+#[test]
+fn two_balances_for_one_account_in_a_snapshot_keep_the_last() {
+    let bytes = hand_edited(
+        r#"[{"id":1,"name":"A","category":"cash"}]"#,
+        r#"[{"id":2,"date":"2026-01-01","balances":[{"account":1,"amount":10000},{"account":1,"amount":20000}]}]"#,
+        "5",
+    );
+    let d = parse(&bytes).unwrap();
+    let s = d.latest_snapshot().unwrap();
+    // `balance` read $100 and `totals` added both to $300.
+    assert_eq!(s.balances.len(), 1);
+    assert_eq!(s.balance(crate::model::AccountId(1)), Some(crate::model::Money::from_units(200)));
+    assert_eq!(s.totals(&d.accounts).assets, crate::model::Money::from_units(200));
+}
+
+#[test]
+fn setting_aside_never_writes_over_a_file_at_the_name() {
+    let dir = TempDir::new("set-aside");
+    let book = dir.0.join("Home.json");
+    std::fs::write(&book, b"damaged").unwrap();
+    // A file already at the first name, and one that appears while names are tried (the
+    // closure makes it just before handing the name over): both are passed by.
+    let first = dir.0.join("aside-1");
+    std::fs::write(&first, b"someone else's").unwrap();
+    let moved = claim_free(&book, |n| {
+        let at = dir.0.join(format!("aside-{n}"));
+        if n == 2 {
+            std::fs::write(&at, b"appeared").unwrap();
+        }
+        at
+    })
+    .unwrap();
+    assert_eq!(moved, dir.0.join("aside-3"));
+    assert_eq!(std::fs::read(&first).unwrap(), b"someone else's");
+    assert_eq!(std::fs::read(dir.0.join("aside-2")).unwrap(), b"appeared");
+    assert_eq!(std::fs::read(&moved).unwrap(), b"damaged");
+    assert!(!book.exists());
+    // And the corrupt-file rule's own names.
+    std::fs::write(&book, b"damaged again").unwrap();
+    let kept = set_aside(&book).unwrap();
+    assert!(kept.to_string_lossy().contains("Home.json.corrupt-"));
+    assert_eq!(std::fs::read(&kept).unwrap(), b"damaged again");
+}

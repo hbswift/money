@@ -130,6 +130,20 @@ pub struct Totals {
 }
 
 impl Snapshot {
+    /// Keeps one balance per account: the last given for it (in the first one's place). Only
+    /// a hand-edited file holds two; `Data::normalize` calls this on load so that `balance`
+    /// and `totals` read the same one.
+    pub fn keep_last_balances(&mut self) {
+        let mut kept: Vec<Balance> = Vec::with_capacity(self.balances.len());
+        for b in self.balances.drain(..) {
+            match kept.iter_mut().find(|k| k.account == b.account) {
+                Some(k) => *k = b,
+                None => kept.push(b),
+            }
+        }
+        self.balances = kept;
+    }
+
     /// This snapshot's balance for `account`, if it recorded one.
     pub fn balance(&self, account: AccountId) -> Option<Money> {
         self.balances.iter().find(|b| b.account == account).map(|b| b.amount)

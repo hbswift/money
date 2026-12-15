@@ -74,6 +74,12 @@ pub const VERSION: u32 = 2;
 /// raising this.
 pub const LEVEL: u32 = 4;
 
+/// The largest id a book may hold (2^53). Money hands ids out one at a time from 1, so no book
+/// it wrote comes near; a hand-edited file with a larger id (or `next_id`) is refused as
+/// damaged (`books::folder`), because counting on from it could run out and hand an id out
+/// twice.
+pub const MAX_ID: u64 = 1 << 53;
+
 /// The whole saved document.
 ///
 /// Invariants every mutation keeps (and [`Data::normalize`] restores after loading):
@@ -216,8 +222,16 @@ impl Data {
     /// you need: `AccountId(d.new_id())`.
     pub fn new_id(&mut self) -> u64 {
         let id = self.next_id.max(1);
-        self.next_id = id + 1;
+        // A book's ids are at most `MAX_ID` (`books::folder` refuses a file with a larger
+        // one), so counting on from there can't reach the top of a `u64`; saturating is only
+        // so that nothing can ever panic or wrap.
+        self.next_id = id.saturating_add(1);
         id
+    }
+
+    /// The largest id in the document, `next_id` included: what [`MAX_ID`] is checked against.
+    pub fn highest_id(&self) -> u64 {
+        self.next_id.max(self.max_record_id())
     }
 
     /// Whether a newer Money saved this book (its format level is above this build's): it is
@@ -232,8 +246,9 @@ impl Data {
     }
 
     /// Restores the invariants after loading a file someone may have edited by hand: sorts
-    /// snapshots by date (keeping the last of any same-date duplicates) and moves `next_id`
-    /// past every id in use.
+    /// snapshots by date (keeping the last of any same-date duplicates), keeps one balance per
+    /// account in each snapshot (the last, as for same-date snapshots, so every screen reads
+    /// the same one) and moves `next_id` past every id in use.
     pub fn normalize(&mut self) {
         self.snapshots.sort_by_key(|s| s.date);
         let mut deduped: Vec<Snapshot> = Vec::with_capacity(self.snapshots.len());
@@ -244,7 +259,15 @@ impl Data {
             }
         }
         self.snapshots = deduped;
-        let max = self
+        for s in &mut self.snapshots {
+            s.keep_last_balances();
+        }
+        self.next_id = self.next_id.max(self.max_record_id().saturating_add(1));
+    }
+
+    /// The largest id any record holds (0 with none).
+    fn max_record_id(&self) -> u64 {
+        self
             .accounts
             .iter()
             .map(|a| a.id.0)
@@ -261,8 +284,7 @@ impl Data {
                 std::iter::once(p.id.0).chain(p.lines.iter().map(|l| l.id.0)).chain(p.bonuses.iter().map(|b| b.id.0))
             }))
             .max()
-            .unwrap_or(0);
-        self.next_id = self.next_id.max(max + 1);
+            .unwrap_or(0)
     }
 }
 

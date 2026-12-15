@@ -74,7 +74,7 @@ pub fn migrate(root: &Path) -> Migration {
     if std::fs::read_to_string(&marker).is_ok_and(|m| m.trim() == mark) {
         // This very file became a book on an earlier launch; only its rename is outstanding.
         // Copying it again would make a stale duplicate of a book that has moved on since.
-        if std::fs::rename(&legacy, free_backup(root)).is_ok() {
+        if move_to_backup(root, &legacy).is_ok() {
             std::fs::remove_file(&marker).ok();
         }
         return Migration::Nothing;
@@ -102,9 +102,8 @@ pub fn migrate(root: &Path) -> Migration {
             name
         }
     };
-    let backup = free_backup(root);
-    match std::fs::rename(&legacy, &backup) {
-        Ok(()) => {
+    match move_to_backup(root, &legacy) {
+        Ok(backup) => {
             std::fs::remove_file(&marker).ok();
             Migration::Moved { name, backup: Some(backup), warning: None }
         }
@@ -132,12 +131,10 @@ fn fingerprint(bytes: &[u8]) -> String {
     format!("{}-{hash:016x}", bytes.len())
 }
 
-fn free_backup(root: &Path) -> PathBuf {
-    let first = root.join(BACKUP_FILE);
-    if !first.exists() {
-        return first;
-    }
-    (2..).map(|n| root.join(format!("{BACKUP_FILE}-{n}"))).find(|p| !p.exists()).unwrap_or(first)
+/// Moves `money.json` to `money.json.before-books` (or `-2`, `-3`… if taken), claiming the
+/// name in the same step, so nothing that appears there meanwhile is written over.
+fn move_to_backup(root: &Path, legacy: &Path) -> std::io::Result<PathBuf> {
+    folder::claim_free(legacy, |n| if n == 1 { root.join(BACKUP_FILE) } else { root.join(format!("{BACKUP_FILE}-{n}")) })
 }
 
 /// Everything `main` needs to start: the books, the one to open, what to tell the user.
