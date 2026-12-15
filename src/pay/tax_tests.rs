@@ -345,3 +345,19 @@ fn the_forms_help_follows_what_is_worked_out_for_the_person() {
     frames(&mut rt, 3);
     assert!(shows_text(&line_help(&mut rt), "On taxable pay: state income tax, Social Security, Medicare. Federal income tax is already worked out from the tables."));
 }
+
+#[test]
+fn a_joint_return_whose_states_differ_says_what_the_state_is_worked_out_on() {
+    for (sam_state, why) in [("CA", "Sam has a different state."), ("", "Sam has no state set.")] {
+        let mut d = demo_more::paid();
+        let sam = d.pay.people[1].id;
+        d.person_mut(sam).unwrap_or_else(|| panic!("sam")).set_tax_setup(Some(Filing::MarriedJoint), sam_state);
+        let rt = tall(App::scene(d, Route::Pay));
+        let worked = name_of(&rt, "pay/tax-notes/worked");
+        // Federal tax is the couple's return; Oregon is on Alex's pay alone, so the state's own
+        // deductions aren't the joint return's.
+        assert!(worked.starts_with("Federal income tax is worked out from Money's tables for a couple filing jointly, on Alex and Sam's pay together as one return, after the standard deduction. Alex pays"), "{worked}");
+        assert!(!worked.contains("the state's own table gives"), "{worked}");
+        assert_eq!(name_of(&rt, "pay/tax-notes/joint"), format!("Oregon income tax is worked out on Alex's pay alone: {why}"));
+    }
+}
