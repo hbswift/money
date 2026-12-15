@@ -178,11 +178,11 @@ fn main() {
     let root = store::data_dir();
     // One copy of the app at a time: a second one says so and quits before it reads or
     // writes anything (`books::single`). Held until the process ends.
-    let mut unlocked = None;
+    let mut owns_folder = false;
     if let Some(r) = &root {
         match books::single::acquire(r) {
             Ok(held) => {
-                HELD.set(held).ok();
+                owns_folder = HELD.set(held).is_ok();
             }
             Err(books::single::Held::Elsewhere) => {
                 let (title, words) = books::single::ALREADY_OPEN;
@@ -192,19 +192,16 @@ fn main() {
             // The lock couldn't be taken (an unwritable folder, or a lock file Money can't
             // open): the app goes on, but runs nothing that assumes it is alone and says so
             // above every screen (`migrate::NOT_ALONE`).
-            Err(books::single::Held::Io(e)) => unlocked = Some(e),
+            Err(books::single::Held::Io(e)) => eprintln!("Money couldn’t lock its data folder ({e}). Opening read-only."),
         }
     }
-    let log = if unlocked.is_some() { log::Log::default() } else { start_log(&view, root.as_deref()) };
-    let unlocked_owns = unlocked.is_none();
-    if let Some(e) = unlocked {
-        log.line("app", format!("the data folder couldn't be locked for this copy of Money ({e})"));
-    }
+    // MONEY_DATA_DIR also redirects the log into this folder.
+    let log = if owns_folder { start_log(&view, root.as_deref()) } else { log::Log::default() };
     // The Keychain: a book unlocked within the set time opens without asking.
     let vault = books::vault::Vault::system(view.lock_after(), view.window_guard, log.clone());
     let keys = books::vault::Keys::default();
     let startup = match &root {
-        Some(r) => books::migrate::startup_owning(r, view.book.as_deref(), &keys, unlocked_owns),
+        Some(r) => books::migrate::startup_owning(r, view.book.as_deref(), &keys, owns_folder),
         None => books::migrate::Startup { owns_folder: false, revisions: Default::default(), books: Vec::new(), open: None, locked: None, newer: None, notices: Vec::new(), migrated: None },
     };
     log.line(

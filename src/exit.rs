@@ -67,8 +67,15 @@ impl App {
         if self.exit.pending() {
             return false;
         }
+        let securing = matches!(self.books.busy, Some(Busy::Securing(_)));
         touch_id::stop_waiting();
         match self.checked_save() {
+            // Password jobs answer through their own form. A clean book save
+            // must not hide a failed rewrite or the readable-backup choice.
+            Ok(()) if securing && (self.books.password_form.is_some() || self.backups.readable.is_some()) => {
+                touch_id::resume();
+                false
+            }
             Ok(()) => {
                 self.exit.approved = true;
                 true

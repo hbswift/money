@@ -42,8 +42,8 @@ impl App {
 
     /// The names a new or renamed book can't take: every listed book's, and the open book's
     /// even when the folder no longer lists it (its file renamed or removed in Finder). The
-    /// open book still saves under its name, so giving that name to another book would have
-    /// the next save write over it.
+    /// open book still owns the name until its edits are safe, even if an outside
+    /// change prevents it from saving there.
     pub fn taken_names(&self) -> Vec<String> {
         let mut names = self.books.names();
         if let Some(open) = &self.book

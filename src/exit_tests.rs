@@ -212,3 +212,32 @@ fn an_in_flight_lock_waiting_on_a_save_still_allows_encrypted_recovery() {
     resume.send(()).unwrap();
     assert!(rt.state.store.as_ref().unwrap().flush(Duration::from_secs(10)));
 }
+
+#[test]
+fn quit_during_a_password_rewrite_leaves_the_error_or_readable_backup_choice_visible() {
+    use crate::books::lock::PasswordStep;
+    use crate::ui::PasswordDraft;
+    let vault = Vault::scripted(false);
+    let dir = with_private(&vault);
+    let mut rt = launch(&dir, Some("Home"), &vault);
+    let path = book_path(&dir.0, "Home");
+    let blocker = path.with_extension("json.tmp");
+    fs::create_dir(&blocker).unwrap();
+    for blocked in [true, false] {
+        if !blocked { fs::remove_dir(&blocker).unwrap(); }
+        rt.state.open_password_form(PasswordStep::Set);
+        let form = rt.state.books.password_form.as_mut().unwrap();
+        form.new = PasswordDraft::holding("new password");
+        form.again = PasswordDraft::holding("new password");
+        rt.state.submit_password_form();
+        assert_eq!(rt.request_quit(QuitReason::User), QuitResponse::Defer);
+        frames(&mut rt, 15);
+        assert!(!rt.state.exit.pending());
+        assert_eq!(folder::is_encrypted(&path), !blocked);
+        if blocked {
+            assert!(rt.state.books.password_form.as_ref().unwrap().error.is_some());
+        } else {
+            assert!(rt.state.backups.readable.is_some());
+        }
+    }
+}
