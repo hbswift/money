@@ -1,10 +1,10 @@
-use super::switcher::{Entry, entries, together};
+use super::switcher::{Entry, Protection, entries, together};
 use crate::app::Route;
 use crate::model::{BookColor, Money};
 
 /// A book in the currency `code`, written with `symbol`.
 fn entry(name: &str, cents: Option<i64>, code: &str, symbol: &str) -> Entry {
-    Entry { name: name.into(), color: BookColor::Blue, icon: Default::default(), net_worth: cents.map(Money::from_cents), symbol: symbol.into(), code: code.into(), open: false, locked: false }
+    Entry { name: name.into(), color: BookColor::Blue, icon: Default::default(), net_worth: cents.map(Money::from_cents), symbol: symbol.into(), code: code.into(), open: false, protection: None }
 }
 
 #[test]
@@ -34,12 +34,12 @@ fn a_shared_symbol_is_not_a_shared_currency() {
     assert!(together(&[entry("Old", Some(1), "", "$"), entry("Older", Some(2), "", "$")]).is_none());
     assert!(together(&[entry("Home", Some(1), "USD", "$"), entry("Old", Some(2), "", "$")]).is_none());
     // With a locked book the open ones are added up under the same rule.
-    let locked = Entry { locked: true, net_worth: None, ..entry("Private", None, "", "") };
+    let locked = Entry { protection: Some(Protection::Locked), ..entry("Private", None, "", "") };
     let open_same = [entry("Home", Some(1), "USD", "$"), entry("Nora", Some(2), "USD", "$"), Entry { ..entry("Private", None, "", "") }];
     assert!(together(&open_same).is_none(), "an unreadable book stops the line");
     let with_locked = [entry("Home", Some(1), "USD", "$"), entry("Nora", Some(2), "USD", "$"), locked];
     assert_eq!(together(&with_locked).map(|t| t.1), Some(Money::from_cents(3)));
-    let mixed = [entry("Home", Some(1), "USD", "$"), entry("Nora", Some(2), "CAD", "$"), Entry { locked: true, ..entry("Private", None, "", "") }];
+    let mixed = [entry("Home", Some(1), "USD", "$"), entry("Nora", Some(2), "CAD", "$"), Entry { protection: Some(Protection::Protected), ..entry("Private", None, "", "") }];
     assert!(together(&mixed).is_none());
 }
 

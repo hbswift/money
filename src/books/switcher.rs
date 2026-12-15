@@ -16,6 +16,23 @@ use crate::model::{BookColor, BookIcon, Money};
 use crate::ui::book::book_tile;
 use crate::ui::{icons, theme};
 
+/// Only say "Locked" when the app knows it will ask again. After relaunch a
+/// protected book may still open with a remembered unlock.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Protection {
+    Locked,
+    Protected,
+}
+
+impl Protection {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Locked => "Locked",
+            Self::Protected => "Protected",
+        }
+    }
+}
+
 /// One line of the menu: a book, its colour, its icon and net worth.
 pub struct Entry {
     pub name: String,
@@ -23,8 +40,8 @@ pub struct Entry {
     pub icon: BookIcon,
     /// `None` when its file can't be read, or is locked.
     pub net_worth: Option<Money>,
-    /// Encrypted and not unlocked: its name, colour and icon are all that can be read.
-    pub locked: bool,
+    /// When only its name, colour and icon are known.
+    pub protection: Option<Protection>,
     pub symbol: String,
     /// The book's currency code; empty when it can't be read or its file doesn't say.
     pub code: String,
@@ -49,7 +66,7 @@ pub fn entries(s: &App) -> Vec<Entry> {
         .map(|b| {
             let open = s.book.as_deref() == Some(b.name.as_str());
             match (&b.summary, open) {
-                (_, true) if s.is_locked() => Entry { name: b.name.clone(), color: s.book_color(), icon: s.book_icon(), net_worth: None, symbol: String::new(), code: String::new(), open, locked: true },
+                (_, true) if s.is_locked() => Entry { name: b.name.clone(), color: s.book_color(), icon: s.book_icon(), net_worth: None, symbol: String::new(), code: String::new(), open, protection: Some(Protection::Locked) },
                 (_, true) => Entry {
                     name: b.name.clone(),
                     color: s.book_color(),
@@ -58,11 +75,14 @@ pub fn entries(s: &App) -> Vec<Entry> {
                     symbol: s.symbol().to_owned(),
                     code: s.data.currency_code(),
                     open,
-                    locked: false,
+                    protection: None,
                 },
-                (Ok(sum), false) => Entry { name: b.name.clone(), color: sum.color, icon: sum.icon, net_worth: Some(sum.net_worth), symbol: sum.symbol.clone(), code: sum.code.clone(), open, locked: false },
-                (Err(ReadError::Locked { color, icon, .. }), false) => Entry { name: b.name.clone(), color: *color, icon: *icon, net_worth: None, symbol: String::new(), code: String::new(), open, locked: true },
-                (Err(_), false) => Entry { name: b.name.clone(), color: BookColor::Slate, icon: BookIcon::default(), net_worth: None, symbol: String::new(), code: String::new(), open, locked: false },
+                (Ok(sum), false) => Entry { name: b.name.clone(), color: sum.color, icon: sum.icon, net_worth: Some(sum.net_worth), symbol: sum.symbol.clone(), code: sum.code.clone(), open, protection: None },
+                (Err(ReadError::Locked { color, icon, .. }), false) => {
+                    let protection = Some(if b.known_locked { Protection::Locked } else { Protection::Protected });
+                    Entry { name: b.name.clone(), color: *color, icon: *icon, net_worth: None, symbol: String::new(), code: String::new(), open, protection }
+                }
+                (Err(_), false) => Entry { name: b.name.clone(), color: BookColor::Slate, icon: BookIcon::default(), net_worth: None, symbol: String::new(), code: String::new(), open, protection: None },
             }
         })
         .collect();
@@ -72,7 +92,7 @@ pub fn entries(s: &App) -> Vec<Entry> {
     {
         let locked = s.is_locked();
         let net_worth = (!locked).then(|| s.data.current_totals().net_worth);
-        out.push(Entry { name: name.clone(), color: s.book_color(), icon: s.book_icon(), net_worth, symbol: s.symbol().to_owned(), code: s.data.currency_code(), open: true, locked });
+        out.push(Entry { name: name.clone(), color: s.book_color(), icon: s.book_icon(), net_worth, symbol: s.symbol().to_owned(), code: s.data.currency_code(), open: true, protection: locked.then_some(Protection::Locked) });
         out.sort_by_key(|e| e.name.to_lowercase());
     }
     out
@@ -80,17 +100,18 @@ pub fn entries(s: &App) -> Vec<Entry> {
 
 /// "All three together $498,382": the books' net worths added up, when they share a currency:
 /// the same currency code, never just the same symbol (a US-dollar book and a Canadian-dollar
-/// one both write `$`). Locked books can't be counted: the line then adds up the open ones and says so
-/// ("2 open books together", with how many are locked).
+/// one both write `$`). When a protected book's figure is hidden the line says how
+/// many books it leaves out.
 pub fn together(all: &[Entry]) -> Option<(String, Money, String)> {
-    let locked = all.iter().filter(|e| e.locked).count();
-    let open: Vec<&Entry> = all.iter().filter(|e| !e.locked).collect();
-    if locked > 0 {
+    let open: Vec<&Entry> = all.iter().filter(|e| e.protection.is_none()).collect();
+    let hidden = all.len() - open.len();
+    if hidden > 0 {
         if open.len() < 2 || open.iter().any(|e| e.net_worth.is_none() || !e.same_currency(open[0])) {
             return None;
         }
         let total = open.iter().filter_map(|e| e.net_worth).fold(Money::ZERO, |a, b| a + b);
-        let words = format!("{} open books together \u{b7} {locked} locked, not counted", open.len());
+        let kind = if all.iter().any(|e| e.protection == Some(Protection::Protected)) { "protected" } else { "locked" };
+        let words = format!("{} open books together \u{b7} {hidden} {kind}, not counted", open.len());
         return Some((words, total, open[0].symbol.clone()));
     }
     let list = all;
@@ -140,10 +161,10 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, bar: bool) -> El {
     let mut menu = Menu::new(key).trigger(trigger).open(s.books.switcher_open).min_width(224.0).max_width(224.0).on_close(|s: &mut App| s.books.switcher_open = false).group_label("Books");
     let list = entries(s);
     for e in &list {
-        let worth = match e.net_worth {
-            Some(m) => m.format_whole(&e.symbol),
-            None if e.locked => "Locked".to_owned(),
-            None => "Can't be read".to_owned(),
+        let worth = match (e.net_worth, e.protection) {
+            (Some(m), _) => m.format_whole(&e.symbol),
+            (_, Some(protection)) => protection.label().to_owned(),
+            _ => "Can't be read".to_owned(),
         };
         let target = e.name.clone();
         let item = MenuItem::new(e.name.clone())

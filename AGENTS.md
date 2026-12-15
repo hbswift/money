@@ -556,15 +556,15 @@ src/books/             books: one file each in <data folder>/Books
   ENCRYPTION.md        how a book with a password is encrypted, and what is kept in the Keychain
   crypt.rs             the encrypted envelope: Lock (key + salt + cost), seal, Envelope::open;
                        the colour and the icon readable (and authenticated) beside the ciphertext
-  keys.rs              Keys: this session's keys by file, each with its unlock time and window;
+  keys.rs              Keys: this session's keys by file, each with its last activity and window,
                        which book is on screen; which files are known as encrypted
-  vault.rs             Vault (the Keychain: unlock window, Touch ID; it also carries the log to
-                       the store's thread), LockAfter (this Mac's time-to-lock), Presence (a
-                       fingerprint), Security
+  vault.rs             Vault (the Keychain, Touch ID and the store’s log), Presence (a fingerprint)
+  window.rs            LockAfter, Security and WindowGuard (per-book deadlines and revocation)
   touch_id.rs          LocalAuthentication's LAContext: can a fingerprint be asked for, and
                        asking (the crate's one module with `unsafe`, macOS only)
   lock.rs              the lock screen, set/change/remove password, the one-time Touch ID offer
-                       and its switch, Lock now
+                       and its switch
+  inactivity.rs        per-book timers, Lock now and the system lock and sleep hooks
   actions.rs           App methods: switch, new, import, rename, delete, export
   replies.rs           `App::handle_reply`: what happens when the store answers
   switcher.rs          the switcher (sidebar / toolbar) and its menu
@@ -1154,9 +1154,9 @@ How the code implements these:
   book's key, never its password, through `rune::credentials` (`vault.rs`); tests and scenes
   get an in-memory vault (`Vault::memory` / `Vault::scripted`) and can't reach the real one:
   only `main` passes `Vault::system` to `App::start_with`. The store's thread holds this
-  session's keys (`keys.rs`) with each one's unlock time and window and knows which book is
+  session's keys (`keys.rs`) with each book’s last activity and window and knows which book is
   on screen: that one is locked by the app's timer (after saving), every other one by the
-  store when its time is up (the next listing or opening, and at once when the time-to-lock
+  store when its time is up (a shared Rune wake, listing, opening or when the time-to-lock
   is changed: `Job::Expire` carries the setting as it was made, so a shorter time made longer
   again a moment later has still locked them; its Keychain window goes with
   its key, so a longer setting afterwards doesn't open it again). A file this session has known as
@@ -1628,8 +1628,11 @@ encrypts it again. Opened without its key it shows a lock screen (name, colour, 
 the password field, Unlock on Return) and nothing of it is in memory. After a successful
 unlock it stays unlocked on this Mac for a set time that survives quitting (this Mac's
 setting in Settings: every time the app opens, 15 minutes, 1 hour, 4 hours, 12 hours by
-default, 1 day, 1 week; counted per book from its unlock), then asks again, also while open
-and also when it was left for another book (it then shows "Locked" in the switcher).
+default, 1 day, 1 week). Each timed book counts from its last input, independently
+across switches and relaunch. A change of duration applies immediately to live books.
+Every-launch has no countdown. Mac lock and sleep revoke all remembered unlocks
+while Money is running. The switcher and Settings say "Protected" until the app
+knows whether it will ask, and "Locked" after a confirmed lock. Neither shows a balance.
 Straight after the password the app offers Touch ID, **once per book per Mac whatever is
 answered and whether or not turning it on worked, and never again**; Settings has an
 "Unlock with Touch ID" switch for a book with a password. Turning it on (the offer's "Use
@@ -1909,9 +1912,9 @@ purpose):
   isn't used (`Vault::recall`), so leaving the book and coming back still asks. When this Mac's id can't be read
   (`ioreg`), a Keychain item is not used and not deleted. The switch shows while Touch ID is
   on even when no fingerprint can be asked for (turning it off needs none), and using the
-  switch, or having Touch ID on at all, settles the offer for that book. *Known limit:* the offer is
-  remembered by the book's salt, so removing a book's password and setting one again is a
-  new lock and is offered Touch ID once more.
+  switch, or having Touch ID on at all, settles the offer for that book. Between password
+  removal and setup, the name tracks just the offer. It follows renames made in Money
+  and clears on deletion or reuse. A plain file renamed in Finder may get another offer.
 - The first-launch screen: the optional password is New book's own field
   (`new_book::optional_password`), without its help line so the screen fits the smallest
   window; with a password being typed it is taller than that window and scrolls.

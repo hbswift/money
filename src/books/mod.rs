@@ -22,6 +22,7 @@ pub mod folder;
 pub mod import;
 pub mod write;
 pub mod keys;
+mod inactivity;
 pub mod lock;
 pub mod forms;
 pub mod guard;
@@ -76,6 +77,8 @@ use crate::ui::{PasswordDraft, TextDraft};
 pub enum Busy {
     /// Opening this book (switching to it, or after a delete).
     Opening(String),
+    /// Saving before the open book can be locked.
+    Locking,
     /// Making (or importing) this book.
     Creating(String),
     Renaming { from: String, to: String },
@@ -143,14 +146,28 @@ pub struct Ui {
     /// book, whatever was answered and whether or not turning Touch ID on worked, and never
     /// again: Settings has the switch.
     pub touch_id_asked: Vec<String>,
+    /// While a book has no password it has no salt. Track the offer by its name until
+    /// it gets a new salt. This never enables Touch ID or remembers a key.
+    pub touch_id_asked_plain: std::collections::BTreeSet<String>,
     /// How long books stay unlocked on this Mac (a preference of this Mac's, not the book's).
     pub lock_after: vault::LockAfter,
+    /// Duration changes queued behind an open may precede its reply on screen.
+    /// Retain them in order until the worker acknowledges each one.
+    pub pending_durations: std::collections::VecDeque<(u64, vault::LockAfter)>,
     /// The store refused to lock the open book (it couldn't be saved, or its file is away):
     /// how many saves it had written by then, and when the timer may ask again whether or
     /// not another has been (a minute on). Dropped when the book is given a new window.
     pub lock_refused: Option<(u64, u64)>,
     /// The time the lock timer was last set for (`None`: the open book isn't on a timer).
     pub lock_wake: Option<u64>,
+    /// An expired book stays due while an operation finishes or a failed save is retried.
+    pub idle_due: bool,
+    /// A system lock also applies to the result of a book operation already under way.
+    pub system_lock: bool,
+    /// Keep earlier summaries off screen until the worker has dropped background keys.
+    pub clearing_windows: Option<vault::WindowGuard>,
+    /// Remembered windows from before a system lock cannot open any book on this Mac.
+    pub window_guard: vault::WindowGuard,
 }
 
 /// The first-launch form: a name (Home suggested), a colour, an icon and an optional

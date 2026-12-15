@@ -152,8 +152,6 @@ pub struct Startup {
     /// The book to start on was saved by a newer Money in a form this build can't read: its
     /// name, colour and icon (then `open` is `None`).
     pub newer: Option<(String, crate::model::BookColor, crate::model::BookIcon)>,
-    /// The lock of the book in `open`, when `main` unlocked it from the Keychain.
-    pub security: Option<super::vault::Security>,
     /// Problems to show in the notice banner.
     pub notices: Vec<String>,
     /// The book the old file became this launch (the one-time note).
@@ -250,7 +248,7 @@ pub fn startup_owning(root: &Path, last: Option<&str>, keys: &Keys, owns: bool) 
         // Something was set aside: list again so the switcher shows the folder as it is.
         books = folder::list(root, keys);
     }
-    Startup { books, open, locked, newer, security: None, notices, migrated }
+    Startup { books, open, locked, newer, notices, migrated }
 }
 
 /// The notice for a book whose file couldn't be read and was kept aside.

@@ -120,7 +120,7 @@ fn locked_home() -> ReadError {
 /// Home encrypted, unlocked until 6:00 PM, Touch ID on (window 07).
 fn secured(s: &mut App) {
     let at = s.vault_now() - 3 * 3_600;
-    s.books.security = Some(Security { id: "salt".into(), unlocked_at: at, window: 12 * 3_600, touch_id: true, can_touch_id: true });
+    s.books.security = Some(Security { id: "salt".into(), last_active: at, window: 12 * 3_600, touch_id: true, can_touch_id: true });
 }
 
 /// The first-launch screen with only Cabin's backups left (window 10).

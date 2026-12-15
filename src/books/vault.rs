@@ -4,7 +4,6 @@
 //!
 //! See `ENCRYPTION.md` beside this file for what is kept where and why.
 
-use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use super::crypt::Lock;
@@ -26,66 +25,9 @@ use super::crypt::Envelope;
 const WINDOW: &str = "local.money.app.unlocked";
 const TOUCH_ID: &str = "local.money.app.touch-id";
 
-/// How long a book stays unlocked on this Mac after its password (or a fingerprint) is given.
-/// One setting for every book; each book counts from its own unlock.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum LockAfter {
-    /// Ask every time the app opens: nothing is kept for the window.
-    EveryTime,
-    Minutes15,
-    Hour1,
-    Hours4,
-    #[default]
-    Hours12,
-    Day1,
-    Week1,
-}
-
-impl LockAfter {
-    pub const ALL: [LockAfter; 7] =
-        [LockAfter::EveryTime, LockAfter::Minutes15, LockAfter::Hour1, LockAfter::Hours4, LockAfter::Hours12, LockAfter::Day1, LockAfter::Week1];
-
-    pub fn seconds(self) -> u64 {
-        match self {
-            LockAfter::EveryTime => 0,
-            LockAfter::Minutes15 => 15 * 60,
-            LockAfter::Hour1 => 3_600,
-            LockAfter::Hours4 => 4 * 3_600,
-            LockAfter::Hours12 => 12 * 3_600,
-            LockAfter::Day1 => 24 * 3_600,
-            LockAfter::Week1 => 7 * 24 * 3_600,
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            LockAfter::EveryTime => "Every time the app opens",
-            LockAfter::Minutes15 => "After 15 minutes",
-            LockAfter::Hour1 => "After 1 hour",
-            LockAfter::Hours4 => "After 4 hours",
-            LockAfter::Hours12 => "After 12 hours",
-            LockAfter::Day1 => "After 1 day",
-            LockAfter::Week1 => "After 1 week",
-        }
-    }
-
-    /// The name it is remembered under in this Mac's preferences.
-    pub fn id(self) -> &'static str {
-        match self {
-            LockAfter::EveryTime => "every-time",
-            LockAfter::Minutes15 => "15m",
-            LockAfter::Hour1 => "1h",
-            LockAfter::Hours4 => "4h",
-            LockAfter::Hours12 => "12h",
-            LockAfter::Day1 => "1d",
-            LockAfter::Week1 => "1w",
-        }
-    }
-
-    pub fn from_id(id: &str) -> Option<LockAfter> {
-        LockAfter::ALL.into_iter().find(|x| x.id() == id)
-    }
-}
+#[path = "window.rs"]
+mod window;
+pub use window::{LockAfter, Security, WindowGuard, locks_at};
 
 /// Asking for a fingerprint.
 #[derive(Clone)]
@@ -154,41 +96,14 @@ struct Item {
     at: u64,
     #[serde(default)]
     until: u64,
+    #[serde(default)]
+    generation: u64,
 }
 
 /// The item's copy of the key (base64, as written and as read back) doesn't outlive it.
 impl Drop for Item {
     fn drop(&mut self) {
         zeroize::Zeroize::zeroize(&mut self.key);
-    }
-}
-
-/// What the app is told about the open book's lock.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Security {
-    /// The book's salt: what names it in this Mac's preferences.
-    pub id: String,
-    /// When it was unlocked (seconds since 1970), and how long the setting then gave it.
-    pub unlocked_at: u64,
-    pub window: u64,
-    /// A fingerprint unlocks it on this Mac.
-    pub touch_id: bool,
-    /// This Mac can ask for a fingerprint.
-    pub can_touch_id: bool,
-}
-
-/// When a book unlocked at `at` for `window` seconds asks again under `policy` now (shortening
-/// applies at once, lengthening from the next unlock); `None`: not on a timer ("every time
-/// the app opens").
-pub fn locks_at(at: u64, window: u64, policy: LockAfter) -> Option<u64> {
-    let window = window.min(policy.seconds());
-    (window > 0).then(|| at + window)
-}
-
-impl Security {
-    /// When the book asks again under `policy` now ([`locks_at`]).
-    pub fn locks_at(&self, policy: LockAfter) -> Option<u64> {
-        locks_at(self.unlocked_at, self.window, policy)
     }
 }
 
@@ -201,6 +116,7 @@ pub struct Vault {
     device: Option<String>,
     pub presence: Presence,
     policy: Arc<Mutex<LockAfter>>,
+    guard: Arc<Mutex<WindowGuard>>,
     /// Seconds since 1970; tests move it.
     clock: Arc<AtomicU64>,
     real_clock: bool,
@@ -223,12 +139,12 @@ fn kind(service: &str) -> &'static str {
 impl Vault {
     /// The real one: the Mac's Keychain (in a headless run, Rune's in-memory stand-in) and
     /// Touch ID, with the log the app writes.
-    pub fn system(policy: LockAfter, log: Log) -> Vault {
+    pub fn system(policy: LockAfter, guard: WindowGuard, log: Log) -> Vault {
         let device = system_device();
         if device.is_none() {
             log.line("keychain", "this Mac's hardware UUID couldn't be read (ioreg), so no key will be kept in the Keychain: books ask for their password every time, and Touch ID can't be turned on");
         }
-        Vault { creds: Credentials::system(), device, presence: Presence::System, policy: Arc::new(Mutex::new(policy)), clock: Arc::default(), real_clock: true, log, refuse_deletes: Arc::default(), kept: Arc::default() }
+        Vault { guard: Arc::new(Mutex::new(guard)), creds: Credentials::system(), device, presence: Presence::System, policy: Arc::new(Mutex::new(policy)), clock: Arc::default(), real_clock: true, log, refuse_deletes: Arc::default(), kept: Arc::default() }
     }
 
     /// A vault of its own in memory, with no fingerprint sensor: what every `Store` gets unless
@@ -241,6 +157,7 @@ impl Vault {
     /// clock tests set with [`Vault::set_now`].
     pub fn scripted(touch_id: bool) -> Vault {
         Vault {
+            guard: Arc::default(),
             creds: Credentials::memory(),
             device: Some("test-device".into()),
             presence: Presence::Scripted { available: touch_id, answers: Arc::default() },
@@ -304,6 +221,27 @@ impl Vault {
         Vault { device: Some("another-device".into()), ..self.clone() }
     }
 
+    pub fn guard(&self) -> WindowGuard {
+        *self.guard.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Only the worker calls this. On macOS and in memory, deleting the service
+    /// deletes all its accounts. The separate Touch ID service is untouched.
+    pub fn apply_guard(&self, guard: WindowGuard) {
+        let previous = std::mem::replace(&mut *self.guard.lock().unwrap_or_else(PoisonError::into_inner), guard);
+        if previous.generation != guard.generation {
+            let result = if self.refuse_deletes.load(Ordering::Relaxed) {
+                Err("refused (scripted)".to_owned())
+            } else {
+                self.creds.delete(WINDOW).map_err(|e| e.to_string())
+            };
+            match result {
+                Ok(_) => self.log.line("keychain", "cleared remembered unlocks"),
+                Err(e) => self.log.line("keychain", format!("clearing remembered unlocks: {e}")),
+            }
+        }
+    }
+
     pub fn policy(&self) -> LockAfter {
         *self.policy.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -345,7 +283,7 @@ impl Vault {
 
     fn write(&self, service: &str, lock: &Lock, at: u64, until: u64) -> Result<(), String> {
         let Some(device) = self.device.clone() else { return Err("this Mac couldn't be identified".into()) };
-        let item = Item { v: 1, device, key: B64.encode(lock.key_bytes()), at, until };
+        let item = Item { v: 1, device, key: B64.encode(lock.key_bytes()), at, until, generation: self.guard().generation };
         let bytes = zeroize::Zeroizing::new(serde_json::to_vec(&item).map_err(|e| e.to_string())?);
         let said = self.creds.write_account(service, &lock.salt_id(), &bytes).map_err(|e| e.to_string());
         match &said {
@@ -392,21 +330,28 @@ impl Vault {
         let id = lock.salt_id();
         // Unlocked properly: a key the Keychain kept at an earlier lock is in use again.
         self.kept.lock().unwrap_or_else(PoisonError::into_inner).retain(|k| *k != id);
-        if window == 0 {
-            self.delete(WINDOW, &id).ok();
-        } else {
-            self.write(WINDOW, lock, now, now + window).ok();
-        }
+        self.save_window(lock, now, window);
         self.security(&id, now, window)
+    }
+
+    /// Checkpoint an existing window without starting a new one or asking about Touch ID.
+    pub fn save_window(&self, lock: &Lock, at: u64, window: u64) {
+        let until = at.saturating_add(window);
+        let now = self.now();
+        if window == 0 || now < at || now >= until {
+            self.forget_window(&lock.salt_id()).ok();
+        } else {
+            self.write(WINDOW, lock, at, until).ok();
+        }
     }
 
     /// What the app shows about a book whose lock is `id`, unlocked at `at` for `window`.
     pub fn security(&self, id: &str, at: u64, window: u64) -> Security {
-        Security { id: id.to_owned(), unlocked_at: at, window, touch_id: self.touch_id_on(id), can_touch_id: self.can_touch_id() }
+        Security { id: id.to_owned(), last_active: at, window, touch_id: self.touch_id_on(id), can_touch_id: self.can_touch_id() }
     }
 
-    /// The key kept for the window, if it is still running: until the unlock time plus the
-    /// shorter of the setting then and the setting now. An item past it is deleted.
+    /// Check the saved deadline and current policy before returning a remembered key.
+    /// Merely opening a book never extends its window.
     pub fn recall(&self, e: &Envelope) -> Option<(Lock, Security)> {
         let id = e.salt_id();
         // Locked this session, though the Keychain kept its key: the key isn't used.
@@ -417,7 +362,8 @@ impl Vault {
         let item = self.read(WINDOW, &id)?;
         let window = item.until.saturating_sub(item.at).min(self.policy().seconds());
         let now = self.now();
-        if now >= item.at + window || now < item.at {
+        let guard = self.guard();
+        if item.generation != guard.generation || item.at <= guard.expired_through || now >= item.at.saturating_add(window) || now < item.at {
             self.log.line("keychain", "the unlock window has run out: the book asks again");
             // Through `forget_window`: an item the Keychain keeps is marked as not to be
             // used, or a longer time-to-lock set afterwards would bring it back.
@@ -425,7 +371,7 @@ impl Vault {
             return None;
         }
         let lock = Self::lock_of(&item, e)?;
-        Some((lock, self.security(&id, item.at, item.until - item.at)))
+        Some((lock, self.security(&id, item.at, window)))
     }
 
     /// Whether a fingerprint unlocks the book with this salt on this Mac.
@@ -500,16 +446,6 @@ impl Vault {
         self.forget_window(id).ok();
         self.disable_touch_id(id).ok();
     }
-}
-
-/// Before the event loop: if the book at `path` is encrypted and its unlock window is still
-/// running, puts its key with this session's so it opens without asking, and says what the
-/// app shows about its lock.
-pub fn prime(vault: &Vault, keys: &Keys, path: &Path) -> Option<Security> {
-    let e = std::fs::read(path).ok().and_then(|bytes| Envelope::parse(&bytes).ok())?;
-    let (lock, security) = vault.recall(&e)?;
-    keys.put(path, lock, security.unlocked_at, security.window);
-    Some(security)
 }
 
 #[cfg(test)]

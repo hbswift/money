@@ -11,7 +11,7 @@ use crate::model::periods::Choice;
 fn protected(s: &mut App, route: crate::app::Route) {
     *s = App::scene(crate::model::household::household(), route);
     let at = s.vault_now() - 2 * 3_600;
-    s.books.security = Some(crate::books::vault::Security { id: "salt".into(), unlocked_at: at, window: 12 * 3_600, touch_id: true, can_touch_id: true });
+    s.books.security = Some(crate::books::vault::Security { id: "salt".into(), last_active: at, window: 12 * 3_600, touch_id: true, can_touch_id: true });
 }
 
 fn from_bills(s: &mut App) {

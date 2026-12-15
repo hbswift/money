@@ -150,8 +150,6 @@ pub fn settle(rt: &mut Runtime<App>) {
 /// without asking, as after quitting and reopening the app.
 pub fn start_with_vault(root: &std::path::Path, last: Option<&str>, vault: &crate::books::vault::Vault) -> App {
     let keys = crate::books::vault::Keys::default();
-    let security = last.and_then(|l| crate::books::vault::prime(vault, &keys, &crate::books::folder::book_path(root, l)));
-    let mut startup = crate::books::migrate::startup_with(root, last, &keys);
-    startup.security = security.filter(|_| startup.open.as_ref().map(|(n, _)| n.as_str()) == last);
+    let startup = crate::books::migrate::startup_with(root, last, &keys);
     App::start_with(startup, Some(root.to_path_buf()), trash_of(root), crate::model::demo::today(), (keys, vault.clone()))
 }

@@ -18,14 +18,23 @@ impl Worker {
         self.keys.get(target).is_none() && (self.keys.sealed(target) || folder::is_encrypted(target))
     }
 
+    /// Runs only on an explicit flush, policy change or shutdown. Quit never buys extra time.
+    pub(super) fn checkpoint_windows(&self) {
+        for (lock, at, window) in self.keys.changed_windows() {
+            self.vault.save_window(&lock, at, window);
+        }
+    }
+
     /// Locks the books left in the background whose time is up: their session keys are
     /// dropped, and with each its unlock window in the Keychain. Locked stays locked: a
     /// longer time-to-lock set afterwards must not open the book again without asking.
-    pub(super) fn expire_keys(&self) {
-        for lock in self.keys.expire(self.vault.now(), self.vault.policy()) {
+    pub(super) fn expire_keys(&self) -> bool {
+        let expired = self.keys.expire(self.vault.now(), self.vault.policy());
+        for lock in &expired {
             // An item the Keychain keeps has run out all the same, and opens nothing.
             self.vault.forget_window(&lock.salt_id()).ok();
         }
+        !expired.is_empty()
     }
 
     /// Writes a book's file: encrypted under its key when it has one. An encrypted book is
@@ -53,19 +62,31 @@ impl Worker {
     /// Opens `name`'s file and answers. `how`: with a password, with a fingerprint, or with
     /// what this Mac already holds (this session's key, then the Keychain's unlock window).
     pub(super) fn open_book(&mut self, name: String, how: How) -> Vec<Reply> {
+        let expired = self.expire_keys();
+        let mut replies = self.try_open(name, how);
+        // The dropped keys can no longer wake the UI. Replace stale summaries
+        // even on a plain switch, a wrong password or a cancelled fingerprint.
+        if expired && !matches!(replies.last(), Some(Reply::Listed(_))) {
+            replies.push(self.listed());
+        }
+        replies
+    }
+
+    fn try_open(&mut self, name: String, how: How) -> Vec<Reply> {
         let path = folder::book_path(&self.root, &name);
         let envelope = Self::envelope(&path);
         // The key from this session while its time runs (a book left in the background
         // whose time is up asks again), else the Keychain's while its window runs. Either
-        // way the book keeps the unlock time and window it was given.
+        // way the book keeps its last activity and remaining time.
         let now = self.vault.now();
-        self.expire_keys();
+        let mut recalled = false;
         let mut security = None;
         let mut held = None;
         if let Some((lock, at, window)) = self.keys.held(&path) {
             security = Some(self.vault.security(&lock.salt_id(), at, window));
             held = Some(lock);
         } else if let Some((lock, s)) = envelope.as_ref().and_then(|e| self.vault.recall(e)) {
+            recalled = true;
             held = Some(lock);
             security = Some(s);
         }
@@ -98,7 +119,12 @@ impl Worker {
                         How::Held => security.unwrap_or_else(|| self.vault.security(&lock.salt_id(), now, 0)),
                         _ => self.vault.remember(&lock),
                     };
-                    self.keys.put(&path, lock, s.unlocked_at, s.window);
+                    if recalled && matches!(how, How::Held) {
+                        self.log().line("keychain", "opened a book with its remembered unlock");
+                    }
+                    if recalled || !matches!(how, How::Held) {
+                        self.keys.put(&path, lock, s.last_active, s.window);
+                    }
                     s
                 });
                 if security.is_none() {
@@ -106,7 +132,7 @@ impl Worker {
                     self.keys.unseal(&path);
                 }
                 self.keys.set_open(Some(&path));
-                changed = !matches!(how, How::Held);
+                changed = recalled || !matches!(how, How::Held);
                 replies.push(Reply::Opened { name: name.clone(), result: Ok(*data) });
                 replies.push(self.secured(&name, security));
             }
@@ -119,7 +145,8 @@ impl Worker {
             }
             Opened::Locked { color, icon } => {
                 // A key that no longer fits (the file was replaced) is dropped.
-                self.keys.remove(&path);
+                self.keys.mark_locked(&path);
+                changed = true;
                 self.keys.set_open(Some(&path));
                 let touch_id = envelope.as_ref().is_some_and(|e| self.vault.touch_id_on(&e.salt_id())) && self.vault.can_touch_id();
                 replies.push(Reply::Locked { name, color, icon, touch_id });
@@ -180,7 +207,7 @@ impl Worker {
                     self.vault.carry_touch_id(&lock);
                 }
                 let security = self.vault.remember(&lock);
-                self.keys.put(&path, lock, security.unlocked_at, security.window);
+                self.keys.put(&path, lock, security.last_active, security.window);
                 Some(security)
             }
             None => {
@@ -212,7 +239,7 @@ impl Worker {
         };
         // A window that hasn't run out and can't be taken out of the Keychain is said: the
         // book is locked here all the same (a window that has run out opens nothing).
-        let running = self.keys.held(&path).is_some_and(|(_, at, window)| window > 0 && self.vault.now() < at + window);
+        let running = self.keys.held(&path).is_some_and(|(_, at, window)| window > 0 && self.vault.now() < at.saturating_add(window));
         self.keys.remove(&path);
         let kept = self.vault.forget_window(&lock.salt_id()).err().filter(|_| running);
         let touch_id = self.vault.touch_id_on(&envelope.salt_id()) && self.vault.can_touch_id();

@@ -48,16 +48,17 @@ pub fn password(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
             .child(set)
             .child(info(s, k, layer, "settings/password-info", "About passwords", &about));
     };
-    // When it asks again: on a timer from its unlock, or only when the app next opens.
+    // The deadline moves with activity in this book. The every-launch choice has no timer.
     let again = match sec.locks_at(s.books.lock_after) {
-        Some(at) => format!("Encrypted. Unlocked on this Mac until {}.", clock_words(at, s.vault_now())),
-        None => "Encrypted. Asks for its password every time the app opens.".to_owned(),
+        _ if s.books.idle_due || s.books.system_lock => "Encrypted. Money couldn't lock this book and will try again.".to_owned(),
+        Some(at) => format!("Encrypted. Unlocked until {} if left idle.", clock_words(at, s.vault_now())),
+        None => "Encrypted. Unlock again every time the app opens.".to_owned(),
     };
     let change = small("Change password\u{2026}").disabled(crate::ui::edits::locked()).on_press(|s: &mut App, _: &mut Tx| s.open_password_form(PasswordStep::Change)).build(k).key("settings/change-password");
     let remove = small("Remove password\u{2026}").disabled(crate::ui::edits::locked()).on_press(|s: &mut App, _: &mut Tx| s.open_password_form(PasswordStep::Remove)).build(k).key("settings/remove-password");
     let lock = small("Lock now").icon(&crate::ui::icons::LOCK).on_press(|s: &mut App, _: &mut Tx| s.lock_now()).build(k).key("settings/lock-now");
     let about = format!(
-        "This book's file is encrypted with its password. It stays unlocked on this Mac for the time set under This Mac, then asks again. Lock now asks at once.\nWith Touch ID on, a fingerprint opens the book in place of the password on this Mac; the password is still what opens it on another Mac or from a backup.\n{NO_RECOVERY}"
+        "This book's password encrypts its file. Set how long it can sit idle under This Mac. It also locks when this Mac locks or sleeps, or when you choose Lock now.\nTouch ID can open this book on this Mac. On another Mac or when restoring a backup, you need the password.\n{NO_RECOVERY}"
     );
     let state = row()
         .gap(6.0)

@@ -282,7 +282,8 @@ fn settings_keeps_its_explanations_behind_an_i() {
         ("settings/password-info", "A forgotten password cannot be recovered"),
         ("settings/prices-info", "Nothing else is sent"),
         ("settings/folder-info", "this folder is the whole list"),
-        ("settings/lock-info", "counted for each book from when it was unlocked"),
+        ("settings/lock-info", "last activity in each book"),
+        ("settings/lock-info", "when this Mac locks or sleeps"),
     ] {
         let info = node(&tree, key).unwrap_or_else(|| panic!("{key}"));
         let said = info.get("description").and_then(|d| d.as_str()).unwrap_or_default();

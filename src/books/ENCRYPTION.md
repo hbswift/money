@@ -99,21 +99,37 @@ A book this session has opened or made as encrypted is never written readable by
 export, whatever is at its path (a file moved away in Finder changes nothing): without its
 key the write is refused. Only removing the password writes it plain.
 
-## This session's keys (`keys.rs`)
+## Inactivity and this session’s keys
 
-The store's thread holds the key of each book unlocked since the app started, with the time
-of that unlock and the window it was given. The book on screen is locked by the app's own
-timer (after saving it), by "Lock now", or by quitting. A book made with a password (New
-book, or the first book on the first-launch screen) has its key here from the start. A book left in the background (the
-app switched to another) is locked by the store when its time is up: its key is dropped the
-next time the folder is listed or the book is opened, and its unlock window is deleted from
-the Keychain with it, so it shows as locked and asks again even if the setting is made
-longer afterwards.
-Switching back inside the window opens it with the unlock time and window it had. Under
-"every time the app opens" a key lasts until the app quits. "Lock now" and the timer give up
-the key only when the book's file is there to show a lock screen for, and never while the
-book's latest changes couldn't be saved (they would be lost): the book then stays open and
-the app says why. The timer asks again a minute later, and whenever a save has been written.
+A protected book has its own clock. The duration is a Mac preference, initially 12 hours.
+An explicit unlock or password setup starts the clock. Before dispatching a keystroke,
+menu command, click, scroll or text composition, Money checks the deadline. An event at
+or after the deadline cannot extend it. Earlier input moves only this book’s deadline.
+For example, with 15 minutes selected, an interaction at 9:14 moves a 9:15 deadline
+to 9:29. Moving the pointer, redrawing, autosaving and receiving replies do nothing.
+
+The store keeps each key with its last activity time. Switching books leaves that time
+running. A replaceable Rune wake covers the earliest expiry, including a background
+book while a plain book is on screen. A change of duration applies immediately to
+still-open books. The store checks old and new deadlines in order. A remembered
+book that hasn’t been opened this session keeps its saved deadline as an upper
+bound. A clock reading earlier than a timed book’s last activity also ends its
+window, so turning the clock back can’t extend it. “Every time the app
+opens” keeps keys only for this session and has no inactivity countdown.
+
+While Money is running, a Mac screen lock, sleep or inactive user session revokes
+automatic unlocks for every book, even one that hasn’t been opened since launch.
+The store removes background keys and clears the unlock-window service. A generation
+in this Mac’s preferences also invalidates earlier items if the Keychain refused
+deletion. The same preference records which older activity times had already expired
+when the duration changed. Waking or unlocking the Mac never grants access by itself.
+
+Money hides the page while saving and locking. If the latest edits cannot be saved
+or the file has gone missing, Money keeps the book open, keeps the key for encrypted
+saves and explains why. Automatic locks retry after a successful save or one minute.
+“Lock now” uses the same save check. A confirmed lock shows “Locked” in the switcher
+and Settings. Before Money checks a remembered unlock, it shows “Protected”. Neither
+state discloses a balance or contributes to the combined figure.
 
 ## The key on this Mac (`vault.rs`)
 
@@ -122,14 +138,13 @@ book and nothing else. It is kept in the Keychain through Rune's `rune::credenti
 generic-password item: `kSecClassGenericPassword` with a service and an account, no access
 control object, not synchronizable). Two items per book, named by the book's salt:
 
-- **the unlock window** (`local.money.app.unlocked`): the key, the time of the unlock, and the
-  time it stops counting. Written after a successful unlock unless the setting is "every time
-  the app opens"; deleted when it is found expired, on "Lock now", when the password is
-  changed or removed (once the file has been rewritten: a change that fails leaves both items
-  as they were), and when the book is moved to the Trash (locked or not: the salt is read
-  from its file first). The time to lock is this Mac's setting (12 hours unless changed); the
-  item is honoured until `unlock time + min(setting then, setting now)`, so shortening the
-  setting takes effect at once and lengthening it from the next unlock.
+- **The unlock window** (`local.money.app.unlocked`) holds the key, the last activity time,
+  its deadline and the generation. The store thread handles Keychain work, including
+  opening the last book on launch. It writes a window on explicit unlock, then batches
+  input changes in memory until a flush, duration change or quit. Relaunch can use only
+  the time left at the recorded deadline. A crash before a flush can result in an earlier
+  prompt. Money deletes the item on expiry, manual lock, password change or removal,
+  or deletion of the book. The log records a remembered unlock only after the book opens.
 - **Touch ID** (`local.money.app.touch-id`): the key, kept from when Touch ID is turned on
   for the book (the one-time offer's "Use Touch ID", or Settings' switch; either asks for a
   fingerprint first, so it is known to work on this Mac before it is relied on) until it is
@@ -143,8 +158,11 @@ control object, not synchronizable). Two items per book, named by the book's sal
   fingerprint is given. It asks when "Unlock with Touch ID" is pressed, and once by itself
   when the app starts on a locked book a fingerprint opens (never the moment a book is
   locked). The offer is made once per book per Mac, whatever is answered, and
-  never again (remembered in this Mac's preferences by salt, and carried to the new salt
-  when the password changes).
+  never again. This Mac remembers the offer by salt and carries it across a password
+  change. While the password is removed the book has no salt, so only its name tracks
+  the offer. Money follows its own renames and forgets that name on deletion or reuse.
+  Renaming or replacing a plain file in Finder can affect the offer. This record never
+  authorizes an unlock.
 
 Both hold the Mac's hardware UUID beside the key and are ignored (and deleted) on a Mac with
 another one, so a Keychain carried to a new Mac by Migration Assistant or a backup doesn't
@@ -156,8 +174,8 @@ asks macOS for them, macOS asks the person for the login keychain's password ("A
 Allow" lasts until the next build), and if that is declined the item reads as absent: the
 book asks for its password, and Touch ID shows as off until it is turned on again. Nothing
 is lost either way (the password always opens the book), and a Developer ID signature would
-end it. Every read, write and delete of an item, and every Touch ID question with what
-LocalAuthentication answered, is written in the app's log (`src/log.rs`), without the key,
+end it. Keychain errors, writes, deletions, successful remembered opens and Touch ID answers
+appear in the app's log (`src/log.rs`), without the key,
 the salt or what an item holds.
 
 ### What this does and doesn't keep to the owner's rules
@@ -196,15 +214,14 @@ the salt or what an item holds.
 
 The audit statuses are from memory and should be confirmed before relying on them.
 
-## Not verified
+## Mac verification
 
-The first run on a Mac (December 2026) showed the Touch ID offer appearing (so the
-availability check answered) and the fingerprint never being asked for: it was
-asked of `osascript` with a JavaScript function as the reply block, which never fired. It is
-now LocalAuthentication called from the app's own process (`touch_id.rs`), which has been
-compiled and linked for the Mac and not yet run on one. Still never exercised against the
-real thing: that call, the Keychain items across builds (above), and the hardware UUID
-lookup (`ioreg`). 1Password: the password fields are secure text fields to macOS
+Build 317’s Mac log recorded successful Touch ID setup. The system sheet and
+cancellation, fingerprint unlock, sleep, screen lock, wake and relaunch need a fresh
+Mac pass with this build. Linux tests use in-memory credentials, a controlled clock
+and scripted fingerprints. See QA.md, N-09 through N-17.
+
+1Password: the password fields are secure text fields to macOS
 accessibility (role text field, subrole secure text field, named, focusable, settable:
 `books/password_a11y_tests.rs`), which is what its Universal Autofill looks for, but since
 1Password 8.7.1 it also checks the app's code signature and refuses an ad-hoc signed app,

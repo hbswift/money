@@ -163,9 +163,10 @@ impl App {
         App::start_with(startup, root, trash, today, (Keys::default(), Vault::memory()))
     }
 
-    /// [`App::start`] with the keys `main` already holds and the vault to use (the Keychain).
+    /// [`App::start`] with the session keys and the vault to use (the Keychain).
     pub fn start_with(startup: Startup, root: Option<PathBuf>, trash: Trash, today: Date, (keys, vault): (Keys, Vault)) -> App {
         let policy = vault.policy();
+        let guard = vault.guard();
         // The store's thread is told which book is on screen (its key is never timed out
         // from under it: the app locks it, after saving).
         if let (Some(r), Some((name, _))) = (&root, &startup.open) {
@@ -176,10 +177,10 @@ impl App {
         app.books.list = startup.books;
         app.books.note = startup.migrated;
         app.books.lock_after = policy;
+        app.books.window_guard = guard;
         match (startup.open, startup.locked) {
             (Some((name, data)), _) => {
                 app.open_book(name, data);
-                app.books.security = startup.security;
             }
             (None, _) if startup.newer.is_some() => {
                 if let Some((name, color, icon)) = startup.newer {
@@ -195,6 +196,7 @@ impl App {
                     l.at_launch = true;
                 }
                 if let Some(store) = &app.store {
+                    app.books.busy = Some(crate::books::Busy::Opening(name.clone()));
                     store.run(crate::store::Job::Open { name });
                 }
             }
@@ -329,8 +331,6 @@ impl App {
         if self.remember_view {
             changed |= self.roll_date(Date::today());
         }
-        // The set time is up: the open book asks for its password (or a fingerprint) again.
-        changed |= self.lock_if_time_is_up();
         changed |= self.poll_prices();
         if let Some(state) = self.store.as_ref().and_then(Store::take_backups) {
             self.take_backups_state(state);
@@ -341,6 +341,9 @@ impl App {
             changed = true;
             self.handle_reply(reply);
         }
+        // Include a just-completed open or password change in a pending system lock.
+        changed |= self.lock_if_time_is_up();
+        self.check_background_locks();
         // A switch may have left the new book's edits (none) or a reply's edits to hand over.
         self.send_save();
         let error = self.store.as_ref().and_then(Store::error);

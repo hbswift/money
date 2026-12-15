@@ -253,6 +253,10 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
     cx.zoom(s.text_size.zoom());
     let k = theme::kit(s.appearance.dark(cx.system_dark()));
     let mut layer = Vec::new();
+    // Never display balances while the worker is saving and locking a book.
+    if s.cover_book() {
+        return rune_kit::root(el().key("books/locking").w_full().h_full().fill(k.c.bg_base), layer);
+    }
     if s.book.is_none() {
         // Between a deleted book and the next one opening there is nothing to show (not the
         // first-launch form, for a moment). While the first book is being made the form

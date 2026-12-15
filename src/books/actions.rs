@@ -114,6 +114,7 @@ impl App {
         self.backups.readable = None;
         self.backups.said = None;
         self.books.security = None;
+        self.books.idle_due = false;
         self.books.lock_refused = None;
         self.books.password_form = None;
         self.books.touch_id_offer = None;
@@ -284,6 +285,19 @@ impl App {
             if b.eq_ignore_ascii_case(from) {
                 *b = to.to_owned();
             }
+        }
+        if self.books.touch_id_asked_plain.remove(from) {
+            self.books.touch_id_asked_plain.insert(to.to_owned());
+            self.remember_view_now();
+        } else {
+            self.forget_plain_offer(to);
+        }
+    }
+
+    /// A new book at a reused name gets its own offer, including after an import.
+    pub(super) fn forget_plain_offer(&mut self, name: &str) {
+        if self.books.touch_id_asked_plain.remove(name) {
+            self.remember_view_now();
         }
     }
 
