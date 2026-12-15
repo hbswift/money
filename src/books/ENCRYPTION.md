@@ -89,6 +89,11 @@ readable during a password change. Startup identifies it for inspection because 
 also contain an outside edit. An unconfirmed save keeps normal close and quit pending.
 A separate recovery file requires the open book’s key and is checked before quitting.
 
+When earlier copies might be readable, the decision to keep or remove them survives
+a lock. Money remembers the book name and salt ID in this Mac’s preferences, then
+checks that history again after unlocking. An incomplete check warns that copies may
+still be readable and offers a new check before any removal.
+
 Changing the password derives a new key from a new salt. Copies made earlier still open with
 the old password; the app says so. An export of an encrypted book is encrypted with the same
 key (a fresh nonce). An encrypted file that is imported keeps its password but not its key:

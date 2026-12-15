@@ -1621,10 +1621,18 @@ the route used to quit. Exercise a plain book and a password-protected one.
   then save a new file and check that one verified copy is enough to quit. If
   Lock now was waiting on the failed save, relaunch and check that the original
   asks again. During a delayed password change, Retry must leave the error or
-  readable-backup choice visible.
+  readable-backup choice visible. If a save stalls while deleting a different book,
+  verify the open book can still be recovered with its password.
+- Repeat N-15 with a system lock during Set password. The question must return
+  after unlocking, including after quitting while locked. Separately, make the
+  disposable backup catalog unreadable before setting a password or before Remove.
+  Verify a warning, restore access and choose Check again. Copies must remain until
+  the newly counted removal is confirmed.
 - On a case-insensitive APFS volume check a rename that changes only case. Also
-  test a fresh extra-folder copy on an exFAT drive and in a Google Drive folder
-  using disposable books. Money only writes files to the chosen location.
+  test an extra-folder backup and a separate recovery copy on an exFAT drive and
+  in a Google Drive folder using disposable books. Reopen the copies and repeat
+  with an existing destination to verify no overwrite. Money only writes files
+  to the chosen location.
 - In a copy of a current plain book change only the key `bills` to `bils`. Save the
   checksum. Opening must report the problem and retain all bytes, including if moved
   aside. Recheck an older file and a newer read-only file with P-08 through P-12.

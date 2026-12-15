@@ -504,7 +504,8 @@ Met while building books and the Open Book screens:
 - **Claim a free name atomically.** Moves of live or recovered books use exclusive rename.
   Only changing the capitalisation of a single directory entry on a case-insensitive volume
   uses ordinary rename. A new file may also be published by hard-linking its private temp
-  on a volume without exclusive rename.
+  on a volume without exclusive rename. Only extra-folder and recovery copies can
+  fall back to exclusive creation with sync and read-back if neither is available.
 - **A focused-control shortcut and the menu:** on macOS a menu item's key equivalent is taken
   by the menu before the window sees the key, so the window's `on_key` only handles shortcuts
   in headless runs and on other platforms. `menu.rs` keeps both paths on one table.
@@ -934,7 +935,7 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 | `first-launch`, `books-migrated`, `books-empty`, `books-hidden-sidebar` | no book yet (a name, the colours, the icons, an optional password); the note after migrating; a new empty book (rose, the star); the switcher in the toolbar |
 | `settings-backups`, `settings-backups-history`, `settings-backups-first`, `settings-backups-folder`, `settings-backups-offline`, `settings-backups-stop`, `settings-backups-password`, `settings-backups-delete`, `settings-backups-deleted` | Backups (windows 01–09): Settings' This Mac line (render a tall window: scenes don't scroll); the page with Home's eight copies, copying to Archive; a new Home with no history and no folder; Archive under review before Start copying; Archive unplugged, last copied 4 days ago; Stop copying; Remove 4 readable backups after a password; Delete Home with its copies staying until Jan 19, 2027; Cabin deleted, kept until Jan 3, 2027 |
 | `books-first-launch-recovery`, `books-recovery-list`, `books-restore-locked`, `books-restore-preview` | windows 10–12: the first-launch screen with Restore a backup… and Cabin's date; its list of deleted books' backups; restoring Home's Nov 20 copy (its password asked for), then its preview as Home 2 |
-| `settings-backups-off`, `-pending`, `-choose-denied`, `-choose-managed`, `-copy-failed`, `-local-error`, `-loading`, `-list-error`, `-no-deleted`, `-remove-failed`, `-no-readable`, `-before-deadline`, `-rename`, `-first-checking` (each `settings-backups-…`) | the chapter's other states: no folder; a folder chosen, nothing copied yet; a folder that can't be written; Books chosen; a copy that failed; the save notice when a copy can't be kept; reading; the history unreadable; no deleted books; readable copies that couldn't be removed; nothing readable left; Cabin on Jan 2, 2027; Home renamed Household; the first extra folder being checked ("Checking folder…") |
+| `settings-backups-off`, `-pending`, `-choose-denied`, `-choose-managed`, `-copy-failed`, `-local-error`, `-loading`, `-list-error`, `-no-deleted`, `-remove-failed`, `-unreadable`, `-no-readable`, `-before-deadline`, `-rename`, `-first-checking` (each `settings-backups-…`) | the chapter's other states: no folder; a folder chosen, nothing copied yet; a folder that can't be written; Books chosen; a copy that failed; the save notice when a copy can't be kept; reading; the history unreadable; no deleted books; readable copies that couldn't be removed; a failed check after setting a password; nothing readable left; Cabin on Jan 2, 2027; Home renamed Household; the first extra folder being checked ("Checking folder…") |
 | `books-restore-readable`, `-wrong-password`, `-missing`, `-damaged`, `-changed`, `-newer`, `-write-failed`, `-race` (each `books-restore-…`) | restoring: a readable copy; a wrong password; a copy gone; damaged; changed since its preview; from a newer Money; a new book that couldn't be written; numbered on to Home 3 |
 | `books-newer-read-only`, `books-newer-unreadable`, `books-recovered-newer` | a newer Money's book, read-only (the line and Export a copy…); one this build can't read (its page); a book an older Money set aside, put back |
 | `widgets`, `widgets-confirm` | every shared widget (the tag chips among them); the confirm dialog open |
@@ -1212,8 +1213,10 @@ How the code implements these:
   can't replace the link or follow it to an unexpected file.
   An atomic exchange keeps the displaced file until its identity and bytes have also
   been checked. A mismatch rolls back. A volume without exchange support fails safely.
-  New files use a hard link or exclusive rename. Recovery copies must be outside Books
-  and the local history. Startup sweeps ordinary temp files and flags interrupted
+  New books use a hard link or exclusive rename. Recovery copies must be outside Books
+  and the local history. On volumes lacking both operations, an external copy uses
+  exclusive creation and a second read-back. An interrupted direct write may leave an
+  incomplete external copy. Startup sweeps ordinary temp files and flags interrupted
   `.exchange` files for inspection because they may hold the only copy of outside edits.
   Tests can force writes to fail with a directory at `<file>.tmp`.
 - **One writer** (`books::single`): `main` takes `std::fs::File::try_lock` on
@@ -1683,7 +1686,9 @@ the book had that day (even when the book is open with Touch ID), then shows wha
 holds; Import makes a new book ("Home 2"), and neither the book nor the copy changes.
 **Setting a password** with readable copies left on this Mac asks "Remove {n} readable
 backups?" (Keep backups the default, Return and Escape; Remove only by a deliberate
-press), naming the extra folders whose copies stay readable. **Deleting a book** says
+press), naming the extra folders whose copies stay readable. If Money cannot check the
+history, Check again recounts before offering removal. A pending decision is remembered
+on this Mac by book name and salt, then checked again after unlocking. **Deleting a book** says
 how many of its copies stay and until when. **With no book left** the first-launch screen
 offers "Restore a backup…" beside "Import a Money file…" while a deleted book's copies
 remain, with the date they go.
