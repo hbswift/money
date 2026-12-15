@@ -148,9 +148,12 @@ impl MoneyText {
 
     fn ink(&self, k: &Kit) -> rune::Color {
         let m = self.amount;
+        // Zero as shown: under half a unit reads "$0" in whole units and compact alike
+        // (compact writes whole units below a thousand), so it has no gain or loss colour.
+        let reads_zero = m.is_zero() || ((self.whole || self.compact) && m.abs().cents() < 50);
         match self.tone {
-            // Zero as shown: a whole-unit change under half a unit reads "$0", so no colour.
-            _ if (m.is_zero() || (self.whole && m.abs().cents() < 50)) && self.tone != Tone::Plain => k.c.text_muted,
+            _ if reads_zero && self.tone == Tone::Plain => k.c.text_base,
+            _ if reads_zero => k.c.text_muted,
             Tone::Change { good_when_down } => {
                 if m.is_positive() != good_when_down { gain(k) } else { loss(k) }
             }
