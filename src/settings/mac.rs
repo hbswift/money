@@ -127,7 +127,7 @@ fn lock_after(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         })
         .build(k, layer)
         .key("settings/lock-after-trigger");
-    let about = "For books with a password, counted for each book from when it was unlocked, and kept through quitting the app. A shorter time applies at once; a longer one from the next unlock. Money doesn't lock a book when the Mac sleeps: the Mac's own lock covers that.";
+    let about = "Money counts from your last activity in each book, even after you switch books or quit. Changing the time applies to open books right away. “Every time the app opens” has no timer and asks again on launch. All books with passwords lock when this Mac locks or sleeps.";
     row().gap(6.0).items_center().child(pick).child(info(s, k, layer, "settings/lock-info", "About asking again", about))
 }
 

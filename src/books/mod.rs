@@ -22,6 +22,7 @@ pub mod folder;
 pub mod import;
 pub mod write;
 pub mod keys;
+mod inactivity;
 pub mod lock;
 pub mod forms;
 pub mod guard;
@@ -76,6 +77,8 @@ use crate::ui::{PasswordDraft, TextDraft};
 pub enum Busy {
     /// Opening this book (switching to it, or after a delete).
     Opening(String),
+    /// Saving before the open book can be locked.
+    Locking,
     /// Making (or importing) this book.
     Creating(String),
     Renaming { from: String, to: String },
@@ -154,6 +157,12 @@ pub struct Ui {
     pub lock_refused: Option<(u64, u64)>,
     /// The time the lock timer was last set for (`None`: the open book isn't on a timer).
     pub lock_wake: Option<u64>,
+    /// A system lock also applies to the result of a book operation already under way.
+    pub system_lock: bool,
+    /// Keep earlier summaries off screen until the worker has dropped background keys.
+    pub clearing_windows: Option<vault::WindowGuard>,
+    /// Remembered windows from before a system lock cannot open any book on this Mac.
+    pub window_guard: vault::WindowGuard,
 }
 
 /// The first-launch form: a name (Home suggested), a colour, an icon and an optional

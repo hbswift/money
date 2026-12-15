@@ -2,6 +2,7 @@
 // calls LocalAuthentication (its binding marks every call unsafe). Nowhere else relaxes it.
 #![deny(unsafe_code)]
 
+mod activity;
 mod app;
 mod backups;
 mod books;
@@ -81,6 +82,7 @@ pub fn spec() -> AppSpec<App> {
                 tx.instant();
             }
             let changed = s.poll();
+            s.schedule_lock_wake(tx);
             if s.page_switched() {
                 tx.instant();
             }
@@ -108,6 +110,14 @@ pub fn rune_app_for(size: ui::theme::TextSize, appearance: ui::theme::Appearance
         .chrome(shell::chrome(size))
         .color_scheme(appearance.scheme())
         .standard_menus()
+        .on_window_event(activity::window_event)
+        .on_key_capture(|s, _, _| s.record_activity())
+        .on_power(|s, event, tx| {
+            s.power_changed(event);
+            if s.cover_book() {
+                tx.cancel_pointer();
+            }
+        })
         .on_quit(|s, _| s.flush())
         .on_placement(|s, placement, _| {
             s.placement = Some(placement);
@@ -161,8 +171,8 @@ fn main() {
     // and this Mac's appearance and text size.
     let mut view = view_prefs::ViewPrefs::load();
     let mut app = rune_app_for(view.text_size(), view.appearance());
-    // Move the old money.json into Books and open a book before the event loop starts, so
-    // the first frame shows it and no file I/O happens during frames.
+    // Migrate the old money.json and select the first book before the event loop.
+    // For an encrypted book, the store thread checks the Keychain at startup.
     let root = store::data_dir();
     // One copy of the app at a time: a second one says so and quits before it reads or
     // writes anything (`books::single`). Held until the process ends.
@@ -189,17 +199,11 @@ fn main() {
         log.line("app", format!("the data folder couldn't be locked for this copy of Money ({e})"));
     }
     // The Keychain: a book unlocked within the set time opens without asking.
-    let vault = books::vault::Vault::system(view.lock_after(), log.clone());
+    let vault = books::vault::Vault::system(view.lock_after(), view.window_guard, log.clone());
     let keys = books::vault::Keys::default();
     let startup = match &root {
-        Some(r) => {
-            let security = view.book.as_deref().and_then(|last| books::vault::prime(&vault, &keys, &books::folder::book_path(r, last)));
-            let mut startup = books::migrate::startup_owning(r, view.book.as_deref(), &keys, unlocked_owns);
-            // Only the book that was primed has this lock (another may have opened instead).
-            startup.security = security.filter(|_| startup.open.as_ref().map(|(n, _)| n.as_str()) == view.book.as_deref());
-            startup
-        }
-        None => books::migrate::Startup { books: Vec::new(), open: None, locked: None, newer: None, security: None, notices: Vec::new(), migrated: None },
+        Some(r) => books::migrate::startup_owning(r, view.book.as_deref(), &keys, unlocked_owns),
+        None => books::migrate::Startup { books: Vec::new(), open: None, locked: None, newer: None, notices: Vec::new(), migrated: None },
     };
     log.line(
         "app",

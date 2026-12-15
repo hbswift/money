@@ -12,7 +12,7 @@ impl Worker {
     fn keep(&mut self, path: &std::path::Path, lock: Option<Lock>) -> Option<Security> {
         let security = lock.map(|lock| {
             let security = self.vault.remember(&lock);
-            self.keys.put(path, lock, security.unlocked_at, security.window);
+            self.keys.put(path, lock, security.last_active, security.window);
             security
         });
         if security.is_none() {
@@ -30,11 +30,18 @@ impl Worker {
             Job::Unlock { name, password } => self.open_book(name, How::Password(password)),
             Job::UnlockWithTouchId { name } => self.open_book(name, How::TouchId),
             Job::Lock { name } => self.lock_book(name),
-            Job::Expire { policy } => {
-                for lock in self.keys.expire(self.vault.now(), policy) {
-                    // An item the Keychain keeps has run out all the same, and isn't used.
-                    self.vault.forget_window(&lock.salt_id()).ok();
-                }
+            Job::SecureSession { guard } => {
+                self.keys.revoke();
+                self.vault.apply_guard(guard);
+                vec![self.listed(), Reply::WindowsCleared(guard)]
+            }
+            Job::Expire { policy, guard } => {
+                self.expire_keys();
+                self.vault.set_policy(policy);
+                self.vault.apply_guard(guard);
+                self.keys.change_duration(policy, self.vault.now());
+                self.expire_keys();
+                self.checkpoint_windows();
                 vec![self.listed()]
             }
             Job::TouchId { name, on } => {

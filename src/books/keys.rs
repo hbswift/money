@@ -1,9 +1,6 @@
-//! This session's keys: the keys of the books unlocked since the app started, by file, shared
-//! by the store's thread (which encrypts every save of such a book) and `main` (which opens the
-//! first book before the event loop). With each key go when its book was unlocked and for how
-//! long, so a book that was switched away from still asks again when its time is up; which
-//! book is on screen (its key is the app's to give up, on its own timer); and which files this
-//! session has known as encrypted, so none of them is ever written readable by a save.
+//! Session keys by file. The store encrypts every save with the current key. The
+//! app reads only the next background deadline. Keep track of encrypted files
+//! even after a lock so a late save can never write one in the clear.
 //!
 //! See `ENCRYPTION.md` beside this file for what is kept where and why.
 
@@ -14,11 +11,15 @@ use std::sync::{Arc, Mutex, PoisonError};
 use super::crypt::Lock;
 use super::vault::{LockAfter, locks_at};
 
-/// A key, with when its book was unlocked (seconds since 1970) and the window it was given.
+/// A key, its last activity in seconds since 1970 and the current duration.
 struct Held {
     lock: Lock,
     at: u64,
     window: u64,
+    /// New activity is checkpointed in the Keychain at flush, never per keystroke.
+    changed: bool,
+    /// Kept only to save the book while Money locks it.
+    revoked: bool,
 }
 
 #[derive(Default)]
@@ -43,17 +44,16 @@ impl Keys {
         self.state().held.get(path).map(|h| h.lock.clone())
     }
 
-    /// The key with when its book was unlocked and the window it was given then.
+    /// The key with its last activity and current duration.
     pub fn held(&self, path: &Path) -> Option<(Lock, u64, u64)> {
         self.state().held.get(path).map(|h| (h.lock.clone(), h.at, h.window))
     }
 
-    /// Keeps the key of the book at `path`, unlocked at `at` for `window` seconds (0: until
-    /// the app quits). The file is an encrypted book from now on.
+    /// Keep this key and its last activity. A zero duration is session-only.
     pub fn put(&self, path: &Path, lock: Lock, at: u64, window: u64) {
         let mut s = self.state();
         s.sealed.insert(path.to_path_buf());
-        s.held.insert(path.to_path_buf(), Held { lock, at, window });
+        s.held.insert(path.to_path_buf(), Held { lock, at, window, changed: false, revoked: false });
     }
 
     /// Forgets a book's key (it was locked). Its file is still an encrypted book.
@@ -108,13 +108,64 @@ impl Keys {
         self.state().open.as_deref().is_some_and(|open| open != path)
     }
 
+    /// Called by the worker in input order, before any switch, rename or lock it triggered.
+    pub fn activity(&self, id: &str, at: u64, policy: LockAfter) {
+        let mut s = self.state();
+        let Some(path) = s.open.clone() else { return };
+        if let Some(h) = s.held.get_mut(&path)
+            && !h.revoked && h.lock.salt_id() == id && at > h.at
+        {
+            h.at = at;
+            h.window = policy.seconds();
+            h.changed = h.window != 0;
+        }
+    }
+
+    /// The earliest wake needed even if the book on screen is plain.
+    pub fn next_background_lock(&self) -> Option<u64> {
+        let s = self.state();
+        s.held.iter().filter(|(path, _)| Some(*path) != s.open.as_ref()).filter_map(|(_, h)| {
+            if h.revoked { Some(0) } else { (h.window > 0).then(|| h.at.saturating_add(h.window)) }
+        }).min()
+    }
+
+    /// A system lock forgets every background key. Keep only the key needed to save
+    /// the book on screen, and never checkpoint it again, even if that save fails.
+    pub fn revoke(&self) {
+        let mut s = self.state();
+        let open = s.open.clone();
+        s.held.retain(|path, h| {
+            h.revoked = true;
+            h.changed = false;
+            Some(path) == open.as_ref()
+        });
+    }
+
+    /// Apply a new duration to still-live books, after expiring the old deadlines.
+    pub fn change_duration(&self, policy: LockAfter, now: u64) {
+        for h in self.state().held.values_mut().filter(|h| !h.revoked) {
+            if h.window > 0 && now >= h.at.saturating_add(h.window) {
+                h.revoked = true;
+            }
+            h.window = policy.seconds();
+            h.changed = true;
+        }
+    }
+
+    /// Take copies only long enough to write them. No Keychain call holds the mutex.
+    pub fn changed_windows(&self) -> Vec<(Lock, u64, u64)> {
+        self.state().held.values_mut().filter_map(|h| {
+            std::mem::take(&mut h.changed).then(|| (h.lock.clone(), h.at, if h.revoked { 0 } else { h.window }))
+        }).collect()
+    }
+
     /// Drops the keys whose time is up at `now` under `policy` and returns them: those books
     /// ask again, and are listed as locked. Never the key of the book on screen: the app
     /// locks that one itself (after saving it), so a save for it always finds its key.
     pub fn expire(&self, now: u64, policy: LockAfter) -> Vec<Lock> {
         let mut s = self.state();
         let open = s.open.clone();
-        let up: Vec<PathBuf> = s.held.iter().filter(|(path, h)| Some(*path) != open.as_ref() && locks_at(h.at, h.window, policy).is_some_and(|t| now >= t)).map(|(path, _)| path.clone()).collect();
+        let up: Vec<PathBuf> = s.held.iter().filter(|(path, h)| Some(*path) != open.as_ref() && (h.revoked || locks_at(h.at, h.window, policy).is_some_and(|t| now >= t))).map(|(path, _)| path.clone()).collect();
         up.iter().filter_map(|path| s.held.remove(path)).map(|h| h.lock).collect()
     }
 }

@@ -15,7 +15,7 @@ use rune_kit::{Button, ButtonVariant, Kit};
 
 use super::Busy;
 use super::crypt::Secret;
-use super::vault::{LockAfter, Security};
+use super::vault::Security;
 use crate::app::App;
 use crate::model::{BookColor, BookIcon, Data};
 use crate::store::Job;
@@ -161,95 +161,6 @@ impl App {
         }
     }
 
-    /// "Lock now": saves, forgets the book's key and its unlock window on this Mac, and shows
-    /// the lock screen. The password opens it again, or a fingerprint where Touch ID is on
-    /// for the book (Touch ID is turned off only in Settings).
-    pub fn lock_now(&mut self) {
-        self.books.switcher_open = false;
-        self.lock_book();
-    }
-
-    /// Asks the store to lock the open book; whether it was asked.
-    fn lock_book(&mut self) -> bool {
-        if self.book.is_none() || self.books.security.is_none() || self.is_locked() || self.books_busy() {
-            return false;
-        }
-        self.books.lock_refused = None;
-        let name = self.book_name().to_owned();
-        self.send_job(Job::Lock { name: name.clone() }, Busy::Opening(name))
-    }
-
-    /// The set time is up: the open book asks again (a fingerprint still works).
-    pub fn lock_if_time_is_up(&mut self) -> bool {
-        let Some(at) = self.books.security.as_ref().and_then(|s| s.locks_at(self.books.lock_after)) else { return false };
-        if self.is_locked() || self.books_busy() || self.vault_now() < at {
-            return false;
-        }
-        // The store refused (the book's changes couldn't be saved, or its file is away): it
-        // isn't asked again every frame, only once something more has been written, or a
-        // minute on (the save that put a moved-away file back wakes nothing).
-        if let (Some((at_writes, retry_at)), Some(store)) = (self.books.lock_refused, &self.store)
-            && store.writes() == at_writes
-            && self.vault_now() < retry_at
-        {
-            return false;
-        }
-        self.lock_book()
-    }
-
-    /// The store refused to lock the open book: it stays open with `why`, and the timer
-    /// asks again a minute on (waking the window for it) or once a save has been written.
-    pub fn lock_was_refused(&mut self, why: String, writes: u64) {
-        self.books.busy = None;
-        self.books.lock_refused = Some((writes, self.vault_now() + LOCK_RETRY));
-        self.notice = Some(why);
-        self.wake_in(LOCK_RETRY + 1);
-    }
-
-    /// Wakes the window in `secs` seconds. Only the real app has a clock running.
-    fn wake_in(&self, secs: u64) {
-        if !self.remember_view {
-            return;
-        }
-        let Some(waker) = self.waker() else { return };
-        std::thread::Builder::new()
-            .name("money-lock-timer".into())
-            .spawn(move || {
-                std::thread::sleep(std::time::Duration::from_secs(secs));
-                waker();
-            })
-            .ok();
-    }
-
-    /// Wakes the window when the open book's time is up, so it locks without waiting for a
-    /// click. Only the real app has a clock running: in scenes and tests the time it would be
-    /// set for is recorded and nothing waits.
-    pub fn arm_lock_timer(&mut self) {
-        let at = self.books.security.as_ref().and_then(|s| s.locks_at(self.books.lock_after));
-        self.books.lock_wake = at;
-        if !self.remember_view {
-            return;
-        }
-        let Some(at) = at else { return };
-        self.wake_in(at.saturating_sub(self.vault_now()) + 1);
-    }
-
-    /// Changes how long books stay unlocked on this Mac.
-    pub fn set_lock_after(&mut self, policy: LockAfter) {
-        self.books.lock_after = policy;
-        if let Some(store) = &self.store {
-            store.vault().set_policy(policy);
-            // The books left in the background lock by this setting now, not at the next
-            // listing: made longer again a moment later, they have still locked.
-            store.run(Job::Expire { policy });
-        }
-        // A shorter time takes effect now: the wake-up set for the old one would come late.
-        self.arm_lock_timer();
-        // And is remembered now: a shorter time lost to a crash would let the old, longer
-        // window open the book at the next launch.
-        self.remember_view_now();
-    }
-
     pub fn open_password_form(&mut self, step: PasswordStep) {
         if !self.is_locked() && self.book.is_some() {
             self.books.password_form = Some(PasswordForm::new(step));
@@ -342,6 +253,7 @@ impl App {
         // and whether or not turning it on then works: offer Touch ID. Never again after
         // that, "Lock now" included; Settings has the switch.
         if let Some(s) = &security
+            && !self.books.system_lock
             && s.can_touch_id
             && !s.touch_id
             && !self.books.touch_id_asked.contains(&s.id)
@@ -352,7 +264,7 @@ impl App {
             self.touch_id_was_offered(&id);
         }
         // A new window (unlocked again, a new password): an earlier refusal to lock is over.
-        if security.as_ref().map(|s| (&s.id, s.unlocked_at)) != self.books.security.as_ref().map(|s| (&s.id, s.unlocked_at)) {
+        if security.as_ref().map(|s| (&s.id, s.last_active)) != self.books.security.as_ref().map(|s| (&s.id, s.last_active)) {
             self.books.lock_refused = None;
         }
         self.books.security = security;

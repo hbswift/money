@@ -39,6 +39,7 @@ pub struct ViewPrefs {
     pub note: Option<String>,
     /// How long books with a password stay unlocked on this Mac (`LockAfter::id`).
     pub lock_after: Option<String>,
+    pub window_guard: crate::books::vault::WindowGuard,
     /// The encrypted books (by salt) the Touch ID offer has been made for on this Mac.
     pub touch_id_asked: Vec<String>,
     /// Books with a previous offer whose password has since been removed, by name.
@@ -180,6 +181,7 @@ impl ViewPrefs {
             book: app.book.clone(),
             note: app.books.note.clone(),
             lock_after: Some(app.books.lock_after.id().to_owned()),
+            window_guard: app.books.window_guard,
             touch_id_asked: app.books.touch_id_asked.clone(),
             touch_id_asked_plain: app.books.touch_id_asked_plain.clone(),
             appearance: Some(app.appearance.id().to_owned()),

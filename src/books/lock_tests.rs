@@ -95,7 +95,8 @@ fn it_opens_without_asking_within_the_set_time_and_asks_again_after() {
     assert_eq!(rt.state.security().and_then(|s| s.locks_at(LockAfter::Hours12)), Some(t0 + 12 * HOUR));
     rt.update(|s, _| s.navigate(crate::app::Route::Settings));
     frames(&mut rt, 2);
-    assert!(shows_text(&rt.accessibility_json(), "Encrypted. Unlocked on this Mac until"));
+    let at = super::lock::clock_words(t0 + 12 * HOUR, vault.now());
+    assert!(shows_text(&rt.accessibility_json(), &format!("Encrypted. Unlocked until {at} if left idle.")));
     drop(rt);
     // Thirteen hours after the unlock: locked. Nothing of the book is in memory.
     vault.set_now(t0 + 13 * HOUR);
@@ -122,7 +123,7 @@ fn it_opens_without_asking_within_the_set_time_and_asks_again_after() {
     settle(&mut rt);
     assert!(!rt.state.is_locked());
     assert_eq!(rt.state.data.accounts.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["Secret stash"]);
-    assert_eq!(rt.state.security().map(|s| s.unlocked_at), Some(t0 + 13 * HOUR), "a new window starts");
+    assert_eq!(rt.state.security().map(|s| s.last_active), Some(t0 + 13 * HOUR), "a new window starts");
     // Nothing was saved while it was locked: the file changed only if the app edits it.
     assert!(rt.state.saves());
 }
@@ -196,10 +197,33 @@ fn shortening_the_setting_locks_at_once_and_every_time_keeps_nothing() {
     assert!(!rt.state.is_locked(), "not on a timer while the app runs");
     rt.update(|s, _| s.navigate(crate::app::Route::Settings));
     frames(&mut rt, 2);
-    assert!(shows_text(&rt.accessibility_json(), "Asks for its password every time the app opens."));
+    assert!(shows_text(&rt.accessibility_json(), "Unlock again every time the app opens."));
     drop(rt);
     let rt = launch(&dir, Some("Private"), &vault);
     assert!(rt.state.is_locked());
+}
+
+#[test]
+fn settings_updates_the_deadline_when_a_session_only_book_gets_a_timer() {
+    let vault = Vault::scripted(false);
+    let dir = with_private(&vault);
+    let mut rt = launch(&dir, Some("Private"), &vault);
+    rt.update(|s, _| {
+        s.set_lock_after(LockAfter::EveryTime);
+        s.lock_now();
+    });
+    settle(&mut rt);
+    super::lock_edge_tests::unlock(&mut rt, "hunter2");
+    rt.update(|s, _| s.navigate(crate::app::Route::Settings));
+    settle(&mut rt);
+    assert!(shows_text(&rt.accessibility_json(), "Unlock again every time the app opens."));
+    rt.update(|s, _| s.set_lock_after(LockAfter::Minutes15));
+    settle(&mut rt);
+    let at = super::lock::clock_words(vault.now() + 15 * 60, vault.now());
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, &format!("Encrypted. Unlocked until {at} if left idle.")));
+    assert!(shows_text(&tree, "when this Mac locks or sleeps"));
+    assert!(!shows_text(&tree, "Unlock again every time the app opens."));
 }
 
 #[test]
@@ -406,17 +430,52 @@ fn an_encrypted_file_is_imported_with_its_password_and_an_export_is_encrypted() 
 }
 
 #[test]
+fn a_remembered_book_is_protected_in_both_lists_until_it_is_opened() {
+    let vault = Vault::scripted(false);
+    let dir = with_private(&vault);
+    folder::create(&dir.0, "Kids", &crate::model::demo::data()).unwrap_or_else(|e| panic!("{e}"));
+    let mut rt = launch(&dir, Some("Home"), &vault);
+    rt.update(|s, _| s.toggle_switcher());
+    settle(&mut rt);
+    let tree = rt.accessibility_json();
+    let item = node(&tree, "books/menu/book-Private").unwrap_or_else(|| panic!("listed"));
+    assert!(shows_text(item, "Protected"), "{item}");
+    assert!(shows_text(&tree, "1 protected, not counted"));
+    let list = super::switcher::entries(&rt.state);
+    let private = list.iter().find(|e| e.name == "Private").unwrap_or_else(|| panic!("listed"));
+    assert_eq!(private.net_worth, None);
+    rt.update(|s, _| {
+        s.toggle_switcher();
+        s.navigate(crate::app::Route::Settings);
+    });
+    settle(&mut rt);
+    frames(&mut rt, 30);
+    rt.update(|_, tx| tx.scroll_center_in_instant("settings/page", "settings/books/Private"));
+    frames(&mut rt, 2);
+    let tree = rt.accessibility_json();
+    let row = node(&tree, "settings/books/Private").unwrap_or_else(|| panic!("listed"));
+    assert!(shows_text(row, "Protected"), "{row}");
+    rt.click("settings/books/Private/open");
+    settle(&mut rt);
+    assert_eq!((rt.state.book.as_deref(), rt.state.is_locked()), (Some("Private"), false));
+    assert_eq!(rt.state.data.accounts.len(), 1);
+}
+
+#[test]
 fn a_locked_book_shows_as_locked_in_the_switcher_and_isnt_counted() {
     let vault = Vault::scripted(false);
     let dir = with_private(&vault);
     folder::create(&dir.0, "Kids", &crate::model::demo::data()).unwrap_or_else(|e| panic!("{e}"));
-    vault.set_now(vault.now() + 100 * HOUR);
-    let mut rt = launch(&dir, Some("Home"), &vault);
+    let mut rt = launch(&dir, Some("Private"), &vault);
+    rt.update(|s, _| s.lock_now());
+    settle(&mut rt);
+    rt.update(|s, _| s.switch_book("Home"));
+    settle(&mut rt);
     rt.update(|s, _| s.refresh_books());
     settle(&mut rt);
     let list = super::switcher::entries(&rt.state);
     let private = list.iter().find(|e| e.name == "Private").unwrap_or_else(|| panic!("listed"));
-    assert!(private.locked && private.net_worth.is_none());
+    assert!(private.protection == Some(super::switcher::Protection::Locked) && private.net_worth.is_none());
     assert_eq!(private.color, crate::model::BookColor::suggest(&[crate::model::BookColor::Blue]), "its colour is readable without the password");
     let (words, total, _) = super::switcher::together(&list).unwrap_or_else(|| panic!("a total"));
     assert_eq!(words, "2 open books together · 1 locked, not counted");

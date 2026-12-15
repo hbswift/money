@@ -9,6 +9,11 @@ impl App {
     pub fn handle_reply(&mut self, reply: Reply) {
         match reply {
             Reply::Listed(list) => self.books.list = list,
+            Reply::WindowsCleared(guard) => {
+                if self.books.clearing_windows == Some(guard) {
+                    self.books.clearing_windows = None;
+                }
+            }
             Reply::Locked { name, color, icon, touch_id } => {
                 self.books.busy = None;
                 self.books.delete = None;
@@ -18,7 +23,7 @@ impl App {
                 // The lock screen the app started on asks for the fingerprint itself, once:
                 // a book locked while the app is open (Lock now, its time up) waits for a
                 // press, or it would ask the moment it was locked.
-                let at_launch = self.books.locked.as_ref().is_some_and(|l| l.at_launch && l.name == name);
+                let at_launch = !self.books.system_lock && self.books.locked.as_ref().is_some_and(|l| l.at_launch && l.name == name);
                 self.show_locked(name, color, icon, touch_id);
                 if at_launch && touch_id {
                     self.log.line("touch-id", "the app started on a locked book a fingerprint opens: asking for one");

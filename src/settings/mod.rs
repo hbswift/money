@@ -280,14 +280,14 @@ fn all_books(s: &App, k: &Kit, layer: &mut Vec<El>, roomy: bool) -> El {
         if e.open {
             name = name.child(row().px(6.0).radius(4.0).fill(k.c.hover).child(text("Open").font(k.ty.small_medium).color(k.c.text_muted)));
         }
-        if e.locked {
-            // Encrypted and not unlocked: nothing is wrong with it, and it can be opened.
+        if let Some(protection) = e.protection {
+            // Nothing is wrong with it, and it can be opened.
             name = name.child(
                 row()
                     .gap(4.0)
                     .items_center()
                     .child(rune::icon(&icons::LOCK, 12.0).color(k.c.text_muted))
-                    .child(text("Locked").font(k.ty.small).color(k.c.text_muted)),
+                    .child(text(protection.label()).font(k.ty.small).color(k.c.text_muted)),
             );
         } else if e.net_worth.is_none() {
             name = name.child(text("Can't be read").font(k.ty.small).color(k.c.danger.fg));
@@ -296,7 +296,7 @@ fn all_books(s: &App, k: &Kit, layer: &mut Vec<El>, roomy: bool) -> El {
         let changed = listed.and_then(|b| b.modified).map(|t| when(t, s.today)).unwrap_or_default();
         let (r, d, o) = (e.name.clone(), e.name.clone(), e.name.clone());
         let mut actions = row().w(220.0).gap(2.0).justify_end().items_center();
-        if !e.open && (e.net_worth.is_some() || e.locked) {
+        if !e.open && (e.net_worth.is_some() || e.protection.is_some()) {
             actions = actions.child(
                 buttons::section_action("Open").on_press(move |s: &mut App, _: &mut Tx| s.switch_book(&o)).build(k).key(format!("settings/books/{}/open", e.name)),
             );

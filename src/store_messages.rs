@@ -27,7 +27,9 @@ pub enum Job {
     /// is up under it lock now. (Under the setting as it was when this was asked, whatever it
     /// is by the time this runs: a shorter time made longer again a moment later has still
     /// locked them, and locked stays locked.)
-    Expire { policy: crate::books::vault::LockAfter },
+    Expire { policy: crate::books::vault::LockAfter, guard: crate::books::vault::WindowGuard },
+    /// Revoke all automatic unlocks, including books not opened this session.
+    SecureSession { guard: crate::books::vault::WindowGuard },
     /// Turn Touch ID on (asking for a fingerprint first) or off for the open book on this Mac.
     TouchId { name: String, on: bool },
     /// Set, change or (`new` = `None`) remove the open book's password. `current` is checked
@@ -70,6 +72,7 @@ pub enum Job {
 #[derive(Debug)]
 pub enum Reply {
     Listed(Vec<BookFile>),
+    WindowsCleared(crate::books::vault::WindowGuard),
     /// `Err` is the notice to show (the file was kept aside, or couldn't be read).
     Opened { name: String, result: Result<Data, String> },
     /// The book is encrypted and locked (it was opened without its key, or just locked).

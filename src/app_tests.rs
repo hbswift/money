@@ -76,7 +76,7 @@ fn every_scene_renders_in_both_themes() {
     // gone. Scenes with only a menu or a list open, or the sidebar hidden, are the exceptions.
     const NOT_DIALOGS: &[&str] = &[
         "expenses-period-menu", "expenses-tags-menu", "settings-currency", "books-switcher", "books-switcher-locked",
-        "books-hidden-sidebar",
+        "books-switcher-protected", "books-hidden-sidebar",
     ];
     let mut missed = Vec::new();
     for (name, setup) in crate::scenes() {

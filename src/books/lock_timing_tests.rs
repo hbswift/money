@@ -22,7 +22,7 @@ fn switch(rt: &mut rune::Runtime<App>, name: &'static str) {
 fn private_is_listed_locked(rt: &mut rune::Runtime<App>) -> bool {
     rt.update(|s, _| s.refresh_books());
     settle(rt);
-    super::switcher::entries(&rt.state).into_iter().find(|e| e.name == "Private").is_some_and(|e| e.locked)
+    super::switcher::entries(&rt.state).into_iter().find(|e| e.name == "Private").is_some_and(|e| e.protection == Some(super::switcher::Protection::Locked))
 }
 
 // ---- R3 ----

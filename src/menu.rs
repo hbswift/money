@@ -114,8 +114,15 @@ pub fn dialog_open(s: &App) -> bool {
         || matches!(s.prices.state, crate::prices::State::AskCurrency { .. })
 }
 
-/// Runs `command` unless a dialog is open.
+/// macOS can take a shortcut before the window sees a key. A selection from the menu
+/// bar also bypasses the window's input hooks.
 pub fn run(s: &mut App, command: &Command, tx: &mut Tx) {
+    if !s.record_activity() {
+        run_if_ready(s, command, tx);
+    }
+}
+
+fn run_if_ready(s: &mut App, command: &Command, tx: &mut Tx) {
     if !dialog_open(s) {
         (command.run)(s, tx);
         s.land_switch(tx);
@@ -171,7 +178,8 @@ pub fn update_balances(s: &mut App, tx: &mut Tx) {
 pub fn on_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
     match COMMANDS.iter().find(|c| c.matches(ev)) {
         Some(c) => {
-            run(s, c, tx);
+            // The window's key capture has already checked and recorded this key.
+            run_if_ready(s, c, tx);
             true
         }
         None => false,
@@ -192,6 +200,9 @@ pub fn about_version() -> (&'static str, &'static str) {
 }
 
 fn about(s: &mut App, _: &mut Tx) {
+    if s.record_activity() {
+        return;
+    }
     let (version, build) = about_version();
     let panel = AboutPanel::new()
         .name("Money")
@@ -207,14 +218,7 @@ fn about(s: &mut App, _: &mut Tx) {
 pub fn items() -> Vec<MenuItem<App>> {
     let mut items = vec![MenuItem::about("About Money", about).id("about")];
     for c in COMMANDS {
-        let run = c.run;
-        let mut item = MenuItem::with_action(c.title, move |s: &mut App, tx: &mut Tx| {
-            if !dialog_open(s) {
-                run(s, tx);
-                s.land_switch(tx);
-            }
-        })
-        .id(c.id);
+        let mut item = MenuItem::with_action(c.title, move |s, tx| run(s, c, tx)).id(c.id);
         if let Some(menu) = c.menu {
             item = item.menu(menu);
         }

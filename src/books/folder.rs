@@ -44,6 +44,9 @@ pub struct BookFile {
     pub modified: Option<SystemTime>,
     /// What it holds, or why it couldn't be read.
     pub summary: Result<BookSummary, ReadError>,
+    /// This session had the key and has since locked the book. Merely listing a
+    /// password-protected file never checks its remembered unlock in the Keychain.
+    pub known_locked: bool,
 }
 
 impl BookFile {
@@ -231,7 +234,8 @@ pub fn list(root: &Path, keys: &Keys) -> Vec<BookFile> {
             let meta = std::fs::metadata(e.path()).ok().filter(std::fs::Metadata::is_file)?;
             let path = e.path();
             let summary = read_keyed(&path, keys).map(|d| BookSummary::of(&d));
-            Some(BookFile { name, path, size: meta.len(), modified: meta.modified().ok(), summary })
+            let known_locked = matches!(summary, Err(ReadError::Locked { .. })) && keys.sealed(&path);
+            Some(BookFile { name, path, size: meta.len(), modified: meta.modified().ok(), summary, known_locked })
         })
         .collect();
     books.sort_by_key(|b| (b.name.to_lowercase(), b.name.clone()));

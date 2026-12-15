@@ -282,13 +282,13 @@ fn a_locked_book_shows_its_own_icon_which_its_file_keeps_readable() {
     rt.state.flush();
     drop(rt);
 
-    // Seen from Home while locked: "Locked", with its icon, in the switcher and in Settings.
+    // Seen from Home after relaunch: "Protected", with its icon, in the switcher and in Settings.
     vault.set_now(vault.now() + 100 * HOUR);
     let mut rt = launch(&dir, Some("Home"), &vault);
     rt.update(|s, _| s.refresh_books());
     settle(&mut rt);
     let list = super::switcher::entries(&rt.state);
-    let seen: Vec<_> = list.iter().map(|e| (e.name.as_str(), e.locked, e.color, e.icon)).collect();
+    let seen: Vec<_> = list.iter().map(|e| (e.name.as_str(), e.protection.is_some(), e.color, e.icon)).collect();
     assert_eq!(
         seen,
         [("Home", false, BookColor::Blue, BookIcon::Book), ("Private", true, BookColor::Violet, BookIcon::Star), ("Private backup", true, BookColor::Violet, BookIcon::Star)]

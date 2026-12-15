@@ -1,0 +1,174 @@
+//! One inactivity clock per protected book. The foreground book belongs to the app until
+//! its save succeeds. The store can drop a background key as soon as its deadline passes.
+
+use rune::{PowerEvent, Tx, WakeKey};
+use std::time::Duration;
+
+use super::Busy;
+use super::lock::LOCK_RETRY;
+use super::vault::LockAfter;
+use crate::app::App;
+use crate::store::Job;
+
+const BOOK_TIMER: WakeKey = WakeKey::new(1);
+
+impl App {
+    /// True means the input must not reach the old page. The first input after expiry
+    /// cannot buy more time, even if the timer wake hasn't run yet.
+    pub fn record_activity(&mut self) -> bool {
+        if self.cover_book() {
+            return true;
+        }
+        let Some(sec) = self.security() else { return false };
+        // A failed save needs the owner's attention. Leave the warning and retry intact.
+        let now = self.vault_now();
+        if self.books.lock_refused.is_some() && (self.books.system_lock || sec.expired(now, self.books.lock_after)) {
+            return false;
+        }
+        if sec.expired(now, self.books.lock_after) {
+            self.lock_if_time_is_up();
+            return true;
+        }
+        if self.books_busy() || sec.last_active == now {
+            return false;
+        }
+        if let Some(sec) = &mut self.books.security {
+            sec.last_active = now;
+            sec.window = self.books.lock_after.seconds();
+            if let Some(store) = &self.store {
+                store.activity(sec.id.clone(), now);
+            }
+        }
+        self.arm_lock_timer();
+        false
+    }
+
+    pub fn cover_book(&self) -> bool {
+        self.books.busy == Some(Busy::Locking)
+            || self.books.clearing_windows.is_some()
+            || (self.books.system_lock && self.books.lock_refused.is_none())
+            || self.books.locked.as_ref().is_some_and(|l| l.at_launch)
+    }
+
+    pub fn lock_now(&mut self) {
+        self.books.switcher_open = false;
+        self.lock_book("Lock now");
+    }
+
+    fn lock_book(&mut self, reason: &str) -> bool {
+        if self.book.is_none() || self.security().is_none() || self.is_locked() || self.books_busy() {
+            return false;
+        }
+        self.books.lock_refused = None;
+        let name = self.book_name().to_owned();
+        let requested = self.send_job(Job::Lock { name }, Busy::Locking);
+        if requested {
+            self.log.line("lock", reason);
+        }
+        requested
+    }
+
+    /// Cover the book immediately. Invalidate windows even when the active book is
+    /// plain, including those left in the Keychain by an earlier run. The worker
+    /// receives this after any in-flight unlock and before the next open.
+    pub fn power_changed(&mut self, event: PowerEvent) {
+        if !matches!(event, PowerEvent::ScreenLocked | PowerEvent::WillSleep | PowerEvent::SessionInactive) {
+            return;
+        }
+        self.books.window_guard.invalidate();
+        self.remember_view_now();
+        if let Some(store) = &self.store {
+            self.books.clearing_windows = Some(self.books.window_guard);
+            store.run(Job::SecureSession { guard: self.books.window_guard });
+        }
+        self.books.system_lock = true;
+        self.books.lock_refused = None;
+        self.lock_if_time_is_up();
+    }
+
+    pub fn lock_if_time_is_up(&mut self) -> bool {
+        if self.books_busy() {
+            return false;
+        }
+        let Some(sec) = self.security() else {
+            self.books.system_lock = false;
+            return false;
+        };
+        let now = self.vault_now();
+        if !self.books.system_lock && !sec.expired(now, self.books.lock_after) {
+            return false;
+        }
+        if let (Some((writes, retry)), Some(store)) = (self.books.lock_refused, &self.store) {
+            if store.writes() == writes && now < retry {
+                return false;
+            }
+            return self.lock_book("retry after a refused lock");
+        }
+        if self.books.system_lock {
+            return self.lock_book("automatic lock after Mac lock or sleep");
+        }
+        self.lock_book("automatic lock after inactivity")
+    }
+
+    pub fn lock_was_refused(&mut self, why: String, writes: u64) {
+        self.books.busy = None;
+        self.books.lock_refused = Some((writes, self.vault_now().saturating_add(LOCK_RETRY)));
+        self.notice = Some(why);
+    }
+
+    pub fn arm_lock_timer(&mut self) {
+        self.books.lock_wake = self.security().and_then(|s| s.locks_at(self.books.lock_after));
+    }
+
+    /// Refresh an already visible switcher or Settings list at background expiry.
+    pub fn check_background_locks(&self) {
+        if let Some(store) = &self.store
+            && store.next_background_lock().is_some_and(|at| self.vault_now() >= at)
+        {
+            store.run(Job::List);
+        }
+    }
+
+    /// One replaceable Rune wake, independent of frame frequency. A running operation
+    /// will wake the app with its reply. No sleeping threads accumulate as the user types.
+    pub fn schedule_lock_wake(&mut self, tx: &mut Tx) {
+        self.arm_lock_timer();
+        if !self.remember_view {
+            return;
+        }
+        let now = self.vault_now();
+        let foreground = match self.books.lock_refused {
+            Some((_, retry)) if self.books.system_lock || self.books.lock_wake.is_some_and(|at| at <= now) => Some(retry),
+            _ => self.books.lock_wake,
+        };
+        let foreground = foreground.filter(|_| !self.books_busy());
+        let background = self.store.as_ref().and_then(|s| s.next_background_lock());
+        match foreground.into_iter().chain(background).min() {
+            Some(at) => tx.wake_after_key(BOOK_TIMER, Duration::from_secs(at.saturating_sub(now))),
+            None => tx.cancel_wake(BOOK_TIMER),
+        }
+    }
+
+    pub fn set_lock_after(&mut self, policy: LockAfter) {
+        if policy == self.books.lock_after {
+            return;
+        }
+        // Check both deadlines. Making a duration longer can never revive an expired key.
+        self.lock_if_time_is_up();
+        self.books.window_guard.change(self.books.lock_after, policy, self.vault_now());
+        self.books.lock_after = policy;
+        if let Some(sec) = &mut self.books.security {
+            sec.window = policy.seconds();
+        }
+        if let Some(store) = &self.store {
+            store.run(Job::Expire { policy, guard: self.books.window_guard });
+        }
+        self.arm_lock_timer();
+        self.lock_if_time_is_up();
+        self.remember_view_now();
+    }
+}
+
+#[cfg(test)]
+#[path = "inactivity_tests.rs"]
+mod tests;

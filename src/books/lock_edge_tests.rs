@@ -225,7 +225,7 @@ fn a_book_left_in_the_background_asks_again_when_its_time_is_up() {
     vault.set_now(t0 + HOUR);
     switch(&mut rt, "Private");
     assert!(!rt.state.is_locked());
-    assert_eq!(rt.state.security().map(|s| (s.unlocked_at, s.window)), Some((t0, 12 * HOUR)), "the unlock it had, not a new or an endless one");
+    assert_eq!(rt.state.security().map(|s| (s.last_active, s.window)), Some((t0, 12 * HOUR)), "the unlock it had, not a new or an endless one");
     assert_eq!(rt.state.security().and_then(|s| s.locks_at(LockAfter::Hours12)), Some(t0 + 12 * HOUR));
     switch(&mut rt, "Home");
     // Past the window, with Home on screen: the switcher lists it as locked.
@@ -233,7 +233,7 @@ fn a_book_left_in_the_background_asks_again_when_its_time_is_up() {
     rt.update(|s, _| s.toggle_switcher());
     settle(&mut rt);
     let e = private(&rt);
-    assert!(e.locked && e.net_worth.is_none(), "locked, not counted");
+    assert!(e.protection == Some(super::switcher::Protection::Locked) && e.net_worth.is_none(), "locked, not counted");
     rt.update(|s, _| s.toggle_switcher());
     switch(&mut rt, "Private");
     assert!(rt.state.is_locked() && rt.state.data.accounts.is_empty(), "switching to it gives the lock screen");
@@ -245,7 +245,7 @@ fn a_book_left_in_the_background_asks_again_when_its_time_is_up() {
     vault.set_now(t0 + 500 * HOUR);
     rt.update(|s, _| s.refresh_books());
     settle(&mut rt);
-    assert!(!private(&rt).locked);
+    assert!(private(&rt).protection.is_none());
     switch(&mut rt, "Private");
     assert!(!rt.state.is_locked());
 }
@@ -293,9 +293,9 @@ fn a_password_change_that_fails_leaves_the_window_and_touch_id_as_they_were() {
     vault.set_now(t0 + HOUR);
     change(&mut rt, "wrong");
     assert!(rt.state.books.password_form.as_ref().is_some_and(|f| f.current.error.is_some()));
-    assert_eq!(rt.state.security().map(|s| s.unlocked_at), Some(t0));
+    assert_eq!(rt.state.security().map(|s| s.last_active), Some(t0));
     let e = Envelope::parse(&file(&dir, "Private")).unwrap_or_else(|e| panic!("{e:?}"));
-    assert_eq!(vault.recall(&e).map(|(_, s)| s.unlocked_at), Some(t0), "nor in the Keychain");
+    assert_eq!(vault.recall(&e).map(|(_, s)| s.last_active), Some(t0), "nor in the Keychain");
     // The right one, but the file can't be rewritten: the password didn't change, so Touch
     // ID and the window are still there.
     let blocker = block_saves(&dir, "Private");
@@ -303,8 +303,8 @@ fn a_password_change_that_fails_leaves_the_window_and_touch_id_as_they_were() {
     assert!(rt.state.books.password_form.as_ref().is_some_and(|f| f.error.as_deref().is_some_and(|e| e.contains("wasn't changed"))));
     assert!(opens_with(&dir, "Private", "hunter2").is_ok() && salt_of(&dir, "Private") == id);
     assert!(vault.touch_id_on(&id), "Touch ID wasn't lost");
-    assert_eq!(vault.recall(&e).map(|(_, s)| s.unlocked_at), Some(t0));
-    assert_eq!(rt.state.security().map(|s| (s.unlocked_at, s.touch_id)), Some((t0, true)));
+    assert_eq!(vault.recall(&e).map(|(_, s)| s.last_active), Some(t0));
+    assert_eq!(rt.state.security().map(|s| (s.last_active, s.touch_id)), Some((t0, true)));
     // Once it can be written the change goes through, and the old key's items go.
     std::fs::remove_dir(&blocker).unwrap_or_else(|e| panic!("{e}"));
     change(&mut rt, "hunter2");
@@ -387,8 +387,11 @@ fn deleting_a_locked_book_takes_its_keychain_items_with_it() {
 fn a_locked_book_reads_locked_in_settings_and_opens_to_its_lock_screen() {
     let vault = Vault::scripted(false);
     let dir = with_private(&vault);
-    vault.set_now(vault.now() + 30 * HOUR);
-    let mut rt = launch(&dir, Some("Home"), &vault);
+    let mut rt = launch(&dir, Some("Private"), &vault);
+    rt.update(|s, _| s.lock_now());
+    settle(&mut rt);
+    rt.update(|s, _| s.switch_book("Home"));
+    settle(&mut rt);
     rt.update(|s, _| s.navigate(crate::app::Route::Settings));
     settle(&mut rt);
     rt.update(|_, tx| tx.scroll_center_in_instant("settings/page", "settings/books/Private"));

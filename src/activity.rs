@@ -1,0 +1,35 @@
+//! Check the book before input reaches a control. Rune's `last_input` also counts
+//! pointer movement and modifier syncs when a window takes focus, so it can't tell
+//! us when the book was last used. The window-wide key capture in `main` handles
+//! keystrokes, including the standard Edit menu. Money's own menu handles its
+//! commands in `menu::run`, even when AppKit took their shortcuts.
+
+use rune::{Ime, TouchPhase, Tx, WheelDelta, WindowEvent};
+
+use crate::app::App;
+
+/// Native events outside key capture. Return true to stop a late event before
+/// Rune routes it to the page, a menu or a focused field.
+pub fn window_event(s: &mut App, event: &WindowEvent, tx: &mut Tx) -> bool {
+    let input = match event {
+        WindowEvent::PointerButton { .. }
+        | WindowEvent::Touch { phase: TouchPhase::Started | TouchPhase::Ended, .. }
+        | WindowEvent::DoubleTapGesture { .. }
+        | WindowEvent::Ime(Ime::Select(_)) => true,
+        WindowEvent::Ime(Ime::Preedit(text, ..) | Ime::Commit(text)) => !text.is_empty(),
+        WindowEvent::Wheel { delta: WheelDelta::Lines { dx, dy } | WheelDelta::Points { dx, dy }, .. } => *dx != 0.0 || *dy != 0.0,
+        WindowEvent::PinchGesture { delta, .. } => *delta != 0.0,
+        WindowEvent::RotationGesture { delta, .. } => *delta != 0.0,
+        _ => false,
+    };
+    if input && s.record_activity() {
+        // A button held across the deadline must not leave a pending click.
+        tx.cancel_pointer();
+        return true;
+    }
+    false
+}
+
+#[cfg(test)]
+#[path = "activity_tests.rs"]
+mod tests;

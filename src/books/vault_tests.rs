@@ -18,7 +18,7 @@ fn the_window_keeps_the_key_for_the_set_time_and_survives_a_restart() {
     let (lock, e) = book("pw");
     assert!(v.recall(&e).is_none(), "nothing before the first unlock");
     let s = v.remember(&lock);
-    assert_eq!((s.unlocked_at, s.window, s.locks_at(v.policy())), (T0, 12 * HOUR, Some(T0 + 12 * HOUR)));
+    assert_eq!((s.last_active, s.window, s.locks_at(v.policy())), (T0, 12 * HOUR, Some(T0 + 12 * HOUR)));
     // "Quitting the app": only the Keychain (the same credentials) is left.
     let later = v.clone();
     later.set_now(T0 + 11 * HOUR);
@@ -34,7 +34,7 @@ fn the_window_keeps_the_key_for_the_set_time_and_survives_a_restart() {
 }
 
 #[test]
-fn shortening_the_time_applies_at_once_and_lengthening_from_the_next_unlock() {
+fn a_stored_window_is_capped_at_its_saved_expiry_until_explicitly_updated() {
     let v = Vault::scripted(false);
     let (lock, e) = book("pw");
     v.set_policy(LockAfter::Hour1);

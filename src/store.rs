@@ -53,6 +53,7 @@ pub fn data_dir_with(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> Option
 pub use messages::{Job, Reply};
 
 enum Msg {
+    Activity { id: String, at: u64 },
     Save { path: PathBuf, data: Box<Data> },
     Job(Job),
     /// What the folder thread found (`backups::extra`).
@@ -72,6 +73,8 @@ struct Shared {
     replies: Vec<Reply>,
     /// Jobs sent and not yet answered.
     in_flight: usize,
+    /// Suppress duplicate timer requests without waiting for unrelated backup jobs.
+    listing: usize,
     /// The backups as they stood after something changed them unasked (a save that kept a
     /// copy, a rename, a delete), not yet taken by the app.
     backups: Option<crate::backups::State>,
@@ -86,6 +89,7 @@ pub struct Store {
     shared: Arc<Mutex<Shared>>,
     thread: Option<JoinHandle<()>>,
     vault: Vault,
+    timers: Keys,
 }
 
 impl Store {
@@ -94,7 +98,7 @@ impl Store {
         Store::with_timing(root, trash, DEBOUNCE, MAX_DELAY)
     }
 
-    /// [`Store::open`] sharing `keys`: the keys of books `main` unlocked before the event loop.
+    /// Start the store using this session’s keys and the Mac’s vault.
     pub fn open_with(root: PathBuf, trash: Trash, keys: Keys, vault: Vault) -> Store {
         Store::start(root, trash, (keys, vault), DEBOUNCE, MAX_DELAY)
     }
@@ -113,6 +117,7 @@ impl Store {
 
     fn start(root: PathBuf, trash: Trash, (keys, vault): (Keys, Vault), debounce: Duration, max_delay: Duration) -> Store {
         let its_vault = vault.clone();
+        let timers = keys.clone();
         let (tx, rx) = mpsc::channel();
         let shared = Arc::new(Mutex::new(Shared::default()));
         let (r, s) = (root.clone(), shared.clone());
@@ -141,12 +146,18 @@ impl Store {
                     .run(&rx, debounce, max_delay)
             })
             .ok();
-        Store { root, tx: thread.is_some().then_some(tx), shared, thread, vault: its_vault }
+        Store { root, tx: thread.is_some().then_some(tx), shared, thread, vault: its_vault, timers }
     }
 
-    /// The data folder.
-    /// The Keychain side (the unlock window, Touch ID), shared with the store's thread: the
-    /// app changes its time-to-lock setting through this, and reads its clock.
+    pub fn activity(&self, id: String, at: u64) {
+        self.send(Msg::Activity { id, at });
+    }
+
+    pub fn next_background_lock(&self) -> Option<u64> {
+        if self.lock().listing > 0 { None } else { self.timers.next_background_lock() }
+    }
+
+    /// The app reads the clock here. The store thread handles Keychain requests.
     pub fn vault(&self) -> &Vault {
         &self.vault
     }
@@ -164,10 +175,16 @@ impl Store {
 
     /// Queues a book operation; its [`Reply`] comes back through [`Store::take_replies`].
     pub fn run(&self, job: Job) {
-        self.lock().in_flight += 1;
+        let listing = usize::from(matches!(job, Job::List));
+        {
+            let mut s = self.lock();
+            s.in_flight += 1;
+            s.listing += listing;
+        }
         if !self.send(Msg::Job(job)) {
             let mut s = self.lock();
             s.in_flight -= 1;
+            s.listing -= listing;
             s.error = Some("the background saver is not running".into());
         }
     }
@@ -330,6 +347,7 @@ impl Worker {
                 rx.recv().map_err(|_| RecvTimeoutError::Disconnected)
             };
             match msg {
+                Ok(Msg::Activity { id, at }) => self.keys.activity(&id, at, self.vault.policy()),
                 Ok(Msg::Save { path, data }) => {
                     last = Instant::now();
                     match &pending {
@@ -344,6 +362,7 @@ impl Worker {
                 }
                 Ok(Msg::Job(job)) => {
                     self.write_pending(&mut pending);
+                    let listing = usize::from(matches!(job, Job::List));
                     let asked = job.words();
                     let replies = match self.refusal(&job) {
                         Some(reply) => vec![reply],
@@ -355,6 +374,7 @@ impl Worker {
                     {
                         let mut s = self.lock();
                         s.in_flight = s.in_flight.saturating_sub(1);
+                        s.listing -= listing;
                         s.replies.extend(replies);
                     }
                     self.wake();
@@ -363,6 +383,7 @@ impl Worker {
                     self.quitting = quitting;
                     self.write_pending(&mut pending);
                     self.quitting = false;
+                    self.checkpoint_windows();
                     ack.send(()).ok();
                 }
                 Ok(Msg::Folder(answer)) => {
@@ -372,6 +393,7 @@ impl Worker {
                 }
                 Ok(Msg::Stop) => {
                     self.write_pending(&mut pending);
+                    self.checkpoint_windows();
                     return;
                 }
                 Err(RecvTimeoutError::Timeout) => self.write_pending(&mut pending),

@@ -38,6 +38,7 @@ fn listed_as(name: &str, data: &Data, size: u64, modified: SystemTime) -> BookFi
         size,
         modified: Some(modified),
         summary: Ok(BookSummary::of(data)),
+        known_locked: false,
     }
 }
 
@@ -254,7 +255,13 @@ pub const SCENES: &[Scene] = &[
     ("books-switcher-locked", |s| {
         // Home is open; Nora is encrypted and locked: named, coloured, "Locked", not counted.
         *s = family(Route::Overview);
-        lock_in_list(s, "Nora");
+        protect_in_list(s, "Nora", true);
+        s.books.switcher_open = true;
+    }),
+    ("books-switcher-protected", |s| {
+        // After launch on Home, Nora's remembered unlock hasn't been checked.
+        *s = family(Route::Overview);
+        protect_in_list(s, "Nora", false);
         s.books.switcher_open = true;
     }),
     ("books-new-password", |s| {
@@ -299,10 +306,19 @@ pub const SCENES: &[Scene] = &[
         s.books.touch_id_offer = Some("salt".into());
     }),
     ("settings-encrypted", |s| secured_scene(s, true)),
+    ("settings-lock-info", |s| {
+        secured_scene(s, true);
+        s.settings.info = Some("settings/lock-info");
+    }),
+    ("settings-password-info", |s| {
+        secured_scene(s, true);
+        s.settings.info = Some("settings/password-info");
+    }),
     ("settings-locked-book", |s| {
-        // Nora is encrypted and locked: "Locked" in All books, with Open (to its lock screen).
+        // One book locked this session and one whose remembered unlock is unknown.
         *s = family(Route::Settings);
-        lock_in_list(s, "Nora");
+        protect_in_list(s, "Nora", true);
+        protect_in_list(s, "Theo", false);
     }),
     ("settings-touch-id-off", |s| {
         // An encrypted book on a Mac with Touch ID, not turned on for it: the switch, off.
@@ -326,18 +342,19 @@ pub const SCENES: &[Scene] = &[
 /// The family's books with Nora on screen, locked.
 fn locked_scene(s: &mut App, touch_id: bool) {
     *s = family(Route::Overview);
-    lock_in_list(s, "Nora");
+    protect_in_list(s, "Nora", true);
     s.show_locked("Nora".into(), BookColor::Violet, BookIcon::PiggyBank, touch_id);
     s.books.list = family(Route::Overview).books.list;
-    lock_in_list(s, "Nora");
+    protect_in_list(s, "Nora", true);
 }
 
 /// Marks `name` in the folder's list as encrypted and not unlocked.
-fn lock_in_list(s: &mut App, name: &str) {
+fn protect_in_list(s: &mut App, name: &str, known_locked: bool) {
     for b in &mut s.books.list {
         if b.name == name {
             let (color, icon) = b.summary.as_ref().map(|x| (x.color, x.icon)).unwrap_or_default();
             b.summary = Err(ReadError::Locked { color, icon, wrong: false });
+            b.known_locked = known_locked;
         }
     }
 }
@@ -346,6 +363,6 @@ fn lock_in_list(s: &mut App, name: &str) {
 fn secured_scene(s: &mut App, touch_id: bool) {
     *s = family(Route::Settings);
     let at = s.vault_now() - 2 * 3_600;
-    s.books.security = Some(Security { id: "salt".into(), unlocked_at: at, window: 12 * 3_600, touch_id, can_touch_id: touch_id });
+    s.books.security = Some(Security { id: "salt".into(), last_active: at, window: 12 * 3_600, touch_id, can_touch_id: touch_id });
 }
 
