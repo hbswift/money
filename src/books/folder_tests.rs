@@ -83,6 +83,47 @@ fn create_and_rename_refuse_names_in_use() {
     assert!(rename(&dir.0, "Gone", "Here").is_err());
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn a_rename_vacates_the_old_name_in_the_same_move_that_claims_the_new_one() {
+    use rustix::fs::inotify::{self, CreateFlags, ReadFlags, WatchFlags};
+
+    let dir = TempDir::new("rename-outside");
+    let original = create(&dir.0, "Home", &Data::new_file()).unwrap();
+    let outside = dir.0.join("Outside.json");
+    std::fs::write(&outside, b"external replacement").unwrap();
+    let watch = inotify::init(CreateFlags::NONBLOCK).unwrap();
+    inotify::add_watch(&watch, books_dir(&dir.0), WatchFlags::CREATE | WatchFlags::DELETE | WatchFlags::MOVE).unwrap();
+    let renamed = rename(&dir.0, "Home", "Household").unwrap();
+    std::fs::rename(outside, &original).unwrap();
+    // Observe the move directly so this fails reliably for link + unlink, without
+    // needing a second thread to win the race between those two system calls.
+    let mut buf = [std::mem::MaybeUninit::uninit(); 512];
+    let mut events = inotify::Reader::new(watch, &mut buf);
+    let from = events.next().unwrap();
+    assert_eq!(from.events(), ReadFlags::MOVED_FROM);
+    let cookie = from.cookie();
+    let to = events.next().unwrap();
+    assert_eq!((to.events(), to.cookie()), (ReadFlags::MOVED_TO, cookie));
+    assert_eq!(std::fs::read(original).unwrap(), b"external replacement");
+    assert_eq!(read(&renamed).unwrap(), Data::new_file());
+}
+
+#[test]
+fn a_case_change_cannot_overwrite_a_link_at_the_new_name() {
+    let dir = TempDir::new("rename-link");
+    let original = create(&dir.0, "Home", &Data::new_file()).unwrap();
+    let dest = book_path(&dir.0, "home");
+    if dest.exists() { return; } // These are already one entry on a case-insensitive volume.
+    for target in [&original, &dir.0.join("missing")] {
+        std::os::unix::fs::symlink(target, &dest).unwrap();
+        assert!(matches!(rename(&dir.0, "Home", "home"), Err(PlaceError::Exists)));
+        assert_eq!(&std::fs::read_link(&dest).unwrap(), target);
+        assert!(original.is_file());
+        std::fs::remove_file(&dest).unwrap();
+    }
+}
+
 #[test]
 fn import_reads_first_and_copies_without_touching_the_original() {
     let dir = TempDir::new("import");

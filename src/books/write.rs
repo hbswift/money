@@ -180,23 +180,27 @@ impl std::fmt::Display for PlaceError {
     }
 }
 
-/// Puts `from` at `to` only if nothing is at `to`: a hard link (which can't overwrite), then
-/// the old name removed. On a disk without hard links, an exclusive rename.
+/// Moving a book must consume its old name and claim the new one in the same operation.
+/// Unlinking the old name after a hard link could remove someone else's replacement.
 pub fn move_no_clobber(from: &Path, to: &Path) -> Result<(), PlaceError> {
-    match std::fs::hard_link(from, to) {
-        Ok(()) => std::fs::remove_file(from).map_err(|e| {
-            // The old name couldn't be removed: take the new one away again, so the file has
-            // one name (the old one) and the move simply didn't happen.
-            std::fs::remove_file(to).ok();
-            PlaceError::Io(e)
-        }),
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(PlaceError::Exists),
-        Err(_) => {
-            use rustix::fs::{CWD, RenameFlags, renameat_with};
-            renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE).map_err(|e| {
-                if e == rustix::io::Errno::EXIST { PlaceError::Exists } else { PlaceError::Io(e.into()) }
-            })
+    use rustix::fs::{CWD, RenameFlags, renameat_with};
+    renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE).map_err(|e| {
+        if e == rustix::io::Errno::EXIST { PlaceError::Exists } else { PlaceError::Io(e.into()) }
+    })
+}
+
+/// New copies can also land on backup volumes that support hard links but lack exclusive
+/// rename. Only the private temp name is ours to clean up after the link succeeds.
+fn publish_new(tmp: &Path, path: &Path) -> Result<(), PlaceError> {
+    match move_no_clobber(tmp, path) {
+        Err(PlaceError::Io(e)) if matches!(e.kind(), std::io::ErrorKind::Unsupported | std::io::ErrorKind::InvalidInput) => {
+            std::fs::hard_link(tmp, path).map_err(|e| {
+                if e.kind() == std::io::ErrorKind::AlreadyExists { PlaceError::Exists } else { PlaceError::Io(e) }
+            })?;
+            std::fs::remove_file(tmp).ok();
+            Ok(())
         }
+        result => result,
     }
 }
 
@@ -211,7 +215,7 @@ pub fn create_checked<T>(path: &Path, bytes: &[u8], check: impl FnOnce(&Path) ->
         return Err(PlaceError::Exists);
     }
     let tmp = write_tmp(path, bytes).map_err(PlaceError::Io)?;
-    let placed = check(&tmp).map_err(PlaceError::Io).and_then(|checked| move_no_clobber(&tmp, path).map(|()| checked));
+    let placed = check(&tmp).map_err(PlaceError::Io).and_then(|checked| publish_new(&tmp, path).map(|()| checked));
     if placed.is_err() {
         std::fs::remove_file(&tmp).ok();
     }

@@ -19,6 +19,19 @@ fn temp_files_are_this_processs_own_and_never_books() {
 }
 
 #[test]
+fn a_new_copy_never_replaces_a_file_created_while_it_was_being_checked() {
+    let dir = TempDir::new("write-new");
+    let path = dir.0.join("Copy.json");
+    let result = create_checked(&path, b"local", |tmp| {
+        assert_eq!(std::fs::read(tmp)?, b"local");
+        std::fs::write(&path, b"outside")
+    });
+    assert!(matches!(result, Err(PlaceError::Exists)));
+    assert_eq!(std::fs::read(path).unwrap(), b"outside");
+    assert_eq!(dir.files(), ["Copy.json"]);
+}
+
+#[test]
 fn a_save_reads_its_file_back_before_it_replaces_the_book() {
     let dir = TempDir::new("write-verify");
     let path = book_path(&dir.0, "Home");

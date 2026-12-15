@@ -4,8 +4,8 @@
 //!
 //! `<data folder>/Books/<Name>.json` is one book; the folder is the whole list. Every write is
 //! atomic (a `.tmp` beside the file, fsync, rename), and nothing here ever replaces a file that
-//! holds another book: creating and renaming refuse a name that exists (a hard link, which
-//! can't overwrite, where the disk has them).
+//! holds another book. An exclusive rename claims the destination in the same step as
+//! removing the old name. New files may also be published by linking a private temp file.
 
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -309,16 +309,13 @@ pub fn rename(root: &Path, from: &str, to: &str) -> Result<PathBuf, PlaceError> 
     if from == to {
         return Ok(new);
     }
-    if from.to_lowercase() == to.to_lowercase() {
-        // The same file on a disk that ignores case; a different one where case matters.
-        let same_file = match (std::fs::canonicalize(&old), std::fs::canonicalize(&new)) {
-            (Ok(a), Ok(b)) => a == b,
-            (_, Err(_)) => true,
-            _ => false,
-        };
-        if !same_file {
-            return Err(PlaceError::Exists);
-        }
+    // On a case-insensitive disk the two spellings can already name the same entry.
+    // A missing destination or a symlink (even to the old name) never qualifies.
+    if from.to_lowercase() == to.to_lowercase()
+        && std::fs::symlink_metadata(&old).is_ok_and(|m| m.is_file())
+        && std::fs::symlink_metadata(&new).is_ok_and(|m| m.is_file())
+        && matches!((std::fs::canonicalize(&old), std::fs::canonicalize(&new)), (Ok(a), Ok(b)) if a == b)
+    {
         std::fs::rename(&old, &new).map_err(PlaceError::Io)?;
         return Ok(new);
     }
