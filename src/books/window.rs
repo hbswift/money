@@ -66,8 +66,8 @@ impl LockAfter {
 /// A shorter duration followed by a longer one must not resurrect an expired item.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WindowGuard {
-    generation: u64,
-    expired_through: u64,
+    pub(super) generation: u64,
+    pub(super) expired_through: u64,
 }
 
 impl WindowGuard {
