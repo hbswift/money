@@ -72,7 +72,7 @@ fn an_encrypted_book_is_kept_encrypted_exactly_as_it_was() {
     let home = list(&dir.0, NaiveDate::from_ymd_opt(2026, 11, 20).unwrap()).live("Home").cloned().unwrap_or_else(|| panic!("no history"));
     assert!(home.copies[0].encrypted);
     assert_eq!(std::fs::read(&home.copies[0].path).unwrap_or_default(), before);
-    assert!(readable(&dir.0, "Home", NaiveDate::from_ymd_opt(2026, 11, 20).unwrap()).is_empty());
+    assert!(readable(&dir.0, "Home", NaiveDate::from_ymd_opt(2026, 11, 20).unwrap()).unwrap().is_empty());
 }
 
 #[test]
@@ -126,6 +126,7 @@ fn a_deleted_books_copies_stay_sixty_days_then_go() {
     assert_eq!(gone[0].copies.iter().map(|c| c.kept).collect::<Vec<_>>(), vec![Kept::Daily, Kept::Daily, Kept::Monthly]);
     assert_eq!(gone[0].deadline(), Date::new(2027, 1, 3));
     assert_eq!(state.live("Cabin").map(|h| h.copies.len()), Some(1));
+    assert_eq!(readable(&dir.0, "Cabin", at(2027, 1, 2, 9, 0).date()).unwrap(), [state.live("Cabin").unwrap().copies[0].path.clone()]);
     let dir_of_deleted = gone[0].dir.clone();
     // On the deadline they go.
     let after = list(&dir.0, NaiveDate::from_ymd_opt(2027, 1, 3).unwrap());
@@ -146,8 +147,8 @@ fn readable_copies_are_counted_and_removed_and_encrypted_ones_stay() {
     crate::books::write::replace(&path, &edited(3), Some(&lock), || keep(&dir.0, "Home", &path, &edited(3), None, at(2026, 11, 16, 18, 40)).map(|_| ())).unwrap_or_else(|e| panic!("{e}"));
     crate::books::write::replace(&path, &edited(4), Some(&lock), || keep(&dir.0, "Home", &path, &edited(4), Some(&lock), at(2026, 11, 19, 19, 15)).map(|_| ())).unwrap_or_else(|e| panic!("{e}"));
     let today = NaiveDate::from_ymd_opt(2026, 11, 20).unwrap();
-    assert_eq!(readable(&dir.0, "Home", today).len(), 3);
-    assert_eq!(remove_readable(&dir.0, "Home", today), (3, 0));
+    assert_eq!(readable(&dir.0, "Home", today).unwrap().len(), 3);
+    assert_eq!(remove_readable(&dir.0, "Home", today).unwrap(), (3, 0));
     let home = list(&dir.0, today).live("Home").cloned().unwrap_or_else(|| panic!("no history"));
     assert_eq!(home.copies.len(), 1);
     assert!(home.copies[0].encrypted);
@@ -257,7 +258,68 @@ fn a_catalog_that_cant_be_read_doesnt_stop_the_copy() {
     std::fs::create_dir_all(backups_dir(&dir.0).join(CATALOG)).unwrap_or_else(|e| panic!("{e}"));
     assert!(Catalog::load(&dir.0, NaiveDate::from_ymd_opt(2026, 11, 20).unwrap()).is_err());
     assert!(matches!(save(&dir.0, "Home", &edited(1), at(2026, 11, 20, 9, 0)), Keep::Copy(_)));
-    assert_eq!(copies_in(&backups_dir(&dir.0).join("Home")).len(), 1);
+    let today = at(2026, 11, 20, 9, 0).date();
+    let copies = copies_in(&backups_dir(&dir.0).join("Home"));
+    assert_eq!(copies.len(), 1);
+    assert!(readable(&dir.0, "Home", today).is_err());
+    assert!(remove_readable(&dir.0, "Home", today).is_err());
+    assert!(copies[0].1.is_file());
+    // Retry after the catalog becomes accessible. Discovery finds the copy
+    // that was kept without a catalog, and removal can now be confirmed.
+    std::fs::remove_dir(backups_dir(&dir.0).join(CATALOG)).unwrap();
+    assert_eq!(readable(&dir.0, "Home", today).unwrap(), [copies[0].1.clone()]);
+    assert_eq!(remove_readable(&dir.0, "Home", today).unwrap(), (1, 0));
+    assert!(readable(&dir.0, "Home", today).unwrap().is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn unreadable_folders_and_files_prevent_even_partial_removal_until_checked() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = TempDir::new("history-inspection");
+    let root = &dir.0;
+    write(&book_path(root, "Home"), &Data::new_file()).unwrap();
+    save(root, "Home", &edited(1), at(2026, 11, 19, 9, 0));
+    save(root, "Home", &edited(2), at(2026, 11, 20, 9, 0));
+    let today = at(2026, 11, 20, 9, 0).date();
+    let files = readable(root, "Home", today).unwrap();
+    assert_eq!(files.len(), 2);
+    let inaccessible = &files[1];
+    let stamp = inaccessible.parent().unwrap();
+    for (path, lost_catalog) in [(inaccessible.as_path(), false), (stamp, false), (stamp.parent().unwrap(), false), (stamp, true)] {
+        // Also check adoption of an inaccessible history after catalog loss.
+        if lost_catalog {
+            std::fs::remove_file(backups_dir(root).join(CATALOG)).unwrap();
+        }
+        let original = std::fs::metadata(path).unwrap().permissions();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o000)).unwrap();
+        // A privileged test user may still be able to read.
+        if std::fs::read(inaccessible).is_err() {
+            assert!(readable(root, "Home", today).is_err());
+            assert!(remove_readable(root, "Home", today).is_err());
+        }
+        std::fs::set_permissions(path, original).unwrap();
+        assert!(files.iter().all(|file| file.is_file()));
+        assert_eq!(readable(root, "Home", today).unwrap().len(), 2);
+    }
+    // Once every copy is readable, individual unlink failures are counted.
+    let damaged = backups_dir(root).join("Home/2026-11-18 090000/Home.json");
+    std::fs::create_dir_all(damaged.parent().unwrap()).unwrap();
+    std::fs::write(&damaged, b"{ broken").unwrap();
+    let original = std::fs::metadata(stamp).unwrap().permissions();
+    std::fs::set_permissions(stamp, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let denied = std::fs::write(stamp.join("probe"), b"x").is_err();
+    let result = remove_readable(root, "Home", today).unwrap();
+    std::fs::set_permissions(stamp, original).unwrap();
+    if denied {
+        assert_eq!(result, (1, 1));
+        assert_eq!(readable(root, "Home", today).unwrap(), std::slice::from_ref(inaccessible));
+        assert_eq!(remove_readable(root, "Home", today).unwrap(), (1, 0));
+    } else {
+        assert_eq!(result, (2, 0));
+    }
+    assert!(files.iter().all(|file| !file.exists()));
+    assert_eq!(std::fs::read(damaged).unwrap(), b"{ broken");
 }
 
 #[test]
@@ -329,8 +391,8 @@ fn a_link_in_the_history_is_never_followed() {
     let state = list(&dir.0, day);
     assert!(state.books.iter().all(|h| h.copies.is_empty()), "nothing through a link is listed as a copy");
     // Readable copies (none: Home's folder is a link).
-    assert!(readable(&dir.0, "Home", day).is_empty());
-    assert_eq!(remove_readable(&dir.0, "Home", day), (0, 0));
+    assert!(readable(&dir.0, "Home", day).unwrap().is_empty());
+    assert_eq!(remove_readable(&dir.0, "Home", day).unwrap(), (0, 0));
     // The temp-file sweep.
     sweep_temps(&dir.0);
     // A save of Home keeps its copy in a folder of its own, not through the link.
