@@ -32,3 +32,22 @@ fn an_amount_that_reads_zero_as_shown_has_no_gain_or_loss_colour() {
     assert_eq!(MoneyText::new(cents(-50), "$").change().compact().ink(&k), crate::ui::loss(&k));
     assert_eq!(MoneyText::new(cents(-25), "$").ink(&k), crate::ui::loss(&k), "with cents it reads −$0.25");
 }
+
+#[test]
+fn a_headline_that_reads_zero_takes_the_ordinary_ink_in_both_themes() {
+    // Net worth −$0.25 and household take-home −$0.24 read "$0" in the loss colour; a net
+    // refund of $0.25 read "$0" under Spent in the gain colour.
+    for (scene, key) in [("networth-headline-zero", "networth/headline"), ("pay-household-zero", "pay/household-take-home"), ("cashflow-refund-zero", "cashflow/spent")] {
+        let setup = crate::scenes().into_iter().find(|(n, _)| *n == scene).map(|(_, f)| f).unwrap_or_else(|| panic!("{scene}"));
+        for dark in [false, true] {
+            let mut app = crate::app::App::scene(crate::model::Data::new_file(), crate::app::Route::Overview);
+            setup(&mut app);
+            let mut rt = crate::testutil::runtime_with(app, dark);
+            rt.frame(0.0);
+            crate::testutil::frames(&mut rt, 2);
+            let e = rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("{scene}: {key}"));
+            assert_eq!(e.text.as_deref(), Some("$0"), "{scene}");
+            assert_eq!(e.text_color, Some(crate::ui::theme::kit(dark).c.text_base), "{scene}, dark {dark}");
+        }
+    }
+}

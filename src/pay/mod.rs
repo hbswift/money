@@ -92,6 +92,17 @@ fn tax_scene(s: &mut App, filing: Option<Filing>, state: &str) {
 pub const SCENES: &[Scene] = &[
     ("pay", paid_scene),
     ("pay-empty", |s| *s = App::scene(Data::new_file(), Route::Pay)),
+    ("pay-household-zero", |s| {
+        // Two people each taking home −$0.12 a year: the household's −$0.24 reads "$0", in the
+        // ordinary ink.
+        let mut d = Data::new_file();
+        let from = crate::model::Date::new(2026, 1, 1).unwrap_or(demo::today());
+        for name in ["Alex", "Sam"] {
+            let id = d.add_person(name, crate::model::pay::Frequency::Monthly, Money::from_units(12_000), from);
+            d.save_pay_line(id, None, "Parking", crate::model::pay::LineKind::AfterTax, crate::model::pay::Value::Amount(Money::from_cents(100_001)));
+        }
+        *s = App::scene(d, Route::Pay);
+    }),
     ("pay-second", |s| {
         // The second person of a couple's book.
         paid_scene(s);

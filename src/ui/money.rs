@@ -45,7 +45,7 @@ pub fn owed_words(amount: Money, symbol: &str) -> String {
 /// [`owed_words`] in whole units (`$120 credit`).
 pub fn owed_words_whole(amount: Money, symbol: &str) -> String {
     // A credit under half a unit rounds to nothing: "$0", not "$0 credit".
-    if amount.is_negative() && amount.abs().cents() >= 50 { format!("{} credit", amount.abs().format_whole(symbol)) } else { amount.abs().format_whole(symbol) }
+    if amount.is_negative_whole() { format!("{} credit", amount.abs().format_whole(symbol)) } else { amount.abs().format_whole(symbol) }
 }
 
 fn huge(amount: Money) -> bool {
@@ -150,7 +150,7 @@ impl MoneyText {
         let m = self.amount;
         // Zero as shown: under half a unit reads "$0" in whole units and compact alike
         // (compact writes whole units below a thousand), so it has no gain or loss colour.
-        let reads_zero = m.is_zero() || ((self.whole || self.compact) && m.abs().cents() < 50);
+        let reads_zero = m.is_zero() || ((self.whole || self.compact) && m.reads_zero_whole());
         match self.tone {
             _ if reads_zero && self.tone == Tone::Plain => k.c.text_base,
             _ if reads_zero => k.c.text_muted,

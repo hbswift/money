@@ -17,6 +17,13 @@ pub const SCENES: &[Scene] = &[
         data.record_balance(demo::today(), id, Money::from_units(-50));
         *s = App::scene(data, Route::NetWorth);
     }),
+    ("networth-headline-zero", |s| {
+        // Net worth −$0.25 reads "$0" in the headline: the ordinary ink, not the loss colour.
+        let mut data = Data::new_file();
+        let id = data.add_account("Spending", AccountCategory::Cash);
+        data.record_balance(demo::today(), id, Money::from_cents(-25));
+        *s = App::scene(data, Route::NetWorth);
+    }),
     ("networth-archived", |s| {
         *s = App::scene(demo::data(), Route::NetWorth);
         s.networth.show_archived = true;

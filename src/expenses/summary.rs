@@ -78,7 +78,7 @@ fn nothing_words(w: &Window) -> String {
 
 /// Keep the compact summaries, except when rounding would turn a real amount into zero.
 pub(super) fn small(value: Money) -> bool {
-    !value.is_zero() && value.abs().cents() < 50
+    !value.is_zero() && value.reads_zero_whole()
 }
 
 pub(super) fn rounded(value: Money, sym: &str) -> String {

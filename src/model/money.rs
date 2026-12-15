@@ -76,6 +76,17 @@ impl Money {
         self.0 > 0
     }
 
+    /// Whether the amount reads as zero in whole units (`$0`: under half a unit either way, as
+    /// [`Money::format_whole`] rounds). Such a figure takes no gain or loss colour and no minus.
+    pub const fn reads_zero_whole(self) -> bool {
+        self.0.unsigned_abs() < 50
+    }
+
+    /// Whether the amount reads below zero in whole units: negative and not `$0` as shown.
+    pub const fn is_negative_whole(self) -> bool {
+        self.0 < 0 && !self.reads_zero_whole()
+    }
+
     pub const fn abs(self) -> Money {
         Money(self.0.saturating_abs())
     }
