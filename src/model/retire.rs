@@ -12,7 +12,8 @@
 //!   later, and takes the first move whose plan lasts. Nobody retires before their age now: the
 //!   moves start where the first person not yet past their age reaches now (so a couple keeps
 //!   the gap between their ages), and someone already past their age retires now whatever the
-//!   move and bounds nothing ([`retire_ages`]; the owner's call, 14 December 2026).
+//!   move, in the ages reported too, and bounds neither end of the search ([`retire_ages`];
+//!   the owner's call, 14 December 2026). Only when everyone is past do all move, from now.
 //!   Retirement ages set to the answer give exactly the plan it was found with, and the same
 //!   answer again.
 //! - *Before retirement* each counted account moves as in Projections under the chosen
@@ -303,10 +304,29 @@ pub struct Answer {
     pub four_percent: FourPercent,
 }
 
-/// The age each person retires at when everyone's typed age moves by `shift` years: never
-/// before their age now (someone already past the age retires now).
+/// The age each person retires at when the typed ages move by `shift` years: never before
+/// their age now. Those not yet past their typed age move; while anyone does, someone already
+/// past theirs is held at their age now whatever the shift (they retire now). Only with
+/// everyone past do all move, from now.
 pub fn retire_ages(r: &Retirement, this_year: i32, shift: i32) -> Vec<u32> {
-    r.people.iter().map(|p| (p.retire_age as i32 + shift).max(this_year - p.born).max(0) as u32).collect()
+    let anyone_moves = r.people.iter().any(|p| !past(p, this_year));
+    r.people
+        .iter()
+        .map(|p| {
+            let now = age_in(p, this_year);
+            if anyone_moves && past(p, this_year) { now as u32 } else { (p.retire_age as i32 + shift).max(now) as u32 }
+        })
+        .collect()
+}
+
+/// A person's age in `this_year` (never below zero).
+fn age_in(p: &Retiree, this_year: i32) -> i32 {
+    (this_year - p.born).max(0)
+}
+
+/// Whether a person's typed age has passed (someone exactly at it hasn't).
+fn past(p: &Retiree, this_year: i32) -> bool {
+    (p.retire_age as i32) < age_in(p, this_year)
 }
 
 /// Runs the test: `shift` moves everyone's retirement by that many years (negative: earlier).
@@ -428,16 +448,16 @@ pub fn plan(r: &Retirement, pots: &[Pot], this_year: i32, shift: i32) -> Plan {
 /// The plan as asked, the earliest retirement that lasts, and the 4% rule beside them.
 pub fn answer(r: &Retirement, pots: &[Pot], this_year: i32) -> Answer {
     let asked = plan(r, pots, this_year, 0);
-    // Move the typed ages together, from the shift that brings the first person not yet past
-    // their age to now (keeping the gap between the two), to the one that takes the first to
-    // the oldest age allowed. Someone already past their age retires now whatever the shift
-    // and bounds nothing; with everyone past, the search starts at now. (Someone exactly at
-    // their age does bound: it is what Try leaves a partner it brought to now at, and the
-    // answer must be the same once it is pressed.)
-    let age = |p: &Retiree| (this_year - p.born).max(0);
-    let short: Vec<i32> = r.people.iter().filter(|p| p.retire_age as i32 >= age(p)).map(|p| age(p) - p.retire_age as i32).collect();
-    let soonest = short.iter().copied().max().unwrap_or(0);
-    let latest = r.people.iter().map(|p| MAX_RETIRE_AGE as i32 - p.retire_age as i32).min().unwrap_or(i32::MIN);
+    // Move the typed ages of those not yet past theirs together, from the shift that brings
+    // the first of them to now (keeping the gap between them), to the one that takes the first
+    // to the oldest age allowed. Someone already past their age is held at now whatever the
+    // shift ([`retire_ages`]) and bounds neither end; with everyone past, all move, from now.
+    // (Someone exactly at their age does bound: it is what Try leaves a partner it brought to
+    // now at, and the answer must be the same once it is pressed.)
+    let movers: Vec<&Retiree> = r.people.iter().filter(|p| !past(p, this_year)).collect();
+    let bounding: Vec<&Retiree> = if movers.is_empty() { r.people.iter().collect() } else { movers.clone() };
+    let soonest = movers.iter().map(|p| age_in(p, this_year) - p.retire_age as i32).max().unwrap_or(0);
+    let latest = bounding.iter().map(|p| MAX_RETIRE_AGE as i32 - p.retire_age as i32).min().unwrap_or(i32::MIN);
     let earliest = (!r.people.is_empty()).then(|| (soonest..=latest).find(|&shift| plan(r, pots, this_year, shift).lasts())).flatten()
         .map(|shift| retire_ages(r, this_year, shift));
     let needs = Money::from_cents(r.monthly_spend.cents().saturating_mul(12 * 25));

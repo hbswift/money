@@ -506,6 +506,29 @@ fn a_partner_past_their_age_is_retired_now_and_nothing_contradicts_the_verdict()
 }
 
 #[test]
+fn a_partner_past_their_age_stays_now_when_the_earliest_is_later() {
+    // Too little saved: it said "…10 years later, at 75, with your partner retiring at 75" and
+    // offered "Try 75 & 75", moving a partner who is already retired.
+    let mut rt = tall(couple_one_past(500_000));
+    assert_eq!(name_of(&rt, "retirement/verdict"), "Shortfall if you retire at 65, with your partner retiring now (at 67)");
+    let a = rt.state.data.retirement_answer(demo::today()).unwrap_or_else(|| panic!("ready"));
+    let e = a.earliest.clone().unwrap_or_else(|| panic!("a later age works"));
+    assert!(e[0] > 65 && e[1] == 67, "{e:?}");
+    let n = e[0] - 65;
+    assert_eq!(
+        name_of(&rt, "retirement/earliest"),
+        format!("Your partner\u{2019}s age to retire at, 65, has passed, so the test retires them now. The earliest that works is {n} years later, at {}, with your partner retiring now (at 67).", e[0])
+    );
+    assert!(shows_text(&rt.accessibility_json(), &format!("Try {} & 67", e[0])));
+    rt.click("retirement/try-age");
+    frames(&mut rt, 2);
+    let ages: Vec<u32> = rt.state.data.retire.people.iter().map(|p| p.retire_age).collect();
+    assert_eq!(ages, e);
+    assert!(rt.find("retirement/try-age").is_none());
+    assert_eq!(name_of(&rt, "retirement/verdict"), format!("On track to retire at {}, with your partner retiring now (at 67)", e[0]));
+}
+
+#[test]
 fn both_partners_past_their_ages_retire_now() {
     let mut d = couple_one_past(2_000_000);
     d.retire.people[0].born = demo::today().year() - 68;

@@ -292,12 +292,72 @@ fn a_partner_past_their_age_retires_now_and_doesnt_bound_the_earliest() {
     let shift = e[0] as i32 - 65;
     assert!(((56 - 65)..shift).all(|s| !plan(&r, &pots, 2026, s).lasts()));
     assert!(plan(&r, &pots, 2026, shift).lasts());
-    // With little saved the answer is later, never earlier than the plan that works.
-    let (r, pots) = couple_one_past(600_000.0);
-    let a = answer(&r, &pots, 2026);
-    if let Some(e) = a.earliest {
-        assert!(e.iter().zip(&a.asked_ages).all(|(e, asked)| e >= asked) || a.asked.lasts());
+}
+
+/// Asserts what every answer must be for a couple whose second person is past their age: that
+/// partner held at their age now, the first at their typed age moved, the plan found lasting,
+/// and pressing Try (those ages typed) giving the same answer again.
+fn held_now_and_stable(r: &Retirement, pots: &[Pot]) -> Vec<u32> {
+    let a = answer(r, pots, 2026);
+    let e = a.earliest.clone().unwrap_or_else(|| panic!("no age found for {:?}", r.people));
+    assert_eq!(e[1], (2026 - r.people[1].born) as u32, "the partner past their age retires now: {e:?}");
+    let shift = e[0] as i32 - r.people[0].retire_age as i32;
+    assert!(plan(r, pots, 2026, shift).lasts());
+    assert_eq!(retire_ages(r, 2026, shift), e);
+    let mut tried = r.clone();
+    for (p, age) in tried.people.iter_mut().zip(&e) {
+        p.retire_age = *age;
     }
+    let again = answer(&tried, pots, 2026);
+    assert!(again.asked.lasts());
+    assert_eq!(again.earliest, Some(e.clone()));
+    e
+}
+
+#[test]
+fn a_partner_past_their_age_stays_now_when_the_answer_is_later() {
+    // 56 and 67, both typed 65, too little saved: Sam is already retired. The answer moved Sam
+    // too ("…at 70, with your partner retiring at 70").
+    let (mut r, _) = couple_one_past(0.0);
+    r.monthly_spend = usd(1_000);
+    r.inflation_bp = 0;
+    r.growth_after_bp = 0;
+    let pots = [pot(300_000.0, TaxTreatment::Free)];
+    let a = answer(&r, &pots, 2026);
+    assert!(!a.asked.lasts());
+    assert_eq!(a.asked_ages, [65, 67]);
+    assert_eq!(held_now_and_stable(&r, &pots), [70, 67]);
+    // Every shift between asked and answer runs short.
+    assert!((0..5).all(|s| !plan(&r, &pots, 2026, s).lasts()));
+}
+
+#[test]
+fn a_partner_past_their_age_doesnt_cap_how_late_the_other_can_retire() {
+    // 44 and 79, typed 45 and 78: retiring at 79 lasts exactly, but the search stopped at
+    // 110 − 78 years of shift (Alex at 77) and found nothing.
+    let r = Retirement {
+        people: vec![Retiree { name: String::new(), born: 2026 - 44, retire_age: 45 }, Retiree { name: String::new(), born: 2026 - 79, retire_age: 78 }],
+        monthly_spend: usd(1_000),
+        inflation_bp: 0,
+        growth_after_bp: 0,
+        end_age: 95,
+        ..Retirement::default()
+    };
+    let pots = [pot(192_000.0, TaxTreatment::Free)];
+    assert_eq!(held_now_and_stable(&r, &pots), [79, 79]);
+    // 50 and 86, typed 60 and 85: Alex retiring at 92 lasts.
+    let (mut r, _) = couple_one_past(0.0);
+    r.people = vec![Retiree { name: String::new(), born: 1976, retire_age: 60 }, Retiree { name: String::new(), born: 1940, retire_age: 85 }];
+    let pots = [pot(600_000.0, TaxTreatment::Free)];
+    assert!(plan(&r, &pots, 2026, 32).lasts());
+    let e = held_now_and_stable(&r, &pots);
+    assert!(e[0] > 85 && e[0] <= 92, "{e:?}");
+    // Reversed, the same answer reversed.
+    let mut reversed = r.clone();
+    reversed.people.reverse();
+    let mut back = answer(&reversed, &pots, 2026).earliest.unwrap();
+    back.reverse();
+    assert_eq!(back, e);
 }
 
 #[test]
