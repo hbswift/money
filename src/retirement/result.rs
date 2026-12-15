@@ -30,23 +30,25 @@ pub(super) fn build(s: &App, k: &Kit, answer: Option<&Answer>, width: f32, narro
     body.child(shortcuts(s, k, width).mt(15.0)).child(rule(s, k, a).mt(16.0))
 }
 
-/// Ages in the model are relative to the requested ages, even when
-/// the person has already passed the age originally entered.
-fn ages(s: &App, shift: i32) -> String {
+/// How the ages a plan retires each person at read (`model::retire::retire_ages`: never
+/// before their age now): `at 62`, `now (at 67)`, `at 62, with your partner retiring now (at
+/// 67)`. The two need not fall in the same year.
+fn ages(s: &App, ages: &[u32]) -> String {
     let people = &s.retirement_preview().people;
-    let at = |i: usize| (people[i].retire_age as i32 + shift).max(0);
-    let now = s.today.year() - people[0].born;
-    match people.len() {
-        // The two chosen retirement ages need not fall in the same year.
-        2 => format!("at {}, with your partner retiring at {}", at(0), at(1)),
-        _ if at(0) <= now => format!("now (at {now})"),
-        _ => format!("at {}", at(0)),
+    let one = |i: usize| {
+        let now = (s.today.year() - people.get(i).map_or(s.today.year(), |p| p.born)).max(0) as u32;
+        let at = ages.get(i).copied().unwrap_or(now);
+        if at <= now { format!("now (at {now})") } else { format!("at {at}") }
+    };
+    match ages.len() {
+        2 => format!("{}, with your partner retiring {}", one(0), one(1)),
+        _ => one(0),
     }
 }
 
 fn status(s: &App, k: &Kit, a: &Answer, narrow: bool) -> El {
     let r = s.retirement_preview();
-    let timing = ages(s, 0);
+    let timing = ages(s, &a.asked_ages);
     let end = r.end_age;
     let (summary, heading) = match a.asked.runs_out_at {
         _ if !a.asked.tested() => (
@@ -82,33 +84,40 @@ fn status(s: &App, k: &Kit, a: &Answer, narrow: bool) -> El {
 fn earliest(s: &App, k: &Kit, a: &Answer) -> El {
     let r = s.retirement_preview();
     let single = r.people.len() == 1;
-    let typed = r.people[0].retire_age;
-    let now = (s.today.year() - r.people[0].born).max(0) as u32;
-    let asked = if single { typed.max(now) } else { typed };
-    let mut words = match a.earliest {
-        Some(e) if e < asked && single => format!("With these assumptions, you could retire as early as {e}."),
-        Some(e) if e < asked => format!("The earliest you could retire is {}.", ages(s, e as i32 - typed as i32)),
-        Some(e) if single && e == asked && e == now => "Now is the earliest there is.".to_owned(),
+    let now: Vec<u32> = r.people.iter().map(|p| (s.today.year() - p.born).max(0) as u32).collect();
+    // What the plan as asked retires each at (the age typed, or now once it has passed), and
+    // the earliest that lasts: the sentence and the button compare these, never the typed ages.
+    let asked = &a.asked_ages;
+    let all_now = |ages: &[u32]| ages.iter().zip(&now).all(|(a, n)| a <= n);
+    let mut words = match &a.earliest {
+        Some(e) if e == asked && all_now(e) => "Now is the earliest there is.".to_owned(),
         Some(e) if e == asked => "This is the earliest retirement that covers the full plan.".to_owned(),
+        Some(e) if e.iter().zip(asked).all(|(e, a)| e <= a) && single => format!("With these assumptions, you could retire as early as {}.", e[0]),
+        Some(e) if e.iter().zip(asked).all(|(e, a)| e <= a) => format!("The earliest you could retire is {}.", ages(s, e)),
         Some(e) => {
-            let n = e - asked;
-            format!("The earliest that works is {n} year{} later, {}.", if n == 1 { "" } else { "s" }, ages(s, e as i32 - typed as i32))
+            let n = e.iter().zip(asked).map(|(e, a)| e.saturating_sub(*a)).max().unwrap_or(0);
+            format!("The earliest that works is {n} year{} later, {}.", if n == 1 { "" } else { "s" }, ages(s, e))
         }
         None => format!("No retirement age up to {} makes the money last. Try lower spending, more savings or other income.", r.end_age),
     };
-    if single && typed < now {
-        words = format!("The age to retire at, {typed}, has passed, so the test retires you now. {words}");
-    }
+    // Someone whose typed age has passed is retired now; say so before anything else.
+    let passed: Vec<usize> = r.people.iter().enumerate().filter(|(i, p)| p.retire_age < now[*i]).map(|(i, _)| i).collect();
+    words = match (single, passed.as_slice()) {
+        (true, [_]) => format!("The age to retire at, {}, has passed, so the test retires you now. {words}", r.people[0].retire_age),
+        (false, [0]) => format!("Your age to retire at, {}, has passed, so the test retires you now. {words}", r.people[0].retire_age),
+        (false, [1]) => format!("Your partner\u{2019}s age to retire at, {}, has passed, so the test retires them now. {words}", r.people[1].retire_age),
+        (false, [_, _]) => format!("Both ages to retire at have passed, so the test retires you both now. {words}"),
+        _ => words,
+    };
     let mut line = row().w_full().items_center().gap(12.0);
     let label = text(words).key("retirement/earliest").font(k.ty.ui).color(k.c.text_muted).wrap().shrink().min_w(0.0);
     line = line.child(label);
-    if let Some(e) = a.earliest.filter(|&e| e != asked) {
-        let shift = e as i32 - typed as i32;
-        let title = if single { format!("Try age {e}") }
-            else { format!("Try {e} & {}", r.people[1].retire_age as i32 + shift) };
+    if let Some(e) = a.earliest.clone().filter(|e| e != asked) {
+        let title = if single { format!("Try age {}", e[0]) } else { format!("Try {} & {}", e[0], e.get(1).copied().unwrap_or_default()) };
+        // Exactly the ages the sentence names: their plan is the one that was found to last.
         let try_age = buttons::link(k, "retirement/try-age", title, move |s: &mut App, _| {
             s.set_retirement(|r| {
-                for p in &mut r.people { p.retire_age = (p.retire_age as i32 + shift) as u32; }
+                for (p, age) in r.people.iter_mut().zip(&e) { p.retire_age = *age; }
             });
             s.retirement.cells.retain(|(input, _)| !matches!(input, Input::RetireAge(_)));
         }).help("Set the retirement age in this plan");

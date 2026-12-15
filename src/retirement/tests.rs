@@ -78,6 +78,7 @@ fn the_answer_follows_the_model_and_says_the_earliest_age() {
     let d = &rt.state.data;
     let a = d.retirement_answer(demo::today()).unwrap_or_else(|| panic!("ready"));
     let earliest = a.earliest.unwrap_or_else(|| panic!("some age works"));
+    let earliest = earliest[0];
     assert!(a.asked.lasts() && earliest < 65, "the demo plan works with room to spare: {earliest}");
     assert_eq!(name_of(&rt, "retirement/verdict"), "On track to retire at 65");
     assert_eq!(name_of(&rt, "retirement/outcome"), "Your savings last to age 95");
@@ -99,7 +100,7 @@ fn the_answer_follows_the_model_and_says_the_earliest_age() {
     assert_eq!(name_of(&rt, "retirement/outcome"), format!("Your savings run out at age {out}"));
     let tree = rt.accessibility_json();
     match a.earliest {
-        Some(e) => assert!(shows_text(&tree, &format!("The earliest that works is {} years later, at {e}.", e - 52))),
+        Some(e) => assert!(shows_text(&tree, &format!("The earliest that works is {} years later, at {}.", e[0] - 52, e[0]))),
         None => assert!(shows_text(&tree, "No retirement age up to 95 makes the money last")),
     }
     let short = a.asked.rows.iter().find(|y| !y.unmet.is_zero()).unwrap_or_else(|| panic!("a short year"));
@@ -313,7 +314,7 @@ fn someone_past_their_retirement_age_retires_now_and_nothing_says_later() {
     data.retire.people[0].born = demo::today().year() - 70;
     data.retire.people[0].retire_age = 65;
     data.retire.monthly_spend = Money::from_cents(200_000);
-    assert!(data.retirement_answer(demo::today()).is_some_and(|a| a.asked.lasts() && a.earliest == Some(70)));
+    assert!(data.retirement_answer(demo::today()).is_some_and(|a| a.asked.lasts() && a.earliest == Some(vec![70])));
     let mut rt = tall(data);
     // It used to say "On track to retire at 65" and "The earliest that works is 5 years
     // later, at 70".
@@ -361,7 +362,7 @@ fn the_last_chart_point_matches_the_final_year_and_try_age_recalculates_the_plan
     let mut rt = runtime(App::scene(demo_more::retiring(), Route::Retirement));
     rt.frame(0.0);
     let a = rt.state.data.retirement_answer(demo::today()).unwrap_or_else(|| panic!("plan"));
-    assert_eq!(a.earliest, Some(63));
+    assert_eq!(a.earliest, Some(vec![63]));
     let end = name_of(&rt, &format!("retirement/chart-band-{}", a.asked.rows.len()));
     assert!(end.contains("2079, age 95") && end.ends_with(&a.asked.left().format_compact("$")), "{end}");
     assert!(shows_text(&rt.accessibility_json(), "Your projected savings at 65 are $13,208 above that amount."));
@@ -464,4 +465,71 @@ fn a_narrow_accounts_list_keeps_the_balance_by_its_name_and_the_tax_choice_below
         let (_, amount_y) = rt.find(&format!("{checked}/balance")).unwrap();
         assert!(tax_y > amount_y + 20.0);
     }
+}
+
+/// A couple: Alex 56 retiring at 65, Sam 67 with "retire at 65" still typed; Roth money.
+fn couple_one_past(saved: i64) -> Data {
+    use crate::model::accounts::{AccountCategory, Balance};
+    use crate::model::retire::Retiree;
+    let mut d = Data::new_file();
+    let roth = d.add_account("Roth IRA", AccountCategory::Retirement);
+    d.upsert_snapshot(demo::today(), "", vec![Balance { account: roth, amount: Money::from_units(saved), by: Default::default() }]);
+    let year = demo::today().year();
+    d.retire.people = vec![Retiree { name: "Alex".into(), born: year - 56, retire_age: 65 }, Retiree { name: "Sam".into(), born: year - 67, retire_age: 65 }];
+    d.retire.monthly_spend = Money::from_units(4_000);
+    d
+}
+
+#[test]
+fn a_partner_past_their_age_is_retired_now_and_nothing_contradicts_the_verdict() {
+    let mut rt = tall(couple_one_past(1_400_000));
+    // It said "On track to retire at 65" and then "The earliest that works is 2 years later,
+    // at 67" with a "Try 67 & 67" button.
+    assert_eq!(name_of(&rt, "retirement/verdict"), "On track to retire at 65, with your partner retiring now (at 67)");
+    let a = rt.state.data.retirement_answer(demo::today()).unwrap_or_else(|| panic!("ready"));
+    let e = a.earliest.clone().unwrap_or_else(|| panic!("some age works"));
+    assert!(e[0] > 56 && e[0] < 65 && e[1] == 67, "{e:?}");
+    let line = name_of(&rt, "retirement/earliest");
+    assert_eq!(line, format!("Your partner\u{2019}s age to retire at, 65, has passed, so the test retires them now. The earliest you could retire is at {}, with your partner retiring now (at 67).", e[0]));
+    assert!(!line.contains("later"));
+    assert!(shows_text(&rt.accessibility_json(), &format!("Try {} & 67", e[0])));
+    rt.click("retirement/try-age");
+    frames(&mut rt, 2);
+    let ages: Vec<u32> = rt.state.data.retire.people.iter().map(|p| p.retire_age).collect();
+    assert_eq!(ages, e, "the ages the sentence named");
+    assert!(rt.find("retirement/try-age").is_none(), "and that is the earliest");
+    assert_eq!(name_of(&rt, "retirement/verdict"), format!("On track to retire at {}, with your partner retiring now (at 67)", e[0]));
+    assert!(name_of(&rt, "retirement/earliest").ends_with("This is the earliest retirement that covers the full plan."));
+    let after = rt.state.data.retirement_answer(demo::today()).unwrap_or_else(|| panic!("ready"));
+    assert_eq!(after.asked, crate::model::retire::plan(&rt.state.data.retire, &rt.state.data.retirement_pots(), demo::today().year(), 0));
+    assert!(after.asked.lasts());
+}
+
+#[test]
+fn both_partners_past_their_ages_retire_now() {
+    let mut d = couple_one_past(2_000_000);
+    d.retire.people[0].born = demo::today().year() - 68;
+    let rt = tall(d);
+    assert_eq!(name_of(&rt, "retirement/verdict"), "On track to retire now (at 68), with your partner retiring now (at 67)");
+    assert_eq!(name_of(&rt, "retirement/earliest"), "Both ages to retire at have passed, so the test retires you both now. Now is the earliest there is.");
+    assert!(rt.find("retirement/try-age").is_none());
+}
+
+#[test]
+fn the_page_says_the_gains_rate_is_on_the_gain_and_how_much_has_a_known_cost() {
+    let d = demo_more::retiring();
+    let (balance, cost) = d.retirement_gains_cost();
+    assert!(balance.is_positive() && cost.is_zero());
+    let rt = tall(d.clone());
+    let tree = rt.accessibility_json();
+    assert!(!shows_text(&tree, "applied to the whole withdrawal"));
+    assert!(shows_text(&tree, "The rate on gains is taken only on the gain in what comes out"));
+    assert!(shows_text(&tree, &format!("None of the {} in accounts taxed on gains has a known cost, so all of it is treated as gain.", balance.format_whole("$"))));
+    // With a cost on a brokerage holding, the page says how much.
+    let mut d = d;
+    let brokerage = d.accounts.iter().find(|a| d.counts_toward_retirement(a) && a.tax_treatment() == crate::model::retire::TaxTreatment::Taxable).map(|a| a.id).unwrap_or_else(|| panic!("a brokerage account"));
+    d.add_holding(brokerage, crate::model::holdings::HoldingInput { name: "Fund".into(), value: Money::from_units(10_000), cost: Some(Money::from_units(4_000)), ..Default::default() });
+    let rt = tall(d);
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, &format!("Of the {} in accounts taxed on gains, $4,000 has a known cost from its holdings; the rest is treated as gain.", balance.format_whole("$"))));
 }

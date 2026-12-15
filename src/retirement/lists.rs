@@ -353,6 +353,23 @@ pub fn years(s: &App, k: &Kit, a: &Answer, width: f32) -> El {
     section(k, "retirement/years", "Year by year", None, col().w_full().gap(10.0).child(col().w_full().child(head).children(rows)).child(note))
 }
 
+/// How money taxed on gains is taxed: only its gain, with how much of today's balance has a
+/// known cost (`model::retire`, Cost basis).
+fn gains_words(s: &App) -> String {
+    let sym = s.symbol();
+    let (balance, cost) = s.data.retirement_gains_cost();
+    let known = if balance.is_zero() {
+        "No counted account is taxed on gains now.".to_owned()
+    } else if cost.is_zero() {
+        format!("None of the {} in accounts taxed on gains has a known cost, so all of it is treated as gain. Add a cost to a holding on its account\u{2019}s page to count it.", balance.format_whole(sym))
+    } else if cost >= balance {
+        format!("All of the {} in accounts taxed on gains has a known cost from its holdings.", balance.format_whole(sym))
+    } else {
+        format!("Of the {} in accounts taxed on gains, {} has a known cost from its holdings; the rest is treated as gain.", balance.format_whole(sym), cost.format_whole(sym))
+    };
+    format!("The rate on gains is taken only on the gain in what comes out: the share of an account that isn\u{2019}t its cost. Money paid in before retirement adds to the cost; growth doesn\u{2019}t. {known}")
+}
+
 /// What the test assumes, in plain words.
 pub fn assumptions(s: &App, k: &Kit, answer: Option<&Answer>) -> El {
     let r = s.retirement_preview();
@@ -363,12 +380,13 @@ pub fn assumptions(s: &App, k: &Kit, answer: Option<&Answer>) -> El {
         format!("After retirement everything grows {} a year. Each year's spending is taken out at the start of the year, and what is left grows.", pct(r.growth_after_bp)),
         format!("Spending and other income rise {} a year with inflation; every figure here is in today's money.", pct(r.inflation_bp)),
         format!(
-            "Money is spent in a fixed order: accounts taxed on gains first ({} is lost to tax), then those taxed as income ({}), then untaxed money. To leave a dollar after tax, more than a dollar is taken out.",
+            "Money is spent in a fixed order: accounts taxed on gains first ({} of the gain is lost to tax), then those taxed as income ({} of it all), then untaxed money. To leave a dollar after tax, more than a dollar is taken out.",
             pct(r.gains_tax_bp),
             pct(r.income_tax_bp)
         ),
         "Retirement uses the rates you enter here. It doesn’t use Pay’s tax tables. A traditional 401(k) or IRA is usually taxed as income, a brokerage account on gains, and a Roth, HSA or cash account is usually untaxed.".to_owned(),
-        "The rate on gains is applied to the whole withdrawal, which overstates the tax on money you put in yourself. There are no tax brackets, required withdrawals, penalties for early withdrawal or changes in the law here.".to_owned(),
+        gains_words(s),
+        "There are no tax brackets, required withdrawals, penalties for early withdrawal or changes in the law here.".to_owned(),
         format!("The money has to pay for every year until the youngest of you is {}. Income beyond a year's spending isn't saved. Debts never count; the house and the car count only if you tick them. An overdrawn account counts as nothing: it isn't taken off the others.", r.end_age),
         "This is an estimate to think with, not financial or tax advice.".to_owned(),
     ];
