@@ -257,11 +257,6 @@ fn head(k: &Kit, fit: Fit) -> El {
     r.child(h("Weight", SHARE_W)).child(h("Value", VALUE_W))
 }
 
-/// `$291.40` for a price worked out from the value and the shares (or the one fetched).
-fn price_words(p: f64, sym: &str) -> String {
-    Holding::price_words(p, sym)
-}
-
 fn holding_row(s: &App, k: &Kit, fit: Fit, h: &Holding, al: &Allocation, swatch: Color) -> El {
     let sym = s.symbol();
     let id = h.id;
@@ -304,7 +299,7 @@ fn holding_row(s: &App, k: &Kit, fit: Fit, h: &Holding, al: &Allocation, swatch:
     }
     if fit.price {
         r = r.child(match h.price(&s.data.currency_code()) {
-            Some(p) => cell(price_words(p, sym), PRICE_W),
+            Some(p) => cell(p.words(sym), PRICE_W),
             None => dash(PRICE_W),
         });
     }

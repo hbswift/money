@@ -4,7 +4,8 @@ use std::sync::Arc;
 use super::source::{Canned, parse_coingecko, parse_yahoo};
 use super::tests::finish;
 use crate::app::{App, Route};
-use crate::model::holdings::{Holding, HoldingInput, Quantity};
+use crate::model::holdings::{HoldingInput, Quantity};
+use crate::model::portfolio::{Prices, prices_of};
 use crate::model::prices::{Ask, By, QuoteError};
 use crate::model::{AccountCategory, Data, Money, demo};
 use crate::testutil::{TempDir, frames, runtime, saved, shows_text, store};
@@ -50,12 +51,51 @@ fn half_a_share_at_two_oh_one_rounds_once_and_still_shows_the_quote() {
         assert_eq!(snap.by(account), Some(By::Priced));
         assert_eq!(snap.totals(&data.accounts).net_worth, h.value);
         assert_eq!(serde_json::to_string(&h.quote.as_ref().unwrap().price).unwrap(), raw);
-        assert_eq!(Holding::price_words(h.price("USD").unwrap(), "$"), "$2.01");
+        assert_eq!(h.price("USD").unwrap().words("$"), "$2.01");
         let mut reopened = runtime(App::scene(data, Route::NetWorth));
         reopened.frame(0.0);
         reopened.update(|s, tx| s.open_edit_holding(id, tx));
         frames(&mut reopened, 3);
         assert!(shows_text(&reopened.accessibility_json(), "$2.01 a share"));
+    }
+}
+
+#[test]
+fn the_reopened_quote_rounds_directly_at_the_display_precision() {
+    for (raw, cents, expected) in [
+        ("1.00499999999999999999", 100, "$1.00"),
+        ("1.005", 101, "$1.01"),
+        ("1005e-3", 101, "$1.01"),
+        ("0.12344999999999999999", 12, "$0.1234"),
+        ("0.12345", 12, "$0.1235"),
+        ("1.2345e-5", 0, "$0.00001235"),
+        ("0.00000000499999999999", 0, "under $0.00000001"),
+        ("0.000000005", 0, "$0.00000001"),
+    ] {
+        let dir = TempDir::new("quote-display");
+        let mut data = Data::new_file();
+        data.allow_prices_in("USD");
+        let today = demo::today();
+        let account = data.add_account("Coins", AccountCategory::Crypto);
+        let id = data.add_holding(account, HoldingInput {
+            coin: "bitcoin".into(), quantity: Quantity::parse("1").unwrap(), ..Default::default()
+        });
+        data.record_balance(today.add_days(-1), account, Money::ZERO);
+        let coin = format!(r#"{{"bitcoin":{{"usd":{raw}}}}}"#);
+        let (key, answer) = parse_coingecko(&coin, &["bitcoin".into()], "USD").pop().unwrap();
+        data.apply_prices(today, &[(Ask::Coin(key), answer)], "USD");
+        crate::books::folder::create(&dir.0, "Home", &data).unwrap();
+        let data = saved(&dir.0, "Home");
+        let holding = data.holding(id).unwrap();
+        assert_eq!(holding.value, Money::from_cents(cents), "{raw}");
+        assert_eq!(holding.price("USD").unwrap().words("$"), expected, "{raw}");
+        let Prices::Same(p) = prices_of([holding], "USD") else { panic!("missing price for {raw}") };
+        assert_eq!(p.words("$"), expected, "{raw}");
+        let mut rt = runtime(App::scene(data, Route::NetWorth));
+        rt.frame(0.0);
+        rt.update(|s, tx| s.open_edit_holding(id, tx));
+        frames(&mut rt, 3);
+        assert!(shows_text(&rt.accessibility_json(), &format!("{expected} a coin")), "{raw}");
     }
 }
 

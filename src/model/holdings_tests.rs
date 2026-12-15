@@ -52,7 +52,7 @@ fn whatever_the_holdings_dont_account_for_is_unallocated() {
     assert_eq!(al.allocated + al.unallocated, al.balance);
     let shares: f64 = d.holdings_of(a).map(|h| al.share(h.value)).sum::<f64>() + al.share(al.unallocated);
     assert!((shares - 1.0).abs() < 1e-9);
-    assert_eq!(d.holding(vti).and_then(|h| h.price("USD")).map(|p| (p * 100.0).round()), Some(29_140.0), "$291.40 a share");
+    assert_eq!(d.holding(vti).and_then(|h| h.price("USD")).unwrap().words("$"), "$291.40");
     assert_eq!(d.holding(vti).map(Holding::label), Some("VTI"));
     // Before a holding is added, the form shows what would be left.
     assert_eq!(d.allocation_with(a, al.balance, cents(50_000)).unallocated, cents(3_192));
@@ -169,18 +169,18 @@ fn a_small_holdings_price_is_the_one_fetched_not_its_rounded_value_divided_back(
     // Priced at 47,426: worth 4.74 to the cent.
     h.quote = Some(Quote { price: Price::sample(47_426.0), currency: "USD".into(), at: 0 });
     h.value = cents(474);
-    assert_eq!(h.price("USD"), Some(47_426.0), "not 47,400");
+    assert_eq!(h.price("USD").unwrap().words("$"), "$47,426.00", "not 47,400");
     // A value typed since is no longer the quote's: the price is worked out from it.
     h.value = cents(500);
-    assert_eq!(h.price("USD").map(f64::round), Some(50_000.0));
+    assert_eq!(h.price("USD").unwrap().words("$"), "$50,000.00");
     // A quote in another currency was never applied: its price isn't shown as this book's,
     // even when it happens to come to the same value (0.0001 at CAD 135 is also 1 cent).
     h.quote = Some(Quote { price: Price::sample(135.0), currency: "CAD".into(), at: 0 });
     h.value = cents(1);
-    assert_eq!(h.price("USD").map(f64::round), Some(100.0), "worked out from the value typed");
+    assert_eq!(h.price("USD").unwrap().words("$"), "$100.00", "worked out from the value typed");
     h.quote = Some(Quote { price: Price::sample(2.01), currency: "USD".into(), at: 0 });
     h.value = Money::ZERO;
-    assert_eq!(h.price("USD"), Some(2.01), "a tiny holding rounded to zero still has its quote");
+    assert_eq!(h.price("USD").unwrap().words("$"), "$2.01", "a tiny holding rounded to zero still has its quote");
 }
 
 #[test]

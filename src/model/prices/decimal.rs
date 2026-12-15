@@ -17,6 +17,10 @@ impl PartialEq for Price {
     }
 }
 
+fn nonzero_mantissa(token: &str) -> bool {
+    token.bytes().take_while(|c| !matches!(c, b'e' | b'E')).any(|d| matches!(d, b'1'..=b'9'))
+}
+
 impl<'de> Deserialize<'de> for Price {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let raw = Box::<RawValue>::deserialize(d)?;
@@ -24,9 +28,7 @@ impl<'de> Deserialize<'de> for Price {
         // in the multiplication: adjacent decimal quotes can be the very same f64.
         // Older books could contain -0.0. Accept a signed zero, never a tiny negative
         // rounded to zero by the display conversion.
-        let negative = raw.get().strip_prefix('-').is_some_and(|v| {
-            v.split(['e', 'E']).next().is_some_and(|mantissa| mantissa.bytes().any(|d| matches!(d, b'1'..=b'9')))
-        });
+        let negative = raw.get().strip_prefix('-').is_some_and(nonzero_mantissa);
         if negative || !raw.get().parse::<f64>().is_ok_and(f64::is_finite) {
             return Err(serde::de::Error::custom("expected a nonnegative price"));
         }
@@ -40,8 +42,36 @@ impl Price {
         serde_json::from_str(&value.to_string()).expect("finite nonnegative sample price")
     }
 
-    pub fn for_display(&self) -> f64 {
-        self.0.get().parse().unwrap_or_default()
+    pub fn is_zero(&self) -> bool {
+        !nonzero_mantissa(self.0.get())
+    }
+
+    /// Comparison is to eight places. Keep the ninth digit until the display
+    /// precision is known so a price just below a half cent never rounds twice.
+    fn billionths(&self) -> u128 {
+        multiply(self.0.get().trim_start_matches('-'), 1_000_000_000)
+    }
+
+    pub fn to_eight_places(&self) -> u128 {
+        self.billionths().saturating_add(5) / 10
+    }
+
+    /// Show cents, or four significant digits at up to eight places for a coin
+    /// worth less than one unit. Use the same half-up rule as the holding value.
+    pub fn words(&self, symbol: &str) -> String {
+        let scaled = self.billionths();
+        if scaled >= 1_000_000_000 || self.is_zero() {
+            return round_cents(scaled, 10_000_000).format(symbol);
+        }
+        if scaled < 5 {
+            return format!("under {symbol}0.00000001");
+        }
+        let places = (12 - scaled.ilog10()).min(8);
+        let step = 10_u128.pow(9 - places);
+        let rounded = (scaled + step / 2) / step;
+        let scale = 10_u128.pow(places);
+        let fraction = format!("{:0width$}", rounded % scale, width = places as usize);
+        format!("{symbol}{}.{:0<2}", rounded / scale, fraction.trim_end_matches('0'))
     }
 
     /// Quantity is in hundred-millionths of a share, coin, ounce or gram. Multiply it by
@@ -51,9 +81,13 @@ impl Price {
     pub fn value(&self, quantity: u64, grams: bool) -> Money {
         let denominator = if grams { 311_034_768 } else { 10_000_000 };
         let product = multiply(self.0.get().trim_start_matches('-'), u128::from(quantity) * 10);
-        let cents = product.saturating_add(denominator / 2) / denominator;
-        Money::from_cents(cents.min(MAX_CENTS as u128) as i64)
+        round_cents(product, denominator)
     }
+}
+
+fn round_cents(product: u128, denominator: u128) -> Money {
+    let cents = product.saturating_add(denominator / 2) / denominator;
+    Money::from_cents(cents.min(MAX_CENTS as u128) as i64)
 }
 
 /// Floor of a nonnegative decimal times a small integer. Work from right to left on the

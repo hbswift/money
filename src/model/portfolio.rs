@@ -13,7 +13,7 @@
 //! Worked example (the placed household): VTI is 135 in Brokerage and 100 in the Roth IRA,
 //! $68,479.00 of $116,539.28, 58.8%.
 
-use super::holdings::{Holding, Kind, WeightUnit};
+use super::holdings::{Holding, Kind, UnitPrice, WeightUnit};
 use super::{AccountId, Data, HoldingId, Money};
 
 /// How the holdings are grouped.
@@ -133,20 +133,19 @@ pub fn units(h: &Holding) -> f64 {
 /// money (`currency`): its fetched price while it still yields the stored value, else value ÷
 /// units ([`Holding::price`]). `None` with no quantity or value, or when its quote is in
 /// another currency (never taken for a price in the book's money: B8, aggregation 5).
-pub fn unit_price(h: &Holding, currency: &str) -> Option<f64> {
+pub fn unit_price<'a>(h: &'a Holding, currency: &str) -> Option<UnitPrice<'a>> {
     if h.quote.as_ref().is_some_and(|q| q.currency != currency) {
         return None;
     }
-    let p = h.price(currency)?;
     // Grams are priced per troy ounce: the same as `units` counts them.
-    Some(p).filter(|p| p.is_finite() && *p > 0.0)
+    h.price(currency).filter(|p| p.positive())
 }
 
 /// What several holdings' prices come to (B8, aggregation 6): the one price they all have, to
 /// eight decimals; never an average.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Prices {
-    Same(f64),
+pub enum Prices<'a> {
+    Same(UnitPrice<'a>),
     /// Known, and not all the same.
     Vary,
     /// One or more has no price to compare.
@@ -154,15 +153,14 @@ pub enum Prices {
 }
 
 /// [`Prices`] for `holdings`.
-pub fn prices_of<'a>(holdings: impl IntoIterator<Item = &'a Holding>, currency: &str) -> Prices {
-    let eight = |p: f64| (p * 1e8).round() as i128;
-    let mut first: Option<f64> = None;
+pub fn prices_of<'a>(holdings: impl IntoIterator<Item = &'a Holding>, currency: &str) -> Prices<'a> {
+    let mut first = None;
     let mut vary = false;
     for h in holdings {
         let Some(p) = unit_price(h, currency) else { return Prices::Unknown };
         match first {
             None => first = Some(p),
-            Some(f) if eight(f) != eight(p) => vary = true,
+            Some(f) if f.to_eight_places() != p.to_eight_places() => vary = true,
             Some(_) => {}
         }
     }

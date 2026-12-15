@@ -44,12 +44,20 @@ fn prices_are_each_holdings_own_never_an_average() {
     let h = |d: &Data, id| d.holdings.iter().find(|h| h.id == id).cloned().unwrap_or_else(|| panic!("holding"));
     let (h1, h2) = (h(&d, one), h(&d, two));
     assert_eq!(prices_of([&h1, &h2], "USD"), Prices::Vary, "$10 and $20 are not $15");
-    assert_eq!(prices_of([&h1], "USD"), Prices::Same(10.0));
+    assert_eq!(prices_of([&h1], "USD"), Prices::Same(UnitPrice::Statement(10.0)));
     // A coin: 0.0001 at a quote of 47,426 is stored as $4.74; its price is the quote.
     let coin = HoldingInput { coin: "bitcoin".into(), quantity: Quantity::parse("0.0001").unwrap_or_default(), value: Money::from_cents(474), ..Default::default() };
     let c = d.add_holding(a, coin);
     if let Some(x) = d.holdings.iter_mut().find(|x| x.id == c) { x.quote = Some(Quote { price: Price::sample(47_426.0), currency: "USD".into(), at: 0 }); }
-    assert_eq!(prices_of([&h(&d, c)], "USD"), Prices::Same(47_426.0));
+    assert_eq!(prices_of([&h(&d, c)], "USD"), Prices::Same(UnitPrice::Quoted(&Price::sample(47_426.0))));
+    // The same f64, but two different unit prices to eight decimal places.
+    let quoted = |raw| {
+        let mut coin = h(&d, c);
+        coin.value = Money::ZERO;
+        coin.quote.as_mut().unwrap().price = serde_json::from_str(raw).unwrap();
+        coin
+    };
+    assert_eq!(prices_of([&quoted("4.99999999999999999999e-9"), &quoted("5e-9")], "USD"), Prices::Vary);
     // Quoted in another currency: no price in the book's money to compare.
     if let Some(x) = d.holdings.iter_mut().find(|x| x.id == one) { x.quote = Some(Quote { price: Price::sample(9.0), currency: "EUR".into(), at: 0 }); }
     assert_eq!(prices_of([&h(&d, one)], "USD"), Prices::Unknown);
