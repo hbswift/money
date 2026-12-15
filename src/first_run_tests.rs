@@ -216,7 +216,9 @@ fn a_new_users_first_month_survives_quitting_and_shows_on_every_screen() {
     shortcut(&mut rt, '3');
     let tree = rt.accessibility_json();
     assert!(shows_text(&tree, "2 bills in 2026"));
-    assert!(shows_text(&tree, "$139"), "spent this year, whole units: 42.50 + 96.41");
+    assert!(shows_text(&tree, "$138.91"), "exact spending available to assistive technology");
+    assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some("expenses/total/amount")
+        && e.text.as_deref() == Some("$139")), "spent this year, whole units: 42.50 + 96.41");
     assert!(shows_text(&tree, "$96"), "utilities: the electricity bill");
 
     shortcut(&mut rt, '5');

@@ -231,7 +231,7 @@ fn table(s: &App, k: &Kit, ids: &[BillId], width: f32) -> El {
     let count = rows.len();
     let style = TableStyle {
         row_height: 43.0, header_height: 33.0, cell_pad: 2.0, font: k.ty.ui,
-        header_font: theme::body(12.5, 475.0, 18.0), text: k.c.text_muted, selected: theme::selected(k),
+        header_font: theme::body(12.5, 475.0, 18.0), text: k.c.text_base, selected: theme::selected(k),
         rule: k.c.border_weak, ..TableStyle::from_kit(k)
     };
     let height = style.header_height + style.row_height * count.min(VISIBLE_ROWS) as f32 + 2.0;
@@ -282,7 +282,7 @@ fn table(s: &App, k: &Kit, ids: &[BillId], width: f32) -> El {
                     (None, true) => None,
                 };
                 if let Some(second) = second {
-                    lead = lead.child(text(second.clone()).font(kit.ty.small).color(kit.c.text_muted).single_line().truncate().help_when_truncated(second));
+                    lead = lead.child(text(second.clone()).font(kit.ty.small).color(kit.c.text_base).single_line().truncate().help_when_truncated(second));
                 }
                 Cell::el(row().w_full().gap(9.0).items_center().child(badges::bill(&kit, &category, payee).disc(28.0)).child(lead))
             }

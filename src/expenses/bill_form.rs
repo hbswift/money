@@ -113,7 +113,7 @@ fn amount(s: &App, k: &Kit, f: &BillForm) -> El {
             crate::ui::grouping::draw(&mut a.edit, &mut a.prior);
             a.error = None;
         })
-        .build(k).key("expenses/bill/amount").help(help);
+        .build(k).key("expenses/bill/amount");
     let mut line = col().w_full().items_center().pt(5.0).pb(6.0)
         .child(text("Amount").font(k.ty.ui_medium).color(k.c.text_muted))
         .child(input);
@@ -148,11 +148,49 @@ fn line(k: &Kit, label: &str, value: El, last: bool) -> El {
     if last { line } else { line.border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak) }
 }
 
+/// The kit's standard option uses focus_highlight, which moves focus whenever a
+/// different row slides under the pointer during keyboard scrolling. Keep the kit
+/// trigger, listbox, navigation and type-ahead. Move focus only on real pointer motion.
+fn category_menu(k: &Kit, layer: &mut Vec<El>, f: &BillForm, options: Vec<SelectOption>, current: Option<&str>) {
+    let surface = rune_kit::popover::raised(k, col().w(230.0).max_h(206.0).shrink().min_h(0.0), k.radius.md);
+    let kit = k.clone();
+    let (heading, muted) = (k.ty.small_medium, k.c.text_muted);
+    rune_kit::headless::Select::new("expenses/bill/category")
+        .options(options).current(current).label("Category")
+        .open_state(&f.category_menu, |s: &mut App| &mut form(s).category_menu)
+        .placement(rune_kit::Placement::BottomEnd).gap(2.0)
+        .emit_active_descendant(false)
+        .surface(surface)
+        .rows_container(col().key("rows").padding(4.0).gap(2.0))
+        .render_group(move |i, group| {
+            text(group).key(format!("group-{i}")).font(heading).color(muted).px(12.0).py(5.0)
+        })
+        .render_option(move |option| {
+            let key = format!("expenses/bill/category-option-{}", option.id);
+            row().h(28.0).px(12.0).items_center().gap(6.0).radius(kit.radius.sm)
+                .focus_fill(kit.c.hover).no_focus_ring()
+                .on_pointer_move_any(move |_, tx| tx.focus(key.clone(), true))
+                .child(text(option.label).font(kit.ty.ui_compact).color(kit.c.text_base)
+                    .single_line().grow(1.0).min_w(0.0).truncate().help_when_truncated(option.label).a11y_hidden())
+                .children(option.selected.then(|| rune::icon(kit.glyph.check_small, 14.0).color(kit.c.icon_base).a11y_hidden()))
+        })
+        .on_choose(|s: &mut App, id: &str, _: &mut Tx| {
+            let f = form(s);
+            f.category = id.parse().ok().map(CategoryId);
+            f.category_error = None;
+        })
+        .build_overlay_with(layer, |rows| k.scroll_bar(rune_kit::popover::fit_scroll(rows)));
+}
+
 /// Mounts the bill dialog in `layer` while it's open.
 pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let Some(f) = &s.expenses.form else { return };
     let d = &s.data;
-    let date = DateInput::new(&f.date).inline(false).label("Date").key("expenses/bill/date").build(k, layer, |s: &mut App| &mut form(s).date);
+    let date = DateInput::new(&f.date).inline(false).label("Date").key("expenses/bill/date")
+        .build_with_submit(k, layer, |s: &mut App| {
+            let ui = &mut s.expenses;
+            ui.form.as_mut().map_or(&mut ui.closed_date, |f| &mut f.date)
+        }, |s| { s.submit_bill_form(); });
     // Active categories, plus the bill's own if it has since been archived.
     let mut shown: Vec<_> = d.categories.iter().filter(|c| !c.archived || Some(c.id) == f.category).collect();
     shown.sort_by_key(|c| !c.utility); // stable: utilities first, each group in list order
@@ -173,11 +211,6 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             if let Some(id) = form(s).category {
                 tx.scroll_center_in_instant("expenses/bill/category-content", format!("expenses/bill/category-option-{id}"));
             }
-        })
-        .on_choose(|s: &mut App, id: &str, _: &mut Tx| {
-            let f = form(s);
-            f.category = id.parse().ok().map(CategoryId);
-            f.category_error = None;
         });
     if let Some(id) = f.category {
         select = select.leading(badges::bill(k, &category_label(d, id), &f.payee.edit.text).disc(25.0));
@@ -187,7 +220,10 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     look.ty.ui_medium = theme::body(14.0, 525.0, 19.0);
     // The established keyboard path starts with category, then amount,
     // payee and the remaining rows in visual order.
-    let select = select.build(&look, layer).key(FIRST_FIELD).tab_index(1).max_w(280.0);
+    if f.category_menu.is_open() && !crate::ui::edits::locked() {
+        category_menu(k, layer, f, options, current.as_deref());
+    }
+    let select = select.build_trigger(&look).key(FIRST_FIELD).tab_index(1).max_w(280.0);
     let mut category = col().items_end().gap(2.0).child(select);
     if let Some(why) = &f.category_error { category = category.child(error(k, why)); }
     let payee = detail(k, &f.payee, "Payee", "Add a payee", "expenses/bill/payee", |f| &mut f.payee);

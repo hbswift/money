@@ -40,7 +40,7 @@ pub struct MonthBars {
     colors: (Color, Color),
     height: f32,
     hovered: Option<usize>,
-    readout: Option<El>,
+    focus: Option<Hover>,
     hover: Option<Hover>,
     /// Labels under the bars, one per bucket (blank to skip one); January-first month names
     /// when not given.
@@ -62,7 +62,7 @@ impl MonthBars {
             colors: (Color::BLACK, Color::BLACK),
             height: 200.0,
             hovered: None,
-            readout: None,
+            focus: None,
             hover: None,
             axis: None,
             spoken: None,
@@ -121,8 +121,14 @@ impl MonthBars {
         self
     }
 
-    pub fn readout(mut self, tip: Option<El>) -> Self {
-        self.readout = tip;
+    pub fn on_focus<S: 'static>(mut self, f: impl Fn(&mut S, Option<usize>) + 'static) -> Self {
+        let f = Rc::new(f);
+        self.focus = Some(Rc::new(move |e, at| {
+            let f = f.clone();
+            e.focusable(true).on_focus_change(move |s: &mut S, focused, tx| {
+                f(s, at.filter(|_| focused && tx.focus_visible()));
+            })
+        }));
         self
     }
 
@@ -148,15 +154,16 @@ impl MonthBars {
         }
         let sym = &self.symbol;
         let mut s = format!(
-            "{}: {} {}, {} {}",
+            "{}: total {}, {} {}, {} {}",
             month_short(i as u32 + 1),
+            (m.low + m.high).format(sym),
             self.names[0],
-            m.low.format_whole(sym),
+            m.low.format(sym),
             self.names[1],
-            m.high.format_whole(sym)
+            m.high.format(sym)
         );
         if let Some(l) = m.last_year {
-            s += &format!(", last year {}", l.format_whole(sym));
+            s += &format!(", last year {}", l.format(sym));
         }
         s
     }
@@ -230,22 +237,15 @@ impl MonthBars {
         let mut plot = el().key(format!("{}-plot", self.key)).w_full().h(h)
             .child(canvas(grid.view_box(VIEW, VIEW)).key("grid").absolute(0.0, 0.0).w_full().h_full().a11y_hidden())
             .child(bars);
-        let mut hits = row().key("bands").role("list").absolute(0.0, 0.0).w_full().h_full();
+        // A horizontal group also supports Left/Right. Rune treats lists as vertical.
+        let mut hits = row().key("bands").focus_group().role("group").label("Months").absolute(0.0, 0.0).w_full().h_full();
         for (i, m) in self.months.iter().enumerate() {
-            let band = el().key(format!("{}-band-{i}", self.key)).role("listitem").label(self.item(i, m)).position_in_set(i + 1, n).w_frac(1.0 / n as f32).h_full();
+            let band = el().key(format!("{}-band-{i}", self.key)).role("group").label(self.item(i, m)).position_in_set(i + 1, n).w_frac(1.0 / n as f32).h_full();
+            let band = match &self.focus { Some(f) => f(band, Some(i)), None => band };
             hits = hits.child(match &self.hover {
                 Some(hv) => hv(band, Some(i)),
                 None => band,
             });
-        }
-        if let (Some(i), Some(tip)) = (self.hovered, self.readout) {
-            let layer = row().absolute(0.0, -8.0).w_full().items_start();
-            let layer = if i < n / 2 {
-                layer.child(el().w_frac((i + 1) as f32 / n as f32)).child(tip)
-            } else {
-                layer.justify_end().child(tip).child(el().w_frac((n - i) as f32 / n as f32))
-            };
-            plot = plot.child(layer);
         }
         plot = plot.child(hits);
         if let Some(hv) = &self.hover {

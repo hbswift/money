@@ -18,7 +18,8 @@ pub fn grid(s: &App, k: &Kit, place: Place, compact: bool) -> El {
     let first = s.data.first_budget_month(year, s.today).unwrap_or(1);
     let last = last_shown(s, year);
     let count = if compact { 3 } else { 6 };
-    let end = place.grid_end.clamp(first, last.max(first));
+    // Use the first full page even when the month selected was January.
+    let end = place.grid_end.max(first + count - 1).min(last.max(first));
     let start = (end + 1).saturating_sub(count).max(first);
     let months: Vec<u32> = (start..=end).collect();
     let span = |m: u32| -> Period {
@@ -26,8 +27,8 @@ pub fn grid(s: &App, k: &Kit, place: Place, compact: bool) -> El {
         Period { from, to: from.last_of_month().min(s.today.max(from)) }
     };
     let range = if start == end { format!("{} {year}", crate::model::month_short(start)) } else { format!("{} \u{2013} {} {year}", crate::model::month_short(start), crate::model::month_short(end)) };
-    let prev = page_button(k, "expenses/budget-grid/previous", "Previous months", &icons::CHEVRON_LEFT, start > first, move |s: &mut App, _: &mut Tx| move_grid(s, -(count as i32)));
-    let next = page_button(k, "expenses/budget-grid/next", "Next months", &icons::CHEVRON_RIGHT, end < last, move |s: &mut App, _: &mut Tx| move_grid(s, count as i32));
+    let prev = page_button(k, "expenses/budget-grid/previous", "Previous months", &icons::CHEVRON_LEFT, start > first, move |s: &mut App, _: &mut Tx| move_grid(s, end, -(count as i32)));
+    let next = page_button(k, "expenses/budget-grid/next", "Next months", &icons::CHEVRON_RIGHT, end < last, move |s: &mut App, _: &mut Tx| move_grid(s, end, count as i32));
     let head = row().w_full().min_h(28.0).gap(10.0).items_center()
         .child(text("Month by category").font(theme::SECTION_TITLE).color(k.c.text_base).role("heading").grow(1.0))
         .child(prev)

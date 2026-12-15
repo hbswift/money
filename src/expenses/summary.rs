@@ -11,7 +11,7 @@ use crate::model::{CategoryId, Data, Date};
 use crate::model::Money;
 use crate::ui::month_bars::{Month, MonthBars, legend_item};
 use crate::ui::theme;
-use crate::ui::{ChangeText, MoneyText, headline};
+use crate::ui::{ChangeText, MoneyText, headline_label};
 
 /// A category's name, marked when archived or unknown.
 pub fn category_label(d: &Data, id: CategoryId) -> String {
@@ -76,6 +76,32 @@ fn nothing_words(w: &Window) -> String {
     if w.choice.is_calendar() { nothing_before(&calendar(w)) } else { "No earlier period to compare".into() }
 }
 
+/// Keep the compact summaries, except when rounding would turn a real amount into zero.
+pub(super) fn small(value: Money) -> bool {
+    !value.is_zero() && value.abs().cents() < 50
+}
+
+pub(super) fn rounded(value: Money, sym: &str) -> String {
+    if small(value) { value.format(sym) } else { value.format_whole(sym) }
+}
+
+/// Shared by Spending and Budgets. Keyboard focus expands the value in place.
+pub(super) fn figure(s: &App, k: &Kit, key: &str, value: Money, width: f32, size: f32) -> El {
+    let key = format!("{key}/amount");
+    let sym = s.symbol();
+    let exact = value.format(sym);
+    let amount = if s.expenses.focused_figure.as_ref() == Some(&key) {
+        headline_label(k, Some(value), &exact, &exact, width, size)
+    } else {
+        headline_label(k, Some(value), &rounded(value, sym), &value.format_compact(sym), width, size)
+    };
+    amount
+        .key(key.clone()).focusable(true).help(exact.clone()).label(exact)
+        .on_focus_change(move |s: &mut App, focused, _| {
+            s.expenses.focused_figure = focused.then(|| key.clone());
+        })
+}
+
 /// The figures strip. The totals include every bill in the period; a future bill must not be
 /// presented as spending "through today".
 pub fn strip(s: &App, d: &Data, k: &Kit, w: &Window, width: f32) -> El {
@@ -86,9 +112,13 @@ pub fn strip(s: &App, d: &Data, k: &Kit, w: &Window, width: f32) -> El {
     let compared = |fig: Figure, scope: Scope| -> El {
         if !d.has_bills(w.full, scope) { return caption("Nothing logged yet".into()); }
         match fig.change() {
-            Some((change, ratio)) => row().w_full().gap(if compact { 2.0 } else { 6.0 }).items_center().flex_wrap()
-                .child(ChangeText::new(change, ratio, sym).style(theme::body(12.5, 535.0, 18.0)).good_when_down().build(k))
-                .child(caption(versus_words(w))),
+            Some((change, ratio)) => {
+                let delta = ChangeText::new(change, ratio, sym).style(theme::body(12.5, 535.0, 18.0)).good_when_down();
+                let delta = if small(change) { delta.cents() } else { delta };
+                row().w_full().gap(if compact { 2.0 } else { 6.0 }).items_center().flex_wrap()
+                    .child(delta.build(k).help(change.format_signed(sym)))
+                    .child(caption(versus_words(w)))
+            }
             None => caption(nothing_words(w)),
         }
     };
@@ -106,7 +136,7 @@ pub fn strip(s: &App, d: &Data, k: &Kit, w: &Window, width: f32) -> El {
         let major = index == 0;
         let size = match (major, compact) { (true, false) => 38.0, (false, false) => 32.0, (_, true) => 28.0 };
         let weight = weights[index];
-        let amount = headline(k, value, sym, column * weight - 3.0, size);
+        let amount = figure(s, k, key, value, column * weight - 3.0, size);
         col().key(key.to_owned()).label(format!("{label}: {}", value.format(sym)))
             .grow(weight).w(0.0).min_w(0.0).gap(3.0)
             .child(text(title.to_owned()).font(theme::body(13.5, 500.0, 19.0)).color(k.c.text_muted).single_line().truncate())
@@ -142,7 +172,7 @@ pub fn strip(s: &App, d: &Data, k: &Kit, w: &Window, width: f32) -> El {
                 strip.child(stat("expenses/tag-total", "All years", &format!("“{tag}” in all years"), all.total, under, 2))
             } else {
                 let (util_avg, _) = d.average_in(w, s.today, Scope::Utilities);
-                let under = caption(format!("Including {} for utilities", util_avg.format_whole(sym))).help(over.clone());
+                let under = caption(format!("Including {} for utilities", rounded(util_avg, sym))).help(format!("{} for utilities. {over}", util_avg.format(sym)));
                 strip.child(stat("expenses/average", "Monthly average", "Average per month", average, under, 2).help(over))
             }
         }
@@ -166,16 +196,25 @@ pub fn monthly(s: &App, d: &Data, k: &Kit, w: &Window, room: f32) -> El {
     let other = theme::pair(k, "#a6caff", "#435f85");
     let months: Vec<Month> = buckets.iter().map(|m| Month { low: m.utilities, high: m.total - m.utilities, last_year: m.prior }).collect();
     let what = if scope == Scope::Utilities { "Utilities" } else { "Spending" };
-    let tip = s.expenses.hover.and_then(|i| buckets.get(i).map(|m| readout(s, d, k, w, m)));
+    let selected = s.expenses.hover.or(s.expenses.focused_month);
+    // Keep the readout clear of the axes and out of the scrolling plot. When no bar
+    // is active use the most recent month with bills, so the plot never jumps.
+    let shown = selected.and_then(|i| buckets.get(i)).or_else(|| {
+        let last = d.bills_in(w.full, scope).map(|b| b.date).max()?;
+        buckets.iter().find(|m| last >= m.from && last <= m.to)
+    });
     let range = match w.year() { Some(y) => y.to_string(), None => crate::model::periods::range_words(w.full) };
     let mut chart = MonthBars::new("expenses/monthly", sym)
         .label(format!("{what} by month, {range}"))
         .months(months).names("Utilities", "Other spending")
         .colors(ink, other)
-        .height(191.0)
-        .hovered(s.expenses.hover)
-        .readout(tip)
-        .on_hover(|s: &mut App, i| s.expenses.hover = i);
+        .height(145.0)
+        .hovered(selected)
+        .on_hover(|s: &mut App, i| s.expenses.hover = i)
+        .on_focus(|s: &mut App, i| {
+            s.expenses.focused_month = i;
+            if i.is_some() { s.expenses.hover = None; }
+        });
     if !w.choice.is_calendar() {
         let ends: Vec<(Date, Date)> = buckets.iter().map(|m| (m.from, m.to)).collect();
         chart = chart.axis(super::period::axis_labels(&ends, room - 36.0))
@@ -192,46 +231,43 @@ pub fn monthly(s: &App, d: &Data, k: &Kit, w: &Window, room: f32) -> El {
     let head = row().w_full().min_h(25.0).gap(8.0).flex_wrap().items_center()
         .child(text("By month").font(theme::SECTION_TITLE).color(k.c.text_base).role("heading").grow(1.0))
         .child(legend);
-    col().key("expenses/by-month").min_w(0.0).gap(15.0).child(head).child(chart)
+    col().key("expenses/by-month").min_w(0.0).gap(9.0).child(head)
+        .children(shown.map(|m| readout(s, d, k, m, room))).child(chart)
 }
 
-fn readout(s: &App, d: &Data, k: &Kit, w: &Window, m: &crate::model::spending::Month) -> El {
+fn readout(s: &App, d: &Data, k: &Kit, m: &crate::model::spending::Month, room: f32) -> El {
     let sym = s.symbol();
-    let whole = m.from.day() == 1 && m.to == m.to.last_of_month();
-    let name = if whole { format!("{} {}", m.from.month_long(), m.from.year()) } else { crate::model::periods::range_words(crate::model::expenses::Period { from: m.from, to: m.to }) };
     let span = crate::model::expenses::Period { from: m.from, to: m.to };
+    let whole = m.from.day() == 1 && m.to == m.to.last_of_month();
+    let name = if whole { format!("{} {}", m.from.month_long(), m.from.year()) } else { crate::model::periods::range_words(span) };
     let largest = d.bills_in(span, s.expenses.scope).max_by_key(|b| b.amount);
-    let total = m.total;
-    let extra = (rune::text::measure(sym, &[], k.ty.ui_medium, None).0 - 10.0).max(0.0).ceil();
-    let mut tip = col().key("expenses/monthly/readout").w(198.0 + extra).padding(13.0).gap(6.0)
-        .fill(theme::card_fill(k)).radius(14.0).border(1.0, k.c.border_base)
-        .shadow(4.0, 17.0, k.c.black.alpha(0.12))
-        .child(row().w_full().items_center().gap(6.0)
-            .child(text(name.clone()).font(k.ty.ui_medium).color(k.c.text_base).grow(1.0).shrink().truncate().single_line())
-            .child(MoneyText::new(total, sym).whole().compact_if_huge().style(k.ty.ui_medium).build(k)));
-    if let Some(last) = m.prior && largest.is_some() {
-        let diff = total - last;
-        let (way, ink) = if diff.is_positive() { ("more", crate::ui::loss(k)) } else { ("less", crate::ui::gain(k)) };
-        let before = match w.year() { Some(y) => format!("{} {}", m.from.month_long(), y - 1), None => "a year earlier".to_owned() };
-        let change = if diff.is_zero() {
-            text(format!("Same as {before}")).font(k.ty.small).color(k.c.text_muted)
-        } else {
-            let amount = if diff.abs().cents() < 50 { diff.abs().format(sym) } else { diff.abs().format_whole(sym) };
-            row().w_full().items_center().gap(3.0).flex_wrap()
-                .child(text(format!("{amount} {way}")).font(k.ty.small_medium).color(ink))
-                .child(text(format!("than {before}")).font(k.ty.small).color(k.c.text_muted))
-        };
-        tip = tip.child(change);
-    }
+    let mut head = row().w_full().gap(7.0).items_center()
+        .child(text(name).font(k.ty.ui_medium).color(k.c.text_base).single_line())
+        .child(rune::el().grow(1.0));
     if let Some(b) = largest {
         let payee = if b.payee.is_empty() { category_label(d, b.category) } else { b.payee.clone() };
-        tip = tip.child(rune::el().w_full().h(1.0).my(2.0).fill(k.c.border_weak))
-            .child(text("Largest bill").font(k.ty.small).color(k.c.text_muted))
-            .child(row().w_full().gap(6.0)
-                .child(text(payee).font(k.ty.small_medium).color(k.c.text_base).single_line().truncate().shrink().min_w(0.0).grow(1.0))
-                .child(MoneyText::new(b.amount, sym).whole().compact_if_huge().style(k.ty.small_medium).build(k)));
+        let label = if b.amount.is_negative() { "Refund" } else { "Largest bill" };
+        head = head
+            .child(text(label).font(k.ty.small).color(k.c.text_muted))
+            .child(text(payee.clone()).font(k.ty.small_medium).color(k.c.text_base).shrink().min_w(0.0).truncate().single_line().help_when_truncated(payee))
+            .child(MoneyText::new(b.amount, sym).style(k.ty.small_medium).column(k, 86.0));
     } else {
-        tip = tip.child(text("No bills logged").font(k.ty.small).color(k.c.text_muted));
+        head = head.child(text("No bills logged").font(k.ty.small).color(k.c.text_muted));
     }
-    tip
+    let all = s.expenses.scope == Scope::All;
+    let width = ((room - 48.0) / if all { 4.0 } else { 3.0 }).floor();
+    let cell = |title: &str, amount: Option<Money>| {
+        let value = match amount {
+            Some(m) => MoneyText::new(m, sym).style(k.ty.ui_medium).column(k, width),
+            None => text("—").font(k.ty.ui).color(k.c.text_muted).label("No prior record"),
+        };
+        col().grow(1.0).w(0.0).items_end().gap(1.0)
+            .child(text(title.to_owned()).font(k.ty.small).color(k.c.text_muted).single_line())
+            .child(value)
+    };
+    let mut values = row().w_full().gap(6.0).child(cell("Utilities", Some(m.utilities)));
+    if all { values = values.child(cell("Other spending", Some(m.total - m.utilities))); }
+    values = values.child(cell("Total", Some(m.total))).child(cell("Last year", m.prior));
+    col().key("expenses/monthly/readout").w_full().gap(3.0).px(10.0).py(6.0)
+        .radius(9.0).fill(theme::tint(k)).child(head).child(values)
 }

@@ -10,6 +10,10 @@
 
 mod actions;
 mod bill_form;
+#[cfg(test)]
+mod entry_tests;
+#[cfg(test)]
+mod figure_tests;
 mod bills;
 mod budget_editor;
 #[cfg(test)]
@@ -162,6 +166,8 @@ pub struct Ui {
     pub tags_dialog: Option<TagsDialog>,
     /// The add / edit bill dialog, while open.
     pub form: Option<BillForm>,
+    /// The kit may call the date edit lens on blur after Return closed the form.
+    closed_date: crate::ui::DateDraft,
     /// The bill waiting for delete confirmation.
     pub delete: Option<BillId>,
     /// The categories dialog, while open.
@@ -176,6 +182,9 @@ pub struct Ui {
     pub utilities_expanded: bool,
     pub comparison: tables::Column,
     pub comparison_menu: SelectState,
+    /// The focused headline shows its cents. Bar focus survives the pointer leaving.
+    pub focused_figure: Option<String>,
+    pub focused_month: Option<usize>,
     /// The monthly chart's hovered bar.
     pub hover: Option<usize>,
     /// Under the charts: the bill list, or the month-by-category grid.
@@ -227,6 +236,7 @@ impl Default for Ui {
             tags_menu: false,
             tags_dialog: None,
             form: None,
+            closed_date: Default::default(),
             delete: None,
             categories: None,
             category_form: CategoryForm::default(),
@@ -237,6 +247,8 @@ impl Default for Ui {
             utilities_expanded: false,
             comparison: Default::default(),
             comparison_menu: Default::default(),
+            focused_figure: None,
+            focused_month: None,
             hover: None,
             grid_tab: false,
             payees_tab: false,
