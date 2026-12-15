@@ -141,7 +141,7 @@ fn strip(s: &App, k: &Kit, total: &Flow, gap: bool, unlinked: bool, compact: boo
     row().key("cashflow/figures").w_full().items_start().mb(4.0)
         .child(cell(label("Income received"), money(total.income, k.c.text_base), under(format!("Through {} {}", through.month_short(), through.day())), format!("Income received: {}", total.income.format(sym))))
         .child(rule())
-        .child(cell(label(if gap { "Spent so far" } else { "Spent" }), signed(total.spent, if total.spent.is_negative_whole() { crate::ui::gain(k) } else { k.c.text_base }).key("cashflow/spent"), under(crate::model::book::plural(total.bills, "bill")), format!("Spent: {}", total.spent.format(sym))))
+        .child(cell(label(if gap { "Spent so far" } else { "Spent" }), signed(total.spent, if total.spent.is_negative_whole() { crate::ui::gain(k) } else { k.c.text_base }), under(crate::model::book::plural(total.bills, "bill")), format!("Spent: {}", total.spent.format(sym))))
         .child(rule())
         .child(kept_cell)
         .child(rule())
