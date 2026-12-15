@@ -471,25 +471,78 @@ fn hand_edited(accounts: &str, snapshots: &str, next_id: &str) -> Vec<u8> {
 }
 
 #[test]
-fn an_id_too_large_to_count_on_from_is_damage_never_a_panic_or_a_wrap() {
-    // It panicked (debug) or wrapped to 0 (release), and new records would have reused ids.
+fn any_id_a_file_holds_opens_takes_new_records_and_saves() {
+    // A file with an id above 2^53 used to be called damaged and set aside, a newer Money's
+    // too; one at 2^53, or just under it plus one new record, then failed every save's read-back.
+    let dir = TempDir::new("huge-ids");
+    std::fs::create_dir(books_dir(&dir.0)).unwrap();
+    let path = book_path(&dir.0, "Home");
+    let top = u64::MAX;
     for (accounts, next_id) in [
-        (r#"[{"id":18446744073709551615,"name":"A","category":"cash"}]"#, "5"),
-        (r#"[{"id":18446744073709551614,"name":"A","category":"cash"}]"#, "5"),
-        (r#"[{"id":1,"name":"A","category":"cash"}]"#, "18446744073709551615"),
+        (format!(r#"[{{"id":{top},"name":"A","category":"cash"}}]"#), "5".to_owned()),
+        (format!(r#"[{{"id":{top},"name":"A","category":"cash"}},{{"id":{},"name":"B","category":"cash"}}]"#, top - 1), "5".to_owned()),
+        (r#"[{"id":1,"name":"A","category":"cash"}]"#.to_owned(), top.to_string()),
+        (r#"[{"id":1,"name":"A","category":"cash"}]"#.to_owned(), (top - 1).to_string()),
+        (format!(r#"[{{"id":{},"name":"A","category":"cash"}}]"#, 1u64 << 53), "2".to_owned()),
+        (format!(r#"[{{"id":{},"name":"A","category":"cash"}}]"#, (1u64 << 53) - 1), "5".to_owned()),
     ] {
-        let got = parse(&hand_edited(accounts, "[]", next_id));
-        assert!(matches!(&got, Err(ReadError::Damaged(why)) if why.contains("id")), "{got:?}");
+        let mut d = parse(&hand_edited(&accounts, "[]", &next_id)).unwrap();
+        // New records of several kinds, every id distinct from each other and from the file's.
+        for n in 0..4 {
+            d.add_account(&format!("New {n}"), crate::model::AccountCategory::Cash);
+        }
+        d.upsert_snapshot(crate::model::demo::today(), "", Vec::new());
+        d.add_category("Pets", false);
+        let mut ids: Vec<u64> = d.accounts.iter().map(|a| a.id.0).chain(d.snapshots.iter().map(|s| s.id.0)).chain(d.categories.iter().map(|c| c.id.0)).collect();
+        let count = ids.len();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), count, "an id handed out twice: {accounts} / {next_id}");
+        // Saved (read back before it replaces anything) and opened again, the same book.
+        write(&path, &d).unwrap();
+        let again = read(&path).unwrap();
+        let mut expected = d.clone();
+        expected.normalize();
+        assert_eq!(to_bytes(&again).unwrap(), to_bytes(&expected).unwrap());
+        // And it goes on taking records after reopening.
+        let mut again = again;
+        let before: Vec<u64> = again.accounts.iter().map(|a| a.id.0).collect();
+        let next = again.add_account("After", crate::model::AccountCategory::Cash);
+        assert!(!before.contains(&next.0));
+        write(&path, &again).unwrap();
     }
-    // Up to the limit it opens, and ids go on from there, never twice.
-    let mut d = parse(&hand_edited(&format!(r#"[{{"id":{},"name":"A","category":"cash"}}]"#, crate::model::MAX_ID - 1), "[]", "5")).unwrap();
-    assert_eq!(d.new_id(), crate::model::MAX_ID);
-    assert_eq!(d.new_id(), crate::model::MAX_ID + 1);
-    // Even a document built in memory at the very top neither panics nor wraps.
-    let mut top = Data { next_id: u64::MAX, ..Data::default() };
-    assert_eq!(top.new_id(), u64::MAX);
-    top.normalize();
-    assert_eq!(top.next_id, u64::MAX);
+    // A newer Money's book holding such an id is still newer: never damage, never set aside.
+    let newer = String::from_utf8(hand_edited(&format!(r#"[{{"id":{top},"name":"A","category":"cash"}}]"#), "[]", &top.to_string()))
+        .unwrap()
+        .replace(r#""level":4"#, &format!(r#""level":{}"#, crate::model::LEVEL + 1));
+    assert!(parse(newer.as_bytes()).unwrap().is_newer());
+    std::fs::write(&path, &newer).unwrap();
+    assert!(matches!(open(&path), Opened::Ok(d) if d.is_newer()));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), newer);
+}
+
+#[test]
+fn new_ids_at_the_top_of_a_u64_are_the_largest_free_ones() {
+    use crate::model::{AccountId, Data};
+    // Built in memory at the very top: neither panics nor wraps.
+    let mut d = Data { next_id: u64::MAX, ..Data::default() };
+    assert_eq!(d.new_id(), u64::MAX);
+    d.normalize();
+    assert_eq!(d.next_id, u64::MAX);
+    // Records at the top and a gap below them: the gap first, then on down past what is held.
+    let mut d = Data::default();
+    for id in [u64::MAX, u64::MAX - 1, u64::MAX - 3] {
+        d.accounts.push(crate::model::Account { id: AccountId(id), name: String::new(), category: crate::model::AccountCategory::Cash, archived: false, place: String::new(), tax: None });
+    }
+    d.normalize();
+    assert_eq!(d.next_id, u64::MAX);
+    let a = d.add_account("a", crate::model::AccountCategory::Cash);
+    assert_eq!(a.0, u64::MAX - 2);
+    let b = d.add_account("b", crate::model::AccountCategory::Cash);
+    assert_eq!(b.0, u64::MAX - 4);
+    // A record deleted frees its id again; nothing a record holds is ever handed out.
+    d.accounts.retain(|x| x.id != a);
+    assert_eq!(d.new_id(), u64::MAX - 2);
 }
 
 #[test]

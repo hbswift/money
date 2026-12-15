@@ -77,16 +77,11 @@ pub const VERSION: u32 = 2;
 /// (`InvestPlan::start`).
 pub const LEVEL: u32 = 5;
 
-/// The largest id a book may hold (2^53). Money hands ids out one at a time from 1, so no book
-/// it wrote comes near; a hand-edited file with a larger id (or `next_id`) is refused as
-/// damaged (`books::folder`), because counting on from it could run out and hand an id out
-/// twice.
-pub const MAX_ID: u64 = 1 << 53;
-
 /// The whole saved document.
 ///
 /// Invariants every mutation keeps (and [`Data::normalize`] restores after loading):
-/// snapshots are sorted by date with at most one per date; `next_id` is above every id in use.
+/// snapshots are sorted by date with at most one per date; `next_id` is above every id in use
+/// (or at the top of a `u64`, after a hand-edited id there: see [`Data::new_id`]).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Data {
@@ -223,18 +218,31 @@ impl Data {
 
     /// A fresh id, unique across every kind of record in this document. Wrap it in the id type
     /// you need: `AccountId(d.new_id())`.
+    ///
+    /// Ids count on from `next_id`. A hand-edited file may hold any id up to the top of a
+    /// `u64`, so when there is no room to count on (`next_id` is `u64::MAX`, where
+    /// [`Data::normalize`] leaves it after such an id) the id is the largest one no record in
+    /// the book holds, worked out afresh each time. It never panics, wraps or returns an id a
+    /// record holds; every caller puts the new record in the book before asking again.
     pub fn new_id(&mut self) -> u64 {
         let id = self.next_id.max(1);
-        // A book's ids are at most `MAX_ID` (`books::folder` refuses a file with a larger
-        // one), so counting on from there can't reach the top of a `u64`; saturating is only
-        // so that nothing can ever panic or wrap.
-        self.next_id = id.saturating_add(1);
-        id
-    }
-
-    /// The largest id in the document, `next_id` included: what [`MAX_ID`] is checked against.
-    pub fn highest_id(&self) -> u64 {
-        self.next_id.max(self.max_record_id())
+        if id < u64::MAX {
+            self.next_id = id + 1;
+            return id;
+        }
+        let mut held: Vec<u64> = self.record_ids().collect();
+        held.sort_unstable_by(|a, b| b.cmp(a));
+        held.dedup();
+        // Walk down from the top past every id in use: the first gap is free. A book can't
+        // hold anywhere near 2^64 records, so a gap is always found.
+        let mut free = u64::MAX;
+        for h in held {
+            if h < free {
+                break;
+            }
+            free = h.saturating_sub(1);
+        }
+        free
     }
 
     /// Whether a newer Money saved this book (its format level is above this build's): it is
@@ -251,7 +259,8 @@ impl Data {
     /// Restores the invariants after loading a file someone may have edited by hand: sorts
     /// snapshots by date (keeping the last of any same-date duplicates), keeps one balance per
     /// account in each snapshot (the last, as for same-date snapshots, so every screen reads
-    /// the same one) and moves `next_id` past every id in use.
+    /// the same one) and moves `next_id` past every id in use (saturating: at the top of a `u64` it stays
+    /// there, and [`Data::new_id`] finds free ids below it).
     pub fn normalize(&mut self) {
         self.snapshots.sort_by_key(|s| s.date);
         let mut deduped: Vec<Snapshot> = Vec::with_capacity(self.snapshots.len());
@@ -270,6 +279,11 @@ impl Data {
 
     /// The largest id any record holds (0 with none).
     fn max_record_id(&self) -> u64 {
+        self.record_ids().max().unwrap_or(0)
+    }
+
+    /// Every id a record holds.
+    fn record_ids(&self) -> impl Iterator<Item = u64> + '_ {
         self
             .accounts
             .iter()
@@ -286,8 +300,6 @@ impl Data {
             .chain(self.pay.people.iter().flat_map(|p| {
                 std::iter::once(p.id.0).chain(p.lines.iter().map(|l| l.id.0)).chain(p.bonuses.iter().map(|b| b.id.0))
             }))
-            .max()
-            .unwrap_or(0)
     }
 }
 

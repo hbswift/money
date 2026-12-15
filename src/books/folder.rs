@@ -164,9 +164,6 @@ fn plain(bytes: &[u8], top: Option<Top>) -> Result<Data, ReadError> {
             "a field is missing or unrecognized. Check the original file or import a known good copy".into()
         ));
     }
-    if data.highest_id() > crate::model::MAX_ID {
-        return Err(ReadError::Damaged("a record's id is larger than Money can count on from".into()));
-    }
     data.version = VERSION;
     // An older book is this build's from now on (its next save raises it); a newer one keeps
     // its level, which is what keeps it read-only.
