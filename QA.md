@@ -1076,7 +1076,7 @@ Press ⌘, .
   `grep -c money_encrypted "QA Vault.json"` and `grep -c -e "Secret Stash" -e '"accounts"'
   "QA Vault.json"`. **Expect:** at least 1, and 0.
 - **N-04** **Settings for an encrypted book.** **Expect:** Password reads "Encrypted.
-  Unlocked on this Mac until <a time about 12 hours on>." with "Change password…", "Remove
+  Unlocked until <a time about 12 hours on> if left idle." with "Change password…", "Remove
   password…", "Lock now" and a switch "Unlock with Touch ID" (off, or the not-available
   line).
 - **N-05** `[smoke]` **Lock now.** Press "Lock now". **Expect:** the lock screen: an amber
@@ -1098,14 +1098,18 @@ Press ⌘, .
 - **N-09** `[mac]` **Unlocked through a quit.** With QA Vault open and unlocked, quit and
   `money_open`. **Expect:** QA Vault opens without asking for its password. (If macOS asks
   for the login keychain password instead, press Deny: then the lock screen is the right
-  result; say so under `observations`.) `money_log | grep -i keychain` shows the item
-  being read.
+  result. Record that under `observations`.) On success, `money_log | grep -i keychain`
+  includes one “opened a book with its remembered unlock” for this open. Switch to QA
+  Home, quit and reopen. Before selecting QA Vault, check for “Protected” and no balance
+  in both lists. Open QA Vault within the remaining time. It opens without a prompt.
 - **N-10** `[mac]` **"Every time the app opens".** Settings › This Mac: choose "Every time
-  the app opens". Quit and reopen. **Expect:** the lock screen. Unlock. Set "After 12
-  hours" again.
-- **N-11** `[slow]` **The time runs out while open.** Choose "After 15 minutes", leave QA
-  Vault open and untouched for 16 minutes. **Expect:** it locks by itself. Unlock and set
-  "After 12 hours". (Skip in a short pass.)
+  the app opens". Quit and reopen. **Expect:** the lock screen. Unlock. There
+  is no inactivity deadline. Continue directly to N-11 or restore "After 12 hours".
+- **N-11** `[slow]` **The time runs out after inactivity.** Starting with N-10’s unlocked
+  book, choose "After 15 minutes". Check that the deadline appears immediately. At
+  minute 14 navigate to a different screen. The book must still be open at minute 16.
+  Leave it alone apart from moving the pointer. It should lock at minute 29. Unlock and
+  restore "After 12 hours". Record the times. Skip in a short pass.
 - **N-12** **Change the password.** "Change password…": current `wrong`, new
   `harbor-lantern-73` twice. **Expect:** "That isn't this book's password." and nothing
   changed. Now with the right current password. **Expect:** changed, the dialog having
@@ -1125,8 +1129,9 @@ Press ⌘, .
   says "None: the file isn't encrypted." and `grep -c "Secret Stash" "QA Vault.json"` is
   at least 1.
 - **N-15** **Set one on an existing book, and the readable copies.** "Set password…":
-  `tulip-anchor-58` twice. **Expect:** the file is encrypted again (N-03's greps), and a
-  question "Remove <n> readable backups?" (or "backup") explaining that earlier backups on
+  `tulip-anchor-58` twice. Check N-03’s greps and that the N-02 offer stays gone.
+  If there is no readable backup, test the following prompt separately on a fresh
+  plain book after verifying it has a readable backup. **Expect:** a question "Remove <n> readable backups?" (or "backup") explaining that earlier backups on
   this Mac can still be read, with "Keep backups" the default. Press Return. **Expect:**
   the dialog closes and the readable copies are still listed on the Backups page.
 - **N-16** `[mac]` **Turning Touch ID on asks for a fingerprint.** (Macs with Touch ID
@@ -1139,7 +1144,11 @@ Press ⌘, .
   sheet, and a fingerprint opens the book; the switch is still on. Set "Every time the app
   opens", quit, reopen. **Expect:** the sheet comes up by itself, without a press;
   cancelling it leaves the lock screen with a note and the password field, and nothing
-  asks again by itself. Unlock, switch Touch ID off, set "After 12 hours".
+  asks again by itself. Unlock and set "After 12 hours". With Money running, lock the
+  Mac, return and verify the book is locked until you explicitly unlock it. Repeat for
+  sleep and wake with another protected book left in the background. Check both books
+  ask again, Touch ID is still on, Cancel allows password entry, and the last saved
+  edits survived. Switch Touch ID off.
 - **N-18** **Nothing secret in the log.** `grep -c -e tulip-anchor -e harbor-lantern
   -e "Secret Stash" ~/MoneyQA/data/Logs/*.log`. **Expect:** 0 for every file.
 - **N-19** **The lock screen in the dark.** Set Appearance Dark, "Lock now". **Expect:**
