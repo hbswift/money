@@ -163,6 +163,7 @@ impl App {
         let (Some(amount), Some(from)) = (amount, from) else { return false };
         let person = f.person;
         if self.data.person(person).and_then(|p| p.salaries.iter().find(|s| s.from == from)).copied() != warned {
+            f.from.error = Some("Check the date and salary, then try again.".into());
             return false;
         }
         self.edit(|d| {

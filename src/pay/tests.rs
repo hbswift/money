@@ -389,13 +389,23 @@ fn only_a_matching_effective_date_warns_and_replaces_one_salary() {
     type_text(&mut rt, "101000");
     assert!(shows_text(&rt.accessibility_json(), "Save salary"));
     assert!(!shows_text(&rt.accessibility_json(), "Replace salary"));
-    rt.update(move |s, _| s.pay.salary_form.as_mut().unwrap().from = crate::ui::DateDraft::new(old.from));
+    // Return reaches the previous button before the date's replacement warning is drawn.
+    rt.state.pay.salary_form.as_mut().unwrap().from = crate::ui::DateDraft::new(old.from);
+    press(&mut rt, Key::Enter);
     frames(&mut rt, 3);
     let tree = rt.accessibility_json();
+    assert_eq!(shown(&rt.state).unwrap().salaries, original);
+    assert!(shows_text(&tree, "Check the date and salary"));
     assert!(shows_text(&tree, "Replace salary"));
     assert!(shows_text(&tree, &format!("replace the salary of {} a year from {}", old.annual.format("$"), old.from.short())));
+    rt.click("pay/salary-form/from-day");
+    frames(&mut rt, 2);
+    press(&mut rt, Key::Up);
+    assert!(!shows_text(&rt.accessibility_json(), "Check the date and salary"));
+    press(&mut rt, Key::Down);
     rt.click("pay/salary-form/submit");
     frames(&mut rt, 3);
+    assert!(rt.state.pay.salary_form.is_none());
     let mut expected = original;
     expected[1].annual = usd(101_000);
     assert_eq!(shown(&rt.state).unwrap().salaries, expected);
