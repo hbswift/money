@@ -134,7 +134,7 @@ fn worked_row(k: &Kit, p: &Person, w: &Worked, payday: Money, sym: &str) -> El {
     // A couple's one return: this row is this person's share of the couple's tax, and says so.
     let (note, said) = match &w.joint {
         Some(j) => (
-            format!("{} table \u{b7} {} share of joint", w.table_year, crate::model::income::rate_words(j.tenths)),
+            format!("{} table \u{b7} joint, {}", w.table_year, crate::model::income::rate_words(j.tenths)),
             format!("{}, worked out {from}, {}'s {} share of the joint return's {} with {}, {} a year", w.name, p.name, crate::model::income::rate_words(j.tenths), j.total.format(sym), j.partner, w.tax.format(sym)),
         ),
         None => (format!("{} table", w.table_year), format!("{}, worked out {from}, {} a year", w.name, w.tax.format(sym))),

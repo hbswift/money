@@ -137,7 +137,7 @@ fn a_target_month_beyond_forty_years_is_said_never_shown_as_another_months_figur
     let tree = rt.accessibility_json();
     // Today's balance was shown as the balance at the target month.
     assert!(!shows_text(&tree, "short in Jan"), "{tree}");
-    assert!(shows_text(&tree, "Beyond 40 years"));
+    assert!(shows_text(&tree, "Target past 40 years"));
     rt.update(|s, _| s.projections.goals.open = Some(id));
     rt.frame(0.0);
     let tree = rt.accessibility_json();

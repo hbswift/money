@@ -63,6 +63,13 @@ pub const SCENES: &[Scene] = &[
     ("networth-account-over", |s| account_scene(s, "Roth IRA")),
     ("networth-account-empty", |s| account_scene(s, "401(k)")),
     ("networth-account-liability", |s| account_scene(s, "Mortgage")),
+    ("networth-account-made-debt", |s| {
+        // Brokerage, with its holdings, made a loan: they stay in the file and count nowhere.
+        account_scene(s, "Brokerage");
+        if let Some(id) = s.networth.account {
+            s.data.update_account(id, "Brokerage", crate::model::AccountCategory::Loan);
+        }
+    }),
     ("networth-liability-credit", |s| {
         // A credit card paid over: it is owed to you. Written as a credit in the ordinary
         // ink (never a minus in the loss colour), and net worth is the higher for it.

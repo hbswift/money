@@ -81,7 +81,7 @@ pub fn assessment(s: &App, g: &Goal, st: &Status, scenario: usize) -> (String, T
     match (st.due_months, g.due()) {
         (Some(d), Some(_)) if d < 0 => ("Target month passed".into(), Tone::Bad),
         // No balance is projected that far: say so, never today's balance in its place.
-        _ if st.beyond() => ("Beyond 40 years".into(), Tone::Plain),
+        _ if st.beyond() => ("Target past 40 years".into(), Tone::Plain),
         (Some(d), Some(due)) => {
             let at = track.at_due.unwrap_or(st.balance);
             let gap = g.target - at;

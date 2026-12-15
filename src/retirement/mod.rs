@@ -79,6 +79,17 @@ pub const SCENES: &[Scene] = &[
         scene(s);
         s.data.retire.people.push(crate::model::retire::Retiree { name: String::new(), born: 1988, retire_age: 58 });
     }),
+    ("retirement-partner-past", |s| {
+        // Your partner is 67 with "retire at 65" still typed: retired now, and it bounds
+        // nothing; the earliest you could retire is said, and Try sets exactly that.
+        scene(s);
+        let year = s.today.year();
+        s.data.retire.people = vec![
+            crate::model::retire::Retiree { name: String::new(), born: year - 56, retire_age: 65 },
+            crate::model::retire::Retiree { name: String::new(), born: year - 67, retire_age: 65 },
+        ];
+        s.data.retire.monthly_spend = crate::model::Money::from_units(4_000);
+    }),
     ("retirement-income", |s| {
         scene(s);
         s.open_add_income();
