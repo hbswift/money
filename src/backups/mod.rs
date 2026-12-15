@@ -86,8 +86,9 @@ pub struct Review {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Readable {
     pub book: String,
-    pub count: usize,
-    /// Being removed.
+    /// None if Money hasn't been able to inspect every copy.
+    pub count: Option<usize>,
+    /// Checking again or removing copies.
     pub busy: bool,
     /// How many couldn't be removed at the last try.
     pub failed: usize,
@@ -98,7 +99,8 @@ impl Ui {
     /// a folder still being checked: only the folder thread's answer or Stop copying ends it).
     pub fn close_page(&mut self) {
         let state = std::mem::take(&mut self.state);
-        *self = Ui { state, checking: self.checking, ..Ui::default() };
+        // The password question belongs to the book, independent of navigation.
+        *self = Ui { state, checking: self.checking, readable: self.readable.take(), ..Ui::default() };
     }
 }
 

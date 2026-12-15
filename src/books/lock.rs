@@ -268,6 +268,7 @@ impl App {
             self.touch_id_was_offered(&id);
         }
         self.books.security = security;
+        self.resume_readable_choice(name);
         self.arm_lock_timer();
     }
 }

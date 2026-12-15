@@ -258,9 +258,13 @@ impl Worker {
                     vec![self.backups(), Reply::FolderDone { path: None, failed: None }]
                 }
             }
+            Job::CheckReadable { name } => vec![self.readable_left(name), self.backups()],
             Job::RemoveReadable { name } => {
-                let (removed, failed) = history::remove_readable(&self.root, &name, now.date());
-                vec![Reply::ReadableRemoved { name, removed, failed }, self.backups()]
+                let reply = match history::remove_readable(&self.root, &name, now.date()) {
+                    Ok((removed, failed)) => Reply::ReadableRemoved { name, removed, failed },
+                    Err(_) => Reply::ReadableBackups { name, count: None },
+                };
+                vec![reply, self.backups()]
             }
             Job::ExportRaw { book, dest } => {
                 let path = folder::book_path(&self.root, &book);
@@ -275,11 +279,10 @@ impl Worker {
         }
     }
 
-    /// The book `name` has just been given a password: how many readable copies of it the
-    /// history still holds, when there are any.
-    pub(super) fn readable_left(&self, name: &str) -> Option<Reply> {
-        let count = history::readable(&self.root, name, self.local_today()).len();
-        (count > 0).then(|| Reply::ReadableBackups { name: name.to_owned(), count })
+    /// A failed inspection must never be mistaken for an empty history.
+    pub(super) fn readable_left(&self, name: String) -> Reply {
+        let count = history::readable(&self.root, &name, self.local_today()).ok().map(|paths| paths.len());
+        Reply::ReadableBackups { name, count }
     }
 
     /// A book was renamed: its history follows it.

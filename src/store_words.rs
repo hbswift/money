@@ -41,6 +41,7 @@ impl Job {
             Job::SetFolder { path: Some(path) } => format!("copy backups to {} from now on", path.display()),
             Job::SetFolder { path: None } => "stop copying backups to another folder".to_owned(),
             Job::RetryFolder => "try the extra backup folder again".to_owned(),
+            Job::CheckReadable { name } => format!("check for readable backups of “{name}”"),
             Job::RemoveReadable { name } => format!("remove the readable backups of \u{201c}{name}\u{201d}"),
         }
     }
@@ -137,7 +138,8 @@ impl Reply {
             Reply::FolderDone { path: Some(path), failed: Some(why) } => format!("{} wasn't made the extra backup folder: {why}", path.display()),
             Reply::FolderDone { path: Some(path), failed: None } => format!("{} was looked at for the extra backup folder", path.display()),
             Reply::FolderDone { path: None, .. } => "the extra backup folder was looked at again".to_owned(),
-            Reply::ReadableBackups { name, count } => format!("\u{201c}{name}\u{201d} has {count} readable backup(s) left on this Mac"),
+            Reply::ReadableBackups { name, count: None } => format!("couldn't check the readable backups of “{name}”"),
+            Reply::ReadableBackups { name, count: Some(count) } => format!("\u{201c}{name}\u{201d} has {count} readable backup(s) left on this Mac"),
             Reply::ReadableRemoved { name, removed, failed } => format!("removed {removed} readable backup(s) of \u{201c}{name}\u{201d}; {failed} couldn't be removed"),
         }
     }

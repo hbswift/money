@@ -287,17 +287,21 @@ impl App {
                 *b = to.to_owned();
             }
         }
+        self.forget_book_choices(to);
+        if let Some(id) = self.books.pending_readable.remove(from) {
+            self.books.pending_readable.insert(to.to_owned(), id);
+            self.remember_view_now();
+        }
         if self.books.touch_id_asked_plain.remove(from) {
             self.books.touch_id_asked_plain.insert(to.to_owned());
             self.remember_view_now();
-        } else {
-            self.forget_plain_offer(to);
         }
     }
 
-    /// A new book at a reused name gets its own offer, including after an import.
-    pub(super) fn forget_plain_offer(&mut self, name: &str) {
-        if self.books.touch_id_asked_plain.remove(name) {
+    /// A new book at a reused name gets its own choices, including after an import.
+    pub(super) fn forget_book_choices(&mut self, name: &str) {
+        let pending = self.books.pending_readable.remove(name);
+        if self.books.touch_id_asked_plain.remove(name) || pending.is_some() {
             self.remember_view_now();
         }
     }

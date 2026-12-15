@@ -47,6 +47,9 @@ pub struct ViewPrefs {
     pub touch_id_asked: Vec<String>,
     /// Books with a previous offer whose password has since been removed, by name.
     pub touch_id_asked_plain: std::collections::BTreeSet<String>,
+    /// An unanswered readable-backup decision survives locking. The name identifies
+    /// its history and the salt distinguishes this book from a replacement.
+    pub pending_readable: std::collections::BTreeMap<String, String>,
     /// Light, dark or as the system (`Appearance::id`); absent: as the system.
     pub appearance: Option<String>,
     /// How large everything is drawn (`TextSize::id`); absent: the default size.
@@ -193,6 +196,7 @@ impl ViewPrefs {
             lock_after: Some(app.books.lock_after.id().to_owned()),
             window_guard: app.books.window_guard,
             blocked_windows,
+            pending_readable: app.books.pending_readable.clone(),
             touch_id_asked: app.books.touch_id_asked.clone(),
             touch_id_asked_plain: app.books.touch_id_asked_plain.clone(),
             appearance: Some(app.appearance.id().to_owned()),
@@ -227,6 +231,7 @@ impl ViewPrefs {
 
     pub fn apply(&self, app: &mut App) {
         app.set_lock_after(self.lock_after());
+        app.books.pending_readable = self.pending_readable.clone();
         app.books.touch_id_asked = self.touch_id_asked.clone();
         app.books.touch_id_asked_plain = self.touch_id_asked_plain.clone();
         app.appearance = self.appearance();

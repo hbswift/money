@@ -70,7 +70,7 @@ impl Worker {
                         // Readable copies of it are left in the history: the app asks, each
                         // time a password is set, whether to remove them.
                         if encrypted {
-                            replies.extend(self.readable_left(&name));
+                            replies.push(self.readable_left(name));
                         }
                         replies
                     }
@@ -175,7 +175,7 @@ impl Worker {
                 let listed = self.listed();
                 vec![listed, Reply::Trashed { name, result }]
             }
-            job @ (Job::ExportRaw { .. } | Job::Backups | Job::CheckFolder { .. } | Job::SetFolder { .. } | Job::RetryFolder | Job::RemoveReadable { .. }) => self.backup_job(job),
+            job @ (Job::ExportRaw { .. } | Job::Backups | Job::CheckFolder { .. } | Job::SetFolder { .. } | Job::RetryFolder | Job::CheckReadable { .. } | Job::RemoveReadable { .. }) => self.backup_job(job),
             Job::WriteCsv { book: _, dest, text, rows } => {
                 let result = crate::csv::write(&root, &dest, text.as_bytes());
                 vec![Reply::CsvWritten { dest, rows, result }]

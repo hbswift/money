@@ -141,7 +141,20 @@ fn stop(s: &App, k: &Kit, layer: &mut Vec<El>) {
 /// "Remove {n} readable backups?" (window 07), after a password was set.
 fn readable(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let Some(r) = &s.backups.readable else { return };
-    let n = r.count;
+    let Some(n) = r.count else {
+        let title = if r.busy { "Checking earlier backups…" } else { "Money couldn’t check earlier backups" };
+        let message = format!("{} now has a password. Earlier backups on this Mac may still be readable. Check access to the Backups folder and try again. Copies saved elsewhere stay as they are.", r.book);
+        ConfirmDialog::new("backups/readable", title, message)
+            .open(true)
+            .width(488.0)
+            .plain()
+            .cancel_label("Keep backups")
+            .confirm_enabled(!r.busy)
+            .confirm("Check again", |s: &mut App, _: &mut Tx| s.check_or_remove_readable(false))
+            .on_cancel(|s: &mut App, _: &mut Tx| s.keep_readable_backups())
+            .build(k, layer);
+        return;
+    };
     let (title, earlier, action, undo) = if n == 1 {
         ("Remove 1 readable backup?".to_owned(), "the earlier backup".to_owned(), "Remove 1 backup".to_owned(), "Removing this backup from this Mac can\u{2019}t be undone.".to_owned())
     } else {
@@ -219,7 +232,7 @@ fn readable(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .body(body)
         .cancel_label("Keep backups")
         .confirm_enabled(!r.busy)
-        .confirm(label, |s: &mut App, _: &mut Tx| s.remove_readable_backups())
+        .confirm(label, |s: &mut App, _: &mut Tx| s.check_or_remove_readable(true))
         .on_cancel(|s: &mut App, _: &mut Tx| s.keep_readable_backups())
         .build(k, layer);
 }

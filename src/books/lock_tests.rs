@@ -263,7 +263,7 @@ fn a_password_is_set_changed_and_removed_in_settings() {
     // The book as it was before the password is kept in the history, readable: the app asks
     // about it (Keep is the safe answer).
     frames(&mut rt, 3);
-    assert!(rt.state.backups.readable.as_ref().is_some_and(|r| r.count == 1), "{:?}", rt.state.backups.readable);
+    assert!(rt.state.backups.readable.as_ref().is_some_and(|r| r.count == Some(1)), "{:?}", rt.state.backups.readable);
     assert!(shows_text(&rt.accessibility_json(), "Remove 1 readable backup?"));
     rt.click("backups/readable/cancel");
     frames(&mut rt, 3);
@@ -296,7 +296,7 @@ fn a_password_is_set_changed_and_removed_in_settings() {
     assert_ne!(rt.state.security().map(|s| s.id.clone()), old_salt, "a new salt and key: the old Keychain items open nothing");
     // The readable copy is still there: asked again, as after every password set.
     frames(&mut rt, 3);
-    assert!(rt.state.backups.readable.as_ref().is_some_and(|r| r.count == 1));
+    assert!(rt.state.backups.readable.as_ref().is_some_and(|r| r.count == Some(1)));
     rt.update(|s, _| s.keep_readable_backups());
     // The book stays open and keeps saving under the new key.
     rt.update(|s, _| {

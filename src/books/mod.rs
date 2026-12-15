@@ -152,6 +152,9 @@ pub struct Ui {
     /// While a book has no password it has no salt. Track the offer by its name until
     /// it gets a new salt. This never enables Touch ID or remembers a key.
     pub touch_id_asked_plain: std::collections::BTreeSet<String>,
+    /// An unanswered readable-backup decision survives locking. The name identifies
+    /// its history and the salt distinguishes this book from a replacement.
+    pub pending_readable: std::collections::BTreeMap<String, String>,
     /// How long books stay unlocked on this Mac (a preference of this Mac's, not the book's).
     pub lock_after: vault::LockAfter,
     /// Duration changes queued behind an open may precede its reply on screen.

@@ -63,6 +63,8 @@ pub enum Job {
     SetFolder { path: Option<PathBuf> },
     /// Try the extra folder again with the copies that wait for it.
     RetryFolder,
+    /// Check again after a lock or when Money could not inspect the history.
+    CheckReadable { name: String },
     /// Remove the book `name`'s readable copies from the history on this Mac.
     RemoveReadable { name: String },
 }
@@ -121,9 +123,9 @@ pub enum Reply {
     /// "Checking folder…" can go. `failed`: why the folder chosen wasn't made the extra
     /// folder.
     FolderDone { path: Option<PathBuf>, failed: Option<String> },
-    /// A password was just set on `name` and `count` readable copies of it are left in the
-    /// history: the app asks what to do with them.
-    ReadableBackups { name: String, count: usize },
+    /// How many copies of `name` still need a decision after setting a password.
+    /// None means inspection failed. Only Some(0) confirms there are none.
+    ReadableBackups { name: String, count: Option<usize> },
     /// The readable copies of `name`: how many were removed, how many couldn't be.
     ReadableRemoved { name: String, removed: usize, failed: usize },
 }

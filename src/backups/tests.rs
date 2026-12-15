@@ -219,6 +219,18 @@ fn books_and_the_history_cant_be_chosen_as_the_folder() {
     assert!(rt.state.backups.state.folder.is_none(), "Start copying is off");
 }
 
+fn set_password(rt: &mut Runtime<App>) {
+    rt.update(|s, _| {
+        s.navigate(Route::Settings);
+        s.open_password_form(crate::books::lock::PasswordStep::Set);
+        if let Some(f) = &mut s.books.password_form {
+            f.new = crate::ui::PasswordDraft::holding("example only");
+            f.again = crate::ui::PasswordDraft::holding("example only");
+        }
+        s.submit_password_form();
+    });
+}
+
 #[test]
 fn setting_a_password_offers_to_remove_the_readable_copies() {
     for keep in [true, false] {
@@ -227,17 +239,9 @@ fn setting_a_password_offers_to_remove_the_readable_copies() {
         let copy = rt.state.backups.state.live("Home").unwrap().copies[0].path.clone();
         let before = std::fs::read(&copy).unwrap();
         assert_eq!(folder::read_with(&copy, folder::Access::None).unwrap().0, demo::data());
-        rt.update(|s, _| {
-            s.navigate(Route::Settings);
-            s.open_password_form(crate::books::lock::PasswordStep::Set);
-            if let Some(f) = &mut s.books.password_form {
-                f.new = crate::ui::PasswordDraft::holding("example only");
-                f.again = crate::ui::PasswordDraft::holding("example only");
-            }
-            s.submit_password_form();
-        });
+        set_password(&mut rt);
         settle(&mut rt);
-        assert_eq!(rt.state.backups.readable.as_ref().map(|r| r.count), Some(1));
+        assert_eq!(rt.state.backups.readable.as_ref().and_then(|r| r.count), Some(1));
         let tree = rt.accessibility_json();
         assert!(shows_text(&tree, "Remove 1 readable backup?") && shows_text(&tree, "Home now has a password."), "{tree}");
         if keep {
@@ -576,4 +580,89 @@ fn delete_with_no_backup_only_offers_the_trash() {
     assert!(shows_text(&tree, "no backups of Nora"));
     assert!(shows_text(&tree, "put Nora.json back from the Trash"));
     assert!(!shows_text(&tree, "restore a backup"));
+}
+
+#[test]
+fn losing_access_to_the_catalog_requires_a_new_check_before_removing_copies() {
+    use super::history::{CATALOG, backups_dir};
+    use std::fs;
+
+    for before_password in [true, false] {
+        let (dir, _, mut rt) = setup("backups-check-again");
+        edit_and_save(&mut rt, "Joint");
+        let copy = rt.state.backups.state.live("Home").unwrap().copies[0].path.clone();
+        let catalog = backups_dir(&dir.0).join(CATALOG);
+        let deny = || {
+            fs::remove_file(&catalog).unwrap();
+            fs::create_dir(&catalog).unwrap();
+        };
+        if before_password { deny(); }
+        set_password(&mut rt);
+        settle(&mut rt);
+        assert!(folder::is_encrypted(&book_path(&dir.0, "Home")));
+        if !before_password {
+            assert_eq!(rt.state.backups.readable.as_ref().unwrap().count, Some(1));
+            deny();
+            rt.click("backups/readable/confirm");
+            settle(&mut rt);
+        }
+        assert_eq!(rt.state.backups.readable.as_ref().unwrap().count, None);
+        assert!(shows_text(&rt.accessibility_json(), "may still be readable"));
+        assert!(shows_text(&rt.accessibility_json(), "Check again"));
+        fs::remove_dir(&catalog).unwrap();
+        rt.click("backups/readable/confirm");
+        settle(&mut rt);
+        assert_eq!(rt.state.backups.readable.as_ref().unwrap().count, Some(1));
+        assert_eq!(folder::read(&copy).unwrap(), demo::data(), "checking again never removes a file");
+        rt.click("backups/readable/confirm");
+        settle(&mut rt);
+        assert!(rt.state.backups.readable.is_none() && !copy.exists());
+        assert!(rt.state.books.pending_readable.is_empty());
+    }
+}
+
+#[test]
+fn sleep_during_password_change_restores_the_choice_only_after_unlock() {
+    use crate::view_prefs::ViewPrefs;
+    for relaunch in [true, false] {
+        let (dir, vault, mut rt) = setup("backups-after-sleep");
+        edit_and_save(&mut rt, "Joint");
+        let copy = rt.state.backups.state.live("Home").unwrap().copies[0].path.clone();
+        let resume = rt.state.store.as_ref().unwrap().pause();
+        set_password(&mut rt);
+        rt.update(|s, _| s.power_changed(rune::PowerEvent::WillSleep));
+        resume.send(()).unwrap();
+        settle(&mut rt);
+        assert!(rt.state.is_locked());
+        assert!(rt.state.backups.readable.is_none());
+        let prefs = ViewPrefs::capture(&rt.state);
+        assert!(prefs.pending_readable.contains_key("Home"));
+        if relaunch {
+            drop(rt);
+            let prefs: ViewPrefs = serde_json::from_slice(&serde_json::to_vec(&prefs).unwrap()).unwrap();
+            let mut app = start_with_vault(&dir.0, Some("Home"), &vault);
+            prefs.apply(&mut app);
+            rt = crate::testutil::runtime(app);
+            settle(&mut rt);
+        }
+        let unlock = |rt: &mut Runtime<App>| {
+            assert!(rt.state.is_locked() && rt.state.backups.readable.is_none());
+            rt.update(|s, _| {
+                s.books.locked.as_mut().unwrap().password = crate::ui::PasswordDraft::holding("example only");
+                s.submit_unlock();
+            });
+            settle(rt);
+            assert!(!rt.state.is_locked());
+        };
+        unlock(&mut rt);
+        assert_eq!(rt.state.backups.readable.as_ref().unwrap().count, Some(1));
+        rt.click("backups/readable/cancel");
+        settle(&mut rt);
+        assert!(ViewPrefs::capture(&rt.state).pending_readable.is_empty());
+        assert_eq!(folder::read(&copy).unwrap(), demo::data());
+        rt.update(|s, _| s.lock_now());
+        settle(&mut rt);
+        unlock(&mut rt);
+        assert!(rt.state.backups.readable.is_none());
+    }
 }
