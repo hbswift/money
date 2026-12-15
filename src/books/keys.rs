@@ -159,14 +159,13 @@ impl Keys {
     }
 
     /// Apply a new duration to still-live books, after expiring the old deadlines.
-    pub fn change_duration(&self, policy: LockAfter, now: u64) {
+    pub fn change_duration(&self, policy: LockAfter, at: u64, now: u64) {
         let mut s = self.state();
         s.windows_cleared |= policy == LockAfter::EveryTime;
         for h in s.held.values_mut().filter(|h| !h.revoked) {
-            if h.window > 0 && (now < h.at || now >= h.at.saturating_add(h.window)) {
-                h.revoked = true;
-            }
-            h.window = policy.seconds();
+            let window = policy.changed_window(h.at, h.window, at, now);
+            h.revoked = window.is_none();
+            h.window = window.unwrap_or_default();
             h.changed = true;
         }
     }

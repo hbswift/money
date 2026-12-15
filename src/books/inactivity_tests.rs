@@ -379,3 +379,38 @@ fn a_clock_before_the_last_input_expires_a_timed_background_book() {
     change_book(&mut rt, "Private");
     assert!(rt.state.is_locked());
 }
+
+#[test]
+fn a_duration_change_before_the_open_reply_cannot_hide_an_expiry() {
+    use crate::books::lock_edge_tests::WAIT;
+    for (initial, change_at, policies, locked) in [
+        (LockAfter::Minutes15, 900, vec![LockAfter::EveryTime], true),
+        (LockAfter::Minutes15, 900, vec![LockAfter::Hours12], true),
+        (LockAfter::Hour1, 900, vec![LockAfter::Minutes15, LockAfter::Hour1], true),
+        (LockAfter::Minutes15, 899, vec![LockAfter::Hour1], false),
+    ] {
+        let vault = Vault::scripted(false);
+        vault.set_policy(initial);
+        let dir = with_private(&vault);
+        let start = vault.now();
+        let mut rt = launch(&dir, Some("Home"), &vault);
+        vault.set_now(start + 899);
+        rt.update(|s, _| {
+            s.switch_book("Private");
+            // The worker has opened Private, but the app is still showing Home.
+            assert!(s.store.as_ref().unwrap().flush(WAIT));
+            vault.set_now(start + change_at);
+            for policy in policies {
+                s.set_lock_after(policy);
+            }
+            vault.set_now(start + 901);
+        });
+        settle(&mut rt);
+        assert_eq!(rt.state.book_name(), "Private");
+        assert_eq!(rt.state.is_locked(), locked);
+        assert!(rt.state.books.pending_durations.is_empty());
+        if !locked {
+            assert_eq!(rt.state.books.lock_wake, Some(start + 3600));
+        }
+    }
+}

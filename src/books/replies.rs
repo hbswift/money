@@ -62,14 +62,10 @@ impl App {
                     _ => {}
                 }
             }
-            Reply::Secured { name, mut security, policy } => {
-                // An open already under way can return the previous duration, even
-                // zero. Apply the latest choice without moving the activity time.
-                if policy != self.books.lock_after && let Some(s) = &mut security {
-                    s.window = self.books.lock_after.seconds();
-                }
-                self.book_secured(&name, security);
+            Reply::DurationApplied => {
+                self.books.pending_durations.pop_front();
             }
+            Reply::Secured { name, security } => self.book_secured(&name, security),
             Reply::PasswordSet { name, result } => {
                 self.books.busy = None;
                 match (result, &mut self.books.password_form) {

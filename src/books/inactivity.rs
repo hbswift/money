@@ -87,9 +87,12 @@ impl App {
     }
 
     pub fn lock_if_time_is_up(&mut self) -> bool {
+        self.lock_if_due_at(self.vault_now())
+    }
+
+    fn lock_if_due_at(&mut self, now: u64) -> bool {
         // Never wait for a slow operation to hide the page. Only the store job must
         // wait, so it runs against the correct book, after any pending save.
-        let now = self.vault_now();
         let newly_due = !self.books.idle_due && self.security().is_some_and(|s| s.expired(now, self.books.lock_after));
         self.books.idle_due |= newly_due;
         if self.books_busy() {
@@ -119,6 +122,32 @@ impl App {
         self.books.busy = None;
         self.books.lock_refused = Some((writes, self.vault_now().saturating_add(LOCK_RETRY)));
         self.notice = Some(why);
+    }
+
+    /// Replies arrive in job order. Replay only choices queued after this open,
+    /// checking the old deadline before each change. A later choice, including
+    /// every launch, cannot bring an expired book back.
+    pub(super) fn reconcile_timer(&mut self, security: &mut Option<super::vault::Security>) {
+        if let (Some(old), Some(new)) = (self.security(), security.as_mut())
+            && old.id == new.id
+        {
+            // A Touch ID reply can predate input or a duration change. Keep
+            // the live clock and any retry.
+            new.last_active = old.last_active;
+            new.window = old.window;
+            return;
+        }
+        self.books.lock_refused = None;
+        self.books.idle_due = false;
+        let Some(new) = security else { return };
+        let now = self.vault_now();
+        for &(at, policy) in &self.books.pending_durations {
+            let Some(window) = policy.changed_window(new.last_active, new.window, at, now) else {
+                self.books.idle_due = true;
+                break;
+            };
+            new.window = window;
+        }
     }
 
     pub fn arm_lock_timer(&mut self) {
@@ -157,18 +186,20 @@ impl App {
         if policy == self.books.lock_after {
             return;
         }
-        // Check both deadlines. Making a duration longer can never revive an expired key.
-        self.lock_if_time_is_up();
-        self.books.window_guard.change(self.books.lock_after, policy, self.vault_now());
+        // Check both deadlines at the same instant the worker will use.
+        let at = self.vault_now();
+        self.lock_if_due_at(at);
+        self.books.window_guard.change(self.books.lock_after, policy, at);
         self.books.lock_after = policy;
         if !self.books.idle_due && !self.books.system_lock && let Some(sec) = &mut self.books.security {
             sec.window = policy.seconds();
         }
         if let Some(store) = &self.store {
-            store.run(Job::Expire { policy, guard: self.books.window_guard });
+            self.books.pending_durations.push_back((at, policy));
+            store.run(Job::Expire { policy, at, guard: self.books.window_guard });
         }
         self.arm_lock_timer();
-        self.lock_if_time_is_up();
+        self.lock_if_due_at(at);
         self.remember_view_now();
     }
 }

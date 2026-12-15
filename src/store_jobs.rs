@@ -35,14 +35,13 @@ impl Worker {
                 self.vault.apply_guard(guard);
                 vec![self.listed(), Reply::WindowsCleared(guard)]
             }
-            Job::Expire { policy, guard } => {
-                self.expire_keys();
+            Job::Expire { policy, at, guard } => {
                 self.vault.set_policy(policy);
                 self.vault.apply_guard(guard);
-                self.keys.change_duration(policy, self.vault.now());
+                self.keys.change_duration(policy, at, self.vault.now());
                 self.expire_keys();
                 self.checkpoint_windows();
-                vec![self.listed()]
+                vec![Reply::DurationApplied, self.listed()]
             }
             Job::TouchId { name, on } => {
                 let path = folder::book_path(&root, &name);

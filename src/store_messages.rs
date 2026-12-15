@@ -27,7 +27,7 @@ pub enum Job {
     /// is up under it lock now. (Under the setting as it was when this was asked, whatever it
     /// is by the time this runs: a shorter time made longer again a moment later has still
     /// locked them, and locked stays locked.)
-    Expire { policy: crate::books::vault::LockAfter, guard: crate::books::vault::WindowGuard },
+    Expire { policy: crate::books::vault::LockAfter, at: u64, guard: crate::books::vault::WindowGuard },
     /// Revoke all automatic unlocks, including books not opened this session.
     SecureSession { guard: crate::books::vault::WindowGuard },
     /// Turn Touch ID on (asking for a fingerprint first) or off for the open book on this Mac.
@@ -73,6 +73,7 @@ pub enum Job {
 pub enum Reply {
     Listed(Vec<BookFile>),
     WindowsCleared(crate::books::vault::WindowGuard),
+    DurationApplied,
     /// `Err` is the notice to show (the file was kept aside, or couldn't be read).
     Opened { name: String, result: Result<Data, String> },
     /// The book is encrypted and locked (it was opened without its key, or just locked).
@@ -80,7 +81,7 @@ pub enum Reply {
     Locked { name: String, color: BookColor, icon: BookIcon, touch_id: bool },
     /// What there is to know about the open book's lock (`None`: it has no password). Follows
     /// every reply that opened, made or re-keyed a book.
-    Secured { name: String, security: Option<Security>, policy: crate::books::vault::LockAfter },
+    Secured { name: String, security: Option<Security> },
     /// Touch ID didn't open the book (no fingerprint given, or it couldn't be asked for).
     TouchIdFailed { name: String, why: String },
     /// Touch ID was turned on or off for the open book, or why it wasn't turned on (words

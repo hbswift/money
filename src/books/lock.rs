@@ -238,6 +238,7 @@ impl App {
         if self.book.as_deref() != Some(name) || self.is_locked() {
             return;
         }
+        self.reconcile_timer(&mut security);
         // Carry the answer across a password change, including a spell without a password.
         // Only the offer follows the book. Removing a password still clears Touch ID.
         let asked = self.books.security.as_ref().is_some_and(|old| old.touch_id || self.books.touch_id_asked.contains(&old.id));
@@ -254,6 +255,7 @@ impl App {
         // that, "Lock now" included; Settings has the switch.
         if let Some(s) = &security
             && !self.books.system_lock
+            && !self.books.idle_due
             && s.can_touch_id
             && !s.touch_id
             && !self.books.touch_id_asked.contains(&s.id)
@@ -262,18 +264,6 @@ impl App {
             let id = s.id.clone();
             self.books.touch_id_offer = Some(id.clone());
             self.touch_id_was_offered(&id);
-        }
-        match (&self.books.security, &mut security) {
-            (Some(old), Some(new)) if old.id == new.id => {
-                // A Touch ID reply can predate input or a duration change. Only its
-                // fingerprint information is new. Keep the live clock and any retry.
-                new.last_active = old.last_active;
-                new.window = old.window;
-            }
-            _ => {
-                self.books.lock_refused = None;
-                self.books.idle_due = false;
-            }
         }
         self.books.security = security;
         self.arm_lock_timer();

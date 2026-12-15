@@ -58,6 +58,7 @@ impl Reply {
     pub(super) fn words(&self) -> String {
         match self {
             Reply::WindowsCleared(_) => "remembered unlocks invalidated".into(),
+            Reply::DurationApplied => "lock duration applied".into(),
             Reply::Listed(list) => {
                 let locked = list.iter().filter(|b| b.known_locked).count();
                 let protected = list.iter().filter(|b| !b.known_locked && matches!(b.summary, Err(ReadError::Locked { .. }))).count();
@@ -78,7 +79,7 @@ impl Reply {
             Reply::Locked { name, touch_id, .. } => {
                 format!("\u{201c}{name}\u{201d} is locked ({})", if *touch_id { "a fingerprint opens it" } else { "only its password opens it" })
             }
-            Reply::Secured { name, security, .. } => match security {
+            Reply::Secured { name, security } => match security {
                 Some(s) => format!(
                     "\u{201c}{name}\u{201d} has a password; Touch ID {} for it, and {} be asked for on this Mac",
                     if s.touch_id { "is on" } else { "is off" },

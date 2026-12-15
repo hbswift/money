@@ -56,7 +56,7 @@ impl Worker {
 
     /// What the app is told about the open book's lock.
     pub(super) fn secured(&self, name: &str, security: Option<Security>) -> Reply {
-        Reply::Secured { name: name.to_owned(), security, policy: self.vault.policy() }
+        Reply::Secured { name: name.to_owned(), security }
     }
 
     /// Opens `name`'s file and answers. `how`: with a password, with a fingerprint, or with

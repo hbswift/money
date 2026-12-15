@@ -32,6 +32,14 @@ impl LockAfter {
         }
     }
 
+    /// Apply a duration at the time it was chosen, even if an open held up the
+    /// worker. An explicit unlock can finish after the choice. A clock that is
+    /// still behind the last activity is a rollback. None means already expired.
+    pub fn changed_window(self, last_active: u64, previous: u64, at: u64, now: u64) -> Option<u64> {
+        let expired = |duration| duration > 0 && (now < last_active || at >= last_active.saturating_add(duration));
+        if expired(previous) || expired(self.seconds()) { None } else { Some(self.seconds()) }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             LockAfter::EveryTime => "Every time the app opens",

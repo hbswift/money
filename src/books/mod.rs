@@ -151,6 +151,9 @@ pub struct Ui {
     pub touch_id_asked_plain: std::collections::BTreeSet<String>,
     /// How long books stay unlocked on this Mac (a preference of this Mac's, not the book's).
     pub lock_after: vault::LockAfter,
+    /// Duration changes queued behind an open may precede its reply on screen.
+    /// Retain them in order until the worker acknowledges each one.
+    pub pending_durations: std::collections::VecDeque<(u64, vault::LockAfter)>,
     /// The store refused to lock the open book (it couldn't be saved, or its file is away):
     /// how many saves it had written by then, and when the timer may ask again whether or
     /// not another has been (a minute on). Dropped when the book is given a new window.
