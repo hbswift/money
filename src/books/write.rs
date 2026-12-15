@@ -50,6 +50,8 @@ pub fn sync_dir_of(path: &Path) {
 
 /// Syncs the folder `dir` itself (one Money just made, or one whose listing changed).
 pub fn sync_dir(dir: &Path) {
+    #[cfg(test)]
+    SYNCED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(dir.to_path_buf());
     sync_dir_with(dir, |failed| {
         let mut kept = UNSYNCED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if kept.len() < 32 {
@@ -64,6 +66,21 @@ fn sync_dir_with(dir: &Path, failed: impl FnOnce(String)) {
     if let Err(e) = File::open(dir).and_then(|d| d.sync_all()) {
         failed(format!("{} ({e})", dir.display()));
     }
+}
+
+/// Every folder [`sync_dir`] was asked to sync, in order (tests only): what shows that a
+/// publish synced the folder it published into.
+#[cfg(test)]
+static SYNCED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+/// The folders synced inside `root` since the last look, in order, taken out of the record
+/// (tests only; each test has a folder of its own, so tests running at once don't mix).
+#[cfg(test)]
+pub fn take_synced_under(root: &Path) -> Vec<PathBuf> {
+    let mut all = SYNCED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (mine, rest): (Vec<PathBuf>, Vec<PathBuf>) = all.drain(..).partition(|d| d.starts_with(root));
+    *all = rest;
+    mine
 }
 
 /// The folder syncs that failed since the last call, for the store to log.

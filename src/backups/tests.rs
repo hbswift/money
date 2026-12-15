@@ -712,3 +712,46 @@ fn sleep_during_password_change_restores_the_choice_only_after_unlock() {
         assert!(rt.state.backups.readable.is_none());
     }
 }
+
+#[test]
+fn every_publish_syncs_the_folder_it_publishes_into() {
+    // Taking the sync out of `write::sync_dir_of` left every test passing.
+    let (dir, _vault, mut rt) = setup("backups-sync");
+    let synced = || crate::books::write::take_synced_under(&dir.0);
+    let books = folder::books_dir(&dir.0);
+    let backups = crate::backups::history::backups_dir(&dir.0);
+    assert!(synced().contains(&books), "the two new books");
+    // A save (the book exchanged), the day's copy (its folder, made now, and the stamp's) and
+    // the catalog.
+    edit_and_save(&mut rt, "Joint");
+    let copy = rt.state.backups.state.live("Home").unwrap_or_else(|| panic!("no history")).copies[0].path.clone();
+    let stamp = copy.parent().unwrap_or_else(|| panic!("a folder")).to_path_buf();
+    let book_dir = stamp.parent().unwrap_or_else(|| panic!("a folder")).to_path_buf();
+    let after_save = synced();
+    for (what, folder) in [("the book", &books), ("the copy", &stamp), ("the copy's folder", &book_dir), ("the catalog", &backups)] {
+        assert!(after_save.contains(folder), "{what}: {after_save:?}");
+    }
+    // A rename (the book's file and its history's folder).
+    rt.update(|s, _| {
+        s.open_rename_book("Home");
+        if let Some(r) = &mut s.books.rename {
+            r.name.set_text("Household");
+        }
+        s.submit_rename_book();
+    });
+    settle(&mut rt);
+    assert!(book_path(&dir.0, "Household").exists());
+    let after_rename = synced();
+    assert!(after_rename.contains(&books) && after_rename.contains(&backups), "{after_rename:?}");
+    // A new book from the store.
+    rt.update(|s, _| {
+        s.open_new_book();
+        if let Some(n) = &mut s.books.new_book {
+            n.name.set_text("Cabin");
+        }
+        s.submit_new_book();
+    });
+    settle(&mut rt);
+    assert!(book_path(&dir.0, "Cabin").exists());
+    assert!(synced().contains(&books));
+}

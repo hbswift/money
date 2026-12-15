@@ -316,11 +316,19 @@ pub fn rename(root: &Path, from: &str, to: &str) -> Result<PathBuf, PlaceError> 
         && std::fs::symlink_metadata(&new).is_ok_and(|m| m.is_file())
         && matches!((std::fs::canonicalize(&old), std::fs::canonicalize(&new)), (Ok(a), Ok(b)) if a == b)
     {
-        std::fs::rename(&old, &new).map_err(PlaceError::Io)?;
+        rename_case(&old, &new).map_err(PlaceError::Io)?;
         return Ok(new);
     }
     move_no_clobber(&old, &new)?;
     Ok(new)
+}
+
+/// A plain rename of one directory entry to another spelling of its name (only the case
+/// changes, on a disk that ignores case), with its folder synced like every other publish.
+fn rename_case(old: &Path, new: &Path) -> std::io::Result<()> {
+    std::fs::rename(old, new)?;
+    super::write::sync_dir_of(new);
+    Ok(())
 }
 
 /// What opening a book found.

@@ -582,9 +582,35 @@ fn setting_aside_never_writes_over_a_file_at_the_name() {
     assert_eq!(std::fs::read(dir.0.join("aside-2")).unwrap(), b"appeared");
     assert_eq!(std::fs::read(&moved).unwrap(), b"damaged");
     assert!(!book.exists());
+    // A dangling link at a name: `exists()` doesn't see it, so only the exclusive rename keeps
+    // it (a plain rename put the book in its place).
+    std::fs::write(&book, b"damaged").unwrap();
+    let dangling = |n: u32| dir.0.join(format!("linked-{n}"));
+    std::os::unix::fs::symlink(dir.0.join("nowhere"), dangling(1)).unwrap();
+    assert!(!dangling(1).exists());
+    let moved = claim_free(&book, dangling).unwrap();
+    assert_eq!(moved, dangling(2));
+    assert!(std::fs::symlink_metadata(dangling(1)).is_ok_and(|m| m.file_type().is_symlink()));
+    assert_eq!(std::fs::read(&moved).unwrap(), b"damaged");
     // And the corrupt-file rule's own names.
     std::fs::write(&book, b"damaged again").unwrap();
     let kept = set_aside(&book).unwrap();
     assert!(kept.to_string_lossy().contains("Home.json.corrupt-"));
     assert_eq!(std::fs::read(&kept).unwrap(), b"damaged again");
+}
+
+#[test]
+fn renaming_a_book_syncs_its_folder_whichever_way_it_is_renamed() {
+    let dir = TempDir::new("rename-sync");
+    create(&dir.0, "Home", &Data::new_file()).unwrap();
+    let books = books_dir(&dir.0);
+    assert!(crate::books::write::take_synced_under(&dir.0).contains(&books), "a new book");
+    rename(&dir.0, "Home", "House").unwrap();
+    assert!(crate::books::write::take_synced_under(&dir.0).contains(&books), "a rename");
+    // Only the case changing, on a disk that ignores case, is a plain rename of the one entry
+    // (this host's disk doesn't ignore case, so the step is called directly): it returned
+    // without syncing.
+    rename_case(&book_path(&dir.0, "House"), &book_path(&dir.0, "house")).unwrap();
+    assert_eq!(crate::books::write::take_synced_under(&dir.0), [books]);
+    assert!(book_path(&dir.0, "house").exists());
 }

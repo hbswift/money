@@ -555,7 +555,7 @@ pub fn commit(pending: Option<Pending>, finish: impl FnOnce() -> io::Result<()>)
     if let Err(e) = finish() {
         if let Some((tmp, path)) = p.catalog.take() {
             if old_catalog {
-                if let Err(why) = std::fs::rename(&tmp, path) {
+                if let Err(why) = std::fs::rename(&tmp, &path) {
                     // Keep the old catalog out of the normal temp sweep if the
                     // volume also refuses to restore it during rollback.
                     let kept = tmp.with_extension("kept");
@@ -563,8 +563,10 @@ pub fn commit(pending: Option<Pending>, finish: impl FnOnce() -> io::Result<()>)
                     return Err(io::Error::other(format!("{e} Money couldn’t restore the backup catalog ({why}). Check {}.", at.display())));
                 }
             } else {
-                std::fs::remove_file(path)?;
+                std::fs::remove_file(&path)?;
             }
+            // The catalog put back (or the new one gone) survives a power cut too.
+            write::sync_dir_of(&path);
         }
         return Err(e);
     }
