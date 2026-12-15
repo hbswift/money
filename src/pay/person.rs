@@ -148,7 +148,15 @@ fn worked_row(k: &Kit, p: &Person, w: &Worked, payday: Money, sym: &str) -> El {
 /// takes the reader straight to the full assumptions and sources below.
 fn disclosure(s: &App, k: &Kit, p: &Person, b: &Breakdown) -> El {
     let joint = b.income_tax.federal.as_ref().and_then(|w| w.joint.as_ref());
-    let message = if let Some(j) = joint {
+    // A state on this person's pay alone (the partner's state differs, or isn't set) isn't on
+    // the joint return: say so rather than call all of the income tax joint.
+    let alone = match &b.income_tax.state {
+        crate::model::pay_tax::StateLine::Tax(w) if w.joint.is_none() => Some(w.name.clone()),
+        _ => None,
+    };
+    let message = if let (Some(j), Some(state)) = (joint, &alone) {
+        format!("Money works out federal income tax on {}’s and {}’s pay together, as one joint return, and shows {0}’s share of it; {state} is on {0}’s pay alone. Other deductions use the amounts you entered.", p.name, j.partner)
+    } else if let Some(j) = joint {
         format!("Money works out income tax on {}’s and {}’s pay together, as one joint return, and shows {0}’s share of it. Other deductions use the amounts you entered.", p.name, j.partner)
     } else if b.income_tax.filing == Some(Filing::MarriedJoint) && b.income_tax.is_worked() {
         format!("Money estimates withholding using {}’s pay alone. With two incomes, this can underestimate the household’s tax.", p.name)

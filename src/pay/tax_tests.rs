@@ -359,5 +359,9 @@ fn a_joint_return_whose_states_differ_says_what_the_state_is_worked_out_on() {
         assert!(worked.starts_with("Federal income tax is worked out from Money's tables for a couple filing jointly, on Alex and Sam's pay together as one return, after the standard deduction. Alex pays"), "{worked}");
         assert!(!worked.contains("the state's own table gives"), "{worked}");
         assert_eq!(name_of(&rt, "pay/tax-notes/joint"), format!("Oregon income tax is worked out on Alex's pay alone: {why}"));
+        // The line under the payslip doesn't call the state's tax joint either.
+        let tree = rt.accessibility_json();
+        assert!(shows_text(&tree, "Money works out federal income tax on Alex’s and Sam’s pay together, as one joint return, and shows Alex’s share of it; Oregon income tax is on Alex’s pay alone."), "{tree}");
+        assert!(!shows_text(&tree, "Money works out income tax on Alex’s and Sam’s pay together"));
     }
 }

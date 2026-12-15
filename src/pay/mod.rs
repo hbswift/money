@@ -107,6 +107,21 @@ pub const SCENES: &[Scene] = &[
     }),
     ("pay-tax-no-state-tax", |s| tax_scene(s, Some(Filing::Single), "TX")),
     ("pay-tax-needs-filing", |s| tax_scene(s, None, "OR")),
+    ("pay-joint-states", |s| {
+        // Both file jointly, Sam in California: federal tax on one return, each state on its
+        // own pay.
+        paid_scene(s);
+        if let Some(p) = s.data.pay.people.get_mut(1) {
+            p.set_tax_setup(Some(Filing::MarriedJoint), "CA");
+        }
+    }),
+    ("pay-joint-no-state", |s| {
+        // Both file jointly, Sam with no state set.
+        paid_scene(s);
+        if let Some(p) = s.data.pay.people.get_mut(1) {
+            p.set_tax_setup(Some(Filing::MarriedJoint), "");
+        }
+    }),
     ("pay-tax-next-year", |s| {
         // January 2027: the federal tables are bundled, the states' not published yet.
         paid_scene(s);

@@ -148,6 +148,18 @@ pub const SCENES: &[Scene] = &[
         *s = App::scene(demo::data(), Route::Projections);
         s.projections.by_year = true;
     }),
+    ("projections-cents", |s| {
+        // An account overdrawn by 25 cents, held there: every compact figure reads "$0", in
+        // the ordinary ink rather than the loss colour.
+        let mut d = Data::new_file();
+        let cash = d.add_account("Checking", crate::model::AccountCategory::Cash);
+        d.upsert_snapshot(demo::today(), "", vec![crate::model::Balance { account: cash, amount: crate::model::Money::from_cents(-25), by: Default::default() }]);
+        for sc in &mut d.scenarios {
+            sc.preset = None;
+        }
+        *s = App::scene(d, Route::Projections);
+        s.projections.by_year = true;
+    }),
     ("projections-custom", |s| {
         *s = App::scene(demo::data(), Route::Projections);
         s.set_projection_horizon(7);

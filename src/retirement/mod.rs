@@ -90,6 +90,17 @@ pub const SCENES: &[Scene] = &[
         ];
         s.data.retire.monthly_spend = crate::model::Money::from_units(4_000);
     }),
+    ("retirement-partner-past-later", |s| {
+        // The same couple with too little for 65: the earliest is later, and your partner,
+        // already retired, stays retired now (Try sets your age and theirs at 67).
+        scene(s);
+        let year = s.today.year();
+        s.data.retire.people = vec![
+            crate::model::retire::Retiree { name: String::new(), born: year - 56, retire_age: 65 },
+            crate::model::retire::Retiree { name: String::new(), born: year - 67, retire_age: 65 },
+        ];
+        s.data.retire.monthly_spend = crate::model::Money::from_units(9_000);
+    }),
     ("retirement-income", |s| {
         scene(s);
         s.open_add_income();

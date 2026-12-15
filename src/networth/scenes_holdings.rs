@@ -56,6 +56,17 @@ pub const SCENES: &[Scene] = &[
         d.holdings.clear();
         holdings(s, d);
     }),
+    ("networth-holdings-debts-only", |s| {
+        // Every holding belongs to an account made a debt: the empty state alone, no controls.
+        let mut d = held();
+        let with: Vec<crate::model::AccountId> = d.holdings.iter().map(|h| h.account).collect();
+        for id in with {
+            if let Some(name) = d.account(id).map(|a| a.name.clone()) {
+                d.update_account(id, &name, crate::model::AccountCategory::Loan);
+            }
+        }
+        holdings(s, d);
+    }),
     ("networth-holdings-account", |s| {
         let mut d = held();
         d.holdings.clear();
