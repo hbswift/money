@@ -15,10 +15,12 @@
 //!   they move; someone at or past their typed age retires now whatever the move, in the ages
 //!   reported too. The moves run from the one that brings the *last* of those ahead to now
 //!   (everyone retiring now) to the one that takes the first of them to the oldest age
-//!   allowed. When nobody is ahead, everyone retires now at the first move and all move
-//!   later from there. Retirement ages set to the answer give exactly the plan it was found
-//!   with, and the same answer again: someone the answer brought to now is no longer ahead,
-//!   and for those still ahead the new moves are the old search's, which all came short.
+//!   allowed. When nobody is ahead, everyone retires now, or everyone moves the same
+//!   number of years later from their age now (never from a typed age that has passed);
+//!   someone already at the oldest age allowed stays at now and bounds nothing. Retirement
+//!   ages set to the answer give exactly the plan it was found with, and the same answer
+//!   again: someone the answer brought to now is no longer ahead, and for those still ahead
+//!   the new moves are the old search's, which all came short.
 //! - *Before retirement* each counted account moves as in Projections under the chosen
 //!   scenario, month by month (`AccountStart::step`: a twelfth of its annual rate, then its
 //!   monthly amount), so the two pages agree. Debts and accounts not counted are left out, and
@@ -312,16 +314,35 @@ pub struct Answer {
 /// The age each person retires at when the typed ages move by `shift` years: never before
 /// their age now. While anyone's typed age is still ahead of them, those people retire at
 /// their typed age moved (at the earliest now) and everyone else, at or past their typed age,
-/// retires now whatever the shift. With nobody ahead all move, each from now.
+/// retires now whatever the shift. With nobody ahead the household retires
+/// `shift − least_past` years from now ([`plan`]'s years to retire for that shift), and
+/// everyone moves that many years on from their age now; someone already at the oldest age
+/// allowed stays at now.
 pub fn retire_ages(r: &Retirement, this_year: i32, shift: i32) -> Vec<u32> {
-    let anyone_ahead = r.people.iter().any(|p| ahead(p, this_year));
+    if r.people.iter().any(|p| ahead(p, this_year)) {
+        return r
+            .people
+            .iter()
+            .map(|p| {
+                let now = age_in(p, this_year);
+                if ahead(p, this_year) { (p.retire_age as i32 + shift).max(now) as u32 } else { now as u32 }
+            })
+            .collect();
+    }
+    let later = (shift - least_past(r, this_year)).max(0);
     r.people
         .iter()
         .map(|p| {
             let now = age_in(p, this_year);
-            if anyone_ahead && !ahead(p, this_year) { now as u32 } else { (p.retire_age as i32 + shift).max(now) as u32 }
+            if now < MAX_RETIRE_AGE as i32 { (now + later) as u32 } else { now as u32 }
         })
         .collect()
+}
+
+/// With nobody ahead: how far past their typed age the person nearest to it is (zero or
+/// more). At that shift [`plan`] retires the household now, and each year more a year later.
+fn least_past(r: &Retirement, this_year: i32) -> i32 {
+    r.people.iter().map(|p| age_in(p, this_year) - p.retire_age as i32).min().unwrap_or(0).max(0)
 }
 
 /// A person's age in `this_year` (never below zero).
@@ -458,12 +479,20 @@ pub fn answer(r: &Retirement, pots: &[Pot], this_year: i32) -> Answer {
     // While anyone's typed age is ahead of them, move those people's ages together, from the
     // shift that brings the last of them to now (everyone retiring now) to the one that takes
     // the first of them to the oldest age allowed; everyone else retires now at every shift
-    // ([`retire_ages`]). With nobody ahead, everyone retires now at shift 0 and all move later
-    // from there. The search always includes shift 0, the plan as asked.
+    // ([`retire_ages`]). With nobody ahead, everyone retires now at the first shift (the same
+    // plan as asked) and all who still can move later from their age now, a year a shift, up
+    // to the first of them reaching the oldest age allowed. Either way the search includes
+    // the plan as asked.
     let ahead: Vec<&Retiree> = r.people.iter().filter(|p| ahead(p, this_year)).collect();
-    let moving: Vec<&Retiree> = if ahead.is_empty() { r.people.iter().collect() } else { ahead.clone() };
-    let soonest = ahead.iter().map(|p| age_in(p, this_year) - p.retire_age as i32).min().unwrap_or(0).min(0);
-    let latest = moving.iter().map(|p| MAX_RETIRE_AGE as i32 - p.retire_age as i32).min().unwrap_or(0).max(0);
+    let oldest = MAX_RETIRE_AGE as i32;
+    let (soonest, latest) = if ahead.is_empty() {
+        let now = least_past(r, this_year);
+        let room = r.people.iter().map(|p| age_in(p, this_year)).filter(|age| *age < oldest).map(|age| oldest - age).min().unwrap_or(0);
+        (now, now + room)
+    } else {
+        let soonest = ahead.iter().map(|p| age_in(p, this_year) - p.retire_age as i32).min().unwrap_or(0).min(0);
+        (soonest, ahead.iter().map(|p| oldest - p.retire_age as i32).min().unwrap_or(0).max(0))
+    };
     let earliest = (!r.people.is_empty()).then(|| (soonest..=latest).find(|&shift| plan(r, pots, this_year, shift).lasts())).flatten()
         .map(|shift| retire_ages(r, this_year, shift));
     let needs = Money::from_cents(r.monthly_spend.cents().saturating_mul(12 * 25));

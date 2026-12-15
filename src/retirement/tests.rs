@@ -552,6 +552,27 @@ fn a_partner_at_their_age_doesnt_hold_back_one_who_could_retire_now() {
 }
 
 #[test]
+fn both_past_and_short_move_later_together_from_now() {
+    // 67 and 69, both typed 65, a year short: it offered "Try 68 & 69".
+    let mut d = couple_one_past(324_000);
+    let year = demo::today().year();
+    d.retire.people[0].born = year - 67;
+    d.retire.people[1].born = year - 69;
+    d.retire.monthly_spend = Money::from_units(1_000);
+    d.retire.inflation_bp = 0;
+    d.retire.growth_after_bp = 0;
+    let mut rt = tall(d);
+    assert_eq!(name_of(&rt, "retirement/verdict"), "Shortfall if you retire now (at 67), with your partner retiring now (at 69)");
+    assert_eq!(name_of(&rt, "retirement/earliest"), "Both ages to retire at have passed, so the test retires you both now. The earliest that works is 1 year later, at 68, with your partner retiring at 70.");
+    assert!(shows_text(&rt.accessibility_json(), "Try 68 & 70"));
+    rt.click("retirement/try-age");
+    frames(&mut rt, 2);
+    assert_eq!(name_of(&rt, "retirement/verdict"), "On track to retire at 68, with your partner retiring at 70");
+    assert_eq!(name_of(&rt, "retirement/earliest"), "This is the earliest retirement that covers the full plan.");
+    assert!(rt.find("retirement/try-age").is_none());
+}
+
+#[test]
 fn both_partners_past_their_ages_retire_now() {
     let mut d = couple_one_past(2_000_000);
     d.retire.people[0].born = demo::today().year() - 68;
