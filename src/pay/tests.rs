@@ -247,7 +247,7 @@ fn bonuses_and_raises_change_the_coming_years() {
     rt.update(|s, _| s.open_raises());
     frames(&mut rt, 2);
     let form = rt.state.pay.raise_form.clone().unwrap_or_else(|| panic!("the form"));
-    assert_eq!(form.years.iter().map(|(y, d)| (*y, d.value().to_owned())).collect::<Vec<_>>()[..2], [(2027, "3".to_owned()), (2028, "8".to_owned())]);
+    assert_eq!(form.years.iter().map(|(y, d)| (*y, d.value().to_owned())).collect::<Vec<_>>()[..2], [(2027, String::new()), (2028, "8".to_owned())]);
     rt.update(|s, _| {
         if let Some(f) = &mut s.pay.raise_form {
             f.usual.set_text("4");
@@ -337,4 +337,69 @@ fn pay_with_deductions_above_gross_is_signed_and_explained() {
     rt.click("pay/how-it-works");
     frames(&mut rt, 4);
     assert_eq!(focused_key(&rt).as_deref(), Some("pay/explanation"));
+}
+
+#[test]
+fn an_explicit_freeze_and_a_blank_year_survive_changing_the_usual_raise() {
+    let dir = TempDir::new("pay-freeze");
+    let mut d = Data::new_file();
+    let id = d.add_person("Sam", Frequency::Monthly, usd(100_000), demo::today());
+    let mut app = App::new(d, Some(store(&dir.0)), demo::today());
+    app.route = Route::Pay;
+    app.open_raises();
+    let mut rt = runtime(app);
+    rt.frame(0.0);
+    rt.update(|_, tx| tx.focus("pay/raises/usual", false));
+    frames(&mut rt, 2);
+    type_text(&mut rt, "3");
+    press(&mut rt, Key::Tab);
+    type_text(&mut rt, "0");
+    press(&mut rt, Key::Enter);
+    frames(&mut rt, 2);
+    rt.state.flush();
+    let reopened = saved(&dir.0, "Home");
+    let p = reopened.person(id).unwrap();
+    let years = p.outlook(demo::today(), 2);
+    assert_eq!(years[1].salary, usd(100_000));
+    assert_eq!(years[2].salary, usd(103_000));
+
+    let mut app = App::scene(reopened, Route::Pay);
+    app.open_raises();
+    let f = app.pay.raise_form.as_mut().unwrap();
+    assert_eq!(f.years[0].1.value(), "0");
+    assert_eq!(f.years[1].1.value(), "");
+    f.years[0].1.set_text("");
+    assert!(app.submit_raises());
+    assert_eq!(app.data.person(id).unwrap().raise_for(2027), 300);
+}
+
+#[test]
+fn only_a_matching_effective_date_warns_and_replaces_one_salary() {
+    let dir = TempDir::new("pay-replace");
+    let mut app = App::new(demo_more::paid_typed(), Some(store(&dir.0)), demo::today());
+    app.route = Route::Pay;
+    let mut rt = runtime(app);
+    rt.frame(0.0);
+    let person = shown(&rt.state).unwrap();
+    let id = person.id;
+    let original = person.salaries.clone();
+    let old = original[1];
+    rt.click("pay/change-salary");
+    frames(&mut rt, 3);
+    type_text(&mut rt, "101000");
+    assert!(shows_text(&rt.accessibility_json(), "Save salary"));
+    assert!(!shows_text(&rt.accessibility_json(), "Replace salary"));
+    rt.update(move |s, _| s.pay.salary_form.as_mut().unwrap().from = crate::ui::DateDraft::new(old.from));
+    frames(&mut rt, 3);
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "Replace salary"));
+    assert!(shows_text(&tree, &format!("replace the salary of {} a year from {}", old.annual.format("$"), old.from.short())));
+    rt.click("pay/salary-form/submit");
+    frames(&mut rt, 3);
+    let mut expected = original;
+    expected[1].annual = usd(101_000);
+    assert_eq!(shown(&rt.state).unwrap().salaries, expected);
+    rt.state.flush();
+    drop(rt);
+    assert_eq!(saved(&dir.0, "Home").person(id).unwrap().salaries, expected);
 }

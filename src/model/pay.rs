@@ -348,11 +348,10 @@ impl Person {
         self.raises.iter().find(|r| r.year == year).map_or(self.raise_bp, |r| r.bp)
     }
 
-    /// Sets the usual raise and the years that differ from it (a year equal to the usual one
-    /// is not kept as an exception).
+    /// Explicit years stay fixed if the usual rate changes later, even when equal now.
     pub fn set_raises(&mut self, usual_bp: i32, years: impl IntoIterator<Item = (i32, i32)>) {
         self.raise_bp = usual_bp;
-        let mut raises: Vec<YearRaise> = years.into_iter().filter(|(_, bp)| *bp != usual_bp).map(|(year, bp)| YearRaise { year, bp }).collect();
+        let mut raises: Vec<YearRaise> = years.into_iter().map(|(year, bp)| YearRaise { year, bp }).collect();
         raises.sort_by_key(|r| r.year);
         raises.dedup_by_key(|r| r.year);
         self.raises = raises;

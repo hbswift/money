@@ -152,6 +152,16 @@ pub const SCENES: &[Scene] = &[
             f.amount.set_text("110000");
         }
     }),
+    ("pay-replace-salary", |s| {
+        paid_scene(s);
+        s.open_change_salary();
+        if let Some(f) = &mut s.pay.salary_form {
+            f.amount.set_text("110000");
+            if let Some(last) = s.data.person(f.person).and_then(|p| p.salaries.last()) {
+                f.from = crate::ui::DateDraft::new(last.from);
+            }
+        }
+    }),
     ("pay-line", |s| {
         paid_scene(s);
         s.open_add_line();

@@ -89,7 +89,7 @@ fn raises_compound_and_a_year_can_have_its_own() {
     let today = demo::today(); // 2026
     let p = d.person_mut(id).unwrap_or_else(|| panic!("alex"));
     p.set_raises(300, [(2028, 800), (2029, 300)]);
-    assert_eq!(p.raises, [YearRaise { year: 2028, bp: 800 }], "a year equal to the usual raise isn't an exception");
+    assert_eq!(p.raises, [YearRaise { year: 2028, bp: 800 }, YearRaise { year: 2029, bp: 300 }]);
     let years = p.outlook(today, 3);
     assert_eq!(years.iter().map(|y| (y.year, y.raise_bp)).collect::<Vec<_>>(), [(2026, None), (2027, Some(300)), (2028, Some(800)), (2029, Some(300))]);
     // 104,000 → ×1.03 = 107,120 → ×1.08 = 115,689.60 → ×1.03 = 119,160.288 → 119,160.29
