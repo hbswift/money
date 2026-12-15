@@ -381,3 +381,39 @@ fn quit_during_a_password_rewrite_leaves_the_error_or_readable_backup_choice_vis
         }
     }
 }
+
+#[test]
+fn deleting_another_book_behind_a_stalled_save_allows_encrypted_recovery() {
+    let vault = Vault::scripted(false);
+    let dir = with_private(&vault);
+    let mut rt = launch(&dir, Some("Private"), &vault);
+    let resume = rt.state.store.as_ref().unwrap().pause();
+    rt.state.exit.timeout = Duration::from_millis(2);
+    edit(&mut rt, "Pending");
+    let edited = rt.state.data.clone();
+    rt.update(|s, _| {
+        s.open_delete_book("Home");
+        s.confirm_delete_book();
+    });
+    assert_eq!(rt.state.books.busy, Some(Busy::Trashing("Home".into())));
+    request(&mut rt, true);
+    let out = TempDir::new("recover-before-delete");
+    let dest = out.0.join("Copy.json");
+    choose(&mut rt, &dest);
+    assert!(rt.state.exit.approved);
+    assert_eq!(folder::read_with(&dest, Access::Password("hunter2")).unwrap().0, edited);
+    resume.send(()).unwrap();
+    assert!(rt.state.store.as_ref().unwrap().flush(Duration::from_secs(10)));
+}
+
+#[test]
+fn a_password_typing_error_does_not_trap_quit() {
+    let vault = Vault::scripted(false);
+    let dir = with_private(&vault);
+    let mut rt = launch(&dir, Some("Private"), &vault);
+    rt.state.open_password_form(crate::books::lock::PasswordStep::Remove);
+    rt.state.submit_password_form();
+    assert!(rt.state.books.password_form.as_ref().unwrap().current.error.is_some());
+    assert!(rt.state.books.busy.is_none());
+    assert_eq!(rt.request_quit(QuitReason::User), QuitResponse::Quit);
+}

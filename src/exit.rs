@@ -45,6 +45,8 @@ impl Managed {
 pub(crate) struct Exit {
     pub message: Option<String>,
     approved: bool,
+    /// The quit request overlapped a password rewrite, including across Retry.
+    securing: bool,
     attempt: u64,
     writing: Option<Copy>,
     timeout: Duration,
@@ -52,7 +54,7 @@ pub(crate) struct Exit {
 
 impl Default for Exit {
     fn default() -> Self {
-        Self { message: None, approved: false, attempt: 0, writing: None, timeout: Duration::from_secs(5) }
+        Self { message: None, approved: false, securing: false, attempt: 0, writing: None, timeout: Duration::from_secs(5) }
     }
 }
 
@@ -102,10 +104,12 @@ impl App {
             return false;
         }
         touch_id::stop_waiting();
+        self.exit.securing |= matches!(self.books.busy, Some(Busy::Securing(_)));
         let result = self.checked_save();
         // The password reply can land between a timeout and Retry. Check
         // the actual result, even when the worker is no longer busy.
         if self.password_needs_answer() {
+            self.exit.securing = false;
             touch_id::resume();
             return false;
         }
@@ -123,8 +127,10 @@ impl App {
     }
 
     fn password_needs_answer(&self) -> bool {
-        self.backups.readable.is_some() || self.books.password_form.as_ref()
-            .is_some_and(|form| form.error.is_some() || form.current.error.is_some())
+        // A recheck or removal can itself be stalled. An unresolved choice
+        // survives recovery quit and is asked again after unlocking the book.
+        self.backups.readable.as_ref().is_some_and(|r| !r.busy) || (self.exit.securing && self.books.password_form.is_some()
+            && !matches!(self.books.busy, Some(Busy::Securing(_))))
     }
 
     /// A successful recovery is also approval. Never re-submit the conflicting
@@ -147,7 +153,7 @@ impl App {
         let _ = self.checked_save();
     }
 
-    fn cancel_exit(&mut self) {
+    fn dismiss_exit(&mut self) {
         self.exit.attempt += 1;
         self.exit.message = None;
         self.exit.writing = None;
@@ -184,7 +190,8 @@ impl App {
     fn can_recover(&self) -> bool {
         (self.saves() || self.books.shown_folder.is_some())
             && !self.password_needs_answer()
-            && !matches!(self.books.busy, Some(Busy::Securing(_) | Busy::Trashing(_)))
+            && !matches!(self.books.busy, Some(Busy::Securing(_)))
+            && !matches!(&self.books.busy, Some(Busy::Trashing(name)) if self.book.as_ref() == Some(name))
     }
 
     fn write_copy(&mut self, epoch: u64, dest: PathBuf) -> Result<(), String> {
@@ -236,14 +243,17 @@ impl App {
 fn save_copy(managed: &Managed, dest: &Path, data: &Data, lock: Option<&Lock>) -> Result<(), String> {
     managed.check_destination(dest)?;
     let bytes = write::file_bytes(data, lock).map_err(|e| e.to_string())?;
-    let written = write::create_checked(dest, &bytes, |tmp| revision::verify(tmp, data, lock, &bytes))
+    let written = write::create_external_checked(dest, &bytes, |tmp| revision::verify(tmp, data, lock, &bytes))
         .map_err(|e| format!("Money couldn’t save that copy ({e}). Choose a new file."))?;
     written.check(dest).map_err(|e| e.to_string())?;
     Ok(())
 }
 
 pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
-    let cancel = |s: &mut App, _: &mut Tx| s.cancel_exit();
+    let cancel = |s: &mut App, _: &mut Tx| {
+        s.exit.securing = false;
+        s.dismiss_exit();
+    };
     if s.exit.writing.is_some() {
         FormDialog::new("exit/copy", "Saving a separate copy…").open(true)
             .description("Money will check the copy before continuing.")
@@ -257,7 +267,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .field(text(why.clone()).font(k.ty.ui).color(k.c.text_base).wrap().role("alert"))
         .on_cancel(cancel).cancel_label("Cancel quit")
         .submit("Retry", |s: &mut App, tx| {
-            s.cancel_exit();
+            s.dismiss_exit();
             if s.may_exit() { tx.quit(); }
         });
     if s.can_recover() {
