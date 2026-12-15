@@ -126,8 +126,10 @@ impl MoneyText {
         let m = if owed_below { self.amount.abs() } else { self.amount };
         let label = match (self.tone, compact) {
             (Tone::Change { .. }, true) => {
-                let sign = if m.is_positive() { "+" } else { "" };
-                format!("{sign}{}", m.format_compact(s))
+                let body = m.format_compact(s);
+                // Nothing as shown has no sign either way.
+                let sign = if m.is_positive() && body != format!("{s}0") { "+" } else { "" };
+                format!("{sign}{body}")
             }
             (Tone::Change { .. }, false) if self.whole => {
                 let body = m.abs().format_whole(s);

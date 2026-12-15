@@ -37,6 +37,12 @@ fn rejects_the_rest_with_a_reason() {
     assert_eq!(p("1.2.3"), Err(ParseMoneyError::Invalid));
     assert_eq!(p("1e5"), Err(ParseMoneyError::Invalid));
     assert_eq!(p("--5"), Err(ParseMoneyError::Invalid));
+    // Brackets are the minus: a sign inside them too is two signs (it read as +50).
+    assert_eq!(p("(-50)"), Err(ParseMoneyError::Invalid));
+    assert_eq!(p("(−$50.25)"), Err(ParseMoneyError::Invalid));
+    assert_eq!(p("($-50)"), Err(ParseMoneyError::Invalid));
+    assert_eq!(p("(+50)"), Err(ParseMoneyError::Invalid));
+    assert_eq!(Money::parse_non_negative("(-50)", "$"), Err(ParseMoneyError::Invalid));
     assert_eq!(p("1.234"), Err(ParseMoneyError::TooManyDecimals));
     assert_eq!(p("1,23"), Err(ParseMoneyError::BadGrouping));
     assert_eq!(p("12,34,567"), Err(ParseMoneyError::BadGrouping));
@@ -104,9 +110,78 @@ fn compact() {
     assert_eq!(c(45_000_000), "$450K");
     assert_eq!(c(125_000_000), "$1.25M");
     assert_eq!(c(-300_000_000_000), "−$3B");
-    assert_eq!(c(crate::model::MAX_CENTS), "$1000B");
+    assert_eq!(c(crate::model::MAX_CENTS), "$1T");
     assert_eq!(c(250_000_000_000_000), "$2.5T");
     assert_eq!(c(0), "$0");
+}
+
+#[test]
+fn compact_rolls_over_rounds_half_away_and_never_reads_minus_nothing() {
+    let c = |cents: i64| Money::from_cents(cents).format_compact("$");
+    // A figure that rounds to a thousand of its unit is the next unit.
+    assert_eq!(c(99_999), "$1K");
+    assert_eq!(c(99_950), "$1K");
+    assert_eq!(c(99_949), "$999");
+    assert_eq!(c(99_995_000), "$1M");
+    assert_eq!(c(99_949_999), "$999K");
+    assert_eq!(c(99_950_000), "$1M");
+    assert_eq!(c(99_999_500_000), "$1B");
+    assert_eq!(c(-99_999_500_000), "−$1B");
+    assert_eq!(c(99_999_999_000_000), "$1T");
+    // The next unit's precision applies on the way up: $9,995 is $10K, $99,950 is $100K.
+    assert_eq!(c(999_500), "$10K");
+    assert_eq!(c(9_995_000), "$100K");
+    // Ties round half away from zero, as `format_whole` does.
+    assert_eq!(c(250), "$3");
+    assert_eq!(c(250), Money::from_cents(250).format_whole("$"));
+    assert_eq!(c(-250), "−$3");
+    assert_eq!(c(350), "$4");
+    assert_eq!(c(1_225_000), "$12.3K");
+    assert_eq!(c(122_500), "$1.23K");
+    // Nothing is never written with a minus.
+    assert_eq!(c(-10), "$0");
+    assert_eq!(c(-49), "$0");
+    assert_eq!(c(-50), "−$1");
+    assert_eq!(c(i64::MIN), format!("−${}T", group_thousands(92_234)));
+}
+
+#[test]
+fn compact_is_within_half_its_last_digit_of_the_amount() {
+    // An independent check over every magnitude: the figure, read back, is the amount to
+    // within half a step of its last place, and only a trillion or more has four digits.
+    let mut seed: u64 = 0x2545_F491_4F6C_DD1D;
+    for i in 0..20_000 {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        let cents = ((seed >> 1) as i64) >> (i % 62);
+        let shown = Money::from_cents(cents).format_compact("$");
+        let body = shown.trim_start_matches(MINUS).trim_start_matches('$');
+        let (digits, unit) = match body.chars().last() {
+            Some('K') => (&body[..body.len() - 1], 1e3),
+            Some('M') => (&body[..body.len() - 1], 1e6),
+            Some('B') => (&body[..body.len() - 1], 1e9),
+            Some('T') => (&body[..body.len() - 1], 1e12),
+            _ => (body, 1.0),
+        };
+        let value: f64 = digits.replace(',', "").parse().unwrap();
+        let places = digits.split_once('.').map_or(0, |(_, f)| f.len()) as i32;
+        let step = unit * 10f64.powi(-places);
+        let units = cents.unsigned_abs() as f64 / 100.0;
+        assert!((value * unit - units).abs() <= step / 2.0 * (1.0 + 1e-9) + units * 1e-12, "{cents} as {shown}");
+        if unit < 1e12 {
+            assert!(value < 1000.0, "{cents} as {shown}");
+        }
+        assert_eq!(shown.starts_with(MINUS), cents < 0 && value != 0.0, "{cents} as {shown}");
+    }
+}
+
+#[test]
+fn change_ratio_never_overflows() {
+    let r = Money::from_cents(i64::MIN / 2 - 10).change_ratio(Money::from_cents(i64::MAX / 2 + 10));
+    assert!(r.is_some_and(|r| r > 1.9 && r < 2.1), "{r:?}");
+    let r = Money::from_cents(-2).change_ratio(Money::from_cents(i64::MAX));
+    assert!(r.is_some_and(|r| r > 4e18), "{r:?}");
+    let r = Money::from_cents(i64::MAX).change_ratio(Money::from_cents(i64::MIN));
+    assert!(r.is_some_and(|r| (r + 2.0).abs() < 1e-9), "{r:?}");
 }
 
 #[test]
@@ -185,29 +260,6 @@ mod plainly {
         let plus = if cents > 0 { "+" } else { "" };
         format!("{plus}{}{symbol}{}.{:02}", sign(cents), grouped(abs / 100), abs % 100)
     }
-
-    pub fn compact(cents: i64, symbol: &str) -> String {
-        let units = cents.unsigned_abs() as f64 / 100.0;
-        let (value, suffix) = match units {
-            u if u >= 1e12 => (u / 1e12, "T"),
-            u if u >= 1e9 => (u / 1e9, "B"),
-            u if u >= 1e6 => (u / 1e6, "M"),
-            u if u >= 1e3 => (u / 1e3, "K"),
-            u => (u, ""),
-        };
-        let mut digits = if suffix.is_empty() || value >= 100.0 {
-            format!("{value:.0}")
-        } else if value >= 10.0 {
-            format!("{value:.1}")
-        } else {
-            format!("{value:.2}")
-        };
-        if digits.contains('.') {
-            let trimmed = digits.trim_end_matches('0').trim_end_matches('.').len();
-            digits.truncate(trimmed);
-        }
-        format!("{}{symbol}{digits}{suffix}", sign(cents))
-    }
 }
 
 #[test]
@@ -233,12 +285,10 @@ fn every_format_reads_as_it_did_when_built_part_by_part() {
     }
     for cents in amounts {
         let m = Money::from_cents(cents);
-        // The last two end in what a compact figure is trimmed of: only the figure is.
-        for symbol in ["$", "\u{20ac}", "kr", "CHF", "", "Fr.", "R0"] {
+            for symbol in ["$", "\u{20ac}", "kr", "CHF", "", "Fr.", "R0"] {
             assert_eq!(m.format(symbol), plainly::format(cents, symbol), "format {cents}");
             assert_eq!(m.format_whole(symbol), plainly::whole(cents, symbol), "whole {cents}");
             assert_eq!(m.format_signed(symbol), plainly::signed(cents, symbol), "signed {cents}");
-            assert_eq!(m.format_compact(symbol), plainly::compact(cents, symbol), "compact {cents}");
         }
         assert_eq!(group_thousands(cents.unsigned_abs()), plainly::grouped(cents.unsigned_abs()));
     }

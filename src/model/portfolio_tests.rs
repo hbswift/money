@@ -62,3 +62,15 @@ fn prices_are_each_holdings_own_never_an_average() {
     if let Some(x) = d.holdings.iter_mut().find(|x| x.id == one) { x.quote = Some(Quote { price: Price::sample(9.0), currency: "EUR".into(), at: 0 }); }
     assert_eq!(prices_of([&h(&d, one)], "USD"), Prices::Unknown);
 }
+
+#[test]
+fn the_ring_centre_rolls_over_to_a_million() {
+    assert_eq!(ring_centre(Money::from_cents(11_653_928), "$"), "$116.5K");
+    assert_eq!(ring_centre(Money::from_units(1_000), "$"), "$1.0K");
+    assert_eq!(ring_centre(Money::from_units(999), "$"), "$999");
+    assert_eq!(ring_centre(Money::from_cents(11_665_000), "$"), "$116.7K", "a tie rounds away from zero");
+    assert_eq!(ring_centre(Money::from_units(999_949), "$"), "$999.9K");
+    // $999,950 used to read "$1000.0K".
+    assert_eq!(ring_centre(Money::from_units(999_950), "$"), "$1M");
+    assert_eq!(ring_centre(Money::from_units(1_250_000), "$"), "$1.25M");
+}

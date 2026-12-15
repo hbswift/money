@@ -126,3 +126,36 @@ fn update_balances_from_a_goals_page_comes_back_to_it() {
     frames(&mut rt, 3);
     assert_eq!(rt.state.route, Route::NetWorth);
 }
+
+#[test]
+fn a_target_month_beyond_forty_years_is_said_never_shown_as_another_months_figure() {
+    let (d, id) = crate::model::goals::tests::beyond_forty_years();
+    let mut app = App::scene(d, Route::Projections);
+    app.projections.view = crate::projections::View::Goals;
+    let mut rt = runtime(app);
+    rt.frame(0.0);
+    let tree = rt.accessibility_json();
+    // Today's balance was shown as the balance at the target month.
+    assert!(!shows_text(&tree, "short in Jan"), "{tree}");
+    assert!(shows_text(&tree, "Beyond 40 years"));
+    rt.update(|s, _| s.projections.goals.open = Some(id));
+    rt.frame(0.0);
+    let tree = rt.accessibility_json();
+    // Month 480's balance stood under "By Jan 2066", beside a note that no scenario reached it.
+    assert!(!shows_text(&tree, "By Jan 2066"), "{tree}");
+    assert!(shows_text(&tree, "In Nov 2065"));
+    assert!(shows_text(&tree, "Gap at the end"));
+    assert!(!shows_text(&tree, "None of three scenarios"));
+    assert!(shows_text(&tree, "Jan 2066 is more than 40 years after the latest snapshot"));
+    assert!(shows_text(&tree, "these estimates end in Nov 2065"));
+}
+
+#[test]
+fn a_gap_under_half_a_unit_reads_to_the_cent() {
+    use crate::projections::goals::gap_amount;
+    use crate::model::Money;
+    assert_eq!(gap_amount(Money::from_cents(30), "$"), "$0.30");
+    assert_eq!(gap_amount(Money::from_cents(-49), "$"), "$0.49");
+    assert_eq!(gap_amount(Money::from_cents(50), "$"), "$1");
+    assert_eq!(gap_amount(Money::from_cents(266_777), "$"), "$2,668");
+}

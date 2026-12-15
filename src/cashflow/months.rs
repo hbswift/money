@@ -120,12 +120,13 @@ fn strip(s: &App, k: &Kit, total: &Flow, gap: bool, unlinked: bool, compact: boo
     let figure = |e: El| row().h(if compact { 36.0 } else { 44.0 }).items_center().child(e);
     let money = |m: Money, ink| crate::ui::headline(k, m.abs(), sym, 240.0, size).color(ink);
     // A figure below zero keeps its minus (the headline draws the amount without one).
-    let signed = |m: Money, ink| if m.is_negative() { row().items_center().child(text("\u{2212}").font(theme::display(size)).color(ink)).child(money(m, ink)) } else { money(m, ink) };
+    // One that rounds to nothing as shown is `$0`, never `−$0`.
+    let signed = |m: Money, ink| if m.cents() <= -50 { row().items_center().child(text("\u{2212}").font(theme::display(size)).color(ink)).child(money(m, ink)) } else { money(m, ink) };
     let dash = || text("\u{2014}").font(theme::display(size)).color(k.c.text_muted);
     let cell = |a: El, b: El, c: El, name: String| col().grow(1.0).w(0.0).min_w(0.0).gap(3.0).label(name).child(a).child(figure(b)).child(c);
     let kept_cell = match (gap, kept) {
         (false, Some(m)) => {
-            let ink = if m.is_negative() { crate::ui::loss(k) } else { k.c.text_base };
+            let ink = if m.cents() <= -50 { crate::ui::loss(k) } else { k.c.text_base };
             let fig = signed(m, ink);
             cell(label("Kept"), fig, under("Income less bills".into()), format!("Kept: {}", m.format(sym)))
         }

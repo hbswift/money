@@ -492,3 +492,23 @@ fn review_months_stays_while_another_month_is_missing_a_payment() {
     settle(&mut app, day(2026, 10, 15));
     assert_eq!(app.cashflow.review, None, "nothing left in the review");
 }
+
+#[test]
+fn kept_that_rounds_to_nothing_has_no_minus() {
+    use crate::model::expenses::BillInput;
+    use crate::model::income::ReceiptInput;
+    let mut d = Data::new_file();
+    let cat = d.categories[0].id;
+    d.add_receipt(ReceiptInput { date: day(2026, 1, 5), amount: Money::from_units(100), source: "Pay".into(), note: String::new() });
+    d.add_bill(BillInput { date: day(2026, 1, 6), category: cat, amount: Money::from_cents(10_025), payee: "Shop".into(), note: String::new(), tags: vec![], debt: None });
+    let mut app = App::scene(d, Route::CashFlow);
+    app.today = day(2026, 3, 15);
+    let mut rt = crate::testutil::runtime(app);
+    rt.frame(0.0);
+    let tree = rt.accessibility_json();
+    let figures = crate::testutil::node(&tree, "cashflow/figures").unwrap_or_else(|| panic!("figures")).to_string();
+    // Kept is −$0.25: the headline reads "$0", and a separate minus beside it read "−$0".
+    assert!(figures.contains("\"name\":\"$0\""), "{figures}");
+    assert!(!figures.contains("\"name\":\"\u{2212}\""), "{figures}");
+    assert!(figures.contains("Kept: \u{2212}$0.25"), "the exact figure is still said");
+}

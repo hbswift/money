@@ -98,7 +98,8 @@ impl Money {
     /// The change from `self` to `to` as a fraction of `|self|` (0.05 is +5%); `None` when `self`
     /// is zero.
     pub fn change_ratio(self, to: Money) -> Option<f64> {
-        (self.0 != 0).then(|| (to.0 - self.0) as f64 / self.0.unsigned_abs() as f64)
+        // In i128: no two amounts' difference overflows it.
+        (self.0 != 0).then(|| (i128::from(to.0) - i128::from(self.0)) as f64 / self.0.unsigned_abs() as f64)
     }
 
     /// Parses what people type: `1234.5`, `1,234.50`, `$1,234.50`, `-50`, `−$50`, `($50)`,
@@ -110,8 +111,10 @@ impl Money {
             return Err(ParseMoneyError::Empty);
         }
         let mut negative = false;
+        let mut bracketed = false;
         if let Some(inner) = s.strip_prefix('(').and_then(|r| r.strip_suffix(')')) {
             negative = true;
+            bracketed = true;
             s = inner.trim();
         }
         // One sign at most, before or after the symbol ("-$5", "$-5"); "--5" stays invalid.
@@ -132,7 +135,9 @@ impl Money {
         sign(&mut s);
         s = strip_symbol(s, symbol);
         sign(&mut s);
-        if s.is_empty() {
+        // Brackets already say negative: a sign inside them as well ("(-50)", "(−$50)") is
+        // refused, as two signs are, rather than read one way or the other.
+        if s.is_empty() || (bracketed && signed) {
             return Err(ParseMoneyError::Invalid);
         }
         let (whole, frac) = match s.split_once('.') {
@@ -216,36 +221,62 @@ impl Money {
     }
 
     /// `$950`, `$12.5K`, `$1.25M`, `−$3B`: short labels for chart axes and dense summaries.
+    ///
+    /// Three significant figures at most (two decimals under 10 of a unit, one under 100, none
+    /// from 100; whole units below a thousand), rounded half away from zero like every other
+    /// figure in Money (`$2.50` is `$3`), trailing zeros dropped. A figure that rounds up to a
+    /// thousand of its unit is written in the next one (`$999,950` is `$1M`, never `$1000K`),
+    /// and one that rounds to nothing has no minus (`$0`, never `−$0`).
     pub fn format_compact(self, symbol: &str) -> String {
-        use std::fmt::Write as _;
-        let units = self.0.unsigned_abs() as f64 / 100.0;
-        let (value, suffix) = match units {
-            u if u >= 1e12 => (u / 1e12, "T"),
-            u if u >= 1e9 => (u / 1e9, "B"),
-            u if u >= 1e6 => (u / 1e6, "M"),
-            u if u >= 1e3 => (u / 1e3, "K"),
-            u => (u, ""),
-        };
+        let (shown, decimals, suffix) = compact_parts(self.0.unsigned_abs());
         let mut out = String::with_capacity(symbol.len() + 16);
-        if self.0 < 0 {
+        if self.0 < 0 && shown != 0 {
             out.push(MINUS);
         }
         out.push_str(symbol);
-        // Writing to a `String` cannot fail.
-        let digits = out.len();
-        let _ = if suffix.is_empty() || value >= 100.0 {
-            write!(out, "{value:.0}")
-        } else if value >= 10.0 {
-            write!(out, "{value:.1}")
-        } else {
-            write!(out, "{value:.2}")
-        };
-        if out[digits..].contains('.') {
-            let kept = digits + out[digits..].trim_end_matches('0').trim_end_matches('.').len();
-            out.truncate(kept);
+        let scale = 10u128.pow(decimals);
+        push_grouped(&mut out, (shown / scale) as u64);
+        let frac = shown % scale;
+        if frac != 0 {
+            let mut digits = format!("{frac:0width$}", width = decimals as usize);
+            while digits.ends_with('0') {
+                digits.pop();
+            }
+            out.push('.');
+            out.push_str(&digits);
         }
         out.push_str(suffix);
         out
+    }
+}
+
+/// The units a compact figure may be written in: cents per unit and the suffix.
+const COMPACT_UNITS: [(u128, &str); 5] =
+    [(100, ""), (100_000, "K"), (100_000_000, "M"), (100_000_000_000, "B"), (100_000_000_000_000, "T")];
+
+/// A compact figure for `cents` (an absolute amount): the figure shown as an integer of
+/// `decimals` decimal places, and its suffix. Integer arithmetic throughout, so a tie rounds
+/// half away from zero exactly.
+fn compact_parts(cents: u64) -> (u128, u32, &'static str) {
+    let cents = u128::from(cents);
+    // The largest unit the amount reaches (whole units below a thousand).
+    let mut unit = COMPACT_UNITS.iter().rposition(|(per, _)| cents >= *per).unwrap_or(0);
+    loop {
+        let (per, suffix) = COMPACT_UNITS[unit];
+        let decimals = match () {
+            _ if unit == 0 || cents >= per * 100 => 0,
+            _ if cents >= per * 10 => 1,
+            _ => 2,
+        };
+        let scale = 10u128.pow(decimals);
+        let scaled = cents * scale;
+        let shown = scaled / per + u128::from((scaled % per) * 2 >= per);
+        // Rounded up to a thousand of this unit: the next unit says it in fewer digits.
+        if shown >= 1000 * scale && unit + 1 < COMPACT_UNITS.len() {
+            unit += 1;
+            continue;
+        }
+        return (shown, decimals, suffix);
     }
 }
 

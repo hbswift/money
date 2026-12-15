@@ -98,8 +98,7 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> El {
             .map(|(i, g)| (g.value.to_units_f64() / p.total.to_units_f64(), if p.groups.len() == 1 { theme::book_ink(k, s.book_color()) } else { shade(k, i) })).collect();
         let size = 208.0;
         // One decimal at K scale on this large ring ($116.5K); compact otherwise.
-        let units = p.total.to_units_f64();
-        let centre = if !p.total.is_positive() { "\u{2014}".into() } else if (1_000.0..1_000_000.0).contains(&units) { format!("{sym}{:.1}K", (units / 100.0).round() / 10.0) } else { p.total.format_compact(sym) };
+        let centre = if !p.total.is_positive() { "\u{2014}".into() } else { crate::model::portfolio::ring_centre(p.total, sym) };
         let words: Vec<String> = p.groups.iter().map(|g| format!("{}, {}, {}", g.label, g.value.format(sym), weight_words(&p, g.value))).collect();
         let chart = col().w(225.0).center().role("img").label(format!("Current holdings, {} in {}", p.total.format(sym), crate::model::book::plural(p.accounts, "account")))
             .help(words.join("; "))
