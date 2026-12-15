@@ -101,19 +101,27 @@ fn d_category(s: &App, c: crate::model::CategoryId) -> String {
     s.data.category(c).map_or_else(|| "Unknown category".to_owned(), |c| c.name.clone())
 }
 
-fn cell(w: String, grow: f32, end: bool, font: TextStyle, ink: Color) -> El {
+fn cell(w: String, grow: f32, min: f32, end: bool, font: TextStyle, ink: Color) -> El {
     let t = text(w.clone()).font(font).color(ink).single_line().truncate().help_when_truncated(w);
-    row().grow(grow).w(0.0).min_w(0.0).child(if end { t.align(rune::Align::End).w_full() } else { t })
+    row().grow(grow).w(0.0).min_w(min).child(if end { t.align(rune::Align::End).w_full() } else { t })
 }
 
 /// The three-row preview table.
 fn preview_table(k: &Kit, label: String, cols: &[(String, f32, bool)], rows: Vec<Vec<String>>) -> El {
+    // Keep the ISO dates and the currency in the heading legible even with both
+    // optional columns. Long payees, categories and notes still have expansion help.
+    let body = theme::tabular(theme::body(12.8, 450.0, 18.0));
+    let widths: Vec<_> = cols.iter().enumerate().map(|(i, (heading, _, _))| {
+        let header = rune::text::measure(heading, &[], k.ty.small_medium, None).0;
+        let date = if i == 0 { rune::text::measure("2000-01-01", &[], body, None).0 } else { 0.0 };
+        header.max(date).ceil() + 3.0
+    }).collect();
     let mut table = col().key("csv/preview").w_full().radius(11.0).border(1.0, k.c.border_weak).clip_rounded(11.0).label(label)
         .child(row().w_full().h(29.0).gap(9.0).px(12.0).items_center().fill(theme::tint(k))
-            .children(cols.iter().map(|(h, g, e)| cell(h.clone(), *g, *e, k.ty.small_medium, k.c.text_muted))));
+            .children(cols.iter().zip(&widths).map(|((h, g, e), min)| cell(h.clone(), *g, *min, *e, k.ty.small_medium, k.c.text_muted))));
     for vals in rows {
         table = table.child(row().w_full().h(34.0).gap(9.0).px(12.0).items_center().border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak)
-            .children(vals.into_iter().zip(cols).map(|(v, (_, g, e))| cell(v, *g, *e, theme::tabular(theme::body(12.8, 450.0, 18.0)), k.c.text_base))));
+            .children(vals.into_iter().zip(cols).zip(&widths).map(|((v, (_, g, e)), min)| cell(v, *g, *min, *e, body, k.c.text_base))));
     }
     table
 }
@@ -274,7 +282,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let dataset = SegmentedControl::new(&["Bills", "Snapshots"], Some(usize::from(d.snapshots))).label("What to export").width(None)
         .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| if let Some(d) = &mut s.csv.dialog { d.snapshots = i == 1; d.error = None; })
         .build(&theme::segments(k)).key("csv/dataset");
-    let mut form = FormDialog::new("csv", "Export CSV").in_book(s, k).width(535.0).open(true)
+    let mut form = FormDialog::new("csv", "Export CSV").in_book(s, k).width(600.0).open(true)
         .field(row().w_full().child(dataset))
         .field(col().w_full().gap(6.0).child(text("Period").font(k.ty.ui_medium).color(k.c.text_base)).child(period_select(s, k, layer, d)));
     if !d.snapshots && !d.filters.is_empty() {
