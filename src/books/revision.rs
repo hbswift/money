@@ -224,7 +224,7 @@ mod tests {
         assert!(publish(&path, &previous, &staged, next, None).is_err());
         assert_eq!(fs::read(&path).unwrap(), b"external");
         assert!(!staged.exists());
-        assert_eq!(write::take_synced_under(&dir.0), [dir.0.clone()], "the names put back are synced");
+        assert_eq!(write::take_synced_under(&dir.0), std::slice::from_ref(&dir.0), "the names put back are synced");
     }
 
     #[test]
