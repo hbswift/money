@@ -2650,9 +2650,9 @@ field, `LEVEL` stays 5):
   age now)` and everyone else (at or past their typed age) retires now at every shift; the
   search runs from the shift that brings the *last* of those ahead to now (everyone retiring
   now) to the one that takes the first of them to `MAX_RETIRE_AGE`. With nobody ahead,
-  everyone retires now at shift 0 and all move later from there, up to the smallest
-  `MAX_RETIRE_AGE − typed`; the range always holds shift 0, so a plan that lasts as asked
-  always has an answer (a partner aged 111 found none). 65 typed at 65 beside 65 typed at
+  everyone retires now, or all move later (round 3, below); the search always holds the plan
+  as asked, so a plan that lasts as asked always has an answer (a partner aged 111 found
+  none). 65 typed at 65 beside 65 typed at
   60 now answers 65 & 60 (it said 65 & 65); 60 and 62 both typed 65 answer 60 & 62 (it said
   62 & 62). Try stays stable: someone it brought to now is no longer ahead and is held
   there, and for those still ahead the new shifts are the old search's earlier ones
@@ -2664,7 +2664,7 @@ field, `LEVEL` stays 5):
 - **A headline that reads "$0"** takes the ordinary ink: Net worth's headline, household
   take-home and Cash flow's Spent (and Kept) ask `Money::is_negative_whole` /
   `Money::reads_zero_whole`, the one test of "zero in whole units" (`MoneyText::ink`,
-  `StatCard`, `owed_words_whole` and Expenses' small figures use it too). Scenes:
+  `ChangeText`, `owed_words_whole` and Expenses' small figures use it too). Scenes:
   `networth-headline-zero`, `pay-household-zero`, `cashflow-refund-zero`.
 - **The payday column** gives a spare cent only to a row with an amount for the year: a row
   that is nothing for the year (a federal tax of zero beside a negative take-home) is nothing
@@ -2672,6 +2672,35 @@ field, `LEVEL` stays 5):
 - **Today's money under A regular investment** names what goes in: "the starting amount
   counts at its value today" with no regular amount, "… and each deposit at its value when
   it goes in" with both, as the nominal note does.
+
+**Decided in review round 3 of the audit fixes** (15 December 2026; three outside reviews, 8,
+9 and 8.5 out of 10; no new saved field, `LEVEL` stays 5):
+
+- **With nobody ahead, everyone moves later from their age now**, by the same number of
+  years (`retire::retire_ages`, `least_past`): round 2 moved each from their typed age, so
+  a typed age long passed held its person at "now" while the other moved. 67 and 69, both
+  typed 65 and a year short, answer 68 & 70 (it said "at 68, with your partner retiring now
+  (at 69)"); both 70, typed 60 and 68, five years short, answer 75 & 75 (it said 70 & 75).
+  Someone already at `MAX_RETIRE_AGE` stays at now and bounds nothing (60 beside a partner
+  of 111 found no age). The household's year is unchanged: at shift `s` the plan retires
+  `s − least_past` years from now, which is what the ages now say. Try is stable as before
+  (those it moved are ahead afterwards, and their earlier shifts are the ones that came
+  short).
+- **A change badge with no percentage** (last year's bills came to nothing) shows the
+  amount, so it follows the amount's rule: one that reads "$0" is "No change" in the muted
+  ink, with no arrow (`ChangeText`; Overview's spending and utilities tiles).
+- **Retirement's gains note** says "No counted account holds money taxed on gains now." when
+  the counted gains-taxed accounts come to nothing: true with no such account and with one
+  at zero (it said no account "is taxed on gains").
+- **Looked at and left** (reviewers' findings not taken, each for the reason given):
+  a starting amount whose exact value is a half-cent tie can land a cent either way
+  ($157 at 3.5% for a year: $162.49), as every projection can (f64, rounded once at the
+  edge); A regular investment's end value stops at Money's largest amount while "paid in"
+  doesn't, which a regular amount alone already reached before the starting amount; at the
+  top of a u64 ids count down, so recent-entry suggestions there are in the other order;
+  `payday::shares` takes a cent off the largest remainder when asked to take one off, which
+  a payslip never asks; a goal already reached whose month is past 40 years says "above
+  target".
 
 ## Quality bar
 

@@ -359,7 +359,7 @@ fn gains_words(s: &App) -> String {
     let sym = s.symbol();
     let (balance, cost) = s.data.retirement_gains_cost();
     let known = if balance.is_zero() {
-        "No counted account is taxed on gains now.".to_owned()
+        "No counted account holds money taxed on gains now.".to_owned()
     } else if cost.is_zero() {
         format!("None of the {} in accounts taxed on gains has a known cost, so all of it is treated as gain. Add a cost to a holding on its account\u{2019}s page to count it.", balance.format_whole(sym))
     } else if cost >= balance {
