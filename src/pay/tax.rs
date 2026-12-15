@@ -123,9 +123,9 @@ pub fn notes(s: &App, k: &Kit, p: &Person, t: &IncomeTax, inline: bool) -> Optio
     };
     if let StateLine::NeedsFiling { name } = &t.state {
         let words = if p.tax_state().is_some_and(|(code, _)| !taxes_wages(code)) {
-            format!("{name} is set as {}'s state and has no income tax on wages. Choose a filing status under Edit\u{2026} to have federal income tax worked out.", p.name)
+            format!("{name} is set as {}'s state and has no income tax on wages. Choose a filing status under Edit {0} to have federal income tax worked out.", p.name)
         } else {
-            format!("{name} is set as {}'s state, but its income tax needs a filing status as well: choose one under Edit\u{2026}.", p.name)
+            format!("{name} is set as {}'s state, but its income tax needs a filing status as well. Choose one under Edit {0}.", p.name)
         };
         say("needs-filing", words);
     }
@@ -179,13 +179,13 @@ pub fn about(k: &Kit, p: &Person, t: &IncomeTax) -> El {
     let small = |key: &str, words: &str| text(words.to_owned()).font(k.ty.small).color(k.c.text_muted).wrap().key(key.to_owned());
     let state_worked = matches!(t.state, StateLine::Tax(_));
     let first = if state_worked {
-        "An estimate, not tax advice. Federal and state income tax come from the tables bundled with Money, for the filing status and state set under Edit\u{2026}. Social Security, Medicare and every other line are as typed, and a typed percentage won't follow a bracket as pay changes."
+        format!("An estimate, not tax advice. Federal and state income tax come from the tables bundled with Money, for the filing status and state set under Edit {}. Social Security, Medicare and every other line are as typed, and a typed percentage won't follow a bracket as pay changes.", p.name)
     } else if worked {
-        "An estimate, not tax advice. Federal income tax comes from the tables bundled with Money, for the filing status set under Edit\u{2026}. Social Security, Medicare and every other line are as typed, and a typed percentage won't follow a bracket as pay changes."
+        format!("An estimate, not tax advice. Federal income tax comes from the tables bundled with Money, for the filing status set under Edit {}. Social Security, Medicare and every other line are as typed, and a typed percentage won't follow a bracket as pay changes.", p.name)
     } else {
-        "An estimate from the lines you entered, not tax advice. A percentage copied from one payslip won't follow a tax bracket as pay changes: set a filing status under Edit\u{2026} and Money works out federal income tax from its bundled tables, and the state's too with a state that taxes wages (then remove a federal or state income tax line typed by hand, which would still count). Social Security, Medicare and every other line stay as typed."
+        format!("An estimate from the lines you entered, not tax advice. A percentage copied from one payslip won't follow a tax bracket as pay changes. Set a filing status under Edit {} and Money works out federal income tax from its bundled tables, and the state's too with a state that taxes wages (then remove a federal or state income tax line typed by hand, which would still count). Social Security, Medicare and every other line stay as typed.", p.name)
     };
-    let mut out = col().w_full().gap(4.0).child(small("pay/estimate", first));
+    let mut out = col().w_full().gap(4.0).child(small("pay/estimate", &first));
     if worked {
         let mut tables = if state_worked {
             "The tables take the standard deduction and whatever deduction, personal exemption or credit a state's own table gives, nothing else: no itemizing, no other credits, no dependents, no local taxes, and none of the phase-outs or recapture some states apply at higher incomes. State tables have two schedules, so married filing jointly uses the joint one and every other status the single one."

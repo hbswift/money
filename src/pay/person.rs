@@ -45,7 +45,7 @@ fn amounts(k: &Kit, sym: &str, p: &Person, year: Money, deduction: bool) -> [El;
     let style = tabular(if deduction { k.ty.ui } else { theme::body(13.4, 625.0, 18.0) });
     let show = |m: Money| {
         let signed = if deduction { -m } else { m };
-        let color = if !deduction && m.is_negative() { theme::loss(k) } else { k.c.text_base };
+        let color = if deduction { k.c.text_muted } else if m.is_negative() { theme::loss(k) } else { k.c.text_base };
         let full = signed.format(sym);
         let shown = if rune::text::measure(&full, &[], style, None).0 > AMOUNT_W - 1.0 { signed.format_compact(sym) } else { full.clone() };
         text(shown).font(style).color(color).align(Align::End).w(AMOUNT_W).single_line().truncate().help(full)
