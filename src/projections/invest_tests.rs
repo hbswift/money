@@ -184,3 +184,27 @@ fn a_starting_amount_typed_first_is_drawn_grouped_counted_everywhere_and_saved()
     rt.state.flush();
     assert_eq!(saved(&dir.0, "Home").invest.start, Money::from_units(25_000));
 }
+
+#[test]
+fn the_todays_money_note_speaks_of_deposits_only_when_there_are_some() {
+    // A starting amount and no regular amount, Today's money on: the note said "each deposit
+    // counts at its value when it goes in" with no deposit at all.
+    let note = |start: i64, amount: i64| {
+        let mut app = App::scene(demo::data(), Route::Projections);
+        app.projections.view = View::Invest;
+        app.data.invest.start = Money::from_units(start);
+        app.data.invest.amount = Money::from_units(amount);
+        app.set_todays_money(true);
+        let mut rt = runtime(app);
+        rt.frame(0.0);
+        frames(&mut rt, 2);
+        name_of(&rt, "projections/invest/stated")
+    };
+    let only = note(25_000, 0);
+    assert!(only.starts_with("In today\u{2019}s money, the starting amount counts at its value today. Before adjusting for inflation, you pay in $25,000 and end with"), "{only}");
+    assert!(!only.contains("deposit"), "{only}");
+    let both = note(25_000, 500);
+    assert!(both.starts_with("In today\u{2019}s money, the starting amount counts at its value today and each deposit at its value when it goes in."), "{both}");
+    let deposits = note(0, 500);
+    assert!(deposits.starts_with("In today\u{2019}s money, each deposit counts at its value when it goes in."), "{deposits}");
+}

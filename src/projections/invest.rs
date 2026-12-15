@@ -424,7 +424,12 @@ fn answer(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     let rate = format_rate_percent(p.annual_rate_bp);
     let nominal = p.outcome();
     let said = if real { format!(
-        "In today\u{2019}s money, each deposit counts at its value when it goes in. Before adjusting for inflation, you pay in {} and end with {}. Fees and taxes are excluded.",
+        "In today\u{2019}s money, {}. Before adjusting for inflation, you pay in {} and end with {}. Fees and taxes are excluded.",
+        match (p.start.is_zero(), p.amount.is_zero()) {
+            (true, _) => "each deposit counts at its value when it goes in",
+            (false, true) => "the starting amount counts at its value today",
+            (false, false) => "the starting amount counts at its value today and each deposit at its value when it goes in",
+        },
         nominal.paid_in.format_whole(sym), nominal.value.format_whole(sym)) } else { format!(
         "{} at {rate} a year compounded {}. Compounded {} instead, the same plan gives {}. Future amounts: no inflation, fees or tax.",
         match (p.start.is_zero(), p.amount.is_zero()) {
