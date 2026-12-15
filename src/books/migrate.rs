@@ -144,6 +144,7 @@ fn free_backup(root: &Path) -> PathBuf {
 #[derive(Debug)]
 pub struct Startup {
     pub owns_folder: bool,
+    pub revisions: super::revision::Revisions,
     pub books: Vec<BookFile>,
     /// The book to open and its data; `None` when there are no books (the first-launch screen).
     pub open: Option<(String, Data)>,
@@ -181,6 +182,7 @@ pub const NOT_ALONE: &str = "Money couldn’t lock the data folder. Books are re
 /// that assumes no other copy is at work runs (sweeping temp files, putting back books set
 /// aside), and a notice says so.
 pub fn startup_owning(root: &Path, last: Option<&str>, keys: &Keys, owns: bool) -> Startup {
+    let mut revisions = super::revision::Revisions::new();
     let mut notices = Vec::new();
     if !owns {
         notices.push(NOT_ALONE.to_owned());
@@ -202,6 +204,7 @@ pub fn startup_owning(root: &Path, last: Option<&str>, keys: &Keys, owns: bool) 
     // none of them is a write under way.
     if owns {
         super::write::sweep_temps(&folder::books_dir(root));
+        notices.extend(super::revision::interrupted(&folder::books_dir(root)));
         crate::backups::history::sweep_temps(root);
         // Books an older Money set aside as "from a newer Money" are books again.
         notices.extend(super::recover::put_back(root).iter().map(super::recover::Recovered::words));
@@ -223,7 +226,7 @@ pub fn startup_owning(root: &Path, last: Option<&str>, keys: &Keys, owns: bool) 
         tried.push(name.clone());
         let path = folder::book_path(root, &name);
         let key = keys.get(&path);
-        match folder::open_with(&path, key.as_ref().map_or(folder::Access::None, folder::Access::Key), owns).0 {
+        match folder::open_with(&path, key.as_ref().map_or(folder::Access::None, folder::Access::Key), owns, &mut revisions).0 {
             Opened::Ok(data) => {
                 open = Some((name, *data));
                 break;
@@ -249,7 +252,7 @@ pub fn startup_owning(root: &Path, last: Option<&str>, keys: &Keys, owns: bool) 
         // Something was set aside: list again so the switcher shows the folder as it is.
         books = folder::list(root, keys);
     }
-    Startup { owns_folder: owns, books, open, locked, newer, notices, migrated }
+    Startup { owns_folder: owns, revisions, books, open, locked, newer, notices, migrated }
 }
 
 /// The notice for a book whose file couldn't be read and was kept aside.

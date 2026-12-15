@@ -40,7 +40,7 @@ pub const UNREADABLE: &str = "Open this book in a newer Money to see all its dat
 impl App {
     /// A failed folder lock also prevents managing files and maintaining backups.
     pub fn folder_read_only(&self) -> bool {
-        self.store.as_ref().is_some_and(|store| !store.owns_folder)
+        self.books.no_folder || self.store.as_ref().is_some_and(|store| !store.owns_folder)
     }
 
     /// A newer book may still be renamed or copied if the folder is ours.

@@ -132,7 +132,7 @@ pub fn write(root: &Path, dest: &Path, bytes: &[u8]) -> Result<(), WriteError> {
 
 /// Why Export CSV… is off in a book from a newer Money (B7): only its file's own bytes are
 /// exported, through Export a copy….
-pub const NEWER: &str = "Open this book in a newer Money to export CSV.";
+pub const NEWER: &str = "CSV export isn’t available in a read-only book.";
 
 impl App {
     /// File › Export CSV…, Settings › Export CSV… (`None`: every bill, or every balance

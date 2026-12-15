@@ -497,7 +497,7 @@ fn the_store_refuses_to_write_a_locked_book_in_the_clear() {
     let before = file(&dir, "Private");
     let store = crate::store::Store::with_vault(dir.0.clone(), crate::testutil::trash_of(&dir.0), Vault::scripted(false));
     store.save(book_path(&dir.0, "Private"), Data::new_file());
-    assert!(store.flush(std::time::Duration::from_secs(5)));
+    assert!(!store.flush(std::time::Duration::from_secs(5)));
     assert_eq!(file(&dir, "Private"), before, "untouched");
     assert!(store.error().is_some_and(|e| e.contains("the book is locked")), "{:?}", store.error());
     assert_eq!(books_in(&dir), ["Home.json", "Private.json"]);

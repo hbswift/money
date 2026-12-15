@@ -81,10 +81,14 @@ One JSON object, so a book is still one `.json` file:
 
 ## Writing
 
-Every save encrypts the whole book again with a fresh nonce and replaces the file atomically
-(temp file, fsync, rename), as plain books do. Setting or removing a password writes the new
-form to a temp file and renames it over the old one, so no readable copy is left beside it;
-if the write, the fsync or the rename fails, the temp file is removed.
+Every save encrypts the whole book again with a fresh nonce. The store syncs and
+verifies the staged file, checks the old file against the opened revision and atomically
+exchanges the two. It checks the displaced file before deleting it. Password changes use
+the same checks. An interrupted exchange can leave a hidden `.exchange` file, potentially
+readable during a password change. Startup identifies it for inspection because it could
+also contain an outside edit. An unconfirmed save keeps normal close and quit pending.
+A separate recovery file requires the open book’s key and is checked before quitting.
+
 Changing the password derives a new key from a new salt. Copies made earlier still open with
 the old password; the app says so. An export of an encrypted book is encrypted with the same
 key (a fresh nonce). An encrypted file that is imported keeps its password but not its key:

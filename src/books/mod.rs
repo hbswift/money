@@ -21,6 +21,7 @@ mod journal;
 pub mod folder;
 pub mod import;
 pub mod write;
+pub mod revision;
 pub mod keys;
 mod inactivity;
 pub mod lock;
@@ -136,6 +137,8 @@ pub struct Ui {
     /// The book on screen was saved by a newer Money in a form this build can't read
     /// (`guard`): its page shows in place of its screens.
     pub newer: Option<guard::Newer>,
+    /// The running app could not locate a writable data folder.
+    pub no_folder: bool,
     /// The open book's lock, when it has a password (`None`: a plain file).
     pub security: Option<vault::Security>,
     /// The set / change / remove password dialog, while open.

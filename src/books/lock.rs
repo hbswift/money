@@ -190,6 +190,7 @@ impl App {
             },
         };
         let name = self.book_name().to_owned();
+        self.finish_forecast_inputs();
         let data = Box::new(self.data.clone());
         if !self.send_job(Job::SetPassword { name: name.clone(), data, current, new }, Busy::Securing(name))
             && let Some(f) = &mut self.books.password_form

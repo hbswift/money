@@ -20,7 +20,8 @@ pub(super) const WAIT: Duration = Duration::from_secs(10);
 /// Runs `job` on `store` and waits for its replies.
 pub(super) fn ask(store: &Store, job: Job) -> Vec<Reply> {
     store.run(job);
-    assert!(store.flush(WAIT));
+    // Some of these jobs are meant to fail. Wait for the answer, then check it.
+    store.flush(WAIT);
     store.take_replies()
 }
 
@@ -106,14 +107,14 @@ fn lock_now_with_the_file_moved_away_keeps_the_key_and_nothing_is_written_readab
     assert!(!rt.state.is_locked(), "there is no file to show a lock screen for: it stays open");
     let notice = rt.state.notice.clone().unwrap_or_default();
     assert!(notice.contains("couldn't lock") && notice.contains("Private"), "{notice}");
-    // The next change writes the book there again: encrypted, under the key that was kept.
+    // Losing the file is a conflict. Even a quit retry must not recreate it.
     rt.update(|s, _| {
         s.edit(|d| d.add_account("Second", AccountCategory::Cash));
     });
     rt.state.flush();
-    let on_disk = String::from_utf8_lossy(&file(&dir, "Private")).into_owned();
-    assert!(on_disk.contains("money_encrypted") && !on_disk.contains("Second") && !on_disk.contains("accounts"), "never readable");
-    assert_eq!(opens_with(&dir, "Private", "hunter2").map(|d| d.accounts.len()).ok(), Some(2));
+    assert!(!path.exists());
+    assert!(rt.state.notice.as_ref().is_some_and(|m| m.contains("outside Money")));
+    assert_eq!(rt.state.data.accounts.len(), 2);
     // An export in that state is encrypted too.
     let dest = outside.0.join("copy.json");
     rt.update(|s, tx| s.export_copy(tx));
@@ -149,7 +150,7 @@ fn a_save_that_arrives_after_the_lock_is_refused_but_doesnt_hold_the_book_shut()
     assert!(matches!(ask(&store, Job::Lock { name: "Private".into() }).first(), Some(Reply::Locked { .. })));
     std::fs::remove_file(&path).unwrap_or_else(|e| panic!("{e}"));
     store.save(path.clone(), Data::new_file());
-    assert!(store.flush(WAIT));
+    assert!(!store.flush(WAIT));
     assert!(!path.exists(), "nothing readable was written where the encrypted book was");
     assert!(store.error().is_some_and(|e| e.contains("the book is locked")));
     assert!(!before.is_empty());
@@ -167,7 +168,7 @@ fn a_late_save_that_fails_for_a_book_left_behind_doesnt_hold_a_locked_book_shut(
     let home = book_path(&dir.0, "Elsewhere");
     std::fs::create_dir_all(home.join("in the way")).unwrap_or_else(|e| panic!("{e}"));
     store.save(home, Data::new_file());
-    assert!(store.flush(WAIT));
+    assert!(!store.flush(WAIT));
     assert!(store.error().is_some_and(|e| e.contains("Couldn't save")), "it is reported: {:?}", store.error());
     // The right password still opens the book on screen.
     let replies = ask(&store, Job::Unlock { name: "Private".into(), password: super::crypt::Secret::new("hunter2") });

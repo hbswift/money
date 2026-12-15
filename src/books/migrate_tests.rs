@@ -184,9 +184,14 @@ fn without_the_folders_lock_nothing_that_assumes_it_is_alone_runs() {
     assert!(other.exists(), "another copy's temp file is left alone");
     assert!(s.notices.iter().any(|n| n == NOT_ALONE));
     assert!(s.open.is_some(), "the book still opens");
-    // Holding the lock, the same file is a crash's leftover and goes.
+    // The exchange name might be the only copy of an outside edit.
+    let displaced = other.with_extension("exchange");
+    std::fs::write(&displaced, b"outside edit").unwrap();
+    // Holding the lock, the same temp file is a crash's leftover and goes.
     let s = startup_owning(&dir.0, Some("Home"), &Keys::default(), true);
     assert!(!other.exists());
+    assert_eq!(std::fs::read(&displaced).unwrap(), b"outside edit");
+    assert!(s.notices.iter().any(|n| n.contains(".exchange")));
     assert!(s.notices.iter().all(|n| n != NOT_ALONE));
 }
 

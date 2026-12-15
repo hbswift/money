@@ -82,7 +82,7 @@ fn write_errors_are_reported() {
     std::fs::write(&blocker, b"x").ok();
     let store = Store::open(blocker.clone(), trash_of(&dir.0));
     store.save(book_path(&blocker, "Home"), Data::new_file());
-    assert!(store.flush(WAIT));
+    assert!(!store.flush(WAIT));
     assert!(store.error().is_some_and(|e| e.starts_with("Couldn't save")));
 }
 
@@ -132,7 +132,7 @@ fn saves_follow_a_rename_and_never_revive_a_trashed_book() {
     assert!(matches!(trashed(&replies), Some(Reply::Trashed { result: Ok(_), .. })), "{replies:?}");
     store.save(old_path.clone(), Data::new_file());
     store.save(book_path(&dir.0, "Nora's savings"), Data::new_file());
-    assert!(store.flush(WAIT));
+    assert!(!store.flush(WAIT));
     assert!(books_in(&dir).is_empty(), "a late save doesn't bring a trashed book back");
     assert!(store.error().is_some_and(|e| e.contains("Trash")), "{:?}", store.error());
 
@@ -310,7 +310,7 @@ fn a_late_save_that_fails_for_a_book_already_left_doesnt_hold_the_next_one() {
     let home = book_path(&dir.0, "Home");
     std::fs::create_dir(format!("{}.tmp", home.display())).unwrap_or_else(|e| panic!("{e}"));
     store.save(home, Data::new_file());
-    assert!(store.flush(WAIT));
+    assert!(!store.flush(WAIT));
     assert!(store.error().is_some(), "the failure is reported");
     // The open book, Nora, saves: the app has moved on.
     store.save(book_path(&dir.0, "Nora"), Data::new_file());

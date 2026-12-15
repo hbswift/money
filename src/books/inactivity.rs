@@ -17,7 +17,9 @@ impl App {
     /// cannot buy more time, even if the timer wake hasn't run yet.
     pub fn record_activity(&mut self) -> bool {
         if self.cover_book() {
-            return true;
+            // The recovery dialog is the only visible surface during a stalled
+            // lock. It must remain operable without extending the deadline.
+            return !self.exit.pending();
         }
         let Some(sec) = self.security() else { return false };
         // A failed save needs the owner's attention. Leave the warning and retry intact.

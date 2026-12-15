@@ -407,16 +407,16 @@ fn a_misspelled_section_or_nested_field_never_becomes_an_empty_default() {
         let dir = crate::testutil::TempDir::new("shape");
         let path = book_path(&dir.0, "Home");
         create_bytes(&path, &bytes).unwrap();
-        let (Opened::SetAside { kept, reason }, _) = open_with(&path, Access::Key(&lock), true) else { panic!("should be kept aside") };
+        let (Opened::SetAside { kept, reason }, _) = open_with(&path, Access::Key(&lock), true, &mut Revisions::new()) else { panic!("should be kept aside") };
         assert!(reason.detail().contains("unrecognized"));
         assert_eq!(std::fs::read(kept).unwrap(), bytes);
     }
     json.as_object_mut().unwrap().remove("biIls");
     assert!(parse(&serde_json::to_vec(&json).unwrap()).is_err(), "missing bills");
     json["bills"] = serde_json::json!([]);
-    json["settings"]["curreny_code"] = "private";
+    json["settings"]["curreny_code"] = "private".into();
     let error = parse(&serde_json::to_vec(&json).unwrap()).unwrap_err().detail();
     assert!(error.contains("unrecognized") && !error.contains("private"));
-    json["level"] = crate::model::LEVEL + 1;
+    json["level"] = (crate::model::LEVEL + 1).into();
     assert!(parse(&serde_json::to_vec(&json).unwrap()).unwrap().is_newer());
 }

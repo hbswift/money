@@ -109,7 +109,7 @@ fn screen(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
 }
 
 /// A warning strip above the screen for [`App::notice`].
-fn notice(k: &Kit, message: &str) -> El {
+fn notice(s: &App, k: &Kit, message: &str) -> El {
     let ink = k.c.warning.fg;
     row()
         .key("notice")
@@ -124,14 +124,19 @@ fn notice(k: &Kit, message: &str) -> El {
         .role("alert")
         .child(icon(&icons::WARNING, 16.0).color(ink))
         .child(text(message.to_owned()).font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).shrink().min_w(0.0))
-        .child(
+        .children((s.save_error.is_some() && s.saves()).then(|| {
+            crate::ui::buttons::section_action("Save a copy…")
+                .disabled(s.books_busy()).on_press(|s: &mut App, tx: &mut Tx| s.recover_copy(tx, false))
+                .build(k).key("notice/copy")
+        }))
+        .children((!s.folder_read_only() || s.notice.as_deref().is_some_and(|n| n != crate::books::migrate::NOT_ALONE)).then(||
             IconButton::new(k.glyph.close)
                 .variant(IconButtonVariant::GhostMuted)
                 .label("Dismiss")
                 .on_press(App::dismiss_notice)
                 .build(k)
-                .key("notice/dismiss"),
-        )
+                .key("notice/dismiss")
+        ))
 }
 
 fn notice_strip(s: &App, k: &Kit) -> Option<El> {
@@ -142,7 +147,7 @@ fn notice_strip(s: &App, k: &Kit) -> Option<El> {
     if message.is_empty() { return None; }
     let n = &message;
     let width = theme::PAGE_MAX_W - 2.0 * theme::PAGE_PAD;
-    Some(col().w_full().items_center().px(theme::PAGE_PAD).pt(4.0).pb(10.0).child(notice(k, n).max_w(width)))
+    Some(col().w_full().items_center().px(theme::PAGE_PAD).pt(4.0).pb(10.0).child(notice(s, k, n).max_w(width)))
 }
 
 /// "Exported 232 bills to Home - Bills - 2026.csv." with Show in Finder, after a CSV export.
@@ -258,7 +263,11 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
     cx.zoom(s.text_size.zoom());
     let k = theme::kit(s.appearance.dark(cx.system_dark()));
     let mut layer = Vec::new();
-    // Never display balances while the worker is saving and locking a book.
+    if s.exit.pending() {
+        // No balances beneath the dialog, even if the worker is stuck mid-lock.
+        crate::exit::dialog(s, &k, &mut layer);
+        return rune_kit::root(el().key("exit/window").w_full().h_full().fill(k.c.bg_base), layer);
+    }
     if s.cover_book() {
         return rune_kit::root(el().key("books/locking").w_full().h_full().fill(k.c.bg_base), layer);
     }
@@ -341,7 +350,8 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
     let toggle = s.sidebar.is_open().then(|| {
         sidebar_toggle(&k, true).absolute(sidebar_w - 46.0, (BAND - 32.0) / 2.0).paint_order(1)
     });
-    rune_kit::root(el().w_full().h_full().children(toggle).child(split), layer)
+    let body = el().w_full().h_full().children(toggle).child(split);
+    rune_kit::root(if s.changing_book() && !s.is_locked() { body.inert() } else { body }, layer)
 }
 
 /// Window-wide keys (`AppSpec::on_key`): the menu commands' shortcuts (`crate::menu`: ⌘1–⌘7

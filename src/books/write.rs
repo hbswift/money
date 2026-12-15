@@ -34,6 +34,7 @@ pub fn is_temp_name(name: &str) -> bool {
 /// Writes `bytes` to a new temp file beside `path` and forces it to disk. On any failure the
 /// temp file doesn't stay: while a password is being removed it is the book in plain text.
 pub fn write_tmp(path: &Path, bytes: &[u8]) -> std::io::Result<PathBuf> {
+    use std::os::unix::fs::OpenOptionsExt;
     let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
     if !dir.as_os_str().is_empty() {
         std::fs::create_dir_all(&dir)?;
@@ -47,7 +48,7 @@ pub fn write_tmp(path: &Path, bytes: &[u8]) -> std::io::Result<PathBuf> {
     }
     for _ in 0..64 {
         let tmp = dir.join(format!(".{file}.{}-{}.tmp", std::process::id(), SEQ.fetch_add(1, Ordering::Relaxed)));
-        let mut f = match std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp) {
+        let mut f = match std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp) {
             Ok(f) => f,
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(e),
@@ -93,10 +94,14 @@ pub fn file_bytes(data: &Data, lock: Option<&Lock>) -> std::io::Result<Vec<u8>> 
 
 /// Reads the file just written at `tmp` back and compares it with `data`, as loading would
 /// read it (sorted, numbered on: [`Data::normalize`]).
+#[cfg(test)]
 pub fn verify(tmp: &Path, data: &Data, lock: Option<&Lock>) -> std::io::Result<()> {
-    let back = std::fs::read(tmp)?;
+    verify_bytes(&std::fs::read(tmp)?, data, lock)
+}
+
+pub(super) fn verify_bytes(back: &[u8], data: &Data, lock: Option<&Lock>) -> std::io::Result<()> {
     let access = lock.map_or(Access::None, Access::Key);
-    let (read, _) = parse_with(&back, access).map_err(|e| std::io::Error::other(format!("the file Money wrote couldn't be read back ({})", e.detail())))?;
+    let (read, _) = parse_with(back, access).map_err(|e| std::io::Error::other(format!("the file Money wrote couldn't be read back ({})", e.detail())))?;
     let mut expected = data.clone();
     expected.normalize();
     if to_bytes(&read)? != to_bytes(&expected)? {
@@ -119,6 +124,7 @@ pub fn write_with(path: &Path, data: &Data, lock: Option<&Lock>) -> std::io::Res
 /// [`write_with`], running `before` once the new file has been read back and just before it
 /// replaces the old one (the backup of the old one is kept there). If `before` fails nothing
 /// is replaced.
+#[cfg(test)]
 pub fn replace(path: &Path, data: &Data, lock: Option<&Lock>, before: impl FnOnce() -> std::io::Result<()>) -> std::io::Result<()> {
     let tmp = write_tmp(path, &file_bytes(data, lock)?)?;
     let done = verify(&tmp, data, lock).and_then(|()| before()).and_then(|()| std::fs::rename(&tmp, path));
@@ -163,6 +169,8 @@ pub enum PlaceError {
     Io(std::io::Error),
 }
 
+impl std::error::Error for PlaceError {}
+
 impl std::fmt::Display for PlaceError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -173,7 +181,7 @@ impl std::fmt::Display for PlaceError {
 }
 
 /// Puts `from` at `to` only if nothing is at `to`: a hard link (which can't overwrite), then
-/// the old name removed. On a disk without hard links, a checked rename.
+/// the old name removed. On a disk without hard links, an exclusive rename.
 pub fn move_no_clobber(from: &Path, to: &Path) -> Result<(), PlaceError> {
     match std::fs::hard_link(from, to) {
         Ok(()) => std::fs::remove_file(from).map_err(|e| {
@@ -183,8 +191,12 @@ pub fn move_no_clobber(from: &Path, to: &Path) -> Result<(), PlaceError> {
             PlaceError::Io(e)
         }),
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(PlaceError::Exists),
-        Err(_) if to.exists() => Err(PlaceError::Exists),
-        Err(_) => std::fs::rename(from, to).map_err(PlaceError::Io),
+        Err(_) => {
+            use rustix::fs::{CWD, RenameFlags, renameat_with};
+            renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE).map_err(|e| {
+                if e == rustix::io::Errno::EXIST { PlaceError::Exists } else { PlaceError::Io(e.into()) }
+            })
+        }
     }
 }
 
@@ -194,12 +206,12 @@ pub fn create_bytes(path: &Path, bytes: &[u8]) -> Result<(), PlaceError> {
 }
 
 /// [`create_bytes`], with `check` run on the temp file before it is put in place.
-pub fn create_checked(path: &Path, bytes: &[u8], check: impl FnOnce(&Path) -> std::io::Result<()>) -> Result<(), PlaceError> {
+pub fn create_checked<T>(path: &Path, bytes: &[u8], check: impl FnOnce(&Path) -> std::io::Result<T>) -> Result<T, PlaceError> {
     if path.exists() {
         return Err(PlaceError::Exists);
     }
     let tmp = write_tmp(path, bytes).map_err(PlaceError::Io)?;
-    let placed = check(&tmp).map_err(PlaceError::Io).and_then(|()| move_no_clobber(&tmp, path));
+    let placed = check(&tmp).map_err(PlaceError::Io).and_then(|checked| move_no_clobber(&tmp, path).map(|()| checked));
     if placed.is_err() {
         std::fs::remove_file(&tmp).ok();
     }

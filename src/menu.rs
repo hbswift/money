@@ -101,6 +101,7 @@ pub fn dialog_open(s: &App) -> bool {
     // Each feature says whether one of its dialogs is open (`Ui::dialog_open`), so a dialog
     // added to a feature is known here without being listed again.
     s.book.is_none()
+        || s.exit.pending()
         || s.books.dialog_open()
         || s.networth.dialog_open()
         || s.expenses.dialog_open()
@@ -146,7 +147,9 @@ pub fn add_bill(s: &mut App, tx: &mut Tx) {
 
 /// File › Add Income…: Cash flow, with the receipt form open.
 pub fn add_income(s: &mut App, tx: &mut Tx) {
-    s.navigate(Route::CashFlow);
+    if s.route != Route::CashFlow {
+        s.navigate(Route::CashFlow);
+    }
     if !s.read_only() {
         s.open_receipt_form(tx);
     }

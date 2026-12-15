@@ -8,7 +8,7 @@
 //!   Support/Money` on macOS).
 //! - **Save** ([`Store::save`]) hands the thread a copy of a book and the path it belongs at;
 //!   the thread writes once edits pause for [`DEBOUNCE`] (at most [`MAX_DELAY`] after the first
-//!   unsaved edit), atomically. [`Store::flush`] writes now and waits; the app calls it on quit.
+//!   unsaved edit), atomically. [`Store::flush_quitting`] waits for confirmation before quit.
 //! - **Order:** messages run in the order sent, and a pending save is written before any book
 //!   operation runs. So "save this book, then open that one" can't happen the other way round,
 //!   and a save always lands in the file of the book it came from. If that book was renamed in
@@ -24,6 +24,7 @@ use std::time::{Duration, Instant};
 
 use crate::books::crypt::Secret;
 use crate::books::folder;
+use crate::books::revision::Revisions;
 use crate::books::trash::Trash;
 use crate::books::vault::{Keys, Vault};
 use crate::model::Data;
@@ -62,13 +63,16 @@ enum Msg {
     /// busy with a disk that hangs; it is not waited for).
     Stop,
     /// Write now; `quitting`: the app is quitting, so the owner's edits outrank the history.
-    Flush(Sender<()>, bool),
+    Flush(Sender<Result<(), String>>, bool),
+    #[cfg(test)]
+    Pause(Receiver<()>),
 }
 
 #[derive(Default)]
 struct Shared {
     error: Option<String>,
     writes: u64,
+    submitted: u64,
     waker: Option<rune::Waker>,
     replies: Vec<Reply>,
     /// Jobs sent and not yet answered.
@@ -101,24 +105,36 @@ impl Store {
     }
 
     /// Start the store using this session’s keys and the Mac’s vault.
-    pub fn open_with(root: PathBuf, trash: Trash, keys: Keys, vault: Vault, owns_folder: bool) -> Store {
-        Store::start(root, trash, (keys, vault), DEBOUNCE, MAX_DELAY, owns_folder)
+    pub fn open_with(root: PathBuf, trash: Trash, keys: Keys, vault: Vault, owns_folder: bool, revisions: Revisions) -> Store {
+        Store::start(root, trash, (keys, vault), DEBOUNCE, MAX_DELAY, owns_folder, revisions)
     }
 
     /// [`Store::open`] with other coalescing times (tests).
     #[cfg(test)]
     pub fn with_timing(root: PathBuf, trash: Trash, debounce: Duration, max_delay: Duration) -> Store {
         // Never the real Keychain from here: only `main` hands a store the system's vault.
-        Store::start(root, trash, (Keys::default(), Vault::memory()), debounce, max_delay, true)
+        let revisions = Self::test_revisions(&root);
+        Store::start(root, trash, (Keys::default(), Vault::memory()), debounce, max_delay, true, revisions)
     }
 
     /// A store over a vault of the test's own (a scripted fingerprint sensor and clock).
     #[cfg(test)]
     pub fn with_vault(root: PathBuf, trash: Trash, vault: Vault) -> Store {
-        Store::start(root, trash, (Keys::default(), vault), DEBOUNCE, MAX_DELAY, true)
+        let revisions = Self::test_revisions(&root);
+        Store::start(root, trash, (Keys::default(), vault), DEBOUNCE, MAX_DELAY, true, revisions)
     }
 
-    fn start(root: PathBuf, trash: Trash, (keys, vault): (Keys, Vault), debounce: Duration, max_delay: Duration, owns_folder: bool) -> Store {
+    // Tests that build a store without opening the books through startup.
+    #[cfg(test)]
+    fn test_revisions(root: &Path) -> Revisions {
+        folder::names(root).into_iter().filter_map(|n| {
+            let path = folder::book_path(root, &n);
+            let (_, rev) = crate::books::revision::Revision::read(&path).ok()?;
+            Some((path, rev))
+        }).collect()
+    }
+
+    fn start(root: PathBuf, trash: Trash, (keys, vault): (Keys, Vault), debounce: Duration, max_delay: Duration, owns_folder: bool, revisions: Revisions) -> Store {
         let its_vault = vault.clone();
         let timers = keys.clone();
         let (tx, rx) = mpsc::channel();
@@ -145,7 +161,7 @@ impl Store {
         let thread = std::thread::Builder::new()
             .name("money-store".into())
             .spawn(move || {
-                Worker { owns_folder, root: r, trash, keys, vault, shared: s, moved: HashMap::new(), gone: Vec::new(), unsaved: None, quitting: false, folder, folder_gen, folder_busy: Vec::new(), choosing: None, reads: std::cell::Cell::new(0), there: HashMap::new() }
+                Worker { revisions, owns_folder, root: r, trash, keys, vault, shared: s, moved: HashMap::new(), gone: Vec::new(), unsaved: None, quitting: false, folder, folder_gen, folder_busy: Vec::new(), choosing: None, reads: std::cell::Cell::new(0), there: HashMap::new() }
                     .run(&rx, debounce, max_delay)
             })
             .ok();
@@ -171,6 +187,7 @@ impl Store {
 
     /// Queues `data` to be written to `path`; a later save before the write replaces it.
     pub fn save(&self, path: PathBuf, data: Data) {
+        self.lock().submitted += 1;
         if !self.send(Msg::Save { path, data: Box::new(data) }) {
             self.lock().error = Some("the background saver is not running".into());
         }
@@ -183,6 +200,7 @@ impl Store {
             let mut s = self.lock();
             s.in_flight += 1;
             s.listing += listing;
+            s.submitted += 1;
         }
         if !self.send(Msg::Job(job)) {
             let mut s = self.lock();
@@ -213,19 +231,55 @@ impl Store {
         self.tx.as_ref().is_some_and(|tx| tx.send(msg).is_ok())
     }
 
-    /// Writes anything pending now and waits up to `timeout` for it (and for jobs sent before).
-    /// True when it finished in time.
-    pub fn flush(&self, timeout: Duration) -> bool {
+    /// A completion signal alone says nothing about whether the write succeeded.
+    fn checked_flush(&self, timeout: Duration, quitting: bool) -> Result<(), String> {
         let (ack, done) = mpsc::channel();
-        self.send(Msg::Flush(ack, false)) && done.recv_timeout(timeout).is_ok()
+        let stopped = "The background saver is not running.";
+        if !self.send(Msg::Flush(ack, quitting)) {
+            return Err(stopped.into());
+        }
+        match done.recv_timeout(timeout) {
+            Ok(result) => result,
+            Err(RecvTimeoutError::Timeout) => Err("Money is still waiting for the save. It may finish while you decide.".into()),
+            Err(RecvTimeoutError::Disconnected) => Err(stopped.into()),
+        }
     }
 
-    /// [`Store::flush`] at quit: a save that fails only because no backup of the version it
-    /// replaces could be kept is written anyway (read back as always), and said
-    /// ([`Store::take_unkept`]).
-    pub fn flush_quitting(&self, timeout: Duration) -> bool {
-        let (ack, done) = mpsc::channel();
-        self.send(Msg::Flush(ack, true)) && done.recv_timeout(timeout).is_ok()
+    #[cfg(test)]
+    pub fn pause(&self) -> Sender<()> {
+        let (tx, rx) = mpsc::channel();
+        assert!(self.send(Msg::Pause(rx)));
+        tx
+    }
+
+    #[cfg(test)]
+    pub fn flush(&self, timeout: Duration) -> bool {
+        self.checked_flush(timeout, false).is_ok()
+    }
+
+    pub fn submitted(&self) -> u64 {
+        self.lock().submitted
+    }
+
+    /// At quit only a backup failure can be bypassed. Both replacements must match
+    /// the original revision, and both are verified.
+    pub fn flush_quitting(&self, timeout: Duration) -> Result<(), String> {
+        self.checked_flush(timeout, true)
+    }
+
+    /// A hung original disk must not hold up an approved quit after recovery.
+    pub fn detach(&mut self) {
+        self.thread.take();
+    }
+
+    pub fn recovery_key(&self, path: &Path, expected: Option<&str>) -> Result<Option<crate::books::crypt::Lock>, String> {
+        let key = self.timers.get(path);
+        if !self.owns_folder || self.timers.is_elsewhere(path) || self.timers.sealed(path) != key.is_some()
+            || key.as_ref().map(|k| k.salt_id()).as_deref() != expected
+        {
+            return Err("The open book or its password changed. Try again.".into());
+        }
+        Ok(key)
     }
 
     /// The books saved at quit without a backup of the version they replaced.
@@ -285,6 +339,7 @@ enum How {
 }
 
 struct Worker {
+    revisions: Revisions,
     owns_folder: bool,
     root: PathBuf,
     trash: Trash,
@@ -388,7 +443,12 @@ impl Worker {
                     self.write_pending(&mut pending);
                     self.quitting = false;
                     self.checkpoint_windows();
-                    ack.send(()).ok();
+                    let result = self.lock().error.clone().map_or(Ok(()), Err);
+                    ack.send(result).ok();
+                }
+                #[cfg(test)]
+                Ok(Msg::Pause(resume)) => {
+                    resume.recv().ok();
                 }
                 Ok(Msg::Folder(answer)) => {
                     self.folder_answer(answer);
@@ -423,108 +483,6 @@ impl Worker {
         (!self.gone.contains(&p)).then_some(p)
     }
 
-    /// Opening another book replaces the one in the app. If that one's latest save failed, its
-    /// newest edits are only in memory, so the job is refused and the app stays where it is.
-    fn refusal(&self, job: &Job) -> Option<Reply> {
-        // Even listing the backup history can rebuild its catalog and expire copies.
-        // Fail closed for any new job until it has been checked for writes.
-        if !self.owns_folder && !matches!(job,
-            Job::List | Job::Open { .. } | Job::Unlock { .. } | Job::UnlockWithTouchId { .. }
-            | Job::Lock { .. } | Job::Expire { .. } | Job::SecureSession { .. } | Job::Inspect { .. }
-        ) {
-            return Some(Reply::ReadOnly);
-        }
-        let (unsaved, why) = self.unsaved.as_ref()?;
-        let stayed = format!("{why}. Money stayed in this book so your changes aren't lost; fix that, then try again.");
-        match job {
-            Job::Open { name } | Job::Unlock { name, .. } | Job::UnlockWithTouchId { name } => Some(Reply::Opened { name: name.clone(), result: Err(stayed) }),
-            Job::Create { name, .. } | Job::Import { name, .. } => Some(Reply::Created { name: name.clone(), result: Err(stayed) }),
-            // Locking drops the book from the app: the edits that couldn't be saved would go
-            // with it. It stays open, and locks once it has been saved.
-            Job::Lock { name } if folder::book_path(&self.root, name) == *unsaved => Some(Reply::LockRefused {
-                name: name.clone(),
-                why: format!("{why}. \u{201c}{name}\u{201d} wasn't locked, so your changes aren't lost; it can be locked once it has been saved."),
-                writes: self.lock().writes,
-            }),
-            // The file that would go to the Trash is older than the book on screen, so putting
-            // it back wouldn't bring the book back "as it was".
-            Job::Trash { name } if folder::book_path(&self.root, name) == *unsaved => Some(Reply::Trashed {
-                name: name.clone(),
-                result: Err(format!("its latest changes aren't saved yet ({why}), so the file in the Trash would be out of date")),
-            }),
-            _ => None,
-        }
-    }
-
-    fn write_pending(&mut self, pending: &mut Option<(PathBuf, Box<Data>)>) {
-        let Some((path, data)) = pending.take() else { return };
-        let result = match self.target(&path) {
-            _ if !self.owns_folder => Err(crate::books::migrate::NOT_ALONE.into()),
-            // A save that arrives after its book was locked (an edit made in the moment the
-            // lock took): refused and reported, but the app no longer holds that book, so
-            // there is nothing to keep it in and nothing to try again with. Not `unsaved`.
-            // Only a book this session has known as encrypted and holds no key for: a plain
-            // book whose file was replaced by an encrypted one is still on screen with its
-            // edits, and its refused save is recorded like any other failed save (below).
-            Some(target) if self.keys.sealed(&target) && self.keys.get(&target).is_none() => Err(format!("Couldn't save to {}: the book is locked", target.display())),
-            Some(target) => match self.write_book(&target, &data).or_else(|e| self.unkept_at_quit(&target, &data, e)) {
-                Ok(kept) => {
-                    if kept {
-                        self.after_keep();
-                    }
-                    // The app only ever saves the open book. If this is the book that failed, it
-                    // is saved now; if it is another, the app has moved on from the one that
-                    // failed (an edit made while a switch was under way) and holds nothing more
-                    // of it to save. Either way there is no longer a reason to refuse a switch.
-                    self.unsaved = None;
-                    Ok(())
-                }
-                Err(e) => {
-                    // A copy that couldn't be kept is said in its own words (the book was left
-                    // as it was, and the edits are still in the app).
-                    let why = match e.get_ref().and_then(|r| r.downcast_ref::<crate::backups::history::KeepFailed>()) {
-                        Some(kept) => kept.to_string(),
-                        None => format!("Couldn't save to {}: {e}", target.display()),
-                    };
-                    // Recorded only for the book on screen. A late save for a book the app
-                    // has already left (an edit made while a switch was under way) is
-                    // reported, but the app holds nothing more of that book to save, so it
-                    // must not hold the app out of the one it is in now (a locked book on
-                    // screen sends no save that could clear the record).
-                    if !self.keys.is_elsewhere(&target) {
-                        self.unsaved = Some((target, why.clone()));
-                    }
-                    Err(why)
-                }
-            },
-            None => Err(format!("Couldn't save: {} was moved to the Trash.", path.display())),
-        };
-        let changed = {
-            let mut s = self.lock();
-            let was_failing = s.error.is_some();
-            match result {
-                Ok(()) => {
-                    s.writes += 1;
-                    s.error = None;
-                }
-                Err(e) => {
-                    // Each failure once, not once per retry of the same one.
-                    if s.error.as_deref() != Some(e.as_str()) {
-                        self.vault.log().line("save", &e);
-                    }
-                    s.error = Some(e);
-                }
-            }
-            was_failing != s.error.is_some()
-        };
-        if was_failing_before(changed, &self.shared) {
-            self.vault.log().line("save", "saving works again");
-        }
-        if changed {
-            self.wake();
-        }
-    }
-
     /// A book now lives at `path` (made or renamed there): saves for it go there again.
     fn revive(&mut self, path: &Path) {
         self.gone.retain(|g| g != path);
@@ -542,3 +500,6 @@ impl Worker {
 #[cfg(test)]
 #[path = "store_tests.rs"]
 mod tests;
+
+#[path = "store_saves.rs"]
+mod saves;

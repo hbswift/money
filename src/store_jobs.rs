@@ -84,7 +84,8 @@ impl Worker {
                     None => None,
                 };
                 let mut security = None;
-                let made = folder::create_with(&root, &name, &data, lock.as_ref()).map(|path| {
+                let made = folder::create_with(&root, &name, &data, lock.as_ref()).map(|(path, revision)| {
+                    self.revisions.insert(path.clone(), revision);
                     self.revive(&path);
                     security = self.keep(&path, lock);
                 });
@@ -110,7 +111,8 @@ impl Worker {
                 let mut security = None;
                 let mut made = name.clone();
                 let result = folder::import_with(&root, &name, &source, password.as_ref().map(Secret::as_str))
-                    .map(|(name, path, data, lock)| {
+                    .map(|(name, path, data, lock, revision)| {
+                        self.revisions.insert(path.clone(), revision);
                         self.revive(&path);
                         security = self.keep(&path, lock);
                         made = name;
@@ -134,6 +136,9 @@ impl Worker {
                             && *p == old
                         {
                             *p = new.clone();
+                        }
+                        if let Some(revision) = self.revisions.remove(&old) {
+                            self.revisions.insert(new.clone(), revision);
                         }
                         self.keys.rename(&old, &new);
                         self.moved.insert(old, new);
@@ -160,6 +165,7 @@ impl Worker {
                         self.vault.forget(id);
                     }
                     self.keys.trashed(&path);
+                    self.revisions.remove(&path);
                     self.gone.push(path);
                     // Its copies on this Mac stay, as they are, for 60 days.
                     self.history_deleted(&name);

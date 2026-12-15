@@ -160,29 +160,40 @@ impl Worker {
     /// Replaces the book at `target` with `data` (under `lock`), keeping the file it replaces
     /// in the history first when this is the day's first change. `always`: a change of
     /// password, kept even if the contents are the same. True when a copy was kept.
-    pub(super) fn replace_book(&self, target: &Path, data: &Data, lock: Option<&Lock>, always: Option<Option<&Lock>>) -> std::io::Result<bool> {
+    pub(super) fn replace_book(&mut self, target: &Path, data: &Data, lock: Option<&Lock>, always: bool) -> std::io::Result<bool> {
         let name = target.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         let now = self.local_now();
         let mut kept = Keep::Nothing;
-        crate::books::write::replace(target, data, lock, || {
-            kept = match always {
-                Some(old) => history::keep_any(&self.root, &name, target, data, old, now)?,
-                None => history::keep(&self.root, &name, target, data, lock, now)?,
-            };
+        let Some(previous) = self.revisions.get(target) else {
+            if always {
+                return Err(std::io::Error::other(crate::books::revision::CONFLICT));
+            }
+            // A first save without an existing file can only create, never replace.
+            let bytes = folder::file_bytes(data, lock)?;
+            let next = crate::books::write::create_checked(target, &bytes, |tmp| crate::books::revision::verify(tmp, data, lock, &bytes))
+                .map_err(std::io::Error::other)?;
+            self.revisions.insert(target.to_owned(), next);
+            return Ok(false);
+        };
+        let next = crate::books::revision::replace(target, previous, data, lock, |old| {
+            kept = history::keep_bytes(&self.root, &name, old, data, (!always).then_some(lock), now)?;
             Ok(())
         })?;
+        self.revisions.insert(target.to_owned(), next);
         Ok(matches!(kept, Keep::Copy(_)))
     }
 
     /// At quit, a save that failed only because no backup could be kept: the book is written
     /// without one (the edits outrank the history), read back as always, and that is logged
     /// and told to the next launch. Any other failure stands.
-    pub(super) fn unkept_at_quit(&self, target: &Path, data: &Data, e: std::io::Error) -> std::io::Result<bool> {
+    pub(super) fn unkept_at_quit(&mut self, target: &Path, data: &Data, e: std::io::Error) -> std::io::Result<bool> {
         let unkept = e.get_ref().is_some_and(|r| r.is::<history::KeepFailed>());
         if !self.quitting || !unkept || self.locked_out(target) {
             return Err(e);
         }
-        crate::books::write::replace(target, data, self.keys.get(target).as_ref(), || Ok(()))?;
+        let Some(previous) = self.revisions.get(target) else { return Err(e) };
+        let next = crate::books::revision::replace(target, previous, data, self.keys.get(target).as_ref(), |_| Ok(()))?;
+        self.revisions.insert(target.to_owned(), next);
         let name = target.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         self.log().line("save", format!("saved \u{201c}{name}\u{201d} at quit without a backup of the version it replaced ({e})"));
         self.lock().unkept.push(name);

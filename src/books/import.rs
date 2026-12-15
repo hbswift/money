@@ -52,8 +52,10 @@ pub fn import_name(source: &Path, taken: &[String]) -> String {
 /// Copies the Money file at `source` in as a new book `name`. The source is read (again, in
 /// case it changed since the preview) and never modified.
 pub fn import(root: &Path, name: &str, source: &Path) -> Result<(PathBuf, Data), String> {
-    import_with(root, name, source, None).map(|(_, p, d, _)| (p, d))
+    import_with(root, name, source, None).map(|(_, p, d, _, _)| (p, d))
 }
+
+type Imported = (String, PathBuf, Data, Option<Lock>, super::revision::Revision);
 
 /// [`import`], with the password of an encrypted file. The book keeps the colour and the icon
 /// the file has. If a book called `name` has appeared since the name was chosen, the next
@@ -61,7 +63,7 @@ pub fn import(root: &Path, name: &str, source: &Path) -> Result<(PathBuf, Data),
 /// comes back first. An encrypted file's book keeps that password under a salt and key of
 /// its own (derived again), so it shares nothing in the Keychain with the book the file came
 /// from; its lock comes back so it can be saved again.
-pub fn import_with(root: &Path, name: &str, source: &Path, password: Option<&str>) -> Result<(String, PathBuf, Data, Option<Lock>), String> {
+pub fn import_with(root: &Path, name: &str, source: &Path, password: Option<&str>) -> Result<Imported, String> {
     let (mut data, lock) = read_with(source, password.map_or(Access::None, Access::Password)).map_err(|e| format!("{e}: {}", e.detail()))?;
     // A password was typed for it, so its preview said "encrypted, and keeps its password":
     // a readable file there now is another file. Nothing is imported under that promise.
@@ -79,7 +81,7 @@ pub fn import_with(root: &Path, name: &str, source: &Path, password: Option<&str
     // A name taken in the moment since it was chosen: count on, a few times at most.
     for _ in 0..20 {
         match create_with(root, &name, &data, lock.as_ref()) {
-            Ok(path) => return Ok((name, path, data, lock)),
+            Ok((path, revision)) => return Ok((name, path, data, lock, revision)),
             Err(PlaceError::Exists) => {
                 let taken: Vec<String> = super::folder::list(root, &Default::default()).into_iter().map(|b| b.name).chain([name.clone()]).collect();
                 name = numbered_name(&name, &taken);

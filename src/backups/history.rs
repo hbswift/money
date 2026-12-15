@@ -387,31 +387,20 @@ pub enum Keep {
 /// Keeps the file at `path` (the book `name`'s, about to be replaced by `data`) in the
 /// history, if this is the first change of the day. Called just before the replacement:
 /// an error here stops it.
+#[cfg(test)]
 pub fn keep(root: &Path, name: &str, path: &Path, data: &Data, lock: Option<&Lock>, now: NaiveDateTime) -> std::io::Result<Keep> {
-    keep_if(root, name, path, data, Some(lock), now)
-}
-
-/// [`keep`] for a change of password (`old`: the lock the file had): a replacement even when
-/// what is inside stays the same.
-pub fn keep_any(root: &Path, name: &str, path: &Path, data: &Data, old: Option<&Lock>, now: NaiveDateTime) -> std::io::Result<Keep> {
-    let _ = old;
-    keep_if(root, name, path, data, None, now)
-}
-
-/// `compare`: the lock to read the old file with to see whether anything changed (`None`:
-/// don't look, keep it).
-fn keep_if(root: &Path, name: &str, path: &Path, data: &Data, compare: Option<Option<&Lock>>, now: NaiveDateTime) -> std::io::Result<Keep> {
-    let failed = |e: std::io::Error| std::io::Error::other(KeepFailed(name.to_owned(), e.kind()));
-    // Something other than a file at the book's place: the replacement itself will say why
-    // it fails.
-    if path.exists() && !path.is_file() {
-        return Ok(Keep::Nothing);
-    }
     let old = match std::fs::read(path) {
         Ok(b) => b,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Keep::Nothing),
-        Err(e) => return Err(failed(e)),
+        Err(e) => return Err(e),
     };
+    keep_bytes(root, name, &old, data, Some(lock), now)
+}
+
+/// The exact bytes compared with the open book, without a second lookup by name.
+/// A change of password (compare = None) counts even if the contents didn't change.
+pub fn keep_bytes(root: &Path, name: &str, old: &[u8], data: &Data, compare: Option<Option<&Lock>>, now: NaiveDateTime) -> std::io::Result<Keep> {
+    let failed = |e: std::io::Error| std::io::Error::other(KeepFailed(name.to_owned(), e.kind()));
     let today = now.date();
     // A catalog that can't be read (or set aside) doesn't stop the copy being kept: it goes
     // in the book's folder by its name, and the catalog is left as it is.
@@ -436,7 +425,7 @@ fn keep_if(root: &Path, name: &str, path: &Path, data: &Data, compare: Option<Op
     }
     // A save that changes nothing keeps nothing.
     if let Some(lock) = compare
-        && let (Some(before), Ok(after)) = (plain_of(&old, lock), folder::to_bytes(data))
+        && let (Some(before), Ok(after)) = (plain_of(old, lock), folder::to_bytes(data))
         && before == after
     {
         return Ok(Keep::Nothing);
@@ -448,7 +437,7 @@ fn keep_if(root: &Path, name: &str, path: &Path, data: &Data, compare: Option<Op
         return Err(failed(std::io::Error::from(std::io::ErrorKind::AlreadyExists)));
     }
     let file = dir.join(&stamp).join(folder::file_name(name));
-    folder::create_bytes(&file, &old).map_err(|e| {
+    folder::create_bytes(&file, old).map_err(|e| {
         failed(match e {
             // The kind is kept: a folder that can't be written is said as such.
             crate::books::write::PlaceError::Io(e) => e,

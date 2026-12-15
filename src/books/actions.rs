@@ -329,6 +329,7 @@ impl App {
     pub fn export_copy(&mut self, tx: &mut Tx) {
         // A newer Money's book: the copy is the file's own bytes, never a document this build
         // read (which may have dropped what it doesn't know).
+        self.finish_forecast_inputs();
         if self.read_only() {
             self.export_raw(tx);
             return;

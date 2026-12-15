@@ -2,6 +2,7 @@
 // calls LocalAuthentication (its binding marks every call unsafe). Nowhere else relaxes it.
 #![deny(unsafe_code)]
 
+mod exit;
 mod activity;
 mod app;
 mod backups;
@@ -81,7 +82,7 @@ pub fn spec() -> AppSpec<App> {
                 s.unlanded += 1;
                 tx.instant();
             }
-            let changed = s.poll();
+            let changed = s.poll() | s.poll_recovery(tx);
             s.schedule_lock_wake(tx);
             if s.page_switched() {
                 tx.instant();
@@ -95,8 +96,7 @@ pub fn spec() -> AppSpec<App> {
 
 /// The app with its window chrome, menus and quit hook, at the default text size and the
 /// system's appearance: what tests drive headlessly. Quitting (⌘Q, the Dock, logging out) and
-/// closing the window both run `on_quit`, which writes any unsaved change before the process
-/// ends.
+/// closing the window both request consent before the final quit hook runs.
 pub fn rune_app() -> rune::App<App> {
     rune_app_for(Default::default(), Default::default())
 }
@@ -118,7 +118,9 @@ pub fn rune_app_for(size: ui::theme::TextSize, appearance: ui::theme::Appearance
                 tx.cancel_pointer();
             }
         })
-        .on_quit(|s, _| s.flush())
+        .on_close_request(|s, _| if s.may_exit() { rune::CloseResponse::Close } else { rune::CloseResponse::Defer })
+        .on_quit_request(|s, _| if s.may_exit() { rune::QuitResponse::Quit } else { rune::QuitResponse::Defer })
+        .on_quit(|s, _| s.finish_quit())
         .on_placement(|s, placement, _| {
             s.placement = Some(placement);
             false
@@ -203,7 +205,7 @@ fn main() {
     let keys = books::vault::Keys::default();
     let startup = match &root {
         Some(r) => books::migrate::startup_owning(r, view.book.as_deref(), &keys, unlocked_owns),
-        None => books::migrate::Startup { owns_folder: false, books: Vec::new(), open: None, locked: None, newer: None, notices: Vec::new(), migrated: None },
+        None => books::migrate::Startup { owns_folder: false, revisions: Default::default(), books: Vec::new(), open: None, locked: None, newer: None, notices: Vec::new(), migrated: None },
     };
     log.line(
         "app",

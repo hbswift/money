@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use super::crypt::{self, Envelope, EnvelopeError, Lock, json_fault, value_fault};
+use super::revision::{Revision, Revisions};
 use super::sniff::{self, Top};
 use super::vault::Keys;
 use crate::model::{BookColor, BookIcon, BookSummary, Data, LEVEL, VERSION};
@@ -286,15 +287,16 @@ pub use super::write::write;
 #[cfg(test)]
 /// A new book file for `data` called `name`, refusing a name in use.
 pub fn create(root: &Path, name: &str, data: &Data) -> Result<PathBuf, PlaceError> {
-    create_with(root, name, data, None)
+    create_with(root, name, data, None).map(|(p, _)| p)
 }
 
 /// Creates the book `name`, encrypted when `lock` is given.
-pub fn create_with(root: &Path, name: &str, data: &Data, lock: Option<&Lock>) -> Result<PathBuf, PlaceError> {
+pub fn create_with(root: &Path, name: &str, data: &Data, lock: Option<&Lock>) -> Result<(PathBuf, Revision), PlaceError> {
     let path = book_path(root, name);
     // Read back before it is put in place, as a save is.
-    super::write::create_checked(&path, &file_bytes(data, lock).map_err(PlaceError::Io)?, |tmp| super::write::verify(tmp, data, lock))?;
-    Ok(path)
+    let bytes = file_bytes(data, lock).map_err(PlaceError::Io)?;
+    let rev = super::write::create_checked(&path, &bytes, |tmp| super::revision::verify(tmp, data, lock, &bytes))?;
+    Ok((path, rev))
 }
 
 /// Renames the book `from` to `to` (its file), refusing a name another file has. Changing only
@@ -344,19 +346,22 @@ pub enum Opened {
 /// Opens a book, applying the corrupt-file rule: a file that can't be parsed (or comes from a
 /// newer Money) is renamed to `<Name>.json.corrupt-<timestamp>` and never overwritten.
 pub fn open(path: &Path) -> Opened {
-    open_with(path, Access::None, true).0
+    open_with(path, Access::None, true, &mut Revisions::new()).0
 }
 
 /// [`open`] with a way into an encrypted book. A wrong password or key never sets the file
 /// aside: only one that is damaged, or holds something other than a book. The lock comes back
 /// when an encrypted book opened.
-pub fn open_with(path: &Path, access: Access, owns: bool) -> (Opened, Option<Lock>) {
-    let bytes = match std::fs::read(path) {
+pub fn open_with(path: &Path, access: Access, owns: bool, revisions: &mut Revisions) -> (Opened, Option<Lock>) {
+    let (bytes, revision) = match Revision::read(path) {
         Ok(b) => b,
         Err(e) => return (Opened::Failed(format!("Money couldn't open {} ({e}). It hasn't been changed.", path.display())), None),
     };
     let opened = match parse_with(&bytes, access) {
-        Ok((data, lock)) => return (Opened::Ok(Box::new(data)), lock),
+        Ok((data, lock)) => {
+            revisions.insert(path.to_owned(), revision);
+            return (Opened::Ok(Box::new(data)), lock);
+        }
         Err(ReadError::Locked { color, icon, .. }) => Opened::Locked { color, icon },
         Err(ReadError::Newer(_)) => {
             let (color, icon) = marks_of(&bytes);
