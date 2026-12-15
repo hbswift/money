@@ -6,10 +6,10 @@
 //!   figure every screen states per payday (the payslip, the summary, what-if, Add income's
 //!   Pay button), so it is never adjusted.
 //! - The rows that come off (before-tax lines, the worked-out income taxes, typed taxes,
-//!   after-tax lines, each kind in the order entered) share `gross per payday − take-home per payday` by the largest
-//!   remainder: each row's year ÷ `n` rounded down, then a cent more for the rows with the
-//!   largest remainders (ties to the row higher on the payslip) until they add up. Each row
-//!   is within a cent of its own year ÷ `n`.
+//!   after-tax lines, each kind in the order entered: the payslip's order) share `gross per
+//!   payday − take-home per payday` by the largest remainder: each row's year ÷ `n` rounded
+//!   down, then a cent more for the rows with the largest remainders (ties to the row higher
+//!   on the payslip) until they add up. Each row is within a cent of its own year ÷ `n`.
 //! - Taxable pay per payday is gross per payday less the before-tax rows.
 //!
 //! Example: $77,777.77 every two weeks, 7.01% before tax, taxes of 6.2%, 1.45% and 4.33%:
