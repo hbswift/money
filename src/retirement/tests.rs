@@ -427,12 +427,13 @@ fn typing_the_first_plan_at_minimum_width_keeps_the_field_in_view() {
 
 #[test]
 fn try_applies_both_earliest_ages_in_either_partner_order() {
-    for (asked, suggested) in [([65, 62], [63, 60]), ([62, 65], [60, 63])] {
+    // 60 and 58, typed 65 and 62: each moves earlier until they reach now.
+    for (now, asked, suggested) in [([60, 58], [65, 62], [60, 58]), ([58, 60], [62, 65], [58, 60])] {
         let mut d = demo_more::retiring();
         d.retire.monthly_spend = Money::from_units(100);
-        d.retire.people = asked.map(|retire_age| crate::model::retire::Retiree {
-            name: String::new(), born: demo::today().year() - 60, retire_age,
-        }).to_vec();
+        d.retire.people = now.iter().zip(asked).map(|(age, retire_age)| crate::model::retire::Retiree {
+            name: String::new(), born: demo::today().year() - age, retire_age,
+        }).collect();
         let mut rt = tall(d);
         assert!(shows_text(&rt.accessibility_json(), &format!("Try {} & {}", suggested[0], suggested[1])));
         rt.click("retirement/try-age");
@@ -526,6 +527,28 @@ fn a_partner_past_their_age_stays_now_when_the_earliest_is_later() {
     assert_eq!(ages, e);
     assert!(rt.find("retirement/try-age").is_none());
     assert_eq!(name_of(&rt, "retirement/verdict"), format!("On track to retire at {}, with your partner retiring now (at 67)", e[0]));
+}
+
+#[test]
+fn a_partner_at_their_age_doesnt_hold_back_one_who_could_retire_now() {
+    // Alex 65 with 65 typed, Sam 60 with 65 typed: Sam could retire now, but the page said 65
+    // & 65 was the earliest retirement that covers the full plan.
+    let mut d = couple_one_past(2_000_000);
+    let year = demo::today().year();
+    d.retire.people[0].born = year - 65;
+    d.retire.people[1].born = year - 60;
+    d.retire.monthly_spend = Money::from_units(1_000);
+    let mut rt = tall(d);
+    assert_eq!(name_of(&rt, "retirement/verdict"), "On track to retire now (at 65), with your partner retiring at 65");
+    assert_eq!(name_of(&rt, "retirement/earliest"), "The earliest you could retire is now (at 65), with your partner retiring now (at 60).");
+    assert!(shows_text(&rt.accessibility_json(), "Try 65 & 60"));
+    rt.click("retirement/try-age");
+    frames(&mut rt, 2);
+    let ages: Vec<u32> = rt.state.data.retire.people.iter().map(|p| p.retire_age).collect();
+    assert_eq!(ages, [65, 60]);
+    assert!(rt.find("retirement/try-age").is_none());
+    assert_eq!(name_of(&rt, "retirement/verdict"), "On track to retire now (at 65), with your partner retiring now (at 60)");
+    assert_eq!(name_of(&rt, "retirement/earliest"), "Now is the earliest there is.");
 }
 
 #[test]
