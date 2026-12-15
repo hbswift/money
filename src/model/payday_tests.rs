@@ -89,3 +89,22 @@ fn a_tie_for_the_last_cent_goes_to_the_row_higher_on_the_payslip() {
     assert_eq!((day.line(tax), day.line(after)), (Money::from_cents(1_001), Money::from_cents(1_000)));
     assert_eq!(day.gross - day.line(tax) - day.line(after), day.take_home);
 }
+
+#[test]
+fn a_row_that_is_nothing_for_the_year_gets_no_cent_each_payday() {
+    // $12,000.06 a year paid monthly, single in 2026 with no state, $1,001 after tax a payday:
+    // take-home is below zero and the federal tax nothing for the year. Both rows' remainders
+    // were zero and the tie handed the spare cent to the tax row, "−$0.01" each payday.
+    let mut d = person(1_200_006, Frequency::Monthly, &[("Rent", LineKind::AfterTax, Value::Amount(Money::from_units(1_001)))]);
+    d.pay.people[0].set_tax_setup(Some(crate::model::tax_tables::Filing::Single), "");
+    let p = &d.pay.people[0];
+    let b = p.breakdown(Money::from_cents(1_200_006), 2026);
+    assert_eq!(b.income_tax.lines().map(|w| w.tax).collect::<Vec<_>>(), [Money::ZERO]);
+    let day = p.payday(&b);
+    assert_eq!(day.worked, [Money::ZERO]);
+    assert_eq!(day.line(p.lines[0].id), Money::from_cents(100_101), "the after-tax line takes the cent");
+    assert_eq!(day.gross - day.line(p.lines[0].id), day.take_home);
+    let m = Money::from_cents;
+    assert_eq!(shares(&[m(0), m(1200)], 12, m(101)), [m(0), m(101)]);
+    assert_eq!(shares(&[m(0), m(1200), m(0)], 12, m(99)), [m(0), m(99), m(0)], "nor gives one up");
+}

@@ -9,7 +9,9 @@
 //!   after-tax lines, each kind in the order entered: the payslip's order) share `gross per
 //!   payday − take-home per payday` by the largest remainder: each row's year ÷ `n` rounded
 //!   down, then a cent more for the rows with the largest remainders (ties to the row higher
-//!   on the payslip) until they add up. Each row is within a cent of its own year ÷ `n`.
+//!   on the payslip) until they add up. Only a row with an amount for the year takes (or
+//!   gives up) such a cent: a row that is nothing for the year is nothing each payday. Each
+//!   row is within a cent of its own year ÷ `n`.
 //! - Taxable pay per payday is gross per payday less the before-tax rows.
 //!
 //! Example: $77,777.77 every two weeks, 7.01% before tax, taxes of 6.2%, 1.45% and 4.33%:
@@ -47,7 +49,12 @@ pub fn shares(amounts: &[Money], n: i64, total: Money) -> Vec<Money> {
     let n = n.max(1);
     let mut out: Vec<i64> = amounts.iter().map(|m| m.cents().div_euclid(n)).collect();
     let rest = amounts.iter().map(|m| m.cents().rem_euclid(n));
-    let mut order: Vec<(usize, i64)> = rest.enumerate().collect();
+    // A row that is nothing for the year stays nothing each payday: only rows with an amount
+    // take or give a cent (all of them only if none has one, so the column still adds up).
+    let mut order: Vec<(usize, i64)> = rest.enumerate().filter(|(i, _)| !amounts[*i].is_zero()).collect();
+    if order.is_empty() {
+        order = amounts.iter().map(|m| m.cents().rem_euclid(n)).enumerate().collect();
+    }
     // Largest remainder first; ties to the earlier row.
     order.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
     let mut extra = total.cents() - out.iter().sum::<i64>();
