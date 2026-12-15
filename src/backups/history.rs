@@ -431,10 +431,15 @@ pub fn keep(root: &Path, name: &str, path: &Path, data: &Data, lock: Option<&Loc
 pub fn stage(root: &Path, name: &str, old: &[u8], data: &Data, compare: Option<Option<&Lock>>, now: NaiveDateTime) -> io::Result<Option<Pending>> {
     let failed = |e: std::io::Error| std::io::Error::other(KeepFailed(name.to_owned(), e.kind()));
     let today = now.date();
-    // A catalog that can't be read (or set aside) doesn't stop the copy being kept: it goes
-    // in the book's folder by its name, and the catalog is left as it is.
+    // Ordinary saves can keep a copy by name during a catalog outage. Never
+    // introduce a readable copy that way while setting a password. A deleted
+    // book can own that folder, hiding the new copy from the removal question.
+    let setting_password = compare.is_none() && !folder::is_encrypted_bytes(old);
     let (mut c, catalog) = match Catalog::load(root, today) {
         Ok(c) => (c, true),
+        Err(_) if setting_password => return Err(io::Error::other(
+            "Money couldn’t check which backups belong to this book. Check access to the Backups folder and try again"
+        )),
         Err(_) => (Catalog::default(), false),
     };
     if !catalog && plain_folder(name) {

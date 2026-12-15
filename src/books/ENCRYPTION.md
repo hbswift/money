@@ -89,6 +89,8 @@ readable during a password change. Startup identifies it for inspection because 
 also contain an outside edit. An unconfirmed save keeps normal close and quit pending.
 A separate recovery file requires the open book’s key and is checked before quitting.
 
+If Money cannot read the backup catalog, it stops before encrypting a plain book.
+Otherwise its readable copy could end up in a deleted book’s history under a reused name.
 When earlier copies might be readable, the decision to keep or remove them survives
 a lock. Money remembers the book name and salt ID in this Mac’s preferences, then
 checks that history again after unlocking. An incomplete check warns that copies may

@@ -1251,8 +1251,10 @@ How the code implements these:
   {book}. Check free space and try
   saving again." (or, when the Backups folder can't be written, "…it can’t write to its
   Backups folder. Check the folder’s permissions and try saving again.") and the book's
-  file is untouched. A catalog that can't be read doesn't stop the copy (it is kept
-  without the catalog). **At quit the owner's edits outrank the history**: a save that
+  file is untouched. Ordinary saves can still keep a copy without the catalog. If the
+  catalog can't be read, setting a password on a plain book must stop before making a
+  readable copy in what may be a deleted book's folder.
+  **At quit the owner's edits outrank the history**: a save that
   fails only because the copy can't be kept is written anyway (read back as always), the
   log says so, and the next launch's notice says the version it replaced wasn't kept
   (`Store::flush_quitting`, `view_prefs::unkept_words`). The extra folder is probed and

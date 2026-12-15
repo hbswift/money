@@ -1625,9 +1625,12 @@ the route used to quit. Exercise a plain book and a password-protected one.
   verify the open book can still be recovered with its password.
 - Repeat N-15 with a system lock during Set password. The question must return
   after unlocking, including after quitting while locked. Separately, make the
-  disposable backup catalog unreadable before setting a password or before Remove.
-  Verify a warning, restore access and choose Check again. Copies must remain until
-  the newly counted removal is confirmed.
+  disposable backup catalog unreadable before setting a password on a plain book
+  with a deleted book’s name. Verify the rewrite stops, restore the original catalog
+  and retry. Only the current book’s copies should be offered for removal. Repeat
+  with the catalog inaccessible after setting the password, before pressing Remove.
+  Restore access and choose Check again. Copies must remain until the newly counted
+  removal is confirmed.
 - On a case-insensitive APFS volume check a rename that changes only case. Also
   test an extra-folder backup and a separate recovery copy on an exFAT drive and
   in a Google Drive folder using disposable books. Reopen the copies and repeat

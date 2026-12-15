@@ -583,42 +583,88 @@ fn delete_with_no_backup_only_offers_the_trash() {
 }
 
 #[test]
+fn a_reused_name_never_puts_a_readable_password_backup_in_the_deleted_history() {
+    use super::history::{CATALOG, backups_dir};
+    use std::fs;
+    let (dir, vault, mut rt) = setup("reused-name-password");
+    edit_and_save(&mut rt, "Old book");
+    let deleted = rt.state.backups.state.live("Home").unwrap().copies[0].path.clone();
+    let old_copy = fs::read(&deleted).unwrap();
+    rt.update(|s, _| {
+        s.open_delete_book("Home");
+        s.confirm_delete_book();
+    });
+    settle(&mut rt);
+    assert_eq!(rt.state.book.as_deref(), Some("Nora"));
+    vault.set_now(local(2026, 11, 21, 9));
+    let source = dir.0.join("Home.json");
+    let mut imported = Data::new_file();
+    imported.add_account("Different book", AccountCategory::Cash);
+    folder::write(&source, &imported).unwrap();
+    rt.update(|s, _| s.inspect_import(source.clone()));
+    settle(&mut rt);
+    rt.update(|s, _| s.submit_import());
+    settle(&mut rt);
+    assert_eq!(rt.state.book.as_deref(), Some("Home"));
+    let path = book_path(&dir.0, "Home");
+    let before = fs::read(&path).unwrap();
+    let history = backups_dir(&dir.0);
+    let catalog = history.join(CATALOG);
+    let aside = dir.0.join("catalog.aside");
+    fs::rename(&catalog, &aside).unwrap();
+    fs::create_dir(&catalog).unwrap();
+    set_password(&mut rt);
+    settle(&mut rt);
+    let form = rt.state.books.password_form.as_ref().unwrap();
+    assert!(form.error.as_ref().is_some_and(|e| e.contains("which backups belong")));
+    assert_eq!(fs::read(&path).unwrap(), before);
+    assert_eq!(fs::read_dir(history.join("Home")).unwrap().count(), 1);
+    assert_eq!(fs::read(&deleted).unwrap(), old_copy);
+
+    // Restore the very same catalog. Only the imported book's copy is offered.
+    fs::remove_dir(&catalog).unwrap();
+    fs::rename(&aside, &catalog).unwrap();
+    rt.update(|s, _| s.submit_password_form());
+    settle(&mut rt);
+    assert_eq!(rt.state.backups.readable.as_ref().unwrap().count, Some(1));
+    let copy = rt.state.backups.state.live("Home").unwrap().copies[0].path.clone();
+    assert!(copy.starts_with(history.join("Home 2")));
+    assert_eq!(fs::read(&copy).unwrap(), before);
+    rt.click("backups/readable/confirm");
+    settle(&mut rt);
+    assert!(rt.state.backups.readable.is_none() && !copy.exists());
+    assert_eq!(fs::read(&deleted).unwrap(), old_copy);
+    assert_eq!(folder::read_with(&path, folder::Access::Password("example only")).unwrap().0, imported);
+}
+
+#[test]
 fn losing_access_to_the_catalog_requires_a_new_check_before_removing_copies() {
     use super::history::{CATALOG, backups_dir};
     use std::fs;
-
-    for before_password in [true, false] {
-        let (dir, _, mut rt) = setup("backups-check-again");
-        edit_and_save(&mut rt, "Joint");
-        let copy = rt.state.backups.state.live("Home").unwrap().copies[0].path.clone();
-        let catalog = backups_dir(&dir.0).join(CATALOG);
-        let deny = || {
-            fs::remove_file(&catalog).unwrap();
-            fs::create_dir(&catalog).unwrap();
-        };
-        if before_password { deny(); }
-        set_password(&mut rt);
-        settle(&mut rt);
-        assert!(folder::is_encrypted(&book_path(&dir.0, "Home")));
-        if !before_password {
-            assert_eq!(rt.state.backups.readable.as_ref().unwrap().count, Some(1));
-            deny();
-            rt.click("backups/readable/confirm");
-            settle(&mut rt);
-        }
-        assert_eq!(rt.state.backups.readable.as_ref().unwrap().count, None);
-        assert!(shows_text(&rt.accessibility_json(), "may still be readable"));
-        assert!(shows_text(&rt.accessibility_json(), "Check again"));
-        fs::remove_dir(&catalog).unwrap();
-        rt.click("backups/readable/confirm");
-        settle(&mut rt);
-        assert_eq!(rt.state.backups.readable.as_ref().unwrap().count, Some(1));
-        assert_eq!(folder::read(&copy).unwrap(), demo::data(), "checking again never removes a file");
-        rt.click("backups/readable/confirm");
-        settle(&mut rt);
-        assert!(rt.state.backups.readable.is_none() && !copy.exists());
-        assert!(rt.state.books.pending_readable.is_empty());
-    }
+    let (dir, _, mut rt) = setup("backups-check-again");
+    edit_and_save(&mut rt, "Joint");
+    let copy = rt.state.backups.state.live("Home").unwrap().copies[0].path.clone();
+    let catalog = backups_dir(&dir.0).join(CATALOG);
+    set_password(&mut rt);
+    settle(&mut rt);
+    assert!(folder::is_encrypted(&book_path(&dir.0, "Home")));
+    assert_eq!(rt.state.backups.readable.as_ref().unwrap().count, Some(1));
+    fs::remove_file(&catalog).unwrap();
+    fs::create_dir(&catalog).unwrap();
+    rt.click("backups/readable/confirm");
+    settle(&mut rt);
+    assert_eq!(rt.state.backups.readable.as_ref().unwrap().count, None);
+    assert!(shows_text(&rt.accessibility_json(), "may still be readable"));
+    assert!(shows_text(&rt.accessibility_json(), "Check again"));
+    fs::remove_dir(&catalog).unwrap();
+    rt.click("backups/readable/confirm");
+    settle(&mut rt);
+    assert_eq!(rt.state.backups.readable.as_ref().unwrap().count, Some(1));
+    assert_eq!(folder::read(&copy).unwrap(), demo::data(), "checking again never removes a file");
+    rt.click("backups/readable/confirm");
+    settle(&mut rt);
+    assert!(rt.state.backups.readable.is_none() && !copy.exists());
+    assert!(rt.state.books.pending_readable.is_empty());
 }
 
 #[test]
