@@ -89,6 +89,7 @@ struct Shared {
 /// The background thread for one data folder. Dropping it writes anything pending and stops.
 pub struct Store {
     pub owns_folder: bool,
+    pub(crate) managed: crate::exit::Managed,
     root: PathBuf,
     tx: Option<Sender<Msg>>,
     shared: Arc<Mutex<Shared>>,
@@ -135,6 +136,7 @@ impl Store {
     }
 
     fn start(root: PathBuf, trash: Trash, (keys, vault): (Keys, Vault), debounce: Duration, max_delay: Duration, owns_folder: bool, revisions: Revisions) -> Store {
+        let managed = crate::exit::Managed::at_startup(&root);
         let its_vault = vault.clone();
         let timers = keys.clone();
         let (tx, rx) = mpsc::channel();
@@ -165,7 +167,7 @@ impl Store {
                     .run(&rx, debounce, max_delay)
             })
             .ok();
-        Store { owns_folder, root, tx: thread.is_some().then_some(tx), shared, thread, vault: its_vault, timers }
+        Store { owns_folder, managed, root, tx: thread.is_some().then_some(tx), shared, thread, vault: its_vault, timers }
     }
 
     pub fn activity(&self, id: String, at: u64) {

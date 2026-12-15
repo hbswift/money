@@ -209,8 +209,148 @@ fn an_in_flight_lock_waiting_on_a_save_still_allows_encrypted_recovery() {
     choose(&mut rt, &dest);
     assert!(rt.state.exit.approved);
     assert_eq!(folder::read_with(&dest, Access::Password("hunter2")).unwrap().0, edited);
+    // Relaunch *before* the old worker reaches Lock. The remembered key
+    // still exists, but this Mac's preferences must now veto it.
+    let prefs = crate::view_prefs::ViewPrefs::capture(&rt.state);
+    let encoded = serde_json::to_vec(&prefs).unwrap();
+    let restored: crate::view_prefs::ViewPrefs = serde_json::from_slice(&encoded).unwrap();
+    let id = rt.state.security().unwrap().id.clone();
+    assert_eq!(restored.blocked_windows, [id]);
+    let next = vault.clone().with_blocked_windows(&restored.blocked_windows);
+    let mut reopened = launch(&dir, Some("Private"), &next);
+    assert!(reopened.state.is_locked());
+    reopened.update(|s, _| {
+        s.books.locked.as_mut().unwrap().password = crate::ui::PasswordDraft::holding("hunter2");
+        s.submit_unlock();
+    });
+    settle(&mut reopened);
+    assert!(!reopened.state.is_locked());
+    assert!(crate::view_prefs::ViewPrefs::capture(&reopened.state).blocked_windows.is_empty());
+    drop(reopened);
     resume.send(()).unwrap();
     assert!(rt.state.store.as_ref().unwrap().flush(Duration::from_secs(10)));
+}
+
+#[test]
+fn a_delayed_password_reply_still_needs_an_answer_after_a_timeout_and_retry() {
+    use crate::books::lock::PasswordStep;
+    use crate::ui::PasswordDraft;
+    for blocked in [true, false] {
+        let vault = Vault::scripted(false);
+        let dir = with_private(&vault);
+        let mut rt = launch(&dir, Some("Home"), &vault);
+        if blocked {
+            fs::create_dir(book_path(&dir.0, "Home").with_extension("json.tmp")).unwrap();
+        }
+        let resume = rt.state.store.as_ref().unwrap().pause();
+        rt.state.exit.timeout = Duration::from_millis(2);
+        rt.state.open_password_form(PasswordStep::Set);
+        let form = rt.state.books.password_form.as_mut().unwrap();
+        form.new = PasswordDraft::holding("new password");
+        form.again = PasswordDraft::holding("new password");
+        rt.state.submit_password_form();
+        assert_eq!(rt.request_close(), CloseResponse::Defer);
+        frames(&mut rt, 15);
+        assert!(rt.state.exit.pending());
+        resume.send(()).unwrap();
+        settle(&mut rt);
+        assert!(rt.state.books.busy.is_none());
+        assert!(rt.find("exit/failed/secondary").is_none());
+        rt.state.exit.timeout = Duration::from_secs(5);
+        rt.click("exit/failed/submit");
+        frames(&mut rt, 15);
+        assert!(!rt.state.exit.approved && !rt.state.exit.pending());
+        if blocked {
+            assert!(rt.state.books.password_form.as_ref().unwrap().error.is_some());
+        } else {
+            assert!(rt.state.backups.readable.is_some());
+        }
+    }
+}
+
+#[test]
+fn the_save_warning_offers_one_verified_copy_and_quit_or_cancel() {
+    let dir = TempDir::new("copy-from-warning");
+    folder::create(&dir.0, "Home", &Data::new_file()).unwrap();
+    let mut rt = launch(&dir, Some("Home"), &Vault::scripted(false));
+    let path = book_path(&dir.0, "Home");
+    fs::remove_file(&path).unwrap();
+    edit(&mut rt, "Pending");
+    rt.state.flush();
+    frames(&mut rt, 15);
+    assert!(rt.find("notice/copy").is_some());
+    rt.click("notice/copy");
+    frames(&mut rt, 20);
+    assert!(rt.find("exit/failed/secondary").is_some());
+    rt.click("exit/failed/cancel");
+    frames(&mut rt, 20);
+    assert!(!rt.state.exit.pending() && !rt.state.exit.approved);
+    rt.click("notice/copy");
+    frames(&mut rt, 20);
+    let out = TempDir::new("single-copy");
+    let dest = out.0.join("Recovered.json");
+    choose(&mut rt, &dest);
+    assert!(rt.state.exit.approved);
+    assert!(!path.exists());
+    assert_eq!(folder::read(&dest).unwrap(), rt.state.data);
+    assert_eq!(fs::read_dir(&out.0).unwrap().count(), 1);
+}
+
+#[test]
+fn the_first_click_on_recovery_after_expiry_is_delivered_without_buying_more_time() {
+    let vault = Vault::scripted(false);
+    let dir = with_private(&vault);
+    let mut rt = launch(&dir, Some("Private"), &vault);
+    let last = rt.state.security().unwrap().last_active;
+    let resume = rt.state.store.as_ref().unwrap().pause();
+    rt.state.exit.timeout = Duration::from_millis(2);
+    edit(&mut rt, "Pending");
+    request(&mut rt, true);
+    vault.set_now(last + rt.state.books.lock_after.seconds());
+    assert!(!rt.state.record_activity());
+    assert!(rt.state.cover_book());
+    assert_eq!(rt.state.security().unwrap().last_active, last);
+    resume.send(()).unwrap();
+    settle(&mut rt);
+    assert!(rt.state.is_locked());
+}
+
+#[test]
+fn a_late_write_refused_after_lock_cannot_trap_quit_on_an_empty_screen() {
+    let vault = Vault::scripted(false);
+    let dir = with_private(&vault);
+    let mut rt = launch(&dir, Some("Private"), &vault);
+    let path = book_path(&dir.0, "Private");
+    let before = fs::read(&path).unwrap();
+    rt.update(|s, _| s.lock_now());
+    settle(&mut rt);
+    assert!(rt.state.is_locked());
+    let store = rt.state.store.as_ref().unwrap();
+    store.save(path.clone(), Data::new_file());
+    assert!(!store.flush(Duration::from_secs(5)));
+    assert_eq!(rt.request_quit(QuitReason::User), QuitResponse::Quit);
+    assert_eq!(fs::read(path).unwrap(), before);
+}
+
+#[test]
+fn recovery_resolves_only_the_destination_after_startup_including_symlink_aliases() {
+    use std::os::unix::fs::symlink;
+    let dir = TempDir::new("source");
+    let dest = TempDir::new("destination");
+    let books = dest.0.join("managed-books");
+    let history = dest.0.join("managed-history");
+    fs::create_dir(&books).unwrap();
+    fs::create_dir_all(history.join("Home")).unwrap();
+    symlink(&books, folder::books_dir(&dir.0)).unwrap();
+    symlink(&history, crate::backups::history::backups_dir(&dir.0)).unwrap();
+    let managed = Managed::at_startup(&dir.0);
+    drop(dir); // The original volume and its links have gone away.
+    for path in [books.join("Copy.json"), history.join("Home/Copy.json")] {
+        assert_eq!(managed.check_destination(&path).unwrap_err(), folder::MANAGED_EXPORT);
+    }
+    let path = dest.0.join("Good.json");
+    save_copy(&managed, &path, &Data::new_file(), None).unwrap();
+    assert_eq!(folder::read(&path).unwrap(), Data::new_file());
 }
 
 #[test]

@@ -40,6 +40,9 @@ pub struct ViewPrefs {
     /// How long books with a password stay unlocked on this Mac (`LockAfter::id`).
     pub lock_after: Option<String>,
     pub window_guard: crate::books::vault::WindowGuard,
+    /// A lock can still be queued when quitting with a recovery copy.
+    /// Only the affected book's salt is kept here, never its key.
+    pub blocked_windows: Vec<String>,
     /// The encrypted books (by salt) the Touch ID offer has been made for on this Mac.
     pub touch_id_asked: Vec<String>,
     /// Books with a previous offer whose password has since been removed, by name.
@@ -173,6 +176,13 @@ impl ViewPrefs {
 
     /// What `app` shows now, and the window's last placement.
     pub fn capture(app: &App) -> ViewPrefs {
+        let mut blocked_windows = app.store.as_ref().map(|s| s.vault().blocked_windows()).unwrap_or_default();
+        if (app.books.busy == Some(crate::books::Busy::Locking) || app.books.lock_refused.is_some())
+            && let Some(sec) = app.security()
+            && !blocked_windows.contains(&sec.id)
+        {
+            blocked_windows.push(sec.id.clone());
+        }
         let mut p = ViewPrefs {
             route: (app.route != Route::Widgets).then(|| route_name(app.route).to_owned()),
             sidebar_open: Some(app.sidebar.is_open()),
@@ -182,6 +192,7 @@ impl ViewPrefs {
             note: app.books.note.clone(),
             lock_after: Some(app.books.lock_after.id().to_owned()),
             window_guard: app.books.window_guard,
+            blocked_windows,
             touch_id_asked: app.books.touch_id_asked.clone(),
             touch_id_asked_plain: app.books.touch_id_asked_plain.clone(),
             appearance: Some(app.appearance.id().to_owned()),

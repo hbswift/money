@@ -94,8 +94,7 @@ pub enum Reply {
     /// doesn't ask again on its timer until another has).
     LockRefused { name: String, why: String, writes: u64 },
     /// The book was locked here, but the Keychain kept the key of its unlock window, which
-    /// hasn't run out: it may still open without its password at the next launch. Follows
-    /// the [`Reply::Locked`].
+    /// hasn't run out. Block it in preferences too. Follows the [`Reply::Locked`].
     KeyKept { name: String, why: String },
     /// The password given to unlock `name` isn't its password. Nothing was changed.
     WrongPassword { name: String },

@@ -125,8 +125,8 @@ fn notice(s: &App, k: &Kit, message: &str) -> El {
         .child(icon(&icons::WARNING, 16.0).color(ink))
         .child(text(message.to_owned()).font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).shrink().min_w(0.0))
         .children((s.save_error.is_some() && s.saves()).then(|| {
-            crate::ui::buttons::section_action("Save a copy…")
-                .disabled(s.books_busy()).on_press(|s: &mut App, tx: &mut Tx| s.recover_copy(tx, false))
+            crate::ui::buttons::section_action("Save a copy and quit…")
+                .disabled(s.books_busy()).on_press(App::offer_recovery)
                 .build(k).key("notice/copy")
         }))
         .children((!s.folder_read_only() || s.notice.as_deref().is_some_and(|n| n != crate::books::migrate::NOT_ALONE)).then(||

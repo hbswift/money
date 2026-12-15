@@ -16,10 +16,14 @@ impl App {
     /// True means the input must not reach the old page. The first input after expiry
     /// cannot buy more time, even if the timer wake hasn't run yet.
     pub fn record_activity(&mut self) -> bool {
+        if self.exit.pending() {
+            // Keep the recovery dialog operable on the very first click
+            // after expiry, without counting it as activity in the book.
+            self.lock_if_time_is_up();
+            return false;
+        }
         if self.cover_book() {
-            // The recovery dialog is the only visible surface during a stalled
-            // lock. It must remain operable without extending the deadline.
-            return !self.exit.pending();
+            return true;
         }
         let Some(sec) = self.security() else { return false };
         // A failed save needs the owner's attention. Leave the warning and retry intact.

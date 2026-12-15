@@ -381,7 +381,7 @@ impl App {
             match &self.notice {
                 Some(n) if n.contains(e.as_str()) => {}
                 Some(n) => {
-                    self.notice = Some(format!("{e}. {n}"));
+                    self.notice = Some(format!("{}. {n}", e.trim_end_matches('.')));
                     restated = true;
                 }
                 None if news => self.notice = Some(e.clone()),

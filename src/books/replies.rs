@@ -38,7 +38,7 @@ impl App {
             Reply::LockRefused { why, writes, .. } => self.lock_was_refused(why, writes),
             Reply::KeyKept { name, why } => {
                 self.notice = Some(format!(
-                    "\u{201c}{name}\u{201d} is locked here, but Money couldn't remove its key from the Keychain ({why}). Until the time it was unlocked for is up, it may open without its password the next time Money is opened."
+                    "\u{201c}{name}\u{201d} is locked here, but Money couldn't remove its key from the Keychain ({why}). Money will also block automatic opening in this Mac’s preferences."
                 ));
             }
             Reply::WrongPassword { name } => {
