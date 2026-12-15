@@ -228,3 +228,21 @@ fn failed_direct_writes_and_checks_clean_up_only_our_own_file() {
         }
     }
 }
+
+#[test]
+fn a_folder_sync_that_fails_is_noted_never_an_error() {
+    let dir = TempDir::new("dir-sync");
+    let mut noted = Vec::new();
+    sync_dir_with(&dir.0, |f| noted.push(f));
+    assert!(noted.is_empty(), "a folder that is there syncs: {noted:?}");
+    let gone = dir.0.join("not-there");
+    sync_dir_with(&gone, |f| noted.push(f));
+    assert_eq!(noted.len(), 1);
+    assert!(noted[0].starts_with(&gone.display().to_string()), "{noted:?}");
+    // A book written, exported and moved: each publish syncs its folder and still succeeds.
+    let path = dir.0.join("Home.json");
+    write(&path, &crate::model::demo::data()).unwrap();
+    export(&dir.0.join("copy.json"), &crate::model::demo::data(), None).unwrap();
+    move_no_clobber(&dir.0.join("copy.json"), &dir.0.join("moved.json")).unwrap();
+    assert!(dir.0.join("moved.json").exists() && path.exists());
+}

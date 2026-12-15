@@ -123,7 +123,11 @@ fn publish(path: &Path, previous: &Revision, displaced: &Path, next: Revision, p
         })
     })();
     match result {
-        Ok(kept) => Ok((next, kept)),
+        Ok(kept) => {
+            // The exchanged name (and the history's) must survive a power cut too.
+            write::sync_dir_of(path);
+            Ok((next, kept))
+        }
         Err(error) => {
             if next.check(path).is_ok() && exchange(displaced, path).is_ok()
                 && next.check(displaced).is_ok() && fs::remove_file(displaced).is_ok()

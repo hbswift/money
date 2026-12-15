@@ -460,14 +460,25 @@ impl Worker {
                 Ok(Msg::Stop) => {
                     self.write_pending(&mut pending);
                     self.checkpoint_windows();
+                    self.log_unsynced();
                     return;
                 }
                 Err(RecvTimeoutError::Timeout) => self.write_pending(&mut pending),
                 Err(RecvTimeoutError::Disconnected) => {
                     self.write_pending(&mut pending);
+                    self.log_unsynced();
                     return;
                 }
             }
+            self.log_unsynced();
+        }
+    }
+
+    /// Folder syncs that failed after a write was in place (`books::write::sync_dir_of`): the
+    /// write happened, so they are only said in the log (the folder and the error).
+    fn log_unsynced(&self) {
+        for dir in crate::books::write::take_unsynced() {
+            self.log().line("store", format!("couldn't sync the folder after writing: {dir}"));
         }
     }
 
