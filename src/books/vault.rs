@@ -337,7 +337,8 @@ impl Vault {
     /// Checkpoint an existing window without starting a new one or asking about Touch ID.
     pub fn save_window(&self, lock: &Lock, at: u64, window: u64) {
         let until = at.saturating_add(window);
-        if window == 0 || self.now() >= until {
+        let now = self.now();
+        if window == 0 || now < at || now >= until {
             self.forget_window(&lock.salt_id()).ok();
         } else {
             self.write(WINDOW, lock, at, until).ok();

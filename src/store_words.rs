@@ -59,7 +59,8 @@ impl Reply {
         match self {
             Reply::WindowsCleared(_) => "remembered unlocks invalidated".into(),
             Reply::Listed(list) => {
-                let locked = list.iter().filter(|b| matches!(b.summary, Err(ReadError::Locked { .. }))).count();
+                let locked = list.iter().filter(|b| b.known_locked).count();
+                let protected = list.iter().filter(|b| !b.known_locked && matches!(b.summary, Err(ReadError::Locked { .. }))).count();
                 let unread: Vec<String> = list
                     .iter()
                     .filter_map(|b| match &b.summary {
@@ -67,7 +68,7 @@ impl Reply {
                         _ => None,
                     })
                     .collect();
-                let mut words = format!("{} book(s) in the folder, {locked} locked", list.len());
+                let mut words = format!("{} book(s) in the folder, {locked} locked, {protected} protected but unchecked", list.len());
                 if !unread.is_empty() {
                     words = format!("{words}; {}", unread.join("; "));
                 }
@@ -77,7 +78,7 @@ impl Reply {
             Reply::Locked { name, touch_id, .. } => {
                 format!("\u{201c}{name}\u{201d} is locked ({})", if *touch_id { "a fingerprint opens it" } else { "only its password opens it" })
             }
-            Reply::Secured { name, security } => match security {
+            Reply::Secured { name, security, .. } => match security {
                 Some(s) => format!(
                     "\u{201c}{name}\u{201d} has a password; Touch ID {} for it, and {} be asked for on this Mac",
                     if s.touch_id { "is on" } else { "is off" },

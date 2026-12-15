@@ -111,7 +111,10 @@ to 9:29. Moving the pointer, redrawing, autosaving and receiving replies do noth
 The store keeps each key with its last activity time. Switching books leaves that time
 running. A replaceable Rune wake covers the earliest expiry, including a background
 book while a plain book is on screen. A change of duration applies immediately to
-still-open books. The store checks old and new deadlines in order. “Every time the app
+still-open books. The store checks old and new deadlines in order. A remembered
+book that hasn’t been opened this session keeps its saved deadline as an upper
+bound. A clock reading earlier than a timed book’s last activity also ends its
+window, so turning the clock back can’t extend it. “Every time the app
 opens” keeps keys only for this session and has no inactivity countdown.
 
 While Money is running, a Mac screen lock, sleep or inactive user session revokes

@@ -22,14 +22,14 @@ impl App {
         let Some(sec) = self.security() else { return false };
         // A failed save needs the owner's attention. Leave the warning and retry intact.
         let now = self.vault_now();
-        if self.books.lock_refused.is_some() && (self.books.system_lock || sec.expired(now, self.books.lock_after)) {
+        if self.books.lock_refused.is_some() && (self.books.system_lock || self.books.idle_due || sec.expired(now, self.books.lock_after)) {
             return false;
         }
         if sec.expired(now, self.books.lock_after) {
             self.lock_if_time_is_up();
             return true;
         }
-        if self.books_busy() || sec.last_active == now {
+        if sec.last_active == now {
             return false;
         }
         if let Some(sec) = &mut self.books.security {
@@ -46,7 +46,7 @@ impl App {
     pub fn cover_book(&self) -> bool {
         self.books.busy == Some(Busy::Locking)
             || self.books.clearing_windows.is_some()
-            || (self.books.system_lock && self.books.lock_refused.is_none())
+            || ((self.books.system_lock || self.books.idle_due) && self.books.lock_refused.is_none())
             || self.books.locked.as_ref().is_some_and(|l| l.at_launch)
     }
 
@@ -87,15 +87,20 @@ impl App {
     }
 
     pub fn lock_if_time_is_up(&mut self) -> bool {
+        // Never wait for a slow operation to hide the page. Only the store job must
+        // wait, so it runs against the correct book, after any pending save.
+        let now = self.vault_now();
+        let newly_due = !self.books.idle_due && self.security().is_some_and(|s| s.expired(now, self.books.lock_after));
+        self.books.idle_due |= newly_due;
         if self.books_busy() {
+            return newly_due;
+        }
+        if self.security().is_none() {
+            self.books.system_lock = false;
+            self.books.idle_due = false;
             return false;
         }
-        let Some(sec) = self.security() else {
-            self.books.system_lock = false;
-            return false;
-        };
-        let now = self.vault_now();
-        if !self.books.system_lock && !sec.expired(now, self.books.lock_after) {
+        if !self.books.system_lock && !self.books.idle_due {
             return false;
         }
         if let (Some((writes, retry)), Some(store)) = (self.books.lock_refused, &self.store) {
@@ -133,16 +138,15 @@ impl App {
     /// will wake the app with its reply. No sleeping threads accumulate as the user types.
     pub fn schedule_lock_wake(&mut self, tx: &mut Tx) {
         self.arm_lock_timer();
-        if !self.remember_view {
-            return;
-        }
+        let Some(store) = &self.store else { return };
         let now = self.vault_now();
-        let foreground = match self.books.lock_refused {
-            Some((_, retry)) if self.books.system_lock || self.books.lock_wake.is_some_and(|at| at <= now) => Some(retry),
-            _ => self.books.lock_wake,
+        let foreground = if self.books.system_lock || self.books.idle_due {
+            // The reply itself wakes the app. Don't keep scheduling a past deadline.
+            self.books.lock_refused.map(|(_, retry)| retry).filter(|_| !self.books_busy())
+        } else {
+            self.books.lock_wake
         };
-        let foreground = foreground.filter(|_| !self.books_busy());
-        let background = self.store.as_ref().and_then(|s| s.next_background_lock());
+        let background = store.next_background_lock();
         match foreground.into_iter().chain(background).min() {
             Some(at) => tx.wake_after_key(BOOK_TIMER, Duration::from_secs(at.saturating_sub(now))),
             None => tx.cancel_wake(BOOK_TIMER),
@@ -157,7 +161,7 @@ impl App {
         self.lock_if_time_is_up();
         self.books.window_guard.change(self.books.lock_after, policy, self.vault_now());
         self.books.lock_after = policy;
-        if let Some(sec) = &mut self.books.security {
+        if !self.books.idle_due && !self.books.system_lock && let Some(sec) = &mut self.books.security {
             sec.window = policy.seconds();
         }
         if let Some(store) = &self.store {

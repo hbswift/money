@@ -50,6 +50,7 @@ pub fn password(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     };
     // The deadline moves with activity in this book. The every-launch choice has no timer.
     let again = match sec.locks_at(s.books.lock_after) {
+        _ if s.books.idle_due || s.books.system_lock => "Encrypted. Money couldn't lock this book and will try again.".to_owned(),
         Some(at) => format!("Encrypted. Unlocked until {} if left idle.", clock_words(at, s.vault_now())),
         None => "Encrypted. Unlock again every time the app opens.".to_owned(),
     };

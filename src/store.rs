@@ -154,7 +154,7 @@ impl Store {
     }
 
     pub fn next_background_lock(&self) -> Option<u64> {
-        if self.lock().listing > 0 { None } else { self.timers.next_background_lock() }
+        if self.lock().listing > 0 { None } else { self.timers.next_background_lock(self.vault.now()) }
     }
 
     /// The app reads the clock here. The store thread handles Keychain requests.
@@ -374,7 +374,7 @@ impl Worker {
                     {
                         let mut s = self.lock();
                         s.in_flight = s.in_flight.saturating_sub(1);
-                        s.listing -= listing;
+                        s.listing = s.listing.saturating_sub(listing);
                         s.replies.extend(replies);
                     }
                     self.wake();

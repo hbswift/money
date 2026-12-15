@@ -80,7 +80,7 @@ pub enum Reply {
     Locked { name: String, color: BookColor, icon: BookIcon, touch_id: bool },
     /// What there is to know about the open book's lock (`None`: it has no password). Follows
     /// every reply that opened, made or re-keyed a book.
-    Secured { name: String, security: Option<Security> },
+    Secured { name: String, security: Option<Security>, policy: crate::books::vault::LockAfter },
     /// Touch ID didn't open the book (no fingerprint given, or it couldn't be asked for).
     TouchIdFailed { name: String, why: String },
     /// Touch ID was turned on or off for the open book, or why it wasn't turned on (words

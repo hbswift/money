@@ -157,6 +157,8 @@ pub struct Ui {
     pub lock_refused: Option<(u64, u64)>,
     /// The time the lock timer was last set for (`None`: the open book isn't on a timer).
     pub lock_wake: Option<u64>,
+    /// An expired book stays due while an operation finishes or a failed save is retried.
+    pub idle_due: bool,
     /// A system lock also applies to the result of a book operation already under way.
     pub system_lock: bool,
     /// Keep earlier summaries off screen until the worker has dropped background keys.

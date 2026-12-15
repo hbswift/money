@@ -440,6 +440,7 @@ fn a_remembered_book_is_protected_in_both_lists_until_it_is_opened() {
     let tree = rt.accessibility_json();
     let item = node(&tree, "books/menu/book-Private").unwrap_or_else(|| panic!("listed"));
     assert!(shows_text(item, "Protected"), "{item}");
+    assert!(vault.log().has("0 locked, 1 protected but unchecked"));
     assert!(shows_text(&tree, "1 protected, not counted"));
     let list = super::switcher::entries(&rt.state);
     let private = list.iter().find(|e| e.name == "Private").unwrap_or_else(|| panic!("listed"));

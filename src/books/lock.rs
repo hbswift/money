@@ -234,7 +234,7 @@ impl App {
     }
 
     /// The store's word on the open book's lock.
-    pub fn book_secured(&mut self, name: &str, security: Option<Security>) {
+    pub fn book_secured(&mut self, name: &str, mut security: Option<Security>) {
         if self.book.as_deref() != Some(name) || self.is_locked() {
             return;
         }
@@ -263,9 +263,17 @@ impl App {
             self.books.touch_id_offer = Some(id.clone());
             self.touch_id_was_offered(&id);
         }
-        // A new window (unlocked again, a new password): an earlier refusal to lock is over.
-        if security.as_ref().map(|s| (&s.id, s.last_active)) != self.books.security.as_ref().map(|s| (&s.id, s.last_active)) {
-            self.books.lock_refused = None;
+        match (&self.books.security, &mut security) {
+            (Some(old), Some(new)) if old.id == new.id => {
+                // A Touch ID reply can predate input or a duration change. Only its
+                // fingerprint information is new. Keep the live clock and any retry.
+                new.last_active = old.last_active;
+                new.window = old.window;
+            }
+            _ => {
+                self.books.lock_refused = None;
+                self.books.idle_due = false;
+            }
         }
         self.books.security = security;
         self.arm_lock_timer();

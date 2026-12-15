@@ -90,3 +90,31 @@ fn clicks_scroll_and_ime_count_but_hover_focus_and_redraws_do_not_and_a_late_pre
     settle(&mut rt);
     assert!(rt.state.is_locked());
 }
+
+#[test]
+fn closing_and_minimizing_do_not_extend_the_window_or_trap_a_late_close() {
+    use rune::{KeyFallback, PhysicalInput, PhysicalKeyCode};
+    let vault = Vault::scripted(false);
+    vault.set_policy(LockAfter::Minutes15);
+    let dir = with_private(&vault);
+    let mut rt = launch(&dir, Some("Private"), &vault);
+    let start = vault.now();
+    for (when, code, letter, fallback) in [
+        (840, PhysicalKeyCode::KeyM, 'm', KeyFallback::Minimize),
+        (850, PhysicalKeyCode::KeyW, 'w', KeyFallback::Close),
+        (900, PhysicalKeyCode::KeyW, 'w', KeyFallback::Close),
+    ] {
+        vault.set_now(start + when);
+        rt.update(|s, _| assert!(!super::key_event(s, Some(fallback))));
+        rt.physical_key_input_with_fallback(
+            PhysicalInput::Key { key: code, mods: Mods::CMD, pressed: true, repeat: false, text: None, consumed_mods: Default::default() },
+            KeyEvent { key: Key::Command(letter), mods: Mods::CMD }, Some(letter), fallback,
+        );
+        rt.frame(0.0);
+        if when < 900 {
+            assert_eq!(deadline(&rt), Some(start + 900));
+        }
+    }
+    settle(&mut rt);
+    assert!(rt.state.is_locked());
+}

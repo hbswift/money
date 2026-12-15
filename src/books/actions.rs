@@ -114,6 +114,7 @@ impl App {
         self.backups.readable = None;
         self.backups.said = None;
         self.books.security = None;
+        self.books.idle_due = false;
         self.books.lock_refused = None;
         self.books.password_form = None;
         self.books.touch_id_offer = None;

@@ -8,6 +8,12 @@ use rune::{Ime, TouchPhase, Tx, WheelDelta, WindowEvent};
 
 use crate::app::App;
 
+/// Leave window commands to the host, even during a lock. Closing or minimizing
+/// the window is not activity in the book.
+pub fn key_event(s: &mut App, fallback: Option<rune::KeyFallback>) -> bool {
+    !matches!(fallback, Some(rune::KeyFallback::Close | rune::KeyFallback::Minimize)) && s.record_activity()
+}
+
 /// Native events outside key capture. Return true to stop a late event before
 /// Rune routes it to the page, a menu or a focused field.
 pub fn window_event(s: &mut App, event: &WindowEvent, tx: &mut Tx) -> bool {

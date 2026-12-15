@@ -111,7 +111,7 @@ pub fn rune_app_for(size: ui::theme::TextSize, appearance: ui::theme::Appearance
         .color_scheme(appearance.scheme())
         .standard_menus()
         .on_window_event(activity::window_event)
-        .on_key_capture(|s, _, _| s.record_activity())
+        .on_key_capture(|s, _, tx| activity::key_event(s, tx.key_fallback()))
         .on_power(|s, event, tx| {
             s.power_changed(event);
             if s.cover_book() {
@@ -214,7 +214,7 @@ fn main() {
             match (&startup.open, &startup.locked, &startup.newer) {
                 (Some((name, d)), _, _) if d.is_newer() => format!("\u{201c}{name}\u{201d}, from a newer Money (read-only, level {})", d.level),
                 (Some((name, _)), _, _) => format!("\u{201c}{name}\u{201d}"),
-                (None, Some((name, ..)), _) => format!("\u{201c}{name}\u{201d}, locked"),
+                (None, Some((name, ..)), _) => format!("\u{201c}{name}\u{201d}, protected, checking for a remembered unlock"),
                 (None, None, Some((name, ..))) => format!("\u{201c}{name}\u{201d}, from a newer Money this build can\u{2019}t read"),
                 (None, None, None) => "none (the first-launch screen)".to_owned(),
             },

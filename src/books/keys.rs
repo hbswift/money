@@ -29,6 +29,8 @@ struct State {
     open: Option<PathBuf>,
     /// The files this session has known as encrypted books.
     sealed: HashSet<PathBuf>,
+    /// No window from before this session can still open an unchecked book.
+    windows_cleared: bool,
 }
 
 /// The keys of the books unlocked in this session, by the book's file.
@@ -82,6 +84,19 @@ impl Keys {
         self.state().sealed.contains(path)
     }
 
+    /// An attempted open confirmed that this encrypted book needs authentication.
+    pub fn mark_locked(&self, path: &Path) {
+        let mut s = self.state();
+        s.held.remove(path);
+        s.sealed.insert(path.to_path_buf());
+    }
+
+    /// Only for an encrypted file for which we have no usable session key.
+    pub fn known_locked(&self, path: &Path) -> bool {
+        let s = self.state();
+        s.windows_cleared || s.sealed.contains(path)
+    }
+
     /// The key, and what is known of the file, follow a renamed book to its new file.
     pub fn rename(&self, from: &Path, to: &Path) {
         let mut s = self.state();
@@ -122,10 +137,10 @@ impl Keys {
     }
 
     /// The earliest wake needed even if the book on screen is plain.
-    pub fn next_background_lock(&self) -> Option<u64> {
+    pub fn next_background_lock(&self, now: u64) -> Option<u64> {
         let s = self.state();
         s.held.iter().filter(|(path, _)| Some(*path) != s.open.as_ref()).filter_map(|(_, h)| {
-            if h.revoked { Some(0) } else { (h.window > 0).then(|| h.at.saturating_add(h.window)) }
+            if h.revoked || (h.window > 0 && now < h.at) { Some(0) } else { (h.window > 0).then(|| h.at.saturating_add(h.window)) }
         }).min()
     }
 
@@ -133,9 +148,11 @@ impl Keys {
     /// the book on screen, and never checkpoint it again, even if that save fails.
     pub fn revoke(&self) {
         let mut s = self.state();
+        s.windows_cleared = true;
         let open = s.open.clone();
         s.held.retain(|path, h| {
             h.revoked = true;
+            h.window = 0;
             h.changed = false;
             Some(path) == open.as_ref()
         });
@@ -143,8 +160,10 @@ impl Keys {
 
     /// Apply a new duration to still-live books, after expiring the old deadlines.
     pub fn change_duration(&self, policy: LockAfter, now: u64) {
-        for h in self.state().held.values_mut().filter(|h| !h.revoked) {
-            if h.window > 0 && now >= h.at.saturating_add(h.window) {
+        let mut s = self.state();
+        s.windows_cleared |= policy == LockAfter::EveryTime;
+        for h in s.held.values_mut().filter(|h| !h.revoked) {
+            if h.window > 0 && (now < h.at || now >= h.at.saturating_add(h.window)) {
                 h.revoked = true;
             }
             h.window = policy.seconds();
@@ -165,7 +184,10 @@ impl Keys {
     pub fn expire(&self, now: u64, policy: LockAfter) -> Vec<Lock> {
         let mut s = self.state();
         let open = s.open.clone();
-        let up: Vec<PathBuf> = s.held.iter().filter(|(path, h)| Some(*path) != open.as_ref() && (h.revoked || locks_at(h.at, h.window, policy).is_some_and(|t| now >= t))).map(|(path, _)| path.clone()).collect();
+        let up: Vec<PathBuf> = s.held.iter()
+            .filter(|(path, h)| Some(*path) != open.as_ref() && (h.revoked || locks_at(h.at, h.window, policy).is_some_and(|t| now < h.at || now >= t)))
+            .map(|(path, _)| path.clone())
+            .collect();
         up.iter().filter_map(|path| s.held.remove(path)).map(|h| h.lock).collect()
     }
 }

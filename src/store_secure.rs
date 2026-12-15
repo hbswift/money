@@ -28,11 +28,13 @@ impl Worker {
     /// Locks the books left in the background whose time is up: their session keys are
     /// dropped, and with each its unlock window in the Keychain. Locked stays locked: a
     /// longer time-to-lock set afterwards must not open the book again without asking.
-    pub(super) fn expire_keys(&self) {
-        for lock in self.keys.expire(self.vault.now(), self.vault.policy()) {
+    pub(super) fn expire_keys(&self) -> bool {
+        let expired = self.keys.expire(self.vault.now(), self.vault.policy());
+        for lock in &expired {
             // An item the Keychain keeps has run out all the same, and opens nothing.
             self.vault.forget_window(&lock.salt_id()).ok();
         }
+        !expired.is_empty()
     }
 
     /// Writes a book's file: encrypted under its key when it has one. An encrypted book is
@@ -54,19 +56,29 @@ impl Worker {
 
     /// What the app is told about the open book's lock.
     pub(super) fn secured(&self, name: &str, security: Option<Security>) -> Reply {
-        Reply::Secured { name: name.to_owned(), security }
+        Reply::Secured { name: name.to_owned(), security, policy: self.vault.policy() }
     }
 
     /// Opens `name`'s file and answers. `how`: with a password, with a fingerprint, or with
     /// what this Mac already holds (this session's key, then the Keychain's unlock window).
     pub(super) fn open_book(&mut self, name: String, how: How) -> Vec<Reply> {
+        let expired = self.expire_keys();
+        let mut replies = self.try_open(name, how);
+        // The dropped keys can no longer wake the UI. Replace stale summaries
+        // even on a plain switch, a wrong password or a cancelled fingerprint.
+        if expired && !matches!(replies.last(), Some(Reply::Listed(_))) {
+            replies.push(self.listed());
+        }
+        replies
+    }
+
+    fn try_open(&mut self, name: String, how: How) -> Vec<Reply> {
         let path = folder::book_path(&self.root, &name);
         let envelope = Self::envelope(&path);
         // The key from this session while its time runs (a book left in the background
         // whose time is up asks again), else the Keychain's while its window runs. Either
         // way the book keeps its last activity and remaining time.
         let now = self.vault.now();
-        self.expire_keys();
         let mut recalled = false;
         let mut security = None;
         let mut held = None;
@@ -133,7 +145,8 @@ impl Worker {
             }
             Opened::Locked { color, icon } => {
                 // A key that no longer fits (the file was replaced) is dropped.
-                self.keys.remove(&path);
+                self.keys.mark_locked(&path);
+                changed = true;
                 self.keys.set_open(Some(&path));
                 let touch_id = envelope.as_ref().is_some_and(|e| self.vault.touch_id_on(&e.salt_id())) && self.vault.can_touch_id();
                 replies.push(Reply::Locked { name, color, icon, touch_id });
