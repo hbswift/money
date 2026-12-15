@@ -106,6 +106,7 @@ impl App {
                         self.books.import = None;
                         self.books.first = Default::default();
                         self.open_book(name.clone(), data);
+                        self.forget_plain_offer(&name);
                         self.books.created = empty.then_some(name);
                         self.route = Route::Overview;
                     }
@@ -151,6 +152,7 @@ impl App {
                             self.leave_book();
                             self.open_next(&name);
                         }
+                        self.forget_plain_offer(&name);
                     }
                     Err(e) => {
                         self.books.delete = None;

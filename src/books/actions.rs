@@ -285,6 +285,19 @@ impl App {
                 *b = to.to_owned();
             }
         }
+        if self.books.touch_id_asked_plain.remove(from) {
+            self.books.touch_id_asked_plain.insert(to.to_owned());
+            self.remember_view_now();
+        } else {
+            self.forget_plain_offer(to);
+        }
+    }
+
+    /// A new book at a reused name gets its own offer, including after an import.
+    pub(super) fn forget_plain_offer(&mut self, name: &str) {
+        if self.books.touch_id_asked_plain.remove(name) {
+            self.remember_view_now();
+        }
     }
 
     // ---- Delete ----

@@ -41,6 +41,8 @@ pub struct ViewPrefs {
     pub lock_after: Option<String>,
     /// The encrypted books (by salt) the Touch ID offer has been made for on this Mac.
     pub touch_id_asked: Vec<String>,
+    /// Books with a previous offer whose password has since been removed, by name.
+    pub touch_id_asked_plain: std::collections::BTreeSet<String>,
     /// Light, dark or as the system (`Appearance::id`); absent: as the system.
     pub appearance: Option<String>,
     /// How large everything is drawn (`TextSize::id`); absent: the default size.
@@ -179,6 +181,7 @@ impl ViewPrefs {
             note: app.books.note.clone(),
             lock_after: Some(app.books.lock_after.id().to_owned()),
             touch_id_asked: app.books.touch_id_asked.clone(),
+            touch_id_asked_plain: app.books.touch_id_asked_plain.clone(),
             appearance: Some(app.appearance.id().to_owned()),
             text_size: Some(app.text_size.id().to_owned()),
             ..ViewPrefs::default()
@@ -212,6 +215,7 @@ impl ViewPrefs {
     pub fn apply(&self, app: &mut App) {
         app.set_lock_after(self.lock_after());
         app.books.touch_id_asked = self.touch_id_asked.clone();
+        app.books.touch_id_asked_plain = self.touch_id_asked_plain.clone();
         app.appearance = self.appearance();
         app.text_size = self.text_size();
         // The note shows only over the book it's about (renamed since? then it was seen).

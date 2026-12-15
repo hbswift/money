@@ -214,6 +214,72 @@ fn the_touch_id_offer_never_comes_back_whatever_was_answered() {
 }
 
 #[test]
+fn a_new_password_after_removal_keeps_the_offer_answer_but_not_the_fingerprint_key() {
+    use crate::view_prefs::ViewPrefs;
+    let vault = Vault::scripted(true);
+    let dir = with_private(&vault);
+    vault.set_now(vault.now() + 13 * HOUR);
+    let mut rt = launch(&dir, Some("Private"), &vault);
+    unlock(&mut rt, "hunter2");
+    vault.script_fingerprints(&[true]);
+    rt.update(|s, _| s.answer_touch_id_offer(true));
+    settle(&mut rt);
+    let old = super::lock_edge_tests::salt_of(&dir, "Private");
+    assert!(vault.touch_id_on(&old));
+    rt.update(|s, _| {
+        s.open_password_form(PasswordStep::Remove);
+        if let Some(f) = &mut s.books.password_form {
+            f.current = PasswordDraft::holding("hunter2");
+        }
+        s.submit_password_form();
+    });
+    settle(&mut rt);
+    assert!(rt.state.security().is_none() && !vault.touch_id_on(&old));
+    rt.update(|s, _| {
+        s.open_rename_book("Private");
+        if let Some(f) = &mut s.books.rename {
+            f.name.set_text("Renamed");
+        }
+        s.submit_rename_book();
+    });
+    settle(&mut rt);
+    let json = serde_json::to_string(&ViewPrefs::capture(&rt.state)).unwrap_or_else(|e| panic!("{e}"));
+    drop(rt);
+    let prefs: ViewPrefs = serde_json::from_str(&json).unwrap_or_else(|e| panic!("{e}"));
+    let mut rt = launch(&dir, prefs.book.as_deref(), &vault);
+    rt.update(move |s, _| {
+        prefs.apply(s);
+        s.open_password_form(PasswordStep::Set);
+        if let Some(f) = &mut s.books.password_form {
+            f.new = PasswordDraft::holding("new password");
+            f.again = PasswordDraft::holding("new password");
+        }
+        s.submit_password_form();
+    });
+    settle(&mut rt);
+    let new = super::lock_edge_tests::salt_of(&dir, "Renamed");
+    assert_ne!(old, new);
+    assert!(rt.state.books.touch_id_offer.is_none() && rt.state.books.touch_id_asked.contains(&new));
+    assert!(rt.state.books.touch_id_asked_plain.is_empty());
+    assert_eq!(rt.state.security().map(|s| s.touch_id), Some(false));
+}
+
+#[test]
+fn a_new_book_at_a_reused_name_gets_its_own_offer() {
+    use crate::store::Reply;
+    let mut app = App::scene(crate::model::demo::data(), crate::app::Route::Settings);
+    let name = "Private".to_owned();
+    app.books.touch_id_asked_plain.insert(name.clone());
+    app.handle_reply(Reply::Trashed { name: name.clone(), result: Ok("Trash/Private.json".into()) });
+    assert!(app.books.touch_id_asked_plain.is_empty());
+    // Even if the old file disappeared outside Money, creation and import start afresh.
+    app.books.touch_id_asked_plain.insert(name.clone());
+    app.handle_reply(Reply::Created { name: name.clone(), result: Ok(crate::model::Data::new_file()) });
+    app.book_secured(&name, Some(super::vault::Security { id: "new".into(), unlocked_at: 0, window: 0, touch_id: false, can_touch_id: true }));
+    assert_eq!(app.books.touch_id_offer.as_deref(), Some("new"));
+}
+
+#[test]
 fn an_offer_accepted_that_cant_be_carried_out_says_why_once_and_isnt_repeated() {
     let vault = Vault::scripted(true);
     let dir = with_private(&vault);

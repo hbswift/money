@@ -143,6 +143,9 @@ pub struct Ui {
     /// book, whatever was answered and whether or not turning Touch ID on worked, and never
     /// again: Settings has the switch.
     pub touch_id_asked: Vec<String>,
+    /// While a book has no password it has no salt. Track the offer by its name until
+    /// it gets a new salt. This never enables Touch ID or remembers a key.
+    pub touch_id_asked_plain: std::collections::BTreeSet<String>,
     /// How long books stay unlocked on this Mac (a preference of this Mac's, not the book's).
     pub lock_after: vault::LockAfter,
     /// The store refused to lock the open book (it couldn't be saved, or its file is away):

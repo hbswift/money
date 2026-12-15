@@ -327,18 +327,16 @@ impl App {
         if self.book.as_deref() != Some(name) || self.is_locked() {
             return;
         }
-        // The same book under a new key (its password was changed): what was settled about
-        // Touch ID for the old key is settled for the new one, so the offer isn't made twice.
-        if let (Some(old), Some(new)) = (&self.books.security, &security)
-            && old.id != new.id
-            && self.books.touch_id_asked.contains(&old.id)
-        {
-            let id = new.id.clone();
-            self.touch_id_was_offered(&id);
-        }
-        // A book that has Touch ID on has had the question answered, however it was turned on.
-        if let Some(id) = security.as_ref().filter(|s| s.touch_id).map(|s| s.id.clone()) {
-            self.touch_id_was_offered(&id);
+        // Carry the answer across a password change, including a spell without a password.
+        // Only the offer follows the book. Removing a password still clears Touch ID.
+        let asked = self.books.security.as_ref().is_some_and(|old| old.touch_id || self.books.touch_id_asked.contains(&old.id));
+        if let Some(new) = &security {
+            let was_plain = self.books.touch_id_asked_plain.remove(name);
+            if asked || was_plain || new.touch_id {
+                self.touch_id_was_offered(&new.id);
+            }
+        } else if asked && self.books.touch_id_asked_plain.insert(name.to_owned()) {
+            self.remember_view_now();
         }
         // Straight after a password opened it, once per book per Mac, whatever is answered
         // and whether or not turning it on then works: offer Touch ID. Never again after
