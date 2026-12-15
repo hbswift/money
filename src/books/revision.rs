@@ -13,6 +13,7 @@ use sha2::{Digest, Sha256};
 
 use super::crypt::Lock;
 use super::write;
+use crate::backups::history::{self, Keep, Pending};
 use crate::model::Data;
 
 pub type Revisions = HashMap<PathBuf, Revision>;
@@ -70,8 +71,8 @@ fn exchange(a: &Path, b: &Path) -> io::Result<()> {
 /// file systems without atomic exchange. The backup receives the exact checked bytes.
 pub fn replace(
     path: &Path, previous: &Revision, data: &Data, lock: Option<&Lock>,
-    before: impl FnOnce(&[u8]) -> io::Result<()>,
-) -> io::Result<Revision> {
+    stage: impl FnOnce(&[u8]) -> io::Result<Option<Pending>>,
+) -> io::Result<(Revision, Keep)> {
     let old = previous.check(path)?;
     let bytes = write::file_bytes(data, lock)?;
     let tmp = write::write_tmp(path, &bytes)?;
@@ -80,45 +81,58 @@ pub fn replace(
     let displaced = tmp.with_extension("exchange");
     let result = (|| {
         let next = verify(&tmp, data, lock, &bytes)?;
-        before(&old)?;
+        let pending = stage(&old)?;
         next.check(&tmp)?;
         previous.check(path)?;
         renameat_with(CWD, &tmp, CWD, &displaced, RenameFlags::NOREPLACE)?;
-        Ok::<_, io::Error>(next)
+        Ok::<_, io::Error>((next, pending))
     })();
-    let next = match result {
+    let (next, pending) = match result {
         Ok(next) => next,
         Err(e) => {
             fs::remove_file(tmp).ok();
             return Err(e);
         }
     };
-    publish(path, previous, &displaced, next)
+    publish(path, previous, &displaced, next, pending)
 }
 
-fn publish(path: &Path, previous: &Revision, displaced: &Path, next: Revision) -> io::Result<Revision> {
+fn publish(path: &Path, previous: &Revision, displaced: &Path, next: Revision, pending: Option<Pending>) -> io::Result<(Revision, Keep)> {
+    let left = |error: io::Error| io::Error::other(format!(
+        "{error} Check {}. It may contain a readable copy of a book.", displaced.display()
+    ));
     if let Err(e) = exchange(displaced, path) {
-        if next.check(displaced).is_ok() {
-            fs::remove_file(displaced)?;
+        let error = if e.kind() == io::ErrorKind::NotFound { io::Error::other(CONFLICT) } else { e };
+        if next.check(displaced).is_ok() && fs::remove_file(displaced).is_ok() {
+            return Err(error);
         }
-        return Err(if e.kind() == io::ErrorKind::NotFound { io::Error::other(CONFLICT) } else { e });
+        return Err(left(error));
     }
-    // Check what was *actually* displaced. A writer may have arrived even after
-    // the last comparison. Failure to remove the previous version also rolls
-    // back, so changing a password cannot silently leave a readable file here.
-    let error = if next.check(path).is_ok() && previous.check(displaced).is_ok() {
-        match fs::remove_file(displaced) {
-            Ok(()) => return Ok(next),
-            Err(e) => e,
-        }
-    } else {
-        io::Error::other(CONFLICT)
+    // A writer may have arrived after the last comparison. Check both names
+    // before recording history and again before unlinking the previous book.
+    let check = || -> io::Result<()> {
+        next.check(path)?;
+        previous.check(displaced)?;
+        Ok(())
     };
-    if next.check(path).is_ok() && exchange(displaced, path).is_ok() && next.check(displaced).is_ok() {
-        fs::remove_file(displaced)?;
-        return Err(error);
+    let result = (|| {
+        if pending.is_some() { check()?; }
+        history::commit(pending, || {
+            check()?;
+            fs::remove_file(displaced)
+        })
+    })();
+    match result {
+        Ok(kept) => Ok((next, kept)),
+        Err(error) => {
+            if next.check(path).is_ok() && exchange(displaced, path).is_ok()
+                && next.check(displaced).is_ok() && fs::remove_file(displaced).is_ok()
+            {
+                return Err(error);
+            }
+            Err(left(error))
+        }
     }
-    Err(io::Error::other(format!("{CONFLICT} A displaced file was kept at {}.", displaced.display())))
 }
 
 /// Unlike an abandoned temp file this may be the only copy of an external edit.
@@ -143,7 +157,10 @@ mod tests {
     #[test]
     fn an_edit_or_replacement_in_the_last_gap_is_rolled_back_and_a_deletion_stays_deleted() {
         let dir = TempDir::new("exchange");
-        let path = dir.0.join("Home.json");
+        let books = crate::books::folder::books_dir(&dir.0);
+        fs::create_dir(&books).unwrap();
+        let path = books.join("Home.json");
+        let now = demo::today().naive().and_hms_opt(9, 0, 0).unwrap();
         let key = Lock::with_cost("old", Cost::TEST).unwrap();
         let new = Lock::with_cost("new", Cost::TEST).unwrap();
         for lock in [None, Some(&key)] {
@@ -153,7 +170,9 @@ mod tests {
                 let (_, previous) = Revision::read(&path).unwrap();
                 let outside = write::file_bytes(&Data::new_file(), lock).unwrap();
                 let local = write::file_bytes(&Data::new_file(), Some(&new)).unwrap();
-                let staged = dir.0.join(".Home.json.1-1.exchange");
+                let staged = books.join(".Home.json.1-1.exchange");
+                let pending = history::stage(&dir.0, "Home", &original, &Data::new_file(), None, now).unwrap();
+                assert!(pending.is_some());
                 fs::write(&staged, &local).unwrap();
                 let next = verify(&staged, &Data::new_file(), Some(&new), &local).unwrap();
                 previous.check(&path).unwrap();
@@ -166,9 +185,10 @@ mod tests {
                     }
                     _ => fs::remove_file(&path),
                 }.unwrap();
-                let save = publish(&path, &previous, &staged, next);
+                let save = publish(&path, &previous, &staged, next, pending);
                 assert!(save.is_err());
-                write::sweep_temps(&dir.0);
+                assert_eq!(fs::read_dir(history::backups_dir(&dir.0)).unwrap().count(), 0);
+                write::sweep_temps(&books);
                 match change {
                     "delete" => assert!(!path.exists()),
                     "replace" | "recreate" => {
@@ -177,8 +197,28 @@ mod tests {
                     }
                     _ => assert_eq!(fs::read(&path).unwrap(), outside),
                 }
-                assert_eq!(fs::read_dir(&dir.0).unwrap().count(), usize::from(path.exists()));
+                assert_eq!(fs::read_dir(&books).unwrap().count(), usize::from(path.exists()));
             }
+        }
+    }
+
+    #[test]
+    fn a_displaced_file_that_cannot_be_cleaned_up_is_named_immediately() {
+        let dir = TempDir::new("exchange-left");
+        let path = dir.0.join("Home.json");
+        let staged = dir.0.join(".Home.json.1-1.exchange");
+        for deleted in [false, true] {
+            fs::write(&path, b"original").unwrap();
+            let (_, previous) = Revision::read(&path).unwrap();
+            fs::write(&staged, b"local").unwrap();
+            let (_, next) = Revision::read(&staged).unwrap();
+            // It is no longer safe to remove the file under the staging name.
+            fs::write(&staged, b"external write").unwrap();
+            if deleted { fs::remove_file(&path).unwrap(); }
+            let error = publish(&path, &previous, &staged, next, None).unwrap_err().to_string();
+            assert!(error.contains(staged.to_str().unwrap()), "{error}");
+            assert!(error.contains("readable"), "{error}");
+            assert!(staged.is_file());
         }
     }
 }

@@ -163,7 +163,6 @@ impl Worker {
     pub(super) fn replace_book(&mut self, target: &Path, data: &Data, lock: Option<&Lock>, always: bool) -> std::io::Result<bool> {
         let name = target.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         let now = self.local_now();
-        let mut kept = Keep::Nothing;
         let Some(previous) = self.revisions.get(target) else {
             if always {
                 return Err(std::io::Error::other(crate::books::revision::CONFLICT));
@@ -175,9 +174,8 @@ impl Worker {
             self.revisions.insert(target.to_owned(), next);
             return Ok(false);
         };
-        let next = crate::books::revision::replace(target, previous, data, lock, |old| {
-            kept = history::keep_bytes(&self.root, &name, old, data, (!always).then_some(lock), now)?;
-            Ok(())
+        let (next, kept) = crate::books::revision::replace(target, previous, data, lock, |old| {
+            history::stage(&self.root, &name, old, data, (!always).then_some(lock), now)
         })?;
         self.revisions.insert(target.to_owned(), next);
         Ok(matches!(kept, Keep::Copy(_)))
@@ -192,7 +190,7 @@ impl Worker {
             return Err(e);
         }
         let Some(previous) = self.revisions.get(target) else { return Err(e) };
-        let next = crate::books::revision::replace(target, previous, data, self.keys.get(target).as_ref(), |_| Ok(()))?;
+        let (next, _) = crate::books::revision::replace(target, previous, data, self.keys.get(target).as_ref(), |_| Ok(None))?;
         self.revisions.insert(target.to_owned(), next);
         let name = target.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         self.log().line("save", format!("saved \u{201c}{name}\u{201d} at quit without a backup of the version it replaced ({e})"));

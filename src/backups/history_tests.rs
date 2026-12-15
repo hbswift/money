@@ -401,3 +401,87 @@ fn a_copy_kept_without_the_catalog_never_costs_a_deleted_books_copies_or_its_own
     assert_eq!(left.len(), 1);
     assert_eq!(left[0].0, at(2027, 2, 20, 9, 0));
 }
+
+#[test]
+fn a_conflict_during_the_first_backup_does_not_spend_today_or_prune_the_previous_copy() {
+    use crate::books::revision::{self, Revision};
+    let key = Lock::with_cost("old", Cost::TEST).unwrap();
+    let now = at(2026, 11, 20, 9, 0);
+    for lock in [None, Some(&key)] {
+        let dir = TempDir::new("conflict-first-copy");
+        let root = &dir.0;
+        let path = book_path(root, "Home");
+        write_with(&path, &edited(1), lock).unwrap();
+        let (_, opened) = Revision::read(&path).unwrap();
+        let old = backups_dir(root).join("Home/2020-01-01 090000/Home.json");
+        std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+        std::fs::copy(&path, &old).unwrap();
+        let out = TempDir::new("conflict-extra");
+        crate::backups::extra::choose(root, &out.0, now).unwrap();
+        let catalog = backups_dir(root).join(CATALOG);
+        let before = std::fs::read(&catalog).unwrap();
+        let local = edited(2);
+        let outside = folder::file_bytes(&edited(3), lock).unwrap();
+        let stage_copy = |bytes: &[u8]| stage(root, "Home", bytes, &local, Some(lock), now);
+        let error = revision::replace(&path, &opened, &local, lock, |bytes| {
+            let copy = stage_copy(bytes)?;
+            assert!(copy.is_some());
+            std::fs::write(&path, &outside)?;
+            Ok(copy)
+        }).unwrap_err();
+        assert_eq!(error.to_string(), revision::CONFLICT);
+        assert_eq!(std::fs::read(&catalog).unwrap(), before, "no extra-folder queue entry");
+        assert_eq!(std::fs::read(&path).unwrap(), outside);
+        assert_eq!(copies_in(&backups_dir(root).join("Home")), [(at(2020, 1, 1, 9, 0), old.clone())]);
+        assert_eq!(sweep_temps(root), 0);
+        // Reopen the outside book and save in the same second.
+        let (_, reopened) = Revision::read(&path).unwrap();
+        let (_, Keep::Copy(rel)) = revision::replace(&path, &reopened, &local, lock, stage_copy).unwrap() else { panic!("no copy") };
+        assert_eq!(std::fs::read(backups_dir(root).join(&rel)).unwrap(), outside);
+        assert_eq!(Catalog::load(root, now.date()).unwrap().extra.unwrap().pending, [rel]);
+        assert!(!old.exists(), "pruning followed the successful save");
+    }
+}
+
+#[test]
+fn a_catalog_publication_error_restores_the_book_and_leaves_no_daily_copy() {
+    use crate::books::revision::{self, Revision};
+    let dir = TempDir::new("catalog-rollback");
+    let root = &dir.0;
+    let path = book_path(root, "Home");
+    write(&path, &edited(1)).unwrap();
+    let (original, opened) = Revision::read(&path).unwrap();
+    let local = edited(2);
+    let error = revision::replace(&path, &opened, &local, None, |bytes| {
+        let pending = stage(root, "Home", bytes, &local, Some(None), at(2026, 11, 20, 9, 0))?;
+        std::fs::create_dir(backups_dir(root).join(CATALOG))?;
+        Ok(pending)
+    }).unwrap_err();
+    assert!(error.get_ref().unwrap().is::<KeepFailed>());
+    assert_eq!(opened.check(&path).unwrap(), original);
+    assert!(!backups_dir(root).join("Home").exists());
+    assert_eq!(sweep_temps(root), 0);
+}
+
+#[test]
+fn a_failure_after_publishing_the_copy_restores_the_prior_catalog_and_queue() {
+    for existing in [true, false] {
+        let dir = TempDir::new("catalog-revert");
+        let root = &dir.0;
+        let now = at(2026, 11, 20, 9, 0);
+        let out = TempDir::new("catalog-revert-out");
+        if existing { crate::backups::extra::choose(root, &out.0, now).unwrap(); }
+        let catalog = backups_dir(root).join(CATALOG);
+        let before = std::fs::read(&catalog).ok();
+        let copy = stage(root, "Home", &folder::to_bytes(&edited(1)).unwrap(), &edited(2), Some(None), now).unwrap();
+        let error = commit(copy, || {
+            assert!(catalog.is_file());
+            assert_eq!(copies_in(&backups_dir(root).join("Home")).len(), 1);
+            Err(io::Error::other("failed to release displaced file"))
+        }).unwrap_err();
+        assert_eq!(error.to_string(), "failed to release displaced file");
+        assert_eq!(std::fs::read(&catalog).ok(), before);
+        assert!(!backups_dir(root).join("Home").exists());
+        assert_eq!(sweep_temps(root), 0);
+    }
+}
