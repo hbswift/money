@@ -1,10 +1,11 @@
 //! Cost and gain (B4, windows 34 and 35): a holding's optional total cost, the gain it gives
 //! against the current value, and the Holdings view that lists them.
 
-use rune::{Align, El, Tx, col, el, row, text};
+use rune::{Align, El, Tx, col, row, text};
 use rune_kit::Kit;
 
 use super::holding_form::HoldingForm;
+use super::holdings::lead;
 use crate::app::App;
 use crate::model::holdings::{Allocation, Holding};
 use crate::model::Money;
@@ -55,14 +56,12 @@ pub fn table(s: &App, k: &Kit, holdings: &[&Holding], al: &Allocation, shade: im
         .child(row().w_full().h(28.0).gap(12.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
             .child(cell(0, small("Holding", false), false)).child(cell(1, small("Value", true), true))
             .child(cell(2, small("Cost basis", true), true)).child(cell(3, small("Unrealized gain", true), true)));
-    let lead = |dot: rune::Color, name: String, note: String| row().gap(9.0).items_center().min_w(0.0)
-        .child(el().size(9.0, 9.0).radius(4.5).fill(dot).a11y_hidden())
-        .child(col().min_w(0.0).shrink()
-            .child(text(name).font(theme::body(14.0, 600.0, 19.0)).color(k.c.text_base).single_line().truncate())
-            .child(text(note).font(k.ty.small).color(k.c.text_muted).single_line().truncate()));
     let dash = || text("\u{2014}").font(k.ty.ui).color(k.c.text_faint);
     for (i, h) in holdings.iter().enumerate() {
-        let (name, note) = if h.ticker.is_empty() { (h.label().to_owned(), String::new()) } else { (h.ticker.clone(), h.name.clone()) };
+        let (name, note) = if h.ticker.is_empty() { (h.label(), "") } else { (h.ticker.as_str(), h.name.as_str()) };
+        // Anchor the help to the name, away from the right edge of the window.
+        let holding = lead(k, shade(i), name, note);
+        let holding = if h.cost.is_none() { holding.help("Cost basis not entered") } else { holding };
         let id = h.id;
         let label = h.label().to_owned();
         let cost_el = match h.cost {
@@ -75,16 +74,16 @@ pub fn table(s: &App, k: &Kit, holdings: &[&Holding], al: &Allocation, shade: im
             .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
             .role("button").focusable(true).press_on_return().cursor(rune::Cursor::Pointer).hover_fill(k.c.hover)
             .label(format!("Edit cost for {}", h.label()))
-            .help(if h.cost.is_none() { "Cost basis not entered".to_owned() } else { String::new() })
+            .description(if h.cost.is_none() { "Cost basis not entered".to_owned() } else { String::new() })
             .on_press(move |s: &mut App, tx: &mut Tx| s.open_edit_holding_cost(id, tx))
-            .child(cell(0, lead(shade(i), name, note), false))
+            .child(cell(0, holding, false))
             .child(cell(1, text(h.value.format(sym)).font(theme::tabular(k.ty.ui)).color(k.c.text_base).single_line(), true))
             .child(cell(2, cost_el, true))
             .child(cell(3, gain_el, true)));
     }
     if al.unallocated.is_positive() {
         t = t.child(row().key("networth/holdings/cost-unallocated").w_full().h(54.0).gap(12.0).items_center()
-            .child(cell(0, lead(unallocated, "Unallocated".into(), "Remaining balance".into()), false))
+            .child(cell(0, lead(k, unallocated, "Unallocated", "Remaining balance"), false))
             .child(cell(1, text(al.unallocated.format(sym)).font(theme::tabular(k.ty.ui)).color(k.c.text_base), true))
             .child(cell(2, dash(), true)).child(cell(3, dash(), true)));
     }

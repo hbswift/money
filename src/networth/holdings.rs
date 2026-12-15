@@ -227,7 +227,7 @@ pub fn view(s: &App, k: &Kit, a: &Account, width: f32, layer: &mut Vec<El>) -> E
     body
 }
 
-fn lead(k: &Kit, swatch: Color, name: &str, note: &str) -> El {
+pub(super) fn lead(k: &Kit, swatch: Color, name: &str, note: &str) -> El {
     let mut words = col().gap(1.0).min_w(0.0).w(0.0).grow(1.0)
         .child(text(name.to_owned()).font(theme::body(14.0, 600.0, 19.0)).color(k.c.text_base).single_line().truncate());
     if !note.is_empty() {

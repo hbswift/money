@@ -214,7 +214,10 @@ fn a_holding_is_edited_and_removed_from_its_row() {
     frames(&mut rt, 3);
     let form = rt.state.networth.holding.as_ref().unwrap_or_else(|| panic!("the dialog opened"));
     assert_eq!((form.editing, form.ticker.value(), form.shares.value()), (Some(aapl.0), "AAPL", "26"));
-    assert!(node(&rt.accessibility_json(), "networth/holding/secondary").is_none(), "no Add another when editing");
+    let tree = rt.accessibility_json();
+    assert!(node(&tree, "networth/holding/secondary").is_none(), "no Add another when editing");
+    let ticker = node(&tree, "networth/holding/ticker").and_then(|n| node(n, "input"));
+    assert!(ticker.is_some_and(|n| has_state(n, "focused")), "editing from the holdings list starts in Ticker");
     // Fewer shares, a new value.
     rt.update(|s, _| {
         if let Some(f) = &mut s.networth.holding {
@@ -440,4 +443,31 @@ fn a_holdings_page_compares_like_with_like_per_account() {
     assert!(shows_text(&tree, "Value per troy ounce"), "{tree}");
     assert!(!shows_text(&tree, "Prices vary"), "{tree}");
     assert_eq!(crate::model::holdings::Holding::price_words(0.0042, "$"), "$0.0042");
+}
+
+#[test]
+fn a_missing_cost_has_room_for_its_help_and_add_cost_focuses_the_cost() {
+    let mut data = demo_more::held();
+    let account = data.accounts.iter().find(|a| a.name == "Brokerage").unwrap().id;
+    let holding = data.holdings.iter_mut().find(|h| h.account == account && h.ticker == "VTI").unwrap();
+    holding.name.clear(); // A single-line name, as in a new book.
+    holding.cost = None;
+    let id = holding.id;
+    let mut app = App::scene(data, Route::NetWorth);
+    app.open_account(account);
+    app.networth.cost_view = true;
+    let mut rt = crate::rune_app().init(move || app).headless_runtime((860.0, 1250.0), rune::Env::new(true, 1.0));
+    rt.set_strict_keys(true);
+    rt.frame(0.0);
+    let [x, y, _, height] = rt.presented(&format!("networth/holdings/cost-{id}")).unwrap().0;
+    rt.pointer_move(x + 28.0, y + height * 0.5);
+    frames(&mut rt, 60);
+    let (words, [left, _, width, _]) = rt.help_tooltip().expect("holding name has cost help");
+    assert_eq!(words, "Cost basis not entered");
+    assert!(left >= 0.0 && left + width <= 860.0);
+    rt.click(&format!("networth/holdings/add-cost-{id}"));
+    frames(&mut rt, 3);
+    let tree = rt.accessibility_json();
+    let cost = node(&tree, "networth/holding/cost").and_then(|n| node(n, "input"));
+    assert!(cost.is_some_and(|n| has_state(n, "focused")));
 }

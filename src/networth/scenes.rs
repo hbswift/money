@@ -11,6 +11,12 @@ pub const SCENES: &[Scene] = &[
     ("networth-extreme", |s| *s = App::scene(demo::extreme(), Route::NetWorth)),
     ("networth-no-snapshot", |s| *s = App::scene(accounts_only(), Route::NetWorth)),
     ("networth-one-snapshot", |s| *s = App::scene(one_snapshot(), Route::NetWorth)),
+    ("networth-negative", |s| {
+        let mut data = Data::new_file();
+        let id = data.add_account("Spending", AccountCategory::Cash);
+        data.record_balance(demo::today(), id, Money::from_units(-50));
+        *s = App::scene(data, Route::NetWorth);
+    }),
     ("networth-archived", |s| {
         *s = App::scene(demo::data(), Route::NetWorth);
         s.networth.show_archived = true;
@@ -74,7 +80,7 @@ pub const SCENES: &[Scene] = &[
         if let Some(f) = &mut s.networth.add {
             f.name.set_text("Store card");
             f.category = crate::model::AccountCategory::CreditCard;
-            f.balance.set_text("-45.10");
+            f.balance.set_text("-120");
         }
     }),
     ("networth-holding-add", |s| {

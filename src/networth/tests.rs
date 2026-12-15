@@ -365,3 +365,28 @@ fn a_credit_under_half_a_unit_is_nothing_in_whole_units() {
     let tree = rt.accessibility_json().to_string();
     assert!(tree.contains("Visa Signature $0") && !tree.contains("$0 credit"), "nothing owed, and no credit to speak of");
 }
+
+#[test]
+fn breakdown_readout_stays_below_the_lines_and_both_axes() {
+    for size in [crate::shell::WINDOW_SIZE, (860.0, 560.0)] {
+        let mut app = App::scene(demo::data(), Route::NetWorth);
+        app.networth.breakdown = true;
+        let mut rt = crate::rune_app().init(move || app).headless_runtime(size, rune::Env::new(false, 1.0));
+        rt.set_strict_keys(true);
+        rt.frame(0.0);
+        let plot = rt.presented("networth/chart-plot").unwrap().0;
+        for index in [0, 12] {
+            let [x, y, w, h] = rt.presented(&format!("networth/chart-band-{index}")).unwrap().0;
+            rt.pointer_move(x + w * 0.5, y + h * 0.5);
+            frames(&mut rt, 2);
+            assert_eq!(rt.state.networth.hover, Some(index));
+            assert_eq!(rt.presented("networth/chart-plot").unwrap().0, plot);
+            let [left, top, width, _] = rt.presented("readout").unwrap().0;
+            assert!(left >= plot[0] && left + width <= size.0);
+            for key in ["x-axis", "y-axis"] {
+                let [_, y, _, h] = rt.presented(key).unwrap().0;
+                assert!(top >= y + h, "{key} at {y}+{h}, readout at {top}");
+            }
+        }
+    }
+}
