@@ -139,6 +139,7 @@ fn plain(bytes: &[u8], top: Option<Top>) -> Result<Data, ReadError> {
         None if top.core => return Err(ReadError::Damaged("it has no version number".into())),
         None => return Err(ReadError::NotMoney),
         Some(v) if v > u64::from(VERSION) => return Err(ReadError::Newer(v)),
+        Some(_) if !top.money && top.level.is_some_and(|l| l > u64::from(LEVEL)) => return Err(ReadError::Newer(top.level.unwrap_or_default())),
         // A version number alone doesn't make it Money's: it must have one of Money's sections.
         Some(_) if !top.money => return Err(ReadError::NotMoney),
         Some(_) => {}
@@ -147,10 +148,21 @@ fn plain(bytes: &[u8], top: Option<Top>) -> Result<Data, ReadError> {
     // book from a newer Money that is something this build doesn't know (a new kind of
     // account, say): not damage, and never set aside for it.
     let newer = top.level.filter(|l| *l > u64::from(LEVEL));
-    let mut data: Data = serde_json::from_slice(bytes).map_err(|e| match newer {
+    // Version 1 accepted extensions and partial documents. With the level guard, a
+    // legitimate new field must also have a higher level. Catch ignored keys even
+    // inside records, without ever quoting a key or value in the log or notice.
+    let guarded = top.version == Some(u64::from(VERSION)) && newer.is_none();
+    let mut ignored = false;
+    let mut reader = serde_json::Deserializer::from_slice(bytes);
+    let mut data: Data = serde_ignored::deserialize(&mut reader, |_| ignored = true).map_err(|e| match newer {
         Some(level) => ReadError::Newer(level),
         None => ReadError::Damaged(format!("unexpected contents: {}", value_fault(&e))),
     })?;
+    if guarded && (ignored || (top.level.is_some() && top.sections < sniff::MONEY_KEYS.len())) {
+        return Err(ReadError::Damaged(
+            "a field is missing or unrecognized. Check the original file or import a known good copy".into()
+        ));
+    }
     data.version = VERSION;
     // An older book is this build's from now on (its next save raises it); a newer one keeps
     // its level, which is what keeps it read-only.

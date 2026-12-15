@@ -16,7 +16,7 @@ use super::crypt::MARKER;
 /// version.
 const CORE_KEYS: [&str; 3] = ["accounts", "bills", "snapshots"];
 /// The top-level sections a Money file has (it is always saved with all of them).
-const MONEY_KEYS: [&str; 6] = ["accounts", "snapshots", "bills", "categories", "scenarios", "settings"];
+pub(super) const MONEY_KEYS: [&str; 6] = ["accounts", "snapshots", "bills", "categories", "scenarios", "settings"];
 
 /// What the top level of a JSON object says about the file.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -31,6 +31,8 @@ pub struct Top {
     pub core: bool,
     /// It has one of Money's sections.
     pub money: bool,
+    /// Count the six always-written sections before Data's defaults are applied.
+    pub sections: usize,
 }
 
 /// Any JSON value, checked as reading it into a `serde_json::Value` checks it and built into
@@ -112,7 +114,10 @@ impl<'de> Deserialize<'de> for Top {
                     }
                     top.envelope |= key == MARKER;
                     top.core |= CORE_KEYS.contains(&key.as_str());
-                    top.money |= MONEY_KEYS.contains(&key.as_str());
+                    if MONEY_KEYS.contains(&key.as_str()) {
+                        top.money = true;
+                        top.sections += 1;
+                    }
                     map.next_value::<Checked>()?;
                 }
                 Ok(top)

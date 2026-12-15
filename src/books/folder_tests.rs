@@ -394,3 +394,29 @@ fn the_rules_come_before_the_contents_and_a_fault_names_its_place() {
     assert!(matches!(parse_with(b"{ cut short", Access::None), Err(ReadError::Damaged(e)) if e.contains("not valid JSON")));
     assert_eq!(parse_with(b"[1, 2]", Access::None).err(), Some(ReadError::NotMoney));
 }
+
+#[test]
+fn a_misspelled_section_or_nested_field_never_becomes_an_empty_default() {
+    use crate::books::crypt::{Cost, Lock, seal};
+    let data = crate::model::demo::data();
+    let mut json = serde_json::to_value(&data).unwrap();
+    json["biIls"] = json.as_object_mut().unwrap().remove("bills").unwrap();
+    let damaged = serde_json::to_vec(&json).unwrap();
+    let lock = Lock::with_cost("test", Cost::TEST).unwrap();
+    for bytes in [damaged.clone(), seal(&damaged, &lock, data.settings.color, data.settings.icon).unwrap()] {
+        let dir = crate::testutil::TempDir::new("shape");
+        let path = book_path(&dir.0, "Home");
+        create_bytes(&path, &bytes).unwrap();
+        let (Opened::SetAside { kept, reason }, _) = open_with(&path, Access::Key(&lock), true) else { panic!("should be kept aside") };
+        assert!(reason.detail().contains("unrecognized"));
+        assert_eq!(std::fs::read(kept).unwrap(), bytes);
+    }
+    json.as_object_mut().unwrap().remove("biIls");
+    assert!(parse(&serde_json::to_vec(&json).unwrap()).is_err(), "missing bills");
+    json["bills"] = serde_json::json!([]);
+    json["settings"]["curreny_code"] = "private";
+    let error = parse(&serde_json::to_vec(&json).unwrap()).unwrap_err().detail();
+    assert!(error.contains("unrecognized") && !error.contains("private"));
+    json["level"] = crate::model::LEVEL + 1;
+    assert!(parse(&serde_json::to_vec(&json).unwrap()).unwrap().is_newer());
+}
