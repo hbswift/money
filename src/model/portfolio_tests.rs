@@ -1,4 +1,5 @@
 use super::*;
+use crate::model::prices::Price;
 use crate::model::demo_more::held;
 
 #[test]
@@ -47,9 +48,9 @@ fn prices_are_each_holdings_own_never_an_average() {
     // A coin: 0.0001 at a quote of 47,426 is stored as $4.74; its price is the quote.
     let coin = HoldingInput { coin: "bitcoin".into(), quantity: Quantity::parse("0.0001").unwrap_or_default(), value: Money::from_cents(474), ..Default::default() };
     let c = d.add_holding(a, coin);
-    if let Some(x) = d.holdings.iter_mut().find(|x| x.id == c) { x.quote = Some(Quote { price: 47_426.0, currency: "USD".into(), at: 0 }); }
+    if let Some(x) = d.holdings.iter_mut().find(|x| x.id == c) { x.quote = Some(Quote { price: Price::sample(47_426.0), currency: "USD".into(), at: 0 }); }
     assert_eq!(prices_of([&h(&d, c)], "USD"), Prices::Same(47_426.0));
     // Quoted in another currency: no price in the book's money to compare.
-    if let Some(x) = d.holdings.iter_mut().find(|x| x.id == one) { x.quote = Some(Quote { price: 9.0, currency: "EUR".into(), at: 0 }); }
+    if let Some(x) = d.holdings.iter_mut().find(|x| x.id == one) { x.quote = Some(Quote { price: Price::sample(9.0), currency: "EUR".into(), at: 0 }); }
     assert_eq!(prices_of([&h(&d, one)], "USD"), Prices::Unknown);
 }

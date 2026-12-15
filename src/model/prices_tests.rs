@@ -7,7 +7,7 @@ fn usd(cents: i64) -> Money {
 }
 
 fn quote(price: f64, currency: &str) -> Result<Quote, QuoteError> {
-    Ok(Quote { price, currency: currency.into(), at: 1_797_000_000 })
+    Ok(Quote { price: Price::sample(price), currency: currency.into(), at: 1_797_000_000 })
 }
 
 fn ticker(t: &str) -> Ask {
@@ -383,4 +383,23 @@ fn undo_goes_once_an_entered_amount_hangs_on_the_refreshed_snapshot() {
     assert!(b.d.can_undo_prices(&undo));
     b.d.set_paid_in(b.brokerage, last, day, Some(usd(10_000)), None);
     assert!(!b.d.can_undo_prices(&undo));
+}
+
+#[test]
+fn decimal_valuation_handles_exponents_tiny_units_grams_and_the_money_limit() {
+    let price = |raw: &str| serde_json::from_str::<Price>(raw).unwrap();
+    for (raw, units, grams, expected) in [
+        ("5e5", 1, false, 1), // one satoshi, exactly half a cent
+        ("4.99999999999999999999999999999999999999999999e5", 1, false, 0),
+        ("0.005E+2", 100_000_000, false, 50),
+        ("2.01", 1_555_173_840, true, 101), // half a troy ounce by weight in grams
+        ("1e-11", 1_000_000_000_000_000_000, false, 10),
+        ("1e-999", 1_000_000_000_000_000_000, false, 0),
+        ("1e300", 1, false, crate::model::MAX_CENTS),
+        ("0e200", 1, false, 0),
+        ("-0.0", 1, false, 0),
+        ("1e300", 0, false, 0),
+    ] {
+        assert_eq!(price(raw).value(units, grams).cents(), expected, "{raw}");
+    }
 }

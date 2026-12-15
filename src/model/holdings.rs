@@ -267,24 +267,26 @@ impl Holding {
         }
     }
 
-    /// The price one share (coin, troy ounce) works out to from the value, when there is a
-    /// quantity and a value.
+    /// Work from the stored quantity and quote, including the conversion from grams. Use
+    /// the same test on reopening to decide whether the quote still explains the value.
+    pub fn quoted_value(&self, price: &super::prices::Price) -> Money {
+        price.value(self.quantity.0 as u64, self.metal.is_some() && self.unit == WeightUnit::Gram)
+    }
+
+    /// The fetched price while it still gives the stored value. Dividing a rounded value
+    /// back by the quantity can misstate it (half a share at 2.01 reads 2.02 from 1.01).
+    pub fn applied_quote(&self, currency: &str) -> Option<f64> {
+        let q = self.quote.as_ref()?;
+        (q.currency == currency && self.quoted_value(&q.price) == self.value).then(|| q.price.for_display())
+    }
+
+    /// A fetched unit price is still known when a tiny holding rounds to zero cents.
+    /// Otherwise work the price out from the value, when both it and the quantity are known.
     pub fn price(&self, currency: &str) -> Option<f64> {
-        if self.quantity.is_zero() || self.value.is_zero() {
+        if self.quantity.is_zero() {
             return None;
         }
-        // The fetched price itself, while the value is still what it gave: a small holding's
-        // value is rounded to the cent, and dividing that back misstates the price
-        // (0.0001 of a coin at 47,426 is 4.74, which would read as 47,400).
-        // Only a quote in the book's currency (`currency`): one in another was never applied,
-        // and its price isn't one in this book's money.
-        if let Some(q) = &self.quote
-            && q.currency == currency
-            && Money::from_units_f64(self.priced_quantity() * q.price) == self.value
-        {
-            return Some(q.price);
-        }
-        Some(self.value.to_units_f64() / self.priced_quantity())
+        self.applied_quote(currency).or_else(|| (!self.value.is_zero()).then(|| self.value.to_units_f64() / self.priced_quantity()))
     }
 
     /// A price for reading: `$291.40`, and for one under a unit as many decimals as show four
