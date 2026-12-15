@@ -462,3 +462,26 @@ fn the_spending_headline_counts_through_today_like_its_comparison() {
     assert!(!said.contains("$1,500"), "{said}");
     assert!(shows_text(&tree, "$1,000"));
 }
+
+#[test]
+fn a_change_badge_that_falls_back_to_an_amount_reading_zero_is_no_change() {
+    // Last year's bills come to nothing, so there is no percentage and the badge shows the
+    // change itself: 25 cents read "$0" with the up arrow in the loss colour.
+    use crate::model::expenses::BillInput;
+    let mut d = Data::new_file();
+    let cat = d.categories.iter().find(|c| c.utility).map(|c| c.id).unwrap();
+    for (y, day, cents) in [(2025, 1, 1000), (2025, 2, -1000), (2026, 1, 25)] {
+        d.add_bill(BillInput { date: Date::new(y, 1, day).unwrap(), category: cat, amount: Money::from_cents(cents), payee: String::new(), note: String::new(), tags: vec![], debt: None });
+    }
+    for dark in [false, true] {
+        let k = crate::ui::theme::kit(dark);
+        let mut rt = crate::testutil::runtime_with(App::scene(d.clone(), Route::Overview), dark);
+        frames(&mut rt, 3);
+        for tile in ["spending", "utilities"] {
+            let zeros: Vec<_> = rt.elements().into_iter().filter(|e| e.path.contains(&format!("#!overview%2F{tile}")) && e.text.as_deref() == Some("$0")).collect();
+            assert_eq!(zeros.len(), 2, "{tile}: the headline and the change");
+            assert!(zeros.iter().all(|e| e.text_color != Some(crate::ui::loss(&k)) && e.text_color != Some(crate::ui::gain(&k))), "{tile}, dark {dark}");
+        }
+        assert!(shows_text(&rt.accessibility_json(), "No change $0"));
+    }
+}

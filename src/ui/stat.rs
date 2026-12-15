@@ -166,7 +166,9 @@ impl ChangeText {
 
     pub fn build(self, k: &Kit) -> El {
         let up = self.change.is_positive();
-        let flat = self.change.is_zero() || (!self.cents && !self.percent_only && self.change.reads_zero_whole());
+        // (A percent-only badge with no percent to show falls back to the amount, so it follows
+        // the amount's rule: one that reads "$0" is no change.)
+        let flat = self.change.is_zero() || (!self.cents && (!self.percent_only || self.ratio.is_none()) && self.change.reads_zero_whole());
         let ink = if flat {
             k.c.text_muted
         } else if up != self.good_when_down {
