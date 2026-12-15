@@ -25,8 +25,8 @@ fn edited(rt: &Runtime<App>) -> ScenarioId {
 
 /// The account's balance at the horizon in the edited scenario, as the table shows it.
 fn end_of(s: &App, id: AccountId) -> Money {
-    let sc = s.edited_scenario().cloned().unwrap_or_else(|| panic!("scenario"));
-    let p = s.data.project(&sc, s.projections.horizon).unwrap_or_else(|| panic!("projects"));
+    let sc = s.edited_scenario().unwrap();
+    let p = s.preview_projections().into_iter().find(|p| p.scenario == sc.id).unwrap();
     p.account(id).map(|a| a.end).unwrap_or_else(|| panic!("account projected"))
 }
 
@@ -86,7 +86,8 @@ fn editing_a_rate_moves_the_projection_and_saves() {
     assert!(after > before, "{after:?} > {before:?}");
     let tree = rt.accessibility_json();
     assert!(shows_text(&tree, &after.format_whole("$")), "the table shows the new end balance");
-    let net = rt.state.data.project_all(10)[0].end().net_worth;
+    let net = rt.state.preview_projections()[0].end().net_worth;
+    assert_eq!(before_net, rt.state.data.project_all(10)[0].end().net_worth, "only a preview before Enter");
     assert!(net > before_net);
     assert!(shows_text(&tree, &net.format_whole("$")), "the milestone table follows");
 
@@ -142,7 +143,7 @@ fn bad_input_shows_an_inline_message_and_esc_puts_it_back() {
     type_text(&mut rt, "650");
     press(&mut rt, Key::Enter);
     assert!(shows_text(&rt.accessibility_json(), "between −50% and 50%"));
-    assert_eq!(rt.state.current_assumption(k401).map(|a| a.annual_rate_bp), Some(600), "6 applied while typing; 65 and 650 are out of range");
+    assert_eq!(rt.state.current_assumption(k401), original, "650 must not become 6");
 
     // Esc, with the field still focused, restores what was there before the edit and clears
     // the message.
@@ -159,7 +160,7 @@ fn bad_input_shows_an_inline_message_and_esc_puts_it_back() {
     type_text(&mut rt, "12.345");
     press(&mut rt, Key::Enter);
     assert!(shows_text(&rt.accessibility_json(), "Use at most two decimal places."));
-    assert_eq!(rt.state.current_assumption(k401), original.map(|a| crate::model::Assumption { monthly: Money::from_cents(1234), ..a }), "12.34 was valid on the way");
+    assert_eq!(rt.state.current_assumption(k401), original, "12.345 must not become 12.34");
 }
 
 #[test]
@@ -190,7 +191,8 @@ fn reset_returns_an_account_to_the_scenario_default() {
     frames(&mut rt, 1);
     assert!(!rt.state.data.scenario(scenario).is_some_and(|s| s.is_custom(home)), "still default");
     press(&mut rt, Key::Up);
-    assert!(rt.state.data.scenario(scenario).is_some_and(|s| s.is_custom(home)), "nudged: now set");
+    press(&mut rt, Key::Enter);
+    assert!(rt.state.data.scenario(scenario).is_some_and(|s| s.is_custom(home)), "committed nudge: now set");
 }
 
 #[test]

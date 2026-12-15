@@ -19,7 +19,7 @@ pub(super) fn build(s: &App, k: &Kit, answer: Option<&Answer>, width: f32, narro
     };
     let mut body = col().key("retirement/result").w_full().pt(4.0);
     if s.retirement.cells.iter().any(|(_, cell)| cell.error.is_some()) {
-        body = body.child(text("Using the last valid values. Check the highlighted fields.")
+        body = body.child(text("Using the saved values for the highlighted fields.")
             .key("retirement/invalid").font(k.ty.ui_medium).color(k.c.warning.fg).wrap().mb(8.0).role("alert"));
     }
     body = body.child(status(s, k, a, narrow))
@@ -33,7 +33,7 @@ pub(super) fn build(s: &App, k: &Kit, answer: Option<&Answer>, width: f32, narro
 /// Ages in the model are relative to the requested ages, even when
 /// the person has already passed the age originally entered.
 fn ages(s: &App, shift: i32) -> String {
-    let people = &s.data.retire.people;
+    let people = &s.retirement_preview().people;
     let at = |i: usize| (people[i].retire_age as i32 + shift).max(0);
     let now = s.today.year() - people[0].born;
     match people.len() {
@@ -45,7 +45,7 @@ fn ages(s: &App, shift: i32) -> String {
 }
 
 fn status(s: &App, k: &Kit, a: &Answer, narrow: bool) -> El {
-    let r = &s.data.retire;
+    let r = s.retirement_preview();
     let timing = ages(s, 0);
     let end = r.end_age;
     let (summary, heading) = match a.asked.runs_out_at {
@@ -80,7 +80,7 @@ fn status(s: &App, k: &Kit, a: &Answer, narrow: bool) -> El {
 }
 
 fn earliest(s: &App, k: &Kit, a: &Answer) -> El {
-    let r = &s.data.retire;
+    let r = s.retirement_preview();
     let single = r.people.len() == 1;
     let typed = r.people[0].retire_age;
     let now = (s.today.year() - r.people[0].born).max(0) as u32;
@@ -121,7 +121,7 @@ fn figures(s: &App, k: &Kit, a: &Answer, width: f32) -> El {
     let sym = s.symbol();
     let plan = &a.asked;
     let retire_year = s.today.year() + plan.years_to_retire as i32;
-    let end = s.data.retire.end_age;
+    let end = s.retirement_preview().end_age;
     let figure = |key: &str, title: String, m: Money, label: String| {
         col().key(key.to_owned()).gap(4.0).label(label)
             .child(text(title).font(k.ty.ui).color(k.c.text_muted).wrap())
@@ -131,7 +131,7 @@ fn figures(s: &App, k: &Kit, a: &Answer, width: f32) -> El {
         format!("saved by {retire_year}, in today's money: {}", plan.at_retirement.format(sym)));
     let mut out = row().w_full().gap(if width >= 500.0 { 32.0 } else { 18.0 }).items_center().child(first);
     if plan.tested() {
-        let title = if s.data.retire.people.len() == 1 { format!("Remaining at age {end}") } else { "Remaining at plan end".to_string() };
+        let title = if s.retirement_preview().people.len() == 1 { format!("Remaining at age {end}") } else { "Remaining at plan end".to_string() };
         out = out.child(el().w(1.0).h(50.0).fill(k.c.border_base))
             .child(figure("retirement/left", title, plan.left(), format!("left at {end}: {}", plan.left().format(sym))));
     }
@@ -181,8 +181,8 @@ fn rule(s: &App, k: &Kit, a: &Answer) -> El {
     let sym = s.symbol();
     let gap = fp.has - fp.needs;
     let message = if gap.is_zero() { "Your projected savings match that amount.".to_owned() } else {
-        let at = if s.data.retire.people.len() == 1 {
-            format!("at {}", s.today.year() - s.data.retire.people[0].born + a.asked.years_to_retire as i32)
+        let at = if s.retirement_preview().people.len() == 1 {
+            format!("at {}", s.today.year() - s.retirement_preview().people[0].born + a.asked.years_to_retire as i32)
         } else { "at retirement".to_owned() };
         let direction = if gap.is_positive() { "above" } else { "below" };
         let difference = if gap.abs().cents() < 100 { gap.abs().format(sym) } else { gap.abs().format_whole(sym) };

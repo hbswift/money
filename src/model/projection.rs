@@ -87,6 +87,14 @@ pub struct Scenario {
 }
 
 impl Scenario {
+    /// Replace just this account's assumptions in the scenario.
+    pub fn set_assumption(&mut self, a: Assumption) {
+        match self.assumptions.iter_mut().find(|x| x.account == a.account) {
+            Some(x) => *x = a,
+            None => self.assumptions.push(a),
+        }
+    }
+
     /// The assumption for `account`: the one the user set, else the preset's default rate (0%
     /// with no preset) and no monthly amount.
     pub fn assumption(&self, account: &Account) -> Assumption {
@@ -499,10 +507,7 @@ impl Data {
     /// Sets `a.account`'s assumption in scenario `id`, replacing any earlier one.
     pub fn set_assumption(&mut self, id: ScenarioId, a: Assumption) {
         if let Some(s) = self.scenario_mut(id) {
-            match s.assumptions.iter_mut().find(|x| x.account == a.account) {
-                Some(x) => *x = a,
-                None => s.assumptions.push(a),
-            }
+            s.set_assumption(a);
         }
     }
 

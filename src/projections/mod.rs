@@ -5,9 +5,8 @@
 //! the scenario being edited (scenario chips and actions, then every active account with its
 //! rate and monthly amount editable in place, and where it ends up), and the milestone table.
 //!
-//! Editing works like a dial: a rate or amount applies as soon as what's typed is valid, so the
-//! lines move while typing; Enter, Tab or clicking away tidies the field (or shows why it can't
-//! be used); Esc puts back what was there before; ↑/↓ nudge the value.
+//! Typing previews the whole field. Enter, Tab or leaving the field saves a valid value.
+//! Invalid input and Esc leave the last committed value intact. ↑/↓ nudge the value.
 
 mod actions;
 mod assumptions;
@@ -26,6 +25,8 @@ mod goals_tests;
 #[cfg(test)]
 mod invest_tests;
 #[cfg(test)]
+mod draft_tests;
+#[cfg(test)]
 mod tests;
 
 use rune::{Cx, El, TextEdit, Tx};
@@ -33,7 +34,7 @@ use rune_kit::Kit;
 
 use crate::instant::PickNow;
 use crate::app::{App, Route, Scene};
-use crate::model::{AccountCategory, AccountId, Assumption, Balance, Data, Date, ScenarioId, demo};
+use crate::model::{AccountCategory, AccountId, Balance, Data, Date, ScenarioId, demo};
 use crate::ui::{EmptyState, Screen, TextDraft, TopBar, icons, page};
 
 /// The horizon a new window starts with, in years.
@@ -125,8 +126,6 @@ pub struct CellDraft {
     pub error: Option<String>,
     /// A monthly cell as its last change left it (`ui::grouping::draw` keeps it).
     pub prior: crate::ui::grouping::Prior,
-    /// What the user had set before this edit (`None`: the default), for Esc.
-    pub original: Option<Assumption>,
 }
 
 /// The scenario name dialog.
@@ -300,7 +299,10 @@ fn view_switch(s: &App, k: &Kit) -> El {
     rune_kit::SegmentedControl::new(&labels, Some(at))
         .label("View")
         .width(Some(crate::ui::theme::segments_width(k, &labels))).scrolls(false)
-        .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| s.projections.view = match i { 1 => View::Invest, 2 => View::Goals, _ => View::Scenarios })
+        .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| {
+            s.finish_forecast_inputs();
+            s.projections.view = match i { 1 => View::Invest, 2 => View::Goals, _ => View::Scenarios };
+        })
         .build(&crate::ui::theme::segments(k))
         .key("projections/view")
 }
@@ -321,7 +323,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         }
         let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
         let page_w = crate::ui::page_width(cx.window_size().0, sidebar);
-        let nominal = d.project_all(s.projections.horizon);
+        let nominal = s.preview_projections();
         let projections: Vec<_> = if s.todays_money() { nominal.iter().map(|p| p.in_todays_money(d.inflation_bp())).collect() } else { nominal };
         let mut header = header.subtitle(match d.scenarios.len() { 1 => "1 scenario".to_owned(), n => format!("{n} scenarios") });
         if !d.goals.is_empty() {
@@ -364,7 +366,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         .build(k);
         return header.subtitle("No scenarios").over(page(k, "projections", [empty]));
     }
-    let nominal = d.project_all(s.projections.horizon);
+    let nominal = s.preview_projections();
     let projections: Vec<_> = if s.todays_money() { nominal.iter().map(|p| p.in_todays_money(d.inflation_bp())).collect() } else { nominal.clone() };
     let subtitle = match d.scenarios.len() {
         1 => "1 scenario".to_owned(),

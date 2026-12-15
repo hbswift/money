@@ -54,7 +54,7 @@ fn the_owners_example_typed_in_gives_both_figures_and_is_saved_with_the_book() {
     frames(&mut rt, 1);
     press(&mut rt, Key::Tab);
     type_text(&mut rt, "30");
-    assert_eq!(rt.state.data.invest.years, 30);
+    assert_eq!(rt.state.invest_preview().years, 30);
     rt.click("projections/invest/when/segment1");
     frames(&mut rt, 2);
     assert!(!rt.state.data.invest.at_beginning);
@@ -83,9 +83,9 @@ fn input_that_cant_be_meant_is_refused_under_its_field_and_the_last_good_value_s
     assert!(shows_text(&tree, "Enter a rate between −50% and 50%."));
     let input = node(&tree, "projections/invest/rate").and_then(|n| node(n, "input"));
     assert!(input.is_some_and(|n| has_state(n, "invalid")));
-    // "12" was valid on the way to "120" and applied; "120" didn't.
-    assert_eq!(rt.state.data.invest.annual_rate_bp, 1_200);
-    assert_ne!(name_of(&rt, "projections/invest/answer"), before);
+    // "120" must not apply "12" to the book or the answer.
+    assert_eq!(rt.state.data.invest.annual_rate_bp, 1_000);
+    assert_eq!(name_of(&rt, "projections/invest/answer"), before);
     // Leaving the field keeps what was typed and its message until it's put right.
     press(&mut rt, Key::Tab);
     assert!(shows_text(&rt.accessibility_json(), "Enter a rate between −50% and 50%."));
@@ -104,7 +104,7 @@ fn input_that_cant_be_meant_is_refused_under_its_field_and_the_last_good_value_s
         s.invest_typed(super::invest::Input::Amount);
     });
     frames(&mut rt, 2);
-    assert!(rt.state.data.invest.amount.is_zero());
+    assert!(rt.state.invest_preview().amount.is_zero());
     assert!(shows_text(&rt.accessibility_json(), "Type an amount to see what it grows to"));
 }
 
