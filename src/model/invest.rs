@@ -15,8 +15,10 @@
 //!   **end** they grow for `N−1, … 0` periods: `P × ((1+i)^N − 1) / i`. With `i = 0` both are
 //!   `P × N`.
 //! - **A starting amount** `S` (the owner's call, 14 December 2026; zero unless typed) is
-//!   invested at time zero and grows for all `N` periods at the same rate and compounding:
-//!   `S × (1+i)^N`, added to the deposits' value. What is paid in is `S + P × N`, so the
+//!   invested at time zero and grows for the whole term by the compounding alone, whatever the
+//!   cadence: `S × (1 + r)^years` compounded yearly, `S × (1 + r/12)^(12 × years)` monthly
+//!   (which is `(1+i)^N`, worked out without going through a period's rate, so a starting
+//!   amount comes to the same cent weekly or yearly), added to the deposits' value. What is paid in is `S + P × N`, so the
 //!   growth is the value less both. In today's money `S` counts at its face value (it goes in
 //!   today); the deposits as before.
 //!
@@ -203,7 +205,7 @@ impl InvestPlan {
         let i = self.period_rate(rate_bp, compounding);
         let n = f64::from(self.cadence.per_year() * years);
         let annuity = if i.abs() < 1e-12 { n } else { ((1.0 + i).powf(n) - 1.0) / i };
-        self.start.to_units_f64() * (1.0 + i).powf(n) + p * annuity * if self.at_beginning { 1.0 + i } else { 1.0 }
+        self.start.to_units_f64() * start_growth(years, rate_bp, compounding) + p * annuity * if self.at_beginning { 1.0 + i } else { 1.0 }
     }
 
     /// [`InvestPlan::after`] in today's money at `bp` hundredths of a percent a year (B5): the
@@ -253,6 +255,17 @@ impl InvestPlan {
     /// The rates the table's last columns compare with: two points either side.
     pub fn nearby_rates(&self) -> (i32, i32) {
         (self.annual_rate_bp - 200, self.annual_rate_bp + 200)
+    }
+}
+
+/// What a starting amount grows by over `years`: the compounding alone, never the deposit
+/// period's rate, so the cadence can't change it by a cent.
+fn start_growth(years: u32, rate_bp: i32, compounding: Compounding) -> f64 {
+    let r = f64::from(rate_bp) / 10_000.0;
+    let years = i32::try_from(years).unwrap_or(i32::MAX);
+    match compounding {
+        Compounding::Yearly => (1.0 + r).powi(years),
+        Compounding::Monthly => (1.0 + r / 12.0).powi(years.saturating_mul(12)),
     }
 }
 

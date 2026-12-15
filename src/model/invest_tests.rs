@@ -162,3 +162,36 @@ fn a_starting_amount_is_saved_only_when_there_is_one() {
     let old: InvestPlan = serde_json::from_str(r#"{"amount":150000,"cadence":"monthly","at_beginning":true,"annual_rate_bp":1000,"years":20,"compounding":"yearly"}"#).unwrap();
     assert_eq!(old.start, Money::ZERO);
 }
+
+#[test]
+fn a_starting_amount_comes_to_the_same_cent_whatever_the_cadence() {
+    // $100.45 at 10% for a year, no deposits: 11,049 cents weekly and quarterly and 11,050
+    // monthly and yearly, from growing it through each cadence's period rate.
+    for compounding in [Compounding::Yearly, Compounding::Monthly] {
+        let base = InvestPlan { start: Money::from_cents(10_045), amount: Money::ZERO, years: 1, annual_rate_bp: 1_000, compounding, ..InvestPlan::default() };
+        let want = match compounding {
+            Compounding::Yearly => 11_050,
+            Compounding::Monthly => (10_045.0f64 * (1.0 + 0.1 / 12.0f64).powi(12)).round() as i64,
+        };
+        for years in [1, 7, 30, 60] {
+            let mut seen = Vec::new();
+            for cadence in Cadence::ALL {
+                for at_beginning in [true, false] {
+                    let p = InvestPlan { cadence, at_beginning, years, ..base };
+                    let o = p.outcome();
+                    // The chart's last point, the years table (its last row is `after` at the
+                    // plan's own rate) and today's money at 0% are the same figure.
+                    assert_eq!(p.path().last().map(|x| x.value), Some(o.value));
+                    assert_eq!(p.after(years, p.annual_rate_bp, compounding).value, o.value);
+                    assert_eq!(p.after_real(years, p.annual_rate_bp, compounding, 0).value, o.value);
+                    // In today's money it is the nominal figure deflated, whatever the cadence.
+                    seen.push((o.value, p.after_real(years, p.annual_rate_bp, compounding, 300).value));
+                }
+            }
+            assert!(seen.windows(2).all(|w| w[0] == w[1]), "{compounding:?} {years}: {seen:?}");
+            if years == 1 {
+                assert_eq!(seen[0].0.cents(), want, "{compounding:?}");
+            }
+        }
+    }
+}
