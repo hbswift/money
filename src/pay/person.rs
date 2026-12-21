@@ -55,7 +55,7 @@ fn amounts(k: &Kit, sym: &str, payday: Money, year: Money, deduction: bool) -> [
     [show(payday), show(year)]
 }
 
-pub fn lines(s: &App, k: &Kit, p: &Person, b: &Breakdown) -> El {
+pub fn lines(s: &App, k: &Kit, p: &Person, b: &Breakdown, layout: crate::ui::Layout) -> El {
     let sym = s.symbol();
     let id = p.id;
     let edit = crate::ui::buttons::link(k, "pay/edit-person", format!("Edit {}", p.name), move |s: &mut App, _| s.open_edit_person(id));
@@ -82,7 +82,7 @@ pub fn lines(s: &App, k: &Kit, p: &Person, b: &Breakdown) -> El {
             .fill(if net { theme::selected(k) } else { theme::group(k) })
             .children(amounts(k, sym, payday, year, false))
     };
-    let mut table = col().w_full().pt(10.0).child(labels)
+    let mut table = col().w_full().pt(10.0).gap(layout.size(0.0, 9.0)).child(labels)
         .child(total("pay/gross", "Gross pay", day.gross, b.gross, false));
     let of_kind = |kind: LineKind| p.lines.iter().filter(move |l| l.kind == kind);
     for l in of_kind(LineKind::BeforeTax) {

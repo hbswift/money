@@ -114,12 +114,12 @@ impl App {
 }
 
 /// A label on the left, the setting on the right, a hairline above.
-fn line(k: &Kit, key: &str, label: &str, value: El) -> El {
+fn line(k: &Kit, pad: f32, key: &str, label: &str, value: El) -> El {
     row()
         .key(key.to_owned())
         .w_full()
         .gap(16.0)
-        .py(12.0)
+        .py(pad)
         .items_start()
         .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak)
         .child(text(label.to_owned()).font(k.ty.ui).color(k.c.text_muted).w(200.0).shrink().min_w(110.0).mt(4.0))
@@ -138,7 +138,7 @@ fn reveal_label() -> &'static str {
     if cfg!(target_os = "macos") { "Show in Finder" } else { "Show in folder" }
 }
 
-fn this_book(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
+fn this_book(s: &App, k: &Kit, layer: &mut Vec<El>, pad: f32) -> El {
     let name = s.book_name().to_owned();
     let rename_target = name.clone();
     let rename = small("Rename…").disabled(s.folder_read_only())
@@ -235,19 +235,19 @@ fn this_book(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         .pt(18.0)
         .pb(10.0)
         .child(heading(k, "This book").mb(12.0))
-        .child(line(k, "settings/name", "Name", name_row))
-        .child(line(k, "settings/colour", "Colour", colours))
-        .child(line(k, "settings/icon-line", "Icon", icons_row))
-        .child(line(k, "settings/currency", "Currency", currency))
-        .child(line(k, "settings/password", "Password", security::password(s, k, layer)))
-        .child(line(k, "settings/prices", "Prices", security::prices(s, k, layer)))
-        .child(line(k, "settings/file", "File", file))
-        .children((!s.folder_read_only()).then(|| line(k, "settings/book-backups", "Backups", crate::backups::settings_lines::book_line(s, k))))
+        .child(line(k, pad, "settings/name", "Name", name_row))
+        .child(line(k, pad, "settings/colour", "Colour", colours))
+        .child(line(k, pad, "settings/icon-line", "Icon", icons_row))
+        .child(line(k, pad, "settings/currency", "Currency", currency))
+        .child(line(k, pad, "settings/password", "Password", security::password(s, k, layer)))
+        .child(line(k, pad, "settings/prices", "Prices", security::prices(s, k, layer)))
+        .child(line(k, pad, "settings/file", "File", file))
+        .children((!s.folder_read_only()).then(|| line(k, pad, "settings/book-backups", "Backups", crate::backups::settings_lines::book_line(s, k))))
 }
 
 /// `roomy`: the page is wide enough for the size and date columns too. Near the smallest
 /// window only the book, its file and its actions fit.
-fn all_books(s: &App, k: &Kit, layer: &mut Vec<El>, roomy: bool) -> El {
+fn all_books(s: &App, k: &Kit, layer: &mut Vec<El>, roomy: bool, pad: f32) -> El {
     // A new book is another book: on while this one can't be changed.
     let new = { let _looking = crate::ui::edits::looking(); buttons::section_add("New book…") }.disabled(s.folder_read_only()).on_press(|s: &mut App, _: &mut Tx| s.open_new_book()).build(k).key("settings/new-book");
     let head = |t: &str, w: Option<f32>, end: bool| {
@@ -313,7 +313,7 @@ fn all_books(s: &App, k: &Kit, layer: &mut Vec<El>, roomy: bool) -> El {
             .key(format!("settings/books/{}", e.name))
             .w_full()
             .px(24.0)
-            .py(10.0)
+            .py(pad - 2.0)
             .gap(12.0)
             .items_center()
             .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak)
@@ -387,8 +387,19 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     if s.backups.page {
         return crate::backups::view(s, cx, k, layer);
     }
-    let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
-    let roomy = crate::ui::page_width(cx.window_size().0, sidebar) >= 840.0;
-    let sections = [this_book(s, k, layer), all_books(s, k, layer, roomy), mac::this_mac(s, k, layer)];
-    TopBar::new("Settings").over(page(k, "settings", sections))
+    let layout = crate::ui::Layout::new(s, cx);
+    let pad = layout.size(12.0, 23.0);
+    let book = this_book(s, k, layer, pad);
+    // Leave room for File, Size and Last changed whenever both panels fit.
+    let available = layout.width - layout.gap();
+    let left = (available * 0.48).round().min((available - 840.0).max(590.0));
+    let right = available - left;
+    let books = all_books(s, k, layer, layout.width >= 840.0, pad);
+    let mac = mac::this_mac(s, k, layer, pad);
+    let bar = TopBar::new("Settings");
+    if layout.wide() && right >= 840.0 {
+        let other = col().gap(layout.gap()).child(books).child(mac);
+        return bar.over(layout.page(k, "settings", layout.gap(), [layout.columns(book, left, other)]));
+    }
+    bar.over(page(k, "settings", [book, books, mac]))
 }
