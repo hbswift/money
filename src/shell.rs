@@ -198,10 +198,17 @@ fn toolbar(s: &App, k: &Kit, layer: &mut Vec<El>, mut bar: TopBar, available: f3
     let open = s.sidebar.is_open();
     let mut t = Toolbar::new();
     if !open {
-        t = t.leading(sidebar_toggle(k, false)).leading(crate::books::switcher::view(s, k, layer, true));
+        // Put the toggle and book in the outside margin when they fit.
+        // SplitView starts 8pt past the lights (12pt minimum). Allow
+        // Toolbar's 4pt slot gap and the title's own 8pt left inset.
+        let leading = (inset + 8.0).max(12.0);
+        let controls = row().items_center().gap(4.0)
+            .min_w((margin + theme::PAGE_PAD - leading - 12.0).max(0.0))
+            .child(sidebar_toggle(k, false)).child(crate::books::switcher::view(s, k, layer, true));
+        t = t.leading(controls);
     }
     let mut titles = row().key("toolbar-title").items_center().gap(13.0)
-        .ml(margin + if open { theme::PAGE_PAD - 12.0 } else { 8.0 }).shrink().min_w(0.0)
+        .ml(if open { margin + theme::PAGE_PAD - 12.0 } else { 8.0 }).shrink().min_w(0.0)
         .children(bar.back)
         .child(text(bar.title.clone()).key("toolbar-heading").font(theme::TOOLBAR_TITLE).color(k.c.text_base).role("heading").single_line().truncate().shrink().min_w(0.0));
     // Toolbar::center is pinned across the full band, independent of the
