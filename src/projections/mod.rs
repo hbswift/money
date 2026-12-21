@@ -333,9 +333,7 @@ pub(super) fn view_row(s: &App, k: &Kit, scope: Option<El>) -> El {
         .as_tabs()
         .width(Some(crate::ui::theme::segments_width(k, &labels))).scrolls(false)
         .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| {
-            s.finish_forecast_inputs();
-            s.projections.goals.open = None;
-            s.projections.view = match i { 1 => View::Invest, 2 => View::Goals, _ => View::Scenarios };
+            s.set_projections_view(match i { 1 => View::Invest, 2 => View::Goals, _ => View::Scenarios });
         })
         .build(&crate::ui::theme::segments(k))
         .key("projections/view");
@@ -437,6 +435,20 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     let lower = lower.key("projections/lower").w_full().pt(16.0).border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak);
     let detail = milestones::build(s, k, &projections, snapshot.date, page_w);
     header.over(page(k, "projections", [chart, lower, detail]))
+}
+
+impl App {
+    /// Scenarios, Regular investment or Goals (its list).
+    pub fn set_projections_view(&mut self, view: View) {
+        self.finish_forecast_inputs();
+        self.projections.goals.open = None;
+        self.projections.view = view;
+    }
+
+    /// Back from a goal's own page to the list.
+    pub fn close_goal(&mut self) {
+        self.projections.goals.open = None;
+    }
 }
 
 /// `1 year`, `5 years`.

@@ -371,12 +371,12 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
 }
 
 /// Window-wide keys (`AppSpec::on_key`): the menu commands' shortcuts (`crate::menu`: ⌘1–⌘7
-/// switch screens, ⌘, Settings, ⌘N Add Bill, ⌘U Update Balances), and ⇧⌘B / ⌃⌘S show and hide
-/// the sidebar.
+/// switch screens, ⌘, Settings, ⌘N Add Bill, ⌘U Update Balances), ⇧⌘B / ⌃⌘S show
+/// and hide the sidebar, and Escape undoes the last filter or goes back (`crate::back`).
 pub fn on_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if s.book.is_some() && shell::is_sidebar_toggle(ev) {
         s.sidebar.toggle();
         return true;
     }
-    crate::menu::on_key(s, ev, tx)
+    crate::back::on_escape(s, ev, tx) || crate::menu::on_key(s, ev, tx)
 }

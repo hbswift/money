@@ -784,3 +784,40 @@ fn net_worth_overview_drills_and_review_switch_at_once() {
     assert_eq!(rt.state.networth.overview_page, None);
     assert_lands(&mut rt, "Back from Commodities class detail");
 }
+
+/// Escape goes back at once, from a page, a drill and a filter alike.
+#[test]
+fn escape_lands_at_once() {
+    let held = || App::scene(household::with_goals(crate::model::demo_more::held()), Route::NetWorth);
+    let brokerage = |s: &App| s.data.accounts.iter().find(|a| a.name == "Brokerage").map(|a| a.id);
+    let mut rt = start_with(held());
+    let steps: [(&str, Box<dyn Fn(&mut App, &mut rune::Tx)>); 6] = [
+        ("an account", Box::new(move |s, _| s.networth.account = brokerage(s))),
+        ("a tier", Box::new(|s, _| s.networth.overview_page = Some(crate::networth::OverviewPage::Tier(crate::model::tiers::Tier::Liquid)))),
+        ("a goal", Box::new(|s, _| {
+            s.navigate(Route::Projections);
+            s.set_projections_view(crate::projections::View::Goals);
+            s.projections.goals.open = s.data.goals.first().map(|g| g.id);
+        })),
+        ("Backups", Box::new(|s, tx| s.open_backups(false, tx))),
+        ("a budget's bills", Box::new(|s, _| {
+            s.navigate(Route::Expenses);
+            let c = s.data.categories.first().map(|c| c.id);
+            let span = s.data.window(crate::model::periods::Choice::Last12, s.today).full;
+            s.start_drill(c, span);
+        })),
+        ("a category", Box::new(|s, _| {
+            s.navigate(Route::Expenses);
+            s.expenses.category = s.data.bills.last().map(|b| b.category);
+        })),
+    ];
+    for (what, setup) in steps {
+        arrange(&mut rt, setup);
+        assert!(rt.state.back_step().is_some(), "{what}");
+        rt.key(KeyEvent::from(Key::Escape));
+        rt.physical_input(rune::PhysicalInput::Modifiers(Mods::NONE));
+        rt.frame(DT);
+        assert!(rt.state.back_step().is_none(), "{what}");
+        assert_lands(&mut rt, what);
+    }
+}

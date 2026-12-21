@@ -154,7 +154,7 @@ pub fn budget_line(s: &App, d: &Data, k: &Kit, drill: &super::Drill, ids: &[Bill
     if s.expenses.category == Some(category) {
         let name = category_label(d, category);
         line = line.child(crate::ui::chip::Chip::new(name.clone()).max_width(220.0)
-            .on_remove("expenses/budget-chip/remove", |s: &mut App, _: &mut Tx| s.expenses.category = None)
+            .on_remove("expenses/budget-chip/remove", |s: &mut App, _: &mut Tx| s.clear_bill_category())
             .build(k).key("expenses/budget-chip").label(name));
     }
     line.child(text(dates).font(k.ty.ui).color(k.c.text_muted).single_line())
@@ -190,8 +190,7 @@ fn search(s: &App, k: &Kit) -> El {
         .on_change(|s: &mut App, _: &mut Tx| s.expenses.bills.clear_selection());
     let search = if s.expenses.search.text.is_empty() { search } else {
         search.clear_button().on_action(|s: &mut App, tx: &mut Tx| {
-            s.expenses.search = rune::TextEdit::default();
-            s.expenses.bills.clear_selection();
+            s.clear_bill_search();
             tx.focus("expenses/bills/search", false);
         })
     };

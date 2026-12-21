@@ -1,0 +1,199 @@
+//! Escape goes back (the owner's call, 21 December 2026): each press undoes exactly one thing
+//! on the screen it is pressed on.
+//!
+//! **Where it runs.** The window's key handler (`shell::on_key`, `AppSpec::on_key`), the last
+//! step of Rune's key routing: a menu, a popover, a list of suggestions and a field being
+//! edited have each had the key by then and kept their own Escape. With nothing focused Rune
+//! asks the window *before* an open dialog, so [`on_escape`] checks for one itself
+//! (`menu::dialog_open`, which also covers no book, a locked one and a book job under way).
+//!
+//! **A field, a page's search included:** Escape leaves the field (putting its old value back
+//! where it did before) and keeps what was typed; the next press clears the search.
+//!
+//! **The order** ([`App::back_step`]), only ever what the page shows now:
+//!
+//! 1. what narrows the list in front, narrowest first: on Spending the bill or payee search,
+//!    the payee, the category, then the tags (they narrow the whole page); on Recurring bills
+//!    the payee search or the reminder status; on Cash flow the income or the scheduled source;
+//! 2. what brought the person there: a budget's bills or a Cash flow month's, a month's
+//!    receipts, the just recorded payments, a month opened from Next 12 months. Each ends as
+//!    its own chip or back button ends it and puts back what it set aside. Whatever a drill
+//!    itself chose (a budget's category, linked loan bills only) goes with it;
+//! 3. a page over a tab, by its own back button: an account, a holding, a page under Net
+//!    worth › Overview, a goal, Backups. (A filter behind such a page waits until it is seen.)
+//!
+//! With none of those it does nothing. It never changes the screen, tab, view, period, scope or
+//! horizon (except back to where a drill started, as the drill's own button does), and never
+//! touches anything typed. Every step calls the method its chip or button calls, and only
+//! navigates, so it works in a newer Money's read-only book.
+
+use rune::{Key, KeyEvent, Mods, Tx};
+
+use crate::app::{App, Route};
+use crate::networth::{OverviewPage, Tab};
+
+/// The one thing a press of Escape would undo.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    BillSearch,
+    PayeeSearch,
+    Payee,
+    Category,
+    Tags,
+    SpendingDrill,
+    ReminderSearch,
+    ReminderStatus,
+    IncomeSource,
+    IncomeDrill,
+    RecordedReview,
+    ScheduleSource,
+    ScheduleDrill,
+    ScheduleMonth,
+    Account,
+    Holding,
+    OverviewPage,
+    HoldingKind,
+    Goal,
+    Backups,
+}
+
+/// The window's Escape. Returns whether the key was used.
+pub fn on_escape(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if ev.key != Key::Escape || ev.mods != Mods::default() || tx.text_focused() || crate::menu::dialog_open(s) {
+        return false;
+    }
+    let Some(step) = s.back_step() else { return false };
+    // Once a press: a held Escape goes back once.
+    if !tx.key_repeat() {
+        s.go_back(step, tx);
+        // What it lands is instant, a switch or not, and counted as landed.
+        s.page_switched();
+        tx.instant();
+    }
+    true
+}
+
+impl App {
+    /// What Escape would undo on the page as it is shown, if anything.
+    pub fn back_step(&self) -> Option<Step> {
+        match self.route {
+            Route::NetWorth => self.networth_step(),
+            Route::Expenses => self.expenses_step(),
+            Route::CashFlow => self.cashflow_step(),
+            Route::Projections => {
+                let ui = &self.projections;
+                let goal = ui.goals.open.filter(|_| ui.view == crate::projections::View::Goals);
+                goal.and_then(|id| self.data.goal(id)).map(|_| Step::Goal)
+            }
+            Route::Settings => self.backups.page.then_some(Step::Backups),
+            Route::Overview | Route::Pay | Route::Retirement | Route::Widgets => None,
+        }
+    }
+
+    /// The pages over Net worth's tabs, in the order `networth::view` looks for them.
+    fn networth_step(&self) -> Option<Step> {
+        let ui = &self.networth;
+        if ui.account.is_some_and(|id| self.data.account(id).is_some()) {
+            return Some(Step::Account);
+        }
+        if let Some(key) = &ui.portfolio.group
+            && self.data.portfolio(crate::model::portfolio::By::Holding, None).groups.iter().any(|g| g.key == *key)
+        {
+            return Some(Step::Holding);
+        }
+        if self.data.snapshots.is_empty() {
+            return None;
+        }
+        let page = ui.overview_page.is_some_and(|p| match p {
+            OverviewPage::Class(c) => !self.data.class_contributors(c).is_empty(),
+            OverviewPage::Tier(_) | OverviewPage::Review => true,
+        });
+        if page {
+            return Some(Step::OverviewPage);
+        }
+        (ui.tab == Tab::Holdings && ui.portfolio.kind.is_some() && self.data.has_portfolio()).then_some(Step::HoldingKind)
+    }
+
+    fn expenses_step(&self) -> Option<Step> {
+        use crate::expenses::{View, recurring::Filter};
+        let ui = &self.expenses;
+        match ui.view {
+            View::Spending => self.spending_step(),
+            View::Budgets => None,
+            View::Recurring if self.data.reminders.is_empty() => (!ui.suggest_search.text.is_empty()).then_some(Step::ReminderSearch),
+            View::Recurring => (ui.reminder_filter != Filter::Active).then_some(Step::ReminderStatus),
+        }
+    }
+
+    fn spending_step(&self) -> Option<Step> {
+        let ui = &self.expenses;
+        // The list and its filters show only over dates with a bill (`expenses::spending`).
+        let listed = {
+            let tagged = ui.tags.is_active().then(|| self.data.tagged(&ui.tags));
+            let d = tagged.as_ref().unwrap_or(&self.data);
+            d.has_bills(d.window(ui.choice(self.today), self.today).full, ui.scope)
+        };
+        let bills = !ui.grid_tab && !ui.payees_tab;
+        let drilled = ui.drill.as_ref().and_then(|d| d.category);
+        let steps = [
+            (Step::BillSearch, listed && bills && !ui.search.text.is_empty()),
+            (Step::PayeeSearch, listed && ui.payees_tab && !ui.payee_search.text.is_empty()),
+            (Step::Payee, listed && bills && ui.payee.is_some()),
+            (Step::Category, listed && !ui.grid_tab && ui.category.is_some() && ui.category != drilled),
+            (Step::Tags, ui.tags.is_active() && !self.data.bills.is_empty()),
+            (Step::SpendingDrill, ui.drill.is_some()),
+        ];
+        steps.into_iter().find(|(_, on)| *on).map(|(step, _)| step)
+    }
+
+    fn cashflow_step(&self) -> Option<Step> {
+        use crate::cashflow::View;
+        let ui = &self.cashflow;
+        match ui.view {
+            View::Months | View::Next12Months => None,
+            View::Income if ui.review_batch.is_some() => Some(Step::RecordedReview),
+            View::Income => {
+                let span = self.cashflow_span();
+                if ui.source.is_some() && self.data.receipts.iter().any(|r| span.contains(r.date)) {
+                    Some(Step::IncomeSource)
+                } else {
+                    ui.drill.is_some().then_some(Step::IncomeDrill)
+                }
+            }
+            View::Schedules if self.data.income_schedules.is_empty() => None,
+            View::Schedules if ui.schedules_source.is_some() => Some(Step::ScheduleSource),
+            View::Schedules if ui.schedules_drill.is_some() => Some(Step::ScheduleDrill),
+            View::Schedules => ui.schedules_month.is_some().then_some(Step::ScheduleMonth),
+        }
+    }
+
+    /// Does `step` as the page's own chip, clear button or back button does.
+    fn go_back(&mut self, step: Step, tx: &mut Tx) {
+        match step {
+            Step::BillSearch => self.clear_bill_search(),
+            Step::PayeeSearch => self.reset_payee_search(),
+            Step::Payee => self.clear_payee(),
+            Step::Category => self.clear_bill_category(),
+            Step::Tags => self.clear_tag_filter(),
+            Step::SpendingDrill => self.leave_drill(),
+            Step::ReminderSearch => self.expenses.suggest_search = Default::default(),
+            Step::ReminderStatus => self.expenses.reminder_filter = Default::default(),
+            Step::IncomeSource => self.show_all_income_sources(),
+            Step::IncomeDrill => self.end_income_drill(),
+            Step::RecordedReview => self.end_recorded_review(None),
+            Step::ScheduleSource => self.show_all_schedule_sources(),
+            Step::ScheduleDrill => self.return_to_ahead(tx),
+            Step::ScheduleMonth => self.show_all_schedule_dates(),
+            Step::Account => self.close_account(),
+            Step::Holding => self.close_holding_group(),
+            Step::OverviewPage => self.close_overview_page(),
+            Step::HoldingKind => self.clear_holding_kind(),
+            Step::Goal => self.close_goal(),
+            Step::Backups => self.close_backups(),
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "back_tests.rs"]
+mod tests;

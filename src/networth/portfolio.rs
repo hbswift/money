@@ -82,8 +82,8 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> El {
     let mut lead = row().grow(1.0).gap(12.0).items_center()
         .child(text(title.clone()).font(theme::SECTION_TITLE).color(k.c.text_base).role("heading"));
     if let Some(kd) = st.kind {
-        lead = lead.child(crate::ui::chip::Chip::new(kd.label()).on_remove("networth/portfolio/kind-remove", crate::instant::switching(|s: &mut App, _: &mut Tx| s.networth.portfolio.kind = None)).build(k).key("networth/portfolio/kind-chip"))
-            .child(crate::ui::buttons::section_action("All kinds").on_press(crate::instant::switching(|s: &mut App, _: &mut Tx| s.networth.portfolio.kind = None)).build(k).key("networth/portfolio/all-kinds"));
+        lead = lead.child(crate::ui::chip::Chip::new(kd.label()).on_remove("networth/portfolio/kind-remove", crate::instant::switching(|s: &mut App, _: &mut Tx| s.clear_holding_kind())).build(k).key("networth/portfolio/kind-chip"))
+            .child(crate::ui::buttons::section_action("All kinds").on_press(crate::instant::switching(|s: &mut App, _: &mut Tx| s.clear_holding_kind())).build(k).key("networth/portfolio/all-kinds"));
     }
     let mut trail = row().gap(14.0).items_center().flex_wrap();
     if !compact {
@@ -329,7 +329,7 @@ pub fn group_page(s: &App, k: &Kit, g: &Group, p: &Portfolio) -> crate::ui::Scre
     let sym = s.symbol();
     let members = d.group_members(&g.members);
     let back = crate::ui::buttons::back("Holdings")
-        .on_press(crate::instant::switching(|s: &mut App, _: &mut Tx| s.networth.portfolio.group = None)).build(k).key("networth/portfolio/back");
+        .on_press(crate::instant::switching(|s: &mut App, _: &mut Tx| s.close_holding_group())).build(k).key("networth/portfolio/back");
     let add = crate::ui::buttons::primary("Add holding").icon(&icons::PLUS)
         .on_press(|s: &mut App, tx: &mut Tx| s.open_choose_holding_account(tx)).build(k).key("networth/portfolio/group-add");
     let ticker = g.kind == Some(KindKey::Ticker);

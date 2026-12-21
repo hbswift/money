@@ -94,7 +94,7 @@ pub fn list(s: &App, d: &Data, k: &Kit, w: &Window, r: Payees, width: f32) -> El
         let category = ui.category.map(|c| category_label(d, c)).unwrap_or_default();
         return EmptyState::new(format!("No payees in {category} {within}"), "")
             .icon(&icons::EXPENSES).short()
-            .before_action("expenses/payees/all-categories", "Show all categories", |s: &mut App, _: &mut Tx| s.expenses.category = None)
+            .before_action("expenses/payees/all-categories", "Show all categories", |s: &mut App, _: &mut Tx| s.clear_bill_category())
             .build(k).key("expenses/payees/none");
     }
     let compact = width < 682.0;
@@ -236,7 +236,7 @@ pub fn drill_line(s: &App, d: &Data, k: &Kit, key: &str, ids: &[BillId]) -> El {
         .map_or_else(|| "No payee".to_owned(), |b| payees::label(&payees::tidy(&b.payee), key, d.bills.iter().any(|b| b.payee.trim().is_empty())));
     let sum: crate::model::Money = ids.iter().filter_map(|id| d.bill(*id)).map(|b| b.amount).sum();
     let chip = crate::ui::chip::Chip::new(label.clone()).max_width(220.0)
-        .on_remove("expenses/payee-chip/remove", crate::instant::switching(|s: &mut App, _: &mut Tx| s.expenses.payee = None))
+        .on_remove("expenses/payee-chip/remove", crate::instant::switching(|s: &mut App, _: &mut Tx| s.clear_payee()))
         .build(k)
         .key("expenses/payee-chip");
     let summary = format!("{}  \u{b7}  {}", crate::model::book::plural(ids.len(), "bill"), sum.format(s.symbol()));
@@ -279,7 +279,16 @@ impl App {
 
     /// Clear search: the payee list again, focus back in the search.
     pub fn clear_payee_search(&mut self, tx: &mut Tx) {
-        self.expenses.payee_search = rune::TextEdit::default();
+        self.reset_payee_search();
         tx.focus("expenses/payees/search", false);
+    }
+
+    pub fn reset_payee_search(&mut self) {
+        self.expenses.payee_search = rune::TextEdit::default();
+    }
+
+    /// Every payee's bills in the list again.
+    pub fn clear_payee(&mut self) {
+        self.expenses.payee = None;
     }
 }

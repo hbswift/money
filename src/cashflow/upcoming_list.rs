@@ -25,6 +25,17 @@ fn upcoming_max_visible(s: &App, compact: bool) -> usize {
 }
 
 impl App {
+    /// Upcoming payments on every date (a month drill's way back goes with its month).
+    pub fn show_all_schedule_dates(&mut self) {
+        self.cashflow.schedules_month = None;
+        self.cashflow.schedules_drill = None;
+    }
+
+    /// Upcoming payments from every source.
+    pub fn show_all_schedule_sources(&mut self) {
+        self.cashflow.schedules_source = None;
+    }
+
     /// Opens `month` in Upcoming payments (clearing any source filter), scrolls the
     /// virtualized list so `(schedule, nominal)` is centered and mounted, and focuses the row.
     pub fn reveal_upcoming_payment(
@@ -90,8 +101,7 @@ pub(super) fn upcoming_section(s: &App, k: &Kit, layer: &mut Vec<El>, order: &[S
                     s.open_choose_month();
                 } else if id == "all" {
                     let had_drill = s.cashflow.schedules_drill.is_some();
-                    s.cashflow.schedules_month = None;
-                    s.cashflow.schedules_drill = None;
+                    s.show_all_schedule_dates();
                     if had_drill {
                         s.land_switch(tx);
                     }

@@ -399,12 +399,7 @@ pub(super) fn view_row(s: &App, k: &Kit) -> El {
         .scrolls(false)
         .on_pick_now(|s: &mut App, i: usize, tx: &mut Tx| {
             if let Some(t) = Tab::ALL.get(i) {
-                s.networth.tab = *t;
-                s.networth.account = None;
-                s.networth.portfolio.group = None;
-                s.networth.overview_page = None;
-                s.networth.overview_tip = None;
-                s.reset_networth_scroll(tx);
+                s.set_networth_tab(*t, tx);
             }
         })
         .build(&crate::ui::theme::segments(k))

@@ -60,6 +60,26 @@ impl App {
         }
     }
 
+    /// Every bill in the list again, whatever was searched for.
+    pub fn clear_bill_search(&mut self) {
+        self.expenses.search = rune::TextEdit::default();
+        self.expenses.bills.clear_selection();
+    }
+
+    /// Every category in the list again.
+    pub fn clear_bill_category(&mut self) {
+        self.expenses.category = None;
+    }
+
+    /// Ends a drill the way its line on the page does: a budget's bills go back to Budgets, a
+    /// Cash flow month's dates come off Spending.
+    pub fn leave_drill(&mut self) {
+        match &self.expenses.drill {
+            Some(d) if d.category.is_some() => self.set_expenses_view(super::View::Budgets),
+            _ => self.end_drill(),
+        }
+    }
+
     /// Show bill: the bill's calendar year, the bill selected and in view. A filter that would
     /// hide it (Utilities only, a category, tags, a payee, a search, linked bills only) is
     /// cleared first, so what is selected is shown.

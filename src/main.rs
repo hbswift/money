@@ -4,6 +4,7 @@
 
 mod exit;
 mod activity;
+mod back;
 mod app;
 mod backups;
 mod books;

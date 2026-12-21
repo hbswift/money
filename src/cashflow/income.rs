@@ -285,7 +285,7 @@ pub fn page(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> Vec<El> {
             .child(header.child(row().w(amount_w).justify_end().child(small("Amount"))).child(el().w(if compact { 18.0 } else { 27.0 })))
             .child(col().w_full().gap(6.0).items_center().py(18.0)
                 .child(text(words).font(k.ty.ui_medium).color(k.c.text_base))
-                .child(crate::ui::buttons::section_action("Show all sources").on_press(|s: &mut App, _: &mut Tx| s.cashflow.source = None).build(k).key("cashflow/source-all")))
+                .child(crate::ui::buttons::section_action("Show all sources").on_press(|s: &mut App, _: &mut Tx| s.show_all_income_sources()).build(k).key("cashflow/source-all")))
     } else {
         receipts_table(s, k, &shown, &order, compact, visible)
     };
@@ -305,6 +305,13 @@ pub fn page(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> Vec<El> {
 
 fn recent_present(s: &App) -> bool {
     !s.data.receipts.is_empty()
+}
+
+impl App {
+    /// Income from every source.
+    pub fn show_all_income_sources(&mut self) {
+        self.cashflow.source = None;
+    }
 }
 
 /// No income in the period (22 / 120): what to record, and the bills that already count.

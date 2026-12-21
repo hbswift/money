@@ -69,7 +69,7 @@ impl App {
 pub fn view(s: &App, k: &Kit, g: &Goal) -> Screen {
     let sym = s.symbol();
     let back = crate::ui::buttons::back("Goals")
-        .on_press(crate::instant::switching(|s: &mut App, _: &mut Tx| s.projections.goals.open = None)).build(k).key("projections/goal-page/back");
+        .on_press(crate::instant::switching(|s: &mut App, _: &mut Tx| s.close_goal())).build(k).key("projections/goal-page/back");
     let id = g.id;
     let update = crate::ui::buttons::primary("Update balances").on_press(move |s: &mut App, tx: &mut Tx| s.update_balances_for_goal(id, tx)).build(k).key("projections/goal-page/update");
     let edit = crate::ui::buttons::secondary("Edit goal").on_press(move |s: &mut App, _: &mut Tx| s.open_goal_form(Some(id))).build(k).key("projections/goal-page/edit");

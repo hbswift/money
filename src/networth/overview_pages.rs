@@ -45,10 +45,7 @@ pub(super) fn back_bar(s: &App, k: &Kit, title: impl Into<String>) -> TopBar {
         .control_size(rune_kit::ControlSize::Regular)
         .press_on_return(true)
         .help("Back to Net worth overview")
-        .on_press(crate::instant::switching(|s: &mut App, _: &mut Tx| {
-            s.networth.overview_tip = None;
-            s.networth.overview_page = None;
-        }))
+        .on_press(crate::instant::switching(|s: &mut App, _: &mut Tx| s.close_overview_page()))
         .build(&link)
         .ml(-16.0)
         .mr(-5.0)

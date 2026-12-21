@@ -13,6 +13,32 @@ impl App {
         tx.scroll_to_instant("networth/page", 0.0, 0.0);
     }
 
+    /// One of Net worth's tabs, at its start: any page open over it goes.
+    pub fn set_networth_tab(&mut self, tab: super::Tab, tx: &mut rune::Tx) {
+        self.networth.tab = tab;
+        self.networth.account = None;
+        self.networth.portfolio.group = None;
+        self.networth.overview_page = None;
+        self.networth.overview_tip = None;
+        self.reset_networth_scroll(tx);
+    }
+
+    /// Back from a page under Overview (a tier, a class, Review accounts).
+    pub fn close_overview_page(&mut self) {
+        self.networth.overview_tip = None;
+        self.networth.overview_page = None;
+    }
+
+    /// Back from a holding's own page to the Holdings tab.
+    pub fn close_holding_group(&mut self) {
+        self.networth.portfolio.group = None;
+    }
+
+    /// Holdings of every kind again.
+    pub fn clear_holding_kind(&mut self) {
+        self.networth.portfolio.kind = None;
+    }
+
     /// Opens the "Add account" dialog with an empty form.
     pub fn open_add_account(&mut self) {
         self.networth.add = Some(AddAccount::default());
