@@ -40,7 +40,8 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, width: f32, report: &Overview
             format!("No balances recorded on {}", report.date.short()),
             "Edit this snapshot to record balances for your accounts.",
         )
-        .icon(&icons::NET_WORTH);
+        .icon(&icons::NET_WORTH)
+        .press_on_return();
         if !s.read_only() {
             let sid = report.snapshot_id;
             empty = empty.action("networth/overview/edit-empty-snap", "Edit snapshot\u{2026}", move |s: &mut App, _: &mut Tx| {

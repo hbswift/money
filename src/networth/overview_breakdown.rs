@@ -476,7 +476,7 @@ fn no_positive_assets_empty(s: &App, k: &Kit, report: &OverviewReport) -> El {
     } else {
         "Record a balance above zero to see the asset breakdown.".to_owned()
     };
-    let mut empty = EmptyState::new("No positive asset balances", msg).icon(&icons::NET_WORTH);
+    let mut empty = EmptyState::new("No positive asset balances", msg).icon(&icons::NET_WORTH).press_on_return();
     if !s.read_only() {
         if has_active_assets {
             empty = empty.action("networth/overview/empty-update", "Update balances\u{2026}", |s: &mut App, _: &mut Tx| {

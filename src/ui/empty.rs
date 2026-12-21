@@ -23,11 +23,19 @@ pub struct EmptyState {
     before: Option<Action>,
     glyph: Option<&'static Icon>,
     short: bool,
+    on_return: bool,
 }
 
 impl EmptyState {
     pub fn new(title: impl Into<String>, message: impl Into<String>) -> EmptyState {
-        EmptyState { title: title.into(), message: message.into(), icon: None, action: None, before: None, glyph: None, short: false }
+        EmptyState { title: title.into(), message: message.into(), icon: None, action: None, before: None, glyph: None, short: false, on_return: false }
+    }
+
+    /// Lets Return activate the primary button while focused (opt-in so dialogs using
+    /// `EmptyState` keep Return for their default button).
+    pub fn press_on_return(mut self) -> Self {
+        self.on_return = true;
+        self
     }
 
     pub fn icon(mut self, i: &'static Icon) -> Self {
@@ -43,9 +51,9 @@ impl EmptyState {
     }
 
     pub fn action<S: 'static>(mut self, key: &str, label: &str, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
-        let (key, label, glyph) = (key.to_owned(), label.to_owned(), self.glyph);
+        let (key, label, glyph, on_return) = (key.to_owned(), label.to_owned(), self.glyph, self.on_return);
         self.action = Some(Box::new(move |k: &Kit| {
-            let b = Button::new(label).variant(ButtonVariant::Contrast).press_on_return(true).disabled(super::edits::locked()).on_press(f);
+            let b = Button::new(label).variant(ButtonVariant::Contrast).press_on_return(on_return).disabled(super::edits::locked()).on_press(f);
             match glyph { Some(g) => b.icon(g), None => b }.build(k).key(key)
         }));
         self
@@ -54,8 +62,8 @@ impl EmptyState {
     /// A quieter button (neutral, with a leading icon) for a next step that isn't the
     /// screen's main one (the Backups page's "Import a Money file…").
     pub fn neutral_action<S: 'static>(mut self, key: &str, label: &str, glyph: &'static Icon, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
-        let (key, label) = (key.to_owned(), label.to_owned());
-        self.action = Some(Box::new(move |k: &Kit| Button::new(label).variant(ButtonVariant::Neutral).icon(glyph).press_on_return(true).disabled(super::edits::locked()).on_press(f).build(k).key(key)));
+        let (key, label, on_return) = (key.to_owned(), label.to_owned(), self.on_return);
+        self.action = Some(Box::new(move |k: &Kit| Button::new(label).variant(ButtonVariant::Neutral).icon(glyph).press_on_return(on_return).disabled(super::edits::locked()).on_press(f).build(k).key(key)));
         self
     }
 

@@ -136,12 +136,13 @@ pub(super) fn class_page(
                     None => el().h(row_h),
                 },
             );
+        let visible = if compact { 8 } else { 12 };
         table = table.child(
             k.scroll_bar(
                 col()
                     .key("networth/overview/class-scroll")
                     .w_full()
-                    .h(row_h * 12.0)
+                    .h(row_h * visible as f32)
                     .scroll(ScrollSpec::default())
                     .child(vrows),
             ),
@@ -163,7 +164,8 @@ pub(super) fn class_page(
             }
         }
     } else {
-        let card_h = 200.0;
+        // Measure-verified card slot height (219-248 pt card + 16 pt gap between cards).
+        let card_h = if narrow { 284.0 } else { 264.0 };
         let items = Rc::new(splits.clone());
         let (keys, kit, sym_rc) = (items.clone(), k.clone(), Rc::new(sym.to_owned()));
         let colors: Rc<Vec<(rune::Color, rune::Color)>> = Rc::new(
@@ -185,23 +187,28 @@ pub(super) fn class_page(
                 card_h,
                 move |_: &App, i| {
                     keys.get(i)
-                        .map_or_else(|| format!("networth/overview/reconcile-r-{i}"), |c| format!("networth/overview/reconcile-{}", c.account))
+                        .map_or_else(|| format!("networth/overview/reconcile-r-{i}"), |c| format!("networth/overview/reconcile-slot-{}", c.account))
                         .into()
                 },
                 move |_: &App, i| match (items.get(i), colors.get(i)) {
                     (Some(c), Some(&(p_col, s_col))) => match c.split {
-                        Some(sp) => split_reconciliation_colored(&kit, &sym_rc, c, sp, p_col, s_col, narrow),
+                        Some(sp) => col()
+                            .w_full()
+                            .h(card_h)
+                            .pb(16.0)
+                            .child(split_reconciliation_colored(&kit, &sym_rc, c, sp, p_col, s_col, narrow)),
                         None => el().h(card_h),
                     },
                     _ => el().h(card_h),
                 },
             );
+        let box_h = if compact { 320.0 } else { card_h * 2.0 };
         body = body.child(
             k.scroll_bar(
                 col()
                     .key("networth/overview/reconcile-scroll")
                     .w_full()
-                    .h(card_h * 3.0)
+                    .h(box_h)
                     .scroll(ScrollSpec::default())
                     .child(vcards),
             ),

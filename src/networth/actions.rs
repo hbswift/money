@@ -205,6 +205,12 @@ impl App {
         let target = ed.target;
         let preview_bal = ed.preview_balance;
         let was_page = self.networth.overview_page;
+        let prev_class_idx = match (target, was_page) {
+            (ChoicesTarget::Direct(id), Some(OverviewPage::Class(c))) => {
+                self.data.class_contributors(c).iter().position(|x| x.account == id)
+            }
+            _ => None,
+        };
         match target {
             ChoicesTarget::Direct(id) => {
                 if self.data.account(id).is_none() {
@@ -275,8 +281,11 @@ impl App {
                     let contribs = self.data.class_contributors(c);
                     if contribs.iter().any(|x| x.account == id) {
                         ret
-                    } else if let Some(first) = contribs.first() {
-                        Some(format!("networth/overview/class-change-{}", first.account))
+                    } else if let Some(neighbor) = prev_class_idx
+                        .and_then(|i| contribs.get(i).or_else(|| contribs.last()))
+                        .or_else(|| contribs.first())
+                    {
+                        Some(format!("networth/overview/class-change-{}", neighbor.account))
                     } else {
                         Some("networth/overview/back".to_owned())
                     }

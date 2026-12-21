@@ -341,6 +341,28 @@ fn duplicate_snapshot_id_is_deduplicated_on_normalize() {
     d.normalize();
     assert_ne!(d.snapshots[0].id, d.snapshots[1].id);
     assert_eq!(d.latest_snapshot().unwrap().id, SnapshotId(u64::MAX));
+
+    // Saved vs grew `paid_in` on an unambiguous adjacent pair `[Jan(41), Feb(42), Mar(41)]` is preserved across dedup and prune.
+    let mut d2 = Data::new_file();
+    let a = d2.add_account("Checking", AccountCategory::Cash);
+    d2.snapshots = vec![
+        Snapshot { id: SnapshotId(41), date: on(2026, 1, 1), note: String::new(), balances: vec![Balance { account: a, amount: Money::from_units(100), by: Default::default() }] },
+        Snapshot { id: SnapshotId(42), date: on(2026, 2, 1), note: String::new(), balances: vec![Balance { account: a, amount: Money::from_units(600), by: Default::default() }] },
+        Snapshot { id: SnapshotId(41), date: on(2026, 3, 1), note: String::new(), balances: vec![Balance { account: a, amount: Money::from_units(700), by: Default::default() }] },
+    ];
+    d2.paid_in.push(crate::model::saved::PaidIn {
+        account: a,
+        from: SnapshotId(41),
+        to: SnapshotId(42),
+        amount: Some(Money::from_units(500)),
+        adjustment: None,
+    });
+    d2.normalize();
+    d2.prune_paid_in();
+    assert_eq!(d2.paid_in.len(), 1, "unambiguous Jan->Feb contribution survives dedup and prune");
+    assert_eq!(d2.paid_in[0].from, d2.snapshots[0].id);
+    assert_eq!(d2.paid_in[0].to, d2.snapshots[1].id);
+    assert_ne!(d2.snapshots[0].id, d2.snapshots[2].id);
 }
 
 #[test]
@@ -388,4 +410,46 @@ fn overdraft_and_credit_debt_copy_stays_accurate() {
     assert_eq!(rep3.tier(Tier::Investable).net, Money::from_units(1_120));
     let mem = rep3.tier_membership_summary(Tier::Investable);
     assert_eq!(mem, "Includes Checking, plus Visa credit.");
+
+    // 4. Fallback debt summary + overdraft separates sentences with a period.
+    let mut d4 = household::household();
+    let chk4 = acc_id(&d4, "Everyday Checking");
+    let visa4 = acc_id(&d4, "Visa Signature");
+    if let Some(last) = d4.snapshots.last_mut() {
+        for b in &mut last.balances {
+            if b.account == chk4 { b.amount = Money::from_units(-50); }
+            if b.account == visa4 { b.amount = Money::from_units(-120); }
+        }
+    }
+    let s4 = d4.net_worth_overview().unwrap().debt_summary("$");
+    assert!(s4.contains(". Your Everyday Checking overdraft ($50.00)"), "fallback + overdraft needs period: {s4}");
+
+    // 5. Four credits do not repeat "credit", and $0.00 recorded debt is never erased.
+    let mut d5 = Data::new_file();
+    let mut b5 = Vec::new();
+    for i in 1..=4 {
+        let id = d5.add_account(&format!("Card {i}"), AccountCategory::CreditCard);
+        b5.push(Balance { account: id, amount: Money::from_units(-10 * i), by: Default::default() });
+    }
+    d5.upsert_snapshot(on(2026, 11, 1), "", b5);
+    let m5 = d5.net_worth_overview().unwrap().tier_membership_summary(Tier::Liquid);
+    assert_eq!(m5, "No assets, plus 4 credits (Credit card).");
+
+    let mut d6 = Data::new_file();
+    let v0 = d6.add_account("Visa", AccountCategory::CreditCard);
+    d6.upsert_snapshot(on(2026, 11, 1), "", vec![Balance { account: v0, amount: Money::ZERO, by: Default::default() }]);
+    assert_eq!(d6.net_worth_overview().unwrap().tier_membership_summary(Tier::Liquid), "No assets, less Visa.");
+
+    // 6. Colliding archived + active debt names across different tiers fall back to exact amounts.
+    let mut d7 = Data::new_file();
+    let old_v = d7.add_account("Visa", AccountCategory::CreditCard);
+    d7.set_archived(old_v, true);
+    let new_v = d7.add_account("Visa", AccountCategory::CreditCard);
+    d7.set_breakdown(new_v, Some(Breakdown { starts_at: Some(Tier::Total), asset_class: None, split: None }));
+    d7.upsert_snapshot(on(2026, 11, 1), "", vec![
+        Balance { account: old_v, amount: Money::from_units(100), by: Default::default() },
+        Balance { account: new_v, amount: Money::from_units(200), by: Default::default() },
+    ]);
+    let s7 = d7.net_worth_overview().unwrap().debt_summary("$");
+    assert!(s7.starts_with("Debts deducted"), "duplicate debt names across tiers must disambiguate: {s7}");
 }

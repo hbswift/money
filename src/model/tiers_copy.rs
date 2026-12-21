@@ -54,7 +54,8 @@ impl OverviewReport {
                 return od_sentence;
             }
             let base = self.liabilities_summary(debts, sym);
-            return format!("{base} {od_sentence}");
+            let sep = if base.ends_with('.') { " " } else { ". " };
+            return format!("{base}{sep}{od_sentence}");
         }
         self.liabilities_summary(debts, sym)
     }
@@ -94,7 +95,7 @@ impl OverviewReport {
     pub fn tier_membership_summary(&self, tier: Tier) -> String {
         let tr = self.tier(tier);
         let assets = summarize_entries(&tr.asset_entries, "asset", "assets");
-        let owed_list: Vec<TierEntry> = tr.debt_entries.iter().filter(|d| d.amount.is_positive()).cloned().collect();
+        let owed_list: Vec<TierEntry> = tr.debt_entries.iter().filter(|d| !d.amount.is_negative()).cloned().collect();
         let credit_list: Vec<TierEntry> = tr.debt_entries.iter().filter(|d| d.amount.is_negative()).cloned().collect();
         let owed = summarize_entries(&owed_list, "debt", "debts");
         let credit = summarize_entries(&credit_list, "credit", "credits");
@@ -108,7 +109,11 @@ impl OverviewReport {
             parts.push(format!("less {d}"));
         }
         if let Some(c) = credit {
-            parts.push(format!("plus {c} credit"));
+            if credit_list.len() <= 3 {
+                parts.push(format!("plus {c} credit"));
+            } else {
+                parts.push(format!("plus {c}"));
+            }
         }
         if parts.len() == 1 {
             parts.push("no debts".to_owned());
@@ -185,6 +190,15 @@ fn default_debts_sentence(debts: &[TierEntry]) -> String {
 }
 
 fn exception_debts_sentence(debts: &[TierEntry]) -> Option<String> {
+    // If two debts share a name across different tiers (e.g. an archived card and a new active
+    // card with the same name), naming them would read ambiguously — fall back to exact amounts.
+    for (i, a) in debts.iter().enumerate() {
+        for b in &debts[i + 1..] {
+            if a.starts_at != b.starts_at && a.name.eq_ignore_ascii_case(&b.name) {
+                return None;
+            }
+        }
+    }
     let liq: Vec<_> = debts.iter().filter(|d| d.starts_at == Tier::Liquid).collect();
     let inv: Vec<_> = debts.iter().filter(|d| d.starts_at == Tier::Investable).collect();
     let tot: Vec<_> = debts.iter().filter(|d| d.starts_at == Tier::Total).collect();

@@ -487,4 +487,52 @@ fn large_balances_largest_text_a11y_summary_and_virtualized_150_accounts() {
     frames(&mut rt_many, 2);
     assert!(rt_many.duplicate_keys().is_empty());
     assert!(rt_many.find("networth/overview/class-scroll").is_some(), "150 class contributors virtualized");
+    // Scroll near the bottom (account 140), move it out of Cash, and confirm focus lands on surviving neighbor 141.
+    let id140 = rt_many.state.data.accounts[140].id;
+    let id141 = rt_many.state.data.accounts[141].id;
+    rt_many.update(|_, tx| tx.scroll_to_instant("networth/overview/class-scroll", 0.0, 140.0 * 44.0));
+    frames(&mut rt_many, 3);
+    rt_many.click(&format!("networth/overview/class-change-{id140}"));
+    frames(&mut rt_many, 2);
+    rt_many.update(|s, _| s.networth.choices.as_mut().unwrap().primary_class = AssetClass::Other);
+    rt_many.click("networth/choices/submit");
+    frames(&mut rt_many, 3);
+    assert_eq!(focused_key(&rt_many).as_deref(), Some(format!("networth/overview/class-change-{id141}").as_str()));
+
+    // 4. >24 split accounts virtualize reconciliation cards cleanly with zero vertical overlap.
+    let mut d_sp = Data::new_file();
+    let mut sp_bals = Vec::new();
+    for i in 0..28 {
+        let id = d_sp.add_account(&format!("Split Fund {i:02}"), AccountCategory::Investment);
+        d_sp.set_breakdown(id, Some(Breakdown {
+            starts_at: None,
+            asset_class: None,
+            split: Some(ClassSplit { second_class: AssetClass::Commodities, share_bps: 2500 }),
+        }));
+        sp_bals.push(Balance { account: id, amount: Money::from_units(10_000 + i as i64 * 100), by: Default::default() });
+    }
+    d_sp.upsert_snapshot(on(2026, 11, 1), "", sp_bals);
+    let mut app_sp = App::scene(d_sp, Route::NetWorth);
+    app_sp.networth.overview_page = Some(OverviewPage::Class(AssetClass::Commodities));
+    let mut rt_sp = runtime(app_sp);
+    rt_sp.frame(0.0);
+    assert!(rt_sp.duplicate_keys().is_empty());
+    assert!(rt_sp.find("networth/overview/reconcile-scroll").is_some(), "28 split cards virtualized");
+    let mut cards: Vec<[f32; 4]> = rt_sp
+        .elements()
+        .into_iter()
+        .filter(|e| {
+            e.key.as_deref().is_some_and(|k| {
+                k.starts_with("networth/overview/reconcile-")
+                    && !k.starts_with("networth/overview/reconcile-slot-")
+                    && k.chars().last().is_some_and(|c| c.is_ascii_digit())
+            })
+        })
+        .map(|e| e.rect)
+        .collect();
+    cards.sort_by(|a, b| a[1].total_cmp(&b[1]));
+    assert!(cards.len() >= 2, "at least two split cards mounted in viewport");
+    for pair in cards.windows(2) {
+        assert!(pair[0][1] + pair[0][3] <= pair[1][1] + 0.5, "virtualized split cards must not overlap: {:?} vs {:?}", pair[0], pair[1]);
+    }
 }
