@@ -80,7 +80,7 @@ pub fn view(s: &App, k: &Kit, g: &Goal) -> Screen {
         body = body.child(col().w_full().gap(12.0).child(head)
             .child(text("Update the accounts for this goal.").font(k.ty.ui).color(k.c.warning.fg).wrap())
             .child(text(account_names(s, g)).font(k.ty.small).color(k.c.text_muted).wrap()));
-        return TopBar::new(g.name.clone()).back(back).action(update).over(page(k, "projections-goal", [body]));
+        return TopBar::new(g.name.clone()).back(back).action(update).fixed_row(super::view_row(s, k, None)).over(page(k, "projections-goal", [body]));
     };
     let tenths = st.percent_tenths(g.target);
     let due = g.due().map_or(String::new(), |d| format!(" by {} {}", d.month_long(), d.year()));
@@ -106,7 +106,7 @@ pub fn view(s: &App, k: &Kit, g: &Goal) -> Screen {
         cards = cards.child(k.focus_ring(row().key(format!("projections/goal-page/account-{aid}")).w_full().padding(16.0).gap(12.0).items_center()
             .radius(14.0).fill(theme::card_fill(k)).border(1.0, k.c.border_weak)
             .role("button").label(format!("Open {}, {}", a.name, balance.format(sym))).focusable(true).press_on_return().cursor(rune::Cursor::Pointer).hover_fill(k.c.hover)
-            .on_press(crate::instant::switching(move |s: &mut App, _: &mut Tx| { s.navigate(Route::NetWorth); s.open_account(aid); }))
+            .on_press(crate::instant::switching(move |s: &mut App, _: &mut Tx| { s.navigate(Route::NetWorth); s.networth.tab = crate::networth::Tab::Accounts; s.open_account(aid); }))
             .child(crate::ui::badges::account(k, a.category, &a.name).disc(30.0))
             .child(col().grow(1.0).w(0.0).gap(2.0)
                 .child(text(if a.archived { format!("{} (Archived)", a.name) } else { a.name.clone() }).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate())
@@ -154,5 +154,5 @@ pub fn view(s: &App, k: &Kit, g: &Goal) -> Screen {
         .child(icon(&icons::INFO, 14.0).color(k.c.icon_muted))
         .child(text(note(s, g, &st)).font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).w(0.0)));
     body = body.child(lower);
-    TopBar::new(g.name.clone()).back(back).action(update).over(page(k, "projections-goal", [body]))
+    TopBar::new(g.name.clone()).back(back).action(update).fixed_row(super::view_row(s, k, None)).over(page(k, "projections-goal", [body]))
 }

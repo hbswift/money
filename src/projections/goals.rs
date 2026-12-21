@@ -145,11 +145,7 @@ fn question(s: &App, k: &Kit, layer: &mut Vec<El>, projections: &[Projection], s
     let field = col().w(148.0).child(field).children(typed.error.clone().or_else(|| (s.projections.goals.target.is_some() && target.is_none() && typed.parse(sym, false).is_ok()).then(|| "Enter a positive amount.".to_owned()))
         .map(|e| text(e).font(k.ty.small).color(k.c.danger.fg).role("alert").wrap()));
     let title = text("Net worth target").font(theme::body(20.0, 650.0, 26.0)).color(k.c.text_base).role("heading");
-    let head = if compact {
-        col().w_full().gap(7.0).child(row().gap(12.0).items_center().child(title).child(field)).child(super::chart::horizon(s, k))
-    } else {
-        row().w_full().gap(16.0).items_center().child(title).child(field).child(el().grow(1.0)).child(super::chart::horizon(s, k))
-    };
+    let head = row().w_full().gap(12.0).items_center().flex_wrap().child(title).child(field);
     let years = s.projections.horizon;
     let end = start.add_months(years as i32 * 12);
     let h = |t: String, end: bool| { let x = text(t).font(k.ty.small).color(k.c.text_muted).w(0.0).single_line(); if end { x.align(Align::End) } else { x } };

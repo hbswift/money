@@ -171,8 +171,9 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         months::detail_dialog(s, k, layer);
     }
     months::dates_dialog(s, k, layer);
-    let scope = SegmentedControl::new(&["By month", "Income"], Some(usize::from(s.cashflow.income)))
-        .label("Cash flow view").width(Some(crate::ui::theme::segments_width(k, &["By month", "Income"])))
+    let tabs = SegmentedControl::new(&["By month", "Income"], Some(usize::from(s.cashflow.income)))
+        .label("Cash flow view").as_tabs().scrolls(false)
+        .width(Some(crate::ui::theme::segments_width(k, &["By month", "Income"])))
         .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| {
             // Leaving the Income list ends a month's drill: its own period and source come back.
             if i == 0 {
@@ -184,7 +185,8 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     let add_bill = buttons::secondary("Add bill\u{2026}").icon(&icons::PLUS)
         .on_press(|s: &mut App, tx: &mut Tx| s.open_add_bill_focused(tx))
         .build(k).key("cashflow/add-bill");
-    let mut header = TopBar::new("Cash flow").context(picker(s, k, layer)).scope(row().child(scope)).action(add_bill);
+    let mut header = TopBar::new("Cash flow").context(picker(s, k, layer)).action(add_bill)
+        .fixed_row(crate::ui::view_row("cashflow/view-row", tabs, None));
     let empty = s.data.receipts.iter().all(|r| !s.cashflow_span().contains(r.date));
     // With no receipt in the dates the page's own Add income… is the one primary button.
     if !empty {
