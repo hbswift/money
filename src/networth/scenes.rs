@@ -26,6 +26,7 @@ pub const SCENES: &[Scene] = &[
     }),
     ("networth-archived", |s| {
         *s = App::scene(demo::data(), Route::NetWorth);
+        s.networth.tab = Tab::Accounts;
         s.networth.show_archived = true;
     }),
     ("networth-add", |s| {
@@ -46,9 +47,11 @@ pub const SCENES: &[Scene] = &[
     ("networth-places", |s| {
         // Accounts held at places: grouped under Assets and under Liabilities, with subtotals.
         *s = App::scene(crate::model::demo_more::placed(), Route::NetWorth);
+        s.networth.tab = Tab::Accounts;
     }),
     ("networth-places-collapsed", |s| {
         *s = App::scene(crate::model::demo_more::placed(), Route::NetWorth);
+        s.networth.tab = Tab::Accounts;
         s.networth.collapsed.insert((false, "fidelity".into()));
         s.networth.collapsed.insert((true, "cascade bank".into()));
     }),
@@ -81,6 +84,7 @@ pub const SCENES: &[Scene] = &[
         // A credit card paid over: it is owed to you. Written as a credit in the ordinary
         // ink (never a minus in the loss colour), and net worth is the higher for it.
         *s = App::scene(crate::model::demo_more::overpaid(), Route::NetWorth);
+        s.networth.tab = Tab::Accounts;
     }),
     ("networth-account-credit", |s| {
         // That card's own page.
@@ -277,6 +281,7 @@ pub const SCENES: &[Scene] = &[
     ("networth-compare-year", |s| {
         // November 2026 against a year before, across the closed credit union account.
         *s = App::scene(demo::data(), Route::NetWorth);
+        s.networth.tab = Tab::Accounts;
         s.networth.compare.from = s.data.snapshots.first().map(|x| x.id);
     }),
     ("networth-snapshots", |s| {

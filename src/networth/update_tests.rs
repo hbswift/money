@@ -13,7 +13,9 @@ use crate::testutil::{TempDir, frames, has_state, node, press, runtime, shows_te
 type Rt = rune::Runtime<App>;
 
 fn start(data: Data) -> Rt {
-    let mut rt = runtime(App::scene(data, Route::NetWorth));
+    let mut app = App::scene(data, Route::NetWorth);
+    app.networth.tab = Tab::Accounts;
+    let mut rt = runtime(app);
     rt.frame(0.0);
     rt
 }
@@ -66,6 +68,7 @@ fn update_balances_saves_a_snapshot_and_the_screen_shows_it() {
     let dir = TempDir::new("update-balances");
     let mut app = App::new(demo::data(), Some(crate::testutil::store(&dir.0)), demo::today());
     app.route = Route::NetWorth;
+    app.networth.tab = Tab::Accounts;
     let mut rt = runtime(app);
     rt.frame(0.0);
     let before = rt.state.data.snapshots.len();
@@ -347,6 +350,7 @@ fn edit_rename_archive_and_restore_an_account() {
 #[test]
 fn delete_an_account_without_history() {
     let mut app = App::scene(demo::data(), Route::NetWorth);
+    app.networth.tab = Tab::Accounts;
     let id = app.edit(|d| d.add_account("Old Wallet", crate::model::AccountCategory::Cash));
     let mut rt = runtime(app);
     rt.frame(0.0);

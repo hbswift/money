@@ -112,6 +112,8 @@ fn a_refresh_is_todays_snapshot_and_can_be_undone() {
     assert_eq!(snap.balance(roth), before.latest_balance(roth).map(|m| m + Money::from_cents(86_000)));
     // Accounts without tickers are carried forward, and the table says so.
     assert_eq!((snap.balance(checking), snap.by(checking)), (before.latest_balance(checking), Some(By::Carried)));
+    rt.update(|s, _| s.networth.tab = crate::networth::Tab::Accounts);
+    frames(&mut rt, 2);
     let tree = rt.accessibility_json();
     assert!(shows_text(&tree, "4 of 4 prices refreshed") && shows_text(&tree, "saved as today's snapshot"));
     assert!(shows_text(&tree, "latest quote"));

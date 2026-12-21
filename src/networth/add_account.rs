@@ -1,11 +1,12 @@
 //! The "Add account" dialog: name, category, optional current balance, and where it is held.
 
-use rune::{El, Tx};
+use rune::{El, Tx, col, row, text};
 use rune_kit::{Field, Kit, Select, SelectAppearance, SelectState};
 
 use crate::app::App;
+use crate::model::tiers::{AssetClass, Breakdown};
 use crate::model::{Account, AccountCategory, AccountId};
-use crate::ui::{AmountDraft, AmountField, FormDialog, LabeledInput, TextDraft};
+use crate::ui::{AmountDraft, AmountField, FormDialog, LabeledInput, TextDraft, buttons, theme};
 
 /// The form's state while the dialog is open.
 #[derive(Clone, Debug)]
@@ -17,6 +18,12 @@ pub struct AddAccount {
     pub balance: AmountDraft,
     /// Where it is held ("Fidelity"); optional.
     pub place: TextDraft,
+    /// Staged Net worth › Overview breakdown overrides (committed with the account).
+    pub breakdown: Option<Breakdown>,
+    /// Inline status or conflict message after a category change.
+    pub category_notice: Option<String>,
+    /// True when a category change caused the default primary class to match `split.second_class`.
+    pub conflict: bool,
     /// Accounts added since the dialog opened ("Add another"), oldest first.
     pub added: Vec<AccountId>,
 }
@@ -26,10 +33,41 @@ pub const FIRST_FIELD: &str = "networth/add/name";
 
 impl AddAccount {
     /// Ready for the next account: the category and the place are kept, name and balance
-    /// cleared.
+    /// cleared, and the next account starts with category defaults.
     pub fn next(&mut self) {
         self.name = TextDraft::default();
         self.balance = AmountDraft::default();
+        self.breakdown = None;
+        self.category_notice = None;
+        self.conflict = false;
+    }
+
+    /// Updates category, recomputing unmodified defaults and flagging conflicts or kind resets.
+    pub fn set_category(&mut self, next: AccountCategory) {
+        if self.category == next {
+            return;
+        }
+        let kind_changed = self.category.kind() != next.kind();
+        self.category = next;
+        if kind_changed {
+            if self.breakdown.take().is_some() {
+                self.category_notice = Some("Changing between asset and debt resets this account\u{2019}s breakdown.".into());
+            } else {
+                self.category_notice = None;
+            }
+            self.conflict = false;
+            return;
+        }
+        let primary = self.breakdown.and_then(|b| b.asset_class).or_else(|| AssetClass::default_for(next));
+        if let Some(sp) = self.breakdown.and_then(|b| b.split)
+            && Some(sp.second_class) == primary
+        {
+            self.conflict = true;
+            self.category_notice = Some("Choose a different second class or turn off Split by class.".into());
+        } else {
+            self.conflict = false;
+            self.category_notice = None;
+        }
     }
 }
 
@@ -41,6 +79,9 @@ impl Default for AddAccount {
             category_menu: SelectState::default(),
             balance: AmountDraft::default(),
             place: TextDraft::default(),
+            breakdown: None,
+            category_notice: None,
+            conflict: false,
             added: Vec::new(),
         }
     }
@@ -62,6 +103,9 @@ fn add(s: &mut App) -> &mut AddAccount {
 
 /// Mounts the dialog in `layer` while it's open.
 pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
+    if s.networth.choices.as_ref().is_some_and(|c| c.is_child_of_add()) {
+        return;
+    }
     let Some(form) = &s.networth.add else { return };
     let name = LabeledInput::new(&form.name, "Name")
         .placeholder("Everyday Checking")
@@ -75,7 +119,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .open_state(&form.category_menu, |s: &mut App| &mut add(s).category_menu)
         .on_choose(|s: &mut App, label: &str, _: &mut Tx| {
             if let Some(c) = AccountCategory::ALL.into_iter().find(|c| c.label() == label) {
-                add(s).category = c;
+                add(s).set_category(c);
             }
         })
         .build(k, layer)
@@ -92,16 +136,66 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .key("networth/add/balance")
         .build(k, |s: &mut App| &mut add(s).balance);
     let place = super::places::held_at(s, k, "networth/add", (&form.place, form.category == AccountCategory::Crypto), |s: &mut App| &mut add(s).place);
+    let summary_text = super::choices::summary_line(form.category, form.breakdown, false);
+    let summary_row = row()
+        .w_full()
+        .px(12.0)
+        .py(10.0)
+        .gap(12.0)
+        .radius(10.0)
+        .fill(theme::tint(k))
+        .items_center()
+        .child(
+            col()
+                .grow(1.0)
+                .w(0.0)
+                .min_w(0.0)
+                .gap(2.0)
+                .child(text("Net worth").font(k.ty.ui_medium).color(k.c.text_base))
+                .child(text(summary_text).font(k.ty.small).color(k.c.text_muted).wrap()),
+        )
+        .child(
+            buttons::row_edit("Change\u{2026}")
+                .on_press(|s: &mut App, _: &mut Tx| s.open_choices_from_add())
+                .build(k)
+                .key("networth/add/breakdown-change"),
+        );
+    let breakdown_block = match &form.category_notice {
+        Some(msg) => col()
+            .w_full()
+            .gap(6.0)
+            .child(summary_row)
+            .child(
+                text(msg.clone())
+                    .font(k.ty.small)
+                    .color(if form.conflict { k.c.danger.fg } else { k.c.text_muted })
+                    .wrap()
+                    .role(if form.conflict { "alert" } else { "status" })
+                    .key("networth/add/breakdown-notice"),
+            ),
+        None => summary_row,
+    };
     let mut dialog = FormDialog::new("networth/add", "Add account")
         .open(true)
         .field(name)
         .field(category)
         .field(balance)
         .field(place)
-        .submit("Add account", crate::instant::switching(|s: &mut App, _: &mut Tx| {
+        .field(breakdown_block)
+        .submit("Add account", crate::instant::switching(|s: &mut App, tx: &mut Tx| {
+            if s.networth.add.as_ref().is_some_and(|f| f.conflict) {
+                tx.focus("networth/add/breakdown-change", true);
+                return;
+            }
             s.submit_add_account();
         }))
-        .secondary("Add another", crate::instant::switching(|s: &mut App, tx: &mut Tx| s.submit_add_account_and_stay(tx)))
+        .secondary("Add another", crate::instant::switching(|s: &mut App, tx: &mut Tx| {
+            if s.networth.add.as_ref().is_some_and(|f| f.conflict) {
+                tx.focus("networth/add/breakdown-change", true);
+                return;
+            }
+            s.submit_add_account_and_stay(tx);
+        }))
         .on_cancel(|s: &mut App, _: &mut Tx| s.cancel_add_account());
     if let Some(last) = form.added.last().and_then(|id| s.data.account(*id)) {
         dialog = dialog.saved(Some(added_line(s, last, form.added.len()))).description(KEPT).cancel_label("Done");

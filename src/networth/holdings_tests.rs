@@ -8,7 +8,9 @@ use crate::model::{AccountId, Money, demo_more};
 use crate::testutil::{TempDir, frames, has_state, node, press, runtime, saved, shows_text, store, type_text};
 
 fn start() -> Runtime<App> {
-    let mut rt = runtime(App::scene(demo_more::held(), Route::NetWorth));
+    let mut app = App::scene(demo_more::held(), Route::NetWorth);
+    app.networth.tab = super::Tab::Accounts;
+    let mut rt = runtime(app);
     rt.frame(0.0);
     rt
 }
@@ -52,14 +54,17 @@ fn an_accounts_page_shows_its_holdings_unallocated_and_a_total_equal_to_the_bala
     assert!(node(&tree, "networth/holdings/over-note").is_none());
     assert!(shows_text(&tree, "$291.40"), "the price a share works out to");
 
-    // Back to the table; the sidebar's Net worth goes there too.
+    // Back to Accounts; the sidebar's Net worth lands on Overview.
     rt.click("networth/account/back");
     frames(&mut rt, 2);
     assert!(rt.state.networth.account.is_none());
     open(&mut rt, "Brokerage");
     rt.click("nav/networth");
     frames(&mut rt, 2);
-    assert!(rt.state.networth.account.is_none() && node(&rt.accessibility_json(), "networth/accounts").is_some());
+    assert!(rt.state.networth.account.is_none() && rt.state.networth.tab == super::Tab::Overview);
+    rt.click("networth/tabs/segment1");
+    frames(&mut rt, 2);
+    assert!(node(&rt.accessibility_json(), "networth/accounts").is_some());
 
     // An account without holdings works as it always has; a debt has no holdings at all.
     open(&mut rt, "401(k)");

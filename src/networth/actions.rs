@@ -1,7 +1,8 @@
 //! Net worth's changes to the app: `impl App` methods the view's handlers call. Every change
 //! to saved data goes through `self.edit(..)`.
 
-use super::{AddAccount, EditAccount, UpdateBalances};
+use super::choices::{ChoicesEditor, ChoicesTarget};
+use super::{AddAccount, EditAccount, OverviewPage, UpdateBalances};
 use crate::app::App;
 use crate::model::{AccountId, Balance, SnapshotId};
 use crate::ui::TextDraft;
@@ -40,6 +41,9 @@ impl App {
         let symbol = self.symbol().to_owned();
         let data = &self.data;
         let form = self.networth.add.as_mut()?;
+        if form.conflict {
+            return None;
+        }
         let name = form.name.require("Enter a name for the account.");
         if let Some(n) = &name
             && data.name_taken(n, None)
@@ -60,10 +64,12 @@ impl App {
             return None;
         }
         let category = form.category;
+        let breakdown = form.breakdown.and_then(|b| b.canonical(category));
         let today = self.today;
         let id = self.edit(|d| {
             let id = d.add_account(&name, category);
             d.set_place(id, &place);
+            d.set_breakdown(id, breakdown);
             if let Some(amount) = balance {
                 d.record_balance(today, id, amount);
             }
@@ -82,15 +88,24 @@ impl App {
     /// Opens "Edit account" for `id`.
     pub fn open_edit_account(&mut self, id: AccountId) {
         let Some(a) = self.data.account(id) else { return };
-        self.networth.edit =
-            Some(EditAccount { id, name: TextDraft::new(&a.name), category: a.category, place: TextDraft::new(&a.place), ..EditAccount::default() });
+        self.networth.edit = Some(EditAccount {
+            id,
+            name: TextDraft::new(&a.name),
+            category: a.category,
+            place: TextDraft::new(&a.place),
+            breakdown: a.breakdown,
+            ..EditAccount::default()
+        });
     }
 
-    /// Saves the name, category and place if they're valid, and closes the dialog. Returns whether it
-    /// saved.
+    /// Saves the name, category, place and breakdown if they're valid, and closes the dialog.
+    /// Returns whether it saved.
     pub fn submit_edit_account(&mut self) -> bool {
         let data = &self.data;
         let Some(form) = self.networth.edit.as_mut() else { return false };
+        if form.conflict {
+            return false;
+        }
         let Some(name) = form.name.require("Enter a name for the account.") else { return false };
         let archived = data.account(form.id).is_some_and(|a| a.archived);
         if !archived && data.name_taken(&name, Some(form.id)) {
@@ -99,16 +114,157 @@ impl App {
         }
         let Some(place) = super::places::validate(&mut form.place) else { return false };
         let (id, category) = (form.id, form.category);
-        let unchanged = data.account(id).is_some_and(|a| a.name == name && a.category == category && a.place().unwrap_or("") == place);
+        let breakdown = form.breakdown.and_then(|b| b.canonical(category));
+        let unchanged = data.account(id).is_some_and(|a| {
+            a.name == name && a.category == category && a.place().unwrap_or("") == place && a.breakdown == breakdown
+        });
         if !unchanged {
             self.edit(|d| {
                 d.update_account(id, &name, category);
                 d.set_place(id, &place);
+                d.set_breakdown(id, breakdown);
             });
             self.clear_stale_holding_kind();
+            self.close_empty_class_page();
         }
         self.networth.edit = None;
         true
+    }
+
+    /// Opens "Net worth choices" directly for an existing account (from Review or a Class page).
+    pub fn open_choices_direct(&mut self, id: AccountId, return_focus: Option<String>) {
+        if self.read_only() {
+            return;
+        }
+        let Some(a) = self.data.account(id) else { return };
+        let bal = self.data.latest_snapshot().and_then(|sn| sn.balance(id));
+        self.networth.overview_tip = None;
+        self.networth.choices = Some(ChoicesEditor::new(
+            ChoicesTarget::Direct(id),
+            &a.name,
+            a.category,
+            a.breakdown,
+            bal,
+            return_focus,
+        ));
+    }
+
+    /// Opens "Net worth choices" as a child of Add account (unmounts parent while keeping draft).
+    pub fn open_choices_from_add(&mut self) {
+        if self.read_only() {
+            return;
+        }
+        let sym = self.symbol().to_owned();
+        let Some(f) = &self.networth.add else { return };
+        let bal = f.balance.parse(&sym, true).ok();
+        self.networth.overview_tip = None;
+        self.networth.choices = Some(ChoicesEditor::new(
+            ChoicesTarget::AddDraft,
+            f.name.value(),
+            f.category,
+            f.breakdown,
+            bal,
+            Some("networth/add/breakdown-change".into()),
+        ));
+    }
+
+    /// Opens "Net worth choices" as a child of Edit account (unmounts parent while keeping draft).
+    pub fn open_choices_from_edit(&mut self) {
+        if self.read_only() {
+            return;
+        }
+        let Some(f) = &self.networth.edit else { return };
+        let bal = self.data.latest_snapshot().and_then(|sn| sn.balance(f.id));
+        self.networth.overview_tip = None;
+        self.networth.choices = Some(ChoicesEditor::new(
+            ChoicesTarget::EditDraft(f.id),
+            f.name.value(),
+            f.category,
+            f.breakdown,
+            bal,
+            Some("networth/edit/breakdown-change".into()),
+        ));
+    }
+
+    /// Saves or applies "Net worth choices", keeping the dialog open on validation error or
+    /// stale balance preview.
+    pub fn submit_choices(&mut self, tx: &mut rune::Tx) -> bool {
+        let Some(ed) = self.networth.choices.as_mut() else { return false };
+        let breakdown = match ed.validate() {
+            Ok(b) => b,
+            Err(focus_key) => {
+                tx.focus(focus_key, true);
+                return false;
+            }
+        };
+        let target = ed.target;
+        let preview_bal = ed.preview_balance;
+        match target {
+            ChoicesTarget::Direct(id) => {
+                if self.data.account(id).is_none() {
+                    let ret = self.networth.choices.take().and_then(|c| c.return_focus);
+                    self.networth.overview_tip = None;
+                    self.close_empty_class_page();
+                    if let Some(k) = ret { tx.focus(k, true); }
+                    self.land_switch(tx);
+                    return false;
+                }
+                let current_bal = self.data.latest_snapshot().and_then(|sn| sn.balance(id));
+                if current_bal != preview_bal {
+                    if let Some(ed) = self.networth.choices.as_mut() {
+                        ed.preview_balance = current_bal;
+                        ed.stale_notice = Some("The latest balance changed while this dialog was open. Review the updated preview and save again.".into());
+                    }
+                    return false;
+                }
+                let unchanged = self.data.account(id).is_some_and(|a| a.breakdown == breakdown);
+                if !unchanged {
+                    self.edit(|d| {
+                        d.set_breakdown(id, breakdown);
+                    });
+                }
+            }
+            ChoicesTarget::AddDraft => {
+                if let Some(f) = self.networth.add.as_mut() {
+                    f.breakdown = breakdown;
+                    f.conflict = false;
+                    f.category_notice = None;
+                }
+            }
+            ChoicesTarget::EditDraft(_) => {
+                if let Some(f) = self.networth.edit.as_mut() {
+                    f.breakdown = breakdown;
+                    f.conflict = false;
+                    f.category_notice = None;
+                }
+            }
+        }
+        let ret = self.networth.choices.take().and_then(|c| c.return_focus);
+        self.networth.overview_tip = None;
+        self.close_empty_class_page();
+        if let Some(k) = ret {
+            tx.focus(k, true);
+        }
+        self.land_switch(tx);
+        true
+    }
+
+    /// Cancels "Net worth choices" (one level only, returning to parent draft or row).
+    pub fn cancel_choices(&mut self, tx: &mut rune::Tx) {
+        self.networth.overview_tip = None;
+        let ret = self.networth.choices.take().and_then(|c| c.return_focus);
+        if let Some(k) = ret {
+            tx.focus(k, true);
+        }
+    }
+
+    /// If an open asset-class drill-down no longer has any contributors, return to Overview.
+    pub(super) fn close_empty_class_page(&mut self) {
+        if let Some(OverviewPage::Class(c)) = self.networth.overview_page
+            && self.data.class_contributors(c).is_empty()
+        {
+            self.networth.overview_page = None;
+        }
     }
 
     /// Archives or restores the account in the "Edit account" dialog, and closes it.
@@ -213,13 +369,13 @@ impl App {
     }
 
     /// Closes the balances form, saved or cancelled. Opened from a goal's page, it goes back
-    /// there (Projections, Goals, that goal) rather than leaving the owner on Net worth.
+    /// there (Projections, Goals, that goal if present else the Goals list) rather than leaving
+    /// the owner on Net worth.
     pub fn close_update_balances(&mut self) {
-        let back = self.networth.update.take().and_then(|f| f.back_to).filter(|g| self.data.goals.iter().any(|x| x.id == *g));
-        if let Some(goal) = back {
+        if let Some(goal) = self.networth.update.take().and_then(|f| f.back_to) {
             self.navigate(crate::app::Route::Projections);
             self.projections.view = crate::projections::View::Goals;
-            self.projections.goals.open = Some(goal);
+            self.projections.goals.open = self.data.goals.iter().any(|x| x.id == goal).then_some(goal);
         }
     }
 

@@ -2,12 +2,13 @@
 //! change since the earlier, assets and liabilities, and the history chart marking the two.
 //! Before the first snapshot, a prompt stands in for it.
 
-use rune::{El, Tx, col, row, text};
+use rune::{Cursor, El, Tx, col, icon, row, text};
 use rune_kit::{Kit, SegmentedControl};
 
 use super::table::picked;
 use crate::instant::PickNow;
 use crate::app::App;
+use crate::model::tiers::Tier;
 use crate::model::{Date, Money};
 use crate::ui::plot::{self, Plot};
 use crate::ui::theme::{self, book_ink};
@@ -47,8 +48,23 @@ pub fn block(s: &App, k: &Kit, width: f32) -> El {
             .child(text(title.to_owned()).font(theme::TOOLBAR_SUBTITLE).color(k.c.text_muted))
             .child(amount.column(k, column).help(full))
     };
-    let left = col().w(left_w)
-        .child(text(format!("Net worth on {}", to_snap.date.short())).font(theme::body(13.5, 500.0, 19.0)).color(k.c.text_muted))
+    let is_latest = d.latest_snapshot().is_some_and(|last| last.id == to_snap.id);
+    let overview_rep = (s.networth.tab == super::Tab::Overview && is_latest).then(|| d.net_worth_overview()).flatten();
+    let total_button = overview_rep.as_ref().is_some_and(|r| r.recorded_count > 0);
+    let heading_text = if total_button {
+        format!("Total net worth on {}", to_snap.date.short())
+    } else {
+        format!("Net worth on {}", to_snap.date.short())
+    };
+    let heading_row = if total_button {
+        row().gap(5.0).items_center()
+            .child(text(heading_text.clone()).font(theme::body(13.5, 500.0, 19.0)).color(k.c.text_muted))
+            .child(icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.text_faint).a11y_hidden())
+    } else {
+        row().child(text(heading_text.clone()).font(theme::body(13.5, 500.0, 19.0)).color(k.c.text_muted))
+    };
+    let mut left = col().w(left_w)
+        .child(heading_row)
         .child(headline(k, now.net_worth, sym, left_w, 41.0)
             .color(if now.net_worth.is_negative_whole() { theme::loss(k) } else { k.c.text_base })
             .key("networth/headline").mt(3.0))
@@ -57,6 +73,35 @@ pub fn block(s: &App, k: &Kit, width: f32) -> El {
             .child(part("Assets", now.assets, false, "networth/headline-assets"))
             .child(rune::el().w(1.0).h(39.0).fill(k.c.border_weak).mr(22.0).a11y_hidden())
             .child(part("Liabilities", now.liabilities, true, "networth/headline-liabilities")));
+    if total_button {
+        let debt_line = d.net_worth_overview().map(|r| r.debt_summary(sym)).unwrap_or_default();
+        let desc = format!(
+            "Total net worth on {}: {}. All assets less all debts. {debt_line}",
+            to_snap.date.short(),
+            now.net_worth.format(sym),
+        );
+        left = k.focus_ring(
+            left
+                .child(text("All assets less all debts").font(k.ty.small).color(k.c.text_muted).mt(8.0))
+                .key("networth/overview/total")
+                .radius(10.0)
+                .px(6.0).mx(-6.0)
+                .py(4.0).my(-4.0)
+                .hover_fill(k.c.hover)
+                .cursor(Cursor::Pointer)
+                .role("button")
+                .focusable(true)
+                .press_on_return()
+                .label(format!("Total net worth, {}", now.net_worth.format_whole(sym)))
+                .description(desc)
+                .on_press(crate::instant::switching(|s: &mut App, _: &mut Tx| {
+                    s.networth.overview_tip = None;
+                    s.networth.overview_page = Some(super::OverviewPage::Tier(Tier::Total));
+                })),
+            2.0,
+            2.0,
+        );
+    }
     let narrow = !stacked && width - left_w - gap < 409.0;
     let right = col().min_w(0.0).gap(6.0).child(chart_head(s, k, narrow))
         .child(chart(s, k, from, to, narrow));
@@ -131,10 +176,9 @@ fn chart(s: &App, k: &Kit, from: Option<crate::model::SnapshotId>, to: crate::mo
 pub fn first_snapshot(k: &Kit) -> El {
     EmptyState::new(
         "Record your first balances",
-        "Enter what each account holds or owes today. Do it again each month to see your net worth \
-         change, compare months and chart it over time.",
+        "Save a snapshot to see liquid, investable and total net worth in the Overview tab.",
     )
     .icon(&icons::NET_WORTH)
-    .action("networth/first-update", "Update balances", |s: &mut App, _: &mut Tx| s.open_update_balances(None))
+    .action("networth/first-update", "Update balances\u{2026}", |s: &mut App, _: &mut Tx| s.open_update_balances(None))
     .build(k)
 }

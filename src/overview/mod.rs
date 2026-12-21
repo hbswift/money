@@ -79,14 +79,17 @@ enum Destination {
 impl Destination {
     fn open(self, s: &mut App) {
         use crate::model::expenses::Scope;
-        let route = match self {
-            Self::NetWorth => Route::NetWorth,
+        match self {
+            Self::NetWorth => {
+                s.navigate(Route::NetWorth);
+                s.networth.compare = Default::default();
+            }
             Self::Accounts => {
+                s.navigate(Route::NetWorth);
                 s.networth.tab = crate::networth::Tab::Accounts;
                 s.networth.folded = [false; 2];
                 s.networth.collapsed.clear();
                 s.networth.compare = Default::default();
-                Route::NetWorth
             }
             Self::Spending(_) | Self::LatestBills => {
                 let (scope, year) = match self {
@@ -102,17 +105,16 @@ impl Destination {
                 ui.search = Default::default();
                 ui.bills.set_sort("date", rune_kit::SortDir::Descending);
                 ui.bills.clear_selection();
-                Route::Expenses
+                s.navigate(Route::Expenses);
             }
             Self::Outlook => {
                 s.projections.view = crate::projections::View::Scenarios;
                 s.set_projection_horizon(crate::model::overview::OUTLOOK_YEARS);
                 s.projections.custom_horizon = false;
                 if let Some(sc) = s.data.expected_scenario() { s.select_scenario(sc.id); }
-                Route::Projections
+                s.navigate(Route::Projections);
             }
-        };
-        s.navigate(route);
+        }
     }
 }
 

@@ -19,6 +19,7 @@ mod account;
 mod actions;
 mod add_account;
 mod cells;
+pub(super) mod choices;
 mod edit_account;
 mod history;
 mod holding_cost;
@@ -29,6 +30,8 @@ pub mod link_question;
 mod approval_tests;
 #[cfg(test)]
 mod link_question_tests;
+mod overview;
+mod overview_pages;
 mod places;
 pub mod portfolio;
 mod saved;
@@ -72,6 +75,7 @@ use crate::ui::{EmptyState, Screen, TopBar, buttons, icons, page};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tab {
     #[default]
+    Overview,
     Accounts,
     Snapshots,
     /// What was paid in and what grew between two snapshots (B4).
@@ -81,16 +85,34 @@ pub enum Tab {
 }
 
 impl Tab {
-    const ALL: [Tab; 4] = [Tab::Accounts, Tab::Snapshots, Tab::Saved, Tab::Holdings];
+    const ALL: [Tab; 5] = [Tab::Overview, Tab::Accounts, Tab::Snapshots, Tab::Saved, Tab::Holdings];
 
     fn label(self) -> &'static str {
         match self {
+            Tab::Overview => "Overview",
             Tab::Accounts => "Accounts",
             Tab::Snapshots => "Snapshots",
             Tab::Saved => "Saved vs grew",
             Tab::Holdings => "Holdings",
         }
     }
+}
+
+/// A drill-down page under Net worth › Overview.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OverviewPage {
+    Tier(crate::model::tiers::Tier),
+    Class(crate::model::tiers::AssetClass),
+    Review,
+}
+
+/// Which info popover is open on Overview, Review accounts, or Net worth choices.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OverviewTip {
+    Definitions,
+    Classes,
+    Review,
+    Choices,
 }
 
 /// Which two snapshots Compare shows. `None` means the default (the one before the latest, and
@@ -114,6 +136,12 @@ pub struct Ui {
     pub delete_account: Option<AccountId>,
     /// The "Update balances" form (new or editing a snapshot), while it's open.
     pub update: Option<UpdateBalances>,
+    /// The "Net worth choices" dialog, while open (direct or child of Add/Edit account).
+    pub choices: Option<choices::ChoicesEditor>,
+    /// A drill-down page under Overview (tier calculation, class detail, or Review accounts).
+    pub overview_page: Option<OverviewPage>,
+    /// The currently open info popover on Overview / Review / Choices.
+    pub overview_tip: Option<OverviewTip>,
     /// The account whose own page shows (one level below the table); `None`: the table.
     pub account: Option<AccountId>,
     /// That page's chart's hovered point.
@@ -163,6 +191,9 @@ impl Default for Ui {
             edit: None,
             delete_account: None,
             update: None,
+            choices: None,
+            overview_page: None,
+            overview_tip: None,
             account: None,
             account_hover: None,
             account_range: Default::default(),
@@ -193,6 +224,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     let d = &s.data;
     add_account::dialog(s, k, layer);
     edit_account::dialogs(s, k, layer);
+    choices::dialog(s, k, layer);
     update::dialog(s, k, layer);
     history::confirm_delete(s, k, layer);
     holding_form::dialogs(s, k, layer);
@@ -207,6 +239,11 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         if let Some(g) = p.groups.iter().find(|g| &g.key == key) {
             return portfolio::group_page(s, k, g, &p);
         }
+    }
+    if let Some(page_kind) = s.networth.overview_page
+        && !d.snapshots.is_empty()
+    {
+        return overview_pages::view(s, cx, k, page_kind, layer);
     }
     let header = header(s, k);
     if d.accounts.is_empty() {
@@ -232,6 +269,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     let width = crate::ui::page_width(cx.window_size().0, sidebar);
     let fit = table::Fit::for_width(width);
     let ledger = match s.networth.tab {
+        Tab::Overview => overview::view(s, k, layer, width),
         Tab::Accounts => {
             let head = row().key("networth/accounts-head").w_full().min_h(28.0).gap(6.0).items_center().justify_end().flex_wrap()
                 .child(row().grow(1.0).child(rune::text("Accounts").font(crate::ui::theme::SECTION_TITLE).color(k.c.text_base).role("heading")))
@@ -321,6 +359,7 @@ pub(super) fn view_row(s: &App, k: &Kit) -> El {
     let control = SegmentedControl::new(&labels, current)
         .width(Some(crate::ui::theme::segments_width(k, &labels)))
         .label("Net worth view")
+        .description(0, "Net worth overview")
         .as_tabs()
         .scrolls(false)
         .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| {
@@ -328,6 +367,8 @@ pub(super) fn view_row(s: &App, k: &Kit) -> El {
                 s.networth.tab = *t;
                 s.networth.account = None;
                 s.networth.portfolio.group = None;
+                s.networth.overview_page = None;
+                s.networth.overview_tip = None;
             }
         })
         .build(&crate::ui::theme::segments(k))
@@ -338,7 +379,7 @@ pub(super) fn view_row(s: &App, k: &Kit) -> El {
 impl Ui {
     /// A dialog of Net worth's is open (menu commands wait for it).
     pub fn dialog_open(&self) -> bool {
-        self.add.is_some() || self.edit.is_some() || self.update.is_some() || self.delete_account.is_some() || self.delete_snapshot.is_some()
+        self.add.is_some() || self.edit.is_some() || self.choices.is_some() || self.update.is_some() || self.delete_account.is_some() || self.delete_snapshot.is_some()
             || self.holding.is_some() || self.delete_holding.is_some() || self.saved.is_some() || self.choose.is_some() || self.link_question.is_some()
             || self.portfolio.review || self.portfolio.choose.is_some()
     }

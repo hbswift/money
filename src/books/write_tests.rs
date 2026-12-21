@@ -116,13 +116,13 @@ fn a_book_saved_by_this_build_opens_read_only_in_the_build_before() {
     assert_eq!(from_level6.income_schedules.len(), 1);
     assert_eq!(from_level6.income_schedules[0].pay_link, None);
 
-    // With pay_link set, round-trip preserves it and stamps level 7.
+    // With pay_link set, round-trip preserves it and stamps the current format LEVEL.
     let alex = d.pay.people[0].id;
     let link = d.pay_link_for(alex, crate::model::demo::today()).unwrap();
     d.income_schedules[0].pay_link = Some(link);
     let bytes = to_bytes(&d).unwrap_or_default();
     let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap_or_default();
-    assert_eq!(json["level"], 7);
+    assert_eq!(json["level"], LEVEL);
     assert_eq!(json["invest"]["start"], 1_000_000);
     assert!(json["income_schedules"].is_array());
     assert!(json["income_schedules"][0].get("pay_link").is_some());

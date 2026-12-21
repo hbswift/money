@@ -238,10 +238,10 @@ fn a_read_only_months_detail_draws_no_return_hint() {
 #[test]
 fn view_tabs_and_horizon_stay_usable_in_a_newer_book() {
     let mut rt = tall(newer_home(Route::NetWorth));
-    rt.click("networth/tabs/segment1");
+    rt.click("networth/tabs/segment2");
     frames(&mut rt, 2);
     assert_eq!(rt.state.networth.tab, crate::networth::Tab::Snapshots);
-    rt.click("networth/tabs/segment3");
+    rt.click("networth/tabs/segment4");
     frames(&mut rt, 2);
     assert_eq!(rt.state.networth.tab, crate::networth::Tab::Holdings);
 

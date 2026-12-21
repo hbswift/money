@@ -277,9 +277,13 @@ impl App {
     pub fn navigate(&mut self, route: Route) {
         self.finish_forecast_inputs();
         self.route = route;
-        // Net worth from the sidebar or the menu means the accounts table, not the account
-        // page that was left open.
+        // Net worth from the sidebar or the menu lands on Overview, clearing any open detail
+        // page, info tip, or chart hover while preserving the book's chosen comparison pair.
+        self.networth.tab = crate::networth::Tab::Overview;
         self.networth.account = None;
+        self.networth.overview_page = None;
+        self.networth.overview_tip = None;
+        self.networth.hover = None;
         // The same for the other screens' pages: Expenses opens on Spending, Cash flow on By
         // month, Holdings on its list, Goals on its list. (What opens a page sets it after.)
         self.set_expenses_view(crate::expenses::View::Spending);
