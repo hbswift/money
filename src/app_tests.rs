@@ -174,3 +174,136 @@ fn entering_a_screen_starts_on_its_first_view() {
     assert!(app.networth.portfolio.group.is_none());
     assert!(app.projections.goals.open.is_none());
 }
+
+#[test]
+fn view_tabs_share_one_fixed_row_and_horizon_stays_put() {
+    use crate::ui::theme::TextSize;
+    let rect_of = |rt: &rune::Runtime<App>, key: &str| {
+        rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key) && !e.exiting)
+            .unwrap_or_else(|| panic!("missing {key}")).rect
+    };
+    let round = |v: f32| (v * 4.0).round() as i32;
+    let pos = |r: [f32; 4]| (round(r[0]), round(r[1]));
+    let start = |size: (f32, f32), text: TextSize, sidebar: bool, app: App| {
+        let mut app = app;
+        app.text_size = text;
+        app.sidebar.set_open(sidebar);
+        let mut rt = crate::rune_app().init(move || app).headless_runtime(size, rune::Env::new(false, 1.0));
+        rt.set_strict_keys(true);
+        rt.frame(0.0);
+        frames(&mut rt, 3);
+        rt
+    };
+
+    for (size, text, sidebar) in [
+        ((1180.0, 760.0), TextSize::Default, true),
+        ((860.0, 560.0), TextSize::Default, true),
+        ((1180.0, 760.0), TextSize::Default, false),
+        ((860.0, 560.0), TextSize::Default, false),
+        ((1075.0, 700.0), TextSize::Largest, true),
+    ] {
+        let what = format!("{size:?} at {text:?}, sidebar {}", if sidebar { "shown" } else { "hidden" });
+        let data = crate::model::household::with_goals(crate::model::demo_more::held());
+        let brok = data.accounts.iter().find(|a| a.name == "Brokerage").map(|a| a.id).expect("Brokerage");
+        let goal = data.goals.first().map(|g| g.id).expect("goal");
+
+        // Every screen with views puts its tab group at the exact same (x, y) in the fixed row.
+        let mut rt = start(size, text, sidebar, App::scene(data.clone(), Route::Expenses));
+        let anchor = pos(rect_of(&rt, "expenses/view"));
+        for (label, setup, key) in [
+            ("Expenses/Budgets", Box::new(|s: &mut App| s.set_expenses_view(crate::expenses::View::Budgets)) as Box<dyn Fn(&mut App)>, "expenses/view"),
+            ("Expenses/Recurring", Box::new(|s: &mut App| s.set_expenses_view(crate::expenses::View::Recurring)), "expenses/view"),
+            ("CashFlow/ByMonth", Box::new(|s: &mut App| s.navigate(Route::CashFlow)), "cashflow/view"),
+            ("CashFlow/Income", Box::new(|s: &mut App| { s.navigate(Route::CashFlow); s.cashflow.income = true; }), "cashflow/view"),
+            ("NetWorth/Accounts", Box::new(|s: &mut App| { s.navigate(Route::NetWorth); s.networth.tab = crate::networth::Tab::Accounts; }), "networth/tabs"),
+            ("NetWorth/AccountDetail", Box::new(move |s: &mut App| { s.navigate(Route::NetWorth); s.networth.tab = crate::networth::Tab::Accounts; s.open_account(brok); }), "networth/tabs"),
+            ("NetWorth/Holdings", Box::new(|s: &mut App| { s.navigate(Route::NetWorth); s.networth.tab = crate::networth::Tab::Holdings; }), "networth/tabs"),
+            ("NetWorth/HoldingDetail", Box::new(|s: &mut App| { s.navigate(Route::NetWorth); s.networth.tab = crate::networth::Tab::Holdings; s.networth.portfolio.group = Some("ticker:VTI".into()); }), "networth/tabs"),
+            ("Projections/Scenarios", Box::new(|s: &mut App| { s.navigate(Route::Projections); s.projections.view = crate::projections::View::Scenarios; }), "projections/view"),
+            ("Projections/Invest", Box::new(|s: &mut App| { s.navigate(Route::Projections); s.projections.view = crate::projections::View::Invest; }), "projections/view"),
+            ("Projections/Goals", Box::new(|s: &mut App| { s.navigate(Route::Projections); s.projections.view = crate::projections::View::Goals; }), "projections/view"),
+            ("Projections/GoalDetail", Box::new(move |s: &mut App| { s.navigate(Route::Projections); s.projections.view = crate::projections::View::Goals; s.projections.goals.open = Some(goal); }), "projections/view"),
+        ] {
+            rt.update(move |s, _| setup(s));
+            frames(&mut rt, 2);
+            let got = pos(rect_of(&rt, key));
+            assert_eq!(got, anchor, "{what} ({label}): tab group moved from {anchor:?} to {got:?}");
+        }
+
+        // Projections' horizon sits on the same line as the tabs, stays put across Scenarios and
+        // Goals, and opening Custom keeps both in place while the stepper drops below.
+        rt.update(|s, _| { s.navigate(Route::Projections); s.projections.view = crate::projections::View::Scenarios; s.projections.custom_horizon = false; s.set_projection_horizon(10); });
+        frames(&mut rt, 2);
+        let tabs_r = rect_of(&rt, "projections/view");
+        let horiz_scen = rect_of(&rt, "projections/horizon-presets");
+        assert_eq!(round(tabs_r[1]), round(horiz_scen[1]), "{what}: horizon shares the line with tabs");
+        assert!(tabs_r[0] + tabs_r[2] < horiz_scen[0], "{what}: tabs and horizon don't overlap: {tabs_r:?} vs {horiz_scen:?}");
+
+        rt.update(|s, _| s.projections.view = crate::projections::View::Goals);
+        frames(&mut rt, 2);
+        let horiz_goals = rect_of(&rt, "projections/horizon-presets");
+        assert_eq!(horiz_goals.map(round), horiz_scen.map(round), "{what}: horizon stays put across Scenarios and Goals");
+
+        rt.update(|s, _| { s.projections.view = crate::projections::View::Scenarios; s.projections.custom_horizon = true; s.set_projection_horizon(7); });
+        frames(&mut rt, 2);
+        assert_eq!(rect_of(&rt, "projections/view").map(round), tabs_r.map(round), "{what}: Custom keeps tabs in place");
+        assert_eq!(rect_of(&rt, "projections/horizon-presets").map(round), horiz_scen.map(round), "{what}: Custom keeps presets in place");
+        let stepper = rect_of(&rt, "projections/horizon");
+        assert!(stepper[1] >= horiz_scen[1] + horiz_scen[3], "{what}: stepper sits below presets: {stepper:?} vs {horiz_scen:?}");
+
+        // Screens without views get no view-row.
+        for route in [Route::Overview, Route::Pay, Route::Retirement, Route::Settings] {
+            rt.update(move |s, _| s.navigate(route));
+            frames(&mut rt, 2);
+            assert!(rt.elements().iter().all(|e| e.key.as_deref() != Some("view-row") || e.exiting), "{what}: {route:?} has no view-row");
+        }
+    }
+}
+
+#[test]
+fn account_detail_back_button_names_the_return_tab() {
+    let data = crate::model::household::with_goals(crate::model::demo_more::held());
+    let brok = data.accounts.iter().find(|a| a.name == "Brokerage").map(|a| a.id).expect("Brokerage");
+    let goal = data.goals.first().map(|g| g.id).expect("goal");
+    let mut rt = crate::testutil::runtime(App::scene(data, Route::NetWorth));
+    rt.frame(0.0);
+
+    // Opened from Accounts: ‹ Accounts.
+    rt.click(&format!("networth/account-{brok}"));
+    frames(&mut rt, 2);
+    let tree = rt.accessibility_json();
+    let back = crate::testutil::node(&tree, "networth/account/back").expect("back button");
+    assert_eq!(back["name"], "Accounts");
+    rt.click("networth/account/back");
+    frames(&mut rt, 2);
+    assert_eq!((rt.state.networth.account, rt.state.networth.tab), (None, crate::networth::Tab::Accounts));
+
+    // Opened from Holdings (via Review balances): ‹ Holdings, and returns to Holdings.
+    rt.click("networth/tabs/segment3");
+    frames(&mut rt, 2);
+    rt.click("networth/portfolio/review");
+    frames(&mut rt, 2);
+    rt.click(&format!("networth/portfolio/review-{brok}"));
+    frames(&mut rt, 2);
+    let tree = rt.accessibility_json();
+    let back = crate::testutil::node(&tree, "networth/account/back").expect("back button");
+    assert_eq!(back["name"], "Holdings");
+    rt.click("networth/account/back");
+    frames(&mut rt, 2);
+    assert_eq!((rt.state.networth.account, rt.state.networth.tab), (None, crate::networth::Tab::Holdings));
+
+    // Opened from a Goal's page (even if Net worth was last on Holdings): ‹ Accounts.
+    rt.update(move |s, _| {
+        s.navigate(Route::Projections);
+        s.projections.view = crate::projections::View::Goals;
+        s.projections.goals.open = Some(goal);
+    });
+    frames(&mut rt, 2);
+    let acct = rt.state.data.goal(goal).and_then(|g| g.accounts.first().copied()).expect("goal account");
+    rt.click(&format!("projections/goal-page/account-{acct}"));
+    frames(&mut rt, 2);
+    assert_eq!((rt.state.route, rt.state.networth.tab, rt.state.networth.account), (Route::NetWorth, crate::networth::Tab::Accounts, Some(acct)));
+    let tree = rt.accessibility_json();
+    let back = crate::testutil::node(&tree, "networth/account/back").expect("back button");
+    assert_eq!(back["name"], "Accounts");
+}

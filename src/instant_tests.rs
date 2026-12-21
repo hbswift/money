@@ -181,7 +181,63 @@ fn an_account_page_opens_and_closes_at_once() {
     assert_lands(&mut rt, "the account's page, then a key event");
     click_then_release(&mut rt, "networth/account/back");
     assert_eq!(rt.state.networth.account, None);
-    assert_lands(&mut rt, "\u{2039} Net worth, then a key event");
+    assert_lands(&mut rt, "\u{2039} Accounts, then a key event");
+}
+
+#[test]
+fn detail_pages_switch_views_from_the_fixed_row_at_once() {
+    use crate::networth::Tab;
+    use crate::projections::View as Projections;
+    // Account detail page: clicking another tab (or its own tab) closes the page and lands at once.
+    let mut rt = start_with(App::scene(crate::model::demo_more::held(), Route::NetWorth));
+    let id = rt.state.data.accounts.iter().find(|a| !a.is_liability() && !a.archived).map(|a| a.id).expect("an asset");
+    arrange(&mut rt, move |s, _| s.open_account(id));
+    click_then_release(&mut rt, "networth/tabs/segment1");
+    assert_eq!((rt.state.networth.account, rt.state.networth.tab), (None, Tab::Snapshots));
+    assert_lands(&mut rt, "Snapshots tab from an account's page");
+    arrange(&mut rt, move |s, _| { s.networth.tab = Tab::Accounts; s.open_account(id); });
+    click_then_release(&mut rt, "networth/tabs/segment0");
+    assert_eq!((rt.state.networth.account, rt.state.networth.tab), (None, Tab::Accounts));
+    assert_lands(&mut rt, "Accounts tab from an account's page");
+
+    // Holding detail page: clicking another tab closes the holding page and lands at once;
+    // opening an account from a holding keeps Holdings selected and returns there.
+    arrange(&mut rt, |s, _| {
+        s.networth.tab = Tab::Holdings;
+        s.networth.portfolio.group = Some("ticker:VTI".into());
+    });
+    click_then_release(&mut rt, "networth/tabs/segment0");
+    assert_eq!((rt.state.networth.portfolio.group.as_deref(), rt.state.networth.tab), (None, Tab::Accounts));
+    assert_lands(&mut rt, "Accounts tab from a holding's page");
+    arrange(&mut rt, |s, _| {
+        s.networth.tab = Tab::Holdings;
+        s.networth.portfolio.group = Some("ticker:VTI".into());
+    });
+    let brok = rt.state.data.accounts.iter().find(|a| a.name == "Brokerage").map(|a| a.id).expect("Brokerage");
+    click_then_release(&mut rt, &format!("networth/portfolio/position-{brok}"));
+    assert_eq!((rt.state.networth.account, rt.state.networth.tab), (Some(brok), Tab::Holdings));
+    assert_lands(&mut rt, "an account opened from a holding's page");
+    click_then_release(&mut rt, "networth/account/back");
+    assert_eq!((rt.state.networth.account, rt.state.networth.tab), (None, Tab::Holdings));
+    assert_lands(&mut rt, "\u{2039} Holdings back to Holdings");
+
+    // Goal detail page: clicking another tab (or Goals) closes the goal page and lands at once.
+    let mut rt = start_with(App::scene(crate::overview::scenes::month_all(), Route::Projections));
+    let goal = rt.state.data.goals.first().map(|g| g.id).expect("a goal");
+    arrange(&mut rt, move |s, _| {
+        s.projections.view = Projections::Goals;
+        s.projections.goals.open = Some(goal);
+    });
+    click_then_release(&mut rt, "projections/view/segment0");
+    assert_eq!((rt.state.projections.goals.open, rt.state.projections.view), (None, Projections::Scenarios));
+    assert_lands(&mut rt, "Scenarios tab from a goal's page");
+    arrange(&mut rt, move |s, _| {
+        s.projections.view = Projections::Goals;
+        s.projections.goals.open = Some(goal);
+    });
+    click_then_release(&mut rt, "projections/view/segment2");
+    assert_eq!((rt.state.projections.goals.open, rt.state.projections.view), (None, Projections::Goals));
+    assert_lands(&mut rt, "Goals tab from a goal's page");
 }
 
 /// The test itself sees motion: a dialog opening still fades in (dialogs keep their motion).

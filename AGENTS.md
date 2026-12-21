@@ -125,6 +125,16 @@ revision `8aed060e62bc`.
   completely in the next frame, with no fade, slide or easing (`src/instant.rs`; dialogs,
   menus and popovers keep their motion); and **Expenses' year stays put**: the year beside
   the title is the same control, in the same place, on Spending and on Budgets.
+- **One view row for every screen with views** (the owner's call, December 2026, choosing
+  arrangement B): the sidebar keeps its eight screens as they are, and every screen that has
+  views (**Net worth**, **Expenses**, **Cash flow**, **Projections**) shows them as one tab
+  group (`SegmentedControl::as_tabs`, `ui::view_row`) in the fixed row directly under the
+  toolbar (`TopBar::fixed_row`), with any view-level scope control at the row's trailing edge
+  (Projections' shared horizon stays in one place across Scenarios and Goals, its custom
+  stepper wrapping below without moving the tabs). The row stays on detail pages (an account,
+  a holding, a goal) with its source tab selected and an account's back link naming it
+  (`‹ Accounts`, or `‹ Holdings` when opened from Holdings); screens without views (Overview,
+  Pay, Retirement, Settings) get no row.
 
 ## Build environment
 
@@ -1038,7 +1048,7 @@ all.
 | An amount owed | `MoneyText::new(m, sym).owed()` (with any of the above) for a debt's balance or the liabilities' total: unchanged from zero up, and below zero (the lender owes you) written `$120.00 credit` in the ordinary ink, never a minus or the loss colour. `ui::owed_words(m, sym)` for labels and sentences |
 | A change with its percent | `ChangeText::new(change, ratio, sym)`: plain coloured text in whole units, `↓ $3,517 · 0.8%` (`.good_when_down()`, `.style(..)`) — what the Open Book screens use. `DeltaBadge` is the older tinted pill (gallery only) |
 | A headline figure | `StatCard::new(label, amount, sym).delta(..).caption(..).on_press(..)`; whole units unless `.cents()`, compact past ten billion. Put several in a `row().gap(16.0)` with `.grow(1.0).w(0.0)` each |
-| The top of a screen | `TopBar::new(title).subtitle(..).scope(..).action(..).over(page(k, key, sections))` (a `Screen`; the shell puts the bar in the window's toolbar) |
+| The top of a screen | `TopBar::new(title).subtitle(..).scope(..).action(..).fixed_row(ui::view_row(key, tabs, scope)).over(page(k, key, sections))` (a `Screen`; the shell puts the bar in the window's toolbar and any fixed view row directly beneath it) |
 | A titled block | `section(k, key, title, trailing, body)`: a card with a heading; `card(k)` for a bare card to lay out yourself |
 | A book's marks | `ui::book::book_tile(k, color, icon, side)` (the coloured square with the book's icon; `glyph(icon)` is the drawing), `book_dot(k, color)`, `color_choice(k, key, chosen, pick)` (six swatches, radio semantics), `icon_choice(k, key, chosen, color, pick)` (the six icons in that colour, the chosen one the tile itself, ringed; radio semantics, keys `{key}/{icon id}`); `theme::book_ink(k, color)` for the colour itself. Always pass the icon of the book the tile stands for (`app.book_icon()`, `BookSummary::icon`, `BookFile::icon()`, `switcher::Entry::icon`, `Locked::icon`) |
 | Nothing to show yet | `EmptyState::new(title, message).icon(..).action(key, label, handler)` |
@@ -1418,7 +1428,8 @@ changes" (a By account / By place switch) follow the same groups. A book that na
 places looks as it did.
 
 **An account's page and its holdings.** A row of Net worth's table opens the account's own
-page (back with "‹ Net worth" or the sidebar): its balance and change, its balance over time,
+page (keeping Net worth's fixed tab row; back with "‹ Accounts", or "‹ Holdings" when opened
+from Holdings, or via the tabs or sidebar): its balance and change, its balance over time,
 "Edit account…", and for an asset what it holds. A holding is a ticker and a number of shares
 (fractions allowed, with an optional value today from a statement), or without a ticker a
 name and an amount. Whatever the holdings don't account for is Unallocated, worked out, never
@@ -1552,7 +1563,7 @@ add, rename, duplicate and delete them and edit any account's assumptions per sc
 horizon (1–40 years): a chart draws every scenario's net worth as its own line, and a table gives
 each scenario's projected net worth at milestone years, with assets and liabilities.
 
-**A regular investment.** Projections' second view (a switch in the toolbar), apart from the
+**A regular investment.** Projections' second view (in Projections' fixed view row), apart from the
 scenarios so the same money isn't counted twice: a starting amount (optional, already
 invested today, growing for the whole term; the owner's call, 14 December 2026), an amount,
 how often (weekly, every two weeks, monthly, quarterly, yearly), at the beginning or end of
@@ -2701,6 +2712,27 @@ field, `LEVEL` stays 5):
   `payday::shares` takes a cent off the largest remainder when asked to take one off, which
   a payslip never asks; a goal already reached whose month is past 40 years says "above
   target".
+
+**Decided: one fixed view row across screens** (December 2026; no saved fields changed,
+`LEVEL` stays 5):
+
+- Every screen with views (**Net worth**, **Expenses**, **Cash flow**, **Projections**) puts
+  its view switch in `TopBar::fixed_row` via `ui::view_row` with `SegmentedControl::as_tabs`,
+  so the tabs sit at the same `(x, y)` on every screen and detail page (sidebar shown or
+  hidden). Screens without views (Overview, Pay, Retirement, Settings) and Net worth before
+  the first snapshot show no row.
+- Net worth moves **Accounts / Snapshots / Saved vs grew / Holdings** out of the section
+  heading into the fixed row; section headings (`Accounts`, `Saved vs grew`, `Current
+  holdings`) keep each view's own table controls (comparison date pickers, interval pickers
+  and `Edit amounts…`, `By holding / By kind` and `Add holding…`). An account's page and a
+  holding's page keep the row with the tab they were opened from selected; an account's back
+  link names its return tab (`‹ Accounts` or `‹ Holdings`, and opening an account from a
+  goal selects `Accounts`).
+- Cash flow moves **By month / Income** out of the toolbar into the fixed row.
+- Projections moves **Scenarios / Regular investment / Goals** out of the toolbar into the
+  fixed row, with the shared horizon (`1Y`–`40Y`, `Custom`) at the row's trailing edge on
+  Scenarios and Goals; the custom stepper wraps under the presets without shifting the tabs.
+  A goal's page keeps the row with `Goals` selected.
 
 ## Quality bar
 
