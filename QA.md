@@ -374,9 +374,10 @@ In QA Home.
   `Fidelity`), House (Property, Held at cleared), Mortgage (Mortgage, Held at
   `First Bank`), each with ⌘↩, then Visa (Credit card, Held at cleared) with Return.
   **Expect:** while typing in Held at, places already used are offered under the field;
-  after Return the dialog closes; Net worth says "Record your first balances" and lists
-  the five accounts. Each accessible row name includes “no balance yet”. On screen,
-  look for the account names and categories.
+  after Return the dialog closes; Net worth says "Record your first balances" (with no view
+  tabs until the first snapshot is saved) and lists the five accounts directly below it.
+  Each accessible row name includes “no balance yet”. On screen, look for the account names
+  and categories.
 - **C-03** **Add account refuses nonsense.** "Add account…": press Return with the name
   empty; then name `X` with balance `abc`. **Expect:** an inline message each time, no
   account added, no crash. Esc closes the dialog and nothing was added.
@@ -386,14 +387,34 @@ In QA Home.
   Jan 1, 2026, note `QA start`, and type the amounts in these forms on purpose: Checking
   `5000`, Brokerage `20,000.00`, House `$300,000`, Mortgage `200000`, Visa `1,500`.
   **Expect:** the preview rounds the total to “New net worth $123,500”. Press "Save
-  snapshot". **Expect:** "Net worth on Jan 1, 2026" `$123,500`, Assets `$325,000`,
+  snapshot". **Expect:** "Total net worth on Jan 1, 2026" `$123,500`, Assets `$325,000`,
   Liabilities `$201,500`, "1 snapshot".
 - **C-05** `[smoke]` **Second snapshot.** ⌘U again. **Expect:** every field is prefilled
   with the Jan 1 balance. Date Feb 1, 2026; Checking `6200.75`, Brokerage `21000`,
   Mortgage `199400`, Visa `900`, House untouched. Check the preview for `$126,901` and
-  the exact change `+$3,400.75`. Save. **Expect:** “Net worth on Feb 1, 2026” `$126,901`,
+  the exact change `+$3,400.75`. Save. **Expect:** “Total net worth on Feb 1, 2026” `$126,901`,
   an upward arrow with “$3,401 (2.8%) since Jan 1”, Assets `$327,201`, Liabilities
-  `$200,300`, "2 snapshots".
+  `$200,300`, "2 snapshots". On the Overview tab below the chart, check Liquid net worth
+  `$26,301` (Checking `$6,200.75` + Brokerage `$21,000.00` − Visa `$900.00`), Investable
+  net worth `$26,301`, the debt rule line "Credit cards reduce all three figures. The
+  mortgage reduces total only.", the two rings (All assets `$327,201` and Liquid assets
+  `$27,201`), and the shared Assets by class table.
+- **C-05a** `[smoke]` `[mac]` **Overview drills, Review accounts, and Net worth choices.**
+  On Net worth › Overview, click the Liquid net worth figure. **Expect:** a drill-down
+  showing the exact equation (`$27,200.75` assets − `$900.00` credit cards = `$26,300.75`)
+  and every contributing account; click `‹ Overview` to return. Click `Total net worth on
+  Feb 1, 2026 ›` in the summary headline. **Expect:** Total net worth drill-down; return to
+  Overview. Click an asset class row (e.g. `Taxable`). **Expect:** the class detail page
+  listing Brokerage; return to Overview. Press `Review accounts`. **Expect:** "Where
+  accounts count" listing all five accounts with their defaults; press `Change…` on
+  Brokerage, toggle **Split by class**, choose `Commodities` with `25`%, check the live
+  two-row preview, and press **Save**. **Expect:** Brokerage now reads `Taxable +
+  Commodities`; returning to Overview shows a Commodities slice in the rings and table
+  with a reconciliation note, and clicking `Commodities` shows the "How Brokerage is split"
+  card. Reset Brokerage back via `Change…` › `Use category defaults` › `Save`. Check the
+  info (`i`) popovers ("About net worth" and "About asset classes") open and dismiss with
+  Esc, and resize the window to its minimum width (860×560) to confirm the two compact
+  rings sit above `Amounts and shares` (which scrolls to and focuses the 5-column table).
 - **C-06** `[smoke]` **The accounts table.** Tab "Accounts", comparing Jan 1, 2026 with
   Feb 1, 2026. **Expect:** every row of section 4's snapshot table, to the cent: e.g.
   Checking `$5,000.00`, `$6,200.75`, `+$1,200.75`, `+24.0%`; Assets `+$2,200.75`, `+0.7%`;

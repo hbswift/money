@@ -271,6 +271,8 @@ fn account_detail_back_button_names_the_return_tab() {
     rt.frame(0.0);
 
     // Opened from Accounts: ‹ Accounts.
+    rt.click("networth/tabs/segment1");
+    frames(&mut rt, 2);
     rt.click(&format!("networth/account-{brok}"));
     frames(&mut rt, 2);
     let tree = rt.accessibility_json();
@@ -281,7 +283,7 @@ fn account_detail_back_button_names_the_return_tab() {
     assert_eq!((rt.state.networth.account, rt.state.networth.tab), (None, crate::networth::Tab::Accounts));
 
     // Opened from Holdings (via Review balances): ‹ Holdings, and returns to Holdings.
-    rt.click("networth/tabs/segment3");
+    rt.click("networth/tabs/segment4");
     frames(&mut rt, 2);
     rt.click("networth/portfolio/review");
     frames(&mut rt, 2);

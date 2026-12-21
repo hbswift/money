@@ -73,6 +73,8 @@ fn replacement_keeps_blanks_archived_credit_note_and_origin_after_reopen() {
         let lines = &rt.state.networth.update.as_ref().unwrap().lines;
         assert!(lines.iter().find(|l| l.account == house).unwrap().amount.edit.text.is_empty());
         let reopened = save(&mut rt, &dir);
+        rt.update(|s, _| s.networth.tab = super::Tab::Accounts);
+        frames(&mut rt, 2);
         // An archived balance is always on the table when it contributes to the total.
         assert!(rt.find(&format!("networth/account-{card}")).is_some());
         assert!(rt.find("networth/show-archived").is_none());
@@ -131,7 +133,9 @@ fn moving_over_another_snapshot_uses_the_source_even_for_identical_amounts() {
 #[test]
 fn tab_to_account_and_return_follow_keyboard_navigation() {
     for enabled in [false, true] {
-        let mut rt = runtime(App::scene(demo::data(), Route::NetWorth));
+        let mut app = App::scene(demo::data(), Route::NetWorth);
+        app.networth.tab = super::Tab::Accounts;
+        let mut rt = runtime(app);
         rt.set_full_keyboard_access(enabled);
         rt.frame(0.0);
         let id = rt.state.data.accounts[0].id;

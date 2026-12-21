@@ -6,8 +6,9 @@ use rune_kit::{Button, ControlSize, Field, Kit, Select, SelectAppearance, Select
 
 use super::add_account::category_options;
 use crate::app::App;
+use crate::model::tiers::{AssetClass, Breakdown};
 use crate::model::{AccountCategory, AccountId};
-use crate::ui::{ConfirmDialog, FormDialog, LabeledInput, TextDraft};
+use crate::ui::{ConfirmDialog, FormDialog, LabeledInput, TextDraft, buttons, theme};
 
 /// The form's state while the dialog is open.
 #[derive(Clone, Debug)]
@@ -18,6 +19,43 @@ pub struct EditAccount {
     pub category_menu: SelectState,
     /// Where it is held; optional.
     pub place: TextDraft,
+    /// Staged Net worth › Overview breakdown overrides (committed with Save).
+    pub breakdown: Option<Breakdown>,
+    /// Inline status or conflict message after a category change.
+    pub category_notice: Option<String>,
+    /// True when a category change caused the default primary class to match `split.second_class`.
+    pub conflict: bool,
+    /// When remounting after closing Net worth choices, return focus to Change….
+    pub focus_breakdown_change: bool,
+}
+
+impl EditAccount {
+    pub fn set_category(&mut self, next: AccountCategory) {
+        if self.category == next {
+            return;
+        }
+        let kind_changed = self.category.kind() != next.kind();
+        self.category = next;
+        if kind_changed {
+            if self.breakdown.take().is_some() {
+                self.category_notice = Some("Changing between asset and debt resets this account\u{2019}s breakdown.".into());
+            } else {
+                self.category_notice = None;
+            }
+            self.conflict = false;
+            return;
+        }
+        let primary = self.breakdown.and_then(|b| b.asset_class).or_else(|| AssetClass::default_for(next));
+        if let Some(sp) = self.breakdown.and_then(|b| b.split)
+            && Some(sp.second_class) == primary
+        {
+            self.conflict = true;
+            self.category_notice = Some("Choose a different second class or turn off Split by class.".into());
+        } else {
+            self.conflict = false;
+            self.category_notice = None;
+        }
+    }
 }
 
 impl Default for EditAccount {
@@ -28,6 +66,10 @@ impl Default for EditAccount {
             category: AccountCategory::Cash,
             category_menu: SelectState::default(),
             place: TextDraft::default(),
+            breakdown: None,
+            category_notice: None,
+            conflict: false,
+            focus_breakdown_change: false,
         }
     }
 }
@@ -38,7 +80,9 @@ fn form(s: &mut App) -> &mut EditAccount {
 
 /// Mounts "Edit account" and "Delete account?" in `layer` while they're open.
 pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
-    if let Some(f) = &s.networth.edit
+    let child_open = s.networth.choices.as_ref().is_some_and(|c| c.is_child_of_edit());
+    if !child_open
+        && let Some(f) = &s.networth.edit
         && let Some(account) = s.data.account(f.id)
     {
         let name = LabeledInput::new(&f.name, "Name").key("networth/edit/name").build(k, |s: &mut App| &mut form(s).name);
@@ -50,7 +94,7 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .open_state(&f.category_menu, |s: &mut App| &mut form(s).category_menu)
             .on_choose(|s: &mut App, label: &str, _: &mut Tx| {
                 if let Some(c) = AccountCategory::ALL.into_iter().find(|c| c.label() == label) {
-                    form(s).category = c;
+                    form(s).set_category(c);
                 }
             })
             .build(k, layer)
@@ -75,16 +119,57 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
             None => category,
         };
         let place = super::places::held_at(s, k, "networth/edit", (&f.place, f.category == AccountCategory::Crypto), |s: &mut App| &mut form(s).place);
+        let summary_text = super::choices::summary_line(f.category, f.breakdown, true);
+        let summary_row = row()
+            .w_full()
+            .px(12.0)
+            .py(10.0)
+            .gap(12.0)
+            .radius(10.0)
+            .fill(theme::tint(k))
+            .items_center()
+            .child(
+                col()
+                    .grow(1.0)
+                    .w(0.0)
+                    .min_w(0.0)
+                    .gap(2.0)
+                    .child(text("Net worth").font(k.ty.ui_medium).color(k.c.text_base))
+                    .child(text(summary_text).font(k.ty.small).color(k.c.text_muted).wrap()),
+            )
+            .child({
+                let btn = buttons::row_edit("Change\u{2026}")
+                    .press_on_return(true)
+                    .on_press(|s: &mut App, _: &mut Tx| s.open_choices_from_edit())
+                    .build(k)
+                    .key("networth/edit/breakdown-change");
+                if f.focus_breakdown_change { btn.autofocus() } else { btn }
+            });
+        let breakdown_block = match &f.category_notice {
+            Some(msg) => col()
+                .w_full()
+                .gap(6.0)
+                .child(summary_row)
+                .child(
+                    text(msg.clone())
+                        .font(k.ty.small)
+                        .color(if f.conflict { k.c.danger.fg } else { k.c.text_muted })
+                        .wrap()
+                        .role(if f.conflict { "alert" } else { "status" })
+                        .key("networth/edit/breakdown-notice"),
+                ),
+            None => summary_row,
+        };
         let has_history = s.data.account_has_history(f.id);
         let (message, button) = if account.archived {
             (
                 "Archived: left out of Update balances. Its history stays in past snapshots.",
-                Button::new("Restore account").disabled(crate::ui::edits::locked()).on_press(|s: &mut App, _: &mut Tx| s.set_account_archived(false)).control_size(ControlSize::Regular).build(k),
+                Button::new("Restore account").disabled(crate::ui::edits::locked()).on_press(crate::instant::switching(|s: &mut App, _: &mut Tx| s.set_account_archived(false))).control_size(ControlSize::Regular).build(k),
             )
         } else if has_history {
             (
                 "Archive an account you've closed: it leaves Update balances, and past snapshots keep its balances.",
-                Button::new("Archive account").disabled(crate::ui::edits::locked()).on_press(|s: &mut App, _: &mut Tx| s.set_account_archived(true)).control_size(ControlSize::Regular).build(k),
+                Button::new("Archive account").disabled(crate::ui::edits::locked()).on_press(crate::instant::switching(|s: &mut App, _: &mut Tx| s.set_account_archived(true))).control_size(ControlSize::Regular).build(k),
             )
         } else {
             (
@@ -107,9 +192,15 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .field(name)
             .field(category)
             .field(place)
+            .field(breakdown_block)
             .field(manage)
-            .submit("Save", |s: &mut App, _: &mut Tx| {
+            .submit("Save", |s: &mut App, tx: &mut Tx| {
+                if s.networth.edit.as_ref().is_some_and(|f| f.conflict) {
+                    tx.focus("networth/edit/breakdown-change", true);
+                    return;
+                }
                 s.submit_edit_account();
+                s.land_switch(tx);
             })
             .on_cancel(|s: &mut App, _: &mut Tx| s.networth.edit = None)
             .build(k, layer);

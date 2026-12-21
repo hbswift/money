@@ -84,6 +84,7 @@ pub struct FormDialog<S> {
     enabled: bool,
     book: Option<El>,
     preview: Option<El>,
+    footer_leading: Option<El>,
     looks: bool,
     danger_submit: bool,
 }
@@ -107,6 +108,7 @@ impl<S: 'static> FormDialog<S> {
             enabled: true,
             book: None,
             preview: None,
+            footer_leading: None,
             looks: false,
             danger_submit: false,
         }
@@ -139,6 +141,12 @@ impl<S: 'static> FormDialog<S> {
 
     pub fn preview(mut self, e: El) -> Self {
         self.preview = Some(e);
+        self
+    }
+
+    /// A button or control placed at the footer's leading edge ("Use category defaults").
+    pub fn footer_leading(mut self, e: El) -> Self {
+        self.footer_leading = Some(e);
         self
     }
 
@@ -243,6 +251,8 @@ impl<S: 'static> FormDialog<S> {
             } else {
                 footer = footer.child(cancel).child(rune::el().grow(1.0));
             }
+        } else if let Some(leading) = self.footer_leading {
+            footer = footer.w_full().child(leading).child(rune::el().grow(1.0)).child(cancel);
         } else {
             footer = footer.child(cancel);
         }

@@ -76,6 +76,9 @@ fn nav_row(s: &App, k: &Kit, route: Route, label: &str, glyph: &'static rune::Ic
         .avatar(icon(glyph, 18.5).color(glyph_ink))
         .on_select(move |s: &mut App, tx: &mut Tx| {
             s.navigate(route);
+            if route == Route::NetWorth {
+                s.reset_networth_scroll(tx);
+            }
             s.land_switch(tx);
         })
         .build(&nav).key(key_of(route)).px(14.0).gap(14.0);

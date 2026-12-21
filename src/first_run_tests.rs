@@ -210,6 +210,9 @@ fn a_new_users_first_month_survives_quitting_and_shows_on_every_screen() {
     let tree = rt.accessibility_json();
     assert!(shows_text(&tree, "$2,720"), "net worth");
     assert!(shows_text(&tree, "as of Nov 1, 2026 · 2 snapshots"));
+    rt.click("networth/tabs/segment1");
+    frames(&mut rt, 2);
+    let tree = rt.accessibility_json();
     assert!(node(&tree, &format!("networth/account-{checking}")).is_some());
     assert!(shows_text(&tree, "$3,100.00") && shows_text(&tree, "$380.00"));
 

@@ -231,6 +231,7 @@ impl App {
         // The headline and the table follow the newest snapshot again.
         self.networth.compare.from = None;
         self.networth.compare.to = None;
+        self.close_empty_class_page();
         true
     }
 
@@ -249,6 +250,7 @@ impl App {
         if let Some(undo) = self.prices.undo.take() {
             self.edit(|d| d.undo_prices(undo));
             self.prices.state = State::Idle;
+            self.close_empty_class_page();
         }
     }
 

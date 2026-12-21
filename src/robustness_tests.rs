@@ -19,7 +19,7 @@ fn every_screen(data: &Data) {
             rt.update(move |s, _| s.navigate(route));
             frames(&mut rt, 2);
         }
-        for tab in [crate::networth::Tab::Accounts, crate::networth::Tab::Snapshots] {
+        for tab in [crate::networth::Tab::Overview, crate::networth::Tab::Accounts, crate::networth::Tab::Snapshots] {
             rt.update(move |s, _| {
                 s.navigate(Route::NetWorth);
                 s.networth.tab = tab;

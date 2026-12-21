@@ -117,7 +117,7 @@ pub fn confirm_delete(s: &App, k: &Kit, layer: &mut Vec<El>) {
     )
     .cancel_is_default()
     .open(true)
-    .confirm("Delete snapshot", |s: &mut App, _: &mut Tx| s.confirm_delete_snapshot())
+    .confirm("Delete snapshot", crate::instant::switching(|s: &mut App, _: &mut Tx| s.confirm_delete_snapshot()))
     .on_cancel(|s: &mut App, _: &mut Tx| s.networth.delete_snapshot = None)
     .build(k, layer);
 }

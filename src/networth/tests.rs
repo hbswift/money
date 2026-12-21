@@ -44,7 +44,11 @@ fn add_account_end_to_end_saves_and_shows_it() {
     assert_eq!(rt.state.data.latest_balance(account.id), Some(Money::from_cents(250_075)));
     assert_eq!(rt.state.data.latest_snapshot().map(|s| s.date), Some(demo::today()), "recorded today");
 
-    // It re-rendered: the row and its balance are on screen.
+    // It re-rendered: Overview shows the new balance, and Accounts lists the row.
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "$2,500.75"));
+    rt.click("networth/tabs/segment1");
+    frames(&mut rt, 2);
     let tree = rt.accessibility_json();
     assert!(node(&tree, &format!("networth/account-{}", account.id)).is_some());
     assert!(shows_text(&tree, "$2,500.75"));
@@ -213,6 +217,8 @@ fn an_account_can_start_below_zero_and_a_debt_in_credit_reads_as_a_credit() {
     assert_eq!(now.liabilities, before.liabilities - Money::from_cents(4_510));
     assert_eq!((now.assets, now.net_worth), (before.assets, before.net_worth + Money::from_cents(4_510)));
     // It reads as a credit in the page's ordinary words, never as a minus (a loss).
+    rt.click("networth/tabs/segment1");
+    frames(&mut rt, 2);
     let tree = rt.accessibility_json();
     assert!(shows_text(&tree, "$45.10 credit"), "the card's balance, in the table");
     let row = node(&tree, &format!("networth/account-{card}")).unwrap_or_else(|| panic!("the card's row")).clone();
@@ -253,7 +259,7 @@ fn snapshots_picked_the_other_way_round_still_read_earlier_to_later() {
     let mut rt = runtime(app);
     rt.frame(0.0);
     let tree = rt.accessibility_json();
-    assert!(shows_text(&tree, "Net worth on Nov 1, 2026") && shows_text(&tree, "since Oct 1"), "the headline follows the later date");
+    assert!(shows_text(&tree, "Total net worth on Nov 1, 2026") && shows_text(&tree, "since Oct 1"), "the headline follows the later date");
 }
 
 #[test]
@@ -305,7 +311,9 @@ fn a_balance_left_blank_isnt_shown_as_a_fall_to_zero() {
     let bal = |account, cents| crate::model::Balance { account, amount: Money::from_cents(cents), by: Default::default() };
     d.upsert_snapshot(day(1), "", vec![bal(checking, 638_710), bal(savings, 100_000)]);
     d.upsert_snapshot(day(20), "", vec![bal(savings, 110_000)]);
-    let mut rt = runtime(App::scene(d, Route::NetWorth));
+    let mut app = App::scene(d, Route::NetWorth);
+    app.networth.tab = super::Tab::Accounts;
+    let mut rt = runtime(app);
     rt.frame(0.0);
     let tree = rt.accessibility_json();
     assert!(shows_text(&tree, "No change to show"), "the change cell says there is none");

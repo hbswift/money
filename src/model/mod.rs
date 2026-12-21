@@ -52,6 +52,7 @@ pub mod inflation;
 pub mod spending;
 pub mod tags;
 pub mod tax_tables;
+pub mod tiers;
 mod trend;
 
 use serde::{Deserialize, Serialize};
@@ -82,8 +83,9 @@ pub const VERSION: u32 = 2;
 /// answers kept from an earlier schedule; 5: a regular investment's starting amount
 /// (`InvestPlan::start`); 6: recurring income schedules (`income_schedules`) and a receipt's
 /// `scheduled_origin`; 7: an income schedule's remembered Pay origin
-/// (`IncomeSchedule::pay_link`).
-pub const LEVEL: u32 = 7;
+/// (`IncomeSchedule::pay_link`); 8: optional Net worth › Overview overrides per account
+/// (`Account::breakdown`).
+pub const LEVEL: u32 = 8;
 
 /// The whole saved document.
 ///
@@ -283,6 +285,37 @@ impl Data {
             }
         }
         self.snapshots = deduped;
+        self.next_id = self.next_id.max(self.max_record_id().saturating_add(1));
+        // Ensure every snapshot has a unique id (a hand-edited file could repeat an id on two
+        // different dates). Walk newest-first so the latest snapshot keeps its id, and remap any
+        // Saved vs grew `paid_in` entry whose original adjacent pair is unambiguous.
+        let old_snap_ids: Vec<SnapshotId> = self.snapshots.iter().map(|s| s.id).collect();
+        let mut seen_snap_ids = std::collections::HashSet::with_capacity(self.snapshots.len());
+        let mut snap_ids_changed = false;
+        for i in (0..self.snapshots.len()).rev() {
+            if !seen_snap_ids.insert(self.snapshots[i].id) {
+                let fresh = SnapshotId(self.new_id());
+                self.snapshots[i].id = fresh;
+                seen_snap_ids.insert(fresh);
+                snap_ids_changed = true;
+            }
+        }
+        if snap_ids_changed && !self.paid_in.is_empty() {
+            for p in &mut self.paid_in {
+                let valid_now = self.snapshots.windows(2).any(|w| w[0].id == p.from && w[1].id == p.to);
+                if valid_now {
+                    continue;
+                }
+                let mut matches = old_snap_ids.windows(2).enumerate().filter(|(_, w)| w[0] == p.from && w[1] == p.to);
+                if let (Some((idx, _)), None) = (matches.next(), matches.next()) {
+                    p.from = self.snapshots[idx].id;
+                    p.to = self.snapshots[idx + 1].id;
+                }
+            }
+        }
+        for a in &mut self.accounts {
+            a.normalize_breakdown();
+        }
         for s in &mut self.snapshots {
             s.keep_last_balances();
         }

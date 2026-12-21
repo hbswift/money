@@ -148,10 +148,20 @@ fn perf_every_screen_with_ten_years_of_data() {
     report("Net worth: keystroke in Update balances", time(&mut rt, 40, |rt, i| rt.key(typed((b'0' + (i % 10) as u8) as char))));
     rt.update(|s, _| s.networth.update = None);
     frames(&mut rt, 2);
-    let tabs = [crate::networth::Tab::Accounts, crate::networth::Tab::Snapshots];
-    report("Net worth: switch Accounts / Snapshots", time(&mut rt, 30, |rt, i| {
-        let t = tabs[i % 2];
+    let tabs = [crate::networth::Tab::Overview, crate::networth::Tab::Accounts, crate::networth::Tab::Snapshots];
+    report("Net worth: switch Overview / Accounts / Snapshots", time(&mut rt, 30, |rt, i| {
+        let t = tabs[i % 3];
         rt.update(move |s, _| s.networth.tab = t);
+    }));
+    rt.update(|s, _| s.networth.tab = crate::networth::Tab::Overview);
+    frames(&mut rt, 2);
+    report("Net worth: drill Liquid / Review / Overview", time(&mut rt, 30, |rt, i| {
+        let p = match i % 3 {
+            0 => Some(crate::networth::OverviewPage::Tier(crate::model::tiers::Tier::Liquid)),
+            1 => Some(crate::networth::OverviewPage::Review),
+            _ => None,
+        };
+        rt.update(move |s, _| s.networth.overview_page = p);
     }));
     rt.update(|s, _| s.networth.tab = crate::networth::Tab::Snapshots);
     frames(&mut rt, 2);

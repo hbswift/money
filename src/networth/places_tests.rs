@@ -9,7 +9,10 @@ use crate::model::{Account, AccountId, Data, demo, demo_more};
 use crate::testutil::{frames, has_state, node, press, runtime, shows_text, type_text};
 
 fn tall(data: Data, route: Route) -> Runtime<App> {
-    let app = App::scene(data, route);
+    let mut app = App::scene(data, route);
+    if route == Route::NetWorth {
+        app.networth.tab = super::Tab::Accounts;
+    }
     let mut rt = crate::rune_app().init(move || app).headless_runtime((1180.0, 2400.0), rune::Env::new(false, 1.0));
     rt.set_strict_keys(true);
     rt.frame(0.0);

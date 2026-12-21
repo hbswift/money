@@ -146,7 +146,13 @@ fn view_switches_and_tabs_land_at_once() {
         assert_lands(&mut rt, key);
     }
     arrange(&mut rt, |s, _| s.navigate(Route::NetWorth));
-    for (key, tab) in [("networth/tabs/segment1", Tab::Snapshots), ("networth/tabs/segment2", Tab::Saved), ("networth/tabs/segment3", Tab::Holdings), ("networth/tabs/segment0", Tab::Accounts)] {
+    for (key, tab) in [
+        ("networth/tabs/segment1", Tab::Accounts),
+        ("networth/tabs/segment2", Tab::Snapshots),
+        ("networth/tabs/segment3", Tab::Saved),
+        ("networth/tabs/segment4", Tab::Holdings),
+        ("networth/tabs/segment0", Tab::Overview),
+    ] {
         click_once(&mut rt, key);
         assert_eq!(rt.state.networth.tab, tab, "{key} opened");
         assert_lands(&mut rt, key);
@@ -172,15 +178,20 @@ fn view_switches_and_tabs_land_at_once() {
 
 #[test]
 fn an_account_page_opens_and_closes_at_once() {
-    let mut rt = start_with(App::scene(crate::model::demo_more::held(), Route::NetWorth));
+    let mut app = App::scene(crate::model::demo_more::held(), Route::NetWorth);
+    app.networth.tab = crate::networth::Tab::Accounts;
+    let mut rt = start_with(app);
     let id = rt.state.data.accounts.iter().find(|a| !a.is_liability() && !a.archived).map(|a| a.id).expect("an asset");
     click_once(&mut rt, &format!("networth/account-{id}"));
     assert_eq!(rt.state.networth.account, Some(id));
     assert_lands(&mut rt, "the account's page");
     click_once(&mut rt, "nav/networth");
     assert_eq!(rt.state.networth.account, None);
+    assert_eq!(rt.state.networth.tab, crate::networth::Tab::Overview);
     assert_lands(&mut rt, "back to Net worth");
-    // The same with a modifier let go in the frame of the click: the row and the back button.
+    // Return to Accounts, then open and close with a modifier let go in the same frame.
+    click_then_release(&mut rt, "networth/tabs/segment1");
+    assert_lands(&mut rt, "Accounts tab");
     click_then_release(&mut rt, &format!("networth/account-{id}"));
     assert_eq!(rt.state.networth.account, Some(id));
     assert_lands(&mut rt, "the account's page, then a key event");
@@ -196,12 +207,12 @@ fn detail_pages_switch_views_from_the_fixed_row_at_once() {
     // Account detail page: clicking another tab (or its own tab) closes the page and lands at once.
     let mut rt = start_with(App::scene(crate::model::demo_more::held(), Route::NetWorth));
     let id = rt.state.data.accounts.iter().find(|a| !a.is_liability() && !a.archived).map(|a| a.id).expect("an asset");
-    arrange(&mut rt, move |s, _| s.open_account(id));
-    click_then_release(&mut rt, "networth/tabs/segment1");
+    arrange(&mut rt, move |s, _| { s.networth.tab = Tab::Accounts; s.open_account(id); });
+    click_then_release(&mut rt, "networth/tabs/segment2");
     assert_eq!((rt.state.networth.account, rt.state.networth.tab), (None, Tab::Snapshots));
     assert_lands(&mut rt, "Snapshots tab from an account's page");
     arrange(&mut rt, move |s, _| { s.networth.tab = Tab::Accounts; s.open_account(id); });
-    click_then_release(&mut rt, "networth/tabs/segment0");
+    click_then_release(&mut rt, "networth/tabs/segment1");
     assert_eq!((rt.state.networth.account, rt.state.networth.tab), (None, Tab::Accounts));
     assert_lands(&mut rt, "Accounts tab from an account's page");
 
@@ -211,14 +222,14 @@ fn detail_pages_switch_views_from_the_fixed_row_at_once() {
         s.networth.tab = Tab::Holdings;
         s.networth.portfolio.group = Some("ticker:VTI".into());
     });
-    click_then_release(&mut rt, "networth/tabs/segment0");
+    click_then_release(&mut rt, "networth/tabs/segment1");
     assert_eq!((rt.state.networth.portfolio.group.as_deref(), rt.state.networth.tab), (None, Tab::Accounts));
     assert_lands(&mut rt, "Accounts tab from a holding's page");
     arrange(&mut rt, |s, _| {
         s.networth.tab = Tab::Holdings;
         s.networth.portfolio.group = Some("ticker:VTI".into());
     });
-    click_then_release(&mut rt, "networth/tabs/segment3");
+    click_then_release(&mut rt, "networth/tabs/segment4");
     assert_eq!((rt.state.networth.portfolio.group.as_deref(), rt.state.networth.tab), (None, Tab::Holdings));
     assert_lands(&mut rt, "Holdings tab from a holding's page");
     arrange(&mut rt, |s, _| {
@@ -729,4 +740,47 @@ fn cash_flow_schedules_and_next_12_months_switch_at_once() {
     rt.frame(DT);
     assert_eq!(rt.state.route, Route::Projections);
     assert_lands(&mut rt, "Projections link from Next 12 months");
+}
+
+#[test]
+fn net_worth_overview_drills_and_review_switch_at_once() {
+    use crate::networth::{OverviewPage, Tab};
+    use crate::model::tiers::{AssetClass, Tier};
+    let mut rt = start_with(App::scene(crate::networth::scenes_overview::home_split(), Route::NetWorth));
+    assert_eq!(rt.state.networth.tab, Tab::Overview);
+
+    click_then_release(&mut rt, "networth/overview/liquid");
+    assert_eq!(rt.state.networth.overview_page, Some(OverviewPage::Tier(Tier::Liquid)));
+    assert_lands(&mut rt, "Liquid net worth detail");
+
+    click_then_release(&mut rt, "networth/overview/review");
+    assert_eq!(rt.state.networth.overview_page, Some(OverviewPage::Review));
+    assert_lands(&mut rt, "Review accounts from Liquid detail");
+
+    click_then_release(&mut rt, "networth/overview/back");
+    assert_eq!(rt.state.networth.overview_page, None);
+    assert_lands(&mut rt, "Back to Net worth overview");
+
+    click_then_release(&mut rt, "networth/overview/total");
+    assert_eq!(rt.state.networth.overview_page, Some(OverviewPage::Tier(Tier::Total)));
+    assert_lands(&mut rt, "Total net worth headline button");
+
+    click_then_release(&mut rt, "networth/tabs/segment1");
+    assert_eq!((rt.state.networth.tab, rt.state.networth.overview_page), (Tab::Accounts, None));
+    assert_lands(&mut rt, "Accounts tab from Total detail");
+
+    click_then_release(&mut rt, "networth/tabs/segment0");
+    assert_eq!(rt.state.networth.tab, Tab::Overview);
+    assert_lands(&mut rt, "Overview tab");
+
+    rt.update(|_, tx| tx.scroll_center_in_instant("networth/page", "networth/overview/class-commodities"));
+    frames(&mut rt, 30);
+    rt.state.unlanded = 0;
+    click_then_release(&mut rt, "networth/overview/class-commodities");
+    assert_eq!(rt.state.networth.overview_page, Some(OverviewPage::Class(AssetClass::Commodities)));
+    assert_lands(&mut rt, "Commodities class detail");
+
+    click_then_release(&mut rt, "networth/overview/back");
+    assert_eq!(rt.state.networth.overview_page, None);
+    assert_lands(&mut rt, "Back from Commodities class detail");
 }

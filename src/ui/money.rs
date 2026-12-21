@@ -164,8 +164,13 @@ impl MoneyText {
     }
 
     pub fn build(self, k: &Kit) -> El {
-        text(self.words(self.compact)).font(tabular(self.style.unwrap_or(k.ty.ui)))
-            .color(self.ink(k)).align(self.align).single_line()
+        let el = text(self.words(self.compact)).font(tabular(self.style.unwrap_or(k.ty.ui)))
+            .color(self.ink(k)).align(self.align).single_line();
+        if self.compact && huge(self.amount) {
+            el.label(self.words(false))
+        } else {
+            el
+        }
     }
 
     /// Keep the amount intact in a fixed column. When the number would

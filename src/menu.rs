@@ -57,7 +57,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("manage-books", "Manage Books…", Some("File"), NO_KEY, |s, _| go(s, Route::Settings)),
     cmd("lock-now", "Lock Now", Some("File"), NO_KEY, |s, _| s.lock_now()),
     cmd("go-overview", "Overview", Some("View"), '1', |s, _| go(s, Route::Overview)),
-    cmd("go-networth", "Net Worth", Some("View"), '2', |s, _| go(s, Route::NetWorth)),
+    cmd("go-networth", "Net Worth", Some("View"), '2', |s, tx| { go(s, Route::NetWorth); s.reset_networth_scroll(tx); }),
     cmd("go-expenses", "Expenses", Some("View"), '3', |s, _| go(s, Route::Expenses)),
     cmd("go-cashflow", "Cash Flow", Some("View"), '4', |s, _| go(s, Route::CashFlow)),
     cmd("go-projections", "Projections", Some("View"), '5', |s, _| go(s, Route::Projections)),
@@ -159,6 +159,7 @@ pub fn add_income(s: &mut App, tx: &mut Tx) {
 /// File › Add Account…: Net worth, with the Add account dialog open.
 pub fn add_account(s: &mut App, tx: &mut Tx) {
     s.navigate(Route::NetWorth);
+    s.reset_networth_scroll(tx);
     if !s.read_only() {
         s.open_add_account();
     }
@@ -170,6 +171,7 @@ pub fn add_account(s: &mut App, tx: &mut Tx) {
 /// balances" buttons call this too.
 pub fn update_balances(s: &mut App, tx: &mut Tx) {
     s.navigate(Route::NetWorth);
+    s.reset_networth_scroll(tx);
     if s.data.active_accounts().next().is_some() && !s.read_only() {
         s.open_update_balances(None);
     }

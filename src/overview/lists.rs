@@ -43,7 +43,7 @@ fn head(k: &Kit, title: String, link: &str, key: &str, route: Destination) -> El
         .focusable(true)
         .press_on_return()
         .cursor(rune::Cursor::Pointer)
-        .on_press(crate::instant::switching(move |s: &mut App, _: &mut Tx| route.open(s)))
+        .on_press(crate::instant::switching(move |s: &mut App, tx: &mut Tx| route.open(s, tx)))
         .child(text(link.to_owned()).font(k.ty.ui).color(k.c.text_accent).a11y_hidden())
         .child(icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.text_accent));
     let (main, since) = title.split_once(" since ").map_or((title.as_str(), None), |(a, b)| (a, Some(b)));

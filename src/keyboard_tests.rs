@@ -148,7 +148,8 @@ fn return_on_a_focused_row_opens_it() {
     let rt = enter_on(app, format!("cashflow/month-{}", month.iso()));
     assert_eq!(rt.state.cashflow.month, Some(month));
     // An account's row on Net worth opens its page.
-    let app = App::scene(demo::data(), Route::NetWorth);
+    let mut app = App::scene(demo::data(), Route::NetWorth);
+    app.networth.tab = crate::networth::Tab::Accounts;
     let id = app.data.accounts[0].id;
     let rt = enter_on(app, format!("networth/account-{id}"));
     assert_eq!(rt.state.networth.account, Some(id));

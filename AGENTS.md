@@ -167,6 +167,25 @@ revision `8aed060e62bc`.
      the new figure with one action to open Edit schedule ready to fill. Nothing ever changes
      a schedule's amount automatically, and receipts still keep no link to Pay.
   8. **The Overview does not change**, and there is no "how long would savings last" figure.
+- **Net worth › Overview: liquid, investable and total net worth, and asset breakdown**
+  (the owner's calls, December 2026, built from Astra's designs, windows 123–170; raises
+  `LEVEL` from 7 to 8, `VERSION` stays 2):
+  1. **Placement.** **Overview** is the first tab in Net worth's fixed view row (`Overview /
+     Accounts / Snapshots / Saved vs grew / Holdings`) and is what Net worth opens on. The
+     existing summary block and net-worth history chart stay above all five main tabs.
+  2. **Membership.** Each account starts from its category's default group (`Tier::Liquid`,
+     `Investable`, `Total`) and any single account can be overridden.
+  3. **Debts.** Credit cards come off all three figures; mortgages, loans and other
+     liabilities come off total only. Any single debt can be changed, and the line under
+     the figures states the current rule.
+  4. **Breakdown.** Two rings (All assets, Liquid assets) and one shared table.
+     `Commodities` is an asset class. A mixed asset account can carry a fixed percentage
+     split (`share_bps` in `1..=9999`) into a second distinct class (`Account::breakdown`).
+  5. **History.** Total keeps its history and two-snapshot comparison. Liquid and
+     investable are for the latest snapshot only. Window 171 (three lines on the chart) was
+     rejected and is not built.
+  6. **Reach.** The sidebar's Overview screen, the book switcher, CSV export, Projections
+     and Retirement stay as they are.
 
 ## Build environment
 
@@ -251,7 +270,11 @@ MONEY_TEXT_SIZE=largest scripts/snaps.sh [prefix]       # any scene at another t
   income schedules and Next 12 months (2026-12-21, ten years of data plus daily, biweekly and
   monthly schedules): Cash flow's Income 12.7 ms median (keystroke in Add income 2.0 ms),
   switching Schedules / Next 12 months 3.0 ms median (7.3 ms worst), keystroke in Monthly
-  spending over 4,800 bills 2.1 ms median (3.3 ms worst).
+  spending over 4,800 bills 2.1 ms median (3.3 ms worst). After Net worth › Overview
+  (2026-12-21, ten years of data): switching screens 5.4 ms median (18.5 ms worst), Net
+  worth: switch Overview / Accounts / Snapshots 3.1 ms median (9.9 ms worst), drill
+  Liquid / Review / Overview 2.3 ms median (4.5 ms worst), Update balances keystroke 2.9 ms
+  median (3.5 ms worst), hover history chart 2.2 ms median (2.5 ms worst).
   Headless numbers leave out GPU upload and presentation. Nothing is
   cached; if a screen gets slow, cache derived data with `rune::Selector` (Rune README,
   "Derived data and reactive regions") rather than per frame.
@@ -646,6 +669,11 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
   money.rs             Money (i64 cents): parse, format, format_signed/whole/compact/plain
   date.rs              Date (calendar date): today, month arithmetic, iso/short formats
   accounts.rs          accounts, snapshots, totals, compare, history             (net worth)
+  tiers.rs             Net worth Overview arithmetic: Tier, AssetClass, ClassSplit, Breakdown
+                       canonicalization and wire validation, share parsing (`tiers_report.rs`:
+                       liquid/investable/total totals, exact i128 split rounding, asset-class
+                       rollups; `tiers_copy.rs`: debt-rule and membership copy;
+                       `tiers_tests.rs`)                                           (net worth)
   balances.rs          the "Update balances" form's data: what it lists, saving it (net worth)
   expenses.rs          categories, bills, periods, year/month/category rollups      (expenses)
   projection.rs        scenarios, assumptions, rates as typed, the projection engine (projections)
@@ -742,15 +770,22 @@ src/ui/                shared widgets (see "Shared widgets"), theme, icons, butt
                        `Prior` (the one call wherever a numeric field's text is set)
 src/overview/          the landing dashboard (net_worth, tiles, month = this month's section,
                        lists, welcome = a new empty book)
-src/networth/          summary block + chart (summary.rs), accounts/compare table (table.rs),
+src/networth/          summary block + chart (summary.rs), Overview tab (overview.rs,
+                       overview_breakdown.rs: figures, two rings + shared table, compact mode),
+                       Overview subpages (overview_pages.rs: tier calculation;
+                       overview_class.rs: class detail & split reconciliation;
+                       overview_review.rs: Review accounts),
+                       Net worth choices editor (choices.rs, choices_view.rs: direct and Add/Edit child modal),
+                       accounts/compare table (table.rs),
                        place headings + the "Held at" field (places.rs), snapshots (history.rs),
                        an account's own page (account.rs) and what it holds (holdings.rs,
                        holding_form.rs, holding_cost.rs: the cost basis and Cost and gain),
                        Saved vs grew (saved.rs: the tab; saved_form.rs: Money in and out, a
                        debt's payments, Choose an interval), Holdings (portfolio.rs: the tab, a
                        holding's page, Review balances, Where is the holding?), dialogs,
-                       actions.rs, scenes_saved.rs, scenes_holdings.rs, tests.rs,
-                       update_tests.rs, places_tests.rs, holdings_tests.rs, saved_tests.rs
+                       actions.rs, scenes_overview.rs, scenes_saved.rs, scenes_holdings.rs,
+                       tests.rs, overview_tests.rs, overview_more_tests.rs, update_tests.rs,
+                       places_tests.rs, holdings_tests.rs, saved_tests.rs
 src/expenses/          three views under a fixed row (mod.rs: View, the switch, the scope):
                        Spending: the period (period.rs: the picker, Choose dates, the date line
                        and "Which dates are compared?"), stat strip + monthly bars (summary.rs),
@@ -956,7 +991,8 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 | --- | --- |
 | `overview-month`, `overview-no-extras`, `overview-loan-missing`, `overview-month-single`, `overview-month-small`, `overview-month-stale` | windows 28, 29, 76: the household's November with all four rows (a reminder, Gas over, $1,890.39 short, Emergency fund); none (no section); the student loan missing (its Log bill… in the cash row); one reminder; all four at 860 (one list); February 2027 |
 | `overview`, `overview-empty`, `overview-no-snapshot`, `overview-one-snapshot`, `overview-no-bills`, `overview-bills-only`, `overview-stale`, `overview-new-year`, `overview-one-scenario`, `overview-hover` | the Overview (see `src/overview/scenes.rs`); `overview-empty` is a new empty book |
-| `networth`, `networth-empty` | Net worth with demo data / no accounts |
+| `networth`, `networth-empty` | Net worth (opens on Overview) with demo data / no accounts |
+| `networth-overview`, `networth-overview-*` (48 scenes in `scenes_overview.rs`) | windows 123–170 (excluding rejected 171): Home Overview, Liquid/Investable/Total drills, class details (Commodities, Retirement), Review accounts, Net worth choices (Brokerage split, CD, Loan, Gold reserve, Add/Edit child, invalid/reset/info-popover states), missing/archived/overdrawn/credit/no-liquid/debt-only/zero/places/euro/earlier-comparison/empty/no-snapshot/one-snapshot states, read-only newer book, chart hover/breakdown, and info popovers |
 | `networth-extreme` | `demo::extreme()`: amounts at the limit, 100 accounts, a 60-character name, year 1 to 9999 |
 | `networth-no-snapshot`, `networth-one-snapshot` | accounts but no balances / a single snapshot |
 | `networth-archived` | archived accounts listed |
@@ -1118,8 +1154,8 @@ all.
 | The top of a screen | `TopBar::new(title).subtitle(..).scope(..).action(..).fixed_row(ui::view_row(key, tabs, scope)).over(page(k, key, sections))` (a `Screen`; the shell puts the bar in the window's toolbar and any fixed view row directly beneath it) |
 | A titled block | `section(k, key, title, trailing, body)`: a card with a heading; `card(k)` for a bare card to lay out yourself |
 | A book's marks | `ui::book::book_tile(k, color, icon, side)` (the coloured square with the book's icon; `glyph(icon)` is the drawing), `book_dot(k, color)`, `color_choice(k, key, chosen, pick)` (six swatches, radio semantics), `icon_choice(k, key, chosen, color, pick)` (the six icons in that colour, the chosen one the tile itself, ringed; radio semantics, keys `{key}/{icon id}`); `theme::book_ink(k, color)` for the colour itself. Always pass the icon of the book the tile stands for (`app.book_icon()`, `BookSummary::icon`, `BookFile::icon()`, `switcher::Entry::icon`, `Locked::icon`) |
-| Nothing to show yet | `EmptyState::new(title, message).icon(..).action(key, label, handler)` |
-| A form | `FormDialog::new(key, title).open(..).field(..).submit(label, handler).on_cancel(handler).build(k, layer)` — Enter submits, Esc/scrim cancel, Tab follows field order, first field focused on open; buttons keyed `{key}/submit`, `{key}/cancel`; `.description(..)`, `.error(..)`, `.width(..)`, `.secondary("Add another", handler)` for a second action that keeps the form open (Command-Enter runs it from any field or button, and both buttons print their key: ↩, ⌘↩), `.saved(Some(line))` for the green line naming what it just saved, `.cancel_label("Done")` once such a form has saved something |
+| Nothing to show yet | `EmptyState::new(title, message).icon(..).action(key, label, handler)` (`.press_on_return()` opts its primary button into Return activation outside dialogs) |
+| A form | `FormDialog::new(key, title).open(..).field(..).submit(label, handler).on_cancel(handler).build(k, layer)` — Enter submits, Esc/scrim cancel, Tab follows field order, first field focused on open; buttons keyed `{key}/submit`, `{key}/cancel`; `.description(..)`, `.error(..)`, `.width(..)`, `.footer_leading(el)` for a button at the footer's leading edge, `.secondary("Add another", handler)` for a second action that keeps the form open (Command-Enter runs it from any field or button, and both buttons print their key: ↩, ⌘↩), `.saved(Some(line))` for the green line naming what it just saved, `.cancel_label("Done")` once such a form has saved something |
 | Typing an amount | `AmountDraft` in your `Ui`; `AmountField::new(&draft, sym).label(..).help(..).key(..).build(k, lens)`; on submit `draft.validate(sym, allow_negative) -> Option<Money>`. **Draws its thousands grouped as it is typed** (`ui::grouping`: the text itself never holds a comma of Money's; one the person types turns the drawing off). `AmountDraft::new(Some(m))` is prefilled `1234.50` / `-50.00` (drawn `1,234.50`), `::grouped` signed as the screens write amounts (`−50.00`, no comma), `::with_text(..)` for any text, `.set_text(..)` to replace it (focus kept, caret at the end). A grouped number pasted into it loses its commas (it reads the same). `.select_all_on_focus()` (Tab or autofocus selects a prefilled value), `.autofocus()` (focused when its dialog opens), `.bare()` (just the input, for lists that lay out their own labels; show `draft.error` yourself), `.placeholder(..)` |
 | An amount or quantity in a field of your own | build the input with `.replace_ranges(ui::grouping::commas(&edit.text))` from the same `TextEdit` it shows; keep a `ui::grouping::Prior` beside that `TextEdit` and make `grouping::draw(&mut edit, &mut prior)` the one call wherever its text is set and in its `on_change` (`grouping::edit(text)` builds both, `grouping::set_text` replaces the text): it draws the grouping and takes a pasted grouping's commas out; prefill it without commas (`Money::format_plain`, or `format(..)` with its commas taken out) and measure what it draws with `model::grouping::drawn` (the bill and income amounts, the what-if salary, Projections' monthly cells and the investment amount, Retirement's spending do this) |
 | Typing text | `TextDraft` in your `Ui`; `LabeledInput::new(&draft, label).key(..).build(k, lens)`; on submit `draft.require(message)`. `.number()` for a quantity (a holding's shares): drawn grouped as typed like an amount |
@@ -1284,13 +1320,14 @@ How the code implements these:
 - **The format guard** (TODO item 13): `VERSION` is 2, so builds from before the guard (which
   know only 1) set a book this build saved aside as "from a newer Money" rather than open it
   and drop what they don't know. `LEVEL` (the file's `level`, 0 in a file from before) goes
-  up whenever a build adds something to the file (it is 7: 1 the guard itself, 2 budgets,
+  up whenever a build adds something to the file (it is 8: 1 the guard itself, 2 budgets,
   reminders, receipts and "Pays debt", 3 amounts between snapshots, holding costs, goals and
   an inflation rate, 4 a reminder's answers kept from an earlier schedule,
   `Reminder::earlier`, 5 a regular investment's starting amount, `InvestPlan::start`, left out
   of the file while it is zero, 6 recurring income schedules `Data::income_schedules` and
   `Receipt::scheduled_origin`, both omitted from JSON when unused, 7 a schedule's remembered
-  Pay origin `IncomeSchedule::pay_link`, omitted from JSON when unset). A book whose level is above this build's
+  Pay origin `IncomeSchedule::pay_link`, omitted from JSON when unset, 8 per-account net worth
+  group/class/split overrides `Account::breakdown`, omitted from JSON when empty/default). A book whose level is above this build's
   opens read-only (`Data::is_newer`): a line under the toolbar says so with "Export a copy…"
   of the file's own bytes (`Job::ExportRaw`), `App::edit` changes a throwaway copy, toolbar
   actions and the menu's add commands are gone, prices can't be refreshed, and nothing is
@@ -1485,9 +1522,21 @@ Update balances): an overdrawn account, or a debt in credit (a card paid over). 
 below zero is the lender owing you: it is written as a credit ("$120.00 credit") in the
 ordinary ink, never with a minus or in the loss colour, and it raises net worth.
 The screen shows current assets, liabilities and net worth; the change since the previous snapshot
-(amount and percent) in total and per account; a **compare** view for any two snapshots (default:
-latest against the one before), listing each account's balance in both, the difference, and totals;
-a net-worth-over-time line chart; and the snapshot history with edit and delete.
+(amount and percent) in total and per account; a net-worth-over-time line chart above its five
+tabs (**Overview**, **Accounts**, **Snapshots**, **Saved vs grew**, **Holdings**); and the
+snapshot history with edit and delete. **Overview** is the default first tab: for the latest
+snapshot it shows **Liquid**, **Investable** and **Total** net worth (with a one-line summary of
+the active debt rule and clickable drill-down pages showing the exact equation and every
+contributing account) plus **Assets by class** as two rings (**All assets** and **Liquid
+assets**) paired with one shared table whose rows drill into each class's contributors and
+reconcile any split accounts. Every account starts from its category's default tier and asset
+class and can be overridden in **Net worth choices** (from **Review accounts** or inline inside
+Add/Edit account), including a fixed percentage split (`1..=9999` bps) of a mixed asset account
+into a second distinct class (with `Commodities` available as an asset class). When comparing
+earlier snapshots, Overview clearly labels the latest snapshot's figures and repeats Total net
+worth on the latest snapshot alongside Liquid and Investable. **Accounts** is the compare view
+for any two snapshots (default: latest against the one before), listing each account's balance
+in both, the difference, and totals.
 
 **Places.** An account may say where it is held ("Held at": Fidelity, a bank, a wallet): a
 name on the account, nothing more, offered again under the field once used. When any active
@@ -2847,6 +2896,23 @@ raises `LEVEL` from 5 to 6, `VERSION` stays 2):
   payment count (`Data::overdue_schedule_count`) when a read-only newer book has due
   schedules, while `Next 12 months`'s session-only Monthly spending field and `Schedules`'s
   filters stay usable under `ui::edits::looking()`.
+
+**Decided while building Net worth › Overview** (21 December 2026; raises `LEVEL` from 7 to
+8, `VERSION` stays 2):
+
+- **Fixed view row and summary continuity:** `Overview` is segment 0 of Net worth's fixed
+  view row (`Overview / Accounts / Snapshots / Saved vs grew / Holdings`) with accessible
+  description `"Net worth overview"`; the existing summary block and history chart remain
+  above all five tabs. When viewing the latest snapshot on Overview, the headline
+  `Total net worth on {date}` is a clickable drill-down into Total net worth.
+- **Wire invariants with `serde_ignored` preserved:** `Account` deserializes through a
+  private `RawAccount` struct so `books::folder` still catches unfamiliar fields via
+  `serde_ignored` while rejecting invalid `Account::breakdown` invariants (asset fields on a
+  liability, `share_bps` outside `1..=9999`, or `second_class == primary`) as `Damaged` at
+  `<= LEVEL` and `Newer` at `> LEVEL`.
+- **Single-modal child flow:** opening `Net worth choices` from Add account or Edit account
+  unmounts the parent dialog while preserving its draft, applies changes on `Apply`, and
+  restores the parent on close so only one modal is active at a time.
 
 ## Quality bar
 
