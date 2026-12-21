@@ -100,8 +100,14 @@ pub(super) fn upcoming_row(
         Some(row().w(165.0).gap(4.0).justify_end().items_center().child(change).child(skip))
     };
 
+    let row_a11y = if o.skipped {
+        format!("{}, {}, {}, Skipped", o.source, o.date.short(), o.amount.format(sym))
+    } else {
+        format!("{}, {}, {}", o.source, o.date.short(), o.amount.format(sym))
+    };
     let mut line = row()
         .key(format!("cashflow/upcoming/row-{sid}-{}", nominal.iso()))
+        .label(row_a11y)
         .focusable(true)
         .tab_index(-1)
         .w_full()
@@ -147,16 +153,14 @@ pub(super) fn upcoming_row(
 pub(super) fn moved_out_row(s: &App, k: &Kit, order: &[String], mv: &MovedOutRef, compact: bool, gap: f32) -> El {
     let ink = source_ink(order, k, &mv.source);
     let target_month = mv.moved_to.first_of_month();
-    let row_key = format!("cashflow/upcoming/row-{}-{}", mv.schedule, mv.nominal.iso());
+    let sid = mv.schedule;
+    let nominal = mv.nominal;
     let link = buttons::link(
         k,
-        &format!("cashflow/upcoming/moved-{}-{}", mv.schedule, mv.nominal.iso()),
+        &format!("cashflow/upcoming/moved-{sid}-{}", nominal.iso()),
         format!("Moved to {}", date_short(mv.moved_to, s.today)),
         move |s: &mut App, tx: &mut Tx| {
-            s.cashflow.schedules_month = Some(target_month);
-            s.cashflow.schedules_source = None;
-            tx.scroll_center_in_instant("cashflow/upcoming/scroll", row_key.clone());
-            tx.focus_when_shown(row_key.clone(), false);
+            s.reveal_upcoming_payment(target_month, sid, nominal, tx);
         },
     );
     row()

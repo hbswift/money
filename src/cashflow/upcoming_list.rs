@@ -12,6 +12,34 @@ use crate::model::schedules::{MovedOutRef, Occurrence, ScheduleStatus};
 use crate::model::{Date, Money, payees};
 use crate::ui::{MoneyText, buttons, icons, theme};
 
+impl App {
+    /// Opens `month` in Upcoming payments (clearing any source filter), scrolls the
+    /// virtualized list so `(schedule, nominal)` is centered and mounted, and focuses the row.
+    pub fn reveal_upcoming_payment(
+        &mut self,
+        month: Date,
+        schedule: crate::model::IncomeScheduleId,
+        nominal: Date,
+        tx: &mut Tx,
+    ) {
+        let month = month.first_of_month();
+        self.cashflow.schedules_month = Some(month);
+        self.cashflow.schedules_source = None;
+        if self.cashflow.schedules_drill.as_ref().is_some_and(|dr| dr.month != month) {
+            self.cashflow.schedules_drill = None;
+        }
+        let tomorrow = self.today.checked_add_days(1).unwrap_or(self.today);
+        let items = self.data.upcoming_payments(self.today, month.max(tomorrow), month.last_of_month());
+        let row_key = format!("cashflow/upcoming/row-{schedule}-{}", nominal.iso());
+        if let Some(idx) = items.iter().position(|o| o.schedule == schedule && o.nominal == nominal) {
+            let y = (idx as f32 * 44.0 - 110.0).max(0.0);
+            tx.scroll_to_y("cashflow/upcoming/scroll", y);
+        }
+        tx.scroll_center_in_instant("cashflow/page", row_key.clone());
+        tx.focus_when_shown(row_key, false);
+    }
+}
+
 /// Lower table: `Upcoming payments` with filters, Undo bar, virtual rows, and drill footer.
 pub(super) fn upcoming_section(s: &App, k: &Kit, layer: &mut Vec<El>, order: &[String], compact: bool) -> El {
     let today = s.today;
@@ -104,16 +132,14 @@ pub(super) fn upcoming_section(s: &App, k: &Kit, layer: &mut Vec<El>, order: &[S
         let mut actions_row = row().gap(6.0).items_center();
         if let Some(target_date) = undo.moved_to {
             let m = target_date.first_of_month();
-            let row_key = format!("cashflow/upcoming/row-{}-{}", undo.schedule, undo.nominal.iso());
+            let sid = undo.schedule;
+            let nominal = undo.nominal;
             actions_row = actions_row.child(
                 Button::new("Show payment")
                     .variant(ButtonVariant::Ghost)
                     .control_size(ControlSize::Small)
                     .on_press(move |s: &mut App, tx: &mut Tx| {
-                        s.cashflow.schedules_month = Some(m);
-                        s.cashflow.schedules_source = None;
-                        tx.scroll_center_in_instant("cashflow/upcoming/scroll", row_key.clone());
-                        tx.focus_when_shown(row_key.clone(), false);
+                        s.reveal_upcoming_payment(m, sid, nominal, tx);
                     })
                     .build(k)
                     .key("cashflow/upcoming/undo-show"),
@@ -248,10 +274,15 @@ pub(super) fn upcoming_section(s: &App, k: &Kit, layer: &mut Vec<El>, order: &[S
         let max_vis = if compact { 4 } else if has_banner { 6 } else { 7 };
         let list_h = row_h * occs.len().min(max_vis) as f32;
         let mut tbl = col().w_full().role("table").label("Upcoming payments").child(header);
-        if occs.len() > max_vis {
-            tbl = tbl.child(el().key("cashflow/upcoming/scroll").w_full().h(list_h).scroll(rune::ScrollSpec::default()).child(vrows));
-        } else if !occs.is_empty() {
-            tbl = tbl.child(el().w_full().h(list_h).child(vrows));
+        if !occs.is_empty() {
+            tbl = tbl.child(k.scroll_bar(
+                col()
+                    .key("cashflow/upcoming/scroll")
+                    .w_full()
+                    .h(list_h)
+                    .scroll(rune::ScrollSpec::default())
+                    .child(vrows),
+            ));
         }
         for mv in &moved_out {
             tbl = tbl.child(moved_out_row(s, k, order, mv, compact, gap));

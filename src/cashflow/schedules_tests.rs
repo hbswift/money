@@ -977,7 +977,10 @@ fn round5_ui_note_override_dismiss_scope_deferred_delete_return_and_refund_trial
     frames(&mut rt4, 30);
     assert!(rt4.state.cashflow.change_payment.is_none(), "blur after Return submit must NOT leak change_payment");
     assert!(!crate::menu::dialog_open(&rt4.state));
+}
 
+#[test]
+fn round6_to_9_ui_deferred_gone_rollback_collision_and_moved_scroll_regressions() {
     // 4c. Astra R6 #3: Deferred due payment refuses retroactive source/amount edits too.
     let mut d_def = Data::new_file();
     let s_def = d_def.add_income_schedule(alex(day(2026, 12, 4), None));
@@ -1057,6 +1060,70 @@ fn round5_ui_note_override_dismiss_scope_deferred_delete_return_and_refund_trial
         assert!(!s.submit_change_payment(tx), "must refuse editing prior-phase delayed payment to <= nominal");
         assert!(s.data.income_schedule(s_rb2).unwrap().is_valid());
     });
+
+    // 4f. Astra R9 #2: Collision-dropped moved skip says "already has a payment on Dec 11", never "no longer include Dec 11".
+    let mut d_col = Data::new_file();
+    let s_col = d_col.add_income_schedule(alex(day(2026, 12, 4), None));
+    d_col.set_occurrence_exception(s_col, day(2026, 12, 4), Some(day(2026, 12, 11)), None, String::new(), true);
+    let mut rt_col = runtime(App::new(d_col, None, day(2026, 12, 1)));
+    rt_col.update(|s, tx| {
+        s.route = Route::CashFlow;
+        s.cashflow.view = View::Schedules;
+        s.open_edit_schedule(s_col, tx);
+        if let Some(f) = s.cashflow.schedule_form.as_mut() {
+            f.kind = crate::model::schedules::CadenceKind::Weekly;
+        }
+        assert!(!s.submit_schedule_form(tx));
+    });
+    frames(&mut rt_col, 2);
+    let col_a11y = rt_col.accessibility_json();
+    assert!(shows_text(&col_a11y, "already has a payment on Dec 11, 2026"), "collision skip copy must not claim Dec 11 was removed");
+    assert!(!shows_text(&col_a11y, "no longer include Dec 11, 2026"));
+
+    // 4g. Astra R9 #3 & Opus R9 #1: Moved-payment link reveals and focuses row 34 of 35 in a virtualized month.
+    let mut d_mv = Data::new_file();
+    let s_alex_mv = d_mv.add_income_schedule(alex(day(2026, 12, 4), None));
+    d_mv.add_income_schedule(ScheduleInput {
+        source: "Daily".into(), amount: Money::from_units(10), cadence: Cadence::Daily,
+        first_date: day(2026, 12, 1), end_date: None,
+    });
+    d_mv.set_occurrence_exception(s_alex_mv, day(2026, 12, 4), Some(day(2027, 1, 31)), None, String::new(), false);
+    let mut rt_mv = runtime(App::scene(d_mv, Route::CashFlow));
+    rt_mv.update(|s, _| {
+        s.cashflow.view = View::Schedules;
+        s.cashflow.schedules_month = Some(day(2026, 12, 1));
+    });
+    frames(&mut rt_mv, 2);
+    let moved_link = format!("cashflow/upcoming/moved-{s_alex_mv}-2026-12-04");
+    rt_mv.click(&moved_link);
+    frames(&mut rt_mv, 6);
+    let target_row = format!("cashflow/upcoming/row-{s_alex_mv}-2026-12-04");
+    assert!(rt_mv.find(&target_row).is_some(), "Moved to Jan 31 must mount and reveal distant virtual row");
+    assert!(
+        rt_mv.scroll_offset_f64("cashflow/upcoming/scroll").is_some_and(|(_, y)| y > 500.0),
+        "virtualized scroll container must advance to distant row"
+    );
+    assert!(shows_text(&rt_mv.accessibility_json(), "Jan 31, 2027"), "Jan 31 row must be mounted and visible");
+
+    // Also verify `Show payment` in the Undo bar reveals and mounts the distant row.
+    rt_mv.update(|s, _| {
+        s.cashflow.schedules_month = Some(day(2026, 12, 1));
+        s.cashflow.schedules_undo = Some(crate::model::schedules::ExceptionUndo {
+            schedule: s_alex_mv,
+            nominal: day(2026, 12, 4),
+            previous: None,
+            message: "Moved Alex to Jan 31, 2027.".into(),
+            moved_to: Some(day(2027, 1, 31)),
+        });
+    });
+    frames(&mut rt_mv, 2);
+    rt_mv.click("cashflow/upcoming/undo-show");
+    frames(&mut rt_mv, 6);
+    assert!(rt_mv.find(&target_row).is_some(), "Show payment must mount and reveal distant virtual row");
+    assert!(
+        rt_mv.scroll_offset_f64("cashflow/upcoming/scroll").is_some_and(|(_, y)| y > 500.0),
+        "Show payment must scroll virtualized list to distant row"
+    );
 
     // 5. Astra R5 #8: Negative spending history (refunds > bills) keeps refund explanation during a trial.
     let mut d5 = Data::new_file();

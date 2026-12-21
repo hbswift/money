@@ -153,8 +153,10 @@ impl App {
                 f.date.error = Some("Choose a date after today.".into());
             } else if nominal < sc.first_date && dt <= nominal {
                 f.date.error = Some(format!("Choose a date after {}.", nominal.short()));
-            } else if dt == nominal && sc.processed_through.is_some_and(|pt| dt <= pt) {
-                let pt = sc.processed_through.unwrap();
+            } else if dt == nominal
+                && let Some(pt) = sc.processed_through
+                && dt <= pt
+            {
                 f.date.error = Some(format!("Choose a date after {}.", pt.short()));
             } else if let Some(end) = sc.end_date
                 && dt > end

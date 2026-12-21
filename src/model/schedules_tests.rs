@@ -628,4 +628,19 @@ fn round6_model_invariants_repair_overrides_delayed_skip_and_orphan_replacement(
     let (_, orphans8) = d8.income_schedule(s8).unwrap().preview_edit(d(2026, 12, 1), &input("Alex", 268_667, Cadence::EveryTwoWeeks, d(2026, 12, 4), Some(d(2026, 12, 7))));
     assert_eq!(orphans8.len(), 1);
     assert_eq!(orphans8[0].replacement, Some((d(2026, 12, 4), Money::from_cents(268_667))));
+
+    // 9. Astra R9 #1 & Neon R9 #1: Repairing linked overrides where collision loop drops Dec 4 -> Dec 11
+    //    must still retire Dec 4 so no erroneous $900 receipt is manufactured.
+    let mut d9 = Data::new_file();
+    let s9 = d9.add_income_schedule(input("Alex", 0, Cadence::Weekly, d(2026, 12, 4), None));
+    d9.income_schedule_mut(s9).unwrap().exceptions.push(ScheduleException {
+        nominal: d(2026, 12, 4), date: Some(d(2026, 12, 11)), amount: Some(Money::from_units(475)), note: String::new(), skipped: false,
+    });
+    d9.income_schedule_mut(s9).unwrap().exceptions.push(ScheduleException {
+        nominal: d(2026, 12, 11), date: Some(d(2026, 12, 20)), amount: Some(Money::from_units(600)), note: String::new(), skipped: false,
+    });
+    let (u9, _) = d9.income_schedule(s9).unwrap().preview_edit(d(2026, 12, 5), &input("Alex", 90_000, Cadence::Weekly, d(2026, 12, 4), Some(d(2026, 12, 12))));
+    assert!(u9.is_valid());
+    d9.apply_schedule_edit(u9);
+    assert!(d9.process_due_schedules(d(2026, 12, 5)).recorded.is_empty(), "collision-dropped elapsed Dec 4 override must be retired");
 }

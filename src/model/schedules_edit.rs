@@ -173,7 +173,10 @@ impl IncomeSchedule {
                     && !active_nominals.contains(&eff);
                 let collides_kept = kept.iter().any(|(k, _)| k.effective_date() == eff);
                 if collides_regular || collides_kept {
-                    if source_valid || ex.skipped {
+                    if source_valid
+                        || ex.skipped
+                        || (ex.nominal <= today && updated.contains_cadence_slot(ex.nominal))
+                    {
                         retire_elapsed(&mut updated, ex.nominal, eff);
                         if source_valid && !is_due {
                             orphaned.push(OrphanedException {

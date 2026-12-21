@@ -331,11 +331,14 @@ fn schedules_section(s: &App, k: &Kit, order: &[String], compact: bool) -> El {
         },
     );
     let visible = n_sched.min(4);
-    let list_body = if n_sched > 4 {
-        el().key("cashflow/schedules/scroll").w_full().h(row_h * visible as f32).scroll(rune::ScrollSpec::default()).child(rows_el)
-    } else {
-        el().w_full().h(row_h * n_sched as f32).child(rows_el)
-    };
+    let list_body = k.scroll_bar(
+        col()
+            .key("cashflow/schedules/scroll")
+            .w_full()
+            .h(row_h * visible as f32)
+            .scroll(rune::ScrollSpec::default())
+            .child(rows_el),
+    );
     col()
         .key("cashflow/schedules/list")
         .w_full()

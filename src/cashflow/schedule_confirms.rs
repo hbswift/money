@@ -309,22 +309,35 @@ fn orphan_confirm_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     if c.orphaned.len() == 1 && c.orphaned[0].skipped {
         let o = &c.orphaned[0];
         let words = match o.replacement {
-            Some((rep_date, rep_amt)) if rep_date == o.nominal => format!(
-                "{source}\u{2019}s new dates no longer include {}. The regular {} payment of {} will be recorded instead. Earlier income won\u{2019}t change.",
-                o.effective.short(),
-                date_short(rep_date, s.today),
-                rep_amt.format(sym)
-            ),
+            Some((rep_date, rep_amt)) if rep_date == o.nominal => {
+                if o.effective != o.nominal && c.updated.contains_cadence_slot(o.effective) {
+                    format!(
+                        "{source}\u{2019}s new schedule already has a payment on {}. The moved skip will be removed, and the regular {} payment of {} will be recorded instead. Earlier income won\u{2019}t change.",
+                        o.effective.short(),
+                        date_short(rep_date, s.today),
+                        rep_amt.format(sym)
+                    )
+                } else {
+                    format!(
+                        "{source}\u{2019}s new dates no longer include {}. The regular {} payment of {} will be recorded instead. Earlier income won\u{2019}t change.",
+                        o.effective.short(),
+                        date_short(rep_date, s.today),
+                        rep_amt.format(sym)
+                    )
+                }
+            }
             Some((rep_date, rep_amt)) => format!(
                 "{source}\u{2019}s new dates no longer include {}. The {} payment of {} will be recorded instead. Earlier income won\u{2019}t change.",
                 o.nominal.short(),
                 date_short(rep_date, s.today),
                 rep_amt.format(sym)
             ),
-            None => format!(
-                "{source}\u{2019}s new dates no longer include {}. That skip will be removed. Earlier income won\u{2019}t change.",
-                o.nominal.short()
-            ),
+            None => {
+                let omitted = if o.effective != o.nominal { o.effective.short() } else { o.nominal.short() };
+                format!(
+                    "{source}\u{2019}s new dates no longer include {omitted}. That skip will be removed. Earlier income won\u{2019}t change.",
+                )
+            }
         };
         ConfirmDialog::new("cashflow/schedule/orphans", "Remove this skip?", words)
             .width(448.0)
@@ -358,11 +371,26 @@ fn orphan_confirm_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         list = list.child(text(parts.join(" \u{b7} ")).font(k.ty.ui).color(k.c.text_base));
     }
     let body = rune::el().w_full().max_h(160.0).scroll(rune::ScrollSpec::default()).child(list);
-    ConfirmDialog::new(
-        "cashflow/schedule/orphans",
-        title,
-        "The new schedule leaves out these dates. Their changes and skips will be removed. Recorded income will stay in Income.",
-    )
+    let any_collision = c
+        .orphaned
+        .iter()
+        .any(|o| o.effective != o.nominal && c.updated.contains_cadence_slot(o.effective));
+    let returning = c
+        .orphaned
+        .iter()
+        .filter(|o| o.skipped && o.replacement.is_some_and(|(d, _)| d == o.nominal))
+        .count();
+    let mut desc = if any_collision {
+        "The updated schedule conflicts with these changes. Their changes and skips will be removed.".to_owned()
+    } else {
+        "The new schedule leaves out these dates. Their changes and skips will be removed.".to_owned()
+    };
+    if returning > 0 {
+        let noun = if returning == 1 { "payment" } else { "payments" };
+        desc.push_str(&format!(" {returning} skipped {noun} will return as regular scheduled {noun}."));
+    }
+    desc.push_str(" Recorded income will stay in Income.");
+    ConfirmDialog::new("cashflow/schedule/orphans", title, desc)
     .width(448.0)
     .open(true)
     .cancel_is_default()
