@@ -35,6 +35,25 @@ pub struct Receipt {
     pub source: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub note: String,
+    /// Set when this entry was recorded automatically from an income schedule (level 6).
+    /// Survives editing, stopping, renaming or deleting the schedule.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scheduled_origin: Option<super::schedules::ScheduledOrigin>,
+}
+
+/// How an entered receipt collides with an existing entry on the same date and source.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DuplicateMatch {
+    /// Existing manual entry with the same date, normalized source and exact amount.
+    ManualExact(ReceiptId),
+    /// Existing scheduled entry with the same date, normalized source and exact amount (95).
+    ScheduledExact(ReceiptId),
+    /// Same date and normalized nonempty source, different amount, at least one scheduled (121).
+    ScheduledDifferent {
+        id: ReceiptId,
+        existing_amount: Money,
+        existing_is_scheduled: bool,
+    },
 }
 
 impl Receipt {
@@ -122,16 +141,45 @@ impl Data {
         self.receipts.iter().find(|r| r.id == id)
     }
 
-    /// Records a receipt. Returns its id.
+    /// Records a manual receipt. Returns its id.
     pub fn add_receipt(&mut self, input: ReceiptInput) -> ReceiptId {
         let id = ReceiptId(self.new_id());
-        self.receipts.push(Receipt { id, date: input.date, amount: input.amount, source: input.source.trim().to_owned(), note: input.note.trim().to_owned() });
+        self.receipts.push(Receipt {
+            id,
+            date: input.date,
+            amount: input.amount,
+            source: input.source.trim().to_owned(),
+            note: input.note.trim().to_owned(),
+            scheduled_origin: None,
+        });
+        id
+    }
+
+    /// Records a receipt created from an income schedule, preserving its immutable origin.
+    pub fn add_scheduled_receipt(&mut self, input: ReceiptInput, origin: super::schedules::ScheduledOrigin) -> ReceiptId {
+        let id = ReceiptId(self.new_id());
+        self.receipts.push(Receipt {
+            id,
+            date: input.date,
+            amount: input.amount,
+            source: input.source.trim().to_owned(),
+            note: input.note.trim().to_owned(),
+            scheduled_origin: Some(origin),
+        });
         id
     }
 
     pub fn update_receipt(&mut self, id: ReceiptId, input: ReceiptInput) -> bool {
         let Some(r) = self.receipts.iter_mut().find(|r| r.id == id) else { return false };
-        *r = Receipt { id, date: input.date, amount: input.amount, source: input.source.trim().to_owned(), note: input.note.trim().to_owned() };
+        let origin = r.scheduled_origin;
+        *r = Receipt {
+            id,
+            date: input.date,
+            amount: input.amount,
+            source: input.source.trim().to_owned(),
+            note: input.note.trim().to_owned(),
+            scheduled_origin: origin,
+        };
         true
     }
 
@@ -187,6 +235,67 @@ impl Data {
     pub fn duplicate_receipt(&self, input: &ReceiptInput, except: Option<ReceiptId>) -> Option<&Receipt> {
         let key = super::payees::key(&input.source);
         self.receipts.iter().find(|r| Some(r.id) != except && r.date == input.date && r.amount == input.amount && super::payees::key(&r.source) == key)
+    }
+
+    /// Checks for a same-day, same-source collision when saving a receipt: exact match
+    /// (distinguishing scheduled vs manual, window 95), or different amount when at least one
+    /// entry is from a schedule (window 121). Manual-to-manual keeps exact-only matching.
+    pub fn check_receipt_duplicate(&self, input: &ReceiptInput, except: Option<ReceiptId>) -> Option<DuplicateMatch> {
+        let key = super::payees::key(&input.source);
+        let editing_scheduled = except.and_then(|id| self.receipt(id)).is_some_and(|r| r.scheduled_origin.is_some());
+        let mut manual_exact: Option<ReceiptId> = None;
+        let mut different: Option<DuplicateMatch> = None;
+        for r in &self.receipts {
+            if Some(r.id) == except || r.date != input.date || super::payees::key(&r.source) != key {
+                continue;
+            }
+            if r.amount == input.amount {
+                if r.scheduled_origin.is_some() {
+                    return Some(DuplicateMatch::ScheduledExact(r.id));
+                }
+                manual_exact.get_or_insert(r.id);
+            } else if !key.is_empty() && (r.scheduled_origin.is_some() || editing_scheduled) && different.is_none() {
+                different = Some(DuplicateMatch::ScheduledDifferent {
+                    id: r.id,
+                    existing_amount: r.amount,
+                    existing_is_scheduled: r.scheduled_origin.is_some(),
+                });
+            }
+        }
+        manual_exact.map(DuplicateMatch::ManualExact).or(different)
+    }
+
+    /// All receipts on `date` with the same normalized nonempty `source`.
+    pub fn matching_receipts_on(&self, date: Date, source: &str) -> Vec<&Receipt> {
+        let key = super::payees::key(source);
+        if key.is_empty() {
+            return Vec::new();
+        }
+        let mut out: Vec<&Receipt> = self.receipts.iter()
+            .filter(|r| r.date == date && super::payees::key(&r.source) == key)
+            .collect();
+        out.sort_by_key(|a| a.id);
+        out
+    }
+
+    /// Source suggestions for schedules (receipt sources plus schedule sources, most recent
+    /// first, six at most; none for blank or an exact match).
+    pub fn schedule_source_suggestions(&self, typed: &str) -> Vec<String> {
+        let key = super::payees::key(typed);
+        if key.is_empty() {
+            return Vec::new();
+        }
+        let mut all = self.receipt_sources();
+        for sc in &self.income_schedules {
+            let s = sc.source.trim();
+            if !s.is_empty() && !all.iter().any(|x| super::payees::key(x) == super::payees::key(s)) {
+                all.push(s.to_owned());
+            }
+        }
+        if all.iter().any(|s| super::payees::key(s) == key) {
+            return Vec::new();
+        }
+        all.into_iter().filter(|s| super::payees::key(s).starts_with(&key)).take(6).collect()
     }
 
     /// Add income's suggestions for `typed` (B2, Entry and editing 5): the sources whose key

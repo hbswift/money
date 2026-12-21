@@ -158,9 +158,14 @@ fn view_switches_and_tabs_land_at_once() {
         assert_lands(&mut rt, key);
     }
     arrange(&mut rt, |s, _| s.navigate(Route::CashFlow));
-    for (key, income) in [("cashflow/view/segment1", true), ("cashflow/view/segment0", false)] {
+    for (key, view) in [
+        ("cashflow/view/segment1", crate::cashflow::View::Income),
+        ("cashflow/view/segment2", crate::cashflow::View::Schedules),
+        ("cashflow/view/segment3", crate::cashflow::View::Next12Months),
+        ("cashflow/view/segment0", crate::cashflow::View::Months),
+    ] {
         click_once(&mut rt, key);
-        assert_eq!(rt.state.cashflow.income, income, "{key} opened");
+        assert_eq!(rt.state.cashflow.view, view, "{key} opened");
         assert_lands(&mut rt, key);
     }
 }
@@ -632,4 +637,95 @@ fn renaming_the_scenario_shown_by_default_is_no_switch() {
     assert_eq!(rt.state.projections.selected, Some(shown), "the same scenario, now chosen by id");
     assert_eq!(rt.state.shown, before, "nothing shown changed");
     assert_eq!(rt.state.unlanded, 0);
+}
+
+/// Cash flow's new tabs (Schedules, Next 12 months), View schedules, Open Pay, Schedule in
+/// Cash flow…, Review income / Done, month drill ↔ Next 12 months, and Projections > all land
+/// at once with `unlanded == 0`.
+#[test]
+fn cash_flow_schedules_and_next_12_months_switch_at_once() {
+    use crate::cashflow::View;
+    use crate::model::schedules::{Cadence, ScheduleInput};
+
+    let today = crate::model::demo::today();
+    let mut d = crate::model::household::household();
+    let (_, out) = d.create_income_schedule(
+        ScheduleInput {
+            source: "Alex".into(),
+            amount: crate::model::Money::from_cents(268_667),
+            cadence: Cadence::EveryTwoWeeks,
+            first_date: today,
+            end_date: None,
+        },
+        today,
+        false,
+        false,
+    );
+    let mut app = App::scene(d, Route::CashFlow);
+    app.record_due_outcome(&out.recorded, false, Vec::new());
+    let mut rt = start_with(app);
+
+    // 4-tab fixed row switches.
+    for (seg, expected, label) in [
+        ("cashflow/view/segment1", View::Income, "Income tab"),
+        ("cashflow/view/segment2", View::Schedules, "Schedules tab"),
+        ("cashflow/view/segment3", View::Next12Months, "Next 12 months tab"),
+        ("cashflow/view/segment0", View::Months, "By month tab"),
+    ] {
+        click_then_release(&mut rt, seg);
+        assert_eq!(rt.state.cashflow.view, expected);
+        assert_lands(&mut rt, label);
+    }
+
+    // Quiet notice Review income -> Income review batch -> Done.
+    click_then_release(&mut rt, "cashflow/recorded/review");
+    assert!(rt.state.cashflow.review_batch.is_some());
+    assert_eq!(rt.state.cashflow.view, View::Income);
+    assert_lands(&mut rt, "Review income");
+    click_then_release(&mut rt, "cashflow/review/done");
+    assert!(rt.state.cashflow.review_batch.is_none());
+    assert_lands(&mut rt, "Review Done");
+
+    // Next 12 months -> View schedules -> Open Pay -> Schedule in Cash flow… -> Cancel back to Pay.
+    click_then_release(&mut rt, "cashflow/view/segment3");
+    assert_lands(&mut rt, "Next 12 months");
+    click_then_release(&mut rt, "cashflow/ahead/view-schedules");
+    assert_eq!(rt.state.cashflow.view, View::Schedules);
+    assert_lands(&mut rt, "View schedules");
+    click_then_release(&mut rt, "cashflow/schedules/open-pay");
+    assert_eq!(rt.state.route, Route::Pay);
+    assert_lands(&mut rt, "Open Pay");
+    let pid = rt.state.data.pay.people[0].id;
+    click_then_release(&mut rt, &format!("pay/schedule-income/{pid}"));
+    assert_eq!(rt.state.route, Route::CashFlow);
+    assert_eq!(rt.state.cashflow.view, View::Schedules);
+    assert_lands(&mut rt, "Schedule in Cash flow…");
+    click_then_release(&mut rt, "cashflow/schedule/cancel");
+    assert_eq!(rt.state.route, Route::Pay);
+    assert_lands(&mut rt, "Cancel back to Pay");
+
+    // Next 12 months month row drill -> < Next 12 months -> Projections >.
+    arrange(&mut rt, |s, _| {
+        s.route = Route::CashFlow;
+        s.cashflow.view = View::Next12Months;
+    });
+    click_then_release(&mut rt, "cashflow/ahead/month-2026-12-01");
+    assert_eq!(rt.state.cashflow.view, View::Schedules);
+    assert!(rt.state.cashflow.schedules_drill.is_some());
+    assert_lands(&mut rt, "Month drill into Schedules");
+    click_then_release(&mut rt, "cashflow/upcoming/back-ahead");
+    assert_eq!(rt.state.cashflow.view, View::Next12Months);
+    assert!(rt.state.cashflow.schedules_drill.is_none());
+    assert_lands(&mut rt, "< Next 12 months");
+    // Activate Projections > via keyboard (the pointer on the bottom-right link would land
+    // directly over an account row's hover_group on Projections).
+    rt.pointer_move(0.0, 0.0);
+    frames(&mut rt, 30);
+    rt.update(|_, tx| tx.focus("cashflow/ahead/projections", true));
+    frames(&mut rt, 2);
+    rt.key(KeyEvent::from(Key::Enter));
+    rt.physical_input(rune::PhysicalInput::Modifiers(Mods::NONE));
+    rt.frame(DT);
+    assert_eq!(rt.state.route, Route::Projections);
+    assert_lands(&mut rt, "Projections link from Next 12 months");
 }

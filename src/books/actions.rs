@@ -142,6 +142,8 @@ impl App {
         self.books.unopenable.clear();
         self.books.epoch += 1;
         self.mark_clean();
+        self.due_check_pending = false;
+        self.run_due_schedules();
     }
 
     /// No book is on screen any more (it was deleted, or couldn't be opened): nothing of it

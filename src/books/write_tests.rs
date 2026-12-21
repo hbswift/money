@@ -77,24 +77,41 @@ fn every_file_carries_this_builds_version_and_level_and_a_newer_book_is_never_wr
 
 #[test]
 fn a_book_saved_by_this_build_opens_read_only_in_the_build_before() {
-    // This build writes level 5 (level 2's budgets, reminders, receipts and "Pays debt";
+    // This build writes level 6 (level 2's budgets, reminders, receipts and "Pays debt";
     // level 3's amounts between snapshots, holding costs, goals and an inflation rate; level
     // 4's answers kept from a reminder's earlier schedule; level 5's starting amount of a
-    // regular investment). A build before knew level 2: it reads the file (the new sections
-    // are fields it skips, as every build skips fields it doesn't know) and its guard opens a
-    // higher level read-only.
-    const BEFORE: u32 = 2;
+    // regular investment; level 6's recurring income schedules and receipt schedule links).
+    // A build before knew level 5: it reads the file (the new sections are fields it skips,
+    // as every build skips fields it doesn't know) and its guard opens a higher level
+    // read-only.
+    const BEFORE: u32 = 5;
     let mut d = crate::model::household::with_goals(crate::model::household::with_paid_in(crate::model::household::household()));
     d.inflation.custom_bp = Some(250);
     d.invest.start = crate::model::Money::from_units(10_000);
+    // Unused level-6 fields are omitted from the JSON.
+    let without_sched: serde_json::Value = serde_json::from_slice(&to_bytes(&d).unwrap_or_default()).unwrap_or_default();
+    assert!(without_sched.get("income_schedules").is_none());
+    d.income_schedules.push(crate::model::schedules::IncomeSchedule {
+        id: crate::model::IncomeScheduleId(1),
+        source: "Acme Corp".into(),
+        amount: crate::model::Money::from_units(3_100),
+        cadence: crate::model::schedules::Cadence::EveryTwoWeeks,
+        first_date: crate::model::Date::new(2026, 4, 3).unwrap(),
+        end_date: None,
+        processed_through: None,
+        exceptions: Vec::new(),
+        consumed_early: Vec::new(),
+        pending_matches: Vec::new(),
+    });
     let bytes = to_bytes(&d).unwrap_or_default();
     let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap_or_default();
-    assert_eq!(json["level"], 5);
+    assert_eq!(json["level"], 6);
     assert_eq!(json["invest"]["start"], 1_000_000);
+    assert!(json["income_schedules"].is_array());
     assert!(json["budgets"].is_array() && json["reminders"].is_array() && json["receipts"].is_array());
     assert!(json["paid_in"].is_array() && json["goals"].is_array() && json["inflation"].is_object());
     assert!(json["bills"].as_array().is_some_and(|b| b.iter().any(|b| b.get("debt").is_some())));
-    // Phase 1's document shape, with none of the new fields: it still parses.
+    // Earlier document shape, with none of the new fields: it still parses.
     #[derive(serde::Deserialize)]
     #[allow(dead_code)]
     struct Before {

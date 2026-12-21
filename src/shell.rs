@@ -325,8 +325,11 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
     }
     // A newer Money's book: the line saying so sits directly under the toolbar.
     main = main.children(crate::books::guard::banner(s, &k).map(|b| b.key("main-newer")));
+    let compact_shell = crate::ui::page_width(cx.window_size().0, sidebar_w) < 682.0;
     main = main.children(csv_done(s, &k));
-    main = main.children(scope_row).child(col().key("main-body").w_full().grow(1.0).min_h(0.0).child(body));
+    main = main.children(scope_row);
+    main = main.children(crate::cashflow::due::notice_strip(s, &k, compact_shell));
+    main = main.child(col().key("main-body").w_full().grow(1.0).min_h(0.0).child(body));
     // Only the split view resolves the toolbar height (48 + the increase
     // over a 28-point control). Its children use the normal kit above.
     let shell = k.with_text_scale(1.0 + (BAND - 48.0) / 28.0);

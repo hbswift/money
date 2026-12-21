@@ -98,6 +98,14 @@ pub fn banner(s: &App, k: &Kit) -> Option<El> {
     if s.folder_read_only() || !s.data.is_newer() || s.books.newer.is_some() || s.book.is_none() {
         return None;
     }
+    let overdue = s.data.overdue_schedule_count(s.today);
+    let message = if overdue == 0 {
+        READ_ONLY.to_owned()
+    } else if overdue == 1 {
+        format!("{READ_ONLY} 1 payment hasn\u{2019}t been recorded. Open this book in a newer Money.")
+    } else {
+        format!("{READ_ONLY} {overdue} payments haven\u{2019}t been recorded. Open this book in a newer Money.")
+    };
     let line = row()
         .key("books/newer")
         .w_full()
@@ -116,7 +124,7 @@ pub fn banner(s: &App, k: &Kit) -> Option<El> {
                 .shrink()
                 .min_w(0.0)
                 .gap(4.0)
-                .child(text(READ_ONLY).font(k.ty.ui).color(k.c.text_base).wrap())
+                .child(text(message).font(k.ty.ui).color(k.c.text_base).wrap())
                 .children(exported(s, k)),
         )
         .child(export_button(k, "books/newer/export"));

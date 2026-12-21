@@ -255,7 +255,13 @@ fn view_tabs_and_horizon_stay_usable_in_a_newer_book() {
     frames(&mut rt, 2);
     rt.click("cashflow/view/segment1");
     frames(&mut rt, 2);
-    assert!(rt.state.cashflow.income);
+    assert_eq!(rt.state.cashflow.view, crate::cashflow::View::Income);
+    rt.click("cashflow/view/segment2");
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.cashflow.view, crate::cashflow::View::Schedules);
+    rt.click("cashflow/view/segment3");
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.cashflow.view, crate::cashflow::View::Next12Months);
 
     rt.update(|s, _| s.navigate(Route::Projections));
     frames(&mut rt, 2);

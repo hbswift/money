@@ -1,0 +1,438 @@
+//! Cash flow's Schedules view (windows 82, 89, 98, 101, 103, 104, 114, 115, 116, 119).
+//!
+//! Upper table: saved income schedules in stable creation order (`Income schedules`).
+//! Lower table: virtualized upcoming payments with month & source filters, single-payment
+//! Change / Skip once / Restore, Undo strip, moved-out references, and month-drill footer.
+
+use rune::{Cursor, El, Tx, col, el, icon, row, text};
+use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+
+use super::income::{badge, source_ink, source_order};
+use super::months::note;
+use super::receipt_form::date_short;
+use super::upcoming_list::upcoming_section;
+use crate::app::{App, Route};
+use crate::model::schedules::{ExceptionUndo, IncomeSchedule, ScheduleStatus};
+use crate::model::{Date, IncomeScheduleId};
+use crate::ui::{EmptyState, MoneyText, buttons, icons, theme};
+
+pub use super::payment_dialog::{ChangePaymentForm, ChooseMonthForm};
+
+pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
+    super::payment_dialog::dialogs(s, k, layer);
+}
+
+impl App {
+    /// Skips or restores a single future occurrence (window 104).
+    pub fn toggle_skip_occurrence(&mut self, id: IncomeScheduleId, nominal: Date, skip: bool) {
+        if self.read_only() {
+            return;
+        }
+        let today = self.today;
+        let Some(sc) = self.data.income_schedule(id).cloned() else { return };
+        let eff = sc.exception(nominal).map_or(nominal, |e| e.effective_date());
+        if eff <= today {
+            return;
+        }
+        if !skip && sc.has_date_collision(today, nominal, eff) {
+            return;
+        }
+        let prev = self.edit(|d| d.set_occurrence_skipped(id, nominal, skip));
+        if skip && let Some(previous) = prev {
+            self.cashflow.schedules_undo = Some(ExceptionUndo {
+                schedule: id,
+                nominal,
+                previous,
+                message: format!("Skipped {}\u{2019}s {} payment.", sc.source, date_short(eff, today)),
+                moved_to: None,
+            });
+        } else {
+            self.cashflow.schedules_undo = None;
+        }
+    }
+
+    /// Reverses the most recent single-payment change or skip while its date is still future.
+    pub fn undo_schedule_exception(&mut self) {
+        if self.read_only() {
+            return;
+        }
+        let Some(undo) = self.cashflow.schedules_undo.take() else { return };
+        let today = self.today;
+        self.edit(|d| d.undo_occurrence_exception(&undo, today));
+    }
+
+    /// Drills from a Next 12 months row into Schedules filtered to that month (window 101).
+    pub fn drill_schedules_month(&mut self, month: Date, tx: &mut Tx) {
+        if self.cashflow.ahead_draft_dirty {
+            self.commit_ahead_spending();
+        }
+        let prev_month = self.cashflow.schedules_month;
+        let prev_source = self.cashflow.schedules_source.clone();
+        let ahead_page = self.cashflow.ahead_page;
+        self.cashflow.schedules_drill = Some(super::SchedulesDrill {
+            month,
+            prev_month,
+            prev_source,
+            ahead_page,
+        });
+        self.cashflow.schedules_month = Some(month);
+        self.cashflow.schedules_source = None;
+        self.cashflow.schedules_undo = None;
+        self.cashflow.ahead_focus_month = Some(month);
+        self.cashflow.view = super::View::Schedules;
+        tx.focus_when_shown("cashflow/upcoming/heading", false);
+    }
+
+    /// Returns from a month drill back to Next 12 months, restoring prior Schedules filters
+    /// and Next 12 months' page, trial, and row focus.
+    pub fn return_to_ahead(&mut self, tx: &mut Tx) {
+        let mut focus_month = self.cashflow.ahead_focus_month;
+        if let Some(d) = self.cashflow.schedules_drill.take() {
+            self.cashflow.schedules_month = d.prev_month;
+            self.cashflow.schedules_source = d.prev_source;
+            self.cashflow.ahead_page = d.ahead_page;
+            focus_month = Some(d.month);
+        }
+        self.prune_schedules_source_filter();
+        self.cashflow.schedules_undo = None;
+        self.cashflow.view = super::View::Next12Months;
+        if let Some(m) = focus_month {
+            tx.focus_when_shown(format!("cashflow/ahead/month-{}", m.iso()), false);
+        }
+    }
+}
+
+pub fn page(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> Vec<El> {
+    if s.data.income_schedules.is_empty() {
+        return empty_schedules(s, k);
+    }
+    let order = source_order(s);
+    let mut out = Vec::new();
+    out.push(schedules_section(s, k, &order, compact));
+
+    // Pending duplicate matches held on return.
+    let pending = s.data.all_pending_matches().len();
+    if pending > 0 && !s.read_only() {
+        let words = if pending == 1 {
+            "1 scheduled payment may already be in Income.".to_owned()
+        } else {
+            format!("{pending} scheduled payments may already be in Income.")
+        };
+        out.push(
+            row()
+                .key("cashflow/schedules/pending")
+                .w_full()
+                .gap(10.0)
+                .px(if compact { 10.0 } else { 12.0 })
+                .py(if compact { 6.0 } else { 8.0 })
+                .items_center()
+                .radius(10.0)
+                .fill(theme::tint(k))
+                .border(1.0, k.c.border_weak)
+                .role("status")
+                .child(icon(&icons::INFO, 16.0).color(k.c.icon_muted).a11y_hidden())
+                .child(text(words).font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).w(0.0))
+                .child(
+                    Button::new("Review\u{2026}")
+                        .variant(ButtonVariant::Neutral)
+                        .control_size(ControlSize::Small)
+                        .on_press(|s: &mut App, _: &mut Tx| s.open_pending_match_review())
+                        .build(k)
+                        .key("cashflow/schedules/pending-review"),
+                ),
+        );
+    }
+
+    // Check whether all schedules have ended (window 115).
+    let all_ended = s.data.income_schedules.iter().all(|sc| sc.status(s.today) == ScheduleStatus::Ended);
+    if all_ended {
+        out.push(ended_empty_state(s, k));
+        return out;
+    }
+
+    out.push(upcoming_section(s, k, layer, &order, compact));
+    out
+}
+
+/// Window 82 & 114: No income schedules yet.
+fn empty_schedules(s: &App, k: &Kit) -> Vec<El> {
+    let empty = EmptyState::new(
+        "No income schedules yet",
+        "Choose a first date and how often you\u{2019}re paid. Money will record each payment in Income, even if it hasn\u{2019}t arrived.",
+    )
+    .icon(&icons::CALENDAR)
+    .action_icon(&icons::PLUS)
+    .action("cashflow/schedules/empty-new", "New schedule\u{2026}", |s: &mut App, tx: &mut Tx| s.open_new_schedule(tx))
+    .build(k)
+    .key("cashflow/schedules/empty");
+
+    let mut out = vec![empty];
+    if !s.data.pay.people.is_empty() {
+        let sym = s.symbol();
+        let mut btns = row().w_full().gap(12.0).flex_wrap();
+        for p in &s.data.pay.people {
+            let pid = p.id;
+            let amt = s.data.payday_take_home(p, s.today).filter(|m| m.is_positive());
+            let label = match amt {
+                Some(m) => format!("{} \u{b7} {}\u{2026}", p.name, m.format(sym)),
+                None => p.name.clone(),
+            };
+            let mut b = Button::new(label)
+                .variant(ButtonVariant::Neutral)
+                .icon(&icons::PLUS)
+                .disabled(amt.is_none() || crate::ui::edits::locked())
+                .on_press(move |s: &mut App, tx: &mut Tx| s.open_new_schedule_from_pay(pid, tx))
+                .build(k)
+                .key(format!("cashflow/schedules/from-pay-{pid}"));
+            if amt.is_none() {
+                b = b.append_control_description("No positive take-home amount is available. Enter an amount yourself.");
+            }
+            btns = btns.child(b);
+        }
+        let open_pay = buttons::link(k, "cashflow/schedules/open-pay", "Open Pay".into(), crate::instant::switching(|s: &mut App, _: &mut Tx| {
+            s.route = Route::Pay;
+        }));
+        out.push(
+            col()
+                .w_full()
+                .gap(10.0)
+                .child(
+                    row()
+                        .w_full()
+                        .min_h(28.0)
+                        .gap(10.0)
+                        .items_center()
+                        .child(text("Start from Pay").font(theme::SECTION_TITLE).color(k.c.text_base).role("heading").grow(1.0))
+                        .child(open_pay),
+                )
+                .child(text("Copy the take-home amount and frequency. Changes in Pay won\u{2019}t update a schedule.").font(k.ty.ui).color(k.c.text_muted).wrap())
+                .child(btns.pt(4.0)),
+        );
+    } else {
+        out.push(note(k, "You can change or skip any future payment before its date arrives."));
+    }
+    out
+}
+
+/// Window 115: All schedules ended.
+fn ended_empty_state(s: &App, k: &Kit) -> El {
+    let msg = if s.data.income_schedules.len() == 1 {
+        let sc = &s.data.income_schedules[0];
+        match sc.end_date {
+            Some(ed) => format!("{}\u{2019}s schedule ended on {}. The payments you already recorded are still in Income.", sc.source, date_short(ed, s.today)),
+            None => format!("{}\u{2019}s schedule has ended. Earlier payments are still in Income.", sc.source),
+        }
+    } else {
+        "These schedules have ended. Earlier payments are still in Income.".to_owned()
+    };
+    let link = buttons::link(k, "cashflow/schedules/view-income", "View income".into(), crate::instant::switching(|s: &mut App, _: &mut Tx| {
+        s.set_cashflow_view(super::View::Income);
+    }));
+    col()
+        .key("cashflow/schedules/ended")
+        .w_full()
+        .py(30.0)
+        .px(24.0)
+        .gap(10.0)
+        .items_center()
+        .radius(16.0)
+        .border(1.0, k.c.border_weak)
+        .child(row().size(38.0, 38.0).radius(10.0).center().fill(theme::tint(k)).child(icon(&icons::CALENDAR, 18.0).color(k.c.icon_muted)))
+        .child(text("No upcoming payments").font(theme::SECTION_TITLE).color(k.c.text_base).role("heading"))
+        .child(text(msg).font(k.ty.ui).color(k.c.text_muted).wrap())
+        .child(link.pt(4.0))
+}
+
+/// Upper table: `Income schedules`.
+fn schedules_section(s: &App, k: &Kit, order: &[String], compact: bool) -> El {
+    let count = s.data.income_schedules.len();
+    let count_str = if count == 1 { "1 schedule".to_owned() } else { format!("{count} schedules") };
+    let mut head = row()
+        .w_full()
+        .min_h(28.0)
+        .gap(10.0)
+        .items_center()
+        .child(text("Income schedules").font(theme::SECTION_TITLE).color(k.c.text_base).role("heading"))
+        .child(text(count_str).font(k.ty.ui).color(k.c.text_muted))
+        .child(el().grow(1.0));
+    if !s.data.pay.people.is_empty() {
+        head = head.child(buttons::link(
+            k,
+            "cashflow/schedules/open-pay",
+            "Open Pay".into(),
+            crate::instant::switching(|s: &mut App, _: &mut Tx| {
+                s.route = Route::Pay;
+            }),
+        ));
+    }
+
+    let small = |w: &str| text(w.to_owned()).font(k.ty.small).color(k.c.text_muted).single_line();
+    let gap = if compact { 8.0 } else { 11.0 };
+    let chev_w = if compact { 13.0 } else { 16.0 };
+    let header = if compact {
+        row()
+            .w_full()
+            .h(30.0)
+            .gap(gap)
+            .items_center()
+            .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
+            .child(row().grow(1.0).w(0.0).child(small("Source")))
+            .child(row().w(115.0).child(small("Next payment")))
+            .child(row().w(110.0).child(small("End date")))
+            .child(row().w(108.0).justify_end().child(small("Amount")))
+            .child(el().w(chev_w))
+    } else {
+        row()
+            .w_full()
+            .h(30.0)
+            .gap(gap)
+            .items_center()
+            .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
+            .child(row().grow(1.15).w(0.0).child(small("Source")))
+            .child(row().grow(1.2).w(0.0).child(small("Frequency")))
+            .child(row().grow(1.0).w(0.0).child(small("Next payment")))
+            .child(row().grow(1.0).w(0.0).child(small("End date")))
+            .child(row().w(124.0).justify_end().child(small("Amount")))
+            .child(el().w(chev_w))
+    };
+
+    let row_h = if compact { 45.0 } else { 48.0 };
+    let n_sched = s.data.income_schedules.len();
+    let dup_ids = std::rc::Rc::new(s.data.duplicate_schedule_ids());
+    let ids: std::rc::Rc<Vec<IncomeScheduleId>> = std::rc::Rc::new(s.data.income_schedules.iter().map(|sc| sc.id).collect());
+    let (keys, dups_k, dups_r, kit, ord) = (
+        ids.clone(),
+        dup_ids.clone(),
+        dup_ids,
+        k.clone(),
+        std::rc::Rc::new(order.to_vec()),
+    );
+    let rows_el = col().key("cashflow/schedules/rows").w_full().growth(rune::GrowthSpec::default()).virtual_rows(
+        n_sched,
+        row_h,
+        move |_: &App, i| {
+            keys.get(i).map_or_else(
+                || format!("cashflow/schedules/r-{i}"),
+                |id| {
+                    if dups_k.contains(id) {
+                        format!("cashflow/schedules/row-dup-{i}-{id}")
+                    } else {
+                        format!("cashflow/schedules/row-{id}")
+                    }
+                },
+            ).into()
+        },
+        move |s: &App, i| match s.data.income_schedules.get(i) {
+            Some(sc) => {
+                let is_dup = dups_r.contains(&sc.id);
+                schedule_row(s, &kit, &ord, sc, i, is_dup, compact, row_h, gap, chev_w)
+            }
+            None => el().h(row_h),
+        },
+    );
+    let visible = n_sched.min(4);
+    let list_body = k.scroll_bar(
+        col()
+            .key("cashflow/schedules/scroll")
+            .w_full()
+            .h(row_h * visible as f32)
+            .scroll(rune::ScrollSpec::default())
+            .child(rows_el),
+    );
+    col()
+        .key("cashflow/schedules/list")
+        .w_full()
+        .gap(7.0)
+        .child(head)
+        .child(col().w_full().role("table").label("Income schedules").child(header).child(list_body))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn schedule_row(
+    s: &App,
+    k: &Kit,
+    order: &[String],
+    sc: &IncomeSchedule,
+    idx: usize,
+    is_dup: bool,
+    compact: bool,
+    row_h: f32,
+    gap: f32,
+    chev_w: f32,
+) -> El {
+    let id = sc.id;
+    let sym = s.symbol();
+    let ink = source_ink(order, k, &sc.source);
+    let cad_words = sc.cadence.display_label();
+    let next_str = if is_dup {
+        "Duplicate ID".into()
+    } else if !sc.is_valid() {
+        "Needs review".into()
+    } else {
+        match sc.status(s.today) {
+            ScheduleStatus::Next(d) => d.short(),
+            ScheduleStatus::AllSkipped => "All skipped".into(),
+            ScheduleStatus::Ended => "Ended".into(),
+        }
+    };
+    let end_str = sc.end_date.map_or_else(|| "\u{2014}".into(), Date::short);
+    let ro = s.read_only() || is_dup;
+    let row_key = if is_dup {
+        format!("cashflow/schedules/row-dup-{idx}-{id}")
+    } else {
+        format!("cashflow/schedules/row-{id}")
+    };
+
+    let mut line = row()
+        .key(row_key)
+        .w_full()
+        .h(row_h)
+        .gap(gap)
+        .items_center()
+        .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak);
+
+    if !ro {
+        line = line
+            .role("button")
+            .focusable(true)
+            .press_on_return()
+            .cursor(Cursor::Pointer)
+            .hover_fill(k.c.hover)
+            .label(format!("Edit {} income schedule", sc.source))
+            .on_press(move |s: &mut App, tx: &mut Tx| s.open_edit_schedule(id, tx));
+    } else {
+        line = line.label(format!("{} income schedule, {}, {}", sc.source, cad_words, sc.amount.format(sym)));
+    }
+
+    if compact {
+        let src = col()
+            .min_w(0.0)
+            .shrink()
+            .child(text(sc.source.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate())
+            .child(text(cad_words).font(k.ty.small).color(k.c.text_muted).single_line().truncate());
+        line = line
+            .child(row().grow(1.0).w(0.0).min_w(0.0).gap(9.0).items_center().child(badge(k, ink, &sc.source)).child(src))
+            .child(row().w(115.0).child(text(next_str).font(k.ty.ui).color(k.c.text_muted).single_line()))
+            .child(row().w(110.0).child(text(end_str).font(k.ty.ui).color(k.c.text_muted).single_line()))
+            .child(row().w(108.0).justify_end().child(MoneyText::new(sc.amount, sym).style(theme::tabular(k.ty.ui_medium)).build(k)))
+            .child(row().w(chev_w).justify_end().children((!ro).then(|| icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.icon_muted))));
+    } else {
+        line = line
+            .child(
+                row()
+                    .grow(1.15)
+                    .w(0.0)
+                    .min_w(0.0)
+                    .gap(9.0)
+                    .items_center()
+                    .child(badge(k, ink, &sc.source))
+                    .child(text(sc.source.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate().shrink().min_w(0.0)),
+            )
+            .child(row().grow(1.2).w(0.0).min_w(0.0).child(text(cad_words).font(k.ty.ui).color(k.c.text_base).single_line().truncate()))
+            .child(row().grow(1.0).w(0.0).child(text(next_str).font(k.ty.ui).color(k.c.text_muted).single_line()))
+            .child(row().grow(1.0).w(0.0).child(text(end_str).font(k.ty.ui).color(k.c.text_muted).single_line()))
+            .child(row().w(124.0).justify_end().child(MoneyText::new(sc.amount, sym).style(theme::tabular(k.ty.ui_medium)).build(k)))
+            .child(row().w(chev_w).justify_end().children((!ro).then(|| icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.icon_muted))));
+    }
+    if ro { line } else { k.focus_ring(line, 2.0, -2.0) }
+}

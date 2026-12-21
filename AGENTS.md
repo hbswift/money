@@ -135,6 +135,32 @@ revision `8aed060e62bc`.
   a holding, a goal) with its source tab selected and an account's back link naming it
   (`‹ Accounts`, or `‹ Holdings` when opened from Holdings); screens without views (Overview,
   Pay, Retirement, Settings) get no row.
+- **Recurring income schedules and Next 12 months** (the owner's calls, 21 December 2026,
+  built from Astra's designs, windows 81–122): Cash flow gains **Schedules** and **Next 12
+  months** in its fixed view row after By month and Income (replacing "Cash flow never looks
+  past today" for those two views; **By month and Income still never look past today** and
+  still count only the receipts recorded).
+  1. **Scheduled payments record automatically** when an occurrence's date arrives (while the
+     book is open and writable: on open, on calendar day roll, on regaining focus, or when
+     saving a schedule starting today; never in the background, locked, or read-only newer
+     books), producing an ordinary receipt with a lasting **"From schedule"** mark and a
+     quiet inline review strip. Deleting such a receipt is permanent and the schedule never
+     records that occurrence again. (Revises "income is only manually typed receipts": actual
+     income in By month and Income is still only the receipts recorded, whether typed or
+     recorded from a schedule.)
+  2. **Daily** is one of the seven frequencies (every calendar day, including weekends),
+     alongside Weekly, Every two weeks, Twice a month, Monthly, Quarterly and Yearly.
+  3. **Next 12 months** covers the next 12 full calendar months; its default monthly spending
+     average comes from the last 12 full calendar months that have bills (naming how many
+     months that was). The rest of the current month is in neither.
+  4. **The typed monthly spending figure** lasts until the book is closed, locked or
+     switched, and is never saved.
+  5. **Projections' arithmetic does not change.** Only one comparison line against the
+     Expected scenario is shown under Next 12 months.
+  6. **A new schedule starts today or later.** Nothing is back-filled.
+  7. **Pay stays its own screen (⌘6)**, untouched except for the `Schedule in Cash flow…`
+     link under a person's payday frequency; Schedules links back via `Open Pay`.
+  8. **The Overview does not change**, and there is no "how long would savings last" figure.
 
 ## Build environment
 
@@ -212,7 +238,11 @@ MONEY_TEXT_SIZE=largest scripts/snaps.sh [prefix]       # any scene at another t
   round 3's, one run on a busy host). After drawn grouping and every switch
   landing itself (2026-12-14): a keystroke in Add bill 3.5 ms (4.8 ms with 19,200 bills), in
   Update balances 3.4 ms, in a 40-year rate 6.6 ms; switching screens 5.4 ms median, 18 ms
-  worst; Cash flow's Income 12.5 ms, a keystroke in Add income over it 2.6 ms.
+  worst; Cash flow's Income 12.5 ms, a keystroke in Add income over it 2.6 ms. After recurring
+  income schedules and Next 12 months (2026-12-21, ten years of data plus daily, biweekly and
+  monthly schedules): Cash flow's Income 12.7 ms median (keystroke in Add income 2.0 ms),
+  switching Schedules / Next 12 months 3.0 ms median (7.3 ms worst), keystroke in Monthly
+  spending over 4,800 bills 2.1 ms median (3.3 ms worst).
   Headless numbers leave out GPU upload and presentation. Nothing is
   cached; if a screen gets slow, cache derived data with `rune::Selector` (Rune README,
   "Derived data and reactive regions") rather than per frame.
@@ -651,7 +681,18 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
                        the year's lines                                                   (expenses)
   reminders.rs         recurring bills (B3): occurrences, pending, matches, resolutions (expenses)
   loans.rs             which debts a bill may pay, loan gaps, unlinked loans          (cash flow)
-  income.rs            receipts, Flow (income, spent, linked), the savings rate      (cash flow)
+  income.rs            receipts (with optional `scheduled_origin`), Flow (income, spent,
+                       linked), the savings rate, duplicate checks and source suggestions (cash flow)
+  schedules_cadence.rs recurring income frequencies (Daily..Yearly, TwiceAMonth, Last day),
+                       O(1) calendar slot arithmetic and Pay frequency mapping        (cash flow)
+  schedules.rs         `IncomeSchedule`, single-payment exceptions, pending matches,
+                       upcoming occurrences and status queries                        (cash flow)
+  schedules_edit.rs    schedule edits (phase preservation, orphan detection), CRUD and
+                       single-payment exception / skip / undo / moved-out queries     (cash flow)
+  schedules_due.rs     deterministic idempotent due-payment recorder, collision holding
+                       and pending-match resolution (with `schedules_due_tests.rs`)   (cash flow)
+  forecast.rs          Next 12 months forecast, trailing 12-full-month spending average
+                       and Expected scenario comparison (with `forecast_tests.rs`)    (cash flow)
   csv.rs               the CSV file contract: cells, quoting, the formula guard, amounts   (csv)
   household.rs         the designed household (Home on Nov 20, 2026: 505 bills with 72 loan
                        bills linked, 7 reminders, 34 receipts, 2026 budgets) and its variants
@@ -709,12 +750,22 @@ src/expenses/          three views under a fixed row (mod.rs: View, the switch, 
                        the match review, delete); the bill dialog (with "Pays debt"), categories
                        dialog, tags (tag_input.rs, tags.rs), actions.rs, tests.rs, tags_tests.rs,
                        budget_tests.rs, recurring_tests.rs
-src/cashflow/          Cash flow (B2): mod.rs (Ui, the period picker, the view), months.rs (By
-                       month: figures, the months table, the month detail, Choose dates),
-                       income.rs (the Income list, no income yet), receipt_form.rs (Add / Edit
-                       income, the Pay buttons, duplicate and delete), source_input.rs (Source
-                       and its suggestions), loans.rs (gap and unlinked notes, Link a bill, the
-                       months review, Loans without linked bills), scenes.rs, tests.rs
+src/cashflow/          Cash flow (B2 + recurring income schedules & Next 12 months): mod.rs
+                       (4-tab fixed view row, Ui, period picker), months.rs (By month: figures,
+                       months table, month detail, Choose dates), income.rs (Income list with
+                       `From schedule` marks and `Just recorded` review batch), receipt_form.rs
+                       (Add / Edit income, Pay buttons, scheduled duplicate/delete confirms),
+                       source_input.rs (Source suggestions), loans.rs (loan gaps, Link a bill,
+                       months review), due.rs (due-payment triggers and quiet inline review
+                       strip), schedules_view.rs + upcoming_list.rs + upcoming_rows.rs
+                       (Schedules upper table, virtualized Upcoming payments, Undo bar, month
+                       drill), schedule_form.rs + schedule_form_view.rs +
+                       schedule_form_extras.rs + schedule_confirms.rs (New/Edit schedule,
+                       live preview, typed-first / orphan / delete / pending confirms),
+                       payment_dialog.rs (Change one payment, Choose month), ahead.rs +
+                       ahead_table.rs (Next 12 months spending trial, stats, 12-month table &
+                       bars, Projections comparison), scenes.rs, scenes_schedules.rs, tests.rs,
+                       schedules_tests.rs, ahead_tests.rs
 src/csv.rs             CSV export (B7, bills and snapshots): state, the filters carried in, the
                        write on the store's thread (never into Books or the history);
                        csv_dialog.rs (the dialog and its preview), csv_scenes.rs
@@ -935,6 +986,10 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 | `cashflow`, `cashflow-empty`, `cashflow-months`, `-income`, `-income-pay`, `-income-empty`, `-incomplete`, `-missing-loans`, `-log-bill`, `-unlinked-loan`, `-link-bill`, `-income-reuse`, `-month-detail` | Cash flow, 19–22, 67–72, 78: by month; the receipts; Add income filled from Alex's pay; no income; the student loan missing; three loans missing (the review); Log bill for it; a loan with no link; Link a bill; Add income with nobody in Pay; November's detail |
 | `cashflow-review-loans`, `cashflow-income-source-suggest`, `cashflow-income-oldest`, `cashflow-income-drill` | two loans linked to nothing, under Loans without linked bills; "a" typed in Source with Alex suggested; the Income list oldest first; November's entries under a removable date chip (Sam's filter set aside) |
 | `cashflow-income-new`, `-pay-single`, `-pay-check`, `-pay-unavailable`, `-invalid`, `-another`, `-duplicate`, `-edit`, `-delete`, `-filter-empty`, `cashflow-partial`, `-no-bills`, `-blank`, `-refund`, `-card`, `-bill-already-logged`, `-months-missing`, `-debt-credit`, `-link-empty`, `-period-future`, `cashflow-income-future`, `cashflow-quiet-months`, `cashflow-month-detail-newer` | B2's other states (`quiet-months`: income and a bill in September and November only, the other months four dashes; `month-detail-newer`: November's detail in a newer Money's book, Done without ↩) |
+| `cashflow-schedules-empty`, `cashflow-schedule-new`, `-frequency`, `-from-pay`, `-twice`, `-invalid`, `-typed-first`, `-last-day`, `-end`, `-date-change`, `-delete` | windows 82, 84–88, 96–97, 106–108: Schedules empty with Start from Pay; New schedule blank, Frequency menu open, Alex filled from Pay, Twice a month, inline validation errors, typed-first duplicate confirm, Sam Last day, Edit with end date, orphan-skip confirm, Delete schedule confirm |
+| `cashflow-schedules-recorded-one`, `cashflow-income-recorded-batch`, `-review`, `-marked`, `-edit-scheduled`, `-delete-scheduled`, `-dup-scheduled`, `-dup-different`, `cashflow-no-receipts` | windows 89–95, 120–121: quiet single and 3-payment review strips, `Just recorded` review batch, `From schedule` marks, Edit/Delete scheduled receipt, exact and different-amount duplicate checks, Income empty with future schedule |
+| `cashflow-schedules`, `-december`, `-changed`, `-skipped`, `-no-pay`, `-ended`, `-newer`, `-empty-filter`, `cashflow-payment-change`, `-reset`, `-invalid` | windows 98, 101–105, 114–117, 119: Alex & Sam schedules + upcoming list, December month drill, Changed and Skipped rows with Undo, Change one payment (draft, `Use schedule` reset, past-date error), no Pay people, all ended, newer read-only book with overdue guard banner, empty filtered month |
+| `cashflow-ahead`, `-trial`, `-revised`, `-late`, `-short-history`, `-no-bills`, `-empty`, `-invalid`, `-shortfall` | windows 99–100, 109–113, 118, 122: Next 12 months with average spending, $5,000 trial, revised year, About monthly spending popover + compact page 2, 3-month history without Expected, no spending history, no schedules, invalid negative trial, all-12-months shortfall |
 | `settings-csv-snapshots`, `settings-csv-empty`, `settings-csv-foreign-credit`, `settings-csv-no-snapshots`, `settings-csv-save-cancel`, `settings-csv-unknown-outcome` | windows 48–49 and B7's other states: 204 balances from 18 snapshots; Bills in 2023 (none); a EUR book with a card $120 in credit (−120.00); no balances to export; the dialog after the save panel's Cancel; a write whose outcome can't be told |
 | `settings-csv`, `expenses-csv-bills`, `expenses-bills-compact`, `settings-csv-readable`, `expenses-csv-filtered`, `-tags-notes`, `settings-csv-spreadsheet-text`, `-dates`, `-writing`, `-written`, `-failed`, `-permission`, `-full`, `-managed`, `-picker-error` | 46, 47, 77 and B7's bills states: Settings' Export CSV…; the dialog from Spending in a book with a password; the compact list; and the export's other states |
 | `projections`, `projections-empty`, `projections-extreme`, `projections-no-snapshot` | Projections with demo data / no accounts / extreme / no balances yet |
@@ -1215,11 +1270,12 @@ How the code implements these:
 - **The format guard** (TODO item 13): `VERSION` is 2, so builds from before the guard (which
   know only 1) set a book this build saved aside as "from a newer Money" rather than open it
   and drop what they don't know. `LEVEL` (the file's `level`, 0 in a file from before) goes
-  up whenever a build adds something to the file (it is 5: 1 the guard itself, 2 budgets,
+  up whenever a build adds something to the file (it is 6: 1 the guard itself, 2 budgets,
   reminders, receipts and "Pays debt", 3 amounts between snapshots, holding costs, goals and
   an inflation rate, 4 a reminder's answers kept from an earlier schedule,
   `Reminder::earlier`, 5 a regular investment's starting amount, `InvestPlan::start`, left out
-  of the file while it is zero). A book whose level is above this build's
+  of the file while it is zero, 6 recurring income schedules `Data::income_schedules` and
+  `Receipt::scheduled_origin`, both omitted from JSON when unused). A book whose level is above this build's
   opens read-only (`Data::is_newer`): a line under the toolbar says so with "Export a copy…"
   of the file's own bytes (`Job::ExportRaw`), `App::edit` changes a throwaway copy, toolbar
   actions and the menu's add commands are gone, prices can't be refreshed, and nothing is
@@ -1516,15 +1572,24 @@ reminder) may say which mortgage, loan or other debt it pays; the bill counts in
 in full as ever, and the link is what cash flow's loan checks read. **Export CSV…** beside
 the filters exports the list's bills.
 
-**Cash flow.** A screen of its own (sidebar, View › Cash Flow ⌘4; File › Add Income… ⌘I):
-receipts that actually arrived (date, positive amount, source, note) against every logged
-bill once, over its own period (B10's presets, never past today). By month: income, spent,
-kept and the savings rate (kept ÷ income, to a tenth of a percent) for each month and the
-period; Income: the receipts, a source filter, two recent entries to reuse. A month known
-to be missing a loan payment (a reminder's date or a run of linked bills with no positive
-linked bill that month) shows its spending but withholds kept and the rate, with Link a
-bill… and Log bill…; a loan nothing is linked to only qualifies the rate ("Logged bills
-only"). Nothing is inferred from balances, Pay or projections.
+**Cash flow.** A screen of its own (sidebar, View › Cash Flow ⌘4; File › Add Income… ⌘I),
+with four views in its fixed tab row under the toolbar: **By month**, **Income**,
+**Schedules**, and **Next 12 months**. By month and Income cover recorded receipts (date,
+positive amount, source, note) against every logged bill once over Cash flow's own period
+(B10's presets, never past today): By month gives income, spent, kept and the savings rate
+(kept ÷ income, to a tenth of a percent) with loan-gap checks; Income lists the receipts
+(with a lasting `From schedule` chip on automatically recorded ones, a source filter, two
+recent entries to reuse, and a temporary `Just recorded` review batch). **Schedules**
+manages recurring income rules (`Daily` through `Yearly`, `Twice a month`, and month-end
+`Last day`, starting today or later, optionally filled once from Pay) and lists upcoming
+occurrences with per-occurrence `Change…`, `Skip once`, `Restore` and `Undo`; when an
+occurrence's date arrives while an open book is writable, it is recorded idempotently as an
+ordinary receipt (holding collisions for review, and never recreating a deleted receipt).
+**Next 12 months** totals scheduled income across the next 12 full calendar months against
+one session-only monthly spending figure (seeded from the last 12 full months that have
+bills), shows monthly income/spending bars and drill-down into Schedules, and shows one
+comparison line against Projections' Expected scenario without changing Projections. Nothing
+is inferred from balances or projections, and Pay feeds only the one-time fill buttons.
 
 **CSV export** (bills or snapshots). One open book, one dataset, the period
 and the list's filters, optional tags and notes, a preview, a note that anyone with the file
@@ -1572,11 +1637,12 @@ two, and a table of the years along the way with the rate two points either side
 is yearly by default with a visible Yearly/Monthly switch; the screen states which is in use
 and gives the other answer. The inputs are saved with the book (`Data::invest`).
 
-**Pay.** A screen of its own (sidebar, View › Pay ⌘6), feeding nothing else **except** one
-owner-approved exception: Add income (Cash flow) offers a button per person that fills the
-receipt draft's amount and source with Pay's current take-home per payday (no bonuses, no
-what-if), editable, never saved by itself; a saved receipt keeps no link to Pay, and
-changing Pay never changes one. One or more
+**Pay.** A screen of its own (sidebar, View › Pay ⌘6), feeding nothing else **except**
+one-time draft fills in Cash flow: Add income offers a button per person to fill a receipt
+draft, and Pay's `Schedule in Cash flow…` link (plus Schedules' `Start from Pay` / `Fill
+from Pay` buttons) copies a person's take-home per payday, name and frequency once into a
+new schedule draft (no bonuses, no what-if), editable, never saved by itself; saved receipts
+and schedules keep no link to Pay, and changing Pay never updates them. One or more
 people, each with a salary, how often they are paid (weekly, every two weeks, twice a month,
 monthly), and the taxes and deductions of their payslip as their own lines: a percentage or
 an amount per payday, coming off before tax (lowers taxable pay), as a tax (on taxable pay)
@@ -2733,6 +2799,29 @@ field, `LEVEL` stays 5):
   fixed row, with the shared horizon (`1Y`–`40Y`, `Custom`) at the row's trailing edge on
   Scenarios and Goals; the custom stepper wraps under the presets without shifting the tabs.
   A goal's page keeps the row with `Goals` selected.
+
+**Decided while building recurring income schedules and Next 12 months** (21 December 2026;
+raises `LEVEL` from 5 to 6, `VERSION` stays 2):
+
+- **Fixed view row over toolbar switch:** following PR #14, Cash flow puts `By month`,
+  `Income`, `Schedules`, and `Next 12 months` in `TopBar::fixed_row` (`ui::view_row`) rather
+  than in the toolbar as drawn in the earlier mockups; the period picker stays in the
+  toolbar context on By month and Income and is hidden on Schedules, Next 12 months, and
+  during `Just recorded` batch review.
+- **No silent cap in `All dates`:** Upcoming payments loads 12 months at a time and offers a
+  `Show more` button in the footer whenever any matching schedule has occurrences beyond the
+  loaded range, so distant schedules (or multi-year scrolling) are always reachable without
+  building unbounded lists.
+- **Idempotency watermark + early-consumption list:** each schedule persists
+  `processed_through` (monotonic high-water mark for nominal slots), `consumed_early` (for
+  occurrences moved earlier than their nominal date so they never double-record when the
+  nominal date passes), and `pending_matches` (collisions held on return until resolved),
+  while `Data::record_ids()` also retains schedule ids referenced by surviving receipts'
+  `scheduled_origin` so deleting a schedule can never cause id reuse even at `u64::MAX`.
+- **Read-only newer book guard:** `books::guard::banner` appends the overdue unrecorded
+  payment count (`Data::overdue_schedule_count`) when a read-only newer book has due
+  schedules, while `Next 12 months`'s session-only Monthly spending field and `Schedules`'s
+  filters stay usable under `ui::edits::looking()`.
 
 ## Quality bar
 

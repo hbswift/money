@@ -15,6 +15,7 @@ mod date;
 pub mod demo;
 pub mod demo_more;
 pub mod expenses;
+pub mod forecast;
 pub mod holdings;
 pub mod household;
 pub mod income;
@@ -39,6 +40,10 @@ pub mod retire_book;
 pub mod retention;
 pub mod saved;
 pub mod saved_links;
+pub mod schedules;
+pub mod schedules_cadence;
+pub mod schedules_due;
+pub mod schedules_edit;
 pub mod goals;
 pub mod grouping;
 pub mod month;
@@ -57,7 +62,7 @@ pub use book::{BookColor, BookIcon, BookSummary};
 #[allow(unused_imports)]
 pub use date::{Date, month_short};
 pub use expenses::{Bill, ExpenseCategory};
-pub use ids::{AccountId, BillId, BonusId, CategoryId, HoldingId, PayLineId, PersonId, ReceiptId, ReminderId, GoalId, ScenarioId, SnapshotId};
+pub use ids::{AccountId, BillId, BonusId, CategoryId, HoldingId, IncomeScheduleId, PayLineId, PersonId, ReceiptId, ReminderId, GoalId, ScenarioId, SnapshotId};
 #[allow(unused_imports)]
 pub use money::{MAX_CENTS, MINUS, Money, ParseMoneyError, group_thousands};
 pub use projection::{Assumption, Scenario, ScenarioPreset};
@@ -74,8 +79,9 @@ pub const VERSION: u32 = 2;
 /// raising this. 1: the guard itself; 2: budgets, reminders, receipts and "Pays debt"; 3:
 /// amounts between snapshots, holding costs, goals and an inflation rate; 4: a reminder's
 /// answers kept from an earlier schedule; 5: a regular investment's starting amount
-/// (`InvestPlan::start`).
-pub const LEVEL: u32 = 5;
+/// (`InvestPlan::start`); 6: recurring income schedules (`income_schedules`) and a receipt's
+/// `scheduled_origin`.
+pub const LEVEL: u32 = 6;
 
 /// The whole saved document.
 ///
@@ -117,6 +123,9 @@ pub struct Data {
     /// Income received (`model::income`). Level 2.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub receipts: Vec<income::Receipt>,
+    /// Recurring income schedules (`model::schedules`). Level 6.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub income_schedules: Vec<schedules::IncomeSchedule>,
     /// Net paid in between adjacent snapshots (`model::saved`). Level 3.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub paid_in: Vec<saved::PaidIn>,
@@ -191,6 +200,7 @@ impl Default for Data {
             budgets: Vec::new(),
             reminders: Vec::new(),
             receipts: Vec::new(),
+            income_schedules: Vec::new(),
             paid_in: Vec::new(),
             goals: Vec::new(),
             inflation: Default::default(),
@@ -274,6 +284,9 @@ impl Data {
         for s in &mut self.snapshots {
             s.keep_last_balances();
         }
+        for sc in &mut self.income_schedules {
+            sc.normalize_loaded();
+        }
         self.next_id = self.next_id.max(self.max_record_id().saturating_add(1));
     }
 
@@ -296,6 +309,8 @@ impl Data {
             .chain(self.retire.incomes.iter().map(|i| i.id))
             .chain(self.reminders.iter().map(|r| r.id.0))
             .chain(self.receipts.iter().map(|r| r.id.0))
+            .chain(self.receipts.iter().filter_map(|r| r.scheduled_origin.map(|o| o.schedule.0)))
+            .chain(self.income_schedules.iter().map(|s| s.id.0))
             .chain(self.goals.iter().map(|g| g.id.0))
             .chain(self.pay.people.iter().flat_map(|p| {
                 std::iter::once(p.id.0).chain(p.lines.iter().map(|l| l.id.0)).chain(p.bonuses.iter().map(|b| b.id.0))

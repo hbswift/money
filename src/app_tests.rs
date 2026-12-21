@@ -162,7 +162,7 @@ fn centered_pickers_keep_clear_of_the_title_and_actions() {
 fn entering_a_screen_starts_on_its_first_view() {
     let mut app = App::scene(crate::model::household::household(), Route::Expenses);
     app.set_expenses_view(crate::expenses::View::Budgets);
-    app.cashflow.income = true;
+    app.cashflow.view = crate::cashflow::View::Income;
     app.networth.portfolio.group = Some("VTI".into());
     app.projections.goals.open = Some(crate::model::GoalId(1));
     app.navigate(Route::Overview);
@@ -170,7 +170,7 @@ fn entering_a_screen_starts_on_its_first_view() {
         app.navigate(route);
     }
     assert_eq!(app.expenses.view, crate::expenses::View::Spending);
-    assert!(!app.cashflow.income);
+    assert_eq!(app.cashflow.view, crate::cashflow::View::Months);
     assert!(app.networth.portfolio.group.is_none());
     assert!(app.projections.goals.open.is_none());
 }
@@ -214,7 +214,9 @@ fn view_tabs_share_one_fixed_row_and_horizon_stays_put() {
             ("Expenses/Budgets", Box::new(|s: &mut App| s.set_expenses_view(crate::expenses::View::Budgets)) as Box<dyn Fn(&mut App)>, "expenses/view"),
             ("Expenses/Recurring", Box::new(|s: &mut App| s.set_expenses_view(crate::expenses::View::Recurring)), "expenses/view"),
             ("CashFlow/ByMonth", Box::new(|s: &mut App| s.navigate(Route::CashFlow)), "cashflow/view"),
-            ("CashFlow/Income", Box::new(|s: &mut App| { s.navigate(Route::CashFlow); s.cashflow.income = true; }), "cashflow/view"),
+            ("CashFlow/Income", Box::new(|s: &mut App| { s.navigate(Route::CashFlow); s.cashflow.view = crate::cashflow::View::Income; }), "cashflow/view"),
+            ("CashFlow/Schedules", Box::new(|s: &mut App| { s.navigate(Route::CashFlow); s.cashflow.view = crate::cashflow::View::Schedules; }), "cashflow/view"),
+            ("CashFlow/Next12Months", Box::new(|s: &mut App| { s.navigate(Route::CashFlow); s.cashflow.view = crate::cashflow::View::Next12Months; }), "cashflow/view"),
             ("NetWorth/Accounts", Box::new(|s: &mut App| { s.navigate(Route::NetWorth); s.networth.tab = crate::networth::Tab::Accounts; }), "networth/tabs"),
             ("NetWorth/AccountDetail", Box::new(move |s: &mut App| { s.navigate(Route::NetWorth); s.networth.tab = crate::networth::Tab::Accounts; s.open_account(brok); }), "networth/tabs"),
             ("NetWorth/Holdings", Box::new(|s: &mut App| { s.navigate(Route::NetWorth); s.networth.tab = crate::networth::Tab::Holdings; }), "networth/tabs"),

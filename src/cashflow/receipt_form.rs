@@ -1,14 +1,13 @@
-//! Add income / Edit income (21, 72): the amount that arrived, its source, date and note.
-//! With people in Pay, one button each fills the amount and source from Pay's take-home per
-//! payday (the owner's exception to "Pay feeds nothing else"): it only fills the draft, and
-//! the receipt saved keeps no link to Pay.
+//! Add income / Edit income (21, 72, 93, 94, 95, 121): the amount that arrived, its source,
+//! date and note. With people in Pay, one button each fills the amount and source from Pay's
+//! take-home per payday: it only fills the draft, and the receipt saved keeps no link to Pay.
 
 use rune::{El, Tx, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit, TextInput};
 
 use crate::app::App;
-use crate::model::income::ReceiptInput;
-use crate::model::{Date, Money, ReceiptId};
+use crate::model::income::{DuplicateMatch, ReceiptInput};
+use crate::model::{Date, Money, ReceiptId, payees};
 use crate::ui::{AmountDraft, ConfirmDialog, DateDraft, DateInput, FormDialog, TextDraft, theme};
 
 const HELP: &str = "Enter what arrived after deductions.";
@@ -42,6 +41,7 @@ impl App {
     /// File › Add Income… and the page's button: the receipt form dated today.
     pub fn open_receipt_form(&mut self, tx: &mut Tx) {
         let hint = if self.data.pay.people.is_empty() { HELP } else { FROM_PAY };
+        self.cashflow.duplicate = None;
         self.cashflow.form = Some(ReceiptForm { date: DateDraft::new(self.today), hint: hint.into(), ..ReceiptForm::default() });
         tx.focus_when_shown("cashflow/receipt/amount", true);
     }
@@ -51,6 +51,7 @@ impl App {
         let mut a = AmountDraft::grouped(Some(amount));
         let n = a.edit.text.len();
         a.edit.set_selection(0, n);
+        self.cashflow.duplicate = None;
         self.cashflow.form = Some(ReceiptForm {
             amount: a,
             source: TextDraft::new(source),
@@ -65,9 +66,13 @@ impl App {
     /// Edit income: the receipt's values.
     pub fn open_edit_receipt(&mut self, id: ReceiptId, tx: &mut Tx) {
         let Some(r) = self.data.receipt(id).cloned() else { return };
+        self.cashflow.duplicate = None;
+        let mut a = AmountDraft::new(Some(r.amount));
+        let n = a.edit.text.len();
+        a.edit.set_selection(0, n);
         self.cashflow.form = Some(ReceiptForm {
             editing: Some(id),
-            amount: AmountDraft::new(Some(r.amount)),
+            amount: a,
             source: TextDraft::new(&r.source),
             note: TextDraft::new(&r.note),
             date: DateDraft::new(r.date),
@@ -92,8 +97,8 @@ impl App {
         tx.focus("cashflow/receipt/amount", true);
     }
 
-    /// Add income / Save changes (and Add another when `stay`): validated; an identical
-    /// receipt asks "Record this income again?" first unless `again`.
+    /// Add income / Save changes (and Add another when `stay`): validated; a duplicate or
+    /// same-day differing amount against a scheduled receipt asks first unless `again`.
     pub fn save_receipt(&mut self, stay: bool, again: bool) -> Option<ReceiptId> {
         let symbol = self.symbol().to_owned();
         let today = self.today;
@@ -117,11 +122,11 @@ impl App {
         let (Some(amount), Some(date)) = (amount, date) else { return None };
         let input = ReceiptInput { date, amount, source, note };
         let editing = f.editing;
-        if !again && self.data.duplicate_receipt(&input, editing).is_some() {
-            self.cashflow.duplicate = true;
+        if !again && let Some(dup) = self.data.check_receipt_duplicate(&input, editing) {
+            self.cashflow.duplicate = Some(dup);
             return None;
         }
-        self.cashflow.duplicate = false;
+        self.cashflow.duplicate = None;
         match editing {
             Some(id) => {
                 self.edit(|d| d.update_receipt(id, input));
@@ -132,7 +137,10 @@ impl App {
                 let kept = (input.date, input.source.clone());
                 let id = self.edit(|d| d.add_receipt(input));
                 // Outside the period shown: it stays, and says so (B2 workflow 6).
-                self.cashflow.outside = (self.route == crate::app::Route::CashFlow && !self.cashflow_span().contains(kept.0)).then_some(id);
+                self.cashflow.outside = (self.route == crate::app::Route::CashFlow
+                    && self.cashflow.review_batch.is_none()
+                    && !self.cashflow_span().contains(kept.0))
+                .then_some(id);
                 if stay {
                     let f = form(self);
                     f.added.push(id);
@@ -153,11 +161,23 @@ impl App {
         if let Some(id) = self.cashflow.delete.take() {
             self.edit(|d| d.delete_receipt(id));
             self.cashflow.form = None;
+            if let Some(batch) = &mut self.cashflow.review_batch {
+                batch.retain(|&rid| rid != id && self.data.receipt(rid).is_some());
+                if batch.is_empty() {
+                    self.end_recorded_review(Some("No entries left to review.".into()));
+                }
+            }
+            if let Some(n) = &mut self.cashflow.recorded_notice {
+                n.ids.retain(|&rid| rid != id);
+                if n.is_empty(&self.data) {
+                    self.cashflow.recorded_notice = None;
+                }
+            }
         }
     }
 }
 
-fn date_short(d: Date, today: Date) -> String {
+pub(super) fn date_short(d: Date, today: Date) -> String {
     if d.year() == today.year() { format!("{} {}", d.month_short(), d.day()) } else { d.short() }
 }
 
@@ -169,7 +189,6 @@ fn detail(k: &Kit, entry: &TextDraft, label: &str, key: &str, get: fn(&mut Recei
         .text_style(style).plain().width(Some(260.0)).height(36.0).leading(el().w(space))
         .invalid(entry.error.is_some())
         .on_edit(move |s: &mut App| &mut get(form(s)).edit)
-        // Typing clears the field's error, as every other field does.
         .on_change(move |s: &mut App, _: &mut Tx| get(form(s)).error = None)
         .build(k).key(key.to_owned()).mr(-8.0)
 }
@@ -185,25 +204,76 @@ fn line(k: &Kit, label: &str, value: El, error: Option<&String>, last: bool) -> 
 }
 
 pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
-    if let Some(f) = &s.cashflow.form {
+    // Suppress the backmost form dialog while a confirmation sits in front of it (94, 95, 121).
+    let confirming = s.cashflow.duplicate.is_some() || s.cashflow.delete.is_some();
+    if !confirming && let Some(f) = &s.cashflow.form {
         receipt_dialog(s, k, layer, f);
     }
-    if s.cashflow.duplicate && let Some(f) = &s.cashflow.form {
-        let words = format!("There\u{2019}s already an entry for {} on {} for {}.",
-            if f.source.value().trim().is_empty() { "Income" } else { f.source.value().trim() },
-            f.date.date().map(|d| d.short()).unwrap_or_default(),
-            f.amount.parse(s.symbol(), false).map(|m| m.format(s.symbol())).unwrap_or_default());
+    if let Some(dup) = s.cashflow.duplicate
+        && let Some(f) = &s.cashflow.form
+    {
+        let source = if f.source.value().trim().is_empty() { "Income" } else { f.source.value().trim() };
+        let date_str = f.date.date().map(|d| d.short()).unwrap_or_default();
+        let amount_str = f.amount.parse(s.symbol(), false).map(|m| m.format(s.symbol())).unwrap_or_default();
         let stay = f.stay;
-        ConfirmDialog::new("cashflow/duplicate", "Record this income again?", words).width(420.0).open(true).cancel_is_default()
-            .confirm("Record again", move |s: &mut App, _: &mut Tx| { s.save_receipt(stay, true); })
-            .on_cancel(|s: &mut App, _: &mut Tx| s.cashflow.duplicate = false)
-            .build(k, layer);
+        match dup {
+            DuplicateMatch::ManualExact(_) => {
+                let words = format!("There\u{2019}s already an entry for {source} on {date_str} for {amount_str}.");
+                ConfirmDialog::new("cashflow/duplicate", "Record this income again?", words)
+                    .width(420.0).open(true).cancel_is_default()
+                    .confirm("Record again", move |s: &mut App, _: &mut Tx| { s.save_receipt(stay, true); })
+                    .on_cancel(|s: &mut App, _: &mut Tx| s.cashflow.duplicate = None)
+                    .build(k, layer);
+            }
+            DuplicateMatch::ScheduledExact(_) => {
+                let words = format!("{source}\u{2019}s schedule already added {amount_str} on {date_str}. Record another payment only if both arrived.");
+                ConfirmDialog::new("cashflow/duplicate", "Record this income again?", words)
+                    .width(420.0).open(true).cancel_is_default()
+                    .confirm("Record again", move |s: &mut App, _: &mut Tx| { s.save_receipt(stay, true); })
+                    .on_cancel(|s: &mut App, _: &mut Tx| s.cashflow.duplicate = None)
+                    .build(k, layer);
+            }
+            DuplicateMatch::ScheduledDifferent { existing_amount, existing_is_scheduled, .. } => {
+                let existing = existing_amount.format(s.symbol());
+                let words = if existing_is_scheduled {
+                    format!("The schedule added {existing} on {date_str}. You entered {amount_str} for the same day. To correct the first amount, edit the scheduled entry in Income.")
+                } else {
+                    format!("Income already has {existing} for {source} on {date_str}. You entered {amount_str} for the same day. Keep both only if both arrived.")
+                };
+                ConfirmDialog::new("cashflow/duplicate", format!("Another payment from {source}?"), words)
+                    .width(446.0).open(true).cancel_is_default()
+                    .confirm("Record both", move |s: &mut App, _: &mut Tx| { s.save_receipt(stay, true); })
+                    .on_cancel(|s: &mut App, _: &mut Tx| s.cashflow.duplicate = None)
+                    .build(k, layer);
+            }
+        }
     }
     if let Some(r) = s.cashflow.delete.and_then(|id| s.data.receipt(id)) {
-        ConfirmDialog::new("cashflow/delete-receipt", "Delete this income entry?",
-            format!("{} \u{b7} {} \u{b7} {} will be removed from Cash flow. Your bills and balances won\u{2019}t change.", r.source_label(), r.date.short(), r.amount.format(s.symbol())))
+        let head = format!("{} \u{b7} {} \u{b7} {} will be removed from Cash flow.", r.source_label(), r.date.short(), r.amount.format(s.symbol()));
+        let words = if let Some(origin) = r.scheduled_origin {
+            match s.data.next_payment_for_schedule(origin.schedule, s.today) {
+                Some(next) => format!("{head} Money won\u{2019}t add it again. The next payment is {}.", date_short(next, s.today)),
+                None => format!("{head} Money won\u{2019}t add it again."),
+            }
+        } else {
+            // If this manual entry covered a schedule slot on that day, give the same assurance.
+            let covered_schedule = s.data.income_schedules.iter().find(|sc| {
+                payees::key(&sc.source) == payees::key(&r.source)
+                    && sc.processed_through.is_some_and(|pt| r.date <= pt)
+                    && sc.contains_nominal(r.date)
+            });
+            if let Some(sc) = covered_schedule {
+                match s.data.next_payment_for_schedule(sc.id, s.today) {
+                    Some(next) => format!("{head} Money won\u{2019}t add it again. The next payment is {}.", date_short(next, s.today)),
+                    None => format!("{head} Money won\u{2019}t add it again."),
+                }
+            } else {
+                format!("{head} Your bills and balances won\u{2019}t change.")
+            }
+        };
+        ConfirmDialog::new("cashflow/delete-receipt", "Delete this income entry?", words)
             .width(420.0).open(true).cancel_is_default()
-            .confirm("Delete entry", |s: &mut App, _: &mut Tx| s.confirm_delete_receipt())
+            .confirm("Delete entry", crate::instant::switching(|s: &mut App, _: &mut Tx| s.confirm_delete_receipt()))
             .on_cancel(|s: &mut App, _: &mut Tx| s.cashflow.delete = None)
             .build(k, layer);
     }
@@ -211,6 +281,7 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
 
 fn receipt_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ReceiptForm) {
     let editing = f.editing.is_some();
+    let from_schedule = f.editing.and_then(|id| s.data.receipt(id)).is_some_and(|r| r.scheduled_origin.is_some());
     let sym = s.symbol();
     let a = &f.amount;
     let shown = if a.edit.text.is_empty() { "0.00".to_owned() } else { crate::model::grouping::drawn(&a.edit.text) };
@@ -262,12 +333,18 @@ fn receipt_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ReceiptForm) {
     let sources = super::source_input::shown(s, f);
     let details = col().w_full().px(15.0).radius(14.0).fill(theme::card_fill(k)).border(1.0, k.c.border_weak)
         .child(line(k, "Source", source_field(k, f, &sources), f.source.error.as_ref(), false))
-        // The date field says its own error.
         .child(line(k, "Date", date, None, false))
         .child(line(k, "Note", detail(k, &f.note, "Note", "cashflow/receipt/note", |f| &mut f.note), f.note.error.as_ref(), true));
     let mut d = FormDialog::new("cashflow/receipt", if editing { "Edit income" } else { "Add income" })
         .in_book(s, k).width(462.0).open(true)
-        .field(top).field(details.mb(8.0));
+        .field(top).field(details.mb(if from_schedule { 2.0 } else { 8.0 }));
+    if from_schedule {
+        d = d.field(
+            row().key("cashflow/receipt/origin").w_full().gap(10.0).items_center()
+                .child(super::income::status_chip(k, "From schedule"))
+                .child(text("Changes here affect only this entry.").font(k.ty.small).color(k.c.text_muted)),
+        );
+    }
     if let Some(id) = f.editing {
         d = d.field(row().w_full().child(crate::ui::buttons::row_edit("Delete\u{2026}")
             .on_press(move |s: &mut App, _: &mut Tx| s.cashflow.delete = Some(id)).build(k).key("cashflow/receipt/delete")))
@@ -282,7 +359,6 @@ fn receipt_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ReceiptForm) {
     }
     let _ = el();
     d.on_cancel(|s: &mut App, _: &mut Tx| s.cashflow.form = None).build(k, layer);
-    // The suggestions hang above the dialog.
     layer.extend(super::source_input::list(k, f, &sources));
 }
 

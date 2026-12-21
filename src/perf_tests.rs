@@ -275,9 +275,9 @@ fn perf_cash_flow_income_with_ten_years_of_receipts() {
     rt.update(move |s, _| s.cashflow.period = Some(crate::model::periods::Choice::Dates(all)));
     frames(&mut rt, 2);
     report("Cash flow: switch By month / Income (600 receipts)", time(&mut rt, 30, |rt, i| {
-        rt.update(move |s, _| s.cashflow.income = i % 2 == 0);
+        rt.update(move |s, _| s.cashflow.view = if i % 2 == 0 { crate::cashflow::View::Income } else { crate::cashflow::View::Months });
     }));
-    rt.update(|s, _| s.cashflow.income = true);
+    rt.update(|s, _| s.cashflow.view = crate::cashflow::View::Income);
     frames(&mut rt, 2);
     rt.update(|s, tx| s.open_receipt_form(tx));
     frames(&mut rt, 3);
@@ -298,7 +298,7 @@ fn perf_typing_an_income_source() {
         });
     }
     let mut app = App::scene(d, Route::CashFlow);
-    app.cashflow.income = true;
+    app.cashflow.view = crate::cashflow::View::Income;
     let mut rt = crate::testutil::runtime(app);
     rt.frame(0.0);
     rt.update(|s, tx| s.open_receipt_form(tx));
@@ -311,4 +311,39 @@ fn perf_typing_an_income_source() {
     }));
     assert_eq!(rt.state.cashflow.form.as_ref().map(|f| f.source.edit.text.as_str()), Some("cl"));
     assert!(rt.find("cashflow/receipt/sources").is_some());
+}
+
+#[test]
+#[ignore = "timing: run with --profile perf -- --ignored"]
+fn perf_cash_flow_schedules_and_next_12_months() {
+    use crate::model::schedules::{Cadence, ScheduleInput};
+    let mut d = heavy();
+    let today = demo::today();
+    d.create_income_schedule(
+        ScheduleInput { source: "Alex".into(), amount: Money::from_cents(268_667), cadence: Cadence::EveryTwoWeeks, first_date: today, end_date: None },
+        today, false, false,
+    );
+    d.create_income_schedule(
+        ScheduleInput { source: "Sam".into(), amount: Money::from_cents(397_494), cadence: Cadence::Monthly { last_day: true }, first_date: Date::new(2026, 11, 30).unwrap(), end_date: None },
+        today, false, false,
+    );
+    d.create_income_schedule(
+        ScheduleInput { source: "Daily gig".into(), amount: Money::from_units(40), cadence: Cadence::Daily, first_date: today, end_date: None },
+        today, false, false,
+    );
+    let mut rt = crate::testutil::runtime(App::scene(d, Route::CashFlow));
+    rt.frame(0.0);
+    frames(&mut rt, 2);
+    report("Cash flow: switch Schedules / Next 12 months (with daily)", time(&mut rt, 30, |rt, i| {
+        rt.update(move |s, _| {
+            s.cashflow.view = if i % 2 == 0 { crate::cashflow::View::Schedules } else { crate::cashflow::View::Next12Months };
+        });
+    }));
+    rt.update(|s, _| s.cashflow.view = crate::cashflow::View::Next12Months);
+    frames(&mut rt, 2);
+    rt.update(|_, tx| tx.focus("cashflow/ahead/spending", false));
+    frames(&mut rt, 2);
+    report("Cash flow: keystroke in Monthly spending (4,800 bills)", time(&mut rt, 30, |rt, i| {
+        rt.key(if i % 2 == 0 { typed('5') } else { Key::Backspace.into() });
+    }));
 }
