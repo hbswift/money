@@ -7,19 +7,19 @@ writes OUT_DIR/Money.icns and OUT_DIR/icon_<size>.png for each size. Standard li
 build container has no imaging library), deterministic: the same artwork always gives the same
 bytes.
 
-Money.png beside this script is the owner's artwork (December 2026): a mint "M" on a dark
-rounded square, 1254 pixels square, on a transparent ground. The script keeps the "M" and the
-dark ground and gives the icon the outline macOS expects:
+Money.png beside this script is the owner's artwork ("Fold", December 2026): a white
+folded-ribbon "M" on the app's blue gradient (#3292FF to #045BE4), 1254 pixels square, on a
+transparent ground (1200×1200 opaque rounded square inside). The script keeps the "M" and the
+blue gradient and gives the icon the outline macOS expects:
 
 - **The outline is Apple's icon shape, exactly, and fully opaque inside.** macOS 26 draws an
   icon from an .icns as it is only when it is an opaque rounded square on Apple's grid: 824
   points of a 1024 canvas, centred, with the system's continuous corner (radius 185.4). An
-  icon that isn't (the artwork's own square is 99% opaque, opacity 253 of 255, and its corners
-  are rounder, about radius 208) is shrunk onto a light plate in the Dock. So the script cuts
-  the shape itself (`mask`) and makes every pixel inside it opaque.
+  icon that isn't is shrunk onto a light plate in the Dock (as the first Mac build showed).
+  So the script cuts the shape itself (`mask`) and makes every pixel inside it opaque.
 - The artwork's square is found by its opacity, centred, and put a little larger than that
-  shape (`COVER`), so its rounder corners and the soft lighter rim along its edge fall outside
-  the cut and the dark ground runs to the icon's edge everywhere. Where the artwork is not
+  shape (`COVER`), so any difference in corner radius or soft rim along its edge falls outside
+  the cut and the blue gradient runs to the icon's edge everywhere. Where the artwork is not
   quite opaque it is laid over its own ground colour. The script stops if the artwork doesn't
   cover the shape.
 - 1024 pixels is resampled from the artwork by area (each pixel the average of what it

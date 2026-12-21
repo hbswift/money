@@ -196,15 +196,18 @@ MONEY_TEXT_SIZE=largest scripts/snaps.sh [prefix]       # any scene at another t
 - `packaging/build-mac.sh` cross-builds the macOS dmg. It is slow; leave it to the orchestrator
   unless your task says otherwise. `package-mac.sh` makes the icon with `packaging/icon/
   make_icon.py` (standard library only) from the owner's artwork, `packaging/icon/Money.png`
-  (December 2026: a mint "M" on a dark rounded square): the script puts its rounded square on
-  Apple's icon grid and resamples it to every size, into `Contents/Resources/Money.icns`, and
-  the package sets `CFBundleIconFile`. To change the icon, replace `Money.png`. **The script
+  ("Fold", December 2026: a white folded-ribbon "M" on the app's blue gradient `#3292FF` to
+  `#045BE4`, 1254×1254 RGBA with a 1200×1200 opaque rounded square inside; `assets/Money-128.png`
+  is its generated `icon_128.png` for the first-launch screen): the script puts its rounded
+  square on Apple's icon grid and resamples it to every size, into `Contents/Resources/Money.icns`,
+  and the package sets `CFBundleIconFile`. To change the icon, replace `Money.png` (and update
+  `assets/Money-128.png` from `icon_128.png`). **The script
   cuts the icon's outline itself**: Apple's continuous-corner shape (824 of 1024, radius
-  185.4), every pixel inside opaque, the artwork 6% larger than the shape so its own rounder
-  corners and soft rim fall outside the cut. macOS 26 shrinks an `.icns` icon that isn't an
-  opaque shape on that grid onto a light plate in the Dock (the artwork's own square is 99%
-  opaque with rounder corners, which is what the first Mac run showed). Whether the plate is
-  gone has to be seen on a Mac; the script stops if the artwork doesn't cover the shape.
+  185.4), every pixel inside opaque, the artwork 6% larger than the shape so any edge rim or
+  corner difference falls outside the cut. macOS 26 shrinks an `.icns` icon that isn't an
+  opaque shape on that grid onto a light plate in the Dock (which is what the first Mac run
+  showed with the earlier artwork). Whether the plate is gone has to be seen on a Mac; the
+  script stops if the artwork doesn't cover the shape.
   **The 16 and 32 pixel icons are `ic04` and `ic05` in ARGB, never PNG**: macOS draws a PNG
   in the small 1x entries (`icp4`, `icp5`) as coloured noise when the file is an app's icon,
   which is what the first Mac build's badge on the Touch ID sheet was. Unseen on a Mac since.
