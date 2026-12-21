@@ -28,7 +28,7 @@ fn ages(first: u32, years: usize, transition: usize, width: f32) -> Vec<(usize, 
     labels
 }
 
-pub(super) fn build(s: &App, k: &Kit, plan: &Plan, width: f32) -> El {
+pub(super) fn build(s: &App, k: &Kit, plan: &Plan, width: f32, height: f32) -> El {
     let n = plan.rows.len();
     let at = plan.years_to_retire as usize;
     let first = plan.rows.first().and_then(|r| r.ages.first()).copied().unwrap_or_default();
@@ -45,7 +45,7 @@ pub(super) fn build(s: &App, k: &Kit, plan: &Plan, width: f32) -> El {
     let plot = Plot::new("retirement/chart", s.symbol())
         .label("Savings each year, in today’s money")
         .labels(labels).line("Savings", values, blue).phases(at, title, violet)
-        .x_labels(ages(first, n, at, width)).height(208.0)
+        .x_labels(ages(first, n, at, width)).height(height)
         .hovered(s.retirement.hover)
         .on_hover(|s: &mut App, i| s.retirement.hover = i)
         .build(k);

@@ -10,7 +10,7 @@ use crate::model::Money;
 use crate::model::retire::Answer;
 use crate::ui::{buttons, card, headline, headline_label, icons, theme};
 
-pub(super) fn build(s: &App, k: &Kit, answer: Option<&Answer>, width: f32, narrow: bool) -> El {
+pub(super) fn build(s: &App, k: &Kit, answer: Option<&Answer>, width: f32, narrow: bool, layout: crate::ui::Layout) -> El {
     let Some(a) = answer else {
         return col().key("retirement/ask").w_full().gap(9.0).pt(12.0)
             .child(text("Tell it three things").font(theme::display(24.0)).color(k.c.text_base).role("heading"))
@@ -23,9 +23,9 @@ pub(super) fn build(s: &App, k: &Kit, answer: Option<&Answer>, width: f32, narro
             .key("retirement/invalid").font(k.ty.ui_medium).color(k.c.warning.fg).wrap().mb(8.0).role("alert"));
     }
     body = body.child(status(s, k, a, narrow))
-        .child(figures(s, k, a, width).mt(19.0));
+        .child(figures(s, k, a, width, layout).mt(19.0));
     if !a.asked.rows.is_empty() {
-        body = body.child(timeline::build(s, k, &a.asked, width).mt(10.0));
+        body = body.child(timeline::build(s, k, &a.asked, width, layout.size(208.0, 380.0)).mt(10.0));
     }
     body.child(shortcuts(s, k, width).mt(15.0)).child(rule(s, k, a).mt(16.0))
 }
@@ -126,7 +126,7 @@ fn earliest(s: &App, k: &Kit, a: &Answer) -> El {
     line
 }
 
-fn figures(s: &App, k: &Kit, a: &Answer, width: f32) -> El {
+fn figures(s: &App, k: &Kit, a: &Answer, width: f32, layout: crate::ui::Layout) -> El {
     let sym = s.symbol();
     let plan = &a.asked;
     let retire_year = s.today.year() + plan.years_to_retire as i32;
@@ -134,7 +134,7 @@ fn figures(s: &App, k: &Kit, a: &Answer, width: f32) -> El {
     let figure = |key: &str, title: String, m: Money, label: String| {
         col().key(key.to_owned()).gap(4.0).label(label)
             .child(text(title).font(k.ty.ui).color(k.c.text_muted).wrap())
-            .child(headline(k, m, sym, (width - 80.0) / 2.0, 23.0))
+            .child(headline(k, m, sym, (width - 80.0) / 2.0, layout.size(23.0, 35.0)))
     };
     let first = figure("retirement/at-retirement", format!("At retirement in {retire_year}"), plan.at_retirement,
         format!("saved by {retire_year}, in today's money: {}", plan.at_retirement.format(sym)));
