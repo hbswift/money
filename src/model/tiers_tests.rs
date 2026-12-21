@@ -1,0 +1,259 @@
+use super::*;
+use crate::books::folder::{ReadError, parse};
+use crate::model::{AccountCategory, Balance, Data, Date, LEVEL, Money, household};
+
+fn on(y: i32, m: u32, d: u32) -> Date {
+    Date::new(y, m, d).unwrap()
+}
+
+fn acc_id(d: &Data, name: &str) -> AccountId {
+    d.accounts.iter().find(|a| a.name == name).map(|a| a.id).unwrap_or_else(|| panic!("account {name}"))
+}
+
+fn home_split() -> Data {
+    let mut d = household::household();
+    let brok = acc_id(&d, "Brokerage");
+    d.set_breakdown(
+        brok,
+        Some(Breakdown {
+            starts_at: None,
+            asset_class: None,
+            split: Some(ClassSplit { second_class: AssetClass::Commodities, share_bps: 5000 }),
+        }),
+    );
+    d
+}
+
+#[test]
+fn home_worked_example_matches_figures_json_to_the_cent() {
+    let d = home_split();
+    let rep = d.net_worth_overview().expect("latest snapshot exists");
+    assert_eq!(rep.date, on(2026, 11, 1));
+    assert_eq!(rep.customized_count, 1);
+    assert_eq!(rep.customized_label(), "1 account customized");
+
+    let liq = rep.tier(Tier::Liquid);
+    assert_eq!(liq.assets, Money::from_cents(10_650_841));
+    assert_eq!(liq.debts, Money::from_cents(134_499));
+    assert_eq!(liq.net, Money::from_cents(10_516_342));
+
+    let inv = rep.tier(Tier::Investable);
+    assert_eq!(inv.assets, Money::from_cents(32_489_774));
+    assert_eq!(inv.debts, Money::from_cents(134_499));
+    assert_eq!(inv.net, Money::from_cents(32_355_275));
+
+    let tot = rep.tier(Tier::Total);
+    assert_eq!(tot.assets, Money::from_cents(88_342_530));
+    assert_eq!(tot.debts, Money::from_cents(42_154_930));
+    assert_eq!(tot.net, Money::from_cents(46_187_600));
+
+    // Exact equality to Snapshot::totals and sidebar Overview.
+    let snap_totals = d.current_totals();
+    assert_eq!((tot.assets, tot.debts, tot.net), (snap_totals.assets, snap_totals.liabilities, snap_totals.net_worth));
+
+    // Class table in descending All assets order, tie broken by display label.
+    let got: Vec<_> = rep
+        .classes
+        .iter()
+        .map(|c| (c.class, c.all.cents(), c.all_share.as_str(), c.liquid.map(Money::cents), c.liquid_share.as_deref()))
+        .collect();
+    assert_eq!(
+        got,
+        vec![
+            (AssetClass::RealEstate, 53_251_000, "60.3%", None, None),
+            (AssetClass::Retirement, 21_838_933, "24.7%", None, None),
+            (AssetClass::Cash, 3_833_156, "4.3%", Some(3_833_156), Some("36.0%")),
+            (AssetClass::Commodities, 3_408_843, "3.9%", Some(3_408_843), Some("32.0%")),
+            (AssetClass::Taxable, 3_408_842, "3.9%", Some(3_408_842), Some("32.0%")),
+            (AssetClass::Vehicles, 2_601_756, "2.9%", None, None),
+        ]
+    );
+    assert_eq!(rep.debt_summary("$"), "Credit cards reduce all three figures. Loans and mortgages reduce total only.");
+}
+
+#[test]
+fn loan_exception_card_credit_overdraft_missing_and_onlydebt() {
+    // 1. Loan exception (window 144/145): Student Loan in Investable.
+    let mut d = household::household();
+    let sl = acc_id(&d, "Student Loan");
+    d.set_breakdown(sl, Some(Breakdown { starts_at: Some(Tier::Investable), ..Default::default() }));
+    let rep = d.net_worth_overview().unwrap();
+    assert_eq!(rep.tier(Tier::Investable).debts, Money::from_cents(1_211_251));
+    assert_eq!(rep.tier(Tier::Investable).net, Money::from_cents(31_278_523));
+    assert_eq!(rep.tier(Tier::Liquid).net, Money::from_cents(10_516_342));
+    assert_eq!(rep.tier(Tier::Total).net, Money::from_cents(46_187_600));
+    assert!(rep.debt_summary("$").contains("Student Loan reduces investable and total"));
+
+    // 2. Card in credit (window 155): Visa -$120.00.
+    let mut d = Data::new_file();
+    let chk = d.add_account("Everyday Checking", AccountCategory::Cash);
+    let sav = d.add_account("High-Yield Savings", AccountCategory::Cash);
+    let brk = d.add_account("Brokerage", AccountCategory::Investment);
+    let visa = d.add_account("Visa Signature", AccountCategory::CreditCard);
+    d.upsert_snapshot(
+        on(2026, 11, 1),
+        "",
+        vec![
+            Balance { account: chk, amount: Money::from_cents(327_807), by: Default::default() },
+            Balance { account: sav, amount: Money::from_cents(3_505_349), by: Default::default() },
+            Balance { account: brk, amount: Money::from_cents(6_817_685), by: Default::default() },
+            Balance { account: visa, amount: Money::from_cents(-12_000), by: Default::default() },
+        ],
+    );
+    let rep = d.net_worth_overview().unwrap();
+    assert_eq!(rep.tier(Tier::Liquid).net, Money::from_cents(10_662_841));
+    assert_eq!(rep.debt_summary("$"), "Your Visa Signature credit adds to all three figures.");
+
+    // 3. Overdraft (window 160): Checking -$250, Savings $35,053.49, Visa $1,344.99.
+    let mut d = Data::new_file();
+    let chk = d.add_account("Everyday Checking", AccountCategory::Cash);
+    let sav = d.add_account("High-Yield Savings", AccountCategory::Cash);
+    let visa = d.add_account("Visa Signature", AccountCategory::CreditCard);
+    d.upsert_snapshot(
+        on(2026, 11, 1),
+        "",
+        vec![
+            Balance { account: chk, amount: Money::from_cents(-25_000), by: Default::default() },
+            Balance { account: sav, amount: Money::from_cents(3_505_349), by: Default::default() },
+            Balance { account: visa, amount: Money::from_cents(134_499), by: Default::default() },
+        ],
+    );
+    let rep = d.net_worth_overview().unwrap();
+    assert_eq!(rep.tier(Tier::Liquid).positive_assets, Money::from_cents(3_505_349));
+    assert_eq!(rep.tier(Tier::Liquid).assets, Money::from_cents(3_480_349));
+    assert_eq!(rep.tier(Tier::Liquid).net, Money::from_cents(3_345_850));
+    assert_eq!(rep.tier(Tier::Liquid).overdrafts, Money::from_cents(-25_000));
+    assert_eq!(rep.debt_summary("$"), "Your overdraft and Visa Signature reduce all three figures.");
+
+    // 4. Missing Brokerage (window 158): omitted on Nov 1 even though Oct 1 had it.
+    let mut d = household::household();
+    let brok = acc_id(&d, "Brokerage");
+    d.snapshots.last_mut().unwrap().balances.retain(|b| b.account != brok);
+    let rep = d.net_worth_overview().unwrap();
+    assert_eq!(rep.tier(Tier::Total).net, Money::from_cents(39_369_915));
+    assert_eq!(rep.missing_active, vec![brok]);
+
+    // 5. onlydebt fixture: 401(k) + Visa only -> zero liquid assets, negative liquid net.
+    let mut d = Data::new_file();
+    let k401 = d.add_account("401(k)", AccountCategory::Retirement);
+    let visa = d.add_account("Visa Signature", AccountCategory::CreditCard);
+    d.upsert_snapshot(
+        on(2026, 11, 1),
+        "",
+        vec![
+            Balance { account: k401, amount: Money::from_cents(17_007_339), by: Default::default() },
+            Balance { account: visa, amount: Money::from_cents(134_499), by: Default::default() },
+        ],
+    );
+    let rep = d.net_worth_overview().unwrap();
+    assert_eq!(rep.tier(Tier::Liquid).net, Money::from_cents(-134_499));
+    assert_eq!(rep.tier(Tier::Investable).net, Money::from_cents(16_872_840));
+    assert_eq!(rep.tier(Tier::Liquid).positive_assets, Money::ZERO);
+}
+
+#[test]
+fn split_penny_rounding_tiny_shares_and_overflow_safety() {
+    // 1 cent at 50%: second gets 1 cent, primary gets 0.
+    let half = ClassSplit { second_class: AssetClass::Commodities, share_bps: 5000 };
+    assert_eq!(half.split_balance(Money::from_cents(1)), (Money::ZERO, Money::from_cents(1)));
+    // 1 cent at 49.99%: floor((1 * 4999 + 5000) / 10000) = 0 -> primary gets 1, second gets 0.
+    let under = ClassSplit { second_class: AssetClass::Commodities, share_bps: 4999 };
+    assert_eq!(under.split_balance(Money::from_cents(1)), (Money::from_cents(1), Money::ZERO));
+    // Dormant below zero.
+    assert_eq!(half.split_balance(Money::from_cents(-500)), (Money::ZERO, Money::ZERO));
+    // Overflow-safe at MAX_CENTS.
+    let big = Money::from_cents(crate::model::MAX_CENTS);
+    let (p, s) = ClassSplit { second_class: AssetClass::Commodities, share_bps: 9999 }.split_balance(big);
+    assert_eq!(p + s, big);
+    assert!(p.is_positive() && s.is_positive());
+
+    // Tiny nonzero share displays "<0.1%".
+    assert_eq!(share_words(Money::from_cents(1), Money::from_cents(100_000)), "<0.1%");
+    assert_eq!(share_words(Money::from_cents(50), Money::from_cents(100_000)), "<0.1%");
+    assert_eq!(share_words(Money::from_cents(51), Money::from_cents(100_000)), "0.1%");
+}
+
+#[test]
+fn parse_share_bps_and_formatting() {
+    assert_eq!(parse_share_bps("50"), Ok(5000));
+    assert_eq!(parse_share_bps("50%"), Ok(5000));
+    assert_eq!(parse_share_bps("0.01"), Ok(1));
+    assert_eq!(parse_share_bps("99.99"), Ok(9999));
+    assert_eq!(parse_share_bps("12.5"), Ok(1250));
+    assert_eq!(parse_share_bps(""), Err(ShareError::Empty));
+    assert_eq!(parse_share_bps("0"), Err(ShareError::OutOfRange));
+    assert_eq!(parse_share_bps("100"), Err(ShareError::OutOfRange));
+    assert_eq!(parse_share_bps("-5"), Err(ShareError::OutOfRange));
+    assert_eq!(parse_share_bps("12.345"), Err(ShareError::TooManyDecimals));
+
+    assert_eq!(format_bps(5000), "50%");
+    assert_eq!(format_bps(1250), "12.5%");
+    assert_eq!(format_bps(3333), "33.33%");
+}
+
+#[test]
+fn wire_format_level_8_omits_defaults_and_rejects_invalid_splits() {
+    assert_eq!(LEVEL, 8);
+    let d = Data::new_file();
+    let json = serde_json::to_string(&d).unwrap();
+    assert!(!json.contains("breakdown"));
+    assert!(json.contains("\"level\":8"));
+
+    let mut d = Data::new_file();
+    let brk = d.add_account("Brokerage", AccountCategory::Investment);
+    d.set_breakdown(brk, Some(Breakdown { starts_at: Some(Tier::Liquid), asset_class: Some(AssetClass::Taxable), split: None }));
+    assert!(d.account(brk).unwrap().breakdown.is_none(), "defaults are omitted");
+
+    d.set_breakdown(
+        brk,
+        Some(Breakdown {
+            starts_at: None,
+            asset_class: None,
+            split: Some(ClassSplit { second_class: AssetClass::Commodities, share_bps: 5000 }),
+        }),
+    );
+    let val: serde_json::Value = serde_json::to_value(&d).unwrap();
+    assert_eq!(
+        val["accounts"][0]["breakdown"],
+        serde_json::json!({"split": {"second_class": "commodities", "share_bps": 5000}})
+    );
+    let round = parse(serde_json::to_string(&d).unwrap().as_bytes()).unwrap();
+    assert_eq!(round, d);
+
+    // Invalid same-class split is rejected as Damaged at level 8 and Newer at level 9.
+    let mut bad = val.clone();
+    bad["accounts"][0]["breakdown"] = serde_json::json!({"split": {"second_class": "taxable", "share_bps": 5000}});
+    assert!(matches!(parse(bad.to_string().as_bytes()), Err(ReadError::Damaged(_))));
+    bad["level"] = serde_json::json!(LEVEL + 1);
+    assert!(matches!(parse(bad.to_string().as_bytes()), Err(ReadError::Newer(_))));
+
+    // Out-of-range share_bps (0 or 10000) is rejected.
+    let mut zero_share = val.clone();
+    zero_share["accounts"][0]["breakdown"] = serde_json::json!({"split": {"second_class": "commodities", "share_bps": 0}});
+    assert!(matches!(parse(zero_share.to_string().as_bytes()), Err(ReadError::Damaged(_))));
+
+    // Liability with asset_class or split is rejected.
+    let mut d_debt = Data::new_file();
+    d_debt.add_account("Loan", AccountCategory::Loan);
+    let mut bad_debt = serde_json::to_value(&d_debt).unwrap();
+    bad_debt["accounts"][0]["breakdown"] = serde_json::json!({"asset_class": "cash"});
+    assert!(matches!(parse(bad_debt.to_string().as_bytes()), Err(ReadError::Damaged(_))));
+
+    // Unknown key inside breakdown is caught by serde_ignored at level 8.
+    let mut extra_key = val.clone();
+    extra_key["accounts"][0]["breakdown"] = serde_json::json!({"starts_at": "investable", "future_flag": true});
+    assert!(matches!(parse(extra_key.to_string().as_bytes()), Err(ReadError::Damaged(_))));
+}
+
+#[test]
+fn archived_balance_counts_and_missing_archived_gives_no_warning() {
+    let mut d = household::household();
+    let hys = acc_id(&d, "High-Yield Savings");
+    d.set_archived(hys, true);
+    let rep = d.net_worth_overview().unwrap();
+    assert_eq!(rep.archived_recorded, vec![hys]);
+    assert!(rep.missing_active.is_empty());
+    // Credit Union Savings is archived and missing on Nov 1: produces no warning and no review row.
+    assert!(rep.review.iter().all(|r| r.name != "Credit Union Savings"));
+    assert!(rep.review.iter().any(|r| r.account == hys && r.archived));
+}

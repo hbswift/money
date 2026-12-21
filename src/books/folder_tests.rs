@@ -532,7 +532,7 @@ fn new_ids_at_the_top_of_a_u64_are_the_largest_free_ones() {
     // Records at the top and a gap below them: the gap first, then on down past what is held.
     let mut d = Data::default();
     for id in [u64::MAX, u64::MAX - 1, u64::MAX - 3] {
-        d.accounts.push(crate::model::Account { id: AccountId(id), name: String::new(), category: crate::model::AccountCategory::Cash, archived: false, place: String::new(), tax: None });
+        d.accounts.push(crate::model::Account { id: AccountId(id), name: String::new(), category: crate::model::AccountCategory::Cash, archived: false, place: String::new(), tax: None, breakdown: None });
     }
     d.normalize();
     assert_eq!(d.next_id, u64::MAX);

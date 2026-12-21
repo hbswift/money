@@ -52,6 +52,7 @@ pub mod inflation;
 pub mod spending;
 pub mod tags;
 pub mod tax_tables;
+pub mod tiers;
 mod trend;
 
 use serde::{Deserialize, Serialize};
@@ -82,8 +83,9 @@ pub const VERSION: u32 = 2;
 /// answers kept from an earlier schedule; 5: a regular investment's starting amount
 /// (`InvestPlan::start`); 6: recurring income schedules (`income_schedules`) and a receipt's
 /// `scheduled_origin`; 7: an income schedule's remembered Pay origin
-/// (`IncomeSchedule::pay_link`).
-pub const LEVEL: u32 = 7;
+/// (`IncomeSchedule::pay_link`); 8: optional Net worth › Overview overrides per account
+/// (`Account::breakdown`).
+pub const LEVEL: u32 = 8;
 
 /// The whole saved document.
 ///
@@ -283,6 +285,9 @@ impl Data {
             }
         }
         self.snapshots = deduped;
+        for a in &mut self.accounts {
+            a.normalize_breakdown();
+        }
         for s in &mut self.snapshots {
             s.keep_last_balances();
         }

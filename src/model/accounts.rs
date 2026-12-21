@@ -73,7 +73,7 @@ impl AccountCategory {
 }
 
 /// An account. Deleting one that has history archives it instead ([`Data::delete_account`]).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Account {
     pub id: AccountId,
     pub name: String,
@@ -89,6 +89,41 @@ pub struct Account {
     /// kind and name, `model::retire`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tax: Option<super::retire::TaxTreatment>,
+    /// Optional Net worth › Overview overrides (`starts_at`, `asset_class`, `split`). Level 8.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub breakdown: Option<super::tiers::Breakdown>,
+}
+
+impl<'de> Deserialize<'de> for Account {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Account, D::Error> {
+        #[derive(Deserialize)]
+        struct RawAccount {
+            id: AccountId,
+            name: String,
+            category: AccountCategory,
+            #[serde(default)]
+            archived: bool,
+            #[serde(default)]
+            place: String,
+            #[serde(default)]
+            tax: Option<super::retire::TaxTreatment>,
+            #[serde(default)]
+            breakdown: Option<super::tiers::Breakdown>,
+        }
+        let raw = RawAccount::deserialize(d)?;
+        if let Some(b) = &raw.breakdown {
+            b.validate_for(raw.category).map_err(serde::de::Error::custom)?;
+        }
+        Ok(Account {
+            id: raw.id,
+            name: raw.name,
+            category: raw.category,
+            archived: raw.archived,
+            place: raw.place,
+            tax: raw.tax,
+            breakdown: raw.breakdown,
+        })
+    }
 }
 
 impl Account {
@@ -206,7 +241,7 @@ impl Data {
     /// is the caller's.
     pub fn add_account(&mut self, name: &str, category: AccountCategory) -> AccountId {
         let id = AccountId(self.new_id());
-        self.accounts.push(Account { id, name: name.trim().to_owned(), category, archived: false, place: String::new(), tax: None });
+        self.accounts.push(Account { id, name: name.trim().to_owned(), category, archived: false, place: String::new(), tax: None, breakdown: None });
         id
     }
 
@@ -422,8 +457,14 @@ impl Data {
     pub fn update_account(&mut self, id: AccountId, name: &str, category: AccountCategory) -> bool {
         let drops = self.unpayable_links(id, category).is_some();
         let Some(a) = self.accounts.iter_mut().find(|a| a.id == id) else { return false };
+        let kind_changed = a.category.kind() != category.kind();
         a.name = name.trim().to_owned();
         a.category = category;
+        if kind_changed {
+            a.breakdown = None;
+        } else {
+            a.normalize_breakdown();
+        }
         if drops {
             for b in self.bills.iter_mut().filter(|b| b.debt == Some(id)) {
                 b.debt = None;
