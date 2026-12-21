@@ -184,9 +184,28 @@ impl Data {
         id
     }
 
-    /// Applies an edited schedule computed via `IncomeSchedule::preview_edit`.
-    pub fn apply_schedule_edit(&mut self, updated: IncomeSchedule) -> bool {
+    /// Applies an edited schedule computed via `IncomeSchedule::preview_edit`, preserving any
+    /// newer `processed_through`, `consumed_early` and `pending_matches` recorded since the
+    /// preview was built (e.g. across a midnight roll while a confirmation dialog was open).
+    pub fn apply_schedule_edit(&mut self, mut updated: IncomeSchedule) -> bool {
         let Some(slot) = self.income_schedule_mut(updated.id) else { return false };
+        updated.processed_through = match (slot.processed_through, updated.processed_through) {
+            (Some(a), Some(b)) => Some(a.max(b)),
+            (Some(a), None) | (None, Some(a)) => Some(a),
+            (None, None) => None,
+        };
+        for d in &slot.consumed_early {
+            if !updated.consumed_early.contains(d) {
+                updated.consumed_early.push(*d);
+            }
+        }
+        for pm in &slot.pending_matches {
+            if !updated.pending_matches.iter().any(|x| x.nominal == pm.nominal) {
+                updated.pending_matches.push(pm.clone());
+            }
+        }
+        updated.exceptions.retain(|e| slot.exceptions.iter().any(|live| live.nominal == e.nominal));
+        updated.normalize();
         *slot = updated;
         true
     }
@@ -318,4 +337,3 @@ impl Data {
         }
     }
 }
-

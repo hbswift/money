@@ -47,10 +47,12 @@ impl App {
     pub fn run_due_schedules(&mut self) -> bool {
         if self.book.is_none()
             || self.read_only()
+            || self.cover_book()
             || self.books.locked.is_some()
             || self.books.newer.is_some()
             || self.changing_book()
             || self.exit.pending()
+            || self.security().is_some_and(|sec| sec.expired(self.vault_now(), self.books.lock_after))
         {
             return false;
         }

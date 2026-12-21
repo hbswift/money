@@ -24,7 +24,14 @@ impl App {
     pub fn confirm_today_duplicate(&mut self, record_both: bool, tx: &mut Tx) {
         let Some(mut dup) = self.cashflow.schedule_today_dup.take() else { return };
         let today = self.today;
-        let current = self.data.matching_receipts_on(today, &dup.input.source);
+        if dup.input.first_date < today {
+            if let Some(f) = self.cashflow.schedule_form.as_mut() {
+                f.first_date.error = Some("Choose today or later.".into());
+            }
+            tx.focus("cashflow/schedule/first-date", true);
+            return;
+        }
+        let current = self.data.matching_receipts_on(dup.input.first_date, &dup.input.source);
         // Recheck candidates on confirmation (HANDOFF: if all candidates disappeared, ask first).
         if current.is_empty() && !dup.gone_confirm {
             dup.gone_confirm = true;

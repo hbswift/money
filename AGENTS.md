@@ -238,7 +238,11 @@ MONEY_TEXT_SIZE=largest scripts/snaps.sh [prefix]       # any scene at another t
   round 3's, one run on a busy host). After drawn grouping and every switch
   landing itself (2026-12-14): a keystroke in Add bill 3.5 ms (4.8 ms with 19,200 bills), in
   Update balances 3.4 ms, in a 40-year rate 6.6 ms; switching screens 5.4 ms median, 18 ms
-  worst; Cash flow's Income 12.5 ms, a keystroke in Add income over it 2.6 ms.
+  worst; Cash flow's Income 12.5 ms, a keystroke in Add income over it 2.6 ms. After recurring
+  income schedules and Next 12 months (2026-12-21, ten years of data plus daily, biweekly and
+  monthly schedules): Cash flow's Income 12.7 ms median (keystroke in Add income 2.0 ms),
+  switching Schedules / Next 12 months 3.0 ms median (7.3 ms worst), keystroke in Monthly
+  spending over 4,800 bills 2.1 ms median (3.3 ms worst).
   Headless numbers leave out GPU upload and presentation. Nothing is
   cached; if a screen gets slow, cache derived data with `rune::Selector` (Rune README,
   "Derived data and reactive regions") rather than per frame.

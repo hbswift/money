@@ -361,3 +361,48 @@ fn single_payment_edits_orphans_delete_and_pay_round_trip() {
     assert!(rt.state.data.income_schedule(sam_sid).is_none());
     assert_eq!(rt.state.data.receipts.len(), 35);
 }
+
+/// Midnight roll during confirmations never back-fills or rewinds `processed_through`, and
+/// two coincident schedules with the same source hold the second slot for review.
+#[test]
+fn midnight_roll_and_coincident_schedules_never_duplicate_or_backfill() {
+    let today = day(2026, 11, 20);
+    // 1. Midnight roll while window 96 (today duplicate confirm) is open refuses backfill.
+    let mut d = household();
+    d.add_receipt(ReceiptInput { date: today, amount: Money::from_cents(268_667), source: "Alex".into(), note: String::new() });
+    let mut rt = runtime(App::scene(d, Route::CashFlow));
+    rt.update(|s, tx| {
+        s.cashflow.view = View::Schedules;
+        let id = s.data.pay.people[0].id;
+        s.open_new_schedule_from_pay(id, tx);
+        assert!(!s.submit_schedule_form(tx));
+        assert!(s.cashflow.schedule_today_dup.is_some());
+        s.today = day(2026, 11, 21);
+        s.confirm_today_duplicate(true, tx);
+    });
+    assert!(rt.state.data.income_schedules.is_empty(), "must not backfill yesterday");
+    assert_eq!(
+        rt.state.cashflow.schedule_form.as_ref().and_then(|f| f.first_date.error.as_deref()),
+        Some("Choose today or later.")
+    );
+
+    // 2. Coincident schedules on the same day with same source hold the 2nd in pending_matches.
+    let mut d2 = Data::new_file();
+    let s1 = d2.add_income_schedule(alex(day(2026, 12, 4), None));
+    let s2 = d2.add_income_schedule(ScheduleInput {
+        source: "Alex".into(),
+        amount: Money::from_units(500),
+        cadence: Cadence::Monthly { last_day: false },
+        first_date: day(2026, 12, 4),
+        end_date: None,
+    });
+    let out = d2.process_due_schedules(day(2026, 12, 4));
+    assert_eq!(out.recorded.len(), 1);
+    assert_eq!(out.new_pending, 1);
+    assert_eq!(d2.income_schedule(s1).unwrap().pending_matches.len(), 0);
+    assert_eq!(d2.income_schedule(s2).unwrap().pending_matches.len(), 1);
+    // Resolving pending with RecordBoth adds the 2nd marked receipt cleanly.
+    let r2 = d2.resolve_pending_match(s2, day(2026, 12, 4), crate::model::schedules_due::PendingResolution::RecordBoth);
+    assert!(r2.is_some());
+    assert_eq!(d2.receipts.len(), 2);
+}
