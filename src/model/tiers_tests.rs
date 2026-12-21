@@ -1,6 +1,6 @@
 use super::*;
 use crate::books::folder::{ReadError, parse};
-use crate::model::{AccountCategory, Balance, Data, Date, LEVEL, Money, household};
+use crate::model::{AccountCategory, AccountId, Balance, Data, Date, LEVEL, Money, household};
 
 fn on(y: i32, m: u32, d: u32) -> Date {
     Date::new(y, m, d).unwrap()

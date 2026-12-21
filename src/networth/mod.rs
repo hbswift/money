@@ -20,6 +20,7 @@ mod actions;
 mod add_account;
 mod cells;
 pub(super) mod choices;
+mod choices_view;
 mod edit_account;
 mod history;
 mod holding_cost;
@@ -31,7 +32,9 @@ mod approval_tests;
 #[cfg(test)]
 mod link_question_tests;
 mod overview;
+mod overview_breakdown;
 mod overview_pages;
+mod overview_review;
 #[cfg(test)]
 mod overview_tests;
 mod places;
