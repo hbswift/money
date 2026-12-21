@@ -214,7 +214,9 @@ impl Data {
             let span_months = (first.months_until(last) + 1) as usize;
             (span_months == observed_months).then_some((first, last))
         };
-        let has_loan_gap = !self.loan_gaps(window, today).is_empty();
+        // Only flag missing loan payments in months that actually contribute bills to the average.
+        let has_loan_gap = !observed.is_empty()
+            && self.loan_gaps(window, today).iter().any(|g| observed.contains(&g.month));
         let outcome = if observed_months == 0 {
             AverageOutcome::NoBills
         } else if sum.abs() > i128::from(MAX_CENTS) {
@@ -241,7 +243,7 @@ impl Data {
             .find(|sc| sc.name.trim().eq_ignore_ascii_case("expected"))
             .or_else(|| {
                 let matches: Vec<_> = self.scenarios.iter().filter(|sc| sc.preset == Some(ScenarioPreset::Expected)).collect();
-                (matches.len() == 1).then_some(matches[0])
+                (matches.len() == 1).then(|| matches[0])
             });
         let Some(sc) = scenario else {
             return ExpectedComparison::NoExpectedScenario;

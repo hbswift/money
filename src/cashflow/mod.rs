@@ -33,6 +33,10 @@ mod stack_tests;
 mod period_tests;
 #[cfg(test)]
 mod loan_tests;
+#[cfg(test)]
+mod schedules_tests;
+#[cfg(test)]
+mod ahead_tests;
 
 use rune::{Cx, El, Tx, row};
 use rune_kit::{Kit, Menu, MenuItem, SegmentedControl, SelectState};
@@ -388,8 +392,8 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
             .child(buttons::section_action("Dismiss").on_press(|s: &mut App, _: &mut Tx| s.cashflow.outside = None).build(k).key("cashflow/outside/dismiss")));
     }
     let gap = match s.cashflow.view {
-        View::Next12Months => if compact { 9.0 } else { 16.0 },
-        View::Schedules => if compact { 13.0 } else { 23.0 },
+        View::Next12Months => if compact { 8.0 } else { 11.0 },
+        View::Schedules => if compact { 9.0 } else { 20.0 },
         _ => if compact { 13.0 } else { 20.0 },
     };
     header.over(page_gapped(k, "cashflow", gap, sections))

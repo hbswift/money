@@ -209,7 +209,7 @@ pub(super) fn upcoming_section(s: &App, k: &Kit, layer: &mut Vec<El>, order: &[S
         };
 
         let any_details = compact && items.iter().any(|o| o.changed || o.skipped);
-        let row_h = if compact { if any_details { 48.0 } else { 42.0 } } else { 44.0 };
+        let row_h = if compact { if any_details { 44.0 } else { 40.0 } } else { 44.0 };
         let occs = std::rc::Rc::new(std::mem::take(&mut items));
         let (occs_k, occs_r, kit, ord) = (occs.clone(), occs.clone(), k.clone(), std::rc::Rc::new(order.to_vec()));
         let vrows = col().key("cashflow/upcoming/rows").w_full().growth(rune::GrowthSpec::default()).virtual_rows(
@@ -226,7 +226,10 @@ pub(super) fn upcoming_section(s: &App, k: &Kit, layer: &mut Vec<El>, order: &[S
                 None => el().h(row_h),
             },
         );
-        let max_vis = if compact { 4 } else { 8 };
+        let has_banner = s.read_only()
+            || s.cashflow.schedules_undo.is_some()
+            || s.cashflow.recorded_notice.as_ref().is_some_and(|n| !n.is_empty(&s.data));
+        let max_vis = if compact { 4 } else if has_banner { 6 } else { 7 };
         let list_h = row_h * occs.len().min(max_vis) as f32;
         let mut tbl = col().w_full().role("table").label("Upcoming payments").child(header);
         if occs.len() > max_vis {

@@ -331,7 +331,7 @@ fn schedule_row(s: &App, k: &Kit, order: &[String], sc: &IncomeSchedule, compact
         ScheduleStatus::Ended => "Ended".into(),
     };
     let end_str = sc.end_date.map_or_else(|| "\u{2014}".into(), Date::short);
-    let ro = crate::ui::edits::locked();
+    let ro = s.read_only();
 
     let mut line = row()
         .key(format!("cashflow/schedules/row-{id}"))

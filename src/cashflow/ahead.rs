@@ -412,14 +412,14 @@ fn about_spending_words(hist: &SpendingHistory) -> String {
 /// Three-column headline strip: Scheduled income, Kept/Short over 12 months, Months short.
 fn stat_strip(s: &App, k: &Kit, f: &Forecast, compact: bool) -> El {
     let sym = s.symbol();
-    let size = if compact { 25.0 } else { 32.0 };
-    let rule = || el().w(1.0).h(if compact { 64.0 } else { 80.0 }).mx(if compact { 16.0 } else { 31.0 }).fill(k.c.border_weak).a11y_hidden();
-    let label = |w: &str| text(w.to_owned()).font(theme::body(if compact { 12.6 } else { 13.5 }, 500.0, 19.0)).color(k.c.text_muted).single_line().truncate();
-    let under = |w: String| text(w).font(theme::body(if compact { 12.0 } else { 12.5 }, 450.0, 18.0)).color(k.c.text_muted).single_line().truncate();
-    let fig_row = |e: El| row().h(if compact { 34.0 } else { 42.0 }).items_center().child(e);
+    let size = if compact { 25.0 } else { 30.0 };
+    let rule = || el().w(1.0).h(if compact { 60.0 } else { 66.0 }).mx(if compact { 16.0 } else { 31.0 }).fill(k.c.border_weak).a11y_hidden();
+    let label = |w: &str| text(w.to_owned()).font(theme::body(if compact { 12.6 } else { 13.5 }, 500.0, 18.0)).color(k.c.text_muted).single_line().truncate();
+    let under = |w: String| text(w).font(theme::body(if compact { 12.0 } else { 12.5 }, 450.0, 17.0)).color(k.c.text_muted).single_line().truncate();
+    let fig_row = |e: El| row().h(if compact { 32.0 } else { 36.0 }).items_center().child(e);
     let dash = || text("\u{2014}").font(theme::display(size)).color(k.c.text_muted);
     let cell = |key: &str, a: El, b: El, c: El, name: String| {
-        col().key(key.to_owned()).grow(1.0).w(0.0).min_w(0.0).gap(3.0).label(name).child(a).child(fig_row(b)).child(c)
+        col().key(key.to_owned()).grow(1.0).w(0.0).min_w(0.0).gap(2.0).label(name).child(a).child(fig_row(b)).child(c)
     };
 
     let pay_words = if f.total_payments == 1 {

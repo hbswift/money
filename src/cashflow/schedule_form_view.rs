@@ -1,7 +1,7 @@
 //! View for the New / Edit income schedule dialog (windows 84–88, 97, 106, 114).
 
 use rune::{El, Key, KeyEvent, TextEdit, Tx, col, row, text};
-use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, Field, Kit, Placement, Select, SelectOption, TextInput, popover};
+use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, DateField, Field, Kit, Placement, Select, SelectAppearance, SelectOption, TextInput, popover};
 
 use super::schedule_form::{SOURCE_KEY, ScheduleForm, form};
 use crate::app::App;
@@ -99,6 +99,7 @@ fn schedule_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ScheduleForm) {
         .collect();
     let freq_sel = Select::options("cashflow/schedule/frequency", &freq_opts)
         .label("Frequency")
+        .appearance(SelectAppearance::Field)
         .current(Some(f.kind.id()))
         .width(214.0)
         .open_state(&f.freq_menu, |s: &mut App| &mut form(s).freq_menu)
@@ -158,6 +159,7 @@ fn schedule_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ScheduleForm) {
         let cur = if f.last_day { "last" } else { "num" };
         let day_sel = Select::options("cashflow/schedule/day-mode", &opts)
             .label("Day of month")
+            .appearance(SelectAppearance::Field)
             .current(Some(cur))
             .width(182.0)
             .open_state(&f.day_mode_menu, |s: &mut App| &mut form(s).day_mode_menu)
@@ -181,6 +183,7 @@ fn schedule_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ScheduleForm) {
         let cur_first = f.twice_first.to_string();
         let first_sel = Select::options("cashflow/schedule/first-day", &first_opts)
             .label("First day")
+            .appearance(SelectAppearance::Field)
             .current(Some(&cur_first))
             .width(214.0)
             .open_state(&f.first_day_menu, |s: &mut App| &mut form(s).first_day_menu)
@@ -206,6 +209,7 @@ fn schedule_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ScheduleForm) {
         };
         let second_sel = Select::options("cashflow/schedule/second-day", &second_opts)
             .label("Second day")
+            .appearance(SelectAppearance::Field)
             .current(Some(&cur_second))
             .width(214.0)
             .open_state(&f.second_day_menu, |s: &mut App| &mut form(s).second_day_menu)
@@ -252,10 +256,15 @@ fn schedule_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ScheduleForm) {
         .build(k)
         .key("cashflow/schedule/has-end");
     let end_right = if f.has_end {
-        DateInput::new(&f.end_date)
+        DateField::new(&f.end_date.state)
             .label("End date")
             .key("cashflow/schedule/end-date")
-            .build(k, layer, |s: &mut App| &mut form(s).end_date)
+            .width(Some(214.0))
+            .invalid(f.end_date.error.is_some())
+            .disabled(crate::ui::edits::locked())
+            .on_edit(|s: &mut App| &mut form(s).end_date.state)
+            .on_change(|s: &mut App, _| form(s).end_date.error = None)
+            .build(k, layer)
     } else {
         text("No end date").font(k.ty.ui).color(k.c.text_muted)
     };
@@ -268,7 +277,7 @@ fn schedule_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ScheduleForm) {
             .child(row().grow(1.0).child(end_check))
             .child(end_right),
     );
-    if !f.has_end && let Some(err) = &f.end_date.error {
+    if let Some(err) = &f.end_date.error {
         end_row = end_row.child(text(err.clone()).font(k.ty.small).color(k.c.danger.fg).role("alert"));
     }
     d = d.field(end_row);

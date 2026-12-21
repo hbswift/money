@@ -1,0 +1,363 @@
+//! Headless UI, persistence, idempotency, duplicate-handling, read-only and Pay round-trip
+//! tests for Cash flow's recurring income schedules (HANDOFF.md test list).
+
+use rune::Key;
+
+use crate::app::{App, Route};
+use crate::cashflow::View;
+use crate::model::household::household;
+use crate::model::income::ReceiptInput;
+use crate::model::schedules::{Cadence, ScheduleInput};
+use crate::model::{Data, Date, Money};
+use crate::testutil::{TempDir, frames, press, runtime, runtime_with, saved, settle, shows_text, start};
+
+fn day(y: i32, m: u32, d: u32) -> Date {
+    Date::new(y, m, d).unwrap()
+}
+
+fn alex(first: Date, end: Option<Date>) -> ScheduleInput {
+    ScheduleInput {
+        source: "Alex".into(),
+        amount: Money::from_cents(268_667),
+        cadence: Cadence::EveryTwoWeeks,
+        first_date: first,
+        end_date: end,
+    }
+}
+
+fn sam(first: Date, end: Option<Date>) -> ScheduleInput {
+    ScheduleInput {
+        source: "Sam".into(),
+        amount: Money::from_cents(397_494),
+        cadence: Cadence::Monthly { last_day: true },
+        first_date: first,
+        end_date: end,
+    }
+}
+
+/// Every new Cash flow schedule/forecast scene renders in both light and dark themes with
+/// strict keys and `menu::dialog_open` matching whether a modal dialog is on screen.
+#[test]
+fn every_schedule_scene_renders_in_both_themes_with_dialog_parity() {
+    for &(name, setup) in super::scenes_schedules::SCENES {
+        for dark in [false, true] {
+            let mut app = App::scene(Data::new_file(), Route::CashFlow);
+            setup(&mut app);
+            let mut rt = runtime_with(app, dark);
+            frames(&mut rt, 3);
+            let tree = rt.accessibility_json();
+            let modal = crate::testutil::find(&tree, &|n| crate::testutil::has_state(n, "modal")).is_some();
+            assert_eq!(
+                crate::menu::dialog_open(&rt.state),
+                modal,
+                "scene {name} (dark={dark}): menu::dialog_open != modal in a11y tree"
+            );
+        }
+    }
+}
+
+/// Saving a schedule due today records once, persists to disk, and deleting that receipt stays
+/// permanent across two full restarts (never re-created by the schedule).
+#[test]
+fn due_recording_persists_and_deleted_receipt_never_reappears_across_restarts() {
+    let dir = TempDir::new("sched-restart");
+    let today = day(2026, 11, 20);
+    let mut seed = household();
+    let (sid, rid) = seed.create_income_schedule(alex(today, None), today, false, false);
+    let rid = rid.expect("recorded today");
+    assert_eq!(seed.receipts.len(), 35);
+    assert_eq!(seed.level, 6);
+    crate::books::folder::create(&dir.0, "Home", &seed).unwrap();
+
+    // First launch: delete the generated receipt and save.
+    let mut rt = runtime(start(&dir.0, Some("Home")));
+    settle(&mut rt);
+    assert_eq!(rt.state.data.receipts.len(), 35);
+    rt.update(move |s, _| {
+        s.cashflow.delete = Some(rid);
+        s.confirm_delete_receipt();
+    });
+    rt.state.flush();
+    settle(&mut rt);
+    assert_eq!(rt.state.data.receipts.len(), 34);
+    assert_eq!(saved(&dir.0, "Home").receipts.len(), 34);
+
+    // Two full restarts on the same day and a day roll back/forward: Nov 20 never returns.
+    for _ in 0..2 {
+        let mut rt2 = runtime(start(&dir.0, Some("Home")));
+        settle(&mut rt2);
+        assert_eq!(rt2.state.data.receipts.len(), 34, "deleted scheduled receipt must not reappear");
+        assert!(rt2.state.cashflow.recorded_notice.is_none());
+        // Clock reversal and return to Nov 20 still produces nothing.
+        rt2.update(|s, _| { s.roll_date(day(2026, 11, 18)); });
+        rt2.update(|s, _| { s.roll_date(day(2026, 11, 20)); });
+        settle(&mut rt2);
+        assert_eq!(rt2.state.data.receipts.len(), 34);
+    }
+
+    // Rolling forward to Dec 4 records the next scheduled occurrence cleanly.
+    let mut rt3 = runtime(start(&dir.0, Some("Home")));
+    settle(&mut rt3);
+    rt3.update(|s, _| { s.roll_date(day(2026, 12, 4)); });
+    settle(&mut rt3);
+    assert_eq!(rt3.state.data.receipts.len(), 35);
+    assert_eq!(
+        rt3.state.data.receipts.last().and_then(|r| r.scheduled_origin),
+        Some(crate::model::schedules::ScheduledOrigin { schedule: sid, nominal: day(2026, 12, 4) })
+    );
+    assert!(rt3.state.cashflow.recorded_notice.is_some());
+}
+
+/// Regaining window focus when the date advanced rolls today and runs due schedules.
+#[test]
+fn focus_and_day_roll_record_missed_payments_and_open_review_batch() {
+    let dir = TempDir::new("sched-focus");
+    let mut seed = household();
+    seed.create_income_schedule(alex(day(2026, 11, 20), None), day(2026, 11, 20), false, false);
+    seed.create_income_schedule(sam(day(2026, 11, 30), None), day(2026, 11, 20), false, false);
+    crate::books::folder::create(&dir.0, "Home", &seed).unwrap();
+
+    let mut rt = runtime(start(&dir.0, Some("Home")));
+    settle(&mut rt);
+    // Advance across month boundary (Nov 30 Sam + Dec 4 Alex -> 2 payments).
+    rt.update(|s, _| { s.roll_date(day(2026, 12, 5)); });
+    settle(&mut rt);
+    assert_eq!(rt.state.data.receipts.len(), 37);
+    let ids = rt.state.cashflow.recorded_notice.as_ref().map(|n| n.ids.len());
+    assert_eq!(ids, Some(2));
+
+    // Open Review income: filters down to the 2 entries while preserving prior filters.
+    rt.update(|s, _| s.cashflow.source = Some("sam".into()));
+    rt.update(|s, tx| s.open_recorded_review(tx));
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.cashflow.view, View::Income);
+    assert_eq!(rt.state.cashflow.review_batch.as_ref().map(Vec::len), Some(2));
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "Just recorded"));
+
+    // Leaving review restores prior source filter.
+    rt.update(|s, _| s.end_recorded_review(None));
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.cashflow.source.as_deref(), Some("sam"));
+}
+
+/// A read-only book from a newer Money records nothing even when due, shows the overdue
+/// count in the guard banner, keeps filters/trial usable, and disables schedule mutations.
+#[test]
+fn newer_read_only_book_records_nothing_and_keeps_trial_usable() {
+    let dir = TempDir::new("sched-newer");
+    let mut seed = household();
+    // Create Alex schedule starting Nov 20 WITHOUT recording Nov 20 (simulating saved on Nov 19 by newer Money).
+    seed.add_income_schedule(alex(day(2026, 11, 20), None));
+    seed.level = crate::model::LEVEL + 1;
+    let path = crate::books::folder::book_path(&dir.0, "Future");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, serde_json::to_vec(&seed).unwrap()).unwrap();
+    let before_bytes = std::fs::read(&path).unwrap();
+
+    let mut rt = runtime(start(&dir.0, Some("Future")));
+    settle(&mut rt);
+    assert!(rt.state.read_only());
+    assert_eq!(rt.state.data.receipts.len(), 34, "no new receipt recorded");
+    assert_eq!(std::fs::read(&path).unwrap(), before_bytes, "file untouched on disk");
+
+    // Guard banner names the overdue payment.
+    rt.update(|s, _| {
+        s.route = Route::CashFlow;
+        s.cashflow.view = View::Schedules;
+    });
+    frames(&mut rt, 2);
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "1 payment hasn\u{2019}t been recorded. Open this book in a newer Money."));
+
+    // Next 12 months spending trial still works in read-only mode.
+    rt.update(|s, _| s.cashflow.view = View::Next12Months);
+    frames(&mut rt, 2);
+    rt.update(|s, _| {
+        let mut d = crate::ui::AmountDraft::default();
+        d.set_text("5000");
+        s.cashflow.ahead_draft = Some(d);
+        s.on_ahead_spending_change();
+    });
+    assert_eq!(rt.state.cashflow.ahead_custom, Some(Money::from_units(5000)));
+    assert_eq!(std::fs::read(&path).unwrap(), before_bytes, "trial never writes");
+}
+
+/// Encrypted book round-trip: schedules survive save/lock/unlock and never record while locked.
+#[test]
+fn password_protected_book_keeps_schedules_and_only_records_after_unlock() {
+    use crate::books::vault::Vault;
+    let vault = Vault::scripted(false);
+    let dir = crate::books::lock_tests::with_private(&vault);
+    let today = day(2026, 11, 20);
+    // Open Private, add a schedule starting today, lock it.
+    let mut rt = crate::books::lock_tests::launch(&dir, Some("Private"), &vault);
+    rt.update(|s, _| {
+        if let Some(l) = &mut s.books.locked {
+            l.password = crate::ui::PasswordDraft::holding("hunter2");
+        }
+        s.submit_unlock();
+    });
+    settle(&mut rt);
+    rt.update(move |s, _| {
+        s.edit(|d| {
+            d.create_income_schedule(alex(today, None), today, false, false);
+        });
+        s.lock_now();
+    });
+    settle(&mut rt);
+    assert!(rt.state.is_locked());
+    assert!(rt.state.data.income_schedules.is_empty());
+
+    // Advance clock to Dec 4 while still locked: nothing runs.
+    rt.update(|s, _| { s.roll_date(day(2026, 12, 4)); });
+    assert!(rt.state.cashflow.recorded_notice.is_none());
+
+    // Unlock: book opens on Dec 4, recording the due Dec 4 Alex payment!
+    rt.update(|s, _| {
+        if let Some(l) = &mut s.books.locked {
+            l.password = crate::ui::PasswordDraft::holding("hunter2");
+        }
+        s.submit_unlock();
+    });
+    settle(&mut rt);
+    assert!(!rt.state.is_locked());
+    assert_eq!(rt.state.data.income_schedules.len(), 1);
+    assert_eq!(rt.state.data.receipts.len(), 2, "Nov 20 + Dec 4 recorded after unlock");
+}
+
+/// Duplicate confirmations: windows 95 (scheduled exact), 121 (scheduled different),
+/// and 96 (typed first, Escape returns to unsaved draft, Keep one consumes without duplicate).
+#[test]
+fn duplicate_confirmations_95_96_and_121() {
+    let today = day(2026, 11, 20);
+    let mut d = household();
+    d.create_income_schedule(alex(today, None), today, false, false);
+    let mut rt = runtime(App::scene(d, Route::CashFlow));
+    rt.update(|s, _| s.cashflow.view = View::Income);
+    frames(&mut rt, 2);
+
+    // Window 95: exact amount match with scheduled receipt (with Unicode spacing/case).
+    rt.update(|s, tx| {
+        s.open_receipt_form(tx);
+        if let Some(f) = &mut s.cashflow.form {
+            f.amount.set_text("2686.67");
+            f.source = crate::ui::TextDraft::new("  ALEX  ");
+            f.date = crate::ui::DateDraft::new(today);
+        }
+        assert!(s.save_receipt(false, false).is_none());
+    });
+    assert!(matches!(rt.state.cashflow.duplicate, Some(crate::model::income::DuplicateMatch::ScheduledExact(_))));
+    // Cancel keeps draft open.
+    rt.update(|s, _| s.cashflow.duplicate = None);
+    assert!(rt.state.cashflow.form.is_some());
+
+    // Window 121: different amount on same day & source.
+    rt.update(|s, _| {
+        if let Some(f) = &mut s.cashflow.form {
+            f.amount.set_text("2842.81");
+        }
+        assert!(s.save_receipt(false, false).is_none());
+    });
+    assert!(matches!(rt.state.cashflow.duplicate, Some(crate::model::income::DuplicateMatch::ScheduledDifferent { .. })));
+    // Confirming Record both creates the 2nd receipt.
+    rt.update(|s, _| assert!(s.save_receipt(false, true).is_some()));
+    assert_eq!(rt.state.data.receipts.len(), 36);
+
+    // Window 96: manual entry typed first on today, then schedule starting today.
+    let mut d2 = household();
+    d2.add_receipt(ReceiptInput { date: today, amount: Money::from_cents(268_667), source: "Alex".into(), note: String::new() });
+    let mut rt2 = runtime(App::scene(d2, Route::CashFlow));
+    rt2.update(|s, tx| {
+        s.cashflow.view = View::Schedules;
+        let id = s.data.pay.people[0].id;
+        s.open_new_schedule_from_pay(id, tx);
+        assert!(!s.submit_schedule_form(tx));
+    });
+    assert!(rt2.state.cashflow.schedule_today_dup.is_some());
+    assert!(rt2.state.data.income_schedules.is_empty());
+    // Escape cancels confirmation and returns to unsaved draft!
+    frames(&mut rt2, 2);
+    press(&mut rt2, Key::Escape);
+    assert!(rt2.state.cashflow.schedule_today_dup.is_none());
+    assert!(rt2.state.cashflow.schedule_form.is_some());
+    // Submit again and pick Keep one -> schedule saved, receipt count still 35, today consumed.
+    rt2.update(|s, tx| {
+        assert!(!s.submit_schedule_form(tx));
+        s.confirm_today_duplicate(false, tx);
+    });
+    assert_eq!(rt2.state.data.income_schedules.len(), 1);
+    assert_eq!(rt2.state.data.receipts.len(), 35);
+    assert_eq!(rt2.state.data.income_schedules[0].processed_through, Some(today));
+}
+
+/// Single-payment overrides across Dec 31, skip/restore/undo, orphaned exception confirmation
+/// (107), delete schedule (108), and Pay round-trip (83).
+#[test]
+fn single_payment_edits_orphans_delete_and_pay_round_trip() {
+    let today = day(2026, 11, 20);
+    let mut rt = runtime(App::scene(household(), Route::Pay));
+    frames(&mut rt, 2);
+    let alex_pid = rt.state.data.pay.people[0].id;
+
+    // Pay round-trip: open from Pay, Cancel returns to Pay with Alex selected.
+    rt.update(move |s, tx| s.open_schedule_from_pay(alex_pid, tx));
+    assert_eq!(rt.state.route, Route::CashFlow);
+    assert_eq!(rt.state.cashflow.view, View::Schedules);
+    assert!(rt.state.cashflow.schedule_form.is_some());
+    rt.update(|s, tx| s.cancel_schedule_form(tx));
+    assert_eq!(rt.state.route, Route::Pay);
+    assert_eq!(rt.state.pay.person, Some(alex_pid));
+
+    // Open again from Pay and Save -> lands on Schedules with Alex saved.
+    rt.update(move |s, tx| {
+        s.open_schedule_from_pay(alex_pid, tx);
+        assert!(s.submit_schedule_form(tx));
+    });
+    assert_eq!(rt.state.route, Route::CashFlow);
+    assert_eq!(rt.state.cashflow.view, View::Schedules);
+    assert_eq!(rt.state.data.income_schedules.len(), 1);
+    let alex_sid = rt.state.data.income_schedules[0].id;
+
+    // Add Sam starting Nov 30 (Last day).
+    let sam_sid = rt.state.data.create_income_schedule(sam(day(2026, 11, 30), None), today, false, false).0;
+
+    // Move Alex's Dec 18 payment across Dec 31 to Jan 2, 2027 -> moved_out_of reports it in Dec!
+    rt.update(move |s, tx| {
+        s.cashflow.schedules_month = Some(day(2026, 12, 1));
+        s.open_change_payment(alex_sid, day(2026, 12, 18), tx);
+        if let Some(f) = &mut s.cashflow.change_payment {
+            f.date = crate::ui::DateDraft::new(day(2027, 1, 2));
+        }
+        assert!(s.submit_change_payment(tx));
+    });
+    let moved = rt.state.data.moved_out_of(today, day(2026, 12, 1), day(2026, 12, 31));
+    assert_eq!(moved.len(), 1);
+    assert_eq!(moved[0].moved_to, day(2027, 1, 2));
+    assert!(rt.state.cashflow.schedules_undo.as_ref().and_then(|u| u.moved_to) == Some(day(2027, 1, 2)));
+    // Undo puts it back.
+    rt.update(|s, _| s.undo_schedule_exception());
+    assert!(rt.state.data.moved_out_of(today, day(2026, 12, 1), day(2026, 12, 31)).is_empty());
+
+    // Skip Sam's Dec 31 payment, then edit Sam from Last day -> 30th (window 107).
+    rt.update(move |s, tx| {
+        s.toggle_skip_occurrence(sam_sid, day(2026, 12, 31), true);
+        s.open_edit_schedule(sam_sid, tx);
+        if let Some(f) = &mut s.cashflow.schedule_form {
+            f.last_day = false;
+        }
+        assert!(!s.submit_schedule_form(tx));
+    });
+    assert!(rt.state.cashflow.schedule_orphans.is_some());
+    // Confirm drops the unmatched skip cleanly.
+    rt.update(|s, tx| s.confirm_schedule_orphans(tx));
+    assert_eq!(rt.state.data.income_schedule(sam_sid).unwrap().exceptions.len(), 0);
+
+    // Delete Sam's schedule (window 108): keeps all 35 receipts intact.
+    rt.update(move |s, _| {
+        s.cashflow.schedule_delete = Some(sam_sid);
+        s.confirm_delete_schedule();
+    });
+    assert!(rt.state.data.income_schedule(sam_sid).is_none());
+    assert_eq!(rt.state.data.receipts.len(), 35);
+}

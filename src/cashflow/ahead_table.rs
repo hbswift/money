@@ -112,7 +112,7 @@ pub(super) fn forecast_table(s: &App, k: &Kit, f: &Forecast, compact: bool) -> E
         .max()
         .unwrap_or(Money::ZERO);
 
-    let row_h = if compact { 29.0 } else { 32.0 };
+    let row_h = if compact { 28.0 } else { 28.5 };
     let dash = || text("\u{2014}").font(k.ty.ui).color(k.c.text_muted);
 
     let mut body = col().key("cashflow/ahead/table").w_full().role("table").label("Next 12 months").child(header);
@@ -201,7 +201,7 @@ pub(super) fn forecast_table(s: &App, k: &Kit, f: &Forecast, compact: bool) -> E
     let mut tot = row()
         .key("cashflow/ahead/total")
         .w_full()
-        .h(if compact { 30.0 } else { 37.0 })
+        .h(if compact { 29.0 } else { 32.0 })
         .gap(gap)
         .px(pad)
         .items_center()
@@ -218,7 +218,7 @@ pub(super) fn forecast_table(s: &App, k: &Kit, f: &Forecast, compact: bool) -> E
         .child(cell(kept_i, tot_kept, true))
         .child(el().w(chev_w));
 
-    col().w_full().gap(5.0).child(head).child(body.child(tot))
+    col().key("cashflow/ahead/table-section").w_full().gap(5.0).child(head).child(body.child(tot))
 }
 
 fn schedule_cell_text(m: &ForecastMonth) -> String {

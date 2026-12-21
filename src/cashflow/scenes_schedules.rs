@@ -417,11 +417,10 @@ pub const SCENES: &[Scene] = &[
     // 116 · Read-only book from a newer Money (due payment held, banner shown)
     ("cashflow-schedules-newer", |s| {
         let today = on(2026, 11, 20);
-        let (mut d, _, _) = with_both(today);
-        if let Some(sc) = d.income_schedules.first_mut() {
-            sc.first_date = on(2026, 11, 6);
-            sc.processed_through = Some(on(2026, 11, 6));
-        }
+        let mut d = household();
+        // Alex due today but unrecorded; Sam starting Nov 30.
+        d.add_income_schedule(alex_input(today, None));
+        d.add_income_schedule(sam_input(on(2026, 11, 30), None));
         d.level = crate::model::LEVEL + 1;
         home(s, d, View::Schedules);
     }),
