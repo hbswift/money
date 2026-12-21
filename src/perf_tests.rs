@@ -275,9 +275,9 @@ fn perf_cash_flow_income_with_ten_years_of_receipts() {
     rt.update(move |s, _| s.cashflow.period = Some(crate::model::periods::Choice::Dates(all)));
     frames(&mut rt, 2);
     report("Cash flow: switch By month / Income (600 receipts)", time(&mut rt, 30, |rt, i| {
-        rt.update(move |s, _| s.cashflow.income = i % 2 == 0);
+        rt.update(move |s, _| s.cashflow.view = if i % 2 == 0 { crate::cashflow::View::Income } else { crate::cashflow::View::Months });
     }));
-    rt.update(|s, _| s.cashflow.income = true);
+    rt.update(|s, _| s.cashflow.view = crate::cashflow::View::Income);
     frames(&mut rt, 2);
     rt.update(|s, tx| s.open_receipt_form(tx));
     frames(&mut rt, 3);
@@ -298,7 +298,7 @@ fn perf_typing_an_income_source() {
         });
     }
     let mut app = App::scene(d, Route::CashFlow);
-    app.cashflow.income = true;
+    app.cashflow.view = crate::cashflow::View::Income;
     let mut rt = crate::testutil::runtime(app);
     rt.frame(0.0);
     rt.update(|s, tx| s.open_receipt_form(tx));

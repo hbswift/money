@@ -1,0 +1,361 @@
+//! Confirmation dialogs for income schedules:
+//! - Window 96: `Record a second payment?` (manual entry already on today when creating a schedule)
+//! - Window 107: `Remove this skip?` / `Remove changes to {n} payments?` (orphaned exceptions)
+//! - Window 108: `Delete {source}’s schedule?`
+//! - Pending match review (colliding scheduled payments held on return)
+
+use rune::{El, Tx, col, row, text};
+use rune_kit::{Button, ButtonVariant, Dialog, Kit};
+
+use super::receipt_form::date_short;
+use crate::app::{App, Route};
+use crate::model::schedules_due::PendingResolution;
+use crate::ui::ConfirmDialog;
+
+impl App {
+    /// Commits a schedule edit after the user confirms removing orphaned exceptions (107).
+    pub fn confirm_schedule_orphans(&mut self, tx: &mut Tx) {
+        let Some(c) = self.cashflow.schedule_orphans.take() else { return };
+        self.edit(|d| d.apply_schedule_edit(c.updated));
+        self.finish_schedule_save(tx);
+    }
+
+    /// Commits creating a schedule due today with Keep one (`record_both = false`) or Record both (96).
+    pub fn confirm_today_duplicate(&mut self, record_both: bool, tx: &mut Tx) {
+        let Some(mut dup) = self.cashflow.schedule_today_dup.take() else { return };
+        let today = self.today;
+        let current = self.data.matching_receipts_on(today, &dup.input.source);
+        // Recheck candidates on confirmation (HANDOFF: if all candidates disappeared, ask first).
+        if current.is_empty() && !dup.gone_confirm {
+            dup.gone_confirm = true;
+            self.cashflow.schedule_today_dup = Some(dup);
+            return;
+        }
+        let keep_one = !record_both && !dup.gone_confirm;
+        let (_, rid) = self.edit(|d| d.create_income_schedule(dup.input, today, keep_one, record_both));
+        if let Some(rid) = rid {
+            self.record_due_outcome(&[rid], false, Vec::new());
+        }
+        self.finish_schedule_save(tx);
+    }
+
+    /// Deletes a schedule and all future exceptions/pending matches (past receipts stay, 108).
+    pub fn confirm_delete_schedule(&mut self) {
+        let Some(id) = self.cashflow.schedule_delete.take() else { return };
+        self.edit(|d| d.delete_income_schedule(id));
+        self.cashflow.schedule_form = None;
+        self.cashflow.schedules_undo = None;
+    }
+
+    /// Opens the chronological pending-match review dialog.
+    pub fn open_pending_match_review(&mut self) {
+        if self.read_only() {
+            return;
+        }
+        self.route = Route::CashFlow;
+        self.cashflow.view = super::View::Schedules;
+        if let Some((sid, m)) = self.data.all_pending_matches().into_iter().next() {
+            self.cashflow.pending_review = Some(super::schedule_form::PendingReview {
+                schedule: sid,
+                nominal: m.nominal,
+                gone_confirm: false,
+            });
+        }
+    }
+
+    /// Resolves the currently reviewed pending match and advances to the next one if any.
+    pub fn resolve_pending_review(&mut self, res: PendingResolution) {
+        let Some(mut pr) = self.cashflow.pending_review.take() else { return };
+        let Some(item) = self
+            .data
+            .income_schedule(pr.schedule)
+            .and_then(|sc| sc.pending_matches.iter().find(|m| m.nominal == pr.nominal))
+            .cloned()
+        else {
+            return;
+        };
+        let current = self.data.matching_receipts_on(item.date, &item.source);
+        if current.is_empty() && !pr.gone_confirm && res != PendingResolution::SkipOnce {
+            pr.gone_confirm = true;
+            self.cashflow.pending_review = Some(pr);
+            return;
+        }
+        let added = self.edit(|d| d.resolve_pending_match(pr.schedule, pr.nominal, res)).flatten();
+        if let Some(rid) = added {
+            self.record_due_outcome(&[rid], false, Vec::new());
+        }
+        // Advance to next pending match if any remain.
+        if let Some((sid, next)) = self.data.all_pending_matches().into_iter().next() {
+            self.cashflow.pending_review = Some(super::schedule_form::PendingReview {
+                schedule: sid,
+                nominal: next.nominal,
+                gone_confirm: false,
+            });
+        } else if let Some(n) = &mut self.cashflow.recorded_notice {
+            n.show_pending = false;
+            if n.is_empty(&self.data) {
+                self.cashflow.recorded_notice = None;
+            }
+        }
+    }
+}
+
+pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
+    today_duplicate_dialog(s, k, layer);
+    orphan_confirm_dialog(s, k, layer);
+    delete_schedule_dialog(s, k, layer);
+    pending_review_dialog(s, k, layer);
+}
+
+/// Window 96: Manual receipt entered first on today; Keep one vs Record both, Escape returns to draft.
+fn today_duplicate_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
+    let Some(dup) = &s.cashflow.schedule_today_dup else { return };
+    let sym = s.symbol();
+    if dup.gone_confirm {
+        ConfirmDialog::new(
+            "cashflow/schedule/today-gone",
+            "The earlier entry is gone. Record this payment?",
+            format!("{} \u{b7} {} \u{b7} {}", dup.input.source, dup.input.first_date.short(), dup.input.amount.format(sym)),
+        )
+        .width(420.0)
+        .open(true)
+        .plain()
+        .cancel_is_default()
+        .confirm("Record payment", |s: &mut App, tx: &mut Tx| s.confirm_today_duplicate(true, tx))
+        .on_cancel(|s: &mut App, _: &mut Tx| s.cashflow.schedule_today_dup = None)
+        .build(k, layer);
+        return;
+    }
+    let date_str = dup.input.first_date.short();
+    let sched_amt = dup.input.amount.format(sym);
+    let words = if dup.existing_amounts.len() == 1 {
+        let actual = dup.existing_amounts[0];
+        if actual == dup.input.amount {
+            format!(
+                "You entered {} for {} on {}. The schedule starts today for the same amount. Keep one entry or add another?",
+                actual.format(sym),
+                dup.input.source,
+                date_str
+            )
+        } else {
+            format!(
+                "You entered {} for {} on {}. The schedule starts today for {}. Keep one entry or add another?",
+                actual.format(sym),
+                dup.input.source,
+                date_str,
+                sched_amt
+            )
+        }
+    } else {
+        let list = dup.existing_amounts.iter().map(|m| m.format(sym)).collect::<Vec<_>>().join(", ");
+        format!(
+            "You already have entries ({list}) for {} on {}. The schedule starts today for {sched_amt}. Keep existing entries or add another?",
+            dup.input.source,
+            date_str
+        )
+    };
+    // Separate Escape/scrim (returns to unsaved draft) from Keep one (saves schedule consuming today)!
+    let keep = Button::new("Keep one")
+        .variant(ButtonVariant::Neutral)
+        .disabled(crate::ui::edits::locked())
+        .on_press(|s: &mut App, tx: &mut Tx| s.confirm_today_duplicate(false, tx))
+        .build(k)
+        .default_button()
+        .key("cashflow/schedule/today-dup/keep");
+    let both = Button::new("Record both")
+        .variant(ButtonVariant::Danger)
+        .disabled(crate::ui::edits::locked())
+        .on_press(|s: &mut App, tx: &mut Tx| s.confirm_today_duplicate(true, tx))
+        .build(k)
+        .key("cashflow/schedule/today-dup/both");
+    Dialog::new("cashflow/schedule/today-dup", "Record a second payment?")
+        .description(words)
+        .open(true)
+        .width(442.0)
+        .fit()
+        .close_button(false)
+        .footer(row().gap(8.0).child(keep).child(both))
+        .on_close(|s: &mut App| s.cashflow.schedule_today_dup = None)
+        .build(k, layer);
+}
+
+/// Window 107: Confirm removing orphaned exceptions when changing schedule dates/cadence/end.
+fn orphan_confirm_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
+    let Some(c) = &s.cashflow.schedule_orphans else { return };
+    let sym = s.symbol();
+    let source = &c.updated.source;
+    if c.orphaned.len() == 1 && c.orphaned[0].skipped {
+        let o = &c.orphaned[0];
+        let words = match o.replacement_date {
+            Some(rep) => format!(
+                "{source}\u{2019}s new dates no longer include {}. The {} payment of {} will be recorded instead. Earlier income won\u{2019}t change.",
+                o.nominal.short(),
+                date_short(rep, s.today),
+                c.updated.amount.format(sym)
+            ),
+            None => format!(
+                "{source}\u{2019}s new dates no longer include {}. That skip will be removed. Earlier income won\u{2019}t change.",
+                o.nominal.short()
+            ),
+        };
+        ConfirmDialog::new("cashflow/schedule/orphans", "Remove this skip?", words)
+            .width(448.0)
+            .open(true)
+            .cancel_is_default()
+            .confirm("Save changes", |s: &mut App, tx: &mut Tx| s.confirm_schedule_orphans(tx))
+            .on_cancel(|s: &mut App, _: &mut Tx| s.cashflow.schedule_orphans = None)
+            .build(k, layer);
+        return;
+    }
+    let n = c.orphaned.len();
+    let title = if n == 1 {
+        "Remove changes to 1 payment?".to_owned()
+    } else {
+        format!("Remove changes to {n} payments?")
+    };
+    let mut list = col().w_full().gap(6.0);
+    for o in &c.orphaned {
+        let mut parts = Vec::new();
+        if o.effective != o.nominal {
+            parts.push(format!("{} \u{2192} {}", o.nominal.short(), o.effective.short()));
+        } else {
+            parts.push(o.nominal.short());
+        }
+        if o.amount != o.base_amount {
+            parts.push(o.amount.format(sym));
+        }
+        if o.skipped {
+            parts.push("Skipped".into());
+        }
+        list = list.child(text(parts.join(" \u{b7} ")).font(k.ty.ui).color(k.c.text_base));
+    }
+    let body = rune::el().w_full().max_h(160.0).scroll(rune::ScrollSpec::default()).child(list);
+    ConfirmDialog::new(
+        "cashflow/schedule/orphans",
+        title,
+        "The new schedule leaves out these dates. Their changes and skips will be removed. Recorded income will stay in Income.",
+    )
+    .width(448.0)
+    .open(true)
+    .cancel_is_default()
+    .body(body)
+    .confirm("Save changes", |s: &mut App, tx: &mut Tx| s.confirm_schedule_orphans(tx))
+    .on_cancel(|s: &mut App, _: &mut Tx| s.cashflow.schedule_orphans = None)
+    .build(k, layer);
+}
+
+/// Window 108: Delete {source}’s schedule?
+fn delete_schedule_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
+    let Some(sc) = s.cashflow.schedule_delete.and_then(|id| s.data.income_schedule(id)) else { return };
+    let future_ex: Vec<_> = sc.exceptions.iter().filter(|e| e.effective_date() > s.today).collect();
+    let pending = sc.pending_matches.len();
+    let mut words = if future_ex.is_empty() {
+        "All future payments from this schedule will be removed. Every entry already in Income will stay there.".to_owned()
+    } else if future_ex.len() == 1 {
+        let ex = future_ex[0];
+        let kind = if ex.skipped { "skip" } else { "change" };
+        format!(
+            "All future payments from this schedule and the {} {kind} will be removed. Every entry already in Income will stay there.",
+            date_short(ex.effective_date(), s.today)
+        )
+    } else {
+        format!(
+            "All future payments from this schedule and {} upcoming changes or skips will be removed. Every entry already in Income will stay there.",
+            future_ex.len()
+        )
+    };
+    if pending > 0 {
+        let p = if pending == 1 {
+            " 1 pending duplicate review will also be cleared.".to_owned()
+        } else {
+            format!(" {pending} pending duplicate reviews will also be cleared.")
+        };
+        words.push_str(&p);
+    }
+    ConfirmDialog::new("cashflow/schedule/delete-confirm", format!("Delete {}\u{2019}s schedule?", sc.source), words)
+        .width(448.0)
+        .open(true)
+        .cancel_is_default()
+        .confirm("Delete schedule", |s: &mut App, _: &mut Tx| s.confirm_delete_schedule())
+        .on_cancel(|s: &mut App, _: &mut Tx| s.cashflow.schedule_delete = None)
+        .build(k, layer);
+}
+
+/// Pending match review (colliding scheduled payments held on return).
+fn pending_review_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
+    let Some(pr) = &s.cashflow.pending_review else { return };
+    let Some(item) = s
+        .data
+        .income_schedule(pr.schedule)
+        .and_then(|sc| sc.pending_matches.iter().find(|m| m.nominal == pr.nominal))
+    else {
+        return;
+    };
+    let sym = s.symbol();
+    if pr.gone_confirm {
+        ConfirmDialog::new(
+            "cashflow/schedule/pending-gone",
+            "The earlier entry is gone. Record this payment?",
+            format!("{} \u{b7} {} \u{b7} {}", item.source, item.date.short(), item.amount.format(sym)),
+        )
+        .width(420.0)
+        .open(true)
+        .plain()
+        .cancel_is_default()
+        .confirm("Record payment", |s: &mut App, _: &mut Tx| s.resolve_pending_review(PendingResolution::RecordBoth))
+        .on_cancel(|s: &mut App, _: &mut Tx| s.cashflow.pending_review = None)
+        .build(k, layer);
+        return;
+    }
+    let existing = s.data.matching_receipts_on(item.date, &item.source);
+    let date_str = item.date.short();
+    let sched_amt = item.amount.format(sym);
+    let words = if existing.len() == 1 {
+        let actual = existing[0].amount;
+        if actual == item.amount {
+            format!(
+                "You entered {} for {} on {}. The schedule was due on {} for the same amount. Keep one entry or add another?",
+                actual.format(sym), item.source, date_str, date_str
+            )
+        } else {
+            format!(
+                "You entered {} for {} on {}. The schedule was due on {} for {}. Keep one entry or add another?",
+                actual.format(sym), item.source, date_str, date_str, sched_amt
+            )
+        }
+    } else {
+        let list = existing.iter().map(|r| r.amount.format(sym)).collect::<Vec<_>>().join(", ");
+        format!(
+            "Income has entries ({list}) for {} on {}. The schedule was due on {} for {sched_amt}. Keep existing entries or add another?",
+            item.source, date_str, date_str
+        )
+    };
+    let skip = Button::new("Skip once")
+        .variant(ButtonVariant::Ghost)
+        .disabled(crate::ui::edits::locked())
+        .on_press(|s: &mut App, _: &mut Tx| s.resolve_pending_review(PendingResolution::SkipOnce))
+        .build(k)
+        .key("cashflow/schedule/pending/skip");
+    let keep = Button::new("Keep one")
+        .variant(ButtonVariant::Neutral)
+        .disabled(crate::ui::edits::locked())
+        .on_press(|s: &mut App, _: &mut Tx| s.resolve_pending_review(PendingResolution::KeepOne))
+        .build(k)
+        .default_button()
+        .key("cashflow/schedule/pending/keep");
+    let both = Button::new("Record both")
+        .variant(ButtonVariant::Danger)
+        .disabled(crate::ui::edits::locked())
+        .on_press(|s: &mut App, _: &mut Tx| s.resolve_pending_review(PendingResolution::RecordBoth))
+        .build(k)
+        .key("cashflow/schedule/pending/both");
+    Dialog::new("cashflow/schedule/pending", "Record a second payment?")
+        .description(words)
+        .open(true)
+        .width(448.0)
+        .fit()
+        .close_button(false)
+        .footer(row().w_full().gap(8.0).items_center().child(skip).child(rune::el().grow(1.0)).child(keep).child(both))
+        .on_close(|s: &mut App| s.cashflow.pending_review = None)
+        .build(k, layer);
+}

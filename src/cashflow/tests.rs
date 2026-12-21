@@ -56,7 +56,7 @@ fn pay_fills_the_draft_and_saving_records_one_receipt() {
     app.open_receipt_form(&mut tx);
     { let id = app.data.pay.people[1].id; app.fill_receipt_from_pay(id, &mut tx) };
     assert!(app.save_receipt(false, false).is_none());
-    assert!(app.cashflow.duplicate);
+    assert!(app.cashflow.duplicate.is_some());
     assert!(app.save_receipt(false, true).is_some());
     assert_eq!(app.data.receipts.len(), n + 2);
 }
@@ -121,7 +121,7 @@ fn a_long_income_list_builds_only_what_is_in_view_and_return_opens_a_row() {
         d.add_receipt(crate::model::income::ReceiptInput { date, amount: Money::from_cents(100_000), source: "Old job".into(), note: String::new() });
     }
     let mut app = App::scene(d, Route::CashFlow);
-    app.cashflow.income = true;
+    app.cashflow.view = crate::cashflow::View::Income;
     app.cashflow.period = Some(crate::model::periods::Choice::Dates(crate::model::expenses::Period { from: start, to: app.today }));
     let mut rt = crate::testutil::runtime(app);
     crate::testutil::frames(&mut rt, 3);
@@ -236,7 +236,7 @@ fn income_outside_the_period_and_a_source_called_all() {
     rt.click("cashflow/outside/show");
     crate::testutil::frames(&mut rt, 2);
     assert_eq!(rt.state.cashflow.period, Some(crate::model::periods::Choice::Year(2026)));
-    assert!(rt.state.cashflow.income);
+    assert_eq!(rt.state.cashflow.view, crate::cashflow::View::Income);
     // The source "All" filters to itself.
     rt.update(|s, _| s.cashflow.source = Some(crate::model::payees::key("All")));
     crate::testutil::frames(&mut rt, 2);
@@ -288,7 +288,7 @@ fn the_first_month_of_the_last_12_months_says_its_payments_are_outside_the_dates
 #[test]
 fn income_with_none_in_the_dates_shows_the_no_income_page() {
     let mut app = App::scene(household(), Route::CashFlow);
-    app.cashflow.income = true;
+    app.cashflow.view = crate::cashflow::View::Income;
     app.cashflow.period = Some(crate::model::periods::Choice::Year(2024));
     let mut rt = crate::testutil::runtime(app);
     crate::testutil::frames(&mut rt, 2);
@@ -297,7 +297,7 @@ fn income_with_none_in_the_dates_shows_the_no_income_page() {
     assert!(!crate::testutil::shows_text(&tree, "No income from"), "{tree}");
     // A source filter left on a source no receipt has any more says so plainly.
     let mut app = App::scene(household(), Route::CashFlow);
-    app.cashflow.income = true;
+    app.cashflow.view = crate::cashflow::View::Income;
     app.cashflow.source = Some("gone".into());
     let mut rt = crate::testutil::runtime(app);
     crate::testutil::frames(&mut rt, 2);
@@ -315,7 +315,7 @@ fn a_months_income_is_a_chip_over_the_period_and_source() {
     app.cashflow.source = Some("alex".into());
     let nov = crate::model::expenses::Period { from: day(2026, 11, 1), to: day(2026, 11, 20) };
     app.show_receipts_for(nov);
-    assert!(app.cashflow.income && app.cashflow.source.is_none());
+    assert!(app.cashflow.view == crate::cashflow::View::Income && app.cashflow.source.is_none());
     assert_eq!(app.cashflow_span(), nov);
     let mut rt = crate::testutil::runtime(app);
     crate::testutil::frames(&mut rt, 2);
@@ -382,7 +382,7 @@ fn the_overviews_review_opens_this_month_over_dates_that_hold_it() {
 #[test]
 fn the_date_header_sorts_the_income_list() {
     let mut app = App::scene(household(), Route::CashFlow);
-    app.cashflow.income = true;
+    app.cashflow.view = crate::cashflow::View::Income;
     let mut rt = crate::testutil::runtime(app);
     crate::testutil::frames(&mut rt, 2);
     let first = |rt: &rune::Runtime<App>| {

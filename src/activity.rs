@@ -11,12 +11,24 @@ use crate::app::App;
 /// Leave window commands to the host, even during a lock. Closing or minimizing
 /// the window is not activity in the book.
 pub fn key_event(s: &mut App, fallback: Option<rune::KeyFallback>) -> bool {
+    if s.remember_view {
+        let now = crate::model::Date::today();
+        if now != s.today {
+            s.roll_date(now);
+        }
+    }
     !matches!(fallback, Some(rune::KeyFallback::Close | rune::KeyFallback::Minimize)) && s.record_activity()
 }
 
 /// Native events outside key capture. Return true to stop a late event before
 /// Rune routes it to the page, a menu or a focused field.
 pub fn window_event(s: &mut App, event: &WindowEvent, tx: &mut Tx) -> bool {
+    if matches!(event, WindowEvent::Focused(true)) && s.remember_view {
+        let now = crate::model::Date::today();
+        if !s.roll_date(now) {
+            s.run_due_schedules();
+        }
+    }
     let input = match event {
         WindowEvent::PointerButton { .. }
         | WindowEvent::Touch { phase: TouchPhase::Started | TouchPhase::Ended, .. }
@@ -28,10 +40,18 @@ pub fn window_event(s: &mut App, event: &WindowEvent, tx: &mut Tx) -> bool {
         WindowEvent::RotationGesture { delta, .. } => *delta != 0.0,
         _ => false,
     };
-    if input && s.record_activity() {
-        // A button held across the deadline must not leave a pending click.
-        tx.cancel_pointer();
-        return true;
+    if input {
+        if s.remember_view {
+            let now = crate::model::Date::today();
+            if now != s.today {
+                s.roll_date(now);
+            }
+        }
+        if s.record_activity() {
+            // A button held across the deadline must not leave a pending click.
+            tx.cancel_pointer();
+            return true;
+        }
     }
     false
 }

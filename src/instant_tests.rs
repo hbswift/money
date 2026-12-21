@@ -158,9 +158,14 @@ fn view_switches_and_tabs_land_at_once() {
         assert_lands(&mut rt, key);
     }
     arrange(&mut rt, |s, _| s.navigate(Route::CashFlow));
-    for (key, income) in [("cashflow/view/segment1", true), ("cashflow/view/segment0", false)] {
+    for (key, view) in [
+        ("cashflow/view/segment1", crate::cashflow::View::Income),
+        ("cashflow/view/segment2", crate::cashflow::View::Schedules),
+        ("cashflow/view/segment3", crate::cashflow::View::Next12Months),
+        ("cashflow/view/segment0", crate::cashflow::View::Months),
+    ] {
         click_once(&mut rt, key);
-        assert_eq!(rt.state.cashflow.income, income, "{key} opened");
+        assert_eq!(rt.state.cashflow.view, view, "{key} opened");
         assert_lands(&mut rt, key);
     }
 }

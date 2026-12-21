@@ -17,7 +17,7 @@ fn receipt_dates_submit_from_the_keyboard() {
         let dir = crate::testutil::TempDir::new("receipt-entry");
         let mut app = App::new(Data::new_file(), Some(crate::testutil::store(&dir.0)), crate::model::demo::today());
         app.navigate(Route::CashFlow);
-        app.cashflow.income = true;
+        app.cashflow.view = crate::cashflow::View::Income;
         let mut rt = runtime(app);
         rt.set_full_keyboard_access(navigation);
         rt.frame(0.0);
@@ -44,7 +44,7 @@ fn receipt_dates_submit_from_the_keyboard() {
             assert_eq!(r.source, "Employer");
         }
         assert!(rt.state.cashflow.form.is_none());
-        assert!(rt.state.cashflow.income);
+        assert_eq!(rt.state.cashflow.view, crate::cashflow::View::Income);
         rt.state.flush();
         assert_eq!(crate::testutil::saved(&dir.0, "Home").receipts, rt.state.data.receipts);
     }
@@ -53,7 +53,7 @@ fn receipt_dates_submit_from_the_keyboard() {
 #[test]
 fn recent_income_with_different_notes_offers_distinct_choices() {
     let mut app = App::scene(Data::new_file(), Route::CashFlow);
-    app.cashflow.income = true;
+    app.cashflow.view = crate::cashflow::View::Income;
     for note in ["", "QA pay"] {
         app.data.add_receipt(crate::model::income::ReceiptInput {
             date: day(2026, 2, 13), amount: Money::from_units(4_000), source: "Employer".into(), note: note.into(),

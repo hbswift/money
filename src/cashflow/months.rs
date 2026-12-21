@@ -336,7 +336,7 @@ impl App {
         };
         self.cashflow.drill = Some(super::IncomeDrill { span: p, period, source });
         self.cashflow.source = None;
-        self.cashflow.income = true;
+        self.cashflow.view = super::View::Income;
         self.cashflow.page = 0;
     }
 

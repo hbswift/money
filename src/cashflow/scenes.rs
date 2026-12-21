@@ -15,7 +15,7 @@ fn home(s: &mut App, data: Data) {
 
 fn income(s: &mut App) {
     home(s, household());
-    s.cashflow.income = true;
+    s.cashflow.view = super::View::Income;
 }
 
 fn form(s: &mut App) {
@@ -93,7 +93,7 @@ pub const SCENES: &[Scene] = &[
         let mut d = household();
         d.pay.people.clear();
         home(s, d);
-        s.cashflow.income = true;
+        s.cashflow.view = super::View::Income;
         form(s);
     }),
     ("cashflow-month-detail", |s| {
@@ -127,7 +127,7 @@ pub const SCENES: &[Scene] = &[
     }),
     ("cashflow-income-oldest", |s| {
         home(s, household());
-        s.cashflow.income = true;
+        s.cashflow.view = super::View::Income;
         s.cashflow.oldest_first = true;
     }),
     ("cashflow-income-new", |s| {
@@ -144,7 +144,7 @@ pub const SCENES: &[Scene] = &[
         let mut d = household();
         d.pay.people.truncate(1);
         home(s, d);
-        s.cashflow.income = true;
+        s.cashflow.view = super::View::Income;
         form(s);
         let mut tx = rune::Tx::default();
         if let Some(id) = s.data.pay.people.first().map(|p| p.id) { s.fill_receipt_from_pay(id, &mut tx); }
@@ -320,6 +320,6 @@ pub const SCENES: &[Scene] = &[
     ("cashflow-income-future", |s| {
         home(s, household());
         s.set_cashflow_period(crate::model::periods::Choice::Dates(crate::model::expenses::Period { from: on(s, 2027, 1, 1), to: on(s, 2027, 3, 31) }));
-        s.cashflow.income = true;
+        s.cashflow.view = super::View::Income;
     }),
 ];

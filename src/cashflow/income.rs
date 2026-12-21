@@ -1,24 +1,47 @@
-//! Cash flow's Income view (20) and the page with no income recorded (22).
+//! Cash flow's Income view (20, 81, 90, 91, 92, 120) and the page with no income recorded (22).
 
 use rune::{Align, El, Tx, col, el, icon, row, text};
-use rune_kit::{Button, ButtonVariant, Kit, Select, SelectOption};
+use rune_kit::{Button, ButtonVariant, ControlSize, Kit, Select, SelectOption};
 
 use super::months::note;
 use crate::app::App;
 use crate::model::expenses::Period;
-use crate::model::income::Flow;
+use crate::model::income::{Flow, Receipt};
 use crate::model::loans::Gap;
-use crate::model::periods::Choice;
-use crate::model::income::Receipt;
 use crate::model::payees;
-use crate::ui::{EmptyState, MoneyText, icons, theme};
+use crate::model::periods::Choice;
+use crate::ui::{EmptyState, MoneyText, chip, icons, theme};
 
 /// A source's decorative colour: a stable slot by first use (Alex blue, Sam teal). `order` is
 /// the sources' keys, first used first (see `page`).
-fn source_ink(order: &[String], k: &Kit, source: &str) -> rune::Color {
+pub(super) fn source_ink(order: &[String], k: &Kit, source: &str) -> rune::Color {
     let key = payees::key(source);
     let i = order.iter().position(|x| *x == key).unwrap_or(0);
     [theme::blue(k), theme::teal(k), theme::violet(k), theme::amber(k)][i % 4]
+}
+
+/// Source initial disc shared by Income and Schedules.
+pub(super) fn badge(_k: &Kit, ink: rune::Color, label: &str) -> El {
+    let initial = label.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default();
+    row().size(25.0, 25.0).radius(12.5).center().fill(ink.alpha(0.12)).a11y_hidden()
+        .child(text(initial).font(theme::body(12.0, 600.0, 14.0)).color(ink))
+}
+
+/// Stable first-use order of all source keys across receipts and schedules.
+pub(super) fn source_order(s: &App) -> Vec<String> {
+    let mut order: Vec<String> = s.data.receipt_sources().into_iter().rev().map(|x| payees::key(&x)).collect();
+    for sc in &s.data.income_schedules {
+        let key = payees::key(&sc.source);
+        if !key.is_empty() && !order.contains(&key) {
+            order.push(key);
+        }
+    }
+    order
+}
+
+/// Neutral `From schedule` chip shown beside a generated receipt's source (windows 90–95).
+pub(super) fn status_chip(k: &Kit, label: &str) -> El {
+    chip::chip(k, label)
 }
 
 /// The Income list's row height and its date and amount columns.
@@ -32,16 +55,29 @@ fn receipt_row(s: &App, k: &Kit, order: &[String], r: &Receipt, compact: bool) -
     let id = r.id;
     let ink = source_ink(order, k, r.source_label());
     let note_text = if r.note.is_empty() { "\u{2014}".to_owned() } else { r.note.clone() };
-    let mut source = col().min_w(0.0).shrink().child(text(r.source_label().to_owned()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate());
+    let from_schedule = r.scheduled_origin.is_some();
+
+    // Source name truncates first so the `From schedule` chip never disappears.
+    let mut name_row = row().min_w(0.0).gap(9.0).items_center()
+        .child(text(r.source_label().to_owned()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate().shrink().min_w(0.0));
+    if from_schedule {
+        name_row = name_row.child(status_chip(k, "From schedule"));
+    }
+    let mut source = col().grow(1.0).w(0.0).min_w(0.0).child(name_row);
     if compact {
         source = source.child(text(note_text.clone()).font(k.ty.small).color(k.c.text_muted).single_line().truncate());
     }
+    let spoken = if from_schedule {
+        format!("Edit {} income from {}, {}, from schedule", r.source_label(), r.date.short(), r.amount.format(s.symbol()))
+    } else {
+        format!("Edit {} income from {}, {}", r.source_label(), r.date.short(), r.amount.format(s.symbol()))
+    };
     let mut line = row().key(format!("cashflow/receipt-{id}")).w_full().h(row_h).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
         .role("button").focusable(true).press_on_return().cursor(rune::Cursor::Pointer).hover_fill(k.c.hover)
-        .label(format!("Edit {} income from {}, {}", r.source_label(), r.date.short(), r.amount.format(s.symbol())))
+        .label(spoken)
         .on_press(move |s: &mut App, tx: &mut Tx| s.open_edit_receipt(id, tx))
         .child(row().w(date_w).child(text(r.date.short()).font(k.ty.ui).color(k.c.text_muted)))
-        .child(row().grow(1.0).w(0.0).min_w(0.0).gap(9.0).items_center().child(badge(k, ink, r.source_label())).child(source));
+        .child(row().grow(1.0).w(0.0).min_w(0.0).gap(9.0).items_center().pr(8.0).child(badge(k, ink, r.source_label())).child(source));
     if !compact {
         line = line.child(row().grow(1.28).w(0.0).min_w(0.0).child(text(note_text).font(k.ty.ui).color(k.c.text_muted).single_line().truncate()));
     }
@@ -63,46 +99,124 @@ fn sort_date(s: &App, k: &Kit) -> El {
     k.interactive(r)
 }
 
-fn badge(_k: &Kit, ink: rune::Color, label: &str) -> El {
-    let initial = label.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default();
-    row().size(25.0, 25.0).radius(12.5).center().fill(ink.alpha(0.12)).a11y_hidden()
-        .child(text(initial).font(theme::body(12.0, 600.0, 14.0)).color(ink))
+/// Batch review mode (window 91): only surviving ids from this batch, ignoring period/source.
+fn review_page(s: &App, k: &Kit, ids: &[crate::model::ReceiptId], compact: bool) -> Vec<El> {
+    let mut shown: Vec<&Receipt> = ids.iter().filter_map(|id| s.data.receipt(*id)).collect();
+    if s.cashflow.oldest_first {
+        shown.sort_by(|a, b| a.date.cmp(&b.date).then(b.id.cmp(&a.id)));
+    } else {
+        shown.sort_by(|a, b| b.date.cmp(&a.date).then(b.id.cmp(&a.id)));
+    }
+    let done_btn = Button::new("Done")
+        .variant(ButtonVariant::Neutral)
+        .control_size(ControlSize::Small)
+        .on_press(crate::instant::switching(|s: &mut App, _: &mut Tx| s.end_recorded_review(None)))
+        .build(k)
+        .key("cashflow/review/done");
+    let banner = row()
+        .key("cashflow/review/banner")
+        .w_full()
+        .gap(10.0)
+        .px(if compact { 10.0 } else { 13.0 })
+        .py(if compact { 7.0 } else { 11.0 })
+        .items_center()
+        .flex_wrap()
+        .radius(10.0)
+        .fill(theme::tint(k))
+        .border(1.0, k.c.border_weak)
+        .role("status")
+        .child(icon(&icons::INFO, 16.0).color(k.c.icon_muted).a11y_hidden())
+        .child(
+            text("Check these payments against what arrived. Open a row to correct or delete it.")
+                .font(k.ty.ui)
+                .color(k.c.text_base)
+                .wrap()
+                .grow(1.0)
+                .w(0.0)
+                .min_w(180.0),
+        )
+        .child(done_btn);
+
+    let count = if shown.len() == 1 { "1 entry".to_owned() } else { format!("{} entries", shown.len()) };
+    let chip_el = chip::Chip::new("Just recorded")
+        .on_remove("cashflow/review/chip/remove", crate::instant::switching(|s: &mut App, _: &mut Tx| s.end_recorded_review(None)))
+        .build(k)
+        .key("cashflow/review/chip")
+        .label("Just recorded");
+    let head = row().w_full().min_h(28.0).gap(12.0).items_center()
+        .child(text("Income received").font(theme::SECTION_TITLE).color(k.c.text_base).role("heading"))
+        .child(text(count).font(k.ty.ui).color(k.c.text_muted))
+        .child(el().grow(1.0))
+        .child(chip_el);
+
+    let list = receipts_table(s, k, &shown, &source_order(s), compact, if compact { 5 } else { 9 });
+    vec![banner, col().w_full().gap(12.0).child(head).child(list)]
+}
+
+fn receipts_table(s: &App, k: &Kit, shown: &[&Receipt], order: &[String], compact: bool, visible: usize) -> El {
+    let mut list = col().key("cashflow/receipts").w_full().role("table").label("Income received");
+    let small = |w: &str| text(w.to_owned()).font(k.ty.small).color(k.c.text_muted).single_line();
+    let (row_h, date_w, amount_w) = dims(compact);
+    let mut header = row().w_full().h(if compact { 30.0 } else { 33.0 }).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
+        .child(row().w(date_w).child(sort_date(s, k))).child(row().grow(1.0).w(0.0).child(small("Source")));
+    if !compact {
+        header = header.child(row().grow(1.28).w(0.0).child(small("Note")));
+    }
+    list = list.child(header.child(row().w(amount_w).justify_end().child(small("Amount"))).child(el().w(if compact { 18.0 } else { 27.0 })));
+    let ids: std::rc::Rc<Vec<crate::model::ReceiptId>> = std::rc::Rc::new(shown.iter().map(|r| r.id).collect());
+    let (keys, kit, order) = (ids.clone(), k.clone(), std::rc::Rc::new(order.to_vec()));
+    let rows = col().key("cashflow/receipts-rows").w_full().growth(rune::GrowthSpec::default()).virtual_rows(ids.len(), row_h,
+        move |_: &App, i| keys.get(i).map_or_else(|| format!("cashflow/receipt-row-{i}"), |id| format!("cashflow/receipt-{id}")).into(),
+        move |s: &App, i| match ids.get(i).and_then(|id| s.data.receipt(*id)) {
+            Some(r) => receipt_row(s, &kit, &order, r, compact),
+            None => el().h(row_h),
+        });
+    list.child(rune::el().key("cashflow/receipts-scroll").w_full().h(row_h * shown.len().min(visible) as f32).scroll(rune::ScrollSpec::default()).child(rows))
 }
 
 pub fn page(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> Vec<El> {
+    if let Some(batch) = &s.cashflow.review_batch {
+        return review_page(s, k, batch, compact);
+    }
     let span = s.cashflow_span();
     if span.from > s.today {
         return vec![super::months::future(k)];
     }
+    let mut out: Vec<El> = Vec::new();
+    if let Some(msg) = &s.cashflow.review_empty_status {
+        out.push(
+            row().key("cashflow/review/empty-status").w_full().gap(10.0).items_center().role("status")
+                .child(text(msg.clone()).font(k.ty.ui).color(k.c.text_muted))
+                .child(crate::ui::buttons::section_action("Dismiss")
+                    .on_press(|s: &mut App, _: &mut Tx| s.cashflow.review_empty_status = None)
+                    .build(k).key("cashflow/review/empty-dismiss")),
+        );
+    }
     let all = s.data.receipts_in(span);
     // A month's drill: its dates as a removable chip (B2 workflow 2).
-    let chip = s.cashflow.drill.as_ref().map(|d| {
+    if let Some(d) = &s.cashflow.drill {
         let dates = crate::model::periods::range_words(d.span);
-        row().key("cashflow/drill").w_full().gap(12.0).items_center()
-            .child(crate::ui::chip::Chip::new(dates.clone()).max_width(260.0)
+        out.push(row().key("cashflow/drill").w_full().gap(12.0).items_center()
+            .child(chip::Chip::new(dates.clone()).max_width(260.0)
                 .on_remove("cashflow/drill-dates/remove", |s: &mut App, _: &mut Tx| s.end_income_drill())
-                .build(k).key("cashflow/drill-dates").label(dates))
-    });
-    // No receipt in the chosen dates (whatever the source filter): 22, as By month says.
+                .build(k).key("cashflow/drill-dates").label(dates)));
+    }
+    // No receipt in the chosen dates (whatever the source filter): 22 / 120, as By month says.
     if all.is_empty() {
         let f = s.data.flow(span);
-        let mut out: Vec<El> = chip.into_iter().collect();
         out.extend(no_income(s, k, span, &f, &s.data.loan_gaps(span, s.today)));
         return out;
     }
-    let mut out: Vec<El> = chip.into_iter().collect();
     let recent = s.data.recent_receipts();
     if !recent.is_empty() {
         let mut buttons = row().w_full().gap(12.0).flex_wrap();
         for r in &recent {
             let (source, amount, note, date) = (r.source.clone(), r.amount, r.note.clone(), r.date);
-            // Two recent entries may differ only by the note they fill. Show that
-            // difference alongside each button, even for long notes with a shared prefix.
             let same_label = recent.iter().any(|other| {
                 r.id != other.id && r.source_label() == other.source_label() && r.amount == other.amount
             });
             let mut spoken = format!("Use {} income of {} from {}", r.source_label(), amount.format(s.symbol()), date.short());
-            let description = if note.is_empty() { "No note".to_owned() } else { format!("Note “{note}”") };
+            let description = if note.is_empty() { "No note".to_owned() } else { format!("Note \u{201c}{note}\u{201d}") };
             if same_label { spoken.push_str(&format!(", {description}")); }
             let label = format!("{}  \u{b7}  {}\u{2026}", r.source_label(), r.amount.format(s.symbol()));
             let button = Button::new(label).variant(ButtonVariant::Neutral).icon(&icons::PLUS)
@@ -124,15 +238,12 @@ pub fn page(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> Vec<El> {
     // The source filter.
     let key = s.cashflow.source.clone();
     let mut shown: Vec<&Receipt> = all.iter().copied().filter(|r| key.as_ref().is_none_or(|k| payees::key(r.source_label()) == *k)).collect();
-    // Oldest first on request: days reversed, each day's entries in the same order as ever.
     if s.cashflow.oldest_first {
         shown.sort_by(|a, b| a.date.cmp(&b.date).then(b.id.cmp(&a.id)));
     }
-    // Worked out once a frame, not once a row.
     let names = s.data.receipt_sources();
-    let order: Vec<String> = names.iter().rev().map(|x| payees::key(x)).collect();
+    let order = source_order(s);
     let mut sources: Vec<SelectOption> = vec![SelectOption::new("all", "All sources")];
-    // Sources' ids apart from the "all" choice (a source may be called "All").
     for src in &names {
         sources.push(SelectOption::new(format!("src:{}", payees::key(src)), src.clone()));
     }
@@ -148,40 +259,40 @@ pub fn page(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> Vec<El> {
         .child(text("Income received").font(theme::SECTION_TITLE).color(k.c.text_base).role("heading"))
         .child(text(count).font(k.ty.ui).color(k.c.text_muted))
         .child(el().grow(1.0)).child(filter);
-    let mut list = col().key("cashflow/receipts").w_full().role("table").label("Income received");
-    let small = |w: &str| text(w.to_owned()).font(k.ty.small).color(k.c.text_muted).single_line();
-    let (row_h, date_w, amount_w) = dims(compact);
-    let mut header = row().w_full().h(if compact { 30.0 } else { 33.0 }).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
-        .child(row().w(date_w).child(sort_date(s, k))).child(row().grow(1.0).w(0.0).child(small("Source")));
-    if !compact {
-        header = header.child(row().grow(1.28).w(0.0).child(small("Note")));
-    }
-    list = list.child(header.child(row().w(amount_w).justify_end().child(small("Amount"))).child(el().w(if compact { 18.0 } else { 27.0 })));
-    let visible = if compact { 5 } else { 9 };
-    // Only the rows in view are built (a book can hold years of receipts).
-    let ids: std::rc::Rc<Vec<crate::model::ReceiptId>> = std::rc::Rc::new(shown.iter().map(|r| r.id).collect());
-    let (keys, kit, order) = (ids.clone(), k.clone(), std::rc::Rc::new(order));
-    let rows = col().key("cashflow/receipts-rows").w_full().growth(rune::GrowthSpec::default()).virtual_rows(ids.len(), row_h,
-        move |_: &App, i| keys.get(i).map_or_else(|| format!("cashflow/receipt-row-{i}"), |id| format!("cashflow/receipt-{id}")).into(),
-        move |s: &App, i| match ids.get(i).and_then(|id| s.data.receipt(*id)) {
-            Some(r) => receipt_row(s, &kit, &order, r, compact),
-            None => el().h(row_h),
-        });
-    if shown.is_empty() {
-        // A source no receipt has any more (its last one deleted) has no spelling left.
+
+    let has_notice = s.cashflow.recorded_notice.as_ref().is_some_and(|n| !n.is_empty(&s.data));
+    let visible = if compact { if has_notice { 4 } else { 5 } } else if has_notice { 8 } else { 9 };
+    let list = if shown.is_empty() {
+        let small = |w: &str| text(w.to_owned()).font(k.ty.small).color(k.c.text_muted).single_line();
+        let (_, date_w, amount_w) = dims(compact);
+        let mut header = row().w_full().h(if compact { 30.0 } else { 33.0 }).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
+            .child(row().w(date_w).child(sort_date(s, k))).child(row().grow(1.0).w(0.0).child(small("Source")));
+        if !compact {
+            header = header.child(row().grow(1.28).w(0.0).child(small("Note")));
+        }
         let words = match key.as_ref().and_then(|k| names.iter().find(|x| payees::key(x) == *k)) {
             Some(name) => format!("No income from {name} in this period"),
             None => "No income from this source in this period".to_owned(),
         };
-        list = list.child(col().w_full().gap(6.0).items_center().py(18.0)
-            .child(text(words).font(k.ty.ui_medium).color(k.c.text_base))
-            .child(crate::ui::buttons::section_action("Show all sources").on_press(|s: &mut App, _: &mut Tx| s.cashflow.source = None).build(k).key("cashflow/source-all")));
+        col().key("cashflow/receipts").w_full().role("table").label("Income received")
+            .child(header.child(row().w(amount_w).justify_end().child(small("Amount"))).child(el().w(if compact { 18.0 } else { 27.0 })))
+            .child(col().w_full().gap(6.0).items_center().py(18.0)
+                .child(text(words).font(k.ty.ui_medium).color(k.c.text_base))
+                .child(crate::ui::buttons::section_action("Show all sources").on_press(|s: &mut App, _: &mut Tx| s.cashflow.source = None).build(k).key("cashflow/source-all")))
     } else {
-        list = list.child(rune::el().key("cashflow/receipts-scroll").w_full().h(row_h * shown.len().min(visible) as f32).scroll(rune::ScrollSpec::default()).child(rows));
-    }
+        receipts_table(s, k, &shown, &order, compact, visible)
+    };
     out.push(col().w_full().gap(12.0).pt(if recent_present(s) { 12.0 } else { 0.0 })
         .border_sides([if recent_present(s) { 1.0 } else { 0.0 }, 0.0, 0.0, 0.0], k.c.border_weak).child(head).child(list));
-    out.push(note(k, "Enter take-home income once, as individual deposits or as a monthly total. Exclude transfers between your accounts."));
+    let has_scheduled = !s.data.income_schedules.is_empty() || s.data.receipts.iter().any(|r| r.scheduled_origin.is_some());
+    let footer = if has_scheduled {
+        "Money records scheduled income on its due date. Delete any payment that didn\u{2019}t arrive."
+    } else if compact {
+        "Enter deposits or one monthly total. Leave out transfers."
+    } else {
+        "Enter take-home income once, as individual deposits or as a monthly total. Exclude transfers between your accounts."
+    };
+    out.push(note(k, footer));
     out
 }
 
@@ -189,7 +300,7 @@ fn recent_present(s: &App) -> bool {
     !s.data.receipts.is_empty()
 }
 
-/// No income in the period (22): what to record, and the bills that already count.
+/// No income in the period (22 / 120): what to record, and the bills that already count.
 pub fn no_income(s: &App, k: &Kit, span: Period, f: &Flow, gaps: &[Gap]) -> Vec<El> {
     let sym = s.symbol();
     let period = match s.cashflow.choice(s.today) { Choice::Year(y) => y.to_string(), _ => crate::model::periods::range_words(span) };

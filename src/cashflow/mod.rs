@@ -1,20 +1,28 @@
-//! Cash flow (B2): what arrived against what was spent, month by month, and the receipts
-//! themselves. Its own screen, fourth in the sidebar (View › Cash Flow ⌘4), with its own
-//! period (B10's presets, apart from Expenses' and never past today).
+//! Cash flow (B2 + recurring income schedules & next 12 months): what arrived against what
+//! was spent, month by month; the receipts themselves; recurring income schedules with
+//! upcoming occurrences; and the next 12 months forecast against one monthly spending figure.
 //!
-//! Income is only the receipts recorded here; spent is every logged bill once (loan payments
-//! included, in full). Kept = income − spent and the savings rate = kept ÷ income, withheld
-//! for a month known to be missing a loan payment (`model::loans`). Pay can fill a receipt's
-//! draft (the owner's one exception to "Pay feeds nothing else"); it never records one.
+//! Its own screen, fourth in the sidebar (View › Cash Flow ⌘4), with four views in the fixed
+//! row under the toolbar: By month, Income, Schedules, Next 12 months.
 //!
 //! Keys are `cashflow/…`.
 
+pub mod ahead;
+mod ahead_table;
+pub mod due;
 mod income;
 mod loans;
 mod months;
+pub mod payment_dialog;
 mod receipt_form;
-mod source_input;
+pub mod schedule_confirms;
+pub mod schedule_form;
+mod schedule_form_view;
+pub mod schedules_view;
+mod upcoming_list;
 pub mod scenes;
+pub mod scenes_schedules;
+mod source_input;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -29,23 +37,72 @@ mod loan_tests;
 use rune::{Cx, El, Tx, row};
 use rune_kit::{Kit, Menu, MenuItem, SegmentedControl, SelectState};
 
+use crate::app::{App, Route, Scene};
 use crate::instant::PickNow;
-use crate::app::{App, Scene};
 use crate::model::expenses::Period;
+use crate::model::income::DuplicateMatch;
 use crate::model::periods::{Choice, range_words};
-use crate::model::{Date, ReceiptId};
-use crate::ui::{Screen, TopBar, buttons, icons, page_gapped};
+use crate::model::schedules::ExceptionUndo;
+use crate::model::{Date, IncomeScheduleId, Money, PersonId, ReceiptId};
+use crate::ui::{AmountDraft, Screen, TopBar, buttons, icons, page_gapped};
 
 pub use receipt_form::ReceiptForm;
 
-/// Cash flow's transient view state.
+/// Cash flow's four views in the fixed tab row under the toolbar.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum View {
+    #[default]
+    Months,
+    Income,
+    Schedules,
+    Next12Months,
+}
+
+impl View {
+    pub fn index(self) -> usize {
+        match self {
+            View::Months => 0,
+            View::Income => 1,
+            View::Schedules => 2,
+            View::Next12Months => 3,
+        }
+    }
+
+    pub fn from_index(i: usize) -> View {
+        match i {
+            1 => View::Income,
+            2 => View::Schedules,
+            3 => View::Next12Months,
+            _ => View::Months,
+        }
+    }
+}
+
+/// Income filters set aside while reviewing a batch of just-recorded scheduled payments.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReviewSaved {
+    pub period: Option<Choice>,
+    pub source: Option<String>,
+    pub drill: Option<IncomeDrill>,
+}
+
+/// Schedules filters set aside when drilling into a single month from Next 12 months.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SchedulesDrill {
+    pub month: Date,
+    pub prev_month: Option<Date>,
+    pub prev_source: Option<String>,
+    pub ahead_page: usize,
+}
+
+/// Cash flow's transient view state (session-only; cleared on book switch, lock or close).
 #[derive(Default)]
 pub struct Ui {
-    /// The Income list rather than By month.
-    pub income: bool,
+    /// Active tab in Cash flow.
+    pub view: View,
     /// A receipt just added on a date the period shown leaves out (B2 workflow 6).
-    pub outside: Option<crate::model::ReceiptId>,
-    /// Cash flow's own period; `None` follows the current year.
+    pub outside: Option<ReceiptId>,
+    /// Cash flow's own period (By month and Income); `None` follows the current year.
     pub period: Option<Choice>,
     pub period_menu: bool,
     pub dates: Option<crate::expenses::period::DatesForm>,
@@ -56,8 +113,8 @@ pub struct Ui {
     closed_date: crate::ui::DateDraft,
     /// The receipt waiting for delete confirmation.
     pub delete: Option<ReceiptId>,
-    /// A receipt the form would record again: waiting for "Record again".
-    pub duplicate: bool,
+    /// A receipt the form would record again: waiting for confirmation (95 / 121 / B2).
+    pub duplicate: Option<DuplicateMatch>,
     /// The Income list's source filter (B9's key) and its menu.
     pub source: Option<String>,
     pub source_menu: SelectState,
@@ -72,11 +129,63 @@ pub struct Ui {
     pub oldest_first: bool,
     /// Link a bill (71): the debt and the month.
     pub link: Option<loans::LinkDialog>,
-    /// The first month the compact table shows, counted back from the newest.
+    /// The first month the compact By month table shows, counted back from the newest.
     pub page: usize,
     /// A month's receipts opened from its detail (B2 workflow 2): a temporary date chip over
     /// the Income list, with the period and source it set aside.
     pub drill: Option<IncomeDrill>,
+
+    // ---- Recurring income schedules & review ----
+    /// Quiet inline status strip for recently recorded scheduled payments (89, 90).
+    pub recorded_notice: Option<due::RecordedNotice>,
+    /// Active batch review of just-recorded payments on Income (91).
+    pub review_batch: Option<Vec<ReceiptId>>,
+    /// Filters saved when entering `review_batch`.
+    pub review_saved: Option<ReviewSaved>,
+    /// One-line announcement after deleting the last entry in a review batch.
+    pub review_empty_status: Option<String>,
+    /// New / Edit income schedule dialog (84–88, 97, 106, 114).
+    pub schedule_form: Option<schedule_form::ScheduleForm>,
+    /// Delete schedule confirmation (108).
+    pub schedule_delete: Option<IncomeScheduleId>,
+    /// Confirm dropping orphaned future exceptions when editing a schedule (107).
+    pub schedule_orphans: Option<schedule_form::OrphanConfirm>,
+    /// Confirm creating a schedule due today when a manual entry already exists today (96).
+    pub schedule_today_dup: Option<schedule_form::TodayDuplicate>,
+    /// Review held pending matches chronologically.
+    pub pending_review: Option<schedule_form::PendingReview>,
+    /// Change one upcoming payment dialog (102, 105, 117).
+    pub change_payment: Option<schedules_view::ChangePaymentForm>,
+    /// Schedules' upcoming month filter (`None` = All dates; `Some(first_of_month)`).
+    pub schedules_month: Option<Date>,
+    pub schedules_month_menu: SelectState,
+    /// Custom month picker dialog (`Choose month…`).
+    pub schedules_choose_month: Option<schedules_view::ChooseMonthForm>,
+    /// Schedules' upcoming source filter (`None` = All sources; `Some(payees::key)`).
+    pub schedules_source: Option<String>,
+    pub schedules_source_menu: SelectState,
+    /// Month drill from Next 12 months into Schedules (101, 103, 104).
+    pub schedules_drill: Option<SchedulesDrill>,
+    /// Most recent single-payment change or skip undo bar (103, 104).
+    pub schedules_undo: Option<ExceptionUndo>,
+    /// Number of 6-month blocks loaded for "All dates" in Upcoming payments (default 0 -> 1 block).
+    pub schedules_blocks: usize,
+    /// Returning to Pay on Cancel when `Schedule in Cash flow…` was opened from Pay (83).
+    pub pay_return: Option<PersonId>,
+    /// Returning to Next 12 months when `New schedule…` was opened from its empty state (113).
+    pub ahead_return: bool,
+
+    // ---- Next 12 months ----
+    /// Active spending draft when the user has typed into the field (None = follows average).
+    pub ahead_draft: Option<AmountDraft>,
+    /// Last valid committed custom spending override in this session (None = average mode).
+    pub ahead_custom: Option<Money>,
+    /// `About monthly spending` popover open state (110).
+    pub ahead_info_open: bool,
+    /// Compact 6-month page index (0 = first 6 months, 1 = last 6 months).
+    pub ahead_page: usize,
+    /// Last drilled month in Next 12 months (for restoring focus on return).
+    pub ahead_focus_month: Option<Date>,
 }
 
 /// The Income list's temporary dates, and what they set aside.
@@ -120,6 +229,41 @@ impl App {
         self.cashflow.period = Some(choice);
         self.cashflow.period_menu = false;
         self.cashflow.page = 0;
+    }
+
+    /// Switches Cash flow's view tab cleanly, ending temporary review/drill states as required.
+    pub fn set_cashflow_view(&mut self, next: View) {
+        if next != View::Income {
+            self.end_income_drill();
+            if self.cashflow.review_batch.is_some() {
+                self.end_recorded_review(None);
+            }
+            self.cashflow.review_empty_status = None;
+        }
+        if next != View::Schedules {
+            self.cashflow.schedules_undo = None;
+            if let Some(d) = self.cashflow.schedules_drill.take() {
+                self.cashflow.schedules_month = d.prev_month;
+                self.cashflow.schedules_source = d.prev_source;
+            }
+        }
+        self.cashflow.view = next;
+    }
+
+    /// Opens Cash flow › Schedules with a new schedule draft prefilled from Pay (window 83).
+    pub fn open_schedule_from_pay(&mut self, person: PersonId, tx: &mut Tx) {
+        if self.read_only() {
+            return;
+        }
+        let Some(p) = self.data.pay.people.iter().find(|p| p.id == person) else { return };
+        if self.data.payday_take_home(p, self.today).filter(|m| m.is_positive()).is_none() {
+            return;
+        }
+        self.route = Route::CashFlow;
+        self.set_cashflow_view(View::Schedules);
+        self.cashflow.pay_return = Some(person);
+        self.cashflow.ahead_return = false;
+        self.open_new_schedule_from_pay(person, tx);
     }
 }
 
@@ -167,44 +311,88 @@ pub fn shared_dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
 pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     receipt_form::dialogs(s, k, layer);
     loans::dialogs(s, k, layer);
+    schedule_form::dialogs(s, k, layer);
+    schedules_view::dialogs(s, k, layer);
     if !loans::editing_from_review(s) {
         months::detail_dialog(s, k, layer);
     }
     months::dates_dialog(s, k, layer);
-    let tabs = SegmentedControl::new(&["By month", "Income"], Some(usize::from(s.cashflow.income)))
+
+    let tab_labels = &["By month", "Income", "Schedules", "Next 12 months"];
+    let tabs = SegmentedControl::new(tab_labels, Some(s.cashflow.view.index()))
         .label("Cash flow view").as_tabs().scrolls(false)
-        .width(Some(crate::ui::theme::segments_width(k, &["By month", "Income"])))
+        .width(Some(crate::ui::theme::segments_width(k, tab_labels)))
         .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| {
-            // Leaving the Income list ends a month's drill: its own period and source come back.
-            if i == 0 {
-                s.end_income_drill();
-            }
-            s.cashflow.income = i == 1;
+            s.set_cashflow_view(View::from_index(i));
         })
         .build(&crate::ui::theme::segments(k)).key("cashflow/view");
-    let add_bill = buttons::secondary("Add bill\u{2026}").icon(&icons::PLUS)
-        .on_press(|s: &mut App, tx: &mut Tx| s.open_add_bill_focused(tx))
-        .build(k).key("cashflow/add-bill");
-    let mut header = TopBar::new("Cash flow").context(picker(s, k, layer)).action(add_bill)
+
+    let mut header = TopBar::new("Cash flow")
         .fixed_row(crate::ui::view_row("cashflow/view-row", tabs, None));
-    let empty = s.data.receipts.iter().all(|r| !s.cashflow_span().contains(r.date));
-    // With no receipt in the dates the page's own Add income… is the one primary button.
-    if !empty {
-        header = header.action(buttons::primary("Add income\u{2026}").icon(&icons::PLUS)
-            .on_press(|s: &mut App, tx: &mut Tx| s.open_receipt_form(tx))
-            .build(k).key("cashflow/add-income"));
+
+    let show_period = matches!(s.cashflow.view, View::Months | View::Income) && s.cashflow.review_batch.is_none();
+    if show_period {
+        header = header.context(picker(s, k, layer));
     }
+
+    match s.cashflow.view {
+        View::Months | View::Income => {
+            let add_bill = buttons::secondary("Add bill\u{2026}").icon(&icons::PLUS)
+                .on_press(|s: &mut App, tx: &mut Tx| s.open_add_bill_focused(tx))
+                .build(k).key("cashflow/add-bill");
+            header = header.action(add_bill);
+            let empty = s.cashflow.review_batch.is_none()
+                && s.data.receipts.iter().all(|r| !s.cashflow_span().contains(r.date));
+            if !empty {
+                header = header.action(buttons::primary("Add income\u{2026}").icon(&icons::PLUS)
+                    .on_press(|s: &mut App, tx: &mut Tx| s.open_receipt_form(tx))
+                    .build(k).key("cashflow/add-income"));
+            }
+        }
+        View::Schedules => {
+            if !s.data.income_schedules.is_empty() {
+                header = header.action(buttons::primary("New schedule\u{2026}").icon(&icons::PLUS)
+                    .on_press(|s: &mut App, tx: &mut Tx| s.open_new_schedule(tx))
+                    .build(k).key("cashflow/schedules/new"));
+            }
+        }
+        View::Next12Months => {
+            if !s.data.income_schedules.is_empty() {
+                let btn = rune_kit::Button::new("View schedules").variant(rune_kit::ButtonVariant::Neutral)
+                    .icon(&icons::CALENDAR)
+                    .on_press(crate::instant::switching(|s: &mut App, _: &mut Tx| {
+                        s.cashflow.schedules_month = None;
+                        s.cashflow.schedules_source = None;
+                        s.cashflow.schedules_drill = None;
+                        s.set_cashflow_view(View::Schedules);
+                    }))
+                    .build(k).key("cashflow/ahead/view-schedules");
+                header = header.action(btn);
+            }
+        }
+    }
+
     let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
     let width = crate::ui::page_width(cx.window_size().0, sidebar);
     let compact = width < 682.0;
-    let mut sections = if s.cashflow.income { income::page(s, k, layer, compact) } else { months::page(s, k, compact) };
-    if s.cashflow.outside.is_some() {
+    let mut sections = match s.cashflow.view {
+        View::Months => months::page(s, k, compact),
+        View::Income => income::page(s, k, layer, compact),
+        View::Schedules => schedules_view::page(s, k, layer, compact),
+        View::Next12Months => ahead::page(s, k, layer, width, compact),
+    };
+    if matches!(s.cashflow.view, View::Months | View::Income) && s.cashflow.outside.is_some() {
         sections.insert(0, row().key("cashflow/outside").w_full().gap(10.0).items_center().role("status")
             .child(rune::text("Income added outside this period.").font(k.ty.ui).color(k.c.text_muted))
             .child(buttons::section_action("Show entry").on_press(crate::instant::switching(|s: &mut App, tx: &mut Tx| s.show_outside_receipt(tx))).build(k).key("cashflow/outside/show"))
             .child(buttons::section_action("Dismiss").on_press(|s: &mut App, _: &mut Tx| s.cashflow.outside = None).build(k).key("cashflow/outside/dismiss")));
     }
-    header.over(page_gapped(k, "cashflow", if compact { 13.0 } else { 20.0 }, sections))
+    let gap = match s.cashflow.view {
+        View::Next12Months => if compact { 9.0 } else { 16.0 },
+        View::Schedules => if compact { 13.0 } else { 23.0 },
+        _ => if compact { 13.0 } else { 20.0 },
+    };
+    header.over(page_gapped(k, "cashflow", gap, sections))
 }
 
 impl App {
@@ -213,11 +401,27 @@ impl App {
         let Some(id) = self.cashflow.outside.take() else { return };
         let Some(year) = self.data.receipt(id).map(|r| r.date.year()) else { return };
         self.cashflow.drill = None;
+        self.cashflow.review_batch = None;
+        self.cashflow.review_saved = None;
         self.cashflow.period = Some(Choice::Year(year));
         self.cashflow.source = None;
-        self.cashflow.income = true;
+        self.cashflow.view = View::Income;
         tx.scroll_center_in_instant("cashflow/page", format!("cashflow/receipt-{id}"));
         // The list builds only the rows in view: the focus lands once the row is shown.
+        tx.focus_when_shown(format!("cashflow/receipt-{id}"), false);
+    }
+
+    /// Opens a specific receipt on Income (e.g., from a stale single-payment edit).
+    pub fn show_receipt_in_income(&mut self, id: ReceiptId, tx: &mut Tx) {
+        let Some(year) = self.data.receipt(id).map(|r| r.date.year()) else { return };
+        self.route = Route::CashFlow;
+        self.cashflow.drill = None;
+        self.cashflow.review_batch = None;
+        self.cashflow.review_saved = None;
+        self.cashflow.period = Some(Choice::Year(year));
+        self.cashflow.source = None;
+        self.cashflow.view = View::Income;
+        tx.scroll_center_in_instant("cashflow/page", format!("cashflow/receipt-{id}"));
         tx.focus_when_shown(format!("cashflow/receipt-{id}"), false);
     }
 }
@@ -225,6 +429,19 @@ impl App {
 impl Ui {
     /// A dialog of Cash flow's is open (menu commands wait for it).
     pub fn dialog_open(&self) -> bool {
-        self.form.is_some() || self.delete.is_some() || self.dates.is_some() || self.month.is_some() || self.review.is_some() || self.review_loans || self.link.is_some()
+        self.form.is_some()
+            || self.delete.is_some()
+            || self.dates.is_some()
+            || self.month.is_some()
+            || self.review.is_some()
+            || self.review_loans
+            || self.link.is_some()
+            || self.schedule_form.is_some()
+            || self.schedule_delete.is_some()
+            || self.schedule_orphans.is_some()
+            || self.schedule_today_dup.is_some()
+            || self.pending_review.is_some()
+            || self.change_payment.is_some()
+            || self.schedules_choose_month.is_some()
     }
 }

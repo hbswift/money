@@ -18,7 +18,7 @@ fn day(y: i32, m: u32, d: u32) -> Date {
 fn income_for_dates_that_havent_come_says_so() {
     let mut app = App::scene(household(), Route::CashFlow);
     app.set_cashflow_period(Choice::Year(2027));
-    app.cashflow.income = true;
+    app.cashflow.view = crate::cashflow::View::Income;
     let mut rt = runtime(app);
     frames(&mut rt, 3);
     let tree = rt.accessibility_json();
@@ -40,7 +40,7 @@ fn income_for_dates_that_havent_come_says_so() {
 fn income_with_no_receipt_in_the_dates_has_one_add_income() {
     let mut app = App::scene(household(), Route::CashFlow);
     app.set_cashflow_period(Choice::Dates(Period { from: day(2026, 11, 18), to: day(2026, 11, 19) }));
-    app.cashflow.income = true;
+    app.cashflow.view = crate::cashflow::View::Income;
     assert!(!app.data.receipts.is_empty());
     let mut rt = runtime(app);
     frames(&mut rt, 3);

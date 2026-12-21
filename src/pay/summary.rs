@@ -17,12 +17,28 @@ pub(super) fn payday(s: &App, k: &Kit, p: &Person, b: &Breakdown, width: f32) ->
         .key("pay/paycheck").label(format!("Each payday: {}", pay.format(sym)));
     let title = format!("{}’s take-home pay", p.name);
     let n = p.frequency.per_year();
+    let pid = p.id;
+    let can_schedule = pay.is_positive() && !crate::ui::edits::locked();
+    let mut accent = k.clone();
+    accent.c.text_base = if can_schedule { k.c.text_accent } else { k.c.text_muted };
+    let mut schedule_btn = rune_kit::Button::new("Schedule in Cash flow\u{2026}")
+        .variant(rune_kit::ButtonVariant::Ghost)
+        .control_size(rune_kit::ControlSize::Small)
+        .disabled(!can_schedule)
+        .on_press(crate::instant::switching(move |s: &mut App, tx: &mut Tx| s.open_schedule_from_pay(pid, tx)))
+        .build(&accent)
+        .key(format!("pay/schedule-income/{pid}"))
+        .ml(-9.0);
+    if !pay.is_positive() {
+        schedule_btn = schedule_btn.append_control_description("No positive take-home amount is available. Enter an amount yourself.");
+    }
     let left = col().w(left_w).min_w(0.0).gap(5.0).pt(2.0)
         .child(text(title.clone()).font(theme::body(14.0, 520.0, 19.0)).color(k.c.text_muted).role("heading")
             .single_line().truncate().help_when_truncated(title))
         .child(if pay.is_negative() { amount.color(theme::loss(k)) } else { amount })
         .child(text(format!("{} · {n} paydays", p.frequency.label())).font(k.ty.ui).color(k.c.text_muted)
-            .label(format!("{} paid {}, {n} paydays a year", p.name, p.frequency.words())));
+            .label(format!("{} paid {}, {n} paydays a year", p.name, p.frequency.words())))
+        .child(row().pt(3.0).child(schedule_btn));
     let salary = b.gross.format_whole(sym);
     let mut salary = text(salary).font(theme::body(14.0, 455.0, 18.0)).color(k.c.text_muted)
         .key("pay/salary").label(format!("Salary: {}", b.gross.format(sym))).shrink().min_w(0.0).truncate().single_line();
