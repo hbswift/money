@@ -8,7 +8,11 @@ use super::{OverviewPage, Tab};
 use crate::app::{App, Route};
 use crate::model::tiers::{AssetClass, Breakdown, ClassSplit, Tier};
 use crate::model::{AccountCategory, Balance, Data, Date, LEVEL, Money, household};
-use crate::testutil::{TempDir, frames, has_state, node, press, runtime, saved, shows_text, store, type_text};
+use crate::testutil::{TempDir, focused_key, frames, has_state, node, press, runtime, saved, shows_text, store, type_text};
+
+fn on(y: i32, m: u32, d: u32) -> Date {
+    Date::new(y, m, d).unwrap()
+}
 
 fn acc_id(d: &Data, name: &str) -> crate::model::AccountId {
     d.accounts.iter().find(|a| a.name == name).map(|a| a.id).unwrap_or_else(|| panic!("account {name}"))
@@ -399,4 +403,98 @@ fn empty_tier_and_balance_record_zero_work_cleanly() {
     assert!(shows_text(&tree, "No assets counted"));
     assert!(shows_text(&tree, "No debts counted"));
     assert!(shows_text(&tree, "$0.00"));
+}
+
+#[test]
+fn footnotes_compact_disclosures_empty_overdrafts_and_keyboard_actions() {
+    // 1. Customized credit debt, 3 customized loans, and partial retirement override footnotes.
+    let mut d = Data::new_file();
+    let chk = d.add_account("Checking", AccountCategory::Cash);
+    let visa = d.add_account("Visa", AccountCategory::CreditCard);
+    d.set_breakdown(visa, Some(Breakdown { starts_at: Some(Tier::Investable), asset_class: None, split: None }));
+    d.upsert_snapshot(on(2026, 11, 1), "", vec![
+        Balance { account: chk, amount: Money::from_units(1_000), by: Default::default() },
+        Balance { account: visa, amount: Money::from_units(-120), by: Default::default() },
+    ]);
+    let rep = d.net_worth_overview().unwrap();
+    let inv_fn = super::overview_pages::tier_footnote(&rep, Tier::Investable, "$", false);
+    assert!(inv_fn.contains("Visa adds to investable and total."), "got: {inv_fn}");
+    assert!(!inv_fn.contains("reduces investable"), "credit must not say reduces: {inv_fn}");
+    // Compact Total keeps substantive credit disclosure, while plain Home omits sidebar-Overview fallback.
+    let tot_compact = super::overview_pages::tier_footnote(&rep, Tier::Total, "$", true);
+    assert!(tot_compact.contains("Visa is in credit."), "compact Total keeps credit disclosure: {tot_compact}");
+    let home_rep = household::household().net_worth_overview().unwrap();
+    assert!(super::overview_pages::tier_footnote(&home_rep, Tier::Total, "$", true).is_empty());
+    assert!(!super::overview_pages::tier_footnote(&home_rep, Tier::Total, "$", false).is_empty());
+
+    // 3 customized loans included in Investable never say "excluded debts".
+    let mut d3 = Data::new_file();
+    let c3 = d3.add_account("Checking", AccountCategory::Cash);
+    let mut b3 = vec![Balance { account: c3, amount: Money::from_units(10_000), by: Default::default() }];
+    for name in ["Auto Loan", "Student Loan", "Personal Loan"] {
+        let id = d3.add_account(name, AccountCategory::Loan);
+        d3.set_breakdown(id, Some(Breakdown { starts_at: Some(Tier::Investable), asset_class: None, split: None }));
+        b3.push(Balance { account: id, amount: Money::from_units(500), by: Default::default() });
+    }
+    d3.upsert_snapshot(on(2026, 11, 1), "", b3);
+    let inv3 = super::overview_pages::tier_footnote(&d3.net_worth_overview().unwrap(), Tier::Investable, "$", false);
+    assert!(inv3.contains("3 customized debts reduce investable and total."), "got: {inv3}");
+    assert!(!inv3.contains("excluded debts"), "included loans must not say excluded: {inv3}");
+
+    // Partial retirement override on Home: 401(k) -> Liquid, Roth IRA stays Investable.
+    let mut dr = household::household();
+    let k401 = acc_id(&dr, "401(k)");
+    dr.set_breakdown(k401, Some(Breakdown { starts_at: Some(Tier::Liquid), asset_class: None, split: None }));
+    let liq_fn = super::overview_pages::tier_footnote(&dr.net_worth_overview().unwrap(), Tier::Liquid, "$", false);
+    assert!(liq_fn.contains("Roth IRA is outside liquid net worth."), "got: {liq_fn}");
+    assert!(!liq_fn.contains("Retirement accounts are outside liquid net worth."), "got: {liq_fn}");
+
+    // 2. Multiple overdrafts + no positive assets shows combined disclosure and Update balances… (not Add account…).
+    let mut d_od = Data::new_file();
+    let a1 = d_od.add_account("Checking", AccountCategory::Cash);
+    let a2 = d_od.add_account("Savings", AccountCategory::Cash);
+    let card = d_od.add_account("Visa", AccountCategory::CreditCard);
+    d_od.upsert_snapshot(on(2026, 11, 1), "", vec![
+        Balance { account: a1, amount: Money::from_units(-250), by: Default::default() },
+        Balance { account: a2, amount: Money::from_units(-100), by: Default::default() },
+        Balance { account: card, amount: Money::from_units(50), by: Default::default() },
+    ]);
+    let mut rt_od = runtime(App::scene(d_od, Route::NetWorth));
+    rt_od.frame(0.0);
+    let tree_od = rt_od.accessibility_json();
+    assert!(shows_text(&tree_od, "2 overdrawn accounts totaling $350.00"), "empty breakdown keeps overdraft disclosure");
+    assert!(rt_od.find("networth/overview/empty-update").is_some(), "active assets offer Update balances…");
+    // Return activates empty-state Update balances… button.
+    rt_od.update(|_, tx| tx.focus("networth/overview/empty-update", true));
+    frames(&mut rt_od, 2);
+    press(&mut rt_od, Key::Enter);
+    frames(&mut rt_od, 2);
+    assert!(rt_od.state.networth.update.is_some());
+
+    // 3. Return activates ‹ Overview back button; clicking unselected radio moves focus so Down cycles to next tier.
+    let mut rt = runtime(App::scene(household::household(), Route::NetWorth));
+    rt.frame(0.0);
+    rt.click("networth/overview/liquid");
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.networth.overview_page, Some(OverviewPage::Tier(Tier::Liquid)));
+    rt.update(|_, tx| tx.focus("networth/overview/back", true));
+    frames(&mut rt, 2);
+    press(&mut rt, Key::Enter);
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.networth.overview_page, None);
+
+    rt.click("networth/overview/review");
+    frames(&mut rt, 2);
+    let chk_id = acc_id(&rt.state.data, "Everyday Checking");
+    rt.click(&format!("networth/overview/review-change-{chk_id}"));
+    frames(&mut rt, 2);
+    rt.update(|_, tx| tx.focus("networth/choices/tier-0", true));
+    frames(&mut rt, 2);
+    rt.click("networth/choices/tier-1");
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.networth.choices.as_ref().unwrap().starts_at, Tier::Investable);
+    assert_eq!(focused_key(&rt).as_deref(), Some("networth/choices/tier-1"));
+    press(&mut rt, Key::Down);
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.networth.choices.as_ref().unwrap().starts_at, Tier::Total);
 }

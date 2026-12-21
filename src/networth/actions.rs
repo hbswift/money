@@ -448,10 +448,8 @@ impl App {
                 d.delete_snapshot(id);
                 d.prune_paid_in();
             });
-            if self.networth.compare.from == Some(id) {
+            if self.networth.compare.from == Some(id) || self.networth.compare.to == Some(id) {
                 self.networth.compare.from = None;
-            }
-            if self.networth.compare.to == Some(id) {
                 self.networth.compare.to = None;
             }
             self.networth.snapshots.clear_selection();

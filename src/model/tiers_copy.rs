@@ -33,19 +33,33 @@ impl OverviewReport {
             {
                 return format!("Your overdraft and {} reduce all three figures.", debts[0].name);
             }
-            if debts.is_empty() {
-                if overdrafts.len() == 1 {
-                    let scope = match overdrafts[0].3 {
-                        Tier::Liquid => "all three figures",
-                        Tier::Investable => "investable and total",
-                        Tier::Total => "total net worth only",
-                    };
-                    return format!("Your {} overdraft reduces {scope}.", overdrafts[0].1);
+            let od_sum: crate::model::Money = overdrafts.iter().map(|(_, _, m, _)| m.abs()).sum();
+            let od_sentence = if overdrafts.len() == 1 {
+                let scope = match overdrafts[0].3 {
+                    Tier::Liquid => "all three figures",
+                    Tier::Investable => "investable and total",
+                    Tier::Total => "total net worth only",
+                };
+                if debts.is_empty() {
+                    format!("Your {} overdraft reduces {scope}.", overdrafts[0].1)
+                } else {
+                    format!("Your {} overdraft ({}) also reduces {scope}.", overdrafts[0].1, od_sum.format(sym))
                 }
-                return format!("{} overdrawn accounts reduce net worth.", overdrafts.len());
+            } else if debts.is_empty() {
+                format!("{} overdrawn accounts totaling {} reduce net worth.", overdrafts.len(), od_sum.format(sym))
+            } else {
+                format!("{} overdrawn accounts totaling {} also reduce net worth.", overdrafts.len(), od_sum.format(sym))
+            };
+            if debts.is_empty() {
+                return od_sentence;
             }
-            return self.fallback_debt_summary(sym);
+            let base = self.liabilities_summary(debts, sym);
+            return format!("{base} {od_sentence}");
         }
+        self.liabilities_summary(debts, sym)
+    }
+
+    fn liabilities_summary(&self, debts: &[TierEntry], sym: &str) -> String {
         if debts.len() == 1 {
             let d = &debts[0];
             let scope = match d.starts_at {
@@ -80,13 +94,26 @@ impl OverviewReport {
     pub fn tier_membership_summary(&self, tier: Tier) -> String {
         let tr = self.tier(tier);
         let assets = summarize_entries(&tr.asset_entries, "asset", "assets");
-        let debts = summarize_entries(&tr.debt_entries, "debt", "debts");
-        match (assets, debts) {
-            (Some(a), Some(d)) => format!("Includes {a}, less {d}."),
-            (Some(a), None) => format!("Includes {a}, no debts."),
-            (None, Some(d)) => format!("No assets, less {d}."),
-            (None, None) => "No recorded accounts.".to_owned(),
+        let owed_list: Vec<TierEntry> = tr.debt_entries.iter().filter(|d| d.amount.is_positive()).cloned().collect();
+        let credit_list: Vec<TierEntry> = tr.debt_entries.iter().filter(|d| d.amount.is_negative()).cloned().collect();
+        let owed = summarize_entries(&owed_list, "debt", "debts");
+        let credit = summarize_entries(&credit_list, "credit", "credits");
+        let mut parts = Vec::new();
+        match assets {
+            Some(a) => parts.push(format!("Includes {a}")),
+            None if owed.is_some() || credit.is_some() => parts.push("No assets".to_owned()),
+            None => return "No recorded accounts.".to_owned(),
         }
+        if let Some(d) = owed {
+            parts.push(format!("less {d}"));
+        }
+        if let Some(c) = credit {
+            parts.push(format!("plus {c} credit"));
+        }
+        if parts.len() == 1 {
+            parts.push("no debts".to_owned());
+        }
+        format!("{}.", parts.join(", "))
     }
 
     fn fallback_debt_summary(&self, sym: &str) -> String {

@@ -459,17 +459,26 @@ fn classes_table(s: &App, k: &Kit, report: &OverviewReport, table_w: f32, stacke
 }
 
 fn no_positive_assets_empty(s: &App, k: &Kit, report: &OverviewReport) -> El {
+    let sym = s.symbol();
     let has_active_assets = s.data.active_accounts().any(|a| !a.is_liability());
     let has_archived_assets = s.data.accounts.iter().any(|a| a.archived && !a.is_liability());
     let only_debts = report.tier(Tier::Total).asset_entries.is_empty();
-    let msg = if only_debts {
-        "Debts still count above. Record a positive asset balance to see its share."
+    let msg = if !report.overdrawn_assets.is_empty() {
+        let n = report.overdrawn_assets.len();
+        let sum: Money = report.overdrawn_assets.iter().map(|(_, _, m, _)| m.abs()).sum();
+        if n == 1 {
+            format!("{} is {} below zero and has no slice. Record a balance above zero to see the asset breakdown.", report.overdrawn_assets[0].1, sum.format(sym))
+        } else {
+            format!("{n} overdrawn accounts totaling {} reduce net worth and have no slice. Record a balance above zero to see the asset breakdown.", sum.format(sym))
+        }
+    } else if only_debts {
+        "Debts still count above. Record a positive asset balance to see its share.".to_owned()
     } else {
-        "Record a balance above zero to see the asset breakdown."
+        "Record a balance above zero to see the asset breakdown.".to_owned()
     };
     let mut empty = EmptyState::new("No positive asset balances", msg).icon(&icons::NET_WORTH);
     if !s.read_only() {
-        if has_active_assets && !only_debts {
+        if has_active_assets {
             empty = empty.action("networth/overview/empty-update", "Update balances\u{2026}", |s: &mut App, _: &mut Tx| {
                 s.open_update_balances(None);
             });

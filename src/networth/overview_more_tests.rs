@@ -359,30 +359,39 @@ fn scroll_isolation_and_snapshot_deletion_compare_and_empty_landing() {
     frames(&mut rt, 2);
     assert_eq!(rt.scroll_offset_f64("networth/page").map(|(_, y)| y), Some(0.0));
 
-    // 2. Snapshot deletion repairs compare pair and deleting last snapshot resets tab to Overview.
+    // 2. Snapshot deletion repairs compare pair (5 snapshots Jan..May: deleting Feb or Mar resets to Apr vs May; deleting unrelated preserves pair).
     let mut d = Data::new_file();
     let chk = d.add_account("Checking", AccountCategory::Cash);
     let jan = d.upsert_snapshot(on(2026, 1, 1), "", vec![Balance { account: chk, amount: Money::from_units(1_000), by: Default::default() }]);
     let feb = d.upsert_snapshot(on(2026, 2, 1), "", vec![Balance { account: chk, amount: Money::from_units(2_000), by: Default::default() }]);
     let mar = d.upsert_snapshot(on(2026, 3, 1), "", vec![Balance { account: chk, amount: Money::from_units(3_000), by: Default::default() }]);
+    let apr = d.upsert_snapshot(on(2026, 4, 1), "", vec![Balance { account: chk, amount: Money::from_units(4_000), by: Default::default() }]);
+    let may = d.upsert_snapshot(on(2026, 5, 1), "", vec![Balance { account: chk, amount: Money::from_units(5_000), by: Default::default() }]);
     let mut app = App::scene(d, Route::NetWorth);
     app.networth.tab = Tab::Snapshots;
-    app.networth.compare.from = Some(jan);
-    app.networth.compare.to = Some(feb);
+    app.networth.compare.from = Some(feb);
+    app.networth.compare.to = Some(mar);
     let mut rt2 = runtime(app);
     rt2.frame(0.0);
     frames(&mut rt2, 5);
     rt2.state.unlanded = 0;
 
-    // Delete Jan while comparing Jan vs Feb -> picked falls back cleanly to (Feb, Mar), never (Feb, Feb).
+    // Delete unrelated Jan -> preserves Feb vs Mar.
     rt2.update(move |s, _| s.networth.delete_snapshot = Some(jan));
     frames(&mut rt2, 2);
     rt2.click("networth/delete-snapshot/confirm");
     frames(&mut rt2, 2);
     assert_eq!(super::table::picked(&rt2.state), Some((Some(feb), mar)));
 
-    // Delete Feb and Mar -> tab resets to Overview cleanly with unlanded == 0.
-    for id in [feb, mar] {
+    // Delete Feb while comparing Feb vs Mar -> resets to latest two (Apr, May).
+    rt2.update(move |s, _| s.networth.delete_snapshot = Some(feb));
+    frames(&mut rt2, 2);
+    rt2.click("networth/delete-snapshot/confirm");
+    frames(&mut rt2, 2);
+    assert_eq!(super::table::picked(&rt2.state), Some((Some(apr), may)));
+
+    // Delete remaining snapshots -> tab resets to Overview cleanly with unlanded == 0.
+    for id in [mar, apr, may] {
         rt2.update(move |s, _| s.networth.delete_snapshot = Some(id));
         frames(&mut rt2, 2);
         rt2.click("networth/delete-snapshot/confirm");
@@ -474,4 +483,8 @@ fn large_balances_largest_text_a11y_summary_and_virtualized_150_accounts() {
     frames(&mut rt_many, 2);
     assert!(rt_many.duplicate_keys().is_empty());
     assert!(rt_many.find("networth/overview/tier-asset-scroll").is_some(), "150 tier entries virtualized");
+    rt_many.update(|s, _| s.networth.overview_page = Some(OverviewPage::Class(AssetClass::Cash)));
+    frames(&mut rt_many, 2);
+    assert!(rt_many.duplicate_keys().is_empty());
+    assert!(rt_many.find("networth/overview/class-scroll").is_some(), "150 class contributors virtualized");
 }

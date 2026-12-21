@@ -61,6 +61,7 @@ pub struct ClassRow {
 pub struct ClassContributor {
     pub account: AccountId,
     pub name: String,
+    pub category: AccountCategory,
     pub place: String,
     pub archived: bool,
     pub carried: bool,
@@ -369,6 +370,7 @@ impl Data {
             out.push(ClassContributor {
                 account: a.id,
                 name: a.name.clone(),
+                category: a.category,
                 place: a.place.clone(),
                 archived: a.archived,
                 carried,

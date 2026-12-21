@@ -253,13 +253,18 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
             return portfolio::group_page(s, k, g, &p);
         }
     }
-    let active_overview_page = s.networth.overview_page.filter(|p| {
-        !matches!(p, OverviewPage::Class(c) if d.class_contributors(*c).is_empty())
-    });
-    if let Some(page_kind) = active_overview_page
+    if let Some(page_kind) = s.networth.overview_page
         && !d.snapshots.is_empty()
     {
-        return overview_pages::view(s, cx, k, page_kind, layer);
+        match page_kind {
+            OverviewPage::Class(c) => {
+                let contributors = d.class_contributors(c);
+                if !contributors.is_empty() {
+                    return overview_pages::view(s, cx, k, page_kind, Some(contributors), layer);
+                }
+            }
+            _ => return overview_pages::view(s, cx, k, page_kind, None, layer),
+        }
     }
     let header = header(s, k);
     if d.accounts.is_empty() {

@@ -12,7 +12,7 @@ use super::overview_class::class_page;
 use super::overview_review::review_page;
 use super::OverviewPage;
 use crate::app::App;
-use crate::model::tiers::{OverviewReport, Tier, TierEntry};
+use crate::model::tiers::{ClassContributor, OverviewReport, Tier, TierEntry};
 use crate::model::{AccountCategory, Money};
 use crate::ui::theme::{self, book_ink};
 use crate::ui::{MoneyText, Screen, TopBar, badges, buttons, icons, page};
@@ -21,7 +21,7 @@ use crate::ui::{MoneyText, Screen, TopBar, badges, buttons, icons, page};
 const VIRTUAL_THRESHOLD: usize = 24;
 
 /// Renders the currently open Overview sub-page.
-pub fn view(s: &App, cx: &mut rune::Cx<App>, k: &Kit, page_kind: OverviewPage, layer: &mut Vec<El>) -> Screen {
+pub fn view(s: &App, cx: &mut rune::Cx<App>, k: &Kit, page_kind: OverviewPage, contributors: Option<Vec<ClassContributor>>, layer: &mut Vec<El>) -> Screen {
     let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
     let width = crate::ui::page_width(cx.window_size().0, sidebar);
     let Some(report) = s.data.net_worth_overview() else {
@@ -29,7 +29,10 @@ pub fn view(s: &App, cx: &mut rune::Cx<App>, k: &Kit, page_kind: OverviewPage, l
     };
     match page_kind {
         OverviewPage::Tier(tier) => tier_page(s, k, &report, tier, width),
-        OverviewPage::Class(class) => class_page(s, k, &report, class, width),
+        OverviewPage::Class(class) => {
+            let list = contributors.unwrap_or_else(|| s.data.class_contributors(class));
+            class_page(s, k, &report, class, &list, width)
+        }
         OverviewPage::Review => review_page(s, k, &report, layer, width),
     }
 }
@@ -40,6 +43,7 @@ pub(super) fn back_bar(s: &App, k: &Kit, title: impl Into<String>) -> TopBar {
     link.c.icon_base = link.c.text_base;
     let back = buttons::back("Overview")
         .control_size(rune_kit::ControlSize::Regular)
+        .press_on_return(true)
         .help("Back to Net worth overview")
         .on_press(crate::instant::switching(|s: &mut App, _: &mut Tx| {
             s.networth.overview_tip = None;
@@ -308,7 +312,7 @@ fn tier_page(s: &App, k: &Kit, report: &OverviewReport, tier: Tier, width: f32) 
             .child(MoneyText::new(tr.net, sym).compact_if_huge().style(k.ty.ui_medium).column(k, amt_w).help(tr.net.format(sym))),
     );
 
-    let aside = tier_footnote(report, tier, sym);
+    let aside = tier_footnote(report, tier, sym, compact);
     let mut body = col().key("networth/overview/tier-page").w_full().gap(16.0).child(head);
     if let Some(w) = missing_notice(s, k, report, compact) {
         body = body.child(w);
@@ -316,7 +320,7 @@ fn tier_page(s: &App, k: &Kit, report: &OverviewReport, tier: Tier, width: f32) 
     body = body
         .child(col().w_full().gap(10.0).child(eq).child(text(statement).font(k.ty.ui).color(k.c.text_muted).wrap()))
         .child(table);
-    if !aside.is_empty() && !(compact && tier == Tier::Total) {
+    if !aside.is_empty() {
         body = body.child(
             row()
                 .key("networth/overview/tier-footnote")
@@ -330,7 +334,7 @@ fn tier_page(s: &App, k: &Kit, report: &OverviewReport, tier: Tier, width: f32) 
     back_bar(s, k, tier.title()).over(page(k, "networth-tier", crate::prices::banner(s, k).into_iter().chain([body])))
 }
 
-pub(super) fn tier_footnote(report: &OverviewReport, tier: Tier, sym: &str) -> String {
+pub(super) fn tier_footnote(report: &OverviewReport, tier: Tier, sym: &str, compact: bool) -> String {
     let tr = report.tier(tier);
     let mut bits = Vec::new();
     if tr.debts.is_negative() {
@@ -341,11 +345,12 @@ pub(super) fn tier_footnote(report: &OverviewReport, tier: Tier, sym: &str) -> S
         }
     }
     if tr.overdrafts.is_negative() {
-        let names: Vec<_> = report.overdrawn_assets.iter().filter(|(_, _, _, t)| tier.includes(*t)).map(|(_, n, _, _)| n.as_str()).collect();
-        if names.len() == 1 {
-            bits.push(format!("{} reduces assets. Only positive balances appear in the charts.", names[0]));
-        } else if names.len() > 1 {
-            bits.push(format!("{} overdrawn accounts reduce assets. Only positive balances appear in the charts.", names.len()));
+        let ods: Vec<_> = report.overdrawn_assets.iter().filter(|(_, _, _, t)| tier.includes(*t)).collect();
+        if ods.len() == 1 {
+            bits.push(format!("{} reduces assets. Only positive balances appear in the charts.", ods[0].1));
+        } else if ods.len() > 1 {
+            let sum: Money = ods.iter().map(|(_, _, m, _)| m.abs()).sum();
+            bits.push(format!("{} overdrawn accounts totaling {} reduce assets. Only positive balances appear in the charts.", ods.len(), sum.format(sym)));
         }
     }
     if !report.archived_recorded.is_empty() {
@@ -366,7 +371,7 @@ pub(super) fn tier_footnote(report: &OverviewReport, tier: Tier, sym: &str) -> S
     }
     match tier {
         Tier::Total => {
-            if bits.is_empty() {
+            if bits.is_empty() && !compact {
                 bits.push("This is the same net worth shown on the sidebar\u{2019}s Overview screen.".to_owned());
             }
         }
@@ -382,24 +387,40 @@ pub(super) fn tier_footnote(report: &OverviewReport, tier: Tier, sym: &str) -> S
                 Tier::Liquid => tr.debt_entries.iter().filter(|d| d.starts_at != Tier::default_for(d.category)).collect(),
                 Tier::Total => Vec::new(),
             };
-            if !custom_inc.is_empty() {
-                let scope = if tier == Tier::Investable { "investable and total" } else { "all three figures" };
-                bits.push(named_debts_sentence(&custom_inc, "reduce", scope));
+            let scope = if tier == Tier::Investable { "investable and total" } else { "all three figures" };
+            let (inc_credit, inc_owed): (Vec<&TierEntry>, Vec<&TierEntry>) = custom_inc.into_iter().partition(|d| d.amount.is_negative());
+            if !inc_owed.is_empty() {
+                bits.push(named_debts_sentence(&inc_owed, "customized debts", "reduce", scope));
             }
+            if !inc_credit.is_empty() {
+                bits.push(named_debts_sentence(&inc_credit, "customized credits", "add to", scope));
+            }
+            let has_custom_inc = !inc_owed.is_empty() || !inc_credit.is_empty();
 
             // Debts excluded from this tier, grouped accurately by their resolved starts_at.
             let inv_only: Vec<&TierEntry> = excluded_debts.iter().copied().filter(|d| d.starts_at == Tier::Investable).collect();
             let tot_only: Vec<&TierEntry> = excluded_debts.iter().copied().filter(|d| d.starts_at == Tier::Total).collect();
             if !inv_only.is_empty() {
-                bits.push(named_debts_sentence(&inv_only, "count toward", "investable and total"));
+                bits.push(named_debts_sentence(&inv_only, "excluded debts", "count toward", "investable and total"));
             }
             if !tot_only.is_empty() {
-                let verb = if !custom_inc.is_empty() { "reduce" } else { "count toward" };
+                let verb = if has_custom_inc && tot_only.iter().all(|d| !d.amount.is_negative()) { "reduce" } else { "count toward" };
                 bits.push(total_only_debts_sentence(all_debts, &tot_only, verb));
             }
 
-            if tier == Tier::Liquid && excluded_assets.iter().any(|a| a.category == AccountCategory::Retirement) {
-                bits.push("Retirement accounts are outside liquid net worth.".to_owned());
+            let excl_ret: Vec<&TierEntry> = excluded_assets.iter().copied().filter(|a| a.category == AccountCategory::Retirement).collect();
+            let all_ret_excluded = !excl_ret.is_empty()
+                && all_assets.iter().filter(|a| a.category == AccountCategory::Retirement).all(|a| !tier.includes(a.starts_at));
+            if tier == Tier::Liquid && !excl_ret.is_empty() {
+                if all_ret_excluded {
+                    bits.push("Retirement accounts are outside liquid net worth.".to_owned());
+                } else if excl_ret.len() == 1 {
+                    bits.push(format!("{} is outside liquid net worth.", excl_ret[0].name));
+                } else if excl_ret.len() == 2 {
+                    bits.push(format!("{} and {} are outside liquid net worth.", excl_ret[0].name, excl_ret[1].name));
+                } else {
+                    bits.push(format!("{} retirement accounts are outside liquid net worth.", excl_ret.len()));
+                }
             } else if !excluded_assets.is_empty() && bits.is_empty() {
                 let n = excluded_assets.len();
                 let all_tot = excluded_assets.iter().all(|a| a.starts_at == Tier::Total);
@@ -434,10 +455,11 @@ fn debt_display_name(d: &TierEntry, first: bool) -> &str {
     }
 }
 
-fn named_debts_sentence(list: &[&TierEntry], verb_plural: &str, scope: &str) -> String {
+fn named_debts_sentence(list: &[&TierEntry], many_noun: &str, verb_plural: &str, scope: &str) -> String {
     let verb = if list.len() == 1 {
         match verb_plural {
             "reduce" => "reduces",
+            "add to" => "adds to",
             _ => "counts toward",
         }
     } else {
@@ -453,7 +475,7 @@ fn named_debts_sentence(list: &[&TierEntry], verb_plural: &str, scope: &str) -> 
         format!("{joined} {verb} {scope}.")
     } else {
         let n = list.len();
-        format!("{n} excluded debts {verb_plural} {scope}.")
+        format!("{n} {many_noun} {verb_plural} {scope}.")
     }
 }
 
@@ -483,5 +505,5 @@ fn total_only_debts_sentence(all_debts: &[TierEntry], tot_only: &[&TierEntry], v
             return format!("Loans {verb_plural} total only.");
         }
     }
-    named_debts_sentence(tot_only, verb_plural, "total only")
+    named_debts_sentence(tot_only, "excluded debts", verb_plural, "total only")
 }

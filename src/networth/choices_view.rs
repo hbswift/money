@@ -99,10 +99,11 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .label(label_text)
             .checked(selected)
             .focusable(selected)
-            .on_press(move |s: &mut App, _: &mut Tx| {
+            .on_press(move |s: &mut App, tx: &mut Tx| {
                 let ed = editor(s);
                 ed.starts_at = t;
                 ed.stale_notice = None;
+                tx.focus(format!("networth/choices/tier-{i}"), false);
             })
             .child(circle.a11y_hidden())
             .child(text(t.scope_label()).font(k.ty.ui).color(k.c.text_base).grow(1.0))

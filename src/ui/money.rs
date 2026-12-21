@@ -168,8 +168,6 @@ impl MoneyText {
             .color(self.ink(k)).align(self.align).single_line();
         if self.compact && huge(self.amount) {
             el.label(self.words(false))
-        } else if self.compact {
-            el.description(self.words(false))
         } else {
             el
         }

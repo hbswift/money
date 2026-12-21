@@ -31,28 +31,19 @@ pub(super) const PAD: f32 = 12.0;
 /// is `None`.
 pub fn picked(s: &App) -> Option<(Option<SnapshotId>, SnapshotId)> {
     let d = &s.data;
-    let exists = |id: Option<SnapshotId>| id.filter(|id| d.snapshot(*id).is_some());
-    let from_pick = exists(s.networth.compare.from);
-    let to_pick = exists(s.networth.compare.to);
-    let mut to = to_pick.or_else(|| d.latest_snapshot().map(|x| x.id))?;
-    let mut from = if d.snapshots.len() > 1 {
-        if let Some(f) = from_pick {
-            Some(f)
-        } else {
-            let pos = d.snapshots.iter().position(|x| x.id == to).unwrap_or(0);
-            if let Some(prev) = pos.checked_sub(1).and_then(|i| d.snapshots.get(i)) {
-                Some(prev.id)
-            } else {
-                to = d.latest_snapshot().map(|x| x.id)?;
-                d.previous_snapshot().map(|x| x.id)
-            }
-        }
+    let missing_pick = s.networth.compare.from.is_some_and(|id| d.snapshot(id).is_none())
+        || s.networth.compare.to.is_some_and(|id| d.snapshot(id).is_none());
+    if missing_pick {
+        let to = d.latest_snapshot().map(|x| x.id)?;
+        let from = (d.snapshots.len() > 1).then(|| d.previous_snapshot().map(|x| x.id)).flatten();
+        return Some((from, to));
+    }
+    let to = s.networth.compare.to.or_else(|| d.latest_snapshot().map(|x| x.id))?;
+    let from = if d.snapshots.len() > 1 {
+        s.networth.compare.from.or_else(|| d.previous_snapshot().map(|x| x.id))
     } else {
         None
     };
-    if d.snapshots.len() > 1 && to_pick.is_none() && from == Some(to) {
-        from = d.previous_snapshot().map(|x| x.id);
-    }
     let date = |id: SnapshotId| d.snapshot(id).map(|x| x.date);
     match from {
         Some(f) if date(f) > date(to) => Some((Some(to), f)),

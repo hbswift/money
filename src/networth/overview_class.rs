@@ -1,24 +1,34 @@
 //! Asset-class detail page and fixed-split reconciliation under Net worth › Overview.
 
-use rune::{Align, El, Tx, col, el, icon, row, text};
+use std::rc::Rc;
+
+use rune::{Align, El, ScrollSpec, Tx, col, el, icon, row, text};
 use rune_kit::Kit;
 
 use super::overview::{class_color, missing_notice};
 use super::overview_pages::{account_lead, back_bar};
 use super::OverviewPage;
 use crate::app::App;
+use crate::model::Money;
 use crate::model::tiers::{AssetClass, ClassContributor, OverviewReport, Tier, format_bps};
-use crate::model::{AccountCategory, Money};
 use crate::ui::graphics::split_bar;
 use crate::ui::theme::{self, tabular};
 use crate::ui::{MoneyText, Screen, buttons, icons, page};
 
-pub(super) fn class_page(s: &App, k: &Kit, report: &OverviewReport, class: AssetClass, width: f32) -> Screen {
+const VIRTUAL_THRESHOLD: usize = 24;
+
+pub(super) fn class_page(
+    s: &App,
+    k: &Kit,
+    report: &OverviewReport,
+    class: AssetClass,
+    contributors: &[ClassContributor],
+    width: f32,
+) -> Screen {
     let sym = s.symbol();
     let compact = width < 720.0;
     let narrow = width < 520.0;
     let row_data = report.classes.iter().find(|r| r.class == class);
-    let contributors = s.data.class_contributors(class);
     let review_link = buttons::link(
         k,
         "networth/overview/review",
@@ -83,50 +93,7 @@ pub(super) fn class_page(s: &App, k: &Kit, report: &OverviewReport, class: Asset
     };
     let ro = s.read_only();
     let mut table = col().key("networth/overview/class-contributors").w_full().role("table").label(format!("{} accounts", class.label()));
-    if narrow {
-        let amt_w = ((width - 24.0) * 0.42).clamp(96.0, 140.0);
-        for c in &contributors {
-            let cat = s.data.account(c.account).map(|a| a.category).unwrap_or(AccountCategory::OtherAsset);
-            let mut top = row()
-                .w_full()
-                .gap(8.0)
-                .items_center()
-                .child(account_lead(k, cat, &c.name, &c.place, &[], c.archived, c.carried));
-            if !ro {
-                let aid = c.account;
-                let ret_key = format!("networth/overview/class-change-{aid}");
-                top = top.child(
-                    buttons::row_edit("Change\u{2026}")
-                        .press_on_return(true)
-                        .on_press(move |s: &mut App, _: &mut Tx| s.open_choices_direct(aid, Some(ret_key.clone())))
-                        .build(k)
-                        .label(format!("Change {} choices\u{2026}", c.name))
-                        .key(format!("networth/overview/class-change-{aid}")),
-                );
-            }
-            let liq_el = match c.liquid_part {
-                Some(m) => MoneyText::new(m, sym).compact_if_huge().align_start().column(k, amt_w).help(m.format(sym)),
-                None => text("\u{2014}").font(k.ty.ui).color(k.c.text_faint),
-            };
-            let stats = row()
-                .w_full()
-                .gap(12.0)
-                .items_center()
-                .flex_wrap()
-                .child(col().gap(2.0).child(small("Share used", false)).child(text(format_bps(c.share_bps)).font(tabular(k.ty.ui)).color(k.c.text_base)))
-                .child(col().gap(2.0).child(small("All assets", false)).child(MoneyText::new(c.all_part, sym).compact_if_huge().align_start().column(k, amt_w).help(c.all_part.format(sym))))
-                .child(col().gap(2.0).child(small("Liquid assets", false)).child(liq_el));
-            let r = col()
-                .key(format!("networth/overview/class-row-{}", c.account))
-                .w_full()
-                .py(8.0)
-                .gap(6.0)
-                .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
-                .child(top)
-                .child(stats);
-            table = table.child(r);
-        }
-    } else {
+    if !narrow {
         let amt_w = if compact { 112.0 } else { 142.0 };
         let mut head_row = row()
             .w_full()
@@ -142,40 +109,43 @@ pub(super) fn class_page(s: &App, k: &Kit, report: &OverviewReport, class: Asset
             head_row = head_row.child(el().w(84.0));
         }
         table = table.child(head_row);
-        for c in &contributors {
-            let cat = s.data.account(c.account).map(|a| a.category).unwrap_or(AccountCategory::OtherAsset);
-            let liq_el = match c.liquid_part {
-                Some(m) => MoneyText::new(m, sym).compact_if_huge().column(k, amt_w).help(m.format(sym)),
-                None => text("\u{2014}").font(k.ty.ui).color(k.c.text_faint).align(Align::End).w(amt_w),
-            };
-            let mut r = row()
-                .key(format!("networth/overview/class-row-{}", c.account))
-                .w_full()
-                .min_h(44.0)
-                .py(6.0)
-                .gap(12.0)
-                .items_center()
-                .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
-                .child(account_lead(k, cat, &c.name, &c.place, &[], c.archived, c.carried))
-                .child(text(format_bps(c.share_bps)).font(tabular(k.ty.ui)).color(k.c.text_base).align(Align::End).w(84.0))
-                .child(MoneyText::new(c.all_part, sym).compact_if_huge().column(k, amt_w).help(c.all_part.format(sym)))
-                .child(liq_el);
-            if !ro {
-                let aid = c.account;
-                let ret_key = format!("networth/overview/class-change-{aid}");
-                r = r.child(
-                    row().w(84.0).justify_end().child(
-                        buttons::row_edit("Change\u{2026}")
-                            .press_on_return(true)
-                            .on_press(move |s: &mut App, _: &mut Tx| s.open_choices_direct(aid, Some(ret_key.clone())))
-                            .build(k)
-                            .label(format!("Change {} choices\u{2026}", c.name))
-                            .key(format!("networth/overview/class-change-{aid}")),
-                    ),
-                );
-            }
-            table = table.child(r);
+    }
+    let amt_w = if narrow { ((width - 24.0) * 0.42).clamp(96.0, 140.0) } else if compact { 112.0 } else { 142.0 };
+    if contributors.len() <= VIRTUAL_THRESHOLD {
+        for c in contributors {
+            table = table.child(contributor_row(k, sym, c, ro, narrow, amt_w));
         }
+    } else {
+        let row_h = if narrow { 74.0 } else { 44.0 };
+        let items: Rc<Vec<ClassContributor>> = Rc::new(contributors.to_vec());
+        let (keys, kit, sym_rc) = (items.clone(), k.clone(), Rc::new(sym.to_owned()));
+        let vrows = col()
+            .key("networth/overview/class-rows")
+            .w_full()
+            .growth(rune::GrowthSpec::default())
+            .virtual_rows(
+                items.len(),
+                row_h,
+                move |_: &App, i| {
+                    keys.get(i)
+                        .map_or_else(|| format!("networth/overview/class-r-{i}"), |c| format!("networth/overview/class-row-{}", c.account))
+                        .into()
+                },
+                move |_: &App, i| match items.get(i) {
+                    Some(c) => contributor_row(&kit, &sym_rc, c, ro, narrow, amt_w),
+                    None => el().h(row_h),
+                },
+            );
+        table = table.child(
+            k.scroll_bar(
+                col()
+                    .key("networth/overview/class-scroll")
+                    .w_full()
+                    .h(row_h * 12.0)
+                    .scroll(ScrollSpec::default())
+                    .child(vrows),
+            ),
+        );
     }
 
     let mut body = col().key("networth/overview/class-page").w_full().gap(18.0).child(lead);
@@ -184,12 +154,58 @@ pub(super) fn class_page(s: &App, k: &Kit, report: &OverviewReport, class: Asset
     }
     body = body.child(figs).child(table);
 
-    // Split reconciliation blocks for split contributors.
-    let splits: Vec<&ClassContributor> = contributors.iter().filter(|c| c.split.is_some()).collect();
-    for c in &splits {
-        if let Some(sp) = c.split {
-            body = body.child(split_reconciliation(s, k, report, c, sp, narrow));
+    // Split reconciliation blocks for split contributors (virtualized when many).
+    let splits: Vec<ClassContributor> = contributors.iter().filter(|c| c.split.is_some()).cloned().collect();
+    if splits.len() <= VIRTUAL_THRESHOLD {
+        for c in &splits {
+            if let Some(sp) = c.split {
+                body = body.child(split_reconciliation(s, k, report, c, sp, narrow));
+            }
         }
+    } else {
+        let card_h = 200.0;
+        let items = Rc::new(splits.clone());
+        let (keys, kit, sym_rc) = (items.clone(), k.clone(), Rc::new(sym.to_owned()));
+        let colors: Rc<Vec<(rune::Color, rune::Color)>> = Rc::new(
+            items
+                .iter()
+                .map(|c| {
+                    let p = class_color(s, k, report, c.primary_class);
+                    let sc = c.split.map_or(p, |sp| class_color(s, k, report, sp.second_class));
+                    (p, sc)
+                })
+                .collect(),
+        );
+        let vcards = col()
+            .key("networth/overview/reconcile-rows")
+            .w_full()
+            .growth(rune::GrowthSpec::default())
+            .virtual_rows(
+                items.len(),
+                card_h,
+                move |_: &App, i| {
+                    keys.get(i)
+                        .map_or_else(|| format!("networth/overview/reconcile-r-{i}"), |c| format!("networth/overview/reconcile-{}", c.account))
+                        .into()
+                },
+                move |_: &App, i| match (items.get(i), colors.get(i)) {
+                    (Some(c), Some(&(p_col, s_col))) => match c.split {
+                        Some(sp) => split_reconciliation_colored(&kit, &sym_rc, c, sp, p_col, s_col, narrow),
+                        None => el().h(card_h),
+                    },
+                    _ => el().h(card_h),
+                },
+            );
+        body = body.child(
+            k.scroll_bar(
+                col()
+                    .key("networth/overview/reconcile-scroll")
+                    .w_full()
+                    .h(card_h * 3.0)
+                    .scroll(ScrollSpec::default())
+                    .child(vcards),
+            ),
+        );
     }
     if splits.is_empty() {
         let all_retirement_investable = class == AssetClass::Retirement
@@ -214,10 +230,87 @@ pub(super) fn class_page(s: &App, k: &Kit, report: &OverviewReport, class: Asset
     back_bar(s, k, class.label()).over(page(k, "networth-class", crate::prices::banner(s, k).into_iter().chain([body])))
 }
 
+fn contributor_row(k: &Kit, sym: &str, c: &ClassContributor, ro: bool, narrow: bool, amt_w: f32) -> El {
+    let small = |t: &str| text(t.to_owned()).font(k.ty.small).color(k.c.text_muted).single_line();
+    if narrow {
+        let mut top = row()
+            .w_full()
+            .gap(8.0)
+            .items_center()
+            .child(account_lead(k, c.category, &c.name, &c.place, &[], c.archived, c.carried));
+        if !ro {
+            let aid = c.account;
+            let ret_key = format!("networth/overview/class-change-{aid}");
+            top = top.child(
+                buttons::row_edit("Change\u{2026}")
+                    .press_on_return(true)
+                    .on_press(move |s: &mut App, _: &mut Tx| s.open_choices_direct(aid, Some(ret_key.clone())))
+                    .build(k)
+                    .label(format!("Change {} choices\u{2026}", c.name))
+                    .key(format!("networth/overview/class-change-{aid}")),
+            );
+        }
+        let liq_el = match c.liquid_part {
+            Some(m) => MoneyText::new(m, sym).compact_if_huge().align_start().column(k, amt_w).help(m.format(sym)),
+            None => text("\u{2014}").font(k.ty.ui).color(k.c.text_faint),
+        };
+        let stats = row()
+            .w_full()
+            .gap(12.0)
+            .items_center()
+            .flex_wrap()
+            .child(col().gap(2.0).child(small("Share used")).child(text(format_bps(c.share_bps)).font(tabular(k.ty.ui)).color(k.c.text_base)))
+            .child(col().gap(2.0).child(small("All assets")).child(MoneyText::new(c.all_part, sym).compact_if_huge().align_start().column(k, amt_w).help(c.all_part.format(sym))))
+            .child(col().gap(2.0).child(small("Liquid assets")).child(liq_el));
+        return col()
+            .key(format!("networth/overview/class-row-{}", c.account))
+            .w_full()
+            .py(8.0)
+            .gap(6.0)
+            .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
+            .child(top)
+            .child(stats);
+    }
+    let liq_el = match c.liquid_part {
+        Some(m) => MoneyText::new(m, sym).compact_if_huge().column(k, amt_w).help(m.format(sym)),
+        None => text("\u{2014}").font(k.ty.ui).color(k.c.text_faint).align(Align::End).w(amt_w),
+    };
+    let mut r = row()
+        .key(format!("networth/overview/class-row-{}", c.account))
+        .w_full()
+        .min_h(44.0)
+        .py(6.0)
+        .gap(12.0)
+        .items_center()
+        .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
+        .child(account_lead(k, c.category, &c.name, &c.place, &[], c.archived, c.carried))
+        .child(text(format_bps(c.share_bps)).font(tabular(k.ty.ui)).color(k.c.text_base).align(Align::End).w(84.0))
+        .child(MoneyText::new(c.all_part, sym).compact_if_huge().column(k, amt_w).help(c.all_part.format(sym)))
+        .child(liq_el);
+    if !ro {
+        let aid = c.account;
+        let ret_key = format!("networth/overview/class-change-{aid}");
+        r = r.child(
+            row().w(84.0).justify_end().child(
+                buttons::row_edit("Change\u{2026}")
+                    .press_on_return(true)
+                    .on_press(move |s: &mut App, _: &mut Tx| s.open_choices_direct(aid, Some(ret_key.clone())))
+                    .build(k)
+                    .label(format!("Change {} choices\u{2026}", c.name))
+                    .key(format!("networth/overview/class-change-{aid}")),
+            ),
+        );
+    }
+    r
+}
+
 fn split_reconciliation(s: &App, k: &Kit, report: &OverviewReport, c: &ClassContributor, sp: crate::model::tiers::ClassSplit, narrow: bool) -> El {
-    let sym = s.symbol();
     let p_col = class_color(s, k, report, c.primary_class);
     let s_col = class_color(s, k, report, sp.second_class);
+    split_reconciliation_colored(k, s.symbol(), c, sp, p_col, s_col, narrow)
+}
+
+fn split_reconciliation_colored(k: &Kit, sym: &str, c: &ClassContributor, sp: crate::model::tiers::ClassSplit, p_col: rune::Color, s_col: rune::Color, narrow: bool) -> El {
     let p_ratio = f64::from(sp.primary_bps()) / 10_000.0;
     let s_ratio = f64::from(sp.share_bps) / 10_000.0;
     let amt_w = if narrow { 116.0 } else { 140.0 };

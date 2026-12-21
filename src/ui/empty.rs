@@ -45,7 +45,7 @@ impl EmptyState {
     pub fn action<S: 'static>(mut self, key: &str, label: &str, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
         let (key, label, glyph) = (key.to_owned(), label.to_owned(), self.glyph);
         self.action = Some(Box::new(move |k: &Kit| {
-            let b = Button::new(label).variant(ButtonVariant::Contrast).disabled(super::edits::locked()).on_press(f);
+            let b = Button::new(label).variant(ButtonVariant::Contrast).press_on_return(true).disabled(super::edits::locked()).on_press(f);
             match glyph { Some(g) => b.icon(g), None => b }.build(k).key(key)
         }));
         self
@@ -55,7 +55,7 @@ impl EmptyState {
     /// screen's main one (the Backups page's "Import a Money file…").
     pub fn neutral_action<S: 'static>(mut self, key: &str, label: &str, glyph: &'static Icon, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
         let (key, label) = (key.to_owned(), label.to_owned());
-        self.action = Some(Box::new(move |k: &Kit| Button::new(label).variant(ButtonVariant::Neutral).icon(glyph).disabled(super::edits::locked()).on_press(f).build(k).key(key)));
+        self.action = Some(Box::new(move |k: &Kit| Button::new(label).variant(ButtonVariant::Neutral).icon(glyph).press_on_return(true).disabled(super::edits::locked()).on_press(f).build(k).key(key)));
         self
     }
 

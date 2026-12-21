@@ -1,6 +1,6 @@
 use super::*;
 use crate::books::folder::{ReadError, parse};
-use crate::model::{AccountCategory, AccountId, Balance, Data, Date, LEVEL, Money, household};
+use crate::model::{AccountCategory, AccountId, Balance, Data, Date, LEVEL, Money, Snapshot, SnapshotId, household};
 
 fn on(y: i32, m: u32, d: u32) -> Date {
     Date::new(y, m, d).unwrap()
@@ -303,4 +303,89 @@ fn recorded_zero_coexists_with_blank_active_account_on_latest_snapshot() {
     assert_eq!(rep.tier(Tier::Liquid).asset_entries.len(), 1);
     assert_eq!(rep.tier(Tier::Liquid).asset_entries[0].account, zero_acc);
     assert!(rep.classes.is_empty(), "$0.00 balance gets no pie slice");
+}
+
+#[test]
+fn duplicate_snapshot_id_is_deduplicated_on_normalize() {
+    let mut d = Data::new_file();
+    let chk = d.add_account("Checking", AccountCategory::Cash);
+    let sav = d.add_account("Savings", AccountCategory::Cash);
+    let jan_id = d.upsert_snapshot(
+        on(2026, 1, 1),
+        "",
+        vec![
+            Balance { account: chk, amount: Money::from_units(100), by: Default::default() },
+            Balance { account: sav, amount: Money::from_units(50), by: Default::default() },
+        ],
+    );
+    d.snapshots.push(Snapshot {
+        id: jan_id,
+        date: on(2026, 2, 1),
+        note: String::new(),
+        balances: vec![Balance { account: chk, amount: Money::from_units(200), by: Default::default() }],
+    });
+    d.normalize();
+    assert_eq!(d.snapshots.len(), 2);
+    assert_ne!(d.snapshots[0].id, d.snapshots[1].id, "duplicate snapshot IDs across dates are made unique");
+    let latest = d.latest_snapshot().unwrap();
+    assert_eq!(latest.date, on(2026, 2, 1));
+    assert_eq!(latest.id, jan_id, "latest snapshot retains its id");
+    assert_eq!(d.snapshot(latest.id).unwrap().date, on(2026, 2, 1));
+    let rep = d.net_worth_overview().unwrap();
+    assert_eq!(rep.snapshot_id, latest.id);
+    assert_eq!(rep.tier(Tier::Total).net, Money::from_units(200));
+
+    // Even u64::MAX duplicate IDs terminate and deduplicate safely.
+    d.snapshots[0].id = SnapshotId(u64::MAX);
+    d.snapshots[1].id = SnapshotId(u64::MAX);
+    d.normalize();
+    assert_ne!(d.snapshots[0].id, d.snapshots[1].id);
+    assert_eq!(d.latest_snapshot().unwrap().id, SnapshotId(u64::MAX));
+}
+
+#[test]
+fn overdraft_and_credit_debt_copy_stays_accurate() {
+    // 1. Overdraft with default debts keeps the category debt rule and appends the overdraft clause.
+    let mut d = household::household();
+    let chk = acc_id(&d, "Everyday Checking");
+    if let Some(last) = d.snapshots.last_mut()
+        && let Some(b) = last.balances.iter_mut().find(|b| b.account == chk)
+    {
+        b.amount = Money::from_units(-50);
+    }
+    let summary = d.net_worth_overview().unwrap().debt_summary("$");
+    assert!(summary.contains("Credit cards reduce all three figures. Loans and mortgages reduce total only."), "summary: {summary}");
+    assert!(summary.contains("Everyday Checking overdraft ($50.00)"), "summary: {summary}");
+
+    // 2. Multiple overdrafts with no debts include count and combined amount.
+    let mut d2 = Data::new_file();
+    let a1 = d2.add_account("Checking", AccountCategory::Cash);
+    let a2 = d2.add_account("Savings", AccountCategory::Cash);
+    d2.upsert_snapshot(
+        on(2026, 11, 1),
+        "",
+        vec![
+            Balance { account: a1, amount: Money::from_units(-250), by: Default::default() },
+            Balance { account: a2, amount: Money::from_units(-100), by: Default::default() },
+        ],
+    );
+    assert_eq!(d2.net_worth_overview().unwrap().debt_summary("$"), "2 overdrawn accounts totaling $350.00 reduce net worth.");
+
+    // 3. Customized credit debt says "plus ... credit", never "less".
+    let mut d3 = Data::new_file();
+    let c = d3.add_account("Checking", AccountCategory::Cash);
+    let v = d3.add_account("Visa", AccountCategory::CreditCard);
+    d3.set_breakdown(v, Some(Breakdown { starts_at: Some(Tier::Investable), asset_class: None, split: None }));
+    d3.upsert_snapshot(
+        on(2026, 11, 1),
+        "",
+        vec![
+            Balance { account: c, amount: Money::from_units(1_000), by: Default::default() },
+            Balance { account: v, amount: Money::from_units(-120), by: Default::default() },
+        ],
+    );
+    let rep3 = d3.net_worth_overview().unwrap();
+    assert_eq!(rep3.tier(Tier::Investable).net, Money::from_units(1_120));
+    let mem = rep3.tier_membership_summary(Tier::Investable);
+    assert_eq!(mem, "Includes Checking, plus Visa credit.");
 }

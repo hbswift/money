@@ -285,6 +285,17 @@ impl Data {
             }
         }
         self.snapshots = deduped;
+        self.next_id = self.next_id.max(self.max_record_id().saturating_add(1));
+        // Ensure every snapshot has a unique id (a hand-edited file could repeat an id on two
+        // different dates). Walk newest-first so the latest snapshot keeps its id.
+        let mut seen_snap_ids = std::collections::HashSet::with_capacity(self.snapshots.len());
+        for i in (0..self.snapshots.len()).rev() {
+            if !seen_snap_ids.insert(self.snapshots[i].id) {
+                let fresh = SnapshotId(self.new_id());
+                self.snapshots[i].id = fresh;
+                seen_snap_ids.insert(fresh);
+            }
+        }
         for a in &mut self.accounts {
             a.normalize_breakdown();
         }
