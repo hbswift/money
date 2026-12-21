@@ -48,3 +48,7 @@ impl Layout {
             .child(second.w(0.0).grow(1.0).min_w(0.0))
     }
 }
+
+#[cfg(test)]
+#[path = "layout_tests.rs"]
+mod tests;
