@@ -98,10 +98,10 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .field(category)
         .field(balance)
         .field(place)
-        .submit("Add account", |s: &mut App, _: &mut Tx| {
+        .submit("Add account", crate::instant::switching(|s: &mut App, _: &mut Tx| {
             s.submit_add_account();
-        })
-        .secondary("Add another", |s: &mut App, tx: &mut Tx| s.submit_add_account_and_stay(tx))
+        }))
+        .secondary("Add another", crate::instant::switching(|s: &mut App, tx: &mut Tx| s.submit_add_account_and_stay(tx)))
         .on_cancel(|s: &mut App, _: &mut Tx| s.cancel_add_account());
     if let Some(last) = form.added.last().and_then(|id| s.data.account(*id)) {
         dialog = dialog.saved(Some(added_line(s, last, form.added.len()))).description(KEPT).cancel_label("Done");

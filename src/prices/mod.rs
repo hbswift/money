@@ -348,7 +348,7 @@ pub fn banner(s: &App, k: &Kit) -> Option<El> {
             let (headline, notes, good) = summary(s, r);
             let mut actions = Vec::new();
             if s.can_undo_refresh() {
-                actions.push(small("Undo").on_press(|s: &mut App, _: &mut Tx| s.undo_refresh()).build(k).key("prices/banner/undo"));
+                actions.push(small("Undo").on_press(crate::instant::switching(|s: &mut App, _: &mut Tx| s.undo_refresh())).build(k).key("prices/banner/undo"));
             }
             actions.push(small("Dismiss").on_press(|s: &mut App, _: &mut Tx| s.dismiss_prices()).build(k).key("prices/banner/dismiss"));
             let (glyph, ink) = if good && notes.is_empty() { (&icons::OK_CIRCLE, crate::ui::gain(k)) } else { (&icons::WARNING, k.c.warning.fg) };

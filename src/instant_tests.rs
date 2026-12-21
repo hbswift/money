@@ -527,6 +527,54 @@ fn holding_kind_switches_land_after_unrecorded_account_delete_and_ignore_off_scr
     assert!(!still_moving(&mut rt).is_empty(), "the edit dialog keeps its normal closing motion");
 }
 
+/// Undoing a price refresh that removes the last snapshot, or adding an account with a starting
+/// balance that creates the first snapshot while Holdings has an active kind filter, lands at once.
+#[test]
+fn undo_refresh_and_add_account_land_when_toggling_filtered_holdings_snapshot_visibility() {
+    use crate::model::portfolio::KindKey;
+    let (_, setup) = crate::scenes().into_iter().find(|(n, _)| *n == "networth-refreshed").expect("networth-refreshed scene");
+    let mut app = App::scene(crate::model::Data::new_file(), Route::NetWorth);
+    setup(&mut app);
+    // Keep only the refreshed snapshot (and make undo remove it cleanly).
+    let refreshed = app.data.snapshots.last().cloned().expect("refreshed snapshot");
+    let undo_ids: Vec<_> = app.data.snapshots.iter().filter(|s| s.id != refreshed.id).map(|s| s.id).collect();
+    for id in undo_ids {
+        app.data.delete_snapshot(id);
+    }
+    app.networth.tab = crate::networth::Tab::Holdings;
+    app.networth.portfolio.kind = Some(KindKey::Ticker);
+    let mut rt = start_with(app);
+    // Step 1: Undo removes the last snapshot while filtered Holdings is shown.
+    click_then_release(&mut rt, "prices/banner/undo");
+    assert!(rt.state.data.snapshots.is_empty(), "undo removed the last snapshot");
+    assert_lands(&mut rt, "Undo removing the last snapshot on filtered Holdings");
+
+    // Step 2: Add account with an opening balance restores the first snapshot.
+    arrange(&mut rt, |s, _| {
+        s.open_add_account();
+        if let Some(f) = &mut s.networth.add {
+            f.name.set_text("Reserve Cash");
+            f.balance.set_text("1000");
+        }
+    });
+    click_then_release(&mut rt, "networth/add/submit");
+    assert_eq!(rt.state.data.snapshots.len(), 1);
+    assert_lands(&mut rt, "Add account restoring the first snapshot on filtered Holdings");
+
+    // Step 3: Add another with an opening balance from a zero-snapshot state also lands.
+    arrange(&mut rt, |s, _| {
+        s.data.snapshots.clear();
+        s.open_add_account();
+        if let Some(f) = &mut s.networth.add {
+            f.name.set_text("Second Cash");
+            f.balance.set_text("500");
+        }
+    });
+    click_then_release(&mut rt, "networth/add/secondary");
+    assert_eq!(rt.state.data.snapshots.len(), 1);
+    assert_lands(&mut rt, "Add another restoring the first snapshot on filtered Holdings");
+}
+
 /// The first of two people deleted while Pay shows them without one chosen: the page shows
 /// the other person at once.
 #[test]
