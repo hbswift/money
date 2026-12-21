@@ -37,11 +37,11 @@ pub fn view(s: &App, k: &Kit, width: f32, room: f32) -> El {
     let heading = if small { 30.0 } else { 42.0 };
     let title = theme::body(heading, 700.0, heading * 1.18).tracking(-0.018 * heading);
     let intro = col().w(side).h_full().items_center().justify_center().pt(34.0)
-        .fill(theme::pair(k, "#d1e5ff", "#07152b"))
+        .fill(theme::pair(k, "#d1e5ff", "#142035"))
         .radial_gradient([0.43, 0.46], [side * 0.85, room.max(1.0) * 0.74], [
-            (0.0, theme::pair(k, "#ffffff", "#2e64aa")),
-            (0.5, theme::pair(k, "#ebf3ff", "#112f59")),
-            (1.0, theme::pair(k, "#cbdffd", "#061328")),
+            (0.0, theme::pair(k, "#ffffff", "#345782")),
+            (0.5, theme::pair(k, "#ebf3ff", "#1b3454")),
+            (1.0, theme::pair(k, "#cbdffd", "#121e30")),
         ])
         .child(super::journal::illustration(k, first.color, first.icon, size))
         .child(row().items_center().gap(if small { 6.0 } else { 8.0 }).mt(if small { 16.0 } else { 29.0 })
@@ -49,7 +49,7 @@ pub fn view(s: &App, k: &Kit, width: f32, room: f32) -> El {
             .child(text("Welcome to Money").font(title).color(k.c.text_base).role("heading")))
         .child(text("Each book keeps a separate set of finances in one file on your Mac.")
             .font(if small { theme::body(16.0, 430.0, 22.0) } else { theme::body(20.0, 430.0, 27.0) })
-            .color(theme::pair(k, "#39465b", "#bdcde4")).align(Align::Center).wrap()
+            .color(theme::pair(k, "#39465b", "#c1d2e9")).align(Align::Center).wrap()
             .w(if small { 285.0 } else { 355.0 }).mt(12.0));
 
     let mut form = k.clone();
@@ -130,9 +130,14 @@ fn colors(k: &Kit, chosen: BookColor, small: bool) -> El {
     let swatches = BookColor::ALL.into_iter().map(|color| {
         let selected = color == chosen;
         let (top, base) = theme::cover(color);
+        // Keep the deepest end of the cover gradient distinct from the slate page.
+        let base = if k.dark { base.mix(theme::book_ink(k, color), 0.2) } else { base };
         let mut dot = row().size(size - 8.0, size - 8.0).radius(size * 0.5)
             .gradient(top.mix(base, 0.6), base).center().a11y_hidden();
-        if selected { dot = dot.child(icon(&icons::CHECK, size * 0.55).color(k.c.white)); }
+        if selected {
+            let ink = if k.dark && color == BookColor::Amber { k.c.bg_deep } else { k.c.white };
+            dot = dot.child(icon(&icons::CHECK, size * 0.55).color(ink));
+        }
         let mut choice = row().key(format!("first/color/{}", color.id()))
             .size(size, size).radius(size * 0.5).center()
             .role("radio").label(color.name()).checked(selected).focusable(true)

@@ -63,7 +63,7 @@ fn shade(k: &Kit, i: usize) -> Color {
 }
 
 fn unallocated_ink(k: &Kit) -> Color {
-    theme::pair(k, "#dce3ec", "#525d70")
+    theme::pair(k, "#dce3ec", "#6d7f97")
 }
 
 /// Which columns fit.

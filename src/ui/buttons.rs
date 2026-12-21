@@ -88,15 +88,15 @@ pub fn form_danger(label: impl Into<String>) -> Button {
 /// accessible red ink in both light and dark themes.
 pub fn danger_tinted_kit(k: &Kit) -> Kit {
     let mut red = k.clone();
-    let ink = theme::pair(k, "#b82d2a", "#ff8c87");
-    let border = theme::pair(k, "#cb3a37", "#ff847e").alpha(if k.dark { 0.42 } else { 0.34 });
-    let shade = theme::pair(k, "#991b1b", "#000000").alpha(if k.dark { 0.22 } else { 0.08 });
-    red.c.bg_button_neutral = theme::pair(k, "#fdeceb", "#3b2326");
+    let ink = theme::pair(k, "#b82d2a", "#ffaaa4");
+    let border = theme::pair(k, "#cb3a37", "#ff9993").alpha(if k.dark { 0.42 } else { 0.34 });
+    let shade = theme::pair(k, "#991b1b", "#030c1b").alpha(if k.dark { 0.22 } else { 0.08 });
+    red.c.bg_button_neutral = theme::pair(k, "#fdeceb", "#422b38");
     red.c.text_base = ink;
     red.c.icon_base = ink;
     red.c.danger.fg = ink;
-    red.c.hover = k.c.danger.fg.alpha(if k.dark { 0.16 } else { 0.10 });
-    red.c.pressed = k.c.danger.fg.alpha(if k.dark { 0.24 } else { 0.16 });
+    red.c.hover = k.c.danger.fg.alpha(if k.dark { 0.12 } else { 0.10 });
+    red.c.pressed = k.c.danger.fg.alpha(if k.dark { 0.18 } else { 0.16 });
     red.elevation.button_neutral = vec![
         Shadow { spread: 0.75, color: border, ..Default::default() },
         Shadow { y: 1.0, blur: 3.0, color: shade, ..Default::default() },

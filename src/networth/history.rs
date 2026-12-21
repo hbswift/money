@@ -8,7 +8,7 @@ use rune_kit::{Cell, Kit, Table, TableColumn};
 use crate::app::App;
 use crate::model::SnapshotId;
 use crate::model::accounts::HistoryEntry;
-use crate::ui::{ConfirmDialog, MoneyText, buttons, section};
+use crate::ui::{ConfirmDialog, MoneyText, buttons, section, theme};
 
 /// Rows the snapshot list shows before it scrolls.
 const VISIBLE_ROWS: usize = 10;
@@ -47,6 +47,7 @@ fn list(s: &App, k: &Kit, history: &[HistoryEntry]) -> El {
     // Newest first: row i is history[n - 1 - i].
     let entry = |s: &App, i: usize| s.data.snapshots.len().checked_sub(i + 1).and_then(|j| s.data.history_at(j));
     let kk = k.clone();
+    let style = theme::table_style(k);
     let table = Table::new(
         |s: &App| &s.networth.snapshots,
         |s: &mut App| &mut s.networth.snapshots,
@@ -56,7 +57,7 @@ fn list(s: &App, k: &Kit, history: &[HistoryEntry]) -> El {
             Cow::Owned(n.checked_sub(i + 1).and_then(|j| s.data.snapshots.get(j)).map(|x| x.id.to_string()).unwrap_or_default())
         },
     )
-    .name("Snapshots")
+    .name("Snapshots").style(style)
     .column(TableColumn::new("date", "Date").width(120.0).resizable(false))
     .column(TableColumn::new("note", "Note").flex(1.0).min(80.0).resizable(false))
     .column(TableColumn::new("by", "Recorded by").width(190.0).min(100.0).resizable(false))
@@ -81,7 +82,6 @@ fn list(s: &App, k: &Kit, history: &[HistoryEntry]) -> El {
         }
     })
     .build(s, k);
-    let style = rune_kit::TableStyle::from_kit(k);
     let height = style.header_height + style.row_height * n.clamp(1, VISIBLE_ROWS) as f32 + 2.0;
     let body = col()
         .w_full()

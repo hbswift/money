@@ -73,7 +73,7 @@ pub fn section(k: &Kit, key: &str, title: &str, trailing: Option<El>, body: El) 
 
 /// An empty card: rounded, filled and outlined like every block on a page.
 pub fn card(k: &Kit) -> El {
-    let ink = super::theme::pair(k, "#243654", "#000000");
+    let ink = super::theme::pair(k, "#243654", "#030c1b");
     col().w_full().radius(k.radius.lg).fill(card_fill(k)).border(1.0, k.c.border_weak)
         .box_shadow(Shadow { y: 1.0, blur: 2.0, color: ink.alpha(0.055), ..Default::default() })
         .box_shadow(Shadow { y: 5.0, blur: 15.0, color: ink.alpha(0.045), ..Default::default() })

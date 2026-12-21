@@ -300,7 +300,7 @@ fn line_row(s: &App, k: &Kit, before: Option<&Snapshot>, l: &BalanceLine, first:
     let mut look = k.clone();
     let changed = value.is_some() && value != old;
     if !l.amount.edit.focused {
-        look.c.bg_base = if changed { theme::selected(k) } else { theme::pair(k, "#f6f8fb", "#2a2e35") };
+        look.c.bg_base = if changed { theme::selected(k) } else { theme::pair(k, "#f6f8fb", "#303f55") };
     }
     look.ty.ui_compact = theme::body(13.2, if changed { 580.0 } else { 490.0 }, 17.0);
     look.elevation = look.elevation.with_input([rune::Shadow {

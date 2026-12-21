@@ -23,10 +23,11 @@ pub fn is_stay_chord(ev: &KeyEvent) -> bool {
     ev.key == Key::Enter && ev.mods.cmd && !ev.mods.shift && !ev.mods.alt
 }
 
-/// `b` with `keys` printed after its label, in the button's own ink, fainter.
+/// `b` with `keys` printed after its label, in the button's own ink.
 fn keycap(b: Button, k: &Kit, keys: &'static str) -> Button {
     let style = k.ty.ui_compact;
-    b.trailing_with(move |ink| text(keys).font(style).color(rune::Color { a: ink.a * 0.62, ..ink }).a11y_hidden())
+    let opacity = if k.dark { 1.0 } else { 0.62 };
+    b.trailing_with(move |ink| text(keys).font(style).color(rune::Color { a: ink.a * opacity, ..ink }).a11y_hidden())
 }
 
 type Handler<S> = Rc<dyn Fn(&mut S, &mut Tx)>;
@@ -309,7 +310,7 @@ impl<S: 'static> FormDialog<S> {
                 rune::Shadow { y: 20.0, blur: 58.0, color: k.c.black.alpha(if k.dark { 0.5 } else { 0.20 }), ..Default::default() },
             ];
             if let Some(m) = &mut look.metrics.dialog {
-                m.fill = Some(theme::pair(k, "#f6f7f9", "#26292f"));
+                m.fill = Some(theme::pair(k, "#f6f7f9", "#2d3b50"));
                 m.border_color = Some(theme::pair(k, "#18243b", "#ffffff").alpha(0.16));
             }
             closes(d, &self.cancel).build(&look, layer);

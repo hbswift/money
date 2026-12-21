@@ -66,7 +66,7 @@ fn nav_row(s: &App, k: &Kit, route: Route, label: &str, glyph: &'static rune::Ic
     let selected = s.route == route;
     let mut nav = k.clone();
     let ink = theme::book_ink(k, s.book_color());
-    nav.c.text_muted = theme::pair(k, "#303b4c", "#dfe5f0");
+    nav.c.text_muted = theme::pair(k, "#303b4c", "#dce6f6");
     nav.c.text_base = if k.dark { ink.mix(k.c.white, 0.17) } else { ink.mix(k.c.black, 0.32) };
     let glyph_ink = if selected { nav.c.text_base } else { nav.c.text_muted };
     let row = SidebarRow::new(label)
@@ -346,10 +346,10 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
         .reduced_motion(cx.is_reduced_motion())
         .build(&shell)
         .linear_gradient(164f32.to_radians(), [
-            (0.0, theme::pair(&k, "#f8fcff", "#1c304a")),
-            (0.35, theme::pair(&k, "#ebf1fa", "#171f2b")),
-            (0.72, theme::pair(&k, "#e3edf9", "#151a22")),
-            (1.0, theme::pair(&k, "#d2e4fb", "#101925")),
+            (0.0, theme::pair(&k, "#f8fcff", "#20344f")),
+            (0.35, theme::pair(&k, "#ebf1fa", "#182336")),
+            (0.72, theme::pair(&k, "#e3edf9", "#151f2e")),
+            (1.0, theme::pair(&k, "#d2e4fb", "#111c2c")),
         ]);
     // Keep the toggle first for both Tab and accessibility. It paints
     // above the split's drag region, still below menus and dialogs.
