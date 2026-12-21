@@ -1,13 +1,16 @@
 //! Net worth: accounts, balance updates, snapshots and their comparison.
 //!
-//! The page: the toolbar (Add account, Update balances); a block always on screen with net
-//! worth on the later of two snapshots, its change since the earlier, assets and liabilities,
-//! and the history chart marking the two; then two tabs:
+//! The page: the toolbar (Add account, Update balances) and fixed view row (**Accounts**,
+//! **Snapshots**, **Saved vs grew**, **Holdings**); a block always on screen with net worth on
+//! the later of two snapshots, its change since the earlier, assets and liabilities, and the
+//! history chart marking the two; then the selected view's section:
 //! - **Accounts** (`table.rs`): one table that is also the comparison. Pick any two snapshots
 //!   (default: the latest and the one before) and every account shows both balances, the
 //!   change and a year's trend, with assets, liabilities and net worth as total rows. A row
 //!   opens the account, its chart and any holdings.
 //! - **Snapshots** (`history.rs`): every snapshot, with edit and delete.
+//! - **Saved vs grew** (`saved.rs`): net paid in against growth and costs between two snapshots.
+//! - **Holdings** (`portfolio.rs`): every holding across the book's accounts.
 //!
 //! Before the first snapshot the block and tabs give way to a prompt to record balances.
 //! Arithmetic lives in `model/accounts.rs`; these views only format and lay out.
@@ -65,7 +68,7 @@ use crate::app::App;
 use crate::model::{AccountId, SnapshotId};
 use crate::ui::{EmptyState, Screen, TopBar, buttons, icons, page};
 
-/// The views under the headline figures.
+/// Net worth's views in the fixed row under the toolbar.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tab {
     #[default]

@@ -103,7 +103,7 @@ fn the_sidebar_toggle_is_first_in_the_accessibility_tree_and_clickable_in_both_p
 
 #[test]
 fn every_control_has_a_name() {
-    for route in [Route::NetWorth, Route::Expenses, Route::Projections, Route::Settings] {
+    for route in [Route::NetWorth, Route::Expenses, Route::CashFlow, Route::Projections, Route::Settings] {
         let rt = open(route);
         let tree = rt.accessibility_json();
         let unnamed = find(&tree, &|n| {

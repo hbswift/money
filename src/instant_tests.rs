@@ -213,6 +213,13 @@ fn detail_pages_switch_views_from_the_fixed_row_at_once() {
         s.networth.tab = Tab::Holdings;
         s.networth.portfolio.group = Some("ticker:VTI".into());
     });
+    click_then_release(&mut rt, "networth/tabs/segment3");
+    assert_eq!((rt.state.networth.portfolio.group.as_deref(), rt.state.networth.tab), (None, Tab::Holdings));
+    assert_lands(&mut rt, "Holdings tab from a holding's page");
+    arrange(&mut rt, |s, _| {
+        s.networth.tab = Tab::Holdings;
+        s.networth.portfolio.group = Some("ticker:VTI".into());
+    });
     let brok = rt.state.data.accounts.iter().find(|a| a.name == "Brokerage").map(|a| a.id).expect("Brokerage");
     click_then_release(&mut rt, &format!("networth/portfolio/position-{brok}"));
     assert_eq!((rt.state.networth.account, rt.state.networth.tab), (Some(brok), Tab::Holdings));

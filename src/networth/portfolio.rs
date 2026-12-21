@@ -70,7 +70,7 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> El {
     let sym = s.symbol();
     let st = &s.networth.portfolio;
     let by = if st.kind.is_some() { By::Holding } else { st.by };
-    if st.kind.is_none() && !d.has_portfolio() {
+    if !d.has_portfolio() {
         return EmptyState::new("No holdings yet", "Choose an asset account and enter what it holds. Account balances alone can\u{2019}t tell Money how much you own of a fund.")
             .icon(&icons::NET_WORTH).action_icon(&icons::PLUS)
             .action("networth/portfolio/empty-add", "Add holding\u{2026}", |s: &mut App, tx: &mut Tx| s.open_choose_holding_account(tx))

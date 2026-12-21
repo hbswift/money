@@ -307,6 +307,9 @@ impl App {
     pub fn confirm_remove_holding(&mut self) {
         if let Some(id) = self.networth.delete_holding.take() {
             self.edit(|d| d.delete_holding(id));
+            if !self.data.has_portfolio() {
+                self.networth.portfolio.kind = None;
+            }
         }
     }
 
