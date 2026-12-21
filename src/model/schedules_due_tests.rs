@@ -200,9 +200,11 @@ fn duplicate_schedule_ids_and_clock_rollback_pending_are_guarded() {
     assert_eq!(data2.all_pending_matches().len(), 1);
     assert_eq!(data2.receipts.len(), 1);
 
-    // create_income_schedule returns all recorded receipts when another schedule is also due.
+    // create_income_schedule settles ONLY the newly created schedule, leaving unrelated deferred schedules untouched.
     let mut data3 = Data::new_file();
     data3.add_income_schedule(input("Sam", 200_000, Cadence::Monthly { last_day: false }, d(2026, 11, 20), None));
     let (_, create_out) = data3.create_income_schedule(input("Alex", 100_000, Cadence::Monthly { last_day: false }, d(2026, 11, 20), None), d(2026, 11, 20), false, false);
-    assert_eq!(create_out.recorded.len(), 2);
+    assert_eq!(create_out.recorded.len(), 1);
+    assert_eq!(data3.receipt(create_out.recorded[0]).unwrap().source, "Alex");
+    assert!(data3.has_due_schedule_work(d(2026, 11, 20)), "unrelated deferred Sam schedule must stay untouched");
 }

@@ -84,8 +84,8 @@ impl IncomeSchedule {
             }
         }
 
-        let retire_elapsed = |u: &mut IncomeSchedule, nominal: Date| {
-            if nominal <= today
+        let retire_elapsed = |u: &mut IncomeSchedule, nominal: Date, eff: Date| {
+            if (nominal <= today || eff <= today)
                 && u.processed_through.is_none_or(|pt| nominal > pt)
                 && !u.consumed_early.contains(&nominal)
             {
@@ -100,23 +100,22 @@ impl IncomeSchedule {
             let eff = ex.effective_date();
             let bad_amount = ex.amount.is_some_and(|a| !a.is_positive());
             let exceeds_end = updated.end_date.is_some_and(|e| eff > e);
-            // Keep due/elapsed exceptions only when the source schedule was valid and the
-            // exception remains valid under the updated rule (so deferred skips under
-            // lock_refused stay honored on unrelated edits, while phase changes, stops on
-            // today, or repairs of malformed schedules cleanly drop/retire them).
+            // Keep due/elapsed exceptions when valid on `updated` (for valid source schedules,
+            // or for valid skips while repairing another broken field like amount == 0). If
+            // dropped, retire the elapsed slot (whether `nominal <= today` or early `eff <= today`)
+            // so skipped or elapsed payments are never resurrected later.
             if eff <= today {
-                let valid_on_updated = source_valid
-                    && !bad_amount
+                let valid_on_updated = !bad_amount
                     && !exceeds_end
                     && if ex.nominal >= updated.first_date {
                         updated.contains_cadence_slot(ex.nominal)
                     } else {
                         eff > ex.nominal
                     };
-                if valid_on_updated {
+                if valid_on_updated && (source_valid || ex.skipped) {
                     candidates.push((ex.clone(), true));
-                } else if source_valid {
-                    retire_elapsed(&mut updated, ex.nominal);
+                } else if source_valid || ex.skipped {
+                    retire_elapsed(&mut updated, ex.nominal, eff);
                 }
                 continue;
             }
@@ -132,7 +131,7 @@ impl IncomeSchedule {
                         .nominal_slots_in(ex.nominal.first_of_month(), ex.nominal.last_of_month())
                         .into_iter()
                         .find(|d| *d > today && *d != ex.nominal);
-                    retire_elapsed(&mut updated, ex.nominal);
+                    retire_elapsed(&mut updated, ex.nominal, eff);
                     orphaned.push(OrphanedException {
                         nominal: ex.nominal,
                         effective: eff,
@@ -168,9 +167,9 @@ impl IncomeSchedule {
                     && !active_nominals.contains(&eff);
                 let collides_kept = kept.iter().any(|(k, _)| k.effective_date() == eff);
                 if collides_regular || collides_kept {
-                    if source_valid {
-                        retire_elapsed(&mut updated, ex.nominal);
-                        if !is_due {
+                    if source_valid || ex.skipped {
+                        retire_elapsed(&mut updated, ex.nominal, eff);
+                        if source_valid && !is_due {
                             orphaned.push(OrphanedException {
                                 nominal: ex.nominal,
                                 effective: eff,
@@ -464,7 +463,7 @@ impl Data {
         let ex = ScheduleException {
             nominal,
             date: date.filter(|d| *d != nominal),
-            amount: amount.filter(|a| *a != sc.amount),
+            amount,
             note: note.trim().to_owned(),
             skipped,
         };
@@ -530,8 +529,10 @@ impl Data {
 }
 
 /// Whether two cadences with their anchor dates produce the exact same day-of-month rule
-/// (including `Monthly { last_day: true }` vs numeric `31st`, which hit identical dates).
+/// (including `Monthly { last_day: true }` vs numeric `31st`, `TwiceAMonth` `Day(31)` vs
+/// `LastDay`, and `Yearly` Feb 29 vs `LastDay`, which hit identical dates indefinitely).
 fn equivalent_cadence(a_cad: Cadence, a_first: Date, b_cad: Cadence, b_first: Date) -> bool {
+    use super::schedules::SecondDay;
     match (a_cad, b_cad) {
         (Cadence::Monthly { last_day: false }, Cadence::Monthly { last_day: false })
         | (Cadence::Quarterly { last_day: false }, Cadence::Quarterly { last_day: false })
@@ -547,10 +548,26 @@ fn equivalent_cadence(a_cad: Cadence, a_first: Date, b_cad: Cadence, b_first: Da
             a_first.day() == 31
         }
         (Cadence::Yearly { last_day: true }, Cadence::Yearly { last_day: false }) => {
-            a_first.month() == b_first.month() && b_first.month() != 2 && b_first.is_last_of_month()
+            a_first.month() == b_first.month()
+                && ((b_first.month() != 2 && b_first.is_last_of_month())
+                    || (b_first.month() == 2 && b_first.day() == 29))
         }
         (Cadence::Yearly { last_day: false }, Cadence::Yearly { last_day: true }) => {
-            a_first.month() == b_first.month() && a_first.month() != 2 && a_first.is_last_of_month()
+            a_first.month() == b_first.month()
+                && ((a_first.month() != 2 && a_first.is_last_of_month())
+                    || (a_first.month() == 2 && a_first.day() == 29))
+        }
+        (
+            Cadence::TwiceAMonth { first: f1, second: s1 },
+            Cadence::TwiceAMonth { first: f2, second: s2 },
+        ) => {
+            f1 == f2
+                && (s1 == s2
+                    || matches!(
+                        (s1, s2),
+                        (SecondDay::Day(31), SecondDay::LastDay)
+                            | (SecondDay::LastDay, SecondDay::Day(31))
+                    ))
         }
         _ => a_cad == b_cad,
     }

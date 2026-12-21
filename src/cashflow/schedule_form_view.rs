@@ -124,7 +124,7 @@ fn schedule_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ScheduleForm) {
     let first_el = DateInput::new(&f.first_date)
         .label(date_label)
         .key("cashflow/schedule/first-date")
-        .build_with_change(
+        .build_with_change_and_submit(
             k,
             layer,
             |s: &mut App| &mut form(s).first_date,
@@ -135,6 +135,9 @@ fn schedule_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ScheduleForm) {
                 {
                     f.last_day = false;
                 }
+            },
+            |s, tx| {
+                s.submit_schedule_form(tx);
             },
         );
     d = d.field(
@@ -279,6 +282,15 @@ fn schedule_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ScheduleForm) {
             .disabled(crate::ui::edits::locked())
             .on_edit(|s: &mut App| &mut form(s).end_date.state)
             .on_change(|s: &mut App, _| form(s).end_date.error = None)
+            .on_key(|s: &mut App, ev, tx| {
+                if ev.key != rune::Key::Enter || ev.mods != rune::Mods::NONE {
+                    return false;
+                }
+                if !tx.key_repeat() {
+                    s.submit_schedule_form(tx);
+                }
+                true
+            })
             .build(k, layer)
     } else {
         text("No end date").font(k.ty.ui).color(k.c.text_muted)

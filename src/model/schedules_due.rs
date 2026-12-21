@@ -235,6 +235,7 @@ impl Data {
         });
 
         let mut max_settled_nominal: std::collections::HashMap<IncomeScheduleId, Date> = std::collections::HashMap::new();
+        let mut touched: HashSet<IncomeScheduleId> = HashSet::new();
 
         for c in candidates {
             let origin = ScheduledOrigin { schedule: c.schedule, nominal: c.nominal };
@@ -274,6 +275,7 @@ impl Data {
 
             // Settle this slot on the schedule so it can never fire again.
             if let Some(sc) = self.income_schedule_mut(c.schedule) {
+                touched.insert(c.schedule);
                 if c.from_exception {
                     let before = sc.exceptions.len();
                     sc.exceptions.retain(|e| e.nominal != c.nominal);
@@ -306,12 +308,12 @@ impl Data {
                     sc.processed_through = Some(next_pt);
                     outcome.changed = true;
                 }
-                sc.normalize();
             }
         }
-        // Normalize schedules that only had early-consumed slots settled.
-        if outcome.changed {
-            for sc in &mut self.income_schedules {
+        // Normalize ONLY the valid, unique-ID schedules actually settled in this pass so
+        // corrupted loaded schedules keep their conflicts intact and stay suspended.
+        for id in touched {
+            if let Some(sc) = self.income_schedule_mut(id) {
                 sc.normalize();
             }
         }
@@ -368,7 +370,39 @@ impl Data {
             let outcome = DueOutcome { recorded: vec![rid], changed: true, ..Default::default() };
             return (id, outcome);
         }
-        let outcome = self.process_due_schedules(today);
+        // Settle ONLY this newly created schedule's today slot so unrelated deferred schedules
+        // never bypass foreground safety checks (e.g. under `lock_refused`).
+        let mut outcome = DueOutcome::default();
+        if self.has_same_day_source_receipt(input.first_date, &input.source) {
+            if let Some(sc) = self.income_schedule_mut(id) {
+                sc.pending_matches.push(PendingMatch {
+                    nominal: input.first_date,
+                    date: input.first_date,
+                    amount: input.amount,
+                    source: input.source.trim().to_owned(),
+                    note: String::new(),
+                });
+                sc.normalize();
+            }
+            outcome.new_pending = 1;
+            outcome.changed = true;
+        } else {
+            let origin = ScheduledOrigin { schedule: id, nominal: input.first_date };
+            let rid = self.add_scheduled_receipt(
+                ReceiptInput {
+                    date: input.first_date,
+                    amount: input.amount,
+                    source: input.source.trim().to_owned(),
+                    note: String::new(),
+                },
+                origin,
+            );
+            if let Some(sc) = self.income_schedule_mut(id) {
+                sc.processed_through = Some(today);
+            }
+            outcome.recorded.push(rid);
+            outcome.changed = true;
+        }
         (id, outcome)
     }
 

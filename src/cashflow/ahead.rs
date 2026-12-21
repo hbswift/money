@@ -385,7 +385,12 @@ fn spending_status(
                     (format!("Your average matches this amount.{suffix}"), false)
                 }
             }
-            None => ("No past bills to compare with.".into(), false),
+            None => match hist.outcome {
+                AverageOutcome::NegativeRefunds(mag) => {
+                    (format!("Refunds exceeded bills by {} a month.", mag.format(sym)), false)
+                }
+                _ => ("No past bills to compare with.".into(), false),
+            },
         };
     }
     match hist.outcome {

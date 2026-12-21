@@ -441,3 +441,68 @@ fn round4_model_invariants_deferred_final_rollback_load_skip_and_distinct_starts
     d7.apply_schedule_edit(u7);
     assert!(d7.income_schedule(s7).unwrap().is_valid());
 }
+
+#[test]
+fn round5_model_invariants_selective_normalize_repair_skip_retire_and_equivalents() {
+    // 1. Astra/Neon/Opus R5 #1: Valid schedule settling must NOT normalize/reactivate a corrupted sibling schedule.
+    let mut d1 = Data::new_file();
+    let _valid = d1.add_income_schedule(input("Alex", 100_000, Cadence::Weekly, d(2026, 12, 4), None));
+    let bad = d1.add_income_schedule(input("Sam", 200_000, Cadence::Weekly, d(2026, 12, 4), None));
+    d1.income_schedule_mut(bad).unwrap().exceptions.push(ScheduleException {
+        nominal: d(2026, 12, 4), date: None, amount: None, note: String::new(), skipped: true,
+    });
+    d1.income_schedule_mut(bad).unwrap().exceptions.push(ScheduleException {
+        nominal: d(2026, 12, 4), date: None, amount: Some(Money::from_units(900)), note: String::new(), skipped: false,
+    });
+    d1.normalize();
+    assert!(!d1.income_schedule(bad).unwrap().is_valid());
+    let pass1 = d1.process_due_schedules(d(2026, 12, 4));
+    assert_eq!(pass1.recorded.len(), 1);
+    assert!(!d1.income_schedule(bad).unwrap().is_valid(), "corrupted sibling must stay invalid after valid pass");
+    let pass2 = d1.process_due_schedules(d(2026, 12, 4));
+    assert!(pass2.recorded.is_empty(), "corrupted sibling must never reactivate on second pass");
+
+    // 2. Astra R5 #2: Repairing amount==0 schedule preserves a valid Dec 4 skip instead of resurrecting it.
+    let mut d2 = Data::new_file();
+    let s2 = d2.add_income_schedule(input("Alex", 0, Cadence::Weekly, d(2026, 12, 4), None));
+    d2.income_schedule_mut(s2).unwrap().exceptions.push(ScheduleException {
+        nominal: d(2026, 12, 4), date: None, amount: None, note: String::new(), skipped: true,
+    });
+    assert!(!d2.income_schedule(s2).unwrap().is_valid());
+    let (u2, _) = d2.income_schedule(s2).unwrap().preview_edit(d(2026, 12, 4), &input("Alex", 90_000, Cadence::Weekly, d(2026, 12, 4), None));
+    assert!(u2.is_valid());
+    d2.apply_schedule_edit(u2);
+    let out2 = d2.process_due_schedules(d(2026, 12, 4));
+    assert!(out2.recorded.is_empty(), "valid skip on repaired schedule must not be resurrected");
+    assert_eq!(out2.skips_consumed, 1);
+
+    // 3. Astra R5 #4c: Deferred skipped early move (Dec 18 -> Dec 15) ended on Dec 16 retires Dec 18 so clearing end never resurrects it.
+    let mut d3 = Data::new_file();
+    let s3 = d3.add_income_schedule(input("Alex", 100_000, Cadence::EveryTwoWeeks, d(2026, 12, 4), None));
+    d3.process_due_schedules(d(2026, 12, 4));
+    d3.set_occurrence_exception(s3, d(2026, 12, 18), Some(d(2026, 12, 15)), None, String::new(), true);
+    let (u3a, _) = d3.income_schedule(s3).unwrap().preview_edit(d(2026, 12, 16), &input("Alex", 100_000, Cadence::EveryTwoWeeks, d(2026, 12, 4), Some(d(2026, 12, 16))));
+    d3.apply_schedule_edit(u3a);
+    let (u3b, _) = d3.income_schedule(s3).unwrap().preview_edit(d(2026, 12, 17), &input("Alex", 100_000, Cadence::EveryTwoWeeks, d(2026, 12, 4), None));
+    d3.apply_schedule_edit(u3b);
+    let out3 = d3.process_due_schedules(d(2026, 12, 18));
+    assert!(out3.recorded.is_empty(), "elapsed skipped early move must stay retired after end cleared");
+
+    // 4. Astra R5 #5 & Neon R5 non-blocking #3: TwiceAMonth Day(31) vs LastDay and Yearly Feb 29 vs LastDay are duplicates; Feb 28 vs LastDay is distinct.
+    let mut d4 = Data::new_file();
+    let s_twice = d4.add_income_schedule(input("Sam", 100_000, Cadence::TwiceAMonth { first: 15, second: SecondDay::LastDay }, d(2026, 12, 15), None));
+    assert_eq!(
+        d4.duplicate_schedule(&input("Sam", 100_000, Cadence::TwiceAMonth { first: 15, second: SecondDay::Day(31) }, d(2026, 12, 15), None), d(2026, 11, 20), None),
+        Some(s_twice)
+    );
+    let s_yr29 = d4.add_income_schedule(input("Bonus", 100_000, Cadence::Yearly { last_day: true }, d(2028, 2, 29), None));
+    assert_eq!(
+        d4.duplicate_schedule(&input("Bonus", 100_000, Cadence::Yearly { last_day: false }, d(2028, 2, 29), None), d(2026, 11, 20), None),
+        Some(s_yr29)
+    );
+    assert_eq!(
+        d4.duplicate_schedule(&input("Bonus", 100_000, Cadence::Yearly { last_day: false }, d(2027, 2, 28), None), d(2026, 11, 20), None),
+        None,
+        "Yearly numeric Feb 28 differs from Feb Last day in leap years"
+    );
+}

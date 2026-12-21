@@ -48,6 +48,8 @@ pub fn from_value(v: DateValue) -> Option<Date> {
     Date::new(v.year(), u32::from(v.month()), u32::from(v.day()))
 }
 
+type DateSubmit<S> = Box<dyn Fn(&mut S, &mut rune::Tx)>;
+
 /// A labelled date field with a calendar button. Its calendar opens in `layer`.
 ///
 /// ```ignore
@@ -112,7 +114,20 @@ impl<'a> DateInput<'a> {
         draft: impl for<'s> Fn(&'s mut S) -> &'s mut DateDraft + Clone + 'static,
         submit: fn(&mut S),
     ) -> El {
-        self.field(k, layer, draft, |_| {}, Some(submit))
+        self.field(k, layer, draft, |_| {}, Some(Box::new(move |s, _| submit(s))))
+    }
+
+    /// Like [`DateInput::build_with_change`] and [`DateInput::build_with_submit`] combined,
+    /// passing `&mut Tx` to the submit handler so forms can focus error fields on Return.
+    pub fn build_with_change_and_submit<S: 'static>(
+        self,
+        k: &Kit,
+        layer: &mut Vec<El>,
+        draft: impl for<'s> Fn(&'s mut S) -> &'s mut DateDraft + Clone + 'static,
+        change: impl Fn(&mut S) + 'static,
+        submit: fn(&mut S, &mut rune::Tx),
+    ) -> El {
+        self.field(k, layer, draft, change, Some(Box::new(submit)))
     }
 
     fn field<S: 'static>(
@@ -121,7 +136,7 @@ impl<'a> DateInput<'a> {
         layer: &mut Vec<El>,
         draft: impl for<'s> Fn(&'s mut S) -> &'s mut DateDraft + Clone + 'static,
         change: impl Fn(&mut S) + 'static,
-        submit: Option<fn(&mut S)>,
+        submit: Option<DateSubmit<S>>,
     ) -> El {
         let clear = draft.clone();
         let mut field = DateField::new(&self.draft.state)
@@ -139,7 +154,7 @@ impl<'a> DateInput<'a> {
                     return false;
                 }
                 if !tx.key_repeat() {
-                    submit(s);
+                    submit(s, tx);
                 }
                 true
             });

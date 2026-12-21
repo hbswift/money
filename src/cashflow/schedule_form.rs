@@ -269,6 +269,10 @@ impl App {
                     ));
                 }
             }
+        } else if let Some(fd) = first_date
+            && !cadence.is_valid(fd)
+        {
+            f.first_date.error = Some("Choose the last day of a month, or switch Day of month.".into());
         }
 
         let mut phase_changed = false;

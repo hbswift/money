@@ -73,10 +73,13 @@ impl App {
             return;
         }
         if c.input.end_date != live.end_date && self.due_check_pending && live.has_unskipped_due_payment(today) {
-            if let Some(f) = self.cashflow.schedule_form.as_mut() {
+            let focus_key = if let Some(f) = self.cashflow.schedule_form.as_mut() {
                 f.end_date.error = Some("Finish saving pending payments before changing the end date.".into());
-            }
-            tx.focus("cashflow/schedule/end-date", true);
+                if f.has_end { "cashflow/schedule/end-date" } else { "cashflow/schedule/has-end" }
+            } else {
+                "cashflow/schedule/end-date"
+            };
+            tx.focus(focus_key, true);
             return;
         }
         let (fresh_updated, fresh_orphans) = live.preview_edit_with_phase(today, &c.input, c.phase_changed);
@@ -125,8 +128,18 @@ impl App {
     }
 
     /// Deletes a schedule and all future exceptions/pending matches (past receipts stay, 108).
+    /// Refuses while a due unskipped payment is deferred under `due_check_pending`.
     pub fn confirm_delete_schedule(&mut self) {
-        let Some(id) = self.cashflow.schedule_delete.take() else { return };
+        let Some(id) = self.cashflow.schedule_delete else { return };
+        if self.due_check_pending
+            && self
+                .data
+                .income_schedule(id)
+                .is_some_and(|sc| sc.has_unskipped_due_payment(self.today))
+        {
+            return;
+        }
+        self.cashflow.schedule_delete = None;
         self.edit(|d| d.delete_income_schedule(id));
         self.cashflow.schedule_form = None;
         self.cashflow.schedules_undo = None;
@@ -362,6 +375,22 @@ fn delete_schedule_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             format!(" {pending} pending duplicate reviews will also be cleared.")
         };
         words.push_str(&p);
+    }
+    let deferred_due = s.due_check_pending && sc.has_unskipped_due_payment(s.today);
+    if deferred_due {
+        ConfirmDialog::new(
+            "cashflow/schedule/delete-confirm",
+            format!("Delete {}\u{2019}s schedule?", sc.source),
+            "Finish saving pending payments before deleting this schedule so today\u{2019}s payment isn\u{2019}t lost.",
+        )
+        .width(448.0)
+        .open(true)
+        .plain()
+        .cancel_is_default()
+        .confirm("OK", |s: &mut App, _: &mut Tx| s.cashflow.schedule_delete = None)
+        .on_cancel(|s: &mut App, _: &mut Tx| s.cashflow.schedule_delete = None)
+        .build(k, layer);
+        return;
     }
     ConfirmDialog::new("cashflow/schedule/delete-confirm", format!("Delete {}\u{2019}s schedule?", sc.source), words)
         .width(448.0)

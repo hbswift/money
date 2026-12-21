@@ -172,9 +172,15 @@ impl App {
         self.cashflow.review_empty_status = empty_status;
     }
 
-    /// Dismisses only the recording notice; receipts and their `From schedule` marks stay.
+    /// Dismisses only the recording notice; receipts, their `From schedule` marks, and any
+    /// concurrent pending-match or invalid-schedule alerts stay.
     pub fn dismiss_recorded_notice(&mut self) {
-        self.cashflow.recorded_notice = None;
+        if let Some(n) = &mut self.cashflow.recorded_notice {
+            n.ids.clear();
+            if n.is_empty(&self.data) {
+                self.cashflow.recorded_notice = None;
+            }
+        }
     }
 }
 

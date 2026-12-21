@@ -8,7 +8,7 @@ use super::income::{badge, source_ink, source_order};
 use super::receipt_form::date_short;
 use crate::app::App;
 use crate::model::schedules::{ExceptionUndo, ScheduledOrigin};
-use crate::model::{Date, IncomeScheduleId, ReceiptId};
+use crate::model::{Date, IncomeScheduleId, Money, ReceiptId};
 use crate::ui::{AmountDraft, AmountField, DateDraft, DateInput, FormDialog, LabeledInput, TextDraft, icons, theme};
 
 /// Draft for editing a single upcoming payment (windows 102, 105, 117).
@@ -21,6 +21,9 @@ pub struct ChangePaymentForm {
     pub note: TextDraft,
     /// True if this payment already had an exception when the form opened (shows `Use schedule`).
     pub had_exception: bool,
+    /// Existing explicit amount override when the form opened (preserved across note-only edits
+    /// even if the schedule's regular amount currently equals it, cleared on `Use schedule`).
+    pub initial_amount_override: Option<Money>,
     /// Set if the day rolled while the dialog was open and this slot is no longer future.
     pub stale: Option<StalePayment>,
 }
@@ -34,6 +37,7 @@ impl Default for ChangePaymentForm {
             date: DateDraft::default(),
             note: TextDraft::default(),
             had_exception: false,
+            initial_amount_override: None,
             stale: None,
         }
     }
@@ -80,6 +84,7 @@ impl App {
             date: DateDraft::new(eff_date),
             note: TextDraft::new(&note),
             had_exception: ex.is_some_and(|e| e.has_changes()),
+            initial_amount_override: ex.and_then(|e| e.amount),
             stale: None,
         });
         tx.focus_when_shown("cashflow/payment/amount", true);
@@ -97,6 +102,7 @@ impl App {
         f.amount = AmountDraft::grouped(Some(sc.amount));
         f.date = DateDraft::new(f.nominal);
         f.note = TextDraft::default();
+        f.initial_amount_override = None;
         f.stale = None;
     }
 
@@ -166,8 +172,14 @@ impl App {
             return false;
         }
         let (Some(amount), Some(date)) = (amount, date) else { return false };
+        let initial_override = f.initial_amount_override;
+        let stored_amount = if amount != sc.amount || initial_override == Some(amount) {
+            Some(amount)
+        } else {
+            None
+        };
         let prev_skipped = sc.exception(nominal).is_some_and(|e| e.skipped);
-        let prev = self.edit(|d| d.set_occurrence_exception(sid, nominal, Some(date), Some(amount), note, prev_skipped));
+        let prev = self.edit(|d| d.set_occurrence_exception(sid, nominal, Some(date), stored_amount, note, prev_skipped));
         self.cashflow.change_payment = None;
 
         if let Some(previous) = prev {
@@ -236,7 +248,15 @@ fn change_payment_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let date_el = DateInput::new(&f.date)
         .label("Date")
         .key("cashflow/payment/date")
-        .build(k, layer, |s: &mut App| &mut form(s).date);
+        .build_with_change_and_submit(
+            k,
+            layer,
+            |s: &mut App| &mut form(s).date,
+            |_| {},
+            |s, tx| {
+                s.submit_change_payment(tx);
+            },
+        );
     let note_el = LabeledInput::new(&f.note, "Note")
         .placeholder("Optional")
         .key("cashflow/payment/note")

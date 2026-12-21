@@ -878,3 +878,105 @@ fn round4_ui_deferred_due_drill_source_twice_overflow_and_dismiss_regressions() 
     assert_eq!(remaining.len(), 1);
     assert_eq!(remaining[0].0, bad_id);
 }
+
+/// Council Round 5 UI regressions: note-only edit keeps explicit amount override,
+/// dismiss_recorded_notice preserves concurrent pending/invalid alerts, deferred delete
+/// refused, Return on schedule date segment submits, and negative spending history keeps
+/// refund explanation on trial.
+#[test]
+fn round5_ui_note_override_dismiss_scope_deferred_delete_return_and_refund_trial() {
+    // 1. Astra R5 #3: Note-only edit in Change one payment keeps explicit $900 override after regular matches it briefly.
+    let mut d1 = Data::new_file();
+    let s1 = d1.add_income_schedule(ScheduleInput {
+        source: "Alex".into(), amount: Money::from_units(1000), cadence: Cadence::EveryTwoWeeks,
+        first_date: day(2026, 12, 4), end_date: None,
+    });
+    d1.set_occurrence_exception(s1, day(2026, 12, 18), None, Some(Money::from_units(900)), String::new(), false);
+    let (u1a, _) = d1.income_schedule(s1).unwrap().preview_edit(day(2026, 11, 20), &ScheduleInput {
+        source: "Alex".into(), amount: Money::from_units(900), cadence: Cadence::EveryTwoWeeks,
+        first_date: day(2026, 12, 4), end_date: None,
+    });
+    d1.apply_schedule_edit(u1a);
+    let mut rt1 = runtime(App::scene(d1, Route::CashFlow));
+    rt1.update(|s, tx| {
+        s.open_change_payment(s1, day(2026, 12, 18), tx);
+        if let Some(f) = s.cashflow.change_payment.as_mut() {
+            f.note = crate::ui::TextDraft::new("Holiday adjustment");
+        }
+        assert!(s.submit_change_payment(tx));
+        let (u1b, _) = s.data.income_schedule(s1).unwrap().preview_edit(day(2026, 11, 20), &ScheduleInput {
+            source: "Alex".into(), amount: Money::from_units(1200), cadence: Cadence::EveryTwoWeeks,
+            first_date: day(2026, 12, 4), end_date: None,
+        });
+        s.data.apply_schedule_edit(u1b);
+    });
+    assert_eq!(rt1.state.data.income_schedule(s1).unwrap().exception(day(2026, 12, 18)).unwrap().amount, Some(Money::from_units(900)));
+
+    // 2. Astra R5 #6 & Neon R5 #2: Dismissing recorded strip preserves concurrent invalid-schedule & pending notices.
+    let mut d2 = Data::new_file();
+    let (_, out2) = d2.create_income_schedule(alex(day(2026, 11, 20), None), day(2026, 11, 20), false, false);
+    let bad_id = crate::model::IncomeScheduleId(95);
+    d2.income_schedules.push(crate::model::schedules::IncomeSchedule {
+        id: bad_id, source: "Broken".into(), amount: Money::ZERO,
+        cadence: Cadence::Monthly { last_day: false }, first_date: day(2026, 12, 1),
+        end_date: None, processed_through: None, exceptions: Vec::new(),
+        consumed_early: Vec::new(), pending_matches: Vec::new(),
+    });
+    let mut app2 = App::scene(d2, Route::CashFlow);
+    app2.record_due_outcome(&out2.recorded, true, vec![(bad_id, "Broken".into())]);
+    let mut rt2 = runtime(app2);
+    frames(&mut rt2, 2);
+    rt2.click("cashflow/recorded/dismiss");
+    frames(&mut rt2, 2);
+    let notice = rt2.state.cashflow.recorded_notice.as_ref().expect("concurrent invalid alert must remain");
+    assert!(notice.ids.is_empty());
+    assert_eq!(notice.live_invalid(&rt2.state.data).len(), 1);
+
+    // 3. Astra R5 #4a: Deleting a schedule due today while deferred under due_check_pending is refused.
+    let mut d3 = Data::new_file();
+    let s3 = d3.add_income_schedule(alex(day(2026, 11, 20), None));
+    let mut rt3 = runtime(App::new(d3, None, day(2026, 11, 20)));
+    rt3.update(|s, _| {
+        s.due_check_pending = true;
+        s.cashflow.schedule_delete = Some(s3);
+        s.confirm_delete_schedule();
+    });
+    assert!(rt3.state.data.income_schedule(s3).is_some(), "deferred due schedule must not be deleted");
+
+    // 4. Astra R5 #7: Return inside schedule first-date segment submits the form.
+    let mut rt4 = runtime(App::scene(household(), Route::CashFlow));
+    rt4.update(|s, tx| {
+        s.cashflow.view = View::Schedules;
+        s.open_new_schedule(tx);
+        if let Some(f) = s.cashflow.schedule_form.as_mut() {
+            f.source = crate::ui::TextDraft::new("Consulting");
+            f.amount.set_text("1500");
+            f.first_date = crate::ui::DateDraft::new(day(2026, 12, 10));
+        }
+    });
+    frames(&mut rt4, 2);
+    rt4.click("cashflow/schedule/first-date-day");
+    frames(&mut rt4, 2);
+    rt4.key(rune::Key::Enter.into());
+    frames(&mut rt4, 2);
+    assert_eq!(rt4.state.data.income_schedules.len(), 1, "Return in first-date segment must submit schedule");
+
+    // 5. Astra R5 #8: Negative spending history (refunds > bills) keeps refund explanation during a trial.
+    let mut d5 = Data::new_file();
+    let cat = d5.categories[0].id;
+    d5.add_bill(crate::model::expenses::BillInput {
+        date: day(2026, 10, 5), category: cat, amount: Money::from_units(-200),
+        payee: "Refund".into(), note: String::new(), tags: Vec::new(), debt: None,
+    });
+    d5.add_income_schedule(alex(day(2026, 12, 4), None));
+    let mut rt5 = runtime(App::scene(d5, Route::CashFlow));
+    rt5.update(|s, _| {
+        s.cashflow.view = View::Next12Months;
+        s.cashflow.ahead_custom = Some(Money::from_units(1000));
+        s.cashflow.ahead_draft = Some(crate::ui::AmountDraft::grouped(Some(Money::from_units(1000))));
+    });
+    frames(&mut rt5, 2);
+    let a11y = rt5.accessibility_json();
+    assert!(shows_text(&a11y, "Refunds exceeded bills"), "must keep refund explanation on trial");
+    assert!(!shows_text(&a11y, "No past bills to compare with."), "must not say no past bills when refunds exist");
+}
