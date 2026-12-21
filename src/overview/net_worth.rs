@@ -19,7 +19,7 @@ const PART: TextStyle = theme::body(16.5, 630.0, 22.0);
 const CHART_H: f32 = 169.0;
 
 /// The net worth block, or what to do first when there is nothing to show yet.
-pub fn block(s: &App, k: &Kit, width: f32) -> El {
+pub fn block(s: &App, k: &Kit, layout: crate::ui::Layout) -> El {
     let d = &s.data;
     if d.active_accounts().next().is_none() && d.snapshots.is_empty() {
         return prompt(
@@ -41,7 +41,7 @@ pub fn block(s: &App, k: &Kit, width: f32) -> El {
         );
         return prompt(k, "Record your first balances", &msg, "overview/record-balances", "Record balances", crate::menu::update_balances);
     };
-    figures(s, k, &now, width)
+    figures(s, k, &now, layout)
 }
 
 fn prompt(k: &Kit, title: &str, message: &str, key: &str, action: &str, run: fn(&mut App, &mut Tx)) -> El {
@@ -92,7 +92,8 @@ fn whole_percent(r: f64) -> String {
     format!("{:.0}%", r * 100.0)
 }
 
-fn figures(s: &App, k: &Kit, now: &NetWorthNow, width: f32) -> El {
+fn figures(s: &App, k: &Kit, now: &NetWorthNow, layout: crate::ui::Layout) -> El {
+    let width = layout.width;
     let sym = s.symbol();
     let t = now.totals;
     let change = now.change();
@@ -114,7 +115,7 @@ fn figures(s: &App, k: &Kit, now: &NetWorthNow, width: f32) -> El {
         now.date.short()
     );
     let stacked = width < 645.0;
-    let left_w = if stacked { width } else { (width * 0.332).clamp(286.0, 380.0) };
+    let left_w = if layout.wide() { width * 0.31 } else if stacked { width } else { (width * 0.332).clamp(286.0, 380.0) };
     let gap = if width >= 840.0 { 44.0 } else { 22.0 };
     let when = format!("As of {}", brief(now.date, s.today));
     let head = row().w_full().h(27.0).items_center().gap(6.0)
@@ -122,13 +123,13 @@ fn figures(s: &App, k: &Kit, now: &NetWorthNow, width: f32) -> El {
         .child(icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.text_faint))
         .child(rune::el().grow(1.0))
         .child(text(when).font(theme::body(12.5, 450.0, 18.0)).color(k.c.text_muted));
-    let figure = headline(k, t.net_worth, sym, left_w, 49.0);
+    let figure = headline(k, t.net_worth, sym, left_w, layout.size(49.0, 72.0));
     let left = col().w(left_w)
-        .child(head).child(figure.mt(6.0)).child(line.mt(4.0))
-        .child(side(s, k, AccountKind::Asset, t.assets, change.map(|c| c.assets)).mt(21.0))
-        .child(side(s, k, AccountKind::Liability, t.liabilities, change.map(|c| c.liabilities)).mt(15.0));
+        .child(head).child(figure.mt(layout.size(6.0, 20.0))).child(line.mt(4.0))
+        .child(side(s, k, AccountKind::Asset, t.assets, change.map(|c| c.assets)).mt(layout.size(21.0, 48.0)))
+        .child(side(s, k, AccountKind::Liability, t.liabilities, change.map(|c| c.liabilities)).mt(layout.size(15.0, 33.0)));
     let left = link(k, left, super::Destination::NetWorth, said).key("overview/net-worth");
-    let right = chart(s, k, !stacked && width - left_w - gap < 430.0);
+    let right = chart(s, k, !stacked && width - left_w - gap < 430.0, layout.size(CHART_H, 312.0));
     if stacked {
         col().w_full().gap(18.0).child(left).child(right)
     } else {
@@ -142,7 +143,7 @@ fn brief(date: Date, latest: Date) -> String {
 }
 
 /// Net worth at every snapshot in the book's colour, or a note until there are two.
-fn chart(s: &App, k: &Kit, narrow: bool) -> El {
+fn chart(s: &App, k: &Kit, narrow: bool, height: f32) -> El {
     let all = s.data.history();
     if all.len() < 2 {
         return col().w_full().h(CHART_H + 22.0).center().radius(k.radius.md).fill(theme::tint(k))
@@ -165,7 +166,7 @@ fn chart(s: &App, k: &Kit, narrow: bool) -> El {
         .line("Net worth", history.iter().map(|h| h.totals.net_worth).collect(), theme::book_ink(k, s.book_color()))
         .history()
         .x_labels(plot::dates(&dates, narrow))
-        .height(CHART_H)
+        .height(height)
         .hovered(s.overview.hover)
         .on_hover(|s: &mut App, i| s.overview.hover = i)
         .build(k);
