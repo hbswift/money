@@ -261,7 +261,7 @@ pub fn grid(s: &App, d: &Data, k: &Kit, w: &Window, width: f32) -> El {
     // The pinned column and sticky header paint the kit's base fill; make it the card's.
     let mut on_card = k.clone();
     on_card.c.bg_base = card_fill(k);
-    let table = table.build(s, &on_card).h(height);
+    let table = table.style(theme::table_style(&on_card)).build(s, &on_card).h(height);
     let mut rounded = format!("Rounded to whole {}", s.symbol());
     if selected != Some(grid.rows.len()) {
         rounded.push_str(&format!(" · Total {}", grid.total.format(s.symbol())));

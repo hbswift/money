@@ -113,7 +113,7 @@ pub fn list(s: &App, d: &Data, k: &Kit, w: &Window, r: Payees, width: f32) -> El
     let style = TableStyle {
         row_height: row_h, header_height: 32.0, cell_pad: 0.0, font: k.ty.ui,
         header_font: theme::body(12.0, 475.0, 17.0), text: k.c.text_muted, selected: theme::selected(k),
-        rule: k.c.border_weak, ..TableStyle::from_kit(k)
+        rule: k.c.border_weak, ..theme::table_style(k)
     };
     let visible = if compact { 7 } else { 12 };
     let height = style.header_height + row_h * count.min(visible) as f32 + 2.0;

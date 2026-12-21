@@ -60,7 +60,7 @@ impl<S: 'static> Chip<S> {
     pub fn build(self, k: &Kit) -> El {
         let font = rune::TextStyle { line_height: 16.0, ..k.ty.small_medium };
         let removable = self.remove.is_some();
-        let ink = if removable { super::theme::pair(k, "#005bc9", "#92c6ff") } else { k.c.text_base };
+        let ink = if removable { super::theme::pair(k, "#005bc9", "#a7d3ff") } else { k.c.text_base };
         let height = if removable { 25.0 } else { CHIP_HEIGHT };
         let name = text(self.label.clone())
             .font(font)
@@ -76,7 +76,7 @@ impl<S: 'static> Chip<S> {
             .gap(3.0)
             .items_center()
             .radius(height / 2.0)
-            .fill(if removable { super::theme::pair(k, "#e9f2ff", "#233b59") } else { k.c.hover })
+            .fill(if removable { super::theme::pair(k, "#e9f2ff", "#28496e") } else { k.c.hover })
             .border(if removable { 0.0 } else { 1.0 }, k.c.border_weak)
             .child(name);
         if let Some(w) = self.max_width {

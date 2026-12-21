@@ -235,7 +235,7 @@ fn table(s: &App, k: &Kit, ids: &[BillId], width: f32) -> El {
     let style = TableStyle {
         row_height: 43.0, header_height: 33.0, cell_pad: 2.0, font: k.ty.ui,
         header_font: theme::body(12.5, 475.0, 18.0), text: k.c.text_base, selected: theme::selected(k),
-        rule: k.c.border_weak, ..TableStyle::from_kit(k)
+        rule: k.c.border_weak, ..theme::table_style(k)
     };
     let height = style.header_height + style.row_height * count.min(VISIBLE_ROWS) as f32 + 2.0;
     let kit = k.clone();

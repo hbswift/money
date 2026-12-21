@@ -21,9 +21,9 @@ use crate::model::Money;
 pub fn series_color(k: &Kit, i: usize) -> Color {
     use super::theme::pair;
     match i % 6 {
-        0 => pair(k, "#1982f6", "#5caeff"),
+        0 => pair(k, "#1982f6", "#72baff"),
         1 => pair(k, "#ea941b", "#ffb343"),
-        2 => pair(k, "#9366ed", "#b28bff"),
+        2 => pair(k, "#9366ed", "#bd9aff"),
         3 => super::theme::teal(k),
         4 => pair(k, "#da528d", "#ff91b5"),
         _ => pair(k, "#6c7c93", "#abb7c9"),

@@ -26,7 +26,7 @@ pub fn account(k: &Kit, kind: AccountCategory, name: &str) -> Mark {
     let label = name.to_lowercase();
     let teal = theme::teal(k);
     let blue = theme::blue(k);
-    let indigo = theme::pair(k, "#5964e4", "#999fff");
+    let indigo = theme::pair(k, "#5964e4", "#a4adff");
     match kind {
         Cash if label.contains("saving") => Mark(&i::BOOK_PIGGY_BANK, teal),
         Cash => Mark(&i::NET_WORTH, blue),
@@ -59,7 +59,7 @@ pub fn bill(k: &Kit, category: &str, payee: &str) -> Mark {
         "insurance" => Mark(&i::SHIELD, theme::violet(k)),
         "groceries" | "shopping" => Mark(&i::CART, theme::amber(k)),
         "transport" | "transportation" if payee.to_ascii_lowercase().contains("rail") =>
-            Mark(&i::TRAIN, theme::pair(k, "#555de4", "#a09cff")),
+            Mark(&i::TRAIN, theme::pair(k, "#555de4", "#aaaaff")),
         "transport" | "transportation" => Mark(&i::CAR, theme::violet(k)),
         "subscriptions" => {
             let name = payee.to_lowercase();

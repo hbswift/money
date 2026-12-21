@@ -29,7 +29,7 @@ pub struct State {
 
 /// The ring's colours, by legend order.
 pub fn shade(k: &Kit, i: usize) -> rune::Color {
-    let pairs = [("#1779ed", "#55a6ff"), ("#028c95", "#4bd2d4"), ("#8253d7", "#bc9aff"), ("#eda23b", "#ffb342"), ("#e85b88", "#ff88b0"), ("#58719a", "#8098c6")];
+    let pairs = [("#1779ed", "#72baff"), ("#028c95", "#4bd2d4"), ("#8253d7", "#c3a6ff"), ("#eda23b", "#ffb342"), ("#e85b88", "#ff88b0"), ("#58719a", "#8098c6")];
     let (l, d) = pairs[i % pairs.len()];
     theme::pair(k, l, d)
 }

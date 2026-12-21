@@ -192,8 +192,8 @@ pub fn monthly(s: &App, d: &Data, k: &Kit, w: &Window, room: f32) -> El {
     let sym = s.symbol();
     let buckets = d.months_in(w, scope);
     let has_last = buckets.iter().any(|m| m.prior.is_some());
-    let ink = theme::pair(k, "#0b9999", "#4ac7c8");
-    let other = theme::pair(k, "#a6caff", "#435f85");
+    let ink = theme::pair(k, "#0b9999", "#53e2df");
+    let other = theme::pair(k, "#a6caff", "#5174a2");
     let months: Vec<Month> = buckets.iter().map(|m| Month { low: m.utilities, high: m.total - m.utilities, last_year: m.prior }).collect();
     let what = if scope == Scope::Utilities { "Utilities" } else { "Spending" };
     let selected = s.expenses.hover.or(s.expenses.focused_month);

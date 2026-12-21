@@ -41,7 +41,7 @@ pub(super) fn build(s: &App, k: &Kit, plan: &Plan, width: f32) -> El {
         format!("{year}, age {ages}")
     });
     let values = plan.rows.iter().map(|y| y.start).chain([plan.left()]).collect();
-    let (blue, violet) = (theme::blue(k), theme::pair(k, "#9364f5", "#b38aff"));
+    let (blue, violet) = (theme::blue(k), theme::pair(k, "#9364f5", "#bd9aff"));
     let plot = Plot::new("retirement/chart", s.symbol())
         .label("Savings each year, in today’s money")
         .labels(labels).line("Savings", values, blue).phases(at, title, violet)

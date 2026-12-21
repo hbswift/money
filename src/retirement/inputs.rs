@@ -356,7 +356,7 @@ fn scenario(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
 
 pub fn card(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     let mut look = k.clone();
-    look.c.bg_base = theme::pair(k, "#ffffff", "#2a2e36");
+    look.c.bg_base = theme::pair(k, "#ffffff", "#303f55");
     look.c.border_base = k.c.border_weak;
     look.ty.ui_compact = theme::body(14.0, 530.0, 18.0);
     let field = |input, name, hint| typed(s, &look, input, name, hint);
