@@ -86,7 +86,7 @@ impl Line {
 
 /// Rank comparable totals, grouping utility bills for the all-spending
 /// view. Expanding the group leaves the other categories in place.
-pub fn year_over_year(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &Window) -> El {
+pub fn year_over_year(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &Window, layout: crate::ui::Layout) -> El {
     let scope = s.expenses.scope;
     let (cats, has_last) = d.categories_in(w, scope);
     let sym = s.symbol();
@@ -128,7 +128,7 @@ pub fn year_over_year(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &Windo
         let mut color = if utility(r) || r.category.is_none() { theme::teal(k) } else { book_ink(k, s.book_color()).alpha(0.8) };
         if r.full.is_negative() { color = crate::ui::gain(k); }
         let bar = row().grow(0.75).w(0.0).min_w(0.0).items_center().a11y_hidden()
-            .child(el().w_frac(ratio).h(6.0).radius(3.0).fill(color));
+            .child(el().w_frac(ratio).h(layout.size(6.0, 10.0)).radius(layout.size(3.0, 5.0)).fill(color));
         let pct = r.ratio().map(|ratio| format!(" ({})", percent(ratio))).unwrap_or_default();
         let mut words = format!("{name}: {} {now_words}", r.full.format(sym));
         if has_last { words += &format!(", {} {then_words}, change {}{pct}", r.last.format(sym), r.diff().format_signed(sym)); }
@@ -136,7 +136,7 @@ pub fn year_over_year(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &Windo
             .pl(if child { 14.0 } else { 0.0 })
             .child(text(name).font(if child { k.ty.small } else { k.ty.ui }).color(if child { k.c.text_muted } else { k.c.text_base })
                 .single_line().truncate().shrink().min_w(0.0));
-        let mut line = row().key(key).w_full().h(if child { 25.0 } else { 29.0 }).gap(10.0).items_center()
+        let mut line = row().key(key).w_full().h(if child { layout.size(25.0, 39.0) } else { layout.size(29.0, 46.0) }).gap(10.0).items_center()
             .label(words.clone()).help(words);
         if r.category.is_none() {
             lead = lead.child(icon(if expanded { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT }, 13.0).color(k.c.text_muted));

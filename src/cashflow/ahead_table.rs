@@ -10,7 +10,8 @@ use crate::model::forecast::{ExpectedComparison, Forecast, ForecastMonth};
 use crate::ui::{MoneyText, buttons, icons, theme};
 
 /// 12-month forecast table with bar column (wide) or 6-month pager (compact).
-pub(super) fn forecast_table(s: &App, k: &Kit, f: &Forecast, width: f32, compact: bool) -> El {
+pub(super) fn forecast_table(s: &App, k: &Kit, f: &Forecast, layout: crate::ui::Layout, compact: bool) -> El {
+    let width = if layout.wide() { layout.width - super::totals_width(layout) - layout.gap() } else { layout.width };
     let sym = s.symbol();
     let title = format!("{} \u{2013} {}", f.range.from.month_year(), f.range.to.month_year());
     let page = s.cashflow.ahead_page.min(1);
@@ -63,7 +64,7 @@ pub(super) fn forecast_table(s: &App, k: &Kit, f: &Forecast, width: f32, compact
     } else {
         let track_sum: f32 = tracks.iter().sum();
         let usable = (width - 2.0 * pad - 6.0 * gap - chev_w).max(0.0);
-        (usable * (tracks[3] / track_sum) - 8.0).clamp(64.0, 182.0)
+        (usable * (tracks[3] / track_sum) - 8.0).clamp(64.0, layout.size(182.0, 335.0))
     };
     let small = |w: &str| text(w.to_owned()).font(k.ty.small).color(k.c.text_muted).single_line();
     let cell = |i: usize, e: El, end: bool| {
@@ -121,7 +122,7 @@ pub(super) fn forecast_table(s: &App, k: &Kit, f: &Forecast, width: f32, compact
         .max()
         .unwrap_or(Money::ZERO);
 
-    let row_h = if compact { 28.0 } else { 28.5 };
+    let row_h = if compact { 28.0 } else { layout.size(28.5, 60.0) };
     let dash = || text("\u{2014}").font(k.ty.ui).color(k.c.text_muted);
 
     let mut body = col().key("cashflow/ahead/table").w_full().role("table").label("Next 12 months").child(header);
@@ -207,7 +208,7 @@ pub(super) fn forecast_table(s: &App, k: &Kit, f: &Forecast, width: f32, compact
     let mut tot = row()
         .key("cashflow/ahead/total")
         .w_full()
-        .h(if compact { 29.0 } else { 32.0 })
+        .h(if compact { 29.0 } else { layout.size(32.0, 60.0) })
         .gap(gap)
         .px(pad)
         .items_center()

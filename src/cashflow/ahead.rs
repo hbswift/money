@@ -119,7 +119,7 @@ fn ensure_draft(s: &mut App) -> &mut AmountDraft {
     s.cashflow.ahead_draft.as_mut().unwrap()
 }
 
-pub fn page(s: &App, k: &Kit, layer: &mut Vec<El>, width: f32, compact: bool) -> Vec<El> {
+pub fn page(s: &App, k: &Kit, layer: &mut Vec<El>, layout: crate::ui::Layout, compact: bool) -> Vec<El> {
     let hist = s.data.spending_history(s.today);
     let spending = s.ahead_effective_spending(&hist);
     let mut out = vec![spending_bar(s, k, layer, &hist, spending, compact)];
@@ -232,9 +232,15 @@ pub fn page(s: &App, k: &Kit, layer: &mut Vec<El>, width: f32, compact: bool) ->
         return out;
     }
 
-    out.push(stat_strip(s, k, &forecast, compact));
-    out.push(forecast_table(s, k, &forecast, width, compact));
-    out.push(projections_line(s, k, &forecast));
+    let stats = stat_strip(s, k, &forecast, layout, compact);
+    let table = forecast_table(s, k, &forecast, layout, compact);
+    let comparison = projections_line(s, k, &forecast);
+    if layout.wide() {
+        let detail = col().gap(layout.gap()).child(table).child(comparison);
+        out.push(layout.columns(stats, super::totals_width(layout), detail));
+    } else {
+        out.extend([stats, table, comparison]);
+    }
     out
 }
 
@@ -435,16 +441,16 @@ fn about_spending_words(hist: &SpendingHistory) -> String {
 }
 
 /// Three-column headline strip: Scheduled income, Kept/Short over 12 months, Months short.
-fn stat_strip(s: &App, k: &Kit, f: &Forecast, compact: bool) -> El {
+fn stat_strip(s: &App, k: &Kit, f: &Forecast, layout: crate::ui::Layout, compact: bool) -> El {
     let sym = s.symbol();
-    let size = if compact { 25.0 } else { 30.0 };
+    let size = if compact { 25.0 } else { layout.size(30.0, 48.0) };
     let rule = || el().w(1.0).h(if compact { 60.0 } else { 66.0 }).mx(if compact { 16.0 } else { 31.0 }).fill(k.c.border_weak).a11y_hidden();
     let label = |w: &str| text(w.to_owned()).font(theme::body(if compact { 12.6 } else { 13.5 }, 500.0, 18.0)).color(k.c.text_muted).single_line().truncate();
     let under = |w: String| text(w).font(theme::body(if compact { 12.0 } else { 12.5 }, 450.0, 17.0)).color(k.c.text_muted).single_line().truncate();
-    let fig_row = |e: El| row().h(if compact { 32.0 } else { 36.0 }).items_center().child(e);
+    let fig_row = |e: El| row().h(if compact { 32.0 } else { layout.size(36.0, 62.0) }).items_center().child(e);
     let dash = || text("\u{2014}").font(theme::display(size)).color(k.c.text_muted);
     let cell = |key: &str, a: El, b: El, c: El, name: String| {
-        col().key(key.to_owned()).grow(1.0).w(0.0).min_w(0.0).gap(2.0).label(name).child(a).child(fig_row(b)).child(c)
+        (if layout.wide() { col().w_full() } else { col().grow(1.0).w(0.0) }).key(key.to_owned()).min_w(0.0).gap(layout.size(2.0, 7.0)).label(name).child(a).child(fig_row(b)).child(c)
     };
 
     let pay_words = if f.total_payments == 1 {
@@ -489,5 +495,8 @@ fn stat_strip(s: &App, k: &Kit, f: &Forecast, compact: bool) -> El {
         None => cell("cashflow/ahead/stat-short", label("Months short"), dash(), under("Enter spending".into()), "Months short: enter spending".into()),
     };
 
+    if layout.wide() {
+        return super::totals_column(k, layout, "cashflow/ahead/stats", [col1, col2, col3]);
+    }
     row().key("cashflow/ahead/stats").w_full().items_start().child(col1).child(rule()).child(col2).child(rule()).child(col3)
 }
