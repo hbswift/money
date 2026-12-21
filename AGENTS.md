@@ -672,7 +672,8 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
   tiers.rs             Net worth Overview arithmetic: Tier, AssetClass, ClassSplit, Breakdown
                        canonicalization and wire validation, share parsing (`tiers_report.rs`:
                        liquid/investable/total totals, exact i128 split rounding, asset-class
-                       rollups and debt-rule copy; `tiers_tests.rs`)               (net worth)
+                       rollups; `tiers_copy.rs`: debt-rule and membership copy;
+                       `tiers_tests.rs`)                                           (net worth)
   balances.rs          the "Update balances" form's data: what it lists, saving it (net worth)
   expenses.rs          categories, bills, periods, year/month/category rollups      (expenses)
   projection.rs        scenarios, assumptions, rates as typed, the projection engine (projections)
@@ -771,7 +772,8 @@ src/overview/          the landing dashboard (net_worth, tiles, month = this mon
                        lists, welcome = a new empty book)
 src/networth/          summary block + chart (summary.rs), Overview tab (overview.rs,
                        overview_breakdown.rs: figures, two rings + shared table, compact mode),
-                       Overview subpages (overview_pages.rs: tier calculation, class detail;
+                       Overview subpages (overview_pages.rs: tier calculation;
+                       overview_class.rs: class detail & split reconciliation;
                        overview_review.rs: Review accounts),
                        Net worth choices editor (choices.rs, choices_view.rs: direct and Add/Edit child modal),
                        accounts/compare table (table.rs),
@@ -782,8 +784,8 @@ src/networth/          summary block + chart (summary.rs), Overview tab (overvie
                        debt's payments, Choose an interval), Holdings (portfolio.rs: the tab, a
                        holding's page, Review balances, Where is the holding?), dialogs,
                        actions.rs, scenes_overview.rs, scenes_saved.rs, scenes_holdings.rs,
-                       tests.rs, overview_tests.rs, update_tests.rs, places_tests.rs,
-                       holdings_tests.rs, saved_tests.rs
+                       tests.rs, overview_tests.rs, overview_more_tests.rs, update_tests.rs,
+                       places_tests.rs, holdings_tests.rs, saved_tests.rs
 src/expenses/          three views under a fixed row (mod.rs: View, the switch, the scope):
                        Spending: the period (period.rs: the picker, Choose dates, the date line
                        and "Which dates are compared?"), stat strip + monthly bars (summary.rs),
