@@ -24,12 +24,19 @@ pub fn key_event(s: &mut App, fallback: Option<rune::KeyFallback>) -> bool {
 /// Native events outside key capture. Return true to stop a late event before
 /// Rune routes it to the page, a menu or a focused field.
 pub fn window_event(s: &mut App, event: &WindowEvent, tx: &mut Tx) -> bool {
-    if matches!(event, WindowEvent::Focused(true)) && s.remember_view {
-        s.lock_if_time_is_up();
-        if !s.cover_book() {
-            let now = crate::model::Date::today();
-            if !s.roll_date(now) {
-                s.run_due_schedules();
+    if let WindowEvent::Focused(focused) = event {
+        s.window_focused = *focused;
+        if *focused {
+            s.lock_if_time_is_up();
+            if !s.cover_book() {
+                if s.remember_view {
+                    let now = crate::model::Date::today();
+                    if !s.roll_date(now) {
+                        s.run_due_schedules();
+                    }
+                } else if s.due_check_pending {
+                    s.run_due_schedules();
+                }
             }
         }
     }

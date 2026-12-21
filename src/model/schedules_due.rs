@@ -63,14 +63,27 @@ pub enum PendingResolution {
 }
 
 impl Data {
+    /// Returns any schedule IDs that appear more than once in a loaded file.
+    pub fn duplicate_schedule_ids(&self) -> HashSet<IncomeScheduleId> {
+        let mut seen = HashSet::new();
+        let mut dup = HashSet::new();
+        for sc in &self.income_schedules {
+            if !seen.insert(sc.id) {
+                dup.insert(sc.id);
+            }
+        }
+        dup
+    }
+
     /// Counts how many overdue unskipped occurrences would be due on `today` without modifying
     /// the book (used in a read-only newer-Money book's guard banner, window 116).
     pub fn overdue_schedule_count(&self, today: Date) -> usize {
+        let dup_ids = self.duplicate_schedule_ids();
         let origins: HashSet<ScheduledOrigin> =
             self.receipts.iter().filter_map(|r| r.scheduled_origin).collect();
         let mut count = 0usize;
         for sc in &self.income_schedules {
-            if !sc.is_valid() {
+            if !sc.is_valid() || dup_ids.contains(&sc.id) {
                 continue;
             }
             let ex_nominals: HashSet<Date> = sc.exceptions.iter().map(|e| e.nominal).collect();
@@ -112,8 +125,9 @@ impl Data {
     /// Fast read-only check for whether running [`Data::process_due_schedules`] on `today`
     /// would mutate the book (so callers avoid dirtying an unchanged book).
     pub fn has_due_schedule_work(&self, today: Date) -> bool {
+        let dup_ids = self.duplicate_schedule_ids();
         for sc in &self.income_schedules {
-            if !sc.is_valid() {
+            if !sc.is_valid() || dup_ids.contains(&sc.id) {
                 continue;
             }
             let ex_nominals: HashSet<Date> = sc.exceptions.iter().map(|e| e.nominal).collect();
@@ -147,12 +161,13 @@ impl Data {
     /// Processes all due scheduled occurrences through `today` atomically on `&mut self`.
     pub fn process_due_schedules(&mut self, today: Date) -> DueOutcome {
         let mut outcome = DueOutcome::default();
-        let existing_origins: HashSet<ScheduledOrigin> =
+        let dup_ids = self.duplicate_schedule_ids();
+        let mut existing_origins: HashSet<ScheduledOrigin> =
             self.receipts.iter().filter_map(|r| r.scheduled_origin).collect();
 
         let mut candidates: Vec<DueCandidate> = Vec::new();
         for sc in &self.income_schedules {
-            if !sc.is_valid() {
+            if !sc.is_valid() || dup_ids.contains(&sc.id) {
                 outcome.invalid_schedules.push((sc.id, sc.source.clone()));
                 continue;
             }
@@ -251,6 +266,7 @@ impl Data {
                         },
                         origin,
                     );
+                    existing_origins.insert(origin);
                     outcome.recorded.push(id);
                     outcome.changed = true;
                 }
@@ -324,16 +340,16 @@ impl Data {
         today: Date,
         keep_existing_today: bool,
         record_both_today: bool,
-    ) -> (IncomeScheduleId, Option<ReceiptId>) {
+    ) -> (IncomeScheduleId, DueOutcome) {
         let id = self.add_income_schedule(input.clone());
         if input.first_date > today {
-            return (id, None);
+            return (id, DueOutcome::default());
         }
         if keep_existing_today {
             if let Some(sc) = self.income_schedule_mut(id) {
                 sc.processed_through = Some(today);
             }
-            return (id, None);
+            return (id, DueOutcome::default());
         }
         if record_both_today {
             let origin = ScheduledOrigin { schedule: id, nominal: input.first_date };
@@ -349,11 +365,11 @@ impl Data {
             if let Some(sc) = self.income_schedule_mut(id) {
                 sc.processed_through = Some(today);
             }
-            return (id, Some(rid));
+            let outcome = DueOutcome { recorded: vec![rid], changed: true, ..Default::default() };
+            return (id, outcome);
         }
         let outcome = self.process_due_schedules(today);
-        let rid = outcome.recorded.into_iter().last();
-        (id, rid)
+        (id, outcome)
     }
 
     /// All pending duplicate matches across schedules, in chronological order.
@@ -368,16 +384,20 @@ impl Data {
         out
     }
 
-    /// Resolves one held [`PendingMatch`] (chronologically). Returns the new receipt id if
-    /// `RecordBoth` was chosen.
+    /// Resolves one held [`PendingMatch`] (chronologically). Returns `None` if not found or
+    /// if `RecordBoth` is refused because `item.date > today` (after a clock rollback).
     pub fn resolve_pending_match(
         &mut self,
         schedule: IncomeScheduleId,
         nominal: Date,
         resolution: PendingResolution,
+        today: Date,
     ) -> Option<Option<ReceiptId>> {
         let sc = self.income_schedule_mut(schedule)?;
         let idx = sc.pending_matches.iter().position(|m| m.nominal == nominal)?;
+        if resolution == PendingResolution::RecordBoth && sc.pending_matches[idx].date > today {
+            return None;
+        }
         let item = sc.pending_matches.remove(idx);
         let rid = match resolution {
             PendingResolution::KeepOne | PendingResolution::SkipOnce => None,

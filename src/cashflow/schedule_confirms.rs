@@ -14,9 +14,44 @@ use crate::ui::ConfirmDialog;
 
 impl App {
     /// Commits a schedule edit after the user confirms removing orphaned exceptions (107).
+    /// Re-validates against the current calendar date so a dialog held across midnight never
+    /// back-fills elapsed dates.
     pub fn confirm_schedule_orphans(&mut self, tx: &mut Tx) {
         let Some(c) = self.cashflow.schedule_orphans.take() else { return };
-        self.edit(|d| d.apply_schedule_edit(c.updated));
+        let today = self.today;
+        let Some(live) = self.data.income_schedule(c.schedule).cloned() else { return };
+        let resuming_ended = live.end_date.is_some_and(|e| e < today)
+            && c.input.end_date.is_none_or(|ed| ed >= today);
+        if c.phase_changed || resuming_ended {
+            if c.input.first_date <= today {
+                if let Some(f) = self.cashflow.schedule_form.as_mut() {
+                    f.first_date.error = Some("Choose a date after today.".into());
+                }
+                tx.focus("cashflow/schedule/first-date", true);
+                return;
+            }
+            if let Some(pt) = live.processed_through
+                && c.input.first_date <= pt
+            {
+                if let Some(f) = self.cashflow.schedule_form.as_mut() {
+                    f.first_date.error = Some(format!("Choose a date after {}.", pt.short()));
+                }
+                tx.focus("cashflow/schedule/first-date", true);
+                return;
+            }
+        }
+        if let Some(ed) = c.input.end_date
+            && live.end_date != Some(ed)
+            && ed < today
+        {
+            if let Some(f) = self.cashflow.schedule_form.as_mut() {
+                f.end_date.error = Some("Choose today or later.".into());
+            }
+            tx.focus("cashflow/schedule/end-date", true);
+            return;
+        }
+        let (fresh_updated, _) = live.preview_edit(today, &c.input);
+        self.edit(|d| d.apply_schedule_edit(fresh_updated));
         self.finish_schedule_save(tx);
     }
 
@@ -39,9 +74,9 @@ impl App {
             return;
         }
         let keep_one = !record_both && !dup.gone_confirm;
-        let (_, rid) = self.edit(|d| d.create_income_schedule(dup.input, today, keep_one, record_both));
-        if let Some(rid) = rid {
-            self.record_due_outcome(&[rid], false, Vec::new());
+        let (_, outcome) = self.edit(|d| d.create_income_schedule(dup.input, today, keep_one, record_both));
+        if !outcome.recorded.is_empty() || outcome.new_pending > 0 || !outcome.invalid_schedules.is_empty() {
+            self.record_due_outcome(&outcome.recorded, outcome.new_pending > 0, outcome.invalid_schedules);
         }
         self.finish_schedule_save(tx);
     }
@@ -60,7 +95,7 @@ impl App {
             return;
         }
         self.route = Route::CashFlow;
-        self.cashflow.view = super::View::Schedules;
+        self.set_cashflow_view(super::View::Schedules);
         if let Some((sid, m)) = self.data.all_pending_matches().into_iter().next() {
             self.cashflow.pending_review = Some(super::schedule_form::PendingReview {
                 schedule: sid,
@@ -81,13 +116,18 @@ impl App {
         else {
             return;
         };
+        let today = self.today;
+        if res == PendingResolution::RecordBoth && item.date > today {
+            self.cashflow.pending_review = Some(pr);
+            return;
+        }
         let current = self.data.matching_receipts_on(item.date, &item.source);
         if current.is_empty() && !pr.gone_confirm && res != PendingResolution::SkipOnce {
             pr.gone_confirm = true;
             self.cashflow.pending_review = Some(pr);
             return;
         }
-        let added = self.edit(|d| d.resolve_pending_match(pr.schedule, pr.nominal, res)).flatten();
+        let added = self.edit(|d| d.resolve_pending_match(pr.schedule, pr.nominal, res, today)).flatten();
         if let Some(rid) = added {
             self.record_due_outcome(&[rid], false, Vec::new());
         }
@@ -299,7 +339,8 @@ fn pending_review_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         return;
     };
     let sym = s.symbol();
-    if pr.gone_confirm {
+    let future_blocked = item.date > s.today;
+    if pr.gone_confirm && !future_blocked {
         ConfirmDialog::new(
             "cashflow/schedule/pending-gone",
             "The earlier entry is gone. Record this payment?",
@@ -317,7 +358,12 @@ fn pending_review_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let existing = s.data.matching_receipts_on(item.date, &item.source);
     let date_str = item.date.short();
     let sched_amt = item.amount.format(sym);
-    let words = if existing.len() == 1 {
+    let words = if future_blocked {
+        format!(
+            "This held payment for {} on {} hasn\u{2019}t arrived yet on today\u{2019}s clock. Wait until that date arrives, or keep the existing entry.",
+            item.source, date_str
+        )
+    } else if existing.len() == 1 {
         let actual = existing[0].amount;
         if actual == item.amount {
             format!(
@@ -352,7 +398,7 @@ fn pending_review_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .key("cashflow/schedule/pending/keep");
     let both = Button::new("Record both")
         .variant(ButtonVariant::Danger)
-        .disabled(crate::ui::edits::locked())
+        .disabled(crate::ui::edits::locked() || future_blocked)
         .on_press(|s: &mut App, _: &mut Tx| s.resolve_pending_review(PendingResolution::RecordBoth))
         .build(k)
         .key("cashflow/schedule/pending/both");

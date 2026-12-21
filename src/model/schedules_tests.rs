@@ -150,3 +150,60 @@ fn schedule_round_trip_omits_unused_fields_and_raises_level_to_6() {
         assert!(seen.insert(allocated.0));
     }
 }
+
+#[test]
+fn round1_edit_invariants_no_backfill_crossing_moves_and_duplicate_on_payday() {
+    // 1. Resuming an ended schedule advances processed_through so the ended gap never backfills.
+    let mut data = Data::new_file();
+    let sid = data.add_income_schedule(input("Alex", 100_000, Cadence::EveryTwoWeeks, d(2026, 11, 1), Some(d(2026, 11, 1))));
+    assert_eq!(data.process_due_schedules(d(2026, 11, 1)).recorded.len(), 1);
+    let sc = data.income_schedule(sid).unwrap().clone();
+    let (resumed, _) = sc.preview_edit(d(2026, 12, 1), &input("Alex", 100_000, Cadence::EveryTwoWeeks, d(2026, 11, 1), None));
+    assert!(resumed.processed_through >= Some(d(2026, 12, 1)));
+    data.apply_schedule_edit(resumed);
+    assert!(!data.process_due_schedules(d(2026, 12, 1)).changed, "no backfill across Nov 15 / Nov 29");
+
+    // 2. Orphaning a delayed payment whose nominal date already passed retires that slot.
+    let mut data2 = Data::new_file();
+    let sid2 = data2.add_income_schedule(input("Alex", 100_000, Cadence::EveryTwoWeeks, d(2026, 12, 4), None));
+    data2.set_occurrence_exception(sid2, d(2026, 12, 4), Some(d(2027, 1, 3)), None, String::new(), false);
+    let sc2 = data2.income_schedule(sid2).unwrap().clone();
+    let (ended, orphans) = sc2.preview_edit(d(2026, 12, 5), &input("Alex", 100_000, Cadence::EveryTwoWeeks, d(2026, 12, 18), Some(d(2026, 12, 31))));
+    assert_eq!(orphans.len(), 1);
+    data2.apply_schedule_edit(ended);
+    assert!(!data2.process_due_schedules(d(2026, 12, 5)).changed, "Dec 4 must not resurrect");
+
+    // 3. Valid crossing moves (Dec 18 -> Dec 20, Dec 4 -> Dec 18) survive an amount edit.
+    let mut data3 = Data::new_file();
+    let sid3 = data3.add_income_schedule(input("Alex", 100_000, Cadence::EveryTwoWeeks, d(2026, 12, 4), None));
+    data3.set_occurrence_exception(sid3, d(2026, 12, 18), Some(d(2026, 12, 20)), None, String::new(), false);
+    data3.set_occurrence_exception(sid3, d(2026, 12, 4), Some(d(2026, 12, 18)), None, String::new(), false);
+    let sc3 = data3.income_schedule(sid3).unwrap().clone();
+    let (edited3, orphans3) = sc3.preview_edit(d(2026, 11, 20), &input("Alex", 120_000, Cadence::EveryTwoWeeks, d(2026, 12, 4), None));
+    assert!(orphans3.is_empty(), "crossing moves must not be orphaned");
+    assert_eq!(edited3.exceptions.len(), 2);
+
+    // 4. Duplicate detection catches an identical remaining schedule created on payday.
+    let mut data4 = Data::new_file();
+    let (s4, _) = data4.create_income_schedule(input("Alex", 268_667, Cadence::EveryTwoWeeks, d(2026, 11, 20), None), d(2026, 11, 20), false, false);
+    assert_eq!(
+        data4.duplicate_schedule(&input("Alex", 268_667, Cadence::EveryTwoWeeks, d(2026, 12, 4), None), d(2026, 11, 20), None),
+        Some(s4)
+    );
+    assert_eq!(
+        data4.duplicate_schedule(&input("Alex", 268_667, Cadence::EveryTwoWeeks, d(2026, 11, 20), None), d(2026, 11, 20), None),
+        Some(s4)
+    );
+    assert_eq!(
+        data4.duplicate_schedule(&input("Alex", 268_667, Cadence::EveryTwoWeeks, d(2026, 11, 27), None), d(2026, 11, 20), None),
+        None
+    );
+
+    // 5. next_nominal_date skips slots already consumed early.
+    let mut data5 = Data::new_file();
+    let s5 = data5.add_income_schedule(input("Sam", 100_000, Cadence::Monthly { last_day: false }, d(2026, 11, 20), None));
+    data5.process_due_schedules(d(2026, 11, 20));
+    data5.set_occurrence_exception(s5, d(2026, 12, 20), Some(d(2026, 12, 5)), None, String::new(), false);
+    data5.process_due_schedules(d(2026, 12, 5));
+    assert_eq!(data5.income_schedule(s5).unwrap().next_nominal_date(d(2026, 12, 6)), Some(d(2027, 1, 20)));
+}

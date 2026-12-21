@@ -17,9 +17,11 @@ pub mod payment_dialog;
 mod receipt_form;
 pub mod schedule_confirms;
 pub mod schedule_form;
+mod schedule_form_extras;
 mod schedule_form_view;
 pub mod schedules_view;
 mod upcoming_list;
+mod upcoming_rows;
 pub mod scenes;
 pub mod scenes_schedules;
 mod source_input;
@@ -172,7 +174,7 @@ pub struct Ui {
     pub schedules_drill: Option<SchedulesDrill>,
     /// Most recent single-payment change or skip undo bar (103, 104).
     pub schedules_undo: Option<ExceptionUndo>,
-    /// Number of 6-month blocks loaded for "All dates" in Upcoming payments (default 0 -> 1 block).
+    /// Number of 12-month blocks loaded for "All dates" in Upcoming payments (default 0 -> 1 block).
     pub schedules_blocks: usize,
     /// Returning to Pay on Cancel when `Schedule in Cash flow…` was opened from Pay (83).
     pub pay_return: Option<PersonId>,
@@ -180,8 +182,11 @@ pub struct Ui {
     pub ahead_return: bool,
 
     // ---- Next 12 months ----
-    /// Active spending draft when the user has typed into the field (None = follows average).
+    /// Active spending draft while editing Monthly spending (None = follows committed/average).
     pub ahead_draft: Option<AmountDraft>,
+    /// Whether the user has actually edited `ahead_draft` since focus (pristine focus never
+    /// overrides the book's trailing average).
+    pub ahead_draft_dirty: bool,
     /// Last valid committed custom spending override in this session (None = average mode).
     pub ahead_custom: Option<Money>,
     /// `About monthly spending` popover open state (110).

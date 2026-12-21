@@ -757,9 +757,10 @@ src/cashflow/          Cash flow (B2 + recurring income schedules & Next 12 mont
                        (Add / Edit income, Pay buttons, scheduled duplicate/delete confirms),
                        source_input.rs (Source suggestions), loans.rs (loan gaps, Link a bill,
                        months review), due.rs (due-payment triggers and quiet inline review
-                       strip), schedules_view.rs + upcoming_list.rs (Schedules upper table,
-                       virtualized Upcoming payments, Undo bar, month drill), schedule_form.rs
-                       + schedule_form_view.rs + schedule_confirms.rs (New/Edit schedule,
+                       strip), schedules_view.rs + upcoming_list.rs + upcoming_rows.rs
+                       (Schedules upper table, virtualized Upcoming payments, Undo bar, month
+                       drill), schedule_form.rs + schedule_form_view.rs +
+                       schedule_form_extras.rs + schedule_confirms.rs (New/Edit schedule,
                        live preview, typed-first / orphan / delete / pending confirms),
                        payment_dialog.rs (Change one payment, Choose month), ahead.rs +
                        ahead_table.rs (Next 12 months spending trial, stats, 12-month table &

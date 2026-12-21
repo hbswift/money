@@ -45,23 +45,31 @@ impl App {
     /// Runs deterministic due-payment recording for the open book if it is unlocked and
     /// writable. Returns whether any change occurred.
     pub fn run_due_schedules(&mut self) -> bool {
-        if self.book.is_none()
-            || self.read_only()
+        if self.book.is_none() || self.read_only() || self.books.newer.is_some() {
+            self.due_check_pending = false;
+            return false;
+        }
+        if !self.window_focused
             || self.cover_book()
             || self.books.locked.is_some()
-            || self.books.newer.is_some()
+            || self.books.system_lock
+            || self.books.idle_due
+            || self.books.lock_refused.is_some()
             || self.changing_book()
             || self.exit.pending()
             || self.security().is_some_and(|sec| sec.expired(self.vault_now(), self.books.lock_after))
         {
+            self.due_check_pending = true;
             return false;
         }
-        // Check invalid schedules without dirtying the book.
+        self.due_check_pending = false;
+        // Check invalid or colliding-ID schedules without dirtying the book.
+        let dup_ids = self.data.duplicate_schedule_ids();
         let invalid: Vec<(IncomeScheduleId, String)> = self
             .data
             .income_schedules
             .iter()
-            .filter(|sc| !sc.is_valid())
+            .filter(|sc| !sc.is_valid() || dup_ids.contains(&sc.id))
             .map(|sc| (sc.id, sc.source.clone()))
             .collect();
         if !invalid.is_empty() {
@@ -122,11 +130,11 @@ impl App {
                 drill: self.cashflow.drill.clone(),
             });
         }
+        self.route = Route::CashFlow;
+        self.set_cashflow_view(super::View::Income);
         self.cashflow.review_batch = Some(ids.clone());
         self.cashflow.review_empty_status = None;
         self.cashflow.drill = None;
-        self.route = Route::CashFlow;
-        self.cashflow.view = super::View::Income;
         if let Some(n) = &mut self.cashflow.recorded_notice {
             n.ids.clear();
             if n.is_empty(&self.data) {
@@ -283,7 +291,7 @@ pub fn notice_strip(s: &App, k: &Kit, compact: bool) -> Option<El> {
             .disabled(crate::ui::edits::locked())
             .on_press(crate::instant::switching(move |s: &mut App, tx: &mut Tx| {
                 s.route = Route::CashFlow;
-                s.cashflow.view = super::View::Schedules;
+                s.set_cashflow_view(super::View::Schedules);
                 s.open_edit_schedule(sid, tx);
             }))
             .build(k)

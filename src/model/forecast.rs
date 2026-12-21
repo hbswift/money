@@ -75,6 +75,8 @@ pub struct SpendingHistory {
     pub contiguous: Option<(Date, Date)>,
     /// Whether B2 detects a missing loan payment inside the historical window.
     pub has_loan_gap: bool,
+    /// Newest observed month with a missing loan payment inside the historical window.
+    pub loan_gap_month: Option<Date>,
     pub outcome: AverageOutcome,
 }
 
@@ -189,6 +191,7 @@ impl Data {
                 observed_months: 0,
                 contiguous: None,
                 has_loan_gap: false,
+                loan_gap_month: None,
                 outcome: AverageOutcome::NoBills,
             };
         };
@@ -215,8 +218,16 @@ impl Data {
             (span_months == observed_months).then_some((first, last))
         };
         // Only flag missing loan payments in months that actually contribute bills to the average.
-        let has_loan_gap = !observed.is_empty()
-            && self.loan_gaps(window, today).iter().any(|g| observed.contains(&g.month));
+        let loan_gap_month = if observed.is_empty() {
+            None
+        } else {
+            self.loan_gaps(window, today)
+                .into_iter()
+                .filter(|g| observed.contains(&g.month))
+                .map(|g| g.month)
+                .max()
+        };
+        let has_loan_gap = loan_gap_month.is_some();
         let outcome = if observed_months == 0 {
             AverageOutcome::NoBills
         } else if sum.abs() > i128::from(MAX_CENTS) {
@@ -229,7 +240,7 @@ impl Data {
             }
         };
 
-        SpendingHistory { window: Some(window), observed_months, contiguous, has_loan_gap, outcome }
+        SpendingHistory { window: Some(window), observed_months, contiguous, has_loan_gap, loan_gap_month, outcome }
     }
 
     /// Finds Projections' Expected scenario and sums monthly contributions across active assets.

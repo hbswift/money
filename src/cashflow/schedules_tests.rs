@@ -63,8 +63,8 @@ fn due_recording_persists_and_deleted_receipt_never_reappears_across_restarts() 
     let dir = TempDir::new("sched-restart");
     let today = day(2026, 11, 20);
     let mut seed = household();
-    let (sid, rid) = seed.create_income_schedule(alex(today, None), today, false, false);
-    let rid = rid.expect("recorded today");
+    let (sid, out) = seed.create_income_schedule(alex(today, None), today, false, false);
+    let rid = out.recorded[0];
     assert_eq!(seed.receipts.len(), 35);
     assert_eq!(seed.level, 6);
     crate::books::folder::create(&dir.0, "Home", &seed).unwrap();
@@ -178,6 +178,7 @@ fn newer_read_only_book_records_nothing_and_keeps_trial_usable() {
         d.set_text("5000");
         s.cashflow.ahead_draft = Some(d);
         s.on_ahead_spending_change();
+        s.commit_ahead_spending();
     });
     assert_eq!(rt.state.cashflow.ahead_custom, Some(Money::from_units(5000)));
     assert_eq!(std::fs::read(&path).unwrap(), before_bytes, "trial never writes");
@@ -402,7 +403,149 @@ fn midnight_roll_and_coincident_schedules_never_duplicate_or_backfill() {
     assert_eq!(d2.income_schedule(s1).unwrap().pending_matches.len(), 0);
     assert_eq!(d2.income_schedule(s2).unwrap().pending_matches.len(), 1);
     // Resolving pending with RecordBoth adds the 2nd marked receipt cleanly.
-    let r2 = d2.resolve_pending_match(s2, day(2026, 12, 4), crate::model::schedules_due::PendingResolution::RecordBoth);
+    let r2 = d2.resolve_pending_match(s2, day(2026, 12, 4), crate::model::schedules_due::PendingResolution::RecordBoth, day(2026, 12, 4));
     assert!(r2.is_some());
     assert_eq!(d2.receipts.len(), 2);
+}
+
+/// Council Round 1 UI & lifecycle regressions: unfocused deferral, busy-retry, stopping on
+/// today, resuming ended rules, orphan confirm across midnight, consumed-early phase change,
+/// Show more reachability, return-flag cleanup, and instant delete of last reviewed receipt.
+#[test]
+fn round1_ui_focus_busy_edit_and_instant_regressions() {
+    // 1. Unfocused window defers due recording until Focused(true).
+    let mut d = household();
+    d.add_income_schedule(alex(day(2026, 11, 21), None));
+    let mut rt = runtime(App::new(d, None, day(2026, 11, 20)));
+    rt.update(|s, tx| {
+        crate::activity::window_event(s, &rune::WindowEvent::Focused(false), tx);
+        s.roll_date(day(2026, 11, 21));
+    });
+    assert_eq!(rt.state.data.receipts.len(), 34, "must not record while unfocused");
+    assert!(rt.state.due_check_pending);
+    rt.update(|s, tx| {
+        crate::activity::window_event(s, &rune::WindowEvent::Focused(true), tx);
+    });
+    assert_eq!(rt.state.data.receipts.len(), 35, "records once focus returns");
+    assert!(!rt.state.due_check_pending);
+
+    // 2. Day roll blocked by Busy::Securing retries automatically on poll once Busy clears.
+    let mut d_busy = household();
+    d_busy.add_income_schedule(alex(day(2026, 11, 21), None));
+    let mut rt_busy = runtime(App::new(d_busy, None, day(2026, 11, 20)));
+    rt_busy.update(|s, _| {
+        s.books.busy = Some(crate::books::Busy::Securing("Home".into()));
+        s.roll_date(day(2026, 11, 21));
+    });
+    assert_eq!(rt_busy.state.data.receipts.len(), 34);
+    assert!(rt_busy.state.due_check_pending);
+    rt_busy.update(|s, _| {
+        s.books.busy = None;
+        s.poll();
+    });
+    assert_eq!(rt_busy.state.data.receipts.len(), 35, "pending due check retries when busy clears");
+
+    // 3. Stopping an active schedule on today (earlier than Next date) is valid and previews cleanly.
+    let mut d_stop = household();
+    let (sid_stop, _) = d_stop.create_income_schedule(alex(day(2026, 11, 20), None), day(2026, 11, 20), false, false);
+    let mut rt_stop = runtime(App::scene(d_stop, Route::CashFlow));
+    rt_stop.update(|s, tx| {
+        s.cashflow.view = View::Schedules;
+        s.open_edit_schedule(sid_stop, tx);
+        if let Some(f) = s.cashflow.schedule_form.as_mut() {
+            f.has_end = true;
+            f.end_date = crate::ui::DateDraft::new(day(2026, 11, 20));
+        }
+    });
+    frames(&mut rt_stop, 2);
+    assert!(shows_text(&rt_stop.accessibility_json(), "No more payments. Recorded income will stay in Income."));
+    rt_stop.update(|s, tx| assert!(s.submit_schedule_form(tx)));
+    assert_eq!(rt_stop.state.data.income_schedule(sid_stop).unwrap().end_date, Some(day(2026, 11, 20)));
+
+    // 4. Resuming an ended schedule without a future Next date is refused in the form.
+    rt_stop.update(|s, tx| {
+        s.today = day(2026, 12, 1);
+        s.open_edit_schedule(sid_stop, tx);
+        if let Some(f) = s.cashflow.schedule_form.as_mut() {
+            f.has_end = false;
+        }
+        assert!(!s.submit_schedule_form(tx));
+        assert_eq!(
+            s.cashflow.schedule_form.as_ref().and_then(|f| f.first_date.error.as_deref()),
+            Some("Choose a date after today.")
+        );
+    });
+
+    // 5. Orphan confirmation (107) held across midnight refuses backfill.
+    let mut d_mid = household();
+    let sid_mid = d_mid.add_income_schedule(alex(day(2026, 12, 4), None));
+    d_mid.set_occurrence_skipped(sid_mid, day(2026, 12, 18), true);
+    let mut rt_mid = runtime(App::new(d_mid, None, day(2026, 12, 1)));
+    rt_mid.update(|s, tx| {
+        s.cashflow.view = View::Schedules;
+        s.open_edit_schedule(sid_mid, tx);
+        if let Some(f) = s.cashflow.schedule_form.as_mut() {
+            f.first_date = crate::ui::DateDraft::new(day(2026, 12, 2));
+        }
+        assert!(!s.submit_schedule_form(tx));
+        assert!(s.cashflow.schedule_orphans.is_some());
+        s.today = day(2026, 12, 3);
+        s.confirm_schedule_orphans(tx);
+    });
+    assert_eq!(rt_mid.state.data.income_schedule(sid_mid).unwrap().first_date, day(2026, 12, 4));
+    assert_eq!(
+        rt_mid.state.cashflow.schedule_form.as_ref().and_then(|f| f.first_date.error.as_deref()),
+        Some("Choose a date after today.")
+    );
+
+    // 6. Phase change onto an already-paid-early date is refused.
+    let mut d_early = household();
+    let (sid_early, _) = d_early.create_income_schedule(alex(day(2026, 11, 20), None), day(2026, 11, 20), false, false);
+    d_early.set_occurrence_exception(sid_early, day(2026, 12, 4), Some(day(2026, 11, 27)), None, String::new(), false);
+    d_early.process_due_schedules(day(2026, 11, 27));
+    let mut rt_early = runtime(App::new(d_early, None, day(2026, 11, 28)));
+    rt_early.update(|s, tx| {
+        s.cashflow.view = View::Schedules;
+        s.open_edit_schedule(sid_early, tx);
+        if let Some(f) = s.cashflow.schedule_form.as_mut() {
+            f.kind = crate::model::schedules::CadenceKind::Weekly;
+            f.first_date = crate::ui::DateDraft::new(day(2026, 12, 4));
+        }
+        assert!(!s.submit_schedule_form(tx));
+        assert!(
+            s.cashflow
+                .schedule_form
+                .as_ref()
+                .and_then(|f| f.first_date.error.as_deref())
+                .is_some_and(|e| e.contains("already recorded"))
+        );
+    });
+
+    // 7. Distant first payment (Jan 1, 2028 on Nov 20, 2026) shows `Show more` in All dates.
+    let mut d_far = household();
+    d_far.add_income_schedule(alex(day(2028, 1, 1), None));
+    let mut rt_far = runtime(App::scene(d_far, Route::CashFlow));
+    rt_far.update(|s, _| s.cashflow.view = View::Schedules);
+    frames(&mut rt_far, 2);
+    assert!(rt_far.find("cashflow/upcoming/show-more").is_some(), "Show more must reach distant first payment");
+
+    // 8. Deleting the last reviewed receipt lands instantly (`unlanded == 0`).
+    let mut d_rev = household();
+    let (_, out_rev) = d_rev.create_income_schedule(alex(day(2026, 11, 20), None), day(2026, 11, 20), false, false);
+    let rid_rev = out_rev.recorded[0];
+    let mut app_rev = App::scene(d_rev, Route::CashFlow);
+    app_rev.record_due_outcome(&[rid_rev], false, Vec::new());
+    let mut rt_rev = runtime(app_rev);
+    frames(&mut rt_rev, 2);
+    rt_rev.update(|s, tx| {
+        s.open_recorded_review(tx);
+        s.land_switch(tx);
+    });
+    frames(&mut rt_rev, 2);
+    rt_rev.update(|s, _| s.cashflow.delete = Some(rid_rev));
+    frames(&mut rt_rev, 2);
+    rt_rev.click("cashflow/delete-receipt/confirm");
+    frames(&mut rt_rev, 2);
+    assert!(rt_rev.state.cashflow.review_batch.is_none());
+    assert_eq!(rt_rev.state.unlanded, 0, "closing review batch via delete must land instantly");
 }

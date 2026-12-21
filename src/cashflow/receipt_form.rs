@@ -273,7 +273,7 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
         };
         ConfirmDialog::new("cashflow/delete-receipt", "Delete this income entry?", words)
             .width(420.0).open(true).cancel_is_default()
-            .confirm("Delete entry", |s: &mut App, _: &mut Tx| s.confirm_delete_receipt())
+            .confirm("Delete entry", crate::instant::switching(|s: &mut App, _: &mut Tx| s.confirm_delete_receipt()))
             .on_cancel(|s: &mut App, _: &mut Tx| s.cashflow.delete = None)
             .build(k, layer);
     }

@@ -63,6 +63,9 @@ impl App {
 
     /// Drills from a Next 12 months row into Schedules filtered to that month (window 101).
     pub fn drill_schedules_month(&mut self, month: Date, tx: &mut Tx) {
+        if self.cashflow.ahead_draft_dirty {
+            self.commit_ahead_spending();
+        }
         let prev_month = self.cashflow.schedules_month;
         let prev_source = self.cashflow.schedules_source.clone();
         let ahead_page = self.cashflow.ahead_page;

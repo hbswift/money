@@ -5,7 +5,8 @@ use rune_kit::{Kit, SelectState};
 
 use crate::app::{App, Route};
 use crate::model::schedules::{
-    Cadence, CadenceKind, IncomeSchedule, OrphanedException, ScheduleInput, SecondDay, ordinal,
+    Cadence, CadenceKind, IncomeSchedule, OrphanedException, ScheduleInput, ScheduledOrigin,
+    SecondDay, ordinal,
 };
 use crate::model::{Date, IncomeScheduleId, Money, PersonId};
 use crate::ui::{AmountDraft, DateDraft, TextDraft};
@@ -38,6 +39,9 @@ pub struct ScheduleForm {
 /// Confirmation state when editing a schedule would drop future exceptions (window 107).
 #[derive(Clone, Debug)]
 pub struct OrphanConfirm {
+    pub schedule: IncomeScheduleId,
+    pub input: ScheduleInput,
+    pub phase_changed: bool,
     pub updated: IncomeSchedule,
     pub orphaned: Vec<OrphanedException>,
 }
@@ -134,6 +138,8 @@ impl App {
             return;
         }
         self.cashflow.schedules_undo = None;
+        self.cashflow.pay_return = None;
+        self.cashflow.ahead_return = false;
         self.cashflow.schedule_orphans = None;
         self.cashflow.schedule_today_dup = None;
         self.cashflow.schedule_form = Some(ScheduleForm::new(self.today));
@@ -141,9 +147,10 @@ impl App {
     }
 
     pub fn open_new_schedule_from_ahead(&mut self, tx: &mut Tx) {
-        self.cashflow.ahead_return = true;
-        self.cashflow.pay_return = None;
         self.open_new_schedule(tx);
+        if self.cashflow.schedule_form.is_some() {
+            self.cashflow.ahead_return = true;
+        }
     }
 
     pub fn open_new_schedule_from_pay(&mut self, person: PersonId, tx: &mut Tx) {
@@ -151,6 +158,7 @@ impl App {
             return;
         }
         self.cashflow.schedules_undo = None;
+        self.cashflow.ahead_return = false;
         self.cashflow.schedule_orphans = None;
         self.cashflow.schedule_today_dup = None;
         self.cashflow.schedule_form = Some(ScheduleForm::new(self.today));
@@ -204,7 +212,7 @@ impl App {
             self.land_switch(tx);
         } else if self.cashflow.ahead_return {
             self.cashflow.ahead_return = false;
-            self.cashflow.view = super::View::Next12Months;
+            self.set_cashflow_view(super::View::Next12Months);
             self.land_switch(tx);
         }
     }
@@ -257,6 +265,12 @@ impl App {
             }
         }
 
+        let mut phase_or_resume = false;
+        let parsed_end = if f.has_end { f.end_date.date() } else { None };
+        let resuming_ended = existing_sc.as_ref().is_some_and(|sc| {
+            sc.end_date.is_some_and(|e| e < today) && (!f.has_end || parsed_end.is_some_and(|ed| ed >= today))
+        });
+
         if let Some(fd) = first_date && f.first_date.error.is_none() {
             if editing.is_none() {
                 if fd < today {
@@ -269,13 +283,20 @@ impl App {
                         Some(n) => fd != n && fd != sc.first_date,
                         None => fd != sc.first_date,
                     };
-                if phase_changed {
-                    if let Some(pt) = sc.processed_through
+                phase_or_resume = phase_changed || resuming_ended;
+                if phase_or_resume {
+                    if fd <= today {
+                        f.first_date.error = Some("Choose a date after today.".into());
+                    } else if let Some(pt) = sc.processed_through
                         && fd <= pt
                     {
                         f.first_date.error = Some(format!("Choose a date after {}.", pt.short()));
-                    } else if fd <= today {
-                        f.first_date.error = Some("Choose a date after today.".into());
+                    } else if sc.is_consumed_early(fd)
+                        || self.data.receipts.iter().any(|r| {
+                            r.scheduled_origin == Some(ScheduledOrigin { schedule: sc.id, nominal: fd })
+                        })
+                    {
+                        f.first_date.error = Some("That date was already recorded for this schedule. Choose a later date.".into());
                     }
                 }
             }
@@ -284,7 +305,11 @@ impl App {
         let end_date = if f.has_end {
             let ed = f.end_date.validate();
             if let (Some(fd), Some(ed)) = (first_date, ed) {
-                if ed < fd {
+                let min_end = match &existing_sc {
+                    Some(sc) if !phase_or_resume => sc.first_date,
+                    _ => fd,
+                };
+                if ed < min_end {
                     f.end_date.error = Some("Choose an end date on or after the first date.".into());
                 } else if let Some(sc) = &existing_sc
                     && sc.end_date != Some(ed)
@@ -330,7 +355,13 @@ impl App {
         if let Some(sc) = existing_sc {
             let (updated, orphaned) = sc.preview_edit(today, &input);
             if !orphaned.is_empty() {
-                self.cashflow.schedule_orphans = Some(OrphanConfirm { updated, orphaned });
+                self.cashflow.schedule_orphans = Some(OrphanConfirm {
+                    schedule: sc.id,
+                    input,
+                    phase_changed: phase_or_resume,
+                    updated,
+                    orphaned,
+                });
                 return false;
             }
             self.edit(|d| d.apply_schedule_edit(updated));
@@ -350,9 +381,9 @@ impl App {
                 return false;
             }
         }
-        let (_, rid) = self.edit(|d| d.create_income_schedule(input, today, false, false));
-        if let Some(rid) = rid {
-            self.record_due_outcome(&[rid], false, Vec::new());
+        let (_, outcome) = self.edit(|d| d.create_income_schedule(input, today, false, false));
+        if !outcome.recorded.is_empty() || outcome.new_pending > 0 || !outcome.invalid_schedules.is_empty() {
+            self.record_due_outcome(&outcome.recorded, outcome.new_pending > 0, outcome.invalid_schedules);
         }
         self.finish_schedule_save(tx);
         true
@@ -365,10 +396,10 @@ impl App {
         self.cashflow.pay_return = None;
         if self.cashflow.ahead_return {
             self.cashflow.ahead_return = false;
-            self.cashflow.view = super::View::Next12Months;
+            self.set_cashflow_view(super::View::Next12Months);
             self.land_switch(tx);
         } else {
-            self.cashflow.view = super::View::Schedules;
+            self.set_cashflow_view(super::View::Schedules);
             self.land_switch(tx);
         }
     }

@@ -17,25 +17,29 @@ use crate::ui::{AmountDraft, EmptyState, buttons, grouping, icons, info, theme};
 const SPENDING_KEY: &str = "cashflow/ahead/spending";
 
 impl App {
-    /// Active effective spending amount for Next 12 months: the typed trial if valid, or the
-    /// trailing average if untouched; `None` while the field is blank/invalid or no bills exist.
+    /// Active effective spending amount for Next 12 months: the live edited draft if dirty,
+    /// else the committed custom trial, else the trailing average; `None` while the dirty
+    /// field is blank/invalid or no bills exist.
     pub fn ahead_effective_spending(&self, hist: &SpendingHistory) -> Option<Money> {
-        if let Some(d) = &self.cashflow.ahead_draft {
+        if self.cashflow.ahead_draft_dirty
+            && let Some(d) = &self.cashflow.ahead_draft
+        {
             if d.error.is_some() {
                 return None;
             }
-            match Money::parse(&d.edit.text, self.symbol()) {
+            return match Money::parse(&d.edit.text, self.symbol()) {
                 Ok(m) if !m.is_negative() => Some(m),
                 _ => None,
-            }
-        } else {
-            self.cashflow.ahead_custom.or_else(|| hist.default_spending())
+            };
         }
+        self.cashflow.ahead_custom.or_else(|| hist.default_spending())
     }
 
-    /// Re-parses the live Monthly spending draft after each edit.
+    /// Re-parses the live Monthly spending draft after each edit (does not overwrite the last
+    /// committed trial until Return or blur so Escape restores the committed value).
     pub fn on_ahead_spending_change(&mut self) {
         let sym = self.symbol().to_owned();
+        self.cashflow.ahead_draft_dirty = true;
         let Some(d) = self.cashflow.ahead_draft.as_mut() else { return };
         grouping::draw(&mut d.edit, &mut d.prior);
         let raw = d.edit.text.trim();
@@ -47,9 +51,8 @@ impl App {
             Ok(m) if m.is_negative() => {
                 d.error = Some("Enter zero or a positive amount.".into());
             }
-            Ok(m) => {
+            Ok(_) => {
                 d.error = None;
-                self.cashflow.ahead_custom = Some(m);
             }
             Err(ParseMoneyError::Negative) => {
                 d.error = Some("Enter zero or a positive amount.".into());
@@ -61,7 +64,12 @@ impl App {
     }
 
     /// Formats a valid draft to two decimals on Return/blur, or shows inline blank error.
+    /// A pristine focused field (no edits made) is dropped so it keeps tracking the average.
     pub fn commit_ahead_spending(&mut self) {
+        if !self.cashflow.ahead_draft_dirty {
+            self.cashflow.ahead_draft = None;
+            return;
+        }
         let sym = self.symbol().to_owned();
         let Some(d) = self.cashflow.ahead_draft.as_mut() else { return };
         let raw = d.edit.text.trim();
@@ -77,6 +85,10 @@ impl App {
                 d.error = None;
                 d.set_text(m.format_plain());
                 self.cashflow.ahead_custom = Some(m);
+                self.cashflow.ahead_draft_dirty = false;
+            }
+            Err(ParseMoneyError::Negative) => {
+                d.error = Some("Enter zero or a positive amount.".into());
             }
             Err(e) => {
                 d.error = Some(e.to_string());
@@ -86,16 +98,14 @@ impl App {
 
     /// Reverts the spending field on Escape to the last valid committed value or average.
     pub fn revert_ahead_spending(&mut self) {
-        if let Some(m) = self.cashflow.ahead_custom {
-            self.cashflow.ahead_draft = Some(AmountDraft::grouped(Some(m)));
-        } else {
-            self.cashflow.ahead_draft = None;
-        }
+        self.cashflow.ahead_draft_dirty = false;
+        self.cashflow.ahead_draft = None;
     }
 
     /// Resets Monthly spending back to the book's trailing average.
     pub fn reset_ahead_spending(&mut self) {
         self.cashflow.ahead_draft = None;
+        self.cashflow.ahead_draft_dirty = false;
         self.cashflow.ahead_custom = None;
     }
 }
@@ -115,6 +125,8 @@ pub fn page(s: &App, k: &Kit, layer: &mut Vec<El>, _width: f32, compact: bool) -
     let mut out = vec![spending_bar(s, k, layer, &hist, spending, compact)];
 
     if hist.has_loan_gap {
+        let gap_window = hist.window;
+        let gap_month = hist.loan_gap_month;
         out.push(
             row()
                 .key("cashflow/ahead/loan-gap")
@@ -133,8 +145,12 @@ pub fn page(s: &App, k: &Kit, layer: &mut Vec<El>, _width: f32, compact: bool) -
                 )
                 .child(
                     buttons::section_action("Review\u{2026}")
-                        .on_press(crate::instant::switching(|s: &mut App, _: &mut Tx| {
+                        .on_press(crate::instant::switching(move |s: &mut App, _: &mut Tx| {
+                            if let Some(w) = gap_window {
+                                s.set_cashflow_period(crate::model::periods::Choice::Dates(w));
+                            }
                             s.set_cashflow_view(super::View::Months);
+                            s.cashflow.review = gap_month;
                         }))
                         .build(k)
                         .key("cashflow/ahead/loan-gap-review"),
@@ -200,6 +216,7 @@ pub fn page(s: &App, k: &Kit, layer: &mut Vec<El>, _width: f32, compact: bool) -
         } else {
             "Your schedules have ended or have no payments in these 12 months.".to_owned()
         };
+        let _looking = crate::ui::edits::looking();
         out.push(
             EmptyState::new(format!("No payments scheduled for {range}"), detail)
                 .icon(&icons::CALENDAR)
@@ -235,8 +252,8 @@ fn spending_bar(
     let sym = s.symbol();
     let fallback_draft;
     let draft = match &s.cashflow.ahead_draft {
-        Some(d) => d,
-        None => {
+        Some(d) if s.cashflow.ahead_draft_dirty || d.edit.focused => d,
+        _ => {
             fallback_draft = AmountDraft::grouped(s.cashflow.ahead_custom.or_else(|| hist.default_spending()));
             &fallback_draft
         }
@@ -265,6 +282,7 @@ fn spending_bar(
         .replace_ranges(grouping::commas(&draft.edit.text))
         .on_edit(|s: &mut App| &mut ensure_draft(s).edit)
         .on_change(|s: &mut App, _: &mut Tx| s.on_ahead_spending_change())
+        .on_blur(|s: &mut App, _: &mut Tx| s.commit_ahead_spending())
         .build(k)
         .key(SPENDING_KEY);
 
@@ -282,8 +300,8 @@ fn spending_bar(
         })
         .child(input);
 
-    let show_reset = hist.default_spending().is_some()
-        && (s.cashflow.ahead_custom.is_some() || s.cashflow.ahead_draft.is_some());
+    let is_custom = s.cashflow.ahead_custom.is_some() || s.cashflow.ahead_draft_dirty;
+    let show_reset = hist.default_spending().is_some() && is_custom;
     let reset_btn = show_reset.then(|| {
         Button::new("Use average")
             .variant(ButtonVariant::Neutral)
@@ -294,7 +312,7 @@ fn spending_bar(
             .key("cashflow/ahead/use-average")
     });
 
-    let (status_text, is_error) = spending_status(sym, hist, draft, s.cashflow.ahead_custom.is_some(), spending);
+    let (status_text, is_error) = spending_status(sym, hist, draft, is_custom, spending);
     let status_el = text(status_text)
         .font(if compact { k.ty.small } else { k.ty.ui })
         .color(if is_error { k.c.danger.fg } else { k.c.text_muted })
@@ -438,9 +456,9 @@ fn stat_strip(s: &App, k: &Kit, f: &Forecast, compact: bool) -> El {
 
     let col2 = match f.total_kept {
         Some(tk) => {
-            let short = tk.is_negative_whole();
+            let short = tk.is_negative();
             let title = if short { "Short over 12 months" } else { "Kept over 12 months" };
-            let ink = if short { crate::ui::loss(k) } else { k.c.text_base };
+            let ink = if tk.is_negative_whole() { crate::ui::loss(k) } else { k.c.text_base };
             let fig = crate::ui::headline(k, tk.abs(), sym, 240.0, size).color(ink);
             cell("cashflow/ahead/stat-kept", label(title), fig, under("After spending".into()), format!("{title}: {}", tk.abs().format(sym)))
         }

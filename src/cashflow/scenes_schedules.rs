@@ -42,8 +42,8 @@ fn sam_input(first_date: Date, end_date: Option<Date>) -> ScheduleInput {
 /// Home with Alex saved on Nov 20, 2026 (recording today's payment -> 35 receipts).
 fn with_alex(today: Date) -> (Data, IncomeScheduleId, ReceiptId) {
     let mut d = household();
-    let (sid, rid) = d.create_income_schedule(alex_input(today, None), today, false, false);
-    (d, sid, rid.unwrap())
+    let (sid, out) = d.create_income_schedule(alex_input(today, None), today, false, false);
+    (d, sid, out.recorded[0])
 }
 
 /// Home with Alex (Nov 20 recorded) + Sam (Nov 30, Last day) — windows 98–102.
@@ -53,7 +53,7 @@ fn with_both(today: Date) -> (Data, IncomeScheduleId, IncomeScheduleId) {
     (d, alex_id, sam_id)
 }
 
-/// Home with Alex + Sam, Alex Dec 18 -> Dec 17 $2,250 "Holiday short week", Sam Dec 31 skipped,
+/// Home with Alex + Sam, Alex Dec 18 -> Dec 17 $2,250 "Unpaid leave", Sam Dec 31 skipped,
 /// and Sam ending Jun 30, 2027 — windows 109, 110, 119.
 fn with_revised(today: Date) -> (Data, IncomeScheduleId, IncomeScheduleId) {
     let (mut d, alex_id, sam_id) = with_both(today);
@@ -62,7 +62,7 @@ fn with_revised(today: Date) -> (Data, IncomeScheduleId, IncomeScheduleId) {
         on(2026, 12, 18),
         Some(on(2026, 12, 17)),
         Some(Money::from_cents(225_000)),
-        "Holiday short week".into(),
+        "Unpaid leave".into(),
         false,
     );
     d.set_occurrence_skipped(sam_id, on(2026, 12, 31), true);
@@ -273,7 +273,7 @@ pub const SCENES: &[Scene] = &[
         if let Some(f) = &mut s.cashflow.change_payment {
             f.amount = AmountDraft::grouped(Some(Money::from_cents(225_000)));
             f.date = DateDraft::new(on(2026, 12, 17));
-            f.note = TextDraft::new("Holiday short week");
+            f.note = TextDraft::new("Unpaid leave");
         }
     }),
     // 103 · One payment changed (with Undo bar)
@@ -287,7 +287,7 @@ pub const SCENES: &[Scene] = &[
         if let Some(f) = &mut s.cashflow.change_payment {
             f.amount = AmountDraft::grouped(Some(Money::from_cents(225_000)));
             f.date = DateDraft::new(on(2026, 12, 17));
-            f.note = TextDraft::new("Holiday short week");
+            f.note = TextDraft::new("Unpaid leave");
         }
         s.submit_change_payment(&mut tx);
     }),
@@ -303,7 +303,7 @@ pub const SCENES: &[Scene] = &[
             on(2026, 12, 18),
             Some(on(2026, 12, 17)),
             Some(Money::from_cents(225_000)),
-            "Holiday short week".into(),
+            "Unpaid leave".into(),
             false,
         );
         s.toggle_skip_occurrence(sam_id, on(2026, 12, 31), true);
@@ -320,7 +320,7 @@ pub const SCENES: &[Scene] = &[
             on(2026, 12, 18),
             Some(on(2026, 12, 17)),
             Some(Money::from_cents(225_000)),
-            "Holiday short week".into(),
+            "Unpaid leave".into(),
             false,
         );
         s.data.set_occurrence_skipped(sam_id, on(2026, 12, 31), true);
@@ -335,7 +335,7 @@ pub const SCENES: &[Scene] = &[
             on(2026, 12, 18),
             Some(on(2026, 12, 17)),
             Some(Money::from_cents(225_000)),
-            "Holiday short week".into(),
+            "Unpaid leave".into(),
             false,
         );
         s.data.set_occurrence_skipped(sam_id, on(2026, 12, 31), true);
@@ -355,7 +355,7 @@ pub const SCENES: &[Scene] = &[
             on(2026, 12, 18),
             Some(on(2026, 12, 17)),
             Some(Money::from_cents(225_000)),
-            "Holiday short week".into(),
+            "Unpaid leave".into(),
             false,
         );
         s.data.set_occurrence_skipped(sam_id, on(2026, 12, 31), true);

@@ -15,8 +15,8 @@ fn input(source: &str, cents: i64, cadence: Cadence, first: Date, end: Option<Da
 fn records_once_today_and_never_recreates_after_delete_or_reopen() {
     let mut data = Data::new_file();
     let today = d(2026, 11, 20);
-    let (sid, rid) = data.create_income_schedule(input("Alex", 268_667, Cadence::EveryTwoWeeks, today, None), today, false, false);
-    let rid = rid.expect("today's payment recorded");
+    let (sid, out) = data.create_income_schedule(input("Alex", 268_667, Cadence::EveryTwoWeeks, today, None), today, false, false);
+    let rid = out.recorded[0];
     assert_eq!(data.receipts.len(), 1);
     assert_eq!(data.receipt(rid).unwrap().scheduled_origin, Some(ScheduledOrigin { schedule: sid, nominal: today }));
 
@@ -128,7 +128,7 @@ fn collision_holds_pending_match_and_resolves_cleanly() {
     assert_eq!(data.receipts.len(), 1);
 
     // Resolving KeepOne consumes without adding a receipt.
-    let res = data.resolve_pending_match(sid, today, PendingResolution::KeepOne);
+    let res = data.resolve_pending_match(sid, today, PendingResolution::KeepOne, today);
     assert_eq!(res, Some(None));
     assert!(data.all_pending_matches().is_empty());
     assert_eq!(data.receipts.len(), 1);
@@ -143,7 +143,58 @@ fn collision_holds_pending_match_and_resolves_cleanly() {
     assert_eq!(data.all_pending_matches()[0].0, sid2);
 
     // Resolving RecordBoth adds the second marked receipt.
-    let added = data.resolve_pending_match(sid2, d(2026, 12, 4), PendingResolution::RecordBoth);
+    let added = data.resolve_pending_match(sid2, d(2026, 12, 4), PendingResolution::RecordBoth, d(2026, 12, 4));
     assert!(added.unwrap().is_some());
     assert_eq!(data.receipts.len(), 3);
+}
+
+#[test]
+fn duplicate_schedule_ids_and_clock_rollback_pending_are_guarded() {
+    // Duplicate schedule IDs in a loaded file are flagged invalid and produce zero receipts.
+    let mut data = Data::new_file();
+    let dup_id = crate::model::IncomeScheduleId(42);
+    data.income_schedules.push(crate::model::schedules::IncomeSchedule {
+        id: dup_id,
+        source: "Alex".into(),
+        amount: Money::from_units(100),
+        cadence: Cadence::Monthly { last_day: false },
+        first_date: d(2026, 11, 20),
+        end_date: None,
+        processed_through: None,
+        exceptions: Vec::new(),
+        consumed_early: Vec::new(),
+        pending_matches: Vec::new(),
+    });
+    data.income_schedules.push(crate::model::schedules::IncomeSchedule {
+        id: dup_id,
+        source: "Sam".into(),
+        amount: Money::from_units(200),
+        cadence: Cadence::Monthly { last_day: false },
+        first_date: d(2026, 11, 20),
+        end_date: None,
+        processed_through: None,
+        exceptions: Vec::new(),
+        consumed_early: Vec::new(),
+        pending_matches: Vec::new(),
+    });
+    assert!(!data.has_due_schedule_work(d(2026, 11, 20)));
+    assert_eq!(data.overdue_schedule_count(d(2026, 11, 20)), 0);
+    let out = data.process_due_schedules(d(2026, 11, 20));
+    assert!(out.recorded.is_empty());
+    assert_eq!(out.invalid_schedules.len(), 2);
+
+    // Pending match cannot be recorded as RecordBoth if clock rolled back before item.date.
+    let mut data2 = Data::new_file();
+    data2.add_receipt(ReceiptInput { date: d(2026, 12, 4), amount: Money::from_units(500), source: "Alex".into(), note: String::new() });
+    let sid = data2.add_income_schedule(input("Alex", 50000, Cadence::Monthly { last_day: false }, d(2026, 12, 4), None));
+    assert_eq!(data2.process_due_schedules(d(2026, 12, 4)).new_pending, 1);
+    assert!(data2.resolve_pending_match(sid, d(2026, 12, 4), PendingResolution::RecordBoth, d(2026, 12, 3)).is_none());
+    assert_eq!(data2.all_pending_matches().len(), 1);
+    assert_eq!(data2.receipts.len(), 1);
+
+    // create_income_schedule returns all recorded receipts when another schedule is also due.
+    let mut data3 = Data::new_file();
+    data3.add_income_schedule(input("Sam", 200_000, Cadence::Monthly { last_day: false }, d(2026, 11, 20), None));
+    let (_, create_out) = data3.create_income_schedule(input("Alex", 100_000, Cadence::Monthly { last_day: false }, d(2026, 11, 20), None), d(2026, 11, 20), false, false);
+    assert_eq!(create_out.recorded.len(), 2);
 }

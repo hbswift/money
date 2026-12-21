@@ -29,10 +29,24 @@ impl IncomeSchedule {
             updated.cadence = input.cadence;
             updated.first_date = input.first_date;
         }
+        // Never back-fill a deliberately ended interval when extending or clearing `end_date`.
+        let was_ended = self.end_date.is_some_and(|e| e < today) || self.status(today) == ScheduleStatus::Ended;
+        if was_ended && updated.end_date.is_none_or(|e| e >= today) {
+            updated.processed_through = Some(updated.processed_through.map_or(today, |pt| pt.max(today)));
+        }
 
         let mut orphaned = Vec::new();
         let mut kept = Vec::new();
         let floor = self.future_nominal_floor(today);
+
+        let retire_elapsed = |u: &mut IncomeSchedule, nominal: Date| {
+            if nominal <= today
+                && u.processed_through.is_none_or(|pt| nominal > pt)
+                && !u.consumed_early.contains(&nominal)
+            {
+                u.consumed_early.push(nominal);
+            }
+        };
 
         for ex in &self.exceptions {
             let eff = ex.effective_date();
@@ -53,6 +67,7 @@ impl IncomeSchedule {
                     .nominal_slots_in(ex.nominal.first_of_month(), ex.nominal.last_of_month())
                     .into_iter()
                     .find(|d| *d > today && *d != ex.nominal);
+                retire_elapsed(&mut updated, ex.nominal);
                 orphaned.push(OrphanedException {
                     nominal: ex.nominal,
                     effective: eff,
@@ -68,31 +83,45 @@ impl IncomeSchedule {
         }
         updated.exceptions = kept;
 
-        // Also check if any kept exception now collides with a regular slot in the updated
-        // schedule (e.g., moved payment lands on a new regular payday).
-        let pending_kept = std::mem::take(&mut updated.exceptions);
-        let mut final_kept = Vec::new();
-        for ex in pending_kept {
-            let eff = ex.effective_date();
-            let collides_regular = eff != ex.nominal
-                && updated.contains_nominal(eff)
-                && !final_kept.iter().any(|k: &ScheduleException| k.nominal == eff);
-            let collides_kept = final_kept.iter().any(|k: &ScheduleException| k.effective_date() == eff);
-            if collides_regular || collides_kept {
-                orphaned.push(OrphanedException {
-                    nominal: ex.nominal,
-                    effective: eff,
-                    amount: ex.amount.unwrap_or(self.amount),
-                    base_amount: self.amount,
-                    note: ex.note.clone(),
-                    skipped: ex.skipped,
-                    replacement_date: None,
-                });
-            } else {
-                final_kept.push(ex);
+        // Also check if any kept exception now collides with an untouched regular slot in the
+        // updated schedule or with another kept exception (looping to a fixed point so valid
+        // crossing moves like Dec 4 -> Dec 18 & Dec 18 -> Dec 20 are preserved together).
+        loop {
+            let pending_kept = std::mem::take(&mut updated.exceptions);
+            let active_nominals: std::collections::HashSet<Date> =
+                pending_kept.iter().map(|k| k.nominal).collect();
+            let mut final_kept: Vec<ScheduleException> = Vec::new();
+            let mut dropped_any = false;
+            for ex in pending_kept {
+                let eff = ex.effective_date();
+                let collides_regular = eff != ex.nominal
+                    && updated.contains_nominal(eff)
+                    && updated.future_nominal_floor(today).is_some_and(|f| eff >= f)
+                    && !updated.is_consumed_early(eff)
+                    && !updated.has_pending(eff)
+                    && !active_nominals.contains(&eff);
+                let collides_kept = final_kept.iter().any(|k| k.effective_date() == eff);
+                if collides_regular || collides_kept {
+                    retire_elapsed(&mut updated, ex.nominal);
+                    orphaned.push(OrphanedException {
+                        nominal: ex.nominal,
+                        effective: eff,
+                        amount: ex.amount.unwrap_or(self.amount),
+                        base_amount: self.amount,
+                        note: ex.note.clone(),
+                        skipped: ex.skipped,
+                        replacement_date: None,
+                    });
+                    dropped_any = true;
+                } else {
+                    final_kept.push(ex);
+                }
+            }
+            updated.exceptions = final_kept;
+            if !dropped_any {
+                break;
             }
         }
-        updated.exceptions = final_kept;
         updated.normalize();
         (updated, orphaned)
     }
@@ -110,7 +139,15 @@ impl IncomeSchedule {
         {
             return false;
         }
-        let a_next = self.first_nominal_on_or_after(today);
+        // Compare remaining unprocessed nominal dates so creating a duplicate on payday
+        // (starting on the next payday, or also on today) is caught.
+        let a_start = self
+            .processed_through
+            .and_then(|pt| pt.checked_add_days(1))
+            .map_or(today, |d| d.max(today));
+        let Some(a_next) = self.first_nominal_on_or_after(a_start) else {
+            return false;
+        };
         let probe = IncomeSchedule {
             id: IncomeScheduleId(0),
             source: other.source.clone(),
@@ -123,8 +160,12 @@ impl IncomeSchedule {
             consumed_early: Vec::new(),
             pending_matches: Vec::new(),
         };
-        let b_next = probe.first_nominal_on_or_after(today);
-        if a_next != b_next {
+        let Some(b_next) = probe.first_nominal_on_or_after(today) else {
+            return false;
+        };
+        let same_phase = a_next == b_next
+            || (b_next == today && a_start > today && probe.first_nominal_on_or_after(a_start) == Some(a_next));
+        if !same_phase {
             return false;
         }
         // For numeric monthly/quarterly/yearly, also verify anchor day matches (e.g. Jan 31 vs Jan 30).

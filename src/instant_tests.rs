@@ -649,7 +649,7 @@ fn cash_flow_schedules_and_next_12_months_switch_at_once() {
 
     let today = crate::model::demo::today();
     let mut d = crate::model::household::household();
-    let (_, rid) = d.create_income_schedule(
+    let (_, out) = d.create_income_schedule(
         ScheduleInput {
             source: "Alex".into(),
             amount: crate::model::Money::from_cents(268_667),
@@ -662,7 +662,7 @@ fn cash_flow_schedules_and_next_12_months_switch_at_once() {
         false,
     );
     let mut app = App::scene(d, Route::CashFlow);
-    app.record_due_outcome(&[rid.unwrap()], false, Vec::new());
+    app.record_due_outcome(&out.recorded, false, Vec::new());
     let mut rt = start_with(app);
 
     // 4-tab fixed row switches.

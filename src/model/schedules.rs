@@ -408,10 +408,29 @@ impl IncomeSchedule {
     }
 
     /// The `Next date` shown when opening Edit schedule: the earliest future nominal slot
-    /// (even if skipped or moved), or `first_date` for an ended schedule.
+    /// not already settled early or held pending (even if skipped or moved), or `None` for
+    /// an ended schedule.
     pub fn next_nominal_date(&self, today: Date) -> Option<Date> {
+        if !self.is_valid() {
+            return None;
+        }
         let floor = self.future_nominal_floor(today)?;
-        self.first_nominal_on_or_after(floor)
+        if self.end_date.is_some_and(|e| floor > e) {
+            return None;
+        }
+        let mut i = self.cadence.first_index_on_or_after(self.first_date, floor.max(self.first_date))?;
+        let max_steps = self.consumed_early.len() + self.pending_matches.len() + 8;
+        for _ in 0..max_steps {
+            let d = self.cadence.slot_at(self.first_date, i)?;
+            if self.end_date.is_some_and(|e| d > e) {
+                return None;
+            }
+            if !self.is_consumed_early(d) && !self.has_pending(d) {
+                return Some(d);
+            }
+            i = i.checked_add(1)?;
+        }
+        None
     }
 
     /// First `limit` effective, unskipped payment dates starting at `from` (for form preview:

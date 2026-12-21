@@ -77,7 +77,7 @@ fn forecast_figures_match_handoff_to_the_cent() {
     let mut d109 = app.data.clone();
     let alex_id = d109.income_schedules[0].id;
     let sam_id = d109.income_schedules[1].id;
-    d109.set_occurrence_exception(alex_id, day(2026, 12, 18), Some(day(2026, 12, 17)), Some(Money::from_cents(225_000)), "Holiday short week".into(), false);
+    d109.set_occurrence_exception(alex_id, day(2026, 12, 18), Some(day(2026, 12, 17)), Some(Money::from_cents(225_000)), "Unpaid leave".into(), false);
     d109.set_occurrence_skipped(sam_id, day(2026, 12, 31), true);
     let sam_sc = d109.income_schedule(sam_id).unwrap().clone();
     let (u, _) = sam_sc.preview_edit(today, &ScheduleInput {
@@ -229,4 +229,104 @@ fn forecast_edge_cases_and_projections_isolation() {
         d.expected_comparison(),
         ExpectedComparison::Ready { scenario: exp_id, name: "Expected".into(), monthly: Money::from_units(500) }
     );
+}
+
+/// Council Round 1 Next 12 months regressions: pristine focus keeps tracking the average,
+/// Escape reverts to the last committed trial, blur commits and formats, small deficit is
+/// announced as Short, coincident skip + ending stays visible, read-only View schedules works,
+/// and Loan-gap Review opens the historical loan review.
+#[test]
+fn round1_ahead_focus_escape_deficit_and_review_regressions() {
+    let today = day(2026, 11, 20);
+    let mut rt = runtime(with_both_app());
+    frames(&mut rt, 2);
+
+    // 1. Focusing Monthly spending without typing does NOT show Use average or freeze the average.
+    rt.click("cashflow/ahead/spending");
+    frames(&mut rt, 2);
+    assert!(rt.find("cashflow/ahead/use-average").is_none());
+    assert!(!rt.state.cashflow.ahead_draft_dirty);
+    // Changing bills updates the displayed/effective average cleanly.
+    rt.update(|s, _| {
+        s.data.bills.clear();
+        s.commit_ahead_spending();
+    });
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.ahead_effective_spending(&rt.state.data.spending_history(today)), None);
+
+    // 2. Commit $5,000, type $7,000 without committing, Escape reverts back to $5,000.
+    let mut rt2 = runtime(with_both_app());
+    frames(&mut rt2, 2);
+    rt2.update(|s, _| {
+        let mut d = crate::ui::AmountDraft::default();
+        d.set_text("5000");
+        s.cashflow.ahead_draft = Some(d);
+        s.on_ahead_spending_change();
+        s.commit_ahead_spending();
+    });
+    assert_eq!(rt2.state.cashflow.ahead_custom, Some(Money::from_units(5_000)));
+    assert_eq!(rt2.state.cashflow.ahead_draft.as_ref().unwrap().edit.text, "5000.00");
+    rt2.update(|s, _| {
+        if let Some(d) = s.cashflow.ahead_draft.as_mut() {
+            d.set_text("7000");
+        }
+        s.on_ahead_spending_change();
+    });
+    assert_eq!(rt2.state.cashflow.ahead_custom, Some(Money::from_units(5_000)));
+    rt2.update(|s, _| s.revert_ahead_spending());
+    assert_eq!(
+        rt2.state.ahead_effective_spending(&rt2.state.data.spending_history(today)),
+        Some(Money::from_units(5_000))
+    );
+
+    // 3. One-cent annual deficit is announced as Short over 12 months: $0.01.
+    let mut d_cent = Data::new_file();
+    d_cent.add_income_schedule(ScheduleInput {
+        source: "Tiny".into(),
+        amount: Money::from_cents(1_199),
+        cadence: Cadence::Yearly { last_day: false },
+        first_date: day(2027, 1, 1),
+        end_date: None,
+    });
+    let mut app_cent = App::scene(d_cent, Route::CashFlow);
+    app_cent.cashflow.view = View::Next12Months;
+    app_cent.cashflow.ahead_custom = Some(Money::from_cents(100));
+    let mut rt_cent = runtime(app_cent);
+    frames(&mut rt_cent, 2);
+    assert!(shows_text(&rt_cent.accessibility_json(), "Short over 12 months: $0.01"));
+
+    // 4. Coincident skip + schedule ending shows both in the Schedule column and detail help.
+    let mut d_co = Data::new_file();
+    let sid_co = d_co.add_income_schedule(ScheduleInput {
+        source: "Sam".into(),
+        amount: Money::from_units(1_000),
+        cadence: Cadence::Monthly { last_day: true },
+        first_date: day(2026, 11, 30),
+        end_date: Some(day(2027, 6, 30)),
+    });
+    d_co.set_occurrence_skipped(sid_co, day(2027, 6, 30), true);
+    let mut app_co = App::scene(d_co, Route::CashFlow);
+    app_co.cashflow.view = View::Next12Months;
+    let mut rt_co = runtime(app_co);
+    frames(&mut rt_co, 2);
+    let tree_co = rt_co.accessibility_json();
+    assert!(shows_text(&tree_co, "1 skipped \u{b7} Sam ends Jun 30"));
+
+    // 5. Read-only newer book keeps View schedules enabled on no-horizon empty state.
+    let mut d_ro = Data::new_file();
+    d_ro.add_income_schedule(ScheduleInput {
+        source: "Future".into(),
+        amount: Money::from_units(1_000),
+        cadence: Cadence::Yearly { last_day: false },
+        first_date: day(2028, 6, 1),
+        end_date: None,
+    });
+    d_ro.level = crate::model::LEVEL + 1;
+    let mut app_ro = App::scene(d_ro, Route::CashFlow);
+    app_ro.cashflow.view = View::Next12Months;
+    let mut rt_ro = runtime(app_ro);
+    frames(&mut rt_ro, 2);
+    rt_ro.click("cashflow/ahead/no-horizon-schedules");
+    frames(&mut rt_ro, 2);
+    assert_eq!(rt_ro.state.cashflow.view, View::Schedules);
 }

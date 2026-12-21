@@ -124,18 +124,16 @@ pub(super) fn forecast_table(s: &App, k: &Kit, f: &Forecast, compact: bool) -> E
             format!("{} {}", m_date.month_long(), m_date.year())
         };
         let sched_str = schedule_cell_text(m);
-        let inc_el = MoneyText::new(m.income, sym).style(theme::tabular(k.ty.ui_medium)).build(k);
+        let inc_el = MoneyText::new(m.income, sym).compact_if_huge().style(theme::tabular(k.ty.ui_medium)).build(k);
         let spend_el = match f.spending {
-            Some(sp) => MoneyText::new(sp, sym).style(theme::tabular(k.ty.ui)).build(k),
+            Some(sp) => MoneyText::new(sp, sym).compact_if_huge().style(theme::tabular(k.ty.ui)).build(k),
             None => dash(),
         };
         let kept_el = match m.kept {
-            Some(kp) => {
-                let ink = if kp.is_negative() { crate::ui::loss(k) } else { k.c.text_base };
-                text(kp.format(sym)).font(theme::tabular(k.ty.ui_medium)).color(ink).single_line()
-            }
+            Some(kp) => MoneyText::new(kp, sym).compact_if_huge().style(theme::tabular(k.ty.ui_medium)).build(k),
             None => dash(),
         };
+        let detail = month_breakdown(m, sym, s.today);
         let spoken = match (f.spending, m.kept) {
             (Some(sp), Some(kp)) => {
                 let verb = if kp.is_negative() { "short" } else { "kept" };
@@ -170,6 +168,8 @@ pub(super) fn forecast_table(s: &App, k: &Kit, f: &Forecast, compact: bool) -> E
             .cursor(Cursor::Pointer)
             .hover_fill(k.c.hover)
             .label(spoken)
+            .help(detail.clone())
+            .append_control_description(detail)
             .on_press(crate::instant::switching(move |s: &mut App, tx: &mut Tx| s.drill_schedules_month(m_date, tx)))
             .child(cell(0, text(m_label).font(k.ty.ui_medium).color(k.c.text_base).single_line(), false))
             .child(cell(1, text(sched_str).font(k.ty.small).color(k.c.text_muted).single_line().truncate(), false))
@@ -188,14 +188,11 @@ pub(super) fn forecast_table(s: &App, k: &Kit, f: &Forecast, compact: bool) -> E
 
     // Annual total row (always all 12 months).
     let tot_spend = match f.total_spending {
-        Some(ts) => MoneyText::new(ts, sym).style(theme::tabular(k.ty.ui_medium)).build(k),
+        Some(ts) => MoneyText::new(ts, sym).compact_if_huge().style(theme::tabular(k.ty.ui_medium)).build(k),
         None => dash(),
     };
     let tot_kept = match f.total_kept {
-        Some(tk) => {
-            let ink = if tk.is_negative() { crate::ui::loss(k) } else { k.c.text_base };
-            text(tk.format(sym)).font(theme::tabular(k.ty.ui_medium)).color(ink).single_line()
-        }
+        Some(tk) => MoneyText::new(tk, sym).compact_if_huge().style(theme::tabular(k.ty.ui_medium)).build(k),
         None => dash(),
     };
     let mut tot = row()
@@ -209,7 +206,7 @@ pub(super) fn forecast_table(s: &App, k: &Kit, f: &Forecast, compact: bool) -> E
         .radius(8.0)
         .child(cell(0, text("12 months").font(k.ty.ui_medium).color(k.c.text_base).single_line(), false))
         .child(cell(1, el(), false))
-        .child(cell(2, MoneyText::new(f.total_income, sym).style(theme::tabular(k.ty.ui_medium)).build(k), true));
+        .child(cell(2, MoneyText::new(f.total_income, sym).compact_if_huge().style(theme::tabular(k.ty.ui_medium)).build(k), true));
     if !compact {
         tot = tot.child(cell(3, el(), false));
     }
@@ -229,15 +226,14 @@ fn schedule_cell_text(m: &ForecastMonth) -> String {
     if m.skipped > 0 {
         parts.push(format!("{} skipped", m.skipped));
     }
-    if !parts.is_empty() {
-        return parts.join(" \u{b7} ");
-    }
     if m.endings.len() == 1 {
         let e = &m.endings[0];
-        return format!("{} ends {} {}", e.source, e.end_date.month_short(), e.end_date.day());
+        parts.push(format!("{} ends {} {}", e.source, e.end_date.month_short(), e.end_date.day()));
+    } else if m.endings.len() > 1 {
+        parts.push(format!("{} schedules end", m.endings.len()));
     }
-    if m.endings.len() > 1 {
-        return format!("{} schedules end", m.endings.len());
+    if !parts.is_empty() {
+        return parts.join(" \u{b7} ");
     }
     if m.payments == 0 {
         "No payments".into()
@@ -246,6 +242,46 @@ fn schedule_cell_text(m: &ForecastMonth) -> String {
     } else {
         format!("{} payments", m.payments)
     }
+}
+
+fn month_breakdown(m: &ForecastMonth, sym: &str, today: crate::model::Date) -> String {
+    let mut parts = Vec::new();
+    for o in &m.occurrences {
+        let date = super::receipt_form::date_short(o.date, today);
+        if o.skipped {
+            parts.push(format!("{} {date} skipped ({})", o.source, o.base_amount.format(sym)));
+        } else if o.changed {
+            let mut tags = Vec::new();
+            if o.date != o.nominal {
+                tags.push(format!("was {}", super::receipt_form::date_short(o.nominal, today)));
+            }
+            if o.amount != o.base_amount {
+                tags.push(format!("was {}", o.base_amount.format(sym)));
+            }
+            if !o.note.is_empty() {
+                tags.push(o.note.clone());
+            }
+            if tags.is_empty() {
+                parts.push(format!("{} {date} {}", o.source, o.amount.format(sym)));
+            } else {
+                parts.push(format!("{} {date} {} ({})", o.source, o.amount.format(sym), tags.join(", ")));
+            }
+        } else {
+            parts.push(format!("{} {date} {}", o.source, o.amount.format(sym)));
+        }
+    }
+    for mv in &m.moved_out {
+        parts.push(format!(
+            "{} {} moved to {}",
+            mv.source,
+            super::receipt_form::date_short(mv.nominal, today),
+            super::receipt_form::date_short(mv.moved_to, today)
+        ));
+    }
+    for e in &m.endings {
+        parts.push(format!("{} ends {} {}", e.source, e.end_date.month_short(), e.end_date.day()));
+    }
+    if parts.is_empty() { "No scheduled payments".into() } else { parts.join("; ") }
 }
 
 /// Horizontal income fill against a neutral track, with a 2×15pt spending tick mark.

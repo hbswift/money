@@ -115,6 +115,10 @@ pub struct App {
     pub(crate) shown: Option<crate::instant::Shown>,
     /// Switches a handler left for the poll to land (`crate::instant`): tests keep it at 0.
     pub(crate) unlanded: u32,
+    /// Whether the main window is currently focused (due recording only runs in the foreground).
+    pub(crate) window_focused: bool,
+    /// Deferred due-schedule check queued while the window was unfocused, locked, or busy.
+    pub(crate) due_check_pending: bool,
 }
 
 impl App {
@@ -156,6 +160,8 @@ impl App {
             exit: Default::default(),
             shown: None,
             unlanded: 0,
+            window_focused: true,
+            due_check_pending: false,
         }
     }
 
@@ -357,6 +363,16 @@ impl App {
         // Include a just-completed open or password change in a pending system lock.
         changed |= self.lock_if_time_is_up();
         self.check_background_locks();
+        // Retry a due-schedule check deferred while unfocused, locked, or busy (e.g. Busy::Securing).
+        if self.due_check_pending
+            && self.window_focused
+            && !self.changing_book()
+            && !self.exit.pending()
+            && !self.cover_book()
+            && self.books.locked.is_none()
+        {
+            changed |= self.run_due_schedules();
+        }
         // A switch may have left the new book's edits (none) or a reply's edits to hand over.
         self.send_save();
         let error = self.store.as_ref().and_then(Store::error);
