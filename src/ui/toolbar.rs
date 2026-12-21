@@ -27,8 +27,8 @@ pub struct TopBar {
     pub scope: Vec<El>,
     /// Buttons at the toolbar's end; the screen's main action last.
     pub actions: Vec<El>,
-    /// A fixed row under the toolbar, outside the scrolling page (Expenses' view switch and
-    /// its scope), at every window size.
+    /// A fixed row under the toolbar, outside the scrolling page (a screen's view tabs and
+    /// any view-level scope control), at every window size.
     pub row: Option<El>,
 }
 
@@ -62,8 +62,8 @@ impl TopBar {
         self
     }
 
-    /// A fixed 36-point row under the toolbar (30 for its controls, 6 below), with the page's
-    /// gutters and width limit.
+    /// A fixed row under the toolbar (30 pt for one line plus 6 pt below; grows if extra
+    /// controls wrap), with the page's gutters and width limit.
     pub fn fixed_row(mut self, e: El) -> Self {
         self.row = Some(e);
         self
@@ -73,4 +73,20 @@ impl TopBar {
     pub fn over(self, body: El) -> Screen {
         Screen { bar: self, body }
     }
+}
+
+/// The fixed row under a screen's toolbar: its view tabs at the leading edge and any
+/// view-level scope control (a filter, a horizon) at the trailing edge. Extra controls
+/// (such as a custom horizon stepper) wrap below without moving the tabs.
+pub fn view_row(key: &str, tabs: El, scope: Option<El>) -> El {
+    rune::row()
+        .key(key.to_owned())
+        .w_full()
+        .min_h(30.0)
+        .gap(8.0)
+        .items_start()
+        .justify_end()
+        .flex_wrap()
+        .child(rune::row().grow(1.0).child(tabs))
+        .children(scope)
 }
