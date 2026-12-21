@@ -207,4 +207,14 @@ fn duplicate_schedule_ids_and_clock_rollback_pending_are_guarded() {
     assert_eq!(create_out.recorded.len(), 1);
     assert_eq!(data3.receipt(create_out.recorded[0]).unwrap().source, "Alex");
     assert!(data3.has_due_schedule_work(d(2026, 11, 20)), "unrelated deferred Sam schedule must stay untouched");
+
+    // Round 6: create_income_schedule holding today's collision sets processed_through so KeepOne never re-fires.
+    let mut data4 = Data::new_file();
+    data4.add_receipt(ReceiptInput { date: d(2026, 11, 20), amount: Money::from_units(100), source: "Alex".into(), note: String::new() });
+    let (s4, out4) = data4.create_income_schedule(input("Alex", 10_000, Cadence::Monthly { last_day: false }, d(2026, 11, 20), None), d(2026, 11, 20), false, false);
+    assert_eq!(out4.new_pending, 1);
+    assert_eq!(data4.income_schedule(s4).unwrap().processed_through, Some(d(2026, 11, 20)));
+    assert!(data4.resolve_pending_match(s4, d(2026, 11, 20), PendingResolution::KeepOne, d(2026, 11, 20)).is_some());
+    assert!(!data4.has_due_schedule_work(d(2026, 11, 20)), "KeepOne must settle today permanently");
+    assert_eq!(data4.process_due_schedules(d(2026, 11, 20)).new_pending, 0);
 }

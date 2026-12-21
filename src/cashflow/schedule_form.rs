@@ -329,12 +329,6 @@ impl App {
                     && ed < today
                 {
                     f.end_date.error = Some("Choose today or later.".into());
-                } else if let Some(sc) = &existing_sc
-                    && sc.end_date != Some(ed)
-                    && self.due_check_pending
-                    && sc.has_unskipped_due_payment(today)
-                {
-                    f.end_date.error = Some("Finish saving pending payments before changing the end date.".into());
                 }
             }
             ed
@@ -342,6 +336,22 @@ impl App {
             f.end_date.error = None;
             None
         };
+
+        // Guard ALL schedule edits (end date including unchecking, source, amount) while an
+        // unskipped due payment is deferred under `due_check_pending`, so historical unsettled
+        // payments cannot be silently rewritten or lost.
+        if let Some(sc) = &existing_sc
+            && self.due_check_pending
+            && sc.has_unskipped_due_payment(today)
+        {
+            if end_date != sc.end_date && f.end_date.error.is_none() {
+                f.end_date.error = Some("Finish saving pending payments before changing the end date.".into());
+            } else if source != sc.source.trim() && f.source.error.is_none() {
+                f.source.error = Some("Finish saving pending payments before changing this schedule.".into());
+            } else if amount != Some(sc.amount) && f.amount.error.is_none() {
+                f.amount.error = Some("Finish saving pending payments before changing this schedule.".into());
+            }
+        }
 
         let first_err: Option<&'static str> = if f.source.error.is_some() {
             Some(SOURCE_KEY)
@@ -352,7 +362,7 @@ impl App {
         } else if f.twice_error.is_some() {
             Some("cashflow/schedule/first-day")
         } else if f.end_date.error.is_some() {
-            Some("cashflow/schedule/end-date")
+            Some(if f.has_end { "cashflow/schedule/end-date" } else { "cashflow/schedule/has-end" })
         } else {
             None
         };

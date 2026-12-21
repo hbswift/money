@@ -134,7 +134,12 @@ impl App {
             return;
         };
         if ids.is_empty() {
-            self.cashflow.recorded_notice = None;
+            if let Some(n) = &mut self.cashflow.recorded_notice {
+                n.ids.clear();
+                if n.is_empty(&self.data) {
+                    self.cashflow.recorded_notice = None;
+                }
+            }
             return;
         }
         // Save current Income filters so Done / leaving review restores them.
@@ -280,6 +285,9 @@ pub fn notice_strip(s: &App, k: &Kit, compact: bool) -> Option<El> {
             .on_press(|s: &mut App, _: &mut Tx| {
                 if let Some(n) = &mut s.cashflow.recorded_notice {
                     n.show_pending = false;
+                    if n.is_empty(&s.data) {
+                        s.cashflow.recorded_notice = None;
+                    }
                 }
             })
             .build(k)

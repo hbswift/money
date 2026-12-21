@@ -506,3 +506,51 @@ fn round5_model_invariants_selective_normalize_repair_skip_retire_and_equivalent
         "Yearly numeric Feb 28 differs from Feb Last day in leap years"
     );
 }
+
+#[test]
+fn round6_model_invariants_repair_overrides_delayed_skip_and_orphan_replacement() {
+    // 1. Astra R6 #2a / Opus R6 N2: Repairing amount==0 schedule preserves valid Dec 4 -> Dec 3 $475 "Bonus" override.
+    let mut d1 = Data::new_file();
+    let s1 = d1.add_income_schedule(input("Alex", 0, Cadence::Weekly, d(2026, 12, 4), None));
+    d1.income_schedule_mut(s1).unwrap().exceptions.push(ScheduleException {
+        nominal: d(2026, 12, 4),
+        date: Some(d(2026, 12, 3)),
+        amount: Some(Money::from_units(475)),
+        note: "Bonus".into(),
+        skipped: false,
+    });
+    assert!(!d1.income_schedule(s1).unwrap().is_valid());
+    let (u1, _) = d1.income_schedule(s1).unwrap().preview_edit(d(2026, 12, 5), &input("Alex", 90_000, Cadence::Weekly, d(2026, 12, 4), None));
+    assert!(u1.is_valid());
+    d1.apply_schedule_edit(u1);
+    let out1 = d1.process_due_schedules(d(2026, 12, 5));
+    assert_eq!(out1.recorded.len(), 1);
+    let r1 = d1.receipt(out1.recorded[0]).unwrap();
+    assert_eq!(r1.date, d(2026, 12, 3));
+    assert_eq!(r1.amount, Money::from_units(475));
+    assert_eq!(r1.note, "Bonus");
+
+    // 2. Astra R6 #2b / Neon R6 non-blocking #2: Repairing amount==0 + setting end Dec 7 retires Dec 4 -> Dec 10 skip.
+    let mut d2 = Data::new_file();
+    let s2 = d2.add_income_schedule(input("Alex", 0, Cadence::Weekly, d(2026, 12, 4), None));
+    d2.income_schedule_mut(s2).unwrap().exceptions.push(ScheduleException {
+        nominal: d(2026, 12, 4),
+        date: Some(d(2026, 12, 10)),
+        amount: None,
+        note: String::new(),
+        skipped: true,
+    });
+    let (u2, _) = d2.income_schedule(s2).unwrap().preview_edit(d(2026, 12, 5), &input("Alex", 90_000, Cadence::Weekly, d(2026, 12, 4), Some(d(2026, 12, 7))));
+    assert!(u2.is_valid());
+    d2.apply_schedule_edit(u2);
+    assert!(d2.process_due_schedules(d(2026, 12, 5)).recorded.is_empty(), "retired Dec 4 skip must not resurrect");
+
+    // 3. Astra R6 #4: Orphan replacement_date never promises a date that remains skipped in the same month.
+    let mut d3 = Data::new_file();
+    let s3 = d3.add_income_schedule(input("Alex", 100_000, Cadence::EveryTwoWeeks, d(2026, 12, 4), None));
+    d3.set_occurrence_skipped(s3, d(2026, 12, 4), true);
+    d3.set_occurrence_skipped(s3, d(2026, 12, 18), true);
+    let (_, orphans3) = d3.income_schedule(s3).unwrap().preview_edit(d(2026, 11, 20), &input("Alex", 100_000, Cadence::EveryTwoWeeks, d(2026, 12, 4), Some(d(2026, 12, 11))));
+    assert_eq!(orphans3.len(), 1);
+    assert_eq!(orphans3[0].replacement_date, None, "must not promise skipped Dec 4 as a replacement payment");
+}

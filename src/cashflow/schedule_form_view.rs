@@ -127,10 +127,13 @@ fn schedule_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ScheduleForm) {
         .build_with_change_and_submit(
             k,
             layer,
-            |s: &mut App| &mut form(s).first_date,
             |s: &mut App| {
-                let f = form(s);
-                if let Some(dt) = f.first_date.date()
+                let ui = &mut s.cashflow;
+                ui.schedule_form.as_mut().map_or(&mut ui.closed_date, |f| &mut f.first_date)
+            },
+            |s: &mut App| {
+                if let Some(f) = s.cashflow.schedule_form.as_mut()
+                    && let Some(dt) = f.first_date.date()
                     && !dt.is_last_of_month()
                 {
                     f.last_day = false;
@@ -280,8 +283,15 @@ fn schedule_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ScheduleForm) {
             .width(Some(214.0))
             .invalid(f.end_date.error.is_some())
             .disabled(crate::ui::edits::locked())
-            .on_edit(|s: &mut App| &mut form(s).end_date.state)
-            .on_change(|s: &mut App, _| form(s).end_date.error = None)
+            .on_edit(|s: &mut App| {
+                let ui = &mut s.cashflow;
+                ui.schedule_form.as_mut().map_or(&mut ui.closed_date.state, |f| &mut f.end_date.state)
+            })
+            .on_change(|s: &mut App, _| {
+                if let Some(f) = s.cashflow.schedule_form.as_mut() {
+                    f.end_date.error = None;
+                }
+            })
             .on_key(|s: &mut App, ev, tx| {
                 if ev.key != rune::Key::Enter || ev.mods != rune::Mods::NONE {
                     return false;

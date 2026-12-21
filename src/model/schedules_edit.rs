@@ -100,10 +100,9 @@ impl IncomeSchedule {
             let eff = ex.effective_date();
             let bad_amount = ex.amount.is_some_and(|a| !a.is_positive());
             let exceeds_end = updated.end_date.is_some_and(|e| eff > e);
-            // Keep due/elapsed exceptions when valid on `updated` (for valid source schedules,
-            // or for valid skips while repairing another broken field like amount == 0). If
-            // dropped, retire the elapsed slot (whether `nominal <= today` or early `eff <= today`)
-            // so skipped or elapsed payments are never resurrected later.
+            // Keep independently valid due/elapsed exceptions on `updated` (even when
+            // repairing another broken field like amount == 0). If dropped, retire the
+            // elapsed slot so skipped or elapsed payments are never resurrected later.
             if eff <= today {
                 let valid_on_updated = !bad_amount
                     && !exceeds_end
@@ -112,9 +111,9 @@ impl IncomeSchedule {
                     } else {
                         eff > ex.nominal
                     };
-                if valid_on_updated && (source_valid || ex.skipped) {
+                if valid_on_updated {
                     candidates.push((ex.clone(), true));
-                } else if source_valid || ex.skipped {
+                } else if source_valid || ex.skipped || (ex.nominal <= today && updated.contains_cadence_slot(ex.nominal)) {
                     retire_elapsed(&mut updated, ex.nominal, eff);
                 }
                 continue;
@@ -126,11 +125,6 @@ impl IncomeSchedule {
             };
             if bad_amount || exceeds_end || !still_in_series {
                 if source_valid && !bad_amount {
-                    // Find a nearby replacement nominal date in the same calendar month (for 107).
-                    let replacement_date = updated
-                        .nominal_slots_in(ex.nominal.first_of_month(), ex.nominal.last_of_month())
-                        .into_iter()
-                        .find(|d| *d > today && *d != ex.nominal);
                     retire_elapsed(&mut updated, ex.nominal, eff);
                     orphaned.push(OrphanedException {
                         nominal: ex.nominal,
@@ -139,8 +133,10 @@ impl IncomeSchedule {
                         base_amount: self.amount,
                         note: ex.note.clone(),
                         skipped: ex.skipped,
-                        replacement_date,
+                        replacement_date: None,
                     });
+                } else if ex.nominal <= today && updated.contains_cadence_slot(ex.nominal) {
+                    retire_elapsed(&mut updated, ex.nominal, eff);
                 }
             } else {
                 candidates.push((ex.clone(), false));
@@ -193,6 +189,19 @@ impl IncomeSchedule {
         }
         updated.exceptions = candidates.into_iter().map(|(ex, _)| ex).collect();
         updated.normalize();
+        // Populate `replacement_date` from the finalized effective schedule so we never promise
+        // a payment that remains skipped in the same month (window 107).
+        for o in &mut orphaned {
+            if o.skipped {
+                let month_start = o.nominal.first_of_month();
+                let month_end = o.nominal.last_of_month();
+                o.replacement_date = updated
+                    .upcoming_in(today, month_start, month_end)
+                    .into_iter()
+                    .find(|occ| !occ.skipped && occ.date > today && occ.date != o.nominal)
+                    .map(|occ| occ.date);
+            }
+        }
         (updated, orphaned)
     }
 

@@ -251,7 +251,10 @@ fn change_payment_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .build_with_change_and_submit(
             k,
             layer,
-            |s: &mut App| &mut form(s).date,
+            |s: &mut App| {
+                let ui = &mut s.cashflow;
+                ui.change_payment.as_mut().map_or(&mut ui.closed_date, |f| &mut f.date)
+            },
             |_| {},
             |s, tx| {
                 s.submit_change_payment(tx);

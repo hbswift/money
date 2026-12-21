@@ -958,8 +958,56 @@ fn round5_ui_note_override_dismiss_scope_deferred_delete_return_and_refund_trial
     rt4.click("cashflow/schedule/first-date-day");
     frames(&mut rt4, 2);
     rt4.key(rune::Key::Enter.into());
-    frames(&mut rt4, 2);
+    frames(&mut rt4, 30);
     assert_eq!(rt4.state.data.income_schedules.len(), 1, "Return in first-date segment must submit schedule");
+    assert!(rt4.state.cashflow.schedule_form.is_none(), "blur after Return submit must NOT recreate schedule_form");
+
+    // 4b. Astra/Neon R6 #1: Return in Change one payment Date segment submits and never leaks change_payment draft.
+    let sid4 = rt4.state.data.income_schedules[0].id;
+    rt4.update(|s, tx| {
+        s.open_change_payment(sid4, day(2026, 12, 10), tx);
+        if let Some(f) = s.cashflow.change_payment.as_mut() {
+            f.note = crate::ui::TextDraft::new("Moved");
+        }
+    });
+    frames(&mut rt4, 2);
+    rt4.click("cashflow/payment/date-day");
+    frames(&mut rt4, 2);
+    rt4.key(rune::Key::Enter.into());
+    frames(&mut rt4, 30);
+    assert!(rt4.state.cashflow.change_payment.is_none(), "blur after Return submit must NOT leak change_payment");
+    assert!(!crate::menu::dialog_open(&rt4.state));
+
+    // 4c. Astra R6 #3: Deferred due payment refuses retroactive source/amount edits too.
+    let mut d_def = Data::new_file();
+    let s_def = d_def.add_income_schedule(alex(day(2026, 12, 4), None));
+    let mut rt_def = runtime(App::new(d_def, None, day(2026, 12, 5)));
+    rt_def.update(|s, tx| {
+        s.due_check_pending = true;
+        s.open_edit_schedule(s_def, tx);
+        if let Some(f) = s.cashflow.schedule_form.as_mut() {
+            f.source = crate::ui::TextDraft::new("New job");
+            f.amount.set_text("5");
+        }
+        assert!(!s.submit_schedule_form(tx), "must block source/amount edits while due payment is deferred");
+    });
+
+    // 4d. Astra R6 #5: Opening pending review when matching receipt was deleted immediately shows gone_confirm.
+    let mut d_gone = Data::new_file();
+    let rid_gone = d_gone.add_receipt(ReceiptInput { date: day(2026, 12, 4), amount: Money::from_units(100), source: "Alex".into(), note: String::new() });
+    d_gone.add_income_schedule(ScheduleInput { source: "Alex".into(), amount: Money::from_units(100), cadence: Cadence::Monthly { last_day: false }, first_date: day(2026, 12, 4), end_date: None });
+    d_gone.process_due_schedules(day(2026, 12, 4));
+    d_gone.delete_receipt(rid_gone);
+    let mut rt_gone = runtime(App::new(d_gone, None, day(2026, 12, 4)));
+    rt_gone.update(|s, _| s.open_pending_match_review());
+    frames(&mut rt_gone, 2);
+    assert!(rt_gone.state.cashflow.pending_review.as_ref().unwrap().gone_confirm);
+    assert!(shows_text(&rt_gone.accessibility_json(), "The earlier entry is gone. Record this payment?"));
+    // One click records immediately.
+    rt_gone.click("cashflow/schedule/pending-gone/confirm");
+    frames(&mut rt_gone, 2);
+    assert_eq!(rt_gone.state.data.receipts.len(), 1);
+    assert!(rt_gone.state.cashflow.pending_review.is_none());
 
     // 5. Astra R5 #8: Negative spending history (refunds > bills) keeps refund explanation during a trial.
     let mut d5 = Data::new_file();

@@ -382,6 +382,7 @@ impl Data {
                     source: input.source.trim().to_owned(),
                     note: String::new(),
                 });
+                sc.processed_through = Some(today);
                 sc.normalize();
             }
             outcome.new_pending = 1;

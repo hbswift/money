@@ -72,15 +72,31 @@ impl App {
             tx.focus("cashflow/schedule/end-date", true);
             return;
         }
-        if c.input.end_date != live.end_date && self.due_check_pending && live.has_unskipped_due_payment(today) {
-            let focus_key = if let Some(f) = self.cashflow.schedule_form.as_mut() {
-                f.end_date.error = Some("Finish saving pending payments before changing the end date.".into());
-                if f.has_end { "cashflow/schedule/end-date" } else { "cashflow/schedule/has-end" }
-            } else {
-                "cashflow/schedule/end-date"
-            };
-            tx.focus(focus_key, true);
-            return;
+        if self.due_check_pending && live.has_unskipped_due_payment(today) {
+            if c.input.end_date != live.end_date {
+                let focus_key = if let Some(f) = self.cashflow.schedule_form.as_mut() {
+                    f.end_date.error = Some("Finish saving pending payments before changing the end date.".into());
+                    if f.has_end { "cashflow/schedule/end-date" } else { "cashflow/schedule/has-end" }
+                } else {
+                    "cashflow/schedule/end-date"
+                };
+                tx.focus(focus_key, true);
+                return;
+            }
+            if c.input.source.trim() != live.source.trim() {
+                if let Some(f) = self.cashflow.schedule_form.as_mut() {
+                    f.source.error = Some("Finish saving pending payments before changing this schedule.".into());
+                }
+                tx.focus("cashflow/schedule/source", true);
+                return;
+            }
+            if c.input.amount != live.amount {
+                if let Some(f) = self.cashflow.schedule_form.as_mut() {
+                    f.amount.error = Some("Finish saving pending payments before changing this schedule.".into());
+                }
+                tx.focus("cashflow/schedule/amount", true);
+                return;
+            }
         }
         let (fresh_updated, fresh_orphans) = live.preview_edit_with_phase(today, &c.input, c.phase_changed);
         // If anything NEW would now be orphaned since the dialog opened, re-confirm first.
@@ -154,10 +170,11 @@ impl App {
         self.route = Route::CashFlow;
         self.set_cashflow_view(super::View::Schedules);
         if let Some((sid, m)) = self.data.all_pending_matches().into_iter().next() {
+            let gone = self.data.matching_receipts_on(m.date, &m.source).is_empty();
             self.cashflow.pending_review = Some(super::schedule_form::PendingReview {
                 schedule: sid,
                 nominal: m.nominal,
-                gone_confirm: false,
+                gone_confirm: gone,
             });
         }
     }
@@ -190,10 +207,11 @@ impl App {
         }
         // Advance to next pending match if any remain.
         if let Some((sid, next)) = self.data.all_pending_matches().into_iter().next() {
+            let gone = self.data.matching_receipts_on(next.date, &next.source).is_empty();
             self.cashflow.pending_review = Some(super::schedule_form::PendingReview {
                 schedule: sid,
                 nominal: next.nominal,
-                gone_confirm: false,
+                gone_confirm: gone,
             });
         } else if let Some(n) = &mut self.cashflow.recorded_notice {
             n.show_pending = false;
@@ -378,18 +396,21 @@ fn delete_schedule_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     }
     let deferred_due = s.due_check_pending && sc.has_unskipped_due_payment(s.today);
     if deferred_due {
-        ConfirmDialog::new(
-            "cashflow/schedule/delete-confirm",
-            format!("Delete {}\u{2019}s schedule?", sc.source),
-            "Finish saving pending payments before deleting this schedule so today\u{2019}s payment isn\u{2019}t lost.",
-        )
-        .width(448.0)
-        .open(true)
-        .plain()
-        .cancel_is_default()
-        .confirm("OK", |s: &mut App, _: &mut Tx| s.cashflow.schedule_delete = None)
-        .on_cancel(|s: &mut App, _: &mut Tx| s.cashflow.schedule_delete = None)
-        .build(k, layer);
+        let ok = Button::new("OK")
+            .variant(ButtonVariant::Neutral)
+            .on_press(|s: &mut App, _: &mut Tx| s.cashflow.schedule_delete = None)
+            .build(k)
+            .default_button()
+            .key("cashflow/schedule/delete-confirm/ok");
+        Dialog::new("cashflow/schedule/delete-confirm", format!("Delete {}\u{2019}s schedule?", sc.source))
+            .description("Finish saving pending payments before deleting this schedule so today\u{2019}s payment isn\u{2019}t lost.")
+            .open(true)
+            .width(448.0)
+            .fit()
+            .close_button(false)
+            .footer(row().justify_end().child(ok))
+            .on_close(|s: &mut App| s.cashflow.schedule_delete = None)
+            .build(k, layer);
         return;
     }
     ConfirmDialog::new("cashflow/schedule/delete-confirm", format!("Delete {}\u{2019}s schedule?", sc.source), words)
@@ -418,7 +439,8 @@ fn pending_review_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     };
     let sym = s.symbol();
     let future_blocked = item.date > s.today;
-    if pr.gone_confirm && !future_blocked {
+    let existing = s.data.matching_receipts_on(item.date, &item.source);
+    if (pr.gone_confirm || existing.is_empty()) && !future_blocked {
         ConfirmDialog::new(
             "cashflow/schedule/pending-gone",
             "The earlier entry is gone. Record this payment?",
@@ -433,7 +455,6 @@ fn pending_review_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .build(k, layer);
         return;
     }
-    let existing = s.data.matching_receipts_on(item.date, &item.source);
     let date_str = item.date.short();
     let sched_amt = item.amount.format(sym);
     let words = if future_blocked {
