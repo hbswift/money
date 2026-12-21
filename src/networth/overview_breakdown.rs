@@ -56,8 +56,13 @@ pub(super) fn asset_breakdown(s: &App, k: &Kit, layer: &mut Vec<El>, report: &Ov
     if layout.wide() {
         let pad = layout.gap();
         let table_w = width - super::summary::column(layout) - 3.0 * pad;
-        let size = layout.size(224.0, if s.data.snapshots.len() == 1 { 410.0 } else { 325.0 })
-            .min(table_w * 0.41);
+        // With one asset class both rings are the same unbroken circle: enough to say so, not
+        // the card's main picture.
+        let size = if report.classes.len() == 1 {
+            layout.size(176.0, 208.0)
+        } else {
+            layout.size(224.0, if s.data.snapshots.len() == 1 { 410.0 } else { 325.0 })
+        }.min(table_w * 0.41);
         let liquid = if liq_pos.is_positive() { wide_ring(s, k, report, true, size) } else { no_liquid_box(k, size) };
         let rings = row().key("networth/overview/comparison").w_full().items_center()
             .child(col().grow(1.0).w(0.0).items_center().child(wide_ring(s, k, report, false, size)))

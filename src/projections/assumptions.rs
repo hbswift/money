@@ -11,14 +11,27 @@ use crate::model::projection::{AccountProjection, Payoff, Projection, format_rat
 use crate::model::places::group_by_place;
 use crate::model::{Account, AccountId, AccountKind, Assumption, Money, Scenario};
 use crate::ui::theme::tabular;
-use crate::ui::{MoneyText, badges, icons, series_color, theme};
+use crate::ui::{Layout, MoneyText, badges, icons, series_color, theme};
 
 const RATE_W: f32 = 76.0;
 const MONTHLY_W: f32 = 104.0;
 const END_W: f32 = 89.0;
 const GAP: f32 = 16.0;
+/// Beside the chart in a large window there is room for a debt's note ("Paid off in 100+
+/// yrs" is the longest) on one line; smaller windows keep [`END_W`] and wrap it.
+const END_WIDE_W: f32 = 124.0;
 
-pub fn build(s: &App, k: &Kit, layer: &mut Vec<El>, projections: &[Projection], layout: crate::ui::Layout) -> El {
+fn end_width(layout: Layout) -> f32 {
+    if layout.wide() { END_WIDE_W } else { END_W }
+}
+
+/// An account's row: the extra height of a large window goes inside it, around its content,
+/// so a debt's second line stays clear of the rule below.
+fn row_height(layout: Layout) -> f32 {
+    if layout.wide() { layout.size(42.0, 58.0).max(50.0) } else { 42.0 }
+}
+
+pub fn build(s: &App, k: &Kit, layer: &mut Vec<El>, projections: &[Projection], layout: Layout) -> El {
     let Some(scenario) = s.edited_scenario() else { return el() };
     let projection = projections.iter().find(|p| p.scenario == scenario.id);
     let head = row()
@@ -100,7 +113,7 @@ fn menu(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     m.build(k, layer)
 }
 
-fn table(s: &App, k: &Kit, sc: &Scenario, p: Option<&Projection>, layout: crate::ui::Layout) -> El {
+fn table(s: &App, k: &Kit, sc: &Scenario, p: Option<&Projection>, layout: Layout) -> El {
     let group = |kind: AccountKind| {
         let accounts: Vec<&Account> = s.data.active_accounts().filter(|a| a.kind() == kind).collect();
         if accounts.is_empty() {
@@ -120,11 +133,11 @@ fn table(s: &App, k: &Kit, sc: &Scenario, p: Option<&Projection>, layout: crate:
             .child(heading(k, title).grow(1.0).shrink().min_w(0.0))
             .child(heading(k, rate).w(RATE_W).align(Align::End))
             .child(heading(k, monthly).w(MONTHLY_W).align(Align::End))
-            .child(heading(k, &format!("In {end_year}")).w(END_W).align(Align::End));
+            .child(heading(k, &format!("In {end_year}")).w(end_width(layout)).align(Align::End));
         let key = if kind == AccountKind::Asset { "projections/assets" } else { "projections/liabilities" };
-        let mut c = col().key(key).w_full().gap(layout.size(0.0, 16.0)).child(head);
+        let mut c = col().key(key).w_full().child(head);
         if !s.data.uses_places() {
-            return Some(c.children(accounts.into_iter().map(|a| account_row(s, k, sc, a, p))));
+            return Some(c.children(accounts.into_iter().map(|a| account_row(s, k, sc, a, p, layout))));
         }
         // The same place headings as Net worth, each with where its accounts end up together.
         // Assumptions stay account by account.
@@ -143,10 +156,10 @@ fn table(s: &App, k: &Kit, sc: &Scenario, p: Option<&Projection>, layout: crate:
                     .child(text(g.title().to_owned()).font(k.ty.ui_medium).color(k.c.text_base).grow(1.0).shrink().min_w(0.0).single_line().truncate())
                     .child({
                         let end = MoneyText::new(end, s.symbol()).whole().compact_if_huge().muted();
-                        if kind == AccountKind::Liability { end.owed() } else { end }.build(k).w(END_W)
+                        if kind == AccountKind::Liability { end.owed() } else { end }.build(k).w(end_width(layout))
                     }),
             );
-            c = c.children(g.accounts.into_iter().map(|a| account_row(s, k, sc, a, p)));
+            c = c.children(g.accounts.into_iter().map(|a| account_row(s, k, sc, a, p, layout)));
         }
         Some(c)
     };
@@ -171,7 +184,7 @@ fn heading(k: &Kit, words: &str) -> El {
     text(words.to_owned()).font(k.ty.small_medium).color(k.c.text_muted).single_line()
 }
 
-fn account_row(s: &App, k: &Kit, sc: &Scenario, a: &Account, p: Option<&Projection>) -> El {
+fn account_row(s: &App, k: &Kit, sc: &Scenario, a: &Account, p: Option<&Projection>, layout: Layout) -> El {
     let sym = s.symbol();
     let assumption = sc.assumption(a);
     let path = p.and_then(|p| p.account(a.id));
@@ -195,11 +208,11 @@ fn account_row(s: &App, k: &Kit, sc: &Scenario, a: &Account, p: Option<&Projecti
         .child(text(a.name.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate()
             .help_when_truncated(a.name.clone()).grow(1.0).min_w(0.0).shrink())
         .child(status.group_opacity(0.0, 1.0));
-    let line = row().w_full().min_h(42.0).gap(GAP).items_center()
+    let line = row().w_full().min_h(row_height(layout)).gap(GAP).items_center()
         .child(name)
         .child(input(s, k, a, Field::Rate, &assumption))
         .child(input(s, k, a, Field::Monthly, &assumption))
-        .child(outcome(s, k, path));
+        .child(outcome(s, k, path, end_width(layout)));
     let errors: Vec<El> = [Field::Rate, Field::Monthly]
         .into_iter()
         .filter_map(|f| s.assumption_cell(a.id, f).and_then(|c| c.error.clone()))
@@ -286,8 +299,8 @@ fn input(s: &App, k: &Kit, a: &Account, field: Field, current: &Assumption) -> E
 }
 
 /// Where the account ends up at the horizon, and for a debt, when it's paid off.
-fn outcome(s: &App, k: &Kit, path: Option<&AccountProjection>) -> El {
-    let mut c = col().w(END_W).items_end();
+fn outcome(s: &App, k: &Kit, path: Option<&AccountProjection>, end_w: f32) -> El {
+    let mut c = col().w(end_w).items_end();
     let Some(path) = path else { return c };
     // A debt that starts in credit stays there (nothing is owed, nothing is paid): a credit.
     let end = MoneyText::new(path.end, s.symbol()).whole().compact_if_huge().style(k.ty.ui_medium);
@@ -305,7 +318,7 @@ fn outcome(s: &App, k: &Kit, path: Option<&AccountProjection>) -> El {
         Some(Payoff::Clear) | None => None,
     };
     if let Some((words, color)) = note {
-        c = c.child(text(words).font(k.ty.caption()).color(color).wrap().w_full().align(Align::End));
+        c = c.child(text(words).key("payoff").font(k.ty.caption()).color(color).wrap().w_full().align(Align::End));
     }
     c
 }
