@@ -30,7 +30,8 @@ pub(super) fn class_color(s: &App, k: &Kit, report: &OverviewReport, c: AssetCla
 const ABOUT_NET_WORTH: &str = "Liquid means money you can use or sell now. Investable also includes money set aside for later, such as retirement savings.\nTotal includes every recorded balance. The figures overlap, so don\u{2019}t add them together.\nMoney uses the latest snapshot, before taxes or selling costs.";
 
 /// The Overview tab's body (rendered below `summary::block`).
-pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, width: f32, report: &OverviewReport) -> El {
+pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, layout: crate::ui::Layout, report: &OverviewReport, summary: &mut Option<El>) -> El {
+    let width = layout.width;
     let sym = s.symbol();
     let compact = width < 760.0;
 
@@ -105,8 +106,21 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, width: f32, report: &Overview
 
     let debt_line = report.debt_summary(sym);
 
-    // Three-column tier strip (stacked below 500 pt for Largest text size at minimum width).
-    sections = sections.child(tier_strip(s, k, layer, report, width, !is_latest, &debt_line));
+    let tiers = tier_strip(s, k, layer, report, layout, !is_latest, &debt_line);
+    if layout.wide() {
+        let left_w = super::summary::column(layout);
+        let mut figures = col().w_full().gap(layout.gap());
+        if s.data.snapshots.len() == 1 {
+            figures = figures.children(summary.take());
+        }
+        let policy = col().key("networth/overview/policy").gap(6.0)
+            .child(text(debt_line).font(k.ty.ui).color(k.c.text_base).wrap())
+            .child(text(report.customized_label()).font(k.ty.small).color(k.c.text_muted));
+        let left = figures.child(tiers).child(policy);
+        let right = asset_breakdown(s, k, layer, report, layout, compact);
+        return sections.gap(layout.gap()).child(layout.columns(left, left_w, right));
+    }
+    sections = sections.child(tiers);
 
     // Debt rule + customized count.
     let mut policy_row = row()
@@ -124,7 +138,7 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, width: f32, report: &Overview
     sections = sections.child(el().w_full().h(1.0).fill(k.c.border_weak).a11y_hidden());
 
     // Asset class breakdown (or empty state when no positive assets).
-    sections = sections.child(asset_breakdown(s, k, layer, report, width, compact));
+    sections = sections.child(asset_breakdown(s, k, layer, report, layout, compact));
 
     sections
 }
@@ -198,15 +212,16 @@ fn tier_strip(
     k: &Kit,
     layer: &mut Vec<El>,
     report: &OverviewReport,
-    width: f32,
+    layout: crate::ui::Layout,
     include_total: bool,
     debt_line: &str,
 ) -> El {
     let sym = s.symbol();
-    let stacked = width < 500.0;
-    let compact = width < 760.0;
+    let width = if layout.wide() { super::summary::column(layout) } else { layout.width };
+    let stacked = layout.wide() || width < 500.0;
+    let compact = layout.width < 760.0;
     let col_w = if stacked { width } else { ((width - 42.0) / 3.0).max(120.0) };
-    let fig_size = if compact { 24.0 } else { 28.0 };
+    let fig_size = if compact { 24.0 } else { layout.size(28.0, 44.0) };
 
     let tile = |tier: Tier, key: &str| {
         let tr = report.tier(tier);
@@ -225,7 +240,7 @@ fn tier_strip(
         );
         let mut btn = col()
             .key(key.to_owned())
-            .gap(if compact { 2.0 } else { 3.0 })
+            .gap(if compact { 2.0 } else { layout.size(3.0, 8.0) })
             .radius(10.0)
             .px(6.0)
             .py(if compact { 2.0 } else { 4.0 })
@@ -245,14 +260,14 @@ fn tier_strip(
                 row()
                     .gap(5.0)
                     .items_center()
-                    .child(text(tier.title()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate())
+                    .child(text(tier.title()).font(if layout.wide() { theme::SECTION_TITLE } else { k.ty.ui_medium }).color(k.c.text_base).single_line().truncate())
                     .child(icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.text_faint).a11y_hidden()),
             )
             .child(
                 headline(k, tr.net, sym, (col_w - 12.0).max(80.0), fig_size)
                     .color(if neg { theme::loss(k) } else { k.c.text_base }),
             )
-            .child(text(explain).font(k.ty.small).color(k.c.text_muted).single_line().truncate());
+            .child(text(explain).font(if layout.wide() { k.ty.ui } else { k.ty.small }).color(k.c.text_muted).single_line().truncate());
         btn = if stacked { btn.w_full() } else { btn.grow(1.0).w(0.0).min_w(0.0) };
         k.focus_ring(btn, 2.0, 2.0)
     };
@@ -322,7 +337,7 @@ fn tier_strip(
         return col()
             .key("networth/overview/tiers")
             .w_full()
-            .gap(6.0)
+            .gap(layout.size(6.0, 27.0))
             .child(tile(Tier::Liquid, "networth/overview/liquid"))
             .child(hsep())
             .child(tile(Tier::Investable, "networth/overview/investable"))
