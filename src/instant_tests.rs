@@ -475,6 +475,58 @@ fn deleting_the_account_shown_goes_back_to_net_worth_at_once() {
     assert_lands(&mut rt, "the account's page gone");
 }
 
+/// Deleting an unrecorded account opened from Holdings leaves its stale account id in state;
+/// clearing a kind filter afterwards still lands at once, and reclassifying the last holding's
+/// account off Holdings (when no snapshots exist) does not count as an unlanded switch.
+#[test]
+fn holding_kind_switches_land_after_unrecorded_account_delete_and_ignore_off_screen_clears() {
+    use crate::model::holdings::{HoldingInput, Quantity};
+    use crate::model::portfolio::KindKey;
+    use crate::model::{AccountCategory, Money};
+
+    // Path A: delete an unrecorded asset account opened from Holdings, then click All kinds.
+    let mut rt = start_with(App::scene(crate::model::demo_more::held(), Route::NetWorth));
+    arrange(&mut rt, |s, _| {
+        let mut temp = None;
+        s.edit(|d| {
+            let id = d.add_account("Temp account", AccountCategory::Investment);
+            d.add_holding(id, HoldingInput { ticker: "QQQ".into(), quantity: Quantity::parse("1").unwrap(), value: Money::from_units(500), ..Default::default() });
+            temp = Some(id);
+        });
+        s.networth.tab = crate::networth::Tab::Holdings;
+        s.networth.portfolio.kind = Some(KindKey::Ticker);
+        if let Some(id) = temp {
+            s.open_account(id);
+            s.networth.delete_account = Some(id);
+        }
+    });
+    click_then_release(&mut rt, "networth/delete-account/confirm");
+    assert_lands(&mut rt, "deleting an unrecorded account from Holdings");
+    assert!(rt.state.networth.account.is_some(), "stale account id stays in state");
+    click_then_release(&mut rt, "networth/portfolio/all-kinds");
+    assert_eq!(rt.state.networth.portfolio.kind, None);
+    assert_lands(&mut rt, "All kinds after deleting an unrecorded account");
+
+    // Path B: no snapshots (Holdings hidden), reclassify the last holding's account to a debt.
+    let mut d = crate::model::Data::new_file();
+    let acc = d.add_account("Brokerage", AccountCategory::Investment);
+    d.add_holding(acc, HoldingInput { ticker: "VTI".into(), quantity: Quantity::parse("10").unwrap(), value: Money::from_units(3_000), ..Default::default() });
+    let mut app = App::scene(d, Route::NetWorth);
+    app.networth.tab = crate::networth::Tab::Holdings;
+    app.networth.portfolio.kind = Some(KindKey::Ticker);
+    let mut rt = start_with(app);
+    arrange(&mut rt, move |s, _| {
+        s.open_edit_account(acc);
+        if let Some(f) = &mut s.networth.edit {
+            f.category = AccountCategory::Loan;
+        }
+    });
+    click_then_release(&mut rt, "networth/edit/submit");
+    assert_eq!(rt.state.networth.portfolio.kind, None);
+    assert_eq!(rt.state.unlanded, 0, "off-screen kind clear must not trigger an unlanded switch");
+    assert!(!still_moving(&mut rt).is_empty(), "the edit dialog keeps its normal closing motion");
+}
+
 /// The first of two people deleted while Pay shows them without one chosen: the page shows
 /// the other person at once.
 #[test]

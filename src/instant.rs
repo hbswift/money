@@ -71,16 +71,20 @@ struct Plain {
 
 impl App {
     fn plain_shown(&self) -> Plain {
+        let account = self.networth.account.filter(|id| self.data.account(*id).is_some());
         Plain {
             route: Some(self.route),
             locked: self.books.locked.is_some(),
             newer: self.books.newer.is_some(),
             // What is effectively shown: an account's page only while the account exists (its
             // page goes when it is deleted, the id left as it was), the person Pay shows.
-            account: self.networth.account.filter(|id| self.data.account(*id).is_some()),
+            account,
             networth_tab: self.networth.tab,
             holding_kind: self.networth.portfolio.kind.filter(|_| {
-                self.networth.account.is_none()
+                self.route == Route::NetWorth
+                    && self.networth.tab == crate::networth::Tab::Holdings
+                    && !self.data.snapshots.is_empty()
+                    && account.is_none()
                     && self.networth.portfolio.group.is_none()
                     && self.data.has_portfolio()
             }),
