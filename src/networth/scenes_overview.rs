@@ -55,6 +55,13 @@ fn overview(s: &mut App, data: Data) {
 
 pub const SCENES: &[Scene] = &[
     ("networth-overview", |s| overview(s, home_split())),
+    // A first balance in a new book, before there is any history to chart.
+    ("networth-overview-one-cash", |s| {
+        let mut data = Data::new_file();
+        let cash = data.add_account("Checking", crate::model::AccountCategory::Cash);
+        data.record_balance(crate::model::demo::today(), cash, Money::from_units(25_000));
+        overview(s, data);
+    }),
     ("networth-overview-liquid", |s| {
         overview(s, home_split());
         s.networth.overview_page = Some(OverviewPage::Tier(Tier::Liquid));
