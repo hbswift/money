@@ -78,9 +78,10 @@ pub const VERSION: u32 = 2;
 /// above this build's opens read-only ([`Data::is_newer`]): this build would drop what it
 /// doesn't know, so it writes nothing. Adding a field means `#[serde(default)]` **and**
 /// raising this. 1: the guard itself; 2: budgets, reminders, receipts and "Pays debt"; 3:
-/// 4: a reminder's answers kept from an earlier schedule; 5: a regular investment's starting
-/// amount (`InvestPlan::start`); 6: recurring income schedules (`income_schedules`) and a
-/// receipt's `scheduled_origin`; 7: an income schedule's remembered Pay origin
+/// amounts between snapshots, holding costs, goals and an inflation rate; 4: a reminder's
+/// answers kept from an earlier schedule; 5: a regular investment's starting amount
+/// (`InvestPlan::start`); 6: recurring income schedules (`income_schedules`) and a receipt's
+/// `scheduled_origin`; 7: an income schedule's remembered Pay origin
 /// (`IncomeSchedule::pay_link`).
 pub const LEVEL: u32 = 7;
 
