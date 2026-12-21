@@ -93,6 +93,7 @@ impl App {
             self.cashflow.ahead_page = d.ahead_page;
             focus_month = Some(d.month);
         }
+        self.prune_schedules_source_filter();
         self.cashflow.schedules_undo = None;
         self.cashflow.view = super::View::Next12Months;
         if let Some(m) = focus_month {

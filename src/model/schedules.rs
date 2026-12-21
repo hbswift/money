@@ -174,12 +174,17 @@ impl IncomeSchedule {
     /// Whether this loaded schedule has valid core invariants and can safely generate slots.
     pub fn is_valid(&self) -> bool {
         let trimmed = self.source.trim();
+        let mut pending_nominals = HashSet::with_capacity(self.pending_matches.len());
         if trimmed.is_empty()
             || trimmed.chars().count() > 80
             || !self.amount.is_positive()
             || !self.cadence.is_valid(self.first_date)
             || self.end_date.is_some_and(|e| e < self.first_date)
-            || !self.pending_matches.iter().all(|m| m.amount.is_positive())
+            || !self.pending_matches.iter().all(|m| {
+                m.amount.is_positive()
+                    && !m.source.trim().is_empty()
+                    && pending_nominals.insert(m.nominal)
+            })
         {
             return false;
         }
@@ -208,6 +213,7 @@ impl IncomeSchedule {
             let eff = e.effective_date();
             if eff != e.nominal
                 && self.contains_cadence_slot(eff)
+                && self.processed_through.is_none_or(|pt| eff > pt)
                 && !ex_nominals.contains(&eff)
                 && !self.is_consumed_early(eff)
                 && !self.has_pending(eff)
@@ -218,27 +224,47 @@ impl IncomeSchedule {
         true
     }
 
-    /// Whether this valid schedule has an unskipped regular nominal slot due on or before
-    /// `today` that has not yet been settled (used to guard date edits while due recording
-    /// is deferred).
-    pub fn has_unskipped_due_regular(&self, today: Date) -> bool {
+    /// Whether this valid schedule has any unskipped payment (regular slot or live exception)
+    /// due on or before `today` that has not yet been settled.
+    pub fn has_unskipped_due_payment(&self, today: Date) -> bool {
         if !self.is_valid() {
             return false;
         }
-        let start = match self.processed_through {
-            Some(pt) => match pt.checked_add_days(1) {
-                Some(d) => d.max(self.first_date),
-                None => return false,
-            },
-            None => self.first_date,
-        };
-        if start > today {
-            return false;
-        }
         let ex_nominals: HashSet<Date> = self.exceptions.iter().map(|e| e.nominal).collect();
-        self.nominal_slots_in(start, today)
-            .into_iter()
-            .any(|d| !ex_nominals.contains(&d) && !self.is_consumed_early(d) && !self.has_pending(d))
+        let reg_start = match self.processed_through {
+            Some(pt) => pt.checked_add_days(1).map(|d| d.max(self.first_date)),
+            None => Some(self.first_date),
+        };
+        if let Some(start) = reg_start
+            && start <= today
+            && self
+                .nominal_slots_in(start, today)
+                .into_iter()
+                .any(|d| !ex_nominals.contains(&d) && !self.is_consumed_early(d) && !self.has_pending(d))
+        {
+            return true;
+        }
+        self.exceptions.iter().any(|ex| {
+            let eff = ex.effective_date();
+            !ex.skipped
+                && eff <= today
+                && self.end_date.is_none_or(|e| eff <= e)
+                && !self.is_consumed_early(ex.nominal)
+                && !self.has_pending(ex.nominal)
+        })
+    }
+
+    /// Sorts sparse vectors on file load WITHOUT deduplicating conflicting exceptions or
+    /// pending matches, so `is_valid()` catches hand-edited conflicts and suspends the rule.
+    pub fn normalize_loaded(&mut self) {
+        self.exceptions.retain(|e| !e.is_empty());
+        self.exceptions.sort_by_key(|e| e.nominal);
+        self.consumed_early.sort_unstable();
+        self.consumed_early.dedup();
+        if let Some(pt) = self.processed_through {
+            self.consumed_early.retain(|d| *d > pt);
+        }
+        self.pending_matches.sort_by_key(|m| (m.date, m.nominal));
     }
 
     /// Keeps sparse vectors sorted and deduplicated by nominal date (last wins).

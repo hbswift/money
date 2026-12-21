@@ -54,7 +54,7 @@ pub(super) fn forecast_table(s: &App, k: &Kit, f: &Forecast, width: f32, compact
 
     let pad = if compact { 7.0 } else { 10.0 };
     let gap = if compact { 8.0 } else { 11.0 };
-    let tracks: &[f32] = if compact { &[1.0, 1.38, 1.09, 1.04, 1.0] } else { &[1.14, 1.25, 1.08, 1.45, 1.02, 1.02] };
+    let tracks: &[f32] = if compact { &[1.0, 1.38, 1.09, 1.04, 1.0] } else { &[1.22, 1.24, 1.08, 1.40, 1.01, 1.01] };
     let chev_w = if compact { 12.0 } else { 13.0 };
     // Fit the bar track inside its actual flex column so intermediate widths (e.g. 960×760)
     // never spill into the adjacent Income digits.

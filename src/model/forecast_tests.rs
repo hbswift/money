@@ -175,4 +175,11 @@ fn edge_cases_refunds_zero_gaps_and_expected_selection() {
 
     // Year 9999 -> OutOfSupportedRange.
     assert_eq!(data.forecast_next_12_months(d(9999, 6, 1), None), Err(ForecastError::OutOfSupportedRange));
+
+    // Astra R4 #9: Loan gap in an entirely unlogged historical month still flags has_loan_gap.
+    let mut hdata = household();
+    hdata.bills.retain(|b| !(b.date.year() == 2026 && b.date.month() == 10));
+    let h_gap = hdata.spending_history(d(2026, 11, 20));
+    assert!(h_gap.has_loan_gap, "loan gap in unlogged October must still be surfaced");
+    assert_eq!(h_gap.loan_gap_month, Some(d(2026, 10, 1)));
 }

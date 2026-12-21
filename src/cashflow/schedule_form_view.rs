@@ -210,7 +210,8 @@ fn schedule_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ScheduleForm) {
                 }
             })
             .build(k, layer);
-        let mut second_opts: Vec<SelectOption> = ((f.twice_first + 1)..=31)
+        let first_clamped = f.twice_first.clamp(1, 27);
+        let mut second_opts: Vec<SelectOption> = ((first_clamped + 1)..=31)
             .map(|n| SelectOption::new(n.to_string(), ordinal(n)))
             .collect();
         second_opts.push(SelectOption::new("last", "Last day"));

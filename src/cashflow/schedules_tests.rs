@@ -765,3 +765,116 @@ fn round3_ui_anchor_filter_preview_drill_and_payday_edit_regressions() {
     assert!(rt5.state.cashflow.schedules_drill.is_none());
     assert_eq!(rt5.state.unlanded, 0, "clearing schedules_drill via Choose month must land instantly");
 }
+
+/// Council Round 4 UI regressions: deferred due amount override & early move guarded on
+/// phase/end edits, drill return prunes stale prev_source, malformed twice-monthly first=255
+/// does not panic on Edit, and duplicate-ID Dismiss keeps malformed schedule alert visible.
+#[test]
+fn round4_ui_deferred_due_drill_source_twice_overflow_and_dismiss_regressions() {
+    // 1. Astra R4 #2 / Neon R4 #3 / Opus R4 #1: Deferred due amount override blocked on phase change,
+    //    and deferred due early move blocked on end-date change, while deferred skip still allowed.
+    let mut d1 = Data::new_file();
+    let s1 = d1.add_income_schedule(ScheduleInput {
+        source: "Alex".into(),
+        amount: Money::from_units(1000),
+        cadence: Cadence::Weekly,
+        first_date: day(2026, 12, 4),
+        end_date: None,
+    });
+    d1.set_occurrence_exception(s1, day(2026, 12, 4), None, Some(Money::from_units(100)), String::new(), false);
+    let mut rt1 = runtime(App::new(d1, None, day(2026, 12, 4)));
+    rt1.update(|s, tx| {
+        s.due_check_pending = true;
+        s.open_edit_schedule(s1, tx);
+        if let Some(f) = s.cashflow.schedule_form.as_mut() {
+            f.first_date = crate::ui::DateDraft::new(day(2026, 12, 19));
+        }
+        assert!(!s.submit_schedule_form(tx));
+        assert!(s.cashflow.schedule_form.as_ref().and_then(|f| f.first_date.error.as_deref()).is_some_and(|e| e.contains("pending payments")));
+    });
+
+    // Deferred early move + end-date edit blocked.
+    let mut d1b = Data::new_file();
+    let s1b = d1b.add_income_schedule(ScheduleInput {
+        source: "Alex".into(),
+        amount: Money::from_units(1000),
+        cadence: Cadence::EveryTwoWeeks,
+        first_date: day(2026, 12, 4),
+        end_date: None,
+    });
+    d1b.process_due_schedules(day(2026, 12, 4));
+    d1b.set_occurrence_exception(s1b, day(2026, 12, 18), Some(day(2026, 12, 15)), None, String::new(), false);
+    let mut rt1b = runtime(App::new(d1b, None, day(2026, 12, 16)));
+    rt1b.update(|s, tx| {
+        s.due_check_pending = true;
+        s.open_edit_schedule(s1b, tx);
+        if let Some(f) = s.cashflow.schedule_form.as_mut() {
+            f.has_end = true;
+            f.end_date = crate::ui::DateDraft::new(day(2026, 12, 16));
+        }
+        assert!(!s.submit_schedule_form(tx));
+        assert!(s.cashflow.schedule_form.as_ref().and_then(|f| f.end_date.error.as_deref()).is_some_and(|e| e.contains("pending payments")));
+    });
+
+    // 2. Astra R4 #8: Returning from a drill after renaming filtered source prunes prev_source.
+    let mut d2 = household();
+    let s_alex = d2.add_income_schedule(alex(day(2026, 12, 4), None));
+    let mut rt2 = runtime(App::scene(d2, Route::CashFlow));
+    rt2.update(|s, tx| {
+        s.cashflow.view = View::Schedules;
+        s.cashflow.schedules_source = Some(crate::model::payees::key("Alex"));
+        s.drill_schedules_month(day(2026, 12, 1), tx);
+        s.open_edit_schedule(s_alex, tx);
+        if let Some(f) = s.cashflow.schedule_form.as_mut() {
+            f.source = crate::ui::TextDraft::new("Alexander");
+        }
+        assert!(s.submit_schedule_form(tx));
+        s.return_to_ahead(tx);
+    });
+    assert!(rt2.state.cashflow.schedules_source.is_none(), "drill prev_source must be pruned after rename");
+
+    // 3. Astra R4 #10: Malformed TwiceAMonth { first: 255 } does not panic when rendering Edit schedule.
+    let mut d3 = Data::new_file();
+    let s3 = d3.add_income_schedule(ScheduleInput {
+        source: "Bad".into(),
+        amount: Money::from_units(100),
+        cadence: Cadence::TwiceAMonth { first: 255, second: crate::model::schedules::SecondDay::LastDay },
+        first_date: day(2026, 12, 15),
+        end_date: None,
+    });
+    let mut rt3 = runtime(App::scene(d3, Route::CashFlow));
+    rt3.update(|s, tx| {
+        s.cashflow.view = View::Schedules;
+        s.open_edit_schedule(s3, tx);
+    });
+    frames(&mut rt3, 2);
+    assert!(rt3.state.cashflow.schedule_form.is_some());
+
+    // 4. Opus R4 #3: Dismissing a duplicate-ID alert preserves a separate malformed-schedule alert.
+    let mut d4 = Data::new_file();
+    let dup_id = crate::model::IncomeScheduleId(88);
+    let bad_id = crate::model::IncomeScheduleId(89);
+    for src in ["DupA", "DupB"] {
+        d4.income_schedules.push(crate::model::schedules::IncomeSchedule {
+            id: dup_id, source: src.into(), amount: Money::from_units(100),
+            cadence: Cadence::Monthly { last_day: false }, first_date: day(2026, 12, 1),
+            end_date: None, processed_through: None, exceptions: Vec::new(),
+            consumed_early: Vec::new(), pending_matches: Vec::new(),
+        });
+    }
+    d4.income_schedules.push(crate::model::schedules::IncomeSchedule {
+        id: bad_id, source: "Broken".into(), amount: Money::ZERO,
+        cadence: Cadence::Monthly { last_day: false }, first_date: day(2026, 12, 1),
+        end_date: None, processed_through: None, exceptions: Vec::new(),
+        consumed_early: Vec::new(), pending_matches: Vec::new(),
+    });
+    let mut app4 = App::scene(d4, Route::CashFlow);
+    app4.record_due_outcome(&[], false, vec![(dup_id, "DupA".into()), (dup_id, "DupB".into()), (bad_id, "Broken".into())]);
+    let mut rt4 = runtime(app4);
+    frames(&mut rt4, 2);
+    rt4.click("cashflow/invalid-schedule/dismiss");
+    frames(&mut rt4, 2);
+    let remaining = rt4.state.cashflow.recorded_notice.as_ref().unwrap().live_invalid(&rt4.state.data);
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].0, bad_id);
+}

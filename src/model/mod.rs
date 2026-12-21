@@ -285,7 +285,7 @@ impl Data {
             s.keep_last_balances();
         }
         for sc in &mut self.income_schedules {
-            sc.normalize();
+            sc.normalize_loaded();
         }
         self.next_id = self.next_id.max(self.max_record_id().saturating_add(1));
     }

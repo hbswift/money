@@ -360,3 +360,84 @@ fn round3_model_invariants_duplicates_due_kept_collisions_and_repair() {
     });
     assert!(!d6.income_schedule(s6).unwrap().is_valid(), "move onto skipped slot must be invalid");
 }
+
+#[test]
+fn round4_model_invariants_deferred_final_rollback_load_skip_and_distinct_starts() {
+    // 1. Astra R4 #1: Renaming a schedule ending today while recording is deferred preserves today's payment.
+    let mut d1 = Data::new_file();
+    let s1 = d1.add_income_schedule(input("Alex", 100_000, Cadence::Monthly { last_day: false }, d(2026, 12, 4), Some(d(2026, 12, 4))));
+    let sc1 = d1.income_schedule(s1).unwrap().clone();
+    let (upd1, _) = sc1.preview_edit_with_phase(d(2026, 12, 4), &input("Alex 2", 100_000, Cadence::Monthly { last_day: false }, d(2026, 12, 4), Some(d(2026, 12, 4))), false);
+    assert!(upd1.processed_through.is_none());
+    d1.apply_schedule_edit(upd1);
+    assert_eq!(d1.process_due_schedules(d(2026, 12, 4)).recorded.len(), 1);
+
+    // 2. Astra R4 #3 / Neon R4 #2 / Opus R4 #2: Clock rollback move onto <= processed_through stays valid.
+    let mut d2 = Data::new_file();
+    let s2 = d2.add_income_schedule(input("Alex", 100_000, Cadence::Weekly, d(2026, 12, 4), None));
+    d2.process_due_schedules(d(2026, 12, 11));
+    assert!(!d2.income_schedule(s2).unwrap().has_date_collision(d(2026, 12, 10), d(2026, 12, 18), d(2026, 12, 11)));
+    d2.set_occurrence_exception(s2, d(2026, 12, 18), Some(d(2026, 12, 11)), None, String::new(), false);
+    assert!(d2.income_schedule(s2).unwrap().is_valid(), "move onto already-processed slot after rollback must stay valid");
+
+    // 3. Astra R4 #4: Duplicate nominal exceptions survive Data::normalize() on load and suspend the rule.
+    let mut d3 = Data::new_file();
+    let s3 = d3.add_income_schedule(input("Alex", 100_000, Cadence::Weekly, d(2026, 12, 4), None));
+    d3.income_schedule_mut(s3).unwrap().exceptions.push(ScheduleException {
+        nominal: d(2026, 12, 4), date: None, amount: None, note: String::new(), skipped: true,
+    });
+    d3.income_schedule_mut(s3).unwrap().exceptions.push(ScheduleException {
+        nominal: d(2026, 12, 4), date: None, amount: Some(Money::from_units(100)), note: String::new(), skipped: false,
+    });
+    d3.normalize();
+    assert!(!d3.income_schedule(s3).unwrap().is_valid(), "conflicting duplicate nominal must stay invalid after load normalize");
+    assert!(d3.process_due_schedules(d(2026, 12, 4)).recorded.is_empty());
+
+    // 4. Astra R4 #5: Skip and Restore preserves an explicit amount override even when regular matched it briefly.
+    let mut d4 = Data::new_file();
+    let s4 = d4.add_income_schedule(input("Alex", 100_000, Cadence::EveryTwoWeeks, d(2026, 12, 4), None));
+    d4.set_occurrence_exception(s4, d(2026, 12, 18), None, Some(Money::from_units(900)), String::new(), false);
+    let (u4a, _) = d4.income_schedule(s4).unwrap().preview_edit(d(2026, 11, 20), &input("Alex", 90_000, Cadence::EveryTwoWeeks, d(2026, 12, 4), None));
+    d4.apply_schedule_edit(u4a);
+    d4.set_occurrence_skipped(s4, d(2026, 12, 18), true);
+    let (u4b, _) = d4.income_schedule(s4).unwrap().preview_edit(d(2026, 11, 20), &input("Alex", 120_000, Cadence::EveryTwoWeeks, d(2026, 12, 4), None));
+    d4.apply_schedule_edit(u4b);
+    d4.set_occurrence_skipped(s4, d(2026, 12, 18), false);
+    assert_eq!(d4.income_schedule(s4).unwrap().exception(d(2026, 12, 18)).unwrap().amount, Some(Money::from_units(900)));
+
+    // 5. Neon R4 #1: Distinct future start dates (Dec 1 vs Jun 1) are NOT duplicates.
+    let mut d5 = Data::new_file();
+    d5.add_income_schedule(input("Rent", 100_000, Cadence::Monthly { last_day: false }, d(2026, 12, 1), None));
+    assert_eq!(
+        d5.duplicate_schedule(&input("Rent", 100_000, Cadence::Monthly { last_day: false }, d(2027, 6, 1), None), d(2026, 11, 20), None),
+        None,
+        "distinct future start date must not be flagged as duplicate"
+    );
+
+    // 6. Astra R4 #7: Monthly Last day vs Monthly numeric 31st are detected as duplicates.
+    let mut d6 = Data::new_file();
+    let s6 = d6.add_income_schedule(input("Sam", 100_000, Cadence::Monthly { last_day: true }, d(2026, 12, 31), None));
+    assert_eq!(
+        d6.duplicate_schedule(&input("Sam", 100_000, Cadence::Monthly { last_day: false }, d(2026, 12, 31), None), d(2026, 11, 20), None),
+        Some(s6),
+        "Monthly Last day and Monthly numeric 31st produce identical dates and must be caught"
+    );
+
+    // 7. Astra R4 #6 & Neon R4 non-blocking #3: Negative pending match is excluded and repaired on edit.
+    let mut d7 = Data::new_file();
+    let s7 = d7.add_income_schedule(input("Alex", 100_000, Cadence::Monthly { last_day: false }, d(2026, 12, 4), None));
+    d7.income_schedule_mut(s7).unwrap().pending_matches.push(crate::model::schedules::PendingMatch {
+        nominal: d(2026, 12, 4),
+        date: d(2026, 12, 4),
+        amount: Money::from_cents(-500),
+        source: "Alex".into(),
+        note: String::new(),
+    });
+    assert!(!d7.income_schedule(s7).unwrap().is_valid());
+    assert!(d7.all_pending_matches().is_empty());
+    assert!(d7.resolve_pending_match(s7, d(2026, 12, 4), crate::model::schedules_due::PendingResolution::RecordBoth, d(2026, 12, 4)).is_none());
+    let (u7, _) = d7.income_schedule(s7).unwrap().preview_edit(d(2026, 12, 1), &input("Alex", 100_000, Cadence::Monthly { last_day: false }, d(2026, 12, 4), None));
+    assert!(u7.is_valid());
+    d7.apply_schedule_edit(u7);
+    assert!(d7.income_schedule(s7).unwrap().is_valid());
+}

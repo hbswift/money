@@ -64,8 +64,8 @@ pub(super) fn preview_inset(s: &App, k: &Kit, f: &ScheduleForm) -> Option<El> {
     let probe = match existing {
         Some(ex) => {
             let input = ScheduleInput {
-                source: if f.source.value().is_empty() { ex.source.clone() } else { f.source.value().to_owned() },
-                amount: ex.amount,
+                source: if f.source.value().trim().is_empty() { "Preview".into() } else { f.source.value().trim().to_owned() },
+                amount: Money::from_units(1),
                 cadence: if phase_changed { cad } else { ex.cadence },
                 first_date: if phase_changed { fd } else { ex.first_date },
                 end_date: end,

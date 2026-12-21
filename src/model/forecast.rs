@@ -217,15 +217,11 @@ impl Data {
             let span_months = (first.months_until(last) + 1) as usize;
             (span_months == observed_months).then_some((first, last))
         };
-        // Only flag missing loan payments in months that actually contribute bills to the average.
+        // Flag any loan gap detected by B2 in the 12-month historical window (even in unlogged months).
         let loan_gap_month = if observed.is_empty() {
             None
         } else {
-            self.loan_gaps(window, today)
-                .into_iter()
-                .filter(|g| observed.contains(&g.month))
-                .map(|g| g.month)
-                .max()
+            self.loan_gaps(window, today).into_iter().map(|g| g.month).max()
         };
         let has_loan_gap = loan_gap_month.is_some();
         let outcome = if observed_months == 0 {

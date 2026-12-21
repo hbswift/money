@@ -35,7 +35,10 @@ impl RecordedNotice {
         let dup_ids = data.duplicate_schedule_ids();
         data.income_schedules
             .iter()
-            .filter(|sc| !sc.is_valid() || dup_ids.contains(&sc.id))
+            .filter(|sc| {
+                (!sc.is_valid() || dup_ids.contains(&sc.id))
+                    && self.invalid.iter().any(|(id, _)| *id == sc.id)
+            })
             .map(|sc| (sc.id, sc.source.clone(), dup_ids.contains(&sc.id)))
             .collect()
     }
@@ -306,8 +309,9 @@ pub fn notice_strip(s: &App, k: &Kit, compact: bool) -> Option<El> {
                 .variant(ButtonVariant::Ghost)
                 .control_size(ControlSize::Small)
                 .on_press(|s: &mut App, _: &mut Tx| {
+                    let dup_ids = s.data.duplicate_schedule_ids();
                     if let Some(n) = &mut s.cashflow.recorded_notice {
-                        n.invalid.clear();
+                        n.invalid.retain(|(id, _)| !dup_ids.contains(id));
                         if n.is_empty(&s.data) {
                             s.cashflow.recorded_notice = None;
                         }

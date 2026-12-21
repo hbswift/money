@@ -39,7 +39,7 @@ impl App {
                 tx.focus("cashflow/schedule/first-date", true);
                 return;
             }
-            if self.due_check_pending && live.has_unskipped_due_regular(today) {
+            if self.due_check_pending && live.has_unskipped_due_payment(today) {
                 if let Some(f) = self.cashflow.schedule_form.as_mut() {
                     f.first_date.error = Some("Finish saving pending payments before changing dates.".into());
                 }
@@ -68,6 +68,13 @@ impl App {
         {
             if let Some(f) = self.cashflow.schedule_form.as_mut() {
                 f.end_date.error = Some("Choose today or later.".into());
+            }
+            tx.focus("cashflow/schedule/end-date", true);
+            return;
+        }
+        if c.input.end_date != live.end_date && self.due_check_pending && live.has_unskipped_due_payment(today) {
+            if let Some(f) = self.cashflow.schedule_form.as_mut() {
+                f.end_date.error = Some("Finish saving pending payments before changing the end date.".into());
             }
             tx.focus("cashflow/schedule/end-date", true);
             return;
@@ -374,7 +381,9 @@ fn pending_review_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let Some(item) = s
         .data
         .income_schedule(pr.schedule)
+        .filter(|sc| sc.is_valid())
         .and_then(|sc| sc.pending_matches.iter().find(|m| m.nominal == pr.nominal))
+        .filter(|m| m.amount.is_positive() && !m.source.trim().is_empty())
     else {
         return;
     };

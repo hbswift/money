@@ -298,7 +298,7 @@ impl App {
                         && fd <= pt
                     {
                         f.first_date.error = Some(format!("Choose a date after {}.", pt.short()));
-                    } else if self.due_check_pending && sc.has_unskipped_due_regular(today) {
+                    } else if self.due_check_pending && sc.has_unskipped_due_payment(today) {
                         f.first_date.error = Some("Finish saving pending payments before changing dates.".into());
                     } else if sc.is_consumed_early(fd)
                         || self.data.receipts.iter().any(|r| {
@@ -325,6 +325,12 @@ impl App {
                     && ed < today
                 {
                     f.end_date.error = Some("Choose today or later.".into());
+                } else if let Some(sc) = &existing_sc
+                    && sc.end_date != Some(ed)
+                    && self.due_check_pending
+                    && sc.has_unskipped_due_payment(today)
+                {
+                    f.end_date.error = Some("Finish saving pending payments before changing the end date.".into());
                 }
             }
             ed
@@ -415,14 +421,22 @@ impl App {
     }
 
     pub(crate) fn prune_schedules_source_filter(&mut self) {
-        if let Some(key) = &self.cashflow.schedules_source
-            && !self
-                .data
+        let valid_key = |key: &str| {
+            self.data
                 .income_schedules
                 .iter()
-                .any(|sc| crate::model::payees::key(&sc.source) == *key)
+                .any(|sc| crate::model::payees::key(&sc.source) == key)
+        };
+        if let Some(key) = &self.cashflow.schedules_source
+            && !valid_key(key)
         {
             self.cashflow.schedules_source = None;
+        }
+        if let Some(drill) = &mut self.cashflow.schedules_drill
+            && let Some(key) = &drill.prev_source
+            && !valid_key(key)
+        {
+            drill.prev_source = None;
         }
     }
 
