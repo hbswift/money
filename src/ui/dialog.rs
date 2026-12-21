@@ -12,7 +12,7 @@ use std::rc::Rc;
 use rune::{El, Key, KeyEvent, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, Dialog, Kit};
 
-use super::{icons, theme};
+use super::{buttons, icons, theme};
 
 /// The keys printed on a form's two actions when it has a second one.
 pub const RETURN_KEYCAP: &str = "\u{21a9}";
@@ -85,6 +85,7 @@ pub struct FormDialog<S> {
     book: Option<El>,
     preview: Option<El>,
     looks: bool,
+    danger_submit: bool,
 }
 
 impl<S: 'static> FormDialog<S> {
@@ -107,7 +108,16 @@ impl<S: 'static> FormDialog<S> {
             book: None,
             preview: None,
             looks: false,
+            danger_submit: false,
         }
+    }
+
+    /// Marks the submit button as destructive / overwriting (solid red): for forms whose submit
+    /// replaces existing data (`Replace snapshot`, `Replace salary`) or removes encryption
+    /// (`Remove password`).
+    pub fn danger_submit(mut self, on: bool) -> Self {
+        self.danger_submit = on;
+        self
     }
 
     /// A dialog that only shows something (its button is Done): it stays usable in a book
@@ -212,8 +222,9 @@ impl<S: 'static> FormDialog<S> {
         if self.secondary.is_some() && !super::edits::locked() {
             submit = keycap(submit, k, RETURN_KEYCAP).shortcut("enter");
         }
-        let submit = press(submit, &self.submit).build(k);
-        let cancel = press(Button::new(self.cancel_label).variant(ButtonVariant::Ghost), &self.cancel).build(k);
+        let submit = press(submit, &self.submit);
+        let submit = if self.danger_submit { buttons::build_danger_solid(submit, k) } else { submit.build(k) };
+        let cancel = press(Button::new(self.cancel_label).variant(ButtonVariant::Neutral), &self.cancel).build(k);
         let sheet = self.book.is_some();
         let cancel = cancel.key(format!("{}/cancel", self.key));
         let mut footer = row().gap(8.0).items_center();
@@ -230,7 +241,7 @@ impl<S: 'static> FormDialog<S> {
             if let Some(preview) = self.preview {
                 footer = footer.child(preview.grow(1.0).w(0.0).min_w(0.0)).child(cancel);
             } else {
-                footer = footer.child(cancel.ml(-10.0)).child(rune::el().grow(1.0));
+                footer = footer.child(cancel).child(rune::el().grow(1.0));
             }
         } else {
             footer = footer.child(cancel);
@@ -424,11 +435,14 @@ impl<S: 'static> ConfirmDialog<S> {
         if self.apart {
             return self.build_apart(k, layer);
         }
-        let variant = if self.plain { ButtonVariant::Contrast } else { ButtonVariant::Danger };
         let locked = super::edits::locked();
-        let confirm = press(Button::new(self.confirm_label).variant(variant).disabled(!self.enabled || locked), &self.confirm).build(k);
-        let cancel_variant = if self.cancel_default { ButtonVariant::Neutral } else { ButtonVariant::Ghost };
-        let cancel = press(Button::new(self.cancel_label).variant(cancel_variant), &self.cancel).build(k);
+        let confirm = press(Button::new(self.confirm_label).disabled(!self.enabled || locked), &self.confirm);
+        let confirm = if self.plain {
+            confirm.variant(ButtonVariant::Contrast).build(k)
+        } else {
+            buttons::build_danger_solid(confirm, k)
+        };
+        let cancel = press(Button::new(self.cancel_label).variant(ButtonVariant::Neutral), &self.cancel).build(k);
         let (cancel, confirm) =
             if self.cancel_default || self.close_only { (cancel.default_button(), confirm) } else { (cancel, confirm.default_button()) };
         let footer = row().gap(8.0).child(cancel.key(format!("{}/cancel", self.key)));
@@ -444,9 +458,10 @@ impl<S: 'static> ConfirmDialog<S> {
     }
 
     fn build_apart(self, k: &Kit, layer: &mut Vec<El>) {
-        let mut loss = k.clone();
-        loss.c.text_base = k.c.danger.fg;
-        let confirm = press(Button::new(self.confirm_label).variant(ButtonVariant::Neutral).disabled(!self.enabled), &self.confirm).build(&loss);
+        let confirm = buttons::build_danger(
+            press(Button::new(self.confirm_label).disabled(!self.enabled), &self.confirm),
+            k,
+        );
         let cancel = press(Button::new(self.cancel_label).variant(ButtonVariant::Contrast), &self.cancel).build(k).default_button();
         let footer = row()
             .w_full()

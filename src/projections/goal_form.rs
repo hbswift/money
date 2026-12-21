@@ -128,7 +128,7 @@ fn month_field(s: &App, k: &Kit, layer: &mut Vec<El>, f: &GoalForm) -> El {
         .child(grid)
         .child(years)
         .child(row().w_full().gap(8.0).pt(2.0).items_center()
-            .child(Button::new("Clear month").variant(ButtonVariant::Ghost).on_press(|s: &mut App, _: &mut Tx| { let f = form(s); f.by = None; f.month = None; f.errors.month = None; }).build(k).key("projections/goal/clear-month"))
+            .child(Button::new("Clear month").variant(ButtonVariant::Neutral).on_press(|s: &mut App, _: &mut Tx| { let f = form(s); f.by = None; f.month = None; f.errors.month = None; }).build(k).key("projections/goal/clear-month"))
             .child(el().grow(1.0))
             .child(Button::new("Done").variant(ButtonVariant::Contrast).on_press(|s: &mut App, _: &mut Tx| { let f = form(s); f.by = f.month.take(); f.errors.month = None; }).build(k).key("projections/goal/month-done")));
     Popover::new("projections/goal/month-picker").trigger(trigger).label("Target month").open(true)
@@ -239,7 +239,10 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .submit(if f.editing.is_some() { "Save changes" } else { "Save goal" }, |s: &mut App, _: &mut Tx| s.save_goal_form())
             .on_cancel(|s: &mut App, _: &mut Tx| s.projections.goals.form = None);
         if let Some(id) = f.editing {
-            d = d.preview(row().child(crate::ui::buttons::row_edit("Delete\u{2026}").on_press(move |s: &mut App, _: &mut Tx| s.projections.goals.deleting = Some(id)).build(k).key("projections/goal/delete")));
+            d = d.preview(row().child(crate::ui::buttons::build_danger(
+                crate::ui::buttons::row_danger("Delete\u{2026}").on_press(move |s: &mut App, _: &mut Tx| s.projections.goals.deleting = Some(id)),
+                k,
+            ).key("projections/goal/delete")));
         }
         d.build(k, layer);
     }

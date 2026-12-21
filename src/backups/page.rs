@@ -124,7 +124,10 @@ fn where_card(s: &App, k: &Kit, layer: &mut Vec<El>, fit: Fit) -> El {
                 )
                 .child(text(status).font(rune::TextStyle { size: if fit.compact { 11.7 } else { k.ty.small.size }, ..k.ty.small }).color(k.c.text_muted).wrap().key("backups/folder-status"));
             let change = small("Change\u{2026}", ButtonVariant::Neutral).on_press(|s: &mut App, tx: &mut Tx| s.choose_backup_folder(tx)).build(k).key("backups/change");
-            let stop = small("Stop\u{2026}", ButtonVariant::Ghost).on_press(|s: &mut App, _: &mut Tx| s.backups.stopping = true).build(k).key("backups/stop");
+            let stop = buttons::build_danger(
+                buttons::section_danger("Stop\u{2026}").on_press(|s: &mut App, _: &mut Tx| s.backups.stopping = true),
+                k,
+            ).key("backups/stop");
             row().w_full().gap(if fit.compact { 6.0 } else { 8.0 }).items_center().flex_wrap().child(words).child(change).child(stop)
         }
         None => row()
@@ -476,9 +479,8 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     let mut link = k.clone();
     link.c.text_base = k.c.text_accent;
     link.c.icon_base = k.c.text_accent;
-    let back = buttons::section_action("Settings")
+    let back = buttons::back("Settings")
         .control_size(ControlSize::Regular)
-        .icon(&icons::CHEVRON_LEFT)
         .help("Back to Settings")
         .on_press(crate::instant::switching(|s: &mut App, _: &mut Tx| s.close_backups()))
         .build(&link)

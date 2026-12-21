@@ -8,7 +8,7 @@
 //! `/year-{year}`), `pay/delete-person`.
 
 use rune::{El, Tx, col, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Field, Kit, Select, SelectAppearance, SelectState};
+use rune_kit::{Field, Kit, Select, SelectAppearance, SelectState};
 
 use super::YEARS_AHEAD;
 use crate::app::App;
@@ -264,12 +264,12 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .field(Field::new().label("Paid").control(frequency).build(k));
         if editing {
             d = d.field(super::tax::setup_fields(f, k, layer));
-            let delete = Button::new("Delete person\u{2026}").disabled(crate::ui::edits::locked())
-                .variant(ButtonVariant::Danger)
-                .control_size(ControlSize::Regular)
-                .on_press(|s: &mut App, _: &mut Tx| s.ask_delete_person())
-                .build(k)
-                .key("pay/person-form/delete");
+            let delete = crate::ui::buttons::build_danger(
+                crate::ui::buttons::form_danger("Delete person\u{2026}")
+                    .on_press(|s: &mut App, _: &mut Tx| s.ask_delete_person()),
+                k,
+            )
+            .key("pay/person-form/delete");
             d = d.field(row().w_full().pt(12.0).border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak).child(delete));
         } else {
             let salary = AmountField::new(&f.salary, sym)
@@ -312,6 +312,7 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
             "Save salary"
         };
         dialog
+            .danger_submit(existing.is_some())
             .submit(action, move |s: &mut App, _: &mut Tx| {
                 s.submit_salary(existing);
             })

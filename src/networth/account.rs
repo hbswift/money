@@ -43,9 +43,8 @@ pub fn view(s: &App, cx: &mut rune::Cx<App>, k: &Kit, a: &Account, layer: &mut V
     link.c.text_base = book_ink(k, s.book_color());
     link.c.icon_base = link.c.text_base;
     let back_label = s.networth.tab.label();
-    let back = buttons::section_action(back_label)
+    let back = buttons::back(back_label)
         .control_size(rune_kit::ControlSize::Regular)
-        .icon(&icons::CHEVRON_LEFT)
         .help(format!("Back to {back_label}"))
         .on_press(crate::instant::switching(|s: &mut App, _: &mut Tx| s.close_account()))
         .build(&link).ml(-16.0).mr(-5.0)

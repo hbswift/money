@@ -6,7 +6,7 @@ use rune_kit::{Button, ButtonVariant, Kit};
 
 use super::{
     AmountDraft, AmountField, ConfirmDialog, DateDraft, DateInput, DeltaBadge, EmptyState, LabeledInput, MoneyBarChart,
-    MoneyLineChart, MoneyText, Screen, StatCard, TopBar, TextDraft, icons, page, section, theme,
+    MoneyLineChart, MoneyText, Screen, StatCard, TopBar, TextDraft, buttons, icons, page, section, theme,
 };
 use crate::app::{App, Route, Scene};
 use super::book::{book_tile, color_choice, icon_choice};
@@ -185,6 +185,20 @@ pub fn view(s: &App, _cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen 
                 .key("gallery/chip-removable"),
         );
 
+    // Buttons: primary, secondary, section add, quiet row action, tinted danger, solid danger.
+    let btns = row()
+        .w_full()
+        .gap(10.0)
+        .items_center()
+        .flex_wrap()
+        .child(buttons::primary("Primary").build(k).key("gallery/btn-primary"))
+        .child(buttons::secondary("Secondary").build(k).key("gallery/btn-secondary"))
+        .child(buttons::section_add("New item").build(k).key("gallery/btn-add"))
+        .child(buttons::section_action("Rename\u{2026}").build(k).key("gallery/btn-action"))
+        .child(buttons::build_danger(buttons::row_danger("Delete\u{2026}"), k).key("gallery/btn-danger-row"))
+        .child(buttons::build_danger(buttons::form_danger("Delete account"), k).key("gallery/btn-danger-form"))
+        .child(buttons::build_danger_solid(Button::new("Replace snapshot"), k).key("gallery/btn-danger-solid"));
+
     ConfirmDialog::new(
         "gallery/confirm",
         "Delete this snapshot?",
@@ -201,6 +215,7 @@ pub fn view(s: &App, _cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen 
         "gallery",
         [
             stats,
+            section(k, "gallery/buttons", "Buttons", None, btns),
             section(k, "gallery/money", "Amounts", Some(headline), money),
             section(k, "gallery/form", "Inputs", None, form),
             section(k, "gallery/charts", "Charts", None, charts),

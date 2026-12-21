@@ -55,7 +55,10 @@ pub fn password(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         None => "Encrypted. Unlock again every time the app opens.".to_owned(),
     };
     let change = small("Change password\u{2026}").disabled(crate::ui::edits::locked()).on_press(|s: &mut App, _: &mut Tx| s.open_password_form(PasswordStep::Change)).build(k).key("settings/change-password");
-    let remove = small("Remove password\u{2026}").disabled(crate::ui::edits::locked()).on_press(|s: &mut App, _: &mut Tx| s.open_password_form(PasswordStep::Remove)).build(k).key("settings/remove-password");
+    let remove = crate::ui::buttons::build_danger(
+        crate::ui::buttons::row_danger("Remove password\u{2026}").on_press(|s: &mut App, _: &mut Tx| s.open_password_form(PasswordStep::Remove)),
+        k,
+    ).key("settings/remove-password");
     let lock = small("Lock now").icon(&crate::ui::icons::LOCK).on_press(|s: &mut App, _: &mut Tx| s.lock_now()).build(k).key("settings/lock-now");
     let about = format!(
         "This book's password encrypts its file. Set how long it can sit idle under This Mac. It also locks when this Mac locks or sleeps, or when you choose Lock now.\nTouch ID can open this book on this Mac. On another Mac or when restoring a backup, you need the password.\n{NO_RECOVERY}"

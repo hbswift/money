@@ -284,12 +284,13 @@ fn today_duplicate_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .build(k)
         .default_button()
         .key("cashflow/schedule/today-dup/keep");
-    let both = Button::new("Record both")
-        .variant(ButtonVariant::Danger)
-        .disabled(crate::ui::edits::locked())
-        .on_press(|s: &mut App, tx: &mut Tx| s.confirm_today_duplicate(true, tx))
-        .build(k)
-        .key("cashflow/schedule/today-dup/both");
+    let both = crate::ui::buttons::build_danger_solid(
+        Button::new("Record both")
+            .disabled(crate::ui::edits::locked())
+            .on_press(|s: &mut App, tx: &mut Tx| s.confirm_today_duplicate(true, tx)),
+        k,
+    )
+    .key("cashflow/schedule/today-dup/both");
     Dialog::new("cashflow/schedule/today-dup", "Record a second payment?")
         .description(words)
         .open(true)
@@ -492,7 +493,7 @@ fn pending_review_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let existing = s.data.matching_receipts_on(item.date, &item.source);
     if (pr.gone_confirm || existing.is_empty()) && !future_blocked {
         let skip = Button::new("Skip once")
-            .variant(ButtonVariant::Ghost)
+            .variant(ButtonVariant::Neutral)
             .disabled(crate::ui::edits::locked())
             .on_press(|s: &mut App, _: &mut Tx| s.resolve_pending_review(PendingResolution::SkipOnce))
             .build(k)
@@ -552,7 +553,7 @@ fn pending_review_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         )
     };
     let skip = Button::new("Skip once")
-        .variant(ButtonVariant::Ghost)
+        .variant(ButtonVariant::Neutral)
         .disabled(crate::ui::edits::locked())
         .on_press(|s: &mut App, _: &mut Tx| s.resolve_pending_review(PendingResolution::SkipOnce))
         .build(k)
@@ -564,12 +565,13 @@ fn pending_review_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .build(k)
         .default_button()
         .key("cashflow/schedule/pending/keep");
-    let both = Button::new("Record both")
-        .variant(ButtonVariant::Danger)
-        .disabled(crate::ui::edits::locked() || future_blocked)
-        .on_press(|s: &mut App, _: &mut Tx| s.resolve_pending_review(PendingResolution::RecordBoth))
-        .build(k)
-        .key("cashflow/schedule/pending/both");
+    let both = crate::ui::buttons::build_danger_solid(
+        Button::new("Record both")
+            .disabled(crate::ui::edits::locked() || future_blocked)
+            .on_press(|s: &mut App, _: &mut Tx| s.resolve_pending_review(PendingResolution::RecordBoth)),
+        k,
+    )
+    .key("cashflow/schedule/pending/both");
     Dialog::new("cashflow/schedule/pending", "Record a second payment?")
         .description(words)
         .open(true)

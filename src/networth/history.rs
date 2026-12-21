@@ -34,11 +34,13 @@ fn list(s: &App, k: &Kit, history: &[HistoryEntry]) -> El {
         })
         .build(k)
         .key("networth/snapshot-edit");
-    let delete = buttons::row_edit("Delete…")
-        .disabled(sel.is_none() || crate::ui::edits::locked())
-        .on_press(|s: &mut App, _: &mut Tx| s.networth.delete_snapshot = selected(s))
-        .build(k)
-        .key("networth/snapshot-delete");
+    let delete = buttons::build_danger(
+        buttons::row_danger("Delete…")
+            .disabled(sel.is_none() || crate::ui::edits::locked())
+            .on_press(|s: &mut App, _: &mut Tx| s.networth.delete_snapshot = selected(s)),
+        k,
+    )
+    .key("networth/snapshot-delete");
     let trailing = row().gap(6.0).items_center().child(edit).child(delete);
     let sym = s.symbol().to_owned();
     let n = history.len();

@@ -267,7 +267,7 @@ fn all_books(s: &App, k: &Kit, layer: &mut Vec<El>, roomy: bool) -> El {
         .children(roomy.then(|| head("File", Some(150.0), false)))
         .children(roomy.then(|| head("Size", Some(64.0), true)))
         .children(roomy.then(|| head("Last changed", Some(140.0), false)))
-        .child(row().w(220.0).a11y_hidden());
+        .child(row().w(244.0).a11y_hidden());
     let rows = crate::books::switcher::entries(s).into_iter().map(|e| {
         let listed = s.books.list.iter().find(|b| b.name == e.name);
         let file = file_name(&e.name);
@@ -297,7 +297,7 @@ fn all_books(s: &App, k: &Kit, layer: &mut Vec<El>, roomy: bool) -> El {
         let size = listed.map(|b| size_words(b.size)).unwrap_or_default();
         let changed = listed.and_then(|b| b.modified).map(|t| when(t, s.today)).unwrap_or_default();
         let (r, d, o) = (e.name.clone(), e.name.clone(), e.name.clone());
-        let mut actions = row().w(220.0).gap(2.0).justify_end().items_center();
+        let mut actions = row().w(244.0).gap(6.0).justify_end().items_center();
         if !e.open && (e.net_worth.is_some() || e.protection.is_some()) {
             actions = actions.child(
                 buttons::section_action("Open").on_press(move |s: &mut App, _: &mut Tx| s.switch_book(&o)).build(k).key(format!("settings/books/{}/open", e.name)),
@@ -305,7 +305,10 @@ fn all_books(s: &App, k: &Kit, layer: &mut Vec<El>, roomy: bool) -> El {
         }
         actions = actions
             .child(buttons::section_action("Rename…").disabled(s.folder_read_only()).on_press(move |s: &mut App, _: &mut Tx| s.open_rename_book(&r)).build(k).key(format!("settings/books/{}/rename", e.name)))
-            .child(buttons::section_action("Delete…").disabled(s.folder_read_only()).on_press(move |s: &mut App, _: &mut Tx| s.open_delete_book(&d)).build(k).key(format!("settings/books/{}/delete", e.name)));
+            .child(buttons::build_danger(
+                buttons::section_danger("Delete…").disabled(s.folder_read_only()).on_press(move |s: &mut App, _: &mut Tx| s.open_delete_book(&d)),
+                k,
+            ).key(format!("settings/books/{}/delete", e.name)));
         row()
             .key(format!("settings/books/{}", e.name))
             .w_full()

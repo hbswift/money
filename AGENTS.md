@@ -1130,7 +1130,7 @@ all.
 | Growing lists (bills, snapshots) | kit `Table` (see `crates/rune-kit/examples/table.rs`); render amount cells as `Cell::el(MoneyText…build(k).w_full())` |
 | A tag | `ui::chip::chip(k, label)`: a small neutral pill, the same wherever a tag is named. `Chip::new(label).max_width(..)` (a long name ends in an ellipsis), `.shrink_to(min)` (gives way in a crowded table cell, never to a stub), `.on_remove(key, handler)` (an "x": a named button, not a Tab stop). Unkeyed root: key the ones you list |
 | An explanation kept off the page | `ui::info::info_tip(k, layer, key, "About …", words, open, set)`: a small "i" button (named, its whole text as its accessible description) that opens a note beside it; Space/Return open it, Escape closes it. Settings keeps one open id in `settings::Ui::info` (`settings::info`) |
-| Buttons | `ui::buttons::primary` (the screen's main action, last in the header), `secondary` (other header actions, before it), `section_add` ("New …" in a section, with a plus), `section_action` (small and quiet: a section heading's or a row's actions). Icons with the kit's `.icon(&icons::X)`. A label ends in "…" when the button opens a dialog asking for more (`Edit…`, `Delete…`, `Rename…`, `Categories…`) |
+| Buttons | `ui::buttons::primary` (the screen's main action, last in the header), `secondary` (other header actions, before it), `section_add` ("New …" in a section, with a plus), `section_action` / `row_edit` (small neutral pill for a section heading's or a row's actions), `back` (ghost toolbar back link with chevron), `row_danger` / `section_danger` / `form_danger` + `build_danger` (tinted red pill with red border for destructive row/section/form actions), `build_danger_solid` (solid red pill with white ink for acting destructive or overwriting buttons: `ConfirmDialog`, `FormDialog::danger_submit`). Icons with the kit's `.icon(&icons::X)`. A label ends in "…" when the button opens a dialog asking for more (`Edit…`, `Delete…`, `Rename…`, `Categories…`) |
 | How wide a section is | `ui::section_body_width(cx.window_size().0, sidebar_width)`, `ui::page_width(..)` (approximate) |
 | Icons | `ui::icons::*` (16-point line icons; add new ones there) |
 | Colours | `ui::gain(k)`, `ui::loss(k)`, `k.c.*`; `ui::theme::card_fill(k)` for custom cards, `theme::tint(k)` for total rows and footers; text styles `theme::HEADLINE`, `TILE_FIGURE`, `CARD_LABEL`, `TOOLBAR_TITLE` |
@@ -1177,9 +1177,11 @@ a late event can't panic.
   the gain green and loss red and `warning` by an amber, each tuned per theme. Cards are white on
   the light page and a step lighter on the dark one; the window ground behind the sidebar
   (`k.c.bg_deep`) is a step darker in dark and greyer in light than the page, so the two read
-  apart. Buttons through `ui::buttons` (Contrast primary, Neutral secondary, Ghost section
-  actions); dialogs' own buttons come from `FormDialog`/`ConfirmDialog` (Ghost Cancel, Danger
-  confirm).
+  apart. Buttons through `ui::buttons` (Contrast primary, Neutral secondary and small Neutral
+  section/row actions, tinted red for destructive entry actions on rows/sections/forms, solid red
+  for acting destructive or overwriting buttons); dialogs' own buttons come from
+  `FormDialog`/`ConfirmDialog` (Neutral Cancel, solid red destructive confirm / `danger_submit`,
+  tinted red in `ConfirmDialog::apart`).
 - **Wording.** Screen and section titles, buttons, headings and dialog titles in sentence case
   ("Update balances", "Add bill"); native menu items in Mac title case ("Update Balances…").
   Table column headings in sentence case, never all caps. Empty states name the next step and

@@ -153,7 +153,7 @@ pub(super) fn upcoming_section(s: &App, k: &Kit, layer: &mut Vec<El>, order: &[S
             let nominal = undo.nominal;
             actions_row = actions_row.child(
                 Button::new("Show payment")
-                    .variant(ButtonVariant::Ghost)
+                    .variant(ButtonVariant::Neutral)
                     .control_size(ControlSize::Small)
                     .on_press(move |s: &mut App, tx: &mut Tx| {
                         s.reveal_upcoming_payment(m, sid, nominal, compact, tx);
@@ -246,7 +246,7 @@ pub(super) fn upcoming_section(s: &App, k: &Kit, layer: &mut Vec<El>, order: &[S
                 .child(row().grow(1.0).w(0.0).child(small("Source")))
                 .child(row().w(91.0).justify_end().child(small("Amount")));
             if !ro {
-                h = h.child(el().w(165.0));
+                h = h.child(el().w(172.0));
             }
             h
         } else {
@@ -262,7 +262,7 @@ pub(super) fn upcoming_section(s: &App, k: &Kit, layer: &mut Vec<El>, order: &[S
                 .child(row().w(130.0).child(small("Note")))
                 .child(row().w(108.0).justify_end().child(small("Amount")));
             if !ro {
-                h = h.child(el().w(165.0));
+                h = h.child(el().w(172.0));
             }
             h
         };

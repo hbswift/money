@@ -14,7 +14,7 @@
 use crate::instant::PickNow;
 use crate::ui::edits::OffWhenLocked;
 use rune::{El, Tx, col, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Field, Kit, SegmentedControl, Select, SelectAppearance, SelectOption, SelectState};
+use rune_kit::{Field, Kit, SegmentedControl, Select, SelectAppearance, SelectOption, SelectState};
 
 use crate::app::App;
 use crate::model::coins::{COINS, picker_label};
@@ -477,12 +477,12 @@ fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &HoldingForm) {
     d = d.field(super::holding_cost::cost_field(s, k, f));
     d = d.field(after(s, k, f));
     if editing {
-        let remove = Button::new("Remove holding\u{2026}").disabled(crate::ui::edits::locked())
-            .variant(ButtonVariant::Danger)
-            .control_size(ControlSize::Regular)
-            .on_press(|s: &mut App, _: &mut Tx| s.ask_remove_holding())
-            .build(k)
-            .key("networth/holding/remove");
+        let remove = crate::ui::buttons::build_danger(
+            crate::ui::buttons::form_danger("Remove holding\u{2026}")
+                .on_press(|s: &mut App, _: &mut Tx| s.ask_remove_holding()),
+            k,
+        )
+        .key("networth/holding/remove");
         d = d.field(row().w_full().pt(12.0).border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak).child(remove));
         d = d.submit("Save", |s: &mut App, _: &mut Tx| {
             s.submit_holding();

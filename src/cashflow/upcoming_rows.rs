@@ -79,25 +79,23 @@ pub(super) fn upcoming_row(
             .build(k)
             .key(format!("cashflow/upcoming/restore-{sid}-{}", nominal.iso()))
             .label(format!("Restore {} on {}", o.source, o.date.short()));
-        Some(row().w(165.0).justify_end().child(restore))
+        Some(row().w(172.0).justify_end().child(restore))
     } else {
-        let mut accent = k.clone();
-        accent.c.text_base = k.c.text_accent;
         let change = Button::new("Change\u{2026}")
-            .variant(ButtonVariant::Ghost)
+            .variant(ButtonVariant::Neutral)
             .control_size(ControlSize::Small)
             .on_press(move |s: &mut App, tx: &mut Tx| s.open_change_payment(sid, nominal, tx))
-            .build(&accent)
+            .build(k)
             .key(format!("cashflow/upcoming/change-{sid}-{}", nominal.iso()))
             .label(format!("Change {} on {}", o.source, o.date.short()));
         let skip = Button::new("Skip once")
-            .variant(ButtonVariant::Ghost)
+            .variant(ButtonVariant::Neutral)
             .control_size(ControlSize::Small)
             .on_press(move |s: &mut App, _: &mut Tx| s.toggle_skip_occurrence(sid, nominal, true))
             .build(k)
             .key(format!("cashflow/upcoming/skip-{sid}-{}", nominal.iso()))
             .label(format!("Skip {} on {}", o.source, o.date.short()));
-        Some(row().w(165.0).gap(4.0).justify_end().items_center().child(change).child(skip))
+        Some(row().w(172.0).gap(6.0).justify_end().items_center().child(change).child(skip))
     };
 
     let row_a11y = if o.skipped {

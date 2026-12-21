@@ -230,7 +230,7 @@ pub fn notice_strip(s: &App, k: &Kit, compact: bool) -> Option<El> {
             .key("cashflow/recorded/review")
             .label(review_label);
         let dismiss = Button::new("Dismiss")
-            .variant(ButtonVariant::Ghost)
+            .variant(ButtonVariant::Neutral)
             .control_size(ControlSize::Small)
             .on_press(|s: &mut App, _: &mut Tx| s.dismiss_recorded_notice())
             .build(k)
@@ -280,7 +280,7 @@ pub fn notice_strip(s: &App, k: &Kit, compact: bool) -> Option<El> {
             .build(k)
             .key("cashflow/pending-notice/review");
         let dismiss = Button::new("Dismiss")
-            .variant(ButtonVariant::Ghost)
+            .variant(ButtonVariant::Neutral)
             .control_size(ControlSize::Small)
             .on_press(|s: &mut App, _: &mut Tx| {
                 if let Some(n) = &mut s.cashflow.recorded_notice {
@@ -320,7 +320,7 @@ pub fn notice_strip(s: &App, k: &Kit, compact: bool) -> Option<El> {
         };
         let action_btn = if is_dup {
             Button::new("Dismiss")
-                .variant(ButtonVariant::Ghost)
+                .variant(ButtonVariant::Neutral)
                 .control_size(ControlSize::Small)
                 .on_press(|s: &mut App, _: &mut Tx| {
                     let dup_ids = s.data.duplicate_schedule_ids();

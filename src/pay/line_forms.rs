@@ -11,7 +11,7 @@
 use crate::instant::PickNow;
 use crate::ui::edits::OffWhenLocked;
 use rune::{El, Tx, col, row};
-use rune_kit::{Button, ButtonVariant, ControlSize, Field, Kit, SegmentedControl, Select, SelectAppearance, SelectState};
+use rune_kit::{Field, Kit, SegmentedControl, Select, SelectAppearance, SelectState};
 
 use super::person::pct;
 use crate::app::App;
@@ -228,12 +228,11 @@ impl App {
 
 /// A "Remove" button under a form's fields.
 fn remove(k: &Kit, label: &str, key: &str, f: fn(&mut App)) -> El {
-    let b = Button::new(label.to_owned()).disabled(crate::ui::edits::locked())
-        .variant(ButtonVariant::Danger)
-        .control_size(ControlSize::Regular)
-        .on_press(move |s: &mut App, _: &mut Tx| f(s))
-        .build(k)
-        .key(key.to_owned());
+    let b = crate::ui::buttons::build_danger(
+        crate::ui::buttons::form_danger(label.to_owned()).on_press(move |s: &mut App, _: &mut Tx| f(s)),
+        k,
+    )
+    .key(key.to_owned());
     row().w_full().pt(12.0).border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak).child(b)
 }
 

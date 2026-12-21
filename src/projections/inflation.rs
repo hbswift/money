@@ -123,7 +123,7 @@ fn rate_button(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         .child(text("This rate applies only to Projections. It leaves your Retirement settings unchanged.").font(k.ty.small).color(k.c.text_muted).wrap())
         .child(el().w_full().h(1.0).fill(k.c.border_weak))
         .child(row().w_full().gap(8.0).items_center().child(el().grow(1.0))
-            .child(Button::new("Cancel").variant(ButtonVariant::Ghost).on_press(|s: &mut App, _: &mut Tx| s.projections.rate = None).build(k).key("projections/inflation-cancel"))
+            .child(Button::new("Cancel").variant(ButtonVariant::Neutral).on_press(|s: &mut App, _: &mut Tx| s.projections.rate = None).build(k).key("projections/inflation-cancel"))
             .child(Button::new("Apply").variant(ButtonVariant::Contrast).disabled(locked).on_press(|s: &mut App, _: &mut Tx| s.apply_inflation_rate()).build(k).key("projections/inflation-apply")));
     Popover::new("projections/inflation")
         .trigger(button)

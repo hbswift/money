@@ -183,11 +183,13 @@ fn list(s: &App, k: &Kit, layer: &mut Vec<El>) {
                     .key(format!("expenses/tag-{key}/rename")),
             )
             .child(
-                buttons::row_edit("Delete\u{2026}")
-                    .on_press(move |s: &mut App, _: &mut Tx| s.expenses.tags_dialog = Some(TagsDialog::Delete(b.clone())))
-                    .build(k)
-                    .label(format!("Delete {}", t.name))
-                    .key(format!("expenses/tag-{key}/delete")),
+                buttons::build_danger(
+                    buttons::row_danger("Delete\u{2026}")
+                        .on_press(move |s: &mut App, _: &mut Tx| s.expenses.tags_dialog = Some(TagsDialog::Delete(b.clone()))),
+                    k,
+                )
+                .label(format!("Delete {}", t.name))
+                .key(format!("expenses/tag-{key}/delete")),
             )
     });
     let mut body = col().key("expenses/tags/list").w_full().children(rows);
