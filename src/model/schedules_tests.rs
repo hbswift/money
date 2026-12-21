@@ -115,7 +115,7 @@ fn preview_edit_preserves_phase_and_detects_orphaned_skip() {
     assert_eq!(orphans2.len(), 1);
     assert_eq!(orphans2[0].nominal, d(2026, 12, 31));
     assert!(orphans2[0].skipped);
-    assert_eq!(orphans2[0].replacement_date, Some(d(2026, 12, 30)));
+    assert_eq!(orphans2[0].replacement, Some((d(2026, 12, 30), Money::from_cents(397_494))));
     assert!(updated2.exceptions.is_empty());
 }
 
@@ -545,12 +545,67 @@ fn round6_model_invariants_repair_overrides_delayed_skip_and_orphan_replacement(
     d2.apply_schedule_edit(u2);
     assert!(d2.process_due_schedules(d(2026, 12, 5)).recorded.is_empty(), "retired Dec 4 skip must not resurrect");
 
-    // 3. Astra R6 #4: Orphan replacement_date never promises a date that remains skipped in the same month.
+    // 3. Astra R6 #4 & R7 #3 / Neon R7 / Opus R7 #1: Orphan replacement is None when merely
+    //    shortening end_date, and carries the effective override amount when phase changes.
     let mut d3 = Data::new_file();
     let s3 = d3.add_income_schedule(input("Alex", 100_000, Cadence::EveryTwoWeeks, d(2026, 12, 4), None));
     d3.set_occurrence_skipped(s3, d(2026, 12, 4), true);
     d3.set_occurrence_skipped(s3, d(2026, 12, 18), true);
     let (_, orphans3) = d3.income_schedule(s3).unwrap().preview_edit(d(2026, 11, 20), &input("Alex", 100_000, Cadence::EveryTwoWeeks, d(2026, 12, 4), Some(d(2026, 12, 11))));
     assert_eq!(orphans3.len(), 1);
-    assert_eq!(orphans3[0].replacement_date, None, "must not promise skipped Dec 4 as a replacement payment");
+    assert_eq!(orphans3[0].replacement, None, "must not promise skipped Dec 4 or claim replacement when shortening end");
+
+    // Weekly $1,000 from Dec 4, Dec 4 skipped, Dec 11 overridden to $500 -> phase change to biweekly from Dec 11
+    // promises Dec 11 at $500 (not $1,000).
+    let mut d3b = Data::new_file();
+    let s3b = d3b.add_income_schedule(input("Alex", 100_000, Cadence::Weekly, d(2026, 12, 4), None));
+    d3b.set_occurrence_skipped(s3b, d(2026, 12, 4), true);
+    d3b.set_occurrence_exception(s3b, d(2026, 12, 11), None, Some(Money::from_units(500)), String::new(), false);
+    let (_, orphans3b) = d3b.income_schedule(s3b).unwrap().preview_edit(d(2026, 11, 20), &input("Alex", 100_000, Cadence::EveryTwoWeeks, d(2026, 12, 11), None));
+    assert_eq!(orphans3b.len(), 1);
+    assert_eq!(orphans3b[0].replacement, Some((d(2026, 12, 11), Money::from_units(500))));
+
+    // 4. Neon R7 #1: `is_consumed_early` works even after unsorted `retire_elapsed` pushes during preview_edit.
+    let mut d4 = Data::new_file();
+    let s4 = d4.add_income_schedule(input("Alex", 10_000, Cadence::Weekly, d(2026, 11, 13), None));
+    {
+        let sc = d4.income_schedule_mut(s4).unwrap();
+        sc.processed_through = Some(d(2026, 11, 19));
+        sc.consumed_early.push(d(2026, 12, 11));
+        sc.exceptions.push(ScheduleException { nominal: d(2026, 11, 20), date: None, amount: None, note: String::new(), skipped: true });
+        sc.exceptions.push(ScheduleException { nominal: d(2026, 12, 18), date: Some(d(2026, 12, 11)), amount: None, note: String::new(), skipped: false });
+    }
+    assert!(d4.income_schedule(s4).unwrap().is_valid());
+    let (u4, orphans4) = d4.income_schedule(s4).unwrap().preview_edit(d(2026, 11, 20), &input("Alex", 10_000, Cadence::Weekly, d(2026, 12, 4), None));
+    assert!(orphans4.is_empty(), "valid move onto consumed_early Dec 11 must not be falsely orphaned");
+    assert!(u4.exception(d(2026, 12, 18)).is_some());
+
+    // 5. Astra R7 #2: Repairing conflicting duplicate Dec 4 exceptions (skip + $475) retires Dec 4 on Dec 5.
+    let mut d5 = Data::new_file();
+    let s5 = d5.add_income_schedule(input("Alex", 100_000, Cadence::Weekly, d(2026, 12, 4), None));
+    d5.income_schedule_mut(s5).unwrap().exceptions.push(ScheduleException {
+        nominal: d(2026, 12, 4), date: None, amount: None, note: String::new(), skipped: true,
+    });
+    d5.income_schedule_mut(s5).unwrap().exceptions.push(ScheduleException {
+        nominal: d(2026, 12, 4), date: None, amount: Some(Money::from_units(475)), note: String::new(), skipped: false,
+    });
+    d5.normalize();
+    assert!(!d5.income_schedule(s5).unwrap().is_valid());
+    let (u5, _) = d5.income_schedule(s5).unwrap().preview_edit(d(2026, 12, 5), &input("Alex", 100_000, Cadence::Weekly, d(2026, 12, 4), None));
+    assert!(u5.is_valid());
+    d5.apply_schedule_edit(u5);
+    assert!(d5.process_due_schedules(d(2026, 12, 5)).recorded.is_empty(), "ambiguous elapsed Dec 4 conflict must be retired");
+
+    // 6. Opus R7 #2: Repairing corrupted amount==0 schedule with malformed $0 override records base $900 cleanly.
+    let mut d6 = Data::new_file();
+    let s6 = d6.add_income_schedule(input("Alex", 0, Cadence::Weekly, d(2026, 12, 4), None));
+    d6.income_schedule_mut(s6).unwrap().exceptions.push(ScheduleException {
+        nominal: d(2026, 12, 4), date: Some(d(2026, 12, 3)), amount: Some(Money::ZERO), note: String::new(), skipped: false,
+    });
+    let (u6, _) = d6.income_schedule(s6).unwrap().preview_edit(d(2026, 12, 5), &input("Alex", 90_000, Cadence::Weekly, d(2026, 12, 4), None));
+    assert!(u6.is_valid());
+    d6.apply_schedule_edit(u6);
+    let out6 = d6.process_due_schedules(d(2026, 12, 5));
+    assert_eq!(out6.recorded.len(), 1);
+    assert_eq!(d6.receipt(out6.recorded[0]).unwrap().amount, Money::from_units(900));
 }

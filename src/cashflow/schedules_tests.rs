@@ -992,22 +992,38 @@ fn round5_ui_note_override_dismiss_scope_deferred_delete_return_and_refund_trial
         assert!(!s.submit_schedule_form(tx), "must block source/amount edits while due payment is deferred");
     });
 
-    // 4d. Astra R6 #5: Opening pending review when matching receipt was deleted immediately shows gone_confirm.
+    // 4d. Astra R6 #5 & R7 #1: Missing-entry pending review offers Skip once to advance to next pending match,
+    //     and Record payment records in one click.
     let mut d_gone = Data::new_file();
     let rid_gone = d_gone.add_receipt(ReceiptInput { date: day(2026, 12, 4), amount: Money::from_units(100), source: "Alex".into(), note: String::new() });
-    d_gone.add_income_schedule(ScheduleInput { source: "Alex".into(), amount: Money::from_units(100), cadence: Cadence::Monthly { last_day: false }, first_date: day(2026, 12, 4), end_date: None });
-    d_gone.process_due_schedules(day(2026, 12, 4));
+    d_gone.add_receipt(ReceiptInput { date: day(2026, 12, 18), amount: Money::from_units(100), source: "Alex".into(), note: String::new() });
+    d_gone.add_income_schedule(ScheduleInput { source: "Alex".into(), amount: Money::from_units(100), cadence: Cadence::EveryTwoWeeks, first_date: day(2026, 12, 4), end_date: None });
+    d_gone.process_due_schedules(day(2026, 12, 18));
     d_gone.delete_receipt(rid_gone);
-    let mut rt_gone = runtime(App::new(d_gone, None, day(2026, 12, 4)));
+    let mut rt_gone = runtime(App::new(d_gone, None, day(2026, 12, 18)));
     rt_gone.update(|s, _| s.open_pending_match_review());
     frames(&mut rt_gone, 2);
     assert!(rt_gone.state.cashflow.pending_review.as_ref().unwrap().gone_confirm);
     assert!(shows_text(&rt_gone.accessibility_json(), "The earlier entry is gone. Record this payment?"));
-    // One click records immediately.
-    rt_gone.click("cashflow/schedule/pending-gone/confirm");
+    // Skip once skips Dec 4 without recording and advances straight to Dec 18.
+    rt_gone.click("cashflow/schedule/pending-gone/skip");
     frames(&mut rt_gone, 2);
-    assert_eq!(rt_gone.state.data.receipts.len(), 1);
-    assert!(rt_gone.state.cashflow.pending_review.is_none());
+    assert_eq!(rt_gone.state.data.receipts.len(), 1, "Skip once must not record Dec 4");
+    assert_eq!(rt_gone.state.cashflow.pending_review.as_ref().unwrap().nominal, day(2026, 12, 18));
+
+    // Also verify one-click Record payment on pending-gone.
+    let mut d_rec = Data::new_file();
+    let rid_rec = d_rec.add_receipt(ReceiptInput { date: day(2026, 12, 4), amount: Money::from_units(100), source: "Alex".into(), note: String::new() });
+    d_rec.add_income_schedule(ScheduleInput { source: "Alex".into(), amount: Money::from_units(100), cadence: Cadence::Monthly { last_day: false }, first_date: day(2026, 12, 4), end_date: None });
+    d_rec.process_due_schedules(day(2026, 12, 4));
+    d_rec.delete_receipt(rid_rec);
+    let mut rt_rec = runtime(App::new(d_rec, None, day(2026, 12, 4)));
+    rt_rec.update(|s, _| s.open_pending_match_review());
+    frames(&mut rt_rec, 2);
+    rt_rec.click("cashflow/schedule/pending-gone/confirm");
+    frames(&mut rt_rec, 2);
+    assert_eq!(rt_rec.state.data.receipts.len(), 1);
+    assert!(rt_rec.state.cashflow.pending_review.is_none());
 
     // 5. Astra R5 #8: Negative spending history (refunds > bills) keeps refund explanation during a trial.
     let mut d5 = Data::new_file();

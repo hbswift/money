@@ -94,15 +94,19 @@ impl IncomeSchedule {
         };
 
         for ex in &self.exceptions {
+            let eff = ex.effective_date();
             if dup_nominals.contains(&ex.nominal) {
+                // Retire ambiguous elapsed conflicting slots so repair never manufactures
+                // full regular income for a date that had a conflicting skip/override.
+                retire_elapsed(&mut updated, ex.nominal, eff);
                 continue;
             }
-            let eff = ex.effective_date();
             let bad_amount = ex.amount.is_some_and(|a| !a.is_positive());
             let exceeds_end = updated.end_date.is_some_and(|e| eff > e);
             // Keep independently valid due/elapsed exceptions on `updated` (even when
             // repairing another broken field like amount == 0). If dropped, retire the
-            // elapsed slot so skipped or elapsed payments are never resurrected later.
+            // elapsed slot when valid or skipped so skipped/elapsed payments never resurrect,
+            // while dropping a malformed non-skip override lets the base slot record cleanly.
             if eff <= today {
                 let valid_on_updated = !bad_amount
                     && !exceeds_end
@@ -113,7 +117,7 @@ impl IncomeSchedule {
                     };
                 if valid_on_updated {
                     candidates.push((ex.clone(), true));
-                } else if source_valid || ex.skipped || (ex.nominal <= today && updated.contains_cadence_slot(ex.nominal)) {
+                } else if source_valid || ex.skipped {
                     retire_elapsed(&mut updated, ex.nominal, eff);
                 }
                 continue;
@@ -133,9 +137,9 @@ impl IncomeSchedule {
                         base_amount: self.amount,
                         note: ex.note.clone(),
                         skipped: ex.skipped,
-                        replacement_date: None,
+                        replacement: None,
                     });
-                } else if ex.nominal <= today && updated.contains_cadence_slot(ex.nominal) {
+                } else if ex.skipped && ex.nominal <= today && updated.contains_cadence_slot(ex.nominal) {
                     retire_elapsed(&mut updated, ex.nominal, eff);
                 }
             } else {
@@ -173,7 +177,7 @@ impl IncomeSchedule {
                                 base_amount: self.amount,
                                 note: ex.note.clone(),
                                 skipped: ex.skipped,
-                                replacement_date: None,
+                                replacement: None,
                             });
                         }
                     }
@@ -189,17 +193,20 @@ impl IncomeSchedule {
         }
         updated.exceptions = candidates.into_iter().map(|(ex, _)| ex).collect();
         updated.normalize();
-        // Populate `replacement_date` from the finalized effective schedule so we never promise
-        // a payment that remains skipped in the same month (window 107).
-        for o in &mut orphaned {
-            if o.skipped {
-                let month_start = o.nominal.first_of_month();
-                let month_end = o.nominal.last_of_month();
-                o.replacement_date = updated
-                    .upcoming_in(today, month_start, month_end)
-                    .into_iter()
-                    .find(|occ| !occ.skipped && occ.date > today && occ.date != o.nominal)
-                    .map(|occ| occ.date);
+        // Populate `replacement` from the finalized effective schedule ONLY when the calendar
+        // phase changed (not when merely shortening `end_date`), using the occurrence's real
+        // effective amount and never promising a date that remains skipped (window 107).
+        if phase_changed {
+            for o in &mut orphaned {
+                if o.skipped {
+                    let month_start = o.nominal.first_of_month();
+                    let month_end = o.nominal.last_of_month();
+                    o.replacement = updated
+                        .upcoming_in(today, month_start, month_end)
+                        .into_iter()
+                        .find(|occ| !occ.skipped && occ.date > today && occ.date != o.nominal)
+                        .map(|occ| (occ.date, occ.amount));
+                }
             }
         }
         (updated, orphaned)

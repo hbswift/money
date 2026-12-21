@@ -131,9 +131,9 @@ pub struct OrphanedException {
     pub base_amount: Money,
     pub note: String,
     pub skipped: bool,
-    /// If the new schedule has a replacement nominal date near the same month (for single-skip
-    /// copy in window 107, e.g. Dec 30 replacing Dec 31).
-    pub replacement_date: Option<Date>,
+    /// Nearby replacement occurrence `(date, effective_amount)` in the updated schedule's
+    /// same calendar month when the phase changed (for window 107 copy).
+    pub replacement: Option<(Date, Money)>,
 }
 
 /// What a single-payment change or skip can undo (in-session only).
@@ -304,7 +304,7 @@ impl IncomeSchedule {
     }
 
     pub fn is_consumed_early(&self, nominal: Date) -> bool {
-        self.consumed_early.binary_search(&nominal).is_ok()
+        self.consumed_early.contains(&nominal)
     }
 
     pub fn has_pending(&self, nominal: Date) -> bool {

@@ -308,12 +308,12 @@ fn orphan_confirm_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let source = &c.updated.source;
     if c.orphaned.len() == 1 && c.orphaned[0].skipped {
         let o = &c.orphaned[0];
-        let words = match o.replacement_date {
-            Some(rep) => format!(
+        let words = match o.replacement {
+            Some((rep_date, rep_amt)) => format!(
                 "{source}\u{2019}s new dates no longer include {}. The {} payment of {} will be recorded instead. Earlier income won\u{2019}t change.",
                 o.nominal.short(),
-                date_short(rep, s.today),
-                c.updated.amount.format(sym)
+                date_short(rep_date, s.today),
+                rep_amt.format(sym)
             ),
             None => format!(
                 "{source}\u{2019}s new dates no longer include {}. That skip will be removed. Earlier income won\u{2019}t change.",
@@ -441,18 +441,37 @@ fn pending_review_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let future_blocked = item.date > s.today;
     let existing = s.data.matching_receipts_on(item.date, &item.source);
     if (pr.gone_confirm || existing.is_empty()) && !future_blocked {
-        ConfirmDialog::new(
-            "cashflow/schedule/pending-gone",
-            "The earlier entry is gone. Record this payment?",
-            format!("{} \u{b7} {} \u{b7} {}", item.source, item.date.short(), item.amount.format(sym)),
-        )
-        .width(420.0)
-        .open(true)
-        .plain()
-        .cancel_is_default()
-        .confirm("Record payment", |s: &mut App, _: &mut Tx| s.resolve_pending_review(PendingResolution::RecordBoth))
-        .on_cancel(|s: &mut App, _: &mut Tx| s.cashflow.pending_review = None)
-        .build(k, layer);
+        let skip = Button::new("Skip once")
+            .variant(ButtonVariant::Ghost)
+            .disabled(crate::ui::edits::locked())
+            .on_press(|s: &mut App, _: &mut Tx| s.resolve_pending_review(PendingResolution::SkipOnce))
+            .build(k)
+            .key("cashflow/schedule/pending-gone/skip");
+        let cancel = Button::new("Cancel")
+            .variant(ButtonVariant::Neutral)
+            .on_press(|s: &mut App, _: &mut Tx| s.cashflow.pending_review = None)
+            .build(k)
+            .default_button()
+            .key("cashflow/schedule/pending-gone/cancel");
+        let record = crate::ui::buttons::primary("Record payment")
+            .disabled(crate::ui::edits::locked())
+            .on_press(|s: &mut App, _: &mut Tx| {
+                if let Some(p) = &mut s.cashflow.pending_review {
+                    p.gone_confirm = true;
+                }
+                s.resolve_pending_review(PendingResolution::RecordBoth);
+            })
+            .build(k)
+            .key("cashflow/schedule/pending-gone/confirm");
+        Dialog::new("cashflow/schedule/pending-gone", "The earlier entry is gone. Record this payment?")
+            .description(format!("{} \u{b7} {} \u{b7} {}", item.source, item.date.short(), item.amount.format(sym)))
+            .open(true)
+            .width(440.0)
+            .fit()
+            .close_button(false)
+            .footer(row().w_full().gap(8.0).items_center().child(skip).child(rune::el().grow(1.0)).child(cancel).child(record))
+            .on_close(|s: &mut App| s.cashflow.pending_review = None)
+            .build(k, layer);
         return;
     }
     let date_str = item.date.short();

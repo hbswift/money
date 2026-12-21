@@ -258,7 +258,7 @@ fn month_breakdown(m: &ForecastMonth, sym: &str, today: crate::model::Date) -> S
     for o in &m.occurrences {
         let date = super::receipt_form::date_short(o.date, today);
         if o.skipped {
-            parts.push(format!("{} {date} skipped ({})", o.source, o.base_amount.format(sym)));
+            parts.push(format!("{} {date} skipped ({})", o.source, o.amount.format(sym)));
         } else if o.changed {
             let mut tags = Vec::new();
             if o.date != o.nominal {
