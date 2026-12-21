@@ -320,15 +320,15 @@ fn perf_cash_flow_schedules_and_next_12_months() {
     let mut d = heavy();
     let today = demo::today();
     d.create_income_schedule(
-        ScheduleInput { source: "Alex".into(), amount: Money::from_cents(268_667), cadence: Cadence::EveryTwoWeeks, first_date: today, end_date: None },
+        ScheduleInput { source: "Alex".into(), amount: Money::from_cents(268_667), cadence: Cadence::EveryTwoWeeks, first_date: today, end_date: None, pay_link: None },
         today, false, false,
     );
     d.create_income_schedule(
-        ScheduleInput { source: "Sam".into(), amount: Money::from_cents(397_494), cadence: Cadence::Monthly { last_day: true }, first_date: Date::new(2026, 11, 30).unwrap(), end_date: None },
+        ScheduleInput { source: "Sam".into(), amount: Money::from_cents(397_494), cadence: Cadence::Monthly { last_day: true }, first_date: Date::new(2026, 11, 30).unwrap(), end_date: None, pay_link: None },
         today, false, false,
     );
     d.create_income_schedule(
-        ScheduleInput { source: "Daily gig".into(), amount: Money::from_units(40), cadence: Cadence::Daily, first_date: today, end_date: None },
+        ScheduleInput { source: "Daily gig".into(), amount: Money::from_units(40), cadence: Cadence::Daily, first_date: today, end_date: None, pay_link: None },
         today, false, false,
     );
     let mut rt = crate::testutil::runtime(App::scene(d, Route::CashFlow));

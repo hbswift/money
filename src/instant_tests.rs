@@ -656,6 +656,7 @@ fn cash_flow_schedules_and_next_12_months_switch_at_once() {
             cadence: Cadence::EveryTwoWeeks,
             first_date: today,
             end_date: None,
+            pay_link: None,
         },
         today,
         false,

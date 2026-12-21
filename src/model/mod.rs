@@ -44,6 +44,7 @@ pub mod schedules;
 pub mod schedules_cadence;
 pub mod schedules_due;
 pub mod schedules_edit;
+pub mod schedules_pay;
 pub mod goals;
 pub mod grouping;
 pub mod month;
@@ -78,10 +79,11 @@ pub const VERSION: u32 = 2;
 /// doesn't know, so it writes nothing. Adding a field means `#[serde(default)]` **and**
 /// raising this. 1: the guard itself; 2: budgets, reminders, receipts and "Pays debt"; 3:
 /// amounts between snapshots, holding costs, goals and an inflation rate; 4: a reminder's
-/// answers kept from an earlier schedule; 5: a regular investment's starting amount
-/// (`InvestPlan::start`); 6: recurring income schedules (`income_schedules`) and a receipt's
-/// `scheduled_origin`.
-pub const LEVEL: u32 = 6;
+/// 4: a reminder's answers kept from an earlier schedule; 5: a regular investment's starting
+/// amount (`InvestPlan::start`); 6: recurring income schedules (`income_schedules`) and a
+/// receipt's `scheduled_origin`; 7: an income schedule's remembered Pay origin
+/// (`IncomeSchedule::pay_link`).
+pub const LEVEL: u32 = 7;
 
 /// The whole saved document.
 ///

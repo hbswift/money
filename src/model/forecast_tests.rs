@@ -12,13 +12,13 @@ fn home_with_base_schedules() -> (Data, IncomeScheduleId, IncomeScheduleId) {
     let mut data = household();
     let today = d(2026, 11, 20);
     let (alex, _) = data.create_income_schedule(
-        ScheduleInput { source: "Alex".into(), amount: Money::from_cents(268_667), cadence: Cadence::EveryTwoWeeks, first_date: today, end_date: None },
+        ScheduleInput { source: "Alex".into(), amount: Money::from_cents(268_667), cadence: Cadence::EveryTwoWeeks, first_date: today, end_date: None, pay_link: None },
         today,
         false,
         false,
     );
     let (sam, _) = data.create_income_schedule(
-        ScheduleInput { source: "Sam".into(), amount: Money::from_cents(397_494), cadence: Cadence::Monthly { last_day: true }, first_date: d(2026, 11, 30), end_date: None },
+        ScheduleInput { source: "Sam".into(), amount: Money::from_cents(397_494), cadence: Cadence::Monthly { last_day: true }, first_date: d(2026, 11, 30), end_date: None, pay_link: None },
         today,
         false,
         false,

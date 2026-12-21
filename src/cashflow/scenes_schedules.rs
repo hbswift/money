@@ -26,6 +26,7 @@ fn alex_input(first_date: Date, end_date: Option<Date>) -> ScheduleInput {
         cadence: Cadence::EveryTwoWeeks,
         first_date,
         end_date,
+        pay_link: None,
     }
 }
 
@@ -36,6 +37,7 @@ fn sam_input(first_date: Date, end_date: Option<Date>) -> ScheduleInput {
         cadence: Cadence::Monthly { last_day: true },
         first_date,
         end_date,
+        pay_link: None,
     }
 }
 
@@ -481,5 +483,69 @@ pub const SCENES: &[Scene] = &[
         d.create_income_schedule(sam_input(on(2026, 11, 30), Some(on(2027, 6, 30))), today, false, false);
         home(s, d, View::Next12Months);
         set_trial(s, 500_000);
+    }),
+    // Edit schedule with Fill from Pay bar and remembered Pay link (current)
+    ("cashflow-schedule-edit", |s| {
+        let today = on(2026, 11, 20);
+        let (mut d, _, sam_id) = with_both(today);
+        let sam_person = d.pay.people[1].id;
+        let link = d.pay_link_for(sam_person, today);
+        if let Some(sc) = d.income_schedule_mut(sam_id) {
+            sc.pay_link = link;
+        }
+        home(s, d, View::Schedules);
+        let mut tx = rune::Tx::default();
+        s.open_edit_schedule(sam_id, &mut tx);
+    }),
+    // Schedules row notice when Pay's take-home changed since the schedule was filled
+    ("cashflow-schedules-pay-changed", |s| {
+        let today = on(2026, 11, 20);
+        let (mut d, alex_id, sam_id) = with_both(today);
+        let alex_person = d.pay.people[0].id;
+        let sam_person = d.pay.people[1].id;
+        let alex_link = d.pay_link_for(alex_person, today);
+        let sam_link = d.pay_link_for(sam_person, today);
+        if let Some(sc) = d.income_schedule_mut(alex_id) {
+            sc.pay_link = alex_link;
+        }
+        if let Some(sc) = d.income_schedule_mut(sam_id) {
+            sc.pay_link = sam_link;
+        }
+        // Give Alex a raise in Pay so the linked schedule notices the new take-home.
+        if let Some(p) = d.person_mut(alex_person) {
+            p.set_salary(today, Money::from_units(125_000));
+        }
+        home(s, d, View::Schedules);
+    }),
+    // Edit schedule opened on a schedule whose Pay figure changed
+    ("cashflow-schedule-edit-pay-changed", |s| {
+        let today = on(2026, 11, 20);
+        let (mut d, alex_id, _) = with_both(today);
+        let alex_person = d.pay.people[0].id;
+        let alex_link = d.pay_link_for(alex_person, today);
+        if let Some(sc) = d.income_schedule_mut(alex_id) {
+            sc.pay_link = alex_link;
+        }
+        if let Some(p) = d.person_mut(alex_person) {
+            p.set_salary(today, Money::from_units(125_000));
+        }
+        home(s, d, View::Schedules);
+        let mut tx = rune::Tx::default();
+        s.open_edit_schedule_from_pay(alex_id, alex_person, &mut tx);
+    }),
+    // Read-only newer Money book: Pay-changed notice shows on the row while Update… is disabled
+    ("cashflow-schedules-pay-changed-newer", |s| {
+        let today = on(2026, 11, 20);
+        let (mut d, alex_id, _) = with_both(today);
+        let alex_person = d.pay.people[0].id;
+        let alex_link = d.pay_link_for(alex_person, today);
+        if let Some(sc) = d.income_schedule_mut(alex_id) {
+            sc.pay_link = alex_link;
+        }
+        if let Some(p) = d.person_mut(alex_person) {
+            p.set_salary(today, Money::from_units(125_000));
+        }
+        d.level = crate::model::LEVEL + 1;
+        home(s, d, View::Schedules);
     }),
 ];

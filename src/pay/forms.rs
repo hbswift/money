@@ -143,7 +143,7 @@ impl App {
     /// Deletes the person awaiting confirmation, with their lines, bonuses and salaries.
     pub fn confirm_delete_person(&mut self) {
         if let Some(id) = self.pay.delete_person.take() {
-            self.edit(|d| d.pay.people.retain(|p| p.id != id));
+            self.edit(|d| d.delete_person(id));
             self.pay.person = None;
             self.pay.what_if = AmountDraft::default();
         }
@@ -351,10 +351,16 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .build(k, layer);
     }
     if let Some(p) = s.pay.delete_person.and_then(|id| s.data.person(id)) {
+        let linked = s.data.income_schedules.iter().any(|sc| sc.pay_link.is_some_and(|l| l.person == p.id));
+        let msg = if linked {
+            "Their salaries, lines, bonuses and raises go with it. Schedules filled from their pay stay, unlinked. This can't be undone."
+        } else {
+            "Their salaries, lines, bonuses and raises go with it. Nothing else in the book changes. This can't be undone."
+        };
         ConfirmDialog::new(
             "pay/delete-person",
             format!("Delete {}'s pay?", p.name),
-            "Their salaries, lines, bonuses and raises go with it. Nothing else in the book changes. This can't be undone.",
+            msg,
         )
         .open(true)
         .cancel_is_default()

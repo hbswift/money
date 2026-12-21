@@ -28,6 +28,7 @@ use serde::{Deserialize, Serialize};
 
 pub use super::schedules_cadence::{Cadence, CadenceKind, ScheduledOrigin, SecondDay, ordinal};
 pub use super::schedules_edit::MovedOutRef;
+pub use super::schedules_pay::{PayLink, PayLinkStatus};
 use super::{Date, IncomeScheduleId, Money};
 
 /// One-off change or skip for a single nominal date of a schedule.
@@ -96,6 +97,9 @@ pub struct IncomeSchedule {
     /// Due slots held for duplicate confirmation.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pending_matches: Vec<PendingMatch>,
+    /// Remembered Pay person and copied figures when filled from Pay (format level 7).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pay_link: Option<PayLink>,
 }
 
 /// One resolved occurrence for display or forecast.
@@ -120,6 +124,7 @@ pub struct ScheduleInput {
     pub cadence: Cadence,
     pub first_date: Date,
     pub end_date: Option<Date>,
+    pub pay_link: Option<PayLink>,
 }
 
 /// An exception that would be dropped by a schedule edit (window 107).

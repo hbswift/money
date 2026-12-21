@@ -37,7 +37,7 @@ use super::tax_tables::Filing;
 use super::{BonusId, Data, Date, Money, PayLineId, PersonId};
 
 /// How often someone is paid.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Frequency {
     Weekly,
@@ -399,6 +399,16 @@ impl Data {
 
     pub fn person_mut(&mut self, id: PersonId) -> Option<&mut Person> {
         self.pay.people.iter_mut().find(|p| p.id == id)
+    }
+
+    /// Removes a person from Pay and unlinks any income schedules remembered from them.
+    pub fn delete_person(&mut self, id: PersonId) {
+        self.pay.people.retain(|p| p.id != id);
+        for sc in &mut self.income_schedules {
+            if sc.pay_link.is_some_and(|l| l.person == id) {
+                sc.pay_link = None;
+            }
+        }
     }
 
     /// Adds a person paid `annual` a year from `from`. Returns their id.

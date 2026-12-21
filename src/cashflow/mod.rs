@@ -38,6 +38,8 @@ mod loan_tests;
 #[cfg(test)]
 mod schedules_tests;
 #[cfg(test)]
+mod pay_link_tests;
+#[cfg(test)]
 mod ahead_tests;
 
 use rune::{Cx, El, Tx, row};

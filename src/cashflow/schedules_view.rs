@@ -12,7 +12,7 @@ use super::months::note;
 use super::receipt_form::date_short;
 use super::upcoming_list::upcoming_section;
 use crate::app::{App, Route};
-use crate::model::schedules::{ExceptionUndo, IncomeSchedule, ScheduleStatus};
+use crate::model::schedules::{ExceptionUndo, IncomeSchedule, PayLinkStatus, ScheduleStatus};
 use crate::model::{Date, IncomeScheduleId};
 use crate::ui::{EmptyState, MoneyText, buttons, icons, theme};
 
@@ -205,7 +205,7 @@ fn empty_schedules(s: &App, k: &Kit) -> Vec<El> {
                         .child(text("Start from Pay").font(theme::SECTION_TITLE).color(k.c.text_base).role("heading").grow(1.0))
                         .child(open_pay),
                 )
-                .child(text("Copy the take-home amount and frequency. Changes in Pay won\u{2019}t update a schedule.").font(k.ty.ui).color(k.c.text_muted).wrap())
+                .child(text("Copy the take-home amount and frequency. Money will let you know if Pay changes, without updating the schedule automatically.").font(k.ty.ui).color(k.c.text_muted).wrap())
                 .child(btns.pt(4.0)),
         );
     } else {
@@ -266,9 +266,22 @@ fn schedules_section(s: &App, k: &Kit, order: &[String], compact: bool) -> El {
         ));
     }
 
+    let dup_ids = std::rc::Rc::new(s.data.duplicate_schedule_ids());
+    let any_pay_changed = s
+        .data
+        .income_schedules
+        .iter()
+        .any(|sc| !dup_ids.contains(&sc.id) && s.data.schedule_pay_change(sc, s.today).is_some());
+
     let small = |w: &str| text(w.to_owned()).font(k.ty.small).color(k.c.text_muted).single_line();
     let gap = if compact { 8.0 } else { 11.0 };
-    let chev_w = if compact { 13.0 } else { 16.0 };
+    let tail_w = if any_pay_changed {
+        if compact { 82.0 } else { 88.0 }
+    } else if compact {
+        13.0
+    } else {
+        16.0
+    };
     let header = if compact {
         row()
             .w_full()
@@ -277,10 +290,10 @@ fn schedules_section(s: &App, k: &Kit, order: &[String], compact: bool) -> El {
             .items_center()
             .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
             .child(row().grow(1.0).w(0.0).child(small("Source")))
-            .child(row().w(115.0).child(small("Next payment")))
-            .child(row().w(110.0).child(small("End date")))
-            .child(row().w(108.0).justify_end().child(small("Amount")))
-            .child(el().w(chev_w))
+            .child(row().w(if any_pay_changed { 98.0 } else { 115.0 }).child(small("Next payment")))
+            .child(row().w(if any_pay_changed { 94.0 } else { 110.0 }).child(small("End date")))
+            .child(row().w(if any_pay_changed { 98.0 } else { 108.0 }).justify_end().child(small("Amount")))
+            .child(el().w(tail_w))
     } else {
         row()
             .w_full()
@@ -288,17 +301,22 @@ fn schedules_section(s: &App, k: &Kit, order: &[String], compact: bool) -> El {
             .gap(gap)
             .items_center()
             .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
-            .child(row().grow(1.15).w(0.0).child(small("Source")))
-            .child(row().grow(1.2).w(0.0).child(small("Frequency")))
+            .child(row().grow(1.25).w(0.0).child(small("Source")))
+            .child(row().grow(1.15).w(0.0).child(small("Frequency")))
             .child(row().grow(1.0).w(0.0).child(small("Next payment")))
             .child(row().grow(1.0).w(0.0).child(small("End date")))
             .child(row().w(124.0).justify_end().child(small("Amount")))
-            .child(el().w(chev_w))
+            .child(el().w(tail_w))
     };
 
-    let row_h = if compact { 45.0 } else { 48.0 };
+    let row_h = if any_pay_changed {
+        if compact { 64.0 } else { 58.0 }
+    } else if compact {
+        45.0
+    } else {
+        48.0
+    };
     let n_sched = s.data.income_schedules.len();
-    let dup_ids = std::rc::Rc::new(s.data.duplicate_schedule_ids());
     let ids: std::rc::Rc<Vec<IncomeScheduleId>> = std::rc::Rc::new(s.data.income_schedules.iter().map(|sc| sc.id).collect());
     let (keys, dups_k, dups_r, kit, ord) = (
         ids.clone(),
@@ -325,7 +343,7 @@ fn schedules_section(s: &App, k: &Kit, order: &[String], compact: bool) -> El {
         move |s: &App, i| match s.data.income_schedules.get(i) {
             Some(sc) => {
                 let is_dup = dups_r.contains(&sc.id);
-                schedule_row(s, &kit, &ord, sc, i, is_dup, compact, row_h, gap, chev_w)
+                schedule_row(s, &kit, &ord, sc, i, is_dup, compact, any_pay_changed, row_h, gap, tail_w)
             }
             None => el().h(row_h),
         },
@@ -347,6 +365,27 @@ fn schedules_section(s: &App, k: &Kit, order: &[String], compact: bool) -> El {
         .child(col().w_full().role("table").label("Income schedules").child(header).child(list_body))
 }
 
+fn pay_change_words(status: &PayLinkStatus, sym: &str) -> Option<String> {
+    let PayLinkStatus::Changed {
+        copied_amount,
+        copied_frequency,
+        current_amount,
+        current_frequency,
+        ..
+    } = status
+    else {
+        return None;
+    };
+    Some(match current_amount {
+        Some(cur) if cur != copied_amount && current_frequency != copied_frequency => {
+            format!("Pay is now {} \u{b7} {}", cur.format(sym), current_frequency.label())
+        }
+        Some(cur) if cur != copied_amount => format!("Pay is now {}", cur.format(sym)),
+        Some(_) => format!("Pay is now {}", current_frequency.label()),
+        None => "Pay has no take-home now".to_owned(),
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
 fn schedule_row(
     s: &App,
@@ -356,9 +395,10 @@ fn schedule_row(
     idx: usize,
     is_dup: bool,
     compact: bool,
+    any_pay_changed: bool,
     row_h: f32,
     gap: f32,
-    chev_w: f32,
+    tail_w: f32,
 ) -> El {
     let id = sc.id;
     let sym = s.symbol();
@@ -382,15 +422,102 @@ fn schedule_row(
     } else {
         format!("cashflow/schedules/row-{id}")
     };
+    let pay_change = (!is_dup).then(|| s.data.schedule_pay_change(sc, s.today)).flatten();
+    let pay_note = pay_change.as_ref().and_then(|st| pay_change_words(st, sym));
+    let pay_person = pay_change.as_ref().map(PayLinkStatus::person);
 
-    let mut line = row()
+    let mut src = col()
+        .min_w(0.0)
+        .shrink()
+        .child(text(sc.source.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate());
+    if compact {
+        src = src.child(text(cad_words.clone()).font(k.ty.small).color(k.c.text_muted).single_line().truncate());
+    }
+    if let Some(note_str) = &pay_note {
+        src = src.child(
+            text(note_str.clone())
+                .font(k.ty.small_medium)
+                .color(k.c.warning.fg)
+                .single_line()
+                .truncate()
+                .help_when_truncated(note_str.clone()),
+        );
+    }
+    let src_col = |grow: f32| {
+        row().grow(grow).w(0.0).min_w(0.0).gap(9.0).items_center().child(badge(k, ink, &sc.source)).child(src)
+    };
+    let amount_el = MoneyText::new(sc.amount, sym).style(theme::tabular(k.ty.ui_medium)).build(k);
+    let cols = if compact {
+        row()
+            .h(row_h)
+            .gap(gap)
+            .items_center()
+            .child(src_col(1.0))
+            .child(row().w(if any_pay_changed { 98.0 } else { 115.0 }).child(text(next_str).font(k.ty.ui).color(k.c.text_muted).single_line()))
+            .child(row().w(if any_pay_changed { 94.0 } else { 110.0 }).child(text(end_str).font(k.ty.ui).color(k.c.text_muted).single_line()))
+            .child(row().w(if any_pay_changed { 98.0 } else { 108.0 }).justify_end().child(amount_el))
+    } else {
+        row()
+            .h(row_h)
+            .gap(gap)
+            .items_center()
+            .child(src_col(1.25))
+            .child(row().grow(1.15).w(0.0).min_w(0.0).child(text(cad_words.clone()).font(k.ty.ui).color(k.c.text_base).single_line().truncate()))
+            .child(row().grow(1.0).w(0.0).child(text(next_str).font(k.ty.ui).color(k.c.text_muted).single_line()))
+            .child(row().grow(1.0).w(0.0).child(text(end_str).font(k.ty.ui).color(k.c.text_muted).single_line()))
+            .child(row().w(124.0).justify_end().child(amount_el))
+    };
+
+    let a11y_label = match &pay_note {
+        Some(n) if !ro => format!("Edit {} income schedule, {n}", sc.source),
+        Some(n) => format!("{} income schedule, {}, {}, {n}", sc.source, cad_words, sc.amount.format(sym)),
+        None if !ro => format!("Edit {} income schedule", sc.source),
+        None => format!("{} income schedule, {}, {}", sc.source, cad_words, sc.amount.format(sym)),
+    };
+
+    // When a Pay change notice is present, keep the action button a sibling of the clickable row
+    // so there are no nested interactive buttons and read-only mode still renders the notice.
+    if let Some(pid) = pay_person {
+        let main = if !ro {
+            k.focus_ring(
+                cols.key(row_key)
+                    .grow(1.0)
+                    .w(0.0)
+                    .min_w(0.0)
+                    .role("button")
+                    .focusable(true)
+                    .press_on_return()
+                    .cursor(Cursor::Pointer)
+                    .hover_fill(k.c.hover)
+                    .label(a11y_label)
+                    .on_press(move |s: &mut App, tx: &mut Tx| s.open_edit_schedule(id, tx)),
+                2.0,
+                -2.0,
+            )
+        } else {
+            cols.key(row_key).grow(1.0).w(0.0).min_w(0.0).label(a11y_label)
+        };
+        let update_btn = buttons::row_edit("Update\u{2026}")
+            .disabled(ro || crate::ui::edits::locked())
+            .on_press(move |s: &mut App, tx: &mut Tx| s.open_edit_schedule_from_pay(id, pid, tx))
+            .build(k)
+            .key(format!("cashflow/schedules/pay-update-{id}"))
+            .label(format!("Update {} from Pay", sc.source));
+        return row()
+            .w_full()
+            .h(row_h)
+            .gap(gap)
+            .items_center()
+            .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
+            .child(main)
+            .child(row().w(tail_w).justify_end().items_center().child(update_btn));
+    }
+
+    let mut line = cols
         .key(row_key)
         .w_full()
-        .h(row_h)
-        .gap(gap)
-        .items_center()
-        .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak);
-
+        .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
+        .child(row().w(tail_w).justify_end().children((!ro).then(|| icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.icon_muted))));
     if !ro {
         line = line
             .role("button")
@@ -398,41 +525,10 @@ fn schedule_row(
             .press_on_return()
             .cursor(Cursor::Pointer)
             .hover_fill(k.c.hover)
-            .label(format!("Edit {} income schedule", sc.source))
+            .label(a11y_label)
             .on_press(move |s: &mut App, tx: &mut Tx| s.open_edit_schedule(id, tx));
+        k.focus_ring(line, 2.0, -2.0)
     } else {
-        line = line.label(format!("{} income schedule, {}, {}", sc.source, cad_words, sc.amount.format(sym)));
+        line.label(a11y_label)
     }
-
-    if compact {
-        let src = col()
-            .min_w(0.0)
-            .shrink()
-            .child(text(sc.source.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate())
-            .child(text(cad_words).font(k.ty.small).color(k.c.text_muted).single_line().truncate());
-        line = line
-            .child(row().grow(1.0).w(0.0).min_w(0.0).gap(9.0).items_center().child(badge(k, ink, &sc.source)).child(src))
-            .child(row().w(115.0).child(text(next_str).font(k.ty.ui).color(k.c.text_muted).single_line()))
-            .child(row().w(110.0).child(text(end_str).font(k.ty.ui).color(k.c.text_muted).single_line()))
-            .child(row().w(108.0).justify_end().child(MoneyText::new(sc.amount, sym).style(theme::tabular(k.ty.ui_medium)).build(k)))
-            .child(row().w(chev_w).justify_end().children((!ro).then(|| icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.icon_muted))));
-    } else {
-        line = line
-            .child(
-                row()
-                    .grow(1.15)
-                    .w(0.0)
-                    .min_w(0.0)
-                    .gap(9.0)
-                    .items_center()
-                    .child(badge(k, ink, &sc.source))
-                    .child(text(sc.source.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate().shrink().min_w(0.0)),
-            )
-            .child(row().grow(1.2).w(0.0).min_w(0.0).child(text(cad_words).font(k.ty.ui).color(k.c.text_base).single_line().truncate()))
-            .child(row().grow(1.0).w(0.0).child(text(next_str).font(k.ty.ui).color(k.c.text_muted).single_line()))
-            .child(row().grow(1.0).w(0.0).child(text(end_str).font(k.ty.ui).color(k.c.text_muted).single_line()))
-            .child(row().w(124.0).justify_end().child(MoneyText::new(sc.amount, sym).style(theme::tabular(k.ty.ui_medium)).build(k)))
-            .child(row().w(chev_w).justify_end().children((!ro).then(|| icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.icon_muted))));
-    }
-    if ro { line } else { k.focus_ring(line, 2.0, -2.0) }
 }

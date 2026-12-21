@@ -21,7 +21,7 @@ fn alex(first: Date, end: Option<Date>) -> ScheduleInput {
         amount: Money::from_cents(268_667),
         cadence: Cadence::EveryTwoWeeks,
         first_date: first,
-        end_date: end,
+        end_date: end, pay_link: None,
     }
 }
 
@@ -31,7 +31,7 @@ fn sam(first: Date, end: Option<Date>) -> ScheduleInput {
         amount: Money::from_cents(397_494),
         cadence: Cadence::Monthly { last_day: true },
         first_date: first,
-        end_date: end,
+        end_date: end, pay_link: None,
     }
 }
 
@@ -395,7 +395,7 @@ fn midnight_roll_and_coincident_schedules_never_duplicate_or_backfill() {
         amount: Money::from_units(500),
         cadence: Cadence::Monthly { last_day: false },
         first_date: day(2026, 12, 4),
-        end_date: None,
+        end_date: None, pay_link: None,
     });
     let out = d2.process_due_schedules(day(2026, 12, 4));
     assert_eq!(out.recorded.len(), 1);
@@ -564,7 +564,7 @@ fn round2_midnight_anchor_duplicate_ids_drill_and_instant_regressions() {
         amount: Money::from_units(1000),
         cadence: Cadence::Monthly { last_day: false },
         first_date: day(2027, 1, 31),
-        end_date: None,
+        end_date: None, pay_link: None,
     });
     d.process_due_schedules(day(2027, 1, 31));
     d.set_occurrence_skipped(sid, day(2027, 3, 31), true);
@@ -597,14 +597,14 @@ fn round2_midnight_anchor_duplicate_ids_drill_and_instant_regressions() {
         amount: Money::from_units(100),
         cadence: Cadence::Monthly { last_day: false },
         first_date: day(2027, 1, 31),
-        end_date: None,
+        end_date: None, pay_link: None,
     });
     let s_b = d2.add_income_schedule(ScheduleInput {
         source: "Bonus".into(),
         amount: Money::from_units(200),
         cadence: Cadence::Monthly { last_day: false },
         first_date: day(2027, 1, 31),
-        end_date: None,
+        end_date: None, pay_link: None,
     });
     d2.process_due_schedules(day(2027, 1, 31));
     let mut rt2 = runtime(App::new(d2, None, day(2027, 2, 1)));
@@ -631,7 +631,7 @@ fn round2_midnight_anchor_duplicate_ids_drill_and_instant_regressions() {
             processed_through: None,
             exceptions: Vec::new(),
             consumed_early: Vec::new(),
-            pending_matches: Vec::new(),
+            pending_matches: Vec::new(), pay_link: None,
         });
     }
     let mut rt3 = runtime(App::scene(d3, Route::CashFlow));
@@ -681,11 +681,11 @@ fn round3_ui_anchor_filter_preview_drill_and_payday_edit_regressions() {
     // 1. Astra R3 #1 in form: editing weekly $1 -> $2 on payday catches weekly $2 starting Dec 11.
     let mut d1 = Data::new_file();
     let (s1, _) = d1.create_income_schedule(
-        ScheduleInput { source: "Alex".into(), amount: Money::from_units(1), cadence: Cadence::Weekly, first_date: day(2026, 12, 4), end_date: None },
+        ScheduleInput { source: "Alex".into(), amount: Money::from_units(1), cadence: Cadence::Weekly, first_date: day(2026, 12, 4), end_date: None , pay_link: None},
         day(2026, 12, 4), false, false,
     );
     let s2 = d1.add_income_schedule(ScheduleInput {
-        source: "Alex".into(), amount: Money::from_units(2), cadence: Cadence::Weekly, first_date: day(2026, 12, 11), end_date: None,
+        source: "Alex".into(), amount: Money::from_units(2), cadence: Cadence::Weekly, first_date: day(2026, 12, 11), end_date: None, pay_link: None,
     });
     let mut rt1 = runtime(App::new(d1, None, day(2026, 12, 4)));
     rt1.update(|s, tx| {
@@ -704,7 +704,7 @@ fn round3_ui_anchor_filter_preview_drill_and_payday_edit_regressions() {
         amount: Money::from_units(1000),
         cadence: Cadence::Monthly { last_day: false },
         first_date: day(2027, 1, 31),
-        end_date: None,
+        end_date: None, pay_link: None,
     });
     d2.process_due_schedules(day(2027, 1, 31));
     let mut rt2 = runtime(App::new(d2, None, day(2027, 2, 10)));
@@ -779,7 +779,7 @@ fn round4_ui_deferred_due_drill_source_twice_overflow_and_dismiss_regressions() 
         amount: Money::from_units(1000),
         cadence: Cadence::Weekly,
         first_date: day(2026, 12, 4),
-        end_date: None,
+        end_date: None, pay_link: None,
     });
     d1.set_occurrence_exception(s1, day(2026, 12, 4), None, Some(Money::from_units(100)), String::new(), false);
     let mut rt1 = runtime(App::new(d1, None, day(2026, 12, 4)));
@@ -800,7 +800,7 @@ fn round4_ui_deferred_due_drill_source_twice_overflow_and_dismiss_regressions() 
         amount: Money::from_units(1000),
         cadence: Cadence::EveryTwoWeeks,
         first_date: day(2026, 12, 4),
-        end_date: None,
+        end_date: None, pay_link: None,
     });
     d1b.process_due_schedules(day(2026, 12, 4));
     d1b.set_occurrence_exception(s1b, day(2026, 12, 18), Some(day(2026, 12, 15)), None, String::new(), false);
@@ -840,7 +840,7 @@ fn round4_ui_deferred_due_drill_source_twice_overflow_and_dismiss_regressions() 
         amount: Money::from_units(100),
         cadence: Cadence::TwiceAMonth { first: 255, second: crate::model::schedules::SecondDay::LastDay },
         first_date: day(2026, 12, 15),
-        end_date: None,
+        end_date: None, pay_link: None,
     });
     let mut rt3 = runtime(App::scene(d3, Route::CashFlow));
     rt3.update(|s, tx| {
@@ -859,14 +859,14 @@ fn round4_ui_deferred_due_drill_source_twice_overflow_and_dismiss_regressions() 
             id: dup_id, source: src.into(), amount: Money::from_units(100),
             cadence: Cadence::Monthly { last_day: false }, first_date: day(2026, 12, 1),
             end_date: None, processed_through: None, exceptions: Vec::new(),
-            consumed_early: Vec::new(), pending_matches: Vec::new(),
+            consumed_early: Vec::new(), pending_matches: Vec::new(), pay_link: None,
         });
     }
     d4.income_schedules.push(crate::model::schedules::IncomeSchedule {
         id: bad_id, source: "Broken".into(), amount: Money::ZERO,
         cadence: Cadence::Monthly { last_day: false }, first_date: day(2026, 12, 1),
         end_date: None, processed_through: None, exceptions: Vec::new(),
-        consumed_early: Vec::new(), pending_matches: Vec::new(),
+        consumed_early: Vec::new(), pending_matches: Vec::new(), pay_link: None,
     });
     let mut app4 = App::scene(d4, Route::CashFlow);
     app4.record_due_outcome(&[], false, vec![(dup_id, "DupA".into()), (dup_id, "DupB".into()), (bad_id, "Broken".into())]);
@@ -889,12 +889,12 @@ fn round5_ui_note_override_dismiss_scope_deferred_delete_return_and_refund_trial
     let mut d1 = Data::new_file();
     let s1 = d1.add_income_schedule(ScheduleInput {
         source: "Alex".into(), amount: Money::from_units(1000), cadence: Cadence::EveryTwoWeeks,
-        first_date: day(2026, 12, 4), end_date: None,
+        first_date: day(2026, 12, 4), end_date: None, pay_link: None,
     });
     d1.set_occurrence_exception(s1, day(2026, 12, 18), None, Some(Money::from_units(900)), String::new(), false);
     let (u1a, _) = d1.income_schedule(s1).unwrap().preview_edit(day(2026, 11, 20), &ScheduleInput {
         source: "Alex".into(), amount: Money::from_units(900), cadence: Cadence::EveryTwoWeeks,
-        first_date: day(2026, 12, 4), end_date: None,
+        first_date: day(2026, 12, 4), end_date: None, pay_link: None,
     });
     d1.apply_schedule_edit(u1a);
     let mut rt1 = runtime(App::scene(d1, Route::CashFlow));
@@ -906,7 +906,7 @@ fn round5_ui_note_override_dismiss_scope_deferred_delete_return_and_refund_trial
         assert!(s.submit_change_payment(tx));
         let (u1b, _) = s.data.income_schedule(s1).unwrap().preview_edit(day(2026, 11, 20), &ScheduleInput {
             source: "Alex".into(), amount: Money::from_units(1200), cadence: Cadence::EveryTwoWeeks,
-            first_date: day(2026, 12, 4), end_date: None,
+            first_date: day(2026, 12, 4), end_date: None, pay_link: None,
         });
         s.data.apply_schedule_edit(u1b);
     });
@@ -920,7 +920,7 @@ fn round5_ui_note_override_dismiss_scope_deferred_delete_return_and_refund_trial
         id: bad_id, source: "Broken".into(), amount: Money::ZERO,
         cadence: Cadence::Monthly { last_day: false }, first_date: day(2026, 12, 1),
         end_date: None, processed_through: None, exceptions: Vec::new(),
-        consumed_early: Vec::new(), pending_matches: Vec::new(),
+        consumed_early: Vec::new(), pending_matches: Vec::new(), pay_link: None,
     });
     let mut app2 = App::scene(d2, Route::CashFlow);
     app2.record_due_outcome(&out2.recorded, true, vec![(bad_id, "Broken".into())]);
@@ -1000,7 +1000,7 @@ fn round6_to_9_ui_deferred_gone_rollback_collision_and_moved_scroll_regressions(
     let mut d_gone = Data::new_file();
     let rid_gone = d_gone.add_receipt(ReceiptInput { date: day(2026, 12, 4), amount: Money::from_units(100), source: "Alex".into(), note: String::new() });
     d_gone.add_receipt(ReceiptInput { date: day(2026, 12, 18), amount: Money::from_units(100), source: "Alex".into(), note: String::new() });
-    d_gone.add_income_schedule(ScheduleInput { source: "Alex".into(), amount: Money::from_units(100), cadence: Cadence::EveryTwoWeeks, first_date: day(2026, 12, 4), end_date: None });
+    d_gone.add_income_schedule(ScheduleInput { source: "Alex".into(), amount: Money::from_units(100), cadence: Cadence::EveryTwoWeeks, first_date: day(2026, 12, 4), end_date: None , pay_link: None});
     d_gone.process_due_schedules(day(2026, 12, 18));
     d_gone.delete_receipt(rid_gone);
     let mut rt_gone = runtime(App::new(d_gone, None, day(2026, 12, 18)));
@@ -1017,7 +1017,7 @@ fn round6_to_9_ui_deferred_gone_rollback_collision_and_moved_scroll_regressions(
     // Also verify one-click Record payment on pending-gone.
     let mut d_rec = Data::new_file();
     let rid_rec = d_rec.add_receipt(ReceiptInput { date: day(2026, 12, 4), amount: Money::from_units(100), source: "Alex".into(), note: String::new() });
-    d_rec.add_income_schedule(ScheduleInput { source: "Alex".into(), amount: Money::from_units(100), cadence: Cadence::Monthly { last_day: false }, first_date: day(2026, 12, 4), end_date: None });
+    d_rec.add_income_schedule(ScheduleInput { source: "Alex".into(), amount: Money::from_units(100), cadence: Cadence::Monthly { last_day: false }, first_date: day(2026, 12, 4), end_date: None , pay_link: None});
     d_rec.process_due_schedules(day(2026, 12, 4));
     d_rec.delete_receipt(rid_rec);
     let mut rt_rec = runtime(App::new(d_rec, None, day(2026, 12, 4)));
@@ -1085,7 +1085,7 @@ fn round6_to_9_ui_deferred_gone_rollback_collision_and_moved_scroll_regressions(
     let s_alex_mv = d_mv.add_income_schedule(alex(day(2026, 12, 4), None));
     d_mv.add_income_schedule(ScheduleInput {
         source: "Daily".into(), amount: Money::from_units(10), cadence: Cadence::Daily,
-        first_date: day(2026, 12, 1), end_date: None,
+        first_date: day(2026, 12, 1), end_date: None, pay_link: None,
     });
     d_mv.set_occurrence_exception(s_alex_mv, day(2026, 12, 4), Some(day(2027, 1, 31)), None, String::new(), false);
     let mut rt_mv = runtime(App::scene(d_mv, Route::CashFlow));
@@ -1153,7 +1153,7 @@ fn round10_ui_batch_review_scroll_drill_instant_compact_reveal_and_copy() {
     let mut d_batch = Data::new_file();
     d_batch.add_income_schedule(ScheduleInput {
         source: "Daily".into(), amount: Money::from_units(50), cadence: Cadence::Daily,
-        first_date: day(2026, 10, 1), end_date: None,
+        first_date: day(2026, 10, 1), end_date: None, pay_link: None,
     });
     let mut rt_batch = runtime(App::new(d_batch, None, day(2026, 11, 20)));
     rt_batch.update(|s, _| {
@@ -1204,12 +1204,12 @@ fn round10_ui_batch_review_scroll_drill_instant_compact_reveal_and_copy() {
     for name in ["Daily A", "Daily B", "Daily C"] {
         d_cmp.add_income_schedule(ScheduleInput {
             source: name.into(), amount: Money::from_units(10), cadence: Cadence::Daily,
-            first_date: day(2026, 12, 1), end_date: None,
+            first_date: day(2026, 12, 1), end_date: None, pay_link: None,
         });
     }
     let s_alex_c = d_cmp.add_income_schedule(ScheduleInput {
         source: "Alex".into(), amount: Money::from_cents(268_667), cadence: Cadence::Monthly { last_day: false },
-        first_date: day(2027, 1, 25), end_date: None,
+        first_date: day(2027, 1, 25), end_date: None, pay_link: None,
     });
     d_cmp.set_occurrence_exception(s_alex_c, day(2027, 1, 25), Some(day(2026, 12, 4)), None, String::new(), false);
     let app_cmp = App::new(d_cmp, None, day(2026, 12, 1));

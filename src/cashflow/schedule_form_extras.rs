@@ -68,6 +68,7 @@ pub(super) fn preview_inset(s: &App, k: &Kit, f: &ScheduleForm) -> Option<El> {
                 cadence: if phase_changed { cad } else { ex.cadence },
                 first_date: if phase_changed { fd } else { ex.first_date },
                 end_date: end,
+                pay_link: f.pay_link,
             };
             ex.preview_edit_with_phase(s.today, &input, phase_changed).0
         }
@@ -82,6 +83,7 @@ pub(super) fn preview_inset(s: &App, k: &Kit, f: &ScheduleForm) -> Option<El> {
             exceptions: Vec::new(),
             consumed_early: Vec::new(),
             pending_matches: Vec::new(),
+            pay_link: None,
         },
     };
     let from = if editing.is_some() { s.today.checked_add_days(1).unwrap_or(s.today) } else { s.today };

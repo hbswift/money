@@ -24,6 +24,7 @@ fn with_both_app() -> App {
             cadence: Cadence::EveryTwoWeeks,
             first_date: today,
             end_date: None,
+            pay_link: None,
         },
         today,
         false,
@@ -36,6 +37,7 @@ fn with_both_app() -> App {
             cadence: Cadence::Monthly { last_day: true },
             first_date: day(2026, 11, 30),
             end_date: None,
+            pay_link: None,
         },
         today,
         false,
@@ -86,6 +88,7 @@ fn forecast_figures_match_handoff_to_the_cent() {
         cadence: Cadence::Monthly { last_day: true },
         first_date: day(2026, 11, 30),
         end_date: Some(day(2027, 6, 30)),
+        pay_link: None,
     });
     d109.apply_schedule_edit(u);
     let f109 = d109.forecast_next_12_months(today, Some(Money::from_units(5000))).unwrap();
@@ -125,6 +128,7 @@ fn forecast_figures_match_handoff_to_the_cent() {
             cadence: Cadence::Monthly { last_day: true },
             first_date: day(2026, 11, 30),
             end_date: Some(day(2027, 6, 30)),
+            pay_link: None,
         },
         today,
         false,
@@ -287,6 +291,7 @@ fn round1_ahead_focus_escape_deficit_and_review_regressions() {
         cadence: Cadence::Yearly { last_day: false },
         first_date: day(2027, 1, 1),
         end_date: None,
+        pay_link: None,
     });
     let mut app_cent = App::scene(d_cent, Route::CashFlow);
     app_cent.cashflow.view = View::Next12Months;
@@ -303,6 +308,7 @@ fn round1_ahead_focus_escape_deficit_and_review_regressions() {
         cadence: Cadence::Monthly { last_day: true },
         first_date: day(2026, 11, 30),
         end_date: Some(day(2027, 6, 30)),
+        pay_link: None,
     });
     d_co.set_occurrence_skipped(sid_co, day(2027, 6, 30), true);
     let mut app_co = App::scene(d_co, Route::CashFlow);
@@ -320,6 +326,7 @@ fn round1_ahead_focus_escape_deficit_and_review_regressions() {
         cadence: Cadence::Yearly { last_day: false },
         first_date: day(2028, 6, 1),
         end_date: None,
+        pay_link: None,
     });
     d_ro.level = crate::model::LEVEL + 1;
     let mut app_ro = App::scene(d_ro, Route::CashFlow);
