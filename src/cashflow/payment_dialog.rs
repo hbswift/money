@@ -339,7 +339,7 @@ fn change_payment_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             || !sc.contains_cadence_slot(f.nominal);
         let reset_label = format!("Use schedule for {} on {}", sc.source, f.nominal.short());
         let mut reset_btn = Button::new("Use schedule")
-            .variant(ButtonVariant::Ghost)
+            .variant(ButtonVariant::Neutral)
             .control_size(ControlSize::Small)
             .icon(&icons::RESET_VALUE)
             .disabled(orig_passed || crate::ui::edits::locked())

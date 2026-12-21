@@ -159,7 +159,13 @@ revision `8aed060e62bc`.
      Expected scenario is shown under Next 12 months.
   6. **A new schedule starts today or later.** Nothing is back-filled.
   7. **Pay stays its own screen (⌘6)**, untouched except for the `Schedule in Cash flow…`
-     link under a person's payday frequency; Schedules links back via `Open Pay`.
+     link under a person's payday frequency; Schedules links back via `Open Pay`. A schedule
+     filled from Pay remembers which person and the Pay figure (take-home per payday and
+     frequency) that was copied (`IncomeSchedule::pay_link`, format level 7): when Pay's
+     current figure or frequency differs, Schedules shows a quiet notice on the row and in
+     Edit schedule (which also has the `Fill from Pay` bar and an `Unlink` button), naming
+     the new figure with one action to open Edit schedule ready to fill. Nothing ever changes
+     a schedule's amount automatically, and receipts still keep no link to Pay.
   8. **The Overview does not change**, and there is no "how long would savings last" figure.
 
 ## Build environment
@@ -196,15 +202,18 @@ MONEY_TEXT_SIZE=largest scripts/snaps.sh [prefix]       # any scene at another t
 - `packaging/build-mac.sh` cross-builds the macOS dmg. It is slow; leave it to the orchestrator
   unless your task says otherwise. `package-mac.sh` makes the icon with `packaging/icon/
   make_icon.py` (standard library only) from the owner's artwork, `packaging/icon/Money.png`
-  (December 2026: a mint "M" on a dark rounded square): the script puts its rounded square on
-  Apple's icon grid and resamples it to every size, into `Contents/Resources/Money.icns`, and
-  the package sets `CFBundleIconFile`. To change the icon, replace `Money.png`. **The script
+  ("Fold", December 2026: a white folded-ribbon "M" on the app's blue gradient `#3292FF` to
+  `#045BE4`, 1254×1254 RGBA with a 1200×1200 opaque rounded square inside; `assets/Money-128.png`
+  is its generated `icon_128.png` for the first-launch screen): the script puts its rounded
+  square on Apple's icon grid and resamples it to every size, into `Contents/Resources/Money.icns`,
+  and the package sets `CFBundleIconFile`. To change the icon, replace `Money.png` (and update
+  `assets/Money-128.png` from `icon_128.png`). **The script
   cuts the icon's outline itself**: Apple's continuous-corner shape (824 of 1024, radius
-  185.4), every pixel inside opaque, the artwork 6% larger than the shape so its own rounder
-  corners and soft rim fall outside the cut. macOS 26 shrinks an `.icns` icon that isn't an
-  opaque shape on that grid onto a light plate in the Dock (the artwork's own square is 99%
-  opaque with rounder corners, which is what the first Mac run showed). Whether the plate is
-  gone has to be seen on a Mac; the script stops if the artwork doesn't cover the shape.
+  185.4), every pixel inside opaque, the artwork 6% larger than the shape so any edge rim or
+  corner difference falls outside the cut. macOS 26 shrinks an `.icns` icon that isn't an
+  opaque shape on that grid onto a light plate in the Dock (which is what the first Mac run
+  showed with the earlier artwork). Whether the plate is gone has to be seen on a Mac; the
+  script stops if the artwork doesn't cover the shape.
   **The 16 and 32 pixel icons are `ic04` and `ic05` in ARGB, never PNG**: macOS draws a PNG
   in the small 1x entries (`icp4`, `icp5`) as coloured noise when the file is an app's icon,
   which is what the first Mac build's badge on the Touch ID sheet was. Unseen on a Mac since.
@@ -691,6 +700,8 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
                        single-payment exception / skip / undo / moved-out queries     (cash flow)
   schedules_due.rs     deterministic idempotent due-payment recorder, collision holding
                        and pending-match resolution (with `schedules_due_tests.rs`)   (cash flow)
+  schedules_pay.rs     remembered Pay origin (`PayLink`) and comparison against Pay
+                       (`PayLinkStatus`, with `schedules_pay_tests.rs`)               (cash flow)
   forecast.rs          Next 12 months forecast, trailing 12-full-month spending average
                        and Expected scenario comparison (with `forecast_tests.rs`)    (cash flow)
   csv.rs               the CSV file contract: cells, quoting, the formula guard, amounts   (csv)
@@ -989,6 +1000,7 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 | `cashflow-schedules-empty`, `cashflow-schedule-new`, `-frequency`, `-from-pay`, `-twice`, `-invalid`, `-typed-first`, `-last-day`, `-end`, `-date-change`, `-delete` | windows 82, 84–88, 96–97, 106–108: Schedules empty with Start from Pay; New schedule blank, Frequency menu open, Alex filled from Pay, Twice a month, inline validation errors, typed-first duplicate confirm, Sam Last day, Edit with end date, orphan-skip confirm, Delete schedule confirm |
 | `cashflow-schedules-recorded-one`, `cashflow-income-recorded-batch`, `-review`, `-marked`, `-edit-scheduled`, `-delete-scheduled`, `-dup-scheduled`, `-dup-different`, `cashflow-no-receipts` | windows 89–95, 120–121: quiet single and 3-payment review strips, `Just recorded` review batch, `From schedule` marks, Edit/Delete scheduled receipt, exact and different-amount duplicate checks, Income empty with future schedule |
 | `cashflow-schedules`, `-december`, `-changed`, `-skipped`, `-no-pay`, `-ended`, `-newer`, `-empty-filter`, `cashflow-payment-change`, `-reset`, `-invalid` | windows 98, 101–105, 114–117, 119: Alex & Sam schedules + upcoming list, December month drill, Changed and Skipped rows with Undo, Change one payment (draft, `Use schedule` reset, past-date error), no Pay people, all ended, newer read-only book with overdue guard banner, empty filtered month |
+| `cashflow-schedule-edit`, `cashflow-schedules-pay-changed`, `cashflow-schedule-edit-pay-changed`, `cashflow-schedules-pay-changed-newer` | Pay-linked schedules: Edit schedule with Fill from Pay bar and Unlink; Schedules row notice + `Update…` when Pay changed; Edit schedule showing the changed Pay notice ready to fill; read-only newer book showing the notice with `Update…` disabled |
 | `cashflow-ahead`, `-trial`, `-revised`, `-late`, `-short-history`, `-no-bills`, `-empty`, `-invalid`, `-shortfall` | windows 99–100, 109–113, 118, 122: Next 12 months with average spending, $5,000 trial, revised year, About monthly spending popover + compact page 2, 3-month history without Expected, no spending history, no schedules, invalid negative trial, all-12-months shortfall |
 | `settings-csv-snapshots`, `settings-csv-empty`, `settings-csv-foreign-credit`, `settings-csv-no-snapshots`, `settings-csv-save-cancel`, `settings-csv-unknown-outcome` | windows 48–49 and B7's other states: 204 balances from 18 snapshots; Bills in 2023 (none); a EUR book with a card $120 in credit (−120.00); no balances to export; the dialog after the save panel's Cancel; a write whose outcome can't be told |
 | `settings-csv`, `expenses-csv-bills`, `expenses-bills-compact`, `settings-csv-readable`, `expenses-csv-filtered`, `-tags-notes`, `settings-csv-spreadsheet-text`, `-dates`, `-writing`, `-written`, `-failed`, `-permission`, `-full`, `-managed`, `-picker-error` | 46, 47, 77 and B7's bills states: Settings' Export CSV…; the dialog from Spending in a book with a password; the compact list; and the export's other states |
@@ -1118,7 +1130,7 @@ all.
 | Growing lists (bills, snapshots) | kit `Table` (see `crates/rune-kit/examples/table.rs`); render amount cells as `Cell::el(MoneyText…build(k).w_full())` |
 | A tag | `ui::chip::chip(k, label)`: a small neutral pill, the same wherever a tag is named. `Chip::new(label).max_width(..)` (a long name ends in an ellipsis), `.shrink_to(min)` (gives way in a crowded table cell, never to a stub), `.on_remove(key, handler)` (an "x": a named button, not a Tab stop). Unkeyed root: key the ones you list |
 | An explanation kept off the page | `ui::info::info_tip(k, layer, key, "About …", words, open, set)`: a small "i" button (named, its whole text as its accessible description) that opens a note beside it; Space/Return open it, Escape closes it. Settings keeps one open id in `settings::Ui::info` (`settings::info`) |
-| Buttons | `ui::buttons::primary` (the screen's main action, last in the header), `secondary` (other header actions, before it), `section_add` ("New …" in a section, with a plus), `section_action` (small and quiet: a section heading's or a row's actions). Icons with the kit's `.icon(&icons::X)`. A label ends in "…" when the button opens a dialog asking for more (`Edit…`, `Delete…`, `Rename…`, `Categories…`) |
+| Buttons | `ui::buttons::primary` (the screen's main action, last in the header), `secondary` (other header actions, before it), `section_add` ("New …" in a section, with a plus), `section_action` / `row_edit` (small neutral pill for a section heading's or a row's actions), `back` (ghost toolbar back link with chevron), `row_danger` / `section_danger` / `form_danger` + `build_danger` (tinted red pill with red border for destructive row/section/form actions), `build_danger_solid` (solid red pill with white ink for acting destructive or overwriting buttons: `ConfirmDialog`, `FormDialog::danger_submit`). Icons with the kit's `.icon(&icons::X)`. A label ends in "…" when the button opens a dialog asking for more (`Edit…`, `Delete…`, `Rename…`, `Categories…`) |
 | How wide a section is | `ui::section_body_width(cx.window_size().0, sidebar_width)`, `ui::page_width(..)` (approximate) |
 | Icons | `ui::icons::*` (16-point line icons; add new ones there) |
 | Colours | `ui::gain(k)`, `ui::loss(k)`, `k.c.*`; `ui::theme::card_fill(k)` for custom cards, `theme::tint(k)` for total rows and footers; text styles `theme::HEADLINE`, `TILE_FIGURE`, `CARD_LABEL`, `TOOLBAR_TITLE` |
@@ -1165,9 +1177,11 @@ a late event can't panic.
   the gain green and loss red and `warning` by an amber, each tuned per theme. Cards are white on
   the light page and a step lighter on the dark one; the window ground behind the sidebar
   (`k.c.bg_deep`) is a step darker in dark and greyer in light than the page, so the two read
-  apart. Buttons through `ui::buttons` (Contrast primary, Neutral secondary, Ghost section
-  actions); dialogs' own buttons come from `FormDialog`/`ConfirmDialog` (Ghost Cancel, Danger
-  confirm).
+  apart. Buttons through `ui::buttons` (Contrast primary, Neutral secondary and small Neutral
+  section/row actions, tinted red for destructive entry actions on rows/sections/forms, solid red
+  for acting destructive or overwriting buttons); dialogs' own buttons come from
+  `FormDialog`/`ConfirmDialog` (Neutral Cancel, solid red destructive confirm / `danger_submit`,
+  tinted red in `ConfirmDialog::apart`).
 - **Wording.** Screen and section titles, buttons, headings and dialog titles in sentence case
   ("Update balances", "Add bill"); native menu items in Mac title case ("Update Balances…").
   Table column headings in sentence case, never all caps. Empty states name the next step and
@@ -1270,12 +1284,13 @@ How the code implements these:
 - **The format guard** (TODO item 13): `VERSION` is 2, so builds from before the guard (which
   know only 1) set a book this build saved aside as "from a newer Money" rather than open it
   and drop what they don't know. `LEVEL` (the file's `level`, 0 in a file from before) goes
-  up whenever a build adds something to the file (it is 6: 1 the guard itself, 2 budgets,
+  up whenever a build adds something to the file (it is 7: 1 the guard itself, 2 budgets,
   reminders, receipts and "Pays debt", 3 amounts between snapshots, holding costs, goals and
   an inflation rate, 4 a reminder's answers kept from an earlier schedule,
   `Reminder::earlier`, 5 a regular investment's starting amount, `InvestPlan::start`, left out
   of the file while it is zero, 6 recurring income schedules `Data::income_schedules` and
-  `Receipt::scheduled_origin`, both omitted from JSON when unused). A book whose level is above this build's
+  `Receipt::scheduled_origin`, both omitted from JSON when unused, 7 a schedule's remembered
+  Pay origin `IncomeSchedule::pay_link`, omitted from JSON when unset). A book whose level is above this build's
   opens read-only (`Data::is_newer`): a line under the toolbar says so with "Export a copy…"
   of the file's own bytes (`Job::ExportRaw`), `App::edit` changes a throwaway copy, toolbar
   actions and the menu's add commands are gone, prices can't be refreshed, and nothing is
@@ -1579,17 +1594,21 @@ positive amount, source, note) against every logged bill once over Cash flow's o
 (B10's presets, never past today): By month gives income, spent, kept and the savings rate
 (kept ÷ income, to a tenth of a percent) with loan-gap checks; Income lists the receipts
 (with a lasting `From schedule` chip on automatically recorded ones, a source filter, two
-recent entries to reuse, and a temporary `Just recorded` review batch). **Schedules**
-manages recurring income rules (`Daily` through `Yearly`, `Twice a month`, and month-end
-`Last day`, starting today or later, optionally filled once from Pay) and lists upcoming
-occurrences with per-occurrence `Change…`, `Skip once`, `Restore` and `Undo`; when an
-occurrence's date arrives while an open book is writable, it is recorded idempotently as an
-ordinary receipt (holding collisions for review, and never recreating a deleted receipt).
+recent entries to reuse, and a temporary `Just recorded` review batch). **Schedules** manages recurring income rules (`Daily` through `Yearly`, `Twice a month`, and
+month-end `Last day`, starting today or later, optionally filled from Pay in New or Edit
+schedule) and lists upcoming occurrences with per-occurrence `Change…`, `Skip once`,
+`Restore` and `Undo`; a schedule filled from Pay remembers which person and Pay figure were
+copied (`IncomeSchedule::pay_link`), showing a quiet notice on the row and in Edit schedule
+whenever Pay's take-home or frequency differs, without ever updating the schedule
+automatically. When an occurrence's date arrives while an open book is writable, it is
+recorded idempotently as an ordinary receipt (holding collisions for review, and never
+recreating a deleted receipt).
 **Next 12 months** totals scheduled income across the next 12 full calendar months against
 one session-only monthly spending figure (seeded from the last 12 full months that have
 bills), shows monthly income/spending bars and drill-down into Schedules, and shows one
 comparison line against Projections' Expected scenario without changing Projections. Nothing
-is inferred from balances or projections, and Pay feeds only the one-time fill buttons.
+is inferred from balances or projections, and Pay never updates any schedule or receipt
+automatically.
 
 **CSV export** (bills or snapshots). One open book, one dataset, the period
 and the list's filters, optional tags and notes, a preview, a note that anyone with the file
@@ -1638,11 +1657,17 @@ is yearly by default with a visible Yearly/Monthly switch; the screen states whi
 and gives the other answer. The inputs are saved with the book (`Data::invest`).
 
 **Pay.** A screen of its own (sidebar, View › Pay ⌘6), feeding nothing else **except**
-one-time draft fills in Cash flow: Add income offers a button per person to fill a receipt
-draft, and Pay's `Schedule in Cash flow…` link (plus Schedules' `Start from Pay` / `Fill
-from Pay` buttons) copies a person's take-home per payday, name and frequency once into a
-new schedule draft (no bonuses, no what-if), editable, never saved by itself; saved receipts
-and schedules keep no link to Pay, and changing Pay never updates them. One or more
+draft fills and schedule-change notices in Cash flow: Add income offers a button per person
+to fill a receipt draft (saved receipts keep no link to Pay), and Pay's `Schedule in Cash
+flow…` link plus Schedules' `Start from Pay` / `Fill from Pay` buttons (in both New and Edit
+schedule) copy a person's take-home per payday, name and frequency into a schedule draft (no
+bonuses, no what-if), editable and never saved by itself (refilling an existing schedule of
+the same frequency kind preserves its `Last day` / custom `Twice a month` day choices; a
+changed frequency kind follows the normal edit rules). A schedule saved from a draft
+filled from Pay remembers that person and the Pay figure copied (`IncomeSchedule::pay_link`)
+so Cash flow can quietly notice when Pay changes and offer to open Edit schedule ready to
+fill; changing Pay never updates a schedule or receipt automatically, and deleting a person
+clears the link cleanly. One or more
 people, each with a salary, how often they are paid (weekly, every two weeks, twice a month,
 monthly), and the taxes and deductions of their payslip as their own lines: a percentage or
 an amount per payday, coming off before tax (lowers taxable pay), as a tax (on taxable pay)

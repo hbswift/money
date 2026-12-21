@@ -2,7 +2,7 @@
 //! and the "Delete account?" confirmation.
 
 use rune::{El, Tx, col, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Field, Kit, Select, SelectAppearance, SelectState};
+use rune_kit::{Button, ControlSize, Field, Kit, Select, SelectAppearance, SelectState};
 
 use super::add_account::category_options;
 use crate::app::App;
@@ -79,17 +79,20 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
         let (message, button) = if account.archived {
             (
                 "Archived: left out of Update balances. Its history stays in past snapshots.",
-                Button::new("Restore account").disabled(crate::ui::edits::locked()).on_press(|s: &mut App, _: &mut Tx| s.set_account_archived(false)),
+                Button::new("Restore account").disabled(crate::ui::edits::locked()).on_press(|s: &mut App, _: &mut Tx| s.set_account_archived(false)).control_size(ControlSize::Regular).build(k),
             )
         } else if has_history {
             (
                 "Archive an account you've closed: it leaves Update balances, and past snapshots keep its balances.",
-                Button::new("Archive account").disabled(crate::ui::edits::locked()).on_press(|s: &mut App, _: &mut Tx| s.set_account_archived(true)),
+                Button::new("Archive account").disabled(crate::ui::edits::locked()).on_press(|s: &mut App, _: &mut Tx| s.set_account_archived(true)).control_size(ControlSize::Regular).build(k),
             )
         } else {
             (
                 "No balances have been recorded for this account, so it can be deleted.",
-                Button::new("Delete account").disabled(crate::ui::edits::locked()).variant(ButtonVariant::Danger).on_press(|s: &mut App, _: &mut Tx| s.ask_delete_account()),
+                crate::ui::buttons::build_danger(
+                    crate::ui::buttons::form_danger("Delete account").on_press(|s: &mut App, _: &mut Tx| s.ask_delete_account()),
+                    k,
+                ),
             )
         };
         let manage = col()
@@ -98,7 +101,7 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .pt(14.0)
             .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak)
             .child(text(message).font(k.ty.small).color(k.c.text_muted).wrap())
-            .child(row().child(button.control_size(ControlSize::Regular).build(k).key("networth/edit/manage")));
+            .child(row().child(button.key("networth/edit/manage")));
         FormDialog::new("networth/edit", "Edit account")
             .open(true)
             .field(name)

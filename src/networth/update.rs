@@ -251,6 +251,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     dialog
         .field(list)
         .error(f.error.clone())
+        .danger_submit(replaced.is_some())
         .submit(submit, crate::instant::switching(|s: &mut App, _: &mut Tx| { s.submit_update_balances(); }))
         .on_cancel(crate::instant::switching(|s: &mut App, _: &mut Tx| s.close_update_balances()))
         .build(k, layer);

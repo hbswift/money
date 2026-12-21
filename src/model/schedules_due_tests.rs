@@ -8,7 +8,7 @@ fn d(y: i32, m: u32, day: u32) -> Date {
 }
 
 fn input(source: &str, cents: i64, cadence: Cadence, first: Date, end: Option<Date>) -> ScheduleInput {
-    ScheduleInput { source: source.into(), amount: Money::from_cents(cents), cadence, first_date: first, end_date: end }
+    ScheduleInput { source: source.into(), amount: Money::from_cents(cents), cadence, first_date: first, end_date: end, pay_link: None }
 }
 
 #[test]
@@ -164,6 +164,7 @@ fn duplicate_schedule_ids_and_clock_rollback_pending_are_guarded() {
         exceptions: Vec::new(),
         consumed_early: Vec::new(),
         pending_matches: Vec::new(),
+        pay_link: None,
     });
     data.income_schedules.push(crate::model::schedules::IncomeSchedule {
         id: dup_id,
@@ -182,6 +183,7 @@ fn duplicate_schedule_ids_and_clock_rollback_pending_are_guarded() {
             source: "Sam".into(),
             note: String::new(),
         }],
+        pay_link: None,
     });
     assert!(!data.has_due_schedule_work(d(2026, 11, 20)));
     assert_eq!(data.overdue_schedule_count(d(2026, 11, 20)), 0);

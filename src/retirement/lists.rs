@@ -10,7 +10,7 @@
 use crate::instant::PickNow;
 use crate::ui::edits::OffWhenLocked;
 use rune::{Align, Cursor, El, Tx, col, row, text};
-use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, Field, Kit, SegmentedControl};
+use rune_kit::{Checkbox, Field, Kit, SegmentedControl};
 
 use crate::app::App;
 use crate::model::projection::format_rate;
@@ -280,12 +280,11 @@ pub fn income_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     }
     d = d.field(row().w_full().gap(12.0).items_start().child(col().grow(1.0).w(0.0).child(from)).child(col().grow(1.0).w(0.0).child(to))).field(taxed);
     if editing {
-        let remove = Button::new("Remove income").disabled(crate::ui::edits::locked())
-            .variant(ButtonVariant::Danger)
-            .control_size(ControlSize::Regular)
-            .on_press(|s: &mut App, _: &mut Tx| s.remove_income())
-            .build(k)
-            .key("retirement/income-form/remove");
+        let remove = buttons::build_danger(
+            buttons::form_danger("Remove income").on_press(|s: &mut App, _: &mut Tx| s.remove_income()),
+            k,
+        )
+        .key("retirement/income-form/remove");
         d = d.field(row().w_full().pt(12.0).border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak).child(remove));
     }
     d.submit(if editing { "Save" } else { "Add income" }, |s: &mut App, _: &mut Tx| {

@@ -56,7 +56,7 @@ pub fn view(s: &App, k: &Kit) -> El {
     };
     let steps = row().w_full().gap(28.0).py(24.0).border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak).children(steps.into_iter().enumerate().map(step));
     let start = Button::new("Add accounts").disabled(crate::ui::edits::locked()).variant(ButtonVariant::Contrast).on_press(crate::menu::add_account).build(k).key("overview/start");
-    let bills = Button::new("Start with bills").disabled(crate::ui::edits::locked()).variant(ButtonVariant::Ghost).on_press(crate::menu::add_bill).build(k).key("overview/start-bills");
+    let bills = Button::new("Start with bills").disabled(crate::ui::edits::locked()).variant(ButtonVariant::Neutral).on_press(crate::menu::add_bill).build(k).key("overview/start-bills");
     let cta = row()
         .w_full()
         .gap(16.0)
@@ -89,8 +89,7 @@ pub fn view(s: &App, k: &Kit) -> El {
                 .color(k.c.text_muted),
         );
     if let Some(path) = s.book_path() {
-        let reveal = Button::new(if cfg!(target_os = "macos") { "Show in Finder" } else { "Show in folder" })
-            .variant(ButtonVariant::Ghost)
+        let reveal = crate::ui::buttons::section_action(if cfg!(target_os = "macos") { "Show in Finder" } else { "Show in folder" })
             .on_press(move |_: &mut App, tx: &mut Tx| {
                 tx.reveal_path(&path).ok();
             })

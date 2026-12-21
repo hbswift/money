@@ -328,7 +328,7 @@ pub fn group_page(s: &App, k: &Kit, g: &Group, p: &Portfolio) -> crate::ui::Scre
     let d = &s.data;
     let sym = s.symbol();
     let members = d.group_members(&g.members);
-    let back = crate::ui::buttons::section_action("Holdings").icon(&icons::CHEVRON_LEFT)
+    let back = crate::ui::buttons::back("Holdings")
         .on_press(crate::instant::switching(|s: &mut App, _: &mut Tx| s.networth.portfolio.group = None)).build(k).key("networth/portfolio/back");
     let add = crate::ui::buttons::primary("Add holding\u{2026}").icon(&icons::PLUS)
         .on_press(|s: &mut App, tx: &mut Tx| s.open_choose_holding_account(tx)).build(k).key("networth/portfolio/group-add");

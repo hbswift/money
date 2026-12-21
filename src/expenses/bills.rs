@@ -162,15 +162,18 @@ pub fn budget_line(s: &App, d: &Data, k: &Kit, drill: &super::Drill, ids: &[Bill
 }
 
 fn actions(k: &Kit, current: Option<BillId>) -> El {
-    row().items_center().gap(2.0)
+    row().items_center().gap(6.0)
         .child(ui::buttons::row_edit("Edit…").disabled(current.is_none() || crate::ui::edits::locked())
             .on_press(move |s: &mut App, tx: &mut Tx| {
                 if let Some(id) = current { s.open_edit_bill_focused(id, tx); }
             }).build(k).key("expenses/bills/edit"))
-        .child(ui::buttons::row_edit("Delete…").disabled(current.is_none() || crate::ui::edits::locked())
-            .on_press(move |s: &mut App, _: &mut Tx| {
-                if let Some(id) = current { s.ask_delete_bill(id); }
-            }).build(k).key("expenses/bills/delete"))
+        .child(ui::buttons::build_danger(
+            ui::buttons::row_danger("Delete…").disabled(current.is_none() || crate::ui::edits::locked())
+                .on_press(move |s: &mut App, _: &mut Tx| {
+                    if let Some(id) = current { s.ask_delete_bill(id); }
+                }),
+            k,
+        ).key("expenses/bills/delete"))
 }
 
 fn search(s: &App, k: &Kit) -> El {

@@ -301,9 +301,11 @@ fn reminder_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
                 }
             })
             .build(k).key("expenses/reminder/pause");
-        let delete = crate::ui::buttons::row_edit("Delete\u{2026}")
-            .on_press(move |s: &mut App, _: &mut Tx| s.expenses.delete_reminder = Some(id))
-            .build(k).key("expenses/reminder/delete");
+        let delete = crate::ui::buttons::build_danger(
+            crate::ui::buttons::row_danger("Delete\u{2026}")
+                .on_press(move |s: &mut App, _: &mut Tx| s.expenses.delete_reminder = Some(id)),
+            k,
+        ).key("expenses/reminder/delete");
         dialog = dialog.field(row().w_full().gap(8.0).child(pause).child(delete));
     }
     dialog = dialog.field(text("This date is a reminder to log the bill. Money never adds a bill automatically.").font(k.ty.small).color(k.c.text_muted).wrap());

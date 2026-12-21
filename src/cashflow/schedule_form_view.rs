@@ -6,8 +6,8 @@ use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, DateField, Field, K
 use super::schedule_form::{ScheduleForm, form};
 use super::schedule_form_extras::{preview_inset, source_input, source_suggestions, suggestions_popover};
 use crate::app::App;
-use crate::model::schedules::{CadenceKind, SecondDay, ordinal};
-use crate::ui::{AmountField, DateDraft, DateInput, FormDialog};
+use crate::model::schedules::{CadenceKind, PayLinkStatus, SecondDay, ordinal};
+use crate::ui::{AmountField, DateDraft, DateInput, FormDialog, icons};
 
 pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
     super::schedule_confirms::dialogs(s, k, layer);
@@ -30,8 +30,8 @@ fn schedule_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ScheduleForm) {
         .width(486.0)
         .open(true);
 
-    // Fill from Pay bar (Create only, when Pay has people).
-    if !editing && !s.data.pay.people.is_empty() {
+    // Fill from Pay bar (both Create and Edit, when Pay has people).
+    if !s.data.pay.people.is_empty() {
         let mut btns = row().gap(8.0).flex_wrap().items_center();
         for p in &s.data.pay.people {
             let pid = p.id;
@@ -52,23 +52,112 @@ fn schedule_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ScheduleForm) {
             }
             btns = btns.child(b);
         }
-        d = d.field(
-            col()
-                .w_full()
-                .gap(4.0)
-                .pb(4.0)
-                .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
-                .child(
-                    row()
-                        .w_full()
-                        .gap(10.0)
-                        .items_center()
-                        .flex_wrap()
-                        .child(text("Fill from Pay").font(k.ty.ui_medium).color(k.c.text_muted).grow(1.0))
-                        .child(btns),
-                )
-                .child(text("Copies the amount, source and frequency once.").font(k.ty.small).color(k.c.text_muted)),
-        );
+        let mut pay_block = col().w_full().gap(6.0).pb(8.0).border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak);
+        if let Some(status) = f.pay_link.and_then(|l| s.data.pay_link_status(l, s.today)) {
+            let unlink = crate::ui::buttons::row_edit("Unlink")
+                .on_press(|s: &mut App, _: &mut Tx| s.unlink_schedule_from_pay())
+                .build(k)
+                .key("cashflow/schedule/unlink");
+            match status {
+                PayLinkStatus::Changed {
+                    person_name,
+                    copied_amount,
+                    copied_frequency,
+                    current_amount,
+                    current_frequency,
+                    ..
+                } => {
+                    let msg = match current_amount {
+                        Some(cur) if cur != copied_amount && current_frequency != copied_frequency => format!(
+                            "{person_name}\u{2019}s pay is now {} \u{b7} {} (was {} \u{b7} {}).",
+                            cur.format(sym),
+                            current_frequency.label(),
+                            copied_amount.format(sym),
+                            copied_frequency.label(),
+                        ),
+                        Some(cur) if cur != copied_amount => format!(
+                            "{person_name}\u{2019}s pay is now {} (was {}).",
+                            cur.format(sym),
+                            copied_amount.format(sym),
+                        ),
+                        Some(_) => format!(
+                            "{person_name}\u{2019}s pay frequency is now {} (was {}).",
+                            current_frequency.label(),
+                            copied_frequency.label(),
+                        ),
+                        None => format!(
+                            "{person_name} has no positive take-home in Pay right now (was {}).",
+                            copied_amount.format(sym),
+                        ),
+                    };
+                    pay_block = pay_block.child(
+                        row()
+                            .key("cashflow/schedule/pay-changed")
+                            .w_full()
+                            .gap(8.0)
+                            .px(11.0)
+                            .py(8.0)
+                            .items_center()
+                            .radius(10.0)
+                            .fill(k.c.warning.bg)
+                            .border(1.0, k.c.warning.border)
+                            .role("status")
+                            .child(rune::icon(&icons::INFO, 15.0).color(k.c.warning.fg).a11y_hidden())
+                            .child(text(msg).font(k.ty.small_medium).color(k.c.text_base).wrap().grow(1.0).w(0.0))
+                            .child(unlink),
+                    );
+                }
+                PayLinkStatus::Current { person_name, .. } => {
+                    pay_block = pay_block.child(
+                        row()
+                            .key("cashflow/schedule/pay-linked")
+                            .w_full()
+                            .gap(8.0)
+                            .items_center()
+                            .role("status")
+                            .child(
+                                text(format!("Linked to {person_name} in Pay."))
+                                    .font(k.ty.small)
+                                    .color(k.c.text_muted)
+                                    .wrap()
+                                    .grow(1.0)
+                                    .w(0.0),
+                            )
+                            .child(unlink),
+                    );
+                }
+            }
+        } else if f
+            .editing
+            .and_then(|id| s.data.income_schedule(id))
+            .is_some_and(|sc| s.data.schedule_pay_status(sc, s.today).is_some())
+        {
+            pay_block = pay_block.child(
+                text("Pay link will be removed when saved.")
+                    .key("cashflow/schedule/pay-unlinking")
+                    .font(k.ty.small)
+                    .color(k.c.text_muted)
+                    .wrap()
+                    .role("status"),
+            );
+        }
+        pay_block = pay_block
+            .child(
+                row()
+                    .w_full()
+                    .gap(10.0)
+                    .items_center()
+                    .flex_wrap()
+                    .child(text("Fill from Pay").font(k.ty.ui_medium).color(k.c.text_muted).grow(1.0))
+                    .child(btns),
+            )
+            .child(
+                text("Fills amount, source and frequency from Pay. Money never updates schedules automatically.")
+                    .font(k.ty.small)
+                    .color(k.c.text_muted)
+                    .wrap(),
+            );
+        d = d.field(pay_block);
     }
 
     // Row 1: Source + Amount each time.
@@ -352,10 +441,12 @@ fn schedule_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ScheduleForm) {
         d = d
             .field(
                 row().w_full().child(
-                    crate::ui::buttons::row_edit("Delete\u{2026}")
-                        .on_press(move |s: &mut App, _: &mut Tx| s.cashflow.schedule_delete = Some(id))
-                        .build(k)
-                        .key("cashflow/schedule/delete"),
+                    crate::ui::buttons::build_danger(
+                        crate::ui::buttons::row_danger("Delete\u{2026}")
+                            .on_press(move |s: &mut App, _: &mut Tx| s.cashflow.schedule_delete = Some(id)),
+                        k,
+                    )
+                    .key("cashflow/schedule/delete"),
                 ),
             )
             .submit("Save changes", |s: &mut App, tx: &mut Tx| {

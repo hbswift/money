@@ -131,7 +131,6 @@ fn stop(s: &App, k: &Kit, layer: &mut Vec<El>) {
     ConfirmDialog::new("backups/stop-dialog", format!("Stop copying backups to {name}?"), "")
         .open(true)
         .width(454.0)
-        .plain()
         .body(body)
         .confirm("Stop copying", |s: &mut App, _: &mut Tx| s.stop_copying())
         .on_cancel(|s: &mut App, _: &mut Tx| s.backups.stopping = false)

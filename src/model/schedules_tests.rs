@@ -6,7 +6,7 @@ fn d(y: i32, m: u32, day: u32) -> Date {
 }
 
 fn input(source: &str, cents: i64, cadence: Cadence, first: Date, end: Option<Date>) -> ScheduleInput {
-    ScheduleInput { source: source.into(), amount: Money::from_cents(cents), cadence, first_date: first, end_date: end }
+    ScheduleInput { source: source.into(), amount: Money::from_cents(cents), cadence, first_date: first, end_date: end, pay_link: None }
 }
 
 #[test]
@@ -120,8 +120,8 @@ fn preview_edit_preserves_phase_and_detects_orphaned_skip() {
 }
 
 #[test]
-fn schedule_round_trip_omits_unused_fields_and_raises_level_to_6() {
-    assert_eq!(crate::model::LEVEL, 6);
+fn schedule_round_trip_omits_unused_fields_and_raises_level_to_7() {
+    assert_eq!(crate::model::LEVEL, 7);
     let data = Data::new_file();
     let json = serde_json::to_string(&data).unwrap();
     assert!(!json.contains("income_schedules"));
@@ -130,6 +130,7 @@ fn schedule_round_trip_omits_unused_fields_and_raises_level_to_6() {
     let mut d2 = Data::new_file();
     let id = d2.add_income_schedule(input("Alex", 268_667, Cadence::EveryTwoWeeks, d(2026, 11, 20), None));
     let json2 = serde_json::to_string(&d2).unwrap();
+    assert!(!json2.contains("pay_link"));
     let back: Data = serde_json::from_str(&json2).unwrap();
     assert_eq!(back, d2);
     assert_eq!(back.income_schedule(id).unwrap().source, "Alex");
@@ -263,6 +264,7 @@ fn round2_model_invariants_malformed_exceptions_due_skip_and_duplicate_ids() {
             exceptions: Vec::new(),
             consumed_early: Vec::new(),
             pending_matches: Vec::new(),
+            pay_link: None,
         });
     }
     assert!(dup.upcoming_payments(d(2026, 11, 20), d(2026, 11, 21), d(2027, 12, 31)).is_empty());

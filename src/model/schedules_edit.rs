@@ -36,6 +36,7 @@ impl IncomeSchedule {
         updated.source = input.source.trim().to_owned();
         updated.amount = input.amount;
         updated.end_date = input.end_date;
+        updated.pay_link = input.pay_link;
         // Clear old exceptions while evaluating the new cadence/end so `updated.is_valid()`
         // reflects the new rule rather than stale exceptions about to be filtered below.
         updated.exceptions.clear();
@@ -315,6 +316,7 @@ impl IncomeSchedule {
             exceptions: Vec::new(),
             consumed_early: Vec::new(),
             pending_matches: Vec::new(),
+            pay_link: None,
         };
         self.shares_future_pattern(&probe, today)
     }
@@ -369,6 +371,7 @@ impl Data {
                 exceptions: Vec::new(),
                 consumed_early: Vec::new(),
                 pending_matches: Vec::new(),
+                pay_link: None,
             },
         };
         self.duplicate_schedule_for(&candidate, today, except)
@@ -389,6 +392,7 @@ impl Data {
             exceptions: Vec::new(),
             consumed_early: Vec::new(),
             pending_matches: Vec::new(),
+            pay_link: input.pay_link,
         });
         id
     }

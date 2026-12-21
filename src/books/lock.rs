@@ -390,6 +390,7 @@ fn password_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &PasswordForm) {
             .field(text(NO_RECOVERY).font(k.ty.ui).color(k.c.warning.fg).wrap().key("books/password/warning"));
     }
     d.error(f.error.clone())
+        .danger_submit(f.step == PasswordStep::Remove)
         .submit_enabled(!busy)
         .submit(if busy { "Working\u{2026}" } else { label }, |s: &mut App, _: &mut Tx| s.submit_password_form())
         .on_cancel(|s: &mut App, _: &mut Tx| {

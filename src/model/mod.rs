@@ -44,6 +44,7 @@ pub mod schedules;
 pub mod schedules_cadence;
 pub mod schedules_due;
 pub mod schedules_edit;
+pub mod schedules_pay;
 pub mod goals;
 pub mod grouping;
 pub mod month;
@@ -80,8 +81,9 @@ pub const VERSION: u32 = 2;
 /// amounts between snapshots, holding costs, goals and an inflation rate; 4: a reminder's
 /// answers kept from an earlier schedule; 5: a regular investment's starting amount
 /// (`InvestPlan::start`); 6: recurring income schedules (`income_schedules`) and a receipt's
-/// `scheduled_origin`.
-pub const LEVEL: u32 = 6;
+/// `scheduled_origin`; 7: an income schedule's remembered Pay origin
+/// (`IncomeSchedule::pay_link`).
+pub const LEVEL: u32 = 7;
 
 /// The whole saved document.
 ///
@@ -286,6 +288,9 @@ impl Data {
         }
         for sc in &mut self.income_schedules {
             sc.normalize_loaded();
+            if sc.pay_link.is_some_and(|l| !self.pay.people.iter().any(|p| p.id == l.person)) {
+                sc.pay_link = None;
+            }
         }
         self.next_id = self.next_id.max(self.max_record_id().saturating_add(1));
     }
@@ -311,6 +316,7 @@ impl Data {
             .chain(self.receipts.iter().map(|r| r.id.0))
             .chain(self.receipts.iter().filter_map(|r| r.scheduled_origin.map(|o| o.schedule.0)))
             .chain(self.income_schedules.iter().map(|s| s.id.0))
+            .chain(self.income_schedules.iter().filter_map(|s| s.pay_link.map(|l| l.person.0)))
             .chain(self.goals.iter().map(|g| g.id.0))
             .chain(self.pay.people.iter().flat_map(|p| {
                 std::iter::once(p.id.0).chain(p.lines.iter().map(|l| l.id.0)).chain(p.bonuses.iter().map(|b| b.id.0))

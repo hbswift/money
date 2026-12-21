@@ -185,7 +185,7 @@ pub fn past(s: &App, k: &Kit, p: &Person) -> El {
         let mut r = row()
             .key(format!("pay/salary-{}", from.iso()))
             .w_full()
-            .h(32.0)
+            .h(36.0)
             .gap(12.0)
             .items_center()
             .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
@@ -195,11 +195,12 @@ pub fn past(s: &App, k: &Kit, p: &Person) -> El {
             .child(text(change.unwrap_or_default()).font(tabular(k.ty.ui)).color(k.c.text_muted).w(64.0).align(Align::End));
         if !only {
             r = r.child(
-                buttons::row_edit("Remove")
-                    .on_press(move |s: &mut App, _: &mut Tx| s.remove_salary(from))
-                    .build(k)
-                    .label(format!("Remove the salary from {}", from.short()))
-                    .key(format!("pay/salary-{}/remove", from.iso())),
+                buttons::build_danger(
+                    buttons::row_danger("Remove").on_press(move |s: &mut App, _: &mut Tx| s.remove_salary(from)),
+                    k,
+                )
+                .label(format!("Remove the salary from {}", from.short()))
+                .key(format!("pay/salary-{}/remove", from.iso())),
             );
         }
         rows.push(r);

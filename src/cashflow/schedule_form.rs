@@ -5,7 +5,7 @@ use rune_kit::{Kit, SelectState};
 
 use crate::app::{App, Route};
 use crate::model::schedules::{
-    Cadence, CadenceKind, IncomeSchedule, OrphanedException, ScheduleInput, ScheduledOrigin,
+    Cadence, CadenceKind, IncomeSchedule, OrphanedException, PayLink, ScheduleInput, ScheduledOrigin,
     SecondDay, ordinal,
 };
 use crate::model::{Date, IncomeScheduleId, Money, PersonId};
@@ -37,6 +37,7 @@ pub struct ScheduleForm {
     pub duplicate_id: Option<IncomeScheduleId>,
     pub source_pick: usize,
     pub source_closed: bool,
+    pub pay_link: Option<PayLink>,
 }
 
 /// Confirmation state when editing a schedule would drop future exceptions (window 107).
@@ -87,6 +88,7 @@ impl ScheduleForm {
             duplicate_id: None,
             source_pick: 0,
             source_closed: false,
+            pay_link: None,
         }
     }
 
@@ -117,6 +119,7 @@ impl ScheduleForm {
             duplicate_id: None,
             source_pick: 0,
             source_closed: true,
+            pay_link: sc.pay_link,
         }
     }
 
@@ -178,7 +181,7 @@ impl App {
         self.fill_schedule_from_pay(person, tx);
     }
 
-    pub fn open_edit_schedule(&mut self, id: IncomeScheduleId, tx: &mut Tx) {
+    fn open_edit_schedule_focusing(&mut self, id: IncomeScheduleId, focus_key: impl Into<String>, tx: &mut Tx) {
         if self.read_only() || self.data.duplicate_schedule_ids().contains(&id) {
             return;
         }
@@ -189,30 +192,56 @@ impl App {
         self.cashflow.schedule_orphans = None;
         self.cashflow.schedule_today_dup = None;
         self.cashflow.schedule_form = Some(ScheduleForm::from_schedule(&sc, self.today));
-        tx.focus_when_shown(SOURCE_KEY, true);
+        tx.focus_when_shown(focus_key.into(), true);
+    }
+
+    pub fn open_edit_schedule(&mut self, id: IncomeScheduleId, tx: &mut Tx) {
+        self.open_edit_schedule_focusing(id, SOURCE_KEY, tx);
+    }
+
+    /// Opens Edit schedule from a row's Pay-changed notice, focusing that person's Fill from Pay
+    /// button when a positive take-home is available so one press fills the draft.
+    pub fn open_edit_schedule_from_pay(&mut self, id: IncomeScheduleId, person: PersonId, tx: &mut Tx) {
+        let key = if self.data.pay_link_for(person, self.today).is_some() {
+            format!("cashflow/schedule/pay-{person}")
+        } else {
+            SOURCE_KEY.to_owned()
+        };
+        self.open_edit_schedule_focusing(id, key, tx);
     }
 
     pub fn fill_schedule_from_pay(&mut self, person: PersonId, tx: &mut Tx) {
         let today = self.today;
         let Some(p) = self.data.pay.people.iter().find(|p| p.id == person) else { return };
-        let Some(amount) = self.data.payday_take_home(p, today).filter(|m| m.is_positive()) else { return };
+        let Some(link) = self.data.pay_link_for(person, today) else { return };
         let name = p.name.trim().to_owned();
-        let cad = Cadence::from_pay(p.frequency);
+        let cad = Cadence::from_pay(link.frequency);
         let f = form(self);
         f.source = TextDraft::new(&name);
         f.source_closed = true;
-        f.amount = AmountDraft::grouped(Some(amount));
+        f.amount = AmountDraft::grouped(Some(link.amount));
         let n = f.amount.edit.text.len();
         f.amount.edit.set_selection(0, n);
-        f.kind = cad.kind();
-        f.last_day = cad.is_last_day();
-        if let Cadence::TwiceAMonth { first, second } = cad {
-            f.twice_first = first;
-            f.twice_second = second;
+        if f.kind != cad.kind() {
+            f.kind = cad.kind();
+            f.last_day = cad.is_last_day();
+            if let Cadence::TwiceAMonth { first, second } = cad {
+                f.twice_first = first;
+                f.twice_second = second;
+            }
         }
+        f.pay_link = Some(link);
+        f.first_date.error = None;
         f.twice_error = None;
         f.duplicate_id = None;
         tx.focus_when_shown("cashflow/schedule/amount", true);
+    }
+
+    /// Clears the draft's remembered Pay link (takes effect on Save).
+    pub fn unlink_schedule_from_pay(&mut self) {
+        if let Some(f) = self.cashflow.schedule_form.as_mut() {
+            f.pay_link = None;
+        }
     }
 
     pub fn cancel_schedule_form(&mut self, tx: &mut Tx) {
@@ -384,7 +413,8 @@ impl App {
             Some(sc) if !phase_changed => sc.cadence,
             _ => cadence,
         };
-        let input = ScheduleInput { source, amount, cadence: effective_cadence, first_date: effective_first, end_date };
+        let pay_link = f.pay_link;
+        let input = ScheduleInput { source, amount, cadence: effective_cadence, first_date: effective_first, end_date, pay_link };
 
         if let Some(sc) = existing_sc {
             let (updated, orphaned) = sc.preview_edit_with_phase(today, &input, phase_changed);

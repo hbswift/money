@@ -267,15 +267,15 @@ run them first unless QA Home already has it.
 
 The first-launch screen from S-02 is showing.
 
-- **A-01** `[mac]` **Dock icon.** Look at Money's icon in the Dock. **Expect:** a dark
-  rounded square with a mint "M", the same size as its neighbours, with no light plate or
-  border behind it.
+- **A-01** `[mac]` **Dock icon.** Look at Money's icon in the Dock. **Expect:** a blue
+  rounded square with a white folded-ribbon "M", the same size as its neighbours, with no
+  light plate or border behind it.
 - **A-02** `[mac]` **About Money.** Money menu › About Money. Compare with
   `defaults read "$APP/Contents/Info" CFBundleShortVersionString` and `… CFBundleVersion`.
   **Expect:** the panel reads "Version <version> (<build>)" with those two values, and its
-  icon is the mint "M" (not noise, not a generic icon). Note both for the report. Close it.
+  icon is the white "M" on blue (not noise, not a generic icon). Note both for the report. Close it.
 - **A-03** `[mac]` **Small icon.** In Finder, show the folder holding `Money.app` in list
-  view. **Expect:** the 16-pixel icon beside "Money" is a recognisable dark tile with an
+  view. **Expect:** the 16-pixel icon beside "Money" is a recognisable blue tile with a white
   "M", not coloured noise.
 - **A-04** `[smoke]` **Menu bar.** Open each menu. **Expect:** Money (About Money,
   Settings… ⌘, , Hide, Quit ⌘Q); File (Add Bill… ⌘N, Add Income… ⌘I, Add Account… ⇧⌘N,
