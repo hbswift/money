@@ -16,11 +16,12 @@ use crate::ui::theme::{self, TILE_FIGURE, book_ink};
 use crate::ui::{ChangeText, card, headline};
 
 /// `narrow`: the window is near its smallest, so the figures step down a size.
-/// `page_w`: the page's width, for whether a tile has room for its small chart.
-pub fn row_of_tiles(s: &App, k: &Kit, narrow: bool, page_w: f32) -> El {
-    let tile_w = (page_w - 2.0 * 14.0) / 3.0;
-    let fig = if narrow { theme::display(21.0) } else { TILE_FIGURE };
-    let mut r = row().key("overview/tiles").w_full().gap(14.0).items_stretch();
+/// `layout`: the page's width, for whether a tile has room for its small chart.
+pub fn row_of_tiles(s: &App, k: &Kit, narrow: bool, layout: crate::ui::Layout) -> El {
+    let gap = layout.size(14.0, 24.0);
+    let tile_w = (layout.width - 2.0 * gap) / 3.0;
+    let fig = if narrow { theme::display(21.0) } else if layout.wide() { theme::display(layout.size(TILE_FIGURE.size, 43.0)) } else { TILE_FIGURE };
+    let mut r = row().key("overview/tiles").w_full().gap(gap).items_stretch();
     if s.data.bills.is_empty() {
         r = r.child(no_bills(k).grow(2.0).w(0.0));
     } else {
@@ -115,7 +116,8 @@ fn spending(s: &App, k: &Kit, scope: Scope, style: rune::TextStyle, narrow: bool
     if !narrow && room >= 96.0 {
         let months: Vec<f64> = d.monthly_totals_to_date(year, s.today, scope).iter().take(s.today.month() as usize).map(|m| m.to_units_f64()).collect();
         let ink = if scope == Scope::All { book_ink(k, s.book_color()) } else { theme::teal(k) };
-        top = top.child(mini_bars(&months, ink, 93.0, 35.0));
+        let scale = (style.size / TILE_FIGURE.size).max(1.0);
+        top = top.child(mini_bars(&months, ink, (93.0 * scale).min(room - 3.0), 35.0 * scale));
     }
     let mut body = col().w_full().gap(6.0).child(top).child(foot);
     if let Some((shown, full)) = context(s, scope) {
@@ -191,8 +193,10 @@ fn outlook(s: &App, k: &Kit, style: rune::TextStyle, tile_w: f32) -> El {
     let words = o.net_worth.format_whole(sym);
     let figure = headline(k, o.net_worth, sym, tile_w - 36.0, style.size);
     let mut top = row().w_full().gap(6.0).items_center().min_h(37.0).child(figure.grow(1.0).shrink());
-    if tile_w - 36.0 - rune::text::measure(&words, &[], style, None).0 > 86.0 {
-        top = top.child(crate::ui::graphics::fan(k, &o.annual));
+    let room = tile_w - 36.0 - rune::text::measure(&words, &[], style, None).0;
+    if room > 86.0 {
+        let scale = (style.size / TILE_FIGURE.size).max(1.0).min((room - 6.0) / 80.0);
+        top = top.child(crate::ui::graphics::fan(k, &o.annual, scale));
     }
     let mut body = col().w_full().gap(6.0).child(top).child(row().min_h(20.0).items_center().child(caption(k, scenario)));
     if o.has_range() {

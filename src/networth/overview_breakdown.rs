@@ -15,7 +15,8 @@ use crate::ui::{EmptyState, MoneyText, buttons, headline, icons};
 
 const ABOUT_CLASSES: &str = "Each column uses its own total. Only positive asset balances get a slice.\nTaxable is the starting label for Investment accounts. You can change the label or split a balance between two classes.\nClasses don\u{2019}t affect taxes, holdings or net worth.";
 
-pub(super) fn asset_breakdown(s: &App, k: &Kit, layer: &mut Vec<El>, report: &OverviewReport, width: f32, compact: bool) -> El {
+pub(super) fn asset_breakdown(s: &App, k: &Kit, layer: &mut Vec<El>, report: &OverviewReport, layout: crate::ui::Layout, compact: bool) -> El {
+    let width = layout.width;
     let sym = s.symbol();
     let all_pos = report.tier(Tier::Total).positive_assets;
     let liq_pos = report.tier(Tier::Liquid).positive_assets;
@@ -51,6 +52,20 @@ pub(super) fn asset_breakdown(s: &App, k: &Kit, layer: &mut Vec<El>, report: &Ov
         )
         .child(el().grow(1.0))
         .child(text(trail_note).font(k.ty.small).color(k.c.text_muted).wrap());
+
+    if layout.wide() {
+        let pad = layout.gap();
+        let table_w = width - super::summary::column(layout) - 3.0 * pad;
+        let size = layout.size(224.0, if s.data.snapshots.len() == 1 { 410.0 } else { 325.0 })
+            .min(table_w * 0.41);
+        let liquid = if liq_pos.is_positive() { wide_ring(s, k, report, true, size) } else { no_liquid_box(k, size) };
+        let rings = row().key("networth/overview/comparison").w_full().items_center()
+            .child(col().grow(1.0).w(0.0).items_center().child(wide_ring(s, k, report, false, size)))
+            .child(col().grow(1.0).w(0.0).items_center().child(liquid));
+        return crate::ui::card(k).key("networth/overview/breakdown").padding(pad).gap(pad)
+            .child(head).child(rings)
+            .child(classes_table(s, k, report, table_w, false, layout.size(0.0, 15.0)));
+    }
 
     // Measure widest formatted amount to decide wide (flanked rings + table) vs stacked layout.
     let widest_amt = report
@@ -115,11 +130,11 @@ pub(super) fn asset_breakdown(s: &App, k: &Kit, layer: &mut Vec<El>, report: &Ov
             .gap(if compact { 4.0 } else { 8.0 })
             .child(rings)
             .child(row().w_full().justify_center().child(k.focus_ring(jump, 2.0, 2.0)))
-            .child(classes_table(s, k, report, width, true))
+            .child(classes_table(s, k, report, width, true, 0.0))
     } else {
-        let all_ring = wide_ring(s, k, report, false);
+        let all_ring = wide_ring(s, k, report, false, 192.0);
         let liq_ring = if liq_pos.is_positive() {
-            wide_ring(s, k, report, true)
+            wide_ring(s, k, report, true, 192.0)
         } else {
             no_liquid_box(k, 192.0)
         };
@@ -129,7 +144,7 @@ pub(super) fn asset_breakdown(s: &App, k: &Kit, layer: &mut Vec<El>, report: &Ov
             .gap(24.0)
             .items_center()
             .child(all_ring)
-            .child(classes_table(s, k, report, wide_table_w, false).grow(1.0).w(0.0))
+            .child(classes_table(s, k, report, wide_table_w, false, 0.0).grow(1.0).w(0.0))
             .child(liq_ring)
     };
 
@@ -205,7 +220,7 @@ fn ring_slices(s: &App, k: &Kit, report: &OverviewReport, liquid: bool) -> (Vec<
     (parts, desc, single_only)
 }
 
-fn wide_ring(s: &App, k: &Kit, report: &OverviewReport, liquid: bool) -> El {
+fn wide_ring(s: &App, k: &Kit, report: &OverviewReport, liquid: bool, size: f32) -> El {
     let sym = s.symbol();
     let total = if liquid { report.tier(Tier::Liquid).positive_assets } else { report.tier(Tier::Total).positive_assets };
     let (parts, desc, single_only) = ring_slices(s, k, report, liquid);
@@ -214,11 +229,11 @@ fn wide_ring(s: &App, k: &Kit, report: &OverviewReport, liquid: bool) -> El {
         Some(only) => format!("{title} \u{b7} {only} only, {}", total.format(sym)),
         None => format!("{title}, {}", total.format(sym)),
     };
-    let size = 192.0;
+    let inside = (size * 0.7).floor();
     let mut center = col()
         .center()
-        .max_w(134.0)
-        .child(headline(k, total, sym, 134.0, 22.0).color(k.c.text_base))
+        .max_w(inside)
+        .child(headline(k, total, sym, inside, (size * 0.115).round()).color(k.c.text_base))
         .child(text(title).font(k.ty.small).color(k.c.text_muted).mt(2.0).single_line());
     if let Some(only) = single_only {
         center = center.child(text(format!("{only} only")).font(k.ty.small).color(k.c.text_muted).single_line());
@@ -231,7 +246,7 @@ fn wide_ring(s: &App, k: &Kit, report: &OverviewReport, liquid: bool) -> El {
         .role("img")
         .label(a11y_title)
         .description(desc.join("; "))
-        .children((!parts.is_empty()).then(|| ring(&parts, size, 22.0).absolute(0.0, 0.0)))
+        .children((!parts.is_empty()).then(|| ring(&parts, size, (size * 0.115).round()).absolute(0.0, 0.0)))
         .child(center)
 }
 
@@ -293,7 +308,7 @@ fn no_liquid_box(k: &Kit, size: f32) -> El {
         .child(text("Review accounts to see what counts.").font(k.ty.small).color(k.c.text_muted).align(Align::Center).wrap())
 }
 
-fn classes_table(s: &App, k: &Kit, report: &OverviewReport, table_w: f32, stacked: bool) -> El {
+fn classes_table(s: &App, k: &Kit, report: &OverviewReport, table_w: f32, stacked: bool, extra: f32) -> El {
     let sym = s.symbol();
     let small = |t: &str, end: bool| {
         let e = text(t.to_owned()).font(k.ty.small).color(k.c.text_muted).single_line();
@@ -373,7 +388,7 @@ fn classes_table(s: &App, k: &Kit, report: &OverviewReport, table_w: f32, stacke
     let amt_w = if stacked {
         ((table_w - 50.0) * 0.28).clamp(84.0, 124.0)
     } else {
-        ((table_w - 56.0) / 3.45).clamp(108.0, 156.0)
+        ((table_w - 56.0) / 3.45).clamp(108.0, 156.0 + 9.0 * extra)
     };
     let header = row()
         .w_full()
@@ -412,7 +427,7 @@ fn classes_table(s: &App, k: &Kit, report: &OverviewReport, table_w: f32, stacke
         let btn = row()
             .key(format!("networth/overview/class-{}", class.id()))
             .w_full()
-            .h(38.0)
+            .h(38.0 + extra)
             .gap(if stacked { 6.0 } else { 10.0 })
             .px(if stacked { 4.0 } else { 7.0 })
             .items_center()
@@ -442,7 +457,7 @@ fn classes_table(s: &App, k: &Kit, report: &OverviewReport, table_w: f32, stacke
         let sum_row = row()
             .key("networth/overview/classes-total")
             .w_full()
-            .h(30.0)
+            .h(30.0 + extra)
             .gap(10.0)
             .px(7.0)
             .mt(2.0)

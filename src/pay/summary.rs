@@ -8,12 +8,13 @@ use crate::model::pay::{Breakdown, Person};
 use crate::model::Money;
 use crate::ui::{MoneyText, card, headline, headline_label, icons, percent, series_color, theme};
 
-pub(super) fn payday(s: &App, k: &Kit, p: &Person, b: &Breakdown, width: f32) -> El {
+pub(super) fn payday(s: &App, k: &Kit, p: &Person, b: &Breakdown, layout: crate::ui::Layout) -> El {
+    let width = layout.width;
     let sym = s.symbol();
     let compact = width < 797.0;
-    let left_w = if compact { width } else { (width * 0.332).clamp(250.0, 402.0) };
+    let left_w = if layout.wide() { width * 0.32 } else if compact { width } else { (width * 0.332).clamp(250.0, 402.0) };
     let pay = p.per_period(b.take_home);
-    let amount = headline_label(k, Some(pay), &pay.format(sym), &pay.format_compact(sym), left_w - 2.0, 42.0)
+    let amount = headline_label(k, Some(pay), &pay.format(sym), &pay.format_compact(sym), left_w - 2.0, layout.size(42.0, 64.0))
         .key("pay/paycheck").label(format!("Each payday: {}", pay.format(sym)));
     let title = format!("{}’s take-home pay", p.name);
     let n = p.frequency.per_year();
@@ -49,7 +50,7 @@ pub(super) fn payday(s: &App, k: &Kit, p: &Person, b: &Breakdown, width: f32) ->
         .child(text("Annual salary").font(k.ty.ui_medium).color(k.c.text_base))
         .child(salary).child(el().grow(1.0))
         .child(crate::ui::buttons::link(k, "pay/change-salary", "Change salary".into(), |s: &mut App, _| s.open_change_salary()));
-    let right = col().min_w(0.0).gap(10.0).child(head).child(shares(k, sym, b));
+    let right = col().min_w(0.0).gap(10.0).child(head).child(shares(k, sym, b, layout));
     let main = if compact {
         col().gap(16.0).child(left).child(right.w_full())
     } else {
@@ -58,14 +59,14 @@ pub(super) fn payday(s: &App, k: &Kit, p: &Person, b: &Breakdown, width: f32) ->
     main.key("pay/person").w_full().pb(22.0).border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
 }
 
-fn shares(k: &Kit, sym: &str, b: &Breakdown) -> El {
+fn shares(k: &Kit, sym: &str, b: &Breakdown, layout: crate::ui::Layout) -> El {
     let parts = [
         ("pay/take-home", "Take-home pay", b.take_home, series_color(k, 0)),
         ("pay/taxes", "Taxes", b.taxes, series_color(k, 2)),
         ("pay/deductions", "Deductions", b.before_tax + b.after_tax, series_color(k, 1)),
     ];
     let mut labels = row().w_full().items_start().gap(8.0).flex_wrap();
-    let mut bar = row().w_full().h(13.0).gap(3.0).clip_rounded(6.5).a11y_hidden();
+    let mut bar = row().w_full().h(layout.size(13.0, 26.0)).gap(3.0).clip_rounded(6.5).a11y_hidden();
     let mut body = col().w_full().gap(10.0);
     for (i, (key, title, amount, ink)) in parts.into_iter().enumerate() {
         let ratio = if b.gross.is_positive() { amount.to_units_f64() / b.gross.to_units_f64() } else { 0.0 };
@@ -75,7 +76,7 @@ fn shares(k: &Kit, sym: &str, b: &Breakdown) -> El {
         let share = if b.gross.is_positive() { format!("{title} · {}", percent(ratio)) } else { title.to_owned() };
         let label = if i == 0 { "Take-home a year" } else { title };
         let amount_line = MoneyText::new(amount, sym).whole().compact_if_huge().align_start()
-            .style(theme::body(15.0, 595.0, 20.0)).build(k).help(amount.format(sym));
+            .style(theme::body(layout.size(15.0, 24.0), 595.0, layout.size(20.0, 31.0))).build(k).help(amount.format(sym));
         let leg = row().key(key).gap(6.0).items_start().label(format!("{label}: {}", amount.format(sym)))
             .child(el().size(8.0, 8.0).radius(4.0).mt(5.0).fill(ink))
             .child(col().gap(3.0)

@@ -104,7 +104,8 @@ pub(super) fn figure(s: &App, k: &Kit, key: &str, value: Money, width: f32, size
 
 /// The figures strip. The totals include every bill in the period; a future bill must not be
 /// presented as spending "through today".
-pub fn strip(s: &App, d: &Data, k: &Kit, w: &Window, width: f32) -> El {
+pub fn strip(s: &App, d: &Data, k: &Kit, w: &Window, layout: crate::ui::Layout) -> El {
+    let width = layout.width;
     let sym = s.symbol();
     let scope = s.expenses.scope;
     let compact = width < 785.0;
@@ -134,17 +135,17 @@ pub fn strip(s: &App, d: &Data, k: &Kit, w: &Window, width: f32) -> El {
     let column = (width - rules * (2.0 * padding + 1.0)) / weights.iter().sum::<f32>();
     let stat = |key: &str, title: &str, label: &str, value: Money, under: El, index: usize| {
         let major = index == 0;
-        let size = match (major, compact) { (true, false) => 38.0, (false, false) => 32.0, (_, true) => 28.0 };
+        let size = match (major, compact) { (true, false) => layout.size(38.0, 54.0), (false, false) => layout.size(32.0, 46.0), (_, true) => 28.0 };
         let weight = weights[index];
         let amount = figure(s, k, key, value, column * weight - 3.0, size);
         col().key(key.to_owned()).label(format!("{label}: {}", value.format(sym)))
             .grow(weight).w(0.0).min_w(0.0).gap(3.0)
             .child(text(title.to_owned()).font(theme::body(13.5, 500.0, 19.0)).color(k.c.text_muted).single_line().truncate())
-            .child(row().w_full().h(if compact { 36.0 } else { 44.0 }).items_center()
+            .child(row().w_full().h(if compact { 36.0 } else { layout.size(44.0, 68.0) }).items_center()
                 .child(if value.is_negative() { amount.color(crate::ui::loss(k)) } else { amount }))
             .child(under)
     };
-    let rule = || rune::el().w(1.0).h(if compact { 92.0 } else { 85.0 }).mx(padding).fill(k.c.border_weak).a11y_hidden();
+    let rule = || rune::el().w(1.0).h(if compact { 92.0 } else { layout.size(85.0, 109.0) }).mx(padding).fill(k.c.border_weak).a11y_hidden();
     let (average, months) = d.average_in(w, s.today, scope);
     let mut over = format!("Average over {}", crate::model::book::plural(months as usize, "month"));
     if !w.choice.is_calendar() && let Some(since) = d.tracked_since(w) {
@@ -187,7 +188,7 @@ pub fn strip(s: &App, d: &Data, k: &Kit, w: &Window, width: f32) -> El {
 
 /// The month bars with the same days a year earlier as ticks: twelve for a calendar year,
 /// every month the period touches otherwise.
-pub fn monthly(s: &App, d: &Data, k: &Kit, w: &Window, room: f32) -> El {
+pub fn monthly(s: &App, d: &Data, k: &Kit, w: &Window, room: f32, height: f32) -> El {
     let scope = s.expenses.scope;
     let sym = s.symbol();
     let buckets = d.months_in(w, scope);
@@ -208,7 +209,7 @@ pub fn monthly(s: &App, d: &Data, k: &Kit, w: &Window, room: f32) -> El {
         .label(format!("{what} by month, {range}"))
         .months(months).names("Utilities", "Other spending")
         .colors(ink, other)
-        .height(145.0)
+        .height(height)
         .hovered(selected)
         .on_hover(|s: &mut App, i| s.expenses.hover = i)
         .on_focus(|s: &mut App, i| {

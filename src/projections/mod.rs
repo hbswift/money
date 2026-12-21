@@ -416,12 +416,19 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         .build(k)
         .key("projections/new-scenario");
     let header = header.subtitle(subtitle).action(add).fixed_row(view_row(s, k, Some(chart::horizon(s, k))));
-    let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
-    let page_w = crate::ui::page_width(cx.window_size().0, sidebar);
+    let layout = crate::ui::Layout::new(s, cx);
+    let page_w = layout.width;
     let wide = page_w >= 875.0;
-    let chart = chart::build(s, k, layer, (&projections, &nominal), snapshot.date, page_w);
-    let assumptions = assumptions::build(s, k, layer, &projections);
+    let plot_w = if layout.wide() { (page_w * 0.55).round() } else { page_w };
+    let chart = chart::build(s, k, layer, (&projections, &nominal), snapshot.date, plot_w, layout);
+    let assumptions = assumptions::build(s, k, layer, &projections, layout);
     let summary = milestones::summary(s, k, &projections, snapshot.date);
+    if layout.wide() {
+        let detail = milestones::build(s, k, &projections, snapshot.date, plot_w);
+        let result = rune::col().gap(layout.gap()).child(chart).child(summary.w_full()).child(detail);
+        let work = layout.columns(result, plot_w, assumptions).key("projections/lower");
+        return header.over(layout.page(k, "projections", layout.gap(), [work]));
+    }
     let lower = if wide {
         rune::row().gap(38.0).items_start().child(summary.grow(0.77).w(0.0)).child(assumptions.grow(1.23).w(0.0))
     } else {

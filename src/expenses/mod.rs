@@ -350,8 +350,8 @@ fn spending(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El) ->
         .build(k);
         return header.over(page(k, "expenses", [empty]));
     }
-    let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
-    let page_w = crate::ui::page_width(cx.window_size().0, sidebar);
+    let layout = crate::ui::Layout::new(s, cx);
+    let page_w = layout.width;
     let compact = page_w < 682.0;
     let mut sections = Vec::new();
     // What a bill's edit or delete did to a reminder ("… is open again") is said where it
@@ -380,17 +380,25 @@ fn spending(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El) ->
     if !w.choice.is_calendar() && has {
         sections.push(period::date_line(s, d, k, layer, &w, compact));
     }
-    sections.push(summary::strip(s, d, k, &w, page_w).description(subtitle));
+    sections.push(summary::strip(s, d, k, &w, layout).description(subtitle));
     if has {
-        let monthly = summary::monthly(s, d, k, &w, if page_w >= 833.0 { page_w * 1.42 / 2.42 - 16.0 } else { page_w });
-        let yoy = tables::year_over_year(s, d, k, layer, &w);
+        let room = if layout.wide() { (page_w * 0.415).round() }
+            else if page_w >= 833.0 { page_w * 1.42 / 2.42 - 16.0 } else { page_w };
+        let monthly = summary::monthly(s, d, k, &w, room, layout.size(145.0, 330.0));
+        let yoy = tables::year_over_year(s, d, k, layer, &w, layout);
+        if layout.wide() {
+            let charts = rune::col().key("expenses/charts").gap(layout.gap()).child(monthly.w_full()).child(yoy.w_full());
+            let list = bills::lower(s, d, k, layer, &w, page_w - room - layout.gap(), layout);
+            sections.push(layout.columns(charts, room, list));
+            return header.over(layout.page(k, "expenses", layout.gap(), sections));
+        }
         sections.push(if page_w >= 833.0 {
             row().key("expenses/charts").w_full().gap(38.0).items_start()
                 .child(monthly.grow(1.42).w(0.0)).child(yoy.grow(1.0).w(0.0))
         } else {
             rune::col().key("expenses/charts").w_full().gap(22.0).child(monthly.w_full()).child(yoy.w_full())
         });
-        sections.push(bills::lower(s, d, k, layer, &w, page_w));
+        sections.push(bills::lower(s, d, k, layer, &w, page_w, layout));
     } else if ui.tags.is_active() {
         sections.push(tags::nothing_tagged(s, k, &w));
     } else {

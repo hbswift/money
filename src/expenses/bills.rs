@@ -34,7 +34,7 @@ pub fn selected(s: &App, shown: &[BillId]) -> Option<BillId> {
 
 /// The list and the grid share the year, scope and tag choices. Category
 /// and free-text filters are local to the list.
-pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &crate::model::spending::Window, width: f32) -> El {
+pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &crate::model::spending::Window, width: f32, layout: crate::ui::Layout) -> El {
     let within = w.in_words();
     let ui = &s.expenses;
     let compact = width < 682.0;
@@ -66,13 +66,16 @@ pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &crate::model::
                 .child(el().grow(1.0)).child(row().gap(12.0).items_center().children(controls)).child(export.clone())
         }
     };
+    let lower = |gap: f32| {
+        let body = col().key("expenses/lower").w_full().gap(gap);
+        if layout.wide() { body } else { body.mt(3.0).pt(19.0).border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base) }
+    };
     if ui.payees_tab {
         let ranking = super::payees::ranking(s, d, w);
         let count = text(super::payees::count_words(&ranking)).font(k.ty.small).color(k.c.text_muted).single_line();
         let head = lay(Some(count), None, vec![filter(s, d, k, layer, w), super::payees::search(s, k)]);
         let body = super::payees::list(s, d, k, w, ranking, width);
-        return col().key("expenses/lower").w_full().mt(3.0).pt(19.0).gap(13.0)
-            .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base).child(head).child(body);
+        return lower(13.0).child(head).child(body);
     }
     let (head, body) = if ui.grid_tab {
         (lay(None, None, tags.into_iter().collect()), super::tables::grid(s, d, k, w, width))
@@ -115,7 +118,7 @@ pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &crate::model::
             };
             list = list.child(text(words).font(k.ty.ui).color(k.c.text_muted).wrap().key("expenses/bills/none").py(18.0));
         } else {
-            list = list.child(table(s, k, &ids, width));
+            list = list.child(table(s, k, &ids, width, layout));
         }
         let mut hint = row().w_full().items_center().gap(8.0)
             .child(text("Select a bill to edit or delete it. Double-click or press Return to edit.")
@@ -123,8 +126,7 @@ pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &crate::model::
         if current.is_none() { hint = hint.child(actions(k, None)); }
         (head, list.child(hint))
     };
-    col().key("expenses/lower").w_full().mt(3.0).pt(19.0).gap(10.0)
-        .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base).child(head).child(body)
+    lower(10.0).child(head).child(body)
 }
 
 /// A drill's line: a budget's (the category chip, removable; the dates; the way back to
@@ -224,7 +226,7 @@ fn filter(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &crate::model::spe
 
 /// `width`: the room the table has, which the Tags column gives way to in a narrow window
 /// so the amounts stay in view.
-fn table(s: &App, k: &Kit, ids: &[BillId], width: f32) -> El {
+fn table(s: &App, k: &Kit, ids: &[BillId], width: f32, layout: crate::ui::Layout) -> El {
     let d = &s.data;
     // Positions in `data.bills`, so cells look bills up without searching.
     let pos: HashMap<BillId, usize> = d.bills.iter().enumerate().map(|(i, b)| (b.id, i)).collect();
@@ -237,7 +239,7 @@ fn table(s: &App, k: &Kit, ids: &[BillId], width: f32) -> El {
         header_font: theme::body(12.5, 475.0, 18.0), text: k.c.text_base, selected: theme::selected(k),
         rule: k.c.border_weak, ..theme::table_style(k)
     };
-    let height = style.header_height + style.row_height * count.min(VISIBLE_ROWS) as f32 + 2.0;
+    let height = style.header_height + style.row_height * count.min(layout.size(VISIBLE_ROWS as f32, 20.0) as usize) as f32 + 2.0;
     let kit = k.clone();
     let symbol = s.symbol().to_owned();
     let (cells, ids_of) = (rows.clone(), rows);

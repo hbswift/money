@@ -28,7 +28,7 @@ use rune_kit::Kit;
 pub use scenes::SCENES;
 
 use crate::app::{App, Route};
-use crate::ui::{Screen, TopBar, buttons, icons, page};
+use crate::ui::{Screen, TopBar, buttons, icons};
 
 /// Overview's transient view state.
 #[derive(Default)]
@@ -56,13 +56,12 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, _layer: &mut Vec<El>) -> Screen 
     if let Some(reminder) = net_worth::stale_reminder(s, k) {
         blocks.push(reminder);
     }
-    let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
-    let page_w = crate::ui::page_width(cx.window_size().0, sidebar);
-    blocks.push(net_worth::block(s, k, page_w));
-    blocks.push(tiles::row_of_tiles(s, k, cx.window_size().0 - sidebar < 820.0, page_w));
-    blocks.extend(month::view(s, k, page_w));
-    blocks.extend(lists::view(s, k, page_w));
-    bar.over(page(k, "overview", blocks))
+    let layout = crate::ui::Layout::new(s, cx);
+    blocks.push(net_worth::block(s, k, layout));
+    blocks.push(tiles::row_of_tiles(s, k, layout.width + crate::ui::theme::PAGE_PAD * 2.0 < 820.0, layout));
+    blocks.extend(month::view(s, k, layout.width));
+    blocks.extend(lists::view(s, k, layout));
+    bar.over(layout.page(k, "overview", layout.gap(), blocks))
 }
 
 /// Follow the period and scope of a dashboard figure, even after visiting

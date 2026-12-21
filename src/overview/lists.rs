@@ -15,9 +15,11 @@ use crate::ui::{MoneyText, badges, icons, theme};
 
 pub(super) const ROWS: usize = 4;
 
-pub fn view(s: &App, k: &Kit, width: f32) -> Option<El> {
-    let changes = changes(s, k);
-    let bills = bills(s, k);
+pub fn view(s: &App, k: &Kit, layout: crate::ui::Layout) -> Option<El> {
+    let width = layout.width;
+    let count = layout.size(ROWS as f32, 9.0) as usize;
+    let changes = changes(s, k, count);
+    let bills = bills(s, k, count);
     if changes.is_none() && bills.is_none() {
         return None;
     }
@@ -75,9 +77,9 @@ fn movement(k: &Kit, sym: &str, to: Money, change: Money, debt: bool) -> El {
         .build(k).help(hint.clone()).description(hint)
 }
 
-fn changes(s: &App, k: &Kit) -> Option<El> {
+fn changes(s: &App, k: &Kit, count: usize) -> Option<El> {
     let d = &s.data;
-    let rows = d.biggest_changes(ROWS);
+    let rows = d.biggest_changes(count);
     let prev = d.previous_snapshot()?.date;
     if rows.is_empty() {
         return None;
@@ -87,7 +89,7 @@ fn changes(s: &App, k: &Kit) -> Option<El> {
     let lines: Vec<El> = if by_place {
         // A place's assets and its debts are separate lines; the debt one says "owed" and
         // follows the debt rule (a drop is good).
-        let places = d.biggest_place_changes(ROWS);
+        let places = d.biggest_place_changes(count);
         let n = places.len();
         let line_of = |(i, p): (usize, &crate::model::places::PlaceChange)| {
             let half = if p.liability { "liabilities" } else { "assets" };
@@ -130,9 +132,9 @@ fn changes(s: &App, k: &Kit) -> Option<El> {
     Some(c.children(lines))
 }
 
-fn bills(s: &App, k: &Kit) -> Option<El> {
+fn bills(s: &App, k: &Kit, count: usize) -> Option<El> {
     let d = &s.data;
-    let latest = d.latest_bills(ROWS);
+    let latest = d.latest_bills(count);
     if latest.is_empty() {
         return None;
     }

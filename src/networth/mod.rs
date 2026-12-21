@@ -286,16 +286,19 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         let banner = crate::prices::banner(s, k);
         return header.over(page(k, "networth", banner.into_iter().chain(prompt).chain([unrecorded(s, k)])));
     }
-    let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
-    let width = crate::ui::page_width(cx.window_size().0, sidebar);
-    let fit = table::Fit::for_width(width);
+    let layout = crate::ui::Layout::new(s, cx);
+    let width = layout.width;
+    let beside = layout.wide() && s.networth.tab != Tab::Overview;
+    let table_width = if beside { width - summary::column(layout) - layout.gap() } else { width };
+    let fit = table::Fit::for_width(table_width, layout);
     let overview_report = (s.networth.tab == Tab::Overview).then(|| d.net_worth_overview()).flatten();
     let picked_to = table::picked(s).map(|(_, to)| to);
     let is_latest_overview = overview_report.as_ref().is_some_and(|r| picked_to.is_none_or(|to| to == r.snapshot_id));
     let blank_latest_overview = is_latest_overview && overview_report.as_ref().is_some_and(|r| r.recorded_count == 0);
-    let ledger = match s.networth.tab {
+    let mut top_summary = (!blank_latest_overview).then(|| summary::block(s, k, layout, overview_report.as_ref()));
+    let mut ledger = match s.networth.tab {
         Tab::Overview => match &overview_report {
-            Some(rep) => overview::view(s, k, layer, width, rep),
+            Some(rep) => overview::view(s, k, layer, layout, rep, &mut top_summary),
             None => rune::col(),
         },
         Tab::Accounts => {
@@ -316,9 +319,11 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         Tab::Holdings => portfolio::view(s, k, layer, width < 682.0),
     };
     let banner = crate::prices::banner(s, k);
-    let top_summary = (!blank_latest_overview).then(|| summary::block(s, k, width, overview_report.as_ref()));
-    let gap = if s.networth.tab == Tab::Overview && width < 760.0 { 8.0 } else if s.networth.tab == Tab::Overview { 14.0 } else { crate::ui::theme::SECTION_GAP };
-    header.fixed_row(view_row(s, k)).over(crate::ui::page_gapped(k, "networth", gap, banner.into_iter().chain(top_summary).chain([ledger])))
+    if beside && let Some(summary) = top_summary.take() {
+        ledger = layout.columns(summary, summary::column(layout), ledger);
+    }
+    let gap = if layout.wide() { layout.gap() } else if s.networth.tab == Tab::Overview && width < 760.0 { 8.0 } else if s.networth.tab == Tab::Overview { 14.0 } else { crate::ui::theme::SECTION_GAP };
+    header.fixed_row(view_row(s, k)).over(layout.page(k, "networth", gap, banner.into_iter().chain(top_summary).chain([ledger])))
 }
 
 fn header(s: &App, k: &Kit) -> TopBar {

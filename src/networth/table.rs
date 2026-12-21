@@ -58,12 +58,14 @@ pub struct Fit {
     pub pct: bool,
     amount: f32,
     change: f32,
+    pub row_extra: f32,
 }
 
 impl Fit {
-    pub fn for_width(w: f32) -> Fit {
+    pub fn for_width(w: f32, layout: crate::ui::Layout) -> Fit {
         let (amount, change) = if w >= 890.0 { (133.0, 126.0) } else if w >= 555.0 { (112.0, 106.0) } else { (103.0, 99.0) };
-        Fit { trend: w >= 820.0, pct: w >= 700.0, amount, change }
+        let row_extra = layout.size(0.0, 17.0);
+        Fit { trend: w >= 820.0, pct: w >= 700.0, amount: amount + row_extra, change: change + row_extra, row_extra }
     }
 }
 
@@ -226,7 +228,7 @@ fn total_row(s: &App, k: &Kit, c: &Cols, (key, title, note): (&str, &str, Option
         .key(key.to_owned())
         .w_full()
         .px(PAD)
-        .h(if last { 34.0 } else { 31.0 })
+        .h(c.fit.row_extra + if last { 34.0 } else { 31.0 })
         .gap(12.0)
         .items_center()
         .radius(8.0)
@@ -265,7 +267,7 @@ fn account_row(s: &App, k: &Kit, c: &Cols, a: &Account, (from, to, carried): (Op
     }
     let trend = c.fit.trend.then(|| {
         let values: Vec<f64> = s.data.balance_trend(a.id, c.to, 12).iter().map(|m| m.to_units_f64()).collect();
-        row().w(TREND_W).justify_center().child(sparkline(&values, theme::book_ink(k, s.book_color()), 76.0, 17.0))
+        row().w(TREND_W).justify_center().child(sparkline(&values, theme::book_ink(k, s.book_color()), 76.0, 17.0 + c.fit.row_extra * 0.5))
     });
     let said = match to.or(from) {
         Some(m) if a.is_liability() => format!("{}, {}", a.name, crate::ui::owed_words(m, sym)),
@@ -277,7 +279,7 @@ fn account_row(s: &App, k: &Kit, c: &Cols, a: &Account, (from, to, carried): (Op
         .w_full()
         .pl(PAD + indent)
         .pr(PAD)
-        .h(32.0)
+        .h(32.0 + c.fit.row_extra)
         .gap(12.0)
         .items_center()
         .child(el().pin(Some(PAD + indent + 26.0), None, Some(PAD), Some(0.0)).h(1.0).fill(k.c.border_weak).a11y_hidden())

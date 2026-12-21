@@ -18,7 +18,7 @@ const MONTHLY_W: f32 = 104.0;
 const END_W: f32 = 89.0;
 const GAP: f32 = 16.0;
 
-pub fn build(s: &App, k: &Kit, layer: &mut Vec<El>, projections: &[Projection]) -> El {
+pub fn build(s: &App, k: &Kit, layer: &mut Vec<El>, projections: &[Projection], layout: crate::ui::Layout) -> El {
     let Some(scenario) = s.edited_scenario() else { return el() };
     let projection = projections.iter().find(|p| p.scenario == scenario.id);
     let head = row()
@@ -40,7 +40,7 @@ pub fn build(s: &App, k: &Kit, layer: &mut Vec<El>, projections: &[Projection]) 
         .color(k.c.text_muted)
         .wrap();
     col().key("projections/assumptions").min_w(0.0)
-        .child(head).child(table(s, k, scenario, projection)).child(editing.mt(14.0))
+        .child(head).child(table(s, k, scenario, projection, layout)).child(editing.mt(14.0))
 }
 
 pub(super) fn picker(s: &App, k: &Kit, edited: &Scenario, layer: &mut Vec<El>, (key, label): (&'static str, &str)) -> El {
@@ -100,7 +100,7 @@ fn menu(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     m.build(k, layer)
 }
 
-fn table(s: &App, k: &Kit, sc: &Scenario, p: Option<&Projection>) -> El {
+fn table(s: &App, k: &Kit, sc: &Scenario, p: Option<&Projection>, layout: crate::ui::Layout) -> El {
     let group = |kind: AccountKind| {
         let accounts: Vec<&Account> = s.data.active_accounts().filter(|a| a.kind() == kind).collect();
         if accounts.is_empty() {
@@ -122,7 +122,7 @@ fn table(s: &App, k: &Kit, sc: &Scenario, p: Option<&Projection>) -> El {
             .child(heading(k, monthly).w(MONTHLY_W).align(Align::End))
             .child(heading(k, &format!("In {end_year}")).w(END_W).align(Align::End));
         let key = if kind == AccountKind::Asset { "projections/assets" } else { "projections/liabilities" };
-        let mut c = col().key(key).w_full().child(head);
+        let mut c = col().key(key).w_full().gap(layout.size(0.0, 16.0)).child(head);
         if !s.data.uses_places() {
             return Some(c.children(accounts.into_iter().map(|a| account_row(s, k, sc, a, p))));
         }

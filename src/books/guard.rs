@@ -128,7 +128,7 @@ pub fn banner(s: &App, k: &Kit) -> Option<El> {
                 .children(exported(s, k)),
         )
         .child(export_button(k, "books/newer/export"));
-    let width = theme::PAGE_MAX_W - 2.0 * theme::PAGE_PAD;
+    let width = crate::ui::layout::CONTENT_MAX;
     Some(col().w_full().items_center().px(theme::PAGE_PAD).pt(4.0).pb(10.0).child(line.max_w(width)))
 }
 

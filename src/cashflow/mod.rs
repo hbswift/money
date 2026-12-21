@@ -385,15 +385,15 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         }
     }
 
-    let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
-    let width = crate::ui::page_width(cx.window_size().0, sidebar);
+    let layout = crate::ui::Layout::new(s, cx);
+    let width = layout.width;
     let compact = width < 682.0;
     let schedules_compact = width < 880.0;
     let mut sections = match s.cashflow.view {
-        View::Months => months::page(s, k, compact),
+        View::Months => months::page(s, k, layout, compact),
         View::Income => income::page(s, k, layer, compact),
         View::Schedules => schedules_view::page(s, k, layer, schedules_compact),
-        View::Next12Months => ahead::page(s, k, layer, width, compact),
+        View::Next12Months => ahead::page(s, k, layer, layout, compact),
     };
     if matches!(s.cashflow.view, View::Months | View::Income) && s.cashflow.outside.is_some() {
         sections.insert(0, row().key("cashflow/outside").w_full().gap(10.0).items_center().role("status")
@@ -406,7 +406,11 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         View::Schedules => if compact { 9.0 } else { 20.0 },
         _ => if compact { 13.0 } else { 20.0 },
     };
-    header.over(page_gapped(k, "cashflow", gap, sections))
+    if layout.wide() && matches!(s.cashflow.view, View::Months | View::Next12Months) {
+        header.over(layout.page(k, "cashflow", layout.gap(), sections))
+    } else {
+        header.over(page_gapped(k, "cashflow", gap, sections))
+    }
 }
 
 impl App {
@@ -458,4 +462,20 @@ impl Ui {
             || self.change_payment.is_some()
             || self.schedules_choose_month.is_some()
     }
+}
+
+/// Both monthly views place their totals next to the same table area.
+fn totals_width(layout: crate::ui::Layout) -> f32 {
+    (layout.width * 0.28).round()
+}
+
+fn totals_column(k: &Kit, layout: crate::ui::Layout, key: &str, figures: impl IntoIterator<Item = El>) -> El {
+    let mut column = crate::ui::card(k).key(key.to_owned()).padding(layout.gap()).gap(layout.gap());
+    for (i, figure) in figures.into_iter().enumerate() {
+        if i > 0 {
+            column = column.child(rune::el().w_full().h(1.0).fill(k.c.border_weak).a11y_hidden());
+        }
+        column = column.child(figure);
+    }
+    column
 }
