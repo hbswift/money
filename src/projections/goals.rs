@@ -128,7 +128,7 @@ pub fn percent_words(tenths: i64) -> String {
     crate::model::income::rate_words(tenths)
 }
 
-/// The net-worth question: amount, horizon, one row per scenario, the switch.
+/// The net-worth question: amount, one row per scenario, and the Today's money switch.
 fn question(s: &App, k: &Kit, layer: &mut Vec<El>, projections: &[Projection], start: Date, compact: bool) -> El {
     let sym = s.symbol();
     let typed = s.projections.goals.target.clone().unwrap_or_else(|| draft(quick_target(s)));

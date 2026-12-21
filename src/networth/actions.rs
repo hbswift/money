@@ -105,6 +105,7 @@ impl App {
                 d.update_account(id, &name, category);
                 d.set_place(id, &place);
             });
+            self.clear_stale_holding_kind();
         }
         self.networth.edit = None;
         true
@@ -124,6 +125,7 @@ impl App {
             }
         }
         self.edit(|d| d.set_archived(id, archived));
+        self.clear_stale_holding_kind();
         self.networth.edit = None;
     }
 
@@ -136,6 +138,14 @@ impl App {
     pub fn confirm_delete_account(&mut self) {
         if let Some(id) = self.networth.delete_account.take() {
             self.edit(|d| d.delete_account(id));
+            self.clear_stale_holding_kind();
+        }
+    }
+
+    /// Clears a stale Holdings kind filter once no eligible holdings remain in the book.
+    pub(super) fn clear_stale_holding_kind(&mut self) {
+        if !self.data.has_portfolio() {
+            self.networth.portfolio.kind = None;
         }
     }
 

@@ -79,7 +79,11 @@ impl App {
             // page goes when it is deleted, the id left as it was), the person Pay shows.
             account: self.networth.account.filter(|id| self.data.account(*id).is_some()),
             networth_tab: self.networth.tab,
-            holding_kind: self.networth.portfolio.kind,
+            holding_kind: self.networth.portfolio.kind.filter(|_| {
+                self.networth.account.is_none()
+                    && self.networth.portfolio.group.is_none()
+                    && self.data.has_portfolio()
+            }),
             holdings_by: self.networth.portfolio.by,
             cost_view: self.networth.cost_view,
             expenses: self.expenses.view,

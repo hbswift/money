@@ -1,6 +1,6 @@
 //! The chart: every scenario's net worth over the horizon, each line named at its end with its
 //! figure and the spread between them shaded; what the projection is (and isn't); warnings
-//! about debts that never shrink; and the horizon above the plot.
+//! about debts that never shrink; and the shared horizon picker used in Projections' fixed row.
 
 use rune::{El, Tx, col, icon, row, text};
 use rune_kit::{Callout, ControlSize, IconButton, IconButtonVariant, Kit, SegmentedControl};
