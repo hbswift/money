@@ -227,7 +227,11 @@ pub(super) fn debt_impact(ed: &ChoicesEditor, sym: &str) -> Option<String> {
 pub(super) fn asset_impact(ed: &ChoicesEditor) -> Option<String> {
     let had_split = ed.original.and_then(|b| b.split).is_some();
     if had_split && !ed.split_on && ed.is_at_defaults() {
-        return Some(format!("Saving will remove the split and use the {} defaults.", ed.category.label()));
+        let verb = match ed.target {
+            ChoicesTarget::Direct(_) => "Saving",
+            ChoicesTarget::AddDraft | ChoicesTarget::EditDraft(_) => "Applying",
+        };
+        return Some(format!("{verb} will remove the split and use the {} defaults.", ed.category.label()));
     }
     let orig_tier = ed.original.and_then(|b| b.starts_at).unwrap_or_else(|| Tier::default_for(ed.category));
     if ed.starts_at != orig_tier {
@@ -236,12 +240,7 @@ pub(super) fn asset_impact(ed: &ChoicesEditor) -> Option<String> {
             Tier::Investable => "investable and total net worth",
             Tier::Total => "total net worth only",
         };
-        let subject = if ed.account_name.to_lowercase().contains("cd") && ed.target == ChoicesTarget::AddDraft {
-            "This CD".to_owned()
-        } else {
-            ed.account_name.clone()
-        };
-        return Some(format!("{subject} will count toward {scope}."));
+        return Some(format!("{} will count toward {scope}.", ed.account_name));
     }
     None
 }

@@ -257,3 +257,50 @@ fn archived_balance_counts_and_missing_archived_gives_no_warning() {
     assert!(rep.review.iter().all(|r| r.name != "Credit Union Savings"));
     assert!(rep.review.iter().any(|r| r.account == hys && r.archived));
 }
+
+#[test]
+fn duplicate_account_id_reconciles_to_snapshot_totals_without_duplicates() {
+    let mut d = Data::new_file();
+    let chk = d.add_account("Checking", AccountCategory::Cash);
+    // Hand-edited duplicate Account with same id and duplicate Balance entry.
+    let mut dup = d.account(chk).unwrap().clone();
+    dup.name = "Duplicate Checking".into();
+    d.accounts.push(dup);
+    d.upsert_snapshot(
+        on(2026, 11, 1),
+        "",
+        vec![
+            Balance { account: chk, amount: Money::from_units(1_000), by: Default::default() },
+            Balance { account: chk, amount: Money::from_units(250), by: Default::default() },
+        ],
+    );
+    let rep = d.net_worth_overview().unwrap();
+    let snap_tot = d.current_totals();
+    let tot = rep.tier(Tier::Total);
+    assert_eq!((tot.assets, tot.debts, tot.net), (snap_tot.assets, snap_tot.liabilities, snap_tot.net_worth));
+    assert_eq!(tot.net, Money::from_units(1_250));
+    assert_eq!(rep.review.len(), 1, "review deduplicates repeated account ids");
+    assert_eq!(rep.review[0].name, "Checking");
+    let contribs = d.class_contributors(AssetClass::Cash);
+    assert_eq!(contribs.len(), 1);
+    assert_eq!(contribs[0].all_part, Money::from_units(1_250));
+}
+
+#[test]
+fn recorded_zero_coexists_with_blank_active_account_on_latest_snapshot() {
+    let mut d = Data::new_file();
+    let zero_acc = d.add_account("Empty Checking", AccountCategory::Cash);
+    let blank_acc = d.add_account("Blank Brokerage", AccountCategory::Investment);
+    d.upsert_snapshot(
+        on(2026, 11, 1),
+        "",
+        vec![Balance { account: zero_acc, amount: Money::ZERO, by: Default::default() }],
+    );
+    let rep = d.net_worth_overview().unwrap();
+    assert_eq!(rep.recorded_count, 1);
+    assert_eq!(rep.missing_active, vec![blank_acc]);
+    assert_eq!(rep.tier(Tier::Liquid).assets, Money::ZERO);
+    assert_eq!(rep.tier(Tier::Liquid).asset_entries.len(), 1);
+    assert_eq!(rep.tier(Tier::Liquid).asset_entries[0].account, zero_acc);
+    assert!(rep.classes.is_empty(), "$0.00 balance gets no pie slice");
+}

@@ -303,7 +303,12 @@ fn earlier_comparison_keeps_current_figures_and_restores_total_button() {
 #[test]
 fn snapshot_with_no_recorded_balances_avoids_zero_report() {
     let mut d = Data::new_file();
-    d.add_account("Everyday Checking", AccountCategory::Cash);
+    let chk = d.add_account("Everyday Checking", AccountCategory::Cash);
+    d.upsert_snapshot(
+        Date::new(2026, 10, 1).unwrap(),
+        "",
+        vec![Balance { account: chk, amount: Money::from_units(100_000), by: Default::default() }],
+    );
     d.upsert_snapshot(Date::new(2026, 11, 1).unwrap(), "", Vec::new());
     let mut rt = runtime(App::scene(d, Route::NetWorth));
     rt.frame(0.0);
@@ -311,6 +316,9 @@ fn snapshot_with_no_recorded_balances_avoids_zero_report() {
     assert!(shows_text(&tree, "No balances recorded on Nov 1, 2026"));
     assert!(node(&tree, "networth/overview/edit-empty-snap").is_some());
     assert!(node(&tree, "networth/overview/total").is_none());
+    assert!(node(&tree, "networth/summary").is_none(), "summary::block must not fabricate $0 / -100% above blank latest Overview");
+    assert!(!shows_text(&tree, "$0"), "must not show fabricated $0");
+    assert!(!shows_text(&tree, "100%"), "must not show fabricated -100%");
 }
 
 #[test]

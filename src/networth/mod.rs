@@ -1,9 +1,13 @@
 //! Net worth: accounts, balance updates, snapshots and their comparison.
 //!
-//! The page: the toolbar (Add account, Update balances) and fixed view row (**Accounts**,
-//! **Snapshots**, **Saved vs grew**, **Holdings**); a block always on screen with net worth on
-//! the later of two snapshots, its change since the earlier, assets and liabilities, and the
-//! history chart marking the two; then the selected view's section:
+//! The page: the toolbar (Add account, Update balances) and fixed view row (**Overview**,
+//! **Accounts**, **Snapshots**, **Saved vs grew**, **Holdings**); a block always on screen with
+//! net worth on the later of two snapshots, its change since the earlier, assets and liabilities,
+//! and the history chart marking the two; then the selected view's section:
+//! - **Overview** (`overview.rs`, `overview_breakdown.rs`, `overview_pages.rs`,
+//!   `overview_class.rs`, `overview_review.rs`): liquid, investable and total net worth on the
+//!   latest snapshot, two rings and one shared asset-class table, drill-down pages, and
+//!   Review accounts ("Where accounts count").
 //! - **Accounts** (`table.rs`): one table that is also the comparison. Pick any two snapshots
 //!   (default: the latest and the one before) and every account shows both balances, the
 //!   change and a year's trend, with assets, liabilities and net worth as total rows. A row
@@ -13,7 +17,7 @@
 //! - **Holdings** (`portfolio.rs`): every holding across the book's accounts.
 //!
 //! Before the first snapshot the block and tabs give way to a prompt to record balances.
-//! Arithmetic lives in `model/accounts.rs`; these views only format and lay out.
+//! Arithmetic lives in `model/accounts.rs` and `model/tiers.rs`; these views only format and lay out.
 
 mod account;
 mod actions;
@@ -33,10 +37,13 @@ mod approval_tests;
 mod link_question_tests;
 mod overview;
 mod overview_breakdown;
+mod overview_class;
 mod overview_pages;
 mod overview_review;
 #[cfg(test)]
 mod overview_tests;
+#[cfg(test)]
+mod overview_more_tests;
 mod places;
 pub mod portfolio;
 mod saved;
@@ -246,7 +253,10 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
             return portfolio::group_page(s, k, g, &p);
         }
     }
-    if let Some(page_kind) = s.networth.overview_page
+    let active_overview_page = s.networth.overview_page.filter(|p| {
+        !matches!(p, OverviewPage::Class(c) if d.class_contributors(*c).is_empty())
+    });
+    if let Some(page_kind) = active_overview_page
         && !d.snapshots.is_empty()
     {
         return overview_pages::view(s, cx, k, page_kind, layer);
@@ -274,8 +284,15 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
     let width = crate::ui::page_width(cx.window_size().0, sidebar);
     let fit = table::Fit::for_width(width);
+    let overview_report = (s.networth.tab == Tab::Overview).then(|| d.net_worth_overview()).flatten();
+    let picked_to = table::picked(s).map(|(_, to)| to);
+    let is_latest_overview = overview_report.as_ref().is_some_and(|r| picked_to.is_none_or(|to| to == r.snapshot_id));
+    let blank_latest_overview = is_latest_overview && overview_report.as_ref().is_some_and(|r| r.recorded_count == 0);
     let ledger = match s.networth.tab {
-        Tab::Overview => overview::view(s, k, layer, width),
+        Tab::Overview => match &overview_report {
+            Some(rep) => overview::view(s, k, layer, width, rep),
+            None => rune::col(),
+        },
         Tab::Accounts => {
             let head = row().key("networth/accounts-head").w_full().min_h(28.0).gap(6.0).items_center().justify_end().flex_wrap()
                 .child(row().grow(1.0).child(rune::text("Accounts").font(crate::ui::theme::SECTION_TITLE).color(k.c.text_base).role("heading")))
@@ -294,8 +311,9 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         Tab::Holdings => portfolio::view(s, k, layer, width < 682.0),
     };
     let banner = crate::prices::banner(s, k);
-    let gap = if s.networth.tab == Tab::Overview && width < 760.0 { 10.0 } else if s.networth.tab == Tab::Overview { 14.0 } else { crate::ui::theme::SECTION_GAP };
-    header.fixed_row(view_row(s, k)).over(crate::ui::page_gapped(k, "networth", gap, banner.into_iter().chain([summary::block(s, k, width), ledger])))
+    let top_summary = (!blank_latest_overview).then(|| summary::block(s, k, width, overview_report.as_ref()));
+    let gap = if s.networth.tab == Tab::Overview && width < 760.0 { 8.0 } else if s.networth.tab == Tab::Overview { 14.0 } else { crate::ui::theme::SECTION_GAP };
+    header.fixed_row(view_row(s, k)).over(crate::ui::page_gapped(k, "networth", gap, banner.into_iter().chain(top_summary).chain([ledger])))
 }
 
 fn header(s: &App, k: &Kit) -> TopBar {
@@ -369,13 +387,14 @@ pub(super) fn view_row(s: &App, k: &Kit) -> El {
         .description(0, "Net worth overview")
         .as_tabs()
         .scrolls(false)
-        .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| {
+        .on_pick_now(|s: &mut App, i: usize, tx: &mut Tx| {
             if let Some(t) = Tab::ALL.get(i) {
                 s.networth.tab = *t;
                 s.networth.account = None;
                 s.networth.portfolio.group = None;
                 s.networth.overview_page = None;
                 s.networth.overview_tip = None;
+                s.reset_networth_scroll(tx);
             }
         })
         .build(&crate::ui::theme::segments(k))

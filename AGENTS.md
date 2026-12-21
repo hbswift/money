@@ -271,10 +271,10 @@ MONEY_TEXT_SIZE=largest scripts/snaps.sh [prefix]       # any scene at another t
   monthly schedules): Cash flow's Income 12.7 ms median (keystroke in Add income 2.0 ms),
   switching Schedules / Next 12 months 3.0 ms median (7.3 ms worst), keystroke in Monthly
   spending over 4,800 bills 2.1 ms median (3.3 ms worst). After Net worth › Overview
-  (2026-12-21, ten years of data): switching screens 5.4 ms median (17.9 ms worst), Net
-  worth: switch Overview / Accounts / Snapshots 3.2 ms median (10.1 ms worst), drill
-  Liquid / Review / Overview 2.5 ms median (4.4 ms worst), Update balances keystroke 2.7 ms
-  median (3.6 ms worst), hover history chart 2.2 ms median (2.5 ms worst).
+  (2026-12-21, ten years of data): switching screens 5.4 ms median (18.5 ms worst), Net
+  worth: switch Overview / Accounts / Snapshots 3.1 ms median (9.9 ms worst), drill
+  Liquid / Review / Overview 2.3 ms median (4.5 ms worst), Update balances keystroke 2.9 ms
+  median (3.5 ms worst), hover history chart 2.2 ms median (2.5 ms worst).
   Headless numbers leave out GPU upload and presentation. Nothing is
   cached; if a screen gets slow, cache derived data with `rune::Selector` (Rune README,
   "Derived data and reactive regions") rather than per frame.
@@ -990,7 +990,7 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 | `overview-month`, `overview-no-extras`, `overview-loan-missing`, `overview-month-single`, `overview-month-small`, `overview-month-stale` | windows 28, 29, 76: the household's November with all four rows (a reminder, Gas over, $1,890.39 short, Emergency fund); none (no section); the student loan missing (its Log bill… in the cash row); one reminder; all four at 860 (one list); February 2027 |
 | `overview`, `overview-empty`, `overview-no-snapshot`, `overview-one-snapshot`, `overview-no-bills`, `overview-bills-only`, `overview-stale`, `overview-new-year`, `overview-one-scenario`, `overview-hover` | the Overview (see `src/overview/scenes.rs`); `overview-empty` is a new empty book |
 | `networth`, `networth-empty` | Net worth (opens on Overview) with demo data / no accounts |
-| `networth-overview`, `networth-overview-*` (47 scenes in `scenes_overview.rs`) | windows 123–170 (excluding rejected 171): Home Overview, Liquid/Investable/Total drills, class details (Commodities, Retirement), Review accounts, Net worth choices (Brokerage split, CD, Loan, Gold reserve, Add/Edit child, invalid/reset states), missing/archived/overdrawn/credit/no-liquid/debt-only/zero/places/euro/earlier-comparison/empty/no-snapshot/one-snapshot states, read-only newer book, chart hover/breakdown, and info popovers |
+| `networth-overview`, `networth-overview-*` (48 scenes in `scenes_overview.rs`) | windows 123–170 (excluding rejected 171): Home Overview, Liquid/Investable/Total drills, class details (Commodities, Retirement), Review accounts, Net worth choices (Brokerage split, CD, Loan, Gold reserve, Add/Edit child, invalid/reset/info-popover states), missing/archived/overdrawn/credit/no-liquid/debt-only/zero/places/euro/earlier-comparison/empty/no-snapshot/one-snapshot states, read-only newer book, chart hover/breakdown, and info popovers |
 | `networth-extreme` | `demo::extreme()`: amounts at the limit, 100 accounts, a 60-character name, year 1 to 9999 |
 | `networth-no-snapshot`, `networth-one-snapshot` | accounts but no balances / a single snapshot |
 | `networth-archived` | archived accounts listed |

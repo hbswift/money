@@ -25,6 +25,8 @@ pub struct EditAccount {
     pub category_notice: Option<String>,
     /// True when a category change caused the default primary class to match `split.second_class`.
     pub conflict: bool,
+    /// When remounting after closing Net worth choices, return focus to Change….
+    pub focus_breakdown_change: bool,
 }
 
 impl EditAccount {
@@ -67,6 +69,7 @@ impl Default for EditAccount {
             breakdown: None,
             category_notice: None,
             conflict: false,
+            focus_breakdown_change: false,
         }
     }
 }
@@ -134,12 +137,14 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
                     .child(text("Net worth").font(k.ty.ui_medium).color(k.c.text_base))
                     .child(text(summary_text).font(k.ty.small).color(k.c.text_muted).wrap()),
             )
-            .child(
-                buttons::row_edit("Change\u{2026}")
+            .child({
+                let btn = buttons::row_edit("Change\u{2026}")
+                    .press_on_return(true)
                     .on_press(|s: &mut App, _: &mut Tx| s.open_choices_from_edit())
                     .build(k)
-                    .key("networth/edit/breakdown-change"),
-            );
+                    .key("networth/edit/breakdown-change");
+                if f.focus_breakdown_change { btn.autofocus() } else { btn }
+            });
         let breakdown_block = match &f.category_notice {
             Some(msg) => col()
                 .w_full()
@@ -159,12 +164,12 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
         let (message, button) = if account.archived {
             (
                 "Archived: left out of Update balances. Its history stays in past snapshots.",
-                Button::new("Restore account").disabled(crate::ui::edits::locked()).on_press(|s: &mut App, _: &mut Tx| s.set_account_archived(false)).control_size(ControlSize::Regular).build(k),
+                Button::new("Restore account").disabled(crate::ui::edits::locked()).on_press(crate::instant::switching(|s: &mut App, _: &mut Tx| s.set_account_archived(false))).control_size(ControlSize::Regular).build(k),
             )
         } else if has_history {
             (
                 "Archive an account you've closed: it leaves Update balances, and past snapshots keep its balances.",
-                Button::new("Archive account").disabled(crate::ui::edits::locked()).on_press(|s: &mut App, _: &mut Tx| s.set_account_archived(true)).control_size(ControlSize::Regular).build(k),
+                Button::new("Archive account").disabled(crate::ui::edits::locked()).on_press(crate::instant::switching(|s: &mut App, _: &mut Tx| s.set_account_archived(true))).control_size(ControlSize::Regular).build(k),
             )
         } else {
             (

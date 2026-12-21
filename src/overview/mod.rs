@@ -77,15 +77,17 @@ enum Destination {
 }
 
 impl Destination {
-    fn open(self, s: &mut App) {
+    fn open(self, s: &mut App, tx: &mut Tx) {
         use crate::model::expenses::Scope;
         match self {
             Self::NetWorth => {
                 s.navigate(Route::NetWorth);
+                s.reset_networth_scroll(tx);
                 s.networth.compare = Default::default();
             }
             Self::Accounts => {
                 s.navigate(Route::NetWorth);
+                s.reset_networth_scroll(tx);
                 s.networth.tab = crate::networth::Tab::Accounts;
                 s.networth.folded = [false; 2];
                 s.networth.collapsed.clear();
@@ -126,7 +128,7 @@ fn link(k: &Kit, card: El, route: Destination, label: String) -> El {
         .focusable(true)
         .press_on_return()
         .label(label)
-        .on_press(crate::instant::switching(move |s: &mut App, _: &mut Tx| route.open(s)))
+        .on_press(crate::instant::switching(move |s: &mut App, tx: &mut Tx| route.open(s, tx)))
         .hover_border(k.c.border_strong)
         .cursor(rune::Cursor::Pointer);
     k.focus_ring(card, 2.0, 2.0)

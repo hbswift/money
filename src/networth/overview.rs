@@ -30,8 +30,7 @@ pub(super) fn class_color(s: &App, k: &Kit, report: &OverviewReport, c: AssetCla
 const ABOUT_NET_WORTH: &str = "Liquid means money you can use or sell now. Investable also includes money set aside for later, such as retirement savings.\nTotal includes every recorded balance. The figures overlap, so don\u{2019}t add them together.\nMoney uses the latest snapshot, before taxes or selling costs.";
 
 /// The Overview tab's body (rendered below `summary::block`).
-pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, width: f32) -> El {
-    let Some(report) = s.data.net_worth_overview() else { return col() };
+pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, width: f32, report: &OverviewReport) -> El {
     let sym = s.symbol();
     let compact = width < 760.0;
 
@@ -53,13 +52,13 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, width: f32) -> El {
 
     let picked_to = super::table::picked(s).map(|(_, to)| to);
     let is_latest = picked_to.is_none_or(|to| to == report.snapshot_id);
-    let mut sections = col().key("networth/overview").w_full().gap(if compact { 8.0 } else { 9.0 });
+    let mut sections = col().key("networth/overview").w_full().gap(if compact { 5.0 } else { 9.0 });
 
     // Missing active balances warning first, then archived recorded balance notice.
-    if let Some(w) = missing_notice(s, k, &report) {
+    if let Some(w) = missing_notice(s, k, report, compact) {
         sections = sections.child(w);
     }
-    if let Some(n) = archived_notice(s, k, &report) {
+    if let Some(n) = archived_notice(s, k, report, compact) {
         sections = sections.child(n);
     }
 
@@ -78,9 +77,10 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, width: f32) -> El {
             k,
             "networth/overview/review",
             "Review accounts".into(),
-            crate::instant::switching(|s: &mut App, _: &mut Tx| {
+            crate::instant::switching(|s: &mut App, tx: &mut Tx| {
                 s.networth.overview_tip = None;
                 s.networth.overview_page = Some(OverviewPage::Review);
+                tx.scroll_to_instant("networth-review/page", 0.0, 0.0);
             }),
         );
         let head = row()
@@ -102,11 +102,12 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, width: f32) -> El {
         sections = sections.child(head);
     }
 
-    // Three-column tier strip.
-    sections = sections.child(tier_strip(s, k, layer, &report, width, !is_latest));
+    let debt_line = report.debt_summary(sym);
+
+    // Three-column tier strip (stacked below 500 pt for Largest text size at minimum width).
+    sections = sections.child(tier_strip(s, k, layer, report, width, !is_latest, &debt_line));
 
     // Debt rule + customized count.
-    let debt_line = report.debt_summary(sym);
     let mut policy_row = row()
         .key("networth/overview/policy")
         .w_full()
@@ -122,12 +123,12 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, width: f32) -> El {
     sections = sections.child(el().w_full().h(1.0).fill(k.c.border_weak).a11y_hidden());
 
     // Asset class breakdown (or empty state when no positive assets).
-    sections = sections.child(asset_breakdown(s, k, layer, &report, width, compact));
+    sections = sections.child(asset_breakdown(s, k, layer, report, width, compact));
 
     sections
 }
 
-pub(super) fn missing_notice(s: &App, k: &Kit, report: &OverviewReport) -> Option<El> {
+pub(super) fn missing_notice(s: &App, k: &Kit, report: &OverviewReport, compact: bool) -> Option<El> {
     if report.missing_active.is_empty() {
         return None;
     }
@@ -143,8 +144,8 @@ pub(super) fn missing_notice(s: &App, k: &Kit, report: &OverviewReport) -> Optio
         .gap(9.0)
         .items_center()
         .flex_wrap()
-        .py(9.0)
-        .px(13.0)
+        .py(if compact { 4.0 } else { 9.0 })
+        .px(12.0)
         .radius(10.0)
         .fill(k.c.warning.bg)
         .border(1.0, k.c.warning.border)
@@ -155,6 +156,7 @@ pub(super) fn missing_notice(s: &App, k: &Kit, report: &OverviewReport) -> Optio
         let sid = report.snapshot_id;
         strip = strip.child(
             buttons::section_action("Edit snapshot\u{2026}")
+                .press_on_return(true)
                 .on_press(move |s: &mut App, _: &mut Tx| s.open_update_balances(Some(sid)))
                 .build(k)
                 .key("networth/overview/edit-snapshot"),
@@ -163,7 +165,7 @@ pub(super) fn missing_notice(s: &App, k: &Kit, report: &OverviewReport) -> Optio
     Some(strip)
 }
 
-fn archived_notice(s: &App, k: &Kit, report: &OverviewReport) -> Option<El> {
+fn archived_notice(s: &App, k: &Kit, report: &OverviewReport, compact: bool) -> Option<El> {
     if report.archived_recorded.is_empty() {
         return None;
     }
@@ -179,8 +181,8 @@ fn archived_notice(s: &App, k: &Kit, report: &OverviewReport) -> Option<El> {
             .w_full()
             .gap(9.0)
             .items_center()
-            .py(9.0)
-            .px(13.0)
+            .py(if compact { 6.0 } else { 9.0 })
+            .px(12.0)
             .radius(10.0)
             .fill(theme::tint(k))
             .border(1.0, k.c.border_weak)
@@ -190,11 +192,19 @@ fn archived_notice(s: &App, k: &Kit, report: &OverviewReport) -> Option<El> {
     )
 }
 
-fn tier_strip(s: &App, k: &Kit, layer: &mut Vec<El>, report: &OverviewReport, width: f32, include_total: bool) -> El {
+fn tier_strip(
+    s: &App,
+    k: &Kit,
+    layer: &mut Vec<El>,
+    report: &OverviewReport,
+    width: f32,
+    include_total: bool,
+    debt_line: &str,
+) -> El {
     let sym = s.symbol();
-    let debt_line = report.debt_summary(sym);
-    let col_w = ((width - 42.0) / 3.0).max(120.0);
+    let stacked = width < 500.0;
     let compact = width < 760.0;
+    let col_w = if stacked { width } else { ((width - 42.0) / 3.0).max(120.0) };
     let fig_size = if compact { 24.0 } else { 28.0 };
 
     let tile = |tier: Tier, key: &str| {
@@ -205,21 +215,19 @@ fn tier_strip(s: &App, k: &Kit, layer: &mut Vec<El>, report: &OverviewReport, wi
             Tier::Investable => if neg { "Investments less debts" } else { "Adds long-term investments" },
             Tier::Total => "All assets less all debts",
         };
+        let membership = report.tier_membership_summary(tier);
         let desc = format!(
-            "{} on {}: {}. {explain}. {debt_line}",
+            "{} on {}: {}. {explain}. {membership} {debt_line}",
             tier.title(),
             report.date.short(),
             tr.net.format(sym),
         );
-        let btn = col()
+        let mut btn = col()
             .key(key.to_owned())
-            .grow(1.0)
-            .w(0.0)
-            .min_w(0.0)
-            .gap(3.0)
+            .gap(if compact { 2.0 } else { 3.0 })
             .radius(10.0)
             .px(6.0)
-            .py(4.0)
+            .py(if compact { 2.0 } else { 4.0 })
             .hover_fill(k.c.hover)
             .cursor(Cursor::Pointer)
             .role("button")
@@ -227,9 +235,10 @@ fn tier_strip(s: &App, k: &Kit, layer: &mut Vec<El>, report: &OverviewReport, wi
             .press_on_return()
             .label(format!("{}, {}", tier.title(), tr.net.format_whole(sym)))
             .description(desc)
-            .on_press(crate::instant::switching(move |s: &mut App, _: &mut Tx| {
+            .on_press(crate::instant::switching(move |s: &mut App, tx: &mut Tx| {
                 s.networth.overview_tip = None;
                 s.networth.overview_page = Some(OverviewPage::Tier(tier));
+                tx.scroll_to_instant("networth-tier/page", 0.0, 0.0);
             }))
             .child(
                 row()
@@ -239,10 +248,11 @@ fn tier_strip(s: &App, k: &Kit, layer: &mut Vec<El>, report: &OverviewReport, wi
                     .child(icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.text_faint).a11y_hidden()),
             )
             .child(
-                headline(k, tr.net, sym, col_w - 12.0, fig_size)
+                headline(k, tr.net, sym, (col_w - 12.0).max(80.0), fig_size)
                     .color(if neg { theme::loss(k) } else { k.c.text_base }),
             )
             .child(text(explain).font(k.ty.small).color(k.c.text_muted).single_line().truncate());
+        btn = if stacked { btn.w_full() } else { btn.grow(1.0).w(0.0).min_w(0.0) };
         k.focus_ring(btn, 2.0, 2.0)
     };
 
@@ -262,30 +272,64 @@ fn tier_strip(s: &App, k: &Kit, layer: &mut Vec<El>, report: &OverviewReport, wi
             k,
             "networth/overview/review",
             "Review accounts".into(),
-            crate::instant::switching(|s: &mut App, _: &mut Tx| {
+            crate::instant::switching(|s: &mut App, tx: &mut Tx| {
                 s.networth.overview_tip = None;
                 s.networth.overview_page = Some(OverviewPage::Review);
+                tx.scroll_to_instant("networth-review/page", 0.0, 0.0);
             }),
         );
-        col()
-            .key("networth/overview/meta")
-            .grow(1.0)
-            .w(0.0)
-            .min_w(0.0)
-            .gap(4.0)
-            .py(4.0)
-            .child(
-                row()
-                    .gap(6.0)
-                    .items_center()
-                    .child(text("Latest snapshot").font(k.ty.ui_medium).color(k.c.text_base).single_line())
-                    .child(info),
-            )
-            .child(text(report.date.short()).font(k.ty.ui).color(k.c.text_muted).single_line())
-            .child(row().w_full().justify_end().mt(4.0).child(review))
+        if stacked {
+            row()
+                .key("networth/overview/meta")
+                .w_full()
+                .gap(8.0)
+                .items_center()
+                .flex_wrap()
+                .py(2.0)
+                .child(
+                    row()
+                        .grow(1.0)
+                        .gap(6.0)
+                        .items_center()
+                        .child(text("Latest snapshot").font(k.ty.ui_medium).color(k.c.text_base).single_line())
+                        .child(text(report.date.short()).font(k.ty.ui).color(k.c.text_muted).single_line())
+                        .child(info),
+                )
+                .child(review)
+        } else {
+            col()
+                .key("networth/overview/meta")
+                .grow(1.0)
+                .w(0.0)
+                .min_w(0.0)
+                .gap(if compact { 2.0 } else { 4.0 })
+                .py(if compact { 2.0 } else { 4.0 })
+                .child(
+                    row()
+                        .gap(6.0)
+                        .items_center()
+                        .child(text("Latest snapshot").font(k.ty.ui_medium).color(k.c.text_base).single_line())
+                        .child(info),
+                )
+                .child(text(report.date.short()).font(k.ty.ui).color(k.c.text_muted).single_line())
+                .child(row().w_full().justify_end().mt(if compact { 2.0 } else { 4.0 }).child(review))
+        }
     };
 
-    let vsep = || el().w(1.0).h(if compact { 52.0 } else { 62.0 }).fill(k.c.border_weak).a11y_hidden();
+    if stacked {
+        let hsep = || el().w_full().h(1.0).fill(k.c.border_weak).a11y_hidden();
+        return col()
+            .key("networth/overview/tiers")
+            .w_full()
+            .gap(6.0)
+            .child(tile(Tier::Liquid, "networth/overview/liquid"))
+            .child(hsep())
+            .child(tile(Tier::Investable, "networth/overview/investable"))
+            .child(hsep())
+            .child(third);
+    }
+
+    let vsep = || el().w(1.0).h(if compact { 48.0 } else { 62.0 }).fill(k.c.border_weak).a11y_hidden();
     row()
         .key("networth/overview/tiers")
         .w_full()

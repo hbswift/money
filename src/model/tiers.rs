@@ -16,9 +16,11 @@ use super::accounts::{Account, AccountCategory, AccountKind};
 use super::income::rate_tenths;
 use super::Money;
 
+#[path = "tiers_copy.rs"]
+mod copy;
 #[path = "tiers_report.rs"]
 mod report;
-pub use report::{ClassContributor, ClassRow, OverviewReport};
+pub use report::{ClassContributor, ClassRow, OverviewReport, ReviewAccount, TierEntry};
 
 /// The first net worth figure that includes an asset or deducts a debt.
 /// Groups nest: `Liquid < Investable < Total`.

@@ -1,9 +1,11 @@
-//! Latest-snapshot Net worth › Overview report, asset-class rollups, and debt-rule copy.
+//! Latest-snapshot Net worth › Overview report and asset-class rollups.
+
+use std::collections::{HashMap, HashSet};
 
 use super::{AssetClass, Breakdown, ClassSplit, Tier, share_words};
 use crate::model::accounts::AccountCategory;
 use crate::model::prices::By;
-use crate::model::{AccountId, Data, Date, Money, SnapshotId};
+use crate::model::{AccountId, Balance, Data, Date, Money, SnapshotId};
 
 /// One account participating in a tier's detail list.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -134,168 +136,21 @@ impl OverviewReport {
             n => format!("{n} accounts customized"),
         }
     }
-
-    /// Generates the one-line debt rule from actual recorded liabilities (and overdrafts)
-    /// and their resolved tiers.
-    pub fn debt_summary(&self, sym: &str) -> String {
-        let debts = &self.tier(Tier::Total).debt_entries;
-        let overdrafts = &self.overdrawn_assets;
-        if debts.is_empty() && overdrafts.is_empty() {
-            let assets = &self.tier(Tier::Total).asset_entries;
-            if assets.len() >= 2
-                && assets.iter().all(|a| a.amount.is_positive() && a.primary_class == Some(AssetClass::Cash) && a.split.is_none() && a.starts_at == Tier::Liquid)
-            {
-                return "No debts recorded. All of your cash counts in each figure.".to_owned();
-            }
-            return "No debts recorded.".to_owned();
-        }
-        if !overdrafts.is_empty() {
-            if overdrafts.len() == 1 && debts.len() == 1 && overdrafts[0].3 == Tier::Liquid && debts[0].starts_at == Tier::Liquid && !debts[0].amount.is_negative() {
-                return format!("Your overdraft and {} reduce all three figures.", debts[0].name);
-            }
-            if debts.is_empty() {
-                if overdrafts.len() == 1 {
-                    let scope = match overdrafts[0].3 {
-                        Tier::Liquid => "all three figures",
-                        Tier::Investable => "investable and total",
-                        Tier::Total => "total net worth only",
-                    };
-                    return format!("Your {} overdraft reduces {scope}.", overdrafts[0].1);
-                }
-                return format!("{} overdrawn accounts reduce net worth.", overdrafts.len());
-            }
-            return self.fallback_debt_summary(sym);
-        }
-        if debts.len() == 1 {
-            let d = &debts[0];
-            let scope = match d.starts_at {
-                Tier::Liquid => "all three figures",
-                Tier::Investable => "investable and total",
-                Tier::Total => "total net worth only",
-            };
-            if d.amount.is_negative() {
-                return format!("Your {} credit adds to {scope}.", d.name);
-            }
-            if d.category == AccountCategory::Mortgage && d.starts_at == Tier::Total && d.name.eq_ignore_ascii_case("mortgage") {
-                return "The mortgage reduces total net worth only.".to_owned();
-            }
-            return format!("{} reduces {scope}.", d.name);
-        }
-        // Multiple debts: if any individual debt is in credit, use exact per-tier figures.
-        if debts.iter().any(|d| d.amount.is_negative()) {
-            return self.fallback_debt_summary(sym);
-        }
-        let all_default = debts.iter().all(|d| d.starts_at == Tier::default_for(d.category));
-        if all_default {
-            return default_debts_sentence(debts);
-        }
-        // Exceptions present: try a concise naming sentence, else exact per-tier fallback.
-        if let Some(named) = exception_debts_sentence(debts) {
-            return named;
-        }
-        self.fallback_debt_summary(sym)
-    }
-
-    fn fallback_debt_summary(&self, sym: &str) -> String {
-        let fmt = |t: Tier| {
-            let d = self.tier(t).debts;
-            if d.is_negative() {
-                format!("{} credit", d.abs().format(sym))
-            } else {
-                d.format(sym)
-            }
-        };
-        format!(
-            "Debts deducted \u{b7} Liquid {} \u{b7} Investable {} \u{b7} Total {}",
-            fmt(Tier::Liquid),
-            fmt(Tier::Investable),
-            fmt(Tier::Total)
-        )
-    }
 }
 
-fn default_debts_sentence(debts: &[TierEntry]) -> String {
-    let cards: Vec<_> = debts.iter().filter(|d| d.category == AccountCategory::CreditCard).collect();
-    let loans = debts.iter().filter(|d| d.category == AccountCategory::Loan).count();
-    let mortgages = debts.iter().filter(|d| d.category == AccountCategory::Mortgage).count();
-    let others = debts.iter().filter(|d| d.category == AccountCategory::OtherLiability).count();
-    let mut parts = Vec::new();
-    if !cards.is_empty() {
-        parts.push("Credit cards reduce all three figures.".to_owned());
+/// Aggregates snapshot balances by `AccountId` in O(N), summing any hand-edited duplicate
+/// entries for the same account so Total matches `Snapshot::totals` to the cent.
+fn index_balances(balances: &[Balance]) -> HashMap<AccountId, (Money, bool)> {
+    let mut map: HashMap<AccountId, (Money, bool)> = HashMap::with_capacity(balances.len());
+    for b in balances {
+        map.entry(b.account)
+            .and_modify(|(amt, carried)| {
+                *amt += b.amount;
+                *carried &= b.by == By::Carried;
+            })
+            .or_insert((b.amount, b.by == By::Carried));
     }
-    let mut total_kinds = Vec::new();
-    if loans > 0 {
-        total_kinds.push(if loans == 1 && mortgages == 0 && others == 0 { "The loan" } else { "loans" });
-    }
-    if mortgages > 0 {
-        total_kinds.push(if mortgages == 1 && loans == 0 && others == 0 { "The mortgage" } else { "mortgages" });
-    }
-    if others > 0 {
-        total_kinds.push("other debts");
-    }
-    if !total_kinds.is_empty() {
-        let joined = join_words(&total_kinds);
-        let cap = capitalize(&joined);
-        let verb = if total_kinds.len() == 1 && joined.starts_with("The ") { "reduces" } else { "reduce" };
-        let only = if cards.is_empty() { "total net worth only" } else { "total only" };
-        parts.push(format!("{cap} {verb} {only}."));
-    }
-    parts.join(" ")
-}
-
-fn exception_debts_sentence(debts: &[TierEntry]) -> Option<String> {
-    let liq: Vec<_> = debts.iter().filter(|d| d.starts_at == Tier::Liquid).collect();
-    let inv: Vec<_> = debts.iter().filter(|d| d.starts_at == Tier::Investable).collect();
-    let tot: Vec<_> = debts.iter().filter(|d| d.starts_at == Tier::Total).collect();
-    let mut parts = Vec::new();
-    let describe = |list: &[&TierEntry], default_group: Option<&str>, scope: &str| -> Option<String> {
-        if list.is_empty() {
-            return None;
-        }
-        let all_def = list.iter().all(|d| d.starts_at == Tier::default_for(d.category));
-        if let Some(group) = default_group
-            && all_def
-            && list.len() >= 2
-        {
-            return Some(format!("{group} reduce {scope}."));
-        }
-        if list.len() > 2 {
-            return None;
-        }
-        let names: Vec<&str> = list.iter().map(|d| d.name.as_str()).collect();
-        let verb = if list.len() == 1 { "reduces" } else { "reduce" };
-        Some(format!("{} {verb} {scope}.", join_words(&names)))
-    };
-    if !liq.is_empty() {
-        let group = liq.iter().all(|d| d.category == AccountCategory::CreditCard).then_some("Credit cards");
-        parts.push(describe(&liq, group, "all three")?);
-    }
-    if !inv.is_empty() {
-        parts.push(describe(&inv, None, "investable and total")?);
-    }
-    if !tot.is_empty() {
-        let group = (!inv.is_empty() || !liq.is_empty()).then_some("Other debts");
-        parts.push(describe(&tot, group, "total only")?);
-    }
-    let out = parts.join(" ");
-    (out.len() <= 135).then_some(out)
-}
-
-fn join_words(items: &[&str]) -> String {
-    match items {
-        [] => String::new(),
-        [a] => (*a).to_owned(),
-        [a, b] => format!("{a} and {b}"),
-        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
-    }
-}
-
-fn capitalize(s: &str) -> String {
-    let mut chars = s.chars();
-    match chars.next() {
-        None => String::new(),
-        Some(c) => c.to_uppercase().collect::<String>() + chars.as_str(),
-    }
+    map
 }
 
 impl Data {
@@ -311,6 +166,8 @@ impl Data {
     /// Computes Net worth › Overview for the latest snapshot (`None` when there are no snapshots).
     pub fn net_worth_overview(&self) -> Option<OverviewReport> {
         let snap = self.latest_snapshot()?;
+        let bal_map = index_balances(&snap.balances);
+        let mut seen: HashSet<AccountId> = HashSet::with_capacity(self.accounts.len());
         let mut tiers = [
             TierReport { tier: Tier::Liquid, assets: Money::ZERO, debts: Money::ZERO, net: Money::ZERO, positive_assets: Money::ZERO, overdrafts: Money::ZERO, asset_entries: Vec::new(), debt_entries: Vec::new() },
             TierReport { tier: Tier::Investable, assets: Money::ZERO, debts: Money::ZERO, net: Money::ZERO, positive_assets: Money::ZERO, overdrafts: Money::ZERO, asset_entries: Vec::new(), debt_entries: Vec::new() },
@@ -327,7 +184,11 @@ impl Data {
         let mut review_debts = Vec::new();
 
         for a in &self.accounts {
-            let bal = snap.balances.iter().find(|b| b.account == a.id);
+            // Keep the first matching account per AccountId (matches Data::account / Snapshot::totals).
+            if !seen.insert(a.id) {
+                continue;
+            }
+            let bal = bal_map.get(&a.id).copied();
             let starts_at = a.resolved_tier();
             let primary_class = a.resolved_class();
             let split = a.resolved_split();
@@ -341,8 +202,8 @@ impl Data {
                     place: a.place.clone(),
                     archived: a.archived,
                     is_liability: a.is_liability(),
-                    balance: bal.map(|b| b.amount),
-                    carried: bal.is_some_and(|b| b.by == By::Carried),
+                    balance: bal.map(|(m, _)| m),
+                    carried: bal.is_some_and(|(_, c)| c),
                     starts_at,
                     primary_class,
                     split,
@@ -355,7 +216,7 @@ impl Data {
                 }
             }
 
-            let Some(b) = bal else {
+            let Some((amount, carried)) = bal else {
                 if !a.archived {
                     missing_active.push(a.id);
                 }
@@ -371,8 +232,8 @@ impl Data {
                 category: a.category,
                 place: a.place.clone(),
                 archived: a.archived,
-                amount: b.amount,
-                carried: b.by == By::Carried,
+                amount,
+                carried,
                 starts_at,
                 primary_class,
                 split,
@@ -382,14 +243,14 @@ impl Data {
             for tr in &mut tiers {
                 if tr.tier.includes(starts_at) {
                     if a.is_liability() {
-                        tr.debts += b.amount;
+                        tr.debts += amount;
                         tr.debt_entries.push(entry.clone());
                     } else {
-                        tr.assets += b.amount;
-                        if b.amount.is_positive() {
-                            tr.positive_assets += b.amount;
-                        } else if b.amount.is_negative() {
-                            tr.overdrafts += b.amount;
+                        tr.assets += amount;
+                        if amount.is_positive() {
+                            tr.positive_assets += amount;
+                        } else if amount.is_negative() {
+                            tr.overdrafts += amount;
                         }
                         tr.asset_entries.push(entry.clone());
                     }
@@ -397,17 +258,17 @@ impl Data {
             }
 
             if !a.is_liability() {
-                if b.amount.is_negative() {
-                    overdrawn_assets.push((a.id, a.name.clone(), b.amount, starts_at));
-                } else if b.amount.is_positive()
+                if amount.is_negative() {
+                    overdrawn_assets.push((a.id, a.name.clone(), amount, starts_at));
+                } else if amount.is_positive()
                     && let Some(primary) = primary_class
                 {
                     let (p_amt, s_amt) = match split {
                         Some(sp) => {
                             active_splits.push((a.id, a.name.clone(), primary, sp));
-                            sp.split_balance(b.amount)
+                            sp.split_balance(amount)
                         }
-                        None => (b.amount, Money::ZERO),
+                        None => (amount, Money::ZERO),
                     };
                     all_class[class_index(primary)] += p_amt;
                     if starts_at == Tier::Liquid {
@@ -473,15 +334,17 @@ impl Data {
         let Some(snap) = self.latest_snapshot() else {
             return Vec::new();
         };
+        let bal_map = index_balances(&snap.balances);
+        let mut seen: HashSet<AccountId> = HashSet::with_capacity(self.accounts.len());
         let mut out = Vec::new();
         for a in &self.accounts {
-            if a.is_liability() {
+            if !seen.insert(a.id) || a.is_liability() {
                 continue;
             }
-            let Some(b) = snap.balances.iter().find(|b| b.account == a.id) else {
+            let Some((amount, carried)) = bal_map.get(&a.id).copied() else {
                 continue;
             };
-            if !b.amount.is_positive() {
+            if !amount.is_positive() {
                 continue;
             }
             let Some(primary) = a.resolved_class() else {
@@ -489,8 +352,8 @@ impl Data {
             };
             let split = a.resolved_split();
             let (primary_part, second_part) = match split {
-                Some(sp) => sp.split_balance(b.amount),
-                None => (b.amount, Money::ZERO),
+                Some(sp) => sp.split_balance(amount),
+                None => (amount, Money::ZERO),
             };
             let (share_bps, part) = if primary == class {
                 (split.map_or(10_000, ClassSplit::primary_bps), primary_part)
@@ -508,9 +371,9 @@ impl Data {
                 name: a.name.clone(),
                 place: a.place.clone(),
                 archived: a.archived,
-                carried: b.by == By::Carried,
+                carried,
                 starts_at,
-                balance: b.amount,
+                balance: amount,
                 primary_class: primary,
                 split,
                 share_bps,

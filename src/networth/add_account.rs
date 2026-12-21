@@ -24,6 +24,8 @@ pub struct AddAccount {
     pub category_notice: Option<String>,
     /// True when a category change caused the default primary class to match `split.second_class`.
     pub conflict: bool,
+    /// When remounting after closing Net worth choices, return focus to Change….
+    pub focus_breakdown_change: bool,
     /// Accounts added since the dialog opened ("Add another"), oldest first.
     pub added: Vec<AccountId>,
 }
@@ -40,6 +42,7 @@ impl AddAccount {
         self.breakdown = None;
         self.category_notice = None;
         self.conflict = false;
+        self.focus_breakdown_change = false;
     }
 
     /// Updates category, recomputing unmodified defaults and flagging conflicts or kind resets.
@@ -82,6 +85,7 @@ impl Default for AddAccount {
             breakdown: None,
             category_notice: None,
             conflict: false,
+            focus_breakdown_change: false,
             added: Vec::new(),
         }
     }
@@ -154,12 +158,14 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
                 .child(text("Net worth").font(k.ty.ui_medium).color(k.c.text_base))
                 .child(text(summary_text).font(k.ty.small).color(k.c.text_muted).wrap()),
         )
-        .child(
-            buttons::row_edit("Change\u{2026}")
+        .child({
+            let btn = buttons::row_edit("Change\u{2026}")
+                .press_on_return(true)
                 .on_press(|s: &mut App, _: &mut Tx| s.open_choices_from_add())
                 .build(k)
-                .key("networth/add/breakdown-change"),
-        );
+                .key("networth/add/breakdown-change");
+            if form.focus_breakdown_change { btn.autofocus() } else { btn }
+        });
     let breakdown_block = match &form.category_notice {
         Some(msg) => col()
             .w_full()

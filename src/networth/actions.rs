@@ -2,12 +2,17 @@
 //! to saved data goes through `self.edit(..)`.
 
 use super::choices::{ChoicesEditor, ChoicesTarget};
-use super::{AddAccount, EditAccount, OverviewPage, UpdateBalances};
+use super::{AddAccount, EditAccount, OverviewPage, Tab, UpdateBalances};
 use crate::app::App;
 use crate::model::{AccountId, Balance, SnapshotId};
 use crate::ui::TextDraft;
 
 impl App {
+    /// Resets Net worth's main page scroll to the top (used on general Net worth entry and tab switches).
+    pub fn reset_networth_scroll(&self, tx: &mut rune::Tx) {
+        tx.scroll_to_instant("networth/page", 0.0, 0.0);
+    }
+
     /// Opens the "Add account" dialog with an empty form.
     pub fn open_add_account(&mut self) {
         self.networth.add = Some(AddAccount::default());
@@ -199,6 +204,7 @@ impl App {
         };
         let target = ed.target;
         let preview_bal = ed.preview_balance;
+        let was_page = self.networth.overview_page;
         match target {
             ChoicesTarget::Direct(id) => {
                 if self.data.account(id).is_none() {
@@ -229,20 +235,58 @@ impl App {
                     f.breakdown = breakdown;
                     f.conflict = false;
                     f.category_notice = None;
+                    f.focus_breakdown_change = true;
                 }
             }
-            ChoicesTarget::EditDraft(_) => {
+            ChoicesTarget::EditDraft(id) => {
+                if self.data.account(id).is_none() {
+                    self.networth.choices = None;
+                    self.networth.edit = None;
+                    self.networth.overview_tip = None;
+                    self.close_empty_class_page();
+                    self.land_switch(tx);
+                    return false;
+                }
+                let current_bal = self.data.latest_snapshot().and_then(|sn| sn.balance(id));
+                if current_bal != preview_bal {
+                    if let Some(ed) = self.networth.choices.as_mut() {
+                        ed.preview_balance = current_bal;
+                        ed.stale_notice = Some("The latest balance changed while this dialog was open. Review the updated preview and apply again.".into());
+                    }
+                    return false;
+                }
                 if let Some(f) = self.networth.edit.as_mut() {
                     f.breakdown = breakdown;
                     f.conflict = false;
                     f.category_notice = None;
+                    f.focus_breakdown_change = true;
                 }
             }
         }
         let ret = self.networth.choices.take().and_then(|c| c.return_focus);
         self.networth.overview_tip = None;
         self.close_empty_class_page();
-        if let Some(k) = ret {
+        let focus_target = match target {
+            ChoicesTarget::Direct(id) => {
+                if self.networth.overview_page.is_none() && matches!(was_page, Some(OverviewPage::Class(_))) {
+                    let has_recorded = self.data.net_worth_overview().is_some_and(|r| r.recorded_count > 0);
+                    Some(if has_recorded { "networth/overview/review".to_owned() } else { "networth/tabs".to_owned() })
+                } else if let Some(OverviewPage::Class(c)) = self.networth.overview_page {
+                    let contribs = self.data.class_contributors(c);
+                    if contribs.iter().any(|x| x.account == id) {
+                        ret
+                    } else if let Some(first) = contribs.first() {
+                        Some(format!("networth/overview/class-change-{}", first.account))
+                    } else {
+                        Some("networth/overview/back".to_owned())
+                    }
+                } else {
+                    ret
+                }
+            }
+            ChoicesTarget::AddDraft | ChoicesTarget::EditDraft(_) => ret,
+        };
+        if let Some(k) = focus_target {
             tx.focus(k, true);
         }
         self.land_switch(tx);
@@ -252,14 +296,29 @@ impl App {
     /// Cancels "Net worth choices" (one level only, returning to parent draft or row).
     pub fn cancel_choices(&mut self, tx: &mut rune::Tx) {
         self.networth.overview_tip = None;
-        let ret = self.networth.choices.take().and_then(|c| c.return_focus);
-        if let Some(k) = ret {
+        let closed = self.networth.choices.take();
+        if let Some(c) = &closed {
+            match c.target {
+                ChoicesTarget::AddDraft => {
+                    if let Some(f) = self.networth.add.as_mut() {
+                        f.focus_breakdown_change = true;
+                    }
+                }
+                ChoicesTarget::EditDraft(_) => {
+                    if let Some(f) = self.networth.edit.as_mut() {
+                        f.focus_breakdown_change = true;
+                    }
+                }
+                ChoicesTarget::Direct(_) => {}
+            }
+        }
+        if let Some(k) = closed.and_then(|c| c.return_focus) {
             tx.focus(k, true);
         }
     }
 
     /// If an open asset-class drill-down no longer has any contributors, return to Overview.
-    pub(super) fn close_empty_class_page(&mut self) {
+    pub(crate) fn close_empty_class_page(&mut self) {
         if let Some(OverviewPage::Class(c)) = self.networth.overview_page
             && self.data.class_contributors(c).is_empty()
         {
@@ -282,6 +341,7 @@ impl App {
         }
         self.edit(|d| d.set_archived(id, archived));
         self.clear_stale_holding_kind();
+        self.close_empty_class_page();
         self.networth.edit = None;
     }
 
@@ -295,6 +355,7 @@ impl App {
         if let Some(id) = self.networth.delete_account.take() {
             self.edit(|d| d.delete_account(id));
             self.clear_stale_holding_kind();
+            self.close_empty_class_page();
         }
     }
 
@@ -362,6 +423,7 @@ impl App {
             id
         });
         self.close_update_balances();
+        self.close_empty_class_page();
         // Show what changed: Compare and the cards default to the latest two again.
         self.networth.compare.from = None;
         self.networth.compare.to = None;
@@ -386,7 +448,19 @@ impl App {
                 d.delete_snapshot(id);
                 d.prune_paid_in();
             });
+            if self.networth.compare.from == Some(id) {
+                self.networth.compare.from = None;
+            }
+            if self.networth.compare.to == Some(id) {
+                self.networth.compare.to = None;
+            }
             self.networth.snapshots.clear_selection();
+            self.close_empty_class_page();
+            if self.data.snapshots.is_empty() {
+                self.networth.tab = Tab::Overview;
+                self.networth.overview_page = None;
+                self.networth.overview_tip = None;
+            }
         }
     }
 }

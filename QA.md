@@ -374,9 +374,9 @@ In QA Home.
   `Fidelity`), House (Property, Held at cleared), Mortgage (Mortgage, Held at
   `First Bank`), each with ⌘↩, then Visa (Credit card, Held at cleared) with Return.
   **Expect:** while typing in Held at, places already used are offered under the field;
-  after Return the dialog closes; Net worth opens on the Overview tab, says "Record your
-  first balances", and lists the five accounts when you switch to Accounts. On Accounts,
-  each accessible row name includes “no balance yet”. On screen, look for the account names
+  after Return the dialog closes; Net worth says "Record your first balances" (with no view
+  tabs until the first snapshot is saved) and lists the five accounts directly below it.
+  Each accessible row name includes “no balance yet”. On screen, look for the account names
   and categories.
 - **C-03** **Add account refuses nonsense.** "Add account…": press Return with the name
   empty; then name `X` with balance `abc`. **Expect:** an inline message each time, no
@@ -387,12 +387,12 @@ In QA Home.
   Jan 1, 2026, note `QA start`, and type the amounts in these forms on purpose: Checking
   `5000`, Brokerage `20,000.00`, House `$300,000`, Mortgage `200000`, Visa `1,500`.
   **Expect:** the preview rounds the total to “New net worth $123,500”. Press "Save
-  snapshot". **Expect:** "Net worth on Jan 1, 2026" `$123,500`, Assets `$325,000`,
+  snapshot". **Expect:** "Total net worth on Jan 1, 2026" `$123,500`, Assets `$325,000`,
   Liabilities `$201,500`, "1 snapshot".
 - **C-05** `[smoke]` **Second snapshot.** ⌘U again. **Expect:** every field is prefilled
   with the Jan 1 balance. Date Feb 1, 2026; Checking `6200.75`, Brokerage `21000`,
   Mortgage `199400`, Visa `900`, House untouched. Check the preview for `$126,901` and
-  the exact change `+$3,400.75`. Save. **Expect:** “Net worth on Feb 1, 2026” `$126,901`,
+  the exact change `+$3,400.75`. Save. **Expect:** “Total net worth on Feb 1, 2026” `$126,901`,
   an upward arrow with “$3,401 (2.8%) since Jan 1”, Assets `$327,201`, Liabilities
   `$200,300`, "2 snapshots". On the Overview tab below the chart, check Liquid net worth
   `$26,301` (Checking `$6,200.75` + Brokerage `$21,000.00` − Visa `$900.00`), Investable

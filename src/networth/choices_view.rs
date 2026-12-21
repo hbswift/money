@@ -54,6 +54,9 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .role("radiogroup")
         .label(radio_title)
         .on_key(|s: &mut App, ev: &KeyEvent, tx: &mut Tx| {
+            if ev.mods != rune::Mods::NONE {
+                return false;
+            }
             let delta: i32 = match ev.key {
                 Key::Down | Key::Right => 1,
                 Key::Up | Key::Left => -1,
@@ -95,8 +98,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .role("radio")
             .label(label_text)
             .checked(selected)
-            .focusable(true)
-            .press_on_return()
+            .focusable(selected)
             .on_press(move |s: &mut App, _: &mut Tx| {
                 let ed = editor(s);
                 ed.starts_at = t;
@@ -286,6 +288,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
 
     if !ed.is_at_defaults() {
         let reset = buttons::section_action("Use category defaults")
+            .press_on_return(true)
             .on_press(|s: &mut App, _: &mut Tx| editor(s).reset_to_defaults())
             .build(k)
             .key("networth/choices/reset");

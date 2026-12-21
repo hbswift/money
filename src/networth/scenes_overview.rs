@@ -95,6 +95,14 @@ pub const SCENES: &[Scene] = &[
             s.open_choices_direct(id, None);
         }
     }),
+    ("networth-overview-choices-info", |s| {
+        overview(s, household::household());
+        s.networth.overview_page = Some(OverviewPage::Review);
+        if let Some(id) = acc(&s.data, "Brokerage") {
+            s.open_choices_direct(id, None);
+            s.networth.overview_tip = Some(OverviewTip::Choices);
+        }
+    }),
     ("networth-overview-class-picker", |s| {
         overview(s, household::household());
         s.networth.overview_page = Some(OverviewPage::Review);
