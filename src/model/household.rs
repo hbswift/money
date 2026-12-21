@@ -110,7 +110,7 @@ pub fn household() -> Data {
     }
     for (date, source, cents, note) in receipts() {
         let id = ReceiptId(d.new_id());
-        d.receipts.push(super::income::Receipt { id, date, amount: Money::from_cents(cents), source: source.into(), note: note.into() });
+        d.receipts.push(super::income::Receipt { id, date, amount: Money::from_cents(cents), source: source.into(), note: note.into(), scheduled_origin: None });
     }
     let targets: Vec<(super::CategoryId, Option<(Money, Cadence)>)> = [
         ("Housing", 3_000, Cadence::Monthly),

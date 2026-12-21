@@ -70,6 +70,39 @@ impl Date {
         Date(shifted.unwrap_or(if n >= 0 { NaiveDate::MAX } else { NaiveDate::MIN }))
     }
 
+    /// `n` days later (earlier if negative), staying within supported civil years 1..=9999.
+    pub fn checked_add_days(self, n: i64) -> Option<Date> {
+        let shifted = chrono::Duration::try_days(n).and_then(|d| self.0.checked_add_signed(d))?;
+        (1..=9999).contains(&shifted.year()).then_some(Date(shifted))
+    }
+
+    /// Days in `(year, month)` for supported civil years 1..=9999 (`month` in 1..=12).
+    pub fn days_in_month(year: i32, month: u32) -> Option<u32> {
+        if !(1..=9999).contains(&year) || !(1..=12).contains(&month) {
+            return None;
+        }
+        let (ny, nm) = if month == 12 { (year + 1, 1) } else { (year, month + 1) };
+        let next = NaiveDate::from_ymd_opt(ny, nm, 1)?;
+        let last = next.pred_opt()?;
+        Some(last.day())
+    }
+
+    /// Shifts `(self.year(), self.month())` by `delta` calendar months within years 1..=9999,
+    /// placing the result on the month's last day when `last_day` is true or `min(day, last)`.
+    pub fn checked_shift_months(self, delta: i64, day: u32, last_day: bool) -> Option<Date> {
+        let total = i64::from(self.year()) * 12 + i64::from(self.month() as i32 - 1) + delta;
+        let year = i32::try_from(total.div_euclid(12)).ok()?;
+        let month = u32::try_from(total.rem_euclid(12) + 1).ok()?;
+        let max_day = Date::days_in_month(year, month)?;
+        let d = if last_day { max_day } else { day.clamp(1, max_day) };
+        Date::new(year, month, d)
+    }
+
+    /// Whether `self` is the final calendar day of its month.
+    pub fn is_last_of_month(self) -> bool {
+        Date::days_in_month(self.year(), self.month()).is_some_and(|last| self.day() == last)
+    }
+
     /// Days from `self` to `other` (negative if `other` is earlier).
     pub fn days_until(self, other: Date) -> i64 {
         (other.0 - self.0).num_days()
