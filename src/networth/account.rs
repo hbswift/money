@@ -42,10 +42,11 @@ pub fn view(s: &App, cx: &mut rune::Cx<App>, k: &Kit, a: &Account, layer: &mut V
     let mut link = k.clone();
     link.c.text_base = book_ink(k, s.book_color());
     link.c.icon_base = link.c.text_base;
-    let back = buttons::section_action("Net worth")
+    let back_label = s.networth.tab.label();
+    let back = buttons::section_action(back_label)
         .control_size(rune_kit::ControlSize::Regular)
         .icon(&icons::CHEVRON_LEFT)
-        .help("Back to all accounts")
+        .help(format!("Back to {back_label}"))
         .on_press(crate::instant::switching(|s: &mut App, _: &mut Tx| s.close_account()))
         .build(&link).ml(-16.0).mr(-5.0)
         .key("networth/account/back");
@@ -56,6 +57,9 @@ pub fn view(s: &App, cx: &mut rune::Cx<App>, k: &Kit, a: &Account, layer: &mut V
     let context = words.join(" · ");
     let subtitle = if a.archived { context.as_str() } else { a.place().unwrap_or(a.category.label()) };
     let mut bar = TopBar::new(a.name.clone()).subtitle(subtitle).back(back);
+    if !s.data.snapshots.is_empty() {
+        bar = bar.fixed_row(super::view_row(s, k));
+    }
     // Only where pressing it would price this account: not on an archived account's page or
     // a debt's, whose holdings a refresh skips.
     if let Some(refresh) = crate::prices::button(s, k).filter(|_| a.holds_priced() && s.data.holdings_of(id).any(|h| h.is_priced())) {

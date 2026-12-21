@@ -44,8 +44,8 @@ fn quantity_words(q: f64) -> String {
     s.to_owned()
 }
 
-/// The controls in the tab row: By holding / By kind and Add holding….
-pub fn controls(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
+/// The controls in the Current holdings heading: By holding / By kind and Add holding….
+fn controls(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     let labels = ["By holding", "By kind"];
     let mut quiet = k.clone();
     quiet.c.text_base = k.c.text_muted;
@@ -79,17 +79,21 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> El {
     let p = d.portfolio(by, st.kind);
     let title = st.kind.map_or_else(|| "Current holdings".to_owned(), |kd| format!("{} holdings", kd.label()));
     let counts = format!("{} in {}", crate::model::book::plural(p.holdings, "holding"), crate::model::book::plural(p.accounts, "account"));
-    let mut head = row().w_full().min_h(28.0).gap(16.0).items_center()
+    let mut lead = row().grow(1.0).gap(12.0).items_center()
         .child(text(title.clone()).font(theme::SECTION_TITLE).color(k.c.text_base).role("heading"));
     if let Some(kd) = st.kind {
-        head = head.child(crate::ui::chip::Chip::new(kd.label()).on_remove("networth/portfolio/kind-remove", crate::instant::switching(|s: &mut App, _: &mut Tx| s.networth.portfolio.kind = None)).build(k).key("networth/portfolio/kind-chip"))
+        lead = lead.child(crate::ui::chip::Chip::new(kd.label()).on_remove("networth/portfolio/kind-remove", crate::instant::switching(|s: &mut App, _: &mut Tx| s.networth.portfolio.kind = None)).build(k).key("networth/portfolio/kind-chip"))
             .child(crate::ui::buttons::section_action("All kinds").on_press(crate::instant::switching(|s: &mut App, _: &mut Tx| s.networth.portfolio.kind = None)).build(k).key("networth/portfolio/all-kinds"));
     }
-    head = head.child(el().grow(1.0));
+    let mut trail = row().gap(14.0).items_center().flex_wrap();
     if !compact {
-        head = head.child(text(counts.clone()).font(k.ty.ui).color(k.c.text_muted).single_line())
+        trail = trail.child(text(counts.clone()).font(k.ty.ui).color(k.c.text_muted).single_line())
             .child(text(p.total.format(sym)).font(theme::body(19.0, 640.0, 24.0)).color(k.c.text_base).single_line());
     }
+    trail = trail.child(controls(s, k, layer));
+    let head = row().w_full().min_h(28.0).gap(14.0).items_center().justify_end().flex_wrap()
+        .child(lead)
+        .child(trail);
     let table = groups_table(s, k, &p, by, compact);
     let body = if compact {
         table
@@ -406,5 +410,9 @@ pub fn group_page(s: &App, k: &Kit, g: &Group, p: &Portfolio) -> crate::ui::Scre
             .children(ticker.then(|| text(format!("Ticker  \u{b7}  {}", g.label)).font(k.ty.ui).color(k.c.text_muted)))
             .child(t)
             .child(text(format!("Select an account to review its holding. This total uses the values already in {}. It doesn\u{2019}t refresh prices or change your balances.", s.book_name())).font(k.ty.small).color(k.c.text_muted).wrap()));
-    crate::ui::TopBar::new(g.label.clone()).back(back).action(add).over(crate::ui::page(k, "networth", [body]))
+    let mut bar = crate::ui::TopBar::new(g.label.clone()).back(back).action(add);
+    if !s.data.snapshots.is_empty() {
+        bar = bar.fixed_row(super::view_row(s, k));
+    }
+    bar.over(crate::ui::page(k, "networth", [body]))
 }
