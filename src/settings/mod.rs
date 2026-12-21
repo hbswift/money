@@ -141,7 +141,7 @@ fn reveal_label() -> &'static str {
 fn this_book(s: &App, k: &Kit, layer: &mut Vec<El>, pad: f32) -> El {
     let name = s.book_name().to_owned();
     let rename_target = name.clone();
-    let rename = small("Rename…").disabled(s.folder_read_only())
+    let rename = small("Rename").disabled(s.folder_read_only())
         .on_press(move |s: &mut App, _: &mut Tx| s.open_rename_book(&rename_target))
         .build(k)
         .key("settings/rename");
@@ -202,7 +202,7 @@ fn this_book(s: &App, k: &Kit, layer: &mut Vec<El>, pad: f32) -> El {
                 .build(k)
                 .key("settings/reveal");
             // An encrypted book's copy is encrypted too, with the same password.
-            let export = small("Export a copy…").disabled(s.folder_read_only())
+            let export = small("Export a copy").disabled(s.folder_read_only())
                 .on_press(|s: &mut App, tx: &mut Tx| s.export_copy(tx))
                 .build(k)
                 .key("settings/export");
@@ -212,7 +212,7 @@ fn this_book(s: &App, k: &Kit, layer: &mut Vec<El>, pad: f32) -> El {
             if !facts.is_empty() {
                 c = c.child(text(facts.join(" \u{b7} ")).font(k.ty.small).color(k.c.text_muted));
             }
-            let csv = small("Export CSV\u{2026}")
+            let csv = small("Export CSV")
                 .icon(&icons::FILE)
                 .disabled(s.read_only());
             let csv = if s.read_only() { csv.help(crate::csv::NEWER) } else { csv };
@@ -249,7 +249,7 @@ fn this_book(s: &App, k: &Kit, layer: &mut Vec<El>, pad: f32) -> El {
 /// window only the book, its file and its actions fit.
 fn all_books(s: &App, k: &Kit, layer: &mut Vec<El>, roomy: bool, pad: f32) -> El {
     // A new book is another book: on while this one can't be changed.
-    let new = { let _looking = crate::ui::edits::looking(); buttons::section_add("New book…") }.disabled(s.folder_read_only()).on_press(|s: &mut App, _: &mut Tx| s.open_new_book()).build(k).key("settings/new-book");
+    let new = { let _looking = crate::ui::edits::looking(); buttons::section_add("New book") }.disabled(s.folder_read_only()).on_press(|s: &mut App, _: &mut Tx| s.open_new_book()).build(k).key("settings/new-book");
     let head = |t: &str, w: Option<f32>, end: bool| {
         let t = text(t.to_owned()).font(k.ty.small).color(k.c.text_muted);
         let t = if end { t.align(rune::Align::End) } else { t };
@@ -304,9 +304,9 @@ fn all_books(s: &App, k: &Kit, layer: &mut Vec<El>, roomy: bool, pad: f32) -> El
             );
         }
         actions = actions
-            .child(buttons::section_action("Rename…").disabled(s.folder_read_only()).on_press(move |s: &mut App, _: &mut Tx| s.open_rename_book(&r)).build(k).key(format!("settings/books/{}/rename", e.name)))
+            .child(buttons::section_action("Rename").disabled(s.folder_read_only()).on_press(move |s: &mut App, _: &mut Tx| s.open_rename_book(&r)).build(k).key(format!("settings/books/{}/rename", e.name)))
             .child(buttons::build_danger(
-                buttons::section_danger("Delete…").disabled(s.folder_read_only()).on_press(move |s: &mut App, _: &mut Tx| s.open_delete_book(&d)),
+                buttons::section_danger("Delete").disabled(s.folder_read_only()).on_press(move |s: &mut App, _: &mut Tx| s.open_delete_book(&d)),
                 k,
             ).key(format!("settings/books/{}/delete", e.name)));
         row()

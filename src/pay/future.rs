@@ -143,7 +143,7 @@ pub fn years(s: &App, k: &Kit, p: &Person, width: f32) -> El {
         }
         r
     });
-    let edit = buttons::row_edit("Raises\u{2026}").on_press(|s: &mut App, _: &mut Tx| s.open_raises()).build(k).key("pay/years/edit");
+    let edit = buttons::row_edit("Raises").on_press(|s: &mut App, _: &mut Tx| s.open_raises()).build(k).key("pay/years/edit");
     let own = rows.iter().skip(1).filter(|y| p.raises.iter().any(|r| r.year == y.year)).count();
     let mut said = format!("A raise of {} at the start of each year", pct(p.raise_bp));
     if own > 0 {

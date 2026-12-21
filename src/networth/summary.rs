@@ -210,6 +210,6 @@ pub fn first_snapshot(k: &Kit) -> El {
         "Save a snapshot to see liquid, investable and total net worth in the Overview tab.",
     )
     .icon(&icons::NET_WORTH)
-    .action("networth/first-update", "Update balances\u{2026}", |s: &mut App, _: &mut Tx| s.open_update_balances(None))
+    .action("networth/first-update", "Update balances", |s: &mut App, _: &mut Tx| s.open_update_balances(None))
     .build(k)
 }

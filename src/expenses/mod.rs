@@ -147,7 +147,7 @@ pub struct Ui {
     pub period: Option<Choice>,
     /// The period menu is open.
     pub period_menu: bool,
-    /// The last dates chosen in Choose dates…, offered again when it reopens.
+    /// The last dates chosen in Choose dates, offered again when it reopens.
     pub last_dates: Option<Period>,
     /// The Choose dates dialog, while open.
     pub dates: Option<period::DatesForm>,
@@ -274,7 +274,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     bill_form::delete_dialog(s, k, layer);
     categories::dialog(s, k, layer);
     tags::dialogs(s, k, layer);
-    let add = |primary: bool| if primary { buttons::primary("Add bill\u{2026}") } else { buttons::secondary("Add bill\u{2026}") }
+    let add = |primary: bool| if primary { buttons::primary("Add bill") } else { buttons::secondary("Add bill") }
         .icon(&icons::PLUS)
         .on_press(|s: &mut App, tx: &mut Tx| s.open_add_bill_focused(tx))
         .build(k)
@@ -309,7 +309,7 @@ fn spending(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El) ->
     let d = tagged.as_ref().unwrap_or(&s.data);
     period::dates_dialog(s, d, k, layer);
     let w = d.window(ui.choice(s.today), s.today);
-    let manage = buttons::secondary("Categories\u{2026}").icon(&icons::SLIDERS)
+    let manage = buttons::secondary("Categories").icon(&icons::SLIDERS)
         .on_press(|s: &mut App, _: &mut Tx| s.open_categories())
         .build(k)
         .key("expenses/manage-categories");
@@ -436,9 +436,9 @@ fn no_bills_in_period(s: &App, k: &Kit, w: &Window) -> El {
     };
     EmptyState::new("No bills for these dates", message)
         .icon(&icons::CALENDAR)
-        .before_action("expenses/period-empty-choose", "Choose dates\u{2026}", |s: &mut App, _: &mut Tx| s.open_choose_dates())
+        .before_action("expenses/period-empty-choose", "Choose dates", |s: &mut App, _: &mut Tx| s.open_choose_dates())
         .action_icon(&icons::PLUS)
-        .action("expenses/period-empty-add", "Add bill\u{2026}", |s: &mut App, tx: &mut Tx| s.open_add_bill_focused(tx))
+        .action("expenses/period-empty-add", "Add bill", |s: &mut App, tx: &mut Tx| s.open_add_bill_focused(tx))
         .build(k)
         .key("expenses/period-empty")
 }

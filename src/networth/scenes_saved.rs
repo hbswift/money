@@ -198,7 +198,7 @@ pub const SCENES: &[Scene] = &[
             d.set_paid_in(m, e, l, Some(Money::from_cents(264_000)), None);
         }
         saved(s, d);
-        // Link a bill… chooses the Oct 5 payment: the $2,640 typed for October would be
+        // Link a bill chooses the Oct 5 payment: the $2,640 typed for October would be
         // replaced, so the question is asked (Cancel leaves both as they were).
         let bill = s.data.bills.iter().find(|b| b.payee == "Cedar Mortgage" && b.date == on(2026, 10, 5)).map(|b| b.id);
         if let Some(m) = acct(&s.data, "Mortgage") {

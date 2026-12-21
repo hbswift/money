@@ -82,7 +82,7 @@ pub(super) fn picker(s: &App, k: &Kit, edited: &Scenario, layer: &mut Vec<El>, (
         .fill(theme::card_fill(k)).border(1.0, k.c.border_weak).shadow(1.0, 4.0, k.c.black.alpha(0.09))
 }
 
-/// The edited scenario's actions: Rename…, Duplicate, Delete… (not the last one).
+/// The edited scenario's actions: Rename, Duplicate, Delete (not the last one).
 fn menu(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     let trigger = IconButton::new(&icons::DOTS)
         .variant(IconButtonVariant::GhostMuted)

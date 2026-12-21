@@ -59,7 +59,7 @@ impl App {
         self.backups.close_page();
     }
 
-    /// Choose folder… / Change…: the system's folder dialog; nothing changes until the
+    /// Choose folder / Change: the system's folder dialog; nothing changes until the
     /// folder chosen has been looked at and Start copying pressed.
     pub fn choose_backup_folder(&mut self, tx: &mut Tx) {
         let mut options = FileDialogOptions::new().confirm_label("Choose");

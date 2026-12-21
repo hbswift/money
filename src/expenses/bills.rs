@@ -44,7 +44,7 @@ pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &crate::model::
         .label("Show").as_tabs().scrolls(false)
         .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| s.set_lower_tab(i))
         .build(&theme::segments(k)).key("expenses/lower-tabs");
-    let export = rune_kit::Button::new("Export CSV\u{2026}").variant(rune_kit::ButtonVariant::Neutral)
+    let export = rune_kit::Button::new("Export CSV").variant(rune_kit::ButtonVariant::Neutral)
         .control_size(rune_kit::ControlSize::Small).icon(&icons::FILE)
         .disabled(s.read_only());
     let export = if s.read_only() { export.help(crate::csv::NEWER) } else { export };
@@ -54,7 +54,7 @@ pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &crate::model::
         })
         .build(k).key("expenses/export-csv");
     let tags = (!ui.tags.is_active()).then(|| super::tags::menu(s, k, layer, w)).flatten();
-    // Wide: one row (tabs, count, spacer, filters, Export CSV…). Compact: tabs and Export on
+    // Wide: one row (tabs, count, spacer, filters, Export CSV). Compact: tabs and Export on
     // the first line, the count and filters on the second (77).
     let lay = |count: Option<El>, actions: Option<El>, controls: Vec<El>| -> El {
         if compact {
@@ -165,12 +165,12 @@ pub fn budget_line(s: &App, d: &Data, k: &Kit, drill: &super::Drill, ids: &[Bill
 
 fn actions(k: &Kit, current: Option<BillId>) -> El {
     row().items_center().gap(6.0)
-        .child(ui::buttons::row_edit("Edit…").disabled(current.is_none() || crate::ui::edits::locked())
+        .child(ui::buttons::row_edit("Edit").disabled(current.is_none() || crate::ui::edits::locked())
             .on_press(move |s: &mut App, tx: &mut Tx| {
                 if let Some(id) = current { s.open_edit_bill_focused(id, tx); }
             }).build(k).key("expenses/bills/edit"))
         .child(ui::buttons::build_danger(
-            ui::buttons::row_danger("Delete…").disabled(current.is_none() || crate::ui::edits::locked())
+            ui::buttons::row_danger("Delete").disabled(current.is_none() || crate::ui::edits::locked())
                 .on_press(move |s: &mut App, _: &mut Tx| {
                     if let Some(id) = current { s.ask_delete_bill(id); }
                 }),

@@ -66,8 +66,8 @@ pub fn table(s: &App, k: &Kit, holdings: &[&Holding], al: &Allocation, shade: im
         let label = h.label().to_owned();
         let cost_el = match h.cost {
             Some(c) => text(c.format(sym)).font(theme::tabular(k.ty.ui)).color(k.c.text_base).single_line(),
-            None => crate::ui::buttons::row_edit("Add cost\u{2026}").on_press(move |s: &mut App, tx: &mut Tx| s.open_edit_holding_cost(id, tx)).build(k)
-                .label(format!("Add cost for {label}\u{2026}")).key(format!("networth/holdings/add-cost-{id}")),
+            None => crate::ui::buttons::row_edit("Add cost").on_press(move |s: &mut App, tx: &mut Tx| s.open_edit_holding_cost(id, tx)).build(k)
+                .label(format!("Add cost for {label}")).key(format!("networth/holdings/add-cost-{id}")),
         };
         let gain_el = gain(h).map_or_else(dash, |g| MoneyText::new(g, sym).change().style(theme::tabular(k.ty.ui)).build(k));
         t = t.child(row().key(format!("networth/holdings/cost-{id}")).w_full().h(54.0).gap(12.0).items_center()
@@ -91,7 +91,7 @@ pub fn table(s: &App, k: &Kit, holdings: &[&Holding], al: &Allocation, shade: im
 }
 
 impl App {
-    /// A row (or Add cost…) of Cost and gain: Edit holding with the cost field focused.
+    /// A row (or Add cost) of Cost and gain: Edit holding with the cost field focused.
     pub fn open_edit_holding_cost(&mut self, id: crate::model::HoldingId, tx: &mut Tx) {
         let Some(h) = self.data.holdings.iter().find(|h| h.id == id) else { return };
         self.networth.holding = Some(HoldingForm::edit(h));

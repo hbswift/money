@@ -144,7 +144,7 @@ pub fn page(s: &App, k: &Kit, layer: &mut Vec<El>, layout: crate::ui::Layout, co
                         .w(0.0),
                 )
                 .child(
-                    buttons::section_action("Review\u{2026}")
+                    buttons::section_action("Review")
                         .on_press(crate::instant::switching(move |s: &mut App, _: &mut Tx| {
                             if let Some(w) = gap_window {
                                 s.set_cashflow_period(crate::model::periods::Choice::Dates(w));
@@ -198,7 +198,7 @@ pub fn page(s: &App, k: &Kit, layer: &mut Vec<El>, layout: crate::ui::Layout, co
             .icon(&icons::CALENDAR)
             .short()
             .action_icon(&icons::PLUS)
-            .action("cashflow/ahead/empty-new", "New schedule\u{2026}", |s: &mut App, tx: &mut Tx| {
+            .action("cashflow/ahead/empty-new", "New schedule", |s: &mut App, tx: &mut Tx| {
                 s.open_new_schedule_from_ahead(tx);
             })
             .build(k)

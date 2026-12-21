@@ -81,7 +81,7 @@ pub(super) fn upcoming_row(
             .label(format!("Restore {} on {}", o.source, o.date.short()));
         Some(row().w(172.0).justify_end().child(restore))
     } else {
-        let change = Button::new("Change\u{2026}")
+        let change = Button::new("Change")
             .variant(ButtonVariant::Neutral)
             .control_size(ControlSize::Small)
             .on_press(move |s: &mut App, tx: &mut Tx| s.open_change_payment(sid, nominal, tx))

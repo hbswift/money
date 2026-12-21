@@ -57,7 +57,7 @@ pub fn changed(source: &Path, seen: Seen) -> Option<&'static str> {
 }
 
 impl App {
-    /// A Restore… button: the import preview on that copy, read at once.
+    /// A Restore button: the import preview on that copy, read at once.
     pub fn restore_backup(&mut self, source: std::path::PathBuf, book: String, at: NaiveDateTime) {
         // From the first-launch screen's list: the list steps aside for the preview, and comes
         // back if the preview is cancelled.
@@ -90,7 +90,7 @@ impl App {
 
 /// The copy chosen: its file, when it was made and how big, and the way to choose another.
 fn chosen(k: &Kit, f: &ImportBook, o: &Origin, busy: bool) -> El {
-    let choose = Button::new("Choose another\u{2026}")
+    let choose = Button::new("Choose another")
         .variant(ButtonVariant::Neutral)
         .control_size(ControlSize::Small)
         .disabled(busy)

@@ -76,7 +76,7 @@ pub fn view(s: &App, k: &Kit, width: f32, room: f32) -> El {
         .build(&form).w_full().h(if small { 39.0 } else { 48.0 }).radius(12.0)
         .default_button().key("first/create");
     form.c.text_base = k.c.text_accent;
-    let import = Button::new("Import a Money file…")
+    let import = Button::new("Import a Money file")
         .variant(ButtonVariant::Ghost)
         .leading_with(move |ink| icon(&icons::IMPORT, if small { 19.0 } else { 23.0 }).color(ink))
         .disabled(creating)
@@ -96,14 +96,14 @@ pub fn view(s: &App, k: &Kit, width: f32, room: f32) -> El {
     row().w_full().h_full().window_drag().child(intro).child(page)
 }
 
-/// Import a Money file…, and with deleted books' backups still on this Mac, Restore a
+/// Import a Money file, and with deleted books' backups still on this Mac, Restore a
 /// backup… beside it (a divider between) and until when they are there (window 10).
 fn recovery(s: &App, form: &Kit, import: El, small: bool) -> El {
     let deleted: Vec<&crate::backups::state::History> = s.backups.state.deleted().collect();
     if deleted.is_empty() {
         return row().w_full().justify_center().child(import);
     }
-    let restore = Button::new("Restore a backup\u{2026}")
+    let restore = Button::new("Restore a backup")
         .variant(ButtonVariant::Ghost)
         .leading_with(move |ink| icon(&icons::FOLDER, if small { 18.0 } else { 21.0 }).color(ink))
         .on_press(|s: &mut App, _: &mut Tx| s.backups.recovery = true)

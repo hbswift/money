@@ -106,7 +106,7 @@ fn household_bill() -> crate::model::Bill {
     bill_on(&d, "EdLoan Services", day(11, 15)).and_then(|b| d.bill(b).cloned()).unwrap_or_else(|| panic!("bill"))
 }
 
-/// Astra 12: Review loans… stays while a loan in it is still unlinked.
+/// Astra 12: Review loans stays while a loan in it is still unlinked.
 #[test]
 fn review_loans_stays_until_no_loan_is_left() {
     let mut d = unlinked_student_loan();

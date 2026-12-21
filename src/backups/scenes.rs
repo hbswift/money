@@ -172,7 +172,7 @@ pub const SCENES: &[Scene] = &[
         s.backups.readable = Some(Readable { book: "Home".into(), count: None, busy: false, failed: 0 });
     }),
     ("settings-backups-delete", |s| {
-        // Delete… on the open Home: Nora opens next; its eight copies stay until Jan 19, 2027.
+        // Delete on the open Home: Nora opens next; its eight copies stay until Jan 19, 2027.
         *s = backed_up(Route::Settings);
         s.books.delete = Some("Home".into());
     }),

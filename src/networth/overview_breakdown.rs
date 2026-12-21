@@ -499,11 +499,11 @@ fn no_positive_assets_empty(s: &App, k: &Kit, report: &OverviewReport) -> El {
     let mut empty = EmptyState::new("No positive asset balances", msg).icon(&icons::NET_WORTH).press_on_return();
     if !s.read_only() {
         if has_active_assets {
-            empty = empty.action("networth/overview/empty-update", "Update balances\u{2026}", |s: &mut App, _: &mut Tx| {
+            empty = empty.action("networth/overview/empty-update", "Update balances", |s: &mut App, _: &mut Tx| {
                 s.open_update_balances(None);
             });
         } else {
-            empty = empty.action_icon(&icons::PLUS).action("networth/overview/empty-add", "Add account\u{2026}", |s: &mut App, _: &mut Tx| {
+            empty = empty.action_icon(&icons::PLUS).action("networth/overview/empty-add", "Add account", |s: &mut App, _: &mut Tx| {
                 s.open_add_account();
             });
         }

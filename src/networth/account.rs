@@ -49,7 +49,7 @@ pub fn view(s: &App, cx: &mut rune::Cx<App>, k: &Kit, a: &Account, layer: &mut V
         .on_press(crate::instant::switching(|s: &mut App, _: &mut Tx| s.close_account()))
         .build(&link).ml(-16.0).mr(-5.0)
         .key("networth/account/back");
-    let edit = buttons::secondary("Edit account\u{2026}")
+    let edit = buttons::secondary("Edit account")
         .on_press(move |s: &mut App, _: &mut Tx| s.open_edit_account(id))
         .build(k)
         .key("networth/account/edit");
@@ -67,7 +67,7 @@ pub fn view(s: &App, cx: &mut rune::Cx<App>, k: &Kit, a: &Account, layer: &mut V
     let mut bar = bar.action(edit);
     let holds = !a.is_liability();
     if holds && !a.archived {
-        let add = buttons::primary("Add holding\u{2026}")
+        let add = buttons::primary("Add holding")
             .icon(&icons::PLUS)
             .on_press(move |s: &mut App, tx: &mut Tx| s.open_add_holding(id, tx))
             .build(k)

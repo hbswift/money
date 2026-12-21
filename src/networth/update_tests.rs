@@ -46,7 +46,7 @@ fn activate(rt: &mut Rt, key: &str) {
 }
 
 /// Opens "Edit account" the way a person does: the account's row opens its page, and the
-/// page's "Edit account…" opens the dialog.
+/// page's "Edit account" opens the dialog.
 fn open_edit(rt: &mut Rt, id: AccountId) {
     if rt.state.networth.account != Some(id) {
         activate(rt, &format!("networth/account-{id}"));

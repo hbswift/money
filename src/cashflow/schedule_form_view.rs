@@ -442,7 +442,7 @@ fn schedule_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ScheduleForm) {
             .field(
                 row().w_full().child(
                     crate::ui::buttons::build_danger(
-                        crate::ui::buttons::row_danger("Delete\u{2026}")
+                        crate::ui::buttons::row_danger("Delete")
                             .on_press(move |s: &mut App, _: &mut Tx| s.cashflow.schedule_delete = Some(id)),
                         k,
                     )

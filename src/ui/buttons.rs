@@ -6,8 +6,8 @@
 //! | The screen's main action, last in the page header ("Update balances", "Add bill") | [`primary`] |
 //! | Other page-header actions, before the primary one ("Add account", "Categories") | [`secondary`] |
 //! | An "add" action inside a section ("New scenario", "New category") | [`section_add`] |
-//! | Actions in a section's heading or on a row ("Edit…", "Rename…", "Show archived") | [`section_action`] / [`row_edit`] |
-//! | Destructive entry actions on rows, sections, or inside forms ("Delete…", "Remove") | [`row_danger`] / [`section_danger`] / [`form_danger`] + [`build_danger`] |
+//! | Actions in a section's heading or on a row ("Edit", "Rename", "Show archived") | [`section_action`] / [`row_edit`] |
+//! | Destructive entry actions on rows, sections, or inside forms ("Delete", "Remove") | [`row_danger`] / [`section_danger`] / [`form_danger`] + [`build_danger`] |
 //! | Acting destructive / overwriting buttons (confirms, "Replace snapshot", "Remove password") | [`build_danger_solid`] (or `ConfirmDialog` / `FormDialog::danger_submit`) |
 //! | Toolbar back link to a parent view ("‹ Accounts", "‹ Settings") | [`back`] |
 //!
@@ -16,8 +16,8 @@
 //! own ink in every variant, state and theme. `.leading(rune::icon(..).color(..))` with a fixed
 //! colour is how a primary button ended up with a near-invisible dark icon on its dark fill.
 //!
-//! Labels: an action that opens a dialog asking for more ends in an ellipsis (`Edit…`,
-//! `Delete…`, `Rename…`), as on the Mac; one that acts at once doesn't (`Duplicate`, `Reset`).
+//! Labels: an action that opens a dialog asking for more ends in an ellipsis (`Edit`,
+//! `Delete`, `Rename`), as on the Mac; one that acts at once doesn't (`Duplicate`, `Reset`).
 //! Dialog buttons come from `FormDialog` / `ConfirmDialog`.
 
 use rune::{Cursor, El, Shadow, Tx, icon, row, text};
@@ -44,7 +44,7 @@ pub fn section_add(label: impl Into<String>) -> Button {
         .disabled(super::edits::locked())
 }
 
-/// [`section_action`] for an action that changes the book (Edit…, Rename…, Archive): off
+/// [`section_action`] for an action that changes the book (Edit, Rename, Archive): off
 /// while the book can't be changed (`ui::edits`).
 pub fn row_edit(label: impl Into<String>) -> Button {
     section_action(label).disabled(super::edits::locked())
@@ -63,20 +63,20 @@ pub fn back(label: impl Into<String>) -> Button {
         .icon(&icons::CHEVRON_LEFT)
 }
 
-/// A small destructive row/section action (`Delete…`, `Remove`, `Remove password…`), disabled
+/// A small destructive row/section action (`Delete`, `Remove`, `Remove password`), disabled
 /// while the book is read-only (`ui::edits`). Finish with [`build_danger`].
 pub fn row_danger(label: impl Into<String>) -> Button {
     section_danger(label).disabled(super::edits::locked())
 }
 
 /// A small destructive action whose disabled state is managed by the caller (e.g. All books'
-/// `Delete…` under `folder_read_only()`, Backups' `Stop…`). Finish with [`build_danger`].
+/// `Delete` under `folder_read_only()`, Backups' `Stop`). Finish with [`build_danger`].
 pub fn section_danger(label: impl Into<String>) -> Button {
     Button::new(label).variant(ButtonVariant::Neutral).control_size(ControlSize::Small)
 }
 
-/// A regular-sized destructive action inside an edit form (`Delete account`, `Remove holding…`,
-/// `Delete person…`, `Remove line`, `Remove bonus`, `Remove income`). Finish with [`build_danger`].
+/// A regular-sized destructive action inside an edit form (`Delete account`, `Remove holding`,
+/// `Delete person`, `Remove line`, `Remove bonus`, `Remove income`). Finish with [`build_danger`].
 pub fn form_danger(label: impl Into<String>) -> Button {
     Button::new(label)
         .variant(ButtonVariant::Neutral)

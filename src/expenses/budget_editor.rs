@@ -38,7 +38,7 @@ fn row_mut(s: &mut App, i: usize) -> &mut EditorRow {
 }
 
 impl App {
-    /// Set budgets… / Edit budgets…: the editor on the year Budgets shows.
+    /// Set budgets / Edit budgets: the editor on the year Budgets shows.
     pub fn open_budget_editor(&mut self) {
         let year = self.budget_place().year;
         let rows = self.data.budget_categories(year).into_iter().map(|category| {

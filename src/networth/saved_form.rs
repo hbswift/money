@@ -66,7 +66,7 @@ fn what(category: AccountCategory) -> &'static str {
 }
 
 impl App {
-    /// Enter amounts… / Edit amounts…: the form for the pair shown, or Choose an interval when
+    /// Enter amounts / Edit amounts: the form for the pair shown, or Choose an interval when
     /// the two snapshots aren't neighbours.
     pub fn open_saved_amounts(&mut self) {
         let Some((from, to)) = super::saved::pair(self) else { return };
@@ -208,10 +208,10 @@ fn amounts_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &SavedForm) {
             let bills_sum = p.amount.map(|m| m - p.adjustment.unwrap_or_default()).unwrap_or_default();
             let total = bills_sum + ln.adjustment.unwrap_or_default();
             let words = match (p.bills, ln.adjustment.is_some()) {
-                (1, false) => "From 1 bill\u{2026}".to_owned(),
-                (n, false) => format!("From {n} bills\u{2026}"),
-                (1, true) => "1 bill + adjustment\u{2026}".to_owned(),
-                (n, true) => format!("{n} bills + adjustment\u{2026}"),
+                (1, false) => "From 1 bill".to_owned(),
+                (n, false) => format!("From {n} bills"),
+                (1, true) => "1 bill + adjustment".to_owned(),
+                (n, true) => format!("{n} bills + adjustment"),
             };
             let account = ln.account;
             let label = if p.bills == 1 { format!("Review 1 linked bill for {}, net paid in {}", acc.name, total.format_signed(sym)) } else { format!("Review {} linked bills for {}, net paid in {}", p.bills, acc.name, total.format_signed(sym)) };
@@ -224,11 +224,11 @@ fn amounts_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &SavedForm) {
             let field = AmountField::new(&ln.draft, sym).bare().placeholder("Unknown").label(format!("Net paid in to {}", acc.name))
                 .column(118.0, 29.0).key(format!("networth/saved-form/amount-{}", acc.id));
             let field = if i == 0 { field.autofocus().select_all_on_focus() } else { field.select_all_on_focus() };
-            // A loan with no bill in the pair: Link a bill… (an existing bill, never retyped), or
+            // A loan with no bill in the pair: Link a bill (an existing bill, never retyped), or
             // a net figure typed when there is none (B4, point 2).
             let what_el = if d.payable_debts().iter().any(|x| x.id == acc.id) {
                 let (debt, first, next) = (acc.id, e.date, l.date);
-                crate::ui::buttons::row_edit("Link a bill\u{2026}").on_press(move |s: &mut App, _: &mut Tx| s.open_link_bill_span(debt, first, next)).build(k)
+                crate::ui::buttons::row_edit("Link a bill").on_press(move |s: &mut App, _: &mut Tx| s.open_link_bill_span(debt, first, next)).build(k)
                     .append_control_description(format!("Link an existing bill for {} instead of entering an amount.", acc.name))
                     .key(format!("networth/saved-form/link-{}", acc.id))
             } else {
@@ -305,7 +305,7 @@ fn payments_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &SavedForm, a: &Adj
         .field(col().w_full().gap(6.0)
             .child(row().w_full().items_center()
                 .child(text("Linked bills").font(k.ty.ui_medium).color(k.c.text_base).grow(1.0))
-                .child(crate::ui::buttons::row_edit("Link a bill\u{2026}").on_press(move |s: &mut App, _: &mut Tx| s.open_link_bill_span(debt, first, next)).build(k).key("networth/saved-payments/link")))
+                .child(crate::ui::buttons::row_edit("Link a bill").on_press(move |s: &mut App, _: &mut Tx| s.open_link_bill_span(debt, first, next)).build(k).key("networth/saved-payments/link")))
             .child(rune::el().w_full().h(30.0 + 43.0 * bills.len().min(5) as f32).scroll(rune::ScrollSpec::default()).child(list)))
         .field(field)
         .field(row().w_full().py(11.0).px(13.0).radius(10.0).fill(theme::tint(k)).role("status")
@@ -333,7 +333,7 @@ fn choose_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .open_state(&c.menu, |s: &mut App| &mut s.networth.choose.get_or_insert_with(Choose::default).menu)
             .on_choose(|s: &mut App, id: &str, _: &mut Tx| if let Some(c) = &mut s.networth.choose { c.chosen = id.parse().unwrap_or(0); })
             .build(k, layer))
-        .submit("Enter amounts\u{2026}", |s: &mut App, _: &mut Tx| {
+        .submit("Enter amounts", |s: &mut App, _: &mut Tx| {
             let pair = s.networth.choose.as_ref().and_then(|c| c.pairs.get(c.chosen).copied());
             if let Some((a, b)) = pair { s.open_saved_pair(a, b); }
         })

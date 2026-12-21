@@ -102,11 +102,11 @@ fn whatever_would_change_the_book_is_off_wherever_it_is_built() {
     app.set_expenses_view(crate::expenses::View::Recurring);
     let mut rt = tall(app);
     let tree = rt.accessibility_json();
-    // A reminder's actions (Skip once, Use existing… or Review…, Log bill…).
+    // A reminder's actions (Skip once, Use existing or Review, Log bill).
     assert!(off(&tree, "expenses/due/skip"));
     assert!(off(&tree, "expenses/due/log"));
     assert!(node(&tree, "expenses/due/review").or_else(|| node(&tree, "expenses/due/existing")).is_some_and(|n| has_state(n, "disabled")), "{tree}");
-    // A selected bill's Edit… and Delete…, which used to come back on with the selection.
+    // A selected bill's Edit and Delete, which used to come back on with the selection.
     rt.update(|s, _| s.set_expenses_view(crate::expenses::View::Spending));
     frames(&mut rt, 3);
     let newest = rt.state.data.bills.iter().max_by_key(|b| (b.date, b.id)).map(|b| b.id).unwrap_or_else(|| panic!("no bills"));
@@ -115,7 +115,7 @@ fn whatever_would_change_the_book_is_off_wherever_it_is_built() {
     let tree = rt.accessibility_json();
     assert!(off(&tree, "expenses/bills/edit"));
     assert!(off(&tree, "expenses/bills/delete"));
-    // Export CSV… says why it's off (B7).
+    // Export CSV says why it's off (B7).
     assert!(off(&tree, "expenses/export-csv"));
     assert!(shows_text(&tree, crate::csv::NEWER), "{tree}");
     // The dialogs the screens share (the bill form from Net worth, Link a bill from Saved vs
@@ -150,7 +150,7 @@ fn what_only_looks_filters_or_goes_elsewhere_stays_on() {
     rt.click("expenses/dates/submit");
     frames(&mut rt, 2);
     assert!(rt.state.expenses.dates.is_none());
-    // A month's detail on Cash flow: Done closes it; Add income… isn't offered.
+    // A month's detail on Cash flow: Done closes it; Add income isn't offered.
     rt.update(|s, _| {
         s.navigate(Route::CashFlow);
         s.cashflow.month = Some(s.today.first_of_month());
@@ -170,7 +170,7 @@ fn what_only_looks_filters_or_goes_elsewhere_stays_on() {
     frames(&mut rt, 3);
     let tree = rt.accessibility_json();
     assert!(!input_off(&tree, "projections/goals/target"), "{tree}");
-    // New book… makes another book.
+    // New book makes another book.
     rt.update(|s, _| s.navigate(Route::Settings));
     frames(&mut rt, 3);
     let tree = rt.accessibility_json();
@@ -178,7 +178,7 @@ fn what_only_looks_filters_or_goes_elsewhere_stays_on() {
     assert!(!rt.state.is_dirty());
 }
 
-/// Gemini round 2, 6: Cash flow's empty "Add bill…" is off in a newer Money's book, and the
+/// Gemini round 2, 6: Cash flow's empty "Add bill" is off in a newer Money's book, and the
 /// Overview's "Review {month}…" (which only looks) is on.
 #[test]
 fn cash_flows_empty_add_bill_is_off_and_the_overviews_review_is_on() {
@@ -198,7 +198,7 @@ fn cash_flows_empty_add_bill_is_off_and_the_overviews_review_is_on() {
     assert!(!has_state(review, "disabled"), "{review}");
 }
 
-/// Gemini round 3, 4: Review loans… only looks, so it opens in a newer Money's book; the
+/// Gemini round 3, 4: Review loans only looks, so it opens in a newer Money's book; the
 /// actions in it are off.
 #[test]
 fn review_loans_opens_in_a_newer_book_with_its_actions_off() {
@@ -220,7 +220,7 @@ fn review_loans_opens_in_a_newer_book_with_its_actions_off() {
     assert!(!off(&tree, "cashflow/review-loans/submit"), "Done stays on");
 }
 
-/// Round 4's follow-up: a month's detail in a newer Money's book has no Add income…, so its
+/// Round 4's follow-up: a month's detail in a newer Money's book has no Add income, so its
 /// Done draws no Return hint (↩) either; in an ordinary book it has both.
 #[test]
 fn a_read_only_months_detail_draws_no_return_hint() {

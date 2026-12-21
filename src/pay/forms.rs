@@ -265,7 +265,7 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
         if editing {
             d = d.field(super::tax::setup_fields(f, k, layer));
             let delete = crate::ui::buttons::build_danger(
-                crate::ui::buttons::form_danger("Delete person\u{2026}")
+                crate::ui::buttons::form_danger("Delete person")
                     .on_press(|s: &mut App, _: &mut Tx| s.ask_delete_person()),
                 k,
             )

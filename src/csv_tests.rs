@@ -166,7 +166,7 @@ fn file_on_net_worth_exports_every_balance() {
     assert!(!log.contains("3278.07") && !log.contains("Everyday Checking"));
 }
 
-/// Astra 20: Choose dates… picks any dates for this export only, with its own preview; the
+/// Astra 20: Choose dates picks any dates for this export only, with its own preview; the
 /// dates stay offered after another period is picked; the caller's period is untouched.
 #[test]
 fn choose_dates_sets_this_exports_dates_only() {

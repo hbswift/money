@@ -22,7 +22,7 @@ pub(super) fn payday(s: &App, k: &Kit, p: &Person, b: &Breakdown, layout: crate:
     let can_schedule = pay.is_positive() && !crate::ui::edits::locked();
     let mut accent = k.clone();
     accent.c.text_base = if can_schedule { k.c.text_accent } else { k.c.text_muted };
-    let mut schedule_btn = rune_kit::Button::new("Schedule in Cash flow\u{2026}")
+    let mut schedule_btn = rune_kit::Button::new("Schedule in Cash flow")
         .variant(rune_kit::ButtonVariant::Ghost)
         .control_size(rune_kit::ControlSize::Small)
         .disabled(!can_schedule)

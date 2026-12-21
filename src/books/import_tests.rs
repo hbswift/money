@@ -116,7 +116,7 @@ fn a_file_that_isnt_a_book_is_refused_in_the_preview() {
         assert_eq!(std::fs::read(dir.0.join(file)).unwrap_or_default(), bytes, "{file} untouched");
         assert_eq!(rt.state.book.as_deref(), Some("Home"));
     }
-    // "Choose another…" asks for a file again; Cancel closes the preview.
+    // "Choose another" asks for a file again; Cancel closes the preview.
     rt.click("books/import/choose");
     frames(&mut rt, 2);
     assert!(rt.file_dialog().is_some());

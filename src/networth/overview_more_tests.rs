@@ -125,7 +125,7 @@ fn return_activates_info_change_reset_and_roving_radio_keeps_return_for_submit()
     frames(&mut rt, 1);
     assert_eq!(rt.state.networth.overview_tip, None);
 
-    // Return on focused Change… in Add account opens Choices without saving Add account.
+    // Return on focused Change in Add account opens Choices without saving Add account.
     rt.click("networth/add-account");
     frames(&mut rt, 2);
     type_text(&mut rt, "McDonald's");
@@ -133,7 +133,7 @@ fn return_activates_info_change_reset_and_roving_radio_keeps_return_for_submit()
     frames(&mut rt, 1);
     press(&mut rt, Key::Enter);
     frames(&mut rt, 2);
-    assert!(rt.state.networth.choices.is_some(), "Return on Change… opens Choices");
+    assert!(rt.state.networth.choices.is_some(), "Return on Change opens Choices");
     assert!(rt.state.data.accounts.iter().all(|a| a.name != "McDonald's"), "Add account was not submitted");
 
     // Return on info button inside Choices opens popover without submitting Choices, and Esc closes only popover.
@@ -177,16 +177,16 @@ fn return_activates_info_change_reset_and_roving_radio_keeps_return_for_submit()
     press(&mut rt, Key::Enter);
     frames(&mut rt, 2);
     assert!(rt.state.networth.choices.is_none(), "Return on radio submits dialog");
-    assert_eq!(focused_key(&rt).as_deref(), Some("networth/add/breakdown-change"), "focus returns to Change… after Apply");
+    assert_eq!(focused_key(&rt).as_deref(), Some("networth/add/breakdown-change"), "focus returns to Change after Apply");
 
-    // Re-open Choices from Add and Escape -> focus returns to Change… too!
+    // Re-open Choices from Add and Escape -> focus returns to Change too!
     press(&mut rt, Key::Enter);
     frames(&mut rt, 2);
     assert!(rt.state.networth.choices.is_some());
     press(&mut rt, Key::Escape);
     frames(&mut rt, 2);
     assert!(rt.state.networth.choices.is_none());
-    assert_eq!(focused_key(&rt).as_deref(), Some("networth/add/breakdown-change"), "focus returns to Change… after Escape");
+    assert_eq!(focused_key(&rt).as_deref(), Some("networth/add/breakdown-change"), "focus returns to Change after Escape");
 }
 
 #[test]
@@ -199,7 +199,7 @@ fn edit_draft_stale_balance_focus_return_and_real_select_and_class_focus_fallbac
     let mut rt = runtime(App::scene(d, Route::NetWorth));
     rt.frame(0.0);
 
-    // 1. Edit account -> Change… -> stale balance blocks first Apply, "Applying" verb shown on reset, focus returns on Apply & Escape.
+    // 1. Edit account -> Change -> stale balance blocks first Apply, "Applying" verb shown on reset, focus returns on Apply & Escape.
     rt.update(move |s, _| s.open_edit_account(brok));
     frames(&mut rt, 2);
     rt.click("networth/edit/breakdown-change");
@@ -220,13 +220,13 @@ fn edit_draft_stale_balance_focus_return_and_real_select_and_class_focus_fallbac
     frames(&mut rt, 2);
     assert!(rt.state.networth.choices.is_some(), "EditDraft stale balance pauses first Apply");
     assert!(shows_text(&rt.accessibility_json(), "Review the updated preview and apply again."));
-    // Second Apply succeeds and returns focus to Edit account's Change….
+    // Second Apply succeeds and returns focus to Edit account's Change.
     rt.click("networth/choices/submit");
     frames(&mut rt, 2);
     assert!(rt.state.networth.choices.is_none());
     assert_eq!(focused_key(&rt).as_deref(), Some("networth/edit/breakdown-change"));
 
-    // Open Choices again, exercise real second-class-trigger Select control, then Escape -> focus back on Change….
+    // Open Choices again, exercise real second-class-trigger Select control, then Escape -> focus back on Change.
     rt.click("networth/edit/breakdown-change");
     frames(&mut rt, 2);
     rt.click("networth/choices/split-switch");
@@ -248,7 +248,7 @@ fn edit_draft_stale_balance_focus_return_and_real_select_and_class_focus_fallbac
     rt.update(|s, _| s.networth.overview_page = Some(OverviewPage::Class(AssetClass::Commodities)));
     frames(&mut rt, 2);
     let tree = rt.accessibility_json();
-    assert!(node(&tree, &format!("networth/overview/class-change-{brok}")).is_some_and(|n| n["name"] == "Change Brokerage choices\u{2026}"));
+    assert!(node(&tree, &format!("networth/overview/class-change-{brok}")).is_some_and(|n| n["name"] == "Change Brokerage choices"));
     rt.click(&format!("networth/overview/class-change-{sav}"));
     frames(&mut rt, 2);
     rt.click("networth/choices/reset");

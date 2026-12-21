@@ -63,9 +63,9 @@ pub fn page(s: &App, k: &Kit, layout: crate::ui::Layout, compact: bool) -> Vec<E
     if total.receipts == 0 && total.bills == 0 {
         return vec![EmptyState::new("No income or bills yet", "Record what arrived and log a bill to compare them.")
             .icon(&icons::COINS)
-            .before_edit_action("cashflow/blank-bill", "Add bill\u{2026}", |s: &mut App, tx: &mut Tx| s.open_add_bill_focused(tx))
+            .before_edit_action("cashflow/blank-bill", "Add bill", |s: &mut App, tx: &mut Tx| s.open_add_bill_focused(tx))
             .action_icon(&icons::PLUS)
-            .action("cashflow/blank-income", "Add income\u{2026}", |s: &mut App, tx: &mut Tx| s.open_receipt_form(tx))
+            .action("cashflow/blank-income", "Add income", |s: &mut App, tx: &mut Tx| s.open_receipt_form(tx))
             .build(k).key("cashflow/blank")];
     }
     if total.receipts == 0 {
@@ -80,7 +80,7 @@ pub fn page(s: &App, k: &Kit, layout: crate::ui::Layout, compact: bool) -> Vec<E
     if total.bills == 0 {
         out.push(row().w_full().gap(10.0).items_center()
             .child(note(k, "No bills logged for this period. The rate uses recorded bills only.").grow(1.0).w(0.0))
-            .child(crate::ui::buttons::row_edit("Add bill\u{2026}").on_press(|s: &mut App, tx: &mut Tx| s.open_add_bill_focused(tx)).build(k).key("cashflow/no-bills-add")));
+            .child(crate::ui::buttons::row_edit("Add bill").on_press(|s: &mut App, tx: &mut Tx| s.open_add_bill_focused(tx)).build(k).key("cashflow/no-bills-add")));
     }
     out.push(table(s, k, &months, &total, !gaps.is_empty(), layout, compact));
     let words = if compact {
@@ -102,7 +102,7 @@ pub fn page(s: &App, k: &Kit, layout: crate::ui::Layout, compact: bool) -> Vec<E
 /// Dates that haven't arrived yet (B2): By month and Income alike.
 pub fn future(k: &Kit) -> El {
     EmptyState::new("These dates haven\u{2019}t arrived yet", "Choose a period through today.")
-        .icon(&icons::CALENDAR).before_action("cashflow/future-choose", "Choose dates\u{2026}", |s: &mut App, _: &mut Tx| s.open_cashflow_dates())
+        .icon(&icons::CALENDAR).before_action("cashflow/future-choose", "Choose dates", |s: &mut App, _: &mut Tx| s.open_cashflow_dates())
         .build(k).key("cashflow/future")
 }
 
@@ -328,7 +328,7 @@ pub fn detail_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     }
     dialog.field(links.mt(16.0))
         // The month waits behind the form and comes back when it closes.
-        .secondary("Add income\u{2026}", |s: &mut App, tx: &mut Tx| s.open_receipt_form(tx))
+        .secondary("Add income", |s: &mut App, tx: &mut Tx| s.open_receipt_form(tx))
         .submit("Done", |s: &mut App, _: &mut Tx| s.cashflow.month = None)
         .on_cancel(|s: &mut App, _: &mut Tx| s.cashflow.month = None)
         .build(k, layer);
@@ -365,7 +365,7 @@ impl App {
         self.expenses.linked_only = linked;
     }
 
-    /// Choose dates… for Cash flow.
+    /// Choose dates for Cash flow.
     pub fn open_cashflow_dates(&mut self) {
         self.cashflow.period_menu = false;
         let p = self.cashflow.last_dates.unwrap_or_else(|| self.cashflow_named_span());

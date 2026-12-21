@@ -45,7 +45,7 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, layout: crate::ui::Layout, re
         .press_on_return();
         if !s.read_only() {
             let sid = report.snapshot_id;
-            empty = empty.action("networth/overview/edit-empty-snap", "Edit snapshot\u{2026}", move |s: &mut App, _: &mut Tx| {
+            empty = empty.action("networth/overview/edit-empty-snap", "Edit snapshot", move |s: &mut App, _: &mut Tx| {
                 s.open_update_balances(Some(sid));
             });
         }
@@ -170,7 +170,7 @@ pub(super) fn missing_notice(s: &App, k: &Kit, report: &OverviewReport, compact:
     if !s.read_only() {
         let sid = report.snapshot_id;
         strip = strip.child(
-            buttons::section_action("Edit snapshot\u{2026}")
+            buttons::section_action("Edit snapshot")
                 .press_on_return(true)
                 .on_press(move |s: &mut App, _: &mut Tx| s.open_update_balances(Some(sid)))
                 .build(k)

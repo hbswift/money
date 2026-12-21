@@ -291,7 +291,7 @@ pub const SCENES: &[Scene] = &[
         }
     }),
     ("expenses-recurring-choose-loan-bill", |s| {
-        // Round 4: Use existing… on a loan's reminder, with a payment logged under another
+        // Round 4: Use existing on a loan's reminder, with a payment logged under another
         // name and not linked: the question says the bill gains the link.
         let mut d = crate::model::household::missing_student_loan();
         let h = crate::model::household::household();
@@ -315,7 +315,7 @@ pub const SCENES: &[Scene] = &[
         }
     }),
     ("expenses-recurring-choose-many", |s| {
-        // Round 4's follow-up: Use existing… with every candidate listed (no search) and the
+        // Round 4's follow-up: Use existing with every candidate listed (no search) and the
         // loan's payment chosen: at 860x560 the list is three rows, so the question and "This
         // also links the bill to …" stay in view.
         let mut d = crate::model::household::missing_student_loan();

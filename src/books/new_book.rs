@@ -1,5 +1,5 @@
 //! The New book dialog: a name, a colour, an icon and an optional password for a new, empty
-//! book. (A Money file comes in through "Import a Money file…": `import_dialog.rs`.) Also the
+//! book. (A Money file comes in through "Import a Money file": `import_dialog.rs`.) Also the
 //! small pieces the other book screens share: a labelled control, the optional password
 //! typed twice, a file's name on a chip.
 //!

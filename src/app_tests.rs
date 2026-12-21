@@ -78,6 +78,22 @@ fn every_scene_renders_in_both_themes() {
         "expenses-period-menu", "expenses-tags-menu", "settings-currency", "books-switcher", "books-switcher-locked",
         "books-switcher-protected", "books-hidden-sidebar",
     ];
+    // And no button or link in the window ends its name in "…" (the owner's call, 21 December
+    // 2026): that is for menus, and for words about work under way.
+    const UNDER_WAY: &[&str] = &["Creating", "Importing", "Unlocking", "Working", "Renaming", "Removing", "Refreshing", "Moving to the Trash"];
+    fn dotted(n: &serde_json::Value, found: &mut Vec<String>) {
+        let name = n["name"].as_str().unwrap_or_default();
+        if matches!(n["role"].as_str(), Some("button" | "link" | "switch" | "tab"))
+            && let Some(words) = name.strip_suffix('\u{2026}')
+            && !UNDER_WAY.contains(&words)
+        {
+            found.push(name.to_owned());
+        }
+        for c in n["children"].as_array().into_iter().flatten() {
+            dotted(c, found);
+        }
+    }
+    let mut ellipses = Vec::new();
     let mut missed = Vec::new();
     for (name, setup) in crate::scenes() {
         for dark in [false, true] {
@@ -88,6 +104,11 @@ fn every_scene_renders_in_both_themes() {
             rt.frame(0.0);
             frames(&mut rt, 2);
             assert!(rt.duplicate_keys().is_empty(), "{name}: duplicate keys {:?}", rt.duplicate_keys());
+            if !dark {
+                let mut found = Vec::new();
+                dotted(&rt.accessibility_json(), &mut found);
+                ellipses.extend(found.into_iter().map(|f| format!("{name}: {f}")));
+            }
             let s = &rt.state;
             if !dark && s.book.is_some() && s.books.locked.is_none() && s.books.newer.is_none() {
                 let tree = rt.accessibility_json();
@@ -99,6 +120,7 @@ fn every_scene_renders_in_both_themes() {
         }
     }
     assert!(missed.is_empty(), "a dialog is open but menu commands would run: {missed:?}");
+    assert!(ellipses.is_empty(), "buttons ending in an ellipsis: {ellipses:?}");
 }
 
 #[test]

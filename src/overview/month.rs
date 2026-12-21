@@ -41,7 +41,7 @@ fn line(s: &App, k: &Kit, sig: &Signal) -> Option<Line> {
         Signal::Reminder { id, occurrence, matches, .. } => {
             let r = d.reminder(id)?;
             let category = crate::expenses::category_name(d, r.category);
-            let (label, said) = if matches > 0 { ("Review\u{2026}".to_owned(), format!("Review a possible match for {}\u{2026}", r.payee)) } else { ("Log bill\u{2026}".to_owned(), format!("Log {} bill\u{2026}", r.payee)) };
+            let (label, said) = if matches > 0 { ("Review".to_owned(), format!("Review a possible match for {}", r.payee)) } else { ("Log bill".to_owned(), format!("Log {} bill", r.payee)) };
             let button = small(label, "overview/month/reminder-action".into(), Box::new(move |s, tx| s.log_reminder_bill(id, occurrence, tx)));
             Line { key: "overview/month/reminder".into(), mark: crate::ui::badges::bill(k, &category, &r.payee).disc(30.0), title: r.payee.clone(), under: "Usually logged by now".into(), end: End::Button(button), said, open: None, then: None }
         }
@@ -65,11 +65,11 @@ fn line(s: &App, k: &Kit, sig: &Signal) -> Option<Line> {
         }
         Signal::Gap { debt, month } => {
             let name = d.debt_label(debt);
-            let button = small("Log bill\u{2026}".into(), "overview/month/gap-action".into(), Box::new(move |s, tx| s.log_loan_bill(debt, month, tx)));
+            let button = small("Log bill".into(), "overview/month/gap-action".into(), Box::new(move |s, tx| s.log_loan_bill(debt, month, tx)));
             Line { key: "overview/month/cash".into(), mark: cash_mark(k), title: "Cash flow".into(), under: format!("No bill linked to {name}"), end: End::Button(button), said: format!("Cash flow, no bill linked to {name}"), open: Some(open_cash), then: None }
         }
         Signal::Gaps { count, month } => {
-            let label = format!("Review {}\u{2026}", month.month_long());
+            let label = format!("Review {}", month.month_long());
             // The review only looks (its rows' actions follow the book's own lock).
             let _looking = crate::ui::edits::looking();
             let button = buttons::secondary(label).control_size(rune_kit::ControlSize::Small)

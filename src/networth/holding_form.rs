@@ -478,7 +478,7 @@ fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &HoldingForm) {
     d = d.field(after(s, k, f));
     if editing {
         let remove = crate::ui::buttons::build_danger(
-            crate::ui::buttons::form_danger("Remove holding\u{2026}")
+            crate::ui::buttons::form_danger("Remove holding")
                 .on_press(|s: &mut App, _: &mut Tx| s.ask_remove_holding()),
             k,
         )

@@ -16,7 +16,7 @@ pub fn pair(s: &App) -> Option<(SnapshotId, SnapshotId)> {
     Some((from?, to))
 }
 
-/// The pickers and Edit amounts… in the Saved vs grew heading.
+/// The pickers and Edit amounts in the Saved vs grew heading.
 pub fn controls(s: &App, k: &Kit, layer: &mut Vec<El>) -> Option<El> {
     let d = &s.data;
     let (from, to) = pair(s)?;
@@ -38,7 +38,7 @@ pub fn controls(s: &App, k: &Kit, layer: &mut Vec<El>) -> Option<El> {
             .build(&look, layer)
     };
     let edit = d.split(from, to).filter(|x| x.known > 0 && !s.read_only()).map(|_| {
-        rune_kit::Button::new("Edit amounts\u{2026}").variant(rune_kit::ButtonVariant::Neutral).control_size(rune_kit::ControlSize::Small)
+        rune_kit::Button::new("Edit amounts").variant(rune_kit::ButtonVariant::Neutral).control_size(rune_kit::ControlSize::Small)
             .on_press(|s: &mut App, _: &mut Tx| s.open_saved_amounts())
             .build(k).key("networth/saved/edit")
     });
@@ -68,14 +68,14 @@ pub fn view(s: &App, k: &Kit, compact: bool) -> El {
     if split.rows.iter().all(|r| r.change.is_none()) {
         return EmptyState::new("No matching balances", "Choose two dates with a balance for the same account.")
             .icon(&icons::NET_WORTH).short()
-            .action("networth/saved/update", "Update balances\u{2026}", |s: &mut App, _: &mut Tx| s.open_update_balances(None))
+            .action("networth/saved/update", "Update balances", |s: &mut App, _: &mut Tx| s.open_update_balances(None))
             .build(k).key("networth/saved/disjoint");
     }
     if split.known == 0 {
         let words = format!("Enter how much went into or out of each account from {} to {}. Money shows the rest of the change separately.", dates(e.date, l.date).0, dates(e.date, l.date).1);
         return EmptyState::new("How much did you put in?", words)
             .icon(&icons::NET_WORTH)
-            .action("networth/saved/enter", "Enter amounts\u{2026}", |s: &mut App, _: &mut Tx| s.open_saved_amounts())
+            .action("networth/saved/enter", "Enter amounts", |s: &mut App, _: &mut Tx| s.open_saved_amounts())
             .build(k).key("networth/saved/empty");
     }
     let mut out = col().key("networth/saved").w_full().gap(10.0);

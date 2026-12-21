@@ -176,7 +176,7 @@ fn list(s: &App, k: &Kit, layer: &mut Vec<El>) {
                     .child(text(format!("{} in all years", facts(s, t))).font(k.ty.small).color(k.c.text_muted).single_line().truncate()),
             )
             .child(
-                buttons::row_edit("Rename\u{2026}")
+                buttons::row_edit("Rename")
                     .on_press(move |s: &mut App, _: &mut Tx| s.open_rename_tag(&a))
                     .build(k)
                     .label(format!("Rename {}", t.name))
@@ -184,7 +184,7 @@ fn list(s: &App, k: &Kit, layer: &mut Vec<El>) {
             )
             .child(
                 buttons::build_danger(
-                    buttons::row_danger("Delete\u{2026}")
+                    buttons::row_danger("Delete")
                         .on_press(move |s: &mut App, _: &mut Tx| s.expenses.tags_dialog = Some(TagsDialog::Delete(b.clone()))),
                     k,
                 )

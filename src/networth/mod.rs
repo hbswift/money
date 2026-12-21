@@ -335,7 +335,7 @@ fn header(s: &App, k: &Kit) -> TopBar {
         }
         None => "No balances recorded yet".to_owned(),
     };
-    let add = buttons::secondary("Add account\u{2026}")
+    let add = buttons::secondary("Add account")
         .icon(&icons::PLUS)
         .on_press(|s: &mut App, _: &mut Tx| s.open_add_account())
         .build(k)
@@ -346,7 +346,7 @@ fn header(s: &App, k: &Kit) -> TopBar {
     }
     let mut h = h.action(add);
     if d.active_accounts().next().is_some() {
-        let update = buttons::primary("Update balances\u{2026}")
+        let update = buttons::primary("Update balances")
             .on_press(|s: &mut App, _: &mut Tx| s.open_update_balances(None))
             .build(k)
             .key("networth/update-balances");

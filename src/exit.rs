@@ -274,7 +274,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         let protection = if s.security().is_some() { "The copy keeps this book’s password." } else { "The copy will be readable without a password." };
         form = form.field(text(format!("Save a copy to a new file and quit. {protection} Import the copy next time to continue with your changes."))
                 .font(k.ty.ui).color(k.c.text_muted).wrap())
-            .secondary("Save a copy…", App::recover_copy);
+            .secondary("Save a copy", App::recover_copy);
     }
     form.build(k, layer);
 }

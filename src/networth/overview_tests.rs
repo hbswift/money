@@ -83,7 +83,7 @@ fn direct_choices_edit_split_validation_reset_and_empty_class_return() {
     let mut rt = runtime(app);
     rt.frame(0.0);
 
-    // Review accounts -> Change… on Brokerage.
+    // Review accounts -> Change on Brokerage.
     rt.click("networth/overview/review");
     frames(&mut rt, 2);
     rt.click(&format!("networth/overview/review-change-{brok}"));
@@ -276,7 +276,7 @@ fn read_only_newer_book_inspects_everything_without_edits_or_shortcuts() {
     frames(&mut rt, 2);
     assert!(rt.state.networth.add.is_none() && rt.state.networth.update.is_none());
 
-    // Drill into Liquid, Commodities, and Review accounts; no Change… buttons exist.
+    // Drill into Liquid, Commodities, and Review accounts; no Change buttons exist.
     rt.click("networth/overview/liquid");
     frames(&mut rt, 2);
     assert_eq!(rt.state.networth.overview_page, Some(OverviewPage::Tier(Tier::Liquid)));
@@ -284,7 +284,8 @@ fn read_only_newer_book_inspects_everything_without_edits_or_shortcuts() {
     frames(&mut rt, 2);
     let tree = rt.accessibility_json();
     assert!(shows_text(&tree, "These are the choices saved in this book"));
-    assert!(!shows_text(&tree, "Change…"));
+    let change = |n: &serde_json::Value| n["role"] == "button" && n["name"].as_str().is_some_and(|name| name.starts_with("Change"));
+    assert!(crate::testutil::find(&tree, &change).is_none());
     assert!(rt.state.networth.choices.is_none());
 }
 
@@ -449,7 +450,7 @@ fn footnotes_compact_disclosures_empty_overdrafts_and_keyboard_actions() {
     assert!(liq_fn.contains("Roth IRA is outside liquid net worth."), "got: {liq_fn}");
     assert!(!liq_fn.contains("Retirement accounts are outside liquid net worth."), "got: {liq_fn}");
 
-    // 2. Multiple overdrafts + no positive assets shows combined disclosure and Update balances… (not Add account…).
+    // 2. Multiple overdrafts + no positive assets shows combined disclosure and Update balances (not Add account).
     let mut d_od = Data::new_file();
     let a1 = d_od.add_account("Checking", AccountCategory::Cash);
     let a2 = d_od.add_account("Savings", AccountCategory::Cash);
@@ -463,8 +464,8 @@ fn footnotes_compact_disclosures_empty_overdrafts_and_keyboard_actions() {
     rt_od.frame(0.0);
     let tree_od = rt_od.accessibility_json();
     assert!(shows_text(&tree_od, "2 overdrawn accounts totaling $350.00"), "empty breakdown keeps overdraft disclosure");
-    assert!(rt_od.find("networth/overview/empty-update").is_some(), "active assets offer Update balances…");
-    // Return activates empty-state Update balances… button.
+    assert!(rt_od.find("networth/overview/empty-update").is_some(), "active assets offer Update balances");
+    // Return activates empty-state Update balances button.
     rt_od.update(|_, tx| tx.focus("networth/overview/empty-update", true));
     frames(&mut rt_od, 2);
     press(&mut rt_od, Key::Enter);

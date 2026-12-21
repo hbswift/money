@@ -50,7 +50,7 @@ fn note(s: &App, g: &Goal, st: &Status) -> String {
 }
 
 impl App {
-    /// The goal page's Update balances…: the form on Net worth, as everywhere, and back to
+    /// The goal page's Update balances: the form on Net worth, as everywhere, and back to
     /// this goal's page once it is saved or cancelled (`App::close_update_balances`).
     pub fn update_balances_for_goal(&mut self, goal: crate::model::GoalId, tx: &mut Tx) {
         crate::menu::update_balances(self, tx);
@@ -71,8 +71,8 @@ pub fn view(s: &App, k: &Kit, g: &Goal) -> Screen {
     let back = crate::ui::buttons::back("Goals")
         .on_press(crate::instant::switching(|s: &mut App, _: &mut Tx| s.projections.goals.open = None)).build(k).key("projections/goal-page/back");
     let id = g.id;
-    let update = crate::ui::buttons::primary("Update balances\u{2026}").on_press(move |s: &mut App, tx: &mut Tx| s.update_balances_for_goal(id, tx)).build(k).key("projections/goal-page/update");
-    let edit = crate::ui::buttons::secondary("Edit goal\u{2026}").on_press(move |s: &mut App, _: &mut Tx| s.open_goal_form(Some(id))).build(k).key("projections/goal-page/edit");
+    let update = crate::ui::buttons::primary("Update balances").on_press(move |s: &mut App, tx: &mut Tx| s.update_balances_for_goal(id, tx)).build(k).key("projections/goal-page/update");
+    let edit = crate::ui::buttons::secondary("Edit goal").on_press(move |s: &mut App, _: &mut Tx| s.open_goal_form(Some(id))).build(k).key("projections/goal-page/edit");
     let st = s.data.goal_status(g, s.projections.horizon);
     let mut body = col().key("projections/goal-page").w_full().gap(24.0);
     let head = row().w_full().items_center().child(text("Current balance").font(theme::SECTION_TITLE).color(k.c.text_base).role("heading").grow(1.0)).child(edit);

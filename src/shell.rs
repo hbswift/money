@@ -128,7 +128,7 @@ fn notice(s: &App, k: &Kit, message: &str) -> El {
         .child(icon(&icons::WARNING, 16.0).color(ink))
         .child(text(message.to_owned()).font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).shrink().min_w(0.0))
         .children((s.save_error.is_some() && s.saves()).then(|| {
-            crate::ui::buttons::section_action("Save a copy and quit…")
+            crate::ui::buttons::section_action("Save a copy and quit")
                 .disabled(s.books_busy()).on_press(App::offer_recovery)
                 .build(k).key("notice/copy")
         }))

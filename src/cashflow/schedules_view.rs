@@ -133,7 +133,7 @@ pub fn page(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> Vec<El> {
                 .child(icon(&icons::INFO, 16.0).color(k.c.icon_muted).a11y_hidden())
                 .child(text(words).font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).w(0.0))
                 .child(
-                    Button::new("Review\u{2026}")
+                    Button::new("Review")
                         .variant(ButtonVariant::Neutral)
                         .control_size(ControlSize::Small)
                         .on_press(|s: &mut App, _: &mut Tx| s.open_pending_match_review())
@@ -162,7 +162,7 @@ fn empty_schedules(s: &App, k: &Kit) -> Vec<El> {
     )
     .icon(&icons::CALENDAR)
     .action_icon(&icons::PLUS)
-    .action("cashflow/schedules/empty-new", "New schedule\u{2026}", |s: &mut App, tx: &mut Tx| s.open_new_schedule(tx))
+    .action("cashflow/schedules/empty-new", "New schedule", |s: &mut App, tx: &mut Tx| s.open_new_schedule(tx))
     .build(k)
     .key("cashflow/schedules/empty");
 
@@ -174,7 +174,7 @@ fn empty_schedules(s: &App, k: &Kit) -> Vec<El> {
             let pid = p.id;
             let amt = s.data.payday_take_home(p, s.today).filter(|m| m.is_positive());
             let label = match amt {
-                Some(m) => format!("{} \u{b7} {}\u{2026}", p.name, m.format(sym)),
+                Some(m) => format!("{} \u{b7} {}", p.name, m.format(sym)),
                 None => p.name.clone(),
             };
             let mut b = Button::new(label)
@@ -479,7 +479,7 @@ fn schedule_row(
     if let Some(status) = pay_change {
         let pid = status.person();
         let has_amount = !matches!(status, PayLinkStatus::Changed { current_amount: None, .. });
-        let btn_text = if has_amount { "Update\u{2026}" } else { "Review\u{2026}" };
+        let btn_text = if has_amount { "Update" } else { "Review" };
         let btn_a11y = if has_amount {
             format!("Update {} from Pay", sc.source)
         } else {

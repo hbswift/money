@@ -60,14 +60,14 @@ impl EmptyState {
     }
 
     /// A quieter button (neutral, with a leading icon) for a next step that isn't the
-    /// screen's main one (the Backups page's "Import a Money file…").
+    /// screen's main one (the Backups page's "Import a Money file").
     pub fn neutral_action<S: 'static>(mut self, key: &str, label: &str, glyph: &'static Icon, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
         let (key, label, on_return) = (key.to_owned(), label.to_owned(), self.on_return);
         self.action = Some(Box::new(move |k: &Kit| Button::new(label).variant(ButtonVariant::Neutral).icon(glyph).press_on_return(on_return).disabled(super::edits::locked()).on_press(f).build(k).key(key)));
         self
     }
 
-    /// A neutral button before the primary one (66: "Choose dates…" beside "Add bill…"),
+    /// A neutral button before the primary one (66: "Choose dates" beside "Add bill"),
     /// one that only looks: on in a book that can't be changed.
     pub fn before_action<S: 'static>(mut self, key: &str, label: &str, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
         let (key, label) = (key.to_owned(), label.to_owned());
@@ -75,7 +75,7 @@ impl EmptyState {
         self
     }
 
-    /// [`EmptyState::before_action`] for a button that changes the book ("Add bill…"): off
+    /// [`EmptyState::before_action`] for a button that changes the book ("Add bill"): off
     /// while it can't be changed.
     pub fn before_edit_action<S: 'static>(mut self, key: &str, label: &str, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
         let (key, label) = (key.to_owned(), label.to_owned());

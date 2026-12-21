@@ -363,7 +363,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         let projections: Vec<_> = if s.todays_money() { nominal.iter().map(|p| p.in_todays_money(d.inflation_bp())).collect() } else { nominal };
         let mut header = header.subtitle(match d.scenarios.len() { 1 => "1 scenario".to_owned(), n => format!("{n} scenarios") });
         if !d.goals.is_empty() {
-            header = header.action(crate::ui::buttons::primary("Add goal\u{2026}").icon(&icons::PLUS)
+            header = header.action(crate::ui::buttons::primary("Add goal").icon(&icons::PLUS)
                 .on_press(|s: &mut App, _: &mut Tx| s.open_goal_form(None)).build(k).key("projections/goals/add-top"));
         }
         let scope = d.latest_snapshot().map(|_| chart::horizon(s, k));
@@ -388,7 +388,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         };
         let empty = EmptyState::new("Start with your balances", words)
         .icon(&icons::PROJECTIONS)
-        .action("projections/start", "Update balances\u{2026}", crate::menu::update_balances)
+        .action("projections/start", "Update balances", crate::menu::update_balances)
         .build(k);
         return header.subtitle("No balances recorded yet").fixed_row(view_row(s, k, None)).over(page(k, "projections", [empty]));
     };
@@ -410,7 +410,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         n => format!("{n} scenarios"),
     };
     dialogs::build(s, k, layer);
-    let add = crate::ui::buttons::primary("New scenario\u{2026}")
+    let add = crate::ui::buttons::primary("New scenario")
         .icon(&icons::PLUS)
         .on_press(|s: &mut App, _: &mut Tx| s.open_new_scenario())
         .build(k)

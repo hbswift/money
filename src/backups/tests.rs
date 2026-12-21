@@ -31,7 +31,7 @@ fn launch(dir: &TempDir, vault: &Vault, last: Option<&str>) -> Runtime<App> {
     rt
 }
 
-/// Restore… on the newest copy shown.
+/// Restore on the newest copy shown.
 fn restore_newest(rt: &mut Runtime<App>) {
     let key = rt.state.backups.state.books.iter().flat_map(|h| h.copies.first()).max_by_key(|c| c.at).map(crate::backups::page::copy_key).unwrap_or_default();
     rt.click(&format!("backups/restore-{key}"));
@@ -62,7 +62,7 @@ fn a_save_keeps_the_book_as_it_was_and_restoring_it_makes_a_new_book() {
     settle(&mut rt);
     let tree = rt.accessibility_json();
     assert!(shows_text(&tree, "1 backup") && shows_text(&tree, "Readable"));
-    // Restore…: the import preview, in a backup's words, then a new book.
+    // Restore: the import preview, in a backup's words, then a new book.
     restore_newest(&mut rt);
     settle(&mut rt);
     let tree = rt.accessibility_json();
@@ -346,7 +346,7 @@ fn a_newer_moneys_book_is_looked_at_and_never_written() {
     rt.resolve_file_dialog(Some(dest.clone())).unwrap_or_else(|e| panic!("{e:?}"));
     settle(&mut rt);
     assert_eq!(std::fs::read(&dest).unwrap_or_default(), json);
-    // Settings › Export a copy… does the same (it used to send the document, and was refused).
+    // Settings › Export a copy does the same (it used to send the document, and was refused).
     let dest2 = out.0.join("Home settings copy.json");
     rt.update(|s, tx| s.export_copy(tx));
     frames(&mut rt, 2);

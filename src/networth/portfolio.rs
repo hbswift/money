@@ -44,7 +44,7 @@ fn quantity_words(q: f64) -> String {
     s.to_owned()
 }
 
-/// The controls in the Current holdings heading: By holding / By kind and Add holding….
+/// The controls in the Current holdings heading: By holding / By kind and Add holding.
 fn controls(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     let labels = ["By holding", "By kind"];
     let mut quiet = k.clone();
@@ -58,7 +58,7 @@ fn controls(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
             s.land_switch(tx);
         })
         .build(&quiet, layer);
-    let add = rune_kit::Button::new("Add holding\u{2026}").variant(rune_kit::ButtonVariant::Neutral).control_size(rune_kit::ControlSize::Small).icon(&icons::PLUS)
+    let add = rune_kit::Button::new("Add holding").variant(rune_kit::ButtonVariant::Neutral).control_size(rune_kit::ControlSize::Small).icon(&icons::PLUS)
         .disabled(crate::ui::edits::locked())
         .on_press(|s: &mut App, tx: &mut Tx| s.open_choose_holding_account(tx)).build(k).key("networth/portfolio/add");
     row().gap(13.0).items_center().child(by).child(add)
@@ -73,7 +73,7 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> El {
     if !d.has_portfolio() {
         return EmptyState::new("No holdings yet", "Choose an asset account and enter what it holds. Account balances alone can\u{2019}t tell Money how much you own of a fund.")
             .icon(&icons::NET_WORTH).action_icon(&icons::PLUS)
-            .action("networth/portfolio/empty-add", "Add holding\u{2026}", |s: &mut App, tx: &mut Tx| s.open_choose_holding_account(tx))
+            .action("networth/portfolio/empty-add", "Add holding", |s: &mut App, tx: &mut Tx| s.open_choose_holding_account(tx))
             .build(k).key("networth/portfolio/empty");
     }
     let p = d.portfolio(by, st.kind);
@@ -215,7 +215,7 @@ fn review_note(s: &App, k: &Kit, compact: bool) -> Option<El> {
         parts.push(format!("No balance recorded for {}.", name(m.account)));
     }
     let warn = !over.is_empty();
-    let button = rune_kit::Button::new("Review balances\u{2026}").variant(rune_kit::ButtonVariant::Neutral).control_size(rune_kit::ControlSize::Small)
+    let button = rune_kit::Button::new("Review balances").variant(rune_kit::ButtonVariant::Neutral).control_size(rune_kit::ControlSize::Small)
         .on_press(|s: &mut App, _: &mut Tx| s.networth.portfolio.review = true).build(k).key("networth/portfolio/review");
     Some(row().key("networth/portfolio/note").w_full().gap(9.0).items_center().flex_wrap().py(if compact { 7.0 } else { 9.0 }).px(if compact { 10.0 } else { 13.0 }).radius(10.0)
         .fill(if warn { k.c.warning.bg } else { theme::tint(k) }).border(1.0, if warn { k.c.warning.border } else { k.c.border_weak }).role("status")
@@ -279,7 +279,7 @@ fn review_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
 }
 
 impl App {
-    /// Add holding… from Holdings: Where is the holding? (straight to the form with one
+    /// Add holding from Holdings: Where is the holding? (straight to the form with one
     /// eligible account).
     pub fn open_choose_holding_account(&mut self, tx: &mut Tx) {
         let eligible: Vec<AccountId> = self.data.active_accounts().filter(|a| !a.is_liability()).map(|a| a.id).collect();
@@ -302,7 +302,7 @@ pub fn choose_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         f = f.field(col().w_full().gap(6.0)
             .child(text("Add an asset account first").font(k.ty.ui_medium).color(k.c.text_base))
             .child(text("Holdings belong to asset accounts. Debts can\u{2019}t hold them.").font(k.ty.ui).color(k.c.text_muted).wrap()))
-            .submit("Add account\u{2026}", |s: &mut App, _: &mut Tx| { s.networth.portfolio.choose = None; s.open_add_account(); });
+            .submit("Add account", |s: &mut App, _: &mut Tx| { s.networth.portfolio.choose = None; s.open_add_account(); });
     } else {
         let options: Vec<SelectOption> = eligible.iter().map(|a| SelectOption::new(a.id.to_string(), if a.place.is_empty() { a.name.clone() } else { format!("{}  \u{b7}  {}", a.name, a.place) })).collect();
         let current = chosen.to_string();
@@ -314,7 +314,7 @@ pub fn choose_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
                 .on_choose(|s: &mut App, id: &str, _: &mut Tx| s.networth.portfolio.choose = id.parse().ok().map(AccountId))
                 .build(k, layer))
             .child(text("The holding will belong to this account only. You\u{2019}ll enter its details next.").font(k.ty.small).color(k.c.text_muted).wrap().mt(8.0)))
-            .submit("Continue\u{2026}", move |s: &mut App, tx: &mut Tx| {
+            .submit("Continue", move |s: &mut App, tx: &mut Tx| {
                 let ok = s.data.account(chosen).is_some_and(|a| !a.archived && !a.is_liability());
                 s.networth.portfolio.choose = None;
                 if ok { s.open_add_holding(chosen, tx); }
@@ -330,7 +330,7 @@ pub fn group_page(s: &App, k: &Kit, g: &Group, p: &Portfolio) -> crate::ui::Scre
     let members = d.group_members(&g.members);
     let back = crate::ui::buttons::back("Holdings")
         .on_press(crate::instant::switching(|s: &mut App, _: &mut Tx| s.networth.portfolio.group = None)).build(k).key("networth/portfolio/back");
-    let add = crate::ui::buttons::primary("Add holding\u{2026}").icon(&icons::PLUS)
+    let add = crate::ui::buttons::primary("Add holding").icon(&icons::PLUS)
         .on_press(|s: &mut App, tx: &mut Tx| s.open_choose_holding_account(tx)).build(k).key("networth/portfolio/group-add");
     let ticker = g.kind == Some(KindKey::Ticker);
     let metal = g.kind == Some(KindKey::Metal);

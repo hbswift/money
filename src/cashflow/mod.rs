@@ -131,7 +131,7 @@ pub struct Ui {
     /// The months review (68), by month, and its picker.
     pub review: Option<Date>,
     pub review_menu: SelectState,
-    /// Loans without linked bills (B2: several loans with nothing linked, Review loans…).
+    /// Loans without linked bills (B2: several loans with nothing linked, Review loans).
     pub review_loans: bool,
     /// The Income list oldest first (its Date header toggles; newest first to start).
     pub oldest_first: bool,
@@ -178,9 +178,9 @@ pub struct Ui {
     pub schedules_undo: Option<ExceptionUndo>,
     /// Number of 12-month blocks loaded for "All dates" in Upcoming payments (default 0 -> 1 block).
     pub schedules_blocks: usize,
-    /// Returning to Pay on Cancel when `Schedule in Cash flow…` was opened from Pay (83).
+    /// Returning to Pay on Cancel when `Schedule in Cash flow` was opened from Pay (83).
     pub pay_return: Option<PersonId>,
-    /// Returning to Next 12 months when `New schedule…` was opened from its empty state (113).
+    /// Returning to Next 12 months when `New schedule` was opened from its empty state (113).
     pub ahead_return: bool,
 
     // ---- Next 12 months ----
@@ -350,21 +350,21 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
 
     match s.cashflow.view {
         View::Months | View::Income => {
-            let add_bill = buttons::secondary("Add bill\u{2026}").icon(&icons::PLUS)
+            let add_bill = buttons::secondary("Add bill").icon(&icons::PLUS)
                 .on_press(|s: &mut App, tx: &mut Tx| s.open_add_bill_focused(tx))
                 .build(k).key("cashflow/add-bill");
             header = header.action(add_bill);
             let empty = s.cashflow.review_batch.is_none()
                 && s.data.receipts.iter().all(|r| !s.cashflow_span().contains(r.date));
             if !empty {
-                header = header.action(buttons::primary("Add income\u{2026}").icon(&icons::PLUS)
+                header = header.action(buttons::primary("Add income").icon(&icons::PLUS)
                     .on_press(|s: &mut App, tx: &mut Tx| s.open_receipt_form(tx))
                     .build(k).key("cashflow/add-income"));
             }
         }
         View::Schedules => {
             if !s.data.income_schedules.is_empty() {
-                header = header.action(buttons::primary("New schedule\u{2026}").icon(&icons::PLUS)
+                header = header.action(buttons::primary("New schedule").icon(&icons::PLUS)
                     .on_press(|s: &mut App, tx: &mut Tx| s.open_new_schedule(tx))
                     .build(k).key("cashflow/schedules/new"));
             }

@@ -347,7 +347,7 @@ fn receipt_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ReceiptForm) {
     }
     if let Some(id) = f.editing {
         d = d.field(row().w_full().child(crate::ui::buttons::build_danger(
-            crate::ui::buttons::row_danger("Delete\u{2026}")
+            crate::ui::buttons::row_danger("Delete")
                 .on_press(move |s: &mut App, _: &mut Tx| s.cashflow.delete = Some(id)),
             k,
         ).key("cashflow/receipt/delete")))

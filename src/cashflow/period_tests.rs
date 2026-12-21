@@ -1,5 +1,5 @@
 //! Review round 3: Cash flow's dates (Gemini 3, the Income view for dates that haven't come;
-//! Gemini 6, one Add income…).
+//! Gemini 6, one Add income).
 
 use crate::app::{App, Route};
 use crate::model::expenses::Period;
@@ -25,7 +25,7 @@ fn income_for_dates_that_havent_come_says_so() {
     assert!(shows_text(&tree, "These dates haven\u{2019}t arrived yet"), "{tree}");
     assert!(!shows_text(&tree, "No income recorded"), "{tree}");
     assert!(!shows_text(&tree, "Nov 20, 2026"), "nothing names a range ending before it starts: {tree}");
-    assert!(node(&tree, "cashflow/add-income").is_none(), "no Add income… for dates to come");
+    assert!(node(&tree, "cashflow/add-income").is_none(), "no Add income for dates to come");
     // The picker's tooltip names these dates.
     assert_eq!(rt.state.cashflow_named_span(), Period { from: day(2027, 1, 1), to: day(2027, 12, 31) });
     rt.click("cashflow/future-choose");
@@ -34,7 +34,7 @@ fn income_for_dates_that_havent_come_says_so() {
     assert_eq!((f.from.date(), f.to.date()), (Some(day(2027, 1, 1)), Some(day(2027, 12, 31))));
 }
 
-/// Gemini 6: Income with receipts in other dates only has one primary Add income… (the
+/// Gemini 6: Income with receipts in other dates only has one primary Add income (the
 /// page's).
 #[test]
 fn income_with_no_receipt_in_the_dates_has_one_add_income() {
@@ -46,5 +46,5 @@ fn income_with_no_receipt_in_the_dates_has_one_add_income() {
     frames(&mut rt, 3);
     let tree = rt.accessibility_json();
     assert!(node(&tree, "cashflow/add-income").is_none(), "{tree}");
-    assert!(shows_text(&tree, "Add income\u{2026}"), "the page's own: {tree}");
+    assert!(shows_text(&tree, "Add income"), "the page's own: {tree}");
 }

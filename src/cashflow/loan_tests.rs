@@ -92,7 +92,7 @@ fn an_old_answer_brought_to_the_reminders_new_debt_keeps_its_answer() {
     assert!(app.expenses.status.is_none(), "nothing reopened: {:?}", app.expenses.status.as_ref().map(|s| s.words.clone()));
 }
 
-/// Astra 5: Log bill… on November's review, with October still open too, is about November's
+/// Astra 5: Log bill on November's review, with October still open too, is about November's
 /// occurrence: the bill already logged in November is offered, and October stays open.
 #[test]
 fn log_bill_from_a_later_months_review_is_about_that_month() {
@@ -213,7 +213,7 @@ fn a_debt_first_set_on_a_reminder_starts_at_its_next_occurrence() {
     assert_eq!(gaps.iter().filter(|g| g.debt == student).count(), 1, "{gaps:?}");
 }
 
-/// Round 4 (Astra 2): Use existing… says that the bill it is about to use will be linked to
+/// Round 4 (Astra 2): Use existing says that the bill it is about to use will be linked to
 /// the reminder's debt, as the month's review does: for the bill chosen and shown, not for
 /// one the search hides, and not for one already linked.
 #[test]
@@ -282,7 +282,7 @@ fn use_existing_says_the_bill_will_be_linked_to_the_debt() {
     assert_eq!(rt.state.data.bill(eft).and_then(|b| b.debt), Some(student));
 }
 
-/// One loan left in Review loans… is "1 loan has", not "1 loans have".
+/// One loan left in Review loans is "1 loan has", not "1 loans have".
 #[test]
 fn one_unlinked_loan_is_said_in_the_singular() {
     let mut d = household();

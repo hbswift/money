@@ -331,7 +331,7 @@ impl App {
 
     // ---- Export ----
 
-    /// Settings' "Export a copy…": the system's Save dialog, then a copy written there.
+    /// Settings' "Export a copy": the system's Save dialog, then a copy written there.
     pub fn export_copy(&mut self, tx: &mut Tx) {
         // A newer Money's book: the copy is the file's own bytes, never a document this build
         // read (which may have dropped what it doesn't know).

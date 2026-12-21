@@ -1,6 +1,6 @@
 //! The backups' dialogs: the folder just chosen, reviewed before anything is written there
 //! (window 04); stopping (06); the readable copies left after a password is set (07); and the
-//! deleted books' backups, from the first-launch screen (10's Restore a backup…).
+//! deleted books' backups, from the first-launch screen (10's Restore a backup).
 //!
 //! Keys: `backups/review` (`backups/review/choose`, `…/submit`, `…/cancel`);
 //! `backups/stop-dialog` (`…/confirm`, `…/cancel`); `backups/readable` (`…/confirm` removes,
@@ -62,7 +62,7 @@ fn review(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let Some(r) = &s.backups.review else { return };
     let name = r.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| r.path.display().to_string());
     let parent = r.path.parent().map(|p| p.display().to_string()).unwrap_or_default();
-    let choose = Button::new("Choose another\u{2026}")
+    let choose = Button::new("Choose another")
         .variant(ButtonVariant::Neutral)
         .control_size(ControlSize::Small)
         .on_press(|s: &mut App, tx: &mut Tx| s.choose_backup_folder(tx))
@@ -237,7 +237,7 @@ fn readable(s: &App, k: &Kit, layer: &mut Vec<El>) {
 }
 
 /// The deleted books' backups, from the first-launch screen: a book, its deadline, its
-/// copies and Restore… (nothing of Settings).
+/// copies and Restore (nothing of Settings).
 fn recovery(s: &App, k: &Kit, layer: &mut Vec<El>) {
     if !s.backups.recovery {
         return;

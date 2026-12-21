@@ -533,7 +533,7 @@ pub const SCENES: &[Scene] = &[
         let mut tx = rune::Tx::default();
         s.open_edit_schedule_from_pay(alex_id, alex_person, &mut tx);
     }),
-    // Read-only newer Money book: Pay-changed notice shows on the row while Update… is disabled
+    // Read-only newer Money book: Pay-changed notice shows on the row while Update is disabled
     ("cashflow-schedules-pay-changed-newer", |s| {
         let today = on(2026, 11, 20);
         let (mut d, alex_id, _) = with_both(today);

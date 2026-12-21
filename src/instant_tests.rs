@@ -698,7 +698,7 @@ fn cash_flow_schedules_and_next_12_months_switch_at_once() {
     assert!(rt.state.cashflow.review_batch.is_none());
     assert_lands(&mut rt, "Review Done");
 
-    // Next 12 months -> View schedules -> Open Pay -> Schedule in Cash flow… -> Cancel back to Pay.
+    // Next 12 months -> View schedules -> Open Pay -> Schedule in Cash flow -> Cancel back to Pay.
     click_then_release(&mut rt, "cashflow/view/segment3");
     assert_lands(&mut rt, "Next 12 months");
     click_then_release(&mut rt, "cashflow/ahead/view-schedules");
@@ -711,7 +711,7 @@ fn cash_flow_schedules_and_next_12_months_switch_at_once() {
     click_then_release(&mut rt, &format!("pay/schedule-income/{pid}"));
     assert_eq!(rt.state.route, Route::CashFlow);
     assert_eq!(rt.state.cashflow.view, View::Schedules);
-    assert_lands(&mut rt, "Schedule in Cash flow…");
+    assert_lands(&mut rt, "Schedule in Cash flow");
     click_then_release(&mut rt, "cashflow/schedule/cancel");
     assert_eq!(rt.state.route, Route::Pay);
     assert_lands(&mut rt, "Cancel back to Pay");
