@@ -66,7 +66,7 @@ fn due_recording_persists_and_deleted_receipt_never_reappears_across_restarts() 
     let (sid, out) = seed.create_income_schedule(alex(today, None), today, false, false);
     let rid = out.recorded[0];
     assert_eq!(seed.receipts.len(), 35);
-    assert_eq!(seed.level, 6);
+    assert_eq!(seed.level, crate::model::LEVEL);
     crate::books::folder::create(&dir.0, "Home", &seed).unwrap();
 
     // First launch: delete the generated receipt and save.
