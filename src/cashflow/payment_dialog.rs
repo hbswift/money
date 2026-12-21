@@ -94,10 +94,13 @@ impl App {
     pub fn reset_change_payment_draft(&mut self) {
         let today = self.today;
         let Some(f) = &self.cashflow.change_payment else { return };
-        if f.nominal <= today {
+        let Some(sc) = self.data.income_schedule(f.schedule).cloned() else { return };
+        let orig_unavailable = f.nominal <= today
+            || sc.processed_through.is_some_and(|pt| f.nominal <= pt)
+            || !sc.contains_cadence_slot(f.nominal);
+        if orig_unavailable {
             return;
         }
-        let Some(sc) = self.data.income_schedule(f.schedule).cloned() else { return };
         let f = form(self);
         f.amount = AmountDraft::grouped(Some(sc.amount));
         f.date = DateDraft::new(f.nominal);
@@ -148,6 +151,11 @@ impl App {
         if let Some(dt) = date {
             if dt <= today {
                 f.date.error = Some("Choose a date after today.".into());
+            } else if nominal < sc.first_date && dt <= nominal {
+                f.date.error = Some(format!("Choose a date after {}.", nominal.short()));
+            } else if dt == nominal && sc.processed_through.is_some_and(|pt| dt <= pt) {
+                let pt = sc.processed_through.unwrap();
+                f.date.error = Some(format!("Choose a date after {}.", pt.short()));
             } else if let Some(end) = sc.end_date
                 && dt > end
             {
@@ -324,7 +332,9 @@ fn change_payment_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
 
     // Window 105: `Use schedule` action when editing an already-changed payment.
     if f.had_exception {
-        let orig_passed = f.nominal <= s.today;
+        let orig_passed = f.nominal <= s.today
+            || sc.processed_through.is_some_and(|pt| f.nominal <= pt)
+            || !sc.contains_cadence_slot(f.nominal);
         let reset_label = format!("Use schedule for {} on {}", sc.source, f.nominal.short());
         let mut reset_btn = Button::new("Use schedule")
             .variant(ButtonVariant::Ghost)

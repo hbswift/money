@@ -104,13 +104,16 @@ pub(super) fn upcoming_section(s: &App, k: &Kit, layer: &mut Vec<El>, order: &[S
         let mut actions_row = row().gap(6.0).items_center();
         if let Some(target_date) = undo.moved_to {
             let m = target_date.first_of_month();
+            let row_key = format!("cashflow/upcoming/row-{}-{}", undo.schedule, undo.nominal.iso());
             actions_row = actions_row.child(
                 Button::new("Show payment")
                     .variant(ButtonVariant::Ghost)
                     .control_size(ControlSize::Small)
-                    .on_press(move |s: &mut App, _: &mut Tx| {
+                    .on_press(move |s: &mut App, tx: &mut Tx| {
                         s.cashflow.schedules_month = Some(m);
                         s.cashflow.schedules_source = None;
+                        tx.scroll_center_in_instant("cashflow/upcoming/scroll", row_key.clone());
+                        tx.focus_when_shown(row_key.clone(), false);
                     })
                     .build(k)
                     .key("cashflow/upcoming/undo-show"),

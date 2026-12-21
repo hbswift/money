@@ -1025,6 +1025,39 @@ fn round5_ui_note_override_dismiss_scope_deferred_delete_return_and_refund_trial
     assert_eq!(rt_rec.state.data.receipts.len(), 1);
     assert!(rt_rec.state.cashflow.pending_review.is_none());
 
+    // 4e. Astra R8 #3: Clock rollback refuses `Use schedule` behind processed_through and refuses
+    //     editing a prior-phase delayed payment back onto <= nominal (which would invalidate schedule).
+    let mut d_rb1 = Data::new_file();
+    let s_rb1 = d_rb1.add_income_schedule(alex(day(2026, 12, 4), None));
+    d_rb1.set_occurrence_exception(s_rb1, day(2026, 12, 4), Some(day(2026, 12, 22)), None, String::new(), false);
+    d_rb1.process_due_schedules(day(2026, 12, 18));
+    let mut rt_rb1 = runtime(App::new(d_rb1, None, day(2026, 12, 3)));
+    rt_rb1.update(|s, tx| {
+        s.open_change_payment(s_rb1, day(2026, 12, 4), tx);
+        s.reset_change_payment_draft();
+        assert_eq!(s.cashflow.change_payment.as_ref().unwrap().date.date(), Some(day(2026, 12, 22)), "Use schedule must be ignored when nominal <= processed_through");
+        if let Some(f) = s.cashflow.change_payment.as_mut() {
+            f.date = crate::ui::DateDraft::new(day(2026, 12, 4));
+        }
+        assert!(!s.submit_change_payment(tx), "must refuse resetting onto nominal <= processed_through after rollback");
+    });
+
+    let mut d_rb2 = Data::new_file();
+    let s_rb2 = d_rb2.add_income_schedule(alex(day(2026, 12, 4), None));
+    d_rb2.set_occurrence_exception(s_rb2, day(2026, 12, 4), Some(day(2026, 12, 10)), None, String::new(), false);
+    let (u_rb2, _) = d_rb2.income_schedule(s_rb2).unwrap().preview_edit(day(2026, 12, 5), &alex(day(2026, 12, 19), None));
+    d_rb2.apply_schedule_edit(u_rb2);
+    let mut rt_rb2 = runtime(App::new(d_rb2, None, day(2026, 12, 3)));
+    rt_rb2.update(|s, tx| {
+        s.open_change_payment(s_rb2, day(2026, 12, 4), tx);
+        if let Some(f) = s.cashflow.change_payment.as_mut() {
+            f.date = crate::ui::DateDraft::new(day(2026, 12, 4));
+            f.amount.set_text("155");
+        }
+        assert!(!s.submit_change_payment(tx), "must refuse editing prior-phase delayed payment to <= nominal");
+        assert!(s.data.income_schedule(s_rb2).unwrap().is_valid());
+    });
+
     // 5. Astra R5 #8: Negative spending history (refunds > bills) keeps refund explanation during a trial.
     let mut d5 = Data::new_file();
     let cat = d5.categories[0].id;

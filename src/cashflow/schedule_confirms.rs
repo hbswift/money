@@ -309,6 +309,12 @@ fn orphan_confirm_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     if c.orphaned.len() == 1 && c.orphaned[0].skipped {
         let o = &c.orphaned[0];
         let words = match o.replacement {
+            Some((rep_date, rep_amt)) if rep_date == o.nominal => format!(
+                "{source}\u{2019}s new dates no longer include {}. The regular {} payment of {} will be recorded instead. Earlier income won\u{2019}t change.",
+                o.effective.short(),
+                date_short(rep_date, s.today),
+                rep_amt.format(sym)
+            ),
             Some((rep_date, rep_amt)) => format!(
                 "{source}\u{2019}s new dates no longer include {}. The {} payment of {} will be recorded instead. Earlier income won\u{2019}t change.",
                 o.nominal.short(),

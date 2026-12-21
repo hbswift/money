@@ -608,4 +608,24 @@ fn round6_model_invariants_repair_overrides_delayed_skip_and_orphan_replacement(
     let out6 = d6.process_due_schedules(d(2026, 12, 5));
     assert_eq!(out6.recorded.len(), 1);
     assert_eq!(d6.receipt(out6.recorded[0]).unwrap().amount, Money::from_units(900));
+
+    // 7. Astra R8 #1 & Opus R8 #1: Repairing amount==0 + valid delayed $475 override (Dec 4 -> Dec 10)
+    //    with end Dec 7 retires Dec 4 so no $900 receipt is manufactured.
+    let mut d7 = Data::new_file();
+    let s7 = d7.add_income_schedule(input("Alex", 0, Cadence::Weekly, d(2026, 12, 4), None));
+    d7.income_schedule_mut(s7).unwrap().exceptions.push(ScheduleException {
+        nominal: d(2026, 12, 4), date: Some(d(2026, 12, 10)), amount: Some(Money::from_units(475)), note: String::new(), skipped: false,
+    });
+    let (u7, _) = d7.income_schedule(s7).unwrap().preview_edit(d(2026, 12, 5), &input("Alex", 90_000, Cadence::Weekly, d(2026, 12, 4), Some(d(2026, 12, 7))));
+    assert!(u7.is_valid());
+    d7.apply_schedule_edit(u7);
+    assert!(d7.process_due_schedules(d(2026, 12, 5)).recorded.is_empty(), "valid delayed override dropped by end must retire Dec 4");
+
+    // 8. Astra R8 #2: Moving Dec 4 -> Dec 10, skipping it, and shortening end to Dec 7 discloses returning Dec 4 regular payment.
+    let mut d8 = Data::new_file();
+    let s8 = d8.add_income_schedule(input("Alex", 268_667, Cadence::EveryTwoWeeks, d(2026, 12, 4), None));
+    d8.set_occurrence_exception(s8, d(2026, 12, 4), Some(d(2026, 12, 10)), Some(Money::from_units(475)), String::new(), true);
+    let (_, orphans8) = d8.income_schedule(s8).unwrap().preview_edit(d(2026, 12, 1), &input("Alex", 268_667, Cadence::EveryTwoWeeks, d(2026, 12, 4), Some(d(2026, 12, 7))));
+    assert_eq!(orphans8.len(), 1);
+    assert_eq!(orphans8[0].replacement, Some((d(2026, 12, 4), Money::from_cents(268_667))));
 }

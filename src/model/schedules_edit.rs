@@ -117,7 +117,10 @@ impl IncomeSchedule {
                     };
                 if valid_on_updated {
                     candidates.push((ex.clone(), true));
-                } else if source_valid || ex.skipped {
+                } else if source_valid
+                    || ex.skipped
+                    || (!bad_amount && ex.nominal <= today && updated.contains_cadence_slot(ex.nominal))
+                {
                     retire_elapsed(&mut updated, ex.nominal, eff);
                 }
                 continue;
@@ -139,7 +142,10 @@ impl IncomeSchedule {
                         skipped: ex.skipped,
                         replacement: None,
                     });
-                } else if ex.skipped && ex.nominal <= today && updated.contains_cadence_slot(ex.nominal) {
+                } else if (ex.skipped || !bad_amount)
+                    && ex.nominal <= today
+                    && updated.contains_cadence_slot(ex.nominal)
+                {
                     retire_elapsed(&mut updated, ex.nominal, eff);
                 }
             } else {
@@ -193,20 +199,30 @@ impl IncomeSchedule {
         }
         updated.exceptions = candidates.into_iter().map(|(ex, _)| ex).collect();
         updated.normalize();
-        // Populate `replacement` from the finalized effective schedule ONLY when the calendar
-        // phase changed (not when merely shortening `end_date`), using the occurrence's real
-        // effective amount and never promising a date that remains skipped (window 107).
-        if phase_changed {
-            for o in &mut orphaned {
-                if o.skipped {
-                    let month_start = o.nominal.first_of_month();
-                    let month_end = o.nominal.last_of_month();
-                    o.replacement = updated
-                        .upcoming_in(today, month_start, month_end)
-                        .into_iter()
-                        .find(|occ| !occ.skipped && occ.date > today && occ.date != o.nominal)
-                        .map(|occ| (occ.date, occ.amount));
-                }
+        // Populate `replacement` from the finalized effective schedule:
+        // 1. If a moved skip was dropped while its original `nominal` slot returns as an active
+        //    regular payment in `updated`, always disclose that returning payment (even when
+        //    `end_date` was shortened without `phase_changed`).
+        // 2. Otherwise, when `phase_changed` is true, find the replacement unskipped occurrence
+        //    in the same calendar month using its real effective `occ.amount` (window 107).
+        for o in &mut orphaned {
+            if !o.skipped {
+                continue;
+            }
+            if let Some(occ) = updated
+                .upcoming_in(today, o.nominal, o.nominal)
+                .into_iter()
+                .find(|occ| !occ.skipped && occ.nominal == o.nominal)
+            {
+                o.replacement = Some((occ.date, occ.amount));
+            } else if phase_changed {
+                let month_start = o.nominal.first_of_month();
+                let month_end = o.nominal.last_of_month();
+                o.replacement = updated
+                    .upcoming_in(today, month_start, month_end)
+                    .into_iter()
+                    .find(|occ| !occ.skipped && occ.date > today && occ.date != o.nominal)
+                    .map(|occ| (occ.date, occ.amount));
             }
         }
         (updated, orphaned)
