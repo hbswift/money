@@ -278,7 +278,7 @@ pub fn format_bps_plain(bps: u16) -> String {
     let frac = bps % 100;
     if frac == 0 {
         format!("{whole}")
-    } else if frac % 10 == 0 {
+    } else if frac.is_multiple_of(10) {
         format!("{whole}.{}", frac / 10)
     } else {
         format!("{whole}.{frac:02}")
@@ -572,11 +572,7 @@ fn default_debts_sentence(debts: &[TierEntry]) -> String {
     let others = debts.iter().filter(|d| d.category == AccountCategory::OtherLiability).count();
     let mut parts = Vec::new();
     if !cards.is_empty() {
-        if loans + mortgages + others == 0 {
-            parts.push("Credit cards reduce all three figures.".to_owned());
-        } else {
-            parts.push("Credit cards reduce all three figures.".to_owned());
-        }
+        parts.push("Credit cards reduce all three figures.".to_owned());
     }
     let mut total_kinds = Vec::new();
     if loans > 0 {

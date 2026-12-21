@@ -32,6 +32,8 @@ mod approval_tests;
 mod link_question_tests;
 mod overview;
 mod overview_pages;
+#[cfg(test)]
+mod overview_tests;
 mod places;
 pub mod portfolio;
 mod saved;
@@ -39,6 +41,7 @@ mod saved_form;
 #[cfg(test)]
 mod saved_tests;
 mod scenes;
+pub mod scenes_overview;
 pub mod scenes_saved;
 pub mod scenes_holdings;
 mod summary;
@@ -288,7 +291,8 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         Tab::Holdings => portfolio::view(s, k, layer, width < 682.0),
     };
     let banner = crate::prices::banner(s, k);
-    header.fixed_row(view_row(s, k)).over(page(k, "networth", banner.into_iter().chain([summary::block(s, k, width), ledger])))
+    let gap = if s.networth.tab == Tab::Overview && width < 760.0 { 10.0 } else if s.networth.tab == Tab::Overview { 14.0 } else { crate::ui::theme::SECTION_GAP };
+    header.fixed_row(view_row(s, k)).over(crate::ui::page_gapped(k, "networth", gap, banner.into_iter().chain([summary::block(s, k, width), ledger])))
 }
 
 fn header(s: &App, k: &Kit) -> TopBar {

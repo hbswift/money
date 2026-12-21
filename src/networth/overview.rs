@@ -55,7 +55,7 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, width: f32) -> El {
 
     let picked_to = super::table::picked(s).map(|(_, to)| to);
     let is_latest = picked_to.is_none_or(|to| to == report.snapshot_id);
-    let mut sections = col().key("networth/overview").w_full().gap(if compact { 11.0 } else { 14.0 });
+    let mut sections = col().key("networth/overview").w_full().gap(if compact { 8.0 } else { 9.0 });
 
     // Missing active balances warning first, then archived recorded balance notice.
     if let Some(w) = missing_notice(s, k, &report) {
@@ -196,7 +196,8 @@ fn tier_strip(s: &App, k: &Kit, layer: &mut Vec<El>, report: &OverviewReport, wi
     let sym = s.symbol();
     let debt_line = report.debt_summary(sym);
     let col_w = ((width - 42.0) / 3.0).max(120.0);
-    let fig_size = if width < 700.0 { 25.0 } else { 28.0 };
+    let compact = width < 760.0;
+    let fig_size = if compact { 24.0 } else { 28.0 };
 
     let tile = |tier: Tier, key: &str| {
         let tr = report.tier(tier);
@@ -286,7 +287,7 @@ fn tier_strip(s: &App, k: &Kit, layer: &mut Vec<El>, report: &OverviewReport, wi
             .child(row().w_full().justify_end().mt(4.0).child(review))
     };
 
-    let vsep = || el().w(1.0).h(62.0).fill(k.c.border_weak).a11y_hidden();
+    let vsep = || el().w(1.0).h(if compact { 52.0 } else { 62.0 }).fill(k.c.border_weak).a11y_hidden();
     row()
         .key("networth/overview/tiers")
         .w_full()
@@ -372,7 +373,7 @@ fn asset_breakdown(s: &App, k: &Kit, layer: &mut Vec<El>, report: &OverviewRepor
             .child(icon(&icons::CHEVRON_DOWN, 12.0).color(k.c.text_accent).a11y_hidden());
         col()
             .w_full()
-            .gap(12.0)
+            .gap(8.0)
             .child(rings)
             .child(row().w_full().justify_center().child(k.focus_ring(jump, 2.0, 2.0)))
             .child(classes_table(s, k, report, true))
@@ -393,7 +394,7 @@ fn asset_breakdown(s: &App, k: &Kit, layer: &mut Vec<El>, report: &OverviewRepor
             .child(liq_ring)
     };
 
-    col().key("networth/overview/breakdown").w_full().gap(12.0).child(head).child(body)
+    col().key("networth/overview/breakdown").w_full().gap(8.0).child(head).child(body)
 }
 
 fn breakdown_note(report: &OverviewReport, sym: &str, compact: bool) -> String {
@@ -643,7 +644,7 @@ fn classes_table(s: &App, k: &Kit, report: &OverviewReport, compact: bool) -> El
         let btn = row()
             .key(format!("networth/overview/class-{}", class.id()))
             .w_full()
-            .h(46.0)
+            .h(38.0)
             .gap(10.0)
             .px(7.0)
             .items_center()
@@ -671,7 +672,7 @@ fn classes_table(s: &App, k: &Kit, report: &OverviewReport, compact: bool) -> El
     let sum_row = row()
         .key("networth/overview/classes-total")
         .w_full()
-        .h(34.0)
+        .h(30.0)
         .gap(10.0)
         .px(7.0)
         .mt(2.0)

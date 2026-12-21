@@ -47,6 +47,7 @@ fn scenes() -> Vec<Scene> {
     let mut all: Vec<Scene> = Vec::new();
     all.extend_from_slice(overview::SCENES);
     all.extend_from_slice(networth::SCENES);
+    all.extend_from_slice(networth::scenes_overview::SCENES);
     all.extend_from_slice(expenses::scenes::SCENES);
     all.extend_from_slice(expenses::scenes_more::SCENES);
     all.extend_from_slice(cashflow::SCENES);

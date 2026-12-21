@@ -121,7 +121,7 @@ fn preview_edit_preserves_phase_and_detects_orphaned_skip() {
 
 #[test]
 fn schedule_round_trip_omits_unused_fields_and_raises_level_to_7() {
-    assert!(crate::model::LEVEL >= 7);
+    const { assert!(crate::model::LEVEL >= 7) };
     let data = Data::new_file();
     let json = serde_json::to_string(&data).unwrap();
     assert!(!json.contains("income_schedules"));
