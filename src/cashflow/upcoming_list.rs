@@ -12,6 +12,18 @@ use crate::model::schedules::{MovedOutRef, Occurrence, ScheduleStatus};
 use crate::model::{Date, Money, payees};
 use crate::ui::{MoneyText, buttons, icons, theme};
 
+fn upcoming_row_height(items: &[Occurrence], compact: bool) -> f32 {
+    let any_details = compact && items.iter().any(|o| o.changed || o.skipped);
+    if compact && !any_details { 40.0 } else { 44.0 }
+}
+
+fn upcoming_max_visible(s: &App, compact: bool) -> usize {
+    let has_banner = s.read_only()
+        || s.cashflow.schedules_undo.is_some()
+        || s.cashflow.recorded_notice.as_ref().is_some_and(|n| !n.is_empty(&s.data));
+    if compact { 4 } else if has_banner { 6 } else { 7 }
+}
+
 impl App {
     /// Opens `month` in Upcoming payments (clearing any source filter), scrolls the
     /// virtualized list so `(schedule, nominal)` is centered and mounted, and focuses the row.
@@ -20,6 +32,7 @@ impl App {
         month: Date,
         schedule: crate::model::IncomeScheduleId,
         nominal: Date,
+        compact: bool,
         tx: &mut Tx,
     ) {
         let month = month.first_of_month();
@@ -27,12 +40,16 @@ impl App {
         self.cashflow.schedules_source = None;
         if self.cashflow.schedules_drill.as_ref().is_some_and(|dr| dr.month != month) {
             self.cashflow.schedules_drill = None;
+            self.land_switch(tx);
         }
         let tomorrow = self.today.checked_add_days(1).unwrap_or(self.today);
         let items = self.data.upcoming_payments(self.today, month.max(tomorrow), month.last_of_month());
         let row_key = format!("cashflow/upcoming/row-{schedule}-{}", nominal.iso());
         if let Some(idx) = items.iter().position(|o| o.schedule == schedule && o.nominal == nominal) {
-            let y = (idx as f32 * 44.0 - 110.0).max(0.0);
+            let row_h = upcoming_row_height(&items, compact);
+            let max_vis = upcoming_max_visible(self, compact);
+            let view_h = row_h * items.len().min(max_vis) as f32;
+            let y = (idx as f32 * row_h - (view_h - row_h) * 0.5).max(0.0);
             tx.scroll_to_y("cashflow/upcoming/scroll", y);
         }
         tx.scroll_center_in_instant("cashflow/page", row_key.clone());
@@ -139,7 +156,7 @@ pub(super) fn upcoming_section(s: &App, k: &Kit, layer: &mut Vec<El>, order: &[S
                     .variant(ButtonVariant::Ghost)
                     .control_size(ControlSize::Small)
                     .on_press(move |s: &mut App, tx: &mut Tx| {
-                        s.reveal_upcoming_payment(m, sid, nominal, tx);
+                        s.reveal_upcoming_payment(m, sid, nominal, compact, tx);
                     })
                     .build(k)
                     .key("cashflow/upcoming/undo-show"),
@@ -250,8 +267,7 @@ pub(super) fn upcoming_section(s: &App, k: &Kit, layer: &mut Vec<El>, order: &[S
             h
         };
 
-        let any_details = compact && items.iter().any(|o| o.changed || o.skipped);
-        let row_h = if compact { if any_details { 44.0 } else { 40.0 } } else { 44.0 };
+        let row_h = upcoming_row_height(&items, compact);
         let occs = std::rc::Rc::new(std::mem::take(&mut items));
         let (occs_k, occs_r, kit, ord) = (occs.clone(), occs.clone(), k.clone(), std::rc::Rc::new(order.to_vec()));
         let vrows = col().key("cashflow/upcoming/rows").w_full().growth(rune::GrowthSpec::default()).virtual_rows(
@@ -268,10 +284,7 @@ pub(super) fn upcoming_section(s: &App, k: &Kit, layer: &mut Vec<El>, order: &[S
                 None => el().h(row_h),
             },
         );
-        let has_banner = s.read_only()
-            || s.cashflow.schedules_undo.is_some()
-            || s.cashflow.recorded_notice.as_ref().is_some_and(|n| !n.is_empty(&s.data));
-        let max_vis = if compact { 4 } else if has_banner { 6 } else { 7 };
+        let max_vis = upcoming_max_visible(s, compact);
         let list_h = row_h * occs.len().min(max_vis) as f32;
         let mut tbl = col().w_full().role("table").label("Upcoming payments").child(header);
         if !occs.is_empty() {

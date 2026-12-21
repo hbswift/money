@@ -160,7 +160,7 @@ pub(super) fn moved_out_row(s: &App, k: &Kit, order: &[String], mv: &MovedOutRef
         &format!("cashflow/upcoming/moved-{sid}-{}", nominal.iso()),
         format!("Moved to {}", date_short(mv.moved_to, s.today)),
         move |s: &mut App, tx: &mut Tx| {
-            s.reveal_upcoming_payment(target_month, sid, nominal, tx);
+            s.reveal_upcoming_payment(target_month, sid, nominal, compact, tx);
         },
     );
     row()

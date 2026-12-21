@@ -1099,6 +1099,7 @@ fn round6_to_9_ui_deferred_gone_rollback_collision_and_moved_scroll_regressions(
     frames(&mut rt_mv, 6);
     let target_row = format!("cashflow/upcoming/row-{s_alex_mv}-2026-12-04");
     assert!(rt_mv.find(&target_row).is_some(), "Moved to Jan 31 must mount and reveal distant virtual row");
+    assert_eq!(crate::testutil::focused_key(&rt_mv).as_deref(), Some(target_row.as_str()), "Moved to Jan 31 must focus the target row");
     assert!(
         rt_mv.scroll_offset_f64("cashflow/upcoming/scroll").is_some_and(|(_, y)| y > 500.0),
         "virtualized scroll container must advance to distant row"
@@ -1120,6 +1121,7 @@ fn round6_to_9_ui_deferred_gone_rollback_collision_and_moved_scroll_regressions(
     rt_mv.click("cashflow/upcoming/undo-show");
     frames(&mut rt_mv, 6);
     assert!(rt_mv.find(&target_row).is_some(), "Show payment must mount and reveal distant virtual row");
+    assert_eq!(crate::testutil::focused_key(&rt_mv).as_deref(), Some(target_row.as_str()), "Show payment must focus the target row");
     assert!(
         rt_mv.scroll_offset_f64("cashflow/upcoming/scroll").is_some_and(|(_, y)| y > 500.0),
         "Show payment must scroll virtualized list to distant row"
@@ -1143,4 +1145,137 @@ fn round6_to_9_ui_deferred_gone_rollback_collision_and_moved_scroll_regressions(
     let a11y = rt5.accessibility_json();
     assert!(shows_text(&a11y, "Refunds exceeded bills"), "must keep refund explanation on trial");
     assert!(!shows_text(&a11y, "No past bills to compare with."), "must not say no past bills when refunds exist");
+}
+
+#[test]
+fn round10_ui_batch_review_scroll_drill_instant_compact_reveal_and_copy() {
+    // 1. Astra R10 #1 & Neon R10 #2: Batch review (`Just recorded`) scrolls cleanly via wheel over >9 receipts.
+    let mut d_batch = Data::new_file();
+    d_batch.add_income_schedule(ScheduleInput {
+        source: "Daily".into(), amount: Money::from_units(50), cadence: Cadence::Daily,
+        first_date: day(2026, 10, 1), end_date: None,
+    });
+    let mut rt_batch = runtime(App::new(d_batch, None, day(2026, 11, 20)));
+    rt_batch.update(|s, _| {
+        s.route = Route::CashFlow;
+        s.cashflow.view = View::Income;
+        s.run_due_schedules();
+    });
+    frames(&mut rt_batch, 2);
+    assert_eq!(rt_batch.state.data.receipts.len(), 51, "Oct 1..Nov 20 daily = 51 receipts");
+    rt_batch.click("cashflow/recorded/review");
+    frames(&mut rt_batch, 2);
+    assert!(rt_batch.state.cashflow.review_batch.is_some(), "Review income must open Just recorded batch");
+    let (_, max_y) = rt_batch.scroll_max_f64("cashflow/receipts-scroll").expect("receipts-scroll must exist");
+    assert!(max_y > 1000.0, "batch review of 51 receipts must have >1000pt scroll range, got {max_y}");
+    let (cx, cy) = rt_batch.find("cashflow/receipts-scroll").expect("scroll center");
+    let mid_id = rt_batch.state.data.receipts.iter().find(|r| r.date == day(2026, 10, 26)).unwrap().id;
+    let mid_key = format!("cashflow/receipt-{mid_id}");
+    assert!(rt_batch.find(&mid_key).is_none(), "middle receipt starts below virtualized viewport");
+    rt_batch.wheel(cx, cy, -1000.0);
+    frames(&mut rt_batch, 30);
+    let (_, off_y) = rt_batch.scroll_offset_f64("cashflow/receipts-scroll").expect("scroll offset");
+    assert!(off_y > 400.0, "wheel must scroll batch review viewport, got {off_y}");
+    assert!(rt_batch.find(&mid_key).is_some(), "middle receipt (Oct 26) must be mounted after wheel scroll");
+
+    // 2. Neon R10 #1, Astra R10 #4 & Opus R10 #1: Following `Moved to …` out of a forecast drill lands the switch.
+    let mut d_drill = Data::new_file();
+    let s_dr = d_drill.add_income_schedule(alex(day(2026, 12, 4), None));
+    d_drill.set_occurrence_exception(s_dr, day(2026, 12, 4), Some(day(2027, 1, 8)), None, String::new(), false);
+    let mut rt_dr = runtime(App::scene(d_drill, Route::CashFlow));
+    rt_dr.update(|s, tx| {
+        s.drill_schedules_month(day(2026, 12, 1), tx);
+        s.land_switch(tx);
+    });
+    frames(&mut rt_dr, 2);
+    assert_eq!(rt_dr.state.unlanded, 0);
+    let link_key = format!("cashflow/upcoming/moved-{s_dr}-2026-12-04");
+    rt_dr.click(&link_key);
+    frames(&mut rt_dr, 4);
+    assert!(rt_dr.state.cashflow.schedules_drill.is_none(), "drill cleared on jump to Jan");
+    assert_eq!(rt_dr.state.unlanded, 0, "clearing drill via moved link must land switch instantly");
+    assert_eq!(
+        crate::testutil::focused_key(&rt_dr).as_deref(),
+        Some(format!("cashflow/upcoming/row-{s_dr}-2026-12-04").as_str())
+    );
+
+    // 3. Astra R10 #3 & Opus R10 #2: Compact (860x560) `Show payment` after `Use schedule` keeps target inside viewport.
+    let mut d_cmp = Data::new_file();
+    for name in ["Daily A", "Daily B", "Daily C"] {
+        d_cmp.add_income_schedule(ScheduleInput {
+            source: name.into(), amount: Money::from_units(10), cadence: Cadence::Daily,
+            first_date: day(2026, 12, 1), end_date: None,
+        });
+    }
+    let s_alex_c = d_cmp.add_income_schedule(ScheduleInput {
+        source: "Alex".into(), amount: Money::from_cents(268_667), cadence: Cadence::Monthly { last_day: false },
+        first_date: day(2027, 1, 25), end_date: None,
+    });
+    d_cmp.set_occurrence_exception(s_alex_c, day(2027, 1, 25), Some(day(2026, 12, 4)), None, String::new(), false);
+    let app_cmp = App::new(d_cmp, None, day(2026, 12, 1));
+    let mut rt_cmp = crate::rune_app()
+        .init(move || app_cmp)
+        .headless_runtime((860.0, 560.0), rune::Env::new(false, 1.0));
+    rt_cmp.set_strict_keys(true);
+    rt_cmp.update(|s, _| {
+        s.route = Route::CashFlow;
+        s.cashflow.view = View::Schedules;
+        s.cashflow.schedules_month = Some(day(2026, 12, 1));
+    });
+    frames(&mut rt_cmp, 2);
+    rt_cmp.update(|s, tx| {
+        s.open_change_payment(s_alex_c, day(2027, 1, 25), tx);
+        s.reset_change_payment_draft();
+        assert!(s.submit_change_payment(tx));
+    });
+    frames(&mut rt_cmp, 2);
+    rt_cmp.click("cashflow/upcoming/undo-show");
+    frames(&mut rt_cmp, 6);
+    let cmp_target = format!("cashflow/upcoming/row-{s_alex_c}-2027-01-25");
+    let (_, vp_cy) = rt_cmp.find("cashflow/upcoming/scroll").expect("compact scroll viewport");
+    let (_, row_cy) = rt_cmp.find(&cmp_target).expect("compact target row must be mounted");
+    assert_eq!(crate::testutil::focused_key(&rt_cmp).as_deref(), Some(cmp_target.as_str()));
+    assert!(
+        (row_cy - vp_cy).abs() <= 60.0,
+        "target row center {row_cy} must sit inside compact 160pt viewport centered at {vp_cy}"
+    );
+
+    // 4. Astra R10 #2 & Neon R10 NB #1: Cross-month moved skip with Next date set to moved date discloses the payment.
+    let mut d_cm = Data::new_file();
+    let s_cm = d_cm.add_income_schedule(alex(day(2026, 12, 4), None));
+    d_cm.set_occurrence_exception(s_cm, day(2026, 12, 4), Some(day(2027, 1, 2)), None, String::new(), true);
+    let mut rt_cm = runtime(App::new(d_cm, None, day(2026, 12, 1)));
+    rt_cm.update(|s, tx| {
+        s.route = Route::CashFlow;
+        s.cashflow.view = View::Schedules;
+        s.open_edit_schedule(s_cm, tx);
+        if let Some(f) = s.cashflow.schedule_form.as_mut() {
+            f.first_date = crate::ui::DateDraft::new(day(2027, 1, 2));
+        }
+        assert!(!s.submit_schedule_form(tx));
+    });
+    frames(&mut rt_cm, 2);
+    let cm_a11y = rt_cm.accessibility_json();
+    assert!(shows_text(&cm_a11y, "no longer include Dec 4, 2026"));
+    assert!(shows_text(&cm_a11y, "Jan 2, 2027 payment of $2,686.67 will be recorded instead"));
+    assert!(!shows_text(&cm_a11y, "no longer include Jan 2, 2027"));
+
+    // 5. Astra R10 #5: Directly entering a consumed original anchor (`Dec 4`) on Edit is refused inline.
+    let mut d_ca = Data::new_file();
+    let s_ca = d_ca.add_income_schedule(alex(day(2026, 12, 4), None));
+    d_ca.set_occurrence_exception(s_ca, day(2026, 12, 4), Some(day(2026, 11, 25)), None, String::new(), false);
+    d_ca.process_due_schedules(day(2026, 11, 25));
+    let mut rt_ca = runtime(App::new(d_ca, None, day(2026, 11, 25)));
+    rt_ca.update(|s, tx| {
+        s.route = Route::CashFlow;
+        s.cashflow.view = View::Schedules;
+        s.open_edit_schedule(s_ca, tx);
+        if let Some(f) = s.cashflow.schedule_form.as_mut() {
+            assert_eq!(f.first_date.date(), Some(day(2026, 12, 18)));
+            f.first_date = crate::ui::DateDraft::new(day(2026, 12, 4));
+        }
+        assert!(!s.submit_schedule_form(tx), "must refuse consumed original anchor when explicitly entered");
+        let err = s.cashflow.schedule_form.as_ref().and_then(|f| f.first_date.error.as_deref());
+        assert_eq!(err, Some("That date was already recorded for this schedule. Choose a later date."));
+    });
 }

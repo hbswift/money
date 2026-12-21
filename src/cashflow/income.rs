@@ -171,7 +171,14 @@ fn receipts_table(s: &App, k: &Kit, shown: &[&Receipt], order: &[String], compac
             Some(r) => receipt_row(s, &kit, &order, r, compact),
             None => el().h(row_h),
         });
-    list.child(rune::el().key("cashflow/receipts-scroll").w_full().h(row_h * shown.len().min(visible) as f32).scroll(rune::ScrollSpec::default()).child(rows))
+    list.child(k.scroll_bar(
+        col()
+            .key("cashflow/receipts-scroll")
+            .w_full()
+            .h(row_h * shown.len().min(visible) as f32)
+            .scroll(rune::ScrollSpec::default())
+            .child(rows),
+    ))
 }
 
 pub fn page(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> Vec<El> {

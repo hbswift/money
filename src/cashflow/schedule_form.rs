@@ -131,6 +131,13 @@ impl ScheduleForm {
             CadenceKind::Yearly => Cadence::Yearly { last_day: self.last_day },
         }
     }
+
+    pub(super) fn is_untouched_date(&self, sc: &IncomeSchedule, today: Date, fd: Date) -> bool {
+        let current_next = sc.next_nominal_date(today);
+        (self.initial_next.is_none() && fd == sc.first_date)
+            || current_next == Some(fd)
+            || self.initial_next == Some(fd)
+    }
 }
 
 pub(super) fn form(s: &mut App) -> &mut ScheduleForm {
@@ -277,7 +284,6 @@ impl App {
 
         let mut phase_changed = false;
         let mut phase_or_resume = false;
-        let initial_next = f.initial_next;
         let parsed_end = if f.has_end { f.end_date.date() } else { None };
         let resuming_ended = existing_sc.as_ref().is_some_and(|sc| {
             sc.end_date.is_some_and(|e| e < today) && (!f.has_end || parsed_end.is_some_and(|ed| ed >= today))
@@ -289,10 +295,7 @@ impl App {
                     f.first_date.error = Some("Choose today or later.".into());
                 }
             } else if let Some(sc) = &existing_sc {
-                let current_next = sc.next_nominal_date(today);
-                let untouched_date = fd == sc.first_date
-                    || current_next == Some(fd)
-                    || initial_next == Some(fd);
+                let untouched_date = f.is_untouched_date(sc, today, fd);
                 phase_changed = cadence != sc.cadence || !untouched_date;
                 phase_or_resume = phase_changed || resuming_ended;
                 if phase_or_resume {

@@ -19,8 +19,7 @@ pub(super) fn preview_inset(s: &App, k: &Kit, f: &ScheduleForm) -> Option<El> {
     let existing = f.editing.and_then(|id| s.data.income_schedule(id));
     let phase_changed = match existing {
         Some(sc) => {
-            let current_next = sc.next_nominal_date(s.today);
-            let untouched = fd == sc.first_date || current_next == Some(fd) || f.initial_next == Some(fd);
+            let untouched = f.is_untouched_date(sc, s.today, fd);
             cad != sc.cadence || !untouched
         }
         None => true,

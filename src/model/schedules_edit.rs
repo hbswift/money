@@ -218,6 +218,13 @@ impl IncomeSchedule {
                 .find(|occ| !occ.skipped && occ.nominal == o.nominal)
             {
                 o.replacement = Some((occ.date, occ.amount));
+            } else if o.effective != o.nominal
+                && let Some(occ) = updated
+                    .upcoming_in(today, o.effective, o.effective)
+                    .into_iter()
+                    .find(|occ| !occ.skipped && occ.date == o.effective)
+            {
+                o.replacement = Some((occ.date, occ.amount));
             } else if phase_changed {
                 let month_start = o.nominal.first_of_month();
                 let month_end = o.nominal.last_of_month();

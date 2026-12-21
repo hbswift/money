@@ -163,9 +163,7 @@ fn schedule_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ScheduleForm) {
             .filter(|sc| {
                 !sc.cadence.is_last_day()
                     && sc.cadence.kind() == f.kind
-                    && (fd == sc.first_date
-                        || sc.next_nominal_date(s.today) == Some(fd)
-                        || f.initial_next == Some(fd))
+                    && f.is_untouched_date(sc, s.today, fd)
             })
             .map_or(fd.day() as u8, |sc| sc.first_date.day() as u8);
         let num_label = ordinal(anchor_day);
