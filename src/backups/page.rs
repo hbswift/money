@@ -39,7 +39,7 @@ impl Fit {
     pub fn of(s: &App, cx: &Cx<App>, warning: bool) -> Fit {
         let (w, h) = cx.window_size();
         let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
-        let width = (w - sidebar).min(theme::PAGE_MAX_W) - 2.0 * theme::PAGE_PAD;
+        let width = crate::ui::page_width(w, sidebar);
         let compact = width <= 681.0;
         // Eight rows in the default window (six under a warning), four in the smallest (two),
         // and more as the window grows taller.

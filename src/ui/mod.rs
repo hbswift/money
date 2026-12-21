@@ -38,6 +38,8 @@ pub mod gallery;
 pub mod icons;
 pub mod info;
 mod money;
+pub mod layout;
+pub use layout::Layout;
 pub mod month_bars;
 mod page;
 mod password;

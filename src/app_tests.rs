@@ -201,6 +201,10 @@ fn view_tabs_share_one_fixed_row_and_horizon_stays_put() {
         ((1180.0, 760.0), TextSize::Default, false),
         ((860.0, 560.0), TextSize::Default, false),
         ((1075.0, 700.0), TextSize::Largest, true),
+        ((1728.0, 1080.0), TextSize::Default, true),
+        ((2316.0, 1417.0), TextSize::Default, true),
+        ((2316.0, 1417.0), TextSize::Largest, true),
+        ((3440.0, 1400.0), TextSize::Default, true),
     ] {
         let what = format!("{size:?} at {text:?}, sidebar {}", if sidebar { "shown" } else { "hidden" });
         let data = crate::model::household::with_goals(crate::model::demo_more::held());
@@ -210,6 +214,10 @@ fn view_tabs_share_one_fixed_row_and_horizon_stays_put() {
         // Every screen with views puts its tab group at the exact same (x, y) in the fixed row.
         let mut rt = start(size, text, sidebar, App::scene(data.clone(), Route::Expenses));
         let anchor = pos(rect_of(&rt, "expenses/view"));
+        if sidebar {
+            let title = rect_of(&rt, "toolbar-heading");
+            assert!((round(title[0]) - anchor.0).abs() <= 4, "{what}: toolbar and tabs start together");
+        }
         for (label, setup, key) in [
             ("Expenses/Budgets", Box::new(|s: &mut App| s.set_expenses_view(crate::expenses::View::Budgets)) as Box<dyn Fn(&mut App)>, "expenses/view"),
             ("Expenses/Recurring", Box::new(|s: &mut App| s.set_expenses_view(crate::expenses::View::Recurring)), "expenses/view"),

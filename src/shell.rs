@@ -149,14 +149,14 @@ fn notice_strip(s: &App, k: &Kit) -> Option<El> {
     }
     if message.is_empty() { return None; }
     let n = &message;
-    let width = theme::PAGE_MAX_W - 2.0 * theme::PAGE_PAD;
+    let width = crate::ui::layout::CONTENT_MAX;
     Some(col().w_full().items_center().px(theme::PAGE_PAD).pt(4.0).pb(10.0).child(notice(s, k, n).max_w(width)))
 }
 
 /// "Exported 232 bills to Home - Bills - 2026.csv." with Show in Finder, after a CSV export.
 fn csv_done(s: &App, k: &Kit) -> Option<El> {
     let (words, path) = s.csv.done.clone()?;
-    let width = theme::PAGE_MAX_W - 2.0 * theme::PAGE_PAD;
+    let width = crate::ui::layout::CONTENT_MAX;
     let strip = row().key("csv-done").w_full().max_w(width).gap(10.0).px(16.0).py(8.0).items_center()
         .fill(theme::tint(k)).radius(k.radius.md).role("status")
         .child(text(words).font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).shrink().min_w(0.0))
@@ -191,14 +191,17 @@ fn toolbar(s: &App, k: &Kit, layer: &mut Vec<El>, mut bar: TopBar, available: f3
     // A screen's own fixed row sits under the toolbar at every size, before any controls
     // the room test moves down.
     let fixed = bar.row.take().map(|r| col().key("view-row").w_full().items_center().px(theme::PAGE_PAD).pb(6.0)
-        .child(r.w_full().min_h(30.0).max_w(theme::PAGE_MAX_W - 2.0 * theme::PAGE_PAD)));
+        .child(r.w_full().min_h(30.0).max_w(crate::ui::layout::CONTENT_MAX)));
+    // Toolbar slots are pinned to the pane, while the fixed row and
+    // page centre themselves. Keep actions inside the same margins.
+    let margin = (available - crate::ui::layout::FRAME_MAX).max(0.0) / 2.0;
     let open = s.sidebar.is_open();
     let mut t = Toolbar::new();
     if !open {
         t = t.leading(sidebar_toggle(k, false)).leading(crate::books::switcher::view(s, k, layer, true));
     }
     let mut titles = row().key("toolbar-title").items_center().gap(13.0)
-        .ml(if open { theme::PAGE_PAD - 12.0 } else { 8.0 }).shrink().min_w(0.0)
+        .ml(margin + if open { theme::PAGE_PAD - 12.0 } else { 8.0 }).shrink().min_w(0.0)
         .children(bar.back)
         .child(text(bar.title.clone()).key("toolbar-heading").font(theme::TOOLBAR_TITLE).color(k.c.text_base).role("heading").single_line().truncate().shrink().min_w(0.0));
     // Toolbar::center is pinned across the full band, independent of the
@@ -249,7 +252,7 @@ fn toolbar(s: &App, k: &Kit, layer: &mut Vec<El>, mut bar: TopBar, available: f3
         if room < 520.0 || (room < 700.0 && bar.actions.len() > 2) {
             below.extend(bar.actions);
         } else {
-            t = t.trailing(row().items_center().gap(10.0).mr(theme::PAGE_PAD - 12.0).children(bar.actions));
+            t = t.trailing(row().items_center().gap(10.0).mr(margin + theme::PAGE_PAD - 12.0).children(bar.actions));
         }
     }
     let below = (!below.is_empty()).then(|| row().key("scope-row").w_full().gap(8.0).items_center()

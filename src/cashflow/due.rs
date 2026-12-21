@@ -204,7 +204,7 @@ pub fn notice_strip(s: &App, k: &Kit, compact: bool) -> Option<El> {
     let notice = s.cashflow.recorded_notice.as_ref()?;
     let surviving = notice.surviving_ids(&s.data);
     let pending_count = if notice.show_pending { s.data.all_pending_matches().len() } else { 0 };
-    let width = theme::PAGE_MAX_W - 2.0 * theme::PAGE_PAD;
+    let width = crate::ui::layout::CONTENT_MAX;
     let pad_y = if compact { 7.0 } else { 11.0 };
     let pad_x = if compact { 10.0 } else { 13.0 };
 
