@@ -91,6 +91,8 @@ pub struct App {
     pub networth: crate::networth::Ui,
     pub expenses: crate::expenses::Ui,
     pub cashflow: crate::cashflow::Ui,
+    /// The Go to palette (`crate::goto`), while open.
+    pub goto: Option<crate::goto::Palette>,
     /// The CSV export dialog (`crate::csv`).
     pub csv: crate::csv::Ui,
     pub projections: crate::projections::Ui,
@@ -144,6 +146,7 @@ impl App {
             networth: Default::default(),
             expenses: Default::default(),
             cashflow: Default::default(),
+            goto: None,
             csv: Default::default(),
             projections: Default::default(),
             pay: Default::default(),

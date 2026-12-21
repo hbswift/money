@@ -785,6 +785,30 @@ fn net_worth_overview_drills_and_review_switch_at_once() {
     assert_lands(&mut rt, "Back from Commodities class detail");
 }
 
+/// Go to: every place lands in the next frame, the palette gone with it, by Return and by a
+/// click, with a key let go in the same frame.
+#[test]
+fn go_to_lands_at_once() {
+    let mut rt = start_with(App::scene(household::with_goals(crate::model::demo_more::held()), Route::Overview));
+    for (i, place) in crate::goto::PLACES.iter().enumerate() {
+        arrange(&mut rt, move |s, _| {
+            s.open_go_to();
+            if let Some(p) = &mut s.goto {
+                p.at = i;
+            }
+        });
+        rt.key(KeyEvent::from(Key::Enter));
+        rt.physical_input(rune::PhysicalInput::Modifiers(Mods::NONE));
+        rt.frame(DT);
+        assert!(rt.state.goto.is_none(), "{}", place.id);
+        assert_lands(&mut rt, place.id);
+    }
+    arrange(&mut rt, |s, _| s.open_go_to());
+    click_then_release(&mut rt, "goto/place-networth-holdings");
+    assert_eq!((rt.state.route, rt.state.networth.tab), (Route::NetWorth, crate::networth::Tab::Holdings));
+    assert_lands(&mut rt, "a click in Go to");
+}
+
 /// Escape goes back at once, from a page, a drill and a filter alike.
 #[test]
 fn escape_lands_at_once() {

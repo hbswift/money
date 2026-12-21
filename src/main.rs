@@ -5,6 +5,7 @@
 mod exit;
 mod activity;
 mod back;
+mod goto;
 mod app;
 mod backups;
 mod books;
@@ -64,6 +65,7 @@ fn scenes() -> Vec<Scene> {
     all.extend_from_slice(settings::SCENES);
     all.extend_from_slice(backups::SCENES);
     all.extend_from_slice(books::scenes::SCENES);
+    all.extend_from_slice(goto::SCENES);
     all.extend_from_slice(ui::gallery::SCENES);
     all
 }

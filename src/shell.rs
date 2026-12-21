@@ -330,6 +330,7 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
         crate::networth::link_question::dialog(s, &k, &mut layer);
     }
     drop(off);
+    crate::goto::view(s, cx, &k, &mut layer);
     let sidebar_w = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
     let (toolbar, scope_row) = toolbar(s, &k, &mut layer, bar, cx.window_size().0 - sidebar_w, cx.titlebar_inset());
     let mut main = col().key("main").w_full().h_full().min_h(0.0);
@@ -371,7 +372,7 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
 }
 
 /// Window-wide keys (`AppSpec::on_key`): the menu commands' shortcuts (`crate::menu`: ⌘1–⌘7
-/// switch screens, ⌘, Settings, ⌘N Add Bill, ⌘U Update Balances), ⇧⌘B / ⌃⌘S show
+/// switch screens, ⌘K Go To, ⌘, Settings, ⌘N Add Bill, ⌘U Update Balances), ⇧⌘B / ⌃⌘S show
 /// and hide the sidebar, and Escape undoes the last filter or goes back (`crate::back`).
 pub fn on_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if s.book.is_some() && shell::is_sidebar_toggle(ev) {

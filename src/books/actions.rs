@@ -131,6 +131,7 @@ impl App {
         self.networth = Default::default();
         self.expenses = Default::default();
         self.cashflow = Default::default();
+        self.goto = None;
         self.csv = Default::default();
         self.projections = Default::default();
         self.set_projection_horizon(horizon);
