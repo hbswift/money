@@ -11,11 +11,6 @@ impl IncomeSchedule {
     /// Computes which existing future exceptions would be removed if this schedule were updated
     /// to `input` (and whether the schedule phase changed).
     pub fn preview_edit(&self, today: Date, input: &ScheduleInput) -> (IncomeSchedule, Vec<OrphanedException>) {
-        let mut updated = self.clone();
-        updated.source = input.source.trim().to_owned();
-        updated.amount = input.amount;
-        updated.end_date = input.end_date;
-
         // Did the calendar phase change? Compare cadence and whether the edited next date
         // differs from the current nominal next date (so an unchanged clamped date does NOT
         // overwrite the original anchor!).
@@ -25,6 +20,26 @@ impl IncomeSchedule {
                 Some(n) => input.first_date != n && input.first_date != self.first_date,
                 None => input.first_date != self.first_date,
             };
+        self.preview_edit_with_phase(today, input, phase_changed)
+    }
+
+    /// Same as [`IncomeSchedule::preview_edit`] with an explicit `phase_changed` decision
+    /// (used when re-computing an orphan confirmation across midnight without re-interpreting
+    /// a clamped `Next date` as a new anchor).
+    pub fn preview_edit_with_phase(
+        &self,
+        today: Date,
+        input: &ScheduleInput,
+        phase_changed: bool,
+    ) -> (IncomeSchedule, Vec<OrphanedException>) {
+        let mut updated = self.clone();
+        updated.source = input.source.trim().to_owned();
+        updated.amount = input.amount;
+        updated.end_date = input.end_date;
+        // Clear old exceptions while evaluating the new cadence/end so `updated.is_valid()`
+        // reflects the new rule rather than stale exceptions about to be filtered below.
+        updated.exceptions.clear();
+
         if phase_changed {
             updated.cadence = input.cadence;
             updated.first_date = input.first_date;
@@ -37,6 +52,7 @@ impl IncomeSchedule {
 
         let mut orphaned = Vec::new();
         let mut kept = Vec::new();
+        let mut due_kept = Vec::new();
         let floor = self.future_nominal_floor(today);
 
         let retire_elapsed = |u: &mut IncomeSchedule, nominal: Date| {
@@ -50,8 +66,10 @@ impl IncomeSchedule {
 
         for ex in &self.exceptions {
             let eff = ex.effective_date();
-            // Already-elapsed exceptions are not upcoming.
+            // Keep due/elapsed exceptions (e.g. while due recording is deferred under lock_refused)
+            // so the recorder honours their skip/amount when it next runs.
             if eff <= today {
+                due_kept.push(ex.clone());
                 continue;
             }
             let exceeds_end = updated.end_date.is_some_and(|e| eff > e);
@@ -122,6 +140,7 @@ impl IncomeSchedule {
                 break;
             }
         }
+        updated.exceptions.extend(due_kept);
         updated.normalize();
         (updated, orphaned)
     }
@@ -139,13 +158,14 @@ impl IncomeSchedule {
         {
             return false;
         }
-        // Compare remaining unprocessed nominal dates so creating a duplicate on payday
-        // (starting on the next payday, or also on today) is caught.
+        // Compare remaining unsettled nominal dates (skipping processed_through, consumed_early,
+        // and pending_matches) so duplicates created on payday or after an early-moved payment
+        // are caught cleanly.
         let a_start = self
             .processed_through
             .and_then(|pt| pt.checked_add_days(1))
             .map_or(today, |d| d.max(today));
-        let Some(a_next) = self.first_nominal_on_or_after(a_start) else {
+        let Some(a_next) = self.first_unsettled_nominal_on_or_after(a_start) else {
             return false;
         };
         let probe = IncomeSchedule {
@@ -229,6 +249,9 @@ impl Data {
     /// newer `processed_through`, `consumed_early` and `pending_matches` recorded since the
     /// preview was built (e.g. across a midnight roll while a confirmation dialog was open).
     pub fn apply_schedule_edit(&mut self, mut updated: IncomeSchedule) -> bool {
+        if self.duplicate_schedule_ids().contains(&updated.id) {
+            return false;
+        }
         let Some(slot) = self.income_schedule_mut(updated.id) else { return false };
         updated.processed_through = match (slot.processed_through, updated.processed_through) {
             (Some(a), Some(b)) => Some(a.max(b)),
@@ -253,16 +276,23 @@ impl Data {
 
     /// Deletes a schedule and all its future exceptions/pending matches. Past receipts stay.
     pub fn delete_income_schedule(&mut self, id: IncomeScheduleId) -> bool {
+        if self.duplicate_schedule_ids().contains(&id) {
+            return false;
+        }
         let before = self.income_schedules.len();
         self.income_schedules.retain(|s| s.id != id);
         self.income_schedules.len() != before
     }
 
-    /// All upcoming occurrences across all valid schedules in `[from, to]`, sorted by
+    /// All upcoming occurrences across all valid, unique-ID schedules in `[from, to]`, sorted by
     /// `(effective_date, normalized_source, schedule_id, nominal)`.
     pub fn upcoming_payments(&self, today: Date, from: Date, to: Date) -> Vec<Occurrence> {
+        let dup_ids = self.duplicate_schedule_ids();
         let mut out = Vec::new();
         for sc in &self.income_schedules {
+            if dup_ids.contains(&sc.id) {
+                continue;
+            }
             out.extend(sc.upcoming_in(today, from, to));
         }
         out.sort_by(|a, b| {
@@ -278,9 +308,10 @@ impl Data {
     /// Occurrences whose nominal date fell in `[month_start, month_end]` but were moved to an
     /// effective date outside that month (for the `Moved to {date}` reference row).
     pub fn moved_out_of(&self, today: Date, month_start: Date, month_end: Date) -> Vec<MovedOutRef> {
+        let dup_ids = self.duplicate_schedule_ids();
         let mut out = Vec::new();
         for sc in &self.income_schedules {
-            if !sc.is_valid() {
+            if !sc.is_valid() || dup_ids.contains(&sc.id) {
                 continue;
             }
             for ex in &sc.exceptions {

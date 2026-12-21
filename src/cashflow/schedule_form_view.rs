@@ -246,8 +246,11 @@ fn schedule_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ScheduleForm) {
             let today = s.today;
             let f = form(s);
             f.has_end = !f.has_end;
-            if f.has_end && f.end_date.date().is_none() {
-                f.end_date = DateDraft::new(f.first_date.date().unwrap_or(today));
+            if f.has_end {
+                let start = f.first_date.date().unwrap_or(today);
+                if f.end_date.date().is_none_or(|ed| f.editing.is_none() && ed < start) {
+                    f.end_date = DateDraft::new(start);
+                }
             }
             if !f.has_end {
                 f.end_date.error = None;

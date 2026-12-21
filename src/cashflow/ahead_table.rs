@@ -10,7 +10,7 @@ use crate::model::forecast::{ExpectedComparison, Forecast, ForecastMonth};
 use crate::ui::{MoneyText, buttons, icons, theme};
 
 /// 12-month forecast table with bar column (wide) or 6-month pager (compact).
-pub(super) fn forecast_table(s: &App, k: &Kit, f: &Forecast, compact: bool) -> El {
+pub(super) fn forecast_table(s: &App, k: &Kit, f: &Forecast, width: f32, compact: bool) -> El {
     let sym = s.symbol();
     let title = format!("{} \u{2013} {}", f.range.from.month_year(), f.range.to.month_year());
     let page = s.cashflow.ahead_page.min(1);
@@ -54,8 +54,17 @@ pub(super) fn forecast_table(s: &App, k: &Kit, f: &Forecast, compact: bool) -> E
 
     let pad = if compact { 7.0 } else { 10.0 };
     let gap = if compact { 8.0 } else { 11.0 };
-    let tracks: &[f32] = if compact { &[1.0, 1.38, 1.09, 1.04, 1.0] } else { &[1.14, 1.25, 1.0, 1.56, 1.01, 1.0] };
+    let tracks: &[f32] = if compact { &[1.0, 1.38, 1.09, 1.04, 1.0] } else { &[1.14, 1.25, 1.08, 1.45, 1.02, 1.02] };
     let chev_w = if compact { 12.0 } else { 13.0 };
+    // Fit the bar track inside its actual flex column so intermediate widths (e.g. 960×760)
+    // never spill into the adjacent Income digits.
+    let bar_track_w = if compact {
+        0.0
+    } else {
+        let track_sum: f32 = tracks.iter().sum();
+        let usable = (width - 2.0 * pad - 6.0 * gap - chev_w).max(0.0);
+        (usable * (tracks[3] / track_sum) - 8.0).clamp(64.0, 182.0)
+    };
     let small = |w: &str| text(w.to_owned()).font(k.ty.small).color(k.c.text_muted).single_line();
     let cell = |i: usize, e: El, end: bool| {
         let r = row().grow(tracks[i]).w(0.0).min_w(0.0).items_center();
@@ -176,7 +185,7 @@ pub(super) fn forecast_table(s: &App, k: &Kit, f: &Forecast, compact: bool) -> E
             .child(cell(2, inc_el, true));
 
         if !compact {
-            line = line.child(cell(3, month_bar(k, book_ink, m.income, f.spending, peak), false));
+            line = line.child(cell(3, month_bar(k, book_ink, m.income, f.spending, peak, bar_track_w), false));
         }
 
         line = line
@@ -285,8 +294,7 @@ fn month_breakdown(m: &ForecastMonth, sym: &str, today: crate::model::Date) -> S
 }
 
 /// Horizontal income fill against a neutral track, with a 2×15pt spending tick mark.
-fn month_bar(k: &Kit, book_ink: rune::Color, income: Money, spending: Option<Money>, peak: Money) -> El {
-    let track_w = 182.0f32;
+fn month_bar(k: &Kit, book_ink: rune::Color, income: Money, spending: Option<Money>, peak: Money, track_w: f32) -> El {
     let fill_w = if peak.is_positive() && income.is_positive() {
         ((income.cents() as f64 / peak.cents() as f64) as f32 * track_w).clamp(0.0, track_w)
     } else {

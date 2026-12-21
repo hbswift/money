@@ -549,3 +549,126 @@ fn round1_ui_focus_busy_edit_and_instant_regressions() {
     assert!(rt_rev.state.cashflow.review_batch.is_none());
     assert_eq!(rt_rev.state.unlanded, 0, "closing review batch via delete must land instantly");
 }
+
+/// Council Round 2 UI regressions: midnight orphan confirm preserves numeric 31st anchor,
+/// clamped edit catches duplicate Jan 31 schedule, duplicate IDs render safely without strict-key
+/// panic, Show all dates lands instantly, and Review -> By month clears prior Income drill.
+#[test]
+fn round2_midnight_anchor_duplicate_ids_drill_and_instant_regressions() {
+    // 1. Numeric monthly Jan 31 with Mar 31 & Apr 30 skips: open Edit Feb 27, set end Mar 31
+    //    (orphaning Apr 30), roll across Feb 28 posting to Mar 1, confirm -> anchor stays 31st
+    //    and Mar 31 skip is preserved (zero Mar 28 payment!).
+    let mut d = Data::new_file();
+    let sid = d.add_income_schedule(ScheduleInput {
+        source: "Rent".into(),
+        amount: Money::from_units(1000),
+        cadence: Cadence::Monthly { last_day: false },
+        first_date: day(2027, 1, 31),
+        end_date: None,
+    });
+    d.process_due_schedules(day(2027, 1, 31));
+    d.set_occurrence_skipped(sid, day(2027, 3, 31), true);
+    d.set_occurrence_skipped(sid, day(2027, 4, 30), true);
+    let mut rt = runtime(App::new(d, None, day(2027, 2, 27)));
+    rt.update(|s, tx| {
+        s.cashflow.view = View::Schedules;
+        s.open_edit_schedule(sid, tx);
+        if let Some(f) = s.cashflow.schedule_form.as_mut() {
+            f.has_end = true;
+            f.end_date = crate::ui::DateDraft::new(day(2027, 3, 31));
+        }
+        assert!(!s.submit_schedule_form(tx));
+        assert_eq!(s.cashflow.schedule_orphans.as_ref().unwrap().orphaned.len(), 1);
+        // Roll past Feb 28 -> Feb 28 posts.
+        s.roll_date(day(2027, 3, 1));
+        assert_eq!(s.data.receipts.len(), 2);
+        s.confirm_schedule_orphans(tx);
+    });
+    let saved_sc = rt.state.data.income_schedule(sid).unwrap();
+    assert_eq!(saved_sc.first_date, day(2027, 1, 31), "anchor must stay Jan 31, never Feb 28");
+    assert!(saved_sc.exception(day(2027, 3, 31)).is_some_and(|e| e.skipped), "Mar 31 skip must survive");
+    rt.update(|s, _| { s.roll_date(day(2027, 3, 31)); });
+    assert_eq!(rt.state.data.receipts.len(), 2, "no unintended Mar 28 or Mar 31 receipt");
+
+    // 2. Clamped Feb 28 edit of Jan 31 monthly schedule catches duplicate Jan 31 schedule.
+    let mut d2 = Data::new_file();
+    let s_a = d2.add_income_schedule(ScheduleInput {
+        source: "Bonus".into(),
+        amount: Money::from_units(100),
+        cadence: Cadence::Monthly { last_day: false },
+        first_date: day(2027, 1, 31),
+        end_date: None,
+    });
+    let s_b = d2.add_income_schedule(ScheduleInput {
+        source: "Bonus".into(),
+        amount: Money::from_units(200),
+        cadence: Cadence::Monthly { last_day: false },
+        first_date: day(2027, 1, 31),
+        end_date: None,
+    });
+    d2.process_due_schedules(day(2027, 1, 31));
+    let mut rt2 = runtime(App::new(d2, None, day(2027, 2, 1)));
+    rt2.update(|s, tx| {
+        s.open_edit_schedule(s_a, tx);
+        if let Some(f) = s.cashflow.schedule_form.as_mut() {
+            f.amount.set_text("200");
+        }
+        assert!(!s.submit_schedule_form(tx));
+        assert_eq!(s.cashflow.schedule_form.as_ref().and_then(|f| f.duplicate_id), Some(s_b));
+    });
+
+    // 3. Duplicate schedule IDs render Schedules without panicking under strict keys.
+    let mut d3 = household();
+    let dup_id = crate::model::IncomeScheduleId(99);
+    for src in ["Alex", "Sam"] {
+        d3.income_schedules.push(crate::model::schedules::IncomeSchedule {
+            id: dup_id,
+            source: src.into(),
+            amount: Money::from_units(500),
+            cadence: Cadence::Monthly { last_day: false },
+            first_date: day(2026, 12, 1),
+            end_date: None,
+            processed_through: None,
+            exceptions: Vec::new(),
+            consumed_early: Vec::new(),
+            pending_matches: Vec::new(),
+        });
+    }
+    let mut rt3 = runtime(App::scene(d3, Route::CashFlow));
+    rt3.update(|s, _| s.cashflow.view = View::Schedules);
+    frames(&mut rt3, 2);
+    assert!(rt3.duplicate_keys().is_empty(), "duplicate IDs must not produce duplicate UI keys");
+
+    // 4. Show all dates in empty drilled month lands instantly (`unlanded == 0`).
+    let mut d4 = household();
+    d4.add_income_schedule(alex(day(2026, 12, 4), Some(day(2026, 12, 4))));
+    let mut rt4 = runtime(App::scene(d4, Route::CashFlow));
+    rt4.update(|s, tx| {
+        s.cashflow.view = View::Next12Months;
+        s.drill_schedules_month(day(2027, 2, 1), tx);
+        s.land_switch(tx);
+    });
+    frames(&mut rt4, 2);
+    rt4.click("cashflow/upcoming/show-all-dates");
+    frames(&mut rt4, 2);
+    assert!(rt4.state.cashflow.schedules_drill.is_none());
+    assert_eq!(rt4.state.unlanded, 0, "Show all dates must land instant switch");
+
+    // 5. Switching from Review income (opened over a monthly Income drill) to By month clears drill.
+    let mut d5 = household();
+    let (_, out5) = d5.create_income_schedule(alex(day(2026, 11, 20), None), day(2026, 11, 20), false, false);
+    let mut app5 = App::scene(d5, Route::CashFlow);
+    app5.record_due_outcome(&out5.recorded, false, Vec::new());
+    let mut rt5 = runtime(app5);
+    rt5.update(|s, tx| {
+        s.cashflow.view = View::Income;
+        s.cashflow.drill = Some(crate::cashflow::IncomeDrill {
+            span: crate::model::expenses::Period { from: day(2026, 10, 1), to: day(2026, 10, 31) },
+            period: None,
+            source: None,
+        });
+        s.open_recorded_review(tx);
+        s.set_cashflow_view(View::Months);
+    });
+    assert!(rt5.state.cashflow.drill.is_none(), "drill must not leak into By month after review");
+}

@@ -159,6 +159,16 @@ pub enum ScheduleStatus {
 }
 
 impl IncomeSchedule {
+    fn contains_cadence_slot(&self, date: Date) -> bool {
+        if date < self.first_date || self.end_date.is_some_and(|e| date > e) {
+            return false;
+        }
+        self.cadence
+            .first_index_on_or_after(self.first_date, date)
+            .and_then(|i| self.cadence.slot_at(self.first_date, i))
+            == Some(date)
+    }
+
     /// Whether this loaded schedule has valid core invariants and can safely generate slots.
     pub fn is_valid(&self) -> bool {
         let trimmed = self.source.trim();
@@ -167,7 +177,16 @@ impl IncomeSchedule {
             && self.amount.is_positive()
             && self.cadence.is_valid(self.first_date)
             && self.end_date.is_none_or(|e| e >= self.first_date)
-            && self.exceptions.iter().all(|e| e.amount.is_none_or(Money::is_positive))
+            && self.exceptions.iter().all(|e| {
+                e.amount.is_none_or(Money::is_positive)
+                    && self.end_date.is_none_or(|end| e.effective_date() <= end)
+                    && if e.nominal >= self.first_date {
+                        self.contains_cadence_slot(e.nominal)
+                    } else {
+                        // Only a legitimate delayed move from a prior phase may have nominal < first_date.
+                        e.effective_date() > e.nominal
+                    }
+            })
             && self.pending_matches.iter().all(|m| m.amount.is_positive())
     }
 
@@ -217,13 +236,7 @@ impl IncomeSchedule {
 
     /// Whether `date` is a nominal slot of this schedule (within `first_date..=end_date`).
     pub fn contains_nominal(&self, date: Date) -> bool {
-        if !self.is_valid() || date < self.first_date || self.end_date.is_some_and(|e| date > e) {
-            return false;
-        }
-        self.cadence
-            .first_index_on_or_after(self.first_date, date)
-            .and_then(|i| self.cadence.slot_at(self.first_date, i))
-            == Some(date)
+        self.is_valid() && self.contains_cadence_slot(date)
     }
 
     /// Nominal slots of this schedule in `[from, to]` (clamped to `first_date..=end_date`).
@@ -407,14 +420,11 @@ impl IncomeSchedule {
         }
     }
 
-    /// The `Next date` shown when opening Edit schedule: the earliest future nominal slot
-    /// not already settled early or held pending (even if skipped or moved), or `None` for
-    /// an ended schedule.
-    pub fn next_nominal_date(&self, today: Date) -> Option<Date> {
+    /// Earliest nominal slot on or after `floor` not already settled early or held pending.
+    pub fn first_unsettled_nominal_on_or_after(&self, floor: Date) -> Option<Date> {
         if !self.is_valid() {
             return None;
         }
-        let floor = self.future_nominal_floor(today)?;
         if self.end_date.is_some_and(|e| floor > e) {
             return None;
         }
@@ -431,6 +441,14 @@ impl IncomeSchedule {
             i = i.checked_add(1)?;
         }
         None
+    }
+
+    /// The `Next date` shown when opening Edit schedule: the earliest future nominal slot
+    /// not already settled early or held pending (even if skipped or moved), or `None` for
+    /// an ended schedule.
+    pub fn next_nominal_date(&self, today: Date) -> Option<Date> {
+        let floor = self.future_nominal_floor(today)?;
+        self.first_unsettled_nominal_on_or_after(floor)
     }
 
     /// First `limit` effective, unskipped payment dates starting at `from` (for form preview:

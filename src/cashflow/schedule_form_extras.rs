@@ -20,11 +20,8 @@ pub(super) fn preview_inset(s: &App, k: &Kit, f: &ScheduleForm) -> Option<El> {
     let phase_changed = match existing {
         Some(sc) => {
             let current_next = sc.next_nominal_date(s.today);
-            cad != sc.cadence
-                || match current_next {
-                    Some(n) => fd != n && fd != sc.first_date,
-                    None => fd != sc.first_date,
-                }
+            let untouched = fd == sc.first_date || current_next == Some(fd) || f.initial_next == Some(fd);
+            cad != sc.cadence || !untouched
         }
         None => true,
     };
@@ -41,7 +38,16 @@ pub(super) fn preview_inset(s: &App, k: &Kit, f: &ScheduleForm) -> Option<El> {
     } else {
         None
     };
+    let resuming_ended = existing.is_some_and(|sc| {
+        sc.end_date.is_some_and(|e| e < s.today) && end.is_none_or(|ed| ed >= s.today)
+    });
     if f.editing.is_none() && fd < s.today {
+        return None;
+    }
+    if existing.is_some()
+        && (phase_changed || resuming_ended)
+        && (fd <= s.today || existing.is_some_and(|sc| sc.processed_through.is_some_and(|pt| fd <= pt)))
+    {
         return None;
     }
     let editing = f.editing;
@@ -50,11 +56,11 @@ pub(super) fn preview_inset(s: &App, k: &Kit, f: &ScheduleForm) -> Option<El> {
             let input = ScheduleInput {
                 source: if f.source.value().is_empty() { ex.source.clone() } else { f.source.value().to_owned() },
                 amount: ex.amount,
-                cadence: cad,
-                first_date: fd,
+                cadence: if phase_changed { cad } else { ex.cadence },
+                first_date: if phase_changed { fd } else { ex.first_date },
                 end_date: end,
             };
-            ex.preview_edit(s.today, &input).0
+            ex.preview_edit_with_phase(s.today, &input, phase_changed).0
         }
         None => IncomeSchedule {
             id: IncomeScheduleId(0),

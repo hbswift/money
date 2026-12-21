@@ -8,7 +8,7 @@ use rune_kit::{Button, ButtonVariant, ControlSize, Kit, Select, SelectOption};
 use super::months::note;
 use super::upcoming_rows::{empty_filter_box, moved_out_row, upcoming_row};
 use crate::app::App;
-use crate::model::schedules::{MovedOutRef, Occurrence};
+use crate::model::schedules::{MovedOutRef, Occurrence, ScheduleStatus};
 use crate::model::{Date, Money, payees};
 use crate::ui::{MoneyText, buttons, icons, theme};
 
@@ -169,25 +169,13 @@ pub(super) fn upcoming_section(s: &App, k: &Kit, layer: &mut Vec<El>, order: &[S
         None => Vec::new(),
     };
 
-    let after = range_to.checked_add_days(1);
+    let dup_ids = s.data.duplicate_schedule_ids();
     let has_more = s.cashflow.schedules_month.is_none()
-        && after.is_some_and(|next| {
-            s.data.income_schedules.iter().any(|sc| {
-                if !src_filter.is_none_or(|k| payees::key(&sc.source) == k) {
-                    return false;
-                }
-                let has_reg = sc.first_nominal_on_or_after(next).is_some_and(|d| {
-                    !sc.is_consumed_early(d) && !sc.has_pending(d)
-                });
-                let has_ex = sc.exceptions.iter().any(|e| {
-                    !e.skipped
-                        && e.effective_date() >= next
-                        && sc.end_date.is_none_or(|end| e.effective_date() <= end)
-                        && !sc.is_consumed_early(e.nominal)
-                        && !sc.has_pending(e.nominal)
-                });
-                has_reg || has_ex
-            })
+        && s.data.income_schedules.iter().any(|sc| {
+            !dup_ids.contains(&sc.id)
+                && sc.is_valid()
+                && src_filter.is_none_or(|k| payees::key(&sc.source) == k)
+                && matches!(sc.status(range_to), ScheduleStatus::Next(_) | ScheduleStatus::AllSkipped)
         });
 
     if items.is_empty() && moved_out.is_empty() {

@@ -243,10 +243,12 @@ impl App {
     /// Switches Cash flow's view tab cleanly, ending temporary review/drill states as required.
     pub fn set_cashflow_view(&mut self, next: View) {
         if next != View::Income {
-            self.end_income_drill();
+            // End any recorded-batch review BEFORE ending Income drill so a drill saved prior
+            // to entering review isn't restored after `end_income_drill` ran.
             if self.cashflow.review_batch.is_some() {
                 self.end_recorded_review(None);
             }
+            self.end_income_drill();
             self.cashflow.review_empty_status = None;
         }
         if next != View::Schedules {
@@ -384,10 +386,11 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
     let width = crate::ui::page_width(cx.window_size().0, sidebar);
     let compact = width < 682.0;
+    let schedules_compact = width < 820.0;
     let mut sections = match s.cashflow.view {
         View::Months => months::page(s, k, compact),
         View::Income => income::page(s, k, layer, compact),
-        View::Schedules => schedules_view::page(s, k, layer, compact),
+        View::Schedules => schedules_view::page(s, k, layer, schedules_compact),
         View::Next12Months => ahead::page(s, k, layer, width, compact),
     };
     if matches!(s.cashflow.view, View::Months | View::Income) && s.cashflow.outside.is_some() {
@@ -424,12 +427,12 @@ impl App {
     pub fn show_receipt_in_income(&mut self, id: ReceiptId, tx: &mut Tx) {
         let Some(year) = self.data.receipt(id).map(|r| r.date.year()) else { return };
         self.route = Route::CashFlow;
+        self.set_cashflow_view(View::Income);
         self.cashflow.drill = None;
         self.cashflow.review_batch = None;
         self.cashflow.review_saved = None;
         self.cashflow.period = Some(Choice::Year(year));
         self.cashflow.source = None;
-        self.cashflow.view = View::Income;
         tx.scroll_center_in_instant("cashflow/page", format!("cashflow/receipt-{id}"));
         tx.focus_when_shown(format!("cashflow/receipt-{id}"), false);
     }

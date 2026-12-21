@@ -39,6 +39,21 @@ impl App {
                 tx.focus("cashflow/schedule/first-date", true);
                 return;
             }
+            if live.is_consumed_early(c.input.first_date)
+                || self.data.receipts.iter().any(|r| {
+                    r.scheduled_origin
+                        == Some(crate::model::schedules::ScheduledOrigin {
+                            schedule: live.id,
+                            nominal: c.input.first_date,
+                        })
+                })
+            {
+                if let Some(f) = self.cashflow.schedule_form.as_mut() {
+                    f.first_date.error = Some("That date was already recorded for this schedule. Choose a later date.".into());
+                }
+                tx.focus("cashflow/schedule/first-date", true);
+                return;
+            }
         }
         if let Some(ed) = c.input.end_date
             && live.end_date != Some(ed)
@@ -50,7 +65,21 @@ impl App {
             tx.focus("cashflow/schedule/end-date", true);
             return;
         }
-        let (fresh_updated, _) = live.preview_edit(today, &c.input);
+        let (fresh_updated, fresh_orphans) = live.preview_edit_with_phase(today, &c.input, c.phase_changed);
+        // If anything NEW would now be orphaned since the dialog opened, re-confirm first.
+        let has_new_orphan = fresh_orphans
+            .iter()
+            .any(|fo| !c.orphaned.iter().any(|old| old.nominal == fo.nominal));
+        if has_new_orphan {
+            self.cashflow.schedule_orphans = Some(super::schedule_form::OrphanConfirm {
+                schedule: c.schedule,
+                input: c.input,
+                phase_changed: c.phase_changed,
+                updated: fresh_updated,
+                orphaned: fresh_orphans,
+            });
+            return;
+        }
         self.edit(|d| d.apply_schedule_edit(fresh_updated));
         self.finish_schedule_save(tx);
     }

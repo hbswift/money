@@ -210,10 +210,10 @@ pub(super) fn empty_filter_box(s: &App, k: &Kit, src_names: &[String], has_more:
         let _looking = crate::ui::edits::looking();
         actions = actions.child(
             buttons::section_action("Show all dates")
-                .on_press(|s: &mut App, _: &mut Tx| {
+                .on_press(crate::instant::switching(|s: &mut App, _: &mut Tx| {
                     s.cashflow.schedules_month = None;
                     s.cashflow.schedules_drill = None;
-                })
+                }))
                 .build(k)
                 .key("cashflow/upcoming/show-all-dates"),
         );

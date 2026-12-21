@@ -207,3 +207,67 @@ fn round1_edit_invariants_no_backfill_crossing_moves_and_duplicate_on_payday() {
     data5.process_due_schedules(d(2026, 12, 5));
     assert_eq!(data5.income_schedule(s5).unwrap().next_nominal_date(d(2026, 12, 6)), Some(d(2027, 1, 20)));
 }
+
+#[test]
+fn round2_model_invariants_malformed_exceptions_due_skip_and_duplicate_ids() {
+    // 1. Malformed exception (nominal outside schedule cadence/end) makes schedule invalid.
+    let mut bad = Data::new_file();
+    let bad_sid = bad.add_income_schedule(input("Alex", 100_000, Cadence::EveryTwoWeeks, d(2026, 12, 4), Some(d(2026, 12, 18))));
+    bad.income_schedule_mut(bad_sid).unwrap().exceptions.push(ScheduleException {
+        nominal: d(2027, 2, 1),
+        date: Some(d(2026, 11, 27)),
+        amount: None,
+        note: String::new(),
+        skipped: false,
+    });
+    assert!(!bad.income_schedule(bad_sid).unwrap().is_valid());
+    let out = bad.process_due_schedules(d(2026, 11, 27));
+    assert!(out.recorded.is_empty(), "malformed exception must produce zero receipts");
+
+    // 2. Editing a schedule while a due skip (eff <= today) is deferred preserves the skip.
+    let mut def = Data::new_file();
+    let def_sid = def.add_income_schedule(input("Alex", 100_000, Cadence::EveryTwoWeeks, d(2026, 12, 4), None));
+    def.process_due_schedules(d(2026, 12, 4));
+    def.set_occurrence_skipped(def_sid, d(2026, 12, 18), true);
+    let sc = def.income_schedule(def_sid).unwrap().clone();
+    let (edited, orphans) = sc.preview_edit_with_phase(d(2026, 12, 19), &input("Alex", 300_000, Cadence::EveryTwoWeeks, d(2026, 12, 4), None), false);
+    assert!(orphans.is_empty());
+    def.apply_schedule_edit(edited);
+    let after = def.process_due_schedules(d(2026, 12, 19));
+    assert!(after.recorded.is_empty(), "deferred due skip must be honoured, not recorded");
+    assert_eq!(after.skips_consumed, 1);
+
+    // 3. Duplicate schedule detection after early-moved payment compares next unsettled slot.
+    let mut early = Data::new_file();
+    let (e_sid, _) = early.create_income_schedule(input("Alex", 100_000, Cadence::EveryTwoWeeks, d(2026, 11, 20), None), d(2026, 11, 20), false, false);
+    early.set_occurrence_exception(e_sid, d(2026, 12, 4), Some(d(2026, 11, 27)), None, String::new(), false);
+    early.process_due_schedules(d(2026, 11, 27));
+    assert_eq!(
+        early.duplicate_schedule(&input("Alex", 100_000, Cadence::EveryTwoWeeks, d(2026, 12, 18), None), d(2026, 11, 28), None),
+        Some(e_sid),
+        "duplicate starting Dec 18 after Dec 4 posted early must be caught"
+    );
+
+    // 4. Duplicate IDs are excluded from forecast, upcoming, edit, and delete.
+    let mut dup = Data::new_file();
+    let dup_id = IncomeScheduleId(77);
+    for src in ["Alex", "Sam"] {
+        dup.income_schedules.push(IncomeSchedule {
+            id: dup_id,
+            source: src.into(),
+            amount: Money::from_units(1000),
+            cadence: Cadence::Monthly { last_day: false },
+            first_date: d(2026, 12, 1),
+            end_date: None,
+            processed_through: None,
+            exceptions: Vec::new(),
+            consumed_early: Vec::new(),
+            pending_matches: Vec::new(),
+        });
+    }
+    assert!(dup.upcoming_payments(d(2026, 11, 20), d(2026, 11, 21), d(2027, 12, 31)).is_empty());
+    let f = dup.forecast_next_12_months(d(2026, 11, 20), Some(Money::from_units(500))).unwrap();
+    assert_eq!(f.total_payments, 0);
+    assert!(!dup.delete_income_schedule(dup_id));
+    assert_eq!(dup.income_schedules.len(), 2);
+}

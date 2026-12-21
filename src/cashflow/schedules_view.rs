@@ -297,14 +297,35 @@ fn schedules_section(s: &App, k: &Kit, order: &[String], compact: bool) -> El {
 
     let row_h = if compact { 45.0 } else { 48.0 };
     let n_sched = s.data.income_schedules.len();
+    let dup_ids = std::rc::Rc::new(s.data.duplicate_schedule_ids());
     let ids: std::rc::Rc<Vec<IncomeScheduleId>> = std::rc::Rc::new(s.data.income_schedules.iter().map(|sc| sc.id).collect());
-    let (keys, kit, ord) = (ids.clone(), k.clone(), std::rc::Rc::new(order.to_vec()));
+    let (keys, dups_k, dups_r, kit, ord) = (
+        ids.clone(),
+        dup_ids.clone(),
+        dup_ids,
+        k.clone(),
+        std::rc::Rc::new(order.to_vec()),
+    );
     let rows_el = col().key("cashflow/schedules/rows").w_full().growth(rune::GrowthSpec::default()).virtual_rows(
         n_sched,
         row_h,
-        move |_: &App, i| keys.get(i).map_or_else(|| format!("cashflow/schedules/r-{i}"), |id| format!("cashflow/schedules/row-{id}")).into(),
-        move |s: &App, i| match ids.get(i).and_then(|id| s.data.income_schedule(*id)) {
-            Some(sc) => schedule_row(s, &kit, &ord, sc, compact, row_h, gap, chev_w),
+        move |_: &App, i| {
+            keys.get(i).map_or_else(
+                || format!("cashflow/schedules/r-{i}"),
+                |id| {
+                    if dups_k.contains(id) {
+                        format!("cashflow/schedules/row-dup-{i}-{id}")
+                    } else {
+                        format!("cashflow/schedules/row-{id}")
+                    }
+                },
+            ).into()
+        },
+        move |s: &App, i| match s.data.income_schedules.get(i) {
+            Some(sc) => {
+                let is_dup = dups_r.contains(&sc.id);
+                schedule_row(s, &kit, &ord, sc, i, is_dup, compact, row_h, gap, chev_w)
+            }
             None => el().h(row_h),
         },
     );
@@ -323,21 +344,43 @@ fn schedules_section(s: &App, k: &Kit, order: &[String], compact: bool) -> El {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn schedule_row(s: &App, k: &Kit, order: &[String], sc: &IncomeSchedule, compact: bool, row_h: f32, gap: f32, chev_w: f32) -> El {
+fn schedule_row(
+    s: &App,
+    k: &Kit,
+    order: &[String],
+    sc: &IncomeSchedule,
+    idx: usize,
+    is_dup: bool,
+    compact: bool,
+    row_h: f32,
+    gap: f32,
+    chev_w: f32,
+) -> El {
     let id = sc.id;
     let sym = s.symbol();
     let ink = source_ink(order, k, &sc.source);
     let cad_words = sc.cadence.display_label();
-    let next_str = match sc.status(s.today) {
-        ScheduleStatus::Next(d) => d.short(),
-        ScheduleStatus::AllSkipped => "All skipped".into(),
-        ScheduleStatus::Ended => "Ended".into(),
+    let next_str = if is_dup {
+        "Duplicate ID".into()
+    } else if !sc.is_valid() {
+        "Needs review".into()
+    } else {
+        match sc.status(s.today) {
+            ScheduleStatus::Next(d) => d.short(),
+            ScheduleStatus::AllSkipped => "All skipped".into(),
+            ScheduleStatus::Ended => "Ended".into(),
+        }
     };
     let end_str = sc.end_date.map_or_else(|| "\u{2014}".into(), Date::short);
-    let ro = s.read_only();
+    let ro = s.read_only() || is_dup;
+    let row_key = if is_dup {
+        format!("cashflow/schedules/row-dup-{idx}-{id}")
+    } else {
+        format!("cashflow/schedules/row-{id}")
+    };
 
     let mut line = row()
-        .key(format!("cashflow/schedules/row-{id}"))
+        .key(row_key)
         .w_full()
         .h(row_h)
         .gap(gap)

@@ -276,6 +276,7 @@ impl Data {
         let last_month = first_month.checked_shift_months(11, 1, false).ok_or(ForecastError::OutOfSupportedRange)?;
         let range = Period { from: first_month, to: last_month.last_of_month() };
 
+        let dup_ids = self.duplicate_schedule_ids();
         let all_upcoming = self.upcoming_payments(today, range.from, range.to);
         let mut months = Vec::with_capacity(12);
         let mut total_income_i128: i128 = 0;
@@ -321,7 +322,7 @@ impl Data {
             let endings: Vec<EndingInMonth> = self
                 .income_schedules
                 .iter()
-                .filter(|sc| sc.is_valid())
+                .filter(|sc| sc.is_valid() && !dup_ids.contains(&sc.id))
                 .filter_map(|sc| {
                     let end = sc.end_date?;
                     (end >= m_start && end <= m_end).then(|| EndingInMonth {
@@ -369,7 +370,7 @@ impl Data {
             let after = range.to.checked_add_days(1).and_then(|start| {
                 self.income_schedules
                     .iter()
-                    .filter(|sc| sc.is_valid())
+                    .filter(|sc| sc.is_valid() && !dup_ids.contains(&sc.id))
                     .filter_map(|sc| sc.preview_dates(start, 1).into_iter().next())
                     .min()
             });

@@ -119,7 +119,7 @@ fn ensure_draft(s: &mut App) -> &mut AmountDraft {
     s.cashflow.ahead_draft.as_mut().unwrap()
 }
 
-pub fn page(s: &App, k: &Kit, layer: &mut Vec<El>, _width: f32, compact: bool) -> Vec<El> {
+pub fn page(s: &App, k: &Kit, layer: &mut Vec<El>, width: f32, compact: bool) -> Vec<El> {
     let hist = s.data.spending_history(s.today);
     let spending = s.ahead_effective_spending(&hist);
     let mut out = vec![spending_bar(s, k, layer, &hist, spending, compact)];
@@ -233,7 +233,7 @@ pub fn page(s: &App, k: &Kit, layer: &mut Vec<El>, _width: f32, compact: bool) -
     }
 
     out.push(stat_strip(s, k, &forecast, compact));
-    out.push(forecast_table(s, k, &forecast, compact));
+    out.push(forecast_table(s, k, &forecast, width, compact));
     out.push(projections_line(s, k, &forecast));
     out
 }
@@ -250,11 +250,13 @@ fn spending_bar(
     // Looking-only: typing a spending trial stays usable even in a read-only newer book!
     let _looking = crate::ui::edits::looking();
     let sym = s.symbol();
+    let expected_seed = s.cashflow.ahead_custom.or_else(|| hist.default_spending());
+    let expected_plain = expected_seed.map(|m| m.format_plain()).unwrap_or_default();
     let fallback_draft;
     let draft = match &s.cashflow.ahead_draft {
-        Some(d) if s.cashflow.ahead_draft_dirty || d.edit.focused => d,
+        Some(d) if s.cashflow.ahead_draft_dirty || (d.edit.focused && d.edit.text == expected_plain) => d,
         _ => {
-            fallback_draft = AmountDraft::grouped(s.cashflow.ahead_custom.or_else(|| hist.default_spending()));
+            fallback_draft = AmountDraft::grouped(expected_seed);
             &fallback_draft
         }
     };

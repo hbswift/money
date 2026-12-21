@@ -17,6 +17,9 @@ pub(super) const SOURCE_KEY: &str = "cashflow/schedule/source";
 #[derive(Clone, Debug, Default)]
 pub struct ScheduleForm {
     pub editing: Option<IncomeScheduleId>,
+    /// The `Next date` shown when the Edit form opened (so leaving it untouched across midnight
+    /// does not falsely turn a clamped date into a new anchor).
+    pub initial_next: Option<Date>,
     pub source: TextDraft,
     pub amount: AmountDraft,
     pub kind: CadenceKind,
@@ -66,6 +69,7 @@ impl ScheduleForm {
     pub fn new(today: Date) -> ScheduleForm {
         ScheduleForm {
             editing: None,
+            initial_next: None,
             source: TextDraft::default(),
             amount: AmountDraft::default(),
             kind: CadenceKind::Monthly,
@@ -87,13 +91,15 @@ impl ScheduleForm {
     }
 
     pub fn from_schedule(sc: &IncomeSchedule, today: Date) -> ScheduleForm {
-        let next = sc.next_nominal_date(today).unwrap_or(sc.first_date);
+        let initial_next = sc.next_nominal_date(today);
+        let next = initial_next.unwrap_or(sc.first_date);
         let (twice_first, twice_second) = match sc.cadence {
             Cadence::TwiceAMonth { first, second } => (first, second),
             _ => (15, SecondDay::LastDay),
         };
         ScheduleForm {
             editing: Some(sc.id),
+            initial_next,
             source: TextDraft::new(&sc.source),
             amount: AmountDraft::new(Some(sc.amount)),
             kind: sc.cadence.kind(),
@@ -166,7 +172,7 @@ impl App {
     }
 
     pub fn open_edit_schedule(&mut self, id: IncomeScheduleId, tx: &mut Tx) {
-        if self.read_only() {
+        if self.read_only() || self.data.duplicate_schedule_ids().contains(&id) {
             return;
         }
         let Some(sc) = self.data.income_schedule(id).cloned() else { return };
@@ -265,7 +271,9 @@ impl App {
             }
         }
 
+        let mut phase_changed = false;
         let mut phase_or_resume = false;
+        let initial_next = f.initial_next;
         let parsed_end = if f.has_end { f.end_date.date() } else { None };
         let resuming_ended = existing_sc.as_ref().is_some_and(|sc| {
             sc.end_date.is_some_and(|e| e < today) && (!f.has_end || parsed_end.is_some_and(|ed| ed >= today))
@@ -278,11 +286,10 @@ impl App {
                 }
             } else if let Some(sc) = &existing_sc {
                 let current_next = sc.next_nominal_date(today);
-                let phase_changed = cadence != sc.cadence
-                    || match current_next {
-                        Some(n) => fd != n && fd != sc.first_date,
-                        None => fd != sc.first_date,
-                    };
+                let untouched_date = fd == sc.first_date
+                    || current_next == Some(fd)
+                    || initial_next == Some(fd);
+                phase_changed = cadence != sc.cadence || !untouched_date;
                 phase_or_resume = phase_changed || resuming_ended;
                 if phase_or_resume {
                     if fd <= today {
@@ -342,7 +349,17 @@ impl App {
             return false;
         }
         let (Some(amount), Some(first_date)) = (amount, first_date) else { return false };
-        let input = ScheduleInput { source, amount, cadence, first_date, end_date };
+        // Preserve the existing anchor on non-phase edits so a clamped Next date (e.g. Feb 28
+        // for a Jan 31 monthly rule) never masks duplicate checks or re-anchors across midnight.
+        let effective_first = match &existing_sc {
+            Some(sc) if !phase_changed => sc.first_date,
+            _ => first_date,
+        };
+        let effective_cadence = match &existing_sc {
+            Some(sc) if !phase_changed => sc.cadence,
+            _ => cadence,
+        };
+        let input = ScheduleInput { source, amount, cadence: effective_cadence, first_date: effective_first, end_date };
 
         // Check duplicate schedule pattern on Create or Edit.
         if let Some(dup_id) = self.data.duplicate_schedule(&input, today, editing) {
@@ -353,12 +370,12 @@ impl App {
         }
 
         if let Some(sc) = existing_sc {
-            let (updated, orphaned) = sc.preview_edit(today, &input);
+            let (updated, orphaned) = sc.preview_edit_with_phase(today, &input, phase_changed);
             if !orphaned.is_empty() {
                 self.cashflow.schedule_orphans = Some(OrphanConfirm {
                     schedule: sc.id,
                     input,
-                    phase_changed: phase_or_resume,
+                    phase_changed,
                     updated,
                     orphaned,
                 });

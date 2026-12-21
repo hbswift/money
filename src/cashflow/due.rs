@@ -25,7 +25,19 @@ pub struct RecordedNotice {
 
 impl RecordedNotice {
     pub fn is_empty(&self, data: &crate::model::Data) -> bool {
-        !self.has_recorded(data) && !self.has_pending(data) && self.invalid.is_empty()
+        !self.has_recorded(data) && !self.has_pending(data) && self.live_invalid(data).is_empty()
+    }
+
+    pub fn live_invalid(&self, data: &crate::model::Data) -> Vec<(IncomeScheduleId, String, bool)> {
+        if self.invalid.is_empty() {
+            return Vec::new();
+        }
+        let dup_ids = data.duplicate_schedule_ids();
+        data.income_schedules
+            .iter()
+            .filter(|sc| !sc.is_valid() || dup_ids.contains(&sc.id))
+            .map(|sc| (sc.id, sc.source.clone(), dup_ids.contains(&sc.id)))
+            .collect()
     }
 
     pub fn surviving_ids(&self, data: &crate::model::Data) -> Vec<ReceiptId> {
@@ -282,20 +294,26 @@ pub fn notice_strip(s: &App, k: &Kit, compact: bool) -> Option<El> {
                 .child(row().gap(6.0).items_center().child(review).child(dismiss)),
         );
     }
-    if let Some((sid, src)) = notice.invalid.first() {
-        let sid = *sid;
+    if let Some((sid, src, is_dup)) = notice.live_invalid(&s.data).into_iter().next() {
         let label = if src.trim().is_empty() { "this source" } else { src.trim() };
-        let edit_btn = Button::new("Edit schedule\u{2026}")
-            .variant(ButtonVariant::Neutral)
-            .control_size(ControlSize::Small)
-            .disabled(crate::ui::edits::locked())
-            .on_press(crate::instant::switching(move |s: &mut App, tx: &mut Tx| {
-                s.route = Route::CashFlow;
-                s.set_cashflow_view(super::View::Schedules);
-                s.open_edit_schedule(sid, tx);
-            }))
-            .build(k)
-            .key("cashflow/invalid-schedule/edit");
+        let msg = if is_dup {
+            format!("Duplicate schedule ID found for {label}. No payments were added from it.")
+        } else {
+            format!("Check the schedule for {label}. No payments were added from it.")
+        };
+        let edit_btn = (!is_dup).then(|| {
+            Button::new("Edit schedule\u{2026}")
+                .variant(ButtonVariant::Neutral)
+                .control_size(ControlSize::Small)
+                .disabled(crate::ui::edits::locked())
+                .on_press(crate::instant::switching(move |s: &mut App, tx: &mut Tx| {
+                    s.route = Route::CashFlow;
+                    s.set_cashflow_view(super::View::Schedules);
+                    s.open_edit_schedule(sid, tx);
+                }))
+                .build(k)
+                .key("cashflow/invalid-schedule/edit")
+        });
         strips.push(
             row()
                 .key("cashflow/invalid-schedule")
@@ -311,16 +329,8 @@ pub fn notice_strip(s: &App, k: &Kit, compact: bool) -> Option<El> {
                 .border(1.0, k.c.warning.border)
                 .role("alert")
                 .child(icon(&icons::WARNING, 16.0).color(k.c.warning.fg).a11y_hidden())
-                .child(
-                    text(format!("Check the schedule for {label}. No payments were added from it."))
-                        .font(k.ty.ui)
-                        .color(k.c.text_base)
-                        .wrap()
-                        .grow(1.0)
-                        .w(0.0)
-                        .min_w(180.0),
-                )
-                .child(edit_btn),
+                .child(text(msg).font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).w(0.0).min_w(180.0))
+                .children(edit_btn),
         );
     }
     if strips.is_empty() {

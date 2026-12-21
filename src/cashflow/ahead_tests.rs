@@ -329,4 +329,23 @@ fn round1_ahead_focus_escape_deficit_and_review_regressions() {
     rt_ro.click("cashflow/ahead/no-horizon-schedules");
     frames(&mut rt_ro, 2);
     assert_eq!(rt_ro.state.cashflow.view, View::Schedules);
+
+    // 6. Pristine focused Monthly spending tracks fresh average across month rollover.
+    let mut rt_roll = runtime(with_both_app());
+    frames(&mut rt_roll, 2);
+    rt_roll.click("cashflow/ahead/spending");
+    frames(&mut rt_roll, 2);
+    assert!(!rt_roll.state.cashflow.ahead_draft_dirty);
+    rt_roll.update(|s, _| { s.roll_date(day(2026, 12, 1)); });
+    frames(&mut rt_roll, 2);
+    let dec_avg = rt_roll.state.data.spending_history(day(2026, 12, 1)).default_spending().unwrap();
+    assert_eq!(
+        rt_roll.state.ahead_effective_spending(&rt_roll.state.data.spending_history(day(2026, 12, 1))),
+        Some(dec_avg)
+    );
+    let shown = rt_roll.state.cashflow.ahead_draft.as_ref().map(|d| d.edit.text.as_str());
+    assert!(
+        shown.is_none() || shown == Some(dec_avg.format_plain().as_str()),
+        "pristine focused field must display the new December average, got {shown:?}"
+    );
 }

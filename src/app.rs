@@ -423,6 +423,10 @@ impl App {
         let moved = now != self.today;
         if moved {
             self.today = now;
+            // Drop any pristine Monthly spending draft so it tracks the new month's average.
+            if !self.cashflow.ahead_draft_dirty {
+                self.cashflow.ahead_draft = None;
+            }
             self.run_due_schedules();
         }
         moved
