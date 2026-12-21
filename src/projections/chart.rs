@@ -1,6 +1,6 @@
 //! The chart: every scenario's net worth over the horizon, each line named at its end with its
 //! figure and the spread between them shaded; what the projection is (and isn't); warnings
-//! about debts that never shrink; and the horizon above the plot.
+//! about debts that never shrink; and the shared horizon picker used in Projections' fixed row.
 
 use rune::{El, Tx, col, icon, row, text};
 use rune_kit::{Callout, ControlSize, IconButton, IconButtonVariant, Kit, SegmentedControl};
@@ -79,12 +79,11 @@ pub fn build(s: &App, k: &Kit, layer: &mut Vec<El>, (projections, nominal): (&[P
         .child(text(title.clone()).font(theme::body(14.0, 515.0, 19.0)).color(k.c.text_muted)
             .role("heading").single_line().truncate().help_when_truncated(title))
         .child(headline(k, end, sym, stat_width, 38.0));
-    let controls = col().items_end().gap(10.0).pt(3.0).child(horizon(s, k))
-        .child(text(start).font(theme::body(12.5, 465.0, 18.0)).color(k.c.text_muted).wrap().max_w(330.0));
+    let start_el = text(start).font(theme::body(12.5, 465.0, 18.0)).color(k.c.text_muted).wrap().max_w(330.0);
     let head = if width >= 645.0 {
-        row().w_full().gap(17.0).items_start().child(stat.w(0.0).grow(1.0)).child(controls)
+        row().w_full().gap(17.0).items_end().child(stat.w(0.0).grow(1.0)).child(start_el.pb(6.0))
     } else {
-        col().w_full().gap(8.0).items_start().child(stat.w_full()).child(controls.items_start())
+        col().w_full().gap(4.0).items_start().child(stat.w_full()).child(start_el)
     };
     let nominal_end = nominal.get(primary).map_or(end, |n| n.end().net_worth);
     let compact = width < 645.0;

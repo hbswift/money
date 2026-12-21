@@ -307,6 +307,7 @@ impl App {
     pub fn confirm_remove_holding(&mut self) {
         if let Some(id) = self.networth.delete_holding.take() {
             self.edit(|d| d.delete_holding(id));
+            self.clear_stale_holding_kind();
         }
     }
 

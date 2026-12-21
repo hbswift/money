@@ -188,7 +188,7 @@ fn toolbar(s: &App, k: &Kit, layer: &mut Vec<El>, mut bar: TopBar, available: f3
     // A screen's own fixed row sits under the toolbar at every size, before any controls
     // the room test moves down.
     let fixed = bar.row.take().map(|r| col().key("view-row").w_full().items_center().px(theme::PAGE_PAD).pb(6.0)
-        .child(r.w_full().h(30.0).max_w(theme::PAGE_MAX_W - 2.0 * theme::PAGE_PAD)));
+        .child(r.w_full().min_h(30.0).max_w(theme::PAGE_MAX_W - 2.0 * theme::PAGE_PAD)));
     let open = s.sidebar.is_open();
     let mut t = Toolbar::new();
     if !open {

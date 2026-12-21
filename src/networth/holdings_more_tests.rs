@@ -98,3 +98,79 @@ fn the_holdings_tab_has_no_controls_over_its_empty_state() {
     assert!(d.update_account(acc, "Brokerage", AccountCategory::Loan));
     assert_eq!(shown(d), (true, false, false), "a debt's: the empty state alone");
 }
+
+/// Removing the last eligible holding while drilled into a kind returns to the empty state
+/// without leaving the Holdings controls or stale kind filter behind.
+#[test]
+fn removing_the_last_holding_while_filtered_by_kind_shows_empty_state_without_controls() {
+    use crate::model::accounts::{AccountCategory, Balance};
+    use crate::model::holdings::{HoldingInput, Quantity};
+    use crate::model::portfolio::KindKey;
+    use crate::model::{Date, Money};
+    let mut d = Data::new_file();
+    let acc = d.add_account("Brokerage", AccountCategory::Investment);
+    d.upsert_snapshot(Date::new(2026, 3, 1).unwrap(), "", vec![Balance { account: acc, amount: Money::from_units(50_000), by: Default::default() }]);
+    let holding = d.add_holding(acc, HoldingInput { ticker: "VTI".into(), quantity: Quantity::parse("100").unwrap(), value: Money::from_units(30_000), ..Default::default() });
+    let mut app = App::scene(d, Route::NetWorth);
+    app.networth.tab = super::Tab::Holdings;
+    app.networth.portfolio.kind = Some(KindKey::Ticker);
+    app.open_account(acc);
+    app.networth.delete_holding = Some(holding);
+    let mut rt = runtime(app);
+    rt.frame(0.0);
+    rt.click("networth/remove-holding/confirm");
+    crate::testutil::frames(&mut rt, 2);
+    assert_eq!(rt.state.unlanded, 0, "clearing an off-screen kind filter does not trigger an unlanded switch");
+    rt.click("networth/account/back");
+    crate::testutil::frames(&mut rt, 2);
+    assert_eq!(rt.state.unlanded, 0);
+    assert_eq!(rt.state.networth.portfolio.kind, None);
+    let tree = rt.accessibility_json();
+    assert!(crate::testutil::node(&tree, "networth/portfolio/empty").is_some(), "{tree}");
+    assert!(crate::testutil::node(&tree, "networth/portfolio/add").is_none(), "{tree}");
+    assert!(crate::testutil::node(&tree, "networth/portfolio/by-trigger").is_none(), "{tree}");
+}
+
+/// Archiving, reclassifying, or deleting the account holding the last eligible holding clears
+/// the Holdings kind filter so a newly added holding of another kind shows up immediately.
+#[test]
+fn archiving_the_last_filtered_accounts_holding_clears_kind_for_new_holdings() {
+    use crate::model::accounts::{AccountCategory, Balance};
+    use crate::model::holdings::{HoldingInput, Quantity};
+    use crate::model::portfolio::KindKey;
+    use crate::model::{Date, Money};
+    let mut d = Data::new_file();
+    let brok = d.add_account("Brokerage", AccountCategory::Investment);
+    let other = d.add_account("Savings", AccountCategory::Cash);
+    d.upsert_snapshot(Date::new(2026, 3, 1).unwrap(), "", vec![
+        Balance { account: brok, amount: Money::from_units(50_000), by: Default::default() },
+        Balance { account: other, amount: Money::from_units(10_000), by: Default::default() },
+    ]);
+    d.add_holding(brok, HoldingInput { ticker: "VTI".into(), quantity: Quantity::parse("100").unwrap(), value: Money::from_units(30_000), ..Default::default() });
+    let mut app = App::scene(d, Route::NetWorth);
+    app.networth.tab = super::Tab::Holdings;
+    app.networth.portfolio.kind = Some(KindKey::Ticker);
+    app.open_account(brok);
+    let mut rt = runtime(app);
+    rt.frame(0.0);
+    // Archive Brokerage from its account page.
+    rt.click("networth/account/edit");
+    crate::testutil::frames(&mut rt, 2);
+    rt.click("networth/edit/manage");
+    crate::testutil::frames(&mut rt, 2);
+    assert_eq!(rt.state.unlanded, 0);
+    assert_eq!(rt.state.networth.portfolio.kind, None);
+    // Return to Holdings: empty state, no stale filter; adding an Other holding shows it at once.
+    rt.click("networth/account/back");
+    crate::testutil::frames(&mut rt, 2);
+    assert_eq!(rt.state.unlanded, 0);
+    assert!(crate::testutil::node(&rt.accessibility_json(), "networth/portfolio/empty").is_some());
+    rt.update(move |s, _| {
+        s.edit(|d| {
+            d.add_holding(other, HoldingInput { name: "Treasury bill".into(), value: Money::from_units(5_000), ..Default::default() });
+        });
+    });
+    crate::testutil::frames(&mut rt, 2);
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "Treasury bill"), "new holding is visible, not hidden by stale Ticker filter: {tree}");
+}

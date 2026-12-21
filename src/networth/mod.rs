@@ -1,13 +1,16 @@
 //! Net worth: accounts, balance updates, snapshots and their comparison.
 //!
-//! The page: the toolbar (Add account, Update balances); a block always on screen with net
-//! worth on the later of two snapshots, its change since the earlier, assets and liabilities,
-//! and the history chart marking the two; then two tabs:
+//! The page: the toolbar (Add account, Update balances) and fixed view row (**Accounts**,
+//! **Snapshots**, **Saved vs grew**, **Holdings**); a block always on screen with net worth on
+//! the later of two snapshots, its change since the earlier, assets and liabilities, and the
+//! history chart marking the two; then the selected view's section:
 //! - **Accounts** (`table.rs`): one table that is also the comparison. Pick any two snapshots
 //!   (default: the latest and the one before) and every account shows both balances, the
 //!   change and a year's trend, with assets, liabilities and net worth as total rows. A row
 //!   opens the account, its chart and any holdings.
 //! - **Snapshots** (`history.rs`): every snapshot, with edit and delete.
+//! - **Saved vs grew** (`saved.rs`): net paid in against growth and costs between two snapshots.
+//! - **Holdings** (`portfolio.rs`): every holding across the book's accounts.
 //!
 //! Before the first snapshot the block and tabs give way to a prompt to record balances.
 //! Arithmetic lives in `model/accounts.rs`; these views only format and lay out.
@@ -65,7 +68,7 @@ use crate::app::App;
 use crate::model::{AccountId, SnapshotId};
 use crate::ui::{EmptyState, Screen, TopBar, buttons, icons, page};
 
-/// The views under the headline figures.
+/// Net worth's views in the fixed row under the toolbar.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tab {
     #[default]
@@ -228,15 +231,26 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
     let width = crate::ui::page_width(cx.window_size().0, sidebar);
     let fit = table::Fit::for_width(width);
-    let body = match s.networth.tab {
-        Tab::Accounts => table::view(s, k, fit),
+    let ledger = match s.networth.tab {
+        Tab::Accounts => {
+            let head = row().key("networth/accounts-head").w_full().min_h(28.0).gap(6.0).items_center().justify_end().flex_wrap()
+                .child(row().grow(1.0).child(rune::text("Accounts").font(crate::ui::theme::SECTION_TITLE).color(k.c.text_base).role("heading")))
+                .children(table::pickers(s, k, layer, fit));
+            rune::col().w_full().gap(10.0).child(head).child(table::view(s, k, fit))
+        }
         Tab::Snapshots => history::view(s, k),
-        Tab::Saved => saved::view(s, k, width < 682.0),
+        Tab::Saved => {
+            let head = saved::controls(s, k, layer).map(|c| {
+                row().key("networth/saved-head").w_full().min_h(28.0).gap(12.0).items_center().justify_end().flex_wrap()
+                    .child(row().grow(1.0).child(rune::text("Saved vs grew").font(crate::ui::theme::SECTION_TITLE).color(k.c.text_base).role("heading")))
+                    .child(c)
+            });
+            rune::col().w_full().gap(10.0).children(head).child(saved::view(s, k, width < 682.0))
+        }
         Tab::Holdings => portfolio::view(s, k, layer, width < 682.0),
     };
     let banner = crate::prices::banner(s, k);
-    let ledger = rune::col().w_full().gap(10.0).child(tabs(s, k, layer, fit)).child(body);
-    header.over(page(k, "networth", banner.into_iter().chain([summary::block(s, k, width), ledger])))
+    header.fixed_row(view_row(s, k)).over(page(k, "networth", banner.into_iter().chain([summary::block(s, k, width), ledger])))
 }
 
 fn header(s: &App, k: &Kit) -> TopBar {
@@ -300,37 +314,25 @@ fn unrecorded(s: &App, k: &Kit) -> El {
         .children(rows)
 }
 
-fn tabs(s: &App, k: &Kit, layer: &mut Vec<El>, fit: table::Fit) -> El {
+/// The fixed row under Net worth's toolbar (and its account and holding detail pages).
+pub(super) fn view_row(s: &App, k: &Kit) -> El {
     let labels: Vec<&str> = Tab::ALL.iter().map(|t| t.label()).collect();
     let current = Tab::ALL.iter().position(|t| *t == s.networth.tab);
     let control = SegmentedControl::new(&labels, current)
         .width(Some(crate::ui::theme::segments_width(k, &labels)))
-        .label("View")
+        .label("Net worth view")
         .as_tabs()
         .scrolls(false)
         .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| {
             if let Some(t) = Tab::ALL.get(i) {
                 s.networth.tab = *t;
+                s.networth.account = None;
+                s.networth.portfolio.group = None;
             }
         })
         .build(&crate::ui::theme::segments(k))
         .key("networth/tabs");
-    let mut r = row().key("networth/tab-row").w_full().gap(6.0).items_center().justify_end().flex_wrap()
-        .child(row().grow(1.0).child(control));
-    if s.networth.tab == Tab::Accounts
-        && let Some(p) = table::pickers(s, k, layer, fit)
-    {
-        r = r.child(p);
-    }
-    if s.networth.tab == Tab::Saved
-        && let Some(p) = saved::controls(s, k, layer)
-    {
-        r = r.child(p);
-    }
-    if s.networth.tab == Tab::Holdings && s.data.has_portfolio() {
-        r = r.child(portfolio::controls(s, k, layer));
-    }
-    r
+    crate::ui::view_row("networth/view-row", control, None)
 }
 
 impl Ui {

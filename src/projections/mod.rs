@@ -323,29 +323,34 @@ fn thin_data() -> Data {
     d
 }
 
-/// The switch between the two views, first among the toolbar's scope controls.
-fn view_switch(s: &App, k: &Kit) -> El {
+/// The fixed row under Projections' toolbar (and its goal detail page): the three views at
+/// the leading edge and, on Scenarios and Goals, the shared horizon at the trailing edge.
+pub(super) fn view_row(s: &App, k: &Kit, scope: Option<El>) -> El {
     let labels = ["Scenarios", "Regular investment", "Goals"];
     let at = match s.projections.view { View::Scenarios => 0, View::Invest => 1, View::Goals => 2 };
-    rune_kit::SegmentedControl::new(&labels, Some(at))
-        .label("View")
+    let switch = rune_kit::SegmentedControl::new(&labels, Some(at))
+        .label("Projections view")
+        .as_tabs()
         .width(Some(crate::ui::theme::segments_width(k, &labels))).scrolls(false)
         .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| {
             s.finish_forecast_inputs();
+            s.projections.goals.open = None;
             s.projections.view = match i { 1 => View::Invest, 2 => View::Goals, _ => View::Scenarios };
         })
         .build(&crate::ui::theme::segments(k))
-        .key("projections/view")
+        .key("projections/view");
+    crate::ui::view_row("projections/view-row", switch, scope)
 }
 
 pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     let d = &s.data;
-    let header = TopBar::new("Projections").scope(view_switch(s, k));
+    let header = TopBar::new("Projections");
     if s.projections.view == View::Invest {
         // The calculator needs no accounts: it stands apart from the book's balances.
         let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
         let page_w = crate::ui::page_width(cx.window_size().0, sidebar);
-        return header.subtitle("What a regular investment grows to").over(page(k, "projections-invest", [invest::build(s, k, layer, page_w)]));
+        return header.subtitle("What a regular investment grows to").fixed_row(view_row(s, k, None))
+            .over(page(k, "projections-invest", [invest::build(s, k, layer, page_w)]));
     }
     if s.projections.view == View::Goals {
         if let Some(g) = s.projections.goals.open.and_then(|id| d.goal(id)) {
@@ -361,7 +366,8 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
             header = header.action(crate::ui::buttons::primary("Add goal\u{2026}").icon(&icons::PLUS)
                 .on_press(|s: &mut App, _: &mut Tx| s.open_goal_form(None)).build(k).key("projections/goals/add-top"));
         }
-        return header.over(page(k, "projections-goals", goals::build(s, k, layer, &projections, page_w)));
+        let scope = d.latest_snapshot().map(|_| chart::horizon(s, k));
+        return header.fixed_row(view_row(s, k, scope)).over(page(k, "projections-goals", goals::build(s, k, layer, &projections, page_w)));
     }
     if d.active_accounts().next().is_none() {
         let empty = EmptyState::new(
@@ -372,7 +378,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         .icon(&icons::PROJECTIONS)
         .action("projections/start", "Add account", crate::menu::add_account)
         .build(k);
-        return header.subtitle("Where your net worth is heading").over(page(k, "projections", [empty]));
+        return header.subtitle("Where your net worth is heading").fixed_row(view_row(s, k, None)).over(page(k, "projections", [empty]));
     }
     let Some(snapshot) = d.latest_snapshot() else {
         let words = if s.data.currency().is_none_or(|c| c.code == "USD") {
@@ -384,7 +390,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         .icon(&icons::PROJECTIONS)
         .action("projections/start", "Update balances\u{2026}", crate::menu::update_balances)
         .build(k);
-        return header.subtitle("No balances recorded yet").over(page(k, "projections", [empty]));
+        return header.subtitle("No balances recorded yet").fixed_row(view_row(s, k, None)).over(page(k, "projections", [empty]));
     };
     if d.scenarios.is_empty() {
         let empty = EmptyState::new(
@@ -395,7 +401,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         .icon(&icons::PROJECTIONS)
         .action("projections/restore", "Add default scenarios", crate::instant::switching(|s: &mut App, _: &mut Tx| s.restore_default_scenarios()))
         .build(k);
-        return header.subtitle("No scenarios").over(page(k, "projections", [empty]));
+        return header.subtitle("No scenarios").fixed_row(view_row(s, k, None)).over(page(k, "projections", [empty]));
     }
     let nominal = s.preview_projections();
     let projections: Vec<_> = if s.todays_money() { nominal.iter().map(|p| p.in_todays_money(d.inflation_bp())).collect() } else { nominal.clone() };
@@ -409,7 +415,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         .on_press(|s: &mut App, _: &mut Tx| s.open_new_scenario())
         .build(k)
         .key("projections/new-scenario");
-    let header = header.subtitle(subtitle).action(add);
+    let header = header.subtitle(subtitle).action(add).fixed_row(view_row(s, k, Some(chart::horizon(s, k))));
     let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
     let page_w = crate::ui::page_width(cx.window_size().0, sidebar);
     let wide = page_w >= 875.0;

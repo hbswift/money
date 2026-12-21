@@ -49,26 +49,37 @@ fn dialogs_give_focus_back_to_what_opened_them() {
     returns_focus(Route::Projections, "projections/new-scenario", |s| s.projections.name_form.is_some());
 }
 
-/// The keys Tab visits from the top of the page, in order (the first `n`).
+/// The paths Tab visits from the top of the page, in order (the first `n`).
 fn tab_order(route: Route, n: usize) -> Vec<String> {
     let mut rt = open(route);
     (0..n)
         .map(|_| {
             press(&mut rt, Key::Tab);
-            focused_key(&rt).unwrap_or_default()
+            rt.elements().into_iter().find(|e| e.focused).map(|e| e.path).unwrap_or_default()
         })
         .collect()
 }
 
 #[test]
 fn tab_follows_the_visual_order() {
-    // Sidebar first (top to bottom), then the page header's actions left to right, then the page.
-    let nw = tab_order(Route::NetWorth, 9);
-    assert_eq!(nw[0], "sidebar-toggle-button", "{nw:?}");
-    let at = |keys: &[String], k: &str| keys.iter().position(|x| x == k).unwrap_or_else(|| panic!("{k} not in {keys:?}"));
+    // Sidebar first (top to bottom), then the page header's actions left to right, then the fixed row.
+    let nw = tab_order(Route::NetWorth, 12);
+    assert!(nw[0].ends_with("/sidebar-toggle-button"), "{nw:?}");
+    let at = |paths: &[String], k: &str| {
+        let suffix = format!("/{k}");
+        paths.iter().position(|x| x.replace("%2F", "/").replace("#!", "").ends_with(&suffix)).unwrap_or_else(|| panic!("{k} not in {paths:?}"))
+    };
     assert!(at(&nw, "networth/add-account") < at(&nw, "networth/update-balances"), "{nw:?}");
-    let ex = tab_order(Route::Expenses, 9);
+    assert!(at(&nw, "networth/update-balances") < at(&nw, "networth/tabs/segment0"), "{nw:?}");
+    let ex = tab_order(Route::Expenses, 12);
     assert!(at(&ex, "expenses/manage-categories") < at(&ex, "expenses/add-bill"), "{ex:?}");
+    assert!(at(&ex, "expenses/add-bill") < at(&ex, "expenses/view/segment0"), "{ex:?}");
+    assert!(at(&ex, "expenses/view/segment0") < at(&ex, "expenses/scope/segment0"), "{ex:?}");
+    let cf = tab_order(Route::CashFlow, 12);
+    assert!(at(&cf, "cashflow/add-bill") < at(&cf, "cashflow/view/segment0"), "{cf:?}");
+    let pr = tab_order(Route::Projections, 12);
+    assert!(at(&pr, "projections/new-scenario") < at(&pr, "projections/view/segment0"), "{pr:?}");
+    assert!(at(&pr, "projections/view/segment0") < at(&pr, "projections/horizon-presets/segment2"), "{pr:?}");
     let mut rt = open(Route::Projections);
     rt.click("projections/horizon-presets/segment6"); // Custom reveals the stepper.
     frames(&mut rt, 3);
@@ -92,7 +103,7 @@ fn the_sidebar_toggle_is_first_in_the_accessibility_tree_and_clickable_in_both_p
 
 #[test]
 fn every_control_has_a_name() {
-    for route in [Route::NetWorth, Route::Expenses, Route::Projections, Route::Settings] {
+    for route in [Route::NetWorth, Route::Expenses, Route::CashFlow, Route::Projections, Route::Settings] {
         let rt = open(route);
         let tree = rt.accessibility_json();
         let unnamed = find(&tree, &|n| {

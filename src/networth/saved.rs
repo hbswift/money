@@ -16,7 +16,7 @@ pub fn pair(s: &App) -> Option<(SnapshotId, SnapshotId)> {
     Some((from?, to))
 }
 
-/// The pickers and Edit amounts… in the tab row.
+/// The pickers and Edit amounts… in the Saved vs grew heading.
 pub fn controls(s: &App, k: &Kit, layer: &mut Vec<El>) -> Option<El> {
     let d = &s.data;
     let (from, to) = pair(s)?;

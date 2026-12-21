@@ -181,7 +181,70 @@ fn an_account_page_opens_and_closes_at_once() {
     assert_lands(&mut rt, "the account's page, then a key event");
     click_then_release(&mut rt, "networth/account/back");
     assert_eq!(rt.state.networth.account, None);
-    assert_lands(&mut rt, "\u{2039} Net worth, then a key event");
+    assert_lands(&mut rt, "\u{2039} Accounts, then a key event");
+}
+
+#[test]
+fn detail_pages_switch_views_from_the_fixed_row_at_once() {
+    use crate::networth::Tab;
+    use crate::projections::View as Projections;
+    // Account detail page: clicking another tab (or its own tab) closes the page and lands at once.
+    let mut rt = start_with(App::scene(crate::model::demo_more::held(), Route::NetWorth));
+    let id = rt.state.data.accounts.iter().find(|a| !a.is_liability() && !a.archived).map(|a| a.id).expect("an asset");
+    arrange(&mut rt, move |s, _| s.open_account(id));
+    click_then_release(&mut rt, "networth/tabs/segment1");
+    assert_eq!((rt.state.networth.account, rt.state.networth.tab), (None, Tab::Snapshots));
+    assert_lands(&mut rt, "Snapshots tab from an account's page");
+    arrange(&mut rt, move |s, _| { s.networth.tab = Tab::Accounts; s.open_account(id); });
+    click_then_release(&mut rt, "networth/tabs/segment0");
+    assert_eq!((rt.state.networth.account, rt.state.networth.tab), (None, Tab::Accounts));
+    assert_lands(&mut rt, "Accounts tab from an account's page");
+
+    // Holding detail page: clicking another tab closes the holding page and lands at once;
+    // opening an account from a holding keeps Holdings selected and returns there.
+    arrange(&mut rt, |s, _| {
+        s.networth.tab = Tab::Holdings;
+        s.networth.portfolio.group = Some("ticker:VTI".into());
+    });
+    click_then_release(&mut rt, "networth/tabs/segment0");
+    assert_eq!((rt.state.networth.portfolio.group.as_deref(), rt.state.networth.tab), (None, Tab::Accounts));
+    assert_lands(&mut rt, "Accounts tab from a holding's page");
+    arrange(&mut rt, |s, _| {
+        s.networth.tab = Tab::Holdings;
+        s.networth.portfolio.group = Some("ticker:VTI".into());
+    });
+    click_then_release(&mut rt, "networth/tabs/segment3");
+    assert_eq!((rt.state.networth.portfolio.group.as_deref(), rt.state.networth.tab), (None, Tab::Holdings));
+    assert_lands(&mut rt, "Holdings tab from a holding's page");
+    arrange(&mut rt, |s, _| {
+        s.networth.tab = Tab::Holdings;
+        s.networth.portfolio.group = Some("ticker:VTI".into());
+    });
+    let brok = rt.state.data.accounts.iter().find(|a| a.name == "Brokerage").map(|a| a.id).expect("Brokerage");
+    click_then_release(&mut rt, &format!("networth/portfolio/position-{brok}"));
+    assert_eq!((rt.state.networth.account, rt.state.networth.tab), (Some(brok), Tab::Holdings));
+    assert_lands(&mut rt, "an account opened from a holding's page");
+    click_then_release(&mut rt, "networth/account/back");
+    assert_eq!((rt.state.networth.account, rt.state.networth.tab), (None, Tab::Holdings));
+    assert_lands(&mut rt, "\u{2039} Holdings back to Holdings");
+
+    // Goal detail page: clicking another tab (or Goals) closes the goal page and lands at once.
+    let mut rt = start_with(App::scene(crate::overview::scenes::month_all(), Route::Projections));
+    let goal = rt.state.data.goals.first().map(|g| g.id).expect("a goal");
+    arrange(&mut rt, move |s, _| {
+        s.projections.view = Projections::Goals;
+        s.projections.goals.open = Some(goal);
+    });
+    click_then_release(&mut rt, "projections/view/segment0");
+    assert_eq!((rt.state.projections.goals.open, rt.state.projections.view), (None, Projections::Scenarios));
+    assert_lands(&mut rt, "Scenarios tab from a goal's page");
+    arrange(&mut rt, move |s, _| {
+        s.projections.view = Projections::Goals;
+        s.projections.goals.open = Some(goal);
+    });
+    click_then_release(&mut rt, "projections/view/segment2");
+    assert_eq!((rt.state.projections.goals.open, rt.state.projections.view), (None, Projections::Goals));
+    assert_lands(&mut rt, "Goals tab from a goal's page");
 }
 
 /// The test itself sees motion: a dialog opening still fades in (dialogs keep their motion).
@@ -410,6 +473,106 @@ fn deleting_the_account_shown_goes_back_to_net_worth_at_once() {
     click_then_release(&mut rt, "networth/delete-account/confirm");
     assert!(rt.state.networth.account.is_none_or(|id| rt.state.data.account(id).is_none()), "deleted");
     assert_lands(&mut rt, "the account's page gone");
+}
+
+/// Deleting an unrecorded account opened from Holdings leaves its stale account id in state;
+/// clearing a kind filter afterwards still lands at once, and reclassifying the last holding's
+/// account off Holdings (when no snapshots exist) does not count as an unlanded switch.
+#[test]
+fn holding_kind_switches_land_after_unrecorded_account_delete_and_ignore_off_screen_clears() {
+    use crate::model::holdings::{HoldingInput, Quantity};
+    use crate::model::portfolio::KindKey;
+    use crate::model::{AccountCategory, Money};
+
+    // Path A: delete an unrecorded asset account opened from Holdings, then click All kinds.
+    let mut rt = start_with(App::scene(crate::model::demo_more::held(), Route::NetWorth));
+    arrange(&mut rt, |s, _| {
+        let mut temp = None;
+        s.edit(|d| {
+            let id = d.add_account("Temp account", AccountCategory::Investment);
+            d.add_holding(id, HoldingInput { ticker: "QQQ".into(), quantity: Quantity::parse("1").unwrap(), value: Money::from_units(500), ..Default::default() });
+            temp = Some(id);
+        });
+        s.networth.tab = crate::networth::Tab::Holdings;
+        s.networth.portfolio.kind = Some(KindKey::Ticker);
+        if let Some(id) = temp {
+            s.open_account(id);
+            s.networth.delete_account = Some(id);
+        }
+    });
+    click_then_release(&mut rt, "networth/delete-account/confirm");
+    assert_lands(&mut rt, "deleting an unrecorded account from Holdings");
+    assert!(rt.state.networth.account.is_some(), "stale account id stays in state");
+    click_then_release(&mut rt, "networth/portfolio/all-kinds");
+    assert_eq!(rt.state.networth.portfolio.kind, None);
+    assert_lands(&mut rt, "All kinds after deleting an unrecorded account");
+
+    // Path B: no snapshots (Holdings hidden), reclassify the last holding's account to a debt.
+    let mut d = crate::model::Data::new_file();
+    let acc = d.add_account("Brokerage", AccountCategory::Investment);
+    d.add_holding(acc, HoldingInput { ticker: "VTI".into(), quantity: Quantity::parse("10").unwrap(), value: Money::from_units(3_000), ..Default::default() });
+    let mut app = App::scene(d, Route::NetWorth);
+    app.networth.tab = crate::networth::Tab::Holdings;
+    app.networth.portfolio.kind = Some(KindKey::Ticker);
+    let mut rt = start_with(app);
+    arrange(&mut rt, move |s, _| {
+        s.open_edit_account(acc);
+        if let Some(f) = &mut s.networth.edit {
+            f.category = AccountCategory::Loan;
+        }
+    });
+    click_then_release(&mut rt, "networth/edit/submit");
+    assert_eq!(rt.state.networth.portfolio.kind, None);
+    assert_eq!(rt.state.unlanded, 0, "off-screen kind clear must not trigger an unlanded switch");
+    assert!(!still_moving(&mut rt).is_empty(), "the edit dialog keeps its normal closing motion");
+}
+
+/// Undoing a price refresh that removes the last snapshot, or adding an account with a starting
+/// balance that creates the first snapshot while Holdings has an active kind filter, lands at once.
+#[test]
+fn undo_refresh_and_add_account_land_when_toggling_filtered_holdings_snapshot_visibility() {
+    use crate::model::portfolio::KindKey;
+    let (_, setup) = crate::scenes().into_iter().find(|(n, _)| *n == "networth-refreshed").expect("networth-refreshed scene");
+    let mut app = App::scene(crate::model::Data::new_file(), Route::NetWorth);
+    setup(&mut app);
+    // Keep only the refreshed snapshot (and make undo remove it cleanly).
+    let refreshed = app.data.snapshots.last().cloned().expect("refreshed snapshot");
+    let undo_ids: Vec<_> = app.data.snapshots.iter().filter(|s| s.id != refreshed.id).map(|s| s.id).collect();
+    for id in undo_ids {
+        app.data.delete_snapshot(id);
+    }
+    app.networth.tab = crate::networth::Tab::Holdings;
+    app.networth.portfolio.kind = Some(KindKey::Ticker);
+    let mut rt = start_with(app);
+    // Step 1: Undo removes the last snapshot while filtered Holdings is shown.
+    click_then_release(&mut rt, "prices/banner/undo");
+    assert!(rt.state.data.snapshots.is_empty(), "undo removed the last snapshot");
+    assert_lands(&mut rt, "Undo removing the last snapshot on filtered Holdings");
+
+    // Step 2: Add account with an opening balance restores the first snapshot.
+    arrange(&mut rt, |s, _| {
+        s.open_add_account();
+        if let Some(f) = &mut s.networth.add {
+            f.name.set_text("Reserve Cash");
+            f.balance.set_text("1000");
+        }
+    });
+    click_then_release(&mut rt, "networth/add/submit");
+    assert_eq!(rt.state.data.snapshots.len(), 1);
+    assert_lands(&mut rt, "Add account restoring the first snapshot on filtered Holdings");
+
+    // Step 3: Add another with an opening balance from a zero-snapshot state also lands.
+    arrange(&mut rt, |s, _| {
+        s.data.snapshots.clear();
+        s.open_add_account();
+        if let Some(f) = &mut s.networth.add {
+            f.name.set_text("Second Cash");
+            f.balance.set_text("500");
+        }
+    });
+    click_then_release(&mut rt, "networth/add/secondary");
+    assert_eq!(rt.state.data.snapshots.len(), 1);
+    assert_lands(&mut rt, "Add another restoring the first snapshot on filtered Holdings");
 }
 
 /// The first of two people deleted while Pay shows them without one chosen: the page shows

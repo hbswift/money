@@ -234,3 +234,36 @@ fn a_read_only_months_detail_draws_no_return_hint() {
     let newer = width(newer_home(Route::CashFlow));
     assert!(newer + 10.0 < ordinary, "Done is {newer} wide in a newer book, {ordinary} with its ↩");
 }
+
+#[test]
+fn view_tabs_and_horizon_stay_usable_in_a_newer_book() {
+    let mut rt = tall(newer_home(Route::NetWorth));
+    rt.click("networth/tabs/segment1");
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.networth.tab, crate::networth::Tab::Snapshots);
+    rt.click("networth/tabs/segment3");
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.networth.tab, crate::networth::Tab::Holdings);
+
+    rt.update(|s, _| s.navigate(Route::Expenses));
+    frames(&mut rt, 2);
+    rt.click("expenses/view/segment1");
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.expenses.view, crate::expenses::View::Budgets);
+
+    rt.update(|s, _| s.navigate(Route::CashFlow));
+    frames(&mut rt, 2);
+    rt.click("cashflow/view/segment1");
+    frames(&mut rt, 2);
+    assert!(rt.state.cashflow.income);
+
+    rt.update(|s, _| s.navigate(Route::Projections));
+    frames(&mut rt, 2);
+    rt.click("projections/view/segment2");
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.projections.view, crate::projections::View::Goals);
+    rt.click("projections/horizon-presets/segment3");
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.projections.horizon, 20);
+    assert!(!rt.state.is_dirty());
+}
