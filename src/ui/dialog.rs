@@ -363,9 +363,9 @@ impl<S: 'static> ConfirmDialog<S> {
         self
     }
 
-    /// The destructive button on its own at the footer's leading edge (a neutral button in
-    /// the loss ink), the safe one at the trailing edge as the primary, default button: for
-    /// a choice whose safe answer is the expected one (Keep backups).
+    /// The destructive button on its own at the footer's leading edge (a tinted red button),
+    /// the safe one at the trailing edge as the primary, default button: for a choice whose
+    /// safe answer is the expected one (Keep backups).
     pub fn apart(mut self) -> Self {
         self.apart = true;
         self.cancel_default = true;

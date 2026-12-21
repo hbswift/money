@@ -105,14 +105,14 @@ pub fn danger_tinted_kit(k: &Kit) -> Kit {
 }
 
 /// A kit tuned for a solid red acting button: rich crimson fill with white ink in both
-/// themes, matching the weight of the primary contrast button.
+/// themes, darkened enough to maintain >= 4.5:1 contrast even beneath Rune's top white sheen.
 pub fn danger_solid_kit(k: &Kit) -> Kit {
     let mut red = k.clone();
-    red.c.bg_contrast = theme::pair(k, "#c93532", "#d13b38");
+    red.c.bg_contrast = theme::pair(k, "#ad2320", "#b32522");
     red.c.text_contrast = k.c.white;
     red.c.icon_contrast = k.c.white;
-    red.c.contrast_hover = k.c.white.alpha(0.11);
-    red.c.contrast_pressed = k.c.black.alpha(0.14);
+    red.c.contrast_hover = k.c.black.alpha(0.10);
+    red.c.contrast_pressed = k.c.black.alpha(0.20);
     red.elevation.button_contrast = vec![
         Shadow { y: 2.0, blur: 7.0, color: theme::pair(k, "#991b1b", "#020714").alpha(0.20), ..Default::default() },
     ];

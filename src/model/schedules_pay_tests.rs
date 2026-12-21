@@ -122,6 +122,52 @@ fn deleted_or_missing_person_clears_or_ignores_link_without_panicking() {
     assert!(sc.is_valid());
     assert_eq!(d.schedule_pay_status(sc, today), None);
     assert_eq!(d.schedule_pay_change(sc, today), None);
+
+    // Loading/normalizing a hand-edited file whose dangling pay_link.person equals next_id
+    // clears the link so a subsequently added person can never silently attach to it.
+    let colliding = d.next_id;
+    d.income_schedule_mut(sid).unwrap().pay_link = Some(PayLink {
+        person: PersonId(colliding),
+        amount: Money::from_units(1_000),
+        frequency: Frequency::Monthly,
+    });
+    let json = serde_json::to_string(&d).unwrap();
+    let mut loaded: crate::model::Data = serde_json::from_str(&json).unwrap();
+    loaded.normalize();
+    assert_eq!(loaded.income_schedule(sid).unwrap().pay_link, None);
+    let new_pid = loaded.add_person("Taylor", Frequency::Monthly, Money::from_units(90_000), today);
+    assert_eq!(loaded.schedule_pay_status(loaded.income_schedule(sid).unwrap(), today), None);
+    assert_ne!(loaded.income_schedule(sid).unwrap().pay_link.map(|l| l.person), Some(new_pid));
+}
+
+#[test]
+fn zero_or_negative_take_home_reports_changed_with_none_amount() {
+    let today = day(2026, 11, 20);
+    let mut d = household::household();
+    let alex_id = d.pay.people[0].id;
+    let link = d.pay_link_for(alex_id, today).unwrap();
+    let sid = d.add_income_schedule(ScheduleInput {
+        source: "Alex".into(),
+        amount: link.amount,
+        cadence: Cadence::EveryTwoWeeks,
+        first_date: day(2026, 12, 4),
+        end_date: None,
+        pay_link: Some(link),
+    });
+    // Zero out Alex's salary so take-home is no longer positive.
+    d.person_mut(alex_id).unwrap().set_salary(today, Money::ZERO);
+    let sc = d.income_schedule(sid).unwrap();
+    assert_eq!(
+        d.schedule_pay_change(sc, today),
+        Some(PayLinkStatus::Changed {
+            person: alex_id,
+            person_name: "Alex".into(),
+            copied_amount: link.amount,
+            copied_frequency: Frequency::EveryTwoWeeks,
+            current_amount: None,
+            current_frequency: Frequency::EveryTwoWeeks,
+        })
+    );
 }
 
 #[test]

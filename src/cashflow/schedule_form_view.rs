@@ -119,6 +119,7 @@ fn schedule_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ScheduleForm) {
                                 text(format!("Linked to {person_name} in Pay."))
                                     .font(k.ty.small)
                                     .color(k.c.text_muted)
+                                    .wrap()
                                     .grow(1.0)
                                     .w(0.0),
                             )
@@ -126,6 +127,19 @@ fn schedule_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ScheduleForm) {
                     );
                 }
             }
+        } else if f
+            .editing
+            .and_then(|id| s.data.income_schedule(id))
+            .is_some_and(|sc| s.data.schedule_pay_status(sc, s.today).is_some())
+        {
+            pay_block = pay_block.child(
+                text("Pay link will be removed when saved.")
+                    .key("cashflow/schedule/pay-unlinking")
+                    .font(k.ty.small)
+                    .color(k.c.text_muted)
+                    .wrap()
+                    .role("status"),
+            );
         }
         pay_block = pay_block
             .child(

@@ -89,8 +89,7 @@ pub fn view(s: &App, k: &Kit) -> El {
                 .color(k.c.text_muted),
         );
     if let Some(path) = s.book_path() {
-        let reveal = Button::new(if cfg!(target_os = "macos") { "Show in Finder" } else { "Show in folder" })
-            .variant(ButtonVariant::Ghost)
+        let reveal = crate::ui::buttons::section_action(if cfg!(target_os = "macos") { "Show in Finder" } else { "Show in folder" })
             .on_press(move |_: &mut App, tx: &mut Tx| {
                 tx.reveal_path(&path).ok();
             })

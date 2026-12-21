@@ -1661,7 +1661,9 @@ draft fills and schedule-change notices in Cash flow: Add income offers a button
 to fill a receipt draft (saved receipts keep no link to Pay), and Pay's `Schedule in Cash
 flow…` link plus Schedules' `Start from Pay` / `Fill from Pay` buttons (in both New and Edit
 schedule) copy a person's take-home per payday, name and frequency into a schedule draft (no
-bonuses, no what-if), editable and never saved by itself. A schedule saved from a draft
+bonuses, no what-if), editable and never saved by itself (refilling an existing schedule of
+the same frequency kind preserves its `Last day` / custom `Twice a month` day choices; a
+changed frequency kind follows the normal edit rules). A schedule saved from a draft
 filled from Pay remembers that person and the Pay figure copied (`IncomeSchedule::pay_link`)
 so Cash flow can quietly notice when Pay changes and offer to open Edit schedule ready to
 fill; changing Pay never updates a schedule or receipt automatically, and deleting a person

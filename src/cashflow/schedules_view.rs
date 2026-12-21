@@ -310,7 +310,7 @@ fn schedules_section(s: &App, k: &Kit, order: &[String], compact: bool) -> El {
     };
 
     let row_h = if any_pay_changed {
-        if compact { 64.0 } else { 58.0 }
+        if compact { 70.0 } else { 58.0 }
     } else if compact {
         45.0
     } else {
@@ -424,7 +424,6 @@ fn schedule_row(
     };
     let pay_change = (!is_dup).then(|| s.data.schedule_pay_change(sc, s.today)).flatten();
     let pay_note = pay_change.as_ref().and_then(|st| pay_change_words(st, sym));
-    let pay_person = pay_change.as_ref().map(PayLinkStatus::person);
 
     let mut src = col()
         .min_w(0.0)
@@ -477,7 +476,15 @@ fn schedule_row(
 
     // When a Pay change notice is present, keep the action button a sibling of the clickable row
     // so there are no nested interactive buttons and read-only mode still renders the notice.
-    if let Some(pid) = pay_person {
+    if let Some(status) = pay_change {
+        let pid = status.person();
+        let has_amount = !matches!(status, PayLinkStatus::Changed { current_amount: None, .. });
+        let btn_text = if has_amount { "Update\u{2026}" } else { "Review\u{2026}" };
+        let btn_a11y = if has_amount {
+            format!("Update {} from Pay", sc.source)
+        } else {
+            format!("Review {} in Edit schedule", sc.source)
+        };
         let main = if !ro {
             k.focus_ring(
                 cols.key(row_key)
@@ -497,12 +504,12 @@ fn schedule_row(
         } else {
             cols.key(row_key).grow(1.0).w(0.0).min_w(0.0).label(a11y_label)
         };
-        let update_btn = buttons::row_edit("Update\u{2026}")
+        let update_btn = buttons::row_edit(btn_text)
             .disabled(ro || crate::ui::edits::locked())
             .on_press(move |s: &mut App, tx: &mut Tx| s.open_edit_schedule_from_pay(id, pid, tx))
             .build(k)
             .key(format!("cashflow/schedules/pay-update-{id}"))
-            .label(format!("Update {} from Pay", sc.source));
+            .label(btn_a11y);
         return row()
             .w_full()
             .h(row_h)
