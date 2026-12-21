@@ -386,7 +386,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
     let width = crate::ui::page_width(cx.window_size().0, sidebar);
     let compact = width < 682.0;
-    let schedules_compact = width < 820.0;
+    let schedules_compact = width < 880.0;
     let mut sections = match s.cashflow.view {
         View::Months => months::page(s, k, compact),
         View::Income => income::page(s, k, layer, compact),

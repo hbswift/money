@@ -366,7 +366,7 @@ fn choose_month_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
                 .child(col().grow(1.0).w(0.0).child(rune_kit::Field::new().label("Month").control(month_sel).build(k)))
                 .child(col().grow(1.0).w(0.0).child(year_in)),
         )
-        .submit("Show month", |s: &mut App, _: &mut Tx| {
+        .submit("Show month", |s: &mut App, tx: &mut Tx| {
             let Some(cm) = &mut s.cashflow.schedules_choose_month else { return };
             let Ok(y) = cm.year_draft.value().parse::<i32>() else {
                 cm.year_draft.error = Some("Enter a year from 1 to 9999.".into());
@@ -376,9 +376,13 @@ fn choose_month_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
                 cm.year_draft.error = Some("Enter a year from 1 to 9999.".into());
                 return;
             };
+            let had_drill = s.cashflow.schedules_drill.is_some();
             s.cashflow.schedules_month = Some(first);
             s.cashflow.schedules_drill = None;
             s.cashflow.schedules_choose_month = None;
+            if had_drill {
+                s.land_switch(tx);
+            }
         })
         .on_cancel(|s: &mut App, _: &mut Tx| s.cashflow.schedules_choose_month = None)
         .build(k, layer);

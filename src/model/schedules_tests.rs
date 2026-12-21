@@ -271,3 +271,92 @@ fn round2_model_invariants_malformed_exceptions_due_skip_and_duplicate_ids() {
     assert!(!dup.delete_income_schedule(dup_id));
     assert_eq!(dup.income_schedules.len(), 2);
 }
+
+#[test]
+fn round3_model_invariants_duplicates_due_kept_collisions_and_repair() {
+    // 1. Astra R3 #1: Editing weekly $1 -> $2 on payday after today recorded catches weekly $2 starting next week.
+    let mut d1 = Data::new_file();
+    let (s1, _) = d1.create_income_schedule(input("Alex", 100, Cadence::Weekly, d(2026, 12, 4), None), d(2026, 12, 4), false, false);
+    let s2 = d1.add_income_schedule(input("Alex", 200, Cadence::Weekly, d(2026, 12, 11), None));
+    assert_eq!(
+        d1.duplicate_schedule(&input("Alex", 200, Cadence::Weekly, d(2026, 12, 4), None), d(2026, 12, 4), Some(s1)),
+        Some(s2),
+        "editing s1 to $2 on payday must detect s2 starting next week as duplicate"
+    );
+
+    // 2. Opus R3 #2: Creating a schedule starting on a date already paid early catches duplicate.
+    let mut d2 = Data::new_file();
+    let (e_sid, _) = d2.create_income_schedule(input("Alex", 100_000, Cadence::EveryTwoWeeks, d(2026, 11, 20), None), d(2026, 11, 20), false, false);
+    d2.set_occurrence_exception(e_sid, d(2026, 12, 4), Some(d(2026, 11, 27)), None, String::new(), false);
+    d2.process_due_schedules(d(2026, 11, 27));
+    assert_eq!(
+        d2.duplicate_schedule(&input("Alex", 100_000, Cadence::EveryTwoWeeks, d(2026, 12, 4), None), d(2026, 11, 28), None),
+        Some(e_sid),
+        "duplicate starting Dec 4 (already paid early) must still be caught"
+    );
+
+    // 3. Astra R3 #2 & Neon R3 #1: Deferred due skip + phase change stays valid and records new anchor.
+    let mut d3 = Data::new_file();
+    let s3 = d3.add_income_schedule(input("Alex", 100_000, Cadence::Weekly, d(2026, 12, 4), None));
+    d3.process_due_schedules(d(2026, 12, 4));
+    d3.set_occurrence_skipped(s3, d(2026, 12, 11), true);
+    let sc3 = d3.income_schedule(s3).unwrap().clone();
+    let (upd3, _) = sc3.preview_edit_with_phase(d(2026, 12, 11), &input("Alex", 100_000, Cadence::Weekly, d(2026, 12, 19), None), true);
+    assert!(upd3.is_valid(), "phase change with deferred due skip must stay valid");
+    d3.apply_schedule_edit(upd3);
+    let out3 = d3.process_due_schedules(d(2026, 12, 19));
+    assert_eq!(out3.recorded.len(), 1);
+    assert_eq!(d3.receipt(out3.recorded[0]).unwrap().date, d(2026, 12, 19));
+
+    // 4. Neon R3 #1.2: Deferred due early move + stop on today stays valid.
+    let mut d4 = Data::new_file();
+    let s4 = d4.add_income_schedule(input("Alex", 100_000, Cadence::EveryTwoWeeks, d(2026, 12, 4), None));
+    d4.process_due_schedules(d(2026, 12, 4));
+    d4.set_occurrence_exception(s4, d(2026, 12, 18), Some(d(2026, 12, 15)), None, String::new(), false);
+    let sc4 = d4.income_schedule(s4).unwrap().clone();
+    let (upd4, _) = sc4.preview_edit_with_phase(d(2026, 12, 16), &input("Alex", 100_000, Cadence::EveryTwoWeeks, d(2026, 12, 4), Some(d(2026, 12, 16))), false);
+    assert!(upd4.is_valid(), "stopping on today with deferred early move past end must stay valid");
+
+    // 5. Opus R3 #1: Editing a corrupted schedule with a malformed past exception repairs it.
+    let mut d5 = Data::new_file();
+    let s5 = d5.add_income_schedule(input("Alex", 100_000, Cadence::EveryTwoWeeks, d(2026, 12, 4), None));
+    d5.income_schedule_mut(s5).unwrap().exceptions.push(ScheduleException {
+        nominal: d(2026, 12, 5),
+        date: Some(d(2026, 11, 27)),
+        amount: None,
+        note: String::new(),
+        skipped: false,
+    });
+    assert!(!d5.income_schedule(s5).unwrap().is_valid());
+    let sc5 = d5.income_schedule(s5).unwrap().clone();
+    let (upd5, orphans5) = sc5.preview_edit_with_phase(d(2026, 11, 28), &input("Alex", 150_000, Cadence::EveryTwoWeeks, d(2026, 12, 4), None), false);
+    assert!(orphans5.is_empty());
+    assert!(upd5.is_valid(), "saving Edit schedule must repair malformed past exception");
+    d5.apply_schedule_edit(upd5);
+    assert!(d5.income_schedule(s5).unwrap().is_valid());
+
+    // 6. Astra R3 #3: Loaded exception moving onto an untouched regular slot (or skipped slot) is invalid.
+    let mut d6 = Data::new_file();
+    let s6 = d6.add_income_schedule(input("Alex", 100, Cadence::Weekly, d(2026, 12, 4), None));
+    d6.income_schedule_mut(s6).unwrap().exceptions.push(ScheduleException {
+        nominal: d(2026, 12, 4),
+        date: Some(d(2026, 12, 11)),
+        amount: Some(Money::from_cents(500)),
+        note: String::new(),
+        skipped: false,
+    });
+    assert!(!d6.income_schedule(s6).unwrap().is_valid(), "move onto untouched regular slot must be invalid");
+    assert!(d6.upcoming_payments(d(2026, 12, 1), d(2026, 12, 2), d(2026, 12, 31)).is_empty());
+    let out6 = d6.process_due_schedules(d(2026, 12, 11));
+    assert!(out6.recorded.is_empty());
+    assert_eq!(out6.new_pending, 0);
+    // Also reject moving onto a skipped slot's reserved date.
+    d6.income_schedule_mut(s6).unwrap().exceptions.push(ScheduleException {
+        nominal: d(2026, 12, 11),
+        date: None,
+        amount: None,
+        note: String::new(),
+        skipped: true,
+    });
+    assert!(!d6.income_schedule(s6).unwrap().is_valid(), "move onto skipped slot must be invalid");
+}

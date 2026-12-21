@@ -40,18 +40,23 @@ pub(super) fn upcoming_section(s: &App, k: &Kit, layer: &mut Vec<El>, order: &[S
             .label("Payment month")
             .current(Some(&cur_month))
             .open_state(&s.cashflow.schedules_month_menu, |s: &mut App| &mut s.cashflow.schedules_month_menu)
-            .on_choose(|s: &mut App, id: &str, _: &mut Tx| {
+            .on_choose(|s: &mut App, id: &str, tx: &mut Tx| {
                 if id == "choose" {
                     s.open_choose_month();
                 } else if id == "all" {
+                    let had_drill = s.cashflow.schedules_drill.is_some();
                     s.cashflow.schedules_month = None;
                     s.cashflow.schedules_drill = None;
+                    if had_drill {
+                        s.land_switch(tx);
+                    }
                 } else if let Some(iso) = id.strip_prefix("m:")
                     && let Some(d) = Date::parse_iso(iso)
                 {
                     s.cashflow.schedules_month = Some(d.first_of_month());
                     if s.cashflow.schedules_drill.as_ref().is_some_and(|dr| dr.month != d.first_of_month()) {
                         s.cashflow.schedules_drill = None;
+                        s.land_switch(tx);
                     }
                 }
             })

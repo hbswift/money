@@ -175,10 +175,18 @@ fn duplicate_schedule_ids_and_clock_rollback_pending_are_guarded() {
         processed_through: None,
         exceptions: Vec::new(),
         consumed_early: Vec::new(),
-        pending_matches: Vec::new(),
+        pending_matches: vec![crate::model::schedules::PendingMatch {
+            nominal: d(2026, 11, 20),
+            date: d(2026, 11, 20),
+            amount: Money::from_units(200),
+            source: "Sam".into(),
+            note: String::new(),
+        }],
     });
     assert!(!data.has_due_schedule_work(d(2026, 11, 20)));
     assert_eq!(data.overdue_schedule_count(d(2026, 11, 20)), 0);
+    assert!(data.all_pending_matches().is_empty(), "duplicate IDs must be excluded from pending matches");
+    assert!(data.resolve_pending_match(dup_id, d(2026, 11, 20), PendingResolution::KeepOne, d(2026, 11, 20)).is_none());
     let out = data.process_due_schedules(d(2026, 11, 20));
     assert!(out.recorded.is_empty());
     assert_eq!(out.invalid_schedules.len(), 2);

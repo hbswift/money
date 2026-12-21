@@ -301,7 +301,21 @@ pub fn notice_strip(s: &App, k: &Kit, compact: bool) -> Option<El> {
         } else {
             format!("Check the schedule for {label}. No payments were added from it.")
         };
-        let edit_btn = (!is_dup).then(|| {
+        let action_btn = if is_dup {
+            Button::new("Dismiss")
+                .variant(ButtonVariant::Ghost)
+                .control_size(ControlSize::Small)
+                .on_press(|s: &mut App, _: &mut Tx| {
+                    if let Some(n) = &mut s.cashflow.recorded_notice {
+                        n.invalid.clear();
+                        if n.is_empty(&s.data) {
+                            s.cashflow.recorded_notice = None;
+                        }
+                    }
+                })
+                .build(k)
+                .key("cashflow/invalid-schedule/dismiss")
+        } else {
             Button::new("Edit schedule\u{2026}")
                 .variant(ButtonVariant::Neutral)
                 .control_size(ControlSize::Small)
@@ -313,7 +327,7 @@ pub fn notice_strip(s: &App, k: &Kit, compact: bool) -> Option<El> {
                 }))
                 .build(k)
                 .key("cashflow/invalid-schedule/edit")
-        });
+        };
         strips.push(
             row()
                 .key("cashflow/invalid-schedule")
@@ -330,7 +344,7 @@ pub fn notice_strip(s: &App, k: &Kit, compact: bool) -> Option<El> {
                 .role("alert")
                 .child(icon(&icons::WARNING, 16.0).color(k.c.warning.fg).a11y_hidden())
                 .child(text(msg).font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).w(0.0).min_w(180.0))
-                .children(edit_btn),
+                .child(action_btn),
         );
     }
     if strips.is_empty() {

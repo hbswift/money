@@ -124,7 +124,16 @@ pub(super) fn upcoming_row(
         let note_str = if o.note.is_empty() { "\u{2014}".to_owned() } else { o.note.clone() };
         line = line
             .child(row().w(117.0).child(text(o.date.short()).font(k.ty.ui).color(k.c.text_muted).single_line()))
-            .child(row().grow(1.0).w(0.0).min_w(0.0).gap(9.0).items_center().child(badge(k, ink, &o.source)).child(name_row))
+            .child(
+                row()
+                    .grow(1.0)
+                    .w(0.0)
+                    .min_w(0.0)
+                    .gap(9.0)
+                    .items_center()
+                    .child(badge(k, ink, &o.source))
+                    .child(name_row.grow(1.0).w(0.0).min_w(0.0)),
+            )
             .child(row().w(155.0).child(text(change_desc).font(k.ty.small).color(k.c.text_muted).single_line().truncate()))
             .child(row().w(130.0).child(text(note_str).font(k.ty.ui).color(k.c.text_muted).single_line().truncate()))
             .child(row().w(108.0).justify_end().child(amount_el))
@@ -157,10 +166,11 @@ pub(super) fn moved_out_row(s: &App, k: &Kit, order: &[String], mv: &MovedOutRef
             row()
                 .grow(1.0)
                 .w(0.0)
+                .min_w(0.0)
                 .gap(8.0)
                 .items_center()
                 .child(badge(k, ink, &mv.source))
-                .child(text(mv.source.clone()).font(k.ty.ui).color(k.c.text_muted)),
+                .child(text(mv.source.clone()).font(k.ty.ui).color(k.c.text_muted).single_line().truncate().shrink().min_w(0.0)),
         )
         .child(link)
 }
@@ -198,7 +208,7 @@ pub(super) fn empty_filter_box(s: &App, k: &Kit, src_names: &[String], has_more:
         _ => None,
     };
     let mut actions = row().gap(10.0).items_center().pt(4.0);
-    if src_name.is_some() {
+    if s.cashflow.schedules_source.is_some() {
         let _looking = crate::ui::edits::looking();
         actions = actions.child(
             buttons::section_action("Show all sources")

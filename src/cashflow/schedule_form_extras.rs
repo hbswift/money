@@ -25,28 +25,38 @@ pub(super) fn preview_inset(s: &App, k: &Kit, f: &ScheduleForm) -> Option<El> {
         }
         None => true,
     };
-    let end = if f.has_end {
-        let ed = f.end_date.date()?;
+    let parsed_end = if f.has_end { Some(f.end_date.date()?) } else { None };
+    let resuming_ended = existing.is_some_and(|sc| {
+        sc.end_date.is_some_and(|e| e < s.today) && parsed_end.is_none_or(|ed| ed >= s.today)
+    });
+    let phase_or_resume = phase_changed || resuming_ended;
+    let end = if let Some(ed) = parsed_end {
         let min_end = match existing {
-            Some(sc) if !phase_changed => sc.first_date,
+            Some(sc) if !phase_or_resume => sc.first_date,
             _ => fd,
         };
-        if ed < min_end {
+        if ed < min_end || existing.is_some_and(|sc| sc.end_date != Some(ed) && ed < s.today) {
             return None;
         }
         Some(ed)
     } else {
         None
     };
-    let resuming_ended = existing.is_some_and(|sc| {
-        sc.end_date.is_some_and(|e| e < s.today) && end.is_none_or(|ed| ed >= s.today)
-    });
     if f.editing.is_none() && fd < s.today {
         return None;
     }
-    if existing.is_some()
-        && (phase_changed || resuming_ended)
-        && (fd <= s.today || existing.is_some_and(|sc| sc.processed_through.is_some_and(|pt| fd <= pt)))
+    if let Some(sc) = existing
+        && phase_or_resume
+        && (fd <= s.today
+            || sc.processed_through.is_some_and(|pt| fd <= pt)
+            || sc.is_consumed_early(fd)
+            || s.data.receipts.iter().any(|r| {
+                r.scheduled_origin
+                    == Some(crate::model::schedules::ScheduledOrigin {
+                        schedule: sc.id,
+                        nominal: fd,
+                    })
+            }))
     {
         return None;
     }

@@ -151,7 +151,18 @@ fn schedule_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ScheduleForm) {
         && let Some(fd) = f.first_date.date()
         && (fd.is_last_of_month() || f.last_day)
     {
-        let num_label = ordinal(fd.day() as u8);
+        let anchor_day = f
+            .editing
+            .and_then(|id| s.data.income_schedule(id))
+            .filter(|sc| {
+                !sc.cadence.is_last_day()
+                    && sc.cadence.kind() == f.kind
+                    && (fd == sc.first_date
+                        || sc.next_nominal_date(s.today) == Some(fd)
+                        || f.initial_next == Some(fd))
+            })
+            .map_or(fd.day() as u8, |sc| sc.first_date.day() as u8);
+        let num_label = ordinal(anchor_day);
         let opts = vec![
             SelectOption::new("num", num_label),
             SelectOption::new("last", "Last day"),
@@ -248,7 +259,7 @@ fn schedule_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ScheduleForm) {
             f.has_end = !f.has_end;
             if f.has_end {
                 let start = f.first_date.date().unwrap_or(today);
-                if f.end_date.date().is_none_or(|ed| f.editing.is_none() && ed < start) {
+                if f.end_date.date().is_none_or(|ed| ed < start) {
                     f.end_date = DateDraft::new(start);
                 }
             }

@@ -372,10 +372,14 @@ impl Data {
         (id, outcome)
     }
 
-    /// All pending duplicate matches across schedules, in chronological order.
+    /// All pending duplicate matches across unique-ID schedules, in chronological order.
     pub fn all_pending_matches(&self) -> Vec<(IncomeScheduleId, PendingMatch)> {
+        let dup_ids = self.duplicate_schedule_ids();
         let mut out = Vec::new();
         for sc in &self.income_schedules {
+            if dup_ids.contains(&sc.id) {
+                continue;
+            }
             for m in &sc.pending_matches {
                 out.push((sc.id, m.clone()));
             }
@@ -384,8 +388,9 @@ impl Data {
         out
     }
 
-    /// Resolves one held [`PendingMatch`] (chronologically). Returns `None` if not found or
-    /// if `RecordBoth` is refused because `item.date > today` (after a clock rollback).
+    /// Resolves one held [`PendingMatch`] (chronologically). Returns `None` if not found,
+    /// if the schedule ID is duplicated in a corrupted file, or if `RecordBoth` is refused
+    /// because `item.date > today` (after a clock rollback).
     pub fn resolve_pending_match(
         &mut self,
         schedule: IncomeScheduleId,
@@ -393,6 +398,9 @@ impl Data {
         resolution: PendingResolution,
         today: Date,
     ) -> Option<Option<ReceiptId>> {
+        if self.duplicate_schedule_ids().contains(&schedule) {
+            return None;
+        }
         let sc = self.income_schedule_mut(schedule)?;
         let idx = sc.pending_matches.iter().position(|m| m.nominal == nominal)?;
         if resolution == PendingResolution::RecordBoth && sc.pending_matches[idx].date > today {

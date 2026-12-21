@@ -672,3 +672,96 @@ fn round2_midnight_anchor_duplicate_ids_drill_and_instant_regressions() {
     });
     assert!(rt5.state.cashflow.drill.is_none(), "drill must not leak into By month after review");
 }
+
+/// Council Round 3 UI regressions: clamped numeric monthly anchor label, stale source filter
+/// pruning on rename, Edit End-date seeding, invalid past End-date hiding preview, instant
+/// drill-clear via Payment month & Choose month, and payday edit duplicate detection in form.
+#[test]
+fn round3_ui_anchor_filter_preview_drill_and_payday_edit_regressions() {
+    // 1. Astra R3 #1 in form: editing weekly $1 -> $2 on payday catches weekly $2 starting Dec 11.
+    let mut d1 = Data::new_file();
+    let (s1, _) = d1.create_income_schedule(
+        ScheduleInput { source: "Alex".into(), amount: Money::from_units(1), cadence: Cadence::Weekly, first_date: day(2026, 12, 4), end_date: None },
+        day(2026, 12, 4), false, false,
+    );
+    let s2 = d1.add_income_schedule(ScheduleInput {
+        source: "Alex".into(), amount: Money::from_units(2), cadence: Cadence::Weekly, first_date: day(2026, 12, 11), end_date: None,
+    });
+    let mut rt1 = runtime(App::new(d1, None, day(2026, 12, 4)));
+    rt1.update(|s, tx| {
+        s.open_edit_schedule(s1, tx);
+        if let Some(f) = s.cashflow.schedule_form.as_mut() {
+            f.amount.set_text("2");
+        }
+        assert!(!s.submit_schedule_form(tx));
+        assert_eq!(s.cashflow.schedule_form.as_ref().and_then(|f| f.duplicate_id), Some(s2));
+    });
+
+    // 2. Astra R3 #5: Editing numeric Jan 31 monthly in Feb shows "31st" (not "28th") in Day of month.
+    let mut d2 = Data::new_file();
+    let s_jan31 = d2.add_income_schedule(ScheduleInput {
+        source: "Rent".into(),
+        amount: Money::from_units(1000),
+        cadence: Cadence::Monthly { last_day: false },
+        first_date: day(2027, 1, 31),
+        end_date: None,
+    });
+    d2.process_due_schedules(day(2027, 1, 31));
+    let mut rt2 = runtime(App::new(d2, None, day(2027, 2, 10)));
+    rt2.update(|s, tx| {
+        s.route = Route::CashFlow;
+        s.cashflow.view = View::Schedules;
+        s.open_edit_schedule(s_jan31, tx);
+    });
+    frames(&mut rt2, 2);
+    assert!(shows_text(&rt2.accessibility_json(), "31st"), "clamped Feb 28 edit must display 31st anchor");
+
+    // 3. Astra R3 #6: Renaming a filtered schedule clears the stale source filter.
+    let mut d3 = household();
+    let s_alex = d3.add_income_schedule(alex(day(2026, 12, 4), None));
+    let mut rt3 = runtime(App::scene(d3, Route::CashFlow));
+    rt3.update(|s, tx| {
+        s.cashflow.view = View::Schedules;
+        s.cashflow.schedules_source = Some(crate::model::payees::key("Alex"));
+        s.open_edit_schedule(s_alex, tx);
+        if let Some(f) = s.cashflow.schedule_form.as_mut() {
+            f.source = crate::ui::TextDraft::new("Alexander");
+        }
+        assert!(s.submit_schedule_form(tx));
+    });
+    assert!(rt3.state.cashflow.schedules_source.is_none(), "stale source filter must clear after rename");
+
+    // 4. Neon R3 #4: Invalid past End date on Edit hides the preview inset.
+    let mut d4 = household();
+    let s_end = d4.add_income_schedule(alex(day(2026, 11, 20), None));
+    d4.process_due_schedules(day(2026, 11, 20));
+    let mut rt4 = runtime(App::new(d4, None, day(2026, 11, 25)));
+    rt4.update(|s, tx| {
+        s.route = Route::CashFlow;
+        s.cashflow.view = View::Schedules;
+        s.open_edit_schedule(s_end, tx);
+        if let Some(f) = s.cashflow.schedule_form.as_mut() {
+            f.has_end = true;
+            f.end_date = crate::ui::DateDraft::new(day(2026, 11, 22));
+        }
+    });
+    frames(&mut rt4, 2);
+    assert!(rt4.find("cashflow/schedule/preview").is_none(), "invalid past end date must hide preview inset");
+
+    // 5. Neon R3 #3: Clearing schedules_drill via Choose month lands instantly (`unlanded == 0`).
+    let mut d5 = household();
+    d5.add_income_schedule(alex(day(2026, 12, 4), None));
+    let mut rt5 = runtime(App::scene(d5, Route::CashFlow));
+    rt5.update(|s, tx| {
+        s.cashflow.view = View::Next12Months;
+        s.drill_schedules_month(day(2026, 12, 1), tx);
+        s.land_switch(tx);
+    });
+    frames(&mut rt5, 2);
+    rt5.update(|s, _| s.open_choose_month());
+    frames(&mut rt5, 2);
+    rt5.click("cashflow/schedules/choose-month/submit");
+    frames(&mut rt5, 2);
+    assert!(rt5.state.cashflow.schedules_drill.is_none());
+    assert_eq!(rt5.state.unlanded, 0, "clearing schedules_drill via Choose month must land instantly");
+}

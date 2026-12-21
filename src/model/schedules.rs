@@ -159,7 +159,9 @@ pub enum ScheduleStatus {
 }
 
 impl IncomeSchedule {
-    fn contains_cadence_slot(&self, date: Date) -> bool {
+    /// Whether `date` falls on this schedule's cadence grid within `first_date..=end_date`,
+    /// without checking other schedule invariants (used internally by `is_valid` and edit previews).
+    pub(crate) fn contains_cadence_slot(&self, date: Date) -> bool {
         if date < self.first_date || self.end_date.is_some_and(|e| date > e) {
             return false;
         }
@@ -172,22 +174,71 @@ impl IncomeSchedule {
     /// Whether this loaded schedule has valid core invariants and can safely generate slots.
     pub fn is_valid(&self) -> bool {
         let trimmed = self.source.trim();
-        !trimmed.is_empty()
-            && trimmed.chars().count() <= 80
-            && self.amount.is_positive()
-            && self.cadence.is_valid(self.first_date)
-            && self.end_date.is_none_or(|e| e >= self.first_date)
-            && self.exceptions.iter().all(|e| {
-                e.amount.is_none_or(Money::is_positive)
-                    && self.end_date.is_none_or(|end| e.effective_date() <= end)
-                    && if e.nominal >= self.first_date {
-                        self.contains_cadence_slot(e.nominal)
-                    } else {
-                        // Only a legitimate delayed move from a prior phase may have nominal < first_date.
-                        e.effective_date() > e.nominal
-                    }
-            })
-            && self.pending_matches.iter().all(|m| m.amount.is_positive())
+        if trimmed.is_empty()
+            || trimmed.chars().count() > 80
+            || !self.amount.is_positive()
+            || !self.cadence.is_valid(self.first_date)
+            || self.end_date.is_some_and(|e| e < self.first_date)
+            || !self.pending_matches.iter().all(|m| m.amount.is_positive())
+        {
+            return false;
+        }
+        let mut ex_nominals = HashSet::with_capacity(self.exceptions.len());
+        let mut ex_effectives = HashSet::with_capacity(self.exceptions.len());
+        for e in &self.exceptions {
+            let eff = e.effective_date();
+            if e.amount.is_some_and(|a| !a.is_positive())
+                || self.end_date.is_some_and(|end| eff > end)
+                || !ex_nominals.insert(e.nominal)
+                || !ex_effectives.insert(eff)
+            {
+                return false;
+            }
+            if e.nominal >= self.first_date {
+                if !self.contains_cadence_slot(e.nominal) {
+                    return false;
+                }
+            } else if eff <= e.nominal {
+                // Only a legitimate delayed move from a prior phase may have nominal < first_date.
+                return false;
+            }
+        }
+        // Reject moved exceptions landing on an untouched regular slot of the same schedule.
+        for e in &self.exceptions {
+            let eff = e.effective_date();
+            if eff != e.nominal
+                && self.contains_cadence_slot(eff)
+                && !ex_nominals.contains(&eff)
+                && !self.is_consumed_early(eff)
+                && !self.has_pending(eff)
+            {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Whether this valid schedule has an unskipped regular nominal slot due on or before
+    /// `today` that has not yet been settled (used to guard date edits while due recording
+    /// is deferred).
+    pub fn has_unskipped_due_regular(&self, today: Date) -> bool {
+        if !self.is_valid() {
+            return false;
+        }
+        let start = match self.processed_through {
+            Some(pt) => match pt.checked_add_days(1) {
+                Some(d) => d.max(self.first_date),
+                None => return false,
+            },
+            None => self.first_date,
+        };
+        if start > today {
+            return false;
+        }
+        let ex_nominals: HashSet<Date> = self.exceptions.iter().map(|e| e.nominal).collect();
+        self.nominal_slots_in(start, today)
+            .into_iter()
+            .any(|d| !ex_nominals.contains(&d) && !self.is_consumed_early(d) && !self.has_pending(d))
     }
 
     /// Keeps sparse vectors sorted and deduplicated by nominal date (last wins).

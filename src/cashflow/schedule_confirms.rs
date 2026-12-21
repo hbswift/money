@@ -39,6 +39,13 @@ impl App {
                 tx.focus("cashflow/schedule/first-date", true);
                 return;
             }
+            if self.due_check_pending && live.has_unskipped_due_regular(today) {
+                if let Some(f) = self.cashflow.schedule_form.as_mut() {
+                    f.first_date.error = Some("Finish saving pending payments before changing dates.".into());
+                }
+                tx.focus("cashflow/schedule/first-date", true);
+                return;
+            }
             if live.is_consumed_early(c.input.first_date)
                 || self.data.receipts.iter().any(|r| {
                     r.scheduled_origin
@@ -116,6 +123,7 @@ impl App {
         self.edit(|d| d.delete_income_schedule(id));
         self.cashflow.schedule_form = None;
         self.cashflow.schedules_undo = None;
+        self.prune_schedules_source_filter();
     }
 
     /// Opens the chronological pending-match review dialog.
@@ -360,6 +368,9 @@ fn delete_schedule_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
 /// Pending match review (colliding scheduled payments held on return).
 fn pending_review_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let Some(pr) = &s.cashflow.pending_review else { return };
+    if s.data.duplicate_schedule_ids().contains(&pr.schedule) {
+        return;
+    }
     let Some(item) = s
         .data
         .income_schedule(pr.schedule)

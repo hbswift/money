@@ -298,6 +298,8 @@ impl App {
                         && fd <= pt
                     {
                         f.first_date.error = Some(format!("Choose a date after {}.", pt.short()));
+                    } else if self.due_check_pending && sc.has_unskipped_due_regular(today) {
+                        f.first_date.error = Some("Finish saving pending payments before changing dates.".into());
                     } else if sc.is_consumed_early(fd)
                         || self.data.receipts.iter().any(|r| {
                             r.scheduled_origin == Some(ScheduledOrigin { schedule: sc.id, nominal: fd })
@@ -361,16 +363,14 @@ impl App {
         };
         let input = ScheduleInput { source, amount, cadence: effective_cadence, first_date: effective_first, end_date };
 
-        // Check duplicate schedule pattern on Create or Edit.
-        if let Some(dup_id) = self.data.duplicate_schedule(&input, today, editing) {
-            if let Some(f) = self.cashflow.schedule_form.as_mut() {
-                f.duplicate_id = Some(dup_id);
-            }
-            return false;
-        }
-
         if let Some(sc) = existing_sc {
             let (updated, orphaned) = sc.preview_edit_with_phase(today, &input, phase_changed);
+            if let Some(dup_id) = self.data.duplicate_schedule_for(&updated, today, Some(sc.id)) {
+                if let Some(f) = self.cashflow.schedule_form.as_mut() {
+                    f.duplicate_id = Some(dup_id);
+                }
+                return false;
+            }
             if !orphaned.is_empty() {
                 self.cashflow.schedule_orphans = Some(OrphanConfirm {
                     schedule: sc.id,
@@ -384,6 +384,14 @@ impl App {
             self.edit(|d| d.apply_schedule_edit(updated));
             self.finish_schedule_save(tx);
             return true;
+        }
+
+        // Check duplicate schedule pattern on Create.
+        if let Some(dup_id) = self.data.duplicate_schedule(&input, today, None) {
+            if let Some(f) = self.cashflow.schedule_form.as_mut() {
+                f.duplicate_id = Some(dup_id);
+            }
+            return false;
         }
 
         // Create: if starting today, check for a same-day same-source entry in Income (96).
@@ -406,11 +414,24 @@ impl App {
         true
     }
 
+    pub(crate) fn prune_schedules_source_filter(&mut self) {
+        if let Some(key) = &self.cashflow.schedules_source
+            && !self
+                .data
+                .income_schedules
+                .iter()
+                .any(|sc| crate::model::payees::key(&sc.source) == *key)
+        {
+            self.cashflow.schedules_source = None;
+        }
+    }
+
     pub(crate) fn finish_schedule_save(&mut self, tx: &mut Tx) {
         self.cashflow.schedule_form = None;
         self.cashflow.schedule_orphans = None;
         self.cashflow.schedule_today_dup = None;
         self.cashflow.pay_return = None;
+        self.prune_schedules_source_filter();
         if self.cashflow.ahead_return {
             self.cashflow.ahead_return = false;
             self.set_cashflow_view(super::View::Next12Months);

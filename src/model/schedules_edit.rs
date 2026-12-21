@@ -54,6 +54,7 @@ impl IncomeSchedule {
         let mut kept = Vec::new();
         let mut due_kept = Vec::new();
         let floor = self.future_nominal_floor(today);
+        let source_valid = self.is_valid();
 
         let retire_elapsed = |u: &mut IncomeSchedule, nominal: Date| {
             if nominal <= today
@@ -66,35 +67,51 @@ impl IncomeSchedule {
 
         for ex in &self.exceptions {
             let eff = ex.effective_date();
-            // Keep due/elapsed exceptions (e.g. while due recording is deferred under lock_refused)
-            // so the recorder honours their skip/amount when it next runs.
+            let bad_amount = ex.amount.is_some_and(|a| !a.is_positive());
+            let exceeds_end = updated.end_date.is_some_and(|e| eff > e);
+            // Keep due/elapsed exceptions only when the source schedule was valid and the
+            // exception remains valid under the updated rule (so deferred skips under
+            // lock_refused stay honored on unrelated edits, while phase changes, stops on
+            // today, or repairs of malformed schedules cleanly drop/retire them).
             if eff <= today {
-                due_kept.push(ex.clone());
+                let valid_on_updated = source_valid
+                    && !bad_amount
+                    && !exceeds_end
+                    && if ex.nominal >= updated.first_date {
+                        updated.contains_cadence_slot(ex.nominal)
+                    } else {
+                        eff > ex.nominal
+                    };
+                if valid_on_updated {
+                    due_kept.push(ex.clone());
+                } else if source_valid {
+                    retire_elapsed(&mut updated, ex.nominal);
+                }
                 continue;
             }
-            let exceeds_end = updated.end_date.is_some_and(|e| eff > e);
-            let past_nominal_move = floor.is_some_and(|f| ex.nominal < f);
-            let still_in_series = if past_nominal_move {
-                true
+            let still_in_series = if ex.nominal >= updated.first_date {
+                updated.contains_cadence_slot(ex.nominal)
             } else {
-                updated.contains_nominal(ex.nominal)
+                eff > ex.nominal && floor.is_some_and(|f| ex.nominal < f)
             };
-            if exceeds_end || !still_in_series {
-                // Find a nearby replacement nominal date in the same calendar month (for 107).
-                let replacement_date = updated
-                    .nominal_slots_in(ex.nominal.first_of_month(), ex.nominal.last_of_month())
-                    .into_iter()
-                    .find(|d| *d > today && *d != ex.nominal);
-                retire_elapsed(&mut updated, ex.nominal);
-                orphaned.push(OrphanedException {
-                    nominal: ex.nominal,
-                    effective: eff,
-                    amount: ex.amount.unwrap_or(self.amount),
-                    base_amount: self.amount,
-                    note: ex.note.clone(),
-                    skipped: ex.skipped,
-                    replacement_date,
-                });
+            if bad_amount || exceeds_end || !still_in_series {
+                if source_valid && !bad_amount {
+                    // Find a nearby replacement nominal date in the same calendar month (for 107).
+                    let replacement_date = updated
+                        .nominal_slots_in(ex.nominal.first_of_month(), ex.nominal.last_of_month())
+                        .into_iter()
+                        .find(|d| *d > today && *d != ex.nominal);
+                    retire_elapsed(&mut updated, ex.nominal);
+                    orphaned.push(OrphanedException {
+                        nominal: ex.nominal,
+                        effective: eff,
+                        amount: ex.amount.unwrap_or(self.amount),
+                        base_amount: self.amount,
+                        note: ex.note.clone(),
+                        skipped: ex.skipped,
+                        replacement_date,
+                    });
+                }
             } else {
                 kept.push(ex.clone());
             }
@@ -106,30 +123,35 @@ impl IncomeSchedule {
         // crossing moves like Dec 4 -> Dec 18 & Dec 18 -> Dec 20 are preserved together).
         loop {
             let pending_kept = std::mem::take(&mut updated.exceptions);
-            let active_nominals: std::collections::HashSet<Date> =
-                pending_kept.iter().map(|k| k.nominal).collect();
+            let active_nominals: std::collections::HashSet<Date> = pending_kept
+                .iter()
+                .map(|k| k.nominal)
+                .chain(due_kept.iter().map(|k| k.nominal))
+                .collect();
             let mut final_kept: Vec<ScheduleException> = Vec::new();
             let mut dropped_any = false;
             for ex in pending_kept {
                 let eff = ex.effective_date();
                 let collides_regular = eff != ex.nominal
-                    && updated.contains_nominal(eff)
-                    && updated.future_nominal_floor(today).is_some_and(|f| eff >= f)
+                    && updated.contains_cadence_slot(eff)
                     && !updated.is_consumed_early(eff)
                     && !updated.has_pending(eff)
                     && !active_nominals.contains(&eff);
-                let collides_kept = final_kept.iter().any(|k| k.effective_date() == eff);
+                let collides_kept = final_kept.iter().any(|k| k.effective_date() == eff)
+                    || due_kept.iter().any(|k| k.effective_date() == eff);
                 if collides_regular || collides_kept {
-                    retire_elapsed(&mut updated, ex.nominal);
-                    orphaned.push(OrphanedException {
-                        nominal: ex.nominal,
-                        effective: eff,
-                        amount: ex.amount.unwrap_or(self.amount),
-                        base_amount: self.amount,
-                        note: ex.note.clone(),
-                        skipped: ex.skipped,
-                        replacement_date: None,
-                    });
+                    if source_valid {
+                        retire_elapsed(&mut updated, ex.nominal);
+                        orphaned.push(OrphanedException {
+                            nominal: ex.nominal,
+                            effective: eff,
+                            amount: ex.amount.unwrap_or(self.amount),
+                            base_amount: self.amount,
+                            note: ex.note.clone(),
+                            skipped: ex.skipped,
+                            replacement_date: None,
+                        });
+                    }
                     dropped_any = true;
                 } else {
                     final_kept.push(ex);
@@ -140,15 +162,35 @@ impl IncomeSchedule {
                 break;
             }
         }
-        updated.exceptions.extend(due_kept);
+        // Final collision guard on `due_kept` so `updated.is_valid()` is guaranteed when inputs are valid.
+        let kept_nominals: std::collections::HashSet<Date> = updated
+            .exceptions
+            .iter()
+            .map(|k| k.nominal)
+            .chain(due_kept.iter().map(|k| k.nominal))
+            .collect();
+        for ex in due_kept {
+            let eff = ex.effective_date();
+            let collides_regular = eff != ex.nominal
+                && updated.contains_cadence_slot(eff)
+                && !updated.is_consumed_early(eff)
+                && !updated.has_pending(eff)
+                && !kept_nominals.contains(&eff);
+            let collides_other = updated.exceptions.iter().any(|k| k.effective_date() == eff);
+            if collides_regular || collides_other {
+                retire_elapsed(&mut updated, ex.nominal);
+            } else {
+                updated.exceptions.push(ex);
+            }
+        }
         updated.normalize();
         (updated, orphaned)
     }
 
     /// Whether two schedules have the same source, amount and remaining future pattern
     /// (including phase and end date) from `today` onward.
-    pub fn matches_future_pattern(&self, other: &ScheduleInput, today: Date) -> bool {
-        if !self.is_valid() {
+    pub fn shares_future_pattern(&self, other: &IncomeSchedule, today: Date) -> bool {
+        if !self.is_valid() || !other.is_valid() {
             return false;
         }
         if payees::key(&self.source) != payees::key(&other.source)
@@ -158,19 +200,46 @@ impl IncomeSchedule {
         {
             return false;
         }
-        // Compare remaining unsettled nominal dates (skipping processed_through, consumed_early,
-        // and pending_matches) so duplicates created on payday or after an early-moved payment
-        // are caught cleanly.
+        // For numeric monthly/quarterly/yearly, verify anchor day matches (e.g. Jan 31 vs Jan 30).
+        if matches!(
+            self.cadence,
+            Cadence::Monthly { last_day: false }
+                | Cadence::Quarterly { last_day: false }
+                | Cadence::Yearly { last_day: false }
+        ) && self.first_date.day() != other.first_date.day()
+        {
+            return false;
+        }
         let a_start = self
             .processed_through
             .and_then(|pt| pt.checked_add_days(1))
             .map_or(today, |d| d.max(today));
-        let Some(a_next) = self.first_unsettled_nominal_on_or_after(a_start) else {
+        let b_start = other
+            .processed_through
+            .and_then(|pt| pt.checked_add_days(1))
+            .map_or(today, |d| d.max(today));
+        let (Some(a_next), Some(b_next)) = (
+            self.first_unsettled_nominal_on_or_after(a_start),
+            other.first_unsettled_nominal_on_or_after(b_start),
+        ) else {
             return false;
         };
+        if a_next == b_next {
+            return true;
+        }
+        // Check whether both schedules share the exact same cadence lattice from their first
+        // overlapping unsettled date onward (catches duplicates created on payday, edited on
+        // payday, or created starting on a slot already paid early).
+        let overlap = a_next.max(b_next);
+        self.first_nominal_on_or_after(overlap)
+            .is_some_and(|d| other.first_nominal_on_or_after(overlap) == Some(d))
+    }
+
+    /// Convenience wrapper comparing this schedule against a raw [`ScheduleInput`].
+    pub fn matches_future_pattern(&self, other: &ScheduleInput, today: Date) -> bool {
         let probe = IncomeSchedule {
             id: IncomeScheduleId(0),
-            source: other.source.clone(),
+            source: other.source.trim().to_owned(),
             amount: other.amount,
             cadence: other.cadence,
             first_date: other.first_date,
@@ -180,21 +249,7 @@ impl IncomeSchedule {
             consumed_early: Vec::new(),
             pending_matches: Vec::new(),
         };
-        let Some(b_next) = probe.first_nominal_on_or_after(today) else {
-            return false;
-        };
-        let same_phase = a_next == b_next
-            || (b_next == today && a_start > today && probe.first_nominal_on_or_after(a_start) == Some(a_next));
-        if !same_phase {
-            return false;
-        }
-        // For numeric monthly/quarterly/yearly, also verify anchor day matches (e.g. Jan 31 vs Jan 30).
-        if matches!(self.cadence, Cadence::Monthly { last_day: false } | Cadence::Quarterly { last_day: false } | Cadence::Yearly { last_day: false })
-            && self.first_date.day() != other.first_date.day()
-        {
-            return false;
-        }
-        true
+        self.shares_future_pattern(&probe, today)
     }
 }
 
@@ -218,12 +273,38 @@ impl Data {
         self.income_schedules.iter_mut().find(|s| s.id == id)
     }
 
-    /// Finds an existing schedule with the same source, amount and remaining future pattern.
-    pub fn duplicate_schedule(&self, input: &ScheduleInput, today: Date, except: Option<IncomeScheduleId>) -> Option<IncomeScheduleId> {
+    /// Finds an existing valid, unique-ID schedule sharing the same future pattern as `candidate`.
+    pub fn duplicate_schedule_for(
+        &self,
+        candidate: &IncomeSchedule,
+        today: Date,
+        except: Option<IncomeScheduleId>,
+    ) -> Option<IncomeScheduleId> {
+        let dup_ids = self.duplicate_schedule_ids();
         self.income_schedules
             .iter()
-            .find(|s| Some(s.id) != except && s.matches_future_pattern(input, today))
+            .find(|s| Some(s.id) != except && !dup_ids.contains(&s.id) && s.shares_future_pattern(candidate, today))
             .map(|s| s.id)
+    }
+
+    /// Finds an existing schedule with the same source, amount and remaining future pattern.
+    pub fn duplicate_schedule(&self, input: &ScheduleInput, today: Date, except: Option<IncomeScheduleId>) -> Option<IncomeScheduleId> {
+        let candidate = match except.and_then(|id| self.income_schedule(id)) {
+            Some(ex) => ex.preview_edit(today, input).0,
+            None => IncomeSchedule {
+                id: IncomeScheduleId(0),
+                source: input.source.trim().to_owned(),
+                amount: input.amount,
+                cadence: input.cadence,
+                first_date: input.first_date,
+                end_date: input.end_date,
+                processed_through: None,
+                exceptions: Vec::new(),
+                consumed_early: Vec::new(),
+                pending_matches: Vec::new(),
+            },
+        };
+        self.duplicate_schedule_for(&candidate, today, except)
     }
 
     /// Adds a new schedule (without running due processing; call `process_due_schedules` or
