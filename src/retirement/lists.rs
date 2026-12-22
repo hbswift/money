@@ -125,10 +125,17 @@ impl App {
 
 /// The tick-list: every asset, whether it counts toward retirement, how it is taxed when
 /// money is taken out (a guess until it's set), and what it holds now.
-pub fn accounts(s: &App, k: &Kit, width: f32) -> El {
+pub fn accounts(s: &App, k: &Kit, width: f32, layout: crate::ui::Layout) -> El {
     let (d, sym) = (&s.data, s.symbol());
     let latest = d.latest_snapshot();
-    let wide = width >= 730.0;
+    // What a row leaves its name with the tax choice beside it: the card's padding, the tick,
+    // the choice with its hint, the amount and the gaps between them come off.
+    let name_w = width - 2.0 * crate::ui::SECTION_PAD - 28.0 - 12.0 - (310.0 + 8.0 + 48.0) - 12.0 - 104.0;
+    let fits = |name: &str| rune::text::measure(name, &[], k.ty.text_small, None).0 <= name_w;
+    // In a large window the list shares its row with another, so it is narrower than the page:
+    // a name too long to sit beside the tax choice sends the choices below, as a small window does.
+    let wide = width >= 730.0
+        && (!layout.wide() || d.retirement_accounts().iter().filter(|a| d.counts_toward_retirement(a)).all(|a| fits(&a.name)));
     let total = d.retirement_counted();
     let mut rows: Vec<El> = Vec::new();
     for a in d.retirement_accounts() {

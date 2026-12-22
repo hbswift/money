@@ -65,7 +65,7 @@ fn controls(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
 }
 
 /// The tab's body.
-pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> El {
+pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool, layout: crate::ui::Layout) -> El {
     let d = &s.data;
     let sym = s.symbol();
     let st = &s.networth.portfolio;
@@ -94,7 +94,7 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> El {
     let head = row().w_full().min_h(28.0).gap(14.0).items_center().justify_end().flex_wrap()
         .child(lead)
         .child(trail);
-    let table = groups_table(s, k, &p, by, compact);
+    let table = groups_table(s, k, &p, by, compact, layout);
     let body = if compact {
         table
     } else {
@@ -128,7 +128,7 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> El {
     out.children(review_note(s, k, compact))
 }
 
-fn groups_table(s: &App, k: &Kit, p: &Portfolio, by: By, compact: bool) -> El {
+fn groups_table(s: &App, k: &Kit, p: &Portfolio, by: By, compact: bool, layout: crate::ui::Layout) -> El {
     let sym = s.symbol();
     let shares = by == By::Holding && !compact && p.groups.iter().any(|g| g.quantity.is_some());
     let tracks: Vec<f32> = if shares { vec![1.94, 0.58, 0.55, 0.59, 0.92] } else { vec![1.62, 0.63, 0.64, 1.0] };
@@ -156,6 +156,11 @@ fn groups_table(s: &App, k: &Kit, p: &Portfolio, by: By, compact: bool) -> El {
             names = names.child(text(g.subtitle.clone()).font(k.ty.small).color(k.c.text_muted).single_line().truncate());
         }
         lead = lead.child(names);
+        // Beside the summary the column is narrow: a long name is cut at its cell's edge, not
+        // drawn over the next one.
+        if layout.wide() {
+            lead = lead.w_full();
+        }
         let (key, kind) = (g.key.clone(), g.kind);
         let by_kind = by == By::Kind;
         let label = if by_kind { format!("Show {} holdings", g.label) } else { format!("Show {} across {}", g.label, crate::model::book::plural(g.accounts, "account")) };

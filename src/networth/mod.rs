@@ -314,9 +314,9 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
                     .child(row().grow(1.0).child(rune::text("Saved vs grew").font(crate::ui::theme::SECTION_TITLE).color(k.c.text_base).role("heading")))
                     .child(c)
             });
-            rune::col().w_full().gap(10.0).children(head).child(saved::view(s, k, width < 682.0))
+            rune::col().w_full().gap(10.0).children(head).child(saved::view(s, k, width < 682.0, layout))
         }
-        Tab::Holdings => portfolio::view(s, k, layer, width < 682.0),
+        Tab::Holdings => portfolio::view(s, k, layer, width < 682.0, layout),
     };
     let banner = crate::prices::banner(s, k);
     if beside && let Some(summary) = top_summary.take() {

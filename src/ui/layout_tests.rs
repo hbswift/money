@@ -93,3 +93,62 @@ fn a_payoff_note_fits_its_column_in_a_large_window() {
         assert!(row[1] + row[3] - notes[0][1] - notes[0][3] >= 3.0 * zoom, "{size:?}: clear of the rule, {:?} in {row:?}", notes[0]);
     }
 }
+
+/// Beside the summary or another list a table is narrower than the page: a long name is cut
+/// at its own column and never runs into what is beside it.
+#[test]
+fn long_names_stay_in_their_columns_in_a_large_window() {
+    const LONG: &str = "with a name that is quite exceptionally long";
+    let check = |scene: &str, lengthen: fn(&mut App), row: &str, size: (f32, f32)| {
+        let (_, setup) = crate::scenes().into_iter().find(|(n, _)| *n == scene).unwrap_or_else(|| panic!("{scene}"));
+        let mut app = App::scene(demo::data(), Route::Overview);
+        setup(&mut app);
+        lengthen(&mut app);
+        let mut rt = crate::rune_app().init(move || app).headless_runtime(size, Env::new(false, 1.0));
+        rt.frame(0.0);
+        frames(&mut rt, 3);
+        let all = rt.elements();
+        let mut rows = 0;
+        for r in all.iter().filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with(row) && !k[row.len()..].contains('/'))).map(|e| e.rect) {
+            let within = |e: [f32; 4]| e[1] >= r[1] - 0.5 && e[1] + e[3] <= r[1] + r[3] + 0.5 && e[0] >= r[0] - 0.5;
+            let texts: Vec<_> = all.iter().filter(|e| within(e.rect) && e.text.as_deref().is_some_and(|t| !t.is_empty())).collect();
+            let Some(name) = texts.iter().find(|e| e.text.as_deref().is_some_and(|t| t.contains(LONG))) else { continue };
+            rows += 1;
+            let line = |e: [f32; 4]| e[1] < name.rect[1] + name.rect[3] && e[1] + e[3] > name.rect[1];
+            for t in &texts {
+                if t.rect[0] > name.rect[0] && line(t.rect) {
+                    assert!(name.rect[0] + name.rect[2] <= t.rect[0] + 0.5, "{scene} at {size:?}: {:?} runs into {:?} ({:?}, {:?})", name.text, t.text, name.rect, t.rect);
+                }
+            }
+        }
+        assert!(rows > 0, "{scene} at {size:?}: no long name found");
+    };
+    let accounts = |s: &mut App| s.data.accounts.iter_mut().for_each(|a| a.name = format!("{} {LONG}", a.name));
+    for size in [(1549.0, 1600.0), (2316.0, 1417.0)] {
+        check("networth-holdings", |s| s.data.holdings.iter_mut().for_each(|h| h.name = format!("{} {LONG}", h.name)), "networth/portfolio/group-", size);
+        check("networth-saved", accounts, "networth/saved/row-", size);
+        check("networth-places", accounts, "networth/account-", size);
+        check("projections", accounts, "projections/account-", size);
+    }
+}
+
+/// Retirement's list has its tax choices beside the accounts while every name fits there; one
+/// that doesn't sends them below, as a small window has them, rather than under a choice.
+#[test]
+fn a_long_account_name_sends_retirements_tax_choices_below() {
+    // Where each tier begins, and the list is at its narrowest.
+    for size in [(1549.0, 900.0), (2030.0, 1100.0)] {
+        for long in [false, true] {
+            let mut app = App::scene(crate::model::demo_more::retiring(), Route::Retirement);
+            let id = app.data.accounts.iter().find(|a| a.name == "Brokerage").map(|a| a.id).unwrap_or_else(|| panic!("Brokerage"));
+            if long {
+                app.data.accounts.iter_mut().filter(|a| a.id == id).for_each(|a| a.name = "Brokerage with a name that is as long as an account name can".into());
+            }
+            let mut rt = crate::rune_app().init(move || app).headless_runtime(size, Env::new(false, 1.0));
+            rt.frame(0.0);
+            frames(&mut rt, 3);
+            let (tick, tax) = (rect(&rt, &format!("retirement/account-{id}/counts")), rect(&rt, &format!("retirement/account-{id}/tax")));
+            assert_eq!(tax[1] >= tick[1] + tick[3], long, "{size:?}, a long name {long}: {tax:?} by {tick:?}");
+        }
+    }
+}

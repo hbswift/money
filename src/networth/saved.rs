@@ -50,7 +50,7 @@ pub fn controls(s: &App, k: &Kit, layer: &mut Vec<El>) -> Option<El> {
 }
 
 /// The tab's body.
-pub fn view(s: &App, k: &Kit, compact: bool) -> El {
+pub fn view(s: &App, k: &Kit, compact: bool, layout: crate::ui::Layout) -> El {
     let d = &s.data;
     let sym = s.symbol();
     if d.snapshots.len() < 2 {
@@ -110,6 +110,8 @@ pub fn view(s: &App, k: &Kit, compact: bool) -> El {
             .child(text(a.name.clone()).font(theme::body(13.1, 505.0, 18.0)).color(k.c.text_base).single_line().truncate().shrink().min_w(0.0))
             .children(r.liability.then(|| text("Debt").font(k.ty.small).color(k.c.text_muted)))
             .children(a.archived.then(|| text("Archived").font(k.ty.small).color(k.c.text_muted)));
+        // Beside the summary a long name is cut at its cell's edge, not drawn over the amounts.
+        let name = if layout.wide() { name.w_full() } else { name };
         table = table.child(row().key(format!("networth/saved/row-{}", a.id)).w_full().h(row_h).gap(11.0).px(10.0).items_center()
             .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak).label(row_words(d, r, sym))
             .child(cell(0, name, false))
