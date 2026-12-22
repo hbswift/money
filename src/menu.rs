@@ -111,7 +111,7 @@ pub fn dialog_open(s: &App) -> bool {
         || s.expenses.dialog_open()
         || s.cashflow.dialog_open()
         || s.csv.dialog_open()
-        || s.goto.is_some()
+        || s.goto.open
         || s.projections.dialog_open()
         || s.backups.dialog_open()
         || s.pay.dialog_open()
@@ -129,8 +129,8 @@ pub fn run(s: &mut App, command: &Command, tx: &mut Tx) {
 }
 
 fn run_if_ready(s: &mut App, command: &Command, tx: &mut Tx) {
-    if s.goto.is_some() && command.id == GO_TO {
-        s.goto = None;
+    if s.goto.open && command.id == GO_TO {
+        s.goto.open = false;
     } else if !dialog_open(s) {
         (command.run)(s, tx);
         s.land_switch(tx);

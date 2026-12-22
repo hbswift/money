@@ -144,9 +144,11 @@ pub fn matches(query: &str) -> Vec<usize> {
     found.into_iter().map(|(.., i)| i).collect()
 }
 
-/// The palette while it is open.
+/// The palette. Its state outlives it: a focused field may ask for its text once more after
+/// it has closed, which mustn't open it again.
 #[derive(Default)]
-pub struct Palette {
+pub struct Ui {
+    pub open: bool,
     pub query: TextEdit,
     /// The highlighted row, a position in what [`matches`] finds.
     pub at: usize,
@@ -169,12 +171,12 @@ impl App {
     /// View › Go To…: the palette, with everything listed and the field ready to type in.
     pub fn open_go_to(&mut self) {
         self.books.switcher_open = false;
-        self.goto = Some(Palette::default());
+        self.goto = Ui { open: true, ..Ui::default() };
     }
 
     /// Closes the palette and goes to `place`, landing at once wherever that is.
     pub fn go_to(&mut self, place: usize, tx: &mut Tx) {
-        self.goto = None;
+        self.goto.open = false;
         if let Some(p) = PLACES.get(place) {
             (p.go)(self, tx);
         }
@@ -185,7 +187,10 @@ impl App {
 
 /// The arrows and Return, before the field sees them. Escape is the panel's.
 fn on_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    let Some(p) = s.goto.as_mut().filter(|_| ev.mods == Mods::default()) else { return false };
+    if ev.mods != Mods::default() {
+        return false;
+    }
+    let p = &mut s.goto;
     let step = match ev.key {
         Key::Down => 1,
         Key::Up => -1,
@@ -207,7 +212,10 @@ fn on_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 pub fn view(s: &App, cx: &Cx<App>, k: &Kit, layer: &mut Vec<El>) {
-    let Some(p) = &s.goto else { return };
+    let p = &s.goto;
+    if !p.open {
+        return;
+    }
     let (window_w, window_h) = cx.window_size();
     let found = matches(&p.query.text);
     let input = TextInput::new(&p.query).plain().width(None).height(FIELD_H).text_style(theme::body(16.0, 450.0, 22.0))
@@ -215,9 +223,9 @@ pub fn view(s: &App, cx: &Cx<App>, k: &Kit, layer: &mut Vec<El>) {
         .leading_icon(&icons::SEARCH).leading_icon_size(17.0)
         .active_descendant(found.get(p.at).map(|i| row_key(*i)))
         .autofocus()
-        .on_edit(|s: &mut App| &mut s.goto.get_or_insert_default().query)
+        .on_edit(|s: &mut App| &mut s.goto.query)
         .on_change(|s: &mut App, tx: &mut Tx| {
-            s.goto.get_or_insert_default().at = 0;
+            s.goto.at = 0;
             tx.scroll_to_instant(LIST, 0.0, 0.0);
         })
         .build(k).key(FIELD);
@@ -248,7 +256,7 @@ pub fn view(s: &App, cx: &Cx<App>, k: &Kit, layer: &mut Vec<El>) {
         .scrim(el().fill(k.c.scrim))
         .layer_box(col().items_center().pt(top))
         .content(k.elevate(panel, &k.elevation.overlay))
-        .on_close_tx(|s: &mut App, _: &mut Tx| s.goto = None)
+        .on_close_tx(|s: &mut App, _: &mut Tx| s.goto.open = false)
         .build(layer);
 }
 
@@ -269,11 +277,10 @@ fn place_row(k: &Kit, i: usize, highlighted: bool) -> El {
 /// The palette over `s`'s screen, with `query` typed.
 fn typed(s: &mut App, query: &str) {
     s.open_go_to();
-    if let Some(p) = &mut s.goto {
-        p.query = TextEdit::new(query);
-        p.query.set_caret(query.len());
-        p.query.focused = true;
-    }
+    let p = &mut s.goto;
+    p.query = TextEdit::new(query);
+    p.query.set_caret(query.len());
+    p.query.focused = true;
 }
 
 pub const SCENES: &[Scene] = &[
@@ -288,9 +295,7 @@ pub const SCENES: &[Scene] = &[
     ("goto-page", |s| {
         *s = crate::books::scenes::family(Route::Expenses);
         typed(s, "net w");
-        if let Some(p) = &mut s.goto {
-            p.at = 3;
-        }
+        s.goto.at = 3;
     }),
     ("goto-none", |s| {
         *s = crate::books::scenes::family(Route::CashFlow);

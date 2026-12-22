@@ -793,14 +793,12 @@ fn go_to_lands_at_once() {
     for (i, place) in crate::goto::PLACES.iter().enumerate() {
         arrange(&mut rt, move |s, _| {
             s.open_go_to();
-            if let Some(p) = &mut s.goto {
-                p.at = i;
-            }
+            s.goto.at = i;
         });
         rt.key(KeyEvent::from(Key::Enter));
         rt.physical_input(rune::PhysicalInput::Modifiers(Mods::NONE));
         rt.frame(DT);
-        assert!(rt.state.goto.is_none(), "{}", place.id);
+        assert!(!rt.state.goto.open, "{}", place.id);
         assert_lands(&mut rt, place.id);
     }
     arrange(&mut rt, |s, _| s.open_go_to());
@@ -813,27 +811,27 @@ fn go_to_lands_at_once() {
 #[test]
 fn escape_lands_at_once() {
     let held = || App::scene(household::with_goals(crate::model::demo_more::held()), Route::NetWorth);
-    let brokerage = |s: &App| s.data.accounts.iter().find(|a| a.name == "Brokerage").map(|a| a.id);
     let mut rt = start_with(held());
-    let steps: [(&str, Box<dyn Fn(&mut App, &mut rune::Tx)>); 6] = [
-        ("an account", Box::new(move |s, _| s.networth.account = brokerage(s))),
-        ("a tier", Box::new(|s, _| s.networth.overview_page = Some(crate::networth::OverviewPage::Tier(crate::model::tiers::Tier::Liquid)))),
-        ("a goal", Box::new(|s, _| {
+    type Setup = fn(&mut App, &mut rune::Tx);
+    let steps: [(&str, Setup); 6] = [
+        ("an account", |s, _| s.networth.account = s.data.accounts.iter().find(|a| a.name == "Brokerage").map(|a| a.id)),
+        ("a tier", |s, _| s.networth.overview_page = Some(crate::networth::OverviewPage::Tier(crate::model::tiers::Tier::Liquid))),
+        ("a goal", |s, _| {
             s.navigate(Route::Projections);
             s.set_projections_view(crate::projections::View::Goals);
             s.projections.goals.open = s.data.goals.first().map(|g| g.id);
-        })),
-        ("Backups", Box::new(|s, tx| s.open_backups(false, tx))),
-        ("a budget's bills", Box::new(|s, _| {
+        }),
+        ("Backups", |s, tx| s.open_backups(false, tx)),
+        ("a budget's bills", |s, _| {
             s.navigate(Route::Expenses);
             let c = s.data.categories.first().map(|c| c.id);
             let span = s.data.window(crate::model::periods::Choice::Last12, s.today).full;
             s.start_drill(c, span);
-        })),
-        ("a category", Box::new(|s, _| {
+        }),
+        ("a category", |s, _| {
             s.navigate(Route::Expenses);
             s.expenses.category = s.data.bills.last().map(|b| b.category);
-        })),
+        }),
     ];
     for (what, setup) in steps {
         arrange(&mut rt, setup);

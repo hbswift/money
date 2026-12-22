@@ -24,7 +24,7 @@ fn command_k(rt: &mut Runtime<App>) {
 fn opened(app: App) -> Runtime<App> {
     let mut rt = start(app);
     command_k(&mut rt);
-    assert!(rt.state.goto.is_some());
+    assert!(rt.state.goto.open);
     rt
 }
 
@@ -115,7 +115,7 @@ fn by_keyboard() {
     assert_eq!(highlighted(&rt).as_deref(), Some("goto/place-pay"));
     press(&mut rt, Key::Down);
     press(&mut rt, Key::Enter);
-    assert!(rt.state.goto.is_none());
+    assert!(!rt.state.goto.open);
     assert_eq!(rt.state.route, Route::Expenses);
     assert!(rt.state.expenses.payees_tab);
     assert_eq!(rt.state.unlanded, 0);
@@ -124,19 +124,23 @@ fn by_keyboard() {
     assert!(tabs.1 > 0.0 && tabs.1 < crate::shell::WINDOW_SIZE.1, "the tab it went to is in view: {tabs:?}");
     // Nothing found: said, and Return does nothing.
     command_k(&mut rt);
-    assert_eq!(rt.state.goto.as_ref().map(|p| p.query.text.as_str()), Some(""), "it opens empty again");
+    assert!(rt.state.goto.open && rt.state.goto.query.text.is_empty(), "it opens empty again");
     type_text(&mut rt, "costco");
     assert!(shows_text(&rt.accessibility_json(), "Nothing matches \u{201c}costco\u{201d}"));
     press(&mut rt, Key::Enter);
     press(&mut rt, Key::Down);
-    assert!(rt.state.goto.is_some() && rt.state.expenses.form.is_none());
+    assert!(rt.state.goto.open && rt.state.expenses.form.is_none());
     // Escape closes it, leaving the page as it was; so does ⌘K again.
     press(&mut rt, Key::Escape);
     frames(&mut rt, 30);
-    assert!(rt.state.goto.is_none() && rt.state.expenses.payees_tab);
+    assert!(!rt.state.goto.open && rt.state.expenses.payees_tab);
+    // A field asks for its text again after it closes: that never opens it.
+    rt.update(|s, _| s.goto.query = rune::TextEdit::new("late"));
+    frames(&mut rt, 3);
+    assert!(!rt.state.goto.open);
     command_k(&mut rt);
     command_k(&mut rt);
-    assert!(rt.state.goto.is_none());
+    assert!(!rt.state.goto.open);
 }
 
 #[test]
@@ -147,10 +151,10 @@ fn by_mouse() {
     rt.pointer_move(x, y);
     rt.pointer_down(x, y);
     frames(&mut rt, 5);
-    assert!(focused_key(&rt).is_some() && rt.state.goto.is_some());
+    assert!(focused_key(&rt).is_some() && rt.state.goto.open);
     rt.pointer_up(x, y);
     rt.frame(DT);
-    assert!(rt.state.goto.is_none());
+    assert!(!rt.state.goto.open);
     assert_eq!((rt.state.route, rt.state.networth.tab), (Route::NetWorth, crate::networth::Tab::Accounts));
     assert_eq!(rt.state.unlanded, 0);
     // A press outside closes it and goes nowhere.
@@ -159,7 +163,7 @@ fn by_mouse() {
     rt.pointer_down(20.0, 740.0);
     rt.pointer_up(20.0, 740.0);
     frames(&mut rt, 30);
-    assert!(rt.state.goto.is_none());
+    assert!(!rt.state.goto.open);
     assert_eq!(rt.state.networth.tab, crate::networth::Tab::Accounts);
 }
 
@@ -214,11 +218,7 @@ fn every_place_lands_on_its_page_and_tab_at_its_start() {
     };
     for (i, place) in PLACES.iter().enumerate() {
         let mut rt = opened(app());
-        rt.update(move |s, _| {
-            if let Some(p) = &mut s.goto {
-                p.at = i;
-            }
-        });
+        rt.update(move |s, _| s.goto.at = i);
         frames(&mut rt, 2);
         rt.key(KeyEvent::from(Key::Enter));
         rt.physical_input(PhysicalInput::Modifiers(Mods::NONE));
@@ -250,7 +250,7 @@ fn before_a_first_snapshot_net_worths_tabs_go_to_net_worth() {
 fn it_waits_as_the_other_commands_do_and_holds_them_back() {
     let closed = |rt: &mut Runtime<App>, what: &str| {
         command_k(rt);
-        assert!(rt.state.goto.is_none(), "{what}");
+        assert!(!rt.state.goto.open, "{what}");
     };
     // A dialog, the first-launch screen, a book job under way, a locked book.
     let mut rt = start(App::scene(demo::data(), Route::Expenses));
@@ -274,7 +274,7 @@ fn it_waits_as_the_other_commands_do_and_holds_them_back() {
     frames(&mut rt, 2);
     assert_eq!(rt.state.route, Route::Overview);
     rt.update(|s, _| s.show_locked("Home".into(), Default::default(), Default::default(), false));
-    assert!(rt.state.goto.is_none());
+    assert!(!rt.state.goto.open);
 }
 
 #[test]
