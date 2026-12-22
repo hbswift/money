@@ -92,7 +92,10 @@ pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &crate::model::
         let order = if ui.bills.sort() == Some(("date", SortDir::Ascending)) { "oldest first" } else { "newest first" };
         let count_el = (ui.payee.is_none()).then(|| text(count.clone()).font(k.ty.small).color(k.c.text_muted)
             .label(format!("{count} {within} \u{b7} {order}")).single_line());
-        let actions_el = current.is_some().then(|| actions(k, current));
+        // Beside the charts Edit and Delete stay under the list, off until a bill is chosen: in
+        // the header they would wrap it, moving the rows from under a double-click.
+        let under = layout.wide();
+        let actions_el = (current.is_some() && !under).then(|| actions(k, current));
         let mut controls = vec![filter(s, d, k, layer, w)];
         controls.extend(tags);
         controls.push(search(s, k));
@@ -123,7 +126,7 @@ pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &crate::model::
         let mut hint = row().w_full().items_center().gap(8.0)
             .child(text("Select a bill to edit or delete it. Double-click or press Return to edit.")
                 .font(k.ty.small).color(k.c.text_muted).wrap().shrink().min_w(0.0).grow(1.0));
-        if current.is_none() { hint = hint.child(actions(k, None)); }
+        if current.is_none() || under { hint = hint.child(actions(k, current)); }
         (head, list.child(hint))
     };
     lower(10.0).child(head).child(body)

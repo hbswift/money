@@ -41,6 +41,8 @@ mod tests;
 mod drill_tests;
 #[cfg(test)]
 mod toolbar_tests;
+#[cfg(test)]
+mod wide_tests;
 
 use rune::{Cx, El, Tx, row};
 use rune_kit::{Kit, SegmentedControl, SelectState, TableState};
