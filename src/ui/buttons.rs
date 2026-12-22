@@ -16,9 +16,10 @@
 //! own ink in every variant, state and theme. `.leading(rune::icon(..).color(..))` with a fixed
 //! colour is how a primary button ended up with a near-invisible dark icon on its dark fill.
 //!
-//! Labels: an action that opens a dialog asking for more ends in an ellipsis (`Edit`,
-//! `Delete`, `Rename`), as on the Mac; one that acts at once doesn't (`Duplicate`, `Reset`).
-//! Dialog buttons come from `FormDialog` / `ConfirmDialog`.
+//! Labels: no button or link in the window ends in an ellipsis, whether it opens a dialog
+//! (`Edit`, `Delete`, `Rename`) or acts at once (`Duplicate`, `Reset`). An ellipsis is for menu
+//! rows that ask for more ("Choose dates…"), words for work under way ("Importing…") and
+//! placeholders ("Choose…"). Dialog buttons come from `FormDialog` / `ConfirmDialog`.
 
 use rune::{Cursor, El, Shadow, Tx, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit};

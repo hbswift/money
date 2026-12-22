@@ -172,7 +172,9 @@ revision `8aed060e62bc`.
   `LEVEL` from 7 to 8, `VERSION` stays 2):
   1. **Placement.** **Overview** is the first tab in Net worth's fixed view row (`Overview /
      Accounts / Snapshots / Saved vs grew / Holdings`) and is what Net worth opens on. The
-     existing summary block and net-worth history chart stay above all five main tabs.
+     existing summary block and net-worth history chart stay above all five main tabs; in a
+     large window (`Layout::wide`) they stand beside the tab's contents instead (on Overview
+     the chart sits over the rings, beside the figures).
   2. **Membership.** Each account starts from its category's default group (`Tier::Liquid`,
      `Investable`, `Total`) and any single account can be overridden.
   3. **Debts.** Credit cards come off all three figures; mortgages, loans and other
@@ -1561,8 +1563,9 @@ Update balances): an overdrawn account, or a debt in credit (a card paid over). 
 below zero is the lender owing you: it is written as a credit ("$120.00 credit") in the
 ordinary ink, never with a minus or in the loss colour, and it raises net worth.
 The screen shows current assets, liabilities and net worth; the change since the previous snapshot
-(amount and percent) in total and per account; a net-worth-over-time line chart above its five
-tabs (**Overview**, **Accounts**, **Snapshots**, **Saved vs grew**, **Holdings**); and the
+(amount and percent) in total and per account; a net-worth-over-time line chart above what its
+five tabs show, or beside it in a large window (**Overview**, **Accounts**, **Snapshots**,
+**Saved vs grew**, **Holdings**); and the
 snapshot history with edit and delete. **Overview** is the default first tab: for the latest
 snapshot it shows **Liquid**, **Investable** and **Total** net worth (with a one-line summary of
 the active debt rule and clickable drill-down pages showing the exact equation and every
@@ -2942,7 +2945,7 @@ raises `LEVEL` from 5 to 6, `VERSION` stays 2):
 - **Fixed view row and summary continuity:** `Overview` is segment 0 of Net worth's fixed
   view row (`Overview / Accounts / Snapshots / Saved vs grew / Holdings`) with accessible
   description `"Net worth overview"`; the existing summary block and history chart remain
-  above all five tabs. When viewing the latest snapshot on Overview, the headline
+  above all five tabs (beside their contents in a large window, `Layout::wide`). When viewing the latest snapshot on Overview, the headline
   `Total net worth on {date}` is a clickable drill-down into Total net worth.
 - **Wire invariants with `serde_ignored` preserved:** `Account` deserializes through a
   private `RawAccount` struct so `books::folder` still catches unfamiliar fields via
@@ -2952,6 +2955,27 @@ raises `LEVEL` from 5 to 6, `VERSION` stays 2):
 - **Single-modal child flow:** opening `Net worth choices` from Add account or Edit account
   unmounts the parent dialog while preserving its draft, applies changes on `Apply`, and
   restores the parent on close so only one modal is active at a time.
+
+**Decided in council round 1 of the large windows, Esc and Go to** (21 December 2026; no
+saved field, `LEVEL` stays 8; every change tested):
+
+- **Choosing a row moves nothing.** In the wide layout the bill list's Edit and Delete stay
+  under the list, off until a bill is chosen: in its half-width header they wrapped it, and a
+  double-click's second press landed on the row above. Below the wide tier they still join
+  the header. An action for a chosen row never goes where it can change the height above it.
+- **Go to offers only what can be reached**: no Backups in a data folder this copy can only
+  read, as in Settings (`App::places`; `open_backups` stays on Settings). Expenses and
+  Spending go to the page's top, on the lower tab last chosen. **Opening it shuts every menu,
+  list and note a page can have open** (`App::close_menus`: add a new page-level one there),
+  and touches nothing typed or chosen.
+- **Escape undoes only what the page shows**: nothing on Schedules once every schedule has
+  ended (no filters there), except a month's drill from Next 12 months, which that page now
+  has its `‹ Next 12 months` link for too; no payee search on Recurring bills with no bills.
+- **Long names beside another column** are cut at their own (Holdings, Saved vs grew: wide
+  layout only); in Retirement's list one too long to sit beside the tax choice sends the
+  choices below, as in a small window.
+- **A Select's placeholder keeps its "…"** ("Choose…"), like progress words and menu rows. The
+  growing-debt warning names Assumptions rather than "below", which it may be beside.
 
 ## Quality bar
 
