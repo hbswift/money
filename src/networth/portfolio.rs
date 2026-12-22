@@ -64,6 +64,12 @@ fn controls(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     row().gap(13.0).items_center().child(by).child(add)
 }
 
+/// The ring's column and the gap between it and the table.
+const RING_W: f32 = 225.0;
+const RING_GAP: f32 = 32.0;
+/// The least a holding's name keeps beside its figures in a large window.
+const NAME_MIN_W: f32 = 96.0;
+
 /// The tab's body.
 pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool, layout: crate::ui::Layout) -> El {
     let d = &s.data;
@@ -104,14 +110,14 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool, layout: crate:
         // One decimal at K scale on this large ring ($116.5K); compact otherwise.
         let centre = if !p.total.is_positive() { "\u{2014}".into() } else { crate::model::portfolio::ring_centre(p.total, sym) };
         let words: Vec<String> = p.groups.iter().map(|g| format!("{}, {}, {}", g.label, g.value.format(sym), weight_words(&p, g.value))).collect();
-        let chart = col().w(225.0).center().role("img").label(format!("Current holdings, {} in {}", p.total.format(sym), crate::model::book::plural(p.accounts, "account")))
+        let chart = col().w(RING_W).center().role("img").label(format!("Current holdings, {} in {}", p.total.format(sym), crate::model::book::plural(p.accounts, "account")))
             .help(words.join("; "))
             .child(col().size(size, size).center()
                 .children((!parts.is_empty()).then(|| ring(&parts, size, size * 0.114).absolute(0.0, 0.0)))
                 .child(text(centre).font(theme::display(26.0)).color(k.c.text_base).single_line())
                 .child(text(format!("in {}", crate::model::book::plural(p.accounts, "account"))).font(k.ty.small).color(k.c.text_muted).mt(3.0)));
         // Beside a short table the ring is centred (as drawn); beside a long one it stays at its top.
-        let r = row().w_full().gap(32.0);
+        let r = row().w_full().gap(RING_GAP);
         let r = if p.groups.len() > 6 { r.items_start() } else { r.items_center() };
         r.child(chart).child(table.grow(1.0).w(0.0))
     };
@@ -133,18 +139,37 @@ fn groups_table(s: &App, k: &Kit, p: &Portfolio, by: By, compact: bool, layout: 
     let shares = by == By::Holding && !compact && p.groups.iter().any(|g| g.quantity.is_some());
     let tracks: Vec<f32> = if shares { vec![1.94, 0.58, 0.55, 0.59, 0.92] } else { vec![1.62, 0.63, 0.64, 1.0] };
     let label_q = if p.groups.iter().all(|g| g.kind == Some(KindKey::Ticker) || g.quantity.is_none()) { "Shares" } else { "Quantity" };
+    let head_font = theme::body(12.0, 450.0, 17.0);
+    let mut heads = vec![if by == By::Kind { "Kind" } else { "Holding" }, "Accounts"];
+    if shares { heads.push(label_q); }
+    heads.extend(["Weight", "Value"]);
+    let quantity = |g: &Group| g.quantity.map_or_else(|| "\u{2014}".to_owned(), quantity_words);
+    // Beside the summary the columns are narrow: a long quantity or amount takes what it needs
+    // from the name's column, in the header and every row alike.
+    let widths = layout.wide().then(|| {
+        use crate::ui::layout::{text_width, tracks as fit, widest_figure};
+        let widest = |font, words: &dyn Fn(&Group) -> String| widest_figure(p.groups.iter().map(words), font);
+        let figures = k.ty.ui;
+        let mut needs = vec![NAME_MIN_W, widest(figures, &|g| g.accounts.to_string())];
+        if shares { needs.push(widest(figures, &quantity)); }
+        needs.push(widest(figures, &|g| weight_words(p, g.value)));
+        needs.push(widest(k.ty.ui_medium, &|g| g.value.format(sym)));
+        for (need, head) in needs.iter_mut().zip(&heads) { *need = need.max(text_width(head, head_font)); }
+        let table_w = layout.width - super::summary::column(layout) - layout.gap() - RING_W - RING_GAP;
+        fit(table_w - 9.0 * heads.len() as f32 - 13.0, &tracks, &needs)
+    });
     let cell = |i: usize, e: El, end: bool| {
-        let c = row().grow(tracks[i]).w(0.0).min_w(0.0).items_center();
+        let c = match &widths {
+            Some(w) if i > 0 => row().w(w[i]),
+            Some(_) => row().grow(1.0).w(0.0),
+            None => row().grow(tracks[i]).w(0.0),
+        }.min_w(0.0).items_center();
         (if end { c.justify_end() } else { c }).child(e)
     };
-    let small = |w: &str| text(w.to_owned()).font(theme::body(12.0, 450.0, 17.0)).color(k.c.text_muted).single_line();
-    let mut heads = vec![small(if by == By::Kind { "Kind" } else { "Holding" }), small("Accounts")];
-    if shares { heads.push(small(label_q)); }
-    heads.push(small("Weight"));
-    heads.push(small("Value"));
+    let small = |w: &str| text(w.to_owned()).font(head_font).color(k.c.text_muted).single_line();
     let mut h = row().w_full().h(if compact { 26.0 } else { 30.0 }).gap(9.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak);
     for (i, e) in heads.into_iter().enumerate() {
-        h = h.child(cell(i, e, i > 0));
+        h = h.child(cell(i, small(e), i > 0));
     }
     let mut t = col().key("networth/portfolio/table").w_full().role("table").label("Current holdings").child(h.child(el().w(13.0)));
     let row_h = if compact { 31.0 } else { 53.0 };
@@ -172,7 +197,7 @@ fn groups_table(s: &App, k: &Kit, p: &Portfolio, by: By, compact: bool, layout: 
             .child(cell(1, text(g.accounts.to_string()).font(theme::tabular(k.ty.ui)).color(k.c.text_base), true));
         let mut n = 2;
         if shares {
-            r = r.child(cell(n, text(g.quantity.map_or_else(|| "\u{2014}".to_owned(), quantity_words)).font(theme::tabular(k.ty.ui)).color(k.c.text_base), true));
+            r = r.child(cell(n, text(quantity(g)).font(theme::tabular(k.ty.ui)).color(k.c.text_base), true));
             n += 1;
         }
         r = r.child(cell(n, text(weight_words(p, g.value)).font(theme::tabular(k.ty.ui)).color(k.c.text_muted), true))

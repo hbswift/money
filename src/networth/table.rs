@@ -59,13 +59,15 @@ pub struct Fit {
     amount: f32,
     change: f32,
     pub row_extra: f32,
+    /// Beside the summary, in a large window.
+    beside: bool,
 }
 
 impl Fit {
     pub fn for_width(w: f32, layout: crate::ui::Layout) -> Fit {
         let (amount, change) = if w >= 890.0 { (133.0, 126.0) } else if w >= 555.0 { (112.0, 106.0) } else { (103.0, 99.0) };
         let row_extra = layout.size(0.0, 17.0);
-        Fit { trend: w >= 820.0, pct: w >= 700.0, amount: amount + row_extra, change: change + row_extra, row_extra }
+        Fit { trend: w >= 820.0, pct: w >= 700.0, amount: amount + row_extra, change: change + row_extra, row_extra, beside: layout.wide() }
     }
 }
 
@@ -263,7 +265,10 @@ fn account_row(s: &App, k: &Kit, c: &Cols, a: &Account, (from, to, carried): (Op
         // In the compact table keep the status visible beside a long name.
         name = name.child(text("archived").font(k.ty.small).color(k.c.text_muted).single_line());
     } else if c.fit.pct && !a.name.to_lowercase().contains(&kind.to_lowercase()) {
-        name = name.child(text(kind.clone()).font(k.ty.small).color(k.c.text_muted).single_line().truncate().shrink_by(5.0).min_w(0.0));
+        let words = text(kind.clone()).font(k.ty.small).color(k.c.text_muted).single_line();
+        // Beside the summary the name's column is narrow: a long name ends early and what it
+        // is, and that it is archived, stay readable.
+        name = name.child(if c.fit.beside { words } else { words.truncate().shrink_by(5.0).min_w(0.0) });
     }
     let trend = c.fit.trend.then(|| {
         let values: Vec<f64> = s.data.balance_trend(a.id, c.to, 12).iter().map(|m| m.to_units_f64()).collect();

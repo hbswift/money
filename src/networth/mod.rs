@@ -307,7 +307,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
                 .children(table::pickers(s, k, layer, fit));
             rune::col().w_full().gap(10.0).child(head).child(table::view(s, k, fit))
         }
-        Tab::Snapshots => history::view(s, k),
+        Tab::Snapshots => history::view(s, k, layout),
         Tab::Saved => {
             let head = saved::controls(s, k, layer).map(|c| {
                 row().key("networth/saved-head").w_full().min_h(28.0).gap(12.0).items_center().justify_end().flex_wrap()
