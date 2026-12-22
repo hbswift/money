@@ -22,13 +22,14 @@ pub struct EmptyState {
     action: Option<Action>,
     before: Option<Action>,
     glyph: Option<&'static Icon>,
+    below: Option<El>,
     short: bool,
     on_return: bool,
 }
 
 impl EmptyState {
     pub fn new(title: impl Into<String>, message: impl Into<String>) -> EmptyState {
-        EmptyState { title: title.into(), message: message.into(), icon: None, action: None, before: None, glyph: None, short: false, on_return: false }
+        EmptyState { title: title.into(), message: message.into(), icon: None, action: None, before: None, glyph: None, below: None, short: false, on_return: false }
     }
 
     /// Lets Return activate the primary button while focused (opt-in so dialogs using
@@ -83,6 +84,12 @@ impl EmptyState {
         self
     }
 
+    /// Something under the buttons: a link back to where the page was opened from.
+    pub fn below(mut self, link: Option<El>) -> Self {
+        self.below = link;
+        self
+    }
+
     /// The shorter panel (30 points above and below, not 48), inside a section.
     pub fn short(mut self) -> Self {
         self.short = true;
@@ -107,6 +114,7 @@ impl EmptyState {
         if self.action.is_some() || self.before.is_some() {
             body = body.child(row().pt(6.0).gap(10.0).children(self.before.map(|b| b(k))).children(self.action.map(|a| a(k))));
         }
+        body = body.children(self.below);
         col()
             .w_full()
             .items_center()

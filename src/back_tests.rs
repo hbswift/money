@@ -241,6 +241,33 @@ fn a_filter_the_page_does_not_show_is_left_alone() {
         assert_eq!((ui.view, ui.schedules_drill.is_some()), (crate::cashflow::View::Next12Months, false));
         assert_eq!(rt.state.unlanded, 0);
     }
+    // Its last schedule deleted instead: the same, over the empty page.
+    for by_key in [true, false] {
+        let mut app = scene("cashflow-schedules-december");
+        app.data.income_schedules.truncate(1);
+        let mut rt = start(app);
+        rt.update(|s, _| {
+            s.cashflow.schedule_delete = s.data.income_schedules.first().map(|sc| sc.id);
+            s.confirm_delete_schedule();
+        });
+        frames(&mut rt, 3);
+        assert!(rt.state.data.income_schedules.is_empty() && rt.find("cashflow/schedules/empty").is_some());
+        if by_key {
+            undoes(&mut rt, &[Step::ScheduleDrill]);
+        } else {
+            rt.click("cashflow/upcoming/back-ahead");
+            frames(&mut rt, 3);
+        }
+        let ui = &rt.state.cashflow;
+        assert_eq!((ui.view, ui.schedules_drill.is_some()), (crate::cashflow::View::Next12Months, false));
+        assert_eq!(rt.state.unlanded, 0);
+    }
+    // Without a drill the empty page has nowhere to go back to.
+    let mut app = scene("cashflow-schedules-empty");
+    app.cashflow.schedules_month = Some(day(12, 1));
+    let mut rt = start(app);
+    assert!(rt.find("cashflow/schedules/empty").is_some() && rt.find("cashflow/upcoming/back-ahead").is_none());
+    undoes(&mut rt, &[]);
     let mut app = App::scene(Data::new_file(), Route::Expenses);
     app.set_expenses_view(Expenses::Recurring);
     app.expenses.suggest_search = TextEdit::new("water");

@@ -169,6 +169,8 @@ fn empty_schedules(s: &App, k: &Kit) -> Vec<El> {
     .icon(&icons::CALENDAR)
     .action_icon(&icons::PLUS)
     .action("cashflow/schedules/empty-new", "New schedule", |s: &mut App, tx: &mut Tx| s.open_new_schedule(tx))
+    // Opened from a month of Next 12 months whose last schedule was then deleted: the way back.
+    .below(s.cashflow.schedules_drill.is_some().then(|| super::upcoming_list::back_to_ahead(k)))
     .build(k)
     .key("cashflow/schedules/empty");
 

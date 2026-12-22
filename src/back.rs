@@ -161,9 +161,8 @@ impl App {
                     ui.drill.is_some().then_some(Step::IncomeDrill)
                 }
             }
-            View::Schedules if self.data.income_schedules.is_empty() => None,
-            // Every schedule ended: no list and no filters, only a drill's way back.
-            View::Schedules if self.schedules_ended() => ui.schedules_drill.is_some().then_some(Step::ScheduleDrill),
+            // No schedules, or every one ended: no list and no filters, only a drill's way back.
+            View::Schedules if self.data.income_schedules.is_empty() || self.schedules_ended() => ui.schedules_drill.is_some().then_some(Step::ScheduleDrill),
             View::Schedules if ui.schedules_source.is_some() => Some(Step::ScheduleSource),
             View::Schedules if ui.schedules_drill.is_some() => Some(Step::ScheduleDrill),
             View::Schedules => ui.schedules_month.is_some().then_some(Step::ScheduleMonth),
