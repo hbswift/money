@@ -176,7 +176,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     if layout.expansive() {
         let left_w = ((width - layout.gap()) * 0.49).floor();
         let left = col().gap(layout.gap()).child(lists::accounts(s, k, left_w, layout))
-            .child(lists::incomes(s, k)).child(lists::assumptions(s, k, answer.as_ref()));
+            .child(lists::incomes(s, k, left_w, layout)).child(lists::assumptions(s, k, answer.as_ref()));
         let lower = match &answer {
             Some(a) => layout.columns(left, left_w, lists::years(s, k, a, width - left_w - layout.gap())),
             None => left.w_full().max_w(crate::ui::layout::LIST_MAX),
@@ -186,9 +186,9 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     let mut sections = vec![result];
     if layout.wide() {
         let left = (width * 0.63).round();
-        sections.push(layout.columns(lists::accounts(s, k, left, layout), left, lists::incomes(s, k)));
+        sections.push(layout.columns(lists::accounts(s, k, left, layout), left, lists::incomes(s, k, width - left - layout.gap(), layout)));
     } else {
-        sections.extend([lists::accounts(s, k, width, layout), lists::incomes(s, k)]);
+        sections.extend([lists::accounts(s, k, width, layout), lists::incomes(s, k, width, layout)]);
     }
     if let Some(a) = &answer {
         sections.push(lists::years(s, k, a, width));

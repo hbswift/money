@@ -152,3 +152,78 @@ fn a_long_account_name_sends_retirements_tax_choices_below() {
         }
     }
 }
+
+#[test]
+fn columns_take_what_they_need_from_the_first() {
+    use super::tracks;
+    // Room for every need: the shares stand.
+    assert_eq!(tracks(100.0, &[2.0, 1.0, 1.0], &[10.0, 10.0, 10.0]), [50.0, 25.0, 25.0]);
+    // One needs more: the first gives it up, the others stay.
+    assert_eq!(tracks(100.0, &[2.0, 1.0, 1.0], &[10.0, 40.0, 10.0]), [35.0, 40.0, 25.0]);
+    // Down to its own need, and then the others give what they can spare.
+    assert_eq!(tracks(100.0, &[2.0, 1.0, 1.0], &[30.0, 55.0, 5.0]), [30.0, 55.0, 15.0]);
+    // Always the whole room, and never a width below nothing.
+    assert_eq!(tracks(50.0, &[1.0, 1.0], &[20.0, 60.0]), [0.0, 60.0]);
+}
+
+/// Holdings, beside the summary: a long quantity keeps clear of the Accounts count, and the
+/// heading stays over its column.
+#[test]
+fn a_long_quantity_keeps_clear_of_the_accounts_count() {
+    for (size, text) in [((1549.0, 900.0), TextSize::Default), ((2029.0, 1100.0), TextSize::Default), ((2316.0, 1417.0), TextSize::Largest)] {
+        let (_, setup) = crate::scenes().into_iter().find(|(n, _)| *n == "networth-holdings-metals").unwrap_or_else(|| panic!("scene"));
+        let mut app = App::scene(demo::data(), Route::Overview);
+        setup(&mut app);
+        let gold = app.data.holdings.iter_mut().find(|h| h.metal.is_some()).unwrap_or_else(|| panic!("gold"));
+        gold.unit = crate::model::holdings::WeightUnit::Gram;
+        gold.quantity = crate::model::holdings::Quantity::parse("5000").unwrap_or_else(|e| panic!("{e}"));
+        app.text_size = text;
+        let mut rt = crate::rune_app().init(move || app).headless_runtime(size, Env::new(true, 1.0));
+        rt.frame(0.0);
+        frames(&mut rt, 3);
+        let all = rt.elements();
+        // The table's headings ("Accounts" is a tab too, further up).
+        let of = |words: &str| all.iter().rfind(|e| e.text.as_deref() == Some(words)).unwrap_or_else(|| panic!("{words} at {size:?}"));
+        let quantity = all.iter().find(|e| e.text.as_deref().is_some_and(|t| t.ends_with(".75373284"))).unwrap_or_else(|| panic!("quantity"));
+        let drawn = quantity.text_size.map_or(0.0, |s| s[0]);
+        let end = quantity.rect[0] + quantity.rect[2];
+        let line = |r: [f32; 4]| r[1] < quantity.rect[1] + quantity.rect[3] && r[1] + r[3] > quantity.rect[1];
+        let count = all.iter().find(|e| e.text.as_deref() == Some("1") && line(e.rect) && e.rect[0] < quantity.rect[0]).unwrap_or_else(|| panic!("count"));
+        assert!(count.rect[0] + count.rect[2] + 6.0 <= end - drawn, "{size:?}: {:?} by {:?}", count.rect, quantity.rect);
+        let ends = |e: &rune::ElementInfo| e.rect[0] + e.rect[2];
+        assert!((ends(of("Quantity")) - end).abs() < 1.0 && (ends(of("Accounts")) - ends(count)).abs() < 1.0, "{size:?}: headings over their columns");
+    }
+}
+
+/// Retirement's other income beside the tick-list: when a line starts and how it is taxed is
+/// there in full, under the name when it doesn't fit beside it.
+#[test]
+fn a_couples_other_income_reads_in_full() {
+    let words = "from when you are 67, for life \u{b7} taxed as income";
+    for (size, text) in [((1549.0, 900.0), TextSize::Default), ((1700.0, 900.0), TextSize::Default), ((2030.0, 1100.0), TextSize::Default), ((2316.0, 1417.0), TextSize::Largest)] {
+        let rt = window("retirement-couple", size, text);
+        let id = rt.state.data.retire.incomes[0].id;
+        let row = rect(&rt, &format!("retirement/income-{id}"));
+        let all = rt.elements();
+        let line = all.iter().find(|e| e.text.as_deref().is_some_and(|t| t.ends_with(words))).unwrap_or_else(|| panic!("{size:?}"));
+        assert!(!line.text_cut, "{size:?}: cut");
+        assert!(line.rect[1] >= row[1] && line.rect[1] + line.rect[3] <= row[1] + row[3], "{size:?}: {:?} in {row:?}", line.rect);
+    }
+}
+
+/// Pay's half-page tables: a long bonus name leaves what the bonus is readable, and the coming
+/// years keep their bonuses.
+#[test]
+fn half_a_page_of_pay_loses_no_words() {
+    let (_, setup) = crate::scenes().into_iter().find(|(n, _)| *n == "pay").unwrap_or_else(|| panic!("pay"));
+    let mut app = App::scene(demo::data(), Route::Overview);
+    setup(&mut app);
+    app.data.pay.people[0].bonuses.iter_mut().for_each(|b| b.name = "A bonus with a name as long as any".into());
+    let mut rt = crate::rune_app().init(move || app).headless_runtime((1549.0, 900.0), Env::new(false, 1.0));
+    rt.frame(0.0);
+    frames(&mut rt, 3);
+    let all = rt.elements();
+    for words in ["10% of salary \u{b7} every year", "Bonuses, after"] {
+        assert!(all.iter().any(|e| e.text.as_deref() == Some(words) && !e.text_cut), "{words}");
+    }
+}

@@ -262,8 +262,8 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         } else {
             col().gap(layout.gap()).child(trial).children((people.len() > 1).then(|| summary::household(s, k, tile_w)))
         };
-        let mut left = col().gap(layout.gap()).child(lines).child(future::bonuses(s, k, p, left_w));
-        let mut right = col().gap(layout.gap()).child(side).child(future::years(s, k, p, right_w));
+        let mut left = col().gap(layout.gap()).child(lines).child(future::bonuses(s, k, p, left_w, layout));
+        let mut right = col().gap(layout.gap()).child(side).child(future::years(s, k, p, right_w, layout));
         let past = future::past(s, k, p);
         if paired { right = right.child(past); } else { left = left.child(past); }
         left = left.child(person::explanation(s, k, p, &now));
@@ -279,8 +279,8 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         col().w_full().gap(20.0).child(lines.w_full()).child(side)
     };
     let mut sections = vec![payday, middle.pb(23.0)];
-    sections.push(future::bonuses(s, k, p, width));
-    sections.push(future::years(s, k, p, width));
+    sections.push(future::bonuses(s, k, p, width, layout));
+    sections.push(future::years(s, k, p, width, layout));
     sections.push(future::past(s, k, p));
     sections.push(person::explanation(s, k, p, &now));
     bar.over(page(k, "pay", sections))
