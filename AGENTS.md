@@ -696,6 +696,7 @@ src/testutil.rs        test helpers: TempDir, headless runtime, a11y-tree querie
 src/first_run_tests.rs a new user's first month end to end, quit and reopened
 src/robustness_tests.rs extreme documents, future files, unwritable folders
 src/keyboard_tests.rs  Tab order, dialog focus, accessible names
+src/wide_columns_tests.rs  large windows: no text over its neighbour, cut or clipped
 src/perf_tests.rs      timings with ten years of data (ignored; --profile perf)
 src/model/             pure domain code, no Rune imports, fully unit-tested
   mod.rs               Data (the saved document), Settings, VERSION, normalize, new_id
@@ -804,7 +805,8 @@ src/ui/                shared widgets (see "Shared widgets"), theme, icons, butt
                        (`commas`, for `TextInput::replace_ranges`), and `draw` with its
                        `Prior` (the one call wherever a numeric field's text is set)
                        layout.rs: the page's available measure and the large-window tiers
-                       (`Layout`: wide 1280, expansive 1760, at most 2200)
+                       (`Layout`: wide 1280, expansive 1760, at most 2200), and columns
+                       measured to their figures (`tracks`, `widest_figure`, `words_under`)
 src/overview/          the landing dashboard (net_worth, tiles, month = this month's section,
                        lists, welcome = a new empty book)
 src/networth/          summary block + chart (summary.rs), Overview tab (overview.rs,
@@ -2976,6 +2978,30 @@ saved field, `LEVEL` stays 8; every change tested):
   choices below, as in a small window.
 - **A Select's placeholder keeps its "…"** ("Choose…"), like progress words and menu rows. The
   growing-debt warning names Assumptions rather than "below", which it may be beside.
+
+**Decided in council round 2** (21 December 2026; no saved field, `LEVEL` stays 8; every change
+tested; smaller windows byte-identical): the lists a large window puts beside something else
+are narrower than the page they came from, so there, and only there (`Layout::wide()`):
+
+- **Figures take what they need, in the header, rows and total alike** (`ui::layout::tracks`,
+  `widest_figure`): off the first column named, then off what the others can spare. Off the
+  names in Holdings and the notes in Snapshots, off the bars in Payees, By month and Next 12
+  months. A long name ends in an ellipsis; an amount, a date or a quantity never does. A new
+  list in a side column does the same.
+- **Words that don't fit beside a name go under it, in full** (`ui::layout::words_under`:
+  Retirement's other income, Pay's bonuses), in every row once one needs it. An account's kind
+  and "archived" stay whole beside a long name, "a guess" stays by a tax choice that has moved
+  below, and the coming years keep their "Bonuses, after" column.
+- **The bill list's controls** take the compact two lines (tabs and Export CSV, then the count
+  and filters) when one line can't hold them (`bills::one_line_width`, the count at its
+  widest, so a search or a chosen bill moves nothing). Month by category closes its months up
+  to show a whole year there; figures too wide for that scroll, never overlap.
+- **Go to's "Nothing matches"** wraps in the panel and is cut after three lines.
+- `src/wide_columns_tests.rs` renders every view with a side column at the start of each tier
+  and at the largest text, with long names, nine-digit franc amounts and long quantities, and
+  fails on text over its neighbour, cut or clipped: add a new such view to its `SCENES`.
+- **Known, the same at every size:** Projections' monthly cells clip a long amount behind a wide
+  symbol (`CHF`), and an account page's holdings cut a long quantity or value.
 
 ## Quality bar
 
