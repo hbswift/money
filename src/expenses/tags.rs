@@ -267,6 +267,15 @@ impl App {
         self.expenses.tags.toggle(tag);
         self.expenses.hover = None;
         self.expenses.bills.clear_selection();
+        // With no tag chosen Payees draws no Tags control (over dates with a bill), so
+        // unticking the last one there shuts the menu: left open it would spring up on Bills.
+        let ui = &self.expenses;
+        if ui.payees_tab && !ui.tags.is_active() {
+            let shown = self.data.window(ui.choice(self.today), self.today).full;
+            if self.data.has_bills(shown, ui.scope) {
+                self.expenses.tags_menu = false;
+            }
+        }
     }
 
     pub fn clear_tag_filter(&mut self) {

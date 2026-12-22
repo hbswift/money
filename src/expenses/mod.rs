@@ -34,6 +34,8 @@ mod tables;
 mod tag_input;
 mod tags;
 #[cfg(test)]
+mod tags_menu_tests;
+#[cfg(test)]
 mod tags_tests;
 #[cfg(test)]
 mod tests;

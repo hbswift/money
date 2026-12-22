@@ -127,6 +127,8 @@ impl App {
         self.expenses.view = view;
         self.expenses.linked_only = false;
         self.expenses.hover = None;
+        // A shortcut works over an open Tags menu, and what it shows may have no Tags control.
+        self.expenses.tags_menu = false;
     }
 
     /// All spending or utilities only. Drops a bill-list category filter the new scope hides.
