@@ -225,7 +225,7 @@ pub fn page(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> Vec<El> {
             let mut spoken = format!("Use {} income of {} from {}", r.source_label(), amount.format(s.symbol()), date.short());
             let description = if note.is_empty() { "No note".to_owned() } else { format!("Note \u{201c}{note}\u{201d}") };
             if same_label { spoken.push_str(&format!(", {description}")); }
-            let label = format!("{}  \u{b7}  {}\u{2026}", r.source_label(), r.amount.format(s.symbol()));
+            let label = format!("{}  \u{b7}  {}", r.source_label(), r.amount.format(s.symbol()));
             let button = Button::new(label).variant(ButtonVariant::Neutral).icon(&icons::PLUS)
                 .disabled(crate::ui::edits::locked())
                 .on_press(move |s: &mut App, tx: &mut Tx| s.open_receipt_from(&source, amount, &note, date, tx))
@@ -285,7 +285,7 @@ pub fn page(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> Vec<El> {
             .child(header.child(row().w(amount_w).justify_end().child(small("Amount"))).child(el().w(if compact { 18.0 } else { 27.0 })))
             .child(col().w_full().gap(6.0).items_center().py(18.0)
                 .child(text(words).font(k.ty.ui_medium).color(k.c.text_base))
-                .child(crate::ui::buttons::section_action("Show all sources").on_press(|s: &mut App, _: &mut Tx| s.cashflow.source = None).build(k).key("cashflow/source-all")))
+                .child(crate::ui::buttons::section_action("Show all sources").on_press(|s: &mut App, _: &mut Tx| s.show_all_income_sources()).build(k).key("cashflow/source-all")))
     } else {
         receipts_table(s, k, &shown, &order, compact, visible)
     };
@@ -307,6 +307,13 @@ fn recent_present(s: &App) -> bool {
     !s.data.receipts.is_empty()
 }
 
+impl App {
+    /// Income from every source.
+    pub fn show_all_income_sources(&mut self) {
+        self.cashflow.source = None;
+    }
+}
+
 /// No income in the period (22 / 120): what to record, and the bills that already count.
 pub fn no_income(s: &App, k: &Kit, span: Period, f: &Flow, gaps: &[Gap]) -> Vec<El> {
     let sym = s.symbol();
@@ -318,7 +325,7 @@ pub fn no_income(s: &App, k: &Kit, span: Period, f: &Flow, gaps: &[Gap]) -> Vec<
     };
     let empty = EmptyState::new(format!("No income recorded for {period}"), message)
         .icon(&icons::COINS).short().action_icon(&icons::PLUS)
-        .action("cashflow/empty-add", "Add income\u{2026}", |s: &mut App, tx: &mut Tx| s.open_receipt_form(tx))
+        .action("cashflow/empty-add", "Add income", |s: &mut App, tx: &mut Tx| s.open_receipt_form(tx))
         .build(k).key("cashflow/empty");
     let mut out = vec![empty];
     out.extend(super::loans::notes(s, k, gaps, &[], false));

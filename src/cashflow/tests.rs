@@ -327,7 +327,7 @@ fn a_months_income_is_a_chip_over_the_period_and_source() {
     assert!(rt.state.cashflow.drill.is_none());
 }
 
-/// Astra round 2, 15 (B2, Loan gaps): with several loans linked to nothing, Review loans… lists
+/// Astra round 2, 15 (B2, Loan gaps): with several loans linked to nothing, Review loans lists
 /// them all, each with its own actions; with several loans missing in a month, an edit from
 /// the review keeps the rows left, and the review goes once nothing is left.
 #[test]
@@ -471,7 +471,7 @@ fn a_month_with_nothing_recorded_shows_four_dashes() {
     assert_eq!(seen.get(at + 1).map(String::as_str), Some("\u{2014}"), "{seen:?}");
 }
 
-/// Round 4's follow-up: Review months… stays open while any month in it is still missing a
+/// Round 4's follow-up: Review months stays open while any month in it is still missing a
 /// payment; settling the month it shows moves it to the newest one left, and the last closes
 /// it.
 #[test]

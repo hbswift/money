@@ -363,6 +363,8 @@ fn a_debt_that_grows_is_called_out() {
     frames(&mut rt, 2);
     let tree = rt.accessibility_json();
     assert!(node(&tree, "projections/growing-debts").is_some());
+    // Wherever Assumptions is: below the chart, or beside it in a large window.
+    assert!(shows_text(&tree, "Raise the payment in Assumptions to see it paid off."), "{tree}");
     assert!(shows_text(&tree, "Visa Signature in Conservative"));
     assert!(shows_text(&tree, "Grows every month"));
 }

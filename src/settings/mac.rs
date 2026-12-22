@@ -162,16 +162,16 @@ fn log_file(s: &App, k: &Kit) -> El {
 }
 
 /// "This Mac".
-pub fn this_mac(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
+pub fn this_mac(s: &App, k: &Kit, layer: &mut Vec<El>, pad: f32) -> El {
     card(k)
         .key("settings/mac")
         .px(24.0)
         .pt(18.0)
         .pb(10.0)
         .child(super::heading(k, "This Mac").mb(12.0))
-        .child(line(k, "settings/appearance-line", "Appearance", appearance(s, k)))
-        .child(line(k, "settings/text-size-line", "Text size", text_size(s, k)))
-        .child(line(k, "settings/lock-after-line", "Ask for a book's password again", lock_after(s, k, layer)))
-        .children((!s.folder_read_only()).then(|| line(k, "settings/backups", "Backups", crate::backups::mac_line(s, k))))
-        .child(line(k, "settings/log", "Log file", log_file(s, k)))
+        .child(line(k, pad, "settings/appearance-line", "Appearance", appearance(s, k)))
+        .child(line(k, pad, "settings/text-size-line", "Text size", text_size(s, k)))
+        .child(line(k, pad, "settings/lock-after-line", "Ask for a book's password again", lock_after(s, k, layer)))
+        .children((!s.folder_read_only()).then(|| line(k, pad, "settings/backups", "Backups", crate::backups::mac_line(s, k))))
+        .child(line(k, pad, "settings/log", "Log file", log_file(s, k)))
 }

@@ -1,5 +1,5 @@
 //! The Spending period (B10): the picker beside the title (calendar years, the last 12
-//! months, the last 12 full months, Choose dates…), the Choose dates dialog, and the line
+//! months, the last 12 full months, Choose dates), the Choose dates dialog, and the line
 //! above the figures that names the dates and what changes compare.
 //!
 //! The period is this session's, per open book (`expenses::Ui::period`): nothing of it is
@@ -234,7 +234,7 @@ impl App {
         self.land_switch(tx);
     }
 
-    /// Choose dates…: the dialog, prefilled with the last fixed range or the dates shown.
+    /// Choose dates: the dialog, prefilled with the last fixed range or the dates shown.
     pub fn open_choose_dates(&mut self) {
         self.expenses.period_menu = false;
         let p = self.expenses.last_dates.unwrap_or_else(|| self.expenses.choice(self.today).resolve(self.today));

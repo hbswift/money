@@ -173,6 +173,11 @@ impl MoneyText {
         }
     }
 
+    /// The words [`Self::build`] draws, for a column's need (`ui::layout::widest_figure`).
+    pub fn shown(&self) -> String {
+        self.words(self.compact)
+    }
+
     /// Keep the amount intact in a fixed column. When the number would
     /// get too small, abbreviate it and keep the full amount on hover.
     pub fn column(self, k: &Kit, width: f32) -> El {

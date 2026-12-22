@@ -38,7 +38,7 @@ fn switch(k: &Kit, key: &str, on: bool, label: &str, toggle: Option<Toggle>) -> 
 /// The "Password" line of "This book".
 pub fn password(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     let Some(sec) = s.security() else {
-        let set = small("Set password\u{2026}").disabled(crate::ui::edits::locked()).on_press(|s: &mut App, _: &mut Tx| s.open_password_form(PasswordStep::Set)).build(k).key("settings/set-password");
+        let set = small("Set password").disabled(crate::ui::edits::locked()).on_press(|s: &mut App, _: &mut Tx| s.open_password_form(PasswordStep::Set)).build(k).key("settings/set-password");
         let about = format!("A password encrypts this book's file. One password per book; each book can have its own or none.\n{NO_RECOVERY}");
         return row()
             .gap(10.0)
@@ -54,9 +54,9 @@ pub fn password(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         Some(at) => format!("Encrypted. Unlocked until {} if left idle.", clock_words(at, s.vault_now())),
         None => "Encrypted. Unlock again every time the app opens.".to_owned(),
     };
-    let change = small("Change password\u{2026}").disabled(crate::ui::edits::locked()).on_press(|s: &mut App, _: &mut Tx| s.open_password_form(PasswordStep::Change)).build(k).key("settings/change-password");
+    let change = small("Change password").disabled(crate::ui::edits::locked()).on_press(|s: &mut App, _: &mut Tx| s.open_password_form(PasswordStep::Change)).build(k).key("settings/change-password");
     let remove = crate::ui::buttons::build_danger(
-        crate::ui::buttons::row_danger("Remove password\u{2026}").on_press(|s: &mut App, _: &mut Tx| s.open_password_form(PasswordStep::Remove)),
+        crate::ui::buttons::row_danger("Remove password").on_press(|s: &mut App, _: &mut Tx| s.open_password_form(PasswordStep::Remove)),
         k,
     ).key("settings/remove-password");
     let lock = small("Lock now").icon(&crate::ui::icons::LOCK).on_press(|s: &mut App, _: &mut Tx| s.lock_now()).build(k).key("settings/lock-now");

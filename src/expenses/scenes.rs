@@ -111,6 +111,11 @@ pub const SCENES: &[Scene] = &[
         s.expenses.grid_tab = true;
         s.expenses.grid.select("total");
     }),
+    ("expenses-grid-rolling", |s| {
+        home_scene(s);
+        s.set_spending_period(Choice::Last12);
+        s.expenses.grid_tab = true;
+    }),
     ("expenses-spending", home_scene),
     ("expenses-payees", payees_scene),
     ("expenses-payees-list", payees_scene),

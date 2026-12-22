@@ -28,7 +28,7 @@ use rune_kit::Kit;
 pub use scenes::SCENES;
 
 use crate::app::{App, Route};
-use crate::ui::{Screen, TopBar, buttons, icons, page};
+use crate::ui::{Screen, TopBar, buttons, icons};
 
 /// Overview's transient view state.
 #[derive(Default)]
@@ -43,26 +43,25 @@ pub struct Ui {
 
 pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, _layer: &mut Vec<El>) -> Screen {
     let d = &s.data;
-    let add_bill = buttons::secondary("Add bill\u{2026}").icon(&icons::PLUS).on_press(crate::menu::add_bill).build(k).key("overview/add-bill");
+    let add_bill = buttons::secondary("Add bill").icon(&icons::PLUS).on_press(crate::menu::add_bill).build(k).key("overview/add-bill");
     let bar = TopBar::new("Overview").subtitle(s.today.short()).action(add_bill);
     if d.accounts.is_empty() && d.bills.is_empty() {
-        let add = buttons::primary("Add account\u{2026}").icon(&icons::PLUS).on_press(crate::menu::add_account).build(k).key("overview/add-account");
+        let add = buttons::primary("Add account").icon(&icons::PLUS).on_press(crate::menu::add_account).build(k).key("overview/add-account");
         return bar.action(add).over(welcome::view(s, k));
     }
-    let update = buttons::primary("Update balances\u{2026}").on_press(crate::menu::update_balances).build(k).key("overview/update-balances");
+    let update = buttons::primary("Update balances").on_press(crate::menu::update_balances).build(k).key("overview/update-balances");
     let bar = bar.action(update);
     let mut blocks = Vec::new();
     blocks.extend(crate::books::note::view(s, k));
     if let Some(reminder) = net_worth::stale_reminder(s, k) {
         blocks.push(reminder);
     }
-    let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
-    let page_w = crate::ui::page_width(cx.window_size().0, sidebar);
-    blocks.push(net_worth::block(s, k, page_w));
-    blocks.push(tiles::row_of_tiles(s, k, cx.window_size().0 - sidebar < 820.0, page_w));
-    blocks.extend(month::view(s, k, page_w));
-    blocks.extend(lists::view(s, k, page_w));
-    bar.over(page(k, "overview", blocks))
+    let layout = crate::ui::Layout::new(s, cx);
+    blocks.push(net_worth::block(s, k, layout));
+    blocks.push(tiles::row_of_tiles(s, k, layout.width + crate::ui::theme::PAGE_PAD * 2.0 < 820.0, layout));
+    blocks.extend(month::view(s, k, layout.width));
+    blocks.extend(lists::view(s, k, layout));
+    bar.over(layout.page(k, "overview", layout.gap(), blocks))
 }
 
 /// Follow the period and scope of a dashboard figure, even after visiting

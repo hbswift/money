@@ -14,13 +14,13 @@ use crate::ui::card;
 pub fn view(s: &App, k: &Kit) -> Option<El> {
     let name = s.books.note.as_deref().filter(|n| s.book.as_deref() == Some(*n))?;
     let rename_target = name.to_owned();
-    let rename = Button::new("Rename…")
+    let rename = Button::new("Rename")
         .variant(ButtonVariant::Neutral)
         .control_size(ControlSize::Small)
         .on_press(move |s: &mut App, _: &mut Tx| s.open_rename_book(&rename_target))
         .build(k)
         .key("books/note/rename");
-    let new = Button::new("New book…")
+    let new = Button::new("New book")
         .variant(ButtonVariant::Neutral)
         .control_size(ControlSize::Small)
         .on_press(|s: &mut App, _: &mut Tx| s.open_new_book())

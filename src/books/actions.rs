@@ -131,6 +131,7 @@ impl App {
         self.networth = Default::default();
         self.expenses = Default::default();
         self.cashflow = Default::default();
+        self.goto = Default::default();
         self.csv = Default::default();
         self.projections = Default::default();
         self.set_projection_horizon(horizon);
@@ -331,7 +332,7 @@ impl App {
 
     // ---- Export ----
 
-    /// Settings' "Export a copy…": the system's Save dialog, then a copy written there.
+    /// Settings' "Export a copy": the system's Save dialog, then a copy written there.
     pub fn export_copy(&mut self, tx: &mut Tx) {
         // A newer Money's book: the copy is the file's own bytes, never a document this build
         // read (which may have dropped what it doesn't know).

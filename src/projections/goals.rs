@@ -243,12 +243,12 @@ fn goal_row(s: &App, k: &Kit, g: &Goal, st: Option<&Status>, scenario: usize, co
 fn goals_list(s: &App, k: &Kit, layer: &mut Vec<El>, start: Date, compact: bool) -> El {
     if s.data.goal_accounts().next().is_none() && s.data.goals.is_empty() {
         return EmptyState::new("No asset accounts yet", "Add an asset account to track a goal.").icon(&icons::BOOK_STAR)
-            .action("projections/goals/add-account", "Add account\u{2026}", crate::menu::add_account).build(k);
+            .action("projections/goals/add-account", "Add account", crate::menu::add_account).build(k);
     }
     if s.data.goals.is_empty() {
         return EmptyState::new("No account goals yet", "Name a target and choose one or more accounts. Your snapshots show how close you are. A target date is optional.")
             .icon(&icons::BOOK_STAR).action_icon(&icons::PLUS)
-            .action("projections/goals/add", "Add goal\u{2026}", |s: &mut App, _: &mut Tx| s.open_goal_form(None)).build(k);
+            .action("projections/goals/add", "Add goal", |s: &mut App, _: &mut Tx| s.open_goal_form(None)).build(k);
     }
     let Some(sc) = s.edited_scenario() else { return el() };
     let scenario = s.data.scenarios.iter().position(|x| x.id == sc.id).unwrap_or(0);
@@ -280,9 +280,9 @@ pub fn build(s: &App, k: &Kit, layer: &mut Vec<El>, projections: &[Projection], 
     let Some(snapshot) = s.data.latest_snapshot() else {
         let empty = EmptyState::new("Start with your balances", "Record balances to compare targets with what you have today.").icon(&icons::PROJECTIONS);
         let empty = if s.data.active_accounts().next().is_none() {
-            empty.action("projections/start", "Add account\u{2026}", crate::menu::add_account)
+            empty.action("projections/start", "Add account", crate::menu::add_account)
         } else {
-            empty.action("projections/start", "Update balances\u{2026}", crate::menu::update_balances)
+            empty.action("projections/start", "Update balances", crate::menu::update_balances)
         };
         return vec![empty.build(k)];
     };

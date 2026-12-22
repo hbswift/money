@@ -49,7 +49,7 @@ fn cover(color: BookColor) -> &'static Pixels {
 }
 
 pub fn illustration(k: &Kit, color: BookColor, mark: BookIcon, side: f32) -> El {
-    let shade = theme::pair(k, "#214879", "#00030b");
+    let shade = theme::pair(k, "#214879", "#050d1c");
     let shadow = el().absolute(side * 0.04, side * 0.92).size(side, side * 0.16)
         .radial_gradient([0.5, 0.5], [side * 0.45, side * 0.075], [
             (0.0, shade.alpha(if k.dark { 0.8 } else { 0.31 })),

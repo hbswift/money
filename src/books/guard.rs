@@ -57,7 +57,7 @@ impl App {
         self.books.newer = Some(Newer { name, color, icon });
     }
 
-    /// "Export a copy…" of a newer book: the system's Save dialog, then the file's own bytes
+    /// "Export a copy" of a newer book: the system's Save dialog, then the file's own bytes
     /// copied there.
     pub fn export_raw(&mut self, tx: &mut Tx) {
         let book = self.book_name().to_owned();
@@ -77,7 +77,7 @@ impl App {
 }
 
 fn export_button(k: &Kit, key: &str) -> El {
-    Button::new("Export a copy\u{2026}")
+    Button::new("Export a copy")
         .variant(ButtonVariant::Neutral)
         .control_size(ControlSize::Small)
         .on_press(|s: &mut App, tx: &mut Tx| s.export_raw(tx))
@@ -128,7 +128,7 @@ pub fn banner(s: &App, k: &Kit) -> Option<El> {
                 .children(exported(s, k)),
         )
         .child(export_button(k, "books/newer/export"));
-    let width = theme::PAGE_MAX_W - 2.0 * theme::PAGE_PAD;
+    let width = crate::ui::layout::CONTENT_MAX;
     Some(col().w_full().items_center().px(theme::PAGE_PAD).pt(4.0).pb(10.0).child(line.max_w(width)))
 }
 

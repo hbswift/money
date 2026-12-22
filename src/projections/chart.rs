@@ -43,7 +43,7 @@ pub fn point_label(month: u32) -> String {
     }
 }
 
-pub fn build(s: &App, k: &Kit, layer: &mut Vec<El>, (projections, nominal): (&[Projection], &[Projection]), snapshot: Date, width: f32) -> El {
+pub fn build(s: &App, k: &Kit, layer: &mut Vec<El>, (projections, nominal): (&[Projection], &[Projection]), snapshot: Date, width: f32, layout: crate::ui::Layout) -> El {
     let units = if s.todays_money() { "Today\u{2019}s money" } else { "Future amounts" };
     let years = s.projections.horizon;
     let sym = s.symbol();
@@ -62,7 +62,7 @@ pub fn build(s: &App, k: &Kit, layer: &mut Vec<El>, (projections, nominal): (&[P
             else { format!("{} · {}", snapshot.add_months(m as i32).month_year(), point_label(m)) }
         }))
         .x_labels(time_labels(snapshot, years, width, current))
-        .height(216.0)
+        .height(layout.size(216.0, 398.0))
         .forecast(primary, milestone.map(|m| m.month))
         .hovered(s.projections.hover)
         .on_hover(|s: &mut App, i| s.projections.hover = i);
@@ -78,7 +78,7 @@ pub fn build(s: &App, k: &Kit, layer: &mut Vec<El>, (projections, nominal): (&[P
     let stat = col().min_w(0.0).gap(1.0)
         .child(text(title.clone()).font(theme::body(14.0, 515.0, 19.0)).color(k.c.text_muted)
             .role("heading").single_line().truncate().help_when_truncated(title))
-        .child(headline(k, end, sym, stat_width, 38.0));
+        .child(headline(k, end, sym, stat_width, layout.size(38.0, 56.0)));
     let start_el = text(start).font(theme::body(12.5, 465.0, 18.0)).color(k.c.text_muted).wrap().max_w(330.0);
     let head = if width >= 645.0 {
         row().w_full().gap(17.0).items_end().child(stat.w(0.0).grow(1.0)).child(start_el.pb(6.0))
@@ -231,7 +231,7 @@ fn growing_debts(s: &App, k: &Kit, projections: &[Projection]) -> Option<El> {
         .title(title)
         .description(format!(
             "The monthly payment doesn't cover the interest, so the balance grows every month: {}. \
-             Raise the payment below to see it paid off.",
+             Raise the payment in Assumptions to see it paid off.",
             lines.join("; ")
         ))
         .build(k)

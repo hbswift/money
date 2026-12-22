@@ -90,7 +90,7 @@ revision `8aed060e62bc`.
 - **Item 14, phase 2** (the owner's calls of December 2026, built from Astra's designs,
   windows 13–80): **Cash flow is a screen of its own**, fourth in the sidebar (⌘4; Projections
   ⌘5, Pay ⌘6, Retirement ⌘7); **Budgets and Recurring bills are Expenses views** behind a
-  visible switch (no "…" menu); **Export CSV…** sits beside the bill filters; **Add income can
+  visible switch (no "…" menu); **Export CSV** sits beside the bill filters; **Add income can
   be filled from Pay** (the one exception to "Pay feeds nothing else": a button per person
   fills the draft's amount and source with Pay's take-home per payday; Pay is never counted
   as income by itself, and a saved receipt keeps no link to Pay); **a loan payment is an
@@ -158,7 +158,7 @@ revision `8aed060e62bc`.
   5. **Projections' arithmetic does not change.** Only one comparison line against the
      Expected scenario is shown under Next 12 months.
   6. **A new schedule starts today or later.** Nothing is back-filled.
-  7. **Pay stays its own screen (⌘6)**, untouched except for the `Schedule in Cash flow…`
+  7. **Pay stays its own screen (⌘6)**, untouched except for the `Schedule in Cash flow`
      link under a person's payday frequency; Schedules links back via `Open Pay`. A schedule
      filled from Pay remembers which person and the Pay figure (take-home per payday and
      frequency) that was copied (`IncomeSchedule::pay_link`, format level 7): when Pay's
@@ -172,7 +172,9 @@ revision `8aed060e62bc`.
   `LEVEL` from 7 to 8, `VERSION` stays 2):
   1. **Placement.** **Overview** is the first tab in Net worth's fixed view row (`Overview /
      Accounts / Snapshots / Saved vs grew / Holdings`) and is what Net worth opens on. The
-     existing summary block and net-worth history chart stay above all five main tabs.
+     existing summary block and net-worth history chart stay above all five main tabs; in a
+     large window (`Layout::wide`) they stand beside the tab's contents instead (on Overview
+     the chart sits over the rings, beside the figures).
   2. **Membership.** Each account starts from its category's default group (`Tier::Liquid`,
      `Investable`, `Total`) and any single account can be overridden.
   3. **Debts.** Credit cards come off all three figures; mortgages, loans and other
@@ -186,6 +188,28 @@ revision `8aed060e62bc`.
      rejected and is not built.
   6. **Reach.** The sidebar's Overview screen, the book switcher, CSV export, Projections
      and Retirement stay as they are.
+
+- **Blue slate, large windows, Esc, Go to** (the owner's calls, 21 December 2026):
+  1. **Dark mode is a blue slate** ("version A"): page `#1d2635`, cards `#263244`, dialogs
+     `#2d3b50`, ink `#f5f8ff`, muted `#b9c6d9`, link blue `#7abfff` (`ui::theme::kit`; the
+     light palette is unchanged). No neutral greys in the dark theme.
+  2. **Large windows use their room, small ones lay out exactly as before** (`ui::layout`):
+     by the page's width after text zoom, sidebar and padding, two independent columns from
+     1280 points (`Layout::wide`), a third from 1760 (`expansive`), and the work area stops
+     at 2200, centred with the toolbar and tabs. Below 1280 nothing may differ from the
+     original layouts: every large-window change sits behind `Layout::wide()` or
+     `Layout::size(..)`, which returns the normal size there.
+  3. **Escape goes back**, one thing a press, on the screen it is pressed on (`src/back.rs`,
+     which has the order): what narrows the list in front, narrowest first; then the drill
+     that led there, as its own chip or back button ends it; then a page over a tab, as its
+     back button does; otherwise nothing. Never the screen, tab, view, period, scope or
+     horizon (a budget's bills and a month opened from Next 12 months do go back where they
+     came from, as their own buttons do), and never anything typed. In a page's field, the search included, the first
+     press leaves the field and the next clears the search.
+  4. **⌘K, "Go to"**: a palette of the screens and their tabs only, no content, actions or
+     commands (`src/goto.rs`). There is no "/" shortcut.
+  5. **⇧⌘L is Lock Now.**
+  6. **Buttons and links in the window don't end in "…"**; menus still do.
 
 ## Build environment
 
@@ -213,7 +237,8 @@ MONEY_TEXT_SIZE=largest scripts/snaps.sh [prefix]       # any scene at another t
   it with your image-reading tool, by dumping the element tree with `--tree`, and by headless tests
   that drive clicks and keys (see "Headless UI tests" below). Do not claim a screen works without
   having looked at a render of it, in both themes (`--theme light|dark`) and at the minimum window
-  size (`--size 860x560`) as well as the default.
+  size (`--size 860x560`) as well as the default, and in a large one (`--size 2316x1417`) where
+  the layout changes there (`ui::layout`).
 - `scripts/snaps.sh` passes `--chrome`, which draws the macOS traffic lights (outlined in cyan) so
   you can see that nothing sits under them. `SIZE=860x560 scripts/snaps.sh networth` checks the
   minimum size; `SNAPS=/abs/dir` writes elsewhere.
@@ -275,6 +300,9 @@ MONEY_TEXT_SIZE=largest scripts/snaps.sh [prefix]       # any scene at another t
   worth: switch Overview / Accounts / Snapshots 3.1 ms median (9.9 ms worst), drill
   Liquid / Review / Overview 2.3 ms median (4.5 ms worst), Update balances keystroke 2.9 ms
   median (3.5 ms worst), hover history chart 2.2 ms median (2.5 ms worst).
+  After the large-window layouts, Escape and Go to (2026-12-21): within noise (switching
+  screens 5.4 ms median, 17 ms worst; a keystroke in Add bill 3.5 ms, in Update balances 2.9
+  ms, in a 40-year rate 6.9 ms; Cash flow's Income 12.7 ms).
   Headless numbers leave out GPU upload and presentation. Nothing is
   cached; if a screen gets slow, cache derived data with `rune::Selector` (Rune README,
   "Derived data and reactive regions") rather than per frame.
@@ -342,6 +370,9 @@ Rules from Rune that apply to this app:
 - **Wrapping rows** are `.flex_wrap()`; `.wrap()` is text wrapping.
 - **Big figures in narrow cards** overflow at the minimum window size; `StatCard` shows whole
   units. Check `--size 860x560`.
+- **`AppSpec::on_key` hears a key before an open modal does when nothing is focused** (README,
+  "Key routing", steps 8 and 9), and after everything else when something is: a window-wide
+  Escape has to check `menu::dialog_open` itself (`back::on_escape`).
 - **Attach button handlers on the kit builder** (`Button::new(..).on_press(..).build(k)`) so the
   kit can drop them when the button is disabled.
 - **Lens closures** (`on_edit(|s: &mut App| &mut s.x.edit)`) are higher-ranked
@@ -609,6 +640,10 @@ src/instant.rs         switching is instant: what is shown (`Shown`), `switching
                        for every handler that may switch, `App::unlanded` (main's poll counts
                        a switch a handler left to it; tests keep it 0), and
                        `PickNow::on_pick_now` for every SegmentedControl
+src/back.rs            Escape goes back: the one place that decides what a press undoes
+                       (`App::back_step`, a `Step`) and does it with the chip's or back button's
+                       own method; called by shell::on_key
+src/goto.rs            Go to (⌘K): the palette, its one table of places (`PLACES`), ranking
 src/view_prefs.rs      window/screen/sidebar/book/projection choices kept between launches, and
                        this Mac's settings (time-to-lock, appearance, text size)
 src/log.rs             the log file: Log (off / memory / file, written by a thread of its own,
@@ -652,7 +687,7 @@ src/books/             books: one file each in <data folder>/Books
   switcher.rs          the switcher (sidebar / toolbar) and its menu
   new_book.rs, manage.rs, forms.rs   New book (empty books only), Rename, Delete dialogs and
                        their drafts; the optional password typed twice
-  import_dialog.rs     Import a Money file…: the file chooser, then one preview and one button
+  import_dialog.rs     Import a Money file: the file chooser, then one preview and one button
   first_launch.rs, note.rs           first launch (a name, colour, icon, optional password);
                        the one-time note after migrating
   chooser.rs           Open / Save dialogs (Rune's, or osascript where Rune has none)
@@ -661,6 +696,7 @@ src/testutil.rs        test helpers: TempDir, headless runtime, a11y-tree querie
 src/first_run_tests.rs a new user's first month end to end, quit and reopened
 src/robustness_tests.rs extreme documents, future files, unwritable folders
 src/keyboard_tests.rs  Tab order, dialog focus, accessible names
+src/wide_columns_tests.rs  large windows: no text over its neighbour, cut or clipped
 src/perf_tests.rs      timings with ten years of data (ignored; --profile perf)
 src/model/             pure domain code, no Rune imports, fully unit-tested
   mod.rs               Data (the saved document), Settings, VERSION, normalize, new_id
@@ -768,6 +804,9 @@ src/ui/                shared widgets (see "Shared widgets"), theme, icons, butt
                        grouping.rs: the replacements that draw a numeric field grouped
                        (`commas`, for `TextInput::replace_ranges`), and `draw` with its
                        `Prior` (the one call wherever a numeric field's text is set)
+                       layout.rs: the page's available measure and the large-window tiers
+                       (`Layout`: wide 1280, expansive 1760, at most 2200), and columns
+                       measured to their figures (`tracks`, `widest_figure`, `words_under`)
 src/overview/          the landing dashboard (net_worth, tiles, month = this month's section,
                        lists, welcome = a new empty book)
 src/networth/          summary block + chart (summary.rs), Overview tab (overview.rs,
@@ -789,7 +828,7 @@ src/networth/          summary block + chart (summary.rs), Overview tab (overvie
 src/expenses/          three views under a fixed row (mod.rs: View, the switch, the scope):
                        Spending: the period (period.rs: the picker, Choose dates, the date line
                        and "Which dates are compared?"), stat strip + monthly bars (summary.rs),
-                       by category + grid (tables.rs), bills tab (bills.rs, with Export CSV…, the
+                       by category + grid (tables.rs), bills tab (bills.rs, with Export CSV, the
                        payee and budget drills), Payees (payees.rs); Budgets (budgets.rs,
                        budget_grid.rs, budget_editor.rs); Recurring bills (recurring.rs: the
                        well, the reminders, suggestions; reminder_form.rs: the reminder form,
@@ -899,7 +938,7 @@ app.page_switched()        // main's poll: the screen, page or view changed (tha
   most 2 s after the first) and writes atomically. Both normal quit and window close call
   `App::may_exit` before teardown (`exit.rs`). The store must confirm success within five
   seconds, including any work generated by replies. On failure the book stays open with
-  Retry, Save a copy… and Cancel quit. A separate thread creates and verifies the new file
+  Retry, Save a copy and Cancel quit. A separate thread creates and verifies the new file
   under the open book’s key. Recovery never replaces an existing file. The warning strip
   offers the same save-and-quit choice so that a single copy suffices. Managed locations
   are resolved at startup, leaving only the destination drive to check. Views never write.
@@ -940,9 +979,11 @@ app.page_switched()        // main's poll: the screen, page or view changed (tha
   `menu::COMMANDS`: About Money; Settings… ⌘,; File › Add Bill… ⌘N, Add Income… ⌘I, Add
   Account… ⇧⌘N, Update Balances… ⌘U (each switches to its screen and opens its dialog, from
   anywhere), New Book…, Import a Money File…, Export CSV…, Manage Books… (no shortcuts,
-  `menu::NO_KEY`; the switcher's commands); View › Overview ⌘1, Net Worth ⌘2, Expenses ⌘3,
-  Cash Flow ⌘4, Projections ⌘5, Pay ⌘6, Retirement ⌘7, Toggle Sidebar ⌃⌘S (⇧⌘B
-  also works). Commands do nothing while a dialog is open, a book job is under way, or there is
+  `menu::NO_KEY`; the switcher's commands), Lock Now ⇧⌘L (nothing in a book without a
+  password); View › Overview ⌘1, Net Worth ⌘2, Expenses ⌘3,
+  Cash Flow ⌘4, Projections ⌘5, Pay ⌘6, Retirement ⌘7, Go To… ⌘K (`crate::goto`; ⌘K
+  again closes it, the one command its own dialog doesn't hold back), Toggle Sidebar ⌃⌘S
+  (⇧⌘B also works). Commands do nothing while a dialog is open, a book job is under way, or there is
   no book. To add one, add a row to `COMMANDS`; the menu item and the key handler both come from
   it, and `menu_tests` checks shortcuts are unique and parse. Buttons elsewhere that do the same
   thing call the same function (`menu::update_balances`, `menu::add_account`, `menu::add_bill`).
@@ -989,7 +1030,7 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 
 | Scene | Shows |
 | --- | --- |
-| `overview-month`, `overview-no-extras`, `overview-loan-missing`, `overview-month-single`, `overview-month-small`, `overview-month-stale` | windows 28, 29, 76: the household's November with all four rows (a reminder, Gas over, $1,890.39 short, Emergency fund); none (no section); the student loan missing (its Log bill… in the cash row); one reminder; all four at 860 (one list); February 2027 |
+| `overview-month`, `overview-no-extras`, `overview-loan-missing`, `overview-month-single`, `overview-month-small`, `overview-month-stale` | windows 28, 29, 76: the household's November with all four rows (a reminder, Gas over, $1,890.39 short, Emergency fund); none (no section); the student loan missing (its Log bill in the cash row); one reminder; all four at 860 (one list); February 2027 |
 | `overview`, `overview-empty`, `overview-no-snapshot`, `overview-one-snapshot`, `overview-no-bills`, `overview-bills-only`, `overview-stale`, `overview-new-year`, `overview-one-scenario`, `overview-hover` | the Overview (see `src/overview/scenes.rs`); `overview-empty` is a new empty book |
 | `networth`, `networth-empty` | Net worth (opens on Overview) with demo data / no accounts |
 | `networth-overview`, `networth-overview-*` (48 scenes in `scenes_overview.rs`) | windows 123–170 (excluding rejected 171): Home Overview, Liquid/Investable/Total drills, class details (Commodities, Retirement), Review accounts, Net worth choices (Brokerage split, CD, Loan, Gold reserve, Add/Edit child, invalid/reset/info-popover states), missing/archived/overdrawn/credit/no-liquid/debt-only/zero/places/euro/earlier-comparison/empty/no-snapshot/one-snapshot states, read-only newer book, chart hover/breakdown, and info popovers |
@@ -1014,7 +1055,7 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 | `networth-saved`, `-empty`, `-partial`, `-entry`, `-linked-bills` (each `networth-saved…`), `networth-holding-cost`, `-cost-edit` | windows 30–35 and 75: Saved vs grew for Oct 1 – Nov 1; no amounts yet; some accounts unknown; Money in and out; the Visa's payments from its linked bills; Cost and gain; a holding with its cost basis |
 | `networth-saved-no-snapshots`, `-one`, `-same`, `-reversed`, `-disjoint`, `-missing`, `-range`, `-archive-credit`, `-invalid`, `-zero`, `-snapshot-replace`, `-boundary`, `-adjusted`, `-link-existing`, `-link-replaces-net`, `-last-link` (each `networth-saved-…`), `networth-holding-cost-empty`, `-zero`, `-quantity`, `-invalid` | B4's other states |
 | `networth-holdings`, `-kind`, `-vti`, `-balances`, `-empty`, `-account` (each `networth-holdings…`) | windows 51–56: Holdings by holding; by kind; VTI's own page; Review balances; no holdings; Where is the holding? |
-| `networth-holdings-debts-only` | every holding belongs to an account made a debt: the empty state alone, no grouping control or second Add holding… |
+| `networth-holdings-debts-only` | every holding belongs to an account made a debt: the empty state alone, no grouping control or second Add holding |
 | `networth-holdings-balances-dates`, `-vti-unpriced`, `networth-holdings-no-assets`, `-one`, `-zero`, `-mixed`, `-metals`, `-kind-ticker`, `-price-differs`, `-foreign`, `-archived`, `-balanced`, `-unrecorded`, `-long` (each `networth-holdings-…`) | B8's other states |
 | `expenses`, `expenses-empty`, `expenses-extreme` | Expenses with demo data / no bills / extreme amounts and dates |
 | `expenses-utilities`, `expenses-2025`, `expenses-2024`, `expenses-new-year` | utilities only; a past year; the partial first year; January before any bill |
@@ -1026,20 +1067,21 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 | `expenses-spending`, `expenses-period-menu`, `-rolling`, `-comparison`, `-dates`, `-invalid`, `-empty` (each `expenses-period-…`) | `model::household` (Home, Nov 20, 2026): window 13, Spending in 2026; 61–66: the period menu, the last 12 months, "Which dates are compared?" open, Choose dates, a reversed end, Jan – Mar 2024 with nothing in it |
 | `expenses-period-full-months`, `-fixed`, `-one-day`, `-leap`, `-no-prior`, `-first-month`, `-tags`, `-utilities`, `-refund`, `-long`, `-date-incomplete`, `-filter-empty`, `-rollover`, `-outside` (each `expenses-period-…`) | B10's other states: 12 full months; fixed dates the next day; one day; from Feb 29, 2028; no earlier period; tracking began inside the period; a tag; utilities only; a net refund; 36 months (the chart scrolls); an incomplete Through; no tag match; the day after (a moving period moves); a bill added outside one day with no bill (the notice and Show bill above the empty state) |
 | `expenses-payees`, `-list`, `-costco`, `-search-empty` (each `expenses-payees…`), and `-no-bills`, `-unnamed`, `-spelling`, `-net-refund`, `-ascending`, `-filtered`, `-no-prior`, `-tags`, `-empty-drill`, `-overflow` | 57–60: the Payees tab (58 is the same page scrolled: render a tall window), Costco's 14 bills under its chip, a search with no match; and B9's other states |
+| `expenses-grid-rolling` | Month by category over the last 12 months: 13 months, each heading with its year |
 | `expenses-budget-edit-next-year` | Set budgets for 2027 on Nov 20, 2026: "In 2026" counts bills through today over the months elapsed (a $900 Gas bill dated Dec 15 left out) |
 | `expenses-budget-month`, `-year`, `-grid`, `-empty`, `-edit` (each `expenses-budget-…`), and `-invalid`, `-all-under`, `-over`, `-exact`, `-refund`, `-no-bills`, `-yearly-only`, `-partial`, `-bills`, `-bills-no-bills`, `-bills-ahead`, `-remove-last`, `-long` | 14–18: Budgets this month, this year, the grid, none yet, Set budgets; and B1's other states (`-bills`: Gas's November bill on Spending under its chip; `-bills-no-bills`: the same drill in a book with no bills at all; `-bills-ahead`: Gas's January 2027, a month that hasn't begun, on its first day) |
-| `expenses-recurring`, `-first`, `-repeat`, `-log`, `-match`, `-loan-setup`, `-loan-due` (each `expenses-recurring…`), `expenses-linked-bills`, `expenses-mortgage-bill` | 23–27, 73, 74, 79, 80: reminders with Water due; no reminders yet with bills to repeat; Repeat a bill; Log bill… prefilled; a Nov 3 bill that may match; a loan reminder from the EdLoan bill; the student loan due; the bill list with "Pays …" lines (render tall); Edit bill on the mortgage payment |
-| `expenses-recurring-empty-book`, `-new`, `-invalid`, `-duplicate`, `-upcoming`, `-past-due`, `-blank-amount`, `-choose-bill`, `-choose-loan-bill` (Use existing… on a loan's reminder: the question says the bill gains the link), `-choose-many` (every candidate listed, the loan's payment chosen: three rows at 860×560), `-no-match`, `-linked`, `-saved`, `-paused`, `-end-of-month`, `-delete`, `expenses-bill-no-debts`, `-loan-match`, `-loan-refund`, `-loan-archived` | B3's other states (the Overview rows, 28, 29, 76 and their variants, are phase 3) |
+| `expenses-recurring`, `-first`, `-repeat`, `-log`, `-match`, `-loan-setup`, `-loan-due` (each `expenses-recurring…`), `expenses-linked-bills`, `expenses-mortgage-bill` | 23–27, 73, 74, 79, 80: reminders with Water due; no reminders yet with bills to repeat; Repeat a bill; Log bill prefilled; a Nov 3 bill that may match; a loan reminder from the EdLoan bill; the student loan due; the bill list with "Pays …" lines (render tall); Edit bill on the mortgage payment |
+| `expenses-recurring-empty-book`, `-new`, `-invalid`, `-duplicate`, `-upcoming`, `-past-due`, `-blank-amount`, `-choose-bill`, `-choose-loan-bill` (Use existing on a loan's reminder: the question says the bill gains the link), `-choose-many` (every candidate listed, the loan's payment chosen: three rows at 860×560), `-no-match`, `-linked`, `-saved`, `-paused`, `-end-of-month`, `-delete`, `expenses-bill-no-debts`, `-loan-match`, `-loan-refund`, `-loan-archived` | B3's other states (the Overview rows, 28, 29, 76 and their variants, are phase 3) |
 | `cashflow`, `cashflow-empty`, `cashflow-months`, `-income`, `-income-pay`, `-income-empty`, `-incomplete`, `-missing-loans`, `-log-bill`, `-unlinked-loan`, `-link-bill`, `-income-reuse`, `-month-detail` | Cash flow, 19–22, 67–72, 78: by month; the receipts; Add income filled from Alex's pay; no income; the student loan missing; three loans missing (the review); Log bill for it; a loan with no link; Link a bill; Add income with nobody in Pay; November's detail |
 | `cashflow-review-loans`, `cashflow-income-source-suggest`, `cashflow-income-oldest`, `cashflow-income-drill` | two loans linked to nothing, under Loans without linked bills; "a" typed in Source with Alex suggested; the Income list oldest first; November's entries under a removable date chip (Sam's filter set aside) |
 | `cashflow-income-new`, `-pay-single`, `-pay-check`, `-pay-unavailable`, `-invalid`, `-another`, `-duplicate`, `-edit`, `-delete`, `-filter-empty`, `cashflow-partial`, `-no-bills`, `-blank`, `-refund`, `-card`, `-bill-already-logged`, `-months-missing`, `-debt-credit`, `-link-empty`, `-period-future`, `cashflow-income-future`, `cashflow-quiet-months`, `cashflow-month-detail-newer` | B2's other states (`quiet-months`: income and a bill in September and November only, the other months four dashes; `month-detail-newer`: November's detail in a newer Money's book, Done without ↩) |
 | `cashflow-schedules-empty`, `cashflow-schedule-new`, `-frequency`, `-from-pay`, `-twice`, `-invalid`, `-typed-first`, `-last-day`, `-end`, `-date-change`, `-delete` | windows 82, 84–88, 96–97, 106–108: Schedules empty with Start from Pay; New schedule blank, Frequency menu open, Alex filled from Pay, Twice a month, inline validation errors, typed-first duplicate confirm, Sam Last day, Edit with end date, orphan-skip confirm, Delete schedule confirm |
 | `cashflow-schedules-recorded-one`, `cashflow-income-recorded-batch`, `-review`, `-marked`, `-edit-scheduled`, `-delete-scheduled`, `-dup-scheduled`, `-dup-different`, `cashflow-no-receipts` | windows 89–95, 120–121: quiet single and 3-payment review strips, `Just recorded` review batch, `From schedule` marks, Edit/Delete scheduled receipt, exact and different-amount duplicate checks, Income empty with future schedule |
 | `cashflow-schedules`, `-december`, `-changed`, `-skipped`, `-no-pay`, `-ended`, `-newer`, `-empty-filter`, `cashflow-payment-change`, `-reset`, `-invalid` | windows 98, 101–105, 114–117, 119: Alex & Sam schedules + upcoming list, December month drill, Changed and Skipped rows with Undo, Change one payment (draft, `Use schedule` reset, past-date error), no Pay people, all ended, newer read-only book with overdue guard banner, empty filtered month |
-| `cashflow-schedule-edit`, `cashflow-schedules-pay-changed`, `cashflow-schedule-edit-pay-changed`, `cashflow-schedules-pay-changed-newer` | Pay-linked schedules: Edit schedule with Fill from Pay bar and Unlink; Schedules row notice + `Update…` when Pay changed; Edit schedule showing the changed Pay notice ready to fill; read-only newer book showing the notice with `Update…` disabled |
+| `cashflow-schedule-edit`, `cashflow-schedules-pay-changed`, `cashflow-schedule-edit-pay-changed`, `cashflow-schedules-pay-changed-newer` | Pay-linked schedules: Edit schedule with Fill from Pay bar and Unlink; Schedules row notice + `Update` when Pay changed; Edit schedule showing the changed Pay notice ready to fill; read-only newer book showing the notice with `Update` disabled |
 | `cashflow-ahead`, `-trial`, `-revised`, `-late`, `-short-history`, `-no-bills`, `-empty`, `-invalid`, `-shortfall` | windows 99–100, 109–113, 118, 122: Next 12 months with average spending, $5,000 trial, revised year, About monthly spending popover + compact page 2, 3-month history without Expected, no spending history, no schedules, invalid negative trial, all-12-months shortfall |
 | `settings-csv-snapshots`, `settings-csv-empty`, `settings-csv-foreign-credit`, `settings-csv-no-snapshots`, `settings-csv-save-cancel`, `settings-csv-unknown-outcome` | windows 48–49 and B7's other states: 204 balances from 18 snapshots; Bills in 2023 (none); a EUR book with a card $120 in credit (−120.00); no balances to export; the dialog after the save panel's Cancel; a write whose outcome can't be told |
-| `settings-csv`, `expenses-csv-bills`, `expenses-bills-compact`, `settings-csv-readable`, `expenses-csv-filtered`, `-tags-notes`, `settings-csv-spreadsheet-text`, `-dates`, `-writing`, `-written`, `-failed`, `-permission`, `-full`, `-managed`, `-picker-error` | 46, 47, 77 and B7's bills states: Settings' Export CSV…; the dialog from Spending in a book with a password; the compact list; and the export's other states |
+| `settings-csv`, `expenses-csv-bills`, `expenses-bills-compact`, `settings-csv-readable`, `expenses-csv-filtered`, `-tags-notes`, `settings-csv-spreadsheet-text`, `-dates`, `-writing`, `-written`, `-failed`, `-permission`, `-full`, `-managed`, `-picker-error` | 46, 47, 77 and B7's bills states: Settings' Export CSV; the dialog from Spending in a book with a password; the compact list; and the export's other states |
 | `projections`, `projections-empty`, `projections-extreme`, `projections-no-snapshot` | Projections with demo data / no accounts / extreme / no balances yet |
 | `projections-single`, `projections-editing`, `projections-invalid` | one scenario; assumptions being typed; inline errors |
 | `projections-cents` | one account overdrawn by 25 cents, Year by year: every compact figure reads "$0" in the ordinary ink |
@@ -1069,17 +1111,19 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 | `notice` | the notice banner (a book kept aside) |
 | `books-switcher`, `books-nora`, `books-nora-networth` | the switcher open over Home (the family's books each have an icon: Home the house, Nora the piggy bank, Theo the sprout); Nora (violet, no debts) on Overview / Net worth |
 | `books-new`, `books-new-invalid` | New book (always an empty one): a name, colour, icon and optional password; a taken name |
-| `books-import`, `books-import-numbered`, `books-import-renamed`, `books-import-reading`, `books-import-bad`, `books-import-locked` | Import a Money file…: the preview (the file's own colour and icon on the tile, the name the book gets, what it holds, one button); a name that is taken, numbered ("Home 2"); a file name that can't be a book's, brought as near as can be; just chosen, being read; a file that isn't a Money file; an encrypted file (tile and name shown, its password asked for first) |
+| `books-import`, `books-import-numbered`, `books-import-renamed`, `books-import-reading`, `books-import-bad`, `books-import-locked` | Import a Money file: the preview (the file's own colour and icon on the tile, the name the book gets, what it holds, one button); a name that is taken, numbered ("Home 2"); a file name that can't be a book's, brought as near as can be; just chosen, being read; a file that isn't a Money file; an encrypted file (tile and name shown, its password asked for first) |
 | `books-rename`, `books-delete`, `books-delete-open` | Rename "Nora"; Delete "Theo"; Delete the open book |
 | `books-locked`, `books-locked-touch-id`, `books-locked-wrong`, `books-switcher-locked` | a locked book's screen; with Touch ID and a note that no fingerprint was given; a wrong password; the switcher with a locked book ("Locked", not counted) |
 | `books-new-password`, `first-launch-password`, `books-password-set`, `books-password-change`, `books-password-remove`, `books-touch-id-offer`, `settings-encrypted`, `settings-touch-id-off` | New book with a password; the first-launch screen with one being typed (the second field, a mismatch, the warning); the set / change / remove dialogs; the Touch ID offer; Settings for an encrypted book (the Touch ID switch on); the same with the switch off |
 | `settings-locked-book`, `settings-prices-on`, `settings-prices-info` | Settings with a locked book in All books ("Locked", Open); the Prices switch on; the "i" beside it open (what is sent and to whom) |
 | `first-launch`, `books-migrated`, `books-empty`, `books-hidden-sidebar` | no book yet (a name, the colours, the icons, an optional password); the note after migrating; a new empty book (rose, the star); the switcher in the toolbar |
 | `settings-backups`, `settings-backups-history`, `settings-backups-first`, `settings-backups-folder`, `settings-backups-offline`, `settings-backups-stop`, `settings-backups-password`, `settings-backups-delete`, `settings-backups-deleted` | Backups (windows 01–09): Settings' This Mac line (render a tall window: scenes don't scroll); the page with Home's eight copies, copying to Archive; a new Home with no history and no folder; Archive under review before Start copying; Archive unplugged, last copied 4 days ago; Stop copying; Remove 4 readable backups after a password; Delete Home with its copies staying until Jan 19, 2027; Cabin deleted, kept until Jan 3, 2027 |
-| `books-first-launch-recovery`, `books-recovery-list`, `books-restore-locked`, `books-restore-preview` | windows 10–12: the first-launch screen with Restore a backup… and Cabin's date; its list of deleted books' backups; restoring Home's Nov 20 copy (its password asked for), then its preview as Home 2 |
+| `books-first-launch-recovery`, `books-recovery-list`, `books-restore-locked`, `books-restore-preview` | windows 10–12: the first-launch screen with Restore a backup and Cabin's date; its list of deleted books' backups; restoring Home's Nov 20 copy (its password asked for), then its preview as Home 2 |
 | `settings-backups-off`, `-pending`, `-choose-denied`, `-choose-managed`, `-copy-failed`, `-local-error`, `-loading`, `-list-error`, `-no-deleted`, `-remove-failed`, `-unreadable`, `-no-readable`, `-before-deadline`, `-rename`, `-first-checking` (each `settings-backups-…`) | the chapter's other states: no folder; a folder chosen, nothing copied yet; a folder that can't be written; Books chosen; a copy that failed; the save notice when a copy can't be kept; reading; the history unreadable; no deleted books; readable copies that couldn't be removed; a failed check after setting a password; nothing readable left; Cabin on Jan 2, 2027; Home renamed Household; the first extra folder being checked ("Checking folder…") |
 | `books-restore-readable`, `-wrong-password`, `-missing`, `-damaged`, `-changed`, `-newer`, `-write-failed`, `-race` (each `books-restore-…`) | restoring: a readable copy; a wrong password; a copy gone; damaged; changed since its preview; from a newer Money; a new book that couldn't be written; numbered on to Home 3 |
-| `books-newer-read-only`, `books-newer-unreadable`, `books-recovered-newer` | a newer Money's book, read-only (the line and Export a copy…); one this build can't read (its page); a book an older Money set aside, put back |
+| `books-newer-read-only`, `books-newer-unreadable`, `books-recovered-newer` | a newer Money's book, read-only (the line and Export a copy); one this build can't read (its page); a book an older Money set aside, put back |
+| `goto`, `goto-typed`, `goto-page`, `goto-none` | Go to (⌘K): everything listed; "pay" typed (Pay, then Payees); "net w", with a row further down highlighted; nothing found |
+| `networth-overview-one-cash` | one cash account and one snapshot: the two rings are the same whole circle, kept small in a large window (render `--size 2316x1417`) |
 | `widgets`, `widgets-confirm` | every shared widget (the tag chips among them); the confirm dialog open |
 
 To add one, append `("networth-compare", |s| { *s = App::scene(demo::data(), Route::NetWorth); s.networth.… = …; })`
@@ -1166,7 +1210,7 @@ all.
 | Growing lists (bills, snapshots) | kit `Table` (see `crates/rune-kit/examples/table.rs`); render amount cells as `Cell::el(MoneyText…build(k).w_full())` |
 | A tag | `ui::chip::chip(k, label)`: a small neutral pill, the same wherever a tag is named. `Chip::new(label).max_width(..)` (a long name ends in an ellipsis), `.shrink_to(min)` (gives way in a crowded table cell, never to a stub), `.on_remove(key, handler)` (an "x": a named button, not a Tab stop). Unkeyed root: key the ones you list |
 | An explanation kept off the page | `ui::info::info_tip(k, layer, key, "About …", words, open, set)`: a small "i" button (named, its whole text as its accessible description) that opens a note beside it; Space/Return open it, Escape closes it. Settings keeps one open id in `settings::Ui::info` (`settings::info`) |
-| Buttons | `ui::buttons::primary` (the screen's main action, last in the header), `secondary` (other header actions, before it), `section_add` ("New …" in a section, with a plus), `section_action` / `row_edit` (small neutral pill for a section heading's or a row's actions), `back` (ghost toolbar back link with chevron), `row_danger` / `section_danger` / `form_danger` + `build_danger` (tinted red pill with red border for destructive row/section/form actions), `build_danger_solid` (solid red pill with white ink for acting destructive or overwriting buttons: `ConfirmDialog`, `FormDialog::danger_submit`). Icons with the kit's `.icon(&icons::X)`. A label ends in "…" when the button opens a dialog asking for more (`Edit…`, `Delete…`, `Rename…`, `Categories…`) |
+| Buttons | `ui::buttons::primary` (the screen's main action, last in the header), `secondary` (other header actions, before it), `section_add` ("New …" in a section, with a plus), `section_action` / `row_edit` (small neutral pill for a section heading's or a row's actions), `back` (ghost toolbar back link with chevron), `row_danger` / `section_danger` / `form_danger` + `build_danger` (tinted red pill with red border for destructive row/section/form actions), `build_danger_solid` (solid red pill with white ink for acting destructive or overwriting buttons: `ConfirmDialog`, `FormDialog::danger_submit`). Icons with the kit's `.icon(&icons::X)`. **No button or link in the window ends in "…"** (the owner's call, 21 December 2026: `Edit`, `Delete`, `Update balances`), whether or not it opens a dialog; the Mac menu bar's items and rows of a menu or list ("Choose dates…", "New book…") do when they ask for more, and so do words for work under way ("Importing…"); `app_tests::every_scene_renders_in_both_themes` checks every scene's buttons |
 | How wide a section is | `ui::section_body_width(cx.window_size().0, sidebar_width)`, `ui::page_width(..)` (approximate) |
 | Icons | `ui::icons::*` (16-point line icons; add new ones there) |
 | Colours | `ui::gain(k)`, `ui::loss(k)`, `k.c.*`; `ui::theme::card_fill(k)` for custom cards, `theme::tint(k)` for total rows and footers; text styles `theme::HEADLINE`, `TILE_FIGURE`, `CARD_LABEL`, `TOOLBAR_TITLE` |
@@ -1209,7 +1253,7 @@ a late event can't panic.
 ## Conventions
 
 - **Theme.** `ui::theme::kit(dark)` builds the kit from Money's palette (`Kit::from_palette` with
-  a warm off-white / deep slate ground and a calm blue accent), with `success`/`danger` replaced by
+  a warm off-white / blue slate ground and a calm blue accent), with `success`/`danger` replaced by
   the gain green and loss red and `warning` by an amber, each tuned per theme. Cards are white on
   the light page and a step lighter on the dark one; the window ground behind the sidebar
   (`k.c.bg_deep`) is a step darker in dark and greyer in light than the page, so the two read
@@ -1328,7 +1372,7 @@ How the code implements these:
   `Receipt::scheduled_origin`, both omitted from JSON when unused, 7 a schedule's remembered
   Pay origin `IncomeSchedule::pay_link`, omitted from JSON when unset, 8 per-account net worth
   group/class/split overrides `Account::breakdown`, omitted from JSON when empty/default). A book whose level is above this build's
-  opens read-only (`Data::is_newer`): a line under the toolbar says so with "Export a copy…"
+  opens read-only (`Data::is_newer`): a line under the toolbar says so with "Export a copy"
   of the file's own bytes (`Job::ExportRaw`), `App::edit` changes a throwaway copy, toolbar
   actions and the menu's add commands are gone, prices can't be refreshed, and nothing is
   written (`write::to_bytes` refuses it, whoever asks). A file of a higher version, or a
@@ -1457,7 +1501,7 @@ How the code implements these:
   sent with the password that opened the preview (`ImportBook::opened_with`), whatever is in
   the field by then, and a file chosen again starts with nothing typed for it. The preview
   goes when the open book locks: it may show what an encrypted file holds; a file picked
-  after the lock (the Open dialog was still up) opens none. An export (Settings › Export a copy…) is refused inside the Books folder,
+  after the lock (the Open dialog was still up) opens none. An export (Settings › Export a copy) is refused inside the Books folder,
   writes through a temp file with a name of its own (`folder::export`: the destination
   folder isn't Money's), and only ever writes the book it was started from
   (`books.epoch`).
@@ -1522,8 +1566,9 @@ Update balances): an overdrawn account, or a debt in credit (a card paid over). 
 below zero is the lender owing you: it is written as a credit ("$120.00 credit") in the
 ordinary ink, never with a minus or in the loss colour, and it raises net worth.
 The screen shows current assets, liabilities and net worth; the change since the previous snapshot
-(amount and percent) in total and per account; a net-worth-over-time line chart above its five
-tabs (**Overview**, **Accounts**, **Snapshots**, **Saved vs grew**, **Holdings**); and the
+(amount and percent) in total and per account; a net-worth-over-time line chart above what its
+five tabs show, or beside it in a large window (**Overview**, **Accounts**, **Snapshots**,
+**Saved vs grew**, **Holdings**); and the
 snapshot history with edit and delete. **Overview** is the default first tab: for the latest
 snapshot it shows **Liquid**, **Investable** and **Total** net worth (with a one-line summary of
 the active debt rule and clickable drill-down pages showing the exact equation and every
@@ -1550,7 +1595,7 @@ places looks as it did.
 **An account's page and its holdings.** A row of Net worth's table opens the account's own
 page (keeping Net worth's fixed tab row; back with "‹ Accounts", or "‹ Holdings" when opened
 from Holdings, or via the tabs or sidebar): its balance and change, its balance over time,
-"Edit account…", and for an asset what it holds. A holding is a ticker and a number of shares
+"Edit account", and for an asset what it holds. A holding is a ticker and a number of shares
 (fractions allowed, with an optional value today from a statement), or without a ticker a
 name and an amount. Whatever the holdings don't account for is Unallocated, worked out, never
 typed and never negative; the total row is the balance. Holdings that come to more than the
@@ -1630,10 +1675,10 @@ opening its bills under a payee chip. **Budgets**: a target per category per yea
 yearly, carried forward until changed (never rolled over), shown for a month, the year so
 far, or a grid of months, against all the year's bills; a row opens its bills on Spending.
 **Recurring bills**: reminders that a bill is usually logged by now (one at a time, with
-Skip once, Use existing… or Review…, and Log bill… opening the ordinary bill form
+Skip once, Use existing or Review, and Log bill opening the ordinary bill form
 prefilled); a reminder never counts as a bill or adds one. **Pays debt**: a bill (and a
 reminder) may say which mortgage, loan or other debt it pays; the bill counts in spending
-in full as ever, and the link is what cash flow's loan checks read. **Export CSV…** beside
+in full as ever, and the link is what cash flow's loan checks read. **Export CSV** beside
 the filters exports the list's bills.
 
 **Cash flow.** A screen of its own (sidebar, View › Cash Flow ⌘4; File › Add Income… ⌘I),
@@ -1645,7 +1690,7 @@ positive amount, source, note) against every logged bill once over Cash flow's o
 (with a lasting `From schedule` chip on automatically recorded ones, a source filter, two
 recent entries to reuse, and a temporary `Just recorded` review batch). **Schedules** manages recurring income rules (`Daily` through `Yearly`, `Twice a month`, and
 month-end `Last day`, starting today or later, optionally filled from Pay in New or Edit
-schedule) and lists upcoming occurrences with per-occurrence `Change…`, `Skip once`,
+schedule) and lists upcoming occurrences with per-occurrence `Change`, `Skip once`,
 `Restore` and `Undo`; a schedule filled from Pay remembers which person and Pay figure were
 copied (`IncomeSchedule::pay_link`), showing a quiet notice on the row and in Edit schedule
 whenever Pay's take-home or frequency differs, without ever updating the schedule
@@ -1675,7 +1720,7 @@ order), each account's net paid in, its growth and costs (the change less what w
 and the change to net worth, with totals. What was paid in between two adjacent snapshots
 is typed once per account in "Money in and out" (blank is unknown, never zero), or, for a
 debt, read from the bills linked to it with "Pays debt" in [earlier, later), plus an
-optional adjustment (a debt's payments dialog: Link a bill…, each bill opens its form). A
+optional adjustment (a debt's payments dialog: Link a bill, each bill opens its form). A
 bill logged from a reminder counts with no entry at all. A span of several snapshots adds
 its pairs; an account with any unknown pair shows its change only. Recording a snapshot
 inside a span that has amounts asks first ("Change these snapshots?") and removes them.
@@ -1684,7 +1729,7 @@ inside a span that has amounts asks first ("Change these snapshots?") and remove
 holding (a ticker, a coin, a metal, a named holding) or by kind, with a ring, accounts,
 shares, weight and value; a group opens its own page (each account's share). Weights use
 holdings only. A note says which accounts' holdings differ from their balance, with Review
-balances…; Add holding… asks where it goes first. A holding may carry an optional total cost
+balances; Add holding asks where it goes first. A holding may carry an optional total cost
 basis: the account page's Holdings select shows Cost and gain (value less cost for what is
 still owned; a dash for no cost).
 
@@ -1708,7 +1753,7 @@ and gives the other answer. The inputs are saved with the book (`Data::invest`).
 **Pay.** A screen of its own (sidebar, View › Pay ⌘6), feeding nothing else **except**
 draft fills and schedule-change notices in Cash flow: Add income offers a button per person
 to fill a receipt draft (saved receipts keep no link to Pay), and Pay's `Schedule in Cash
-flow…` link plus Schedules' `Start from Pay` / `Fill from Pay` buttons (in both New and Edit
+flow` link plus Schedules' `Start from Pay` / `Fill from Pay` buttons (in both New and Edit
 schedule) copy a person's take-home per payday, name and frequency into a schedule draft (no
 bonuses, no what-if), editable and never saved by itself (refilling an existing schedule of
 the same frequency kind preserves its `Last day` / custom `Twice a month` day choices; a
@@ -1798,7 +1843,7 @@ target on one or more asset accounts with an optional month: progress (the lates
 total, never inflated), the target, and under the chosen scenario the first month it is
 reached and how it stands at the target month (short, ahead, on target). A goal opens its
 own page (the accounts that count, every scenario's estimate). Goals are never added
-together and set nothing aside. Add goal… / Edit goal… (a name, a target, a month, the
+together and set nothing aside. Add goal / Edit goal (a name, a target, a month, the
 accounts); Delete asks first.
 
 **Overview.** The landing screen: net worth now and its change since the last snapshot; assets and
@@ -1808,15 +1853,15 @@ worth in 10 years; this month's section (below); the accounts that moved most si
 snapshot; and the latest bills. Each block links to its screen. **This month's section**
 (B3, B2, B6) sits between the tiles and the lists, headed with the month and "through" today,
 and holds at most four rows in this order, each only when it applies: the earliest reminder
-(Log bill… or Review…; several say how many), the monthly budget furthest over, this
+(Log bill or Review; several say how many), the monthly budget furthest over, this
 month's cash flow when receipts were recorded (the savings rate, kept or short; a loan
-known to be missing its payment this month in its place, with Log bill…), and the nearest
+known to be missing its payment this month in its place, with Log bill), and the nearest
 unfinished goal with a target month. With none of them there is no section. Pay puts
 nothing on the Overview. With no data (a new, empty book), it names the book, says nothing is shared with the others,
 gives the three first steps and says where the book's file is. With no book at all the
 first-launch screen asks for the first book's name, colour, icon and an optional password
 (typed twice; with one the book is encrypted from the start), or imports a file. Just after the old
-`money.json` became the first book, a one-time note says so (Rename…, New book…).
+`money.json` became the first book, a one-time note says so (Rename, New book).
 
 **Books.** Completely separate sets of finances, one file each. The switcher (first in the
 sidebar; in the toolbar when the sidebar is hidden) names the open book in its colour and lists
@@ -1824,7 +1869,7 @@ every book with its net worth, a tick on the open one, a line adding them up (wh
 currency: the same code, never just the same symbol), then New book…, Import a Money file…, Manage books… (also under File). Switching
 saves the open book first. New book: a name, one of six colours, one of six icons (the book
 to start with), an optional password, and always an empty book (standard categories and
-scenarios, nothing from other books). **Import a Money file…** (the switcher, the File
+scenarios, nothing from other books). **Import a Money file** (the switcher, the File
 menu, the first-launch screen) is a flow of its own: the system's Open dialog, the file
 read as soon as it is chosen, then one preview (the book's tile in the file's own colour
 and icon, the name it will get, what the file holds) and one Import button. Nothing is
@@ -1841,7 +1886,7 @@ screens, the lock screen. It is chosen under the colour in New book, on first la
 Settings, from a row that shows the six in the book's colour.
 
 **A book with a password.** Optional, one per book, set when the book is made (typed twice)
-or in Settings (Set / Change / Remove password…). Its file is then encrypted; every save
+or in Settings (Set / Change / Remove password). Its file is then encrypted; every save
 encrypts it again. Opened without its key it shows a lock screen (name, colour, icon, "Locked",
 the password field, Unlock on Return) and nothing of it is in memory. After a successful
 unlock it stays unlocked on this Mac for a set time that survives quitting (this Mac's
@@ -1890,8 +1935,8 @@ are. **The Backups page** (Settings › This Mac › Backups › Manage backups,
 Backups › View backups; under Settings, which stays selected, with "‹ Settings" back):
 where backups go; the history by book or deleted book (a list of each with its tile),
 each copy's date, time, Kept as, Encrypted or Readable (from the file itself), size, and
-Restore…; a deleted book says when it was deleted and until when its copies stay.
-**Restore…** opens the import preview on the copy: an encrypted one asks for the password
+Restore; a deleted book says when it was deleted and until when its copies stay.
+**Restore** opens the import preview on the copy: an encrypted one asks for the password
 the book had that day (even when the book is open with Touch ID), then shows what it
 holds; Import makes a new book ("Home 2"), and neither the book nor the copy changes.
 **Setting a password** with readable copies left on this Mac asks "Remove {n} readable
@@ -1900,20 +1945,20 @@ press), naming the extra folders whose copies stay readable. If Money cannot che
 history, Check again recounts before offering removal. A pending decision is remembered
 on this Mac by book name and salt, then checked again after unlocking. **Deleting a book** says
 how many of its copies stay and until when. **With no book left** the first-launch screen
-offers "Restore a backup…" beside "Import a Money file…" while a deleted book's copies
+offers "Restore a backup" beside "Import a Money file" while a deleted book's copies
 remain, with the date they go.
 
 **A book from a newer Money** opens to look at: a line above every screen says so, with
-"Export a copy…" of the file as it is; nothing can be changed and nothing is written. One
+"Export a copy" of the file as it is; nothing can be changed and nothing is written. One
 this build can't read at all shows "Open this book in a newer Money to see all its data."
 with the same copy. Neither is ever set aside. **A second copy of the app** says "Money is
 already open" and quits.
 
-**Settings.** This book: name (Rename…), colour, icon, currency (a list of thirty, `CODE symbol`
+**Settings.** This book: name (Rename), colour, icon, currency (a list of thirty, `CODE symbol`
 rows by code; choosing one sets the book's code and symbol together), password (and, with
 one, Lock now and the Touch ID switch), the Prices switch, its file (Show in Finder, Export
-a copy…), its backups (the most recent copy, View backups ›). All books: each with its file, size and when it last changed (Open, Rename…,
-Delete…), New book…, and the folder they live in. This Mac (kept with the view choices,
+a copy), its backups (the most recent copy, View backups ›). All books: each with its file, size and when it last changed (Open, Rename,
+Delete), New book, and the folder they live in. This Mac (kept with the view choices,
 never in a book): **Appearance** (Auto, the default, follows the system; Light; Dark;
 applied at once to every screen, first launch and the lock screen included, and to the
 window's own chrome), **Text size** (a slider of five steps, 85% to 125%, the middle one
@@ -2154,7 +2199,7 @@ purpose):
 - Importing: the name shown in the preview is worked out again when the file has been read
   and when Import is pressed; the store numbers on if a book took it in between. A file's
   name is kept as it is (`Parents-backup.json` is the book "Parents-backup"; nothing is
-  stripped or tidied) unless it can't be a book's name. "Choose another…" in the preview
+  stripped or tidied) unless it can't be a book's name. "Choose another" in the preview
   asks for a file again. With no folder to save in (a scene), the preview says so.
 - Backups (the engineer's choices within item 13 and the design): the history lives beside
   Books in `Backups/`, a folder per book named for it (renamed with it) and a folder per
@@ -2269,7 +2314,7 @@ purpose):
   adjustment in the same edit (`networth::link_question`; saving or deleting a bill, Link
   bill, Update balances). Deleting a bill says it in its own confirmation ("This also
   removes the … adjustment for … from … through …."). Cancel aborts the edit and leaves its
-  dialog open. A debt row with no bill in Money in and out offers Link a bill… for the
+  dialog open. A debt row with no bill in Money in and out offers Link a bill for the
   pair's own dates. Snapshot dates are the opening of their day: a bill on the later
   snapshot's date belongs to the next pair.
 - Holdings across accounts: groups are by ticker (case-insensitive), coin id, metal or the
@@ -2294,13 +2339,13 @@ purpose):
 - **A book from a newer Money, both ways** (`ui::edits`): the `Off` scope covers the screens
   and the dialogs they share (the bill form, Link a bill, the link question); a control's
   own `.disabled(..)` never turns the lock back off (`row_edit(..).disabled(x ||
-  locked())`); Skip once, Use existing…, Review…, Link a bill…, Log bill…, Add cost…, the
-  Inflation Apply and the reminder and goal forms' choices are off; Export CSV… is off with
+  locked())`); Skip once, Use existing, Review, Link a bill, Log bill, Add cost, the
+  Inflation Apply and the reminder and goal forms' choices are off; Export CSV is off with
   B7's "CSV export isn’t available in a read-only book." (`csv::NEWER`). What only looks,
   filters, navigates or makes another book stays on: `edits::looking()` lifts the scope
-  (Choose dates, the Goals what-if, View reminders, New book…, Show all bills, the Backups
+  (Choose dates, the Goals what-if, View reminders, New book, Show all bills, the Backups
   page) and `FormDialog::only_looks()` keeps a Done dialog's button on (Review balances,
-  Review months, a month's detail; its Add income… still goes).
+  Review months, a month's detail; its Add income still goes).
 - **Menu commands wait for every dialog**: each feature's `Ui::dialog_open()`, ORed in
   `menu::dialog_open`; `app_tests::every_scene_renders_in_both_themes` checks it for every
   scene whose accessibility tree is a modal's (a few menus and popovers excepted).
@@ -2348,7 +2393,7 @@ purpose):
 - **A holding's page**: one row per account (keyed by account), metal in troy ounces so one
   price compares like with like, prices in `Holding::price_words` and compared to eight
   decimals.
-- **CSV**: Choose dates… (Export dates, its own preview, Use dates; each dataset keeps its
+- **CSV**: Choose dates (Export dates, its own preview, Use dates; each dataset keeps its
   last dates on the list); the preview's cells are the file's (with the apostrophe), and
   whether any is guarded is asked without building the file; the formula guard looks past
   any leading whitespace; the managed-folder check compares resolved paths; an answer is
@@ -2423,13 +2468,13 @@ new saved field, `LEVEL` stays 4):
   income entries open under a removable date chip (`cashflow::IncomeDrill`) over Cash flow's
   own period and source, put back when the chip goes, By month is chosen or the screen is
   entered. Show bill clears a filter that would hide its bill.
-- **Cash flow**: Income with no receipt in the dates is 22, as By month is; Review loans…
+- **Cash flow**: Income with no receipt in the dates is 22, as By month is; Review loans
   opens "Loans without linked bills", every such loan with its actions; a review stays
-  behind the edits made from it until nothing is left in it; the Overview's Review {month}…
+  behind the edits made from it until nothing is left in it; the Overview's Review {month}
   opens over the current year; the Income list's Date header sorts newest or oldest first;
   Add income's Source suggests the book's sources by prefix (six, most recent first; the
-  arrows, Return, Escape; Tab keeps what was typed); Cash flow's empty Add bill… is off in a
-  newer book (`EmptyState::before_edit_action`) and the Overview's Review {month}… on.
+  arrows, Return, Escape; Tab keeps what was typed); Cash flow's empty Add bill is off in a
+  newer book (`EmptyState::before_edit_action`) and the Overview's Review {month} on.
 - **Smaller**: Delete account says "nothing else changes" only when nothing else is listed;
   the No payee drill is named in the CSV dialog; Budgets' grid cells are keyed
   `expenses/budget-grid-{category}-{month}`; the goal form's total adds only accounts that
@@ -2455,14 +2500,14 @@ new saved field, `LEVEL` stays 4):
 - **Cash flow's dates**: Income for dates that haven't come is By month's "These dates
   haven't arrived yet"; the picker's tooltip and Choose dates name such dates as chosen
   (`App::cashflow_named_span`), never a range ending before it starts. With no receipt in
-  the dates the page's Add income… is the only primary one. Review loans… only looks (on in
+  the dates the page's Add income is the only primary one. Review loans only looks (on in
   a newer Money's book, its actions off).
 - **Loans**: an occurrence answered by a bill that pays another debt belongs to that debt, so
   a reminder whose debt is changed raises nothing about its past for the new one (the new
   debt applies from the next unanswered occurrence); a bill edit reopens its occurrence only
-  when the bill's own link changes or it becomes a refund. Log bill… from a month's review is
-  about that month's own occurrence. The period-wide Link a bill… and Log bill… (one unlinked
-  loan, Review loans…) are about the latest month of the dates chosen. An unlinked loan (no
+  when the bill's own link changes or it becomes a refund. Log bill from a month's review is
+  about that month's own occurrence. The period-wide Link a bill and Log bill (one unlinked
+  loan, Review loans) are about the latest month of the dates chosen. An unlinked loan (no
   bill, no reminder) needs a balance owed recorded.
 - **Spending**: the linked loan bills a Cash flow month opens are a subset of the bill list
   (`App::set_lower_tab`): leaving the list ends it, the month's dates stay. "Bill added
@@ -2492,10 +2537,10 @@ two findings, both where a debt link meets something already logged; no new save
   has a debt its answers are always linked to it, so such a bill is from before the change.
   Giving an unlinked answering bill a debt keeps its answer (`save_bill_form`: an occurrence
   opens again only when the bill *had* a debt and it changed, or the bill became a refund).
-- **Use existing… says what Use this bill will do to the bill**: "This also links the bill
+- **Use existing says what Use this bill will do to the bill**: "This also links the bill
   to {debt}." under the question, for the bill chosen and shown, when it pays no debt yet
   (the month's review already said so).
-- Review loans… with one loan left says "1 loan has no linked bills."
+- Review loans with one loan left says "1 loan has no linked bills."
 
 **Decided in round 4's follow-ups** (2026-12-13; what the reviewers listed to follow, made in
 one change; no new saved field, `LEVEL` stays 4):
@@ -2503,12 +2548,12 @@ one change; no new saved field, `LEVEL` stays 4):
 - **Skip once's Undo** (`recurring::Status::undo`) carries the reminder, the occurrence and
   the date it was made for; `Data::unskip_reminder` refuses when that occurrence now falls
   on another date (the schedule moved). Undo goes at the next reminder action (any reminder
-  dialog opening: New reminder…, Repeat…, Edit, Use existing…, Review…, Log bill…) and on
+  dialog opening: New reminder, Repeat, Edit, Use existing, Review, Log bill) and on
   leaving Recurring bills (`set_expenses_view` to another view, so `navigate` too; choosing
   Recurring bills again keeps it); the "Skipped …" line stays on Recurring bills until
   dismissed (`App::forget_skip_undo`) and is never shown on Spending (`Status::skipped`).
 - **A budget's month in a book with no bills at all** is the drill's chip, its dates and Back
-  to budgets over "No bills for these dates" (Choose dates…, Add bill…), not the book's "No
+  to budgets over "No bills for these dates" (Choose dates, Add bill), not the book's "No
   bills yet". Budgets with no bill dated on or before today reads "No bills logged yet"
   under Spent in place of the Through line (the spent amounts are nothing recorded). A
   month or year that hasn't begun (its first day after today) counts no bills, even one
@@ -2525,7 +2570,7 @@ one change; no new saved field, `LEVEL` stays 4):
   (`App::close_update_balances`) it goes back to Projections, Goals, that goal (when the goal
   is still there). From anywhere else the form closes on Net worth. If no form can open (no
   active account, a newer Money's book) the goal's page stays.
-- **Review months…** lists every month still missing a payment: settling the month it shows
+- **Review months** lists every month still missing a payment: settling the month it shows
   moves it to the newest one left; it closes with the last (`settle_loan_reviews`).
 - **Use an existing bill** shows three candidate rows when the window is under 700 points tall
   (five otherwise, as designed), so the question and "This also links the bill to …" stay
@@ -2777,7 +2822,7 @@ every change covered by a test that failed before it; no new saved field, `LEVEL
 - **The payday column** takes its rows in the payslip's order (before-tax lines, worked-out
   taxes, typed taxes, after-tax lines, each kind as entered), so a tie for a cent goes to the
   row shown higher.
-- **Holdings across accounts**: the tab's grouping control and Add holding… show only when
+- **Holdings across accounts**: the tab's grouping control and Add holding show only when
   the body has something to show (`Data::has_portfolio`: a holding of an active asset
   account), never over "No holdings yet".
 - **An amount that reads "$0" as shown** (under half a unit, whole or compact) has no gain or
@@ -2864,7 +2909,7 @@ field, `LEVEL` stays 5):
 - Net worth moves **Accounts / Snapshots / Saved vs grew / Holdings** out of the section
   heading into the fixed row; section headings (`Accounts`, `Saved vs grew`, `Current
   holdings`) keep each view's own table controls (comparison date pickers, interval pickers
-  and `Edit amounts…`, `By holding / By kind` and `Add holding…`). An account's page and a
+  and `Edit amounts`, `By holding / By kind` and `Add holding`). An account's page and a
   holding's page keep the row with the tab they were opened from selected; an account's back
   link names its return tab (`‹ Accounts` or `‹ Holdings`, and opening an account from a
   goal selects `Accounts`).
@@ -2903,7 +2948,7 @@ raises `LEVEL` from 5 to 6, `VERSION` stays 2):
 - **Fixed view row and summary continuity:** `Overview` is segment 0 of Net worth's fixed
   view row (`Overview / Accounts / Snapshots / Saved vs grew / Holdings`) with accessible
   description `"Net worth overview"`; the existing summary block and history chart remain
-  above all five tabs. When viewing the latest snapshot on Overview, the headline
+  above all five tabs (beside their contents in a large window, `Layout::wide`). When viewing the latest snapshot on Overview, the headline
   `Total net worth on {date}` is a clickable drill-down into Total net worth.
 - **Wire invariants with `serde_ignored` preserved:** `Account` deserializes through a
   private `RawAccount` struct so `books::folder` still catches unfamiliar fields via
@@ -2913,6 +2958,55 @@ raises `LEVEL` from 5 to 6, `VERSION` stays 2):
 - **Single-modal child flow:** opening `Net worth choices` from Add account or Edit account
   unmounts the parent dialog while preserving its draft, applies changes on `Apply`, and
   restores the parent on close so only one modal is active at a time.
+
+**Decided in council round 1 of the large windows, Esc and Go to** (21 December 2026; no
+saved field, `LEVEL` stays 8; every change tested):
+
+- **Choosing a row moves nothing.** In the wide layout the bill list's Edit and Delete stay
+  under the list, off until a bill is chosen: in its half-width header they wrapped it, and a
+  double-click's second press landed on the row above. Below the wide tier they still join
+  the header. An action for a chosen row never goes where it can change the height above it.
+- **Go to offers only what can be reached**: no Backups in a data folder this copy can only
+  read, as in Settings (`App::places`; `open_backups` stays on Settings). Expenses and
+  Spending go to the page's top, on the lower tab last chosen. **Opening it shuts every menu,
+  list and note a page can have open** (`App::close_menus`: add a new page-level one there),
+  and touches nothing typed or chosen.
+- **Escape undoes only what the page shows**: nothing on Schedules once every schedule has
+  ended (no filters there), except a month's drill from Next 12 months, which that page now
+  has its `‹ Next 12 months` link for too; no payee search on Recurring bills with no bills.
+- **Long names beside another column** are cut at their own (Holdings, Saved vs grew: wide
+  layout only); in Retirement's list one too long to sit beside the tax choice sends the
+  choices below, as in a small window.
+- **A Select's placeholder keeps its "…"** ("Choose…"), like progress words and menu rows. The
+  growing-debt warning names Assumptions rather than "below", which it may be beside.
+
+**Decided in council round 2** (21 December 2026; no saved field, `LEVEL` stays 8; every change
+tested; smaller windows byte-identical): the lists a large window puts beside something else
+are narrower than the page they came from, so there, and only there (`Layout::wide()`):
+
+- **Figures take what they need, in the header, rows and total alike** (`ui::layout::tracks`,
+  `widest_figure`): off the first column named, then off what the others can spare. Off the
+  names in Holdings and the notes in Snapshots, off the bars in Payees, By month and Next 12
+  months. A long name ends in an ellipsis; an amount, a date or a quantity never does. A new
+  list in a side column does the same.
+- **Words that don't fit beside a name go under it, in full** (`ui::layout::words_under`:
+  Retirement's other income, Pay's bonuses), in every row once one needs it. An account's kind
+  and "archived" stay whole beside a long name, "a guess" stays by a tax choice that has moved
+  below, and the coming years keep their "Bonuses, after" column.
+- **The bill list's controls** take the compact two lines (tabs and Export CSV, then the count
+  and filters) when one line can't hold them (`bills::one_line_width`, the count at its
+  widest, so a search or a chosen bill moves nothing). Month by category closes its months up
+  to show a whole year there; figures too wide for that scroll, never overlap.
+- **Go to's "Nothing matches"** wraps in the panel and is cut after three lines.
+- `src/wide_columns_tests.rs` renders every view with a side column at the start of each tier
+  and at the largest text, with long names, nine-digit franc amounts and long quantities, and
+  fails on text over its neighbour, cut or clipped: add a new such view to its `SCENES`.
+- **Council round 3**: Month by category's months also fit their headings, which off the
+  calendar carry the year ("Nov ’25"), so those periods may scroll; Payees' Share fits the
+  widest share shown (a refund can make it −39900.0%); and Schedules emptied during a drill
+  from Next 12 months keeps the way back (Escape and the link), as when every one has ended.
+- **Known, the same at every size:** Projections' monthly cells clip a long amount behind a wide
+  symbol (`CHF`), and an account page's holdings cut a long quantity or value.
 
 ## Quality bar
 

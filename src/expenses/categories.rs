@@ -115,7 +115,7 @@ fn category_row(s: &App, k: &Kit, c: &ExpenseCategory) -> El {
         .child(text(facts.join(" · ")).font(k.ty.small).color(k.c.text_muted).single_line().truncate().shrink().min_w(0.0));
     let small = |label: &str| buttons::row_edit(label.to_owned());
     let mut actions = row().gap(6.0).items_center().child(
-        small("Edit…").on_press(move |s: &mut App, _: &mut Tx| s.open_edit_category(id)).build(k).key(format!("expenses/category-{id}/edit")),
+        small("Edit").on_press(move |s: &mut App, _: &mut Tx| s.open_edit_category(id)).build(k).key(format!("expenses/category-{id}/edit")),
     );
     actions = if c.archived {
         actions.child(
@@ -135,7 +135,7 @@ fn category_row(s: &App, k: &Kit, c: &ExpenseCategory) -> El {
     if !s.data.category_in_use(id) {
         actions = actions.child(
             buttons::build_danger(
-                buttons::row_danger("Delete…")
+                buttons::row_danger("Delete")
                     .on_press(move |s: &mut App, _: &mut Tx| s.expenses.categories = Some(CategoriesDialog::Delete(id))),
                 k,
             )

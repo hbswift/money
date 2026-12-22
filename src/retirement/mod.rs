@@ -142,8 +142,8 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         .build(k);
         return bar.over(page(k, "retirement", [empty]));
     }
-    let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
-    let width = crate::ui::page_width(cx.window_size().0, sidebar);
+    let layout = crate::ui::Layout::new(s, cx);
+    let width = layout.width;
     let answer = match &s.retirement.preview {
         Some((_, r)) => r.is_ready().then(|| crate::model::retire::answer(r, &s.data.retirement_pots(), s.today.year())),
         None => s.data.retirement_answer(s.today),
@@ -159,9 +159,9 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         .build(k).key("retirement/add-income");
     let form = inputs::card(s, k, layer);
     let wide = width >= 793.0;
-    let plan_w = 274.0;
+    let plan_w = layout.size(274.0, 396.0);
     let body_w = if wide { width - plan_w - 31.0 } else { width };
-    let result = result::build(s, k, answer.as_ref(), body_w, !wide);
+    let result = result::build(s, k, answer.as_ref(), body_w, !wide, layout);
     let top = if wide {
         row().key("retirement/top").w_full().gap(31.0).items_start()
             .child(form.w(plan_w)).child(result.grow(1.0).w(0.0).min_w(0.0))
@@ -172,13 +172,29 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         .child(icon(&icons::INFO, 14.0).color(k.c.icon_muted).mt(1.0))
         .child(text("For planning only. This estimate uses the growth, tax and spending assumptions you enter.")
             .font(k.ty.small).color(k.c.text_muted).wrap().shrink().min_w(0.0));
-    let mut sections = vec![col().w_full().gap(12.0).child(top).child(info),
-        lists::accounts(s, k, width), lists::incomes(s, k)];
+    let result = col().w_full().gap(12.0).child(top).child(info);
+    if layout.expansive() {
+        let left_w = ((width - layout.gap()) * 0.49).floor();
+        let left = col().gap(layout.gap()).child(lists::accounts(s, k, left_w, layout))
+            .child(lists::incomes(s, k, left_w, layout)).child(lists::assumptions(s, k, answer.as_ref()));
+        let lower = match &answer {
+            Some(a) => layout.columns(left, left_w, lists::years(s, k, a, width - left_w - layout.gap())),
+            None => left.w_full().max_w(crate::ui::layout::LIST_MAX),
+        };
+        return bar.action(add).over(layout.page(k, "retirement", layout.gap(), [result, lower]));
+    }
+    let mut sections = vec![result];
+    if layout.wide() {
+        let left = (width * 0.63).round();
+        sections.push(layout.columns(lists::accounts(s, k, left, layout), left, lists::incomes(s, k, width - left - layout.gap(), layout)));
+    } else {
+        sections.extend([lists::accounts(s, k, width, layout), lists::incomes(s, k, width, layout)]);
+    }
     if let Some(a) = &answer {
         sections.push(lists::years(s, k, a, width));
     }
     sections.push(lists::assumptions(s, k, answer.as_ref()));
-    bar.action(add).over(page(k, "retirement", sections))
+    bar.action(add).over(layout.page(k, "retirement", layout.gap(), sections))
 }
 
 fn jump(tx: &mut Tx, key: &'static str) {

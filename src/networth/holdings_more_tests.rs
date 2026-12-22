@@ -76,7 +76,7 @@ fn a_holding_with_no_price_is_unknown_and_a_group_worth_nothing_has_no_shares() 
 }
 
 /// Holdings of an account that is now a debt aren't shown: the tab is its empty state alone,
-/// without the grouping control and a second Add holding… over it.
+/// without the grouping control and a second Add holding over it.
 #[test]
 fn the_holdings_tab_has_no_controls_over_its_empty_state() {
     use crate::model::accounts::{AccountCategory, Balance};

@@ -132,13 +132,13 @@ fn pay_change_shows_quiet_row_notice_and_opens_edit_ready_to_fill_without_auto_u
     let mut rt = runtime(app);
     frames(&mut rt, 2);
 
-    // Row shows the quiet notice naming the new figure and the Update… button.
+    // Row shows the quiet notice naming the new figure and the Update button.
     let tree = rt.accessibility_json();
     let expected_row_notice = format!("Pay is now {}", new_take_home.format("$"));
     assert!(shows_text(&tree, &expected_row_notice), "row notice missing: {expected_row_notice}");
     assert!(node(&tree, &format!("cashflow/schedules/pay-update-{sid}")).is_some());
 
-    // Pressing Update… opens Edit schedule ready to fill (focusing Alex's Fill from Pay button),
+    // Pressing Update opens Edit schedule ready to fill (focusing Alex's Fill from Pay button),
     // WITHOUT silently changing the draft or saved schedule amount.
     rt.click(&format!("cashflow/schedules/pay-update-{sid}"));
     frames(&mut rt, 2);
@@ -189,7 +189,7 @@ fn read_only_newer_book_shows_pay_notice_with_update_button_disabled() {
 
     let tree = rt.accessibility_json();
     assert!(shows_text(&tree, &format!("Pay is now {}", new_take_home.format("$"))));
-    let update_node = node(&tree, &format!("cashflow/schedules/pay-update-{sid}")).expect("Update… shown");
+    let update_node = node(&tree, &format!("cashflow/schedules/pay-update-{sid}")).expect("Update shown");
     assert!(has_state(update_node, "disabled"), "{update_node}");
     // Clicking the disabled button does not open Edit schedule.
     rt.click(&format!("cashflow/schedules/pay-update-{sid}"));
@@ -276,7 +276,7 @@ fn refill_from_pay_preserves_monthly_last_day_and_custom_twice_a_month() {
     let mut rt = runtime(app);
     frames(&mut rt, 2);
 
-    // Refill Sam via Update… -> Fill from Pay -> Save changes: keeps Monthly { last_day: true } and skip.
+    // Refill Sam via Update -> Fill from Pay -> Save changes: keeps Monthly { last_day: true } and skip.
     rt.click(&format!("cashflow/schedules/pay-update-{sam_sid}"));
     frames(&mut rt, 2);
     rt.click(&format!("cashflow/schedule/pay-{sam_id}"));
@@ -371,7 +371,7 @@ fn unavailable_take_home_shows_review_button_and_disabled_fill() {
 
     let tree = rt.accessibility_json();
     assert!(shows_text(&tree, "Pay has no take-home now"));
-    let review_btn = node(&tree, &format!("cashflow/schedules/pay-update-{sid}")).expect("Review… button");
+    let review_btn = node(&tree, &format!("cashflow/schedules/pay-update-{sid}")).expect("Review button");
     assert!(!has_state(review_btn, "disabled"));
     assert_eq!(review_btn.get("name").and_then(|v| v.as_str()), Some("Review Alex in Edit schedule"));
 

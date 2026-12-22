@@ -71,34 +71,93 @@ fn quitting_flushes_pending_edits() {
 
 #[test]
 fn every_scene_renders_in_both_themes() {
-    // And every scene with a dialog open holds the menu's commands (`menu::dialog_open`):
-    // with a modal up only the modal is in the accessibility tree, so the sidebar's rows are
-    // gone. Scenes with only a menu or a list open, or the sidebar hidden, are the exceptions.
+    let mut seen = Vec::new();
+    ellipses(&serde_json::json!({ "children": [{ "role": "button", "name": "Edit\u{2026}" }, { "role": "button", "name": "Importing\u{2026}" }] }), "a check of the check", &mut seen);
+    assert_eq!(seen.len(), 1, "{seen:?}");
+    // The scenes don't depend on each other: shared out, one thread to a core.
+    let scenes = crate::scenes();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let found = std::sync::Mutex::new((Vec::new(), Vec::new()));
+    let threads = std::thread::available_parallelism().map_or(1, usize::from);
+    std::thread::scope(|scope| {
+        for _ in 0..threads {
+            scope.spawn(|| {
+                while let Some(scene) = scenes.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                    let (missed, dotted) = check_scene(scene);
+                    let mut found = found.lock().unwrap_or_else(|e| e.into_inner());
+                    found.0.extend(missed);
+                    found.1.extend(dotted);
+                }
+            });
+        }
+    });
+    let (missed, dotted) = found.into_inner().unwrap_or_else(|e| e.into_inner());
+    assert!(missed.is_empty(), "a dialog is open but menu commands would run: {missed:?}");
+    assert!(dotted.is_empty(), "buttons ending in an ellipsis: {dotted:?}");
+}
+
+/// Renders one scene in both themes with strict keys. Returns its name if a dialog is open in
+/// it that doesn't hold the menu's commands (`menu::dialog_open`): with a modal up only the
+/// modal is in the accessibility tree, so the sidebar's rows are gone. And the buttons and
+/// links in it whose name ends in "…" (the owner's call, 21 December 2026: that is for menus,
+/// and for words about work under way).
+fn check_scene((name, setup): &crate::app::Scene) -> (Option<&'static str>, Vec<String>) {
+    // Scenes with only a menu or a list open, or the sidebar hidden, are the exceptions.
     const NOT_DIALOGS: &[&str] = &[
         "expenses-period-menu", "expenses-tags-menu", "settings-currency", "books-switcher", "books-switcher-locked",
         "books-switcher-protected", "books-hidden-sidebar",
     ];
-    let mut missed = Vec::new();
-    for (name, setup) in crate::scenes() {
-        for dark in [false, true] {
-            let mut app = App::scene(Data::new_file(), crate::shell::first_route());
-            setup(&mut app);
-            assert!(!app.saves(), "{name} must not save");
-            let mut rt = runtime_with(app, dark);
-            rt.frame(0.0);
-            frames(&mut rt, 2);
-            assert!(rt.duplicate_keys().is_empty(), "{name}: duplicate keys {:?}", rt.duplicate_keys());
-            let s = &rt.state;
-            if !dark && s.book.is_some() && s.books.locked.is_none() && s.books.newer.is_none() {
-                let tree = rt.accessibility_json();
-                let modal = crate::testutil::node(&tree, "nav/overview").is_none() && crate::testutil::node(&tree, "nav/settings").is_none();
-                if modal && !NOT_DIALOGS.contains(&name) && !crate::menu::dialog_open(s) {
-                    missed.push(name);
-                }
+    let (mut missed, mut found) = (None, Vec::new());
+    for dark in [false, true] {
+        let mut app = App::scene(Data::new_file(), crate::shell::first_route());
+        setup(&mut app);
+        assert!(!app.saves(), "{name} must not save");
+        let mut rt = runtime_with(app, dark);
+        rt.frame(0.0);
+        frames(&mut rt, 2);
+        assert!(rt.duplicate_keys().is_empty(), "{name}: duplicate keys {:?}", rt.duplicate_keys());
+        if dark {
+            continue;
+        }
+        let tree = rt.accessibility_json();
+        ellipses(&tree, name, &mut found);
+        let s = &rt.state;
+        if s.book.is_some() && s.books.locked.is_none() && s.books.newer.is_none() {
+            let modal = crate::testutil::node(&tree, "nav/overview").is_none() && crate::testutil::node(&tree, "nav/settings").is_none();
+            if modal && !NOT_DIALOGS.contains(name) && !crate::menu::dialog_open(s) {
+                missed = Some(*name);
             }
         }
     }
-    assert!(missed.is_empty(), "a dialog is open but menu commands would run: {missed:?}");
+    (missed, found)
+}
+
+/// A Select's placeholder keeps its "…" (Add bill's category reads "Choose…"): it stands where
+/// the choice will be. The control is named for its label, which is what [`ellipses`] reads.
+#[test]
+fn a_selects_placeholder_keeps_its_ellipsis() {
+    let mut rt = runtime_with(App::scene(crate::model::demo::data(), Route::Expenses), false);
+    rt.frame(0.0);
+    rt.click("expenses/add-bill");
+    frames(&mut rt, 5);
+    assert!(rt.elements().iter().any(|e| e.text.as_deref() == Some("Choose\u{2026}")));
+    let mut found = Vec::new();
+    ellipses(&rt.accessibility_json(), "expenses-add", &mut found);
+    assert!(found.is_empty(), "{found:?}");
+}
+
+/// Names ending in "…" of what is pressed. Not a Select's placeholder, which isn't its name.
+fn ellipses(n: &serde_json::Value, scene: &str, found: &mut Vec<String>) {
+    const UNDER_WAY: &[&str] = &["Creating", "Importing", "Unlocking", "Working", "Renaming", "Removing", "Refreshing", "Moving to the Trash"];
+    if matches!(n["role"].as_str(), Some("button" | "link" | "switch" | "tab"))
+        && let Some(words) = n["name"].as_str().and_then(|name| name.strip_suffix('\u{2026}'))
+        && !UNDER_WAY.contains(&words)
+    {
+        found.push(format!("{scene}: {words}\u{2026}"));
+    }
+    for c in n["children"].as_array().into_iter().flatten() {
+        ellipses(c, scene, found);
+    }
 }
 
 #[test]
@@ -201,6 +260,11 @@ fn view_tabs_share_one_fixed_row_and_horizon_stays_put() {
         ((1180.0, 760.0), TextSize::Default, false),
         ((860.0, 560.0), TextSize::Default, false),
         ((1075.0, 700.0), TextSize::Largest, true),
+        ((1728.0, 1080.0), TextSize::Default, true),
+        ((2316.0, 1417.0), TextSize::Default, true),
+        ((2316.0, 1417.0), TextSize::Largest, true),
+        ((3440.0, 1400.0), TextSize::Default, true),
+        ((3440.0, 1400.0), TextSize::Default, false),
     ] {
         let what = format!("{size:?} at {text:?}, sidebar {}", if sidebar { "shown" } else { "hidden" });
         let data = crate::model::household::with_goals(crate::model::demo_more::held());
@@ -210,6 +274,10 @@ fn view_tabs_share_one_fixed_row_and_horizon_stays_put() {
         // Every screen with views puts its tab group at the exact same (x, y) in the fixed row.
         let mut rt = start(size, text, sidebar, App::scene(data.clone(), Route::Expenses));
         let anchor = pos(rect_of(&rt, "expenses/view"));
+        if sidebar || size.0 == 3440.0 {
+            let title = rect_of(&rt, "toolbar-heading");
+            assert!((round(title[0]) - anchor.0).abs() <= 4, "{what}: toolbar and tabs start together");
+        }
         for (label, setup, key) in [
             ("Expenses/Budgets", Box::new(|s: &mut App| s.set_expenses_view(crate::expenses::View::Budgets)) as Box<dyn Fn(&mut App)>, "expenses/view"),
             ("Expenses/Recurring", Box::new(|s: &mut App| s.set_expenses_view(crate::expenses::View::Recurring)), "expenses/view"),

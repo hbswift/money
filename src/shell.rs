@@ -66,7 +66,7 @@ fn nav_row(s: &App, k: &Kit, route: Route, label: &str, glyph: &'static rune::Ic
     let selected = s.route == route;
     let mut nav = k.clone();
     let ink = theme::book_ink(k, s.book_color());
-    nav.c.text_muted = theme::pair(k, "#303b4c", "#dfe5f0");
+    nav.c.text_muted = theme::pair(k, "#303b4c", "#dce6f6");
     nav.c.text_base = if k.dark { ink.mix(k.c.white, 0.17) } else { ink.mix(k.c.black, 0.32) };
     let glyph_ink = if selected { nav.c.text_base } else { nav.c.text_muted };
     let row = SidebarRow::new(label)
@@ -128,7 +128,7 @@ fn notice(s: &App, k: &Kit, message: &str) -> El {
         .child(icon(&icons::WARNING, 16.0).color(ink))
         .child(text(message.to_owned()).font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).shrink().min_w(0.0))
         .children((s.save_error.is_some() && s.saves()).then(|| {
-            crate::ui::buttons::section_action("Save a copy and quit…")
+            crate::ui::buttons::section_action("Save a copy and quit")
                 .disabled(s.books_busy()).on_press(App::offer_recovery)
                 .build(k).key("notice/copy")
         }))
@@ -149,14 +149,14 @@ fn notice_strip(s: &App, k: &Kit) -> Option<El> {
     }
     if message.is_empty() { return None; }
     let n = &message;
-    let width = theme::PAGE_MAX_W - 2.0 * theme::PAGE_PAD;
+    let width = crate::ui::layout::CONTENT_MAX;
     Some(col().w_full().items_center().px(theme::PAGE_PAD).pt(4.0).pb(10.0).child(notice(s, k, n).max_w(width)))
 }
 
 /// "Exported 232 bills to Home - Bills - 2026.csv." with Show in Finder, after a CSV export.
 fn csv_done(s: &App, k: &Kit) -> Option<El> {
     let (words, path) = s.csv.done.clone()?;
-    let width = theme::PAGE_MAX_W - 2.0 * theme::PAGE_PAD;
+    let width = crate::ui::layout::CONTENT_MAX;
     let strip = row().key("csv-done").w_full().max_w(width).gap(10.0).px(16.0).py(8.0).items_center()
         .fill(theme::tint(k)).radius(k.radius.md).role("status")
         .child(text(words).font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).shrink().min_w(0.0))
@@ -191,14 +191,24 @@ fn toolbar(s: &App, k: &Kit, layer: &mut Vec<El>, mut bar: TopBar, available: f3
     // A screen's own fixed row sits under the toolbar at every size, before any controls
     // the room test moves down.
     let fixed = bar.row.take().map(|r| col().key("view-row").w_full().items_center().px(theme::PAGE_PAD).pb(6.0)
-        .child(r.w_full().min_h(30.0).max_w(theme::PAGE_MAX_W - 2.0 * theme::PAGE_PAD)));
+        .child(r.w_full().min_h(30.0).max_w(crate::ui::layout::CONTENT_MAX)));
+    // Toolbar slots are pinned to the pane, while the fixed row and
+    // page centre themselves. Keep actions inside the same margins.
+    let margin = (available - crate::ui::layout::FRAME_MAX).max(0.0) / 2.0;
     let open = s.sidebar.is_open();
     let mut t = Toolbar::new();
     if !open {
-        t = t.leading(sidebar_toggle(k, false)).leading(crate::books::switcher::view(s, k, layer, true));
+        // Put the toggle and book in the outside margin when they fit.
+        // SplitView starts 8pt past the lights (12pt minimum). Allow
+        // Toolbar's 4pt slot gap and the title's own 8pt left inset.
+        let leading = (inset + 8.0).max(12.0);
+        let controls = row().items_center().gap(4.0)
+            .min_w((margin + theme::PAGE_PAD - leading - 12.0).max(0.0))
+            .child(sidebar_toggle(k, false)).child(crate::books::switcher::view(s, k, layer, true));
+        t = t.leading(controls);
     }
     let mut titles = row().key("toolbar-title").items_center().gap(13.0)
-        .ml(if open { theme::PAGE_PAD - 12.0 } else { 8.0 }).shrink().min_w(0.0)
+        .ml(if open { margin + theme::PAGE_PAD - 12.0 } else { 8.0 }).shrink().min_w(0.0)
         .children(bar.back)
         .child(text(bar.title.clone()).key("toolbar-heading").font(theme::TOOLBAR_TITLE).color(k.c.text_base).role("heading").single_line().truncate().shrink().min_w(0.0));
     // Toolbar::center is pinned across the full band, independent of the
@@ -249,7 +259,7 @@ fn toolbar(s: &App, k: &Kit, layer: &mut Vec<El>, mut bar: TopBar, available: f3
         if room < 520.0 || (room < 700.0 && bar.actions.len() > 2) {
             below.extend(bar.actions);
         } else {
-            t = t.trailing(row().items_center().gap(10.0).mr(theme::PAGE_PAD - 12.0).children(bar.actions));
+            t = t.trailing(row().items_center().gap(10.0).mr(margin + theme::PAGE_PAD - 12.0).children(bar.actions));
         }
     }
     let below = (!below.is_empty()).then(|| row().key("scope-row").w_full().gap(8.0).items_center()
@@ -320,6 +330,7 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
         crate::networth::link_question::dialog(s, &k, &mut layer);
     }
     drop(off);
+    crate::goto::view(s, cx, &k, &mut layer);
     let sidebar_w = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
     let (toolbar, scope_row) = toolbar(s, &k, &mut layer, bar, cx.window_size().0 - sidebar_w, cx.titlebar_inset());
     let mut main = col().key("main").w_full().h_full().min_h(0.0);
@@ -346,10 +357,10 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
         .reduced_motion(cx.is_reduced_motion())
         .build(&shell)
         .linear_gradient(164f32.to_radians(), [
-            (0.0, theme::pair(&k, "#f8fcff", "#1c304a")),
-            (0.35, theme::pair(&k, "#ebf1fa", "#171f2b")),
-            (0.72, theme::pair(&k, "#e3edf9", "#151a22")),
-            (1.0, theme::pair(&k, "#d2e4fb", "#101925")),
+            (0.0, theme::pair(&k, "#f8fcff", "#20344f")),
+            (0.35, theme::pair(&k, "#ebf1fa", "#182336")),
+            (0.72, theme::pair(&k, "#e3edf9", "#151f2e")),
+            (1.0, theme::pair(&k, "#d2e4fb", "#111c2c")),
         ]);
     // Keep the toggle first for both Tab and accessibility. It paints
     // above the split's drag region, still below menus and dialogs.
@@ -361,12 +372,12 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
 }
 
 /// Window-wide keys (`AppSpec::on_key`): the menu commands' shortcuts (`crate::menu`: ⌘1–⌘7
-/// switch screens, ⌘, Settings, ⌘N Add Bill, ⌘U Update Balances), and ⇧⌘B / ⌃⌘S show and hide
-/// the sidebar.
+/// switch screens, ⌘K Go To, ⌘, Settings, ⌘N Add Bill, ⌘U Update Balances), ⇧⌘B / ⌃⌘S show
+/// and hide the sidebar, and Escape undoes the last filter or goes back (`crate::back`).
 pub fn on_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if s.book.is_some() && shell::is_sidebar_toggle(ev) {
         s.sidebar.toggle();
         return true;
     }
-    crate::menu::on_key(s, ev, tx)
+    crate::back::on_escape(s, ev, tx) || crate::menu::on_key(s, ev, tx)
 }

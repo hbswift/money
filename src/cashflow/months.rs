@@ -49,7 +49,7 @@ pub fn month_words(p: Period, years: bool) -> String {
 }
 
 /// The page.
-pub fn page(s: &App, k: &Kit, compact: bool) -> Vec<El> {
+pub fn page(s: &App, k: &Kit, layout: crate::ui::Layout, compact: bool) -> Vec<El> {
     let sym = s.symbol();
     let span = s.cashflow_span();
     if span.from > s.today {
@@ -63,15 +63,16 @@ pub fn page(s: &App, k: &Kit, compact: bool) -> Vec<El> {
     if total.receipts == 0 && total.bills == 0 {
         return vec![EmptyState::new("No income or bills yet", "Record what arrived and log a bill to compare them.")
             .icon(&icons::COINS)
-            .before_edit_action("cashflow/blank-bill", "Add bill\u{2026}", |s: &mut App, tx: &mut Tx| s.open_add_bill_focused(tx))
+            .before_edit_action("cashflow/blank-bill", "Add bill", |s: &mut App, tx: &mut Tx| s.open_add_bill_focused(tx))
             .action_icon(&icons::PLUS)
-            .action("cashflow/blank-income", "Add income\u{2026}", |s: &mut App, tx: &mut Tx| s.open_receipt_form(tx))
+            .action("cashflow/blank-income", "Add income", |s: &mut App, tx: &mut Tx| s.open_receipt_form(tx))
             .build(k).key("cashflow/blank")];
     }
     if total.receipts == 0 {
         return super::income::no_income(s, k, span, &total, &gaps);
     }
-    let mut out = vec![strip(s, k, &total, !gaps.is_empty(), !unlinked.is_empty() || unsure, compact)];
+    let totals = strip(s, k, &total, !gaps.is_empty(), !unlinked.is_empty() || unsure, layout, compact);
+    let mut out = Vec::new();
     out.extend(super::loans::notes(s, k, &gaps, &unlinked, compact));
     if months.iter().any(|m| m.flow.receipts == 0 && m.flow.bills > 0) {
         out.push(note(k, "Some months have no recorded income. The total includes their bills."));
@@ -79,9 +80,9 @@ pub fn page(s: &App, k: &Kit, compact: bool) -> Vec<El> {
     if total.bills == 0 {
         out.push(row().w_full().gap(10.0).items_center()
             .child(note(k, "No bills logged for this period. The rate uses recorded bills only.").grow(1.0).w(0.0))
-            .child(crate::ui::buttons::row_edit("Add bill\u{2026}").on_press(|s: &mut App, tx: &mut Tx| s.open_add_bill_focused(tx)).build(k).key("cashflow/no-bills-add")));
+            .child(crate::ui::buttons::row_edit("Add bill").on_press(|s: &mut App, tx: &mut Tx| s.open_add_bill_focused(tx)).build(k).key("cashflow/no-bills-add")));
     }
-    out.push(table(s, k, &months, &total, !gaps.is_empty(), compact));
+    out.push(table(s, k, &months, &total, !gaps.is_empty(), layout, compact));
     let words = if compact {
         "All logged bills count once, including full loan payments. Card payments are transfers.".to_owned()
     } else if total.linked_bills > 0 {
@@ -90,13 +91,18 @@ pub fn page(s: &App, k: &Kit, compact: bool) -> Vec<El> {
         "Spent counts every logged bill once. Card payments are transfers.".to_owned()
     };
     out.push(note(k, &words));
+    if layout.wide() {
+        let detail = col().gap(layout.gap()).children(out);
+        return vec![layout.columns(totals, super::totals_width(layout), detail)];
+    }
+    out.insert(0, totals);
     out
 }
 
 /// Dates that haven't arrived yet (B2): By month and Income alike.
 pub fn future(k: &Kit) -> El {
     EmptyState::new("These dates haven\u{2019}t arrived yet", "Choose a period through today.")
-        .icon(&icons::CALENDAR).before_action("cashflow/future-choose", "Choose dates\u{2026}", |s: &mut App, _: &mut Tx| s.open_cashflow_dates())
+        .icon(&icons::CALENDAR).before_action("cashflow/future-choose", "Choose dates", |s: &mut App, _: &mut Tx| s.open_cashflow_dates())
         .build(k).key("cashflow/future")
 }
 
@@ -108,22 +114,22 @@ pub fn note(k: &Kit, words: &str) -> El {
 }
 
 /// The four figures: income received, spent, kept, savings rate.
-fn strip(s: &App, k: &Kit, total: &Flow, gap: bool, unlinked: bool, compact: bool) -> El {
+fn strip(s: &App, k: &Kit, total: &Flow, gap: bool, unlinked: bool, layout: crate::ui::Layout, compact: bool) -> El {
     let sym = s.symbol();
     let through = s.cashflow_span().to;
     let kept = total.kept();
     let rate = total.rate_tenths();
     let rule = || el().w(1.0).h(if compact { 72.0 } else { 85.0 }).mx(if compact { 11.0 } else { 25.0 }).fill(k.c.border_weak).a11y_hidden();
-    let size = if compact { 24.0 } else { 32.0 };
+    let size = if compact { 24.0 } else { layout.size(32.0, 48.0) };
     let label = |w: &str| text(w.to_owned()).font(theme::body(if compact { 12.6 } else { 13.5 }, 500.0, 19.0)).color(k.c.text_muted).single_line().truncate();
     let under = |w: String| text(w).font(theme::body(if compact { 12.0 } else { 12.5 }, 450.0, 18.0)).color(k.c.text_muted).single_line().truncate();
-    let figure = |e: El| row().h(if compact { 36.0 } else { 44.0 }).items_center().child(e);
+    let figure = |e: El| row().h(if compact { 36.0 } else { layout.size(44.0, 62.0) }).items_center().child(e);
     let money = |m: Money, ink| crate::ui::headline(k, m.abs(), sym, 240.0, size).color(ink);
     // A figure below zero keeps its minus (the headline draws the amount without one).
     // One that rounds to nothing as shown is `$0`, never `−$0`.
     let signed = |m: Money, ink| if m.is_negative_whole() { row().items_center().child(text("\u{2212}").font(theme::display(size)).color(ink)).child(money(m, ink)) } else { money(m, ink) };
     let dash = || text("\u{2014}").font(theme::display(size)).color(k.c.text_muted);
-    let cell = |a: El, b: El, c: El, name: String| col().grow(1.0).w(0.0).min_w(0.0).gap(3.0).label(name).child(a).child(figure(b)).child(c);
+    let cell = |a: El, b: El, c: El, name: String| (if layout.wide() { col().w_full() } else { col().grow(1.0).w(0.0) }).min_w(0.0).gap(layout.size(3.0, 7.0)).label(name).child(a).child(figure(b)).child(c);
     let kept_cell = match (gap, kept) {
         (false, Some(m)) => {
             let ink = if m.is_negative_whole() { crate::ui::loss(k) } else { k.c.text_base };
@@ -138,18 +144,20 @@ fn strip(s: &App, k: &Kit, total: &Flow, gap: bool, unlinked: bool, compact: boo
             under(if unlinked { "Logged bills only".into() } else { "Kept \u{f7} income".into() }), format!("Savings rate: {}", rate_words(t))),
         _ => cell(label("Savings rate"), dash(), under("Incomplete".into()), "Savings rate: incomplete".into()),
     };
+    let income = cell(label("Income received"), money(total.income, k.c.text_base), under(format!("Through {} {}", through.month_short(), through.day())), format!("Income received: {}", total.income.format(sym)));
+    let spent = cell(label(if gap { "Spent so far" } else { "Spent" }), signed(total.spent, if total.spent.is_negative_whole() { crate::ui::gain(k) } else { k.c.text_base }), under(crate::model::book::plural(total.bills, "bill")), format!("Spent: {}", total.spent.format(sym)));
+    if layout.wide() {
+        return super::totals_column(k, layout, "cashflow/figures", [income, spent, kept_cell, rate_cell]);
+    }
     row().key("cashflow/figures").w_full().items_start().mb(4.0)
-        .child(cell(label("Income received"), money(total.income, k.c.text_base), under(format!("Through {} {}", through.month_short(), through.day())), format!("Income received: {}", total.income.format(sym))))
-        .child(rule())
-        .child(cell(label(if gap { "Spent so far" } else { "Spent" }), signed(total.spent, if total.spent.is_negative_whole() { crate::ui::gain(k) } else { k.c.text_base }), under(crate::model::book::plural(total.bills, "bill")), format!("Spent: {}", total.spent.format(sym))))
-        .child(rule())
+        .child(income).child(rule()).child(spent).child(rule())
         .child(kept_cell)
         .child(rule())
         .child(rate_cell)
 }
 
 /// The months table with its total.
-fn table(s: &App, k: &Kit, months: &[MonthRow], total: &Flow, gap: bool, compact: bool) -> El {
+fn table(s: &App, k: &Kit, months: &[MonthRow], total: &Flow, gap: bool, layout: crate::ui::Layout, compact: bool) -> El {
     let sym = s.symbol();
     let span = s.cashflow_span();
     let years = span.from.year() != span.to.year();
@@ -174,10 +182,25 @@ fn table(s: &App, k: &Kit, months: &[MonthRow], total: &Flow, gap: bool, compact
         head = head.child(crate::ui::month_bars::legend_item(k, teal, "Spent", false)).child(crate::ui::month_bars::legend_item(k, blue, "Kept", false));
     }
     let tracks: &[f32] = if compact { &[1.1, 1.05, 1.0, 1.05, 1.0] } else { &[1.0, 1.0, 1.0, 1.7, 1.0, 0.91] };
-    let row_h = if compact { 35.0 } else if gap { 33.0 } else { 37.0 };
+    let row_h = if compact { 35.0 } else if gap { layout.size(33.0, 62.0) } else { layout.size(37.0, 66.0) };
     let small = |w: &str| text(w.to_owned()).font(k.ty.small).color(k.c.text_muted).single_line();
+    // Beside the totals the amounts take what they need, first from the bars.
+    let widths = layout.wide().then(|| {
+        use crate::ui::layout::{text_width, tracks as fit, widest_figure};
+        let amounts = |of: &dyn Fn(&Flow) -> Option<Money>| widest_figure(
+            months.iter().map(|m| &m.flow).chain([total]).filter_map(of).map(|m| MoneyText::new(m, sym).shown()), k.ty.ui_medium);
+        let name = months.iter().map(|m| text_width(&month_words(m.span, years), k.ty.ui_medium)).fold(0.0, f32::max);
+        let rate = widest_figure(months.iter().map(|m| &m.flow).chain([total]).filter_map(|f| f.rate_tenths()).map(rate_words), k.ty.ui_medium);
+        let needs = [60.0, name, amounts(&|f| Some(f.income)), amounts(&|f| Some(f.spent)), amounts(&|f| f.kept()), rate.max(text_width("Savings rate", k.ty.small))];
+        let room = layout.width - super::totals_width(layout) - layout.gap() - 2.0 * 17.0 - 6.0 * 10.0 - 12.0;
+        let t = fit(room, &[tracks[3], tracks[0], tracks[1], tracks[2], tracks[4], tracks[5]], &needs);
+        [t[1], t[2], t[3], t[0], t[4], t[5]]
+    });
     let cell = |i: usize, e: El, end: bool| {
-        let c = row().grow(tracks[i]).w(0.0).min_w(0.0).items_center();
+        let c = match &widths {
+            Some(w) => row().w(w[i]),
+            None => row().grow(tracks[i]).w(0.0),
+        }.min_w(0.0).items_center();
         (if end { c.justify_end() } else { c }).child(e)
     };
     let (kept_i, rate_i) = if compact { (3, 4) } else { (4, 5) };
@@ -228,7 +251,7 @@ fn table(s: &App, k: &Kit, months: &[MonthRow], total: &Flow, gap: bool, compact
                 (Some(i), Some(kp)) if i.is_positive() && !f.spent.is_negative() && !kp.is_negative() && peak.is_positive() => {
                     let w = (i.to_units_f64() / peak.to_units_f64()) as f32;
                     let spent_share = (f.spent.to_units_f64() / i.to_units_f64()) as f32;
-                    row().w_frac(w).h(7.0).gap(1.0).a11y_hidden()
+                    row().w_frac(w).h(layout.size(7.0, 13.0)).gap(1.0).a11y_hidden()
                         .child(el().grow(spent_share.max(0.001)).w(0.0).h_full().corners([4.0, 0.0, 0.0, 4.0]).fill(teal))
                         .child(el().grow((1.0 - spent_share).max(0.001)).w(0.0).h_full().corners([0.0, 4.0, 4.0, 0.0]).fill(blue))
                 }
@@ -320,7 +343,7 @@ pub fn detail_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     }
     dialog.field(links.mt(16.0))
         // The month waits behind the form and comes back when it closes.
-        .secondary("Add income\u{2026}", |s: &mut App, tx: &mut Tx| s.open_receipt_form(tx))
+        .secondary("Add income", |s: &mut App, tx: &mut Tx| s.open_receipt_form(tx))
         .submit("Done", |s: &mut App, _: &mut Tx| s.cashflow.month = None)
         .on_cancel(|s: &mut App, _: &mut Tx| s.cashflow.month = None)
         .build(k, layer);
@@ -357,7 +380,7 @@ impl App {
         self.expenses.linked_only = linked;
     }
 
-    /// Choose dates… for Cash flow.
+    /// Choose dates for Cash flow.
     pub fn open_cashflow_dates(&mut self) {
         self.cashflow.period_menu = false;
         let p = self.cashflow.last_dates.unwrap_or_else(|| self.cashflow_named_span());

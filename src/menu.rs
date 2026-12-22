@@ -8,10 +8,10 @@
 //! - App menu: About Money, Settings… ⌘,
 //! - File: Add Bill… ⌘N, Add Income… ⌘I, Add Account… ⇧⌘N, Update Balances… ⌘U (from any
 //!   screen: each switches to its screen and opens its dialog); New Book…, Import a Money
-//!   File…, Export CSV…, Manage Books…, Lock Now (no shortcuts; the book commands are the
-//!   same as the book switcher's)
+//!   File…, Export CSV…, Manage Books… (no shortcuts; the book commands are the same as the
+//!   book switcher's); Lock Now ⇧⌘L (nothing in a book without a password)
 //! - View: Overview ⌘1, Net Worth ⌘2, Expenses ⌘3, Cash Flow ⌘4, Projections ⌘5, Pay ⌘6,
-//!   Retirement ⌘7, Toggle Sidebar ⌃⌘S
+//!   Retirement ⌘7, Go To… ⌘K (`crate::goto`; again to close it), Toggle Sidebar ⌃⌘S
 //!
 //! On a Mac the menu takes a command's key before the window does. Everywhere else (and in
 //! headless tests) the same keys reach [`on_key`], which runs the same command. Commands do
@@ -37,6 +37,9 @@ pub struct Command {
     pub run: fn(&mut App, &mut Tx),
 }
 
+/// Go To…, the one command its own dialog doesn't block: ⌘K again closes it.
+const GO_TO: &str = "go-to";
+
 /// A command without a shortcut.
 pub const NO_KEY: char = '\0';
 
@@ -55,7 +58,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("import-book", "Import a Money File…", Some("File"), NO_KEY, |s, tx| s.open_import(tx)),
     cmd("export-csv", "Export CSV…", Some("File"), NO_KEY, |s, _| s.open_csv_export(None)),
     cmd("manage-books", "Manage Books…", Some("File"), NO_KEY, |s, _| go(s, Route::Settings)),
-    cmd("lock-now", "Lock Now", Some("File"), NO_KEY, |s, _| s.lock_now()),
+    Command { shift: true, ..cmd("lock-now", "Lock Now", Some("File"), 'l', |s, _| s.lock_now()) },
     cmd("go-overview", "Overview", Some("View"), '1', |s, _| go(s, Route::Overview)),
     cmd("go-networth", "Net Worth", Some("View"), '2', |s, tx| { go(s, Route::NetWorth); s.reset_networth_scroll(tx); }),
     cmd("go-expenses", "Expenses", Some("View"), '3', |s, _| go(s, Route::Expenses)),
@@ -63,6 +66,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("go-projections", "Projections", Some("View"), '5', |s, _| go(s, Route::Projections)),
     cmd("go-pay", "Pay", Some("View"), '6', |s, _| go(s, Route::Pay)),
     cmd("go-retirement", "Retirement", Some("View"), '7', |s, _| go(s, Route::Retirement)),
+    cmd(GO_TO, "Go To…", Some("View"), 'k', |s, _| s.open_go_to()),
     Command { ctrl: true, ..cmd("toggle-sidebar", "Toggle Sidebar", Some("View"), 's', |s, _| s.sidebar.toggle()) },
 ];
 
@@ -107,6 +111,7 @@ pub fn dialog_open(s: &App) -> bool {
         || s.expenses.dialog_open()
         || s.cashflow.dialog_open()
         || s.csv.dialog_open()
+        || s.goto.open
         || s.projections.dialog_open()
         || s.backups.dialog_open()
         || s.pay.dialog_open()
@@ -124,7 +129,9 @@ pub fn run(s: &mut App, command: &Command, tx: &mut Tx) {
 }
 
 fn run_if_ready(s: &mut App, command: &Command, tx: &mut Tx) {
-    if !dialog_open(s) {
+    if s.goto.open && command.id == GO_TO {
+        s.goto.open = false;
+    } else if !dialog_open(s) {
         (command.run)(s, tx);
         s.land_switch(tx);
     }

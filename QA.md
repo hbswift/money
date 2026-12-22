@@ -31,8 +31,9 @@ several hours; the 41 marked `[smoke]` make a short pass (section 5 says how).
 4. **A failure never ends the run.** If it leaves the app in a state later checks can't use,
    get back to a usable state the shortest way (cancel the dialog, quit and reopen, at worst
    recreate the data from section 4) and say so in the report.
-5. **Quoted text is what the app shows.** `"Update balances…"` is a label to find on screen.
-   Apostrophes may be typographic (’) and a trailing "…" is one character. If the behaviour
+5. **Quoted text is what the app shows.** `"Update balances"` is a label to find on screen.
+   Apostrophes may be typographic (’) and a trailing "…" is one character: menu bar items
+   and rows of a menu that ask for more end in it, buttons in the window never do. If the behaviour
    is right and only the wording differs from this document, the check passes and the
    difference goes under `observations`: this document may be the stale one.
 6. **Amounts are exact.** Where a figure is given, the screen must show that figure. Money
@@ -280,8 +281,9 @@ The first-launch screen from S-02 is showing.
 - **A-04** `[smoke]` **Menu bar.** Open each menu. **Expect:** Money (About Money,
   Settings… ⌘, , Hide, Quit ⌘Q); File (Add Bill… ⌘N, Add Income… ⌘I, Add Account… ⇧⌘N,
   Update Balances… ⌘U, New Book…, Import a Money File…, Export CSV…, Manage Books…, Lock
-  Now); Edit (Undo, Redo, Cut, Copy, Paste, Select All); View (Overview ⌘1, Net Worth ⌘2,
-  Expenses ⌘3, Cash Flow ⌘4, Projections ⌘5, Pay ⌘6, Retirement ⌘7, Toggle Sidebar ⌃⌘S);
+  Now ⇧⌘L); Edit (Undo, Redo, Cut, Copy, Paste, Select All); View (Overview ⌘1, Net Worth ⌘2,
+  Expenses ⌘3, Cash Flow ⌘4, Projections ⌘5, Pay ⌘6, Retirement ⌘7, Go To… ⌘K,
+  Toggle Sidebar ⌃⌘S);
   Window (Minimize ⌘M, Close ⌘W).
 - **A-05** `[mac]` **Window chrome.** Look at the window's top-left corner, then drag a
   corner to make the window as small as it will go, then as large as the screen.
@@ -298,7 +300,7 @@ The first-launch screen from S-02 is showing.
   to Money", "Create your first book", a "Book name" field holding "Home", a Colour row of
   six (Blue, Amber, Violet, Teal, Rose, Slate; Blue chosen), an Icon row of six (Book,
   House, Briefcase, Piggy bank, Sprout, Star; Book chosen), a Password field marked
-  "Optional", the buttons "Create book" and "Import a Money file…".
+  "Optional", the buttons "Create book" and "Import a Money file".
 - **B-02** **Names that can't be used.** Clear the name and press "Create book"; then try
   `a/b`; then a name of 41 letters. **Expect:** each time an inline message under the
   field (or, for the long name, the field stops taking letters at 40), no book made
@@ -317,11 +319,11 @@ The first-launch screen from S-02 is showing.
   `"version": 2` and `"level": 4`.
 - **B-05** **Every screen has an empty state.** Visit each screen from the sidebar.
   **Expect:** Net worth "No accounts yet" with "Add account"; Expenses "No bills yet" with
-  "Add bill"; Cash flow "No income or bills yet" with "Add bill…" and "Add income…";
+  "Add bill"; Cash flow "No income or bills yet" with "Add bill" and "Add income";
   Projections "No accounts to project" with "Add account"; Pay "No pay yet" with "Add
   person"; Retirement "No accounts to retire on" with "Add account". Press each button
   once: the right dialog opens; close it with Esc.
-- **B-06** `[mac]` **Delete the last book.** Settings › All books › "Delete…" beside QA
+- **B-06** `[mac]` **Delete the last book.** Settings › All books › "Delete" beside QA
   First. **Expect:** a dialog "Delete the book “QA First”?" listing what Goes (its file,
   "which moves to the Trash") and what Stays, with Cancel the default. Press Return.
   **Expect:** the dialog closes and the book is still there. Open it again and press "Move
@@ -348,7 +350,7 @@ The first-launch screen from S-02 is showing.
   inline message (names are compared ignoring case); Cancel.
 - **B-11** **Switch.** Choose QA Home in the switcher. **Expect:** QA Home opens (blue,
   house) with the tick on it; "Manage books…" opens Settings.
-- **B-12** `[smoke]` **Rename.** Settings › All books › "Rename…" beside QA Child; new name
+- **B-12** `[smoke]` **Rename.** Settings › All books › "Rename" beside QA Child; new name
   `QA Kid`. **Expect:** the dialog shows `QA Child.json → QA Kid.json` and "Its file is
   renamed to match."; after "Rename" the list and the switcher say QA Kid;
   `money_books` shows `QA Kid.json` and no `QA Child.json`.
@@ -378,7 +380,7 @@ In QA Home.
   tabs until the first snapshot is saved) and lists the five accounts directly below it.
   Each accessible row name includes “no balance yet”. On screen, look for the account names
   and categories.
-- **C-03** **Add account refuses nonsense.** "Add account…": press Return with the name
+- **C-03** **Add account refuses nonsense.** "Add account": press Return with the name
   empty; then name `X` with balance `abc`. **Expect:** an inline message each time, no
   account added, no crash. Esc closes the dialog and nothing was added.
 - **C-04** `[smoke]` **First snapshot.** Press ⌘U. **Expect:** "Update balances" lists
@@ -406,12 +408,12 @@ In QA Home.
   Feb 1, 2026 ›` in the summary headline. **Expect:** Total net worth drill-down; return to
   Overview. Click an asset class row (e.g. `Taxable`). **Expect:** the class detail page
   listing Brokerage; return to Overview. Press `Review accounts`. **Expect:** "Where
-  accounts count" listing all five accounts with their defaults; press `Change…` on
+  accounts count" listing all five accounts with their defaults; press `Change` on
   Brokerage, toggle **Split by class**, choose `Commodities` with `25`%, check the live
   two-row preview, and press **Save**. **Expect:** Brokerage now reads `Taxable +
   Commodities`; returning to Overview shows a Commodities slice in the rings and table
   with a reconciliation note, and clicking `Commodities` shows the "How Brokerage is split"
-  card. Reset Brokerage back via `Change…` › `Use category defaults` › `Save`. Check the
+  card. Reset Brokerage back via `Change` › `Use category defaults` › `Save`. Check the
   info (`i`) popovers ("About net worth" and "About asset classes") open and dismiss with
   Esc, and resize the window to its minimum width (860×560) to confirm the two compact
   rings sit above `Amounts and shares` (which scrolls to and focuses the 5-column table).
@@ -451,10 +453,10 @@ In QA Home.
 - **C-11** **Snapshots: list and delete.** Tab "Snapshots". **Expect:** columns Date,
   Note, Recorded by, Net worth, Change; three rows newest first; "Typed" in Recorded by;
   the Jan 1 row has the note "QA start" and "First" in Change. Select Mar 1, 2026 and
-  press "Delete…". **Expect:** "Delete the snapshot of Mar 1, 2026?" with Cancel the
+  press "Delete". **Expect:** "Delete the snapshot of Mar 1, 2026?" with Cancel the
   default. Press "Delete snapshot". **Expect:** two rows; the headline is `$126,901`
   again.
-- **C-12** **Edit a snapshot.** Select Feb 1, 2026, "Edit…", set the note to `QA second`,
+- **C-12** **Edit a snapshot.** Select Feb 1, 2026, "Edit", set the note to `QA second`,
   save. **Expect:** the note shows in the row and balances are unchanged. Open Edit on
   that row again and set the date to Jan 1. Check it warns about replacing the Jan 1
   record. The form keeps the Feb 1 balances and `QA second` note for the move. Cancel.
@@ -465,12 +467,12 @@ In QA Home.
 - **C-14** **An account's page.** Click the Checking row. **Expect:** a page headed
   "Checking" with "First Bank", a back button to Net worth, "Balance on Feb 1, 2026:
   $6,200.75", an upward arrow with “$1,200.75 (24.0%) since Jan 1”, a chart, "Edit
-  account…" and "Add holding…". The back button returns to the table.
-- **C-15** **Edit account.** On Visa's page, "Edit account…", rename it `Visa Card`, Save.
+  account" and "Add holding". The back button returns to the table.
+- **C-15** **Edit account.** On Visa's page, "Edit account", rename it `Visa Card`, Save.
   **Expect:** the page and the table say Visa Card. Rename it back to `Visa`.
 - **C-16** **A debt's page.** Open Mortgage. **Expect:** "Owed on Feb 1, 2026:
-  $199,400.00", its history, no Holdings section and no "Add holding…".
-- **C-17** **Holdings.** On Brokerage's page, "Add holding…". **Expect:** "What it is"
+  $199,400.00", its history, no Holdings section and no "Add holding".
+- **C-17** **Holdings.** On Brokerage's page, "Add holding". **Expect:** "What it is"
   offers Ticker, Crypto, Metal, Other. Ticker `VTI`, Shares `10`, Value today `3000`.
   **Expect:** a line "Brokerage after this: $18,000.00 of $21,000.00 left unallocated."
   Press "Add another"; choose Other, name `Bond fund`, amount `5000`; "Add holding".
@@ -478,7 +480,7 @@ In QA Home.
   In a wide window check VTI (Held `10`, price `$300.00`, weight `14.3%`, `$3,000.00`),
   Bond fund (`23.8%`, `$5,000.00`) and Unallocated (`61.9%`, `$13,000.00`). These add
   up to the balance in the page headline, `$21,000.00`. There’s no separate total row.
-- **C-18** **Shares must be a number.** "Add holding…", Ticker `AAA`, Shares `0,05`.
+- **C-18** **Shares must be a number.** "Add holding", Ticker `AAA`, Shares `0,05`.
   **Expect:** refused with a message about using a point for decimals; nothing added.
   Cancel.
 - **C-19** **Holdings above the balance.** Add an Other holding `Extra` of `20000`.
@@ -490,13 +492,13 @@ In QA Home.
 - **C-20** **Cost basis.** Set "Holdings view" to "Cost and gain". **Expect:** columns
   Value, Cost basis and Unrealized gain. The coloured dots align with VTI and Bond fund.
   Hover over the holding name to read “Cost basis not entered” without clipping.
-  Click “Add cost…” for VTI (accessible name “Add cost for VTI…”). Enter a cost of `2400`.
+  Click “Add cost” for VTI (accessible name “Add cost for VTI”). Enter a cost of `2400`.
   **Expect:** VTI: cost `$2,400.00`, gain `+$600.00`; Bond fund shows a dash and the note
   says a dash means no cost was entered. Set the view back to "Holdings".
 - **C-21** **Holdings across accounts.** Net worth › tab "Holdings". **Expect:** "Current
   holdings", "2 holdings in 1 account", `$8,000.00`; rows Bond fund (`62.5%`,
   `$5,000.00`) and VTI (10 shares, `37.5%`, `$3,000.00`); a note "Brokerage has
-  $13,000.00 unallocated." with "Review balances…". "Group holdings" › by kind regroups
+  $13,000.00 unallocated." with "Review balances". "Group holdings" › by kind regroups
   the same total. Click VTI. **Expect:** its own page listing Brokerage; go back.
 - **C-22** **A debt in credit, and an overdrawn account** (in QA Kid, so QA Home's figures
   stay as they are). Switch to QA Kid. Add account `Store Card`, Credit card, Current
@@ -507,9 +509,9 @@ In QA Home.
   reads as a credit of $120; net worth `$70` (−50 + 120). Store Card's page says "Owed on
   <today>: $120.00 credit".
 - **C-23** **Delete or archive.** Still in QA Kid: add account `Temp` with no balance,
-  open it, and use "Edit account…" › "Delete account". **Expect:** it asks first, and then
+  open it, and use "Edit account" › "Delete account". **Expect:** it asks first, and then
   Temp is gone for good (it had no history). Use ⌘U to give today’s snapshot the note
-  `Card in credit` and replace it. Open Store Card › "Edit account…" › "Archive account".
+  `Card in credit` and replace it. Open Store Card › "Edit account" › "Archive account".
   **Expect:** Store Card remains visible, marked archived, because it contributes to the
   displayed total. “Show archived accounts” only appears for additional hidden rows.
   Press ⌘U. Today’s record includes the archived credit, Spending and the note. Choose
@@ -521,7 +523,7 @@ In QA Home.
   `$126,901`, QA Kid with its own net worth, and a line adding the two (both are USD).
   Close it.
 - **C-25** `[smoke]` `[mac]` **Amounts group as they are typed.** In QA Home, "Add
-  account…", name `QA Comma`, click into Current balance and type `1234567.5`. **Expect:**
+  account", name `QA Comma`, click into Current balance and type `1234567.5`. **Expect:**
   the commas appear while you type, without leaving the field: `1`, `12`, `123`, `1,234`, …
   ending `1,234,567.5`, the cursor at the end throughout. Press ← nine times. **Expect:** the
   cursor moves one digit a press (the point counts as one) and passes a comma together with
@@ -549,7 +551,7 @@ In QA Home.
   `12,000.00`); run `printf 12,34 | pbcopy`, then ⌘A and ⌘V. **Expect:** `12,34` exactly
   as pasted. ⌘A, type `0,05` and press Return. **Expect:** the field reads `0,05`, the
   dialog stays open with "Check the commas: use 1,234,567.89." under the field, and no
-  account is added. Esc. On Brokerage's page, "Add holding…", Shares `1234.5`. **Expect:**
+  account is added. Esc. On Brokerage's page, "Add holding", Shares `1234.5`. **Expect:**
   `1,234.5`. ⌘A, type `2,5000` and press Return. **Expect:** `2,5000` as typed, never
   `25,000`, refused with a message under Shares, and nothing added. Esc. On Projections
   choose the view "Regular investment": ⌘A in Amount, type `1500` (**Expect:** `1,500`),
@@ -577,7 +579,7 @@ In QA Home. The bills are in section 4.
   bill and Esc to finish. **Expect:** each bill is saved once. Choose 2025 in "Spending
   period". **Expect:** "7 bills", newest first. The blank Payee reads "Housing". Choose
   2024 and check for 2 bills.
-- **D-03** **Add bill refuses nonsense.** In "Add bill…" press Return on an empty
+- **D-03** **Add bill refuses nonsense.** In "Add bill" press Return on an empty
   Amount, then try `12..3` and `abc`. **Expect:** the inline error stays readable
   with the pointer over Amount and nothing is saved. Choose Other and enter `($5)`
   dated January 1 of the current year. **Expect:** it saves as a refund. A monthly
@@ -608,20 +610,20 @@ In QA Home. The bills are in section 4.
   bills. Set it back to "All categories" and type `fiber` in "Search bills". **Expect:**
   the one Fiberlink bill. Clear the search.
 - **D-10** **Edit a bill.** Double-click the Feb 18, 2025 Fiberlink row or select it
-  and press Return or "Edit…". Set Note
+  and press Return or "Edit". Set Note
   to `QA note`; save. **Expect:** "Edit bill" opened with every field as entered; after
   saving, the row is unchanged but for the note, and Spent is still `$1,501`.
 - **D-11** **Delete a bill.** In Add bill enter `1.00` and Other. Clear a date segment,
   then press Return. **Expect:** the dialog stays open with an error. Enter Dec 30,
   2025 and press Return in the date. **Expect:** it closes and saves one bill. Spent
-  in 2025 becomes `$1,502` (`$1,501.65`). Select that row and click "Delete…". **Expect:** "Delete
+  in 2025 becomes `$1,502` (`$1,501.65`). Select that row and click "Delete". **Expect:** "Delete
   this bill?" naming its category, amount and date; after "Delete bill" the list has 7
   bills and Spent is `$1,501`.
-- **D-12** **Categories.** "Categories…". **Expect:** thirteen: Electricity, Gas, Water,
+- **D-12** **Categories.** "Categories". **Expect:** thirteen: Electricity, Gas, Water,
   Internet, Phone, Trash marked "Utility", and Housing, Insurance, Groceries, Transport,
   Subscriptions, Health, Other not; Electricity says "Utility · 3 bills" and has "Archive"
-  but no "Delete…". "New category": `Pets`, not a utility. **Expect:** Pets is listed with
-  "No bills" and a "Delete…"; delete it. "Edit…" Internet and untick Utility. **Expect:**
+  but no "Delete". "New category": `Pets`, not a utility. **Expect:** Pets is listed with
+  "No bills" and a "Delete"; delete it. "Edit" Internet and untick Utility. **Expect:**
   after "Done", Utilities for 2025 is `$230`. Tick it again. **Expect:** `$290`.
 - **D-13** **Tags are chips.** Edit the Jan 20, 2025 Costco bill: in Tags type `trip`.
   **Expect:** a list under the field offering `Create "trip"`. Press Tab. **Expect:**
@@ -631,7 +633,7 @@ In QA Home. The bills are in section 4.
   type `shared` and Tab. **Expect:** the chip reads "Shared" (the first spelling). Save.
   **Expect:** the bill list now has a Tags column showing chips, and the toolbar has a
   Tags control.
-- **D-14** **Chips by keyboard and mouse.** "Add bill…": in Tags type `a,b,`. **Expect:**
+- **D-14** **Chips by keyboard and mouse.** "Add bill": in Tags type `a,b,`. **Expect:**
   chips "a" and "b", even when "Shared" is suggested. Press Backspace in the empty field. **Expect:** "b" goes. Click the "x" on
   "a". **Expect:** none left. Press Esc. **Expect:** the dialog closes and no bill or tag
   was added.
@@ -665,8 +667,8 @@ In QA Home. The bills are in section 4.
   selects the row). **Expect:** the Bills tab under a "Costco" chip with 3 bills; removing
   the chip shows all 7.
 - **D-19** **Budgets: set.** Switch "Expenses view" to "Budgets". **Expect:** "No budgets
-  yet" with "Set budgets…". Set "Budget year" to 2025, then "Set budgets…" (or "Edit
-  budgets…"). **Expect:** "Set budgets" saying the targets apply to all of 2025 and carry
+  yet" with "Set budgets". Set "Budget year" to 2025, then "Set budgets" (or "Edit
+  budgets"). **Expect:** "Set budgets" saying the targets apply to all of 2025 and carry
   forward, with a row per category. Groceries `100` Monthly, Electricity `100` Monthly,
   Housing `1200` Yearly. "Save budgets".
 - **D-20** **Budgets for a month.** Choose "Month" and January 2025. **Expect:** the
@@ -685,27 +687,27 @@ In QA Home. The bills are in section 4.
   and check the readout clears the sidebar and chart axes. Return to Budgets. The
   original Spending period (2025) is retained.
 - **D-23** **Budgets carry forward.** Set "Budget year" to 2026. **Expect:** the same
-  three targets. "Edit budgets…", clear Electricity's amount, save. **Expect:** 2026 has
+  three targets. "Edit budgets", clear Electricity's amount, save. **Expect:** 2026 has
   no Electricity budget; 2025 still has all three.
 - **D-24** **A reminder.** Switch to "Recurring bills". **Expect:** "No recurring bills
-  yet" with "New reminder…" (and bills offered to repeat). "New reminder…": Payee
+  yet" with "New reminder" (and bills offered to repeat). "New reminder": Payee
   `Water Works`, Category Water, Repeat "Every month", First reminder three days ago.
   **Expect:** the form says "Money never adds a bill automatically." Save. **Expect:**
-  "Usually logged by now" lists Water Works with "Skip once", "Use existing…" and
-  "Log bill…". The accessible names include Water Works. Check that the Reminders
+  "Usually logged by now" lists Water Works with "Skip once", "Use existing" and
+  "Log bill". The accessible names include Water Works. Check that the Reminders
   table shows it as Monthly and the number of bills has not changed.
 - **D-25** **Skip once, and undo.** Press "Skip once". **Expect:** Water Works leaves
   "Usually logged by now", a line says it was skipped, with Undo, and the next reminder is
   a month later. Press Undo. **Expect:** it is due again.
-- **D-26** **Log the bill.** Click "Log bill…" for Water Works. **Expect:** "Add bill" with payee
+- **D-26** **Log the bill.** Click "Log bill" for Water Works. **Expect:** "Add bill" with payee
   Water Works, category Water and the due date (three days ago) filled
   in. Change the date to today, enter `45` and choose "Add bill".
   **Expect:** Water Works is no longer due; its row shows last logged today for `$45.00`
   and the next reminder a month after the first; the bill is in Spending for this year.
 - **D-27** **Use a bill already logged.** Add a bill: `30`, payee `Gym`, Health,
-  yesterday. Then "New reminder…": payee `Gym`, Health, every month, first reminder
-  yesterday. On the due reminder press "Review…" for the possible match
-  (accessible name "Use an existing bill for Gym…"). **Expect:** "Use
+  yesterday. Then "New reminder": payee `Gym`, Health, every month, first reminder
+  yesterday. On the due reminder press "Review" for the possible match
+  (accessible name "Use an existing bill for Gym"). **Expect:** "Use
   the bill you logged?" showing the $30.00 Gym bill and saying that using it clears the
   reminder and leaves spending unchanged. "Use this bill". **Expect:** the reminder is no
   longer due and there is still exactly one Gym bill.
@@ -732,7 +734,7 @@ In QA Home. The bills are in section 4.
 ### E. Cash flow
 
 - **E-01** **Before any income.** Press ⌘4, set "Cash flow period" to 2026, switch the
-  view to "Income". **Expect:** "No income recorded for 2026", an "Add income…" button, a
+  view to "Income". **Expect:** "No income recorded for 2026", an "Add income" button, a
   link to the period's bills, and "There’s no savings rate until you record income."
 - **E-02** `[smoke]` **Add income.** Press ⌘I. **Expect:** "Add income": Amount, Source,
   Date (today), Note; Cancel, "Add another", "Add income". Enter `4000`, `Employer`, Jan
@@ -742,7 +744,7 @@ In QA Home. The bills are in section 4.
   Income list shows "3 entries", newest first, `$4,000.00` each. Open Add income again
   and try a valid amount with an incomplete date. Return must leave it open with an
   error and no new receipt. Cancel.
-- **E-03** **Income must be positive.** "Add income…" with amount `-5`, then `0`, then
+- **E-03** **Income must be positive.** "Add income" with amount `-5`, then `0`, then
   `abc`. **Expect:** an inline message each time and nothing saved. Esc.
 - **E-04** `[smoke]` **Two months.** View "By month"; "Cash flow period" › "Choose dates…":
   Jan 1, 2026 through Feb 28, 2026. **Expect:** Income received `$12,000`; Spent `$3,800`
@@ -757,7 +759,7 @@ In QA Home. The bills are in section 4.
 - **E-06** **A month's detail.** Click the January row. **Expect:** a dialog "January
   2026": Income received `$8,000.00`; Spent on all bills `$2,000.00`; Of which, linked
   loan bills `$1,500.00`; Kept `$6,000.00`; Savings rate `75.0%`; buttons to view the 2
-  income entries, all 2 bills and the 1 linked loan bill; "Add income…"; "Done".
+  income entries, all 2 bills and the 1 linked loan bill; "Add income"; "Done".
 - **E-07** **From a month to its bills.** In that dialog press the button that views all
   bills. **Expect:** Expenses › Spending › Bills showing the two January 2026 bills under
   a removable date chip. Remove the chip. **Expect:** Spending is back on the period it
@@ -765,12 +767,12 @@ In QA Home. The bills are in section 4.
 - **E-08** **A missing loan payment.** Cash flow, period 2026 (the calendar year).
   **Expect:** the mortgage was paid in January and February and no bill is linked in
   March: Kept and Savings rate at the top read "—" (incomplete) rather than a figure, a
-  notice names Mortgage (or says the loans need checking) with "Link a bill…" and "Log
-  bill…" or a review button, and in the table March and each later completed month
+  notice names Mortgage (or says the loans need checking) with "Link a bill" and "Log
+  bill" or a review button, and in the table March and each later completed month
   shows "—" for Kept and the rate. Months with no bills or income show dashes for
   all four amounts. January and February keep their figures from E-04.
 - **E-09** **Link a bill to the loan.** Add a bill: `1500`, First Bank, Housing, Mar 5,
-  2026, Pays debt None. In Cash flow (2026) use "Link a bill…" for March (through the
+  2026, Pays debt None. In Cash flow (2026) use "Link a bill" for March (through the
   review of months if there is one). **Expect:** "Link a bill to Mortgage" asking for a
   bill already logged in March 2026 and listing the Mar 5 bill. Choose it, "Link bill".
   **Expect:** March now shows Spent `$1,500.00` counted once and leaves the missing
@@ -778,7 +780,7 @@ In QA Home. The bills are in section 4.
   blank. Open March and verify the explanation about missing income. Add a March
   receipt for `4000`. **Expect:** March shows Kept `$2,500.00` and a rate of `62.5%`.
   Delete this test receipt.
-- **E-10** **Log the missing bill.** If a later month is still missing, use "Log bill…"
+- **E-10** **Log the missing bill.** If a later month is still missing, use "Log bill"
   for it. **Expect:** "Add bill" opens with "Pays debt" already Mortgage. Amount `1500`,
   payee `First Bank`, category Housing, a date in that month; save. **Expect:** that month
   is no longer missing. (If no month is missing, mark this check blocked.)
@@ -795,11 +797,11 @@ In QA Home. The bills are in section 4.
 ### F. Saved vs grew
 
 - **F-01** **Money in and out.** Net worth › tab "Saved vs grew", with "Earlier snapshot"
-  Jan 1, 2026 and "Later snapshot" Feb 1, 2026. Press "Enter amounts…" (or "Edit
-  amounts…"). **Expect:** "Money in and out", "From the start of Jan 1 to the start of Feb
+  Jan 1, 2026 and "Later snapshot" Feb 1, 2026. Press "Enter amounts" (or "Edit
+  amounts"). **Expect:** "Money in and out", "From the start of Jan 1 to the start of Feb
   1, 2026."; a field for Checking and Brokerage ("Deposits less withdrawals"), House
   ("Purchases less sales") and Visa ("Payments less new debt"); Mortgage has no field but
-  a "From 1 bill…" button reviewing the linked payment, net paid in `+$1,500.00`; "A blank means unknown.
+  a "From 1 bill" button reviewing the linked payment, net paid in `+$1,500.00`; "A blank means unknown.
   Enter 0 for none."
 - **F-02** **Known and unknown.** Type Checking `1000`, Brokerage `500`, leave House and
   Visa blank, "Save amounts". **Expect:** Checking: net paid in `+$1,000.00`, growth and
@@ -808,12 +810,12 @@ In QA Home. The bills are in section 4.
   their change (`$0.00` and `+$600.00`), with nothing claimed for paid in or growth, and
   the banner says two accounts have no entry. The total for three accounts with
   entries reads `+$3,000.00`, `−$199.25` and `+$2,800.75`.
-- **F-03** **All known.** "Edit amounts…": House `0`, Visa `600`, save. **Expect:** Visa
+- **F-03** **All known.** "Edit amounts": House `0`, Visa `600`, save. **Expect:** Visa
   `+$600.00`, `$0.00`, `+$600.00`; House all `$0.00`; totals: net paid in `+$3,600.00`,
   growth and costs `−$199.25`, change to net worth `+$3,400.75`.
-- **F-04** **A debt's payments.** "Edit amounts…", press Mortgage's review button.
+- **F-04** **A debt's payments.** "Edit amounts", press Mortgage's review button.
   **Expect:** "Mortgage payments", "Jan 1 through Jan 31, 2026", the Jan 5 First Bank bill
-  of `$1,500.00`, "Link a bill…", an Adjustment field and "Net paid in +$1,500.00". Type
+  of `$1,500.00`, "Link a bill", an Adjustment field and "Net paid in +$1,500.00". Type
   `-200` in the adjustment. **Expect:** "Net paid in +$1,300.00". Cancel, and cancel Money
   in and out. **Expect:** the table is as in F-03.
 - **F-05** **A snapshot inside the span asks first.** ⌘U, date Jan 15, 2026, "Save
@@ -824,13 +826,13 @@ In QA Home. The bills are in section 4.
 
 ### G. CSV export
 
-- **G-01** **The dialog.** Expenses, period 2025, tab "Bills", "Export CSV…". **Expect:**
+- **G-01** **The dialog.** Expenses, period 2025, tab "Bills", "Export CSV". **Expect:**
   "Export CSV" with Bills selected in the Bills / Snapshots switch (accessible name
   "What to export"), a Period naming 2025, "Include tags" and
   "Include notes", a preview "7 bills · $1,500.65" with the columns Date, Payee, Category,
   Amount (USD) and dates written like `2025-06-01`, the line "Anyone with the CSV can read
-  it. Money saves it without a password." and "Choose location…".
-- **G-02** `[mac]` **Save it.** "Choose location…". **Expect:** the Mac's save panel with
+  it. Money saves it without a password." and "Choose location".
+- **G-02** `[mac]` **Save it.** "Choose location". **Expect:** the Mac's save panel with
   the name "QA Home - Bills - 2025.csv". Save it in `~/MoneyQA/files`. **Expect:** a
   notice "Exported 7 bills to QA Home - Bills - 2025.csv." with "Show in Finder". In
   Terminal in `~/MoneyQA/files`, verify CRLF endings with
@@ -842,7 +844,7 @@ In QA Home. The bills are in section 4.
 - **G-03** `[mac]` **Show in Finder.** Press "Show in Finder" on the notice. **Expect:** a
   Finder window with the CSV selected. "Dismiss" removes the notice.
 - **G-04** **Notes, and the formula guard.** Add a bill: `1.00`, payee `=2+2`, Other, Dec
-  30, 2025. "Export CSV…", tick "Include notes". **Expect:** the preview gains a Note
+  30, 2025. "Export CSV", tick "Include notes". **Expect:** the preview gains a Note
   column and shows the payee as `'=2+2` with a warning about a leading apostrophe.
   Check dates and "Amount (USD)" are fully visible. Tick "Include tags" as well and
   check again. Untick tags. Save as `guard.csv` in `~/MoneyQA/files`.
@@ -851,7 +853,7 @@ In QA Home. The bills are in section 4.
 - **G-05** `[mac]` **Replace a file.** Export the 2025 bills again under the name used in
   G-02. **Expect:** macOS asks whether to replace it; after Replace the notice appears
   again and the file is whole (8 lines).
-- **G-06** **Not inside Money's own folders.** "Export CSV…" › "Choose location…" and pick
+- **G-06** **Not inside Money's own folders.** "Export CSV" › "Choose location" and pick
   `~/MoneyQA/data/Books` (⇧⌘G in the panel to type the path). **Expect:** Money refuses
   and asks for a location outside Books and the backup history.
   Verify no CSV was created there.
@@ -877,7 +879,7 @@ edit survives leaving or quitting, and that Esc discards an edit.
   growth rate and a monthly amount for each asset and an interest rate and a payment for
   each liability. Notices about old balances and debts that never shrink are expected
   with these snapshots and the default scenarios.
-- **H-02** **A flat scenario.** "New scenario…", name `QA flat`. **Expect:** "4 scenarios"
+- **H-02** **A flat scenario.** "New scenario", name `QA flat`. **Expect:** "4 scenarios"
   and QA flat chosen in "Scenario to edit". Set every asset's growth to `0` and monthly
   amount to `0`, and every liability's interest to `0` and payment to `0`.
   Values preview as you type. Return or leaving a field saves a valid edit.
@@ -925,13 +927,13 @@ edit survives leaving or quitting, and that Esc discards an edit.
   the horizon, Over or short. QA flat: "Not within 10 years", `$258,901`, "$741,099
   short". Type `130000`. **Expect:** QA flat first reaches it in May 2026, `$128,901`
   over.
-- **H-14** **Add a goal.** "Add goal…": Name `Emergency fund`, Target amount `10000`, no
+- **H-14** **Add a goal.** "Add goal": Name `Emergency fund`, Target amount `10000`, no
   month, tick Checking. **Expect:** the form lists only asset accounts (no Mortgage, no
   Visa) and says "1 selected $6,200.75". Check the tick and selected row stand out in
   Light and Dark, including in H-16. "Save goal". Set "Scenario for account goals" to
   QA flat. **Expect:** Emergency fund: `62.0%`, balance `$6,200.75`, target `$10,000`, "No
   date", projected date Apr 2029.
-- **H-15** **A target month.** Open the goal and "Edit goal…"; press "Target month".
+- **H-15** **A target month.** Open the goal and "Edit goal"; press "Target month".
   **Expect:** a year stepper and twelve months, starting at Feb 2026, the snapshot
   month. Choose Dec 2028 and
   save. **Expect:** "by Dec 2028" and "$399 short in Dec" (or the same in other words);
@@ -993,7 +995,7 @@ Press ⌘6.
 - **I-07** **A bonus.** "Add bonus": `Annual bonus`, A percentage of salary, `10`, Every
   year, Withheld `22`. **Expect:** before `$10,000.00`, after `$7,800.00`; the take-home
   for a year now includes it, a payday's doesn't.
-- **I-08** **Coming years.** Open "Raises…". In the same edit, change the usual raise
+- **I-08** **Coming years.** Open "Raises". In the same edit, change the usual raise
   from `0` to `3`%, enter `0` for next year and leave the others blank ("Use usual").
   Save and reopen the book. **Expect:** this year ("now") plus five coming years,
   `$100,000` next year, `$103,000` the year after. The note below the table identifies
@@ -1099,13 +1101,13 @@ setting. Test with it on and off where authorised, restoring the original settin
 If only one setting is available, record the other as untested. Keep the pointer away
 from menus when checking keyboard focus, then repeat with a resting pointer.
 
-- **L-01** `[smoke]` **The page.** **Expect:** "This book": Name with "Rename…", Colour,
+- **L-01** `[smoke]` **The page.** **Expect:** "This book": Name with "Rename", Colour,
   Icon, Currency ("USD $", with "Amounts look like $1,234.56 and −$1,234.56."), Password
-  ("None: the file isn't encrypted." and "Set password…"), Prices (a switch, off), File
+  ("None: the file isn't encrypted." and "Set password"), Prices (a switch, off), File
   (the path of `QA Home.json` under `~/MoneyQA/data/Books`, its size and when it last
-  changed, "Show in Finder", "Export a copy…", "Export CSV…"), Backups. "All books": QA
-  Home (marked as open) and QA Kid, each with file, size, last changed, "Rename…",
-  "Delete…", and "Open" on the one that isn't open; "New book…"; the Books folder's path.
+  changed, "Show in Finder", "Export a copy", "Export CSV"), Backups. "All books": QA
+  Home (marked as open) and QA Kid, each with file, size, last changed, "Rename",
+  "Delete", and "Open" on the one that isn't open; "New book"; the Books folder's path.
   "This Mac": Appearance (Auto, Light, Dark), Text size (a slider at "Default"), "Ask for
   a book's password again" ("After 12 hours"), Backups, Log file with "Show in Finder" and
   "Copy log".
@@ -1155,11 +1157,11 @@ from menus when checking keyboard focus, then repeat with a resting pointer.
 
 ### M. Book files: export, import, delete
 
-- **M-01** `[smoke]` `[mac]` **Export a copy.** Settings › This book › "Export a copy…".
+- **M-01** `[smoke]` `[mac]` **Export a copy.** Settings › This book › "Export a copy".
   **Expect:** the Mac's save panel. Save as `QA Export.json` in `~/MoneyQA/files`. **Expect:** the file
   exists, `head -3` shows `"version": 2`, and `grep -c '"Checking"'` is at least 1. Run
   `shasum ~/MoneyQA/files/"QA Export.json"` and keep the result.
-- **M-02** **Not into the Books folder.** "Export a copy…" again, choosing
+- **M-02** **Not into the Books folder.** "Export a copy" again, choosing
   `~/MoneyQA/data/Books` (⇧⌘G) and the name `Sneaky.json`. **Expect:** refused, with
   "Choose a place outside Money’s Books folder and its backup history."; no `Sneaky.json`
   in Books; no book called Sneaky in the switcher.
@@ -1167,7 +1169,7 @@ from menus when checking keyboard focus, then repeat with a resting pointer.
   open panel. Choose `~/MoneyQA/files/QA Export.json`. **Expect:** one preview, "Import a
   Money file": the file's name, folder and size; a blue tile with the house; "Will be
   imported as" "QA Export"; "A Money file, last saved <today>"; a line with 5 accounts, 2
-  snapshots (Jan 2026 to Feb 2026), its bills and net worth `$126,901`; "Choose another…";
+  snapshots (Jan 2026 to Feb 2026), its bills and net worth `$126,901`; "Choose another";
   one "Import" button; nothing asked about name, colour or icon. Press "Import".
   **Expect:** the book QA Export exists and opens with QA Home's data; its Prices switch
   is off; `shasum` of the source file is unchanged.
@@ -1177,9 +1179,9 @@ from menus when checking keyboard focus, then repeat with a resting pointer.
   Cancel. **Expect:** no new book.
 - **M-05** **Not a Money file.** `echo '{"a":1}' > ~/MoneyQA/files/other.json` and import
   it. **Expect:** "This isn't a Money file", saying no book was created and the other
-  books are untouched; "Import" is off; "Choose another…" opens the panel again. Cancel.
+  books are untouched; "Import" is off; "Choose another" opens the panel again. Cancel.
 - **M-06** `[mac]` **Delete a book that isn't open.** Switch to QA Home. Settings › All
-  books › “Delete…” beside QA Export. With no backups, check only the Trash is offered
+  books › “Delete” beside QA Export. With no backups, check only the Trash is offered
   for recovery. Press “Move QA Export to Trash”. **Expect:** it leaves the
   list and the switcher at once, with no error banner; QA Home stays open;
   `money_books` has no `QA Export.json`; the Trash holds it.
@@ -1206,8 +1208,8 @@ from menus when checking keyboard focus, then repeat with a resting pointer.
   `grep -c money_encrypted "QA Vault.json"` and `grep -c -e "Secret Stash" -e '"accounts"'
   "QA Vault.json"`. **Expect:** at least 1, and 0.
 - **N-04** **Settings for an encrypted book.** **Expect:** Password reads "Encrypted.
-  Unlocked until <a time about 12 hours on> if left idle." with "Change password…", "Remove
-  password…", "Lock now" and a switch "Unlock with Touch ID" (off, or the not-available
+  Unlocked until <a time about 12 hours on> if left idle." with "Change password", "Remove
+  password", "Lock now" and a switch "Unlock with Touch ID" (off, or the not-available
   line).
 - **N-05** `[smoke]` **Lock now.** Press "Lock now". **Expect:** the lock screen: an amber
   tile with the briefcase, "QA Vault", "Locked", "This book is encrypted. Enter its
@@ -1215,6 +1217,8 @@ from menus when checking keyboard focus, then repeat with a resting pointer.
   forgotten-password warning. Nothing of the book shows anywhere (no Secret Stash, no
   $999). A sidebar click can select the screen you’ll see after unlocking. No shortcut
   or selection should reveal book contents or open an entry form while locked.
+  After unlocking (N-07), press ⇧⌘L: it locks the same way. In QA Home, which has no
+  password, ⇧⌘L does nothing.
 - **N-06** **A wrong password.** Type `nope`, Return. **Expect:** "That isn't this book's
   password." under the field; still locked; `money_books` shows `QA Vault.json` as it was
   and no `.corrupt-` file.
@@ -1243,13 +1247,13 @@ from menus when checking keyboard focus, then repeat with a resting pointer.
   Leave it alone apart from moving the pointer. It should lock at minute 29. Unlock and
   choose “After 12 hours”. Check Settings immediately moves the deadline later.
   Record the times. Keep the Mac awake and unlocked during this test. Skip in a short pass.
-- **N-12** **Change the password.** "Change password…": current `wrong`, new
+- **N-12** **Change the password.** "Change password": current `wrong`, new
   `harbor-lantern-73` twice. **Expect:** "That isn't this book's password." and nothing
   changed. Now with the right current password. **Expect:** changed, the dialog having
   warned that earlier copies keep the old password. "Lock now": `tulip-anchor-58` is
   refused, `harbor-lantern-73` opens it. No Touch ID offer appears.
 - **N-13** `[mac]` **An export stays encrypted, and imports with its password.** "Export a
-  copy…" as `QA Vault copy.json` in `~/MoneyQA/files`. **Expect:**
+  copy" as `QA Vault copy.json` in `~/MoneyQA/files`. **Expect:**
   `grep -c money_encrypted` is 1 and `grep -c "Secret Stash"` is 0. Import that file.
   **Expect:** the preview shows the amber briefcase tile and the name "QA Vault copy" but
   asks for the file's password before showing what it holds; a wrong password is said
@@ -1257,7 +1261,7 @@ from menus when checking keyboard focus, then repeat with a resting pointer.
   `$999` and says the new book keeps the password. Import. **Expect:** QA Vault copy
   exists and its file is encrypted. Delete QA Vault copy (Move to Trash) and return to QA
   Vault.
-- **N-14** **Remove the password.** "Remove password…" with the current password.
+- **N-14** **Remove the password.** "Remove password" with the current password.
   **Expect:** a warning that the file will no longer be encrypted; afterwards Settings
   says "None: the file isn't encrypted." and `grep -c "Secret Stash" "QA Vault.json"` is
   at least 1.
@@ -1302,9 +1306,9 @@ QA Home has been changed today, so Money has kept the version it replaced.
   **Expect:** a page "Backups" under Settings (Settings stays selected in the sidebar)
   with a back button to Settings; "Where backups go": "On this Mac", "Always on", "One
   copy a day for 30 days, then one a month for a year."; "Another folder": "No folder
-  chosen" and "Choose folder…"; "History on this Mac" with Books / Deleted books, a book
+  chosen" and "Choose folder"; "History on this Mac" with Books / Deleted books, a book
   picker on QA Home, and a table (Backup date, Time, Kept as, File, Size) with one row:
-  today, "Daily", "Readable", and "Restore …".
+  today, "Daily", "Readable", and "Restore".
 - **O-02** **On disk.** Run `money_backups`. **Expect:** exactly one copy of QA Home,
   `…/Backups/QA Home/<YYYY-MM-DD HHMMSS>/QA Home.json`, dated today, however many edits
   were made (one copy a day); copies of QA Kid under `Backups/QA Kid/` and nothing called
@@ -1313,27 +1317,27 @@ QA Home has been changed today, so Money has kept the version it replaced.
   **Expect:** Finder reveals QA Home’s history folder, for example by selecting
   `QA Home` in the Backups folder.
 - **O-04** `[smoke]` **Restore is import.** Note `shasum ~/MoneyQA/data/Books/"QA
-  Home.json"`. Press "Restore …" on QA Home's copy. **Expect:** the import preview on that
+  Home.json"`. Press "Restore" on QA Home's copy. **Expect:** the import preview on that
   copy, “Will be imported as” “QA Home 2”, a note explaining the number, what
   the copy holds (it is this morning's version, from before the first change: an empty
   book), and a line saying Money creates `QA Home 2.json` and that QA Home and the backup
   stay unchanged. Press "Import". **Expect:** QA Home 2 exists; QA Home's `shasum` is the
   same; the copy is still listed.
-- **O-05** `[mac]` **Choose an extra folder.** Backups page › "Choose folder…". **Expect:**
+- **O-05** `[mac]` **Choose an extra folder.** Backups page › "Choose folder". **Expect:**
   the Mac's folder panel. Choose `~/MoneyQA/extra`. **Expect:** "Copy backups to this
   folder?" naming the folder, explaining who can read the copies with and without a
-  password and that Money only writes files; "Choose another…", Cancel, "Start copying".
+  password and that Money only writes files; "Choose another", Cancel, "Start copying".
   Press "Start copying". **Expect:** "Another folder" shows the path (it may say "Checking
-  folder…" for a moment) with "Change…" and "Stop…";
+  folder…" for a moment) with "Change" and "Stop";
   `find ~/MoneyQA/extra -name '*.json'` finds nothing (earlier history is not copied).
 - **O-06** **New backups are copied.** In QA Home 2 add an account `First edit`. Wait 5
   seconds. **Expect:** `find ~/MoneyQA/extra -name '*.json'` shows
   `extra/QA Home 2/<stamp>/QA Home 2.json`; the page says "Last copied today at <time>".
-- **O-07** **Folders that can't be chosen.** "Change…" and choose `~/MoneyQA/data/Books`.
+- **O-07** **Folders that can't be chosen.** "Change" and choose `~/MoneyQA/data/Books`.
   **Expect:** refused with a reason; the extra folder is still `~/MoneyQA/extra`.
 - **O-08** **The folder goes away.** `mv ~/MoneyQA/extra ~/MoneyQA/extra-away`. Open the
   Backups page again. **Expect:** it says the folder is unavailable, with "Try again", and
-  when it last copied. In QA Home 2, Settings › "Set password…": `lotus-river-26` twice.
+  when it last copied. In QA Home 2, Settings › "Set password": `lotus-river-26` twice.
   **Expect:** the password is set without delay or error (a missing folder never holds a
   save up), and the question "Remove <n> readable backups?" appears, where n is the number
   of "Readable" rows QA Home 2 has on the Backups page. Press Return (Keep backups).
@@ -1348,14 +1352,14 @@ QA Home has been changed today, so Money has kept the version it replaced.
   byte, the pending entry is gone, and the page shows when it copied. QA Home 2
   still has just one daily copy. Delete the disposable QA Queue book and return to
   QA Home 2.
-- **O-10** **Remove the readable copies.** In QA Home 2, "Change password…" from
+- **O-10** **Remove the readable copies.** In QA Home 2, "Change password" from
   `lotus-river-26` to `lotus-river-27`. **Expect:** the question again, now also saying
   Money won't remove the files in the extra folder, with a button to show that folder in
   Finder. Press “Remove <n> backups”. **Expect:** no readable local copy remains.
   Any remaining copies are encrypted. If the last copy was removed, check for “No
   backups” in Settings and on the Backups page, without a first-save explanation.
   The extra copies remain. Settings lists how many readable backups were removed.
-- **O-11** **Stop copying.** Backups page › "Stop…". **Expect:** "Stop copying backups to
+- **O-11** **Stop copying.** Backups page › "Stop". **Expect:** "Stop copying backups to
   extra?" saying the history on this Mac stays on and the files already there are left.
   "Stop copying". **Expect:** "No folder chosen"; `~/MoneyQA/extra` still holds its files.
 - **O-12** `[mac]` **A deleted book's copies.** If O-10 left no copies, open the Delete
@@ -1365,13 +1369,13 @@ QA Home has been changed today, so Money has kept the version it replaced.
   **Expect:** the dialog says how many backups of it stay on this Mac and until when (60
   days from today). After the move: Backups page › "Deleted books" lists QA Home 2, "was
   deleted on <today>", kept "for 60 days, until <today + 60 days>", its rows each with
-  "Restore …". Press one. **Expect:** it asks for the password the book had when that copy
+  "Restore". Press one. **Expect:** it asks for the password the book had when that copy
   was made. Cancel.
 - **O-13** `[mac]` **No book left: restore from the first-launch screen.** Quit.
   `money_open data-first`; in QA First add an account `Kept`, wait 3 seconds, then delete
   QA First (Move to Trash). **Expect:** the first-launch screen now also offers "Restore a
-  backup…" and says until when QA First's backups are available. Press it. **Expect:**
-  “Restore a backup” listing QA First’s copy. Press “Restore …”. The preview should
+  backup" and says until when QA First's backups are available. Press it. **Expect:**
+  “Restore a backup” listing QA First’s copy. Press “Restore”. The preview should
   say the backup stays unchanged without claiming the deleted original still exists.
   Press “Import”. **Expect:** QA First
   is back as a book (as it was before the first change of today, so without the account
@@ -1440,7 +1444,7 @@ QA Home has been changed today, so Money has kept the version it replaced.
   still `{ not json` (`cat` it), and no `Broken.json`.
 - **P-10** `[mac]` **A book from a newer Money: read-only.** Open Newer. **Expect:** it
   opens with QA Kid's data and a line above every screen: "This book was saved by a newer
-  Money. You can look at it, but you can’t make changes." with "Export a copy…". The
+  Money. You can look at it, but you can’t make changes." with "Export a copy". The
   toolbar has no add buttons; ⌘N and ⌘U open no form; Settings can still be read. Browse
   three screens. In Settings › All books rename Newer to `QA Renamed`. Check the
   renamed file’s checksum matches Newer.json’s recorded sum and `future_field` is
@@ -1450,12 +1454,12 @@ QA Home has been changed today, so Money has kept the version it replaced.
 - **P-11** `[mac]` **A book this Money can't read at all.** Open Future. **Expect:** a
   page headed with the book's name and "Saved by a newer Money": "Open this book in a
   newer Money to see all its data.", "Money hasn’t changed its file.", and "Export a
-  copy…". Press it and save as `Future copy.json` in `~/MoneyQA/files`. **Expect:**
+  copy". Press it and save as `Future copy.json` in `~/MoneyQA/files`. **Expect:**
   `shasum` of the copy equals Future.json's; `Future.json` is still in Books under its own
   name (not set aside); `shasum -c` says OK. Quit.
 - **P-12** **The old single file becomes a book.** `money_open data-migrate`. **Expect:**
   a book called Home opens with QA Kid’s data. Go to Overview to find “Your money is now
-  a book called ‘Home’” with “Rename…”, “New book…” and × (accessible name “Dismiss”).
+  a book called ‘Home’” with “Rename”, “New book” and × (accessible name “Dismiss”).
   `ls ~/MoneyQA/data-migrate` shows `Books/` and `money.json.before-books` and no
   `money.json`; `Books/Home.json` exists. Press "Dismiss", quit, reopen the same folder.
   **Expect:** no migration note on Overview. Quit and run `money_open`.
@@ -1475,7 +1479,7 @@ QA Home has been changed today, so Money has kept the version it replaced.
   like "Bitcoin · BTC · bitcoin", no free text) and the form says CoinGecko prices it; the
   metal form says it is priced from the futures price (`GC=F`), which is close to but not
   the spot price, and that coins and small bars carry a premium. Open Edit holding
-  from a normal holding row and record the initial focus. Opening from “Add cost…”
+  from a normal holding row and record the initial focus. Opening from “Add cost”
   deliberately focuses Total cost basis.
 - **Q-04** `[mac]` **Refresh prices.** On Net worth press "Refresh prices". **Expect:** the
   button reads "Refreshing…", a line says "Asking for 4 prices…" with "Stop", the window
@@ -1551,6 +1555,22 @@ QA Home has been changed today, so Money has kept the version it replaced.
   segmented controls' highlight jumping straight to the new segment rather than sliding,
   the sidebar's selection moving at once. (Dialogs, menus and popovers may still fade in
   and out: that is not this check.)
+- **R-10** `[smoke]` **Escape goes back, one thing a press.** In QA Home, on Expenses choose a
+  tag in the Tags menu, a category beside the bill list, and type a payee in "Search bills".
+  Press Esc five times. **Expect:** the cursor leaves the search (its text stays); the
+  search clears; the category goes back to "All categories"; the tag filter goes; then
+  nothing. The page never leaves Spending. Next, on Net worth open an account, then on
+  Overview "Review accounts", and on Settings "Manage backups": one Esc on each does what
+  its back button does. On Budgets open a category's bills: Esc returns to Budgets. Esc on
+  Overview, Pay and Retirement does nothing. With a dialog, a menu or an "i" note open, Esc
+  closes only that.
+- **R-11** `[smoke]` **Go To….** Press ⌘K. **Expect:** a panel near the top of the window
+  listing Overview, Net worth and its tabs, Expenses and its tabs and so on to Settings
+  and Backups, with the cursor in its field. Type `pay`: Pay, then Payees (Expenses).
+  Press Down, then Return: Expenses with Payees shown, at once. ⌘K again, scroll the list
+  and click "Goals": Projections' Goals. Press ⌘K again and type `costco`: "Nothing
+  matches “costco”". Esc closes it, and so do ⌘K again and a click outside. With "Add
+  bill" open or QA Vault locked, ⌘K does nothing.
 
 ### T. How it looks
 
@@ -1580,7 +1600,7 @@ any difference. Record whether you inspected motion live or from a recording.
   up with its amount. The tax choice can move below. Inspect focus on the Year by year
   table. Four columns at narrow widths are expected.
 - **T-08** `[mac]` Settings and the Backups page. Check all three File buttons fit the
-  card, including “Export CSV…”. After Largest, switch back to Default at 1075 pt wide
+  card, including “Export CSV”. After Largest, switch back to Default at 1075 pt wide
   and verify All books shows “QA Home” in full.
 - **T-09** `[mac]` **Dialogs.** In Dark at the smallest window: "Add bill", "Update
   balances", "Add account", "Set budgets", "Add goal", "Export CSV", "New book". **Expect:**
@@ -1634,11 +1654,11 @@ the route used to quit. Exercise a plain book and a password-protected one.
 - On a fresh fixture make Books unwritable after opening the book. Edit, then try
   the red window button, ⌘W, ⌘Q and Dock › Quit in separate runs. Confirm Cancel quit
   keeps the changes on screen. Restore permissions and use Retry, then reopen and check
-  the edit. In a second run use Save a copy… outside Books and Backups. Verify an
+  the edit. In a second run use Save a copy outside Books and Backups. Verify an
   existing file cannot be overwritten. Import the new copy to check the last edit
   and its password. Confirm the original file's checksum. The controlled test suite
   also pauses the saver to exercise timeouts without hanging a real disk.
-- Repeat from the warning strip’s **Save a copy and quit…** action. Cancel once,
+- Repeat from the warning strip’s **Save a copy and quit** action. Cancel once,
   then save a new file and check that one verified copy is enough to quit. If
   Lock now was waiting on the failed save, relaunch and check that the original
   asks again. During a delayed password change, Retry must leave the error or
@@ -1665,7 +1685,7 @@ the route used to quit. Exercise a plain book and a password-protected one.
 
 Not checks; do them even if the run was cut short.
 
-1. In the main folder (`money_open`), for QA Vault: Settings › "Remove password…" (the
+1. In the main folder (`money_open`), for QA Vault: Settings › "Remove password" (the
    password is `tulip-anchor-58`), so Money removes its Keychain items. Quit every Money.
 2. Put this Mac's preferences back:
    `[ -f ~/MoneyQA/prefs.backup.json ] && cp ~/MoneyQA/prefs.backup.json "$PREFS" || rm -f "$PREFS"`.

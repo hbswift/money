@@ -286,16 +286,19 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         let banner = crate::prices::banner(s, k);
         return header.over(page(k, "networth", banner.into_iter().chain(prompt).chain([unrecorded(s, k)])));
     }
-    let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
-    let width = crate::ui::page_width(cx.window_size().0, sidebar);
-    let fit = table::Fit::for_width(width);
+    let layout = crate::ui::Layout::new(s, cx);
+    let width = layout.width;
+    let beside = layout.wide() && s.networth.tab != Tab::Overview;
+    let table_width = if beside { width - summary::column(layout) - layout.gap() } else { width };
+    let fit = table::Fit::for_width(table_width, layout);
     let overview_report = (s.networth.tab == Tab::Overview).then(|| d.net_worth_overview()).flatten();
     let picked_to = table::picked(s).map(|(_, to)| to);
     let is_latest_overview = overview_report.as_ref().is_some_and(|r| picked_to.is_none_or(|to| to == r.snapshot_id));
     let blank_latest_overview = is_latest_overview && overview_report.as_ref().is_some_and(|r| r.recorded_count == 0);
-    let ledger = match s.networth.tab {
+    let mut top_summary = (!blank_latest_overview).then(|| summary::block(s, k, layout, overview_report.as_ref()));
+    let mut ledger = match s.networth.tab {
         Tab::Overview => match &overview_report {
-            Some(rep) => overview::view(s, k, layer, width, rep),
+            Some(rep) => overview::view(s, k, layer, layout, rep, &mut top_summary),
             None => rune::col(),
         },
         Tab::Accounts => {
@@ -304,21 +307,23 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
                 .children(table::pickers(s, k, layer, fit));
             rune::col().w_full().gap(10.0).child(head).child(table::view(s, k, fit))
         }
-        Tab::Snapshots => history::view(s, k),
+        Tab::Snapshots => history::view(s, k, layout),
         Tab::Saved => {
             let head = saved::controls(s, k, layer).map(|c| {
                 row().key("networth/saved-head").w_full().min_h(28.0).gap(12.0).items_center().justify_end().flex_wrap()
                     .child(row().grow(1.0).child(rune::text("Saved vs grew").font(crate::ui::theme::SECTION_TITLE).color(k.c.text_base).role("heading")))
                     .child(c)
             });
-            rune::col().w_full().gap(10.0).children(head).child(saved::view(s, k, width < 682.0))
+            rune::col().w_full().gap(10.0).children(head).child(saved::view(s, k, width < 682.0, layout))
         }
-        Tab::Holdings => portfolio::view(s, k, layer, width < 682.0),
+        Tab::Holdings => portfolio::view(s, k, layer, width < 682.0, layout),
     };
     let banner = crate::prices::banner(s, k);
-    let top_summary = (!blank_latest_overview).then(|| summary::block(s, k, width, overview_report.as_ref()));
-    let gap = if s.networth.tab == Tab::Overview && width < 760.0 { 8.0 } else if s.networth.tab == Tab::Overview { 14.0 } else { crate::ui::theme::SECTION_GAP };
-    header.fixed_row(view_row(s, k)).over(crate::ui::page_gapped(k, "networth", gap, banner.into_iter().chain(top_summary).chain([ledger])))
+    if beside && let Some(summary) = top_summary.take() {
+        ledger = layout.columns(summary, summary::column(layout), ledger);
+    }
+    let gap = if layout.wide() { layout.gap() } else if s.networth.tab == Tab::Overview && width < 760.0 { 8.0 } else if s.networth.tab == Tab::Overview { 14.0 } else { crate::ui::theme::SECTION_GAP };
+    header.fixed_row(view_row(s, k)).over(layout.page(k, "networth", gap, banner.into_iter().chain(top_summary).chain([ledger])))
 }
 
 fn header(s: &App, k: &Kit) -> TopBar {
@@ -330,7 +335,7 @@ fn header(s: &App, k: &Kit) -> TopBar {
         }
         None => "No balances recorded yet".to_owned(),
     };
-    let add = buttons::secondary("Add account\u{2026}")
+    let add = buttons::secondary("Add account")
         .icon(&icons::PLUS)
         .on_press(|s: &mut App, _: &mut Tx| s.open_add_account())
         .build(k)
@@ -341,7 +346,7 @@ fn header(s: &App, k: &Kit) -> TopBar {
     }
     let mut h = h.action(add);
     if d.active_accounts().next().is_some() {
-        let update = buttons::primary("Update balances\u{2026}")
+        let update = buttons::primary("Update balances")
             .on_press(|s: &mut App, _: &mut Tx| s.open_update_balances(None))
             .build(k)
             .key("networth/update-balances");
@@ -394,12 +399,7 @@ pub(super) fn view_row(s: &App, k: &Kit) -> El {
         .scrolls(false)
         .on_pick_now(|s: &mut App, i: usize, tx: &mut Tx| {
             if let Some(t) = Tab::ALL.get(i) {
-                s.networth.tab = *t;
-                s.networth.account = None;
-                s.networth.portfolio.group = None;
-                s.networth.overview_page = None;
-                s.networth.overview_tip = None;
-                s.reset_networth_scroll(tx);
+                s.set_networth_tab(*t, tx);
             }
         })
         .build(&crate::ui::theme::segments(k))

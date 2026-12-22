@@ -333,9 +333,7 @@ pub(super) fn view_row(s: &App, k: &Kit, scope: Option<El>) -> El {
         .as_tabs()
         .width(Some(crate::ui::theme::segments_width(k, &labels))).scrolls(false)
         .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| {
-            s.finish_forecast_inputs();
-            s.projections.goals.open = None;
-            s.projections.view = match i { 1 => View::Invest, 2 => View::Goals, _ => View::Scenarios };
+            s.set_projections_view(match i { 1 => View::Invest, 2 => View::Goals, _ => View::Scenarios });
         })
         .build(&crate::ui::theme::segments(k))
         .key("projections/view");
@@ -363,7 +361,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         let projections: Vec<_> = if s.todays_money() { nominal.iter().map(|p| p.in_todays_money(d.inflation_bp())).collect() } else { nominal };
         let mut header = header.subtitle(match d.scenarios.len() { 1 => "1 scenario".to_owned(), n => format!("{n} scenarios") });
         if !d.goals.is_empty() {
-            header = header.action(crate::ui::buttons::primary("Add goal\u{2026}").icon(&icons::PLUS)
+            header = header.action(crate::ui::buttons::primary("Add goal").icon(&icons::PLUS)
                 .on_press(|s: &mut App, _: &mut Tx| s.open_goal_form(None)).build(k).key("projections/goals/add-top"));
         }
         let scope = d.latest_snapshot().map(|_| chart::horizon(s, k));
@@ -388,7 +386,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         };
         let empty = EmptyState::new("Start with your balances", words)
         .icon(&icons::PROJECTIONS)
-        .action("projections/start", "Update balances\u{2026}", crate::menu::update_balances)
+        .action("projections/start", "Update balances", crate::menu::update_balances)
         .build(k);
         return header.subtitle("No balances recorded yet").fixed_row(view_row(s, k, None)).over(page(k, "projections", [empty]));
     };
@@ -410,18 +408,25 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         n => format!("{n} scenarios"),
     };
     dialogs::build(s, k, layer);
-    let add = crate::ui::buttons::primary("New scenario\u{2026}")
+    let add = crate::ui::buttons::primary("New scenario")
         .icon(&icons::PLUS)
         .on_press(|s: &mut App, _: &mut Tx| s.open_new_scenario())
         .build(k)
         .key("projections/new-scenario");
     let header = header.subtitle(subtitle).action(add).fixed_row(view_row(s, k, Some(chart::horizon(s, k))));
-    let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
-    let page_w = crate::ui::page_width(cx.window_size().0, sidebar);
+    let layout = crate::ui::Layout::new(s, cx);
+    let page_w = layout.width;
     let wide = page_w >= 875.0;
-    let chart = chart::build(s, k, layer, (&projections, &nominal), snapshot.date, page_w);
-    let assumptions = assumptions::build(s, k, layer, &projections);
+    let plot_w = if layout.wide() { (page_w * 0.55).round() } else { page_w };
+    let chart = chart::build(s, k, layer, (&projections, &nominal), snapshot.date, plot_w, layout);
+    let assumptions = assumptions::build(s, k, layer, &projections, layout);
     let summary = milestones::summary(s, k, &projections, snapshot.date);
+    if layout.wide() {
+        let detail = milestones::build(s, k, &projections, snapshot.date, plot_w);
+        let result = rune::col().gap(layout.gap()).child(chart).child(summary.w_full()).child(detail);
+        let work = layout.columns(result, plot_w, assumptions).key("projections/lower");
+        return header.over(layout.page(k, "projections", layout.gap(), [work]));
+    }
     let lower = if wide {
         rune::row().gap(38.0).items_start().child(summary.grow(0.77).w(0.0)).child(assumptions.grow(1.23).w(0.0))
     } else {
@@ -430,6 +435,20 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     let lower = lower.key("projections/lower").w_full().pt(16.0).border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak);
     let detail = milestones::build(s, k, &projections, snapshot.date, page_w);
     header.over(page(k, "projections", [chart, lower, detail]))
+}
+
+impl App {
+    /// Scenarios, Regular investment or Goals (its list).
+    pub fn set_projections_view(&mut self, view: View) {
+        self.finish_forecast_inputs();
+        self.projections.goals.open = None;
+        self.projections.view = view;
+    }
+
+    /// Back from a goal's own page to the list.
+    pub fn close_goal(&mut self) {
+        self.projections.goals.open = None;
+    }
 }
 
 /// `1 year`, `5 years`.

@@ -35,6 +35,12 @@ impl App {
     /// "Manage backups" to the folder's button, each once it is on screen.
     pub fn open_backups(&mut self, history: bool, tx: &mut Tx) {
         self.navigate(Route::Settings);
+        // Backups can't be read or kept in a folder this copy can only read: Settings hides the
+        // way here, and there is no page to show.
+        if self.folder_read_only() {
+            self.land_switch(tx);
+            return;
+        }
         self.backups.page = true;
         self.backups.deleted_scope = false;
         self.backups.chosen = None;
@@ -59,7 +65,7 @@ impl App {
         self.backups.close_page();
     }
 
-    /// Choose folder… / Change…: the system's folder dialog; nothing changes until the
+    /// Choose folder / Change: the system's folder dialog; nothing changes until the
     /// folder chosen has been looked at and Start copying pressed.
     pub fn choose_backup_folder(&mut self, tx: &mut Tx) {
         let mut options = FileDialogOptions::new().confirm_label("Choose");

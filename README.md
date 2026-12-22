@@ -29,7 +29,7 @@ host; it calls `./dev` itself). AGENTS.md lists the scenes and the per-feature b
 ## Check on a Mac
 
 [QA.md](QA.md) is a checklist for a computer-use agent (or a person) to run against a build
-on a real Mac: 239 checks on a throwaway data folder, with the figures to expect and a JSON
+on a real Mac: 245 checks on a throwaway data folder, with the figures to expect and a JSON
 report of what passed and what didn't.
 
 ## Rune pin

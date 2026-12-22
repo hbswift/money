@@ -3,7 +3,8 @@
 use rune::{El, ScrollSpec, Shadow, col, row, text};
 use rune_kit::Kit;
 
-use super::theme::{PAGE_MAX_W, PAGE_PAD, SECTION_GAP, SECTION_TITLE, card_fill};
+use super::layout::{CONTENT_MAX, FRAME_MAX, LIST_MAX, Layout};
+use super::theme::{PAGE_PAD, SECTION_GAP, SECTION_TITLE, card_fill};
 
 /// Padding inside a [`section`] card.
 pub const SECTION_PAD: f32 = 16.0;
@@ -12,13 +13,12 @@ pub const SECTION_PAD: f32 = 16.0;
 /// `sidebar_w` wide (0 when hidden): for a view that changes what it shows when space is short
 /// (a wide table that will scroll sideways). Within a few points; don't lay out to it exactly.
 pub fn section_body_width(window_w: f32, sidebar_w: f32) -> f32 {
-    let main = window_w - sidebar_w;
-    main.min(PAGE_MAX_W) - 2.0 * PAGE_PAD - 2.0 * (SECTION_PAD + 1.0)
+    page_width(window_w, sidebar_w) - 2.0 * (SECTION_PAD + 1.0)
 }
 
-/// How wide a page's content is in a window `window_w` wide with a sidebar `sidebar_w` wide.
+/// How wide a single-column page's content is in a window `window_w` wide with a sidebar `sidebar_w` wide.
 pub fn page_width(window_w: f32, sidebar_w: f32) -> f32 {
-    (window_w - sidebar_w).min(PAGE_MAX_W) - 2.0 * PAGE_PAD
+    (window_w - sidebar_w - 2.0 * PAGE_PAD).min(LIST_MAX)
 }
 
 /// The scrolling body every screen returns under its toolbar: `children`, padded, gapped and
@@ -30,15 +30,26 @@ pub fn page(k: &Kit, key: &str, children: impl IntoIterator<Item = El>) -> El {
 
 /// [`page`] with another gap between its sections (the design's compact pages use 16).
 pub fn page_gapped(k: &Kit, key: &str, gap: f32, children: impl IntoIterator<Item = El>) -> El {
+    frame(k, key, gap, LIST_MAX, children)
+}
+
+impl Layout {
+    /// Multiple columns may use the full work area. Ordinary lists and
+    /// detail pages keep the narrower measure with the same leading edge.
+    pub fn page(self, k: &Kit, key: &str, gap: f32, children: impl IntoIterator<Item = El>) -> El {
+        frame(k, key, gap, CONTENT_MAX, children)
+    }
+}
+
+fn frame(k: &Kit, key: &str, gap: f32, limit: f32, children: impl IntoIterator<Item = El>) -> El {
     let content = col()
         .key("content")
         .w_full()
-        .max_w(PAGE_MAX_W)
+        .max_w(FRAME_MAX)
         .px(PAGE_PAD)
         .pt(14.0)
         .pb(PAGE_PAD)
-        .gap(gap)
-        .children(children);
+        .child(col().w_full().max_w(limit).gap(gap).children(children));
     k.scroll_bar(
         col()
             .key(format!("{key}/page"))
@@ -73,7 +84,7 @@ pub fn section(k: &Kit, key: &str, title: &str, trailing: Option<El>, body: El) 
 
 /// An empty card: rounded, filled and outlined like every block on a page.
 pub fn card(k: &Kit) -> El {
-    let ink = super::theme::pair(k, "#243654", "#000000");
+    let ink = super::theme::pair(k, "#243654", "#030c1b");
     col().w_full().radius(k.radius.lg).fill(card_fill(k)).border(1.0, k.c.border_weak)
         .box_shadow(Shadow { y: 1.0, blur: 2.0, color: ink.alpha(0.055), ..Default::default() })
         .box_shadow(Shadow { y: 5.0, blur: 15.0, color: ink.alpha(0.045), ..Default::default() })

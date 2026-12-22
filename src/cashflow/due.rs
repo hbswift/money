@@ -204,7 +204,7 @@ pub fn notice_strip(s: &App, k: &Kit, compact: bool) -> Option<El> {
     let notice = s.cashflow.recorded_notice.as_ref()?;
     let surviving = notice.surviving_ids(&s.data);
     let pending_count = if notice.show_pending { s.data.all_pending_matches().len() } else { 0 };
-    let width = theme::PAGE_MAX_W - 2.0 * theme::PAGE_PAD;
+    let width = crate::ui::layout::CONTENT_MAX;
     let pad_y = if compact { 7.0 } else { 11.0 };
     let pad_x = if compact { 10.0 } else { 13.0 };
 
@@ -273,7 +273,7 @@ pub fn notice_strip(s: &App, k: &Kit, compact: bool) -> Option<El> {
         } else {
             format!("{pending_count} scheduled payments may already be in Income.")
         };
-        let review = Button::new("Review\u{2026}")
+        let review = Button::new("Review")
             .variant(ButtonVariant::Neutral)
             .control_size(ControlSize::Small)
             .on_press(crate::instant::switching(|s: &mut App, _: &mut Tx| s.open_pending_match_review()))
@@ -334,7 +334,7 @@ pub fn notice_strip(s: &App, k: &Kit, compact: bool) -> Option<El> {
                 .build(k)
                 .key("cashflow/invalid-schedule/dismiss")
         } else {
-            Button::new("Edit schedule\u{2026}")
+            Button::new("Edit schedule")
                 .variant(ButtonVariant::Neutral)
                 .control_size(ControlSize::Small)
                 .disabled(crate::ui::edits::locked())

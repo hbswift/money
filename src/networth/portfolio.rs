@@ -29,7 +29,7 @@ pub struct State {
 
 /// The ring's colours, by legend order.
 pub fn shade(k: &Kit, i: usize) -> rune::Color {
-    let pairs = [("#1779ed", "#55a6ff"), ("#028c95", "#4bd2d4"), ("#8253d7", "#bc9aff"), ("#eda23b", "#ffb342"), ("#e85b88", "#ff88b0"), ("#58719a", "#8098c6")];
+    let pairs = [("#1779ed", "#72baff"), ("#028c95", "#4bd2d4"), ("#8253d7", "#c3a6ff"), ("#eda23b", "#ffb342"), ("#e85b88", "#ff88b0"), ("#58719a", "#8098c6")];
     let (l, d) = pairs[i % pairs.len()];
     theme::pair(k, l, d)
 }
@@ -44,7 +44,7 @@ fn quantity_words(q: f64) -> String {
     s.to_owned()
 }
 
-/// The controls in the Current holdings heading: By holding / By kind and Add holding….
+/// The controls in the Current holdings heading: By holding / By kind and Add holding.
 fn controls(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     let labels = ["By holding", "By kind"];
     let mut quiet = k.clone();
@@ -58,14 +58,20 @@ fn controls(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
             s.land_switch(tx);
         })
         .build(&quiet, layer);
-    let add = rune_kit::Button::new("Add holding\u{2026}").variant(rune_kit::ButtonVariant::Neutral).control_size(rune_kit::ControlSize::Small).icon(&icons::PLUS)
+    let add = rune_kit::Button::new("Add holding").variant(rune_kit::ButtonVariant::Neutral).control_size(rune_kit::ControlSize::Small).icon(&icons::PLUS)
         .disabled(crate::ui::edits::locked())
         .on_press(|s: &mut App, tx: &mut Tx| s.open_choose_holding_account(tx)).build(k).key("networth/portfolio/add");
     row().gap(13.0).items_center().child(by).child(add)
 }
 
+/// The ring's column and the gap between it and the table.
+const RING_W: f32 = 225.0;
+const RING_GAP: f32 = 32.0;
+/// The least a holding's name keeps beside its figures in a large window.
+const NAME_MIN_W: f32 = 96.0;
+
 /// The tab's body.
-pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> El {
+pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool, layout: crate::ui::Layout) -> El {
     let d = &s.data;
     let sym = s.symbol();
     let st = &s.networth.portfolio;
@@ -73,7 +79,7 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> El {
     if !d.has_portfolio() {
         return EmptyState::new("No holdings yet", "Choose an asset account and enter what it holds. Account balances alone can\u{2019}t tell Money how much you own of a fund.")
             .icon(&icons::NET_WORTH).action_icon(&icons::PLUS)
-            .action("networth/portfolio/empty-add", "Add holding\u{2026}", |s: &mut App, tx: &mut Tx| s.open_choose_holding_account(tx))
+            .action("networth/portfolio/empty-add", "Add holding", |s: &mut App, tx: &mut Tx| s.open_choose_holding_account(tx))
             .build(k).key("networth/portfolio/empty");
     }
     let p = d.portfolio(by, st.kind);
@@ -82,8 +88,8 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> El {
     let mut lead = row().grow(1.0).gap(12.0).items_center()
         .child(text(title.clone()).font(theme::SECTION_TITLE).color(k.c.text_base).role("heading"));
     if let Some(kd) = st.kind {
-        lead = lead.child(crate::ui::chip::Chip::new(kd.label()).on_remove("networth/portfolio/kind-remove", crate::instant::switching(|s: &mut App, _: &mut Tx| s.networth.portfolio.kind = None)).build(k).key("networth/portfolio/kind-chip"))
-            .child(crate::ui::buttons::section_action("All kinds").on_press(crate::instant::switching(|s: &mut App, _: &mut Tx| s.networth.portfolio.kind = None)).build(k).key("networth/portfolio/all-kinds"));
+        lead = lead.child(crate::ui::chip::Chip::new(kd.label()).on_remove("networth/portfolio/kind-remove", crate::instant::switching(|s: &mut App, _: &mut Tx| s.clear_holding_kind())).build(k).key("networth/portfolio/kind-chip"))
+            .child(crate::ui::buttons::section_action("All kinds").on_press(crate::instant::switching(|s: &mut App, _: &mut Tx| s.clear_holding_kind())).build(k).key("networth/portfolio/all-kinds"));
     }
     let mut trail = row().gap(14.0).items_center().flex_wrap();
     if !compact {
@@ -94,7 +100,7 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> El {
     let head = row().w_full().min_h(28.0).gap(14.0).items_center().justify_end().flex_wrap()
         .child(lead)
         .child(trail);
-    let table = groups_table(s, k, &p, by, compact);
+    let table = groups_table(s, k, &p, by, compact, layout);
     let body = if compact {
         table
     } else {
@@ -104,14 +110,14 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> El {
         // One decimal at K scale on this large ring ($116.5K); compact otherwise.
         let centre = if !p.total.is_positive() { "\u{2014}".into() } else { crate::model::portfolio::ring_centre(p.total, sym) };
         let words: Vec<String> = p.groups.iter().map(|g| format!("{}, {}, {}", g.label, g.value.format(sym), weight_words(&p, g.value))).collect();
-        let chart = col().w(225.0).center().role("img").label(format!("Current holdings, {} in {}", p.total.format(sym), crate::model::book::plural(p.accounts, "account")))
+        let chart = col().w(RING_W).center().role("img").label(format!("Current holdings, {} in {}", p.total.format(sym), crate::model::book::plural(p.accounts, "account")))
             .help(words.join("; "))
             .child(col().size(size, size).center()
                 .children((!parts.is_empty()).then(|| ring(&parts, size, size * 0.114).absolute(0.0, 0.0)))
                 .child(text(centre).font(theme::display(26.0)).color(k.c.text_base).single_line())
                 .child(text(format!("in {}", crate::model::book::plural(p.accounts, "account"))).font(k.ty.small).color(k.c.text_muted).mt(3.0)));
         // Beside a short table the ring is centred (as drawn); beside a long one it stays at its top.
-        let r = row().w_full().gap(32.0);
+        let r = row().w_full().gap(RING_GAP);
         let r = if p.groups.len() > 6 { r.items_start() } else { r.items_center() };
         r.child(chart).child(table.grow(1.0).w(0.0))
     };
@@ -128,23 +134,42 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> El {
     out.children(review_note(s, k, compact))
 }
 
-fn groups_table(s: &App, k: &Kit, p: &Portfolio, by: By, compact: bool) -> El {
+fn groups_table(s: &App, k: &Kit, p: &Portfolio, by: By, compact: bool, layout: crate::ui::Layout) -> El {
     let sym = s.symbol();
     let shares = by == By::Holding && !compact && p.groups.iter().any(|g| g.quantity.is_some());
     let tracks: Vec<f32> = if shares { vec![1.94, 0.58, 0.55, 0.59, 0.92] } else { vec![1.62, 0.63, 0.64, 1.0] };
     let label_q = if p.groups.iter().all(|g| g.kind == Some(KindKey::Ticker) || g.quantity.is_none()) { "Shares" } else { "Quantity" };
+    let head_font = theme::body(12.0, 450.0, 17.0);
+    let mut heads = vec![if by == By::Kind { "Kind" } else { "Holding" }, "Accounts"];
+    if shares { heads.push(label_q); }
+    heads.extend(["Weight", "Value"]);
+    let quantity = |g: &Group| g.quantity.map_or_else(|| "\u{2014}".to_owned(), quantity_words);
+    // Beside the summary the columns are narrow: a long quantity or amount takes what it needs
+    // from the name's column, in the header and every row alike.
+    let widths = layout.wide().then(|| {
+        use crate::ui::layout::{text_width, tracks as fit, widest_figure};
+        let widest = |font, words: &dyn Fn(&Group) -> String| widest_figure(p.groups.iter().map(words), font);
+        let figures = k.ty.ui;
+        let mut needs = vec![NAME_MIN_W, widest(figures, &|g| g.accounts.to_string())];
+        if shares { needs.push(widest(figures, &quantity)); }
+        needs.push(widest(figures, &|g| weight_words(p, g.value)));
+        needs.push(widest(k.ty.ui_medium, &|g| g.value.format(sym)));
+        for (need, head) in needs.iter_mut().zip(&heads) { *need = need.max(text_width(head, head_font)); }
+        let table_w = layout.width - super::summary::column(layout) - layout.gap() - RING_W - RING_GAP;
+        fit(table_w - 9.0 * heads.len() as f32 - 13.0, &tracks, &needs)
+    });
     let cell = |i: usize, e: El, end: bool| {
-        let c = row().grow(tracks[i]).w(0.0).min_w(0.0).items_center();
+        let c = match &widths {
+            Some(w) if i > 0 => row().w(w[i]),
+            Some(_) => row().grow(1.0).w(0.0),
+            None => row().grow(tracks[i]).w(0.0),
+        }.min_w(0.0).items_center();
         (if end { c.justify_end() } else { c }).child(e)
     };
-    let small = |w: &str| text(w.to_owned()).font(theme::body(12.0, 450.0, 17.0)).color(k.c.text_muted).single_line();
-    let mut heads = vec![small(if by == By::Kind { "Kind" } else { "Holding" }), small("Accounts")];
-    if shares { heads.push(small(label_q)); }
-    heads.push(small("Weight"));
-    heads.push(small("Value"));
+    let small = |w: &str| text(w.to_owned()).font(head_font).color(k.c.text_muted).single_line();
     let mut h = row().w_full().h(if compact { 26.0 } else { 30.0 }).gap(9.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak);
     for (i, e) in heads.into_iter().enumerate() {
-        h = h.child(cell(i, e, i > 0));
+        h = h.child(cell(i, small(e), i > 0));
     }
     let mut t = col().key("networth/portfolio/table").w_full().role("table").label("Current holdings").child(h.child(el().w(13.0)));
     let row_h = if compact { 31.0 } else { 53.0 };
@@ -156,6 +181,11 @@ fn groups_table(s: &App, k: &Kit, p: &Portfolio, by: By, compact: bool) -> El {
             names = names.child(text(g.subtitle.clone()).font(k.ty.small).color(k.c.text_muted).single_line().truncate());
         }
         lead = lead.child(names);
+        // Beside the summary the column is narrow: a long name is cut at its cell's edge, not
+        // drawn over the next one.
+        if layout.wide() {
+            lead = lead.w_full();
+        }
         let (key, kind) = (g.key.clone(), g.kind);
         let by_kind = by == By::Kind;
         let label = if by_kind { format!("Show {} holdings", g.label) } else { format!("Show {} across {}", g.label, crate::model::book::plural(g.accounts, "account")) };
@@ -167,7 +197,7 @@ fn groups_table(s: &App, k: &Kit, p: &Portfolio, by: By, compact: bool) -> El {
             .child(cell(1, text(g.accounts.to_string()).font(theme::tabular(k.ty.ui)).color(k.c.text_base), true));
         let mut n = 2;
         if shares {
-            r = r.child(cell(n, text(g.quantity.map_or_else(|| "\u{2014}".to_owned(), quantity_words)).font(theme::tabular(k.ty.ui)).color(k.c.text_base), true));
+            r = r.child(cell(n, text(quantity(g)).font(theme::tabular(k.ty.ui)).color(k.c.text_base), true));
             n += 1;
         }
         r = r.child(cell(n, text(weight_words(p, g.value)).font(theme::tabular(k.ty.ui)).color(k.c.text_muted), true))
@@ -215,7 +245,7 @@ fn review_note(s: &App, k: &Kit, compact: bool) -> Option<El> {
         parts.push(format!("No balance recorded for {}.", name(m.account)));
     }
     let warn = !over.is_empty();
-    let button = rune_kit::Button::new("Review balances\u{2026}").variant(rune_kit::ButtonVariant::Neutral).control_size(rune_kit::ControlSize::Small)
+    let button = rune_kit::Button::new("Review balances").variant(rune_kit::ButtonVariant::Neutral).control_size(rune_kit::ControlSize::Small)
         .on_press(|s: &mut App, _: &mut Tx| s.networth.portfolio.review = true).build(k).key("networth/portfolio/review");
     Some(row().key("networth/portfolio/note").w_full().gap(9.0).items_center().flex_wrap().py(if compact { 7.0 } else { 9.0 }).px(if compact { 10.0 } else { 13.0 }).radius(10.0)
         .fill(if warn { k.c.warning.bg } else { theme::tint(k) }).border(1.0, if warn { k.c.warning.border } else { k.c.border_weak }).role("status")
@@ -279,7 +309,7 @@ fn review_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
 }
 
 impl App {
-    /// Add holding… from Holdings: Where is the holding? (straight to the form with one
+    /// Add holding from Holdings: Where is the holding? (straight to the form with one
     /// eligible account).
     pub fn open_choose_holding_account(&mut self, tx: &mut Tx) {
         let eligible: Vec<AccountId> = self.data.active_accounts().filter(|a| !a.is_liability()).map(|a| a.id).collect();
@@ -302,7 +332,7 @@ pub fn choose_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         f = f.field(col().w_full().gap(6.0)
             .child(text("Add an asset account first").font(k.ty.ui_medium).color(k.c.text_base))
             .child(text("Holdings belong to asset accounts. Debts can\u{2019}t hold them.").font(k.ty.ui).color(k.c.text_muted).wrap()))
-            .submit("Add account\u{2026}", |s: &mut App, _: &mut Tx| { s.networth.portfolio.choose = None; s.open_add_account(); });
+            .submit("Add account", |s: &mut App, _: &mut Tx| { s.networth.portfolio.choose = None; s.open_add_account(); });
     } else {
         let options: Vec<SelectOption> = eligible.iter().map(|a| SelectOption::new(a.id.to_string(), if a.place.is_empty() { a.name.clone() } else { format!("{}  \u{b7}  {}", a.name, a.place) })).collect();
         let current = chosen.to_string();
@@ -314,7 +344,7 @@ pub fn choose_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
                 .on_choose(|s: &mut App, id: &str, _: &mut Tx| s.networth.portfolio.choose = id.parse().ok().map(AccountId))
                 .build(k, layer))
             .child(text("The holding will belong to this account only. You\u{2019}ll enter its details next.").font(k.ty.small).color(k.c.text_muted).wrap().mt(8.0)))
-            .submit("Continue\u{2026}", move |s: &mut App, tx: &mut Tx| {
+            .submit("Continue", move |s: &mut App, tx: &mut Tx| {
                 let ok = s.data.account(chosen).is_some_and(|a| !a.archived && !a.is_liability());
                 s.networth.portfolio.choose = None;
                 if ok { s.open_add_holding(chosen, tx); }
@@ -329,8 +359,8 @@ pub fn group_page(s: &App, k: &Kit, g: &Group, p: &Portfolio) -> crate::ui::Scre
     let sym = s.symbol();
     let members = d.group_members(&g.members);
     let back = crate::ui::buttons::back("Holdings")
-        .on_press(crate::instant::switching(|s: &mut App, _: &mut Tx| s.networth.portfolio.group = None)).build(k).key("networth/portfolio/back");
-    let add = crate::ui::buttons::primary("Add holding\u{2026}").icon(&icons::PLUS)
+        .on_press(crate::instant::switching(|s: &mut App, _: &mut Tx| s.close_holding_group())).build(k).key("networth/portfolio/back");
+    let add = crate::ui::buttons::primary("Add holding").icon(&icons::PLUS)
         .on_press(|s: &mut App, tx: &mut Tx| s.open_choose_holding_account(tx)).build(k).key("networth/portfolio/group-add");
     let ticker = g.kind == Some(KindKey::Ticker);
     let metal = g.kind == Some(KindKey::Metal);

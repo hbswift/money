@@ -24,7 +24,7 @@ pub struct GoalForm {
 }
 
 impl App {
-    /// Add goal… (`None`) or Edit goal….
+    /// Add goal (`None`) or Edit goal.
     pub fn open_goal_form(&mut self, editing: Option<GoalId>) {
         let goal = editing.and_then(|id| self.data.goal(id)).cloned();
         let mut f = GoalForm { editing, ..GoalForm::default() };
@@ -240,7 +240,7 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .on_cancel(|s: &mut App, _: &mut Tx| s.projections.goals.form = None);
         if let Some(id) = f.editing {
             d = d.preview(row().child(crate::ui::buttons::build_danger(
-                crate::ui::buttons::row_danger("Delete\u{2026}").on_press(move |s: &mut App, _: &mut Tx| s.projections.goals.deleting = Some(id)),
+                crate::ui::buttons::row_danger("Delete").on_press(move |s: &mut App, _: &mut Tx| s.projections.goals.deleting = Some(id)),
                 k,
             ).key("projections/goal/delete")));
         }

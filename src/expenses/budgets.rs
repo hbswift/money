@@ -114,12 +114,12 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El, ro
     if !s.data.has_targets(year) {
         let empty = EmptyState::new("No budgets yet", "Set a limit for one category or several. The bills you already logged count toward each target.")
             .icon(&icons::EXPENSES)
-            .action("expenses/budgets-empty-set", "Set budgets\u{2026}", |s: &mut App, _: &mut Tx| s.open_budget_editor())
+            .action("expenses/budgets-empty-set", "Set budgets", |s: &mut App, _: &mut Tx| s.open_budget_editor())
             .build(k)
             .key("expenses/budgets-empty");
         return header.action(add).fixed_row(row_of(None)).over(page_gapped(k, "expenses", 24.0, [empty]));
     }
-    let edit = buttons::primary("Edit budgets\u{2026}")
+    let edit = buttons::primary("Edit budgets")
         .on_press(|s: &mut App, _: &mut Tx| s.open_budget_editor())
         .build(k)
         .key("expenses/edit-budgets");

@@ -22,13 +22,14 @@ pub struct EmptyState {
     action: Option<Action>,
     before: Option<Action>,
     glyph: Option<&'static Icon>,
+    below: Option<El>,
     short: bool,
     on_return: bool,
 }
 
 impl EmptyState {
     pub fn new(title: impl Into<String>, message: impl Into<String>) -> EmptyState {
-        EmptyState { title: title.into(), message: message.into(), icon: None, action: None, before: None, glyph: None, short: false, on_return: false }
+        EmptyState { title: title.into(), message: message.into(), icon: None, action: None, before: None, glyph: None, below: None, short: false, on_return: false }
     }
 
     /// Lets Return activate the primary button while focused (opt-in so dialogs using
@@ -60,14 +61,14 @@ impl EmptyState {
     }
 
     /// A quieter button (neutral, with a leading icon) for a next step that isn't the
-    /// screen's main one (the Backups page's "Import a Money file…").
+    /// screen's main one (the Backups page's "Import a Money file").
     pub fn neutral_action<S: 'static>(mut self, key: &str, label: &str, glyph: &'static Icon, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
         let (key, label, on_return) = (key.to_owned(), label.to_owned(), self.on_return);
         self.action = Some(Box::new(move |k: &Kit| Button::new(label).variant(ButtonVariant::Neutral).icon(glyph).press_on_return(on_return).disabled(super::edits::locked()).on_press(f).build(k).key(key)));
         self
     }
 
-    /// A neutral button before the primary one (66: "Choose dates…" beside "Add bill…"),
+    /// A neutral button before the primary one (66: "Choose dates" beside "Add bill"),
     /// one that only looks: on in a book that can't be changed.
     pub fn before_action<S: 'static>(mut self, key: &str, label: &str, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
         let (key, label) = (key.to_owned(), label.to_owned());
@@ -75,11 +76,17 @@ impl EmptyState {
         self
     }
 
-    /// [`EmptyState::before_action`] for a button that changes the book ("Add bill…"): off
+    /// [`EmptyState::before_action`] for a button that changes the book ("Add bill"): off
     /// while it can't be changed.
     pub fn before_edit_action<S: 'static>(mut self, key: &str, label: &str, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
         let (key, label) = (key.to_owned(), label.to_owned());
         self.before = Some(Box::new(move |k: &Kit| Button::new(label).variant(ButtonVariant::Neutral).disabled(super::edits::locked()).on_press(f).build(k).key(key)));
+        self
+    }
+
+    /// Something under the buttons: a link back to where the page was opened from.
+    pub fn below(mut self, link: Option<El>) -> Self {
+        self.below = link;
         self
     }
 
@@ -107,6 +114,7 @@ impl EmptyState {
         if self.action.is_some() || self.before.is_some() {
             body = body.child(row().pt(6.0).gap(10.0).children(self.before.map(|b| b(k))).children(self.action.map(|a| a(k))));
         }
+        body = body.children(self.below);
         col()
             .w_full()
             .items_center()

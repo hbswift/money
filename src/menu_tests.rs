@@ -148,3 +148,29 @@ fn the_book_commands_open_their_dialogs_and_wait_for_them() {
     assert_eq!(rt.state.route, Route::Settings);
 }
 
+
+#[test]
+fn shift_command_l_locks_a_book_with_a_password_and_does_nothing_without_one() {
+    use crate::books::lock_tests::{launch, with_private};
+    use crate::testutil::settle;
+    let vault = crate::books::vault::Vault::scripted(false);
+    let dir = with_private(&vault);
+    let mut rt = launch(&dir, Some("Private"), &vault);
+    assert!(!rt.state.is_locked());
+    // Not while a dialog is open, like the menu item.
+    rt.update(|s, _| s.open_add_account());
+    frames(&mut rt, 2);
+    rt.key(chord('l', true));
+    settle(&mut rt);
+    assert!(!rt.state.is_locked());
+    rt.update(|s, _| s.cancel_add_account());
+    rt.key(chord('l', true));
+    settle(&mut rt);
+    assert!(rt.state.is_locked());
+    let mut rt = launch(&dir, Some("Home"), &vault);
+    let route = rt.state.route;
+    rt.key(chord('l', true));
+    settle(&mut rt);
+    assert!(!rt.state.is_locked() && rt.state.book.as_deref() == Some("Home"));
+    assert_eq!((rt.state.route, rt.state.notice.clone()), (route, None));
+}

@@ -81,7 +81,7 @@ pub(super) fn upcoming_row(
             .label(format!("Restore {} on {}", o.source, o.date.short()));
         Some(row().w(172.0).justify_end().child(restore))
     } else {
-        let change = Button::new("Change\u{2026}")
+        let change = Button::new("Change")
             .variant(ButtonVariant::Neutral)
             .control_size(ControlSize::Small)
             .on_press(move |s: &mut App, tx: &mut Tx| s.open_change_payment(sid, nominal, tx))
@@ -219,7 +219,7 @@ pub(super) fn empty_filter_box(s: &App, k: &Kit, src_names: &[String], has_more:
         let _looking = crate::ui::edits::looking();
         actions = actions.child(
             buttons::section_action("Show all sources")
-                .on_press(|s: &mut App, _: &mut Tx| s.cashflow.schedules_source = None)
+                .on_press(|s: &mut App, _: &mut Tx| s.show_all_schedule_sources())
                 .build(k)
                 .key("cashflow/upcoming/show-all-sources"),
         );
@@ -227,10 +227,7 @@ pub(super) fn empty_filter_box(s: &App, k: &Kit, src_names: &[String], has_more:
         let _looking = crate::ui::edits::looking();
         actions = actions.child(
             buttons::section_action("Show all dates")
-                .on_press(crate::instant::switching(|s: &mut App, _: &mut Tx| {
-                    s.cashflow.schedules_month = None;
-                    s.cashflow.schedules_drill = None;
-                }))
+                .on_press(crate::instant::switching(|s: &mut App, _: &mut Tx| s.show_all_schedule_dates()))
                 .build(k)
                 .key("cashflow/upcoming/show-all-dates"),
         );

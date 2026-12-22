@@ -4,6 +4,8 @@
 
 mod exit;
 mod activity;
+mod back;
+mod goto;
 mod app;
 mod backups;
 mod books;
@@ -24,6 +26,8 @@ mod perf_tests;
 mod robustness_tests;
 #[cfg(test)]
 mod keyboard_tests;
+#[cfg(test)]
+mod wide_columns_tests;
 mod ui;
 mod view_prefs;
 
@@ -63,6 +67,7 @@ fn scenes() -> Vec<Scene> {
     all.extend_from_slice(settings::SCENES);
     all.extend_from_slice(backups::SCENES);
     all.extend_from_slice(books::scenes::SCENES);
+    all.extend_from_slice(goto::SCENES);
     all.extend_from_slice(ui::gallery::SCENES);
     all
 }

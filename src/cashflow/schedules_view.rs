@@ -23,6 +23,13 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
 }
 
 impl App {
+    /// Every income schedule has ended: Schedules shows that in place of Upcoming payments and
+    /// its filters.
+    pub fn schedules_ended(&self) -> bool {
+        let all = &self.data.income_schedules;
+        !all.is_empty() && all.iter().all(|sc| sc.status(self.today) == ScheduleStatus::Ended)
+    }
+
     /// Skips or restores a single future occurrence (window 104).
     pub fn toggle_skip_occurrence(&mut self, id: IncomeScheduleId, nominal: Date, skip: bool) {
         if self.read_only() {
@@ -133,7 +140,7 @@ pub fn page(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> Vec<El> {
                 .child(icon(&icons::INFO, 16.0).color(k.c.icon_muted).a11y_hidden())
                 .child(text(words).font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).w(0.0))
                 .child(
-                    Button::new("Review\u{2026}")
+                    Button::new("Review")
                         .variant(ButtonVariant::Neutral)
                         .control_size(ControlSize::Small)
                         .on_press(|s: &mut App, _: &mut Tx| s.open_pending_match_review())
@@ -144,8 +151,7 @@ pub fn page(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> Vec<El> {
     }
 
     // Check whether all schedules have ended (window 115).
-    let all_ended = s.data.income_schedules.iter().all(|sc| sc.status(s.today) == ScheduleStatus::Ended);
-    if all_ended {
+    if s.schedules_ended() {
         out.push(ended_empty_state(s, k));
         return out;
     }
@@ -162,7 +168,9 @@ fn empty_schedules(s: &App, k: &Kit) -> Vec<El> {
     )
     .icon(&icons::CALENDAR)
     .action_icon(&icons::PLUS)
-    .action("cashflow/schedules/empty-new", "New schedule\u{2026}", |s: &mut App, tx: &mut Tx| s.open_new_schedule(tx))
+    .action("cashflow/schedules/empty-new", "New schedule", |s: &mut App, tx: &mut Tx| s.open_new_schedule(tx))
+    // Opened from a month of Next 12 months whose last schedule was then deleted: the way back.
+    .below(s.cashflow.schedules_drill.is_some().then(|| super::upcoming_list::back_to_ahead(k)))
     .build(k)
     .key("cashflow/schedules/empty");
 
@@ -174,7 +182,7 @@ fn empty_schedules(s: &App, k: &Kit) -> Vec<El> {
             let pid = p.id;
             let amt = s.data.payday_take_home(p, s.today).filter(|m| m.is_positive());
             let label = match amt {
-                Some(m) => format!("{} \u{b7} {}\u{2026}", p.name, m.format(sym)),
+                Some(m) => format!("{} \u{b7} {}", p.name, m.format(sym)),
                 None => p.name.clone(),
             };
             let mut b = Button::new(label)
@@ -241,6 +249,8 @@ fn ended_empty_state(s: &App, k: &Kit) -> El {
         .child(text("No upcoming payments").font(theme::SECTION_TITLE).color(k.c.text_base).role("heading"))
         .child(text(msg).font(k.ty.ui).color(k.c.text_muted).wrap())
         .child(link.pt(4.0))
+        // Opened from a month of Next 12 months whose schedules were then ended: the way back.
+        .children(s.cashflow.schedules_drill.is_some().then(|| super::upcoming_list::back_to_ahead(k)))
 }
 
 /// Upper table: `Income schedules`.
@@ -479,7 +489,7 @@ fn schedule_row(
     if let Some(status) = pay_change {
         let pid = status.person();
         let has_amount = !matches!(status, PayLinkStatus::Changed { current_amount: None, .. });
-        let btn_text = if has_amount { "Update\u{2026}" } else { "Review\u{2026}" };
+        let btn_text = if has_amount { "Update" } else { "Review" };
         let btn_a11y = if has_amount {
             format!("Update {} from Pay", sc.source)
         } else {

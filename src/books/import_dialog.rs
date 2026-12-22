@@ -213,7 +213,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
 
 /// The file chosen, where it is and how big, with the way to choose another.
 fn chosen_file(k: &Kit, f: &ImportBook, busy: bool) -> El {
-    let choose = Button::new("Choose another\u{2026}")
+    let choose = Button::new("Choose another")
         .variant(ButtonVariant::Neutral)
         .control_size(ControlSize::Small)
         .disabled(busy)

@@ -31,12 +31,12 @@ fn month_name(d: Date) -> &'static str {
     d.month_long()
 }
 
-/// The two actions on a loan: Link a bill… and Log bill…
+/// The two actions on a loan: Link a bill and Log bill
 fn actions(k: &Kit, key: &str, debt: AccountId, month: Date, link_first: bool) -> El {
-    let link = buttons::row_edit("Link a bill\u{2026}")
+    let link = buttons::row_edit("Link a bill")
         .on_press(move |s: &mut App, _: &mut Tx| s.open_link_bill(debt, month))
         .build(k).key(format!("{key}/link"));
-    let log = buttons::row_edit("Log bill\u{2026}")
+    let log = buttons::row_edit("Log bill")
         .on_press(move |s: &mut App, tx: &mut Tx| s.log_loan_bill(debt, month, tx))
         .build(k).key(format!("{key}/log"));
     if link_first { row().gap(6.0).child(link).child(log) } else { row().gap(6.0).child(log).child(link) }
@@ -80,14 +80,14 @@ pub fn notes(s: &App, k: &Kit, gaps: &[Gap], unlinked: &[AccountId], compact: bo
                 out.push(gap_note(s, k, g.debt, g.month, compact).key("cashflow/gap"));
             } else {
                 let m = *month;
-                let review = buttons::section_action(format!("Review {}\u{2026}", month_name(m)))
+                let review = buttons::section_action(format!("Review {}", month_name(m)))
                     .on_press(move |s: &mut App, _: &mut Tx| s.cashflow.review = Some(m)).build(k).key("cashflow/review");
                 out.push(callout(k, true, &format!("No bill linked to {} loans in {}. Check the month before using the rate.", here.len(), month_name(m)), Some(review), compact).key("cashflow/gap"));
             }
         }
         many => {
             let newest = many[0];
-            let review = buttons::section_action("Review months\u{2026}")
+            let review = buttons::section_action("Review months")
                 .on_press(move |s: &mut App, _: &mut Tx| s.cashflow.review = Some(newest)).build(k).key("cashflow/review");
             out.push(callout(k, true, &format!("Check bills for {} months before using the rate.", many.len()), Some(review), compact).key("cashflow/gap"));
         }
@@ -102,7 +102,7 @@ pub fn notes(s: &App, k: &Kit, gaps: &[Gap], unlinked: &[AccountId], compact: bo
         }
         many => {
             // It only looks (its own actions are off in a book that can't be changed).
-            let review = buttons::section_action("Review loans\u{2026}")
+            let review = buttons::section_action("Review loans")
                 .on_press(|s: &mut App, _: &mut Tx| s.cashflow.review_loans = true).build(k).key("cashflow/review-loans");
             out.push(callout(k, false, &format!("{} loans have no linked bills. The rate counts all logged bills.", many.len()), Some(review), compact).key("cashflow/unlinked"));
         }
@@ -127,21 +127,21 @@ impl App {
         }
     }
 
-    /// Link a bill… for `debt` in the month starting `month` (cut to today). A review it was
+    /// Link a bill for `debt` in the month starting `month` (cut to today). A review it was
     /// opened from stays behind it.
     pub fn open_link_bill(&mut self, debt: AccountId, month: Date) {
         let span = Period { from: month.first_of_month(), to: month.last_of_month().min(self.today) };
         self.cashflow.link = Some(LinkDialog { debt, span: Some(span), ..LinkDialog::default() });
     }
 
-    /// Link a bill… for `debt` over Saved vs grew's pair: its included dates, `from` up to the
+    /// Link a bill for `debt` over Saved vs grew's pair: its included dates, `from` up to the
     /// day before `to` (B4, point 8).
     pub fn open_link_bill_span(&mut self, debt: AccountId, from: Date, to: Date) {
         self.cashflow.review = None;
         self.cashflow.link = Some(LinkDialog { debt, span: Some(Period { from, to: to.add_days(-1) }), exact: true, ..LinkDialog::default() });
     }
 
-    /// Log bill… for `debt`: the reminder's prefilled form when one is due in that month,
+    /// Log bill for `debt`: the reminder's prefilled form when one is due in that month,
     /// else the ordinary bill form with the debt chosen and the month's latest elapsed day.
     pub fn log_loan_bill(&mut self, debt: AccountId, month: Date, tx: &mut Tx) {
         // That month's own unanswered occurrence, whatever earlier one is still open.
@@ -219,7 +219,7 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
 }
 
 /// Loans without linked bills (B2, "No link to a loan at all"): 68's list, the neutral line
-/// in place of the warning, each loan's Link a bill… and Log bill… for the latest elapsed
+/// in place of the warning, each loan's Link a bill and Log bill for the latest elapsed
 /// month of the dates chosen.
 fn review_loans_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     if !s.cashflow.review_loans {
@@ -288,7 +288,7 @@ fn link_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         d = d.field(col().w_full().gap(4.0).items_center().py(16.0)
             .child(text("No matching bills").font(k.ty.ui_medium).color(k.c.text_base))
             .child(text("Try another payee or log the bill yourself.").font(k.ty.small).color(k.c.text_muted))
-            .child(buttons::row_edit("Log bill\u{2026}").on_press(move |s: &mut App, tx: &mut Tx| { s.cashflow.link = None; s.log_loan_bill(debt, month, tx); }).build(k).key("cashflow/link/log")));
+            .child(buttons::row_edit("Log bill").on_press(move |s: &mut App, tx: &mut Tx| { s.cashflow.link = None; s.log_loan_bill(debt, month, tx); }).build(k).key("cashflow/link/log")));
     } else {
         // Every candidate, built only while in view.
         let ids: std::rc::Rc<Vec<BillId>> = std::rc::Rc::new(pool.iter().map(|b| b.id).collect());

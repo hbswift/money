@@ -92,7 +92,7 @@ fn the_goal_forms_total_leaves_out_an_account_now_a_debt() {
     assert!(!shows_text(&tree, &both.format("$")), "the debt's balance isn't in the total: {tree}");
 }
 
-/// Round 4's follow-up: Update balances… on a goal's page opens the form on Net worth and,
+/// Round 4's follow-up: Update balances on a goal's page opens the form on Net worth and,
 /// saved or cancelled, comes back to that goal's page. From anywhere else it stays on Net
 /// worth.
 #[test]

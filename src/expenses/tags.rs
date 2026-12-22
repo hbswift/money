@@ -30,6 +30,9 @@ fn facts(s: &App, t: &TagInfo) -> String {
     format!("{} \u{b7} {}", plural(t.bills, "bill"), t.total.format_whole(s.symbol()))
 }
 
+/// How wide the closed control is with no tag chosen.
+pub const MENU_W: f32 = 80.0;
+
 /// The toolbar's Tags control: tick tags to filter everything on the screen. `None` while the
 /// book has no tags.
 pub fn menu(s: &App, k: &Kit, layer: &mut Vec<El>, w: &crate::model::spending::Window) -> Option<El> {
@@ -176,7 +179,7 @@ fn list(s: &App, k: &Kit, layer: &mut Vec<El>) {
                     .child(text(format!("{} in all years", facts(s, t))).font(k.ty.small).color(k.c.text_muted).single_line().truncate()),
             )
             .child(
-                buttons::row_edit("Rename\u{2026}")
+                buttons::row_edit("Rename")
                     .on_press(move |s: &mut App, _: &mut Tx| s.open_rename_tag(&a))
                     .build(k)
                     .label(format!("Rename {}", t.name))
@@ -184,7 +187,7 @@ fn list(s: &App, k: &Kit, layer: &mut Vec<El>) {
             )
             .child(
                 buttons::build_danger(
-                    buttons::row_danger("Delete\u{2026}")
+                    buttons::row_danger("Delete")
                         .on_press(move |s: &mut App, _: &mut Tx| s.expenses.tags_dialog = Some(TagsDialog::Delete(b.clone()))),
                     k,
                 )
@@ -264,6 +267,15 @@ impl App {
         self.expenses.tags.toggle(tag);
         self.expenses.hover = None;
         self.expenses.bills.clear_selection();
+        // With no tag chosen Payees draws no Tags control (over dates with a bill), so
+        // unticking the last one there shuts the menu: left open it would spring up on Bills.
+        let ui = &self.expenses;
+        if ui.payees_tab && !ui.tags.is_active() {
+            let shown = self.data.window(ui.choice(self.today), self.today).full;
+            if self.data.has_bills(shown, ui.scope) {
+                self.expenses.tags_menu = false;
+            }
+        }
     }
 
     pub fn clear_tag_filter(&mut self) {

@@ -38,6 +38,8 @@ pub mod gallery;
 pub mod icons;
 pub mod info;
 mod money;
+pub mod layout;
+pub use layout::Layout;
 pub mod month_bars;
 mod page;
 mod password;
@@ -56,7 +58,7 @@ pub use empty::EmptyState;
 #[allow(unused_imports)]
 pub use money::{headline, headline_label, MoneyText, owed_words, owed_words_whole, percent};
 pub use password::{PasswordDraft, PasswordInput, username};
-pub use page::{card, page, page_gapped, page_width, section};
+pub use page::{SECTION_PAD, card, page, page_gapped, page_width, section};
 pub use toolbar::{Screen, TopBar, view_row};
 pub use stat::{ChangeText, DeltaBadge, StatCard};
 #[allow(unused_imports)]

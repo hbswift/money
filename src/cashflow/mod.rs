@@ -131,7 +131,7 @@ pub struct Ui {
     /// The months review (68), by month, and its picker.
     pub review: Option<Date>,
     pub review_menu: SelectState,
-    /// Loans without linked bills (B2: several loans with nothing linked, Review loans…).
+    /// Loans without linked bills (B2: several loans with nothing linked, Review loans).
     pub review_loans: bool,
     /// The Income list oldest first (its Date header toggles; newest first to start).
     pub oldest_first: bool,
@@ -178,9 +178,9 @@ pub struct Ui {
     pub schedules_undo: Option<ExceptionUndo>,
     /// Number of 12-month blocks loaded for "All dates" in Upcoming payments (default 0 -> 1 block).
     pub schedules_blocks: usize,
-    /// Returning to Pay on Cancel when `Schedule in Cash flow…` was opened from Pay (83).
+    /// Returning to Pay on Cancel when `Schedule in Cash flow` was opened from Pay (83).
     pub pay_return: Option<PersonId>,
-    /// Returning to Next 12 months when `New schedule…` was opened from its empty state (113).
+    /// Returning to Next 12 months when `New schedule` was opened from its empty state (113).
     pub ahead_return: bool,
 
     // ---- Next 12 months ----
@@ -350,21 +350,21 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
 
     match s.cashflow.view {
         View::Months | View::Income => {
-            let add_bill = buttons::secondary("Add bill\u{2026}").icon(&icons::PLUS)
+            let add_bill = buttons::secondary("Add bill").icon(&icons::PLUS)
                 .on_press(|s: &mut App, tx: &mut Tx| s.open_add_bill_focused(tx))
                 .build(k).key("cashflow/add-bill");
             header = header.action(add_bill);
             let empty = s.cashflow.review_batch.is_none()
                 && s.data.receipts.iter().all(|r| !s.cashflow_span().contains(r.date));
             if !empty {
-                header = header.action(buttons::primary("Add income\u{2026}").icon(&icons::PLUS)
+                header = header.action(buttons::primary("Add income").icon(&icons::PLUS)
                     .on_press(|s: &mut App, tx: &mut Tx| s.open_receipt_form(tx))
                     .build(k).key("cashflow/add-income"));
             }
         }
         View::Schedules => {
             if !s.data.income_schedules.is_empty() {
-                header = header.action(buttons::primary("New schedule\u{2026}").icon(&icons::PLUS)
+                header = header.action(buttons::primary("New schedule").icon(&icons::PLUS)
                     .on_press(|s: &mut App, tx: &mut Tx| s.open_new_schedule(tx))
                     .build(k).key("cashflow/schedules/new"));
             }
@@ -385,15 +385,15 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         }
     }
 
-    let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
-    let width = crate::ui::page_width(cx.window_size().0, sidebar);
+    let layout = crate::ui::Layout::new(s, cx);
+    let width = layout.width;
     let compact = width < 682.0;
     let schedules_compact = width < 880.0;
     let mut sections = match s.cashflow.view {
-        View::Months => months::page(s, k, compact),
+        View::Months => months::page(s, k, layout, compact),
         View::Income => income::page(s, k, layer, compact),
         View::Schedules => schedules_view::page(s, k, layer, schedules_compact),
-        View::Next12Months => ahead::page(s, k, layer, width, compact),
+        View::Next12Months => ahead::page(s, k, layer, layout, compact),
     };
     if matches!(s.cashflow.view, View::Months | View::Income) && s.cashflow.outside.is_some() {
         sections.insert(0, row().key("cashflow/outside").w_full().gap(10.0).items_center().role("status")
@@ -406,7 +406,11 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         View::Schedules => if compact { 9.0 } else { 20.0 },
         _ => if compact { 13.0 } else { 20.0 },
     };
-    header.over(page_gapped(k, "cashflow", gap, sections))
+    if layout.wide() && matches!(s.cashflow.view, View::Months | View::Next12Months) {
+        header.over(layout.page(k, "cashflow", layout.gap(), sections))
+    } else {
+        header.over(page_gapped(k, "cashflow", gap, sections))
+    }
 }
 
 impl App {
@@ -458,4 +462,20 @@ impl Ui {
             || self.change_payment.is_some()
             || self.schedules_choose_month.is_some()
     }
+}
+
+/// Both monthly views place their totals next to the same table area.
+fn totals_width(layout: crate::ui::Layout) -> f32 {
+    (layout.width * 0.28).round()
+}
+
+fn totals_column(k: &Kit, layout: crate::ui::Layout, key: &str, figures: impl IntoIterator<Item = El>) -> El {
+    let mut column = crate::ui::card(k).key(key.to_owned()).padding(layout.gap()).gap(layout.gap());
+    for (i, figure) in figures.into_iter().enumerate() {
+        if i > 0 {
+            column = column.child(rune::el().w_full().h(1.0).fill(k.c.border_weak).a11y_hidden());
+        }
+        column = column.child(figure);
+    }
+    column
 }

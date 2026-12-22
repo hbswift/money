@@ -39,7 +39,7 @@ impl Fit {
     pub fn of(s: &App, cx: &Cx<App>, warning: bool) -> Fit {
         let (w, h) = cx.window_size();
         let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
-        let width = (w - sidebar).min(theme::PAGE_MAX_W) - 2.0 * theme::PAGE_PAD;
+        let width = crate::ui::page_width(w, sidebar);
         let compact = width <= 681.0;
         // Eight rows in the default window (six under a warning), four in the smallest (two),
         // and more as the window grows taller.
@@ -123,9 +123,9 @@ fn where_card(s: &App, k: &Kit, layer: &mut Vec<El>, fit: Fit) -> El {
                         .child(text(f.path.display().to_string()).font(mono(k, fit)).color(k.c.text_base).selectable(true).wrap().shrink().min_w(0.0)),
                 )
                 .child(text(status).font(rune::TextStyle { size: if fit.compact { 11.7 } else { k.ty.small.size }, ..k.ty.small }).color(k.c.text_muted).wrap().key("backups/folder-status"));
-            let change = small("Change\u{2026}", ButtonVariant::Neutral).on_press(|s: &mut App, tx: &mut Tx| s.choose_backup_folder(tx)).build(k).key("backups/change");
+            let change = small("Change", ButtonVariant::Neutral).on_press(|s: &mut App, tx: &mut Tx| s.choose_backup_folder(tx)).build(k).key("backups/change");
             let stop = buttons::build_danger(
-                buttons::section_danger("Stop\u{2026}").on_press(|s: &mut App, _: &mut Tx| s.backups.stopping = true),
+                buttons::section_danger("Stop").on_press(|s: &mut App, _: &mut Tx| s.backups.stopping = true),
                 k,
             ).key("backups/stop");
             row().w_full().gap(if fit.compact { 6.0 } else { 8.0 }).items_center().flex_wrap().child(words).child(change).child(stop)
@@ -137,7 +137,7 @@ fn where_card(s: &App, k: &Kit, layer: &mut Vec<El>, fit: Fit) -> El {
             // The first folder, chosen and still being looked at: it isn't recorded yet.
             .child(text(if s.backups.checking { "Checking folder\u{2026}" } else { "No folder chosen" }).font(k.ty.ui).color(k.c.text_base).grow(1.0).shrink().min_w(0.0)
                 .role("status").key("backups/folder-status"))
-            .child(small("Choose folder\u{2026}", ButtonVariant::Neutral).icon(&icons::FOLDER).on_press(|s: &mut App, tx: &mut Tx| s.choose_backup_folder(tx)).build(k).key("backups/choose")),
+            .child(small("Choose folder", ButtonVariant::Neutral).icon(&icons::FOLDER).on_press(|s: &mut App, tx: &mut Tx| s.choose_backup_folder(tx)).build(k).key("backups/choose")),
     };
     let (pt, px, pb) = if fit.compact { (12.0, 15.0, 4.0) } else { (15.0, 22.0, 6.0) };
     let title = rune::TextStyle { size: if fit.compact { 16.0 } else { theme::SECTION_TITLE.size }, ..theme::SECTION_TITLE };
@@ -336,9 +336,9 @@ pub(super) fn table(k: &Kit, fit: Fit, h: &History) -> El {
     let rows = h.copies.iter().map(|c: &Copy| {
         let day = Date::from_naive(c.at.date()).short();
         let time = time_words(c.at);
-        let restore_label = format!("Restore {} from {day} at {time}\u{2026}", h.name);
+        let restore_label = format!("Restore {} from {day} at {time}", h.name);
         let (path, book, at) = (c.path.clone(), h.name.clone(), c.at);
-        let restore = buttons::section_action("Restore\u{2026}")
+        let restore = buttons::section_action("Restore")
             .help(restore_label.clone())
             .on_press(move |s: &mut App, _: &mut Tx| s.restore_backup(path.clone(), book.clone(), at))
             .build(&link)
@@ -460,7 +460,7 @@ fn history(s: &App, k: &Kit, layer: &mut Vec<El>, fit: Fit) -> El {
         None => c.child(
             EmptyState::new(format!("No backups of {name}"), "Money keeps the previous version here on the first change each day. You can also import a backup from a folder.")
                 .icon(&icons::FOLDER)
-                .neutral_action("backups/import", "Import a Money file\u{2026}", &icons::IMPORT, |s: &mut App, tx: &mut Tx| s.open_import(tx))
+                .neutral_action("backups/import", "Import a Money file", &icons::IMPORT, |s: &mut App, tx: &mut Tx| s.open_import(tx))
                 .short()
                 .build(k)
                 .key("backups/empty"),

@@ -698,7 +698,7 @@ fn cash_flow_schedules_and_next_12_months_switch_at_once() {
     assert!(rt.state.cashflow.review_batch.is_none());
     assert_lands(&mut rt, "Review Done");
 
-    // Next 12 months -> View schedules -> Open Pay -> Schedule in Cash flow… -> Cancel back to Pay.
+    // Next 12 months -> View schedules -> Open Pay -> Schedule in Cash flow -> Cancel back to Pay.
     click_then_release(&mut rt, "cashflow/view/segment3");
     assert_lands(&mut rt, "Next 12 months");
     click_then_release(&mut rt, "cashflow/ahead/view-schedules");
@@ -711,7 +711,7 @@ fn cash_flow_schedules_and_next_12_months_switch_at_once() {
     click_then_release(&mut rt, &format!("pay/schedule-income/{pid}"));
     assert_eq!(rt.state.route, Route::CashFlow);
     assert_eq!(rt.state.cashflow.view, View::Schedules);
-    assert_lands(&mut rt, "Schedule in Cash flow…");
+    assert_lands(&mut rt, "Schedule in Cash flow");
     click_then_release(&mut rt, "cashflow/schedule/cancel");
     assert_eq!(rt.state.route, Route::Pay);
     assert_lands(&mut rt, "Cancel back to Pay");
@@ -783,4 +783,63 @@ fn net_worth_overview_drills_and_review_switch_at_once() {
     click_then_release(&mut rt, "networth/overview/back");
     assert_eq!(rt.state.networth.overview_page, None);
     assert_lands(&mut rt, "Back from Commodities class detail");
+}
+
+/// Go to: every place lands in the next frame, the palette gone with it, by Return and by a
+/// click, with a key let go in the same frame.
+#[test]
+fn go_to_lands_at_once() {
+    let mut rt = start_with(App::scene(household::with_goals(crate::model::demo_more::held()), Route::Overview));
+    for (i, place) in crate::goto::PLACES.iter().enumerate() {
+        arrange(&mut rt, move |s, _| {
+            s.open_go_to();
+            s.goto.at = i;
+        });
+        rt.key(KeyEvent::from(Key::Enter));
+        rt.physical_input(rune::PhysicalInput::Modifiers(Mods::NONE));
+        rt.frame(DT);
+        assert!(!rt.state.goto.open, "{}", place.id);
+        assert_lands(&mut rt, place.id);
+    }
+    arrange(&mut rt, |s, _| s.open_go_to());
+    click_then_release(&mut rt, "goto/place-networth-holdings");
+    assert_eq!((rt.state.route, rt.state.networth.tab), (Route::NetWorth, crate::networth::Tab::Holdings));
+    assert_lands(&mut rt, "a click in Go to");
+}
+
+/// Escape goes back at once, from a page, a drill and a filter alike.
+#[test]
+fn escape_lands_at_once() {
+    let held = || App::scene(household::with_goals(crate::model::demo_more::held()), Route::NetWorth);
+    let mut rt = start_with(held());
+    type Setup = fn(&mut App, &mut rune::Tx);
+    let steps: [(&str, Setup); 6] = [
+        ("an account", |s, _| s.networth.account = s.data.accounts.iter().find(|a| a.name == "Brokerage").map(|a| a.id)),
+        ("a tier", |s, _| s.networth.overview_page = Some(crate::networth::OverviewPage::Tier(crate::model::tiers::Tier::Liquid))),
+        ("a goal", |s, _| {
+            s.navigate(Route::Projections);
+            s.set_projections_view(crate::projections::View::Goals);
+            s.projections.goals.open = s.data.goals.first().map(|g| g.id);
+        }),
+        ("Backups", |s, tx| s.open_backups(false, tx)),
+        ("a budget's bills", |s, _| {
+            s.navigate(Route::Expenses);
+            let c = s.data.categories.first().map(|c| c.id);
+            let span = s.data.window(crate::model::periods::Choice::Last12, s.today).full;
+            s.start_drill(c, span);
+        }),
+        ("a category", |s, _| {
+            s.navigate(Route::Expenses);
+            s.expenses.category = s.data.bills.last().map(|b| b.category);
+        }),
+    ];
+    for (what, setup) in steps {
+        arrange(&mut rt, setup);
+        assert!(rt.state.back_step().is_some(), "{what}");
+        rt.key(KeyEvent::from(Key::Escape));
+        rt.physical_input(rune::PhysicalInput::Modifiers(Mods::NONE));
+        rt.frame(DT);
+        assert!(rt.state.back_step().is_none(), "{what}");
+        assert_lands(&mut rt, what);
+    }
 }

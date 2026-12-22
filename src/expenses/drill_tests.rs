@@ -106,7 +106,7 @@ fn a_budget_drill_in_a_book_with_no_bills_keeps_its_chip_and_way_back() {
     let tree = rt.accessibility_json();
     assert!(node(&tree, "expenses/budget-chip").is_some(), "{tree}");
     assert!(node(&tree, "expenses/budget-back").is_some(), "{tree}");
-    assert!(node(&tree, "expenses/period-empty-add").is_some(), "Add bill… in the empty list: {tree}");
+    assert!(node(&tree, "expenses/period-empty-add").is_some(), "Add bill in the empty list: {tree}");
     assert!(!shows_text(&tree, "No bills yet"), "{tree}");
     rt.click("expenses/budget-back");
     frames(&mut rt, 3);

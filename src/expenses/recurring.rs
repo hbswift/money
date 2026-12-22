@@ -1,6 +1,6 @@
 //! Recurring bills (B3): Expenses' third view. What is usually logged by now (one reminder
-//! at a time, with Skip once, Use existing… or Review…, and Log bill…), and the reminders
-//! themselves. A reminder never counts as a bill and never adds one: Log bill… opens the
+//! at a time, with Skip once, Use existing or Review, and Log bill), and the reminders
+//! themselves. A reminder never counts as a bill and never adds one: Log bill opens the
 //! ordinary bill form prefilled, and only a bill saved there (or one already logged, chosen
 //! deliberately) answers it.
 //!
@@ -89,7 +89,7 @@ impl App {
         }
     }
 
-    /// Log bill…: the ordinary bill form prefilled from the reminder (or the match review
+    /// Log bill: the ordinary bill form prefilled from the reminder (or the match review
     /// first when a bill already logged may be the one).
     pub fn log_reminder_bill(&mut self, id: ReminderId, i: u32, tx: &mut Tx) {
         self.forget_skip_undo();
@@ -199,7 +199,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El, ro
     if s.data.reminders.is_empty() {
         return header.fixed_row(row_of(None)).over(page_gapped(k, "expenses", 20.0, empty(s, k)));
     }
-    let new = buttons::primary("New reminder\u{2026}").icon(&icons::PLUS)
+    let new = buttons::primary("New reminder").icon(&icons::PLUS)
         .on_press(|s: &mut App, tx: &mut Tx| s.open_new_reminder(tx))
         .build(k).key("expenses/new-reminder");
     let mut sections = Vec::new();
@@ -257,18 +257,18 @@ fn due(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> El {
                 .on_press(move |s: &mut App, _: &mut Tx| s.skip_reminder(id, i)).build(k)
                 .label(format!("Skip {payee} on {}", date_words(date, s.today))).key("expenses/due/skip");
             let other = if matches.is_empty() {
-                rune_kit::Button::new("Use existing\u{2026}").variant(rune_kit::ButtonVariant::Neutral).control_size(rune_kit::ControlSize::Small).disabled(crate::ui::edits::locked())
+                rune_kit::Button::new("Use existing").variant(rune_kit::ButtonVariant::Neutral).control_size(rune_kit::ControlSize::Small).disabled(crate::ui::edits::locked())
                     .on_press(move |s: &mut App, _: &mut Tx| s.open_reminder_match(id, i, true)).build(k)
-                    .label(format!("Use an existing bill for {payee}\u{2026}")).key("expenses/due/existing")
+                    .label(format!("Use an existing bill for {payee}")).key("expenses/due/existing")
             } else {
-                rune_kit::Button::new("Review\u{2026}").variant(rune_kit::ButtonVariant::Neutral).control_size(rune_kit::ControlSize::Small).disabled(crate::ui::edits::locked())
+                rune_kit::Button::new("Review").variant(rune_kit::ButtonVariant::Neutral).control_size(rune_kit::ControlSize::Small).disabled(crate::ui::edits::locked())
                     .on_press(move |s: &mut App, _: &mut Tx| s.open_reminder_match(id, i, false)).build(k)
-                    .label(format!("Review a possible match for {payee}\u{2026}")).key("expenses/due/review")
+                    .label(format!("Review a possible match for {payee}")).key("expenses/due/review")
             };
-            let log = rune_kit::Button::new("Log bill\u{2026}").variant(rune_kit::ButtonVariant::Contrast).control_size(rune_kit::ControlSize::Small).icon(&icons::PLUS)
+            let log = rune_kit::Button::new("Log bill").variant(rune_kit::ButtonVariant::Contrast).control_size(rune_kit::ControlSize::Small).icon(&icons::PLUS)
                 .disabled(crate::ui::edits::locked())
                 .on_press(move |s: &mut App, tx: &mut Tx| s.log_reminder_bill(id, i, tx)).build(k)
-                .label(format!("Log {} bill\u{2026}", r.payee)).key("expenses/due/log");
+                .label(format!("Log {} bill", r.payee)).key("expenses/due/log");
             let lead = row().grow(1.0).w(0.0).min_w(0.0).gap(10.0).items_center()
                 .child(badges::bill(k, &name, &r.payee).disc(if compact { 26.0 } else { 34.0 }))
                 .child(col().min_w(0.0).shrink().gap(1.0)
@@ -368,12 +368,12 @@ fn table(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> El {
     col().w_full().gap(8.0).child(head).child(body)
 }
 
-/// No reminders yet (24): what they are, New reminder…, and recent bills to repeat.
+/// No reminders yet (24): what they are, New reminder, and recent bills to repeat.
 fn empty(s: &App, k: &Kit) -> Vec<El> {
     let state = EmptyState::new("No recurring bills yet", "Make a reminder from a bill you log often. You\u{2019}ll see it here and on Overview. You decide whether to add each bill.")
         .icon(&icons::EXPENSES).short()
         .action_icon(&icons::PLUS)
-        .action("expenses/recurring-empty-new", "New reminder\u{2026}", |s: &mut App, tx: &mut Tx| s.open_new_reminder(tx))
+        .action("expenses/recurring-empty-new", "New reminder", |s: &mut App, tx: &mut Tx| s.open_new_reminder(tx))
         .build(k).key("expenses/recurring-empty");
     if s.data.bills.is_empty() {
         return vec![state];
@@ -406,10 +406,10 @@ fn empty(s: &App, k: &Kit) -> Vec<El> {
                     .child(text(name.clone()).font(k.ty.small).color(k.c.text_muted).single_line())))
             .child(row().grow(1.0).w(0.0).child(text(b.date.short()).font(k.ty.ui).color(k.c.text_muted)))
             .child(row().grow(1.0).w(0.0).justify_end().child(text(b.amount.format(s.symbol())).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base)))
-            .child(row().w(114.0).justify_end().child(rune_kit::Button::new("Repeat\u{2026}").variant(rune_kit::ButtonVariant::Neutral).control_size(rune_kit::ControlSize::Small)
+            .child(row().w(114.0).justify_end().child(rune_kit::Button::new("Repeat").variant(rune_kit::ButtonVariant::Neutral).control_size(rune_kit::ControlSize::Small)
                 .disabled(crate::ui::edits::locked())
                 .on_press(move |s: &mut App, tx: &mut Tx| s.open_repeat_bill(id, tx)).build(k)
-                .label(format!("Repeat {} bill\u{2026}", b.payee)).key(format!("expenses/repeat-{id}")))));
+                .label(format!("Repeat {} bill", b.payee)).key(format!("expenses/repeat-{id}")))));
     }
     vec![state, col().w_full().gap(8.0).child(head).child(list)]
 }

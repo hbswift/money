@@ -6,8 +6,8 @@
 //! | The screen's main action, last in the page header ("Update balances", "Add bill") | [`primary`] |
 //! | Other page-header actions, before the primary one ("Add account", "Categories") | [`secondary`] |
 //! | An "add" action inside a section ("New scenario", "New category") | [`section_add`] |
-//! | Actions in a section's heading or on a row ("Edit…", "Rename…", "Show archived") | [`section_action`] / [`row_edit`] |
-//! | Destructive entry actions on rows, sections, or inside forms ("Delete…", "Remove") | [`row_danger`] / [`section_danger`] / [`form_danger`] + [`build_danger`] |
+//! | Actions in a section's heading or on a row ("Edit", "Rename", "Show archived") | [`section_action`] / [`row_edit`] |
+//! | Destructive entry actions on rows, sections, or inside forms ("Delete", "Remove") | [`row_danger`] / [`section_danger`] / [`form_danger`] + [`build_danger`] |
 //! | Acting destructive / overwriting buttons (confirms, "Replace snapshot", "Remove password") | [`build_danger_solid`] (or `ConfirmDialog` / `FormDialog::danger_submit`) |
 //! | Toolbar back link to a parent view ("‹ Accounts", "‹ Settings") | [`back`] |
 //!
@@ -16,9 +16,10 @@
 //! own ink in every variant, state and theme. `.leading(rune::icon(..).color(..))` with a fixed
 //! colour is how a primary button ended up with a near-invisible dark icon on its dark fill.
 //!
-//! Labels: an action that opens a dialog asking for more ends in an ellipsis (`Edit…`,
-//! `Delete…`, `Rename…`), as on the Mac; one that acts at once doesn't (`Duplicate`, `Reset`).
-//! Dialog buttons come from `FormDialog` / `ConfirmDialog`.
+//! Labels: no button or link in the window ends in an ellipsis, whether it opens a dialog
+//! (`Edit`, `Delete`, `Rename`) or acts at once (`Duplicate`, `Reset`). An ellipsis is for menu
+//! rows that ask for more ("Choose dates…"), words for work under way ("Importing…") and
+//! placeholders ("Choose…"). Dialog buttons come from `FormDialog` / `ConfirmDialog`.
 
 use rune::{Cursor, El, Shadow, Tx, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
@@ -44,7 +45,7 @@ pub fn section_add(label: impl Into<String>) -> Button {
         .disabled(super::edits::locked())
 }
 
-/// [`section_action`] for an action that changes the book (Edit…, Rename…, Archive): off
+/// [`section_action`] for an action that changes the book (Edit, Rename, Archive): off
 /// while the book can't be changed (`ui::edits`).
 pub fn row_edit(label: impl Into<String>) -> Button {
     section_action(label).disabled(super::edits::locked())
@@ -63,20 +64,20 @@ pub fn back(label: impl Into<String>) -> Button {
         .icon(&icons::CHEVRON_LEFT)
 }
 
-/// A small destructive row/section action (`Delete…`, `Remove`, `Remove password…`), disabled
+/// A small destructive row/section action (`Delete`, `Remove`, `Remove password`), disabled
 /// while the book is read-only (`ui::edits`). Finish with [`build_danger`].
 pub fn row_danger(label: impl Into<String>) -> Button {
     section_danger(label).disabled(super::edits::locked())
 }
 
 /// A small destructive action whose disabled state is managed by the caller (e.g. All books'
-/// `Delete…` under `folder_read_only()`, Backups' `Stop…`). Finish with [`build_danger`].
+/// `Delete` under `folder_read_only()`, Backups' `Stop`). Finish with [`build_danger`].
 pub fn section_danger(label: impl Into<String>) -> Button {
     Button::new(label).variant(ButtonVariant::Neutral).control_size(ControlSize::Small)
 }
 
-/// A regular-sized destructive action inside an edit form (`Delete account`, `Remove holding…`,
-/// `Delete person…`, `Remove line`, `Remove bonus`, `Remove income`). Finish with [`build_danger`].
+/// A regular-sized destructive action inside an edit form (`Delete account`, `Remove holding`,
+/// `Delete person`, `Remove line`, `Remove bonus`, `Remove income`). Finish with [`build_danger`].
 pub fn form_danger(label: impl Into<String>) -> Button {
     Button::new(label)
         .variant(ButtonVariant::Neutral)
@@ -88,15 +89,15 @@ pub fn form_danger(label: impl Into<String>) -> Button {
 /// accessible red ink in both light and dark themes.
 pub fn danger_tinted_kit(k: &Kit) -> Kit {
     let mut red = k.clone();
-    let ink = theme::pair(k, "#b82d2a", "#ff8c87");
-    let border = theme::pair(k, "#cb3a37", "#ff847e").alpha(if k.dark { 0.42 } else { 0.34 });
-    let shade = theme::pair(k, "#991b1b", "#000000").alpha(if k.dark { 0.22 } else { 0.08 });
-    red.c.bg_button_neutral = theme::pair(k, "#fdeceb", "#3b2326");
+    let ink = theme::pair(k, "#b82d2a", "#ffaaa4");
+    let border = theme::pair(k, "#cb3a37", "#ff9993").alpha(if k.dark { 0.42 } else { 0.34 });
+    let shade = theme::pair(k, "#991b1b", "#030c1b").alpha(if k.dark { 0.22 } else { 0.08 });
+    red.c.bg_button_neutral = theme::pair(k, "#fdeceb", "#422b38");
     red.c.text_base = ink;
     red.c.icon_base = ink;
     red.c.danger.fg = ink;
-    red.c.hover = k.c.danger.fg.alpha(if k.dark { 0.16 } else { 0.10 });
-    red.c.pressed = k.c.danger.fg.alpha(if k.dark { 0.24 } else { 0.16 });
+    red.c.hover = k.c.danger.fg.alpha(if k.dark { 0.12 } else { 0.10 });
+    red.c.pressed = k.c.danger.fg.alpha(if k.dark { 0.18 } else { 0.16 });
     red.elevation.button_neutral = vec![
         Shadow { spread: 0.75, color: border, ..Default::default() },
         Shadow { y: 1.0, blur: 3.0, color: shade, ..Default::default() },

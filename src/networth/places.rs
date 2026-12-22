@@ -53,7 +53,7 @@ pub fn heading(s: &App, k: &Kit, c: &Cols, g: &PlaceGroup, liability: bool, both
         .key(format!("networth/place-{half}-{key}"))
         .w_full()
         .px(PAD)
-        .min_h(31.0).py(4.0)
+        .min_h(31.0 + c.fit.row_extra).py(4.0)
         .gap(12.0)
         .items_center()
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)

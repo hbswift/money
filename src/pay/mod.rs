@@ -246,22 +246,41 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         bar = bar.scope(switch(s, k, layer, p));
     }
     let bar = bar.action(add_person).action(add_line);
-    let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
-    let width = crate::ui::page_width(cx.window_size().0, sidebar);
+    let layout = crate::ui::Layout::new(s, cx);
+    let width = layout.width;
     let now = p.salary_on(s.today).map(|x| s.data.pay_breakdown(p, x.annual, s.today.year(), s.today)).unwrap_or_default();
+    let payday = summary::payday(s, k, p, &now, layout);
+    let lines = person::lines(s, k, p, &now, layout);
+    if layout.wide() {
+        let left_w = ((width - layout.gap()) / 2.0).floor();
+        let right_w = width - left_w - layout.gap();
+        let paired = layout.expansive() && people.len() > 1;
+        let tile_w = if paired { (right_w - layout.gap()) * 0.5 } else { right_w };
+        let trial = what_if::build(s, k, p, &now, tile_w);
+        let side = if paired {
+            layout.columns(trial, tile_w, summary::household(s, k, tile_w))
+        } else {
+            col().gap(layout.gap()).child(trial).children((people.len() > 1).then(|| summary::household(s, k, tile_w)))
+        };
+        let mut left = col().gap(layout.gap()).child(lines).child(future::bonuses(s, k, p, left_w, layout));
+        let mut right = col().gap(layout.gap()).child(side).child(future::years(s, k, p, right_w, layout));
+        let past = future::past(s, k, p);
+        if paired { right = right.child(past); } else { left = left.child(past); }
+        left = left.child(person::explanation(s, k, p, &now));
+        return bar.over(layout.page(k, "pay", layout.gap(), [payday, layout.columns(left, left_w, right)]));
+    }
     let wide = width >= 834.0;
     let side_w = if wide { (width / 3.0).clamp(289.0, 376.0) } else { width };
     let mut side = col().gap(16.0).w(side_w).child(what_if::build(s, k, p, &now, side_w));
     if people.len() > 1 { side = side.child(summary::household(s, k, side_w)); }
-    let lines = person::lines(s, k, p, &now);
     let middle = if wide {
         row().w_full().items_start().gap(29.0).child(lines.grow(1.0).w(0.0).min_w(0.0)).child(side)
     } else {
         col().w_full().gap(20.0).child(lines.w_full()).child(side)
     };
-    let mut sections = vec![summary::payday(s, k, p, &now, width), middle.pb(23.0)];
-    sections.push(future::bonuses(s, k, p, width));
-    sections.push(future::years(s, k, p, width));
+    let mut sections = vec![payday, middle.pb(23.0)];
+    sections.push(future::bonuses(s, k, p, width, layout));
+    sections.push(future::years(s, k, p, width, layout));
     sections.push(future::past(s, k, p));
     sections.push(person::explanation(s, k, p, &now));
     bar.over(page(k, "pay", sections))

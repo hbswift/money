@@ -1,6 +1,6 @@
 //! The book switcher: the open book's colour and name, first in the sidebar (or in the toolbar
 //! when the sidebar is hidden). Pressed, it lists the books, each with its net worth and a tick
-//! on the open one, a line adding them up, then New book…, Import a Money file… and Manage
+//! on the open one, a line adding them up, then New book, Import a Money file and Manage
 //! books…
 //!
 //! Keys: the trigger is `books/switcher` (`books/switcher-bar` in the toolbar), its menu
@@ -220,7 +220,7 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, bar: bool) -> El {
     look.ty.small = theme::TOOLBAR_SUBTITLE;
     look.metrics.popup_row = Some(rune_kit::PopupRowMetrics { height: 34.0, radius: 10.0 });
     look.metrics.menu = Some(rune_kit::MenuMetrics {
-        fill: Some(theme::pair(k, "#fbfcff", "#252a34")),
+        fill: Some(theme::pair(k, "#fbfcff", "#2d3b50")),
         padding: 7.0, border_width: 1.0, border_color: Some(k.c.border_base),
         ..rune_kit::MenuMetrics::kit(k)
     });

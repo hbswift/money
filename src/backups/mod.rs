@@ -7,7 +7,7 @@
 //! - The files: `history.rs` (the history on this Mac and its catalog) and `extra.rs` (the
 //!   extra folder), run on the store's thread (`store_backups.rs`); `state.rs` is what the
 //!   thread says about them, which the screens read.
-//! - Restoring is importing: Restore… opens the import preview on the copy
+//! - Restoring is importing: Restore opens the import preview on the copy
 //!   (`books::import_dialog`), which makes a new book and never replaces one.
 //! - The page (`page.rs`), its dialogs (`dialogs.rs`: choosing a folder, stopping, the
 //!   readable copies left after a password is set, and the recovery list on the first-launch

@@ -1,5 +1,5 @@
 //! The Export CSV dialog (windows 46–50): the dataset, its period and options, a preview of
-//! three rows, the readable-file note, Choose location….
+//! three rows, the readable-file note, Choose location.
 
 use rune::{Color, El, TextStyle, Tx, col, row, text};
 use rune_kit::{Checkbox, Kit, SegmentedControl, Select, SelectOption};
@@ -228,7 +228,7 @@ fn dates_of(s: &mut App) -> &mut crate::expenses::period::DatesForm {
         .get_or_insert_with(|| crate::expenses::period::DatesForm { from: crate::ui::DateDraft::new(today), to: crate::ui::DateDraft::new(today) })
 }
 
-/// Choose dates… for this export only (B7 workflow 3; B10's dates sheet): Use dates goes
+/// Choose dates for this export only (B7 workflow 3; B10's dates sheet): Use dates goes
 /// back to the same draft, Cancel keeps the old period.
 fn dates_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, d: &Dialog, form: &crate::expenses::period::DatesForm) {
     let (from, to) = (form.from.date(), form.to.date());
@@ -313,7 +313,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         form = form.field(text("Saving CSV\u{2026}").font(k.ty.small).color(k.c.text_muted).role("status"));
     }
     form.submit_enabled(rows > 0 && !d.writing)
-        .submit("Choose location\u{2026}", |s: &mut App, tx: &mut Tx| s.choose_csv_location(tx))
+        .submit("Choose location", |s: &mut App, tx: &mut Tx| s.choose_csv_location(tx))
         // Not while the file is being written: its answer belongs to this dialog.
         .on_cancel(|s: &mut App, _: &mut Tx| if !s.csv.dialog.as_ref().is_some_and(|d| d.writing) { s.csv.dialog = None })
         .build(k, layer);

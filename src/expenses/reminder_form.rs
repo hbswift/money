@@ -1,5 +1,5 @@
 //! The reminder dialogs (B3): Repeat a bill / New reminder / Edit reminder (25, 73), the
-//! review of a bill already logged (27) or the choice of one (Use existing…), and Delete
+//! review of a bill already logged (27) or the choice of one (Use existing), and Delete
 //! reminder.
 
 use rune::{El, Tx, col, el, row, text};
@@ -16,7 +16,7 @@ use crate::ui::{ConfirmDialog, DateDraft, DateInput, FormDialog, LabeledInput, T
 #[derive(Clone, Debug, Default)]
 pub struct ReminderForm {
     pub editing: Option<ReminderId>,
-    /// The bill it repeats (Repeat…), shown as the summary.
+    /// The bill it repeats (Repeat), shown as the summary.
     pub seed: Option<BillId>,
     pub payee: TextDraft,
     pub category: Option<CategoryId>,
@@ -40,12 +40,12 @@ fn form(s: &mut App) -> &mut ReminderForm {
     s.expenses.reminder_form.get_or_insert_with(ReminderForm::default)
 }
 
-/// The match review (27) or the choice of a bill (Use existing…).
+/// The match review (27) or the choice of a bill (Use existing).
 #[derive(Clone, Debug, Default)]
 pub struct Matching {
     pub reminder: ReminderId,
     pub occurrence: u32,
-    /// Choosing from every eligible bill (Use existing…), not reviewing the month's matches.
+    /// Choosing from every eligible bill (Use existing), not reviewing the month's matches.
     pub choose: bool,
     pub chosen: Option<BillId>,
     pub search: rune::TextEdit,
@@ -53,14 +53,14 @@ pub struct Matching {
 }
 
 impl App {
-    /// New reminder…: an empty form dated today, monthly.
+    /// New reminder: an empty form dated today, monthly.
     pub fn open_new_reminder(&mut self, tx: &mut Tx) {
         self.forget_skip_undo();
         self.expenses.reminder_form = Some(ReminderForm { every: 1, first: DateDraft::new(self.today), fill: true, ..ReminderForm::default() });
         tx.focus_when_shown("expenses/reminder/payee", true);
     }
 
-    /// Repeat…: the form seeded from `bill`, first reminder a month after it.
+    /// Repeat: the form seeded from `bill`, first reminder a month after it.
     pub fn open_repeat_bill(&mut self, bill: BillId, tx: &mut Tx) {
         self.forget_skip_undo();
         let Some(b) = self.data.bill(bill).cloned() else { return };
@@ -169,7 +169,7 @@ impl App {
         self.expenses.reminder_form = None;
     }
 
-    /// Review… / Use existing…
+    /// Review / Use existing
     pub fn open_reminder_match(&mut self, id: ReminderId, i: u32, choose: bool) {
         self.forget_skip_undo();
         let chosen = self.data.reminder(id).and_then(|r| {
@@ -302,7 +302,7 @@ fn reminder_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             })
             .build(k).key("expenses/reminder/pause");
         let delete = crate::ui::buttons::build_danger(
-            crate::ui::buttons::row_danger("Delete\u{2026}")
+            crate::ui::buttons::row_danger("Delete")
                 .on_press(move |s: &mut App, _: &mut Tx| s.expenses.delete_reminder = Some(id)),
             k,
         ).key("expenses/reminder/delete");
@@ -357,7 +357,7 @@ fn match_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, short: bool) {
             consequence = format!("{consequence} This also links the bill to {}.", s.data.debt_label(debt));
         }
         dialog = dialog.field(text(consequence).font(k.ty.ui).color(k.c.text_muted).wrap())
-            .secondary("Add a different bill\u{2026}", move |s: &mut App, tx: &mut Tx| {
+            .secondary("Add a different bill", move |s: &mut App, tx: &mut Tx| {
                 s.expenses.matching = None;
                 s.open_reminder_bill(rid, i, tx);
             });
@@ -381,7 +381,7 @@ fn match_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, short: bool) {
             dialog = dialog.field(col().w_full().gap(4.0).items_center().py(16.0)
                 .child(text("No matching bills").font(k.ty.ui_medium).color(k.c.text_base))
                 .child(text("Try another payee or log the bill yourself.").font(k.ty.small).color(k.c.text_muted))
-                .child(crate::ui::buttons::row_edit("Log bill\u{2026}").on_press(move |s: &mut App, tx: &mut Tx| {
+                .child(crate::ui::buttons::row_edit("Log bill").on_press(move |s: &mut App, tx: &mut Tx| {
                     s.expenses.matching = None;
                     s.open_reminder_bill(rid, i, tx);
                 }).build(k).key("expenses/match/log")));

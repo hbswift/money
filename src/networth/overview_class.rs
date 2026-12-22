@@ -249,11 +249,11 @@ fn contributor_row(k: &Kit, sym: &str, c: &ClassContributor, ro: bool, narrow: b
             let aid = c.account;
             let ret_key = format!("networth/overview/class-change-{aid}");
             top = top.child(
-                buttons::row_edit("Change\u{2026}")
+                buttons::row_edit("Change")
                     .press_on_return(true)
                     .on_press(move |s: &mut App, _: &mut Tx| s.open_choices_direct(aid, Some(ret_key.clone())))
                     .build(k)
-                    .label(format!("Change {} choices\u{2026}", c.name))
+                    .label(format!("Change {} choices", c.name))
                     .key(format!("networth/overview/class-change-{aid}")),
             );
         }
@@ -299,11 +299,11 @@ fn contributor_row(k: &Kit, sym: &str, c: &ClassContributor, ro: bool, narrow: b
         let ret_key = format!("networth/overview/class-change-{aid}");
         r = r.child(
             row().w(84.0).justify_end().child(
-                buttons::row_edit("Change\u{2026}")
+                buttons::row_edit("Change")
                     .press_on_return(true)
                     .on_press(move |s: &mut App, _: &mut Tx| s.open_choices_direct(aid, Some(ret_key.clone())))
                     .build(k)
-                    .label(format!("Change {} choices\u{2026}", c.name))
+                    .label(format!("Change {} choices", c.name))
                     .key(format!("networth/overview/class-change-{aid}")),
             ),
         );

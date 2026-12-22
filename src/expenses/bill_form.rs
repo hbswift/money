@@ -37,7 +37,7 @@ pub struct BillForm {
     /// The debt the bill pays ("Pays debt"; none by default).
     pub debt: Option<AccountId>,
     pub debt_menu: SelectState,
-    /// The reminder occurrence this bill was opened from (Log bill…): saved positive, it
+    /// The reminder occurrence this bill was opened from (Log bill): saved positive, it
     /// answers that occurrence once.
     pub from: Option<(ReminderId, u32)>,
     /// The line under the amount in place of its help ("Last bill on Oct 21 · Check this
@@ -203,7 +203,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let current = f.category.map(|c| c.to_string());
     let mut select = Select::options("expenses/bill/category", &options).disabled(crate::ui::edits::locked())
         .label("Category")
-        .placeholder("Choose…")
+        .placeholder("Choose\u{2026}")
         .invalid(f.category_error.is_some())
         .current(current.as_deref())
         .open_state(&f.category_menu, |s: &mut App| &mut form(s).category_menu)

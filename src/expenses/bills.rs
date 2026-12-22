@@ -34,17 +34,18 @@ pub fn selected(s: &App, shown: &[BillId]) -> Option<BillId> {
 
 /// The list and the grid share the year, scope and tag choices. Category
 /// and free-text filters are local to the list.
-pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &crate::model::spending::Window, width: f32) -> El {
+pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &crate::model::spending::Window, width: f32, layout: crate::ui::Layout) -> El {
     let within = w.in_words();
     let ui = &s.expenses;
     let compact = width < 682.0;
     let grid_label = if ui.scope == Scope::Utilities { "Utilities by month" } else { "Month by category" };
     let tab = if ui.payees_tab { 2 } else { usize::from(ui.grid_tab) };
-    let tabs = rune_kit::SegmentedControl::new(&["Bills", grid_label, "Payees"], Some(tab))
+    let labels = ["Bills", grid_label, "Payees"];
+    let tabs = rune_kit::SegmentedControl::new(&labels, Some(tab))
         .label("Show").as_tabs().scrolls(false)
         .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| s.set_lower_tab(i))
         .build(&theme::segments(k)).key("expenses/lower-tabs");
-    let export = rune_kit::Button::new("Export CSV\u{2026}").variant(rune_kit::ButtonVariant::Neutral)
+    let export = rune_kit::Button::new("Export CSV").variant(rune_kit::ButtonVariant::Neutral)
         .control_size(rune_kit::ControlSize::Small).icon(&icons::FILE)
         .disabled(s.read_only());
     let export = if s.read_only() { export.help(crate::csv::NEWER) } else { export };
@@ -53,11 +54,14 @@ pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &crate::model::
             s.open_csv_export(Some(from));
         })
         .build(k).key("expenses/export-csv");
-    let tags = (!ui.tags.is_active()).then(|| super::tags::menu(s, k, layer, w)).flatten();
-    // Wide: one row (tabs, count, spacer, filters, Export CSV…). Compact: tabs and Export on
-    // the first line, the count and filters on the second (77).
+    // Payees has no Tags control, so it takes no room there.
+    let tags = (!ui.tags.is_active() && !ui.payees_tab).then(|| super::tags::menu(s, k, layer, w)).flatten();
+    // Wide: one row (tabs, count, spacer, filters, Export CSV). Compact: tabs and Export on
+    // the first line, the count and filters on the second (77), as they are beside the charts
+    // when one line can't hold them.
+    let two_lines = compact || (layout.wide() && !ui.grid_tab && one_line_width(d, k, w, ui, &labels, tags.is_some()) > width);
     let lay = |count: Option<El>, actions: Option<El>, controls: Vec<El>| -> El {
-        if compact {
+        if two_lines {
             col().w_full().gap(8.0)
                 .child(row().w_full().gap(14.0).items_center().child(tabs.clone()).child(el().grow(1.0)).child(export.clone()))
                 .child(row().w_full().gap(14.0).items_center().flex_wrap().children(count).children(actions).child(el().grow(1.0)).children(controls))
@@ -66,16 +70,19 @@ pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &crate::model::
                 .child(el().grow(1.0)).child(row().gap(12.0).items_center().children(controls)).child(export.clone())
         }
     };
+    let lower = |gap: f32| {
+        let body = col().key("expenses/lower").w_full().gap(gap);
+        if layout.wide() { body } else { body.mt(3.0).pt(19.0).border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base) }
+    };
     if ui.payees_tab {
         let ranking = super::payees::ranking(s, d, w);
         let count = text(super::payees::count_words(&ranking)).font(k.ty.small).color(k.c.text_muted).single_line();
         let head = lay(Some(count), None, vec![filter(s, d, k, layer, w), super::payees::search(s, k)]);
-        let body = super::payees::list(s, d, k, w, ranking, width);
-        return col().key("expenses/lower").w_full().mt(3.0).pt(19.0).gap(13.0)
-            .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base).child(head).child(body);
+        let body = super::payees::list(s, d, k, w, ranking, width, layout);
+        return lower(13.0).child(head).child(body);
     }
     let (head, body) = if ui.grid_tab {
-        (lay(None, None, tags.into_iter().collect()), super::tables::grid(s, d, k, w, width))
+        (lay(None, None, tags.into_iter().collect()), super::tables::grid(s, d, k, w, width, layout))
     } else {
         let mut ids = d.matching_in(w.full, ui.scope, ui.category, &ui.search.text);
         if let Some(key) = &ui.payee {
@@ -89,7 +96,10 @@ pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &crate::model::
         let order = if ui.bills.sort() == Some(("date", SortDir::Ascending)) { "oldest first" } else { "newest first" };
         let count_el = (ui.payee.is_none()).then(|| text(count.clone()).font(k.ty.small).color(k.c.text_muted)
             .label(format!("{count} {within} \u{b7} {order}")).single_line());
-        let actions_el = current.is_some().then(|| actions(k, current));
+        // Beside the charts Edit and Delete stay under the list, off until a bill is chosen: in
+        // the header they would wrap it, moving the rows from under a double-click.
+        let under = layout.wide();
+        let actions_el = (current.is_some() && !under).then(|| actions(k, current));
         let mut controls = vec![filter(s, d, k, layer, w)];
         controls.extend(tags);
         controls.push(search(s, k));
@@ -115,17 +125,38 @@ pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &crate::model::
             };
             list = list.child(text(words).font(k.ty.ui).color(k.c.text_muted).wrap().key("expenses/bills/none").py(18.0));
         } else {
-            list = list.child(table(s, k, &ids, width));
+            list = list.child(table(s, k, &ids, width, layout));
         }
         let mut hint = row().w_full().items_center().gap(8.0)
             .child(text("Select a bill to edit or delete it. Double-click or press Return to edit.")
                 .font(k.ty.small).color(k.c.text_muted).wrap().shrink().min_w(0.0).grow(1.0));
-        if current.is_none() { hint = hint.child(actions(k, None)); }
+        if current.is_none() || under { hint = hint.child(actions(k, current)); }
         (head, list.child(hint))
     };
-    col().key("expenses/lower").w_full().mt(3.0).pt(19.0).gap(10.0)
-        .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base).child(head).child(body)
+    lower(10.0).child(head).child(body)
 }
+
+/// What the list's controls take on one line beside the charts (the kit's button and field
+/// sizes, checked against the drawn ones in `wide_tests`). The count is measured at its widest
+/// for the period and a selected bill isn't in it, so neither typing a search nor choosing a
+/// bill moves the list.
+fn one_line_width(d: &Data, k: &Kit, w: &crate::model::spending::Window, ui: &super::Ui, tabs: &[&str], tags: bool) -> f32 {
+    use crate::ui::layout::text_width;
+    let bills = d.bills_in(w.full, ui.scope).count().to_string().len();
+    let count = match ui.payee {
+        Some(_) if !ui.payees_tab => 0.0,
+        _ => text_width(&format!("{} {}", "0".repeat(bills), if ui.payees_tab { "payees" } else { "bills" }), k.ty.small) + 14.0,
+    };
+    let category = ui.category.map_or_else(|| "All categories".to_owned(), |c| category_label(d, c));
+    let filter = (text_width(&category, FILTER_FONT) + 32.0).min(FILTER_MAX_W);
+    let tags = if tags { super::tags::MENU_W + 12.0 } else { 0.0 };
+    theme::segments_width(k, tabs) + 14.0 + count + filter + 12.0 + tags + 155.0 + 14.0 + EXPORT_W + 14.0
+}
+
+/// The category filter's words and the most room it takes.
+const FILTER_FONT: rune::TextStyle = theme::body(12.8, 485.0, 18.0);
+const FILTER_MAX_W: f32 = 186.0;
+const EXPORT_W: f32 = 104.0;
 
 /// A drill's line: a budget's (the category chip, removable; the dates; the way back to
 /// Budgets) or a Cash flow month's (its dates as a chip whose removal puts Spending back).
@@ -152,7 +183,7 @@ pub fn budget_line(s: &App, d: &Data, k: &Kit, drill: &super::Drill, ids: &[Bill
     if s.expenses.category == Some(category) {
         let name = category_label(d, category);
         line = line.child(crate::ui::chip::Chip::new(name.clone()).max_width(220.0)
-            .on_remove("expenses/budget-chip/remove", |s: &mut App, _: &mut Tx| s.expenses.category = None)
+            .on_remove("expenses/budget-chip/remove", |s: &mut App, _: &mut Tx| s.clear_bill_category())
             .build(k).key("expenses/budget-chip").label(name));
     }
     line.child(text(dates).font(k.ty.ui).color(k.c.text_muted).single_line())
@@ -163,12 +194,12 @@ pub fn budget_line(s: &App, d: &Data, k: &Kit, drill: &super::Drill, ids: &[Bill
 
 fn actions(k: &Kit, current: Option<BillId>) -> El {
     row().items_center().gap(6.0)
-        .child(ui::buttons::row_edit("Edit…").disabled(current.is_none() || crate::ui::edits::locked())
+        .child(ui::buttons::row_edit("Edit").disabled(current.is_none() || crate::ui::edits::locked())
             .on_press(move |s: &mut App, tx: &mut Tx| {
                 if let Some(id) = current { s.open_edit_bill_focused(id, tx); }
             }).build(k).key("expenses/bills/edit"))
         .child(ui::buttons::build_danger(
-            ui::buttons::row_danger("Delete…").disabled(current.is_none() || crate::ui::edits::locked())
+            ui::buttons::row_danger("Delete").disabled(current.is_none() || crate::ui::edits::locked())
                 .on_press(move |s: &mut App, _: &mut Tx| {
                     if let Some(id) = current { s.ask_delete_bill(id); }
                 }),
@@ -188,8 +219,7 @@ fn search(s: &App, k: &Kit) -> El {
         .on_change(|s: &mut App, _: &mut Tx| s.expenses.bills.clear_selection());
     let search = if s.expenses.search.text.is_empty() { search } else {
         search.clear_button().on_action(|s: &mut App, tx: &mut Tx| {
-            s.expenses.search = rune::TextEdit::default();
-            s.expenses.bills.clear_selection();
+            s.clear_bill_search();
             tx.focus("expenses/bills/search", false);
         })
     };
@@ -211,7 +241,7 @@ fn filter(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &crate::model::spe
     let current = ui.category.map_or("all".to_owned(), |c| c.to_string());
     let mut look = k.clone();
     look.c.text_base = k.c.text_muted;
-    look.ty.ui_medium = theme::body(12.8, 485.0, 18.0);
+    look.ty.ui_medium = FILTER_FONT;
     Select::options("expenses/bills/filter", &options)
         .label("Category")
         .current(Some(&current))
@@ -219,12 +249,12 @@ fn filter(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &crate::model::spe
         .on_choose(|s: &mut App, id: &str, _: &mut Tx| {
             s.expenses.category = id.parse().ok().map(CategoryId);
         })
-        .build(&look, layer).max_w(186.0)
+        .build(&look, layer).max_w(FILTER_MAX_W)
 }
 
 /// `width`: the room the table has, which the Tags column gives way to in a narrow window
 /// so the amounts stay in view.
-fn table(s: &App, k: &Kit, ids: &[BillId], width: f32) -> El {
+fn table(s: &App, k: &Kit, ids: &[BillId], width: f32, layout: crate::ui::Layout) -> El {
     let d = &s.data;
     // Positions in `data.bills`, so cells look bills up without searching.
     let pos: HashMap<BillId, usize> = d.bills.iter().enumerate().map(|(i, b)| (b.id, i)).collect();
@@ -235,9 +265,9 @@ fn table(s: &App, k: &Kit, ids: &[BillId], width: f32) -> El {
     let style = TableStyle {
         row_height: 43.0, header_height: 33.0, cell_pad: 2.0, font: k.ty.ui,
         header_font: theme::body(12.5, 475.0, 18.0), text: k.c.text_base, selected: theme::selected(k),
-        rule: k.c.border_weak, ..TableStyle::from_kit(k)
+        rule: k.c.border_weak, ..theme::table_style(k)
     };
-    let height = style.header_height + style.row_height * count.min(VISIBLE_ROWS) as f32 + 2.0;
+    let height = style.header_height + style.row_height * count.min(layout.size(VISIBLE_ROWS as f32, 20.0) as usize) as f32 + 2.0;
     let kit = k.clone();
     let symbol = s.symbol().to_owned();
     let (cells, ids_of) = (rows.clone(), rows);

@@ -194,8 +194,8 @@ pub fn view(s: &App, _cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen 
         .child(buttons::primary("Primary").build(k).key("gallery/btn-primary"))
         .child(buttons::secondary("Secondary").build(k).key("gallery/btn-secondary"))
         .child(buttons::section_add("New item").build(k).key("gallery/btn-add"))
-        .child(buttons::section_action("Rename\u{2026}").build(k).key("gallery/btn-action"))
-        .child(buttons::build_danger(buttons::row_danger("Delete\u{2026}"), k).key("gallery/btn-danger-row"))
+        .child(buttons::section_action("Rename").build(k).key("gallery/btn-action"))
+        .child(buttons::build_danger(buttons::row_danger("Delete"), k).key("gallery/btn-danger-row"))
         .child(buttons::build_danger(buttons::form_danger("Delete account"), k).key("gallery/btn-danger-form"))
         .child(buttons::build_danger_solid(Button::new("Replace snapshot"), k).key("gallery/btn-danger-solid"));
 

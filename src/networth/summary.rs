@@ -19,7 +19,13 @@ fn brief(d: Date, latest: Date) -> String {
     if d.year() == latest.year() { format!("{} {}", d.month_short(), d.day()) } else { d.short() }
 }
 
-pub fn block(s: &App, k: &Kit, width: f32, overview_rep: Option<&OverviewReport>) -> El {
+/// Match the balance column with the figures below it. On the other tabs
+/// the whole summary, including the chart, sits beside the ledger.
+pub fn column(layout: crate::ui::Layout) -> f32 {
+    (layout.width * 0.34).round()
+}
+
+pub fn block(s: &App, k: &Kit, layout: crate::ui::Layout, overview_rep: Option<&OverviewReport>) -> El {
     let d = &s.data;
     let sym = s.symbol();
     let Some((from, to)) = picked(s) else { return col() };
@@ -34,12 +40,14 @@ pub fn block(s: &App, k: &Kit, width: f32, overview_rep: Option<&OverviewReport>
     } else {
         change = change.child(text("First snapshot").font(k.ty.ui).color(k.c.text_muted));
     }
-    let stacked = width < 555.0;
-    let left_w = if stacked { width } else { (width * 0.28).clamp(234.0, 320.0) };
-    let gap = if width < 795.0 { 22.0 } else { 46.0 };
+    let width = layout.width;
+    let beside = layout.wide() && s.networth.tab != super::Tab::Overview;
+    let stacked = width < 555.0 || beside;
+    let left_w = if layout.wide() { column(layout) } else if stacked { width } else { (width * 0.28).clamp(234.0, 320.0) };
+    let gap = if layout.wide() { layout.gap() } else if width < 795.0 { 22.0 } else { 46.0 };
     let part = |title: &str, value: Money, debt: bool, key: &str| {
         let full = if debt { crate::ui::owed_words_whole(value, sym) } else { value.format_whole(sym) };
-        let amount = MoneyText::new(value, sym).whole().compact_if_huge().align_start().style(theme::body(16.0, 620.0, 22.0));
+        let amount = MoneyText::new(value, sym).whole().compact_if_huge().align_start().style(theme::body(layout.size(16.0, 24.0), 620.0, layout.size(22.0, 32.0)));
         let amount = if debt { amount.owed() } else { amount };
         let weight = if debt { 1.25 } else { 1.0 };
         // Leave room for the 1pt separator and its 22pt trailing margin.
@@ -63,10 +71,10 @@ pub fn block(s: &App, k: &Kit, width: f32, overview_rep: Option<&OverviewReport>
     } else {
         row().child(text(heading_text.clone()).font(theme::body(13.5, 500.0, 19.0)).color(k.c.text_muted))
     };
-    let figure = headline(k, now.net_worth, sym, left_w, 41.0)
+    let figure = headline(k, now.net_worth, sym, left_w, layout.size(41.0, 68.0))
         .color(if now.net_worth.is_negative_whole() { theme::loss(k) } else { k.c.text_base })
         .key("networth/headline")
-        .mt(3.0);
+        .mt(layout.size(3.0, 10.0));
     let top_head = if let Some(rep) = latest_overview {
         let debt_line = rep.debt_summary(sym);
         let membership = rep.tier_membership_summary(Tier::Total);
@@ -105,17 +113,28 @@ pub fn block(s: &App, k: &Kit, width: f32, overview_rep: Option<&OverviewReport>
     let mut left = col().w(left_w)
         .child(top_head)
         .child(change.mt(1.0))
-        .child(row().w_full().items_center().mt(11.0)
+        .child(row().w_full().items_center().mt(layout.size(11.0, 32.0))
             .child(part("Assets", now.assets, false, "networth/headline-assets"))
             .child(rune::el().w(1.0).h(39.0).fill(k.c.border_weak).mr(22.0).a11y_hidden())
             .child(part("Liabilities", now.liabilities, true, "networth/headline-liabilities")));
     if total_button {
         left = left.child(text("All assets less all debts").font(k.ty.small).color(k.c.text_muted).mt(8.0));
     }
-    let narrow = !stacked && width - left_w - gap < 409.0;
-    let right = col().min_w(0.0).gap(6.0).child(chart_head(s, k, narrow))
-        .child(chart(s, k, from, to, narrow));
-    let block = if stacked {
+    let narrow = if beside { left_w < 409.0 } else { !stacked && width - left_w - gap < 409.0 };
+    let height = layout.size(88.0, if beside { 335.0 } else { 242.0 });
+    let right = if layout.wide() && d.snapshots.len() == 1 {
+        col().w_full().gap(2.0).child(chart_head(s, k, false))
+            .child(text(FIRST_CHART).font(k.ty.ui).color(k.c.text_muted).wrap())
+    } else {
+        col().min_w(0.0).gap(6.0).child(chart_head(s, k, narrow))
+            .child(chart(s, k, from, to, narrow, height))
+    };
+    let block = if layout.wide() && d.snapshots.len() == 1 {
+        // No empty plot on the right. Keep the explanation with the balance.
+        left.child(right.mt(layout.gap()))
+    } else if beside {
+        col().gap(layout.gap()).child(left).child(right.w_full())
+    } else if stacked {
         col().gap(16.0).child(left).child(right.w_full())
     } else {
         row().gap(gap).items_start().child(left).child(right.grow(1.0).w(0.0))
@@ -127,6 +146,8 @@ pub fn block(s: &App, k: &Kit, width: f32, overview_rep: Option<&OverviewReport>
     }
     block
 }
+
+const FIRST_CHART: &str = "The chart starts with your second snapshot.";
 
 fn chart_head(s: &App, k: &Kit, narrow: bool) -> El {
     let snaps = &s.data.snapshots;
@@ -147,14 +168,14 @@ fn chart_head(s: &App, k: &Kit, narrow: bool) -> El {
     head.child(toggle)
 }
 
-fn chart(s: &App, k: &Kit, from: Option<crate::model::SnapshotId>, to: crate::model::SnapshotId, narrow: bool) -> El {
+fn chart(s: &App, k: &Kit, from: Option<crate::model::SnapshotId>, to: crate::model::SnapshotId, narrow: bool, height: f32) -> El {
     let history = s.data.history();
     if history.len() < 2 {
         return col()
             .w_full()
             .h(112.0)
             .center()
-            .child(text("The chart starts with your second snapshot.").font(k.ty.ui).color(k.c.text_muted));
+            .child(text(FIRST_CHART).font(k.ty.ui).color(k.c.text_muted));
     }
     let dates: Vec<Date> = history.iter().map(|h| h.date).collect();
     let at = |id| history.iter().position(|h| h.id == id);
@@ -176,7 +197,7 @@ fn chart(s: &App, k: &Kit, from: Option<crate::model::SnapshotId>, to: crate::mo
         .readout_below(at(to))
         .marks(marks)
         .x_labels(plot::dates(&dates, narrow))
-        .height(88.0)
+        .height(height)
         .hovered(s.networth.hover)
         .on_hover(|s: &mut App, i| s.networth.hover = i)
         .build(k)
@@ -189,6 +210,6 @@ pub fn first_snapshot(k: &Kit) -> El {
         "Save a snapshot to see liquid, investable and total net worth in the Overview tab.",
     )
     .icon(&icons::NET_WORTH)
-    .action("networth/first-update", "Update balances\u{2026}", |s: &mut App, _: &mut Tx| s.open_update_balances(None))
+    .action("networth/first-update", "Update balances", |s: &mut App, _: &mut Tx| s.open_update_balances(None))
     .build(k)
 }

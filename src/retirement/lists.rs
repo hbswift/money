@@ -125,10 +125,17 @@ impl App {
 
 /// The tick-list: every asset, whether it counts toward retirement, how it is taxed when
 /// money is taken out (a guess until it's set), and what it holds now.
-pub fn accounts(s: &App, k: &Kit, width: f32) -> El {
+pub fn accounts(s: &App, k: &Kit, width: f32, layout: crate::ui::Layout) -> El {
     let (d, sym) = (&s.data, s.symbol());
     let latest = d.latest_snapshot();
-    let wide = width >= 730.0;
+    // What a row leaves its name with the tax choice beside it: the card's padding, the tick,
+    // the choice with its hint, the amount and the gaps between them come off.
+    let name_w = width - 2.0 * crate::ui::SECTION_PAD - 28.0 - 12.0 - (310.0 + 8.0 + 48.0) - 12.0 - 104.0;
+    let fits = |name: &str| rune::text::measure(name, &[], k.ty.text_small, None).0 <= name_w;
+    // In a large window the list shares its row with another, so it is narrower than the page:
+    // a name too long to sit beside the tax choice sends the choices below, as a small window does.
+    let wide = width >= 730.0
+        && (!layout.wide() || d.retirement_accounts().iter().filter(|a| d.counts_toward_retirement(a)).all(|a| fits(&a.name)));
     let total = d.retirement_counted();
     let mut rows: Vec<El> = Vec::new();
     for a in d.retirement_accounts() {
@@ -179,7 +186,12 @@ pub fn accounts(s: &App, k: &Kit, width: f32) -> El {
         } else {
             details = details.child(name.child(amount));
             if on {
-                details = details.child(row().pl(28.0).child(tax));
+                let mut choice = row().pl(28.0).child(tax);
+                // The page has room for the hint in a large window wherever the choice is.
+                if layout.wide() && guessed {
+                    choice = choice.gap(8.0).items_center().child(text("a guess").font(k.ty.small).color(k.c.text_muted));
+                }
+                details = details.child(choice);
             }
         }
         rows.push(details);
@@ -213,7 +225,8 @@ fn income_words(s: &App, i: &Income) -> String {
     format!("{span} \u{b7} {}", if i.taxed { "taxed as income" } else { "not taxed" })
 }
 
-pub fn incomes(s: &App, k: &Kit) -> El {
+/// `width`: the list's own, which in a large window is a column beside another list.
+pub fn incomes(s: &App, k: &Kit, width: f32, layout: crate::ui::Layout) -> El {
     let sym = s.symbol();
     let add = buttons::section_add("Add income").on_press(|s: &mut App, _: &mut Tx| s.open_add_income()).build(k).key("retirement/incomes/add");
     let lines = &s.data.retire.incomes;
@@ -224,12 +237,19 @@ pub fn incomes(s: &App, k: &Kit) -> El {
             .wrap();
         return section(k, "retirement/incomes", "Other income in retirement", Some(add), none);
     }
+    // What a row leaves its name and words on one line: the card's padding, the amount, "a
+    // month" and the gaps between them come off. In a large window, once any row's don't fit,
+    // every row has its words under the name, in full.
+    let room = width - 2.0 * (crate::ui::SECTION_PAD + 1.0) - (104.0 + 52.0) - 3.0 * 12.0;
+    let measure = |t: &str| rune::text::measure(t, &[], k.ty.ui, None).0.ceil();
+    let under = layout.wide()
+        && lines.iter().any(|i| measure(&i.name) + measure(&format!("\u{b7} {}", income_words(s, i))) > room);
     let rows = lines.iter().map(|i| {
         let id = i.id;
-        row()
+        let name = text(i.name.clone()).font(k.ty.ui).color(k.c.text_base).single_line().truncate();
+        let row = row()
             .key(format!("retirement/income-{id}"))
             .w_full()
-            .h(34.0)
             .gap(12.0)
             .items_center()
             .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
@@ -239,10 +259,14 @@ pub fn incomes(s: &App, k: &Kit) -> El {
             .focusable(true).press_on_return()
             .label(format!("{}, {} a month, {}", i.name, i.monthly.format(sym), income_words(s, i)))
             .help("Edit income")
-            .on_press(move |s: &mut App, _: &mut Tx| s.open_edit_income(id))
-            .child(text(i.name.clone()).font(k.ty.ui).color(k.c.text_base).single_line().truncate().shrink().min_w(0.0))
-            .child(text(format!("\u{b7} {}", income_words(s, i))).font(k.ty.ui).color(k.c.text_muted).single_line().truncate().grow(1.0).shrink().min_w(0.0))
-            .child(MoneyText::new(i.monthly, sym).style(tabular(k.ty.ui)).build(k).w(104.0))
+            .on_press(move |s: &mut App, _: &mut Tx| s.open_edit_income(id));
+        let row = if under {
+            row.min_h(34.0).py(7.0).child(crate::ui::layout::words_under(k, name, income_words(s, i)))
+        } else {
+            row.h(34.0).child(name.shrink().min_w(0.0))
+                .child(text(format!("\u{b7} {}", income_words(s, i))).font(k.ty.ui).color(k.c.text_muted).single_line().truncate().grow(1.0).shrink().min_w(0.0))
+        };
+        row.child(MoneyText::new(i.monthly, sym).style(tabular(k.ty.ui)).build(k).w(104.0))
             .child(text("a month").font(k.ty.small).color(k.c.text_muted).w(52.0))
     });
     section(k, "retirement/incomes", "Other income in retirement", Some(add), col().w_full().children(rows))

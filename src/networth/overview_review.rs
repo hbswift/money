@@ -62,7 +62,7 @@ fn review_row(k: &Kit, sym: &str, r: &ReviewAccount, lay: ReviewLayout) -> El {
                 .role("button")
                 .focusable(true)
                 .press_on_return()
-                .label(format!("Edit {}\u{2026}", r.name))
+                .label(format!("Edit {}", r.name))
                 .description(acc_desc.clone())
                 .help(acc_desc)
                 .on_press(move |s: &mut App, _: &mut Tx| s.open_edit_account(aid)),
@@ -99,11 +99,11 @@ fn review_row(k: &Kit, sym: &str, r: &ReviewAccount, lay: ReviewLayout) -> El {
         let ret_key = format!("networth/overview/review-change-{aid}");
         line = line.child(
             row().w(lay.btn_w).justify_end().child(
-                buttons::row_edit("Change\u{2026}")
+                buttons::row_edit("Change")
                     .press_on_return(true)
                     .on_press(move |s: &mut App, _: &mut Tx| s.open_choices_direct(aid, Some(ret_key.clone())))
                     .build(k)
-                    .label(format!("Change {} choices\u{2026}", r.name))
+                    .label(format!("Change {} choices", r.name))
                     .key(format!("networth/overview/review-change-{aid}")),
             ),
         );

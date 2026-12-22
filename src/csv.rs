@@ -60,7 +60,7 @@ pub struct Dialog {
     /// Snapshots' own period (`None`: all dates) and notes.
     pub snap_period: Option<Choice>,
     pub snap_notes: bool,
-    /// Choose dates… while open (B7 workflow 3), for the dataset shown.
+    /// Choose dates while open (B7 workflow 3), for the dataset shown.
     pub dates: Option<crate::expenses::period::DatesForm>,
     /// Each dataset's last chosen dates, still offered once another period is picked.
     pub custom: Option<Period>,
@@ -130,8 +130,8 @@ pub fn write(root: &Path, dest: &Path, bytes: &[u8]) -> Result<(), WriteError> {
     })
 }
 
-/// Why Export CSV… is off in a book from a newer Money (B7): only its file's own bytes are
-/// exported, through Export a copy….
+/// Why Export CSV is off in a book from a newer Money (B7): only its file's own bytes are
+/// exported, through Export a copy.
 pub const NEWER: &str = "CSV export isn’t available in a read-only book.";
 
 impl App {
@@ -176,7 +176,7 @@ impl App {
         self.csv_bills_in(csv_span(self, d))
     }
 
-    /// [`App::csv_bills`] over `span` (Choose dates…'s preview).
+    /// [`App::csv_bills`] over `span` (Choose dates's preview).
     pub fn csv_bills_in(&self, span: Period) -> Vec<&Bill> {
         let Some(d) = &self.csv.dialog else { return Vec::new() };
         let f = &d.filters;
@@ -209,7 +209,7 @@ impl App {
         }
     }
 
-    /// Choose location…: the save panel, then the write.
+    /// Choose location: the save panel, then the write.
     pub fn choose_csv_location(&mut self, tx: &mut Tx) {
         let Some(d) = &self.csv.dialog else { return };
         if self.csv_rows() == 0 || d.writing {

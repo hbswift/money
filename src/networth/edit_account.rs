@@ -25,7 +25,7 @@ pub struct EditAccount {
     pub category_notice: Option<String>,
     /// True when a category change caused the default primary class to match `split.second_class`.
     pub conflict: bool,
-    /// When remounting after closing Net worth choices, return focus to Change….
+    /// When remounting after closing Net worth choices, return focus to Change.
     pub focus_breakdown_change: bool,
 }
 
@@ -138,7 +138,7 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
                     .child(text(summary_text).font(k.ty.small).color(k.c.text_muted).wrap()),
             )
             .child({
-                let btn = buttons::row_edit("Change\u{2026}")
+                let btn = buttons::row_edit("Change")
                     .press_on_return(true)
                     .on_press(|s: &mut App, _: &mut Tx| s.open_choices_from_edit())
                     .build(k)
