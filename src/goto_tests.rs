@@ -287,3 +287,157 @@ fn it_works_in_a_newer_moneys_book() {
     press(&mut rt, Key::Enter);
     assert_eq!(rt.state.networth.tab, crate::networth::Tab::Accounts);
 }
+
+/// The scene `name`, set up.
+fn scene(name: &str) -> App {
+    let (_, setup) = crate::scenes().into_iter().find(|(n, _)| *n == name).unwrap_or_else(|| panic!("{name}"));
+    let mut app = App::scene(Data::new_file(), Route::Overview);
+    setup(&mut app);
+    app
+}
+
+/// Where Settings hides Backups (a data folder this copy can only read), so does the palette,
+/// and nothing else opens the page.
+#[test]
+fn a_folder_that_can_only_be_read_has_no_backups() {
+    let mut app = App::scene(demo::data(), Route::Overview);
+    app.books.no_folder = true;
+    let mut rt = opened(app);
+    assert_eq!(rt.state.places("").len(), PLACES.len() - 1);
+    press(&mut rt, Key::Up);
+    frames(&mut rt, 3);
+    assert_eq!(highlighted(&rt).as_deref(), Some("goto/place-settings"), "the last row");
+    type_text(&mut rt, "backups");
+    assert!(shows_text(&rt.accessibility_json(), "Nothing matches \u{201c}backups\u{201d}"));
+    press(&mut rt, Key::Enter);
+    assert!(rt.state.goto.open && !rt.state.backups.page);
+    press(&mut rt, Key::Escape);
+    rt.update(|s, tx| s.open_backups(false, tx));
+    frames(&mut rt, 3);
+    assert_eq!((rt.state.route, rt.state.backups.page), (Route::Settings, false));
+    // Any other folder has it.
+    assert_eq!(App::scene(demo::data(), Route::Overview).places("backups"), matches("backups"));
+}
+
+type OnPage = (&'static str, fn() -> App, &'static [(&'static str, fn(&App) -> bool)]);
+
+/// The menus, lists and notes a page can have open, each by the button that opens it.
+const MENUS: &[OnPage] = &[
+    ("Spending", || scene("expenses-period-rolling"), &[
+        ("expenses/period-button", |s| s.expenses.period_menu),
+        ("expenses/compared", |s| s.expenses.period_info),
+        ("expenses/comparison-trigger", |s| s.expenses.comparison_menu.is_open()),
+        ("expenses/bills/filter-trigger", |s| s.expenses.filter_menu.is_open()),
+        ("books/switcher-trigger", |s| s.books.switcher_open),
+    ]),
+    ("Tags", || scene("expenses-tags"), &[("expenses/tags-menu-trigger", |s| s.expenses.tags_menu)]),
+    ("Budgets", || scene("expenses-budget-month"), &[
+        ("expenses/budget-year-button", |s| s.expenses.budget_year_menu),
+        ("expenses/budget-month-trigger", |s| s.expenses.budget_month_menu.is_open()),
+    ]),
+    ("Recurring bills", || scene("expenses-recurring"), &[("expenses/reminder-filter-trigger", |s| s.expenses.reminder_filter_menu.is_open())]),
+    ("Income", || scene("cashflow-income"), &[
+        ("cashflow/period-button", |s| s.cashflow.period_menu),
+        ("cashflow/source-trigger", |s| s.cashflow.source_menu.is_open()),
+    ]),
+    ("Schedules", || scene("cashflow-schedules"), &[
+        ("cashflow/upcoming/month-trigger", |s| s.cashflow.schedules_month_menu.is_open()),
+        ("cashflow/upcoming/source-trigger", |s| s.cashflow.schedules_source_menu.is_open()),
+    ]),
+    ("Next 12 months", || scene("cashflow-ahead"), &[("cashflow/ahead/spending-info", |s| s.cashflow.ahead_info_open)]),
+    ("Net worth", || scene("networth-overview"), &[("networth/overview/info-classes", |s| s.networth.overview_tip.is_some())]),
+    ("Accounts", || scene("networth-places"), &[
+        ("networth/compare/from-trigger", |s| s.networth.compare.from_menu.is_open()),
+        ("networth/compare/to-trigger", |s| s.networth.compare.to_menu.is_open()),
+    ]),
+    ("Holdings", || scene("networth-holdings"), &[("networth/portfolio/by-trigger", |s| s.networth.portfolio.by_menu.is_open())]),
+    ("An account", || scene("networth-account"), &[
+        ("networth/holdings/order-trigger", |s| s.networth.order_menu.is_open()),
+        ("networth/holdings/view-trigger", |s| s.networth.cost_menu.is_open()),
+    ]),
+    ("Projections", || scene("projections"), &[
+        ("projections/scenarios-trigger", |s| s.projections.scenario_menu.is_open()),
+        ("projections/scenario-menu-trigger", |s| s.projections.menu_open),
+    ]),
+    ("Regular investment", || scene("projections-invest"), &[("projections/invest/cadence-trigger", |s| s.projections.invest.cadence_menu.is_open())]),
+    ("Pay", || {
+        // Names too long for tabs are chosen from a list.
+        let mut s = scene("pay");
+        s.data.pay.people[0].name = "Alexandria Featherstonehaugh-Montgomery".into();
+        s
+    }, &[("pay/people-trigger", |s| s.pay.people_menu.is_open())]),
+    ("Retirement", || scene("retirement"), &[("retirement/in/scenario-trigger", |s| s.retirement.scenario_menu.is_open())]),
+    ("Settings", || scene("settings"), &[
+        ("settings/currency-pick-trigger", |s| s.settings.currency_menu.is_open()),
+        ("settings/lock-after-trigger", |s| s.settings.lock_menu.is_open()),
+        ("settings/prices-info", |s| s.settings.info.is_some()),
+    ]),
+    ("Backups", || scene("settings-backups-history"), &[
+        ("backups/book-trigger", |s| s.backups.book_menu),
+        ("backups/always-info", |s| s.backups.info),
+    ]),
+];
+
+#[test]
+fn opening_it_shuts_the_pages_menus_lists_and_notes() {
+    std::thread::scope(|scope| {
+        for (page, app, menus) in MENUS {
+            scope.spawn(move || {
+                // Tall, so every button is on screen.
+                let mut rt = crate::rune_app().init(app).headless_runtime((1180.0, 2400.0), rune::Env::new(false, 1.0));
+                rt.set_strict_keys(true);
+                rt.frame(0.0);
+                frames(&mut rt, 3);
+                for (button, is_open) in *menus {
+                    rt.click(button);
+                    frames(&mut rt, 15);
+                    assert!(is_open(&rt.state), "{page}: {button} opens it");
+                    command_k(&mut rt);
+                    assert!(rt.state.goto.open && !is_open(&rt.state), "{page}: {button}'s is shut behind the palette");
+                    type_text(&mut rt, "pay");
+                    assert_eq!(rt.state.goto.query.text, "pay", "{page}: {button}: the palette has the focus");
+                    press(&mut rt, Key::Escape);
+                    frames(&mut rt, 20);
+                    assert!(!rt.state.goto.open && !is_open(&rt.state), "{page}: {button}'s stays shut");
+                }
+            });
+        }
+    });
+}
+
+/// Only the menus: what is typed on the page and chosen in it stays.
+#[test]
+fn opening_it_keeps_what_was_typed_and_chosen() {
+    let mut app = scene("expenses-period-rolling");
+    app.expenses.search = rune::TextEdit::new("Costco");
+    app.expenses.period_menu = true;
+    let period = app.expenses.period;
+    app.open_go_to();
+    assert_eq!((app.expenses.search.text.as_str(), app.expenses.period), ("Costco", period));
+    let mut app = scene("cashflow-ahead-trial");
+    app.cashflow.ahead_info_open = true;
+    let typed = app.cashflow.ahead_custom;
+    app.open_go_to();
+    assert!(typed.is_some() && app.cashflow.ahead_custom == typed && !app.cashflow.ahead_info_open);
+}
+
+/// Already on Spending and scrolled down to its lists: going there shows its top again, on
+/// the tab it was on.
+#[test]
+fn spending_goes_back_to_its_top() {
+    for id in ["expenses", "expenses-spending"] {
+        let mut app = App::scene(household(), Route::Expenses);
+        app.set_lower_tab(2);
+        let mut rt = start(app);
+        let y = |rt: &Runtime<App>| rt.elements().into_iter().find(|e| e.key.as_deref() == Some("expenses/charts")).map(|e| e.rect[1]).unwrap_or_else(|| panic!("charts"));
+        let top = y(&rt);
+        rt.update(|_, tx| tx.scroll_center_in_instant("expenses/page", "expenses/payees/total"));
+        frames(&mut rt, 3);
+        assert!(y(&rt) < top - 100.0, "scrolled down");
+        command_k(&mut rt);
+        rt.click(&format!("goto/place-{id}"));
+        frames(&mut rt, 5);
+        assert!((y(&rt) - top).abs() < 0.5, "{id}: {} is not the top, {top}", y(&rt));
+        assert!(rt.state.expenses.payees_tab, "{id}: still on Payees");
+    }
+}

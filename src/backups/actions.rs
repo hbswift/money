@@ -35,6 +35,12 @@ impl App {
     /// "Manage backups" to the folder's button, each once it is on screen.
     pub fn open_backups(&mut self, history: bool, tx: &mut Tx) {
         self.navigate(Route::Settings);
+        // Backups can't be read or kept in a folder this copy can only read: Settings hides the
+        // way here, and there is no page to show.
+        if self.folder_read_only() {
+            self.land_switch(tx);
+            return;
+        }
         self.backups.page = true;
         self.backups.deleted_scope = false;
         self.backups.chosen = None;

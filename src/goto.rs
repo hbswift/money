@@ -9,6 +9,9 @@
 //! list gets shorter. The field keeps the focus throughout; the arrows move the highlighted
 //! row, which the field names as its active descendant.
 //!
+//! Opening it shuts whatever menu, list or note the page had open: none is left behind it, or
+//! over the page it goes to.
+//!
 //! Keys: `goto/field`, `goto/list`, `goto/place-{id}`, `goto/none`.
 
 use rune::{Cx, El, Key, KeyEvent, Mods, ScrollSpec, TextEdit, Tx, col, el, icon, row, text};
@@ -37,7 +40,7 @@ const fn tab(id: &'static str, name: &'static str, page: &Place, go: fn(&mut App
 }
 
 const NET_WORTH: Place = screen("networth", "Net worth", &icons::NET_WORTH, |s, tx| networth(s, Tab::Overview, tx));
-const EXPENSES: Place = screen("expenses", "Expenses", &icons::EXPENSES, |s, _| s.navigate(Route::Expenses));
+const EXPENSES: Place = screen("expenses", "Expenses", &icons::EXPENSES, spending);
 const CASH_FLOW: Place = screen("cashflow", "Cash flow", &icons::COINS, |s, _| s.navigate(Route::CashFlow));
 const PROJECTIONS: Place = screen("projections", "Projections", &icons::PROJECTIONS, |s, _| s.navigate(Route::Projections));
 const SETTINGS: Place = screen("settings", "Settings", &icons::SETTINGS, |s, _| s.navigate(Route::Settings));
@@ -52,7 +55,7 @@ pub const PLACES: &[Place] = &[
     tab("networth-saved", "Saved vs grew", &NET_WORTH, |s, tx| networth(s, Tab::Saved, tx)),
     tab("networth-holdings", "Holdings", &NET_WORTH, |s, tx| networth(s, Tab::Holdings, tx)),
     EXPENSES,
-    tab("expenses-spending", "Spending", &EXPENSES, |s, _| s.navigate(Route::Expenses)),
+    tab("expenses-spending", "Spending", &EXPENSES, spending),
     tab("expenses-bills", "Bills", &EXPENSES, |s, tx| lower(s, 0, tx)),
     tab("expenses-months", "Month by category", &EXPENSES, |s, tx| lower(s, 1, tx)),
     tab("expenses-payees", "Payees", &EXPENSES, |s, tx| lower(s, 2, tx)),
@@ -83,6 +86,13 @@ fn networth(s: &mut App, tab: Tab, tx: &mut Tx) {
     s.navigate(Route::NetWorth);
     // Before the first snapshot Net worth has no tabs to choose from.
     s.set_networth_tab(if s.data.snapshots.is_empty() { Tab::Overview } else { tab }, tx);
+}
+
+/// Spending from its top, on whichever tab under its charts was last chosen: from further
+/// down the same page, that is what shows it went there.
+fn spending(s: &mut App, tx: &mut Tx) {
+    s.navigate(Route::Expenses);
+    tx.scroll_to_instant("expenses/page", 0.0, 0.0);
 }
 
 /// Spending, on one of the tabs under its charts, in view.
@@ -170,8 +180,47 @@ fn row_key(place: usize) -> String {
 impl App {
     /// View › Go To…: the palette, with everything listed and the field ready to type in.
     pub fn open_go_to(&mut self) {
-        self.books.switcher_open = false;
+        self.close_menus();
         self.goto = Ui { open: true, ..Ui::default() };
+    }
+
+    /// The places the palette offers for `query`, as positions in [`PLACES`]: [`matches`],
+    /// without Backups where Settings has no way to it either (a data folder this copy can
+    /// only read).
+    pub fn places(&self, query: &str) -> Vec<usize> {
+        let mut found = matches(query);
+        if self.folder_read_only() {
+            found.retain(|i| PLACES[*i].id != "backups");
+        }
+        found
+    }
+
+    /// Shuts every menu, list and note a page or the sidebar can have open. Only that: what is
+    /// chosen in them, and anything typed, stays. (Those inside a dialog go with the dialog,
+    /// which holds the palette back.)
+    fn close_menus(&mut self) {
+        self.books.switcher_open = false;
+        let n = &mut self.networth;
+        n.overview_tip = None;
+        let e = &mut self.expenses;
+        (e.period_menu, e.period_info, e.tags_menu, e.budget_year_menu) = (false, false, false, false);
+        let c = &mut self.cashflow;
+        (c.period_menu, c.ahead_info_open) = (false, false);
+        let p = &mut self.projections;
+        p.menu_open = false;
+        self.backups.book_menu = false;
+        self.backups.info = false;
+        self.settings.info = None;
+        for list in [
+            &mut n.compare.from_menu, &mut n.compare.to_menu, &mut n.portfolio.by_menu, &mut n.order_menu, &mut n.cost_menu,
+            &mut e.filter_menu, &mut e.comparison_menu, &mut e.budget_month_menu, &mut e.pending_menu, &mut e.reminder_filter_menu,
+            &mut c.source_menu, &mut c.schedules_month_menu, &mut c.schedules_source_menu,
+            &mut p.scenario_menu, &mut p.invest.cadence_menu,
+            &mut self.pay.people_menu, &mut self.retirement.scenario_menu,
+            &mut self.settings.currency_menu, &mut self.settings.lock_menu,
+        ] {
+            list.close();
+        }
     }
 
     /// Closes the palette and goes to `place`, landing at once wherever that is.
@@ -190,14 +239,14 @@ fn on_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if ev.mods != Mods::default() {
         return false;
     }
-    let p = &mut s.goto;
     let step = match ev.key {
         Key::Down => 1,
         Key::Up => -1,
         Key::Enter => 0,
         _ => return false,
     };
-    let found = matches(&p.query.text);
+    let found = s.places(&s.goto.query.text);
+    let p = &mut s.goto;
     if step == 0 {
         // Nothing found: Return does nothing (and doesn't reach the page).
         if let Some(place) = found.get(p.at).copied().filter(|_| !tx.key_repeat()) {
@@ -217,7 +266,7 @@ pub fn view(s: &App, cx: &Cx<App>, k: &Kit, layer: &mut Vec<El>) {
         return;
     }
     let (window_w, window_h) = cx.window_size();
-    let found = matches(&p.query.text);
+    let found = s.places(&p.query.text);
     let input = TextInput::new(&p.query).plain().width(None).height(FIELD_H).text_style(theme::body(16.0, 450.0, 22.0))
         .label("Go to a page or tab").placeholder("Go to a page or tab")
         .leading_icon(&icons::SEARCH).leading_icon_size(17.0)
