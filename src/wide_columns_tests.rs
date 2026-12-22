@@ -17,7 +17,7 @@ const LONG: &str = "of the long and winding kind";
 const SCENES: &[&str] = &[
     "overview-month", "networth-overview", "networth-compare-year", "networth-places", "networth-snapshots", "networth-saved",
     "networth-holdings", "networth-holdings-kind", "networth-holdings-metals", "expenses-spending", "expenses-payees",
-    "expenses-grid-cents", "cashflow", "cashflow-ahead", "projections-places", "pay", "retirement-couple",
+    "expenses-grid-cents", "expenses-grid-rolling", "cashflow", "cashflow-ahead", "projections-places", "pay", "retirement-couple",
 ];
 
 /// Where each tier begins, and the owner's window at the largest text.

@@ -203,9 +203,10 @@ struct GridFit {
 
 impl GridFit {
     /// Beside the charts the list is narrower than the page. The months close up to what their
-    /// figures need there, so a year still shows whole; figures too wide for that keep their
-    /// room and the grid scrolls, rather than run into each other.
-    fn new(k: &Kit, grid: &Grid, style: &rune_kit::TableStyle, layout: crate::ui::Layout) -> GridFit {
+    /// figures and headings (`titles`) need there, so a year still shows whole; ones too wide
+    /// for that (off the calendar a heading carries its year) keep their room and the grid
+    /// scrolls, rather than run into each other or be cut.
+    fn new(k: &Kit, grid: &Grid, titles: &[String], style: &rune_kit::TableStyle, layout: crate::ui::Layout) -> GridFit {
         if !layout.wide() {
             return GridFit { category: GRID_CATEGORY_MIN, months: vec![GRID_MONTH_MIN; grid.buckets.len()], total: GRID_TOTAL_MIN, pad: style.cell_pad };
         }
@@ -215,10 +216,12 @@ impl GridFit {
             false => MoneyText::new(*m, "").compact_if_huge().whole(),
         }.shown();
         let widest = |all: &mut dyn Iterator<Item = &Money>, font| crate::ui::layout::widest_figure(all.map(figure), font);
+        let head = |t: &str| crate::ui::layout::text_width(t, style.header_font) + 1.0;
         let month = |i: usize| widest(&mut grid.rows.iter().filter_map(|r| r.months.get(i)), k.ty.text_small)
-            .max(widest(&mut grid.months.get(i).into_iter(), k.ty.text_small_medium));
+            .max(widest(&mut grid.months.get(i).into_iter(), k.ty.text_small_medium))
+            .max(titles.get(i).map_or(0.0, |t| head(t)));
         let months = (0..grid.buckets.len()).map(|i| (month(i) + 2.0 * pad).max(42.0)).collect();
-        let total = widest(&mut grid.rows.iter().map(|r| &r.total).chain([&grid.total]), k.ty.text_small_medium);
+        let total = widest(&mut grid.rows.iter().map(|r| &r.total).chain([&grid.total]), k.ty.text_small_medium).max(head("Total"));
         GridFit { category: 96.0, months, total: (total + 2.0 * pad).max(50.0), pad }
     }
 
@@ -238,7 +241,12 @@ pub fn grid(s: &App, d: &Data, k: &Kit, w: &Window, width: f32, layout: crate::u
     let mut on_card = k.clone();
     on_card.c.bg_base = card_fill(k);
     let mut style = theme::table_style(&on_card);
-    let fit = GridFit::new(k, &grid, &style, layout);
+    let calendar = w.choice.is_calendar();
+    // Off the calendar a heading carries its year: Nov ’25 and Nov ’26 are both there.
+    let titles: Vec<String> = grid.buckets.iter()
+        .map(|b| if calendar { b.from.month_short().to_owned() } else { format!("{} \u{2019}{:02}", b.from.month_short(), b.from.year().rem_euclid(100)) })
+        .collect();
+    let fit = GridFit::new(k, &grid, &titles, &style, layout);
     style.cell_pad = fit.pad;
     let names: Rc<Vec<String>> = Rc::new(grid.rows.iter().map(|r| category_label(d, r.category)).collect());
     let ids: Rc<Vec<String>> =
@@ -260,10 +268,7 @@ pub fn grid(s: &App, d: &Data, k: &Kit, w: &Window, width: f32, layout: crate::u
     .scroll_bar(true)
     .frozen_columns(1)
     .column(TableColumn::new("category", "Category").flex(1.4).min(fit.category).resizable(false));
-    let calendar = w.choice.is_calendar();
-    for (m, b) in grid.buckets.iter().enumerate() {
-        // Off the calendar a heading carries its year: Nov ’25 and Nov ’26 are both there.
-        let title = if calendar { b.from.month_short().to_owned() } else { format!("{} \u{2019}{:02}", b.from.month_short(), b.from.year().rem_euclid(100)) };
+    for (m, title) in titles.into_iter().enumerate() {
         table = table.column(TableColumn::new(format!("m{m}"), title).flex(1.0).min(fit.months.get(m).copied().unwrap_or(GRID_MONTH_MIN)).align(Align::End).resizable(false));
     }
     table = table

@@ -90,6 +90,11 @@ fn last_words(p: &payees::PayeeRow, multi_year: bool) -> String {
     if multi_year { p.last.short() } else { format!("{} {}", p.last.month_short(), p.last.day()) }
 }
 
+/// A payee's share of the period's spending ("—" when that comes to nothing or less).
+fn share_words(r: &Payees, spent: crate::model::Money) -> String {
+    r.share_tenths(spent).map_or_else(|| "\u{2014}".to_owned(), crate::model::income::rate_words)
+}
+
 /// The columns beside the charts, where the list is narrower than the page: every figure (the
 /// total's too) has the room it needs, which comes off the bars first and then the names.
 fn fitted(k: &Kit, sym: &str, r: &Payees, versus: &str, multi_year: bool, width: f32) -> Columns {
@@ -102,6 +107,8 @@ fn fitted(k: &Kit, sym: &str, r: &Payees, versus: &str, multi_year: bool, width:
     let spent = |m| MoneyText::new(m, sym).compact_if_huge().shown();
     let change = |m| MoneyText::new(m, sym).change().compact_if_huge().shown();
     let last = MONTHS.iter().map(|m| text_width(&format!("{m} 30{}", if multi_year { ", 2026" } else { "" }), theme::tabular(k.ty.ui))).fold(0.0, f32::max);
+    // A refund can make a share far below zero, or put the others far over 100%.
+    let share = widest_figure(r.rows.iter().map(|p| share_words(r, p.spent)).chain(["100%".to_owned()]), k.ty.ui);
     let changes = match r.change {
         Some(c) => GAP + widest_figure(r.rows.iter().filter_map(|p| p.change).chain([c]).map(change), k.ty.ui_medium).max(head(versus)),
         None => 0.0,
@@ -112,7 +119,7 @@ fn fitted(k: &Kit, sym: &str, r: &Payees, versus: &str, multi_year: bool, width:
         110.0,
         GAP + figure(&r.bills.to_string()).max(head("Bills")),
         GAP + last.max(head("Last bill")),
-        GAP + figure("100.0%").max(head("Share")),
+        GAP + share.max(head("Share")),
         GAP + widest_figure(r.rows.iter().map(|p| spent(p.spent)).chain([spent(r.total)]), k.ty.ui_medium).max(head("Spent") + SORT_W),
         changes,
     ];
@@ -211,8 +218,7 @@ pub fn list(s: &App, d: &Data, k: &Kit, w: &Window, r: Payees, width: f32, layou
                     Cell::el(row().w_full().items_center().pl(11.0).a11y_hidden().child(rune::el().w_frac(ratio).h(6.0).radius(3.0).fill(ink)))
                 }
                 "share" => {
-                    let words = cells.share_tenths(p.spent).map_or_else(|| "\u{2014}".to_owned(), crate::model::income::rate_words);
-                    Cell::el(text(words).font(theme::tabular(k.ty.ui)).color(k.c.text_base).align(Align::End).w_full())
+                    Cell::el(text(share_words(&cells, p.spent)).font(theme::tabular(k.ty.ui)).color(k.c.text_base).align(Align::End).w_full())
                 }
                 "spent" => Cell::el(MoneyText::new(p.spent, &sym).compact_if_huge().style(k.ty.ui_medium).build(k).w_full()),
                 "change" => match p.change {

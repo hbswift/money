@@ -5,9 +5,11 @@ use rune::{Env, Runtime};
 
 use crate::app::{App, Route};
 use crate::model::household::household;
-use crate::model::{BillId, Date, demo, demo_more};
+use crate::model::{BillId, Date, Money, demo, demo_more};
 use crate::model::expenses::Period;
+use crate::model::periods::Choice;
 use crate::testutil::frames;
+use crate::ui::theme::TextSize;
 
 fn wide(app: App, size: (f32, f32)) -> Runtime<App> {
     let mut rt = crate::rune_app().init(move || app).headless_runtime(size, Env::new(false, 1.0));
@@ -101,13 +103,12 @@ fn double_click(what: &str, app: App, size: (f32, f32)) {
 /// Typing a search that finds less moves nothing.
 #[test]
 fn export_csv_is_never_left_alone_on_a_second_line() {
-    let payees = ("payees", (|| {
-        let mut s = App::scene(household(), Route::Expenses);
-        s.set_lower_tab(2);
-        s
-    }) as fn() -> App);
+    let payees: [Setup; 2] = [
+        ("payees", || payees_of(household())),
+        ("payees of a tagged book", || payees_of(demo_more::tagged())),
+    ];
     std::thread::scope(|scope| {
-        for (what, app) in LISTS.iter().copied().chain([payees]) {
+        for (what, app) in LISTS.iter().copied().chain(payees) {
             scope.spawn(move || {
                 let mut lines = Vec::new();
                 for width in (1549..1960).step_by(25) {
@@ -125,9 +126,13 @@ fn export_csv_is_never_left_alone_on_a_second_line() {
                     assert!((middle(filter) - middle(search)).abs() < 1.5, "{what}: the filters together");
                     lines.push(middle(search) > tabs[1] + tabs[3]);
                     let before = head(&rt);
-                    rt.state.expenses.search = rune::TextEdit::new("zz");
-                    rt.state.expenses.payee_search = rune::TextEdit::new("zz");
+                    rt.update(|s, _| {
+                        s.expenses.search = rune::TextEdit::new("zz");
+                        s.expenses.payee_search = rune::TextEdit::new("zz");
+                    });
                     frames(&mut rt, 20);
+                    let none = if rt.state.expenses.payees_tab { "expenses/payees/none" } else { "expenses/bills/none" };
+                    assert!(rt.find(none).is_some(), "{what}: the search finds nothing");
                     assert_eq!(before, head(&rt), "{what}: a search");
                 }
                 // One line as soon as there is room for it.
@@ -135,6 +140,79 @@ fn export_csv_is_never_left_alone_on_a_second_line() {
             });
         }
     });
+}
+
+fn payees_of(d: crate::model::Data) -> App {
+    let mut s = App::scene(d, Route::Expenses);
+    s.set_lower_tab(2);
+    s
+}
+
+/// Payees draws no Tags control, so a book's tags don't take its header to two lines.
+#[test]
+fn a_tagged_books_payees_keep_one_line_as_long_as_any_books() {
+    let lines = |d: fn() -> crate::model::Data| -> Vec<bool> {
+        (1549..1960).step_by(50).map(|width| {
+            let rt = wide(payees_of(d()), (width as f32, 900.0));
+            rect(&rt, "expenses/payees/search")[1] > rect(&rt, "expenses/lower-tabs")[1] + 20.0
+        }).collect()
+    };
+    let [tagged, plain] = std::thread::scope(|scope| [demo_more::tagged as fn() -> _, demo::data].map(|d| scope.spawn(move || lines(d))).map(|t| t.join().unwrap_or_else(|_| panic!("a width"))));
+    assert_eq!(tagged, plain);
+}
+
+/// A refund can make a share far below nothing, and the ones above it far over 100%: each is
+/// whole in its cell, its minus too.
+#[test]
+fn a_share_far_below_zero_keeps_its_minus() {
+    for (size, zoom) in [((1549.0, 1100.0), TextSize::Default), ((2316.0, 1417.0), TextSize::Largest)] {
+        let mut d = household();
+        let (bills, today) = (d.bills.clone(), demo::today());
+        d.bills = bills.into_iter().filter(|b| b.date.year() == today.year() && b.date <= today).take(2).collect();
+        for (b, (payee, amount)) in d.bills.iter_mut().zip([("Costco", 40_000), ("Hardware refund", -39_900)]) {
+            b.payee = payee.into();
+            b.amount = Money::from_units(amount);
+        }
+        let mut s = payees_of(d);
+        s.text_size = zoom;
+        let rt = wide(s, size);
+        for share in ["40000.0%", "\u{2212}39900.0%"] {
+            let e = rt.elements().into_iter().find(|e| e.text.as_deref() == Some(share)).unwrap_or_else(|| panic!("{share}"));
+            let drawn = e.text_size.map_or(0.0, |s| s[0]);
+            assert!(drawn <= e.rect[2] + 0.5 && e.visible[2] >= e.rect[2] - 0.5, "{share} at {size:?}: {drawn} in {}", e.rect[2]);
+        }
+    }
+}
+
+/// Off the calendar a month's heading carries its year, which tells Nov ’25 from Nov ’26: no
+/// heading is cut, and the note says the grid scrolls exactly when it does.
+#[test]
+fn a_grid_off_the_calendar_names_every_month_in_full() {
+    let sizes = [((1549.0, 1100.0), TextSize::Default), ((1750.0, 1100.0), TextSize::Default), ((2316.0, 1417.0), TextSize::Largest)];
+    for (choice, months) in [(Choice::Last12, 13), (Choice::Last12Full, 12)] {
+        for (size, text) in sizes {
+            let mut s = App::scene(household(), Route::Expenses);
+            s.text_size = text;
+            s.set_spending_period(choice);
+            s.set_lower_tab(1);
+            let rt = wide(s, size);
+            let what = format!("{choice:?} at {size:?}");
+            let all = rt.elements();
+            let grid = all.iter().position(|e| e.key.as_deref() == Some("expenses/grid"));
+            let inside = |i: usize| std::iter::successors(Some(i), |i| all[*i].parent).any(|j| Some(j) == grid);
+            let heads: Vec<_> = all.iter().enumerate().filter(|(i, e)| e.key.as_deref() == Some("title") && inside(*i)).map(|(_, e)| e).collect();
+            assert_eq!(heads.len(), months + 2, "{what}");
+            let cut: Vec<_> = heads.iter().filter(|e| e.text_cut).map(|e| e.text.clone()).collect();
+            assert!(cut.is_empty(), "{what}: {cut:?} cut");
+            for title in if months == 13 { ["Nov \u{2019}25", "Nov \u{2019}26"] } else { ["Nov \u{2019}25", "Oct \u{2019}26"] } {
+                assert!(heads.iter().any(|e| e.text.as_deref() == Some(title)), "{what}: {title}");
+            }
+            let list = rect(&rt, "expenses/grid");
+            let last = heads.iter().map(|e| e.rect[0] + e.rect[2]).fold(0.0, f32::max);
+            let note = all.iter().any(|e| e.text.as_deref().is_some_and(|t| t.contains("Scroll sideways")));
+            assert_eq!(note, last > list[0] + list[2] + 0.5, "{what}: the note, with Total ending at {last} of {list:?}");
+        }
+    }
 }
 
 /// Beside the charts a year's grid shows every month and the total, without scrolling.

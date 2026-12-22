@@ -54,7 +54,8 @@ pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &crate::model::
             s.open_csv_export(Some(from));
         })
         .build(k).key("expenses/export-csv");
-    let tags = (!ui.tags.is_active()).then(|| super::tags::menu(s, k, layer, w)).flatten();
+    // Payees has no Tags control, so it takes no room there.
+    let tags = (!ui.tags.is_active() && !ui.payees_tab).then(|| super::tags::menu(s, k, layer, w)).flatten();
     // Wide: one row (tabs, count, spacer, filters, Export CSV). Compact: tabs and Export on
     // the first line, the count and filters on the second (77), as they are beside the charts
     // when one line can't hold them.
