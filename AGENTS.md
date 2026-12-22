@@ -298,6 +298,9 @@ MONEY_TEXT_SIZE=largest scripts/snaps.sh [prefix]       # any scene at another t
   worth: switch Overview / Accounts / Snapshots 3.1 ms median (9.9 ms worst), drill
   Liquid / Review / Overview 2.3 ms median (4.5 ms worst), Update balances keystroke 2.9 ms
   median (3.5 ms worst), hover history chart 2.2 ms median (2.5 ms worst).
+  After the large-window layouts, Escape and Go to (2026-12-21): within noise (switching
+  screens 5.4 ms median, 17 ms worst; a keystroke in Add bill 3.5 ms, in Update balances 2.9
+  ms, in a 40-year rate 6.9 ms; Cash flow's Income 12.7 ms).
   Headless numbers leave out GPU upload and presentation. Nothing is
   cached; if a screen gets slow, cache derived data with `rune::Selector` (Rune README,
   "Derived data and reactive regions") rather than per frame.
