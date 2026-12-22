@@ -1067,6 +1067,7 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 | `expenses-spending`, `expenses-period-menu`, `-rolling`, `-comparison`, `-dates`, `-invalid`, `-empty` (each `expenses-period-…`) | `model::household` (Home, Nov 20, 2026): window 13, Spending in 2026; 61–66: the period menu, the last 12 months, "Which dates are compared?" open, Choose dates, a reversed end, Jan – Mar 2024 with nothing in it |
 | `expenses-period-full-months`, `-fixed`, `-one-day`, `-leap`, `-no-prior`, `-first-month`, `-tags`, `-utilities`, `-refund`, `-long`, `-date-incomplete`, `-filter-empty`, `-rollover`, `-outside` (each `expenses-period-…`) | B10's other states: 12 full months; fixed dates the next day; one day; from Feb 29, 2028; no earlier period; tracking began inside the period; a tag; utilities only; a net refund; 36 months (the chart scrolls); an incomplete Through; no tag match; the day after (a moving period moves); a bill added outside one day with no bill (the notice and Show bill above the empty state) |
 | `expenses-payees`, `-list`, `-costco`, `-search-empty` (each `expenses-payees…`), and `-no-bills`, `-unnamed`, `-spelling`, `-net-refund`, `-ascending`, `-filtered`, `-no-prior`, `-tags`, `-empty-drill`, `-overflow` | 57–60: the Payees tab (58 is the same page scrolled: render a tall window), Costco's 14 bills under its chip, a search with no match; and B9's other states |
+| `expenses-grid-rolling` | Month by category over the last 12 months: 13 months, each heading with its year |
 | `expenses-budget-edit-next-year` | Set budgets for 2027 on Nov 20, 2026: "In 2026" counts bills through today over the months elapsed (a $900 Gas bill dated Dec 15 left out) |
 | `expenses-budget-month`, `-year`, `-grid`, `-empty`, `-edit` (each `expenses-budget-…`), and `-invalid`, `-all-under`, `-over`, `-exact`, `-refund`, `-no-bills`, `-yearly-only`, `-partial`, `-bills`, `-bills-no-bills`, `-bills-ahead`, `-remove-last`, `-long` | 14–18: Budgets this month, this year, the grid, none yet, Set budgets; and B1's other states (`-bills`: Gas's November bill on Spending under its chip; `-bills-no-bills`: the same drill in a book with no bills at all; `-bills-ahead`: Gas's January 2027, a month that hasn't begun, on its first day) |
 | `expenses-recurring`, `-first`, `-repeat`, `-log`, `-match`, `-loan-setup`, `-loan-due` (each `expenses-recurring…`), `expenses-linked-bills`, `expenses-mortgage-bill` | 23–27, 73, 74, 79, 80: reminders with Water due; no reminders yet with bills to repeat; Repeat a bill; Log bill prefilled; a Nov 3 bill that may match; a loan reminder from the EdLoan bill; the student loan due; the bill list with "Pays …" lines (render tall); Edit bill on the mortgage payment |
@@ -3000,6 +3001,10 @@ are narrower than the page they came from, so there, and only there (`Layout::wi
 - `src/wide_columns_tests.rs` renders every view with a side column at the start of each tier
   and at the largest text, with long names, nine-digit franc amounts and long quantities, and
   fails on text over its neighbour, cut or clipped: add a new such view to its `SCENES`.
+- **Council round 3**: Month by category's months also fit their headings, which off the
+  calendar carry the year ("Nov ’25"), so those periods may scroll; Payees' Share fits the
+  widest share shown (a refund can make it −39900.0%); and Schedules emptied during a drill
+  from Next 12 months keeps the way back (Escape and the link), as when every one has ended.
 - **Known, the same at every size:** Projections' monthly cells clip a long amount behind a wide
   symbol (`CHF`), and an account page's holdings cut a long quantity or value.
 
