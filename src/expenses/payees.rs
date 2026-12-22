@@ -72,8 +72,57 @@ pub fn count_words(r: &Payees) -> String {
     crate::model::book::plural(r.rows.len(), "payee")
 }
 
+/// The table's columns in points: payee, bills, last bill, the bar, share, spent, change.
+type Columns = [f32; 7];
+/// The width a sort arrow takes in a heading.
+const SORT_W: f32 = 18.0;
+const BAR_MIN_W: f32 = 40.0;
+
+/// Column `i` at its measured width beside the charts, else by weight.
+fn track(c: TableColumn, columns: Option<Columns>, i: usize, weight: f32, min: f32) -> TableColumn {
+    match columns {
+        Some(widths) => c.width(widths[i]).min(widths[i].min(min)),
+        None => c.flex(weight).min(min),
+    }
+}
+
+fn last_words(p: &payees::PayeeRow, multi_year: bool) -> String {
+    if multi_year { p.last.short() } else { format!("{} {}", p.last.month_short(), p.last.day()) }
+}
+
+/// The columns beside the charts, where the list is narrower than the page: every figure (the
+/// total's too) has the room it needs, which comes off the bars first and then the names.
+fn fitted(k: &Kit, sym: &str, r: &Payees, versus: &str, multi_year: bool, width: f32) -> Columns {
+    use crate::ui::layout::{text_width, tracks, widest_figure};
+    // Between a figure and the column before it.
+    const GAP: f32 = 12.0;
+    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    let head = |t: &str| text_width(t, theme::body(12.0, 475.0, 17.0));
+    let figure = |t: &str| text_width(t, theme::tabular(k.ty.ui_medium));
+    let spent = |m| MoneyText::new(m, sym).compact_if_huge().shown();
+    let change = |m| MoneyText::new(m, sym).change().compact_if_huge().shown();
+    let last = MONTHS.iter().map(|m| text_width(&format!("{m} 30{}", if multi_year { ", 2026" } else { "" }), theme::tabular(k.ty.ui))).fold(0.0, f32::max);
+    let changes = match r.change {
+        Some(c) => GAP + widest_figure(r.rows.iter().filter_map(|p| p.change).chain([c]).map(change), k.ty.ui_medium).max(head(versus)),
+        None => 0.0,
+    };
+    // The bars give way first, then the names.
+    let needs = [
+        BAR_MIN_W,
+        110.0,
+        GAP + figure(&r.bills.to_string()).max(head("Bills")),
+        GAP + last.max(head("Last bill")),
+        GAP + figure("100.0%").max(head("Share")),
+        GAP + widest_figure(r.rows.iter().map(|p| spent(p.spent)).chain([spent(r.total)]), k.ty.ui_medium).max(head("Spent") + SORT_W),
+        changes,
+    ];
+    let shares = [1.55, 1.92, 0.46, 0.83, 0.58, 0.96, if r.change.is_some() { 1.04 } else { 0.0 }];
+    let t = tracks(width - 16.0, &shares, &needs);
+    [t[1], t[2], t[3], t[0], t[4], t[5], t[6]]
+}
+
 /// The ranking table, its pinned total and the note under it; or the empty states.
-pub fn list(s: &App, d: &Data, k: &Kit, w: &Window, r: Payees, width: f32) -> El {
+pub fn list(s: &App, d: &Data, k: &Kit, w: &Window, r: Payees, width: f32, layout: crate::ui::Layout) -> El {
     let ui = &s.expenses;
     let sym = s.symbol().to_owned();
     let within = match w.year() { Some(y) => format!("in {y}"), None => "in this period".to_owned() };
@@ -121,6 +170,7 @@ pub fn list(s: &App, d: &Data, k: &Kit, w: &Window, r: Payees, width: f32) -> El
     let (cells, ids) = (rows.clone(), rows.clone());
     let ink = theme::book_ink(k, s.book_color()).alpha(0.86);
     let multi_year = rows.rows.iter().any(|p| p.last.year() != w.full.to.year()) || w.full.from.year() != w.full.to.year();
+    let columns = layout.wide().then(|| fitted(k, s.symbol(), &rows, &versus, multi_year, width));
     let mut table = Table::new(
         |s: &App| &s.expenses.payees,
         |s: &mut App| &mut s.expenses.payees,
@@ -128,16 +178,16 @@ pub fn list(s: &App, d: &Data, k: &Kit, w: &Window, r: Payees, width: f32) -> El
         move |_: &App, i| Cow::Owned(ids.rows.get(i).map(|p| format!("payee-{}", p.key)).unwrap_or_default()),
     )
     .name("Payees").style(style)
-    .column(TableColumn::new("payee", "Payee").flex(if compact { 1.63 } else { 1.92 }).min(110.0).resizable(false))
-    .column(TableColumn::new("bills", "Bills").flex(if compact { 0.38 } else { 0.46 }).min(36.0).align(Align::End).resizable(false));
+    .column(track(TableColumn::new("payee", "Payee"), columns, 0, if compact { 1.63 } else { 1.92 }, 110.0).resizable(false))
+    .column(track(TableColumn::new("bills", "Bills"), columns, 1, if compact { 0.38 } else { 0.46 }, 36.0).align(Align::End).resizable(false));
     if !compact {
-        table = table.column(TableColumn::new("last", "Last bill").flex(0.83).min(64.0).align(Align::End).resizable(false))
-            .column(TableColumn::new("bar", "").label("Share of spending").flex(1.55).min(40.0).resizable(false))
-            .column(TableColumn::new("share", "Share").flex(0.58).min(50.0).align(Align::End).resizable(false));
+        table = table.column(track(TableColumn::new("last", "Last bill"), columns, 2, 0.83, 64.0).align(Align::End).resizable(false))
+            .column(track(TableColumn::new("bar", "").label("Share of spending"), columns, 3, 1.55, BAR_MIN_W).resizable(false))
+            .column(track(TableColumn::new("share", "Share"), columns, 4, 0.58, 50.0).align(Align::End).resizable(false));
     }
-    table = table.column(TableColumn::new("spent", "Spent").flex(if compact { 0.82 } else { 0.96 }).min(80.0).align(Align::End).sortable().resizable(false));
+    table = table.column(track(TableColumn::new("spent", "Spent"), columns, 5, if compact { 0.82 } else { 0.96 }, 80.0).align(Align::End).sortable().resizable(false));
     if has_change {
-        table = table.column(TableColumn::new("change", versus).flex(if compact { 0.86 } else { 1.04 }).min(80.0).align(Align::End).resizable(false));
+        table = table.column(track(TableColumn::new("change", versus), columns, 6, if compact { 0.86 } else { 1.04 }, 80.0).align(Align::End).resizable(false));
     }
     let table = table
         .column(TableColumn::new("open", "").label("Show bills").width(16.0).min(12.0).resizable(false))
@@ -153,7 +203,7 @@ pub fn list(s: &App, d: &Data, k: &Kit, w: &Window, r: Payees, width: f32) -> El
                 }
                 "bills" => Cell::el(text(p.bills.to_string()).font(theme::tabular(k.ty.ui)).color(k.c.text_base).align(Align::End).w_full()),
                 "last" => {
-                    let words = if multi_year { p.last.short() } else { format!("{} {}", p.last.month_short(), p.last.day()) };
+                    let words = last_words(p, multi_year);
                     Cell::el(text(words).font(theme::tabular(k.ty.ui)).color(k.c.text_muted).align(Align::End).w_full())
                 }
                 "bar" => {
@@ -186,20 +236,27 @@ pub fn list(s: &App, d: &Data, k: &Kit, w: &Window, r: Payees, width: f32) -> El
         .h(height);
     let total_words = if count == 1 { "1 payee".to_owned() } else { format!("All {count} payees") };
     // The total keeps the table's tracks, so its figures sit under their columns.
-    let cell = |weight: f32, child: El| row().grow(weight).w(0.0).min_w(0.0).justify_end().child(child);
+    let sized = |i: usize, weight: f32| match columns {
+        Some(c) => row().w(c[i]),
+        None => row().grow(weight).w(0.0),
+    };
+    let cell = |i: usize, weight: f32, child: El| sized(i, weight).min_w(0.0).justify_end().child(child);
     let strong = |words: String| text(words).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base).single_line();
     let mut total = row().key("expenses/payees/total").w_full().h(row_h).items_center()
         .fill(theme::tint(k)).radius(8.0)
         .label(format!("{total_words}, {} bills, {}", rows.bills, rows.total.format(s.symbol())))
-        .child(row().grow(if compact { 1.63 } else { 1.92 }).w(0.0).min_w(0.0).pl(7.0).child(text(total_words).font(k.ty.ui_medium).color(k.c.text_base).single_line()))
-        .child(cell(if compact { 0.38 } else { 0.46 }, strong(rows.bills.to_string())));
+        .child(sized(0, if compact { 1.63 } else { 1.92 }).min_w(0.0).pl(7.0).child(text(total_words).font(k.ty.ui_medium).color(k.c.text_base).single_line()))
+        .child(cell(1, if compact { 0.38 } else { 0.46 }, strong(rows.bills.to_string())));
     if !compact {
         let share = if rows.total.is_positive() { "100%".to_owned() } else { String::new() };
-        total = total.child(rune::el().grow(0.83 + 1.55).w(0.0)).child(cell(0.58, strong(share)));
+        total = total.child(match columns {
+            Some(c) => rune::el().w(c[2] + c[3]),
+            None => rune::el().grow(0.83 + 1.55).w(0.0),
+        }).child(cell(4, 0.58, strong(share)));
     }
-    total = total.child(cell(if compact { 0.82 } else { 0.96 }, MoneyText::new(rows.total, s.symbol()).compact_if_huge().style(k.ty.ui_medium).build(k)));
+    total = total.child(cell(5, if compact { 0.82 } else { 0.96 }, MoneyText::new(rows.total, s.symbol()).compact_if_huge().style(k.ty.ui_medium).build(k)));
     if let Some(c) = rows.change {
-        total = total.child(cell(if compact { 0.86 } else { 1.04 }, MoneyText::new(c, s.symbol()).change().good_when_down().compact_if_huge().style(k.ty.ui_medium).build(k)));
+        total = total.child(cell(6, if compact { 0.86 } else { 1.04 }, MoneyText::new(c, s.symbol()).change().good_when_down().compact_if_huge().style(k.ty.ui_medium).build(k)));
     }
     total = total.child(rune::el().w(16.0));
     let only_blank = rows.rows.len() == 1 && rows.rows[0].key.is_empty();

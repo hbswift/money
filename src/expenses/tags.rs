@@ -32,6 +32,9 @@ fn facts(s: &App, t: &TagInfo) -> String {
 
 /// The toolbar's Tags control: tick tags to filter everything on the screen. `None` while the
 /// book has no tags.
+/// How wide the closed control is with no tag chosen.
+pub const MENU_W: f32 = 80.0;
+
 pub fn menu(s: &App, k: &Kit, layer: &mut Vec<El>, w: &crate::model::spending::Window) -> Option<El> {
     let ui = &s.expenses;
     if !s.data.bills.iter().any(|b| !b.tags.is_empty()) {

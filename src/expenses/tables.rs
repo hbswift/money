@@ -193,17 +193,53 @@ const GRID_CATEGORY_MIN: f32 = 116.0;
 const GRID_MONTH_MIN: f32 = 56.0;
 const GRID_TOTAL_MIN: f32 = 60.0;
 
-/// Whether the grid's columns don't fit in `width` points, so it scrolls sideways.
-pub fn grid_scrolls(width: f32, months: usize) -> bool {
-    width < GRID_CATEGORY_MIN + months as f32 * GRID_MONTH_MIN + GRID_TOTAL_MIN
+/// The least each column takes: category, each month, the total; and the room inside a cell.
+struct GridFit {
+    category: f32,
+    months: Vec<f32>,
+    total: f32,
+    pad: f32,
+}
+
+impl GridFit {
+    /// Beside the charts the list is narrower than the page. The months close up to what their
+    /// figures need there, so a year still shows whole; figures too wide for that keep their
+    /// room and the grid scrolls, rather than run into each other.
+    fn new(k: &Kit, grid: &Grid, style: &rune_kit::TableStyle, layout: crate::ui::Layout) -> GridFit {
+        if !layout.wide() {
+            return GridFit { category: GRID_CATEGORY_MIN, months: vec![GRID_MONTH_MIN; grid.buckets.len()], total: GRID_TOTAL_MIN, pad: style.cell_pad };
+        }
+        let pad = 4.0;
+        let figure = |m: &Money| match small(*m) {
+            true => MoneyText::new(*m, "").compact_if_huge(),
+            false => MoneyText::new(*m, "").compact_if_huge().whole(),
+        }.shown();
+        let widest = |all: &mut dyn Iterator<Item = &Money>, font| crate::ui::layout::widest_figure(all.map(figure), font);
+        let month = |i: usize| widest(&mut grid.rows.iter().filter_map(|r| r.months.get(i)), k.ty.text_small)
+            .max(widest(&mut grid.months.get(i).into_iter(), k.ty.text_small_medium));
+        let months = (0..grid.buckets.len()).map(|i| (month(i) + 2.0 * pad).max(42.0)).collect();
+        let total = widest(&mut grid.rows.iter().map(|r| &r.total).chain([&grid.total]), k.ty.text_small_medium);
+        GridFit { category: 96.0, months, total: (total + 2.0 * pad).max(50.0), pad }
+    }
+
+    /// Whether the columns don't fit in `width` points, so the grid scrolls sideways.
+    fn scrolls(&self, width: f32) -> bool {
+        width < self.category + self.months.iter().sum::<f32>() + self.total
+    }
 }
 
 /// Spending by category (rows) and month (columns), with totals: the kit table, so it scrolls
 /// sideways under a pinned category column when the window is narrow. `width` is about how wide
 /// the section's body is; when the months don't fit, the heading says the table scrolls.
-pub fn grid(s: &App, d: &Data, k: &Kit, w: &Window, width: f32) -> El {
+pub fn grid(s: &App, d: &Data, k: &Kit, w: &Window, width: f32, layout: crate::ui::Layout) -> El {
     let grid: Rc<Grid> = Rc::new(d.grid_in(w, s.expenses.scope));
     let n_months = grid.buckets.len();
+    // The pinned column and sticky header paint the kit's base fill; make it the card's.
+    let mut on_card = k.clone();
+    on_card.c.bg_base = card_fill(k);
+    let mut style = theme::table_style(&on_card);
+    let fit = GridFit::new(k, &grid, &style, layout);
+    style.cell_pad = fit.pad;
     let names: Rc<Vec<String>> = Rc::new(grid.rows.iter().map(|r| category_label(d, r.category)).collect());
     let ids: Rc<Vec<String>> =
         Rc::new(grid.rows.iter().map(|r| format!("cat-{}", r.category)).chain(["total".to_owned()]).collect());
@@ -223,15 +259,15 @@ pub fn grid(s: &App, d: &Data, k: &Kit, w: &Window, width: f32) -> El {
     .scroll_wide(true)
     .scroll_bar(true)
     .frozen_columns(1)
-    .column(TableColumn::new("category", "Category").flex(1.4).min(GRID_CATEGORY_MIN).resizable(false));
+    .column(TableColumn::new("category", "Category").flex(1.4).min(fit.category).resizable(false));
     let calendar = w.choice.is_calendar();
     for (m, b) in grid.buckets.iter().enumerate() {
         // Off the calendar a heading carries its year: Nov ’25 and Nov ’26 are both there.
         let title = if calendar { b.from.month_short().to_owned() } else { format!("{} \u{2019}{:02}", b.from.month_short(), b.from.year().rem_euclid(100)) };
-        table = table.column(TableColumn::new(format!("m{m}"), title).flex(1.0).min(GRID_MONTH_MIN).align(Align::End).resizable(false));
+        table = table.column(TableColumn::new(format!("m{m}"), title).flex(1.0).min(fit.months.get(m).copied().unwrap_or(GRID_MONTH_MIN)).align(Align::End).resizable(false));
     }
     table = table
-        .column(TableColumn::new("total", "Total").flex(1.15).min(GRID_TOTAL_MIN).align(Align::End).resizable(false))
+        .column(TableColumn::new("total", "Total").flex(1.15).min(fit.total).align(Align::End).resizable(false))
         .cell(move |s: &App, i, col| {
             let k = &kit;
             let total_row = i >= g.rows.len();
@@ -258,15 +294,12 @@ pub fn grid(s: &App, d: &Data, k: &Kit, w: &Window, width: f32) -> El {
             let exact = amount.format(s.symbol());
             Cell::el(value.w_full().help(exact.clone()).label(exact))
         });
-    // The pinned column and sticky header paint the kit's base fill; make it the card's.
-    let mut on_card = k.clone();
-    on_card.c.bg_base = card_fill(k);
-    let table = table.style(theme::table_style(&on_card)).build(s, &on_card).h(height);
+    let table = table.style(style).build(s, &on_card).h(height);
     let mut rounded = format!("Rounded to whole {}", s.symbol());
     if selected != Some(grid.rows.len()) {
         rounded.push_str(&format!(" · Total {}", grid.total.format(s.symbol())));
     }
-    let note = if grid_scrolls(width, n_months) {
+    let note = if fit.scrolls(width) {
         row()
             .key("expenses/grid/scrolls")
             .gap(4.0)

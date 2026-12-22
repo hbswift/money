@@ -96,6 +96,60 @@ fn double_click(what: &str, app: App, size: (f32, f32)) {
     assert_eq!(rt.state.expenses.form.as_ref().and_then(|f| f.editing), Some(id), "{what}: the second press opens it");
 }
 
+/// The list's controls are on one line, or when they don't fit there on two (Export CSV across
+/// from the tabs, the count and the filters under them): never Export CSV alone on a second.
+/// Typing a search that finds less moves nothing.
+#[test]
+fn export_csv_is_never_left_alone_on_a_second_line() {
+    let payees = ("payees", (|| {
+        let mut s = App::scene(household(), Route::Expenses);
+        s.set_lower_tab(2);
+        s
+    }) as fn() -> App);
+    std::thread::scope(|scope| {
+        for (what, app) in LISTS.iter().copied().chain([payees]) {
+            scope.spawn(move || {
+                let mut lines = Vec::new();
+                for width in (1549..1960).step_by(25) {
+                    let mut rt = wide(app(), (width as f32, 900.0));
+                    let list = rect(&rt, "expenses/lower");
+                    let middle = |r: [f32; 4]| r[1] + r[3] / 2.0;
+                    let head = |rt: &Runtime<App>| {
+                        let search = if rt.state.expenses.payees_tab { "expenses/payees/search" } else { "expenses/bills/search" };
+                        ["expenses/lower-tabs", "expenses/export-csv", "expenses/bills/filter-trigger", search].map(|key| rect(rt, key))
+                    };
+                    let [tabs, export, filter, search] = head(&rt);
+                    let what = format!("{what} at {width}");
+                    assert!((middle(tabs) - middle(export)).abs() < 1.5, "{what}: {export:?} beside {tabs:?}");
+                    assert!((export[0] + export[2] - list[0] - list[2]).abs() < 1.5, "{what}: {export:?} ends the line");
+                    assert!((middle(filter) - middle(search)).abs() < 1.5, "{what}: the filters together");
+                    lines.push(middle(search) > tabs[1] + tabs[3]);
+                    let before = head(&rt);
+                    rt.state.expenses.search = rune::TextEdit::new("zz");
+                    rt.state.expenses.payee_search = rune::TextEdit::new("zz");
+                    frames(&mut rt, 20);
+                    assert_eq!(before, head(&rt), "{what}: a search");
+                }
+                // One line as soon as there is room for it.
+                assert!(lines.is_sorted_by(|a, b| a >= b) && !lines[lines.len() - 1], "{what}: {lines:?}");
+            });
+        }
+    });
+}
+
+/// Beside the charts a year's grid shows every month and the total, without scrolling.
+#[test]
+fn a_whole_year_shows_in_the_grid_beside_the_charts() {
+    let mut s = App::scene(household(), Route::Expenses);
+    s.set_lower_tab(1);
+    let rt = wide(s, (1549.0, 1100.0));
+    let list = rect(&rt, "expenses/lower");
+    for title in ["Jan", "Dec", "Total"] {
+        assert!(rt.elements().iter().any(|e| e.text.as_deref() == Some(title) && e.visible[0] > list[0] && e.visible[2] > 10.0 && e.visible[2] >= e.rect[2] - 0.5), "{title}");
+    }
+    assert!(!rt.elements().iter().any(|e| e.text.as_deref().is_some_and(|t| t.contains("Scroll sideways"))));
+}
+
 /// Edit and Delete are under the list whether or not a bill is chosen, and work once one is.
 #[test]
 fn edit_and_delete_wait_under_the_list() {
