@@ -23,6 +23,13 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
 }
 
 impl App {
+    /// Every income schedule has ended: Schedules shows that in place of Upcoming payments and
+    /// its filters.
+    pub fn schedules_ended(&self) -> bool {
+        let all = &self.data.income_schedules;
+        !all.is_empty() && all.iter().all(|sc| sc.status(self.today) == ScheduleStatus::Ended)
+    }
+
     /// Skips or restores a single future occurrence (window 104).
     pub fn toggle_skip_occurrence(&mut self, id: IncomeScheduleId, nominal: Date, skip: bool) {
         if self.read_only() {
@@ -144,8 +151,7 @@ pub fn page(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> Vec<El> {
     }
 
     // Check whether all schedules have ended (window 115).
-    let all_ended = s.data.income_schedules.iter().all(|sc| sc.status(s.today) == ScheduleStatus::Ended);
-    if all_ended {
+    if s.schedules_ended() {
         out.push(ended_empty_state(s, k));
         return out;
     }
@@ -241,6 +247,8 @@ fn ended_empty_state(s: &App, k: &Kit) -> El {
         .child(text("No upcoming payments").font(theme::SECTION_TITLE).color(k.c.text_base).role("heading"))
         .child(text(msg).font(k.ty.ui).color(k.c.text_muted).wrap())
         .child(link.pt(4.0))
+        // Opened from a month of Next 12 months whose schedules were then ended: the way back.
+        .children(s.cashflow.schedules_drill.is_some().then(|| super::upcoming_list::back_to_ahead(k)))
 }
 
 /// Upper table: `Income schedules`.

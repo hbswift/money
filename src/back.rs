@@ -120,7 +120,8 @@ impl App {
         match ui.view {
             View::Spending => self.spending_step(),
             View::Budgets => None,
-            View::Recurring if self.data.reminders.is_empty() => (!ui.suggest_search.text.is_empty()).then_some(Step::ReminderSearch),
+            // The payee search is over the bills to repeat: with no bill it isn't there.
+            View::Recurring if self.data.reminders.is_empty() => (!ui.suggest_search.text.is_empty() && !self.data.bills.is_empty()).then_some(Step::ReminderSearch),
             View::Recurring => (ui.reminder_filter != Filter::Active).then_some(Step::ReminderStatus),
         }
     }
@@ -161,6 +162,8 @@ impl App {
                 }
             }
             View::Schedules if self.data.income_schedules.is_empty() => None,
+            // Every schedule ended: no list and no filters, only a drill's way back.
+            View::Schedules if self.schedules_ended() => ui.schedules_drill.is_some().then_some(Step::ScheduleDrill),
             View::Schedules if ui.schedules_source.is_some() => Some(Step::ScheduleSource),
             View::Schedules if ui.schedules_drill.is_some() => Some(Step::ScheduleDrill),
             View::Schedules => ui.schedules_month.is_some().then_some(Step::ScheduleMonth),

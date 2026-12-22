@@ -203,6 +203,52 @@ fn recurring_bills_status_and_payee_search() {
     assert!(rt.state.expenses.suggest_search.text.is_empty());
 }
 
+/// A filter that isn't on screen isn't undone: Schedules with every schedule ended has none, and
+/// Recurring bills has no payee search in a book with no bills.
+#[test]
+fn a_filter_the_page_does_not_show_is_left_alone() {
+    let scene = |name: &str| {
+        let (_, setup) = crate::scenes().into_iter().find(|(n, _)| *n == name).unwrap_or_else(|| panic!("{name}"));
+        let mut app = App::scene(Data::new_file(), Route::Overview);
+        setup(&mut app);
+        app
+    };
+    let mut app = scene("cashflow-schedules-ended");
+    app.cashflow.schedules_month = Some(day(12, 1));
+    app.cashflow.schedules_source = Some("alex".into());
+    let mut rt = start(app);
+    assert!(rt.find("cashflow/schedules/ended").is_some() && rt.find("cashflow/upcoming/source-trigger").is_none());
+    undoes(&mut rt, &[]);
+    assert!(rt.state.cashflow.schedules_month.is_some() && rt.state.cashflow.schedules_source.is_some());
+    // A month opened from Next 12 months, its schedules then ended: the page's own link and
+    // Escape both go back there.
+    for by_key in [true, false] {
+        let mut app = scene("cashflow-schedules-december");
+        app.cashflow.schedules_source = Some("sam".into());
+        let today = app.today;
+        for sc in &mut app.data.income_schedules {
+            sc.end_date = Some(today);
+        }
+        let mut rt = start(app);
+        assert!(rt.find("cashflow/schedules/ended").is_some());
+        if by_key {
+            undoes(&mut rt, &[Step::ScheduleDrill]);
+        } else {
+            rt.click("cashflow/upcoming/back-ahead");
+            frames(&mut rt, 3);
+        }
+        let ui = &rt.state.cashflow;
+        assert_eq!((ui.view, ui.schedules_drill.is_some()), (crate::cashflow::View::Next12Months, false));
+        assert_eq!(rt.state.unlanded, 0);
+    }
+    let mut app = App::scene(Data::new_file(), Route::Expenses);
+    app.set_expenses_view(Expenses::Recurring);
+    app.expenses.suggest_search = TextEdit::new("water");
+    let mut rt = start(app);
+    assert!(rt.find("expenses/suggest-search").is_none());
+    undoes(&mut rt, &[]);
+}
+
 #[test]
 fn each_page_over_net_worth_does_what_its_back_button_does() {
     let start_on = |f: fn(&mut App)| {

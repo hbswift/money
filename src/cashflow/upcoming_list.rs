@@ -68,6 +68,25 @@ impl App {
     }
 }
 
+/// "‹ Next 12 months": back to where a month's drill started.
+pub(super) fn back_to_ahead(k: &Kit) -> El {
+    let back = row()
+        .key("cashflow/upcoming/back-ahead")
+        .gap(4.0)
+        .items_center()
+        .role("link")
+        .label("Next 12 months")
+        .focusable(true)
+        .press_on_return()
+        .cursor(Cursor::Pointer)
+        .radius(6.0)
+        .hover_fill(k.c.hover)
+        .on_press(crate::instant::switching(|s: &mut App, tx: &mut Tx| s.return_to_ahead(tx)))
+        .child(icon(&icons::CHEVRON_LEFT, 13.0).color(k.c.text_accent))
+        .child(text("Next 12 months").font(k.ty.ui_medium).color(k.c.text_accent).single_line());
+    k.focus_ring(back, 2.0, 2.0)
+}
+
 /// Lower table: `Upcoming payments` with filters, Undo bar, virtual rows, and drill footer.
 pub(super) fn upcoming_section(s: &App, k: &Kit, layer: &mut Vec<El>, order: &[String], compact: bool) -> El {
     let today = s.today;
@@ -317,21 +336,7 @@ pub(super) fn upcoming_section(s: &App, k: &Kit, layer: &mut Vec<El>, order: &[S
             let sum: Money = occs.iter().filter(|o| !o.skipped).map(|o| o.amount).sum();
             let mut foot = row().key("cashflow/upcoming/month-footer").w_full().pt(4.0).gap(12.0).items_center();
             if s.cashflow.schedules_drill.is_some() {
-                let back = row()
-                    .key("cashflow/upcoming/back-ahead")
-                    .gap(4.0)
-                    .items_center()
-                    .role("link")
-                    .label("Next 12 months")
-                    .focusable(true)
-                    .press_on_return()
-                    .cursor(Cursor::Pointer)
-                    .radius(6.0)
-                    .hover_fill(k.c.hover)
-                    .on_press(crate::instant::switching(|s: &mut App, tx: &mut Tx| s.return_to_ahead(tx)))
-                    .child(icon(&icons::CHEVRON_LEFT, 13.0).color(k.c.text_accent))
-                    .child(text("Next 12 months").font(k.ty.ui_medium).color(k.c.text_accent).single_line());
-                foot = foot.child(k.focus_ring(back, 2.0, 2.0));
+                foot = foot.child(back_to_ahead(k));
             }
             foot = foot
                 .child(el().grow(1.0))
