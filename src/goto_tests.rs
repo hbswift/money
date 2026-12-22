@@ -441,3 +441,26 @@ fn spending_goes_back_to_its_top() {
         assert!(rt.state.expenses.payees_tab, "{id}: still on Payees");
     }
 }
+
+/// A long search nothing matches wraps inside the panel, words or not, and is cut after three
+/// lines: the panel never grows with what is typed.
+#[test]
+fn a_long_search_with_no_match_stays_in_the_panel() {
+    for query in ["where did I put the mortgage statement for the old flat ".repeat(6), "costco".repeat(60)] {
+        for size in [(1180.0, 760.0), (860.0, 560.0)] {
+            let mut app = App::scene(demo::data(), Route::Overview);
+            app.open_go_to();
+            app.goto.query = rune::TextEdit::new(query.clone());
+            let mut rt = crate::rune_app().init(move || app).headless_runtime(size, rune::Env::new(false, 1.0));
+            rt.frame(0.0);
+            frames(&mut rt, 3);
+            let all = rt.elements();
+            let panel = all.iter().find(|e| e.key.as_deref() == Some("goto/none")).unwrap_or_else(|| panic!("no message")).rect;
+            let said = all.iter().find(|e| e.text.as_deref().is_some_and(|t| t.starts_with("Nothing matches"))).unwrap_or_else(|| panic!("no words"));
+            let drawn = said.text_size.unwrap_or_default();
+            assert!(panel[2] <= 540.5, "{panel:?}");
+            assert!(said.rect[0] >= panel[0] + 19.0 && said.rect[0] + drawn[0].max(said.rect[2]) <= panel[0] + panel[2] - 19.0, "{:?} in {panel:?}", said.rect);
+            assert!(panel[3] <= 110.0 && said.rect[1] + drawn[1] <= panel[1] + panel[3], "{panel:?}");
+        }
+    }
+}

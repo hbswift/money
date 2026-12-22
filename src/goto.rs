@@ -281,8 +281,10 @@ pub fn view(s: &App, cx: &Cx<App>, k: &Kit, layer: &mut Vec<El>) {
     let top = (window_h * 0.14).round().clamp(48.0, 170.0);
     let room = window_h - top - FIELD_H - 40.0;
     let list = if found.is_empty() {
+        // A long search wraps inside the panel and is cut after three lines.
         row().key("goto/none").w_full().px(20.0).py(18.0).role("status")
-            .child(text(format!("Nothing matches \u{201c}{}\u{201d}", p.query.text.trim())).font(k.ty.ui).color(k.c.text_muted).wrap())
+            .child(text(format!("Nothing matches \u{201c}{}\u{201d}", p.query.text.trim())).font(k.ty.ui).color(k.c.text_muted)
+                .wrap().max_lines(3).grow(1.0).w(0.0).min_w(0.0))
     } else {
         let all = found.len() as f32 * ROW_H + 2.0 * LIST_PAD;
         let most = (((room - LIST_PAD) / ROW_H - 0.5).floor() + 0.5).clamp(1.5, ROWS) * ROW_H + LIST_PAD;

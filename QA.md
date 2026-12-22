@@ -1568,9 +1568,9 @@ QA Home has been changed today, so Money has kept the version it replaced.
   listing Overview, Net worth and its tabs, Expenses and its tabs and so on to Settings
   and Backups, with the cursor in its field. Type `pay`: Pay, then Payees (Expenses).
   Press Down, then Return: Expenses with Payees shown, at once. ⌘K again, scroll the list
-  and click "Goals": Projections' Goals. Type `costco`: "Nothing matches “costco”". Esc
-  closes it, and so do ⌘K again and a click outside. With "Add bill" open or QA Vault
-  locked, ⌘K does nothing.
+  and click "Goals": Projections' Goals. Press ⌘K again and type `costco`: "Nothing
+  matches “costco”". Esc closes it, and so do ⌘K again and a click outside. With "Add
+  bill" open or QA Vault locked, ⌘K does nothing.
 
 ### T. How it looks
 
