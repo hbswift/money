@@ -231,7 +231,7 @@ fn growing_debts(s: &App, k: &Kit, projections: &[Projection]) -> Option<El> {
         .title(title)
         .description(format!(
             "The monthly payment doesn't cover the interest, so the balance grows every month: {}. \
-             Raise the payment below to see it paid off.",
+             Raise the payment in Assumptions to see it paid off.",
             lines.join("; ")
         ))
         .build(k)

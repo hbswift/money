@@ -132,6 +132,21 @@ fn check_scene((name, setup): &crate::app::Scene) -> (Option<&'static str>, Vec<
     (missed, found)
 }
 
+/// A Select's placeholder keeps its "…" (Add bill's category reads "Choose…"): it stands where
+/// the choice will be. The control is named for its label, which is what [`ellipses`] reads.
+#[test]
+fn a_selects_placeholder_keeps_its_ellipsis() {
+    let mut rt = runtime_with(App::scene(crate::model::demo::data(), Route::Expenses), false);
+    rt.frame(0.0);
+    rt.click("expenses/add-bill");
+    frames(&mut rt, 5);
+    assert!(rt.elements().iter().any(|e| e.text.as_deref() == Some("Choose\u{2026}")));
+    let mut found = Vec::new();
+    ellipses(&rt.accessibility_json(), "expenses-add", &mut found);
+    assert!(found.is_empty(), "{found:?}");
+}
+
+/// Names ending in "…" of what is pressed. Not a Select's placeholder, which isn't its name.
 fn ellipses(n: &serde_json::Value, scene: &str, found: &mut Vec<String>) {
     const UNDER_WAY: &[&str] = &["Creating", "Importing", "Unlocking", "Working", "Renaming", "Removing", "Refreshing", "Moving to the Trash"];
     if matches!(n["role"].as_str(), Some("button" | "link" | "switch" | "tab"))
