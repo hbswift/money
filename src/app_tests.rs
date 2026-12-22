@@ -71,56 +71,78 @@ fn quitting_flushes_pending_edits() {
 
 #[test]
 fn every_scene_renders_in_both_themes() {
-    // And every scene with a dialog open holds the menu's commands (`menu::dialog_open`):
-    // with a modal up only the modal is in the accessibility tree, so the sidebar's rows are
-    // gone. Scenes with only a menu or a list open, or the sidebar hidden, are the exceptions.
+    let mut seen = Vec::new();
+    ellipses(&serde_json::json!({ "children": [{ "role": "button", "name": "Edit\u{2026}" }, { "role": "button", "name": "Importing\u{2026}" }] }), "a check of the check", &mut seen);
+    assert_eq!(seen.len(), 1, "{seen:?}");
+    // The scenes don't depend on each other: shared out, one thread to a core.
+    let scenes = crate::scenes();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let found = std::sync::Mutex::new((Vec::new(), Vec::new()));
+    let threads = std::thread::available_parallelism().map_or(1, usize::from);
+    std::thread::scope(|scope| {
+        for _ in 0..threads {
+            scope.spawn(|| {
+                while let Some(scene) = scenes.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                    let (missed, dotted) = check_scene(scene);
+                    let mut found = found.lock().unwrap_or_else(|e| e.into_inner());
+                    found.0.extend(missed);
+                    found.1.extend(dotted);
+                }
+            });
+        }
+    });
+    let (missed, dotted) = found.into_inner().unwrap_or_else(|e| e.into_inner());
+    assert!(missed.is_empty(), "a dialog is open but menu commands would run: {missed:?}");
+    assert!(dotted.is_empty(), "buttons ending in an ellipsis: {dotted:?}");
+}
+
+/// Renders one scene in both themes with strict keys. Returns its name if a dialog is open in
+/// it that doesn't hold the menu's commands (`menu::dialog_open`): with a modal up only the
+/// modal is in the accessibility tree, so the sidebar's rows are gone. And the buttons and
+/// links in it whose name ends in "…" (the owner's call, 21 December 2026: that is for menus,
+/// and for words about work under way).
+fn check_scene((name, setup): &crate::app::Scene) -> (Option<&'static str>, Vec<String>) {
+    // Scenes with only a menu or a list open, or the sidebar hidden, are the exceptions.
     const NOT_DIALOGS: &[&str] = &[
         "expenses-period-menu", "expenses-tags-menu", "settings-currency", "books-switcher", "books-switcher-locked",
         "books-switcher-protected", "books-hidden-sidebar",
     ];
-    // And no button or link in the window ends its name in "…" (the owner's call, 21 December
-    // 2026): that is for menus, and for words about work under way.
+    let (mut missed, mut found) = (None, Vec::new());
+    for dark in [false, true] {
+        let mut app = App::scene(Data::new_file(), crate::shell::first_route());
+        setup(&mut app);
+        assert!(!app.saves(), "{name} must not save");
+        let mut rt = runtime_with(app, dark);
+        rt.frame(0.0);
+        frames(&mut rt, 2);
+        assert!(rt.duplicate_keys().is_empty(), "{name}: duplicate keys {:?}", rt.duplicate_keys());
+        if dark {
+            continue;
+        }
+        let tree = rt.accessibility_json();
+        ellipses(&tree, name, &mut found);
+        let s = &rt.state;
+        if s.book.is_some() && s.books.locked.is_none() && s.books.newer.is_none() {
+            let modal = crate::testutil::node(&tree, "nav/overview").is_none() && crate::testutil::node(&tree, "nav/settings").is_none();
+            if modal && !NOT_DIALOGS.contains(name) && !crate::menu::dialog_open(s) {
+                missed = Some(*name);
+            }
+        }
+    }
+    (missed, found)
+}
+
+fn ellipses(n: &serde_json::Value, scene: &str, found: &mut Vec<String>) {
     const UNDER_WAY: &[&str] = &["Creating", "Importing", "Unlocking", "Working", "Renaming", "Removing", "Refreshing", "Moving to the Trash"];
-    fn dotted(n: &serde_json::Value, found: &mut Vec<String>) {
-        let name = n["name"].as_str().unwrap_or_default();
-        if matches!(n["role"].as_str(), Some("button" | "link" | "switch" | "tab"))
-            && let Some(words) = name.strip_suffix('\u{2026}')
-            && !UNDER_WAY.contains(&words)
-        {
-            found.push(name.to_owned());
-        }
-        for c in n["children"].as_array().into_iter().flatten() {
-            dotted(c, found);
-        }
+    if matches!(n["role"].as_str(), Some("button" | "link" | "switch" | "tab"))
+        && let Some(words) = n["name"].as_str().and_then(|name| name.strip_suffix('\u{2026}'))
+        && !UNDER_WAY.contains(&words)
+    {
+        found.push(format!("{scene}: {words}\u{2026}"));
     }
-    let mut ellipses = Vec::new();
-    let mut missed = Vec::new();
-    for (name, setup) in crate::scenes() {
-        for dark in [false, true] {
-            let mut app = App::scene(Data::new_file(), crate::shell::first_route());
-            setup(&mut app);
-            assert!(!app.saves(), "{name} must not save");
-            let mut rt = runtime_with(app, dark);
-            rt.frame(0.0);
-            frames(&mut rt, 2);
-            assert!(rt.duplicate_keys().is_empty(), "{name}: duplicate keys {:?}", rt.duplicate_keys());
-            if !dark {
-                let mut found = Vec::new();
-                dotted(&rt.accessibility_json(), &mut found);
-                ellipses.extend(found.into_iter().map(|f| format!("{name}: {f}")));
-            }
-            let s = &rt.state;
-            if !dark && s.book.is_some() && s.books.locked.is_none() && s.books.newer.is_none() {
-                let tree = rt.accessibility_json();
-                let modal = crate::testutil::node(&tree, "nav/overview").is_none() && crate::testutil::node(&tree, "nav/settings").is_none();
-                if modal && !NOT_DIALOGS.contains(&name) && !crate::menu::dialog_open(s) {
-                    missed.push(name);
-                }
-            }
-        }
+    for c in n["children"].as_array().into_iter().flatten() {
+        ellipses(c, scene, found);
     }
-    assert!(missed.is_empty(), "a dialog is open but menu commands would run: {missed:?}");
-    assert!(ellipses.is_empty(), "buttons ending in an ellipsis: {ellipses:?}");
 }
 
 #[test]
