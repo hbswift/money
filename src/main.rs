@@ -26,6 +26,8 @@ mod perf_tests;
 mod robustness_tests;
 #[cfg(test)]
 mod keyboard_tests;
+#[cfg(test)]
+mod wide_columns_tests;
 mod ui;
 mod view_prefs;
 

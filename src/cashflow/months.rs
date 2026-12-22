@@ -184,8 +184,23 @@ fn table(s: &App, k: &Kit, months: &[MonthRow], total: &Flow, gap: bool, layout:
     let tracks: &[f32] = if compact { &[1.1, 1.05, 1.0, 1.05, 1.0] } else { &[1.0, 1.0, 1.0, 1.7, 1.0, 0.91] };
     let row_h = if compact { 35.0 } else if gap { layout.size(33.0, 62.0) } else { layout.size(37.0, 66.0) };
     let small = |w: &str| text(w.to_owned()).font(k.ty.small).color(k.c.text_muted).single_line();
+    // Beside the totals the amounts take what they need, first from the bars.
+    let widths = layout.wide().then(|| {
+        use crate::ui::layout::{text_width, tracks as fit, widest_figure};
+        let amounts = |of: &dyn Fn(&Flow) -> Option<Money>| widest_figure(
+            months.iter().map(|m| &m.flow).chain([total]).filter_map(of).map(|m| MoneyText::new(m, sym).shown()), k.ty.ui_medium);
+        let name = months.iter().map(|m| text_width(&month_words(m.span, years), k.ty.ui_medium)).fold(0.0, f32::max);
+        let rate = widest_figure(months.iter().map(|m| &m.flow).chain([total]).filter_map(|f| f.rate_tenths()).map(rate_words), k.ty.ui_medium);
+        let needs = [60.0, name, amounts(&|f| Some(f.income)), amounts(&|f| Some(f.spent)), amounts(&|f| f.kept()), rate.max(text_width("Savings rate", k.ty.small))];
+        let room = layout.width - super::totals_width(layout) - layout.gap() - 2.0 * 17.0 - 6.0 * 10.0 - 12.0;
+        let t = fit(room, &[tracks[3], tracks[0], tracks[1], tracks[2], tracks[4], tracks[5]], &needs);
+        [t[1], t[2], t[3], t[0], t[4], t[5]]
+    });
     let cell = |i: usize, e: El, end: bool| {
-        let c = row().grow(tracks[i]).w(0.0).min_w(0.0).items_center();
+        let c = match &widths {
+            Some(w) => row().w(w[i]),
+            None => row().grow(tracks[i]).w(0.0),
+        }.min_w(0.0).items_center();
         (if end { c.justify_end() } else { c }).child(e)
     };
     let (kept_i, rate_i) = if compact { (3, 4) } else { (4, 5) };

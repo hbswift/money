@@ -57,6 +57,8 @@ pub(super) fn forecast_table(s: &App, k: &Kit, f: &Forecast, layout: crate::ui::
     let gap = if compact { 8.0 } else { 11.0 };
     let tracks: &[f32] = if compact { &[1.0, 1.38, 1.09, 1.04, 1.0] } else { &[1.22, 1.24, 1.08, 1.40, 1.01, 1.01] };
     let chev_w = if compact { 12.0 } else { 13.0 };
+    // Beside the totals the amounts take what they need, first from the bars.
+    let widths = layout.wide().then(|| fitted(k, sym, f, width - 2.0 * pad - 6.0 * gap - chev_w, tracks));
     // Fit the bar track inside its actual flex column so intermediate widths (e.g. 960×760)
     // never spill into the adjacent Income digits.
     let bar_track_w = if compact {
@@ -64,11 +66,14 @@ pub(super) fn forecast_table(s: &App, k: &Kit, f: &Forecast, layout: crate::ui::
     } else {
         let track_sum: f32 = tracks.iter().sum();
         let usable = (width - 2.0 * pad - 6.0 * gap - chev_w).max(0.0);
-        (usable * (tracks[3] / track_sum) - 8.0).clamp(64.0, layout.size(182.0, 335.0))
+        (widths.map_or(usable * (tracks[3] / track_sum), |w| w[3]) - 8.0).clamp(64.0, layout.size(182.0, 335.0))
     };
     let small = |w: &str| text(w.to_owned()).font(k.ty.small).color(k.c.text_muted).single_line();
     let cell = |i: usize, e: El, end: bool| {
-        let r = row().grow(tracks[i]).w(0.0).min_w(0.0).items_center();
+        let r = match &widths {
+            Some(w) => row().w(w[i]),
+            None => row().grow(tracks[i]).w(0.0),
+        }.min_w(0.0).items_center();
         (if end { r.justify_end() } else { r }).child(e)
     };
     let book_ink = theme::book_ink(k, s.book_color());
@@ -226,6 +231,22 @@ pub(super) fn forecast_table(s: &App, k: &Kit, f: &Forecast, layout: crate::ui::
         .child(el().w(chev_w));
 
     col().key("cashflow/ahead/table-section").w_full().gap(5.0).child(head).child(body.child(tot))
+}
+
+/// The columns in `room` points: month, schedule, income, the bar, spending, kept.
+fn fitted(k: &Kit, sym: &str, f: &Forecast, room: f32, shares: &[f32]) -> [f32; 6] {
+    let widest = |all: &mut dyn Iterator<Item = Money>| crate::ui::layout::widest_figure(all.map(|m| MoneyText::new(m, sym).compact_if_huge().shown()), k.ty.ui_medium);
+    let month = |m: &ForecastMonth| crate::ui::layout::text_width(&format!("{} {}", m.month.month_long(), m.month.year()), k.ty.ui_medium);
+    let needs = [
+        72.0,
+        f.months.iter().map(month).fold(0.0, f32::max),
+        72.0,
+        widest(&mut f.months.iter().map(|m| m.income).chain([f.total_income])),
+        widest(&mut f.spending.into_iter().chain(f.total_spending)),
+        widest(&mut f.months.iter().filter_map(|m| m.kept).chain(f.total_kept)),
+    ];
+    let t = crate::ui::layout::tracks(room, &[shares[3], shares[0], shares[1], shares[2], shares[4], shares[5]], &needs);
+    [t[1], t[2], t[3], t[0], t[4], t[5]]
 }
 
 fn schedule_cell_text(m: &ForecastMonth) -> String {
