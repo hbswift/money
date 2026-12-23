@@ -241,12 +241,12 @@ fn total_row(s: &App, k: &Kit, c: &Cols, (key, title, note): (&str, &str, Option
     if last {
         r = r.mt(2.0);
     } else {
-        r = r.role("button").expanded(!folded).focusable(true).press_on_return().cursor(Cursor::Pointer).hover_fill(k.c.hover)
+        r = crate::ui::describe_row(r.role("button").expanded(!folded).focusable(true).press_on_return().cursor(Cursor::Pointer).hover_fill(k.c.hover)
             .help(if folded { "Show accounts" } else { "Hide accounts" })
             .on_press(move |s: &mut App, _: &mut Tx| {
                 let hide = &mut s.networth.folded[usize::from(v.liability)];
                 *hide = !*hide;
-            });
+            }));
     }
     r
 }
@@ -279,7 +279,7 @@ fn account_row(s: &App, k: &Kit, c: &Cols, a: &Account, (from, to, carried): (Op
         Some(m) => format!("{}, {}", a.name, m.format(sym)),
         None => format!("{}, no balance yet", a.name),
     };
-    row()
+    let line = row()
         .key(format!("networth/account-{}", a.id))
         .w_full()
         .pl(PAD + indent)
@@ -299,7 +299,8 @@ fn account_row(s: &App, k: &Kit, c: &Cols, a: &Account, (from, to, carried): (Op
             crate::instant::switching(move |s: &mut App, _: &mut Tx| s.open_account(id))
         })
         .child(name)
-        .children(cells(s, k, c, trend, Vals { from, to, liability: a.is_liability(), strong: false, carried }))
+        .children(cells(s, k, c, trend, Vals { from, to, liability: a.is_liability(), strong: false, carried }));
+    crate::ui::describe_row(line)
 }
 
 pub fn view(s: &App, k: &Kit, fit: Fit) -> El {

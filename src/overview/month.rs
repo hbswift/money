@@ -147,7 +147,7 @@ fn build_line(s: &App, k: &Kit, l: Line, rule: bool) -> El {
     } else {
         r = r.label(l.said);
     }
-    let r = if pressable { k.focus_ring(r, 2.0, 2.0) } else { r };
+    let r = if pressable { k.focus_ring(crate::ui::describe_row(r), 2.0, 2.0) } else { r };
     if rule { col().w_full().child(r).child(row().w_full().pl(42.0).child(el().h(1.0).w_full().fill(k.c.border_weak))) } else { r }
 }
 

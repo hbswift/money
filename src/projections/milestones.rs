@@ -93,7 +93,7 @@ pub fn summary(s: &App, k: &Kit, projections: &[Projection], start: Date) -> El 
                 value.build(k).w(96.0).help(m.format(s.symbol()))
             }));
         let row = if i + 1 < projections.len() { row.border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak) } else { row };
-        body = body.child(k.focus_ring(row, 2.0, 2.0));
+        body = body.child(k.focus_ring(crate::ui::describe_row(row), 2.0, 2.0));
     }
     if let Some(amount) = target(s) {
         let hit = selected.points.iter().position(|t| t.net_worth >= amount);

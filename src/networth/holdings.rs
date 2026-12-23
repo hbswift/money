@@ -308,7 +308,7 @@ fn holding_row(s: &App, k: &Kit, fit: Fit, h: &Holding, al: &Allocation, swatch:
     } else {
         MoneyText::new(h.value, sym).compact_if_huge().style(tabular(k.ty.ui_medium)).column(k, VALUE_W)
     };
-    r.child(text(percent(al.share(h.value))).font(tabular(k.ty.ui)).color(k.c.text_muted).align(Align::End).w(SHARE_W)).child(value)
+    crate::ui::describe_row(r.child(text(percent(al.share(h.value))).font(tabular(k.ty.ui)).color(k.c.text_muted).align(Align::End).w(SHARE_W)).child(value))
 }
 
 /// What the over-allocated note says. `recorded`: the date of the account's latest balance;

@@ -225,8 +225,9 @@ fn an_account_can_start_below_zero_and_a_debt_in_credit_reads_as_a_credit() {
     assert_eq!(row["name"].as_str(), Some("Store card, $45.10 credit"));
     // Its balance is never written with a minus. (Its change is: what is owed fell by $45.10,
     // which is the one signed figure in the row, and a good one.)
-    let minus = crate::testutil::find(&row, &|n| n["name"].as_str().is_some_and(|t| t.contains("$45.10") && (t.starts_with('\u{2212}') || t.starts_with('-'))));
-    assert_eq!(minus.and_then(|n| n["name"].as_str()), Some("\u{2212}$45.10"), "the change");
+    let said = row["description"].as_str().unwrap_or_default();
+    let minus: Vec<&str> = said.split(", ").filter(|t| t.contains("$45.10") && (t.starts_with('\u{2212}') || t.starts_with('-'))).collect();
+    assert_eq!(minus, ["\u{2212}$45.10"], "the change");
     // Its own page says the same.
     rt.update(move |s, _| s.networth.account = Some(card));
     frames(&mut rt, 3);

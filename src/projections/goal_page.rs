@@ -103,7 +103,7 @@ pub fn view(s: &App, k: &Kit, g: &Goal) -> Screen {
         let aid = a.id;
         let balance = snapshot.and_then(|x| x.balance(aid)).unwrap_or(Money::ZERO);
         let under = if g.accounts.len() == 1 { "Only this account counts toward the goal".to_owned() } else { format!("Balance on {}", st.as_of.short()) };
-        cards = cards.child(k.focus_ring(row().key(format!("projections/goal-page/account-{aid}")).w_full().padding(16.0).gap(12.0).items_center()
+        cards = cards.child(k.focus_ring(crate::ui::describe_row(row().key(format!("projections/goal-page/account-{aid}")).w_full().padding(16.0).gap(12.0).items_center()
             .radius(14.0).fill(theme::card_fill(k)).border(1.0, k.c.border_weak)
             .role("button").label(format!("Open {}, {}", a.name, balance.format(sym))).focusable(true).press_on_return().cursor(rune::Cursor::Pointer).hover_fill(k.c.hover)
             .on_press(crate::instant::switching(move |s: &mut App, _: &mut Tx| { s.navigate(Route::NetWorth); s.networth.tab = crate::networth::Tab::Accounts; s.open_account(aid); }))
@@ -112,7 +112,7 @@ pub fn view(s: &App, k: &Kit, g: &Goal) -> Screen {
                 .child(text(if a.archived { format!("{} (Archived)", a.name) } else { a.name.clone() }).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate())
                 .child(text(under).font(k.ty.small).color(k.c.text_muted)))
             .child(text(balance.format(sym)).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base))
-            .child(icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.icon_muted)), 2.0, 2.0));
+            .child(icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.icon_muted))), 2.0, 2.0));
     }
     body = body.child(cards);
     // Estimated progress.

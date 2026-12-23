@@ -70,7 +70,7 @@ pub fn table(s: &App, k: &Kit, holdings: &[&Holding], al: &Allocation, shade: im
                 .label(format!("Add cost for {label}")).key(format!("networth/holdings/add-cost-{id}")),
         };
         let gain_el = gain(h).map_or_else(dash, |g| MoneyText::new(g, sym).change().style(theme::tabular(k.ty.ui)).build(k));
-        t = t.child(row().key(format!("networth/holdings/cost-{id}")).w_full().h(54.0).gap(12.0).items_center()
+        t = t.child(crate::ui::describe_row(row().key(format!("networth/holdings/cost-{id}")).w_full().h(54.0).gap(12.0).items_center()
             .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
             .role("button").focusable(true).press_on_return().cursor(rune::Cursor::Pointer).hover_fill(k.c.hover)
             .label(format!("Edit cost for {}", h.label()))
@@ -79,7 +79,7 @@ pub fn table(s: &App, k: &Kit, holdings: &[&Holding], al: &Allocation, shade: im
             .child(cell(0, holding, false))
             .child(cell(1, text(h.value.format(sym)).font(theme::tabular(k.ty.ui)).color(k.c.text_base).single_line(), true))
             .child(cell(2, cost_el, true))
-            .child(cell(3, gain_el, true)));
+            .child(cell(3, gain_el, true))));
     }
     if al.unallocated.is_positive() {
         t = t.child(row().key("networth/holdings/cost-unallocated").w_full().h(54.0).gap(12.0).items_center()

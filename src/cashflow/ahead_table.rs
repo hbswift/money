@@ -198,7 +198,7 @@ pub(super) fn forecast_table(s: &App, k: &Kit, f: &Forecast, layout: crate::ui::
             .child(cell(spend_i, spend_el, true))
             .child(cell(kept_i, kept_el, true))
             .child(row().w(chev_w).justify_end().child(icon(&icons::CHEVRON_RIGHT, 12.0).color(k.c.icon_muted)));
-        body = body.child(k.focus_ring(line, 2.0, -2.0));
+        body = body.child(k.focus_ring(crate::ui::describe_row(line), 2.0, -2.0));
     }
 
     // Annual total row (always all 12 months).

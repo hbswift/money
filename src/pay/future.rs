@@ -100,7 +100,7 @@ pub fn bonuses(s: &App, k: &Kit, p: &Person, width: f32, layout: crate::ui::Layo
         if wide {
             r = r.child(text(pct(b.withholding_bp)).font(tabular(k.ty.ui)).color(k.c.text_muted).align(Align::End).w(80.0));
         }
-        r.child(amount(this.map(|x| x.gross))).child(amount(this.map(|x| x.net)))
+        crate::ui::describe_row(r.child(amount(this.map(|x| x.gross))).child(amount(this.map(|x| x.net))))
     });
     section(k, "pay/bonuses", "Bonuses", Some(add), col().w_full().child(head).children(rows))
 }

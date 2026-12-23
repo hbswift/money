@@ -122,7 +122,7 @@ fn line_row(k: &Kit, l: &PayLine, b: &Breakdown, payday: Money, sym: &str) -> El
         .label(format!("{}, {}, {} a year", l.name, l.kind.label(), b.line(id).format(sym)))
         .help(format!("Edit {} · {}", l.name, line_rate(l, sym)))
         .on_press(move |s: &mut App, _: &mut Tx| s.open_edit_line(id));
-    k.focus_ring(r, 2.0, 1.0)
+    k.focus_ring(crate::ui::describe_row(r), 2.0, 1.0)
 }
 
 fn worked_row(k: &Kit, p: &Person, w: &Worked, payday: Money, sym: &str) -> El {

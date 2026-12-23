@@ -426,7 +426,9 @@ fn the_each_payday_column_adds_up_to_the_take_home_shown() {
     rt.frame(0.0);
     let tree = rt.accessibility_json();
     let payday = |key: String| node(&tree, &key).and_then(|n| n["children"].as_array().and_then(|c| c.iter().rev().nth(1)).and_then(|c| c["name"].as_str()).map(str::to_owned)).unwrap_or_else(|| panic!("{key}"));
-    let shown: Vec<String> = lines.iter().map(|l| payday(format!("pay/line-{l}"))).collect();
+    // A line is one button: what it draws is in its description, the year's amount last.
+    let line = |key: String| node(&tree, &key).and_then(|n| n["description"].as_str().and_then(|d| d.rsplit(", ").nth(1)).map(str::to_owned)).unwrap_or_else(|| panic!("{key}"));
+    let shown: Vec<String> = lines.iter().map(|l| line(format!("pay/line-{l}"))).collect();
     // Each rounded on its own they came to $542.96 and missed the take-home by a cent.
     assert_eq!(shown, ["\u{2212}$209.70", "\u{2212}$172.47", "\u{2212}$40.33", "\u{2212}$120.45"], "{tree}");
     assert_eq!(payday("pay/gross".into()), "$2,991.45");
