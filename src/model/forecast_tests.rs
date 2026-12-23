@@ -128,7 +128,6 @@ fn edge_cases_refunds_zero_gaps_and_expected_selection() {
     let cat = data.categories[0].id;
     let today = d(2026, 11, 20);
 
-    // No bills -> nothing observed and no span of months.
     let none = data.spending_history(today);
     assert_eq!((none.observed_months, none.contiguous), (0, None));
     assert_eq!(none.outcome, AverageOutcome::NoBills);
@@ -142,6 +141,7 @@ fn edge_cases_refunds_zero_gaps_and_expected_selection() {
     data.add_bill(BillInput { date: d(2026, 10, 6), category: cat, amount: Money::from_cents(5_000), payee: "Purchase".into(), note: String::new(), tags: Vec::new(), debt: None });
     let h0 = data.spending_history(today);
     assert_eq!(h0.observed_months, 1);
+    assert_eq!(h0.contiguous, Some((d(2026, 10, 1), d(2026, 10, 1))));
     assert_eq!(h0.outcome, AverageOutcome::Available(Money::ZERO));
 
     // Non-contiguous gap (Jan and Oct only): observed = 2, contiguous = None.
