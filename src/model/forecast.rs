@@ -209,14 +209,10 @@ impl Data {
             }
         }
         let observed_months = observed.len();
-        let contiguous = if observed_months == 0 {
-            None
-        } else {
-            let first = *observed.iter().next().unwrap();
-            let last = *observed.iter().next_back().unwrap();
+        let contiguous = observed.first().zip(observed.last()).and_then(|(&first, &last)| {
             let span_months = (first.months_until(last) + 1) as usize;
             (span_months == observed_months).then_some((first, last))
-        };
+        });
         // Flag any loan gap detected by B2 in the 12-month historical window (even in unlogged months).
         let loan_gap_month = if observed.is_empty() {
             None

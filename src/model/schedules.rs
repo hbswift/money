@@ -280,10 +280,9 @@ impl IncomeSchedule {
             if e.is_empty() {
                 continue;
             }
-            if ex.last().is_some_and(|last| last.nominal == e.nominal) {
-                *ex.last_mut().unwrap() = e;
-            } else {
-                ex.push(e);
+            match ex.last_mut() {
+                Some(last) if last.nominal == e.nominal => *last = e,
+                _ => ex.push(e),
             }
         }
         self.exceptions = ex;
