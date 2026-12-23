@@ -204,7 +204,7 @@ What the owner decided, when, and what it replaced. Change none of it without as
   5. **⇧⌘L is Lock Now.**
   6. **Buttons and links in the window don't end in "…"**; menus still do.
 
-- **Rune is pinned to `6e57ad774e94`** (the owner's call, 23 December 2026: "the very latest
+- **Rune is pinned to `60692252b953`** (the owner's call, 23 December 2026: "the very latest
   commit"; it was `8aed060e62bc`). By then Rune had replaced wgpu, winit, parley, taffy,
   AccessKit and rfd with crates of its own, so nothing is patched any more. Money looks and
   behaves as it did; what the move needed is in [Rune](rune.md). The next bump is asked for again.

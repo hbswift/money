@@ -7,8 +7,8 @@ edition = "2024"
 hot = ["rune/hot"]
 
 [dependencies]
-rune = { git = "https://github.com/anomalyco/rune", rev = "6e57ad774e94b3409cd24ba138678b43e7e9ff5a", features = ["native-file-dialog"] }
-rune-kit = { git = "https://github.com/anomalyco/rune", rev = "6e57ad774e94b3409cd24ba138678b43e7e9ff5a", default-features = false, features = ["chart", "menu", "shell-layout", "table"] }
+rune = { git = "https://github.com/anomalyco/rune", rev = "60692252b953373ac66b1322550544fcb3999d4f", features = ["native-file-dialog"] }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "60692252b953373ac66b1322550544fcb3999d4f", default-features = false, features = ["chart", "menu", "shell-layout", "table"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip", "raw_value"] }
 serde_ignored = "0.1"
@@ -60,7 +60,7 @@ opt-level = 3
 [profile.dev.package.polyval]
 opt-level = 3
 
-# Rune 6e57ad774e94 has a debug assertion that a virtual list fails: it expects the paint key of
+# Rune 60692252b953 has a debug assertion that a virtual list fails: it expects the paint key of
 # a plain element, and a list's is its own. It stops Schedules' tests. A release build has no
 # such check; by its source, the wrong key there costs the list one more paint.
 [profile.dev.package.rune-runtime-paint]

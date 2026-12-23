@@ -69,7 +69,7 @@ Rules from Rune that apply to this app:
   print "Blocking waiting for file lock" briefly. That's expected; separate `CARGO_TARGET_DIR`s
   keep the builds themselves apart.
 
-Met moving to `6e57ad774e94` (December 2026):
+Met moving to `60692252b953` (December 2026):
 
 - **Text inside a labelled button is not in the accessibility tree** (upstream #11121; it used
   to be, unless the label already said it). A row that is one button has to say its figures
