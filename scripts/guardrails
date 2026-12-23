@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""Money's quick checks: seconds, no build, standard library only. Run from anywhere.
+
+    scripts/guardrails
+
+The rules are in AGENTS.md. The pre-push hook (.githooks/pre-push) runs this too.
+"""
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+MAX_LINES = 500
+MAX_AGENTS_BYTES = 20_000  # Antigravity cuts an instruction file at 24,000 bytes, Codex at 32 KiB
+CEILINGS = "scripts/guardrails-ceilings.txt"
+SCREENS = "overview|networth|expenses|cashflow|projections|pay|retirement|settings|books|backups|prices"
+
+listed = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], cwd=ROOT, check=True, capture_output=True, text=True).stdout
+files = sorted({name for name in listed.split("\0") if name and (ROOT / name).is_file()})
+text = {name: (ROOT / name).read_bytes().decode("utf-8", "replace") for name in files if not name.endswith((".png", ".icns"))}
+rust = {name: re.sub(r"(^|[ \t])//.*", "", body, flags=re.M) for name, body in text.items() if name.startswith("src/") and name.endswith(".rs")}
+app_code = {name: body for name, body in rust.items() if not re.search(r"(^|[/_])tests?\.rs$|/testutil\.rs$", name)}
+problems = []
+
+
+def forbid(sources, pattern, why):
+    for name, body in sources.items():
+        for match in re.finditer(pattern, body):
+            line = body.count("\n", 0, match.start()) + 1
+            problems.append(f"{name}:{line}: {why}")
+
+
+# Instruction files
+size = len(text["AGENTS.md"].encode())
+if size > MAX_AGENTS_BYTES:
+    problems.append(f"AGENTS.md: {size:,} bytes, over {MAX_AGENTS_BYTES:,}. Move detail into docs/")
+if text["CLAUDE.md"].strip() != "@AGENTS.md":
+    problems.append("CLAUDE.md: must only say @AGENTS.md, so every model reads the same rules")
+
+# File sizes
+ceilings = {name: int(limit) for limit, name in (line.split(maxsplit=1) for line in text[CEILINGS].splitlines() if line and not line.startswith("#"))}
+lines = {name: len(body.splitlines()) for name, body in text.items() if name.endswith((".rs", ".py", ".sh"))}
+for name, count in lines.items():
+    limit = ceilings.get(name, MAX_LINES)
+    if count > limit:
+        problems.append(f"{name}: {count} lines, over its limit of {limit}. Split it; don't raise the limit without the owner")
+for name in ceilings:
+    if lines.get(name, 0) <= MAX_LINES:
+        problems.append(f"{CEILINGS}: {name} no longer needs an entry. Remove it")
+
+# Layering
+model = {name: body for name, body in app_code.items() if name.startswith("src/model/")}
+ui = {name: body for name, body in app_code.items() if name.startswith("src/ui/")}
+# A grouped import would hide what it brings in from the patterns below.
+forbid(model | ui, r"\b(crate|std)::\{", "import one module per line here, so the layering can be checked")
+forbid(model, r"\bcrate::(?!model\b)\w+", "src/model must not use the rest of the crate")
+forbid(model, r"\brune(_kit)?::|\bstd::(fs|net|process|thread)\b|\bureq::", "src/model must stay free of Rune, files, threads and the network")
+forbid(ui, rf"\bcrate::({SCREENS})\b", "src/ui must not import a screen or a feature")
+forbid({name: body for name, body in rust.items() if not name.startswith("src/prices/")}, r"\bureq::|\bstd::(net\b|\{[^;]*\bnet\b)", "network code belongs only in src/prices")
+forbid({name: body for name, body in rust.items() if name != "src/books/touch_id.rs"}, r"allow\(unsafe_code\)", "only src/books/touch_id.rs may use unsafe")
+clock = {"src/main.rs", "src/app.rs", "src/activity.rs", "src/model/date.rs"}
+forbid({name: body for name, body in app_code.items() if name not in clock}, r"\bDate::today\(\)", "use app.today, so scenes and tests stay fixed")
+
+# Rune's revision
+pins = set(re.findall(r'rev = "([0-9a-f]+)"', text["Cargo.toml"]))
+if len(pins) != 1:
+    problems.append(f"Cargo.toml: every Rune entry must have the same rev, found {len(pins)}")
+for name in ("AGENTS.md", "README.md"):
+    for short in re.findall(r"revision `([0-9a-f]{7,40})`", text[name]):
+        if not any(pin.startswith(short) for pin in pins):
+            problems.append(f"{name}: names Rune revision {short}, but Cargo.toml has another")
+
+# Links between documents
+for name, body in text.items():
+    if not name.endswith(".md"):
+        continue
+    for target in re.findall(r"\]\(([^)\s#]+)(?:#[^)]*)?\)", body):
+        if not re.match(r"[a-z]+:", target) and not (ROOT / name).parent.joinpath(target).exists():
+            problems.append(f"{name}: broken link to {target}")
+
+# Secrets, and home folders. qa/runs keeps test reports as they came from the Mac.
+for name, body in text.items():
+    if re.search(r"\bgh[pousr]_[A-Za-z0-9]{30,}|\bgithub_pat_\w{30,}|\bsk-[A-Za-z0-9_-]{30,}|\bAKIA[A-Z0-9]{16}\b|-----BEGIN [A-Z ]*PRIVATE KEY", body):
+        problems.append(f"{name}: looks like it holds a secret")
+    if not name.startswith("qa/runs/") and (found := re.search(r"/(?:home|Users)/(?!me\b|you\b)[a-z][\w-]*/", body)):
+        problems.append(f"{name}: names a home folder ({found.group()})")
+
+for problem in problems:
+    print(problem, file=sys.stderr)
+print(f"guardrails: {len(problems)} problem(s) in {len(files)} files" if problems else f"guardrails: ok, {len(files)} files")
+sys.exit(1 if problems else 0)
