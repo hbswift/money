@@ -236,7 +236,7 @@ fn goal_row(s: &App, k: &Kit, g: &Goal, st: Option<&Status>, scenario: usize, co
                 .child(target.grow(0.92).w(0.0));
         }
     }
-    r.child(icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.icon_muted))
+    crate::ui::describe_row(r.child(icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.icon_muted)))
 }
 
 /// The account goals: heading, scenario, rows, the explanation.

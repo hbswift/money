@@ -71,6 +71,19 @@ fn close_and_quit_check_the_last_save_cancel_and_retry_plain_and_protected_books
 }
 
 #[test]
+fn a_refusal_on_the_second_question_takes_back_the_first_answer() {
+    let dir = TempDir::new("asked-twice");
+    folder::create(&dir.0, "Home", &Data::new_file()).unwrap();
+    let mut rt = launch(&dir, Some("Home"), &Vault::scripted(false));
+    assert!(rt.state.may_exit());
+    assert!(rt.state.exit.approved);
+    fs::create_dir(format!("{}.tmp", book_path(&dir.0, "Home").display())).unwrap();
+    edit(&mut rt, "Between the two questions");
+    request(&mut rt, false);
+    assert!(!rt.state.exit.approved);
+}
+
+#[test]
 fn external_changes_after_todays_backup_survive_refresh_retries_and_recovery() {
     let vault = Vault::scripted(false);
     let dir = with_private(&vault);

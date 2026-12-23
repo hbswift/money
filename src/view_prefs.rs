@@ -14,7 +14,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use rune::WindowPlacement;
-use rune::prefs::Prefs;
+use rune::prefs::{FromPrefsValue, Prefs, ToPrefsValue};
+use rune::rune_json;
 use serde::{Deserialize, Serialize};
 
 use crate::app::{App, Route};
@@ -59,6 +60,19 @@ pub struct ViewPrefs {
     /// Books saved at the last quit without a backup of the version they replaced: said once
     /// at this launch.
     pub unkept: Vec<String>,
+}
+
+impl ToPrefsValue for ViewPrefs {
+    fn to_prefs_value(&self) -> Result<rune_json::Value, String> {
+        let json = serde_json::to_string(self).map_err(|e| e.to_string())?;
+        rune_json::parse_owned(&json).map_err(|e| e.to_string())
+    }
+}
+
+impl FromPrefsValue for ViewPrefs {
+    fn from_prefs_value(value: &rune_json::Value) -> Option<ViewPrefs> {
+        serde_json::from_str(&rune_json::to_string(value).ok()?).ok()
+    }
 }
 
 /// [`WindowPlacement`]'s fields that reopen a window where it was (it isn't serde).

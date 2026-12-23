@@ -29,6 +29,9 @@ pub mod badges;
 pub mod chip;
 mod chart;
 mod date;
+mod describe;
+#[cfg(test)]
+mod describe_tests;
 mod dialog;
 pub mod edits;
 mod empty;
@@ -53,6 +56,7 @@ pub use amount::{AmountDraft, AmountField, LabeledInput, TextDraft};
 #[allow(unused_imports)]
 pub use chart::{MoneyBarChart, MoneyLineChart, nice_range, series_color};
 pub use date::{DateDraft, DateInput};
+pub use describe::describe_row;
 pub use dialog::{ConfirmDialog, FormDialog};
 pub use empty::EmptyState;
 #[allow(unused_imports)]

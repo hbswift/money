@@ -25,6 +25,8 @@ assert!(node(&tree, &format!("networth/account-{id}")).is_some()); // node by ke
   `testutil::saved(&dir.0, "Home")`. Book flows (`books/flow_tests.rs`) start as `main` does
   with `testutil::start(&dir.0, last)` and call `settle(&mut rt)` after anything that goes to
   the store's thread; answer file dialogs with `rt.resolve_file_dialog(Some(path))`.
+- `testutil::boxed_runtime(app)` is `runtime` on the heap, for a test that makes many of them
+  (each one costs an unoptimised test about 150 KB of its 2 MB of stack).
 - `rt.update(|s, tx| tx.focus("key", false))` focuses a field directly.
 - `focused_key(&rt)` is the key of the focused element; `runtime_with(app, dark)` for dark.
 - `testutil::tiles(&rt)` lists the book tiles on screen as `{colour id}/{icon id}`

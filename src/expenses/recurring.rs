@@ -363,7 +363,7 @@ fn table(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> El {
             .child(cell(tracks[tracks.len() - 1], text(next_words).font(theme::tabular(if due { k.ty.ui_medium } else { font }))
                 .color(if due { theme::blue(k) } else if r.paused { k.c.text_muted } else { k.c.text_base }).single_line().align(Align::End), true))
             .child(row().w(chevron + 7.0).justify_end().pr(7.0).child(icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.icon_muted)));
-        body = body.child(line);
+        body = body.child(crate::ui::describe_row(line));
     }
     col().w_full().gap(8.0).child(head).child(body)
 }

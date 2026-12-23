@@ -23,7 +23,7 @@ fn id(rt: &Runtime<App>, name: &str) -> AccountId {
     rt.state.data.accounts.iter().find(|a| a.name == name).map(|a| a.id).unwrap_or_else(|| panic!("no account {name}"))
 }
 
-fn name_of<'a>(tree: &'a serde_json::Value, key: &str) -> &'a str {
+fn name_of<'a>(tree: &'a rune::rune_json::Value, key: &str) -> &'a str {
     node(tree, key).and_then(|n| n["name"].as_str()).unwrap_or_else(|| panic!("{key} isn't shown"))
 }
 

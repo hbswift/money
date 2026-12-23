@@ -20,6 +20,9 @@ MONEY_TEXT_SIZE=largest scripts/snaps.sh [prefix]       # any scene at another t
 ./dev bash -c 'MACOSX_DEPLOYMENT_TARGET=13.0 cargo zigbuild --target aarch64-apple-darwin'   # compile and link the mac-only code
 ```
 
+- **The `rune` CLI is built from the pinned revision** and knows that revision's rules, so a bump
+  needs it built again (into `./dev`'s cache, outside the repo): `./dev cargo install --locked
+  --force --git https://github.com/anomalyco/rune --rev <rev> rune-cli`.
 - The first build in a fresh target directory compiles Rune: about 2 minutes alone, about 6 when
   four run at once. After that, seconds.
 - **You cannot open a window here.** Check your UI by rendering a PNG with `--snap` and looking at

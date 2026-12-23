@@ -3,7 +3,7 @@
 //! (commas written into the text) found breaking it is here, each now harmless: the text is
 //! only ever what was typed, and the drawing follows it.
 
-use rune::accesskit::{Action, ActionData};
+use rune::rune_a11y::{Action, ActionData};
 use rune::{Key, KeyEvent, Mods, Runtime};
 
 use super::tests::{add_account, balance, cmd, keys, reads, refused, shift, shown};

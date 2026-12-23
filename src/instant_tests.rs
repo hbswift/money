@@ -11,15 +11,15 @@ use crate::app::{App, Route};
 use crate::model::{demo, household};
 use crate::testutil::{DT, frames, runtime};
 
-/// Every element in the window as it is drawn: where, how opaque, its colours, whether
-/// leaving. (A table's rows below the window are mounted over the next frames as its virtual
-/// list fills in: not drawn, and not motion.)
+/// Every element drawn in the window: where, how opaque, its colours, whether leaving. (The
+/// rows a list's viewport cuts off whole are mounted over the next frames: not drawn, not motion.)
 fn picture(rt: &Runtime<App>) -> Vec<String> {
     let round = |r: [f32; 4]| r.map(|v| (v * 4.0).round() as i32);
     let (w, h) = crate::shell::WINDOW_SIZE;
     rt.elements()
         .into_iter()
         .filter(|e| e.rect[0] < w && e.rect[1] < h && e.rect[0] + e.rect[2] > 0.0 && e.rect[1] + e.rect[3] > 0.0)
+        .filter(|e| (2..4).all(|i| e.visible[i] > 0.0 || e.rect[i] == 0.0))
         .map(|e| {
             format!(
                 "{} {:?} target {:?} opacity {:.3} scale {:.3} fill {:?} text {:?} exiting {}",

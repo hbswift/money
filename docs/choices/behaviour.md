@@ -154,10 +154,10 @@ purpose):
   every amount as before (`kr1,234.56`, `CHF1,234.56`); formatting and parsing are
   unchanged. Books are added up in the switcher only when every book has the same stored
   code (a file that names none is in no currency). The list opens on the book's currency
-  (the kit focuses the chosen row but leaves a long list at its top: `on_toggle_tx` scrolls
-  it). Every symbol is in Rune's bundled Inter and IBM Plex Mono, which are the fonts the
-  app draws with on macOS too. CoinGecko prices in 29 of the 30: not COP (its coins come
-  back "unreadable" in a COP book).
+  (`on_toggle_tx` scrolls it there, from when the kit left a long list at its top). Every symbol
+  is in Rune's bundled Inter and IBM Plex Mono, which are the fonts the app draws with on macOS
+  too. CoinGecko prices in 29 of the 30: not COP (its coins come back "unreadable" in a COP
+  book).
 - Crypto and metals: coins come only from the bundled list (30 of them; there is no free
   entry of an id); all coins are asked for in one request, in the book's currency, so they
   succeed or fail together; a metal's quantity is its weight as typed (grams are converted at

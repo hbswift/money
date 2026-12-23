@@ -34,7 +34,7 @@ report of what passed and what didn't.
 
 ## Rune pin
 
-Pinned to Rune `dev` revision `8aed060e62bc`. Update `rune` and every `[patch.crates-io]` entry together, then run `rune check --pins-only`.
+Pinned to Rune `dev` revision `60692252b953`. Give `rune` and `rune-kit` the same `rev`, then run `./dev rune check --pins-only` with the `rune` CLI built from that revision ([build](docs/build.md)).
 
 ## Package for macOS
 

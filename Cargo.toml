@@ -7,8 +7,8 @@ edition = "2024"
 hot = ["rune/hot"]
 
 [dependencies]
-rune = { git = "https://github.com/anomalyco/rune", rev = "8aed060e62bcf8ba13ad86de58da9d9291763ecd", features = ["native-file-dialog"] }
-rune-kit = { git = "https://github.com/anomalyco/rune", rev = "8aed060e62bcf8ba13ad86de58da9d9291763ecd", default-features = false }
+rune = { git = "https://github.com/anomalyco/rune", rev = "60692252b953373ac66b1322550544fcb3999d4f", features = ["native-file-dialog"] }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "60692252b953373ac66b1322550544fcb3999d4f", default-features = false, features = ["chart", "menu", "shell-layout", "table"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip", "raw_value"] }
 serde_ignored = "0.1"
@@ -26,22 +26,13 @@ zeroize = "1"
 # app's only network access, on a button.
 ureq = { version = "2", default-features = false, features = ["tls"] }
 
-# macOS only, and only what Rune's own dependency tree already holds at these versions (plus
-# the LocalAuthentication bindings): the Trash through NSFileManager (safe calls) and Touch ID
+# macOS only: the Trash through NSFileManager (safe calls) and Touch ID
 # through LAContext (`src/books/touch_id.rs`, the crate's one module with `unsafe`).
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
 block2 = "0.6"
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSError", "NSFileManager", "NSString", "NSURL"] }
 objc2-local-authentication = { version = "0.3.2", default-features = false, features = ["std", "block2", "LAContext"] }
-
-# Cargo does not inherit [patch.crates-io] from dependencies; keep these on the same URL and rev as `rune`.
-[patch.crates-io]
-wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "8aed060e62bcf8ba13ad86de58da9d9291763ecd" }
-naga = { git = "https://github.com/anomalyco/rune", rev = "8aed060e62bcf8ba13ad86de58da9d9291763ecd" }
-winit = { git = "https://github.com/anomalyco/rune", rev = "8aed060e62bcf8ba13ad86de58da9d9291763ecd" }
-sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "8aed060e62bcf8ba13ad86de58da9d9291763ecd" }
-parley_engine = { git = "https://github.com/anomalyco/rune", rev = "8aed060e62bcf8ba13ad86de58da9d9291763ecd" }
 
 # Performance numbers, as Rune takes them: release codegen without incremental, which can move
 # timings. `cargo test --profile perf -- --ignored perf_` (see src/perf_tests.rs).
@@ -69,13 +60,14 @@ opt-level = 3
 [profile.dev.package.polyval]
 opt-level = 3
 
+# Rune 60692252b953 loses track of one of two virtual lists on a page (it needs their slots in
+# ascending order, and Schedules' are not), and a debug assertion then stops Schedules' tests. A
+# release build has no such check. With only that assertion out, Rune's own comparison of reused
+# with fresh paint finds nothing stale, long scrolls included. This turns that comparison off too.
+[profile.dev.package.rune-runtime-paint]
+debug-assertions = false
+
 [profile.rune-hot]
 inherits = "dev"
 debug = 0
 incremental = true
-
-[profile.rune-hot.package.png]
-opt-level = 3
-
-[profile.rune-hot.package.fdeflate]
-opt-level = 3

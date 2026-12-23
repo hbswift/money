@@ -497,7 +497,7 @@ fn schedule_row(
         };
         let main = if !ro {
             k.focus_ring(
-                cols.key(row_key)
+                crate::ui::describe_row(cols.key(row_key)
                     .grow(1.0)
                     .w(0.0)
                     .min_w(0.0)
@@ -507,7 +507,7 @@ fn schedule_row(
                     .cursor(Cursor::Pointer)
                     .hover_fill(k.c.hover)
                     .label(a11y_label)
-                    .on_press(move |s: &mut App, tx: &mut Tx| s.open_edit_schedule(id, tx)),
+                    .on_press(move |s: &mut App, tx: &mut Tx| s.open_edit_schedule(id, tx))),
                 2.0,
                 -2.0,
             )
@@ -544,7 +544,7 @@ fn schedule_row(
             .hover_fill(k.c.hover)
             .label(a11y_label)
             .on_press(move |s: &mut App, tx: &mut Tx| s.open_edit_schedule(id, tx));
-        k.focus_ring(line, 2.0, -2.0)
+        k.focus_ring(crate::ui::describe_row(line), 2.0, -2.0)
     } else {
         line.label(a11y_label)
     }

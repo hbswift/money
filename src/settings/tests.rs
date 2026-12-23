@@ -80,9 +80,9 @@ fn a_book_that_names_no_currency_shows_none_chosen() {
 fn the_list_opens_on_the_books_currency() {
     // Thirty rows, about seven on show, and US dollars is the twenty-ninth: opening the list
     // brings the chosen row into view rather than showing AUD to COP.
-    fn list_scroll(n: &serde_json::Value) -> Option<f64> {
+    fn list_scroll(n: &rune::rune_json::Value) -> Option<f64> {
         if n.get("key").and_then(|k| k.as_str()) == Some("scroll") {
-            return n.get("scroll").and_then(|s| s.get(1)).and_then(|y| y.as_f64());
+            return n.get("scroll").and_then(|s| s.index(1)).and_then(|y| y.as_f64());
         }
         n.get("children")?.as_array()?.iter().find_map(list_scroll)
     }

@@ -284,7 +284,7 @@ fn read_only_newer_book_inspects_everything_without_edits_or_shortcuts() {
     frames(&mut rt, 2);
     let tree = rt.accessibility_json();
     assert!(shows_text(&tree, "These are the choices saved in this book"));
-    let change = |n: &serde_json::Value| n["role"] == "button" && n["name"].as_str().is_some_and(|name| name.starts_with("Change"));
+    let change = |n: &rune::rune_json::Value| n["role"] == "button" && n["name"].as_str().is_some_and(|name| name.starts_with("Change"));
     assert!(crate::testutil::find(&tree, &change).is_none());
     assert!(rt.state.networth.choices.is_none());
 }

@@ -360,7 +360,7 @@ fn header(s: &App, k: &Kit) -> TopBar {
 fn unrecorded(s: &App, k: &Kit) -> El {
     let listed = s.data.active_accounts().chain(s.data.accounts.iter().filter(|a| a.archived));
     let rows = listed.map(|a| {
-        row()
+        crate::ui::describe_row(row()
             .key(format!("networth/account-{}", a.id))
             .w_full()
             .px(20.0)
@@ -378,7 +378,7 @@ fn unrecorded(s: &App, k: &Kit) -> El {
                 move |s: &mut App, _: &mut Tx| s.open_edit_account(id)
             })
             .child(rune::text(a.name.clone()).font(k.ty.ui).color(k.c.text_base).grow(1.0).shrink().min_w(0.0).single_line().truncate())
-            .child(rune::text(if a.archived { format!("{} \u{b7} archived", a.category.label()) } else { a.category.label().to_owned() }).font(k.ty.ui).color(k.c.text_muted))
+            .child(rune::text(if a.archived { format!("{} \u{b7} archived", a.category.label()) } else { a.category.label().to_owned() }).font(k.ty.ui).color(k.c.text_muted)))
     });
     crate::ui::card(k)
         .key("networth/accounts")

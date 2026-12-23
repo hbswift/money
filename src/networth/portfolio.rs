@@ -203,7 +203,7 @@ fn groups_table(s: &App, k: &Kit, p: &Portfolio, by: By, compact: bool, layout: 
         r = r.child(cell(n, text(weight_words(p, g.value)).font(theme::tabular(k.ty.ui)).color(k.c.text_muted), true))
             .child(cell(n + 1, text(g.value.format(sym)).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base), true))
             .child(row().w(13.0).justify_end().child(icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.icon_muted)));
-        t = t.child(r);
+        t = t.child(crate::ui::describe_row(r));
     }
     if compact {
         t = t.child(row().w_full().h(row_h).gap(9.0).px(6.0).items_center().fill(theme::selected(k)).radius(8.0)
@@ -285,7 +285,7 @@ fn review_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             (Some(_), _) => (Money::ZERO.format(sym), "matched"),
             _ => ("\u{2014}".to_owned(), "Not recorded"),
         };
-        t = t.child(row().key(format!("networth/portfolio/review-{id}")).w_full().h(57.0).gap(10.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
+        t = t.child(crate::ui::describe_row(row().key(format!("networth/portfolio/review-{id}")).w_full().h(57.0).gap(10.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
             .role("button").focusable(true).press_on_return().cursor(rune::Cursor::Pointer).hover_fill(k.c.hover).label(format!("Review balances for {}", a.name))
             .on_press(crate::instant::switching(move |s: &mut App, _: &mut Tx| { s.networth.portfolio.review = false; s.open_account(id); }))
             .child(cell(0, text(a.name.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate(), false))
@@ -298,7 +298,7 @@ fn review_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             }, true))
             .child(cell(2, text(x.holdings.format(sym)).font(theme::tabular(k.ty.ui)).color(k.c.text_base), true))
             .child(cell(3, col().items_end().child(text(amount).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base)).child(text(caption).font(k.ty.small).color(k.c.text_muted)), true))
-            .child(row().w(12.0).child(icon(&icons::CHEVRON_RIGHT, 12.0).color(k.c.icon_muted))));
+            .child(row().w(12.0).child(icon(&icons::CHEVRON_RIGHT, 12.0).color(k.c.icon_muted)))));
     }
     FormDialog::new("networth/portfolio/review-dialog", "Review balances").in_book(s, k).only_looks().width(542.0).open(true)
         .field(t)
@@ -410,7 +410,7 @@ pub fn group_page(s: &App, k: &Kit, g: &Group, p: &Portfolio) -> crate::ui::Scre
         let acc = d.account(id).map(|a| a.name.clone()).unwrap_or_default();
         // No shares of a group worth nothing (B8 point 4: no division, a dash).
         let share = g.value.is_positive().then(|| (value.to_units_f64() / g.value.to_units_f64()) as f32);
-        t = t.child(row().key(format!("networth/portfolio/position-{id}")).w_full().h(53.0).gap(15.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
+        t = t.child(crate::ui::describe_row(row().key(format!("networth/portfolio/position-{id}")).w_full().h(53.0).gap(15.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
             .role("button").focusable(true).press_on_return().cursor(rune::Cursor::Pointer).hover_fill(k.c.hover).label(format!("Review {} in {acc}", g.label))
             .on_press(crate::instant::switching(move |s: &mut App, _: &mut Tx| { s.networth.portfolio.group = None; s.open_account(id); }))
             .child(cell(0, text(acc.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate(), false))
@@ -424,7 +424,7 @@ pub fn group_page(s: &App, k: &Kit, g: &Group, p: &Portfolio) -> crate::ui::Scre
                 .child(row().grow(1.0).w(0.0).pl(8.0).children(share.map(|f| el().w_frac(f).h(6.0).radius(3.0).fill(theme::book_ink(k, s.book_color())))))
                 .child(text(share.map_or_else(|| "\u{2014}".to_owned(), |f| format!("{:.1}%", f * 100.0))).font(theme::tabular(k.ty.ui)).color(k.c.text_muted)), false))
             .child(cell(4, text(value.format(sym)).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base), true))
-            .child(row().w(14.0).child(icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.icon_muted))));
+            .child(row().w(14.0).child(icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.icon_muted)))));
     }
     t = t.child(row().w_full().h(45.0).gap(15.0).px(6.0).items_center().fill(theme::selected(k)).radius(8.0)
         .child(cell(0, text("Total").font(k.ty.ui_medium).color(k.c.text_base), false))

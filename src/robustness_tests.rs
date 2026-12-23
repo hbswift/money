@@ -185,7 +185,7 @@ fn a_folder_that_cant_be_written_keeps_the_edits_and_says_so() {
     });
     press(&mut rt, Key::Enter);
     frames(&mut rt, 2);
-    rt.state.flush();
+    rt.update(|s, _| s.flush());
     frames(&mut rt, 2);
     assert_eq!(rt.state.data.bills.len(), before + 1, "the bill is kept in the app");
     assert!(rt.state.notice.as_deref().is_some_and(|n| n.starts_with("Couldn't save")), "{:?}", rt.state.notice);

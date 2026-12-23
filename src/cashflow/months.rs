@@ -262,7 +262,7 @@ fn table(s: &App, k: &Kit, months: &[MonthRow], total: &Flow, gap: bool, layout:
         line = line.child(cell(kept_i, if gap_here { text("\u{2014}").font(k.ty.ui).color(k.c.text_muted) } else { figure(kept) }, true))
             .child(cell(rate_i, rate_el(rate), true))
             .child(row().w(12.0).justify_end().child(icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.icon_muted)));
-        body = body.child(line);
+        body = body.child(crate::ui::describe_row(line));
     }
     let closed = span.to < s.today || !matches!(s.cashflow.choice(s.today), Choice::Year(y) if y == s.today.year());
     let total_name = if compact && pages > 1 { crate::model::periods::range_no_year(span) } else if closed { "Total".to_owned() } else { "To date".to_owned() };

@@ -10,10 +10,10 @@ use crate::model::expenses::{Period, Scope};
 use crate::model::household::{household, with_goals};
 use crate::model::{Data, Date, demo, demo_more, payees};
 use crate::networth::{OverviewPage, Tab};
-use crate::testutil::{DT, focused_key, frames, press, runtime, type_text};
+use crate::testutil::{DT, boxed_runtime, focused_key, frames, press, type_text};
 
-fn start(app: App) -> Runtime<App> {
-    let mut rt = runtime(app);
+fn start(app: App) -> Box<Runtime<App>> {
+    let mut rt = boxed_runtime(app);
     rt.frame(0.0);
     frames(&mut rt, 10);
     rt

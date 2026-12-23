@@ -130,7 +130,7 @@ fn link(k: &Kit, card: El, route: Destination, label: String) -> El {
         .on_press(crate::instant::switching(move |s: &mut App, tx: &mut Tx| route.open(s, tx)))
         .hover_border(k.c.border_strong)
         .cursor(rune::Cursor::Pointer);
-    k.focus_ring(card, 2.0, 2.0)
+    k.focus_ring(crate::ui::describe_row(card), 2.0, 2.0)
 }
 
 /// A tile opens its screen. Put the chevron at the edge of the hit area.

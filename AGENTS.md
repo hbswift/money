@@ -3,7 +3,7 @@
 A personal-finance desktop app for one person on their Mac: net worth, bills, income, and
 projections. Each set of finances is a **book**: one file, kept completely apart from the
 others. Built with [Rune](https://github.com/anomalyco/rune), a native GPU-rendered Rust UI
-framework, pinned to `dev` revision `8aed060e62bc`. Nothing else depends on this repo.
+framework, pinned to `dev` revision `60692252b953`. Nothing else depends on this repo.
 
 **This file is short on purpose.** Codex and Antigravity cut instruction files off at 32 KB and
 24 KB, so it stays under 20,000 bytes and the detail lives in `docs/`. Put new detail there,

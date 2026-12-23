@@ -52,7 +52,7 @@ fn review_row(k: &Kit, sym: &str, r: &ReviewAccount, lay: ReviewLayout) -> El {
         lead_inner.grow(1.45).description(acc_desc.clone()).help(acc_desc)
     } else {
         k.focus_ring(
-            lead_inner
+            crate::ui::describe_row(lead_inner
                 .grow(1.45)
                 .key(format!("networth/overview/review-edit-{aid}"))
                 .radius(6.0)
@@ -65,7 +65,7 @@ fn review_row(k: &Kit, sym: &str, r: &ReviewAccount, lay: ReviewLayout) -> El {
                 .label(format!("Edit {}", r.name))
                 .description(acc_desc.clone())
                 .help(acc_desc)
-                .on_press(move |s: &mut App, _: &mut Tx| s.open_edit_account(aid)),
+                .on_press(move |s: &mut App, _: &mut Tx| s.open_edit_account(aid))),
             2.0,
             1.0,
         )

@@ -84,7 +84,7 @@ fn receipt_row(s: &App, k: &Kit, order: &[String], r: &Receipt, compact: bool) -
     line = line.child(row().w(amount_w).justify_end().child(MoneyText::new(r.amount, s.symbol()).style(theme::tabular(k.ty.ui_medium)).build(k)))
         .child(row().w(if compact { 18.0 } else { 27.0 }).justify_end().child(icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.icon_muted)));
     // Inside the list's scroll: the ring is drawn within the row.
-    k.focus_ring(line, 2.0, -2.0)
+    k.focus_ring(crate::ui::describe_row(line), 2.0, -2.0)
 }
 
 /// The Date header: newest or oldest first (B2, Entry and editing 1).

@@ -72,7 +72,7 @@ fn quitting_flushes_pending_edits() {
 #[test]
 fn every_scene_renders_in_both_themes() {
     let mut seen = Vec::new();
-    ellipses(&serde_json::json!({ "children": [{ "role": "button", "name": "Edit\u{2026}" }, { "role": "button", "name": "Importing\u{2026}" }] }), "a check of the check", &mut seen);
+    ellipses(&rune::rune_json::json!({ "children": [{ "role": "button", "name": "Edit\u{2026}" }, { "role": "button", "name": "Importing\u{2026}" }] }), "a check of the check", &mut seen);
     assert_eq!(seen.len(), 1, "{seen:?}");
     // The scenes don't depend on each other: shared out, one thread to a core.
     let scenes = crate::scenes();
@@ -147,7 +147,7 @@ fn a_selects_placeholder_keeps_its_ellipsis() {
 }
 
 /// Names ending in "…" of what is pressed. Not a Select's placeholder, which isn't its name.
-fn ellipses(n: &serde_json::Value, scene: &str, found: &mut Vec<String>) {
+fn ellipses(n: &rune::rune_json::Value, scene: &str, found: &mut Vec<String>) {
     const UNDER_WAY: &[&str] = &["Creating", "Importing", "Unlocking", "Working", "Renaming", "Removing", "Refreshing", "Moving to the Trash"];
     if matches!(n["role"].as_str(), Some("button" | "link" | "switch" | "tab"))
         && let Some(words) = n["name"].as_str().and_then(|name| name.strip_suffix('\u{2026}'))

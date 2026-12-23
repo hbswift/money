@@ -9,7 +9,7 @@ use crate::model::household::household;
 use crate::model::income::ReceiptInput;
 use crate::model::schedules::{Cadence, ScheduleInput};
 use crate::model::{Data, Date, Money};
-use crate::testutil::{TempDir, frames, press, runtime, runtime_with, saved, settle, shows_text, start};
+use crate::testutil::{TempDir, boxed_runtime, frames, press, runtime, runtime_with, saved, settle, shows_text, start};
 
 fn day(y: i32, m: u32, d: u32) -> Date {
     Date::new(y, m, d).unwrap()
@@ -416,7 +416,7 @@ fn round1_ui_focus_busy_edit_and_instant_regressions() {
     // 1. Unfocused window defers due recording until Focused(true).
     let mut d = household();
     d.add_income_schedule(alex(day(2026, 11, 21), None));
-    let mut rt = runtime(App::new(d, None, day(2026, 11, 20)));
+    let mut rt = boxed_runtime(App::new(d, None, day(2026, 11, 20)));
     rt.update(|s, tx| {
         crate::activity::window_event(s, &rune::WindowEvent::Focused(false), tx);
         s.roll_date(day(2026, 11, 21));
@@ -432,7 +432,7 @@ fn round1_ui_focus_busy_edit_and_instant_regressions() {
     // 2. Day roll blocked by Busy::Securing retries automatically on poll once Busy clears.
     let mut d_busy = household();
     d_busy.add_income_schedule(alex(day(2026, 11, 21), None));
-    let mut rt_busy = runtime(App::new(d_busy, None, day(2026, 11, 20)));
+    let mut rt_busy = boxed_runtime(App::new(d_busy, None, day(2026, 11, 20)));
     rt_busy.update(|s, _| {
         s.books.busy = Some(crate::books::Busy::Securing("Home".into()));
         s.roll_date(day(2026, 11, 21));
@@ -448,7 +448,7 @@ fn round1_ui_focus_busy_edit_and_instant_regressions() {
     // 3. Stopping an active schedule on today (earlier than Next date) is valid and previews cleanly.
     let mut d_stop = household();
     let (sid_stop, _) = d_stop.create_income_schedule(alex(day(2026, 11, 20), None), day(2026, 11, 20), false, false);
-    let mut rt_stop = runtime(App::scene(d_stop, Route::CashFlow));
+    let mut rt_stop = boxed_runtime(App::scene(d_stop, Route::CashFlow));
     rt_stop.update(|s, tx| {
         s.cashflow.view = View::Schedules;
         s.open_edit_schedule(sid_stop, tx);
@@ -480,7 +480,7 @@ fn round1_ui_focus_busy_edit_and_instant_regressions() {
     let mut d_mid = household();
     let sid_mid = d_mid.add_income_schedule(alex(day(2026, 12, 4), None));
     d_mid.set_occurrence_skipped(sid_mid, day(2026, 12, 18), true);
-    let mut rt_mid = runtime(App::new(d_mid, None, day(2026, 12, 1)));
+    let mut rt_mid = boxed_runtime(App::new(d_mid, None, day(2026, 12, 1)));
     rt_mid.update(|s, tx| {
         s.cashflow.view = View::Schedules;
         s.open_edit_schedule(sid_mid, tx);
@@ -503,7 +503,7 @@ fn round1_ui_focus_busy_edit_and_instant_regressions() {
     let (sid_early, _) = d_early.create_income_schedule(alex(day(2026, 11, 20), None), day(2026, 11, 20), false, false);
     d_early.set_occurrence_exception(sid_early, day(2026, 12, 4), Some(day(2026, 11, 27)), None, String::new(), false);
     d_early.process_due_schedules(day(2026, 11, 27));
-    let mut rt_early = runtime(App::new(d_early, None, day(2026, 11, 28)));
+    let mut rt_early = boxed_runtime(App::new(d_early, None, day(2026, 11, 28)));
     rt_early.update(|s, tx| {
         s.cashflow.view = View::Schedules;
         s.open_edit_schedule(sid_early, tx);
@@ -524,7 +524,7 @@ fn round1_ui_focus_busy_edit_and_instant_regressions() {
     // 7. Distant first payment (Jan 1, 2028 on Nov 20, 2026) shows `Show more` in All dates.
     let mut d_far = household();
     d_far.add_income_schedule(alex(day(2028, 1, 1), None));
-    let mut rt_far = runtime(App::scene(d_far, Route::CashFlow));
+    let mut rt_far = boxed_runtime(App::scene(d_far, Route::CashFlow));
     rt_far.update(|s, _| s.cashflow.view = View::Schedules);
     frames(&mut rt_far, 2);
     assert!(rt_far.find("cashflow/upcoming/show-more").is_some(), "Show more must reach distant first payment");
@@ -535,7 +535,7 @@ fn round1_ui_focus_busy_edit_and_instant_regressions() {
     let rid_rev = out_rev.recorded[0];
     let mut app_rev = App::scene(d_rev, Route::CashFlow);
     app_rev.record_due_outcome(&[rid_rev], false, Vec::new());
-    let mut rt_rev = runtime(app_rev);
+    let mut rt_rev = boxed_runtime(app_rev);
     frames(&mut rt_rev, 2);
     rt_rev.update(|s, tx| {
         s.open_recorded_review(tx);
@@ -984,7 +984,7 @@ fn round6_to_9_ui_deferred_gone_rollback_collision_and_moved_scroll_regressions(
     // 4c. Astra R6 #3: Deferred due payment refuses retroactive source/amount edits too.
     let mut d_def = Data::new_file();
     let s_def = d_def.add_income_schedule(alex(day(2026, 12, 4), None));
-    let mut rt_def = runtime(App::new(d_def, None, day(2026, 12, 5)));
+    let mut rt_def = boxed_runtime(App::new(d_def, None, day(2026, 12, 5)));
     rt_def.update(|s, tx| {
         s.due_check_pending = true;
         s.open_edit_schedule(s_def, tx);
@@ -1003,7 +1003,7 @@ fn round6_to_9_ui_deferred_gone_rollback_collision_and_moved_scroll_regressions(
     d_gone.add_income_schedule(ScheduleInput { source: "Alex".into(), amount: Money::from_units(100), cadence: Cadence::EveryTwoWeeks, first_date: day(2026, 12, 4), end_date: None , pay_link: None});
     d_gone.process_due_schedules(day(2026, 12, 18));
     d_gone.delete_receipt(rid_gone);
-    let mut rt_gone = runtime(App::new(d_gone, None, day(2026, 12, 18)));
+    let mut rt_gone = boxed_runtime(App::new(d_gone, None, day(2026, 12, 18)));
     rt_gone.update(|s, _| s.open_pending_match_review());
     frames(&mut rt_gone, 2);
     assert!(rt_gone.state.cashflow.pending_review.as_ref().unwrap().gone_confirm);
@@ -1020,7 +1020,7 @@ fn round6_to_9_ui_deferred_gone_rollback_collision_and_moved_scroll_regressions(
     d_rec.add_income_schedule(ScheduleInput { source: "Alex".into(), amount: Money::from_units(100), cadence: Cadence::Monthly { last_day: false }, first_date: day(2026, 12, 4), end_date: None , pay_link: None});
     d_rec.process_due_schedules(day(2026, 12, 4));
     d_rec.delete_receipt(rid_rec);
-    let mut rt_rec = runtime(App::new(d_rec, None, day(2026, 12, 4)));
+    let mut rt_rec = boxed_runtime(App::new(d_rec, None, day(2026, 12, 4)));
     rt_rec.update(|s, _| s.open_pending_match_review());
     frames(&mut rt_rec, 2);
     rt_rec.click("cashflow/schedule/pending-gone/confirm");
@@ -1034,7 +1034,7 @@ fn round6_to_9_ui_deferred_gone_rollback_collision_and_moved_scroll_regressions(
     let s_rb1 = d_rb1.add_income_schedule(alex(day(2026, 12, 4), None));
     d_rb1.set_occurrence_exception(s_rb1, day(2026, 12, 4), Some(day(2026, 12, 22)), None, String::new(), false);
     d_rb1.process_due_schedules(day(2026, 12, 18));
-    let mut rt_rb1 = runtime(App::new(d_rb1, None, day(2026, 12, 3)));
+    let mut rt_rb1 = boxed_runtime(App::new(d_rb1, None, day(2026, 12, 3)));
     rt_rb1.update(|s, tx| {
         s.open_change_payment(s_rb1, day(2026, 12, 4), tx);
         s.reset_change_payment_draft();
@@ -1050,7 +1050,7 @@ fn round6_to_9_ui_deferred_gone_rollback_collision_and_moved_scroll_regressions(
     d_rb2.set_occurrence_exception(s_rb2, day(2026, 12, 4), Some(day(2026, 12, 10)), None, String::new(), false);
     let (u_rb2, _) = d_rb2.income_schedule(s_rb2).unwrap().preview_edit(day(2026, 12, 5), &alex(day(2026, 12, 19), None));
     d_rb2.apply_schedule_edit(u_rb2);
-    let mut rt_rb2 = runtime(App::new(d_rb2, None, day(2026, 12, 3)));
+    let mut rt_rb2 = boxed_runtime(App::new(d_rb2, None, day(2026, 12, 3)));
     rt_rb2.update(|s, tx| {
         s.open_change_payment(s_rb2, day(2026, 12, 4), tx);
         if let Some(f) = s.cashflow.change_payment.as_mut() {
@@ -1065,7 +1065,7 @@ fn round6_to_9_ui_deferred_gone_rollback_collision_and_moved_scroll_regressions(
     let mut d_col = Data::new_file();
     let s_col = d_col.add_income_schedule(alex(day(2026, 12, 4), None));
     d_col.set_occurrence_exception(s_col, day(2026, 12, 4), Some(day(2026, 12, 11)), None, String::new(), true);
-    let mut rt_col = runtime(App::new(d_col, None, day(2026, 12, 1)));
+    let mut rt_col = boxed_runtime(App::new(d_col, None, day(2026, 12, 1)));
     rt_col.update(|s, tx| {
         s.route = Route::CashFlow;
         s.cashflow.view = View::Schedules;
@@ -1088,7 +1088,7 @@ fn round6_to_9_ui_deferred_gone_rollback_collision_and_moved_scroll_regressions(
         first_date: day(2026, 12, 1), end_date: None, pay_link: None,
     });
     d_mv.set_occurrence_exception(s_alex_mv, day(2026, 12, 4), Some(day(2027, 1, 31)), None, String::new(), false);
-    let mut rt_mv = runtime(App::scene(d_mv, Route::CashFlow));
+    let mut rt_mv = boxed_runtime(App::scene(d_mv, Route::CashFlow));
     rt_mv.update(|s, _| {
         s.cashflow.view = View::Schedules;
         s.cashflow.schedules_month = Some(day(2026, 12, 1));
@@ -1135,7 +1135,7 @@ fn round6_to_9_ui_deferred_gone_rollback_collision_and_moved_scroll_regressions(
         payee: "Refund".into(), note: String::new(), tags: Vec::new(), debt: None,
     });
     d5.add_income_schedule(alex(day(2026, 12, 4), None));
-    let mut rt5 = runtime(App::scene(d5, Route::CashFlow));
+    let mut rt5 = boxed_runtime(App::scene(d5, Route::CashFlow));
     rt5.update(|s, _| {
         s.cashflow.view = View::Next12Months;
         s.cashflow.ahead_custom = Some(Money::from_units(1000));

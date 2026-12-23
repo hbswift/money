@@ -49,7 +49,7 @@ pub fn heading(s: &App, k: &Kit, c: &Cols, g: &PlaceGroup, liability: bool, both
     }
     let key = g.key();
     let half = if liability { "liabilities" } else { "assets" };
-    row()
+    let line = row()
         .key(format!("networth/place-{half}-{key}"))
         .w_full()
         .px(PAD)
@@ -71,7 +71,8 @@ pub fn heading(s: &App, k: &Kit, c: &Cols, g: &PlaceGroup, liability: bool, both
             }
         })
         .child(name)
-        .children(cells(s, k, c, None, Vals { from, to, liability, strong: true, carried: false }))
+        .children(cells(s, k, c, None, Vals { from, to, liability, strong: true, carried: false }));
+    crate::ui::describe_row(line)
 }
 
 /// The "Held at" field with the places in use offered under it. `pick` puts a suggestion in the

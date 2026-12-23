@@ -85,13 +85,13 @@ fn tall(app: App) -> rune::Runtime<App> {
     rt
 }
 
-fn off(tree: &serde_json::Value, key: &str) -> bool {
+fn off(tree: &rune::rune_json::Value, key: &str) -> bool {
     let n = node(tree, key).unwrap_or_else(|| panic!("no {key}: {tree}"));
     has_state(n, "disabled")
 }
 
 /// The input inside a field (the kit keys every editor `input`).
-fn input_off(tree: &serde_json::Value, key: &str) -> bool {
+fn input_off(tree: &rune::rune_json::Value, key: &str) -> bool {
     let n = node(tree, key).unwrap_or_else(|| panic!("no {key}: {tree}"));
     has_state(node(n, "input").unwrap_or(n), "disabled")
 }

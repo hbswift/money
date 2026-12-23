@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use rune::{Env, Key, KeyEvent, Runtime};
-use serde_json::Value;
+use rune::rune_json::Value;
 
 use crate::app::App;
 
@@ -44,6 +44,12 @@ impl Drop for TempDir {
 /// default window size, light theme, scale 1. Call `rt.frame(0.0)` to build the first frame.
 pub fn runtime(app: App) -> Runtime<App> {
     runtime_with(app, false)
+}
+
+/// [`runtime`] on the heap, for a test that makes many of them. Unoptimised code gives each one
+/// its own place on the stack (some 150 KB with its temporaries), and a test's thread has 2 MB.
+pub fn boxed_runtime(app: App) -> Box<Runtime<App>> {
+    Box::new(runtime(app))
 }
 
 pub fn runtime_with(app: App, dark: bool) -> Runtime<App> {
