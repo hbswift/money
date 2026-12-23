@@ -25,8 +25,10 @@ Rules from Rune that apply to this app:
 - Lists that can grow (bills, snapshots) use `virtual_rows` or the kit `Table`.
 - Theme with `rune_kit::Kit` built from our own palette (`Kit::neutral` / `Kit::from_palette`),
   following the system light/dark setting. Do not depend on `rune-theme-opencode`.
-- Keep `rune` and `rune-kit` on the same git URL and `rev`, with the `[patch.crates-io]` block
-  unchanged. Do not bump the Rune revision.
+- Keep `rune` and `rune-kit` on the same git URL and `rev`. Rune patches no crates, so there is
+  no `[patch.crates-io]` block. `rune-kit` has its defaults off (syntax highlighting and every
+  widget), so each kind of widget Money uses is a feature named in `Cargo.toml` (`chart`, `menu`,
+  `shell-layout`, `table`). Do not bump the Rune revision without asking.
 
 ### Rune pitfalls met while setting up (and what to do)
 
@@ -66,6 +68,27 @@ Rules from Rune that apply to this app:
 - Concurrent `./dev cargo` runs share the registry cache in `~/.cache/rune-cross`; a second run may
   print "Blocking waiting for file lock" briefly. That's expected; separate `CARGO_TARGET_DIR`s
   keep the builds themselves apart.
+
+Met moving to `6e57ad774e94` (December 2026):
+
+- **Text inside a labelled button is not in the accessibility tree** (upstream #11121; it used
+  to be, unless the label already said it). A row that is one button has to say its figures
+  itself: `ui::describe_row` puts what it draws in its description.
+- **`rune::prefs` takes Rune's own JSON values, not serde types.** `ViewPrefs` goes through
+  `serde_json` text, so `prefs.json` has the shape it always had.
+- **`rt.accessibility_json()` is a `rune::rune_json::Value`**: indexed like serde's, but
+  `.get(..)` takes a key only (`.index(i)` for a place in an array).
+- **A debug assertion in `rune-runtime-paint` is wrong for virtual lists**, so `Cargo.toml`
+  turns that crate's debug assertions off in dev and test builds. Try without at the next bump.
+- **Unoptimised tests are short of stack.** A test's own frame keeps a place for every
+  `Runtime` it makes (some 150 KB each) and its thread has 2 MB: one that makes more than about
+  six uses `testutil::boxed_runtime`. The app makes one runtime.
+- **A list's rows cut off whole by its viewport** are mounted a frame or more after the ones
+  on show; `ElementInfo::visible` tells them apart.
+- **Closing the window asks twice**: `on_close_request`, then `on_quit_request`. Both are
+  `App::may_exit`, which can be asked again.
+- **An Intel-only Mac draws on the CPU** (Rune's choice from macOS 13: Intel's Metal drivers
+  crash). `App::cpu_first` is the switch.
 
 Met while building the screens (each checked against Rune's source or a headless test):
 
@@ -133,8 +156,8 @@ Met while building the screens (each checked against Rune's source or a headless
   `target/snaps-todo/` (a tall size shows a whole page). `scripts/sheet.sh <scene>…` makes one
   contact sheet per scene in `target/snaps-todo/sheets/`: light and dark at the default size
   above, both at 860x560 below, so all four can be looked at in one image.
-- **A kit `Select` with many rows** shows about seven and opens at its top, even when the
-  chosen row is further down: reveal it from `.on_toggle_tx` with
+- **A kit `Select` with many rows** shows about seven. It opens at the chosen row now; Money's
+  still reveal it themselves from `.on_toggle_tx`, from when it didn't, with
   `tx.scroll_center_in_instant("{key}-content", "{key}-option-{id}")`. With `Select::options`
   rows are keyed `{key}-option-{id}`; a closed list with nothing chosen has no accessibility
   `value` (the placeholder isn't in the tree). In tests a row out of view can't be clicked
@@ -195,7 +218,7 @@ Met after the first run on a Mac (appearance, text size, the log, chips, the imp
   still reaches the dialog when there is nothing of the field's to close.
 - **`rt.accessibility_action(key, ..)` takes the first node with that key**, and the kit
   keys every editor `input`: act on a field when it is the only editor on screen, or check
-  the node through `rt.accessibility_tree()` (`rune::accesskit`). The `--tree` dump leaves a
+  the node through `rt.accessibility_tree()` (`rune::rune_a11y`). The `--tree` dump leaves a
   secure field's name out; `rt.accessibility_json()` and the tree itself have it.
 - **`rt.take_copy_request()`** is what a handler's `tx.copy(..)` put on the clipboard;
   `rt.clear_color()` is the window's ground (light or dark); `rt.find(key)` says whether an
@@ -263,8 +286,8 @@ Met making switching instant and grouping amounts as typed (December 2026):
 
 Met while building books and the Open Book screens:
 
-- **Native file dialogs are Rune's `native-file-dialog` feature** (pulls in `rfd`; AppKit's
-  `NSOpenPanel` on macOS). It is **enabled** in `Cargo.toml` (the owner's call, December 2026)
+- **Native file dialogs are Rune's `native-file-dialog` feature** (AppKit's `NSOpenPanel` and
+  `NSSavePanel` on macOS). It is **enabled** in `Cargo.toml` (the owner's call, December 2026)
   and cross-compiles for the Mac, but has **not been seen working on a real Mac yet**. Without
   the feature `Tx::open_file` / `Tx::save_file` answer `Err` in a real window, and
   `books::chooser` falls back to `osascript`'s `choose file` / `choose file name` on macOS (a

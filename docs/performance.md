@@ -36,6 +36,10 @@ How timings are taken, and every measurement so far.
   After the large-window layouts, Escape and Go to (2026-12-21): within noise (switching
   screens 5.4 ms median, 17 ms worst; a keystroke in Add bill 3.5 ms, in Update balances 2.9
   ms, in a 40-year rate 6.9 ms; Cash flow's Income 12.7 ms).
+  After Rune `6e57ad774e94` (2026-12-23, six runs of each pin in turn): switching screens 7.7 ms
+  median, 21 ms worst (5.4 and 18 on the old pin the same day; it is Rune's, not Money's); a
+  keystroke in a 40-year rate 7.3 ms (6.5); switching Net worth's tabs 3.4 ms (3.0); the rest
+  within noise (a keystroke in Add bill 3.5 ms; Cash flow's Income 12.8 ms).
   Headless numbers leave out GPU upload and presentation. Nothing is
   cached; if a screen gets slow, cache derived data with `rune::Selector` (Rune README,
   "Derived data and reactive regions") rather than per frame.
