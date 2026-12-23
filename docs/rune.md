@@ -78,8 +78,10 @@ Met moving to `60692252b953` (December 2026):
   `serde_json` text, so `prefs.json` has the shape it always had.
 - **`rt.accessibility_json()` is a `rune::rune_json::Value`**: indexed like serde's, but
   `.get(..)` takes a key only (`.index(i)` for a place in an array).
-- **A debug assertion in `rune-runtime-paint` is wrong for virtual lists**, so `Cargo.toml`
-  turns that crate's debug assertions off in dev and test builds. Try without at the next bump.
+- **Two virtual lists on one page trip a debug assertion in `rune-runtime-paint`** ("clean span
+  own mismatch"): `fill_fits` records the lists in tree order and `clamp_u32` needs slot order, so
+  one is skipped. `Cargo.toml` turns that crate's debug assertions off in dev and test builds,
+  its check of reused paint included. Try without at the next bump.
 - **Unoptimised tests are short of stack.** A test's own frame keeps a place for every
   `Runtime` it makes (some 150 KB each) and its thread has 2 MB: one that makes more than about
   six uses `testutil::boxed_runtime`. The app makes one runtime.

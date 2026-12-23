@@ -30,6 +30,8 @@ pub mod chip;
 mod chart;
 mod date;
 mod describe;
+#[cfg(test)]
+mod describe_tests;
 mod dialog;
 pub mod edits;
 mod empty;

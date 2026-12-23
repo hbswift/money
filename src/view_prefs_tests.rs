@@ -34,9 +34,11 @@ fn a_view_survives_a_round_trip_through_json() {
 fn nonsense_is_ignored() {
     // Unknown fields, a screen that doesn't exist, a horizon out of range, a deleted scenario,
     // a window with no size: each falls back to the default without failing.
-    let json = r#"{"route":"reports","sidebar_width":1e9,"horizon":400,"scenario":999999,
-                   "window":{"content_size":[0,0],"scale":-1},"future":true}"#;
-    let prefs: ViewPrefs = serde_json::from_str(json).unwrap_or_else(|e| panic!("{e}"));
+    let dir = crate::testutil::TempDir::new("prefs-nonsense");
+    let path = dir.0.join("prefs.json");
+    std::fs::write(&path, r#"{"view":{"route":"reports","sidebar_width":1e9,"horizon":400,"scenario":999999,
+                   "window":{"content_size":[0,0],"scale":-1},"future":true}}"#).unwrap();
+    let prefs: ViewPrefs = rune::prefs::Prefs::at(&path).get(super::KEY).unwrap();
     let mut app = App::scene(demo::data(), Route::Settings);
     prefs.apply(&mut app);
     assert_eq!(app.route, Route::Settings);

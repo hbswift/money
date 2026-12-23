@@ -60,9 +60,10 @@ opt-level = 3
 [profile.dev.package.polyval]
 opt-level = 3
 
-# Rune 60692252b953 has a debug assertion that a virtual list fails: it expects the paint key of
-# a plain element, and a list's is its own. It stops Schedules' tests. A release build has no
-# such check; by its source, the wrong key there costs the list one more paint.
+# Rune 60692252b953 loses track of one of two virtual lists on a page (it needs their slots in
+# ascending order, and Schedules' are not), and a debug assertion then stops Schedules' tests. A
+# release build has no such check. With only that assertion out, Rune's own comparison of reused
+# with fresh paint finds nothing stale, long scrolls included. This turns that comparison off too.
 [profile.dev.package.rune-runtime-paint]
 debug-assertions = false
 

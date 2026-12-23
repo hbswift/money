@@ -103,6 +103,8 @@ impl App {
         if self.exit.pending() {
             return false;
         }
+        // Closing the window asks twice: a refusal takes back the first answer.
+        self.exit.approved = false;
         touch_id::stop_waiting();
         self.exit.securing |= matches!(self.books.busy, Some(Busy::Securing(_)));
         let result = self.checked_save();
