@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use rune::{Env, Key, KeyEvent, Runtime};
-use serde_json::Value;
+use rune::rune_json::Value;
 
 use crate::app::App;
 

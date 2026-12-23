@@ -3,7 +3,7 @@
 //! Backspace, Delete, selection, copy, paste, cut, undo, a drop and accessibility's SetValue all
 //! work on the text, each drawn comma a unit with the digit before it.
 
-use rune::accesskit::{Action, ActionData};
+use rune::rune_a11y::{Action, ActionData};
 use rune::{Key, KeyEvent, Mods, Runtime, TextEdit};
 
 use crate::app::{App, Route};
@@ -148,7 +148,7 @@ fn backspace_and_delete_take_one_digit_a_press_beside_a_drawn_comma() {
 
 /// Where the balance's caret is drawn: its offset in what is drawn, as accessibility is told.
 fn shown_caret(rt: &Runtime<App>) -> usize {
-    use rune::accesskit::Role;
+    use rune::rune_a11y::Role;
     let tree = rt.accessibility_tree();
     let node = tree.nodes.iter().map(|(_, n)| n).find(|n| n.role() == Role::TextInput && n.label() == Some("Current balance"));
     let sel = node.and_then(|n| n.text_selection()).unwrap_or_else(|| panic!("the balance's caret"));
@@ -159,7 +159,7 @@ fn shown_caret(rt: &Runtime<App>) -> usize {
 /// Selects the displayed character `at` (a byte offset into what is drawn, `len` bytes long)
 /// through accessibility, as an assistive tool does, on Add account's balance.
 fn select_shown(rt: &mut Runtime<App>, at: usize, len: usize) {
-    use rune::accesskit::{Role, TextPosition, TextSelection};
+    use rune::rune_a11y::{Role, TextPosition, TextSelection};
     let tree = rt.accessibility_tree();
     let id = tree
         .nodes

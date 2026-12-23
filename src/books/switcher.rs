@@ -218,7 +218,7 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, bar: bool) -> El {
     look.ty.ui = theme::body(13.3, 475.0, 20.0);
     look.ty.ui_compact = theme::body(13.5, 490.0, 20.0);
     look.ty.small = theme::TOOLBAR_SUBTITLE;
-    look.metrics.popup_row = Some(rune_kit::PopupRowMetrics { height: 34.0, radius: 10.0 });
+    look.metrics.popup_row = Some(rune_kit::PopupRowMetrics { height: 34.0, radius: 10.0, selected_fill: None });
     look.metrics.menu = Some(rune_kit::MenuMetrics {
         fill: Some(theme::pair(k, "#fbfcff", "#2d3b50")),
         padding: 7.0, border_width: 1.0, border_color: Some(k.c.border_base),

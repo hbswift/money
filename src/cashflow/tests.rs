@@ -459,9 +459,9 @@ fn a_month_with_nothing_recorded_shows_four_dashes() {
     crate::testutil::frames(&mut rt, 30);
     let tree = rt.accessibility_json();
     let detail = crate::testutil::node(&tree, "cashflow/month-detail").unwrap_or_else(|| panic!("{tree}"));
-    fn names(n: &serde_json::Value, out: &mut Vec<String>) {
-        out.extend(n.get("name").and_then(serde_json::Value::as_str).map(str::to_owned));
-        for c in n.get("children").and_then(serde_json::Value::as_array).into_iter().flatten() {
+    fn names(n: &rune::rune_json::Value, out: &mut Vec<String>) {
+        out.extend(n.get("name").and_then(rune::rune_json::Value::as_str).map(str::to_owned));
+        for c in n.get("children").and_then(rune::rune_json::Value::as_array).into_iter().flatten() {
             names(c, out);
         }
     }

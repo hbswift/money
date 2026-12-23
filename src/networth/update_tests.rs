@@ -2,7 +2,7 @@
 //! Compare, delete a snapshot, edit/archive/delete accounts, the thin states.
 
 use rune::Key;
-use serde_json::Value;
+use rune::rune_json::Value;
 
 use super::Tab;
 use super::scenes::{many_accounts, one_snapshot};

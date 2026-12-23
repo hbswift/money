@@ -19,8 +19,8 @@ fn cover(color: BookColor) -> &'static Pixels {
         if color == BookColor::Blue {
             let (w, h, data) = rune::image::png_rgba_bytes(include_bytes!("../../assets/Journal.png")).expect("embedded journal");
             let (width, height) = rune::image::scaled_dimensions(w, h, 840);
-            let (w, h, bytes) = rune::image::downsample_rgba(w, h, data, width, height).expect("journal dimensions");
-            return Pixels::from_rgba(w, h, bytes);
+            let bytes = rune::image::downsample_rgba(w, h, &data, width, height).expect("journal dimensions");
+            return Pixels::from_rgba(width, height, bytes);
         }
         // Dye the blue component of the cloth. Retaining the neutral
         // component preserves highlights, the paper edges and their shadows.

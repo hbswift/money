@@ -3,7 +3,7 @@
 //! commas are drawn now) and keeps regrouping; anything typed by hand, anything misplaced and
 //! any undo or redo is left exactly as it is (`model::grouping::without_commas`).
 
-use rune::accesskit::{Action, ActionData};
+use rune::rune_a11y::{Action, ActionData};
 use rune::{Key, KeyEvent, Mods, Runtime};
 
 use super::tests::{add_account, balance, cmd, keys, reads, refused};

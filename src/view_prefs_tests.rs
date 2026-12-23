@@ -106,3 +106,26 @@ fn the_unkept_notice_adds_to_the_startup_notices() {
     prefs.apply(&mut app);
     assert!(app.notice.is_some_and(|n| n.starts_with("When Money last quit")));
 }
+
+/// `prefs.json` as Money wrote it on Rune 8aed060e62bc, whose store took serde values itself.
+const OLDER: &str = r#"{"view":{"appearance":"dark","blocked_windows":[],"book":"Nora","horizon":25,"lock_after":"12h","note":null,
+    "pending_readable":{"Nora “Q”":"c2FsdA=="},"route":"projections","scenario":18446744073709551615,
+    "sidebar_open":false,"sidebar_width":248.5,"text_size":null,"todays_money":[],"touch_id_asked":["c2FsdA=="],
+    "touch_id_asked_plain":[],"unkept":[],
+    "window":{"content_size":[2400,1600],"full_screen":false,"maximized":false,"position":[-40,60],"scale":2.0},
+    "window_guard":{"expired_through":0,"generation":0}}}"#;
+
+#[test]
+fn a_prefs_file_from_an_older_money_is_read_and_written_in_the_same_shape() {
+    let dir = crate::testutil::TempDir::new("prefs");
+    let path = dir.0.join("prefs.json");
+    std::fs::write(&path, OLDER).unwrap();
+    let mut store = rune::prefs::Prefs::at(&path);
+    let prefs: ViewPrefs = store.get(super::KEY).unwrap();
+    assert_eq!((prefs.route.as_deref(), prefs.sidebar_width, prefs.scenario), (Some("projections"), Some(248.5), Some(u64::MAX)));
+    assert_eq!(prefs.window, Some(SavedWindow { position: (-40, 60), content_size: (2400, 1600), scale: 2.0, ..Default::default() }));
+    assert_eq!(prefs.pending_readable.get("Nora \u{201c}Q\u{201d}").map(String::as_str), Some("c2FsdA=="));
+    store.set(super::KEY, &prefs).unwrap();
+    let json = |bytes: &[u8]| serde_json::from_slice::<serde_json::Value>(bytes).unwrap();
+    assert_eq!(json(&std::fs::read(&path).unwrap()), json(OLDER.as_bytes()));
+}

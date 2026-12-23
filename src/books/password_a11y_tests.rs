@@ -3,8 +3,8 @@
 //!
 //! 1Password's Universal Autofill (⌘\) finds the frontmost app's fields through the
 //! accessibility API. A password field is a text field with the secure-text-field subrole,
-//! which is what AccessKit's `PasswordInput` becomes on macOS (Rune's
-//! `vendor/accesskit_macos/src/node.rs`: `NSAccessibilityTextFieldRole` with
+//! which is what Rune's `Role::PasswordInput` becomes on macOS
+//! (`crates/rune-a11y/src/macos/roles.rs`: `NSAccessibilityTextFieldRole` with
 //! `NSAccessibilitySecureTextFieldSubrole`); it has to be named, to say when it has the
 //! keyboard's focus, and to take a value set through accessibility or typed into it. All of
 //! that holds here. **What this app cannot supply is the other thing Universal Autofill
@@ -14,7 +14,7 @@
 //! item's Copy) and Paste, which a password field here never blocks.
 
 use rune::Key;
-use rune::accesskit::{Action, ActionData, Node, Role};
+use rune::rune_a11y::{Action, ActionData, Node, Role};
 
 use crate::app::{App, Route};
 use crate::model::{BookColor, BookIcon, demo};

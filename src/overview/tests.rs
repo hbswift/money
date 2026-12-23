@@ -2,7 +2,7 @@
 //! keyboard, and every state.
 
 use rune::{Key, Runtime};
-use serde_json::Value;
+use rune::rune_json::Value;
 
 use super::scenes;
 use crate::app::{App, Route};
@@ -435,7 +435,7 @@ fn the_budget_row_opens_budgets_with_its_row_in_view() {
     assert_eq!(rt.state.expenses.view, crate::expenses::View::Budgets);
     let tree = rt.accessibility_json();
     let row = crate::testutil::node(&tree, &format!("expenses/budget-monthly-{gas}")).unwrap_or_else(|| panic!("no Gas row: {tree}"));
-    let b = row["bounds"].as_array().map(|b| b.iter().filter_map(serde_json::Value::as_f64).collect::<Vec<_>>()).unwrap_or_default();
+    let b = row["bounds"].as_array().map(|b| b.iter().filter_map(rune::rune_json::Value::as_f64).collect::<Vec<_>>()).unwrap_or_default();
     let centre = b[1] + b[3] / 2.0;
     assert!((200.0..460.0).contains(&centre), "Gas's row at {b:?}");
 }
