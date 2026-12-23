@@ -128,6 +128,11 @@ fn edge_cases_refunds_zero_gaps_and_expected_selection() {
     let cat = data.categories[0].id;
     let today = d(2026, 11, 20);
 
+    // No bills -> nothing observed and no span of months.
+    let none = data.spending_history(today);
+    assert_eq!((none.observed_months, none.contiguous), (0, None));
+    assert_eq!(none.outcome, AverageOutcome::NoBills);
+
     // Refund exceeding bills -> NegativeRefunds.
     data.add_bill(BillInput { date: d(2026, 10, 5), category: cat, amount: Money::from_cents(-5_000), payee: "Refund".into(), note: String::new(), tags: Vec::new(), debt: None });
     let h = data.spending_history(today);

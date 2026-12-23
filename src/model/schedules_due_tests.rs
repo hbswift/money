@@ -1,6 +1,6 @@
 use super::*;
 use crate::model::income::ReceiptInput;
-use crate::model::schedules::{Cadence, ScheduleInput};
+use crate::model::schedules::{Cadence, ScheduleException, ScheduleInput};
 use crate::model::{Data, Date, Money};
 
 fn d(y: i32, m: u32, day: u32) -> Date {
@@ -219,4 +219,15 @@ fn duplicate_schedule_ids_and_clock_rollback_pending_are_guarded() {
     assert!(data4.resolve_pending_match(s4, d(2026, 11, 20), PendingResolution::KeepOne, d(2026, 11, 20)).is_some());
     assert!(!data4.has_due_schedule_work(d(2026, 11, 20)), "KeepOne must settle today permanently");
     assert_eq!(data4.process_due_schedules(d(2026, 11, 20)).new_pending, 0);
+}
+
+#[test]
+fn normalize_keeps_the_last_exception_for_a_date() {
+    let mut data = Data::new_file();
+    let sid = data.add_income_schedule(input("Alex", 100_000, Cadence::Weekly, d(2026, 12, 4), None));
+    let sc = data.income_schedule_mut(sid).unwrap();
+    let paying = |nominal, units| ScheduleException { nominal, date: None, amount: Some(Money::from_units(units)), note: String::new(), skipped: false };
+    sc.exceptions = vec![paying(d(2026, 12, 11), 1), paying(d(2026, 12, 4), 2), paying(d(2026, 12, 11), 3), paying(d(2026, 12, 11), 4)];
+    sc.normalize();
+    assert_eq!(sc.exceptions, vec![paying(d(2026, 12, 4), 2), paying(d(2026, 12, 11), 4)]);
 }
