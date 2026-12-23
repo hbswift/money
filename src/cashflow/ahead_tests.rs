@@ -8,7 +8,7 @@ use crate::model::forecast::{AverageOutcome, ExpectedComparison};
 use crate::model::household::household;
 use crate::model::schedules::{Cadence, ScheduleInput};
 use crate::model::{AccountCategory, Data, Date, Money};
-use crate::testutil::{frames, runtime, shows_text};
+use crate::testutil::{boxed_runtime, frames, runtime, shows_text};
 
 fn day(y: i32, m: u32, d: u32) -> Date {
     Date::new(y, m, d).unwrap()
@@ -242,7 +242,7 @@ fn forecast_edge_cases_and_projections_isolation() {
 #[test]
 fn round1_ahead_focus_escape_deficit_and_review_regressions() {
     let today = day(2026, 11, 20);
-    let mut rt = runtime(with_both_app());
+    let mut rt = boxed_runtime(with_both_app());
     frames(&mut rt, 2);
 
     // 1. Focusing Monthly spending without typing does NOT show Use average or freeze the average.
@@ -259,7 +259,7 @@ fn round1_ahead_focus_escape_deficit_and_review_regressions() {
     assert_eq!(rt.state.ahead_effective_spending(&rt.state.data.spending_history(today)), None);
 
     // 2. Commit $5,000, type $7,000 without committing, Escape reverts back to $5,000.
-    let mut rt2 = runtime(with_both_app());
+    let mut rt2 = boxed_runtime(with_both_app());
     frames(&mut rt2, 2);
     rt2.update(|s, _| {
         let mut d = crate::ui::AmountDraft::default();
@@ -296,7 +296,7 @@ fn round1_ahead_focus_escape_deficit_and_review_regressions() {
     let mut app_cent = App::scene(d_cent, Route::CashFlow);
     app_cent.cashflow.view = View::Next12Months;
     app_cent.cashflow.ahead_custom = Some(Money::from_cents(100));
-    let mut rt_cent = runtime(app_cent);
+    let mut rt_cent = boxed_runtime(app_cent);
     frames(&mut rt_cent, 2);
     assert!(shows_text(&rt_cent.accessibility_json(), "Short over 12 months: $0.01"));
 
@@ -313,7 +313,7 @@ fn round1_ahead_focus_escape_deficit_and_review_regressions() {
     d_co.set_occurrence_skipped(sid_co, day(2027, 6, 30), true);
     let mut app_co = App::scene(d_co, Route::CashFlow);
     app_co.cashflow.view = View::Next12Months;
-    let mut rt_co = runtime(app_co);
+    let mut rt_co = boxed_runtime(app_co);
     frames(&mut rt_co, 2);
     let tree_co = rt_co.accessibility_json();
     assert!(shows_text(&tree_co, "1 skipped \u{b7} Sam ends Jun 30"));
@@ -331,14 +331,14 @@ fn round1_ahead_focus_escape_deficit_and_review_regressions() {
     d_ro.level = crate::model::LEVEL + 1;
     let mut app_ro = App::scene(d_ro, Route::CashFlow);
     app_ro.cashflow.view = View::Next12Months;
-    let mut rt_ro = runtime(app_ro);
+    let mut rt_ro = boxed_runtime(app_ro);
     frames(&mut rt_ro, 2);
     rt_ro.click("cashflow/ahead/no-horizon-schedules");
     frames(&mut rt_ro, 2);
     assert_eq!(rt_ro.state.cashflow.view, View::Schedules);
 
     // 6. Pristine focused Monthly spending tracks fresh average across month rollover.
-    let mut rt_roll = runtime(with_both_app());
+    let mut rt_roll = boxed_runtime(with_both_app());
     frames(&mut rt_roll, 2);
     rt_roll.click("cashflow/ahead/spending");
     frames(&mut rt_roll, 2);

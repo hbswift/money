@@ -9,7 +9,7 @@ use super::{OverviewPage, OverviewTip, Tab};
 use crate::app::{App, Route};
 use crate::model::tiers::{AssetClass, Breakdown, ClassSplit, Tier};
 use crate::model::{AccountCategory, Balance, Data, Date, LEVEL, Money, household};
-use crate::testutil::{focused_key, frames, node, press, runtime, shows_text, type_text};
+use crate::testutil::{boxed_runtime, focused_key, frames, node, press, runtime, shows_text, type_text};
 
 fn acc_id(d: &Data, name: &str) -> crate::model::AccountId {
     d.accounts.iter().find(|a| a.name == name).map(|a| a.id).unwrap_or_else(|| panic!("account {name}"))
@@ -416,7 +416,7 @@ fn large_balances_largest_text_a11y_summary_and_virtualized_150_accounts() {
         Balance { account: fund, amount: Money::from_units(12_000_000_000), by: Default::default() },
         Balance { account: card, amount: Money::from_units(50_000), by: Default::default() },
     ]);
-    let mut rt = runtime(App::scene(d, Route::NetWorth));
+    let mut rt = boxed_runtime(App::scene(d, Route::NetWorth));
     rt.frame(0.0);
     let tree = rt.accessibility_json();
     let total_node = node(&tree, "networth/overview/total").expect("Total button");
@@ -456,7 +456,7 @@ fn large_balances_largest_text_a11y_summary_and_virtualized_150_accounts() {
     d_ro.level = LEVEL + 1;
     let mut app_ro = App::scene(d_ro, Route::NetWorth);
     app_ro.networth.overview_page = Some(OverviewPage::Review);
-    let mut rt_ro = runtime(app_ro);
+    let mut rt_ro = boxed_runtime(app_ro);
     rt_ro.frame(0.0);
     assert!(shows_text(&rt_ro.accessibility_json(), "Everyday Checking"));
 
@@ -470,7 +470,7 @@ fn large_balances_largest_text_a11y_summary_and_virtualized_150_accounts() {
     let first_id = d_many.accounts[0].id;
     let mut app_many = App::scene(d_many, Route::NetWorth);
     app_many.networth.overview_page = Some(OverviewPage::Review);
-    let mut rt_many = runtime(app_many);
+    let mut rt_many = boxed_runtime(app_many);
     rt_many.frame(0.0);
     assert!(rt_many.duplicate_keys().is_empty());
     assert!(rt_many.find("networth/overview/review-assets-scroll").is_some(), "150 accounts virtualized");
@@ -514,7 +514,7 @@ fn large_balances_largest_text_a11y_summary_and_virtualized_150_accounts() {
     d_sp.upsert_snapshot(on(2026, 11, 1), "", sp_bals);
     let mut app_sp = App::scene(d_sp, Route::NetWorth);
     app_sp.networth.overview_page = Some(OverviewPage::Class(AssetClass::Commodities));
-    let mut rt_sp = runtime(app_sp);
+    let mut rt_sp = boxed_runtime(app_sp);
     rt_sp.frame(0.0);
     assert!(rt_sp.duplicate_keys().is_empty());
     assert!(rt_sp.find("networth/overview/reconcile-scroll").is_some(), "28 split cards virtualized");

@@ -10,7 +10,7 @@ use super::tests::{add_account, balance, cmd, keys, reads, refused};
 use crate::app::{App, Route};
 use crate::model::holdings::Quantity;
 use crate::model::{AccountId, Money, demo, demo_more};
-use crate::testutil::{frames, press, runtime, type_text};
+use crate::testutil::{boxed_runtime, frames, press, runtime, type_text};
 
 const BALANCE: &str = "networth/add/balance";
 
@@ -305,19 +305,19 @@ fn hand_built_amount_fields_lose_a_pasted_grouping() {
     let invest: Text = |s| s.projections.invest.amount.as_ref().map(|c| c.edit.text.clone()).unwrap_or_default();
     let spend: Text =
         |s| s.retirement.cells.iter().find(|(i, _)| *i == crate::retirement::Input::Spend).map(|(_, c)| c.edit.text.clone()).unwrap_or_default();
-    let mut cases: Vec<(Runtime<App>, String, Text)> = Vec::new();
+    let mut cases: Vec<(Box<Runtime<App>>, String, Text)> = Vec::new();
     let mut app = App::scene(demo::data(), Route::Expenses);
     app.open_add_bill();
-    cases.push((runtime(app), "expenses/bill/amount".into(), bill));
-    let mut rt = runtime(App::scene(demo::data(), Route::CashFlow));
+    cases.push((boxed_runtime(app), "expenses/bill/amount".into(), bill));
+    let mut rt = boxed_runtime(App::scene(demo::data(), Route::CashFlow));
     rt.frame(0.0);
     rt.update(|s, tx| s.open_receipt_form(tx));
     cases.push((rt, "cashflow/receipt/amount".into(), receipt));
-    cases.push((runtime(App::scene(demo_more::paid(), Route::Pay)), "pay/what-if".into(), what_if));
+    cases.push((boxed_runtime(App::scene(demo_more::paid(), Route::Pay)), "pay/what-if".into(), what_if));
     let mut app = App::scene(demo::data(), Route::Projections);
     app.projections.view = crate::projections::View::Invest;
-    cases.push((runtime(app), "projections/invest/amount".into(), invest));
-    cases.push((runtime(App::scene(demo_more::retiring(), Route::Retirement)), "retirement/in/spend".into(), spend));
+    cases.push((boxed_runtime(app), "projections/invest/amount".into(), invest));
+    cases.push((boxed_runtime(App::scene(demo_more::retiring(), Route::Retirement)), "retirement/in/spend".into(), spend));
     for (mut rt, key, text) in cases {
         rt.frame(0.0);
         frames(&mut rt, 2);
@@ -330,7 +330,7 @@ fn hand_built_amount_fields_lose_a_pasted_grouping() {
         assert_eq!(super::tests::shown(&rt, &key).as_deref(), Some("12,345.67"), "{key}");
     }
     // Projections' monthly cell.
-    let mut rt = runtime(App::scene(demo::data(), Route::Projections));
+    let mut rt = boxed_runtime(App::scene(demo::data(), Route::Projections));
     rt.frame(0.0);
     frames(&mut rt, 2);
     let brokerage = account(&rt.state, "Brokerage");

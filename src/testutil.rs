@@ -46,6 +46,12 @@ pub fn runtime(app: App) -> Runtime<App> {
     runtime_with(app, false)
 }
 
+/// [`runtime`] on the heap, for a test that makes many of them. Unoptimised code gives each one
+/// its own place on the stack (some 150 KB with its temporaries), and a test's thread has 2 MB.
+pub fn boxed_runtime(app: App) -> Box<Runtime<App>> {
+    Box::new(runtime(app))
+}
+
 pub fn runtime_with(app: App, dark: bool) -> Runtime<App> {
     let mut rt = crate::rune_app()
         .init(move || app)
