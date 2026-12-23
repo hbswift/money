@@ -26,9 +26,9 @@ Rules from Rune that apply to this app:
 - Theme with `rune_kit::Kit` built from our own palette (`Kit::neutral` / `Kit::from_palette`),
   following the system light/dark setting. Do not depend on `rune-theme-opencode`.
 - Keep `rune` and `rune-kit` on the same git URL and `rev`. Rune patches no crates, so there is
-  no `[patch.crates-io]` block. `rune-kit` has its defaults off (syntax highlighting and every
-  widget), so each kind of widget Money uses is a feature named in `Cargo.toml` (`chart`, `menu`,
-  `shell-layout`, `table`). Do not bump the Rune revision without asking.
+  no `[patch.crates-io]` block. `rune-kit` has its defaults off (syntax highlighting and
+  every optional group of widgets), so each group Money uses is a feature named in `Cargo.toml`
+  (`chart`, `menu`, `shell-layout`, `table`). Do not bump the Rune revision without asking.
 
 ### Rune pitfalls met while setting up (and what to do)
 
