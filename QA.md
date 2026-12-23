@@ -2,7 +2,7 @@
 
 A script for an LLM computer-use agent (or a patient person) to test a build of Money on a
 real Mac and report what is wrong. It covers every screen and feature in
-[AGENTS.md](AGENTS.md)'s product spec, and first of all the things that have never been
+the [product spec](docs/spec/), and first of all the things that have never been
 seen on a Mac (marked `[mac]`; [TODO.md](TODO.md) lists them). Section 7 says what it
 leaves out.
 

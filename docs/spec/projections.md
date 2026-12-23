@@ -1,0 +1,36 @@
+# Projections
+
+**Projections.** Starting from the latest snapshot. Each account has assumptions: an annual rate
+(growth for assets, interest for liabilities; may be negative) and a monthly amount (contribution
+for assets, payment for liabilities). Monthly compounding; a liability stops at zero. **Scenarios**
+are named sets of these assumptions (defaults: Conservative, Expected, Optimistic); the user can
+add, rename, duplicate and delete them and edit any account's assumptions per scenario. Choose a
+horizon (1–40 years): a chart draws every scenario's net worth as its own line, and a table gives
+each scenario's projected net worth at milestone years, with assets and liabilities.
+
+**A regular investment.** Projections' second view (in Projections' fixed view row), apart from the
+scenarios so the same money isn't counted twice: a starting amount (optional, already
+invested today, growing for the whole term; the owner's call, 14 December 2026), an amount,
+how often (weekly, every two weeks, monthly, quarterly, yearly), at the beginning or end of
+each period, an annual rate and a number of years give what it grows to, what was paid in and the growth, a chart of the
+two, and a table of the years along the way with the rate two points either side. Compounding
+is yearly by default with a visible Yearly/Monthly switch; the screen states which is in use
+and gives the other answer. The inputs are saved with the book (`Data::invest`).
+
+**Today's money** (B5). A switch under the Projections chart (and in the calculator and the
+Goals question): every future amount shown in today's purchasing power, N ÷ (1 + p)^(t/12)
+rounded to the cent (the chart, end labels, headline, milestones, year by year, each
+account's future value, the first-crossing chip; the calculator counts each deposit at its
+value when it goes in). Rates and payments stay as entered. The rate follows Retirement's
+inflation (3% to start) unless the book sets its own in the Inflation popover (0–20%, two
+decimals; Apply only). The switch is this Mac's, per book; it starts off.
+
+**Goals** (B6). Projections' third view. Above: when each scenario's net worth first
+reaches an amount (a million to start; the milestone chip brings its own), its value at the
+horizon and over or short, in the units the switch says. Below: named goals, each a fixed
+target on one or more asset accounts with an optional month: progress (the latest balances'
+total, never inflated), the target, and under the chosen scenario the first month it is
+reached and how it stands at the target month (short, ahead, on target). A goal opens its
+own page (the accounts that count, every scenario's estimate). Goals are never added
+together and set nothing aside. Add goal / Edit goal (a name, a target, a month, the
+accounts); Delete asks first.

@@ -1,8 +1,8 @@
 # Money
 
 A personal-finance desktop app built with Rune: net worth and snapshots, bill-by-bill expenses
-with annual and utility totals, and per-account projections with scenarios. The product spec,
-architecture and working rules are in [AGENTS.md](AGENTS.md).
+with annual and utility totals, and per-account projections with scenarios. The working rules are
+in [AGENTS.md](AGENTS.md), which links to the product spec, architecture and the rest in `docs/`.
 
 This host has no Rust toolchain: prefix the commands below with `./dev` to run them in the build
 container.
@@ -24,7 +24,7 @@ cargo run -- --snap preview.png --scene networth --theme dark
 ```
 
 `scripts/snaps.sh` renders every scene in light and dark into `target/snaps/` (run it from this
-host; it calls `./dev` itself). AGENTS.md lists the scenes and the per-feature build commands.
+host; it calls `./dev` itself). [docs/scenes.md](docs/scenes.md) lists the scenes.
 
 ## Check on a Mac
 
