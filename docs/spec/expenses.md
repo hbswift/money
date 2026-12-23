@@ -1,0 +1,51 @@
+# Expenses and CSV export
+
+**Expenses.** Bills have a date, category, amount and optional payee/note. Categories are
+user-editable and each is flagged utility or not (defaults: Electricity, Gas, Water, Internet,
+Phone, Trash as utilities; Housing, Insurance, Groceries, Transport, Subscriptions, Health, Other
+as non-utilities). Pick a year: see total spent, the utilities-only total, a month-by-category
+grid, a monthly bar chart, and year-over-year comparison per category (this year, last year,
+difference). A "utilities only" filter applies to all of it. Add, edit and delete bills quickly;
+adding a run of bills in a row should not require the mouse. A bill can carry **tags** (free
+text). The bill dialog's Tags field is a **chip input**: the bill's tags are chips in the
+field (an "x" on each; Backspace in the empty field takes the last away); typing searches
+the book's tags and lists the matches under the field, with `Create "…"` last when what is
+typed is no tag yet; the arrows move in the list, and Tab or a click accepts a suggestion.
+A comma commits exactly the typed text, normalizing existing tags just as paste does.
+Return still saves the bill and Command-Return still adds another, taking any text not yet
+a chip as a tag; Esc shuts the list before the dialog. **A tag is drawn as a chip wherever
+it is named** (the bill list's column, the Tags dialog, the toolbar filter when one is
+chosen). The toolbar's Tags menu ticks one or more to filter everything on the screen, as the
+year and the utilities switch do (any of them by default, or all of them); one chosen tag
+shows its total across all years in place of the monthly average. Tags are tidied in the
+Tags dialog: rename, merge by renaming onto another, delete (the bills stay).
+
+**Expenses' three views** (phase 2 of item 14): a fixed row under the toolbar holds the
+switch **Spending / Budgets / Recurring bills** and the view's scope at its end (All spending
+/ Utilities only; This month / This year / Grid). **Periods**: the year picker is a menu of
+calendar years, the last 12 months, the last 12 full months and Choose dates…; a calendar
+year keeps the year arithmetic; any other period shows its dates and what changes compare
+("Which dates are compared?"), every amount the full period's and only changes over the
+matched windows; the chart has one bucket per month the period touches. **Payees** is a tab
+beside Bills and Month by category: the period's bills grouped by payee (case and spaces
+ignored, blank as "No payee"), share, spent and the matched change, a search, and a row
+opening its bills under a payee chip. **Budgets**: a target per category per year, monthly or
+yearly, carried forward until changed (never rolled over), shown for a month, the year so
+far, or a grid of months, against all the year's bills; a row opens its bills on Spending.
+**Recurring bills**: reminders that a bill is usually logged by now (one at a time, with
+Skip once, Use existing or Review, and Log bill opening the ordinary bill form
+prefilled); a reminder never counts as a bill or adds one. **Pays debt**: a bill (and a
+reminder) may say which mortgage, loan or other debt it pays; the bill counts in spending
+in full as ever, and the link is what cash flow's loan checks read. **Export CSV** beside
+the filters exports the list's bills.
+
+**CSV export** (bills or snapshots). One open book, one dataset, the period
+and the list's filters, optional tags and notes, a preview, a note that anyone with the file
+can read it (amber in a book with a password), the Mac's save panel, then a UTF-8 file with
+CRLF ends, ISO dates, plain signed amounts and the formula guard. **Snapshots** are one row
+per recorded balance (`Date, Account, Kind, Balance ({code})`, optionally `Snapshot note`),
+newest snapshot first and the book's account order within it, archived accounts included,
+nothing invented for a balance not recorded; a debt's cell is what was owed, so a credit is
+negative ("A negative debt balance is a credit."). Bills and Snapshots each keep their own
+period and options while the dialog is open; File › Export CSV… on Net worth starts on
+Snapshots.

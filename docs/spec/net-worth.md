@@ -1,0 +1,104 @@
+# Net worth
+
+**Net worth.** (Per book.) Accounts are assets (cash, investments, retirement, property, vehicle, other) or
+liabilities (mortgage, loan, credit card, other). "Update balances" opens a form listing every
+active account, prefilled with its latest balance, with a date (default today) and optional note;
+saving records a **snapshot**. One snapshot per date: saving again on the same date replaces it.
+A balance may be below zero wherever one is typed (Add account's opening balance as well as
+Update balances): an overdrawn account, or a debt in credit (a card paid over). A liability
+below zero is the lender owing you: it is written as a credit ("$120.00 credit") in the
+ordinary ink, never with a minus or in the loss colour, and it raises net worth.
+The screen shows current assets, liabilities and net worth; the change since the previous snapshot
+(amount and percent) in total and per account; a net-worth-over-time line chart above what its
+five tabs show, or beside it in a large window (**Overview**, **Accounts**, **Snapshots**,
+**Saved vs grew**, **Holdings**); and the
+snapshot history with edit and delete. **Overview** is the default first tab: for the latest
+snapshot it shows **Liquid**, **Investable** and **Total** net worth (with a one-line summary of
+the active debt rule and clickable drill-down pages showing the exact equation and every
+contributing account) plus **Assets by class** as two rings (**All assets** and **Liquid
+assets**) paired with one shared table whose rows drill into each class's contributors and
+reconcile any split accounts. Every account starts from its category's default tier and asset
+class and can be overridden in **Net worth choices** (from **Review accounts** or inline inside
+Add/Edit account), including a fixed percentage split (`1..=9999` bps) of a mixed asset account
+into a second distinct class (with `Commodities` available as an asset class). When comparing
+earlier snapshots, Overview clearly labels the latest snapshot's figures and repeats Total net
+worth on the latest snapshot alongside Liquid and Investable. **Accounts** is the compare view
+for any two snapshots (default: latest against the one before), listing each account's balance
+in both, the difference, and totals.
+
+**Places.** An account may say where it is held ("Held at": Fidelity, a bank, a wallet): a
+name on the account, nothing more, offered again under the field once used. When any active
+account names one, Net worth's table lists Assets and Liabilities each under place headings
+with a subtotal in both snapshots and the change (a heading folds its accounts; a bank with
+savings and a mortgage shows in both halves and is never netted; accounts with no place sit
+under "No place", last). Update balances, Projections' assumptions and Overview's "Biggest
+changes" (a By account / By place switch) follow the same groups. A book that names no
+places looks as it did.
+
+**An account's page and its holdings.** A row of Net worth's table opens the account's own
+page (keeping Net worth's fixed tab row; back with "‹ Accounts", or "‹ Holdings" when opened
+from Holdings, or via the tabs or sidebar): its balance and change, its balance over time,
+"Edit account", and for an asset what it holds. A holding is a ticker and a number of shares
+(fractions allowed, with an optional value today from a statement), or without a ticker a
+name and an amount. Whatever the holdings don't account for is Unallocated, worked out, never
+typed and never negative; the total row is the balance. Holdings that come to more than the
+balance are allowed and shown in amber (a note, a piece of the bar, their own row), and one
+button records their total as today's balance. Holdings are the account's current make-up
+(`Data::holdings`), not part of snapshots.
+
+**Crypto and metals.** "Crypto" is an account kind whose place ("Held at") is the exchange or
+the hardware wallet, so it groups like everything else. A holding can be a coin, picked from
+a list bundled with the app that shows and stores its CoinGecko id, with how many; or
+physical metal (gold, silver, platinum, palladium) with a weight in troy ounces or grams,
+priced from the front-month futures symbol (`GC=F`, `SI=F`, `PL=F`, `PA=F`). The screen says
+that this is the futures price, close to but not the spot price, and that coins and small
+bars carry a premium the app doesn't know; the value can be typed instead. Metal held as a
+fund is an ordinary ticker. Both are refreshed by the same button, under the same Prices
+switch, with the same "as of" time and failure states.
+
+**Refresh prices.** Settings › This book has a **Prices switch, off until the owner turns it
+on**; turning it on is the agreement to both services (Yahoo Finance for tickers and metals,
+CoinGecko for coins), and there is no dialog afterwards. What is sent and to whom is behind
+the "i" beside the switch. **While the switch is on**, a button on Net worth and on an
+account's page (when the book holds anything a price can be fetched for) asks Yahoo
+Finance's chart endpoint for each ticker's price and CoinGecko's simple price for every
+coin at once, off the UI thread, and can be stopped; with the switch off there is no
+button and nothing can be sent. Turning it off stops a refresh under way: no other
+request is made, and what the one already out answers is dropped, so nothing is repriced
+or recorded in a book whose switch is off.
+The book's currency is the one chosen in Settings and isn't asked
+for; only a book whose file names none (or one outside the list) is asked, from the same list
+of thirty, never free text (the list starts on what its symbol settles, if anything). Holdings of debts and of archived
+accounts are neither asked for nor repriced (and the button isn't on their pages). Answers
+that land while Update balances or a holding's form is open wait until it closes, and are
+applied in the currency the refresh was started with, never one guessed afterwards. A holding priced in the book's currency becomes shares times price; one
+in another currency is left as typed and says so. A refresh that priced something is the
+day's snapshot (a later one the same day replaces it): a balance typed by hand that day
+stands, other accounts with repriced holdings move by what their holdings moved, and the rest
+are carried forward and labelled so rather than shown as a $0.00 change. Snapshots has a
+"Recorded by" column (Typed / Price refresh / Typed, then prices refreshed). A banner says
+what happened (how many prices, when they were quoted, what wasn't priced and why: not found,
+no answer, refused for now, unreadable) with Undo, offered whenever something was repriced
+and only while the holdings and that day's snapshot are still exactly what the refresh left
+and nothing has been recorded for a later day since;
+a refresh that priced nothing makes no snapshot, and neither does one that moved no recorded
+balance (it repriced only accounts with no balance yet: the banner says so), unless the day
+already has one. The button rests for a minute. The default comparison is still the snapshot before.
+
+**Saved vs grew** (B4). A tab of Net worth: for two snapshots (adjacent by default, in either
+order), each account's net paid in, its growth and costs (the change less what was paid in)
+and the change to net worth, with totals. What was paid in between two adjacent snapshots
+is typed once per account in "Money in and out" (blank is unknown, never zero), or, for a
+debt, read from the bills linked to it with "Pays debt" in [earlier, later), plus an
+optional adjustment (a debt's payments dialog: Link a bill, each bill opens its form). A
+bill logged from a reminder counts with no entry at all. A span of several snapshots adds
+its pairs; an account with any unknown pair shows its change only. Recording a snapshot
+inside a span that has amounts asks first ("Change these snapshots?") and removes them.
+
+**Holdings across accounts** (B8). A tab of Net worth: every holding in the book grouped by
+holding (a ticker, a coin, a metal, a named holding) or by kind, with a ring, accounts,
+shares, weight and value; a group opens its own page (each account's share). Weights use
+holdings only. A note says which accounts' holdings differ from their balance, with Review
+balances; Add holding asks where it goes first. A holding may carry an optional total cost
+basis: the account page's Holdings select shows Cost and gain (value less cost for what is
+still owned; a dash for no cost).

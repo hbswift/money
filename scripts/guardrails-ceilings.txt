@@ -1,0 +1,39 @@
+# Files already over 500 lines on 23 December 2026, each with the most lines it may have.
+# Ceilings only go down. Don't raise one or add a file without the owner's agreement; split the
+# file instead. Once a file is at 500 lines or fewer, remove its entry.
+545 scripts/tax-tables.py
+708 src/backups/history.rs
+568 src/backups/history_tests.rs
+757 src/backups/tests.rs
+616 src/books/folder_tests.rs
+504 src/books/lock_tests.rs
+502 src/cashflow/ahead.rs
+551 src/cashflow/scenes_schedules.rs
+584 src/cashflow/schedule_confirms.rs
+509 src/cashflow/schedule_form.rs
+1281 src/cashflow/schedules_tests.rs
+551 src/cashflow/schedules_view.rs
+515 src/cashflow/tests.rs
+516 src/expenses/tags_tests.rs
+508 src/expenses/tests.rs
+845 src/instant_tests.rs
+576 src/model/accounts.rs
+533 src/model/expenses.rs
+533 src/model/projection.rs
+504 src/model/retire.rs
+522 src/model/retire_tests.rs
+620 src/model/schedules_edit.rs
+614 src/model/schedules.rs
+648 src/model/schedules_tests.rs
+514 src/networth/holding_form.rs
+509 src/networth/holdings_tests.rs
+528 src/networth/overview_breakdown.rs
+538 src/networth/overview_more_tests.rs
+506 src/networth/overview_pages.rs
+501 src/networth/overview_tests.rs
+526 src/networth/update_tests.rs
+504 src/prices/tests.rs
+624 src/retirement/tests.rs
+518 src/store.rs
+512 src/ui/dialog.rs
+503 src/ui/plot.rs
