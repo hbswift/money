@@ -89,8 +89,6 @@ Met moving to `60692252b953` (December 2026):
   on show; `ElementInfo::visible` tells them apart.
 - **Closing the window asks twice**: `on_close_request`, then `on_quit_request`. Both are
   `App::may_quit`, which can be asked again.
-- **An Intel-only Mac draws on the CPU** (Rune's choice from macOS 13: Intel's Metal drivers
-  crash). `App::cpu_first` is the switch.
 
 Met building updates (December 2026; `rune-update` at the pinned revision):
 

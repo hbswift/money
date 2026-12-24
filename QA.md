@@ -124,7 +124,7 @@ RESULT: <passed> passed, <failed> failed, <blocked> blocked, <skipped> skipped, 
 ## 3. Setting up
 
 Run these in Terminal. `APP` is wherever the build under test was put; the dmg is
-`Money-<version>-universal.dmg` and its `Money.app` is usually dragged to
+`Money-<version>.dmg` and its `Money.app` is usually dragged to
 `/Applications`.
 
 ```sh
@@ -1729,7 +1729,6 @@ from the numbered checks. Nothing here has been seen on a Mac yet.
   interrupted", and Retry download finishes.
 - **A copy that doesn't start.** Only with a release made to fail for this: the old version comes
   back within about a minute and says the update didn't install.
-- **Both processors,** if an Intel Mac is at hand.
 
 ## 6. Cleaning up
 

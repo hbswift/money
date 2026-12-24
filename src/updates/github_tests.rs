@@ -25,7 +25,7 @@ fn v(text: &str) -> Version {
 }
 
 fn asset(version: &str) -> String {
-    format!("{PROJECT}/releases/download/v{version}/Money-{version}-universal.zip")
+    format!("{PROJECT}/releases/download/v{version}/Money-{version}.zip")
 }
 
 fn zip(version: &str) -> Vec<u8> {
@@ -45,7 +45,7 @@ fn release(version: &str) -> ManifestBuildInput {
         rollout_percent: 100,
         required: false,
         notes: Some("published 2026-12-23T18:00:00Z\n- Something new.\n".into()),
-        targets: vec![target("darwin-aarch64"), target("darwin-x86_64")],
+        targets: vec![target("darwin-aarch64")],
     }
 }
 
@@ -211,7 +211,7 @@ fn only_the_owners_signature_is_accepted() {
 
 #[test]
 fn any_other_address_is_refused_before_it_is_asked() {
-    for url in ["https://example.com/hbswift/money/releases/download/v0.2.0/Money-0.2.0-universal.zip".to_owned(), asset("0.1.1"), asset("0.2.0") + "?x"] {
+    for url in ["https://example.com/hbswift/money/releases/download/v0.2.0/Money-0.2.0.zip".to_owned(), asset("0.1.1"), asset("0.2.0") + "?x"] {
         let mut elsewhere = release("0.2.0");
         for target in &mut elsewhere.targets {
             target.url = url.clone();
@@ -299,18 +299,12 @@ fn the_release_just_made_verifies_with_the_apps_own_key() {
     let version = crate::menu::VERSION;
     let hub = Arc::new(Hub::default());
     let file = |name: String| std::fs::read(made.join(name)).unwrap();
-    hub.answers.lock().unwrap().extend([(feed().manifest_url().to_owned(), file("latest.json".into())), (asset(version), file(format!("Money-{version}-universal.zip")))]);
+    hub.answers.lock().unwrap().extend([(feed().manifest_url().to_owned(), file("latest.json".into())), (asset(version), file(format!("Money-{version}.zip")))]);
     let dir = TempDir::new("release");
     let config = config(v("0.0.0"), &PUBLIC_KEYS[..1], dir.0.clone());
     let store = Arc::new(FileUpdateStore::new(dir.0.join("updates.json")));
     let bundle = Box::new(Folder { dir: dir.0.join("staged"), trouble: None });
     let money = Releases::new(v("0.0.0"), config, hub, store, bundle, Log::memory());
-    // Each processor has an entry of its own, and either could be the wrong one.
-    for arch in [TargetArch::Aarch64, TargetArch::X86_64] {
-        let outcome = money.engine.check_feed_required(TargetPlatform { arch, ..platform() }, &[]).unwrap();
-        let FeedOutcome::Available(candidate) = outcome else { panic!("nothing for {arch:?}") };
-        assert!(money.offer(&candidate).is_some(), "{arch:?}'s entry isn't this release's ZIP");
-    }
     let offer = money.check().unwrap().unwrap();
     assert_eq!(offer.version, v(version));
     assert!(!offer.notes.bullets.is_empty() && offer.notes.published.is_some());

@@ -132,7 +132,7 @@ def build(version, notes, out):
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)
-    archive, image = (out / f"Money-{version}-universal.{kind}" for kind in ("zip", "dmg"))
+    archive, image = (out / f"Money-{version}.{kind}" for kind in ("zip", "dmg"))
     for made in (archive, image):
         shutil.copy2(ROOT / "dist" / made.name, made)
     with zipfile.ZipFile(archive) as packed:
@@ -146,9 +146,8 @@ def build(version, notes, out):
     (out / "release-notes.md").write_text(bullets, encoding="utf-8")
     major, minor, patch = parse(version)
     url = f"https://github.com/{REPO}/releases/download/v{version}/{archive.name}"
-    targets = [part for key in ("darwin-aarch64", "darwin-x86_64") for part in ("--target", f"{key}=/release/{archive.name}@{url}")]
-    signer("manifest", *SIGNED_AS, "--version", version, "--sequence", major * 1_000_000 + minor * 1_000 + patch, *targets,
-        "--notes-file", "/release/manifest-notes.txt", "--key-file", f"/signing/{KEY.name}", "--out", "/release/latest.json", out=out)
+    signer("manifest", *SIGNED_AS, "--version", version, "--sequence", major * 1_000_000 + minor * 1_000 + patch,
+        "--target", f"darwin-aarch64=/release/{archive.name}@{url}", "--notes-file", "/release/manifest-notes.txt", "--key-file", f"/signing/{KEY.name}", "--out", "/release/latest.json", out=out)
     # The app's own code and its own public key, over exactly what will be uploaded.
     check = "updates::github::tests::the_release_just_made_verifies_with_the_apps_own_key"
     said = run("./dev", "env", f"MONEY_RELEASE_DIR={out}", "cargo", "test", "--locked", "--", "--ignored", "--exact", check, stdout=subprocess.PIPE, text=True).stdout

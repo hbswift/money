@@ -5,7 +5,7 @@ FROM ghcr.io/rust-cross/cargo-zigbuild:latest
 
 # Rune pins this toolchain in its rust-toolchain.toml.
 RUN rustup toolchain install 1.99.1 --profile minimal \
-      -t aarch64-apple-darwin -t x86_64-apple-darwin \
+      -t aarch64-apple-darwin \
  && rustup default 1.99.1
 
 RUN apt-get update && apt-get install -y --no-install-recommends \

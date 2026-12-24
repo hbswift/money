@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs inside the cross-build container (see build-mac.sh): compiles a universal macOS binary,
+# Runs inside the cross-build container (see build-mac.sh): compiles the macOS binary (Apple silicon),
 # wraps it in a .app with the Info.plist Rune's scripts/mac-app writes, ad-hoc signs it, and
 # produces a .dmg plus a .zip of the same bundle.
 set -euo pipefail
@@ -14,14 +14,15 @@ TARGET_DIR="${CARGO_TARGET_DIR:-target}"
 DIST="dist"
 STAGE="$DIST/stage"
 APP="$STAGE/$APP_NAME.app"
-BASENAME="Money-$VERSION-universal"
+BASENAME="Money-$VERSION"
+TARGET="aarch64-apple-darwin"
 
 MACOSX_DEPLOYMENT_TARGET="$MIN_MACOS" \
-  cargo zigbuild --locked --release --target universal2-apple-darwin
+  cargo zigbuild --locked --release --target "$TARGET"
 
 rm -rf "$DIST"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-install -m755 "$TARGET_DIR/universal2-apple-darwin/release/$EXE" "$APP/Contents/MacOS/$EXE"
+install -m755 "$TARGET_DIR/$TARGET/release/$EXE" "$APP/Contents/MacOS/$EXE"
 
 # The app icon, made by packaging/icon/make_icon.py from packaging/icon/Money.png
 # (Contents/Resources/Money.icns).
@@ -50,7 +51,7 @@ with open(sys.argv[1], "wb") as f:
     ), f)
 PY
 
-# Ad-hoc signature (no Developer ID): seals Info.plist and both architecture slices.
+# Ad-hoc signature (no Developer ID): seals Info.plist and the executable.
 rcodesign sign "$APP"
 
 # Zip of the bare .app, before the Applications link joins the stage.

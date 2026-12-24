@@ -2,8 +2,9 @@
 
 What the owner decided, when, and what it replaced. Change none of it without asking.
 
-- **Platform:** a Rune app shipped as a macOS `.dmg` (universal, macOS 13+). Developed and built on
-  this Linux server.
+- **Platform:** a Rune app shipped as a macOS `.dmg` (Apple silicon, macOS 13+).
+  Developed and built on this Linux server. It was universal until the owner dropped Intel, before
+  the first release (24 December 2026).
 - **Data entry is manual.** No bank connections, no CSV import. Each book's data lives in one
   local file; the Books folder is the list of books. **The one network access of a book is "Refresh
   prices"** (the owner's call, December 2026, reversing "no network access at all"): only

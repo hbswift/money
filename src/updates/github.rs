@@ -97,8 +97,9 @@ pub fn feed() -> StaticJsonFeed {
         .with_require_rollout_percent(true)
 }
 
+/// Releases are for Apple silicon only.
 fn platform() -> TargetPlatform {
-    TargetPlatform { os: TargetOs::Macos, arch: TargetArch::current().unwrap_or(TargetArch::Aarch64), install: InstallKind::MacosApp }
+    TargetPlatform { os: TargetOs::Macos, arch: TargetArch::Aarch64, install: InstallKind::MacosApp }
 }
 
 impl Releases {
@@ -128,7 +129,7 @@ impl Releases {
         let version = Version::parse(&candidate.offer.version)?;
         let payload = candidate.offer.payload.as_ref()?;
         // The address isn't signed: it has to be the one file the release script uploads for it.
-        let ours = payload.url == format!("{PROJECT}/releases/download/v{version}/Money-{version}-universal.zip") && candidate.offer.sequence == Some(version.sequence());
+        let ours = payload.url == format!("{PROJECT}/releases/download/v{version}/Money-{version}.zip") && candidate.offer.sequence == Some(version.sequence());
         ours.then(|| Offer {
             version,
             size: payload.size,

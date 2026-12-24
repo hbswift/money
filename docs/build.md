@@ -60,7 +60,7 @@ MONEY_TEXT_SIZE=largest scripts/snaps.sh [prefix]       # any scene at another t
   About Money shows "Version 0.1.0", the log says it on the first line of each session, and
   `package-mac.sh` writes it to `Info.plist` as `CFBundleShortVersionString` and
   `CFBundleVersion` (macOS wants both) and names the packages by it
-  (`Money-0.1.0-universal.dmg`). About passes AppKit an empty build, or the panel would add
+  (`Money-0.1.0.dmg`). About passes AppKit an empty build, or the panel would add
   `CFBundleVersion` in brackets. Unseen on a Mac since.
 - Never read or write the real data folder in tests or snaps. Headless runs (`--snap`, `--tree`,
   tests) never load or save it: `main` checks `rune::is_headless()`, and scene/test `App`s have no
@@ -94,8 +94,8 @@ GitHub already or isn't newer than those that are, and to publish a commit that 
 the app carries (`updates::github::tests::the_release_just_made_…`).
 
 `latest.json` is `rune-update`'s signed manifest. The signature covers the app, the channel, the
-version, its sequence, and the ZIP's size and SHA-256; not the notes or the address. The ZIP is
-universal, so both processors' entries name the same file. **Never change or replace a published
+version, its sequence, and the ZIP's size and SHA-256; not the notes or the address. Its one entry
+is for Apple silicon. **Never change or replace a published
 release's files:** copies that have seen the release refuse another file for the same version.
 Withdraw a bad release by publishing a newer one; a lower version is refused as well.
 

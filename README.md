@@ -39,7 +39,7 @@ bank logins. Your data stays in a file on your Mac.
 
 ## Install
 
-You need a Mac with macOS 13 or later, Apple silicon or Intel.
+You need a Mac with Apple silicon (M1 or later) and macOS 13 or later. Intel Macs aren't supported.
 
 1. Download the `.dmg` from the [latest release](https://github.com/hbswift/money/releases/latest).
 2. Open it and drag **Money** to **Applications**.
@@ -112,7 +112,7 @@ first time):
 ```sh
 ./dev cargo test                    # unit and headless UI tests
 ./dev cargo clippy --all-targets    # lints
-packaging/build-mac.sh              # the universal .dmg and .zip, into dist/
+packaging/build-mac.sh              # the .dmg and .zip, into dist/
 ```
 
 [AGENTS.md](AGENTS.md) has the working rules and links to the product spec, the architecture and
