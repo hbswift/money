@@ -215,9 +215,13 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
         && let Some(a) = s.data.account(id)
     {
         // B4: what goes with it beyond the account (said only when there is something).
-        let removed = if s.data.paid_in.iter().any(|p| p.account == id) || s.data.holdings.iter().any(|h| h.account == id && h.cost.is_some()) {
-            " Its amounts between snapshots and the costs of its holdings will also be removed."
-        } else { "" };
+        let entered = s.data.paid_in.iter().any(|p| p.account == id) || s.data.holdings.iter().any(|h| h.account == id && h.cost.is_some());
+        let removed = match (a.credit_limit.is_some(), entered) {
+            (true, true) => " Its credit limit, its amounts between snapshots and the costs of its holdings will also be removed.",
+            (true, false) => " Its credit limit will also be removed.",
+            (false, true) => " Its amounts between snapshots and the costs of its holdings will also be removed.",
+            (false, false) => "",
+        };
         let goals = match s.data.goals_using(id) {
             0 => String::new(),
             1 => " This account is used by 1 goal. Review it after deleting it.".to_owned(),

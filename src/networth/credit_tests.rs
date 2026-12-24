@@ -265,3 +265,21 @@ fn over_the_limit_is_red_and_at_it_is_not() {
         assert_eq!(said(&rt, band), Some(format!("Total utilization: {words}")));
     }
 }
+
+#[test]
+fn deleting_a_card_says_its_limit_goes_too() {
+    let mut rt = shown(cards(None));
+    let store = account(&rt, "Store card").id;
+    rt.update(move |s, _| s.networth.delete_account = Some(store));
+    frames(&mut rt, 2);
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "This can't be undone. Its credit limit will also be removed."), "{tree}");
+    assert!(!shows_text(&tree, "nothing else changes"));
+    rt.update(move |s, _| {
+        let (from, to) = (s.data.snapshots[0].id, s.data.snapshots[1].id);
+        s.data.set_paid_in(store, from, to, Some(Money::from_units(50)), None);
+    });
+    frames(&mut rt, 2);
+    let both = "Its credit limit, its amounts between snapshots and the costs of its holdings will also be removed.";
+    assert!(shows_text(&rt.accessibility_json(), both));
+}
