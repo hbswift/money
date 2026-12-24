@@ -320,6 +320,17 @@ fn the_card_opens_by_pointer_and_by_keyboard_and_escape_closes_only_it() {
     frames(&mut bench.rt, 30);
     assert_eq!(focused_key(&bench.rt).as_deref(), Some("updates/button"));
     assert!(open(&bench));
+    // Tab past the link, the last thing in the card, closes it.
+    for next in ["updates/notes", "updates/release", "updates/button"] {
+        assert!(open(&bench));
+        press(&mut bench.rt, Key::Tab);
+        assert_eq!(focused_key(&bench.rt).as_deref(), Some(next));
+    }
+    frames(&mut bench.rt, 30);
+    assert!(!open(&bench));
+    bench.rt.update(|_, tx| tx.focus("nav/settings", true));
+    press(&mut bench.rt, Key::Tab);
+    frames(&mut bench.rt, 30);
     press(&mut bench.rt, Key::Escape);
     frames(&mut bench.rt, 30);
     assert!(!open(&bench));

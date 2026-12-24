@@ -65,7 +65,7 @@ fn changes(k: &Kit, offer: &Offer) -> El {
         .child(text("View release on GitHub").font(theme::body(12.5, 510.0, 18.0)).color(k.c.text_accent))
         .child(icon(&icons::EXTERNAL, 13.0).color(k.c.text_accent));
     // In the card, Tab past the link closes it and leaves the focus on its button.
-    let link = link.on_key_preview(move |s: &mut App, ev: &KeyEvent, tx: &mut Tx| {
+    let link = link.on_key_preview(|s: &mut App, ev: &KeyEvent, tx: &mut Tx| {
         let leave = ev.key == Key::Tab && !ev.mods.shift && s.updates.dialog.is_none();
         if leave {
             s.updates.card = Card::Returning;

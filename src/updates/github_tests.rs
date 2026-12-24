@@ -44,7 +44,7 @@ fn release(version: &str) -> ManifestBuildInput {
         version: version.into(),
         rollout_percent: 100,
         required: false,
-        notes: Some(format!("published 2026-12-23T18:00:00Z\n## {version}\n- Something new.\n")),
+        notes: Some("published 2026-12-23T18:00:00Z\n- Something new.\n".into()),
         targets: vec![target("darwin-aarch64"), target("darwin-x86_64")],
     }
 }
