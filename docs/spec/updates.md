@@ -94,7 +94,8 @@ Only this button installs. Quitting, closing the window and Save a copy never do
   a copy quits: "Quitting this way won’t install the update."
 - **Then the window is covered**: "Installing Money 0.2.0…", "Money will reopen when the update is
   installed." Money quits, a helper swaps the app in one step and opens it. If the new copy
-  doesn't start, the old one is put back and opened.
+  doesn't start, the old one is put back and opened. One case isn't caught: a copy that macOS had to
+  open the second way and that then hangs before it draws ([mac.rs](../../src/updates/mac.rs)).
 - **The next launch says how it went**: "Money was updated to 0.2.0.", or the update as one that
   didn't install.
 

@@ -4,7 +4,8 @@
 //! The swap happens after Money has quit. Money starts the *new* copy's executable with
 //! `--apply-update`; that process waits for this one to end, exchanges the two bundles in one
 //! step, opens the new one and waits for its first frame. If it never comes the old bundle is
-//! put back and opened. **So every version has to call [`at_launch`] first thing in `main`.**
+//! put back and opened. (When the new copy can't be started directly, or ends before `main`, it is
+//! opened through NSWorkspace instead, and then only has to be running half a second later.) **So every version has to call [`at_launch`] first thing in `main`.**
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
