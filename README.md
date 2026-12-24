@@ -118,3 +118,8 @@ packaging/build-mac.sh              # the universal .dmg and .zip, into dist/
 
 [AGENTS.md](AGENTS.md) has the working rules and links to the product spec, the architecture and
 everything else in `docs/`. [QA.md](QA.md) is a checklist for trying a build on a real Mac.
+
+## License
+
+Money is open source under the [MIT License](LICENSE). It includes the Inter typeface, which has its
+own [license](assets/Inter-LICENSE.txt).

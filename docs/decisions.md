@@ -251,3 +251,5 @@ What the owner decided, when, and what it replaced. Change none of it without as
      downloads as soon as a check finds something, so Money calls its parts itself.
   8. **The notes are only the offered version's** (24 December 2026), not those of versions the
      person skipped.
+
+- **Money is open source under the MIT License** (the owner's call, 24 December 2026).
