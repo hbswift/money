@@ -16,32 +16,24 @@ fn a_version_is_three_small_numbers_and_its_sequence_keeps_their_order() {
     assert_eq!(v("0.10.2").to_string(), "0.10.2");
 }
 
-const TEXT: &str = "published 2026-12-23T18:00:00Z\n## 0.2.0\n- Compare two dates.\n- Filter bills.\n\n## 0.1.1\n- Keep your place.\n## 0.1.0\n- The first.\n";
+const TEXT: &str = "published 2026-12-23T18:00:00Z\n- Compare two dates.\n\n- Filter bills.\n";
 
 #[test]
-fn the_notes_cover_every_version_after_the_installed_one_newest_first() {
-    let notes = Notes::parse(TEXT, v("0.1.0"), v("0.2.0"));
-    assert_eq!(notes.releases.iter().map(|r| r.version.to_string()).collect::<Vec<_>>(), ["0.2.0", "0.1.1"]);
-    assert_eq!(notes.releases[0].bullets, ["Compare two dates.", "Filter bills."]);
-    assert_eq!(Notes::parse(TEXT, v("0.1.1"), v("0.2.0")).releases.len(), 1);
-    // A version past the one offered is no part of the offer.
-    assert_eq!(Notes::parse(TEXT, v("0.1.0"), v("0.1.1")).releases.len(), 1);
-    // Whatever order the text has them in.
-    let shuffled = "## 0.1.1\n- b\n## 0.2.0\n- a\n## 0.2.0\n- again\n";
-    assert_eq!(Notes::parse(shuffled, v("0.1.0"), v("0.2.0")).releases.iter().map(|r| r.version).collect::<Vec<_>>(), [v("0.2.0"), v("0.1.1")]);
+fn the_notes_are_the_bullets_in_the_authors_order() {
+    assert_eq!(Notes::parse(TEXT).bullets, ["Compare two dates.", "Filter bills."]);
+    assert_eq!(Notes::parse(""), Notes::default());
 }
 
 #[test]
 fn an_age_is_left_out_without_a_believable_time() {
-    let at = |text: &str| Notes::parse(text, v("0.1.0"), v("0.2.0"));
-    let notes = at(TEXT);
+    let notes = Notes::parse(TEXT);
     let then = notes.published.unwrap();
     for (later, words) in [(0, "just now"), (59, "just now"), (60, "1m ago"), (3 * 3_600 + 5, "3h ago"), (86_400, "1d ago"), (40 * 86_400, "40d ago")] {
         assert_eq!(notes.age(then + later).as_deref(), Some(words));
     }
     assert_eq!(notes.age(then - 1), None);
     for bad in ["", "published yesterday", "published 1901-01-01T00:00:00Z"] {
-        assert_eq!(at(bad).age(then), None, "{bad:?}");
+        assert_eq!(Notes::parse(bad).age(then), None, "{bad:?}");
     }
 }
 
@@ -49,20 +41,15 @@ fn an_age_is_left_out_without_a_believable_time() {
 fn hostile_notes_are_cut_down_to_plain_short_lines() {
     let long = "x".repeat(10_000);
     let many = "- one\n".repeat(500);
-    let text = format!("## 0.2.0\n- a\u{202e}b\u{200b}c\u{7}\n- {long}\n<script>\n[link](https://example.com)\n- \u{200b}\n{many}## evil/../..\n- not shown\n");
-    let notes = Notes::parse(&text, v("0.1.0"), v("0.2.0"));
-    assert_eq!(notes.releases.len(), 1);
-    let bullets = &notes.releases[0].bullets;
+    let text = format!("- a\u{202e}b\u{200b}c\u{7}\n- {long}\n<script>\n[link](https://example.com)\n- \u{200b}\n{many}- not shown\n");
+    let bullets = Notes::parse(&text).bullets;
     assert_eq!(bullets[0], "abc");
     assert_eq!(bullets[1].chars().count(), MAX_BULLET_CHARS);
     assert_eq!(bullets.len(), MAX_BULLETS);
-    assert!(bullets.iter().all(|b| b != "not shown"));
-    // Cut in the middle of a character, and past the last release kept.
-    let wide = "é".repeat(MAX_NOTES_BYTES);
-    assert!(Notes::parse(&wide, v("0.1.0"), v("0.2.0")).releases.is_empty());
-    let versions: String = (1..=60).map(|n| format!("## 0.1.{n}\n- {n}\n")).collect();
-    let kept = Notes::parse(&versions, v("0.1.0"), v("0.2.0")).releases;
-    assert_eq!((kept.len(), kept[0].version), (MAX_RELEASES, v("0.1.60")));
+    assert!(bullets[2..].iter().all(|b| b == "one"));
+    // Nothing past the limit is read, which here falls in the middle of a character.
+    let cut = Notes::parse(&format!("- a{}\n- too far\n", "é".repeat(MAX_NOTES_BYTES / 2))).bullets;
+    assert_eq!(cut.iter().map(|b| b.chars().count()).collect::<Vec<_>>(), [MAX_BULLET_CHARS]);
 }
 
 #[test]

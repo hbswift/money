@@ -249,3 +249,5 @@ What the owner decided, when, and what it replaced. Change none of it without as
      history can be rewritten.
   7. **Rune's own updater** (`rune-update`, at the pinned revision), not Sparkle. Its service
      downloads as soon as a check finds something, so Money calls its parts itself.
+  8. **The notes are only the offered version's** (24 December 2026), not those of versions the
+     person skipped.

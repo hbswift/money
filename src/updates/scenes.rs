@@ -6,7 +6,7 @@ use crate::model::demo;
 use crate::model::release::{Notes, Offer, Version};
 use crate::model::updates::{Asked, Failure, Last, Phase};
 
-const NOTES: &str = "## 0.2.0\n- Compare two balance dates side by side.\n- Filter bills by tag to see what you spent.\n- See upcoming paydays in Cash flow.\n## 0.1.1\n- Keep your place when switching books.\n";
+const NOTES: &str = "- Compare two balance dates side by side.\n- Filter bills by tag to see what you spent.\n- See upcoming paydays in Cash flow.\n";
 
 fn version(text: &str) -> Version {
     Version::parse(text).unwrap_or_else(|| super::Ui::default().installed)
@@ -14,7 +14,7 @@ fn version(text: &str) -> Version {
 
 /// The offer the design shows: 60 MB, published three hours before a scene's clock.
 pub fn offer() -> Offer {
-    let mut notes = Notes::parse(NOTES, version("0.1.0"), version("0.2.0"));
+    let mut notes = Notes::parse(NOTES);
     notes.published = Some(1_800_000_000 - 3 * 3_600);
     Offer { version: version("0.2.0"), size: 60_000_000, digest: String::new(), notes }
 }
@@ -49,10 +49,9 @@ pub const SCENES: &[Scene] = &[
     ("updates-notes-long", |s| {
         at(s, Route::Overview, Phase::Available(offer()));
         s.updates.card = Card::Focused;
-        let long: String = (1..=12).rev().map(|n| format!("## 0.1.{n}\n- The first thing that changed in this release, told at some length so that it wraps.\n- The second.\n")).collect();
-        let notes = Notes::parse(&long, version("0.1.0"), version("0.2.0"));
+        let long = "- Something that changed in this release, told at some length so that it wraps.\n- Something else.\n".repeat(12);
         if let Phase::Available(o) = &mut s.updates.phase {
-            o.notes.releases = notes.releases;
+            o.notes.bullets = Notes::parse(&long).bullets;
         }
     }),
     ("updates-downloading", |s| {

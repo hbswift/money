@@ -39,8 +39,8 @@ pressing it does:
 | Didn't install | as Available | Update 0.2.0 didn’t install. Click to download again. |
 
 **The release card** opens over the button on hover or keyboard focus when the release has
-notes: the state, `0.2.0 · 3h ago · 60 MB`, then "What’s changed" and "Changes in 0.1.1" for each
-version skipped, newest first, with a link to each release. It stays while the pointer crosses to
+notes: the state, `0.2.0 · 3h ago · 60 MB`, then "What’s changed" in that release and a link to its
+page. Versions the person skipped aren't listed (the owner's call). It stays while the pointer crosses to
 it (150 ms). Tab goes from the button into the notes and Shift-Tab back; Escape closes only the
 card. Opening it asks for nothing.
 

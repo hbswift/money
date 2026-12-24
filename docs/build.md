@@ -78,7 +78,7 @@ scripts/release --publish    # the same, then puts it on GitHub
 
 1. Raise `version` in `Cargo.toml` (three numbers, each below 1000), run `./dev cargo check` so
    `Cargo.lock` follows, and write what changed under a `## <version>` heading in `RELEASES.md`,
-   one line per bullet. The app shows these lines, with those of every version a person skipped.
+   one line per bullet. The app shows the lines of the version on offer only, whatever versions a person skipped.
 2. Merge it, check out `main` and run `scripts/release`. Try the DMG on a Mac.
 3. Run `scripts/release --publish`. It makes a draft, uploads the DMG, the ZIP and `latest.json`,
    and publishes the draft last, so no copy of Money sees half a release. **It builds again:** see

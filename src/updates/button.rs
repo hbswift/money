@@ -56,7 +56,7 @@ pub fn footer(s: &App, k: &Kit, layer: &mut Vec<El>, window_h: f32) -> El {
     let filled = matches!(phase.action(), Some(Action::Download | Action::Confirm));
     let drawn = phase.clone();
     let kit = k.clone();
-    let heading = words::heading(phase).filter(|_| phase.offer().is_some_and(|o| !o.notes.releases.is_empty()));
+    let heading = words::heading(phase).filter(|_| phase.offer().is_some_and(|o| !o.notes.bullets.is_empty()));
     let open = heading.is_some() && !matches!(s.updates.card, Card::Closed | Card::Returning) && s.updates.dialog.is_none() && !crate::menu::editor_open(s);
     let button = IconButton::from_el_with(move |_| glyph(&drawn, &kit))
         .variant(IconButtonVariant::Ghost)
@@ -145,5 +145,5 @@ fn release_card(s: &App, k: &Kit, heading: String, window_h: f32) -> El {
         .gap(12.0)
         .child(head)
         .children(explained.map(|words| text(words).font(k.ty.ui).color(k.c.text_base).wrap()))
-        .children(dialogs::notes(k, &offer.notes, (window_h - 240.0).max(120.0)))
+        .children(dialogs::notes(k, offer, (window_h - 240.0).max(120.0)))
 }
