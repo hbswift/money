@@ -1,6 +1,6 @@
 //! Cash flow's Income view (20, 81, 90, 91, 92, 120) and the page with no income recorded (22).
 
-use rune::{Align, El, Tx, col, el, icon, row, text};
+use rune::{Align, Cx, El, Tx, col, el, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit, Select, SelectOption};
 
 use super::months::note;
@@ -10,7 +10,7 @@ use crate::model::income::{Flow, Receipt};
 use crate::model::loans::Gap;
 use crate::model::payees;
 use crate::model::periods::Choice;
-use crate::ui::{EmptyState, MoneyText, chip, icons, theme};
+use crate::ui::{EmptyState, Layout, MoneyText, chip, icons, theme};
 
 /// A source's decorative colour: a stable slot by first use (Alex blue, Sam teal). `order` is
 /// the sources' keys, first used first (see `page`).
@@ -100,7 +100,7 @@ fn sort_date(s: &App, k: &Kit) -> El {
 }
 
 /// Batch review mode (window 91): only surviving ids from this batch, ignoring period/source.
-fn review_page(s: &App, k: &Kit, ids: &[crate::model::ReceiptId], compact: bool) -> Vec<El> {
+fn review_page(s: &App, cx: &Cx<App>, k: &Kit, ids: &[crate::model::ReceiptId], layout: Layout, compact: bool) -> Vec<El> {
     let mut shown: Vec<&Receipt> = ids.iter().filter_map(|id| s.data.receipt(*id)).collect();
     if s.cashflow.oldest_first {
         shown.sort_by(|a, b| a.date.cmp(&b.date).then(b.id.cmp(&a.id)));
@@ -149,8 +149,14 @@ fn review_page(s: &App, k: &Kit, ids: &[crate::model::ReceiptId], compact: bool)
         .child(el().grow(1.0))
         .child(chip_el);
 
-    let list = receipts_table(s, k, &shown, &source_order(s), compact, if compact { 5 } else { 9 });
+    let visible = rows(cx, layout, compact, "cashflow/receipts", if compact { 5 } else { 9 });
+    let list = receipts_table(s, k, &shown, &source_order(s), compact, visible);
     vec![banner, col().w_full().gap(12.0).child(head).child(list)]
+}
+
+/// How many receipts show before the list scrolls, with `last` at the end of the page.
+fn rows(cx: &Cx<App>, layout: Layout, compact: bool, last: &str, least: usize) -> usize {
+    layout.rows(cx, ["cashflow/page", "cashflow/receipts-scroll", last], 0.0, dims(compact).0, least)
 }
 
 fn receipts_table(s: &App, k: &Kit, shown: &[&Receipt], order: &[String], compact: bool, visible: usize) -> El {
@@ -181,9 +187,9 @@ fn receipts_table(s: &App, k: &Kit, shown: &[&Receipt], order: &[String], compac
     ))
 }
 
-pub fn page(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> Vec<El> {
+pub fn page(s: &App, cx: &Cx<App>, k: &Kit, layer: &mut Vec<El>, layout: Layout, compact: bool) -> Vec<El> {
     if let Some(batch) = &s.cashflow.review_batch {
-        return review_page(s, k, batch, compact);
+        return review_page(s, cx, k, batch, layout, compact);
     }
     let span = s.cashflow_span();
     if span.from > s.today {
@@ -268,7 +274,8 @@ pub fn page(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> Vec<El> {
         .child(el().grow(1.0)).child(filter);
 
     let has_notice = s.cashflow.recorded_notice.as_ref().is_some_and(|n| !n.is_empty(&s.data));
-    let visible = if compact { if has_notice { 4 } else { 5 } } else if has_notice { 8 } else { 9 };
+    let least = if compact { if has_notice { 4 } else { 5 } } else if has_notice { 8 } else { 9 };
+    let visible = rows(cx, layout, compact, "cashflow/income-note", least);
     let list = if shown.is_empty() {
         let small = |w: &str| text(w.to_owned()).font(k.ty.small).color(k.c.text_muted).single_line();
         let (_, date_w, amount_w) = dims(compact);
@@ -299,7 +306,7 @@ pub fn page(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> Vec<El> {
     } else {
         "Enter take-home income once, as individual deposits or as a monthly total. Exclude transfers between your accounts."
     };
-    out.push(note(k, footer));
+    out.push(note(k, footer).key("cashflow/income-note"));
     out
 }
 

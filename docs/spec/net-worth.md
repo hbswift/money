@@ -12,7 +12,8 @@ The screen shows current assets, liabilities and net worth; the change since the
 (amount and percent) in total and per account; a net-worth-over-time line chart above what its
 five tabs show, or beside it in a large window (**Overview**, **Accounts**, **Snapshots**,
 **Saved vs grew**, **Holdings**); and the
-snapshot history with edit and delete. **Overview** is the default first tab: for the latest
+snapshot history with edit and delete (ten rows before it scrolls, or as many as fit a taller
+window). **Overview** is the default first tab: for the latest
 snapshot it shows **Liquid**, **Investable** and **Total** net worth (with a one-line summary of
 the active debt rule and clickable drill-down pages showing the exact equation and every
 contributing account) plus **Assets by class** as two rings (**All assets** and **Liquid

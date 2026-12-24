@@ -102,6 +102,62 @@ fn toolbar_tabs_and_page_stop_widening_together() {
     }
 }
 
+/// Cash flow's Income and Net worth's Snapshots take a tall window's height in whole rows,
+/// with what is under them, and whatever notices are above, still on the page.
+#[test]
+fn income_and_snapshots_fill_a_tall_window_and_no_more() {
+    const NOTE: &str = "cashflow/income-note";
+    // Rows shown, and how far the end of the page is above the window's.
+    let shown = |scene: &str, size: (f32, f32), setup: fn(&mut App)| {
+        let mut rt = window(scene, size, TextSize::Default);
+        rt.update(move |s, _| setup(s));
+        frames(&mut rt, 3);
+        let (rows, under) = if scene == "cashflow-income" {
+            let all = rt.elements();
+            let last = all.iter().find(|e| e.key.as_deref() == Some(NOTE)).map_or_else(|| rect(&rt, "cashflow/receipts"), |e| e.rect);
+            (rect(&rt, "cashflow/receipts-scroll")[3] / if size.0 < 900.0 { 48.0 } else { 43.0 }, last)
+        } else {
+            let k = crate::ui::theme::kit(true);
+            let style = crate::ui::theme::table_style(&k);
+            ((rect(&rt, "networth/snapshots")[3] - style.header_height - 2.0) / style.row_height, rect(&rt, "networth/history"))
+        };
+        assert!((rows - rows.round()).abs() < 0.01, "{scene} at {size:?}: {rows} rows");
+        (rows.round() as usize, size.1 - under[1] - under[3])
+    };
+    let many = |s: &mut App| {
+        let snap = s.data.snapshots[0].clone();
+        for i in 0..60 {
+            s.data.upsert_snapshot(snap.date.add_months(-i - 1), "", snap.balances.clone());
+        }
+    };
+    let as_is = |_: &mut App| {};
+    // The default and the smallest window as ever.
+    assert_eq!(shown("cashflow-income", crate::shell::WINDOW_SIZE, as_is).0, 9);
+    assert_eq!(shown("cashflow-income", crate::shell::MIN_WINDOW_SIZE, as_is).0, 5);
+    assert_eq!(shown("networth-snapshots", crate::shell::WINDOW_SIZE, many).0, 10);
+    assert_eq!(shown("networth-snapshots", crate::shell::MIN_WINDOW_SIZE, many).0, 10);
+    // A taller one: the footer is in view over the page's own margin, with less than a row spare.
+    for size in [(1800.0, 1047.0), (1180.0, 1000.0), (1920.0, 1080.0), (2316.0, 1417.0)] {
+        for (scene, row, least, setup) in [("cashflow-income", 43.0, 9, as_is as fn(&mut App)), ("networth-snapshots", 28.0, 10, many)] {
+            let (rows, left) = shown(scene, size, setup);
+            assert!(rows > least && (30.0..30.0 + row + 1.0).contains(&left), "{scene} at {size:?}: {rows} rows, {left} left");
+        }
+    }
+    let (plain, _) = shown("cashflow-income", (1800.0, 1047.0), as_is);
+    let (rows, left) = shown("cashflow-income", (1800.0, 1047.0), |s| {
+        s.notice = Some("A notice.".into());
+        s.cashflow.outside = s.data.receipts.first().map(|r| r.id);
+    });
+    assert!(rows < plain && (30.0..74.0).contains(&left), "a notice and a banner take their room from the list: {rows} rows, {left} left");
+    // Just recorded, which has no note under it.
+    let (rows, left) = shown("cashflow-income", (1800.0, 1047.0), |s| s.cashflow.review_batch = Some(s.data.receipts.iter().map(|r| r.id).collect()));
+    assert!(rows > plain && (30.0..74.0).contains(&left), "{rows} rows, {left} left");
+    // Never taller than its rows.
+    let (rows, _) = shown("cashflow-income", (1800.0, 1047.0), |s| s.data.receipts.truncate(11));
+    assert!(rows <= 11, "{rows}");
+    assert_eq!(shown("networth-snapshots", (2316.0, 1417.0), as_is).0, 18);
+}
+
 /// With one asset class both rings are the same whole circle: they stay well below the size
 /// they have with several, and side by side in the card.
 #[test]

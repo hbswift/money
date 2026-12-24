@@ -54,6 +54,19 @@ impl Layout {
 
     pub fn gap(self) -> f32 { self.size(20.0, 36.0) }
 
+    /// How many whole rows a scrolling list shows: `least`, and in a window taller than the
+    /// default one as many as leave what is under the list on the page too. Reading the layout
+    /// rather than adding heights up counts whatever notices and banners are there; Rune
+    /// settles such a read before it draws. `keys` are the page's, the list's and that of the
+    /// last thing under it (or around it); `head` is what of the list isn't rows.
+    pub fn rows(self, cx: &Cx<App>, keys: [&str; 3], head: f32, row_h: f32, least: usize) -> usize {
+        if self.height <= crate::shell::WINDOW_SIZE.1 { return least; }
+        let [Some(page), Some(list), Some(last)] = keys.map(|key| cx.layout(key)) else { return least };
+        let end = |r: [f32; 4]| r[1] + r[3];
+        let under = end(last) - end(list) + PAGE_PAD;
+        least.max(((end(page) - under - list[1] - head) / row_h) as usize)
+    }
+
     /// A measured, leading column alongside the remaining space.
     pub fn columns(self, first: El, width: f32, second: El) -> El {
         row().w_full().items_start().gap(self.gap())

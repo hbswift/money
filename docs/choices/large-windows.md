@@ -53,5 +53,8 @@ are narrower than the page they came from, so there, and only there (`Layout::wi
   ever been drawn, so it stops at the width lists always stopped at (1378) and toolbar, tabs,
   notices and page are centred on it. With the sidebar hidden there, a screen's title follows
   the book's name when that reaches past the margin, as in any smaller window.
+- **Income's and Snapshots' lists grow with the window's height**, in both layouts, in whole
+  rows, by measuring what is under them (`Layout::rows`). Nothing changes up to the default
+  window's height. The other lists with a set number of rows (Payees, Bills, Schedules) kept it.
 - **Known, the same at every size:** Projections' monthly cells clip a long amount behind a wide
   symbol (`CHF`), and an account page's holdings cut a long quantity or value.

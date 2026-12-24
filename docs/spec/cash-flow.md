@@ -7,7 +7,8 @@ positive amount, source, note) against every logged bill once over Cash flow's o
 (B10's presets, never past today): By month gives income, spent, kept and the savings rate
 (kept ÷ income, to a tenth of a percent) with loan-gap checks; Income lists the receipts
 (with a lasting `From schedule` chip on automatically recorded ones, a source filter, two
-recent entries to reuse, and a temporary `Just recorded` review batch). **Schedules** manages recurring income rules (`Daily` through `Yearly`, `Twice a month`, and
+recent entries to reuse, and a temporary `Just recorded` review batch; the list shows nine at
+the default size, and as many as fit a taller window with the note under it). **Schedules** manages recurring income rules (`Daily` through `Yearly`, `Twice a month`, and
 month-end `Last day`, starting today or later, optionally filled from Pay in New or Edit
 schedule) and lists upcoming occurrences with per-occurrence `Change`, `Skip once`,
 `Restore` and `Undo`; a schedule filled from Pay remembers which person and Pay figure were

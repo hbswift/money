@@ -391,7 +391,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     let schedules_compact = width < 880.0;
     let mut sections = match s.cashflow.view {
         View::Months => months::page(s, k, layout, compact),
-        View::Income => income::page(s, k, layer, compact),
+        View::Income => income::page(s, cx, k, layer, layout, compact),
         View::Schedules => schedules_view::page(s, k, layer, schedules_compact),
         View::Next12Months => ahead::page(s, k, layer, layout, compact),
     };

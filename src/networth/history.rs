@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 
-use rune::{Align, El, Tx, col, row, text};
+use rune::{Align, Cx, El, Tx, col, row, text};
 use rune_kit::{Cell, Kit, Table, TableColumn};
 
 use crate::app::App;
@@ -10,11 +10,11 @@ use crate::model::SnapshotId;
 use crate::model::accounts::HistoryEntry;
 use crate::ui::{ConfirmDialog, MoneyText, buttons, section, theme};
 
-/// Rows the snapshot list shows before it scrolls.
+/// Rows the snapshot list shows before it scrolls, unless a tall window has room for more.
 const VISIBLE_ROWS: usize = 10;
 
-pub fn view(s: &App, k: &Kit, layout: crate::ui::Layout) -> El {
-    list(s, k, &s.data.history(), layout)
+pub fn view(s: &App, cx: &Cx<App>, k: &Kit, layout: crate::ui::Layout) -> El {
+    list(s, cx, k, &s.data.history(), layout)
 }
 
 /// The selected snapshot in the list, if it still exists.
@@ -23,7 +23,7 @@ pub fn selected(s: &App) -> Option<SnapshotId> {
     s.data.snapshot(id).map(|x| x.id)
 }
 
-fn list(s: &App, k: &Kit, history: &[HistoryEntry], layout: crate::ui::Layout) -> El {
+fn list(s: &App, cx: &Cx<App>, k: &Kit, history: &[HistoryEntry], layout: crate::ui::Layout) -> El {
     let sel = selected(s);
     let edit = buttons::row_edit("Edit")
         .disabled(sel.is_none() || crate::ui::edits::locked())
@@ -90,7 +90,9 @@ fn list(s: &App, k: &Kit, history: &[HistoryEntry], layout: crate::ui::Layout) -
         }
     })
     .build(s, k);
-    let height = style.header_height + style.row_height * n.clamp(1, VISIBLE_ROWS) as f32 + 2.0;
+    let head = style.header_height + 2.0;
+    let visible = layout.rows(cx, ["networth/page", "networth/snapshots", "networth/history"], head, style.row_height, VISIBLE_ROWS);
+    let height = head + style.row_height * n.clamp(1, visible) as f32;
     let body = col()
         .w_full()
         .gap(8.0)
