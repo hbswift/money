@@ -48,11 +48,11 @@ fn list(s: &App, cx: &Cx<App>, k: &Kit, history: &[HistoryEntry], layout: crate:
     let entry = |s: &App, i: usize| s.data.snapshots.len().checked_sub(i + 1).and_then(|j| s.data.history_at(j));
     let kk = k.clone();
     let style = theme::table_style(k);
-    // In a large window the list is beside the summary, and its amounts take what they need
-    // from the notes; smaller windows keep their columns.
+    // Where there is room the amounts take what they need from the notes; smaller windows keep
+    // their columns.
     let amounts = |figures: &mut dyn Iterator<Item = MoneyText>| {
         let need = crate::ui::layout::widest_figure(figures.map(|m| m.shown()), k.ty.text_small) + 2.0 * style.cell_pad;
-        if layout.wide() { need.max(130.0) } else { 130.0 }
+        if layout.roomy() { need.max(130.0) } else { 130.0 }
     };
     let net_w = amounts(&mut history.iter().map(|h| MoneyText::new(h.totals.net_worth, &sym)));
     let change_w = amounts(&mut history.iter().filter_map(|h| h.change).map(|c| MoneyText::new(c.net_worth, &sym).change()));

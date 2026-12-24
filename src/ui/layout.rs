@@ -37,6 +37,10 @@ impl Layout {
 
     pub fn expansive(self) -> bool { self.wide() && self.width >= 1760.0 }
 
+    /// A page wider than the original layout was first drawn for, in either layout. A list's
+    /// columns fit long names and amounts here; smaller windows keep the widths they had.
+    pub fn roomy(self) -> bool { self.width >= 1280.0 }
+
     /// Where the work area stops widening: the toolbar's, the tabs' and the strips' limit too.
     pub fn content_max(self) -> f32 { if self.wide() { CONTENT_MAX } else { LIST_MAX } }
 

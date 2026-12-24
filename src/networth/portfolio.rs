@@ -181,9 +181,8 @@ fn groups_table(s: &App, k: &Kit, p: &Portfolio, by: By, compact: bool, layout: 
             names = names.child(text(g.subtitle.clone()).font(k.ty.small).color(k.c.text_muted).single_line().truncate());
         }
         lead = lead.child(names);
-        // Beside the summary the column is narrow: a long name is cut at its cell's edge, not
-        // drawn over the next one.
-        if layout.wide() {
+        // A long name is cut at its cell's edge, not drawn over the next one.
+        if layout.roomy() {
             lead = lead.w_full();
         }
         let (key, kind) = (g.key.clone(), g.kind);

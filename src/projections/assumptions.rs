@@ -17,12 +17,11 @@ const RATE_W: f32 = 76.0;
 const MONTHLY_W: f32 = 104.0;
 const END_W: f32 = 89.0;
 const GAP: f32 = 16.0;
-/// Beside the chart in a large window there is room for a debt's note ("Paid off in 100+
-/// yrs" is the longest) on one line; smaller windows keep [`END_W`] and wrap it.
+/// With more room a debt's note ("Paid off in 100+ yrs" is the longest) is on one line; smaller windows keep [`END_W`] and wrap it.
 const END_WIDE_W: f32 = 124.0;
 
 fn end_width(layout: Layout) -> f32 {
-    if layout.wide() { END_WIDE_W } else { END_W }
+    if layout.roomy() { END_WIDE_W } else { END_W }
 }
 
 /// An account's row: the extra height of a large window goes inside it, around its content,

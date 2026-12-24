@@ -47,13 +47,15 @@ are narrower than the page they came from, so there, and only there (`Layout::wi
   widest share shown (a refund can make it −39900.0%); and Schedules emptied during a drill
   from Next 12 months keeps the way back (Escape and the link), as when every one has ended.
 - **Where the large layout starts** (24 December 2026, [decision 2](../decisions.md)): the
-  window's own width, 1850 points, not the page's. Page width can't tell the two windows it
-  has to tell apart: 1800 with the sidebar hidden has more page (1738) than 1920 with it shown
-  (1651). Windows from about 1550 (1340 with the sidebar hidden) up to
-  1850 went back to the original layout, wider than it had
-  ever been drawn, so it stops at the width lists always stopped at (1378) and toolbar, tabs,
-  notices and page are centred on it. With the sidebar hidden there, a screen's title follows
-  the book's name when that reaches past the margin, as in any smaller window.
+  window's own width, 1850 points, not the page's. Page width can't tell the two windows it has
+  to tell apart: 1800 with the sidebar hidden has more page (1738) than 1920 with it shown
+  (1651). Windows from about 1550 (1340 with the sidebar hidden) up to 1850 went back to the
+  original layout, wider than it had ever been drawn, so it stops at the width lists always
+  stopped at (1378) and toolbar, tabs, notices and page are centred on it. Long names and
+  nine-digit amounts still fit their columns there, as they did in the large layout
+  (`Layout::roomy`); below 1280 points of page they are as they were. With the sidebar hidden
+  there, a screen's title follows the book's name when that reaches past the margin, as in any
+  smaller window.
 - **Income's and Snapshots' lists grow with the window's height**, in both layouts, in whole
   rows, by measuring what is under them (`Layout::rows`). Nothing changes up to the default
   window's height. The other lists with a set number of rows (Payees, Bills, Schedules) kept it.

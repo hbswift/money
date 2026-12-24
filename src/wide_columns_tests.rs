@@ -20,10 +20,13 @@ const SCENES: &[&str] = &[
     "expenses-grid-cents", "expenses-grid-rolling", "cashflow", "cashflow-ahead", "projections-places", "pay", "retirement-couple",
 ];
 
-/// Where each tier begins (the first with the sidebar as wide as it goes: the list at its
-/// narrowest), and the owner's window at the largest text.
-const SIZES: [((f32, f32), TextSize); 3] =
-    [((1850.0, 1700.0), TextSize::Default), ((2029.0, 1700.0), TextSize::Default), ((2316.0, 1417.0), TextSize::Largest)];
+/// The original layout where it is `roomy`, at its narrowest and its widest; where each tier
+/// of the large one begins (the first with the sidebar as wide as it goes: the list at its
+/// narrowest); and the owner's window at the largest text.
+const SIZES: [((f32, f32), TextSize); 5] = [
+    ((1549.0, 1700.0), TextSize::Default), ((1800.0, 1700.0), TextSize::Default),
+    ((1850.0, 1700.0), TextSize::Default), ((2029.0, 1700.0), TextSize::Default), ((2316.0, 1417.0), TextSize::Largest),
+];
 
 fn long_names(d: &mut Data) {
     let longer = |s: &mut String| *s = format!("{s} {LONG}");
