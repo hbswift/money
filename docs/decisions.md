@@ -257,6 +257,9 @@ What the owner decided, when, and what it replaced. Change none of it without as
   8. **The notes are only the offered version's** (24 December 2026), not those of versions the
      person skipped.
 
+- **Backward compatibility isn't promised before 1.0** (the owner's call, 24 December 2026), and
+  the README says so. What the code does is unchanged: an older book opens and is brought up to
+  date at its next save, and a newer Money's opens read-only or not at all ([data](data.md)).
 - **Money is open source under the MIT License** (the owner's call, 24 December 2026).
 
 - **The first release waits for Apple** (the owner's call, 24 December 2026): 0.1.0 is signed with a

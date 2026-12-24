@@ -9,6 +9,15 @@
 Net worth, bills, income and what comes next, in an app with no account, no subscription and no
 bank logins. Your data stays in a file on your Mac.
 
+</div>
+
+> [!WARNING]
+> **Money is still early: backward compatibility isn't promised before 1.0.** Today a new version
+> opens the books you already have. An older version can't edit a book that a newer one has saved,
+> so going back may not work. Keep a backup before you update.
+
+<div align="center">
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.png">
   <img src="docs/images/overview-light.png" width="840" alt="Money's Overview: net worth over time, this year's spending, a ten-year projection and the latest bills">
