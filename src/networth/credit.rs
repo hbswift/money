@@ -42,7 +42,7 @@ pub fn band(s: &App, k: &Kit, layout: Layout, on: Date) -> Option<El> {
                     .child(label("Total utilization").grow(1.0))
                     .child(share(k, u))
                     .children(part.as_deref().map(label)))
-                .child(meter(k, s, u.used, u.limit, 8.0))
+                .child(meter(k, s, u.used, u.limit, 8.0).a11y_hidden())
         }
         None => total.gap(2.0).label("Total utilization: unavailable")
             .child(label("Total utilization"))
@@ -79,7 +79,7 @@ pub fn rows(s: &App, k: &Kit, a: &Account) -> Option<El> {
         col().key("networth/account/utilization").w_full().gap(9.0)
             .label(format!("Utilization: {}", percentage(u)))
             .child(line("Utilization", share(k, u)))
-            .child(meter(k, s, u.used, u.limit, 8.0))
+            .child(meter(k, s, u.used, u.limit, 8.0).a11y_hidden())
     });
     let amount = MoneyText::new(limit, sym).compact_if_huge().style(body(14.5, 620.0, 19.0)).build(k);
     Some(col().w_full().gap(9.0).pt(11.0).border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak)
