@@ -85,6 +85,7 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 | `retirement-partner-at-age` | a couple: you 65 with 65 typed, your partner 60 with 65 typed: your partner could retire now, and the earliest is 65 & 60 (Try 65 & 60) |
 | `retirement-archived`, `retirement-untested`, `retirement-age-passed` | an archived account that still has a balance, in the tick-list; retiring at the end age ("Nothing to test"); 70 years old with "retire at 65" (retires now) |
 | `settings`, `settings-currency` | Settings for Home with Nora and Theo listed (the Prices switch off, the explanations behind their "i"s, This Mac with Appearance, Text size, the time-to-lock and the log file) / the currency list open (a scene opens it at its top; pressed in the app it opens on the book's currency) |
+| `settings-books` | All books with a name too long for its column, a protected book and an unreadable file beside the open one |
 | `settings-appearance-dark`, `settings-text-smallest`, `settings-text-largest`, `settings-log-copied` | This Mac's settings at work: Appearance set to Dark (drawn dark whatever `--theme` says); the smallest and the largest text size; "Copy log" pressed |
 | `networth-headline-zero`, `pay-household-zero`, `cashflow-refund-zero` | a headline that reads "$0", in the ordinary ink: net worth −$0.25; a household taking home −$0.24 a year; a net refund of $0.25 under Spent |
 | `notice` | the notice banner (a book kept aside) |

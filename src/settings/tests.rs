@@ -378,3 +378,43 @@ fn all_three_file_actions_fit_the_narrow_card_at_each_zoom() {
         }
     }
 }
+
+/// All books: a name has the room its row leaves, from the first width with every column on,
+/// and one too long for it ends in an ellipsis with the whole name as its help.
+#[test]
+fn a_books_name_is_cut_only_when_its_row_is_full() {
+    let (_, setup) = crate::scenes().into_iter().find(|(name, _)| *name == "settings-books").unwrap_or_else(|| panic!("scene"));
+    for (width, open) in [(1107.0, true), (1110.0, true), (1180.0, true), (1800.0, true), (1800.0, false), (2090.0, true), (860.0, true)] {
+        let mut app = App::scene(demo::data(), Route::Settings);
+        setup(&mut app);
+        app.sidebar.set_open(open);
+        // The longest "Last changed": today, at a two-digit hour.
+        let noon = app.today.naive().and_hms_opt(12, 44, 0).and_then(|t| t.and_local_timezone(chrono::Local).single()).unwrap_or_else(|| panic!("noon"));
+        app.books.list[0].modified = Some(noon.into());
+        let mut rt = crate::rune_app().init(move || app).headless_runtime((width, 1800.0), rune::Env::new(false, 1.0));
+        rt.frame(0.0);
+        frames(&mut rt, 3);
+        let all = rt.elements();
+        let card = all.iter().find(|e| e.key.as_deref() == Some("settings/books")).map(|e| e.rect).unwrap_or_else(|| panic!("card"));
+        let of = |words: &str| all.iter().find(|e| e.text.as_deref() == Some(words) && e.rect[1] > card[1] && e.rect[0] >= card[0] && e.rect[1] < card[1] + card[3]);
+        for name in ["Demo household", "Nora and Theo", "Old accounts", "Protected", "Unavailable"] {
+            assert!(of(name).is_some_and(|e| !e.text_cut), "{name} at {width}");
+        }
+        let changed = of("Last changed");
+        assert_eq!(changed.is_some(), width != 1107.0 && width != 860.0, "every column at {width}");
+        if let (Some(heading), Some(value)) = (changed, of("Today, 12:44 PM")) {
+            assert!(!value.text_cut && (heading.rect[0] - value.rect[0]).abs() < 0.5, "Last changed at {width}");
+            assert!(of("File").is_some_and(|e| (e.rect[0] - all.iter().find(|f| f.text.as_deref() == Some("Old accounts.json")).map_or(0.0, |f| f.rect[0] - 4.0)).abs() < 0.5), "File at {width}");
+        }
+        // The buttons keep inside the room the header leaves them.
+        for name in ["Demo household", "Nora and Theo", "Old accounts"] {
+            let row = all.iter().find(|e| e.key.as_deref() == Some(&format!("settings/books/{name}"))).map(|e| e.rect).unwrap_or_else(|| panic!("{name}"));
+            let first = ["open", "rename"].iter().find_map(|b| all.iter().find(|e| e.key.as_deref() == Some(&format!("settings/books/{name}/{b}")))).map(|e| e.rect[0]).unwrap_or_else(|| panic!("{name}"));
+            assert!(first >= row[0] + row[2] - 24.0 - 184.0 - 0.5, "{name}: {first} in {row:?} at {width}");
+        }
+        let long = all.iter().find(|e| e.text.as_deref().is_some_and(|t| t.starts_with("A second home") && !t.ends_with(".json"))).unwrap_or_else(|| panic!("the long name"));
+        if width == 1110.0 {
+            assert!(long.text_cut, "a very long one is still cut");
+        }
+    }
+}

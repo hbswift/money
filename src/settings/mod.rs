@@ -18,7 +18,7 @@ use rune::{Cx, El, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit, Select, SelectAppearance, SelectOption};
 
 use crate::app::{App, Route, Scene};
-use crate::books::folder::file_name;
+use crate::books::folder::{ReadError, file_name};
 use crate::books::manage::when;
 use crate::books::new_book::{shorten_home, size_words};
 use crate::model::currency::{CURRENCIES, Currency};
@@ -57,6 +57,21 @@ pub const SCENES: &[Scene] = &[
         // The currency list open, on the book's own currency.
         *s = crate::books::scenes::family(Route::Settings);
         s.settings.currency_menu.open();
+    }),
+    ("settings-books", |s| {
+        // All books: a long name, a password, and a file that can't be read, by the open book.
+        *s = crate::books::scenes::family(Route::Settings);
+        s.book = Some("Demo household".into());
+        let color = s.data.settings.color;
+        let mut protected = s.books.list[1].clone();
+        protected.name = "Nora and Theo".into();
+        protected.summary = Err(ReadError::Locked { color, icon: s.data.settings.icon, wrong: false });
+        let mut unreadable = protected.clone();
+        unreadable.name = "Old accounts".into();
+        unreadable.summary = Err(ReadError::NotMoney);
+        s.books.list[0].name = "Demo household".into();
+        s.books.list[1].name = "A second home with a name that is as long as any book\u{2019}s".into();
+        s.books.list.splice(2.., [protected, unreadable]);
     }),
     ("settings-appearance-dark", |s| {
         // This Mac's appearance set to Dark: drawn dark whatever the system is set to.
@@ -245,11 +260,18 @@ fn this_book(s: &App, k: &Kit, layer: &mut Vec<El>, pad: f32) -> El {
         .children((!s.folder_read_only()).then(|| line(k, pad, "settings/book-backups", "Backups", crate::backups::settings_lines::book_line(s, k))))
 }
 
+/// All books' "Last changed": "Today, 12:44 PM" is its longest.
+const CHANGED_W: f32 = 112.0;
+
 /// `roomy`: the page is wide enough for the size and date columns too. Near the smallest
 /// window only the book, its file and its actions fit.
 fn all_books(s: &App, k: &Kit, layer: &mut Vec<El>, roomy: bool, pad: f32) -> El {
     // A new book is another book: on while this one can't be changed.
     let new = { let _looking = crate::ui::edits::looking(); buttons::section_add("New book") }.disabled(s.folder_read_only()).on_press(|s: &mut App, _: &mut Tx| s.open_new_book()).build(k).key("settings/new-book");
+    let entries = crate::books::switcher::entries(s);
+    let can_open = |e: &crate::books::switcher::Entry| !e.open && (e.net_worth.is_some() || e.protection.is_some());
+    // One width for the header and every row: what the buttons take in the fullest row.
+    let actions_w = if entries.iter().any(can_open) { 184.0 } else { 128.0 };
     let head = |t: &str, w: Option<f32>, end: bool| {
         let t = text(t.to_owned()).font(k.ty.small).color(k.c.text_muted);
         let t = if end { t.align(rune::Align::End) } else { t };
@@ -266,9 +288,9 @@ fn all_books(s: &App, k: &Kit, layer: &mut Vec<El>, roomy: bool, pad: f32) -> El
         .child(head("Book", None, false))
         .children(roomy.then(|| head("File", Some(150.0), false)))
         .children(roomy.then(|| head("Size", Some(64.0), true)))
-        .children(roomy.then(|| head("Last changed", Some(140.0), false)))
-        .child(row().w(244.0).a11y_hidden());
-    let rows = crate::books::switcher::entries(s).into_iter().map(|e| {
+        .children(roomy.then(|| head("Last changed", Some(CHANGED_W), false)))
+        .child(row().w(actions_w).a11y_hidden());
+    let rows = entries.into_iter().map(|e| {
         let listed = s.books.list.iter().find(|b| b.name == e.name);
         let file = file_name(&e.name);
         let filename = || row().shrink().min_w(0.0).px(4.0).radius(4.0).fill(k.c.hover)
@@ -297,8 +319,8 @@ fn all_books(s: &App, k: &Kit, layer: &mut Vec<El>, roomy: bool, pad: f32) -> El
         let size = listed.map(|b| size_words(b.size)).unwrap_or_default();
         let changed = listed.and_then(|b| b.modified).map(|t| when(t, s.today)).unwrap_or_default();
         let (r, d, o) = (e.name.clone(), e.name.clone(), e.name.clone());
-        let mut actions = row().w(244.0).gap(6.0).justify_end().items_center();
-        if !e.open && (e.net_worth.is_some() || e.protection.is_some()) {
+        let mut actions = row().w(actions_w).gap(6.0).justify_end().items_center();
+        if can_open(&e) {
             actions = actions.child(
                 buttons::section_action("Open").on_press(move |s: &mut App, _: &mut Tx| s.switch_book(&o)).build(k).key(format!("settings/books/{}/open", e.name)),
             );
@@ -326,7 +348,7 @@ fn all_books(s: &App, k: &Kit, layer: &mut Vec<El>, roomy: bool, pad: f32) -> El
             })
             .children(roomy.then(|| row().w(150.0).child(filename())))
             .children(roomy.then(|| text(size).font(theme::tabular(k.ty.ui)).color(k.c.text_base).w(64.0).align(rune::Align::End)))
-            .children(roomy.then(|| text(changed).font(k.ty.ui).color(k.c.text_base).w(140.0).single_line().truncate()))
+            .children(roomy.then(|| text(changed).font(k.ty.ui).color(k.c.text_base).w(CHANGED_W).single_line().truncate()))
             .child(actions)
     });
     let folder = s.books.folder();

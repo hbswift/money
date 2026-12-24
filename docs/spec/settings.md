@@ -4,7 +4,7 @@
 rows by code; choosing one sets the book's code and symbol together), password (and, with
 one, Lock now and the Touch ID switch), the Prices switch, its file (Show in Finder, Export
 a copy), its backups (the most recent copy, View backups ›). All books: each with its file, size and when it last changed (Open, Rename,
-Delete), New book, and the folder they live in. This Mac (kept with the view choices,
+Delete; the name has whatever width those leave), New book, and the folder they live in. This Mac (kept with the view choices,
 never in a book): **Version** (the version running and updating it: [updates](updates.md)), **Appearance** (Auto, the default, follows the system; Light; Dark;
 applied at once to every screen, first launch and the lock screen included, and to the
 window's own chrome), **Text size** (a slider of five steps, 85% to 125%, the middle one
