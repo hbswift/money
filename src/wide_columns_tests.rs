@@ -20,7 +20,8 @@ const SCENES: &[&str] = &[
     "expenses-grid-cents", "expenses-grid-rolling", "cashflow", "cashflow-ahead", "projections-places", "pay", "retirement-couple",
 ];
 
-/// Where each tier begins, and the owner's window at the largest text.
+/// Where each tier begins (the first with the sidebar as wide as it goes: the list at its
+/// narrowest), and the owner's window at the largest text.
 const SIZES: [((f32, f32), TextSize); 3] =
     [((1850.0, 1700.0), TextSize::Default), ((2029.0, 1700.0), TextSize::Default), ((2316.0, 1417.0), TextSize::Largest)];
 
@@ -74,6 +75,7 @@ fn window(scene: &str, hard: bool, (size, text): ((f32, f32), TextSize)) -> Runt
         big_amounts(&mut app.data);
     }
     app.text_size = text;
+    if size.0 == 1850.0 { app.sidebar.set_width(320.0); }
     let mut rt = crate::rune_app().init(move || app).headless_runtime(size, Env::new(false, 1.0));
     rt.frame(0.0);
     frames(&mut rt, 3);

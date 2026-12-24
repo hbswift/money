@@ -30,11 +30,17 @@ fn the_tiers_begin_where_they_say_and_smaller_windows_keep_every_size() {
     assert_eq!(at(2200.0, 700.0).size(100.0, 200.0), 100.0, "a short window keeps compact charts");
 }
 
+/// The sidebar as wide as it goes where the large layout begins, and its columns narrowest.
+fn narrowest(app: &mut App, size: (f32, f32)) {
+    if size.0 == 1850.0 { app.sidebar.set_width(320.0); }
+}
+
 fn window(name: &str, size: (f32, f32), text: TextSize) -> Runtime<App> {
     let (_, setup) = crate::scenes().into_iter().find(|(n, _)| *n == name).unwrap_or_else(|| panic!("{name}"));
     let mut app = App::scene(demo::data(), Route::Overview);
     setup(&mut app);
     app.text_size = text;
+    narrowest(&mut app, size);
     let mut rt = crate::rune_app().init(move || app).headless_runtime(size, Env::new(true, 1.0));
     rt.frame(0.0);
     frames(&mut rt, 3);
@@ -200,6 +206,7 @@ fn long_names_stay_in_their_columns_in_a_large_window() {
         let mut app = App::scene(demo::data(), Route::Overview);
         setup(&mut app);
         lengthen(&mut app);
+        narrowest(&mut app, size);
         let mut rt = crate::rune_app().init(move || app).headless_runtime(size, Env::new(false, 1.0));
         rt.frame(0.0);
         frames(&mut rt, 3);
@@ -240,6 +247,7 @@ fn a_long_account_name_sends_retirements_tax_choices_below() {
             if long {
                 app.data.accounts.iter_mut().filter(|a| a.id == id).for_each(|a| a.name = "Brokerage with a name that is quite as long as the longest an account name can ever be".into());
             }
+            narrowest(&mut app, size);
             let mut rt = crate::rune_app().init(move || app).headless_runtime(size, Env::new(false, 1.0));
             rt.frame(0.0);
             frames(&mut rt, 3);
@@ -274,6 +282,7 @@ fn a_long_quantity_keeps_clear_of_the_accounts_count() {
         gold.unit = crate::model::holdings::WeightUnit::Gram;
         gold.quantity = crate::model::holdings::Quantity::parse("5000").unwrap_or_else(|e| panic!("{e}"));
         app.text_size = text;
+        narrowest(&mut app, size);
         let mut rt = crate::rune_app().init(move || app).headless_runtime(size, Env::new(true, 1.0));
         rt.frame(0.0);
         frames(&mut rt, 3);
@@ -315,6 +324,7 @@ fn half_a_page_of_pay_loses_no_words() {
     let mut app = App::scene(demo::data(), Route::Overview);
     setup(&mut app);
     app.data.pay.people[0].bonuses.iter_mut().for_each(|b| b.name = "A bonus with a name that is as long as any name for a bonus could ever be".into());
+    narrowest(&mut app, (1850.0, 900.0));
     let mut rt = crate::rune_app().init(move || app).headless_runtime((1850.0, 900.0), Env::new(false, 1.0));
     rt.frame(0.0);
     frames(&mut rt, 3);

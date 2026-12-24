@@ -11,7 +11,9 @@ use crate::model::periods::Choice;
 use crate::testutil::frames;
 use crate::ui::theme::TextSize;
 
-fn wide(app: App, size: (f32, f32)) -> Runtime<App> {
+/// With the sidebar as wide as it goes, so that the page is at its narrowest.
+fn wide(mut app: App, size: (f32, f32)) -> Runtime<App> {
+    app.sidebar.set_width(320.0);
     let mut rt = crate::rune_app().init(move || app).headless_runtime(size, Env::new(false, 1.0));
     rt.set_strict_keys(true);
     rt.frame(0.0);

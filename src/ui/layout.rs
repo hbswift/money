@@ -2,10 +2,10 @@
 //! A window under 1850 keeps the original layouts, including each screen's compact controls,
 //! and stops widening them at 1378, centring toolbar, tabs and page together. It is the
 //! window that counts, not the page: showing or hiding the sidebar never changes which of the
-//! two layouts it is. From 1850 there is room for two independent columns whatever the sidebar takes. Where they
-//! have 1760 (after sidebar and page padding) a third column (or a second table beside a
-//! chart) can fit without squeezing either one. At 2200 the work area stops widening, centred
-//! in the same way.
+//! two layouts it is. From 1850 there is room for two independent columns whatever the
+//! sidebar takes. Where they have 1760 (after sidebar and page padding) a third column (or a
+//! second table beside a chart) can fit without squeezing either one. At 2200 the work area
+//! stops widening, centred in the same way.
 
 use rune::{Cx, El, row};
 
