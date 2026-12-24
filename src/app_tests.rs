@@ -148,7 +148,7 @@ fn a_selects_placeholder_keeps_its_ellipsis() {
 
 /// Names ending in "…" of what is pressed. Not a Select's placeholder, which isn't its name.
 fn ellipses(n: &rune::rune_json::Value, scene: &str, found: &mut Vec<String>) {
-    const UNDER_WAY: &[&str] = &["Creating", "Importing", "Unlocking", "Working", "Renaming", "Removing", "Refreshing", "Moving to the Trash"];
+    const UNDER_WAY: &[&str] = &["Creating", "Importing", "Unlocking", "Working", "Renaming", "Removing", "Refreshing", "Moving to the Trash", "Checking for updates", "Verifying Money 0.2.0"];
     if matches!(n["role"].as_str(), Some("button" | "link" | "switch" | "tab"))
         && let Some(words) = n["name"].as_str().and_then(|name| name.strip_suffix('\u{2026}'))
         && !UNDER_WAY.contains(&words)

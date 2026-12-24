@@ -68,7 +68,7 @@ fn an_install_that_cant_start_opens_the_window_again() {
 #[test]
 fn an_open_bill_comes_first_and_keeps_its_text() {
     let mut bench = Bench::offered().ready();
-    bench.rt.update(|s, tx| crate::menu::add_bill(s, tx));
+    bench.rt.update(crate::menu::add_bill);
     frames(&mut bench.rt, 30);
     bench.rt.update(|_, tx| tx.focus("expenses/bill/amount", false));
     frames(&mut bench.rt, 2);
