@@ -81,7 +81,9 @@ scripts/release --publish    # the same, then puts it on GitHub
    one line per bullet. The app shows these lines, with those of every version a person skipped.
 2. Merge it, check out `main` and run `scripts/release`. Try the DMG on a Mac.
 3. Run `scripts/release --publish`. It makes a draft, uploads the DMG, the ZIP and `latest.json`,
-   and publishes the draft last, so no copy of Money sees half a release.
+   and publishes the draft last, so no copy of Money sees half a release. **It builds again:** see
+   that the commit it prints is the one you tried. If it fails partway, the next run says how to
+   remove the draft it left.
 
 It refuses to run with uncommitted changes, without the key or the notes, for a version that is on
 GitHub already or isn't newer than those that are, and to publish a commit that isn't on GitHub's
@@ -96,7 +98,8 @@ Withdraw a bad release by publishing a newer one; a lower version is refused as 
 
 **The signing key** is `~/.config/money-release/update-signing.key` (the file 0600, its folder
 0700), made once with `scripts/release --make-key`. Its public half is `PUBLIC_KEY` in
-`src/updates/github.rs`. `./dev` never sees it, apart from the one command that signs.
+`src/updates/github.rs`. `./dev` never sees it: signing runs in a container of its own with no network,
+the key, the signing tool (kept in `~/.cache/money-release/`) and the files to sign.
 
 - **Back it up**, somewhere that isn't this server: the file's one line in a password manager is
   enough. To restore it, put that line back in the file with the same permissions.

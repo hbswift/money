@@ -24,6 +24,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 REPO = "hbswift/money"
 KEY = Path.home() / ".config/money-release/update-signing.key"
+TOOLS = Path.home() / ".cache/money-release"
+IMAGE = "rune-mac-cross:latest"  # as ./dev
 SIGNED_AS = ["--app", "money", "--artifact", "desktop", "--channel", "stable"]  # as src/updates/github.rs
 MAX_RELEASES, MAX_BULLETS, MAX_BULLET = 20, 40, 400  # as src/model/release.rs
 
@@ -40,19 +42,22 @@ def output(*command):
     return run(*command, capture_output=True, text=True).stdout.strip()
 
 
-def dev(*command, mount=None, **more):
-    """In the build container; the key's folder is mounted only for the command that needs it."""
-    env = {**os.environ, **({"MONEY_SIGNING_MOUNT": mount} if mount else {})}
-    return run("./dev", *command, env=env, **more)
+def signer(*command, key_access="ro", out=None):
+    """Runs rune-update's own signing tool, built once from the revision Money is pinned to.
 
-
-def signer():
-    """rune-update's own signing tool, built once from the revision Money is pinned to."""
+    The one container that sees the key has no network and nothing else in it: not the checkout,
+    nor the cache that every build can write to."""
     rev = re.search(r'rune-update = \{ git = "([^"]+)", rev = "(\w+)"', (ROOT / "Cargo.toml").read_text())
-    root = f"/cache/tools/rune-update-{rev[2][:12]}"
-    dev("bash", "-c", f"test -x {root}/bin/rune-update-sign || cargo install --locked --git {rev[1]} --rev {rev[2]} --root {root} "
-        "--no-default-features --features manifest-sign --bin rune-update-sign rune-update")
-    return f"{root}/bin/rune-update-sign"
+    tool = TOOLS / rev[2][:12] / "rune-update-sign"
+    if not tool.is_file():
+        built = ROOT / "target/release-tools"
+        run("./dev", "cargo", "install", "--locked", "--force", "--git", rev[1], "--rev", rev[2], "--root", built,
+            "--no-default-features", "--features", "manifest-sign", "--bin", tool.name, "rune-update")
+        tool.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        shutil.copy2(built / "bin" / tool.name, tool)
+    mounts = [f"{KEY.parent}:/signing:{key_access}", f"{tool}:/{tool.name}:ro"] + ([f"{out}:/release"] if out else [])
+    run("docker", "run", "--rm", "--network", "none", "--user", f"{os.getuid()}:{os.getgid()}",
+        *[part for mount in mounts for part in ("-v", mount)], IMAGE, f"/{tool.name}", *command)
 
 
 def make_key():
@@ -61,7 +66,7 @@ def make_key():
     KEY.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     KEY.parent.chmod(0o700)
     # Prints the public half only.
-    dev(signer(), "keygen", "--out", f"/signing/{KEY.name}", mount=f"{KEY.parent}:/signing")
+    signer("keygen", "--out", f"/signing/{KEY.name}", key_access="rw")
     KEY.chmod(0o600)
     print("Put public_key_hex in src/updates/github.rs (PUBLIC_KEY), and back up the key: docs/build.md")
 
@@ -109,17 +114,20 @@ def check_unreleased(version):
         stop(f"the tag v{version} exists: {version} has been released")
     try:
         tags = output("gh", "api", f"repos/{REPO}/git/matching-refs/tags/v", "--jq", ".[].ref")
-        drafts = json.loads(output("gh", "release", "list", "--repo", REPO, "--limit", "1000", "--json", "tagName"))
+        listed = json.loads(output("gh", "release", "list", "--repo", REPO, "--limit", "1000", "--json", "tagName,isDraft"))
     except (OSError, subprocess.CalledProcessError) as e:
         stop(f"GitHub couldn't say what has been released ({e})")
-    out = [parse(tag.removeprefix("refs/tags/").removeprefix("v")) for tag in tags.split() + [r["tagName"] for r in drafts]]
+    if any(r["isDraft"] and r["tagName"] == f"v{version}" for r in listed):
+        stop(f"a publish of {version} that didn't finish left a draft on GitHub. Nobody has seen it. Remove it and run this again:\n"
+             f"  gh release delete v{version} --repo {REPO} --yes")
+    out = [parse(tag.removeprefix("refs/tags/").removeprefix("v")) for tag in tags.split() + [r["tagName"] for r in listed if not r["isDraft"]]]
     newest = max((v for v in out if v), default=None)
     if newest and parse(version) <= newest:
         stop(f"{'.'.join(map(str, newest))} is already on GitHub, so {version} can't be released")
 
 
 def build(version, notes, out):
-    dev("packaging/package-mac.sh")
+    run("./dev", "packaging/package-mac.sh")
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)
@@ -137,12 +145,12 @@ def build(version, notes, out):
     (out / "release-notes.md").write_text("".join(f"- {b}\n" for b in notes[0][1]), encoding="utf-8")
     major, minor, patch = parse(version)
     url = f"https://github.com/{REPO}/releases/download/v{version}/{archive.name}"
-    targets = [part for key in ("darwin-aarch64", "darwin-x86_64") for part in ("--target", f"{key}={archive}@{url}")]
-    dev(signer(), "manifest", *SIGNED_AS, "--version", version, "--sequence", major * 1_000_000 + minor * 1_000 + patch, *targets,
-        "--notes-file", out / "manifest-notes.txt", "--key-file", f"/signing/{KEY.name}", "--out", out / "latest.json", mount=f"{KEY.parent}:/signing:ro")
+    targets = [part for key in ("darwin-aarch64", "darwin-x86_64") for part in ("--target", f"{key}=/release/{archive.name}@{url}")]
+    signer("manifest", *SIGNED_AS, "--version", version, "--sequence", major * 1_000_000 + minor * 1_000 + patch, *targets,
+        "--notes-file", "/release/manifest-notes.txt", "--key-file", f"/signing/{KEY.name}", "--out", "/release/latest.json", out=out)
     # The app's own code and its own public key, over exactly what will be uploaded.
     check = "updates::github::tests::the_release_just_made_verifies_with_the_apps_own_key"
-    said = dev("env", f"MONEY_RELEASE_DIR={out}", "cargo", "test", "--locked", "--", "--ignored", "--exact", check, stdout=subprocess.PIPE, text=True).stdout
+    said = run("./dev", "env", f"MONEY_RELEASE_DIR={out}", "cargo", "test", "--locked", "--", "--ignored", "--exact", check, stdout=subprocess.PIPE, text=True).stdout
     if "test result: ok. 1 passed" not in said:
         stop(f"the check of the finished release didn't run:\n{said}")
     return [archive, image, out / "latest.json"]
