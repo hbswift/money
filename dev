@@ -27,5 +27,5 @@ exec docker run --rm --user "$(id -u):$(id -g)" "${MOUNTS[@]}" -v "$CACHE:/cache
   -e CARGO_HOME=/cache/cargo -e XDG_CACHE_HOME=/cache/xdg -e HOME=/cache/xdg \
   -e PATH=/cache/cargo/bin:/usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
   ${CARGO_TARGET_DIR:+-e CARGO_TARGET_DIR="$CARGO_TARGET_DIR"} ${MONEY_DATA_DIR:+-e MONEY_DATA_DIR="$MONEY_DATA_DIR"} \
-  ${MONEY_BUILD:+-e MONEY_BUILD="$MONEY_BUILD"} ${MONEY_TEXT_SIZE:+-e MONEY_TEXT_SIZE="$MONEY_TEXT_SIZE"} \
+  ${MONEY_TEXT_SIZE:+-e MONEY_TEXT_SIZE="$MONEY_TEXT_SIZE"} \
   "$IMAGE" "$@"

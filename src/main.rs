@@ -143,11 +143,11 @@ fn start_log(view: &view_prefs::ViewPrefs, root: Option<&std::path::Path>, owns_
     // The standard Mac log can still explain why a folder opened read-only.
     let log = log::dir().filter(|d| owns_folder || !root.is_some_and(|r| d.starts_with(r)))
         .map(|dir| log::Log::file(&dir)).unwrap_or_else(log::Log::memory);
-    let (version, build) = menu::about_version();
     log.line(
         "app",
         format!(
-            "Money {version} ({build}) started; {} {}; appearance {}, text size {}; data folder {}",
+            "Money {} started; {} {}; appearance {}, text size {}; data folder {}",
+            menu::VERSION,
             std::env::consts::OS,
             std::env::consts::ARCH,
             view.appearance().id(),
