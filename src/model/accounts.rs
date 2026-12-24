@@ -481,21 +481,6 @@ impl Data {
         true
     }
 
-    /// What making `id` a `category` would take away, when it is a debt bills can pay and
-    /// `category` isn't one: how many bills say they pay it, its reminders, and its
-    /// adjustments between snapshots. `None` when nothing would go.
-    pub fn unpayable_links(&self, id: AccountId, category: AccountCategory) -> Option<(usize, usize, usize)> {
-        let payable = |c: AccountCategory| matches!(c, AccountCategory::Mortgage | AccountCategory::Loan | AccountCategory::OtherLiability);
-        let a = self.account(id)?;
-        if !payable(a.category) || payable(category) {
-            return None;
-        }
-        let bills = self.bills.iter().filter(|b| b.debt == Some(id)).count();
-        let reminders = self.reminders.iter().filter(|r| r.debt == Some(id)).count();
-        let adjustments = self.paid_in.iter().filter(|p| p.account == id && p.adjustment.is_some()).count();
-        (bills + reminders + adjustments > 0).then_some((bills, reminders, adjustments))
-    }
-
     /// Archives (hides from new snapshots) or restores an account.
     /// Archives or restores an account. Archiving a debt pauses the reminders that pay it
     /// (its bills keep their link: B3, account lifecycle).

@@ -17,7 +17,7 @@
 516 src/expenses/tags_tests.rs
 508 src/expenses/tests.rs
 845 src/instant_tests.rs
-576 src/model/accounts.rs
+568 src/model/accounts.rs
 533 src/model/expenses.rs
 533 src/model/projection.rs
 504 src/model/retire.rs
