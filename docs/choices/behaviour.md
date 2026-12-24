@@ -218,7 +218,9 @@ purpose):
   preferences block that window on relaunch, as they do if quitting with a recovery
   copy while Lock now is still queued. Only a new password or fingerprint unlock can
   re-enable the window. When this Mac's id can't be read
-  (`ioreg`), a Keychain item is not used and not deleted. The switch shows while Touch ID is
+  (`ioreg`), a Keychain item is not used and not deleted. The book is then shown locked, and
+  **every lock screen shown blocks the window the same way** (`Vault::block_window`), so the
+  item that was kept can't open the book at the next launch. The switch shows while Touch ID is
   on even when no fingerprint can be asked for (turning it off needs none), and using the
   switch, or having Touch ID on at all, settles the offer for that book. Between password
   removal and setup, the name tracks just the offer. It follows renames made in Money
