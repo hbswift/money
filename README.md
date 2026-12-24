@@ -58,6 +58,19 @@ You need a Mac with Apple silicon (M1 or later) and macOS 13 or later. Intel Mac
 Money looks for a new version each time it opens. It downloads one only when you ask, and
 installs it only when you choose **Restart and install**.
 
+### Check your download
+
+macOS checks Money for you when you open it. To check the `.dmg` yourself first, run this in
+Terminal, with the name of the file you downloaded:
+
+```sh
+spctl -a -vv -t open --context context:primary-signature ~/Downloads/Money-0.1.0.dmg
+```
+
+It should say `accepted` and `source=Notarized Developer ID`. GitHub also shows each file's SHA-256
+on the [release page](https://github.com/hbswift/money/releases), and `shasum -a 256` followed by the
+file's path prints yours to compare. Updates are signed too: Money refuses one that isn't.
+
 ## Getting started
 
 1. **Name your first book.** A book is one complete set of finances. Make another for a partner, a
