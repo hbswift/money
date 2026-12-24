@@ -69,7 +69,7 @@ pub use date::{Date, month_short};
 pub use expenses::{Bill, ExpenseCategory};
 pub use ids::{AccountId, BillId, BonusId, CategoryId, HoldingId, IncomeScheduleId, PayLineId, PersonId, ReceiptId, ReminderId, GoalId, ScenarioId, SnapshotId};
 #[allow(unused_imports)]
-pub use money::{MAX_CENTS, MINUS, Money, ParseMoneyError, group_thousands};
+pub use money::{MAX_CENTS, MINUS, Money, ParseMoneyError, group_thousands, has_symbol};
 pub use projection::{Assumption, Scenario, ScenarioPreset};
 
 /// The saved file format's version. 2 since the format guard (`books::guard`): builds from

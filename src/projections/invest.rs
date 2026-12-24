@@ -190,7 +190,7 @@ impl App {
     }
 }
 
-/// A typed field: `around` is what sits before and after the text (`$`, `%`, `years`).
+/// A typed field: `around` is what sits before and after the text (the symbol, `%`, `years`).
 fn typed(s: &App, k: &Kit, input: Input, (label, placeholder): (&str, &str), width: f32, (lead, trail): (Option<&str>, Option<&str>)) -> El {
     let f = &s.projections.invest;
     let draft = cell(f, input);
@@ -218,7 +218,7 @@ fn typed(s: &App, k: &Kit, input: Input, (label, placeholder): (&str, &str), wid
         field = field.replace_ranges(crate::ui::grouping::commas(&edit.text));
     }
     if let Some(l) = lead {
-        field = field.leading(affix(l).pl(8.0));
+        field = field.leading(crate::ui::symbol_before(k, l, &edit.text, k.ty.ui_compact).pl(8.0));
     }
     if let Some(t) = trail {
         field = field.trailing(affix(t).pr(8.0));

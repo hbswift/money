@@ -6,7 +6,7 @@ use rune_kit::{Kit, TextInput};
 use crate::app::App;
 use crate::model::Money;
 use crate::model::pay::{Breakdown, Person};
-use crate::ui::{MoneyText, headline_label, icons, theme};
+use crate::ui::{MoneyText, headline_label, icons, symbol_before, theme};
 
 pub(super) fn build(s: &App, k: &Kit, p: &Person, now: &Breakdown, width: f32) -> El {
     let sym = s.symbol();
@@ -17,7 +17,7 @@ pub(super) fn build(s: &App, k: &Kit, p: &Person, now: &Breakdown, width: f32) -
     look.c.bg_base = theme::pair(k, "#ffffff", "#303f55");
     let field = TextInput::new(&draft.edit).width(None).height(41.0).label("What if my salary were")
         .description("Annual salary for comparison only").placeholder("120,000").text_style(theme::body(17.0, 560.0, 21.0))
-        .leading(text(sym.to_owned()).font(theme::body(17.0, 500.0, 21.0)).color(k.c.text_muted).pl(4.0))
+        .leading(symbol_before(k, sym, &draft.edit.text, theme::body(17.0, 500.0, 21.0)).pl(4.0))
         .trailing(text("per year").font(k.ty.small).color(k.c.text_muted).pr(3.0))
         .invalid(!empty && parsed.is_err()).caret_color(theme::blue(k))
         .replace_ranges(crate::ui::grouping::commas(&draft.edit.text))

@@ -51,7 +51,7 @@ mod stat;
 pub mod theme;
 mod toolbar;
 
-pub use amount::{AmountDraft, AmountField, LabeledInput, TextDraft};
+pub use amount::{AmountDraft, AmountField, LabeledInput, TextDraft, leading_symbol, symbol_before};
 // Shared API: some items await the screens that use them.
 #[allow(unused_imports)]
 pub use chart::{MoneyBarChart, MoneyLineChart, nice_range, series_color};

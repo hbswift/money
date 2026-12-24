@@ -330,6 +330,13 @@ pub fn group_thousands(n: u64) -> String {
     out
 }
 
+/// Whether an amount as typed has a symbol of its own: the book's, or the `$` that is always
+/// accepted ([`Money::parse`]).
+pub fn has_symbol(typed: &str, symbol: &str) -> bool {
+    let symbol = symbol.trim();
+    typed.contains('$') || (!symbol.is_empty() && typed.contains(symbol))
+}
+
 /// `s` without the currency symbol (or `$`) at either end, trimmed.
 fn strip_symbol<'a>(s: &'a str, symbol: &str) -> &'a str {
     let symbol = symbol.trim();

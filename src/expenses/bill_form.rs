@@ -13,7 +13,7 @@ use super::summary::category_label;
 use super::tag_input::TagsDraft;
 use crate::app::App;
 use crate::model::{AccountId, Bill, BillId, CategoryId, Date, ReminderId};
-use crate::ui::{AmountDraft, ConfirmDialog, DateDraft, DateInput, FormDialog, TextDraft, badges, icons, theme};
+use crate::ui::{AmountDraft, ConfirmDialog, DateDraft, DateInput, FormDialog, TextDraft, badges, icons, leading_symbol, symbol_before, theme};
 
 /// Where focus goes when the dialog opens and after each bill is added.
 pub const FIRST_FIELD: &str = "expenses/bill/category-trigger";
@@ -93,7 +93,7 @@ fn amount(s: &App, k: &Kit, f: &BillForm) -> El {
     let a = &f.amount;
     let shown = if a.edit.text.is_empty() { "0.00".to_owned() } else { crate::model::grouping::drawn(&a.edit.text) };
     let shown = shown.as_str();
-    let symbol = s.symbol();
+    let symbol = leading_symbol(s.symbol(), &a.edit.text);
     let measure = |size| {
         rune::text::measure(shown, &[], theme::display(size), None).0.ceil()
             + rune::text::measure(symbol, &[], theme::display(size * 0.86), None).0.ceil()
@@ -104,7 +104,7 @@ fn amount(s: &App, k: &Kit, f: &BillForm) -> El {
     let input = TextInput::new(&a.edit).disabled(crate::ui::edits::locked())
         .label("Amount").description(a.error.as_deref().unwrap_or(help)).placeholder("0.00")
         .plain().caret_color(theme::blue(k)).text_style(theme::display(size)).width(Some(width)).height(56.0)
-        .leading(text(symbol.to_owned()).font(theme::display(size * 0.86)).color(k.c.text_muted).mr(-4.0))
+        .leading(symbol_before(k, s.symbol(), &a.edit.text, theme::display(size * 0.86)).mr(-4.0))
         .invalid(a.error.is_some())
         .replace_ranges(crate::ui::grouping::commas(&a.edit.text))
         .on_edit(|s: &mut App| &mut form(s).amount.edit)

@@ -9,7 +9,7 @@ use rune_kit::{Field, Kit, TextInput};
 
 use super::grouping;
 use super::theme::tabular;
-use crate::model::{Money, ParseMoneyError};
+use crate::model::{Money, ParseMoneyError, has_symbol};
 
 /// An amount being typed, and why it was rejected.
 #[derive(Clone, Debug, Default)]
@@ -125,6 +125,23 @@ fn edit_of<S: 'static, D: 'static>(
     move |s| edit(draft(s))
 }
 
+/// The book's symbol as a field draws it before the amount `typed` in it, unless `typed` has
+/// one before its digits: that one takes this one's place, and the digits stay where they were.
+pub fn leading_symbol<'a>(symbol: &'a str, typed: &str) -> &'a str {
+    let digits = typed.find(|c: char| c.is_ascii_digit()).unwrap_or(typed.len());
+    if has_symbol(&typed[..digits], symbol) { "" } else { symbol }
+}
+
+/// [`leading_symbol`] in grey. With a symbol typed after the digits ("50 €") its room stays,
+/// empty, so that the digits don't move.
+pub fn symbol_before(k: &Kit, symbol: &str, typed: &str, style: rune::TextStyle) -> El {
+    let shown = leading_symbol(symbol, typed);
+    if has_symbol(typed, symbol) {
+        return text(shown.to_owned()).font(style).color(k.c.text_muted.alpha(0.0)).a11y_hidden();
+    }
+    text(shown.to_owned()).font(style).color(k.c.text_muted)
+}
+
 /// A labelled amount field showing the currency symbol and its draft's error.
 ///
 /// ```ignore
@@ -216,12 +233,12 @@ impl<'a> AmountField<'a> {
     /// `draft` reaches the same draft this field was built from.
     pub fn build<S: 'static>(self, k: &Kit, draft: impl for<'s> Fn(&'s mut S) -> &'s mut AmountDraft + Clone + 'static) -> El {
         let style = tabular(k.ty.ui_compact);
-        let prefix = text(self.symbol.to_owned()).font(style).color(k.c.text_muted);
+        let prefix = symbol_before(k, self.symbol, &self.draft.edit.text, style);
         let prefix = if let Some((width, _)) = self.column {
             let contents = if self.draft.edit.text.is_empty() { self.placeholder.clone() } else { crate::model::grouping::drawn(&self.draft.edit.text) };
             let measure = |t: &str| rune::text::measure(t, &[], style, None).0.ceil();
             let space = width - 2.0 * k.metrics.field.unwrap_or_else(|| rune_kit::FieldMetrics::kit(k)).padding_x - 9.0 - measure(&contents);
-            prefix.w(space.max(measure(self.symbol)))
+            prefix.w(space.max(measure(leading_symbol(self.symbol, &self.draft.edit.text))))
         } else { prefix.pl(8.0) };
         let mut input = TextInput::new(&self.draft.edit)
             .label(self.label.clone())
@@ -339,3 +356,7 @@ impl<'a> LabeledInput<'a> {
         field.build(k)
     }
 }
+
+#[cfg(test)]
+#[path = "symbol_tests.rs"]
+mod tests;

@@ -279,7 +279,7 @@ fn input(s: &App, k: &Kit, a: &Account, field: Field, current: &Assumption) -> E
     let space = width - measure(&drawn) - 25.0;
     input = match field {
         Field::Rate => input.leading(el().w((space - measure("%") - 8.0).max(0.0))).trailing(affix("%")),
-        Field::Monthly => input.leading(affix(s.symbol()).w(space.max(measure(s.symbol())))),
+        Field::Monthly => input.leading(crate::ui::symbol_before(k, s.symbol(), &edit.text, k.ty.ui_compact).w(space.max(measure(crate::ui::leading_symbol(s.symbol(), &edit.text))))),
     };
     // Esc puts the value back. A focused text field takes keys before `on_key` (Rune's key
     // routing skips the bubble walk for it), so this catches Escape on the way down with

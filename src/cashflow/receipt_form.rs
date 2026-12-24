@@ -8,7 +8,7 @@ use rune_kit::{Button, ButtonVariant, ControlSize, Kit, TextInput};
 use crate::app::App;
 use crate::model::income::{DuplicateMatch, ReceiptInput};
 use crate::model::{Date, Money, ReceiptId, payees};
-use crate::ui::{AmountDraft, ConfirmDialog, DateDraft, DateInput, FormDialog, TextDraft, theme};
+use crate::ui::{AmountDraft, ConfirmDialog, DateDraft, DateInput, FormDialog, TextDraft, leading_symbol, symbol_before, theme};
 
 const HELP: &str = "Enter what arrived after deductions.";
 const FROM_PAY: &str = "Pay\u{2019}s take-home per payday. Check it against what arrived.";
@@ -286,13 +286,13 @@ fn receipt_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ReceiptForm) {
     let a = &f.amount;
     let shown = if a.edit.text.is_empty() { "0.00".to_owned() } else { crate::model::grouping::drawn(&a.edit.text) };
     let shown = shown.as_str();
-    let measure = |size| rune::text::measure(shown, &[], theme::display(size), None).0.ceil() + rune::text::measure(sym, &[], theme::display(size * 0.86), None).0.ceil();
+    let measure = |size| rune::text::measure(shown, &[], theme::display(size), None).0.ceil() + rune::text::measure(leading_symbol(sym, &a.edit.text), &[], theme::display(size * 0.86), None).0.ceil();
     let size = (45.0 * (364.0 / measure(45.0)).min(1.0)).max(21.0);
     let width = (measure(size) + 29.0).min(400.0);
     let input = TextInput::new(&a.edit).disabled(crate::ui::edits::locked())
         .label("Income amount").description(a.error.as_deref().unwrap_or(&f.hint)).placeholder("0.00")
         .plain().caret_color(theme::blue(k)).text_style(theme::display(size)).width(Some(width)).height(56.0)
-        .leading(text(sym.to_owned()).font(theme::display(size * 0.86)).color(k.c.text_muted).mr(-4.0))
+        .leading(symbol_before(k, sym, &a.edit.text, theme::display(size * 0.86)).mr(-4.0))
         .invalid(a.error.is_some())
         .replace_ranges(crate::ui::grouping::commas(&a.edit.text))
         .on_edit(|s: &mut App| &mut form(s).amount.edit)

@@ -277,7 +277,7 @@ fn typed(s: &App, k: &Kit, input: Input, label: &str, placeholder: &str) -> El {
     let mut look = k.clone();
     if matches!(input, Input::RetireAge(_)) { look.c.text_base = k.c.text_accent; }
     field = match input {
-        Input::Spend => field.leading(affix(s.symbol()).pl(2.0)),
+        Input::Spend => field.leading(crate::ui::symbol_before(k, s.symbol(), &edit.text, k.ty.ui).single_line().pl(2.0)),
         Input::Growth => field.trailing(affix("% per year").pr(3.0)),
         Input::Age(_) | Input::RetireAge(_) | Input::EndAge => field
             .description("Use the up and down arrows to change the age by one year.")
