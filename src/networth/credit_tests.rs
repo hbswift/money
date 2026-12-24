@@ -199,15 +199,32 @@ fn the_overview_says_what_a_partial_total_covers_and_when_there_is_none() {
     assert_eq!(said(&rt, "networth/account/utilization"), None);
 }
 
+/// The colour of `words` as drawn inside the element `key`.
+fn ink(rt: &Runtime<App>, key: &str, words: &str) -> Option<rune::Color> {
+    let all = rt.elements();
+    let inside = |i: usize| std::iter::successors(Some(i), |i| all[*i].parent).any(|i| all[i].key.as_deref() == Some(key));
+    let i = (0..all.len()).find(|i| all[*i].text.as_deref() == Some(words) && inside(*i)).unwrap_or_else(|| panic!("{words} in {key}"));
+    all[i].text_color
+}
+
 #[test]
 fn over_the_limit_is_red_and_at_it_is_not() {
-    for (cents, words, red) in [(400_000, "100%", false), (400_001, "100%", true), (432_000, "108%", true), (-12_000, "0.0%", false)] {
+    let loss = crate::ui::loss(&crate::ui::theme::kit(false));
+    let page = "networth/account/utilization";
+    for (cents, words, red) in [(400_000, "100%", false), (400_001, ">100%", true), (432_000, "108%", true), (-12_000, "0.0%", false)] {
         let mut rt = shown(cards(Some(Money::from_cents(cents))));
         let store = account(&rt, "Store card").id;
         rt.update(move |s, _| s.open_account(store));
         frames(&mut rt, 2);
-        let loss = crate::ui::loss(&crate::ui::theme::kit(false));
-        let ink = rt.elements().into_iter().find(|e| e.text.as_deref() == Some(words)).unwrap_or_else(|| panic!("{words}")).text_color;
-        assert_eq!(ink == Some(loss), red, "{cents} cents");
+        assert_eq!(ink(&rt, page, words) == Some(loss), red, "{cents} cents");
+        assert_eq!(said(&rt, page), Some(format!("Utilization: {words}")));
+    }
+    // The total, from what the third card can owe before all three are at their limits.
+    let band = "networth/overview/credit/utilization";
+    let others = cards(Some(Money::ZERO)).credit_summary().and_then(|c| c.utilization).expect("three balances");
+    for (cents, words, red) in [(0, "100%", false), (1, ">100%", true)] {
+        let rt = shown(cards(Some(others.limit - others.used + Money::from_cents(cents))));
+        assert_eq!(ink(&rt, band, words) == Some(loss), red, "{cents} cents over");
+        assert_eq!(said(&rt, band), Some(format!("Total utilization: {words}")));
     }
 }

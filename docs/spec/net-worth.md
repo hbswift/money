@@ -39,9 +39,9 @@ the total utilization, cover the active cards with both a limit and a balance: a
 has used $0 and its limit still counts. When that isn't every card with a limit, the percentage
 says what it covers ("22.5% of $16,000.00 used", beside a $20,000.00 total); when it is none, Used
 is a dash and the utilization "Unavailable". A card with no limit, or archived, is left out and
-shows neither figure on its page. Over the limit the real percentage is shown (108%) with a full
-bar, both in the loss red, from the first cent over and not at exactly 100%. With no limit on an
-active card, nothing of this is on screen.
+shows neither figure on its page. Over the limit the real percentage is shown (108%, or ">100%"
+where it would round to 100%) with a full bar, both in the loss red, from the first cent over and
+not at exactly 100%. With no limit on an active card, nothing of this is on screen.
 
 **Places.** An account may say where it is held ("Held at": Fidelity, a bank, a wallet): a
 name on the account, nothing more, offered again under the field once used. When any active

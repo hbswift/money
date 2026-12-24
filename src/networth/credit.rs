@@ -36,7 +36,7 @@ pub fn band(s: &App, k: &Kit, layout: Layout, on: Date) -> Option<El> {
         Some(u) => {
             // Short of the total limit, the percentage says which part of it it covers.
             let part = (u.limit != summary.total_limit).then(|| format!("of {} used", u.limit.format(sym)));
-            let said = format!("Total utilization: {}", percent(u.ratio()));
+            let said = format!("Total utilization: {}", percentage(u));
             total.label(part.iter().fold(said, |said, part| format!("{said} {part}")))
                 .child(row().w_full().flex_wrap().gaps(2.0, 7.0).items_center()
                     .child(label("Total utilization").grow(1.0))
@@ -76,7 +76,7 @@ pub fn rows(s: &App, k: &Kit, a: &Account) -> Option<El> {
         .child(value);
     let used = s.data.utilization(a).map(|u| {
         col().key("networth/account/utilization").w_full().gap(9.0)
-            .label(format!("Utilization: {}", percent(u.ratio())))
+            .label(format!("Utilization: {}", percentage(u)))
             .child(line("Utilization", share(k, u)))
             .child(meter(k, s, u.used, u.limit, 8.0))
     });
@@ -86,9 +86,16 @@ pub fn rows(s: &App, k: &Kit, a: &Account) -> Option<El> {
         .child(line("Credit limit", amount).key("networth/account/credit-limit").label(format!("Credit limit: {}", limit.format(sym)))))
 }
 
+/// The percentage in words. `percent` has no decimals from 100% up, so just over the limit would
+/// read as being at it.
+fn percentage(u: Utilization) -> String {
+    let words = percent(u.ratio());
+    if u.is_over() && words == "100%" { format!(">{words}") } else { words }
+}
+
 /// The percentage itself, in the loss colour over the limit, as its bar is.
 fn share(k: &Kit, u: Utilization) -> El {
-    text(percent(u.ratio())).font(display(22.0)).color(if u.is_over() { loss(k) } else { k.c.text_base }).single_line()
+    text(percentage(u)).font(display(22.0)).color(if u.is_over() { loss(k) } else { k.c.text_base }).single_line()
 }
 
 /// The "Credit limit" field, for a credit card's form. `prefix` is the dialog's key.
