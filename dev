@@ -21,6 +21,8 @@ COMMON="$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/de
 if [ -n "$COMMON" ] && [ "${COMMON#"$HERE"/}" = "$COMMON" ]; then
   MOUNTS+=(-v "$(dirname "$COMMON"):$(dirname "$COMMON")")
 fi
+# scripts/release mounts the signing key's folder, for the one command that signs.
+[ -z "${MONEY_SIGNING_MOUNT:-}" ] || MOUNTS+=(-v "$MONEY_SIGNING_MOUNT")
 case "$PWD/" in "$HERE"/*) WORKDIR="$PWD" ;; *) WORKDIR="$HERE" ;; esac
 
 exec docker run --rm --user "$(id -u):$(id -g)" "${MOUNTS[@]}" -v "$CACHE:/cache" -w "$WORKDIR" \
