@@ -85,14 +85,17 @@ fn nav_row(s: &App, k: &Kit, route: Route, label: &str, glyph: &'static rune::Ic
     if selected { row.fill(ink.alpha(if k.dark { 0.20 } else { 0.137 })) } else { row }
 }
 
-fn sidebar(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
+fn sidebar(s: &App, k: &Kit, layer: &mut Vec<El>, window_h: f32) -> El {
+    let settings = nav_row(s, k, Route::Settings, "Settings", &icons::SETTINGS);
     let sb = Sidebar::new()
         .label("Sections")
         .inset(12.0)
         .row_gap(3.0)
         .header(crate::books::switcher::view(s, k, layer, false))
         .header_padding(3.0, 17.0)
-        .footer(nav_row(s, k, Route::Settings, "Settings", &icons::SETTINGS));
+        .footer(row().w_full().items_center().gap(6.0).pr(2.0)
+            .child(settings.grow(1.0).w(0.0).min_w(0.0))
+            .child(crate::updates::button::footer(s, k, layer, window_h)));
     NAV.iter().fold(sb, |sb, (route, label, glyph)| sb.child(nav_row(s, k, *route, label, glyph))).build(k).pb(7.0)
 }
 
@@ -276,6 +279,9 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
     cx.zoom(s.text_size.zoom());
     let k = theme::kit(s.appearance.dark(cx.system_dark()));
     let mut layer = Vec::new();
+    if s.exit.purpose == crate::exit::Purpose::HandingOver {
+        return rune_kit::root(crate::updates::dialogs::installing(s, &k), layer);
+    }
     if s.exit.pending() {
         // No balances beneath the dialog, even if the worker is stuck mid-lock.
         crate::exit::dialog(s, &k, &mut layer);
@@ -293,6 +299,7 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
         let body = if opening || s.folder_read_only() { el().w_full().h_full().fill(k.c.bg_base) } else { crate::books::first_launch::view(s, &k, cx.window_size().0, room) };
         let body = col().key("first-launch-window").w_full().h_full().fill(k.c.bg_base).children(notice_strip(s, &k).map(|n| n.pt(52.0))).child(body.grow(1.0).min_h(0.0));
         crate::books::dialogs(s, &k, &mut layer);
+        crate::updates::dialogs::dialog(s, &k, &mut layer, cx.window_size().1);
         return rune_kit::root(body, layer);
     }
     // A locked book shows its lock screen whatever screen was asked for.
@@ -331,6 +338,7 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
     }
     drop(off);
     crate::goto::view(s, cx, &k, &mut layer);
+    crate::updates::dialogs::dialog(s, &k, &mut layer, cx.window_size().1);
     let sidebar_w = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
     let (toolbar, scope_row) = toolbar(s, &k, &mut layer, bar, cx.window_size().0 - sidebar_w, cx.titlebar_inset());
     let mut main = col().key("main").w_full().h_full().min_h(0.0);
@@ -341,6 +349,7 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
     main = main.children(crate::books::guard::banner(s, &k).map(|b| b.key("main-newer")));
     let compact_shell = crate::ui::page_width(cx.window_size().0, sidebar_w) < 682.0;
     main = main.children(csv_done(s, &k));
+    main = main.children(crate::updates::dialogs::strip(s, &k).map(|e| e.key("main-updates")));
     main = main.children(scope_row);
     main = main.children(crate::cashflow::due::notice_strip(s, &k, compact_shell));
     main = main.child(col().key("main-body").w_full().grow(1.0).min_h(0.0).child(body));
@@ -348,7 +357,7 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
     // over a 28-point control). Its children use the normal kit above.
     let shell = k.with_text_scale(1.0 + (BAND - 48.0) / 28.0);
     let split = SplitView::new(main)
-        .sidebar(&s.sidebar, |s: &mut App| &mut s.sidebar, sidebar(s, &k, &mut layer))
+        .sidebar(&s.sidebar, |s: &mut App| &mut s.sidebar, sidebar(s, &k, &mut layer, cx.window_size().1))
         .toolbar(toolbar)
         .toolbar_in_panel()
         .flat_main(true)

@@ -1,0 +1,210 @@
+#!/usr/bin/env python3
+"""Make a release of Money, and publish it when told to. Standard library only.
+
+    scripts/release              build, sign and check everything; publish nothing
+    scripts/release --publish    the same, then put it on GitHub
+    scripts/release --make-key   once: make the key that signs updates
+
+The version is Cargo.toml's. What it changes is written by hand in RELEASES.md, or the file
+given with --notes. docs/build.md, "Releasing", has the whole procedure and the key's backup.
+"""
+import argparse
+import datetime
+import json
+import os
+import plistlib
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+REPO = "hbswift/money"
+KEY = Path.home() / ".config/money-release/update-signing.key"
+TOOLS = Path.home() / ".cache/money-release"
+IMAGE = "rune-mac-cross:latest"  # as ./dev
+SIGNED_AS = ["--app", "money", "--artifact", "desktop", "--channel", "stable"]  # as src/updates/github.rs
+MAX_RELEASES, MAX_BULLETS, MAX_BULLET, MAX_NOTES = 20, 40, 400, 64 * 1024  # as src/model/release.rs
+
+
+def stop(why):
+    sys.exit(f"release: {why}")
+
+
+def run(*command, **more):
+    return subprocess.run([str(part) for part in command], cwd=ROOT, check=True, **more)
+
+
+def output(*command):
+    return run(*command, capture_output=True, text=True).stdout.strip()
+
+
+def signer(*command, key_access="ro", out=None):
+    """Runs rune-update's own signing tool, built once from the revision Money is pinned to.
+
+    The one container that sees the key has no network and nothing else in it: not the checkout,
+    nor the cache that every build can write to."""
+    rev = re.search(r'rune-update = \{ git = "([^"]+)", rev = "(\w+)"', (ROOT / "Cargo.toml").read_text())
+    tool = TOOLS / rev[2][:12] / "rune-update-sign"
+    if not tool.is_file():
+        built = ROOT / "target/release-tools"
+        run("./dev", "cargo", "install", "--locked", "--force", "--git", rev[1], "--rev", rev[2], "--root", built,
+            "--no-default-features", "--features", "manifest-sign", "--bin", tool.name, "rune-update")
+        tool.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        shutil.copy2(built / "bin" / tool.name, tool)
+    mounts = [f"{KEY.parent}:/signing:{key_access}", f"{tool}:/{tool.name}:ro"] + ([f"{out}:/release"] if out else [])
+    run("docker", "run", "--rm", "--network", "none", "--user", f"{os.getuid()}:{os.getgid()}",
+        *[part for mount in mounts for part in ("-v", mount)], IMAGE, f"/{tool.name}", *command)
+
+
+def make_key():
+    if KEY.exists():
+        stop(f"{KEY} is there already. Copies of Money trust only that key; it is never replaced")
+    KEY.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    KEY.parent.chmod(0o700)
+    # Prints the public half only.
+    signer("keygen", "--out", f"/signing/{KEY.name}", key_access="rw")
+    KEY.chmod(0o600)
+    print("Add public_key_hex to PUBLIC_KEYS in src/updates/github.rs, and back up the key: docs/build.md.\n"
+          "Copies of Money already out don't know this key and can't be updated with it. If there was one before, restore that instead.")
+
+
+def check_key():
+    if not KEY.is_file():
+        stop(f"no signing key at {KEY}. Restore its backup (docs/build.md); a new key can't update copies already out")
+    if stat.S_IMODE(KEY.stat().st_mode) & 0o077 or stat.S_IMODE(KEY.parent.stat().st_mode) & 0o077:
+        stop(f"others can read {KEY} or its folder: chmod 600 the key and 700 the folder")
+
+
+def parse(version):
+    found = re.fullmatch(r"(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})", version)
+    return tuple(map(int, found.groups())) if found else None
+
+
+def sections(releases):
+    return "".join(f"## {'.'.join(map(str, v))}\n" + "".join(f"- {b}\n" for b in bullets) for v, bullets in releases)
+
+
+def read_notes(path, version):
+    """The bullets of every version up to this one, newest first."""
+    if not path.is_file():
+        stop(f"no release notes at {path}")
+    releases, current = {}, None
+    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        if line.startswith("## "):
+            current = parse(line[3:].strip()) or stop(f"{path.name}:{number}: a heading here is a version, like 0.2.0")
+            if current in releases:
+                stop(f"{path.name}:{number}: {line[3:].strip()} is there twice")
+            releases[current] = []
+        elif current and line.strip():
+            if not line.startswith("- ") or not line[2:].strip():
+                stop(f"{path.name}:{number}: every line under a version is one bullet, starting with \"- \"")
+            if len(line) - 2 > MAX_BULLET:
+                stop(f"{path.name}:{number}: over {MAX_BULLET} characters, which the app would cut")
+            releases[current].append(line[2:].strip())
+    if not releases.get(parse(version)):
+        stop(f"{path.name} says nothing about {version}. Write what changed under \"## {version}\"")
+    kept = [(v, bullets) for v, bullets in sorted(releases.items(), reverse=True) if v <= parse(version) and bullets]
+    if any(len(bullets) > MAX_BULLETS for _, bullets in kept):
+        stop(f"{path.name}: over {MAX_BULLETS} bullets in one version")
+    kept = kept[:MAX_RELEASES]
+    # With room for the line that says when it was published.
+    if len(sections(kept).encode()) > MAX_NOTES - 100:
+        stop(f"{path.name}: over {MAX_NOTES // 1024} KB for the last {len(kept)} versions, which the app would cut. Shorten or remove older ones")
+    return kept
+
+
+def check_unreleased(version):
+    """Refuses a version that is out, or that isn't after every one that is."""
+    if output("git", "tag", "--list", f"v{version}"):
+        stop(f"the tag v{version} exists: {version} has been released")
+    try:
+        tags = output("gh", "api", f"repos/{REPO}/git/matching-refs/tags/v", "--jq", ".[].ref")
+        listed = json.loads(output("gh", "release", "list", "--repo", REPO, "--limit", "1000", "--json", "tagName,isDraft"))
+    except (OSError, subprocess.CalledProcessError) as e:
+        stop(f"GitHub couldn't say what has been released ({e})")
+    if any(r["isDraft"] and r["tagName"] == f"v{version}" for r in listed):
+        stop(f"a publish of {version} that didn't finish left a draft on GitHub. Nobody has seen it. Remove it and run this again:\n"
+             f"  gh release delete v{version} --repo {REPO} --yes")
+    out = [parse(tag.removeprefix("refs/tags/").removeprefix("v")) for tag in tags.split() + [r["tagName"] for r in listed if not r["isDraft"]]]
+    newest = max((v for v in out if v), default=None)
+    if newest and parse(version) <= newest:
+        stop(f"{'.'.join(map(str, newest))} is already on GitHub, so {version} can't be released")
+
+
+def build(version, notes, out):
+    run("./dev", "packaging/package-mac.sh")
+    if out.exists():
+        shutil.rmtree(out)
+    out.mkdir(parents=True)
+    archive, image = (out / f"Money-{version}-universal.{kind}" for kind in ("zip", "dmg"))
+    for made in (archive, image):
+        shutil.copy2(ROOT / "dist" / made.name, made)
+    with zipfile.ZipFile(archive) as packed:
+        info = plistlib.loads(packed.read("Money.app/Contents/Info.plist"))
+    if (info["CFBundleShortVersionString"], info["CFBundleIdentifier"]) != (version, "local.money.app"):
+        stop(f"the package is {info['CFBundleIdentifier']} {info['CFBundleShortVersionString']}, not {version}")
+
+    published = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    (out / "manifest-notes.txt").write_text(f"published {published}\n" + sections(notes), encoding="utf-8")
+    (out / "release-notes.md").write_text("".join(f"- {b}\n" for b in notes[0][1]), encoding="utf-8")
+    major, minor, patch = parse(version)
+    url = f"https://github.com/{REPO}/releases/download/v{version}/{archive.name}"
+    targets = [part for key in ("darwin-aarch64", "darwin-x86_64") for part in ("--target", f"{key}=/release/{archive.name}@{url}")]
+    signer("manifest", *SIGNED_AS, "--version", version, "--sequence", major * 1_000_000 + minor * 1_000 + patch, *targets,
+        "--notes-file", "/release/manifest-notes.txt", "--key-file", f"/signing/{KEY.name}", "--out", "/release/latest.json", out=out)
+    # The app's own code and its own public key, over exactly what will be uploaded.
+    check = "updates::github::tests::the_release_just_made_verifies_with_the_apps_own_key"
+    said = run("./dev", "env", f"MONEY_RELEASE_DIR={out}", "cargo", "test", "--locked", "--", "--ignored", "--exact", check, stdout=subprocess.PIPE, text=True).stdout
+    if "test result: ok. 1 passed" not in said:
+        stop(f"the check of the finished release didn't run:\n{said}")
+    return [archive, image, out / "latest.json"]
+
+
+def publish(version, commit, files, out):
+    tag = f"v{version}"
+    # A draft until every file is up, so that no copy of Money sees half a release.
+    run("gh", "release", "create", tag, "--repo", REPO, "--target", commit, "--title", f"Money {version}", "--notes-file", out / "release-notes.md", "--draft", *files)
+    run("gh", "release", "edit", tag, "--repo", REPO, "--draft=false", "--latest")
+
+
+def main():
+    args = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    args.add_argument("--publish", action="store_true", help="put the release on GitHub")
+    args.add_argument("--notes", type=Path, default=ROOT / "RELEASES.md", help="the hand-written notes (default: RELEASES.md)")
+    args.add_argument("--make-key", action="store_true", help="make the signing key, once")
+    args = args.parse_args()
+    if args.make_key:
+        return make_key()
+
+    version = re.search(r'^version = "(.*)"', (ROOT / "Cargo.toml").read_text(), re.M)[1]
+    if not parse(version):
+        stop(f"Cargo.toml's version {version} isn't three numbers below 1000")
+    if output("git", "status", "--porcelain"):
+        stop("there are uncommitted changes. A release is made from a commit")
+    commit = output("git", "rev-parse", "HEAD")
+    if args.publish:
+        run("git", "fetch", "--quiet", "origin", "main")
+        if subprocess.run(["git", "merge-base", "--is-ancestor", commit, "origin/main"], cwd=ROOT).returncode:
+            stop("this commit isn't on GitHub's main. Merge and push it first")
+    check_key()
+    notes = read_notes(args.notes.resolve(), version)
+    check_unreleased(version)
+
+    out = ROOT / "dist/release"
+    files = build(version, notes, out)
+    if output("git", "rev-parse", "HEAD") != commit or output("git", "status", "--porcelain"):
+        stop("the checkout changed during the build. Nothing was published")
+    print(f"\nMoney {version} from {commit[:12]} is in {out}:")
+    for made in files:
+        print(f"  {made.name}  {made.stat().st_size:,} bytes")
+    if not args.publish:
+        return print("Checked with the app's own key. Nothing was published: scripts/release --publish does that.")
+    publish(version, commit, files, out)
+    print(f"Published: https://github.com/{REPO}/releases/tag/v{version}")
+
+
+main()

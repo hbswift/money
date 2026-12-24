@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 MAX_LINES = 500
 MAX_AGENTS_BYTES = 20_000  # Antigravity cuts an instruction file at 24,000 bytes, Codex at 32 KiB
 CEILINGS = "scripts/guardrails-ceilings.txt"
-SCREENS = "overview|networth|expenses|cashflow|projections|pay|retirement|settings|books|backups|prices"
+SCREENS = "overview|networth|expenses|cashflow|projections|pay|retirement|settings|books|backups|prices|updates"
 
 listed = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], cwd=ROOT, check=True, capture_output=True, text=True).stdout
 files = sorted({name for name in listed.split("\0") if name and (ROOT / name).is_file()})
@@ -57,7 +57,7 @@ forbid(model | ui, r"\b(crate|std)::\{", "import one module per line here, so th
 forbid(model, r"\bcrate::(?!model\b)\w+", "src/model must not use the rest of the crate")
 forbid(model, r"\brune(_kit)?::|\bstd::(fs|net|process|thread)\b|\bureq::", "src/model must stay free of Rune, files, threads and the network")
 forbid(ui, rf"\bcrate::({SCREENS})\b", "src/ui must not import a screen or a feature")
-forbid({name: body for name, body in rust.items() if not name.startswith("src/prices/")}, r"\bureq::|\bstd::(net\b|\{[^;]*\bnet\b)", "network code belongs only in src/prices")
+forbid({name: body for name, body in rust.items() if not name.startswith(("src/prices/", "src/updates/"))}, r"\bureq::|\brune_update::|\bstd::(net\b|\{[^;]*\bnet\b)", "network code belongs only in src/prices and src/updates")
 forbid({name: body for name, body in rust.items() if name != "src/books/touch_id.rs"}, r"allow\(unsafe_code\)", "only src/books/touch_id.rs may use unsafe")
 clock = {"src/main.rs", "src/app.rs", "src/activity.rs", "src/model/date.rs"}
 forbid({name: body for name, body in app_code.items() if name not in clock}, r"\bDate::today\(\)", "use app.today, so scenes and tests stay fixed")

@@ -42,9 +42,22 @@ impl Managed {
     }
 }
 
+/// What the quit checks are run for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Purpose {
+    #[default]
+    Quit,
+    /// Restarting into an update (`updates`): asked for, not yet approved.
+    Update,
+    /// Everything is saved and the installer is being started. The window is covered, and
+    /// neither an edit nor another quit comes in between.
+    HandingOver,
+}
+
 pub(crate) struct Exit {
     pub message: Option<String>,
-    approved: bool,
+    pub purpose: Purpose,
+    pub approved: bool,
     /// The quit request overlapped a password rewrite, including across Retry.
     securing: bool,
     attempt: u64,
@@ -54,7 +67,7 @@ pub(crate) struct Exit {
 
 impl Default for Exit {
     fn default() -> Self {
-        Self { message: None, approved: false, securing: false, attempt: 0, writing: None, timeout: Duration::from_secs(5) }
+        Self { message: None, purpose: Purpose::Quit, approved: false, securing: false, attempt: 0, writing: None, timeout: Duration::from_secs(5) }
     }
 }
 
@@ -65,7 +78,7 @@ struct Copy {
 
 impl Exit {
     pub fn pending(&self) -> bool {
-        self.message.is_some() || self.writing.is_some()
+        self.message.is_some() || self.writing.is_some() || self.purpose == Purpose::HandingOver
     }
 }
 
@@ -99,7 +112,36 @@ impl App {
         }
     }
 
-    pub fn may_exit(&mut self) -> bool {
+    /// The checks before a restart into an update, the same as before quitting. Approved, the
+    /// window is covered until the installer has the update or [`App::stay_open`] is called.
+    pub fn may_restart(&mut self) -> bool {
+        self.exit.purpose = Purpose::Update;
+        let approved = self.may_exit();
+        self.exit.purpose = match (approved, self.exit.pending()) {
+            (true, _) => Purpose::HandingOver,
+            // Refused, and the dialog's Retry is for this restart.
+            (false, true) => Purpose::Update,
+            (false, false) => Purpose::Quit,
+        };
+        approved
+    }
+
+    /// The approved restart didn't happen: the session goes on.
+    pub fn stay_open(&mut self) {
+        self.exit.purpose = Purpose::Quit;
+        self.exit.approved = false;
+        touch_id::resume();
+    }
+
+    /// Quitting or closing the window was asked for: never an install.
+    pub fn may_quit(&mut self) -> bool {
+        if !self.exit.pending() {
+            self.exit.purpose = Purpose::Quit;
+        }
+        self.may_exit()
+    }
+
+    fn may_exit(&mut self) -> bool {
         if self.exit.pending() {
             return false;
         }
@@ -166,6 +208,7 @@ impl App {
     /// Otherwise the unresolved original would block importing the copy.
     pub fn offer_recovery(&mut self, _: &mut Tx) {
         self.finish_forecast_inputs();
+        self.exit.purpose = Purpose::Quit;
         self.exit.message = self.save_error.clone();
     }
 
@@ -254,6 +297,7 @@ fn save_copy(managed: &Managed, dest: &Path, data: &Data, lock: Option<&Lock>) -
 pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let cancel = |s: &mut App, _: &mut Tx| {
         s.exit.securing = false;
+        s.exit.purpose = Purpose::Quit;
         s.dismiss_exit();
     };
     if s.exit.writing.is_some() {
@@ -270,11 +314,16 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .on_cancel(cancel).cancel_label("Cancel quit")
         .submit("Retry", |s: &mut App, tx| {
             s.dismiss_exit();
-            if s.may_exit() { tx.quit(); }
+            if s.exit.purpose == Purpose::Update {
+                s.install_update();
+            } else if s.may_quit() {
+                tx.quit();
+            }
         });
     if s.can_recover() {
         let protection = if s.security().is_some() { "The copy keeps this book’s password." } else { "The copy will be readable without a password." };
-        form = form.field(text(format!("Save a copy to a new file and quit. {protection} Import the copy next time to continue with your changes."))
+        let update = if s.exit.purpose == Purpose::Update { " Quitting this way won\u{2019}t install the update." } else { "" };
+        form = form.field(text(format!("Save a copy to a new file and quit. {protection} Import the copy next time to continue with your changes.{update}"))
                 .font(k.ty.ui).color(k.c.text_muted).wrap())
             .secondary("Save a copy", App::recover_copy);
     }

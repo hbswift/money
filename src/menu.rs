@@ -5,7 +5,7 @@
 //! (Undo, Redo, Cut, Copy, Paste, Select All, sent to the focused text field) and Window menu
 //! (Minimize ⌘M, Close ⌘W) with `App::standard_menus`, and adds [`COMMANDS`]:
 //!
-//! - App menu: About Money, Settings… ⌘,
+//! - App menu: About Money, Check for Updates… (`crate::updates`), Settings… ⌘,
 //! - File: Add Bill… ⌘N, Add Income… ⌘I, Add Account… ⇧⌘N, Update Balances… ⌘U (from any
 //!   screen: each switches to its screen and opens its dialog); New Book…, Import a Money
 //!   File…, Export CSV…, Manage Books… (no shortcuts; the book commands are the same as the
@@ -40,6 +40,9 @@ pub struct Command {
 /// Go To…, the one command its own dialog doesn't block: ⌘K again closes it.
 const GO_TO: &str = "go-to";
 
+/// Check for Updates…, which works with no book and over an open form: it changes neither.
+const CHECK_UPDATES: &str = "check-updates";
+
 /// A command without a shortcut.
 pub const NO_KEY: char = '\0';
 
@@ -49,6 +52,7 @@ const fn cmd(id: &'static str, title: &'static str, menu: Option<&'static str>, 
 
 /// Every command, in menu order.
 pub const COMMANDS: &[Command] = &[
+    cmd(CHECK_UPDATES, "Check for Updates…", None, NO_KEY, |s, _| s.check_from_menu()),
     cmd("settings", "Settings…", None, ',', |s, _| go(s, Route::Settings)),
     cmd("add-bill", "Add Bill…", Some("File"), 'n', add_bill),
     cmd("add-income", "Add Income…", Some("File"), 'i', add_income),
@@ -104,9 +108,12 @@ impl Command {
 pub fn dialog_open(s: &App) -> bool {
     // Each feature says whether one of its dialogs is open (`Ui::dialog_open`), so a dialog
     // added to a feature is known here without being listed again.
-    s.book.is_none()
-        || s.exit.pending()
-        || s.books.dialog_open()
+    s.book.is_none() || s.exit.pending() || s.books.dialog_open() || s.updates.dialog.is_some() || editor_open(s)
+}
+
+/// Whether one of the dialogs over a book is open: what is typed in it would be lost with it.
+pub fn editor_open(s: &App) -> bool {
+    s.books.form_open()
         || s.networth.dialog_open()
         || s.expenses.dialog_open()
         || s.cashflow.dialog_open()
@@ -131,6 +138,11 @@ pub fn run(s: &mut App, command: &Command, tx: &mut Tx) {
 fn run_if_ready(s: &mut App, command: &Command, tx: &mut Tx) {
     if s.goto.open && command.id == GO_TO {
         s.goto.open = false;
+    } else if command.id == CHECK_UPDATES {
+        if !s.exit.pending() && !s.cover_book() && s.updates.dialog.is_none() {
+            s.goto.open = false;
+            (command.run)(s, tx);
+        }
     } else if !dialog_open(s) {
         (command.run)(s, tx);
         s.land_switch(tx);

@@ -6,26 +6,13 @@
 //! Keys: `first/name`, `first/color/{id}`, `first/icon/{id}`, `first/password`, `first/again`,
 //! `first/password-warning`, `first/create`, `first/import`.
 
-use std::sync::OnceLock;
-
-use rune::{Align, El, Pixels, Tx, col, el, icon, row, text};
+use rune::{Align, El, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, FieldMetrics, Kit};
 
 use super::new_book::{labelled, optional_password};
 use crate::app::App;
 use crate::model::{BookColor, BookIcon};
 use crate::ui::{LabeledInput, book, icons, theme};
-
-/// The same icon_128.png that packaging/icon/make_icon.py puts in Money.icns.
-/// The heading already names the app, so the image is decorative.
-fn app_icon(side: f32) -> El {
-    static ICON: OnceLock<Pixels> = OnceLock::new();
-    let pixels = ICON.get_or_init(|| {
-        let (w, h, rgba) = rune::image::png_rgba_bytes(include_bytes!("../../assets/Money-128.png")).expect("embedded Money icon");
-        Pixels::from_rgba(w, h, rgba)
-    });
-    el().size(side, side).pixels(pixels).a11y_hidden()
-}
 
 /// The smaller layout fits both actions at the minimum window size.
 /// Confirmation and validation can grow the form, so it scrolls separately.
@@ -45,7 +32,7 @@ pub fn view(s: &App, k: &Kit, width: f32, room: f32) -> El {
         ])
         .child(super::journal::illustration(k, first.color, first.icon, size))
         .child(row().items_center().gap(if small { 6.0 } else { 8.0 }).mt(if small { 16.0 } else { 29.0 })
-            .child(app_icon(title.line_height))
+            .child(crate::ui::graphics::app_icon(title.line_height))
             .child(text("Welcome to Money").font(title).color(k.c.text_base).role("heading")))
         .child(text("Each book keeps a separate set of finances in one file on your Mac.")
             .font(if small { theme::body(16.0, 430.0, 22.0) } else { theme::body(20.0, 430.0, 27.0) })

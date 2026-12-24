@@ -88,9 +88,23 @@ Met moving to `60692252b953` (December 2026):
 - **A list's rows cut off whole by its viewport** are mounted a frame or more after the ones
   on show; `ElementInfo::visible` tells them apart.
 - **Closing the window asks twice**: `on_close_request`, then `on_quit_request`. Both are
-  `App::may_exit`, which can be asked again.
+  `App::may_quit`, which can be asked again.
 - **An Intel-only Mac draws on the CPU** (Rune's choice from macOS 13: Intel's Metal drivers
   crash). `App::cpu_first` is the switch.
+
+Met building updates (December 2026; `rune-update` at the pinned revision):
+
+- **`UpdaterService` goes from a check straight to the download** (`machine/settle.rs`). The
+  `Platform` trait's `check`, `stage` and `install` are the same work in steps; `updates/` calls
+  those.
+- **Prewarming runs the staged app** (`UpdaterConfig::prewarm`, on by default) as soon as it is
+  downloaded. Money turns it off.
+- **The swap's helper ends other processes of the same app** unless
+  `excluded_sibling_binaries` names them: `money` is named, for a copy open on another data folder.
+- **The new copy has 5 seconds to start and 5 to draw** by default, or the swap is undone; Money
+  allows 30 (`SupervisorOptions`).
+- **`rt.quitted()` follows `rt.request_quit` only**, not a handler's `Tx::quit`.
+- **`IconButton`'s Contrast is black or white**, not `k.c.bg_contrast` as `Button`'s is.
 
 Met while building the screens (each checked against Rune's source or a headless test):
 

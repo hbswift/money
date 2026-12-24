@@ -103,6 +103,9 @@ listed in its own `SCENES` and collected by `main.rs::scenes()`. Current scenes:
 | `books-newer-read-only`, `books-newer-unreadable`, `books-recovered-newer` | a newer Money's book, read-only (the line and Export a copy); one this build can't read (its page); a book an older Money set aside, put back |
 | `goto`, `goto-typed`, `goto-page`, `goto-none` | Go to (⌘K): everything listed; "pay" typed (Pay, then Payees); "net w", with a row further down highlighted; nothing found |
 | `networth-overview-one-cash` | one cash account and one snapshot: the two rings are the same whole circle, kept small in a large window (render `--size 2316x1417`) |
+| `updates`, `updates-settings`, `-current`, `-offline`, `-checking`, `-available`, `-available-settings`, `-verifying`, `-ready`, `-updated` (each `updates-…`) | the button beside Settings and the Version line in each phase (0.1.0 running, 0.2.0 offered); the strips "downloaded" and "updated" (render a tall window for the Version line) |
+| `updates-notes`, `-notes-long`, `-downloading`, `-failed-strip` (each `updates-…`) | the release card: two releases; twelve, scrolling; with progress; over a failed download with its strip |
+| `updates-menu-checking`, `-menu-current`, `-menu-available`, `-menu-downloading`, `-confirm`, `-confirm-locked`, `-unfinished`, `-check-failed`, `-interrupted`, `-rejected`, `-wrong-place`, `-replaced`, `-not-writable`, `-not-installed`, `-installing` (each `updates-…`) | the dialog in each state; the restart question over a book and a lock screen; a bill to finish first; the cover while installing |
 | `widgets`, `widgets-confirm` | every shared widget (the tag chips among them); the confirm dialog open |
 
 To add one, append `("networth-compare", |s| { *s = App::scene(demo::data(), Route::NetWorth); s.networth.… = …; })`

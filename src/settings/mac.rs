@@ -1,8 +1,8 @@
 //! Settings › This Mac: what is this Mac's and no book's (kept with the view choices in
 //! `view_prefs`, never in a book's file): the appearance, the text size, how long books with
-//! a password stay unlocked, and the log file.
+//! a password stay unlocked, the version (and updating it), and the log file.
 //!
-//! Keys: `settings/mac` (the card); `settings/appearance` (the three segments);
+//! Keys: `settings/mac` (the card); `settings/version` (`/detail`, `/button`: `updates`); `settings/appearance` (the three segments);
 //! `settings/text-size` (the slider); `settings/lock-after` (its trigger
 //! `settings/lock-after-trigger`) with `settings/lock-info`; `settings/log` (the line) with
 //! `settings/log/reveal` and `settings/log/copy`.
@@ -17,6 +17,7 @@ use crate::books::new_book::shorten_home;
 use crate::books::vault::LockAfter;
 use crate::ui::theme::{self, Appearance, TextSize};
 use crate::ui::{card, icons};
+use crate::updates::{From, words};
 
 impl App {
     /// This Mac's appearance. The app's own drawing follows at once (the next frame's kit);
@@ -62,6 +63,30 @@ impl App {
             tx.copy(lines.join("\n") + "\n");
         }
     }
+}
+
+/// The version running, how an update of it stands and the one button for it.
+fn version(s: &App, k: &Kit) -> El {
+    let phase = &s.updates.phase;
+    let button = small(words::button(phase))
+        .help(words::help(phase, s.updates.installed))
+        .disabled(phase.busy())
+        .on_press(|s: &mut App, tx: &mut Tx| s.press_update(From::Settings, tx))
+        .build(k)
+        .key("settings/version/button");
+    row()
+        .w_full()
+        .gap(16.0)
+        .items_center()
+        .child(
+            col()
+                .grow(1.0)
+                .w(0.0)
+                .gap(2.0)
+                .child(text(format!("Money {}", s.updates.installed)).font(k.ty.ui_medium).color(k.c.text_base))
+                .child(text(words::detail(phase)).font(k.ty.small).color(k.c.text_muted).wrap().key("settings/version/detail")),
+        )
+        .child(button)
 }
 
 fn appearance(s: &App, k: &Kit) -> El {
@@ -169,6 +194,7 @@ pub fn this_mac(s: &App, k: &Kit, layer: &mut Vec<El>, pad: f32) -> El {
         .pt(18.0)
         .pb(10.0)
         .child(super::heading(k, "This Mac").mb(12.0))
+        .child(line(k, pad, "settings/version", "Version", version(s, k)))
         .child(line(k, pad, "settings/appearance-line", "Appearance", appearance(s, k)))
         .child(line(k, pad, "settings/text-size-line", "Text size", text_size(s, k)))
         .child(line(k, pad, "settings/lock-after-line", "Ask for a book's password again", lock_after(s, k, layer)))

@@ -13,7 +13,7 @@ not here.
 
 | Changing | Read first |
 | --- | --- |
-| What a screen does | its page in `docs/spec/`: [net worth](docs/spec/net-worth.md), [expenses and CSV](docs/spec/expenses.md), [cash flow](docs/spec/cash-flow.md), [projections](docs/spec/projections.md), [pay](docs/spec/pay.md), [retirement](docs/spec/retirement.md), [overview](docs/spec/overview.md), [books, passwords and backups](docs/spec/books.md), [settings](docs/spec/settings.md) |
+| What a screen does | its page in `docs/spec/`: [net worth](docs/spec/net-worth.md), [expenses and CSV](docs/spec/expenses.md), [cash flow](docs/spec/cash-flow.md), [projections](docs/spec/projections.md), [pay](docs/spec/pay.md), [retirement](docs/spec/retirement.md), [overview](docs/spec/overview.md), [books, passwords and backups](docs/spec/books.md), [settings](docs/spec/settings.md), [updates](docs/spec/updates.md) |
 | Behaviour that looks odd or wrong | search `docs/choices/` for it: it may have been chosen. Start with [behaviour](docs/choices/behaviour.md); the others are [item 14](docs/choices/item-14.md), [grouping and switching](docs/choices/grouping-and-switching.md), [audit fixes](docs/choices/audit-fixes.md), [view row](docs/choices/view-row.md), [income schedules](docs/choices/income-schedules.md), [Net worth's Overview](docs/choices/net-worth-overview.md), [large windows](docs/choices/large-windows.md) |
 | Anything the owner decided | [decisions](docs/decisions.md) |
 | Saved data, books, backups, the log, tax tables | [data](docs/data.md), and [encryption](src/books/ENCRYPTION.md) |
@@ -21,7 +21,7 @@ not here.
 | Where code goes, `App`, saving, menus | [architecture](docs/architecture.md) |
 | UI tests | [headless tests](docs/testing.md) |
 | Scenes | [scenes](docs/scenes.md) |
-| The build, the icon, packaging | [build](docs/build.md) |
+| The build, the icon, packaging, releasing | [build](docs/build.md) |
 | Speed | [performance](docs/performance.md) |
 
 When you change behaviour, update its page in `docs/spec/`. A choice worth remembering goes in
@@ -37,7 +37,8 @@ One crate, split by feature. [Architecture](docs/architecture.md) has every modu
 - `src/{overview,networth,expenses,cashflow,projections,pay,retirement,settings}/`: the screens.
   They format and lay out; the arithmetic is in `model/`.
 - `src/books/`, `src/backups/`, `src/store*.rs`: files, on the store's one background thread.
-- `src/prices/`: **the only network code**, run only by the Refresh prices button.
+- `src/prices/` and `src/updates/`: **the only network code**. Prices runs only from the Refresh
+  prices button; updates once per launch, then only when asked.
 - `src/app.rs`, `shell.rs`, `menu.rs`, `main.rs`: hold it together. Shared, so keep changes small.
 
 `unsafe` is denied everywhere except the macOS half of `src/books/touch_id.rs`.
@@ -69,8 +70,11 @@ Don't reverse any of these without asking. The reasons and details are in
 [decisions](docs/decisions.md).
 
 - A macOS app, built on this Linux host. One person, no login, no bank connections, no CSV import.
-- The only network access is Refresh prices, in a book whose Prices switch is on. Nothing runs
-  in the background.
+- The only network access is Refresh prices, in a book whose Prices switch is on, and updating
+  Money: one check per launch, then only the person's own checks and downloads. Nothing else runs
+  in the background, and nothing repeats by itself.
+- A check never downloads, and only "Restart and install" installs: an ordinary quit never does.
+- The update signing key is never printed, copied, committed or replaced ([build](docs/build.md)).
 - Books are separate: no shared categories, no merged dashboard. A password is optional, per book.
 - Bills are logged one by one. Income is only the receipts recorded, typed or from a schedule.
 - Pay feeds nothing by itself; a button can copy its take-home into a receipt or a schedule.
@@ -168,7 +172,7 @@ How the code implements these is in [data](docs/data.md).
 
 - **`model/`**: every rule and calculation has tests, without a runtime.
 - **Files, books, backups, encryption**: the real code on a `testutil::TempDir`. Only the Trash,
-  the Keychain, Touch ID and the price services are stood in for.
+  the Keychain, Touch ID, the price services, GitHub and the app swap are stood in for.
 - **Screens**: headless tests that click and type in the real app, plus a look at the renders.
 - Never read or write the real data folder in a test or a snapshot.
 

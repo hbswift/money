@@ -1,6 +1,6 @@
 # Building and rendering
 
-The build container, snapshots, the icon and the version. The everyday commands are in [AGENTS.md](../AGENTS.md).
+The build container, snapshots, the icon, the version and releasing. The everyday commands are in [AGENTS.md](../AGENTS.md).
 
 This host has **no Rust toolchain and no display**. Run everything through `./dev`, which executes a
 command in a Docker container (Rust 1.99.1 with clippy, the `rune` CLI, software Vulkan):
@@ -65,6 +65,59 @@ MONEY_TEXT_SIZE=largest scripts/snaps.sh [prefix]       # any scene at another t
   books go to `dir/Trash`, never the real Trash) or `testutil::start(dir, last)` (as `main`
   starts), `testutil::saved(dir, name)` to read a book back, and `testutil::settle(rt)` to wait
   for the store's thread.
+
+## Releasing
+
+A release is a commit on `main`, a version in `Cargo.toml` and the owner's words in
+[RELEASES.md](../RELEASES.md). `scripts/release` does the rest, on this host:
+
+```sh
+scripts/release              # builds, signs and checks everything into dist/release/; publishes nothing
+scripts/release --publish    # the same, then puts it on GitHub
+```
+
+1. Raise `version` in `Cargo.toml` (three numbers, each below 1000), run `./dev cargo check` so
+   `Cargo.lock` follows, and write what changed under a `## <version>` heading in `RELEASES.md`,
+   one line per bullet. The app shows these lines, with those of every version a person skipped.
+2. Merge it, check out `main` and run `scripts/release`. Try the DMG on a Mac.
+3. Run `scripts/release --publish`. It makes a draft, uploads the DMG, the ZIP and `latest.json`,
+   and publishes the draft last, so no copy of Money sees half a release. **It builds again:** see
+   that the commit it prints is the one you tried. If it fails partway, the next run says how to
+   remove the draft it left.
+
+It refuses to run with uncommitted changes, without the key or the notes, for a version that is on
+GitHub already or isn't newer than those that are, and to publish a commit that isn't on GitHub's
+`main`. Before anything is published, the app's own code checks the finished files with the key
+the app carries (`updates::github::tests::the_release_just_made_…`).
+
+`latest.json` is `rune-update`'s signed manifest. The signature covers the app, the channel, the
+version, its sequence, and the ZIP's size and SHA-256; not the notes or the address. The ZIP is
+universal, so both processors' entries name the same file. **Never change or replace a published
+release's files:** copies that have seen the release refuse another file for the same version.
+Withdraw a bad release by publishing a newer one; a lower version is refused as well.
+
+**The signing key** is `~/.config/money-release/update-signing.key` (the file 0600, its folder
+0700), made once with `scripts/release --make-key`. Its public half is in `PUBLIC_KEYS` in
+`src/updates/github.rs`. `./dev` never sees it: signing runs in a container of its own with no network,
+the key, the signing tool (kept in `~/.cache/money-release/`) and the files to sign.
+
+- **Back it up**, somewhere that isn't this server: the file's one line in a password manager is
+  enough. To restore it, put that line back in the file with the same permissions.
+- **Without it no copy of Money already installed can be updated again**: each trusts only that
+  key. People would have to download a new DMG by hand.
+- Anyone who has it can sign an update every copy will accept. If it leaks, change keys in two
+  releases. For the first, rename the old key file, run `--make-key`, **add** the new public half to
+  `PUBLIC_KEYS` after the old one (the script's check takes only the first), then rename the new file and give the old one its name back, so that this release is
+  signed with the old key: copies out there accept it, and from then on know both. For the second,
+  put the new key file in place and take the old public half out. A copy that never got the first
+  needs the DMG.
+- Never print it, commit it, or give it to an agent or a reviewer.
+
+**What the app needs to be updatable:** `updates::mac::at_launch()` first in `main`. The new copy
+is started as the helper that swaps itself in, so a release without that line could not be
+installed by the one before it. A Mac's Keychain treats each ad-hoc signed build as a stranger
+([Rune](rune.md)), so after an update macOS may ask for the login password for a book's remembered
+unlock or Touch ID.
 
 ## Working in parallel
 
