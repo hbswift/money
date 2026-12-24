@@ -57,8 +57,8 @@ pub(super) fn forecast_table(s: &App, k: &Kit, f: &Forecast, layout: crate::ui::
     let gap = if compact { 8.0 } else { 11.0 };
     let tracks: &[f32] = if compact { &[1.0, 1.38, 1.09, 1.04, 1.0] } else { &[1.22, 1.24, 1.08, 1.40, 1.01, 1.01] };
     let chev_w = if compact { 12.0 } else { 13.0 };
-    // Beside the totals the amounts take what they need, first from the bars.
-    let widths = layout.wide().then(|| fitted(k, sym, f, width - 2.0 * pad - 6.0 * gap - chev_w, tracks));
+    // The amounts take what they need, first from the bars.
+    let widths = layout.roomy().then(|| fitted(k, sym, f, width - 2.0 * pad - 6.0 * gap - chev_w, tracks));
     // Fit the bar track inside its actual flex column so intermediate widths (e.g. 960×760)
     // never spill into the adjacent Income digits.
     let bar_track_w = if compact {

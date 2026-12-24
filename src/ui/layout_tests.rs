@@ -270,17 +270,18 @@ fn columns_take_what_they_need_from_the_first() {
     assert_eq!(tracks(50.0, &[1.0, 1.0], &[20.0, 60.0]), [0.0, 60.0]);
 }
 
-/// Holdings, beside the summary: a long quantity keeps clear of the Accounts count, and the
+/// Holdings, beside the summary or on its own: a long quantity keeps clear of the Accounts count, and the
 /// heading stays over its column.
 #[test]
 fn a_long_quantity_keeps_clear_of_the_accounts_count() {
-    for (size, text) in [((1850.0, 900.0), TextSize::Default), ((2029.0, 1100.0), TextSize::Default), ((2316.0, 1417.0), TextSize::Largest)] {
+    let sizes = [((1549.0, 900.0), TextSize::Default), ((1800.0, 1047.0), TextSize::Default), ((1850.0, 900.0), TextSize::Default), ((2029.0, 1100.0), TextSize::Default), ((2316.0, 1417.0), TextSize::Largest)];
+    for ((size, text), (typed, ending)) in sizes.into_iter().flat_map(|at| [("5000", ".75373284"), ("38400000", ".66823531")].map(|q| (at, q))) {
         let (_, setup) = crate::scenes().into_iter().find(|(n, _)| *n == "networth-holdings-metals").unwrap_or_else(|| panic!("scene"));
         let mut app = App::scene(demo::data(), Route::Overview);
         setup(&mut app);
         let gold = app.data.holdings.iter_mut().find(|h| h.metal.is_some()).unwrap_or_else(|| panic!("gold"));
         gold.unit = crate::model::holdings::WeightUnit::Gram;
-        gold.quantity = crate::model::holdings::Quantity::parse("5000").unwrap_or_else(|e| panic!("{e}"));
+        gold.quantity = crate::model::holdings::Quantity::parse(typed).unwrap_or_else(|e| panic!("{e}"));
         app.text_size = text;
         narrowest(&mut app, size);
         let mut rt = crate::rune_app().init(move || app).headless_runtime(size, Env::new(true, 1.0));
@@ -289,7 +290,7 @@ fn a_long_quantity_keeps_clear_of_the_accounts_count() {
         let all = rt.elements();
         // The table's headings ("Accounts" is a tab too, further up).
         let of = |words: &str| all.iter().rfind(|e| e.text.as_deref() == Some(words)).unwrap_or_else(|| panic!("{words} at {size:?}"));
-        let quantity = all.iter().find(|e| e.text.as_deref().is_some_and(|t| t.ends_with(".75373284"))).unwrap_or_else(|| panic!("quantity"));
+        let quantity = all.iter().find(|e| e.text.as_deref().is_some_and(|t| t.ends_with(ending))).unwrap_or_else(|| panic!("quantity"));
         let drawn = quantity.text_size.map_or(0.0, |s| s[0]);
         let end = quantity.rect[0] + quantity.rect[2];
         let line = |r: [f32; 4]| r[1] < quantity.rect[1] + quantity.rect[3] && r[1] + r[3] > quantity.rect[1];

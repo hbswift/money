@@ -217,6 +217,25 @@ fn a_grid_off_the_calendar_names_every_month_in_full() {
     }
 }
 
+/// The largest refund keeps its minus and every digit, on its own page or beside the charts.
+#[test]
+fn a_huge_refund_is_whole_in_the_grid() {
+    for size in [(1665.0, 1700.0), (1800.0, 1700.0), (1850.0, 1700.0)] {
+        let mut d = household();
+        let last = d.bills.iter().filter(|b| b.date <= demo::today()).max_by_key(|b| b.date).map(|b| b.id);
+        d.bills.iter_mut().filter(|b| Some(b.id) == last).for_each(|b| b.amount = Money::from_units(-987_654_321));
+        let mut s = App::scene(d, Route::Expenses);
+        s.set_lower_tab(1);
+        let rt = wide(s, size);
+        let all = rt.elements();
+        let refunds: Vec<_> = all.iter().filter(|e| e.text.as_deref().is_some_and(|t| t.starts_with("\u{2212}987,"))).collect();
+        assert!(refunds.len() >= 3, "{size:?}: the bill's month, its total and the grid's: {}", refunds.len());
+        for e in refunds {
+            assert!(e.text_size.is_some_and(|t| t[0] <= e.rect[2] + 0.5), "{size:?}: {:?} takes {:?} in {:?}", e.text, e.text_size, e.rect);
+        }
+    }
+}
+
 /// Beside the charts a year's grid shows every month and the total, without scrolling.
 #[test]
 fn a_whole_year_shows_in_the_grid_beside_the_charts() {

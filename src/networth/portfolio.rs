@@ -144,9 +144,9 @@ fn groups_table(s: &App, k: &Kit, p: &Portfolio, by: By, compact: bool, layout: 
     if shares { heads.push(label_q); }
     heads.extend(["Weight", "Value"]);
     let quantity = |g: &Group| g.quantity.map_or_else(|| "\u{2014}".to_owned(), quantity_words);
-    // Beside the summary the columns are narrow: a long quantity or amount takes what it needs
-    // from the name's column, in the header and every row alike.
-    let widths = layout.wide().then(|| {
+    // A long quantity or amount takes what it needs from the name's column, in the header and
+    // every row alike.
+    let widths = layout.roomy().then(|| {
         use crate::ui::layout::{text_width, tracks as fit, widest_figure};
         let widest = |font, words: &dyn Fn(&Group) -> String| widest_figure(p.groups.iter().map(words), font);
         let figures = k.ty.ui;
@@ -155,7 +155,8 @@ fn groups_table(s: &App, k: &Kit, p: &Portfolio, by: By, compact: bool, layout: 
         needs.push(widest(figures, &|g| weight_words(p, g.value)));
         needs.push(widest(k.ty.ui_medium, &|g| g.value.format(sym)));
         for (need, head) in needs.iter_mut().zip(&heads) { *need = need.max(text_width(head, head_font)); }
-        let table_w = layout.width - super::summary::column(layout) - layout.gap() - RING_W - RING_GAP;
+        let beside = if layout.wide() { super::summary::column(layout) + layout.gap() } else { 0.0 };
+        let table_w = layout.width - beside - RING_W - RING_GAP;
         fit(table_w - 9.0 * heads.len() as f32 - 13.0, &tracks, &needs)
     });
     let cell = |i: usize, e: El, end: bool| {

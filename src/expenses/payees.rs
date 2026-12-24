@@ -177,7 +177,7 @@ pub fn list(s: &App, d: &Data, k: &Kit, w: &Window, r: Payees, width: f32, layou
     let (cells, ids) = (rows.clone(), rows.clone());
     let ink = theme::book_ink(k, s.book_color()).alpha(0.86);
     let multi_year = rows.rows.iter().any(|p| p.last.year() != w.full.to.year()) || w.full.from.year() != w.full.to.year();
-    let columns = layout.wide().then(|| fitted(k, s.symbol(), &rows, &versus, multi_year, width));
+    let columns = layout.roomy().then(|| fitted(k, s.symbol(), &rows, &versus, multi_year, width));
     let mut table = Table::new(
         |s: &App| &s.expenses.payees,
         |s: &mut App| &mut s.expenses.payees,

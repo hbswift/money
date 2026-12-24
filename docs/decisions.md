@@ -194,7 +194,8 @@ What the owner decided, when, and what it replaced. Change none of it without as
      24 December 2026:** it began at 1280 points of page, which an 1800-point window
      has; it starts a bit above that window, whose sidebar doesn't change the layout. Below
      1850 nothing may differ from the original layouts, whose work area stops at 1378, centred
-     in the same way: every large-window change sits behind `Layout::wide()` or
+     in the same way (from 1280 points of page their columns also fit long names and amounts,
+     `Layout::roomy`, as the large layout did there): every large-window change sits behind `Layout::wide()` or
      `Layout::size(..)`, which returns the normal size there.
   3. **Escape goes back**, one thing a press, on the screen it is pressed on (`src/back.rs`,
      which has the order): what narrows the list in front, narrowest first; then the drill

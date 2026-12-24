@@ -202,15 +202,16 @@ struct GridFit {
 }
 
 impl GridFit {
-    /// Beside the charts the list is narrower than the page. The months close up to what their
-    /// figures and headings (`titles`) need there, so a year still shows whole; ones too wide
+    /// Each column takes what its figures and headings (`titles`) need. Beside the charts, where
+    /// the list is narrower than the page, the months close up to that, so a year shows whole; ones too wide
     /// for that (off the calendar a heading carries its year) keep their room and the grid
     /// scrolls, rather than run into each other or be cut.
     fn new(k: &Kit, grid: &Grid, titles: &[String], style: &rune_kit::TableStyle, layout: crate::ui::Layout) -> GridFit {
-        if !layout.wide() {
-            return GridFit { category: GRID_CATEGORY_MIN, months: vec![GRID_MONTH_MIN; grid.buckets.len()], total: GRID_TOTAL_MIN, pad: style.cell_pad };
+        // [category, a month, total]
+        let (least, pad) = if layout.wide() { ([96.0, 42.0, 50.0], 4.0) } else { ([GRID_CATEGORY_MIN, GRID_MONTH_MIN, GRID_TOTAL_MIN], style.cell_pad) };
+        if !layout.roomy() {
+            return GridFit { category: least[0], months: vec![least[1]; grid.buckets.len()], total: least[2], pad };
         }
-        let pad = 4.0;
         let figure = |m: &Money| match small(*m) {
             true => MoneyText::new(*m, "").compact_if_huge(),
             false => MoneyText::new(*m, "").compact_if_huge().whole(),
@@ -220,9 +221,9 @@ impl GridFit {
         let month = |i: usize| widest(&mut grid.rows.iter().filter_map(|r| r.months.get(i)), k.ty.text_small)
             .max(widest(&mut grid.months.get(i).into_iter(), k.ty.text_small_medium))
             .max(titles.get(i).map_or(0.0, |t| head(t)));
-        let months = (0..grid.buckets.len()).map(|i| (month(i) + 2.0 * pad).max(42.0)).collect();
+        let months = (0..grid.buckets.len()).map(|i| (month(i) + 2.0 * pad).max(least[1])).collect();
         let total = widest(&mut grid.rows.iter().map(|r| &r.total).chain([&grid.total]), k.ty.text_small_medium).max(head("Total"));
-        GridFit { category: 96.0, months, total: (total + 2.0 * pad).max(50.0), pad }
+        GridFit { category: least[0], months, total: (total + 2.0 * pad).max(least[2]), pad }
     }
 
     /// Whether the columns don't fit in `width` points, so the grid scrolls sideways.
