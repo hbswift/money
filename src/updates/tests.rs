@@ -334,6 +334,18 @@ fn the_card_opens_by_pointer_and_by_keyboard_and_escape_closes_only_it() {
 }
 
 #[test]
+fn the_card_goes_when_a_form_opens() {
+    let mut bench = Bench::offered();
+    let (x, y) = bench.rt.find("updates/button").unwrap();
+    bench.rt.pointer_move(x, y);
+    frames(&mut bench.rt, 20);
+    assert!(bench.rt.find("updates/card").is_some());
+    bench.rt.update(crate::menu::add_bill);
+    frames(&mut bench.rt, 1);
+    assert!(!bench.rt.elements().iter().any(|e| e.key.as_deref() == Some("updates/card") && !e.exiting));
+}
+
+#[test]
 fn a_dialog_leaves_the_card_shut_and_ready_for_the_next_focus() {
     let card = |bench: &Bench| bench.rt.find("updates/card").is_some();
     // From the button: the focus comes back to it, and that alone opens nothing.

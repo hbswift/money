@@ -63,7 +63,7 @@ fn an_install_that_cant_start_opens_the_window_again() {
     for (why, title, next) in [
         (Trouble::NotWritable, "Money couldn’t install the update", Action::Confirm),
         (Trouble::Lost, "The update didn’t install", Action::Download),
-        (Trouble::Replaced, "Money was replaced while it was open", Action::Explain),
+        (Trouble::Replaced, "Money was moved or replaced while it was open", Action::Explain),
     ] {
         let mut bench = Bench::offered().ready();
         bench.click("updates/button");
@@ -131,6 +131,26 @@ fn a_first_book_being_named_comes_first() {
     bench.menu();
     bench.click("updates/dialog/confirm");
     assert!(bench.shows("Installing Money 0.2.0…"));
+}
+
+#[test]
+fn a_password_being_typed_gets_the_rest_of_it() {
+    let mut app = App::scene(Data::new_file(), Route::Overview);
+    app.book = None;
+    app.updates.phase = Phase::Ready(offer());
+    let mut bench = Bench::new(app);
+    for field in ["first/password", "first/again"] {
+        bench.rt.update(move |_, tx| tx.focus(field, false));
+        frames(&mut bench.rt, 2);
+        type_text(&mut bench.rt, "tulip");
+        bench.menu();
+        bench.click("updates/dialog/confirm");
+        bench.click("updates/dialog/cancel");
+        type_text(&mut bench.rt, "-58");
+    }
+    let first = &bench.rt.state.books.first;
+    assert_eq!((first.password.text(), first.again.text()), ("tulip-58", "tulip-58"));
+    assert_eq!(first.name.value(), "Home", "none of it where it can be read");
 }
 
 #[test]

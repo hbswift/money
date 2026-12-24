@@ -159,7 +159,7 @@ fn restart_words(s: &App) -> &'static str {
 /// Mounts the update dialog, over whatever else is open.
 pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>, window_h: f32) {
     let Some(sheet) = sheet(s, k, (window_h - 270.0).max(110.0)) else { return };
-    let close = |s: &mut App, tx: &mut Tx| s.close_update_dialog(tx);
+    let close = |s: &mut App, _: &mut Tx| s.close_update_dialog();
     let head = row()
         .w_full()
         .gap(11.0)

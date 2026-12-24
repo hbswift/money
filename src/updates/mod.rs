@@ -238,12 +238,9 @@ impl App {
         self.updates.dialog = Some(dialog);
     }
 
-    pub fn close_update_dialog(&mut self, tx: &mut Tx) {
-        match self.updates.dialog.take() {
-            Some(Dialog::Unfinished(Unfinished::FirstBook)) => tx.focus("first/name", false),
-            Some(Dialog::Unfinished(Unfinished::Password)) => tx.focus("books/lock/password", false),
-            _ => {}
-        }
+    /// Rune gives the focus back to what had it: the button, or the very field being typed in.
+    pub fn close_update_dialog(&mut self) {
+        self.updates.dialog = None;
     }
 
     /// The dialog's main button.
@@ -263,7 +260,7 @@ impl App {
                     tx.quit();
                 }
             }
-            _ => self.close_update_dialog(tx),
+            _ => self.close_update_dialog(),
         }
     }
 

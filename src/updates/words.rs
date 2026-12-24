@@ -21,7 +21,7 @@ pub fn help(phase: &Phase, installed: Version) -> String {
             Failure::Rejected { .. } => "Invalid signature. Click to check again.".into(),
             Failure::Interrupted(o) => format!("Download failed for {}. Click to retry.", o.version),
             Failure::WrongPlace(_) => "Move Money to Applications. Click for instructions.".into(),
-            Failure::Replaced(_) => "Money was replaced in its folder. Click for instructions.".into(),
+            Failure::Replaced(_) => "Money was moved or replaced. Click for instructions.".into(),
             Failure::NotWritable { offer, .. } => format!("Install failed for {}. Click to retry.", offer.version),
             Failure::NotInstalled { version, offer: Some(_) } => format!("Update {version} didn\u{2019}t install. Click to download again."),
             Failure::NotInstalled { version, offer: None } => format!("Update {version} didn\u{2019}t install. Click to check again."),
@@ -105,8 +105,8 @@ pub fn failure(failure: &Failure, installed: Version) -> (&'static str, String) 
         Failure::Interrupted(o) => ("Download interrupted", format!("The download stopped before it finished. Try downloading Money {} again.", o.version)),
         Failure::WrongPlace(_) => ("Move Money to Applications", "Quit Money, move it to the Applications folder, then open it there and check again.".into()),
         Failure::Replaced(_) => (
-            "Money was replaced while it was open",
-            "The copy in Money\u{2019}s folder isn\u{2019}t the one that\u{2019}s running, so nothing was installed over it. Quit Money, then open it again.".into(),
+            "Money was moved or replaced while it was open",
+            "The copy that\u{2019}s running isn\u{2019}t in its folder any more. Nothing was installed. Quit Money, then open it again.".into(),
         ),
         Failure::NotWritable { .. } => (
             "Money couldn\u{2019}t install the update",

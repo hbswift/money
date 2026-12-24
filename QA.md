@@ -1713,7 +1713,10 @@ from the numbered checks. Nothing here has been seen on a Mac yet.
 - **A protected book.** Repeat with one unlocked and with one locked. The locked one is still
   locked afterwards. Note whether the Keychain asks for the login password, and whether Touch ID
   still works.
-- **Wrong places.** Run Money from the DMG and from ~/Downloads: "Move Money to Applications".
+- **Wrong places.** Run Money from the DMG, and from ~/Downloads just after a browser saved it there
+  (macOS then runs it from a hidden folder): "Move Money to Applications". A copy macOS runs from
+  ~/Downloads itself updates in place. Drag Money to another folder while it is open, then Download:
+  "Money was moved or replaced while it was open".
   Then as a user who can't write to /Applications: "Money couldn’t install the update", before
   anything is downloaded.
 - **A failed save.** Make Books unwritable, edit, and press Restart and install. The quit dialog

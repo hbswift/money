@@ -57,7 +57,7 @@ pub fn footer(s: &App, k: &Kit, layer: &mut Vec<El>, window_h: f32) -> El {
     let drawn = phase.clone();
     let kit = k.clone();
     let heading = words::heading(phase).filter(|_| phase.offer().is_some_and(|o| !o.notes.releases.is_empty()));
-    let open = heading.is_some() && !matches!(s.updates.card, Card::Closed | Card::Returning) && s.updates.dialog.is_none();
+    let open = heading.is_some() && !matches!(s.updates.card, Card::Closed | Card::Returning) && s.updates.dialog.is_none() && !crate::menu::editor_open(s);
     let button = IconButton::from_el_with(move |_| glyph(&drawn, &kit))
         .variant(IconButtonVariant::Ghost)
         .side(SIDE)

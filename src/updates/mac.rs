@@ -91,12 +91,23 @@ fn borrowed_place(app: &Path) -> bool {
 
 impl Bundle for App {
     fn replaceable(&self) -> Result<(), Trouble> {
-        let exe = self.exe.canonicalize().map_err(|_| Trouble::Lost)?;
+        let exe = self.exe.canonicalize().map_err(|e| {
+            self.note("Money isn't where it was opened from", &e.to_string());
+            Trouble::Replaced
+        })?;
         let Some(app) = bundle_root_from_exe(&exe) else { return Err(Trouble::WrongPlace) };
         check_replaceable(&app, "Money").map_err(|e| {
             self.note("Money can't be replaced where it is", &e);
             if borrowed_place(&app) { Trouble::WrongPlace } else { Trouble::NotWritable }
-        })
+        })?;
+        // Replaced since this copy started (by hand, or by another copy's update): what is there
+        // may be newer than what would be installed.
+        let there = read_plist_identity(&app).ok().map(|(_, version)| version);
+        if there.as_deref() == Some(self.installed.to_string().as_str()) {
+            return Ok(());
+        }
+        self.note("nothing is installed over another Money", &format!("in its place is {there:?}, not the one running"));
+        Err(Trouble::Replaced)
     }
 
     fn stage(&self, engine: &UpdateEngine, candidate: &FeedCandidate, report: &dyn Fn(Event)) -> Result<(), Trouble> {
@@ -126,13 +137,6 @@ impl Bundle for App {
     fn install(&self) -> Result<(), Trouble> {
         let ready = self.ready.lock().unwrap_or_else(PoisonError::into_inner);
         let mac = ready.as_ref().ok_or(Trouble::Lost)?;
-        // Replaced since this copy started (by hand, or by another copy's update): what is there
-        // may be newer than what was downloaded.
-        let there = read_plist_identity(&mac.bundle().path).ok().map(|(_, version)| version);
-        if there.as_deref() != Some(self.installed.to_string().as_str()) {
-            self.note("nothing was installed", &format!("the Money in its place is {there:?}, not the one running"));
-            return Err(Trouble::Replaced);
-        }
         mac.install().map_err(|e| {
             self.note("the installer couldn't be started", &e);
             Trouble::Lost

@@ -210,15 +210,20 @@ fn only_the_owners_signature_is_accepted() {
 }
 
 #[test]
-fn an_address_outside_the_project_is_refused_before_it_is_asked() {
-    let mut elsewhere = release("0.2.0");
-    for target in &mut elsewhere.targets {
-        target.url = "https://example.com/hbswift/money/releases/download/v0.2.0/Money.zip".into();
+fn any_other_address_is_refused_before_it_is_asked() {
+    for url in ["https://example.com/hbswift/money/releases/download/v0.2.0/Money-0.2.0-universal.zip".to_owned(), asset("0.1.1"), asset("0.2.0") + "?x"] {
+        let mut elsewhere = release("0.2.0");
+        for target in &mut elsewhere.targets {
+            target.url = url.clone();
+        }
+        let bench = Bench::offering("0.2.0");
+        let money = bench.money("0.1.0");
+        let offer = money.check().unwrap().unwrap();
+        // The signature is as good as before: it doesn't cover the address.
+        bench.hub.publish("0.2.0", signed(&elsewhere, SEED));
+        assert_eq!(money.download(&offer, &|_| {}), Event::Failed(Trouble::Signature));
+        assert!(!bench.hub.asked_for().iter().any(|asked| asked.contains(".zip")), "{url}");
     }
-    let bench = Bench::new();
-    bench.hub.publish("0.2.0", signed(&elsewhere, SEED));
-    assert_eq!(bench.money("0.1.0").check(), Err(Trouble::Signature));
-    assert_eq!(bench.hub.asked_for().len(), 1);
 }
 
 #[test]
@@ -284,7 +289,8 @@ fn a_place_that_cant_be_replaced_is_said_before_anything_is_fetched() {
     }
 }
 
-/// `scripts/release` runs this over what it made, with the key the app really carries:
+/// `scripts/release` runs this over what it made, with the first key the app carries, the one
+/// that copies already out know:
 /// `MONEY_RELEASE_DIR` holds `latest.json` and the ZIP.
 #[test]
 #[ignore = "needs a release made by scripts/release"]
@@ -295,7 +301,7 @@ fn the_release_just_made_verifies_with_the_apps_own_key() {
     let file = |name: String| std::fs::read(made.join(name)).unwrap();
     hub.answers.lock().unwrap().extend([(feed().manifest_url().to_owned(), file("latest.json".into())), (asset(version), file(format!("Money-{version}-universal.zip")))]);
     let dir = TempDir::new("release");
-    let config = config(v("0.0.0"), PUBLIC_KEYS, dir.0.clone());
+    let config = config(v("0.0.0"), &PUBLIC_KEYS[..1], dir.0.clone());
     let store = Arc::new(FileUpdateStore::new(dir.0.join("updates.json")));
     let engine = UpdateEngine::new(config.clone(), Arc::new(feed()), hub.clone(), store.clone());
     for arch in [TargetArch::Aarch64, TargetArch::X86_64] {

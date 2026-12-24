@@ -35,8 +35,7 @@ pub enum Failure {
     Interrupted(Offer),
     /// Money runs from the disk image or another place it can't replace itself in.
     WrongPlace(Offer),
-    /// The app where Money was opened from is no longer the version running: someone put another
-    /// there, perhaps a newer one.
+    /// Where Money was opened from there is another version now, perhaps a newer one, or none.
     Replaced(Offer),
     /// The folder doesn't let this person replace Money. `staged`: the download is done.
     NotWritable { offer: Offer, staged: bool },

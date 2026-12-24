@@ -9,7 +9,7 @@
 //!   covers the app, the channel, the version, its sequence, the size and the SHA-256. The
 //!   sequence may never go down (kept in `updates.json` beside this Mac's preferences).
 //! - **What isn't signed:** the notes (`model::release` treats them as untrusted text) and the
-//!   download's address, which has to be in this project's releases.
+//!   download's address, which has to be this project's ZIP for that version.
 //!
 //! `UpdaterService`, the crate's own runner, goes from a check straight to the download. The
 //! owner wants the person between the two, so its parts are called here one at a time.
@@ -35,8 +35,8 @@ use crate::model::updates::{Event, Trouble};
 pub const APP: &str = "money";
 pub const ARTIFACT: &str = "desktop";
 pub const CHANNEL: &str = "stable";
-/// The other half of the owner's signing key. A second one only while changing keys
-/// (docs/build.md, "Releasing").
+/// The other half of the owner's signing key. **The first signs this release**; a second one is
+/// there only while changing keys (docs/build.md, "Releasing").
 #[rustfmt::skip]
 pub const PUBLIC_KEYS: &[[u8; 32]] = &[[
     0xad, 0x92, 0x4a, 0x1f, 0xd4, 0x38, 0x6c, 0x68, 0xd9, 0x09, 0x1c, 0x04, 0x07, 0x66, 0x6c, 0x8a,
@@ -127,7 +127,8 @@ impl Releases {
     fn offer(&self, candidate: &FeedCandidate) -> Option<Offer> {
         let version = Version::parse(&candidate.offer.version)?;
         let payload = candidate.offer.payload.as_ref()?;
-        let ours = payload.url.starts_with(&format!("{PROJECT}/releases/download/")) && candidate.offer.sequence == Some(version.sequence());
+        // The address isn't signed: it has to be the one file the release script uploads for it.
+        let ours = payload.url == format!("{PROJECT}/releases/download/v{version}/Money-{version}-universal.zip") && candidate.offer.sequence == Some(version.sequence());
         ours.then(|| Offer {
             version,
             size: payload.size,

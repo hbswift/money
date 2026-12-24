@@ -107,7 +107,7 @@ the key, the signing tool (kept in `~/.cache/money-release/`) and the files to s
   key. People would have to download a new DMG by hand.
 - Anyone who has it can sign an update every copy will accept. If it leaks, change keys in two
   releases. For the first, rename the old key file, run `--make-key`, **add** the new public half to
-  `PUBLIC_KEYS`, then rename the new file and give the old one its name back, so that this release is
+  `PUBLIC_KEYS` after the old one (the script's check takes only the first), then rename the new file and give the old one its name back, so that this release is
   signed with the old key: copies out there accept it, and from then on know both. For the second,
   put the new key file in place and take the old public half out. A copy that never got the first
   needs the DMG.
