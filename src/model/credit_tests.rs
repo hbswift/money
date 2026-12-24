@@ -39,6 +39,14 @@ fn each_card_and_all_of_them_together() {
     assert_eq!(total(&d).1.map(Utilization::ratio), Some(0.23));
 }
 
+/// Each is exactly 23.35%, so cards of one percentage never show another together.
+#[test]
+fn equal_shares_have_equal_ratios() {
+    let ratio = |used, limit| Utilization { used: Money::from_cents(used), limit: Money::from_cents(limit) }.ratio();
+    let together = ratio(23_350, 100_000);
+    assert_eq!([ratio(7_005, 30_000), ratio(16_345, 70_000)], [together; 2]);
+}
+
 #[test]
 fn a_card_without_a_limit_is_left_out() {
     let (mut d, [.., store]) = three_cards();

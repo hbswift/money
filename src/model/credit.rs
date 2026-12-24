@@ -15,7 +15,7 @@ pub struct Utilization {
 impl Utilization {
     /// `used` as a fraction of `limit`; past 1 over the limit.
     pub fn ratio(self) -> f64 {
-        self.used.to_units_f64() / self.limit.to_units_f64()
+        self.used.cents() as f64 / self.limit.cents() as f64
     }
 
     /// More is owed than the limit allows, to the cent. Exactly at the limit isn't over.
