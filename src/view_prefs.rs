@@ -171,9 +171,9 @@ impl ViewPrefs {
         Prefs::open(PREFS_ID).get(KEY).unwrap_or_default()
     }
 
-    /// Writes them and waits (in `on_quit`, and in `main` after a migration). A failure only
-    /// costs the remembered view. A write still waiting on a thread of its own is older than
-    /// this one and is passed over.
+    /// Writes them and waits (in `on_quit`, and in `main` after a migration). A failure
+    /// costs the remembered view, and the blocks in `blocked_windows`. A write still waiting on
+    /// a thread of its own is older than this one and is passed over.
     pub fn save(&self) {
         let mine = TURNS.take();
         TURNS.write_if_latest(mine, || {
