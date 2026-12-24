@@ -2,7 +2,13 @@
 # Runs inside the cross-build container (see build-mac.sh): compiles the macOS binary (Apple silicon),
 # wraps it in a .app with the Info.plist Rune's scripts/mac-app writes, ad-hoc signs it, and
 # produces a .dmg plus a .zip of the same bundle.
+#
+#   package-mac.sh        both parts
+#   package-mac.sh app    only dist/stage/Money.app
+#   package-mac.sh pack   only the .zip and .dmg of the app that is there: scripts/release signs it
+#                         for Apple in between
 set -euo pipefail
+PART="${1:-all}"
 
 APP_NAME="Money"
 BUNDLE_ID="local.money.app"
@@ -17,6 +23,7 @@ APP="$STAGE/$APP_NAME.app"
 BASENAME="Money-$VERSION"
 TARGET="aarch64-apple-darwin"
 
+if [ "$PART" != pack ]; then
 MACOSX_DEPLOYMENT_TARGET="$MIN_MACOS" \
   cargo zigbuild --locked --release --target "$TARGET"
 
@@ -51,8 +58,10 @@ with open(sys.argv[1], "wb") as f:
     ), f)
 PY
 
-# Ad-hoc signature (no Developer ID): seals Info.plist and the executable.
+# Ad-hoc signature: seals Info.plist and the executable. A release replaces it with the Developer ID's.
 rcodesign sign "$APP"
+fi
+[ "$PART" != app ] || exit 0
 
 # Zip of the bare .app, before the Applications link joins the stage.
 (cd "$STAGE" && zip -qry "../$BASENAME.zip" "$APP_NAME.app")

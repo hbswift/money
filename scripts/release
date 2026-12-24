@@ -24,6 +24,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 REPO = "hbswift/money"
 KEY = Path.home() / ".config/money-release/update-signing.key"
+# Apple's: the Developer ID's key and certificate, and the App Store Connect key that notarizes.
+APPLE_KEY, APPLE_CERTIFICATE, NOTARY_KEY = (KEY.parent / name for name in ("developer-id.key", "developer-id.cer", "notary.json"))
 TOOLS = Path.home() / ".cache/money-release"
 IMAGE = "rune-mac-cross:latest"  # as ./dev
 SIGNED_AS = ["--app", "money", "--artifact", "desktop", "--channel", "stable"]  # as src/updates/github.rs
@@ -60,6 +62,21 @@ def signer(*command, key_access="ro", out=None):
         *[part for mount in mounts for part in ("-v", mount)], IMAGE, f"/{tool.name}", *command)
 
 
+def apple(command, target, *secrets):
+    """Runs rcodesign on something in dist/. Signing asks Apple for the time, so there is a network;
+    the container sees only dist/ and the secrets it is given."""
+    mounts = [f"{ROOT / 'dist'}:/dist"] + [f"{secret}:/secrets/{secret.name}:ro" for secret in secrets]
+    run("docker", "run", "--rm", "--user", f"{os.getuid()}:{os.getgid()}", *[part for mount in mounts for part in ("-v", mount)],
+        IMAGE, "rcodesign", *command, f"/dist/{target}")
+
+
+def sign_and_notarize(target):
+    """Signs with the Developer ID, then has Apple check it and attaches Apple's ticket."""
+    apple(["sign", "--pem-file", f"/secrets/{APPLE_KEY.name}", "--certificate-der-file", f"/secrets/{APPLE_CERTIFICATE.name}", "--for-notarization"],
+          target, APPLE_KEY, APPLE_CERTIFICATE)
+    apple(["notary-submit", "--api-key-file", f"/secrets/{NOTARY_KEY.name}", "--max-wait-seconds", "3600", "--staple"], target, NOTARY_KEY)
+
+
 def make_key():
     if KEY.exists():
         stop(f"{KEY} is there already. Copies of Money trust only that key; it is never replaced")
@@ -72,11 +89,15 @@ def make_key():
           "Copies of Money already out don't know this key and can't be updated with it. If there was one before, restore that instead.")
 
 
-def check_key():
+def check_keys():
     if not KEY.is_file():
         stop(f"no signing key at {KEY}. Restore its backup (docs/build.md); a new key can't update copies already out")
-    if stat.S_IMODE(KEY.stat().st_mode) & 0o077 or stat.S_IMODE(KEY.parent.stat().st_mode) & 0o077:
-        stop(f"others can read {KEY} or its folder: chmod 600 the key and 700 the folder")
+    for path in (APPLE_KEY, APPLE_CERTIFICATE, NOTARY_KEY):
+        if not path.is_file():
+            stop(f"no {path.name} in {path.parent}. docs/build.md, \"Apple's signature\", says how to get it")
+    for path in (KEY, APPLE_KEY, NOTARY_KEY, KEY.parent):
+        if stat.S_IMODE(path.stat().st_mode) & 0o077:
+            stop(f"others can read {path}: chmod 600 the keys and 700 the folder")
 
 
 def parse(version):
@@ -128,7 +149,10 @@ def check_unreleased(version):
 
 
 def build(version, notes, out):
-    run("./dev", "packaging/package-mac.sh")
+    run("./dev", "packaging/package-mac.sh", "app")
+    sign_and_notarize("stage/Money.app")
+    run("./dev", "packaging/package-mac.sh", "pack")
+    sign_and_notarize(f"Money-{version}.dmg")
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)
@@ -137,6 +161,8 @@ def build(version, notes, out):
         shutil.copy2(ROOT / "dist" / made.name, made)
     with zipfile.ZipFile(archive) as packed:
         info = plistlib.loads(packed.read("Money.app/Contents/Info.plist"))
+        if "Money.app/Contents/CodeResources" not in packed.namelist():
+            stop("Apple's ticket isn't in the app that was packed")
     if (info["CFBundleShortVersionString"], info["CFBundleIdentifier"]) != (version, "local.money.app"):
         stop(f"the package is {info['CFBundleIdentifier']} {info['CFBundleShortVersionString']}, not {version}")
 
@@ -182,7 +208,7 @@ def main():
         run("git", "fetch", "--quiet", "origin", "main")
         if subprocess.run(["git", "merge-base", "--is-ancestor", commit, "origin/main"], cwd=ROOT).returncode:
             stop("this commit isn't on GitHub's main. Merge and push it first")
-    check_key()
+    check_keys()
     notes = read_notes(args.notes.resolve(), version)
     check_unreleased(version)
 

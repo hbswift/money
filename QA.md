@@ -1752,8 +1752,8 @@ Say so in the report rather than guess at any of these:
 - **Other hardware and services.** An extra backup folder on an external disk or in Google
   Drive's or iCloud Drive's folder (and whether macOS asks for permission there); a Mac
   without the internet (prices' "no answer" state); 1Password filling a password field.
-- **A new build over an old one.** The Keychain asking for the login password after an
-  update (the app is ad-hoc signed), and a book made by an older build opening in this one.
+- **A new build over an old one.** Whether the Keychain asks for the login password after an
+  update (it shouldn't between two releases, which have a Developer ID signature), and a book made by an older build opening in this one.
 - **A book with no currency** (the one question Refresh prices still asks), and the states
   that need a damaged or hand-made file beyond section P's.
 - **VoiceOver.** Names and roles are checked by headless tests on the build server, not

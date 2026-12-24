@@ -4,8 +4,8 @@
 //! - **What is asked for:** `latest.json` of the newest release, and after the person presses
 //!   Download that release's ZIP. The requests name Money and its version (`Money/0.1.0`) and
 //!   nothing about the person, the Mac or their books.
-//! - **What is trusted:** only what a key in [`PUBLIC_KEYS`] signed. Money has no Developer ID, so macOS
-//!   can't vouch for a new copy; the Ed25519 signature is what does, and it is required. It
+//! - **What is trusted:** only what a key in [`PUBLIC_KEYS`] signed. That Ed25519
+//!   signature is required, and Apple's (a release has one) isn't asked for in its place. It
 //!   covers the app, the channel, the version, its sequence, the size and the SHA-256. The
 //!   sequence may never go down (kept in `updates.json` beside this Mac's preferences).
 //! - **What isn't signed:** the notes (`model::release` treats them as untrusted text) and the
@@ -74,7 +74,7 @@ pub fn config(installed: Version, keys: &[[u8; 32]], updates_dir: PathBuf) -> Up
             ed25519_public_keys: keys.to_vec(),
             signature_mode: SignatureMode::Required,
             enforce_monotonic_sequence: true,
-            // Ad-hoc signed: there is no Team ID to ask for.
+            // Not asked for: a release has to have the owner's own signature, whatever Apple's says.
             mac_team: MacTeamPolicy::Disabled,
             ..TrustPolicy::default()
         });

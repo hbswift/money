@@ -244,7 +244,7 @@ What the owner decided, when, and what it replaced. Change none of it without as
   4. **An ordinary quit never installs.** Only "Restart and install" does.
   5. **The button beside Settings is always there** when the sidebar is, muted when there is
      nothing to do.
-  6. **Signed with the owner's own key.** Money has no Developer ID, so an Ed25519 signature is
+  6. **Signed with the owner's own key**, whatever Apple's signature says: an Ed25519 signature is
      required on every release and its sequence never goes down. The sequence comes from the
      version (`major × 1,000,000 + minor × 1,000 + patch`), not the commit count, so the git
      history can be rewritten.
@@ -256,5 +256,5 @@ What the owner decided, when, and what it replaced. Change none of it without as
 - **Money is open source under the MIT License** (the owner's call, 24 December 2026).
 
 - **The first release waits for Apple** (the owner's call, 24 December 2026): 0.1.0 is signed with a
-  Developer ID and notarized before it is published. The README already says so; the build still
-  signs ad hoc.
+  Developer ID and notarized before it is published, and so is every release after it ([build](build.md)). The owner
+  joined Apple's program that day.

@@ -75,7 +75,7 @@ A release is a commit on `main`, a version in `Cargo.toml` and the owner's words
 [RELEASES.md](../RELEASES.md). `scripts/release` does the rest, on this host:
 
 ```sh
-scripts/release              # builds, signs and checks everything into dist/release/; publishes nothing
+scripts/release              # builds, signs, notarizes and checks everything into dist/release/; publishes nothing
 scripts/release --publish    # the same, then puts it on GitHub
 ```
 
@@ -89,7 +89,7 @@ scripts/release --publish    # the same, then puts it on GitHub
    remove the draft it left.
 
 It refuses to run with uncommitted changes, without the key or the notes, for a version that is on
-GitHub already or isn't newer than those that are, and to publish a commit that isn't on GitHub's
+GitHub already or isn't newer than those that are, without Apple's files (below), and to publish a commit that isn't on GitHub's
 `main`. Before anything is published, the app's own code checks the finished files with the key
 the app carries (`updates::github::tests::the_release_just_made_…`).
 
@@ -116,8 +116,24 @@ the key, the signing tool (kept in `~/.cache/money-release/`) and the files to s
   needs the DMG.
 - Never print it, commit it, or give it to an agent or a reviewer.
 
+**Apple's signature.** A release is signed with the owner's Developer ID and notarized: first the
+app, so the ZIP and the DMG both carry one with Apple's ticket in it, then the DMG. It takes
+`rcodesign` and Apple a minute or two (a first submission can take hours); the script waits an hour. `./dev` and
+`packaging/build-mac.sh` never see these files, and what they build is signed ad hoc. Beside the
+update key, all 0600:
+
+| File | What it is | If it is lost |
+| --- | --- | --- |
+| `developer-id.key` | the certificate's private key, made on this server | make another (`openssl genpkey`, `openssl req -new`) and ask Apple for a certificate for it |
+| `developer-id.cer` | the Developer ID Application certificate, **until 23 January 2028** | download it again from Apple's certificates page |
+| `notary.json` | the App Store Connect API key (Developer role) as `rcodesign encode-app-store-connect-api-key` writes it from its `.p8` | revoke it in App Store Connect and make another |
+
+What is signed and notarized before the certificate ends goes on working after it; a release after
+that needs a new certificate, of the same team. The update key above is separate: Apple's
+signature doesn't replace it. The app asks for no entitlements.
+
 **What the app needs to be updatable:** `updates::mac::at_launch()` first in `main`. The new copy
 is started as the helper that swaps itself in, so a release without that line could not be
-installed by the one before it. A Mac's Keychain treats each ad-hoc signed build as a stranger
-([Rune](rune.md)), so after an update macOS may ask for the login password for a book's remembered
-unlock or Touch ID.
+installed by the one before it. A Mac's Keychain knows an app by its signature
+([Rune](rune.md)): between two releases, both with the Developer ID, it shouldn't ask for the login
+password again. Unseen on a Mac since.

@@ -149,9 +149,10 @@ Met while building the screens (each checked against Rune's source or a headless
   build has no identity but its own hash, so every new build is a stranger to the items an
   older build made: macOS asks for the login password before handing one over ("Always
   Allow" lasts until the next build), and "Deny" reads as "nothing kept" (the book asks for
-  its password; Touch ID shows off). `Vault::read` logs which. A Developer ID signature
-  would end that (and is what 1Password's Universal Autofill requires before it fills an
-  app: an ad-hoc signed Money is refused whatever its fields expose).
+  its password; Touch ID shows off). `Vault::read` logs which. Releases have a
+  Developer ID signature, which should end that (and is what 1Password's Universal Autofill
+  requires before it fills an app); neither has been seen on a Mac yet. What `./dev` and
+  `packaging/build-mac.sh` build is still ad hoc.
 - **A password field** is the kit `TextInput` with `.secure()` and `.autofill(..)` over a
   `TextEdit::default().secure()` (`ui::PasswordInput`). Select-all and paste work in it; copy
   and cut don't.

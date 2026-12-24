@@ -7,11 +7,11 @@
 //! (`crates/rune-a11y/src/macos/roles.rs`: `NSAccessibilityTextFieldRole` with
 //! `NSAccessibilitySecureTextFieldSubrole`); it has to be named, to say when it has the
 //! keyboard's focus, and to take a value set through accessibility or typed into it. All of
-//! that holds here. **What this app cannot supply is the other thing Universal Autofill
+//! that holds here. **What these tests cannot show is the other thing Universal Autofill
 //! checks first: a Developer ID (or App Store) code signature.** Since 1Password 8.7.1 it
-//! refuses to fill an ad-hoc signed app, which is what Money's build is. Until the app is
-//! signed with a Developer ID, the way from 1Password into Money is Quick Access (or the
-//! item's Copy) and Paste, which a password field here never blocks.
+//! refuses to fill an ad-hoc signed app, which every build but a release is. The other way from
+//! 1Password into Money is Quick Access (or the item's Copy) and Paste, which a password field
+//! here never blocks.
 
 use rune::Key;
 use rune::rune_a11y::{Action, ActionData, Node, Role};

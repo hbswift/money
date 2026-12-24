@@ -200,8 +200,8 @@ are the app's to read without a prompt only for the build that wrote them: a new
 asks macOS for them, macOS asks the person for the login keychain's password ("Always
 Allow" lasts until the next build), and if that is declined the item reads as absent: the
 book asks for its password, and Touch ID shows as off until it is turned on again. Nothing
-is lost either way (the password always opens the book), and a Developer ID signature would
-end it. Keychain errors, writes, deletions, successful remembered opens and Touch ID answers
+is lost either way (the password always opens the book). Releases have a Developer ID signature,
+which should end it; that hasn't been seen on a Mac yet. Keychain errors, writes, deletions, successful remembered opens and Touch ID answers
 appear in the app's log (`src/log.rs`), without the key,
 the salt or what an item holds.
 
@@ -211,11 +211,11 @@ the salt or what an item holds.
   item has no `SecAccessControl`, and the app never creates a key pair. The key is not
   protected by elliptic-curve cryptography anywhere in this design.
 - *Never syncs to iCloud Keychain.* Kept: the item is not synchronizable and lives in the
-  login keychain (the app is ad-hoc signed, has no keychain entitlement, and so cannot reach
+  login keychain (the app has no keychain entitlement, and so cannot reach
   the iCloud-synced data-protection keychain at all).
 - *This device only.* Kept by the app, not by the Keychain: `kSecAttrAccessible…ThisDeviceOnly`
-  exists only in the data-protection keychain, which needs a Developer ID signature and a
-  keychain-access-group entitlement the build doesn't have. Hence the hardware UUID check.
+  exists only in the data-protection keychain, which needs a
+  keychain-access-group entitlement the app doesn't have. Hence the hardware UUID check.
 - *Released by a fingerprint.* The weaker of two ways considered: an ordinary item, with the
   app asking for Touch ID before using it. A Keychain item that only Touch ID can release
   needs `SecAccessControl` with a biometric constraint, which needs the same entitlements and
@@ -251,9 +251,9 @@ and scripted fingerprints. See QA.md, N-09 through N-17.
 1Password: the password fields are secure text fields to macOS
 accessibility (role text field, subrole secure text field, named, focusable, settable:
 `books/password_a11y_tests.rs`), which is what its Universal Autofill looks for, but since
-1Password 8.7.1 it also checks the app's code signature and refuses an ad-hoc signed app,
-which this build is; until the app has a Developer ID signature the way in is Quick Access
-or Copy, and Paste. The encryption itself, the
+1Password 8.7.1 it also checks the app's code signature and refuses an ad-hoc signed app.
+Releases have a Developer ID signature, so it may fill them (not tried on a Mac yet); Quick Access
+or Copy, and Paste, always work. The encryption itself, the
 file format, the wrong-password / damaged distinction, the unlock window's arithmetic and
 every flow in the app are tested on Linux with an in-memory credential store and a scripted
 fingerprint.
