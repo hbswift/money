@@ -17,8 +17,8 @@ impl Vault {
         Vault { device: None, ..self.clone() }
     }
 
-    /// This vault in a session where the Keychain gives nothing back (a denied prompt). What
-    /// it holds is still there afterwards.
+    /// This vault in a session where the Keychain gives nothing back, which a denied prompt
+    /// comes to as well. What it holds is still there afterwards.
     pub(crate) fn with_unreadable_items(&self) -> Vault {
         Vault { creds: Credentials::memory(), ..self.clone() }
     }

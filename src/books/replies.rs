@@ -29,7 +29,7 @@ impl App {
                 // press, or it would ask the moment it was locked.
                 let at_launch = !self.books.system_lock && self.books.locked.as_ref().is_some_and(|l| l.at_launch && l.name == name);
                 self.show_locked(name, color, icon, touch_id);
-                // Now and not at quit: a crash mustn't open the book again either.
+                // Now and not only at quit, so that a later crash doesn't lose the block.
                 self.remember_view_now();
                 if at_launch && touch_id {
                     self.log.line("touch-id", "the app started on a locked book a fingerprint opens: asking for one");

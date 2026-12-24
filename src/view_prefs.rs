@@ -5,10 +5,10 @@
 //! They are not part of the document: moving `money.json` to another Mac shouldn't move a
 //! window, and a view choice shouldn't make the data file "changed". They live in Rune's
 //! preferences store (`rune::prefs`, `prefs.json` in `~/Library/Application Support/
-//! local.money.app/` on macOS), read once in `main` before the event loop and written once in
-//! `on_quit`, never during frames. Headless runs (scenes, `--snap`, tests) neither read nor
-//! write them. Anything missing or out of range is ignored, so an old or hand-edited file can't
-//! break a launch.
+//! local.money.app/` on macOS), read once in `main` before the event loop and written in
+//! `on_quit` (a few also as they change, on a thread of their own), never during frames.
+//! Headless runs (scenes, `--snap`, tests) neither read nor write them. Anything missing or
+//! out of range is ignored, so an old or hand-edited file can't break a launch.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};

@@ -387,12 +387,13 @@ app.page_switched()        // main's poll: the screen, page or view changed (tha
 - **View choices between launches** (`view_prefs.rs`): window place and size, the screen, the
   sidebar, **the open book**, **the migration note until it's dismissed**, Projections' horizon
   and edited scenario, and **this Mac's settings**: how long books stay unlocked, which books
-  the Touch ID offer has been made for, the appearance and the text size (these four are
-  also written the moment they change, off the UI thread: `App::remember_view_now`; such
+  the Touch ID offer has been made for, the appearance and the text size (these four, and
+  which books were shown locked, are also written the moment they change, off the UI thread:
+  `App::remember_view_now`; such
   writes land in the order they were asked for, the newest winning, and asking for one never
   waits on a file: `view_prefs::Turns`). They live in Rune's preferences store (`rune::prefs`,
   `~/Library/Application Support/local.money.app/prefs.json`), not in a book file: they aren't
-  the user's data. Read once in `main`, written once in `on_quit` (and once in `main` right after
+  the user's data. Read once in `main`, written in `on_quit` (and once in `main` right after
   a migration, so the note survives a crash); ignored when missing or nonsensical.
 
 ### A screen

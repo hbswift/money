@@ -147,14 +147,16 @@ in this session and after a relaunch or an update, whatever the reason it was sh
 Not every reason removes the unlock window: when the Mac's hardware UUID or the item
 itself couldn't be read, the item stays in the Keychain and could be used again at the
 next launch. So showing the lock screen records the book's salt as blocked in this
-Mac's preferences, at once and again at quit. Money checks that record before any
-remembered unlock. Unlocking clears it, and the new window works as usual. The record
+Mac's preferences: in the background as it appears, and again at quit. A crash in the
+moment before the first of those writes finishes can lose it. Money checks that record
+before any remembered unlock. Unlocking clears it, and the new window works as usual. The record
 also covers an item the Keychain wouldn't delete, a quit with a verified recovery copy
 while the store is still trying to lock the original, and a copy of the book made in
-Finder, which shares its salt: locking either one blocks the remembered unlock of both.
-A blocked item opens nothing, and stays in the Keychain until the next unlock replaces it
-or the book is locked or deleted. A book only listed as "Protected" isn't blocked. Other
-books keep their own deadlines.
+Finder, which shares its salt: locking either one blocks the remembered unlock of both,
+and unlocking either one allows it again. A blocked item opens nothing, and stays in the
+Keychain until the next unlock replaces it or the book is locked or deleted. If the unlock
+can't write a new item (no UUID), the old one counts again until its own deadline.
+A book only listed as "Protected" isn't blocked. Other books keep their own deadlines.
 
 ## The key on this Mac (`vault.rs`)
 
