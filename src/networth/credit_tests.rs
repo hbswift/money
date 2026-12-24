@@ -144,13 +144,14 @@ fn a_limit_hidden_by_the_category_neither_blocks_nor_changes_the_save() {
 
     // To a loan and back leaves what was typed; saved as a loan, the limit goes.
     open_edit(&mut rt, "Visa Signature");
+    retype(&mut rt, EDIT_LIMIT, "7,000");
     pick(&mut rt, "networth/edit", AccountCategory::Loan);
     assert!(rt.find(EDIT_LIMIT).is_none());
     pick(&mut rt, "networth/edit", AccountCategory::CreditCard);
     assert!(rt.find(EDIT_LIMIT).is_some());
     rt.click("networth/edit/submit");
     frames(&mut rt, 2);
-    assert_eq!(account(&rt, "Visa Signature").credit_limit, Some(Money::from_units(6_000)));
+    assert_eq!(account(&rt, "Visa Signature").credit_limit, Some(Money::from_units(7_000)));
     open_edit(&mut rt, "Visa Signature");
     pick(&mut rt, "networth/edit", AccountCategory::Loan);
     rt.click("networth/edit/submit");
@@ -197,6 +198,42 @@ fn the_overview_says_what_a_partial_total_covers_and_when_there_is_none() {
     frames(&mut rt, 2);
     assert_eq!(said(&rt, "networth/account/credit-limit").as_deref(), Some("Credit limit: $4,000.00"));
     assert_eq!(said(&rt, "networth/account/utilization"), None);
+}
+
+#[test]
+fn saving_an_unchanged_limit_changes_nothing_and_a_changed_one_is_saved() {
+    let dir = TempDir::new("credit-limit-unchanged");
+    let mut app = App::new(cards(None), Some(store(&dir.0)), demo::today());
+    app.route = Route::NetWorth;
+    let mut rt = runtime(app);
+    rt.frame(0.0);
+    for (typed, changed) in [("6,000", false), ("6,500", true)] {
+        open_edit(&mut rt, "Visa Signature");
+        retype(&mut rt, EDIT_LIMIT, typed);
+        // Looked at before the next frame hands the change to the store.
+        rt.update(move |s, _| {
+            assert!(!s.is_dirty() && s.submit_edit_account(), "{typed}");
+            assert_eq!(s.is_dirty(), changed, "{typed}");
+        });
+        frames(&mut rt, 2);
+    }
+    rt.state.flush();
+    let visa = saved(&dir.0, "Home").accounts.into_iter().find(|a| a.name == "Visa Signature").expect("saved");
+    assert_eq!(visa.credit_limit, Some(Money::from_units(6_500)));
+}
+
+#[test]
+fn an_archived_card_shows_neither_figure_on_its_page() {
+    let mut rt = shown(cards(None));
+    let visa = account(&rt, "Visa Signature").id;
+    rt.update(move |s, _| s.open_account(visa));
+    frames(&mut rt, 2);
+    assert!(said(&rt, "networth/account/utilization").is_some() && said(&rt, "networth/account/credit-limit").is_some());
+    rt.update(move |s, _| s.data.set_archived(visa, true));
+    frames(&mut rt, 2);
+    let tree = rt.accessibility_json();
+    assert!(node(&tree, "networth/account/summary").is_some(), "still on its page");
+    assert!(!shows_text(&tree, "Utilization") && !shows_text(&tree, "Credit limit"));
 }
 
 /// The colour of `words` as drawn inside the element `key`.
