@@ -26,6 +26,11 @@ fn quit(mut rt: Runtime<App>, vault: &Vault, closing_the_window: bool) -> Vault 
     vault.clone().with_blocked_windows(&saved.blocked_windows)
 }
 
+/// `vault` as a launch with no blocks would have it: what the Keychain alone would open.
+fn unblocked(vault: &Vault) -> Vault {
+    vault.clone().with_blocked_windows(&[])
+}
+
 #[test]
 fn a_book_shown_locked_because_its_window_couldnt_be_used_stays_locked_after_a_relaunch() {
     type Session = fn(&Vault) -> Vault;
@@ -35,8 +40,9 @@ fn a_book_shown_locked_because_its_window_couldnt_be_used_stays_locked_after_a_r
         let dir = with_private(&vault);
         let rt = launch(&dir, Some("Private"), &session(&vault));
         assert!(rt.state.is_locked());
-        // The window is still running, and its item can be used again.
+        // The window is still running, and its item was kept: only the block stops it.
         let next = quit(rt, &vault, closing_the_window);
+        assert!(!launch(&dir, Some("Private"), &unblocked(&vault)).state.is_locked());
         let mut rt = launch(&dir, Some("Private"), &next);
         assert!(rt.state.is_locked(), "it was shown locked, so it asks");
         // However many times it is reopened, or left for another book and come back to.
@@ -109,7 +115,26 @@ fn lock_now_without_this_macs_id_removes_the_window() {
     assert!(rt.state.is_locked());
     drop(rt);
     // Even with no preferences carried over: the item itself is gone.
-    assert!(launch(&dir, Some("Private"), &vault.clone().with_blocked_windows(&[])).state.is_locked());
+    assert!(launch(&dir, Some("Private"), &unblocked(&vault)).state.is_locked());
+}
+
+#[test]
+fn a_file_put_back_under_the_lock_screen_is_blocked_by_a_wrong_password() {
+    let vault = Vault::scripted(false);
+    let dir = with_private(&vault);
+    let file = super::folder::book_path(&dir.0, "Private");
+    let remembered = std::fs::read(&file).unwrap();
+    // Another file with a password in its place, never unlocked on this Mac.
+    let other = with_private(&Vault::scripted(false));
+    std::fs::copy(super::folder::book_path(&other.0, "Private"), &file).unwrap();
+    let mut rt = launch(&dir, Some("Private"), &vault);
+    assert!(rt.state.is_locked());
+    std::fs::write(&file, remembered).unwrap();
+    unlock(&mut rt, "hunter3");
+    assert!(rt.state.is_locked());
+    let next = quit(rt, &vault, false);
+    assert!(!launch(&dir, Some("Private"), &unblocked(&vault)).state.is_locked(), "only the block stops it");
+    assert!(launch(&dir, Some("Private"), &next).state.is_locked());
 }
 
 /// A copy made in Finder has the same salt, and so the same unlock-window item.
@@ -135,5 +160,6 @@ fn a_book_locked_beside_its_open_finder_copy_stays_locked_after_a_relaunch() {
     vault.set_now(vault.now() + HOUR);
     rt.state.record_activity();
     let next = quit(rt, &vault, false);
+    assert!(!launch(&dir, Some("Private"), &unblocked(&vault)).state.is_locked(), "it was written");
     assert!(launch(&dir, Some("Private"), &next).state.is_locked());
 }

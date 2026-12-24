@@ -136,7 +136,11 @@ impl Worker {
                 replies.push(Reply::Opened { name: name.clone(), result: Ok(*data) });
                 replies.push(self.secured(&name, security));
             }
-            Opened::Locked { .. } if matches!(how, How::Password(_)) => replies.push(Reply::WrongPassword { name }),
+            Opened::Locked { salt, .. } if matches!(how, How::Password(_)) => {
+                // Another file may have been put here since the lock screen appeared.
+                self.vault.block_window(&salt);
+                replies.push(Reply::WrongPassword { name });
+            }
             Opened::Newer { color, icon } => {
                 // Shown as it is: nothing can be done to it here, and it is never set aside.
                 self.keys.remove(&path);
