@@ -27,7 +27,7 @@ KEY = Path.home() / ".config/money-release/update-signing.key"
 TOOLS = Path.home() / ".cache/money-release"
 IMAGE = "rune-mac-cross:latest"  # as ./dev
 SIGNED_AS = ["--app", "money", "--artifact", "desktop", "--channel", "stable"]  # as src/updates/github.rs
-MAX_RELEASES, MAX_BULLETS, MAX_BULLET, MAX_NOTES = 20, 40, 400, 64 * 1024  # as src/model/release.rs
+MAX_BULLETS, MAX_BULLET = 40, 400  # as src/model/release.rs
 
 
 def stop(why):
@@ -84,12 +84,8 @@ def parse(version):
     return tuple(map(int, found.groups())) if found else None
 
 
-def sections(releases):
-    return "".join(f"## {'.'.join(map(str, v))}\n" + "".join(f"- {b}\n" for b in bullets) for v, bullets in releases)
-
-
 def read_notes(path, version):
-    """The bullets of every version up to this one, newest first."""
+    """This version's bullets."""
     if not path.is_file():
         stop(f"no release notes at {path}")
     releases, current = {}, None
@@ -105,16 +101,12 @@ def read_notes(path, version):
             if len(line) - 2 > MAX_BULLET:
                 stop(f"{path.name}:{number}: over {MAX_BULLET} characters, which the app would cut")
             releases[current].append(line[2:].strip())
-    if not releases.get(parse(version)):
+    notes = releases.get(parse(version))
+    if not notes:
         stop(f"{path.name} says nothing about {version}. Write what changed under \"## {version}\"")
-    kept = [(v, bullets) for v, bullets in sorted(releases.items(), reverse=True) if v <= parse(version) and bullets]
-    if any(len(bullets) > MAX_BULLETS for _, bullets in kept):
-        stop(f"{path.name}: over {MAX_BULLETS} bullets in one version")
-    kept = kept[:MAX_RELEASES]
-    # With room for the line that says when it was published.
-    if len(sections(kept).encode()) > MAX_NOTES - 100:
-        stop(f"{path.name}: over {MAX_NOTES // 1024} KB for the last {len(kept)} versions, which the app would cut. Shorten or remove older ones")
-    return kept
+    if len(notes) > MAX_BULLETS:
+        stop(f"{path.name}: over {MAX_BULLETS} bullets for {version}, which the app would cut")
+    return notes
 
 
 def check_unreleased(version):
@@ -149,8 +141,9 @@ def build(version, notes, out):
         stop(f"the package is {info['CFBundleIdentifier']} {info['CFBundleShortVersionString']}, not {version}")
 
     published = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    (out / "manifest-notes.txt").write_text(f"published {published}\n" + sections(notes), encoding="utf-8")
-    (out / "release-notes.md").write_text("".join(f"- {b}\n" for b in notes[0][1]), encoding="utf-8")
+    bullets = "".join(f"- {b}\n" for b in notes)
+    (out / "manifest-notes.txt").write_text(f"published {published}\n{bullets}", encoding="utf-8")
+    (out / "release-notes.md").write_text(bullets, encoding="utf-8")
     major, minor, patch = parse(version)
     url = f"https://github.com/{REPO}/releases/download/v{version}/{archive.name}"
     targets = [part for key in ("darwin-aarch64", "darwin-x86_64") for part in ("--target", f"{key}=/release/{archive.name}@{url}")]

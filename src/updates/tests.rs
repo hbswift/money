@@ -320,6 +320,18 @@ fn the_card_opens_by_pointer_and_by_keyboard_and_escape_closes_only_it() {
     frames(&mut bench.rt, 30);
     assert_eq!(focused_key(&bench.rt).as_deref(), Some("updates/button"));
     assert!(open(&bench));
+    // Tab past the link, the last thing in the card, closes it.
+    for next in ["updates/notes", "updates/release", "updates/button"] {
+        assert!(open(&bench));
+        press(&mut bench.rt, Key::Tab);
+        assert_eq!(focused_key(&bench.rt).as_deref(), Some(next));
+    }
+    frames(&mut bench.rt, 30);
+    assert!(!open(&bench));
+    bench.rt.update(|_, tx| tx.focus("nav/settings", true));
+    press(&mut bench.rt, Key::Tab);
+    frames(&mut bench.rt, 30);
+    assert!(open(&bench));
     press(&mut bench.rt, Key::Escape);
     frames(&mut bench.rt, 30);
     assert!(!open(&bench));
@@ -393,14 +405,12 @@ fn tab_goes_round_inside_the_dialog() {
 }
 
 #[test]
-fn the_notes_link_to_each_releases_own_page() {
+fn the_notes_link_to_the_releases_own_page() {
     let mut bench = Bench::offered();
     bench.menu();
     bench.say(Say::Check(Ok(Some(offer()))));
-    for version in ["0.2.0", "0.1.1"] {
-        bench.click(&format!("updates/release-{version}"));
-    }
-    assert_eq!(bench.rt.take_url_requests(), ["0.2.0", "0.1.1"].map(|v| format!("https://github.com/hbswift/money/releases/tag/v{v}")));
+    bench.click("updates/release");
+    assert_eq!(bench.rt.take_url_requests(), ["https://github.com/hbswift/money/releases/tag/v0.2.0"]);
 }
 
 #[test]

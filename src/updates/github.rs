@@ -133,7 +133,7 @@ impl Releases {
             version,
             size: payload.size,
             digest: payload.checksum.to_hex(),
-            notes: Notes::parse(candidate.offer.notes.as_deref().unwrap_or_default(), self.installed, version),
+            notes: Notes::parse(candidate.offer.notes.as_deref().unwrap_or_default()),
         })
     }
 }
