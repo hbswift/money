@@ -91,6 +91,10 @@ impl Worker {
             security = Some(s);
         }
         if matches!(how, How::TouchId) {
+            if let Some(e) = &envelope {
+                // As for a wrong password below. A fingerprint given lifts it.
+                self.vault.block_window(&e.salt_id());
+            }
             match envelope.as_ref().map(|e| self.vault.fingerprint(e, &name)) {
                 Some(Ok(Some(lock))) => held = Some(lock),
                 Some(Ok(None)) => return vec![Reply::TouchIdFailed { name, why: "No fingerprint was given. Use the password instead.".into() }],

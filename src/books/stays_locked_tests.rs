@@ -120,8 +120,27 @@ fn lock_now_without_this_macs_id_removes_the_window() {
 
 #[test]
 fn a_file_put_back_under_the_lock_screen_is_blocked_by_a_wrong_password() {
-    let vault = Vault::scripted(false);
+    refused_after_being_put_back(|rt| unlock(rt, "hunter3"));
+}
+
+#[test]
+fn a_file_put_back_under_the_lock_screen_is_blocked_by_a_cancelled_fingerprint() {
+    refused_after_being_put_back(|rt| {
+        rt.update(|s, _| s.unlock_with_touch_id());
+        settle(rt);
+        let locked = rt.state.books.locked.as_ref();
+        assert!(locked.is_some_and(|l| l.touch_id_note.is_some()), "it was asked for");
+    });
+}
+
+fn refused_after_being_put_back(refuse: impl Fn(&mut Runtime<App>)) {
+    let vault = Vault::scripted(true);
     let dir = with_private(&vault);
+    let mut rt = launch(&dir, Some("Private"), &vault);
+    vault.script_fingerprints(&[true]); // the one that turns Touch ID on; none after it
+    rt.update(|s, _| s.set_touch_id(true));
+    settle(&mut rt);
+    quit(rt, &vault, false);
     let file = super::folder::book_path(&dir.0, "Private");
     let remembered = std::fs::read(&file).unwrap();
     // Another file with a password in its place, never unlocked on this Mac.
@@ -130,7 +149,7 @@ fn a_file_put_back_under_the_lock_screen_is_blocked_by_a_wrong_password() {
     let mut rt = launch(&dir, Some("Private"), &vault);
     assert!(rt.state.is_locked());
     std::fs::write(&file, remembered).unwrap();
-    unlock(&mut rt, "hunter3");
+    refuse(&mut rt);
     assert!(rt.state.is_locked());
     let next = quit(rt, &vault, false);
     assert!(!launch(&dir, Some("Private"), &unblocked(&vault)).state.is_locked(), "only the block stops it");
