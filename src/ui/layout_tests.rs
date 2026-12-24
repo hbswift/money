@@ -270,6 +270,44 @@ fn columns_take_what_they_need_from_the_first() {
     assert_eq!(tracks(50.0, &[1.0, 1.0], &[20.0, 60.0]), [0.0, 60.0]);
 }
 
+/// Names as long as anyone could type, on the widest pages of the original layout: what an
+/// account, an income or a bonus is stays readable, as it does in the large one.
+#[test]
+fn very_long_names_leave_the_words_beside_them_whole() {
+    let long = |s: &mut String| *s = format!("{s} {}", "with a name that goes on and on and on ".repeat(5).trim_end());
+    let check = |scene: &str, route: Route, words: &[&str]| {
+        for size in [(1549.0, 1700.0), (1800.0, 1700.0), (1850.0, 1700.0)] {
+            let (_, setup) = crate::scenes().into_iter().find(|(n, _)| *n == scene).unwrap_or_else(|| panic!("{scene}"));
+            let mut app = App::scene(demo::data(), route);
+            setup(&mut app);
+            for a in &mut app.data.accounts {
+                if a.name == "Roth IRA" { a.archived = true; }
+                long(&mut a.name);
+            }
+            app.data.retire.incomes.iter_mut().for_each(|i| long(&mut i.name));
+            app.data.pay.people.iter_mut().flat_map(|p| &mut p.bonuses).for_each(|b| long(&mut b.name));
+            narrowest(&mut app, size);
+            let mut rt = crate::rune_app().init(move || app).headless_runtime(size, Env::new(false, 1.0));
+            rt.frame(0.0);
+            frames(&mut rt, 3);
+            let all = rt.elements();
+            for word in words {
+                let found: Vec<_> = all.iter().filter(|e| e.text.as_deref().is_some_and(|t| t.trim_start_matches("\u{b7} ").contains(word))).collect();
+                assert!(!found.is_empty() && found.iter().all(|e| !e.text_cut && e.rect[2] > 1.0), "{scene} at {size:?}: {word:?} {found:?}");
+            }
+            if scene == "retirement" {
+                for a in rt.state.data.retirement_accounts().into_iter().filter(|a| rt.state.data.counts_toward_retirement(a)) {
+                    let (tick, tax) = (rect(&rt, &format!("retirement/account-{}/counts", a.id)), rect(&rt, &format!("retirement/account-{}/tax", a.id)));
+                    assert!(tax[1] >= tick[1] + tick[3], "{size:?}: {tax:?} below {tick:?}");
+                }
+            }
+        }
+    };
+    check("networth-compare-year", Route::NetWorth, &["Retirement \u{b7} archived"]);
+    check("retirement", Route::Retirement, &["taxed as income", "a guess"]);
+    check("pay", Route::Pay, &["10% of salary \u{b7} every year"]);
+}
+
 /// Holdings, beside the summary or on its own: a long quantity keeps clear of the Accounts count, and the
 /// heading stays over its column.
 #[test]

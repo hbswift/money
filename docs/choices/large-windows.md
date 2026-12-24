@@ -15,15 +15,16 @@ saved field, `LEVEL` stays 8; every change tested):
 - **Escape undoes only what the page shows**: nothing on Schedules once every schedule has
   ended (no filters there), except a month's drill from Next 12 months, which that page now
   has its `‹ Next 12 months` link for too; no payee search on Recurring bills with no bills.
-- **Long names beside another column** are cut at their own (Holdings, Saved vs grew: wide
-  layout only); in Retirement's list one too long to sit beside the tax choice sends the
+- **Long names beside another column** are cut at their own (Holdings, Saved vs grew:
+  `Layout::roomy()`); in Retirement's list one too long to sit beside the tax choice sends the
   choices below, as in a small window.
 - **A Select's placeholder keeps its "…"** ("Choose…"), like progress words and menu rows. The
   growing-debt warning names Assumptions rather than "below", which it may be beside.
 
 **Decided in council round 2** (21 December 2026; no saved field, `LEVEL` stays 8; every change
 tested; smaller windows byte-identical): the lists a large window puts beside something else
-are narrower than the page they came from, so there, and only there (`Layout::wide()`):
+are narrower than the page they came from, so there (`Layout::roomy()` since the large layout
+starts later, below; smaller windows have none of it):
 
 - **Figures take what they need, in the header, rows and total alike** (`ui::layout::tracks`,
   `widest_figure`): off the first column named, then off what the others can spare. Off the

@@ -132,10 +132,9 @@ pub fn accounts(s: &App, k: &Kit, width: f32, layout: crate::ui::Layout) -> El {
     // the choice with its hint, the amount and the gaps between them come off.
     let name_w = width - 2.0 * crate::ui::SECTION_PAD - 28.0 - 12.0 - (310.0 + 8.0 + 48.0) - 12.0 - 104.0;
     let fits = |name: &str| rune::text::measure(name, &[], k.ty.text_small, None).0 <= name_w;
-    // In a large window the list shares its row with another, so it is narrower than the page:
-    // a name too long to sit beside the tax choice sends the choices below, as a small window does.
+    // A name too long to sit beside the tax choice sends the choices below, as in a small window.
     let wide = width >= 730.0
-        && (!layout.wide() || d.retirement_accounts().iter().filter(|a| d.counts_toward_retirement(a)).all(|a| fits(&a.name)));
+        && (!layout.roomy() || d.retirement_accounts().iter().filter(|a| d.counts_toward_retirement(a)).all(|a| fits(&a.name)));
     let total = d.retirement_counted();
     let mut rows: Vec<El> = Vec::new();
     for a in d.retirement_accounts() {
@@ -187,8 +186,8 @@ pub fn accounts(s: &App, k: &Kit, width: f32, layout: crate::ui::Layout) -> El {
             details = details.child(name.child(amount));
             if on {
                 let mut choice = row().pl(28.0).child(tax);
-                // The page has room for the hint in a large window wherever the choice is.
-                if layout.wide() && guessed {
+                // With more room the hint is there wherever the choice is.
+                if layout.roomy() && guessed {
                     choice = choice.gap(8.0).items_center().child(text("a guess").font(k.ty.small).color(k.c.text_muted));
                 }
                 details = details.child(choice);
@@ -238,11 +237,11 @@ pub fn incomes(s: &App, k: &Kit, width: f32, layout: crate::ui::Layout) -> El {
         return section(k, "retirement/incomes", "Other income in retirement", Some(add), none);
     }
     // What a row leaves its name and words on one line: the card's padding, the amount, "a
-    // month" and the gaps between them come off. In a large window, once any row's don't fit,
+    // month" and the gaps between them come off. With more room, once any row's don't fit,
     // every row has its words under the name, in full.
     let room = width - 2.0 * (crate::ui::SECTION_PAD + 1.0) - (104.0 + 52.0) - 3.0 * 12.0;
     let measure = |t: &str| rune::text::measure(t, &[], k.ty.ui, None).0.ceil();
-    let under = layout.wide()
+    let under = layout.roomy()
         && lines.iter().any(|i| measure(&i.name) + measure(&format!("\u{b7} {}", income_words(s, i))) > room);
     let rows = lines.iter().map(|i| {
         let id = i.id;

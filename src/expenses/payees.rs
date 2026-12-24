@@ -78,7 +78,7 @@ type Columns = [f32; 7];
 const SORT_W: f32 = 18.0;
 const BAR_MIN_W: f32 = 40.0;
 
-/// Column `i` at its measured width beside the charts, else by weight.
+/// Column `i` at its measured width where there is one, else by weight.
 fn track(c: TableColumn, columns: Option<Columns>, i: usize, weight: f32, min: f32) -> TableColumn {
     match columns {
         Some(widths) => c.width(widths[i]).min(widths[i].min(min)),
@@ -95,8 +95,8 @@ fn share_words(r: &Payees, spent: crate::model::Money) -> String {
     r.share_tenths(spent).map_or_else(|| "\u{2014}".to_owned(), crate::model::income::rate_words)
 }
 
-/// The columns beside the charts, where the list is narrower than the page: every figure (the
-/// total's too) has the room it needs, which comes off the bars first and then the names.
+/// The columns where there is room to fit them (`Layout::roomy`): every figure (the total's
+/// too) has the room it needs, which comes off the bars first and then the names.
 fn fitted(k: &Kit, sym: &str, r: &Payees, versus: &str, multi_year: bool, width: f32) -> Columns {
     use crate::ui::layout::{text_width, tracks, widest_figure};
     // Between a figure and the column before it.

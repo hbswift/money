@@ -57,11 +57,11 @@ pub fn bonuses(s: &App, k: &Kit, p: &Person, width: f32, layout: crate::ui::Layo
         head = head.child(head_cell(k, "Withheld", 80.0));
     }
     head = head.child(head_cell(k, &format!("{year}, before"), W)).child(head_cell(k, "after", W));
-    // In a large window the list has half the page: once any bonus's words don't fit beside its
-    // name, every row has them under it.
+    // Once any bonus's words don't fit beside its name, every row has them under it (but in the
+    // smaller windows).
     let room = width - 2.0 * (crate::ui::SECTION_PAD + 1.0) - 2.0 * (W + 12.0) - if wide { 92.0 } else { 0.0 } - 6.0;
     let measure = |t: &str| crate::ui::layout::text_width(t, k.ty.ui);
-    let under = layout.wide()
+    let under = layout.roomy()
         && p.bonuses.iter().any(|b| measure(&b.name) + measure(&format!("\u{b7} {}", bonus_words(b, sym))) > room);
     let rows = p.bonuses.iter().map(|b| {
         let id = b.id;
