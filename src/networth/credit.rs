@@ -49,8 +49,9 @@ pub fn band(s: &App, k: &Kit, layout: Layout, on: Date) -> Option<El> {
             .child(text("Unavailable").font(body(18.0, 620.0, 22.0)).color(k.c.text_muted).single_line()),
     };
     let rule = || el().w(1.0).h(40.0).fill(k.c.border_weak).a11y_hidden();
-    // The large layout's left column has room for two of the three across.
-    let figures = if layout.wide() {
+    // The large layout's left column, and a page narrowed by the sidebar, have room for two of
+    // the three across.
+    let figures = if layout.wide() || layout.width < 500.0 {
         col().w_full().gap(16.0)
             .child(row().w_full().gap(23.0).items_center().child(used).child(rule()).child(limit))
             .child(total.w_full())

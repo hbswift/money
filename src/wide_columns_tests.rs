@@ -143,4 +143,16 @@ fn the_credit_cards_fit_the_smallest_window() {
         let found = faults(&window("networth-cards-partial", hard, ((860.0, 1000.0), TextSize::Default)), 1.0);
         assert!(found.is_empty(), "{}", found.join("\n"));
     }
+    // With the sidebar dragged to its widest, in a rupiah book.
+    let mut rt = window("networth-cards-partial", false, ((860.0, 1000.0), TextSize::Default));
+    rt.update(|s, _| {
+        s.sidebar.set_width(320.0);
+        if let Some(c) = CURRENCIES.iter().find(|c| c.code == "IDR") { s.data.set_currency(c); }
+        s.data.accounts.iter_mut().filter_map(|a| a.credit_limit.as_mut()).for_each(|l| *l = Money::from_cents(l.cents() * 16_111));
+        s.data.snapshots.iter_mut().flat_map(|s| &mut s.balances).for_each(|b| b.amount = Money::from_cents(b.amount.cents() * 16_111));
+    });
+    frames(&mut rt, 3);
+    assert_eq!(rt.state.sidebar.width(), 320.0);
+    let found = faults(&rt, 1.0);
+    assert!(found.is_empty(), "{}", found.join("\n"));
 }
