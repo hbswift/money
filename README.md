@@ -43,9 +43,8 @@ You need a Mac with macOS 13 or later, Apple silicon or Intel.
 
 1. Download the `.dmg` from the [latest release](https://github.com/hbswift/money/releases/latest).
 2. Open it and drag **Money** to **Applications**.
-3. Open Money. The first time, macOS will say it can't verify the app, because Money isn't
-   notarized by Apple. Close that message, go to **System Settings → Privacy & Security**, scroll
-   down and choose **Open Anyway**.
+3. Open Money. The first time, macOS asks whether to open an app from the internet: choose **Open**.
+   Money is signed, and notarized by Apple.
 
 Money looks for a new version each time it opens. It downloads one only when you ask, and
 installs it only when you choose **Restart and install**.

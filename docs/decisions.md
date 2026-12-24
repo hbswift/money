@@ -253,3 +253,7 @@ What the owner decided, when, and what it replaced. Change none of it without as
      person skipped.
 
 - **Money is open source under the MIT License** (the owner's call, 24 December 2026).
+
+- **The first release waits for Apple** (the owner's call, 24 December 2026): 0.1.0 is signed with a
+  Developer ID and notarized before it is published. The README already says so; the build still
+  signs ad hoc.
