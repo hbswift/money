@@ -48,7 +48,7 @@ fn hostile_notes_are_cut_down_to_plain_short_lines() {
     assert_eq!(bullets.len(), MAX_BULLETS);
     assert!(bullets[2..].iter().all(|b| b == "one"));
     // Nothing past the limit is read, which here falls in the middle of a character.
-    let cut = Notes::parse(&format!("- a{}\n- too far\n", "é".repeat(MAX_NOTES_BYTES))).bullets;
+    let cut = Notes::parse(&format!("- a{}\n- too far\n", "é".repeat(MAX_NOTES_BYTES / 2))).bullets;
     assert_eq!(cut.iter().map(|b| b.chars().count()).collect::<Vec<_>>(), [MAX_BULLET_CHARS]);
 }
 

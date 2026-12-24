@@ -331,6 +331,7 @@ fn the_card_opens_by_pointer_and_by_keyboard_and_escape_closes_only_it() {
     bench.rt.update(|_, tx| tx.focus("nav/settings", true));
     press(&mut bench.rt, Key::Tab);
     frames(&mut bench.rt, 30);
+    assert!(open(&bench));
     press(&mut bench.rt, Key::Escape);
     frames(&mut bench.rt, 30);
     assert!(!open(&bench));
