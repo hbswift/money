@@ -143,15 +143,13 @@ impl Worker {
                 self.keys.set_open(Some(&path));
                 replies.push(Reply::Newer { name, color, icon });
             }
-            Opened::Locked { color, icon } => {
+            Opened::Locked { color, icon, salt } => {
                 // A key that no longer fits (the file was replaced) is dropped.
                 self.keys.mark_locked(&path);
                 changed = true;
                 self.keys.set_open(Some(&path));
-                if let Some(e) = &envelope {
-                    self.vault.block_window(&e.salt_id());
-                }
-                let touch_id = envelope.as_ref().is_some_and(|e| self.vault.touch_id_on(&e.salt_id())) && self.vault.can_touch_id();
+                self.vault.block_window(&salt);
+                let touch_id = self.vault.touch_id_on(&salt) && self.vault.can_touch_id();
                 replies.push(Reply::Locked { name, color, icon, touch_id });
             }
             Opened::SetAside { reason, kept } => {
