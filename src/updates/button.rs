@@ -88,6 +88,7 @@ pub fn footer(s: &App, k: &Kit, layer: &mut Vec<El>, window_h: f32) -> El {
             }
             enter
         });
+    let button = if heading.is_some() { button.expanded(open) } else { button };
     let mut card = HoverCard::new("updates/hover")
         .trigger(button)
         .open(open)

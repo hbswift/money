@@ -124,7 +124,8 @@ fn sheet(s: &App, k: &Kit, max_h: f32) -> Option<Sheet> {
                 _ => format!("Downloading Money {}", offer.version),
             };
             let share = if matches!(phase, Phase::Verifying(_)) { 1.0 } else { phase.percent() as f32 / 100.0 };
-            Sheet { icon: true, body: Some(Progress::new(Some(share)).label("Download").build(k).w_full()), ..plain(title, words::detail(phase), "Close", None) }
+            let bar = Progress::new(Some(share)).color(theme::blue(k)).track_color(theme::group(k)).build(k).w_full().label("Download");
+            Sheet { icon: true, body: Some(bar), ..plain(title, words::detail(phase), "Close", None) }
         }
         Phase::Ready(o) => Sheet {
             icon: true,
@@ -171,7 +172,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>, window_h: f32) {
         .child(col().w_full().gap(7.0).child(head).child(text(sheet.words).font(k.ty.ui).color(k.c.text_muted).wrap().key("updates/dialog/words")))
         .children(sheet.body);
     let only = sheet.confirm.is_none();
-    let cancel = Button::new(sheet.cancel).variant(if only { ButtonVariant::Contrast } else { ButtonVariant::Neutral }).on_press(close).build(k).key("updates/dialog/cancel");
+    let cancel = Button::new(sheet.cancel).variant(if only && sheet.cancel != "Close" { ButtonVariant::Contrast } else { ButtonVariant::Neutral }).on_press(close).build(k).key("updates/dialog/cancel");
     let mut footer = row().gap(8.0);
     if let Some(label) = sheet.confirm {
         let confirm = Button::new(label).variant(ButtonVariant::Contrast).on_press(|s: &mut App, tx: &mut Tx| s.confirm_update_dialog(tx)).build(k);

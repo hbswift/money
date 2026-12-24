@@ -290,7 +290,7 @@ fn a_place_that_cant_be_replaced_is_said_before_anything_is_fetched() {
 #[ignore = "needs a release made by scripts/release"]
 fn the_release_just_made_verifies_with_the_apps_own_key() {
     let made = PathBuf::from(std::env::var_os("MONEY_RELEASE_DIR").expect("MONEY_RELEASE_DIR"));
-    let version = env!("CARGO_PKG_VERSION");
+    let version = crate::menu::VERSION;
     let hub = Arc::new(Hub::default());
     let file = |name: String| std::fs::read(made.join(name)).unwrap();
     hub.answers.lock().unwrap().extend([(feed().manifest_url().to_owned(), file("latest.json".into())), (asset(version), file(format!("Money-{version}-universal.zip")))]);

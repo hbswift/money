@@ -22,6 +22,8 @@ pub mod source;
 pub mod words;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod restart_tests;
 
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -116,7 +118,7 @@ impl Default for Ui {
     fn default() -> Ui {
         Ui {
             phase: Phase::default(),
-            installed: Version::parse(env!("CARGO_PKG_VERSION")).expect("Cargo.toml's version is major.minor.patch"),
+            installed: Version::parse(crate::menu::VERSION).expect("Cargo.toml's version is major.minor.patch"),
             from: From::default(),
             strip: None,
             dialog: None,
