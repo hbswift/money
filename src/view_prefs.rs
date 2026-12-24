@@ -41,7 +41,8 @@ pub struct ViewPrefs {
     /// How long books with a password stay unlocked on this Mac (`LockAfter::id`).
     pub lock_after: Option<String>,
     pub window_guard: crate::books::vault::WindowGuard,
-    /// A lock can still be queued when quitting with a recovery copy.
+    /// The books shown locked since they were last unlocked: no remembered unlock opens them.
+    /// A lock can also still be queued when quitting with a recovery copy.
     /// Only the affected book's salt is kept here, never its key.
     pub blocked_windows: Vec<String>,
     /// The encrypted books (by salt) the Touch ID offer has been made for on this Mac.

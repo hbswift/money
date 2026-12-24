@@ -148,6 +148,9 @@ impl Worker {
                 self.keys.mark_locked(&path);
                 changed = true;
                 self.keys.set_open(Some(&path));
+                if let Some(e) = &envelope {
+                    self.vault.block_window(&e.salt_id());
+                }
                 let touch_id = envelope.as_ref().is_some_and(|e| self.vault.touch_id_on(&e.salt_id())) && self.vault.can_touch_id();
                 replies.push(Reply::Locked { name, color, icon, touch_id });
             }
@@ -241,6 +244,8 @@ impl Worker {
         let running = self.keys.held(&path).is_some_and(|(_, at, window)| window > 0 && self.vault.now() < at.saturating_add(window));
         self.keys.remove(&path);
         let kept = self.vault.forget_window(&lock.salt_id()).err().filter(|_| running);
+        // A copy made in Finder shares the salt: left open, it can write the item again.
+        self.vault.block_window(&envelope.salt_id());
         let touch_id = self.vault.touch_id_on(&envelope.salt_id()) && self.vault.can_touch_id();
         let mut replies = vec![Reply::Locked { name: name.clone(), color: envelope.color, icon: envelope.icon, touch_id }, self.listed()];
         replies.extend(kept.map(|why| Reply::KeyKept { name, why }));

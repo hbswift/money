@@ -29,6 +29,8 @@ impl App {
                 // press, or it would ask the moment it was locked.
                 let at_launch = !self.books.system_lock && self.books.locked.as_ref().is_some_and(|l| l.at_launch && l.name == name);
                 self.show_locked(name, color, icon, touch_id);
+                // Now and not at quit: a crash mustn't open the book again either.
+                self.remember_view_now();
                 if at_launch && touch_id {
                     self.log.line("touch-id", "the app started on a locked book a fingerprint opens: asking for one");
                     self.unlock_with_touch_id();
@@ -37,7 +39,6 @@ impl App {
             // The book stays open, with why.
             Reply::LockRefused { why, writes, .. } => self.lock_was_refused(why, writes),
             Reply::KeyKept { name, why } => {
-                self.remember_view_now();
                 self.notice = Some(format!(
                     "\u{201c}{name}\u{201d} is locked here, but Money couldn't remove its key from the Keychain ({why}). Money will also block automatic opening in this Mac’s preferences."
                 ));
@@ -85,7 +86,11 @@ impl App {
                 match result {
                     Ok(data) => {
                         self.books.delete = None;
+                        let unlocked = self.books.locked.as_ref().is_some_and(|l| l.name == name && !l.at_launch);
                         self.open_book(name, data);
+                        if unlocked {
+                            self.remember_view_now();
+                        }
                     }
                     Err(notice) => {
                         self.notice = Some(notice);
