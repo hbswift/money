@@ -9,6 +9,9 @@ hot = ["rune/hot"]
 [dependencies]
 rune = { git = "https://github.com/anomalyco/rune", rev = "60692252b953373ac66b1322550544fcb3999d4f", features = ["native-file-dialog"] }
 rune-kit = { git = "https://github.com/anomalyco/rune", rev = "60692252b953373ac66b1322550544fcb3999d4f", default-features = false, features = ["chart", "menu", "shell-layout", "table"] }
+# Updates of the app itself (src/updates): the feed, the signatures, the download and the swap.
+# No delta patches and no zstd: the payload is the release's ZIP.
+rune-update = { git = "https://github.com/anomalyco/rune", rev = "60692252b953373ac66b1322550544fcb3999d4f", default-features = false, features = ["ed25519", "in-app", "net"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip", "raw_value"] }
 serde_ignored = "0.1"
@@ -22,9 +25,12 @@ sha2 = { version = "0.10", default-features = false }
 base64 = { version = "0.22", default-features = false, features = ["alloc"] }
 getrandom = "0.3"
 zeroize = "1"
-# Price refresh (src/prices): a small blocking HTTP client with rustls, no system OpenSSL. The
-# app's only network access, on a button.
+# Price refresh (src/prices): a small blocking HTTP client with rustls, no system OpenSSL.
 ureq = { version = "2", default-features = false, features = ["tls"] }
+
+[dev-dependencies]
+# Tests sign releases with a key of their own and check them with the app's code.
+rune-update = { git = "https://github.com/anomalyco/rune", rev = "60692252b953373ac66b1322550544fcb3999d4f", default-features = false, features = ["manifest-sign"] }
 
 # macOS only: the Trash through NSFileManager (safe calls) and Touch ID
 # through LAContext (`src/books/touch_id.rs`, the crate's one module with `unsafe`).

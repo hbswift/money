@@ -1,0 +1,183 @@
+//! Where updates come from: the releases of `hbswift/money` on GitHub, read, checked and
+//! downloaded with Rune's `rune-update`.
+//!
+//! - **What is asked for:** `latest.json` of the newest release, and after the person presses
+//!   Download that release's ZIP. The requests name Money and its version (`Money/0.1.0`) and
+//!   nothing about the person, the Mac or their books.
+//! - **What is trusted:** only what [`PUBLIC_KEY`] signed. Money has no Developer ID, so macOS
+//!   can't vouch for a new copy; the Ed25519 signature is what does, and it is required. It
+//!   covers the app, the channel, the version, its sequence, the size and the SHA-256. The
+//!   sequence may never go down (kept in `updates.json` beside this Mac's preferences).
+//! - **What isn't signed:** the notes (`model::release` treats them as untrusted text) and the
+//!   download's address, which has to be in this project's releases.
+//!
+//! `UpdaterService`, the crate's own runner, goes from a check straight to the download. The
+//! owner wants the person between the two, so its parts are called here one at a time.
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use rune_update::config::UpdaterConfig;
+use rune_update::engine::UpdateEngine;
+use rune_update::feed::{FeedCandidate, FeedOutcome, StaticJsonFeed};
+use rune_update::model::{InstallKind, TargetArch, TargetOs, TargetPlatform, UpdateError, UpdateErrorKind};
+use rune_update::store::UpdateStore;
+use rune_update::transport::Transport;
+use rune_update::trust::{MacTeamPolicy, SignatureMode, TrustPolicy};
+
+use super::source::{PROJECT, Source};
+use crate::log::Log;
+use crate::model::release::{Notes, Offer, Version};
+use crate::model::updates::{Event, Trouble};
+
+/// What the releases are signed for (`scripts/release` passes the same three).
+pub const APP: &str = "money";
+pub const ARTIFACT: &str = "desktop";
+pub const CHANNEL: &str = "stable";
+/// The other half of the owner's signing key (docs/build.md, "Releasing").
+pub const PUBLIC_KEY: [u8; 32] = [0; 32];
+
+/// The app bundle being replaced: `mac.rs`, or a folder in tests.
+pub trait Bundle: Send + Sync {
+    /// Whether this copy of Money can be replaced where it is.
+    fn replaceable(&self) -> Result<(), Trouble>;
+    /// Downloads `candidate`'s payload, verifies it and keeps it ready.
+    fn stage(&self, engine: &UpdateEngine, candidate: &FeedCandidate, report: &dyn Fn(Event)) -> Result<(), Trouble>;
+    fn install(&self) -> Result<(), Trouble>;
+}
+
+pub struct Releases {
+    installed: Version,
+    engine: UpdateEngine,
+    bundle: Box<dyn Bundle>,
+    log: Log,
+    /// The bundle's work is one thing at a time.
+    working: Mutex<()>,
+}
+
+/// The updater's settings: a signature from `key` required, never a lower sequence, nothing by
+/// itself.
+pub fn config(installed: Version, key: [u8; 32], updates_dir: PathBuf) -> UpdaterConfig {
+    let mut config = UpdaterConfig::new("Money", installed.to_string())
+        .with_updates_dir(updates_dir)
+        .with_user_agent(format!("Money/{installed}"))
+        .with_manifest_timeout(Duration::from_secs(20))
+        .with_trust(TrustPolicy {
+            ed25519_public_keys: vec![key],
+            signature_mode: SignatureMode::Required,
+            enforce_monotonic_sequence: true,
+            // Ad-hoc signed: there is no Team ID to ask for.
+            mac_team: MacTeamPolicy::Disabled,
+            ..TrustPolicy::default()
+        });
+    config.bundle_id = crate::view_prefs::PREFS_ID.to_owned();
+    config.auto_check = false;
+    config.auto_install_on_ready = false;
+    config.install_on_quit = false;
+    // Prewarming runs the new app before the person has agreed to install it.
+    config.prewarm = false;
+    // The swap ends other processes of the old copy: never one that may have edits to save.
+    config.excluded_sibling_binaries = vec!["money".to_owned()];
+    config
+}
+
+/// The published manifest's address, and the checks on whose it is.
+pub fn feed() -> StaticJsonFeed {
+    StaticJsonFeed::new(format!("{PROJECT}/releases/latest/download/latest.json"))
+        .with_expected_identity(APP, ARTIFACT, CHANNEL)
+        // Only the format the release script writes, not the crate's looser flat one.
+        .with_require_rollout_percent(true)
+}
+
+fn platform() -> TargetPlatform {
+    TargetPlatform { os: TargetOs::Macos, arch: TargetArch::current().unwrap_or(TargetArch::Aarch64), install: InstallKind::MacosApp }
+}
+
+impl Releases {
+    pub fn new(installed: Version, config: UpdaterConfig, transport: Arc<dyn Transport>, store: Arc<dyn UpdateStore>, bundle: Box<dyn Bundle>, log: Log) -> Releases {
+        let engine = UpdateEngine::new(config, Arc::new(feed()), transport, store);
+        Releases { installed, engine, bundle, log, working: Mutex::new(()) }
+    }
+
+    /// The newest release after the installed one, its signature checked.
+    fn newest(&self) -> Result<Option<(Offer, FeedCandidate)>, Trouble> {
+        let outcome = self.engine.check_feed_required(platform(), &[]).map_err(|e| {
+            self.log.line("updates", format!("the check failed: {e}"));
+            trouble(&e)
+        })?;
+        let FeedOutcome::Available(candidate) = outcome else { return Ok(None) };
+        match self.offer(&candidate) {
+            Some(offer) => Ok(Some((offer, *candidate))),
+            None => {
+                self.log.line("updates", "the release is signed but isn't one of Money's: refused");
+                Err(Trouble::Signature)
+            }
+        }
+    }
+
+    /// The release as the app shows it; `None` for one the release script can't have made.
+    fn offer(&self, candidate: &FeedCandidate) -> Option<Offer> {
+        let version = Version::parse(&candidate.offer.version)?;
+        let payload = candidate.offer.payload.as_ref()?;
+        let ours = payload.url.starts_with(&format!("{PROJECT}/releases/download/")) && candidate.offer.sequence == Some(version.sequence());
+        ours.then(|| Offer {
+            version,
+            size: payload.size,
+            digest: payload.checksum.to_hex(),
+            notes: Notes::parse(candidate.offer.notes.as_deref().unwrap_or_default(), self.installed, version),
+        })
+    }
+}
+
+impl Source for Releases {
+    fn check(&self) -> Result<Option<Offer>, Trouble> {
+        let _one = self.working.lock().unwrap_or_else(PoisonError::into_inner);
+        let found = self.newest()?.map(|(offer, _)| offer);
+        self.log.line("updates", match &found {
+            Some(offer) => format!("checked: {} is available", offer.version),
+            None => format!("checked: {} is the newest", self.installed),
+        });
+        Ok(found)
+    }
+
+    fn download(&self, offer: &Offer, report: &dyn Fn(Event)) -> Event {
+        let _one = self.working.lock().unwrap_or_else(PoisonError::into_inner);
+        // The feed is asked again: what was offered may have been replaced since.
+        let candidate = match self.newest() {
+            Err(why) => return Event::Failed(why),
+            Ok(None) => return Event::Moved(None),
+            Ok(Some((now, _))) if !now.same_release(offer) => return Event::Moved(Some(now)),
+            Ok(Some((_, candidate))) => candidate,
+        };
+        let staged = self.bundle.replaceable().and_then(|()| self.bundle.stage(&self.engine, &candidate, report));
+        match staged {
+            Ok(()) => {
+                self.log.line("updates", format!("{} is downloaded and verified", offer.version));
+                Event::Staged
+            }
+            Err(why) => {
+                self.log.line("updates", format!("{} wasn't downloaded ({why:?})", offer.version));
+                Event::Failed(why)
+            }
+        }
+    }
+
+    fn install(&self) -> Result<(), Trouble> {
+        let _one = self.working.lock().unwrap_or_else(PoisonError::into_inner);
+        self.bundle.replaceable()?;
+        self.bundle.install()
+    }
+}
+
+/// What an error of the updater's means for the person: something untrustworthy, or no answer.
+pub fn trouble(e: &UpdateError) -> Trouble {
+    match e.kind() {
+        UpdateErrorKind::Verification(_) | UpdateErrorKind::DowngradeRejected { .. } | UpdateErrorKind::EquivocationRejected { .. } => Trouble::Signature,
+        _ => Trouble::Network,
+    }
+}
+
+#[cfg(test)]
+#[path = "github_tests.rs"]
+mod tests;

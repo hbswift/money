@@ -133,3 +133,5 @@ pub static CLOSE_SMALL: Icon = Icon {
     view: 10.0,
     body: r#"<path d="M2.5 2.5L7.5 7.5M7.5 2.5L2.5 7.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>"#,
 };
+outline!(RESTART, r#"<path d="M20 9A8 8 0 1 0 11 20M20 3v6h-6"/>"#);
+outline!(EXTERNAL, r#"<path d="M8 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3M14 3h7v7M21 3 10 14"/>"#);

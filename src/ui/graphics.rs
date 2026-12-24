@@ -1,6 +1,19 @@
 //! Small pictures of numbers: a bar split into parts, a sparkline, a row of mini bars.
 
-use rune::{Color, El, Shape, canvas, el, row};
+use std::sync::OnceLock;
+
+use rune::{Color, El, Pixels, Shape, canvas, el, row};
+
+/// The same icon_128.png that packaging/icon/make_icon.py puts in Money.icns.
+/// What it stands beside names the app, so the image is decorative.
+pub fn app_icon(side: f32) -> El {
+    static ICON: OnceLock<Pixels> = OnceLock::new();
+    let pixels = ICON.get_or_init(|| {
+        let (w, h, rgba) = rune::image::png_rgba_bytes(include_bytes!("../../assets/Money-128.png")).expect("embedded Money icon");
+        Pixels::from_rgba(w, h, rgba)
+    });
+    el().size(side, side).pixels(pixels).a11y_hidden()
+}
 
 /// A bar `h` points tall split into parts by `ratios` (each 0–1), each its own colour, with a
 /// hairline gap between. Parts too thin to see still show as a sliver.

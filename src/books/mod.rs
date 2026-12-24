@@ -220,7 +220,12 @@ impl Ui {
     /// A book dialog is open, a book job is under way, the lock screen or a newer Money's
     /// unreadable book is on screen: menu commands wait.
     pub fn dialog_open(&self) -> bool {
-        self.new_book.is_some() || self.import.is_some() || self.rename.is_some() || self.delete.is_some() || self.busy.is_some()
-            || self.locked.is_some() || self.password_form.is_some() || self.touch_id_offer.is_some() || self.newer.is_some()
+        self.form_open() || self.busy.is_some() || self.locked.is_some() || self.newer.is_some()
+    }
+
+    /// Whether one of the book dialogs is open.
+    pub fn form_open(&self) -> bool {
+        self.new_book.is_some() || self.import.is_some() || self.rename.is_some() || self.delete.is_some()
+            || self.password_form.is_some() || self.touch_id_offer.is_some()
     }
 }

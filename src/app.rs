@@ -107,6 +107,11 @@ pub struct App {
     pub prices: crate::prices::Ui,
     pub price_source: Option<std::sync::Arc<dyn crate::prices::Source>>,
 
+    /// Updates of Money itself, and where they come from (`None` in scenes and in tests that
+    /// bring none; only `main` supplies GitHub).
+    pub updates: crate::updates::Ui,
+    pub update_source: Option<std::sync::Arc<dyn crate::updates::Source>>,
+
     pub(crate) store: Option<Store>,
     waker: Option<rune::Waker>,
     dirty: bool,
@@ -156,6 +161,8 @@ impl App {
             gallery: Default::default(),
             prices: Default::default(),
             price_source: None,
+            updates: Default::default(),
+            update_source: None,
             store,
             waker: None,
             dirty: false,

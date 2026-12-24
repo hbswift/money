@@ -40,6 +40,7 @@ mod pay;
 mod prices;
 mod projections;
 mod retirement;
+mod updates;
 
 use rune::AppSpec;
 
@@ -69,6 +70,7 @@ fn scenes() -> Vec<Scene> {
     all.extend_from_slice(backups::SCENES);
     all.extend_from_slice(books::scenes::SCENES);
     all.extend_from_slice(goto::SCENES);
+    all.extend_from_slice(updates::scenes::SCENES);
     all.extend_from_slice(ui::gallery::SCENES);
     all
 }
@@ -81,7 +83,13 @@ pub fn spec() -> AppSpec<App> {
         fonts: &[include_bytes!("../assets/InterVariable.ttf")],
         min_size: Some(shell::MIN_WINDOW_SIZE),
         scenes: scenes().leak(),
-        setup: Some(|s, waker| s.set_waker(waker)),
+        setup: Some(|s, waker| {
+            s.set_waker(waker);
+            // Once per launch, now that its answer can wake the window. Scenes have no source.
+            if s.update_source.is_some() {
+                s.updates_at_launch();
+            }
+        }),
         // A switch of screen, page or view lands in the frame it was made in (`instant`). A
         // switch seen before `App::poll` runs was left by a handler that didn't land it itself
         // (counted: tests keep the count at 0); one after it came from a store reply.
@@ -90,7 +98,7 @@ pub fn spec() -> AppSpec<App> {
                 s.unlanded += 1;
                 tx.instant();
             }
-            let changed = s.poll() | s.poll_recovery(tx);
+            let changed = s.poll() | s.poll_recovery(tx) | s.poll_updates(tx);
             s.schedule_lock_wake(tx);
             if s.page_switched() {
                 tx.instant();
@@ -126,8 +134,8 @@ pub fn rune_app_for(size: ui::theme::TextSize, appearance: ui::theme::Appearance
                 tx.cancel_pointer();
             }
         })
-        .on_close_request(|s, _| if s.may_exit() { rune::CloseResponse::Close } else { rune::CloseResponse::Defer })
-        .on_quit_request(|s, _| if s.may_exit() { rune::QuitResponse::Quit } else { rune::QuitResponse::Defer })
+        .on_close_request(|s, _| if s.may_quit() { rune::CloseResponse::Close } else { rune::CloseResponse::Defer })
+        .on_quit_request(|s, _| if s.may_quit() { rune::QuitResponse::Quit } else { rune::QuitResponse::Defer })
         .on_quit(|s, _| s.finish_quit())
         .on_placement(|s, placement, _| {
             s.placement = Some(placement);
@@ -172,6 +180,9 @@ fn start_log(view: &view_prefs::ViewPrefs, root: Option<&std::path::Path>, owns_
 static HELD: std::sync::OnceLock<books::single::DataLock> = std::sync::OnceLock::new();
 
 fn main() {
+    // Before anything else: this may be the helper that installs an update.
+    #[cfg(target_os = "macos")]
+    updates::mac::at_launch();
     #[cfg(target_os = "macos")]
     rune::prewarm_gpu();
     if rune::is_headless() {
@@ -249,8 +260,12 @@ fn main() {
         a.log = log;
         view.apply(&mut a);
         a.remember_view = true;
-        // The one way out to the network, and only the real app has it.
+        // The two ways out to the network, and only the real app has them.
         a.price_source = Some(std::sync::Arc::new(prices::source::Online));
+        #[cfg(target_os = "macos")]
+        {
+            a.update_source = updates::mac::online(a.updates.installed, a.log.clone());
+        }
         a.arm_lock_timer();
         a
     });

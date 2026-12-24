@@ -60,6 +60,9 @@ pub struct ViewPrefs {
     /// Books saved at the last quit without a backup of the version they replaced: said once
     /// at this launch.
     pub unkept: Vec<String>,
+    /// The version being installed when the app last quit (`updates`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub installing: Option<String>,
 }
 
 impl ToPrefsValue for ViewPrefs {
@@ -215,6 +218,7 @@ impl ViewPrefs {
             touch_id_asked_plain: app.books.touch_id_asked_plain.clone(),
             appearance: Some(app.appearance.id().to_owned()),
             text_size: Some(app.text_size.id().to_owned()),
+            installing: app.updates.installing.clone(),
             ..ViewPrefs::default()
         };
         {
@@ -250,6 +254,7 @@ impl ViewPrefs {
         app.books.touch_id_asked_plain = self.touch_id_asked_plain.clone();
         app.appearance = self.appearance();
         app.text_size = self.text_size();
+        app.updates.installing = self.installing.clone();
         // The note shows only over the book it's about (renamed since? then it was seen).
         if app.books.note.is_none() {
             app.books.note = self.note.clone().filter(|n| app.books.list.iter().any(|b| &b.name == n));
