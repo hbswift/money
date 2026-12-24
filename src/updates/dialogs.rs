@@ -7,7 +7,7 @@ use rune_kit::{Button, ButtonVariant, Dialog as KitDialog, IconButton, IconButto
 use super::{Card, Dialog, Strip, Unfinished, source, words};
 use crate::app::App;
 use crate::model::release::{Changes, Notes};
-use crate::model::updates::{Failure, Last, Phase};
+use crate::model::updates::{Action, Failure, Last, Phase};
 use crate::ui::{buttons, graphics, icons, theme};
 
 /// What each release after the installed one changed, newest first, in a region that scrolls
@@ -99,13 +99,16 @@ fn sheet(s: &App, k: &Kit, max_h: f32) -> Option<Sheet> {
     let using = format!("You\u{2019}re using Money {installed}.");
     let plain = |title: String, words: String, cancel, confirm| Sheet { title, words, icon: false, body: None, width: 452.0, cancel, confirm };
     if let Some(Dialog::Unfinished(what)) = s.updates.dialog {
-        let (words, back) = match what {
-            Unfinished::Bill => ("Finish or cancel the open bill before restarting Money.", "Return to bill"),
-            Unfinished::Edit => ("Finish or cancel the open edit before restarting Money.", "Return to edit"),
-            Unfinished::FirstBook => ("Create your book, or clear what you typed, before restarting Money.", "Return to book"),
-            Unfinished::Password => ("Unlock the book, or clear the password, before restarting Money.", "Return to password"),
+        // "Quit Money" asks too, and isn't a restart.
+        let doing = if s.updates.phase.action() == Some(Action::Explain) { "quitting" } else { "restarting" };
+        let (first, back) = match what {
+            Unfinished::Bill => ("Finish or cancel the open bill", "Return to bill"),
+            Unfinished::Edit => ("Finish or cancel the open edit", "Return to edit"),
+            Unfinished::FirstBook => ("Create your book, or clear what you typed,", "Return to book"),
+            Unfinished::Password => ("Unlock the book, or clear the password,", "Return to password"),
         };
-        return Some(plain("Finish your edit first".into(), words.into(), back, None));
+        let words = format!("{first} before {doing} Money.");
+        return Some(plain("Finish your edit first".into(), words, back, None));
     }
     s.updates.dialog?;
     let notes = |o: &crate::model::release::Offer| notes(k, &o.notes, max_h);

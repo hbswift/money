@@ -1717,6 +1717,9 @@ from the numbered checks. Nothing here has been seen on a Mac yet.
   (macOS then runs it from a hidden folder): "Move Money to Applications". A copy macOS runs from
   ~/Downloads itself updates in place. Drag Money to another folder while it is open, then Download:
   "Money was moved or replaced while it was open".
+- **Another version in its place.** With an update downloaded, move the running Money.app aside in
+  Terminal and put a copy of a different version there under the same name, then Restart and install.
+  The same words, and the copy put there is untouched (`defaults read` its version).
   Then as a user who can't write to /Applications: "Money couldn’t install the update", before
   anything is downloaded.
 - **A failed save.** Make Books unwritable, edit, and press Restart and install. The quit dialog

@@ -216,6 +216,8 @@ impl App {
                 tx.instant();
             }
             Action::Confirm | Action::Explain => {
+                // "Retry install" asks the question again, not the failure it was dismissed from.
+                self.move_update(Event::AskAgain);
                 self.open_update_dialog(Dialog::Status);
                 if from == From::Footer {
                     self.updates.card = Card::Returning;

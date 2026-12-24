@@ -220,7 +220,9 @@ The rules themselves are in [AGENTS.md](../AGENTS.md), under "Data rules".
   source keeps its "fetched" day, so a rerun gives no diff.
 - **Updates** (`src/updates/`) keep nothing in the data folder. `updates.json`, beside
   `prefs.json` in `~/Library/Application Support/local.money.app/`, holds the highest release
-  sequence seen, which stops an older release being offered as new. A download is unpacked and
+  sequence seen, which stops an older release being offered as new. If that file is ever damaged,
+  every check fails as if GitHub couldn't be reached, and the log says `corrupt updater store`:
+  quit Money and delete it. A download is unpacked and
   verified in `~/Library/Caches/local.money.app/Updates/` (or beside Money when it is on another
   disk) and stays there until it is installed or replaced. `prefs.json` has `installing` from the
   quit that installs until the next launch has compared it with its own version.

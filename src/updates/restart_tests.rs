@@ -53,7 +53,7 @@ fn quitting_to_move_the_app_waits_for_an_open_bill() {
     bench.click("updates/dialog/confirm");
     bench.say(Say::Download(Event::Failed(Trouble::WrongPlace)));
     bench.click("updates/dialog/confirm");
-    assert!(bench.shows("Finish or cancel the open bill before restarting Money."));
+    assert!(bench.shows("Finish or cancel the open bill before quitting Money."));
     assert!(bench.rt.state.expenses.form.is_some());
     assert!(!bench.rt.state.exit.approved);
 }
@@ -78,6 +78,12 @@ fn an_install_that_cant_start_opens_the_window_again() {
             // Asked again before the next try.
             bench.click("updates/dialog/confirm");
             assert_eq!(bench.asked().iter().filter(|a| *a == "install").count(), 1);
+            assert!(bench.shows("Install update 0.2.0 and restart Money?"));
+            // Or dismissed, and taken up later from the button.
+            bench.click("updates/dialog/confirm");
+            bench.say(Say::Install(Err(why)));
+            bench.click("updates/dialog/cancel");
+            bench.click("updates/button");
             assert!(bench.shows("Install update 0.2.0 and restart Money?"));
         }
     }

@@ -102,8 +102,8 @@ impl Bundle for App {
         })?;
         // Replaced since this copy started (by hand, or by another copy's update): what is there
         // may be newer than what would be installed.
-        let there = read_plist_identity(&app).ok().map(|(_, version)| version);
-        if there.as_deref() == Some(self.installed.to_string().as_str()) {
+        let there = read_plist_identity(&app).ok();
+        if there == Some((PREFS_ID.to_owned(), self.installed.to_string())) {
             return Ok(());
         }
         self.note("nothing is installed over another Money", &format!("in its place is {there:?}, not the one running"));

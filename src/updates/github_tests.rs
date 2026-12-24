@@ -303,13 +303,14 @@ fn the_release_just_made_verifies_with_the_apps_own_key() {
     let dir = TempDir::new("release");
     let config = config(v("0.0.0"), &PUBLIC_KEYS[..1], dir.0.clone());
     let store = Arc::new(FileUpdateStore::new(dir.0.join("updates.json")));
-    let engine = UpdateEngine::new(config.clone(), Arc::new(feed()), hub.clone(), store.clone());
-    for arch in [TargetArch::Aarch64, TargetArch::X86_64] {
-        let outcome = engine.check_feed_required(TargetPlatform { arch, ..platform() }, &[]).unwrap();
-        assert!(matches!(outcome, FeedOutcome::Available(_)), "{arch:?}");
-    }
     let bundle = Box::new(Folder { dir: dir.0.join("staged"), trouble: None });
     let money = Releases::new(v("0.0.0"), config, hub, store, bundle, Log::memory());
+    // Each processor has an entry of its own, and either could be the wrong one.
+    for arch in [TargetArch::Aarch64, TargetArch::X86_64] {
+        let outcome = money.engine.check_feed_required(TargetPlatform { arch, ..platform() }, &[]).unwrap();
+        let FeedOutcome::Available(candidate) = outcome else { panic!("nothing for {arch:?}") };
+        assert!(money.offer(&candidate).is_some(), "{arch:?}'s entry isn't this release's ZIP");
+    }
     let offer = money.check().unwrap().unwrap();
     assert_eq!(offer.version, v(version));
     assert!(!offer.notes.releases.is_empty() && offer.notes.published.is_some());
