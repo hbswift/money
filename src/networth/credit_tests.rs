@@ -267,6 +267,18 @@ fn over_the_limit_is_red_and_at_it_is_not() {
 }
 
 #[test]
+fn a_huge_limit_is_short_on_screen_and_whole_when_read_out() {
+    let mut data = cards(None);
+    let visa = data.accounts.iter().find(|a| a.name == "Visa Signature").map(|a| a.id).unwrap_or_default();
+    data.set_credit_limit(visa, Some(Money::from_units(12_000_000_000)));
+    let rt = shown(data);
+    let drawn: Vec<_> = rt.elements().iter().filter_map(|e| e.text.clone()).collect();
+    assert!(drawn.iter().any(|t| t == "of $12B used"), "{drawn:?}");
+    let band = said(&rt, "networth/overview/credit/utilization");
+    assert_eq!(band.as_deref(), Some("Total utilization: 0.0% of $12,000,010,000.00 used"));
+}
+
+#[test]
 fn deleting_a_card_says_its_limit_goes_too() {
     let mut rt = shown(cards(None));
     let store = account(&rt, "Store card").id;

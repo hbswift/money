@@ -35,13 +35,16 @@ pub fn band(s: &App, k: &Kit, layout: Layout, on: Date) -> Option<El> {
     let total = match summary.utilization {
         Some(u) => {
             // Short of the total limit, the percentage says which part of it it covers.
-            let part = (u.limit != summary.total_limit).then(|| format!("of {} used", u.limit.format(sym)));
+            let part = (u.limit != summary.total_limit).then(|| {
+                let of = |amount: String| format!("of {amount} used");
+                (of(MoneyText::new(u.limit, sym).compact_if_huge().shown()), of(u.limit.format(sym)))
+            });
             let said = format!("Total utilization: {}", percentage(u));
-            total.label(part.iter().fold(said, |said, part| format!("{said} {part}")))
+            total.label(part.iter().fold(said, |said, (_, full)| format!("{said} {full}")))
                 .child(row().w_full().flex_wrap().gaps(2.0, 7.0).items_center()
                     .child(label("Total utilization").grow(1.0))
                     .child(share(k, u))
-                    .children(part.as_deref().map(label)))
+                    .children(part.map(|(shown, full)| label(&shown).label(full))))
                 .child(meter(k, s, u.used, u.limit, 8.0).a11y_hidden())
         }
         None => total.gap(2.0).label("Total utilization: unavailable")
