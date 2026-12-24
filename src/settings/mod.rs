@@ -260,7 +260,7 @@ fn this_book(s: &App, k: &Kit, layer: &mut Vec<El>, pad: f32) -> El {
         .children((!s.folder_read_only()).then(|| line(k, pad, "settings/book-backups", "Backups", crate::backups::settings_lines::book_line(s, k))))
 }
 
-/// All books' "Last changed": "Today, 12:44 PM" is its longest.
+/// All books' "Last changed": "Today, 10:44 AM" is its longest.
 const CHANGED_W: f32 = 112.0;
 
 /// `roomy`: the page is wide enough for the size and date columns too. Near the smallest

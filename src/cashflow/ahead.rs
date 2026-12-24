@@ -275,7 +275,7 @@ fn spending_bar(
     };
     let measure = |t: &str| rune::text::measure(t, &[], style, None).0.ceil();
     let pad_x = k.metrics.field.unwrap_or_else(|| rune_kit::FieldMetrics::kit(k)).padding_x;
-    let space = (input_w - 2.0 * pad_x - 9.0 - measure(&shown)).max(measure(crate::ui::leading_symbol(sym, &draft.edit.text)));
+    let space = (input_w - 2.0 * pad_x - 9.0 - measure(&shown)).max(crate::ui::symbol_room(sym, &draft.edit.text, style));
     let prefix = crate::ui::symbol_before(k, sym, &draft.edit.text, style).w(space);
 
     let input = TextInput::new(&draft.edit)

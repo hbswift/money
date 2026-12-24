@@ -142,6 +142,12 @@ pub fn symbol_before(k: &Kit, symbol: &str, typed: &str, style: rune::TextStyle)
     text(shown.to_owned()).font(style).color(k.c.text_muted)
 }
 
+/// The least width of [`symbol_before`] where the digits end at the field's edge: the symbol's,
+/// and none of a narrow field's room once the amount has one of its own.
+pub fn symbol_room(symbol: &str, typed: &str, style: rune::TextStyle) -> f32 {
+    if has_symbol(typed, symbol) { 0.0 } else { rune::text::measure(symbol, &[], style, None).0.ceil() }
+}
+
 /// A labelled amount field showing the currency symbol and its draft's error.
 ///
 /// ```ignore
@@ -238,7 +244,7 @@ impl<'a> AmountField<'a> {
             let contents = if self.draft.edit.text.is_empty() { self.placeholder.clone() } else { crate::model::grouping::drawn(&self.draft.edit.text) };
             let measure = |t: &str| rune::text::measure(t, &[], style, None).0.ceil();
             let space = width - 2.0 * k.metrics.field.unwrap_or_else(|| rune_kit::FieldMetrics::kit(k)).padding_x - 9.0 - measure(&contents);
-            prefix.w(space.max(measure(leading_symbol(self.symbol, &self.draft.edit.text))))
+            prefix.w(space.max(symbol_room(self.symbol, &self.draft.edit.text, style)))
         } else { prefix.pl(8.0) };
         let mut input = TextInput::new(&self.draft.edit)
             .label(self.label.clone())

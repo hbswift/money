@@ -389,8 +389,8 @@ fn a_books_name_is_cut_only_when_its_row_is_full() {
         setup(&mut app);
         app.sidebar.set_open(open);
         // The longest "Last changed": today, at a two-digit hour.
-        let noon = app.today.naive().and_hms_opt(12, 44, 0).and_then(|t| t.and_local_timezone(chrono::Local).single()).unwrap_or_else(|| panic!("noon"));
-        app.books.list[0].modified = Some(noon.into());
+        let morning = app.today.naive().and_hms_opt(10, 44, 0).and_then(|t| t.and_local_timezone(chrono::Local).single()).unwrap_or_else(|| panic!("the morning"));
+        app.books.list[0].modified = Some(morning.into());
         let mut rt = crate::rune_app().init(move || app).headless_runtime((width, 1800.0), rune::Env::new(false, 1.0));
         rt.frame(0.0);
         frames(&mut rt, 3);
@@ -402,7 +402,8 @@ fn a_books_name_is_cut_only_when_its_row_is_full() {
         }
         let changed = of("Last changed");
         assert_eq!(changed.is_some(), width != 1107.0 && width != 860.0, "every column at {width}");
-        if let (Some(heading), Some(value)) = (changed, of("Today, 12:44 PM")) {
+        if let Some(heading) = changed {
+            let value = of("Today, 10:44 AM").unwrap_or_else(|| panic!("the time at {width}"));
             assert!(!value.text_cut && (heading.rect[0] - value.rect[0]).abs() < 0.5, "Last changed at {width}");
             assert!(of("File").is_some_and(|e| (e.rect[0] - all.iter().find(|f| f.text.as_deref() == Some("Old accounts.json")).map_or(0.0, |f| f.rect[0] - 4.0)).abs() < 0.5), "File at {width}");
         }
@@ -417,4 +418,23 @@ fn a_books_name_is_cut_only_when_its_row_is_full() {
             assert!(long.text_cut, "a very long one is still cut");
         }
     }
+}
+
+/// With no other book to open no row has an Open button, and the names have its room too.
+#[test]
+fn a_book_on_its_own_has_the_room_of_the_open_button() {
+    let mut app = crate::books::scenes::family(Route::Settings);
+    app.books.list.truncate(1);
+    app.books.list[0].name = "Demo household and a little more".into();
+    app.book = Some(app.books.list[0].name.clone());
+    let mut rt = crate::rune_app().init(move || app).headless_runtime((1110.0, 1800.0), rune::Env::new(false, 1.0));
+    rt.frame(0.0);
+    frames(&mut rt, 3);
+    let all = rt.elements();
+    let of = |key: &str| all.iter().find(|e| e.key.as_deref() == Some(&format!("settings/books{key}"))).map(|e| e.rect).unwrap_or_else(|| panic!("{key}"));
+    let card = of("");
+    let in_card = |words: &str| all.iter().find(|e| e.text.as_deref() == Some(words) && e.rect[0] >= card[0] && e.rect[1] > card[1]).unwrap_or_else(|| panic!("{words}"));
+    assert!(!in_card("Demo household and a little more").text_cut);
+    let (heading, rename) = (in_card("Last changed").rect, of("/Demo household and a little more/rename"));
+    assert!(heading[0] + heading[2] + 12.0 <= rename[0] + 0.5, "{rename:?} clear of {heading:?}");
 }

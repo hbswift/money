@@ -88,6 +88,9 @@ fn types_a_symbol(scene: &str, key: &str, code: &str, symbol: &str) {
     rt.key(KeyEvent { key: Key::Command('a'), mods: Mods::CMD });
     type_text(&mut rt, &format!("1234.5{symbol}"));
     assert!(!grey(&rt, symbol), "{what}: 1234.5{symbol}");
+    let all = rt.elements();
+    let input = all.iter().find(|e| e.role == "textbox" && e.focused).unwrap_or_else(|| panic!("the focus stays"));
+    assert!(input.text_size.is_some_and(|size| size[0] <= input.rect[2] + 0.5), "{what}: whole in its field, {:?} in {:?}", input.text_size, input.rect);
     assert_eq!(focused_key(&rt), focus, "{what}: focus");
 }
 
