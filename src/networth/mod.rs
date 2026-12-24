@@ -25,6 +25,7 @@ mod add_account;
 mod cells;
 pub(super) mod choices;
 mod choices_view;
+mod credit;
 mod edit_account;
 mod history;
 mod holding_cost;
@@ -33,6 +34,8 @@ mod holdings;
 pub mod link_question;
 #[cfg(test)]
 mod approval_tests;
+#[cfg(test)]
+mod credit_tests;
 #[cfg(test)]
 mod link_question_tests;
 mod overview;
@@ -54,6 +57,7 @@ mod scenes;
 pub mod scenes_overview;
 pub mod scenes_saved;
 pub mod scenes_holdings;
+pub mod scenes_credit;
 mod summary;
 mod table;
 #[cfg(test)]

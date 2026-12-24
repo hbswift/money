@@ -2,7 +2,7 @@
 //! balance over time, and (for an asset) what it holds (`holdings.rs`).
 //!
 //! Keys: `networth/account/back`, `…/edit`, `…/add-holding`, `…/summary`, `…/balance`,
-//! `…/in-holdings`, `…/unallocated`, `…/chart`.
+//! `…/in-holdings`, `…/unallocated`, `…/chart`; `credit.rs` has a card's.
 
 use rune::{El, Tx, col, row, text};
 use rune_kit::Kit;
@@ -92,7 +92,8 @@ fn summary(s: &App, k: &Kit, a: &Account, width: f32) -> El {
         let none = col()
             .gap(6.0)
             .child(text("No balance recorded yet").font(CARD_LABEL).color(k.c.text_base))
-            .child(text("Record it with Update balances; this page then shows how it moves.").font(k.ty.ui).color(k.c.text_muted).wrap());
+            .child(text("Record it with Update balances; this page then shows how it moves.").font(k.ty.ui).color(k.c.text_muted).wrap())
+            .children(super::credit::rows(s, k, a));
         return card(k).key("networth/account/summary").px(24.0).py(18.0).child(none);
     };
     let mut line = row().w_full().gap(8.0).items_center().flex_wrap().min_h(22.0);
@@ -118,7 +119,8 @@ fn summary(s: &App, k: &Kit, a: &Account, width: f32) -> El {
         .child(text(label.clone()).font(theme::body(14.0, 500.0, 19.0)).color(k.c.text_muted))
         .child(headline_label(k, Some(balance), &said, &short, left_w, 41.0)
             .key("networth/account/balance").label(format!("{label}: {said}")).mt(8.0))
-        .child(line.mt(4.0).mb(20.0));
+        .child(line.mt(4.0).mb(20.0))
+        .children(super::credit::rows(s, k, a));
     let al = d.allocation(a.id);
     if al.holdings > 0 {
         let n = al.holdings;

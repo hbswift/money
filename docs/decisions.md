@@ -204,6 +204,17 @@ What the owner decided, when, and what it replaced. Change none of it without as
   5. **⇧⌘L is Lock Now.**
   6. **Buttons and links in the window don't end in "…"**; menus still do.
 
+- **Credit card limits and utilization** (the owner's calls, 23 December 2026; raises `LEVEL`
+  from 8 to 9; [spec](spec/net-worth.md)):
+  1. **Placement:** a "Credit cards" band on Net worth's Overview for the total, and each card's
+     own figures on its page ("draft A"). A per-card table and rings were the drafts not chosen.
+  2. **The latest snapshot only.** A card whose newest balance is older has no utilization until
+     it is recorded again.
+  3. **A partial percentage is shown,** saying what it covers, rather than withheld until every
+     card with a limit has a balance. The total limit still adds every limit.
+  4. **Red above the limit, not at it,** for a card and for the total, decided from cents. There
+     are no other thresholds or alerts.
+
 - **Rune is pinned to `60692252b953`** (the owner's call, 23 December 2026: "the very latest
   commit"; it was `8aed060e62bc`). By then Rune had replaced wgpu, winit, parley, taffy,
   AccessKit and rfd with crates of its own, so nothing is patched any more. Money looks and

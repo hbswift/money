@@ -192,12 +192,12 @@ fn parse_share_bps_and_formatting() {
 }
 
 #[test]
-fn wire_format_level_8_omits_defaults_and_rejects_invalid_splits() {
-    assert_eq!(LEVEL, 8);
+fn wire_format_omits_defaults_and_rejects_invalid_splits() {
+    assert_eq!(LEVEL, 9);
     let d = Data::new_file();
     let json = serde_json::to_string(&d).unwrap();
     assert!(!json.contains("breakdown"));
-    assert!(json.contains("\"level\":8"));
+    assert!(json.contains("\"level\":9"));
 
     let mut d = Data::new_file();
     let brk = d.add_account("Brokerage", AccountCategory::Investment);
@@ -220,7 +220,7 @@ fn wire_format_level_8_omits_defaults_and_rejects_invalid_splits() {
     let round = parse(serde_json::to_string(&d).unwrap().as_bytes()).unwrap();
     assert_eq!(round, d);
 
-    // Invalid same-class split is rejected as Damaged at level 8 and Newer at level 9.
+    // Invalid same-class split is rejected as Damaged at this level and Newer at the next.
     let mut bad = val.clone();
     bad["accounts"][0]["breakdown"] = serde_json::json!({"split": {"second_class": "taxable", "share_bps": 5000}});
     assert!(matches!(parse(bad.to_string().as_bytes()), Err(ReadError::Damaged(_))));
@@ -239,7 +239,7 @@ fn wire_format_level_8_omits_defaults_and_rejects_invalid_splits() {
     bad_debt["accounts"][0]["breakdown"] = serde_json::json!({"asset_class": "cash"});
     assert!(matches!(parse(bad_debt.to_string().as_bytes()), Err(ReadError::Damaged(_))));
 
-    // Unknown key inside breakdown is caught by serde_ignored at level 8.
+    // Unknown key inside breakdown is caught by serde_ignored.
     let mut extra_key = val.clone();
     extra_key["accounts"][0]["breakdown"] = serde_json::json!({"starts_at": "investable", "future_flag": true});
     assert!(matches!(parse(extra_key.to_string().as_bytes()), Err(ReadError::Damaged(_))));

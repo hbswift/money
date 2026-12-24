@@ -106,6 +106,9 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, layout: crate::ui::Layout, re
 
     let debt_line = report.debt_summary(sym);
 
+    let rule = || el().w_full().h(1.0).fill(k.c.border_weak).a11y_hidden();
+    let credit = super::credit::band(s, k, layout, report.date);
+
     let tiers = tier_strip(s, k, layer, report, layout, !is_latest, &debt_line);
     if layout.wide() {
         let left_w = super::summary::column(layout);
@@ -116,7 +119,8 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, layout: crate::ui::Layout, re
         let policy = col().key("networth/overview/policy").gap(6.0)
             .child(text(debt_line).font(k.ty.ui).color(k.c.text_base).wrap())
             .child(text(report.customized_label()).font(k.ty.small).color(k.c.text_muted));
-        let left = figures.child(tiers).child(policy);
+        let left = figures.child(tiers).child(policy)
+            .children(credit.map(|band| col().w_full().gap(layout.gap()).child(rule()).child(band)));
         let right = asset_breakdown(s, k, layer, report, layout, compact);
         return sections.gap(layout.gap()).child(layout.columns(left, left_w, right));
     }
@@ -134,8 +138,10 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, layout: crate::ui::Layout, re
     }
     sections = sections.child(policy_row);
 
-    // Divider rule.
-    sections = sections.child(el().w_full().h(1.0).fill(k.c.border_weak).a11y_hidden());
+    sections = sections.child(rule());
+    if let Some(band) = credit {
+        sections = sections.child(band.py(if compact { 5.0 } else { 6.0 })).child(rule());
+    }
 
     // Asset class breakdown (or empty state when no positive assets).
     sections = sections.child(asset_breakdown(s, k, layer, report, layout, compact));

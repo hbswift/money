@@ -204,7 +204,7 @@ fn an_account_can_start_below_zero_and_a_debt_in_credit_reads_as_a_credit() {
         tx.focus("networth/add/balance", false);
     });
     frames(&mut rt, 2);
-    assert!(shows_text(&rt.accessibility_json(), "a card paid over is a negative one"), "the field says a negative amount is welcome");
+    assert!(shows_text(&rt.accessibility_json(), "Use a minus sign for a credit."), "the field says a negative amount is welcome");
     type_text(&mut rt, "-45.10");
     press(&mut rt, Key::Enter);
     frames(&mut rt, 3);

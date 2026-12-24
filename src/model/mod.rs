@@ -9,6 +9,7 @@ pub mod budgets;
 mod balances;
 pub mod book;
 pub mod coins;
+pub mod credit;
 pub mod csv;
 pub mod currency;
 mod date;
@@ -84,8 +85,8 @@ pub const VERSION: u32 = 2;
 /// (`InvestPlan::start`); 6: recurring income schedules (`income_schedules`) and a receipt's
 /// `scheduled_origin`; 7: an income schedule's remembered Pay origin
 /// (`IncomeSchedule::pay_link`); 8: optional Net worth › Overview overrides per account
-/// (`Account::breakdown`).
-pub const LEVEL: u32 = 8;
+/// (`Account::breakdown`); 9: a credit card's limit (`Account::credit_limit`).
+pub const LEVEL: u32 = 9;
 
 /// The whole saved document.
 ///
@@ -315,6 +316,7 @@ impl Data {
         }
         for a in &mut self.accounts {
             a.normalize_breakdown();
+            a.normalize_credit_limit();
         }
         for s in &mut self.snapshots {
             s.keep_last_balances();

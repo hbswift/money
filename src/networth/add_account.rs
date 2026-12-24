@@ -1,4 +1,5 @@
-//! The "Add account" dialog: name, category, optional current balance, and where it is held.
+//! The "Add account" dialog: name, category, optional current balance, a credit card's optional limit,
+//! and where it is held.
 
 use rune::{El, Tx, col, row, text};
 use rune_kit::{Field, Kit, Select, SelectAppearance, SelectState};
@@ -16,6 +17,8 @@ pub struct AddAccount {
     pub category_menu: SelectState,
     /// Optional: when filled, recorded as the account's balance today.
     pub balance: AmountDraft,
+    /// A credit card's limit; optional, and only shown for one.
+    pub credit_limit: AmountDraft,
     /// Where it is held ("Fidelity"); optional.
     pub place: TextDraft,
     /// Staged Net worth › Overview breakdown overrides (committed with the account).
@@ -34,11 +37,12 @@ pub struct AddAccount {
 pub const FIRST_FIELD: &str = "networth/add/name";
 
 impl AddAccount {
-    /// Ready for the next account: the category and the place are kept, name and balance
-    /// cleared, and the next account starts with category defaults.
+    /// Ready for the next account: the category and the place are kept, the rest
+    /// is cleared, and the next account starts with category defaults.
     pub fn next(&mut self) {
         self.name = TextDraft::default();
         self.balance = AmountDraft::default();
+        self.credit_limit = AmountDraft::default();
         self.breakdown = None;
         self.category_notice = None;
         self.conflict = false;
@@ -81,6 +85,7 @@ impl Default for AddAccount {
             category: AccountCategory::Cash,
             category_menu: SelectState::default(),
             balance: AmountDraft::default(),
+            credit_limit: AmountDraft::default(),
             place: TextDraft::default(),
             breakdown: None,
             category_notice: None,
@@ -129,8 +134,11 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .build(k, layer)
         .key("networth/add/category-trigger");
     let category = Field::new().label("Category").control(category).build(k);
-    let help = if form.category.kind() == crate::model::AccountKind::Liability {
-        "Optional. What you owe, as a positive amount; a card paid over is a negative one."
+    let card = form.category == AccountCategory::CreditCard;
+    let help = if card {
+        "Optional. Use a minus sign for a credit."
+    } else if form.category.kind() == crate::model::AccountKind::Liability {
+        "Optional. What you owe, as a positive amount; a debt paid over is a negative one."
     } else {
         "Optional. Recorded as today's balance. An overdrawn account is a negative amount."
     };
@@ -139,6 +147,14 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .help(help)
         .key("networth/add/balance")
         .build(k, |s: &mut App| &mut add(s).balance);
+    let amounts = if card {
+        let limit = super::credit::field(s, k, "networth/add", &form.credit_limit, |s: &mut App| &mut add(s).credit_limit);
+        row().w_full().gap(14.0).items_start()
+            .child(col().grow(1.0).w(0.0).child(balance))
+            .child(col().grow(1.0).w(0.0).child(limit))
+    } else {
+        balance
+    };
     let place = super::places::held_at(s, k, "networth/add", (&form.place, form.category == AccountCategory::Crypto), |s: &mut App| &mut add(s).place);
     let summary_text = super::choices::summary_line(form.category, form.breakdown, false);
     let summary_row = row()
@@ -185,7 +201,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .open(true)
         .field(name)
         .field(category)
-        .field(balance)
+        .field(amounts)
         .field(place)
         .field(breakdown_block)
         .submit("Add account", crate::instant::switching(|s: &mut App, tx: &mut Tx| {
@@ -210,7 +226,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
 }
 
 /// What "Add another" keeps, said under the title once it has saved something.
-const KEPT: &str = "The category and the place are kept from the last account; name and balance are cleared. Press Esc when you're done.";
+const KEPT: &str = "The category and the place are kept from the last account; everything else is cleared. Press Esc when you're done.";
 
 /// "Added Roth IRA · Retirement · $48,315.94. 4 accounts added."
 fn added_line(s: &App, last: &Account, n: usize) -> String {

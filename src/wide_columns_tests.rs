@@ -15,7 +15,7 @@ const LONG: &str = "of the long and winding kind";
 
 /// Every view with a list beside something else.
 const SCENES: &[&str] = &[
-    "overview-month", "networth-overview", "networth-compare-year", "networth-places", "networth-snapshots", "networth-saved",
+    "overview-month", "networth-overview", "networth-cards-partial", "networth-compare-year", "networth-places", "networth-snapshots", "networth-saved",
     "networth-holdings", "networth-holdings-kind", "networth-holdings-metals", "expenses-spending", "expenses-payees",
     "expenses-grid-cents", "expenses-grid-rolling", "cashflow", "cashflow-ahead", "projections-places", "pay", "retirement-couple",
 ];
@@ -46,6 +46,7 @@ fn long_names(d: &mut Data) {
 fn big_amounts(d: &mut Data) {
     let up = |m: &mut Money, by: i64| if !m.is_zero() { *m = Money::from_cents(m.cents() * by + 78) };
     if let Some(c) = CURRENCIES.iter().find(|c| c.code == "CHF") { d.set_currency(c); }
+    d.accounts.iter_mut().filter_map(|a| a.credit_limit.as_mut()).for_each(|l| up(l, 311));
     for s in &mut d.snapshots { s.balances.iter_mut().for_each(|b| up(&mut b.amount, 311)); }
     d.bills.iter_mut().for_each(|b| up(&mut b.amount, 5013));
     d.receipts.iter_mut().for_each(|r| up(&mut r.amount, 2311));
@@ -82,9 +83,15 @@ fn window(scene: &str, hard: bool, (size, text): ((f32, f32), TextSize)) -> Runt
 /// What is wrong with the page's text: drawn over other text (out of its own box too), cut
 /// (unless it is a name), or cut off sideways by its table.
 fn faults(rt: &Runtime<App>, zoom: f32) -> Vec<String> {
+    faults_in("main", rt, zoom)
+}
+
+/// [`faults`] in one part of the page, by its key.
+fn faults_in(part: &str, rt: &Runtime<App>, zoom: f32) -> Vec<String> {
     let all = rt.elements();
     let up = |i: usize| std::iter::successors(Some(i), |i| all[*i].parent);
-    let page = all.iter().position(|e| e.key.as_deref() == Some("main"));
+    let page = all.iter().position(|e| e.key.as_deref() == Some(part));
+    assert!(page.is_some(), "{part} is not on screen");
     // A grid that scrolls sideways hides its last columns, and a field its text's start.
     let scrolls = |i: usize| up(i).any(|j| all[j].scroll_axes[0]);
     let names: Vec<&String> = rt.state.data.accounts.iter().map(|a| &a.name).collect();
@@ -132,5 +139,32 @@ fn nothing_runs_into_its_neighbour_beside_another_column() {
         }
     });
     let found = found.into_inner().unwrap_or_else(|e| e.into_inner());
+    assert!(found.is_empty(), "{}", found.join("\n"));
+}
+
+/// The one band that keeps its amounts beside a sentence in the smallest window too, with the
+/// sidebar dragged out to its widest.
+#[test]
+fn the_credit_cards_fit_the_smallest_window() {
+    let smallest = ((860.0, 1000.0), TextSize::Default);
+    let mut found = Vec::new();
+    let mut check = |rt: &mut Runtime<App>, what: &str, sidebar: f32| {
+        rt.update(move |s, _| s.sidebar.set_width(sidebar));
+        frames(rt, 3);
+        assert_eq!(rt.state.sidebar.width(), sidebar);
+        // At 298 the line above the band shortens two of its own labels.
+        let part = if sidebar == 298.0 { "networth/overview/credit" } else { "main" };
+        found.extend(faults_in(part, rt, 1.0).into_iter().map(|f| format!("{what}, sidebar {sidebar}: {f}")));
+    };
+    check(&mut window("networth-cards-partial", false, smallest), "dollars", 207.0);
+    let mut francs = window("networth-cards-partial", true, smallest);
+    for sidebar in [207.0, 298.0] { check(&mut francs, "long francs", sidebar); }
+    let mut rupiah = window("networth-cards-partial", false, smallest);
+    rupiah.update(|s, _| {
+        s.data.set_currency(CURRENCIES.iter().find(|c| c.code == "IDR").expect("rupiah"));
+        s.data.accounts.iter_mut().filter_map(|a| a.credit_limit.as_mut()).for_each(|l| *l = Money::from_cents(l.cents() * 16_111));
+        s.data.snapshots.iter_mut().flat_map(|s| &mut s.balances).for_each(|b| b.amount = Money::from_cents(b.amount.cents() * 16_111));
+    });
+    for sidebar in [207.0, 220.0, 298.0, 320.0] { check(&mut rupiah, "rupiah", sidebar); }
     assert!(found.is_empty(), "{}", found.join("\n"));
 }

@@ -54,14 +54,15 @@ The rules themselves are in [AGENTS.md](../AGENTS.md), under "Data rules".
 - **The format guard** (TODO item 13): `VERSION` is 2, so builds from before the guard (which
   know only 1) set a book this build saved aside as "from a newer Money" rather than open it
   and drop what they don't know. `LEVEL` (the file's `level`, 0 in a file from before) goes
-  up whenever a build adds something to the file (it is 8: 1 the guard itself, 2 budgets,
+  up whenever a build adds something to the file (it is 9: 1 the guard itself, 2 budgets,
   reminders, receipts and "Pays debt", 3 amounts between snapshots, holding costs, goals and
   an inflation rate, 4 a reminder's answers kept from an earlier schedule,
   `Reminder::earlier`, 5 a regular investment's starting amount, `InvestPlan::start`, left out
   of the file while it is zero, 6 recurring income schedules `Data::income_schedules` and
   `Receipt::scheduled_origin`, both omitted from JSON when unused, 7 a schedule's remembered
   Pay origin `IncomeSchedule::pay_link`, omitted from JSON when unset, 8 per-account net worth
-  group/class/split overrides `Account::breakdown`, omitted from JSON when empty/default). A book whose level is above this build's
+  group/class/split overrides `Account::breakdown`, omitted from JSON when empty/default, 9 a credit
+  card's limit, `Account::credit_limit`, omitted from JSON when unset). A book whose level is above this build's
   opens read-only (`Data::is_newer`): a line under the toolbar says so with "Export a copy"
   of the file's own bytes (`Job::ExportRaw`), `App::edit` changes a throwaway copy, toolbar
   actions and the menu's add commands are gone, prices can't be refreshed, and nothing is

@@ -1,4 +1,4 @@
-//! "Edit account": rename, change category or place, archive or restore, delete (only without history),
+//! "Edit account": rename, change category, a credit card's limit or place, archive or restore, delete (only without history),
 //! and the "Delete account?" confirmation.
 
 use rune::{El, Tx, col, row, text};
@@ -8,7 +8,7 @@ use super::add_account::category_options;
 use crate::app::App;
 use crate::model::tiers::{AssetClass, Breakdown};
 use crate::model::{AccountCategory, AccountId};
-use crate::ui::{ConfirmDialog, FormDialog, LabeledInput, TextDraft, buttons, theme};
+use crate::ui::{AmountDraft, ConfirmDialog, FormDialog, LabeledInput, TextDraft, buttons, theme};
 
 /// The form's state while the dialog is open.
 #[derive(Clone, Debug)]
@@ -17,6 +17,8 @@ pub struct EditAccount {
     pub name: TextDraft,
     pub category: AccountCategory,
     pub category_menu: SelectState,
+    /// A credit card's limit; optional, and only shown for one.
+    pub credit_limit: AmountDraft,
     /// Where it is held; optional.
     pub place: TextDraft,
     /// Staged Net worth › Overview breakdown overrides (committed with Save).
@@ -65,6 +67,7 @@ impl Default for EditAccount {
             name: TextDraft::default(),
             category: AccountCategory::Cash,
             category_menu: SelectState::default(),
+            credit_limit: AmountDraft::default(),
             place: TextDraft::default(),
             breakdown: None,
             category_notice: None,
@@ -118,6 +121,8 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
             Some(w) => col().w_full().gap(6.0).child(category).child(text(w).font(k.ty.small).color(k.c.text_muted).wrap().role("status").key("networth/edit/category-links")),
             None => category,
         };
+        let limit = (f.category == AccountCategory::CreditCard)
+            .then(|| super::credit::field(s, k, "networth/edit", &f.credit_limit, |s: &mut App| &mut form(s).credit_limit));
         let place = super::places::held_at(s, k, "networth/edit", (&f.place, f.category == AccountCategory::Crypto), |s: &mut App| &mut form(s).place);
         let summary_text = super::choices::summary_line(f.category, f.breakdown, true);
         let summary_row = row()
@@ -187,10 +192,11 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak)
             .child(text(message).font(k.ty.small).color(k.c.text_muted).wrap())
             .child(row().child(button.key("networth/edit/manage")));
-        FormDialog::new("networth/edit", "Edit account")
-            .open(true)
-            .field(name)
-            .field(category)
+        let mut dialog = FormDialog::new("networth/edit", "Edit account").open(true).field(name).field(category);
+        if let Some(limit) = limit {
+            dialog = dialog.field(limit);
+        }
+        dialog
             .field(place)
             .field(breakdown_block)
             .field(manage)
@@ -209,9 +215,13 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
         && let Some(a) = s.data.account(id)
     {
         // B4: what goes with it beyond the account (said only when there is something).
-        let removed = if s.data.paid_in.iter().any(|p| p.account == id) || s.data.holdings.iter().any(|h| h.account == id && h.cost.is_some()) {
-            " Its amounts between snapshots and the costs of its holdings will also be removed."
-        } else { "" };
+        let entered = s.data.paid_in.iter().any(|p| p.account == id) || s.data.holdings.iter().any(|h| h.account == id && h.cost.is_some());
+        let removed = match (a.credit_limit.is_some(), entered) {
+            (true, true) => " Its credit limit, its amounts between snapshots and the costs of its holdings will also be removed.",
+            (true, false) => " Its credit limit will also be removed.",
+            (false, true) => " Its amounts between snapshots and the costs of its holdings will also be removed.",
+            (false, false) => "",
+        };
         let goals = match s.data.goals_using(id) {
             0 => String::new(),
             1 => " This account is used by 1 goal. Review it after deleting it.".to_owned(),

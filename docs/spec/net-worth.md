@@ -26,6 +26,25 @@ worth on the latest snapshot alongside Liquid and Investable. **Accounts** is th
 for any two snapshots (default: latest against the one before), listing each account's balance
 in both, the difference, and totals.
 
+**Credit limits.** A credit card may have a **Credit limit**, typed in Add account (beside
+Current balance) or Edit account; no other category has the field. Blank is none, anything else
+must be above zero, and changing the category to something else drops it on Save.
+A card's own page then shows, under its balance and change, its **Utilization** (a percentage
+and a bar) and its credit limit. Overview shows **Credit cards** between the debt rule and
+Assets by class (in a large window, under the debt rule in the left column): Used, Total credit
+limit, Total utilization with a bar, and the latest snapshot's date.
+Utilization reads the latest snapshot only, even when the account's newest balance is older; a
+recorded zero is a balance (0.0%). The total limit adds every limit on an active card. Used, and
+the total utilization, cover the active cards with both a limit and a balance: a card in credit
+has used $0 and its limit still counts. When that isn't every card with a limit, the percentage
+says what it covers ("22.5% of $16,000.00 used", beside a $20,000.00 total); when it is none, Used
+is a dash and the utilization "Unavailable". A card with no limit, or archived, is left out and
+shows neither figure on its page. Over the limit the real percentage is shown (108%, or ">100%"
+where it would round to 100%) with a full bar, both in the loss red, from the first cent over and
+not at exactly 100%. With no limit on an active card, nothing of this is on screen. With no
+snapshot, or none of the accounts recorded in the latest one, Overview shows its existing prompt
+instead of the band.
+
 **Places.** An account may say where it is held ("Held at": Fidelity, a bank, a wallet): a
 name on the account, nothing more, offered again under the field once used. When any active
 account names one, Net worth's table lists Assets and Liabilities each under place headings
