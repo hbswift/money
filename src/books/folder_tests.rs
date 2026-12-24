@@ -462,10 +462,10 @@ fn a_misspelled_section_or_nested_field_never_becomes_an_empty_default() {
     assert!(parse(&serde_json::to_vec(&json).unwrap()).unwrap().is_newer());
 }
 
-/// A level-4 book with one cash account and whatever else is spliced in.
+/// A book of this build's level with one cash account and whatever else is spliced in.
 fn hand_edited(accounts: &str, snapshots: &str, next_id: &str) -> Vec<u8> {
     format!(
-        r#"{{"version":2,"level":4,"settings":{{"currency_symbol":"$","currency_code":"USD"}},"accounts":{accounts},"snapshots":{snapshots},"bills":[],"categories":[],"scenarios":[],"next_id":{next_id}}}"#
+        r#"{{"version":2,"level":{},"settings":{{"currency_symbol":"$","currency_code":"USD"}},"accounts":{accounts},"snapshots":{snapshots},"bills":[],"categories":[],"scenarios":[],"next_id":{next_id}}}"#, crate::model::LEVEL
     )
     .into_bytes()
 }
@@ -514,7 +514,7 @@ fn any_id_a_file_holds_opens_takes_new_records_and_saves() {
     // A newer Money's book holding such an id is still newer: never damage, never set aside.
     let newer = String::from_utf8(hand_edited(&format!(r#"[{{"id":{top},"name":"A","category":"cash"}}]"#), "[]", &top.to_string()))
         .unwrap()
-        .replace(r#""level":4"#, &format!(r#""level":{}"#, crate::model::LEVEL + 1));
+        .replace(&format!(r#""level":{}"#, crate::model::LEVEL), &format!(r#""level":{}"#, crate::model::LEVEL + 1));
     assert!(parse(newer.as_bytes()).unwrap().is_newer());
     std::fs::write(&path, &newer).unwrap();
     assert!(matches!(open(&path), Opened::Ok(d) if d.is_newer()));

@@ -119,7 +119,7 @@ impl Compounding {
 #[serde(default)]
 pub struct InvestPlan {
     /// What is already invested at the start, growing for the whole term. Zero by default and
-    /// left out of the file then (format level 5 added it).
+    /// left out of the file then.
     #[serde(default, skip_serializing_if = "is_nothing")]
     pub start: Money,
     /// What goes in each time. Zero (with no starting amount either): nothing typed yet (the

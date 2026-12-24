@@ -63,7 +63,7 @@ fn fill_from_pay_links_schedule_and_edit_shows_bar_and_unlink() {
         })
     );
 
-    // 2. Round-trip to disk preserves pay_link at LEVEL 7.
+    // 2. Round-trip to disk preserves pay_link.
     rt.state.flush();
     let on_disk = saved(&dir.0, "Home");
     assert_eq!(on_disk.level, crate::model::LEVEL);

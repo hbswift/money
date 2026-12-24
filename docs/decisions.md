@@ -215,6 +215,12 @@ What the owner decided, when, and what it replaced. Change none of it without as
   4. **Red above the limit, not at it,** for a card and for the total, decided from cents. There
      are no other thresholds or alerts.
 
+- **The format level starts again at 1** (the owner's call, 23 December 2026: Money is still
+  experimental, so books saved before this need not stay editable). `LEVEL` was 9 and `VERSION`
+  stays 2. A book already saved at a higher level opens read-only, as a newer Money's would, and
+  its file is left alone. Levels named in earlier entries, here and in [choices](choices/), are
+  the old count.
+
 - **Rune is pinned to `60692252b953`** (the owner's call, 23 December 2026: "the very latest
   commit"; it was `8aed060e62bc`). By then Rune had replaced wgpu, winit, parley, taffy,
   AccessKit and rfd with crates of its own, so nothing is patched any more. Money looks and

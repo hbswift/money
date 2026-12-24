@@ -97,7 +97,7 @@ pub struct IncomeSchedule {
     /// Due slots held for duplicate confirmation.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pending_matches: Vec<PendingMatch>,
-    /// Remembered Pay person and copied figures when filled from Pay (format level 7).
+    /// Remembered Pay person and copied figures when filled from Pay.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pay_link: Option<PayLink>,
 }

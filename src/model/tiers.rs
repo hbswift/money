@@ -3,7 +3,7 @@
 //! Pure domain arithmetic over the open book's latest snapshot:
 //! - Accounts nest: Liquid ⊆ Investable ⊆ Total.
 //! - Each account starts from its category's default group (`Tier`) and asset class (`AssetClass`)
-//!   and may carry optional overrides in [`Account::breakdown`] (format level 8).
+//!   and may carry optional overrides in [`Account::breakdown`].
 //! - Signed asset balances and signed liability balances yield `net = assets - debts` per tier.
 //!   Total reconciles to [`Snapshot::totals`] to the cent.
 //! - Asset-class rings and table use strictly positive recorded asset balances only. A fixed split
@@ -217,7 +217,7 @@ impl ClassSplit {
     }
 }
 
-/// Optional per-account overrides for Net worth › Overview (saved at format level 8).
+/// Optional per-account overrides for Net worth › Overview.
 /// Absent fields follow the account's current category defaults.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]

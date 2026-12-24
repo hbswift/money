@@ -193,11 +193,9 @@ fn parse_share_bps_and_formatting() {
 
 #[test]
 fn wire_format_omits_defaults_and_rejects_invalid_splits() {
-    assert_eq!(LEVEL, 9);
     let d = Data::new_file();
     let json = serde_json::to_string(&d).unwrap();
     assert!(!json.contains("breakdown"));
-    assert!(json.contains("\"level\":9"));
 
     let mut d = Data::new_file();
     let brk = d.add_account("Brokerage", AccountCategory::Investment);

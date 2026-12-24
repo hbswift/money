@@ -89,10 +89,10 @@ pub struct Account {
     /// kind and name, `model::retire`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tax: Option<super::retire::TaxTreatment>,
-    /// Optional Net worth › Overview overrides (`starts_at`, `asset_class`, `split`). Level 8.
+    /// Optional Net worth › Overview overrides (`starts_at`, `asset_class`, `split`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub breakdown: Option<super::tiers::Breakdown>,
-    /// A credit card's limit, above zero (`model::credit`). Level 9.
+    /// A credit card's limit, above zero (`model::credit`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub credit_limit: Option<Money>,
 }

@@ -1,7 +1,7 @@
 //! Link between a recurring income schedule and the person in Pay it was filled from.
 //!
 //! When a schedule is saved from a draft filled from Pay, it remembers the person and the Pay
-//! figure copied at fill time (`PayLink`, format level 7). Comparing `PayLink` against Pay's
+//! figure copied at fill time (`PayLink`). Comparing `PayLink` against Pay's
 //! current take-home per payday and frequency on `today` lets Cash flow show a quiet notice
 //! when Pay changes (a raise, a line or tax-table edit, a joint-return partner change, a
 //! frequency change, or a tax-year roll), without ever changing the schedule's amount
@@ -22,7 +22,7 @@ use super::pay::Frequency as PayFrequency;
 use super::schedules::{IncomeSchedule, ScheduleStatus};
 use super::{Data, Date, Money, PersonId};
 
-/// Remembered Pay origin stored on an [`IncomeSchedule`] (format level 7).
+/// Remembered Pay origin stored on an [`IncomeSchedule`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct PayLink {
     pub person: PersonId,

@@ -316,7 +316,7 @@ The first-launch screen from S-02 is showing.
   "Start with bills" and "Add accounts", and the file named as "QA First.json". The
   switcher at the top of the sidebar reads "QA First" on a teal tile with a star.
   `money_books data-first` lists `QA First.json`, and `head -3` of it shows
-  `"version": 2` and `"level": 4`.
+  `"version": 2` and `"level": 1`.
 - **B-05** **Every screen has an empty state.** Visit each screen from the sidebar.
   **Expect:** Net worth "No accounts yet" with "Add account"; Expenses "No bills yet" with
   "Add bill"; Cash flow "No income or bills yet" with "Add bill" and "Add income";
