@@ -29,9 +29,9 @@ pub fn notes(k: &Kit, notes: &Notes, max_h: f32) -> Option<El> {
         .role("region")
         .label("Update release notes")
         .focusable(true)
-        .on_key_preview(|_: &mut App, ev: &KeyEvent, tx: &mut Tx| {
-            // Back to the button; from a link, Shift-Tab moves within the notes as usual.
-            let back = ev.key == Key::Tab && ev.mods.shift && tx.focused() == Some("updates/notes");
+        .on_key_preview(|s: &mut App, ev: &KeyEvent, tx: &mut Tx| {
+            // In the card, back to its button. In a dialog, and from a link, Shift-Tab is as usual.
+            let back = s.updates.dialog.is_none() && ev.key == Key::Tab && ev.mods.shift && tx.focused() == Some("updates/notes");
             if back {
                 tx.focus("updates/button", true);
             }

@@ -70,7 +70,7 @@ shows the question.
 **Results appear where they were asked for.** A download started from the sidebar, or from a
 dialog since closed, ends in a line under the toolbar: "Money 0.2.0 downloaded." (Review update)
 or the failure's title (Show details). One started in Settings, with Settings still open, ends in
-its own line. A failed launch check says nothing. The line waits behind a book's own notice and
+its own line. A launch check that fails or finds nothing says nothing, aloud either. The line waits behind a book's own notice and
 isn't on a lock screen.
 
 **Restarting.** "Install update 0.2.0 and restart Money?" (Later, Restart and install). The words
@@ -106,4 +106,6 @@ Only this button installs. Quitting, closing the window and Save a copy never do
 | The update didn’t install | You’re still using Money 0.1.0. Download 0.2.0 again to retry. | Cancel, Retry download |
 
 Whether Money can be replaced where it is gets checked before a download, so nothing is fetched in
-vain, and again before the restart. Retry install asks the restart question again.
+vain, and again before the restart. Retry install asks the restart question again. If the Money in
+its place is no longer the version running, because a newer one was dragged there, nothing is
+installed over it: quit and open that one. A download that stalls is given up after 15 minutes.

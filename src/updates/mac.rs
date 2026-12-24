@@ -13,7 +13,7 @@ use std::time::Duration;
 use rune_update::engine::UpdateEngine;
 use rune_update::feed::{CheckCtx, Feed, FeedCandidate, FeedOutcome};
 use rune_update::hooks::{DefaultHooks, UpdateHooks};
-use rune_update::macos::bundle::{bundle_root_from_exe, check_replaceable};
+use rune_update::macos::bundle::{bundle_root_from_exe, check_replaceable, read_plist_identity};
 use rune_update::macos::{MacPlatform, MacUpdateConfig, SupervisorOptions, receipt, run_if_asked_with};
 use rune_update::machine::Target;
 use rune_update::model::UpdateError;
@@ -51,7 +51,7 @@ pub fn online(installed: Version, log: Log) -> Option<Arc<dyn Source>> {
     // Beside the preferences, not in the caches: macOS may clear those, and with them the
     // highest sequence seen.
     let store = Arc::new(FileUpdateStore::new(dirs.data().join("updates.json")));
-    let bundle = Box::new(App { exe: std::env::current_exe().ok()?, ready: Mutex::new(None), log: log.clone() });
+    let bundle = Box::new(App { exe: std::env::current_exe().ok()?, installed, ready: Mutex::new(None), log: log.clone() });
     Some(Arc::new(Releases::new(installed, config, Arc::new(UreqTransport::new()), store, bundle, log)))
 }
 
@@ -71,6 +71,7 @@ impl Feed for Chosen {
 
 struct App {
     exe: PathBuf,
+    installed: Version,
     /// The bundle's updater, holding the verified copy.
     ready: Mutex<Option<MacPlatform>>,
     log: Log,
@@ -123,6 +124,13 @@ impl Bundle for App {
     }
 
     fn install(&self) -> Result<(), Trouble> {
+        // Replaced since this copy started (by hand, or by another copy's update): what is there
+        // may be newer than what was downloaded.
+        let there = bundle_root_from_exe(&self.exe).and_then(|app| read_plist_identity(&app).ok()).map(|(_, version)| version);
+        if there.as_deref() != Some(self.installed.to_string().as_str()) {
+            self.note("nothing was installed", &format!("the Money in its place is {there:?}, not the one running"));
+            return Err(Trouble::Lost);
+        }
         let ready = self.ready.lock().unwrap_or_else(PoisonError::into_inner);
         let mac = ready.as_ref().ok_or(Trouble::Lost)?;
         mac.install().map_err(|e| {

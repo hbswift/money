@@ -108,6 +108,34 @@ fn a_first_book_being_named_comes_first() {
     assert_eq!(focused_key(&bench.rt).as_deref(), Some("input"));
     assert!(bench.rt.state.books.first.name.value().contains("Family"));
     assert!(!bench.asked().contains(&"install".to_owned()));
+    // Cleared, as it was told to be, it is no longer in the way.
+    bench.rt.update(|s, _| s.books.first.name.set_text(""));
+    bench.menu();
+    bench.click("updates/dialog/confirm");
+    assert!(bench.shows("Installing Money 0.2.0…"));
+}
+
+#[test]
+fn a_new_book_over_the_first_launch_or_a_lock_screen_comes_first() {
+    let vault = Vault::scripted(false);
+    let dir = with_private(&vault);
+    vault.set_now(vault.now() + 60 * 60 * 24 * 30);
+    let locked = crate::testutil::start_with_vault(&dir.0, Some("Private"), &vault);
+    let mut first = App::scene(Data::new_file(), Route::Overview);
+    first.book = None;
+    for mut app in [locked, first] {
+        app.updates.phase = Phase::Ready(offer());
+        let mut bench = Bench::new(app);
+        crate::testutil::settle(&mut bench.rt);
+        bench.rt.update(|s, _| {
+            s.books.new_book = Some(crate::books::forms::NewBook::new("Cabin", Default::default()));
+        });
+        bench.menu();
+        bench.click("updates/dialog/confirm");
+        assert!(bench.shows("Finish or cancel the open edit before restarting Money."));
+        assert!(bench.rt.state.books.new_book.is_some());
+        assert!(bench.asked().is_empty());
+    }
 }
 
 #[test]

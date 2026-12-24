@@ -193,6 +193,7 @@ fn a_quiet_launch_and_the_persons_own_check() {
     bench.say(Say::Check(Err(Trouble::Network)));
     assert_eq!(*bench.phase(), Phase::Idle(Last::Unreachable));
     assert_eq!((bench.rt.state.updates.strip, bench.rt.state.updates.dialog), (None, None));
+    assert!(bench.rt.take_announcements().is_empty(), "nor aloud");
     assert_eq!(help(&bench), "Check for updates. Money couldn’t reach GitHub.");
     frames(&mut bench.rt, 600);
     assert_eq!(bench.asked(), ["check"], "nothing is tried again by itself");
@@ -323,7 +324,25 @@ fn the_card_opens_by_pointer_and_by_keyboard_and_escape_closes_only_it() {
     frames(&mut bench.rt, 30);
     assert!(!open(&bench));
     assert_eq!(focused_key(&bench.rt).as_deref(), Some("updates/button"));
+    // Leaving and coming back opens it again.
+    bench.rt.key(KeyEvent { key: Key::Tab, mods: Mods::SHIFT });
+    frames(&mut bench.rt, 5);
+    press(&mut bench.rt, Key::Tab);
+    frames(&mut bench.rt, 30);
+    assert!(open(&bench));
     assert_eq!(bench.asked(), ["check"], "none of it asked for anything");
+}
+
+#[test]
+fn tab_goes_round_inside_the_dialog() {
+    let mut bench = Bench::offered().ready();
+    bench.click("updates/button");
+    assert_eq!(focused_key(&bench.rt).as_deref(), Some("updates/dialog/confirm"));
+    press(&mut bench.rt, Key::Tab);
+    assert_eq!(focused_key(&bench.rt).as_deref(), Some("updates/notes"));
+    bench.rt.key(KeyEvent { key: Key::Tab, mods: Mods::SHIFT });
+    frames(&mut bench.rt, 2);
+    assert_eq!(focused_key(&bench.rt).as_deref(), Some("updates/dialog/confirm"));
 }
 
 #[test]

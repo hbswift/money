@@ -234,7 +234,7 @@ impl App {
     }
 
     pub fn close_update_dialog(&mut self, tx: &mut Tx) {
-        self.updates.card = Card::Returning;
+        self.updates.card = if self.updates.from == From::Footer { Card::Returning } else { Card::Closed };
         match self.updates.dialog.take() {
             Some(Dialog::Unfinished(Unfinished::FirstBook)) => tx.focus("first/name", false),
             Some(Dialog::Unfinished(Unfinished::Password)) => tx.focus("books/lock/password", false),
@@ -291,15 +291,18 @@ impl App {
         if self.expenses.form.is_some() {
             return Some(Unfinished::Bill);
         }
+        // Before the two screens below: New book and Import open over them as well.
+        if crate::menu::editor_open(self) {
+            return Some(Unfinished::Edit);
+        }
         if self.book.is_none() {
             let first = &self.books.first;
-            let typed = first.name.value() != "Home" || !first.password.is_empty() || !first.again.is_empty();
+            // The suggested name, or none at all, is nothing typed.
+            let typed = !matches!(first.name.value().trim(), "" | "Home") || !first.password.is_empty() || !first.again.is_empty();
             return typed.then_some(Unfinished::FirstBook);
         }
-        if let Some(lock) = &self.books.locked {
-            return (!lock.password.is_empty()).then_some(Unfinished::Password);
-        }
-        crate::menu::editor_open(self).then_some(Unfinished::Edit)
+        let lock = self.books.locked.as_ref()?;
+        (!lock.password.is_empty()).then_some(Unfinished::Password)
     }
 
     /// `main`'s poll: takes what the working thread left. Returns whether anything on screen
@@ -318,14 +321,19 @@ impl App {
                 }
             };
             let progress = matches!(event, Event::Progress(_));
-            let installing = matches!(self.updates.phase, Phase::Installing(_));
+            let before = self.updates.phase.clone();
+            let installing = matches!(before, Phase::Installing(_));
             self.move_update(event);
             if installing {
                 self.stay_open();
                 self.open_update_dialog(Dialog::Status);
             }
-            if !progress {
-                self.show_update_result();
+            if progress || self.updates.phase == before {
+                continue;
+            }
+            self.show_update_result();
+            // A launch with nothing to offer says nothing aloud either.
+            if self.updates.from != From::Launch || self.updates.phase.offer().is_some() {
                 tx.announce(words::detail(&self.updates.phase), LiveRegion::Polite);
             }
         }
@@ -375,7 +383,7 @@ impl App {
             (Card::Hovered, true) => Card::Hovered,
             (Card::Returning, true) => Card::Closed,
             (_, true) => Card::Focused,
-            (Card::Focused, false) => Card::Closed,
+            (Card::Focused | Card::Returning, false) => Card::Closed,
             (card, false) => card,
         };
     }

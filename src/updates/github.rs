@@ -67,6 +67,8 @@ pub fn config(installed: Version, key: [u8; 32], updates_dir: PathBuf) -> Update
         .with_updates_dir(updates_dir)
         .with_user_agent(format!("Money/{installed}"))
         .with_manifest_timeout(Duration::from_secs(20))
+        // The whole download, and the only limit on one that stalls: 60 MB at about 0.6 Mbit/s.
+        .with_download_timeout(Duration::from_secs(15 * 60))
         .with_trust(TrustPolicy {
             ed25519_public_keys: vec![key],
             signature_mode: SignatureMode::Required,
