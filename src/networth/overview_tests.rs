@@ -113,7 +113,7 @@ fn direct_choices_edit_split_validation_reset_and_empty_class_return() {
     assert!(shows_text(&tree, "Enter a share above 0% and below 100%."));
     assert!(node(&tree, "networth/choices/split-preview").is_none());
 
-    // Fix to 50% -> preview shows $34,088.42 and $34,088.43 -> Save persists at level 8.
+    // Fix to 50% -> preview shows $34,088.42 and $34,088.43 -> Save persists.
     rt.update(|s, _| {
         if let Some(ed) = &mut s.networth.choices {
             ed.share_edit = rune::TextEdit::new("50");

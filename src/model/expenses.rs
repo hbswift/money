@@ -56,7 +56,7 @@ pub struct Bill {
     pub tags: Vec<String>,
     /// "Pays debt": the liability this whole bill was paid toward (a mortgage, a loan), for
     /// reminders, Cash flow's gap checks and Saved vs grew. It never adds spending: the bill
-    /// counts once, as any bill does. Level 2.
+    /// counts once, as any bill does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub debt: Option<super::AccountId>,
 }

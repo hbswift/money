@@ -35,7 +35,7 @@ pub struct Receipt {
     pub source: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub note: String,
-    /// Set when this entry was recorded automatically from an income schedule (level 6).
+    /// Set when this entry was recorded automatically from an income schedule.
     /// Survives editing, stopping, renaming or deleting the schedule.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scheduled_origin: Option<super::schedules::ScheduledOrigin>,

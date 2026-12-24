@@ -158,7 +158,7 @@ fn a_starting_amount_is_saved_only_when_there_is_one() {
     let json = serde_json::to_string(&some).unwrap();
     assert!(json.contains("\"start\":500000"), "{json}");
     assert_eq!(serde_json::from_str::<InvestPlan>(&json).unwrap(), some);
-    // A file from before level 5 has none.
+    // A file without one has none.
     let old: InvestPlan = serde_json::from_str(r#"{"amount":150000,"cadence":"monthly","at_beginning":true,"annual_rate_bp":1000,"years":20,"compounding":"yearly"}"#).unwrap();
     assert_eq!(old.start, Money::ZERO);
 }

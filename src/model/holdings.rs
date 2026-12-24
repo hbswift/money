@@ -251,7 +251,7 @@ pub struct Holding {
     /// The last price fetched for it (`model::prices`), with when it was quoted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quote: Option<super::prices::Quote>,
-    /// The total cost of the whole position still held (B4), when entered. Level 3.
+    /// The total cost of the whole position still held (B4), when entered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cost: Option<Money>,
 }

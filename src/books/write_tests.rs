@@ -76,19 +76,11 @@ fn every_file_carries_this_builds_version_and_level_and_a_newer_book_is_never_wr
 }
 
 #[test]
-fn a_book_saved_by_this_build_opens_read_only_in_the_build_before() {
-    // This build writes level 7 (level 2's budgets, reminders, receipts and "Pays debt";
-    // level 3's amounts between snapshots, holding costs, goals and an inflation rate; level
-    // 4's answers kept from a reminder's earlier schedule; level 5's starting amount of a
-    // regular investment; level 6's recurring income schedules and receipt schedule links;
-    // level 7's schedule Pay origin `pay_link`).
-    // A build before knew level 6: it reads the file (the new field is skipped, as every
-    // build skips fields it doesn't know) and its guard opens a higher level read-only.
-    const BEFORE: u32 = 6;
+fn a_book_with_every_optional_section_keeps_them_all_and_reads_back_as_this_builds_own() {
     let mut d = crate::model::household::with_goals(crate::model::household::with_paid_in(crate::model::household::household()));
     d.inflation.custom_bp = Some(250);
     d.invest.start = crate::model::Money::from_units(10_000);
-    // Unused level-6/7 fields are omitted from the JSON.
+    // Unused fields are omitted from the JSON.
     let without_sched: serde_json::Value = serde_json::from_slice(&to_bytes(&d).unwrap_or_default()).unwrap_or_default();
     assert!(without_sched.get("income_schedules").is_none());
     d.income_schedules.push(crate::model::schedules::IncomeSchedule {
@@ -107,14 +99,11 @@ fn a_book_saved_by_this_build_opens_read_only_in_the_build_before() {
     let bytes_unlinked = to_bytes(&d).unwrap_or_default();
     let json_unlinked: serde_json::Value = serde_json::from_slice(&bytes_unlinked).unwrap_or_default();
     assert!(json_unlinked["income_schedules"][0].get("pay_link").is_none(), "unset pay_link is omitted");
-    // A level-6 file (without pay_link) loads cleanly unchanged.
-    let mut level6_json = json_unlinked.clone();
-    level6_json["level"] = 6.into();
-    let level6_bytes = serde_json::to_vec(&level6_json).unwrap();
-    let from_level6 = crate::books::folder::parse(&level6_bytes).unwrap_or_else(|e| panic!("{e:?}"));
-    assert!(!from_level6.is_newer());
-    assert_eq!(from_level6.income_schedules.len(), 1);
-    assert_eq!(from_level6.income_schedules[0].pay_link, None);
+    // A file without pay_link loads cleanly unchanged.
+    let unlinked = crate::books::folder::parse(&bytes_unlinked).unwrap_or_else(|e| panic!("{e:?}"));
+    assert!(!unlinked.is_newer());
+    assert_eq!(unlinked.income_schedules.len(), 1);
+    assert_eq!(unlinked.income_schedules[0].pay_link, None);
 
     // With pay_link set, round-trip preserves it and stamps the current format LEVEL.
     let alex = d.pay.people[0].id;
@@ -129,18 +118,7 @@ fn a_book_saved_by_this_build_opens_read_only_in_the_build_before() {
     assert!(json["budgets"].is_array() && json["reminders"].is_array() && json["receipts"].is_array());
     assert!(json["paid_in"].is_array() && json["goals"].is_array() && json["inflation"].is_object());
     assert!(json["bills"].as_array().is_some_and(|b| b.iter().any(|b| b.get("debt").is_some())));
-    // Earlier document shape, with none of the new fields: it still parses.
-    #[derive(serde::Deserialize)]
-    #[allow(dead_code)]
-    struct Before {
-        version: u32,
-        level: u32,
-        accounts: Vec<serde_json::Value>,
-        bills: Vec<serde_json::Value>,
-    }
-    let before: Before = serde_json::from_slice(&bytes).unwrap_or_else(|e| panic!("{e}"));
-    assert!(before.level > BEFORE, "the build before opens it read-only");
-    // And this build reads its own file as its own, preserving pay_link.
+    // This build reads its own file as its own, preserving pay_link.
     let read = crate::books::folder::parse(&bytes).unwrap_or_else(|e| panic!("{e:?}"));
     assert!(!read.is_newer());
     assert_eq!(read.income_schedules[0].pay_link, Some(link));

@@ -79,14 +79,8 @@ pub const VERSION: u32 = 2;
 /// a new kind of value), never for a build that changes nothing in it. A book whose level is
 /// above this build's opens read-only ([`Data::is_newer`]): this build would drop what it
 /// doesn't know, so it writes nothing. Adding a field means `#[serde(default)]` **and**
-/// raising this. 1: the guard itself; 2: budgets, reminders, receipts and "Pays debt"; 3:
-/// amounts between snapshots, holding costs, goals and an inflation rate; 4: a reminder's
-/// answers kept from an earlier schedule; 5: a regular investment's starting amount
-/// (`InvestPlan::start`); 6: recurring income schedules (`income_schedules`) and a receipt's
-/// `scheduled_origin`; 7: an income schedule's remembered Pay origin
-/// (`IncomeSchedule::pay_link`); 8: optional Net worth › Overview overrides per account
-/// (`Account::breakdown`); 9: a credit card's limit (`Account::credit_limit`).
-pub const LEVEL: u32 = 9;
+/// raising this. 1: everything in the file at 0.1.0.
+pub const LEVEL: u32 = 1;
 
 /// The whole saved document.
 ///
@@ -119,26 +113,25 @@ pub struct Data {
     /// Projections' "A regular investment" inputs.
     #[serde(skip_serializing_if = "invest::InvestPlan::is_default")]
     pub invest: invest::InvestPlan,
-    /// Budget targets by category and year (`model::budgets`). Level 2.
+    /// Budget targets by category and year (`model::budgets`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub budgets: Vec<budgets::Target>,
-    /// Recurring-bill reminders (`model::reminders`). Level 2.
+    /// Recurring-bill reminders (`model::reminders`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub reminders: Vec<reminders::Reminder>,
-    /// Income received (`model::income`). Level 2.
+    /// Income received (`model::income`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub receipts: Vec<income::Receipt>,
-    /// Recurring income schedules (`model::schedules`). Level 6.
+    /// Recurring income schedules (`model::schedules`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub income_schedules: Vec<schedules::IncomeSchedule>,
-    /// Net paid in between adjacent snapshots (`model::saved`). Level 3.
+    /// Net paid in between adjacent snapshots (`model::saved`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub paid_in: Vec<saved::PaidIn>,
-    /// Goals (`model::goals`). Level 3.
+    /// Goals (`model::goals`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub goals: Vec<goals::Goal>,
     /// Projections in today's money and the inflation rate it uses (`model::inflation`).
-    /// Level 3.
     #[serde(skip_serializing_if = "inflation::Inflation::is_default")]
     pub inflation: inflation::Inflation,
     /// The next id [`Data::new_id`] hands out. Ids are unique across every kind of record.

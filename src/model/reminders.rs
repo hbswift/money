@@ -49,8 +49,7 @@ pub struct Reminder {
     /// What became of each occurrence answered so far.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub resolved: Vec<Resolution>,
-    /// Occurrences answered under a schedule since replaced, with their dates then (format
-    /// level 4).
+    /// Occurrences answered under a schedule since replaced, with their dates then.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub earlier: Vec<Answered>,
 }
