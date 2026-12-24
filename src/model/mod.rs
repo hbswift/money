@@ -35,6 +35,7 @@ pub mod places;
 pub mod portfolio;
 pub mod prices;
 pub mod projection;
+pub mod release;
 pub mod reminders;
 pub mod retire;
 pub mod retire_book;
@@ -55,6 +56,7 @@ pub mod tags;
 pub mod tax_tables;
 pub mod tiers;
 mod trend;
+pub mod updates;
 
 use serde::{Deserialize, Serialize};
 
