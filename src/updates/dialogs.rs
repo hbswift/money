@@ -196,7 +196,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>, window_h: f32) {
 
 /// "Money 0.2.0 downloaded." and the like, under the toolbar. Not over a book's own notice,
 /// nor on a lock screen.
-pub fn strip(s: &App, k: &Kit) -> Option<El> {
+pub fn strip(s: &App, k: &Kit, width: f32) -> Option<El> {
     let strip = s.updates.strip.filter(|_| s.notice.is_none() && !s.is_locked())?;
     let (words, act) = match (strip, &s.updates.phase) {
         (Strip::Updated, _) => (format!("Money was updated to {}.", s.updates.installed), None),
@@ -206,7 +206,7 @@ pub fn strip(s: &App, k: &Kit) -> Option<El> {
     };
     let failed = strip == Strip::Failed;
     let (mark, ink) = if failed { (&icons::WARNING, k.c.warning.fg) } else { (&icons::OK_CIRCLE, k.c.success.fg) };
-    let line = row().key("updates/strip").w_full().max_w(crate::ui::layout::CONTENT_MAX).gap(10.0).px(16.0).py(8.0).items_center().radius(k.radius.md);
+    let line = row().key("updates/strip").w_full().max_w(width).gap(10.0).px(16.0).py(8.0).items_center().radius(k.radius.md);
     let line = if failed { line.fill(k.c.warning.bg).border(1.0, k.c.warning.border).role("alert") } else { line.fill(theme::tint(k)).role("status") };
     let line = line
         .child(icon(mark, 17.0).color(ink))

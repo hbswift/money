@@ -409,7 +409,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     if layout.wide() && matches!(s.cashflow.view, View::Months | View::Next12Months) {
         header.over(layout.page(k, "cashflow", layout.gap(), sections))
     } else {
-        header.over(page_gapped(k, "cashflow", gap, sections))
+        header.over(page_gapped(k, layout, "cashflow", gap, sections))
     }
 }
 

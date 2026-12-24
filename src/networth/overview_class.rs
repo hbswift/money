@@ -24,6 +24,7 @@ pub(super) fn class_page(
     class: AssetClass,
     contributors: &[ClassContributor],
     width: f32,
+    layout: crate::ui::Layout,
 ) -> Screen {
     let sym = s.symbol();
     let compact = width < 720.0;
@@ -234,7 +235,7 @@ pub(super) fn class_page(
         );
     }
 
-    back_bar(s, k, class.label()).over(page(k, "networth-class", crate::prices::banner(s, k).into_iter().chain([body])))
+    back_bar(s, k, class.label()).over(page(k, layout, "networth-class", crate::prices::banner(s, k).into_iter().chain([body])))
 }
 
 fn contributor_row(k: &Kit, sym: &str, c: &ClassContributor, ro: bool, narrow: bool, amt_w: f32) -> El {

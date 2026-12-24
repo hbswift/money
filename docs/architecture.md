@@ -187,7 +187,7 @@ src/ui/                shared widgets (see docs/ui.md), theme, icons, buttons, t
                        (`commas`, for `TextInput::replace_ranges`), and `draw` with its
                        `Prior` (the one call wherever a numeric field's text is set)
                        layout.rs: the page's available measure and the large-window tiers
-                       (`Layout`: wide 1280, expansive 1760, at most 2200), and columns
+                       (`Layout`: wide from a window of 1850, expansive 1760, at most 1378 or 2200), and columns
                        measured to their figures (`tracks`, `widest_figure`, `words_under`)
 src/overview/          the landing dashboard (net_worth, tiles, month = this month's section,
                        lists, welcome = a new empty book)
@@ -410,7 +410,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen
   from `k.ty` and `ui::theme`, never raw colours.
 - `layer` collects overlays: pass it to `FormDialog::build`, `ConfirmDialog::build`, `Select::build`,
   `DateInput::build`, menus, popovers. The shell mounts it above the window (`rune_kit::root`).
-- Return `TopBar::new("Title").subtitle(..).scope(control).action(button).over(page(k,
+- Return `TopBar::new("Title").subtitle(..).scope(control).action(button).over(page(k, layout,
   "<feature>", sections))`. The `TopBar` goes in the window's toolbar (the shell adds the
   sidebar toggle, the switcher when the sidebar is hidden, and "● Book ·" before the subtitle);
   scope controls (a year, a filter, a horizon) follow the title, actions sit at the end, the

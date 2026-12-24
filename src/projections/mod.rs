@@ -342,18 +342,19 @@ pub(super) fn view_row(s: &App, k: &Kit, scope: Option<El>) -> El {
 
 pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     let d = &s.data;
+    let layout = crate::ui::Layout::new(s, cx);
     let header = TopBar::new("Projections");
     if s.projections.view == View::Invest {
         // The calculator needs no accounts: it stands apart from the book's balances.
         let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
         let page_w = crate::ui::page_width(cx.window_size().0, sidebar);
         return header.subtitle("What a regular investment grows to").fixed_row(view_row(s, k, None))
-            .over(page(k, "projections-invest", [invest::build(s, k, layer, page_w)]));
+            .over(page(k, layout, "projections-invest", [invest::build(s, k, layer, page_w)]));
     }
     if s.projections.view == View::Goals {
         if let Some(g) = s.projections.goals.open.and_then(|id| d.goal(id)) {
             goal_form::dialogs(s, k, layer);
-            return goal_page::view(s, k, g);
+            return goal_page::view(s, k, g, layout);
         }
         let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
         let page_w = crate::ui::page_width(cx.window_size().0, sidebar);
@@ -365,7 +366,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
                 .on_press(|s: &mut App, _: &mut Tx| s.open_goal_form(None)).build(k).key("projections/goals/add-top"));
         }
         let scope = d.latest_snapshot().map(|_| chart::horizon(s, k));
-        return header.fixed_row(view_row(s, k, scope)).over(page(k, "projections-goals", goals::build(s, k, layer, &projections, page_w)));
+        return header.fixed_row(view_row(s, k, scope)).over(page(k, layout, "projections-goals", goals::build(s, k, layer, &projections, page_w)));
     }
     if d.active_accounts().next().is_none() {
         let empty = EmptyState::new(
@@ -376,7 +377,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         .icon(&icons::PROJECTIONS)
         .action("projections/start", "Add account", crate::menu::add_account)
         .build(k);
-        return header.subtitle("Where your net worth is heading").fixed_row(view_row(s, k, None)).over(page(k, "projections", [empty]));
+        return header.subtitle("Where your net worth is heading").fixed_row(view_row(s, k, None)).over(page(k, layout, "projections", [empty]));
     }
     let Some(snapshot) = d.latest_snapshot() else {
         let words = if s.data.currency().is_none_or(|c| c.code == "USD") {
@@ -388,7 +389,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         .icon(&icons::PROJECTIONS)
         .action("projections/start", "Update balances", crate::menu::update_balances)
         .build(k);
-        return header.subtitle("No balances recorded yet").fixed_row(view_row(s, k, None)).over(page(k, "projections", [empty]));
+        return header.subtitle("No balances recorded yet").fixed_row(view_row(s, k, None)).over(page(k, layout, "projections", [empty]));
     };
     if d.scenarios.is_empty() {
         let empty = EmptyState::new(
@@ -399,7 +400,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         .icon(&icons::PROJECTIONS)
         .action("projections/restore", "Add default scenarios", crate::instant::switching(|s: &mut App, _: &mut Tx| s.restore_default_scenarios()))
         .build(k);
-        return header.subtitle("No scenarios").fixed_row(view_row(s, k, None)).over(page(k, "projections", [empty]));
+        return header.subtitle("No scenarios").fixed_row(view_row(s, k, None)).over(page(k, layout, "projections", [empty]));
     }
     let nominal = s.preview_projections();
     let projections: Vec<_> = if s.todays_money() { nominal.iter().map(|p| p.in_todays_money(d.inflation_bp())).collect() } else { nominal.clone() };
@@ -414,7 +415,6 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         .build(k)
         .key("projections/new-scenario");
     let header = header.subtitle(subtitle).action(add).fixed_row(view_row(s, k, Some(chart::horizon(s, k))));
-    let layout = crate::ui::Layout::new(s, cx);
     let page_w = layout.width;
     let wide = page_w >= 875.0;
     let plot_w = if layout.wide() { (page_w * 0.55).round() } else { page_w };
@@ -434,7 +434,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     };
     let lower = lower.key("projections/lower").w_full().pt(16.0).border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak);
     let detail = milestones::build(s, k, &projections, snapshot.date, page_w);
-    header.over(page(k, "projections", [chart, lower, detail]))
+    header.over(page(k, layout, "projections", [chart, lower, detail]))
 }
 
 impl App {

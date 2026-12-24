@@ -493,5 +493,6 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     sections.push(history(s, k, layer, fit));
     // The design's compact page has 16 between its sections.
     let gap = if fit.compact { 16.0 } else { theme::SECTION_GAP };
-    TopBar::new("Backups").back(back).over(crate::ui::page_gapped(k, "backups/page", gap, sections))
+    let layout = crate::ui::Layout::new(s, cx);
+    TopBar::new("Backups").back(back).over(crate::ui::page_gapped(k, layout, "backups/page", gap, sections))
 }

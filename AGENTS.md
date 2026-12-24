@@ -82,8 +82,8 @@ Don't reverse any of these without asking. The reasons and details are in
 - A book from a newer Money opens read-only and is never written. Restoring makes a new book.
 - Switching a screen, page, view or tab is instant. Dialogs and menus keep their motion.
 - Screens with views show them as tabs in one fixed row under the toolbar.
-- Windows under 1280 points of page width keep their original layout; large-window changes sit
-  behind `Layout::wide()` or `Layout::size(..)`.
+- Windows under 1850 points wide keep their original layout, sidebar shown or hidden;
+  large-window changes sit behind `Layout::wide()` or `Layout::size(..)`.
 - Dark mode is a blue slate, with no neutral greys.
 - Escape goes back one step and never discards anything typed.
 - Buttons and links in the window don't end in "…"; menus do.

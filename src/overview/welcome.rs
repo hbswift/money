@@ -14,7 +14,7 @@ use crate::ui::book::book_tile;
 use crate::ui::theme::{self, SECTION_TITLE};
 use crate::ui::{card, icons, page};
 
-pub fn view(s: &App, k: &Kit) -> El {
+pub fn view(s: &App, k: &Kit, layout: crate::ui::Layout) -> El {
     let name = s.book_name().to_owned();
     let others: Vec<String> = s.books.list.iter().map(|b| b.name.clone()).filter(|n| *n != name).collect();
     let shared = match others.as_slice() {
@@ -98,5 +98,5 @@ pub fn view(s: &App, k: &Kit) -> El {
         file = file.child(reveal.ml(8.0));
     }
     // (A book that came from the old file with no accounts or bills still gets its note.)
-    page(k, "overview", crate::books::note::view(s, k).into_iter().chain([body, file]))
+    page(k, layout, "overview", crate::books::note::view(s, k).into_iter().chain([body, file]))
 }

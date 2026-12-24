@@ -76,7 +76,7 @@ const LISTS: &[Setup] = &[
 fn a_double_click_opens_the_bill_it_was_made_on() {
     std::thread::scope(|scope| {
         for (what, app) in LISTS {
-            scope.spawn(move || [(1549.0, 900.0), (1728.0, 1080.0)].map(|size| double_click(&format!("{what} at {size:?}"), app(), size)));
+            scope.spawn(move || [(1850.0, 900.0), (1920.0, 1080.0)].map(|size| double_click(&format!("{what} at {size:?}"), app(), size)));
         }
     });
 }
@@ -111,7 +111,7 @@ fn export_csv_is_never_left_alone_on_a_second_line() {
         for (what, app) in LISTS.iter().copied().chain(payees) {
             scope.spawn(move || {
                 let mut lines = Vec::new();
-                for width in (1549..1960).step_by(25) {
+                for width in (1850..2260).step_by(25) {
                     let mut rt = wide(app(), (width as f32, 900.0));
                     let list = rect(&rt, "expenses/lower");
                     let middle = |r: [f32; 4]| r[1] + r[3] / 2.0;
@@ -152,7 +152,7 @@ fn payees_of(d: crate::model::Data) -> App {
 #[test]
 fn a_tagged_books_payees_keep_one_line_as_long_as_any_books() {
     let lines = |d: fn() -> crate::model::Data| -> Vec<bool> {
-        (1549..1960).step_by(50).map(|width| {
+        (1850..2260).step_by(50).map(|width| {
             let rt = wide(payees_of(d()), (width as f32, 900.0));
             rect(&rt, "expenses/payees/search")[1] > rect(&rt, "expenses/lower-tabs")[1] + 20.0
         }).collect()
@@ -165,7 +165,7 @@ fn a_tagged_books_payees_keep_one_line_as_long_as_any_books() {
 /// whole in its cell, its minus too.
 #[test]
 fn a_share_far_below_zero_keeps_its_minus() {
-    for (size, zoom) in [((1549.0, 1100.0), TextSize::Default), ((2316.0, 1417.0), TextSize::Largest)] {
+    for (size, zoom) in [((1850.0, 1100.0), TextSize::Default), ((2316.0, 1417.0), TextSize::Largest)] {
         let mut d = household();
         let (bills, today) = (d.bills.clone(), demo::today());
         d.bills = bills.into_iter().filter(|b| b.date.year() == today.year() && b.date <= today).take(2).collect();
@@ -188,7 +188,7 @@ fn a_share_far_below_zero_keeps_its_minus() {
 /// heading is cut, and the note says the grid scrolls exactly when it does.
 #[test]
 fn a_grid_off_the_calendar_names_every_month_in_full() {
-    let sizes = [((1549.0, 1100.0), TextSize::Default), ((1750.0, 1100.0), TextSize::Default), ((2316.0, 1417.0), TextSize::Largest)];
+    let sizes = [((1850.0, 1100.0), TextSize::Default), ((1950.0, 1100.0), TextSize::Default), ((2316.0, 1417.0), TextSize::Largest)];
     for (choice, months) in [(Choice::Last12, 13), (Choice::Last12Full, 12)] {
         for (size, text) in sizes {
             let mut s = App::scene(household(), Route::Expenses);
@@ -220,7 +220,7 @@ fn a_grid_off_the_calendar_names_every_month_in_full() {
 fn a_whole_year_shows_in_the_grid_beside_the_charts() {
     let mut s = App::scene(household(), Route::Expenses);
     s.set_lower_tab(1);
-    let rt = wide(s, (1549.0, 1100.0));
+    let rt = wide(s, (1850.0, 1100.0));
     let list = rect(&rt, "expenses/lower");
     for title in ["Jan", "Dec", "Total"] {
         assert!(rt.elements().iter().any(|e| e.text.as_deref() == Some(title) && e.visible[0] > list[0] && e.visible[2] > 10.0 && e.visible[2] >= e.rect[2] - 0.5), "{title}");
@@ -231,7 +231,7 @@ fn a_whole_year_shows_in_the_grid_beside_the_charts() {
 /// Edit and Delete are under the list whether or not a bill is chosen, and work once one is.
 #[test]
 fn edit_and_delete_wait_under_the_list() {
-    let mut rt = wide(App::scene(demo::data(), Route::Expenses), (1728.0, 1080.0));
+    let mut rt = wide(App::scene(demo::data(), Route::Expenses), (1920.0, 1080.0));
     let table = rect(&rt, "expenses/bills/table");
     for key in ["expenses/bills/edit", "expenses/bills/delete"] {
         assert!(rect(&rt, key)[1] >= table[1] + table[3], "{key} is under the list");

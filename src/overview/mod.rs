@@ -42,12 +42,13 @@ pub struct Ui {
 }
 
 pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, _layer: &mut Vec<El>) -> Screen {
+    let layout = crate::ui::Layout::new(s, cx);
     let d = &s.data;
     let add_bill = buttons::secondary("Add bill").icon(&icons::PLUS).on_press(crate::menu::add_bill).build(k).key("overview/add-bill");
     let bar = TopBar::new("Overview").subtitle(s.today.short()).action(add_bill);
     if d.accounts.is_empty() && d.bills.is_empty() {
         let add = buttons::primary("Add account").icon(&icons::PLUS).on_press(crate::menu::add_account).build(k).key("overview/add-account");
-        return bar.action(add).over(welcome::view(s, k));
+        return bar.action(add).over(welcome::view(s, k, layout));
     }
     let update = buttons::primary("Update balances").on_press(crate::menu::update_balances).build(k).key("overview/update-balances");
     let bar = bar.action(update);
@@ -56,7 +57,6 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, _layer: &mut Vec<El>) -> Screen 
     if let Some(reminder) = net_worth::stale_reminder(s, k) {
         blocks.push(reminder);
     }
-    let layout = crate::ui::Layout::new(s, cx);
     blocks.push(net_worth::block(s, k, layout));
     blocks.push(tiles::row_of_tiles(s, k, layout.width + crate::ui::theme::PAGE_PAD * 2.0 < 820.0, layout));
     blocks.extend(month::view(s, k, layout.width));

@@ -191,7 +191,7 @@ impl App {
 
 /// The quiet inline notice strip shown directly under the toolbar/view row on any open
 /// screen (windows 89, 90). Yields to critical save errors and never overlays a modal.
-pub fn notice_strip(s: &App, k: &Kit, compact: bool) -> Option<El> {
+pub fn notice_strip(s: &App, k: &Kit, compact: bool, width: f32) -> Option<El> {
     if s.save_error.is_some()
         || s.books.locked.is_some()
         || s.books.newer.is_some()
@@ -204,7 +204,6 @@ pub fn notice_strip(s: &App, k: &Kit, compact: bool) -> Option<El> {
     let notice = s.cashflow.recorded_notice.as_ref()?;
     let surviving = notice.surviving_ids(&s.data);
     let pending_count = if notice.show_pending { s.data.all_pending_matches().len() } else { 0 };
-    let width = crate::ui::layout::CONTENT_MAX;
     let pad_y = if compact { 7.0 } else { 11.0 };
     let pad_x = if compact { 10.0 } else { 13.0 };
 

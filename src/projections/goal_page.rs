@@ -66,7 +66,7 @@ impl App {
     }
 }
 
-pub fn view(s: &App, k: &Kit, g: &Goal) -> Screen {
+pub fn view(s: &App, k: &Kit, g: &Goal, layout: crate::ui::Layout) -> Screen {
     let sym = s.symbol();
     let back = crate::ui::buttons::back("Goals")
         .on_press(crate::instant::switching(|s: &mut App, _: &mut Tx| s.close_goal())).build(k).key("projections/goal-page/back");
@@ -80,7 +80,7 @@ pub fn view(s: &App, k: &Kit, g: &Goal) -> Screen {
         body = body.child(col().w_full().gap(12.0).child(head)
             .child(text("Update the accounts for this goal.").font(k.ty.ui).color(k.c.warning.fg).wrap())
             .child(text(account_names(s, g)).font(k.ty.small).color(k.c.text_muted).wrap()));
-        return TopBar::new(g.name.clone()).back(back).action(update).fixed_row(super::view_row(s, k, None)).over(page(k, "projections-goal", [body]));
+        return TopBar::new(g.name.clone()).back(back).action(update).fixed_row(super::view_row(s, k, None)).over(page(k, layout, "projections-goal", [body]));
     };
     let tenths = st.percent_tenths(g.target);
     let due = g.due().map_or(String::new(), |d| format!(" by {} {}", d.month_long(), d.year()));
@@ -154,5 +154,5 @@ pub fn view(s: &App, k: &Kit, g: &Goal) -> Screen {
         .child(icon(&icons::INFO, 14.0).color(k.c.icon_muted))
         .child(text(note(s, g, &st)).font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).w(0.0)));
     body = body.child(lower);
-    TopBar::new(g.name.clone()).back(back).action(update).fixed_row(super::view_row(s, k, None)).over(page(k, "projections-goal", [body]))
+    TopBar::new(g.name.clone()).back(back).action(update).fixed_row(super::view_row(s, k, None)).over(page(k, layout, "projections-goal", [body]))
 }

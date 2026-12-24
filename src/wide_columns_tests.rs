@@ -22,7 +22,7 @@ const SCENES: &[&str] = &[
 
 /// Where each tier begins, and the owner's window at the largest text.
 const SIZES: [((f32, f32), TextSize); 3] =
-    [((1549.0, 1700.0), TextSize::Default), ((2029.0, 1700.0), TextSize::Default), ((2316.0, 1417.0), TextSize::Largest)];
+    [((1850.0, 1700.0), TextSize::Default), ((2029.0, 1700.0), TextSize::Default), ((2316.0, 1417.0), TextSize::Largest)];
 
 fn long_names(d: &mut Data) {
     let longer = |s: &mut String| *s = format!("{s} {LONG}");

@@ -226,6 +226,7 @@ pub const SCENES: &[Scene] = &[
 pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     forms::dialogs(s, k, layer);
     line_forms::dialogs(s, k, layer);
+    let layout = crate::ui::Layout::new(s, cx);
     let bar = TopBar::new("Pay");
     let add_person = buttons::secondary("Add person").icon(&icons::PERSON).on_press(|s: &mut App, _: &mut Tx| s.open_add_person()).build(k).key("pay/add-person");
     let Some(p) = shown(s) else {
@@ -236,7 +237,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         .icon(&icons::PAY)
         .action("pay/empty-add", "Add person", |s: &mut App, _: &mut Tx| s.open_add_person())
         .build(k);
-        return bar.subtitle("Salaries and take-home pay").over(page(k, "pay", [empty]));
+        return bar.subtitle("Salaries and take-home pay").over(page(k, layout, "pay", [empty]));
     };
     let people = &s.data.pay.people;
     let subtitle = format!("{} estimate", s.today.year());
@@ -246,7 +247,6 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         bar = bar.scope(switch(s, k, layer, p));
     }
     let bar = bar.action(add_person).action(add_line);
-    let layout = crate::ui::Layout::new(s, cx);
     let width = layout.width;
     let now = p.salary_on(s.today).map(|x| s.data.pay_breakdown(p, x.annual, s.today.year(), s.today)).unwrap_or_default();
     let payday = summary::payday(s, k, p, &now, layout);
@@ -283,7 +283,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     sections.push(future::years(s, k, p, width, layout));
     sections.push(future::past(s, k, p));
     sections.push(person::explanation(s, k, p, &now));
-    bar.over(page(k, "pay", sections))
+    bar.over(page(k, layout, "pay", sections))
 }
 
 /// Whose pay shows: names side by side for a few people, a menu for more.

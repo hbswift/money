@@ -46,5 +46,12 @@ are narrower than the page they came from, so there, and only there (`Layout::wi
   calendar carry the year ("Nov ’25"), so those periods may scroll; Payees' Share fits the
   widest share shown (a refund can make it −39900.0%); and Schedules emptied during a drill
   from Next 12 months keeps the way back (Escape and the link), as when every one has ended.
+- **Where the large layout starts** (24 December 2026, [decision 2](../decisions.md)): the
+  window's own width, 1850 points, not the page's. Page width can't tell the two windows it
+  has to tell apart: 1800 with the sidebar hidden has more page (1738) than 1920 with it shown
+  (1651). Windows between 1550 and 1850 went back to the original layout, wider than it had
+  ever been drawn, so it stops at the width lists always stopped at (1378) and toolbar, tabs,
+  notices and page are centred on it. With the sidebar hidden there, a screen's title follows
+  the book's name when that reaches past the margin, as in any smaller window.
 - **Known, the same at every size:** Projections' monthly cells clip a long amount behind a wide
   symbol (`CHF`), and an account page's holdings cut a long quantity or value.

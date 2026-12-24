@@ -22,18 +22,18 @@ const VIRTUAL_THRESHOLD: usize = 24;
 
 /// Renders the currently open Overview sub-page.
 pub fn view(s: &App, cx: &mut rune::Cx<App>, k: &Kit, page_kind: OverviewPage, contributors: Option<Vec<ClassContributor>>, layer: &mut Vec<El>) -> Screen {
-    let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
-    let width = crate::ui::page_width(cx.window_size().0, sidebar);
+    let layout = crate::ui::Layout::new(s, cx);
+    let width = layout.width.min(crate::ui::layout::LIST_MAX);
     let Some(report) = s.data.net_worth_overview() else {
-        return back_bar(s, k, "Overview").over(page(k, "networth", []));
+        return back_bar(s, k, "Overview").over(page(k, layout, "networth", []));
     };
     match page_kind {
-        OverviewPage::Tier(tier) => tier_page(s, k, &report, tier, width),
+        OverviewPage::Tier(tier) => tier_page(s, k, &report, tier, width, layout),
         OverviewPage::Class(class) => {
             let list = contributors.unwrap_or_else(|| s.data.class_contributors(class));
-            class_page(s, k, &report, class, &list, width)
+            class_page(s, k, &report, class, &list, width, layout)
         }
-        OverviewPage::Review => review_page(s, k, &report, layer, width),
+        OverviewPage::Review => review_page(s, k, &report, layer, width, layout),
     }
 }
 
@@ -177,7 +177,7 @@ fn tier_section_rows(k: &Kit, sym: &str, entries: &[TierEntry], is_debt: bool, n
     )
 }
 
-fn tier_page(s: &App, k: &Kit, report: &OverviewReport, tier: Tier, width: f32) -> Screen {
+fn tier_page(s: &App, k: &Kit, report: &OverviewReport, tier: Tier, width: f32, layout: crate::ui::Layout) -> Screen {
     let sym = s.symbol();
     let compact = width < 720.0;
     let narrow = width < 520.0;
@@ -328,7 +328,7 @@ fn tier_page(s: &App, k: &Kit, report: &OverviewReport, tier: Tier, width: f32) 
                 .child(text(aside).font(k.ty.small).color(k.c.text_muted).wrap().grow(1.0).w(0.0)),
         );
     }
-    back_bar(s, k, tier.title()).over(page(k, "networth-tier", crate::prices::banner(s, k).into_iter().chain([body])))
+    back_bar(s, k, tier.title()).over(page(k, layout, "networth-tier", crate::prices::banner(s, k).into_iter().chain([body])))
 }
 
 pub(super) fn tier_footnote(report: &OverviewReport, tier: Tier, sym: &str, compact: bool) -> String {

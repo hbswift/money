@@ -111,7 +111,7 @@ fn review_row(k: &Kit, sym: &str, r: &ReviewAccount, lay: ReviewLayout) -> El {
     line
 }
 
-pub(super) fn review_page(s: &App, k: &Kit, report: &OverviewReport, layer: &mut Vec<El>, width: f32) -> Screen {
+pub(super) fn review_page(s: &App, k: &Kit, report: &OverviewReport, layer: &mut Vec<El>, width: f32, layout: crate::ui::Layout) -> Screen {
     let sym = s.symbol();
     let ro = s.read_only();
     let compact = width < 720.0;
@@ -229,5 +229,5 @@ pub(super) fn review_page(s: &App, k: &Kit, report: &OverviewReport, layer: &mut
         body = body.child(w);
     }
     body = body.child(table);
-    back_bar(s, k, "Review accounts").over(page(k, "networth-review", crate::prices::banner(s, k).into_iter().chain([body])))
+    back_bar(s, k, "Review accounts").over(page(k, layout, "networth-review", crate::prices::banner(s, k).into_iter().chain([body])))
 }

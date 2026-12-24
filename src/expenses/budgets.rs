@@ -108,6 +108,7 @@ fn year_select(s: &App, k: &Kit, layer: &mut Vec<El>, year: i32) -> El {
 /// The Budgets view.
 pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El, row_of: impl Fn(Option<El>) -> El) -> Screen {
     super::budget_editor::dialog(s, k, layer);
+    let layout = crate::ui::Layout::new(s, cx);
     let place = s.budget_place();
     let year = place.year;
     let header = TopBar::new("Expenses").context(year_select(s, k, layer, year));
@@ -117,7 +118,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El, ro
             .action("expenses/budgets-empty-set", "Set budgets", |s: &mut App, _: &mut Tx| s.open_budget_editor())
             .build(k)
             .key("expenses/budgets-empty");
-        return header.action(add).fixed_row(row_of(None)).over(page_gapped(k, "expenses", 24.0, [empty]));
+        return header.action(add).fixed_row(row_of(None)).over(page_gapped(k, layout, "expenses", 24.0, [empty]));
     }
     let edit = buttons::primary("Edit budgets")
         .on_press(|s: &mut App, _: &mut Tx| s.open_budget_editor())
@@ -158,7 +159,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El, ro
         BudgetView::Grid => vec![super::budget_grid::grid(s, k, place, compact)],
         BudgetView::Month | BudgetView::Year => tables(s, k, layer, place, view, width),
     };
-    header.action(add).action(edit).fixed_row(row_of(Some(scope))).over(page_gapped(k, "expenses", if compact { 20.0 } else { 24.0 }, sections))
+    header.action(add).action(edit).fixed_row(row_of(Some(scope))).over(page_gapped(k, layout, "expenses", if compact { 20.0 } else { 24.0 }, sections))
 }
 
 /// The strip and the two tables of the month and year views.

@@ -131,6 +131,7 @@ pub const SCENES: &[Scene] = &[
 
 pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     lists::income_dialog(s, k, layer);
+    let layout = crate::ui::Layout::new(s, cx);
     let mut bar = TopBar::new("Retirement").subtitle("Plan estimate");
     if s.data.accounts.iter().all(|a| a.is_liability()) {
         let empty = EmptyState::new(
@@ -140,9 +141,8 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         .icon(&icons::RETIRE)
         .action("retirement/start", "Add account", crate::menu::add_account)
         .build(k);
-        return bar.over(page(k, "retirement", [empty]));
+        return bar.over(page(k, layout, "retirement", [empty]));
     }
-    let layout = crate::ui::Layout::new(s, cx);
     let width = layout.width;
     let answer = match &s.retirement.preview {
         Some((_, r)) => r.is_ready().then(|| crate::model::retire::answer(r, &s.data.retirement_pots(), s.today.year())),

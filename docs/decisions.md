@@ -188,10 +188,13 @@ What the owner decided, when, and what it replaced. Change none of it without as
      `#2d3b50`, ink `#f5f8ff`, muted `#b9c6d9`, link blue `#7abfff` (`ui::theme::kit`; the
      light palette is unchanged). No neutral greys in the dark theme.
   2. **Large windows use their room, small ones lay out exactly as before** (`ui::layout`):
-     by the page's width after text zoom, sidebar and padding, two independent columns from
-     1280 points (`Layout::wide`), a third from 1760 (`expansive`), and the work area stops
-     at 2200, centred with the toolbar and tabs. Below 1280 nothing may differ from the
-     original layouts: every large-window change sits behind `Layout::wide()` or
+     two independent columns in a window of 1850 points or more after text zoom
+     (`Layout::wide`), a third where they have 1760 after sidebar and padding (`expansive`),
+     and the work area stops at 2200, centred with the toolbar and tabs. **The owner's call,
+     24 December 2026:** it began at 1280 points of page, which an 1800-point window
+     has; it starts a bit above that window, whose sidebar doesn't change the layout. Below
+     1850 nothing may differ from the original layouts, whose work area stops at 1378, centred
+     in the same way: every large-window change sits behind `Layout::wide()` or
      `Layout::size(..)`, which returns the normal size there.
   3. **Escape goes back**, one thing a press, on the screen it is pressed on (`src/back.rs`,
      which has the order): what narrows the list in front, narrowest first; then the drill

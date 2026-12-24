@@ -76,12 +76,13 @@ pub fn view(s: &App, cx: &mut rune::Cx<App>, k: &Kit, a: &Account, layer: &mut V
     }
     let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
     let width = crate::ui::page_width(cx.window_size().0, sidebar);
+    let layout = crate::ui::Layout::new(s, cx);
     let mut sections: Vec<El> = crate::prices::banner(s, k).into_iter().collect();
     sections.push(summary(s, k, a, width).description(context.clone()).help(context));
     if holds {
         sections.push(super::holdings::view(s, k, a, width, layer));
     }
-    bar.over(page(k, "networth-account", sections))
+    bar.over(page(k, layout, "networth-account", sections))
 }
 
 /// The balance and its change, how much of it is in holdings, and its history.

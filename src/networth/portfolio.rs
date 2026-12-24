@@ -354,7 +354,7 @@ pub fn choose_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
 }
 
 /// A holding across accounts (53): the group's page.
-pub fn group_page(s: &App, k: &Kit, g: &Group, p: &Portfolio) -> crate::ui::Screen {
+pub fn group_page(s: &App, k: &Kit, g: &Group, p: &Portfolio, layout: crate::ui::Layout) -> crate::ui::Screen {
     let d = &s.data;
     let sym = s.symbol();
     let members = d.group_members(&g.members);
@@ -444,5 +444,5 @@ pub fn group_page(s: &App, k: &Kit, g: &Group, p: &Portfolio) -> crate::ui::Scre
     if !s.data.snapshots.is_empty() {
         bar = bar.fixed_row(super::view_row(s, k));
     }
-    bar.over(crate::ui::page(k, "networth", [body]))
+    bar.over(crate::ui::page(k, layout, "networth", [body]))
 }

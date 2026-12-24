@@ -11,7 +11,7 @@ use rune_kit::shell::{self, Sidebar, SidebarRow, SplitView, Toolbar};
 use rune_kit::{IconButton, IconButtonVariant, Kit};
 
 use crate::app::{App, Route};
-use crate::ui::{Screen, TopBar, icons, theme};
+use crate::ui::{Layout, Screen, TopBar, icons, theme};
 
 /// The default window size, and the smallest it can be made, in points.
 pub const WINDOW_SIZE: (f32, f32) = (1180.0, 760.0);
@@ -145,21 +145,19 @@ fn notice(s: &App, k: &Kit, message: &str) -> El {
         ))
 }
 
-fn notice_strip(s: &App, k: &Kit) -> Option<El> {
+fn notice_strip(s: &App, k: &Kit, width: f32) -> Option<El> {
     let mut message = s.notice.clone().unwrap_or_default();
     if s.folder_read_only() && !message.contains(crate::books::migrate::NOT_ALONE) {
         message = format!("{} {message}", crate::books::migrate::NOT_ALONE);
     }
     if message.is_empty() { return None; }
     let n = &message;
-    let width = crate::ui::layout::CONTENT_MAX;
     Some(col().w_full().items_center().px(theme::PAGE_PAD).pt(4.0).pb(10.0).child(notice(s, k, n).max_w(width)))
 }
 
 /// "Exported 232 bills to Home - Bills - 2026.csv." with Show in Finder, after a CSV export.
-fn csv_done(s: &App, k: &Kit) -> Option<El> {
+fn csv_done(s: &App, k: &Kit, width: f32) -> Option<El> {
     let (words, path) = s.csv.done.clone()?;
-    let width = crate::ui::layout::CONTENT_MAX;
     let strip = row().key("csv-done").w_full().max_w(width).gap(10.0).px(16.0).py(8.0).items_center()
         .fill(theme::tint(k)).radius(k.radius.md).role("status")
         .child(text(words).font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).shrink().min_w(0.0))
@@ -190,14 +188,14 @@ fn sidebar_toggle(k: &Kit, open: bool) -> El {
         .key("sidebar-toggle-button")
 }
 
-fn toolbar(s: &App, k: &Kit, layer: &mut Vec<El>, mut bar: TopBar, available: f32, inset: f32) -> (Toolbar, Option<El>) {
+fn toolbar(s: &App, k: &Kit, layer: &mut Vec<El>, mut bar: TopBar, layout: Layout, available: f32, inset: f32) -> (Toolbar, Option<El>) {
     // A screen's own fixed row sits under the toolbar at every size, before any controls
     // the room test moves down.
     let fixed = bar.row.take().map(|r| col().key("view-row").w_full().items_center().px(theme::PAGE_PAD).pb(6.0)
-        .child(r.w_full().min_h(30.0).max_w(crate::ui::layout::CONTENT_MAX)));
+        .child(r.w_full().min_h(30.0).max_w(layout.content_max())));
     // Toolbar slots are pinned to the pane, while the fixed row and
     // page centre themselves. Keep actions inside the same margins.
-    let margin = (available - crate::ui::layout::FRAME_MAX).max(0.0) / 2.0;
+    let margin = (available - layout.frame_max()).max(0.0) / 2.0;
     let open = s.sidebar.is_open();
     let mut t = Toolbar::new();
     if !open {
@@ -278,6 +276,7 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
     // appearance decides light or dark unless it is left to the system.
     cx.zoom(s.text_size.zoom());
     let k = theme::kit(s.appearance.dark(cx.system_dark()));
+    let layout = Layout::new(s, cx);
     let mut layer = Vec::new();
     if s.exit.purpose == crate::exit::Purpose::HandingOver {
         return rune_kit::root(crate::updates::dialogs::installing(s, &k), layer);
@@ -297,7 +296,7 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
         let room = cx.window_size().1 - if s.notice.is_some() { 120.0 } else { 0.0 };
         let opening = matches!(s.books.busy, Some(crate::books::Busy::Opening(_) | crate::books::Busy::Trashing(_)));
         let body = if opening || s.folder_read_only() { el().w_full().h_full().fill(k.c.bg_base) } else { crate::books::first_launch::view(s, &k, cx.window_size().0, room) };
-        let body = col().key("first-launch-window").w_full().h_full().fill(k.c.bg_base).children(notice_strip(s, &k).map(|n| n.pt(52.0))).child(body.grow(1.0).min_h(0.0));
+        let body = col().key("first-launch-window").w_full().h_full().fill(k.c.bg_base).children(notice_strip(s, &k, layout.content_max()).map(|n| n.pt(52.0))).child(body.grow(1.0).min_h(0.0));
         crate::books::dialogs(s, &k, &mut layer);
         crate::updates::dialogs::dialog(s, &k, &mut layer, cx.window_size().1);
         return rune_kit::root(body, layer);
@@ -340,18 +339,19 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
     crate::goto::view(s, cx, &k, &mut layer);
     crate::updates::dialogs::dialog(s, &k, &mut layer, cx.window_size().1);
     let sidebar_w = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
-    let (toolbar, scope_row) = toolbar(s, &k, &mut layer, bar, cx.window_size().0 - sidebar_w, cx.titlebar_inset());
+    let (toolbar, scope_row) = toolbar(s, &k, &mut layer, bar, layout, cx.window_size().0 - sidebar_w, cx.titlebar_inset());
     let mut main = col().key("main").w_full().h_full().min_h(0.0);
-    if let Some(n) = notice_strip(s, &k) {
+    let strips = layout.content_max();
+    if let Some(n) = notice_strip(s, &k, strips) {
         main = main.child(n.key("main-notice"));
     }
     // A newer Money's book: the line saying so sits directly under the toolbar.
-    main = main.children(crate::books::guard::banner(s, &k).map(|b| b.key("main-newer")));
+    main = main.children(crate::books::guard::banner(s, &k, strips).map(|b| b.key("main-newer")));
     let compact_shell = crate::ui::page_width(cx.window_size().0, sidebar_w) < 682.0;
-    main = main.children(csv_done(s, &k));
-    main = main.children(crate::updates::dialogs::strip(s, &k).map(|e| e.key("main-updates")));
+    main = main.children(csv_done(s, &k, strips));
+    main = main.children(crate::updates::dialogs::strip(s, &k, strips).map(|e| e.key("main-updates")));
     main = main.children(scope_row);
-    main = main.children(crate::cashflow::due::notice_strip(s, &k, compact_shell));
+    main = main.children(crate::cashflow::due::notice_strip(s, &k, compact_shell, strips));
     main = main.child(col().key("main-body").w_full().grow(1.0).min_h(0.0).child(body));
     // Only the split view resolves the toolbar height (48 + the increase
     // over a 28-point control). Its children use the normal kit above.

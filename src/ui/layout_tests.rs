@@ -2,26 +2,30 @@
 
 use rune::{Env, Runtime};
 
-use super::{CONTENT_MAX, Layout};
+use super::{CONTENT_MAX, LIST_MAX, Layout};
 use crate::app::{App, Route};
 use crate::model::demo;
 use crate::testutil::frames;
 use crate::ui::theme::TextSize;
 
+/// A large window whose work area is `width` wide.
 fn at(width: f32, height: f32) -> Layout {
-    Layout { width, height }
+    Layout { window: 2316.0, width, height }
 }
 
 #[test]
-fn the_tiers_begin_where_they_say_and_small_windows_keep_every_size() {
-    assert!(!at(1279.9, 900.0).wide() && at(1280.0, 900.0).wide());
+fn the_tiers_begin_where_they_say_and_smaller_windows_keep_every_size() {
+    let of = |window: f32, width: f32| Layout { window, width, height: 1047.0 };
+    assert!(!of(1849.9, 1789.0).wide() && of(1850.0, 1470.0).wide());
     assert!(!at(1759.9, 900.0).expansive() && at(1760.0, 900.0).expansive());
-    for (w, h) in [(560.0, 560.0), (911.0, 760.0), (1279.0, 1400.0)] {
-        assert_eq!(at(w, h).size(28.0, 44.0), 28.0, "{w}x{h}");
-        assert_eq!(at(w, h).gap(), 20.0, "{w}x{h}");
+    // Never the third column without the second: a window under 1850 with its sidebar hidden.
+    assert!(!of(1849.9, 1789.0).expansive());
+    for (window, w, h) in [(860.0, 593.0, 560.0), (1180.0, 911.0, 760.0), (1800.0, 1380.0, 1400.0)] {
+        let small = Layout { window, width: w, height: h };
+        assert_eq!((small.size(28.0, 44.0), small.gap()), (28.0, 20.0), "{w}x{h}");
     }
     // It grows with the window, both ways, and no further than its large size.
-    let sizes: Vec<f32> = [(1280.0, 900.0), (1600.0, 1100.0), (2047.0, 1417.0), (2200.0, 3000.0)].iter().map(|(w, h)| at(*w, *h).size(100.0, 200.0)).collect();
+    let sizes: Vec<f32> = [(1470.0, 900.0), (1600.0, 1100.0), (2047.0, 1417.0), (2200.0, 3000.0)].iter().map(|(w, h)| at(*w, *h).size(100.0, 200.0)).collect();
     assert!(sizes.is_sorted() && sizes[0] > 100.0 && sizes[3] == 200.0, "{sizes:?}");
     assert_eq!(at(2200.0, 700.0).size(100.0, 200.0), 100.0, "a short window keeps compact charts");
 }
@@ -41,32 +45,68 @@ fn rect(rt: &Runtime<App>, key: &str) -> [f32; 4] {
     rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("{key}")).rect
 }
 
-/// The page's measure is what is left after the sidebar and its padding, in the points text
-/// zoom leaves: 1549 points of window is the first wide one at the default text size.
+/// The window's own width chooses the layout, in the points text zoom leaves, so the sidebar
+/// never does: an 1800-point window keeps the original one with it shown or hidden.
 #[test]
-fn the_first_wide_window_is_1549_points() {
-    let beside = |width: f32, text: TextSize| {
-        let rt = window("projections", (width, 900.0), text);
-        {
-            let chart = rect(&rt, "projections/net-worth");
-            rect(&rt, "projections/assumptions")[1] < chart[1] + chart[3] - 1.0
-        }
+fn the_first_large_window_is_1850_points_whatever_the_sidebar() {
+    let beside = |width: f32, text: TextSize, sidebar: Option<f32>| {
+        let mut rt = window("projections", (width, 1047.0), text);
+        rt.update(move |s, _| match sidebar {
+            Some(w) => s.sidebar.set_width(w),
+            None => s.sidebar.set_open(false),
+        });
+        frames(&mut rt, 3);
+        let chart = rect(&rt, "projections/net-worth");
+        rect(&rt, "projections/assumptions")[1] < chart[1] + chart[3] - 1.0
     };
-    assert!(!beside(1548.0, TextSize::Default));
-    assert!(beside(1549.0, TextSize::Default));
-    assert!(!beside(1549.0 * TextSize::Largest.zoom() - 2.0, TextSize::Largest));
-    assert!(beside(1549.0 * TextSize::Largest.zoom() + 2.0, TextSize::Largest));
-    // And the work area stops growing.
-    let rt = window("projections", (3440.0, 1400.0), TextSize::Default);
-    let (left, right) = (rect(&rt, "projections/view-row"), rect(&rt, "projections/lower"));
-    assert!(right[2] <= CONTENT_MAX + 0.5 && (left[0] - right[0]).abs() < 1.0);
+    for sidebar in [Some(207.0), Some(180.0), Some(320.0), None] {
+        assert!(!beside(1800.0, TextSize::Default, sidebar) && !beside(1849.0, TextSize::Default, sidebar), "{sidebar:?}");
+        assert!(beside(1850.0, TextSize::Default, sidebar) && beside(1920.0, TextSize::Default, sidebar), "{sidebar:?}");
+    }
+    assert!(!beside(1850.0 * TextSize::Largest.zoom() - 2.0, TextSize::Largest, None));
+    assert!(beside(1850.0 * TextSize::Largest.zoom() + 2.0, TextSize::Largest, None));
+}
+
+/// Where the work area stops widening the toolbar, the tabs, a notice and the page stop
+/// together, centred: at 1378 in the original layout, at 2200 in the large one.
+#[test]
+fn toolbar_tabs_and_page_stop_widening_together() {
+    let screens = [
+        ("projections", "projections/view-row", "projections/lower"),
+        ("expenses", "expenses/view-row", "expenses/lower"),
+        ("cashflow-income", "cashflow/view-row", "cashflow/receipts"),
+        ("networth-snapshots", "networth/view-row", "networth/history"),
+    ];
+    for (size, sidebar, most, screens) in [((1800.0, 1047.0), true, LIST_MAX, &screens[..]), ((1800.0, 1047.0), false, LIST_MAX, &screens[..]), ((3440.0, 1400.0), true, CONTENT_MAX, &screens[..1])] {
+        for (scene, tabs, body) in screens {
+            let what = format!("{scene} at {size:?}, sidebar {sidebar}");
+            let mut rt = window(scene, size, TextSize::Default);
+            rt.update(move |s, _| {
+                s.sidebar.set_open(sidebar);
+                s.notice = Some("A notice.".into());
+            });
+            frames(&mut rt, 3);
+            let pane = if sidebar { rt.state.sidebar.width() } else { 0.0 };
+            let left = pane + (size.0 - pane - most) / 2.0;
+            for key in [tabs, body, "notice"] {
+                let r = rect(&rt, key);
+                assert!((r[0] - left).abs() < 1.0 && (r[2] - most).abs() < 1.0, "{what}: {key} is {r:?}, from {left}");
+            }
+            let last = ["projections/new-scenario", "expenses/add-bill", "cashflow/add-income", "networth/update-balances"].into_iter()
+                .find_map(|key| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key))).unwrap_or_else(|| panic!("{what}: the main action"));
+            assert!((last.rect[0] + last.rect[2] - left - most).abs() < 1.5, "{what}: the action ends at {:?}", last.rect);
+            if sidebar {
+                assert!((rect(&rt, "toolbar-heading")[0] - left).abs() < 1.5, "{what}: the title");
+            }
+        }
+    }
 }
 
 /// With one asset class both rings are the same whole circle: they stay well below the size
 /// they have with several, and side by side in the card.
 #[test]
 fn one_asset_class_keeps_its_rings_small() {
-    for (size, text) in [((1549.0, 900.0), TextSize::Default), ((2316.0, 1417.0), TextSize::Default), ((2316.0, 1417.0), TextSize::Largest)] {
+    for (size, text) in [((1850.0, 900.0), TextSize::Default), ((2316.0, 1417.0), TextSize::Default), ((2316.0, 1417.0), TextSize::Largest)] {
         let (one, many) = (window("networth-overview-one-cash", size, text), window("networth-overview", size, text));
         let (all, liquid, full) = (rect(&one, "networth/overview/ring-all"), rect(&one, "networth/overview/ring-liquid"), rect(&many, "networth/overview/ring-all"));
         assert!(all[2] <= full[2] * 0.85, "{size:?}: {all:?} beside {full:?}");
@@ -80,7 +120,7 @@ fn one_asset_class_keeps_its_rings_small() {
 /// "Paid off Feb 2051" stays on one line beside the chart, clear of the rule under its row.
 #[test]
 fn a_payoff_note_fits_its_column_in_a_large_window() {
-    for (size, text) in [((1549.0, 900.0), TextSize::Default), ((2316.0, 1417.0), TextSize::Default), ((2316.0, 1417.0), TextSize::Largest)] {
+    for (size, text) in [((1850.0, 900.0), TextSize::Default), ((2316.0, 1417.0), TextSize::Default), ((2316.0, 1417.0), TextSize::Largest)] {
         let rt = window("projections", size, text);
         let mortgage = rt.state.data.accounts.iter().find(|a| a.name == "Mortgage").map(|a| a.id).unwrap_or_else(|| panic!("mortgage"));
         let row = rect(&rt, &format!("projections/account-{mortgage}"));
@@ -124,7 +164,7 @@ fn long_names_stay_in_their_columns_in_a_large_window() {
         assert!(rows > 0, "{scene} at {size:?}: no long name found");
     };
     let accounts = |s: &mut App| s.data.accounts.iter_mut().for_each(|a| a.name = format!("{} {LONG}", a.name));
-    for size in [(1549.0, 1600.0), (2316.0, 1417.0)] {
+    for size in [(1850.0, 1600.0), (2316.0, 1417.0)] {
         check("networth-holdings", |s| s.data.holdings.iter_mut().for_each(|h| h.name = format!("{} {LONG}", h.name)), "networth/portfolio/group-", size);
         check("networth-saved", accounts, "networth/saved/row-", size);
         check("networth-places", accounts, "networth/account-", size);
@@ -137,12 +177,12 @@ fn long_names_stay_in_their_columns_in_a_large_window() {
 #[test]
 fn a_long_account_name_sends_retirements_tax_choices_below() {
     // Where each tier begins, and the list is at its narrowest.
-    for size in [(1549.0, 900.0), (2030.0, 1100.0)] {
+    for size in [(1850.0, 900.0), (2030.0, 1100.0)] {
         for long in [false, true] {
             let mut app = App::scene(crate::model::demo_more::retiring(), Route::Retirement);
             let id = app.data.accounts.iter().find(|a| a.name == "Brokerage").map(|a| a.id).unwrap_or_else(|| panic!("Brokerage"));
             if long {
-                app.data.accounts.iter_mut().filter(|a| a.id == id).for_each(|a| a.name = "Brokerage with a name that is as long as an account name can".into());
+                app.data.accounts.iter_mut().filter(|a| a.id == id).for_each(|a| a.name = "Brokerage with a name that is quite as long as the longest an account name can ever be".into());
             }
             let mut rt = crate::rune_app().init(move || app).headless_runtime(size, Env::new(false, 1.0));
             rt.frame(0.0);
@@ -170,7 +210,7 @@ fn columns_take_what_they_need_from_the_first() {
 /// heading stays over its column.
 #[test]
 fn a_long_quantity_keeps_clear_of_the_accounts_count() {
-    for (size, text) in [((1549.0, 900.0), TextSize::Default), ((2029.0, 1100.0), TextSize::Default), ((2316.0, 1417.0), TextSize::Largest)] {
+    for (size, text) in [((1850.0, 900.0), TextSize::Default), ((2029.0, 1100.0), TextSize::Default), ((2316.0, 1417.0), TextSize::Largest)] {
         let (_, setup) = crate::scenes().into_iter().find(|(n, _)| *n == "networth-holdings-metals").unwrap_or_else(|| panic!("scene"));
         let mut app = App::scene(demo::data(), Route::Overview);
         setup(&mut app);
@@ -200,7 +240,7 @@ fn a_long_quantity_keeps_clear_of_the_accounts_count() {
 #[test]
 fn a_couples_other_income_reads_in_full() {
     let words = "from when you are 67, for life \u{b7} taxed as income";
-    for (size, text) in [((1549.0, 900.0), TextSize::Default), ((1700.0, 900.0), TextSize::Default), ((2030.0, 1100.0), TextSize::Default), ((2316.0, 1417.0), TextSize::Largest)] {
+    for (size, text) in [((1850.0, 900.0), TextSize::Default), ((1920.0, 900.0), TextSize::Default), ((2030.0, 1100.0), TextSize::Default), ((2316.0, 1417.0), TextSize::Largest)] {
         let rt = window("retirement-couple", size, text);
         let id = rt.state.data.retire.incomes[0].id;
         let row = rect(&rt, &format!("retirement/income-{id}"));
@@ -218,8 +258,8 @@ fn half_a_page_of_pay_loses_no_words() {
     let (_, setup) = crate::scenes().into_iter().find(|(n, _)| *n == "pay").unwrap_or_else(|| panic!("pay"));
     let mut app = App::scene(demo::data(), Route::Overview);
     setup(&mut app);
-    app.data.pay.people[0].bonuses.iter_mut().for_each(|b| b.name = "A bonus with a name as long as any".into());
-    let mut rt = crate::rune_app().init(move || app).headless_runtime((1549.0, 900.0), Env::new(false, 1.0));
+    app.data.pay.people[0].bonuses.iter_mut().for_each(|b| b.name = "A bonus with a name that is as long as any name for a bonus could ever be".into());
+    let mut rt = crate::rune_app().init(move || app).headless_runtime((1850.0, 900.0), Env::new(false, 1.0));
     rt.frame(0.0);
     frames(&mut rt, 3);
     let all = rt.elements();

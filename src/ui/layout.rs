@@ -1,34 +1,47 @@
-//! The available measure, in Rune points *after* text zoom, sidebar and page padding.
-//! Below 1280 keep the original layouts, including each screen's compact controls.
-//! At 1280 there is room for two independent columns. At 1760 a third column
-//! (or a second table beside a chart) can fit without squeezing either one.
-//! At 2200 stop widening the work area, centring toolbar, tabs and page together.
+//! The available measure, in Rune points *after* text zoom.
+//! A window under 1850 keeps the original layouts, including each screen's compact controls,
+//! and stops widening them at 1378, centring toolbar, tabs and page together. It is the
+//! window that counts, not the page: showing or hiding the sidebar never changes the layout.
+//! From 1850 there is room for two independent columns whatever the sidebar takes. Where they
+//! have 1760 (after sidebar and page padding) a third column (or a second table beside a
+//! chart) can fit without squeezing either one. At 2200 the work area stops widening, centred
+//! in the same way.
 
 use rune::{Cx, El, row};
 
 use crate::app::App;
 use super::theme::PAGE_PAD;
 
-pub const CONTENT_MAX: f32 = 2200.0;
-pub const FRAME_MAX: f32 = CONTENT_MAX + 2.0 * PAGE_PAD;
+/// The narrowest window with the large layout.
+const WIDE_WINDOW: f32 = 1850.0;
+const CONTENT_MAX: f32 = 2200.0;
 pub const LIST_MAX: f32 = 1440.0 - 2.0 * PAGE_PAD;
 
 #[derive(Clone, Copy)]
 pub struct Layout {
+    pub window: f32,
+    /// The work area's.
     pub width: f32,
     pub height: f32,
 }
 
 impl Layout {
     pub fn new(s: &App, cx: &Cx<App>) -> Self {
-        let (w, height) = cx.window_size();
+        let (window, height) = cx.window_size();
         let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
-        Self { width: (w - sidebar - 2.0 * PAGE_PAD).min(CONTENT_MAX), height }
+        let layout = Self { window, width: window - sidebar - 2.0 * PAGE_PAD, height };
+        Self { width: layout.width.min(layout.content_max()), ..layout }
     }
 
-    pub fn wide(self) -> bool { self.width >= 1280.0 }
+    pub fn wide(self) -> bool { self.window >= WIDE_WINDOW }
 
-    pub fn expansive(self) -> bool { self.width >= 1760.0 }
+    pub fn expansive(self) -> bool { self.wide() && self.width >= 1760.0 }
+
+    /// Where the work area stops widening: the toolbar's, the tabs' and the strips' limit too.
+    pub fn content_max(self) -> f32 { if self.wide() { CONTENT_MAX } else { LIST_MAX } }
+
+    /// The work area at its widest, with its padding.
+    pub fn frame_max(self) -> f32 { self.content_max() + 2.0 * PAGE_PAD }
 
     /// Grow figures, charts and spacing continuously. A short, wide window
     /// keeps a compact plot height so its controls stay in reach.

@@ -94,7 +94,7 @@ fn exported(s: &App, k: &Kit) -> Option<El> {
 }
 
 /// The full-width line directly under the toolbar while a newer book is open.
-pub fn banner(s: &App, k: &Kit) -> Option<El> {
+pub fn banner(s: &App, k: &Kit, width: f32) -> Option<El> {
     if s.folder_read_only() || !s.data.is_newer() || s.books.newer.is_some() || s.book.is_none() {
         return None;
     }
@@ -128,7 +128,6 @@ pub fn banner(s: &App, k: &Kit) -> Option<El> {
                 .children(exported(s, k)),
         )
         .child(export_button(k, "books/newer/export"));
-    let width = crate::ui::layout::CONTENT_MAX;
     Some(col().w_full().items_center().px(theme::PAGE_PAD).pt(4.0).pb(10.0).child(line.max_w(width)))
 }
 

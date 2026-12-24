@@ -423,5 +423,5 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         let other = col().gap(layout.gap()).child(books).child(mac);
         return bar.over(layout.page(k, "settings", layout.gap(), [layout.columns(book, left, other)]));
     }
-    bar.over(page(k, "settings", [book, books, mac]))
+    bar.over(page(k, layout, "settings", [book, books, mac]))
 }

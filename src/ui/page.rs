@@ -3,7 +3,7 @@
 use rune::{El, ScrollSpec, Shadow, col, row, text};
 use rune_kit::Kit;
 
-use super::layout::{CONTENT_MAX, FRAME_MAX, LIST_MAX, Layout};
+use super::layout::{LIST_MAX, Layout};
 use super::theme::{PAGE_PAD, SECTION_GAP, SECTION_TITLE, card_fill};
 
 /// Padding inside a [`section`] card.
@@ -24,28 +24,28 @@ pub fn page_width(window_w: f32, sidebar_w: f32) -> f32 {
 /// The scrolling body every screen returns under its toolbar: `children`, padded, gapped and
 /// capped at a readable width. `key` is the screen's prefix (`"networth"`), so scroll position
 /// is kept per screen.
-pub fn page(k: &Kit, key: &str, children: impl IntoIterator<Item = El>) -> El {
-    page_gapped(k, key, SECTION_GAP, children)
+pub fn page(k: &Kit, layout: Layout, key: &str, children: impl IntoIterator<Item = El>) -> El {
+    page_gapped(k, layout, key, SECTION_GAP, children)
 }
 
 /// [`page`] with another gap between its sections (the design's compact pages use 16).
-pub fn page_gapped(k: &Kit, key: &str, gap: f32, children: impl IntoIterator<Item = El>) -> El {
-    frame(k, key, gap, LIST_MAX, children)
+pub fn page_gapped(k: &Kit, layout: Layout, key: &str, gap: f32, children: impl IntoIterator<Item = El>) -> El {
+    frame(k, layout, key, gap, LIST_MAX, children)
 }
 
 impl Layout {
     /// Multiple columns may use the full work area. Ordinary lists and
     /// detail pages keep the narrower measure with the same leading edge.
     pub fn page(self, k: &Kit, key: &str, gap: f32, children: impl IntoIterator<Item = El>) -> El {
-        frame(k, key, gap, CONTENT_MAX, children)
+        frame(k, self, key, gap, self.content_max(), children)
     }
 }
 
-fn frame(k: &Kit, key: &str, gap: f32, limit: f32, children: impl IntoIterator<Item = El>) -> El {
+fn frame(k: &Kit, layout: Layout, key: &str, gap: f32, limit: f32, children: impl IntoIterator<Item = El>) -> El {
     let content = col()
         .key("content")
         .w_full()
-        .max_w(FRAME_MAX)
+        .max_w(layout.frame_max())
         .px(PAGE_PAD)
         .pt(14.0)
         .pb(PAGE_PAD)

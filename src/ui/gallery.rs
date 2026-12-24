@@ -47,7 +47,7 @@ fn units(n: i64) -> Money {
     Money::from_units(n)
 }
 
-pub fn view(s: &App, _cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
+pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     let sym = s.symbol();
     let g = &s.gallery;
     let header = TopBar::new("Widgets")
@@ -212,6 +212,7 @@ pub fn view(s: &App, _cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen 
     let headline = text("Figure").font(theme::FIGURE).color(k.c.text_base);
     header.over(page(
         k,
+        crate::ui::Layout::new(s, cx),
         "gallery",
         [
             stats,

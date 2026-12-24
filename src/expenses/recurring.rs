@@ -194,10 +194,11 @@ impl App {
 pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El, row_of: impl Fn(Option<El>) -> El) -> Screen {
     super::reminder_form::dialogs(s, k, layer, cx.window_size().1 < 700.0);
     let header = TopBar::new("Expenses").action(add);
+    let layout = crate::ui::Layout::new(s, cx);
     let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
     let compact = crate::ui::page_width(cx.window_size().0, sidebar) < 682.0;
     if s.data.reminders.is_empty() {
-        return header.fixed_row(row_of(None)).over(page_gapped(k, "expenses", 20.0, empty(s, k)));
+        return header.fixed_row(row_of(None)).over(page_gapped(k, layout, "expenses", 20.0, empty(s, k)));
     }
     let new = buttons::primary("New reminder").icon(&icons::PLUS)
         .on_press(|s: &mut App, tx: &mut Tx| s.open_new_reminder(tx))
@@ -212,7 +213,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El, ro
         .child(icon(&icons::INFO, 14.0).color(k.c.icon_muted).mt(2.0).a11y_hidden())
         .child(text("Only a bill you confirm counts toward spending. Select a reminder to edit or pause it. Skipping once leaves the next reminder in place.")
             .font(k.ty.small).color(k.c.text_muted).wrap().grow(1.0).w(0.0)));
-    header.action(new).fixed_row(row_of(None)).over(page_gapped(k, "expenses", if compact { 16.0 } else { 20.0 }, sections))
+    header.action(new).fixed_row(row_of(None)).over(page_gapped(k, layout, "expenses", if compact { 16.0 } else { 20.0 }, sections))
 }
 
 pub(super) fn status_line(k: &Kit, st: &Status) -> El {

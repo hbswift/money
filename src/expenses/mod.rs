@@ -312,6 +312,7 @@ fn spending(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El) ->
     let tagged = ui.tags.is_active().then(|| s.data.tagged(&ui.tags));
     let d = tagged.as_ref().unwrap_or(&s.data);
     period::dates_dialog(s, d, k, layer);
+    let layout = crate::ui::Layout::new(s, cx);
     let w = d.window(ui.choice(s.today), s.today);
     let manage = buttons::secondary("Categories").icon(&icons::SLIDERS)
         .on_press(|s: &mut App, _: &mut Tx| s.open_categories())
@@ -341,7 +342,7 @@ fn spending(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El) ->
     {
         let w = s.data.window(ui.choice(s.today), s.today);
         let sections = vec![bills::budget_line(s, &s.data, k, drill, &[]), no_bills_in_period(s, k, &w)];
-        return header.over(crate::ui::page_gapped(k, "expenses", 17.0, sections));
+        return header.over(crate::ui::page_gapped(k, layout, "expenses", 17.0, sections));
     }
     if s.data.bills.is_empty() {
         let empty = EmptyState::new(
@@ -352,9 +353,8 @@ fn spending(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El) ->
         .icon(&icons::EXPENSES)
         .action("expenses/empty-add", "Add bill", |s: &mut App, tx: &mut Tx| s.open_add_bill_focused(tx))
         .build(k);
-        return header.over(page(k, "expenses", [empty]));
+        return header.over(page(k, layout, "expenses", [empty]));
     }
-    let layout = crate::ui::Layout::new(s, cx);
     let page_w = layout.width;
     let compact = page_w < 682.0;
     let mut sections = Vec::new();
@@ -379,7 +379,7 @@ fn spending(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El) ->
             sections.push(bills::budget_line(s, d, k, drill, &[]));
         }
         sections.push(no_bills_in_period(s, k, &w));
-        return header.over(crate::ui::page_gapped(k, "expenses", 17.0, sections));
+        return header.over(crate::ui::page_gapped(k, layout, "expenses", 17.0, sections));
     }
     if !w.choice.is_calendar() && has {
         sections.push(period::date_line(s, d, k, layer, &w, compact));
@@ -409,7 +409,7 @@ fn spending(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El) ->
         sections.push(no_bills_in_year(s, k, w.year().unwrap_or(s.today.year())));
     }
     let gap = if w.choice.is_calendar() { 20.0 } else if compact { 15.0 } else { 17.0 };
-    header.over(crate::ui::page_gapped(k, "expenses", gap, sections))
+    header.over(crate::ui::page_gapped(k, layout, "expenses", gap, sections))
 }
 
 /// All spending / Utilities only, at the trailing end of the view row: it sets what

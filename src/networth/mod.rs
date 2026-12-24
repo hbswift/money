@@ -238,6 +238,7 @@ impl Default for Ui {
 }
 
 pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
+    let layout = crate::ui::Layout::new(s, cx);
     let d = &s.data;
     add_account::dialog(s, k, layer);
     edit_account::dialogs(s, k, layer);
@@ -254,7 +255,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     if let Some(key) = &s.networth.portfolio.group {
         let p = d.portfolio(crate::model::portfolio::By::Holding, None);
         if let Some(g) = p.groups.iter().find(|g| &g.key == key) {
-            return portfolio::group_page(s, k, g, &p);
+            return portfolio::group_page(s, k, g, &p, layout);
         }
     }
     if let Some(page_kind) = s.networth.overview_page
@@ -280,7 +281,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         .icon(&icons::NET_WORTH)
         .action("networth/empty-add", "Add account", |s: &mut App, _: &mut Tx| s.open_add_account())
         .build(k);
-        return header.over(page(k, "networth", [empty]));
+        return header.over(page(k, layout, "networth", [empty]));
     }
     if d.snapshots.is_empty() {
         // Only archived accounts left (the last snapshot was deleted): nothing to record until
@@ -288,9 +289,8 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         let prompt = d.active_accounts().next().is_some().then(|| summary::first_snapshot(k));
         // A refresh can have repriced holdings here too: its banner (and Undo) shows.
         let banner = crate::prices::banner(s, k);
-        return header.over(page(k, "networth", banner.into_iter().chain(prompt).chain([unrecorded(s, k)])));
+        return header.over(page(k, layout, "networth", banner.into_iter().chain(prompt).chain([unrecorded(s, k)])));
     }
-    let layout = crate::ui::Layout::new(s, cx);
     let width = layout.width;
     let beside = layout.wide() && s.networth.tab != Tab::Overview;
     let table_width = if beside { width - summary::column(layout) - layout.gap() } else { width };
