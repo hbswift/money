@@ -33,6 +33,7 @@ pressing it does:
 | Interrupted | as Available | Download failed for 0.2.0. Click to retry. |
 | Rejected | muted refresh | Invalid signature. Click to check again. |
 | Wrong location | muted refresh | Move Money to Applications. Click for instructions. |
+| Replaced meanwhile | muted refresh | Money was replaced in its folder. Click for instructions. |
 | Not writable | as Available, or as Ready once downloaded | Install failed for 0.2.0. Click to retry. |
 | Didn't install | as Available | Update 0.2.0 didn’t install. Click to download again. |
 
@@ -58,6 +59,7 @@ card. Opening it asks for nothing.
 | Interrupted | Download interrupted. Try again. | Retry download |
 | Rejected | Invalid signature. Nothing was installed. | Check again |
 | Wrong location | Move Money to Applications first. | How to update |
+| Replaced meanwhile | Quit Money and open it again first. | How to update |
 | Not writable | Check permissions for Money in Applications. | Retry download, or Retry install once downloaded |
 | Didn't install | 0.2.0 didn’t install. | Retry download |
 
@@ -84,7 +86,8 @@ under it are for what is on screen:
 Only this button installs. Quitting, closing the window and Save a copy never do.
 
 - **Something typed comes first.** With a form open, a first book half named or a password typed,
-  "Finish your edit first" has one button, back to where it was typed.
+  "Finish your edit first" has one button, back to where it was typed. The failures' Quit Money
+  waits for it too.
 - **Then the checks quitting makes.** If the save can't be confirmed, "Money couldn’t confirm the
   save" is the same dialog as at quit. Retry goes on with the restart, Cancel quit stays, and Save
   a copy quits: "Quitting this way won’t install the update."
@@ -102,10 +105,11 @@ Only this button installs. Quitting, closing the window and Save a copy never do
 | Download interrupted | The download stopped before it finished. Try downloading Money 0.2.0 again. | Cancel, Retry download |
 | Money couldn’t verify the update | The signature for Money 0.2.0 was invalid. Nothing was installed. Check again for a new download. | Cancel, Check again |
 | Move Money to Applications | Quit Money, move it to the Applications folder, then open it there and check again. | Stay open, Quit Money |
+| Money was replaced while it was open | The copy in Money’s folder isn’t the one that’s running, so nothing was installed over it. Quit Money, then open it again. | Stay open, Quit Money |
 | Money couldn’t install the update | You don’t have permission to replace Money in Applications. Check the folder permissions, then try again. | Cancel, Retry install |
 | The update didn’t install | You’re still using Money 0.1.0. Download 0.2.0 again to retry. | Cancel, Retry download |
 
 Whether Money can be replaced where it is gets checked before a download, so nothing is fetched in
 vain, and again before the restart. Retry install asks the restart question again. If the Money in
-its place is no longer the version running, because a newer one was dragged there, nothing is
-installed over it: quit and open that one. A download that stalls is given up after 15 minutes.
+its place is no longer the version running, because another was dragged there, nothing is installed
+over it. A download that stalls is given up after 15 minutes.

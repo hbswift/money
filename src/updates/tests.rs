@@ -334,6 +334,41 @@ fn the_card_opens_by_pointer_and_by_keyboard_and_escape_closes_only_it() {
 }
 
 #[test]
+fn a_dialog_leaves_the_card_shut_and_ready_for_the_next_focus() {
+    let card = |bench: &Bench| bench.rt.find("updates/card").is_some();
+    // From the button: the focus comes back to it, and that alone opens nothing.
+    let mut bench = Bench::offered().ready();
+    bench.rt.pointer_move(900.0, 100.0);
+    bench.rt.update(|_, tx| tx.focus("updates/button", true));
+    frames(&mut bench.rt, 20);
+    press(&mut bench.rt, Key::Enter);
+    frames(&mut bench.rt, 30);
+    press(&mut bench.rt, Key::Escape);
+    frames(&mut bench.rt, 40);
+    assert_eq!(focused_key(&bench.rt).as_deref(), Some("updates/button"));
+    assert!(!card(&bench));
+    // From the strip, whose button goes with it: the next Tab to the button opens the card.
+    let mut bench = Bench::offered().ready();
+    bench.click("updates/strip/act");
+    press(&mut bench.rt, Key::Escape);
+    frames(&mut bench.rt, 40);
+    bench.rt.update(|_, tx| tx.focus("nav/settings", true));
+    press(&mut bench.rt, Key::Tab);
+    frames(&mut bench.rt, 30);
+    assert!(card(&bench));
+}
+
+#[test]
+fn a_download_from_settings_is_told_where_its_line_isnt() {
+    let mut bench = Bench::new(App::scene(demo::data(), Route::Settings));
+    bench.say(Say::Check(Ok(Some(offer()))));
+    bench.rt.update(|s, tx| s.press_update(From::Settings, tx));
+    bench.rt.update(|s, _| s.backups.page = true);
+    bench.say(Say::Download(Event::Staged));
+    assert!(bench.shows("Money 0.2.0 downloaded."));
+}
+
+#[test]
 fn tab_goes_round_inside_the_dialog() {
     let mut bench = Bench::offered().ready();
     bench.click("updates/button");

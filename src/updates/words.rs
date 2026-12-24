@@ -21,6 +21,7 @@ pub fn help(phase: &Phase, installed: Version) -> String {
             Failure::Rejected { .. } => "Invalid signature. Click to check again.".into(),
             Failure::Interrupted(o) => format!("Download failed for {}. Click to retry.", o.version),
             Failure::WrongPlace(_) => "Move Money to Applications. Click for instructions.".into(),
+            Failure::Replaced(_) => "Money was replaced in its folder. Click for instructions.".into(),
             Failure::NotWritable { offer, .. } => format!("Install failed for {}. Click to retry.", offer.version),
             Failure::NotInstalled { version, offer: Some(_) } => format!("Update {version} didn\u{2019}t install. Click to download again."),
             Failure::NotInstalled { version, offer: None } => format!("Update {version} didn\u{2019}t install. Click to check again."),
@@ -59,6 +60,7 @@ pub fn detail(phase: &Phase) -> String {
             Failure::Rejected { .. } => "Invalid signature. Nothing was installed.".into(),
             Failure::Interrupted(_) => "Download interrupted. Try again.".into(),
             Failure::WrongPlace(_) => "Move Money to Applications first.".into(),
+            Failure::Replaced(_) => "Quit Money and open it again first.".into(),
             Failure::NotWritable { .. } => "Check permissions for Money in Applications.".into(),
             Failure::NotInstalled { version, .. } => format!("{version} didn\u{2019}t install."),
         },
@@ -76,7 +78,7 @@ pub fn button(phase: &Phase) -> &'static str {
         Phase::Verifying(_) => "Verifying",
         Phase::Ready(_) => "Install",
         Phase::Installing(_) => "Installing",
-        Phase::Failed(Failure::WrongPlace(_)) => "How to update",
+        Phase::Failed(Failure::WrongPlace(_) | Failure::Replaced(_)) => "How to update",
         Phase::Failed(f) => retry(f),
     }
 }
@@ -88,7 +90,7 @@ pub fn retry(failure: &Failure) -> &'static str {
         Failure::Rejected { .. } | Failure::NotInstalled { offer: None, .. } => "Check again",
         Failure::Interrupted(_) | Failure::NotWritable { staged: false, .. } | Failure::NotInstalled { .. } => "Retry download",
         Failure::NotWritable { staged: true, .. } => "Retry install",
-        Failure::WrongPlace(_) => "Quit Money",
+        Failure::WrongPlace(_) | Failure::Replaced(_) => "Quit Money",
     }
 }
 
@@ -102,6 +104,10 @@ pub fn failure(failure: &Failure, installed: Version) -> (&'static str, String) 
         }
         Failure::Interrupted(o) => ("Download interrupted", format!("The download stopped before it finished. Try downloading Money {} again.", o.version)),
         Failure::WrongPlace(_) => ("Move Money to Applications", "Quit Money, move it to the Applications folder, then open it there and check again.".into()),
+        Failure::Replaced(_) => (
+            "Money was replaced while it was open",
+            "The copy in Money\u{2019}s folder isn\u{2019}t the one that\u{2019}s running, so nothing was installed over it. Quit Money, then open it again.".into(),
+        ),
         Failure::NotWritable { .. } => (
             "Money couldn\u{2019}t install the update",
             "You don\u{2019}t have permission to replace Money in Applications. Check the folder permissions, then try again.".into(),

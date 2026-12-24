@@ -1684,9 +1684,10 @@ the route used to quit. Exercise a plain book and a password-protected one.
 ### Update supplement
 
 These need a Mac, the public project and **two real releases**, the second newer than the first.
-Record the results apart from the numbered checks. Use disposable books and a test account's
-/Applications if there is one: an update replaces the app itself. Nothing here has been seen on a
-Mac yet.
+**Run them in a Mac account of its own that has no real books**, never in the owner's: when an update
+is undone, or its first start fails, macOS reopens Money without `MONEY_DATA_DIR`, on that account's
+real data folder. Give that account an Applications folder it can write to. Record the results apart
+from the numbered checks. Nothing here has been seen on a Mac yet.
 
 - **First, the package.** `codesign --verify --strict --deep --verbose=2 /Applications/Money.app` on
   the older release and on the newer one's ZIP, unpacked with `ditto -x -k`. Both must pass: Money

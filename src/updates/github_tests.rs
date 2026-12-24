@@ -128,7 +128,7 @@ impl Bench {
     }
 
     fn with(&self, installed: &str, trouble: Option<Trouble>) -> Releases {
-        let config = config(v(installed), key(SEED), self.dir.0.join("updates"));
+        let config = config(v(installed), &[key(SEED)], self.dir.0.join("updates"));
         let store = Arc::new(FileUpdateStore::new(self.dir.0.join("updates.json")));
         let bundle = Box::new(Folder { dir: self.dir.0.join("staged"), trouble });
         Releases::new(v(installed), config, self.hub.clone(), store, bundle, Log::memory())
@@ -295,7 +295,7 @@ fn the_release_just_made_verifies_with_the_apps_own_key() {
     let file = |name: String| std::fs::read(made.join(name)).unwrap();
     hub.answers.lock().unwrap().extend([(feed().manifest_url().to_owned(), file("latest.json".into())), (asset(version), file(format!("Money-{version}-universal.zip")))]);
     let dir = TempDir::new("release");
-    let config = config(v("0.0.0"), PUBLIC_KEY, dir.0.clone());
+    let config = config(v("0.0.0"), PUBLIC_KEYS, dir.0.clone());
     let store = Arc::new(FileUpdateStore::new(dir.0.join("updates.json")));
     let engine = UpdateEngine::new(config.clone(), Arc::new(feed()), hub.clone(), store.clone());
     for arch in [TargetArch::Aarch64, TargetArch::X86_64] {

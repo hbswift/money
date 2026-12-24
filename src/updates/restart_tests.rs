@@ -42,10 +42,28 @@ fn moving_the_app_quits_it_and_installs_nothing() {
 }
 
 #[test]
+fn quitting_to_move_the_app_waits_for_an_open_bill() {
+    let mut bench = Bench::offered();
+    bench.click("updates/button");
+    bench.say(Say::Download(Event::Failed(Trouble::WrongPlace)));
+    bench.rt.update(crate::menu::add_bill);
+    frames(&mut bench.rt, 30);
+    bench.menu();
+    bench.say(Say::Check(Ok(Some(offer()))));
+    bench.click("updates/dialog/confirm");
+    bench.say(Say::Download(Event::Failed(Trouble::WrongPlace)));
+    bench.click("updates/dialog/confirm");
+    assert!(bench.shows("Finish or cancel the open bill before restarting Money."));
+    assert!(bench.rt.state.expenses.form.is_some());
+    assert!(!bench.rt.state.exit.approved);
+}
+
+#[test]
 fn an_install_that_cant_start_opens_the_window_again() {
     for (why, title, next) in [
         (Trouble::NotWritable, "Money couldn’t install the update", Action::Confirm),
         (Trouble::Lost, "The update didn’t install", Action::Download),
+        (Trouble::Replaced, "Money was replaced while it was open", Action::Explain),
     ] {
         let mut bench = Bench::offered().ready();
         bench.click("updates/button");

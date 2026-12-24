@@ -96,6 +96,7 @@ pub const SCENES: &[Scene] = &[
     ("updates-interrupted", |s| asked(s, Phase::Failed(Failure::Interrupted(offer())))),
     ("updates-rejected", |s| asked(s, Phase::Failed(Failure::Rejected { version: Some(version("0.2.0")) }))),
     ("updates-wrong-place", |s| asked(s, Phase::Failed(Failure::WrongPlace(offer())))),
+    ("updates-replaced", |s| asked(s, Phase::Failed(Failure::Replaced(offer())))),
     ("updates-not-writable", |s| asked(s, Phase::Failed(Failure::NotWritable { offer: offer(), staged: true }))),
     ("updates-not-installed", |s| asked(s, Phase::Failed(Failure::NotInstalled { version: version("0.2.0"), offer: Some(offer()) }))),
     ("updates-installing", |s| {

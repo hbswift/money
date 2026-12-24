@@ -68,7 +68,8 @@ def make_key():
     # Prints the public half only.
     signer("keygen", "--out", f"/signing/{KEY.name}", key_access="rw")
     KEY.chmod(0o600)
-    print("Put public_key_hex in src/updates/github.rs (PUBLIC_KEY), and back up the key: docs/build.md")
+    print("Add public_key_hex to PUBLIC_KEYS in src/updates/github.rs, and back up the key: docs/build.md.\n"
+          "Copies of Money already out don't know this key and can't be updated with it. If there was one before, restore that instead.")
 
 
 def check_key():

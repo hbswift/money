@@ -28,6 +28,7 @@ fn every() -> Vec<Phase> {
         Phase::Failed(Failure::Rejected { version: Some(version) }),
         Phase::Failed(Failure::Interrupted(o())),
         Phase::Failed(Failure::WrongPlace(o())),
+        Phase::Failed(Failure::Replaced(o())),
         Phase::Failed(Failure::NotWritable { offer: o(), staged: false }),
         Phase::Failed(Failure::NotWritable { offer: o(), staged: true }),
         Phase::Failed(Failure::NotInstalled { version, offer: None }),
@@ -51,7 +52,7 @@ fn every_event() -> Vec<Event> {
         Event::AskAgain,
         Event::Install,
     ];
-    all.extend([Trouble::Network, Trouble::Signature, Trouble::WrongPlace, Trouble::NotWritable, Trouble::Lost].map(Event::Failed));
+    all.extend([Trouble::Network, Trouble::Signature, Trouble::WrongPlace, Trouble::Replaced, Trouble::NotWritable, Trouble::Lost].map(Event::Failed));
     all
 }
 
@@ -131,6 +132,7 @@ fn each_failure_leads_back_the_right_way() {
         (downloading(), Trouble::NotWritable, Action::Download),
         (installing(), Trouble::NotWritable, Action::Confirm),
         (installing(), Trouble::Lost, Action::Download),
+        (installing(), Trouble::Replaced, Action::Explain),
         (installing(), Trouble::Signature, Action::Check),
     ] {
         let failed = step(from, Event::Failed(why));

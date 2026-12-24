@@ -97,7 +97,7 @@ release's files:** copies that have seen the release refuse another file for the
 Withdraw a bad release by publishing a newer one; a lower version is refused as well.
 
 **The signing key** is `~/.config/money-release/update-signing.key` (the file 0600, its folder
-0700), made once with `scripts/release --make-key`. Its public half is `PUBLIC_KEY` in
+0700), made once with `scripts/release --make-key`. Its public half is in `PUBLIC_KEYS` in
 `src/updates/github.rs`. `./dev` never sees it: signing runs in a container of its own with no network,
 the key, the signing tool (kept in `~/.cache/money-release/`) and the files to sign.
 
@@ -105,8 +105,12 @@ the key, the signing tool (kept in `~/.cache/money-release/`) and the files to s
   enough. To restore it, put that line back in the file with the same permissions.
 - **Without it no copy of Money already installed can be updated again**: each trusts only that
   key. People would have to download a new DMG by hand.
-- Anyone who has it can sign an update every copy will accept. If it leaks, publish a release that
-  carries a new key, signed with the old one, then stop using the old one.
+- Anyone who has it can sign an update every copy will accept. If it leaks, change keys in two
+  releases. For the first, rename the old key file, run `--make-key`, **add** the new public half to
+  `PUBLIC_KEYS`, then rename the new file and give the old one its name back, so that this release is
+  signed with the old key: copies out there accept it, and from then on know both. For the second,
+  put the new key file in place and take the old public half out. A copy that never got the first
+  needs the DMG.
 - Never print it, commit it, or give it to an agent or a reviewer.
 
 **What the app needs to be updatable:** `updates::mac::at_launch()` first in `main`. The new copy

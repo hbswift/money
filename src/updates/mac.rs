@@ -21,7 +21,7 @@ use rune_update::platform::{Platform, StageStep};
 use rune_update::store::FileUpdateStore;
 use rune_update::transport::UreqTransport;
 
-use super::github::{Bundle, PUBLIC_KEY, Releases, config};
+use super::github::{Bundle, PUBLIC_KEYS, Releases, config};
 use super::source::Source;
 use crate::log::Log;
 use crate::model::release::Version;
@@ -47,7 +47,7 @@ pub fn at_launch() {
 /// The real thing: GitHub, and this process's bundle.
 pub fn online(installed: Version, log: Log) -> Option<Arc<dyn Source>> {
     let dirs = rune::dirs::AppDirs::new(PREFS_ID)?;
-    let config = config(installed, PUBLIC_KEY, receipt::default_updates_dir(PREFS_ID));
+    let config = config(installed, PUBLIC_KEYS, receipt::default_updates_dir(PREFS_ID));
     // Beside the preferences, not in the caches: macOS may clear those, and with them the
     // highest sequence seen.
     let store = Arc::new(FileUpdateStore::new(dirs.data().join("updates.json")));
@@ -124,15 +124,15 @@ impl Bundle for App {
     }
 
     fn install(&self) -> Result<(), Trouble> {
-        // Replaced since this copy started (by hand, or by another copy's update): what is there
-        // may be newer than what was downloaded.
-        let there = bundle_root_from_exe(&self.exe).and_then(|app| read_plist_identity(&app).ok()).map(|(_, version)| version);
-        if there.as_deref() != Some(self.installed.to_string().as_str()) {
-            self.note("nothing was installed", &format!("the Money in its place is {there:?}, not the one running"));
-            return Err(Trouble::Lost);
-        }
         let ready = self.ready.lock().unwrap_or_else(PoisonError::into_inner);
         let mac = ready.as_ref().ok_or(Trouble::Lost)?;
+        // Replaced since this copy started (by hand, or by another copy's update): what is there
+        // may be newer than what was downloaded.
+        let there = read_plist_identity(&mac.bundle().path).ok().map(|(_, version)| version);
+        if there.as_deref() != Some(self.installed.to_string().as_str()) {
+            self.note("nothing was installed", &format!("the Money in its place is {there:?}, not the one running"));
+            return Err(Trouble::Replaced);
+        }
         mac.install().map_err(|e| {
             self.note("the installer couldn't be started", &e);
             Trouble::Lost

@@ -4,7 +4,7 @@
 //! - **What is asked for:** `latest.json` of the newest release, and after the person presses
 //!   Download that release's ZIP. The requests name Money and its version (`Money/0.1.0`) and
 //!   nothing about the person, the Mac or their books.
-//! - **What is trusted:** only what [`PUBLIC_KEY`] signed. Money has no Developer ID, so macOS
+//! - **What is trusted:** only what a key in [`PUBLIC_KEYS`] signed. Money has no Developer ID, so macOS
 //!   can't vouch for a new copy; the Ed25519 signature is what does, and it is required. It
 //!   covers the app, the channel, the version, its sequence, the size and the SHA-256. The
 //!   sequence may never go down (kept in `updates.json` beside this Mac's preferences).
@@ -35,12 +35,13 @@ use crate::model::updates::{Event, Trouble};
 pub const APP: &str = "money";
 pub const ARTIFACT: &str = "desktop";
 pub const CHANNEL: &str = "stable";
-/// The other half of the owner's signing key (docs/build.md, "Releasing").
+/// The other half of the owner's signing key. A second one only while changing keys
+/// (docs/build.md, "Releasing").
 #[rustfmt::skip]
-pub const PUBLIC_KEY: [u8; 32] = [
+pub const PUBLIC_KEYS: &[[u8; 32]] = &[[
     0xad, 0x92, 0x4a, 0x1f, 0xd4, 0x38, 0x6c, 0x68, 0xd9, 0x09, 0x1c, 0x04, 0x07, 0x66, 0x6c, 0x8a,
     0x97, 0xc4, 0x3f, 0x5a, 0x6f, 0x65, 0xfe, 0x33, 0xa8, 0x24, 0xf3, 0x8a, 0x20, 0xe7, 0xec, 0xcc,
-];
+]];
 
 /// The app bundle being replaced: `mac.rs`, or a folder in tests.
 pub trait Bundle: Send + Sync {
@@ -60,9 +61,9 @@ pub struct Releases {
     working: Mutex<()>,
 }
 
-/// The updater's settings: a signature from `key` required, never a lower sequence, nothing by
+/// The updater's settings: a signature from one of `keys` required, never a lower sequence, nothing by
 /// itself.
-pub fn config(installed: Version, key: [u8; 32], updates_dir: PathBuf) -> UpdaterConfig {
+pub fn config(installed: Version, keys: &[[u8; 32]], updates_dir: PathBuf) -> UpdaterConfig {
     let mut config = UpdaterConfig::new("Money", installed.to_string())
         .with_updates_dir(updates_dir)
         .with_user_agent(format!("Money/{installed}"))
@@ -70,7 +71,7 @@ pub fn config(installed: Version, key: [u8; 32], updates_dir: PathBuf) -> Update
         // The whole download, and the only limit on one that stalls: 60 MB at about 0.6 Mbit/s.
         .with_download_timeout(Duration::from_secs(15 * 60))
         .with_trust(TrustPolicy {
-            ed25519_public_keys: vec![key],
+            ed25519_public_keys: keys.to_vec(),
             signature_mode: SignatureMode::Required,
             enforce_monotonic_sequence: true,
             // Ad-hoc signed: there is no Team ID to ask for.

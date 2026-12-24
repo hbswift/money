@@ -215,7 +215,12 @@ impl App {
                 self.download_update();
                 tx.instant();
             }
-            Action::Confirm | Action::Explain => self.open_update_dialog(Dialog::Status),
+            Action::Confirm | Action::Explain => {
+                self.open_update_dialog(Dialog::Status);
+                if from == From::Footer {
+                    self.updates.card = Card::Returning;
+                }
+            }
         }
     }
 
@@ -234,7 +239,6 @@ impl App {
     }
 
     pub fn close_update_dialog(&mut self, tx: &mut Tx) {
-        self.updates.card = if self.updates.from == From::Footer { Card::Returning } else { Card::Closed };
         match self.updates.dialog.take() {
             Some(Dialog::Unfinished(Unfinished::FirstBook)) => tx.focus("first/name", false),
             Some(Dialog::Unfinished(Unfinished::Password)) => tx.focus("books/lock/password", false),
@@ -250,10 +254,8 @@ impl App {
             Some(Action::Download) => self.download_update(),
             // A copy that couldn't be put in place: the question first, again.
             Some(Action::Confirm) if matches!(self.updates.phase, Phase::Failed(_)) => self.move_update(Event::AskAgain),
-            Some(Action::Confirm) => match self.unfinished() {
-                Some(what) => self.updates.dialog = Some(Dialog::Unfinished(what)),
-                None => self.install_update(),
-            },
+            Some(Action::Confirm | Action::Explain) if let Some(what) = self.unfinished() => self.updates.dialog = Some(Dialog::Unfinished(what)),
+            Some(Action::Confirm) => self.install_update(),
             // An ordinary quit, so that the app can be moved: asked and saved like any other.
             Some(Action::Explain) => {
                 self.updates.dialog = None;
@@ -343,7 +345,7 @@ impl App {
     /// A result is shown where it was asked for: the dialog follows by itself, Settings has its
     /// line, and otherwise the strip says it.
     fn show_update_result(&mut self) {
-        let watched = self.updates.dialog == Some(Dialog::Status) || (self.updates.from == From::Settings && self.route == Route::Settings);
+        let watched = self.updates.dialog == Some(Dialog::Status) || (self.updates.from == From::Settings && self.route == Route::Settings && !self.backups.page);
         if watched || self.updates.from == From::Launch {
             return;
         }
@@ -365,7 +367,11 @@ impl App {
         true
     }
 
+    /// While a dialog is up the card waits as it is: closed, or for the focus to come back.
     pub fn hover_update_card(&mut self, over: bool, tx: &mut Tx) {
+        if self.updates.dialog.is_some() {
+            return;
+        }
         self.updates.card = match (self.updates.card, over) {
             (Card::Focused, _) => Card::Focused,
             (_, true) => Card::Hovered,
@@ -378,6 +384,9 @@ impl App {
     }
 
     pub fn focus_update_card(&mut self, inside: bool) {
+        if self.updates.dialog.is_some() {
+            return;
+        }
         self.updates.card = match (self.updates.card, inside) {
             // A press focuses the button too; the pointer already has the card.
             (Card::Hovered, true) => Card::Hovered,

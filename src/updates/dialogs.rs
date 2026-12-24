@@ -136,7 +136,7 @@ fn sheet(s: &App, k: &Kit, max_h: f32) -> Option<Sheet> {
         // A copy that is ready and couldn't be put in place asks again before the next try.
         Phase::Failed(f) => {
             let (title, words) = words::failure(f, installed);
-            let cancel = if matches!(f, Failure::WrongPlace(_)) { "Stay open" } else { "Cancel" };
+            let cancel = if matches!(f, Failure::WrongPlace(_) | Failure::Replaced(_)) { "Stay open" } else { "Cancel" };
             plain(title.into(), words, cancel, Some(words::retry(f)))
         }
         Phase::Installing(_) => return None,

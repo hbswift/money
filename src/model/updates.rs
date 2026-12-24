@@ -35,6 +35,9 @@ pub enum Failure {
     Interrupted(Offer),
     /// Money runs from the disk image or another place it can't replace itself in.
     WrongPlace(Offer),
+    /// The app where Money was opened from is no longer the version running: someone put another
+    /// there, perhaps a newer one.
+    Replaced(Offer),
     /// The folder doesn't let this person replace Money. `staged`: the download is done.
     NotWritable { offer: Offer, staged: bool },
     /// Money restarted, or tried to, and is still the older version.
@@ -69,7 +72,7 @@ pub enum Action {
     Download,
     /// Ask before restarting.
     Confirm,
-    /// Say how to move Money to Applications.
+    /// Say what has to be done outside Money, which has to quit for it.
     Explain,
 }
 
@@ -101,6 +104,7 @@ pub enum Trouble {
     Signature,
     WrongPlace,
     NotWritable,
+    Replaced,
     /// The verified copy is gone or couldn't be started.
     Lost,
 }
@@ -114,7 +118,7 @@ impl Phase {
             Phase::Available(o) | Phase::Downloading { offer: o, .. } | Phase::Verifying(o) | Phase::Ready(o) | Phase::Installing(o) => Some(o),
             Phase::Failed(f) => match f {
                 Failure::Check | Failure::Rejected { .. } => None,
-                Failure::Interrupted(o) | Failure::WrongPlace(o) | Failure::NotWritable { offer: o, .. } => Some(o),
+                Failure::Interrupted(o) | Failure::WrongPlace(o) | Failure::Replaced(o) | Failure::NotWritable { offer: o, .. } => Some(o),
                 Failure::NotInstalled { offer, .. } => offer.as_ref(),
             },
         }
@@ -133,7 +137,7 @@ impl Phase {
         Some(match self {
             Phase::Available(_) | Phase::Failed(Failure::Interrupted(_) | Failure::NotWritable { staged: false, .. } | Failure::NotInstalled { offer: Some(_), .. }) => Action::Download,
             Phase::Ready(_) | Phase::Failed(Failure::NotWritable { staged: true, .. }) => Action::Confirm,
-            Phase::Failed(Failure::WrongPlace(_)) => Action::Explain,
+            Phase::Failed(Failure::WrongPlace(_) | Failure::Replaced(_)) => Action::Explain,
             _ => Action::Check,
         })
     }
@@ -189,11 +193,13 @@ pub fn step(phase: Phase, event: Event) -> Phase {
             Trouble::Network | Trouble::Lost => Failure::Interrupted(offer),
             Trouble::Signature => Failure::Rejected { version: Some(offer.version) },
             Trouble::WrongPlace => Failure::WrongPlace(offer),
+            Trouble::Replaced => Failure::Replaced(offer),
             Trouble::NotWritable => Failure::NotWritable { offer, staged: false },
         }),
         (Phase::Installing(offer), Event::Failed(why)) => Phase::Failed(match why {
             Trouble::Signature => Failure::Rejected { version: Some(offer.version) },
             Trouble::WrongPlace => Failure::WrongPlace(offer),
+            Trouble::Replaced => Failure::Replaced(offer),
             Trouble::NotWritable => Failure::NotWritable { offer, staged: true },
             Trouble::Network | Trouble::Lost => Failure::NotInstalled { version: offer.version, offer: Some(offer) },
         }),
