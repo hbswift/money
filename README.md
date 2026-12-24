@@ -43,5 +43,5 @@ packaging/build-mac.sh
 ```
 
 Cross-compiles a universal release binary, wraps it in `Money.app`, ad-hoc signs it, and writes
-`dist/Money-<version>-<build>-universal.dmg` and a `.zip`. The bundle is not notarized: if macOS quarantines
+`dist/Money-<version>-universal.dmg` and a `.zip`. The bundle is not notarized: if macOS quarantines
 it, allow it under System Settings → Privacy & Security → Open Anyway.

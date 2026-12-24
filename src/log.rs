@@ -6,7 +6,7 @@
 //!   `$MONEY_DATA_DIR/Logs/` when that is set; on Linux `$XDG_STATE_HOME/Money/` (or
 //!   `~/.local/state/Money/`). At about 1 MB it becomes `Money.1.log` (replacing the one
 //!   before), so two files at most.
-//! - **What:** the app starting (version, build, system, appearance, text size), every book
+//! - **What:** the app starting (version, system, appearance, text size), every book
 //!   job and what it came to, saves that fail, what the Trash, Touch ID and the Keychain
 //!   answered, price refreshes, file choosers that failed.
 //! - **What never:** passwords, keys, salts, what a Keychain item holds, amounts, balances,

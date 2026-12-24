@@ -231,7 +231,7 @@ The rules themselves are in [AGENTS.md](../AGENTS.md), under "Data rules".
   (two files at most). Written by a thread of the log's own; `Log::line` only formats and
   hands over, and a log that can't be written is dropped without a word. The newest 400
   lines (with the tail of the file from before this launch) are kept in memory for "Copy
-  log". In it: the app starting (version, build, system, appearance, text size, data
+  log". In it: the app starting (version, system, appearance, text size, data
   folder, what opened), every store job and its outcome with the full error text, saves
   that fail (once each) and recover, the Trash call's raw answer and whether the file was
   still in place, every Keychain and Touch ID call and what it answered (with

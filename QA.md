@@ -77,7 +77,7 @@ RESULT: <passed> passed, <failed> failed, <blocked> blocked, <skipped> skipped, 
 
 ```json
 {
-  "app": { "version": "0.2.0", "build": "291", "bundle_path": "/Applications/Money.app" },
+  "app": { "version": "0.1.0", "bundle_path": "/Applications/Money.app" },
   "mac": { "macos": "26.1", "model": "MacBook Pro (M4)", "touch_id": true, "internet": true },
   "run": {
     "started": "2026-12-14T09:00:00-05:00",
@@ -124,7 +124,7 @@ RESULT: <passed> passed, <failed> failed, <blocked> blocked, <skipped> skipped, 
 ## 3. Setting up
 
 Run these in Terminal. `APP` is wherever the build under test was put; the dmg is
-`Money-<version>-<build>-universal.dmg` and its `Money.app` is usually dragged to
+`Money-<version>-universal.dmg` and its `Money.app` is usually dragged to
 `/Applications`.
 
 ```sh
@@ -259,7 +259,7 @@ run them first unless QA Home already has it.
   `observations`. **Expect:** a Money window opens within 5 seconds showing "Welcome to
   Money".
 - **S-03** `[smoke]` **Money is using the QA folder.** Run `money_log data-first 5`.
-  **Expect:** the file exists and a line says `Money <version> (<build>) started` and
+  **Expect:** the file exists and a line says `Money <version> started` and
   `data folder /Users/<you>/MoneyQA/data-first`. If there is no such log, quit Money, use
   `money_exec` in place of `money_open` for the whole run, and check again. If it still
   fails, **stop the run** and report this check as failed (rule 1).
@@ -272,9 +272,9 @@ The first-launch screen from S-02 is showing.
   rounded square with a white folded-ribbon "M", the same size as its neighbours, with no
   light plate or border behind it.
 - **A-02** `[mac]` **About Money.** Money menu › About Money. Compare with
-  `defaults read "$APP/Contents/Info" CFBundleShortVersionString` and `… CFBundleVersion`.
-  **Expect:** the panel reads "Version <version> (<build>)" with those two values, and its
-  icon is the white "M" on blue (not noise, not a generic icon). Note both for the report. Close it.
+  `defaults read "$APP/Contents/Info" CFBundleShortVersionString`.
+  **Expect:** the panel reads "Version <version>" with that value and nothing in brackets, and
+  its icon is the white "M" on blue (not noise, not a generic icon). Note it for the report. Close it.
 - **A-03** `[mac]` **Small icon.** In Finder, show the folder holding `Money.app` in list
   view. **Expect:** the 16-pixel icon beside "Money" is a recognisable blue tile with a white
   "M", not coloured noise.

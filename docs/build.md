@@ -1,6 +1,6 @@
 # Building and rendering
 
-The build container, snapshots, the icon and the build number. The everyday commands are in [AGENTS.md](../AGENTS.md).
+The build container, snapshots, the icon and the version. The everyday commands are in [AGENTS.md](../AGENTS.md).
 
 This host has **no Rust toolchain and no display**. Run everything through `./dev`, which executes a
 command in a Docker container (Rust 1.99.1 with clippy, the `rune` CLI, software Vulkan):
@@ -53,15 +53,12 @@ MONEY_TEXT_SIZE=largest scripts/snaps.sh [prefix]       # any scene at another t
   **The 16 and 32 pixel icons are `ic04` and `ic05` in ARGB, never PNG**: macOS draws a PNG
   in the small 1x entries (`icp4`, `icp5`) as coloured noise when the file is an app's icon,
   which is what the first Mac build's badge on the Touch ID sheet was. Unseen on a Mac since.
-- **The build number** is compiled in: `build.rs` sets `MONEY_BUILD` (the `MONEY_BUILD`
-  variable when it is a number, else `git rev-list --count HEAD`, else `0`, quietly; git
-  works inside `./dev`), and About Money passes it with the version to Rune's `AboutPanel`
-  (`menu::about_version`), so the panel reads "Version 0.2.0 (99)" with or without a
-  bundle. `package-mac.sh` chooses the number by the same rule (one to nine digits, else
-  the commit count, else `0`), exports it before compiling and writes it to
-  `Info.plist`'s `CFBundleVersion`; `./dev` passes `MONEY_BUILD` through. A commit reruns
-  the build script (it watches `.git/logs/HEAD`). The panel itself has not been seen on a Mac.
-
+- **The version** is the one in `Cargo.toml` (`menu::VERSION`), and there is no build number.
+  About Money shows "Version 0.1.0", the log says it on the first line of each session, and
+  `package-mac.sh` writes it to `Info.plist` as `CFBundleShortVersionString` and
+  `CFBundleVersion` (macOS wants both) and names the packages by it
+  (`Money-0.1.0-universal.dmg`). About passes AppKit an empty build, or the panel would add
+  `CFBundleVersion` in brackets. Unseen on a Mac since.
 - Never read or write the real data folder in tests or snaps. Headless runs (`--snap`, `--tree`,
   tests) never load or save it: `main` checks `rune::is_headless()`, and scene/test `App`s have no
   store. Tests that need real files use `testutil::TempDir` with `testutil::store(dir)` (deleted
