@@ -92,6 +92,9 @@ pub struct Account {
     /// Optional Net worth › Overview overrides (`starts_at`, `asset_class`, `split`). Level 8.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub breakdown: Option<super::tiers::Breakdown>,
+    /// A credit card's limit, above zero (`model::credit`). Level 9.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credit_limit: Option<Money>,
 }
 
 impl<'de> Deserialize<'de> for Account {
@@ -109,6 +112,8 @@ impl<'de> Deserialize<'de> for Account {
             tax: Option<super::retire::TaxTreatment>,
             #[serde(default)]
             breakdown: Option<super::tiers::Breakdown>,
+            #[serde(default)]
+            credit_limit: Option<Money>,
         }
         let raw = RawAccount::deserialize(d)?;
         if let Some(b) = &raw.breakdown {
@@ -122,6 +127,7 @@ impl<'de> Deserialize<'de> for Account {
             place: raw.place,
             tax: raw.tax,
             breakdown: raw.breakdown,
+            credit_limit: raw.credit_limit,
         })
     }
 }
@@ -241,7 +247,7 @@ impl Data {
     /// is the caller's.
     pub fn add_account(&mut self, name: &str, category: AccountCategory) -> AccountId {
         let id = AccountId(self.new_id());
-        self.accounts.push(Account { id, name: name.trim().to_owned(), category, archived: false, place: String::new(), tax: None, breakdown: None });
+        self.accounts.push(Account { id, name: name.trim().to_owned(), category, archived: false, place: String::new(), tax: None, breakdown: None, credit_limit: None });
         id
     }
 
@@ -460,6 +466,7 @@ impl Data {
         let kind_changed = a.category.kind() != category.kind();
         a.name = name.trim().to_owned();
         a.category = category;
+        a.normalize_credit_limit();
         if kind_changed {
             a.breakdown = None;
         } else {

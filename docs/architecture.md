@@ -98,6 +98,7 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
   holdings.rs          what an account holds: Quantity (8 decimals), Holding (a ticker, a coin,
                        metal by weight, or a name and amount), Allocation                (net worth)
   coins.rs             the bundled coin list: symbol, name, CoinGecko id
+  credit.rs            credit card limits and utilization, one card's and the total   (net worth)
   currency.rs          the thirty currencies a book can be in (code and symbol), `Data::currency`,
                        `Data::set_currency`                                               (settings)
   invest.rs            what a regular investment grows to (the arithmetic is in its header)  (projections)
