@@ -21,14 +21,23 @@ pub enum Last {
     #[default]
     Never,
     Current,
-    /// The launch check got no answer.
-    Unreachable,
+    /// The launch check failed.
+    Failed(Unanswered),
+}
+
+/// How a check failed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unanswered {
+    /// Nothing answered: offline, most likely.
+    NoReply,
+    /// GitHub answered, with an error or with something that isn't a release.
+    NoRelease,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Failure {
-    /// A check the person asked for got no answer.
-    Check,
+    /// A check the person asked for.
+    Check(Unanswered),
     /// The release, or what was downloaded, isn't what its signature says.
     Rejected { version: Option<Version> },
     /// The download stopped before its end.
@@ -80,7 +89,7 @@ pub enum Event {
     Check(Asked),
     /// The check's answer: a newer release, or none.
     Found(Option<Offer>),
-    CheckFailed,
+    CheckFailed(Unanswered),
     Download,
     Progress(u64),
     /// Every byte is here; the bundle is being verified.
@@ -100,6 +109,8 @@ pub enum Event {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Trouble {
     Network,
+    /// The feed answered with an error or something unusable.
+    NoRelease,
     Signature,
     WrongPlace,
     NotWritable,
@@ -116,7 +127,7 @@ impl Phase {
             Phase::Checking { kept, .. } => kept.as_ref(),
             Phase::Available(o) | Phase::Downloading { offer: o, .. } | Phase::Verifying(o) | Phase::Ready(o) | Phase::Installing(o) => Some(o),
             Phase::Failed(f) => match f {
-                Failure::Check | Failure::Rejected { .. } => None,
+                Failure::Check(_) | Failure::Rejected { .. } => None,
                 Failure::Interrupted(o) | Failure::WrongPlace(o) | Failure::Replaced(o) | Failure::NotWritable { offer: o, .. } => Some(o),
                 Failure::NotInstalled { offer, .. } => offer.as_ref(),
             },
@@ -171,11 +182,11 @@ pub fn step(phase: Phase, event: Event) -> Phase {
             Some(offer) => Phase::Available(offer),
             None => Phase::Idle(Last::Current),
         },
-        (Phase::Checking { asked, kept, missed }, Event::CheckFailed) => match (asked, kept, missed) {
+        (Phase::Checking { asked, kept, missed }, Event::CheckFailed(why)) => match (asked, kept, missed) {
             (Asked::Launch, offer, Some(version)) => Phase::Failed(Failure::NotInstalled { version, offer }),
             (_, Some(offer), _) => Phase::Available(offer),
-            (Asked::Launch, None, None) => Phase::Idle(Last::Unreachable),
-            (Asked::Person, None, _) => Phase::Failed(Failure::Check),
+            (Asked::Launch, None, None) => Phase::Idle(Last::Failed(why)),
+            (Asked::Person, None, _) => Phase::Failed(Failure::Check(why)),
         },
         (Phase::Checking { .. }, Event::Failed(Trouble::Signature)) => Phase::Failed(Failure::Rejected { version: None }),
         (phase, Event::Download) if phase.action() == Some(Action::Download) => match phase.offer() {
@@ -189,7 +200,7 @@ pub fn step(phase: Phase, event: Event) -> Phase {
         (Phase::Failed(Failure::NotWritable { offer, staged: true }), Event::AskAgain) => Phase::Ready(offer),
         (Phase::Ready(offer), Event::Install) => Phase::Installing(offer),
         (Phase::Downloading { offer, .. } | Phase::Verifying(offer), Event::Failed(why)) => Phase::Failed(match why {
-            Trouble::Network | Trouble::Lost => Failure::Interrupted(offer),
+            Trouble::Network | Trouble::NoRelease | Trouble::Lost => Failure::Interrupted(offer),
             Trouble::Signature => Failure::Rejected { version: Some(offer.version) },
             Trouble::WrongPlace => Failure::WrongPlace(offer),
             Trouble::Replaced => Failure::Replaced(offer),
@@ -200,7 +211,7 @@ pub fn step(phase: Phase, event: Event) -> Phase {
             Trouble::WrongPlace => Failure::WrongPlace(offer),
             Trouble::Replaced => Failure::Replaced(offer),
             Trouble::NotWritable => Failure::NotWritable { offer, staged: true },
-            Trouble::Network | Trouble::Lost => Failure::NotInstalled { version: offer.version, offer: Some(offer) },
+            Trouble::Network | Trouble::NoRelease | Trouble::Lost => Failure::NotInstalled { version: offer.version, offer: Some(offer) },
         }),
         (phase, _) => phase,
     }

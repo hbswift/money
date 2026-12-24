@@ -34,7 +34,7 @@ pub use source::Source;
 
 use crate::app::{App, Route};
 use crate::model::release::Version;
-use crate::model::updates::{Action, Asked, Event, Failure, Phase, Trouble, step};
+use crate::model::updates::{Action, Asked, Event, Failure, Phase, Trouble, Unanswered, step};
 
 /// Where the person last asked for something: a result is shown there.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -153,8 +153,9 @@ impl App {
         self.work("check", |source, _| match source.check() {
             Ok(found) => News::Event(Event::Found(found)),
             Err(Trouble::Signature) => News::Event(Event::Failed(Trouble::Signature)),
-            Err(_) => News::Event(Event::CheckFailed),
-        }, News::Event(Event::CheckFailed));
+            Err(Trouble::NoRelease) => News::Event(Event::CheckFailed(Unanswered::NoRelease)),
+            Err(_) => News::Event(Event::CheckFailed(Unanswered::NoReply)),
+        }, News::Event(Event::CheckFailed(Unanswered::NoReply)));
     }
 
     /// Runs `job` on a thread of its own; what it returns, and what it reports on the way, is

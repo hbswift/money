@@ -2,14 +2,15 @@
 //! for the footer's button, its card, Settings and the dialogs.
 
 use crate::model::release::Version;
-use crate::model::updates::{Failure, Last, Phase};
+use crate::model::updates::{Failure, Last, Phase, Unanswered};
 
 /// The button's help and accessible name.
 pub fn help(phase: &Phase, installed: Version) -> String {
     match phase {
         Phase::Idle(Last::Never) => "Check for updates".into(),
         Phase::Idle(Last::Current) => format!("Money {installed} is the latest version. Click to check again."),
-        Phase::Idle(Last::Unreachable) => "Check for updates. Money couldn\u{2019}t reach GitHub.".into(),
+        Phase::Idle(Last::Failed(Unanswered::NoReply)) => "Check for updates. Money couldn\u{2019}t reach GitHub.".into(),
+        Phase::Idle(Last::Failed(Unanswered::NoRelease)) => "Check for updates. GitHub didn\u{2019}t have the update information.".into(),
         Phase::Checking { .. } => "Checking for updates\u{2026}".into(),
         Phase::Available(o) => format!("Update {} ready to download ({}).", o.version, o.size_words()),
         Phase::Downloading { .. } => format!("Downloading update ({}%)", phase.percent()),
@@ -17,7 +18,8 @@ pub fn help(phase: &Phase, installed: Version) -> String {
         Phase::Ready(o) => format!("Update {} downloaded. Click to restart and install.", o.version),
         Phase::Installing(o) => format!("Installing Money {}\u{2026}", o.version),
         Phase::Failed(f) => match f {
-            Failure::Check => "Couldn\u{2019}t check for updates. Click to retry.".into(),
+            Failure::Check(Unanswered::NoReply) => "Couldn\u{2019}t check for updates. Click to retry.".into(),
+            Failure::Check(Unanswered::NoRelease) => "GitHub didn\u{2019}t have the update information. Click to retry.".into(),
             Failure::Rejected { .. } => "Invalid signature. Click to check again.".into(),
             Failure::Interrupted(o) => format!("Download failed for {}. Click to retry.", o.version),
             Failure::WrongPlace(_) => "Move Money to Applications. Click for instructions.".into(),
@@ -48,7 +50,8 @@ pub fn detail(phase: &Phase) -> String {
     match phase {
         Phase::Idle(Last::Never) => "Not checked yet.".into(),
         Phase::Idle(Last::Current) => "You have the latest version.".into(),
-        Phase::Idle(Last::Unreachable) => "Last check couldn\u{2019}t reach GitHub.".into(),
+        Phase::Idle(Last::Failed(Unanswered::NoReply)) => "Last check couldn\u{2019}t reach GitHub.".into(),
+        Phase::Idle(Last::Failed(Unanswered::NoRelease)) => "Last check found no update information.".into(),
         Phase::Checking { .. } => "Checking for updates\u{2026}".into(),
         Phase::Available(o) => format!("{} available \u{b7} {}", o.version, o.size_words()),
         Phase::Downloading { offer, .. } => format!("{} \u{b7} {}% of {}", offer.version, phase.percent(), offer.size_words()),
@@ -56,7 +59,8 @@ pub fn detail(phase: &Phase) -> String {
         Phase::Ready(o) => format!("{} is ready to install.", o.version),
         Phase::Installing(o) => format!("Installing Money {}\u{2026}", o.version),
         Phase::Failed(f) => match f {
-            Failure::Check => "Couldn\u{2019}t reach GitHub. Check your internet connection.".into(),
+            Failure::Check(Unanswered::NoReply) => "Couldn\u{2019}t reach GitHub. Check your internet connection.".into(),
+            Failure::Check(Unanswered::NoRelease) => "GitHub didn\u{2019}t have the update information.".into(),
             Failure::Rejected { .. } => "Invalid signature. Nothing was installed.".into(),
             Failure::Interrupted(_) => "Download interrupted. Try again.".into(),
             Failure::WrongPlace(_) => "Move Money to Applications first.".into(),
@@ -86,7 +90,7 @@ pub fn button(phase: &Phase) -> &'static str {
 /// The button that goes on from a failure.
 pub fn retry(failure: &Failure) -> &'static str {
     match failure {
-        Failure::Check => "Try again",
+        Failure::Check(_) => "Try again",
         Failure::Rejected { .. } | Failure::NotInstalled { offer: None, .. } => "Check again",
         Failure::Interrupted(_) | Failure::NotWritable { staged: false, .. } | Failure::NotInstalled { .. } => "Retry download",
         Failure::NotWritable { staged: true, .. } => "Retry install",
@@ -97,7 +101,10 @@ pub fn retry(failure: &Failure) -> &'static str {
 /// A failure's title and its explanation.
 pub fn failure(failure: &Failure, installed: Version) -> (&'static str, String) {
     match failure {
-        Failure::Check => ("Couldn\u{2019}t check for updates", "Money couldn\u{2019}t reach GitHub. Check your internet connection and try again.".into()),
+        Failure::Check(why) => ("Couldn\u{2019}t check for updates", match why {
+            Unanswered::NoReply => "Money couldn\u{2019}t reach GitHub. Check your internet connection and try again.".into(),
+            Unanswered::NoRelease => "GitHub didn\u{2019}t have the update information. Try again later.".into(),
+        }),
         Failure::Rejected { version } => {
             let what = version.map_or_else(|| "the update".to_owned(), |v| format!("Money {v}"));
             ("Money couldn\u{2019}t verify the update", format!("The signature for {what} was invalid. Nothing was installed. Check again for a new download."))

@@ -16,7 +16,8 @@ fn every() -> Vec<Phase> {
     vec![
         Phase::Idle(Last::Never),
         Phase::Idle(Last::Current),
-        Phase::Idle(Last::Unreachable),
+        Phase::Idle(Last::Failed(Unanswered::NoReply)),
+        Phase::Idle(Last::Failed(Unanswered::NoRelease)),
         Phase::Checking { asked: Asked::Launch, kept: None, missed: None },
         Phase::Checking { asked: Asked::Person, kept: Some(o()), missed: None },
         Phase::Available(o()),
@@ -24,7 +25,8 @@ fn every() -> Vec<Phase> {
         Phase::Verifying(o()),
         Phase::Ready(o()),
         Phase::Installing(o()),
-        Phase::Failed(Failure::Check),
+        Phase::Failed(Failure::Check(Unanswered::NoReply)),
+        Phase::Failed(Failure::Check(Unanswered::NoRelease)),
         Phase::Failed(Failure::Rejected { version: Some(version) }),
         Phase::Failed(Failure::Interrupted(o())),
         Phase::Failed(Failure::WrongPlace(o())),
@@ -42,7 +44,8 @@ fn every_event() -> Vec<Event> {
         Event::Check(Asked::Person),
         Event::Found(None),
         Event::Found(Some(offer("0.3.0"))),
-        Event::CheckFailed,
+        Event::CheckFailed(Unanswered::NoReply),
+        Event::CheckFailed(Unanswered::NoRelease),
         Event::Download,
         Event::Progress(9),
         Event::Downloaded,
@@ -52,7 +55,7 @@ fn every_event() -> Vec<Event> {
         Event::AskAgain,
         Event::Install,
     ];
-    all.extend([Trouble::Network, Trouble::Signature, Trouble::WrongPlace, Trouble::Replaced, Trouble::NotWritable, Trouble::Lost].map(Event::Failed));
+    all.extend([Trouble::Network, Trouble::NoRelease, Trouble::Signature, Trouble::WrongPlace, Trouble::Replaced, Trouble::NotWritable, Trouble::Lost].map(Event::Failed));
     all
 }
 
@@ -109,13 +112,16 @@ fn a_feed_that_moved_on_shows_the_new_offer_without_fetching_it() {
 
 #[test]
 fn the_launch_check_fails_quietly_and_the_persons_says_so() {
-    assert_eq!(run(Phase::default(), [Event::Check(Asked::Launch), Event::CheckFailed]), Phase::Idle(Last::Unreachable));
-    assert_eq!(run(Phase::default(), [Event::Check(Asked::Person), Event::CheckFailed]), Phase::Failed(Failure::Check));
-    // Asked for while the launch check was still out.
-    assert_eq!(run(Phase::default(), [Event::Check(Asked::Launch), Event::Check(Asked::Person), Event::CheckFailed]), Phase::Failed(Failure::Check));
-    // With an offer at hand the offer stays.
-    let kept = run(Phase::Available(offer("0.2.0")), [Event::Check(Asked::Person), Event::CheckFailed]);
-    assert_eq!(kept, Phase::Available(offer("0.2.0")));
+    for why in [Unanswered::NoReply, Unanswered::NoRelease] {
+        let failed = || Event::CheckFailed(why);
+        assert_eq!(run(Phase::default(), [Event::Check(Asked::Launch), failed()]), Phase::Idle(Last::Failed(why)));
+        assert_eq!(run(Phase::default(), [Event::Check(Asked::Person), failed()]), Phase::Failed(Failure::Check(why)));
+        // Asked for while the launch check was still out.
+        assert_eq!(run(Phase::default(), [Event::Check(Asked::Launch), Event::Check(Asked::Person), failed()]), Phase::Failed(Failure::Check(why)));
+        // With an offer at hand the offer stays.
+        let kept = run(Phase::Available(offer("0.2.0")), [Event::Check(Asked::Person), failed()]);
+        assert_eq!(kept, Phase::Available(offer("0.2.0")));
+    }
     // A release whose signature is wrong is never kept.
     let refused = run(Phase::Available(offer("0.2.0")), [Event::Check(Asked::Person), Event::Failed(Trouble::Signature)]);
     assert_eq!(refused, Phase::Failed(Failure::Rejected { version: None }));
@@ -127,6 +133,7 @@ fn each_failure_leads_back_the_right_way() {
     let installing = || step(Phase::Ready(offer("0.2.0")), Event::Install);
     for (from, why, action) in [
         (downloading(), Trouble::Network, Action::Download),
+        (downloading(), Trouble::NoRelease, Action::Download),
         (downloading(), Trouble::Signature, Action::Check),
         (downloading(), Trouble::WrongPlace, Action::Explain),
         (downloading(), Trouble::NotWritable, Action::Download),
@@ -149,7 +156,7 @@ fn an_update_that_didnt_take_is_said_until_it_is_offered_again() {
     let again = step(checking.clone(), Event::Found(Some(offer("0.2.0"))));
     assert_eq!(again, Phase::Failed(Failure::NotInstalled { version, offer: Some(offer("0.2.0")) }));
     assert_eq!(again.action(), Some(Action::Download));
-    assert_eq!(step(checking.clone(), Event::CheckFailed), Phase::Failed(Failure::NotInstalled { version, offer: None }));
+    assert_eq!(step(checking.clone(), Event::CheckFailed(Unanswered::NoReply)), Phase::Failed(Failure::NotInstalled { version, offer: None }));
     // A newer release has taken its place.
     assert_eq!(step(checking, Event::Found(Some(offer("0.3.0")))), Phase::Available(offer("0.3.0")));
 }

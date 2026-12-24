@@ -15,6 +15,7 @@
 //! owner wants the person between the two, so its parts are called here one at a time.
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -23,7 +24,7 @@ use rune_update::engine::UpdateEngine;
 use rune_update::feed::{FeedCandidate, FeedOutcome, StaticJsonFeed};
 use rune_update::model::{InstallKind, TargetArch, TargetOs, TargetPlatform, UpdateError, UpdateErrorKind};
 use rune_update::store::UpdateStore;
-use rune_update::transport::Transport;
+use rune_update::transport::{HttpRequest, HttpResponse, Transport, TransportError};
 use rune_update::trust::{MacTeamPolicy, SignatureMode, TrustPolicy};
 
 use super::source::{PROJECT, Source};
@@ -52,9 +53,26 @@ pub trait Bundle: Send + Sync {
     fn install(&self) -> Result<(), Trouble>;
 }
 
+/// The transport, keeping the status of its last answer: the crate's error for a refusal (a
+/// 404) is of the same kind as the one for no answer.
+struct Heard {
+    transport: Arc<dyn Transport>,
+    /// 0 while nothing has answered since `newest` began.
+    status: AtomicU16,
+}
+
+impl Transport for Heard {
+    fn get(&self, request: &HttpRequest) -> Result<HttpResponse, TransportError> {
+        let answer = self.transport.get(request)?;
+        self.status.store(answer.status, Ordering::Relaxed);
+        Ok(answer)
+    }
+}
+
 pub struct Releases {
     installed: Version,
     engine: UpdateEngine,
+    heard: Arc<Heard>,
     bundle: Box<dyn Bundle>,
     log: Log,
     /// The bundle's work is one thing at a time.
@@ -104,15 +122,23 @@ fn platform() -> TargetPlatform {
 
 impl Releases {
     pub fn new(installed: Version, config: UpdaterConfig, transport: Arc<dyn Transport>, store: Arc<dyn UpdateStore>, bundle: Box<dyn Bundle>, log: Log) -> Releases {
-        let engine = UpdateEngine::new(config, Arc::new(feed()), transport, store);
-        Releases { installed, engine, bundle, log, working: Mutex::new(()) }
+        let heard = Arc::new(Heard { transport, status: AtomicU16::new(0) });
+        let engine = UpdateEngine::new(config, Arc::new(feed()), heard.clone(), store);
+        Releases { installed, engine, heard, bundle, log, working: Mutex::new(()) }
     }
 
     /// The newest release after the installed one, its signature checked.
     fn newest(&self) -> Result<Option<(Offer, FeedCandidate)>, Trouble> {
+        self.heard.status.store(0, Ordering::Relaxed);
         let outcome = self.engine.check_feed_required(platform(), &[]).map_err(|e| {
             self.log.line("updates", format!("the check failed: {e}"));
-            trouble(&e)
+            let status = self.heard.status.load(Ordering::Relaxed);
+            match e.kind() {
+                UpdateErrorKind::Format(_) if status != 0 => Trouble::NoRelease,
+                // A good answer cut off on its way (200) is the connection's failure.
+                UpdateErrorKind::Io(_) if !matches!(status, 0 | 200) => Trouble::NoRelease,
+                _ => trouble(&e),
+            }
         })?;
         let FeedOutcome::Available(candidate) = outcome else { return Ok(None) };
         match self.offer(&candidate) {

@@ -11,7 +11,7 @@ use super::scenes::offer;
 use super::*;
 use crate::books::folder;
 use crate::model::release::Offer;
-use crate::model::updates::Last;
+use crate::model::updates::{Last, Unanswered};
 use crate::model::{AccountCategory, Data, demo};
 use crate::testutil::{TempDir, focused_key, frames, node, press, runtime, saved, shows_text, store};
 
@@ -191,7 +191,7 @@ fn from_the_launch_check_to_the_restart() {
 fn a_quiet_launch_and_the_persons_own_check() {
     let mut bench = Bench::new(App::scene(demo::data(), Route::Overview));
     bench.say(Say::Check(Err(Trouble::Network)));
-    assert_eq!(*bench.phase(), Phase::Idle(Last::Unreachable));
+    assert_eq!(*bench.phase(), Phase::Idle(Last::Failed(Unanswered::NoReply)));
     assert_eq!((bench.rt.state.updates.strip, bench.rt.state.updates.dialog), (None, None));
     assert!(bench.rt.take_announcements().is_empty(), "nor aloud");
     assert_eq!(help(&bench), "Check for updates. Money couldn’t reach GitHub.");
@@ -209,6 +209,35 @@ fn a_quiet_launch_and_the_persons_own_check() {
     assert!(bench.shows("Money 0.1.0 is the latest version."));
     bench.click("updates/dialog/cancel");
     assert_eq!(help(&bench), "Money 0.1.0 is the latest version. Click to check again.");
+}
+
+/// GitHub answered, but not with a release: said everywhere a failed check is, and never as
+/// being offline.
+#[test]
+fn a_check_github_couldnt_answer_doesnt_blame_the_connection() {
+    let offline = |bench: &Bench| bench.shows("reach GitHub") || bench.shows("internet connection");
+    let mut bench = Bench::new(App::scene(demo::data(), Route::Overview));
+    bench.say(Say::Check(Err(Trouble::NoRelease)));
+    assert_eq!(*bench.phase(), Phase::Idle(Last::Failed(Unanswered::NoRelease)));
+    assert_eq!((bench.rt.state.updates.strip, bench.rt.state.updates.dialog), (None, None));
+    assert!(bench.rt.take_announcements().is_empty(), "a launch check fails quietly");
+    assert_eq!(help(&bench), "Check for updates. GitHub didn’t have the update information.");
+
+    bench.click("updates/button");
+    bench.say(Say::Check(Err(Trouble::NoRelease)));
+    assert_eq!(help(&bench), "GitHub didn’t have the update information. Click to retry.");
+    assert!(bench.shows("Couldn’t check for updates."));
+    bench.click("updates/strip/act");
+    assert!(bench.shows("GitHub didn’t have the update information. Try again later."));
+    assert!(bench.shows("Try again") && !offline(&bench));
+    assert_eq!(bench.asked(), ["check", "check"], "and nothing was downloaded");
+
+    let mut bench = Bench::new(App::scene(demo::data(), Route::Settings));
+    bench.say(Say::Check(Err(Trouble::NoRelease)));
+    assert!(bench.shows("Last check found no update information.") && !offline(&bench));
+    bench.rt.update(|s, tx| s.press_update(From::Settings, tx));
+    bench.say(Say::Check(Err(Trouble::NoRelease)));
+    assert!(bench.shows("GitHub didn’t have the update information.") && !offline(&bench));
 }
 
 #[test]

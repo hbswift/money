@@ -59,6 +59,17 @@ struct Hub {
     answers: Mutex<HashMap<String, Vec<u8>>>,
     asked: Mutex<Vec<HttpRequest>>,
     offline: AtomicBool,
+    /// The connection drops partway through every answer.
+    cut: AtomicBool,
+}
+
+/// A body whose connection is lost.
+struct Lost;
+
+impl std::io::Read for Lost {
+    fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+        Err(std::io::ErrorKind::ConnectionReset.into())
+    }
 }
 
 impl Hub {
@@ -78,6 +89,9 @@ impl Transport for Hub {
         self.asked.lock().unwrap().push(req.clone());
         if self.offline.load(Ordering::Relaxed) {
             return Err(TransportError::Network("no route to host".into()));
+        }
+        if self.cut.load(Ordering::Relaxed) {
+            return Ok(HttpResponse { status: 200, headers: Vec::new(), body: Box::new(Lost) });
         }
         let body = self.answers.lock().unwrap().get(&req.url).cloned();
         let status = if body.is_some() { 200 } else { 404 };
@@ -260,15 +274,22 @@ fn a_release_never_goes_back_even_after_a_restart() {
 }
 
 #[test]
-fn no_answer_and_a_useless_one_are_the_same_failure() {
-    // The project is private today: GitHub answers 404.
-    let private = Bench::new();
-    assert_eq!(private.money("0.1.0").check(), Err(Trouble::Network));
+fn no_answer_and_a_useless_one_are_different_failures() {
+    // No release, or none with a `latest.json`: GitHub answers 404.
+    let none = Bench::new();
+    let money = none.money("0.1.0");
+    assert_eq!(money.check(), Err(Trouble::NoRelease));
+    // What answered last time says nothing about this time.
+    none.hub.offline.store(true, Ordering::Relaxed);
+    assert_eq!(money.check(), Err(Trouble::Network));
     for body in [String::new(), "<html>".into(), "{}".into(), " ".repeat(300_000)] {
         let bench = Bench::new();
         bench.hub.publish("0.2.0", body);
-        assert_eq!(bench.money("0.1.0").check(), Err(Trouble::Network));
+        assert_eq!(bench.money("0.1.0").check(), Err(Trouble::NoRelease));
     }
+    let cut = Bench::offering("0.2.0");
+    cut.hub.cut.store(true, Ordering::Relaxed);
+    assert_eq!(cut.money("0.1.0").check(), Err(Trouble::Network));
     let bench = Bench::offering("0.2.0");
     let money = bench.money("0.1.0");
     let offer = money.check().unwrap().unwrap();

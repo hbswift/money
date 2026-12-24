@@ -4,7 +4,7 @@ use super::{Card, Dialog, From, Strip, Unfinished};
 use crate::app::{App, Route, Scene};
 use crate::model::demo;
 use crate::model::release::{Notes, Offer, Version};
-use crate::model::updates::{Asked, Failure, Last, Phase};
+use crate::model::updates::{Asked, Failure, Last, Phase, Unanswered};
 
 const NOTES: &str = "- Compare two balance dates side by side.\n- Filter bills by tag to see what you spent.\n- See upcoming paydays in Cash flow.\n";
 
@@ -38,7 +38,8 @@ pub const SCENES: &[Scene] = &[
     ("updates", |s| at(s, Route::Overview, Phase::default())),
     ("updates-settings", |s| at(s, Route::Settings, Phase::default())),
     ("updates-current", |s| at(s, Route::Settings, Phase::Idle(Last::Current))),
-    ("updates-offline", |s| at(s, Route::Settings, Phase::Idle(Last::Unreachable))),
+    ("updates-offline", |s| at(s, Route::Settings, Phase::Idle(Last::Failed(Unanswered::NoReply)))),
+    ("updates-no-release", |s| at(s, Route::Settings, Phase::Idle(Last::Failed(Unanswered::NoRelease)))),
     ("updates-checking", |s| at(s, Route::Settings, Phase::Checking { asked: Asked::Launch, kept: None, missed: None })),
     ("updates-available", |s| at(s, Route::Overview, Phase::Available(offer()))),
     ("updates-available-settings", |s| at(s, Route::Settings, Phase::Available(offer()))),
@@ -91,7 +92,9 @@ pub const SCENES: &[Scene] = &[
         s.expenses.form = Some(Default::default());
         s.updates.dialog = Some(Dialog::Unfinished(Unfinished::Bill));
     }),
-    ("updates-check-failed", |s| asked(s, Phase::Failed(Failure::Check))),
+    ("updates-check-failed", |s| asked(s, Phase::Failed(Failure::Check(Unanswered::NoReply)))),
+    ("updates-check-no-release", |s| asked(s, Phase::Failed(Failure::Check(Unanswered::NoRelease)))),
+    ("updates-check-no-release-settings", |s| at(s, Route::Settings, Phase::Failed(Failure::Check(Unanswered::NoRelease)))),
     ("updates-interrupted", |s| asked(s, Phase::Failed(Failure::Interrupted(offer())))),
     ("updates-rejected", |s| asked(s, Phase::Failed(Failure::Rejected { version: Some(version("0.2.0")) }))),
     ("updates-wrong-place", |s| asked(s, Phase::Failed(Failure::WrongPlace(offer())))),

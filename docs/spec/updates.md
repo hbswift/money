@@ -30,7 +30,9 @@ pressing it does:
 | Verifying | turning blue refresh, unavailable | Verifying Money 0.2.0… |
 | Ready | blue, restart arrow with a tick | Update 0.2.0 downloaded. Click to restart and install. |
 | Offline at launch | muted refresh | Check for updates. Money couldn’t reach GitHub. |
-| A check that failed | muted refresh | Couldn’t check for updates. Click to retry. |
+| No update information at launch | muted refresh | Check for updates. GitHub didn’t have the update information. |
+| A check that got no answer | muted refresh | Couldn’t check for updates. Click to retry. |
+| A check that got no update information | muted refresh | GitHub didn’t have the update information. Click to retry. |
 | Interrupted | as Available | Download failed for 0.2.0. Click to retry. |
 | Rejected | muted refresh | Invalid signature. Click to check again. |
 | Wrong location | muted refresh | Move Money to Applications. Click for instructions. |
@@ -56,7 +58,9 @@ card. Opening it asks for nothing.
 | Verifying | Verifying Money 0.2.0… | Verifying |
 | Ready | 0.2.0 is ready to install. | Install |
 | Offline at launch | Last check couldn’t reach GitHub. | Check for updates |
-| A check that failed | Couldn’t reach GitHub. Check your internet connection. | Try again |
+| No update information at launch | Last check found no update information. | Check for updates |
+| A check that got no answer | Couldn’t reach GitHub. Check your internet connection. | Try again |
+| A check that got no update information | GitHub didn’t have the update information. | Try again |
 | Interrupted | Download interrupted. Try again. | Retry download |
 | Rejected | Invalid signature. Nothing was installed. | Check again |
 | Wrong location | Move Money to Applications first. | How to update |
@@ -104,12 +108,16 @@ Only this button installs. Quitting, closing the window and Save a copy never do
 | Title | Words | Buttons |
 | --- | --- | --- |
 | Couldn’t check for updates | Money couldn’t reach GitHub. Check your internet connection and try again. | Cancel, Try again |
+| Couldn’t check for updates | GitHub didn’t have the update information. Try again later. | Cancel, Try again |
 | Download interrupted | The download stopped before it finished. Try downloading Money 0.2.0 again. | Cancel, Retry download |
 | Money couldn’t verify the update | The signature for Money 0.2.0 was invalid. Nothing was installed. Check again for a new download. | Cancel, Check again |
 | Move Money to Applications | Quit Money, move it to the Applications folder, then open it there and check again. | Stay open, Quit Money |
 | Money was moved or replaced while it was open | The copy that’s running isn’t in its folder any more. Nothing was installed. Quit Money, then open it again. | Stay open, Quit Money |
 | Money couldn’t install the update | You don’t have permission to replace Money in Applications. Check the folder permissions, then try again. | Cancel, Retry install |
 | The update didn’t install | You’re still using Money 0.1.0. Download 0.2.0 again to retry. | Cancel, Retry download |
+
+The second is for a check GitHub answered with an error (there is no release yet, or it has no
+`latest.json`) or with something that isn't one. An answer that is cut off counts as none.
 
 Whether Money can be replaced where it is gets checked before a download, so nothing is fetched in
 vain, and again before the restart. Retry install asks the restart question again. If another
