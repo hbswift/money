@@ -79,11 +79,11 @@ for name, body in text.items():
         if not re.match(r"[a-z]+:", target) and not (ROOT / name).parent.joinpath(target).exists():
             problems.append(f"{name}: broken link to {target}")
 
-# Secrets, and home folders. qa/runs keeps test reports as they came from the Mac.
+# Secrets, and home folders
 for name, body in text.items():
     if re.search(r"\bgh[pousr]_[A-Za-z0-9]{30,}|\bgithub_pat_\w{30,}|\bsk-[A-Za-z0-9_-]{30,}|\bAKIA[A-Z0-9]{16}\b|-----BEGIN [A-Z ]*PRIVATE KEY", body):
         problems.append(f"{name}: looks like it holds a secret")
-    if not name.startswith("qa/runs/") and (found := re.search(r"/(?:home|Users)/(?!me\b|you\b)[a-z][\w-]*/", body)):
+    if found := re.search(r"/(?:home|Users)/(?!me\b|you\b)[a-z][\w-]*/", body):
         problems.append(f"{name}: names a home folder ({found.group()})")
 
 for problem in problems:

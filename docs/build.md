@@ -34,7 +34,10 @@ MONEY_TEXT_SIZE=largest scripts/snaps.sh [prefix]       # any scene at another t
 - `scripts/snaps.sh` passes `--chrome`, which draws the macOS traffic lights (outlined in cyan) so
   you can see that nothing sits under them. `SIZE=860x560 scripts/snaps.sh networth` checks the
   minimum size; `SNAPS=/abs/dir` writes elsewhere.
-- Write snapshots outside the repo or under `target/` so they are never committed.
+- Write snapshots outside the repo or under `target/` so they are never committed. The README's are the exception:
+  `docs/images/` holds `overview` (light and dark), `networth`, `expenses-spending`, `projections`
+  and `retirement` in light, rendered at `--scale 2 --size 1180x760` without `--chrome`. Render them
+  again when those screens change.
 - `packaging/build-mac.sh` cross-builds the macOS dmg. It is slow; leave it to the orchestrator
   unless your task says otherwise. `package-mac.sh` makes the icon with `packaging/icon/
   make_icon.py` (standard library only) from the owner's artwork, `packaging/icon/Money.png`

@@ -1,4 +1,6 @@
 /target
 /dist
+# Reports from a real Mac: their screenshots and logs show the person's own things.
+/qa
 __pycache__/
 *.pyc

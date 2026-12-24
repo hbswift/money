@@ -1,47 +1,120 @@
+<div align="center">
+
+<img src="assets/Money-128.png" width="96" alt="">
+
 # Money
 
-A personal-finance desktop app built with Rune: net worth and snapshots, bill-by-bill expenses
-with annual and utility totals, and per-account projections with scenarios. The working rules are
-in [AGENTS.md](AGENTS.md), which links to the product spec, architecture and the rest in `docs/`.
+**A calm, private home for your finances on the Mac.**
 
-This host has no Rust toolchain: prefix the commands below with `./dev` to run them in the build
-container.
+Net worth, bills, income and what comes next, in an app with no account, no subscription and no
+bank logins. Your data stays in a file on your Mac.
 
-## Develop
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.png">
+  <img src="docs/images/overview-light.png" width="840" alt="Money's Overview: net worth over time, this year's spending, a ten-year projection and the latest bills">
+</picture>
+
+</div>
+
+## What it does
+
+- **Net worth.** Update your balances when you like, and Money keeps the history: what you own, what
+  you owe, what changed, and how much of it you saved and how much it grew.
+- **Expenses.** Log bills one by one, then see them by month, category and payee, against last year
+  and against your budgets. Money can remind you of the bills that come round.
+- **Cash flow.** Record income by hand or on a schedule, and see what you kept each month and what
+  the next twelve could look like.
+- **Projections.** Compare scenarios up to 40 years out, set goals, and switch to today's money to
+  take inflation out.
+- **Pay.** Go from salary to take-home, with US federal and state income tax worked out if you want
+  it. Try another salary, a raise or a bonus.
+- **Retirement.** See whether your savings last, and the earliest age at which they would.
+
+| | |
+| --- | --- |
+| ![Net worth: liquid, investable and total, with assets by class](docs/images/net-worth.png) | ![Expenses: spending by month and by category](docs/images/expenses.png) |
+| ![Projections: three scenarios over ten years](docs/images/projections.png) | ![Retirement: savings by age, before and after retiring](docs/images/retirement.png) |
+
+*The figures in these pictures are made up.*
+
+## Install
+
+You need a Mac with macOS 13 or later, Apple silicon or Intel.
+
+1. Download the `.dmg` from the [latest release](https://github.com/hbswift/money/releases/latest).
+2. Open it and drag **Money** to **Applications**.
+3. Open Money. The first time, macOS will say it can't verify the app, because Money isn't
+   notarized by Apple. Close that message, go to **System Settings → Privacy & Security**, scroll
+   down and choose **Open Anyway**.
+
+Money looks for a new version each time it opens. It downloads one only when you ask, and
+installs it only when you choose **Restart and install**.
+
+## Getting started
+
+1. **Name your first book.** A book is one complete set of finances. Make another for a partner, a
+   parent or a business: books share nothing.
+2. **Add your accounts**, from checking to the mortgage, with today's balances.
+3. **Log a few bills** with ⌘N.
+4. **Come back about once a month** and press ⌘U to update your balances. The charts take shape
+   from the second time on.
+
+⌘K goes to any screen, and ⌘1 to ⌘7 open them in order.
+
+## Your data is yours
+
+- **It stays on your Mac.** Each book is one file in `~/Library/Application Support/Money/Books/`.
+  There is no server, no analytics and no sign-up.
+- **You can lock it.** Give a book a password and its file is encrypted (AES-256-GCM, with the key
+  made from your password by Argon2id). Touch ID can open it too. **A forgotten password can't be
+  recovered.** A book without a password is a plain, readable file.
+- **It keeps backups.** Money saves earlier versions on this Mac by itself. You can add a second
+  folder, such as one in iCloud Drive or on another disk.
+- **You can take it with you.** Export a book as a file, or bills and balances as CSV.
+
+Money goes online for two things only:
+
+| When | Where | What is sent |
+| --- | --- | --- |
+| Once each time Money opens, and when you check for or download an update | GitHub | Money's version number |
+| When you press **Refresh prices**, in a book where you turned prices on | Yahoo Finance and CoinGecko | The tickers and coins you hold, and the book's currency. Never amounts |
+
+As with any connection, those services can see your internet address.
+
+## Good to know
+
+- You enter everything by hand. Money doesn't connect to banks or import CSV files.
+- Income tax tables cover the United States only. In other countries, type your own tax lines.
+- A book uses one currency, chosen from thirty. Money doesn't convert between them.
+- Projections, pay and retirement figures are estimates, not financial or tax advice.
+
+## Help
+
+Found a problem or have an idea? [Open an issue](https://github.com/hbswift/money/issues). Please
+don't attach a book or a screenshot with real figures. **Settings → This Mac → Copy log** can help;
+read it before you post it, because it names your books, files and folders.
+
+## Build it yourself
+
+Money is written in Rust with [Rune](https://github.com/anomalyco/rune), a native, GPU-drawn UI
+framework. On a Mac with Rust 1.99.1:
 
 ```sh
-rune dev
+git clone https://github.com/hbswift/money.git
+cd money
+MONEY_DATA_DIR=/tmp/money-dev cargo run
 ```
 
-Edits to view function bodies in the screens, `src/ui/` and `src/shell.rs` patch live (see `rune.toml`). Struct/state or signature changes automatically trigger a rebuild and relaunch.
+`MONEY_DATA_DIR` keeps a development copy away from your real books.
 
-## Verify
+On Linux, `./dev` runs the same commands in a container (it needs Docker, and builds its image the
+first time):
 
 ```sh
-rune check
-cargo test
-cargo run -- --snap preview.png --scene networth --theme dark
+./dev cargo test                    # unit and headless UI tests
+./dev cargo clippy --all-targets    # lints
+packaging/build-mac.sh              # the universal .dmg and .zip, into dist/
 ```
 
-`scripts/snaps.sh` renders every scene in light and dark into `target/snaps/` (run it from this
-host; it calls `./dev` itself). [docs/scenes.md](docs/scenes.md) lists the scenes.
-
-## Check on a Mac
-
-[QA.md](QA.md) is a checklist for a computer-use agent (or a person) to run against a build
-on a real Mac: 245 checks on a throwaway data folder, with the figures to expect and a JSON
-report of what passed and what didn't.
-
-## Rune pin
-
-Pinned to Rune `dev` revision `60692252b953`. Give `rune` and `rune-kit` the same `rev`, then run `./dev rune check --pins-only` with the `rune` CLI built from that revision ([build](docs/build.md)).
-
-## Package for macOS
-
-```sh
-packaging/build-mac.sh
-```
-
-Cross-compiles a universal release binary, wraps it in `Money.app`, ad-hoc signs it, and writes
-`dist/Money-<version>-universal.dmg` and a `.zip`. The bundle is not notarized: if macOS quarantines
-it, allow it under System Settings → Privacy & Security → Open Anyway.
+[AGENTS.md](AGENTS.md) has the working rules and links to the product spec, the architecture and
+everything else in `docs/`. [QA.md](QA.md) is a checklist for trying a build on a real Mac.

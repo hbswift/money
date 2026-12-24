@@ -193,4 +193,5 @@ How the code implements these is in [data](docs/data.md).
   owner asks. Don't add remotes or rewrite history.
 - A pre-push hook runs `scripts/guardrails`. Turn it on once per clone:
   `git config core.hooksPath .githooks`.
-- Never commit `target/`, `dist/`, snapshots, data files, secrets or home-folder paths.
+- Never commit `target/`, `dist/`, snapshots (but for the README's, in `docs/images/`), QA
+  reports from a Mac, data files, secrets or home-folder paths.
