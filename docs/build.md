@@ -54,10 +54,11 @@ MONEY_TEXT_SIZE=largest scripts/snaps.sh [prefix]       # any scene at another t
   in the small 1x entries (`icp4`, `icp5`) as coloured noise when the file is an app's icon,
   which is what the first Mac build's badge on the Touch ID sheet was. Unseen on a Mac since.
 - **The version** is the one in `Cargo.toml` (`menu::VERSION`), and there is no build number.
-  About Money shows "Version 0.1.0", the log's first line says it, and `package-mac.sh` writes
-  it to `Info.plist` as `CFBundleShortVersionString` and `CFBundleVersion` (macOS wants both)
-  and names the packages by it (`Money-0.1.0-universal.dmg`). About passes AppKit an empty
-  build, or the panel would add `CFBundleVersion` in brackets. Unseen on a Mac since.
+  About Money shows "Version 0.1.0", the log says it on the first line of each session, and
+  `package-mac.sh` writes it to `Info.plist` as `CFBundleShortVersionString` and
+  `CFBundleVersion` (macOS wants both) and names the packages by it
+  (`Money-0.1.0-universal.dmg`). About passes AppKit an empty build, or the panel would add
+  `CFBundleVersion` in brackets. Unseen on a Mac since.
 - Never read or write the real data folder in tests or snaps. Headless runs (`--snap`, `--tree`,
   tests) never load or save it: `main` checks `rune::is_headless()`, and scene/test `App`s have no
   store. Tests that need real files use `testutil::TempDir` with `testutil::store(dir)` (deleted
