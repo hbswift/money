@@ -15,7 +15,7 @@ const LONG: &str = "of the long and winding kind";
 
 /// Every view with a list beside something else.
 const SCENES: &[&str] = &[
-    "overview-month", "networth-overview", "networth-compare-year", "networth-places", "networth-snapshots", "networth-saved",
+    "overview-month", "networth-overview", "networth-cards-partial", "networth-compare-year", "networth-places", "networth-snapshots", "networth-saved",
     "networth-holdings", "networth-holdings-kind", "networth-holdings-metals", "expenses-spending", "expenses-payees",
     "expenses-grid-cents", "expenses-grid-rolling", "cashflow", "cashflow-ahead", "projections-places", "pay", "retirement-couple",
 ];
@@ -46,6 +46,7 @@ fn long_names(d: &mut Data) {
 fn big_amounts(d: &mut Data) {
     let up = |m: &mut Money, by: i64| if !m.is_zero() { *m = Money::from_cents(m.cents() * by + 78) };
     if let Some(c) = CURRENCIES.iter().find(|c| c.code == "CHF") { d.set_currency(c); }
+    d.accounts.iter_mut().filter_map(|a| a.credit_limit.as_mut()).for_each(|l| up(l, 311));
     for s in &mut d.snapshots { s.balances.iter_mut().for_each(|b| up(&mut b.amount, 311)); }
     d.bills.iter_mut().for_each(|b| up(&mut b.amount, 5013));
     d.receipts.iter_mut().for_each(|r| up(&mut r.amount, 2311));
@@ -133,4 +134,13 @@ fn nothing_runs_into_its_neighbour_beside_another_column() {
     });
     let found = found.into_inner().unwrap_or_else(|e| e.into_inner());
     assert!(found.is_empty(), "{}", found.join("\n"));
+}
+
+/// The one band that keeps its amounts beside a sentence in the smallest window too.
+#[test]
+fn the_credit_cards_fit_the_smallest_window() {
+    for hard in [false, true] {
+        let found = faults(&window("networth-cards-partial", hard, ((860.0, 1000.0), TextSize::Default)), 1.0);
+        assert!(found.is_empty(), "{}", found.join("\n"));
+    }
 }

@@ -194,13 +194,15 @@ src/networth/          summary block + chart (summary.rs), Overview tab (overvie
                        overview_review.rs: Review accounts),
                        Net worth choices editor (choices.rs, choices_view.rs: direct and Add/Edit child modal),
                        accounts/compare table (table.rs),
-                       place headings + the "Held at" field (places.rs), snapshots (history.rs),
+                       place headings + the "Held at" field (places.rs), the credit card band,
+                       a card's figures and the "Credit limit" field (credit.rs), snapshots (history.rs),
                        an account's own page (account.rs) and what it holds (holdings.rs,
                        holding_form.rs, holding_cost.rs: the cost basis and Cost and gain),
                        Saved vs grew (saved.rs: the tab; saved_form.rs: Money in and out, a
                        debt's payments, Choose an interval), Holdings (portfolio.rs: the tab, a
                        holding's page, Review balances, Where is the holding?), dialogs,
                        actions.rs, scenes_overview.rs, scenes_saved.rs, scenes_holdings.rs,
+                       scenes_credit.rs, credit_tests.rs,
                        tests.rs, overview_tests.rs, overview_more_tests.rs, update_tests.rs,
                        places_tests.rs, holdings_tests.rs, saved_tests.rs
 src/expenses/          three views under a fixed row (mod.rs: View, the switch, the scope):

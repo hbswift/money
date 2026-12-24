@@ -4,7 +4,7 @@
 use super::{AddAccount, EditAccount, OverviewPage, Tab, UpdateBalances};
 use crate::app::App;
 use crate::model::{AccountId, Balance, SnapshotId};
-use crate::ui::TextDraft;
+use crate::ui::{AmountDraft, TextDraft};
 
 impl App {
     /// Resets Net worth's main page scroll to the top (used on general Net worth entry and tab switches).
@@ -89,7 +89,8 @@ impl App {
             form.balance.validate(&symbol, true).map(Some)
         };
         let place = super::places::validate(&mut form.place);
-        let (Some(name), Some(balance), Some(place)) = (name, balance, place) else { return None };
+        let limit = super::credit::validate(&mut form.credit_limit, form.category, &symbol);
+        let (Some(name), Some(balance), Some(place), Some(limit)) = (name, balance, place, limit) else { return None };
         if form.name.error.is_some() {
             return None;
         }
@@ -100,6 +101,7 @@ impl App {
             let id = d.add_account(&name, category);
             d.set_place(id, &place);
             d.set_breakdown(id, breakdown);
+            d.set_credit_limit(id, limit);
             if let Some(amount) = balance {
                 d.record_balance(today, id, amount);
             }
@@ -122,15 +124,17 @@ impl App {
             id,
             name: TextDraft::new(&a.name),
             category: a.category,
+            credit_limit: AmountDraft::new(a.credit_limit),
             place: TextDraft::new(&a.place),
             breakdown: a.breakdown,
             ..EditAccount::default()
         });
     }
 
-    /// Saves the name, category, place and breakdown if they're valid, and closes the dialog.
+    /// Saves the name, category, limit, place and breakdown if they're valid, and closes the dialog.
     /// Returns whether it saved.
     pub fn submit_edit_account(&mut self) -> bool {
+        let symbol = self.symbol().to_owned();
         let data = &self.data;
         let Some(form) = self.networth.edit.as_mut() else { return false };
         if form.conflict {
@@ -142,17 +146,20 @@ impl App {
             form.name.error = Some(format!("You already have an account named “{name}”."));
             return false;
         }
-        let Some(place) = super::places::validate(&mut form.place) else { return false };
+        let limit = super::credit::validate(&mut form.credit_limit, form.category, &symbol);
+        let place = super::places::validate(&mut form.place);
+        let (Some(limit), Some(place)) = (limit, place) else { return false };
         let (id, category) = (form.id, form.category);
         let breakdown = form.breakdown.and_then(|b| b.canonical(category));
         let unchanged = data.account(id).is_some_and(|a| {
-            a.name == name && a.category == category && a.place().unwrap_or("") == place && a.breakdown == breakdown
+            a.name == name && a.category == category && a.credit_limit == limit && a.place().unwrap_or("") == place && a.breakdown == breakdown
         });
         if !unchanged {
             self.edit(|d| {
                 d.update_account(id, &name, category);
                 d.set_place(id, &place);
                 d.set_breakdown(id, breakdown);
+                d.set_credit_limit(id, limit);
             });
             self.clear_stale_holding_kind();
             self.close_empty_class_page();
