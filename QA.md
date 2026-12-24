@@ -1681,6 +1681,49 @@ the route used to quit. Exercise a plain book and a password-protected one.
   checksum. Opening must report the problem and retain all bytes, including if moved
   aside. Recheck an older file and a newer read-only file with P-08 through P-12.
 
+### Update supplement
+
+These need a Mac, the public project and **two real releases**, the second newer than the first.
+Record the results apart from the numbered checks. Use disposable books and a test account's
+/Applications if there is one: an update replaces the app itself. Nothing here has been seen on a
+Mac yet.
+
+- **First, the package.** `codesign --verify --strict --deep --verbose=2 /Applications/Money.app` on
+  the older release and on the newer one's ZIP, unpacked with `ditto -x -k`. Both must pass: Money
+  runs the same command on every download, and one that fails it is refused.
+- **Launch.** Open the older release from /Applications. The button beside Settings turns, then is
+  blue with a dot. `money_log` says `updates checked` once per launch. Leave Money open for an
+  hour: no second line. Without a network (ask the person at the Mac), the button stays muted and
+  nothing else is said.
+- **The menu.** The app menu starts About Money, Check for Updates…, Settings…. Choose it on
+  Overview, on the first-launch screen (a fresh data folder), on a locked book, with the sidebar
+  hidden and with Add bill open. Each answers in a dialog, and Add bill keeps what was typed.
+- **The card.** Hover the button, cross to the card, scroll it, open a release link (the browser
+  shows that release). Repeat with Tab and Shift-Tab, and close it with Escape.
+- **Download.** Press the button. The ring fills, Money stays usable, and a line says it was
+  downloaded. Quit with ⌘Q and reopen: the version is still the older one, and Download is ready
+  almost at once, since the verified copy was kept.
+- **Restart and install.** Make an edit, then install within a second. Money closes, reopens by
+  itself as the newer version and says so. The edit is there, About shows the new version, the
+  window is where it was, there is one icon in the Dock, and no second "Money" is left in
+  /Applications. Time it from the press to the window.
+- **Permissions.** Note anything macOS asks: App Management ("Money was prevented from modifying
+  apps"), Gatekeeper, the Keychain. Say which words, and what happened after Allow and after Deny.
+- **A protected book.** Repeat with one unlocked and with one locked. The locked one is still
+  locked afterwards. Note whether the Keychain asks for the login password, and whether Touch ID
+  still works.
+- **Wrong places.** Run Money from the DMG and from ~/Downloads: "Move Money to Applications".
+  Then as a user who can't write to /Applications: "Money couldn’t install the update", before
+  anything is downloaded.
+- **A failed save.** Make Books unwritable, edit, and press Restart and install. The quit dialog
+  opens, Cancel quit stays open on the old version, and Retry after restoring the permission
+  installs.
+- **An interrupted download.** Turn the network off halfway (the person at the Mac): "Download
+  interrupted", and Retry download finishes.
+- **A copy that doesn't start.** Only with a release made to fail for this: the old version comes
+  back within about a minute and says the update didn't install.
+- **Both processors,** if an Intel Mac is at hand.
+
 ## 6. Cleaning up
 
 Not checks; do them even if the run was cut short.

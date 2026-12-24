@@ -218,6 +218,12 @@ The rules themselves are in [AGENTS.md](../AGENTS.md), under "Data rules".
   "Sheet1"), so last year's file can't be published as this year's. `--check` writes
   nothing, the download cache included, and fails if the files would change; an unchanged
   source keeps its "fetched" day, so a rerun gives no diff.
+- **Updates** (`src/updates/`) keep nothing in the data folder. `updates.json`, beside
+  `prefs.json` in `~/Library/Application Support/local.money.app/`, holds the highest release
+  sequence seen, which stops an older release being offered as new. A download is unpacked and
+  verified in `~/Library/Caches/local.money.app/Updates/` (or beside Money when it is on another
+  disk) and stays there until it is installed or replaced. `prefs.json` has `installing` from the
+  quit that installs until the next launch has compared it with its own version.
 - **The log** (`src/log.rs`): `Money.log` in `~/Library/Logs/Money/` (`$MONEY_DATA_DIR/Logs/`
   when that is set; `$XDG_STATE_HOME/Money/` or `~/.local/state/Money/` on Linux), one line
   per event with a local timestamp to the millisecond, set aside as `Money.1.log` at 1 MB

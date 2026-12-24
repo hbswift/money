@@ -5,15 +5,15 @@ What the owner decided, when, and what it replaced. Change none of it without as
 - **Platform:** a Rune app shipped as a macOS `.dmg` (universal, macOS 13+). Developed and built on
   this Linux server.
 - **Data entry is manual.** No bank connections, no CSV import. Each book's data lives in one
-  local file; the Books folder is the list of books. **The one network access is "Refresh
+  local file; the Books folder is the list of books. **The one network access of a book is "Refresh
   prices"** (the owner's call, December 2026, reversing "no network access at all"): only
   when its button is pressed, and **only in a book whose Prices switch is on** (Settings ›
   This book; off until the owner turns it on, and turning it on is the agreement to both
   services: the owner's call after the first run on a Mac, replacing a consent dialog per
   service). It sends the ticker symbols of the book's holdings (and metals' futures
   symbols) to Yahoo Finance, and its coins' ids with the book's currency code to CoinGecko,
-  and nothing else (`src/prices/`). Nothing runs in the background, and scenes, snaps and
-  tests have no network source at all.
+  and nothing else (`src/prices/`). Nothing runs in the background but the one update
+  check per launch (below), and scenes, snaps and tests have no network source at all.
 - **Expenses are logged bill by bill** (date, category, amount), not estimated from recurring amounts.
 - **Projections are per account, with scenarios.** Each account has its own growth rate and monthly
   contribution or payment, and named scenarios are drawn side by side.
@@ -231,3 +231,21 @@ What the owner decided, when, and what it replaced. Change none of it without as
   The version alone names a build, in About, the log and the package names, so two builds of
   the same version read the same. `CFBundleVersion`, which macOS requires, repeats it
   ([build](build.md)).
+
+- **Money updates itself** (the owner's calls, 23 December 2026; [spec](spec/updates.md)). This is
+  the one exception to "the only network access is Refresh prices" and "nothing runs in the
+  background":
+  1. **Releases are on GitHub, at `hbswift/money`.** The project is private until the owner makes
+     it public; until then a check gets a 404 and is a check that failed.
+  2. **One check on every launch, none by itself after that.** The person's own checks are the
+     sidebar button, Settings and Money › Check for Updates….
+  3. **A check never downloads.** A download starts from a press, for the release that was shown.
+  4. **An ordinary quit never installs.** Only "Restart and install" does.
+  5. **The button beside Settings is always there** when the sidebar is, muted when there is
+     nothing to do.
+  6. **Signed with the owner's own key.** Money has no Developer ID, so an Ed25519 signature is
+     required on every release and its sequence never goes down. The sequence comes from the
+     version (`major × 1,000,000 + minor × 1,000 + patch`), not the commit count, so the git
+     history can be rewritten.
+  7. **Rune's own updater** (`rune-update`, at the pinned revision), not Sparkle. Its service
+     downloads as soon as a check finds something, so Money calls its parts itself.
