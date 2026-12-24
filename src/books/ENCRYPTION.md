@@ -142,11 +142,21 @@ saves and explains why. Automatic locks retry after a successful save or one min
 and Settings. Before Money checks a remembered unlock, it shows “Protected”. Neither
 state discloses a balance or contributes to the combined figure.
 
-If Money quits with a verified recovery copy while the store is still trying to
-lock the original, the Mac's preferences record that book's salt as blocked.
-The same record covers a Keychain item that couldn't be removed. Money checks
-it before the first remembered unlock on relaunch. Unlocking with a password
-or fingerprint clears that book's block. Other books keep their own deadlines.
+Once a book's lock screen has been shown, only its password or a fingerprint opens it,
+in this session and after a relaunch or an update, whatever the reason it was shown.
+Not every reason removes the unlock window: when the Mac's hardware UUID or the item
+itself couldn't be read, the item stays in the Keychain and could be used again at the
+next launch. So showing the lock screen records the book's salt as blocked in this
+Mac's preferences: in the background as it appears, and again at quit. A crash in the
+moment before the first of those writes finishes can lose it. Money checks that record
+before any remembered unlock. Unlocking clears it, and the new window works as usual. The record
+also covers an item the Keychain wouldn't delete, a quit with a verified recovery copy
+while the store is still trying to lock the original, and a copy of the book made in
+Finder, which shares its salt: locking either one blocks the remembered unlock of both,
+and unlocking either one allows it again. A blocked item opens nothing, but can stay in
+the Keychain until the book is next unlocked, locked or deleted. If the unlock
+can't write a new item (no UUID), the old one counts again until its own deadline.
+A book only listed as "Protected" isn't blocked. Other books keep their own deadlines.
 
 ## The key on this Mac (`vault.rs`)
 

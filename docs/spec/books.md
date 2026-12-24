@@ -33,6 +33,8 @@ across switches and relaunch. A change of duration applies immediately to live b
 Every-launch has no countdown. Mac lock and sleep revoke all remembered unlocks
 while Money is running. The switcher and Settings say "Protected" until the app
 knows whether it will ask, and "Locked" after a confirmed lock. Neither shows a balance.
+A book that has shown its lock screen opens only with its password or a fingerprint, also
+after quitting or an update.
 Straight after the password the app offers Touch ID, **once per book per Mac whatever is
 answered and whether or not turning it on worked, and never again**; Settings has an
 "Unlock with Touch ID" switch for a book with a password. Turning it on (the offer's "Use

@@ -11,6 +11,19 @@ fn book(password: &str) -> (Lock, Envelope) {
 const T0: u64 = 1_800_000_000;
 const HOUR: u64 = 3_600;
 
+impl Vault {
+    /// This vault in a session where `ioreg` gave no hardware UUID.
+    pub(crate) fn without_this_macs_id(&self) -> Vault {
+        Vault { device: None, ..self.clone() }
+    }
+
+    /// This vault in a session where the Keychain gives nothing back, which a denied prompt
+    /// comes to as well. What it holds is still there afterwards.
+    pub(crate) fn with_unreadable_items(&self) -> Vault {
+        Vault { creds: Credentials::memory(), ..self.clone() }
+    }
+}
+
 #[test]
 fn the_window_keeps_the_key_for_the_set_time_and_survives_a_restart() {
     let v = Vault::scripted(false);

@@ -203,6 +203,26 @@ fn a_locked_book_stays_locked_and_a_typed_password_comes_first() {
     assert!(bench.rt.state.is_locked());
 }
 
+/// "This book will stay locked" holds although its remembered unlock could be used again.
+#[test]
+fn a_book_shown_locked_is_still_locked_after_the_restart() {
+    let vault = Vault::scripted(false);
+    let dir = with_private(&vault);
+    let mut app = crate::testutil::start_with_vault(&dir.0, Some("Private"), &vault.without_this_macs_id());
+    app.updates.phase = Phase::Ready(offer());
+    let mut bench = Bench::new(app);
+    crate::testutil::settle(&mut bench.rt);
+    bench.click("updates/button");
+    assert!(bench.shows("This book will stay locked."));
+    bench.click("updates/dialog/confirm");
+    bench.say(Say::Install(Ok(())));
+    assert!(bench.handed_over());
+    bench.rt.state.finish_quit();
+    let saved = crate::view_prefs::ViewPrefs::capture(&bench.rt.state);
+    let next = vault.clone().with_blocked_windows(&saved.blocked_windows);
+    assert!(crate::books::lock_tests::launch(&dir, Some("Private"), &next).state.is_locked());
+}
+
 #[test]
 fn a_failed_save_stops_the_restart_until_a_retry_saves() {
     let dir = TempDir::new("update-save");

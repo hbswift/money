@@ -63,6 +63,8 @@ mod lock_edge_tests;
 #[cfg(test)]
 mod lock_timing_tests;
 #[cfg(test)]
+mod stays_locked_tests;
+#[cfg(test)]
 mod guard_tests;
 
 use std::path::PathBuf;

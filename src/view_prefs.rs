@@ -5,10 +5,10 @@
 //! They are not part of the document: moving `money.json` to another Mac shouldn't move a
 //! window, and a view choice shouldn't make the data file "changed". They live in Rune's
 //! preferences store (`rune::prefs`, `prefs.json` in `~/Library/Application Support/
-//! local.money.app/` on macOS), read once in `main` before the event loop and written once in
-//! `on_quit`, never during frames. Headless runs (scenes, `--snap`, tests) neither read nor
-//! write them. Anything missing or out of range is ignored, so an old or hand-edited file can't
-//! break a launch.
+//! local.money.app/` on macOS), read once in `main` before the event loop and written in
+//! `on_quit` (a few also as they change, on a thread of their own), never during frames.
+//! Headless runs (scenes, `--snap`, tests) neither read nor write them. Anything missing or
+//! out of range is ignored, so an old or hand-edited file can't break a launch.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
@@ -41,7 +41,8 @@ pub struct ViewPrefs {
     /// How long books with a password stay unlocked on this Mac (`LockAfter::id`).
     pub lock_after: Option<String>,
     pub window_guard: crate::books::vault::WindowGuard,
-    /// A lock can still be queued when quitting with a recovery copy.
+    /// The books shown locked since they were last unlocked: no remembered unlock opens them.
+    /// A lock can also still be queued when quitting with a recovery copy.
     /// Only the affected book's salt is kept here, never its key.
     pub blocked_windows: Vec<String>,
     /// The encrypted books (by salt) the Touch ID offer has been made for on this Mac.
@@ -170,9 +171,9 @@ impl ViewPrefs {
         Prefs::open(PREFS_ID).get(KEY).unwrap_or_default()
     }
 
-    /// Writes them and waits (in `on_quit`, and in `main` after a migration). A failure only
-    /// costs the remembered view. A write still waiting on a thread of its own is older than
-    /// this one and is passed over.
+    /// Writes them and waits (in `on_quit`, and in `main` after a migration). A failure
+    /// costs the remembered view, and the blocks in `blocked_windows`. A write still waiting on
+    /// a thread of its own is older than this one and is passed over.
     pub fn save(&self) {
         let mine = TURNS.take();
         TURNS.write_if_latest(mine, || {

@@ -91,6 +91,10 @@ impl Worker {
             security = Some(s);
         }
         if matches!(how, How::TouchId) {
+            if let Some(e) = &envelope {
+                // As for a wrong password below. A fingerprint given lifts it.
+                self.vault.block_window(&e.salt_id());
+            }
             match envelope.as_ref().map(|e| self.vault.fingerprint(e, &name)) {
                 Some(Ok(Some(lock))) => held = Some(lock),
                 Some(Ok(None)) => return vec![Reply::TouchIdFailed { name, why: "No fingerprint was given. Use the password instead.".into() }],
@@ -136,19 +140,24 @@ impl Worker {
                 replies.push(Reply::Opened { name: name.clone(), result: Ok(*data) });
                 replies.push(self.secured(&name, security));
             }
-            Opened::Locked { .. } if matches!(how, How::Password(_)) => replies.push(Reply::WrongPassword { name }),
+            Opened::Locked { salt, .. } if matches!(how, How::Password(_)) => {
+                // Another file may have been put here since the lock screen appeared.
+                self.vault.block_window(&salt);
+                replies.push(Reply::WrongPassword { name });
+            }
             Opened::Newer { color, icon } => {
                 // Shown as it is: nothing can be done to it here, and it is never set aside.
                 self.keys.remove(&path);
                 self.keys.set_open(Some(&path));
                 replies.push(Reply::Newer { name, color, icon });
             }
-            Opened::Locked { color, icon } => {
+            Opened::Locked { color, icon, salt } => {
                 // A key that no longer fits (the file was replaced) is dropped.
                 self.keys.mark_locked(&path);
                 changed = true;
                 self.keys.set_open(Some(&path));
-                let touch_id = envelope.as_ref().is_some_and(|e| self.vault.touch_id_on(&e.salt_id())) && self.vault.can_touch_id();
+                self.vault.block_window(&salt);
+                let touch_id = self.vault.touch_id_on(&salt) && self.vault.can_touch_id();
                 replies.push(Reply::Locked { name, color, icon, touch_id });
             }
             Opened::SetAside { reason, kept } => {
@@ -241,6 +250,8 @@ impl Worker {
         let running = self.keys.held(&path).is_some_and(|(_, at, window)| window > 0 && self.vault.now() < at.saturating_add(window));
         self.keys.remove(&path);
         let kept = self.vault.forget_window(&lock.salt_id()).err().filter(|_| running);
+        // A copy made in Finder shares the salt: left open, it can write the item again.
+        self.vault.block_window(&envelope.salt_id());
         let touch_id = self.vault.touch_id_on(&envelope.salt_id()) && self.vault.can_touch_id();
         let mut replies = vec![Reply::Locked { name: name.clone(), color: envelope.color, icon: envelope.icon, touch_id }, self.listed()];
         replies.extend(kept.map(|why| Reply::KeyKept { name, why }));

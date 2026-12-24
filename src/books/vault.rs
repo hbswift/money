@@ -125,7 +125,7 @@ pub struct Vault {
     log: Log,
     /// Tests: the Keychain refuses to delete (a failure the in-memory one can't have).
     refuse_deletes: Arc<std::sync::atomic::AtomicBool>,
-    /// Books (by salt) where a lock could not finish removing the window.
+    /// Books (by salt) shown locked, or whose window a lock could not finish removing.
     /// Only a password or fingerprint can re-enable automatic opening.
     kept: Arc<Mutex<Vec<String>>>,
 }
@@ -338,7 +338,7 @@ impl Vault {
     pub fn remember(&self, lock: &Lock) -> Security {
         let (now, window) = (self.now(), self.policy().seconds());
         let id = lock.salt_id();
-        // Unlocked properly: a key the Keychain kept at an earlier lock is in use again.
+        // Unlocked properly: the window counts again.
         self.kept.lock().unwrap_or_else(PoisonError::into_inner).retain(|k| *k != id);
         self.save_window(lock, now, window);
         self.security(&id, now, window)
@@ -364,9 +364,9 @@ impl Vault {
     /// Merely opening a book never extends its window.
     pub fn recall(&self, e: &Envelope) -> Option<(Lock, Security)> {
         let id = e.salt_id();
-        // A manual lock takes priority even if the Keychain still has the key.
+        // A lock screen shown takes priority even if the Keychain still has the key.
         if self.kept.lock().unwrap_or_else(PoisonError::into_inner).contains(&id) {
-            self.log.line("keychain", "a blocked unlock-window item: it isn't used");
+            self.log.line("keychain", "the book was locked: if an unlock-window item is still kept, it isn't used");
             return None;
         }
         let item = self.read(WINDOW, &id)?;
@@ -442,12 +442,18 @@ impl Vault {
     pub fn forget_window(&self, id: &str) -> Result<(), String> {
         let said = self.delete(WINDOW, id);
         if said.is_err() {
-            let mut kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
-            if !kept.iter().any(|k| k == id) {
-                kept.push(id.to_owned());
-            }
+            self.block_window(id);
         }
         said
+    }
+
+    /// The book is shown locked: its window opens nothing until [`Vault::remember`], whatever
+    /// the Keychain still holds. An item that couldn't be read this time may be readable later.
+    pub fn block_window(&self, id: &str) {
+        let mut kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
+        if !kept.iter().any(|k| k == id) {
+            kept.push(id.to_owned());
+        }
     }
 
     /// Forgets both items (the password was removed, the book deleted).

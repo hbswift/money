@@ -228,7 +228,7 @@ pub fn startup_owning(root: &Path, last: Option<&str>, keys: &Keys, owns: bool) 
                 open = Some((name, *data));
                 break;
             }
-            Opened::Locked { color, icon } => {
+            Opened::Locked { color, icon, .. } => {
                 // The book to open is encrypted and not unlocked: start on its lock screen.
                 locked = Some((name, color, icon));
                 break;

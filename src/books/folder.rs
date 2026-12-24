@@ -338,7 +338,8 @@ pub enum Opened {
     /// It couldn't be parsed, so it was renamed to `kept` (never changed) and isn't a book any
     /// more.
     /// Encrypted, and no key for it in this session: left exactly as it is, to be unlocked.
-    Locked { color: BookColor, icon: BookIcon },
+    /// `salt` is of the file refused, which may not be the one read a moment before.
+    Locked { color: BookColor, icon: BookIcon, salt: String },
     /// Saved by a newer Money in a form this build can't read (a higher file version, or
     /// something new it doesn't know): left exactly as it is, never set aside.
     Newer { color: BookColor, icon: BookIcon },
@@ -367,7 +368,10 @@ pub fn open_with(path: &Path, access: Access, owns: bool, revisions: &mut Revisi
             revisions.insert(path.to_owned(), revision);
             return (Opened::Ok(Box::new(data)), lock);
         }
-        Err(ReadError::Locked { color, icon, .. }) => Opened::Locked { color, icon },
+        Err(ReadError::Locked { color, icon, .. }) => {
+            let salt = Envelope::parse(&bytes).map(|e| e.salt_id()).unwrap_or_default();
+            Opened::Locked { color, icon, salt }
+        }
         Err(ReadError::Newer(_)) => {
             let (color, icon) = marks_of(&bytes);
             Opened::Newer { color, icon }
