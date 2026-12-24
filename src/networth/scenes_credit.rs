@@ -25,6 +25,7 @@ pub(super) fn cards(store: Option<Money>) -> Data {
 
 fn page(s: &mut App, data: Data, name: &str) {
     *s = App::scene(data, Route::NetWorth);
+    s.networth.tab = super::Tab::Accounts;
     s.networth.account = Some(id(&s.data, name));
 }
 
