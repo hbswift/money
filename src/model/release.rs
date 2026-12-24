@@ -2,24 +2,21 @@
 //!
 //! The version, the size and the digest are covered by the release's signature. **The notes are
 //! not** (`rune_update::trust` signs the download, not the words about it), so they are untrusted
-//! plain text: [`Notes::parse`] keeps bullets and versions only, drops characters that could
+//! plain text: [`Notes::parse`] keeps bullets only, drops characters that could
 //! disguise a line, and stops at fixed limits.
 //!
 //! What `scripts/release` writes in the manifest's `notes`:
 //!
 //! ```text
 //! published 2026-12-23T18:00:00Z
-//! ## 0.2.0
 //! - Compare two balance dates side by side.
-//! ## 0.1.1
-//! - Keep your place when switching books.
+//! - Filter bills by tag to see what you spent.
 //! ```
 
 use std::fmt;
 
 /// The most of the notes that is read and shown.
 const MAX_NOTES_BYTES: usize = 64 * 1024;
-const MAX_RELEASES: usize = 20;
 const MAX_BULLETS: usize = 40;
 const MAX_BULLET_CHARS: usize = 400;
 
@@ -51,55 +48,28 @@ impl fmt::Display for Version {
     }
 }
 
-/// What one release changed, in the author's order.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Changes {
-    pub version: Version,
+/// What the release on offer changed, and nothing about the versions before it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Notes {
+    /// When the release was published, in seconds since 1970.
+    pub published: Option<u64>,
+    /// In the author's order.
     pub bullets: Vec<String>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Notes {
-    /// When the offered release was published, in seconds since 1970.
-    pub published: Option<u64>,
-    /// Newest first.
-    pub releases: Vec<Changes>,
-}
-
 impl Notes {
-    /// The notes for someone going from `installed` to `offered`: every version after the one
-    /// they have. Lines that aren't a version or a bullet are left out.
-    pub fn parse(text: &str, installed: Version, offered: Version) -> Notes {
+    /// Lines that aren't the time or a bullet are left out.
+    pub fn parse(text: &str) -> Notes {
         let mut end = text.len().min(MAX_NOTES_BYTES);
         while !text.is_char_boundary(end) {
             end -= 1;
         }
-        let mut notes = Notes::default();
-        let mut current: Option<Changes> = None;
-        let mut finished = Vec::new();
-        for line in text[..end].lines().map(str::trim) {
-            if let Some(at) = line.strip_prefix("published ") {
-                notes.published = chrono::DateTime::parse_from_rfc3339(at.trim()).ok().and_then(|t| u64::try_from(t.timestamp()).ok());
-            } else if let Some(heading) = line.strip_prefix("## ") {
-                finished.extend(current.take());
-                current = Version::parse(heading.trim()).map(|version| Changes { version, bullets: Vec::new() });
-            } else if let Some(bullet) = line.strip_prefix("- ")
-                && let Some(changes) = &mut current
-                && changes.bullets.len() < MAX_BULLETS
-            {
-                let words = plain(bullet);
-                if !words.is_empty() {
-                    changes.bullets.push(words);
-                }
-            }
+        let lines = || text[..end].lines().map(str::trim);
+        let published = lines().find_map(|line| line.strip_prefix("published "));
+        Notes {
+            published: published.and_then(|at| chrono::DateTime::parse_from_rfc3339(at.trim()).ok()).and_then(|t| u64::try_from(t.timestamp()).ok()),
+            bullets: lines().filter_map(|line| line.strip_prefix("- ")).map(plain).filter(|words| !words.is_empty()).take(MAX_BULLETS).collect(),
         }
-        finished.extend(current);
-        finished.retain(|c| c.version > installed && c.version <= offered && !c.bullets.is_empty());
-        finished.sort_by_key(|c| std::cmp::Reverse(c.version));
-        finished.dedup_by_key(|c| c.version);
-        finished.truncate(MAX_RELEASES);
-        notes.releases = finished;
-        notes
     }
 
     /// "3h ago", or nothing when the time is missing or still to come.

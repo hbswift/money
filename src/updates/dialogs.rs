@@ -6,18 +6,17 @@ use rune_kit::{Button, ButtonVariant, Dialog as KitDialog, IconButton, IconButto
 
 use super::{Card, Dialog, Strip, Unfinished, source, words};
 use crate::app::App;
-use crate::model::release::{Changes, Notes};
+use crate::model::release::Offer;
 use crate::model::updates::{Action, Failure, Last, Phase};
 use crate::ui::{buttons, graphics, icons, theme};
 
-/// What each release after the installed one changed, newest first, in a region that scrolls
-/// past `max_h`. `None` when there is nothing to say.
-pub fn notes(k: &Kit, notes: &Notes, max_h: f32) -> Option<El> {
-    if notes.releases.is_empty() {
+/// What the release on offer changed, in a region that scrolls past `max_h`. `None` when there
+/// is nothing to say.
+pub fn notes(k: &Kit, offer: &Offer, max_h: f32) -> Option<El> {
+    if offer.notes.bullets.is_empty() {
         return None;
     }
-    let sections = notes.releases.iter().enumerate().map(|(i, r)| release(k, r, i == 0, i + 1 == notes.releases.len()));
-    let list = col().w_full().gap(15.0).px(2.0).pt(13.0).pb(3.0).children(sections);
+    let list = col().w_full().px(2.0).pt(13.0).pb(3.0).child(changes(k, offer));
     let viewport = col()
         .key("updates/notes")
         .w_full()
@@ -40,17 +39,16 @@ pub fn notes(k: &Kit, notes: &Notes, max_h: f32) -> Option<El> {
     Some(col().w_full().min_h(0.0).shrink().border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak).child(k.scroll_bar(k.focus_ring(viewport, 2.0, 0.0))))
 }
 
-fn release(k: &Kit, changes: &Changes, newest: bool, last: bool) -> El {
-    let version = changes.version;
-    let title = if newest { "What\u{2019}s changed".to_owned() } else { format!("Changes in {version}") };
-    let bullets = changes.bullets.iter().map(|words| {
+fn changes(k: &Kit, offer: &Offer) -> El {
+    let version = offer.version;
+    let bullets = offer.notes.bullets.iter().map(|words| {
         row().w_full().gap(9.0).items_start().role("listitem")
             .child(el().size(3.5, 3.5).radius(1.75).fill(k.c.text_muted).mt(8.0).ml(7.0).a11y_hidden())
             .child(text(words.clone()).font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).w(0.0))
     });
     let page = source::release_page(version);
     let link = row()
-        .key(format!("updates/release-{version}"))
+        .key("updates/release")
         .gap(4.0)
         .items_center()
         .role("link")
@@ -66,9 +64,9 @@ fn release(k: &Kit, changes: &Changes, newest: bool, last: bool) -> El {
         })
         .child(text("View release on GitHub").font(theme::body(12.5, 510.0, 18.0)).color(k.c.text_accent))
         .child(icon(&icons::EXTERNAL, 13.0).color(k.c.text_accent));
-    // In the card, Tab past the last link closes it and leaves the focus on its button.
+    // In the card, Tab past the link closes it and leaves the focus on its button.
     let link = link.on_key_preview(move |s: &mut App, ev: &KeyEvent, tx: &mut Tx| {
-        let leave = last && ev.key == Key::Tab && !ev.mods.shift && s.updates.dialog.is_none();
+        let leave = ev.key == Key::Tab && !ev.mods.shift && s.updates.dialog.is_none();
         if leave {
             s.updates.card = Card::Returning;
             tx.focus("updates/button", true);
@@ -78,7 +76,7 @@ fn release(k: &Kit, changes: &Changes, newest: bool, last: bool) -> El {
     col()
         .w_full()
         .gap(7.0)
-        .child(text(title).font(k.ty.ui_medium).color(k.c.text_base).role("heading"))
+        .child(text("What\u{2019}s changed").font(k.ty.ui_medium).color(k.c.text_base).role("heading"))
         .child(col().w_full().gap(5.0).role("list").children(bullets))
         .child(row().child(k.focus_ring(link, 2.0, 1.0)))
 }
@@ -111,7 +109,7 @@ fn sheet(s: &App, k: &Kit, max_h: f32) -> Option<Sheet> {
         return Some(plain("Finish your edit first".into(), words, back, None));
     }
     s.updates.dialog?;
-    let notes = |o: &crate::model::release::Offer| notes(k, &o.notes, max_h);
+    let notes = |o: &Offer| notes(k, o, max_h);
     Some(match &s.updates.phase {
         Phase::Idle(Last::Current) => Sheet { icon: true, ..plain("Money is up to date".into(), format!("Money {installed} is the latest version."), "OK", None) },
         Phase::Checking { .. } | Phase::Idle(_) => Sheet { icon: true, width: 380.0, ..plain("Checking for updates\u{2026}".into(), using, "Close", None) },

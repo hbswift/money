@@ -393,14 +393,12 @@ fn tab_goes_round_inside_the_dialog() {
 }
 
 #[test]
-fn the_notes_link_to_each_releases_own_page() {
+fn the_notes_link_to_the_releases_own_page() {
     let mut bench = Bench::offered();
     bench.menu();
     bench.say(Say::Check(Ok(Some(offer()))));
-    for version in ["0.2.0", "0.1.1"] {
-        bench.click(&format!("updates/release-{version}"));
-    }
-    assert_eq!(bench.rt.take_url_requests(), ["0.2.0", "0.1.1"].map(|v| format!("https://github.com/hbswift/money/releases/tag/v{v}")));
+    bench.click("updates/release");
+    assert_eq!(bench.rt.take_url_requests(), ["https://github.com/hbswift/money/releases/tag/v0.2.0"]);
 }
 
 #[test]

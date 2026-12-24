@@ -144,7 +144,7 @@ fn a_check_reads_the_release_and_downloads_nothing() {
     let bench = Bench::offering("0.2.0");
     let offer = bench.money("0.1.0").check().unwrap().unwrap();
     assert_eq!((offer.version, offer.size), (v("0.2.0"), zip("0.2.0").len() as u64));
-    assert_eq!(offer.notes.releases[0].bullets, ["Something new."]);
+    assert_eq!(offer.notes.bullets, ["Something new."]);
     assert_eq!(bench.hub.asked_for(), [feed().manifest_url()]);
     assert_eq!(bench.staged(), None);
     assert_eq!(bench.money("0.2.0").check(), Ok(None));
@@ -313,6 +313,6 @@ fn the_release_just_made_verifies_with_the_apps_own_key() {
     }
     let offer = money.check().unwrap().unwrap();
     assert_eq!(offer.version, v(version));
-    assert!(!offer.notes.releases.is_empty() && offer.notes.published.is_some());
+    assert!(!offer.notes.bullets.is_empty() && offer.notes.published.is_some());
     assert_eq!(money.download(&offer, &|_| {}), Event::Staged);
 }
