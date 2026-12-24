@@ -118,7 +118,7 @@ fn two_bills_in_a_row_by_keyboard_alone() {
     assert!(rt.duplicate_keys().is_empty(), "{:?}", rt.duplicate_keys());
 }
 
-/// TODO item 8's "check first": Command-Enter saves and stays while a text field has the focus
+/// Command-Enter saves and stays while a text field has the focus
 /// (the dialog catches it in `on_key_preview`), and does what the "Add another" button does.
 #[test]
 fn command_enter_in_a_text_field_adds_the_bill_and_stays() {

@@ -72,7 +72,7 @@ pub use ids::{AccountId, BillId, BonusId, CategoryId, HoldingId, IncomeScheduleI
 pub use money::{MAX_CENTS, MINUS, Money, ParseMoneyError, group_thousands};
 pub use projection::{Assumption, Scenario, ScenarioPreset};
 
-/// The saved file format's version. 2 since the format guard (TODO item 13): builds from
+/// The saved file format's version. 2 since the format guard (`books::guard`): builds from
 /// before it know only 1 and set a file of 2 aside as "from a newer Money" rather than open it
 /// and drop what they don't know. Bump it only for a change no older build could read at all.
 pub const VERSION: u32 = 2;

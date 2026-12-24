@@ -1,4 +1,4 @@
-//! One copy of the app at a time (TODO item 13): a lock on the data folder, held for as long
+//! One copy of the app at a time: a lock on the data folder, held for as long
 //! as the app runs. A second copy finds it taken, says Money is already open, and quits
 //! before it reads or writes anything. The lock is the system's advisory lock on a file of
 //! its own beside Books (`std::fs::File::try_lock`, no `unsafe`); it goes when the process

@@ -42,7 +42,7 @@ purpose):
   at the start of the year and the rest then grows. The gains rate is taken on the gain only
   (`model::retire`, Cost basis; said on the page with how much has a known cost). Income beyond
   a year's spending isn't saved. The inputs preview changes live. The owner hasn't
-  confirmed the year-by-year test against the 4% rule; both are shown (see TODO.md). A plan
+  confirmed the year-by-year test against the 4% rule; both are shown. A plan
   with no retired year (retiring at or past the end age) tests nothing and doesn't "work":
   the page says "Nothing to test" and shows no "left at" figure. An archived account that
   still has a balance is in the tick-list (marked archived), because the plan starts from it
@@ -180,10 +180,10 @@ purpose):
   currency (a small holding's cent-rounded value divided back would misstate it), and a
   price under a unit is written to four figures, up to eight decimals (`$0.0149`,
   `$0.00001234`), not rounded to the cent (`Holding::price_words`, also in the holding dialog). There is no per-holding "since" column: holdings aren't in
-  snapshots (TODO.md's design; the mockup drew one). Holdings in an account with no balance
+  snapshots (the mockup drew one). Holdings in an account with no balance
   recorded yet say that, rather than "more than the balance of $0.00". Removing a holding asks first. Deleting
   an account that has no history deletes its holdings; archiving keeps them.
-- Encrypted books (the choices beyond TODO.md are listed in `ENCRYPTION.md` and TODO.md):
+- Encrypted books (more choices are in [ENCRYPTION.md](../../src/books/ENCRYPTION.md)):
   the key is derived once per unlock and kept in memory (`vault::Keys`) on the store's
   thread, which is the only code that reads or writes book files; the app never holds a key
   or, after sending it, a password. Changing or removing a password asks for the current
@@ -233,7 +233,7 @@ purpose):
   name is kept as it is (`Parents-backup.json` is the book "Parents-backup"; nothing is
   stripped or tidied) unless it can't be a book's name. "Choose another" in the preview
   asks for a file again. With no folder to save in (a scene), the preview says so.
-- Backups (the engineer's choices within item 13 and the design): the history lives beside
+- Backups (the engineer's choices within the owner's calls and the design): the history lives beside
   Books in `Backups/`, a folder per book named for it (renamed with it) and a folder per
   copy named for its local time, the file keeping the book's name so a restore numbers on
   from it. Copies are copied, not hard-linked (a file edited in place in Finder would take

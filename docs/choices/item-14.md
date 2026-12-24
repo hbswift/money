@@ -250,7 +250,7 @@ new saved field, `LEVEL` stays 4):
 - **Smaller**: the same snapshot in both Saved vs grew pickers is "Choose two different
   snapshots" (no empty interval picker); a rebuilt catalog's notice adds to the startup
   notices; set-aside numbers compare as numbers (`-10` after `-9`).
-- **Left as known limits** (TODO.md): a snapshot inserted between a pair with amounts by Add
+- **Left as [known limits](known-limits.md)**: a snapshot inserted between a pair with amounts by Add
   account or a price refresh asks nothing (the amounts stay in the book, come back if it is
   removed, and a later save that would remove them asks, counting them); two reminders for
   one loan can give a month two outcomes; the store doesn't itself refuse a password change

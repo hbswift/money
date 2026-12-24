@@ -9,7 +9,7 @@ fn whole(m: Money) -> i64 {
     (m.cents() + 50).div_euclid(100)
 }
 
-/// The owner's example in TODO.md: $1,500 at the beginning of each month, 10% a year, 20
+/// The owner's example: $1,500 at the beginning of each month, 10% a year, 20
 /// years: $1,085,980 compounded yearly, $1,148,545 compounded monthly.
 #[test]
 fn the_owners_example_gives_both_stated_figures() {

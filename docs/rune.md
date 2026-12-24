@@ -278,7 +278,7 @@ Met making switching instant and grouping amounts as typed (December 2026):
   (`unit_at` in `runtime/selection/click.rs`): a replacement joins a comma to the digit
   *before* it (`1,` over the `1`) so every drawn digit's edges are real offsets and a comma
   selected alone is the caret after its digit; a double-click on such a digit still selects
-  only that digit (TODO.md, known limit).
+  only that digit ([known limit](choices/known-limits.md)).
 - **A key a field would handle can be adjusted first:** `on_key_preview` on the field (it
   reaches a focused text field itself) may change the `TextEdit`'s selection and return
   false; the editor then applies the key to that selection. `rt.paste(text)` pastes in

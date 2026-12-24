@@ -1,4 +1,4 @@
-//! The history on this Mac (TODO item 13's backups), synchronously, on the store's thread.
+//! The history on this Mac (backups), synchronously, on the store's thread.
 //!
 //! - **Where:** `<data folder>/Backups/`, beside Books (never inside it): a folder per book,
 //!   and in it a folder per copy named for when it was made (`2026-11-20 090000`, local

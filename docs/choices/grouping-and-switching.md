@@ -111,8 +111,8 @@ and 8 out of 10; every change tested; no new saved field, `LEVEL` stays 4):
   the `2`): an assistive tool selecting a drawn digit got a caret after it, and one
   selecting the comma got the digit after it. Now every drawn character selected and typed
   over acts as in plain text (`a_drawn_character_selected_through_accessibility_is_that_character`,
-  with `-`, `$` and `€` prefixes); the caret rests after a comma. **Left as a known limit**
-  (TODO.md): a double-click on a digit drawn with a comma after it selects only that digit,
+  with `-`, `$` and `€` prefixes); the caret rests after a comma. **Left as a
+  [known limit](known-limits.md)**: a double-click on a digit drawn with a comma after it selects only that digit,
   because Rune's word selection takes a replacement as atomic; patching it inside Money
   would take a press hook and a selection hook at every numeric field.
 - **Switches a handler missed**: a period chosen from Spending's menu or Choose dates during

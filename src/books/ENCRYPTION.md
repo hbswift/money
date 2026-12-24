@@ -216,7 +216,7 @@ the salt or what an item holds.
 - *This device only.* Kept by the app, not by the Keychain: `kSecAttrAccessible…ThisDeviceOnly`
   exists only in the data-protection keychain, which needs a Developer ID signature and a
   keychain-access-group entitlement the build doesn't have. Hence the hardware UUID check.
-- *Released by a fingerprint.* The weaker alternative in TODO.md: an ordinary item, with the
+- *Released by a fingerprint.* The weaker of two ways considered: an ordinary item, with the
   app asking for Touch ID before using it. A Keychain item that only Touch ID can release
   needs `SecAccessControl` with a biometric constraint, which needs the same entitlements and
   is bound to Secure Enclave keys. So the fingerprint is the app's own check, not the

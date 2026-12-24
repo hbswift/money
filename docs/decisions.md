@@ -67,7 +67,7 @@ What the owner decided, when, and what it replaced. Change none of it without as
   "the gains rate applies to the whole withdrawal": a cost basis from the holdings' costs and
   every contribution, `model::retire`); and **A regular investment takes a starting amount**
   (already invested at the start, growing for the whole term; format level 5).
-- **Keep a book from being lost** (TODO item 13, the owner's calls of December 2026, built
+- **Keep a book from being lost** (the owner's calls of December 2026, built
   from Astra's designs, windows 01–12): **one copy of the app per data folder**; every save
   **read back** before it replaces the book; the **format guard** (`VERSION` 2 and a format
   `LEVEL`; a book from a newer Money opens **read-only**, never written) with the books

@@ -55,7 +55,7 @@ screen) and isn't counted in the line adding books up. "A forgotten password can
 recovered" is said where a password is set (New book, first launch, the password dialogs),
 on the lock screen, and behind the "i" of Settings' Password line. No hint.
 
-**Backups.** (The owner's calls in TODO item 13; the design is Astra's, windows 01–12.)
+**Backups.** (The owner's calls, December 2026; the design is Astra's, windows 01–12.)
 **The history on this Mac** is always on, for every book, with no switch: before a save
 replaces a book's file, the version it replaces is kept (the day's first change keeps the
 day's version; a later save that day keeps nothing more; opening, reading, a failed save

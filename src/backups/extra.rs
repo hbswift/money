@@ -1,4 +1,4 @@
-//! The extra folder (TODO item 13): one folder for this Mac, chosen in Settings, that gets a
+//! The extra folder: one folder for this Mac, chosen in Settings, that gets a
 //! copy of every backup made after it was chosen, of every book. Google Drive's or iCloud
 //! Drive's folder, Dropbox, an external disk: Money only writes files there, and the folder's
 //! own software does the rest. No service is asked anything.

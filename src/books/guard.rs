@@ -1,4 +1,4 @@
-//! A book saved by a newer Money (TODO item 13's format guard), as the app shows it.
+//! A book saved by a newer Money (the format guard), as the app shows it.
 //!
 //! - **Newer, readable** (its format level is above this build's, `Data::is_newer`): it opens
 //!   to look at. A line under the toolbar, above every screen, says so and offers "Export a

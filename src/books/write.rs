@@ -1,4 +1,4 @@
-//! Writing book files (TODO item 13's protections), synchronously, from the store's thread:
+//! Writing book files (and what protects them), synchronously, from the store's thread:
 //!
 //! - **A temp file of this process's own.** Every write goes to a new file beside its target,
 //!   named for this process and a counter (`.Home.json.4711-3.tmp`), made with `create_new`:

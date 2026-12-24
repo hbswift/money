@@ -3,7 +3,7 @@
 A script for an LLM computer-use agent (or a patient person) to test a build of Money on a
 real Mac and report what is wrong. It covers every screen and feature in
 the [product spec](docs/spec/), and first of all the things that have never been
-seen on a Mac (marked `[mac]`; [TODO.md](TODO.md) lists them). Section 7 says what it
+seen on a Mac (marked `[mac]`). Section 7 says what it
 leaves out.
 
 You are the tester. Read sections 1 to 4 before touching the app, then work through

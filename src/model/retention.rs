@@ -1,4 +1,4 @@
-//! How long the backups on this Mac are kept (TODO item 13, the owner's rules): one copy a
+//! How long the backups on this Mac are kept (the owner's rules): one copy a
 //! day for 30 days, then one a month for a year; a deleted book's copies stay, as they were
 //! on the day it was deleted, for 60 days after it, then go.
 //!

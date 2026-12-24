@@ -121,13 +121,3 @@ is started as the helper that swaps itself in, so a release without that line co
 installed by the one before it. A Mac's Keychain treats each ad-hoc signed build as a stranger
 ([Rune](rune.md)), so after an update macOS may ask for the login password for a book's remembered
 unlock or Touch ID.
-
-## Working in parallel
-
-The screens were first built by several engineers at once in this one checkout, each compiling
-only their own screen behind a temporary Cargo feature. Those features are gone: the crate now
-builds as one piece and `./dev cargo test` is the only test command. If parallel work in a single
-checkout is needed again, give each engineer their own target directory
-(`CARGO_TARGET_DIR=target/<name> ./dev cargo …`; `dev` passes it through) so builds don't contend,
-and keep each to their own module directory. Each target directory costs a first build and
-about 5 GB of disk.

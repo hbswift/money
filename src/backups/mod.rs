@@ -1,4 +1,4 @@
-//! Backups (TODO item 13): a history of every book on this Mac, always on, and an optional
+//! Backups: a history of every book on this Mac, always on, and an optional
 //! extra folder that gets a copy of each new backup. Settings has the way in (This Mac ›
 //! Backups › Manage backups, and This book › Backups › View backups); the page is a sub-page
 //! of Settings (`settings::view` shows it while [`Ui::page`] is set), with Settings still

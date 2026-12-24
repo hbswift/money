@@ -51,7 +51,7 @@ The rules themselves are in [AGENTS.md](../AGENTS.md), under "Data rules".
   failed write leaves no temp file. An imported encrypted file gets a salt and key of its
   own from the same password (the Keychain's items are named by salt). An imported book,
   encrypted or not, starts with its Prices switch off, whatever the source's was.
-- **The format guard** (TODO item 13): `VERSION` is 2, so builds from before the guard (which
+- **The format guard**: `VERSION` is 2, so builds from before the guard (which
   know only 1) set a book this build saved aside as "from a newer Money" rather than open it
   and drop what they don't know. `LEVEL` (the file's `level`, 0 in a file from before) goes
   up whenever a build adds something to the file (it is 1: everything in the file at 0.1.0;

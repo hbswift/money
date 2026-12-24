@@ -1,4 +1,4 @@
-//! Putting back the books an older Money set aside (TODO item 13). A build from before the
+//! Putting back the books an older Money set aside. A build from before the
 //! format guard knows only file version 1; asked to open a book this build saved (version 2)
 //! it renames it to `<Name>.json.corrupt-<time>`, unchanged, and it drops out of the list.
 //! At every start this build looks for such files and puts each back as the book it was.
