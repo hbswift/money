@@ -188,7 +188,7 @@ pub fn strip(s: &App, d: &Data, k: &Kit, w: &Window, layout: crate::ui::Layout) 
 
 /// The month bars with the same days a year earlier as ticks: twelve for a calendar year,
 /// every month the period touches otherwise.
-pub fn monthly(s: &App, d: &Data, k: &Kit, w: &Window, room: f32, height: f32) -> El {
+pub fn monthly(s: &App, d: &Data, k: &Kit, w: &Window, room: f32, height: f32, side_by_side: bool) -> El {
     let scope = s.expenses.scope;
     let sym = s.symbol();
     let buckets = d.months_in(w, scope);
@@ -229,7 +229,7 @@ pub fn monthly(s: &App, d: &Data, k: &Kit, w: &Window, room: f32, height: f32) -
         let prior = match w.year() { Some(y) => (y - 1).to_string(), None => "Prior year".to_owned() };
         legend = legend.child(legend_item(k, theme::secondary(k), &prior, true));
     }
-    let head = row().w_full().min_h(25.0).gap(8.0).flex_wrap().items_center()
+    let head = row().w_full().min_h(if side_by_side { 30.0 } else { 25.0 }).gap(8.0).flex_wrap().items_center()
         .child(text("By month").font(theme::SECTION_TITLE).color(k.c.text_base).role("heading").grow(1.0))
         .child(legend);
     col().key("expenses/by-month").min_w(0.0).gap(9.0).child(head)

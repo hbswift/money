@@ -6,14 +6,99 @@ use rune::{Align, Cursor, El, KeyEvent, Tx, col, el, icon, row, text};
 use rune_kit::Kit;
 
 use super::canvas::swatch;
-use super::{header, item_spoken, mode_switch, row_key_nav};
+use super::{RowSource, header, item_spoken, mode_switch, row_key_nav};
 use crate::app::App;
 use crate::instant::switching;
 use crate::model::Money;
 use crate::model::book::plural;
+use crate::model::expenses::Scope;
 use crate::model::flow::{FlowData, FlowKind, RefundItem};
 use crate::ui::layout::{text_width, widest_figure};
-use crate::ui::{MoneyText, badges, buttons, icons, loss, theme};
+use crate::ui::{MoneyText, badges, buttons, chip, headline_label, icons, loss, theme};
+
+fn source_title(has_refunds: bool, scope: Scope) -> &'static str {
+    if has_refunds { "Before net refunds" } else if scope == Scope::Utilities { "Total utilities" } else { "Total spent" }
+}
+
+/// Minimum vertical height the left total column needs (including wrapped title, caption and
+/// active tag chips) so the diagram never clips or spills over into neighbouring sections.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn source_min_height(
+    s: &App, k: &Kit, flow: &FlowData, caption: &str,
+    width: f32, label_size: f32, total_size: f32, caption_size: f32,
+) -> f32 {
+    let avail = (width - 14.0).max(80.0);
+    let title = source_title(!flow.refunds.is_empty(), s.expenses.scope);
+    let title_h = rune::text::measure(title, &[], theme::body(label_size, 510.0, label_size + 5.0), Some(avail)).1;
+    let amount_h = theme::display(total_size).line_height;
+    let caption_h = rune::text::measure(caption, &[], theme::body(caption_size, 455.0, caption_size + 5.0), Some(avail)).1;
+    let mut h = title_h + 4.0 + amount_h + 4.0 + caption_h;
+    if s.expenses.tags.is_active() {
+        let tag_font = theme::body(caption_size - 0.5, 480.0, caption_size + 4.0);
+        let join_font = theme::body(caption_size - 0.5, 450.0, caption_size + 4.0);
+        let chip_font = rune::TextStyle { line_height: 16.0, ..k.ty.small_medium };
+        let join = if s.expenses.tags.all { "and" } else { "or" };
+        let join_w = text_width(join, join_font);
+        let chip_max = (avail - 20.0).max(72.0);
+        let mut x = text_width("Tagged", tag_font);
+        let mut lines = 1usize;
+        let push = |x: &mut f32, lines: &mut usize, w: f32| {
+            if *x > 0.0 && *x + 4.0 + w > avail {
+                *lines += 1;
+                *x = w;
+            } else if *x > 0.0 {
+                *x += 4.0 + w;
+            } else {
+                *x = w;
+            }
+        };
+        for (i, t) in s.expenses.tags.tags.iter().enumerate() {
+            if i > 0 { push(&mut x, &mut lines, join_w); }
+            let cw = (text_width(t, chip_font) + 18.0).min(chip_max);
+            push(&mut x, &mut lines, cw);
+        }
+        let line_h = chip::CHIP_HEIGHT.max(tag_font.line_height);
+        h += 8.0 + lines as f32 * line_h + lines.saturating_sub(1) as f32 * 4.0;
+    }
+    (h + 8.0).ceil()
+}
+
+/// Left column of the Flow diagram: title, total figure, period caption, and active tags.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn source_column(
+    s: &App, k: &Kit, flow: &FlowData, caption: &str,
+    width: f32, height: f32, label_size: f32, total_size: f32, caption_size: f32,
+) -> El {
+    let sym = s.symbol();
+    let title = source_title(!flow.refunds.is_empty(), s.expenses.scope);
+    let exact = flow.positive_total.format(sym);
+    let compact = flow.positive_total.format_compact(sym);
+    let amount = headline_label(k, Some(flow.positive_total), &exact, &compact, (width - 14.0).max(80.0), total_size);
+    let mut box_el = col().key("expenses/flow/total").w(width).h(height).pr(14.0).justify_center().gap(4.0)
+        .child(text(title).font(theme::body(label_size, 510.0, label_size + 5.0)).color(k.c.text_muted).wrap())
+        .child(amount)
+        .child(text(caption.to_owned()).font(theme::body(caption_size, 455.0, caption_size + 5.0)).color(k.c.text_muted).wrap());
+    if s.expenses.tags.is_active() {
+        box_el = box_el.child(tag_line(s, k, caption_size, width - 14.0));
+    }
+    box_el
+}
+
+fn tag_line(s: &App, k: &Kit, font_size: f32, max_w: f32) -> El {
+    let join = if s.expenses.tags.all { "and" } else { "or" };
+    let mut line = row().key("expenses/flow/tags").w_full().mt(4.0).gap(4.0).items_center().flex_wrap()
+        .child(text("Tagged").font(theme::body(font_size - 0.5, 480.0, font_size + 4.0)).color(k.c.text_muted));
+    for (i, t) in s.expenses.tags.tags.iter().enumerate() {
+        if i > 0 {
+            line = line.child(text(join).font(theme::body(font_size - 0.5, 450.0, font_size + 4.0)).color(k.c.text_muted));
+        }
+        line = line.child(
+            chip::Chip::<App>::new(t.clone()).max_width((max_w - 20.0).max(72.0)).build(k)
+                .key(format!("expenses/flow/tag-{}", crate::model::tags::tag_key(t))),
+        );
+    }
+    line
+}
 
 pub(super) fn refund_key(kind: FlowKind) -> String {
     match kind {
@@ -23,7 +108,7 @@ pub(super) fn refund_key(kind: FlowKind) -> String {
     }
 }
 
-fn overflow_key(kind: FlowKind) -> String {
+pub(super) fn overflow_key(kind: FlowKind) -> String {
     match kind {
         FlowKind::Category(id) => format!("expenses/flow/overflow-cat-{id}"),
         FlowKind::Utilities => "expenses/flow/overflow-utilities".to_owned(),
@@ -62,8 +147,8 @@ pub(super) fn refund_section(
         item.child(text(format!("{} refund", r.label)).font(theme::body(if tiny { 12.5 } else { 13.5 }, 520.0, 19.0)).color(k.c.text_base).single_line().truncate().grow(1.0).w(0.0).min_w(0.0))
             .child(MoneyText::new(r.amount, sym).compact_if_huge().style(theme::body(if tiny { 12.5 } else { 14.0 }, 580.0, 19.0)).build(k))
             .child(icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.icon_muted).a11y_hidden())
-            .on_press(move |s: &mut App, tx: &mut Tx| s.activate_flow_item(kind, tx))
-            .on_key(move |s: &mut App, ev: &KeyEvent, tx: &mut Tx| row_key_nav(s, ev, tx, kind, nav_idx, &keys))
+            .on_press(move |s: &mut App, tx: &mut Tx| s.activate_flow_item(kind, RowSource::Refund, tx))
+            .on_key(move |s: &mut App, ev: &KeyEvent, tx: &mut Tx| row_key_nav(s, ev, tx, kind, RowSource::Refund, nav_idx, &keys))
     };
 
     let wrap = col().key("expenses/flow/refunds").w_full().pt(8.0).gap(4.0)
@@ -85,20 +170,24 @@ pub(super) fn refund_section(
     }
 }
 
-/// Flow view when there are bills in the period, yet every category netted to a refund or $0.00.
-pub(super) fn no_positive_view(s: &App, k: &Kit, flow: &FlowData, caption: &str, region_label: &str, tiny: bool) -> El {
+/// Flow view when there are bills in the period, yet no category has spending left after refunds.
+pub(super) fn no_positive_view(s: &App, k: &Kit, flow: &FlowData, caption: &str, region_label: &str, page_w: f32, tiny: bool) -> El {
     let sym = s.symbol();
     let total_color = if flow.net_total.is_negative() { loss(k) } else { k.c.text_base };
     let note = if flow.refunds.is_empty() {
-        "Bills and refunds in this period balance to $0.00, so there are no spending streams to draw."
+        format!("Bills and refunds balance to {}, so no category has spending left after refunds.", Money::ZERO.format(sym))
     } else {
-        "Every category in this period is a net refund, so there are no positive spending streams to draw."
+        "No category has spending left after refunds, so there are no streams to draw.".to_owned()
     };
+    let exact = flow.net_total.format(sym);
+    let compact = flow.net_total.format_compact(sym);
+    let amount = headline_label(k, Some(flow.net_total), &exact, &compact, (page_w - 32.0).max(120.0), 28.0)
+        .color(total_color);
     let mut box_el = col().key("expenses/flow").role("region").label(region_label.to_owned()).w_full().gap(12.0)
         .child(header(s, k))
         .child(col().key("expenses/flow/empty-positive").w_full().py(18.0).px(16.0).radius(10.0).fill(theme::tint(k)).gap(4.0)
             .child(text(if flow.refunds.is_empty() { "Total spent" } else { "Net refund" }).font(k.ty.small_medium).color(k.c.text_muted))
-            .child(text(flow.net_total.format(sym)).font(theme::tabular(theme::display(28.0))).color(total_color))
+            .child(amount)
             .child(text(format!("{caption} \u{b7} {note}")).font(k.ty.small).color(k.c.text_muted).wrap()));
     if !flow.refunds.is_empty() {
         let nav_keys = Rc::new(flow.refunds.iter().map(|r| refund_key(r.kind)).collect());
@@ -152,8 +241,8 @@ pub(super) fn overflow_view(s: &App, k: &Kit, flow: &FlowData, tiny: bool, roomy
             .child(MoneyText::new(item.amount, sym).compact_if_huge().style(amount_font).column(k, amount_w))
             .child(text(item.share_words()).font(share_font).color(k.c.text_muted).align(Align::End).w(share_w).single_line())
             .child(icon(&icons::CHEVRON_RIGHT, 12.0).color(k.c.icon_muted).a11y_hidden())
-            .on_press(move |s: &mut App, tx: &mut Tx| s.activate_flow_item(kind, tx))
-            .on_key(move |s: &mut App, ev: &KeyEvent, tx: &mut Tx| row_key_nav(s, ev, tx, kind, i, &keys));
+            .on_press(move |s: &mut App, tx: &mut Tx| s.activate_flow_item(kind, RowSource::Overflow, tx))
+            .on_key(move |s: &mut App, ev: &KeyEvent, tx: &mut Tx| row_key_nav(s, ev, tx, kind, RowSource::Overflow, i, &keys));
         rows = rows.child(r);
     }
 

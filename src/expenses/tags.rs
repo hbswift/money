@@ -94,7 +94,10 @@ fn items(s: &App, mut m: Menu, w: &crate::model::spending::Window) -> Menu {
             .checked(ui.tags.has(&t.name))
             .badge(if t.bills == 0 { format!("none {within}") } else { facts(s, t) })
             // Ticking leaves the menu open: tick as many as you like.
-            .on_select(move |s: &mut App| s.toggle_tag_filter(&name));
+            .on_select_tx(move |s: &mut App, tx: &mut Tx| {
+                s.toggle_tag_filter(&name);
+                s.land_switch(tx);
+            });
         m = m.item(item);
     }
     if listed.is_empty() {
@@ -102,11 +105,20 @@ fn items(s: &App, mut m: Menu, w: &crate::model::spending::Window) -> Menu {
     }
     m = m
         .separator()
-        .item(MenuItem::new("Bills with any of them").key("expenses/tags-any").checked(!ui.tags.all).on_select(|s: &mut App| s.expenses.tags.all = false))
-        .item(MenuItem::new("Bills with all of them").key("expenses/tags-all").checked(ui.tags.all).on_select(|s: &mut App| s.expenses.tags.all = true))
+        .item(MenuItem::new("Bills with any of them").key("expenses/tags-any").checked(!ui.tags.all).on_select_tx(|s: &mut App, tx: &mut Tx| {
+            s.set_tags_all(false);
+            s.land_switch(tx);
+        }))
+        .item(MenuItem::new("Bills with all of them").key("expenses/tags-all").checked(ui.tags.all).on_select_tx(|s: &mut App, tx: &mut Tx| {
+            s.set_tags_all(true);
+            s.land_switch(tx);
+        }))
         .separator();
     if ui.tags.is_active() {
-        m = m.item(MenuItem::new("Show all bills").key("expenses/tags-clear").on_select(|s: &mut App| s.clear_tag_filter()));
+        m = m.item(MenuItem::new("Show all bills").key("expenses/tags-clear").on_select_tx(|s: &mut App, tx: &mut Tx| {
+            s.clear_tag_filter();
+            s.land_switch(tx);
+        }));
     }
     m = m.item(MenuItem::new("Manage tags\u{2026}").key("expenses/tags-manage").on_select(|s: &mut App| s.open_tags()));
     m
@@ -131,7 +143,7 @@ pub fn nothing_tagged(s: &App, k: &Kit, w: &crate::model::spending::Window) -> E
     let _looking = crate::ui::edits::looking();
     EmptyState::new(format!("Nothing tagged {within}"), message)
         .icon(&icons::EXPENSES)
-        .action("expenses/tags-empty-clear", "Show all bills", |s: &mut App, _: &mut Tx| s.clear_tag_filter())
+        .action("expenses/tags-empty-clear", "Show all bills", crate::instant::switching(|s: &mut App, _: &mut Tx| s.clear_tag_filter()))
         .build(k)
         .key("expenses/tags-empty")
 }
@@ -266,9 +278,7 @@ impl App {
     pub fn toggle_tag_filter(&mut self, tag: &str) {
         self.expenses.tags.toggle(tag);
         self.expenses.hover = None;
-        self.expenses.flow.overflow = false;
-        self.expenses.flow.hover = None;
-        self.expenses.flow.focus = None;
+        self.expenses.flow.close_overflow();
         self.expenses.bills.clear_selection();
         // With no tag chosen Payees draws no Tags control (over dates with a bill), so
         // unticking the last one there shuts the menu: left open it would spring up on Bills.
@@ -281,13 +291,20 @@ impl App {
         }
     }
 
+    pub fn set_tags_all(&mut self, all: bool) {
+        if self.expenses.tags.all != all {
+            self.expenses.tags.all = all;
+            self.expenses.hover = None;
+            self.expenses.flow.close_overflow();
+            self.expenses.bills.clear_selection();
+        }
+    }
+
     pub fn clear_tag_filter(&mut self) {
         self.expenses.tags = Default::default();
         self.expenses.tags_menu = false;
         self.expenses.hover = None;
-        self.expenses.flow.overflow = false;
-        self.expenses.flow.hover = None;
-        self.expenses.flow.focus = None;
+        self.expenses.flow.close_overflow();
     }
 
     pub fn open_tags(&mut self) {

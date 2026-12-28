@@ -63,11 +63,11 @@ pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &crate::model::
     let two_lines = compact || (beside && !ui.grid_tab && one_line_width(d, k, w, ui, &labels, tags.is_some()) > width);
     let lay = |count: Option<El>, actions: Option<El>, controls: Vec<El>| -> El {
         if two_lines {
-            col().w_full().gap(8.0)
+            col().key("expenses/lower/head").w_full().gap(8.0)
                 .child(row().w_full().gap(14.0).items_center().child(tabs.clone()).child(el().grow(1.0)).child(export.clone()))
                 .child(row().w_full().gap(14.0).items_center().flex_wrap().children(count).children(actions).child(el().grow(1.0)).children(controls))
         } else {
-            row().w_full().gap(14.0).items_center().flex_wrap().child(tabs.clone()).children(count).children(actions)
+            row().key("expenses/lower/head").w_full().gap(14.0).items_center().flex_wrap().child(tabs.clone()).children(count).children(actions)
                 .child(el().grow(1.0)).child(row().gap(12.0).items_center().children(controls)).child(export.clone())
         }
     };
@@ -249,6 +249,7 @@ fn filter(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &crate::model::spe
         .open_state(&ui.filter_menu, |s: &mut App| &mut s.expenses.filter_menu)
         .on_choose(|s: &mut App, id: &str, _: &mut Tx| {
             s.expenses.category = id.parse().ok().map(CategoryId);
+            s.expenses.flow.category_from = None;
         })
         .build(&look, layer).max_w(FILTER_MAX_W)
 }

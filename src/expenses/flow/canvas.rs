@@ -5,6 +5,7 @@ use std::rc::Rc;
 use rune::{Color, Cursor, El, LineCap, Shape, StrokeStyle, Tx, canvas};
 use rune_kit::Kit;
 
+use super::RowSource;
 use crate::app::App;
 use crate::model::flow::{FlowItem, FlowKind, FlowLayout, RibbonGeom, cubic_point, hit_test};
 use crate::ui::theme;
@@ -96,6 +97,7 @@ pub fn ribbons(
     layout: FlowLayout,
     width: f32,
     height: f32,
+    hovered: Option<FlowKind>,
     active: Option<FlowKind>,
 ) -> El {
     let x0 = LEFT_CAP_W;
@@ -131,7 +133,7 @@ pub fn ribbons(
         .key("expenses/flow/canvas")
         .size(width, height)
         .a11y_hidden()
-        .cursor(if active.is_some() { Cursor::Pointer } else { Cursor::Default })
+        .cursor(if hovered.is_some() { Cursor::Pointer } else { Cursor::Default })
         .on_pointer_move_local(move |s: &mut App, p, tx| {
             let hit = hit_test(&move_layout, LEFT_CAP_W, x1, RIGHT_CAP_W, BEND, p.x, p.y)
                 .and_then(|i| move_kinds.get(i).copied());
@@ -149,8 +151,11 @@ pub fn ribbons(
             }
         })
         .on_press(move |s: &mut App, tx: &mut Tx| {
-            if let Some(kind) = s.expenses.flow.hover {
-                s.activate_flow_item(kind, tx);
+            let hit = tx.press_point()
+                .and_then(|p| hit_test(&hit_layout, LEFT_CAP_W, x1, RIGHT_CAP_W, BEND, p.x, p.y))
+                .and_then(|i| kinds.get(i).copied());
+            if let Some(kind) = hit {
+                s.activate_flow_item(kind, RowSource::Diagram, tx);
             }
         })
 }

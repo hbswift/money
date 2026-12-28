@@ -91,7 +91,7 @@ fn clicking_utilities_splits_into_utility_categories_and_escape_returns() {
     rt.click("expenses/flow/utilities");
     frames(&mut rt, 3);
     assert_eq!(rt.state.expenses.scope, Scope::Utilities);
-    assert!(rt.state.expenses.flow.utilities_drill);
+    assert!(rt.state.expenses.flow.utilities_drill.is_some());
     let elec = cat_id(&rt.state.data, "Electricity");
     assert!(rt.find(&format!("expenses/flow/cat-{elec}")).is_some(), "Electricity split out");
     assert!(rt.find("expenses/flow/utilities").is_none());
@@ -212,18 +212,60 @@ fn overflow_row_opens_remaining_categories_and_escape_steps_back() {
 
 #[test]
 fn tag_filter_names_tags_in_flow_total_and_counts_multi_tagged_bill_once() {
-    let mut app = App::scene(demo_more::tagged(), Route::Expenses);
+    let data = demo_more::tagged();
+    let year = crate::model::expenses::Period::year(2026);
+    let sum_of = |all: bool| {
+        let mut f = crate::model::tags::TagFilter::default();
+        f.toggle("conference");
+        f.toggle("reimbursable");
+        f.all = all;
+        let matching: Vec<_> = data.bills_in(year, Scope::All).filter(|b| f.matches(b)).collect();
+        let total: Money = matching.iter().map(|b| b.amount).sum();
+        (total, matching.len())
+    };
+    let (any_total, any_count) = sum_of(false);
+    let (all_total, all_count) = sum_of(true);
+    // Multi-tagged bills carry both tags, so `any` must be strictly less than sum of individual tags.
+    let single_sum = {
+        let mut fc = crate::model::tags::TagFilter::default();
+        fc.toggle("conference");
+        let mut fr = crate::model::tags::TagFilter::default();
+        fr.toggle("reimbursable");
+        data.tagged(&fc).total(year, Scope::All) + data.tagged(&fr).total(year, Scope::All)
+    };
+    assert!(all_count > 0 && any_count > all_count, "fixture has both shared and single-tag bills");
+    assert!(any_total < single_sum, "multi-tagged bills counted once: {any_total:?} < {single_sum:?}");
+
+    let mut app = App::scene(data, Route::Expenses);
     app.set_expenses_flow(true);
     app.toggle_tag_filter("conference");
     app.toggle_tag_filter("reimbursable");
     let mut rt = runtime(app);
     rt.frame(0.0);
     frames(&mut rt, 2);
+
+    // Any of them: check region total, displayed figure, bill count, and tags.
     let tree = rt.accessibility_json();
     let flow = node(&tree, "expenses/flow").expect("flow region");
     let label = flow["name"].as_str().unwrap_or("");
+    let any_fmt = any_total.format("$");
     assert!(label.contains("conference") && label.contains("reimbursable"), "{label}");
+    assert!(label.contains(&any_fmt), "region total should be {any_fmt}: {label}");
     assert!(shows_text(&tree, "Tagged"));
+    assert!(shows_text(&tree, &any_fmt));
+    assert!(shows_text(&tree, &format!("{any_count} bills")));
+
+    // Switch to All of them: total and count narrow to bills carrying both tags.
+    rt.update(|s, _| s.set_tags_all(true));
+    frames(&mut rt, 2);
+    let tree = rt.accessibility_json();
+    let flow = node(&tree, "expenses/flow").expect("flow region");
+    let label = flow["name"].as_str().unwrap_or("");
+    let all_fmt = all_total.format("$");
+    assert!(label.contains(&all_fmt), "all-tags region total should be {all_fmt}: {label}");
+    assert!(shows_text(&tree, &all_fmt));
+    let expected_bills = crate::model::book::plural(all_count, "bill");
+    assert!(shows_text(&tree, &expected_bills), "expected {expected_bills} in tree");
 }
 
 #[test]
@@ -269,6 +311,19 @@ fn month_submenu_picks_month_by_keyboard_and_ticks_month_not_choose_dates() {
     let dates_row = node(&tree, "expenses/period-dates").expect("Choose dates menu item");
     assert!(has_state(month_row, "checked"), "Month should be checked: {month_row}");
     assert!(!has_state(dates_row, "checked"), "Choose dates should NOT be checked: {dates_row}");
+
+    // A whole month typed in Choose dates that is NOT in bill_months ticks Choose dates, not Month.
+    let empty_month = whole_month(Date::new(2024, 1, 1).unwrap());
+    rt.update(move |s, _| {
+        s.set_spending_period(Choice::Dates(empty_month));
+        s.expenses.period_menu = true;
+    });
+    frames(&mut rt, 4);
+    let tree = rt.accessibility_json();
+    let month_row = node(&tree, "expenses/period-month").expect("Month menu item");
+    let dates_row = node(&tree, "expenses/period-dates").expect("Choose dates menu item");
+    assert!(!has_state(month_row, "checked"), "unlisted month must NOT check Month: {month_row}");
+    assert!(has_state(dates_row, "checked"), "unlisted month must check Choose dates: {dates_row}");
 }
 
 #[test]
@@ -369,4 +424,67 @@ fn long_names_huge_amounts_archived_unknown_and_all_tags_render_cleanly() {
             assert!(el.rect[0] + el.rect[2] <= 860.5, "row overflows right: {:?} {:?}", el.key, el.rect);
         }
     }
+}
+
+#[test]
+fn no_positive_streams_wording_uses_book_symbol_and_compacts_huge_total() {
+    let mut d = Data::new_file();
+    d.settings.currency_code = "EUR".into();
+    d.settings.currency_symbol = "€".into();
+    let day = Date::new(2026, 11, 10).unwrap();
+    let health = cat_id(&d, "Health");
+    // Pure net zero in a euro book: must not hardcode "$0.00".
+    d.add_bill(BillInput { date: day, category: health, amount: Money::from_cents(5_000), payee: "A".into(), note: String::new(), tags: Vec::new(), debt: None });
+    d.add_bill(BillInput { date: day, category: health, amount: Money::from_cents(-5_000), payee: "B".into(), note: String::new(), tags: Vec::new(), debt: None });
+    let rt = flow_runtime(d);
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "€0.00"), "uses book symbol");
+    assert!(!shows_text(&tree, "$0.00"), "must not hardcode $0.00");
+    assert!(shows_text(&tree, "no category has spending left after refunds"));
+
+    // Mix of huge net refund + net zero: must not claim every category is a net refund, and compacts huge total.
+    let mut d2 = Data::new_file();
+    d2.settings.currency_code = "EUR".into();
+    d2.settings.currency_symbol = "€".into();
+    let subs = cat_id(&d2, "Subscriptions");
+    let health2 = cat_id(&d2, "Health");
+    d2.add_bill(BillInput { date: day, category: subs, amount: Money::from_cents(-2_500_000_000_000), payee: "Giant".into(), note: String::new(), tags: Vec::new(), debt: None });
+    d2.add_bill(BillInput { date: day, category: health2, amount: Money::from_cents(2_000), payee: "A".into(), note: String::new(), tags: Vec::new(), debt: None });
+    d2.add_bill(BillInput { date: day, category: health2, amount: Money::from_cents(-2_000), payee: "B".into(), note: String::new(), tags: Vec::new(), debt: None });
+    let rt2 = flow_runtime(d2);
+    let tree2 = rt2.accessibility_json();
+    assert!(!shows_text(&tree2, "Every category in this period is a net refund"));
+    assert!(shows_text(&tree2, "No category has spending left after refunds"));
+    let empty_card = rt2.elements().into_iter().find(|e| e.key.as_deref() == Some("expenses/flow/empty-positive")).expect("empty card");
+    assert!(empty_card.rect[0] + empty_card.rect[2] <= 1180.5);
+}
+
+#[test]
+fn left_column_with_few_categories_refund_and_many_tags_never_spills_past_diagram() {
+    let mut d = Data::new_file();
+    let day = Date::new(2026, 11, 10).unwrap();
+    let g = cat_id(&d, "Groceries");
+    let s = cat_id(&d, "Subscriptions");
+    let tags = vec!["conference".into(), "reimbursable".into(), "vacation 2027".into(), "shared house".into()];
+    d.add_bill(BillInput { date: day, category: g, amount: Money::from_cents(45_000), payee: "Market".into(), note: String::new(), tags: tags.clone(), debt: None });
+    d.add_bill(BillInput { date: day, category: s, amount: Money::from_cents(-12_000), payee: "Refund".into(), note: String::new(), tags: tags.clone(), debt: None });
+
+    let mut app = App::scene(d, Route::Expenses);
+    app.set_expenses_flow(true);
+    for t in &tags {
+        app.toggle_tag_filter(t);
+    }
+    let mut rt = crate::rune_app().init(move || app).headless_runtime((860.0, 560.0), Env::new(false, 1.0));
+    rt.set_strict_keys(true);
+    rt.frame(0.0);
+    frames(&mut rt, 3);
+
+    let els = rt.elements();
+    let diagram = els.iter().find(|e| e.key.as_deref() == Some("expenses/flow/diagram")).expect("diagram").rect;
+    let total = els.iter().find(|e| e.key.as_deref() == Some("expenses/flow/total")).expect("total col").rect;
+    let last_tag = els.iter().find(|e| e.key.as_deref() == Some("expenses/flow/tag-shared house")).expect("last tag chip").rect;
+    let refunds = els.iter().find(|e| e.key.as_deref() == Some("expenses/flow/refunds")).expect("refunds").rect;
+    assert!(total[1] >= diagram[1] - 1.0 && total[1] + total[3] <= diagram[1] + diagram[3] + 1.0, "total inside diagram: {total:?} vs {diagram:?}");
+    assert!(last_tag[1] + last_tag[3] <= diagram[1] + diagram[3] + 1.0, "last tag chip spills past diagram: {last_tag:?} vs {diagram:?}");
+    assert!(last_tag[1] + last_tag[3] <= refunds[1] + 0.5, "last tag chip overlaps refunds: {last_tag:?} vs {refunds:?}");
 }
