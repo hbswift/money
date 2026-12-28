@@ -153,6 +153,7 @@ fn accounts(s: &App, k: &Kit, f: &GoalForm) -> El {
         unchecked_border: Some(k.c.icon_muted),
         ..rune_kit::CheckboxColors::kit(k)
     });
+    let inset = 14.0;
     let mut list = col().w_full();
     let n = ids.len();
     for (i, id) in ids.iter().copied().enumerate() {
@@ -174,7 +175,7 @@ fn accounts(s: &App, k: &Kit, f: &GoalForm) -> El {
             if let Some(p) = f.accounts.iter().position(|x| *x == id) { f.accounts.remove(p); } else { f.accounts.push(id); }
             f.errors.accounts = None;
         }).build(&checks).key(format!("projections/goal/account-{id}"));
-        let mut line = row().w_full().h(36.0).px(14.0).gap(12.0).items_center()
+        let mut line = row().w_full().h(36.0).px(inset).gap(12.0).items_center()
             .child(check)
             .child(a.map_or_else(|| el().w(15.0), |a| crate::ui::badges::account(k, a.category, &a.name).glyph(15.0)))
             .child(text(name).font(k.ty.ui).color(k.c.text_base).single_line().truncate().grow(1.0).w(0.0))
@@ -203,7 +204,7 @@ fn accounts(s: &App, k: &Kit, f: &GoalForm) -> El {
             .child(text("Count these accounts").font(k.ty.ui_medium).color(k.c.text_base).grow(1.0))
             .child(text(snap).font(k.ty.small).color(k.c.text_muted)))
         .child(boxed)
-        .child(row().w_full().items_center().role("status")
+        .child(row().w_full().px(inset).items_center().role("status")
             .child(text(format!("{} selected", f.accounts.len())).font(k.ty.ui_medium).color(k.c.text_base).grow(1.0))
             .child(text(total_words).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base)));
     if let Some(e) = &f.errors.accounts {

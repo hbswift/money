@@ -180,3 +180,23 @@ fn a_gap_under_half_a_unit_reads_to_the_cent() {
     assert_eq!(gap_amount(Money::from_cents(50), "$"), "$1");
     assert_eq!(gap_amount(Money::from_cents(266_777), "$"), "$2,668");
 }
+
+#[test]
+fn selection_and_total_follow_the_goal_account_columns() {
+    for scene in ["projections-goals-add", "projections-goals-edit"] {
+        let mut app = App::scene(household(), Route::Projections);
+        let (_, setup) = crate::scenes().into_iter().find(|(n, _)| *n == scene).unwrap();
+        setup(&mut app);
+        let mut rt = runtime(app);
+        rt.frame(0.0);
+        let all = rt.elements();
+        let check = all.iter().find(|e| e.key.as_deref().is_some_and(|k| k.starts_with("projections/goal/account-"))).unwrap();
+        let count = all.iter().find(|e| e.text.as_deref().is_some_and(|t| t.ends_with(" selected"))).unwrap();
+        let end = |parent| {
+            let r = all.iter().rfind(|e| e.parent == parent).unwrap().rect;
+            r[0] + r[2]
+        };
+        assert!((check.rect[0] - count.rect[0]).abs() < 0.5, "{scene}");
+        assert!((end(check.parent) - end(count.parent)).abs() < 0.5, "{scene}");
+    }
+}
