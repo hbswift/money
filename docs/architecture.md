@@ -226,7 +226,7 @@ src/expenses/          three views under a fixed row (mod.rs: View, the switch, 
                        the reminder form, the match review, delete); the bill dialog (with
                        "Pays debt"), categories dialog, tags (tag_input.rs, tags.rs),
                        actions.rs, scenes_flow.rs, tests.rs, flow_tests.rs, flow_nav_tests.rs,
-                       tags_tests.rs, budget_tests.rs, recurring_tests.rs
+                       flow_scroll_tests.rs, tags_tests.rs, budget_tests.rs, recurring_tests.rs
 src/cashflow/          Cash flow (B2 + recurring income schedules & Next 12 months): mod.rs
                        (4-tab fixed view row, Ui, period picker), months.rs (By month: figures,
                        months table, month detail, Choose dates), income.rs (Income list with
