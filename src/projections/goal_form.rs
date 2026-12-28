@@ -184,8 +184,7 @@ fn accounts(s: &App, k: &Kit, f: &GoalForm) -> El {
                 None => el(),
             });
         if on { line = line.fill(theme::selected(k)); }
-        if i + 1 < n { line = line.border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak); }
-        list = list.child(line);
+        list = list.child(theme::row_rule(k, line, i + 1 == n));
     }
     let shown = n.min(5) as f32 * 36.0;
     let boxed = el().w_full().h(shown + 2.0).radius(12.0).border(1.0, k.c.border_weak).clip_rounded(12.0)

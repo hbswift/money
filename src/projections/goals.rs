@@ -191,24 +191,33 @@ fn question(s: &App, k: &Kit, layer: &mut Vec<El>, projections: &[Projection], s
     col().w_full().gap(11.0).child(head).child(table).child(foot)
 }
 
+/// The compact table folds the balance and target into Progress. Headings and rows
+/// must still reserve the same space for each column and the trailing chevron.
+fn goal_line(goal: El, progress: El, amounts: Option<(El, El)>, date: El, end: El) -> El {
+    let (gap, name_share, progress_share) = if amounts.is_some() { (16.0, 1.38, 1.08) } else { (12.0, 1.15, 1.18) };
+    let mut line = row().w_full().gap(gap).items_center()
+        .child(goal.grow(name_share).w(0.0).min_w(0.0))
+        .child(progress.grow(progress_share).w(0.0));
+    if let Some((balance, target)) = amounts {
+        line = line.child(balance.grow(0.94).w(0.0)).child(target.grow(0.92).w(0.0));
+    }
+    line.child(date.grow(1.05).w(0.0)).child(end.w(13.0))
+}
+
 /// A goal's row in the list.
 fn goal_row(s: &App, k: &Kit, g: &Goal, st: Option<&Status>, scenario: usize, compact: bool) -> El {
     let sym = s.symbol();
     let id = g.id;
     let names = account_names(s, g);
-    let lead = col().grow(1.38).w(0.0).min_w(0.0).gap(2.0)
+    let lead = col().gap(2.0)
         .child(text(g.name.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate().help_when_truncated(g.name.clone()))
         .child(text(names.clone()).font(k.ty.small).color(k.c.text_muted).single_line().truncate().help_when_truncated(names));
     let due = g.due().map_or("No date".to_owned(), |d| format!("by {}", d.month_year()));
     let target = col().items_end().gap(2.0)
         .child(MoneyText::new(g.target, sym).whole().style(theme::tabular(k.ty.ui_medium)).build(k))
         .child(text(due).font(k.ty.small).color(k.c.text_muted).single_line());
-    let mut r = row().key(format!("projections/goals/goal-{id}")).w_full().min_h(if compact { 50.0 } else { 66.0 }).gap(16.0).items_center()
-        .role("button").focusable(true).press_on_return().cursor(rune::Cursor::Pointer).hover_fill(k.c.hover)
-        .label(format!("Open goal {}", g.name))
-        .on_press(crate::instant::switching(move |s: &mut App, _: &mut Tx| s.projections.goals.open = Some(id)))
-        .child(lead);
-    match st {
+    let end = icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.icon_muted);
+    let line = match st {
         Some(st) => {
             let tenths = st.percent_tenths(g.target);
             let pct = text(percent_words(tenths)).font(theme::tabular(k.ty.small)).color(if st.reached(g.target) { crate::ui::gain(k) } else { k.c.text_muted }).w(55.0).align(Align::End);
@@ -221,22 +230,28 @@ fn goal_row(s: &App, k: &Kit, g: &Goal, st: Option<&Status>, scenario: usize, co
                 .child(text(first).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base).single_line())
                 .child(text(words).font(k.ty.small).color(ink(k, tone)).single_line());
             if compact {
-                r = r.child(col().grow(1.18).w(0.0).gap(4.0)
+                let combined = col().gap(4.0)
                     .child(text(format!("{} of {}", st.balance.format_whole(sym), g.target.format_whole(sym))).font(theme::tabular(k.ty.small)).color(k.c.text_base).single_line().help(st.balance.format(sym)))
-                    .child(progress.w_full()));
+                    .child(progress.w_full());
+                goal_line(lead, combined, None, date, end)
             } else {
-                r = r.child(progress.grow(1.08).w(0.0))
-                    .child(MoneyText::new(st.balance, sym).style(theme::tabular(k.ty.ui_medium)).build(k).grow(0.94).w(0.0))
-                    .child(target.grow(0.92).w(0.0));
+                let balance = MoneyText::new(st.balance, sym).style(theme::tabular(k.ty.ui_medium)).build(k);
+                goal_line(lead, progress, Some((balance, target)), date, end)
             }
-            r = r.child(date.grow(1.05).w(0.0));
         }
         None => {
-            r = r.child(text("Update the accounts for this goal.").font(k.ty.small).color(k.c.warning.fg).wrap().grow(3.0).w(0.0))
-                .child(target.grow(0.92).w(0.0));
+            let warning = text("Update the accounts for this goal.").font(k.ty.small).color(k.c.warning.fg).wrap();
+            if compact {
+                goal_line(lead, target.items_start(), None, warning.align(Align::End), end)
+            } else {
+                goal_line(lead, warning, Some((el(), target)), el(), end)
+            }
         }
-    }
-    crate::ui::describe_row(r.child(icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.icon_muted)))
+    };
+    crate::ui::describe_row(line.key(format!("projections/goals/goal-{id}")).min_h(if compact { 50.0 } else { 66.0 })
+        .role("button").focusable(true).press_on_return().cursor(rune::Cursor::Pointer).hover_fill(k.c.hover)
+        .label(format!("Open goal {}", g.name))
+        .on_press(crate::instant::switching(move |s: &mut App, _: &mut Tx| s.projections.goals.open = Some(id))))
 }
 
 /// The account goals: heading, scenario, rows, the explanation.
@@ -257,12 +272,10 @@ fn goals_list(s: &App, k: &Kit, layer: &mut Vec<El>, start: Date, compact: bool)
         .child(text("Account goals").font(theme::SECTION_TITLE).color(k.c.text_base).role("heading"))
         .child(text(format!("{} {} snapshot  \u{b7}  Fixed targets", start.month_short(), start.day())).font(k.ty.small).color(k.c.text_muted).grow(1.0).w(0.0).single_line().truncate())
         .child(picker);
-    let h = |t: &str, g: f32, end: bool| { let x = text(t.to_owned()).font(k.ty.small).color(k.c.text_muted).grow(g).w(0.0).single_line(); if end { x.align(Align::End) } else { x } };
-    let header = if compact {
-        row().w_full().h(25.0).gap(12.0).items_center().child(h("Goal", 1.15, false)).child(h("Progress", 1.18, false)).child(h("Projected date", 1.05, true)).child(el().w(13.0))
-    } else {
-        row().w_full().h(30.0).gap(16.0).items_center().child(h("Goal", 1.38, false)).child(h("Progress", 1.08, false)).child(h("Balance", 0.94, true)).child(h("Target", 0.92, true)).child(h("Projected date", 1.05, true)).child(el().w(13.0))
-    };
+    let h = |t| text(t).font(k.ty.small).color(k.c.text_muted).single_line();
+    let amounts = (!compact).then(|| (h("Balance").align(Align::End), h("Target").align(Align::End)));
+    let header = goal_line(h("Goal"), h("Progress"), amounts, h("Projected date").align(Align::End), el())
+        .h(if compact { 25.0 } else { 30.0 });
     let mut table = col().key("projections/goals/list").w_full().label("Account goals").child(header.border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak));
     for (g, st) in s.data.goal_order(s.projections.horizon) {
         table = table.child(k.focus_ring(goal_row(s, k, g, st.as_ref(), scenario, compact).border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak), 2.0, 2.0));
@@ -287,9 +300,8 @@ pub fn build(s: &App, k: &Kit, layer: &mut Vec<El>, projections: &[Projection], 
         return vec![empty.build(k)];
     };
     let start = snapshot.date.first_of_month();
-    let rule = el().w_full().h(1.0).fill(k.c.border_weak);
     vec![col().key("projections/goals").w_full().gap(if compact { 12.0 } else { 24.0 })
         .child(question(s, k, layer, projections, start, compact))
-        .child(rule)
+        .child(theme::divider(k))
         .child(goals_list(s, k, layer, snapshot.date, compact))]
 }
