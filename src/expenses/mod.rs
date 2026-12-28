@@ -35,6 +35,8 @@ pub mod scenes_more;
 mod flow_tests;
 #[cfg(test)]
 mod flow_nav_tests;
+#[cfg(test)]
+mod flow_scroll_tests;
 mod summary;
 mod tables;
 mod tag_input;

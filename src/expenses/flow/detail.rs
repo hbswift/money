@@ -20,6 +20,19 @@ fn source_title(has_refunds: bool, scope: Scope) -> &'static str {
     if has_refunds { "Before net refunds" } else if scope == Scope::Utilities { "Total utilities" } else { "Total spent" }
 }
 
+pub(super) fn region_summary(s: &App, flow: &FlowData, caption: &str, sym: &str) -> String {
+    let scope_words = if s.expenses.scope == Scope::Utilities { "utilities only, " } else { "" };
+    let tags_words = if s.expenses.tags.is_active() { format!("tagged {}, ", s.expenses.tags.words()) } else { String::new() };
+    if !flow.refunds.is_empty() && !flow.items.is_empty() {
+        format!(
+            "Spending flow, {caption}, {scope_words}{tags_words}before net refunds {}, total spent {}",
+            flow.positive_total.format(sym), flow.net_total.format(sym)
+        )
+    } else {
+        format!("Spending flow, {caption}, {scope_words}{tags_words}total spent {}", flow.net_total.format(sym))
+    }
+}
+
 /// Minimum vertical height the left total column needs (including wrapped title, caption and
 /// active tag chips) so the diagram never clips or spills over into neighbouring sections.
 #[allow(clippy::too_many_arguments)]
@@ -147,6 +160,13 @@ pub(super) fn refund_section(
         item.child(text(format!("{} refund", r.label)).font(theme::body(if tiny { 12.5 } else { 13.5 }, 520.0, 19.0)).color(k.c.text_base).single_line().truncate().grow(1.0).w(0.0).min_w(0.0))
             .child(MoneyText::new(r.amount, sym).compact_if_huge().style(theme::body(if tiny { 12.5 } else { 14.0 }, 580.0, 19.0)).build(k))
             .child(icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.icon_muted).a11y_hidden())
+            .on_focus_change(|s: &mut App, is_focused: bool, tx: &mut Tx| {
+                if is_focused && tx.focus_visible() && s.expenses.flow.hover.is_some() {
+                    s.expenses.flow.clear_hover();
+                } else {
+                    tx.live_only();
+                }
+            })
             .on_press(move |s: &mut App, tx: &mut Tx| s.activate_flow_item(kind, RowSource::Refund, tx))
             .on_key(move |s: &mut App, ev: &KeyEvent, tx: &mut Tx| row_key_nav(s, ev, tx, kind, RowSource::Refund, nav_idx, &keys))
     };
@@ -183,12 +203,16 @@ pub(super) fn no_positive_view(s: &App, k: &Kit, flow: &FlowData, caption: &str,
     let compact = flow.net_total.format_compact(sym);
     let amount = headline_label(k, Some(flow.net_total), &exact, &compact, (page_w - 32.0).max(120.0), 28.0)
         .color(total_color);
+    let mut card = col().key("expenses/flow/empty-positive").w_full().py(18.0).px(16.0).radius(10.0).fill(theme::tint(k)).gap(4.0)
+        .child(text(if flow.refunds.is_empty() { "Total spent" } else { "Net refund" }).font(k.ty.small_medium).color(k.c.text_muted))
+        .child(amount)
+        .child(text(format!("{caption} \u{b7} {note}")).font(k.ty.small).color(k.c.text_muted).wrap());
+    if s.expenses.tags.is_active() {
+        card = card.child(tag_line(s, k, if tiny { 12.3 } else { 13.0 }, (page_w - 32.0).max(120.0)));
+    }
     let mut box_el = col().key("expenses/flow").role("region").label(region_label.to_owned()).w_full().gap(12.0)
         .child(header(s, k))
-        .child(col().key("expenses/flow/empty-positive").w_full().py(18.0).px(16.0).radius(10.0).fill(theme::tint(k)).gap(4.0)
-            .child(text(if flow.refunds.is_empty() { "Total spent" } else { "Net refund" }).font(k.ty.small_medium).color(k.c.text_muted))
-            .child(amount)
-            .child(text(format!("{caption} \u{b7} {note}")).font(k.ty.small).color(k.c.text_muted).wrap()));
+        .child(card);
     if !flow.refunds.is_empty() {
         let nav_keys = Rc::new(flow.refunds.iter().map(|r| refund_key(r.kind)).collect());
         box_el = box_el.child(refund_section(s, k, flow, nav_keys, 0, tiny));
