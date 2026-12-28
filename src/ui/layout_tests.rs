@@ -439,6 +439,7 @@ fn compact_dialogs_show_the_warning_above_the_submit_button() {
         ("expenses-csv-bills", "csv/warning", "csv/submit"),
         ("settings-csv-failed", "csv/error", "csv/submit"),
         ("networth-holding-add-over", "networth/holding/after", "networth/holding/submit"),
+        ("networth-holding-coin", "networth/holding/after", "networth/holding/submit"),
     ] {
         let rt = window(scene, crate::shell::MIN_WINDOW_SIZE, TextSize::Default);
         let notice = rect(&rt, key);
