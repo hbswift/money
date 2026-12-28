@@ -6,11 +6,11 @@
 //! saved, and opening another book starts again on the current year.
 
 use rune::{El, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, Kit, Menu, MenuItem};
+use rune_kit::{Button, ButtonVariant, Kit, Menu, MenuEntry, MenuItem};
 
 use crate::app::App;
 use crate::model::expenses::{Period, Scope};
-use crate::model::periods::{Choice, range_no_year, range_words};
+use crate::model::periods::{Choice, is_whole_month, range_no_year, range_words, whole_month};
 use crate::model::spending::Window;
 use crate::model::{Data, Date, Money};
 use crate::ui::{DateDraft, DateInput, FormDialog, icons, theme};
@@ -38,7 +38,12 @@ pub fn picker(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     let ui = &s.expenses;
     let choice = ui.choice(s.today);
     let label = choice.label();
-    let trigger = trigger(k, &label, |s: &mut App, _: &mut Tx| s.expenses.period_menu = !s.expenses.period_menu)
+    let trigger = trigger(k, &label, |s: &mut App, _: &mut Tx| {
+        s.expenses.period_menu = !s.expenses.period_menu;
+        if !s.expenses.period_menu {
+            s.expenses.period_month_menu = false;
+        }
+    })
         .key("expenses/period-button")
         .label(format!("Spending period, {label}"))
         .help(range_words(choice.resolve(s.today)));
@@ -48,8 +53,21 @@ pub fn picker(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         .min_width(217.0)
         .max_width(217.0)
         .focus_return("expenses/period-button")
-        .on_close(|s: &mut App| s.expenses.period_menu = false);
+        .on_close(|s: &mut App| {
+            s.expenses.period_menu = false;
+            s.expenses.period_month_menu = false;
+        });
     if ui.period_menu {
+        let is_month = matches!(choice, Choice::Dates(p) if is_whole_month(p));
+        let months: Vec<MenuEntry> = s.data.bill_months(s.today).into_iter().map(|first| {
+            let p = whole_month(first);
+            MenuEntry::item(
+                MenuItem::new(format!("{} {}", first.month_long(), first.year()))
+                    .key(format!("expenses/period-month-{}-{:02}", first.year(), first.month()))
+                    .checked(choice == Choice::Dates(p))
+                    .on_select_tx(move |s: &mut App, tx: &mut Tx| s.choose_spending_period(Choice::Dates(p), tx)),
+            )
+        }).collect();
         m = m.group_label("Calendar years");
         for year in s.data.bill_years(s.today) {
             m = m.item(MenuItem::new(year.to_string()).key(format!("expenses/period-{year}"))
@@ -62,7 +80,10 @@ pub fn picker(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
             .separator()
             .item(MenuItem::new("Last 12 full months").key("expenses/period-full-months").checked(choice == Choice::Last12Full)
                 .on_select_tx(|s: &mut App, tx: &mut Tx| s.choose_spending_period(Choice::Last12Full, tx)))
-            .item(MenuItem::new("Choose dates\u{2026}").key("expenses/period-dates").checked(matches!(choice, Choice::Dates(_)))
+            .item(MenuItem::new("Month").key("expenses/period-month").checked(is_month)
+                .submenu(months, ui.period_month_menu)
+                .on_submenu(|s: &mut App, open| s.expenses.period_month_menu = open))
+            .item(MenuItem::new("Choose dates\u{2026}").key("expenses/period-dates").checked(matches!(choice, Choice::Dates(_)) && !is_month)
                 .on_select(|s: &mut App| s.open_choose_dates()));
     }
     m.build(k, layer)
@@ -222,6 +243,7 @@ impl App {
         self.expenses.outside = None;
         self.expenses.period = Some(choice);
         self.expenses.period_menu = false;
+        self.expenses.period_month_menu = false;
         self.expenses.period_info = false;
         self.expenses.hover = None;
     }
@@ -237,6 +259,7 @@ impl App {
     /// Choose dates: the dialog, prefilled with the last fixed range or the dates shown.
     pub fn open_choose_dates(&mut self) {
         self.expenses.period_menu = false;
+        self.expenses.period_month_menu = false;
         let p = self.expenses.last_dates.unwrap_or_else(|| self.expenses.choice(self.today).resolve(self.today));
         self.expenses.dates = Some(DatesForm { from: DateDraft::new(p.from), to: DateDraft::new(p.to) });
     }

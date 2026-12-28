@@ -203,7 +203,7 @@ impl App {
         let n = &mut self.networth;
         n.overview_tip = None;
         let e = &mut self.expenses;
-        (e.period_menu, e.period_info, e.tags_menu, e.budget_year_menu) = (false, false, false, false);
+        (e.period_menu, e.period_month_menu, e.period_info, e.tags_menu, e.budget_year_menu) = (false, false, false, false, false);
         let c = &mut self.cashflow;
         (c.period_menu, c.ahead_info_open) = (false, false);
         let p = &mut self.projections;
