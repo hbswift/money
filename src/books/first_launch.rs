@@ -51,8 +51,8 @@ pub fn view(s: &App, k: &Kit, width: f32, room: f32) -> El {
     });
     let name = LabeledInput::new(&first.name, "Book name").key("first/name")
         .build(&form, |s: &mut App| &mut s.books.first.name);
-    let colours = labelled(&form, "Colour", colors(k, first.color, small));
-    let marks = labelled(&form, "Icon", marks(k, first.color, first.icon, small));
+    let (colours, marks) = choices(k, first, small);
+    let fields = [name, labelled(&form, "Colour", colours), labelled(&form, "Icon", marks)];
     let password = optional_password(&form, "first", false, &first.password, &first.again,
         |s: &mut App| &mut s.books.first.password, |s: &mut App| &mut s.books.first.again);
     let creating = matches!(s.books.busy, Some(super::Busy::Creating(_)));
@@ -72,9 +72,8 @@ pub fn view(s: &App, k: &Kit, width: f32, room: f32) -> El {
     let expanded = !first.password.is_empty() || !first.again.is_empty();
     let content = col().key("first").w_full().max_w(516.0).gap(if small || expanded { 16.0 } else { 31.0 })
         .child(text("Create your first book").font(title).color(k.c.text_base).role("heading"))
-        .child(name.gap(if small { 8.0 } else { 14.0 }))
-        .child(colours.gap(if small { 8.0 } else { 12.0 }))
-        .child(marks.gap(if small { 8.0 } else { 13.0 })).child(password)
+        .children(fields.into_iter().map(|field| field.gap(12.0)))
+        .child(password)
         .child(create.mt(if small { 2.0 } else { 9.0 }))
         .child(recovery(s, &form, import, small));
     let page = k.scroll_bar(col().key("first/page").grow(1.0).w(0.0).h_full().min_h(0.0)
@@ -110,12 +109,12 @@ fn recovery(s: &App, form: &Kit, import: El, small: bool) -> El {
         .child(text(until).font(line).color(form.c.text_muted).align(Align::Center).wrap().key("first/backups-until"))
 }
 
-/// Generous targets also let the preview grow on large screens without
-/// changing the compact controls used inside New Book and Settings.
-fn colors(k: &Kit, chosen: BookColor, small: bool) -> El {
+/// Centre the round swatches over the wider icon buttons in the same six columns.
+fn choices(k: &Kit, first: &super::FirstLaunch, small: bool) -> (El, El) {
+    let (w, h, gap) = if small { (46.0, 40.0, 9.0) } else { (58.0, 51.0, 15.0) };
     let size = if small { 40.0 } else { 53.0 };
     let swatches = BookColor::ALL.into_iter().map(|color| {
-        let selected = color == chosen;
+        let selected = color == first.color;
         let (top, base) = theme::cover(color);
         // Keep the deepest end of the cover gradient distinct from the slate page.
         let base = if k.dark { base.mix(theme::book_ink(k, color), 0.2) } else { base };
@@ -130,16 +129,12 @@ fn colors(k: &Kit, chosen: BookColor, small: bool) -> El {
             .role("radio").label(color.name()).checked(selected).focusable(true)
             .on_press(move |s: &mut App, _: &mut Tx| s.books.first.color = color).child(dot);
         if selected { choice = choice.border(2.0, theme::book_ink(k, color)); }
-        k.focus_ring(choice, 2.0, 2.0)
+        row().w(w).center().child(k.focus_ring(choice, 2.0, 2.0))
     });
-    row().key("first/color").label("Colour").role("radiogroup").gap(7.0).children(swatches)
-}
-
-fn marks(k: &Kit, color: BookColor, chosen: BookIcon, small: bool) -> El {
-    let (w, h, gap) = if small { (46.0, 40.0, 9.0) } else { (58.0, 51.0, 15.0) };
+    let color = first.color;
     let (top, base) = theme::cover(color);
     let items = BookIcon::ALL.into_iter().map(|mark| {
-        let selected = chosen == mark;
+        let selected = first.icon == mark;
         let mut choice = row().key(format!("first/icon/{}", mark.id()))
             .size(w, h).radius(11.0).center()
             .role("radio").label(mark.name()).checked(selected).focusable(true)
@@ -152,5 +147,8 @@ fn marks(k: &Kit, color: BookColor, chosen: BookIcon, small: bool) -> El {
         };
         k.focus_ring(choice, 2.0, 2.0)
     });
-    row().key("first/icon").label("Icon").role("radiogroup").gap(gap).children(items)
+    (
+        row().key("first/color").label("Colour").role("radiogroup").gap(gap).children(swatches),
+        row().key("first/icon").label("Icon").role("radiogroup").gap(gap).children(items),
+    )
 }

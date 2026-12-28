@@ -1,4 +1,4 @@
-//! Buttons, one way on every screen. Except for inline links and the danger builders, each
+//! Buttons, one way on every screen. Except for links and the danger builders, each
 //! returns a kit `Button` to finish as usual (`.on_press(..).build(k).key(..)`).
 //!
 //! | Where | Use |
@@ -56,12 +56,21 @@ pub fn section_action(label: impl Into<String>) -> Button {
     Button::new(label).variant(ButtonVariant::Neutral).control_size(ControlSize::Small)
 }
 
-/// A toolbar back button (`‹ Accounts`, `‹ Holdings`, `‹ Goals`, `‹ Settings`).
-pub fn back(label: impl Into<String>) -> Button {
-    Button::new(label)
+/// At the start of a row the chevron lines up with the text below, with a full hit area.
+pub const BACK_EDGE: f32 = -16.0;
+
+/// Always use the navigation accent, including in books with a different chart colour.
+pub fn back<S: 'static>(k: &Kit, label: &str, go: impl Fn(&mut S, &mut Tx) + 'static) -> El {
+    let mut link = k.clone();
+    link.c.text_base = k.c.text_accent;
+    link.c.icon_base = k.c.text_accent;
+    Button::new(label.to_owned())
         .variant(ButtonVariant::Ghost)
-        .control_size(ControlSize::Small)
+        .control_size(ControlSize::Regular)
         .icon(&icons::CHEVRON_LEFT)
+        .help(format!("Back to {label}"))
+        .on_press(go)
+        .build(&link)
 }
 
 /// A small destructive row/section action (`Delete`, `Remove`, `Remove password`), disabled

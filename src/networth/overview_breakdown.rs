@@ -339,7 +339,7 @@ fn classes_table(s: &App, k: &Kit, report: &OverviewReport, table_w: f32, stacke
             .child(small("Share", true).w(50.0))
             .child(el().w(12.0));
         table = table.child(header);
-        for r in &report.classes {
+        for (i, r) in report.classes.iter().enumerate() {
             let dot = el().size(9.0, 9.0).radius(4.5).fill(class_color(s, k, report, r.class)).a11y_hidden();
             let class = r.class;
             let liq_amt = match r.liquid {
@@ -366,7 +366,6 @@ fn classes_table(s: &App, k: &Kit, report: &OverviewReport, table_w: f32, stacke
                 .gap(8.0)
                 .px(6.0)
                 .items_center()
-                .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
                 .hover_fill(k.c.hover)
                 .cursor(Cursor::Pointer)
                 .role("button")
@@ -384,7 +383,7 @@ fn classes_table(s: &App, k: &Kit, report: &OverviewReport, table_w: f32, stacke
                 .child(liq_amt)
                 .child(liq_sh)
                 .child(icon(&icons::CHEVRON_RIGHT, 12.0).color(k.c.icon_muted).a11y_hidden());
-            table = table.child(k.focus_ring(btn, 2.0, 1.0));
+            table = table.child(theme::row_rule(k, k.focus_ring(btn, 2.0, 1.0), i + 1 == report.classes.len()));
         }
         return table;
     }
@@ -407,7 +406,7 @@ fn classes_table(s: &App, k: &Kit, report: &OverviewReport, table_w: f32, stacke
         .child(small("Liquid assets", true).w(amt_w))
         .child(el().w(12.0));
     table = table.child(header);
-    for r in &report.classes {
+    for (i, r) in report.classes.iter().enumerate() {
         let dot = el().size(9.0, 9.0).radius(4.5).fill(class_color(s, k, report, r.class)).a11y_hidden();
         let class = r.class;
         let pair = |amt: Money, share: &str| {
@@ -436,7 +435,6 @@ fn classes_table(s: &App, k: &Kit, report: &OverviewReport, table_w: f32, stacke
             .gap(if stacked { 6.0 } else { 10.0 })
             .px(if stacked { 4.0 } else { 7.0 })
             .items_center()
-            .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
             .hover_fill(k.c.hover)
             .cursor(Cursor::Pointer)
             .role("button")
@@ -452,7 +450,7 @@ fn classes_table(s: &App, k: &Kit, report: &OverviewReport, table_w: f32, stacke
             .child(pair(r.all, &r.all_share))
             .child(liq_cell)
             .child(icon(&icons::CHEVRON_RIGHT, 12.0).color(k.c.icon_muted).a11y_hidden());
-        table = table.child(k.focus_ring(btn, 2.0, 1.0));
+        table = table.child(theme::row_rule(k, k.focus_ring(btn, 2.0, 1.0), stacked && i + 1 == report.classes.len()));
     }
 
     if !stacked {

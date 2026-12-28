@@ -141,8 +141,15 @@ fn line(k: &Kit, pad: f32, key: &str, label: &str, value: El) -> El {
         .child(value.grow(1.0).shrink().min_w(0.0))
 }
 
-fn heading(k: &Kit, title: &str) -> El {
-    text(title.to_owned()).font(theme::SECTION_TITLE).color(k.c.text_base).role("heading")
+fn heading(k: &Kit, title: &str, action: Option<El>) -> El {
+    row().w_full().min_h(25.0).items_center()
+        .child(text(title.to_owned()).font(theme::SECTION_TITLE).color(k.c.text_base).role("heading").grow(1.0))
+        .children(action)
+}
+
+fn group(k: &Kit, key: &str, title: &str) -> El {
+    card(k).key(key.to_owned()).px(theme::GROUP_PAD).pt(theme::GROUP_TOP).pb(10.0)
+        .child(heading(k, title, None).mb(12.0))
 }
 
 fn small(label: &str) -> Button {
@@ -244,12 +251,7 @@ fn this_book(s: &App, k: &Kit, layer: &mut Vec<El>, pad: f32) -> El {
         }
         (None, _) => col().child(text("Changes are not being saved in this session.").font(k.ty.ui).color(k.c.text_muted).wrap()),
     };
-    card(k)
-        .key("settings/book")
-        .px(24.0)
-        .pt(18.0)
-        .pb(10.0)
-        .child(heading(k, "This book").mb(12.0))
+    group(k, "settings/book", "This book")
         .child(line(k, pad, "settings/name", "Name", name_row))
         .child(line(k, pad, "settings/colour", "Colour", colours))
         .child(line(k, pad, "settings/icon-line", "Icon", icons_row))
@@ -282,7 +284,6 @@ fn all_books(s: &App, k: &Kit, layer: &mut Vec<El>, roomy: bool, pad: f32) -> El
     };
     let header = row()
         .w_full()
-        .px(24.0)
         .py(8.0)
         .gap(12.0)
         .child(head("Book", None, false))
@@ -334,7 +335,6 @@ fn all_books(s: &App, k: &Kit, layer: &mut Vec<El>, roomy: bool, pad: f32) -> El
         row()
             .key(format!("settings/books/{}", e.name))
             .w_full()
-            .px(24.0)
             .py(pad - 2.0)
             .gap(12.0)
             .items_center()
@@ -354,7 +354,7 @@ fn all_books(s: &App, k: &Kit, layer: &mut Vec<El>, roomy: bool, pad: f32) -> El
     let folder = s.books.folder();
     let mut foot = row()
         .w_full()
-        .px(24.0)
+        .px(theme::GROUP_PAD)
         .py(14.0)
         .gap(12.0)
         .items_start()
@@ -398,9 +398,10 @@ fn all_books(s: &App, k: &Kit, layer: &mut Vec<El>, roomy: bool, pad: f32) -> El
     card(k)
         .key("settings/books")
         .clip_rounded(k.radius.lg)
-        .child(row().w_full().px(24.0).pt(16.0).pb(4.0).items_center().child(heading(k, "All books").grow(1.0)).child(new))
-        .child(header)
-        .children(rows)
+        .child(col().w_full().px(theme::GROUP_PAD).pt(theme::GROUP_TOP)
+            .child(heading(k, "All books", Some(new)).mb(4.0))
+            .child(header)
+            .children(rows))
         .child(foot)
 }
 

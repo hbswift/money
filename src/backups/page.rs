@@ -139,7 +139,7 @@ fn where_card(s: &App, k: &Kit, layer: &mut Vec<El>, fit: Fit) -> El {
                 .role("status").key("backups/folder-status"))
             .child(small("Choose folder", ButtonVariant::Neutral).icon(&icons::FOLDER).on_press(|s: &mut App, tx: &mut Tx| s.choose_backup_folder(tx)).build(k).key("backups/choose")),
     };
-    let (pt, px, pb) = if fit.compact { (12.0, 15.0, 4.0) } else { (15.0, 22.0, 6.0) };
+    let (pt, px, pb) = if fit.compact { (12.0, crate::ui::SECTION_PAD, 4.0) } else { (theme::GROUP_TOP, theme::GROUP_PAD, 10.0) };
     let title = rune::TextStyle { size: if fit.compact { 16.0 } else { theme::SECTION_TITLE.size }, ..theme::SECTION_TITLE };
     card(k)
         .key("backups/where")
@@ -150,7 +150,7 @@ fn where_card(s: &App, k: &Kit, layer: &mut Vec<El>, fit: Fit) -> El {
         .child(
             row()
                 .w_full()
-                .min_h(28.0)
+                .min_h(25.0)
                 .gap(10.0)
                 .items_center()
                 .child(text("Where backups go").font(title).color(k.c.text_base).role("heading").grow(1.0).shrink().min_w(0.0))
@@ -165,17 +165,7 @@ fn where_card(s: &App, k: &Kit, layer: &mut Vec<El>, fit: Fit) -> El {
 /// there, a deleted book's deadline).
 pub fn warning(k: &Kit, key: &str, heading: String, words: String, action: Option<El>, compact: bool) -> El {
     let body = rune::TextStyle { size: if compact { 12.4 } else { k.ty.ui.size }, line_height: if compact { 17.0 } else { 19.0 }, ..k.ty.ui };
-    row()
-        .key(key.to_owned())
-        .w_full()
-        .gap(9.0)
-        .px(if compact { 10.0 } else { 13.0 })
-        .py(if compact { 8.0 } else { 11.0 })
-        .items_center()
-        .radius(10.0)
-        .fill(k.c.warning.bg)
-        .border(1.0, k.c.warning.border)
-        .role("status")
+    crate::ui::Banner::Warning.row(k, compact).key(key.to_owned())
         .child(icon(&icons::WARNING, 16.0).color(k.c.warning.fg))
         .child(
             col()
@@ -476,17 +466,8 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     let missing = s.backups.state.folder.as_ref().is_some_and(|f| f.failure.is_some());
     let deleted_note = s.backups.deleted_scope && shown(s).1.is_some();
     let fit = Fit::of(s, cx, missing || deleted_note);
-    let mut link = k.clone();
-    link.c.text_base = k.c.text_accent;
-    link.c.icon_base = k.c.text_accent;
-    let back = buttons::back("Settings")
-        .control_size(ControlSize::Regular)
-        .help("Back to Settings")
-        .on_press(crate::instant::switching(|s: &mut App, _: &mut Tx| s.close_backups()))
-        .build(&link)
+    let back = buttons::back(k, "Settings", crate::instant::switching(|s: &mut App, _: &mut Tx| s.close_backups()))
         .label("Back to Settings")
-        .ml(-16.0)
-        .mr(-5.0)
         .key("backups/back");
     let mut sections = vec![where_card(s, k, layer, fit)];
     sections.extend(folder_warning(s, k, fit));

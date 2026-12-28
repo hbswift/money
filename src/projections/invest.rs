@@ -22,7 +22,7 @@ use crate::model::invest::{Cadence, Compounding, InvestPlan, parse_years};
 use crate::model::projection::{format_rate, format_rate_percent, parse_rate};
 use crate::model::{Date, Money};
 use crate::ui::plot::Plot;
-use crate::ui::theme::{CARD_LABEL, HEADLINE, book_ink, tabular};
+use crate::ui::theme::{self, CARD_LABEL, HEADLINE, book_ink, tabular};
 use crate::ui::{MoneyText, card, section};
 
 /// A field being typed in, and why what it holds can't be used.
@@ -288,13 +288,13 @@ fn inputs(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         .label("It goes in at")
         .width(None)
         .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| s.set_invest(|p| p.at_beginning = i == 0))
-        .build(k)
+        .build(&theme::segments(k))
         .key("projections/invest/when");
     let compounding = SegmentedControl::new(&["Yearly", "Monthly"], Some(usize::from(p.compounding == Compounding::Monthly))).off_when_locked()
         .label("Compounding")
         .width(None)
         .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| s.set_invest(|p| p.compounding = if i == 1 { Compounding::Monthly } else { Compounding::Yearly }))
-        .build(k)
+        .build(&theme::segments(k))
         .key("projections/invest/compounding");
     let labelled = |label: &str, control: El, under: String| {
         col().w_full().gap(5.0).child(KitField::new().label(label.to_owned()).control(control).build(k)).child(caption(k, under))

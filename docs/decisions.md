@@ -129,6 +129,9 @@ What the owner decided, when, and what it replaced. Change none of it without as
   a holding, a goal) with its source tab selected and an account's back link naming it
   (`‹ Accounts`, or `‹ Holdings` when opened from Holdings); screens without views (Overview,
   Pay, Retirement, Settings) get no row.
+- **Back links and segmented controls** (28 December 2026). Use the larger blue Back link
+  and chevron throughout, including Holdings and Goals. Use the smaller view-tab text and
+  styling for all segmented choices, including Appearance and Compounding.
 - **Recurring income schedules and Next 12 months** (the owner's calls, 21 December 2026,
   built from Astra's designs, windows 81–122): Cash flow gains **Schedules** and **Next 12
   months** in its fixed view row after By month and Income (replacing "Cash flow never looks

@@ -38,7 +38,7 @@ impl TopBar {
     }
 
     pub fn back(mut self, e: El) -> Self {
-        self.back = Some(e);
+        self.back = Some(e.ml(super::buttons::BACK_EDGE).mr(-5.0));
         self
     }
 
