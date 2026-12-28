@@ -78,9 +78,10 @@ pub(super) fn refund_section(
         for (i, r) in flow.refunds.iter().enumerate() {
             list = list.child(refund_row(i, r).w_full());
         }
-        list.child(row().w_full().pt(4.0).px(8.0).justify_between().items_center()
-            .child(text("Total spent").font(theme::body(if tiny { 12.5 } else { 14.0 }, 600.0, 20.0)).color(k.c.text_base))
-            .child(MoneyText::new(flow.net_total, sym).compact_if_huge().style(theme::body(if tiny { 13.5 } else { 16.0 }, 640.0, 21.0)).build(k)))
+        list.child(row().w_full().pt(4.0).px(8.0).gap(10.0).items_center()
+            .child(text("Total spent").font(theme::body(if tiny { 12.5 } else { 14.0 }, 600.0, 20.0)).color(k.c.text_base).grow(1.0))
+            .child(MoneyText::new(flow.net_total, sym).compact_if_huge().style(theme::body(if tiny { 13.5 } else { 16.0 }, 640.0, 21.0)).build(k))
+            .child(el().w(13.0).a11y_hidden()))
     }
 }
 
