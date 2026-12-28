@@ -6,7 +6,9 @@ Phone, Trash as utilities; Housing, Insurance, Groceries, Transport, Subscriptio
 as non-utilities). Pick a year: see total spent, the utilities-only total, a month-by-category
 grid, a monthly bar chart, and year-over-year comparison per category (this year, last year,
 difference). A "utilities only" filter applies to all of it. Add, edit and delete bills quickly;
-adding a run of bills in a row should not require the mouse. A bill can carry **tags** (free
+adding a run of bills in a row should not require the mouse. File › Add Bill… (⌘N) closes
+any open Expenses menu or popover and opens the form in the current view, keeping its
+filters. From another screen it opens Spending. A bill can carry **tags** (free
 text). The bill dialog's Tags field is a **chip input**: the bill's tags are chips in the
 field (an "x" on each; Backspace in the empty field takes the last away); typing searches
 the book's tags and lists the matches under the field, with `Create "…"` last when what is

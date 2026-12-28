@@ -156,7 +156,9 @@ fn go(s: &mut App, route: Route) {
 /// File › Add Bill…: Expenses, with the bill dialog open on its first field. These four are
 /// also buttons elsewhere: each lands its own switch (`crate::instant`).
 pub fn add_bill(s: &mut App, tx: &mut Tx) {
-    s.navigate(Route::Expenses);
+    if s.route != Route::Expenses {
+        s.navigate(Route::Expenses);
+    }
     // A newer Money's book can't be changed (`books::guard`): its screen, no form.
     if !s.read_only() {
         s.open_add_bill_focused(tx);

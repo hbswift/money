@@ -161,3 +161,50 @@ fn shift_command_l_locks_a_book_with_a_password_and_does_nothing_without_one() {
     assert!(!rt.state.is_locked() && rt.state.book.as_deref() == Some("Home"));
     assert_eq!((rt.state.route, rt.state.notice.clone()), (route, None));
 }
+
+#[test]
+fn add_bill_keeps_each_expenses_view_and_closes_its_menu() {
+    use crate::expenses::View;
+    for (view, menu) in [
+        (View::Budgets, "expenses/budget-year-button"),
+        (View::Recurring, "expenses/reminder-filter-trigger"),
+        (View::Spending, "expenses/period-button"),
+    ] {
+        let mut app = App::scene(crate::model::household::household(), Route::Expenses);
+        app.set_expenses_view(view);
+        let mut rt = runtime(app);
+        rt.frame(0.0);
+        rt.click(menu);
+        frames(&mut rt, 3);
+        let open = |ui: &crate::expenses::Ui| ui.budget_year_menu || ui.reminder_filter_menu.is_open() || ui.period_menu;
+        assert!(open(&rt.state.expenses), "{menu}");
+        rt.key(chord('n', false));
+        rt.physical_input(rune::PhysicalInput::Modifiers(Mods::NONE));
+        frames(&mut rt, 8);
+        assert_eq!(rt.state.expenses.view, view);
+        assert!(rt.state.expenses.form.is_some());
+        assert!(!open(&rt.state.expenses));
+        assert_eq!(crate::testutil::focused_key(&rt).as_deref(), Some("expenses/bill/category-trigger"));
+        crate::testutil::press(&mut rt, Key::Escape);
+        frames(&mut rt, 20);
+        assert!(rt.state.expenses.form.is_none());
+        assert_eq!(rt.state.expenses.view, view);
+        assert!(!open(&rt.state.expenses));
+        assert_eq!(rt.state.unlanded, 0);
+    }
+}
+
+#[test]
+fn file_add_bill_preserves_the_budget_drill_and_its_category() {
+    let mut app = App::scene(demo::data(), Route::Expenses);
+    let (_, setup) = crate::scenes().into_iter().find(|(n, _)| *n == "expenses-budget-bills").unwrap();
+    setup(&mut app);
+    let drill = app.expenses.drill.clone().unwrap();
+    let mut rt = runtime(app);
+    rt.frame(0.0);
+    rt.update(|s, tx| super::run(s, COMMANDS.iter().find(|c| c.id == "add-bill").unwrap(), tx));
+    frames(&mut rt, 4);
+    assert_eq!(rt.state.expenses.drill.as_ref(), Some(&drill));
+    assert_eq!(rt.state.expenses.form.as_ref().unwrap().category, drill.category);
+    assert_eq!(rt.state.unlanded, 0);
+}
