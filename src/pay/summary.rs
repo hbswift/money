@@ -56,7 +56,7 @@ pub(super) fn payday(s: &App, k: &Kit, p: &Person, b: &Breakdown, layout: crate:
     } else {
         row().gap(26.0).items_start().child(left).child(right.w(0.0).grow(1.0))
     };
-    main.key("pay/person").w_full().pb(22.0).border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
+    main.key("pay/person").w_full().pb(layout.gap()).border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
 }
 
 fn shares(k: &Kit, sym: &str, b: &Breakdown, layout: crate::ui::Layout) -> El {
@@ -108,9 +108,9 @@ pub(super) fn household(s: &App, k: &Kit, width: f32) -> El {
         .on_press(|s: &mut App, _: &mut Tx| s.pay.household_details = !s.pay.household_details)
         .child(text("Household take-home").font(theme::SECTION_TITLE).color(k.c.text_base))
         .child(icon(if expanded { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT }, 14.0).color(k.c.icon_muted));
-    let value = headline(k, total, sym, width - 40.0, 28.0)
+    let value = headline(k, total, sym, width - 2.0 * theme::INSET_PAD, 28.0)
         .key("pay/household-take-home").label(format!("Household take-home: {}", total.format(sym)));
-    let top = col().w_full().gap(3.0).child(row().child(k.focus_ring(head, 2.0, 2.0))).pt(1.0)
+    let top = col().w_full().gap(3.0).child(row().child(k.focus_ring(head, 2.0, 2.0)))
         .child(if total.is_negative_whole() { value.mt(8.0).color(theme::loss(k)) } else { value.mt(8.0) })
         .child(text(format!("{} a month on average", month.format_whole(sym))).font(k.ty.ui).color(k.c.text_muted)
             .key("pay/household-month").label(format!("A month: {}", month.format(sym))).wrap());
@@ -133,11 +133,11 @@ pub(super) fn household(s: &App, k: &Kit, width: f32) -> El {
         list = list.child(entry("Bonuses after withholding", h.bonus_net, series_color(k, 2)));
     }
     if expanded {
-        list = list.child(el().h(1.0).w_full().my(5.0).fill(k.c.border_weak))
+        list = list.child(theme::divider(k).my(5.0))
             .child(entry("Household salaries", h.salary, k.c.icon_muted)
                 .key("pay/household-salary").label(format!("Household salaries: {}", h.salary.format(sym))))
             .child(entry("Taxes and deductions", h.salary - h.take_home, series_color(k, 1)))
             .child(entry("Net salaries", h.take_home, theme::teal(k)));
     }
-    card(k).key("pay/household").w_full().padding(18.0).gap(14.0).child(top).child(list)
+    card(k).key("pay/household").padding(theme::INSET_PAD).gap(14.0).child(top).child(list)
 }

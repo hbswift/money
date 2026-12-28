@@ -16,7 +16,7 @@ use crate::app::App;
 use crate::model::projection::format_rate;
 use crate::model::retire::{Answer, Income, TaxTreatment};
 use crate::model::{AccountId, Money};
-use crate::ui::theme::{tabular, tint};
+use crate::ui::theme::{row_rule, tabular, tint};
 use crate::ui::{AmountDraft, AmountField, FormDialog, LabeledInput, MoneyText, TextDraft, buttons, section};
 
 /// The add / edit income dialog's state.
@@ -130,7 +130,7 @@ pub fn accounts(s: &App, k: &Kit, width: f32, layout: crate::ui::Layout) -> El {
     let latest = d.latest_snapshot();
     // What a row leaves its name with the tax choice beside it: the card's padding, the tick,
     // the choice with its hint, the amount and the gaps between them come off.
-    let name_w = width - 2.0 * crate::ui::SECTION_PAD - 28.0 - 12.0 - (310.0 + 8.0 + 48.0) - 12.0 - 104.0;
+    let name_w = crate::ui::section_body_width(width) - 28.0 - 12.0 - (310.0 + 8.0 + 48.0) - 12.0 - 104.0;
     let fits = |name: &str| rune::text::measure(name, &[], k.ty.text_small, None).0 <= name_w;
     // A name too long to sit beside the tax choice sends the choices below, as in a small window.
     let wide = width >= 730.0
@@ -239,11 +239,11 @@ pub fn incomes(s: &App, k: &Kit, width: f32, layout: crate::ui::Layout) -> El {
     // What a row leaves its name and words on one line: the card's padding, the amount, "a
     // month" and the gaps between them come off. With more room, once any row's don't fit,
     // every row has its words under the name, in full.
-    let room = width - 2.0 * (crate::ui::SECTION_PAD + 1.0) - (104.0 + 52.0) - 3.0 * 12.0;
+    let room = crate::ui::section_body_width(width) - (104.0 + 52.0) - 3.0 * 12.0;
     let measure = |t: &str| rune::text::measure(t, &[], k.ty.ui, None).0.ceil();
     let under = layout.roomy()
         && lines.iter().any(|i| measure(&i.name) + measure(&format!("\u{b7} {}", income_words(s, i))) > room);
-    let rows = lines.iter().map(|i| {
+    let rows = lines.iter().enumerate().map(|(index, i)| {
         let id = i.id;
         let name = text(i.name.clone()).font(k.ty.ui).color(k.c.text_base).single_line().truncate();
         let row = row()
@@ -251,7 +251,6 @@ pub fn incomes(s: &App, k: &Kit, width: f32, layout: crate::ui::Layout) -> El {
             .w_full()
             .gap(12.0)
             .items_center()
-            .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
             .hover_fill(k.c.hover)
             .cursor(Cursor::Pointer)
             .role("button")
@@ -265,8 +264,9 @@ pub fn incomes(s: &App, k: &Kit, width: f32, layout: crate::ui::Layout) -> El {
             row.h(34.0).child(name.shrink().min_w(0.0))
                 .child(text(format!("\u{b7} {}", income_words(s, i))).font(k.ty.ui).color(k.c.text_muted).single_line().truncate().grow(1.0).shrink().min_w(0.0))
         };
-        row.child(MoneyText::new(i.monthly, sym).style(tabular(k.ty.ui)).build(k).w(104.0))
-            .child(text("a month").font(k.ty.small).color(k.c.text_muted).w(52.0))
+        let row = row.child(MoneyText::new(i.monthly, sym).style(tabular(k.ty.ui)).build(k).w(104.0))
+            .child(text("a month").font(k.ty.small).color(k.c.text_muted).w(52.0));
+        k.focus_ring(row_rule(k, row, index + 1 == lines.len()), 2.0, 1.0)
     });
     section(k, "retirement/incomes", "Other income in retirement", Some(add), col().w_full().children(rows))
 }
@@ -297,7 +297,7 @@ pub fn income_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .label("The ages are")
             .width(None)
             .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| form(s).person = i)
-            .build(k)
+            .build(&crate::ui::theme::segments(k))
             .key("retirement/income-form/who");
         d = d.field(Field::new().label("The ages are").control(who).build(k));
     }
@@ -363,10 +363,7 @@ pub fn years(s: &App, k: &Kit, a: &Answer, width: f32) -> El {
         if first_retired {
             r = r.fill(tint(k));
         }
-        if i + 1 != n {
-            r = r.border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak);
-        }
-        r
+        row_rule(k, r, i + 1 == n)
     });
     let note = text("In today's money. The tinted row is the first retired year; before it the accounts grow as in Projections. A year in amber couldn't be paid in full.")
         .font(k.ty.small)

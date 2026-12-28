@@ -271,14 +271,14 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     }
     let wide = width >= 834.0;
     let side_w = if wide { (width / 3.0).clamp(289.0, 376.0) } else { width };
-    let mut side = col().gap(16.0).w(side_w).child(what_if::build(s, k, p, &now, side_w));
+    let mut side = col().gap(layout.gap()).w(side_w).child(what_if::build(s, k, p, &now, side_w));
     if people.len() > 1 { side = side.child(summary::household(s, k, side_w)); }
     let middle = if wide {
         row().w_full().items_start().gap(29.0).child(lines.grow(1.0).w(0.0).min_w(0.0)).child(side)
     } else {
-        col().w_full().gap(20.0).child(lines.w_full()).child(side)
+        col().w_full().gap(layout.gap()).child(lines.w_full()).child(side)
     };
-    let mut sections = vec![payday, middle.pb(23.0)];
+    let mut sections = vec![payday, middle];
     sections.push(future::bonuses(s, k, p, width, layout));
     sections.push(future::years(s, k, p, width, layout));
     sections.push(future::past(s, k, p));

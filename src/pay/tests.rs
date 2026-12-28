@@ -29,6 +29,19 @@ fn name_of(rt: &Runtime<App>, key: &str) -> String {
 }
 
 #[test]
+fn salary_comparison_and_household_align_and_bonuses_follow_by_one_gap() {
+    let rt = couple();
+    let all = rt.elements();
+    let item = |key: &str| all.iter().find(|e| e.key.as_deref() == Some(key)).unwrap();
+    let comparison = item("pay/what-if-block");
+    let household = item("pay/household");
+    assert_eq!(comparison.rect[0] + comparison.inset[0], household.rect[0] + household.inset[0]);
+    let bottom = |e: &rune::ElementInfo| e.rect[1] + e.rect[3];
+    let middle = bottom(item("pay/lines")).max(bottom(household));
+    assert!((item("pay/bonuses").rect[1] - middle - crate::ui::theme::SECTION_GAP).abs() < 1.0);
+}
+
+#[test]
 fn a_first_person_and_their_payslip_are_entered_by_keyboard_and_saved() {
     let dir = TempDir::new("pay");
     let mut rt = runtime(App::new(Data::new_file(), Some(store(&dir.0)), demo::today()));

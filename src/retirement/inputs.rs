@@ -301,7 +301,7 @@ fn typed(s: &App, k: &Kit, input: Input, label: &str, placeholder: &str) -> El {
 
 fn pair(a: El, b: El) -> El {
     let cell = |field| col().grow(1.0).w(0.0).min_w(0.0).child(field);
-    row().w_full().gap(13.0).items_start().child(cell(a)).child(cell(b))
+    row().w_full().gap(12.0).items_start().child(cell(a)).child(cell(b))
 }
 
 fn group(k: &Kit, title: &str) -> El {
@@ -355,12 +355,10 @@ fn scenario(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
 }
 
 pub fn card(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
-    let mut look = k.clone();
-    look.c.bg_base = theme::pair(k, "#ffffff", "#303f55");
-    look.c.border_base = k.c.border_weak;
+    let mut look = theme::inset_controls(k);
     look.ty.ui_compact = theme::body(14.0, 530.0, 18.0);
     let field = |input, name, hint| typed(s, &look, input, name, hint);
-    let mut c = col().key("retirement/inputs").gap(15.0).radius(16.0).padding(19.0).pb(17.0).fill(theme::tint(k))
+    let mut c = theme::inset_panel(k).key("retirement/inputs").gap(15.0)
         .child(heading(s, k).mb(1.0))
         .child(pair(field(Input::Age(0), "Your age", "42"), field(Input::RetireAge(0), "Retire at", "65")));
     if s.retirement_preview().people.len() > 1 {
