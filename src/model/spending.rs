@@ -111,6 +111,14 @@ pub struct Grid {
 }
 
 impl Data {
+    /// Months (as first-of-month dates) that have bills, plus today's month, newest first.
+    pub fn bill_months(&self, today: Date) -> Vec<Date> {
+        let mut months: Vec<Date> = self.bills.iter().map(|b| b.date.first_of_month()).chain([today.first_of_month()]).collect();
+        months.sort_unstable_by(|a, b| b.cmp(a));
+        months.dedup();
+        months
+    }
+
     /// The window `choice` stands for on `today`.
     pub fn window(&self, choice: Choice, today: Date) -> Window {
         if let Choice::Year(year) = choice {
