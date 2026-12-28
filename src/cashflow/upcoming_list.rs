@@ -2,7 +2,7 @@
 //! Undo bar, virtual rows, moved-out references, and month-drill footer (windows 98, 101,
 //! 103, 104, 116, 119).
 
-use rune::{Cursor, El, Tx, col, el, icon, row, text};
+use rune::{El, Tx, col, el, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit, Select, SelectOption};
 
 use super::months::note;
@@ -70,21 +70,8 @@ impl App {
 
 /// "‹ Next 12 months": back to where a month's drill started.
 pub(super) fn back_to_ahead(k: &Kit) -> El {
-    let back = row()
-        .key("cashflow/upcoming/back-ahead")
-        .gap(4.0)
-        .items_center()
-        .role("link")
-        .label("Next 12 months")
-        .focusable(true)
-        .press_on_return()
-        .cursor(Cursor::Pointer)
-        .radius(6.0)
-        .hover_fill(k.c.hover)
-        .on_press(crate::instant::switching(|s: &mut App, tx: &mut Tx| s.return_to_ahead(tx)))
-        .child(icon(&icons::CHEVRON_LEFT, 13.0).color(k.c.text_accent))
-        .child(text("Next 12 months").font(k.ty.ui_medium).color(k.c.text_accent).single_line());
-    k.focus_ring(back, 2.0, 2.0)
+    buttons::back(k, "Next 12 months", crate::instant::switching(|s: &mut App, tx: &mut Tx| s.return_to_ahead(tx)))
+        .key("cashflow/upcoming/back-ahead").role("link").press_on_return()
 }
 
 /// Lower table: `Upcoming payments` with filters, Undo bar, virtual rows, and drill footer.
@@ -201,17 +188,7 @@ pub(super) fn upcoming_section(s: &App, k: &Kit, layer: &mut Vec<El>, order: &[S
                 .key("cashflow/upcoming/undo"),
         );
         section = section.child(
-            row()
-                .key("cashflow/upcoming/undo-bar")
-                .w_full()
-                .gap(9.0)
-                .px(if compact { 10.0 } else { 12.0 })
-                .py(if compact { 6.0 } else { 8.0 })
-                .items_center()
-                .radius(10.0)
-                .fill(theme::tint(k))
-                .border(1.0, k.c.border_weak)
-                .role("status")
+            crate::ui::Banner::Info.row(k, compact).key("cashflow/upcoming/undo-bar")
                 .child(icon(&icons::INFO, 15.0).color(k.c.icon_muted).a11y_hidden())
                 .child(text(undo.message.clone()).font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).w(0.0))
                 .child(actions_row),
@@ -336,7 +313,7 @@ pub(super) fn upcoming_section(s: &App, k: &Kit, layer: &mut Vec<El>, order: &[S
             let sum: Money = occs.iter().filter(|o| !o.skipped).map(|o| o.amount).sum();
             let mut foot = row().key("cashflow/upcoming/month-footer").w_full().pt(4.0).gap(12.0).items_center();
             if s.cashflow.schedules_drill.is_some() {
-                foot = foot.child(back_to_ahead(k));
+                foot = foot.child(back_to_ahead(k).ml(buttons::BACK_EDGE));
             }
             foot = foot
                 .child(el().grow(1.0))

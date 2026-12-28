@@ -358,6 +358,49 @@ fn tab_to_settings_help_follows_keyboard_navigation() {
 }
 
 #[test]
+fn book_colours_and_icons_share_six_columns_here_and_on_first_launch() {
+    use crate::model::{BookColor, BookIcon};
+    for size in [crate::shell::MIN_WINDOW_SIZE, crate::shell::WINDOW_SIZE, (2316.0, 1417.0)] {
+        for prefix in ["first", "settings"] {
+            let mut app = crate::books::scenes::family(Route::Settings);
+            if prefix == "first" {
+                app.book = None;
+            }
+            let mut rt = crate::rune_app().init(move || app).headless_runtime(size, rune::Env::new(false, 2.0));
+            rt.frame(0.0);
+            for (color, icon) in BookColor::ALL.into_iter().zip(BookIcon::ALL) {
+                let (color_x, _) = rt.find(&format!("{prefix}/color/{}", color.id())).unwrap();
+                let (icon_x, _) = rt.find(&format!("{prefix}/icon/{}", icon.id())).unwrap();
+                assert!((color_x - icon_x).abs() < 0.5, "{prefix} at {size:?}: {color:?} at {color_x}, {icon:?} at {icon_x}");
+            }
+        }
+    }
+}
+
+#[test]
+fn settings_and_backups_inset_their_row_dividers_evenly() {
+    for backups in [false, true] {
+        let mut app = crate::books::scenes::family(Route::Settings);
+        app.backups.page = backups;
+        let mut rt = runtime(app);
+        rt.frame(0.0);
+        let all = rt.elements();
+        let bounds = |key: &str| all.iter().find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("{key}")).rect;
+        let groups: &[(&str, &str)] = if backups {
+            &[("backups/where", "backups/here")]
+        } else {
+            &[("settings/book", "settings/name"), ("settings/books", "settings/books/Nora"), ("settings/mac", "settings/version")]
+        };
+        for &(group, line) in groups {
+            let [x, _, w, _] = bounds(group);
+            let [left, _, width, _] = bounds(line);
+            assert!((left - x - theme::GROUP_PAD).abs() < 0.5, "{line} leading edge");
+            assert!((x + w - left - width - theme::GROUP_PAD).abs() < 0.5, "{line} trailing edge");
+        }
+    }
+}
+
+#[test]
 fn all_three_file_actions_fit_the_narrow_card_at_each_zoom() {
     use crate::ui::theme::TextSize;
     for size in TextSize::ALL {
@@ -411,7 +454,7 @@ fn a_books_name_is_cut_only_when_its_row_is_full() {
         for name in ["Demo household", "Nora and Theo", "Old accounts"] {
             let row = all.iter().find(|e| e.key.as_deref() == Some(&format!("settings/books/{name}"))).map(|e| e.rect).unwrap_or_else(|| panic!("{name}"));
             let first = ["open", "rename"].iter().find_map(|b| all.iter().find(|e| e.key.as_deref() == Some(&format!("settings/books/{name}/{b}")))).map(|e| e.rect[0]).unwrap_or_else(|| panic!("{name}"));
-            assert!(first >= row[0] + row[2] - 24.0 - 184.0 - 0.5, "{name}: {first} in {row:?} at {width}");
+            assert!(first >= row[0] + row[2] - 184.0 - 0.5, "{name}: {first} in {row:?} at {width}");
         }
         let long = all.iter().find(|e| e.text.as_deref().is_some_and(|t| t.starts_with("A second home") && !t.ends_with(".json"))).unwrap_or_else(|| panic!("the long name"));
         if width == 1110.0 {

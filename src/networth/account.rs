@@ -39,15 +39,7 @@ pub fn view(s: &App, cx: &mut rune::Cx<App>, k: &Kit, a: &Account, layer: &mut V
     if a.archived {
         words.push("archived".to_owned());
     }
-    let mut link = k.clone();
-    link.c.text_base = book_ink(k, s.book_color());
-    link.c.icon_base = link.c.text_base;
-    let back_label = s.networth.tab.label();
-    let back = buttons::back(back_label)
-        .control_size(rune_kit::ControlSize::Regular)
-        .help(format!("Back to {back_label}"))
-        .on_press(crate::instant::switching(|s: &mut App, _: &mut Tx| s.close_account()))
-        .build(&link).ml(-16.0).mr(-5.0)
+    let back = buttons::back(k, s.networth.tab.label(), crate::instant::switching(|s: &mut App, _: &mut Tx| s.close_account()))
         .key("networth/account/back");
     let edit = buttons::secondary("Edit account")
         .on_press(move |s: &mut App, _: &mut Tx| s.open_edit_account(id))

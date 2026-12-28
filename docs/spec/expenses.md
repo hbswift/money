@@ -45,19 +45,22 @@ name the active tags under the total and count each matching bill once. Full key
 VoiceOver labels read the total and each row once while hiding the ribbons. **Payees** is a tab
 beside Bills and Month by category: the period's bills grouped by payee (case and spaces
 ignored, blank as "No payee"), share, spent and the matched change, a search, and a row
-opening its bills under a payee chip. **Budgets**: a target per category per year, monthly or
+opening its bills under a payee chip. The blue ‹ All payees link returns to the list.
+**Budgets**: a target per category per year, monthly or
 yearly, carried forward until changed (never rolled over), shown for a month, the year so
 far, or a grid of months, against all the year's bills; a row opens its bills on Spending.
+The blue ‹ Budgets link returns to the budget view.
 **Recurring bills**: reminders that a bill is usually logged by now (one at a time, with
 Skip once, Use existing or Review, and Log bill opening the ordinary bill form
-prefilled); a reminder never counts as a bill or adds one. **Pays debt**: a bill (and a
+prefilled). A duplicate brings the warning and Show reminder action into view above the
+fields. A reminder never counts as a bill or adds one. **Pays debt**: a bill (and a
 reminder) may say which mortgage, loan or other debt it pays; the bill counts in spending
 in full as ever, and the link is what cash flow's loan checks read. **Export CSV** beside
 the filters exports the list's bills.
 
 **CSV export** (bills or snapshots). One open book, one dataset, the period
-and the list's filters, optional tags and notes, a preview, a note that anyone with the file
-can read it (amber in a book with a password), the Mac's save panel, then a UTF-8 file with
+and the list's filters, optional tags and notes, a note that anyone with the file
+can read it (amber in a book with a password), a preview, the Mac's save panel, then a UTF-8 file with
 CRLF ends, ISO dates, plain signed amounts and the formula guard. **Snapshots** are one row
 per recorded balance (`Date, Account, Kind, Balance ({code})`, optionally `Snapshot note`),
 newest snapshot first and the book's account order within it, archived accounts included,

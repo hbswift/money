@@ -150,9 +150,7 @@ pub(super) fn horizon(s: &App, k: &Kit) -> El {
             }
         });
     for (i, y) in HORIZONS.iter().enumerate() { presets = presets.help(i, years_word(*y)); }
-    let mut look = theme::segments(k);
-    look.ty.ui_medium = theme::body(12.0, 530.0, 16.0);
-    let presets = presets.build(&look).key("projections/horizon-presets");
+    let presets = presets.build(&theme::segments(k)).key("projections/horizon-presets");
     if !custom { return presets; }
     let nudge = |glyph: &'static rune::Icon, help: &str, key: &str, delta: i32, enabled: bool| {
         IconButton::new(glyph)

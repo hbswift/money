@@ -16,7 +16,7 @@ use crate::app::App;
 use crate::books::new_book::shorten_home;
 use crate::books::vault::LockAfter;
 use crate::ui::theme::{self, Appearance, TextSize};
-use crate::ui::{card, icons};
+use crate::ui::icons;
 use crate::updates::{From, words};
 
 impl App {
@@ -99,7 +99,7 @@ fn appearance(s: &App, k: &Kit) -> El {
                 s.set_appearance(*a, tx);
             }
         })
-        .build(k)
+        .build(&theme::segments(k))
         .key("settings/appearance");
     // In a row of its own, so the line doesn't stretch it (its thumb wouldn't follow).
     row().child(control)
@@ -188,12 +188,7 @@ fn log_file(s: &App, k: &Kit) -> El {
 
 /// "This Mac".
 pub fn this_mac(s: &App, k: &Kit, layer: &mut Vec<El>, pad: f32) -> El {
-    card(k)
-        .key("settings/mac")
-        .px(24.0)
-        .pt(18.0)
-        .pb(10.0)
-        .child(super::heading(k, "This Mac").mb(12.0))
+    super::group(k, "settings/mac", "This Mac")
         .child(line(k, pad, "settings/version", "Version", version(s, k)))
         .child(line(k, pad, "settings/appearance-line", "Appearance", appearance(s, k)))
         .child(line(k, pad, "settings/text-size-line", "Text size", text_size(s, k)))

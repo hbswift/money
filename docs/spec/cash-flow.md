@@ -20,6 +20,7 @@ recreating a deleted receipt).
 **Next 12 months** totals scheduled income across the next 12 full calendar months against
 one session-only monthly spending figure (seeded from the last 12 full months that have
 bills), shows monthly income/spending bars and drill-down into Schedules, and shows one
-comparison line against Projections' Expected scenario without changing Projections. Nothing
+comparison line against Projections' Expected scenario without changing Projections. From a
+month opened in Schedules, the blue ‹ Next 12 months link returns to that view. Nothing
 is inferred from balances or projections, and Pay never updates any schedule or receipt
 automatically.

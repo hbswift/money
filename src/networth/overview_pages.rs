@@ -14,7 +14,7 @@ use super::OverviewPage;
 use crate::app::App;
 use crate::model::tiers::{ClassContributor, OverviewReport, Tier, TierEntry};
 use crate::model::{AccountCategory, Money};
-use crate::ui::theme::{self, book_ink};
+use crate::ui::theme;
 use crate::ui::{MoneyText, Screen, TopBar, badges, buttons, icons, page};
 
 /// Threshold above which a section's rows switch to `virtual_rows`.
@@ -38,17 +38,9 @@ pub fn view(s: &App, cx: &mut rune::Cx<App>, k: &Kit, page_kind: OverviewPage, c
 }
 
 pub(super) fn back_bar(s: &App, k: &Kit, title: impl Into<String>) -> TopBar {
-    let mut link = k.clone();
-    link.c.text_base = book_ink(k, s.book_color());
-    link.c.icon_base = link.c.text_base;
-    let back = buttons::back("Overview")
-        .control_size(rune_kit::ControlSize::Regular)
-        .press_on_return(true)
+    let back = buttons::back(k, "Overview", crate::instant::switching(|s: &mut App, _: &mut Tx| s.close_overview_page()))
+        .press_on_return()
         .help("Back to Net worth overview")
-        .on_press(crate::instant::switching(|s: &mut App, _: &mut Tx| s.close_overview_page()))
-        .build(&link)
-        .ml(-16.0)
-        .mr(-5.0)
         .label("Back to Net worth overview")
         .key("networth/overview/back");
     let mut bar = TopBar::new(title).back(back);

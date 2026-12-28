@@ -242,12 +242,7 @@ pub(super) fn empty_filter_box(s: &App, k: &Kit, src_names: &[String], has_more:
         );
     }
     if s.cashflow.schedules_drill.is_some() {
-        actions = actions.child(buttons::link(
-            k,
-            "cashflow/upcoming/empty-back-ahead",
-            "Next 12 months".into(),
-            crate::instant::switching(|s: &mut App, tx: &mut Tx| s.return_to_ahead(tx)),
-        ));
+        actions = actions.child(super::upcoming_list::back_to_ahead(k).key("cashflow/upcoming/empty-back-ahead"));
     }
     col()
         .key("cashflow/upcoming/empty-filter")

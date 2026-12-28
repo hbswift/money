@@ -168,7 +168,8 @@ fn groups_table(s: &App, k: &Kit, p: &Portfolio, by: By, compact: bool, layout: 
         (if end { c.justify_end() } else { c }).child(e)
     };
     let small = |w: &str| text(w.to_owned()).font(head_font).color(k.c.text_muted).single_line();
-    let mut h = row().w_full().h(if compact { 26.0 } else { 30.0 }).gap(9.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak);
+    let line = |height| row().w_full().h(height).gap(9.0).px(if compact { 6.0 } else { 0.0 }).items_center();
+    let mut h = theme::row_rule(k, line(if compact { 26.0 } else { 30.0 }), false);
     for (i, e) in heads.into_iter().enumerate() {
         h = h.child(cell(i, small(e), i > 0));
     }
@@ -189,8 +190,8 @@ fn groups_table(s: &App, k: &Kit, p: &Portfolio, by: By, compact: bool, layout: 
         let (key, kind) = (g.key.clone(), g.kind);
         let by_kind = by == By::Kind;
         let label = if by_kind { format!("Show {} holdings", g.label) } else { format!("Show {} across {}", g.label, crate::model::book::plural(g.accounts, "account")) };
-        let mut r = row().key(format!("networth/portfolio/group-{}", g.key)).w_full().h(row_h).gap(9.0).items_center()
-            .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak).role("button").focusable(true).press_on_return().cursor(rune::Cursor::Pointer).hover_fill(k.c.hover)
+        let mut r = line(row_h).key(format!("networth/portfolio/group-{}", g.key))
+            .role("button").focusable(true).press_on_return().cursor(rune::Cursor::Pointer).hover_fill(k.c.hover)
             .label(label)
             .on_press(crate::instant::switching(move |s: &mut App, _: &mut Tx| if by_kind { s.networth.portfolio.kind = kind; } else { s.networth.portfolio.group = Some(key.clone()); }))
             .child(cell(0, lead, false))
@@ -203,10 +204,10 @@ fn groups_table(s: &App, k: &Kit, p: &Portfolio, by: By, compact: bool, layout: 
         r = r.child(cell(n, text(weight_words(p, g.value)).font(theme::tabular(k.ty.ui)).color(k.c.text_muted), true))
             .child(cell(n + 1, text(g.value.format(sym)).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base), true))
             .child(row().w(13.0).justify_end().child(icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.icon_muted)));
-        t = t.child(crate::ui::describe_row(r));
+        t = t.child(theme::row_rule(k, crate::ui::describe_row(r), !compact && i + 1 == p.groups.len()));
     }
     if compact {
-        t = t.child(row().w_full().h(row_h).gap(9.0).px(6.0).items_center().fill(theme::selected(k)).radius(8.0)
+        t = t.child(line(row_h).fill(theme::selected(k)).radius(8.0)
             .child(cell(0, text("In holdings").font(k.ty.ui_medium).color(k.c.text_base), false))
             .child(cell(1, text(p.accounts.to_string()).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base), true))
             .child(cell(2, text(if p.total.is_positive() { "100%" } else { "\u{2014}" }).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base), true))
@@ -247,8 +248,8 @@ fn review_note(s: &App, k: &Kit, compact: bool) -> Option<El> {
     let warn = !over.is_empty();
     let button = rune_kit::Button::new("Review balances").variant(rune_kit::ButtonVariant::Neutral).control_size(rune_kit::ControlSize::Small)
         .on_press(|s: &mut App, _: &mut Tx| s.networth.portfolio.review = true).build(k).key("networth/portfolio/review");
-    Some(row().key("networth/portfolio/note").w_full().gap(9.0).items_center().flex_wrap().py(if compact { 7.0 } else { 9.0 }).px(if compact { 10.0 } else { 13.0 }).radius(10.0)
-        .fill(if warn { k.c.warning.bg } else { theme::tint(k) }).border(1.0, if warn { k.c.warning.border } else { k.c.border_weak }).role("status")
+    let banner = if warn { crate::ui::Banner::Warning } else { crate::ui::Banner::Info };
+    Some(banner.row(k, compact).key("networth/portfolio/note").flex_wrap()
         .child(icon(if warn { &icons::WARNING } else { &icons::INFO }, 16.0).color(if warn { k.c.warning.fg } else { k.c.icon_muted }))
         .child(text(parts.join(" ")).font(theme::body(13.0, 450.0, 19.0)).color(k.c.text_base).wrap().grow(1.0).w(0.0).min_w(160.0))
         .child(button))
@@ -276,7 +277,7 @@ fn review_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .child(row().w_full().h(31.0).gap(10.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
             .child(cell(0, small("Account".into()), false)).child(cell(1, small(heading), true))
             .child(cell(2, small("Holdings".into()), true)).child(cell(3, small("Difference".into()), true)).child(el().w(12.0)));
-    for x in &r {
+    for (i, x) in r.iter().enumerate() {
         let Some(a) = d.account(x.account) else { continue };
         let id = a.id;
         let (amount, caption) = match (x.over(), x.unallocated()) {
@@ -285,7 +286,7 @@ fn review_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             (Some(_), _) => (Money::ZERO.format(sym), "matched"),
             _ => ("\u{2014}".to_owned(), "Not recorded"),
         };
-        t = t.child(crate::ui::describe_row(row().key(format!("networth/portfolio/review-{id}")).w_full().h(57.0).gap(10.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
+        let line = row().key(format!("networth/portfolio/review-{id}")).w_full().h(57.0).gap(10.0).items_center()
             .role("button").focusable(true).press_on_return().cursor(rune::Cursor::Pointer).hover_fill(k.c.hover).label(format!("Review balances for {}", a.name))
             .on_press(crate::instant::switching(move |s: &mut App, _: &mut Tx| { s.networth.portfolio.review = false; s.open_account(id); }))
             .child(cell(0, text(a.name.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate(), false))
@@ -298,7 +299,8 @@ fn review_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             }, true))
             .child(cell(2, text(x.holdings.format(sym)).font(theme::tabular(k.ty.ui)).color(k.c.text_base), true))
             .child(cell(3, col().items_end().child(text(amount).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base)).child(text(caption).font(k.ty.small).color(k.c.text_muted)), true))
-            .child(row().w(12.0).child(icon(&icons::CHEVRON_RIGHT, 12.0).color(k.c.icon_muted)))));
+            .child(row().w(12.0).child(icon(&icons::CHEVRON_RIGHT, 12.0).color(k.c.icon_muted)));
+        t = t.child(theme::row_rule(k, crate::ui::describe_row(line), i + 1 == r.len()));
     }
     FormDialog::new("networth/portfolio/review-dialog", "Review balances").in_book(s, k).only_looks().width(542.0).open(true)
         .field(t)
@@ -358,8 +360,8 @@ pub fn group_page(s: &App, k: &Kit, g: &Group, p: &Portfolio, layout: crate::ui:
     let d = &s.data;
     let sym = s.symbol();
     let members = d.group_members(&g.members);
-    let back = crate::ui::buttons::back("Holdings")
-        .on_press(crate::instant::switching(|s: &mut App, _: &mut Tx| s.close_holding_group())).build(k).key("networth/portfolio/back");
+    let back = crate::ui::buttons::back(k, "Holdings", crate::instant::switching(|s: &mut App, _: &mut Tx| s.close_holding_group()))
+        .key("networth/portfolio/back");
     let add = crate::ui::buttons::primary("Add holding").icon(&icons::PLUS)
         .on_press(|s: &mut App, tx: &mut Tx| s.open_choose_holding_account(tx)).build(k).key("networth/portfolio/group-add");
     let ticker = g.kind == Some(KindKey::Ticker);
@@ -401,8 +403,9 @@ pub fn group_page(s: &App, k: &Kit, g: &Group, p: &Portfolio, layout: crate::ui:
     let tracks = [1.55, 0.71, 0.85, 1.32, 0.87];
     let cell = |i: usize, e: El, end: bool| { let c = row().grow(tracks[i]).w(0.0).min_w(0.0).items_center(); (if end { c.justify_end() } else { c }).child(e) };
     let small = |w: String| text(w).font(k.ty.small).color(k.c.text_muted).single_line();
+    let line = |height| row().w_full().h(height).gap(15.0).px(6.0).items_center();
     let mut t = col().key("networth/portfolio/group-table").w_full()
-        .child(row().w_full().h(29.0).gap(15.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
+        .child(theme::row_rule(k, line(29.0), false)
             .child(cell(0, small("Account".into()), false)).child(cell(1, small(if ticker { "Shares".into() } else { "Quantity".into() }), true))
             .child(cell(2, small("Price".into()), true)).child(cell(3, small(format!("Share of {}", g.label)), false)).child(cell(4, small("Value".into()), true)).child(el().w(14.0)));
     for ((id, units, known, value), price) in rows.iter().zip(&prices) {
@@ -410,7 +413,7 @@ pub fn group_page(s: &App, k: &Kit, g: &Group, p: &Portfolio, layout: crate::ui:
         let acc = d.account(id).map(|a| a.name.clone()).unwrap_or_default();
         // No shares of a group worth nothing (B8 point 4: no division, a dash).
         let share = g.value.is_positive().then(|| (value.to_units_f64() / g.value.to_units_f64()) as f32);
-        t = t.child(crate::ui::describe_row(row().key(format!("networth/portfolio/position-{id}")).w_full().h(53.0).gap(15.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
+        t = t.child(crate::ui::describe_row(theme::row_rule(k, line(53.0), false).key(format!("networth/portfolio/position-{id}"))
             .role("button").focusable(true).press_on_return().cursor(rune::Cursor::Pointer).hover_fill(k.c.hover).label(format!("Review {} in {acc}", g.label))
             .on_press(crate::instant::switching(move |s: &mut App, _: &mut Tx| { s.networth.portfolio.group = None; s.open_account(id); }))
             .child(cell(0, text(acc.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate(), false))
@@ -426,7 +429,7 @@ pub fn group_page(s: &App, k: &Kit, g: &Group, p: &Portfolio, layout: crate::ui:
             .child(cell(4, text(value.format(sym)).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base), true))
             .child(row().w(14.0).child(icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.icon_muted)))));
     }
-    t = t.child(row().w_full().h(45.0).gap(15.0).px(6.0).items_center().fill(theme::selected(k)).radius(8.0)
+    t = t.child(line(45.0).fill(theme::selected(k)).radius(8.0)
         .child(cell(0, text("Total").font(k.ty.ui_medium).color(k.c.text_base), false))
         .child(cell(1, text(g.quantity.map_or_else(String::new, amount_words)).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base), true))
         .child(cell(2, el(), true))

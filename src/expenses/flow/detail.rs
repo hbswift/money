@@ -225,10 +225,8 @@ pub(super) fn overflow_view(s: &App, k: &Kit, flow: &FlowData, tiny: bool, roomy
     let sym = s.symbol();
     let more_total: Money = flow.overflow.iter().map(|i| i.amount).sum();
     let has_refunds = !flow.refunds.is_empty();
-    let back = buttons::back("By category")
-        .on_press(switching(|s: &mut App, tx: &mut Tx| s.close_flow_overflow(tx)))
-        .build(k)
-        .key("expenses/flow/back");
+    let back = buttons::back(k, "By category", switching(|s: &mut App, tx: &mut Tx| s.close_flow_overflow(tx)))
+        .key("expenses/flow/back").ml(buttons::BACK_EDGE);
     let top = row().w_full().items_center().justify_between().child(back).child(mode_switch(s, k));
     let heading = row().key("expenses/flow/overflow-head").w_full().items_center().justify_between().pb(8.0)
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
@@ -248,7 +246,7 @@ pub(super) fn overflow_view(s: &App, k: &Kit, flow: &FlowData, tiny: bool, roomy
         let color = swatch(k, kind, &item.match_name, i + flow.items.len());
         let selected = matches!(kind, FlowKind::Category(id) if s.expenses.category == Some(id));
         let mut r = row().key(overflow_key(kind)).w_full().h(if roomy { 40.0 } else { 36.0 }).px(8.0).gap(10.0)
-            .items_center().radius(7.0).border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
+            .items_center()
             .role("button").focusable(true).press_on_return().cursor(Cursor::Pointer)
             .hover_fill(theme::selected(k)).label(item_spoken(item, sym, has_refunds));
         if selected {
@@ -267,7 +265,7 @@ pub(super) fn overflow_view(s: &App, k: &Kit, flow: &FlowData, tiny: bool, roomy
             .child(icon(&icons::CHEVRON_RIGHT, 12.0).color(k.c.icon_muted).a11y_hidden())
             .on_press(move |s: &mut App, tx: &mut Tx| s.activate_flow_item(kind, RowSource::Overflow, tx))
             .on_key(move |s: &mut App, ev: &KeyEvent, tx: &mut Tx| row_key_nav(s, ev, tx, kind, RowSource::Overflow, i, &keys));
-        rows = rows.child(r);
+        rows = rows.child(theme::row_rule(k, r, i + 1 == flow.overflow.len()));
     }
 
     col().key("expenses/flow").role("region").label(format!("More categories, {}", more_total.format(sym))).w_full().gap(10.0)
