@@ -207,10 +207,11 @@ impl GridFit {
     /// the list is narrower than the page, the months close up to that, so a year shows whole; ones too wide
     /// for that (off the calendar a heading carries its year) keep their room and the grid
     /// scrolls, rather than run into each other or be cut.
-    fn new(k: &Kit, grid: &Grid, titles: &[String], style: &rune_kit::TableStyle, layout: crate::ui::Layout) -> GridFit {
+    fn new(k: &Kit, grid: &Grid, titles: &[String], calendar: bool, style: &rune_kit::TableStyle, layout: crate::ui::Layout) -> GridFit {
         // [category, a month, total]
-        let (least, pad) = if layout.wide() { ([96.0, 42.0, 50.0], 4.0) } else { ([GRID_CATEGORY_MIN, GRID_MONTH_MIN, GRID_TOTAL_MIN], style.cell_pad) };
-        if !layout.roomy() {
+        let least = if layout.wide() { [96.0, 42.0, 50.0] } else { [GRID_CATEGORY_MIN, GRID_MONTH_MIN, GRID_TOTAL_MIN] };
+        let pad = if layout.wide() || (!calendar && !layout.roomy()) { 4.0 } else { style.cell_pad };
+        if calendar && !layout.roomy() {
             return GridFit { category: least[0], months: vec![least[1]; grid.buckets.len()], total: least[2], pad };
         }
         let figure = |m: &Money| match small(*m) {
@@ -248,7 +249,7 @@ pub fn grid(s: &App, d: &Data, k: &Kit, w: &Window, width: f32, layout: crate::u
     let titles: Vec<String> = grid.buckets.iter()
         .map(|b| if calendar { b.from.month_short().to_owned() } else { format!("{} \u{2019}{:02}", b.from.month_short(), b.from.year().rem_euclid(100)) })
         .collect();
-    let fit = GridFit::new(k, &grid, &titles, &style, layout);
+    let fit = GridFit::new(k, &grid, &titles, calendar, &style, layout);
     style.cell_pad = fit.pad;
     let names: Rc<Vec<String>> = Rc::new(grid.rows.iter().map(|r| category_label(d, r.category)).collect());
     let ids: Rc<Vec<String>> =

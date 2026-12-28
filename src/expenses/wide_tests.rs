@@ -190,7 +190,11 @@ fn a_share_far_below_zero_keeps_its_minus() {
 /// heading is cut, and the note says the grid scrolls exactly when it does.
 #[test]
 fn a_grid_off_the_calendar_names_every_month_in_full() {
-    let sizes = [((1850.0, 1100.0), TextSize::Default), ((1950.0, 1100.0), TextSize::Default), ((2316.0, 1417.0), TextSize::Largest)];
+    let sizes = [
+        (crate::shell::MIN_WINDOW_SIZE, TextSize::Default), (crate::shell::WINDOW_SIZE, TextSize::Default),
+        ((1075.0, 700.0), TextSize::Largest), ((1850.0, 1100.0), TextSize::Default),
+        ((1950.0, 1100.0), TextSize::Default), ((2316.0, 1417.0), TextSize::Largest),
+    ];
     for (choice, months) in [(Choice::Last12, 13), (Choice::Last12Full, 12)] {
         for (size, text) in sizes {
             let mut s = App::scene(household(), Route::Expenses);
