@@ -7,6 +7,7 @@ are named sets of these assumptions (defaults: Conservative, Expected, Optimisti
 add, rename, duplicate and delete them and edit any account's assumptions per scenario. Choose a
 horizon (1–40 years): a chart draws every scenario's net worth as its own line, and a table gives
 each scenario's projected net worth at milestone years, with assets and liabilities.
+The scenario summary highlights the row whose assumptions are open for editing.
 
 **A regular investment.** Projections' second view (in Projections' fixed view row), apart from the
 scenarios so the same money isn't counted twice: a starting amount (optional, already
@@ -30,7 +31,9 @@ reaches an amount (a million to start; the milestone chip brings its own), its v
 horizon and over or short, in the units the switch says. Below: named goals, each a fixed
 target on one or more asset accounts with an optional month: progress (the latest balances'
 total, never inflated), the target, and under the chosen scenario the first month it is
-reached and how it stands at the target month (short, ahead, on target). A goal opens its
+reached and how it stands at the target month (short, ahead, on target). When balances are unavailable,
+the target stays under Target and the projected date is blank. In compact windows the
+target appears under Progress and the date gives way to the update prompt. A goal opens its
 own page (the accounts that count, every scenario's estimate). Goals are never added
 together and set nothing aside. Add goal / Edit goal (a name, a target, a month, the
 accounts); Delete asks first.

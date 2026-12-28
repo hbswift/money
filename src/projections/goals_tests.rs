@@ -5,6 +5,27 @@ use crate::model::household::household;
 use crate::testutil::{TempDir, frames, runtime, shows_text, type_text};
 
 #[test]
+fn goal_rows_follow_the_headings_even_with_a_missing_balance() {
+    let (_, setup) = crate::scenes().into_iter().find(|(n, _)| *n == "projections-goals-archived").unwrap();
+    for size in [crate::shell::MIN_WINDOW_SIZE, crate::shell::WINDOW_SIZE] {
+        let mut app = App::scene(household(), Route::Projections);
+        setup(&mut app);
+        let mut rt = crate::rune_app().init(move || app).headless_runtime(size, rune::Env::new(false, 1.0));
+        rt.frame(0.0);
+        let all = rt.elements();
+        let header = all.iter().find(|e| e.text.as_deref() == Some("Progress")).unwrap().parent.unwrap();
+        let columns = |parent| all.iter().filter(|e| e.parent == Some(parent)).map(|e| (e.rect[0], e.rect[2])).collect::<Vec<_>>();
+        let expected = columns(header);
+        assert!(all.iter().any(|e| e.text.as_deref() == Some("Update the accounts for this goal.")));
+        for g in &rt.state.data.goals {
+            let key = format!("projections/goals/goal-{}", g.id);
+            let row = all.iter().position(|e| e.key.as_deref() == Some(&key)).unwrap();
+            assert_eq!(columns(row), expected, "{} at {size:?}", g.name);
+        }
+    }
+}
+
+#[test]
 fn a_goal_added_in_the_form_is_saved_shown_and_deleted() {
     let dir = TempDir::new("goals-flow");
     let mut app = App::new(household(), Some(crate::testutil::store(&dir.0)), crate::model::demo::today());

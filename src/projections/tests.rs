@@ -241,6 +241,10 @@ fn scenarios_add_rename_duplicate_delete() {
     click(&mut rt, &format!("projections/scenario-{expected}"));
     frames(&mut rt, 1);
     assert_eq!(edited(&rt), expected);
+    let all = rt.elements();
+    let fill = |id| all.iter().find(|e| e.key.as_deref() == Some(&format!("projections/scenario-{id}"))).unwrap().fill;
+    assert_eq!(fill(expected), crate::ui::theme::selected(&crate::ui::theme::kit(false)));
+    assert_ne!(fill(added), fill(expected));
     click(&mut rt, "projections/duplicate-scenario");
     frames(&mut rt, 2);
     assert_eq!(rt.state.data.scenarios.len(), 5);

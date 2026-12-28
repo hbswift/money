@@ -72,14 +72,16 @@ pub fn summary(s: &App, k: &Kit, projections: &[Projection], start: Date) -> El 
         let year = start.add_months(12 * *y as i32).year();
         text(year.to_string()).font(k.ty.small).color(k.c.text_muted).w(96.0).align(Align::End)
     });
-    body = body.child(row().w_full().gap(8.0).h(37.0).pb(7.0).items_end()
+    let line = || row().w_full().px(6.0).gap(8.0);
+    body = body.child(line().h(37.0).pb(7.0).items_end()
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
         .child(text("Scenario").font(k.ty.small).color(k.c.text_muted).grow(1.0)).children(labels));
     for (i, (scenario, p)) in s.data.scenarios.iter().zip(projections).enumerate() {
         let id = scenario.id;
-        let row = row().key(format!("projections/scenario-{id}")).w_full().h(40.0).gap(8.0).items_center()
+        let active = id == sc.id;
+        let row = line().key(format!("projections/scenario-{id}")).h(super::ROW_HEIGHT).items_center()
             .role("button").label(format!("Edit {} assumptions", scenario.name)).focusable(true)
-            .a11y_selected(id == sc.id).press_on_return().hover_fill(k.c.hover).cursor(rune::Cursor::Pointer)
+            .a11y_selected(active).press_on_return().hover(k.c.hover).cursor(rune::Cursor::Pointer)
             .on_press(crate::instant::switching(move |s: &mut App, _: &mut Tx| s.select_scenario(id)))
             .child(el().size(8.0, 8.0).radius(4.0).fill(series_color(k, i)))
             .child(text(scenario.name.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate()
@@ -92,7 +94,8 @@ pub fn summary(s: &App, k: &Kit, projections: &[Projection], start: Date) -> El 
                 let value = if rune::text::measure(&full, &[], style, None).0 > 94.0 { value.compact() } else { value };
                 value.build(k).w(96.0).help(m.format(s.symbol()))
             }));
-        let row = if i + 1 < projections.len() { row.border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak) } else { row };
+        let row = if active { row.fill(theme::selected(k)) } else { row };
+        let row = theme::row_rule(k, row, i + 1 == projections.len());
         body = body.child(k.focus_ring(crate::ui::describe_row(row), 2.0, 2.0));
     }
     if let Some(amount) = target(s) {
@@ -231,7 +234,7 @@ pub fn build(s: &App, k: &Kit, projections: &[Projection], snapshot: Date, width
                 .child(text(label.to_owned()).font(k.ty.small).color(k.c.text_muted).w(name_width).pl(16.0))
                 .children(at.iter().map(|t| figure(pick(t), k.ty.small, true, owed)))
         };
-        let mut block = col()
+        let block = col()
             .key(format!("projections/milestone-scenario-{}", sc.id))
             .w_full()
             .px(PAD)
@@ -239,10 +242,7 @@ pub fn build(s: &App, k: &Kit, projections: &[Projection], snapshot: Date, width
             .child(top)
             .child(sub("Assets", |t| t.assets, false))
             .child(sub("Liabilities", |t| t.liabilities, true));
-        if i + 1 < n {
-            block = block.border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak);
-        }
-        body = body.child(block);
+        body = body.child(theme::row_rule(k, block, i + 1 == n));
     }
     body
 }

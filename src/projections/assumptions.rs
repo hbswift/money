@@ -27,7 +27,7 @@ fn end_width(layout: Layout) -> f32 {
 /// An account's row: the extra height of a large window goes inside it, around its content,
 /// so a debt's second line stays clear of the rule below.
 fn row_height(layout: Layout) -> f32 {
-    if layout.wide() { layout.size(42.0, 58.0).max(50.0) } else { 42.0 }
+    if layout.wide() { layout.size(super::ROW_HEIGHT, 58.0).max(50.0) } else { super::ROW_HEIGHT }
 }
 
 pub fn build(s: &App, k: &Kit, layer: &mut Vec<El>, projections: &[Projection], layout: Layout) -> El {

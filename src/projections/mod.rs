@@ -42,6 +42,8 @@ use crate::ui::{EmptyState, Screen, TextDraft, TopBar, icons, page};
 pub const DEFAULT_HORIZON: u32 = 10;
 /// Horizons one click away.
 pub const HORIZONS: [u32; 6] = [1, 5, 10, 20, 30, 40];
+/// The rules in Milestones and Assumptions line up when the two tables sit together.
+const ROW_HEIGHT: f32 = 42.0;
 
 /// Which of Projections' two views shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -430,7 +432,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     let lower = if wide {
         rune::row().gap(38.0).items_start().child(summary.grow(0.77).w(0.0)).child(assumptions.grow(1.23).w(0.0))
     } else {
-        rune::col().gap(20.0).child(summary.w_full()).child(assumptions.w_full())
+        rune::col().gap(layout.gap()).child(summary.w_full()).child(assumptions.w_full())
     };
     let lower = lower.key("projections/lower").w_full().pt(16.0).border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak);
     let detail = milestones::build(s, k, &projections, snapshot.date, page_w);

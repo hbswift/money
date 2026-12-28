@@ -10,7 +10,7 @@ use crate::app::App;
 use crate::model::Money;
 use crate::model::projection::format_rate_percent;
 use crate::ui::MoneyText;
-use crate::ui::theme::tabular;
+use crate::ui::theme::{row_rule, tabular};
 
 /// The years along the way: paid in, growth, the value, and the value two points either side.
 pub(super) fn table(s: &App, k: &Kit) -> El {
@@ -40,7 +40,7 @@ pub(super) fn table(s: &App, k: &Kit) -> El {
             let t = MoneyText::new(m, sym).whole().compact_if_huge().style(tabular(if strong { k.ty.ui_medium } else { k.ty.ui }));
             if muted { t.muted() } else { t }.build(k).w(W).grow(1.0)
         };
-        let mut r = row()
+        let r = row()
             .key(format!("projections/invest/after-{y}"))
             .w_full()
             .gap(8.0)
@@ -53,10 +53,7 @@ pub(super) fn table(s: &App, k: &Kit) -> El {
             .child(amount(o.value, true, false))
             .child(amount(at(s, y, low, p.compounding).value, false, true))
             .child(amount(at(s, y, high, p.compounding).value, false, true));
-        if i + 1 != last {
-            r = r.border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak);
-        }
-        r
+        row_rule(k, r, i + 1 == last)
     });
     col().key("projections/invest/table").w_full().child(head).children(rows)
 }
