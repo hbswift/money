@@ -2,8 +2,9 @@
 
 **Net worth.** (Per book.) Accounts are assets (cash, investments, retirement, property, vehicle, other) or
 liabilities (mortgage, loan, credit card, other). "Update balances" opens a form listing every
-active account, prefilled with its latest balance, with a date (default today) and optional note;
-saving records a **snapshot**. One snapshot per date: saving again on the same date replaces it.
+active account, prefilled with its latest balance, with a date (default today) and optional note.
+Errors sit below their fields so each account stays level with the amount being edited.
+Saving records a **snapshot**. One snapshot per date: saving again on the same date replaces it.
 A balance may be below zero wherever one is typed (Add account's opening balance as well as
 Update balances): an overdrawn account, or a debt in credit (a card paid over). A liability
 below zero is the lender owing you: it is written as a credit ("$120.00 credit") in the
@@ -13,7 +14,8 @@ The screen shows current assets, liabilities and net worth; the change since the
 five tabs show, or beside it in a large window (**Overview**, **Accounts**, **Snapshots**,
 **Saved vs grew**, **Holdings**); and the
 snapshot history with edit and delete (ten rows before it scrolls, or as many as fit a taller
-window). **Overview** is the default first tab: for the latest
+window). Note and Recorded by narrow first. If the amounts still need more room, the table
+scrolls sideways with Date pinned. **Overview** is the default first tab: for the latest
 snapshot it shows **Liquid**, **Investable** and **Total** net worth (with a one-line summary of
 the active debt rule and clickable drill-down pages showing the exact equation and every
 contributing account) plus **Assets by class** as two rings (**All assets** and **Liquid

@@ -68,6 +68,7 @@ in place when a value is unavailable.
   `on_pick_now` so the result of choosing a segment appears immediately.
 - Use a plus for creating an entry. A review action opens an existing item or match.
   Give a selected row a persistent `theme::selected` fill and keep keyboard focus visible.
+  Use `theme::selected_inks` for muted text and signed figures on a table selection.
 - Use `Banner::Info` for status, `Banner::Warning` for a caution and `Banner::Error` when
   an action fails. Keep the action beside the message and both in view at 860 × 560. Reserve the alert role for messages that need
   immediate attention.
