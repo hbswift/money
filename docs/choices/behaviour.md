@@ -316,6 +316,7 @@ purpose):
   overflow list). Ribbons share one points-per-cent scale on both ends (never inflating tiny
   streams), with at most 8 rows under 682 pt, 9 at default width and 12 in roomy windows; the
   overflow label shortens from "N more categories" to "N more" when the full phrase would
-  truncate. "More categories" is offered to Escape and instant-switching only while it is
-  actually on screen (`App::flow_overflow_shown`), and stays open across bill/category edits
-  while overflow rows remain.
+  truncate. "More categories" is offered to Escape only while it is actually on screen
+  (`App::flow_overflow_shown`), while instant switching tracks the person's own choice
+  (`flow.on && flow.overflow`) so editing a bill, category or tag is never treated as a
+  switch; it stays open across bill/category edits while overflow rows remain.

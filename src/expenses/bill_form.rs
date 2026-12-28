@@ -244,9 +244,8 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .open(true)
         .in_book(s, k).width(462.0)
         .field(amount(s, k, f)).field(details.mb(8.0))
-        .submit(if editing { "Save" } else { "Add bill" }, |s: &mut App, tx: &mut Tx| {
+        .submit(if editing { "Save" } else { "Add bill" }, |s: &mut App, _: &mut Tx| {
             s.submit_bill_form();
-            s.land_switch(tx);
         })
         .on_cancel(|s: &mut App, _: &mut Tx| s.cancel_bill_form());
     if !editing {
@@ -337,10 +336,7 @@ pub fn delete_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         let lines = crate::networth::link_question::lines(s, &orphaned, true);
         d = d.cancel_is_default().body(rune::col().w_full().gap(8.0).children(lines.into_iter().map(|l| rune::text(l).font(k.ty.ui).color(k.c.text_base).wrap().w_full())).key("expenses/delete-bill/adjustments"));
     }
-    d.confirm("Delete bill", |s: &mut App, tx: &mut Tx| {
-            s.confirm_delete_bill();
-            s.land_switch(tx);
-        })
+    d.confirm("Delete bill", |s: &mut App, _: &mut Tx| s.confirm_delete_bill())
         .on_cancel(|s: &mut App, _: &mut Tx| s.expenses.delete = None)
         .build(k, layer);
 }

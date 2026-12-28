@@ -110,48 +110,48 @@ fn tag_menu_picks_and_empty_clear_land_when_closing_flow_overflow() {
 
     // Ticking a tag while More categories is open closes overflow and lands with unlanded == 0.
     click_then_release(&mut rt, "expenses/flow/more");
-    assert!(rt.state.flow_overflow_shown());
+    assert!(rt.state.expenses.flow.overflow);
     click_once(&mut rt, "expenses/tags-menu-trigger");
     frames(&mut rt, 25);
     rt.state.unlanded = 0;
     click_then_release(&mut rt, "expenses/tag-pick-reimbursable");
-    assert!(!rt.state.flow_overflow_shown());
+    assert!(!rt.state.expenses.flow.overflow);
     assert_lands(&mut rt, "tag pick closing More categories");
 
     // Reopen More categories (still 12+ reimbursable categories), then switch to All of them -> closes overflow and lands.
     click_once(&mut rt, "expenses/tags-menu-trigger");
     frames(&mut rt, 25);
     click_then_release(&mut rt, "expenses/flow/more");
-    assert!(rt.state.flow_overflow_shown());
+    assert!(rt.state.expenses.flow.overflow);
     click_once(&mut rt, "expenses/tags-menu-trigger");
     frames(&mut rt, 25);
     rt.state.unlanded = 0;
     click_then_release(&mut rt, "expenses/tags-all");
-    assert!(!rt.state.flow_overflow_shown());
+    assert!(!rt.state.expenses.flow.overflow);
     assert_lands(&mut rt, "tags-all closing More categories");
 
     // Reopen More categories, switch back to Any of them -> closes overflow and lands.
     click_once(&mut rt, "expenses/tags-menu-trigger");
     frames(&mut rt, 25);
     click_then_release(&mut rt, "expenses/flow/more");
-    assert!(rt.state.flow_overflow_shown());
+    assert!(rt.state.expenses.flow.overflow);
     click_once(&mut rt, "expenses/tags-menu-trigger");
     frames(&mut rt, 25);
     rt.state.unlanded = 0;
     click_then_release(&mut rt, "expenses/tags-any");
-    assert!(!rt.state.flow_overflow_shown());
+    assert!(!rt.state.expenses.flow.overflow);
     assert_lands(&mut rt, "tags-any closing More categories");
 
     // Reopen More categories, click Show all bills in Tags menu -> closes overflow and lands.
     click_once(&mut rt, "expenses/tags-menu-trigger");
     frames(&mut rt, 25);
     click_then_release(&mut rt, "expenses/flow/more");
-    assert!(rt.state.flow_overflow_shown());
+    assert!(rt.state.expenses.flow.overflow);
     click_once(&mut rt, "expenses/tags-menu-trigger");
     frames(&mut rt, 25);
     rt.state.unlanded = 0;
     click_then_release(&mut rt, "expenses/tags-clear");
-    assert!(!rt.state.flow_overflow_shown());
+    assert!(!rt.state.expenses.flow.overflow);
     assert_lands(&mut rt, "tags-clear closing More categories");
 
     // Empty tag filter -> expenses/tags-empty-clear lands with unlanded == 0.
@@ -165,4 +165,59 @@ fn tag_menu_picks_and_empty_clear_land_when_closing_flow_overflow() {
     click_then_release(&mut rt, "expenses/tags-empty-clear");
     assert!(!rt.state.expenses.tags.is_active());
     assert_eq!(rt.state.unlanded, 0);
+}
+
+#[test]
+fn editing_bills_and_categories_across_overflow_cap_is_not_a_switch() {
+    // 11 positive categories at 1180 wide (cap 9): deleting a bill drops to 10 (still overflow),
+    // then marking two categories as utilities folds them into Utilities (9 rows <= cap) so the
+    // diagram comes back while `flow.overflow` stays true; neither data edit is a switch.
+    let mut d = crate::model::Data::new_file();
+    let day = Date::new(2026, 11, 5).unwrap();
+    let mut cats = Vec::new();
+    let mut last_bill = None;
+    for i in 1..=11 {
+        let id = d.add_category(&format!("CapCat {i:02}"), false);
+        cats.push(id);
+        last_bill = Some(d.add_bill(BillInput {
+            date: day,
+            category: id,
+            amount: Money::from_cents(2_000 + i * 100),
+            payee: "Shop".into(),
+            note: String::new(),
+            tags: Vec::new(),
+            debt: None,
+        }));
+    }
+    let mut app = App::scene(d, Route::Expenses);
+    app.set_expenses_flow(true);
+    let mut rt = start_with(app);
+
+    click_then_release(&mut rt, "expenses/flow/more");
+    assert!(rt.state.expenses.flow.overflow);
+    assert!(rt.state.flow_overflow_shown());
+    assert_lands(&mut rt, "open More categories");
+
+    let shown_before = rt.state.shown.clone();
+    rt.update(move |s, _| s.ask_delete_bill(last_bill.unwrap()));
+    frames(&mut rt, 25);
+    rt.state.unlanded = 0;
+    click_then_release(&mut rt, "expenses/delete-bill/confirm");
+    assert!(rt.state.flow_overflow_shown(), "10 categories still overflow");
+    assert_eq!(rt.state.shown, shown_before);
+    assert_eq!(rt.state.unlanded, 0);
+
+    // Edit two categories to utility -> 8 non-utility + Utilities = 9 rows (fits in diagram).
+    for id in [cats[0], cats[1]] {
+        rt.update(move |s, _| s.open_edit_category(id));
+        frames(&mut rt, 25);
+        click_once(&mut rt, "expenses/category/utility");
+        frames(&mut rt, 5);
+        rt.state.unlanded = 0;
+        click_then_release(&mut rt, "expenses/category/submit");
+        assert_eq!(rt.state.shown, shown_before, "category edit does not change Shown");
+        assert_eq!(rt.state.unlanded, 0, "category edit never counts as an unlanded switch");
+    }
+    assert!(!rt.state.flow_overflow_shown(), "9 rows fit in the diagram");
+    assert!(rt.state.expenses.flow.overflow, "person's overflow flag stays set");
 }
