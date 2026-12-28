@@ -44,30 +44,50 @@ pub fn account(k: &Kit, kind: AccountCategory, name: &str) -> Mark {
     }
 }
 
+/// Category name to icon, ignoring case and surrounding spaces. Unknown categories keep the
+/// general Expenses icon. Shared by the bill list and Spending's Flow view.
+pub fn category_icon(category: &str) -> &'static Icon {
+    match category.trim().to_ascii_lowercase().as_str() {
+        "utilities" | "electricity" => &i::BOLT,
+        "gas" => &i::FLAME,
+        "water" => &i::DROP,
+        "internet" | "phone" => &i::WIFI,
+        "trash" => &i::TRASH,
+        "housing" | "rent" => &i::BOOK_HOUSE,
+        "insurance" => &i::SHIELD,
+        "groceries" | "shopping" => &i::CART,
+        "transport" | "transportation" => &i::CAR,
+        "subscriptions" => &i::CLOUD,
+        "health" => &i::HEART,
+        _ => &i::EXPENSES,
+    }
+}
+
 /// Categories can be renamed or created freely. Unknown categories keep
 /// a neutral receipt. No logos, lookups or extra fields in a book.
 pub fn bill(k: &Kit, category: &str, payee: &str) -> Mark {
     let blue = theme::blue(k);
     let teal = theme::teal(k);
+    let icon = category_icon(category);
     match category.trim().to_ascii_lowercase().as_str() {
-        "electricity" => Mark(&i::BOLT, theme::amber(k)),
-        "gas" => Mark(&i::FLAME, theme::pair(k, "#df521d", "#ff9966")),
-        "water" => Mark(&i::DROP, blue),
-        "internet" | "phone" => Mark(&i::WIFI, teal),
-        "trash" => Mark(&i::TRASH, k.c.text_muted),
-        "housing" | "rent" => Mark(&i::BOOK_HOUSE, blue),
-        "insurance" => Mark(&i::SHIELD, theme::violet(k)),
-        "groceries" | "shopping" => Mark(&i::CART, theme::amber(k)),
+        "electricity" => Mark(icon, theme::amber(k)),
+        "gas" => Mark(icon, theme::pair(k, "#df521d", "#ff9966")),
+        "water" => Mark(icon, blue),
+        "internet" | "phone" => Mark(icon, teal),
+        "trash" => Mark(icon, k.c.text_muted),
+        "housing" | "rent" => Mark(icon, blue),
+        "insurance" => Mark(icon, theme::violet(k)),
+        "groceries" | "shopping" => Mark(icon, theme::amber(k)),
         "transport" | "transportation" if payee.to_ascii_lowercase().contains("rail") =>
             Mark(&i::TRAIN, theme::pair(k, "#555de4", "#aaaaff")),
-        "transport" | "transportation" => Mark(&i::CAR, theme::violet(k)),
+        "transport" | "transportation" => Mark(icon, theme::violet(k)),
         "subscriptions" => {
             let name = payee.to_lowercase();
             if name.contains("music") || name.contains("tunes") {
                 Mark(&i::MUSIC, theme::pair(k, "#d93e7c", "#ff85b8"))
-            } else { Mark(&i::CLOUD, blue) }
+            } else { Mark(icon, blue) }
         }
-        "health" => Mark(&i::HEART, theme::pair(k, "#df5073", "#ff99ac")),
-        _ => Mark(&i::EXPENSES, k.c.text_muted),
+        "health" => Mark(icon, theme::pair(k, "#df5073", "#ff99ac")),
+        _ => Mark(icon, k.c.text_muted),
     }
 }

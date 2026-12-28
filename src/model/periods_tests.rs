@@ -78,3 +78,25 @@ fn full_months_and_a_fixed_range() {
     assert_eq!(total(&d, early, Scope::All).0, 0);
     assert!(matched(early, d.first_bill_date()).is_none());
 }
+
+#[test]
+fn whole_month_and_bill_months_cover_months_with_bills_plus_today() {
+    let nov = whole_month(date(2026, 11, 20));
+    assert_eq!(nov, Period { from: date(2026, 11, 1), to: date(2026, 11, 30) });
+    assert!(is_whole_month(nov));
+    assert_eq!(Choice::Dates(nov).label(), "Nov 2026");
+    // Leap February.
+    let feb28 = whole_month(date(2028, 2, 15));
+    assert_eq!(feb28, Period { from: date(2028, 2, 1), to: date(2028, 2, 29) });
+    assert!(is_whole_month(feb28));
+    assert!(!is_whole_month(Period { from: date(2026, 11, 1), to: date(2026, 11, 20) }));
+    assert!(!is_whole_month(Period { from: date(2026, 10, 1), to: date(2026, 11, 30) }));
+
+    let d = household();
+    let months = d.bill_months(date(2027, 1, 5));
+    // Newest first, includes current month (Jan 2027) even without bills, and excludes empty Dec 2026.
+    assert_eq!(months[0], date(2027, 1, 1));
+    assert_eq!(months[1], date(2026, 11, 1));
+    assert!(!months.contains(&date(2026, 12, 1)));
+    assert_eq!(*months.last().unwrap(), date(2024, 12, 1));
+}

@@ -55,6 +55,20 @@ pub fn last_12_full(today: Date) -> Period {
     Period { from: first.add_months(-12), to: first.add_days(-1) }
 }
 
+/// The whole calendar month containing `date`.
+pub fn whole_month(date: Date) -> Period {
+    let from = date.first_of_month();
+    Period { from, to: from.last_of_month() }
+}
+
+/// Whether `p` is exactly one whole calendar month (`1..=last_of_month` of one month).
+pub fn is_whole_month(p: Period) -> bool {
+    p.from.day() == 1
+        && p.from.year() == p.to.year()
+        && p.from.month() == p.to.month()
+        && p.to == p.from.last_of_month()
+}
+
 impl Choice {
     /// The dates it stands for on `today`.
     pub fn resolve(self, today: Date) -> Period {
