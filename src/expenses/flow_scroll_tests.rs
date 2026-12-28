@@ -402,3 +402,79 @@ fn no_positive_streams_total_shows_active_tags_with_any_and_all_wording() {
     assert!(shows_text(tags, "and"), "all-tags wording: {tags}");
     assert!(!shows_text(tags, "or"));
 }
+
+#[test]
+fn opening_category_resets_scrolled_bill_table_to_top() {
+    let mut app = App::scene(demo::data(), Route::Expenses);
+    app.set_expenses_flow(true);
+    let mut rt = sized_runtime(app, (1180.0, 760.0));
+    let groceries = cat_id(&rt.state.data, "Groceries");
+    let all_bills = matching_bills(&rt);
+    assert!(all_bills.len() > 25, "demo data should have many bills to scroll");
+    let first_all_key = super::bills::row_id(all_bills[0]);
+
+    // Bring the bill table into view so wheel events hit its viewport.
+    rt.update(|_, tx| tx.scroll_to_y("expenses/page", 600.0));
+    frames(&mut rt, 4);
+    let vp_rect = |rt: &Runtime<App>| {
+        let els = rt.elements();
+        let table = els
+            .iter()
+            .find(|e| e.key.as_deref() == Some("expenses/bills/table"))
+            .expect("bill table");
+        let prefix = format!("{}/", table.path);
+        els.into_iter()
+            .find(|e| {
+                e.path.starts_with(&prefix)
+                    && e.key.as_deref() == Some("viewport")
+                    && e.path.contains("viewport-scroll-area")
+            })
+            .expect("bill table viewport")
+            .rect
+    };
+    let vp_before = vp_rect(&rt);
+    let first_before = rect_of(&rt, &first_all_key);
+    assert!(
+        first_before[1] >= vp_before[1] - 2.0 && first_before[1] + first_before[3] <= vp_before[1] + vp_before[3] + 2.0,
+        "precondition: newest bill starts inside table viewport: row={first_before:?} vp={vp_before:?}"
+    );
+
+    // Wheel the bill table well down and assert it really scrolled.
+    let (cx, cy) = (vp_before[0] + vp_before[2] * 0.5, vp_before[1] + vp_before[3] * 0.5);
+    for _ in 0..8 {
+        rt.wheel(cx, cy, -240.0);
+        frames(&mut rt, 2);
+    }
+    rt.settle_all();
+    rt.frame(DT);
+    let vp_after_wheel = vp_rect(&rt);
+    let first_still_in_vp = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some(first_all_key.as_str()))
+        .is_some_and(|e| e.rect[1] + e.rect[3] > vp_after_wheel[1] + 2.0);
+    assert!(!first_still_in_vp, "bill table must have scrolled past its first bill");
+
+    // Scroll back to the Flow diagram and click Groceries.
+    rt.update(|_, tx| tx.scroll_to_y("expenses/page", 0.0));
+    frames(&mut rt, 4);
+    rt.click(&format!("expenses/flow/cat-{groceries}"));
+    frames(&mut rt, 2);
+    rt.settle_all();
+    rt.frame(DT);
+    assert_eq!(rt.state.expenses.category, Some(groceries));
+
+    // The first three Groceries bills must lie inside both the table's viewport and expenses/page.
+    assert_head_and_bills_in_view(&rt, "scrolled table -> Groceries");
+    let vp = vp_rect(&rt);
+    let groceries_bills = matching_bills(&rt);
+    assert!(groceries_bills.len() >= 3, "expected at least 3 Groceries bills");
+    for (i, id) in groceries_bills.iter().take(3).enumerate() {
+        let key = super::bills::row_id(*id);
+        let r = rect_of(&rt, &key);
+        assert!(
+            r[1] >= vp[1] - 2.0 && r[1] + r[3] <= vp[1] + vp[3] + 2.0,
+            "Groceries bill {i} ({key}) out of table viewport: row={r:?} vp={vp:?}"
+        );
+    }
+}
