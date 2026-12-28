@@ -266,6 +266,9 @@ impl App {
     pub fn toggle_tag_filter(&mut self, tag: &str) {
         self.expenses.tags.toggle(tag);
         self.expenses.hover = None;
+        self.expenses.flow.overflow = false;
+        self.expenses.flow.hover = None;
+        self.expenses.flow.focus = None;
         self.expenses.bills.clear_selection();
         // With no tag chosen Payees draws no Tags control (over dates with a bill), so
         // unticking the last one there shuts the menu: left open it would spring up on Bills.
@@ -282,6 +285,9 @@ impl App {
         self.expenses.tags = Default::default();
         self.expenses.tags_menu = false;
         self.expenses.hover = None;
+        self.expenses.flow.overflow = false;
+        self.expenses.flow.hover = None;
+        self.expenses.flow.focus = None;
     }
 
     pub fn open_tags(&mut self) {

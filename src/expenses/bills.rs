@@ -59,7 +59,8 @@ pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &crate::model::
     // Wide: one row (tabs, count, spacer, filters, Export CSV). Compact: tabs and Export on
     // the first line, the count and filters on the second (77), as they are beside the charts
     // when one line can't hold them.
-    let two_lines = compact || (layout.wide() && !ui.grid_tab && one_line_width(d, k, w, ui, &labels, tags.is_some()) > width);
+    let beside = layout.wide() && !ui.flow.on;
+    let two_lines = compact || (beside && !ui.grid_tab && one_line_width(d, k, w, ui, &labels, tags.is_some()) > width);
     let lay = |count: Option<El>, actions: Option<El>, controls: Vec<El>| -> El {
         if two_lines {
             col().w_full().gap(8.0)
@@ -72,7 +73,7 @@ pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &crate::model::
     };
     let lower = |gap: f32| {
         let body = col().key("expenses/lower").w_full().gap(gap);
-        if layout.wide() { body } else { body.mt(3.0).pt(19.0).border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base) }
+        if beside { body } else { body.mt(3.0).pt(19.0).border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base) }
     };
     if ui.payees_tab {
         let ranking = super::payees::ranking(s, d, w);

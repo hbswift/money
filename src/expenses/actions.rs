@@ -135,6 +135,12 @@ impl App {
     pub fn set_expense_scope(&mut self, scope: Scope) {
         self.expenses.scope = scope;
         self.expenses.hover = None;
+        self.expenses.flow.overflow = false;
+        self.expenses.flow.hover = None;
+        self.expenses.flow.focus = None;
+        if scope == Scope::All {
+            self.expenses.flow.utilities_drill = false;
+        }
         if scope == Scope::Utilities
             && let Some(c) = self.expenses.category
             && !self.data.category(c).is_some_and(|c| c.utility)

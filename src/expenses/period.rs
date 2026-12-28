@@ -246,6 +246,9 @@ impl App {
         self.expenses.period_month_menu = false;
         self.expenses.period_info = false;
         self.expenses.hover = None;
+        self.expenses.flow.overflow = false;
+        self.expenses.flow.hover = None;
+        self.expenses.flow.focus = None;
     }
 
     /// A period chosen from the menu: [`App::set_spending_period`], whose ending a drill may
@@ -277,6 +280,28 @@ impl App {
         self.expenses.last_dates = Some(p);
         self.choose_spending_period(Choice::Dates(p), tx);
     }
+}
+
+/// A period with no bills at all (66): what it covers, and two ways on.
+pub fn no_bills(s: &App, k: &Kit, w: &Window) -> El {
+    // One day is said as a day, never "from Jan 1 through Jan 1, 2027".
+    let message = if w.full.from == w.full.to {
+        format!("{} has no bills on {}. Choose another period or log a bill.", s.book_name(), w.full.to.short())
+    } else {
+        format!(
+            "{} has no bills from {} through {}. Choose another period or log a bill.",
+            s.book_name(),
+            if w.full.from.year() == w.full.to.year() { format!("{} {}", w.full.from.month_short(), w.full.from.day()) } else { w.full.from.short() },
+            w.full.to.short()
+        )
+    };
+    crate::ui::EmptyState::new("No bills for these dates", message)
+        .icon(&icons::CALENDAR)
+        .before_action("expenses/period-empty-choose", "Choose dates", |s: &mut App, _: &mut Tx| s.open_choose_dates())
+        .action_icon(&icons::PLUS)
+        .action("expenses/period-empty-add", "Add bill", |s: &mut App, tx: &mut Tx| s.open_add_bill_focused(tx))
+        .build(k)
+        .key("expenses/period-empty")
 }
 
 /// `Spent in 12 months`, `Spent in this period`: the strip's first title off the calendar.

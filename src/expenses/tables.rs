@@ -98,11 +98,12 @@ pub fn year_over_year(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &Windo
     let total_this: Money = cats.iter().map(|r| r.full).sum();
     let total_last: Money = cats.iter().map(|r| r.last).sum();
     let summary = format!("Total {} {now_words}, {} {then_words}. {full}", total_this.format(sym), total_last.format(sym));
-    let mut head = row().key("expenses/yoy-total").w_full().min_h(25.0).items_center().gap(8.0).label(summary)
+    let mut head = row().key("expenses/yoy-total").w_full().min_h(30.0).items_center().flex_wrap().gap(8.0).label(summary)
         .child(text("By category").font(theme::SECTION_TITLE).color(k.c.text_base).role("heading").grow(1.0));
     if has_last {
         head = head.child(picker(s, k, layer, w).help(full));
     }
+    head = head.child(super::flow::mode_switch(s, k));
     let utility = |r: &Line| r.category.and_then(|id| d.category(id)).is_some_and(|c| c.utility);
     let (mut group, mut rows): (Vec<Line>, Vec<Line>) = cats.iter().map(Line::of).partition(|r| scope == Scope::All && utility(r));
     if !group.is_empty() {

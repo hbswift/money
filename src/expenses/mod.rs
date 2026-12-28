@@ -15,6 +15,7 @@ mod entry_tests;
 #[cfg(test)]
 mod figure_tests;
 mod bills;
+mod flow;
 mod budget_editor;
 #[cfg(test)]
 mod budget_tests;
@@ -75,7 +76,6 @@ use crate::instant::PickNow;
 use crate::app::App;
 use crate::model::expenses::{Period, Scope};
 use crate::model::periods::Choice;
-use crate::model::spending::Window;
 use crate::model::{BillId, CategoryId, Data, Date};
 use crate::ui::{EmptyState, Screen, TopBar, buttons, icons, page};
 
@@ -193,6 +193,8 @@ pub struct Ui {
     pub focused_month: Option<usize>,
     /// The monthly chart's hovered bar.
     pub hover: Option<usize>,
+    /// By category › Flow view state.
+    pub flow: flow::State,
     /// Under the charts: the bill list, or the month-by-category grid.
     pub grid_tab: bool,
     /// Under the charts: the payee ranking (takes the place of both).
@@ -257,6 +259,7 @@ impl Default for Ui {
             focused_figure: None,
             focused_month: None,
             hover: None,
+            flow: flow::State::default(),
             grid_tab: false,
             payees_tab: false,
             payee: None,
@@ -344,7 +347,7 @@ fn spending(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El) ->
         && let Some(drill) = &ui.drill
     {
         let w = s.data.window(ui.choice(s.today), s.today);
-        let sections = vec![bills::budget_line(s, &s.data, k, drill, &[]), no_bills_in_period(s, k, &w)];
+        let sections = vec![bills::budget_line(s, &s.data, k, drill, &[]), period::no_bills(s, k, &w)];
         return header.over(crate::ui::page_gapped(k, layout, "expenses", 17.0, sections));
     }
     if s.data.bills.is_empty() {
@@ -376,12 +379,29 @@ fn spending(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El) ->
         sections.push(row().w_full().gap(10.0).items_center().child(menu)
             .child(rune::text(subtitle.clone()).font(k.ty.ui).color(k.c.text_muted).shrink().wrap()));
     }
+    if ui.flow.on {
+        if has {
+            sections.push(flow::section(s, d, k, &w, layout));
+            sections.push(bills::lower(s, d, k, layer, &w, page_w, layout));
+        } else {
+            sections.push(flow::header(s, k));
+            if !w.choice.is_calendar() && !ui.tags.is_active() {
+                if let Some(drill) = &ui.drill { sections.push(bills::budget_line(s, d, k, drill, &[])); }
+                sections.push(period::no_bills(s, k, &w));
+            } else if ui.tags.is_active() {
+                sections.push(tags::nothing_tagged(s, k, &w));
+            } else {
+                sections.push(no_bills_in_year(s, k, w.year().unwrap_or(s.today.year())));
+            }
+        }
+        return header.over(crate::ui::page_gapped(k, layout, "expenses", if compact { 15.0 } else { 18.0 }, sections));
+    }
     if !w.choice.is_calendar() && !has && !ui.tags.is_active() {
         // A drill into dates with no bill keeps its chip and its way back (B1 workflow 5).
         if let Some(drill) = &ui.drill {
             sections.push(bills::budget_line(s, d, k, drill, &[]));
         }
-        sections.push(no_bills_in_period(s, k, &w));
+        sections.push(period::no_bills(s, k, &w));
         return header.over(crate::ui::page_gapped(k, layout, "expenses", 17.0, sections));
     }
     if !w.choice.is_calendar() && has {
@@ -426,28 +446,6 @@ fn scope_switch(s: &App, k: &Kit) -> El {
         })
         .build(&crate::ui::theme::segments(k))
         .key("expenses/scope")
-}
-
-/// A period with no bills at all (66): what it covers, and two ways on.
-fn no_bills_in_period(s: &App, k: &Kit, w: &Window) -> El {
-    // One day is said as a day, never "from Jan 1 through Jan 1, 2027".
-    let message = if w.full.from == w.full.to {
-        format!("{} has no bills on {}. Choose another period or log a bill.", s.book_name(), w.full.to.short())
-    } else {
-        format!(
-            "{} has no bills from {} through {}. Choose another period or log a bill.",
-            s.book_name(),
-            if w.full.from.year() == w.full.to.year() { format!("{} {}", w.full.from.month_short(), w.full.from.day()) } else { w.full.from.short() },
-            w.full.to.short()
-        )
-    };
-    EmptyState::new("No bills for these dates", message)
-        .icon(&icons::CALENDAR)
-        .before_action("expenses/period-empty-choose", "Choose dates", |s: &mut App, _: &mut Tx| s.open_choose_dates())
-        .action_icon(&icons::PLUS)
-        .action("expenses/period-empty-add", "Add bill", |s: &mut App, tx: &mut Tx| s.open_add_bill_focused(tx))
-        .build(k)
-        .key("expenses/period-empty")
 }
 
 /// In place of the chart and tables for a year with no bills (in scope).
