@@ -320,7 +320,7 @@ fn table(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> El {
         .child(text(shown.len().to_string()).font(k.ty.ui).color(k.c.text_muted))
         .child(el().grow(1.0)).child(status);
     let tracks: &[f32] = if compact { &[1.7, 1.0, 0.86, 1.0] } else { &[1.7, 1.0, 0.9, 0.75, 1.1] };
-    let chevron = if compact { 13.0 } else { 14.0 };
+    let chevron = if compact { 20.0 } else { 21.0 };
     let cell = |w: f32, child: El, end: bool| {
         let c = row().grow(w).w(0.0).min_w(0.0).items_center();
         (if end { c.justify_end() } else { c }).child(child)
@@ -334,7 +334,7 @@ fn table(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> El {
     }
     header = header.child(cell(tracks[tracks.len() - 2], small("Last bill"), true))
         .child(cell(tracks[tracks.len() - 1], small("Next reminder"), true))
-        .child(el().w(chevron + 7.0));
+        .child(el().w(chevron));
     let row_h = if compact { 49.0 } else { 55.0 };
     let mut body = col().key("expenses/reminders").w_full().role("table").label("Reminders").child(header);
     for (i, &r) in shown.iter().enumerate() {
@@ -362,7 +362,7 @@ fn table(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> El {
             .child(cell(tracks[tracks.len() - 2], text(last.map_or_else(|| "\u{2014}".to_owned(), |b| b.amount.format(s.symbol()))).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base).single_line(), true))
             .child(cell(tracks[tracks.len() - 1], text(next_words).font(theme::tabular(if due { k.ty.ui_medium } else { font }))
                 .color(if due { theme::blue(k) } else if r.paused { k.c.text_muted } else { k.c.text_base }).single_line().align(Align::End), true))
-            .child(row().w(chevron + 7.0).justify_end().pr(7.0).child(icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.icon_muted)));
+            .child(row().w(chevron).justify_end().child(icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.icon_muted)));
         body = body.child(theme::row_rule(k, crate::ui::describe_row(line), i + 1 == shown.len()));
     }
     col().w_full().gap(8.0).child(head).child(body)
