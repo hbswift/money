@@ -60,6 +60,9 @@ impl App {
             ui.payees_tab = b.payees_tab;
             ui.linked_only = false;
             ui.bills.clear_selection();
+            ui.flow.close_overflow();
+            ui.flow.utilities_drill = None;
+            ui.flow.category_from = None;
         }
     }
 
