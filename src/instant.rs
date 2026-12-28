@@ -59,6 +59,9 @@ struct Plain {
     holdings_by: crate::model::portfolio::By,
     cost_view: bool,
     expenses: crate::expenses::View,
+    expenses_flow: bool,
+    expenses_flow_overflow: bool,
+    expenses_flow_scope: crate::model::expenses::Scope,
     expenses_month: Option<crate::model::expenses::Period>,
     grid_tab: bool,
     payees_tab: bool,
@@ -96,6 +99,13 @@ impl App {
             holdings_by: self.networth.portfolio.by,
             cost_view: self.networth.cost_view,
             expenses: self.expenses.view,
+            expenses_flow: self.route == Route::Expenses && self.expenses.view == crate::expenses::View::Spending && self.expenses.flow.on,
+            expenses_flow_overflow: self.route == Route::Expenses && self.expenses.view == crate::expenses::View::Spending && self.expenses.flow.on && self.expenses.flow.overflow,
+            expenses_flow_scope: if self.route == Route::Expenses && self.expenses.view == crate::expenses::View::Spending && self.expenses.flow.on {
+                self.expenses.scope
+            } else {
+                crate::model::expenses::Scope::All
+            },
             expenses_month: (self.route == Route::Expenses && self.expenses.view == crate::expenses::View::Spending)
                 .then(|| match self.expenses.choice(self.today) {
                     crate::model::periods::Choice::Dates(p) if crate::model::periods::is_whole_month(p) => Some(p),
