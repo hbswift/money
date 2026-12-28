@@ -353,5 +353,8 @@ fn table(s: &App, k: &Kit, ids: &[BillId], width: f32, layout: crate::ui::Layout
     .scroll_bar(true)
     .build(s, k)
     .h(height);
-    col().w_full().child(table)
+    let peek = style.header_height + style.row_height * count.min(3) as f32 + 2.0;
+    col().w_full()
+        .child(table)
+        .child(el().key("expenses/bills/preview").w(0.0).h(peek).absolute(0.0, 0.0).a11y_hidden())
 }

@@ -37,6 +37,22 @@ fn many_data() -> Data {
     d
 }
 
+fn all_refund_data(tags: &[&str]) -> Data {
+    let mut d = Data::new_file();
+    let subs = d.categories.iter().find(|c| c.name == "Subscriptions").map(|c| c.id);
+    let health = d.categories.iter().find(|c| c.name == "Health").map(|c| c.id);
+    let day = Date::new(2026, 11, 10).unwrap_or_else(demo::today);
+    let tags: Vec<String> = tags.iter().map(|t| (*t).to_owned()).collect();
+    if let Some(c) = subs {
+        d.add_bill(BillInput { date: day, category: c, amount: Money::from_cents(-9_583), payee: "StreamFlix".into(), note: "Refund".into(), tags: tags.clone(), debt: None });
+    }
+    if let Some(c) = health {
+        d.add_bill(BillInput { date: day, category: c, amount: Money::from_cents(4_500), payee: "Clinic".into(), note: String::new(), tags: tags.clone(), debt: None });
+        d.add_bill(BillInput { date: day, category: c, amount: Money::from_cents(-4_500), payee: "Clinic".into(), note: "Reversal".into(), tags, debt: None });
+    }
+    d
+}
+
 pub const SCENES: &[Scene] = &[
     ("expenses-flow", flow_demo),
     ("expenses-flow-month", |s| {
@@ -77,19 +93,14 @@ pub const SCENES: &[Scene] = &[
         s.set_spending_period(Choice::Dates(whole_month(jan)));
     }),
     ("expenses-flow-all-refund", |s| {
-        let mut d = Data::new_file();
-        let subs = d.categories.iter().find(|c| c.name == "Subscriptions").map(|c| c.id);
-        let health = d.categories.iter().find(|c| c.name == "Health").map(|c| c.id);
-        let day = Date::new(2026, 11, 10).unwrap_or_else(demo::today);
-        if let Some(c) = subs {
-            d.add_bill(BillInput { date: day, category: c, amount: Money::from_cents(-9_583), payee: "StreamFlix".into(), note: "Refund".into(), tags: Vec::new(), debt: None });
-        }
-        if let Some(c) = health {
-            d.add_bill(BillInput { date: day, category: c, amount: Money::from_cents(4_500), payee: "Clinic".into(), note: String::new(), tags: Vec::new(), debt: None });
-            d.add_bill(BillInput { date: day, category: c, amount: Money::from_cents(-4_500), payee: "Clinic".into(), note: "Reversal".into(), tags: Vec::new(), debt: None });
-        }
-        *s = App::scene(d, Route::Expenses);
+        *s = App::scene(all_refund_data(&[]), Route::Expenses);
         s.set_expenses_flow(true);
+    }),
+    ("expenses-flow-all-refund-tags", |s| {
+        *s = App::scene(all_refund_data(&["conference", "reimbursable"]), Route::Expenses);
+        s.set_expenses_flow(true);
+        s.toggle_tag_filter("conference");
+        s.toggle_tag_filter("reimbursable");
     }),
     ("expenses-flow-one", |s| {
         let mut d = Data::new_file();

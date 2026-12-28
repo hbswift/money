@@ -137,16 +137,18 @@ pub fn ribbons(
         .on_pointer_move_local(move |s: &mut App, p, tx| {
             let hit = hit_test(&move_layout, LEFT_CAP_W, x1, RIGHT_CAP_W, BEND, p.x, p.y)
                 .and_then(|i| move_kinds.get(i).copied());
-            if s.expenses.flow.hover == hit {
+            let on_canvas = hit.is_some();
+            if s.expenses.flow.hover == hit && s.expenses.flow.hover_on_canvas == on_canvas {
                 tx.live_only();
             } else {
                 s.expenses.flow.hover = hit;
+                s.expenses.flow.hover_on_canvas = on_canvas;
             }
         })
         .on_hover_change(|s: &mut App, inside: bool, tx: &mut Tx| {
-            if !inside && s.expenses.flow.hover.is_some() {
-                s.expenses.flow.hover = None;
-            } else if !inside {
+            if !inside && s.expenses.flow.hover_on_canvas && s.expenses.flow.hover.is_some() {
+                s.expenses.flow.clear_hover();
+            } else {
                 tx.live_only();
             }
         })
