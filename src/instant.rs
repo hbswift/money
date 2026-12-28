@@ -78,6 +78,7 @@ struct Plain {
 impl App {
     fn plain_shown(&self) -> Plain {
         let account = self.networth.account.filter(|id| self.data.account(*id).is_some());
+        let in_flow = self.route == Route::Expenses && self.expenses.view == crate::expenses::View::Spending && self.expenses.flow.on;
         Plain {
             route: Some(self.route),
             locked: self.books.locked.is_some(),
@@ -98,9 +99,9 @@ impl App {
             holdings_by: self.networth.portfolio.by,
             cost_view: self.networth.cost_view,
             expenses: self.expenses.view,
-            expenses_flow: self.route == Route::Expenses && self.expenses.view == crate::expenses::View::Spending && self.expenses.flow.on,
-            expenses_flow_overflow: self.flow_overflow_shown(),
-            expenses_flow_scope: if self.route == Route::Expenses && self.expenses.view == crate::expenses::View::Spending && self.expenses.flow.on {
+            expenses_flow: in_flow,
+            expenses_flow_overflow: in_flow && self.expenses.flow.overflow,
+            expenses_flow_scope: if in_flow {
                 self.expenses.scope
             } else {
                 crate::model::expenses::Scope::All
