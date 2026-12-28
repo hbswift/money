@@ -310,8 +310,12 @@ purpose):
   colour so colour alone never tells categories apart. **Month** in Spending's period menu is a
   scrollable submenu of months with bills plus the current month, newest first, represented as
   `Choice::Dates` of a whole calendar month (`model::periods::whole_month`) so labels, titles
-  and the rest of Spending follow automatically; the menu tick sits on **Month**, not **Choose
-  dates…**. Ribbons share one points-per-cent scale on both ends (never inflating tiny
+  and the rest of Spending follow automatically; the menu tick sits on **Month** only when the
+  chosen month is in the Month list, and otherwise on **Choose dates…** (picking a Month keeps
+  normal period motion like every other period, unless it also closes a drill or Flow's
+  overflow list). Ribbons share one points-per-cent scale on both ends (never inflating tiny
   streams), with at most 8 rows under 682 pt, 9 at default width and 12 in roomy windows; the
   overflow label shortens from "N more categories" to "N more" when the full phrase would
-  truncate.
+  truncate. "More categories" is offered to Escape and instant-switching only while it is
+  actually on screen (`App::flow_overflow_shown`), and stays open across bill/category edits
+  while overflow rows remain.
