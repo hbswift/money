@@ -371,10 +371,9 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
 
 fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &HoldingForm) {
     let sym = s.symbol();
-    let account = s.data.account(f.account);
     let editing = f.editing.is_some();
     let mut d = FormDialog::new("networth/holding", if editing { "Edit holding" } else { "Add holding" }).open(true).width(440.0);
-    if let Some(a) = account {
+    if let Some(a) = s.data.account(f.account) {
         d = d.description(match a.place() {
             Some(p) => format!("In {}, at {p}.", a.name),
             None => format!("In {}.", a.name),
@@ -438,8 +437,9 @@ fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &HoldingForm) {
                 .on_choose(|s: &mut App, id: &str, _: &mut Tx| form(s).coin = id.to_owned())
                 .build(k, layer)
                 .key("networth/holding/coin-trigger");
-            let coin = Field::new().label("Coin").control(coin).suffix(format!("Priced by CoinGecko as \u{201c}{}\u{201d}. Where it is kept (an exchange, a hardware wallet) is the account's \u{201c}Held at\u{201d}.", f.coin)).build(k);
-            d = d.field(coin).field(amount_of("How many", "0.05")).field(value_today("a coin", |q| q));
+            let note = format!("Priced by CoinGecko as \u{201c}{}\u{201d}. Where it is kept (an exchange, a hardware wallet) is the account's \u{201c}Held at\u{201d}.", f.coin);
+            d = d.field(Field::new().label("Coin").control(coin).build(k)).field(amount_of("How many", "0.05"))
+                .field(value_today("a coin", |q| q)).field(text(note).font(k.ty.small).color(k.c.text_muted).wrap());
         }
         FormKind::Metal => {
             let labels: Vec<&str> = Metal::ALL.iter().map(|m| m.label()).collect();
