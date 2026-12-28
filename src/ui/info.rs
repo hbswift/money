@@ -11,18 +11,25 @@ use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, Placement, Popov
 
 use super::icons;
 
-/// The "i" button keyed `key`, named `about` ("About prices"), and its note saying `words`
-/// (a line break starts a new paragraph) while `open`. `set` opens or closes it in the
-/// caller's state.
-pub fn info_tip<S: 'static>(k: &Kit, layer: &mut Vec<El>, key: &str, about: &str, words: &str, open: bool, set: impl Fn(&mut S, bool) + Clone + 'static) -> El {
-    let (toggle, close) = (set.clone(), set);
-    let button = IconButton::new(&icons::INFO)
+fn button<S: 'static>(k: &Kit, about: &str, open: bool, toggle: impl Fn(&mut S, bool) + 'static) -> El {
+    let mut look = k.clone();
+    look.c.icon_muted = k.c.icon_accent;
+    look.c.icon_base = k.c.icon_accent;
+    IconButton::new(&icons::INFO)
         .variant(IconButtonVariant::GhostMuted)
         .control_size(ControlSize::Small)
         .press_on_return(true)
         .label(about.to_owned())
         .on_press(move |s: &mut S, _: &mut Tx| toggle(s, !open))
-        .build(k)
+        .build(&look)
+}
+
+/// The "i" button keyed `key`, named `about` ("About prices"), and its note saying `words`
+/// (a line break starts a new paragraph) while `open`. `set` opens or closes it in the
+/// caller's state.
+pub fn info_tip<S: 'static>(k: &Kit, layer: &mut Vec<El>, key: &str, about: &str, words: &str, open: bool, set: impl Fn(&mut S, bool) + Clone + 'static) -> El {
+    let (toggle, close) = (set.clone(), set);
+    let button = button(k, about, open, toggle)
         .append_control_description(words.replace('\n', " "))
         .key(key.to_owned());
     Popover::new(format!("{key}/note"))
@@ -56,13 +63,7 @@ pub fn info_tip_rows<S: 'static>(
         .chain(after.iter().cloned())
         .collect();
     let (toggle, close) = (set.clone(), set);
-    let button = IconButton::new(&icons::INFO)
-        .variant(IconButtonVariant::GhostMuted)
-        .control_size(ControlSize::Small)
-        .press_on_return(true)
-        .label(about.to_owned())
-        .on_press(move |s: &mut S, _: &mut Tx| toggle(s, !open))
-        .build(k)
+    let button = button(k, about, open, toggle)
         .append_control_description(words.join(" "))
         .key(key.to_owned());
     let para = |p: &String| text(p.clone()).font(k.ty.ui).color(k.c.text_base).wrap().w_full();
@@ -95,3 +96,7 @@ pub fn info_tip_rows<S: 'static>(
         .on_close(move |s: &mut S| close(s, false))
         .build(k, layer)
 }
+
+#[cfg(test)]
+#[path = "info_tests.rs"]
+mod tests;
