@@ -245,3 +245,35 @@ fn a_bill_dated_ahead_leaves_this_years_budget_from_january() {
     assert!(!crate::testutil::shows_text(&tree, "Dec \u{2013} Nov"), "{tree}");
     assert!(crate::testutil::shows_text(&tree, "$49,170"), "{tree}");
 }
+
+#[test]
+fn long_categories_end_inside_their_budget_cells() {
+    let name = "Household project with a very long descriptive name";
+    for size in [crate::shell::MIN_WINDOW_SIZE, crate::shell::WINDOW_SIZE] {
+        let mut app = App::scene(household(), Route::Expenses);
+        app.set_expenses_view(super::View::Budgets);
+        let gas = category(&app, "Gas");
+        app.data.categories.iter_mut().find(|c| c.id == gas).unwrap().name = name.into();
+        let mut rt = crate::rune_app().init(move || app).headless_runtime(size, rune::Env::new(false, 1.0));
+        rt.frame(0.0);
+        for view in ["month", "grid", "editor"] {
+            rt.settle_all();
+            let all = rt.elements();
+            let label = all.iter().rfind(|e| e.text.as_deref() == Some(name) && !e.exiting).unwrap();
+            assert!(label.text_cut, "{view} at {size:?}: {:?}", label.rect);
+            match view {
+                "month" => {
+                    let tree = rt.accessibility_json();
+                    assert!(shows_text(node(&tree, &format!("expenses/budget-monthly-{gas}")).unwrap(), name));
+                    rt.click("expenses/budget-view/segment2");
+                }
+                "grid" => {
+                    assert!(rt.find("expenses/budget-grid").is_some());
+                    rt.click("expenses/edit-budgets");
+                }
+                _ => assert!(rt.state.expenses.budget_editor.is_some()),
+            }
+            frames(&mut rt, 3);
+        }
+    }
+}

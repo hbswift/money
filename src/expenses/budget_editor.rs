@@ -133,7 +133,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .child(row().w_full().h(39.0).gap(gap).items_center()
                 .child(row().grow(tracks[0]).w(0.0).min_w(0.0).gap(9.0).items_center()
                     .child(badges::bill(k, &name, "").disc(23.0))
-                    .child(text(name.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate().shrink().min_w(0.0)))
+                    .child(text(name.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate().help_when_truncated(name.clone()).shrink().min_w(0.0)))
                 .child(row().grow(tracks[1]).w(0.0).justify_end()
                     .child(text(reference.map_or_else(|| "\u{2014}".to_owned(), |m| m.format(sym))).font(theme::tabular(k.ty.ui)).color(k.c.text_muted).single_line()))
                 .child(row().w(122.0).child(field))
