@@ -10,7 +10,9 @@ and holds at most four rows in this order, each only when it applies: the earlie
 (Log bill or Review; several say how many), the monthly budget furthest over, this
 month's cash flow when receipts were recorded (the savings rate, kept or short; a loan
 known to be missing its payment this month in its place, with Log bill), and the nearest
-unfinished goal with a target month. With none of them there is no section. Pay puts
+unfinished goal with a target month. Log bill has a plus. Review opens a possible match.
+The month and the lists below it use the same two columns and stack together when the
+work area is narrower than 755 points. With no signals there is no month section. Pay puts
 nothing on the Overview. With no data (a new, empty book), it names the book, says nothing is shared with the others,
 gives the three first steps and says where the book's file is. With no book at all the
 first-launch screen asks for the first book's name, colour, icon and an optional password

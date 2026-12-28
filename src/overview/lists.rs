@@ -23,13 +23,11 @@ pub fn view(s: &App, k: &Kit, layout: crate::ui::Layout) -> Option<El> {
     if changes.is_none() && bills.is_none() {
         return None;
     }
-    let stacked = width < 755.0;
-    let mut r = if stacked { col().gap(20.0) } else { row().gap(37.0).items_start() };
-    r = r.key("overview/lists").w_full().pt(4.0);
-    for (block, weight) in [(changes, 1.055), (bills, 1.0)] {
-        if let Some(block) = block {
-            r = r.child(if stacked { block.w_full() } else { block.grow(weight).w(0.0) });
-        }
+    let stacked = width < super::TWO_LISTS;
+    let mut r = if stacked { col().gap(theme::SECTION_GAP) } else { row().gap(super::LIST_GAP).items_start() };
+    r = r.key("overview/lists").w_full();
+    for block in [changes, bills].into_iter().flatten() {
+        r = r.child(if stacked { block.w_full() } else { block.grow(1.0).w(0.0) });
     }
     Some(r)
 }
@@ -62,9 +60,9 @@ fn line(k: &Kit, key: String, mark: badges::Mark, name: &str, kind: &str, cells:
     if !kind.is_empty() {
         who = who.child(text(kind.to_owned()).font(k.ty.small).color(k.c.text_muted).single_line().truncate());
     }
-    let mut content = row().grow(1.0).min_w(0.0).h_full().gap(10.0).items_center().child(who).children(cells);
-    if !last { content = content.border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak); }
-    row().key(key).w_full().h(53.0).gap(11.0).items_center().child(mark.disc(32.0)).child(content)
+    let content = row().grow(1.0).min_w(0.0).h_full().gap(10.0).items_center().child(who).children(cells);
+    row().key(key).w_full().h(53.0).gap(super::LABEL_INSET - 32.0).items_center()
+        .child(mark.disc(32.0)).child(theme::row_rule(k, content, last))
 }
 
 fn movement(k: &Kit, sym: &str, to: Money, change: Money, debt: bool) -> El {

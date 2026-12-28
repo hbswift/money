@@ -147,6 +147,39 @@ fn nothing_runs_into_its_neighbour_beside_another_column() {
     assert!(found.is_empty(), "{}", found.join("\n"));
 }
 
+#[test]
+fn totals_align_with_the_amounts_above_them() {
+    for (scene, table) in [
+        ("networth-holdings", "networth/portfolio/table"),
+        ("networth-holdings-vti", "networth/portfolio/group-table"),
+        ("networth-overview-commodities", "networth/overview/reconcile-"),
+        ("cashflow-month-detail", "cashflow/month-detail"),
+    ] {
+        for size in [crate::shell::MIN_WINDOW_SIZE, crate::shell::WINDOW_SIZE] {
+            let rt = window(scene, false, (size, TextSize::Default));
+            let all = rt.elements();
+            // A holding's row also contains a price. Its value is the rightmost amount.
+            let mut edges = std::collections::BTreeMap::new();
+            for (i, e) in all.iter().enumerate() {
+                if !e.text.as_deref().is_some_and(|t| t.contains('$')) { continue; }
+                let mut row = i;
+                while let Some(parent) = all[row].parent {
+                    if all[parent].key.as_deref().is_some_and(|key| key.starts_with(table)) {
+                        let right = e.rect[0] + e.rect[2];
+                        let edge = edges.entry(row).or_insert(right);
+                        *edge = edge.max(right);
+                        break;
+                    }
+                    row = parent;
+                }
+            }
+            assert!(edges.len() >= 3, "{scene} at {size:?} needs at least three rows, got {edges:?}");
+            let first = edges.values().next().unwrap();
+            assert!(edges.values().all(|x| (x - first).abs() < 1.0), "{scene} at {size:?} has uneven columns {edges:?}");
+        }
+    }
+}
+
 /// The one band that keeps its amounts beside a sentence in the smallest window too, with the
 /// sidebar dragged out to its widest.
 #[test]

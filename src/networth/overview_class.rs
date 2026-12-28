@@ -322,12 +322,10 @@ fn split_reconciliation_colored(k: &Kit, sym: &str, c: &ClassContributor, sp: cr
     let p_ratio = f64::from(sp.primary_bps()) / 10_000.0;
     let s_ratio = f64::from(sp.share_bps) / 10_000.0;
     let amt_w = if narrow { 116.0 } else { 140.0 };
+    let line = |height| row().w_full().h(height).px(12.0).items_center();
     let part_row = |color: rune::Color, name: &str, bps: u16, amt: Money| {
-        row()
-            .w_full()
-            .h(34.0)
+        line(34.0)
             .gap(12.0)
-            .items_center()
             .child(row().grow(1.0).gap(9.0).items_center().child(el().size(9.0, 9.0).radius(4.5).fill(color).a11y_hidden()).child(text(name.to_owned()).font(k.ty.ui).color(k.c.text_base)))
             .child(text(format_bps(bps)).font(tabular(k.ty.ui)).color(k.c.text_muted))
             .child(MoneyText::new(amt, sym).compact_if_huge().column(k, amt_w).help(amt.format(sym)))
@@ -357,16 +355,12 @@ fn split_reconciliation_colored(k: &Kit, sym: &str, c: &ClassContributor, sp: cr
         )
         .child(split_bar(&[(p_ratio, p_col), (s_ratio, s_col)], 8.0))
         .child(part_row(p_col, c.primary_class.label(), sp.primary_bps(), c.primary_part))
-        .child(el().w_full().h(1.0).fill(k.c.border_weak).a11y_hidden())
+        .child(theme::divider(k))
         .child(part_row(s_col, sp.second_class.label(), sp.share_bps, c.second_part))
         .child(
-            row()
-                .w_full()
-                .h(36.0)
-                .px(12.0)
+            line(36.0)
                 .radius(8.0)
                 .fill(theme::tint(k))
-                .items_center()
                 .child(text("Account balance").font(k.ty.ui_medium).color(k.c.text_base).grow(1.0))
                 .child(MoneyText::new(c.balance, sym).compact_if_huge().style(k.ty.ui_medium).build(k).help(c.balance.format(sym))),
         )

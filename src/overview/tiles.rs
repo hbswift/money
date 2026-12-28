@@ -13,12 +13,12 @@ use crate::model::expenses::{Comparison, Period, Scope};
 use crate::model::overview::OUTLOOK_YEARS;
 use crate::ui::graphics::mini_bars;
 use crate::ui::theme::{self, TILE_FIGURE, book_ink};
-use crate::ui::{ChangeText, card, headline};
+use crate::ui::{ChangeText, SECTION_PAD, card, headline, section_body_width};
 
 /// `narrow`: the window is near its smallest, so the figures step down a size.
 /// `layout`: the page's width, for whether a tile has room for its small chart.
 pub fn row_of_tiles(s: &App, k: &Kit, narrow: bool, layout: crate::ui::Layout) -> El {
-    let gap = layout.size(14.0, 24.0);
+    let gap = layout.size(theme::TILE_GAP, 24.0);
     let tile_w = (layout.width - 2.0 * gap) / 3.0;
     let fig = if narrow { theme::display(21.0) } else if layout.wide() { theme::display(layout.size(TILE_FIGURE.size, 43.0)) } else { TILE_FIGURE };
     let mut r = row().key("overview/tiles").w_full().gap(gap).items_stretch();
@@ -34,7 +34,7 @@ pub fn row_of_tiles(s: &App, k: &Kit, narrow: bool, layout: crate::ui::Layout) -
 
 /// A tile: heading, then `body`, on a card that opens `route`.
 fn tile(k: &Kit, key: &str, route: Destination, title: String, said: String, body: El) -> El {
-    let c = card(k).min_w(0.0).min_h(124.0).px(17.0).py(16.0).gap(8.0).child(heading(k, title)).child(body);
+    let c = card(k).min_w(0.0).min_h(124.0).padding(SECTION_PAD).gap(8.0).child(heading(k, title)).child(body);
     link(k, c, route, said).key(key.to_owned())
 }
 
@@ -110,14 +110,16 @@ fn spending(s: &App, k: &Kit, scope: Scope, style: rune::TextStyle, narrow: bool
         said += &format!(". {words}");
     }
     let value = fig.to_date.format_whole(sym);
-    let figure = headline(k, fig.to_date, sym, tile_w - 36.0, style.size);
-    let mut top = row().w_full().gap(8.0).items_center().min_h(37.0).child(figure.grow(1.0).shrink());
-    let room = tile_w - 36.0 - rune::text::measure(&value, &[], style, None).0;
+    let width = section_body_width(tile_w);
+    let gap = 8.0;
+    let figure = headline(k, fig.to_date, sym, width, style.size);
+    let mut top = row().w_full().gap(gap).items_center().min_h(37.0).child(figure.grow(1.0).shrink());
+    let room = width - rune::text::measure(&value, &[], style, None).0;
     if !narrow && room >= 96.0 {
         let months: Vec<f64> = d.monthly_totals_to_date(year, s.today, scope).iter().take(s.today.month() as usize).map(|m| m.to_units_f64()).collect();
         let ink = if scope == Scope::All { book_ink(k, s.book_color()) } else { theme::teal(k) };
         let scale = (style.size / TILE_FIGURE.size).max(1.0);
-        top = top.child(mini_bars(&months, ink, (93.0 * scale).min(room - 3.0), 35.0 * scale));
+        top = top.child(mini_bars(&months, ink, (93.0 * scale).min(room - gap), 35.0 * scale));
     }
     let mut body = col().w_full().gap(6.0).child(top).child(foot);
     if let Some((shown, full)) = context(s, scope) {
@@ -191,11 +193,13 @@ fn outlook(s: &App, k: &Kit, style: rune::TextStyle, tile_w: f32) -> El {
     }
     said += &format!(", ending in {when}");
     let words = o.net_worth.format_whole(sym);
-    let figure = headline(k, o.net_worth, sym, tile_w - 36.0, style.size);
-    let mut top = row().w_full().gap(6.0).items_center().min_h(37.0).child(figure.grow(1.0).shrink());
-    let room = tile_w - 36.0 - rune::text::measure(&words, &[], style, None).0;
+    let width = section_body_width(tile_w);
+    let gap = 6.0;
+    let figure = headline(k, o.net_worth, sym, width, style.size);
+    let mut top = row().w_full().gap(gap).items_center().min_h(37.0).child(figure.grow(1.0).shrink());
+    let room = width - rune::text::measure(&words, &[], style, None).0;
     if room > 86.0 {
-        let scale = (style.size / TILE_FIGURE.size).max(1.0).min((room - 6.0) / 80.0);
+        let scale = (style.size / TILE_FIGURE.size).max(1.0).min((room - gap) / 80.0);
         top = top.child(crate::ui::graphics::fan(k, &o.annual, scale));
     }
     let mut body = col().w_full().gap(6.0).child(top).child(row().min_h(20.0).items_center().child(caption(k, scenario)));

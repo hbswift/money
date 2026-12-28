@@ -290,7 +290,7 @@ pub fn detail_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let sym = s.symbol();
     let line = |name: &str, value: String, strong: bool, indent: bool| {
         let ink = if value.starts_with('\u{2212}') { crate::ui::loss(k) } else { k.c.text_base };
-        row().w_full().h(37.0).items_center().px(if strong { 12.0 } else { 0.0 }).radius(8.0)
+        row().w_full().h(37.0).items_center().px(12.0).radius(8.0)
             .fill(if strong { theme::tint(k) } else { rune::Color::TRANSPARENT })
             .child(text(name.to_owned()).font(if indent { k.ty.small } else { k.ty.ui }).color(if indent { k.c.text_muted } else { k.c.text_base }).grow(1.0).w(0.0).pl(if indent { 14.0 } else { 0.0 }))
             .child(text(value).font(theme::tabular(if strong { k.ty.ui_medium } else { k.ty.ui })).color(ink))
@@ -303,7 +303,7 @@ pub fn detail_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         table = table.child(line("Of which, linked loan bills", f.linked.format(sym), false, true));
     }
     let (kept, rate) = if gaps.is_empty() { (f.kept(), f.rate_tenths()) } else { (None, None) };
-    table = table.child(line("Kept", kept.map_or(dash.clone(), |m| m.format(sym)), true, false))
+    table = table.child(theme::divider(k)).child(line("Kept", kept.map_or(dash.clone(), |m| m.format(sym)), true, false))
         .child(line("Savings rate", rate.map_or(dash, rate_words), false, false));
     let link = |key: &str, words: String, on: bool, f: fn(&mut App, Period)| {
         crate::ui::buttons::section_action(words).disabled(!on)
