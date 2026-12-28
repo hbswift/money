@@ -372,3 +372,77 @@ fn half_a_page_of_pay_loses_no_words() {
         assert!(all.iter().any(|e| e.text.as_deref() == Some(words) && !e.text_cut), "{words}");
     }
 }
+
+#[test]
+fn overview_month_and_lists_share_each_column_at_every_width() {
+    for width in [860.0, 1000.0, 1180.0, 2316.0] {
+        let rt = window("overview-month", (width, 1400.0), TextSize::Default);
+        for (line, list) in [("reminder", "changes"), ("cash", "bills")] {
+            let a = rect(&rt, &format!("overview/month/{line}"));
+            let b = rect(&rt, &format!("overview/{list}"));
+            assert!((a[0] - b[0]).abs() < 1.0 && (a[2] - b[2]).abs() < 1.0, "{line} at {width}: {a:?} vs {b:?}");
+        }
+    }
+}
+
+#[test]
+fn back_links_keep_their_accent_chevron_and_hit_area() {
+    let k = crate::ui::theme::kit(true);
+    for (scene, key) in [
+        ("networth-holdings-vti", "networth/portfolio/back"),
+        ("networth-overview-commodities", "networth/overview/back"),
+        ("networth-account", "networth/account/back"),
+        ("projections-goals-behind", "projections/goal-page/back"),
+        ("settings-backups-history", "backups/back"),
+        ("expenses-flow-overflow", "expenses/flow/back"),
+        ("expenses-budget-bills", "expenses/budget-back"),
+        ("expenses-payees-costco", "expenses/payees/back"),
+        ("cashflow-schedules-december", "cashflow/upcoming/back-ahead"),
+    ] {
+        let rt = window(scene, (860.0, 560.0), TextSize::Default);
+        let all = rt.elements();
+        let index = all.iter().position(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("{scene}"));
+        let child = |name: &str| all.iter().find(|e| e.parent == Some(index) && e.key.as_deref() == Some(name)).unwrap_or_else(|| panic!("{scene}: {name}"));
+        assert_eq!(all[index].rect[3], 32.0, "{scene}");
+        assert_eq!(child("icon").rect[2..], [16.0, 16.0], "{scene}");
+        let label = child("label");
+        assert_eq!(label.text_color, Some(k.c.text_accent), "{scene}");
+        assert!(!label.text_cut, "{scene}");
+    }
+}
+
+#[test]
+fn segmented_fields_match_the_view_tabs_without_cutting_labels() {
+    let kit = crate::ui::theme::segments(&crate::ui::theme::kit(true));
+    for (scene, words) in [
+        ("projections-invest", "Scenarios"),
+        ("projections-invest", "Monthly"),
+        ("settings", "Auto"),
+        ("networth-holding-metal", "Troy ounces"),
+        ("pay-line", "An amount each payday"),
+        ("pay-bonus", "Once"),
+        ("retirement-income", "Taxed on gains"),
+    ] {
+        let rt = window(scene, (860.0, 560.0), TextSize::Default);
+        let all = rt.elements();
+        let label = all.iter().find(|e| e.key.as_deref() == Some("label") && e.text.as_deref() == Some(words)).unwrap_or_else(|| panic!("{scene}: {words}"));
+        let style = label.text_style.as_ref().unwrap();
+        assert_eq!((style.size, style.weight), (kit.ty.ui.size, kit.ty.ui.weight), "{scene}");
+        assert!(!label.text_cut, "{scene}: {words}");
+    }
+}
+
+#[test]
+fn compact_dialogs_show_the_warning_above_the_submit_button() {
+    for (scene, key, submit) in [
+        ("expenses-recurring-duplicate", "expenses/reminder/duplicate", "expenses/reminder/submit"),
+        ("expenses-csv-bills", "csv/warning", "csv/submit"),
+        ("settings-csv-failed", "csv/error", "csv/submit"),
+        ("networth-holding-add-over", "networth/holding/after", "networth/holding/submit"),
+    ] {
+        let rt = window(scene, crate::shell::MIN_WINDOW_SIZE, TextSize::Default);
+        let notice = rect(&rt, key);
+        let button = rect(&rt, submit);
+        assert!(notice[1] > 0.0 && notice[1] + notice[3] < button[1] - 8.0, "{scene}: {notice:?} above {button:?}");
+    }
+}

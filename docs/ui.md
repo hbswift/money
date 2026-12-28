@@ -1,10 +1,8 @@
 # Shared widgets
 
-What `src/ui/` offers. Use it before styling your own.
-
-Built once on the kit so every screen matches. Use them instead of styling your own; if one is
-missing something, add an option (additively) rather than forking it. `--scene widgets` shows them
-all.
+Use the shared controls in `src/ui/` and extend them when another screen needs the same pattern.
+The `widgets` scene shows the components together. See [Spacing and borders](#spacing-and-borders)
+for the measurements and [Navigation and feedback](#navigation-and-feedback) for control choices.
 
 | Need | Use |
 | --- | --- |
@@ -28,9 +26,9 @@ all.
 | Growing lists (bills, snapshots) | kit `Table` (see `crates/rune-kit/examples/table.rs`); render amount cells as `Cell::el(MoneyText…build(k).w_full())` |
 | A tag | `ui::chip::chip(k, label)`: a small neutral pill, the same wherever a tag is named. `Chip::new(label).max_width(..)` (a long name ends in an ellipsis), `.shrink_to(min)` (gives way in a crowded table cell, never to a stub), `.on_remove(key, handler)` (an "x": a named button, not a Tab stop). Unkeyed root: key the ones you list |
 | An explanation kept off the page | `ui::info::info_tip(k, layer, key, "About …", words, open, set)`: a small "i" button (named, its whole text as its accessible description) that opens a note beside it; Space/Return open it, Escape closes it. Settings keeps one open id in `settings::Ui::info` (`settings::info`) |
-| Buttons | `ui::buttons::primary` (the screen's main action, last in the header), `secondary` (other header actions, before it), `section_add` ("New …" in a section, with a plus), `section_action` / `row_edit` (small neutral pill for a section heading's or a row's actions), `back` (ghost toolbar back link with chevron), `row_danger` / `section_danger` / `form_danger` + `build_danger` (tinted red pill with red border for destructive row/section/form actions), `build_danger_solid` (solid red pill with white ink for acting destructive or overwriting buttons: `ConfirmDialog`, `FormDialog::danger_submit`). Icons with the kit's `.icon(&icons::X)`. **No button or link in the window ends in "…"** (the owner's call, 21 December 2026: `Edit`, `Delete`, `Update balances`), whether or not it opens a dialog; the Mac menu bar's items and rows of a menu or list ("Choose dates…", "New book…") do when they ask for more, and so do words for work under way ("Importing…"); `app_tests::every_scene_renders_in_both_themes` checks every scene's buttons |
+| Buttons | `ui::buttons::primary` (the screen's main action, last in the header), `secondary` (other header actions, before it), `section_add` ("New …" in a section, with a plus), `section_action` / `row_edit` (small neutral pill for a section heading's or a row's actions), `back(k, destination, go)` (blue return link with chevron), `row_danger` / `section_danger` / `form_danger` + `build_danger` (tinted red pill with red border for destructive row/section/form actions), `build_danger_solid` (solid red pill with white ink for acting destructive or overwriting buttons: `ConfirmDialog`, `FormDialog::danger_submit`). Icons with the kit's `.icon(&icons::X)`. **No button or link in the window ends in "…"** (the owner's call, 21 December 2026: `Edit`, `Delete`, `Update balances`), whether or not it opens a dialog; the Mac menu bar's items and rows of a menu or list ("Choose dates…", "New book…") do when they ask for more, and so do words for work under way ("Importing…"); `app_tests::every_scene_renders_in_both_themes` checks every scene's buttons |
 | A long list that takes a tall window's height | `layout.rows(cx, [page, list, last thing under it], head, row height, least)` (Income, Snapshots) |
-| How wide a section is | `ui::section_body_width(cx.window_size().0, sidebar_width)`, `ui::page_width(..)` (approximate) |
+| How wide a section is | `ui::section_body_width(card_width)` inside a card, `ui::page_width(window_width, sidebar_width)` for a single-column page |
 | Icons | `ui::icons::*` (16-point line icons; add new ones there) |
 | Colours | `ui::gain(k)`, `ui::loss(k)`, `k.c.*`; `ui::theme::card_fill(k)` for custom cards, `theme::tint(k)` for total rows and footers; text styles `theme::HEADLINE`, `TILE_FIGURE`, `CARD_LABEL`, `TOOLBAR_TITLE` |
 
@@ -39,6 +37,40 @@ all.
 set it. While a dialog's form is `Option<Form>` in your `Ui`, reach it with
 `s.expenses.form.get_or_insert_with(Default::default)` in lenses (see `networth/add_account.rs`) so
 a late event can't panic.
+
+### Spacing and borders
+
+Read measurements in Rune points after text zoom. Start with the page edge, then line up
+the heading, the first label in each row and the start of the next group.
+
+| Surface | Spacing | Edge |
+| --- | --- | --- |
+| Toolbar, tabs, fixed notices and page | `PAGE_PAD` gives 31 on either side. Below the tabs, 6 fixed and 14 scrolling make one 20-point section gap. | Use `Layout` for the common width limit and `ui::strip` around fixed notices. |
+| Sections and summary tiles | `SECTION_PAD` gives 16 inside. Use `TILE_GAP` (16) between peers and `layout.gap()` (20 to 36) between sections on expanding pages. | `card(k)` supplies the fill, 16-point corners, one weak outline and the shadow. |
+| Settings and Backups groups | `GROUP_PAD` gives 24 on each side and `GROUP_TOP` gives 18 above the heading. Compact Backups uses 16 and 12. | Inset the rules to the labels. A tinted footer can extend across the card. |
+| Pay and Retirement inputs | `theme::inset_panel` gives 20 inside. Pair it with `theme::inset_controls`. | The recessed fill groups the controls without a second outline. |
+| Bill and income dialogs | `form_group` gives 16 on each side. `form_row` gives each field at least 49 in height and places its error below it. | Use one flat outline for the group. Let the dialog cast the shadow. |
+| Status, warning and error banners | `Banner::row` uses 16 across and 10 vertically, or 12 and 8 in dialogs and compact layouts. | Keep the one-point outline and rounded corners for all severities. |
+
+Use `theme::row_rule` between rows of a simple list. Leave the final edge clear unless a total
+or footer follows. Use `theme::divider` when a separator occupies its own point of space.
+A painted border leaves the full layout width available. Give headings, values and totals
+the same column widths and padding, including space for an absent chevron. Keep empty cells
+in place when a value is unavailable.
+
+### Navigation and feedback
+
+- Use `buttons::back` for return navigation. Name the destination and keep the full 32-point
+  hit area. `TopBar::back` aligns the chevron with the page. Use `buttons::BACK_EDGE` for a
+  return link that starts an inline row.
+- Build every segmented control with `theme::segments(k)`. Tabs and form choices share the
+  same label style and raised selection. Only view navigation uses `as_tabs`. Keep
+  `on_pick_now` so the result of choosing a segment appears immediately.
+- Use a plus for creating an entry. A review action opens an existing item or match.
+  Give a selected row a persistent `theme::selected` fill and keep keyboard focus visible.
+- Use `Banner::Info` for status, `Banner::Warning` for a caution and `Banner::Error` when
+  an action fails. Keep the action beside the message and both in view at 860 × 560. Reserve the alert role for messages that need
+  immediate attention.
 
 ### Charts
 
