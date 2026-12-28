@@ -9,7 +9,7 @@ use rune_kit::{Button, ButtonVariant, Checkbox, Dialog, Kit};
 
 use crate::app::App;
 use crate::model::{CategoryId, ExpenseCategory};
-use crate::ui::{ConfirmDialog, FormDialog, LabeledInput, TextDraft, buttons};
+use crate::ui::{ConfirmDialog, FormDialog, LabeledInput, TextDraft, buttons, theme};
 
 /// Which part of the categories dialog shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,7 +63,8 @@ fn list(s: &App, k: &Kit, layer: &mut Vec<El>) {
     // Active categories first, then archived ones, each in list order.
     let mut cats: Vec<&ExpenseCategory> = d.categories.iter().collect();
     cats.sort_by_key(|c| c.archived);
-    let rows = col().key("expenses/categories/list").w_full().children(cats.into_iter().map(|c| category_row(s, k, c)));
+    let rows = col().key("expenses/categories/list").w_full()
+        .children(cats.iter().enumerate().map(|(i, c)| theme::row_rule(k, category_row(s, k, c), i + 1 == cats.len())));
     // Changes save as they're made, so there is nothing to cancel: a kit dialog with one Done
     // button (Enter and Esc close it too) rather than a FormDialog's Cancel / submit pair.
     let done = Button::new("Done")
@@ -83,7 +84,7 @@ fn list(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .body_padded(true)
         .body_scrollable(true)
         .close_button(false)
-        .child(col().w_full().gap(12.0).child(row().w_full().child(add)).child(rows))
+        .child(col().w_full().pt(4.0).gap(12.0).child(row().w_full().child(add)).child(rows))
         .footer(row().gap(8.0).child(done))
         .on_close_tx(|s: &mut App, _: &mut Tx| s.close_categories())
         .build(k, layer);
@@ -148,7 +149,6 @@ fn category_row(s: &App, k: &Kit, c: &ExpenseCategory) -> El {
         .min_h(38.0)
         .gap(8.0)
         .items_center()
-        .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
         .child(names)
         .child(actions)
 }

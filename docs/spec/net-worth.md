@@ -63,7 +63,8 @@ from Holdings, or via the tabs or sidebar): its balance and change, its balance 
 name and an amount. Whatever the holdings don't account for is Unallocated, worked out, never
 typed and never negative; the total row is the balance. Holdings that come to more than the
 balance are allowed and shown in amber (a note, a piece of the bar, their own row), and one
-button records their total as today's balance. Holdings are the account's current make-up
+button records their total as today's balance. The holding form shows the allocation directly
+under the value being entered, before the optional cost. Holdings are the account's current make-up
 (`Data::holdings`), not part of snapshots.
 
 **Crypto and metals.** "Crypto" is an account kind whose place ("Held at") is the exchange or
