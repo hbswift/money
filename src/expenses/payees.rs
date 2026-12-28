@@ -174,6 +174,8 @@ pub fn list(s: &App, d: &Data, k: &Kit, w: &Window, r: Payees, width: f32, layou
     let visible = if compact { 7 } else { 12 };
     let height = style.header_height + row_h * count.min(visible) as f32 + 2.0;
     let kit = k.clone();
+    let chosen = theme::selected_inks(k);
+    let picked = ui.payees.selected().next().and_then(|id| id.strip_prefix("payee-")).map(str::to_owned);
     let (cells, ids) = (rows.clone(), rows.clone());
     let ink = theme::book_ink(k, s.book_color()).alpha(0.86);
     let multi_year = rows.rows.iter().any(|p| p.last.year() != w.full.to.year()) || w.full.from.year() != w.full.to.year();
@@ -199,8 +201,8 @@ pub fn list(s: &App, d: &Data, k: &Kit, w: &Window, r: Payees, width: f32, layou
     let table = table
         .column(TableColumn::new("open", "").label("Show bills").width(16.0).min(12.0).resizable(false))
         .cell(move |s: &App, i, column| {
-            let k = &kit;
             let Some(p) = cells.rows.get(i) else { return Cell::text("") };
+            let k = if picked.as_deref() == Some(&p.key) { &chosen } else { &kit };
             match column {
                 "payee" => {
                     let category = category_label(&s.data, p.category);

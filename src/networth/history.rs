@@ -46,16 +46,18 @@ fn list(s: &App, cx: &Cx<App>, k: &Kit, history: &[HistoryEntry], layout: crate:
     let n = history.len();
     // Newest first: row i is history[n - 1 - i].
     let entry = |s: &App, i: usize| s.data.snapshots.len().checked_sub(i + 1).and_then(|j| s.data.history_at(j));
-    let kk = k.clone();
+    let kit = k.clone();
+    let chosen = theme::selected_inks(k);
     let style = theme::table_style(k);
-    // Where there is room the amounts take what they need from the notes; smaller windows keep
-    // their columns.
     let amounts = |figures: &mut dyn Iterator<Item = MoneyText>| {
         let need = crate::ui::layout::widest_figure(figures.map(|m| m.shown()), k.ty.text_small) + 2.0 * style.cell_pad;
-        if layout.roomy() { need.max(130.0) } else { 130.0 }
+        need.max(130.0)
     };
     let net_w = amounts(&mut history.iter().map(|h| MoneyText::new(h.totals.net_worth, &sym)));
     let change_w = amounts(&mut history.iter().filter_map(|h| h.change).map(|c| MoneyText::new(c.net_worth, &sym).change()));
+    let date_w = 120.0;
+    let room = crate::ui::section_body_width(layout.width) - date_w - net_w - change_w;
+    let by_w = (room - 80.0).clamp(100.0, 190.0);
     let table = Table::new(
         |s: &App| &s.networth.snapshots,
         |s: &mut App| &mut s.networth.snapshots,
@@ -66,21 +68,23 @@ fn list(s: &App, cx: &Cx<App>, k: &Kit, history: &[HistoryEntry], layout: crate:
         },
     )
     .name("Snapshots").style(style)
-    .column(TableColumn::new("date", "Date").width(120.0).resizable(false))
-    .column(TableColumn::new("note", "Note").flex(1.0).min(80.0).resizable(false))
-    .column(TableColumn::new("by", "Recorded by").width(190.0).min(100.0).resizable(false))
+    .scroll_wide(true).scroll_bar(true).frozen_columns(1)
+    .column(TableColumn::new("date", "Date").width(date_w).resizable(false))
+    .column(TableColumn::new("note", "Note").flex(1.0).min(72.0).resizable(false))
+    .column(TableColumn::new("by", "Recorded by").width(by_w).resizable(false))
     .column(TableColumn::new("net", "Net worth").width(net_w).align(Align::End).resizable(false))
     .column(TableColumn::new("change", "Change").width(change_w).align(Align::End).resizable(false))
     .cell(move |s: &App, i, column| {
         let Some(h) = entry(s, i) else { return Cell::text("") };
+        let k = if sel == Some(h.id) { &chosen } else { &kit };
         match column {
             "date" => Cell::text(h.date.short()),
-            "note" => Cell::text(h.note.clone()).muted(),
-            "by" => Cell::text(s.data.snapshot(h.id).map(|x| x.recorded_by().label()).unwrap_or_default()).muted(),
-            "net" => Cell::el(MoneyText::new(h.totals.net_worth, &sym).style(kk.ty.text_small).build(&kk).w_full()),
+            "note" => Cell::text(h.note.clone()).color(k.c.text_muted),
+            "by" => Cell::text(s.data.snapshot(h.id).map(|x| x.recorded_by().label()).unwrap_or_default()).color(k.c.text_muted),
+            "net" => Cell::el(MoneyText::new(h.totals.net_worth, &sym).style(k.ty.text_small).build(k).w_full()),
             _ => match h.change {
-                Some(c) => Cell::el(MoneyText::new(c.net_worth, &sym).change().style(kk.ty.text_small).build(&kk).w_full()),
-                None => Cell::text("First").muted(),
+                Some(c) => Cell::el(MoneyText::new(c.net_worth, &sym).change().style(k.ty.text_small).build(k).w_full()),
+                None => Cell::text("First").color(k.c.text_muted),
             },
         }
     })
@@ -131,3 +135,7 @@ pub fn confirm_delete(s: &App, k: &Kit, layer: &mut Vec<El>) {
     .on_cancel(|s: &mut App, _: &mut Tx| s.networth.delete_snapshot = None)
     .build(k, layer);
 }
+
+#[cfg(test)]
+#[path = "history_tests.rs"]
+mod tests;

@@ -259,6 +259,8 @@ pub fn grid(s: &App, d: &Data, k: &Kit, w: &Window, width: f32, layout: crate::u
     let row_h = k.text_size(28.0);
     let height = k.text_size(30.0) + row_h * count as f32 + 2.0;
     let kit = k.clone();
+    let chosen = theme::selected_inks(k);
+    let picked = ids.iter().position(|id| s.expenses.grid.is_selected(id));
     let (g, n) = (grid.clone(), names.clone());
     let mut table = Table::new(
         |s: &App| &s.expenses.grid,
@@ -277,7 +279,7 @@ pub fn grid(s: &App, d: &Data, k: &Kit, w: &Window, width: f32, layout: crate::u
     table = table
         .column(TableColumn::new("total", "Total").flex(1.15).min(fit.total).align(Align::End).resizable(false))
         .cell(move |s: &App, i, col| {
-            let k = &kit;
+            let k = if picked == Some(i) { &chosen } else { &kit };
             let total_row = i >= g.rows.len();
             let font = if total_row { k.ty.text_small_medium } else { k.ty.text_small };
             if col == "category" {

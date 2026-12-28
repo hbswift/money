@@ -297,6 +297,18 @@ pub fn tint(k: &Kit) -> Color { pair(k, "#f6f8fb", "#273448") }
 pub fn group(k: &Kit) -> Color { pair(k, "#f1f4f8", "#2b394e") }
 pub fn selected(k: &Kit) -> Color { pair(k, "#e9f2ff", "#204469") }
 
+/// The light table selection needs darker inks than the white page does.
+pub fn selected_inks(k: &Kit) -> Kit {
+    let mut selected = k.clone();
+    if !k.dark {
+        selected.c.danger.fg = hex("#a62b2b");
+        selected.c.success.fg = hex("#006047");
+        selected.c.text_muted = hex("#465066");
+        selected.c.text_faint = selected.c.text_muted;
+    }
+    selected
+}
+
 /// Rune tints the selected row with the link colour. On slate that obscures losses.
 pub fn table_style(k: &Kit) -> rune_kit::TableStyle {
     let mut style = rune_kit::TableStyle::from_kit(k);

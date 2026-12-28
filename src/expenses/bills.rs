@@ -272,6 +272,8 @@ fn table(s: &App, k: &Kit, ids: &[BillId], width: f32, layout: crate::ui::Layout
     };
     let height = style.header_height + style.row_height * count.min(layout.size(VISIBLE_ROWS as f32, 20.0) as usize) as f32 + 2.0;
     let kit = k.clone();
+    let chosen = theme::selected_inks(k);
+    let picked = selected(s, ids);
     let symbol = s.symbol().to_owned();
     let (cells, ids_of) = (rows.clone(), rows);
     // A tag from another year should still be manageable, without
@@ -339,7 +341,10 @@ fn table(s: &App, k: &Kit, ids: &[BillId], width: f32, layout: crate::ui::Layout
                     Cell::el(rune::row().w_full().gap(4.0).items_center().clip_rounded(0.0).label(b.tags.join(", ")).help(b.tags.join(", ")).children(chips))
                 }
             }
-            _ => Cell::el(MoneyText::new(b.amount, &symbol).compact_if_huge().style(kit.ty.ui_medium).column(&kit, cell_w)),
+            _ => {
+                let k = if picked == Some(b.id) { &chosen } else { &kit };
+                Cell::el(MoneyText::new(b.amount, &symbol).compact_if_huge().style(k.ty.ui_medium).column(k, cell_w))
+            }
         }
     })
     .on_open(|s: &mut App, id: &str, tx: &mut Tx| {
