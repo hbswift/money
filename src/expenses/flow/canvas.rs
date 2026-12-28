@@ -6,7 +6,7 @@ use rune::{Color, Cursor, El, LineCap, Shape, StrokeStyle, Tx, canvas};
 use rune_kit::Kit;
 
 use crate::app::App;
-use crate::model::flow::{FlowItem, FlowKind, FlowLayout, cubic_point, hit_test};
+use crate::model::flow::{FlowItem, FlowKind, FlowLayout, RibbonGeom, cubic_point, hit_test};
 use crate::ui::theme;
 
 pub const LEFT_CAP_W: f32 = 8.0;
@@ -37,24 +37,21 @@ fn rect_outline(x: f32, y: f32, w: f32, h: f32) -> Vec<[f32; 2]> {
     vec![[x, y], [x + w, y], [x + w, y + h], [x, y + h]]
 }
 
-fn draw_ribbon(
-    mut shape: Shape,
-    x0: f32,
-    x1: f32,
-    sy: f32,
-    ry: f32,
-    h: f32,
+struct RibbonStyle {
     color: Color,
     strong: Color,
     base_alpha: f32,
     hot: bool,
     dim: bool,
-) -> Shape {
+}
+
+fn draw_ribbon(mut shape: Shape, x0: f32, x1: f32, r: &RibbonGeom, style: RibbonStyle) -> Shape {
+    let (sy, ry, h) = (r.source_y, r.right_y, r.height);
     if h <= 0.0 || x1 <= x0 {
         return shape;
     }
-    let stream_alpha = if hot { 0.84 } else if dim { base_alpha * 0.29 } else { base_alpha };
-    let cap_alpha = if dim { 0.29 } else { 1.0 };
+    let stream_alpha = if style.hot { 0.84 } else if style.dim { style.base_alpha * 0.29 } else { style.base_alpha };
+    let cap_alpha = if style.dim { 0.29 } else { 1.0 };
 
     let mut top = Vec::with_capacity(CURVE_STEPS + 1);
     let mut bot = Vec::with_capacity(CURVE_STEPS + 1);
@@ -70,11 +67,11 @@ fn draw_ribbon(
         let (b0, b1) = (bot[i], bot[i + 1]);
         tris.extend([t0, t1, b1, t0, b1, b0]);
     }
-    shape = shape.triangles(tris, [color.alpha(stream_alpha)]);
-    shape = shape.rect([0.0, sy, LEFT_CAP_W, h], color.alpha(cap_alpha));
-    shape = shape.rounded_rect([x1, ry, RIGHT_CAP_W, h], (h * 0.3).min(1.6), color.alpha(cap_alpha));
+    shape = shape.triangles(tris, [style.color.alpha(stream_alpha)]);
+    shape = shape.rect([0.0, sy, LEFT_CAP_W, h], style.color.alpha(cap_alpha));
+    shape = shape.rounded_rect([x1, ry, RIGHT_CAP_W, h], (h * 0.3).min(1.6), style.color.alpha(cap_alpha));
 
-    if hot {
+    if style.hot {
         let mut outline = Vec::with_capacity((CURVE_STEPS + 1) * 2);
         outline.extend_from_slice(&top);
         outline.extend(bot.into_iter().rev());
@@ -83,10 +80,10 @@ fn draw_ribbon(
             true,
             0.9,
             StrokeStyle::new().with_dash_array([4.0, 3.0]),
-            strong,
+            style.strong,
         );
-        shape = shape.stroke_with(rect_outline(0.0, sy, LEFT_CAP_W, h), true, 0.7, LineCap::Butt, strong);
-        shape = shape.stroke_with(rect_outline(x1, ry, RIGHT_CAP_W, h), true, 0.7, LineCap::Butt, strong);
+        shape = shape.stroke_with(rect_outline(0.0, sy, LEFT_CAP_W, h), true, 0.7, LineCap::Butt, style.strong);
+        shape = shape.stroke_with(rect_outline(x1, ry, RIGHT_CAP_W, h), true, 0.7, LineCap::Butt, style.strong);
     }
     shape
 }
@@ -114,14 +111,15 @@ pub fn ribbons(
             continue;
         }
         let color = swatch(k, item.kind, &item.match_name, i);
-        let dim = active.is_some();
-        shape = draw_ribbon(shape, x0, x1, r.source_y, r.right_y, r.height, color, strong, base_alpha, false, dim);
+        let style = RibbonStyle { color, strong, base_alpha, hot: false, dim: active.is_some() };
+        shape = draw_ribbon(shape, x0, x1, r, style);
     }
     if let Some(i) = hot_idx
         && let (Some(item), Some(r)) = (items.get(i), layout.ribbons.get(i))
     {
         let color = swatch(k, item.kind, &item.match_name, i);
-        shape = draw_ribbon(shape, x0, x1, r.source_y, r.right_y, r.height, color, strong, base_alpha, true, false);
+        let style = RibbonStyle { color, strong, base_alpha, hot: true, dim: false };
+        shape = draw_ribbon(shape, x0, x1, r, style);
     }
 
     let kinds: Rc<Vec<FlowKind>> = Rc::new(items.iter().map(|i| i.kind).collect());
