@@ -40,6 +40,9 @@ impl App {
         ui.search = rune::TextEdit::default();
         ui.payee_search = rune::TextEdit::default();
         ui.hover = None;
+        ui.flow.close_overflow();
+        ui.flow.utilities_drill = None;
+        ui.flow.category_from = None;
     }
 
     /// Ends a drill: Spending's own period and filters come back.
@@ -69,6 +72,7 @@ impl App {
     /// Every category in the list again.
     pub fn clear_bill_category(&mut self) {
         self.expenses.category = None;
+        self.expenses.flow.category_from = None;
     }
 
     /// Ends a drill the way its line on the page does: a budget's bills go back to Budgets, a
@@ -127,6 +131,8 @@ impl App {
         self.expenses.view = view;
         self.expenses.linked_only = false;
         self.expenses.hover = None;
+        self.expenses.flow.close_overflow();
+        self.expenses.flow.category_from = None;
         // A shortcut works over an open Tags menu, and what it shows may have no Tags control.
         self.expenses.tags_menu = false;
     }
@@ -135,12 +141,9 @@ impl App {
     pub fn set_expense_scope(&mut self, scope: Scope) {
         self.expenses.scope = scope;
         self.expenses.hover = None;
-        self.expenses.flow.overflow = false;
-        self.expenses.flow.hover = None;
-        self.expenses.flow.focus = None;
-        if scope == Scope::All {
-            self.expenses.flow.utilities_drill = false;
-        }
+        self.expenses.flow.close_overflow();
+        self.expenses.flow.utilities_drill = None;
+        self.expenses.flow.category_from = None;
         if scope == Scope::Utilities
             && let Some(c) = self.expenses.category
             && !self.data.category(c).is_some_and(|c| c.utility)

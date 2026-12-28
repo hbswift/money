@@ -13,7 +13,7 @@ use rune::{Align, Color, Cursor, El, Key, KeyEvent, Mods, Tx, col, el, icon, row
 use rune_kit::{Kit, SegmentedControl};
 
 use self::canvas::{ribbons, swatch};
-use self::detail::{no_positive_view, overflow_view, refund_key, refund_section};
+use self::detail::{no_positive_view, overflow_key, overflow_view, refund_key, refund_section, source_column, source_min_height};
 use crate::app::App;
 use crate::instant::PickNow;
 use crate::model::book::plural;
@@ -21,23 +21,62 @@ use crate::model::expenses::Scope;
 use crate::model::flow::{FlowData, FlowItem, FlowKind, pack_ribbons};
 use crate::model::periods::{is_whole_month, range_words};
 use crate::model::spending::Window;
-use crate::model::{Data, Date};
+use crate::model::{CategoryId, Data, Date};
 use crate::ui::layout::{text_width, widest_figure};
-use crate::ui::{MoneyText, badges, chip, headline_label, icons, theme};
+use crate::ui::{MoneyText, badges, icons, theme};
+
+/// Which Flow list a row or ribbon was activated from, so Escape returns to the same row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowSource {
+    Diagram,
+    Refund,
+    Overflow,
+}
 
 /// Transient UI state for Spending's Flow view (session-only, never saved).
-#[derive(Default)]
 pub struct State {
     /// Whether By category shows Flow instead of Bars.
     pub on: bool,
     /// Whether the overflow list ("N more categories") is open.
     pub overflow: bool,
-    /// Utilities only was entered by clicking Utilities in Flow, so Escape returns to All.
-    pub utilities_drill: bool,
+    /// Where Utilities only was entered from in Flow, so Escape returns there.
+    pub utilities_drill: Option<RowSource>,
     /// Hovered ribbon or row.
     pub hover: Option<FlowKind>,
-    /// Keyboard-focused row.
+    /// Keyboard-focused row (only set when focus ring is visible).
     pub focus: Option<FlowKind>,
+    /// Category filter opened from a Flow row, so Escape scrolls that row back into view.
+    pub category_from: Option<(CategoryId, String)>,
+    /// Last rendered row cap (`max_rows_for`), so `back_step` and `instant::Shown` agree with the view.
+    max_rows: std::cell::Cell<usize>,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            on: false,
+            overflow: false,
+            utilities_drill: None,
+            hover: None,
+            focus: None,
+            category_from: None,
+            max_rows: std::cell::Cell::new(9),
+        }
+    }
+}
+
+/// How many positive rows Flow draws before folding the rest into "More categories".
+pub fn max_rows_for(layout: crate::ui::Layout) -> usize {
+    if layout.width < 682.0 { 8 } else if layout.roomy() { 12 } else { 9 }
+}
+
+impl State {
+    /// Closes the overflow list and clears transient hover/focus highlights.
+    pub fn close_overflow(&mut self) {
+        self.overflow = false;
+        self.hover = None;
+        self.focus = None;
+    }
 }
 
 /// The Bars / Flow segmented control in By category's heading.
@@ -46,7 +85,7 @@ pub fn mode_switch(s: &App, k: &Kit) -> El {
     SegmentedControl::new(&labels, Some(usize::from(s.expenses.flow.on)))
         .label("Category view")
         .width(Some(theme::segments_width(k, &labels)))
-        .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| s.set_expenses_flow(i == 1))
+        .on_pick_now(|s: &mut App, i: usize, tx: &mut Tx| s.switch_expenses_flow(i == 1, tx))
         .build(&theme::segments(k))
         .key("expenses/by-category-mode")
 }
@@ -81,10 +120,6 @@ fn period_caption(d: &Data, w: &Window, scope: Scope, today: Date) -> String {
     range_words(w.full)
 }
 
-fn source_title(has_refunds: bool, scope: Scope) -> &'static str {
-    if has_refunds { "Before net refunds" } else if scope == Scope::Utilities { "Total utilities" } else { "Total spent" }
-}
-
 pub(super) fn item_spoken(item: &FlowItem, sym: &str, has_refunds: bool) -> String {
     let action = match item.kind {
         FlowKind::Utilities => "Show utility categories",
@@ -100,7 +135,8 @@ pub fn section(s: &App, d: &Data, k: &Kit, w: &Window, layout: crate::ui::Layout
     let page_w = layout.width;
     let tiny = page_w < 682.0;
     let roomy = layout.roomy();
-    let max_rows = if tiny { 8 } else if roomy { 12 } else { 9 };
+    let max_rows = max_rows_for(layout);
+    s.expenses.flow.max_rows.set(max_rows);
     let flow = d.spending_flow(w.full, s.expenses.scope, max_rows);
 
     if s.expenses.flow.overflow && !flow.overflow.is_empty() {
@@ -113,7 +149,7 @@ pub fn section(s: &App, d: &Data, k: &Kit, w: &Window, layout: crate::ui::Layout
     let region_label = region_summary(s, &flow, &caption, sym);
 
     if flow.items.is_empty() {
-        return no_positive_view(s, k, &flow, &caption, &region_label, tiny);
+        return no_positive_view(s, k, &flow, &caption, &region_label, page_w, tiny);
     }
 
     let min_row = if tiny { 32.0 } else if roomy { 43.0 } else { 36.0 };
@@ -123,15 +159,6 @@ pub fn section(s: &App, d: &Data, k: &Kit, w: &Window, layout: crate::ui::Layout
     let total_size = if tiny { 24.0 } else if roomy { 43.0 } else { 32.0 };
     let label_size = if tiny { 13.2 } else if roomy { 16.0 } else { 14.0 };
     let caption_size = if tiny { 12.3 } else if roomy { 14.0 } else { 13.0 };
-
-    let refund_h = if !has_refunds { 0.0 } else if tiny { 64.0 } else { 52.0 };
-    let base_h = if tiny { 368.0 } else if roomy { layout.size(554.0, 620.0) } else { 378.0 };
-    let cap_h = match flow.items.len() {
-        1 => base_h.min(200.0),
-        2 => base_h.min(280.0),
-        _ => base_h,
-    };
-    let chart_h = (cap_h - refund_h).max(flow.items.len() as f32 * min_row + 4.0);
 
     let amount_font = theme::tabular(theme::body(name_size, 570.0, name_size + 5.0));
     let share_font = theme::tabular(theme::body(share_size, 460.0, share_size + 4.0));
@@ -145,12 +172,24 @@ pub fn section(s: &App, d: &Data, k: &Kit, w: &Window, layout: crate::ui::Layout
     let row_gap = if tiny { 6.0 } else { 10.0 };
     let right_min = 6.0 + 2.0 * row_px + icon_room + min_name_w + 3.0 * row_gap + amount_w + share_w + chev_w;
     let right_base: f32 = if tiny { 252.0 } else if roomy { 444.0 } else { 342.0 };
-    let right_w = right_base.max(right_min).min(page_w * 0.56).round();
+    let min_ribbon_w: f32 = if tiny { 56.0 } else { 100.0 };
+    let right_w = right_base.max(right_min)
+        .min((page_w * 0.56).min((page_w - 96.0 - min_ribbon_w).max(160.0))).round();
 
     let left_base: f32 = if tiny { 152.0 } else if roomy { 302.0 } else { 206.0 };
-    let left_w = left_base.min((page_w - right_w - 120.0).max(112.0)).round();
-    let ribbon_w = (page_w - left_w - right_w).max(100.0);
+    let left_w = left_base.min((page_w - right_w - min_ribbon_w).max(96.0)).round();
+    let ribbon_w = (page_w - left_w - right_w).max(min_ribbon_w);
     let avail_name_w = (right_w - 6.0 - 2.0 * row_px - icon_room - 3.0 * row_gap - amount_w - share_w - chev_w).max(40.0);
+
+    let refund_h = if !has_refunds { 0.0 } else if tiny { 64.0 } else { 52.0 };
+    let base_h = if tiny { 368.0 } else if roomy { layout.size(554.0, 620.0) } else { 378.0 };
+    let cap_h = match flow.items.len() {
+        1 => base_h.min(200.0),
+        2 => base_h.min(280.0),
+        _ => base_h,
+    };
+    let left_h = source_min_height(s, k, &flow, &caption, left_w, label_size, total_size, caption_size);
+    let chart_h = (cap_h - refund_h).max(flow.items.len() as f32 * min_row + 4.0).max(left_h);
 
     let cents: Vec<i64> = flow.items.iter().map(|i| i.amount.cents()).collect();
     let packed = pack_ribbons(&cents, chart_h, min_row, gap, 0.88);
@@ -161,7 +200,7 @@ pub fn section(s: &App, d: &Data, k: &Kit, w: &Window, layout: crate::ui::Layout
     let nav_keys = Rc::new(nav_keys);
 
     let left = source_column(s, k, &flow, &caption, left_w, chart_h, label_size, total_size, caption_size);
-    let middle = ribbons(k, &flow.items, packed.clone(), ribbon_w, chart_h, active);
+    let middle = ribbons(k, &flow.items, packed.clone(), ribbon_w, chart_h, s.expenses.flow.hover, active);
 
     let row_h = (min_row - 1.0).max(28.0);
     let mut labels = el().key("expenses/flow/rows").w(right_w).h(chart_h);
@@ -199,42 +238,6 @@ fn region_summary(s: &App, flow: &FlowData, caption: &str, sym: &str) -> String 
     } else {
         format!("Spending flow, {caption}, {scope_words}{tags_words}total spent {}", flow.net_total.format(sym))
     }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn source_column(
-    s: &App, k: &Kit, flow: &FlowData, caption: &str,
-    width: f32, height: f32, label_size: f32, total_size: f32, caption_size: f32,
-) -> El {
-    let sym = s.symbol();
-    let title = source_title(!flow.refunds.is_empty(), s.expenses.scope);
-    let exact = flow.positive_total.format(sym);
-    let compact = flow.positive_total.format_compact(sym);
-    let amount = headline_label(k, Some(flow.positive_total), &exact, &compact, (width - 14.0).max(80.0), total_size);
-    let mut box_el = col().key("expenses/flow/total").w(width).h(height).pr(14.0).justify_center().gap(4.0)
-        .child(text(title).font(theme::body(label_size, 510.0, label_size + 5.0)).color(k.c.text_muted).single_line())
-        .child(amount)
-        .child(text(caption.to_owned()).font(theme::body(caption_size, 455.0, caption_size + 5.0)).color(k.c.text_muted).wrap());
-    if s.expenses.tags.is_active() {
-        box_el = box_el.child(tag_line(s, k, caption_size, width - 14.0));
-    }
-    box_el
-}
-
-fn tag_line(s: &App, k: &Kit, font_size: f32, max_w: f32) -> El {
-    let join = if s.expenses.tags.all { "and" } else { "or" };
-    let mut line = row().key("expenses/flow/tags").w_full().mt(4.0).gap(4.0).items_center().flex_wrap()
-        .child(text("Tagged").font(theme::body(font_size - 0.5, 480.0, font_size + 4.0)).color(k.c.text_muted));
-    for (i, t) in s.expenses.tags.tags.iter().enumerate() {
-        if i > 0 {
-            line = line.child(text(join).font(theme::body(font_size - 0.5, 450.0, font_size + 4.0)).color(k.c.text_muted));
-        }
-        line = line.child(
-            chip::Chip::<App>::new(t.clone()).max_width((max_w - 20.0).max(72.0)).build(k)
-                .key(format!("expenses/flow/tag-{}", crate::model::tags::tag_key(t))),
-        );
-    }
-    line
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -292,98 +295,169 @@ fn category_row(
             let next = if inside { Some(kind) } else if s.expenses.flow.hover == Some(kind) { None } else { s.expenses.flow.hover };
             if s.expenses.flow.hover == next { tx.live_only(); } else { s.expenses.flow.hover = next; }
         })
-        .on_focus_change(move |s: &mut App, is_focused: bool, _| {
-            if is_focused { s.expenses.flow.focus = Some(kind); } else if s.expenses.flow.focus == Some(kind) { s.expenses.flow.focus = None; }
+        .on_focus_change(move |s: &mut App, is_focused: bool, tx: &mut Tx| {
+            let next = if is_focused && tx.focus_visible() {
+                Some(kind)
+            } else if s.expenses.flow.focus == Some(kind) {
+                None
+            } else {
+                s.expenses.flow.focus
+            };
+            if s.expenses.flow.focus == next { tx.live_only(); } else { s.expenses.flow.focus = next; }
         })
-        .on_press(move |s: &mut App, tx: &mut Tx| s.activate_flow_item(kind, tx))
-        .on_key(move |s: &mut App, ev: &KeyEvent, tx: &mut Tx| row_key_nav(s, ev, tx, kind, nav_index, &nav_keys))
+        .on_press(move |s: &mut App, tx: &mut Tx| s.activate_flow_item(kind, RowSource::Diagram, tx))
+        .on_key(move |s: &mut App, ev: &KeyEvent, tx: &mut Tx| row_key_nav(s, ev, tx, kind, RowSource::Diagram, nav_index, &nav_keys))
 }
 
-pub(super) fn row_key_nav(s: &mut App, ev: &KeyEvent, tx: &mut Tx, kind: FlowKind, index: usize, keys: &[String]) -> bool {
+pub(super) fn row_key_nav(s: &mut App, ev: &KeyEvent, tx: &mut Tx, kind: FlowKind, source: RowSource, index: usize, keys: &[String]) -> bool {
     if ev.mods != Mods::default() {
         return false;
     }
-    match &ev.key {
+    let next = match &ev.key {
         Key::Text(t) if t == " " => {
-            s.activate_flow_item(kind, tx);
-            true
+            s.activate_flow_item(kind, source, tx);
+            return true;
         }
-        Key::Down | Key::Right if !keys.is_empty() => {
-            tx.focus(keys[(index + 1) % keys.len()].clone(), true);
-            true
-        }
-        Key::Up | Key::Left if !keys.is_empty() => {
-            tx.focus(keys[(index + keys.len() - 1) % keys.len()].clone(), true);
-            true
-        }
-        Key::Home if !keys.is_empty() => {
-            tx.focus(keys[0].clone(), true);
-            true
-        }
-        Key::End if !keys.is_empty() => {
-            tx.focus(keys[keys.len() - 1].clone(), true);
-            true
-        }
-        _ => false,
-    }
+        Key::Down | Key::Right if !keys.is_empty() => &keys[(index + 1) % keys.len()],
+        Key::Up | Key::Left if !keys.is_empty() => &keys[(index + keys.len() - 1) % keys.len()],
+        Key::Home if !keys.is_empty() => &keys[0],
+        Key::End if !keys.is_empty() => &keys[keys.len() - 1],
+        _ => return false,
+    };
+    tx.focus(next.clone(), true);
+    tx.scroll_into_view_in("expenses/page", next.clone());
+    true
 }
 
 impl App {
+    /// Whether Flow's "More categories" overflow list is actually on screen (one source of
+    /// truth shared by `back_step` and `instant::Shown`, matching `flow::section`).
+    pub fn flow_overflow_shown(&self) -> bool {
+        let ui = &self.expenses;
+        if self.route != crate::app::Route::Expenses
+            || ui.view != super::View::Spending
+            || !ui.flow.on
+            || !ui.flow.overflow
+        {
+            return false;
+        }
+        let tagged = ui.tags.is_active().then(|| self.data.tagged(&ui.tags));
+        let d = tagged.as_ref().unwrap_or(&self.data);
+        let period = d.window(ui.choice(self.today), self.today).full;
+        !d.spending_flow(period, ui.scope, ui.flow.max_rows.get()).overflow.is_empty()
+    }
+
     /// Switches Spending's By category view between Bars and Flow.
     pub fn set_expenses_flow(&mut self, on: bool) {
         self.expenses.flow.on = on;
-        self.expenses.flow.overflow = false;
-        self.expenses.flow.hover = None;
-        self.expenses.flow.focus = None;
+        self.expenses.flow.close_overflow();
+        self.expenses.flow.category_from = None;
         if !on {
-            self.expenses.flow.utilities_drill = false;
+            self.expenses.flow.utilities_drill = None;
+        }
+    }
+
+    /// Switches Bars/Flow from the heading control, keeping By category in view and focus on
+    /// the switch when it was there.
+    pub fn switch_expenses_flow(&mut self, on: bool, tx: &mut Tx) {
+        let keep_focus = tx.focus_within("expenses/by-category-mode");
+        let ring = tx.focus_visible() || tx.by_keys();
+        self.set_expenses_flow(on);
+        if on {
+            tx.scroll_into_view_in("expenses/page", "expenses/flow");
+            tx.scroll_into_view_in("expenses/page", "expenses/flow/header");
+        } else {
+            tx.scroll_into_view_in("expenses/page", "expenses/yoy");
+            tx.scroll_into_view_in("expenses/page", "expenses/yoy-total");
+        }
+        if keep_focus {
+            tx.focus_when_shown_in("expenses/by-category-mode", format!("segment{}", usize::from(on)), ring);
         }
     }
 
     /// Click, Return or Space on a Flow row or ribbon.
-    pub fn activate_flow_item(&mut self, kind: FlowKind, tx: &mut Tx) {
+    pub fn activate_flow_item(&mut self, kind: FlowKind, source: RowSource, tx: &mut Tx) {
         match kind {
             FlowKind::Utilities => {
-                self.expenses.flow.utilities_drill = true;
-                self.expenses.flow.overflow = false;
-                self.expenses.flow.hover = None;
-                self.expenses.flow.focus = None;
+                let first_key = {
+                    let tagged = self.expenses.tags.is_active().then(|| self.data.tagged(&self.expenses.tags));
+                    let d = tagged.as_ref().unwrap_or(&self.data);
+                    let period = d.window(self.expenses.choice(self.today), self.today).full;
+                    let split = d.spending_flow(period, Scope::Utilities, 8);
+                    split.items.first().map(|i| row_key(i.kind))
+                        .or_else(|| split.refunds.first().map(|r| refund_key(r.kind)))
+                };
                 self.set_expense_scope(Scope::Utilities);
+                self.expenses.flow.utilities_drill = Some(source);
                 self.land_switch(tx);
+                if let Some(key) = first_key {
+                    tx.focus_when_shown(key, tx.by_keys());
+                }
             }
             FlowKind::More => {
                 self.expenses.flow.overflow = true;
                 self.expenses.flow.hover = None;
                 self.expenses.flow.focus = None;
                 self.land_switch(tx);
-                tx.focus_when_shown("expenses/flow/back", true);
+                tx.focus_when_shown("expenses/flow/back", tx.by_keys());
             }
             FlowKind::Category(id) => {
+                let origin_key = match source {
+                    RowSource::Diagram => row_key(kind),
+                    RowSource::Refund => refund_key(kind),
+                    RowSource::Overflow => overflow_key(kind),
+                };
                 self.expenses.category = Some(id);
                 self.expenses.grid_tab = false;
                 self.expenses.payees_tab = false;
                 self.expenses.payee = None;
+                self.expenses.search = rune::TextEdit::default();
+                self.expenses.linked_only = false;
                 self.expenses.bills.clear_selection();
+                self.expenses.flow.category_from = Some((id, origin_key));
+                if !tx.by_keys() {
+                    self.expenses.flow.focus = None;
+                }
                 self.land_switch(tx);
-                tx.scroll_into_view("expenses/lower");
+                tx.scroll_into_view_in("expenses/page", "expenses/lower/head");
             }
+        }
+    }
+
+    /// Clears the bill category filter on Escape, bringing the Flow row that opened it back
+    /// into view (keeping its focus).
+    pub fn escape_bill_category(&mut self, tx: &mut Tx) {
+        let back_row = self.expenses.flow.category_from.take()
+            .filter(|(id, _)| self.expenses.flow.on && self.expenses.category == Some(*id))
+            .map(|(_, key)| key);
+        self.clear_bill_category();
+        if let Some(key) = back_row {
+            tx.scroll_into_view_in("expenses/page", key);
         }
     }
 
     /// Leaves the overflow category list and returns focus to the overflow row.
     pub fn close_flow_overflow(&mut self, tx: &mut Tx) {
-        self.expenses.flow.overflow = false;
-        self.expenses.flow.hover = None;
-        self.expenses.flow.focus = None;
+        self.expenses.flow.close_overflow();
         self.land_switch(tx);
-        tx.focus_when_shown("expenses/flow/more", true);
+        tx.focus_when_shown("expenses/flow/more", tx.by_keys());
+        tx.scroll_into_view_in("expenses/page", "expenses/flow/more");
     }
 
-    /// Leaves the Utilities drill entered from Flow and returns focus to the Utilities row.
+    /// Leaves the Utilities drill entered from Flow and returns focus to the row that opened it.
     pub fn leave_flow_utilities(&mut self, tx: &mut Tx) {
-        self.expenses.flow.utilities_drill = false;
+        let from = self.expenses.flow.utilities_drill.take();
         self.set_expense_scope(Scope::All);
+        let focus_key = match from {
+            Some(RowSource::Refund) => "expenses/flow/refund-utilities",
+            Some(RowSource::Overflow) => {
+                self.expenses.flow.overflow = true;
+                "expenses/flow/overflow-utilities"
+            }
+            _ => "expenses/flow/utilities",
+        };
         self.land_switch(tx);
-        tx.focus_when_shown("expenses/flow/utilities", true);
+        tx.focus_when_shown(focus_key, tx.by_keys());
+        tx.scroll_into_view_in("expenses/page", focus_key);
     }
 }

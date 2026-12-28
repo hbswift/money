@@ -33,6 +33,8 @@ pub mod scenes_flow;
 pub mod scenes_more;
 #[cfg(test)]
 mod flow_tests;
+#[cfg(test)]
+mod flow_nav_tests;
 mod summary;
 mod tables;
 mod tag_input;
@@ -415,7 +417,8 @@ fn spending(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El) ->
     if has {
         let room = if layout.wide() { (page_w * 0.415).round() }
             else if page_w >= 833.0 { page_w * 1.42 / 2.42 - 16.0 } else { page_w };
-        let monthly = summary::monthly(s, d, k, &w, room, layout.size(145.0, 330.0));
+        let side_by_side = !layout.wide() && page_w >= 833.0;
+        let monthly = summary::monthly(s, d, k, &w, room, layout.size(145.0, 330.0), side_by_side);
         let yoy = tables::year_over_year(s, d, k, layer, &w, layout);
         if layout.wide() {
             let charts = rune::col().key("expenses/charts").gap(layout.gap()).child(monthly.w_full()).child(yoy.w_full());

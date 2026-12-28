@@ -10,7 +10,7 @@ use rune_kit::{Button, ButtonVariant, Kit, Menu, MenuEntry, MenuItem};
 
 use crate::app::App;
 use crate::model::expenses::{Period, Scope};
-use crate::model::periods::{Choice, is_whole_month, range_no_year, range_words, whole_month};
+use crate::model::periods::{Choice, range_no_year, range_words, whole_month};
 use crate::model::spending::Window;
 use crate::model::{Data, Date, Money};
 use crate::ui::{DateDraft, DateInput, FormDialog, icons, theme};
@@ -58,8 +58,9 @@ pub fn picker(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
             s.expenses.period_month_menu = false;
         });
     if ui.period_menu {
-        let is_month = matches!(choice, Choice::Dates(p) if is_whole_month(p));
-        let months: Vec<MenuEntry> = s.data.bill_months(s.today).into_iter().map(|first| {
+        let bill_months = s.data.bill_months(s.today);
+        let in_months = matches!(choice, Choice::Dates(p) if bill_months.iter().any(|&first| whole_month(first) == p));
+        let months: Vec<MenuEntry> = bill_months.into_iter().map(|first| {
             let p = whole_month(first);
             MenuEntry::item(
                 MenuItem::new(format!("{} {}", first.month_long(), first.year()))
@@ -80,10 +81,10 @@ pub fn picker(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
             .separator()
             .item(MenuItem::new("Last 12 full months").key("expenses/period-full-months").checked(choice == Choice::Last12Full)
                 .on_select_tx(|s: &mut App, tx: &mut Tx| s.choose_spending_period(Choice::Last12Full, tx)))
-            .item(MenuItem::new("Month").key("expenses/period-month").checked(is_month)
+            .item(MenuItem::new("Month").key("expenses/period-month").checked(in_months)
                 .submenu(months, ui.period_month_menu)
                 .on_submenu(|s: &mut App, open| s.expenses.period_month_menu = open))
-            .item(MenuItem::new("Choose dates\u{2026}").key("expenses/period-dates").checked(matches!(choice, Choice::Dates(_)) && !is_month)
+            .item(MenuItem::new("Choose dates\u{2026}").key("expenses/period-dates").checked(matches!(choice, Choice::Dates(_)) && !in_months)
                 .on_select(|s: &mut App| s.open_choose_dates()));
     }
     m.build(k, layer)
@@ -246,9 +247,8 @@ impl App {
         self.expenses.period_month_menu = false;
         self.expenses.period_info = false;
         self.expenses.hover = None;
-        self.expenses.flow.overflow = false;
-        self.expenses.flow.hover = None;
-        self.expenses.flow.focus = None;
+        self.expenses.flow.close_overflow();
+        self.expenses.flow.category_from = None;
     }
 
     /// A period chosen from the menu: [`App::set_spending_period`], whose ending a drill may

@@ -47,7 +47,10 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
                 "No bill uses this category. This can't be undone.",
             )
             .open(true)
-            .confirm("Delete category", |s: &mut App, _: &mut Tx| s.confirm_delete_category())
+            .confirm("Delete category", |s: &mut App, tx: &mut Tx| {
+                s.confirm_delete_category();
+                s.land_switch(tx);
+            })
             .on_cancel(|s: &mut App, _: &mut Tx| s.expenses.categories = Some(CategoriesDialog::List))
             .build(k, layer);
         }
@@ -172,8 +175,9 @@ fn edit(k: &Kit, layer: &mut Vec<El>, f: &CategoryForm) {
         .open(true)
         .field(name)
         .field(utility)
-        .submit(if editing { "Save" } else { "Add category" }, |s: &mut App, _: &mut Tx| {
+        .submit(if editing { "Save" } else { "Add category" }, |s: &mut App, tx: &mut Tx| {
             s.submit_category_form();
+            s.land_switch(tx);
         })
         .on_cancel(|s: &mut App, _: &mut Tx| s.expenses.categories = Some(CategoriesDialog::List))
         .build(k, layer);

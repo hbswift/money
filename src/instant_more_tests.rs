@@ -1,5 +1,5 @@
-//! Instant-switch tests for Spending Flow (Bars/Flow, Utilities drill, More categories) and
-//! picking a Month from the period submenu.
+//! Instant-switch tests for Spending Flow (Bars/Flow, Utilities drill, More categories, and
+//! tag / period picks that leave More categories). Plain Month picks keep normal period motion.
 
 use rune::{Mods, PhysicalInput};
 
@@ -11,7 +11,7 @@ use crate::model::{Date, Money, demo};
 use crate::testutil::{DT, frames};
 
 #[test]
-fn spending_flow_and_month_switches_land_at_once() {
+fn spending_flow_switches_land_at_once_and_month_keeps_period_motion() {
     let mut d = demo::data();
     for i in 1..=12 {
         let id = d.add_category(&format!("Extra {i:02}"), false);
@@ -56,27 +56,113 @@ fn spending_flow_and_month_switches_land_at_once() {
     assert!(!rt.state.expenses.flow.overflow);
     assert_lands(&mut rt, "Flow back from More categories");
 
-    // Month pick from the period menu's Month submenu.
+    // Plain Month pick from the period menu's Month submenu does NOT switch Shown (like other periods).
     click_once(&mut rt, "expenses/period-button");
     frames(&mut rt, 25);
     click_once(&mut rt, "expenses/period-month");
     frames(&mut rt, 25);
+    let shown_before = rt.state.shown.clone();
     rt.state.unlanded = 0;
     click_then_release(&mut rt, "expenses/period-month-2026-11");
     let nov = whole_month(Date::new(2026, 11, 1).unwrap());
     assert_eq!(rt.state.expenses.period, Some(Choice::Dates(nov)));
-    assert_lands(&mut rt, "Month submenu pick");
+    assert_eq!(rt.state.shown, shown_before, "plain Month pick keeps period motion (no Shown change)");
+    assert_eq!(rt.state.unlanded, 0);
+    frames(&mut rt, 30);
 
-    // Month back to Calendar year 2026.
+    // Month pick while "More categories" is open closes overflow, which DOES switch Shown and lands at once.
+    click_then_release(&mut rt, "expenses/flow/more");
+    assert!(rt.state.expenses.flow.overflow);
+    assert_lands(&mut rt, "Flow More categories in Nov");
     click_once(&mut rt, "expenses/period-button");
     frames(&mut rt, 25);
     rt.state.unlanded = 0;
     click_then_release(&mut rt, "expenses/period-2026");
     assert_eq!(rt.state.expenses.period, Some(Choice::Year(2026)));
-    assert_lands(&mut rt, "Month back to 2026");
+    assert!(!rt.state.expenses.flow.overflow);
+    assert_lands(&mut rt, "Year pick closing More categories");
 
     // Flow -> Bars.
     click_then_release(&mut rt, "expenses/by-category-mode/segment0");
     assert!(!rt.state.expenses.flow.on);
     assert_lands(&mut rt, "Flow to Bars");
+}
+
+#[test]
+fn tag_menu_picks_and_empty_clear_land_when_closing_flow_overflow() {
+    let mut d = crate::model::demo_more::tagged();
+    let day = Date::new(2026, 11, 5).unwrap();
+    for i in 1..=12 {
+        let id = d.add_category(&format!("TagCat {i:02}"), false);
+        d.add_bill(BillInput {
+            date: day,
+            category: id,
+            amount: Money::from_cents(1_000 + i * 50),
+            payee: "Shop".into(),
+            note: String::new(),
+            tags: vec!["reimbursable".into()],
+            debt: None,
+        });
+    }
+    let mut app = App::scene(d, Route::Expenses);
+    app.set_expenses_flow(true);
+    let mut rt = start_with(app);
+
+    // Ticking a tag while More categories is open closes overflow and lands with unlanded == 0.
+    click_then_release(&mut rt, "expenses/flow/more");
+    assert!(rt.state.flow_overflow_shown());
+    click_once(&mut rt, "expenses/tags-menu-trigger");
+    frames(&mut rt, 25);
+    rt.state.unlanded = 0;
+    click_then_release(&mut rt, "expenses/tag-pick-reimbursable");
+    assert!(!rt.state.flow_overflow_shown());
+    assert_lands(&mut rt, "tag pick closing More categories");
+
+    // Reopen More categories (still 12+ reimbursable categories), then switch to All of them -> closes overflow and lands.
+    click_once(&mut rt, "expenses/tags-menu-trigger");
+    frames(&mut rt, 25);
+    click_then_release(&mut rt, "expenses/flow/more");
+    assert!(rt.state.flow_overflow_shown());
+    click_once(&mut rt, "expenses/tags-menu-trigger");
+    frames(&mut rt, 25);
+    rt.state.unlanded = 0;
+    click_then_release(&mut rt, "expenses/tags-all");
+    assert!(!rt.state.flow_overflow_shown());
+    assert_lands(&mut rt, "tags-all closing More categories");
+
+    // Reopen More categories, switch back to Any of them -> closes overflow and lands.
+    click_once(&mut rt, "expenses/tags-menu-trigger");
+    frames(&mut rt, 25);
+    click_then_release(&mut rt, "expenses/flow/more");
+    assert!(rt.state.flow_overflow_shown());
+    click_once(&mut rt, "expenses/tags-menu-trigger");
+    frames(&mut rt, 25);
+    rt.state.unlanded = 0;
+    click_then_release(&mut rt, "expenses/tags-any");
+    assert!(!rt.state.flow_overflow_shown());
+    assert_lands(&mut rt, "tags-any closing More categories");
+
+    // Reopen More categories, click Show all bills in Tags menu -> closes overflow and lands.
+    click_once(&mut rt, "expenses/tags-menu-trigger");
+    frames(&mut rt, 25);
+    click_then_release(&mut rt, "expenses/flow/more");
+    assert!(rt.state.flow_overflow_shown());
+    click_once(&mut rt, "expenses/tags-menu-trigger");
+    frames(&mut rt, 25);
+    rt.state.unlanded = 0;
+    click_then_release(&mut rt, "expenses/tags-clear");
+    assert!(!rt.state.flow_overflow_shown());
+    assert_lands(&mut rt, "tags-clear closing More categories");
+
+    // Empty tag filter -> expenses/tags-empty-clear lands with unlanded == 0.
+    rt.update(|s, _| {
+        s.toggle_tag_filter("conference");
+        s.toggle_tag_filter("vacation 2027");
+        s.set_tags_all(true);
+    });
+    frames(&mut rt, 30);
+    rt.state.unlanded = 0;
+    click_then_release(&mut rt, "expenses/tags-empty-clear");
+    assert!(!rt.state.expenses.tags.is_active());
+    assert_eq!(rt.state.unlanded, 0);
 }
