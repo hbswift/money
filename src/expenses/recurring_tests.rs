@@ -345,3 +345,25 @@ fn choosing_recurring_bills_again_keeps_undo() {
     frames(&mut rt, 3);
     assert_eq!(rt.state.data.pending_reminders(rt.state.today).first().map(|p| p.0), Some(water));
 }
+
+#[test]
+fn next_reminder_dates_align_under_the_heading_with_space_before_the_chevron() {
+    for size in [crate::shell::MIN_WINDOW_SIZE, crate::shell::WINDOW_SIZE] {
+        let mut app = App::scene(household(), Route::Expenses);
+        app.set_expenses_view(super::View::Recurring);
+        let mut rt = crate::rune_app().init(move || app).headless_runtime(size, rune::Env::new(false, 1.0));
+        rt.frame(0.0);
+        let all = rt.elements();
+        let right = |r: [f32; 4]| r[0] + r[2];
+        let heading = all.iter().find(|e| e.text.as_deref() == Some("Next reminder")).unwrap();
+        let key = format!("expenses/reminder-{}", reminder(&rt.state, "Municipal Water"));
+        let row = all.iter().position(|e| e.key.as_deref() == Some(&key)).unwrap();
+        let mut cells = all.iter().enumerate().rev().filter(|(_, e)| e.parent == Some(row));
+        let (slot, _) = cells.next().unwrap();
+        let (_, date) = cells.next().unwrap();
+        let arrow = all.iter().find(|e| e.parent == Some(slot)).unwrap();
+        assert!((right(date.rect) - right(heading.rect)).abs() < 0.5);
+        assert!(arrow.rect[0] - right(date.rect) >= 7.0, "{size:?}");
+        assert_eq!(right(arrow.rect), right(all[row].rect));
+    }
+}
