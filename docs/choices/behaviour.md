@@ -303,3 +303,15 @@ purpose):
   scenario actions are in a "…" menu. Overview's biggest changes leave out an account that
   was left blank in the latest snapshot (not recorded isn't zero). A month's spending bar is as
   tall as its total, refunds included.
+- Spending Flow and the Month period submenu: **Bars / Flow** and the chosen period are
+  session-only (`expenses::Ui`), never written to the book or `view_prefs`. Icons and colours
+  match category names ignoring case and outer spaces against the defaults plus Utilities
+  (reusing `ui::badges::category_icon`), falling back to the general Expenses icon and a series
+  colour so colour alone never tells categories apart. **Month** in Spending's period menu is a
+  scrollable submenu of months with bills plus the current month, newest first, represented as
+  `Choice::Dates` of a whole calendar month (`model::periods::whole_month`) so labels, titles
+  and the rest of Spending follow automatically; the menu tick sits on **Month**, not **Choose
+  dates…**. Ribbons share one points-per-cent scale on both ends (never inflating tiny
+  streams), with at most 8 rows under 682 pt, 9 at default width and 12 in roomy windows; the
+  overflow label shortens from "N more categories" to "N more" when the full phrase would
+  truncate.

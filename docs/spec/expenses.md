@@ -23,10 +23,23 @@ Tags dialog: rename, merge by renaming onto another, delete (the bills stay).
 **Expenses' three views** (phase 2 of item 14): a fixed row under the toolbar holds the
 switch **Spending / Budgets / Recurring bills** and the view's scope at its end (All spending
 / Utilities only; This month / This year / Grid). **Periods**: the year picker is a menu of
-calendar years, the last 12 months, the last 12 full months and Choose dates…; a calendar
-year keeps the year arithmetic; any other period shows its dates and what changes compare
-("Which dates are compared?"), every amount the full period's and only changes over the
-matched windows; the chart has one bucket per month the period touches. **Payees** is a tab
+calendar years, the last 12 months, the last 12 full months, **Month** (a submenu of months
+that have bills plus the current month, newest first, scrolling in small windows) and Choose
+dates…; a calendar year keeps the year arithmetic; any other period shows its dates and what
+changes compare ("Which dates are compared?"), every amount the full period's and only changes
+over the matched windows; the chart has one bucket per month the period touches. **Flow**: By
+category on Spending has a **Bars / Flow** switch (session-only, never saved; Bars stays the
+default). Flow takes the full width — the headline figures and By month step aside while the
+bill list stays below — and draws one total on the left splitting into ribbons on the right at
+one points-per-cent scale for both ends. Categories are ordered largest first (ties by name),
+matched by name to Money's category icons and colours; clicking a category filters the bills
+below, clicking Utilities splits into utility categories, and Escape steps back one level.
+Net-refund categories sit below the chart with "Before net refunds" on the left and "Total
+spent" at the bottom; when every category is net refund or net zero no ribbons are drawn. When
+more categories exist than fit, the last row folds the rest and opens them as a list; tag
+filters name the active tags under the total and count each matching bill once. Full keyboard
+navigation (Tab, arrows, Home/End, Return/Space, Escape) and VoiceOver labels read the total
+and each row once while hiding the ribbons. **Payees** is a tab
 beside Bills and Month by category: the period's bills grouped by payee (case and spaces
 ignored, blank as "No payee"), share, spent and the matched change, a search, and a row
 opening its bills under a payee chip. **Budgets**: a target per category per year, monthly or
