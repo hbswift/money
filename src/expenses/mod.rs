@@ -151,6 +151,8 @@ pub struct Ui {
     pub period: Option<Choice>,
     /// The period menu is open.
     pub period_menu: bool,
+    /// The Month submenu inside the period menu is open.
+    pub period_month_menu: bool,
     /// The last dates chosen in Choose dates, offered again when it reopens.
     pub last_dates: Option<Period>,
     /// The Choose dates dialog, while open.
@@ -231,6 +233,7 @@ impl Default for Ui {
             view: View::Spending,
             period: None,
             period_menu: false,
+            period_month_menu: false,
             last_dates: None,
             dates: None,
             period_info: false,
