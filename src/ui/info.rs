@@ -67,12 +67,11 @@ pub fn info_tip_rows<S: 'static>(
         .key(key.to_owned());
     let para = |p: &String| text(p.clone()).font(k.ty.ui).color(k.c.text_base).wrap().w_full();
     let small = |p: &String| text(p.clone()).font(k.ty.small).color(k.c.text_muted).wrap().w_full();
-    let rule = || rune::el().w_full().h(1.0).fill(k.c.border_weak);
     let mut body = col().w(346.0).gap(11.0)
         .child(text(about.to_owned()).font(super::theme::SECTION_TITLE).color(k.c.text_base).role("heading").wrap().w_full())
         .children(before.iter().map(para));
     if !rows.is_empty() {
-        body = body.child(rule());
+        body = body.child(super::theme::divider(k));
         let n = rows.len();
         for (i, (a, b)) in rows.iter().enumerate() {
             let strong = i + 1 == n;
@@ -83,7 +82,7 @@ pub fn info_tip_rows<S: 'static>(
                 .child(text(a.clone()).font(font).color(k.c.text_base).wrap().grow(1.0).w(0.0))
                 .child(text(b.clone()).font(super::theme::tabular(font)).color(ink).single_line()));
         }
-        if !after.is_empty() { body = body.child(rule()); }
+        if !after.is_empty() { body = body.child(super::theme::divider(k)); }
     }
     body = body.children(after.iter().map(small));
     Popover::new(format!("{key}/note"))

@@ -56,7 +56,7 @@ impl Layout {
         (normal + (large - normal) * width.min(height)).round()
     }
 
-    pub fn gap(self) -> f32 { self.size(20.0, 36.0) }
+    pub fn gap(self) -> f32 { self.size(super::theme::SECTION_GAP, 36.0) }
 
     /// How many whole rows a scrolling list shows: `least`, and in a window taller than the
     /// default one as many as leave what is under the list on the page too. Reading the layout

@@ -84,8 +84,7 @@ pub fn view(s: &App, k: &Kit, compact: bool, layout: crate::ui::Layout) -> El {
         let first = if unknown == 1 { "1 account has no entry.".to_owned() } else { format!("{unknown} accounts have no entry.") };
         let second = if split.known == 1 { "The total below covers only the account with an amount.".to_owned() } else { format!("The total below covers only the {} with amounts.", split.known) };
         let extra = if split.unrecorded > 0 { " A missing balance can\u{2019}t be split." } else { "" };
-        out = out.child(row().key("networth/saved/partial").w_full().gap(9.0).items_center().py(6.0).px(11.0).radius(10.0)
-            .fill(k.c.warning.bg).border(1.0, k.c.warning.border).role("status")
+        out = out.child(crate::ui::Banner::Warning.row(k, compact).key("networth/saved/partial")
             .child(icon(&icons::WARNING, 16.0).color(k.c.warning.fg))
             .child(text(format!("{first} {second}{extra}")).font(theme::body(13.0, 450.0, 19.0)).color(k.c.text_base).wrap().grow(1.0).w(0.0)));
     }

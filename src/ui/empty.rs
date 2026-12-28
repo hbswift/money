@@ -3,7 +3,7 @@
 use rune::{El, Icon, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, Kit};
 
-use super::theme::{SECTION_TITLE, card_fill};
+use super::theme::SECTION_TITLE;
 
 type Action = Box<dyn FnOnce(&Kit) -> El>;
 
@@ -115,14 +115,10 @@ impl EmptyState {
             body = body.child(row().pt(6.0).gap(10.0).children(self.before.map(|b| b(k))).children(self.action.map(|a| a(k))));
         }
         body = body.children(self.below);
-        col()
-            .w_full()
+        super::card(k)
             .items_center()
             .py(if self.short { 30.0 } else { 48.0 })
             .px(24.0)
-            .radius(k.radius.lg)
-            .fill(card_fill(k))
-            .border(1.0, k.c.border_weak)
             .child(body)
     }
 }

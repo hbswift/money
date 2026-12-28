@@ -1,11 +1,11 @@
 //! Headline figures: a stat card and a delta badge.
 
-use rune::{El, Tx, col, icon, row, text};
+use rune::{El, Tx, icon, row, text};
 use rune_kit::Kit;
 
 use super::icons;
 use super::money::{MoneyText, percent};
-use super::theme::{FIGURE, card_fill, gain, loss, tabular};
+use super::theme::{FIGURE, gain, loss, tabular};
 use crate::model::Money;
 
 /// A change and its percent in a tinted pill: `↑ $1,204.00 · 2.1%`. Green when the change
@@ -103,13 +103,10 @@ impl StatCard {
             // Wraps rather than running out of a narrow card (three cards at the minimum width).
             foot = foot.child(text(c).font(k.ty.small).color(k.c.text_muted).wrap().shrink().min_w(0.0));
         }
-        let card = col()
+        let card = super::card(k)
             .gap(6.0)
-            .padding(16.0)
+            .padding(super::SECTION_PAD)
             .min_w(0.0)
-            .radius(k.radius.lg)
-            .fill(card_fill(k))
-            .border(1.0, k.c.border_weak)
             .label(format!("{}: {}", self.label, self.amount.format(&self.symbol)))
             .child(text(self.label).font(k.ty.ui_medium).color(k.c.text_muted).single_line().truncate())
             .child({

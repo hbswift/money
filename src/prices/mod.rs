@@ -29,7 +29,7 @@ mod decimal_tests;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use rune::{El, Tx, col, icon, row, text};
+use rune::{El, Tx, col, icon, text};
 use rune_kit::{Field, Kit, Select, SelectAppearance, SelectOption, SelectState};
 
 pub use source::Source;
@@ -362,17 +362,7 @@ pub fn banner(s: &App, k: &Kit) -> Option<El> {
         lines = lines.child(text(n).font(k.ty.ui).color(k.c.text_muted).wrap());
     }
     Some(
-        row()
-            .key("prices/banner")
-            .w_full()
-            .gap(10.0)
-            .px(16.0)
-            .py(10.0)
-            .items_start()
-            .radius(k.radius.lg)
-            .fill(crate::ui::theme::card_fill(k))
-            .border(1.0, k.c.border_weak)
-            .role("status")
+        crate::ui::Banner::Info.row(k, false).key("prices/banner").items_start()
             .child(icon(glyph, 16.0).color(ink).mt(2.0))
             .child(lines)
             .children(actions),

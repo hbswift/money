@@ -62,7 +62,7 @@ pub use empty::EmptyState;
 #[allow(unused_imports)]
 pub use money::{headline, headline_label, MoneyText, owed_words, owed_words_whole, percent};
 pub use password::{PasswordDraft, PasswordInput, username};
-pub use page::{SECTION_PAD, card, page, page_gapped, page_width, section};
+pub use page::{Banner, SECTION_PAD, VIEW_ROW_BOTTOM, card, form_group, form_row, page, page_gapped, page_width, section, section_body_width, strip};
 pub use toolbar::{Screen, TopBar, view_row};
 pub use stat::{ChangeText, DeltaBadge, StatCard};
 #[allow(unused_imports)]

@@ -57,7 +57,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
 
     let stats = row()
         .w_full()
-        .gap(16.0)
+        .gap(theme::TILE_GAP)
         .child(
             StatCard::new("Net worth", units(412_345), sym)
                 .delta(DeltaBadge::new(units(8_120), Some(0.0201), sym))
@@ -199,6 +199,14 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         .child(buttons::build_danger(buttons::form_danger("Delete account"), k).key("gallery/btn-danger-form"))
         .child(buttons::build_danger_solid(Button::new("Replace snapshot"), k).key("gallery/btn-danger-solid"));
 
+    let notices = col().w_full().gap(8.0)
+        .child(super::Banner::Info.row(k, false).key("gallery/status")
+            .child(rune::icon(&icons::INFO, 16.0).color(k.c.icon_muted).a11y_hidden())
+            .child(text("Balances updated today.").font(k.ty.ui).color(k.c.text_base)))
+        .child(super::Banner::Warning.row(k, true).key("gallery/warning")
+            .child(rune::icon(&icons::WARNING, 16.0).color(k.c.warning.fg).a11y_hidden())
+            .child(text("This replaces the balances saved for today.").font(k.ty.ui).color(k.c.text_base).wrap().shrink()));
+
     ConfirmDialog::new(
         "gallery/confirm",
         "Delete this snapshot?",
@@ -217,6 +225,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         [
             stats,
             section(k, "gallery/buttons", "Buttons", None, btns),
+            notices,
             section(k, "gallery/money", "Amounts", Some(headline), money),
             section(k, "gallery/form", "Inputs", None, form),
             section(k, "gallery/charts", "Charts", None, charts),

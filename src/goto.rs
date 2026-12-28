@@ -300,7 +300,7 @@ pub fn view(s: &App, cx: &Cx<App>, k: &Kit, layer: &mut Vec<El>) {
         // The field keeps the focus whatever is pressed in the panel.
         .preserve_focus_on_press(true)
         .child(row().w_full().px(10.0).on_key_preview(on_key).child(input))
-        .child(el().w_full().h(1.0).fill(k.c.border_weak).a11y_hidden())
+        .child(crate::ui::theme::divider(k))
         .child(list);
     rune_kit::headless::Dialog::new("goto").open(true).modal(true).click_outside(true)
         .label("Go to")

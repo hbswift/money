@@ -106,17 +106,7 @@ pub fn banner(s: &App, k: &Kit, width: f32) -> Option<El> {
     } else {
         format!("{READ_ONLY} {overdue} payments haven\u{2019}t been recorded. Open this book in a newer Money.")
     };
-    let line = row()
-        .key("books/newer")
-        .w_full()
-        .gap(9.0)
-        .px(13.0)
-        .py(11.0)
-        .items_center()
-        .radius(10.0)
-        .fill(k.c.warning.bg)
-        .border(1.0, k.c.warning.border)
-        .role("alert")
+    let line = crate::ui::Banner::Warning.row(k, false).key("books/newer").role("alert")
         .child(icon(&icons::WARNING, 16.0).color(k.c.warning.fg))
         .child(
             col()
@@ -128,7 +118,7 @@ pub fn banner(s: &App, k: &Kit, width: f32) -> Option<El> {
                 .children(exported(s, k)),
         )
         .child(export_button(k, "books/newer/export"));
-    Some(col().w_full().items_center().px(theme::PAGE_PAD).pt(4.0).pb(10.0).child(line.max_w(width)))
+    Some(crate::ui::strip(width, [line]))
 }
 
 /// In place of a newer book's screens when this build can't read it.

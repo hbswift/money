@@ -206,9 +206,12 @@ pub fn strip(s: &App, k: &Kit, width: f32) -> Option<El> {
     };
     let failed = strip == Strip::Failed;
     let (mark, ink) = if failed { (&icons::WARNING, k.c.warning.fg) } else { (&icons::OK_CIRCLE, k.c.success.fg) };
-    let line = row().key("updates/strip").w_full().max_w(width).gap(10.0).px(16.0).py(8.0).items_center().radius(k.radius.md);
-    let line = if failed { line.fill(k.c.warning.bg).border(1.0, k.c.warning.border).role("alert") } else { line.fill(theme::tint(k)).role("status") };
-    let line = line
+    let line = if failed {
+        crate::ui::Banner::Warning.row(k, false).role("alert")
+    } else {
+        crate::ui::Banner::Info.row(k, false)
+    };
+    let line = line.key("updates/strip")
         .child(icon(mark, 17.0).color(ink))
         .child(text(words).font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).shrink().min_w(0.0))
         .children(act.map(|label| {
@@ -228,7 +231,7 @@ pub fn strip(s: &App, k: &Kit, width: f32) -> Option<El> {
                 .build(k)
                 .key("updates/strip/dismiss"),
         );
-    Some(col().w_full().items_center().px(theme::PAGE_PAD).pt(4.0).pb(10.0).child(line))
+    Some(crate::ui::strip(width, [line]))
 }
 
 /// The whole window while the installer is started: no balances, nothing to press.

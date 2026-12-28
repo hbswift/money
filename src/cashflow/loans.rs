@@ -50,13 +50,12 @@ pub fn gap_note(s: &App, k: &Kit, debt: AccountId, month: Date, inside: bool) ->
 }
 
 fn callout(k: &Kit, warning: bool, words: &str, trailing: Option<El>, compact: bool) -> El {
-    let (fill, border, ink, glyph) = if warning {
-        (k.c.warning.bg, k.c.warning.border, k.c.warning.fg, &icons::WARNING)
+    let (banner, ink, glyph) = if warning {
+        (crate::ui::Banner::Warning, k.c.warning.fg, &icons::WARNING)
     } else {
-        (theme::tint(k), k.c.border_weak, k.c.icon_muted, &icons::INFO)
+        (crate::ui::Banner::Info, k.c.icon_muted, &icons::INFO)
     };
-    row().w_full().gap(9.0).items_center().flex_wrap()
-        .py(if compact { 6.0 } else { 8.0 }).px(if compact { 9.0 } else { 12.0 }).radius(10.0).fill(fill).border(1.0, border)
+    banner.row(k, compact).flex_wrap()
         .role(if warning { "alert" } else { "status" })
         .child(rune::icon(glyph, 16.0).color(ink))
         .child(text(words.to_owned()).font(theme::body(13.0, 450.0, 19.0)).color(k.c.text_base).wrap().grow(1.0).w(0.0).min_w(160.0))

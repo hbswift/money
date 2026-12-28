@@ -473,7 +473,7 @@ fn totals_column(k: &Kit, layout: crate::ui::Layout, key: &str, figures: impl In
     let mut column = crate::ui::card(k).key(key.to_owned()).padding(layout.gap()).gap(layout.gap());
     for (i, figure) in figures.into_iter().enumerate() {
         if i > 0 {
-            column = column.child(rune::el().w_full().h(1.0).fill(k.c.border_weak).a11y_hidden());
+            column = column.child(crate::ui::theme::divider(k));
         }
         column = column.child(figure);
     }
