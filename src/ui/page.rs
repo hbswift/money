@@ -4,16 +4,18 @@ use rune::{El, ScrollSpec, Shadow, col, row, text};
 use rune_kit::Kit;
 
 use super::layout::{LIST_MAX, Layout};
-use super::theme::{PAGE_PAD, SECTION_GAP, SECTION_TITLE, card_fill};
+use super::theme::{self, PAGE_PAD, SECTION_GAP, SECTION_TITLE, card_fill};
 
 /// Padding inside a [`section`] card.
 pub const SECTION_PAD: f32 = 16.0;
 
-/// About how wide a [`section`]'s body is in a window `window_w` wide with a sidebar
-/// `sidebar_w` wide (0 when hidden): for a view that changes what it shows when space is short
-/// (a wide table that will scroll sideways). Within a few points; don't lay out to it exactly.
-pub fn section_body_width(window_w: f32, sidebar_w: f32) -> f32 {
-    page_width(window_w, sidebar_w) - 2.0 * (SECTION_PAD + 1.0)
+/// The fixed row and scrollable page share one section gap under the tabs.
+pub const VIEW_ROW_BOTTOM: f32 = 6.0;
+pub const PAGE_TOP: f32 = SECTION_GAP - VIEW_ROW_BOTTOM;
+
+/// Rune paints the card outline inside its bounds without taking space from the body.
+pub fn section_body_width(width: f32) -> f32 {
+    width - 2.0 * SECTION_PAD
 }
 
 /// How wide a single-column page's content is in a window `window_w` wide with a sidebar `sidebar_w` wide.
@@ -47,7 +49,7 @@ fn frame(k: &Kit, layout: Layout, key: &str, gap: f32, limit: f32, children: imp
         .w_full()
         .max_w(layout.frame_max())
         .px(PAGE_PAD)
-        .pt(14.0)
+        .pt(PAGE_TOP)
         .pb(PAGE_PAD)
         .child(col().w_full().max_w(limit).gap(gap).children(children));
     k.scroll_bar(
@@ -88,4 +90,51 @@ pub fn card(k: &Kit) -> El {
     col().w_full().radius(k.radius.lg).fill(card_fill(k)).border(1.0, k.c.border_weak)
         .box_shadow(Shadow { y: 1.0, blur: 2.0, color: ink.alpha(0.055), ..Default::default() })
         .box_shadow(Shadow { y: 5.0, blur: 15.0, color: ink.alpha(0.045), ..Default::default() })
+}
+
+/// A flat group inside a dialog. Only the enclosing dialog casts a shadow.
+pub fn form_group(k: &Kit) -> El {
+    col().w_full().px(SECTION_PAD).radius(14.0).fill(card_fill(k)).border(1.0, k.c.border_weak)
+}
+
+pub fn form_row(k: &Kit, label: &str, value: El, error: Option<&str>, last: bool) -> El {
+    let line = row().w_full().gap(8.0).min_h(49.0).items_center()
+        .child(text(label.to_owned()).font(theme::body(14.0, 450.0, 19.0)).color(k.c.text_muted))
+        .child(col().grow(1.0).w(0.0).min_w(0.0).items_end().child(value));
+    // Changing an input's ancestor path when an error appears costs it keyboard focus.
+    let group = col().w_full().child(line).children(error.map(|message| {
+        row().w_full().justify_end().pb(6.0)
+            .child(text(message.to_owned()).font(k.ty.small).color(k.c.danger.fg).wrap().role("alert"))
+    }));
+    theme::row_rule(k, group, last)
+}
+
+/// Banner colour communicates severity. The caller decides whether to interrupt with an alert.
+pub enum Banner {
+    Info,
+    Warning,
+    Error,
+}
+
+impl Banner {
+    pub fn row(self, k: &Kit, compact: bool) -> El {
+        self.surface(k, row().items_center(), compact)
+    }
+
+    pub fn surface(self, k: &Kit, container: El, compact: bool) -> El {
+        let (fill, edge) = match self {
+            Self::Info => (theme::tint(k), k.c.border_weak),
+            Self::Warning => (k.c.warning.bg, k.c.warning.border),
+            Self::Error => (k.c.danger.bg, k.c.danger.border),
+        };
+        let (x, y, gap) = if compact { (12.0, 8.0, 8.0) } else { (SECTION_PAD, 10.0, 10.0) };
+        container.w_full().px(x).py(y).gap(gap).radius(k.radius.md)
+            .fill(fill).border(1.0, edge).role("status")
+    }
+}
+
+/// Keep fixed notices inside the same gutters and width cap as the tabs and page.
+pub fn strip(width: f32, lines: impl IntoIterator<Item = El>) -> El {
+    col().w_full().items_center().px(PAGE_PAD).pt(4.0).pb(10.0).gap(8.0)
+        .children(lines.into_iter().map(|line| line.max_w(width)))
 }

@@ -106,7 +106,6 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, layout: crate::ui::Layout, re
 
     let debt_line = report.debt_summary(sym);
 
-    let rule = || el().w_full().h(1.0).fill(k.c.border_weak).a11y_hidden();
     let credit = super::credit::band(s, k, layout, report.date);
 
     let tiers = tier_strip(s, k, layer, report, layout, !is_latest, &debt_line);
@@ -120,7 +119,7 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, layout: crate::ui::Layout, re
             .child(text(debt_line).font(k.ty.ui).color(k.c.text_base).wrap())
             .child(text(report.customized_label()).font(k.ty.small).color(k.c.text_muted));
         let left = figures.child(tiers).child(policy)
-            .children(credit.map(|band| col().w_full().gap(layout.gap()).child(rule()).child(band)));
+            .children(credit.map(|band| col().w_full().gap(layout.gap()).child(theme::divider(k)).child(band)));
         let right = asset_breakdown(s, k, layer, report, layout, compact);
         return sections.gap(layout.gap()).child(layout.columns(left, left_w, right));
     }
@@ -138,9 +137,9 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, layout: crate::ui::Layout, re
     }
     sections = sections.child(policy_row);
 
-    sections = sections.child(rule());
+    sections = sections.child(theme::divider(k));
     if let Some(band) = credit {
-        sections = sections.child(band.py(if compact { 5.0 } else { 6.0 })).child(rule());
+        sections = sections.child(band.py(if compact { 5.0 } else { 6.0 })).child(theme::divider(k));
     }
 
     // Asset class breakdown (or empty state when no positive assets).
@@ -159,18 +158,7 @@ pub(super) fn missing_notice(s: &App, k: &Kit, report: &OverviewReport, compact:
     } else {
         format!("{} accounts have no balance on {}. All three figures leave them out.", report.missing_active.len(), report.date.short())
     };
-    let mut strip = row()
-        .key("networth/overview/missing-notice")
-        .w_full()
-        .gap(9.0)
-        .items_center()
-        .flex_wrap()
-        .py(if compact { 4.0 } else { 9.0 })
-        .px(12.0)
-        .radius(10.0)
-        .fill(k.c.warning.bg)
-        .border(1.0, k.c.warning.border)
-        .role("status")
+    let mut strip = crate::ui::Banner::Warning.row(k, compact).key("networth/overview/missing-notice").flex_wrap()
         .child(icon(&icons::WARNING, 16.0).color(k.c.warning.fg).a11y_hidden())
         .child(text(msg).font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).w(0.0).min_w(160.0));
     if !s.read_only() {
@@ -197,17 +185,7 @@ fn archived_notice(s: &App, k: &Kit, report: &OverviewReport, compact: bool) -> 
         format!("{} archived accounts still count on {}.", report.archived_recorded.len(), report.date.short())
     };
     Some(
-        row()
-            .key("networth/overview/archived-notice")
-            .w_full()
-            .gap(9.0)
-            .items_center()
-            .py(if compact { 6.0 } else { 9.0 })
-            .px(12.0)
-            .radius(10.0)
-            .fill(theme::tint(k))
-            .border(1.0, k.c.border_weak)
-            .role("status")
+        crate::ui::Banner::Info.row(k, compact).key("networth/overview/archived-notice")
             .child(icon(&icons::INFO, 15.0).color(k.c.icon_muted).a11y_hidden())
             .child(text(msg).font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).w(0.0)),
     )
@@ -339,15 +317,14 @@ fn tier_strip(
     };
 
     if stacked {
-        let hsep = || el().w_full().h(1.0).fill(k.c.border_weak).a11y_hidden();
         return col()
             .key("networth/overview/tiers")
             .w_full()
             .gap(layout.size(6.0, 27.0))
             .child(tile(Tier::Liquid, "networth/overview/liquid"))
-            .child(hsep())
+            .child(theme::divider(k))
             .child(tile(Tier::Investable, "networth/overview/investable"))
-            .child(hsep())
+            .child(theme::divider(k))
             .child(third);
     }
 

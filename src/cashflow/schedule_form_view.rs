@@ -91,17 +91,7 @@ fn schedule_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ScheduleForm) {
                         ),
                     };
                     pay_block = pay_block.child(
-                        row()
-                            .key("cashflow/schedule/pay-changed")
-                            .w_full()
-                            .gap(8.0)
-                            .px(11.0)
-                            .py(8.0)
-                            .items_center()
-                            .radius(10.0)
-                            .fill(k.c.warning.bg)
-                            .border(1.0, k.c.warning.border)
-                            .role("status")
+                        crate::ui::Banner::Warning.row(k, true).key("cashflow/schedule/pay-changed")
                             .child(rune::icon(&icons::INFO, 15.0).color(k.c.warning.fg).a11y_hidden())
                             .child(text(msg).font(k.ty.small_medium).color(k.c.text_base).wrap().grow(1.0).w(0.0))
                             .child(unlink),

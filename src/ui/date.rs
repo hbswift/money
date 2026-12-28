@@ -69,7 +69,7 @@ impl<'a> DateInput<'a> {
     }
 
     /// In a form row, show a short date until its editing segments have
-    /// focus. Keep the same accessible field and calendar button throughout.
+    /// focus. For a plain date, pass the error to `form_row` so it gets the full width.
     pub fn inline(mut self, boxed: bool) -> Self {
         self.inline = Some(boxed);
         self
@@ -181,7 +181,7 @@ impl<'a> DateInput<'a> {
                     face.justify_end().child(short).child(calendar)
                 });
             }
-            if let Some(error) = &self.draft.error {
+            if boxed && let Some(error) = &self.draft.error {
                 control = control.child(text(error.clone()).font(k.ty.small).color(k.c.danger.fg).wrap().role("alert"));
             }
             return control;

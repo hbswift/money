@@ -117,17 +117,7 @@ fn screen(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
 /// A warning strip above the screen for [`App::notice`].
 fn notice(s: &App, k: &Kit, message: &str) -> El {
     let ink = k.c.warning.fg;
-    row()
-        .key("notice")
-        .w_full()
-        .gap(10.0)
-        .px(16.0)
-        .py(10.0)
-        .items_center()
-        .fill(k.c.warning.bg)
-        .border(1.0, k.c.warning.border)
-        .radius(k.radius.md)
-        .role("alert")
+    crate::ui::Banner::Warning.row(k, false).key("notice").role("alert")
         .child(icon(&icons::WARNING, 16.0).color(ink))
         .child(text(message.to_owned()).font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).shrink().min_w(0.0))
         .children((s.save_error.is_some() && s.saves()).then(|| {
@@ -152,14 +142,13 @@ fn notice_strip(s: &App, k: &Kit, width: f32) -> Option<El> {
     }
     if message.is_empty() { return None; }
     let n = &message;
-    Some(col().w_full().items_center().px(theme::PAGE_PAD).pt(4.0).pb(10.0).child(notice(s, k, n).max_w(width)))
+    Some(crate::ui::strip(width, [notice(s, k, n)]))
 }
 
 /// "Exported 232 bills to Home - Bills - 2026.csv." with Show in Finder, after a CSV export.
 fn csv_done(s: &App, k: &Kit, width: f32) -> Option<El> {
     let (words, path) = s.csv.done.clone()?;
-    let strip = row().key("csv-done").w_full().max_w(width).gap(10.0).px(16.0).py(8.0).items_center()
-        .fill(theme::tint(k)).radius(k.radius.md).role("status")
+    let strip = crate::ui::Banner::Info.row(k, false).key("csv-done")
         .child(text(words).font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).shrink().min_w(0.0))
         .child(crate::ui::buttons::section_action("Show in Finder").on_press(move |s: &mut App, tx: &mut Tx| {
             if let Err(e) = tx.reveal_path(&path) {
@@ -168,7 +157,7 @@ fn csv_done(s: &App, k: &Kit, width: f32) -> Option<El> {
         }).build(k).key("csv-done/reveal"))
         .child(IconButton::new(k.glyph.close).variant(IconButtonVariant::GhostMuted).label("Dismiss")
             .on_press(|s: &mut App, _: &mut Tx| s.csv.done = None).build(k).key("csv-done/dismiss"));
-    Some(col().w_full().items_center().px(theme::PAGE_PAD).pt(4.0).pb(10.0).child(strip))
+    Some(crate::ui::strip(width, [strip]))
 }
 
 fn sidebar_toggle(k: &Kit, open: bool) -> El {
@@ -191,7 +180,7 @@ fn sidebar_toggle(k: &Kit, open: bool) -> El {
 fn toolbar(s: &App, k: &Kit, layer: &mut Vec<El>, mut bar: TopBar, layout: Layout, available: f32, inset: f32) -> (Toolbar, Option<El>) {
     // A screen's own fixed row sits under the toolbar at every size, before any controls
     // the room test moves down.
-    let fixed = bar.row.take().map(|r| col().key("view-row").w_full().items_center().px(theme::PAGE_PAD).pb(6.0)
+    let fixed = bar.row.take().map(|r| col().key("view-row").w_full().items_center().px(theme::PAGE_PAD).pb(crate::ui::VIEW_ROW_BOTTOM)
         .child(r.w_full().min_h(30.0).max_w(layout.content_max())));
     // Toolbar slots are pinned to the pane, while the fixed row and
     // page centre themselves. Keep actions inside the same margins.
@@ -264,7 +253,7 @@ fn toolbar(s: &App, k: &Kit, layer: &mut Vec<El>, mut bar: TopBar, layout: Layou
         }
     }
     let below = (!below.is_empty()).then(|| row().key("scope-row").w_full().gap(8.0).items_center()
-        .flex_wrap().px(theme::PAGE_PAD).pb(6.0).children(below));
+        .flex_wrap().px(theme::PAGE_PAD).pb(crate::ui::VIEW_ROW_BOTTOM).children(below));
     let rows: Vec<El> = fixed.into_iter().chain(below).collect();
     let below = (!rows.is_empty()).then(|| col().w_full().children(rows));
     (t, below)

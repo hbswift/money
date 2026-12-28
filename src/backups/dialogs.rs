@@ -197,17 +197,7 @@ fn readable(s: &App, k: &Kit, layer: &mut Vec<El>) {
             }
         }
         body = body.child(
-            row()
-                .key("backups/readable/elsewhere")
-                .w_full()
-                .gap(9.0)
-                .px(13.0)
-                .py(11.0)
-                .items_start()
-                .radius(10.0)
-                .fill(k.c.warning.bg)
-                .border(1.0, k.c.warning.border)
-                .role("status")
+            crate::ui::Banner::Warning.row(k, true).key("backups/readable/elsewhere").items_start()
                 .child(icon(&icons::WARNING, 16.0).color(k.c.warning.fg).mt(2.0))
                 .child(col().grow(1.0).shrink().min_w(0.0).gap(4.0).child(text("Other copies stay readable").font(k.ty.ui_medium).color(k.c.text_base)).child(lines)),
         );

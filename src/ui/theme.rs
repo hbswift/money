@@ -5,7 +5,7 @@
 //! `k.ty` or the styles here, never raw colours. Gains are `gain(k)`, losses `loss(k)`; they are
 //! also the kit's `success`/`danger` roles, so kit components (Callout, Badge) agree.
 
-use rune::{Color, Shadow, TextStyle};
+use rune::{Color, El, Shadow, TextStyle, col, el};
 use rune_kit::{ButtonMetrics, DialogMetrics, SegmentedMetrics};
 use rune_kit::{Kit, PaletteSeed, StateColors};
 
@@ -266,6 +266,31 @@ pub const FIGURE: TextStyle = tabular(display(26.0));
 
 pub const PAGE_PAD: f32 = 31.0;
 pub const SECTION_GAP: f32 = 20.0;
+pub const TILE_GAP: f32 = 16.0;
+pub const GROUP_PAD: f32 = 24.0;
+pub const GROUP_TOP: f32 = 18.0;
+pub const INSET_PAD: f32 = 20.0;
+
+/// Related inputs sit on a recessed surface, with the controls one step lighter.
+pub fn inset_panel(k: &Kit) -> El {
+    col().w_full().padding(INSET_PAD).radius(k.radius.lg).fill(tint(k))
+}
+
+pub fn inset_controls(k: &Kit) -> Kit {
+    let mut controls = k.clone();
+    controls.c.bg_base = pair(k, "#ffffff", "#303f55");
+    controls
+}
+
+/// A rule between blocks occupies space. Within a list it paints inside the row instead.
+pub fn divider(k: &Kit) -> El {
+    el().w_full().h(1.0).fill(k.c.border_weak).a11y_hidden()
+}
+
+pub fn row_rule(k: &Kit, row: El, last: bool) -> El {
+    if last { return row; }
+    row.border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
+}
 
 pub fn card_fill(k: &Kit) -> Color { pair(k, "#ffffff", "#263244") }
 pub fn tint(k: &Kit) -> Color { pair(k, "#f6f8fb", "#273448") }

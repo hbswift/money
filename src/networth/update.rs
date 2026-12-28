@@ -260,16 +260,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
 /// "Saving replaces the snapshot already on this date", shown before the user saves.
 fn replace_warning(k: &Kit, on: Date) -> El {
     let ink = k.c.warning.fg;
-    row()
-        .key("networth/update/replaces")
-        .w_full()
-        .gap(8.0)
-        .px(12.0)
-        .py(8.0)
-        .items_center()
-        .radius(k.radius.md)
-        .fill(k.c.warning.bg)
-        .role("status")
+    crate::ui::Banner::Warning.row(k, true).key("networth/update/replaces")
         .child(icon(&icons::WARNING, 16.0).color(ink))
         .child(
             text(format!("There's already a snapshot on {}. Saving replaces its balances and note.", on.short()))

@@ -8,7 +8,7 @@ use rune_kit::{Button, ButtonVariant, ControlSize, Kit, TextInput};
 use crate::app::App;
 use crate::model::income::{DuplicateMatch, ReceiptInput};
 use crate::model::{Date, Money, ReceiptId, payees};
-use crate::ui::{AmountDraft, ConfirmDialog, DateDraft, DateInput, FormDialog, TextDraft, leading_symbol, symbol_before, theme};
+use crate::ui::{AmountDraft, ConfirmDialog, DateDraft, DateInput, FormDialog, TextDraft, form_group, form_row, leading_symbol, symbol_before, theme};
 
 const HELP: &str = "Enter what arrived after deductions.";
 const FROM_PAY: &str = "Pay\u{2019}s take-home per payday. Check it against what arrived.";
@@ -193,16 +193,6 @@ fn detail(k: &Kit, entry: &TextDraft, label: &str, key: &str, get: fn(&mut Recei
         .build(k).key(key.to_owned()).mr(-8.0)
 }
 
-fn line(k: &Kit, label: &str, value: El, error: Option<&String>, last: bool) -> El {
-    let mut l = col().w_full().child(row().w_full().gap(8.0).min_h(49.0).items_center()
-        .child(text(label.to_owned()).font(theme::body(14.0, 450.0, 19.0)).color(k.c.text_muted))
-        .child(col().grow(1.0).w(0.0).min_w(0.0).items_end().child(value)));
-    if let Some(e) = error {
-        l = l.child(row().w_full().justify_end().pb(6.0).child(text(e.clone()).font(k.ty.small).color(k.c.danger.fg).role("alert")));
-    }
-    if last { l } else { l.border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak) }
-}
-
 pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
     // Suppress the backmost form dialog while a confirmation sits in front of it (94, 95, 121).
     let confirming = s.cashflow.duplicate.is_some() || s.cashflow.delete.is_some();
@@ -331,10 +321,10 @@ fn receipt_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ReceiptForm) {
             ui.form.as_mut().map_or(&mut ui.closed_date, |f| &mut f.date)
         }, |s| { s.save_receipt(false, false); });
     let sources = super::source_input::shown(s, f);
-    let details = col().w_full().px(15.0).radius(14.0).fill(theme::card_fill(k)).border(1.0, k.c.border_weak)
-        .child(line(k, "Source", source_field(k, f, &sources), f.source.error.as_ref(), false))
-        .child(line(k, "Date", date, None, false))
-        .child(line(k, "Note", detail(k, &f.note, "Note", "cashflow/receipt/note", |f| &mut f.note), f.note.error.as_ref(), true));
+    let details = form_group(k)
+        .child(form_row(k, "Source", source_field(k, f, &sources), f.source.error.as_deref(), false))
+        .child(form_row(k, "Date", date, f.date.error.as_deref(), false))
+        .child(form_row(k, "Note", detail(k, &f.note, "Note", "cashflow/receipt/note", |f| &mut f.note), f.note.error.as_deref(), true));
     let mut d = FormDialog::new("cashflow/receipt", if editing { "Edit income" } else { "Add income" })
         .in_book(s, k).width(462.0).open(true)
         .field(top).field(details.mb(if from_schedule { 2.0 } else { 8.0 }));

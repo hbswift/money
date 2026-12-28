@@ -188,17 +188,7 @@ pub fn stale_reminder(s: &App, k: &Kit) -> Option<El> {
         .build(k)
         .key("overview/stale-update");
     Some(
-        row()
-            .key("overview/stale")
-            .w_full()
-            .gap(10.0)
-            .px(16.0)
-            .py(10.0)
-            .items_center()
-            .fill(k.c.warning.bg)
-            .border(1.0, k.c.warning.border)
-            .radius(k.radius.md)
-            .role("status")
+        crate::ui::Banner::Warning.row(k, false).key("overview/stale")
             .child(icon(&icons::WARNING, 16.0).color(k.c.warning.fg))
             .child(text(msg).font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).shrink().min_w(0.0))
             .child(go),

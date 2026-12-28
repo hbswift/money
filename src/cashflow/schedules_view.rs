@@ -126,17 +126,7 @@ pub fn page(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> Vec<El> {
             format!("{pending} scheduled payments may already be in Income.")
         };
         out.push(
-            row()
-                .key("cashflow/schedules/pending")
-                .w_full()
-                .gap(10.0)
-                .px(if compact { 10.0 } else { 12.0 })
-                .py(if compact { 6.0 } else { 8.0 })
-                .items_center()
-                .radius(10.0)
-                .fill(theme::tint(k))
-                .border(1.0, k.c.border_weak)
-                .role("status")
+            crate::ui::Banner::Info.row(k, compact).key("cashflow/schedules/pending")
                 .child(icon(&icons::INFO, 16.0).color(k.c.icon_muted).a11y_hidden())
                 .child(text(words).font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).w(0.0))
                 .child(

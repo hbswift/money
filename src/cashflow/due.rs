@@ -10,7 +10,7 @@ use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 
 use crate::app::{App, Route};
 use crate::model::{IncomeScheduleId, ReceiptId};
-use crate::ui::{icons, theme};
+use crate::ui::icons;
 
 /// Session-only notice for scheduled payments recorded or needing attention.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -204,9 +204,6 @@ pub fn notice_strip(s: &App, k: &Kit, compact: bool, width: f32) -> Option<El> {
     let notice = s.cashflow.recorded_notice.as_ref()?;
     let surviving = notice.surviving_ids(&s.data);
     let pending_count = if notice.show_pending { s.data.all_pending_matches().len() } else { 0 };
-    let pad_y = if compact { 7.0 } else { 11.0 };
-    let pad_x = if compact { 10.0 } else { 13.0 };
-
     let mut strips: Vec<El> = Vec::new();
     if !surviving.is_empty() {
         let n = surviving.len();
@@ -235,19 +232,7 @@ pub fn notice_strip(s: &App, k: &Kit, compact: bool, width: f32) -> Option<El> {
             .build(k)
             .key("cashflow/recorded/dismiss");
         strips.push(
-            row()
-                .key("cashflow/recorded")
-                .w_full()
-                .max_w(width)
-                .gap(10.0)
-                .px(pad_x)
-                .py(pad_y)
-                .items_center()
-                .flex_wrap()
-                .radius(10.0)
-                .fill(theme::tint(k))
-                .border(1.0, k.c.border_weak)
-                .role("status")
+            crate::ui::Banner::Info.row(k, compact).key("cashflow/recorded").flex_wrap()
                 .child(icon(&icons::INFO, 16.0).color(k.c.icon_muted).a11y_hidden())
                 .child(
                     col()
@@ -292,19 +277,7 @@ pub fn notice_strip(s: &App, k: &Kit, compact: bool, width: f32) -> Option<El> {
             .build(k)
             .key("cashflow/pending-notice/dismiss");
         strips.push(
-            row()
-                .key("cashflow/pending-notice")
-                .w_full()
-                .max_w(width)
-                .gap(10.0)
-                .px(pad_x)
-                .py(pad_y)
-                .items_center()
-                .flex_wrap()
-                .radius(10.0)
-                .fill(theme::tint(k))
-                .border(1.0, k.c.border_weak)
-                .role("status")
+            crate::ui::Banner::Info.row(k, compact).key("cashflow/pending-notice").flex_wrap()
                 .child(icon(&icons::INFO, 16.0).color(k.c.icon_muted).a11y_hidden())
                 .child(text(words).font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).w(0.0).min_w(180.0))
                 .child(row().gap(6.0).items_center().child(review).child(dismiss)),
@@ -346,19 +319,7 @@ pub fn notice_strip(s: &App, k: &Kit, compact: bool, width: f32) -> Option<El> {
                 .key("cashflow/invalid-schedule/edit")
         };
         strips.push(
-            row()
-                .key("cashflow/invalid-schedule")
-                .w_full()
-                .max_w(width)
-                .gap(10.0)
-                .px(pad_x)
-                .py(pad_y)
-                .items_center()
-                .flex_wrap()
-                .radius(10.0)
-                .fill(k.c.warning.bg)
-                .border(1.0, k.c.warning.border)
-                .role("alert")
+            crate::ui::Banner::Warning.row(k, compact).key("cashflow/invalid-schedule").flex_wrap().role("alert")
                 .child(icon(&icons::WARNING, 16.0).color(k.c.warning.fg).a11y_hidden())
                 .child(text(msg).font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).w(0.0).min_w(180.0))
                 .child(action_btn),
@@ -367,15 +328,6 @@ pub fn notice_strip(s: &App, k: &Kit, compact: bool, width: f32) -> Option<El> {
     if strips.is_empty() {
         return None;
     }
-    Some(
-        col()
-            .key("cashflow/recorded-strip")
-            .w_full()
-            .items_center()
-            .px(theme::PAGE_PAD)
-            .pt(if compact { 6.0 } else { 10.0 })
-            .pb(2.0)
-            .gap(8.0)
-            .children(strips),
-    )
+    Some(crate::ui::strip(width, strips).key("cashflow/recorded-strip")
+        .pt(if compact { 6.0 } else { 10.0 }).pb(2.0))
 }

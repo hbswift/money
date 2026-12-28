@@ -13,7 +13,7 @@ use super::summary::category_label;
 use super::tag_input::TagsDraft;
 use crate::app::App;
 use crate::model::{AccountId, Bill, BillId, CategoryId, Date, ReminderId};
-use crate::ui::{AmountDraft, ConfirmDialog, DateDraft, DateInput, FormDialog, TextDraft, badges, icons, leading_symbol, symbol_before, theme};
+use crate::ui::{AmountDraft, ConfirmDialog, DateDraft, DateInput, FormDialog, TextDraft, badges, icons, form_group, form_row, leading_symbol, symbol_before, theme};
 
 /// Where focus goes when the dialog opens and after each bill is added.
 pub const FIRST_FIELD: &str = "expenses/bill/category-trigger";
@@ -118,15 +118,11 @@ fn amount(s: &App, k: &Kit, f: &BillForm) -> El {
         .child(text("Amount").font(k.ty.ui_medium).color(k.c.text_muted))
         .child(input);
     if let Some(why) = &a.error {
-        line = line.child(error(k, why));
+        line = line.child(text(why.clone()).font(k.ty.small).color(k.c.danger.fg).wrap().role("alert"));
     } else if f.hint.is_some() || (a.edit.focused && a.edit.text.is_empty()) {
         line = line.child(text(help.to_owned()).font(k.ty.small).color(k.c.text_muted).wrap());
     }
     line
-}
-
-fn error(k: &Kit, message: &str) -> El {
-    text(message.to_owned()).font(k.ty.small).color(k.c.danger.fg).wrap().role("alert")
 }
 
 /// The field fills the row, including the space to the left of its value.
@@ -139,13 +135,6 @@ fn detail(k: &Kit, entry: &TextDraft, label: &str, placeholder: &str, key: &str,
         .plain().width(Some(270.0)).height(36.0).leading(el().w(space))
         .on_edit(move |s: &mut App| &mut get(form(s)).edit)
         .build(k).key(key).mr(-8.0)
-}
-
-fn line(k: &Kit, label: &str, value: El, last: bool) -> El {
-    let line = row().w_full().gap(8.0).min_h(49.0).items_center()
-        .child(text(label.to_owned()).font(theme::body(14.0, 450.0, 19.0)).color(k.c.text_muted))
-        .child(col().grow(1.0).w(0.0).min_w(0.0).items_end().child(value));
-    if last { line } else { line.border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak) }
 }
 
 /// The kit's standard option uses focus_highlight, which moves focus whenever a
@@ -224,21 +213,19 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         category_menu(k, layer, f, options, current.as_deref());
     }
     let select = select.build_trigger(&look).key(FIRST_FIELD).tab_index(1).max_w(280.0);
-    let mut category = col().items_end().gap(2.0).child(select);
-    if let Some(why) = &f.category_error { category = category.child(error(k, why)); }
     let payee = detail(k, &f.payee, "Payee", "Add a payee", "expenses/bill/payee", |f| &mut f.payee);
     let note = detail(k, &f.note, "Note", "Add a note", "expenses/bill/note", |f| &mut f.note);
     let (tags, tag_list) = super::tag_input::field(s, k, f);
-    let mut details = col().w_full().px(15.0).radius(14.0).fill(theme::card_fill(k)).border(1.0, k.c.border_weak)
-        .child(line(k, "Payee", payee, false))
-        .child(line(k, "Category", category, false));
+    let mut details = form_group(k)
+        .child(form_row(k, "Payee", payee, None, false))
+        .child(form_row(k, "Category", select, f.category_error.as_deref(), false));
     if let Some(debt) = debt_select(s, k, layer, f.debt, &f.debt_menu, false, "expenses/bill/debt", |s: &mut App| &mut form(s).debt_menu, |s: &mut App, id| form(s).debt = id) {
-        details = details.child(line(k, "Pays debt", debt.max_w(280.0), false));
+        details = details.child(form_row(k, "Pays debt", debt.max_w(280.0), None, false));
     }
     let details = details
-        .child(line(k, "Date", date, false))
-        .child(line(k, "Tags", tags, false))
-        .child(line(k, "Note", note, true));
+        .child(form_row(k, "Date", date, f.date.error.as_deref(), false))
+        .child(form_row(k, "Tags", tags, None, false))
+        .child(form_row(k, "Note", note, None, true));
     let editing = f.editing.is_some();
     let mut dialog = FormDialog::new("expenses/bill", if editing { "Edit bill" } else { "Add bill" })
         .open(true)
