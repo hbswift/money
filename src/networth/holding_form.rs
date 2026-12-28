@@ -332,7 +332,7 @@ fn after(s: &App, k: &Kit, f: &HoldingForm) -> El {
     let (words, warn) = if al.is_over() {
         (
             format!(
-                "{name}'s balance is {}; with this its holdings come to {}. You can {} it anyway: the account is marked over-allocated until its balance or its holdings are corrected, and net worth won't change.",
+                "{name} has a balance of {}. Holdings would total {}, leaving it over-allocated. You can {} it anyway. Net worth won't change.",
                 balance.format(sym),
                 al.allocated.format(sym),
                 if f.editing.is_some() { "save" } else { "add" }
@@ -342,12 +342,12 @@ fn after(s: &App, k: &Kit, f: &HoldingForm) -> El {
     } else {
         (format!("{name} after this: {} of {} left unallocated.", al.unallocated.format(sym), balance.format(sym)), false)
     };
-    let mut e = text(words).font(k.ty.ui).color(k.c.text_base).wrap().w_full();
-    if warn {
-        e = e.px(12.0).py(10.0).radius(k.radius.md).fill(k.c.warning.bg);
+    let note = text(words.clone()).font(k.ty.ui).wrap().w_full();
+    let e = if warn {
+        crate::ui::Banner::Warning.row(k, true).label(words).child(note.color(k.c.text_base).a11y_hidden())
     } else {
-        e = e.color(k.c.text_muted);
-    }
+        note.color(k.c.text_muted)
+    };
     e.key("networth/holding/after").role("status")
 }
 
@@ -391,7 +391,7 @@ fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &HoldingForm) {
                 f.shares.error = None;
                 tx.focus_when_shown(f.first_field(), false);
             })
-            .build(k)
+            .build(&crate::ui::theme::segments(k))
             .key("networth/holding/kind");
         d = d.field(Field::new().label("What it is").control(kind).build(k));
     }
@@ -412,7 +412,8 @@ fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &HoldingForm) {
         } else {
             "Optional. What it is worth today; a refresh replaces it with the quantity times the price.".to_owned()
         };
-        AmountField::new(&f.value, sym).label("Value today").help(help).key("networth/holding/value").build(k, |s: &mut App| &mut form(s).value)
+        let input = AmountField::new(&f.value, sym).label("Value today").help(help).key("networth/holding/value").build(k, |s: &mut App| &mut form(s).value);
+        col().w_full().gap(8.0).child(input).child(after(s, k, f))
     };
     let pair = |a: El, b: El| row().w_full().gap(12.0).items_start().child(col().grow(1.0).w(0.0).child(a)).child(col().grow(1.0).w(0.0).child(b));
     match f.kind {
@@ -459,7 +460,7 @@ fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &HoldingForm) {
                 .label("Weighed in")
                 .width(None)
                 .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| form(s).unit = if i == 1 { WeightUnit::Gram } else { WeightUnit::TroyOunce })
-                .build(k)
+                .build(&crate::ui::theme::segments(k))
                 .key("networth/holding/unit");
             let u = f.unit;
             let each = if u == WeightUnit::Gram { "a troy ounce (31.1 g)" } else { "a troy ounce" };
@@ -471,11 +472,10 @@ fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &HoldingForm) {
         }
         FormKind::Other => {
             let value = AmountField::new(&f.value, sym).label("Amount").key("networth/holding/value").build(k, |s: &mut App| &mut form(s).value);
-            d = d.field(name("Name", "Money market fund")).field(value);
+            d = d.field(name("Name", "Money market fund")).field(value).field(after(s, k, f));
         }
     }
     d = d.field(super::holding_cost::cost_field(s, k, f));
-    d = d.field(after(s, k, f));
     if editing {
         let remove = crate::ui::buttons::build_danger(
             crate::ui::buttons::form_danger("Remove holding")

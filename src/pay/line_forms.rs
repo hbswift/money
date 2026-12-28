@@ -279,7 +279,7 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .label("It is")
             .width(None)
             .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| line_form(s).percent = i == 0)
-            .build(k)
+            .build(&crate::ui::theme::segments(k))
             .key("pay/line-form/how");
         let value = if f.percent {
             LabeledInput::new(&f.rate, "Percent")
@@ -334,7 +334,7 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .label("It is")
             .width(None)
             .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| bonus_form(s).percent = i == 0)
-            .build(k)
+            .build(&crate::ui::theme::segments(k))
             .key("pay/bonus-form/how");
         let value = if f.percent {
             LabeledInput::new(&f.rate, "Percent of salary")
@@ -349,10 +349,10 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .label("Paid")
             .width(None)
             .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| bonus_form(s).once = i == 1)
-            .build(k)
+            .build(&crate::ui::theme::segments(k))
             .key("pay/bonus-form/when");
         let withholding = LabeledInput::new(&f.withholding, "Withheld, %")
-            .help(format!("What comes off the bonus itself. {} is the usual federal rate on a bonus.", pct(2_200)))
+            .help(format!("The usual federal withholding rate on a bonus is {}.", pct(2_200)))
             .key("pay/bonus-form/withholding")
             .build(k, |s: &mut App| &mut bonus_form(s).withholding);
         let mut tail = row().w_full().gap(12.0).items_start().child(col().grow(1.0).w(0.0).child(withholding));

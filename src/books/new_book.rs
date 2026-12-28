@@ -41,7 +41,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             }
         })))
         .field(optional_password(k, "books/new", true, &f.password, &f.again, |s: &mut App| &mut form(s).password, |s: &mut App| &mut form(s).again))
-        .field(file_line(k, "Starts empty, in its own file, ", &file_name(shown), ". Nothing is copied from your other books."))
+        .field(file_line(k, "Your book starts empty. Money saves it in ", &file_name(shown), ""))
         .error(f.error.clone())
         .submit_enabled(!busy)
         .submit(if busy { "Creating…" } else { "Create book" }, |s: &mut App, _: &mut Tx| s.submit_new_book())

@@ -340,16 +340,8 @@ fn over_note(s: &App, k: &Kit, a: &Account, al: &Allocation) -> El {
         .on_press(move |s: &mut App, _: &mut Tx| s.set_balance_to_holdings(id))
         .build(k)
         .key("networth/holdings/set-balance");
-    col()
+    crate::ui::Banner::Warning.surface(k, col(), false)
         .key("networth/holdings/over-note")
-        .w_full()
-        .gap(10.0)
-        .px(14.0)
-        .py(12.0)
-        .radius(k.radius.md)
-        .fill(k.c.warning.bg)
-        .border(1.0, k.c.warning.border)
-        .role("status")
         .child(
             row()
                 .w_full()

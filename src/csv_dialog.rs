@@ -1,5 +1,5 @@
-//! The Export CSV dialog (windows 46–50): the dataset, its period and options, a preview of
-//! three rows, the readable-file note, Choose location.
+//! The Export CSV dialog (windows 46–50): the dataset, its period and options, the readable-file note,
+//! a three-row preview and Choose location.
 
 use rune::{Color, El, TextStyle, Tx, col, row, text};
 use rune_kit::{Checkbox, Kit, SegmentedControl, Select, SelectOption};
@@ -126,6 +126,20 @@ fn preview_table(k: &Kit, label: String, cols: &[(String, f32, bool)], rows: Vec
     table
 }
 
+fn privacy_note(s: &App, k: &Kit) -> El {
+    if s.books.security.is_some() {
+        crate::ui::Banner::Warning.row(k, true).key("csv/warning").items_start()
+            .child(rune::icon(&icons::WARNING, 16.0).color(k.c.warning.fg))
+            .child(col().grow(1.0).w(0.0)
+                .child(text("Anyone with the CSV can read it.").font(k.ty.ui_medium).color(k.c.text_base))
+                .child(text(format!("{} stays encrypted. Its password won\u{2019}t protect the CSV.", s.book_name())).font(k.ty.ui).color(k.c.text_base).wrap()))
+    } else {
+        crate::ui::Banner::Info.row(k, true).key("csv/warning").items_start()
+            .child(rune::icon(&icons::INFO, 16.0).color(k.c.icon_muted))
+            .child(text("Anyone with the CSV can read it. Money saves it without a password.").font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).w(0.0))
+    }
+}
+
 /// Preview's heading, its count, the table and the lines under it.
 fn preview(k: &Kit, count: String, table: El, lines: Vec<String>) -> El {
     col().w_full().gap(8.0)
@@ -183,7 +197,7 @@ fn bills_body(s: &App, k: &Kit, d: &Dialog, mut form: FormDialog<App>, code: &st
     let table = preview_table(k, format!("CSV preview, {count}"), &cols, rows);
     let mut lines = vec![format!("One row per bill. Amounts are in {code}. Refunds have a minus sign.")];
     if guarded { lines.push("Money added a leading apostrophe to text that a spreadsheet could treat as a formula.".into()); }
-    (form.field(preview(k, count, table, lines)), bills.len())
+    (form.field(privacy_note(s, k)).field(preview(k, count, table, lines)), bills.len())
 }
 
 /// Snapshots: notes, preview. Returns how many rows would be written.
@@ -218,7 +232,7 @@ fn snapshots_body(s: &App, k: &Kit, d: &Dialog, mut form: FormDialog<App>, code:
     let mut lines = vec!["One row per recorded balance, including archived accounts. Debt amounts show what was owed.".to_owned()];
     if rows.iter().any(|r| r.debt && r.amount.is_negative()) { lines.push("A negative debt balance is a credit.".into()); }
     if guarded { lines.push("Money added a leading apostrophe to text that a spreadsheet could treat as a formula.".into()); }
-    (form.field(preview(k, count, table, lines)), rows.len())
+    (form.field(privacy_note(s, k)).field(preview(k, count, table, lines)), rows.len())
 }
 
 /// The dates being chosen (made, harmlessly, if a late event finds none).
@@ -290,25 +304,12 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .child(text(format!("Filtered to {}", filter_words(s, &d.filters))).font(k.ty.small).color(k.c.text_muted).wrap().grow(1.0).w(0.0))
             .child(crate::ui::buttons::section_action("Clear filters").on_press(|s: &mut App, _: &mut Tx| if let Some(d) = &mut s.csv.dialog { d.filters = Filters::default(); }).build(k).key("csv/clear-filters")));
     }
-    let (mut form, rows) = if d.snapshots { snapshots_body(s, k, d, form, &code) } else { bills_body(s, k, d, form, &code) };
     if let Some((head, detail)) = &d.error {
-        form = form.field(row().key("csv/error").w_full().gap(9.0).items_start().py(11.0).px(13.0).radius(10.0).fill(k.c.danger.bg).role("alert")
+        form = form.field(crate::ui::Banner::Error.row(k, true).key("csv/error").items_start().role("alert")
             .child(rune::icon(&icons::WARNING, 16.0).color(k.c.danger.fg))
             .child(col().grow(1.0).w(0.0).child(text(head.clone()).font(k.ty.ui_medium).color(k.c.text_base)).child(text(detail.clone()).font(k.ty.ui).color(k.c.text_base).wrap())));
     }
-    if rows > 0 {
-        form = form.field(if s.books.security.is_some() {
-            row().key("csv/warning").w_full().gap(9.0).items_start().py(11.0).px(13.0).radius(10.0).fill(k.c.warning.bg).border(1.0, k.c.warning.border).role("status")
-                .child(rune::icon(&icons::WARNING, 16.0).color(k.c.warning.fg))
-                .child(col().grow(1.0).w(0.0)
-                    .child(text("Anyone with the CSV can read it.").font(k.ty.ui_medium).color(k.c.text_base))
-                    .child(text(format!("{} stays encrypted. Its password won\u{2019}t protect the CSV.", s.book_name())).font(k.ty.ui).color(k.c.text_base).wrap()))
-        } else {
-            row().key("csv/warning").w_full().gap(9.0).items_start().py(11.0).px(13.0).radius(10.0).fill(theme::tint(k)).role("status")
-                .child(rune::icon(&icons::INFO, 16.0).color(k.c.icon_muted))
-                .child(text("Anyone with the CSV can read it. Money saves it without a password.").font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).w(0.0))
-        });
-    }
+    let (mut form, rows) = if d.snapshots { snapshots_body(s, k, d, form, &code) } else { bills_body(s, k, d, form, &code) };
     if d.writing {
         form = form.field(text("Saving CSV\u{2026}").font(k.ty.small).color(k.c.text_muted).role("status"));
     }

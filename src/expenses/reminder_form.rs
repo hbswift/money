@@ -218,6 +218,11 @@ fn reminder_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let editing = f.editing.is_some();
     let title = if editing { "Edit reminder" } else if f.seed.is_some() { "Repeat a bill" } else { "New reminder" };
     let mut dialog = FormDialog::new("expenses/reminder", title).in_book(s, k).width(457.0).open(true);
+    if let Some((id, date)) = f.duplicate {
+        dialog = dialog.field(crate::ui::Banner::Warning.row(k, true).key("expenses/reminder/duplicate").role("alert")
+            .child(text(format!("There\u{2019}s already a reminder for this bill on {}.", date_words(date, s.today))).font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).w(0.0))
+            .child(crate::ui::buttons::section_action("Show reminder").on_press(move |s: &mut App, tx: &mut Tx| s.open_edit_reminder(id, tx)).build(k).key("expenses/reminder/show-duplicate")));
+    }
     if let Some(b) = f.seed.and_then(|id| s.data.bill(id)) {
         let name = category_label(&s.data, b.category);
         dialog = dialog.field(row().key("expenses/reminder/summary").w_full().gap(10.0).items_center().py(12.0).px(14.0).radius(12.0).fill(theme::tint(k))
@@ -282,11 +287,6 @@ fn reminder_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .on_choose(|s: &mut App, id: &str, _: &mut Tx| form(s).fill = id == "fill")
             .build(k, layer).w_full())
         .child(text(fill_help).font(k.ty.small).color(k.c.text_muted).wrap()));
-    if let Some((id, date)) = f.duplicate {
-        dialog = dialog.field(row().w_full().gap(10.0).items_center().py(11.0).px(13.0).radius(10.0).fill(k.c.warning.bg).border(1.0, k.c.warning.border).role("alert")
-            .child(text(format!("There\u{2019}s already a reminder for this bill on {}.", date_words(date, s.today))).font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).w(0.0))
-            .child(crate::ui::buttons::section_action("Show reminder").on_press(move |s: &mut App, tx: &mut Tx| s.open_edit_reminder(id, tx)).build(k).key("expenses/reminder/show-duplicate")));
-    }
     if let Some(id) = f.editing {
         let pause = crate::ui::buttons::row_edit(if f.paused { "Resume reminder" } else { "Pause reminder" })
             .on_press(|s: &mut App, _: &mut Tx| {
@@ -309,7 +309,12 @@ fn reminder_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         dialog = dialog.field(row().w_full().gap(8.0).child(pause).child(delete));
     }
     dialog = dialog.field(text("This date is a reminder to log the bill. Money never adds a bill automatically.").font(k.ty.small).color(k.c.text_muted).wrap());
-    dialog.submit(if editing { "Save changes" } else { "Save reminder" }, |s: &mut App, _: &mut Tx| s.save_reminder())
+    dialog.submit(if editing { "Save changes" } else { "Save reminder" }, |s: &mut App, tx: &mut Tx| {
+        s.save_reminder();
+        if s.expenses.reminder_form.as_ref().is_some_and(|f| f.duplicate.is_some()) {
+            tx.scroll_into_view("expenses/reminder/duplicate");
+        }
+    })
         .on_cancel(|s: &mut App, _: &mut Tx| s.expenses.reminder_form = None)
         .build(k, layer);
 }
