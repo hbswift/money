@@ -33,13 +33,16 @@ default). Flow takes the full width — the headline figures and By month step a
 bill list stays below — and draws one total on the left splitting into ribbons on the right at
 one points-per-cent scale for both ends. Categories are ordered largest first (ties by name),
 matched by name to Money's category icons and colours; clicking a category filters the bills
-below, clicking Utilities splits into utility categories, and Escape steps back one level.
-Net-refund categories sit below the chart with "Before net refunds" on the left and "Total
-spent" at the bottom; when every category is net refund or net zero no ribbons are drawn. When
-more categories exist than fit, the last row folds the rest and opens them as a list; tag
-filters name the active tags under the total and count each matching bill once. Full keyboard
-navigation (Tab, arrows, Home/End, Return/Space, Escape) and VoiceOver labels read the total
-and each row once while hiding the ribbons. **Payees** is a tab
+below (clearing any bill search or Linked loan bills filter while keeping period, scope and
+tags, and bringing the top of the bills section into view), clicking Utilities splits into
+utility categories, and Escape steps back one level (returning to the row that opened
+Utilities, or reopening "More categories" if it came from there; a "Utilities only" chosen by
+hand is never undone by Escape). Net-refund categories sit below the chart with "Before net
+refunds" on the left and "Total spent" at the bottom; when no category has spending left after
+refunds, no ribbons are drawn. When more categories exist than fit, the last row folds the
+rest and opens them as a list; tag filters name the active tags under the total and count each
+matching bill once. Full keyboard navigation (Tab, arrows, Home/End, Return/Space, Escape) and
+VoiceOver labels read the total and each row once while hiding the ribbons. **Payees** is a tab
 beside Bills and Month by category: the period's bills grouped by payee (case and spaces
 ignored, blank as "No payee"), share, spent and the matched change, a search, and a row
 opening its bills under a payee chip. **Budgets**: a target per category per year, monthly or
