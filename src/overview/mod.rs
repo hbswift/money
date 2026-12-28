@@ -30,6 +30,10 @@ pub use scenes::SCENES;
 use crate::app::{App, Route};
 use crate::ui::{Screen, TopBar, buttons, icons};
 
+const TWO_LISTS: f32 = 755.0;
+const LIST_GAP: f32 = 36.0;
+const LABEL_INSET: f32 = 42.0;
+
 /// Overview's transient view state.
 #[derive(Default)]
 pub struct Ui {

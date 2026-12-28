@@ -129,7 +129,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             })
             .build(&quiet, layer);
         let error = r.amount.error.clone();
-        let mut line = col().w_full().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak).px(10.0)
+        let mut line = col().w_full().px(10.0)
             .child(row().w_full().h(39.0).gap(gap).items_center()
                 .child(row().grow(tracks[0]).w(0.0).min_w(0.0).gap(9.0).items_center()
                     .child(badges::bill(k, &name, "").disc(23.0))
@@ -142,7 +142,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             line = line.child(row().w_full().pb(6.0).child(el().grow(tracks[0] + tracks[1]).w(0.0))
                 .child(text(err).font(k.ty.small).color(k.c.danger.fg).wrap().w(122.0 + 0.62 * 60.0)));
         }
-        body = body.child(line);
+        body = body.child(theme::row_rule(k, line, i + 1 == e.rows.len()));
     }
     let visible = 10usize.min(e.rows.len());
     let rows = rune::el().key("expenses/budget-editor/scroll").w_full().h(31.0 + 39.0 * visible as f32 + 2.0)

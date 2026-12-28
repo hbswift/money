@@ -48,7 +48,7 @@ pub fn grid(s: &App, k: &Kit, place: Place, compact: bool) -> El {
     let mut categories: Vec<(crate::model::CategoryId, Money, Cadence)> = s.data.budget_categories(year).into_iter()
         .filter_map(|c| s.data.target(c, year).map(|(m, cad)| (c, m, cad))).collect();
     categories.sort_by_key(|c| c.2 == Cadence::Yearly);
-    for (c, limit, cadence) in categories {
+    for (i, &(c, limit, cadence)) in categories.iter().enumerate() {
         let name = category_label(&s.data, c);
         let per = if cadence == Cadence::Monthly { "month" } else { "year" };
         let lead = row().grow(name_w).w(0.0).min_w(0.0).gap(9.0).items_center()
@@ -56,8 +56,7 @@ pub fn grid(s: &App, k: &Kit, place: Place, compact: bool) -> El {
             .child(col().min_w(0.0).shrink()
                 .child(text(name.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate())
                 .child(text(format!("{} / {per}", limit_words(limit, sym))).font(k.ty.small).color(k.c.text_muted).single_line()));
-        let mut line = row().key(format!("expenses/budget-grid-{c}")).w_full().h(row_h).gap(gap).px(10.0).items_center()
-            .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak).child(lead);
+        let mut line = row().key(format!("expenses/budget-grid-{c}")).w_full().h(row_h).gap(gap).px(10.0).items_center().child(lead);
         if cadence == Cadence::Yearly {
             line = line.fill(theme::tint(k));
         }
@@ -92,7 +91,7 @@ pub fn grid(s: &App, k: &Kit, place: Place, compact: bool) -> El {
             }
             line = line.child(cell);
         }
-        body = body.child(line);
+        body = body.child(theme::row_rule(k, line, i + 1 == categories.len()));
     }
     col().w_full().gap(10.0).child(head).child(body)
         .child(row().w_full().gap(8.0).items_start()

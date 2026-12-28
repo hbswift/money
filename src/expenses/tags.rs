@@ -14,7 +14,7 @@ use rune_kit::{Button, ButtonVariant, Dialog, Kit, Menu, MenuItem};
 use crate::app::App;
 use crate::model::book::plural;
 use crate::model::tags::{MAX_TAG_LEN, TagInfo, tag_key};
-use crate::ui::{ConfirmDialog, EmptyState, FormDialog, LabeledInput, TextDraft, buttons, icons};
+use crate::ui::{ConfirmDialog, EmptyState, FormDialog, LabeledInput, TextDraft, buttons, icons, theme};
 
 /// Which part of the Tags dialog shows.
 #[derive(Clone, Debug)]
@@ -171,16 +171,15 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
 
 fn list(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let tags = s.data.tags();
-    let rows = tags.iter().map(|t| {
+    let rows = tags.iter().enumerate().map(|(i, t)| {
         let key = tag_key(&t.name);
         let (a, b) = (t.name.clone(), t.name.clone());
-        row()
+        let line = row()
             .key(format!("expenses/tag-{key}"))
             .w_full()
             .min_h(48.0)
             .gap(8.0)
             .items_center()
-            .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
             .child(
                 col()
                     .grow(1.0)
@@ -205,7 +204,8 @@ fn list(s: &App, k: &Kit, layer: &mut Vec<El>) {
                 )
                 .label(format!("Delete {}", t.name))
                 .key(format!("expenses/tag-{key}/delete")),
-            )
+            );
+        theme::row_rule(k, line, i + 1 == tags.len())
     });
     let mut body = col().key("expenses/tags/list").w_full().children(rows);
     if tags.is_empty() {

@@ -331,7 +331,7 @@ fn table(s: &App, k: &Kit, key: &str, title: &str, trailing: El, target_head: &s
         .child(el().w(chevron));
     let period_words = crate::model::periods::range_words(span);
     let mut body = col().key(format!("expenses/budget-{key}")).w_full().role("table").label(title.to_owned()).child(head);
-    for l in lines {
+    for (i, l) in lines.iter().enumerate() {
         let name = category_label(&s.data, l.category);
         let r = l.remaining();
         let result = remaining_words(r, sym, closed);
@@ -341,8 +341,7 @@ fn table(s: &App, k: &Kit, key: &str, title: &str, trailing: El, target_head: &s
         let meter_el = meter(k, s, l.spent, l.target, 7.0)
             .role("progressbar").label(format!("{name} budget for {period_words}"))
             .help(words.clone());
-        body = body.child(row().key(format!("expenses/budget-{key}-{}", l.category)).w_full().h(row_h).gap(gap).items_center()
-            .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
+        let line = row().key(format!("expenses/budget-{key}-{}", l.category)).w_full().h(row_h).gap(gap).items_center()
             .role("button").focusable(true).press_on_return().cursor(rune::Cursor::Pointer).hover_fill(k.c.hover)
             .label(format!("Show {name} bills for {period_words}")).help(format!("{name} \u{b7} {} of {} \u{b7} {result}", l.spent.format(sym), l.target.format(sym)))
             .on_press(crate::instant::switching(move |s: &mut App, _: &mut Tx| s.show_budget_bills(category, span)))
@@ -353,7 +352,8 @@ fn table(s: &App, k: &Kit, key: &str, title: &str, trailing: El, target_head: &s
             .child(cell(2, meter_el, false))
             .child(cell(3, text(l.spent.format(sym)).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base).single_line(), true))
             .child(cell(4, text(result).font(theme::tabular(k.ty.ui_medium)).color(ink).single_line().align(Align::End), true))
-            .child(row().w(chevron).justify_end().child(icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.icon_muted))));
+            .child(row().w(chevron).justify_end().child(icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.icon_muted)));
+        body = body.child(theme::row_rule(k, line, i + 1 == lines.len()));
     }
     col().w_full().gap(6.0)
         .child(row().w_full().min_h(28.0).gap(10.0).items_center()

@@ -34,15 +34,19 @@ struct Line {
 fn line(s: &App, k: &Kit, sig: &Signal) -> Option<Line> {
     let sym = s.symbol();
     let d = &s.data;
-    let small = |label: String, key: String, f: Action| {
-        buttons::secondary(label).icon(&icons::PLUS).control_size(rune_kit::ControlSize::Small).on_press(move |s: &mut App, tx: &mut Tx| { f(s, tx); s.land_switch(tx); }).build(k).key(key)
+    let small = |button: rune_kit::Button, key: &'static str, f: Action| {
+        button.on_press(move |s: &mut App, tx: &mut Tx| { f(s, tx); s.land_switch(tx); }).build(k).key(key)
     };
     Some(match sig.clone() {
         Signal::Reminder { id, occurrence, matches, .. } => {
             let r = d.reminder(id)?;
             let category = crate::expenses::category_name(d, r.category);
-            let (label, said) = if matches > 0 { ("Review".to_owned(), format!("Review a possible match for {}", r.payee)) } else { ("Log bill".to_owned(), format!("Log {} bill", r.payee)) };
-            let button = small(label, "overview/month/reminder-action".into(), Box::new(move |s, tx| s.log_reminder_bill(id, occurrence, tx)));
+            let (action, said) = if matches > 0 {
+                (buttons::row_edit("Review"), format!("Review a possible match for {}", r.payee))
+            } else {
+                (buttons::section_add("Log bill"), format!("Log {} bill", r.payee))
+            };
+            let button = small(action, "overview/month/reminder-action", Box::new(move |s, tx| s.log_reminder_bill(id, occurrence, tx)));
             Line { key: "overview/month/reminder".into(), mark: crate::ui::badges::bill(k, &category, &r.payee).disc(30.0), title: r.payee.clone(), under: "Usually logged by now".into(), end: End::Button(button), said, open: None, then: None }
         }
         Signal::Reminders(n) => {
@@ -65,7 +69,7 @@ fn line(s: &App, k: &Kit, sig: &Signal) -> Option<Line> {
         }
         Signal::Gap { debt, month } => {
             let name = d.debt_label(debt);
-            let button = small("Log bill".into(), "overview/month/gap-action".into(), Box::new(move |s, tx| s.log_loan_bill(debt, month, tx)));
+            let button = small(buttons::section_add("Log bill"), "overview/month/gap-action", Box::new(move |s, tx| s.log_loan_bill(debt, month, tx)));
             Line { key: "overview/month/cash".into(), mark: cash_mark(k), title: "Cash flow".into(), under: format!("No bill linked to {name}"), end: End::Button(button), said: format!("Cash flow, no bill linked to {name}"), open: Some(open_cash), then: None }
         }
         Signal::Gaps { count, month } => {
@@ -128,7 +132,7 @@ fn build_line(s: &App, k: &Kit, l: Line, rule: bool) -> El {
             .child(crate::projections::goals::meter(s, k, t, Some(60.0), 6.0))
             .child(text(crate::projections::goals::percent_words(t)).font(theme::tabular(theme::body(13.3, 550.0, 18.0))).color(k.c.text_base)),
     };
-    let mut r = row().key(l.key).w_full().min_h(48.0).gap(10.0).items_center()
+    let mut r = row().key(l.key).w_full().min_h(48.0).gap(super::LABEL_INSET - 30.0).items_center()
         .child(l.mark)
         .child(col().grow(1.0).w(0.0).min_w(0.0).gap(1.0)
             .child(text(l.title).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate())
@@ -148,7 +152,7 @@ fn build_line(s: &App, k: &Kit, l: Line, rule: bool) -> El {
         r = r.label(l.said);
     }
     let r = if pressable { k.focus_ring(crate::ui::describe_row(r), 2.0, 2.0) } else { r };
-    if rule { col().w_full().child(r).child(row().w_full().pl(42.0).child(el().h(1.0).w_full().fill(k.c.border_weak))) } else { r }
+    if rule { col().w_full().child(r).child(row().w_full().pl(super::LABEL_INSET).child(theme::divider(k))) } else { r }
 }
 
 /// The section, or nothing.
@@ -162,19 +166,19 @@ pub fn view(s: &App, k: &Kit, page_w: f32) -> Option<El> {
         .child(text(s.today.month_long()).font(theme::SECTION_TITLE).color(k.c.text_base).role("heading"))
         .child(text(format!("through {} {}", s.today.month_short(), s.today.day())).font(k.ty.small).color(k.c.text_muted).pb(2.0));
     let n = lines.len();
-    let body = if page_w < 700.0 || n == 1 {
+    let body = if page_w < super::TWO_LISTS || n == 1 {
         let mut c = col().w_full();
         for (i, l) in lines.into_iter().enumerate() {
             c = c.child(build_line(s, k, l, i + 1 < n));
         }
-        if n == 1 && page_w >= 700.0 { row().w_full().gap(37.0).child(c.grow(1.0).w(0.0)).child(el().grow(1.0).w(0.0)) } else { c }
+        if n == 1 && page_w >= super::TWO_LISTS { row().w_full().gap(super::LIST_GAP).child(c.grow(1.0).w(0.0)).child(el().grow(1.0).w(0.0)) } else { c }
     } else {
         let split = if n == 2 { 1 } else { 2 };
         let (mut left, mut right) = (col().grow(1.0).w(0.0), col().grow(1.0).w(0.0));
         for (i, l) in lines.into_iter().enumerate() {
             if i < split { left = left.child(build_line(s, k, l, i + 1 < split)); } else { right = right.child(build_line(s, k, l, i + 1 < n)); }
         }
-        row().w_full().gap(37.0).items_start().child(left).child(right)
+        row().w_full().gap(super::LIST_GAP).items_start().child(left).child(right)
     };
     Some(col().key("overview/month").w_full().gap(5.0).child(head).child(body))
 }
