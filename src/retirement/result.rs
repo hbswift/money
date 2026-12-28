@@ -8,7 +8,7 @@ use super::{Input, jump, timeline};
 use crate::app::App;
 use crate::model::Money;
 use crate::model::retire::Answer;
-use crate::ui::{buttons, card, headline, headline_label, icons, theme};
+use crate::ui::{SECTION_PAD, buttons, card, headline, headline_label, icons, theme};
 
 pub(super) fn build(s: &App, k: &Kit, answer: Option<&Answer>, width: f32, narrow: bool, layout: crate::ui::Layout) -> El {
     let Some(a) = answer else {
@@ -23,11 +23,11 @@ pub(super) fn build(s: &App, k: &Kit, answer: Option<&Answer>, width: f32, narro
             .key("retirement/invalid").font(k.ty.ui_medium).color(k.c.warning.fg).wrap().mb(8.0).role("alert"));
     }
     body = body.child(status(s, k, a, narrow))
-        .child(figures(s, k, a, width, layout).mt(19.0));
+        .child(figures(s, k, a, width, layout).mt(theme::SECTION_GAP));
     if !a.asked.rows.is_empty() {
         body = body.child(timeline::build(s, k, &a.asked, width, layout.size(208.0, 380.0)).mt(10.0));
     }
-    body.child(shortcuts(s, k, width).mt(15.0)).child(rule(s, k, a).mt(16.0))
+    body.child(shortcuts(s, k, width).mt(theme::TILE_GAP)).child(rule(s, k, a).mt(theme::TILE_GAP))
 }
 
 /// How the ages a plan retires each person at read (`model::retire::retire_ages`: never
@@ -149,15 +149,15 @@ fn figures(s: &App, k: &Kit, a: &Answer, width: f32, layout: crate::ui::Layout) 
 
 fn shortcuts(s: &App, k: &Kit, width: f32) -> El {
     let sym = s.symbol();
-    let w = (width - 14.0) * 0.5;
+    let w = (width - theme::TILE_GAP) * 0.5;
     let tile = |key: &'static str, title: &'static str, amount: Option<Money>, value: String, compact: String, note: String, target: &'static str| {
         let top = row().w_full().gap(5.0).items_center()
             .child(text(title).font(theme::body(14.0, 610.0, 19.0)).color(k.c.text_base))
             .child(icon(&icons::CHEVRON_RIGHT, 14.0).color(k.c.icon_muted));
-        let body = card(k).key(key).w(w).padding(15.0).role("link").label(format!("{title}, {value}, {note}"))
+        let body = card(k).key(key).w(w).padding(SECTION_PAD).role("link").label(format!("{title}, {value}, {note}"))
             .focusable(true).press_on_return().hover_fill(theme::tint(k)).cursor(Cursor::Pointer)
             .on_press(move |_: &mut App, tx: &mut Tx| jump(tx, target)).child(top)
-            .child(headline_label(k, amount, &value, &compact, w - 32.0, 22.0).mt(7.0))
+            .child(headline_label(k, amount, &value, &compact, crate::ui::section_body_width(w), 22.0).mt(7.0))
             .child(text(note.clone()).font(k.ty.ui).color(k.c.text_muted).mt(3.0)
                 .min_w(0.0).single_line().truncate().help_when_truncated(note));
         k.focus_ring(body, 2.0, 2.0)
@@ -182,7 +182,7 @@ fn shortcuts(s: &App, k: &Kit, width: f32) -> El {
         }
     };
     let income = tile("retirement/show-incomes", "Other income", amount, value, compact, note, "retirement/incomes/add");
-    row().w_full().gap(14.0).child(accounts).child(income)
+    row().w_full().gap(theme::TILE_GAP).child(accounts).child(income)
 }
 
 fn rule(s: &App, k: &Kit, a: &Answer) -> El {
@@ -204,6 +204,6 @@ fn rule(s: &App, k: &Kit, a: &Answer) -> El {
             .font(theme::body(12.8, 600.0, 17.0)).color(k.c.text_base).wrap())
         .child(text(message).font(theme::body(12.4, 445.0, 17.0)).color(k.c.text_muted).wrap());
     let how = buttons::link(k, "retirement/how", "How it works".to_owned(), |_: &mut App, tx| jump(tx, "retirement/assumptions"));
-    row().key("retirement/four-percent").w_full().min_h(62.0).px(15.0).py(11.0)
-        .items_center().gap(11.0).radius(15.0).fill(theme::tint(k)).child(badge).child(words).child(how)
+    row().key("retirement/four-percent").w_full().min_h(62.0).px(SECTION_PAD).py(12.0)
+        .items_center().gap(12.0).radius(k.radius.lg).fill(theme::tint(k)).child(badge).child(words).child(how)
 }

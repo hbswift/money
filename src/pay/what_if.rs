@@ -13,8 +13,7 @@ pub(super) fn build(s: &App, k: &Kit, p: &Person, now: &Breakdown, width: f32) -
     let draft = &s.pay.what_if;
     let empty = draft.edit.text.trim().is_empty();
     let parsed = draft.parse(sym, false);
-    let mut look = k.clone();
-    look.c.bg_base = theme::pair(k, "#ffffff", "#303f55");
+    let look = theme::inset_controls(k);
     let field = TextInput::new(&draft.edit).width(None).height(41.0).label("What if my salary were")
         .description("Annual salary for comparison only").placeholder("120,000").text_style(theme::body(17.0, 560.0, 21.0))
         .leading(symbol_before(k, sym, &draft.edit.text, theme::body(17.0, 500.0, 21.0)).pl(4.0))
@@ -39,12 +38,12 @@ pub(super) fn build(s: &App, k: &Kit, p: &Person, now: &Breakdown, width: f32) -
         text(hint).font(k.ty.ui).color(k.c.text_muted).wrap()
     } else {
         match parsed {
-            Ok(salary) => comparison(s, k, p, now, &s.data.pay_breakdown(p, salary, s.today.year(), s.today), width - 38.0),
+            Ok(salary) => comparison(s, k, p, now, &s.data.pay_breakdown(p, salary, s.today.year(), s.today), width - 2.0 * theme::INSET_PAD),
             Err(e) => text(e.to_string()).font(k.ty.ui).color(k.c.danger.fg).wrap().role("alert"),
         }
     };
-    col().key("pay/what-if-block").w_full().padding(19.0).radius(16.0).gap(14.0)
-        .fill(theme::tint(k)).child(head).child(field).child(result.key("pay/what-if-result"))
+    theme::inset_panel(k).key("pay/what-if-block").gap(14.0)
+        .child(head).child(field).child(result.key("pay/what-if-result"))
 }
 
 fn comparison(s: &App, k: &Kit, p: &Person, now: &Breakdown, b: &Breakdown, width: f32) -> El {

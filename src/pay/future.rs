@@ -14,7 +14,7 @@ use crate::app::App;
 use crate::model::Money;
 use crate::model::pay::{Bonus, Person, Value};
 use crate::model::pay_tax::{IncomeTax, stand_ins};
-use crate::ui::theme::{tabular, tint};
+use crate::ui::theme::{row_rule, tabular, tint};
 use crate::ui::{MoneyText, buttons, section};
 
 const W: f32 = 108.0;
@@ -59,11 +59,11 @@ pub fn bonuses(s: &App, k: &Kit, p: &Person, width: f32, layout: crate::ui::Layo
     head = head.child(head_cell(k, &format!("{year}, before"), W)).child(head_cell(k, "after", W));
     // Once any bonus's words don't fit beside its name, every row has them under it (but in the
     // smaller windows).
-    let room = width - 2.0 * (crate::ui::SECTION_PAD + 1.0) - 2.0 * (W + 12.0) - if wide { 92.0 } else { 0.0 } - 6.0;
+    let room = crate::ui::section_body_width(width) - 2.0 * (W + 12.0) - if wide { 92.0 } else { 0.0 } - 6.0;
     let measure = |t: &str| crate::ui::layout::text_width(t, k.ty.ui);
     let under = layout.roomy()
         && p.bonuses.iter().any(|b| measure(&b.name) + measure(&format!("\u{b7} {}", bonus_words(b, sym))) > room);
-    let rows = p.bonuses.iter().map(|b| {
+    let rows = p.bonuses.iter().enumerate().map(|(i, b)| {
         let id = b.id;
         let name = text(b.name.clone()).font(k.ty.ui).color(k.c.text_base).single_line().truncate();
         let this = paid.iter().find(|x| x.id == id);
@@ -76,7 +76,6 @@ pub fn bonuses(s: &App, k: &Kit, p: &Person, width: f32, layout: crate::ui::Layo
             .w_full()
             .gap(12.0)
             .items_center()
-            .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
             .hover_fill(k.c.hover)
             .cursor(Cursor::Pointer)
             .role("button")
@@ -100,7 +99,8 @@ pub fn bonuses(s: &App, k: &Kit, p: &Person, width: f32, layout: crate::ui::Layo
         if wide {
             r = r.child(text(pct(b.withholding_bp)).font(tabular(k.ty.ui)).color(k.c.text_muted).align(Align::End).w(80.0));
         }
-        crate::ui::describe_row(r.child(amount(this.map(|x| x.gross))).child(amount(this.map(|x| x.net))))
+        let r = crate::ui::describe_row(r.child(amount(this.map(|x| x.gross))).child(amount(this.map(|x| x.net))));
+        k.focus_ring(row_rule(k, r, i + 1 == p.bonuses.len()), 2.0, 1.0)
     });
     section(k, "pay/bonuses", "Bonuses", Some(add), col().w_full().child(head).children(rows))
 }
@@ -122,7 +122,7 @@ pub fn years(s: &App, k: &Kit, p: &Person, width: f32, layout: crate::ui::Layout
     if bonuses && raise && !bonus && layout.wide() {
         let widest = |of: &dyn Fn(&crate::model::pay::YearPay) -> MoneyText| crate::ui::layout::widest_figure(rows.iter().map(|y| of(y).shown()), k.ty.ui_medium);
         let needs = [widest(&|y| whole(y.salary, false)), widest(&|y| whole(y.bonus_net, false)), widest(&|y| whole(y.total(), true)), widest(&each)];
-        let room = width - 2.0 * (crate::ui::SECTION_PAD + 1.0) - 48.0 - 64.0 - 5.0 * 12.0;
+        let room = crate::ui::section_body_width(width) - 48.0 - 64.0 - 5.0 * 12.0;
         let needs: Vec<f32> = needs.iter().zip(HEADS).map(|(n, head)| n.max(crate::ui::layout::text_width(head, k.ty.small))).collect();
         if needs.iter().sum::<f32>() <= room {
             bonus = true;
@@ -168,10 +168,7 @@ pub fn years(s: &App, k: &Kit, p: &Person, width: f32, layout: crate::ui::Layout
         if i == 0 {
             r = r.fill(tint(k));
         }
-        if i + 1 != n {
-            r = r.border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak);
-        }
-        r
+        row_rule(k, r, i + 1 == n)
     });
     let edit = buttons::row_edit("Raises").on_press(|s: &mut App, _: &mut Tx| s.open_raises()).build(k).key("pay/years/edit");
     let own = rows.iter().skip(1).filter(|y| p.raises.iter().any(|r| r.year == y.year)).count();
@@ -218,7 +215,6 @@ pub fn past(s: &App, k: &Kit, p: &Person) -> El {
             .h(36.0)
             .gap(12.0)
             .items_center()
-            .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
             .label(format!("{} a year {note}", x.annual.format(sym)))
             .child(MoneyText::new(x.annual, sym).whole().style(tabular(k.ty.ui_medium)).align_start().build(k).w(110.0))
             .child(text(note).font(k.ty.ui).color(k.c.text_muted).grow(1.0).shrink().min_w(0.0).single_line().truncate())
@@ -233,7 +229,8 @@ pub fn past(s: &App, k: &Kit, p: &Person) -> El {
                 .key(format!("pay/salary-{}/remove", from.iso())),
             );
         }
-        rows.push(r);
+        // Salary changes need the older salary first. That row is shown last.
+        rows.push(row_rule(k, r, rows.is_empty()));
     }
     rows.reverse();
     section(k, "pay/past", "Salaries so far", None, col().w_full().children(rows))
