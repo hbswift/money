@@ -8,6 +8,13 @@ One heading per version, newest first, and one line per bullet:
     ## 0.2.0
     - Compare two balance dates side by side.
 
+## 0.2.0
+- See where your spending went: on Expenses, choose Flow beside By category for one total that splits into your categories.
+- Click a category in Flow to see its bills, or Utilities to split it into electricity, gas, water and the rest.
+- Flow follows your tags, so choosing a trip's tag shows what the trip cost and what it went on.
+- Categories where refunds outweigh spending are listed under the chart, and the total still adds up.
+- Pick a single month from the period menu on Expenses, without typing its dates.
+
 ## 0.1.0
 - The first public release of Money, a private home for your finances on the Mac.
 - Net worth: update your balances when you like, and see what changed, what you saved and what grew.
