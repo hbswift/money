@@ -16,7 +16,8 @@ src/menu.rs            menu bar items + shortcuts from one COMMANDS table       
 src/instant.rs         switching is instant: what is shown (`Shown`), `switching` / `App::land_switch`
                        for every handler that may switch, `App::unlanded` (main's poll counts
                        a switch a handler left to it; tests keep it 0), and
-                       `PickNow::on_pick_now` for every SegmentedControl
+                       `PickNow::on_pick_now` for every SegmentedControl (tests in
+                       `instant_tests.rs` and `instant_more_tests.rs`)
 src/back.rs            Escape goes back: the one place that decides what a press undoes
                        (`App::back_step`, a `Step`) and does it with the chip's or back button's
                        own method; called by shell::on_key
@@ -126,7 +127,10 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
   periods.rs           Expenses' periods (B10): the choices, the matched comparison, month
                        buckets, the average's months (the rules in its header)          (expenses)
   spending.rs          Expenses' figures over any period: the window, figures, months,
-                       categories, grid and list                                         (expenses)
+                       categories, grid and list; `bill_months` for the Month picker     (expenses)
+  flow.rs              Spending Flow arithmetic: signed category sums, net refunds,
+                       largest-remainder shares summing to 100.0%, overflow folding and
+                       single-scale ribbon packing (`flow_tests.rs`)                     (expenses)
   payees.rs            spending by payee (B9): the key, the ranking                     (expenses)
   budgets.rs           budget targets per category and year (carried forward), a month's and
                        the year's lines                                                   (expenses)
@@ -210,14 +214,18 @@ src/networth/          summary block + chart (summary.rs), Overview tab (overvie
                        tests.rs, overview_tests.rs, overview_more_tests.rs, update_tests.rs,
                        places_tests.rs, holdings_tests.rs, saved_tests.rs
 src/expenses/          three views under a fixed row (mod.rs: View, the switch, the scope):
-                       Spending: the period (period.rs: the picker, Choose dates, the date line
-                       and "Which dates are compared?"), stat strip + monthly bars (summary.rs),
-                       by category + grid (tables.rs), bills tab (bills.rs, with Export CSV, the
-                       payee and budget drills), Payees (payees.rs); Budgets (budgets.rs,
-                       budget_grid.rs, budget_editor.rs); Recurring bills (recurring.rs: the
-                       well, the reminders, suggestions; reminder_form.rs: the reminder form,
-                       the match review, delete); the bill dialog (with "Pays debt"), categories
-                       dialog, tags (tag_input.rs, tags.rs), actions.rs, tests.rs, tags_tests.rs,
+                       Spending: the period (period.rs: the picker with Month submenu, Choose
+                       dates, the date line and "Which dates are compared?"), stat strip +
+                       monthly bars (summary.rs), by category + grid (tables.rs), Flow view
+                       (flow/mod.rs: diagram layout and interactions; flow/canvas.rs: Bezier
+                       ribbons, hit-testing and category swatches; flow/detail.rs: net refunds,
+                       no-streams state and overflow list), bills tab (bills.rs, with Export
+                       CSV, the payee and budget drills), Payees (payees.rs); Budgets
+                       (budgets.rs, budget_grid.rs, budget_editor.rs); Recurring bills
+                       (recurring.rs: the well, the reminders, suggestions; reminder_form.rs:
+                       the reminder form, the match review, delete); the bill dialog (with
+                       "Pays debt"), categories dialog, tags (tag_input.rs, tags.rs),
+                       actions.rs, scenes_flow.rs, tests.rs, flow_tests.rs, tags_tests.rs,
                        budget_tests.rs, recurring_tests.rs
 src/cashflow/          Cash flow (B2 + recurring income schedules & Next 12 months): mod.rs
                        (4-tab fixed view row, Ui, period picker), months.rs (By month: figures,
