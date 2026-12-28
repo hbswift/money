@@ -29,7 +29,10 @@ mod reminder_form;
 mod payees;
 pub mod period;
 pub mod scenes;
+pub mod scenes_flow;
 pub mod scenes_more;
+#[cfg(test)]
+mod flow_tests;
 mod summary;
 mod tables;
 mod tag_input;
@@ -394,7 +397,8 @@ fn spending(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El) ->
                 sections.push(no_bills_in_year(s, k, w.year().unwrap_or(s.today.year())));
             }
         }
-        return header.over(crate::ui::page_gapped(k, layout, "expenses", if compact { 15.0 } else { 18.0 }, sections));
+        let gap = if compact { 15.0 } else { 18.0 };
+        return header.over(if layout.wide() { layout.page(k, "expenses", layout.gap(), sections) } else { crate::ui::page_gapped(k, layout, "expenses", gap, sections) });
     }
     if !w.choice.is_calendar() && !has && !ui.tags.is_active() {
         // A drill into dates with no bill keeps its chip and its way back (B1 workflow 5).

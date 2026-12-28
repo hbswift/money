@@ -47,7 +47,7 @@ fn still_moving(rt: &mut Runtime<App>) -> Vec<String> {
     diff
 }
 
-fn assert_lands(rt: &mut Runtime<App>, what: &str) {
+pub(super) fn assert_lands(rt: &mut Runtime<App>, what: &str) {
     assert_eq!(rt.state.unlanded, 0, "{what}: its handler left the switch for the poll to land");
     let moving = still_moving(rt);
     assert!(moving.is_empty(), "{what} still moving after one frame:\n{}", moving.join("\n"));
@@ -57,7 +57,7 @@ fn start(route: Route) -> Runtime<App> {
     start_with(App::scene(household::household(), route))
 }
 
-fn start_with(app: App) -> Runtime<App> {
+pub(super) fn start_with(app: App) -> Runtime<App> {
     let mut rt = runtime(app);
     rt.frame(0.0);
     frames(&mut rt, 30);
@@ -76,7 +76,7 @@ fn arrange(rt: &mut Runtime<App>, f: impl FnOnce(&mut App, &mut rune::Tx) + 'sta
 /// Clicks `key` (pointer down and up in one frame) and runs just that frame: what is checked
 /// is the very next frame. The pointer is brought over the control first and left to settle,
 /// so its hover has nothing left to play.
-fn click_once(rt: &mut Runtime<App>, key: &str) {
+pub(super) fn click_once(rt: &mut Runtime<App>, key: &str) {
     let (x, y) = rt.find(key).unwrap_or_else(|| panic!("{key} is on screen"));
     rt.pointer_move(x, y);
     frames(rt, 30);
@@ -87,7 +87,7 @@ fn click_once(rt: &mut Runtime<App>, key: &str) {
 
 /// [`click_once`] with a modifier key let go in the same frame: Rune commits the click's
 /// change before it routes that event, ahead of the poll.
-fn click_then_release(rt: &mut Runtime<App>, key: &str) {
+pub(super) fn click_then_release(rt: &mut Runtime<App>, key: &str) {
     let (x, y) = rt.find(key).unwrap_or_else(|| panic!("{key} is on screen"));
     rt.pointer_move(x, y);
     frames(rt, 30);

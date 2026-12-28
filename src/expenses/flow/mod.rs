@@ -140,14 +140,17 @@ pub fn section(s: &App, d: &Data, k: &Kit, w: &Window, layout: crate::ui::Layout
     let share_w = text_width("100.0%", share_font) + 2.0;
     let icon_room = if tiny { 0.0 } else if roomy { 44.0 } else { 36.0 };
     let chev_w = if roomy { 14.0 } else { 12.0 };
-    let min_name_w = if tiny { 74.0 } else if roomy { 150.0 } else { 108.0 };
-    let right_min = 10.0 + icon_room + min_name_w + 8.0 + amount_w + 10.0 + share_w + 6.0 + chev_w + 8.0;
-    let right_base: f32 = if tiny { 233.0 } else if roomy { 444.0 } else { 342.0 };
+    let min_name_w = if tiny { 90.0 } else if roomy { 150.0 } else { 108.0 };
+    let row_px = if tiny { 4.0 } else { 8.0 };
+    let row_gap = if tiny { 6.0 } else { 10.0 };
+    let right_min = 6.0 + 2.0 * row_px + icon_room + min_name_w + 3.0 * row_gap + amount_w + share_w + chev_w;
+    let right_base: f32 = if tiny { 252.0 } else if roomy { 444.0 } else { 342.0 };
     let right_w = right_base.max(right_min).min(page_w * 0.56).round();
 
-    let left_base: f32 = if tiny { 158.0 } else if roomy { 302.0 } else { 206.0 };
+    let left_base: f32 = if tiny { 152.0 } else if roomy { 302.0 } else { 206.0 };
     let left_w = left_base.min((page_w - right_w - 120.0).max(112.0)).round();
     let ribbon_w = (page_w - left_w - right_w).max(100.0);
+    let avail_name_w = (right_w - 6.0 - 2.0 * row_px - icon_room - 3.0 * row_gap - amount_w - share_w - chev_w).max(40.0);
 
     let cents: Vec<i64> = flow.items.iter().map(|i| i.amount.cents()).collect();
     let packed = pack_ribbons(&cents, chart_h, min_row, gap, 0.88);
@@ -167,7 +170,7 @@ pub fn section(s: &App, d: &Data, k: &Kit, w: &Window, layout: crate::ui::Layout
         let top = (geom.center_y - row_h * 0.5).clamp(0.0, (chart_h - row_h).max(0.0));
         let row_el = category_row(
             s, k, item, color, i, nav_keys.clone(), has_refunds, tiny, roomy, row_h,
-            name_size, amount_font, amount_w, share_font, share_w, chev_w,
+            name_size, avail_name_w, amount_font, amount_w, share_font, share_w, chev_w,
         );
         labels = labels.child(row_el.w(right_w - 6.0).absolute(6.0, top));
     }
@@ -237,7 +240,7 @@ fn tag_line(s: &App, k: &Kit, font_size: f32, max_w: f32) -> El {
 #[allow(clippy::too_many_arguments)]
 fn category_row(
     s: &App, k: &Kit, item: &FlowItem, color: Color, nav_index: usize, nav_keys: Rc<Vec<String>>,
-    has_refunds: bool, tiny: bool, roomy: bool, row_h: f32, name_size: f32,
+    has_refunds: bool, tiny: bool, roomy: bool, row_h: f32, name_size: f32, avail_name_w: f32,
     amount_font: rune::TextStyle, amount_w: f32, share_font: rune::TextStyle, share_w: f32, chev_w: f32,
 ) -> El {
     let sym = s.symbol();
@@ -246,7 +249,7 @@ fn category_row(
     let focused = s.expenses.flow.focus == Some(kind);
     let selected = matches!(kind, FlowKind::Category(id) if s.expenses.category == Some(id));
 
-    let mut content = row().key(row_key(kind)).h(row_h).px(if tiny { 6.0 } else { 8.0 }).gap(if tiny { 6.0 } else { 10.0 })
+    let mut content = row().key(row_key(kind)).h(row_h).px(if tiny { 4.0 } else { 8.0 }).gap(if tiny { 6.0 } else { 10.0 })
         .items_center().radius(7.0).role("button").focusable(true).press_on_return().cursor(Cursor::Pointer)
         .label(item_spoken(item, sym, has_refunds));
 
@@ -272,7 +275,7 @@ fn category_row(
     }
 
     let name_font = theme::body(name_size, if hot || selected { 650.0 } else { 510.0 }, name_size + 5.0);
-    let display_name = if kind == FlowKind::More && tiny {
+    let display_name = if kind == FlowKind::More && text_width(&item.label, name_font) > avail_name_w {
         item.label.trim_end_matches(" categories").to_owned()
     } else {
         item.label.clone()

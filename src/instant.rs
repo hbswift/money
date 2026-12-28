@@ -189,3 +189,6 @@ impl PickNow for SegmentedControl {
 #[cfg(test)]
 #[path = "instant_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "instant_more_tests.rs"]
+mod more_tests;
