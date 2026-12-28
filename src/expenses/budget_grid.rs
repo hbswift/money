@@ -54,7 +54,7 @@ pub fn grid(s: &App, k: &Kit, place: Place, compact: bool) -> El {
         let lead = row().grow(name_w).w(0.0).min_w(0.0).gap(9.0).items_center()
             .child(badges::bill(k, &name, "").disc(24.0))
             .child(col().min_w(0.0).shrink()
-                .child(text(name.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate())
+                .child(text(name.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate().help_when_truncated(name.clone()))
                 .child(text(format!("{} / {per}", limit_words(limit, sym))).font(k.ty.small).color(k.c.text_muted).single_line()));
         let mut line = row().key(format!("expenses/budget-grid-{c}")).w_full().h(row_h).gap(gap).px(10.0).items_center().child(lead);
         if cadence == Cadence::Yearly {
