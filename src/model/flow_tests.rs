@@ -25,18 +25,29 @@ fn demo_year_flow_matches_design_totals_and_shares() {
     let flow = d.spending_flow(Period::year(2026), Scope::All, 9);
     assert!(flow.refunds.is_empty());
     assert!(flow.overflow.is_empty());
-    assert_eq!(flow.items.len(), 8);
-    assert_eq!(flow.positive_total, flow.net_total);
+    assert_eq!(flow.positive_total, Money::from_cents(2_143_337));
+    assert_eq!(flow.net_total, Money::from_cents(2_143_337));
     assert_eq!(flow.net_total, d.total(Period::year(2026), Scope::All));
-    assert_eq!(flow.items[0].label, "Groceries");
+    assert_eq!(flow.total_bills, 199);
+    let actual: Vec<(&str, i64, u32)> = flow.items.iter()
+        .map(|i| (i.label.as_str(), i.amount.cents(), i.share_tenths))
+        .collect();
+    assert_eq!(
+        actual,
+        [
+            ("Groceries", 647_822, 302),
+            ("Utilities", 474_213, 221),
+            ("Insurance", 323_000, 151),
+            ("Housing", 313_500, 146),
+            ("Transport", 158_404, 74),
+            ("Health", 99_559, 47),
+            ("Other", 94_422, 44),
+            ("Subscriptions", 32_417, 15),
+        ]
+    );
     assert_eq!(flow.items[1].kind, FlowKind::Utilities);
-    assert_eq!(flow.items[1].label, "Utilities");
     let share_sum: u32 = flow.items.iter().map(|i| i.share_tenths).sum();
     assert_eq!(share_sum, 1000, "shares must add to 100.0%");
-    // Descending order.
-    for w in flow.items.windows(2) {
-        assert!(w[0].amount >= w[1].amount);
-    }
 }
 
 #[test]
