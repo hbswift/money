@@ -249,7 +249,7 @@ fn category_row(
     let selected = matches!(kind, FlowKind::Category(id) if s.expenses.category == Some(id));
 
     let mut content = row().key(row_key(kind)).h(row_h).px(if tiny { 4.0 } else { 8.0 }).gap(if tiny { 6.0 } else { 10.0 })
-        .items_center().radius(7.0).role("button").focusable(true).press_on_return().cursor(Cursor::Pointer)
+        .items_center().radius(7.0).role("button").focusable(true).no_focus_ring().press_on_return().cursor(Cursor::Pointer)
         .label(item_spoken(item, sym, has_refunds));
 
     if hot {
@@ -340,6 +340,9 @@ pub(super) fn row_key_nav(s: &mut App, ev: &KeyEvent, tx: &mut Tx, kind: FlowKin
         _ => return false,
     };
     s.expenses.flow.clear_hover();
+    if source == RowSource::Diagram && next == &keys[index] {
+        s.expenses.flow.focus = Some(kind);
+    }
     tx.focus(next.clone(), true);
     tx.scroll_into_view_in("expenses/page", next.clone());
     true
@@ -434,7 +437,7 @@ impl App {
                     self.expenses.flow.focus = None;
                 }
                 self.land_switch(tx);
-                tx.scroll_to_y("expenses/bills/table/viewport", 0.0);
+                tx.scroll_to_y("expenses/bills/table/viewport-scroll-area/viewport", 0.0);
                 tx.scroll_into_view_in("expenses/page", "expenses/bills/preview");
                 tx.scroll_into_view_in("expenses/page", "expenses/lower/head");
             }
