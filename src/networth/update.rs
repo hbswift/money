@@ -300,10 +300,6 @@ fn line_row(s: &App, k: &Kit, before: Option<&Snapshot>, l: &BalanceLine, first:
     look.metrics.field = Some(rune_kit::FieldMetrics { radius: 6.0, ..rune_kit::FieldMetrics::kit(k) });
     let input = field.build(&look, move |s: &mut App| line(s, id))
         .focus_ring(2.0, 1.0, k.c.bg_accent.alpha(0.4));
-    let mut cell = col().w(FIELD).gap(4.0).child(input);
-    if let Some(e) = &l.amount.error {
-        cell = cell.child(text(e.clone()).font(k.ty.small_medium).color(k.c.danger.fg).align(Align::End).w_full().wrap().role("alert"));
-    }
     let dash = || text("—").font(k.ty.ui).color(k.c.text_faint).align(Align::End);
     let previous = old.map_or_else(dash, |amount| {
         let old = MoneyText::new(amount, sym).muted().compact_if_huge();
@@ -314,14 +310,21 @@ fn line_row(s: &App, k: &Kit, before: Option<&Snapshot>, l: &BalanceLine, first:
         if a.is_liability() { change.good_when_down() } else { change }.build(k)
     });
     let name = if a.archived { format!("{} · archived", a.name) } else { a.name.clone() };
-    row().key(format!("networth/update/line-{id}")).w_full()
-        .gap(12.0).px(13.0).py(4.2).items_center()
+    let gap = 12.0;
+    let change_width = 102.0;
+    let fields = row().w_full().gap(gap).items_center()
         .child(row().w(0.0).grow(1.0).min_w(0.0).items_center().gap(9.0)
             .child(badges::account(k, a.category, &a.name).glyph(16.0))
             .child(text(name.clone()).font(k.ty.ui).color(k.c.text_base).single_line().truncate().shrink().min_w(0.0).help(name)))
         .child(previous.w(113.0).pr(11.0).truncate())
-        .child(cell)
-        .child(change.w(102.0).truncate())
+        .child(input.w(FIELD))
+        .child(change.w(change_width).truncate());
+    let error = l.amount.error.as_ref().map(|e| {
+        text(e.clone()).font(k.ty.small_medium).color(k.c.danger.fg).align(Align::End)
+            .w(FIELD).mr(change_width + gap).wrap().role("alert")
+    });
+    col().key(format!("networth/update/line-{id}")).w_full().px(13.0).py(4.2).gap(4.0).items_end()
+        .child(fields).children(error)
 }
 
 fn preview(s: &App, k: &Kit, f: &UpdateBalances, before: Option<&Snapshot>) -> El {

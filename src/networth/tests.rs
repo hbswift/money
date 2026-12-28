@@ -399,3 +399,29 @@ fn breakdown_readout_stays_below_the_lines_and_both_axes() {
         }
     }
 }
+
+#[test]
+fn invalid_balances_keep_the_account_and_figures_on_the_input_line() {
+    let mut rt = runtime(App::scene(demo::data(), Route::NetWorth));
+    rt.frame(0.0);
+    rt.click("networth/update-balances");
+    frames(&mut rt, 3);
+    let id = rt.state.networth.update.as_ref().unwrap().lines[0].account;
+    type_text(&mut rt, "bad");
+    press(&mut rt, Key::Enter);
+    frames(&mut rt, 3);
+    rt.settle_all();
+    let all = rt.elements();
+    let key = format!("networth/update/amount-{id}");
+    let field = all.iter().find(|e| e.key.as_deref() == Some(&key)).unwrap().rect;
+    let name = &rt.state.data.account(id).unwrap().name;
+    let line = format!("networth/update/line-{id}");
+    let line = all.iter().position(|e| e.key.as_deref() == Some(&line)).unwrap();
+    let label = all.iter().find(|e| e.text.as_ref() == Some(name)
+        && std::iter::successors(e.parent, |&i| all[i].parent).any(|i| i == line)).unwrap();
+    let center = |r: [f32; 4]| r[1] + r[3] / 2.0;
+    assert!((center(label.rect) - center(field)).abs() < 1.0, "{:?} {field:?}", label.rect);
+    let error = rt.state.networth.update.as_ref().unwrap().lines[0].amount.error.as_ref().unwrap();
+    let alert = all.iter().find(|e| e.text.as_ref() == Some(error)).unwrap();
+    assert!(alert.rect[1] >= field[1] + field[3] && (alert.rect[0] - field[0]).abs() < 1.0, "{:?} {field:?}", alert.rect);
+}
