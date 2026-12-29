@@ -14,7 +14,9 @@ unfinished goal with a target month. Log bill has a plus. Review opens a possibl
 The month and the lists below it use the same two columns and stack together when the
 work area is narrower than 755 points. With no signals there is no month section. Pay puts
 nothing on the Overview. With no data (a new, empty book), it names the book, says nothing is shared with the others,
-gives the three first steps and says where the book's file is. With no book at all the
+gives the three first steps and says where the book's file is. You can enter a balance when
+adding an account and fill in missing amounts later. Until the first account or snapshot, the
+primary toolbar action is Add account, even if there are bills. With no book at all the
 first-launch screen asks for the first book's name, colour, icon and an optional password
 (typed twice; with one the book is encrypted from the start), or imports a file. Just after the old
 `money.json` became the first book, a one-time note says so (Rename, New book).

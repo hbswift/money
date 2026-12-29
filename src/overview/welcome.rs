@@ -40,8 +40,8 @@ pub fn view(s: &App, k: &Kit, layout: crate::ui::Layout) -> El {
                 .child(text(shared).font(k.ty.ui).color(k.c.text_muted).wrap()),
         );
     let steps = [
-        ("Add accounts", format!("A savings account, a 529, a loan: whatever {name} has. Their balances come next.")),
-        ("Record balances", "Type today's balances to take the first snapshot. Do it again each month and net worth draws itself.".to_owned()),
+        ("Add accounts", format!("When you add a savings account or loan to {name}, enter today's balance if you know it.")),
+        ("Record balances", "Fill in any missing balances. Update them next month to see what changed.".to_owned()),
         ("Log bills", "Add bills as they're paid to see the year's spending and utilities build up.".to_owned()),
     ];
     let step = |(i, (title, line)): (usize, (&str, String))| {
