@@ -39,32 +39,41 @@ pub mod types;
 
 pub use actions::{ReviewAction, ReviewError, StepOutcome};
 pub use book::ImportData;
-pub use categories::CategorySuggestion;
-pub use post::{PostError, PostOutcome, PostRecheck, PostResult};
 pub use classify::StatementKind;
-pub use filename::{FileNameHints, hints_from_filename};
+pub use filename::hints_from_filename;
 pub use layout::{
-    AmountColumns, AmountSign, BuiltinLayout, ColumnMapping, DateOrder, DateOrderSuggestion,
-    DetectedLayout, LayoutSignature, MIN_TRANSACTION_YEAR, MappingError, SourceKind,
-    SuggestedMapping, detect_layout, infer_date_order, layout_signature, suggest_mapping,
+    AmountColumns, AmountSign, BuiltinLayout, ColumnMapping, DateOrder, DetectedLayout,
+    LayoutSignature, SourceKind, detect_layout, infer_date_order, layout_signature,
+    suggest_mapping,
 };
-pub use matching::{MATCH_WINDOW_DAYS, MAX_DUPLICATE_CANDIDATES};
 pub use parse::{
     ParseResult, ParsedRow, PreviewRow, RowError, parse_builtin, parse_mapped, preview_mapped,
 };
-pub use payee::{tidy_payee, tidy_payee_for_kind};
+pub use post::{PostError, PostOutcome, PostRecheck, PostResult};
 pub use preview::{MerchantGroup, PostingPreview, ReviewFilter, SkippedBreakdown, StatusCounts};
-pub use reader::{CsvReadError, CsvRow, CsvTable, MAX_ROWS, read_csv, read_csv_with_limit};
+pub use reader::{CsvReadError, CsvTable, read_csv};
 pub use review::{FileInput, ImportReview};
 pub use state::{
-    BillCandidate, DebtDecision, DebtLink, IncomeCandidate, IncomeCandidateKey,
-    InvalidationReason, ReadyKind, ReviewContext, ReviewReason, ReviewRow, RowBucket, RowDecision,
-    RowState, SkipReason, SuggestionSource, UserOutcome,
+    BillCandidate, IncomeCandidate, InvalidationReason, ReadyKind, ReviewReason, ReviewRow,
+    RowBucket, RowState, SkipReason, SuggestionSource,
 };
 pub use types::{
     HandledOutcome, HandledRow, ImportFile, ImportFileId, ImportRowId, MerchantRule, RowIdentity,
     SourceAccount, SourceAccountId, SourceAccountSuggestion, suggest_source_account,
 };
+
+#[cfg(test)]
+pub use categories::CategorySuggestion;
+#[cfg(test)]
+pub use filename::FileNameHints;
+#[cfg(test)]
+pub use layout::{DateOrderSuggestion, MIN_TRANSACTION_YEAR, MappingError, SuggestedMapping};
+#[cfg(test)]
+pub use matching::{MATCH_WINDOW_DAYS, MAX_DUPLICATE_CANDIDATES};
+#[cfg(test)]
+pub use reader::{CsvRow, MAX_ROWS, read_csv_with_limit};
+#[cfg(test)]
+pub use state::{DebtDecision, DebtLink, IncomeCandidateKey, ReviewContext, RowDecision, UserOutcome};
 
 #[cfg(test)]
 #[path = "fixtures_tests.rs"]

@@ -104,7 +104,8 @@ As with any connection, those services can see your internet address.
 
 ## Good to know
 
-- You enter everything by hand. Money doesn't connect to banks or import CSV files.
+- Money doesn't connect to banks. You enter transactions by hand or import CSV files you choose
+  from your Mac; nothing is posted until you review and confirm it.
 - Income tax tables cover the United States only. In other countries, type your own tax lines.
 - A book uses one currency, chosen from thirty. Money doesn't convert between them.
 - Projections, pay and retirement figures are estimates, not financial or tax advice.

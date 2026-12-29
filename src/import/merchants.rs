@@ -162,6 +162,7 @@ fn other_heading(k: &Kit) -> El {
         .mb(6.0)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn group_card(
     s: &App,
     k: &Kit,

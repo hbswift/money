@@ -26,4 +26,7 @@ bills), shows monthly income/spending bars and drill-down into Schedules, and sh
 comparison line against Projections' Expected scenario without changing Projections. From a
 month opened in Schedules, the blue ‹ Next 12 months link returns to that view. Nothing
 is inferred from balances or projections, and Pay never updates any schedule or receipt
-automatically.
+automatically. Checking and savings deposits confirmed during **CSV import** are recorded as
+ordinary receipts when the import posts; deposits that match an existing receipt, a held
+schedule match, or an upcoming scheduled payment can be matched during review so scheduled
+income is counted once.
