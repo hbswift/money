@@ -194,19 +194,6 @@ pub struct SuggestedMapping {
     pub category: Option<usize>,
 }
 
-impl SuggestedMapping {
-    /// Returns a complete [`ColumnMapping`] when date, description, and amount were all found.
-    pub fn to_mapping(&self) -> Option<ColumnMapping> {
-        Some(ColumnMapping {
-            date: self.date?,
-            description: self.description?,
-            amount: self.amount.clone()?,
-            date_order: self.date_order.suggested,
-            category: self.category,
-        })
-    }
-}
-
 /// Normalizes a single CSV heading: trims outer whitespace, collapses inner runs, lowercases.
 fn normalize_heading(h: &str) -> String {
     h.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()

@@ -68,6 +68,63 @@ reminder) may say which mortgage, loan or other debt it pays; the bill counts in
 in full as ever, and the link is what cash flow's loan checks read. **Export CSV** beside
 the filters exports the list's bills.
 
+**CSV import.** User-chosen CSV statements are read locally on the Mac, never from a bank
+connection, and nothing is added to the book until confirmed in **Review and post**. Both
+**Import CSV** (immediately left of **Export CSV** on Spending, kept together at every width)
+and **File › Import Transactions…** (from any screen, plus Go To) open **Choose CSV files**.
+Both are disabled in a read-only newer-format book and refused while a book is locked.
+
+- **Choose CSV files & Match columns:** pick one or more `.csv` files or drop them on the
+  dialog (read off the UI thread, 20 MiB per-file limit; file names and contents are never
+  written to the log). Chase credit card, Chase checking and American Express open directly
+  (Chase credit refunds follow Chase's positive-credit sign convention); any other CSV opens
+  **Match columns** once per header layout, asking for Date, Payee, one signed Amount column
+  (with plain-word charge direction) or separate Money out / Money in columns, optional
+  Category, and Date order only when the values allow more than one order, with a live
+  three-row preview. The mapping is remembered per book; Back keeps the file selection, and
+  Cancel or Escape creates no accounts, mappings or drafts. Each file shows its bank/account,
+  row count, sample transaction as it will be read, any unreadable-row errors, and an inline
+  account confirmation when ambiguous.
+- **Import transactions (review page):** a screen of its own reached from Expenses (`‹ Expenses`
+  returns keeping the draft saved in the book), with `{n} files` and `Rules` in the toolbar, a
+  fixed view row (**Transactions** and **Merchants**) with an account filter at its trailing
+  edge, status tabs (`All transactions`, `Ready`, `To review`, `Skipped`) whose counts follow
+  the account filter, and a sticky footer that always totals the whole import (`Spending to add`,
+  `Income to add`, `Save draft`, `Next to review`, and `Review and post`, disabled with a
+  reason while anything is `To review` or nothing new can post). On `Layout::wide()` windows
+  (≥ 1850 pt), Transactions places the row detail card beside the table as a right-hand
+  inspector; smaller windows pin it beneath the table (and compact its spacing at 860×560).
+- **Reviewing rows & bulk actions:** purchases and refunds start `Ready` when matched by a
+  saved merchant rule or bank category, or `To review` (`Confirm`, `Compare`, `Income?`).
+  Selecting a row opens its detail card with original bank description, explanation, `Pays debt`
+  (checking/savings bills only), tag chips (`TagsDraft`), category picker, `Remember in {book}`
+  as an explicit separate checkbox, and `Just this one` / `Apply to {n} in view` when multiple
+  rows share the merchant in view. Shift/Command clicks and keyboard selection open a quiet
+  multi-row bar for category, tags (applied only to purchase/refund rows; deposits never take
+  tags) and `Skip`. Possible duplicates (`Compare`) show all matching bills in the book with
+  `Use existing` or `Add separately`; deposits (`Income?`) match existing receipts, held
+  schedule matches and upcoming scheduled payments so income is never counted twice; internal
+  card payments and account transfers pair automatically and show both sides via `Show both
+  sides` while staying out of spending and income (with an override to add as a bill or income
+  if needed). **Merchants** groups purchases and refunds by merchant (with inline expand up to
+  60 groups and a virtualized list above that) and places compares, deposits, transfers and
+  duplicates under **Other activity**. **Rules** lists saved and pending merchant rules and
+  lets any rule be removed. Escape steps back one layer at a time (tag list, field focus,
+  multi-select, detail card, status filter, account filter, then back to Expenses keeping the
+  draft).
+- **Row errors, drafts & posting:** unreadable CSV rows show a warning banner with `View errors`
+  (file, line, column, reason), and posting notes how many rows couldn't be read. **Save draft**
+  keeps the draft and every decision in the book across restarts and shows a **Saved draft**
+  strip above Spending's bill list (`Resume review` or confirmed `Discard`). **Review and post**
+  lists exact counts and totals (`bills`, `refunds`, `Change in spending`, `Income`, `skipped`,
+  `merchant rules to save`), any scheduled payments it will record or settle, and any hand-typed
+  **Saved vs grew** entries that linked debt bills will replace (worded via `link_question` so
+  confirming agrees to them). Posting is atomic: if the book changed while the draft was open,
+  affected rows return to `To review` with a recheck banner instead of posting stale matches;
+  otherwise posting records bills, refunds, receipts, merchant rules and handled fingerprints,
+  clears the draft, and returns to Spending with a summary line. Re-importing already-posted
+  files skips every handled row (`Nothing new in these files`, with `Add separately` per row).
+
 **CSV export** (bills or snapshots). One open book, one dataset, the period
 and the list's filters, optional tags and notes, a note that anyone with the file
 can read it (amber in a book with a password), a preview, the Mac's save panel, then a UTF-8 file with

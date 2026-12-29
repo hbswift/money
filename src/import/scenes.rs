@@ -180,7 +180,7 @@ pub const SCENES: &[Scene] = &[
             let loan = app.data.add_account("Home equity loan", crate::model::AccountCategory::Loan);
             let b = crate::model::Balance { account: loan, amount: Money::from_units(18_500), by: Default::default() };
             if let Some(last) = app.data.snapshots.last_mut() {
-                last.balances.push(b.clone());
+                last.balances.push(b);
             }
             let mut bal = prev.balances.clone();
             bal.push(b);

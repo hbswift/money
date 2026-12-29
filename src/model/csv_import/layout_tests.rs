@@ -5,6 +5,16 @@ use super::{
     layout_signature, read_csv, suggest_mapping,
 };
 
+fn to_mapping(s: &SuggestedMapping) -> Option<ColumnMapping> {
+    Some(ColumnMapping {
+        date: s.date?,
+        description: s.description?,
+        amount: s.amount.clone()?,
+        date_order: s.date_order.suggested,
+        category: s.category,
+    })
+}
+
 #[test]
 fn recognises_the_three_builtin_layouts_and_treats_others_as_unfamiliar() {
     let chase_cc = read_csv(include_bytes!("fixtures/chase_credit.csv")).unwrap();
@@ -39,7 +49,7 @@ fn recognises_the_three_builtin_layouts_and_treats_others_as_unfamiliar() {
         detect_layout(&other_bank),
         DetectedLayout::Unfamiliar { signature: layout_signature(&other_bank.headers) }
     );
-    let suggested = suggest_mapping(&other_bank, "$").to_mapping().unwrap();
+    let suggested = to_mapping(&suggest_mapping(&other_bank, "$")).unwrap();
     assert_eq!(suggested.amount, AmountColumns::Signed { column: 2, sign: AmountSign::NegativeIsOut });
 
     // A positive Amex-like payment or a header-only Date,Description,Amount file is not Amex either.
@@ -158,7 +168,7 @@ fn suggests_mappings_for_common_bank_exports() {
     .unwrap();
     let j: SuggestedMapping = suggest_mapping(&juniper, "$");
     assert_eq!(
-        j.to_mapping(),
+        to_mapping(&j),
         Some(ColumnMapping {
             date: 1,
             description: 3,
@@ -176,7 +186,7 @@ fn suggests_mappings_for_common_bank_exports() {
     .unwrap();
     let c = suggest_mapping(&cap_one, "$");
     assert_eq!(
-        c.to_mapping(),
+        to_mapping(&c),
         Some(ColumnMapping {
             date: 0,
             description: 3,
@@ -194,7 +204,7 @@ fn suggests_mappings_for_common_bank_exports() {
     .unwrap();
     let e = suggest_mapping(&exported, "$");
     assert_eq!(
-        e.to_mapping(),
+        to_mapping(&e),
         Some(ColumnMapping {
             date: 0,
             description: 1,

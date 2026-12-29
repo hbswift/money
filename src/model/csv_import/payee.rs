@@ -16,14 +16,9 @@ const US_STATES: &[&str] = &[
 
 const ACH_ID_MARKERS: &[&str] = &["WEB ID:", "PPD ID:", "CCD ID:", "TEL ID:"];
 
-/// Returns a conservatively tidied payee name for a CSV description.
-pub fn tidy_payee(raw: &str, layout: Option<BuiltinLayout>) -> String {
-    tidy_payee_for_kind(raw, layout, false)
-}
-
-/// Like [`tidy_payee`], also stripping a trailing `RETURN` / `REFUND` word when `is_refund` is
-/// true so refunds group with the same merchant's purchases (e.g. `LANTERN MKT #032 RETURN` ->
-/// `Lantern Mkt`).
+/// Returns a conservatively tidied payee name for a CSV description, stripping a trailing
+/// `RETURN` / `REFUND` word when `is_refund` is true so refunds group with the same merchant's
+/// purchases (e.g. `LANTERN MKT #032 RETURN` -> `Lantern Mkt`).
 pub fn tidy_payee_for_kind(raw: &str, layout: Option<BuiltinLayout>, is_refund: bool) -> String {
     let extracted = match layout {
         Some(BuiltinLayout::ChaseChecking) => extract_chase_checking(raw),
