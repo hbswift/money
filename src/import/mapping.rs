@@ -198,8 +198,17 @@ impl App {
                 .unwrap_or_default();
             // Re-suggest ONLY this file before recording the layout so if it moves to an existing
             // account by its rows, any other unconfirmed file on the old staged account keeps no
-            // mapping of its own.
-            picker.resuggest_after_mapping(map.file_id, &parsed_rows, &self.data);
+            // mapping of its own. When correcting a saved account via Change columns, write the
+            // correction directly to that account without re-suggesting.
+            let on_saved_account = picker
+                .files
+                .iter()
+                .find(|f| f.id == map.file_id)
+                .and_then(|f| picker.file_existing_account_id(f))
+                .is_some();
+            if !(map.from_change_columns && on_saved_account) {
+                picker.resuggest_after_mapping(map.file_id, &parsed_rows, &self.data);
+            }
             let needs_choice = picker
                 .files
                 .iter()
