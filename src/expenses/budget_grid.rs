@@ -29,7 +29,7 @@ pub fn grid(s: &App, k: &Kit, place: Place, compact: bool) -> El {
     let range = if start == end { format!("{} {year}", crate::model::month_short(start)) } else { format!("{} \u{2013} {} {year}", crate::model::month_short(start), crate::model::month_short(end)) };
     let prev = page_button(k, "expenses/budget-grid/previous", "Previous months", &icons::CHEVRON_LEFT, start > first, move |s: &mut App, _: &mut Tx| move_grid(s, end, -(count as i32)));
     let next = page_button(k, "expenses/budget-grid/next", "Next months", &icons::CHEVRON_RIGHT, end < last, move |s: &mut App, _: &mut Tx| move_grid(s, end, count as i32));
-    let head = row().w_full().min_h(28.0).gap(10.0).items_center()
+    let head = row().key("expenses/budget-grid/head").w_full().min_h(28.0).gap(10.0).items_center()
         .child(text("Month by category").font(theme::SECTION_TITLE).color(k.c.text_base).role("heading").grow(1.0))
         .child(prev)
         .child(text(range.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line())
