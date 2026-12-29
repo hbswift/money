@@ -84,8 +84,8 @@ pub const VERSION: u32 = 2;
 /// a new kind of value), never for a build that changes nothing in it. A book whose level is
 /// above this build's opens read-only ([`Data::is_newer`]): this build would drop what it
 /// doesn't know, so it writes nothing. Adding a field means `#[serde(default)]` **and**
-/// raising this. 1: everything in the file at 0.1.0.
-pub const LEVEL: u32 = 1;
+/// raising this. 1: everything in the file at 0.1.0; 2: CSV import state (`Data::import`).
+pub const LEVEL: u32 = 2;
 
 /// The whole saved document.
 ///
@@ -139,6 +139,9 @@ pub struct Data {
     /// Projections in today's money and the inflation rate it uses (`model::inflation`).
     #[serde(skip_serializing_if = "inflation::Inflation::is_default")]
     pub inflation: inflation::Inflation,
+    /// CSV import source accounts, column mappings, merchant rules, handled rows and open draft.
+    #[serde(default, skip_serializing_if = "csv_import::ImportData::is_empty")]
+    pub import: csv_import::ImportData,
     /// The next id [`Data::new_id`] hands out. Ids are unique across every kind of record.
     pub next_id: u64,
 }
@@ -207,6 +210,7 @@ impl Default for Data {
             paid_in: Vec::new(),
             goals: Vec::new(),
             inflation: Default::default(),
+            import: csv_import::ImportData::default(),
             next_id: 1,
         }
     }
@@ -325,6 +329,7 @@ impl Data {
                 sc.pay_link = None;
             }
         }
+        self.import.normalize();
         self.next_id = self.next_id.max(self.max_record_id().saturating_add(1));
     }
 
@@ -354,6 +359,9 @@ impl Data {
             .chain(self.pay.people.iter().flat_map(|p| {
                 std::iter::once(p.id.0).chain(p.lines.iter().map(|l| l.id.0)).chain(p.bonuses.iter().map(|b| b.id.0))
             }))
+            .chain(self.import.source_accounts.iter().map(|a| a.id.0))
+            .chain(self.import.handled.iter().map(|h| h.source_account.0))
+            .chain(self.import.draft.iter().flat_map(|d| d.files.iter().map(|f| f.source_account.0)))
     }
 }
 

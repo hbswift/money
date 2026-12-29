@@ -20,6 +20,7 @@
 
 pub mod actions;
 pub mod actions_edit;
+pub mod book;
 pub mod categories;
 pub mod classify;
 pub mod filename;
@@ -27,6 +28,7 @@ pub mod layout;
 pub mod matching;
 pub mod parse;
 pub mod payee;
+pub mod post;
 pub mod preview;
 pub mod reader;
 pub mod recompute;
@@ -36,7 +38,9 @@ pub mod transfers;
 pub mod types;
 
 pub use actions::{ReviewAction, ReviewError, StepOutcome};
+pub use book::ImportData;
 pub use categories::CategorySuggestion;
+pub use post::{PostError, PostOutcome, PostRecheck, PostResult};
 pub use classify::StatementKind;
 pub use filename::{FileNameHints, hints_from_filename};
 pub use layout::{

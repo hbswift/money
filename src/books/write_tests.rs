@@ -122,6 +122,66 @@ fn a_book_with_every_optional_section_keeps_them_all_and_reads_back_as_this_buil
     let read = crate::books::folder::parse(&bytes).unwrap_or_else(|e| panic!("{e:?}"));
     assert!(!read.is_newer());
     assert_eq!(read.income_schedules[0].pay_link, Some(link));
+    // A book that never imported omits `import` completely from JSON.
+    assert!(json.get("import").is_none());
+}
+
+#[test]
+fn level_2_csv_import_format_guard_both_ways_and_omitted_when_empty() {
+    use crate::books::folder::{ReadError, parse};
+    use crate::model::csv_import::{
+        AmountColumns, AmountSign, BuiltinLayout, ColumnMapping, DateOrder, HandledOutcome,
+        HandledRow, RowIdentity, SourceKind, layout_signature,
+    };
+
+    assert_eq!(LEVEL, 2);
+    // An untouched book writes no `import` section and matches level-1 JSON apart from `level`.
+    let untouched = demo::data();
+    let bytes = to_bytes(&untouched).unwrap();
+    let text = String::from_utf8(bytes.clone()).unwrap();
+    assert!(!text.contains("\"import\""), "unused import section must be omitted");
+    assert!(text.contains("\"level\": 2"));
+    // A level-1 book from 0.2.x (same bytes with `"level": 1`) opens writable and upgrades to 2.
+    let level_1 = text.replacen("\"level\": 2", "\"level\": 1", 1);
+    let upgraded = parse(level_1.as_bytes()).unwrap();
+    assert!(!upgraded.is_newer());
+    assert_eq!(upgraded.level, LEVEL);
+    assert_eq!(to_bytes(&upgraded).unwrap(), bytes);
+
+    // Populated `import` round-trips cleanly and stamps level 2.
+    let mut d = demo::data();
+    let acct = d.add_source_account("Chase card", SourceKind::CreditCard, Some("4821".into()), Some(BuiltinLayout::ChaseCredit));
+    let sig = layout_signature(&["Date".into(), "Description".into(), "Amount".into()]);
+    d.save_column_mapping(sig.clone(), ColumnMapping {
+        date: 0,
+        description: 1,
+        amount: AmountColumns::Signed { column: 2, sign: AmountSign::NegativeIsOut },
+        date_order: DateOrder::MonthDayYear,
+        category: None,
+    });
+    let cat = d.categories[0].id;
+    d.upsert_merchant_rule("lantern mkt", "Lantern Mkt", cat);
+    d.import.handled.push(HandledRow::new(
+        RowIdentity { source_account: acct, date: crate::model::Date::new(2026, 11, 8).unwrap(), amount: crate::model::Money::from_cents(1800), description: "BAY LINE FARE".into() },
+        HandledOutcome::Skipped,
+        crate::model::Date::new(2026, 11, 10).unwrap(),
+    ));
+    let saved_bytes = to_bytes(&d).unwrap();
+    let read = parse(&saved_bytes).unwrap();
+    assert_eq!(read, d);
+    assert_eq!(read.column_mapping(&sig), d.column_mapping(&sig));
+
+    // A misspelled field inside `import` at level 2 is caught as Damaged, never silently defaulted.
+    let mut bad: serde_json::Value = serde_json::from_slice(&saved_bytes).unwrap();
+    bad["import"]["typo_field"] = serde_json::json!("secret merchant");
+    let err = parse(&serde_json::to_vec(&bad).unwrap()).unwrap_err();
+    assert!(matches!(err, ReadError::Damaged(ref s) if s.contains("unrecognized") && !s.contains("secret")));
+
+    // A level-3 book with an unfamiliar field inside `import` opens read-only and cannot be written.
+    bad["level"] = serde_json::json!(LEVEL + 1);
+    let newer = parse(&serde_json::to_vec(&bad).unwrap()).unwrap();
+    assert!(newer.is_newer());
+    assert!(to_bytes(&newer).is_err());
 }
 
 #[test]
