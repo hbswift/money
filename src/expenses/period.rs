@@ -141,9 +141,8 @@ fn preview(k: &Kit, count: &str, sum: &str, range: &str) -> El {
 }
 
 fn callout(k: &Kit, words: &str) -> El {
-    row().key("expenses/dates/error").w_full().gap(9.0).items_start().py(11.0).px(13.0).radius(10.0)
-        .fill(k.c.danger.bg).role("alert").label(words.to_owned())
-        .child(rune::icon(&icons::WARNING, 16.0).color(k.c.danger.fg))
+    crate::ui::Banner::Error.row(k, true).key("expenses/dates/error").items_start().role("alert").label(words.to_owned())
+        .child(rune::icon(&icons::WARNING, 16.0).color(k.c.danger.fg).mt(1.5))
         .child(text(words.to_owned()).font(theme::body(13.0, 450.0, 19.0)).color(k.c.text_base).wrap().grow(1.0).w(0.0))
 }
 
