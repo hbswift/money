@@ -128,7 +128,7 @@ impl App {
         let row = super::bills::row_id(id);
         self.expenses.bills.clear_selection();
         self.expenses.bills.select(row.clone());
-        self.expenses.bills.reveal(row, tx);
+        super::bills::reveal_selected(row, tx);
     }
 
     /// Spending, Budgets or Recurring bills.
@@ -401,3 +401,7 @@ impl App {
         self.expenses.categories = Some(CategoriesDialog::List);
     }
 }
+
+#[cfg(test)]
+#[path = "outside_tests.rs"]
+mod outside_tests;
