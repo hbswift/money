@@ -64,9 +64,6 @@ pub use types::{
 };
 
 #[cfg(test)]
-pub use types::suggest_source_account;
-
-#[cfg(test)]
 pub use categories::CategorySuggestion;
 #[cfg(test)]
 pub use filename::FileNameHints;
