@@ -134,7 +134,8 @@ fn table(s: &App, k: &Kit, draft: &ImportReview, ids: &[ImportRowId], width: f32
         let Some(draft) = s.data.import.draft.as_ref() else { return Cell::text("") };
         let Some(r) = cells.get(i).and_then(|&j| draft.rows.get(j)) else { return Cell::text("") };
         let Some(parsed) = draft.parsed(r) else { return Cell::text("") };
-        let is_selected = s.import.table.is_selected(&row_key(r.id));
+        let is_selected =
+            s.import.table.is_selected(&row_key(r.id)) || s.import.multi_selected.contains(&r.id);
         let k = if is_selected { &chosen } else { &kit };
         let skipped = r.state.bucket() == RowBucket::Skipped;
         let ink = if skipped { k.c.text_muted } else { k.c.text_base };
@@ -233,7 +234,16 @@ fn table(s: &App, k: &Kit, draft: &ImportReview, ids: &[ImportRowId], width: f32
     })
     .row({
         let rule = k.c.border_weak;
-        move |_, _, r| r.border_sides([0.0, 0.0, 1.0, 0.0], rule)
+        let sel_fill = theme::selected(k);
+        let ids_for_row = ids.to_vec();
+        move |s: &App, i, r| {
+            let r = r.border_sides([0.0, 0.0, 1.0, 0.0], rule);
+            if ids_for_row.get(i).is_some_and(|id| s.import.multi_selected.contains(id)) {
+                r.fill(sel_fill)
+            } else {
+                r
+            }
+        }
     })
     .scroll_bar(true)
     .build(s, k)

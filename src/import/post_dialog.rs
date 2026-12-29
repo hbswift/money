@@ -65,7 +65,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let book = s.book_name();
     let sym = s.symbol();
 
-    let mut summary = format!("{} from {}", plural(preview.entries, "entry"), plural(draft.files.len(), "file"));
+    let mut summary = format!("{} from {}", super::copy::entries_words(preview.entries), plural(draft.files.len(), "file"));
     let range = date_range_words(draft);
     if !range.is_empty() {
         summary.push_str(&format!(" \u{b7} {range}"));
@@ -213,7 +213,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     );
 
     let post_label = if preview.entries > 0 {
-        format!("Post {}", plural(preview.entries, "entry"))
+        format!("Post {}", super::copy::entries_words(preview.entries))
     } else {
         "Save decisions".to_owned()
     };
@@ -475,5 +475,5 @@ fn disclosure_head(
         .child(icon(glyph, 12.0).color(ink).a11y_hidden())
         .child(text(label).font(k.ty.ui).color(ink).grow(1.0))
         .child(trail);
-    k.focus_ring(btn, 2.0, 1.0)
+    k.focus_ring(crate::ui::describe_row(btn), 2.0, 1.0)
 }

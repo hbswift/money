@@ -221,3 +221,31 @@ fn editing_bills_and_categories_across_overflow_cap_is_not_a_switch() {
     assert!(!rt.state.flow_overflow_shown(), "9 rows fit in the diagram");
     assert!(rt.state.expenses.flow.overflow, "person's overflow flag stays set");
 }
+
+#[test]
+fn csv_import_review_and_view_switches_land_at_once() {
+    let (app, _) = crate::import::scene_data::worked_app(false);
+    let mut rt = start_with(app);
+    rt.update(|_, tx| tx.scroll_center_in_instant("expenses/page", "import/draft-strip/resume"));
+    frames(&mut rt, 30);
+    rt.state.unlanded = 0;
+
+    // Spending -> Import transactions via Resume review.
+    click_then_release(&mut rt, "import/draft-strip/resume");
+    assert!(rt.state.import.open);
+    assert_lands(&mut rt, "Resume review into Import transactions");
+
+    // Transactions -> Merchants -> Transactions.
+    click_then_release(&mut rt, "import/view-tabs/segment1");
+    assert_eq!(rt.state.import.view, crate::import::ImportView::Merchants);
+    assert_lands(&mut rt, "Import Transactions to Merchants");
+
+    click_then_release(&mut rt, "import/view-tabs/segment0");
+    assert_eq!(rt.state.import.view, crate::import::ImportView::Transactions);
+    assert_lands(&mut rt, "Import Merchants to Transactions");
+
+    // Import transactions -> Expenses via back link.
+    click_then_release(&mut rt, "import/back");
+    assert!(!rt.state.import.open);
+    assert_lands(&mut rt, "Import transactions back to Expenses");
+}

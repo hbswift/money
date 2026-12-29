@@ -22,6 +22,11 @@ pub fn parse_row_key(s: &str) -> Option<ImportRowId> {
     s.strip_prefix("import-row-")?.parse().ok().map(ImportRowId)
 }
 
+/// Irregular plural for "entry" / "entries" (unlike `plural`, which appends "s").
+pub fn entries_words(n: usize) -> String {
+    if n == 1 { "1 entry".to_owned() } else { format!("{n} entries") }
+}
+
 /// Formatted source account name (`Chase card •4821`), or fallback.
 pub fn account_label(s: &App, id: SourceAccountId) -> String {
     s.data
