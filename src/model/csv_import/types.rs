@@ -1,6 +1,7 @@
 //! Plain serializable types that PR 3 stores in `Data`: source accounts, merchant rules,
 //! handled rows, and import files.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::fmt;
@@ -10,8 +11,13 @@ use serde::Serialize;
 
 use super::filename::hints_from_filename;
 use super::layout::BuiltinLayout;
+use super::layout::ColumnMapping;
+use super::layout::DetectedLayout;
+use super::layout::LayoutSignature;
 use super::layout::SourceKind;
 use super::parse::ParsedRow;
+use super::parse::parse_mapped;
+use super::reader::CsvTable;
 use crate::model::BillId;
 use crate::model::CategoryId;
 use crate::model::Date;
@@ -43,6 +49,37 @@ import_id! {
     ImportRowId,
 }
 
+/// The CSV layout remembered for a [`SourceAccount`]: either a built-in bank format or a saved
+/// column mapping for an unfamiliar layout signature.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AccountLayout {
+    Builtin(BuiltinLayout),
+    Mapped {
+        signature: LayoutSignature,
+        mapping: ColumnMapping,
+    },
+}
+
+impl AccountLayout {
+    pub fn matches_detected(&self, detected: &DetectedLayout) -> bool {
+        match (self, detected) {
+            (AccountLayout::Builtin(a), DetectedLayout::Builtin(b)) => a == b,
+            (
+                AccountLayout::Mapped { signature: a, .. },
+                DetectedLayout::Unfamiliar { signature: b },
+            ) => a == b,
+            _ => false,
+        }
+    }
+
+    pub fn mapping_for(&self, signature: &LayoutSignature) -> Option<&ColumnMapping> {
+        match self {
+            AccountLayout::Mapped { signature: s, mapping } if s == signature => Some(mapping),
+            _ => None,
+        }
+    }
+}
+
 /// A bank or card source account remembered by the book (separate from Net worth accounts).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SourceAccount {
@@ -52,83 +89,137 @@ pub struct SourceAccount {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_four: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub layout: Option<BuiltinLayout>,
+    pub layout: Option<AccountLayout>,
 }
 
 /// Result of suggesting which existing [`SourceAccount`] a CSV file belongs to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SourceAccountSuggestion {
-    /// Confident match from matching last-four digits or overlapping handled rows.
+    /// Confident match from matching last-four digits (and kind) or overlapping rows.
     Matched(SourceAccountId),
-    /// Weak match resting only on layout or kind (no digits, no overlapping rows): the picker
+    /// Weak match resting only on layout (no digits, no overlapping rows): the picker
     /// pre-fills this account but asks the person to confirm or choose another.
     NeedsConfirmation(SourceAccountId),
     Ambiguous(Vec<SourceAccountId>),
     None,
 }
 
-/// Suggests a [`SourceAccount`] from the file name, previously handled rows, and layout/kind.
+/// Suggests a [`SourceAccount`] from evidence in strict order:
+/// 1. Same last four digits **and** the same kind (never a different kind).
+/// 2. Rows that overlap ones already handled **or** in the open draft.
+/// 3. The same layout (always asks for confirmation).
 ///
 /// An account whose known `last_four` digits differ from the file name's digits is never
-/// suggested. Matches that rest only on layout or kind (without digits or overlapping handled
-/// rows) return [`SourceAccountSuggestion::NeedsConfirmation`] so a second card of the same
-/// layout isn't silently merged into the first.
+/// suggested.
 pub fn suggest_source_account(
     accounts: &[SourceAccount],
     handled: &[HandledRow],
+    draft_files: &[ImportFile],
     file_name: &str,
-    layout: Option<BuiltinLayout>,
+    detected: Option<&DetectedLayout>,
     rows: &[ParsedRow],
+) -> SourceAccountSuggestion {
+    suggest_source_account_for_table(
+        accounts,
+        handled,
+        draft_files,
+        file_name,
+        detected,
+        rows,
+        None,
+    )
+}
+
+/// Like [`suggest_source_account`], but when `rows` is empty and `detected` is an unfamiliar
+/// layout, parses `table` using each matching account's saved column mapping so overlapping
+/// handled or open-draft rows still identify the account before Match columns runs.
+pub fn suggest_source_account_for_table(
+    accounts: &[SourceAccount],
+    handled: &[HandledRow],
+    draft_files: &[ImportFile],
+    file_name: &str,
+    detected: Option<&DetectedLayout>,
+    rows: &[ParsedRow],
+    table_ctx: Option<(&CsvTable, &str, Date)>,
 ) -> SourceAccountSuggestion {
     if accounts.is_empty() {
         return SourceAccountSuggestion::None;
     }
     let hints = hints_from_filename(file_name);
-    let expected_kind = layout.map(BuiltinLayout::source_kind).or(hints.kind);
+    let expected_kind = match detected {
+        Some(DetectedLayout::Builtin(b)) => Some(b.source_kind()),
+        _ => hints.kind,
+    };
     let compatible_digits = |a: &SourceAccount| match (&hints.last_four, &a.last_four) {
         (Some(file_digits), Some(acct_digits)) => file_digits == acct_digits,
         _ => true,
     };
+    let compatible_kind = |a: &SourceAccount| expected_kind.is_none_or(|k| a.kind == k);
 
+    // 1. Same last four digits AND same kind (never a different kind).
     if let Some(ref digits) = hints.last_four {
-        let mut by_digits: Vec<SourceAccountId> = accounts
+        let by_digits: Vec<SourceAccountId> = accounts
             .iter()
-            .filter(|a| a.last_four.as_deref() == Some(digits.as_str()))
-            .filter(|a| expected_kind.is_none_or(|k| a.kind == k))
+            .filter(|a| a.last_four.as_deref() == Some(digits.as_str()) && compatible_kind(a))
             .map(|a| a.id)
             .collect();
-        if by_digits.is_empty() {
-            by_digits = accounts
-                .iter()
-                .filter(|a| a.last_four.as_deref() == Some(digits.as_str()))
-                .map(|a| a.id)
-                .collect();
-        }
         if !by_digits.is_empty() {
             return one_or_ambiguous(by_digits);
         }
     }
 
-    if !rows.is_empty() && !handled.is_empty() {
-        let mut keys_by_account: HashMap<SourceAccountId, HashSet<(Date, Money, &str)>> =
+    // 2. Rows that overlap ones already handled or in the open draft.
+    let can_check_overlap = (!handled.is_empty() || !draft_files.is_empty())
+        && (!rows.is_empty()
+            || (table_ctx.is_some()
+                && matches!(detected, Some(DetectedLayout::Unfamiliar { .. }))));
+    if can_check_overlap {
+        let mut handled_by_acct: HashMap<SourceAccountId, HashSet<(Date, Money, &str)>> =
             HashMap::new();
         for h in handled {
-            keys_by_account
+            handled_by_acct
                 .entry(h.source_account)
                 .or_default()
                 .insert((h.date, h.amount, h.description.as_str()));
         }
+        let mut draft_by_acct: HashMap<SourceAccountId, HashSet<(Date, Money, String)>> =
+            HashMap::new();
+        for f in draft_files {
+            let entry = draft_by_acct.entry(f.source_account).or_default();
+            for r in &f.rows {
+                entry.insert((r.date, r.amount, collapse_whitespace(&r.original_description)));
+            }
+        }
+
         let mut overlaps: Vec<(SourceAccountId, usize)> = accounts
             .iter()
-            .filter(|a| compatible_digits(a))
-            .filter(|a| expected_kind.is_none_or(|k| a.kind == k))
+            .filter(|a| compatible_digits(a) && compatible_kind(a))
             .filter_map(|a| {
-                let set = keys_by_account.get(&a.id)?;
-                let hits = rows
+                let h_set = handled_by_acct.get(&a.id);
+                let d_set = draft_by_acct.get(&a.id);
+                if h_set.is_none() && d_set.is_none() {
+                    return None;
+                }
+                let candidate_rows: Cow<'_, [ParsedRow]> = if !rows.is_empty() {
+                    Cow::Borrowed(rows)
+                } else if let (
+                    Some((tbl, currency_symbol, today)),
+                    Some(DetectedLayout::Unfamiliar { signature }),
+                ) = (table_ctx, detected)
+                    && let Some(mapping) =
+                        a.layout.as_ref().and_then(|l| l.mapping_for(signature))
+                    && let Ok(parsed) = parse_mapped(file_name, tbl, mapping, currency_symbol, today)
+                {
+                    Cow::Owned(parsed.rows)
+                } else {
+                    return None;
+                };
+                let hits = candidate_rows
                     .iter()
                     .filter(|r| {
                         let desc = collapse_whitespace(&r.original_description);
-                        set.contains(&(r.date, r.amount, desc.as_str()))
+                        h_set.is_some_and(|s| s.contains(&(r.date, r.amount, desc.as_str())))
+                            || d_set.is_some_and(|s| s.contains(&(r.date, r.amount, desc)))
                     })
                     .count();
                 (hits > 0).then_some((a.id, hits))
@@ -142,24 +233,14 @@ pub fn suggest_source_account(
         }
     }
 
-    if let Some(bl) = layout {
-        let matching: Vec<SourceAccountId> = accounts
-            .iter()
-            .filter(|a| compatible_digits(a) && a.layout == Some(bl))
-            .map(|a| a.id)
-            .collect();
-        if !matching.is_empty() {
-            return confirm_or_ambiguous(matching);
-        }
-    }
-
-    if let Some(kind) = expected_kind {
+    // 3. Same layout (always asks for confirmation).
+    if let Some(det) = detected {
         let matching: Vec<SourceAccountId> = accounts
             .iter()
             .filter(|a| {
                 compatible_digits(a)
-                    && a.kind == kind
-                    && (layout.is_none() || a.layout.is_none() || a.layout == layout)
+                    && compatible_kind(a)
+                    && a.layout.as_ref().is_some_and(|l| l.matches_detected(det))
             })
             .map(|a| a.id)
             .collect();

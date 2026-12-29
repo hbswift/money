@@ -3,7 +3,7 @@
 use rune::Tx;
 use rune_kit::SelectState;
 
-use super::files::StagedFile;
+use super::files::{FileAccount, PendingLayout, StagedFile};
 use crate::app::App;
 use crate::model::csv_import::{
     AmountColumns, AmountSign, ColumnMapping, CsvTable, DateOrder, DetectedLayout, LayoutSignature,
@@ -15,6 +15,7 @@ use crate::model::csv_import::{
 pub struct MappingDialog {
     pub file_id: u64,
     pub signature: LayoutSignature,
+    pub from_change_columns: bool,
     pub date: Option<usize>,
     pub description: Option<usize>,
     pub separate_amounts: bool,
@@ -36,7 +37,49 @@ pub struct MappingDialog {
 }
 
 impl MappingDialog {
-    pub fn for_file(file: &StagedFile, table: &CsvTable, signature: LayoutSignature, sym: &str) -> MappingDialog {
+    pub fn for_file(
+        file: &StagedFile,
+        table: &CsvTable,
+        signature: LayoutSignature,
+        sym: &str,
+        existing: Option<&ColumnMapping>,
+        from_change_columns: bool,
+    ) -> MappingDialog {
+        if let Some(m) = existing {
+            let (separate_amounts, amount_col, amount_sign, out_col, in_col) = match m.amount {
+                AmountColumns::Signed { column, sign } => (false, Some(column), sign, None, None),
+                AmountColumns::Separate { out_column, in_column } => {
+                    (true, None, AmountSign::NegativeIsOut, Some(out_column), Some(in_column))
+                }
+            };
+            let date_order_ambiguous = infer_date_order(
+                table.rows.iter().filter_map(|r| r.fields.get(m.date).map(String::as_str)),
+            )
+            .is_ambiguous();
+            return MappingDialog {
+                file_id: file.id,
+                signature,
+                from_change_columns,
+                date: Some(m.date),
+                description: Some(m.description),
+                separate_amounts,
+                amount_col,
+                amount_sign,
+                out_col,
+                in_col,
+                category: m.category,
+                date_order: m.date_order,
+                date_order_ambiguous,
+                error: None,
+                date_menu: SelectState::default(),
+                desc_menu: SelectState::default(),
+                amount_menu: SelectState::default(),
+                out_menu: SelectState::default(),
+                in_menu: SelectState::default(),
+                cat_menu: SelectState::default(),
+                date_order_menu: SelectState::default(),
+            };
+        }
         let sug = suggest_mapping(table, sym);
         let (separate_amounts, amount_col, amount_sign, out_col, in_col) = match sug.amount {
             Some(AmountColumns::Signed { column, sign }) => (false, Some(column), sign, None, None),
@@ -48,6 +91,7 @@ impl MappingDialog {
         MappingDialog {
             file_id: file.id,
             signature,
+            from_change_columns,
             date: sug.date,
             description: sug.description,
             separate_amounts,
@@ -97,12 +141,20 @@ impl MappingDialog {
 }
 
 impl App {
-    pub fn open_column_mapping(&mut self, file_id: u64) {
+    pub fn open_column_mapping(&mut self, file_id: u64, from_change_columns: bool) {
         let Some(picker) = &self.import.picker else { return };
         let Some(file) = picker.files.iter().find(|f| f.id == file_id) else { return };
         let Some(table) = &file.table else { return };
         let Some(DetectedLayout::Unfamiliar { signature }) = &file.detected else { return };
-        self.import.mapping = Some(MappingDialog::for_file(file, table, signature.clone(), self.symbol()));
+        let existing = picker.mapping_for_file(file, &self.data);
+        self.import.mapping = Some(MappingDialog::for_file(
+            file,
+            table,
+            signature.clone(),
+            self.symbol(),
+            existing,
+            from_change_columns,
+        ));
     }
 
     pub fn cancel_column_mapping(&mut self) {
@@ -128,18 +180,48 @@ impl App {
             }
         };
         if let Some(picker) = &mut self.import.picker {
-            picker.pending_mappings.insert(map.signature.clone(), mapping);
-            let matching_ids: Vec<u64> = picker
+            let target_account = picker
                 .files
                 .iter()
-                .filter(|f| matches!(&f.detected, Some(DetectedLayout::Unfamiliar { signature }) if *signature == map.signature))
+                .find(|f| f.id == map.file_id)
+                .map(|f| f.account);
+            if let Some(f) = picker.files.iter_mut().find(|f| f.id == map.file_id) {
+                f.mapping = Some(mapping.clone());
+            }
+            if let Some(FileAccount::Pending(pid)) = target_account
+                && let Some(pa) = picker.pending_account_mut(pid)
+            {
+                pa.layout = PendingLayout::Mapped {
+                    signature: map.signature.clone(),
+                    mapping: mapping.clone(),
+                };
+            }
+            let same_account_ids: Vec<u64> = picker
+                .files
+                .iter()
+                .filter(|f| {
+                    f.id == map.file_id
+                        || (Some(f.account) == target_account
+                            && matches!(
+                                &f.detected,
+                                Some(DetectedLayout::Unfamiliar { signature }) if *signature == map.signature
+                            ))
+                })
                 .map(|f| f.id)
                 .collect();
-            for fid in matching_ids {
+            for fid in same_account_ids {
+                if fid != map.file_id
+                    && let Some(f) = picker.files.iter_mut().find(|x| x.id == fid)
+                {
+                    f.mapping = Some(mapping.clone());
+                }
                 picker.reparse_file(fid, &self.data, self.today);
             }
+            picker.error = None;
         }
         self.import.mapping = None;
-        self.continue_csv_picker(tx);
+        if !map.from_change_columns {
+            self.continue_csv_picker(tx);
+        }
     }
 }

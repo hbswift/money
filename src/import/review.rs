@@ -93,6 +93,21 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     if err_count > 0 {
         center = center.child(row_errors_banner(k, err_count));
     }
+    if draft.overlapping_rows_collapsed > 0 {
+        let n = draft.overlapping_rows_collapsed;
+        let msg = if n == 1 {
+            "1 row is in more than one file and is counted once.".to_owned()
+        } else {
+            format!("{n} rows are in more than one file and are counted once.")
+        };
+        center = center.child(
+            Banner::Info
+                .row(k, true)
+                .key("import/overlap-note")
+                .child(icon(&icons::INFO, 15.0).color(k.c.icon_muted).a11y_hidden())
+                .child(text(msg).font(k.ty.small).color(k.c.text_muted).wrap().grow(1.0).w(0.0)),
+        );
+    }
     if let Some(recheck) = &s.import.recheck {
         center = center.child(recheck_banner(k, &recheck.changes));
     }

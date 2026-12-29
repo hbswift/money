@@ -363,8 +363,8 @@ fn perf_cash_flow_schedules_and_next_12_months() {
 fn perf_csv_import_draft_and_handled_rows() {
     use crate::books::folder::{book_path, parse, to_bytes, write};
     use crate::model::csv_import::{
-        BuiltinLayout, FileInput, HandledOutcome, HandledRow, ParsedRow, RowIdentity, SourceKind,
-        StatementKind,
+        AccountLayout, BuiltinLayout, FileInput, HandledOutcome, HandledRow, ParsedRow,
+        RowIdentity, SourceKind, StatementKind,
     };
     use crate::testutil::TempDir;
 
@@ -378,7 +378,7 @@ fn perf_csv_import_draft_and_handled_rows() {
         "Chase card",
         SourceKind::CreditCard,
         Some("4821".into()),
-        Some(BuiltinLayout::ChaseCredit),
+        Some(AccountLayout::Builtin(BuiltinLayout::ChaseCredit)),
     );
     let mut draft_rows = Vec::with_capacity(5_000);
     for i in 0..5_000usize {
@@ -421,7 +421,7 @@ fn perf_csv_import_draft_and_handled_rows() {
         "Chase card",
         SourceKind::CreditCard,
         Some("4821".into()),
-        Some(BuiltinLayout::ChaseCredit),
+        Some(AccountLayout::Builtin(BuiltinLayout::ChaseCredit)),
     );
     for i in 0..20_000u64 {
         with_handled.import.handled.push(HandledRow::new(

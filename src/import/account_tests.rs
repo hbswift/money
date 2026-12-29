@@ -1,0 +1,307 @@
+//! Tests for CSV import source-account layout persistence, matching evidence order,
+//! re-suggestion after Match columns, and overlap disclosure (Group A).
+
+use std::fs;
+
+use super::files::{FileAccount, PickerState, read_csv_files_job};
+use super::scene_data::{cat, day, stage_bytes};
+use crate::app::App;
+use crate::model::csv_import::{
+    AccountLayout, BuiltinLayout, FileInput, ParsedRow, PostResult, ReviewAction, SourceKind,
+    StatementKind,
+};
+use crate::model::{Data, Money};
+use crate::testutil::{TempDir, boxed_runtime, frames, node, shows_text, store};
+
+fn app_with(data: Data, dir: &TempDir) -> Box<rune::Runtime<App>> {
+    let mut rt = boxed_runtime(App::new(data, Some(store(&dir.0)), day(11, 20)));
+    rt.frame(0.0);
+    rt
+}
+
+fn pick_files(rt: &mut rune::Runtime<App>, dir: &TempDir, from_review: bool, files: &[(&str, &str)]) {
+    let mut paths = Vec::new();
+    for (name, body) in files {
+        let path = dir.0.join(name);
+        fs::write(&path, body).unwrap();
+        paths.push(path);
+    }
+    rt.update(move |s, _| s.open_csv_import(from_review));
+    let outcomes = read_csv_files_job(paths);
+    rt.update(move |s, _| s.csv_files_read(outcomes));
+    frames(rt, 3);
+}
+
+#[test]
+fn two_different_unfamiliar_banks_get_separate_pending_accounts() {
+    let data = Data::new_file();
+    let mut picker = PickerState::default();
+    stage_bytes(
+        &mut picker,
+        "harbor.csv",
+        b"Posted,Merchant,Debit,Credit\n11/18/2026,LANTERN MARKET,45.10,\n",
+        &data,
+        day(11, 20),
+    );
+    stage_bytes(
+        &mut picker,
+        "juniper.csv",
+        b"When,Payee,Amount\n11/18/2026,PINE ROW,-45.10\n",
+        &data,
+        day(11, 20),
+    );
+    assert_eq!(picker.pending_accounts.len(), 2);
+    assert_ne!(picker.files[0].account, picker.files[1].account);
+    assert!(!picker.files[0].needs_account_confirmation());
+    assert!(!picker.files[1].needs_account_confirmation());
+}
+
+#[test]
+fn monthly_mapped_files_reuse_account_and_overlapping_ytd_posts_nothing_twice() {
+    let dir = TempDir::new("acct-monthly-mapped");
+    let mut rt = app_with(Data::new_file(), &dir);
+    let hdr = "Transaction Date,Description,Debit,Credit\n";
+    let sep = "09/03/2026,LANTERN MARKET,45.10,\n09/09/2026,PINE ROW,12.35,\n09/20/2026,QUILL FUEL,31.40,\n";
+    let oct = "10/03/2026,LANTERN MARKET,47.10,\n10/09/2026,PINE ROW,13.35,\n";
+    let groceries = cat(&rt.state.data, "Groceries");
+
+    // 1. September: new unfamiliar bank -> Match columns -> 3 bills.
+    pick_files(&mut rt, &dir, false, &[("2026-09-30_transaction_download.csv", &format!("{hdr}{sep}"))]);
+    rt.click("import/picker/submit");
+    frames(&mut rt, 3);
+    assert!(rt.state.import.mapping.is_some());
+    rt.click("import/mapping/submit");
+    frames(&mut rt, 3);
+    let ids: Vec<_> = rt.state.import_draft().unwrap().rows.iter().map(|r| r.id).collect();
+    for id in ids {
+        rt.state
+            .step_import_draft(ReviewAction::SetCategory { row: id, category: groceries, remember_rule: false })
+            .unwrap();
+    }
+    assert!(matches!(rt.state.post_import_draft(&[]), Ok(PostResult::Posted(_))));
+    assert_eq!(rt.state.data.bills.len(), 3);
+    assert_eq!(rt.state.data.import.source_accounts.len(), 1);
+    let acct_id = rt.state.data.import.source_accounts[0].id;
+
+    // 2. October: same layout, no digits, no overlap -> suggests acct_id asking for confirmation, uses its mapping.
+    pick_files(&mut rt, &dir, false, &[("2026-10-31_transaction_download.csv", &format!("{hdr}{oct}"))]);
+    {
+        let p = rt.state.import.picker.as_ref().unwrap();
+        assert_eq!(p.files[0].account, FileAccount::Existing(acct_id));
+        assert!(p.files[0].needs_account_confirmation());
+    }
+    let fid = rt.state.import.picker.as_ref().unwrap().files[0].id;
+    rt.click(&format!("import/picker/confirm-{fid}"));
+    frames(&mut rt, 2);
+    rt.click("import/picker/submit");
+    frames(&mut rt, 3);
+    assert!(rt.state.import.mapping.is_none());
+    let ids: Vec<_> = rt.state.import_draft().unwrap().rows.iter().map(|r| r.id).collect();
+    for id in ids {
+        rt.state
+            .step_import_draft(ReviewAction::SetCategory { row: id, category: groceries, remember_rule: false })
+            .unwrap();
+    }
+    assert!(matches!(rt.state.post_import_draft(&[]), Ok(PostResult::Posted(_))));
+    assert_eq!(rt.state.data.bills.len(), 5);
+    assert_eq!(rt.state.data.import.source_accounts.len(), 1);
+
+    // 3. YTD file containing Sep + Oct -> overlapping handled rows match acct_id without asking, 0 new rows.
+    pick_files(&mut rt, &dir, false, &[("2026-11-20_transaction_download.csv", &format!("{hdr}{sep}{oct}"))]);
+    {
+        let p = rt.state.import.picker.as_ref().unwrap();
+        assert_eq!(p.files[0].account, FileAccount::Existing(acct_id));
+        assert!(!p.files[0].needs_account_confirmation());
+    }
+    rt.click("import/picker/submit");
+    frames(&mut rt, 3);
+    let draft = rt.state.import_draft().unwrap();
+    assert_eq!(draft.counts(None).ready, 0);
+    assert_eq!(draft.counts(None).to_review, 0);
+    assert_eq!(draft.counts(None).skipped, 5);
+    assert_eq!(rt.state.data.import.source_accounts.len(), 1);
+}
+
+#[test]
+fn mapped_file_offers_change_columns_and_new_account_uses_own_mapping() {
+    let dir = TempDir::new("acct-change-columns");
+    let mut rt = app_with(Data::new_file(), &dir);
+    let bank_a = "Date,Description,Amount\n11/03/2026,LANTERN MARKET,-45.10\n11/09/2026,PINE ROW,-12.35\n";
+    pick_files(&mut rt, &dir, false, &[("harbor.csv", bank_a)]);
+    rt.click("import/picker/submit");
+    frames(&mut rt, 3);
+    rt.click("import/mapping/submit");
+    frames(&mut rt, 3);
+    rt.update(|s, _| {
+        let _ = s.discard_import_draft();
+    });
+    frames(&mut rt, 2);
+
+    // Second bank with identical headings and no kind hint -> matches Harbor by layout (showing Change columns),
+    // and switching to New account opens Match columns with bank B's own inferred positive-is-out sign.
+    let bank_b = "Date,Description,Amount\n11/04/2026,CEDAR BOOKS,20.10\n11/05/2026,QUILL FUEL,33.35\n";
+    pick_files(&mut rt, &dir, false, &[("juniper.csv", bank_b)]);
+    let fid = rt.state.import.picker.as_ref().unwrap().files[0].id;
+    let tree = rt.accessibility_json();
+    assert!(
+        node(&tree, &format!("import/picker/change-columns-{fid}")).is_some(),
+        "mapped file preview must show Change columns button"
+    );
+
+    // Clicking Change columns opens Match columns prefilled and returns to the picker on submit.
+    rt.click(&format!("import/picker/change-columns-{fid}"));
+    frames(&mut rt, 3);
+    assert!(rt.state.import.mapping.is_some());
+    rt.click("import/mapping/cancel");
+    frames(&mut rt, 2);
+    assert!(rt.state.import.mapping.is_none());
+
+    // Switching to New account requires Match columns (using bank B's own inferred positive-is-out sign).
+    rt.click(&format!("import/picker/account-{fid}-trigger"));
+    frames(&mut rt, 2);
+    rt.click(&format!("import/picker/account-{fid}-option-create-new"));
+    frames(&mut rt, 3);
+    rt.click("import/picker/submit");
+    frames(&mut rt, 3);
+    assert!(rt.state.import.mapping.is_some(), "new account must open Match columns");
+    rt.click("import/mapping/submit");
+    frames(&mut rt, 3);
+    let draft = rt.state.import_draft().unwrap();
+    assert_eq!(draft.parsed(&draft.rows[0]).unwrap().amount.cents(), 2010);
+    assert_eq!(draft.parsed(&draft.rows[1]).unwrap().amount.cents(), 3335);
+}
+
+#[test]
+fn checking_file_never_matches_credit_card_with_same_last_four() {
+    let mut data = Data::new_file();
+    data.add_source_account("Card", SourceKind::CreditCard, Some("4821".into()), Some(AccountLayout::Builtin(BuiltinLayout::ChaseCredit)));
+    let dir = TempDir::new("acct-wrong-kind");
+    let mut rt = app_with(data, &dir);
+    let checking_csv = "Details,Posting Date,Description,Amount,Type,Balance,Check or Slip #\n\
+        CREDIT,11/10/2026,LANTERN PAY,432.10,ACH_CREDIT,832.11,,\n";
+    pick_files(&mut rt, &dir, false, &[("Chase4821_Activity.csv", checking_csv)]);
+    rt.click("import/picker/submit");
+    frames(&mut rt, 3);
+    let draft = rt.state.import_draft().unwrap();
+    assert!(draft.rows[0].is_income_row(), "checking deposit must not land on card account");
+}
+
+#[test]
+fn readding_mapped_file_in_open_draft_matches_existing_account_via_draft_overlap() {
+    let dir = TempDir::new("acct-draft-overlap");
+    let mut rt = app_with(Data::new_file(), &dir);
+    let csv = std::str::from_utf8(super::scene_data::JUNIPER_CSV).unwrap();
+    pick_files(&mut rt, &dir, false, &[("Juniper.csv", csv)]);
+    rt.click("import/picker/submit");
+    frames(&mut rt, 3);
+    rt.click("import/mapping/submit");
+    frames(&mut rt, 3);
+    assert_eq!(rt.state.import_draft().unwrap().rows.len(), 2);
+
+    pick_files(&mut rt, &dir, true, &[("Juniper.csv", csv)]);
+    rt.click("import/picker/submit");
+    frames(&mut rt, 3);
+    let draft = rt.state.import_draft().unwrap();
+    assert_eq!(draft.rows.len(), 2);
+    assert_eq!(draft.overlapping_rows_collapsed, 2);
+    assert_eq!(rt.state.data.import.source_accounts.len(), 1);
+}
+
+#[test]
+fn digitless_files_sharing_pending_account_ask_and_review_shows_overlap_line() {
+    let dir = TempDir::new("acct-digitless-overlap");
+    let mut rt = app_with(Data::new_file(), &dir);
+    let csv = "Date,Description,Amount\n\
+        11/10/2026,PINE & ROW          PORTLAND            OR,34.50\n\
+        11/11/2026,LANTERN MARKET      PORTLAND            OR,18.20\n";
+    pick_files(&mut rt, &dir, false, &[("activity.csv", csv), ("activity (1).csv", csv)]);
+    {
+        let p = rt.state.import.picker.as_ref().unwrap();
+        assert_eq!(p.files[0].account, p.files[1].account);
+        assert!(
+            p.files[1].needs_account_confirmation(),
+            "second digitless file sharing pending account must ask for confirmation"
+        );
+    }
+    let fid2 = rt.state.import.picker.as_ref().unwrap().files[1].id;
+    rt.click("import/picker/submit");
+    frames(&mut rt, 3);
+    assert!(rt.state.import.picker.is_some(), "cannot continue without confirming shared digitless file");
+
+    rt.click(&format!("import/picker/confirm-{fid2}"));
+    frames(&mut rt, 2);
+    rt.click("import/picker/submit");
+    frames(&mut rt, 3);
+    let draft = rt.state.import_draft().unwrap();
+    assert_eq!(draft.rows.len(), 2);
+    assert_eq!(draft.overlapping_rows_collapsed, 2);
+    let tree = rt.accessibility_json();
+    assert!(
+        shows_text(&tree, "2 rows are in more than one file and are counted once."),
+        "review must quietly note collapsed overlapping rows"
+    );
+}
+
+#[test]
+fn match_columns_resuggests_account_from_produced_rows_unless_user_chose() {
+    let dir = TempDir::new("acct-resuggest");
+    let mut data = Data::new_file();
+    let existing = data.add_source_account("Existing card", SourceKind::CreditCard, None, None);
+    let seed_row = ParsedRow {
+        line: 2,
+        date: day(11, 19),
+        payee: "Parkside Books".into(),
+        original_description: "PARKSIDE BOOKS #08".into(),
+        amount: Money::from_cents(2450),
+        bank_category: None,
+        statement_kind: StatementKind::Purchase,
+    };
+    data.start_or_add_import_draft(
+        vec![FileInput { name: "old.csv".into(), source_account: existing, rows: vec![seed_row], errors: vec![] }],
+        day(11, 20),
+    );
+    let mut rt = app_with(data, &dir);
+    let csv = "Posted,Merchant,Change\n11/19/2026,PARKSIDE BOOKS #08,-24.50\n11/17/2026,WEST END CAFE,-7.40\n";
+    pick_files(&mut rt, &dir, true, &[("export.csv", csv)]);
+    rt.click("import/picker/submit");
+    frames(&mut rt, 3);
+    assert!(rt.state.import.mapping.is_some());
+    rt.click("import/mapping/submit");
+    frames(&mut rt, 3);
+    // Re-suggestion matched `existing` via the overlapping Nov 19 row in the open draft.
+    assert_eq!(rt.state.data.import.source_accounts.len(), 1);
+    let draft = rt.state.import_draft().unwrap();
+    assert_eq!(draft.rows.len(), 2);
+    assert_eq!(draft.overlapping_rows_collapsed, 1);
+
+    // When the person explicitly chose New account before Match columns, re-suggestion does not override it.
+    let mut data2 = Data::new_file();
+    let existing2 = data2.add_source_account("Existing card", SourceKind::CreditCard, None, None);
+    let seed_row2 = ParsedRow {
+        line: 2,
+        date: day(11, 19),
+        payee: "Parkside Books".into(),
+        original_description: "PARKSIDE BOOKS #08".into(),
+        amount: Money::from_cents(2450),
+        bank_category: None,
+        statement_kind: StatementKind::Purchase,
+    };
+    data2.start_or_add_import_draft(
+        vec![FileInput { name: "old.csv".into(), source_account: existing2, rows: vec![seed_row2], errors: vec![] }],
+        day(11, 20),
+    );
+    let mut rt2 = app_with(data2, &dir);
+    pick_files(&mut rt2, &dir, true, &[("export.csv", csv)]);
+    let fid = rt2.state.import.picker.as_ref().unwrap().files[1].id;
+    rt2.click(&format!("import/picker/row-{fid}"));
+    frames(&mut rt2, 2);
+    rt2.click(&format!("import/picker/account-{fid}-trigger"));
+    frames(&mut rt2, 2);
+    rt2.click(&format!("import/picker/account-{fid}-option-create-new"));
+    frames(&mut rt2, 2);
+    rt2.click("import/picker/submit");
+    frames(&mut rt2, 3);
+    rt2.click("import/mapping/submit");
+    frames(&mut rt2, 3);
+    assert_eq!(rt2.state.data.import.source_accounts.len(), 2);
+}

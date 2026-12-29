@@ -4,10 +4,11 @@ use crate::app::App;
 use crate::books::folder;
 use crate::import::ImportError;
 use crate::model::csv_import::{
-    AmountColumns, AmountSign, BuiltinLayout, ColumnMapping, DateOrder, DetectedLayout, FileInput,
-    HandledOutcome, HandledRow, ParsedRow, PostError, PostResult, ReviewAction, ReviewFilter,
-    RowBucket, RowIdentity, RowState, SkipReason, SourceAccountId, SourceKind, StatementKind,
-    detect_layout, layout_signature, parse_builtin, parse_mapped, read_csv,
+    AccountLayout, AmountColumns, AmountSign, BuiltinLayout, ColumnMapping, DateOrder,
+    DetectedLayout, FileInput, HandledOutcome, HandledRow, ParsedRow, PostError, PostResult,
+    ReviewAction, ReviewFilter, RowBucket, RowIdentity, RowState, SkipReason, SourceAccountId,
+    SourceKind, StatementKind, detect_layout, layout_signature, parse_builtin, parse_mapped,
+    read_csv,
 };
 use crate::model::expenses::{BillInput, Period, Scope};
 use crate::model::schedules::{Cadence, ScheduleInput};
@@ -60,20 +61,29 @@ fn worked_example_book(today: Date) -> (Data, [SourceAccountId; 4], crate::model
         tags: Vec::new(),
         debt: None,
     });
+    let cap_one_map = ColumnMapping {
+        date: 0,
+        description: 1,
+        amount: AmountColumns::Signed { column: 3, sign: AmountSign::NegativeIsOut },
+        date_order: DateOrder::MonthDayYear,
+        category: None,
+    };
+    let sig = layout_signature(&["Transaction Date".into(), "Description".into(), "Type".into(), "Amount".into()]);
+    let cap_one_layout = AccountLayout::Mapped { signature: sig, mapping: cap_one_map };
     let chase = data.add_source_account(
         "Chase card",
         SourceKind::CreditCard,
         Some("4821".into()),
-        Some(BuiltinLayout::ChaseCredit),
+        Some(AccountLayout::Builtin(BuiltinLayout::ChaseCredit)),
     );
     let amex = data.add_source_account(
         "Amex card",
         SourceKind::CreditCard,
         Some("3102".into()),
-        Some(BuiltinLayout::AmexCredit),
+        Some(AccountLayout::Builtin(BuiltinLayout::AmexCredit)),
     );
-    let checking = data.add_source_account("Checking", SourceKind::Checking, Some("0526".into()), None);
-    let savings = data.add_source_account("Savings", SourceKind::Savings, Some("0874".into()), None);
+    let checking = data.add_source_account("Checking", SourceKind::Checking, Some("0526".into()), Some(cap_one_layout.clone()));
+    let savings = data.add_source_account("Savings", SourceKind::Savings, Some("0874".into()), Some(cap_one_layout));
 
     data.upsert_merchant_rule("lantern mkt", "Lantern Mkt", groceries);
     data.upsert_merchant_rule("cloud storage monthly", "Cloud Storage Monthly", subscriptions);
@@ -87,15 +97,6 @@ fn worked_example_book(today: Date) -> (Data, [SourceAccountId; 4], crate::model
         HandledOutcome::Bill(crate::model::BillId(999)),
         d(2026, 11, 10),
     ));
-    let cap_one_map = ColumnMapping {
-        date: 0,
-        description: 1,
-        amount: AmountColumns::Signed { column: 3, sign: AmountSign::NegativeIsOut },
-        date_order: DateOrder::MonthDayYear,
-        category: None,
-    };
-    let sig = layout_signature(&["Transaction Date".into(), "Description".into(), "Type".into(), "Amount".into()]);
-    data.save_column_mapping(sig, cap_one_map);
     let _ = today;
     (data, [chase, amex, checking, savings], cedar_bill)
 }

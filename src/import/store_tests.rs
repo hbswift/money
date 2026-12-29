@@ -7,7 +7,7 @@ use crate::books::folder::{self, Access, ReadError, book_path};
 use crate::books::vault::{Keys, Vault};
 use crate::import::ImportError;
 use crate::model::csv_import::{
-    AmountColumns, AmountSign, BuiltinLayout, ColumnMapping, DateOrder, FileInput,
+    AccountLayout, AmountColumns, AmountSign, BuiltinLayout, ColumnMapping, DateOrder, FileInput,
     InvalidationReason, ParsedRow, PostResult, ReviewAction, RowState, SourceAccountId,
     SourceKind, StatementKind, layout_signature,
 };
@@ -54,7 +54,7 @@ fn encrypted_book_draft_lock_unlock_and_post_round_trip() {
     let dir = TempDir::new("import-encrypted");
     let lock = Lock::with_cost("example-passphrase", Cost::TEST).unwrap();
     let mut seed = Data::new_file();
-    let acct = seed.add_source_account("Card", SourceKind::CreditCard, Some("4821".into()), Some(BuiltinLayout::ChaseCredit));
+    let acct = seed.add_source_account("Card", SourceKind::CreditCard, Some("4821".into()), Some(AccountLayout::Builtin(BuiltinLayout::ChaseCredit)));
     let groceries = cat_id(&seed, "Groceries");
     folder::create_with(&dir.0, "Vault", &seed, Some(&lock)).unwrap();
 
@@ -313,16 +313,19 @@ fn copies_export_backup_and_import_money_file_carry_all_import_data() {
     let today = d(2026, 11, 20);
     let dir = TempDir::new("import-copies");
     let mut seed = Data::new_file();
-    let acct = seed.add_source_account("Card", SourceKind::CreditCard, Some("4821".into()), Some(BuiltinLayout::ChaseCredit));
+    let acct = seed.add_source_account("Card", SourceKind::CreditCard, Some("4821".into()), Some(AccountLayout::Builtin(BuiltinLayout::ChaseCredit)));
     let groceries = cat_id(&seed, "Groceries");
     let sig = layout_signature(&["Date".into(), "Description".into(), "Amount".into()]);
-    seed.save_column_mapping(sig.clone(), ColumnMapping {
-        date: 0,
-        description: 1,
-        amount: AmountColumns::Signed { column: 2, sign: AmountSign::NegativeIsOut },
-        date_order: DateOrder::MonthDayYear,
-        category: None,
-    });
+    let mapped = seed.add_source_account("Harbor", SourceKind::Checking, None, Some(AccountLayout::Mapped {
+        signature: sig,
+        mapping: ColumnMapping {
+            date: 0,
+            description: 1,
+            amount: AmountColumns::Signed { column: 2, sign: AmountSign::NegativeIsOut },
+            date_order: DateOrder::MonthDayYear,
+            category: None,
+        },
+    }));
     seed.upsert_merchant_rule("lantern mkt", "Lantern Mkt", groceries);
     seed.start_or_add_import_draft(vec![FileInput {
         name: "card.csv".into(),
@@ -356,5 +359,5 @@ fn copies_export_backup_and_import_money_file_carry_all_import_data() {
     // 3. Restoring / importing a Money file creates a new book carrying all import data.
     let (_, restored) = folder::import(&dir.0, "Restored", &copy_path).unwrap();
     assert_eq!(restored.import, seed.import);
-    assert_eq!(restored.column_mapping(&sig), seed.column_mapping(&sig));
+    assert_eq!(restored.source_account(mapped).unwrap().layout, seed.source_account(mapped).unwrap().layout);
 }

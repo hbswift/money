@@ -1,7 +1,6 @@
 //! Saved CSV import data inside [`Data`]: source accounts, saved column mappings, merchant
 //! rules, previously handled rows, and draft helpers on [`Data`].
 
-use std::collections::BTreeMap;
 use std::collections::HashSet;
 
 use serde::Deserialize;
@@ -10,9 +9,6 @@ use serde::Serialize;
 use super::actions::ReviewAction;
 use super::actions::ReviewError;
 use super::actions::StepOutcome;
-use super::layout::BuiltinLayout;
-use super::layout::ColumnMapping;
-use super::layout::LayoutSignature;
 use super::layout::SourceKind;
 use super::post::PostRecheck;
 use super::review::FileInput;
@@ -22,6 +18,7 @@ use super::state::ReadyKind;
 use super::state::ReviewContext;
 use super::state::RowBucket;
 use super::state::RowState;
+use super::types::AccountLayout;
 use super::types::HandledRow;
 use super::types::ImportFileId;
 use super::types::ImportRowId;
@@ -37,16 +34,13 @@ use crate::model::saved_links;
 use crate::model::saved_links::LinkChange;
 use crate::model::saved_links::LinkKind;
 
-/// Everything a book persists for CSV import: source accounts, saved column mappings, merchant
-/// rules, previously handled rows, and the one open draft if any.
+/// Everything a book persists for CSV import: source accounts (with their layouts/mappings),
+/// merchant rules, previously handled rows, and the one open draft if any.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ImportData {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub source_accounts: Vec<SourceAccount>,
-    /// Saved column mappings keyed by deterministic normalized heading signature.
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    pub mappings: BTreeMap<LayoutSignature, ColumnMapping>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub rules: Vec<MerchantRule>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -58,7 +52,6 @@ pub struct ImportData {
 impl ImportData {
     pub fn is_empty(&self) -> bool {
         self.source_accounts.is_empty()
-            && self.mappings.is_empty()
             && self.rules.is_empty()
             && self.handled.is_empty()
             && self.draft.is_none()
@@ -95,7 +88,7 @@ impl Data {
         name: &str,
         kind: SourceKind,
         last_four: Option<String>,
-        layout: Option<BuiltinLayout>,
+        layout: Option<AccountLayout>,
     ) -> SourceAccountId {
         let id = SourceAccountId(self.new_id());
         self.import.source_accounts.push(SourceAccount {
@@ -108,6 +101,14 @@ impl Data {
         id
     }
 
+    pub fn set_source_account_layout(&mut self, id: SourceAccountId, layout: AccountLayout) -> bool {
+        let Some(a) = self.import.source_accounts.iter_mut().find(|a| a.id == id) else {
+            return false;
+        };
+        a.layout = Some(layout);
+        true
+    }
+
     pub fn rename_source_account(&mut self, id: SourceAccountId, name: &str) -> bool {
         let trimmed = name.trim();
         if trimmed.is_empty() {
@@ -118,14 +119,6 @@ impl Data {
         };
         a.name = trimmed.to_owned();
         true
-    }
-
-    pub fn save_column_mapping(&mut self, signature: LayoutSignature, mapping: ColumnMapping) {
-        self.import.mappings.insert(signature, mapping);
-    }
-
-    pub fn column_mapping(&self, signature: &LayoutSignature) -> Option<&ColumnMapping> {
-        self.import.mappings.get(signature)
     }
 
     pub fn upsert_merchant_rule(&mut self, key: &str, payee: &str, category: CategoryId) {

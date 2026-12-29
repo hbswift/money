@@ -150,10 +150,10 @@ fn file_row(s: &App, k: &Kit, picker: &PickerState, f: &StagedFile, active: bool
     let title = file_heading(s, picker, f);
     let status_el = if f.file_error.is_some() {
         text("Can\u{2019}t read").font(k.ty.small_medium).color(k.c.danger.fg).single_line()
-    } else if f.needs_mapping(&s.data, &picker.pending_mappings) {
-        text("New format").font(k.ty.small_medium).color(theme::amber(k)).single_line()
     } else if f.needs_account_choice() {
         text("Choose account").font(k.ty.small_medium).color(theme::amber(k)).single_line()
+    } else if picker.needs_mapping(f, &s.data) {
+        text("New format").font(k.ty.small_medium).color(theme::amber(k)).single_line()
     } else if f.needs_account_confirmation() {
         text("Confirm account").font(k.ty.small_medium).color(theme::amber(k)).single_line()
     } else {

@@ -3,7 +3,7 @@
 
 use std::fs;
 
-use super::files::{FileAccount, read_csv_files_job};
+use super::files::{FileAccount, PendingLayout, read_csv_files_job};
 use super::scene_data::{cat, day, worked_app, worked_book};
 use crate::app::{App, Route};
 use crate::model::csv_import::{BuiltinLayout, PostResult, ReviewAction, SourceKind};
@@ -51,7 +51,7 @@ fn two_files_of_one_new_account_share_one_account_and_collapse_overlap() {
     let f2_id = p.files[1].id;
     rt.update(move |s, _| {
         let p = s.import.picker.as_mut().unwrap();
-        let pid2 = p.create_separate_pending_account("Second card", SourceKind::CreditCard, Some("4821".into()), Some(BuiltinLayout::ChaseCredit));
+        let pid2 = p.create_separate_pending_account("Second card", SourceKind::CreditCard, Some("4821".into()), PendingLayout::Builtin(BuiltinLayout::ChaseCredit));
         p.files[1].account = FileAccount::Pending(pid2);
     });
     assert_eq!(rt.state.import.picker.as_ref().unwrap().pending_accounts.len(), 2);
@@ -115,20 +115,31 @@ fn unknown_digits_never_match_other_card_and_amex_layout_match_requires_confirma
     frames(&mut rt, 4);
 
     let p = rt.state.import.picker.as_ref().unwrap();
-    // Bug 2: Chase9999 must NOT match Chase4821; it proposes a new pending account.
+    // Bug 2: Chase9999 must NOT match Chase4821; it proposes a new pending account and asks for
+    // confirmation because the book already has an account with the ChaseCredit layout.
     assert!(
         matches!(p.files[0].account, FileAccount::Pending(_)),
         "Chase9999 should propose a new account, got {:?}",
         p.files[0].account
     );
     assert_ne!(p.files[0].account, FileAccount::Existing(accts[0]));
+    assert!(p.files[0].needs_account_confirmation());
+    let chase_fid = p.files[0].id;
 
     // Bug 3: Amex file with no digits and no overlapping rows pre-fills Amex 3102 but requires confirmation.
     assert_eq!(p.files[1].account, FileAccount::Existing(accts[1]));
-    assert!(!p.files[1].account_confirmed);
+    assert!(p.files[1].needs_account_confirmation());
     let amex_fid = p.files[1].id;
 
     // Clicking Review transactions before confirming is refused.
+    rt.click("import/picker/submit");
+    frames(&mut rt, 4);
+    assert!(rt.state.import.picker.is_some());
+    assert!(rt.state.import.picker.as_ref().unwrap().error.is_some());
+
+    // Confirm Chase9999 first; Amex still blocks submission.
+    rt.click(&format!("import/picker/confirm-{chase_fid}"));
+    frames(&mut rt, 2);
     rt.click("import/picker/submit");
     frames(&mut rt, 4);
     assert!(rt.state.import.picker.is_some());
@@ -142,7 +153,7 @@ fn unknown_digits_never_match_other_card_and_amex_layout_match_requires_confirma
     // Confirming allows continuing to Review.
     rt.click(&format!("import/picker/confirm-{amex_fid}"));
     frames(&mut rt, 4);
-    assert!(rt.state.import.picker.as_ref().unwrap().files[1].account_confirmed);
+    assert!(!rt.state.import.picker.as_ref().unwrap().files[1].needs_account_confirmation());
     rt.click("import/picker/submit");
     frames(&mut rt, 4);
     assert!(rt.state.import.picker.is_none() && rt.state.import.open);

@@ -3,10 +3,10 @@
 //! scale/merchant-group performance.
 
 use super::{
-    BuiltinLayout, FileInput, HandledOutcome, HandledRow, ImportReview, IncomeCandidate,
-    InvalidationReason, ParsedRow, ReadyKind, ReviewAction, ReviewContext, ReviewFilter,
-    ReviewReason, RowIdentity, RowState, SkipReason, SourceAccount, SourceAccountId,
-    SourceAccountSuggestion, SourceKind, StatementKind, parse_builtin, read_csv,
+    AccountLayout, BuiltinLayout, DetectedLayout, FileInput, HandledOutcome, HandledRow,
+    ImportReview, IncomeCandidate, InvalidationReason, ParsedRow, ReadyKind, ReviewAction,
+    ReviewContext, ReviewFilter, ReviewReason, RowIdentity, RowState, SkipReason, SourceAccount,
+    SourceAccountId, SourceAccountSuggestion, SourceKind, StatementKind, parse_builtin, read_csv,
     suggest_source_account,
 };
 use crate::model::BillId;
@@ -297,98 +297,29 @@ fn suggests_source_accounts_from_filename_overlap_and_layout() {
     let a2 = SourceAccountId(2);
     let a3 = SourceAccountId(3);
     let accounts = vec![
-        SourceAccount {
-            id: a1,
-            name: "Chase card".into(),
-            kind: SourceKind::CreditCard,
-            last_four: Some("4821".into()),
-            layout: Some(BuiltinLayout::ChaseCredit),
-        },
-        SourceAccount {
-            id: a2,
-            name: "Amex card".into(),
-            kind: SourceKind::CreditCard,
-            last_four: Some("3102".into()),
-            layout: Some(BuiltinLayout::AmexCredit),
-        },
-        SourceAccount {
-            id: a3,
-            name: "Chase checking".into(),
-            kind: SourceKind::Checking,
-            last_four: Some("9012".into()),
-            layout: Some(BuiltinLayout::ChaseChecking),
-        },
+        SourceAccount { id: a1, name: "Chase card".into(), kind: SourceKind::CreditCard, last_four: Some("4821".into()), layout: Some(AccountLayout::Builtin(BuiltinLayout::ChaseCredit)) },
+        SourceAccount { id: a2, name: "Amex card".into(), kind: SourceKind::CreditCard, last_four: Some("3102".into()), layout: Some(AccountLayout::Builtin(BuiltinLayout::AmexCredit)) },
+        SourceAccount { id: a3, name: "Chase checking".into(), kind: SourceKind::Checking, last_four: Some("9012".into()), layout: Some(AccountLayout::Builtin(BuiltinLayout::ChaseChecking)) },
     ];
+    let cc_det = DetectedLayout::Builtin(BuiltinLayout::ChaseCredit);
+    let chk_det = DetectedLayout::Builtin(BuiltinLayout::ChaseChecking);
+    let amex_det = DetectedLayout::Builtin(BuiltinLayout::AmexCredit);
 
-    assert_eq!(
-        suggest_source_account(
-            &accounts,
-            &[],
-            "Chase4821_Activity20261031.CSV",
-            Some(BuiltinLayout::ChaseCredit),
-            &[]
-        ),
-        SourceAccountSuggestion::Matched(a1)
-    );
-    assert_eq!(
-        suggest_source_account(&accounts, &[], "activity.csv", Some(BuiltinLayout::AmexCredit), &[]),
-        SourceAccountSuggestion::NeedsConfirmation(a2)
-    );
+    assert_eq!(suggest_source_account(&accounts, &[], &[], "Chase4821_Activity20261031.CSV", Some(&cc_det), &[]), SourceAccountSuggestion::Matched(a1));
+    // Checking file with same last four digits as a credit card must NEVER match the card.
+    assert_eq!(suggest_source_account(&accounts, &[], &[], "Chase4821_Activity20261031.CSV", Some(&chk_det), &[]), SourceAccountSuggestion::None);
+    assert_eq!(suggest_source_account(&accounts, &[], &[], "activity.csv", Some(&amex_det), &[]), SourceAccountSuggestion::NeedsConfirmation(a2));
     // A file name with digits that no existing account has must never fall back to another card.
-    assert_eq!(
-        suggest_source_account(
-            &accounts,
-            &[],
-            "Chase9999_Activity20261031.CSV",
-            Some(BuiltinLayout::ChaseCredit),
-            &[]
-        ),
-        SourceAccountSuggestion::None
-    );
+    assert_eq!(suggest_source_account(&accounts, &[], &[], "Chase9999_Activity20261031.CSV", Some(&cc_det), &[]), SourceAccountSuggestion::None);
 
     let a4 = SourceAccountId(4);
     let mut with_two_amex = accounts.clone();
-    with_two_amex.push(SourceAccount {
-        id: a4,
-        name: "Amex business".into(),
-        kind: SourceKind::CreditCard,
-        last_four: Some("7788".into()),
-        layout: Some(BuiltinLayout::AmexCredit),
-    });
-    assert_eq!(
-        suggest_source_account(
-            &with_two_amex,
-            &[],
-            "activity.csv",
-            Some(BuiltinLayout::AmexCredit),
-            &[]
-        ),
-        SourceAccountSuggestion::Ambiguous(vec![a2, a4])
-    );
+    with_two_amex.push(SourceAccount { id: a4, name: "Amex business".into(), kind: SourceKind::CreditCard, last_four: Some("7788".into()), layout: Some(AccountLayout::Builtin(BuiltinLayout::AmexCredit)) });
+    assert_eq!(suggest_source_account(&with_two_amex, &[], &[], "activity.csv", Some(&amex_det), &[]), SourceAccountSuggestion::Ambiguous(vec![a2, a4]));
 
-    let amex_rows = parse_builtin(
-        "activity.csv",
-        &read_csv(include_bytes!("fixtures/amex_credit.csv")).unwrap(),
-        BuiltinLayout::AmexCredit,
-        "$",
-        d(2026, 12, 29),
-    )
-    .rows;
-    let handled = vec![HandledRow::new(
-        RowIdentity::from_parsed(a4, &amex_rows[0]),
-        HandledOutcome::Bill(BillId(1)),
-        d(2026, 11, 1),
-    )];
-    assert_eq!(
-        suggest_source_account(
-            &with_two_amex,
-            &handled,
-            "activity.csv",
-            Some(BuiltinLayout::AmexCredit),
-            &amex_rows
-        ),
-        SourceAccountSuggestion::Matched(a4)
-    );
+    let amex_rows = parse_builtin("activity.csv", &read_csv(include_bytes!("fixtures/amex_credit.csv")).unwrap(), BuiltinLayout::AmexCredit, "$", d(2026, 12, 29)).rows;
+    let handled = vec![HandledRow::new(RowIdentity::from_parsed(a4, &amex_rows[0]), HandledOutcome::Bill(BillId(1)), d(2026, 11, 1))];
+    assert_eq!(suggest_source_account(&with_two_amex, &handled, &[], "activity.csv", Some(&amex_det), &amex_rows), SourceAccountSuggestion::Matched(a4));
 }
 
 #[test]

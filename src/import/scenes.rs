@@ -8,8 +8,8 @@ use super::scene_data::{
 };
 use crate::app::{App, Route, Scene};
 use crate::model::csv_import::{
-    BuiltinLayout, FileRowError, HandledOutcome, HandledRow, PostOutcome, PostRecheck,
-    ReviewAction, RowBucket, RowIdentity, SkippedBreakdown, SourceKind,
+    AccountLayout, BuiltinLayout, FileRowError, HandledOutcome, HandledRow, PostOutcome,
+    PostRecheck, ReviewAction, RowBucket, RowIdentity, SkippedBreakdown, SourceKind,
 };
 use crate::model::expenses::BillInput;
 use crate::model::{BillId, Money};
@@ -36,7 +36,7 @@ pub const SCENES: &[Scene] = &[
     }),
     ("import-picker-ambiguous", |s| {
         let (mut data, ..) = worked_book();
-        data.add_source_account("Chase card (second)", SourceKind::CreditCard, Some("4821".into()), Some(BuiltinLayout::ChaseCredit));
+        data.add_source_account("Chase card (second)", SourceKind::CreditCard, Some("4821".into()), Some(AccountLayout::Builtin(BuiltinLayout::ChaseCredit)));
         let mut app = App::scene(data, Route::Expenses);
         app.open_csv_import(false);
         if let Some(p) = &mut app.import.picker {
@@ -62,7 +62,7 @@ pub const SCENES: &[Scene] = &[
             p.selected = Some(id);
             id
         };
-        app.open_column_mapping(fid);
+        app.open_column_mapping(fid, false);
         *s = app;
     }),
     ("import-mapping-ambiguous-date", |s| {
@@ -75,7 +75,7 @@ pub const SCENES: &[Scene] = &[
             p.selected = Some(id);
             id
         };
-        app.open_column_mapping(fid);
+        app.open_column_mapping(fid, false);
         *s = app;
     }),
     ("import-transactions", |s| {

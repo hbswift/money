@@ -5,9 +5,9 @@ use std::path::PathBuf;
 
 use rune::Tx;
 
-use super::files::{FileAccount, PendingAccountId, PickerState, ReadFileOutcome, StagedFile};
+use super::files::{AccountStatus, FileAccount, PendingAccountId, PickerState, ReadFileOutcome, StagedFile};
 use crate::app::{App, Route};
-use crate::model::csv_import::{FileInput, FileRowError, SourceAccountId};
+use crate::model::csv_import::{AccountLayout, DetectedLayout, FileInput, FileRowError, SourceAccountId};
 use crate::store::Job;
 
 impl App {
@@ -134,8 +134,18 @@ impl App {
             picker.error = Some("Choose at least one readable CSV file to review.".into());
             return;
         }
+        if let Some(unassigned) = picker
+            .files
+            .iter()
+            .find(|f| f.included && f.file_error.is_none() && matches!(f.account, FileAccount::Unassigned))
+            .map(|f| f.id)
+        {
+            picker.selected = Some(unassigned);
+            picker.error = Some("Choose which account the highlighted file belongs to.".into());
+            return;
+        }
         if let Some(file_id) = picker.first_unfamiliar(&self.data) {
-            self.open_column_mapping(file_id);
+            self.open_column_mapping(file_id, false);
             return;
         }
         let mut bad_pending: Option<(u64, PendingAccountId)> = None;
@@ -146,13 +156,17 @@ impl App {
             }
             match f.account {
                 FileAccount::Pending(pid) => {
+                    if f.account_status == AccountStatus::NeedsConfirmation {
+                        bad_unconfirmed = Some((f.id, true));
+                        break;
+                    }
                     if picker.pending_account(pid).is_none_or(|p| p.name.edit.text.trim().is_empty()) {
                         bad_pending = Some((f.id, pid));
                         break;
                     }
                 }
                 FileAccount::Existing(_) => {
-                    if !f.account_confirmed {
+                    if f.account_status == AccountStatus::NeedsConfirmation {
                         bad_unconfirmed = Some((f.id, true));
                         break;
                     }
@@ -182,9 +196,6 @@ impl App {
         }
 
         let Some(picker) = self.import.picker.take() else { return };
-        for (sig, mapping) in picker.pending_mappings {
-            let _ = self.save_column_mapping(sig, mapping);
-        }
 
         let mut removed_existing = Vec::new();
         for f in &picker.files {
@@ -209,13 +220,36 @@ impl App {
                 continue;
             }
             let acct_id = match f.account {
-                FileAccount::Existing(id) => id,
+                FileAccount::Existing(id) => {
+                    if let (Some(mapping), Some(DetectedLayout::Unfamiliar { signature })) =
+                        (f.mapping, &f.detected)
+                    {
+                        let _ = self.set_source_account_layout(
+                            id,
+                            AccountLayout::Mapped { signature: signature.clone(), mapping },
+                        );
+                    } else if self.data.source_account(id).is_some_and(|a| a.layout.is_none())
+                        && let Some(DetectedLayout::Builtin(b)) = f.detected
+                    {
+                        let _ = self.set_source_account_layout(id, AccountLayout::Builtin(b));
+                    }
+                    id
+                }
                 FileAccount::Pending(pid) => {
                     if let Some(&id) = created_accounts.get(&pid) {
                         id
                     } else if let Some(pa) = pending_by_id.get(&pid) {
                         let name = pa.name.edit.text.trim().to_owned();
-                        match self.add_source_account(&name, pa.kind, pa.last_four.clone(), pa.layout) {
+                        let layout = pa.layout.to_account_layout().or_else(|| {
+                            match (&f.detected, f.mapping) {
+                                (Some(DetectedLayout::Builtin(b)), _) => Some(AccountLayout::Builtin(*b)),
+                                (Some(DetectedLayout::Unfamiliar { signature }), Some(mapping)) => {
+                                    Some(AccountLayout::Mapped { signature: signature.clone(), mapping })
+                                }
+                                _ => None,
+                            }
+                        });
+                        match self.add_source_account(&name, pa.kind, pa.last_four.clone(), layout) {
                             Ok(id) => {
                                 created_accounts.insert(pid, id);
                                 id

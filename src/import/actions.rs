@@ -5,8 +5,8 @@ use super::ImportError;
 use crate::app::App;
 use crate::model::CategoryId;
 use crate::model::csv_import::{
-    BuiltinLayout, ColumnMapping, FileInput, ImportFileId, ImportReview, LayoutSignature,
-    PostResult, ReviewAction, SourceAccountId, SourceKind, StepOutcome,
+    AccountLayout, FileInput, ImportFileId, ImportReview, PostResult, ReviewAction,
+    SourceAccountId, SourceKind, StepOutcome,
 };
 use crate::model::payees;
 use crate::model::saved_links::{self, LinkChange, LinkKind};
@@ -48,13 +48,29 @@ impl App {
         name: &str,
         kind: SourceKind,
         last_four: Option<String>,
-        layout: Option<BuiltinLayout>,
+        layout: Option<AccountLayout>,
     ) -> Result<SourceAccountId, ImportError> {
         self.import_writable()?;
         if name.trim().is_empty() {
             return Err(ImportError::EmptyName);
         }
         Ok(self.edit(|d| d.add_source_account(name, kind, last_four, layout)))
+    }
+
+    /// Saves or updates the CSV layout remembered for an existing source account.
+    pub fn set_source_account_layout(
+        &mut self,
+        id: SourceAccountId,
+        layout: AccountLayout,
+    ) -> Result<(), ImportError> {
+        self.import_writable()?;
+        if self.data.source_account(id).is_none() {
+            return Err(ImportError::UnknownSourceAccount(id));
+        }
+        self.edit(|d| {
+            d.set_source_account_layout(id, layout);
+        });
+        Ok(())
     }
 
     /// Renames a saved CSV source account.
@@ -74,21 +90,6 @@ impl App {
             d.rename_source_account(id, name);
         });
         Ok(())
-    }
-
-    /// Saves a column mapping for an unfamiliar CSV layout signature in the open book.
-    pub fn save_column_mapping(
-        &mut self,
-        signature: LayoutSignature,
-        mapping: ColumnMapping,
-    ) -> Result<(), ImportError> {
-        self.import_writable()?;
-        self.edit(|d| d.save_column_mapping(signature, mapping));
-        Ok(())
-    }
-
-    pub fn saved_column_mapping(&self, signature: &LayoutSignature) -> Option<&ColumnMapping> {
-        self.data.column_mapping(signature)
     }
 
     /// Saves or updates a merchant rule in the open book and refreshes any open draft.
