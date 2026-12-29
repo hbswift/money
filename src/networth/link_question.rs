@@ -143,7 +143,7 @@ impl App {
                 self.confirm_delete_bill();
             }
             Then::LinkBill => self.link_bill(),
-            Then::UpdateBalances => { self.submit_update_balances(); }
+            Then::UpdateBalances => { self.submit_update_balances_tx(tx); }
             Then::UseBill { reminder, occurrence, bill } => self.use_bill_for_reminder(reminder, occurrence, bill),
         }
         self.networth.link_ok = None;

@@ -130,6 +130,29 @@ impl UpdateBalances {
         self.lines = rows;
         self.source = source;
     }
+
+    /// The first invalid field in visual order: `(row key, field key)`.
+    pub(super) fn first_invalid(&self, data: &Data) -> Option<(String, String)> {
+        if self.date.error.is_some() {
+            return Some(("networth/update/top".into(), "networth/update/date-month".into()));
+        }
+        for kind in [AccountKind::Asset, AccountKind::Liability] {
+            let lines: Vec<&BalanceLine> =
+                self.lines.iter().filter(|l| data.account(l.account).is_some_and(|a| a.kind() == kind)).collect();
+            if !data.uses_places() {
+                if let Some(bad) = lines.into_iter().find(|l| l.amount.error.is_some()) {
+                    return Some((format!("networth/update/line-{}", bad.account), format!("networth/update/amount-{}", bad.account)));
+                }
+                continue;
+            }
+            for g in group_by_place(lines.iter().filter_map(|l| data.account(l.account))) {
+                if let Some(bad) = lines.iter().find(|l| g.accounts.iter().any(|a| a.id == l.account) && l.amount.error.is_some()) {
+                    return Some((format!("networth/update/line-{}", bad.account), format!("networth/update/amount-{}", bad.account)));
+                }
+            }
+        }
+        None
+    }
 }
 
 fn form(s: &mut App) -> &mut UpdateBalances {
@@ -156,9 +179,9 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         let n = *n;
         let words = if n == 1 { "This change will remove 1 amount between snapshots. Enter it again for the new dates.".to_owned() } else { format!("This change will remove {n} amounts between snapshots. Enter them again for the new dates.") };
         crate::ui::ConfirmDialog::new("networth/update/break", "Change these snapshots?", words).width(440.0).open(true).cancel_is_default()
-            .confirm("Continue", crate::instant::switching(|s: &mut App, _: &mut Tx| {
+            .confirm("Continue", crate::instant::switching(|s: &mut App, tx: &mut Tx| {
                 if let Some(f) = &mut s.networth.update { f.break_ok = f.breaking.take().map(|(_, p)| p); }
-                s.submit_update_balances();
+                s.submit_update_balances_tx(tx);
             }))
             .on_cancel(|s: &mut App, _: &mut Tx| if let Some(f) = &mut s.networth.update { f.breaking = None; })
             .build(k, layer);
@@ -173,7 +196,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         });
     let note = TextInput::new(&f.note.edit).disabled(crate::ui::edits::locked()).label("Note").placeholder("Add a note to this snapshot").height(33.0)
         .width(None).on_edit(|s: &mut App| &mut form(s).note.edit).build(k).key("networth/update/note");
-    let top = row().w_full().gap(11.0).items_start().child(date)
+    let top = row().key("networth/update/top").w_full().gap(11.0).items_start().child(date)
         .child(col().w(0.0).grow(1.0).min_w(0.0).child(note));
     let replaced = f.date.date().and_then(|on| d.snapshot_replaced(f.editing, on));
     let stamp = before.map(|b| if f.date.date().is_some_and(|d| d.year() == b.date.year()) {
@@ -187,6 +210,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .child(heading("Change").w(102.0));
     let mut list = col().key("networth/update/lines").w_full()
         .fill(theme::card_fill(k)).radius(14.0).border(1.0, k.c.border_weak).pb(7.0).child(headers);
+    let first_error = f.first_invalid(d);
     let mut first = true;
     for kind in [AccountKind::Asset, AccountKind::Liability] {
         let lines: Vec<&BalanceLine> =
@@ -204,7 +228,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         list = list.child(group);
         if !d.uses_places() {
             for l in lines {
-                list = list.child(line_row(s, k, before, l, first));
+                list = list.child(line_row(s, k, before, l, first && first_error.is_none()));
                 first = false;
             }
             continue;
@@ -232,13 +256,18 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
                     }),
             );
             for l in lines.iter().filter(of_group) {
-                list = list.child(line_row(s, k, before, l, first));
+                list = list.child(line_row(s, k, before, l, first && first_error.is_none()));
                 first = false;
             }
         }
     }
     if first {
         list = list.child(text("No active accounts. Add an account first.").font(k.ty.ui).color(k.c.text_muted));
+    }
+    if let Some((row, field)) = first_error {
+        list = list.on_mount(move |_: &mut App, tx: &mut Tx| {
+            crate::ui::reveal_invalid_in_dialog(tx, "networth/update", None, row.clone(), field.clone());
+        });
     }
 
     let title = if f.editing.is_some() { "Edit snapshot" } else { "Update balances" };
@@ -252,7 +281,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .field(list)
         .error(f.error.clone())
         .danger_submit(replaced.is_some())
-        .submit(submit, crate::instant::switching(|s: &mut App, _: &mut Tx| { s.submit_update_balances(); }))
+        .submit(submit, crate::instant::switching(|s: &mut App, tx: &mut Tx| { s.submit_update_balances_tx(tx); }))
         .on_cancel(crate::instant::switching(|s: &mut App, _: &mut Tx| s.close_update_balances()))
         .build(k, layer);
 }

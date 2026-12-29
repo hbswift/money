@@ -222,6 +222,18 @@ impl App {
         self.networth.update = Some(UpdateBalances::new(&self.data, editing, self.today));
     }
 
+    /// [`App::submit_update_balances`], focusing and revealing the first invalid field when
+    /// validation fails.
+    pub fn submit_update_balances_tx(&mut self, tx: &mut rune::Tx) -> Option<SnapshotId> {
+        let saved = self.submit_update_balances();
+        if saved.is_none()
+            && let Some((row, field)) = self.networth.update.as_ref().and_then(|f| f.first_invalid(&self.data))
+        {
+            crate::ui::reveal_invalid_in_dialog(tx, "networth/update", None, row, field);
+        }
+        saved
+    }
+
     /// Validates the balances form; if it's good, saves the snapshot (replacing one on the same
     /// date), shows it and closes the form. Returns the snapshot's id.
     pub fn submit_update_balances(&mut self) -> Option<SnapshotId> {
