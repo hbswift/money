@@ -12,6 +12,13 @@ use crate::model::csv_import::{ImportRowId, ReviewAction, ReviewRow, RowBucket, 
 use crate::model::tags::tag_key;
 
 impl App {
+    /// Scrolls the Transactions table so the selected row stays visible.
+    pub fn reveal_selected_import_row(&self, tx: &mut Tx) {
+        if let Some(id) = self.import.selected {
+            tx.scroll_into_view_in("import/transactions/table", row_key(id));
+        }
+    }
+
     /// Selects a single row for inspection and syncs the detail dropdown/tag draft to it.
     pub fn select_import_row(&mut self, id: ImportRowId, open_detail: bool) {
         if self.import.selected != Some(id) {

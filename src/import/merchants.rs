@@ -385,6 +385,7 @@ fn expanded_body(
         } else {
             MoneyText::new(p.amount, sym).style(k.ty.small_medium).column(k, 88.0)
         };
+        let orig = p.display_description();
         let mut line = row()
             .key(format!("import/mgroup-row-{}", rid.0))
             .w_full()
@@ -398,11 +399,11 @@ fn expanded_body(
             .focusable(true)
             .press_on_return()
             .role("button")
-            .label(format!("{}, {}, {}", p.date.short(), p.original_description, account_label(s, r.source_account)))
+            .label(format!("{}, {}, {}", p.date.short(), orig, account_label(s, r.source_account)))
             .on_press(move |s: &mut App, _: &mut Tx| s.select_import_row(rid, true))
             .child(text(p.date.short()).font(theme::tabular(k.ty.small)).color(k.c.text_muted).w(86.0).single_line())
             .child(
-                text(p.original_description.clone())
+                text(orig)
                     .font(k.ty.small)
                     .color(k.c.text_muted)
                     .single_line()

@@ -93,6 +93,8 @@ pub struct Ui {
     pub detail_open: bool,
     /// Virtualized table state for Transactions (multi-select enabled).
     pub table: TableState,
+    /// Last laid-out height of the Transactions table (reveals the selected row when height changes).
+    pub table_height: f32,
     /// Additional selected rows (used by scenes and cleared on single-row select / Clear).
     pub multi_selected: HashSet<ImportRowId>,
     /// Account filter dropdown state.
@@ -157,6 +159,7 @@ impl Default for Ui {
             selected: None,
             detail_open: true,
             table: TableState::new().key("import/transactions/table").multi_select(true),
+            table_height: 0.0,
             multi_selected: HashSet::new(),
             account_menu: SelectState::default(),
             detail_cat_menu: SelectState::default(),

@@ -49,6 +49,13 @@ pub struct ParsedRow {
     pub statement_kind: StatementKind,
 }
 
+impl ParsedRow {
+    /// Original bank description with runs of whitespace collapsed for display (stored text stays verbatim).
+    pub fn display_description(&self) -> String {
+        super::types::collapse_whitespace(&self.original_description)
+    }
+}
+
 /// One error found while parsing a CSV data row.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RowError {
