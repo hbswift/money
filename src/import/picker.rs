@@ -28,7 +28,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .gap(12.0)
         .on_drop_files(|s: &mut App, paths, _| s.drop_csv_files(paths));
 
-    if picker.reading {
+    if picker.is_reading() {
         body = body.child(
             Banner::Info
                 .row(k, true)
@@ -38,7 +38,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     }
 
     if picker.files.is_empty() {
-        body = body.child(empty_drop_zone(k, picker.reading));
+        body = body.child(empty_drop_zone(k, picker.is_reading()));
     } else {
         body = body.child(file_list(s, k, picker));
         if let Some(sel) = picker.selected_file() {
@@ -58,7 +58,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let mut footer_lead = row().gap(10.0).items_center();
     footer_lead = footer_lead.child(
         buttons::section_add("Add files")
-            .disabled(picker.reading)
+            .disabled(picker.is_reading())
             .on_press(|s: &mut App, tx: &mut Tx| s.choose_csv_files(tx))
             .build(k)
             .key("import/picker/add-files"),
@@ -89,7 +89,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .field(body)
         .error(picker.error.clone())
         .footer_leading(footer_lead)
-        .submit_enabled(!picker.reading && included > 0)
+        .submit_enabled(!picker.is_reading() && included > 0)
         .submit(submit_label, |s: &mut App, tx: &mut Tx| s.continue_csv_picker(tx))
         .on_cancel(|s: &mut App, _: &mut Tx| s.cancel_csv_picker())
         .build(k, layer);

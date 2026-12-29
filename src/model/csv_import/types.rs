@@ -406,3 +406,14 @@ pub struct ImportFile {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub errors: Vec<FileRowError>,
 }
+
+impl ImportFile {
+    /// Count of distinct CSV lines in this file that had at least one parsing error.
+    pub fn error_row_count(&self) -> usize {
+        let mut lines = HashSet::with_capacity(self.errors.len());
+        for e in &self.errors {
+            lines.insert(e.line);
+        }
+        lines.len()
+    }
+}

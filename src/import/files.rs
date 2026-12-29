@@ -49,7 +49,7 @@ impl StagedFile {
                 reason: e.reason.clone(),
             })
             .collect();
-        let error_rows = errors.len();
+        let error_rows = file.error_row_count();
         StagedFile {
             id,
             existing_file_id: Some(file.id),
@@ -106,15 +106,18 @@ pub struct PickerState {
     pub from_review: bool,
     pub files: Vec<StagedFile>,
     pub selected: Option<u64>,
-    pub reading: bool,
+    /// Active background read request `(request_id, book_epoch)`, if one is in flight.
+    pub pending_read: Option<(u64, u64)>,
     pub pending_accounts: Vec<PendingAccount>,
     pub error: Option<String>,
     pub next_id: u64,
     pub next_pending_account_id: u64,
-    pub reading_epoch: u64,
 }
 
 impl PickerState {
+    pub fn is_reading(&self) -> bool {
+        self.pending_read.is_some()
+    }
     pub fn alloc_id(&mut self) -> u64 {
         self.next_id = self.next_id.saturating_add(1).max(1);
         self.next_id

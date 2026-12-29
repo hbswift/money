@@ -180,9 +180,9 @@ impl Worker {
                 let result = crate::csv::write(&root, &dest, text.as_bytes());
                 vec![Reply::CsvWritten { dest, rows, result }]
             }
-            Job::ReadCsvFiles { paths } => {
+            Job::ReadCsvFiles { request_id, epoch, paths } => {
                 let results = crate::import::read_csv_files_job(paths);
-                vec![Reply::CsvFilesRead { results }]
+                vec![Reply::CsvFilesRead { request_id, epoch, results }]
             }
             Job::Export { book, data, dest } => {
                 let path = folder::book_path(&root, &book);

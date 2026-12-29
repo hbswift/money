@@ -128,14 +128,15 @@ impl ImportReview {
         self.parsed(row).map(|p| RowIdentity::from_parsed(row.source_account, p))
     }
 
-    /// Total number of unreadable CSV rows remembered across all files in this draft.
+    /// Total number of unreadable CSV rows (distinct lines per file) across this draft.
     pub fn row_error_count(&self) -> usize {
-        self.files.iter().map(|f| f.errors.len()).sum()
+        self.files.iter().map(ImportFile::error_row_count).sum()
     }
 
-    /// Every unreadable CSV row across the draft's files, paired with its file name.
+    /// Every unreadable CSV row reason across the draft's files, paired with its file name.
     pub fn row_errors(&self) -> Vec<RowError> {
-        let mut out = Vec::with_capacity(self.row_error_count());
+        let cap: usize = self.files.iter().map(|f| f.errors.len()).sum();
+        let mut out = Vec::with_capacity(cap);
         for f in &self.files {
             for e in &f.errors {
                 out.push(RowError {

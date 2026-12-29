@@ -54,7 +54,7 @@ pub enum Job {
     WriteCsv { book: String, dest: PathBuf, text: String, rows: usize },
     /// Read one or more bank CSV files on the store thread with a size limit (`crate::import`).
     /// Never logs file names or contents.
-    ReadCsvFiles { paths: Vec<PathBuf> },
+    ReadCsvFiles { request_id: u64, epoch: u64, paths: Vec<PathBuf> },
     /// Copy the book `book`'s file to `dest` byte for byte (a newer Money's book: this build
     /// mustn't write its reading of it).
     ExportRaw { book: String, dest: PathBuf },
@@ -115,7 +115,7 @@ pub enum Reply {
     /// A CSV written (or why not), with the rows it holds.
     CsvWritten { dest: PathBuf, rows: usize, result: Result<(), crate::csv::WriteError> },
     /// Bank CSV files read off the UI thread (`crate::import`).
-    CsvFilesRead { results: Vec<crate::import::ReadFileOutcome> },
+    CsvFilesRead { request_id: u64, epoch: u64, results: Vec<crate::import::ReadFileOutcome> },
     /// The book on screen was saved by a newer Money in a form this build can't read: left
     /// as it is, shown as such (`books::guard`).
     Newer { name: String, color: BookColor, icon: BookIcon },

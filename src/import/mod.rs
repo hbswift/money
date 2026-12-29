@@ -114,6 +114,8 @@ pub struct Ui {
     pub feedback: Option<String>,
     /// Choose CSV files / Files in this import dialog.
     pub picker: Option<PickerState>,
+    /// Monotonic id for off-thread CSV read requests so cancelled pickers ignore late replies.
+    pub next_read_id: u64,
     /// Match columns dialog for an unfamiliar CSV layout.
     pub mapping: Option<MappingDialog>,
     /// Merchant rules dialog.
@@ -161,6 +163,7 @@ impl Default for Ui {
             bulk_tags: Default::default(),
             feedback: None,
             picker: None,
+            next_read_id: 0,
             mapping: None,
             rules_open: false,
             pair_row: None,
