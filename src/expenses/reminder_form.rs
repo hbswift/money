@@ -109,6 +109,7 @@ impl App {
                 Some(_) => None,
             });
         let Some(f) = &mut self.expenses.reminder_form else { return };
+        f.duplicate = None;
         f.debt_error = debt_off.map(str::to_owned);
         let payee = payees::tidy(f.payee.value());
         f.payee.error = if payee.is_empty() { Some("Enter a payee.".into()) } else if payee.chars().count() > 80 { Some("Use at most 80 characters.".into()) } else { None };
