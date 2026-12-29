@@ -6,6 +6,10 @@
 
 use std::fmt;
 
+use super::layout::{DateOrder, MIN_TRANSACTION_YEAR, parse_calendar_date};
+use super::parse::parse_bank_amount;
+use crate::model::currency::CURRENCIES;
+
 /// The most data rows (excluding the header and blank lines) Money will read from one CSV file.
 pub const MAX_ROWS: usize = 50_000;
 
@@ -31,6 +35,7 @@ pub struct CsvTable {
 pub enum CsvReadError {
     NotUtf8,
     Empty,
+    NoHeadingRow,
     UnterminatedQuote { line: usize },
     UnexpectedAfterQuote { line: usize },
     TooManyRows { limit: usize },
@@ -41,6 +46,9 @@ impl fmt::Display for CsvReadError {
         match self {
             CsvReadError::NotUtf8 => f.write_str("This file isn't plain UTF-8 text."),
             CsvReadError::Empty => f.write_str("This file is empty."),
+            CsvReadError::NoHeadingRow => {
+                f.write_str("This file has no heading row. Add one, or export it again with headings.")
+            }
             CsvReadError::UnterminatedQuote { line } => {
                 write!(f, "Line {line} has a quoted field that is never closed.")
             }
@@ -109,7 +117,33 @@ pub fn read_csv_with_limit(bytes: &[u8], max_rows: usize) -> Result<CsvTable, Cs
     let Some((header_line, headers)) = header else {
         return Err(CsvReadError::Empty);
     };
+    if looks_like_data_row(&headers) {
+        return Err(CsvReadError::NoHeadingRow);
+    }
     Ok(CsvTable { header_line, headers, rows })
+}
+
+/// True when the first record already contains both a valid transaction date and a valid amount
+/// (in distinct fields), meaning the CSV was exported without a heading row.
+fn looks_like_data_row(fields: &[String]) -> bool {
+    let is_date = |raw: &str| {
+        [DateOrder::YearMonthDay, DateOrder::MonthDayYear, DateOrder::DayMonthYear]
+            .iter()
+            .any(|&order| parse_calendar_date(raw, order).is_some_and(|d| d.year() >= MIN_TRANSACTION_YEAR))
+    };
+    let is_amount = |raw: &str| {
+        parse_bank_amount(raw, "$").is_ok()
+            || CURRENCIES.iter().any(|c| parse_bank_amount(raw, c.symbol).is_ok())
+    };
+    for (di, df) in fields.iter().enumerate() {
+        if !is_date(df) {
+            continue;
+        }
+        if fields.iter().enumerate().any(|(ai, af)| ai != di && is_amount(af)) {
+            return true;
+        }
+    }
+    false
 }
 
 fn parse_record(text: &str, b: &[u8], i: &mut usize, line: &mut usize) -> Result<Vec<String>, CsvReadError> {

@@ -28,7 +28,11 @@ fn pick_files(rt: &mut rune::Runtime<App>, dir: &TempDir, from_review: bool, fil
     }
     rt.update(move |s, _| s.open_csv_import(from_review));
     let outcomes = read_csv_files_job(paths);
-    rt.update(move |s, _| s.csv_files_read(outcomes));
+    rt.update(move |s, _| {
+        let epoch = s.books.epoch;
+        s.import.picker.as_mut().unwrap().pending_read = Some((1, epoch));
+        s.csv_files_read(1, epoch, outcomes);
+    });
     frames(rt, 3);
 }
 

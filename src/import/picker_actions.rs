@@ -80,29 +80,34 @@ impl App {
         let epoch = self.books.epoch;
         match &self.store {
             Some(store) => {
+                self.import.next_read_id = self.import.next_read_id.saturating_add(1).max(1);
+                let request_id = self.import.next_read_id;
                 if let Some(p) = &mut self.import.picker {
-                    p.reading = true;
-                    p.reading_epoch = epoch;
+                    p.pending_read = Some((request_id, epoch));
                     p.error = None;
                 }
-                store.run(Job::ReadCsvFiles { paths });
+                store.run(Job::ReadCsvFiles { request_id, epoch, paths });
             }
             None => {
                 if let Some(p) = &mut self.import.picker {
-                    p.reading = false;
+                    p.pending_read = None;
                     p.error = Some("Files can\u{2019}t be read in a preview session without a data folder.".into());
                 }
             }
         }
     }
 
-    /// Handles [`crate::store::Reply::CsvFilesRead`] from the store's thread.
-    pub fn csv_files_read(&mut self, results: Vec<ReadFileOutcome>) {
-        let Some(mut picker) = self.import.picker.take() else { return };
-        if picker.reading_epoch != self.books.epoch {
+    /// Handles [`crate::store::Reply::CsvFilesRead`] from the store's thread, ignoring replies
+    /// for cancelled pickers, earlier read requests, or other books.
+    pub fn csv_files_read(&mut self, request_id: u64, epoch: u64, results: Vec<ReadFileOutcome>) {
+        if epoch != self.books.epoch {
             return;
         }
-        picker.reading = false;
+        let Some(picker) = self.import.picker.as_mut() else { return };
+        if picker.pending_read != Some((request_id, epoch)) {
+            return;
+        }
+        picker.pending_read = None;
         let mut first_new = None;
         for outcome in results {
             let id = picker.stage_read_outcome(outcome, &self.data, self.today);
@@ -113,7 +118,6 @@ impl App {
         if first_new.is_some() {
             picker.selected = first_new;
         }
-        self.import.picker = Some(picker);
     }
 
     /// Closes the picker without touching the book (Cancel or Escape).
@@ -126,7 +130,7 @@ impl App {
     /// layout, otherwise validates source accounts, saves staged mappings/accounts, and enters Review.
     pub fn continue_csv_picker(&mut self, tx: &mut Tx) {
         let Some(picker) = &mut self.import.picker else { return };
-        if picker.reading {
+        if picker.is_reading() {
             return;
         }
         picker.error = None;

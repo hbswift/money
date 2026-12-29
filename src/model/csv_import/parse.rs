@@ -393,7 +393,7 @@ fn parse_bank_date(raw: &str, order: DateOrder, today: Date) -> Result<Date, &'s
 
 /// Strict bank-CSV wrapper around [`Money::parse`]: rejects control characters, trailing bare
 /// decimal points (`12.`), and `$` in a book whose currency does not use `$`.
-fn parse_bank_amount(raw: &str, currency_symbol: &str) -> Result<Money, &'static str> {
+pub(crate) fn parse_bank_amount(raw: &str, currency_symbol: &str) -> Result<Money, &'static str> {
     if raw.chars().any(char::is_control) {
         return Err("Not a valid amount.");
     }

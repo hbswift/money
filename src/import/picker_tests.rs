@@ -35,7 +35,11 @@ fn two_files_of_one_new_account_share_one_account_and_collapse_overlap() {
     rt.frame(0.0);
     rt.update(|s, _| s.open_csv_import(false));
     let outcomes = read_csv_files_job(vec![oct_path, nov_path]);
-    rt.update(move |s, _| s.csv_files_read(outcomes));
+    rt.update(move |s, _| {
+        let epoch = s.books.epoch;
+        s.import.picker.as_mut().unwrap().pending_read = Some((1, epoch));
+        s.csv_files_read(1, epoch, outcomes);
+    });
     frames(&mut rt, 4);
 
     // Both files must share ONE staged PendingAccount (not two separate accounts).
@@ -111,7 +115,11 @@ fn unknown_digits_never_match_other_card_and_amex_layout_match_requires_confirma
     rt.frame(0.0);
     rt.update(|s, _| s.open_csv_import(false));
     let outcomes = read_csv_files_job(vec![chase_9999, amex_no_digits]);
-    rt.update(move |s, _| s.csv_files_read(outcomes));
+    rt.update(move |s, _| {
+        let epoch = s.books.epoch;
+        s.import.picker.as_mut().unwrap().pending_read = Some((1, epoch));
+        s.csv_files_read(1, epoch, outcomes);
+    });
     frames(&mut rt, 4);
 
     let p = rt.state.import.picker.as_ref().unwrap();
@@ -184,7 +192,11 @@ fn unreadable_row_errors_survive_restart_and_clear_when_file_removed() {
     rt.frame(0.0);
     rt.update(|s, _| s.open_csv_import(false));
     let outcomes = read_csv_files_job(vec![bad_csv, clean_csv]);
-    rt.update(move |s, _| s.csv_files_read(outcomes));
+    rt.update(move |s, _| {
+        let epoch = s.books.epoch;
+        s.import.picker.as_mut().unwrap().pending_read = Some((1, epoch));
+        s.csv_files_read(1, epoch, outcomes);
+    });
     frames(&mut rt, 4);
     // Confirm the Amex file if needed (it has 3102 in name so it matches directly).
     rt.click("import/picker/submit");
@@ -289,4 +301,57 @@ fn pays_debt_hidden_on_credit_card_purchase_and_shown_on_checking() {
     });
     frames(&mut rt, 4);
     assert!(node(&rt.accessibility_json(), "import/detail/debt-trigger").is_some());
+}
+
+#[test]
+fn bad_row_with_multiple_problems_counts_as_one_row_keeping_all_reasons() {
+    let mut p = super::PickerState::default();
+    let mut data = Data::new_file();
+    super::scene_data::stage_bytes(
+        &mut p,
+        "Chase4821.csv",
+        b"Transaction Date,Post Date,Description,Category,Type,Amount,Memo\nbad,11/12/2026,,Gas,Sale,missing,\n",
+        &data,
+        day(11, 20),
+    );
+    assert_eq!(p.files[0].error_count(), 1);
+    let card = data.add_source_account("Chase", SourceKind::CreditCard, None, None);
+    let errors: Vec<_> = p.files.pop().unwrap().parse_result.unwrap().errors.into_iter().map(Into::into).collect();
+    assert_eq!(errors.len(), 3, "every individual reason must be preserved");
+    data.start_or_add_import_draft(
+        vec![crate::model::csv_import::FileInput { name: "Chase4821.csv".into(), source_account: card, rows: vec![], errors }],
+        day(11, 20),
+    );
+    let draft = data.import.draft.as_ref().unwrap();
+    assert_eq!(draft.row_error_count(), 1);
+    assert_eq!(draft.row_errors().len(), 3);
+}
+
+#[test]
+fn stale_read_after_picker_cancel_does_not_fill_or_close_next_picker() {
+    let dir = TempDir::new("csv-stale-read");
+    let path = dir.0.join("Chase4821_Activity.csv");
+    fs::write(
+        &path,
+        "Transaction Date,Post Date,Description,Category,Type,Amount,Memo\n\
+         11/10/2026,11/11/2026,LANTERN,Groceries,Sale,-41.23,\n",
+    )
+    .unwrap();
+    let mut app = App::new(Data::new_file(), Some(store(&dir.0)), day(11, 20));
+    app.books.epoch = 1;
+    // Case 1: cancel picker 1, reopen picker 2 (idle), stale reply from picker 1 must not close or fill picker 2.
+    app.open_csv_import(false);
+    app.queue_csv_files(vec![path.clone()]);
+    let (stale_id, stale_epoch) = app.import.picker.as_ref().unwrap().pending_read.unwrap();
+    app.cancel_csv_picker();
+    app.open_csv_import(false);
+    app.csv_files_read(stale_id, stale_epoch, read_csv_files_job(vec![path.clone()]));
+    let picker = app.import.picker.as_ref().expect("reopened picker must not close");
+    assert!(picker.files.is_empty());
+
+    // Case 2: picker 2 queues a new read, stale reply from picker 1 must not fill picker 2 or stop its reading state.
+    app.queue_csv_files(vec![dir.0.join("second.csv")]);
+    app.csv_files_read(stale_id, stale_epoch, read_csv_files_job(vec![path]));
+    let picker = app.import.picker.as_ref().unwrap();
+    assert!(picker.files.is_empty() && picker.is_reading());
 }

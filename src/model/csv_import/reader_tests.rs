@@ -99,3 +99,13 @@ fn enforces_row_limit_without_truncating() {
     }
     assert_eq!(read_csv(huge.as_bytes()), Err(CsvReadError::TooManyRows { limit: MAX_ROWS }));
 }
+
+#[test]
+fn refuses_headerless_file_whose_first_row_has_date_and_amount() {
+    let headerless = b"\"11/18/2026\",\"-45.10\",\"*\",\"\",\"LANTERN MARKET\"\n\"11/17/2026\",\"-12.30\",\"*\",\"\",\"PINE ROW\"\n";
+    let err = read_csv(headerless).expect_err("headerless file must be refused");
+    assert_eq!(
+        err.to_string(),
+        "This file has no heading row. Add one, or export it again with headings."
+    );
+}
