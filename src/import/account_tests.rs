@@ -327,3 +327,99 @@ fn match_columns_resuggests_account_from_produced_rows_unless_user_chose() {
     frames(&mut rt2, 3);
     assert_eq!(rt2.state.data.import.source_accounts.len(), 2);
 }
+
+#[test]
+fn ambiguous_overlap_after_match_columns_asks_and_keeps_matched_columns() {
+    use crate::model::csv_import::{HandledOutcome, HandledRow, RowIdentity};
+    let dir = TempDir::new("ambig-after-map");
+    let seed = || {
+        let mut data = Data::new_file();
+        let card_a = data.add_source_account("Card A", SourceKind::CreditCard, None, None);
+        let card_b = data.add_source_account("Card B", SourceKind::CreditCard, None, None);
+        let transport = data.categories.iter().find(|c| c.name == "Transport").unwrap().id;
+        let groceries = data.categories.iter().find(|c| c.name == "Groceries").unwrap().id;
+        data.upsert_merchant_rule("Metro Fare", "Metro Fare", transport);
+        data.upsert_merchant_rule("Parkside Books", "Parkside Books", groceries);
+        let fare = ParsedRow {
+            line: 2,
+            date: day(11, 18),
+            payee: "Metro Fare".into(),
+            original_description: "METRO FARE".into(),
+            amount: Money::from_cents(275),
+            bank_category: None,
+            statement_kind: StatementKind::Purchase,
+        };
+        for acct in [card_a, card_b] {
+            data.import.handled.push(HandledRow::new(
+                RowIdentity::from_parsed(acct, &fare),
+                HandledOutcome::Skipped,
+                day(11, 18),
+            ));
+        }
+        (data, card_a)
+    };
+    let csv = "Posted,Merchant,Change\n\
+        11/19/2026,PARKSIDE BOOKS #08,-24.50\n\
+        11/18/2026,METRO FARE,-2.75\n";
+
+    // 1. Tie across two saved cards after Match columns -> asks; picking Card A keeps the
+    // matched columns without re-asking and posts $24.50 (not $27.25).
+    let (data, card_a) = seed();
+    let mut rt = app_with(data, &dir);
+    pick_files(&mut rt, &dir, false, &[("card_export.csv", csv)]);
+    rt.click("import/picker/submit");
+    frames(&mut rt, 3);
+    assert!(rt.state.import.mapping.is_some());
+    rt.click("import/mapping/submit");
+    frames(&mut rt, 3);
+    assert!(rt.state.import_draft().is_none(), "Review must not open on ambiguous overlap");
+    let fid = {
+        let p = rt.state.import.picker.as_ref().expect("picker stays open");
+        assert!(p.files[0].needs_account_choice(), "ambiguous overlap must leave account unassigned");
+        p.files[0].id
+    };
+    rt.click(&format!("import/picker/account-{fid}-trigger"));
+    frames(&mut rt, 2);
+    rt.click(&format!("import/picker/account-{fid}-option-acct-{}", card_a.0));
+    frames(&mut rt, 2);
+    {
+        let p = rt.state.import.picker.as_ref().unwrap();
+        assert!(!p.needs_mapping(&p.files[0]), "picked card without columns must reuse matched columns");
+    }
+    rt.click("import/picker/submit");
+    frames(&mut rt, 3);
+    assert!(rt.state.import.mapping.is_none(), "must not ask Match columns again");
+    assert!(rt.state.import_draft().is_some(), "Review must open");
+    rt.click("import/footer/review-post");
+    frames(&mut rt, 3);
+    rt.click("import/post/confirm");
+    frames(&mut rt, 3);
+    let posted = rt.state.import.last_post.as_ref().expect("posted");
+    assert_eq!(posted.spending_added.cents(), 2450, "shared $2.75 fare must not post twice");
+    assert_eq!(rt.state.data.bills.len(), 1);
+
+    // 2. Picking "New account…" after ambiguous overlap also keeps the matched columns.
+    let (data2, _) = seed();
+    let mut rt2 = app_with(data2, &dir);
+    pick_files(&mut rt2, &dir, false, &[("card_export.csv", csv)]);
+    rt2.click("import/picker/submit");
+    frames(&mut rt2, 3);
+    rt2.click("import/mapping/submit");
+    frames(&mut rt2, 3);
+    assert!(rt2.state.import_draft().is_none());
+    let fid2 = rt2.state.import.picker.as_ref().unwrap().files[0].id;
+    rt2.click(&format!("import/picker/account-{fid2}-trigger"));
+    frames(&mut rt2, 2);
+    rt2.click(&format!("import/picker/account-{fid2}-option-create-new"));
+    frames(&mut rt2, 2);
+    {
+        let p = rt2.state.import.picker.as_ref().unwrap();
+        assert!(!p.needs_mapping(&p.files[0]), "New account must reuse matched columns");
+    }
+    rt2.click("import/picker/submit");
+    frames(&mut rt2, 3);
+    assert!(rt2.state.import.mapping.is_none(), "must not ask Match columns again");
+    let dr = rt2.state.import_draft().expect("Review opens directly");
+    assert_eq!(rt2.state.data.import.source_accounts.len(), 3);
+    assert_eq!(dr.posting_preview(&rt2.state.data.import_context(day(11, 20))).spending_added.cents(), 2725);
+}

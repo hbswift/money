@@ -50,7 +50,7 @@ pub fn file_preview(
             .child(Banner::error_alert(k, err).key("import/picker/file-error"));
     }
 
-    let needs_map = picker.needs_mapping(f);
+    let needs_map = picker.needs_mapping(f) && f.pending_mapping.is_none();
     let has_mapped = picker.has_mapped_columns(f);
     let layout_title = match picker.effective_detected(f) {
         Some(DetectedLayout::Builtin(b)) => b.name().to_owned(),
@@ -258,6 +258,7 @@ fn account_controls(s: &App, k: &Kit, layer: &mut Vec<El>, picker: &PickerState,
                 p.files[pos].date_order_override = None;
             }
             p.prune_unused_new_accounts();
+            p.apply_pending_mapping(id, &s.data, today);
             p.reparse_file(id, &s.data, today);
             p.error = None;
         })
@@ -281,6 +282,7 @@ fn account_controls(s: &App, k: &Kit, layer: &mut Vec<El>, picker: &PickerState,
                         if let Some(file) = p.files.iter_mut().find(|x| x.id == id) {
                             file.account_status = AccountStatus::Chosen;
                         }
+                        p.apply_pending_mapping(id, &s.data, today);
                         p.reparse_file(id, &s.data, today);
                         p.error = None;
                     }
@@ -335,6 +337,7 @@ fn account_controls(s: &App, k: &Kit, layer: &mut Vec<El>, picker: &PickerState,
                         sa.name.error = None;
                     }
                     p.mark_account_edited(aid, id);
+                    p.apply_pending_mapping(id, &s.data, today);
                     p.reparse_account_files(aid, &s.data, today);
                 }
             })
@@ -372,6 +375,7 @@ fn account_controls(s: &App, k: &Kit, layer: &mut Vec<El>, picker: &PickerState,
                         });
                     }
                     p.mark_account_edited(aid, id);
+                    p.apply_pending_mapping(id, &s.data, today);
                     p.reparse_account_files(aid, &s.data, today);
                 }
             })
