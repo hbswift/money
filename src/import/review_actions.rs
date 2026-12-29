@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 
 use rune::Tx;
 
-use super::copy::{default_category_for_row, parse_row_key, row_key};
+use super::copy::{parse_row_key, row_key};
 use crate::app::App;
 use crate::model::book::plural;
 use crate::model::csv_import::{ImportRowId, ReviewAction, ReviewRow, RowBucket, SourceAccountId, SourceKind};
@@ -21,27 +21,7 @@ impl App {
 
     /// Selects a single row for inspection and syncs the detail dropdown/tag draft to it.
     pub fn select_import_row(&mut self, id: ImportRowId, open_detail: bool) {
-        if self.import.selected != Some(id) {
-            self.flush_typed_detail_tags();
-        }
-        let changed = self.import.selected != Some(id) || self.import.detail_cat_row != Some(id);
-        self.import.selected = Some(id);
-        self.import.detail_open = open_detail;
-        if changed {
-            self.import.detail_cat_row = Some(id);
-            self.import.detail_cat = self
-                .data
-                .import
-                .draft
-                .as_ref()
-                .and_then(|d| d.row(id))
-                .and_then(|r| default_category_for_row(self, r));
-        }
-        if self.import.table.selected_len() <= 1 {
-            self.import.table.select(row_key(id));
-            self.import.multi_selected.clear();
-        }
-        self.sync_detail_tags();
+        self.set_import_selection(Some(id), open_detail);
     }
 
     /// Runs a [`ReviewAction`] on the open draft, updating selection and feedback cleanly.
@@ -59,24 +39,19 @@ impl App {
             ReviewAction::SetCategoryRows { ref rows, .. }
                 | ReviewAction::Skip { ref rows } if rows.len() > 1
         );
-        let may_advance = !matches!(
+        let keeps_unapplied = matches!(
             action,
             ReviewAction::SetDebt { .. }
                 | ReviewAction::SetTags { .. }
                 | ReviewAction::AddTag { .. }
                 | ReviewAction::RemoveTag { .. }
                 | ReviewAction::EditPayee { .. }
-                | ReviewAction::SetPendingRule { .. }
-                | ReviewAction::RemovePendingRule { .. }
         );
-        let resets_cat = matches!(
-            action,
-            ReviewAction::SetCategory { .. }
-                | ReviewAction::SetCategoryRows { .. }
-                | ReviewAction::ApplyCategoryToMerchant { .. }
-                | ReviewAction::AddSkippedAsBill { .. }
-                | ReviewAction::Restore { .. }
-        );
+        let may_advance = !keeps_unapplied
+            && !matches!(
+                action,
+                ReviewAction::SetPendingRule { .. } | ReviewAction::RemovePendingRule { .. }
+            );
         match self.step_import_draft(action) {
             Ok(out) => {
                 if is_bulk && out.skipped > 0 {
@@ -86,8 +61,9 @@ impl App {
                         out.skipped
                     ));
                 }
-                if resets_cat {
-                    self.import.detail_cat_row = None;
+                if !keeps_unapplied {
+                    self.import.detail_cat_pick = None;
+                    self.import.detail_remember = None;
                 }
                 let settled_now = selected_before
                     .and_then(|id| self.data.import.draft.as_ref()?.row(id))

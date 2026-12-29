@@ -69,7 +69,16 @@ impl App {
             self.import.detail_tags.typing.error = Some(e.to_string());
             return false;
         }
-        self.sync_detail_tags();
+        if let Some(chips) = self
+            .data
+            .import
+            .draft
+            .as_ref()
+            .and_then(|d| d.row(row_id))
+            .map(|r| r.decision.tags.clone())
+        {
+            self.import.detail_tags.chips = chips;
+        }
         true
     }
 

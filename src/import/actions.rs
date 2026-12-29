@@ -242,8 +242,7 @@ impl App {
             return Ok(false);
         }
         self.edit(|d| d.import.draft = None);
-        self.import.open = false;
-        self.import.recheck = None;
+        self.import.reset_review();
         Ok(true)
     }
 
@@ -296,8 +295,7 @@ impl App {
         match result {
             Ok(PostResult::Posted(outcome)) => {
                 self.clear_replaced_drafts(&confirmed.links);
-                self.import.open = false;
-                self.import.recheck = None;
+                self.import.reset_review();
                 self.import.last_post = Some(outcome.clone());
                 self.settle_loan_reviews();
                 Ok(PostResult::Posted(outcome))

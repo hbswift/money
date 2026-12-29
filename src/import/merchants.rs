@@ -313,7 +313,7 @@ fn group_header(
             let currently_open = s.import.detail_open
                 && s.import.selected.is_some_and(|id| group_ids.contains(&id));
             if currently_open {
-                s.import.detail_open = false;
+                s.close_import_detail();
             } else {
                 s.select_import_row(target_id, true);
             }
