@@ -21,7 +21,7 @@ pub use layout::{
 pub use parse::{
     ParseResult, ParsedRow, PreviewRow, RowError, parse_builtin, parse_mapped, preview_mapped,
 };
-pub use payee::tidy_payee;
+pub use payee::{tidy_payee, tidy_payee_for_kind};
 pub use reader::{CsvReadError, CsvRow, CsvTable, MAX_ROWS, read_csv, read_csv_with_limit};
 
 #[cfg(test)]

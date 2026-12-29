@@ -18,15 +18,36 @@ const ACH_ID_MARKERS: &[&str] = &["WEB ID:", "PPD ID:", "CCD ID:", "TEL ID:"];
 
 /// Returns a conservatively tidied payee name for a CSV description.
 pub fn tidy_payee(raw: &str, layout: Option<BuiltinLayout>) -> String {
+    tidy_payee_for_kind(raw, layout, false)
+}
+
+/// Like [`tidy_payee`], also stripping a trailing `RETURN` / `REFUND` word when `is_refund` is
+/// true so refunds group with the same merchant's purchases (e.g. `LANTERN MKT #032 RETURN` ->
+/// `Lantern Mkt`).
+pub fn tidy_payee_for_kind(raw: &str, layout: Option<BuiltinLayout>, is_refund: bool) -> String {
     let extracted = match layout {
         Some(BuiltinLayout::ChaseChecking) => extract_chase_checking(raw),
         Some(BuiltinLayout::AmexCredit) => extract_amex(raw),
         Some(BuiltinLayout::ChaseCredit) | None => raw.to_owned(),
     };
     let collapsed = collapse_spaces(&extracted);
-    let trimmed = strip_trailing_numbers(&collapsed);
+    let without_suffix = if is_refund { strip_refund_suffix(&collapsed) } else { collapsed };
+    let trimmed = strip_trailing_numbers(&without_suffix);
     let candidate = if trimmed.is_empty() { collapse_spaces(raw) } else { trimmed };
     normalize_case(&candidate)
+}
+
+fn strip_refund_suffix(s: &str) -> String {
+    let Some((head, last)) = s.rsplit_once(' ') else {
+        return s.to_owned();
+    };
+    if matches!(last.to_ascii_uppercase().as_str(), "RETURN" | "REFUND") {
+        let head = head.trim_end_matches([' ', '-']);
+        if !head.is_empty() {
+            return head.to_owned();
+        }
+    }
+    s.to_owned()
 }
 
 fn collapse_spaces(s: &str) -> String {
