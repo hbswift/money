@@ -423,3 +423,66 @@ fn ambiguous_overlap_after_match_columns_asks_and_keeps_matched_columns() {
     assert_eq!(rt2.state.data.import.source_accounts.len(), 3);
     assert_eq!(dr.posting_preview(&rt2.state.data.import_context(day(11, 20))).spending_added.cents(), 2725);
 }
+
+#[test]
+fn change_columns_on_auto_matched_saved_account_keeps_sign_and_payee_fixes() {
+    use crate::model::csv_import::{
+        AmountColumns, AmountSign, ColumnMapping, DateOrder, HandledOutcome, HandledRow,
+        RowIdentity, layout_signature,
+    };
+    let dir = TempDir::new("change-cols-saved");
+    let sig = layout_signature(&["Date".into(), "Memo".into(), "Merchant".into(), "Amount".into()]);
+    let mut data = Data::new_file();
+    // Harbor was saved with the wrong sign (PositiveIsOut) and wrong payee column (Memo = 1).
+    let harbor = data.add_source_account(
+        "Harbor", SourceKind::CreditCard, None,
+        Some(AccountLayout::Mapped {
+            signature: sig.clone(),
+            mapping: ColumnMapping {
+                date: 0, description: 1, category: None, date_order: DateOrder::MonthDayYear,
+                amount: AmountColumns::Signed { column: 3, sign: AmountSign::PositiveIsOut },
+            },
+        }),
+    );
+    let prior = ParsedRow {
+        line: 2, date: day(11, 18), payee: "Card Purchase".into(),
+        original_description: "CARD PURCHASE".into(), amount: Money::from_cents(-1425),
+        bank_category: None, statement_kind: StatementKind::Unknown,
+    };
+    data.import.handled.push(HandledRow::new(RowIdentity::from_parsed(harbor, &prior), HandledOutcome::Skipped, day(11, 18)));
+    let mut rt = app_with(data, &dir);
+    let csv = "Date,Memo,Merchant,Amount\n\
+        11/18/2026,CARD PURCHASE,LANTERN MARKET,-14.25\n\
+        11/19/2026,CARD PURCHASE,PARKSIDE BOOKS,-24.50\n";
+    pick_files(&mut rt, &dir, false, &[("activity.csv", csv)]);
+    let fid = {
+        let p = rt.state.import.picker.as_ref().unwrap();
+        assert_eq!(p.file_existing_account_id(&p.files[0]), Some(harbor));
+        assert!(!p.files[0].needs_account_confirmation(), "overlap auto-matches Harbor");
+        p.files[0].id
+    };
+
+    // Open Change columns, fix sign (NegativeIsOut) and payee column (Merchant = 2), and save.
+    rt.click(&format!("import/picker/change-columns-{fid}"));
+    frames(&mut rt, 2);
+    rt.click("import/mapping/sign/segment0");
+    frames(&mut rt, 2);
+    rt.click("import/mapping/payee-trigger");
+    frames(&mut rt, 2);
+    rt.click("import/mapping/payee-option-2");
+    frames(&mut rt, 2);
+    rt.click("import/mapping/submit");
+    frames(&mut rt, 3);
+
+    rt.click("import/picker/submit");
+    frames(&mut rt, 3);
+    let dr = rt.state.import_draft().expect("Review opens directly without asking again");
+    let saved = rt.state.data.source_account(harbor).unwrap().mapping_for(&sig).unwrap();
+    assert_eq!(saved.description, 2, "Harbor saved payee column must update to Merchant");
+    assert_eq!(saved.amount, AmountColumns::Signed { column: 3, sign: AmountSign::NegativeIsOut });
+    let rows: Vec<_> = dr.rows.iter().map(|r| {
+        let p = dr.parsed(r).unwrap();
+        (p.payee.as_str(), p.amount.cents())
+    }).collect();
+    assert_eq!(rows, vec![("Lantern Market", 1425), ("Parkside Books", 2450)]);
+}

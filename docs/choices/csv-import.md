@@ -7,12 +7,15 @@ Small design and implementation choices worth keeping for the CSV import screens
   export (such as a quiet Amex month with no fixed-width marks) never overwrites
   `Builtin(AmexCredit)` and a bank can change its export over time. In the picker,
   `PickerState::accounts` holds one `StagedAccount` per saved account in use and per new
-  account; each `StagedFile` points at a `StagedAccountId` and carries no column mapping of its
-  own. Editing a new account's name or kind, choosing an account, or confirming makes it the
-  user's (`AccountStatus::Chosen`) without ever turning another file from `NeedsConfirmation`
-  into confirmed. Match columns writes to the file's staged account only (after re-suggesting
-  only that file from its parsed rows so another unconfirmed file on the old staged account
-  keeps its own account and column prompts), and Review writes staged accounts to the book.
+  account; each `StagedFile` points at a `StagedAccountId` (carrying `pending_mapping` only while
+  its account is unassigned or awaiting confirmation after Match columns, seeded onto the chosen
+  account if it has no columns for those headings). Editing a new account's name or kind, choosing
+  an account, or confirming makes it the user's (`AccountStatus::Chosen`) without ever turning
+  another file from `NeedsConfirmation` into confirmed. Match columns writes to the file's staged
+  account only (after re-suggesting only that file from its parsed rows so another unconfirmed
+  file on the old staged account keeps its own account and column prompts — except when Change
+  columns is correcting a saved account, which writes straight to that account), and Review writes
+  staged accounts to the book.
   When a file's date values unambiguously contradict its account's saved date order, the saved
   mapping is not used and Match columns opens with the Date order control shown and the file's
   own order chosen; confirming stores the date order on that file (`StagedFile::date_order_override`)
