@@ -381,8 +381,8 @@ fn posting_refuses_when_recheck_changes_confirmed_preview() {
     data.start_or_add_import_draft(vec![FileInput { name: "chk.csv".into(), source_account: chk, rows: vec![row], errors: vec![] }], today);
     let a = data.import.draft.as_ref().unwrap().rows[0].id;
     data.step_import_draft(ReviewAction::UseScheduledIncome { row: a, schedule: sched, nominal: today }, today).unwrap();
-    let confirmed = data.import.draft.as_ref().unwrap().posting_preview(&data.import_context(today));
-    assert_eq!(confirmed.receipts, 0);
+    let confirmed = data.import_post_confirmation(today).unwrap();
+    assert_eq!(confirmed.preview.receipts, 0);
 
     // Receipt deleted before user presses Confirm -> preview now adds 1 receipt!
     let mut app = App::scene(data, Route::Expenses);
@@ -391,7 +391,7 @@ fn posting_refuses_when_recheck_changes_confirmed_preview() {
     app.data.receipts.retain(|r| r.id != rid);
     let mut rt = boxed_runtime(app);
     rt.frame(0.0);
-    rt.update(move |s, tx| s.confirm_post_import(confirmed, vec![], tx));
+    rt.update(move |s, tx| s.confirm_post_import(confirmed, tx));
     assert!(rt.state.has_import_draft(), "must not post when preview changed after confirmation");
     assert!(rt.state.import.post_dialog.is_some());
     assert!(rt.state.import.post_dialog.as_ref().unwrap().error.is_some());

@@ -65,7 +65,8 @@ fn adding_back_handled_row_replaces_its_slot_so_later_real_purchase_is_not_skipp
     .unwrap();
     let r1 = app.import_draft().unwrap().rows[0].id;
     app.step_import_draft(ReviewAction::SetCategory { row: r1, category: groceries, remember_rule: false }).unwrap();
-    let PostResult::Posted(out1) = app.post_import_draft(&[]).unwrap() else { panic!("post 1") };
+    let confirmed = app.import_post_confirmation().unwrap();
+    let PostResult::Posted(out1) = app.post_import_draft(&confirmed).unwrap() else { panic!("post 1") };
     let first_bill = out1.created_bills[0];
     assert_eq!(app.data.import.handled.len(), 1);
 
@@ -80,7 +81,8 @@ fn adding_back_handled_row_replaces_its_slot_so_later_real_purchase_is_not_skipp
     let r2 = app.import_draft().unwrap().rows[0].id;
     assert!(matches!(app.import_draft().unwrap().row(r2).unwrap().state, RowState::Skipped(SkipReason::AlreadyImported { .. })));
     app.step_import_draft(ReviewAction::AddSkippedAsBill { row: r2, category: Some(groceries) }).unwrap();
-    let PostResult::Posted(out2) = app.post_import_draft(&[]).unwrap() else { panic!("post 2") };
+    let confirmed = app.import_post_confirmation().unwrap();
+    let PostResult::Posted(out2) = app.post_import_draft(&confirmed).unwrap() else { panic!("post 2") };
     let readded_bill = out2.created_bills[0];
 
     // Handled count for X must STILL be 1, updated in place with the new bill id and date.
@@ -110,7 +112,8 @@ fn adding_back_handled_row_replaces_its_slot_so_later_real_purchase_is_not_skipp
     );
     let r3 = draft.rows[1].id;
     app.step_import_draft(ReviewAction::SetCategory { row: r3, category: groceries, remember_rule: false }).unwrap();
-    let PostResult::Posted(out3) = app.post_import_draft(&[]).unwrap() else { panic!("post 3") };
+    let confirmed = app.import_post_confirmation().unwrap();
+    let PostResult::Posted(out3) = app.post_import_draft(&confirmed).unwrap() else { panic!("post 3") };
     assert_eq!(out3.bills, 1);
     assert_eq!(app.data.bills.len(), 2);
     assert_eq!(app.data.import.handled.len(), 2);
@@ -161,7 +164,9 @@ fn posting_debt_bill_requires_link_agreement_and_clears_open_money_in_out_draft(
     assert_eq!(links[0].amount, Money::from_units(1_500));
     assert!(!links[0].draft);
 
-    assert_eq!(app.post_import_draft(&[]).unwrap(), PostResult::NeedsLinkAgreement(links.clone()));
+    let mut confirmed = app.import_post_confirmation().unwrap();
+    confirmed.links.clear();
+    assert_eq!(app.post_import_draft(&confirmed).unwrap(), PostResult::NeedsLinkAgreement(links.clone()));
     assert!(app.has_import_draft());
     assert!(app.data.bills.is_empty());
     assert_eq!(app.data.paid_in.len(), 1);
@@ -169,7 +174,8 @@ fn posting_debt_bill_requires_link_agreement_and_clears_open_money_in_out_draft(
 
     // 2. If the saved paid_in amount changes before posting, stale agreement is refused.
     app.edit(|data| data.paid_in[0].amount = Some(Money::from_units(1_600)));
-    let PostResult::NeedsLinkAgreement(updated) = app.post_import_draft(&links).unwrap() else {
+    confirmed.links = links.clone();
+    let PostResult::NeedsLinkAgreement(updated) = app.post_import_draft(&confirmed).unwrap() else {
         panic!("stale agreement must be refused");
     };
     assert_eq!(updated.len(), 1);
@@ -195,11 +201,13 @@ fn posting_debt_bill_requires_link_agreement_and_clears_open_money_in_out_draft(
     assert_eq!(draft_links[0].amount, Money::from_units(1_750));
 
     // Saved-only agreement no longer matches the typed draft amount.
-    assert_eq!(app.post_import_draft(&updated).unwrap(), PostResult::NeedsLinkAgreement(draft_links.clone()));
+    confirmed.links = updated;
+    assert_eq!(app.post_import_draft(&confirmed).unwrap(), PostResult::NeedsLinkAgreement(draft_links.clone()));
     assert!(app.data.bills.is_empty());
 
     // Agreeing to `draft_links` posts the bill, removes `paid_in`, and clears the open draft.
-    let PostResult::Posted(out) = app.post_import_draft(&draft_links).unwrap() else {
+    let confirmed = app.import_post_confirmation().unwrap();
+    let PostResult::Posted(out) = app.post_import_draft(&confirmed).unwrap() else {
         panic!("posting with matching agreement must succeed");
     };
     assert_eq!(out.bills, 1);
@@ -283,7 +291,8 @@ fn held_schedule_match_settles_record_both_and_keep_one_and_rechecks_if_answered
     assert_eq!((prev_a.entries, prev_a.receipts, prev_a.income_added), (1, 1, cents(155000)));
     assert_eq!(prev_a.skipped.in_book, 0);
 
-    let PostResult::Posted(out_a) = app_a.post_import_draft(&[]).unwrap() else { panic!("post A") };
+    let confirmed_a = app_a.import_post_confirmation().unwrap();
+    let PostResult::Posted(out_a) = app_a.post_import_draft(&confirmed_a).unwrap() else { panic!("post A") };
     assert_eq!((out_a.entries, out_a.receipts, out_a.income_added), (1, 1, cents(155000)));
     assert_eq!(out_a.created_receipts.len(), 1);
     assert_eq!(app_a.data.receipts.len(), 2);
@@ -341,7 +350,8 @@ fn held_schedule_match_settles_record_both_and_keep_one_and_rechecks_if_answered
     assert_eq!((prev_b.receipts, prev_b.income_added, prev_b.skipped.in_book), (0, Money::ZERO, 1));
     assert!(prev_b.can_post());
 
-    let PostResult::Posted(out_b) = app_b.post_import_draft(&[]).unwrap() else { panic!("post B") };
+    let confirmed_b = app_b.import_post_confirmation().unwrap();
+    let PostResult::Posted(out_b) = app_b.post_import_draft(&confirmed_b).unwrap() else { panic!("post B") };
     assert_eq!((out_b.receipts, out_b.income_added, out_b.skipped.in_book), (0, Money::ZERO, 1));
     assert_eq!(app_b.data.receipts.len(), 1, "KeepOne must not add a duplicate receipt");
     assert!(app_b.data.all_pending_matches().is_empty(), "held match must be settled by KeepOne");
@@ -368,7 +378,8 @@ fn held_schedule_match_settles_record_both_and_keep_one_and_rechecks_if_answered
             data.resolve_pending_match(sched_a, d(2026, 11, 20), resolution, today).unwrap();
         });
         let receipts_before = app_c.data.receipts.len();
-        let PostResult::NeedsReview(recheck) = app_c.post_import_draft(&[]).unwrap() else {
+        let confirmed_c = app_c.import_post_confirmation().unwrap();
+        let PostResult::NeedsReview(recheck) = app_c.post_import_draft(&confirmed_c).unwrap() else {
             panic!("expected NeedsReview when Cash flow already answered ({resolution:?})");
         };
         assert_eq!(recheck.to_review, 1);
@@ -422,7 +433,8 @@ fn two_deposits_cannot_share_one_receipt_when_held_schedule_settles() {
 
     // If row b explicitly uses rid, explicit UseExistingReceipt locks rid first so row a becomes RecordBoth -> 2 receipts total.
     data.step_import_draft(ReviewAction::UseExistingReceipt { row: b, receipt: rid }, today).unwrap();
-    let PostResult::Posted(_) = data.post_import_draft(today, &[]).unwrap() else {
+    let confirmed = data.import_post_confirmation(today).unwrap();
+    let PostResult::Posted(_) = data.post_import_draft(today, &confirmed).unwrap() else {
         panic!("expected post");
     };
     assert_eq!(data.receipts.len(), 2);

@@ -3,13 +3,13 @@
 
 use super::ImportError;
 use crate::app::{App, Route};
-use crate::model::CategoryId;
+use crate::model::{AccountId, CategoryId, Money, SnapshotId};
 use crate::model::csv_import::{
-    AccountLayout, FileInput, ImportFileId, ImportReview, PostResult, PostingPreview, ReviewAction,
-    RowBucket, SourceAccountId, SourceKind, StepOutcome,
+    AccountLayout, FileInput, ImportFileId, ImportReview, PostConfirmation, PostError, PostResult,
+    ReviewAction, RowBucket, SourceAccountId, SourceKind, StepOutcome,
 };
 use crate::model::payees;
-use crate::model::saved_links::{self, LinkChange, LinkKind};
+use crate::model::saved_links::LinkChange;
 
 impl App {
     /// Refuses any CSV import mutation while there is no open, unlocked, writable, idle book.
@@ -245,99 +245,76 @@ impl App {
     /// Saved vs grew entries (saved `paid_in` plus any open Money in and out typed amounts) that
     /// posting the open draft would replace, for confirmation before calling [`App::post_import_draft`].
     pub fn import_link_changes(&self) -> Vec<LinkChange> {
-        self.import_link_changes_split().1
+        let open_draft = self.open_saved_draft_lines();
+        self.data.merge_open_saved_links(&self.data.import_link_changes(), &open_draft)
     }
 
-    fn import_link_changes_split(&self) -> (Vec<LinkChange>, Vec<LinkChange>) {
-        let data_links = self.data.import_link_changes();
-        let mut app_links = data_links.clone();
-        if let Some(f) = &self.networth.saved
-            && let (Some(e), Some(l)) = (self.data.snapshot(f.from), self.data.snapshot(f.to))
-            && self.data.snapshot_after(f.from).is_some_and(|s| s.id == f.to)
+    /// Builds the posting confirmation (preview + Saved vs grew link changes including any open
+    /// Money in and out draft lines) shown to the user before calling [`App::post_import_draft`].
+    pub fn import_post_confirmation(&self) -> Option<PostConfirmation> {
+        let draft = self.data.import.draft.as_ref()?;
+        Some(PostConfirmation {
+            preview: draft.posting_preview(&self.data.import_context(self.today)),
+            links: self.import_link_changes(),
+        })
+    }
+
+    fn open_saved_draft_lines(&self) -> Vec<(AccountId, SnapshotId, SnapshotId, Money)> {
+        let Some(f) = &self.networth.saved else { return Vec::new() };
+        if self.data.snapshot(f.from).is_none()
+            || self.data.snapshot(f.to).is_none()
+            || !self.data.snapshot_after(f.from).is_some_and(|s| s.id == f.to)
         {
-            let sym = self.symbol();
-            let order = |a| self.data.accounts.iter().position(|x| x.id == a).unwrap_or(usize::MAX);
-            for ln in &f.lines {
-                let Ok(typed) = ln.draft.parse(sym, true) else { continue };
-                if ln.draft.edit.text.trim().is_empty() {
-                    continue;
-                }
-                if saved_links::linked(&self.data, ln.account, f.from, f.to) != 0
-                    || !self.data.draft_has_debt_bill_in(ln.account, e.date, l.date)
-                {
-                    continue;
-                }
-                app_links.retain(|c| !(c.account == ln.account && c.from == f.from && c.to == f.to));
-                app_links.push(LinkChange {
-                    kind: LinkKind::Replaced,
-                    account: ln.account,
-                    from: f.from,
-                    to: f.to,
-                    first: e.date,
-                    through: l.date.add_days(-1),
-                    amount: typed,
-                    draft: true,
-                });
-            }
-            app_links.sort_by(|a, b| a.first.cmp(&b.first).then_with(|| order(a.account).cmp(&order(b.account))));
+            return Vec::new();
         }
-        (data_links, app_links)
+        let sym = self.symbol();
+        f.lines
+            .iter()
+            .filter(|ln| !ln.draft.edit.text.trim().is_empty())
+            .filter_map(|ln| ln.draft.parse(sym, true).ok().map(|m| (ln.account, f.from, f.to, m)))
+            .collect()
     }
 
-    /// Posts the open draft in one [`App::edit`] (decision 15): rechecks against the current
-    /// book first; if anything changed, applies nothing and returns [`PostResult::NeedsReview`].
-    /// If posting would replace Saved vs grew entries that differ from `agreed_links`, applies
-    /// nothing and returns [`PostResult::NeedsLinkAgreement`].
+    /// Posts the open draft in one [`App::edit`] (decision 15) through the model's single
+    /// recheck/preview/link-check path, supplying only the open Money in and out draft lines.
     pub fn post_import_draft(
         &mut self,
-        agreed_links: &[LinkChange],
-    ) -> Result<PostResult, ImportError> {
-        self.post_import_draft_confirmed(agreed_links, None)
-    }
-
-    /// Like [`App::post_import_draft`], also verifying that the rechecked [`PostingPreview`]
-    /// matches `expected_preview` before applying anything.
-    pub fn post_import_draft_confirmed(
-        &mut self,
-        agreed_links: &[LinkChange],
-        expected_preview: Option<&PostingPreview>,
+        confirmed: &PostConfirmation,
     ) -> Result<PostResult, ImportError> {
         self.import_writable()?;
-        if self.data.import.draft.is_none() {
-            return Err(ImportError::NoDraft);
-        }
         let today = self.today;
-        if let Err(recheck) = self.data.recheck_import_draft(today) {
-            self.import.recheck = Some(recheck.clone());
-            self.import.draft_synced_rev = Some(self.data_revision);
-            self.import.draft_synced_today = Some(today);
-            return Ok(PostResult::NeedsReview(recheck));
-        }
+        let open_draft = self.open_saved_draft_lines();
+        let was_dirty = self.is_dirty();
+        let result = self.edit(|d| d.post_import_draft_with_open_saved(today, confirmed, &open_draft));
         self.import.draft_synced_rev = Some(self.data_revision);
         self.import.draft_synced_today = Some(today);
-        if let Some(expected) = expected_preview
-            && let Some(draft) = &self.data.import.draft
-        {
-            let current = draft.posting_preview(&self.data.import_context(today));
-            if current != *expected {
-                return Ok(PostResult::PreviewChanged(current));
-            }
-        }
-        let (data_links, app_links) = self.import_link_changes_split();
-        if app_links != agreed_links {
-            return Ok(PostResult::NeedsLinkAgreement(app_links));
-        }
-        let was_dirty = self.is_dirty();
-        let result = self.edit(|d| d.apply_checked_import_draft(today, &data_links));
         match result {
-            Ok(mut outcome) => {
-                self.clear_replaced_drafts(&app_links);
-                outcome.replaced_paid_in = app_links.len();
+            Ok(PostResult::Posted(outcome)) => {
+                self.clear_replaced_drafts(&confirmed.links);
                 self.import.open = false;
                 self.import.recheck = None;
                 self.import.last_post = Some(outcome.clone());
                 self.settle_loan_reviews();
                 Ok(PostResult::Posted(outcome))
+            }
+            Ok(PostResult::NeedsReview(recheck)) => {
+                if !was_dirty {
+                    self.mark_clean();
+                }
+                self.import.recheck = Some(recheck.clone());
+                Ok(PostResult::NeedsReview(recheck))
+            }
+            Ok(other) => {
+                if !was_dirty {
+                    self.mark_clean();
+                }
+                Ok(other)
+            }
+            Err(PostError::NoDraft) => {
+                if !was_dirty {
+                    self.mark_clean();
+                }
+                Err(ImportError::NoDraft)
             }
             Err(err) => {
                 if !was_dirty {
@@ -348,16 +325,11 @@ impl App {
         }
     }
 
-    /// Confirms posting from the Review and post dialog, passing the confirmed preview and
-    /// Saved vs grew link changes shown to the user so posting adds exactly what was confirmed.
-    pub fn confirm_post_import(
-        &mut self,
-        confirmed_preview: PostingPreview,
-        agreed_links: Vec<LinkChange>,
-        tx: &mut rune::Tx,
-    ) {
+    /// Confirms posting from the Review and post dialog, passing the confirmed summary shown to
+    /// the user so posting adds exactly what was confirmed.
+    pub fn confirm_post_import(&mut self, confirmed: PostConfirmation, tx: &mut rune::Tx) {
         let unread = self.data.import.draft.as_ref().map_or(0, |d| d.row_error_count());
-        match self.post_import_draft_confirmed(&agreed_links, Some(&confirmed_preview)) {
+        match self.post_import_draft(&confirmed) {
             Ok(PostResult::Posted(_)) => {
                 self.import.post_dialog = None;
                 self.import.last_post_unread = unread;

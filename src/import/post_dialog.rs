@@ -14,7 +14,7 @@ use crate::expenses::category_name;
 use crate::instant::switching;
 use crate::model::Money;
 use crate::model::book::plural;
-use crate::model::csv_import::{ImportReview, ReadyKind, RowBucket, RowState, SkipReason};
+use crate::model::csv_import::{ImportReview, PostConfirmation, ReadyKind, RowBucket, RowState, SkipReason};
 use crate::ui::{Banner, MoneyText, buttons, icons, theme};
 
 pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
@@ -180,7 +180,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     } else {
         "Save decisions".to_owned()
     };
-    let confirm_preview = preview.clone();
+    let confirmation = PostConfirmation { preview: preview.clone(), links };
     let footer = row()
         .w_full()
         .gap(8.0)
@@ -207,7 +207,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             buttons::primary(post_label)
                 .disabled(!preview.can_post())
                 .on_press(switching(move |s: &mut App, tx: &mut Tx| {
-                    s.confirm_post_import(confirm_preview.clone(), links.clone(), tx);
+                    s.confirm_post_import(confirmation.clone(), tx);
                 }))
                 .build(k)
                 .default_button()

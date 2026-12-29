@@ -364,7 +364,8 @@ fn reimport_nothing_new_add_separately_and_rules_delete() {
     // Post the worked example first, then re-import the same files -> all AlreadyImported.
     let (mut app, cedar) = worked_app(true);
     super::scene_data::resolve_worked(&mut app, cedar);
-    let posted = app.post_import_draft(&[]).unwrap();
+    let confirmed = app.import_post_confirmation().unwrap();
+    let posted = app.post_import_draft(&confirmed).unwrap();
     assert!(matches!(posted, crate::model::csv_import::PostResult::Posted(ref o) if o.entries == 7));
     let accts: [_; 4] = app
         .data
