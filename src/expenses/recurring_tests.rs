@@ -367,3 +367,64 @@ fn next_reminder_dates_align_under_the_heading_with_space_before_the_chevron() {
         assert_eq!(right(arrow.rect), right(all[row].rect));
     }
 }
+
+#[test]
+fn saving_a_duplicate_from_the_bottom_reveals_it_and_a_later_missing_date_clears_it() {
+    use crate::testutil::{frames, press, shows_text};
+    let mut app = App::scene(household(), Route::Expenses);
+    app.set_expenses_view(super::View::Recurring);
+    let cedar = reminder(&app, "Cedar Mortgage");
+    let water = app.data.categories.iter().find(|c| c.name == "Water").map(|c| c.id);
+    let mut rt = crate::rune_app().init(move || app).headless_runtime(crate::shell::MIN_WINDOW_SIZE, rune::Env::new(false, 1.0));
+    rt.set_strict_keys(true);
+    rt.frame(0.0);
+    frames(&mut rt, 3);
+
+    rt.update(move |s, tx| s.open_edit_reminder(cedar, tx));
+    frames(&mut rt, 3);
+    rt.update(move |s, _| {
+        if let Some(f) = &mut s.expenses.reminder_form {
+            f.payee = crate::ui::TextDraft::new("Municipal Water");
+            f.category = water;
+            f.first = crate::ui::DateDraft::new(day(2026, 11, 20));
+        }
+    });
+    frames(&mut rt, 3);
+
+    // Scroll to the bottom of the dialog so the top (where the duplicate banner mounts) is out of view.
+    let payee_top_y = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("expenses/reminder/payee")).unwrap().rect[1];
+    let first = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("expenses/reminder/first")).unwrap().rect;
+    rt.wheel(first[0] + 10.0, first[1] + 10.0, -500.0);
+    frames(&mut rt, 6);
+    rt.settle_all();
+    let payee_before = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("expenses/reminder/payee")).unwrap();
+    assert!(payee_before.rect[1] < payee_top_y - 50.0, "precondition: scrolled down, before={payee_top_y}, after={:?}", payee_before.rect);
+
+    // Saving a duplicate scrolls the warning into view.
+    rt.click("expenses/reminder/submit");
+    frames(&mut rt, 10);
+    rt.settle_all();
+    let dup = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("expenses/reminder/duplicate")).expect("duplicate banner");
+    assert!(dup.visible[3] >= dup.rect[3] - 1.0, "duplicate banner must be in view: rect={:?} visible={:?}", dup.rect, dup.visible);
+
+    // Scroll back down to the date field, clear the day, and save again.
+    let first = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("expenses/reminder/first")).unwrap().rect;
+    rt.wheel(first[0] + 10.0, first[1] + 10.0, -500.0);
+    frames(&mut rt, 6);
+    rt.settle_all();
+    rt.click("expenses/reminder/first-day");
+    frames(&mut rt, 2);
+    press(&mut rt, rune::Key::Backspace);
+    frames(&mut rt, 2);
+    let first_y_before = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("expenses/reminder/first")).unwrap().rect[1];
+
+    rt.click("expenses/reminder/submit");
+    frames(&mut rt, 10);
+    rt.settle_all();
+    assert!(rt.state.expenses.reminder_form.as_ref().is_some_and(|f| f.duplicate.is_none()), "stale duplicate cleared");
+    assert!(rt.find("expenses/reminder/duplicate").is_none(), "no duplicate warning");
+    assert!(shows_text(&rt.accessibility_json(), "Enter a date."));
+    let first_after = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("expenses/reminder/first")).unwrap();
+    assert!(first_after.visible[3] >= first_after.rect[3] - 1.0, "date field still in view");
+    assert!((first_after.rect[1] - first_y_before).abs() < 80.0, "did not jump to top: before={first_y_before}, after={}", first_after.rect[1]);
+}
