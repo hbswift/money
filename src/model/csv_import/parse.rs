@@ -6,6 +6,9 @@
 
 use std::fmt;
 
+use serde::Deserialize;
+use serde::Serialize;
+
 use super::classify::StatementKind;
 use super::classify::classify_amex;
 use super::classify::classify_chase_checking;
@@ -19,7 +22,7 @@ use super::layout::DateOrder;
 use super::layout::MIN_TRANSACTION_YEAR;
 use super::layout::MappingError;
 use super::layout::parse_calendar_date;
-use super::payee::tidy_payee;
+use super::payee::tidy_payee_for_kind;
 use super::reader::CsvRow;
 use super::reader::CsvTable;
 use crate::model::Date;
@@ -27,7 +30,7 @@ use crate::model::Money;
 use crate::model::ParseMoneyError;
 
 /// One parsed bank CSV transaction row.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ParsedRow {
     /// 1-based physical line number in the CSV file where this row begins.
     pub line: usize,
@@ -239,7 +242,7 @@ fn parse_builtin_row(
     Ok(ParsedRow {
         line: row.line,
         date,
-        payee: tidy_payee(desc_raw, Some(layout)),
+        payee: tidy_payee_for_kind(desc_raw, Some(layout), statement_kind == StatementKind::Refund),
         original_description: desc_raw.to_owned(),
         amount,
         bank_category,
@@ -288,7 +291,7 @@ fn parse_mapped_row(
     Ok(ParsedRow {
         line: row.line,
         date,
-        payee: tidy_payee(desc_raw, None),
+        payee: tidy_payee_for_kind(desc_raw, None, false),
         original_description: desc_raw.to_owned(),
         amount,
         bank_category,

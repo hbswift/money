@@ -270,4 +270,10 @@ fn tidies_payees_conservatively_and_never_returns_empty() {
     assert_eq!(tidy_payee("WEST END CAFE 002", None), "West End Cafe");
     assert_eq!(tidy_payee("#99999", None), "#99999");
     assert_eq!(tidy_payee("Mixed Case Shop #12", None), "Mixed Case Shop");
+    assert_eq!(tidy_payee("POINT OF NO RETURN", None), "Point Of No Return");
+    assert_eq!(
+        super::tidy_payee_for_kind("LANTERN MKT #032 RETURN", Some(BuiltinLayout::ChaseCredit), true),
+        "Lantern Mkt"
+    );
+    assert_eq!(super::tidy_payee_for_kind("RETURN", None, true), "Return");
 }
