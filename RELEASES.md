@@ -8,6 +8,12 @@ One heading per version, newest first, and one line per bullet:
     ## 0.2.0
     - Compare two balance dates side by side.
 
+## 0.2.2
+- Show bill now scrolls to the bill it selects, however far down the list it is.
+- "Bill added outside this period" goes away once you're looking at a period that includes the bill.
+- Edit budgets now says correctly where Tab takes you.
+- Choose dates on Cash flow shows the same clear warning as Expenses when the end date is before the start date.
+
 ## 0.2.1
 - Totals, lists and headings line up across every screen, with the same spacing, dividers, notices and Back links throughout.
 - All bills on Overview always shows every bill, even if you were last looking at one payee.
