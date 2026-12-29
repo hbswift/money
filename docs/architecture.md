@@ -266,10 +266,18 @@ src/cashflow/          Cash flow (B2 + recurring income schedules & Next 12 mont
 src/csv.rs             CSV export (B7, bills and snapshots): state, the filters carried in, the
                        write on the store's thread (never into Books or the history);
                        csv_dialog.rs (the dialog and its preview), csv_scenes.rs
-src/import/            CSV import app operations (PR 3, no screens yet): mod.rs (`Ui`,
-                       `ImportError`), actions.rs (`impl App`: source accounts, mappings, rules,
-                       start/add/change/resume/leave/discard/post draft through `App::edit`,
-                       refusing read-only/locked/changing books), tests.rs & store_tests.rs
+src/import/            CSV import screens and app operations: mod.rs (`Ui`, `ImportView`,
+                       `ImportError`, draft strip, post banner), actions.rs (`impl App`: source
+                       accounts, rules, start/update/step/resume/leave/discard/confirm/post
+                       draft through `App::edit`), read_job.rs (off-thread `Job::ReadCsvFiles`
+                       with 20 MiB cap), files.rs & picker_accounts.rs (`PickerState`,
+                       `StagedFile`, `PendingAccount`, `PendingLayout`, `AccountStatus`),
+                       picker.rs, picker_preview.rs, picker_actions.rs (Choose CSV files +
+                       Change columns), mapping.rs & mapping_view.rs (Match columns),
+                       review.rs, review_actions.rs, transactions.rs, merchants.rs, detail.rs,
+                       detail_actions.rs, tags.rs, copy.rs, dialogs.rs, post_dialog.rs,
+                       scene_data.rs, scenes.rs, tests.rs, store_tests.rs, ui_tests.rs,
+                       picker_tests.rs, account_tests.rs, review_tests.rs, fixes_tests.rs
 src/projections/       chart + horizon (chart.rs), assumptions, milestones, dialogs, tests.rs;
                        invest.rs: the second view, "A regular investment" (invest_table.rs: its
                        years table; invest_tests.rs);
@@ -338,7 +346,7 @@ pub struct App {
     pub expenses: expenses::Ui,     // selections, chart hover, chosen year/horizon…)
     pub cashflow: cashflow::Ui,     // Cash flow's period, view, receipt form, dialogs
     pub csv: csv::Ui,               // the CSV export dialog and its result
-    pub import: import::Ui,         // CSV import transient state (open flag, last recheck/post)
+    pub import: import::Ui,         // CSV import transient state (review page, picker, mapping, dialogs)
     pub projections: projections::Ui,
     pub pay: pay::Ui,
     pub retirement: retirement::Ui,

@@ -355,3 +355,37 @@ fn stale_read_after_picker_cancel_does_not_fill_or_close_next_picker() {
     let picker = app.import.picker.as_ref().unwrap();
     assert!(picker.files.is_empty() && picker.is_reading());
 }
+
+#[test]
+fn worked_book_rules_label_lantern_market_as_rule_and_picker_prefers_purchase_sample() {
+    // Item 27: Lantern Market in scene_data must be labeled "Rule" (matching design), not "Mapped".
+    let (app, _) = worked_app(true);
+    let draft = app.import_draft().unwrap();
+    let lantern = draft
+        .rows
+        .iter()
+        .find(|r| draft.parsed(r).is_some_and(|p| p.original_description == "LANTERN MKT #032"))
+        .unwrap();
+    assert_eq!(lantern.state.label(), "Rule");
+
+    // Item 28: Picker sample prefers a purchase over an earlier card payment row.
+    let data = Data::new_file();
+    let mut app2 = App::scene(data, Route::Expenses);
+    app2.open_csv_import(false);
+    if let Some(p) = &mut app2.import.picker {
+        super::scene_data::stage_bytes(
+            p,
+            "Chase4821_Activity.csv",
+            b"Transaction Date,Post Date,Description,Category,Type,Amount,Memo\n\
+              11/18/2026,11/19/2026,PAYMENT THANK YOU,,Payment,840.00,\n\
+              11/15/2026,11/16/2026,PINE CAFE #02,Food & Drink,Sale,-12.50,\n",
+            &app2.data,
+            day(11, 20),
+        );
+    }
+    let mut rt = boxed_runtime(app2);
+    rt.frame(0.0);
+    frames(&mut rt, 3);
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "PINE CAFE #02"), "picker sample must prefer purchase over card payment");
+}

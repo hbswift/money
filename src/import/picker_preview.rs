@@ -124,7 +124,22 @@ pub fn file_preview(
     }
 
     if let Some(parsed) = &f.parse_result {
-        if let Some(sample) = parsed.rows.iter().find(|r| !r.amount.is_zero()).or_else(|| parsed.rows.first()) {
+        let sample = parsed
+            .rows
+            .iter()
+            .find(|r| {
+                r.amount.is_positive()
+                    && !matches!(r.statement_kind, StatementKind::CardPayment | StatementKind::Transfer)
+            })
+            .or_else(|| {
+                parsed.rows.iter().find(|r| {
+                    !r.amount.is_zero()
+                        && !matches!(r.statement_kind, StatementKind::CardPayment | StatementKind::Transfer)
+                })
+            })
+            .or_else(|| parsed.rows.iter().find(|r| !r.amount.is_zero()))
+            .or_else(|| parsed.rows.first());
+        if let Some(sample) = sample {
             let sym = s.symbol();
             let is_income = matches!(file_source_kind(s, picker, f), SourceKind::Checking | SourceKind::Savings)
                 && sample.amount.is_negative();
