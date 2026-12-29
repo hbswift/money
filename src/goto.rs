@@ -67,6 +67,9 @@ pub const PLACES: &[Place] = &[
         s.navigate(Route::Expenses);
         s.set_expenses_view(expenses::View::Recurring);
     }),
+    tab("expenses-import", "Import transactions", &EXPENSES, |s, _| {
+        s.open_import_from_goto();
+    }),
     CASH_FLOW,
     tab("cashflow-months", "By month", &CASH_FLOW, |s, _| cash_flow(s, cashflow::View::Months)),
     tab("cashflow-income", "Income", &CASH_FLOW, |s, _| cash_flow(s, cashflow::View::Income)),
@@ -191,6 +194,9 @@ impl App {
         let mut found = matches(query);
         if self.folder_read_only() {
             found.retain(|i| PLACES[*i].id != "backups");
+        }
+        if self.read_only() {
+            found.retain(|i| PLACES[*i].id != "expenses-import");
         }
         found
     }

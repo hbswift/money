@@ -60,6 +60,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("update-balances", "Update Balances…", Some("File"), 'u', update_balances),
     cmd("new-book", "New Book…", Some("File"), NO_KEY, |s, _| s.open_new_book()),
     cmd("import-book", "Import a Money File…", Some("File"), NO_KEY, |s, tx| s.open_import(tx)),
+    cmd("import-transactions", "Import Transactions…", Some("File"), NO_KEY, |s, _| s.open_csv_import(false)),
     cmd("export-csv", "Export CSV…", Some("File"), NO_KEY, |s, _| s.open_csv_export(None)),
     cmd("manage-books", "Manage Books…", Some("File"), NO_KEY, |s, _| go(s, Route::Settings)),
     Command { shift: true, ..cmd("lock-now", "Lock Now", Some("File"), 'l', |s, _| s.lock_now()) },
@@ -118,6 +119,7 @@ pub fn editor_open(s: &App) -> bool {
         || s.expenses.dialog_open()
         || s.cashflow.dialog_open()
         || s.csv.dialog_open()
+        || s.import.dialog_open()
         || s.goto.open
         || s.projections.dialog_open()
         || s.backups.dialog_open()

@@ -180,6 +180,10 @@ impl Worker {
                 let result = crate::csv::write(&root, &dest, text.as_bytes());
                 vec![Reply::CsvWritten { dest, rows, result }]
             }
+            Job::ReadCsvFiles { paths } => {
+                let results = crate::import::read_csv_files_job(paths);
+                vec![Reply::CsvFilesRead { results }]
+            }
             Job::Export { book, data, dest } => {
                 let path = folder::book_path(&root, &book);
                 let lock = self.keys.get(&path);

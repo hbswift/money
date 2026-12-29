@@ -1,9 +1,15 @@
-//! CSV import app operations (PR 3: no screens yet; PR 4 builds the UI over these methods).
+//! CSV import screens and app operations.
 //!
 //! Every change to saved book data goes through [`crate::app::App::edit`] and refuses read-only,
 //! locked, changing, or absent books.
 
 mod actions;
+pub mod files;
+mod mapping;
+mod mapping_view;
+mod picker;
+mod picker_actions;
+mod picker_preview;
 
 #[cfg(test)]
 mod fixes_tests;
@@ -12,20 +18,321 @@ mod store_tests;
 #[cfg(test)]
 mod tests;
 
+use std::collections::HashSet;
 use std::fmt;
 
+use rune::{Cx, El, Tx, col, icon, row, text};
+use rune_kit::{Kit, SelectState, TableState};
+
+pub use files::{PickerState, ReadFileOutcome, read_csv_files_job};
+pub use mapping::MappingDialog;
+
+use crate::app::{App, Route};
 use crate::model::CategoryId;
-use crate::model::csv_import::{PostError, PostOutcome, PostRecheck, ReviewError, SourceAccountId};
+use crate::model::book::plural;
+use crate::model::csv_import::{
+    ImportRowId, PostError, PostOutcome, PostRecheck, ReviewError, ReviewFilter, RowError,
+    SourceAccountId,
+};
+use crate::ui::{Banner, Screen, TextDraft, TopBar, buttons, icons, page, theme};
+
+/// Why Import CSV is disabled in a book from a newer Money.
+pub const NEWER: &str = "CSV import isn\u{2019}t available in a read-only book.";
+
+/// The two views inside the Import transactions page.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ImportView {
+    #[default]
+    Transactions,
+    Merchants,
+}
+
+/// Which expandable sections are open in the Review and post dialog.
+#[derive(Clone, Debug, Default)]
+pub struct PostDialog {
+    pub show_bills: bool,
+    pub show_refunds: bool,
+    pub show_income: bool,
+    pub show_skipped: bool,
+    pub show_rules: bool,
+    pub error: Option<String>,
+}
 
 /// Transient UI state for CSV import (reset whenever another book opens).
-#[derive(Clone, Debug, Default)]
 pub struct Ui {
-    /// Whether the CSV import review is currently open on screen (`false` after "Save draft").
+    /// Whether the CSV import review page is currently open on screen (`false` after "Save draft").
     pub open: bool,
+    /// Transactions vs Merchants view inside the review page.
+    pub view: ImportView,
+    /// Shared account and status filters across both views.
+    pub filter: ReviewFilter,
+    /// Active row shown in the detail tray / expanded merchant group.
+    pub selected: Option<ImportRowId>,
+    /// Whether the single-row detail card / expanded group is shown.
+    pub detail_open: bool,
+    /// Virtualized table state for Transactions (multi-select enabled).
+    pub table: TableState,
+    /// Account filter dropdown state.
+    pub account_menu: SelectState,
+    /// Detail card category dropdown state.
+    pub detail_cat_menu: SelectState,
+    /// Detail card chosen category before Apply / Save changes.
+    pub detail_cat: Option<CategoryId>,
+    /// Detail card Pays-debt dropdown state.
+    pub detail_debt_menu: SelectState,
+    /// Detail card "Remember in {book}" checkbox state (keyed by merchant key).
+    pub remember_keys: HashSet<String>,
+    /// Single-row tag input state (synced to `selected`).
+    pub detail_tags_row: Option<ImportRowId>,
+    pub detail_tags: crate::expenses::tag_input::TagsDraft,
+    /// Bulk selection bar category dropdown and tag input state.
+    pub bulk_cat_menu: SelectState,
+    pub bulk_tags_open: bool,
+    pub bulk_tags: crate::expenses::tag_input::TagsDraft,
+    /// Inline status/feedback line in review (e.g. from bulk actions or errors).
+    pub feedback: Option<String>,
+    /// Row parse errors collected from the CSV files in the current import session.
+    pub row_errors: Vec<RowError>,
+    /// Choose CSV files / Files in this import dialog.
+    pub picker: Option<PickerState>,
+    /// Match columns dialog for an unfamiliar CSV layout.
+    pub mapping: Option<MappingDialog>,
+    /// Merchant rules dialog.
+    pub rules_open: bool,
+    /// Transfer pair inspection dialog for a row.
+    pub pair_row: Option<ImportRowId>,
+    /// Row errors list dialog.
+    pub errors_open: bool,
+    /// Review and post confirmation dialog.
+    pub post_dialog: Option<PostDialog>,
+    /// Draft saved confirmation dialog.
+    pub draft_saved: bool,
+    /// Discard draft confirmation dialog.
+    pub discard_confirm: bool,
     /// Last pre-post recheck that returned rows to To review without applying anything.
     pub recheck: Option<PostRecheck>,
-    /// Outcome of the most recent successful post in this session.
+    /// Outcome of the most recent successful post in this session (shown as a line on Spending).
     pub last_post: Option<PostOutcome>,
+    /// Number of unread row errors from the most recent posted batch (for post summary).
+    pub last_post_unread: usize,
+    /// Scratch states for safe lenses after a dialog closes.
+    pub(crate) scratch_select: SelectState,
+    pub(crate) scratch_text: TextDraft,
+}
+
+impl Default for Ui {
+    fn default() -> Ui {
+        Ui {
+            open: false,
+            view: ImportView::Transactions,
+            filter: ReviewFilter::default(),
+            selected: None,
+            detail_open: true,
+            table: TableState::new().key("import/transactions/table").multi_select(true),
+            account_menu: SelectState::default(),
+            detail_cat_menu: SelectState::default(),
+            detail_cat: None,
+            detail_debt_menu: SelectState::default(),
+            remember_keys: HashSet::new(),
+            detail_tags_row: None,
+            detail_tags: Default::default(),
+            bulk_cat_menu: SelectState::default(),
+            bulk_tags_open: false,
+            bulk_tags: Default::default(),
+            feedback: None,
+            row_errors: Vec::new(),
+            picker: None,
+            mapping: None,
+            rules_open: false,
+            pair_row: None,
+            errors_open: false,
+            post_dialog: None,
+            draft_saved: false,
+            discard_confirm: false,
+            recheck: None,
+            last_post: None,
+            last_post_unread: 0,
+            scratch_select: SelectState::default(),
+            scratch_text: TextDraft::default(),
+        }
+    }
+}
+
+impl Ui {
+    /// Whether any CSV import modal dialog is open (menu commands wait for it).
+    pub fn dialog_open(&self) -> bool {
+        self.picker.is_some()
+            || self.mapping.is_some()
+            || self.rules_open
+            || self.pair_row.is_some()
+            || self.errors_open
+            || self.post_dialog.is_some()
+            || self.draft_saved
+            || self.discard_confirm
+    }
+}
+
+/// Mounts any open CSV import modal dialog (picker works from any screen via File menu).
+pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
+    picker::dialog(s, k, layer);
+    mapping_view::dialog(s, k, layer);
+}
+
+/// Keeps `import.selected` pointing to a visible row after filters or files change.
+impl App {
+    pub fn sync_import_selection(&mut self) {
+        let Some(draft) = self.data.import.draft.as_ref() else {
+            self.import.selected = None;
+            self.import.detail_open = false;
+            return;
+        };
+        let visible = draft.filtered_rows(&self.import.filter);
+        let still_there = self.import.selected.is_some_and(|id| visible.iter().any(|r| r.id == id));
+        if !still_there {
+            let pick = visible
+                .iter()
+                .find(|r| r.state.bucket() == crate::model::csv_import::RowBucket::ToReview)
+                .or_else(|| visible.first())
+                .map(|r| r.id);
+            self.import.selected = pick;
+            self.import.detail_open = pick.is_some();
+        }
+    }
+
+    /// Entry point from Go To: resumes an open draft or opens the CSV picker.
+    pub fn open_import_from_goto(&mut self) {
+        if self.read_only() || self.books.locked.is_some() || self.book.is_none() {
+            return;
+        }
+        self.navigate(Route::Expenses);
+        if self.has_import_draft() {
+            let _ = self.resume_import_draft();
+            self.sync_import_selection();
+        } else {
+            self.open_csv_import(false);
+        }
+    }
+}
+
+/// Temporary placeholder view for Step 1–2; replaced by the full review screen in Step 3.
+pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, _layer: &mut Vec<El>) -> Screen {
+    let layout = crate::ui::Layout::new(s, cx);
+    let back = buttons::back(
+        k,
+        "Expenses",
+        crate::instant::switching(|s: &mut App, _: &mut Tx| s.leave_import_draft()),
+    )
+    .key("import/back");
+    TopBar::new("Import transactions")
+        .back(back)
+        .over(page(k, layout, "import", [col().w_full()]))
+}
+
+/// Draft strip shown above the bills list on Spending while a draft exists in the book.
+pub fn draft_strip(s: &App, k: &Kit) -> Option<El> {
+    let draft = s.data.import.draft.as_ref()?;
+    if s.read_only() {
+        return None;
+    }
+    let counts = draft.counts(None);
+    let summary = format!(
+        "{} \u{b7} {} \u{b7} {} to review",
+        plural(draft.files.len(), "file"),
+        plural(counts.all, "transaction"),
+        counts.to_review
+    );
+    Some(
+        row()
+            .key("import/draft-strip")
+            .w_full()
+            .px(14.0)
+            .py(10.0)
+            .gap(12.0)
+            .items_center()
+            .flex_wrap()
+            .radius(11.0)
+            .fill(theme::selected(k))
+            .role("status")
+            .child(icon(&icons::FOLDER, 18.0).color(k.c.text_accent).a11y_hidden())
+            .child(
+                col()
+                    .grow(1.0)
+                    .min_w(140.0)
+                    .gap(1.0)
+                    .child(text("Saved draft").font(k.ty.ui_medium).color(k.c.text_base).single_line())
+                    .child(text(summary).font(k.ty.small).color(k.c.text_muted).single_line().truncate()),
+            )
+            .child(
+                row()
+                    .gap(8.0)
+                    .items_center()
+                    .child(
+                        buttons::build_danger(
+                            buttons::row_danger("Discard")
+                                .on_press(|s: &mut App, _: &mut Tx| s.import.discard_confirm = true),
+                            k,
+                        )
+                        .key("import/draft-strip/discard"),
+                    )
+                    .child(
+                        buttons::section_action("Resume review")
+                            .on_press(crate::instant::switching(|s: &mut App, _: &mut Tx| {
+                                let _ = s.resume_import_draft();
+                                s.sync_import_selection();
+                            }))
+                            .build(k)
+                            .key("import/draft-strip/resume"),
+                    ),
+            ),
+    )
+}
+
+/// Post-import status line shown on Spending after posting a batch.
+pub fn post_banner(s: &App, k: &Kit) -> Option<El> {
+    let out = s.import.last_post.as_ref()?;
+    let sym = s.symbol();
+    let mut parts = Vec::new();
+    if out.bills > 0 {
+        parts.push(plural(out.bills, "bill"));
+    }
+    if out.refunds > 0 {
+        parts.push(plural(out.refunds, "refund"));
+    }
+    if out.receipts > 0 {
+        parts.push(plural(out.receipts, "receipt"));
+    }
+    let detail = if parts.is_empty() {
+        format!("Saved import decisions ({} skipped).", out.skipped.total())
+    } else {
+        let mut msg = format!("Imported {} ({})", plural(out.entries, "entry"), parts.join(", "));
+        if !out.spending_added.is_zero() {
+            msg.push_str(&format!(" \u{b7} Spending {}", out.spending_added.format(sym)));
+        }
+        if !out.income_added.is_zero() {
+            msg.push_str(&format!(" \u{b7} Income {}", out.income_added.format(sym)));
+        }
+        if s.import.last_post_unread > 0 {
+            msg.push_str(&format!(
+                " \u{b7} {} couldn\u{2019}t be read",
+                plural(s.import.last_post_unread, "row")
+            ));
+        }
+        msg.push('.');
+        msg
+    };
+    Some(
+        Banner::Info
+            .row(k, false)
+            .key("import/post-banner")
+            .child(icon(&icons::OK_CIRCLE, 16.0).color(theme::gain(k)).a11y_hidden())
+            .child(text(detail).font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).w(0.0))
+            .child(
+                buttons::section_action("Dismiss")
+                    .on_press(|s: &mut App, _: &mut Tx| s.import.last_post = None)
+                    .build(k)
+                    .key("import/post-banner/dismiss"),
+            ),
+    )
 }
 
 /// Why an import operation on [`crate::app::App`] was refused (privacy-safe: no transaction

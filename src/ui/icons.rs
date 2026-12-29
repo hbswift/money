@@ -135,3 +135,8 @@ pub static CLOSE_SMALL: Icon = Icon {
 };
 outline!(RESTART, r#"<path d="M20 9A8 8 0 1 0 11 20M20 3v6h-6"/>"#);
 outline!(EXTERNAL, r#"<path d="M8 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3M14 3h7v7M21 3 10 14"/>"#);
+outline!(EXCHANGE, r#"<path d="M4 8h16l-4-4M20 16H4l4 4"/>"#);
+outline!(COPY, r#"<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M5 16H4a1 1 0 0 1-1-1V5a2 2 0 0 1 2-2h10a1 1 0 0 1 1 1v1"/>"#);
+outline!(TABLE, r#"<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18M3 14.5h18M10 9v11"/>"#);
+outline!(SHOP, r#"<path d="M3 10l2-6h14l2 6a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0ZM5 13v7h14v-7M10 20v-4h4v4"/>"#);
+line_icon!(ALERT_CIRCLE, "money-alert-circle", r#"<circle cx="8" cy="8" r="6"/><path d="M8 5v3.5M8 10.8h.01"/>"#);

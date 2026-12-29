@@ -59,6 +59,8 @@ struct Plain {
     holdings_by: crate::model::portfolio::By,
     cost_view: bool,
     expenses: crate::expenses::View,
+    import_open: bool,
+    import_view: crate::import::ImportView,
     expenses_flow: bool,
     expenses_flow_overflow: bool,
     expenses_flow_scope: crate::model::expenses::Scope,
@@ -99,6 +101,8 @@ impl App {
             holdings_by: self.networth.portfolio.by,
             cost_view: self.networth.cost_view,
             expenses: self.expenses.view,
+            import_open: self.route == Route::Expenses && self.import.open && self.has_import_draft(),
+            import_view: self.import.view,
             expenses_flow: in_flow,
             expenses_flow_overflow: in_flow && self.expenses.flow.overflow,
             expenses_flow_scope: if in_flow {
