@@ -459,5 +459,5 @@ fn expanded_body(
         .pb(if fields_max_h.is_some() { 10.0 } else { 14.0 })
         .gap(if fields_max_h.is_some() { 8.0 } else { 10.0 })
         .child(rows_el)
-        .child(super::detail::detail_body(s, k, layer, draft, active, active_parsed, true, fields_max_h))
+        .child(super::detail::detail_body(s, k, layer, draft, active, active_parsed, fields_max_h))
 }

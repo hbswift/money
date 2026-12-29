@@ -216,7 +216,7 @@ fn typed_tag_commits_on_filter_show_all_escape_and_menu_leave() {
     frames(&mut rt, 2);
     type_text(&mut rt, "tax");
     frames(&mut rt, 2);
-    rt.update(|s, tx| crate::menu::add_bill(s, tx));
+    rt.update(crate::menu::add_bill);
     frames(&mut rt, 3);
     assert!(!rt.state.import.open);
     assert_eq!(rt.state.import_draft().unwrap().row(ready_id).unwrap().decision.tags, vec!["weekly", "tax"]);
