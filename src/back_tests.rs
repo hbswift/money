@@ -134,7 +134,8 @@ fn a_budgets_bills_go_back_to_budgets_and_put_spending_back() {
 #[test]
 fn a_cash_flow_months_bills_put_spending_back_and_stay_on_it() {
     let mut app = App::scene(household(), Route::CashFlow);
-    app.show_bills_for(Period { from: day(11, 1), to: day(11, 20) }, true);
+    let mut tx = rune::Tx::default();
+    app.show_bills_for(Period { from: day(11, 1), to: day(11, 20) }, true, &mut tx);
     let mut rt = start(app);
     assert!(rt.state.expenses.linked_only);
     undoes(&mut rt, &[Step::SpendingDrill]);

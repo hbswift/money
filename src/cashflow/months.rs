@@ -305,19 +305,19 @@ pub fn detail_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let (kept, rate) = if gaps.is_empty() { (f.kept(), f.rate_tenths()) } else { (None, None) };
     table = table.child(theme::divider(k)).child(line("Kept", kept.map_or(dash.clone(), |m| m.format(sym)), true, false))
         .child(line("Savings rate", rate.map_or(dash, rate_words), false, false));
-    let link = |key: &str, words: String, on: bool, f: fn(&mut App, Period)| {
+    let link = |key: &str, words: String, on: bool, f: fn(&mut App, Period, &mut Tx)| {
         crate::ui::buttons::section_action(words).disabled(!on)
-            .on_press(crate::instant::switching(move |s: &mut App, _: &mut Tx| { s.cashflow.month = None; f(s, p); }))
+            .on_press(crate::instant::switching(move |s: &mut App, tx: &mut Tx| { s.cashflow.month = None; f(s, p, tx); }))
             .build(k).key(key.to_owned())
     };
     let entries = if f.receipts == 1 { "View 1 income entry".to_owned() } else { format!("View {} income entries", f.receipts) };
     let bills = if f.bills == 1 { "View 1 bill".to_owned() } else { format!("View all {} bills", f.bills) };
     let mut links = col().w_full().gap(9.0).items_start()
-        .child(link("cashflow/month-detail/income", entries, f.receipts > 0, |s, p| s.show_receipts_for(p)))
-        .child(link("cashflow/month-detail/bills", bills, f.bills > 0, |s, p| s.show_bills_for(p, false)));
+        .child(link("cashflow/month-detail/income", entries, f.receipts > 0, |s, p, _| s.show_receipts_for(p)))
+        .child(link("cashflow/month-detail/bills", bills, f.bills > 0, |s, p, tx| s.show_bills_for(p, false, tx)));
     if f.linked_bills > 0 {
         let words = if f.linked_bills == 1 { "View 1 linked loan bill".to_owned() } else { format!("View {} linked loan bills", f.linked_bills) };
-        links = links.child(link("cashflow/month-detail/linked", words, true, |s, p| s.show_bills_for(p, true)));
+        links = links.child(link("cashflow/month-detail/linked", words, true, |s, p, tx| s.show_bills_for(p, true, tx)));
     }
     let mut dialog = FormDialog::new("cashflow/month", format!("{} {}", first.month_long(), first.year()))
         .in_book(s, k).width(466.0).open(true).only_looks()
@@ -373,12 +373,13 @@ impl App {
     }
 
     /// The bills of `p` on Expenses (only the linked loan bills when `linked`).
-    pub fn show_bills_for(&mut self, p: Period, linked: bool) {
+    pub fn show_bills_for(&mut self, p: Period, linked: bool, tx: &mut Tx) {
         // A temporary month over Spending's own period, with the filters that could hide its
         // bills set aside (B2 workflow 2): removing its chip puts them back.
         self.navigate(crate::app::Route::Expenses);
         self.start_drill(None, p);
         self.expenses.linked_only = linked;
+        crate::expenses::reveal_list(tx);
     }
 
     /// Choose dates for Cash flow.

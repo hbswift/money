@@ -116,7 +116,8 @@ fn drills_set_filters_aside_and_put_them_back() {
     assert!(app.expenses.drill.is_none());
     assert_eq!(app.expenses.choice(app.today), crate::model::periods::Choice::Year(2025));
     // Cash flow's month: Spending's own period stays underneath, back when the chip goes.
-    app.show_bills_for(nov, true);
+    let mut tx = rune::Tx::default();
+    app.show_bills_for(nov, true, &mut tx);
     assert_eq!(app.expenses.choice(app.today), crate::model::periods::Choice::Dates(nov));
     assert_eq!(app.expenses.scope, Scope::All);
     app.end_drill();
@@ -189,7 +190,8 @@ fn a_drill_puts_back_the_search_the_payee_and_the_tab() {
     app.expenses.payee = Some("costco".into());
     app.expenses.payees_tab = true;
     let nov = crate::model::expenses::Period { from: Date::new(2026, 11, 1).unwrap_or_else(|| panic!()), to: Date::new(2026, 11, 30).unwrap_or_else(|| panic!()) };
-    app.show_bills_for(nov, false);
+    let mut tx = rune::Tx::default();
+    app.show_bills_for(nov, false, &mut tx);
     assert!(app.expenses.search.text.is_empty() && app.expenses.payee.is_none() && !app.expenses.payees_tab);
     app.end_drill();
     assert_eq!(app.expenses.search.text, "cost");
