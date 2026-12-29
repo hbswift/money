@@ -200,9 +200,21 @@ impl App {
             // account by its rows, any other unconfirmed file on the old staged account keeps no
             // mapping of its own.
             picker.resuggest_after_mapping(map.file_id, &parsed_rows, &self.data);
-            if let Some(saved_order) = map.keep_account_date_order {
+            let needs_choice = picker
+                .files
+                .iter()
+                .find(|f| f.id == map.file_id)
+                .is_some_and(StagedFile::needs_account_confirmation);
+            if needs_choice {
+                if let Some(f) = picker.files.iter_mut().find(|f| f.id == map.file_id) {
+                    f.pending_mapping = Some((map.signature.clone(), mapping));
+                    f.date_order_override = None;
+                }
+                picker.reparse_file(map.file_id, &self.data, self.today);
+            } else if let Some(saved_order) = map.keep_account_date_order {
                 let file_order = mapping.date_order;
                 if let Some(f) = picker.files.iter_mut().find(|f| f.id == map.file_id) {
+                    f.pending_mapping = None;
                     f.date_order_override = (file_order != saved_order).then_some(file_order);
                 }
                 let mut acct_mapping = mapping;
@@ -227,6 +239,7 @@ impl App {
                 }
             } else {
                 if let Some(f) = picker.files.iter_mut().find(|f| f.id == map.file_id) {
+                    f.pending_mapping = None;
                     f.date_order_override = None;
                 }
                 if let Some(aid) =

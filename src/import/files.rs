@@ -1,8 +1,8 @@
 //! Staged picker state (`Choose CSV files`).
 //!
 //! Every file in the picker points at a [`StagedAccount`] (either backed by a saved account or a
-//! new one). Columns are read from and written to the staged account only; [`StagedFile`] holds
-//! none of its own.
+//! new one). Columns live on the staged account; [`StagedFile::pending_mapping`] only carries a
+//! fresh Match-columns result while a file's account is unassigned or awaiting confirmation.
 
 use rune_kit::SelectState;
 
@@ -12,9 +12,10 @@ pub use super::picker_accounts::{
 };
 pub use super::read_job::{CsvFileError, ReadCsvFile, ReadFileOutcome, read_csv_files_job};
 use crate::model::csv_import::{
-    BuiltinLayout, ColumnMapping, CsvTable, DateOrder, DetectedLayout, ImportFileId, ParseResult,
-    ParsedRow, RowError, SourceAccount, SourceAccountId, SourceAccountSuggestion, SourceKind,
-    hints_from_filename, parse_builtin, parse_mapped, suggest_source_account_for_table,
+    AccountLayout, BuiltinLayout, ColumnMapping, CsvTable, DateOrder, DetectedLayout, ImportFileId,
+    LayoutSignature, ParseResult, ParsedRow, RowError, SourceAccount, SourceAccountId,
+    SourceAccountSuggestion, SourceKind, hints_from_filename, parse_builtin, parse_mapped,
+    suggest_source_account_for_table,
 };
 use crate::model::{Data, Date};
 use crate::ui::TextDraft;
@@ -34,6 +35,9 @@ pub struct StagedFile {
     pub account_status: AccountStatus,
     /// Per-file date order chosen when this file contradicts its account's saved date order.
     pub date_order_override: Option<DateOrder>,
+    /// Columns matched while this file still needs an account choice/confirmation, seeded onto
+    /// the chosen account if it has none for those headings.
+    pub pending_mapping: Option<(LayoutSignature, ColumnMapping)>,
     pub default_kind: SourceKind,
     pub default_name: String,
     pub file_last_four: Option<String>,
@@ -41,61 +45,27 @@ pub struct StagedFile {
 }
 
 impl StagedFile {
-    pub fn from_draft_file(
-        id: u64,
-        file: &crate::model::csv_import::ImportFile,
-        account: Option<StagedAccountId>,
-    ) -> StagedFile {
-        let errors = file
-            .errors
-            .iter()
+    pub fn from_draft_file(id: u64, file: &crate::model::csv_import::ImportFile, account: Option<StagedAccountId>) -> StagedFile {
+        let errors = file.errors.iter()
             .map(|e| RowError { file: file.name.clone(), line: e.line, field: e.field.clone(), reason: e.reason.clone() })
             .collect();
         let error_rows = file.error_row_count();
         StagedFile {
-            id,
-            existing_file_id: Some(file.id),
-            file_name: file.name.clone(),
-            included: true,
-            table: None,
-            detected: None,
-            parse_result: Some(ParseResult {
-                rows: file.rows.clone(),
-                errors,
-                total_rows: file.rows.len() + error_rows,
-                error_rows,
-            }),
-            file_error: None,
-            account,
-            account_status: AccountStatus::Chosen,
-            date_order_override: None,
-            default_kind: SourceKind::CreditCard,
-            default_name: String::new(),
-            file_last_four: None,
-            account_menu: SelectState::default(),
+            id, existing_file_id: Some(file.id), file_name: file.name.clone(), included: true,
+            table: None, detected: None,
+            parse_result: Some(ParseResult { rows: file.rows.clone(), errors, total_rows: file.rows.len() + error_rows, error_rows }),
+            file_error: None, account, account_status: AccountStatus::Chosen,
+            date_order_override: None, pending_mapping: None, default_kind: SourceKind::CreditCard,
+            default_name: String::new(), file_last_four: None, account_menu: SelectState::default(),
         }
     }
 
-    pub fn row_count(&self) -> usize {
-        self.parse_result.as_ref().map(|p| p.rows.len()).or_else(|| self.table.as_ref().map(|t| t.rows.len())).unwrap_or(0)
-    }
-
-    pub fn error_count(&self) -> usize {
-        self.parse_result.as_ref().map_or(0, |p| p.error_rows)
-    }
-
-    pub fn needs_account_choice(&self) -> bool {
-        self.file_error.is_none() && self.account.is_none()
-    }
-
-    pub fn needs_account_confirmation(&self) -> bool {
-        self.file_error.is_none() && (self.account.is_none() || self.account_status == AccountStatus::NeedsConfirmation)
-    }
-
-    /// True when neither the detected built-in layout nor the file name names the account kind.
+    pub fn row_count(&self) -> usize { self.parse_result.as_ref().map(|p| p.rows.len()).or_else(|| self.table.as_ref().map(|t| t.rows.len())).unwrap_or(0) }
+    pub fn error_count(&self) -> usize { self.parse_result.as_ref().map_or(0, |p| p.error_rows) }
+    pub fn needs_account_choice(&self) -> bool { self.file_error.is_none() && self.account.is_none() }
+    pub fn needs_account_confirmation(&self) -> bool { self.file_error.is_none() && (self.account.is_none() || self.account_status == AccountStatus::NeedsConfirmation) }
     pub fn kind_is_guess(&self) -> bool {
-        !matches!(self.detected, Some(DetectedLayout::Builtin(_)))
-            && hints_from_filename(&self.file_name).kind.is_none()
+        !matches!(self.detected, Some(DetectedLayout::Builtin(_))) && hints_from_filename(&self.file_name).kind.is_none()
     }
 }
 
@@ -324,6 +294,7 @@ impl PickerState {
             account: None,
             account_status: AccountStatus::NeedsConfirmation,
             date_order_override: None,
+            pending_mapping: None,
             default_kind,
             default_name,
             file_last_four: hints.last_four,
@@ -437,7 +408,28 @@ impl PickerState {
             SourceAccountSuggestion::NeedsConfirmation(eid) => {
                 self.assign_existing(pos, eid, AccountStatus::NeedsConfirmation, data);
             }
-            SourceAccountSuggestion::Ambiguous(_) | SourceAccountSuggestion::None => {}
+            SourceAccountSuggestion::Ambiguous(_) => {
+                self.files[pos].account = None;
+                self.files[pos].account_status = AccountStatus::NeedsConfirmation;
+            }
+            SourceAccountSuggestion::None => {}
+        }
+    }
+
+    /// Seeds `pending_mapping` onto `file_id`'s newly confirmed account if it has none for those headings.
+    pub fn apply_pending_mapping(&mut self, file_id: u64, data: &Data, today: Date) {
+        let Some(pos) = self.files.iter().position(|f| f.id == file_id) else { return };
+        if self.files[pos].needs_account_confirmation() { return; }
+        let Some((sig, mapping)) = self.files[pos].pending_mapping.take() else { return };
+        if !matches!(self.effective_detected(&self.files[pos]), Some(DetectedLayout::Unfamiliar { .. })) {
+            return;
+        }
+        let Some(aid) = self.files[pos].account else { return };
+        if self.account(aid).is_some_and(|a| a.mapping_for(&sig).is_none()) {
+            if let Some(acct) = self.account_mut(aid) {
+                acct.record_layout(AccountLayout::Mapped { signature: sig, mapping });
+            }
+            self.reparse_account_files(aid, data, today);
         }
     }
 
