@@ -9,7 +9,7 @@ use serde::Serialize;
 use crate::model::Money;
 
 /// What the statement itself says a row is, based solely on the CSV layout's own evidence.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum StatementKind {
     Purchase,
     Refund,
@@ -17,7 +17,14 @@ pub enum StatementKind {
     Transfer,
     Deposit,
     Check,
+    #[default]
     Unknown,
+}
+
+impl StatementKind {
+    pub(crate) fn is_unknown(&self) -> bool {
+        matches!(self, StatementKind::Unknown)
+    }
 }
 
 /// Classifies a Chase credit-card row from its `Type` column and normalized amount.

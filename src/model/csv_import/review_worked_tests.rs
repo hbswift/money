@@ -96,16 +96,16 @@ fn issue_worked_example_matches_exact_counts_and_penny_totals() {
     ];
 
     // Nov 8 Bay Line Fare ($18.00) was already imported on Nov 10.
-    let handled = vec![HandledRow {
-        identity: RowIdentity {
+    let handled = vec![HandledRow::new(
+        RowIdentity {
             source_account: chase_acct,
             date: d(2026, 11, 8),
             amount: cents(1800),
             description: "BAY LINE FARE".into(),
         },
-        outcome: HandledOutcome::Bill(BillId(999)),
-        handled_on: d(2026, 11, 10),
-    }];
+        HandledOutcome::Bill(BillId(999)),
+        d(2026, 11, 10),
+    )];
 
     // File 1: Chase credit card (built-in) — 6 rows.
     let chase_csv = concat!(
@@ -206,7 +206,11 @@ fn issue_worked_example_matches_exact_counts_and_penny_totals() {
         review
             .rows
             .iter()
-            .find(|r| r.parsed.original_description.contains(desc_part) && r.parsed.date == date)
+            .find(|r| {
+                review
+                    .parsed(r)
+                    .is_some_and(|p| p.original_description.contains(desc_part) && p.date == date)
+            })
             .unwrap()
             .clone()
     };
@@ -217,7 +221,7 @@ fn issue_worked_example_matches_exact_counts_and_penny_totals() {
     let cloud = find("CLOUD STORAGE MONTHLY", d(2026, 11, 9));
     assert_eq!(lan.state.label(), "Rule");
     assert_eq!(ref_row.state.label(), "Refund");
-    assert_eq!(ref_row.display_payee(), "Lantern Mkt");
+    assert_eq!(review.display_payee(&ref_row), "Lantern Mkt");
     assert_eq!(ref_row.state.category(), Some(groceries));
     assert_eq!(train.state.label(), "Mapped");
     assert_eq!(
@@ -427,20 +431,20 @@ fn three_fictional_bank_fixtures_together_pair_transfers_and_preserve_repeats() 
         let r = review
             .rows
             .iter()
-            .find(|r| r.parsed.original_description.contains(needle))
+            .find(|r| review.parsed(r).is_some_and(|p| p.original_description.contains(needle)))
             .unwrap();
         assert_eq!(r.state.bucket(), RowBucket::ToReview, "{needle} must stay ToReview");
     }
     let hilltop_funds = review
         .rows
         .iter()
-        .filter(|r| r.parsed.original_description.contains("HILLTOP FUNDS"))
+        .filter(|r| review.parsed(r).is_some_and(|p| p.original_description.contains("HILLTOP FUNDS")))
         .count();
     assert_eq!(hilltop_funds, 3);
     let amex_double_refund = review
         .rows
         .iter()
-        .filter(|r| r.parsed.amount == cents(-2364))
+        .filter(|r| review.parsed(r).is_some_and(|p| p.amount == cents(-2364)))
         .count();
     assert_eq!(amex_double_refund, 2);
 
@@ -448,13 +452,13 @@ fn three_fictional_bank_fixtures_together_pair_transfers_and_preserve_repeats() 
     let pharm = review
         .rows
         .iter()
-        .find(|r| r.parsed.original_description == "EAST PIER PHARM #014")
+        .find(|r| review.parsed(r).is_some_and(|p| p.original_description == "EAST PIER PHARM #014"))
         .unwrap();
     assert_eq!(pharm.state.bucket(), RowBucket::Ready);
     let restaurant = review
         .rows
         .iter()
-        .find(|r| r.parsed.original_description == "JADE LANTERN RESTAURANT")
+        .find(|r| review.parsed(r).is_some_and(|p| p.original_description == "JADE LANTERN RESTAURANT"))
         .unwrap();
     assert_eq!(restaurant.state.bucket(), RowBucket::ToReview);
 }

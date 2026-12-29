@@ -7,6 +7,7 @@ use std::fmt;
 use super::layout::SourceKind;
 use super::matching::MATCH_WINDOW_DAYS;
 use super::matching::collect_income_candidates;
+use super::parse::ParsedRow;
 use super::preview::ReviewFilter;
 use super::review::ImportReview;
 use super::state::IncomeCandidate;
@@ -238,12 +239,11 @@ impl ImportReview {
         ctx: &ReviewContext<'_>,
     ) -> Result<StepOutcome, ReviewError> {
         let idx = self.find_row(row)?;
-        let r = &self.rows[idx];
+        let parsed = self.parsed(&self.rows[idx]).ok_or(ReviewError::RowNotFound(row))?;
         let Some(b) = ctx.data.bill(bill) else {
             return Err(ReviewError::BillNotMatching(bill));
         };
-        if b.amount != r.parsed.amount || b.date.days_until(r.parsed.date).abs() > MATCH_WINDOW_DAYS
-        {
+        if b.amount != parsed.amount || b.date.days_until(parsed.date).abs() > MATCH_WINDOW_DAYS {
             return Err(ReviewError::BillNotMatching(bill));
         }
         if self.rows.iter().any(|o| {
@@ -266,15 +266,15 @@ impl ImportReview {
         ctx: &ReviewContext<'_>,
     ) -> Result<StepOutcome, ReviewError> {
         let idx = self.find_row(row)?;
-        let r = &self.rows[idx];
-        if !can_be_income(r, ctx) {
+        let parsed = self.parsed(&self.rows[idx]).ok_or(ReviewError::RowNotFound(row))?;
+        if !can_be_income(&self.rows[idx], parsed, ctx) {
             return Err(ReviewError::NotAnIncomeRow);
         }
         let Some(rec) = ctx.data.receipt(receipt) else {
             return Err(ReviewError::ReceiptNotMatching(receipt));
         };
-        if rec.amount != -r.parsed.amount
-            || rec.date.days_until(r.parsed.date).abs() > MATCH_WINDOW_DAYS
+        if rec.amount != -parsed.amount
+            || rec.date.days_until(parsed.date).abs() > MATCH_WINDOW_DAYS
         {
             return Err(ReviewError::ReceiptNotMatching(receipt));
         }
@@ -303,8 +303,8 @@ impl ImportReview {
         ctx: &ReviewContext<'_>,
     ) -> Result<StepOutcome, ReviewError> {
         let idx = self.find_row(row)?;
-        let r = &self.rows[idx];
-        if !can_be_income(r, ctx) {
+        let parsed = self.parsed(&self.rows[idx]).ok_or(ReviewError::RowNotFound(row))?;
+        if !can_be_income(&self.rows[idx], parsed, ctx) {
             return Err(ReviewError::NotAnIncomeRow);
         }
         let skey = IncomeCandidateKey::Schedule { schedule, nominal };
@@ -318,18 +318,19 @@ impl ImportReview {
         }) {
             return Err(ReviewError::IncomeAlreadyClaimed);
         }
-        let income_amt = -r.parsed.amount;
+        let income_amt = -parsed.amount;
+        let row_date = parsed.date;
         let origin = ScheduledOrigin { schedule, nominal };
         let recorded = ctx.data.receipts.iter().any(|rec| {
             rec.scheduled_origin == Some(origin)
                 && rec.amount == income_amt
-                && rec.date.days_until(r.parsed.date).abs() <= MATCH_WINDOW_DAYS
+                && rec.date.days_until(row_date).abs() <= MATCH_WINDOW_DAYS
         });
         let cands = collect_income_candidates(
             &self.files,
             ctx,
-            r.parsed.date.add_days(-MATCH_WINDOW_DAYS),
-            r.parsed.date.add_days(MATCH_WINDOW_DAYS),
+            row_date.add_days(-MATCH_WINDOW_DAYS),
+            row_date.add_days(MATCH_WINDOW_DAYS),
             &HashSet::new(),
         );
         let live_slot = cands.iter().any(|c| {
@@ -357,10 +358,11 @@ impl ImportReview {
         ctx: &ReviewContext<'_>,
     ) -> Result<StepOutcome, ReviewError> {
         let idx = self.find_row(row)?;
-        if self.rows[idx].parsed.amount.is_zero() {
+        let parsed = self.parsed(&self.rows[idx]).ok_or(ReviewError::RowNotFound(row))?;
+        if parsed.amount.is_zero() {
             return Err(ReviewError::ZeroAmountRow);
         }
-        let is_inflow = can_be_income(&self.rows[idx], ctx);
+        let is_inflow = can_be_income(&self.rows[idx], parsed, ctx);
         let r = &mut self.rows[idx];
         dismiss_current_candidates(r);
         match &r.state {
@@ -392,7 +394,8 @@ impl ImportReview {
             validate_active_category(ctx, cat)?;
         }
         let idx = self.find_row(row)?;
-        if self.rows[idx].parsed.amount.is_zero() {
+        let parsed = self.parsed(&self.rows[idx]).ok_or(ReviewError::RowNotFound(row))?;
+        if parsed.amount.is_zero() {
             return Err(ReviewError::ZeroAmountRow);
         }
         let r = &mut self.rows[idx];
@@ -412,7 +415,8 @@ impl ImportReview {
         ctx: &ReviewContext<'_>,
     ) -> Result<StepOutcome, ReviewError> {
         let idx = self.find_row(row)?;
-        if !can_be_income(&self.rows[idx], ctx) {
+        let parsed = self.parsed(&self.rows[idx]).ok_or(ReviewError::RowNotFound(row))?;
+        if !can_be_income(&self.rows[idx], parsed, ctx) {
             return Err(ReviewError::NotAnIncomeRow);
         }
         let r = &mut self.rows[idx];
@@ -430,7 +434,8 @@ impl ImportReview {
         ctx: &ReviewContext<'_>,
     ) -> Result<StepOutcome, ReviewError> {
         let idx = self.find_row(row)?;
-        if !can_be_income(&self.rows[idx], ctx) {
+        let parsed = self.parsed(&self.rows[idx]).ok_or(ReviewError::RowNotFound(row))?;
+        if !can_be_income(&self.rows[idx], parsed, ctx) {
             return Err(ReviewError::NotAnIncomeRow);
         }
         let r = &mut self.rows[idx];
@@ -455,8 +460,8 @@ pub(crate) fn validate_active_category(
     Ok(())
 }
 
-fn can_be_income(row: &ReviewRow, ctx: &ReviewContext<'_>) -> bool {
-    row.parsed.amount.is_negative()
+fn can_be_income(row: &ReviewRow, parsed: &ParsedRow, ctx: &ReviewContext<'_>) -> bool {
+    parsed.amount.is_negative()
         && matches!(
             ctx.source_kind(row.source_account),
             SourceKind::Checking | SourceKind::Savings

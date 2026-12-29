@@ -366,11 +366,11 @@ fn suggests_source_accounts_from_filename_overlap_and_layout() {
         d(2026, 12, 29),
     )
     .rows;
-    let handled = vec![HandledRow {
-        identity: RowIdentity::from_parsed(a4, &amex_rows[0]),
-        outcome: HandledOutcome::Bill(BillId(1)),
-        handled_on: d(2026, 11, 1),
-    }];
+    let handled = vec![HandledRow::new(
+        RowIdentity::from_parsed(a4, &amex_rows[0]),
+        HandledOutcome::Bill(BillId(1)),
+        d(2026, 11, 1),
+    )];
     assert_eq!(
         suggest_source_account(
             &with_two_amex,
@@ -460,7 +460,7 @@ fn handles_5000_rows_against_20000_bills_merchant_groups_and_bulk_skip() {
         .rows
         .iter()
         .filter(|r| {
-            r.parsed.amount == cents(837)
+            rev.parsed(r).is_some_and(|p| p.amount == cents(837))
                 && matches!(
                     &r.state,
                     RowState::ToReview { reason: ReviewReason::PossibleDuplicate { candidates }, .. }

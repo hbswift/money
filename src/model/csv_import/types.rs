@@ -97,13 +97,13 @@ pub fn suggest_source_account(
     }
 
     if !rows.is_empty() && !handled.is_empty() {
-        let mut keys_by_account: HashMap<SourceAccountId, HashSet<(Date, Money, String)>> =
+        let mut keys_by_account: HashMap<SourceAccountId, HashSet<(Date, Money, &str)>> =
             HashMap::new();
         for h in handled {
             keys_by_account
-                .entry(h.identity.source_account)
+                .entry(h.source_account)
                 .or_default()
-                .insert((h.identity.date, h.identity.amount, h.identity.description.clone()));
+                .insert((h.date, h.amount, h.description.as_str()));
         }
         let mut overlaps: Vec<(SourceAccountId, usize)> = accounts
             .iter()
@@ -113,7 +113,8 @@ pub fn suggest_source_account(
                 let hits = rows
                     .iter()
                     .filter(|r| {
-                        set.contains(&(r.date, r.amount, collapse_whitespace(&r.original_description)))
+                        let desc = collapse_whitespace(&r.original_description);
+                        set.contains(&(r.date, r.amount, desc.as_str()))
                     })
                     .count();
                 (hits > 0).then_some((a.id, hits))
@@ -210,12 +211,65 @@ pub enum HandledOutcome {
     Skipped,
 }
 
+/// Borrowed identity key for zero-allocation lookups against [`HandledIndex`].
+pub(crate) type IdentityRef<'a> = (SourceAccountId, Date, Money, &'a str);
+
 /// One CSV row previously handled in this book (remembered even after its bill is edited/deleted).
+///
+/// Kept flat and minimal (no payee, category, file name or anything derivable) so tens of
+/// thousands of rows stay small in JSON and fast to load.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HandledRow {
-    pub identity: RowIdentity,
+    pub source_account: SourceAccountId,
+    pub date: Date,
+    pub amount: Money,
+    /// Original CSV description with whitespace collapsed.
+    pub description: String,
     pub outcome: HandledOutcome,
     pub handled_on: Date,
+}
+
+impl HandledRow {
+    pub fn new(identity: RowIdentity, outcome: HandledOutcome, handled_on: Date) -> HandledRow {
+        HandledRow {
+            source_account: identity.source_account,
+            date: identity.date,
+            amount: identity.amount,
+            description: identity.description,
+            outcome,
+            handled_on,
+        }
+    }
+
+    pub(crate) fn identity_ref(&self) -> IdentityRef<'_> {
+        (self.source_account, self.date, self.amount, self.description.as_str())
+    }
+}
+
+/// On-demand index over `&[HandledRow]` built once per recompute with zero string clones.
+pub(crate) struct HandledIndex<'a> {
+    by_slot: HashMap<(SourceAccountId, Date, Money), Vec<&'a HandledRow>>,
+}
+
+impl<'a> HandledIndex<'a> {
+    pub fn build(handled: &'a [HandledRow]) -> Self {
+        let mut by_slot: HashMap<(SourceAccountId, Date, Money), Vec<&'a HandledRow>> =
+            HashMap::with_capacity(handled.len());
+        for h in handled {
+            by_slot.entry((h.source_account, h.date, h.amount)).or_default().push(h);
+        }
+        for list in by_slot.values_mut() {
+            if list.len() > 1 {
+                list.sort_by_key(|h| h.handled_on);
+            }
+        }
+        HandledIndex { by_slot }
+    }
+
+    pub fn nth(&self, key: &RowIdentity, occurrence: usize) -> Option<&'a HandledRow> {
+        let list = self.by_slot.get(&(key.source_account, key.date, key.amount))?;
+        list.iter().copied().filter(|h| h.description == key.description).nth(occurrence)
+    }
 }
 
 /// One parsed CSV file included in an import review.

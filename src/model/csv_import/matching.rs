@@ -8,16 +8,19 @@
 use std::collections::HashMap;
 use std::collections::HashSet;
 
+use super::parse::ParsedRow;
 use super::state::BillCandidate;
 use super::state::IncomeCandidate;
 use super::state::IncomeCandidateKey;
 use super::state::ReviewContext;
 use super::state::ReviewRow;
 use super::types::HandledOutcome;
+use super::types::IdentityRef;
 use super::types::ImportFile;
 use super::types::ImportRowId;
 use super::types::RowIdentity;
 use super::types::SourceAccountId;
+use super::types::collapse_whitespace;
 use crate::model::Bill;
 use crate::model::BillId;
 use crate::model::Date;
@@ -32,12 +35,17 @@ pub const MATCH_WINDOW_DAYS: i64 = 5;
 /// Cap on stored candidates per row so adversarial equal-amount sets stay bounded in memory.
 pub const MAX_DUPLICATE_CANDIDATES: usize = 25;
 
+/// Resolves a [`ReviewRow`]'s parsed row from `files` in O(1).
+pub(crate) fn row_parsed<'a>(files: &'a [ImportFile], row: &ReviewRow) -> Option<&'a ParsedRow> {
+    files.get(row.file_idx).and_then(|f| f.rows.get(row.row_index))
+}
+
 /// Finds all unclaimed eligible existing bills within ±5 days for each bill/refund row, ranked
 /// best-first by payee similarity then nearest date (brief decision 6).
 pub(crate) fn match_bill_duplicates(
+    files: &[ImportFile],
     rows: &[ReviewRow],
     eligible_rows: &[usize],
-    files: &[ImportFile],
     ctx: &ReviewContext<'_>,
     locked_bills: &HashSet<BillId>,
 ) -> HashMap<ImportRowId, Vec<BillCandidate>> {
@@ -59,18 +67,19 @@ pub(crate) fn match_bill_duplicates(
     let mut out = HashMap::new();
     for &idx in eligible_rows {
         let row = &rows[idx];
-        let Some(bills) = bills_by_amount.get(&row.parsed.amount) else { continue };
-        let lo = bills.partition_point(|b| b.date < row.parsed.date.add_days(-MATCH_WINDOW_DAYS));
+        let Some(parsed) = row_parsed(files, row) else { continue };
+        let Some(bills) = bills_by_amount.get(&parsed.amount) else { continue };
+        let lo = bills.partition_point(|b| b.date < parsed.date.add_days(-MATCH_WINDOW_DAYS));
         let mut ranked: Vec<(u64, Date, BillId, &Bill)> = Vec::new();
         for &b in &bills[lo..] {
-            if b.date > row.parsed.date.add_days(MATCH_WINDOW_DAYS) {
+            if b.date > parsed.date.add_days(MATCH_WINDOW_DAYS) {
                 break;
             }
             if row.decision.dismissed_bills.contains(&b.id) {
                 continue;
             }
-            let diff = row.parsed.date.days_until(b.date).abs();
-            ranked.push((edge_cost(row.display_payee(), &b.payee, diff, 0), b.date, b.id, b));
+            let diff = parsed.date.days_until(b.date).abs();
+            ranked.push((edge_cost(row.display_payee(parsed), &b.payee, diff, 0), b.date, b.id, b));
         }
         if ranked.is_empty() {
             continue;
@@ -103,19 +112,19 @@ pub(crate) fn match_bill_duplicates(
 /// Finds all unclaimed matching receipts, held schedule matches, and upcoming/unsettled scheduled
 /// payments within ±5 days for each checking/savings deposit row, best-first (brief decision 9).
 pub(crate) fn match_deposit_candidates(
+    files: &[ImportFile],
     rows: &[ReviewRow],
     deposit_rows: &[usize],
-    files: &[ImportFile],
     ctx: &ReviewContext<'_>,
     locked_income: &HashSet<IncomeCandidateKey>,
 ) -> HashMap<ImportRowId, Vec<IncomeCandidate>> {
     if deposit_rows.is_empty() {
         return HashMap::new();
     }
-    let Some(min_date) = deposit_rows.iter().map(|&i| rows[i].parsed.date).min() else {
+    let Some(min_date) = deposit_rows.iter().filter_map(|&i| row_parsed(files, &rows[i]).map(|p| p.date)).min() else {
         return HashMap::new();
     };
-    let Some(max_date) = deposit_rows.iter().map(|&i| rows[i].parsed.date).max() else {
+    let Some(max_date) = deposit_rows.iter().filter_map(|&i| row_parsed(files, &rows[i]).map(|p| p.date)).max() else {
         return HashMap::new();
     };
     let all_candidates = collect_income_candidates(
@@ -140,20 +149,21 @@ pub(crate) fn match_deposit_candidates(
     let mut out = HashMap::new();
     for &idx in deposit_rows {
         let row = &rows[idx];
-        let income_amt = -row.parsed.amount;
+        let Some(parsed) = row_parsed(files, row) else { continue };
+        let income_amt = -parsed.amount;
         let Some(cands) = cands_by_amount.get(&income_amt) else { continue };
-        let lo = cands.partition_point(|c| c.date() < row.parsed.date.add_days(-MATCH_WINDOW_DAYS));
+        let lo = cands.partition_point(|c| c.date() < parsed.date.add_days(-MATCH_WINDOW_DAYS));
         let mut ranked: Vec<(u64, Date, IncomeCandidateKey, &IncomeCandidate)> = Vec::new();
         for c in &cands[lo..] {
-            if c.date() > row.parsed.date.add_days(MATCH_WINDOW_DAYS) {
+            if c.date() > parsed.date.add_days(MATCH_WINDOW_DAYS) {
                 break;
             }
             if row.decision.dismissed_income.contains(&c.key()) {
                 continue;
             }
-            let diff = row.parsed.date.days_until(c.date()).abs();
+            let diff = parsed.date.days_until(c.date()).abs();
             ranked.push((
-                edge_cost(row.display_payee(), c.source(), diff, income_kind_tiebreak(c)),
+                edge_cost(row.display_payee(parsed), c.source(), diff, income_kind_tiebreak(c)),
                 c.date(),
                 c.key(),
                 c,
@@ -313,11 +323,11 @@ pub(crate) fn collect_income_candidates(
 
 fn excluded_imported_bills(files: &[ImportFile], ctx: &ReviewContext<'_>) -> HashSet<BillId> {
     let coverage = file_coverage(files);
-    let mut by_identity: HashMap<&RowIdentity, Vec<(Date, BillId)>> = HashMap::new();
+    let mut by_identity: HashMap<IdentityRef<'_>, Vec<(Date, BillId)>> = HashMap::new();
     for h in ctx.handled {
         match h.outcome {
             HandledOutcome::Bill(bid) | HandledOutcome::ExistingBill(bid) => {
-                by_identity.entry(&h.identity).or_default().push((h.handled_on, bid));
+                by_identity.entry(h.identity_ref()).or_default().push((h.handled_on, bid));
             }
             _ => {}
         }
@@ -327,11 +337,11 @@ fn excluded_imported_bills(files: &[ImportFile], ctx: &ReviewContext<'_>) -> Has
 
 fn excluded_imported_receipts(files: &[ImportFile], ctx: &ReviewContext<'_>) -> HashSet<ReceiptId> {
     let coverage = file_coverage(files);
-    let mut by_identity: HashMap<&RowIdentity, Vec<(Date, ReceiptId)>> = HashMap::new();
+    let mut by_identity: HashMap<IdentityRef<'_>, Vec<(Date, ReceiptId)>> = HashMap::new();
     for h in ctx.handled {
         match h.outcome {
             HandledOutcome::Receipt(rid) | HandledOutcome::ExistingReceipt(rid) => {
-                by_identity.entry(&h.identity).or_default().push((h.handled_on, rid));
+                by_identity.entry(h.identity_ref()).or_default().push((h.handled_on, rid));
             }
             _ => {}
         }
@@ -341,7 +351,7 @@ fn excluded_imported_receipts(files: &[ImportFile], ctx: &ReviewContext<'_>) -> 
 
 fn excluded_from_coverage<Id: Copy + Ord + std::hash::Hash>(
     coverage: &[FileCoverage],
-    by_identity: HashMap<&RowIdentity, Vec<(Date, Id)>>,
+    by_identity: HashMap<IdentityRef<'_>, Vec<(Date, Id)>>,
 ) -> HashSet<Id> {
     let mut excluded = HashSet::new();
     for (id, mut list) in by_identity {
@@ -376,24 +386,41 @@ fn file_coverage(files: &[ImportFile]) -> Vec<FileCoverage> {
         .collect()
 }
 
-fn max_present_in_covering_files(coverage: &[FileCoverage], id: &RowIdentity) -> Option<usize> {
+fn max_present_in_covering_files(coverage: &[FileCoverage], id: IdentityRef<'_>) -> Option<usize> {
+    let (account, date, amount, desc) = id;
     let mut covered = false;
     let mut max_present = 0usize;
+    let mut owned: Option<RowIdentity> = None;
     for fc in coverage {
-        if fc.account == id.source_account && fc.min_date <= id.date && id.date <= fc.max_date {
+        if fc.account == account && fc.min_date <= date && date <= fc.max_date {
             covered = true;
-            max_present = max_present.max(fc.counts.get(id).copied().unwrap_or(0));
+            let key = owned.get_or_insert_with(|| RowIdentity {
+                source_account: account,
+                date,
+                amount,
+                description: desc.to_owned(),
+            });
+            max_present = max_present.max(fc.counts.get(key).copied().unwrap_or(0));
         }
     }
     covered.then_some(max_present)
 }
 
-pub(crate) fn canonical_row_cmp(a: &ReviewRow, b: &ReviewRow) -> std::cmp::Ordering {
-    a.parsed
-        .date
-        .cmp(&b.parsed.date)
+pub(crate) fn canonical_row_cmp(
+    files: &[ImportFile],
+    a: &ReviewRow,
+    b: &ReviewRow,
+) -> std::cmp::Ordering {
+    let pa = row_parsed(files, a);
+    let pb = row_parsed(files, b);
+    pa.map(|p| p.date)
+        .cmp(&pb.map(|p| p.date))
         .then_with(|| a.source_account.cmp(&b.source_account))
-        .then_with(|| a.identity.description.cmp(&b.identity.description))
+        .then_with(|| {
+            let da = pa.map(|p| collapse_whitespace(&p.original_description));
+            let db = pb.map(|p| collapse_whitespace(&p.original_description));
+            da.cmp(&db)
+        })
         .then_with(|| a.occurrence.cmp(&b.occurrence))
 }
 

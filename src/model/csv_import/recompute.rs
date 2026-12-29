@@ -10,6 +10,8 @@ use super::layout::SourceKind;
 use super::matching::MATCH_WINDOW_DAYS;
 use super::matching::canonical_row_cmp;
 use super::matching::collect_income_candidates;
+use super::matching::row_parsed;
+use super::parse::ParsedRow;
 use super::state::BillCandidate;
 use super::state::DebtDecision;
 use super::state::DebtLink;
@@ -45,7 +47,7 @@ pub(crate) fn validate_existing_decisions(
     prior_invalidation: &mut HashMap<ImportRowId, InvalidationReason>,
 ) {
     let mut indices: Vec<usize> = (0..rows.len()).collect();
-    indices.sort_by(|&a, &b| canonical_row_cmp(&rows[a], &rows[b]));
+    indices.sort_by(|&a, &b| canonical_row_cmp(files, &rows[a], &rows[b]));
 
     let receipt_by_origin: HashMap<ScheduledOrigin, &Receipt> = ctx
         .data
@@ -59,6 +61,7 @@ pub(crate) fn validate_existing_decisions(
         if settled.contains_key(&row.id) || prior_invalidation.contains_key(&row.id) {
             continue;
         }
+        let Some(parsed) = row_parsed(files, row) else { continue };
         match &row.decision.action {
             Some(UserOutcome::Skip) => {
                 settled.insert(row.id, RowState::Skipped(SkipReason::UserSkipped));
@@ -68,8 +71,8 @@ pub(crate) fn validate_existing_decisions(
                     prior_invalidation.insert(row.id, InvalidationReason::MatchedBillDeleted);
                 }
                 Some(b)
-                    if b.amount != row.parsed.amount
-                        || b.date.days_until(row.parsed.date).abs() > MATCH_WINDOW_DAYS =>
+                    if b.amount != parsed.amount
+                        || b.date.days_until(parsed.date).abs() > MATCH_WINDOW_DAYS =>
                 {
                     prior_invalidation.insert(row.id, InvalidationReason::MatchedBillChanged);
                 }
@@ -86,8 +89,8 @@ pub(crate) fn validate_existing_decisions(
                     prior_invalidation.insert(row.id, InvalidationReason::MatchedReceiptDeleted);
                 }
                 Some(r)
-                    if r.amount != -row.parsed.amount
-                        || r.date.days_until(row.parsed.date).abs() > MATCH_WINDOW_DAYS =>
+                    if r.amount != -parsed.amount
+                        || r.date.days_until(parsed.date).abs() > MATCH_WINDOW_DAYS =>
                 {
                     prior_invalidation.insert(row.id, InvalidationReason::MatchedReceiptChanged);
                 }
@@ -104,6 +107,7 @@ pub(crate) fn validate_existing_decisions(
                 validate_scheduled_income(
                     files,
                     row,
+                    parsed,
                     *schedule,
                     *nominal,
                     &receipt_by_origin,
@@ -122,6 +126,7 @@ pub(crate) fn validate_existing_decisions(
 fn validate_scheduled_income(
     files: &[ImportFile],
     row: &ReviewRow,
+    parsed: &ParsedRow,
     schedule: IncomeScheduleId,
     nominal: Date,
     receipt_by_origin: &HashMap<ScheduledOrigin, &Receipt>,
@@ -131,11 +136,11 @@ fn validate_scheduled_income(
     prior_invalidation: &mut HashMap<ImportRowId, InvalidationReason>,
 ) {
     let origin = ScheduledOrigin { schedule, nominal };
-    let income_amt = -row.parsed.amount;
+    let income_amt = -parsed.amount;
     if let Some(&r) = receipt_by_origin.get(&origin) {
         let rkey = IncomeCandidateKey::Receipt(r.id);
         let skey = IncomeCandidateKey::Schedule { schedule, nominal };
-        if r.amount != income_amt || r.date.days_until(row.parsed.date).abs() > MATCH_WINDOW_DAYS {
+        if r.amount != income_amt || r.date.days_until(parsed.date).abs() > MATCH_WINDOW_DAYS {
             prior_invalidation.insert(row.id, InvalidationReason::MatchedReceiptChanged);
         } else if !locked_income.insert(rkey) {
             prior_invalidation.insert(row.id, InvalidationReason::MatchedIncomeClaimedByAnotherRow);
@@ -149,8 +154,8 @@ fn validate_scheduled_income(
     let cands = collect_income_candidates(
         files,
         ctx,
-        row.parsed.date.add_days(-MATCH_WINDOW_DAYS),
-        row.parsed.date.add_days(MATCH_WINDOW_DAYS),
+        parsed.date.add_days(-MATCH_WINDOW_DAYS),
+        parsed.date.add_days(MATCH_WINDOW_DAYS),
         locked_income,
     );
     let matches_slot = cands.iter().any(|c| {
@@ -203,20 +208,21 @@ impl BookLookup {
 
 pub(crate) fn resolve_bill_state(
     row: &ReviewRow,
+    parsed: &ParsedRow,
     changed: Option<InvalidationReason>,
     dup_candidates: Vec<BillCandidate>,
     cat_index: &CategoryIndex<'_>,
     book: &BookLookup,
 ) -> (RowState, Option<DebtLink>) {
-    let is_refund = row.parsed.amount.is_negative();
-    let merchant_key = row.merchant_key();
+    let is_refund = parsed.amount.is_negative();
+    let merchant_key = row.merchant_key(parsed);
     let suggestion = cat_index.suggest(
         &merchant_key,
-        row.parsed.bank_category.as_deref(),
-        row.parsed.statement_kind,
+        parsed.bank_category.as_deref(),
+        parsed.statement_kind,
     );
     let is_unclear_transfer =
-        row.parsed.statement_kind == StatementKind::Transfer && !row.decision.allow_transfer_override;
+        parsed.statement_kind == StatementKind::Transfer && !row.decision.allow_transfer_override;
 
     let (debt_link, debt_invalid) = match row.decision.debt {
         Some(DebtDecision::Set(aid)) => {
@@ -231,7 +237,7 @@ pub(crate) fn resolve_bill_state(
         Some(DebtDecision::Cleared) => (None, None),
         None => (
             cat_index
-                .suggest_debt(&merchant_key, row.parsed.statement_kind, is_refund)
+                .suggest_debt(&merchant_key, parsed.statement_kind, is_refund)
                 .map(|account| DebtLink { account, suggested: true }),
             None,
         ),
@@ -330,9 +336,9 @@ pub(crate) fn resolve_bill_state(
     }
 }
 
-pub(crate) fn is_deposit_row(row: &ReviewRow, ctx: &ReviewContext<'_>) -> bool {
+pub(crate) fn is_deposit_row(row: &ReviewRow, parsed: &ParsedRow, ctx: &ReviewContext<'_>) -> bool {
     matches!(ctx.source_kind(row.source_account), SourceKind::Checking | SourceKind::Savings)
-        && row.parsed.amount.is_negative()
+        && parsed.amount.is_negative()
         && !matches!(
             row.decision.action,
             Some(UserOutcome::Bill { .. } | UserOutcome::AddSeparatelyAsBill)

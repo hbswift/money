@@ -6,7 +6,9 @@ use std::collections::HashSet;
 use super::classify::StatementKind;
 use super::matching::MATCH_WINDOW_DAYS;
 use super::matching::canonical_row_cmp;
+use super::matching::row_parsed;
 use super::state::ReviewRow;
+use super::types::ImportFile;
 use super::types::ImportRowId;
 use super::types::SourceAccountId;
 use crate::model::Money;
@@ -19,19 +21,21 @@ use crate::model::Money;
 /// is one-to-one: pairs where both sides are marked win first, then nearest date, then canonical
 /// row order (independent of file order).
 pub(crate) fn match_transfers(
+    files: &[ImportFile],
     rows: &[ReviewRow],
     eligible: &HashSet<ImportRowId>,
 ) -> HashMap<ImportRowId, (ImportRowId, SourceAccountId)> {
     let mut by_abs: HashMap<Money, (Vec<usize>, Vec<usize>)> = HashMap::new();
     for (idx, row) in rows.iter().enumerate() {
+        let Some(parsed) = row_parsed(files, row) else { continue };
         if !eligible.contains(&row.id)
-            || row.parsed.amount.is_zero()
-            || matches!(row.parsed.statement_kind, StatementKind::Purchase | StatementKind::Refund)
+            || parsed.amount.is_zero()
+            || matches!(parsed.statement_kind, StatementKind::Purchase | StatementKind::Refund)
         {
             continue;
         }
-        let bucket = by_abs.entry(row.parsed.amount.abs()).or_default();
-        if row.parsed.amount.is_positive() {
+        let bucket = by_abs.entry(parsed.amount.abs()).or_default();
+        if parsed.amount.is_positive() {
             bucket.0.push(idx);
         } else {
             bucket.1.push(idx);
@@ -43,29 +47,31 @@ pub(crate) fn match_transfers(
         if outs.is_empty() || ins.is_empty() {
             continue;
         }
-        outs.sort_by(|&a, &b| canonical_row_cmp(&rows[a], &rows[b]));
-        ins.sort_by(|&a, &b| canonical_row_cmp(&rows[a], &rows[b]));
+        outs.sort_by(|&a, &b| canonical_row_cmp(files, &rows[a], &rows[b]));
+        ins.sort_by(|&a, &b| canonical_row_cmp(files, &rows[a], &rows[b]));
 
         let mut edges: Vec<(bool, i64, usize, usize)> = Vec::new();
         for (oi, &o_idx) in outs.iter().enumerate() {
             let o = &rows[o_idx];
-            let o_marked = is_transfer_or_payment(o.parsed.statement_kind);
+            let Some(op) = row_parsed(files, o) else { continue };
+            let o_marked = is_transfer_or_payment(op.statement_kind);
             let lo = ins.partition_point(|&i| {
-                rows[i].parsed.date < o.parsed.date.add_days(-MATCH_WINDOW_DAYS)
+                row_parsed(files, &rows[i]).is_some_and(|ip| ip.date < op.date.add_days(-MATCH_WINDOW_DAYS))
             });
             for (ii, &i_idx) in ins.iter().enumerate().skip(lo) {
                 let i = &rows[i_idx];
-                if i.parsed.date > o.parsed.date.add_days(MATCH_WINDOW_DAYS) {
+                let Some(ip) = row_parsed(files, i) else { continue };
+                if ip.date > op.date.add_days(MATCH_WINDOW_DAYS) {
                     break;
                 }
                 if o.source_account == i.source_account {
                     continue;
                 }
-                let i_marked = is_transfer_or_payment(i.parsed.statement_kind);
+                let i_marked = is_transfer_or_payment(ip.statement_kind);
                 if !o_marked && !i_marked {
                     continue;
                 }
-                let diff = o.parsed.date.days_until(i.parsed.date).abs();
+                let diff = op.date.days_until(ip.date).abs();
                 edges.push((!(o_marked && i_marked), diff, oi, ii));
             }
         }
