@@ -1,6 +1,6 @@
 //! Headless UI tests for the outside-period notice and Show bill (#7, #8).
 
-use rune::{Env, Runtime};
+use rune::Runtime;
 
 use crate::expenses::bills::row_id;
 use crate::app::{App, Route};
@@ -8,15 +8,14 @@ use crate::model::expenses::Period;
 use crate::model::household::household;
 use crate::model::periods::Choice;
 use crate::model::Date;
-use crate::testutil::{frames, node, press, shows_text, type_text};
+use crate::testutil::{boxed_runtime_at, frames, node, press, shows_text, type_text};
 
 fn day(y: i32, m: u32, d: u32) -> Date {
     Date::new(y, m, d).unwrap_or_else(|| panic!("date {y}-{m}-{d}"))
 }
 
-fn sized_runtime(app: App, size: (f32, f32)) -> Runtime<App> {
-    let mut rt = crate::rune_app().init(move || app).headless_runtime(size, Env::new(false, 1.0));
-    rt.set_strict_keys(true);
+fn sized_runtime(app: App, size: (f32, f32)) -> Box<Runtime<App>> {
+    let mut rt = boxed_runtime_at(app, size);
     rt.frame(0.0);
     frames(&mut rt, 3);
     rt

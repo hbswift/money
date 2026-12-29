@@ -11,13 +11,13 @@ use super::lock::PasswordStep;
 use super::vault::{LockAfter, Vault};
 use crate::app::App;
 use crate::model::{AccountCategory, Data, Money};
-use crate::testutil::{TempDir, frames, node, press, runtime, settle, shows_text, start_with_vault, type_text};
+use crate::testutil::{TempDir, boxed_runtime, frames, node, press, settle, shows_text, start_with_vault, type_text};
 use crate::ui::PasswordDraft;
 
 pub(super) const HOUR: u64 = 3_600;
 
-pub(crate) fn launch(dir: &TempDir, last: Option<&str>, vault: &Vault) -> Runtime<App> {
-    let mut rt = runtime(start_with_vault(&dir.0, last, vault));
+pub(crate) fn launch(dir: &TempDir, last: Option<&str>, vault: &Vault) -> Box<Runtime<App>> {
+    let mut rt = boxed_runtime(start_with_vault(&dir.0, last, vault));
     rt.frame(0.0);
     settle(&mut rt);
     rt

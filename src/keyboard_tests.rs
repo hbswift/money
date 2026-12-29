@@ -6,10 +6,10 @@ use rune::{Key, Runtime};
 
 use crate::app::{App, Route};
 use crate::model::demo;
-use crate::testutil::{find, focused_key, frames, press, runtime};
+use crate::testutil::{boxed_runtime, find, focused_key, frames, press};
 
-fn open(route: Route) -> Runtime<App> {
-    let mut rt = runtime(App::scene(demo::data(), route));
+fn open(route: Route) -> Box<Runtime<App>> {
+    let mut rt = boxed_runtime(App::scene(demo::data(), route));
     rt.frame(0.0);
     frames(&mut rt, 1);
     rt
@@ -125,8 +125,8 @@ fn every_control_has_a_name() {
 /// a holding group.
 #[test]
 fn return_on_a_focused_row_opens_it() {
-    fn enter_on(app: App, key: String) -> Runtime<App> {
-        let mut rt = runtime(app);
+    fn enter_on(app: App, key: String) -> Box<Runtime<App>> {
+        let mut rt = boxed_runtime(app);
         rt.frame(0.0);
         frames(&mut rt, 2);
         rt.update(move |_, tx| tx.focus(&key, true));
