@@ -259,7 +259,9 @@ impl App {
             return f(&mut scratch);
         }
         self.dirty = true;
-        f(&mut self.data)
+        let out = f(&mut self.data);
+        self.clear_included_outside();
+        out
     }
 
     /// Do not accept late edits into a document the worker may already have
@@ -442,6 +444,7 @@ impl App {
                 self.cashflow.ahead_draft = None;
             }
             self.run_due_schedules();
+            self.clear_included_outside();
         }
         moved
     }

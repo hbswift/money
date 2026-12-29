@@ -183,7 +183,7 @@ const EXPORT_W: f32 = 104.0;
 /// "Bill added outside this period." with Show bill: above the page's figures, so it is there
 /// with no bill in the period and on every tab (B10).
 pub fn outside_line(s: &App, k: &Kit) -> Option<El> {
-    s.expenses.outside?;
+    s.outside_bill()?;
     Some(row().key("expenses/outside").w_full().gap(10.0).items_center().role("status")
         .child(text("Bill added outside this period.").font(k.ty.ui).color(k.c.text_muted))
         .child(ui::buttons::section_action("Show bill").on_press(crate::instant::switching(|s: &mut App, tx: &mut Tx| s.show_outside_bill(tx))).build(k).key("expenses/outside/show"))
