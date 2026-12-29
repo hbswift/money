@@ -1,0 +1,325 @@
+//! Category suggestion engine for CSV import (brief decision 10).
+//!
+//! Order of precedence:
+//! 1. An explicit [`MerchantRule`] in this book (or queued in this review) whose category is active.
+//! 2. A consistent past category across all bills in `data.bills` with the same payee key
+//!    (`payees::key`). If past bills disagree, stop and send to To review (`Conflict`).
+//! 3. A mapped bank category whose meaning matches an active category in the book. Chase's `Gas`
+//!    means fuel -> Transport, never the `Gas` utility category. Vague bank categories
+//!    (`Bills & Utilities`, `Shopping`, `Drugstores`, etc.) are never auto-mapped; `Food & Drink`
+//!    maps only when the book has an active Dining-like category.
+
+use std::collections::HashMap;
+
+use super::classify::StatementKind;
+use super::types::MerchantRule;
+use super::state::SuggestionSource;
+use crate::model::CategoryId;
+use crate::model::Data;
+use crate::model::ExpenseCategory;
+use crate::model::payees;
+
+/// Result of attempting to suggest an active category for one bill or refund row.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CategorySuggestion {
+    Suggested {
+        category: CategoryId,
+        source: SuggestionSource,
+    },
+    Conflict(Vec<CategoryId>),
+    None {
+        /// Optional non-binding hint (e.g. `Drugstores` -> Health) while staying To review.
+        hint: Option<CategoryId>,
+    },
+}
+
+enum PayeeHistory {
+    Single(CategoryId),
+    Conflict(Vec<CategoryId>),
+}
+
+/// Pre-indexed past payee categories built once per recompute (`O(bills)`).
+pub(crate) struct CategoryIndex<'a> {
+    data: &'a Data,
+    rules: HashMap<String, CategoryId>,
+    past: HashMap<String, PayeeHistory>,
+    active_by_key: HashMap<String, Vec<&'a ExpenseCategory>>,
+}
+
+impl<'a> CategoryIndex<'a> {
+    pub fn build(data: &'a Data, saved_rules: &[MerchantRule], pending_rules: &[MerchantRule]) -> Self {
+        let mut active_by_key: HashMap<String, Vec<&'a ExpenseCategory>> = HashMap::new();
+        for cat in data.active_categories() {
+            active_by_key.entry(payees::key(&cat.name)).or_default().push(cat);
+        }
+
+        let is_active = |id: CategoryId| data.category(id).is_some_and(|c| !c.archived);
+
+        // Saved rules first; pending rules from this review override the same merchant key.
+        let mut rules: HashMap<String, CategoryId> = HashMap::new();
+        for r in saved_rules {
+            let k = payees::key(&r.key);
+            if !k.is_empty() && is_active(r.category) {
+                rules.insert(k, r.category);
+            }
+        }
+        for r in pending_rules {
+            let k = payees::key(&r.key);
+            if k.is_empty() {
+                continue;
+            }
+            if is_active(r.category) {
+                rules.insert(k, r.category);
+            } else {
+                rules.remove(&k);
+            }
+        }
+
+        let mut past: HashMap<String, PayeeHistory> = HashMap::new();
+        for bill in &data.bills {
+            let k = payees::key(&bill.payee);
+            if k.is_empty() {
+                continue;
+            }
+            match past.get_mut(&k) {
+                None => {
+                    past.insert(k, PayeeHistory::Single(bill.category));
+                }
+                Some(PayeeHistory::Single(existing)) if *existing == bill.category => {}
+                Some(entry @ PayeeHistory::Single(_)) => {
+                    let prev = match *entry {
+                        PayeeHistory::Single(id) => id,
+                        PayeeHistory::Conflict(_) => unreachable!(),
+                    };
+                    let mut cats = vec![prev, bill.category];
+                    cats.sort_unstable();
+                    *entry = PayeeHistory::Conflict(cats);
+                }
+                Some(PayeeHistory::Conflict(cats)) => {
+                    if !cats.contains(&bill.category) {
+                        cats.push(bill.category);
+                        cats.sort_unstable();
+                    }
+                }
+            }
+        }
+
+        CategoryIndex { data, rules, past, active_by_key }
+    }
+
+    pub fn suggest(
+        &self,
+        merchant_key: &str,
+        bank_category: Option<&str>,
+        statement_kind: StatementKind,
+    ) -> CategorySuggestion {
+        // 1. Explicit merchant rule (active category only).
+        if !merchant_key.is_empty()
+            && let Some(&category) = self.rules.get(merchant_key)
+        {
+            return CategorySuggestion::Suggested {
+                category,
+                source: SuggestionSource::MerchantRule,
+            };
+        }
+
+        // Checks carry no merchant identity beyond the check number; never auto-suggest from
+        // history or bank categories without an explicit rule.
+        if statement_kind == StatementKind::Check {
+            return CategorySuggestion::None { hint: None };
+        }
+
+        // 2. Consistent past category for the same payee.
+        if !merchant_key.is_empty()
+            && let Some(history) = self.past.get(merchant_key)
+        {
+            match history {
+                PayeeHistory::Single(cat_id) => {
+                    if self.data.category(*cat_id).is_some_and(|c| !c.archived) {
+                        return CategorySuggestion::Suggested {
+                            category: *cat_id,
+                            source: SuggestionSource::PastPayee,
+                        };
+                    }
+                }
+                PayeeHistory::Conflict(cats) => {
+                    return CategorySuggestion::Conflict(cats.clone());
+                }
+            }
+        }
+
+        // 3. Bank category mapped to an active book category of the same meaning.
+        let Some(raw) = bank_category else {
+            return CategorySuggestion::None { hint: None };
+        };
+        self.map_bank_category(raw)
+    }
+
+    fn map_bank_category(&self, raw: &str) -> CategorySuggestion {
+        let key = payees::key(raw);
+        if key.is_empty() {
+            return CategorySuggestion::None { hint: None };
+        }
+
+        // Drugstores sell prescriptions plus groceries/household goods: hint Health, never auto-Ready.
+        if matches!(key.as_str(), "drugstores" | "drugstore" | "pharmacy" | "pharmacies") {
+            let hint = self.find_active(&["health", "healthcare", "medical"], false);
+            return CategorySuggestion::None { hint };
+        }
+
+        // Vague or catch-all bank categories never map automatically.
+        if is_vague_bank_category(&key) {
+            return CategorySuggestion::None { hint: None };
+        }
+
+        // Chase's "Gas" is vehicle fuel: map to Transport, NEVER to the "Gas" utility category.
+        if matches!(
+            key.as_str(),
+            "gas"
+                | "gas station"
+                | "gas stations"
+                | "fuel"
+                | "automotive"
+                | "auto"
+                | "auto & transport"
+                | "auto and transport"
+                | "transit"
+                | "public transit"
+                | "parking"
+                | "tolls"
+                | "commute"
+        ) {
+            return self.mapped_or_none(self.find_active(
+                &["transport", "transportation", "auto", "automotive", "car", "fuel", "transit", "commute"],
+                false,
+            ));
+        }
+
+        // Food & Drink maps only when the book has a Dining-like category (never Groceries).
+        if matches!(
+            key.as_str(),
+            "food & drink"
+                | "food and drink"
+                | "dining"
+                | "restaurants"
+                | "restaurant"
+                | "coffee shops"
+                | "fast food"
+                | "bars"
+                | "cafes"
+        ) {
+            return self.mapped_or_none(self.find_active(
+                &["dining", "restaurants", "restaurant", "eating out", "food & drink", "food and drink"],
+                false,
+            ));
+        }
+
+        let mapped = match key.as_str() {
+            "groceries" | "grocery" | "supermarkets" | "supermarket" => {
+                self.find_active(&["groceries", "grocery", "supermarkets"], false)
+            }
+            "health & wellness" | "health and wellness" | "health" | "healthcare" | "medical"
+            | "doctor" | "dentist" | "vision" => {
+                self.find_active(&["health", "healthcare", "medical"], false)
+            }
+            "insurance" | "auto insurance" | "health insurance" | "home insurance"
+            | "life insurance" => self.find_active(&["insurance"], false),
+            "housing" | "rent" | "mortgage" | "rent & mortgage" | "mortgage & rent" => {
+                self.find_active(&["housing", "rent", "mortgage"], false)
+            }
+            "subscriptions" | "subscription" | "streaming" | "digital services" | "software"
+            | "memberships" => self.find_active(&["subscriptions", "subscription"], false),
+            "internet" | "internet & cable" | "cable & internet" | "broadband" => {
+                self.find_active(&["internet", "internet & cable"], true)
+            }
+            "phone" | "mobile phone" | "cell phone" | "wireless" | "telephone" => {
+                self.find_active(&["phone", "mobile", "wireless"], true)
+            }
+            "electricity" | "electric" | "power" => {
+                self.find_active(&["electricity", "electric"], true)
+            }
+            "water" | "water & sewer" => self.find_active(&["water"], true),
+            "trash" | "garbage" | "waste" | "sanitation" => {
+                self.find_active(&["trash", "garbage", "waste"], true)
+            }
+            _ => self.exact_non_utility_match(&key),
+        };
+        self.mapped_or_none(mapped)
+    }
+
+    fn mapped_or_none(&self, category: Option<CategoryId>) -> CategorySuggestion {
+        match category {
+            Some(category) => CategorySuggestion::Suggested {
+                category,
+                source: SuggestionSource::BankCategory,
+            },
+            None => CategorySuggestion::None { hint: None },
+        }
+    }
+
+    /// Finds an active category matching one of `names` in priority order. If `allow_utility` is
+    /// false, utility categories (such as the `Gas` utility) are excluded.
+    fn find_active(&self, names: &[&str], allow_utility: bool) -> Option<CategoryId> {
+        let mut found: Option<CategoryId> = None;
+        for &name in names {
+            let Some(cats) = self.active_by_key.get(name) else { continue };
+            for cat in cats {
+                if !allow_utility && cat.utility {
+                    continue;
+                }
+                if found.is_some() {
+                    // Ambiguous: more than one active category matches this meaning.
+                    return None;
+                }
+                found = Some(cat.id);
+            }
+            if found.is_some() {
+                return found;
+            }
+        }
+        None
+    }
+
+    fn exact_non_utility_match(&self, bank_key: &str) -> Option<CategoryId> {
+        let cats = self.active_by_key.get(bank_key)?;
+        let non_util: Vec<&ExpenseCategory> = cats.iter().copied().filter(|c| !c.utility).collect();
+        match non_util.as_slice() {
+            [only] => Some(only.id),
+            _ => None,
+        }
+    }
+}
+
+fn is_vague_bank_category(key: &str) -> bool {
+    matches!(
+        key,
+        "bills & utilities"
+            | "bills and utilities"
+            | "utilities"
+            | "shopping"
+            | "personal"
+            | "miscellaneous"
+            | "misc"
+            | "other"
+            | "uncategorized"
+            | "fees & adjustments"
+            | "fees and adjustments"
+            | "fees"
+            | "home"
+            | "gifts & donations"
+            | "gifts and donations"
+            | "professional services"
+            | "services"
+            | "general merchandise"
+            | "merchandise"
+            | "cash & atm"
+            | "atm"
+            | "transfers"
+            | "transfer"
+            | "payment"
+            | "payments"
+            | "credit card payment"
+            | "adjustment"
+            | "adjustments"
+    )
+}
