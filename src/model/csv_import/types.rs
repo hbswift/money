@@ -97,8 +97,8 @@ pub struct SourceAccount {
 pub enum SourceAccountSuggestion {
     /// Confident match from matching last-four digits (and kind) or overlapping rows.
     Matched(SourceAccountId),
-    /// Weak match resting only on layout (no digits, no overlapping rows): the picker
-    /// pre-fills this account but asks the person to confirm or choose another.
+    /// Weak match resting only on layout or sparse row overlap: the picker pre-fills this
+    /// account but asks the person to confirm or choose another.
     NeedsConfirmation(SourceAccountId),
     Ambiguous(Vec<SourceAccountId>),
     None,
@@ -106,35 +106,14 @@ pub enum SourceAccountSuggestion {
 
 /// Suggests a [`SourceAccount`] from evidence in strict order:
 /// 1. Same last four digits **and** the same kind (never a different kind).
-/// 2. Rows that overlap ones already handled **or** in the open draft.
+/// 2. Overlapping rows already handled **or** in the open draft (at least half of the file's rows
+///    dated within the account's seen date span must match for `Matched`; fewer asks to confirm).
 /// 3. The same layout (always asks for confirmation).
 ///
 /// An account whose known `last_four` digits differ from the file name's digits is never
-/// suggested.
-#[cfg(test)]
-pub fn suggest_source_account(
-    accounts: &[SourceAccount],
-    handled: &[HandledRow],
-    draft_files: &[ImportFile],
-    file_name: &str,
-    detected: Option<&DetectedLayout>,
-    rows: &[ParsedRow],
-) -> SourceAccountSuggestion {
-    suggest_source_account_for_table(
-        accounts,
-        handled,
-        draft_files,
-        file_name,
-        detected,
-        rows,
-        None,
-    )
-}
-
-/// Suggest which source account a file belongs to, using three pieces of evidence in order.
-/// When `rows` is empty and `detected` is an unfamiliar layout, parses `table` using each
-/// matching account's saved column mapping so overlapping handled or open-draft rows still
-/// identify the account before Match columns runs.
+/// suggested. When `rows` is empty and `detected` is an unfamiliar layout, parses `table` using
+/// each matching account's saved column mapping so overlapping rows still identify the account
+/// before Match columns runs.
 pub fn suggest_source_account_for_table(
     accounts: &[SourceAccount],
     handled: &[HandledRow],
@@ -178,11 +157,22 @@ pub fn suggest_source_account_for_table(
     if can_check_overlap {
         let mut handled_by_acct: HashMap<SourceAccountId, HashSet<(Date, Money, &str)>> =
             HashMap::new();
+        let mut span_by_acct: HashMap<SourceAccountId, (Date, Date)> = HashMap::new();
+        let mut extend_span = |acct: SourceAccountId, date: Date| {
+            span_by_acct
+                .entry(acct)
+                .and_modify(|(lo, hi)| {
+                    *lo = (*lo).min(date);
+                    *hi = (*hi).max(date);
+                })
+                .or_insert((date, date));
+        };
         for h in handled {
             handled_by_acct
                 .entry(h.source_account)
                 .or_default()
                 .insert((h.date, h.amount, h.description.as_str()));
+            extend_span(h.source_account, h.date);
         }
         let mut draft_by_acct: HashMap<SourceAccountId, HashSet<(Date, Money, String)>> =
             HashMap::new();
@@ -190,18 +180,17 @@ pub fn suggest_source_account_for_table(
             let entry = draft_by_acct.entry(f.source_account).or_default();
             for r in &f.rows {
                 entry.insert((r.date, r.amount, collapse_whitespace(&r.original_description)));
+                extend_span(f.source_account, r.date);
             }
         }
 
-        let mut overlaps: Vec<(SourceAccountId, usize)> = accounts
+        let mut overlaps: Vec<(SourceAccountId, usize, bool)> = accounts
             .iter()
             .filter(|a| compatible_digits(a) && compatible_kind(a))
             .filter_map(|a| {
+                let &(min_date, max_date) = span_by_acct.get(&a.id)?;
                 let h_set = handled_by_acct.get(&a.id);
                 let d_set = draft_by_acct.get(&a.id);
-                if h_set.is_none() && d_set.is_none() {
-                    return None;
-                }
                 let candidate_rows: Cow<'_, [ParsedRow]> = if !rows.is_empty() {
                     Cow::Borrowed(rows)
                 } else if let (
@@ -216,22 +205,37 @@ pub fn suggest_source_account_for_table(
                 } else {
                     return None;
                 };
-                let hits = candidate_rows
-                    .iter()
-                    .filter(|r| {
-                        let desc = collapse_whitespace(&r.original_description);
-                        h_set.is_some_and(|s| s.contains(&(r.date, r.amount, desc.as_str())))
-                            || d_set.is_some_and(|s| s.contains(&(r.date, r.amount, desc)))
-                    })
-                    .count();
-                (hits > 0).then_some((a.id, hits))
+                let mut hits = 0usize;
+                let mut in_span = 0usize;
+                for r in candidate_rows.iter() {
+                    if r.date >= min_date && r.date <= max_date {
+                        in_span += 1;
+                    }
+                    let desc = collapse_whitespace(&r.original_description);
+                    if h_set.is_some_and(|s| s.contains(&(r.date, r.amount, desc.as_str())))
+                        || d_set.is_some_and(|s| s.contains(&(r.date, r.amount, desc)))
+                    {
+                        hits += 1;
+                    }
+                }
+                let strong = hits > 0 && hits.saturating_mul(2) >= in_span;
+                (hits > 0).then_some((a.id, hits, strong))
             })
             .collect();
-        overlaps.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-        if let Some(&(_, best)) = overlaps.first() {
-            let tied: Vec<SourceAccountId> =
-                overlaps.into_iter().filter(|&(_, n)| n == best).map(|(id, _)| id).collect();
-            return one_or_ambiguous(tied);
+        overlaps.sort_by(|a, b| {
+            b.2.cmp(&a.2).then_with(|| b.1.cmp(&a.1)).then_with(|| a.0.cmp(&b.0))
+        });
+        if let Some(&(_, best_hits, best_strong)) = overlaps.first() {
+            let tied: Vec<SourceAccountId> = overlaps
+                .into_iter()
+                .filter(|&(_, n, strong)| strong == best_strong && n == best_hits)
+                .map(|(id, _, _)| id)
+                .collect();
+            return if best_strong {
+                one_or_ambiguous(tied)
+            } else {
+                confirm_or_ambiguous(tied)
+            };
         }
     }
 

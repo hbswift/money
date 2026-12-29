@@ -7,7 +7,7 @@ use super::{
     ImportReview, IncomeCandidate, InvalidationReason, ParsedRow, ReadyKind, ReviewAction,
     ReviewContext, ReviewFilter, ReviewReason, RowIdentity, RowState, SkipReason, SourceAccount,
     SourceAccountId, SourceAccountSuggestion, SourceKind, StatementKind, parse_builtin, read_csv,
-    suggest_source_account,
+    suggest_source_account_for_table,
 };
 use crate::model::BillId;
 use crate::model::CategoryId;
@@ -305,21 +305,77 @@ fn suggests_source_accounts_from_filename_overlap_and_layout() {
     let chk_det = DetectedLayout::Builtin(BuiltinLayout::ChaseChecking);
     let amex_det = DetectedLayout::Builtin(BuiltinLayout::AmexCredit);
 
-    assert_eq!(suggest_source_account(&accounts, &[], &[], "Chase4821_Activity20261031.CSV", Some(&cc_det), &[]), SourceAccountSuggestion::Matched(a1));
+    assert_eq!(suggest_source_account_for_table(&accounts, &[], &[], "Chase4821_Activity20261031.CSV", Some(&cc_det), &[], None), SourceAccountSuggestion::Matched(a1));
     // Checking file with same last four digits as a credit card must NEVER match the card.
-    assert_eq!(suggest_source_account(&accounts, &[], &[], "Chase4821_Activity20261031.CSV", Some(&chk_det), &[]), SourceAccountSuggestion::None);
-    assert_eq!(suggest_source_account(&accounts, &[], &[], "activity.csv", Some(&amex_det), &[]), SourceAccountSuggestion::NeedsConfirmation(a2));
+    assert_eq!(suggest_source_account_for_table(&accounts, &[], &[], "Chase4821_Activity20261031.CSV", Some(&chk_det), &[], None), SourceAccountSuggestion::None);
+    assert_eq!(suggest_source_account_for_table(&accounts, &[], &[], "activity.csv", Some(&amex_det), &[], None), SourceAccountSuggestion::NeedsConfirmation(a2));
     // A file name with digits that no existing account has must never fall back to another card.
-    assert_eq!(suggest_source_account(&accounts, &[], &[], "Chase9999_Activity20261031.CSV", Some(&cc_det), &[]), SourceAccountSuggestion::None);
+    assert_eq!(suggest_source_account_for_table(&accounts, &[], &[], "Chase9999_Activity20261031.CSV", Some(&cc_det), &[], None), SourceAccountSuggestion::None);
 
     let a4 = SourceAccountId(4);
     let mut with_two_amex = accounts.clone();
     with_two_amex.push(SourceAccount { id: a4, name: "Amex business".into(), kind: SourceKind::CreditCard, last_four: Some("7788".into()), layout: Some(AccountLayout::Builtin(BuiltinLayout::AmexCredit)) });
-    assert_eq!(suggest_source_account(&with_two_amex, &[], &[], "activity.csv", Some(&amex_det), &[]), SourceAccountSuggestion::Ambiguous(vec![a2, a4]));
+    assert_eq!(suggest_source_account_for_table(&with_two_amex, &[], &[], "activity.csv", Some(&amex_det), &[], None), SourceAccountSuggestion::Ambiguous(vec![a2, a4]));
 
     let amex_rows = parse_builtin("activity.csv", &read_csv(include_bytes!("fixtures/amex_credit.csv")).unwrap(), BuiltinLayout::AmexCredit, "$", d(2026, 12, 29)).rows;
     let handled = vec![HandledRow::new(RowIdentity::from_parsed(a4, &amex_rows[0]), HandledOutcome::Bill(BillId(1)), d(2026, 11, 1))];
-    assert_eq!(suggest_source_account(&with_two_amex, &handled, &[], "activity.csv", Some(&amex_det), &amex_rows), SourceAccountSuggestion::Matched(a4));
+    assert_eq!(suggest_source_account_for_table(&with_two_amex, &handled, &[], "activity.csv", Some(&amex_det), &amex_rows, None), SourceAccountSuggestion::Matched(a4));
+}
+
+#[test]
+fn overlap_requires_at_least_half_of_rows_in_seen_date_span() {
+    let a1 = SourceAccountId(1);
+    let a2 = SourceAccountId(2);
+    let accounts = vec![
+        SourceAccount { id: a1, name: "Amex everyday".into(), kind: SourceKind::CreditCard, last_four: Some("3102".into()), layout: Some(AccountLayout::Builtin(BuiltinLayout::AmexCredit)) },
+        SourceAccount { id: a2, name: "Amex travel".into(), kind: SourceKind::CreditCard, last_four: Some("7788".into()), layout: Some(AccountLayout::Builtin(BuiltinLayout::AmexCredit)) },
+    ];
+    let det = DetectedLayout::Builtin(BuiltinLayout::AmexCredit);
+    let mk = |line, day_n, payee: &str, amount| ParsedRow {
+        line,
+        date: d(2026, 10, day_n),
+        payee: payee.into(),
+        original_description: payee.to_uppercase(),
+        amount: cents(amount),
+        bank_category: None,
+        statement_kind: StatementKind::Purchase,
+    };
+    let shared = mk(2, 10, "Corner Coffee", 475);
+    // Card 1 has already seen rows spanning Oct 2..Oct 28.
+    let handled = vec![
+        HandledRow::new(RowIdentity::from_parsed(a1, &mk(1, 2, "Harbor Market", 4200)), HandledOutcome::Bill(BillId(1)), d(2026, 10, 30)),
+        HandledRow::new(RowIdentity::from_parsed(a1, &shared), HandledOutcome::Bill(BillId(2)), d(2026, 10, 30)),
+        HandledRow::new(RowIdentity::from_parsed(a1, &mk(3, 28, "Parkside Books", 1890)), HandledOutcome::Bill(BillId(3)), d(2026, 10, 30)),
+    ];
+
+    // Second card's file has 4 rows inside Oct 2..Oct 28, only 1 of which coincides with card 1 (1/4 < 1/2):
+    // must ask to confirm card 1 rather than silently matching it.
+    let other_card_rows = vec![
+        shared.clone(),
+        mk(3, 12, "Metro Transit", 275),
+        mk(4, 18, "Pine Bakery", 1120),
+        mk(5, 25, "Northside Hardware", 3410),
+    ];
+    assert_eq!(
+        suggest_source_account_for_table(&accounts, &handled, &[], "activity.csv", Some(&det), &other_card_rows, None),
+        SourceAccountSuggestion::NeedsConfirmation(a1),
+    );
+
+    // Same card's YTD export has 2 of 4 rows inside Oct 2..Oct 28 matching (exactly half), plus
+    // newer November rows outside the seen span that must not dilute the ratio: auto-matches.
+    let ytd_rows = vec![
+        shared,
+        mk(3, 28, "Parkside Books", 1890),
+        mk(4, 15, "Late Adjustment", 900),
+        mk(5, 20, "Fuel Stop", 3100),
+        ParsedRow { line: 6, date: d(2026, 11, 4), payee: "Nov Cafe".into(), original_description: "NOV CAFE".into(), amount: cents(650), bank_category: None, statement_kind: StatementKind::Purchase },
+        ParsedRow { line: 7, date: d(2026, 11, 12), payee: "Nov Grocer".into(), original_description: "NOV GROCER".into(), amount: cents(5400), bank_category: None, statement_kind: StatementKind::Purchase },
+        ParsedRow { line: 8, date: d(2026, 11, 18), payee: "Nov Pharmacy".into(), original_description: "NOV PHARMACY".into(), amount: cents(1490), bank_category: None, statement_kind: StatementKind::Purchase },
+    ];
+    assert_eq!(
+        suggest_source_account_for_table(&accounts, &handled, &[], "activity.csv", Some(&det), &ytd_rows, None),
+        SourceAccountSuggestion::Matched(a1),
+    );
 }
 
 #[test]
