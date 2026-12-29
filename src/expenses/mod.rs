@@ -150,10 +150,11 @@ pub struct Ui {
     pub linked_only: bool,
     /// A bill just added on a date the period shown leaves out (B10 workflow 7).
     pub outside: Option<BillId>,
+    /// The bill Show bill last scrolled the page to reveal.
+    pub reveal_bill: Option<BillId>,
     /// "Find a payee" over the bills to repeat.
     pub suggest_search: rune::TextEdit,
-    /// Payee and category of bills opened this session, oldest first (they lead the bills
-    /// offered to repeat).
+    /// Payee and category of bills opened this session, oldest first (lead repeat suggestions).
     pub seen_bills: Vec<(String, CategoryId)>,
     /// Spending, Budgets or Recurring bills.
     pub view: View,
@@ -169,8 +170,7 @@ pub struct Ui {
     pub dates: Option<period::DatesForm>,
     /// "Which dates are compared?" is open.
     pub period_info: bool,
-    /// All spending, or utilities only: applies to every figure, the chart, the tables and the
-    /// bill list.
+    /// All spending or utilities only: applies to every figure, chart, table and bill list.
     pub scope: Scope,
     /// The bill list's category filter.
     pub category: Option<CategoryId>,
@@ -240,6 +240,7 @@ impl Default for Ui {
             delete_reminder: None,
             linked_only: false,
             outside: None,
+            reveal_bill: None,
             suggest_search: Default::default(),
             seen_bills: Vec::new(),
             view: View::Spending,

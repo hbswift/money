@@ -147,6 +147,7 @@ impl App {
         self.expenses.grid_tab = false;
         self.expenses.payees_tab = false;
         let row = super::bills::row_id(id);
+        self.expenses.reveal_bill = Some(id);
         self.expenses.bills.clear_selection();
         self.expenses.bills.select(row.clone());
         super::bills::reveal_selected(row, tx);
