@@ -11,6 +11,8 @@ pub mod book;
 pub mod coins;
 pub mod credit;
 pub mod csv;
+#[cfg_attr(not(test), expect(dead_code, unused_imports, reason = "CSV import reader and parser; PRs 2 to 4 use it"))]
+pub mod csv_import;
 pub mod currency;
 mod date;
 pub mod demo;
