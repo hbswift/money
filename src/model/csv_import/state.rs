@@ -101,6 +101,10 @@ pub enum UserOutcome {
     UseScheduledIncome {
         schedule: IncomeScheduleId,
         nominal: Date,
+        /// True when the person selected a held schedule match (settled on post via
+        /// `resolve_pending_match`); false for an upcoming slot the schedule will record itself.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        held: bool,
     },
     Skip,
 }
@@ -130,6 +134,11 @@ pub enum ReadyKind {
         is_refund: bool,
     },
     Income,
+    /// A held schedule match that posting will settle with `RecordBoth` (recording its receipt).
+    ScheduledIncome {
+        schedule: IncomeScheduleId,
+        nominal: Date,
+    },
 }
 
 /// One existing bill in the book that may duplicate an import row.
@@ -257,6 +266,12 @@ pub enum SkipReason {
         schedule: IncomeScheduleId,
         nominal: Date,
     },
+    /// A held schedule match whose receipt of the same date, source and amount is already in the
+    /// book; posting settles it with `KeepOne` without adding another receipt.
+    SettleHeldSchedule {
+        schedule: IncomeScheduleId,
+        nominal: Date,
+    },
     UserSkipped,
 }
 
@@ -296,7 +311,7 @@ impl RowState {
                 Some(SuggestionSource::PastPayee | SuggestionSource::BankCategory) => "Mapped",
                 None => "Ready",
             },
-            RowState::Ready(ReadyKind::Income) => "Ready",
+            RowState::Ready(ReadyKind::Income | ReadyKind::ScheduledIncome { .. }) => "Ready",
             RowState::ToReview { reason: ReviewReason::PossibleDuplicate { .. }, .. } => "Compare",
             RowState::ToReview { reason: ReviewReason::Deposit { matches }, .. } => {
                 if matches.is_empty() { "Income?" } else { "Compare" }
@@ -313,7 +328,8 @@ impl RowState {
             RowState::Skipped(
                 SkipReason::MatchedExistingBill(_)
                 | SkipReason::MatchedExistingReceipt(_)
-                | SkipReason::MatchedScheduledIncome { .. },
+                | SkipReason::MatchedScheduledIncome { .. }
+                | SkipReason::SettleHeldSchedule { .. },
             ) => "In book",
             RowState::Skipped(SkipReason::UserSkipped | SkipReason::ZeroAmount) => "Skipped",
         }
@@ -380,7 +396,7 @@ impl ReviewRow {
     pub fn is_income_row(&self) -> bool {
         matches!(
             self.state,
-            RowState::Ready(ReadyKind::Income)
+            RowState::Ready(ReadyKind::Income | ReadyKind::ScheduledIncome { .. })
                 | RowState::ToReview { reason: ReviewReason::Deposit { .. }, .. }
         )
     }

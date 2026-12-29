@@ -312,7 +312,7 @@ impl ImportReview {
             o.id != row
                 && matches!(
                     o.decision.action,
-                    Some(UserOutcome::UseScheduledIncome { schedule: s, nominal: n })
+                    Some(UserOutcome::UseScheduledIncome { schedule: s, nominal: n, .. })
                         if s == schedule && n == nominal
                 )
         }) {
@@ -333,21 +333,19 @@ impl ImportReview {
             row_date.add_days(MATCH_WINDOW_DAYS),
             &HashSet::new(),
         );
-        let live_slot = cands.iter().any(|c| {
-            matches!(
-                c,
-                IncomeCandidate::HeldScheduleMatch { schedule: s, nominal: n, amount, .. }
-                | IncomeCandidate::UpcomingSchedule { schedule: s, nominal: n, amount, .. }
-                    if *s == schedule && *n == nominal && *amount == income_amt
-            )
+        let is_held = cands.iter().any(|c| {
+            matches!(c, IncomeCandidate::HeldScheduleMatch { schedule: s, nominal: n, amount, .. } if *s == schedule && *n == nominal && *amount == income_amt)
         });
-        if !recorded && !live_slot {
+        let is_upcoming = cands.iter().any(|c| {
+            matches!(c, IncomeCandidate::UpcomingSchedule { schedule: s, nominal: n, amount, .. } if *s == schedule && *n == nominal && *amount == income_amt)
+        });
+        if !recorded && !is_held && !is_upcoming {
             return Err(ReviewError::ScheduleNotMatching);
         }
         let r = &mut self.rows[idx];
         r.decision.dismissed_income.retain(|k| *k != skey);
         clear_bill_extras(r);
-        r.decision.action = Some(UserOutcome::UseScheduledIncome { schedule, nominal });
+        r.decision.action = Some(UserOutcome::UseScheduledIncome { schedule, nominal, held: is_held });
         self.recompute(ctx);
         Ok(StepOutcome { affected: 1, skipped: 0 })
     }

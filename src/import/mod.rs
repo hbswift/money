@@ -6,6 +6,8 @@
 mod actions;
 
 #[cfg(test)]
+mod fixes_tests;
+#[cfg(test)]
 mod store_tests;
 #[cfg(test)]
 mod tests;

@@ -84,7 +84,7 @@ fn encrypted_book_draft_lock_unlock_and_post_round_trip() {
     let mut locked_app = open_app(&dir, "Vault", today, Vault::memory());
     assert!(locked_app.books.locked.is_some());
     assert_eq!(locked_app.discard_import_draft(), Err(ImportError::BookLocked));
-    assert_eq!(locked_app.post_import_draft(), Err(ImportError::BookLocked));
+    assert_eq!(locked_app.post_import_draft(&[]), Err(ImportError::BookLocked));
     assert_eq!(
         locked_app.add_source_account("X", SourceKind::Checking, None, None),
         Err(ImportError::BookLocked)
@@ -96,7 +96,7 @@ fn encrypted_book_draft_lock_unlock_and_post_round_trip() {
     let startup2 = crate::books::migrate::startup_with(&dir.0, Some("Vault"), &keys2);
     let mut app2 = App::start_with(startup2, Some(dir.0.clone()), trash_of(&dir.0), today, (keys2, Vault::memory()));
     assert!(app2.has_import_draft());
-    let PostResult::Posted(out) = app2.post_import_draft().unwrap() else { panic!("expected post") };
+    let PostResult::Posted(out) = app2.post_import_draft(&[]).unwrap() else { panic!("expected post") };
     assert_eq!(out.bills, 1);
     assert_eq!(out2_total(&out), cents(4125));
     assert!(app2.may_quit());
@@ -143,10 +143,10 @@ fn failed_save_then_retry_posts_once_and_log_never_contains_transaction_details(
     let blocker = std::path::PathBuf::from(format!("{}.tmp", book_path(&dir.0, "Home").display()));
     std::fs::create_dir(&blocker).unwrap();
 
-    let PostResult::Posted(out) = app.post_import_draft().unwrap() else { panic!("expected post") };
+    let PostResult::Posted(out) = app.post_import_draft(&[]).unwrap() else { panic!("expected post") };
     assert_eq!(out.bills, 1);
     // Retrying post_import_draft immediately cannot post twice.
-    assert_eq!(app.post_import_draft(), Err(ImportError::NoDraft));
+    assert_eq!(app.post_import_draft(&[]), Err(ImportError::NoDraft));
     // Quit refuses while save is failing; on disk the old file still holds the unposted draft.
     assert!(!app.may_quit(), "quit must defer when save fails");
     let on_disk = saved(&dir.0, "Home");
@@ -183,7 +183,7 @@ fn read_only_newer_changing_and_no_book_refuse_import_and_huge_source_id_normali
     let mut app = App::scene(newer, crate::app::Route::Expenses);
     assert_eq!(app.add_source_account("Card", SourceKind::CreditCard, None, None), Err(ImportError::BookReadOnly));
     assert_eq!(app.discard_import_draft(), Err(ImportError::BookReadOnly));
-    assert_eq!(app.post_import_draft(), Err(ImportError::BookReadOnly));
+    assert_eq!(app.post_import_draft(&[]), Err(ImportError::BookReadOnly));
     assert!(!app.is_dirty());
 
     // Changing book (`Busy::Opening`) refuses import.
@@ -288,7 +288,7 @@ fn dangling_links_tags_categories_accounts_receipts_and_schedules_under_open_dra
     // Posting rechecks, applies NOTHING, and returns every affected row to To review with reasons.
     let bills_before = app.data.bills.len();
     let receipts_before = app.data.receipts.len();
-    let PostResult::NeedsReview(recheck) = app.post_import_draft().unwrap() else {
+    let PostResult::NeedsReview(recheck) = app.post_import_draft(&[]).unwrap() else {
         panic!("expected NeedsReview after dangling mutations");
     };
     assert_eq!(app.data.bills.len(), bills_before);

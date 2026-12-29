@@ -267,7 +267,7 @@ impl ImportReview {
                     }
                     p.spending_added += parsed.amount;
                 }
-                RowState::Ready(ReadyKind::Income) => {
+                RowState::Ready(ReadyKind::Income | ReadyKind::ScheduledIncome { .. }) => {
                     p.entries += 1;
                     p.receipts += 1;
                     p.income_added += -parsed.amount;
@@ -278,7 +278,8 @@ impl ImportReview {
                     SkipReason::Transfer { .. } => p.skipped.transfer += 1,
                     SkipReason::MatchedExistingBill(_)
                     | SkipReason::MatchedExistingReceipt(_)
-                    | SkipReason::MatchedScheduledIncome { .. } => p.skipped.in_book += 1,
+                    | SkipReason::MatchedScheduledIncome { .. }
+                    | SkipReason::SettleHeldSchedule { .. } => p.skipped.in_book += 1,
                     SkipReason::UserSkipped => p.skipped.user_skipped += 1,
                     SkipReason::ZeroAmount => p.skipped.zero_amount += 1,
                 },
@@ -304,7 +305,7 @@ pub(crate) fn is_category_review(state: &RowState) -> bool {
 fn is_other_activity(state: &RowState) -> bool {
     matches!(
         state,
-        RowState::Ready(ReadyKind::Income)
+        RowState::Ready(ReadyKind::Income | ReadyKind::ScheduledIncome { .. })
             | RowState::ToReview {
                 reason: ReviewReason::PossibleDuplicate { .. } | ReviewReason::Deposit { .. },
                 ..
@@ -315,6 +316,7 @@ fn is_other_activity(state: &RowState) -> bool {
                     | SkipReason::MatchedExistingBill(_)
                     | SkipReason::MatchedExistingReceipt(_)
                     | SkipReason::MatchedScheduledIncome { .. }
+                    | SkipReason::SettleHeldSchedule { .. }
             )
     )
 }
