@@ -271,6 +271,7 @@ pub enum SkipReason {
     SettleHeldSchedule {
         schedule: IncomeScheduleId,
         nominal: Date,
+        receipt: ReceiptId,
     },
     UserSkipped,
 }

@@ -243,14 +243,15 @@ impl Data {
             handled_updates.push((identity, occurrence, HandledOutcome::Receipt(id)));
         }
 
-        for (identity, occurrence, schedule, nominal, resolution) in prepared.held_schedules {
+        for (identity, occurrence, schedule, nominal, resolution, kept_receipt) in prepared.held_schedules {
             let created = self.resolve_pending_match(schedule, nominal, resolution, today).flatten();
-            let outcome = match created {
-                Some(rid) => {
+            let outcome = match (created, kept_receipt) {
+                (Some(rid), _) => {
                     created_receipts.push(rid);
                     HandledOutcome::Receipt(rid)
                 }
-                None => HandledOutcome::ScheduledIncome { schedule, nominal },
+                (None, Some(rid)) => HandledOutcome::ExistingReceipt(rid),
+                (None, None) => HandledOutcome::ScheduledIncome { schedule, nominal },
             };
             handled_updates.push((identity, occurrence, outcome));
         }
@@ -324,7 +325,7 @@ fn record_handled_updates(
 struct PreparedPost {
     bills: Vec<(RowIdentity, usize, BillInput)>,
     receipts: Vec<(RowIdentity, usize, ReceiptInput)>,
-    held_schedules: Vec<(RowIdentity, usize, IncomeScheduleId, Date, PendingResolution)>,
+    held_schedules: Vec<(RowIdentity, usize, IncomeScheduleId, Date, PendingResolution, Option<ReceiptId>)>,
     skipped_handled: Vec<(RowIdentity, usize, HandledOutcome)>,
     rules: Vec<MerchantRule>,
     preview: PostingPreview,
@@ -407,11 +408,14 @@ fn prepare_post(data: &Data, draft: &ImportReview, today: Date) -> Result<Prepar
             }
             RowState::Ready(ReadyKind::ScheduledIncome { schedule, nominal }) => {
                 validate_held_slot(data, &dup_schedules, *schedule, *nominal, -parsed.amount, true, today, &existing_origins)?;
-                held_schedules.push((identity, occ, *schedule, *nominal, PendingResolution::RecordBoth));
+                held_schedules.push((identity, occ, *schedule, *nominal, PendingResolution::RecordBoth, None));
             }
-            RowState::Skipped(SkipReason::SettleHeldSchedule { schedule, nominal }) => {
+            RowState::Skipped(SkipReason::SettleHeldSchedule { schedule, nominal, receipt }) => {
                 validate_held_slot(data, &dup_schedules, *schedule, *nominal, -parsed.amount, false, today, &existing_origins)?;
-                held_schedules.push((identity, occ, *schedule, *nominal, PendingResolution::KeepOne));
+                if data.receipt(*receipt).is_none() {
+                    return Err(PostError::InvalidRow);
+                }
+                held_schedules.push((identity, occ, *schedule, *nominal, PendingResolution::KeepOne, Some(*receipt)));
             }
             RowState::Skipped(SkipReason::MatchedExistingBill(bid)) => {
                 skipped_handled.push((identity, occ, HandledOutcome::ExistingBill(*bid)));

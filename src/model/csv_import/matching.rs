@@ -5,29 +5,16 @@
 //! receives all unclaimed candidates in its window ranked best-first (name similarity, then
 //! nearest date); one-bill-per-row exclusivity is enforced by the person's choices (`locked_*`).
 
-use std::collections::HashMap;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use super::parse::ParsedRow;
-use super::state::BillCandidate;
-use super::state::IncomeCandidate;
-use super::state::IncomeCandidateKey;
-use super::state::ReviewContext;
-use super::state::ReviewRow;
-use super::types::HandledOutcome;
-use super::types::IdentityRef;
-use super::types::ImportFile;
-use super::types::ImportRowId;
-use super::types::RowIdentity;
-use super::types::SourceAccountId;
-use super::types::collapse_whitespace;
-use crate::model::Bill;
-use crate::model::BillId;
-use crate::model::Date;
-use crate::model::Money;
-use crate::model::ReceiptId;
-use crate::model::payees;
+use super::state::{BillCandidate, IncomeCandidate, IncomeCandidateKey, ReviewContext, ReviewRow};
+use super::types::{
+    HandledOutcome, IdentityRef, ImportFile, ImportRowId, RowIdentity, SourceAccountId,
+    collapse_whitespace,
+};
 use crate::model::schedules::ScheduledOrigin;
+use crate::model::{Bill, BillId, Date, Money, ReceiptId, payees};
 
 /// Maximum date difference in calendar days for transfers, bill duplicates, and deposits.
 pub const MATCH_WINDOW_DAYS: i64 = 5;
@@ -342,34 +329,37 @@ pub(crate) fn excluded_imported_bills(
     excluded_from_coverage(&coverage, by_identity)
 }
 
-/// Returns `(excluded_receipts, excluded_schedules)` under the coverage rule, also excluding any
-/// receipt whose `scheduled_origin` was claimed by an earlier import's `ScheduledIncome`.
+/// Returns `(excluded_receipts, excluded_schedules)` under the coverage rule, counting handled
+/// receipts and scheduled slots of one identity together, and also excluding any receipt whose
+/// `scheduled_origin` belongs to an excluded scheduled slot.
 pub(crate) fn excluded_imported_income(
     files: &[ImportFile],
     ctx: &ReviewContext<'_>,
 ) -> (HashSet<ReceiptId>, HashSet<ScheduledOrigin>) {
     let coverage = file_coverage(files);
-    let mut rec_by_id: HashMap<IdentityRef<'_>, Vec<(Date, ReceiptId)>> = HashMap::new();
-    let mut sched_by_id: HashMap<IdentityRef<'_>, Vec<_>> = HashMap::new();
+    let mut by_id: HashMap<IdentityRef<'_>, Vec<(Date, IncomeCandidateKey)>> = HashMap::new();
     for h in ctx.handled {
-        match h.outcome {
+        let key = match h.outcome {
             HandledOutcome::Receipt(rid) | HandledOutcome::ExistingReceipt(rid) => {
-                rec_by_id.entry(h.identity_ref()).or_default().push((h.handled_on, rid));
+                IncomeCandidateKey::Receipt(rid)
             }
             HandledOutcome::ScheduledIncome { schedule, nominal } => {
-                sched_by_id
-                    .entry(h.identity_ref())
-                    .or_default()
-                    .push((h.handled_on, (schedule, nominal)));
+                IncomeCandidateKey::Schedule { schedule, nominal }
             }
-            _ => {}
+            _ => continue,
+        };
+        by_id.entry(h.identity_ref()).or_default().push((h.handled_on, key));
+    }
+    let mut receipts = HashSet::new();
+    let mut schedules = HashSet::new();
+    for key in excluded_from_coverage(&coverage, by_id) {
+        match key {
+            IncomeCandidateKey::Receipt(rid) => { receipts.insert(rid); }
+            IncomeCandidateKey::Schedule { schedule, nominal } => {
+                schedules.insert(ScheduledOrigin { schedule, nominal });
+            }
         }
     }
-    let mut receipts = excluded_from_coverage(&coverage, rec_by_id);
-    let schedules: HashSet<ScheduledOrigin> = excluded_from_coverage(&coverage, sched_by_id)
-        .into_iter()
-        .map(|(schedule, nominal)| ScheduledOrigin { schedule, nominal })
-        .collect();
     if !schedules.is_empty() {
         for r in &ctx.data.receipts {
             if r.scheduled_origin.is_some_and(|o| schedules.contains(&o)) {

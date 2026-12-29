@@ -344,7 +344,7 @@ fn held_schedule_match_settles_record_both_and_keep_one_and_rechecks_if_answered
         .unwrap();
     assert_eq!(
         app_b.import_draft().unwrap().row(row_b).unwrap().state,
-        RowState::Skipped(SkipReason::SettleHeldSchedule { schedule: sched_b, nominal: d(2026, 11, 20) })
+        RowState::Skipped(SkipReason::SettleHeldSchedule { schedule: sched_b, nominal: d(2026, 11, 20), receipt: app_b.data.receipts[0].id })
     );
     let prev_b = app_b.import_draft().unwrap().posting_preview(&app_b.data.import_context(today));
     assert_eq!((prev_b.receipts, prev_b.income_added, prev_b.skipped.in_book), (0, Money::ZERO, 1));
