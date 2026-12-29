@@ -49,7 +49,7 @@ pub use layout::{
 pub use parse::{
     ParseResult, ParsedRow, PreviewRow, RowError, parse_builtin, parse_mapped, preview_mapped,
 };
-pub use post::{PostError, PostOutcome, PostRecheck, PostResult};
+pub use post::{PostConfirmation, PostError, PostOutcome, PostRecheck, PostResult};
 pub use preview::{MerchantGroup, PostingPreview, ReviewFilter, SkippedBreakdown, StatusCounts};
 pub use reader::{CsvReadError, CsvTable, read_csv};
 pub use review::{FileInput, ImportReview};

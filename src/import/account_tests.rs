@@ -82,7 +82,8 @@ fn monthly_mapped_files_reuse_account_and_overlapping_ytd_posts_nothing_twice() 
             .step_import_draft(ReviewAction::SetCategory { row: id, category: groceries, remember_rule: false })
             .unwrap();
     }
-    assert!(matches!(rt.state.post_import_draft(&[]), Ok(PostResult::Posted(_))));
+    let confirmed = rt.state.import_post_confirmation().unwrap();
+    assert!(matches!(rt.state.post_import_draft(&confirmed), Ok(PostResult::Posted(_))));
     assert_eq!(rt.state.data.bills.len(), 3);
     assert_eq!(rt.state.data.import.source_accounts.len(), 1);
     let acct_id = rt.state.data.import.source_accounts[0].id;
@@ -106,7 +107,8 @@ fn monthly_mapped_files_reuse_account_and_overlapping_ytd_posts_nothing_twice() 
             .step_import_draft(ReviewAction::SetCategory { row: id, category: groceries, remember_rule: false })
             .unwrap();
     }
-    assert!(matches!(rt.state.post_import_draft(&[]), Ok(PostResult::Posted(_))));
+    let confirmed = rt.state.import_post_confirmation().unwrap();
+    assert!(matches!(rt.state.post_import_draft(&confirmed), Ok(PostResult::Posted(_))));
     assert_eq!(rt.state.data.bills.len(), 5);
     assert_eq!(rt.state.data.import.source_accounts.len(), 1);
 

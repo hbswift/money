@@ -17,6 +17,7 @@ use super::types::ImportRowId;
 use super::types::MerchantRule;
 use super::types::RowIdentity;
 use super::types::SourceAccountId;
+use crate::model::AccountId;
 use crate::model::BillId;
 use crate::model::Data;
 use crate::model::Date;
@@ -24,12 +25,20 @@ use crate::model::IncomeScheduleId;
 use crate::model::MAX_CENTS;
 use crate::model::Money;
 use crate::model::ReceiptId;
+use crate::model::SnapshotId;
 use crate::model::expenses::BillInput;
 use crate::model::income::ReceiptInput;
-use crate::model::saved_links::LinkChange;
+use crate::model::saved_links::{self, LinkChange, LinkKind};
 use crate::model::schedules::ScheduledOrigin;
 use crate::model::schedules_due::PendingResolution;
 use crate::model::tags;
+
+/// What the user saw and confirmed before posting the open CSV import draft.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PostConfirmation {
+    pub preview: PostingPreview,
+    pub links: Vec<LinkChange>,
+}
 
 /// Result of attempting to post the book's open CSV import draft.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -101,29 +110,75 @@ impl fmt::Display for PostError {
 impl std::error::Error for PostError {}
 
 impl Data {
+    /// Builds the posting confirmation summary (preview + saved link changes) from the open draft.
+    pub fn import_post_confirmation(&self, today: Date) -> Option<PostConfirmation> {
+        let draft = self.import.draft.as_ref()?;
+        Some(PostConfirmation {
+            preview: draft.posting_preview(&self.import_context(today)),
+            links: self.import_link_changes(),
+        })
+    }
+
+    /// Merges typed (unsaved) Money in and out draft lines into the book's saved link changes so
+    /// the app and model check one combined list.
+    pub(crate) fn merge_open_saved_links(
+        &self,
+        data_links: &[LinkChange],
+        open_draft: &[(AccountId, SnapshotId, SnapshotId, Money)],
+    ) -> Vec<LinkChange> {
+        let mut links = data_links.to_vec();
+        if open_draft.is_empty() {
+            return links;
+        }
+        let order = |a| self.accounts.iter().position(|x| x.id == a).unwrap_or(usize::MAX);
+        for &(account, from, to, typed) in open_draft {
+            let (Some(e), Some(l)) = (self.snapshot(from), self.snapshot(to)) else { continue };
+            if saved_links::linked(self, account, from, to) != 0
+                || !self.draft_has_debt_bill_in(account, e.date, l.date)
+            {
+                continue;
+            }
+            links.retain(|c| !(c.account == account && c.from == from && c.to == to));
+            links.push(LinkChange {
+                kind: LinkKind::Replaced,
+                account,
+                from,
+                to,
+                first: e.date,
+                through: l.date.add_days(-1),
+                amount: typed,
+                draft: true,
+            });
+        }
+        links.sort_by(|a, b| a.first.cmp(&b.first).then_with(|| order(a.account).cmp(&order(b.account))));
+        links
+    }
+
     /// Posts the open CSV import draft all or nothing (brief decision 15).
     ///
     /// 1. Re-checks every row against the book as it is now; if anything changed and returned
     ///    rows to To review, applies nothing and returns [`PostResult::NeedsReview`].
-    /// 2. Compares the Saved vs grew [`LinkChange`]s this post would cause against `agreed_links`;
-    ///    if they differ, applies nothing and returns [`PostResult::NeedsLinkAgreement`].
-    /// 3. Validates every Ready bill, refund, receipt, and held schedule settlement before
+    /// 2. Verifies the freshly rechecked [`PostingPreview`] still matches `confirmed.preview`;
+    ///    if not, applies nothing and returns [`PostResult::PreviewChanged`].
+    /// 3. Compares the Saved vs grew [`LinkChange`]s against `confirmed.links`; if they differ,
+    ///    applies nothing and returns [`PostResult::NeedsLinkAgreement`].
+    /// 4. Validates every Ready bill, refund, receipt, and held schedule settlement before
     ///    mutating the book, then applies them all in one step and removes the draft.
     pub fn post_import_draft(
         &mut self,
         today: Date,
-        agreed_links: &[LinkChange],
+        confirmed: &PostConfirmation,
     ) -> Result<PostResult, PostError> {
-        self.post_import_draft_confirmed(today, agreed_links, None)
+        self.post_import_draft_with_open_saved(today, confirmed, &[])
     }
 
-    /// Like [`Data::post_import_draft`], also verifying that the freshly rechecked
-    /// [`PostingPreview`] still matches `expected_preview` before applying anything.
-    pub fn post_import_draft_confirmed(
+    /// Single posting path used by both [`Data::post_import_draft`] and `App::post_import_draft`,
+    /// where `open_draft` supplies only the open Money in and out typed lines that `Data` cannot see.
+    pub(crate) fn post_import_draft_with_open_saved(
         &mut self,
         today: Date,
-        agreed_links: &[LinkChange],
-        expected_preview: Option<&PostingPreview>,
+        confirmed: &PostConfirmation,
+        open_draft: &[(AccountId, SnapshotId, SnapshotId, Money)],
     ) -> Result<PostResult, PostError> {
         if self.import.draft.is_none() {
             return Err(PostError::NoDraft);
@@ -131,24 +186,23 @@ impl Data {
         if let Err(recheck) = self.recheck_import_draft(today) {
             return Ok(PostResult::NeedsReview(recheck));
         }
-        if let Some(expected) = expected_preview
-            && let Some(draft) = &self.import.draft
-        {
+        if let Some(draft) = &self.import.draft {
             let current = draft.posting_preview(&self.import_context(today));
-            if current != *expected {
+            if current != confirmed.preview {
                 return Ok(PostResult::PreviewChanged(current));
             }
         }
-        let links = self.import_link_changes();
-        if links != agreed_links {
-            return Ok(PostResult::NeedsLinkAgreement(links));
+        let data_links = self.import_link_changes();
+        let effective_links = self.merge_open_saved_links(&data_links, open_draft);
+        if effective_links != confirmed.links {
+            return Ok(PostResult::NeedsLinkAgreement(effective_links));
         }
-        self.apply_checked_import_draft(today, &links).map(PostResult::Posted)
+        let mut outcome = self.apply_checked_import_draft(today, &data_links)?;
+        outcome.replaced_paid_in = effective_links.len();
+        Ok(PostResult::Posted(outcome))
     }
 
-    /// Applies an already rechecked and link-agreed draft in one mutation (no duplicate recheck
-    /// or link comparison, and no whole-book clone).
-    pub(crate) fn apply_checked_import_draft(
+    fn apply_checked_import_draft(
         &mut self,
         today: Date,
         links: &[LinkChange],

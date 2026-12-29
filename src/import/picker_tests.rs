@@ -86,7 +86,8 @@ fn two_files_of_one_new_account_share_one_account_and_collapse_overlap() {
             remember_rule: false,
         });
     }
-    let PostResult::Posted(out) = rt.state.post_import_draft(&[]).unwrap() else {
+    let confirmed = rt.state.import_post_confirmation().unwrap();
+    let PostResult::Posted(out) = rt.state.post_import_draft(&confirmed).unwrap() else {
         panic!("expected post");
     };
     assert_eq!(out.bills, 3);
