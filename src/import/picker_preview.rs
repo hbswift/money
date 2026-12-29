@@ -172,7 +172,7 @@ pub fn file_preview(
                     .items_center()
                     .flex_wrap()
                     .child(
-                        text(sample.original_description.clone())
+                        text(sample.display_description())
                             .font(k.ty.small)
                             .color(k.c.text_base)
                             .single_line()

@@ -52,7 +52,7 @@ pub fn card(
                 .gap(1.0)
                 .child(text(payee.to_owned()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate())
                 .child(
-                    text(format!("{} \u{b7} {acct}", parsed.original_description))
+                    text(format!("{} \u{b7} {acct}", parsed.display_description()))
                         .font(k.ty.small)
                         .color(k.c.text_muted)
                         .single_line()

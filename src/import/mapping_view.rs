@@ -10,7 +10,8 @@ use crate::app::App;
 use crate::instant::PickNow;
 use crate::model::book::plural;
 use crate::model::csv_import::{
-    AmountSign, ColumnMapping, CsvTable, DateOrder, PreviewRow, SourceKind, preview_mapped,
+    AmountSign, ColumnMapping, CsvTable, DateOrder, PreviewRow, SourceKind, collapse_whitespace,
+    preview_mapped,
 };
 use crate::ui::{Banner, FormDialog, MoneyText, icons, theme};
 
@@ -28,7 +29,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let cell_of = |col_idx: Option<usize>| -> String {
         col_idx
             .and_then(|c| sample_row.and_then(|r| r.fields.get(c)))
-            .map(|s| s.trim().to_owned())
+            .map(|s| collapse_whitespace(s))
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| "\u{2014}".to_owned())
     };

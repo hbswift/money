@@ -187,7 +187,7 @@ fn pair_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         let (desc, signed_text) = match sp {
             Some(sp) => {
                 let sign = if sp.amount.is_positive() { "\u{2212}" } else { "+" };
-                (sp.original_description.clone(), format!("{sign}{}", sp.amount.abs().format(sym)))
+                (sp.display_description(), format!("{sign}{}", sp.amount.abs().format(sym)))
             }
             None => (String::new(), String::new()),
         };

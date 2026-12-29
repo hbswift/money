@@ -12,9 +12,12 @@ Small design and implementation choices worth keeping for the CSV import screens
   source accounts, mappings or drafts. Account confirmation uses `AccountStatus`
   (`AutoConfirmed`, `NeedsConfirmation`, `Chosen`): a new account is auto-confirmed only when
   neither the book nor the picker has an account or pending account with that layout, digitless
-  files that would share a pending account ask too, and Match columns re-suggests once rows are
-  produced unless the person explicitly chose the account. Replacing files in the picker
-  applies removals and additions in one step so decisions on shared rows survive.
+  files that would share a pending account ask too, row-overlap auto-matching requires at least
+  half of the file's rows inside the account's seen date span to match (fewer asks to confirm),
+  and Match columns re-suggests once rows are produced unless the person explicitly chose the
+  account. Replacing files in the picker applies removals and additions in one step so decisions
+  on shared rows survive. Original bank descriptions collapse runs of whitespace when displayed
+  while keeping the stored CSV string verbatim.
 - **Off-thread reading, request ids & persisted row errors:** CSV files are read on the store's
   background thread (`Job::ReadCsvFiles` → `Reply::CsvFilesRead`) with a 20 MiB per-file cap
   and a monotonic `(request_id, epoch)` pair (`PickerState::pending_read`) so late replies from
@@ -26,7 +29,9 @@ Small design and implementation choices worth keeping for the CSV import screens
   detail card is pinned beneath the virtualized `Table`; on short windows (height < 640 pt,
   i.e. 860×560 and 1075×700 at the largest text size), the card keeps its header and action
   buttons pinned while only the middle fields scroll (so buttons are never clipped), and the
-  sticky footer uses small controls to stay on one line. On `Layout::wide()` windows (≥ 1850
+  sticky footer uses small controls to stay on one line. The Transactions table scrolls the
+  selected row into view when selection changes and whenever the table's height changes (such as
+  when a banner appears or the window resizes). On `Layout::wide()` windows (≥ 1850
   pt), the detail card moves into a 460 pt right-hand inspector beside the table. Every detail
   card (`Transactions`, `Merchants`, wide inspector) uses one label column (`72 pt`) and one
   value column (`Category` with `Remember in {book}`, `Pays debt`, `Tags`).

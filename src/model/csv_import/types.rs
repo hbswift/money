@@ -309,7 +309,7 @@ impl RowIdentity {
     }
 }
 
-pub(crate) fn collapse_whitespace(s: &str) -> String {
+pub fn collapse_whitespace(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 

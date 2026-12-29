@@ -390,3 +390,99 @@ fn worked_book_rules_label_lantern_market_as_rule_and_picker_prefers_purchase_sa
     let tree = rt.accessibility_json();
     assert!(shows_text(&tree, "PINE CAFE #02"), "picker sample must prefer purchase over card payment");
 }
+
+#[test]
+fn display_collapses_padded_bank_descriptions_without_changing_stored_text() {
+    // 1. Picker preview collapses padded Amex description while preserving stored text.
+    let (data, ..) = worked_book();
+    let mut app = App::scene(data, Route::Expenses);
+    app.open_csv_import(false);
+    if let Some(p) = &mut app.import.picker {
+        let amex = include_bytes!("../model/csv_import/fixtures/amex_credit.csv");
+        let id = super::scene_data::stage_bytes(p, "activity.csv", amex, &app.data, day(11, 20));
+        p.selected = Some(id);
+    }
+    let stored_sample = app
+        .import
+        .picker
+        .as_ref()
+        .unwrap()
+        .files[0]
+        .parse_result
+        .as_ref()
+        .unwrap()
+        .rows[0]
+        .original_description
+        .clone();
+    assert!(stored_sample.contains("     "), "fixture row must keep original spaces");
+    let mut rt = boxed_runtime(app);
+    rt.frame(0.0);
+    frames(&mut rt, 3);
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "QUILL FUEL 88 ASHFORD NY"), "picker sample must collapse spaces");
+    assert!(!shows_text(&tree, "QUILL FUEL 88     ASHFORD"), "picker sample must not show padding");
+
+    // 2. Detail card, Merchants view, and Transfer pair dialog also collapse spaces while storing raw text.
+    let mut data2 = Data::new_file();
+    let card = data2.add_source_account("Card", SourceKind::CreditCard, Some("3102".into()), None);
+    let padded_shop = "QUARTZ HARDWARE    PORTLAND      OR";
+    let padded_xfer = "CARD AUTOPAY       ONLINE        WEB";
+    data2.start_or_add_import_draft(
+        vec![crate::model::csv_import::FileInput {
+            name: "card.csv".into(),
+            source_account: card,
+            rows: vec![
+                crate::model::csv_import::ParsedRow {
+                    line: 2,
+                    date: day(11, 14),
+                    payee: "Quartz Hardware".into(),
+                    original_description: padded_shop.into(),
+                    amount: crate::model::Money::from_cents(2450),
+                    bank_category: None,
+                    statement_kind: crate::model::csv_import::StatementKind::Purchase,
+                },
+                crate::model::csv_import::ParsedRow {
+                    line: 3,
+                    date: day(11, 15),
+                    payee: "Card payment".into(),
+                    original_description: padded_xfer.into(),
+                    amount: crate::model::Money::from_cents(-50000),
+                    bank_category: None,
+                    statement_kind: crate::model::csv_import::StatementKind::CardPayment,
+                },
+            ],
+            errors: vec![],
+        }],
+        day(11, 20),
+    );
+    let mut app2 = App::scene(data2, Route::Expenses);
+    app2.import.open = true;
+    app2.sync_import_selection();
+    let shop_id = app2.import_draft().unwrap().rows[0].id;
+    let xfer_id = app2.import_draft().unwrap().rows[1].id;
+    let mut rt2 = boxed_runtime(app2);
+    rt2.frame(0.0);
+    frames(&mut rt2, 3);
+    let t_detail = rt2.accessibility_json();
+    assert!(shows_text(&t_detail, "QUARTZ HARDWARE PORTLAND OR"), "detail card must collapse spaces");
+    assert!(!shows_text(&t_detail, "QUARTZ HARDWARE    PORTLAND"));
+
+    rt2.update(move |s, _| {
+        s.import.view = super::ImportView::Merchants;
+        s.select_import_row(shop_id, true);
+    });
+    frames(&mut rt2, 3);
+    let t_merch = rt2.accessibility_json();
+    assert!(shows_text(&t_merch, "QUARTZ HARDWARE PORTLAND OR"), "merchants row must collapse spaces");
+    assert!(!shows_text(&t_merch, "QUARTZ HARDWARE    PORTLAND"));
+
+    rt2.update(move |s, _| s.import.pair_row = Some(xfer_id));
+    frames(&mut rt2, 3);
+    let t_pair = rt2.accessibility_json();
+    assert!(shows_text(&t_pair, "CARD AUTOPAY ONLINE WEB"), "transfer pair dialog must collapse spaces");
+    assert!(!shows_text(&t_pair, "CARD AUTOPAY       ONLINE"));
+
+    let draft = rt2.state.import_draft().unwrap();
+    assert_eq!(draft.files[0].rows[0].original_description, padded_shop);
+    assert_eq!(draft.files[0].rows[1].original_description, padded_xfer);
+}

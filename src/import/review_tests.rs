@@ -421,3 +421,77 @@ fn draft_strip_recomputes_after_book_change_and_empty_spending_shows_import_csv(
     frames(&mut rt_empty, 3);
     assert!(rt_empty.state.import.picker.is_some());
 }
+
+#[test]
+fn selected_row_stays_in_view_at_860x560_and_when_list_height_changes() {
+    let rect_of = |rt: &rune::Runtime<App>, key: &str| {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some(key))
+            .map(|e| e.rect)
+            .unwrap_or_else(|| panic!("missing element {key}"))
+    };
+    let assert_selected_visible = |rt: &rune::Runtime<App>, label: &str| {
+        let sel = rt.state.import.selected.expect("selected row");
+        let tbl = rect_of(rt, "import/transactions/table");
+        let row = rect_of(rt, &super::copy::row_key(sel));
+        let body_top = tbl[1] + 33.0;
+        let body_bot = tbl[1] + tbl[3];
+        assert!(
+            row[1] >= body_top - 1.0 && row[1] + row[3] <= body_bot + 1.0,
+            "{label}: selected row {row:?} must stay inside table body y=[{body_top}..{body_bot}] (table {tbl:?})"
+        );
+    };
+
+    // 1. At 860x560 with an overlap banner (row 1 = East Pier Pharmacy selected), it must be in view.
+    let (mut data, accts, _) = worked_book();
+    let mut inputs = super::scene_data::worked_inputs(accts);
+    let mut overlap = inputs[0].clone();
+    overlap.name = "Chase4821_Overlap.csv".into();
+    overlap.rows.truncate(3);
+    inputs.push(overlap);
+    data.start_or_add_import_draft(inputs, day(11, 20));
+    let mut app = App::scene(data, Route::Expenses);
+    app.import.open = true;
+    app.sync_import_selection();
+    let mut rt = Box::new(
+        crate::rune_app()
+            .init(move || app)
+            .headless_runtime((860.0, 560.0), rune::Env::new(false, 1.0)),
+    );
+    rt.frame(0.0);
+    frames(&mut rt, 12);
+    assert_selected_visible(&rt, "initial 860x560 with overlap banner");
+
+    // 2. Selecting a row further down while at 860x560 scrolls it into view.
+    let northstar = find_desc(&rt.state, "NORTHSTAR STUDIO PAYROLL");
+    rt.update(move |s, _| s.select_import_row(northstar, true));
+    frames(&mut rt, 12);
+    assert_selected_visible(&rt, "after selecting distant row at 860x560");
+
+    // 3. Starting taller where row 3 (Cedar Fiber) is visible without scrolling, then shrinking
+    //    the list (banner appears + shorter window) keeps Cedar Fiber in view.
+    let (app2, _) = worked_app(true);
+    let cedar = find_desc(&app2, "CEDAR FIBER WEB PAY");
+    let mut rt2 = Box::new(
+        crate::rune_app()
+            .init(move || app2)
+            .headless_runtime((860.0, 760.0), rune::Env::new(false, 1.0)),
+    );
+    rt2.frame(0.0);
+    frames(&mut rt2, 6);
+    rt2.update(move |s, _| s.select_import_row(cedar, true));
+    frames(&mut rt2, 6);
+    assert_selected_visible(&rt2, "Cedar Fiber at 860x760");
+    rt2.update(|s, _| {
+        s.import.recheck = Some(crate::model::csv_import::PostRecheck {
+            to_review: 1,
+            invalidated: Vec::new(),
+            newly_flagged: Vec::new(),
+            changes: vec!["1 row\u{2019}s matched bill changed.".into()],
+        });
+    });
+    rt2.set_viewport((860.0, 560.0), 1.0);
+    frames(&mut rt2, 12);
+    assert_selected_visible(&rt2, "Cedar Fiber after banner + resize to 860x560");
+}

@@ -37,10 +37,30 @@ pub fn view(
         .then(|| s.import.selected.and_then(|id| visible.iter().copied().find(|r| r.id == id)))
         .flatten();
 
+    let reveal_marker = (multi_count <= 1)
+        .then(|| s.import.selected.filter(|id| ids.contains(id)))
+        .flatten()
+        .map(|id| {
+            rune::el()
+                .key(format!("import/transactions/reveal-{}", id.0))
+                .size(0.0, 0.0)
+                .a11y_hidden()
+                .on_mount(move |_: &mut App, tx: &mut Tx| {
+                    tx.scroll_into_view_in("import/transactions/table", row_key(id));
+                    tx.live_only();
+                })
+        });
+
     if layout.wide() && let Some(r) = selected_row {
         let side_w = 460.0;
         let table_w = (layout.width - side_w - 20.0).max(600.0);
-        let table_el = table(s, k, draft, &ids, table_w);
+        let table_slot = col()
+            .w(0.0)
+            .grow(1.0)
+            .h_full()
+            .min_h(0.0)
+            .child(table(s, k, draft, &ids, table_w).w_full().grow(1.0).min_h(0.0))
+            .children(reveal_marker);
         let detail_el = super::detail::card(s, k, layer, draft, r, false, true)
             .w(side_w)
             .max_h_full();
@@ -51,12 +71,17 @@ pub fn view(
             .min_h(0.0)
             .gap(20.0)
             .items_start()
-            .child(table_el.w(0.0).grow(1.0).h_full().min_h(0.0))
+            .child(table_slot)
             .child(detail_el);
     }
 
-    let table_el = table(s, k, draft, &ids, layout.width);
     let compact = layout.height < 640.0;
+    let table_slot = col()
+        .w_full()
+        .grow(1.0)
+        .min_h(if compact { 76.0 } else { 120.0 })
+        .child(table(s, k, draft, &ids, layout.width).w_full().grow(1.0).min_h(0.0))
+        .children(reveal_marker);
     let detail_el = selected_row.map(|r| super::detail::card(s, k, layer, draft, r, compact, false));
 
     col()
@@ -65,7 +90,7 @@ pub fn view(
         .grow(1.0)
         .min_h(0.0)
         .gap(if compact { 8.0 } else { 10.0 })
-        .child(table_el.grow(1.0).min_h(if compact { 76.0 } else { 120.0 }))
+        .child(table_slot)
         .children(detail_el)
 }
 
@@ -267,14 +292,16 @@ fn table(s: &App, k: &Kit, draft: &ImportReview, ids: &[ImportRowId], width: f32
             ),
         }
     })
-    .on_select(|s: &mut App, id: &str, _: &mut Tx| {
+    .on_select(|s: &mut App, id: &str, tx: &mut Tx| {
         if let Some(rid) = parse_row_key(id) {
             s.select_import_row(rid, true);
+            s.reveal_selected_import_row(tx);
         }
     })
-    .on_open(|s: &mut App, id: &str, _: &mut Tx| {
+    .on_open(|s: &mut App, id: &str, tx: &mut Tx| {
         if let Some(rid) = parse_row_key(id) {
             s.select_import_row(rid, true);
+            s.reveal_selected_import_row(tx);
         }
     })
     .row({
@@ -292,4 +319,16 @@ fn table(s: &App, k: &Kit, draft: &ImportReview, ids: &[ImportRowId], width: f32
     })
     .scroll_bar(true)
     .build(s, k)
+    .chain_on_layout_tx(|s: &mut App, rect: [f32; 4], tx: &mut Tx| {
+        let h = rect[3];
+        if (h - s.import.table_height).abs() > 0.5 {
+            s.import.table_height = h;
+            s.reveal_selected_import_row(tx);
+            tx.live_only();
+        }
+    })
+    .on_unmount(|s: &mut App, tx: &mut Tx| {
+        s.import.table_height = 0.0;
+        tx.live_only();
+    })
 }
