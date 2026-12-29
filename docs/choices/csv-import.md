@@ -17,18 +17,25 @@ Small design and implementation choices worth keeping for the CSV import screens
   mapping is not used and Match columns opens with the Date order control shown and the file's
   own order chosen; confirming stores the date order on that file (`StagedFile::date_order_override`)
   while leaving the account's saved columns alone so two files of one account with different date
-  orders never loop. Cancelling or pressing Escape before entering Review writes nothing.
-  When a file detected as Amex is assigned to a non-Amex account that already has its own columns
-  for `Date,Description,Amount`, the picker uses those columns (`PickerState::effective_detected`)
-  and does not add `Builtin(AmexCredit)` to the account. An unfamiliar file whose kind isn't
-  known never auto-matches an account by digits alone, and whenever a new account's kind is only
-  a guess (neither layout nor file name names it) the picker asks with the Account kind control
-  in view. Amex's `Date,Description,Amount` headings match symmetrically across saved and staged
-  accounts whichever side is unfamiliar, always asking for confirmation. **Change columns** is
-  offered only once the file's account is confirmed, and the picker's main button reads **Review
-  transactions** until an unfamiliar file's account is confirmed and Match columns actually
-  applies. Match columns starts single signed amount columns on **Charges are negative** for
-  checking and savings accounts. Replacing files in the picker applies removals and additions in
+  orders never loop, and later opening **Change columns** on a file that has its own date order
+  still keeps the account's saved date order intact. Cancelling or pressing Escape before entering
+  Review writes nothing.
+  When a file detected as Amex is assigned to a Checking/Savings account or a non-Amex account
+  that already has its own columns for `Date,Description,Amount`, the picker treats it as
+  unfamiliar (`PickerState::effective_detected`), uses those columns or opens Match columns, and
+  does not add `Builtin(AmexCredit)` to the account; changing a new account's kind drops
+  incompatible built-in layouts and re-reads all of its files (`reparse_account_files`).
+  Conversely, on an account that already has `Builtin(AmexCredit)`, once the account is confirmed
+  any file with Amex's `Date,Description,Amount` headings is read as Amex directly without
+  opening Match columns, marks or not. An unfamiliar file whose kind isn't known never
+  auto-matches an account by digits alone, and whenever a new account's kind is only a guess
+  (neither layout nor file name names it — including when choosing **New account…** from the
+  dropdown) the picker asks with the Account kind control in view. Amex's `Date,Description,Amount`
+  headings match symmetrically across saved and staged accounts whichever side is unfamiliar,
+  always asking for confirmation. **Change columns** is offered only once the file's account is
+  confirmed, and the picker's main button reads **Review transactions** until an unfamiliar file's
+  account is confirmed and Match columns actually applies. Match columns starts single signed
+  amount columns on **Charges are negative** for checking and savings accounts. Replacing files in the picker applies removals and additions in
   one step so decisions on shared rows survive. Original bank descriptions collapse runs of
   whitespace when displayed while keeping the stored CSV string verbatim.
 - **Off-thread reading, request ids & persisted row errors:** CSV files are read on the store's
@@ -46,12 +53,18 @@ Small design and implementation choices worth keeping for the CSV import screens
   (`Ui::reset_all` clears that too when another book opens). Unapplied category
   (`detail_cat_pick`) and Remember (`detail_remember`) choices live only in the open card and
   clear whenever selection moves or a row's state changes; otherwise the controls reflect the
-  row's live state and the draft's pending rules. Typed single-row and bulk tag text commits in
-  the single selection-change path (`App::set_import_selection`), when closing details
-  (`App::close_import_detail`), before any review/bulk step (`App::run_import_step`), when
-  leaving the review (`App::leave_import_draft`, which always lands on Spending where the Saved
-  draft strip lives), and where the app hands over unsaved edits before quitting, locking,
-  switching books, or exporting (`App::finish_forecast_inputs`). Rows with a reversible choice
+  row's live state and the draft's pending rules. Typed single-row and bulk tag text belongs to
+  the row(s) selected when it was typed (`detail_tags_row` and `bulk_tags_rows`), committing to
+  those rows before any selection change (`App::set_import_selection`, table keyboard preview,
+  filters, tab switch, or bulk Clear), when closing details (`App::close_import_detail`), before
+  any review/bulk step (`App::run_import_step`), when leaving the review
+  (`App::leave_import_draft`, which always lands on Spending where the Saved draft strip lives),
+  and where the app hands over unsaved edits before quitting, locking, switching books, or
+  exporting (`App::finish_forecast_inputs`). When either tag field holds an invalid tag and the
+  field is about to disappear (selection move, card close, filter/tab change, or leaving review),
+  the move or close does not happen and the inline error stays visible where it was typed; on
+  quit, lock, and book switch (`App::finish_import_tags_discarding_invalid`), valid tags commit
+  and invalid text is dropped so those actions are never blocked. Rows with a reversible choice
   (Add as refund, Add separately, Confirm income, or a transfer/duplicate override) show **Undo**
   (calling `ReviewAction::Restore`), also after Skip and Restore. Deposits treated as income
   keep their `+` sign and income colour in every state (including matched receipts and scheduled
