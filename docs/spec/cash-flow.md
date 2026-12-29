@@ -9,7 +9,9 @@ positive amount, source, note) against every logged bill once over Cash flow's o
 (with a lasting `From schedule` chip on automatically recorded ones, a source filter, two
 recent entries to reuse, and a temporary `Just recorded` review batch; the list shows nine at
 the default size, and as many as fit a taller window with the note under it). A month's bill
-links open Expenses with the bill list in view. **Schedules** manages recurring income rules (`Daily` through `Yearly`, `Twice a month`, and
+links open Expenses with the bill list in view. Choose dates previews how many entries and
+bills the dates hold; an end date before the start shows Expenses' error notice instead, and an
+unfinished date shows neither. **Schedules** manages recurring income rules (`Daily` through `Yearly`, `Twice a month`, and
 month-end `Last day`, starting today or later, optionally filled from Pay in New or Edit
 schedule) and lists upcoming occurrences with per-occurrence `Change`, `Skip once`,
 `Restore` and `Undo`; a schedule filled from Pay remembers which person and Pay figure were
