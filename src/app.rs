@@ -305,7 +305,7 @@ impl App {
         // month, Holdings on its list, Goals on its list. (What opens a page sets it after.)
         self.set_expenses_view(crate::expenses::View::Spending);
         if self.import.open {
-            let _ = self.leave_import_draft();
+            self.leave_import_draft();
         }
         self.set_cashflow_view(crate::cashflow::View::Months);
         self.networth.portfolio.group = None;

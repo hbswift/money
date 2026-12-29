@@ -31,6 +31,23 @@ pub fn tidy_tag(typed: &str) -> Result<Option<String>, String> {
     Ok(Some(tag))
 }
 
+/// Caps each comma-separated part of `typed` to [`MAX_TAG_LEN`] characters (never bytes, and never
+/// cutting a pasted list of several tags as a whole) so every part fits [`tidy_tag`].
+pub fn cap_tag_parts(typed: &str) -> String {
+    typed
+        .split(',')
+        .map(|part| {
+            let trimmed = part.trim_start();
+            let lead = part.len() - trimmed.len();
+            match trimmed.char_indices().nth(MAX_TAG_LEN) {
+                Some((end, _)) => &part[..lead + end],
+                None => part,
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
 /// What a bill's tag field offers for what is being typed: the book's tags that match, and
 /// whether the typed text itself would be a new tag.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

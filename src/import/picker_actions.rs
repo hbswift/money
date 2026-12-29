@@ -17,6 +17,7 @@ impl App {
             return;
         }
         self.close_menus();
+        self.flush_typed_import_tags();
         let mut picker = PickerState { from_review, ..PickerState::default() };
         if let Some(draft) = &self.data.import.draft {
             for f in &draft.files {

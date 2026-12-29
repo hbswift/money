@@ -210,16 +210,18 @@ impl App {
             Step::Tags => self.clear_tag_filter(),
             Step::SpendingDrill => self.leave_drill(tx),
             Step::ImportMultiSelect => self.clear_import_multi_select(),
-            Step::ImportDetail => { self.close_import_detail(); }
-            Step::ImportBucket => if self.flush_typed_import_tags() {
+            Step::ImportDetail => self.close_import_detail(),
+            Step::ImportBucket => {
+                self.flush_typed_import_tags();
                 self.import.filter.bucket = None;
                 self.sync_import_selection();
             }
-            Step::ImportAccount => if self.flush_typed_import_tags() {
+            Step::ImportAccount => {
+                self.flush_typed_import_tags();
                 self.import.filter.account = None;
                 self.sync_import_selection();
             }
-            Step::ImportReview => { self.leave_import_draft(); }
+            Step::ImportReview => self.leave_import_draft(),
             Step::ReminderSearch => self.expenses.suggest_search = Default::default(),
             Step::ReminderStatus => self.expenses.reminder_filter = Default::default(),
             Step::IncomeSource => self.show_all_income_sources(),
