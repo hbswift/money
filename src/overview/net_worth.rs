@@ -19,9 +19,9 @@ const PART: TextStyle = theme::body(16.5, 630.0, 22.0);
 const CHART_H: f32 = 169.0;
 
 /// The net worth block, or what to do first when there is nothing to show yet.
-pub fn block(s: &App, k: &Kit, layout: crate::ui::Layout) -> El {
+pub fn block(s: &App, k: &Kit, layout: crate::ui::Layout, needs_accounts: bool) -> El {
     let d = &s.data;
-    if d.active_accounts().next().is_none() && d.snapshots.is_empty() {
+    if needs_accounts {
         return prompt(
             k,
             "Add your accounts",

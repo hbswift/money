@@ -161,6 +161,8 @@ fn a_new_file_gets_the_welcome_and_the_first_step() {
     let mut rt = open(Data::new_file());
     let tree = rt.accessibility_json();
     assert!(has(&tree, "overview/welcome"));
+    assert!(shows_text(&tree, "today's balance"));
+    assert!(shows_text(&tree, "missing balances"));
     for words in ["Home is a new, empty book", "Add accounts", "Record balances", "Log bills", "First, add Home's accounts", "Home.json"] {
         assert!(shows_text(&tree, words), "{words}");
     }
@@ -484,4 +486,15 @@ fn a_change_badge_that_falls_back_to_an_amount_reading_zero_is_no_change() {
         }
         assert!(shows_text(&rt.accessibility_json(), "No change $0"));
     }
+}
+
+#[test]
+fn the_toolbar_opens_add_account_when_only_bills_exist() {
+    let mut rt = open(scenes::bills_only());
+    assert!(rt.find("overview/update-balances").is_none());
+    rt.click("overview/add-account");
+    rt.physical_input(rune::PhysicalInput::Modifiers(rune::Mods::NONE));
+    frames(&mut rt, 3);
+    assert!(rt.state.networth.add.is_some());
+    assert_eq!(rt.state.unlanded, 0);
 }

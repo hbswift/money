@@ -50,18 +50,23 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, _layer: &mut Vec<El>) -> Screen 
     let d = &s.data;
     let add_bill = buttons::secondary("Add bill").icon(&icons::PLUS).on_press(crate::menu::add_bill).build(k).key("overview/add-bill");
     let bar = TopBar::new("Overview").subtitle(s.today.short()).action(add_bill);
-    if d.accounts.is_empty() && d.bills.is_empty() {
-        let add = buttons::primary("Add account").icon(&icons::PLUS).on_press(crate::menu::add_account).build(k).key("overview/add-account");
-        return bar.action(add).over(welcome::view(s, k, layout));
+    let needs_accounts = d.active_accounts().next().is_none() && d.snapshots.is_empty();
+    let first_account = needs_accounts && d.accounts.is_empty();
+    let primary = if first_account {
+        buttons::primary("Add account").icon(&icons::PLUS).on_press(crate::menu::add_account).build(k).key("overview/add-account")
+    } else {
+        buttons::primary("Update balances").on_press(crate::menu::update_balances).build(k).key("overview/update-balances")
+    };
+    let bar = bar.action(primary);
+    if first_account && d.bills.is_empty() {
+        return bar.over(welcome::view(s, k, layout));
     }
-    let update = buttons::primary("Update balances").on_press(crate::menu::update_balances).build(k).key("overview/update-balances");
-    let bar = bar.action(update);
     let mut blocks = Vec::new();
     blocks.extend(crate::books::note::view(s, k));
     if let Some(reminder) = net_worth::stale_reminder(s, k) {
         blocks.push(reminder);
     }
-    blocks.push(net_worth::block(s, k, layout));
+    blocks.push(net_worth::block(s, k, layout, needs_accounts));
     blocks.push(tiles::row_of_tiles(s, k, layout.width + crate::ui::theme::PAGE_PAD * 2.0 < 820.0, layout));
     blocks.extend(month::view(s, k, layout.width));
     blocks.extend(lists::view(s, k, layout));
