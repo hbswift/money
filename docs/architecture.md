@@ -164,15 +164,14 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
                        payee.rs (conservative tidying), filename.rs (last-four and kind
                        hints), types.rs (source accounts, merchant rules, handled rows, row
                        identity, source-account suggestion), state.rs (row state enum, labels,
-                       reasons, user decisions), categories.rs (rule / past-payee / bank
-                       category suggestions), transfers.rs (cross-account transfer pairing),
-                       bipartite.rs (name ranking and min-cost max-cardinality / large-cluster
-                       assignment), matching.rs (indexed bill duplicate and deposit/schedule
-                       matching), recompute.rs (decision validation and state resolution),
-                       review.rs (`ImportReview`, overlap collapse, recompute), preview.rs
-                       (filters, counts, merchant groups, posting preview), actions.rs &
-                       actions_edit.rs (`ReviewAction` step function), fixtures/ (fictional
-                       Chase/Amex CSVs), *_tests.rs                                      (csv)
+                       reasons, user decisions, debt links), categories.rs (rule / past-payee /
+                       bank category and Pays-debt suggestions), transfers.rs (cross-account
+                       transfer pairing), matching.rs (indexed bill duplicate and
+                       deposit/schedule matching with payee similarity ranking), recompute.rs
+                       (decision validation and state resolution), review.rs (`ImportReview`,
+                       overlap collapse, recompute), preview.rs (filters, counts, merchant
+                       groups, posting preview), actions.rs & actions_edit.rs (`ReviewAction`
+                       step function), fixtures/ (fictional Chase/Amex CSVs), *_tests.rs (csv)
   household.rs         the designed household (Home on Nov 20, 2026: 505 bills with 72 loan
                        bills linked, 7 reminders, 34 receipts, 2026 budgets) and its variants
   tax_tables/          bundled income tax tables, used by Pay (pay_tax.rs): mod.rs (the API and the
