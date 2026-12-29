@@ -294,7 +294,7 @@ fn table(s: &App, k: &Kit, ids: &[BillId], width: f32, layout: crate::ui::Layout
     let kit = k.clone();
     let chosen = theme::selected_inks(k);
     let picked = selected(s, ids);
-    let revealed_idx = s.expenses.reveal_bill
+    let picked_idx = picked
         .and_then(|id| rows.iter().position(|&j| d.bills.get(j).is_some_and(|b| b.id == id)));
     let symbol = s.symbol().to_owned();
     let (cells, ids_of) = (rows.clone(), rows);
@@ -382,7 +382,7 @@ fn table(s: &App, k: &Kit, ids: &[BillId], width: f32, layout: crate::ui::Layout
     .build(s, k)
     .h(height);
     let peek = style.header_height + style.row_height * count.min(3) as f32 + 2.0;
-    let (sel_y, sel_h) = revealed_idx.map_or((0.0, 0.0), |idx| {
+    let (sel_y, sel_h) = picked_idx.map_or((0.0, 0.0), |idx| {
         let scroll_y = (idx.min(count.saturating_sub(visible)) as f32) * style.row_height;
         (style.header_height + idx as f32 * style.row_height - scroll_y, style.row_height + 2.0)
     });

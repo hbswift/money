@@ -22,12 +22,14 @@ fn wide(mut app: App, size: (f32, f32)) -> Runtime<App> {
 }
 
 /// Where everything of Spending's is in the window: the list's header, rows and hint, and the
-/// figures and charts around it. (Rows below the table's edge are mounted as they are needed.)
+/// figures and charts around it. (Rows below the table's edge are mounted as they are needed,
+/// and the marker Show bill scrolls to has no width and follows the selected bill.)
 fn places(rt: &Runtime<App>) -> Vec<(String, [f32; 4])> {
     let table = rect(rt, "expenses/bills/table");
     let row = |k: &str| k.starts_with("bill-") || k.starts_with("expenses/bills/open-");
     rt.elements().into_iter().filter(|e| !e.exiting)
         .filter_map(|e| Some((e.key?, e.rect)))
+        .filter(|(k, _)| k != "expenses/bills/selected")
         .filter(|(k, r)| if row(k) { r[1] < table[1] + table[3] } else { k.starts_with("expenses/") })
         .collect()
 }

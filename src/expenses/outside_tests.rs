@@ -213,6 +213,23 @@ fn add_outside_bill_via_ui(rt: &mut Runtime<App>, category: Option<crate::model:
     rt.settle_all();
 }
 
+/// Another month's bills from Cash flow: dates that leave the bill out again.
+fn assert_gone_for_good(rt: &mut Runtime<App>, month: Date, label: &str) {
+    rt.update(move |s, tx| {
+        s.navigate(Route::CashFlow);
+        s.cashflow.month = Some(month);
+        s.land_switch(tx);
+    });
+    frames(rt, 4);
+    rt.update(|_, tx| tx.scroll_into_view_in("cashflow/month-dialog", "cashflow/month-detail/bills"));
+    frames(rt, 3);
+    rt.click("cashflow/month-detail/bills");
+    frames(rt, 4);
+    rt.settle_all();
+    assert!(rt.state.expenses.drill.is_some(), "{label}: another month's bills are open");
+    assert!(node(&rt.accessibility_json(), "expenses/outside").is_none(), "{label}: must not come back");
+}
+
 #[test]
 fn outside_notice_clears_when_period_includes_bill_and_stays_when_not() {
     // 1. Leaving a budget's bills by Escape, back link, or tab restores 2026 (includes today's bill).
@@ -247,7 +264,7 @@ fn outside_notice_clears_when_period_includes_bill_and_stays_when_not() {
         let tree = rt.accessibility_json();
         assert!(node(&tree, "expenses/outside").is_none(), "{exit}: notice must go on 2026");
         assert!(!shows_text(&tree, "Bill added outside this period."), "{exit}: {tree}");
-        assert!(rt.state.expenses.outside.is_none(), "{exit}: cleared in state");
+        assert!(rt.state.outside_bill().is_none(), "{exit}: cleared in state");
 
         // Opening another past month drill later must not resurrect the cleared notice.
         rt.click("expenses/view/segment1");
@@ -321,6 +338,7 @@ fn outside_notice_clears_when_period_includes_bill_and_stays_when_not() {
         frames(&mut rt, 4);
         rt.settle_all();
         assert!(node(&rt.accessibility_json(), "expenses/outside").is_none(), "Nov 2026 drill includes Nov 20, 2026");
+        assert_gone_for_good(&mut rt, day(2026, 9, 1), "a drill that included it");
     }
 
     // 4. Editing the bill's date into the shown period, or deleting it, clears the notice too.
@@ -344,6 +362,9 @@ fn outside_notice_clears_when_period_includes_bill_and_stays_when_not() {
         rt.click("expenses/bill/submit");
         frames(&mut rt, 4);
         assert!(node(&rt.accessibility_json(), "expenses/outside").is_none(), "edited into period clears notice");
+        assert_gone_for_good(&mut rt, day(2026, 8, 1), "edited into the period");
+        rt.update(|s, _| s.set_spending_period(Choice::Dates(Period { from: day(2026, 9, 1), to: day(2026, 9, 30) })));
+        frames(&mut rt, 4);
 
         add_outside_bill_via_ui(&mut rt, Some(gas), Some(day(2026, 10, 6)), "23");
         let id = rt.state.expenses.outside.expect("outside set again");
@@ -353,5 +374,6 @@ fn outside_notice_clears_when_period_includes_bill_and_stays_when_not() {
         rt.click("expenses/delete-bill/confirm");
         frames(&mut rt, 4);
         assert!(node(&rt.accessibility_json(), "expenses/outside").is_none(), "deleting the bill clears notice");
+        assert_gone_for_good(&mut rt, day(2026, 8, 1), "deleted");
     }
 }
