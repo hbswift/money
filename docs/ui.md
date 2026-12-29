@@ -62,7 +62,7 @@ in place when a value is unavailable.
 
 - Use `buttons::back` for return navigation. Name the destination and keep the full 32-point
   hit area. `TopBar::back` aligns the chevron with the page. Use `buttons::BACK_EDGE` for a
-  return link that starts an inline row.
+  return link that starts an inline row and `buttons::BACK_END` for one that ends it.
 - Build every segmented control with `theme::segments(k)`. Tabs and form choices share the
   same label style and raised selection. Only view navigation uses `as_tabs`. Keep
   `on_pick_now` so the result of choosing a segment appears immediately.

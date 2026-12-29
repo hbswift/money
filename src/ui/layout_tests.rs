@@ -468,7 +468,7 @@ fn trailing_back_links_align_with_the_table_right_edge_and_wrap_cleanly() {
             assert_eq!(all[index].rect[3], 32.0, "{scene} at {size:?}");
             let label_right = label.rect[0] + label.rect[2];
             let edge = lower[0] + lower[2];
-            assert!((label_right - edge).abs() <= 2.5, "{scene} at {size:?}: label ends at {label_right}, edge {edge}");
+            assert!((label_right - edge).abs() < 0.6, "{scene} at {size:?}: label ends at {label_right}, edge {edge}");
         }
     }
     // With a long payee name at 860x560, the back link keeps its hit area and never overlaps the chip.
