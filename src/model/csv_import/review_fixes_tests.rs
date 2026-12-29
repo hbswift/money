@@ -236,3 +236,149 @@ fn pays_debt_suggested_from_consistent_history_and_can_be_cleared() {
     assert_eq!(rev.row(mort_row).unwrap().debt, None);
     assert_eq!(rev.row(mort_row).unwrap().state.bucket(), RowBucket::Ready);
 }
+
+#[test]
+fn transfers_do_not_take_decided_row_or_unmarked_credit_card_charge() {
+    let today = d(2026, 11, 20);
+    let data = Data::new_file();
+    let transport = cat_id(&data, "Transport");
+    let card_a = SourceAccountId(1);
+    let card_b = SourceAccountId(2);
+    let chk = SourceAccountId(3);
+    let accounts = vec![
+        SourceAccount { id: card_a, name: "Card A".into(), kind: SourceKind::CreditCard, last_four: None, layout: None },
+        SourceAccount { id: card_b, name: "Card B".into(), kind: SourceKind::CreditCard, last_four: None, layout: None },
+        SourceAccount { id: chk, name: "Checking".into(), kind: SourceKind::Checking, last_four: None, layout: None },
+    ];
+    let ctx = ReviewContext { data: &data, source_accounts: &accounts, rules: &[], handled: &[], today };
+
+    // 1. Unmarked money-out charge on a mapped credit card must never pair with another card's payment.
+    let rev = ImportReview::new(
+        vec![
+            FileInput {
+                name: "card_a.csv".into(),
+                source_account: card_a,
+                rows: vec![parsed(2, d(2026, 11, 17), "Quill Fuel", 4123, StatementKind::Unknown)],
+                errors: vec![],
+            },
+            FileInput {
+                name: "card_b.csv".into(),
+                source_account: card_b,
+                rows: vec![parsed(2, d(2026, 11, 18), "Payment Thank You", -4123, StatementKind::CardPayment)],
+                errors: vec![],
+            },
+        ],
+        &ctx,
+    );
+    assert_eq!(rev.rows[0].state.bucket(), RowBucket::ToReview);
+    assert_eq!(
+        rev.rows[1].state,
+        RowState::Skipped(SkipReason::Transfer { counterpart: None, other_account: None })
+    );
+
+    // 2. A decided checking row must not be taken by a card payment added later; the payment stands alone.
+    let mut rev2 = ImportReview::new(
+        vec![FileInput {
+            name: "chk.csv".into(),
+            source_account: chk,
+            rows: vec![parsed(2, d(2026, 11, 17), "Quill Fuel", 4123, StatementKind::Unknown)],
+            errors: vec![],
+        }],
+        &ctx,
+    );
+    let chk_row = rev2.rows[0].id;
+    rev2.step(ReviewAction::SetCategory { row: chk_row, category: transport, remember_rule: false }, &ctx).unwrap();
+    rev2.add_files(
+        vec![FileInput {
+            name: "card_b.csv".into(),
+            source_account: card_b,
+            rows: vec![parsed(2, d(2026, 11, 18), "Payment Thank You", -4123, StatementKind::CardPayment)],
+            errors: vec![],
+        }],
+        &ctx,
+    );
+    assert_eq!(rev2.row(chk_row).unwrap().state.category(), Some(transport));
+    assert_eq!(
+        rev2.rows[1].state,
+        RowState::Skipped(SkipReason::Transfer { counterpart: None, other_account: None })
+    );
+}
+
+#[test]
+fn payment_services_never_take_category_from_history_unless_rule_exists() {
+    let today = d(2026, 11, 20);
+    let mut data = Data::new_file();
+    let groceries = cat_id(&data, "Groceries");
+    let other = cat_id(&data, "Other");
+    for name in ["Venmo", "PayPal", "Zelle", "Cash App"] {
+        data.add_bill(BillInput {
+            date: d(2026, 10, 1),
+            category: groceries,
+            amount: cents(1500),
+            payee: name.into(),
+            note: String::new(),
+            tags: Vec::new(),
+            debt: None,
+        });
+    }
+    let chk = SourceAccountId(1);
+    let accounts = vec![SourceAccount { id: chk, name: "Checking".into(), kind: SourceKind::Checking, last_four: None, layout: None }];
+    let ctx = ReviewContext { data: &data, source_accounts: &accounts, rules: &[], handled: &[], today };
+
+    let rev = ImportReview::new(
+        vec![FileInput {
+            name: "chk.csv".into(),
+            source_account: chk,
+            rows: vec![
+                parsed(2, d(2026, 11, 10), "Venmo", 65025, StatementKind::Unknown),
+                parsed(3, d(2026, 11, 11), "PayPal", 4200, StatementKind::Unknown),
+                parsed(4, d(2026, 11, 12), "Zelle", 12000, StatementKind::Unknown),
+                parsed(5, d(2026, 11, 13), "Cash App", 3100, StatementKind::Unknown),
+            ],
+            errors: vec![],
+        }],
+        &ctx,
+    );
+    for row in &rev.rows {
+        assert_eq!(row.state.bucket(), RowBucket::ToReview, "payment service must not inherit history");
+    }
+
+    // An explicit merchant rule made by the person still applies.
+    let rules = vec![super::MerchantRule { key: "venmo".into(), payee: "Venmo".into(), category: other }];
+    let ctx_rule = ReviewContext { data: &data, source_accounts: &accounts, rules: &rules, handled: &[], today };
+    let rev_rule = ImportReview::new(
+        vec![FileInput {
+            name: "chk.csv".into(),
+            source_account: chk,
+            rows: vec![parsed(2, d(2026, 11, 10), "Venmo", 65025, StatementKind::Unknown)],
+            errors: vec![],
+        }],
+        &ctx_rule,
+    );
+    assert_eq!(rev_rule.rows[0].state.category(), Some(other));
+}
+
+#[test]
+fn restoring_skipped_row_brings_back_choice_made_before_skip() {
+    let today = d(2026, 11, 20);
+    let data = Data::new_file();
+    let other = cat_id(&data, "Other");
+    let chk = SourceAccountId(1);
+    let accounts = vec![SourceAccount { id: chk, name: "Checking".into(), kind: SourceKind::Checking, last_four: None, layout: None }];
+    let ctx = ReviewContext { data: &data, source_accounts: &accounts, rules: &[], handled: &[], today };
+    let mut rev = ImportReview::new(
+        vec![FileInput {
+            name: "chk.csv".into(),
+            source_account: chk,
+            rows: vec![parsed(2, d(2026, 11, 10), "Pine & Row", 2400, StatementKind::Unknown)],
+            errors: vec![],
+        }],
+        &ctx,
+    );
+    let id = rev.rows[0].id;
+    rev.step(ReviewAction::SetCategory { row: id, category: other, remember_rule: false }, &ctx).unwrap();
+    rev.step(ReviewAction::Skip { rows: vec![id] }, &ctx).unwrap();
+    assert_eq!(rev.row(id).unwrap().state, RowState::Skipped(SkipReason::UserSkipped));
+    rev.step(ReviewAction::Restore { row: id }, &ctx).unwrap();
+    assert_eq!(rev.row(id).unwrap().state.category(), Some(other));
+}

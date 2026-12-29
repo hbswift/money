@@ -56,7 +56,9 @@ pub(crate) fn validate_existing_decisions(
         .filter_map(|r| r.scheduled_origin.map(|o| (o, r)))
         .collect();
 
-    for idx in indices {
+    // Pass 1: Skip, UseExistingBill, and explicit UseExistingReceipt choices lock first so
+    // held schedule settlements cannot rely on a receipt another deposit explicitly claimed.
+    for &idx in &indices {
         let row = &rows[idx];
         if settled.contains_key(&row.id) || prior_invalidation.contains_key(&row.id) {
             continue;
@@ -103,22 +105,33 @@ pub(crate) fn validate_existing_decisions(
                         .insert(row.id, RowState::Skipped(SkipReason::MatchedExistingReceipt(*rid)));
                 }
             },
-            Some(UserOutcome::UseScheduledIncome { schedule, nominal, held }) => {
-                validate_scheduled_income(
-                    files,
-                    row,
-                    parsed,
-                    *schedule,
-                    *nominal,
-                    *held,
-                    &receipt_by_origin,
-                    ctx,
-                    locked_income,
-                    settled,
-                    prior_invalidation,
-                );
-            }
             _ => {}
+        }
+    }
+
+    // Pass 2: scheduled income choices (held matches and upcoming/recorded schedule slots).
+    for idx in indices {
+        let row = &rows[idx];
+        if settled.contains_key(&row.id) || prior_invalidation.contains_key(&row.id) {
+            continue;
+        }
+        let Some(parsed) = row_parsed(files, row) else { continue };
+        if let Some(UserOutcome::UseScheduledIncome { schedule, nominal, held }) =
+            &row.decision.action
+        {
+            validate_scheduled_income(
+                files,
+                row,
+                parsed,
+                *schedule,
+                *nominal,
+                *held,
+                &receipt_by_origin,
+                ctx,
+                locked_income,
+                settled,
+                prior_invalidation,
+            );
         }
     }
 }
@@ -163,19 +176,25 @@ fn validate_scheduled_income(
             return;
         };
         let key = crate::model::payees::key(&pm_source);
-        let existing_same = !key.is_empty()
-            && ctx.data.receipts.iter().any(|r| {
-                r.date == pm_date
-                    && r.amount == pm_amount
-                    && crate::model::payees::key(&r.source) == key
-                    && !locked_income.contains(&IncomeCandidateKey::Receipt(r.id))
-            });
-        if !existing_same && (pm_date > ctx.today || receipt_by_origin.contains_key(&origin)) {
+        let existing_same = (!key.is_empty()).then(|| {
+            ctx.data
+                .receipts
+                .iter()
+                .find(|r| {
+                    r.date == pm_date
+                        && r.amount == pm_amount
+                        && crate::model::payees::key(&r.source) == key
+                        && !locked_income.contains(&IncomeCandidateKey::Receipt(r.id))
+                })
+                .map(|r| r.id)
+        }).flatten();
+        if existing_same.is_none() && (pm_date > ctx.today || receipt_by_origin.contains_key(&origin)) {
             prior_invalidation.insert(row.id, InvalidationReason::MatchedScheduleGone);
             return;
         }
         if locked_income.insert(skey) {
-            let state = if existing_same {
+            let state = if let Some(rid) = existing_same {
+                locked_income.insert(IncomeCandidateKey::Receipt(rid));
                 RowState::Skipped(SkipReason::SettleHeldSchedule { schedule, nominal })
             } else {
                 RowState::Ready(ReadyKind::ScheduledIncome { schedule, nominal })

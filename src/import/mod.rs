@@ -32,6 +32,8 @@ mod fixes_tests;
 #[cfg(test)]
 mod picker_tests;
 #[cfg(test)]
+mod review_tests;
+#[cfg(test)]
 mod store_tests;
 #[cfg(test)]
 mod tests;

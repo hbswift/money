@@ -4,6 +4,8 @@ use std::collections::HashSet;
 
 use super::actions::ReviewError;
 use super::actions::StepOutcome;
+use super::actions::can_be_income;
+use super::actions::clear_bill_extras;
 use super::actions::dismiss_current_candidates;
 use super::actions::validate_active_category;
 use super::preview::ReviewFilter;
@@ -83,6 +85,7 @@ impl ImportReview {
                 && (is_category_review(&r.state)
                     || matches!(r.state, RowState::Ready(ReadyKind::Bill { .. })));
             if eligible {
+                r.decision.before_skip = None;
                 r.decision.action = Some(UserOutcome::Bill { category });
                 affected += 1;
             } else {
@@ -224,6 +227,71 @@ impl ImportReview {
         })
     }
 
+    pub(crate) fn step_add_skipped_bill(
+        &mut self,
+        row: ImportRowId,
+        category: Option<CategoryId>,
+        ctx: &ReviewContext<'_>,
+    ) -> Result<StepOutcome, ReviewError> {
+        if let Some(cat) = category {
+            validate_active_category(ctx, cat)?;
+        }
+        let idx = self.find_row(row)?;
+        let parsed = self.parsed(&self.rows[idx]).ok_or(ReviewError::RowNotFound(row))?;
+        if parsed.amount.is_zero() {
+            return Err(ReviewError::ZeroAmountRow);
+        }
+        let r = &mut self.rows[idx];
+        r.decision.allow_already_imported = true;
+        r.decision.allow_transfer_override = true;
+        r.decision.before_skip = None;
+        r.decision.action = Some(match category {
+            Some(cat) => UserOutcome::Bill { category: cat },
+            None => UserOutcome::AddSeparatelyAsBill,
+        });
+        self.recompute(ctx);
+        Ok(StepOutcome { affected: 1, skipped: 0 })
+    }
+
+    pub(crate) fn step_add_skipped_income(
+        &mut self,
+        row: ImportRowId,
+        ctx: &ReviewContext<'_>,
+    ) -> Result<StepOutcome, ReviewError> {
+        let idx = self.find_row(row)?;
+        let parsed = self.parsed(&self.rows[idx]).ok_or(ReviewError::RowNotFound(row))?;
+        if !can_be_income(&self.rows[idx], parsed, ctx) {
+            return Err(ReviewError::NotAnIncomeRow);
+        }
+        let r = &mut self.rows[idx];
+        r.decision.allow_already_imported = true;
+        r.decision.allow_transfer_override = true;
+        clear_bill_extras(r);
+        r.decision.before_skip = None;
+        r.decision.action = Some(UserOutcome::Income);
+        self.recompute(ctx);
+        Ok(StepOutcome { affected: 1, skipped: 0 })
+    }
+
+    pub(crate) fn step_confirm_income(
+        &mut self,
+        row: ImportRowId,
+        ctx: &ReviewContext<'_>,
+    ) -> Result<StepOutcome, ReviewError> {
+        let idx = self.find_row(row)?;
+        let parsed = self.parsed(&self.rows[idx]).ok_or(ReviewError::RowNotFound(row))?;
+        if !can_be_income(&self.rows[idx], parsed, ctx) {
+            return Err(ReviewError::NotAnIncomeRow);
+        }
+        let r = &mut self.rows[idx];
+        dismiss_current_candidates(r);
+        clear_bill_extras(r);
+        r.decision.before_skip = None;
+        r.decision.action = Some(UserOutcome::Income);
+        self.recompute(ctx);
+        Ok(StepOutcome { affected: 1, skipped: 0 })
+    }
+
     fn validate_tag_targets(
         &self,
         ids: &[ImportRowId],
@@ -275,6 +343,7 @@ fn apply_category_to_row(row: &mut ReviewRow, category: CategoryId) {
         }
         _ => {}
     }
+    row.decision.before_skip = None;
     row.decision.action = Some(UserOutcome::Bill { category });
 }
 

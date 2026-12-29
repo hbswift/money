@@ -60,7 +60,7 @@ pub(crate) struct CategoryIndex<'a> {
 }
 
 impl<'a> CategoryIndex<'a> {
-    pub fn build(data: &'a Data, saved_rules: &[MerchantRule], pending_rules: &[MerchantRule]) -> Self {
+    pub fn build(data: &'a Data, saved_rules: &[MerchantRule]) -> Self {
         let mut active_by_key: HashMap<String, Vec<&'a ExpenseCategory>> = HashMap::new();
         for cat in data.active_categories() {
             active_by_key.entry(payees::key(&cat.name)).or_default().push(cat);
@@ -74,17 +74,6 @@ impl<'a> CategoryIndex<'a> {
             let k = payees::key(&r.key);
             if !k.is_empty() && is_active(r.category) {
                 rules.insert(k, r.category);
-            }
-        }
-        for r in pending_rules {
-            let k = payees::key(&r.key);
-            if k.is_empty() {
-                continue;
-            }
-            if is_active(r.category) {
-                rules.insert(k, r.category);
-            } else {
-                rules.remove(&k);
             }
         }
 
@@ -142,7 +131,11 @@ impl<'a> CategoryIndex<'a> {
         statement_kind: StatementKind,
         is_refund: bool,
     ) -> Option<AccountId> {
-        if merchant_key.is_empty() || is_refund || statement_kind == StatementKind::Check {
+        if merchant_key.is_empty()
+            || is_refund
+            || statement_kind == StatementKind::Check
+            || is_payment_service(merchant_key)
+        {
             return None;
         }
         match self.past_debt.get(merchant_key) {
@@ -166,7 +159,7 @@ impl<'a> CategoryIndex<'a> {
             };
         }
 
-        if statement_kind == StatementKind::Check {
+        if statement_kind == StatementKind::Check || is_payment_service(merchant_key) {
             return CategorySuggestion::None { hint: None };
         }
 
@@ -336,6 +329,15 @@ impl<'a> CategoryIndex<'a> {
             _ => None,
         }
     }
+}
+
+fn is_payment_service(merchant_key: &str) -> bool {
+    matches!(merchant_key, "venmo" | "paypal" | "zelle" | "cash app" | "cashapp")
+        || merchant_key.starts_with("venmo ")
+        || merchant_key.starts_with("paypal ")
+        || merchant_key.starts_with("zelle ")
+        || merchant_key.starts_with("cash app ")
+        || merchant_key.starts_with("cashapp ")
 }
 
 fn is_vague_bank_category(key: &str) -> bool {
