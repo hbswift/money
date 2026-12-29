@@ -56,9 +56,10 @@ pub fn section_action(label: impl Into<String>) -> Button {
     Button::new(label).variant(ButtonVariant::Neutral).control_size(ControlSize::Small)
 }
 
-/// Aligns a back link's chevron (at the start of a row) or label (at the end) with the edge
-/// above and below, keeping the button's full hit area.
+/// At the start of a row the chevron lines up with the text below, with a full hit area.
 pub const BACK_EDGE: f32 = -16.0;
+/// The same for the label at the end of a row. The chevron's own drawing is inset, the label isn't.
+pub const BACK_END: f32 = -14.0;
 
 /// Always use the navigation accent, including in books with a different chart colour.
 pub fn back<S: 'static>(k: &Kit, label: &str, go: impl Fn(&mut S, &mut Tx) + 'static) -> El {

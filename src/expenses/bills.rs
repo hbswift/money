@@ -199,7 +199,7 @@ pub fn budget_line(s: &App, d: &Data, k: &Kit, drill: &super::Drill, ids: &[Bill
         .child(text(format!("{}  \u{b7}  {}", crate::model::book::plural(ids.len(), "bill"), sum.format(s.symbol()))).font(theme::tabular(k.ty.ui)).color(k.c.text_base).single_line())
         .child(el().grow(1.0))
         .child(ui::buttons::back(k, "Budgets", crate::instant::switching(App::leave_drill))
-            .label("Back to budgets").key("expenses/budget-back").mr(ui::buttons::BACK_EDGE))
+            .label("Back to budgets").key("expenses/budget-back").mr(ui::buttons::BACK_END))
 }
 
 fn actions(k: &Kit, current: Option<BillId>) -> El {

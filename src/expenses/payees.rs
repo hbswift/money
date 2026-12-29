@@ -308,7 +308,7 @@ pub fn drill_line(s: &App, d: &Data, k: &Kit, key: &str, ids: &[BillId]) -> El {
     let all = crate::ui::buttons::back(k, "All payees", crate::instant::switching(|s: &mut App, _: &mut Tx| {
         s.expenses.payee = None;
         s.set_lower_tab(2);
-    })).key("expenses/payees/back").mr(crate::ui::buttons::BACK_EDGE);
+    })).key("expenses/payees/back").mr(crate::ui::buttons::BACK_END);
     row().key("expenses/payee-line").w_full().gap(12.0).items_center().flex_wrap()
         .label(format!("Payee {label}, {summary}"))
         .child(text("Payee").font(k.ty.small).color(k.c.text_muted))
