@@ -110,11 +110,11 @@ pub enum AmountColumns {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum DateOrder {
     /// Month / Day / Year (`07/25/2026`).
-    MonthFirst,
+    MonthDayYear,
     /// Day / Month / Year (`25/07/2026`).
-    DayFirst,
+    DayMonthYear,
     /// Year / Month / Day (`2026-07-25`).
-    YearFirst,
+    YearMonthDay,
 }
 
 /// Plain serializable column mapping for an unfamiliar CSV layout (PR 3 saves this in the book).
@@ -183,7 +183,7 @@ impl ColumnMapping {
 /// Result of inferring date order from sample cell values.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DateOrderSuggestion {
-    /// Best guess (`MonthFirst` when `MonthFirst` and `DayFirst` tie).
+    /// Best guess (`MonthDayYear` when `MonthDayYear` and `DayMonthYear` tie).
     pub suggested: DateOrder,
     /// Every date order consistent with the sampled values (empty if none parsed).
     pub possible: Vec<DateOrder>,
@@ -279,19 +279,19 @@ pub(crate) fn parse_calendar_date(raw: &str, order: DateOrder) -> Option<Date> {
     }
 
     let (year, month, day) = match order {
-        DateOrder::YearFirst => {
+        DateOrder::YearMonthDay => {
             if p0.len() != 4 || p1.len() > 2 || p2.len() > 2 {
                 return None;
             }
             (p0.parse::<i32>().ok()?, p1.parse::<u32>().ok()?, p2.parse::<u32>().ok()?)
         }
-        DateOrder::MonthFirst => {
+        DateOrder::MonthDayYear => {
             if p0.len() > 2 || p1.len() > 2 {
                 return None;
             }
             (parse_year_2_or_4(p2)?, p0.parse::<u32>().ok()?, p1.parse::<u32>().ok()?)
         }
-        DateOrder::DayFirst => {
+        DateOrder::DayMonthYear => {
             if p0.len() > 2 || p1.len() > 2 {
                 return None;
             }
@@ -317,13 +317,13 @@ pub fn infer_date_order<'a>(samples: impl IntoIterator<Item = &'a str>) -> DateO
     let values: Vec<&str> = samples.into_iter().map(str::trim).filter(|s| !s.is_empty()).collect();
     if values.is_empty() {
         return DateOrderSuggestion {
-            suggested: DateOrder::MonthFirst,
+            suggested: DateOrder::MonthDayYear,
             possible: Vec::new(),
         };
     }
 
-    // Order controls tie-breaking: YearFirst is disjoint from MDY/DMY; MonthFirst breaks MDY/DMY ties.
-    let orders = [DateOrder::YearFirst, DateOrder::MonthFirst, DateOrder::DayFirst];
+    // Order controls tie-breaking: YearMonthDay is disjoint from MDY/DMY; MonthDayYear breaks MDY/DMY ties.
+    let orders = [DateOrder::YearMonthDay, DateOrder::MonthDayYear, DateOrder::DayMonthYear];
     let counts: [(DateOrder, usize); 3] = orders.map(|order| {
         let valid = values
             .iter()
@@ -335,7 +335,7 @@ pub fn infer_date_order<'a>(samples: impl IntoIterator<Item = &'a str>) -> DateO
     let best = counts.iter().map(|(_, n)| *n).max().unwrap_or(0);
     if best == 0 {
         return DateOrderSuggestion {
-            suggested: DateOrder::MonthFirst,
+            suggested: DateOrder::MonthDayYear,
             possible: Vec::new(),
         };
     }
@@ -426,7 +426,7 @@ pub fn suggest_mapping(table: &CsvTable, currency_symbol: &str) -> SuggestedMapp
     let date_order = match date {
         Some(col) => infer_date_order(table.rows.iter().filter_map(|r| r.fields.get(col).map(String::as_str))),
         None => DateOrderSuggestion {
-            suggested: DateOrder::MonthFirst,
+            suggested: DateOrder::MonthDayYear,
             possible: Vec::new(),
         },
     };

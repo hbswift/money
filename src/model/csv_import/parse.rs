@@ -207,7 +207,7 @@ fn parse_builtin_row(
         ),
     };
 
-    let date = match parse_bank_date(date_raw, DateOrder::MonthFirst, today) {
+    let date = match parse_bank_date(date_raw, DateOrder::MonthDayYear, today) {
         Ok(d) => Some(d),
         Err(reason) => {
             errors.push(row_error(file, row.line, date_field, reason));
