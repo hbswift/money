@@ -2,28 +2,16 @@
 //! handled rows, and import files.
 
 use std::borrow::Cow;
-use std::collections::HashMap;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 
-use serde::Deserialize;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::filename::hints_from_filename;
-use super::layout::BuiltinLayout;
-use super::layout::ColumnMapping;
-use super::layout::DetectedLayout;
-use super::layout::LayoutSignature;
-use super::layout::SourceKind;
-use super::parse::ParsedRow;
-use super::parse::parse_mapped;
+use super::layout::{BuiltinLayout, ColumnMapping, DetectedLayout, LayoutSignature, SourceKind};
+use super::parse::{ParsedRow, parse_mapped};
 use super::reader::CsvTable;
-use crate::model::BillId;
-use crate::model::CategoryId;
-use crate::model::Date;
-use crate::model::IncomeScheduleId;
-use crate::model::Money;
-use crate::model::ReceiptId;
+use crate::model::{BillId, CategoryId, Date, IncomeScheduleId, Money, ReceiptId};
 
 macro_rules! import_id {
     ($($(#[$m:meta])* $name:ident),* $(,)?) => {$(
@@ -143,6 +131,10 @@ impl SourceAccount {
         self.layouts.iter().any(|l| l.matches_detected(detected))
     }
 
+    pub fn has_builtin_amex(&self) -> bool {
+        self.layouts.iter().any(|l| matches!(l, AccountLayout::Builtin(BuiltinLayout::AmexCredit)))
+    }
+
     pub fn mapping_for(&self, signature: &LayoutSignature) -> Option<&ColumnMapping> {
         self.layouts.iter().find_map(|l| l.mapping_for(signature))
     }
@@ -183,6 +175,7 @@ pub fn suggest_source_account_for_table(
         return SourceAccountSuggestion::None;
     }
     let hints = hints_from_filename(file_name);
+    let is_amex = matches!(detected, Some(DetectedLayout::Builtin(BuiltinLayout::AmexCredit)));
     let expected_kind = match detected {
         Some(DetectedLayout::Builtin(b)) => Some(b.source_kind()),
         _ => hints.kind,
@@ -193,15 +186,15 @@ pub fn suggest_source_account_for_table(
     };
     let compatible_kind = |a: &SourceAccount| expected_kind.is_none_or(|k| a.kind == k);
 
-    // 1. Confident digits match: same last four digits AND same kind (never a different kind).
-    // An unfamiliar layout whose kind isn't known only auto-matches by digits when the account
-    // already remembers that exact layout; digits alone ask for confirmation below.
+    // 1. Confident digits match: same last four digits AND same kind (for Amex, only an Amex
+    // account auto-matches; non-Amex accounts with those digits ask below).
     if let Some(ref digits) = hints.last_four {
         let by_digits: Vec<SourceAccountId> = accounts
             .iter()
             .filter(|a| {
                 a.last_four.as_deref() == Some(digits.as_str())
                     && match expected_kind {
+                        Some(_) if is_amex => a.has_builtin_amex(),
                         Some(k) => a.kind == k,
                         None => detected.is_some_and(|d| a.matches_exact(d)),
                     }
@@ -304,8 +297,9 @@ pub fn suggest_source_account_for_table(
         }
     }
 
-    // 3. Same last four digits when the unfamiliar file's kind isn't known (always asks).
-    if expected_kind.is_none()
+    // 3. Same last four digits when kind isn't known or file was heuristically detected as Amex
+    // (a saved non-Amex account with those digits is suggested and asked).
+    if (expected_kind.is_none() || is_amex)
         && let Some(ref digits) = hints.last_four
     {
         let by_digits: Vec<SourceAccountId> = accounts
@@ -318,11 +312,12 @@ pub fn suggest_source_account_for_table(
         }
     }
 
-    // 4. Same layout (always asks for confirmation).
+    // 4. Same layout (always asks; for Amex, also includes non-Amex accounts with their own
+    // columns for Date,Description,Amount).
     if let Some(det) = detected {
         let matching: Vec<SourceAccountId> = accounts
             .iter()
-            .filter(|a| compatible_digits(a) && compatible_kind(a) && a.matches_detected(det))
+            .filter(|a| compatible_digits(a) && (compatible_kind(a) || is_amex) && a.matches_detected(det))
             .map(|a| a.id)
             .collect();
         if !matching.is_empty() {

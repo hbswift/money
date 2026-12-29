@@ -7,12 +7,10 @@ use serde::Deserialize;
 use serde::Serialize;
 
 use super::classify::is_unambiguous_card_payment;
-use super::payee::has_amex_free_text_state;
-use super::payee::is_amex_fixed_width;
-use super::reader::CsvRow;
-use super::reader::CsvTable;
-use crate::model::Date;
-use crate::model::Money;
+use super::filename::hints_from_filename;
+use super::payee::{has_amex_free_text_state, is_amex_fixed_width};
+use super::reader::{CsvRow, CsvTable};
+use crate::model::{Date, Money};
 
 /// The earliest year treated as a plausible bank transaction date.
 pub const MIN_TRANSACTION_YEAR: i32 = 1900;
@@ -236,17 +234,26 @@ pub fn layout_signature(headers: &[String]) -> LayoutSignature {
     LayoutSignature(out)
 }
 
-/// Recognises built-in bank layouts from headings (plus majority row marks and MDY dates for
-/// Amex, whose `Date,Description,Amount` header is shared by many other banks).
+/// Recognises built-in bank layouts from headings, file name, and (for Amex) row evidence.
+/// A file whose name says checking or savings is never recognised as Amex.
+pub fn detect_layout_for_file(file_name: &str, table: &CsvTable) -> DetectedLayout {
+    match detect_layout(table) {
+        DetectedLayout::Builtin(BuiltinLayout::AmexCredit)
+            if matches!(hints_from_filename(file_name).kind, Some(SourceKind::Checking | SourceKind::Savings)) =>
+        {
+            DetectedLayout::Unfamiliar { signature: layout_signature(&table.headers) }
+        }
+        other => other,
+    }
+}
+
+/// Recognises built-in bank layouts from headings (plus majority row marks, MDY dates, and sign
+/// or payment evidence for Amex, whose `Date,Description,Amount` header is shared by other banks).
 pub fn detect_layout(table: &CsvTable) -> DetectedLayout {
     let norm: Vec<String> = table.headers.iter().map(|h| normalize_heading(h)).collect();
     let refs: Vec<&str> = norm.iter().map(String::as_str).collect();
-    if refs == CHASE_CREDIT_HEADERS {
-        return DetectedLayout::Builtin(BuiltinLayout::ChaseCredit);
-    }
-    if refs == CHASE_CHECKING_HEADERS {
-        return DetectedLayout::Builtin(BuiltinLayout::ChaseChecking);
-    }
+    if refs == CHASE_CREDIT_HEADERS { return DetectedLayout::Builtin(BuiltinLayout::ChaseCredit); }
+    if refs == CHASE_CHECKING_HEADERS { return DetectedLayout::Builtin(BuiltinLayout::ChaseChecking); }
     if refs == AMEX_CREDIT_HEADERS && has_amex_evidence(&table.rows) {
         return DetectedLayout::Builtin(BuiltinLayout::AmexCredit);
     }
@@ -254,28 +261,24 @@ pub fn detect_layout(table: &CsvTable) -> DetectedLayout {
 }
 
 fn has_amex_evidence(rows: &[CsvRow]) -> bool {
-    if rows.is_empty() {
-        return false;
-    }
+    if rows.is_empty() { return false; }
     let dates = infer_date_order(rows.iter().filter_map(|r| r.fields.first().map(String::as_str)));
-    if !dates.possible.contains(&DateOrder::MonthDayYear) {
-        return false;
+    if !dates.possible.contains(&DateOrder::MonthDayYear) { return false; }
+    let (mut marked, mut has_payment, mut charges, mut credits) = (0usize, false, 0usize, 0usize);
+    for row in rows {
+        let Some(desc) = row.fields.get(1) else { continue };
+        let amt = row.fields.get(2).and_then(|s| Money::parse(s, "$").ok());
+        if amt.is_some_and(Money::is_negative) && is_unambiguous_card_payment(desc) {
+            has_payment = true;
+            marked += 1;
+            continue;
+        }
+        if is_amex_fixed_width(desc) || has_amex_free_text_state(desc) { marked += 1; }
+        if let Some(m) = amt {
+            if m.is_positive() { charges += 1; } else if m.is_negative() { credits += 1; }
+        }
     }
-    let marked = rows
-        .iter()
-        .filter(|row| {
-            let Some(desc) = row.fields.get(1) else { return false };
-            if is_amex_fixed_width(desc) || has_amex_free_text_state(desc) {
-                return true;
-            }
-            row.fields
-                .get(2)
-                .and_then(|amt| Money::parse(amt, "$").ok())
-                .is_some_and(Money::is_negative)
-                && is_unambiguous_card_payment(desc)
-        })
-        .count();
-    marked.saturating_mul(2) > rows.len()
+    marked.saturating_mul(2) > rows.len() && (has_payment || (charges > 0 && charges >= credits))
 }
 
 /// Parses a single calendar date under `order`, without checking against `today`.
@@ -477,20 +480,11 @@ fn pick_heading(
 }
 
 fn infer_amount_sign(rows: &[CsvRow], column: usize, currency_symbol: &str) -> AmountSign {
-    let mut positive = 0usize;
-    let mut negative = 0usize;
+    let (mut positive, mut negative) = (0usize, 0usize);
     for row in rows {
         let Some(raw) = row.fields.get(column) else { continue };
         let Ok(m) = Money::parse(raw, currency_symbol) else { continue };
-        if m.is_positive() {
-            positive += 1;
-        } else if m.is_negative() {
-            negative += 1;
-        }
+        if m.is_positive() { positive += 1; } else if m.is_negative() { negative += 1; }
     }
-    if positive > negative {
-        AmountSign::PositiveIsOut
-    } else {
-        AmountSign::NegativeIsOut
-    }
+    if positive > negative { AmountSign::PositiveIsOut } else { AmountSign::NegativeIsOut }
 }

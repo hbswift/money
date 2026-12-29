@@ -7,7 +7,7 @@ use crate::app::{App, Route};
 use crate::model::csv_import::{
     AccountLayout, AmountColumns, AmountSign, BuiltinLayout, ColumnMapping, DateOrder,
     DetectedLayout, FileInput, HandledOutcome, HandledRow, ParsedRow, ReviewAction, RowIdentity,
-    SourceAccountId, SourceKind, StatementKind, detect_layout, layout_signature, read_csv,
+    SourceAccountId, SourceKind, StatementKind, detect_layout_for_file, layout_signature, read_csv,
 };
 use crate::model::expenses::BillInput;
 use crate::model::{BillId, CategoryId, Data, Date, Money, household};
@@ -186,7 +186,7 @@ pub fn stage_bytes(picker: &mut PickerState, name: &str, bytes: &[u8], data: &Da
         file_name: name.into(),
         result: read_csv(bytes)
             .map(|table| {
-                let detected = detect_layout(&table);
+                let detected = detect_layout_for_file(name, &table);
                 ReadCsvFile { table, detected }
             })
             .map_err(super::files::CsvFileError::Read),

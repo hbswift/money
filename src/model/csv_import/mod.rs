@@ -43,7 +43,7 @@ pub use classify::StatementKind;
 pub use filename::hints_from_filename;
 pub use layout::{
     AmountColumns, AmountSign, BuiltinLayout, ColumnMapping, DateOrder, DetectedLayout,
-    LayoutSignature, SourceKind, detect_layout, infer_date_order, layout_signature,
+    LayoutSignature, SourceKind, detect_layout_for_file, infer_date_order, layout_signature,
     suggest_mapping,
 };
 pub use parse::{
@@ -68,7 +68,9 @@ pub use categories::CategorySuggestion;
 #[cfg(test)]
 pub use filename::FileNameHints;
 #[cfg(test)]
-pub use layout::{DateOrderSuggestion, MIN_TRANSACTION_YEAR, MappingError, SuggestedMapping};
+pub use layout::{
+    DateOrderSuggestion, MIN_TRANSACTION_YEAR, MappingError, SuggestedMapping, detect_layout,
+};
 #[cfg(test)]
 pub use matching::{MATCH_WINDOW_DAYS, MAX_DUPLICATE_CANDIDATES};
 #[cfg(test)]
@@ -111,3 +113,7 @@ mod review_fixes_tests;
 #[cfg(test)]
 #[path = "review_r3_tests.rs"]
 mod review_r3_tests;
+
+#[cfg(test)]
+#[path = "review_r4_tests.rs"]
+mod review_r4_tests;
