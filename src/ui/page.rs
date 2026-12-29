@@ -138,3 +138,17 @@ pub fn strip(width: f32, lines: impl IntoIterator<Item = El>) -> El {
     col().w_full().items_center().px(PAGE_PAD).pt(4.0).pb(10.0).gap(8.0)
         .children(lines.into_iter().map(|line| line.max_w(width)))
 }
+
+/// Focuses `field` and brings `row` (and any inner scroll `list` around it) into view inside
+/// `FormDialog` `dialog`.
+pub fn reveal_invalid_in_dialog(tx: &mut rune::Tx, dialog: &str, list: Option<&str>, row: impl Into<String>, field: impl Into<String>) {
+    tx.focus(field.into(), true);
+    let scope = format!("{dialog}-dialog");
+    let row = row.into();
+    if let Some(list) = list {
+        tx.scroll_center_in_instant(list, row);
+        tx.scroll_center_in_instant(scope, list);
+    } else {
+        tx.scroll_center_in_instant(scope, row);
+    }
+}

@@ -151,3 +151,64 @@ fn tab_to_account_and_return_follow_keyboard_navigation() {
         }
     }
 }
+
+#[test]
+fn save_reveals_the_first_invalid_balance_or_date_at_860x560() {
+    let mut app = App::scene(super::scenes::many_accounts(), Route::NetWorth);
+    app.networth.tab = super::Tab::Accounts;
+    let mut rt = crate::rune_app().init(move || app).headless_runtime(crate::shell::MIN_WINDOW_SIZE, rune::Env::new(false, 1.0));
+    rt.set_strict_keys(true);
+    rt.frame(0.0);
+    frames(&mut rt, 3);
+    rt.click("networth/update-balances");
+    frames(&mut rt, 3);
+
+    let (first_id, last_id) = {
+        let lines = &rt.state.networth.update.as_ref().unwrap().lines;
+        (lines[0].account, lines.last().unwrap().account)
+    };
+    rt.update(move |s, tx| {
+        if let Some(f) = &mut s.networth.update {
+            f.lines.iter_mut().find(|l| l.account == first_id).unwrap().amount.set_text("123");
+            f.lines.iter_mut().find(|l| l.account == last_id).unwrap().amount.set_text("oops");
+        }
+        tx.scroll_to_y("networth/update-dialog", 0.0);
+    });
+    frames(&mut rt, 4);
+    let last_line_key = format!("networth/update/line-{last_id}");
+    let last_amount_key = format!("networth/update/amount-{last_id}");
+    let before = rt.elements().into_iter().find(|e| e.key.as_deref() == Some(&last_line_key)).unwrap();
+    assert!(before.visible[3] < before.rect[3] - 1.0, "precondition: last account out of view: {:?}", before.visible);
+
+    rt.click("networth/update/submit");
+    frames(&mut rt, 10);
+    rt.settle_all();
+    let f = rt.state.networth.update.as_ref().expect("form stays open");
+    assert_eq!(f.lines.iter().find(|l| l.account == first_id).unwrap().amount.edit.text, "123");
+    let bad = f.lines.iter().find(|l| l.account == last_id).unwrap();
+    assert_eq!(bad.amount.edit.text, "oops");
+    assert!(bad.amount.edit.focused, "invalid last account focused");
+    let all = rt.elements();
+    let row = all.iter().find(|e| e.key.as_deref() == Some(&last_line_key)).unwrap();
+    let input = all.iter().find(|e| e.key.as_deref() == Some(&last_amount_key)).unwrap();
+    let err = all.iter().find(|e| e.text.as_ref() == bad.amount.error.as_ref() && e.text.is_some()).unwrap();
+    for e in [row, input, err] {
+        assert!(e.visible[3] >= e.rect[3] - 1.0, "{:?} visible {:?}", e.rect, e.visible);
+    }
+
+    // With both an invalid date and an invalid balance, the date comes first in visual order.
+    rt.update(|s, _| {
+        if let Some(f) = &mut s.networth.update {
+            f.date = crate::ui::DateDraft::default();
+        }
+    });
+    frames(&mut rt, 2);
+    rt.click("networth/update/submit");
+    frames(&mut rt, 10);
+    rt.settle_all();
+    let f = rt.state.networth.update.as_ref().expect("form stays open");
+    assert!(f.date.state.is_focused(), "date focused first when invalid");
+    let all = rt.elements();
+    let err = all.iter().find(|e| e.text.as_deref() == Some("Enter a date.")).expect("date error");
+    assert!(err.visible[3] >= err.rect[3] - 1.0, "date error in view: {:?} visible {:?}", err.rect, err.visible);
+}

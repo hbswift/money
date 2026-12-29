@@ -44,10 +44,13 @@ impl BudgetEditor {
 }
 
 fn reveal_invalid_target(category: CategoryId, tx: &mut Tx) {
-    tx.focus(format!("expenses/budget-editor/amount-{category}"), true);
-    let list = "expenses/budget-editor/scroll";
-    tx.scroll_center_in_instant(list, format!("expenses/budget-editor/row-{category}"));
-    tx.scroll_center_in_instant("expenses/budget-editor-dialog", list);
+    crate::ui::reveal_invalid_in_dialog(
+        tx,
+        "expenses/budget-editor",
+        Some("expenses/budget-editor/scroll"),
+        format!("expenses/budget-editor/row-{category}"),
+        format!("expenses/budget-editor/amount-{category}"),
+    );
 }
 
 impl App {
