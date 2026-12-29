@@ -21,3 +21,16 @@ every figure within noise until then. Compare on a quiet host, a few runs of eac
 Headless numbers leave out GPU upload and presentation. Nothing is cached: if a screen gets slow,
 cache derived data with `rune::Selector` (Rune README, "Derived data and reactive regions") rather
 than per frame.
+
+## CSV import persistence (`perf_csv_import_draft_and_handled_rows`)
+
+Measured on top of ten years of heavy data (20 accounts, 120 snapshots, 4,800 bills, 0.85 MB base)
+with `--profile perf` (29 December 2026):
+
+| Workload | Added size | Serialize (`to_bytes`) | Load (`folder::parse`) | Verified disk write | Recompute |
+| --- | --- | --- | --- | --- | --- |
+| 5,000-row open draft | +1.99 MB (2.84 MB total) | 5.54 ms (worst 6.99 ms) | 21.75 ms (worst 23.71 ms) | 59.84 ms (worst 70.14 ms) | 10.90 ms (worst 11.03 ms) |
+| 20,000 handled rows (recompute 200-row import) | +4.64 MB (5.50 MB total) | 14.75 ms (worst 17.38 ms) | 30.39 ms (worst 30.85 ms) | 92.94 ms (worst 95.30 ms) | 3.12 ms (worst 5.27 ms) |
+
+Disk writes run off the UI thread on the store's background thread; draft rows store each file's
+parsed rows once with only ids and decisions, and handled rows are flat records indexed on demand.

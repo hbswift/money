@@ -54,8 +54,9 @@ The rules themselves are in [AGENTS.md](../AGENTS.md), under "Data rules".
 - **The format guard**: `VERSION` is 2, so builds from before the guard (which
   know only 1) set a book this build saved aside as "from a newer Money" rather than open it
   and drop what they don't know. `LEVEL` (the file's `level`, 0 in a file from before) goes
-  up whenever a build adds something to the file (it is 1: everything in the file at 0.1.0;
-  the count [started again](decisions.md) there). A book whose level is above this build's
+  up whenever a build adds something to the file (it is 2: 1 is everything in the file at
+  0.1.0, where the count [started again](decisions.md); 2 adds `Data::import` for CSV import).
+  A book whose level is above this build's
   opens read-only (`Data::is_newer`): a line under the toolbar says so with "Export a copy"
   of the file's own bytes (`Job::ExportRaw`), `App::edit` changes a throwaway copy, toolbar
   actions and the menu's add commands are gone, prices can't be refreshed, and nothing is
@@ -318,6 +319,25 @@ The rules themselves are in [AGENTS.md](../AGENTS.md), under "Data rules".
     never dismiss duplicates; finishing an import is allowed once nothing is To review and at
     least one row is new (not already imported or zero-amount); tags (never on income or rules)
     and `Pays debt` (active payable debts only) validate against the book.
+  - *Saved book state and posting (`book.rs`, `post.rs`, `src/import/`):* one `Data::import`
+    field (`ImportData`, omitted from JSON when empty so untouched books save identically apart
+    from `level: 2`) holds `source_accounts` (allocated via `Data::new_id`), `mappings`
+    (`BTreeMap<LayoutSignature, ColumnMapping>` for deterministic serialization), `rules`,
+    `handled` (flat `HandledRow` records indexed on demand via `HandledIndex` without string
+    clones), and the one open `draft` (`Option<ImportReview>`). A draft saves each file's
+    `ParsedRow` once in `files` and only `(id, file, row_index, decision)` per row; computed
+    `state`, `debt`, `source_account`, `occurrence`, and overlap counts are skipped in JSON and
+    rebuilt on open (`Data::normalize` + `App::open_book`'s non-dirtying recompute).
+    `Data::normalize` never drops draft decisions over dangling links (deleted/archived
+    categories, bills, debts, receipts, or schedules); `Data::rename_tag` and `Data::delete_tag`
+    also update draft tags while `Data::tags` and `Data::tag_total` never count drafts. Posting
+    (`Data::post_import_draft` through `App::post_import_draft`) runs in one `App::edit`,
+    re-checking against the current book and validating every bill, refund, tag, debt link, and
+    receipt before mutating anything; on any change it leaves the book untouched and returns the
+    affected rows to To review with privacy-safe summary lines, and on success applies bills,
+    refunds, Saved vs grew `paid_in` link replacements, receipts (leaving matched upcoming
+    schedules to record themselves once), accepted rules, and handled rows while removing the
+    draft and never touching Net worth snapshots.
 - A new file holds the 13 default categories and the three default scenarios (each with a
   `ScenarioPreset`, which supplies rates for accounts the user hasn't configured:
   `Scenario::assumption(&account)`). Rates are basis points (`annual_rate_bp: 725` = 7.25%).

@@ -171,7 +171,10 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
                        (decision validation and state resolution), review.rs (`ImportReview`,
                        overlap collapse, recompute), preview.rs (filters, counts, merchant
                        groups, posting preview), actions.rs & actions_edit.rs (`ReviewAction`
-                       step function), fixtures/ (fictional Chase/Amex CSVs), *_tests.rs (csv)
+                       step function), book.rs (`ImportData` in `Data`, source accounts,
+                       mappings, rules, draft helpers), post.rs (pre-post recheck and atomic
+                       all-or-nothing posting), fixtures/ (fictional Chase/Amex CSVs),
+                       *_tests.rs                                                          (csv)
   household.rs         the designed household (Home on Nov 20, 2026: 505 bills with 72 loan
                        bills linked, 7 reminders, 34 receipts, 2026 budgets) and its variants
   tax_tables/          bundled income tax tables, used by Pay (pay_tax.rs): mod.rs (the API and the
@@ -263,6 +266,10 @@ src/cashflow/          Cash flow (B2 + recurring income schedules & Next 12 mont
 src/csv.rs             CSV export (B7, bills and snapshots): state, the filters carried in, the
                        write on the store's thread (never into Books or the history);
                        csv_dialog.rs (the dialog and its preview), csv_scenes.rs
+src/import/            CSV import app operations (PR 3, no screens yet): mod.rs (`Ui`,
+                       `ImportError`), actions.rs (`impl App`: source accounts, mappings, rules,
+                       start/add/change/resume/leave/discard/post draft through `App::edit`,
+                       refusing read-only/locked/changing books), tests.rs & store_tests.rs
 src/projections/       chart + horizon (chart.rs), assumptions, milestones, dialogs, tests.rs;
                        invest.rs: the second view, "A regular investment" (invest_table.rs: its
                        years table; invest_tests.rs);
@@ -331,6 +338,7 @@ pub struct App {
     pub expenses: expenses::Ui,     // selections, chart hover, chosen year/horizon…)
     pub cashflow: cashflow::Ui,     // Cash flow's period, view, receipt form, dialogs
     pub csv: csv::Ui,               // the CSV export dialog and its result
+    pub import: import::Ui,         // CSV import transient state (open flag, last recheck/post)
     pub projections: projections::Ui,
     pub pay: pay::Ui,
     pub retirement: retirement::Ui,
