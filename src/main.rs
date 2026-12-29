@@ -34,6 +34,8 @@ mod view_prefs;
 mod cashflow;
 mod csv;
 mod expenses;
+#[cfg_attr(not(test), expect(dead_code, unused_imports, reason = "CSV import app operations; PR 4 screens use them"))]
+mod import;
 mod networth;
 mod overview;
 mod pay;

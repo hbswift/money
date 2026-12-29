@@ -133,6 +133,7 @@ impl App {
         self.cashflow = Default::default();
         self.goto = Default::default();
         self.csv = Default::default();
+        self.import = Default::default();
         self.projections = Default::default();
         self.set_projection_horizon(horizon);
         self.projections.real_books = real_books;
@@ -145,6 +146,7 @@ impl App {
         self.mark_clean();
         self.due_check_pending = false;
         self.run_due_schedules();
+        self.recompute_import_draft();
     }
 
     /// No book is on screen any more (it was deleted, or couldn't be opened): nothing of it
