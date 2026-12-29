@@ -155,14 +155,24 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
   forecast.rs          Next 12 months forecast, trailing 12-full-month spending average
                        and Expected scenario comparison (with `forecast_tests.rs`)    (cash flow)
   csv.rs               the CSV file contract: cells, quoting, the formula guard, amounts   (csv)
-  csv_import/          reading and parsing bank CSVs (pure model): reader.rs (UTF-8, BOM,
-                       multi-line line numbers, 50,000-row limit), layout.rs (Chase credit,
+  csv_import/          reading, parsing and reviewing bank CSVs (pure model): reader.rs (UTF-8,
+                       BOM, multi-line line numbers, 50,000-row limit), layout.rs (Chase credit,
                        Chase checking, Amex recognition; stable heading signatures; saved
                        column mappings; date-order inference and suggestions), parse.rs (one
                        internal sign, strict amount/date checks, row-error collection,
                        Match-columns preview), classify.rs (statement-only row kind),
                        payee.rs (conservative tidying), filename.rs (last-four and kind
-                       hints), fixtures/ (fictional Chase/Amex CSVs), *_tests.rs           (csv)
+                       hints), types.rs (source accounts, merchant rules, handled rows, row
+                       identity, source-account suggestion), state.rs (row state enum, labels,
+                       reasons, user decisions), categories.rs (rule / past-payee / bank
+                       category suggestions), transfers.rs (cross-account transfer pairing),
+                       bipartite.rs (name ranking and min-cost max-cardinality / large-cluster
+                       assignment), matching.rs (indexed bill duplicate and deposit/schedule
+                       matching), recompute.rs (decision validation and state resolution),
+                       review.rs (`ImportReview`, overlap collapse, recompute), preview.rs
+                       (filters, counts, merchant groups, posting preview), actions.rs &
+                       actions_edit.rs (`ReviewAction` step function), fixtures/ (fictional
+                       Chase/Amex CSVs), *_tests.rs                                      (csv)
   household.rs         the designed household (Home on Nov 20, 2026: 505 bills with 72 loan
                        bills linked, 7 reminders, 34 receipts, 2026 budgets) and its variants
   tax_tables/          bundled income tax tables, used by Pay (pay_tax.rs): mod.rs (the API and the

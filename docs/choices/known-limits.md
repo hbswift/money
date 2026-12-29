@@ -23,3 +23,6 @@ reason it matters in use. Take it out of this list when it no longer holds.
   frequency later lands on that date again, the payment is left out.
 - **A password change on a newer Money's book** isn't refused by the store itself, only by the
   screens, none of which can ask for one.
+- **CSV duplicate matching requires exact amounts:** a bill typed before a tip was added has a
+  different cent amount than the settled statement row, so CSV import won't flag it as a
+  possible duplicate.
