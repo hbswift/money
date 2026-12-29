@@ -213,7 +213,7 @@ fn expanded_panel(
     layout: Layout,
 ) -> El {
     let (rows_max, fields_max) = if layout.height < 640.0 {
-        (68.0, 76.0)
+        (64.0, 86.0)
     } else if layout.height < 900.0 {
         (124.0, 148.0)
     } else {
