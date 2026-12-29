@@ -1,0 +1,192 @@
+//! Candidate comparison lists, Pays-debt picker, and skipped-row actions inside the row detail
+//! panel.
+
+use rune::{El, Tx, col, row, text};
+use rune_kit::{Kit, Select, SelectOption};
+
+use super::copy::default_category_for_row;
+use crate::app::App;
+use crate::expenses::category_name;
+use crate::model::AccountId;
+use crate::model::csv_import::{
+    BillCandidate, ImportRowId, IncomeCandidate, ParsedRow, ReviewAction, ReviewRow, SkipReason,
+    SourceKind,
+};
+use crate::ui::{MoneyText, buttons, theme};
+
+pub fn bill_candidates_list(
+    s: &App,
+    k: &Kit,
+    row_id: ImportRowId,
+    candidates: &[BillCandidate],
+) -> El {
+    let sym = s.symbol();
+    let rows = candidates.iter().map(|c| {
+        let bid = c.bill;
+        let who = if c.payee.is_empty() { category_name(&s.data, c.category) } else { c.payee.clone() };
+        row()
+            .key(format!("import/detail/bill-cand-{}", bid.0))
+            .w_full()
+            .gap(10.0)
+            .py(6.0)
+            .px(10.0)
+            .items_center()
+            .radius(8.0)
+            .fill(theme::card_fill(k))
+            .border(1.0, k.c.border_weak)
+            .child(
+                text(format!("{} \u{b7} {who} \u{b7} {}", c.date.short(), category_name(&s.data, c.category)))
+                    .font(k.ty.small)
+                    .color(k.c.text_base)
+                    .single_line()
+                    .truncate()
+                    .grow(1.0)
+                    .w(0.0),
+            )
+            .child(MoneyText::new(c.amount, sym).style(k.ty.small_medium).build(k))
+            .child(
+                buttons::section_action("Use existing")
+                    .on_press(move |s: &mut App, _: &mut Tx| {
+                        s.run_import_step(ReviewAction::UseExistingBill { row: row_id, bill: bid });
+                    })
+                    .build(k)
+                    .key(format!("import/detail/use-bill-{}", bid.0)),
+            )
+    });
+    col().w_full().gap(6.0).children(rows)
+}
+
+pub fn income_candidates_list(
+    s: &App,
+    k: &Kit,
+    row_id: ImportRowId,
+    matches: &[IncomeCandidate],
+) -> El {
+    let sym = s.symbol();
+    let book = s.book_name();
+    let rows = matches.iter().enumerate().map(|(idx, c)| {
+        let (desc, btn_label, action) = match c {
+            IncomeCandidate::Receipt { id, date, source, amount, scheduled } => {
+                let kind = if *scheduled { "Scheduled receipt" } else { "Receipt" };
+                (
+                    format!("{kind} in {book} \u{b7} {} \u{b7} {source} \u{b7} {}", date.short(), amount.format(sym)),
+                    "Use existing",
+                    ReviewAction::UseExistingReceipt { row: row_id, receipt: *id },
+                )
+            }
+            IncomeCandidate::HeldScheduleMatch { schedule, nominal, date, source, amount } => (
+                format!("Held schedule match \u{b7} {} \u{b7} {source} \u{b7} {}", date.short(), amount.format(sym)),
+                "Use scheduled",
+                ReviewAction::UseScheduledIncome { row: row_id, schedule: *schedule, nominal: *nominal },
+            ),
+            IncomeCandidate::UpcomingSchedule { schedule, nominal, date, source, amount } => (
+                format!("Upcoming scheduled payment \u{b7} {} \u{b7} {source} \u{b7} {} \u{2014} leave to schedule so it counts once", date.short(), amount.format(sym)),
+                "Use existing",
+                ReviewAction::UseScheduledIncome { row: row_id, schedule: *schedule, nominal: *nominal },
+            ),
+        };
+        row()
+            .key(format!("import/detail/inc-cand-{idx}"))
+            .w_full()
+            .gap(10.0)
+            .py(6.0)
+            .px(10.0)
+            .items_center()
+            .radius(8.0)
+            .fill(theme::card_fill(k))
+            .border(1.0, k.c.border_weak)
+            .child(text(desc).font(k.ty.small).color(k.c.text_base).wrap().grow(1.0).w(0.0))
+            .child(
+                buttons::section_action(btn_label)
+                    .on_press(move |s: &mut App, _: &mut Tx| s.run_import_step(action.clone()))
+                    .build(k)
+                    .key(format!("import/detail/use-inc-{idx}")),
+            )
+    });
+    col().w_full().gap(6.0).children(rows)
+}
+
+pub fn debt_row(s: &App, k: &Kit, layer: &mut Vec<El>, r: &ReviewRow) -> El {
+    let id = r.id;
+    let mut opts = vec![SelectOption::new("", "None")];
+    for a in s.data.payable_debts() {
+        opts.push(SelectOption::new(a.id.0.to_string(), a.name.clone()));
+    }
+    let cur = r.debt.map(|d| d.account.0.to_string()).unwrap_or_default();
+    let controls_kit = theme::inset_controls(k);
+    let sel = Select::options("import/detail/debt", &opts)
+        .label("Pays debt")
+        .current(Some(&cur))
+        .open_state(&s.import.detail_debt_menu, |s: &mut App| &mut s.import.detail_debt_menu)
+        .on_choose(move |s: &mut App, val: &str, _: &mut Tx| {
+            let debt = val.parse::<u64>().ok().map(AccountId);
+            s.run_import_step(ReviewAction::SetDebt { row: id, debt });
+        })
+        .build(&controls_kit, layer);
+
+    let mut line = row()
+        .w_full()
+        .gap(8.0)
+        .items_center()
+        .child(text("Pays debt").font(k.ty.small).color(k.c.text_muted).w(64.0))
+        .child(sel);
+    if r.debt.is_some_and(|d| d.suggested) {
+        line = line.child(text("Suggested from past bills").font(k.ty.small).color(k.c.text_muted));
+    }
+    line
+}
+
+pub fn skipped_actions(s: &App, k: &Kit, r: &ReviewRow, parsed: &ParsedRow, reason: &SkipReason) -> El {
+    let id = r.id;
+    let kind = s.data.source_account(r.source_account).map_or(SourceKind::CreditCard, |a| a.kind);
+    let is_inflow = parsed.amount.is_negative() && matches!(kind, SourceKind::Checking | SourceKind::Savings);
+    let mut bar = row().w_full().gap(8.0).items_center().flex_wrap();
+    match reason {
+        SkipReason::ZeroAmount => bar,
+        SkipReason::Transfer { counterpart, .. } => {
+            let label = if counterpart.is_some() { "Show both sides" } else { "Show transfer" };
+            bar = bar.child(
+                buttons::secondary(label)
+                    .on_press(move |s: &mut App, _: &mut Tx| s.import.pair_row = Some(id))
+                    .build(k)
+                    .key("import/detail/show-pair"),
+            );
+            let add_label = if is_inflow { "Add as income" } else { "Add as bill" };
+            let default_cat = default_category_for_row(s, r);
+            bar.child(
+                buttons::section_action(add_label)
+                    .on_press(move |s: &mut App, _: &mut Tx| {
+                        let act = if is_inflow {
+                            ReviewAction::AddSkippedAsIncome { row: id }
+                        } else {
+                            ReviewAction::AddSkippedAsBill { row: id, category: default_cat }
+                        };
+                        s.run_import_step(act);
+                    })
+                    .build(k)
+                    .key("import/detail/add-transfer"),
+            )
+        }
+        SkipReason::UserSkipped => bar.child(
+            buttons::secondary("Restore")
+                .on_press(move |s: &mut App, _: &mut Tx| s.run_import_step(ReviewAction::Restore { row: id }))
+                .build(k)
+                .key("import/detail/restore"),
+        ),
+        SkipReason::MatchedExistingBill(_)
+        | SkipReason::MatchedExistingReceipt(_)
+        | SkipReason::MatchedScheduledIncome { .. }
+        | SkipReason::SettleHeldSchedule { .. } => bar.child(
+            buttons::secondary("Undo match")
+                .on_press(move |s: &mut App, _: &mut Tx| s.run_import_step(ReviewAction::Restore { row: id }))
+                .build(k)
+                .key("import/detail/undo-match"),
+        ),
+        SkipReason::AlreadyImported { .. } => bar.child(
+            buttons::secondary("Add separately")
+                .on_press(move |s: &mut App, _: &mut Tx| s.run_import_step(ReviewAction::AddSeparately { row: id }))
+                .build(k)
+                .key("import/detail/add-duplicate"),
+        ),
+    }
+}

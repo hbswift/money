@@ -1,0 +1,240 @@
+//! Virtualized Transactions table (design `971536ec...png`, `ba04accc...png`) with native
+//! Shift/Command/keyboard multi-select and pinned row details.
+
+use std::borrow::Cow;
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use rune::{Align, El, Tx, col, icon, row, text};
+use rune_kit::{Cell, Kit, Table, TableColumn, TableStyle};
+
+use super::copy::{
+    account_label, parse_row_key, row_badge, row_category_text, row_key, status_pill,
+};
+use crate::app::App;
+use crate::model::csv_import::{ImportReview, ImportRowId, RowBucket, RowState, SkipReason};
+use crate::ui::{MoneyText, icons, theme};
+
+/// Renders the Transactions table plus the single-row detail card below it (unless 2+ rows are
+/// selected for bulk editing).
+pub fn view(
+    s: &App,
+    k: &Kit,
+    layer: &mut Vec<El>,
+    draft: &ImportReview,
+    width: f32,
+    multi_count: usize,
+) -> El {
+    let visible = draft.filtered_rows(&s.import.filter);
+    if visible.is_empty() {
+        return empty_filtered(k);
+    }
+    let ids: Vec<ImportRowId> = visible.iter().map(|r| r.id).collect();
+    let table_el = table(s, k, draft, &ids, width);
+
+    let show_detail = multi_count <= 1 && s.import.detail_open;
+    let selected_row = show_detail
+        .then(|| s.import.selected.and_then(|id| visible.iter().copied().find(|r| r.id == id)))
+        .flatten();
+
+    col()
+        .key("import/transactions")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .gap(10.0)
+        .child(table_el.grow(1.0).min_h(160.0))
+        .children(selected_row.map(|r| super::detail::card(s, k, layer, draft, r)))
+}
+
+pub fn empty_filtered(k: &Kit) -> El {
+    row()
+        .key("import/empty-filter")
+        .w_full()
+        .py(36.0)
+        .gap(8.0)
+        .center()
+        .child(text("No transactions in this view.").font(k.ty.ui).color(k.c.text_muted))
+        .child(
+            crate::ui::buttons::section_action("Show all")
+                .on_press(|s: &mut App, _: &mut Tx| s.clear_import_filters())
+                .build(k)
+                .key("import/empty-filter/show-all"),
+        )
+}
+
+fn table(s: &App, k: &Kit, draft: &ImportReview, ids: &[ImportRowId], width: f32) -> El {
+    let pos: HashMap<ImportRowId, usize> =
+        draft.rows.iter().enumerate().map(|(i, r)| (r.id, i)).collect();
+    let indices: Vec<usize> = ids.iter().filter_map(|id| pos.get(id).copied()).collect();
+    let rows = Rc::new(indices);
+    let count = rows.len();
+
+    let style = TableStyle {
+        row_height: 44.0,
+        header_height: 32.0,
+        cell_pad: 4.0,
+        font: k.ty.ui,
+        header_font: theme::body(12.3, 475.0, 18.0),
+        text: k.c.text_base,
+        selected: theme::selected(k),
+        rule: k.c.border_weak,
+        ..theme::table_style(k)
+    };
+
+    let show_account = width >= 760.0;
+    let show_category = width >= 580.0;
+    let date_w = if width >= 760.0 { 104.0 } else { 88.0 };
+    let amount_w = if width >= 760.0 { 116.0 } else { 96.0 };
+    let status_w = if width >= 760.0 { 112.0 } else { 98.0 };
+    let cell_w = s
+        .import
+        .table
+        .column_width("amount")
+        .unwrap_or(amount_w)
+        .max(84.0)
+        - 2.0 * style.cell_pad;
+
+    let kit = k.clone();
+    let chosen = theme::selected_inks(k);
+    let symbol = s.symbol().to_owned();
+    let (cells, ids_of) = (rows.clone(), rows);
+
+    let mut tbl = Table::new(
+        |s: &App| &s.import.table,
+        |s: &mut App| &mut s.import.table,
+        move |_: &App| count,
+        move |s: &App, i| {
+            Cow::Owned(
+                ids_of
+                    .get(i)
+                    .and_then(|&j| s.data.import.draft.as_ref()?.rows.get(j))
+                    .map(|r| row_key(r.id))
+                    .unwrap_or_default(),
+            )
+        },
+    )
+    .name("Transactions")
+    .style(style)
+    .column(TableColumn::new("date", "Date").width(date_w).min(76.0))
+    .column(TableColumn::new("payee", "Payee").flex(1.4).min(110.0));
+
+    if show_account {
+        tbl = tbl.column(TableColumn::new("account", "Account").flex(0.85).min(96.0));
+    }
+    if show_category {
+        tbl = tbl.column(TableColumn::new("category", "Category").flex(0.75).min(80.0));
+    }
+    tbl = tbl
+        .column(TableColumn::new("amount", "Amount").width(amount_w).min(84.0).align(Align::End))
+        .column(TableColumn::new("status", "Status").width(status_w).min(86.0))
+        .column(TableColumn::new("chev", "").label("Details").width(22.0).min(20.0).resizable(false));
+
+    tbl.cell(move |s: &App, i, column| {
+        let Some(draft) = s.data.import.draft.as_ref() else { return Cell::text("") };
+        let Some(r) = cells.get(i).and_then(|&j| draft.rows.get(j)) else { return Cell::text("") };
+        let Some(parsed) = draft.parsed(r) else { return Cell::text("") };
+        let is_selected = s.import.table.is_selected(&row_key(r.id));
+        let k = if is_selected { &chosen } else { &kit };
+        let skipped = r.state.bucket() == RowBucket::Skipped;
+        let ink = if skipped { k.c.text_muted } else { k.c.text_base };
+
+        match column {
+            "date" => Cell::el(
+                text(parsed.date.short())
+                    .font(theme::tabular(k.ty.small))
+                    .color(k.c.text_muted)
+                    .single_line(),
+            ),
+            "payee" => {
+                let name = draft.display_payee(r);
+                let badge = row_badge(s, k, draft, r).disc(28.0);
+                let mut lead = col()
+                    .w(0.0)
+                    .min_w(0.0)
+                    .grow(1.0)
+                    .child(text(name.to_owned()).font(k.ty.ui_medium).color(ink).single_line().truncate());
+                if !show_account {
+                    lead = lead.child(
+                        text(account_label(s, r.source_account))
+                            .font(k.ty.small)
+                            .color(k.c.text_muted)
+                            .single_line()
+                            .truncate(),
+                    );
+                }
+                Cell::el(row().w_full().gap(9.0).items_center().child(badge).child(lead))
+            }
+            "account" => Cell::el(
+                text(account_label(s, r.source_account))
+                    .font(k.ty.small)
+                    .color(k.c.text_muted)
+                    .single_line()
+                    .truncate(),
+            ),
+            "category" => {
+                let color = if r.state.bucket() == RowBucket::ToReview {
+                    theme::amber(k)
+                } else if skipped {
+                    k.c.text_muted
+                } else {
+                    k.c.text_base
+                };
+                Cell::el(
+                    text(row_category_text(s, r))
+                        .font(k.ty.ui)
+                        .color(color)
+                        .single_line()
+                        .truncate(),
+                )
+            }
+            "amount" => {
+                let el = if r.is_income_row() {
+                    let pos = -parsed.amount;
+                    text(format!("+{}", pos.format(&symbol)))
+                        .font(theme::tabular(k.ty.ui_medium))
+                        .color(if skipped { k.c.text_muted } else { theme::gain(k) })
+                        .w(cell_w)
+                        .align(Align::End)
+                        .single_line()
+                } else if matches!(r.state, RowState::Skipped(SkipReason::Transfer { .. })) {
+                    MoneyText::new(parsed.amount.abs(), &symbol)
+                        .muted()
+                        .compact_if_huge()
+                        .style(k.ty.ui_medium)
+                        .column(k, cell_w)
+                } else {
+                    let mt = MoneyText::new(parsed.amount, &symbol)
+                        .compact_if_huge()
+                        .style(k.ty.ui_medium);
+                    let mt = if skipped { mt.muted() } else { mt };
+                    mt.column(k, cell_w)
+                };
+                Cell::el(el)
+            }
+            "status" => Cell::el(status_pill(k, &r.state)),
+            _ => Cell::el(
+                row()
+                    .w_full()
+                    .center()
+                    .child(icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.icon_muted).a11y_hidden()),
+            ),
+        }
+    })
+    .on_select(|s: &mut App, id: &str, _: &mut Tx| {
+        if let Some(rid) = parse_row_key(id) {
+            s.select_import_row(rid, true);
+        }
+    })
+    .on_open(|s: &mut App, id: &str, _: &mut Tx| {
+        if let Some(rid) = parse_row_key(id) {
+            s.select_import_row(rid, true);
+        }
+    })
+    .row({
+        let rule = k.c.border_weak;
+        move |_, _, r| r.border_sides([0.0, 0.0, 1.0, 0.0], rule)
+    })
+    .scroll_bar(true)
+    .build(s, k)
+}

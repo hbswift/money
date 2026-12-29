@@ -4,12 +4,22 @@
 //! locked, changing, or absent books.
 
 mod actions;
+mod copy;
+mod detail;
+mod detail_actions;
+mod dialogs;
 pub mod files;
 mod mapping;
 mod mapping_view;
+mod merchants;
 mod picker;
 mod picker_actions;
 mod picker_preview;
+mod post_dialog;
+mod review;
+mod review_actions;
+mod tags;
+mod transactions;
 
 #[cfg(test)]
 mod fixes_tests;
@@ -34,7 +44,7 @@ use crate::model::csv_import::{
     ImportRowId, PostError, PostOutcome, PostRecheck, ReviewError, ReviewFilter, RowError,
     SourceAccountId,
 };
-use crate::ui::{Banner, Screen, TextDraft, TopBar, buttons, icons, page, theme};
+use crate::ui::{Banner, Screen, TextDraft, buttons, icons, theme};
 
 /// Why Import CSV is disabled in a book from a newer Money.
 pub const NEWER: &str = "CSV import isn\u{2019}t available in a read-only book.";
@@ -176,6 +186,8 @@ impl Ui {
 pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
     picker::dialog(s, k, layer);
     mapping_view::dialog(s, k, layer);
+    post_dialog::dialog(s, k, layer);
+    dialogs::all(s, k, layer);
 }
 
 /// Keeps `import.selected` pointing to a visible row after filters or files change.
@@ -197,6 +209,19 @@ impl App {
             self.import.selected = pick;
             self.import.detail_open = pick.is_some();
         }
+        if let Some(id) = self.import.selected {
+            self.import.detail_cat = self
+                .data
+                .import
+                .draft
+                .as_ref()
+                .and_then(|d| d.row(id))
+                .and_then(|r| copy::default_category_for_row(self, r));
+            if self.import.table.selected_len() <= 1 {
+                self.import.table.select(copy::row_key(id));
+            }
+        }
+        self.sync_detail_tags();
     }
 
     /// Entry point from Go To: resumes an open draft or opens the CSV picker.
@@ -214,18 +239,9 @@ impl App {
     }
 }
 
-/// Temporary placeholder view for Step 1–2; replaced by the full review screen in Step 3.
-pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, _layer: &mut Vec<El>) -> Screen {
-    let layout = crate::ui::Layout::new(s, cx);
-    let back = buttons::back(
-        k,
-        "Expenses",
-        crate::instant::switching(|s: &mut App, _: &mut Tx| s.leave_import_draft()),
-    )
-    .key("import/back");
-    TopBar::new("Import transactions")
-        .back(back)
-        .over(page(k, layout, "import", [col().w_full()]))
+/// The Import transactions review screen.
+pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
+    review::view(s, cx, k, layer)
 }
 
 /// Draft strip shown above the bills list on Spending while a draft exists in the book.
