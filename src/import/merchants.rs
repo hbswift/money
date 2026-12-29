@@ -18,7 +18,7 @@ use crate::model::csv_import::{
     ImportReview, ImportRowId, MerchantGroup, ReviewReason, ReviewRow, RowBucket, RowState,
     SkipReason,
 };
-use crate::ui::{MoneyText, icons, theme};
+use crate::ui::{Layout, MoneyText, icons, theme};
 
 const VIRTUAL_THRESHOLD: usize = 60;
 
@@ -28,7 +28,8 @@ enum Item {
     Group(MerchantGroup),
 }
 
-pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, draft: &ImportReview, width: f32) -> El {
+pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, draft: &ImportReview, layout: Layout) -> El {
+    let width = layout.width;
     let groups = draft.merchant_groups(&s.import.filter);
     if groups.is_empty() {
         return super::transactions::empty_filtered(k);
@@ -47,7 +48,7 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, draft: &ImportReview, width: 
     }
 
     if items.len() > VIRTUAL_THRESHOLD {
-        return virtual_merchants(s, k, layer, draft, items, width);
+        return virtual_merchants(s, k, layer, draft, items, layout);
     }
 
     let last = items.len().saturating_sub(1);
@@ -83,8 +84,10 @@ fn virtual_merchants(
     layer: &mut Vec<El>,
     draft: &ImportReview,
     items: Vec<Item>,
-    width: f32,
+    layout: Layout,
 ) -> El {
+    let width = layout.width;
+    let compact = layout.height < 640.0;
     let selected_group = s.import.detail_open.then(|| {
         let sel = s.import.selected?;
         items.iter().find_map(|it| match it {
@@ -143,13 +146,19 @@ fn virtual_merchants(
             .key("import/merchants/scroll")
             .w_full()
             .grow(1.0)
-            .min_h(160.0)
+            .min_h(if compact { 76.0 } else { 120.0 })
             .scroll(ScrollSpec::default())
             .child(rows_el),
     );
-    let mut root = col().key("import/merchants").w_full().grow(1.0).min_h(0.0).gap(10.0).child(scroll);
+    let mut root = col()
+        .key("import/merchants")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .gap(if compact { 8.0 } else { 10.0 })
+        .child(scroll);
     if let Some(g) = selected_group {
-        root = root.child(expanded_panel(s, k, layer, draft, &g, width));
+        root = root.child(expanded_panel(s, k, layer, draft, &g, layout));
     }
     root
 }
@@ -192,7 +201,7 @@ fn group_card(
         .fill(theme::tint(k))
         .border(1.0, k.c.border_weak)
         .child(head)
-        .child(expanded_body(s, k, layer, draft, g, width))
+        .child(expanded_body(s, k, layer, draft, g, width, (g.rows.len() > 6).then_some(220.0), None))
 }
 
 fn expanded_panel(
@@ -201,8 +210,15 @@ fn expanded_panel(
     layer: &mut Vec<El>,
     draft: &ImportReview,
     g: &MerchantGroup,
-    width: f32,
+    layout: Layout,
 ) -> El {
+    let (rows_max, fields_max) = if layout.height < 640.0 {
+        (68.0, 76.0)
+    } else if layout.height < 900.0 {
+        (124.0, 148.0)
+    } else {
+        (240.0, 260.0)
+    };
     col()
         .key("import/merchants/expanded-panel")
         .w_full()
@@ -210,7 +226,7 @@ fn expanded_panel(
         .fill(theme::tint(k))
         .border(1.0, k.c.border_weak)
         .pt(8.0)
-        .child(expanded_body(s, k, layer, draft, g, width))
+        .child(expanded_body(s, k, layer, draft, g, layout.width, Some(rows_max), Some(fields_max)))
 }
 
 fn group_header(
@@ -349,6 +365,7 @@ fn group_header(
     if open || last { line } else { theme::row_rule(k, line, false) }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn expanded_body(
     s: &App,
     k: &Kit,
@@ -356,6 +373,8 @@ fn expanded_body(
     draft: &ImportReview,
     g: &MerchantGroup,
     width: f32,
+    rows_max_h: Option<f32>,
+    fields_max_h: Option<f32>,
 ) -> El {
     let rows: Vec<&ReviewRow> = g.rows.iter().filter_map(|&id| draft.row(id)).collect();
     let active = s
@@ -428,12 +447,17 @@ fn expanded_body(
     });
 
     let pad_l = if width < 680.0 { 14.0 } else { 36.0 };
+    let rows_list = col().w_full().gap(2.0).children(lines);
+    let rows_el = match rows_max_h {
+        Some(h) => k.scroll_bar(rows_list.max_h(h).scroll(ScrollSpec::default())),
+        None => rows_list,
+    };
     col()
         .w_full()
         .pl(pad_l)
         .pr(15.0)
-        .pb(14.0)
-        .gap(10.0)
-        .child(col().w_full().gap(2.0).children(lines))
-        .child(super::detail::detail_body(s, k, layer, draft, active, active_parsed, true))
+        .pb(if fields_max_h.is_some() { 10.0 } else { 14.0 })
+        .gap(if fields_max_h.is_some() { 8.0 } else { 10.0 })
+        .child(rows_el)
+        .child(super::detail::detail_body(s, k, layer, draft, active, active_parsed, true, fields_max_h))
 }

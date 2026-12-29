@@ -10,50 +10,37 @@
 
 mod actions;
 mod bill_form;
-#[cfg(test)]
-mod entry_tests;
-#[cfg(test)]
-mod figure_tests;
+#[cfg(test)] mod entry_tests;
+#[cfg(test)] mod figure_tests;
 mod bills;
 pub(crate) use bills::reveal_list;
 mod flow;
 mod budget_editor;
-#[cfg(test)]
-mod budget_tests;
+#[cfg(test)] mod budget_tests;
 mod budget_grid;
 pub mod budgets;
 mod categories;
 pub mod recurring;
-#[cfg(test)]
-mod recurring_tests;
+#[cfg(test)] mod recurring_tests;
 mod reminder_form;
 mod payees;
 pub mod period;
 pub mod scenes;
 pub mod scenes_flow;
 pub mod scenes_more;
-#[cfg(test)]
-mod flow_tests;
-#[cfg(test)]
-mod flow_nav_tests;
-#[cfg(test)]
-mod flow_scroll_tests;
+#[cfg(test)] mod flow_tests;
+#[cfg(test)] mod flow_nav_tests;
+#[cfg(test)] mod flow_scroll_tests;
 mod summary;
 mod tables;
 pub(crate) mod tag_input;
 mod tags;
-#[cfg(test)]
-mod tags_menu_tests;
-#[cfg(test)]
-mod tags_tests;
-#[cfg(test)]
-mod tests;
-#[cfg(test)]
-mod drill_tests;
-#[cfg(test)]
-mod toolbar_tests;
-#[cfg(test)]
-mod wide_tests;
+#[cfg(test)] mod tags_menu_tests;
+#[cfg(test)] mod tags_tests;
+#[cfg(test)] mod tests;
+#[cfg(test)] mod drill_tests;
+#[cfg(test)] mod toolbar_tests;
+#[cfg(test)] mod wide_tests;
 
 use rune::{Cx, El, Tx, row};
 use rune_kit::{Kit, SegmentedControl, SelectState, TableState};
@@ -360,15 +347,21 @@ fn spending(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El) ->
         && let Some(drill) = &ui.drill
     {
         let w = s.data.window(ui.choice(s.today), s.today);
-        let sections = vec![bills::budget_line(s, &s.data, k, drill, &[]), period::no_bills(s, k, &w)];
+        let mut sections = vec![bills::budget_line(s, &s.data, k, drill, &[])];
+        sections.extend(crate::import::draft_strip(s, k));
+        sections.push(period::no_bills(s, k, &w));
         return header.over(crate::ui::page_gapped(k, layout, "expenses", 17.0, sections));
     }
     if s.data.bills.is_empty() {
-        let empty = EmptyState::new("No bills yet", "Log each bill as you pay it \u{2014} date, category and amount \u{2014} to see what a year of utilities and everything else really costs.")
-            .icon(&icons::EXPENSES)
-            .before_edit_action("expenses/import-csv", "Import CSV", |s: &mut App, _: &mut Tx| s.open_csv_import(false))
-            .action("expenses/empty-add", "Add bill", |s: &mut App, tx: &mut Tx| s.open_add_bill_focused(tx))
-            .build(k);
+        let empty = EmptyState::new(
+            "No bills yet",
+            "Log each bill as you pay it \u{2014} date, category and amount \u{2014} to see what a year of \
+             utilities and everything else really costs.",
+        )
+        .icon(&icons::EXPENSES)
+        .before_edit_action("expenses/import-csv", "Import CSV", |s: &mut App, _: &mut Tx| s.open_csv_import(false))
+        .action("expenses/empty-add", "Add bill", |s: &mut App, tx: &mut Tx| s.open_add_bill_focused(tx))
+        .build(k);
         let items: Vec<El> = crate::import::post_banner(s, k).into_iter().chain(crate::import::draft_strip(s, k)).chain([empty]).collect();
         return header.over(page(k, layout, "expenses", items));
     }
@@ -385,6 +378,9 @@ fn spending(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El) ->
     // A tag applies to the whole page. Keep the active filter and a way
     // to clear it above all the affected figures, even on empty periods.
     let has = d.has_bills(w.full, ui.scope);
+    if !has {
+        sections.extend(crate::import::draft_strip(s, k));
+    }
     if (ui.tags.is_active() || !has)
         && let Some(menu) = tags::menu(s, k, layer, &w)
     {
@@ -462,21 +458,29 @@ fn scope_switch(s: &App, k: &Kit) -> El {
         .key("expenses/scope")
 }
 
+/// In place of the chart and tables for a year with no bills (in scope).
 fn no_bills_in_year(s: &App, k: &Kit, year: i32) -> El {
     let scope = s.expenses.scope;
     let (title, mut message) = match scope {
         Scope::All => (format!("No bills in {year}"), format!("Bills you log dated {year} show up here.")),
-        Scope::Utilities => (format!("No utility bills in {year}"), format!("Bills in utility categories dated {year} show up here. Switch to All spending to see the rest.")),
+        Scope::Utilities => (
+            format!("No utility bills in {year}"),
+            format!("Bills in utility categories dated {year} show up here. Switch to All spending to see the rest."),
+        ),
     };
+    // What last year had come to by the same date, for a sense of what's still to log.
     let cmp = s.data.comparison(year, s.today);
     let last = s.data.total(cmp.last, scope);
     if cmp.to_date && s.data.has_bills(cmp.last, scope) {
         let what = if scope == Scope::Utilities { "utility bills" } else { "bills" };
         message = format!("{message} By {} you had logged {} of {what}.", cmp.last.to.short(), last.format(s.symbol()));
     }
-    EmptyState::new(title, message).icon(&icons::EXPENSES)
+    EmptyState::new(title, message)
+        .icon(&icons::EXPENSES)
+        .before_edit_action("expenses/import-csv", "Import CSV", |s: &mut App, _: &mut Tx| s.open_csv_import(false))
         .action("expenses/year-empty-add", "Add bill", |s: &mut App, tx: &mut Tx| s.open_add_bill_focused(tx))
-        .build(k).key("expenses/year-empty")
+        .build(k)
+        .key("expenses/year-empty")
 }
 
 /// `1 bill`, `2 bills`.

@@ -291,6 +291,7 @@ pub fn no_bills(s: &App, k: &Kit, w: &Window) -> El {
     crate::ui::EmptyState::new("No bills for these dates", message)
         .icon(&icons::CALENDAR)
         .before_action("expenses/period-empty-choose", "Choose dates", |s: &mut App, _: &mut Tx| s.open_choose_dates())
+        .before_edit_action("expenses/import-csv", "Import CSV", |s: &mut App, _: &mut Tx| s.open_csv_import(false))
         .action_icon(&icons::PLUS)
         .action("expenses/period-empty-add", "Add bill", |s: &mut App, tx: &mut Tx| s.open_add_bill_focused(tx))
         .build(k)

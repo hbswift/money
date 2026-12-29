@@ -20,7 +20,7 @@ pub struct EmptyState {
     message: String,
     icon: Option<&'static Icon>,
     action: Option<Action>,
-    before: Option<Action>,
+    before: Vec<Action>,
     glyph: Option<&'static Icon>,
     below: Option<El>,
     short: bool,
@@ -29,7 +29,7 @@ pub struct EmptyState {
 
 impl EmptyState {
     pub fn new(title: impl Into<String>, message: impl Into<String>) -> EmptyState {
-        EmptyState { title: title.into(), message: message.into(), icon: None, action: None, before: None, glyph: None, below: None, short: false, on_return: false }
+        EmptyState { title: title.into(), message: message.into(), icon: None, action: None, before: Vec::new(), glyph: None, below: None, short: false, on_return: false }
     }
 
     /// Lets Return activate the primary button while focused (opt-in so dialogs using
@@ -72,7 +72,7 @@ impl EmptyState {
     /// one that only looks: on in a book that can't be changed.
     pub fn before_action<S: 'static>(mut self, key: &str, label: &str, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
         let (key, label) = (key.to_owned(), label.to_owned());
-        self.before = Some(Box::new(move |k: &Kit| Button::new(label).variant(ButtonVariant::Neutral).on_press(f).build(k).key(key)));
+        self.before.push(Box::new(move |k: &Kit| Button::new(label).variant(ButtonVariant::Neutral).on_press(f).build(k).key(key)));
         self
     }
 
@@ -80,7 +80,7 @@ impl EmptyState {
     /// while it can't be changed.
     pub fn before_edit_action<S: 'static>(mut self, key: &str, label: &str, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
         let (key, label) = (key.to_owned(), label.to_owned());
-        self.before = Some(Box::new(move |k: &Kit| Button::new(label).variant(ButtonVariant::Neutral).disabled(super::edits::locked()).on_press(f).build(k).key(key)));
+        self.before.push(Box::new(move |k: &Kit| Button::new(label).variant(ButtonVariant::Neutral).disabled(super::edits::locked()).on_press(f).build(k).key(key)));
         self
     }
 
@@ -111,8 +111,8 @@ impl EmptyState {
         body = body
             .child(text(self.title).font(SECTION_TITLE).color(k.c.text_base).role("heading"))
             .child(text(self.message).font(k.ty.ui).color(k.c.text_muted).wrap().align(rune::Align::Center));
-        if self.action.is_some() || self.before.is_some() {
-            body = body.child(row().pt(6.0).gap(10.0).children(self.before.map(|b| b(k))).children(self.action.map(|a| a(k))));
+        if self.action.is_some() || !self.before.is_empty() {
+            body = body.child(row().pt(6.0).gap(10.0).children(self.before.into_iter().map(|b| b(k))).children(self.action.map(|a| a(k))));
         }
         body = body.children(self.below);
         super::card(k)

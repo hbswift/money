@@ -6,7 +6,7 @@ use rune::{Align, Cursor, Cx, El, Tx, col, el, icon, row, text};
 use rune_kit::{Kit, SegmentedControl, Select, SelectOption};
 
 use super::ImportView;
-use super::copy::{account_label, date_range_words};
+use super::copy::{account_label, date_range_words, notices};
 use crate::app::App;
 use crate::instant::{PickNow, switching};
 use crate::model::CategoryId;
@@ -14,7 +14,7 @@ use crate::model::book::plural;
 use crate::model::csv_import::{
     ImportReview, ImportRowId, ReviewAction, RowBucket, RowState, SkipReason, SourceAccountId,
 };
-use crate::ui::{Banner, EmptyState, Layout, MoneyText, Screen, TopBar, buttons, icons, theme};
+use crate::ui::{EmptyState, Layout, MoneyText, Screen, TopBar, buttons, icons, theme};
 
 /// The full Import transactions review screen.
 pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
@@ -80,66 +80,18 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
             .iter()
             .all(|r| matches!(r.state, RowState::Skipped(SkipReason::AlreadyImported { .. })));
 
+    let compact = layout.height < 640.0;
     let mut center = col()
         .w_full()
         .grow(1.0)
         .min_h(0.0)
         .max_w(layout.content_max())
-        .gap(10.0)
-        .pt(crate::ui::PAGE_TOP)
-        .child(stat_bar(s, k, counts));
+        .gap(if compact { 6.0 } else { 10.0 })
+        .pt(if compact { 8.0 } else { crate::ui::PAGE_TOP })
+        .child(stat_bar(s, k, counts, compact));
 
-    let err_count = draft.row_error_count();
-    if err_count > 0 {
-        center = center.child(row_errors_banner(k, err_count));
-    }
-    if draft.overlapping_rows_collapsed > 0 {
-        let n = draft.overlapping_rows_collapsed;
-        let msg = if n == 1 {
-            "1 row is in more than one file and is counted once.".to_owned()
-        } else {
-            format!("{n} rows are in more than one file and are counted once.")
-        };
-        center = center.child(
-            Banner::Info
-                .row(k, true)
-                .key("import/overlap-note")
-                .child(icon(&icons::INFO, 15.0).color(k.c.icon_muted).a11y_hidden())
-                .child(text(msg).font(k.ty.small).color(k.c.text_muted).wrap().grow(1.0).w(0.0)),
-        );
-    }
-    if let Some(recheck) = &s.import.recheck {
-        center = center.child(recheck_banner(k, &recheck.changes));
-    }
-    if let Some(msg) = &s.import.feedback {
-        center = center.child(
-            Banner::Info
-                .row(k, true)
-                .key("import/feedback")
-                .child(text(msg.clone()).font(k.ty.small).color(k.c.text_base).wrap().grow(1.0).w(0.0))
-                .child(
-                    buttons::section_action("Dismiss")
-                        .on_press(|s: &mut App, _: &mut Tx| s.import.feedback = None)
-                        .build(k)
-                        .key("import/feedback/dismiss"),
-                ),
-        );
-    }
-    if all_already_imported {
-        center = center.child(
-            Banner::Info
-                .row(k, true)
-                .key("import/nothing-new")
-                .child(icon(&icons::OK_CIRCLE, 16.0).color(theme::gain(k)).a11y_hidden())
-                .child(
-                    text("Nothing new in these files \u{2014} every transaction was already imported. Select any row below if you want to add it separately.")
-                        .font(k.ty.small)
-                        .color(k.c.text_base)
-                        .wrap()
-                        .grow(1.0)
-                        .w(0.0),
-                ),
-        );
+    for notice in notices(s, k, draft, compact, all_already_imported) {
+        center = center.child(notice);
     }
     if selected_ids.len() > 1 {
         center = center.child(bulk_bar(s, k, layer, &selected_ids));
@@ -157,7 +109,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     } else {
         match s.import.view {
             ImportView::Transactions => super::transactions::view(s, k, layer, draft, layout, selected_ids.len()),
-            ImportView::Merchants => super::merchants::view(s, k, layer, draft, layout.width),
+            ImportView::Merchants => super::merchants::view(s, k, layer, draft, layout),
         }
     };
     center = center.child(list_area);
@@ -175,7 +127,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
                 .min_h(0.0)
                 .items_center()
                 .px(theme::PAGE_PAD)
-                .pb(10.0)
+                .pb(if compact { 6.0 } else { 10.0 })
                 .child(center),
         )
         .child(footer(s, k, &preview, layout));
@@ -207,7 +159,7 @@ fn account_filter(s: &App, k: &Kit, layer: &mut Vec<El>, draft: &ImportReview) -
     row().h(30.0).items_center().mr(-4.0).child(sel)
 }
 
-fn stat_bar(s: &App, k: &Kit, counts: crate::model::csv_import::StatusCounts) -> El {
+fn stat_bar(s: &App, k: &Kit, counts: crate::model::csv_import::StatusCounts, compact: bool) -> El {
     let items: [(Option<RowBucket>, &str, usize, rune::Color); 4] = [
         (None, "All transactions", counts.all, k.c.text_base),
         (Some(RowBucket::Ready), "Ready", counts.ready, theme::gain(k)),
@@ -226,7 +178,7 @@ fn stat_bar(s: &App, k: &Kit, counts: crate::model::csv_import::StatusCounts) ->
             .key(key)
             .w_full()
             .pl(if i == 0 { 0.0 } else { 16.0 })
-            .pb(10.0)
+            .pb(if compact { 6.0 } else { 10.0 })
             .gap(2.0)
             .cursor(Cursor::Pointer)
             .focusable(true)
@@ -270,49 +222,6 @@ fn stat_bar(s: &App, k: &Kit, counts: crate::model::csv_import::StatusCounts) ->
         .w_full()
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
         .children(tabs)
-}
-
-fn row_errors_banner(k: &Kit, count: usize) -> El {
-    let verb = if count == 1 { "was" } else { "were" };
-    Banner::Warning
-        .row(k, true)
-        .key("import/row-errors-banner")
-        .child(icon(&icons::WARNING, 16.0).color(k.c.warning.fg))
-        .child(
-            text(format!("{} couldn\u{2019}t be read and {verb} left out.", plural(count, "row")))
-                .font(k.ty.small)
-                .color(k.c.text_base)
-                .wrap()
-                .grow(1.0)
-                .w(0.0),
-        )
-        .child(
-            buttons::section_action("View errors")
-                .on_press(|s: &mut App, _: &mut Tx| s.import.errors_open = true)
-                .build(k)
-                .key("import/row-errors-banner/open"),
-        )
-}
-
-fn recheck_banner(k: &Kit, changes: &[String]) -> El {
-    Banner::Warning
-        .row(k, true)
-        .key("import/recheck-banner")
-        .child(icon(&icons::WARNING, 16.0).color(k.c.warning.fg))
-        .child(
-            text(format!("The book changed before posting: {}", changes.join(" ")))
-                .font(k.ty.small)
-                .color(k.c.text_base)
-                .wrap()
-                .grow(1.0)
-                .w(0.0),
-        )
-        .child(
-            buttons::section_action("Dismiss")
-                .on_press(|s: &mut App, _: &mut Tx| s.import.recheck = None)
-                .build(k)
-                .key("import/recheck-banner/dismiss"),
-        )
 }
 
 fn bulk_bar(s: &App, k: &Kit, layer: &mut Vec<El>, selected: &[ImportRowId]) -> El {

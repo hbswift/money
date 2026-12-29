@@ -1,18 +1,19 @@
 //! Shared formatting, badges, status pills and explanations for CSV import rows and dialogs.
 
-use rune::{El, icon, row, text};
+use rune::{El, Tx, icon, row, text};
 use rune_kit::Kit;
 
 use super::files::format_source_account;
 use crate::app::App;
 use crate::expenses::category_name;
 use crate::model::CategoryId;
+use crate::model::book::plural;
 use crate::model::csv_import::{
     ImportReview, ImportRowId, InvalidationReason, ParsedRow, ReadyKind, ReviewReason, ReviewRow,
     RowBucket, RowState, SkipReason, SourceAccountId, SuggestionSource,
 };
 use crate::model::expenses::Period;
-use crate::ui::{badges, icons, theme};
+use crate::ui::{Banner, badges, buttons, icons, theme};
 
 pub fn row_key(id: ImportRowId) -> String {
     format!("import-row-{}", id.0)
@@ -249,4 +250,144 @@ fn invalidation_words(why: InvalidationReason) -> &'static str {
         InvalidationReason::DebtIneligible => "The linked debt can no longer be paid by a bill.",
         InvalidationReason::RowNowAlreadyImported => "This row was already imported.",
     }
+}
+
+/// Review banners (row errors, overlap collapse, pre-post recheck, feedback, nothing new).
+/// On compact windows (`height < 640`), multiple notices combine into one compact banner so
+/// row actions never run under the footer.
+pub fn notices(s: &App, k: &Kit, draft: &ImportReview, compact: bool, all_already_imported: bool) -> Vec<El> {
+    let err_count = draft.row_error_count();
+    let overlap = draft.overlapping_rows_collapsed;
+    let recheck = s.import.recheck.as_ref();
+    let feedback = s.import.feedback.as_ref();
+    let count = usize::from(err_count > 0)
+        + usize::from(overlap > 0)
+        + usize::from(recheck.is_some())
+        + usize::from(feedback.is_some())
+        + usize::from(all_already_imported);
+    if count == 0 {
+        return Vec::new();
+    }
+    let overlap_msg = if overlap == 1 {
+        "1 row is in more than one file and is counted once.".to_owned()
+    } else {
+        format!("{overlap} rows are in more than one file and are counted once.")
+    };
+    if compact && count > 1 {
+        let mut parts = Vec::new();
+        if let Some(rc) = recheck {
+            parts.push(rc.changes.join(" "));
+        }
+        if err_count > 0 {
+            parts.push(format!("{} couldn\u{2019}t be read", plural(err_count, "row")));
+        }
+        if overlap > 0 {
+            parts.push(overlap_msg.trim_end_matches('.').to_owned());
+        }
+        if let Some(msg) = feedback {
+            parts.push(msg.clone());
+        }
+        if all_already_imported {
+            parts.push("Nothing new in these files".into());
+        }
+        let warn = err_count > 0 || recheck.is_some();
+        let mut bar = (if warn { Banner::Warning } else { Banner::Info })
+            .row(k, true)
+            .key("import/compact-notices")
+            .child(icon(if warn { &icons::WARNING } else { &icons::INFO }, 15.0).color(if warn { k.c.warning.fg } else { k.c.icon_muted }).a11y_hidden())
+            .child(text(parts.join(" \u{b7} ")).font(k.ty.small).color(k.c.text_base).single_line().truncate().grow(1.0).w(0.0));
+        if err_count > 0 {
+            bar = bar.child(
+                buttons::section_action("View errors")
+                    .on_press(|s: &mut App, _: &mut Tx| s.import.errors_open = true)
+                    .build(k)
+                    .key("import/row-errors-banner/open"),
+            );
+        }
+        if recheck.is_some() || feedback.is_some() {
+            bar = bar.child(
+                buttons::section_action("Dismiss")
+                    .on_press(|s: &mut App, _: &mut Tx| {
+                        s.import.recheck = None;
+                        s.import.feedback = None;
+                    })
+                    .build(k)
+                    .key("import/recheck-banner/dismiss"),
+            );
+        }
+        return vec![bar];
+    }
+
+    let mut out = Vec::with_capacity(count);
+    if err_count > 0 {
+        let verb = if err_count == 1 { "was" } else { "were" };
+        out.push(
+            Banner::Warning
+                .row(k, true)
+                .key("import/row-errors-banner")
+                .child(icon(&icons::WARNING, 16.0).color(k.c.warning.fg))
+                .child(text(format!("{} couldn\u{2019}t be read and {verb} left out.", plural(err_count, "row"))).font(k.ty.small).color(k.c.text_base).wrap().grow(1.0).w(0.0))
+                .child(
+                    buttons::section_action("View errors")
+                        .on_press(|s: &mut App, _: &mut Tx| s.import.errors_open = true)
+                        .build(k)
+                        .key("import/row-errors-banner/open"),
+                ),
+        );
+    }
+    if overlap > 0 {
+        out.push(
+            Banner::Info
+                .row(k, true)
+                .key("import/overlap-note")
+                .child(icon(&icons::INFO, 15.0).color(k.c.icon_muted).a11y_hidden())
+                .child(text(overlap_msg).font(k.ty.small).color(k.c.text_muted).wrap().grow(1.0).w(0.0)),
+        );
+    }
+    if let Some(rc) = recheck {
+        out.push(
+            Banner::Warning
+                .row(k, true)
+                .key("import/recheck-banner")
+                .child(icon(&icons::WARNING, 16.0).color(k.c.warning.fg))
+                .child(text(format!("The book changed before posting: {}", rc.changes.join(" "))).font(k.ty.small).color(k.c.text_base).wrap().grow(1.0).w(0.0))
+                .child(
+                    buttons::section_action("Dismiss")
+                        .on_press(|s: &mut App, _: &mut Tx| s.import.recheck = None)
+                        .build(k)
+                        .key("import/recheck-banner/dismiss"),
+                ),
+        );
+    }
+    if let Some(msg) = feedback {
+        out.push(
+            Banner::Info
+                .row(k, true)
+                .key("import/feedback")
+                .child(text(msg.clone()).font(k.ty.small).color(k.c.text_base).wrap().grow(1.0).w(0.0))
+                .child(
+                    buttons::section_action("Dismiss")
+                        .on_press(|s: &mut App, _: &mut Tx| s.import.feedback = None)
+                        .build(k)
+                        .key("import/feedback/dismiss"),
+                ),
+        );
+    }
+    if all_already_imported {
+        out.push(
+            Banner::Info
+                .row(k, true)
+                .key("import/nothing-new")
+                .child(icon(&icons::OK_CIRCLE, 16.0).color(theme::gain(k)).a11y_hidden())
+                .child(
+                    text("Nothing new in these files \u{2014} every transaction was already imported. Select any row below if you want to add it separately.")
+                        .font(k.ty.small)
+                        .color(k.c.text_base)
+                        .wrap()
+                        .grow(1.0)
+                        .w(0.0),
+                ),
+        );
+    }
+    out
 }

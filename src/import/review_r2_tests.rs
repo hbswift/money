@@ -298,3 +298,151 @@ fn remember_ticked_without_apply_clears_when_row_changes() {
     assert!(a11y_checked(&rt.accessibility_json(), "import/detail/remember"));
     assert_eq!(rt.state.import_draft().unwrap().pending_rules.len(), 1);
 }
+
+// Item 15: Merchants with many groups (5,000 rows, 250 merchants, 1180x760): the expanded card
+// is bounded with scrolling rows and Apply stays above the footer.
+#[test]
+fn virtual_merchants_expanded_card_bounds_rows_and_keeps_apply_above_footer() {
+    use crate::model::csv_import::{FileInput, ParsedRow, SourceKind, StatementKind};
+    let mut data = Data::new_file();
+    let date = day(11, 20);
+    let acct = data.add_source_account("Juniper", SourceKind::CreditCard, None, None);
+    let rows = (0..5000)
+        .map(|i| ParsedRow {
+            line: 2 + i,
+            date,
+            payee: format!("Pine Row {}", i % 250),
+            original_description: format!("PINE ROW {i}"),
+            amount: crate::model::Money::from_cents(12345),
+            bank_category: None,
+            statement_kind: StatementKind::Purchase,
+        })
+        .collect();
+    data.start_or_add_import_draft(
+        vec![FileInput { name: "juniper.csv".into(), source_account: acct, errors: vec![], rows }],
+        date,
+    );
+    let mut app = App::scene(data, crate::app::Route::Expenses);
+    app.import.open = true;
+    app.sync_import_selection();
+    let mut rt = boxed_runtime(app);
+    rt.frame(0.0);
+    frames(&mut rt, 3);
+    rt.click("import/view-tabs/segment1");
+    frames(&mut rt, 4);
+    let rect = |k: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(k)).unwrap().rect;
+    let btn = rect("import/detail/apply-all");
+    let footer = rect("import/footer");
+    assert!(
+        btn[1] + btn[3] <= footer[1],
+        "Apply button {:?} ran under footer {:?}",
+        btn,
+        footer
+    );
+}
+
+// Item 16: At 860x560 with two notices (unreadable rows and overlap) or three (plus recheck),
+// notices compact so Apply stays above the footer.
+#[test]
+fn compact_window_with_multiple_notices_keeps_apply_above_footer() {
+    use crate::model::csv_import::{FileRowError, PostRecheck};
+    for recheck in [false, true] {
+        let (mut app, _) = worked_app(true);
+        {
+            let dr = app.data.import.draft.as_mut().unwrap();
+            dr.files[0].errors.push(FileRowError { line: 9, field: "Amount".into(), reason: "Missing amount.".into() });
+            dr.overlapping_rows_collapsed = 3;
+        }
+        if recheck {
+            app.import.recheck = Some(PostRecheck {
+                to_review: 1,
+                invalidated: vec![],
+                newly_flagged: vec![],
+                changes: vec!["1 row changed.".into()],
+            });
+        }
+        let mut rt = Box::new(
+            crate::rune_app()
+                .init(move || app)
+                .headless_runtime((860.0, 560.0), rune::Env::new(false, 1.0)),
+        );
+        rt.frame(0.0);
+        frames(&mut rt, 6);
+        let rect = |k: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(k)).map(|e| e.rect);
+        let btn = rect("import/detail/apply-all").expect("Apply button present");
+        let footer = rect("import/footer").expect("footer present");
+        assert!(
+            btn[1] + btn[3] <= footer[1],
+            "recheck={recheck}: Apply {:?} ran under footer {:?}",
+            btn,
+            footer
+        );
+        assert!(node(&rt.accessibility_json(), "import/row-errors-banner/open").is_some());
+    }
+}
+
+// Item 17: Spending shows both the draft strip and Import CSV when the chosen dates have no bills.
+#[test]
+fn spending_with_no_bills_in_period_shows_draft_strip_and_import_csv() {
+    let (app, _) = worked_app(false);
+    let mut data = app.data.clone();
+    data.normalize();
+
+    // Empty calendar year (Jan 2, 2027 with 2026 bills).
+    let mut app_year = App::new(data.clone(), None, crate::model::Date::new(2027, 1, 2).unwrap());
+    app_year.route = crate::app::Route::Expenses;
+    app_year.recompute_import_draft();
+    let mut rt = boxed_runtime(app_year);
+    rt.frame(0.0);
+    frames(&mut rt, 4);
+    let tree = rt.accessibility_json();
+    assert!(node(&tree, "import/draft-strip").is_some(), "empty year must show Saved draft strip");
+    assert!(node(&tree, "expenses/import-csv").is_some(), "empty year must show Import CSV");
+
+    // Custom date range with no bills.
+    let mut app_dates = App::new(data, None, day(11, 20));
+    app_dates.route = crate::app::Route::Expenses;
+    app_dates.expenses.period = Some(crate::model::periods::Choice::Dates(crate::model::expenses::Period {
+        from: crate::model::Date::new(2024, 1, 1).unwrap(),
+        to: crate::model::Date::new(2024, 1, 15).unwrap(),
+    }));
+    app_dates.recompute_import_draft();
+    let mut rt2 = boxed_runtime(app_dates);
+    rt2.frame(0.0);
+    frames(&mut rt2, 4);
+    let tree2 = rt2.accessibility_json();
+    assert!(node(&tree2, "import/draft-strip").is_some(), "empty custom dates must show Saved draft strip");
+    assert!(node(&tree2, "expenses/import-csv").is_some(), "empty custom dates must show Import CSV");
+}
+
+// Item 18: Files dropped while others are being read are refused with a message, keeping the first ones.
+#[test]
+fn second_drop_while_reading_is_refused_with_message_and_keeps_first_files() {
+    let dir = TempDir::new("group-e-item18");
+    let mut rt = app_with(Data::new_file(), &dir);
+    let first = dir.0.join("Chase4821_first.csv");
+    let second = dir.0.join("Chase9999_second.csv");
+    let csv = "Transaction Date,Post Date,Description,Category,Type,Amount,Memo\n\
+        11/03/2026,11/04/2026,LANTERN,Groceries,Sale,-14.10,\n";
+    fs::write(&first, csv).unwrap();
+    fs::write(&second, csv).unwrap();
+
+    rt.update(|s, _| s.open_csv_import(false));
+    let (f1, f2) = (first.clone(), second.clone());
+    rt.update(move |s, _| {
+        s.drop_csv_files(&[f1]);
+        s.drop_csv_files(&[f2]);
+    });
+    let err = rt.state.import.picker.as_ref().unwrap().error.clone();
+    assert!(err.as_deref().is_some_and(|e| e.to_ascii_lowercase().contains("reading")), "expected reading refusal, got {:?}", err);
+
+    for _ in 0..200 {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        rt.update(|s, _| { s.poll(); });
+        if !rt.state.import.picker.as_ref().unwrap().is_reading() {
+            break;
+        }
+    }
+    let files: Vec<String> = rt.state.import.picker.as_ref().unwrap().files.iter().map(|f| f.file_name.clone()).collect();
+    assert_eq!(files, vec!["Chase4821_first.csv"], "first drop must arrive intact while second was refused");
+}
