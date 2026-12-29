@@ -48,7 +48,9 @@ fn list(s: &App, cx: &Cx<App>, k: &Kit, history: &[HistoryEntry], layout: crate:
     let entry = |s: &App, i: usize| s.data.snapshots.len().checked_sub(i + 1).and_then(|j| s.data.history_at(j));
     let kit = k.clone();
     let chosen = theme::selected_inks(k);
-    let style = theme::table_style(k);
+    let mut on_card = k.clone();
+    on_card.c.bg_base = theme::card_fill(k);
+    let style = theme::table_style(&on_card);
     let amounts = |figures: &mut dyn Iterator<Item = MoneyText>| {
         let need = crate::ui::layout::widest_figure(figures.map(|m| m.shown()), k.ty.text_small) + 2.0 * style.cell_pad;
         need.max(130.0)
@@ -93,7 +95,7 @@ fn list(s: &App, cx: &Cx<App>, k: &Kit, history: &[HistoryEntry], layout: crate:
             s.open_update_balances(Some(id));
         }
     })
-    .build(s, k);
+    .build(s, &on_card);
     let head = style.header_height + 2.0;
     let visible = layout.rows(cx, ["networth/page", "networth/snapshots", "networth/history"], head, style.row_height, VISIBLE_ROWS);
     let height = head + style.row_height * n.clamp(1, visible) as f32;
