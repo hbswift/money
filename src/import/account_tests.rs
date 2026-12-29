@@ -319,6 +319,8 @@ fn match_columns_resuggests_account_from_produced_rows_unless_user_chose() {
     frames(&mut rt2, 2);
     rt2.click(&format!("import/picker/account-{fid}-option-create-new"));
     frames(&mut rt2, 2);
+    rt2.click(&format!("import/picker/confirm-{fid}"));
+    frames(&mut rt2, 2);
     rt2.click("import/picker/submit");
     frames(&mut rt2, 3);
     rt2.click("import/mapping/submit");

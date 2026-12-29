@@ -8,7 +8,9 @@ use std::fs::File;
 use std::io::Read;
 use std::path::PathBuf;
 
-use crate::model::csv_import::{CsvReadError, CsvTable, DetectedLayout, detect_layout, read_csv};
+use crate::model::csv_import::{
+    CsvReadError, CsvTable, DetectedLayout, detect_layout_for_file, read_csv,
+};
 
 /// Hard per-file byte limit (20 MiB) enforced on the store's thread before UTF-8 / CSV parsing.
 pub const MAX_CSV_BYTES: u64 = 20 * 1024 * 1024;
@@ -87,7 +89,7 @@ fn read_one_csv(path: PathBuf) -> ReadFileOutcome {
     }
     let result = match read_csv(&bytes) {
         Ok(table) => {
-            let detected = detect_layout(&table);
+            let detected = detect_layout_for_file(&file_name, &table);
             Ok(ReadCsvFile { table, detected })
         }
         Err(e) => Err(CsvFileError::Read(e)),

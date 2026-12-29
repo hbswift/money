@@ -323,9 +323,7 @@ fn quiet_amex_file_asks_and_mapping_keeps_builtin_layout_for_next_month() {
     frames(&mut rt, 2);
     rt.click("import/picker/submit");
     frames(&mut rt, 3);
-    assert!(rt.state.import.mapping.is_some());
-    rt.click("import/mapping/submit");
-    frames(&mut rt, 3);
+    assert!(rt.state.import.mapping.is_none(), "confirmed Amex account reads Amex headings without Match columns");
     assert_eq!(rt.state.import_draft().unwrap().rows[0].source_account, amex);
     rt.update(|s, _| {
         let _ = s.discard_import_draft();

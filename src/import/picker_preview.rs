@@ -8,7 +8,7 @@ use super::files::{
 };
 use crate::app::App;
 use crate::model::book::plural;
-use crate::model::csv_import::{DetectedLayout, SourceAccountId, SourceKind, StatementKind};
+use crate::model::csv_import::{AccountLayout, DetectedLayout, SourceAccountId, SourceKind, StatementKind};
 use crate::ui::{Banner, MoneyText, buttons, icons, theme};
 
 const PREVIEW_LABEL_W: f32 = 104.0;
@@ -247,9 +247,14 @@ fn account_controls(s: &App, k: &Kit, layer: &mut Vec<El>, picker: &PickerState,
             } else {
                 None
             };
+            let status = if val == "create-new" && p.files[pos].kind_is_guess() {
+                AccountStatus::NeedsConfirmation
+            } else {
+                AccountStatus::Chosen
+            };
             if let Some(aid) = chosen {
                 p.files[pos].account = Some(aid);
-                p.files[pos].account_status = AccountStatus::Chosen;
+                p.files[pos].account_status = status;
                 p.files[pos].date_order_override = None;
             }
             p.prune_unused_new_accounts();
@@ -271,10 +276,12 @@ fn account_controls(s: &App, k: &Kit, layer: &mut Vec<El>, picker: &PickerState,
         acct_val = acct_val.child(
             buttons::section_action("Confirm")
                 .on_press(move |s: &mut App, _: &mut Tx| {
+                    let today = s.today;
                     if let Some(p) = &mut s.import.picker {
                         if let Some(file) = p.files.iter_mut().find(|x| x.id == id) {
                             file.account_status = AccountStatus::Chosen;
                         }
+                        p.reparse_file(id, &s.data, today);
                         p.error = None;
                     }
                 })
@@ -322,11 +329,13 @@ fn account_controls(s: &App, k: &Kit, layer: &mut Vec<El>, picker: &PickerState,
                 }
             })
             .on_change(move |s: &mut App, _: &mut Tx| {
+                let today = s.today;
                 if let Some(p) = &mut s.import.picker {
                     if let Some(sa) = p.account_mut(aid) {
                         sa.name.error = None;
                     }
                     p.mark_account_edited(aid, id);
+                    p.reparse_account_files(aid, &s.data, today);
                 }
             })
             .build(&controls_kit)
@@ -348,15 +357,22 @@ fn account_controls(s: &App, k: &Kit, layer: &mut Vec<El>, picker: &PickerState,
                 }
             })
             .on_choose(move |s: &mut App, val: &str, _: &mut Tx| {
+                let today = s.today;
                 if let Some(p) = &mut s.import.picker {
+                    let kind = match val {
+                        "checking" => SourceKind::Checking,
+                        "savings" => SourceKind::Savings,
+                        _ => SourceKind::CreditCard,
+                    };
                     if let Some(sa) = p.account_mut(aid) {
-                        sa.kind = match val {
-                            "checking" => SourceKind::Checking,
-                            "savings" => SourceKind::Savings,
-                            _ => SourceKind::CreditCard,
-                        };
+                        sa.kind = kind;
+                        sa.layouts.retain(|l| match l {
+                            AccountLayout::Builtin(b) => b.source_kind() == kind,
+                            AccountLayout::Mapped { .. } => true,
+                        });
                     }
                     p.mark_account_edited(aid, id);
+                    p.reparse_account_files(aid, &s.data, today);
                 }
             })
             .build(&controls_kit, layer)

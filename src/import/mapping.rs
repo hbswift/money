@@ -56,7 +56,7 @@ impl MappingDialog {
                     table.rows.iter().filter_map(|r| r.fields.get(m.date).map(String::as_str)),
                 );
                 let contradicted = m.contradicted_date_order(table);
-                let keep_order = (!from_change_columns && contradicted.is_some()).then_some(m.date_order);
+                let keep_order = (file.date_order_override.is_some() || contradicted.is_some()).then_some(m.date_order);
                 let initial_order = file.date_order_override.or(contradicted).unwrap_or(m.date_order);
                 (
                     Some(m.date),
@@ -203,7 +203,7 @@ impl App {
             if let Some(saved_order) = map.keep_account_date_order {
                 let file_order = mapping.date_order;
                 if let Some(f) = picker.files.iter_mut().find(|f| f.id == map.file_id) {
-                    f.date_order_override = Some(file_order);
+                    f.date_order_override = (file_order != saved_order).then_some(file_order);
                 }
                 let mut acct_mapping = mapping;
                 acct_mapping.date_order = saved_order;

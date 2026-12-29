@@ -91,6 +91,12 @@ impl StagedFile {
     pub fn needs_account_confirmation(&self) -> bool {
         self.file_error.is_none() && (self.account.is_none() || self.account_status == AccountStatus::NeedsConfirmation)
     }
+
+    /// True when neither the detected built-in layout nor the file name names the account kind.
+    pub fn kind_is_guess(&self) -> bool {
+        !matches!(self.detected, Some(DetectedLayout::Builtin(_)))
+            && hints_from_filename(&self.file_name).kind.is_none()
+    }
 }
 
 /// State of the Choose CSV files / Files in this import dialog.
@@ -195,16 +201,30 @@ impl PickerState {
         self.accounts.retain(|a| !a.is_new() || used.contains(&a.id));
     }
 
-    /// Effective layout of `f` on its staged account: when a file detected as Amex is placed on a
-    /// non-Amex account that already has its own columns for those headings, use those columns.
+    /// Effective layout of `f` on its staged account:
+    /// - A file detected as Amex placed on a Checking/Savings account or a non-Amex account with
+    ///   its own columns for `Date,Description,Amount` is treated as unfamiliar.
+    /// - Once confirmed on an account that already has the built-in Amex layout, a file with
+    ///   Amex's headings is read as Amex, marks or not.
     pub fn effective_detected(&self, f: &StagedFile) -> Option<DetectedLayout> {
         let det = f.detected.as_ref()?;
-        if matches!(det, DetectedLayout::Builtin(BuiltinLayout::AmexCredit))
-            && self.file_account(f).is_some_and(StagedAccount::uses_own_columns_for_amex)
-        {
-            return Some(DetectedLayout::Unfamiliar {
-                signature: BuiltinLayout::AmexCredit.header_signature(),
-            });
+        let amex_sig = BuiltinLayout::AmexCredit.header_signature();
+        match det {
+            DetectedLayout::Builtin(BuiltinLayout::AmexCredit)
+                if self.file_account(f).is_some_and(|a| {
+                    a.kind != SourceKind::CreditCard || a.uses_own_columns_for_amex()
+                }) =>
+            {
+                return Some(DetectedLayout::Unfamiliar { signature: amex_sig });
+            }
+            DetectedLayout::Unfamiliar { signature }
+                if *signature == amex_sig
+                    && !f.needs_account_confirmation()
+                    && self.file_account(f).is_some_and(StagedAccount::has_builtin_amex) =>
+            {
+                return Some(DetectedLayout::Builtin(BuiltinLayout::AmexCredit));
+            }
+            _ => {}
         }
         Some(det.clone())
     }
@@ -275,7 +295,16 @@ impl PickerState {
         let id = self.alloc_id();
         let hints = hints_from_filename(&outcome.file_name);
         let (table, detected, file_error) = match outcome.result {
-            Ok(f) => (Some(f.table), Some(f.detected), None),
+            Ok(f) => {
+                let det = if matches!(f.detected, DetectedLayout::Builtin(BuiltinLayout::AmexCredit))
+                    && matches!(hints.kind, Some(SourceKind::Checking | SourceKind::Savings))
+                {
+                    DetectedLayout::Unfamiliar { signature: BuiltinLayout::AmexCredit.header_signature() }
+                } else {
+                    f.detected
+                };
+                (Some(f.table), Some(det), None)
+            }
             Err(e) => (None, None, Some(e.to_string())),
         };
         let default_kind = match &detected {
@@ -345,7 +374,7 @@ impl PickerState {
                     Some(DetectedLayout::Builtin(b)) => Some(b.source_kind()),
                     _ => hints_from_filename(&self.files[pos].file_name).kind,
                 };
-                let kind_is_guess = expected_kind.is_none();
+                let kind_is_guess = self.files[pos].kind_is_guess();
                 let book_has = detected.as_ref().is_some_and(|d| {
                     effective.iter().any(|a| expected_kind.is_none_or(|k| a.kind == k) && a.matches_detected(d))
                 });
