@@ -386,6 +386,65 @@ pub const SCENES: &[Scene] = &[
     ("import-spending-empty", |s| {
         *s = App::scene(crate::model::Data::new_file(), Route::Expenses);
     }),
+    ("import-undo-choice", |s| {
+        let (mut app, _) = worked_app(true);
+        if let Some(id) = find_desc(&app, "NORTHSTAR STUDIO PAYROLL") {
+            let _ = app.step_import_draft(ReviewAction::AddSkippedAsBill { row: id, category: None });
+            app.select_import_row(id, true);
+        }
+        *s = app;
+    }),
+    ("import-merchants-many", |s| {
+        let mut data = crate::model::Data::new_file();
+        let date = day(11, 20);
+        let acct = data.add_source_account("Juniper card", SourceKind::CreditCard, Some("3349".into()), None);
+        let rows = (0..5000)
+            .map(|i| crate::model::csv_import::ParsedRow {
+                line: 2 + i,
+                date,
+                payee: format!("Pine Row {}", i % 250),
+                original_description: format!("PINE ROW {i}"),
+                amount: Money::from_cents(12345),
+                bank_category: None,
+                statement_kind: crate::model::csv_import::StatementKind::Purchase,
+            })
+            .collect();
+        data.start_or_add_import_draft(
+            vec![crate::model::csv_import::FileInput {
+                name: "Juniper3349.csv".into(),
+                source_account: acct,
+                errors: vec![],
+                rows,
+            }],
+            date,
+        );
+        let mut app = App::scene(data, Route::Expenses);
+        app.import.open = true;
+        app.import.view = ImportView::Merchants;
+        app.sync_import_selection();
+        *s = app;
+    }),
+    ("import-compact-notices", |s| {
+        let (mut app, _) = worked_app(true);
+        if let Some(draft) = &mut app.data.import.draft {
+            draft.files[0].errors.push(FileRowError {
+                line: 9,
+                field: "Amount".into(),
+                reason: "Missing amount.".into(),
+            });
+            draft.overlapping_rows_collapsed = 3;
+        }
+        *s = app;
+    }),
+    ("import-spending-empty-year", |s| {
+        let (base, _) = worked_app(false);
+        let mut data = base.data;
+        data.normalize();
+        let mut app = App::scene(data, Route::Expenses);
+        app.today = crate::model::Date::new(2027, 1, 2).unwrap();
+        app.recompute_import_draft();
+        *s = app;
+    }),
 ];
 
 fn find_desc(app: &App, desc: &str) -> Option<crate::model::csv_import::ImportRowId> {

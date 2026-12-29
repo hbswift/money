@@ -292,57 +292,65 @@ The rules themselves are in [AGENTS.md](../AGENTS.md), under "Data rules".
     numbers.
   - *Review and matching (`types.rs`, `state.rs`, `categories.rs`, `transfers.rs`, `matching.rs`,
     `recompute.rs`, `review.rs`, `preview.rs`, `actions.rs`, `actions_edit.rs`):* each file
-    belongs to a `SourceAccount` (separate from Net worth accounts), which stores its
-    `AccountLayout` (`Builtin(BuiltinLayout)` or `Mapped { signature, mapping }`). Source
-    accounts are suggested from evidence in strict order: (1) same last four digits **and**
-    same kind (never a different kind), (2) rows overlapping previously handled rows **or** the
-    open draft (parsing unfamiliar tables with each compatible mapped account's layout), and
-    (3) same layout (always asking for confirmation). Row identity is `(source_account, date,
-    amount, description with whitespace collapsed)` plus occurrence count: identical rows in
-    one file all count, overlapping files of the same account take the larger count per
-    identity (not the sum), and against previously handled rows (`HandledRow`, kept even after
-    its bill is edited or deleted) the first `N` occurrences skip as `AlreadyImported`.
-    Unreadable-row counts (`ImportFile::error_row_count`) count distinct lines per file while
-    keeping every field reason in the error list. Evaluation follows strict precedence: handled
-    before, zero amount, transfer or card payment, possible duplicate of an existing bill,
-    deposit on checking/savings, then category and Pays-debt suggestions. Transfer pairs match
-    opposite directions of equal cent amount across different source accounts within 5 days
-    when neither side has an explicit user decision (`decision.action.is_none()`), neither is a
-    statement `Purchase` or `Refund`, a money-out row on a credit card is never a transfer
-    unless statement-marked, and at least one side is `CardPayment` or `Transfer` (both-marked
-    pairs win first, then nearest date, one-to-one); clear unpaired card payments skip
-    one-sided, while PayPal, Venmo, Zelle, Cash App, brokerages, lenders, checks and unpaired
-    bank transfers stay in review. Possible bill duplicates match exact cents within 5 days
-    (indexed by amount and date); every row receives all unclaimed eligible bills in the window
-    ranked by payee similarity then nearest date, and claiming a bill on one row removes it
-    from the others on recompute. Bills created by an earlier import are excluded unless their
+    belongs to a `SourceAccount` (separate from Net worth accounts), which remembers a list of
+    every `AccountLayout` it has had (`layouts: Vec<AccountLayout>`, holding built-in formats
+    and per-signature `Mapped { signature, mapping }` entries without overwriting one another).
+    Source accounts are suggested from evidence in strict order: (1) confident last-four digits
+    match — same digits **and** same kind (never a different kind), or same digits and an exact
+    remembered layout when an unfamiliar file's kind isn't known, (2) rows overlapping
+    previously handled rows **or** the open draft (parsing unfamiliar tables with each compatible
+    account's usable mapping, skipping any mapping whose saved date order the file contradicts),
+    (3) same last-four digits alone when an unfamiliar file's kind isn't known (always asks), and
+    (4) same layout (including a built-in Amex account matching an unfamiliar file with Amex's
+    exact `Date,Description,Amount` headings; always asks for confirmation). Row identity is
+    `(source_account, date, amount, description with whitespace collapsed)` plus occurrence
+    count: identical rows in one file all count, overlapping files of the same account take the
+    larger count per identity (not the sum), and against previously handled rows (`HandledRow`,
+    kept even after its bill is edited or deleted) the first `N` occurrences skip as
+    `AlreadyImported`. Unreadable-row counts (`ImportFile::error_row_count`) count distinct lines
+    per file while keeping every field reason in the error list. Evaluation follows strict
+    precedence: handled before, zero amount, transfer or card payment, possible duplicate of an
+    existing bill, deposit on checking/savings, then category and Pays-debt suggestions. Transfer
+    pairs match opposite directions of equal cent amount across different source accounts within
+    5 days when neither side has an explicit user decision (`decision.action.is_none()`), neither
+    is a statement `Purchase`, `Refund` or `Check`, a money-out row on a credit card is never a
+    transfer unless statement-marked, and at least one side is `CardPayment` or `Transfer`
+    (both-marked pairs win first, then nearest date, one-to-one); clear unpaired card payments
+    skip one-sided, while PayPal, Venmo, Zelle, Cash App, brokerages, lenders, checks and
+    unpaired bank transfers stay in review. Possible bill duplicates match exact cents within 5
+    days (indexed by amount and date); every row receives all unclaimed eligible bills in the
+    window ranked by payee similarity then nearest date, and claiming a bill on one row removes
+    it from the others on recompute. Bills created by an earlier import are excluded unless their
     handled row is missing from a covering file of that account (the bank changed the row).
     Deposits on checking/savings compare against all unclaimed receipts, held schedule matches
     and upcoming/unsettled scheduled payments within 5 days (explicit `UseExistingReceipt`
-    choices lock first, and a held schedule settling via `KeepOne` locks the receipt it relies
-    on so two deposits can never share one receipt); credit-card inflows are always refunds,
-    never income, and checking/savings inflows can also be added as a refund (negative bill).
-    Category suggestions try an active saved `MerchantRule` (pending rules apply only to future
-    imports, never to other rows in the current draft), then a consistent past payee category
-    (checks and payment services — Venmo, PayPal, Zelle, Cash App — never inherit history;
-    conflicts stop in To review), then mapped active bank categories (Chase's `Gas` maps to
-    `Transport`, never the `Gas` utility; vague categories stay in review; `Food & Drink` maps
-    only with an active Dining-like category). If every past bill of a payee pays the same
-    still-payable debt, that debt is suggested alongside the category and can be cleared by the
-    person. User decisions live apart from Money's computed state so recomputing keeps valid
-    decisions and flags invalidated ones via `ToReview { reason, changed }`; skipping preserves
-    the prior decision in `RowDecision::before_skip` so `Restore` brings it back; replacing
-    files applies removals and additions in one step so shared rows keep their decisions;
-    setting a category without Remember leaves pending rules intact; bulk Skip and bulk
-    category apply only to eligible rows and never dismiss duplicates; finishing an import is
-    allowed once nothing is To review and at least one row is new (not already imported or
-    zero-amount); tags (never on income or rules) and `Pays debt` (active payable debts only)
-    validate against the book.
+    choices lock first, and a held schedule settling via `KeepOne` applies the same imported-
+    receipt exclusions as ordinary matching before locking the receipt it relies on so two
+    deposits can never share one receipt and an earlier imported receipt never hides a new
+    deposit); credit-card inflows are always refunds, never income, and checking/savings inflows
+    can also be added as a refund (negative bill). Category suggestions try an active saved
+    `MerchantRule` (pending rules apply only to future imports, never to other rows in the
+    current draft), then a consistent past payee category (checks and payment services — Venmo,
+    PayPal, Zelle, Cash App followed by nothing or any non-alphanumeric character such as `*` —
+    never inherit history; conflicts stop in To review), then mapped active bank categories
+    (Chase's `Gas` maps to `Transport`, never the `Gas` utility; vague categories stay in review;
+    `Food & Drink` maps only with an active Dining-like category). If every past bill of a payee
+    pays the same still-payable debt, that debt is suggested alongside the category and can be
+    cleared by the person. User decisions live apart from Money's computed state so recomputing
+    keeps valid decisions and flags invalidated ones via `ToReview { reason, changed }`; skipping
+    preserves the prior decision in `RowDecision::before_skip` so `Restore` brings it back, and
+    `Restore` on a non-skipped row with an override (Add as refund, Add separately, Confirm
+    income, or transfer override) returns it to its original state; replacing files applies
+    removals and additions in one step so shared rows keep their decisions; setting a category
+    without Remember leaves pending rules intact; bulk Skip and bulk category apply only to
+    eligible rows and never dismiss duplicates; finishing an import is allowed once nothing is To
+    review and at least one row is new (not already imported or zero-amount); tags (never on
+    income or rules) and `Pays debt` (active payable debts only) validate against the book.
   - *Saved book state and posting (`book.rs`, `post.rs`, `src/import/`):* one `Data::import`
     field (`ImportData`, omitted from JSON when empty so untouched books save identically apart
     from `level: 2`) holds `source_accounts` (allocated via `Data::new_id`, each carrying its
-    optional `AccountLayout`), `rules`, `handled` (flat `HandledRow` records indexed on demand
-    via `HandledIndex` without string clones), and the one open `draft`
+    `layouts: Vec<AccountLayout>`), `rules`, `handled` (flat `HandledRow` records indexed on
+    demand via `HandledIndex` without string clones), and the one open `draft`
     (`Option<ImportReview>`). A draft saves each file's `ParsedRow` once in `files` and only
     `(id, file, row_index, decision)` per row; computed `state`, `debt`, `source_account`,
     `occurrence`, `revision`, and overlap counts are skipped in JSON and rebuilt on open
@@ -350,7 +358,8 @@ The rules themselves are in [AGENTS.md](../AGENTS.md), under "Data rules".
     drops draft decisions over dangling links (deleted/archived categories, bills, debts,
     receipts, or schedules); `Data::rename_tag` and `Data::delete_tag` also update draft tags
     while `Data::tags` and `Data::tag_total` never count drafts. Posting
-    (`Data::post_import_draft_confirmed` through `App::post_import_draft_confirmed`) runs in one
+    (`Data::post_import_draft` through `App::post_import_draft`, taking a `PostConfirmation`
+    built by `Data::import_post_confirmation` / `App::import_post_confirmation`) runs in one
     `App::edit`, re-checking against the current book, verifying the freshly recomputed
     `PostingPreview` still matches what the user confirmed (`PostResult::PreviewChanged`
     otherwise) and verifying the Saved vs grew `LinkChange`s the person agreed to
@@ -360,12 +369,12 @@ The rules themselves are in [AGENTS.md](../AGENTS.md), under "Data rules".
     it leaves the book untouched and returns `NeedsReview`, `PreviewChanged`, or
     `NeedsLinkAgreement`. On success it applies bills, refunds, agreed Saved vs grew `paid_in`
     link replacements (and clears open Money in and out drafts for replaced pairs), receipts,
-    held schedule settlements via `Data::resolve_pending_match` (`KeepOne` when an unlocked
-    same-date/source/amount receipt already exists, `RecordBoth` otherwise, counted in both
-    `PostingPreview` and `PostOutcome`, while upcoming schedules are left to record themselves
-    once), accepted rules, and handled rows (replacing an existing occurrence in place when a
-    previously handled row is added back so the handled count per identity always equals the
-    distinct statement rows seen), while removing the draft and never touching Net worth
+    held schedule settlements via `Data::resolve_pending_match` (`KeepOne` when an eligible
+    unlocked same-date/source/amount receipt already exists, `RecordBoth` otherwise, counted in
+    both `PostingPreview` and `PostOutcome`, while upcoming schedules are left to record
+    themselves once), accepted rules, and handled rows (replacing an existing occurrence in place
+    when a previously handled row is added back so the handled count per identity always equals
+    the distinct statement rows seen), while removing the draft and never touching Net worth
     snapshots.
 - A new file holds the 13 default categories and the three default scenarios (each with a
   `ScenarioPreset`, which supplies rates for accounts the user hasn't configured:
