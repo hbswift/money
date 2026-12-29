@@ -183,26 +183,35 @@ fn overview_links_clear_hidden_filters_and_reveal_bills_or_the_summary() {
 
 #[test]
 fn budget_drills_reveal_bills_and_restore_the_source_on_back_or_escape() {
+    use super::budgets::BudgetView;
     use super::flow_scroll_tests::{assert_head_and_bills_in_view, in_page_view, sized_runtime};
     use crate::ui::theme::TextSize;
-    for (size, zoom, grid, keyboard) in [
-        (crate::shell::MIN_WINDOW_SIZE, TextSize::Default, false, false),
-        (crate::shell::MIN_WINDOW_SIZE, TextSize::Default, true, true),
-        (crate::shell::WINDOW_SIZE, TextSize::Default, false, true),
-        ((1075.0, 700.0), TextSize::Largest, true, false),
-        ((2316.0, 1417.0), TextSize::Default, true, true),
+    for (size, zoom, view, escape, keyboard) in [
+        (crate::shell::MIN_WINDOW_SIZE, TextSize::Default, BudgetView::Month, false, false),
+        (crate::shell::MIN_WINDOW_SIZE, TextSize::Default, BudgetView::Month, true, true),
+        (crate::shell::MIN_WINDOW_SIZE, TextSize::Default, BudgetView::Year, false, false),
+        (crate::shell::MIN_WINDOW_SIZE, TextSize::Default, BudgetView::Year, true, true),
+        (crate::shell::MIN_WINDOW_SIZE, TextSize::Default, BudgetView::Grid, false, false),
+        (crate::shell::MIN_WINDOW_SIZE, TextSize::Default, BudgetView::Grid, true, true),
+        (crate::shell::WINDOW_SIZE, TextSize::Default, BudgetView::Month, false, true),
+        (crate::shell::WINDOW_SIZE, TextSize::Default, BudgetView::Year, true, false),
+        (crate::shell::WINDOW_SIZE, TextSize::Default, BudgetView::Grid, false, true),
+        ((1075.0, 700.0), TextSize::Largest, BudgetView::Month, true, false),
+        ((1075.0, 700.0), TextSize::Largest, BudgetView::Year, false, true),
+        ((1075.0, 700.0), TextSize::Largest, BudgetView::Grid, true, false),
+        ((2316.0, 1417.0), TextSize::Default, BudgetView::Grid, true, true),
     ] {
         let mut app = App::scene(household(), Route::Expenses);
         app.text_size = zoom;
         app.set_expenses_view(super::View::Budgets);
+        app.expenses.budget_view = view;
         let gas = app.data.categories.iter().find(|c| c.name == "Gas").unwrap().id;
-        let source = if grid {
-            app.expenses.budget_view = super::budgets::BudgetView::Grid;
-            format!("expenses/budget-grid-{gas}-11")
-        } else {
-            format!("expenses/budget-monthly-{gas}")
+        let (source, top) = match view {
+            BudgetView::Grid => (format!("expenses/budget-grid-{gas}-11"), "expenses/budget-grid/head"),
+            BudgetView::Month | BudgetView::Year => (format!("expenses/budget-monthly-{gas}"), "expenses/budget-figures"),
         };
         let mut rt = sized_runtime(app, size);
+        let fits_first_screen = in_page_view(&rt, &source);
         let row = source.clone();
         rt.update(move |_, tx| {
             tx.scroll_center_in_instant("expenses/page", row.clone());
@@ -216,12 +225,15 @@ fn budget_drills_reveal_bills_and_restore_the_source_on_back_or_escape() {
         assert_eq!(rt.state.expenses.category, Some(gas));
         assert_head_and_bills_in_view(&rt, &source);
         if size.0 > 1850.0 { assert!(in_page_view(&rt, "expenses/figures")); }
-        if grid { rt.key(rune::Key::Escape.into()); } else { rt.click("expenses/budget-back"); }
+        if escape { rt.key(rune::Key::Escape.into()); } else { rt.click("expenses/budget-back"); }
         rt.physical_input(rune::PhysicalInput::Modifiers(rune::Mods::NONE));
         frames(&mut rt, 4);
         rt.settle_all();
         assert_eq!(rt.state.expenses.view, super::View::Budgets);
         assert!(in_page_view(&rt, &source));
+        if fits_first_screen {
+            assert!(in_page_view(&rt, top), "{view:?} at {size:?} (zoom {zoom:?}, escape {escape}): {top} out of view");
+        }
         if keyboard { assert_eq!(crate::testutil::focused_key(&rt).as_ref(), Some(&source)); }
         assert_eq!(rt.state.unlanded, 0);
     }
@@ -229,17 +241,40 @@ fn budget_drills_reveal_bills_and_restore_the_source_on_back_or_escape() {
 
 #[test]
 fn back_reveals_a_budget_below_the_fold_even_when_it_has_no_bills() {
+    use super::budgets::BudgetView;
     use super::flow_scroll_tests::{in_page_view, sized_runtime};
-    for grid in [false, true] {
+    for view in [BudgetView::Month, BudgetView::Year, BudgetView::Grid] {
+        // First row fits on the first screenful: returning keeps the page's top in view.
         let mut app = App::scene(household(), Route::Expenses);
         let (_, setup) = crate::scenes().into_iter().find(|(n, _)| *n == "expenses-budget-long").unwrap();
         setup(&mut app);
+        app.expenses.budget_view = view;
+        let first_id = app.data.budget_categories(2026)[0];
+        let (first_key, top) = match view {
+            BudgetView::Grid => (format!("expenses/budget-grid-{first_id}-11"), "expenses/budget-grid/head"),
+            BudgetView::Month | BudgetView::Year => (format!("expenses/budget-monthly-{first_id}"), "expenses/budget-figures"),
+        };
+        let mut rt = sized_runtime(app, crate::shell::MIN_WINDOW_SIZE);
+        assert!(in_page_view(&rt, &first_key), "{view:?}: first row starts in view");
+        rt.click(&first_key);
+        frames(&mut rt, 4);
+        rt.settle_all();
+        assert!(in_page_view(&rt, "expenses/lower/head"));
+        if view == BudgetView::Grid { rt.click("expenses/budget-back"); } else { rt.key(rune::Key::Escape.into()); }
+        frames(&mut rt, 4);
+        rt.settle_all();
+        assert!(in_page_view(&rt, &first_key), "{view:?}: first row back in view");
+        assert!(in_page_view(&rt, top), "{view:?}: page top {top} back in view");
+        assert_eq!(rt.state.unlanded, 0);
+
+        // Last row sits below the fold: returning reveals it.
+        let mut app = App::scene(household(), Route::Expenses);
+        setup(&mut app);
+        app.expenses.budget_view = view;
         let id = app.data.categories.last().unwrap().id;
-        let key = if grid {
-            app.expenses.budget_view = super::budgets::BudgetView::Grid;
-            format!("expenses/budget-grid-{id}-11")
-        } else {
-            format!("expenses/budget-monthly-{id}")
+        let key = match view {
+            BudgetView::Grid => format!("expenses/budget-grid-{id}-11"),
+            BudgetView::Month | BudgetView::Year => format!("expenses/budget-monthly-{id}"),
         };
         let mut rt = sized_runtime(app, crate::shell::MIN_WINDOW_SIZE);
         assert!(!in_page_view(&rt, &key));
@@ -251,7 +286,7 @@ fn back_reveals_a_budget_below_the_fold_even_when_it_has_no_bills() {
         rt.settle_all();
         assert!(in_page_view(&rt, "expenses/lower/head"));
         assert!(in_page_view(&rt, "expenses/bills/none"));
-        if grid { rt.click("expenses/budget-back"); } else { rt.key(rune::Key::Escape.into()); }
+        if view == BudgetView::Grid { rt.click("expenses/budget-back"); } else { rt.key(rune::Key::Escape.into()); }
         frames(&mut rt, 4);
         rt.settle_all();
         assert!(in_page_view(&rt, &key));
