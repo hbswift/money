@@ -281,8 +281,38 @@ The rules themselves are in [AGENTS.md](../AGENTS.md), under "Data rules".
   - *Payee tidying and file names (`payee.rs`, `filename.rs`):* fixed-width padding and obvious
     trailing store numbers (`#014`) or long/zero-padded digit runs (including glued 4+ digit
     suffixes) are trimmed conservatively while keeping check/card/account numbers and preserving
-    `original_description` verbatim; file-name hints extract last four digits and account kind
-    when unambiguous without mistaking dates or standalone years for account numbers.
+    `original_description` verbatim (refunds also trim a trailing `RETURN` / `REFUND` word so
+    they group with the merchant's purchases); file-name hints extract last four digits and
+    account kind when unambiguous without mistaking dates or standalone years for account
+    numbers.
+  - *Review and matching (`types.rs`, `state.rs`, `categories.rs`, `transfers.rs`, `bipartite.rs`,
+    `matching.rs`, `recompute.rs`, `review.rs`, `preview.rs`, `actions.rs`, `actions_edit.rs`):*
+    each file belongs to a `SourceAccount` (separate from Net worth accounts, suggested from
+    file name, overlapping handled rows, or layout). Row identity is `(source_account, date,
+    amount, description with whitespace collapsed)` plus occurrence count: identical rows in
+    one file all count, overlapping files of the same account take the larger count per
+    identity (not the sum), and against previously handled rows (`HandledRow`, kept even after
+    its bill is edited or deleted) the first `N` occurrences skip as `AlreadyImported`.
+    Evaluation follows strict precedence: handled before, zero amount, transfer or card
+    payment, possible duplicate of an existing bill, deposit on checking/savings, then category
+    suggestion. Transfer pairs match opposite directions of equal cent amount across different
+    source accounts within 5 days when at least one side is a statement `CardPayment` or
+    `Transfer` (nearest date first, one-to-one); clear unpaired card payments skip one-sided,
+    while PayPal, Venmo, Zelle, brokerages, lenders, checks and unpaired bank transfers stay in
+    review. Possible bill duplicates match exact cents within 5 days, ranked by payee similarity
+    then nearest date, assigned one-to-one independently of file order (indexed by amount and
+    date; small clusters use exact min-cost max-cardinality matching, huge equal-amount
+    clusters use an O(N log N) sweep); bills created by an earlier import are excluded unless
+    their handled row is missing from a covering file of that account (the bank changed the
+    row). Deposits on checking/savings compare against receipts, held schedule matches and
+    upcoming/unsettled scheduled payments within 5 days; credit-card inflows are always refunds,
+    never income. Category suggestions try an active `MerchantRule`, then a consistent past
+    payee category (conflicts stop in To review), then mapped active bank categories (Chase's
+    `Gas` maps to `Transport`, never the `Gas` utility; vague categories stay in review;
+    `Food & Drink` maps only with an active Dining-like category). User decisions live apart
+    from Money's computed state so recomputing keeps valid decisions and flags invalidated ones
+    with a reason; tags (never on income or rules) and `Pays debt` (active payable debts only)
+    validate against the book.
 - A new file holds the 13 default categories and the three default scenarios (each with a
   `ScenarioPreset`, which supplies rates for accounts the user hasn't configured:
   `Scenario::assumption(&account)`). Rates are basis points (`annual_rate_bp: 725` = 7.25%).
