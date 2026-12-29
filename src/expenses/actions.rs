@@ -31,7 +31,9 @@ impl App {
             grid_tab: ui.grid_tab,
             payees_tab: ui.payees_tab,
         };
-        ui.drill = Some(super::Drill { category, span, before });
+        ui.drill = Some(super::Drill { category, span, before, budget_origin: None });
+        ui.linked_only = false;
+        ui.bills.clear_selection();
         ui.category = category;
         ui.scope = Scope::All;
         ui.view = super::View::Spending;
@@ -80,10 +82,15 @@ impl App {
 
     /// Ends a drill the way its line on the page does: a budget's bills go back to Budgets, a
     /// Cash flow month's dates come off Spending.
-    pub fn leave_drill(&mut self) {
-        match &self.expenses.drill {
-            Some(d) if d.category.is_some() => self.set_expenses_view(super::View::Budgets),
-            _ => self.end_drill(),
+    pub fn leave_drill(&mut self, tx: &mut Tx) {
+        let Some(drill) = self.expenses.drill.as_mut().filter(|d| d.category.is_some()) else {
+            return self.end_drill();
+        };
+        let origin = drill.budget_origin.take();
+        self.set_expenses_view(super::View::Budgets);
+        if let Some((key, keyboard)) = origin {
+            tx.scroll_into_view_in("expenses/page", key.clone());
+            if keyboard { tx.focus_when_shown(key, true); }
         }
     }
 

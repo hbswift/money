@@ -183,7 +183,7 @@ impl App {
             Step::FlowOverflow => self.close_flow_overflow(tx),
             Step::FlowUtilities => self.leave_flow_utilities(tx),
             Step::Tags => self.clear_tag_filter(),
-            Step::SpendingDrill => self.leave_drill(),
+            Step::SpendingDrill => self.leave_drill(tx),
             Step::ReminderSearch => self.expenses.suggest_search = Default::default(),
             Step::ReminderStatus => self.expenses.reminder_filter = Default::default(),
             Step::IncomeSource => self.show_all_income_sources(),

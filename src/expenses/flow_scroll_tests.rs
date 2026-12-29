@@ -14,7 +14,7 @@ fn cat_id(d: &Data, name: &str) -> CategoryId {
     d.categories.iter().find(|c| c.name == name).map(|c| c.id).unwrap_or_else(|| panic!("no category {name}"))
 }
 
-fn sized_runtime(app: App, size: (f32, f32)) -> Runtime<App> {
+pub(super) fn sized_runtime(app: App, size: (f32, f32)) -> Runtime<App> {
     let mut rt = crate::rune_app().init(move || app).headless_runtime(size, Env::new(false, 1.0));
     rt.set_strict_keys(true);
     rt.frame(0.0);
@@ -30,7 +30,7 @@ fn rect_of(rt: &Runtime<App>, key: &str) -> [f32; 4] {
         .rect
 }
 
-fn in_page_view(rt: &Runtime<App>, key: &str) -> bool {
+pub(super) fn in_page_view(rt: &Runtime<App>, key: &str) -> bool {
     let page = rect_of(rt, "expenses/page");
     let r = rect_of(rt, key);
     r[1] >= page[1] - 2.0 && r[1] + r[3] <= page[1] + page[3] + 2.0
@@ -46,7 +46,7 @@ fn matching_bills(rt: &Runtime<App>) -> Vec<BillId> {
 
 /// Asserts that `expenses/lower/head` and the first three matching bills (or all of them if
 /// fewer) are inside `expenses/page`, with the head above the bills.
-fn assert_head_and_bills_in_view(rt: &Runtime<App>, label: &str) {
+pub(super) fn assert_head_and_bills_in_view(rt: &Runtime<App>, label: &str) {
     let page = rect_of(rt, "expenses/page");
     let head = rect_of(rt, "expenses/lower/head");
     assert!(

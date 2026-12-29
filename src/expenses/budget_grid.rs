@@ -67,10 +67,8 @@ pub fn grid(s: &App, k: &Kit, place: Place, compact: bool) -> El {
             let spent = counted.unwrap_or_default();
             let open = year == s.today.year() && *m == s.today.month();
             let font = theme::tabular(k.ty.ui_medium);
-            let mut cell = col().grow(1.0).w(0.0).items_end().gap(0.0)
-                .role("button").focusable(true).press_on_return().cursor(rune::Cursor::Pointer).hover_fill(k.c.hover).radius(6.0)
-                .key(format!("expenses/budget-grid-{c}-{m}"))
-                .on_press(crate::instant::switching(move |s: &mut App, _: &mut Tx| s.show_budget_bills(c, p)));
+            let mut cell = super::budgets::bill_link(k, col(), format!("expenses/budget-grid-{c}-{m}"), c, p)
+                .grow(1.0).w(0.0).items_end().gap(0.0).radius(6.0);
             let dash = "\u{2014}";
             match cadence {
                 Cadence::Yearly => {

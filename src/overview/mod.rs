@@ -106,16 +106,22 @@ impl Destination {
                     Self::Spending(scope) => (scope, s.today.year()),
                     _ => (Scope::All, s.data.bills.iter().map(|b| b.date.year()).max().unwrap_or(s.today.year())),
                 };
+                s.navigate(Route::Expenses);
                 s.set_expense_year(year);
                 s.set_expense_scope(scope);
-                let ui = &mut s.expenses;
-                ui.grid_tab = false;
-                ui.category = None;
-                ui.tags = Default::default();
-                ui.search = Default::default();
-                ui.bills.set_sort("date", rune_kit::SortDir::Descending);
-                ui.bills.clear_selection();
-                s.navigate(Route::Expenses);
+                s.set_lower_tab(0);
+                s.clear_payee();
+                s.reset_payee_search();
+                s.clear_bill_category();
+                s.clear_bill_search();
+                s.expenses.tags = Default::default();
+                s.expenses.bills.set_sort("date", rune_kit::SortDir::Descending);
+                if matches!(self, Self::LatestBills) {
+                    crate::expenses::reveal_list(tx);
+                } else {
+                    s.set_expenses_flow(false);
+                    tx.scroll_to_instant("expenses/page", 0.0, 0.0);
+                }
             }
             Self::Outlook => {
                 s.projections.view = crate::projections::View::Scenarios;

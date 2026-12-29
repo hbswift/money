@@ -437,9 +437,7 @@ impl App {
                     self.expenses.flow.focus = None;
                 }
                 self.land_switch(tx);
-                tx.scroll_to_y("expenses/bills/table/viewport-scroll-area/viewport", 0.0);
-                tx.scroll_into_view_in("expenses/page", "expenses/bills/preview");
-                tx.scroll_into_view_in("expenses/page", "expenses/lower/head");
+                super::bills::reveal_list(tx);
             }
         }
     }
