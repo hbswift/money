@@ -276,9 +276,11 @@ The rules themselves are in [AGENTS.md](../AGENTS.md), under "Data rules".
     possible missing final newline; recognised as Amex only when **more than half** of the file's
     rows carry an Amex mark — a negative `... PAYMENT - THANK YOU` line, 20/20/2 fixed width with
     real padding where merchant or city ends in two or more spaces or the merchant fills all 20
-    characters, or free text ending in two spaces and a US state — and its dates read as
-    month/day/year, so other banks using `Date,Description,Amount` go through Match columns
-    instead of being read with the wrong sign).
+    characters, or free text ending in two spaces and a US state — its dates read as
+    month/day/year, it has either a negative Amex payment line or at least as many positive
+    charges as negative credits among the other rows, and its file name does not say checking or
+    savings (`detect_layout_for_file`), so other banks using `Date,Description,Amount` go through
+    Match columns instead of being read with the wrong sign).
   - *Unverified or unbuilt:* **Chase credit refunds** (`Type = Return` was not present in a
     real download, so any raw positive non-payment on Chase credit is treated as a refund);
     **pending rows** (none of the real downloads marked any, so not handled); **Capital One,
@@ -299,13 +301,16 @@ The rules themselves are in [AGENTS.md](../AGENTS.md), under "Data rules".
     every `AccountLayout` it has had (`layouts: Vec<AccountLayout>`, holding built-in formats
     and per-signature `Mapped { signature, mapping }` entries without overwriting one another).
     Source accounts are suggested from evidence in strict order: (1) confident last-four digits
-    match — same digits **and** same kind (never a different kind), or same digits and an exact
+    match — same digits **and** same kind (for a file detected as Amex, only a saved account with
+    `Builtin(AmexCredit)` auto-matches; never a different kind), or same digits and an exact
     remembered layout when an unfamiliar file's kind isn't known, (2) rows overlapping
     previously handled rows **or** the open draft (parsing unfamiliar tables with each compatible
     account's usable mapping, skipping any mapping whose saved date order the file contradicts),
-    (3) same last-four digits alone when an unfamiliar file's kind isn't known (always asks), and
-    (4) same layout (including Amex's `Date,Description,Amount` headings matching whichever of
-    the layout or file is unfamiliar; always asks for confirmation). Row identity is
+    (3) same last-four digits when an unfamiliar file's kind isn't known or a file detected as
+    Amex matches a saved non-Amex account's digits (always asks), and (4) same layout (including
+    Amex's `Date,Description,Amount` headings matching whichever of the layout or file is
+    unfamiliar, as well as non-Amex accounts with their own columns for those headings; always
+    asks for confirmation). Row identity is
     `(source_account, date, amount, description with whitespace collapsed)` plus occurrence
     count: identical rows in one file all count, overlapping files of the same account take the
     larger count per identity (not the sum), and against previously handled rows (`HandledRow`,
@@ -330,10 +335,14 @@ The rules themselves are in [AGENTS.md](../AGENTS.md), under "Data rules".
     on every recompute, returning to To review if a later file brings back the original row.
     Deposits on checking/savings compare against all unclaimed receipts, held schedule matches
     and upcoming/unsettled scheduled payments within 5 days (explicit `UseExistingReceipt`
-    choices lock first; `HandledOutcome::ScheduledIncome` slots and any receipt carrying that
-    `scheduled_origin` are excluded by the same coverage rule as handled receipts so two deposits
-    can never share a scheduled slot or receipt, and a held schedule settling via `KeepOne`
-    applies the same imported-receipt exclusions before locking the receipt it relies on);
+    choices lock first; whenever a deposit is settled against an existing receipt — chosen,
+    created by posting, or relied on when a held schedule settles with `KeepOne` — the handled
+    row stores that receipt's id (`HandledOutcome::Receipt` or `HandledOutcome::ExistingReceipt`),
+    reserving `HandledOutcome::ScheduledIncome` strictly for slots the schedule hasn't recorded
+    yet; `excluded_imported_income` counts handled receipts and scheduled slots of one row
+    identity together under the coverage rule and also excludes any receipt carrying an excluded
+    slot's `scheduled_origin`, and a held schedule settling via `KeepOne` applies the same
+    exclusions before locking the receipt it relies on);
     credit-card inflows are always refunds, never income, and checking/savings inflows
     can also be added as a refund (negative bill). Category suggestions try an active saved
     `MerchantRule` (pending rules apply only to future imports, never to other rows in the
