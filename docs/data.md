@@ -273,16 +273,19 @@ The rules themselves are in [AGENTS.md](../AGENTS.md), under "Data rules".
     empty trailing field, money out negative, fixed-width 17/11/16 ACH descriptions before
     `WEB ID:`/`PPD ID:`), and **American Express** (`Date,Description,Amount`; charges positive,
     refunds and payments negative, fixed-width 20/20/2 merchant/city/state or free text,
-    possible missing final newline; recognised as Amex only when rows also show a negative
-    `... PAYMENT - THANK YOU` line or a fixed-width 20/20/2 US-state description, so other
-    banks using `Date,Description,Amount` go through Match columns instead of being read with
-    the wrong sign).
+    possible missing final newline; recognised as Amex only when **more than half** of the file's
+    rows carry an Amex mark — a negative `... PAYMENT - THANK YOU` line, 20/20/2 fixed width with
+    real padding where merchant or city ends in two or more spaces or the merchant fills all 20
+    characters, or free text ending in two spaces and a US state — and its dates read as
+    month/day/year, so other banks using `Date,Description,Amount` go through Match columns
+    instead of being read with the wrong sign).
   - *Unverified or unbuilt:* **Chase credit refunds** (`Type = Return` was not present in a
     real download, so any raw positive non-payment on Chase credit is treated as a refund);
     **pending rows** (none of the real downloads marked any, so not handled); **Capital One,
     savings accounts and all other layouts** (go through Match columns with a plain serializable
     `ColumnMapping` keyed by a deterministic `LayoutSignature` from normalized headings,
-    suggested from common heading names with date-order inference that flags ambiguous values).
+    suggested from common heading names — defaulting single signed amount columns to charges
+    negative for checking and savings — with date-order inference that flags ambiguous values).
   - *Payee tidying and file names (`payee.rs`, `filename.rs`):* fixed-width padding and obvious
     trailing store numbers (`#014`) or long/zero-padded digit runs (including glued 4+ digit
     suffixes) are trimmed conservatively while keeping check/card/account numbers and preserving
@@ -301,8 +304,8 @@ The rules themselves are in [AGENTS.md](../AGENTS.md), under "Data rules".
     previously handled rows **or** the open draft (parsing unfamiliar tables with each compatible
     account's usable mapping, skipping any mapping whose saved date order the file contradicts),
     (3) same last-four digits alone when an unfamiliar file's kind isn't known (always asks), and
-    (4) same layout (including a built-in Amex account matching an unfamiliar file with Amex's
-    exact `Date,Description,Amount` headings; always asks for confirmation). Row identity is
+    (4) same layout (including Amex's `Date,Description,Amount` headings matching whichever of
+    the layout or file is unfamiliar; always asks for confirmation). Row identity is
     `(source_account, date, amount, description with whitespace collapsed)` plus occurrence
     count: identical rows in one file all count, overlapping files of the same account take the
     larger count per identity (not the sum), and against previously handled rows (`HandledRow`,
@@ -313,21 +316,25 @@ The rules themselves are in [AGENTS.md](../AGENTS.md), under "Data rules".
     existing bill, deposit on checking/savings, then category and Pays-debt suggestions. Transfer
     pairs match opposite directions of equal cent amount across different source accounts within
     5 days when neither side has an explicit user decision (`decision.action.is_none()`), neither
-    is a statement `Purchase`, `Refund` or `Check`, a money-out row on a credit card is never a
-    transfer unless statement-marked, and at least one side is `CardPayment` or `Transfer`
-    (both-marked pairs win first, then nearest date, one-to-one); clear unpaired card payments
-    skip one-sided, while PayPal, Venmo, Zelle, Cash App, brokerages, lenders, checks and
-    unpaired bank transfers stay in review. Possible bill duplicates match exact cents within 5
-    days (indexed by amount and date); every row receives all unclaimed eligible bills in the
-    window ranked by payee similarity then nearest date, and claiming a bill on one row removes
-    it from the others on recompute. Bills created by an earlier import are excluded unless their
-    handled row is missing from a covering file of that account (the bank changed the row).
+    is a statement `Purchase`, `Refund`, `Check`, or payment service (Venmo, PayPal, Zelle, Cash
+    App), a money-out row on a credit card is never a transfer unless statement-marked, and at
+    least one side is `CardPayment` or `Transfer` (both-marked pairs win first, then nearest
+    date, one-to-one); clear unpaired card payments skip one-sided, while PayPal, Venmo, Zelle,
+    Cash App, brokerages, lenders, checks and unpaired bank transfers stay in review. Possible
+    bill duplicates match exact cents within 5 days (indexed by amount and date); every row
+    receives all unclaimed eligible bills in the window ranked by payee similarity then nearest
+    date, and claiming a bill on one row removes it from the others on recompute. Bills created
+    by an earlier import are excluded unless their handled row is missing from a covering file of
+    that account (the bank changed the row), and existing `UseExistingBill` /
+    `UseExistingReceipt` / `UseScheduledIncome` choices are checked against those same exclusions
+    on every recompute, returning to To review if a later file brings back the original row.
     Deposits on checking/savings compare against all unclaimed receipts, held schedule matches
     and upcoming/unsettled scheduled payments within 5 days (explicit `UseExistingReceipt`
-    choices lock first, and a held schedule settling via `KeepOne` applies the same imported-
-    receipt exclusions as ordinary matching before locking the receipt it relies on so two
-    deposits can never share one receipt and an earlier imported receipt never hides a new
-    deposit); credit-card inflows are always refunds, never income, and checking/savings inflows
+    choices lock first; `HandledOutcome::ScheduledIncome` slots and any receipt carrying that
+    `scheduled_origin` are excluded by the same coverage rule as handled receipts so two deposits
+    can never share a scheduled slot or receipt, and a held schedule settling via `KeepOne`
+    applies the same imported-receipt exclusions before locking the receipt it relies on);
+    credit-card inflows are always refunds, never income, and checking/savings inflows
     can also be added as a refund (negative bill). Category suggestions try an active saved
     `MerchantRule` (pending rules apply only to future imports, never to other rows in the
     current draft), then a consistent past payee category (checks and payment services — Venmo,

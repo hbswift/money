@@ -80,33 +80,39 @@ are disabled in a read-only newer-format book and refused while a book is locked
   a second drop while the first batch is still reading is refused with a message so the first
   files are never lost; 20 MiB per-file limit; file names and contents are never written to the
   log). Files with no heading row (first record holding both a valid date and a valid amount)
-  are refused with a plain message. Chase credit card, Chase checking and American Express open
-  directly (Chase credit refunds follow Chase's positive-credit sign convention); any other CSV
-  uses its matched account's saved column mapping when one exists and matches the file's date
-  order, or opens **Match columns** (including when the file's dates unambiguously contradict a
-  saved date order, showing Date order with the file's own order chosen), asking for Date,
-  Payee, one signed Amount column (with plain-word charge direction) or separate Money out /
-  Money in columns, optional Category, and Date order when ambiguous or contradicted, with a
-  live three-row preview. Each source account remembers every layout it has had (built-ins and
-  per-signature mappings, so mapping an odd export never overwrites `AmexCredit`), and **Change
-  columns** in the picker's preview adjusts the account's mapping for every file assigned to it.
-  Editing a new account's name or kind, choosing an account, or confirming makes it yours and
-  is never undone; Back keeps the file selection, and Cancel or Escape creates no accounts,
-  mappings or drafts. Each new file shows its bank/account control filled in with Money's
-  suggestion, row count, a sample transaction (preferring a purchase over a transfer or card
-  payment, and labelling transfers as Transfer), and any unreadable-row errors. Source accounts
-  match in strict order: same last four digits and same kind (or exact saved layout when an
-  unfamiliar file's kind isn't known—digits alone ask), rows overlapping previously handled
-  rows or the open draft (re-suggested only for the mapped file after Match columns unless the
-  person chose, edited or confirmed its account), then same layout (including a built-in Amex
-  account matching an unfamiliar file with Amex's exact headings; always asking for
-  confirmation). Review never opens on an unconfirmed file. Replacing an export in the picker
-  (unticking the old file and adding a new one) applies the final file selection in one step so
-  choices on shared rows survive, and removing the last file of a filtered account resets the
-  account filter.
-- **Import transactions (review page):** a screen of its own reached from Expenses (`‹ Expenses`
-  returns keeping the draft saved in the book, and ⌘N leaves review to open the bill form on
-  Spending), with `{n} files` and `Rules` in the toolbar, a fixed view row (**Transactions**
+  are refused with a plain message. Chase credit card, Chase checking and American Express
+  (recognised only when more than half of rows carry an Amex mark and dates read as
+  month/day/year; placing such a file on a non-Amex account with its own columns uses those
+  columns) open directly (Chase credit refunds follow Chase's positive-credit sign convention);
+  any other CSV uses its matched account's saved column mapping when one exists and matches the
+  file's date order, or opens **Match columns** (including when the file's dates unambiguously
+  contradict a saved date order, showing Date order with the file's own order chosen and storing
+  that answer on the file while leaving the account's saved columns alone), asking for Date,
+  Payee, one signed Amount column (starting on **Charges are negative** for checking and
+  savings) or separate Money out / Money in columns, optional Category, and Date order when
+  ambiguous or contradicted, with a live three-row preview. Each source account remembers every
+  layout it has had (built-ins and per-signature mappings, so mapping an odd export never
+  overwrites `AmexCredit`), and **Change columns** in the picker's preview (offered only once
+  the file's account is confirmed) adjusts the account's mapping for every file assigned to it.
+  The picker's main button says **Review transactions** until a confirmed unfamiliar file needs
+  **Match columns**. Editing a new account's name or kind, choosing an account, or confirming
+  makes it yours and is never undone; Back keeps the file selection, and Cancel or Escape
+  creates no accounts, mappings or drafts. Whenever a new account's kind is only a guess
+  (neither layout nor file name names it), the picker asks with the **Account kind** control in
+  view. Each new file shows its bank/account control filled in with Money's suggestion, row
+  count, a sample transaction (preferring a purchase over a transfer or card payment, and
+  labelling transfers as Transfer), and any unreadable-row errors. Source accounts match in
+  strict order: same last four digits and same kind (or exact saved layout when an unfamiliar
+  file's kind isn't known—digits alone ask), rows overlapping previously handled rows or the
+  open draft (re-suggested only for the mapped file after Match columns unless the person chose,
+  edited or confirmed its account), then same layout (including Amex's exact headings matching
+  symmetrically whichever side is unfamiliar; always asking for confirmation). Review never
+  opens on an unconfirmed file. Replacing an export in the picker (unticking the old file and
+  adding a new one) applies the final file selection in one step so choices on shared rows
+  survive, and removing the last file of a filtered account resets the account filter.
+- **Import transactions (review page):** a screen of its own reached from Expenses (`‹ Expenses`,
+  `Back to Expenses`, Escape, and Discard from review all land on Spending where the Saved draft
+  strip lives, and ⌘N leaves review to open the bill form on Spending), with `{n} files` and `Rules` in the toolbar, a fixed view row (**Transactions**
   and **Merchants**) with an account filter at its trailing edge, status tabs (`All
   transactions`, `Ready`, `To review`, `Skipped`) whose counts follow the account filter, a
   quiet notice when overlapping files of one account had rows counted once (on short windows,
@@ -130,26 +136,32 @@ are disabled in a read-only newer-format book and refused while a book is locked
   pending rules; unticking or removing in Rules clears it), `Pays debt` (shown for
   checking/savings rows, rows with a suggested debt, or any row carrying a debt decision even
   if deleted or archived so it can always be cleared), and `Tags` chip input (`TagsDraft`,
-  committing any typed text whenever selection changes, details close, an action runs, or the
-  review page closes), plus pinned actions (`Just this one` / `Apply to {n} in view` when
-  multiple rows share the merchant in view). Picking a category without applying yet survives
-  Pays debt and tag edits; selection moves to the next `To review` row only when the row was
-  `To review` and the action settled it. Restoring a skipped row brings back what was chosen
-  before the skip, and rows with a reversible choice (`Add as refund`, `Add separately`,
-  `Confirm income`, or transfer/duplicate overrides) offer **Undo** (also after Skip and
-  Restore). Shift/Command clicks and keyboard selection open a quiet multi-row bar for
-  category, tags (applied only to purchase/refund rows; deposits never take tags) and `Skip`.
-  Possible duplicates (`Compare`) show all matching bills in the book with `Use existing` or
-  `Add separately` (refreshing the category control immediately); deposits (`Income?`) match
-  existing receipts, held schedule matches (never settling `KeepOne` against a receipt from an
-  earlier import) and upcoming scheduled payments so income is never counted twice, and also
-  offer **Add as refund** (a negative bill asking for a category); internal card payments and
-  account transfers pair automatically (never taking a decided row, a check, or an unmarked
-  credit card charge) and show both sides via `Show both sides` while staying out of spending
-  and income. **Merchants** groups purchases and refunds by merchant (with inline expand up to
-  60 groups and a virtualized list with a bounded scrolling expanded card above that) and
-  places compares, deposits, transfers (summing pairs once) and duplicates under **Other
-  activity**. **Rules** lists saved and pending merchant rules and lets any rule be removed.
+  committing any typed single-row or bulk text whenever selection changes, details close, an
+  action runs, the review page closes, or the app saves before quitting, locking or switching
+  books), plus pinned actions (`Just this one` / `Apply to {n} in view` when multiple rows share
+  the merchant in view). Picking a category without applying yet survives Pays debt and tag
+  edits; selection moves to the next `To review` row only when the row was `To review` and the
+  action settled it. Restoring a skipped row brings back what was chosen before the skip, and
+  rows with a reversible choice (`Add as refund`, `Add separately`, `Confirm income`, or
+  transfer/duplicate overrides) offer **Undo** (also after Skip and Restore). Shift/Command
+  clicks and keyboard selection open a quiet multi-row bar for category, tags (applied only to
+  purchase/refund rows; deposits never take tags) and `Skip`. Possible duplicates (`Compare`)
+  show all matching bills in the book with `Use existing` or `Add separately` (refreshing the
+  category control immediately), and chosen bills or receipts are re-checked against
+  earlier-import exclusions on every recompute so adding a fuller file that brings back the
+  original row returns the match to `To review`; deposits (`Income?`) match existing receipts,
+  held schedule matches (never settling `KeepOne` against a receipt from an earlier import, and
+  excluding scheduled slots and their receipts already used by an earlier import) and upcoming
+  scheduled payments so income is never counted twice, keep their `+` sign and income colour in
+  every state treated as income, and also offer **Add as refund** (a negative bill asking for a
+  category); internal card payments and account transfers pair automatically (never taking a
+  decided row, a check, a payment service, or an unmarked credit card charge) and show both
+  sides via `Show both sides` while staying out of spending and income. **Merchants** groups
+  purchases and refunds by merchant (showing `Refund` / `{n} refunds` when a merchant has only
+  refunds, with inline expand up to 60 groups and a virtualized list with a bounded scrolling
+  expanded card above that) and places compares, deposits, transfers (summing pairs once) and
+  duplicates under **Other activity**. **Rules** lists saved and pending merchant rules and lets
+  any rule be removed.
   Escape steps back one layer at a time (tag list, field focus, multi-select, detail card,
   status filter, account filter, then back to Expenses keeping the draft).
 - **Row errors, drafts & posting:** unreadable CSV rows are stored with their file in the

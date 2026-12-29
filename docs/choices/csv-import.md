@@ -15,13 +15,22 @@ Small design and implementation choices worth keeping for the CSV import screens
   keeps its own account and column prompts), and Review writes staged accounts to the book.
   When a file's date values unambiguously contradict its account's saved date order, the saved
   mapping is not used and Match columns opens with the Date order control shown and the file's
-  own order chosen. Cancelling or pressing Escape before entering Review writes nothing.
-  An unfamiliar file whose kind isn't known never auto-matches an account by digits alone, and
-  with an Amex account in the book a file carrying Amex's exact `Date,Description,Amount`
-  headings asks rather than creating a confirmed new account. Replacing files in the picker
-  applies removals and additions in one step so decisions on shared rows survive. Original bank
-  descriptions collapse runs of whitespace when displayed while keeping the stored CSV string
-  verbatim.
+  own order chosen; confirming stores the date order on that file (`StagedFile::date_order_override`)
+  while leaving the account's saved columns alone so two files of one account with different date
+  orders never loop. Cancelling or pressing Escape before entering Review writes nothing.
+  When a file detected as Amex is assigned to a non-Amex account that already has its own columns
+  for `Date,Description,Amount`, the picker uses those columns (`PickerState::effective_detected`)
+  and does not add `Builtin(AmexCredit)` to the account. An unfamiliar file whose kind isn't
+  known never auto-matches an account by digits alone, and whenever a new account's kind is only
+  a guess (neither layout nor file name names it) the picker asks with the Account kind control
+  in view. Amex's `Date,Description,Amount` headings match symmetrically across saved and staged
+  accounts whichever side is unfamiliar, always asking for confirmation. **Change columns** is
+  offered only once the file's account is confirmed, and the picker's main button reads **Review
+  transactions** until an unfamiliar file's account is confirmed and Match columns actually
+  applies. Match columns starts single signed amount columns on **Charges are negative** for
+  checking and savings accounts. Replacing files in the picker applies removals and additions in
+  one step so decisions on shared rows survive. Original bank descriptions collapse runs of
+  whitespace when displayed while keeping the stored CSV string verbatim.
 - **Off-thread reading, request ids & persisted row errors:** CSV files are read on the store's
   background thread (`Job::ReadCsvFiles` → `Reply::CsvFilesRead`) with a 20 MiB per-file cap
   and a monotonic `(request_id, epoch)` pair (`PickerState::pending_read`) so late replies from
@@ -37,12 +46,17 @@ Small design and implementation choices worth keeping for the CSV import screens
   (`Ui::reset_all` clears that too when another book opens). Unapplied category
   (`detail_cat_pick`) and Remember (`detail_remember`) choices live only in the open card and
   clear whenever selection moves or a row's state changes; otherwise the controls reflect the
-  row's live state and the draft's pending rules. Typed tag text commits in the single
-  selection-change path (`App::set_import_selection`), when closing details
-  (`App::close_import_detail`), and in the single review-close path (`App::leave_import_draft`,
-  also called by `App::navigate`). Rows with a reversible choice (Add as refund, Add separately,
-  Confirm income, or a transfer/duplicate override) show **Undo** (calling `ReviewAction::Restore`),
-  also after Skip and Restore.
+  row's live state and the draft's pending rules. Typed single-row and bulk tag text commits in
+  the single selection-change path (`App::set_import_selection`), when closing details
+  (`App::close_import_detail`), before any review/bulk step (`App::run_import_step`), when
+  leaving the review (`App::leave_import_draft`, which always lands on Spending where the Saved
+  draft strip lives), and where the app hands over unsaved edits before quitting, locking,
+  switching books, or exporting (`App::finish_forecast_inputs`). Rows with a reversible choice
+  (Add as refund, Add separately, Confirm income, or a transfer/duplicate override) show **Undo**
+  (calling `ReviewAction::Restore`), also after Skip and Restore. Deposits treated as income
+  keep their `+` sign and income colour in every state (including matched receipts and scheduled
+  payments), and the posted-summary banner includes unreadable-row counts even when nothing new
+  was added.
 - **Wide vs compact Transactions & Merchants review:** below 1850 pt (`!Layout::wide()`), the
   single-row detail card is pinned beneath the virtualized `Table`; on short windows (height <
   640 pt, i.e. 860×560 and 1075×700 at the largest text size), multiple review notices combine
@@ -56,9 +70,10 @@ Small design and implementation choices worth keeping for the CSV import screens
   `Tags`). Up to 60 merchant groups, **Merchants** renders inline expandable cards inside a
   scrollable list; past 60 groups (such as a 5,000-row import), it switches to
   `El::virtual_rows` (keyed by `(draft.revision, data_revision, ...)`) with a bounded pinned
-  expanded panel whose transaction rows and fields scroll while its actions stay pinned above
-  the footer. Transfer groups in **Other activity** sum every transfer in the group, counting
-  each paired transfer once.
+  expanded panel whose transaction rows fit cleanly with the card's own gap and scroll while its
+  actions stay pinned above the footer. Refund-only merchant groups show `"Refund"` or
+  `"{n} refunds"` instead of `"Purchase and refund"`. Transfer groups in **Other activity** sum
+  every transfer in the group, counting each paired transfer once.
 - **Pays debt scoping, Compare & empty Spending periods:** `Pays debt` is shown for checking or
   savings rows, rows with a suggested debt, or any row carrying an explicit debt decision (even
   if deleted or archived and even when the book has no eligible debts, so the invalid link can

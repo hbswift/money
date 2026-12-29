@@ -26,3 +26,6 @@ reason it matters in use. Take it out of this list when it no longer holds.
 - **CSV duplicate matching requires exact amounts:** a bill typed before a tip was added has a
   different cent amount than the settled statement row, so CSV import won't flag it as a
   possible duplicate.
+- **CSV Match columns with a separate Debit/Credit column:** when a statement puts one unsigned
+  amount column beside a separate Debit/Credit (or Type) direction column, Match columns can't
+  read direction from that second column; both kinds come in as money out and wait in To review.
