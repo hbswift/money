@@ -274,7 +274,11 @@ fn group_header(
     };
 
     let sym = s.symbol();
-    let display_total = if is_transfer { g.total.abs() } else { g.total };
+    let display_total = if is_transfer {
+        draft.parsed(first).map_or(g.total.abs(), |p| p.amount.abs())
+    } else {
+        g.total
+    };
     let total_el = if is_income {
         text(format!("+{}", display_total.format(sym)))
             .font(theme::tabular(k.ty.ui_medium))
@@ -289,7 +293,7 @@ fn group_header(
     };
 
     let chev = if open { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT };
-    let status_w = if width < 620.0 { 120.0 } else { 170.0 };
+    let status_w = if width < 620.0 { 148.0 } else { 170.0 };
 
     let btn = row()
         .key(format!("import/mgroup-head-{}", first_id.0))

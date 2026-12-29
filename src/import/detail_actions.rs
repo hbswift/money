@@ -125,7 +125,6 @@ pub fn debt_row(s: &App, k: &Kit, layer: &mut Vec<El>, r: &ReviewRow) -> El {
         .build(&controls_kit, layer);
 
     let mut line = row()
-        .w_full()
         .gap(8.0)
         .items_center()
         .child(text("Pays debt").font(k.ty.small).color(k.c.text_muted).w(64.0))

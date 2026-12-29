@@ -140,7 +140,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         .key("import/empty-files")
     } else {
         match s.import.view {
-            ImportView::Transactions => super::transactions::view(s, k, layer, draft, layout.width, selected_ids.len()),
+            ImportView::Transactions => super::transactions::view(s, k, layer, draft, layout, selected_ids.len()),
             ImportView::Merchants => super::merchants::view(s, k, layer, draft, layout.width),
         }
     };
@@ -307,7 +307,7 @@ fn bulk_bar(s: &App, k: &Kit, layer: &mut Vec<El>, selected: &[ImportRowId]) -> 
 
     let cat_sel = Select::options("import/bulk/category", &active_cats)
         .label("Set category for selected rows")
-        .placeholder("Set category\u{2026}")
+        .placeholder("Set category")
         .current(None)
         .open_state(&s.import.bulk_cat_menu, |s: &mut App| &mut s.import.bulk_cat_menu)
         .on_choose(move |s: &mut App, val: &str, _: &mut Tx| {
@@ -392,14 +392,16 @@ fn footer(s: &App, k: &Kit, preview: &crate::model::csv_import::PostingPreview, 
         String::new()
     };
 
+    let narrow = layout.width < 680.0;
+    let fig_style = if narrow { theme::body(15.0, 620.0, 19.0) } else { theme::body(16.5, 620.0, 21.0) };
     let totals = row()
-        .gap(24.0)
+        .gap(if narrow { 14.0 } else { 24.0 })
         .items_center()
         .child(
             col()
                 .gap(1.0)
                 .child(text("Spending to add").font(k.ty.small).color(k.c.text_muted).single_line())
-                .child(MoneyText::new(preview.spending_added, sym).style(theme::body(16.5, 620.0, 21.0)).align_start().build(k)),
+                .child(MoneyText::new(preview.spending_added, sym).style(fig_style).align_start().build(k)),
         )
         .child(
             col()
@@ -407,31 +409,39 @@ fn footer(s: &App, k: &Kit, preview: &crate::model::csv_import::PostingPreview, 
                 .child(text("Income to add").font(k.ty.small).color(k.c.text_muted).single_line())
                 .child(
                     text(preview.income_added.format(sym))
-                        .font(theme::tabular(theme::body(16.5, 620.0, 21.0)))
+                        .font(theme::tabular(fig_style))
                         .color(if preview.income_added.is_positive() { theme::gain(k) } else { k.c.text_base })
                         .align(Align::Start)
                         .single_line(),
                 ),
         );
 
-    let save_draft = buttons::secondary("Save draft")
-        .on_press(|s: &mut App, _: &mut Tx| s.import.draft_saved = true)
-        .build(k)
-        .key("import/footer/save-draft");
+    let mut save_draft = buttons::secondary("Save draft")
+        .on_press(|s: &mut App, _: &mut Tx| s.import.draft_saved = true);
+    if narrow {
+        save_draft = save_draft.control_size(rune_kit::ControlSize::Small);
+    }
 
-    let mut actions = row().gap(8.0).items_center().flex_wrap().child(save_draft);
+    let mut actions = row()
+        .gap(if narrow { 6.0 } else { 8.0 })
+        .items_center()
+        .flex_wrap()
+        .child(save_draft.build(k).key("import/footer/save-draft"));
     if preview.to_review > 0 {
-        actions = actions.child(
-            buttons::secondary("Next to review")
-                .icon(&icons::ARROW_RIGHT)
-                .on_press(|s: &mut App, tx: &mut Tx| s.jump_next_to_review(tx))
-                .build(k)
-                .key("import/footer/next-review"),
-        );
+        let mut next_btn = buttons::secondary("Next to review")
+            .icon(&icons::ARROW_RIGHT)
+            .on_press(|s: &mut App, tx: &mut Tx| s.jump_next_to_review(tx));
+        if narrow {
+            next_btn = next_btn.control_size(rune_kit::ControlSize::Small);
+        }
+        actions = actions.child(next_btn.build(k).key("import/footer/next-review"));
     }
     let mut review_post = buttons::primary("Review and post")
         .disabled(!can_post)
         .on_press(|s: &mut App, _: &mut Tx| s.import.post_dialog = Some(Default::default()));
+    if narrow {
+        review_post = review_post.control_size(rune_kit::ControlSize::Small);
+    }
     if !post_reason.is_empty() {
         review_post = review_post.help(post_reason);
     }
@@ -440,9 +450,9 @@ fn footer(s: &App, k: &Kit, preview: &crate::model::csv_import::PostingPreview, 
     let inner = row()
         .w_full()
         .max_w(layout.content_max())
-        .min_h(68.0)
-        .py(10.0)
-        .gap(12.0)
+        .min_h(if narrow { 54.0 } else { 68.0 })
+        .py(if narrow { 8.0 } else { 10.0 })
+        .gap(if narrow { 8.0 } else { 12.0 })
         .items_center()
         .flex_wrap()
         .child(totals)
@@ -452,6 +462,7 @@ fn footer(s: &App, k: &Kit, preview: &crate::model::csv_import::PostingPreview, 
     col()
         .key("import/footer")
         .w_full()
+        .fill(k.c.bg_base)
         .items_center()
         .px(theme::PAGE_PAD)
         .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak)

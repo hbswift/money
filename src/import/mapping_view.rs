@@ -125,7 +125,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
 
     let mut body = col()
         .w_full()
-        .gap(12.0)
+        .gap(8.0)
         .child(source_head)
         .child(text("Match each field to a column in the CSV.").font(k.ty.ui).color(k.c.text_muted).wrap())
         .child(row().w_full().child(mode_switch))
@@ -244,7 +244,7 @@ fn map_select_row(
         .build(k, layer);
     let line = row()
         .w_full()
-        .min_h(46.0)
+        .min_h(38.0)
         .gap(10.0)
         .items_center()
         .child(text(label.to_owned()).font(k.ty.ui_medium).color(k.c.text_base).w(108.0))
