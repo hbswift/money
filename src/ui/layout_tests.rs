@@ -375,7 +375,7 @@ fn half_a_page_of_pay_loses_no_words() {
 
 #[test]
 fn overview_month_and_lists_share_each_column_at_every_width() {
-    for width in [860.0, 1000.0, 1180.0, 2316.0] {
+    for width in [860.0, 1180.0, 2316.0] {
         let rt = window("overview-month", (width, 1400.0), TextSize::Default);
         for (line, list) in [("reminder", "changes"), ("cash", "bills")] {
             let a = rect(&rt, &format!("overview/month/{line}"));
@@ -383,6 +383,11 @@ fn overview_month_and_lists_share_each_column_at_every_width() {
             assert!((a[0] - b[0]).abs() < 1.0 && (a[2] - b[2]).abs() < 1.0, "{line} at {width}: {a:?} vs {b:?}");
         }
     }
+    let rt = window("overview-month", (1000.0, 1000.0), TextSize::Default);
+    let (left, right) = (rect(&rt, "overview/month/reminder"), rect(&rt, "overview/month/cash"));
+    assert!(right[0] > left[0] + left[2], "1000x1000 keeps two month columns: {left:?} beside {right:?}");
+    let (changes, bills) = (rect(&rt, "overview/changes"), rect(&rt, "overview/bills"));
+    assert!(bills[1] >= changes[1] + changes[3], "1000x1000 stacks the lists below 755 pt: {changes:?} over {bills:?}");
 }
 
 #[test]

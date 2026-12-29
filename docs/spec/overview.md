@@ -14,8 +14,8 @@ and holds at most four rows in this order, each only when it applies: the earlie
 month's cash flow when receipts were recorded (the savings rate, kept or short; a loan
 known to be missing its payment this month in its place, with Log bill), and the nearest
 unfinished goal with a target month. Log bill has a plus. Review opens a possible match.
-The month and the lists below it use the same two columns and stack together when the
-work area is narrower than 755 points. With no signals there is no month section. Pay puts
+The month section uses two columns from 700 points of work area, and shares the lists' column
+edges once the lists sit side by side from 755 points. With no signals there is no month section. Pay puts
 nothing on the Overview. With no data (a new, empty book), it names the book, says nothing is shared with the others,
 gives the three first steps and says where the book's file is. You can enter a balance when
 adding an account and fill in missing amounts later. Until the first account or snapshot, the
