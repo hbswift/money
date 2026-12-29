@@ -88,12 +88,7 @@ impl App {
         };
         let origin = drill.budget_origin.take();
         self.set_expenses_view(super::View::Budgets);
-        let top = if self.expenses.budget_view == super::budgets::BudgetView::Grid {
-            "expenses/budget-grid/head"
-        } else {
-            "expenses/budget-figures"
-        };
-        tx.scroll_into_view_in("expenses/page", top);
+        tx.scroll_into_view_in("expenses/page", "expenses/page-top");
         if let Some((key, keyboard)) = origin {
             tx.scroll_into_view_in("expenses/page", key.clone());
             if keyboard { tx.focus_when_shown(key, true); }
