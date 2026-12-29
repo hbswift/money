@@ -198,7 +198,7 @@ impl App {
     /// Shuts every menu, list and note a page or the sidebar can have open. Only that: what is
     /// chosen in them, and anything typed, stays. (Those inside a dialog go with the dialog,
     /// which holds the palette back.)
-    fn close_menus(&mut self) {
+    pub(crate) fn close_menus(&mut self) {
         self.books.switcher_open = false;
         let n = &mut self.networth;
         n.overview_tip = None;

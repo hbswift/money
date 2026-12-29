@@ -171,17 +171,7 @@ impl App {
     /// [`App::open_add_bill`] with focus on the category, the first field to fill.
     pub fn open_add_bill_focused(&mut self, tx: &mut Tx) {
         // File commands can arrive while a menu or popover still owns focus.
-        let ui = &mut self.expenses;
-        ui.tags_menu = false;
-        ui.period_menu = false;
-        ui.period_month_menu = false;
-        ui.period_info = false;
-        ui.budget_year_menu = false;
-        ui.budget_month_menu.close();
-        ui.comparison_menu.close();
-        ui.filter_menu.close();
-        ui.pending_menu.close();
-        ui.reminder_filter_menu.close();
+        self.close_menus();
         self.open_add_bill();
         tx.focus_when_shown(FIRST_FIELD, true);
     }
