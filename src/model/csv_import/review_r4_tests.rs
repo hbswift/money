@@ -379,62 +379,101 @@ fn coverage_rule_counts_handled_receipts_and_scheduled_slots_together() {
     let _ = layout_signature(&["Date".into(), "Description".into(), "Amount".into()]);
 }
 
+fn mapped_card(id: SourceAccountId) -> SourceAccount {
+    SourceAccount {
+        id, name: "Other card".into(), kind: SourceKind::CreditCard, last_four: None,
+        layouts: vec![AccountLayout::Mapped {
+            signature: BuiltinLayout::AmexCredit.header_signature(),
+            mapping: ColumnMapping {
+                date: 0, description: 1, category: None, date_order: DateOrder::MonthDayYear,
+                amount: AmountColumns::Signed { column: 2, sign: AmountSign::NegativeIsOut },
+            },
+        }],
+    }
+}
+
 // Round-4 follow-up item 2: An Amex-marked file whose rows overlap a saved non-Amex card must ask
 // (NeedsConfirmation), never auto-confirm onto that card and reverse its signs.
 #[test]
 fn amex_file_overlapping_non_amex_card_asks_for_confirmation() {
-    let amex_sig = BuiltinLayout::AmexCredit.header_signature();
     let card_id = SourceAccountId(1);
-    let non_amex_card = SourceAccount {
-        id: card_id,
-        name: "Other card".into(),
-        kind: SourceKind::CreditCard,
-        last_four: None,
-        layouts: vec![AccountLayout::Mapped {
-            signature: amex_sig,
-            mapping: ColumnMapping {
-                date: 0,
-                description: 1,
-                category: None,
-                date_order: DateOrder::MonthDayYear,
-                amount: AmountColumns::Signed { column: 2, sign: AmountSign::NegativeIsOut },
-            },
-        }],
-    };
     let shared = ParsedRow {
-        line: 2,
-        date: d(2026, 11, 18),
-        payee: "Mobile Payment - Thank You".into(),
-        original_description: "MOBILE PAYMENT - THANK YOU".into(),
-        amount: cents(-17213),
-        bank_category: None,
-        statement_kind: StatementKind::CardPayment,
+        line: 2, date: d(2026, 11, 18), payee: "Mobile Payment - Thank You".into(),
+        original_description: "MOBILE PAYMENT - THANK YOU".into(), amount: cents(-17213),
+        bank_category: None, statement_kind: StatementKind::CardPayment,
     };
     let purchase = ParsedRow {
-        line: 3,
-        date: d(2026, 11, 19),
-        payee: "Pine & Row".into(),
-        original_description: "PINE & ROW          PORTLAND            OR".into(),
-        amount: cents(4121),
-        bank_category: None,
-        statement_kind: StatementKind::Purchase,
+        line: 3, date: d(2026, 11, 19), payee: "Pine & Row".into(),
+        original_description: "PINE & ROW          PORTLAND            OR".into(), amount: cents(4121),
+        bank_category: None, statement_kind: StatementKind::Purchase,
     };
-    let handled = vec![HandledRow::new(
-        RowIdentity::from_parsed(card_id, &shared),
-        HandledOutcome::Skipped,
-        d(2026, 11, 18),
-    )];
+    let handled = vec![HandledRow::new(RowIdentity::from_parsed(card_id, &shared), HandledOutcome::Skipped, d(2026, 11, 18))];
     let amex_det = DetectedLayout::Builtin(BuiltinLayout::AmexCredit);
     assert_eq!(
         suggest_source_account_for_table(
-            &[non_amex_card],
-            &handled,
-            &[],
-            "activity.csv",
-            Some(&amex_det),
-            &[shared, purchase],
-            None,
+            &[mapped_card(card_id)], &handled, &[], "activity.csv", Some(&amex_det), &[shared, purchase], None,
         ),
         SourceAccountSuggestion::NeedsConfirmation(card_id)
+    );
+}
+
+#[test]
+fn multi_account_overlap_suggests_most_hits_with_confirmation_and_single_strong_matches() {
+    let (mapped_id, amex_a, amex_b) = (SourceAccountId(1), SourceAccountId(2), SourceAccountId(3));
+    let mapped = mapped_card(mapped_id);
+    let mk_amex = |id, name: &str| SourceAccount {
+        id, name: name.into(), kind: SourceKind::CreditCard, last_four: None,
+        layouts: vec![AccountLayout::Builtin(BuiltinLayout::AmexCredit)],
+    };
+    let row = |line, day_n, desc: &str, c| ParsedRow {
+        line, date: d(2026, 11, day_n), payee: desc.into(), original_description: desc.into(),
+        amount: cents(c), bank_category: None, statement_kind: StatementKind::Purchase,
+    };
+    let (r1, r2, r3, r4) = (
+        row(2, 16, "PINE & ROW          PORTLAND            OR", 4121),
+        row(3, 17, "LANTERN MARKET      PORTLAND            OR", 1425),
+        row(4, 18, "CEDAR BOOKS         PORTLAND            OR", 2317),
+        row(5, 19, "QUILL FUEL          PORTLAND            OR", 3317),
+    );
+    let h = |acct, r: &ParsedRow| HandledRow::new(RowIdentity::from_parsed(acct, r), HandledOutcome::Skipped, r.date);
+    let amex_det = DetectedLayout::Builtin(BuiltinLayout::AmexCredit);
+
+    // Astra's case: mapped non-Amex card shares 2 rows, built-in Amex card shares 1 -> mapped card asks.
+    let handled_astra = vec![h(mapped_id, &r1), h(mapped_id, &r2), h(amex_a, &r3)];
+    assert_eq!(
+        suggest_source_account_for_table(
+            &[mapped, mk_amex(amex_a, "Amex A")], &handled_astra, &[], "activity.csv",
+            Some(&amex_det), &[r1.clone(), r2.clone(), r3.clone()], None,
+        ),
+        SourceAccountSuggestion::NeedsConfirmation(mapped_id)
+    );
+
+    // Two built-in Amex cards: Amex A shares 3 rows, Amex B shares 1 -> Amex A asks; tie -> Ambiguous.
+    let two_amex = [mk_amex(amex_a, "Amex A"), mk_amex(amex_b, "Amex B")];
+    let handled_two = vec![h(amex_a, &r1), h(amex_a, &r2), h(amex_a, &r3), h(amex_b, &r4)];
+    assert_eq!(
+        suggest_source_account_for_table(
+            &two_amex, &handled_two, &[], "activity.csv", Some(&amex_det),
+            &[r1.clone(), r2.clone(), r3.clone(), r4.clone()], None,
+        ),
+        SourceAccountSuggestion::NeedsConfirmation(amex_a)
+    );
+    let handled_tie = vec![h(amex_a, &r1), h(amex_b, &r2)];
+    assert_eq!(
+        suggest_source_account_for_table(
+            &two_amex, &handled_tie, &[], "activity.csv", Some(&amex_det),
+            &[r1.clone(), r2.clone()], None,
+        ),
+        SourceAccountSuggestion::Ambiguous(vec![amex_a, amex_b])
+    );
+
+    // One account sharing most rows (no other account overlapping) still matches by itself.
+    let handled_one = vec![h(amex_a, &r1), h(amex_a, &r2), h(amex_a, &r3)];
+    assert_eq!(
+        suggest_source_account_for_table(
+            &two_amex, &handled_one, &[], "activity.csv", Some(&amex_det),
+            &[r1, r2, r3, r4], None,
+        ),
+        SourceAccountSuggestion::Matched(amex_a)
     );
 }

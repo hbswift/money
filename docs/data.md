@@ -306,8 +306,9 @@ The rules themselves are in [AGENTS.md](../AGENTS.md), under "Data rules".
     remembered layout when an unfamiliar file's kind isn't known, (2) rows overlapping
     previously handled rows **or** the open draft (parsing unfamiliar tables with each compatible
     account's usable mapping, skipping any mapping whose saved date order the file contradicts;
-    for a file detected as Amex, overlap with an account without `Builtin(AmexCredit)` asks via
-    `NeedsConfirmation`),
+    auto-matches only when exactly one account shares rows and its overlap is strong — including
+    having `Builtin(AmexCredit)` for an Amex-detected file — while multiple overlapping accounts
+    suggest the one with the most hits via `NeedsConfirmation`, or `Ambiguous` on a tie),
     (3) same last-four digits when an unfamiliar file's kind isn't known or a file detected as
     Amex matches a saved non-Amex account's digits (always asks), and (4) same layout (including
     Amex's `Date,Description,Amount` headings matching whichever of the layout or file is

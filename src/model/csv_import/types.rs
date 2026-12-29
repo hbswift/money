@@ -154,8 +154,9 @@ pub enum SourceAccountSuggestion {
 
 /// Suggests a [`SourceAccount`] from evidence in strict order:
 /// 1. Same last four digits **and** the same kind (never a different kind).
-/// 2. Overlapping rows already handled **or** in the open draft (at least half of the file's rows
-///    dated within the account's seen date span must match for `Matched`; fewer asks to confirm).
+/// 2. Overlapping rows already handled **or** in the open draft (matches by itself only when
+///    exactly one account shares rows and that overlap is strong; when several accounts share
+///    rows, suggests the one with the most hits and asks, or returns `Ambiguous` on a tie).
 /// 3. The same layout (always asks for confirmation).
 ///
 /// An account whose known `last_four` digits differ from the file name's digits is never
@@ -241,7 +242,7 @@ pub fn suggest_source_account_for_table(
             }
         }
 
-        let mut overlaps: Vec<(SourceAccountId, usize, bool)> = accounts
+        let overlaps: Vec<(SourceAccountId, usize, bool)> = accounts
             .iter()
             .filter(|a| compatible_digits(a) && compatible_kind(a))
             .filter_map(|a| {
@@ -280,20 +281,20 @@ pub fn suggest_source_account_for_table(
                 (hits > 0).then_some((a.id, hits, strong))
             })
             .collect();
-        overlaps.sort_by(|a, b| {
-            b.2.cmp(&a.2).then_with(|| b.1.cmp(&a.1)).then_with(|| a.0.cmp(&b.0))
-        });
-        if let Some(&(_, best_hits, best_strong)) = overlaps.first() {
+        if let [(only, _, strong)] = overlaps.as_slice() {
+            return if *strong {
+                SourceAccountSuggestion::Matched(*only)
+            } else {
+                SourceAccountSuggestion::NeedsConfirmation(*only)
+            };
+        }
+        if let Some(best_hits) = overlaps.iter().map(|&(_, hits, _)| hits).max() {
             let tied: Vec<SourceAccountId> = overlaps
                 .into_iter()
-                .filter(|&(_, n, strong)| strong == best_strong && n == best_hits)
+                .filter(|&(_, hits, _)| hits == best_hits)
                 .map(|(id, _, _)| id)
                 .collect();
-            return if best_strong {
-                one_or_ambiguous(tied)
-            } else {
-                confirm_or_ambiguous(tied)
-            };
+            return confirm_or_ambiguous(tied);
         }
     }
 
