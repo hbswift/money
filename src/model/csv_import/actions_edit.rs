@@ -1,4 +1,4 @@
-//! Row metadata actions for [`ImportReview`]: Pays debt, tags, payee editing, and pending rules.
+//! Category, Pays-debt, tag, payee-edit, and pending-rule actions on [`ImportReview`].
 
 use std::collections::HashSet;
 
@@ -7,7 +7,10 @@ use super::actions::StepOutcome;
 use super::actions::dismiss_current_candidates;
 use super::actions::validate_active_category;
 use super::preview::ReviewFilter;
+use super::preview::is_category_review;
 use super::review::ImportReview;
+use super::state::DebtDecision;
+use super::state::ReadyKind;
 use super::state::ReviewContext;
 use super::state::ReviewRow;
 use super::state::RowState;
@@ -46,18 +49,47 @@ impl ImportReview {
             }
             None => vec![row],
         };
+        let indices = self.find_rows(&targets)?;
         let mut affected = 0usize;
-        for tid in targets {
-            if let Ok(ti) = self.find_row(tid)
-                && !self.rows[ti].parsed.amount.is_zero()
-            {
+        for ti in indices {
+            if !self.rows[ti].parsed.amount.is_zero() {
                 apply_category_to_row(&mut self.rows[ti], category);
                 affected += 1;
             }
         }
         self.update_rule_choice(&key, &payee, category, remember_rule);
         self.recompute(ctx);
-        Ok(StepOutcome { affected })
+        Ok(StepOutcome { affected, skipped: 0 })
+    }
+
+    /// Bulk category assignment over selected rows: only rows waiting for a category or already
+    /// Ready as a bill/refund are changed; Compare, Income?, and skipped rows are left alone.
+    pub(crate) fn step_set_category_rows(
+        &mut self,
+        rows: &[ImportRowId],
+        category: CategoryId,
+        ctx: &ReviewContext<'_>,
+    ) -> Result<StepOutcome, ReviewError> {
+        validate_active_category(ctx, category)?;
+        let indices = self.find_rows(rows)?;
+        let mut affected = 0usize;
+        let mut skipped = 0usize;
+        for idx in indices {
+            let r = &mut self.rows[idx];
+            let eligible = !r.parsed.amount.is_zero()
+                && (is_category_review(&r.state)
+                    || matches!(r.state, RowState::Ready(ReadyKind::Bill { .. })));
+            if eligible {
+                r.decision.action = Some(UserOutcome::Bill { category });
+                affected += 1;
+            } else {
+                skipped += 1;
+            }
+        }
+        if affected > 0 {
+            self.recompute(ctx);
+        }
+        Ok(StepOutcome { affected, skipped })
     }
 
     pub(crate) fn step_set_debt(
@@ -76,9 +108,12 @@ impl ImportReview {
         {
             return Err(ReviewError::IneligibleDebt(aid));
         }
-        self.rows[idx].decision.debt = debt;
+        self.rows[idx].decision.debt = match debt {
+            Some(aid) => Some(DebtDecision::Set(aid)),
+            None => Some(DebtDecision::Cleared),
+        };
         self.recompute(ctx);
-        Ok(StepOutcome { affected: 1 })
+        Ok(StepOutcome { affected: 1, skipped: 0 })
     }
 
     pub(crate) fn step_set_tags(
@@ -92,7 +127,7 @@ impl ImportReview {
         for &idx in &indices {
             self.rows[idx].decision.tags = tidied.clone();
         }
-        Ok(StepOutcome { affected: indices.len() })
+        Ok(StepOutcome { affected: indices.len(), skipped: 0 })
     }
 
     pub(crate) fn step_add_tag(
@@ -102,7 +137,7 @@ impl ImportReview {
         ctx: &ReviewContext<'_>,
     ) -> Result<StepOutcome, ReviewError> {
         let Some(clean) = tags::tidy_tag(raw).map_err(ReviewError::InvalidTag)? else {
-            return Ok(StepOutcome { affected: 0 });
+            return Ok(StepOutcome::default());
         };
         let spelled = ctx.data.tag_spellings(vec![clean]).into_iter().next().unwrap_or_default();
         let key = tags::tag_key(&spelled);
@@ -115,7 +150,7 @@ impl ImportReview {
                 affected += 1;
             }
         }
-        Ok(StepOutcome { affected })
+        Ok(StepOutcome { affected, skipped: 0 })
     }
 
     pub(crate) fn step_remove_tag(
@@ -124,17 +159,14 @@ impl ImportReview {
         raw: &str,
     ) -> Result<StepOutcome, ReviewError> {
         let key = tags::tag_key(raw);
-        let mut indices = Vec::with_capacity(rows.len());
-        for &id in rows {
-            indices.push(self.find_row(id)?);
-        }
+        let indices = self.find_rows(rows)?;
         let mut affected = 0usize;
         for idx in indices {
             let before = self.rows[idx].decision.tags.len();
             self.rows[idx].decision.tags.retain(|t| tags::tag_key(t) != key);
             affected += usize::from(self.rows[idx].decision.tags.len() != before);
         }
-        Ok(StepOutcome { affected })
+        Ok(StepOutcome { affected, skipped: 0 })
     }
 
     pub(crate) fn step_edit_payee(
@@ -151,7 +183,7 @@ impl ImportReview {
         let r = &mut self.rows[idx];
         r.decision.edited_payee = (tidied != r.parsed.payee).then_some(tidied);
         self.recompute(ctx);
-        Ok(StepOutcome { affected: 1 })
+        Ok(StepOutcome { affected: 1, skipped: 0 })
     }
 
     pub(crate) fn step_set_pending_rule(
@@ -169,7 +201,7 @@ impl ImportReview {
         let display = payees::tidy(&payee);
         self.upsert_pending_rule(norm, if display.is_empty() { key } else { display }, category);
         self.recompute(ctx);
-        Ok(StepOutcome { affected: 1 })
+        Ok(StepOutcome { affected: 1, skipped: 0 })
     }
 
     pub(crate) fn step_remove_pending_rule(
@@ -181,7 +213,10 @@ impl ImportReview {
         let before = self.pending_rules.len();
         self.pending_rules.retain(|r| payees::key(&r.key) != norm);
         self.recompute(ctx);
-        Ok(StepOutcome { affected: usize::from(self.pending_rules.len() != before) })
+        Ok(StepOutcome {
+            affected: usize::from(self.pending_rules.len() != before),
+            skipped: 0,
+        })
     }
 
     fn validate_tag_targets(
@@ -189,14 +224,12 @@ impl ImportReview {
         ids: &[ImportRowId],
         ctx: &ReviewContext<'_>,
     ) -> Result<Vec<usize>, ReviewError> {
-        let mut indices = Vec::with_capacity(ids.len());
-        for &id in ids {
-            let idx = self.find_row(id)?;
+        let indices = self.find_rows(ids)?;
+        for &idx in &indices {
             let kind = ctx.source_kind(self.rows[idx].source_account);
             if !self.rows[idx].allows_tags(kind) {
                 return Err(ReviewError::TagsNotAllowedOnIncome);
             }
-            indices.push(idx);
         }
         Ok(indices)
     }
@@ -208,13 +241,8 @@ impl ImportReview {
         category: CategoryId,
         remember: bool,
     ) {
-        if key.is_empty() {
-            return;
-        }
-        if remember {
+        if remember && !key.is_empty() {
             self.upsert_pending_rule(key.to_owned(), payee.to_owned(), category);
-        } else {
-            self.pending_rules.retain(|r| payees::key(&r.key) != key);
         }
     }
 

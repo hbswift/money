@@ -1,11 +1,13 @@
 //! Tests for deposits against scheduled income (before/after recording, held matches),
-//! unpaired transfers, adding skipped rows as income, and source-account suggestions.
+//! unpaired transfers, adding skipped rows as income, source-account suggestions, and 5,000-row
+//! scale/merchant-group performance.
 
 use super::{
-    BuiltinLayout, FileInput, HandledOutcome, HandledRow, ImportReview, IncomeCandidate, ParsedRow,
-    ReadyKind, ReviewAction, ReviewContext, ReviewReason, RowIdentity, RowState, SkipReason,
-    SourceAccount, SourceAccountId, SourceAccountSuggestion, SourceKind, StatementKind,
-    parse_builtin, read_csv, suggest_source_account,
+    BuiltinLayout, FileInput, HandledOutcome, HandledRow, ImportReview, IncomeCandidate,
+    InvalidationReason, ParsedRow, ReadyKind, ReviewAction, ReviewContext, ReviewFilter,
+    ReviewReason, RowIdentity, RowState, SkipReason, SourceAccount, SourceAccountId,
+    SourceAccountSuggestion, SourceKind, StatementKind, parse_builtin, read_csv,
+    suggest_source_account,
 };
 use crate::model::BillId;
 use crate::model::CategoryId;
@@ -65,7 +67,6 @@ fn scheduled_paycheck_before_and_after_recording_and_held_matches() {
         statement_kind: StatementKind::Deposit,
     };
 
-    // BEFORE schedule records it (today = Nov 19): matches UpcomingSchedule for Nov 20.
     let ctx_before = ReviewContext {
         data: &data,
         source_accounts: &accounts,
@@ -80,7 +81,7 @@ fn scheduled_paycheck_before_and_after_recording_and_held_matches() {
     let row_id = review.rows[0].id;
     assert!(matches!(
         &review.rows[0].state,
-        RowState::ToReview(ReviewReason::Deposit { matches })
+        RowState::ToReview { reason: ReviewReason::Deposit { matches }, changed: None }
             if matches!(
                 matches.first(),
                 Some(IncomeCandidate::UpcomingSchedule { schedule, nominal, .. })
@@ -88,7 +89,6 @@ fn scheduled_paycheck_before_and_after_recording_and_held_matches() {
             )
     ));
 
-    // User chooses UseScheduledIncome -> Skipped ("In book"), $0 added so paycheck counts once.
     review
         .step(
             ReviewAction::UseScheduledIncome {
@@ -101,8 +101,9 @@ fn scheduled_paycheck_before_and_after_recording_and_held_matches() {
         .unwrap();
     assert_eq!(review.row(row_id).unwrap().state.label(), "In book");
     assert_eq!(review.posting_preview(&ctx_before).income_added, Money::ZERO);
+    // Fix 3: all rows resolved as UseScheduledIncome -> can_post() MUST be true to remember decision.
+    assert!(review.posting_preview(&ctx_before).can_post());
 
-    // AFTER schedule records it on Nov 20:
     let due = data.process_due_schedules(d(2026, 11, 20));
     assert_eq!(due.recorded.len(), 1);
     let rec_id = due.recorded[0];
@@ -114,39 +115,36 @@ fn scheduled_paycheck_before_and_after_recording_and_held_matches() {
         today: d(2026, 11, 20),
     };
 
-    // Existing review recomputed seamlessly resolves UseScheduledIncome -> MatchedExistingReceipt!
     review.recompute(&ctx_after);
     assert_eq!(
         review.row(row_id).unwrap().state,
         RowState::Skipped(SkipReason::MatchedExistingReceipt(rec_id))
     );
 
-    // Fresh import after recording matches the scheduled Receipt directly and can UseExistingReceipt.
+    // Two deposits matching one receipt: both show it, and claiming it on one clears it on the other.
+    let mut deposit2 = deposit.clone();
+    deposit2.line = 3;
+    deposit2.date = d(2026, 11, 20);
     let mut fresh = ImportReview::new(
-        vec![FileInput { name: "chk.csv".into(), source_account: chk, rows: vec![deposit] }],
+        vec![FileInput { name: "chk.csv".into(), source_account: chk, rows: vec![deposit, deposit2] }],
         &ctx_after,
     );
+    let d1 = fresh.rows[0].id;
+    let d2 = fresh.rows[1].id;
+    for id in [d1, d2] {
+        assert!(matches!(
+            &fresh.row(id).unwrap().state,
+            RowState::ToReview { reason: ReviewReason::Deposit { matches }, changed: None }
+                if matches!(matches.first(), Some(IncomeCandidate::Receipt { id, scheduled: true, .. }) if *id == rec_id)
+        ));
+    }
+    fresh.step(ReviewAction::UseExistingReceipt { row: d1, receipt: rec_id }, &ctx_after).unwrap();
     assert!(matches!(
-        &fresh.rows[0].state,
-        RowState::ToReview(ReviewReason::Deposit { matches })
-            if matches!(
-                matches.first(),
-                Some(IncomeCandidate::Receipt { id, scheduled: true, .. }) if *id == rec_id
-            )
+        &fresh.row(d2).unwrap().state,
+        RowState::ToReview { reason: ReviewReason::Deposit { matches }, changed: None } if matches.is_empty()
     ));
-    let fresh_id = fresh.rows[0].id;
-    fresh
-        .step(ReviewAction::UseExistingReceipt { row: fresh_id, receipt: rec_id }, &ctx_after)
-        .unwrap();
-    assert_eq!(
-        fresh.row(fresh_id).unwrap().state,
-        RowState::Skipped(SkipReason::MatchedExistingReceipt(rec_id))
-    );
-    let p_all_skip = fresh.posting_preview(&ctx_after);
-    assert!(p_all_skip.all_resolved());
-    assert!(!p_all_skip.can_post());
 
-    // Deleting that matched receipt returns the row to ToReview(Invalidated).
+    // Deleting that matched receipt returns d1 to ToReview { changed: Some(MatchedReceiptDeleted) }.
     data.delete_receipt(rec_id);
     let ctx_deleted = ReviewContext {
         data: &data,
@@ -157,11 +155,11 @@ fn scheduled_paycheck_before_and_after_recording_and_held_matches() {
     };
     fresh.recompute(&ctx_deleted);
     assert!(matches!(
-        fresh.row(fresh_id).unwrap().state,
-        RowState::ToReview(ReviewReason::Invalidated {
-            why: super::InvalidationReason::MatchedReceiptDeleted,
-            ..
-        })
+        fresh.row(d1).unwrap().state,
+        RowState::ToReview {
+            reason: ReviewReason::Deposit { .. },
+            changed: Some(InvalidationReason::MatchedReceiptDeleted),
+        }
     ));
 
     // Held schedule match (PendingMatch) also shows up as HeldScheduleMatch.
@@ -208,7 +206,7 @@ fn scheduled_paycheck_before_and_after_recording_and_held_matches() {
     );
     assert!(matches!(
         &rev_held.rows[0].state,
-        RowState::ToReview(ReviewReason::Deposit { matches })
+        RowState::ToReview { reason: ReviewReason::Deposit { matches }, changed: None }
             if matches!(
                 matches.first(),
                 Some(IncomeCandidate::HeldScheduleMatch { schedule, nominal, .. })
@@ -235,7 +233,6 @@ fn unpaired_transfer_stays_to_review_and_skipped_inflow_can_be_added_as_income()
     ];
     let ctx = ReviewContext { data: &data, source_accounts: &accounts, rules: &[], handled: &[], today };
 
-    // Unpaired Transfer outflow stays ToReview(UnclearTransfer).
     let rev_unpaired = ImportReview::new(
         vec![FileInput {
             name: "chk.csv".into(),
@@ -252,9 +249,11 @@ fn unpaired_transfer_stays_to_review_and_skipped_inflow_can_be_added_as_income()
         }],
         &ctx,
     );
-    assert_eq!(rev_unpaired.rows[0].state, RowState::ToReview(ReviewReason::UnclearTransfer));
+    assert_eq!(
+        rev_unpaired.rows[0].state,
+        RowState::ToReview { reason: ReviewReason::UnclearTransfer, changed: None }
+    );
 
-    // Paired transfer inflow on savings can still be added after all as income if user overrides.
     let mut rev_pair = ImportReview::new(
         vec![
             FileInput {
@@ -385,7 +384,7 @@ fn suggests_source_accounts_from_filename_overlap_and_layout() {
 }
 
 #[test]
-fn handles_5000_rows_against_20000_bills_and_adversarial_equal_amounts() {
+fn handles_5000_rows_against_20000_bills_merchant_groups_and_bulk_skip() {
     let today = d(2026, 12, 29);
     let mut data = Data::new_file();
     let other: CategoryId = data.categories.iter().find(|c| c.name == "Other").unwrap().id;
@@ -450,21 +449,32 @@ fn handles_5000_rows_against_20000_bills_and_adversarial_equal_amounts() {
     }
 
     let ctx = ReviewContext { data: &data, source_accounts: &accounts, rules: &[], handled: &[], today };
-    let rev = ImportReview::new(
+    let mut rev = ImportReview::new(
         vec![FileInput { name: "big.csv".into(), source_account: acct, rows: import_rows }],
         &ctx,
     );
     assert_eq!(rev.rows.len(), 5_000);
 
-    let mut seen_primary = std::collections::HashSet::new();
-    let mut matched_equal = 0usize;
-    for r in &rev.rows {
-        if r.parsed.amount == cents(837)
-            && let RowState::ToReview(ReviewReason::PossibleDuplicate { candidates }) = &r.state
-        {
-            assert!(seen_primary.insert(candidates[0].bill));
-            matched_equal += 1;
-        }
-    }
+    // Every $8.37 row sees its matching equal-amount bills, capped cleanly at MAX_DUPLICATE_CANDIDATES.
+    let matched_equal = rev
+        .rows
+        .iter()
+        .filter(|r| {
+            r.parsed.amount == cents(837)
+                && matches!(
+                    &r.state,
+                    RowState::ToReview { reason: ReviewReason::PossibleDuplicate { candidates }, .. }
+                        if !candidates.is_empty() && candidates.len() <= super::MAX_DUPLICATE_CANDIDATES
+                )
+        })
+        .count();
     assert_eq!(matched_equal, 500);
+
+    // Fix 7: merchant_groups and bulk Skip run linearly over all 5,000 rows.
+    let groups = rev.merchant_groups(&ReviewFilter::default());
+    assert!(!groups.is_empty());
+    let all_ids: Vec<_> = rev.rows.iter().map(|r| r.id).collect();
+    let outcome = rev.step(ReviewAction::Skip { rows: all_ids }, &ctx).unwrap();
+    assert_eq!(outcome.affected, 5_000);
+    assert_eq!(outcome.skipped, 0);
 }

@@ -1,6 +1,6 @@
-//! Category suggestion engine for CSV import (brief decision 10).
+//! Category and Pays-debt suggestion engine for CSV import (brief decision 10).
 //!
-//! Order of precedence:
+//! Order of precedence for categories:
 //! 1. An explicit [`MerchantRule`] in this book (or queued in this review) whose category is active.
 //! 2. A consistent past category across all bills in `data.bills` with the same payee key
 //!    (`payees::key`). If past bills disagree, stop and send to To review (`Conflict`).
@@ -8,12 +8,18 @@
 //!    means fuel -> Transport, never the `Gas` utility category. Vague bank categories
 //!    (`Bills & Utilities`, `Shopping`, `Drugstores`, etc.) are never auto-mapped; `Food & Drink`
 //!    maps only when the book has an active Dining-like category.
+//!
+//! Pays debt from history: if every past bill for a payee pays the same still-payable debt
+//! (`Data::payable_debts`), suggest that debt alongside the category so mortgage and loan
+//! payments keep their link unless the person clears it.
 
 use std::collections::HashMap;
+use std::collections::HashSet;
 
 use super::classify::StatementKind;
-use super::types::MerchantRule;
 use super::state::SuggestionSource;
+use super::types::MerchantRule;
+use crate::model::AccountId;
 use crate::model::CategoryId;
 use crate::model::Data;
 use crate::model::ExpenseCategory;
@@ -38,11 +44,18 @@ enum PayeeHistory {
     Conflict(Vec<CategoryId>),
 }
 
-/// Pre-indexed past payee categories built once per recompute (`O(bills)`).
+enum DebtHistory {
+    Consistent(AccountId),
+    MixedOrNone,
+}
+
+/// Pre-indexed past payee categories and debt links built once per recompute (`O(bills)`).
 pub(crate) struct CategoryIndex<'a> {
     data: &'a Data,
     rules: HashMap<String, CategoryId>,
     past: HashMap<String, PayeeHistory>,
+    past_debt: HashMap<String, DebtHistory>,
+    payable_debts: HashSet<AccountId>,
     active_by_key: HashMap<String, Vec<&'a ExpenseCategory>>,
 }
 
@@ -52,10 +65,10 @@ impl<'a> CategoryIndex<'a> {
         for cat in data.active_categories() {
             active_by_key.entry(payees::key(&cat.name)).or_default().push(cat);
         }
-
+        let payable_debts: HashSet<AccountId> =
+            data.payable_debts().into_iter().map(|a| a.id).collect();
         let is_active = |id: CategoryId| data.category(id).is_some_and(|c| !c.archived);
 
-        // Saved rules first; pending rules from this review override the same merchant key.
         let mut rules: HashMap<String, CategoryId> = HashMap::new();
         for r in saved_rules {
             let k = payees::key(&r.key);
@@ -76,6 +89,7 @@ impl<'a> CategoryIndex<'a> {
         }
 
         let mut past: HashMap<String, PayeeHistory> = HashMap::new();
+        let mut past_debt: HashMap<String, DebtHistory> = HashMap::new();
         for bill in &data.bills {
             let k = payees::key(&bill.payee);
             if k.is_empty() {
@@ -83,7 +97,7 @@ impl<'a> CategoryIndex<'a> {
             }
             match past.get_mut(&k) {
                 None => {
-                    past.insert(k, PayeeHistory::Single(bill.category));
+                    past.insert(k.clone(), PayeeHistory::Single(bill.category));
                 }
                 Some(PayeeHistory::Single(existing)) if *existing == bill.category => {}
                 Some(entry @ PayeeHistory::Single(_)) => {
@@ -102,9 +116,39 @@ impl<'a> CategoryIndex<'a> {
                     }
                 }
             }
+
+            match (past_debt.get_mut(&k), bill.debt) {
+                (None, Some(aid)) => {
+                    past_debt.insert(k, DebtHistory::Consistent(aid));
+                }
+                (None, None) => {
+                    past_debt.insert(k, DebtHistory::MixedOrNone);
+                }
+                (Some(DebtHistory::Consistent(existing)), Some(aid)) if *existing == aid => {}
+                (Some(entry), _) => {
+                    *entry = DebtHistory::MixedOrNone;
+                }
+            }
         }
 
-        CategoryIndex { data, rules, past, active_by_key }
+        CategoryIndex { data, rules, past, past_debt, payable_debts, active_by_key }
+    }
+
+    /// Suggests a payable debt if every past bill of `merchant_key` pays that same still-payable
+    /// debt. Checks and refunds never auto-suggest a debt.
+    pub fn suggest_debt(
+        &self,
+        merchant_key: &str,
+        statement_kind: StatementKind,
+        is_refund: bool,
+    ) -> Option<AccountId> {
+        if merchant_key.is_empty() || is_refund || statement_kind == StatementKind::Check {
+            return None;
+        }
+        match self.past_debt.get(merchant_key) {
+            Some(DebtHistory::Consistent(aid)) if self.payable_debts.contains(aid) => Some(*aid),
+            _ => None,
+        }
     }
 
     pub fn suggest(
@@ -113,7 +157,6 @@ impl<'a> CategoryIndex<'a> {
         bank_category: Option<&str>,
         statement_kind: StatementKind,
     ) -> CategorySuggestion {
-        // 1. Explicit merchant rule (active category only).
         if !merchant_key.is_empty()
             && let Some(&category) = self.rules.get(merchant_key)
         {
@@ -123,13 +166,10 @@ impl<'a> CategoryIndex<'a> {
             };
         }
 
-        // Checks carry no merchant identity beyond the check number; never auto-suggest from
-        // history or bank categories without an explicit rule.
         if statement_kind == StatementKind::Check {
             return CategorySuggestion::None { hint: None };
         }
 
-        // 2. Consistent past category for the same payee.
         if !merchant_key.is_empty()
             && let Some(history) = self.past.get(merchant_key)
         {
@@ -148,7 +188,6 @@ impl<'a> CategoryIndex<'a> {
             }
         }
 
-        // 3. Bank category mapped to an active book category of the same meaning.
         let Some(raw) = bank_category else {
             return CategorySuggestion::None { hint: None };
         };
@@ -161,18 +200,15 @@ impl<'a> CategoryIndex<'a> {
             return CategorySuggestion::None { hint: None };
         }
 
-        // Drugstores sell prescriptions plus groceries/household goods: hint Health, never auto-Ready.
         if matches!(key.as_str(), "drugstores" | "drugstore" | "pharmacy" | "pharmacies") {
             let hint = self.find_active(&["health", "healthcare", "medical"], false);
             return CategorySuggestion::None { hint };
         }
 
-        // Vague or catch-all bank categories never map automatically.
         if is_vague_bank_category(&key) {
             return CategorySuggestion::None { hint: None };
         }
 
-        // Chase's "Gas" is vehicle fuel: map to Transport, NEVER to the "Gas" utility category.
         if matches!(
             key.as_str(),
             "gas"
@@ -190,12 +226,20 @@ impl<'a> CategoryIndex<'a> {
                 | "commute"
         ) {
             return self.mapped_or_none(self.find_active(
-                &["transport", "transportation", "auto", "automotive", "car", "fuel", "transit", "commute"],
+                &[
+                    "transport",
+                    "transportation",
+                    "auto",
+                    "automotive",
+                    "car",
+                    "fuel",
+                    "transit",
+                    "commute",
+                ],
                 false,
             ));
         }
 
-        // Food & Drink maps only when the book has a Dining-like category (never Groceries).
         if matches!(
             key.as_str(),
             "food & drink"
@@ -209,7 +253,14 @@ impl<'a> CategoryIndex<'a> {
                 | "cafes"
         ) {
             return self.mapped_or_none(self.find_active(
-                &["dining", "restaurants", "restaurant", "eating out", "food & drink", "food and drink"],
+                &[
+                    "dining",
+                    "restaurants",
+                    "restaurant",
+                    "eating out",
+                    "food & drink",
+                    "food and drink",
+                ],
                 false,
             ));
         }
@@ -257,8 +308,6 @@ impl<'a> CategoryIndex<'a> {
         }
     }
 
-    /// Finds an active category matching one of `names` in priority order. If `allow_utility` is
-    /// false, utility categories (such as the `Gas` utility) are excluded.
     fn find_active(&self, names: &[&str], allow_utility: bool) -> Option<CategoryId> {
         let mut found: Option<CategoryId> = None;
         for &name in names {
@@ -268,7 +317,6 @@ impl<'a> CategoryIndex<'a> {
                     continue;
                 }
                 if found.is_some() {
-                    // Ambiguous: more than one active category matches this meaning.
                     return None;
                 }
                 found = Some(cat.id);

@@ -236,11 +236,17 @@ fn issue_worked_example_matches_exact_counts_and_penny_totals() {
     let pay = find("NORTHSTAR STUDIO PAYROLL", d(2026, 11, 15));
     assert_eq!(rx.state.label(), "Confirm");
     assert_eq!(rx2.state.label(), "Confirm");
-    assert_eq!(rx2.state, RowState::ToReview(ReviewReason::NeedsCategory { hint: Some(health) }));
+    assert_eq!(
+        rx2.state,
+        RowState::ToReview {
+            reason: ReviewReason::NeedsCategory { hint: Some(health) },
+            changed: None,
+        }
+    );
     assert_eq!(net.state.label(), "Compare");
     assert!(matches!(
         &net.state,
-        RowState::ToReview(ReviewReason::PossibleDuplicate { candidates })
+        RowState::ToReview { reason: ReviewReason::PossibleDuplicate { candidates }, changed: None }
             if candidates.len() == 1 && candidates[0].bill == cedar_bill
     ));
     assert_eq!(pay.state.label(), "Income?");

@@ -1,19 +1,20 @@
 //! Pure step function and disposition actions on [`ImportReview`].
 
+use std::collections::HashMap;
 use std::collections::HashSet;
 use std::fmt;
 
-use super::bipartite::MATCH_WINDOW_DAYS;
 use super::layout::SourceKind;
+use super::matching::MATCH_WINDOW_DAYS;
 use super::matching::collect_income_candidates;
 use super::preview::ReviewFilter;
 use super::review::ImportReview;
 use super::state::IncomeCandidate;
 use super::state::IncomeCandidateKey;
 use super::state::ReviewContext;
-use super::state::ReviewFallback;
 use super::state::ReviewReason;
 use super::state::ReviewRow;
+use super::state::RowBucket;
 use super::state::RowState;
 use super::state::SkipReason;
 use super::state::UserOutcome;
@@ -30,6 +31,9 @@ use crate::model::schedules::ScheduledOrigin;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ReviewAction {
     SetCategory { row: ImportRowId, category: CategoryId, remember_rule: bool },
+    /// Apply a category to several selected rows; only rows waiting for a category or already
+    /// Ready as a bill/refund change (Compare, Income?, and skipped rows are left alone).
+    SetCategoryRows { rows: Vec<ImportRowId>, category: CategoryId },
     ApplyCategoryToMerchant {
         row: ImportRowId,
         category: CategoryId,
@@ -44,7 +48,8 @@ pub enum ReviewAction {
     AddSkippedAsIncome { row: ImportRowId },
     ConfirmIncome { row: ImportRowId },
     RefuseIncome { row: ImportRowId },
-    Skip { row: ImportRowId },
+    /// Skip one or several selected rows (already-skipped rows are left alone).
+    Skip { rows: Vec<ImportRowId> },
     Restore { row: ImportRowId },
     SetDebt { row: ImportRowId, debt: Option<AccountId> },
     SetTags { rows: Vec<ImportRowId>, tags: Vec<String> },
@@ -55,10 +60,11 @@ pub enum ReviewAction {
     RemovePendingRule { key: String },
 }
 
-/// Summary of how many rows an action changed.
+/// Summary of how many rows an action changed and how many selected rows were left alone.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct StepOutcome {
     pub affected: usize,
+    pub skipped: usize,
 }
 
 /// Why a [`ReviewAction`] was refused without mutating the review.
@@ -130,6 +136,9 @@ impl ImportReview {
             ReviewAction::SetCategory { row, category, remember_rule } => {
                 self.step_set_category(row, category, None, remember_rule, ctx)
             }
+            ReviewAction::SetCategoryRows { rows, category } => {
+                self.step_set_category_rows(&rows, category, ctx)
+            }
             ReviewAction::ApplyCategoryToMerchant { row, category, filter, remember_rule } => {
                 self.step_set_category(row, category, Some(filter), remember_rule, ctx)
             }
@@ -148,12 +157,8 @@ impl ImportReview {
             }
             ReviewAction::AddSkippedAsIncome { row } => self.step_add_skipped_income(row, ctx),
             ReviewAction::ConfirmIncome { row } => self.step_confirm_income(row, ctx),
-            ReviewAction::RefuseIncome { row } | ReviewAction::Skip { row } => {
-                let idx = self.find_row(row)?;
-                self.rows[idx].decision.action = Some(UserOutcome::Skip);
-                self.recompute(ctx);
-                Ok(StepOutcome { affected: 1 })
-            }
+            ReviewAction::RefuseIncome { row } => self.step_skip_rows(&[row], ctx),
+            ReviewAction::Skip { rows } => self.step_skip_rows(&rows, ctx),
             ReviewAction::Restore { row } => {
                 let idx = self.find_row(row)?;
                 let d = &mut self.rows[idx].decision;
@@ -163,7 +168,7 @@ impl ImportReview {
                 d.allow_already_imported = false;
                 d.allow_transfer_override = false;
                 self.recompute(ctx);
-                Ok(StepOutcome { affected: 1 })
+                Ok(StepOutcome { affected: 1, skipped: 0 })
             }
             ReviewAction::SetDebt { row, debt } => self.step_set_debt(row, debt, ctx),
             ReviewAction::SetTags { rows, tags } => self.step_set_tags(&rows, &tags, ctx),
@@ -179,6 +184,51 @@ impl ImportReview {
 
     pub(crate) fn find_row(&self, id: ImportRowId) -> Result<usize, ReviewError> {
         self.rows.iter().position(|r| r.id == id).ok_or(ReviewError::RowNotFound(id))
+    }
+
+    /// Resolves a slice of row ids to unique indices in O(N + M), preserving input order.
+    pub(crate) fn find_rows(&self, ids: &[ImportRowId]) -> Result<Vec<usize>, ReviewError> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        if ids.len() == 1 {
+            return Ok(vec![self.find_row(ids[0])?]);
+        }
+        let by_id: HashMap<ImportRowId, usize> =
+            self.rows.iter().enumerate().map(|(i, r)| (r.id, i)).collect();
+        let mut seen = HashSet::with_capacity(ids.len());
+        let mut out = Vec::with_capacity(ids.len());
+        for &id in ids {
+            let Some(&idx) = by_id.get(&id) else {
+                return Err(ReviewError::RowNotFound(id));
+            };
+            if seen.insert(id) {
+                out.push(idx);
+            }
+        }
+        Ok(out)
+    }
+
+    fn step_skip_rows(
+        &mut self,
+        ids: &[ImportRowId],
+        ctx: &ReviewContext<'_>,
+    ) -> Result<StepOutcome, ReviewError> {
+        let indices = self.find_rows(ids)?;
+        let mut affected = 0usize;
+        let mut skipped = 0usize;
+        for idx in indices {
+            if self.rows[idx].state.bucket() == RowBucket::Skipped {
+                skipped += 1;
+            } else {
+                self.rows[idx].decision.action = Some(UserOutcome::Skip);
+                affected += 1;
+            }
+        }
+        if affected > 0 {
+            self.recompute(ctx);
+        }
+        Ok(StepOutcome { affected, skipped })
     }
 
     fn step_use_existing_bill(
@@ -206,7 +256,7 @@ impl ImportReview {
         r.decision.dismissed_bills.retain(|&id| id != bill);
         r.decision.action = Some(UserOutcome::UseExistingBill(bill));
         self.recompute(ctx);
-        Ok(StepOutcome { affected: 1 })
+        Ok(StepOutcome { affected: 1, skipped: 0 })
     }
 
     fn step_use_existing_receipt(
@@ -242,7 +292,7 @@ impl ImportReview {
         clear_bill_extras(r);
         r.decision.action = Some(UserOutcome::UseExistingReceipt(receipt));
         self.recompute(ctx);
-        Ok(StepOutcome { affected: 1 })
+        Ok(StepOutcome { affected: 1, skipped: 0 })
     }
 
     fn step_use_scheduled_income(
@@ -298,7 +348,7 @@ impl ImportReview {
         clear_bill_extras(r);
         r.decision.action = Some(UserOutcome::UseScheduledIncome { schedule, nominal });
         self.recompute(ctx);
-        Ok(StepOutcome { affected: 1 })
+        Ok(StepOutcome { affected: 1, skipped: 0 })
     }
 
     fn step_add_separately(
@@ -314,13 +364,7 @@ impl ImportReview {
         let r = &mut self.rows[idx];
         dismiss_current_candidates(r);
         match &r.state {
-            RowState::ToReview(ReviewReason::Deposit { .. }) => {
-                clear_bill_extras(r);
-                r.decision.action = Some(UserOutcome::Income);
-            }
-            RowState::ToReview(ReviewReason::Invalidated { fallback, .. })
-                if matches!(fallback.as_ref(), ReviewFallback::Deposit { .. }) =>
-            {
+            RowState::ToReview { reason: ReviewReason::Deposit { .. }, .. } => {
                 clear_bill_extras(r);
                 r.decision.action = Some(UserOutcome::Income);
             }
@@ -335,7 +379,7 @@ impl ImportReview {
             _ => r.decision.action = Some(UserOutcome::AddSeparatelyAsBill),
         }
         self.recompute(ctx);
-        Ok(StepOutcome { affected: 1 })
+        Ok(StepOutcome { affected: 1, skipped: 0 })
     }
 
     fn step_add_skipped_bill(
@@ -359,7 +403,7 @@ impl ImportReview {
             None => UserOutcome::AddSeparatelyAsBill,
         });
         self.recompute(ctx);
-        Ok(StepOutcome { affected: 1 })
+        Ok(StepOutcome { affected: 1, skipped: 0 })
     }
 
     fn step_add_skipped_income(
@@ -377,7 +421,7 @@ impl ImportReview {
         clear_bill_extras(r);
         r.decision.action = Some(UserOutcome::Income);
         self.recompute(ctx);
-        Ok(StepOutcome { affected: 1 })
+        Ok(StepOutcome { affected: 1, skipped: 0 })
     }
 
     fn step_confirm_income(
@@ -394,7 +438,7 @@ impl ImportReview {
         clear_bill_extras(r);
         r.decision.action = Some(UserOutcome::Income);
         self.recompute(ctx);
-        Ok(StepOutcome { affected: 1 })
+        Ok(StepOutcome { affected: 1, skipped: 0 })
     }
 }
 
@@ -425,26 +469,22 @@ fn clear_bill_extras(row: &mut ReviewRow) {
 }
 
 pub(crate) fn dismiss_current_candidates(row: &mut ReviewRow) {
-    let (bills, income): (&[_], &[_]) = match &row.state {
-        RowState::ToReview(ReviewReason::PossibleDuplicate { candidates }) => (candidates, &[]),
-        RowState::ToReview(ReviewReason::Deposit { matches }) => (&[], matches),
-        RowState::ToReview(ReviewReason::Invalidated { fallback, .. }) => match fallback.as_ref() {
-            ReviewFallback::PossibleDuplicate { candidates } => (candidates, &[]),
-            ReviewFallback::Deposit { matches } => (&[], matches),
-            _ => (&[], &[]),
-        },
-        _ => (&[], &[]),
-    };
-    for c in bills {
-        if !row.decision.dismissed_bills.contains(&c.bill) {
-            row.decision.dismissed_bills.push(c.bill);
+    match &row.state {
+        RowState::ToReview { reason: ReviewReason::PossibleDuplicate { candidates }, .. } => {
+            for c in candidates {
+                if !row.decision.dismissed_bills.contains(&c.bill) {
+                    row.decision.dismissed_bills.push(c.bill);
+                }
+            }
         }
-    }
-    for m in income {
-        let k = m.key();
-        if !row.decision.dismissed_income.contains(&k) {
-            row.decision.dismissed_income.push(k);
+        RowState::ToReview { reason: ReviewReason::Deposit { matches }, .. } => {
+            for m in matches {
+                let k = m.key();
+                if !row.decision.dismissed_income.contains(&k) {
+                    row.decision.dismissed_income.push(k);
+                }
+            }
         }
+        _ => {}
     }
 }
-

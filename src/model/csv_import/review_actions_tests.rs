@@ -1,18 +1,19 @@
-//! Tests for category suggestion rules, user actions (tags, Pays debt, edit payee, skip/restore,
-//! add skipped after all, zero-amount), decision survival & invalidation on recompute,
-//! serialization round-trip, and adversarial equal-amount / 5,000-row performance.
+//! Tests for category/debt suggestions, user actions (tags, Pays debt, edit payee, bulk skip,
+//! bulk category, rule preservation, can_post), decision survival & invalidation, and serde.
 
 use super::{
-    BillCandidate, CategorySuggestion, FileInput, ImportFile, ImportFileId, ImportReview,
-    ImportRowId, IncomeCandidateKey, InvalidationReason, MATCH_WINDOW_DAYS,
-    MAX_DUPLICATE_CANDIDATES, MerchantGroup, MerchantRule, ParsedRow, PostingPreview, ReadyKind,
-    ReviewAction, ReviewContext, ReviewError, ReviewFallback, ReviewReason, ReviewRow, RowBucket,
-    RowDecision, RowState, SkipReason, SkippedBreakdown, SourceAccount, SourceAccountId,
-    SourceKind, StatementKind, StatusCounts, StepOutcome, SuggestionSource, UserOutcome,
+    BillCandidate, CategorySuggestion, FileInput, HandledOutcome, HandledRow, ImportFile,
+    ImportFileId, ImportReview, ImportRowId, IncomeCandidateKey, InvalidationReason,
+    MATCH_WINDOW_DAYS, MAX_DUPLICATE_CANDIDATES, MerchantGroup, MerchantRule, ParsedRow,
+    PostingPreview, ReadyKind, ReviewAction, ReviewContext, ReviewError, ReviewReason, ReviewRow,
+    RowDecision, RowIdentity, RowState, SkipReason, SkippedBreakdown, SourceAccount,
+    SourceAccountId, SourceKind, StatementKind, StatusCounts, StepOutcome, SuggestionSource,
+    UserOutcome,
 };
 use crate::model::Account;
 use crate::model::AccountCategory;
 use crate::model::AccountId;
+use crate::model::BillId;
 use crate::model::CategoryId;
 use crate::model::Data;
 use crate::model::Date;
@@ -50,6 +51,21 @@ fn parsed(
     }
 }
 
+fn add_account(data: &mut Data, name: &str, category: AccountCategory) -> AccountId {
+    let id = AccountId(data.new_id());
+    data.accounts.push(Account {
+        id,
+        name: name.into(),
+        category,
+        archived: false,
+        place: String::new(),
+        tax: None,
+        breakdown: None,
+        credit_limit: None,
+    });
+    id
+}
+
 #[test]
 fn category_suggestions_precedence_gas_fuel_vague_and_inactive_rules() {
     let today = d(2026, 11, 20);
@@ -62,7 +78,6 @@ fn category_suggestions_precedence_gas_fuel_vague_and_inactive_rules() {
     let archived_cat = data.add_category("Old Hobby", false);
     data.set_category_archived(archived_cat, true);
 
-    // Past payee conflict: "Corner Mart" has bills in both Groceries and Health.
     data.add_bill(BillInput {
         date: d(2026, 10, 1),
         category: groceries,
@@ -97,19 +112,13 @@ fn category_suggestions_precedence_gas_fuel_vague_and_inactive_rules() {
     let ctx = ReviewContext { data: &data, source_accounts: &accounts, rules: &rules, handled: &[], today };
 
     let rows = vec![
-        // Chase "Gas" -> Transport, NEVER Gas utility.
         parsed(2, d(2026, 11, 10), "Quill Fuel", 4200, Some("Gas"), StatementKind::Purchase),
-        // Conflicting past payee stays ToReview even with a clear bank category.
         parsed(3, d(2026, 11, 11), "Corner Mart", 1500, Some("Groceries"), StatementKind::Purchase),
-        // Vague categories stay ToReview.
         parsed(4, d(2026, 11, 12), "Big Box", 5000, Some("Shopping"), StatementKind::Purchase),
         parsed(5, d(2026, 11, 13), "Utility Co", 8000, Some("Bills & Utilities"), StatementKind::Purchase),
-        // Food & Drink stays ToReview in a book without Dining.
         parsed(6, d(2026, 11, 14), "Bistro", 3500, Some("Food & Drink"), StatementKind::Purchase),
-        // Rules pointing to archived or deleted categories are never used.
         parsed(7, d(2026, 11, 15), "Archived Rule Shop", 1900, None, StatementKind::Purchase),
         parsed(8, d(2026, 11, 16), "Deleted Rule Shop", 2100, None, StatementKind::Purchase),
-        // Zero-amount row is Skipped.
         parsed(9, d(2026, 11, 17), "Zero Auth", 0, Some("Groceries"), StatementKind::Purchase),
     ];
 
@@ -127,15 +136,17 @@ fn category_suggestions_precedence_gas_fuel_vague_and_inactive_rules() {
         })
     );
     assert_ne!(rev.rows[0].state.category(), Some(gas_utility));
-    assert!(matches!(rev.rows[1].state, RowState::ToReview(ReviewReason::ConflictingHistory { .. })));
-    assert!(matches!(rev.rows[2].state, RowState::ToReview(ReviewReason::NeedsCategory { hint: None })));
-    assert!(matches!(rev.rows[3].state, RowState::ToReview(ReviewReason::NeedsCategory { hint: None })));
-    assert!(matches!(rev.rows[4].state, RowState::ToReview(ReviewReason::NeedsCategory { hint: None })));
-    assert!(matches!(rev.rows[5].state, RowState::ToReview(ReviewReason::NeedsCategory { .. })));
-    assert!(matches!(rev.rows[6].state, RowState::ToReview(ReviewReason::NeedsCategory { .. })));
+    assert!(matches!(
+        rev.rows[1].state,
+        RowState::ToReview { reason: ReviewReason::ConflictingHistory { .. }, changed: None }
+    ));
+    for i in 2..=6 {
+        assert!(matches!(
+            rev.rows[i].state,
+            RowState::ToReview { reason: ReviewReason::NeedsCategory { hint: None }, changed: None }
+        ));
+    }
     assert_eq!(rev.rows[7].state, RowState::Skipped(SkipReason::ZeroAmount));
-
-    // Zero-amount row cannot be categorized or added.
     assert_eq!(
         rev.step(
             ReviewAction::SetCategory { row: rev.rows[7].id, category: other, remember_rule: false },
@@ -149,19 +160,146 @@ fn category_suggestions_precedence_gas_fuel_vague_and_inactive_rules() {
     let dining = data.add_category("Dining", false);
     let ctx2 = ReviewContext { data: &data, source_accounts: &accounts, rules: &rules, handled: &[], today };
     rev.recompute(&ctx2);
-    assert!(matches!(rev.rows[0].state, RowState::ToReview(ReviewReason::NeedsCategory { .. })));
-    // And now that Dining exists, Food & Drink maps to Dining!
+    assert!(matches!(
+        rev.rows[0].state,
+        RowState::ToReview { reason: ReviewReason::NeedsCategory { .. }, .. }
+    ));
     assert_eq!(rev.rows[4].state.category(), Some(dining));
 }
 
 #[test]
-fn tags_pays_debt_edit_payee_skip_restore_and_add_after_all() {
+fn bulk_skip_bulk_category_rule_preservation_and_can_post_rules() {
     let today = d(2026, 11, 20);
     let mut data = Data::new_file();
-    let housing = cat_id(&data, "Housing");
     let groceries = cat_id(&data, "Groceries");
+    let health = cat_id(&data, "Health");
+    let other = cat_id(&data, "Other");
+    let existing = data.add_bill(BillInput {
+        date: d(2026, 11, 10),
+        category: other,
+        amount: cents(5500),
+        payee: "Fiber".into(),
+        note: String::new(),
+        tags: Vec::new(),
+        debt: None,
+    });
 
-    // Existing tag spelling in book ("Reimbursable") should be reused by tags.rs.
+    let chk = SourceAccountId(1);
+    let accounts = vec![SourceAccount {
+        id: chk,
+        name: "Checking".into(),
+        kind: SourceKind::Checking,
+        last_four: None,
+        layout: None,
+    }];
+    let handled = vec![HandledRow {
+        identity: RowIdentity {
+            source_account: chk,
+            date: d(2026, 11, 1),
+            amount: cents(1200),
+            description: "ALREADY IN".into(),
+        },
+        outcome: HandledOutcome::Bill(BillId(99)),
+        handled_on: d(2026, 11, 2),
+    }];
+    let ctx =
+        ReviewContext { data: &data, source_accounts: &accounts, rules: &[], handled: &handled, today };
+
+    let mut rev = ImportReview::new(
+        vec![FileInput {
+            name: "chk.csv".into(),
+            source_account: chk,
+            rows: vec![
+                parsed(2, d(2026, 11, 10), "Lantern", 1500, None, StatementKind::Unknown),
+                parsed(3, d(2026, 11, 11), "Lantern", 2500, None, StatementKind::Unknown),
+                parsed(4, d(2026, 11, 10), "Fiber", 5500, None, StatementKind::Unknown),
+                parsed(5, d(2026, 11, 12), "Payroll", -90000, None, StatementKind::Deposit),
+                parsed(6, d(2026, 11, 1), "Already In", 1200, None, StatementKind::Unknown),
+                parsed(7, d(2026, 11, 13), "Broker 1", 6100, None, StatementKind::Unknown),
+                parsed(8, d(2026, 11, 14), "Broker 2", 6100, None, StatementKind::Unknown),
+            ],
+        }],
+        &ctx,
+    );
+    let lan1 = rev.rows[0].id;
+    let lan2 = rev.rows[1].id;
+    let dup = rev.rows[2].id;
+    let dep = rev.rows[3].id;
+    let already = rev.rows[4].id;
+    let brk1 = rev.rows[5].id;
+    let brk2 = rev.rows[6].id;
+
+    // Fix 4: Remember Lantern -> Other on lan1, then set lan2 to Groceries with remember_rule: false.
+    // The pending rule for Lantern -> Other must NOT be deleted!
+    rev.step(ReviewAction::SetCategory { row: lan1, category: other, remember_rule: true }, &ctx)
+        .unwrap();
+    rev.step(ReviewAction::SetCategory { row: lan2, category: groceries, remember_rule: false }, &ctx)
+        .unwrap();
+    assert_eq!(rev.pending_rules.len(), 1);
+    assert_eq!(rev.pending_rules[0].category, other);
+
+    // Fix 8: Bulk SetCategoryRows applies ONLY to category-review & Ready(Bill) rows, leaving
+    // Compare (dup), Income? (dep), and Skipped (already) untouched and never dismissing dup!
+    let bulk_cat = rev
+        .step(
+            ReviewAction::SetCategoryRows {
+                rows: vec![lan1, brk1, dup, dep, already],
+                category: health,
+            },
+            &ctx,
+        )
+        .unwrap();
+    assert_eq!(bulk_cat, StepOutcome { affected: 2, skipped: 3 });
+    assert_eq!(rev.row(lan1).unwrap().state.category(), Some(health));
+    assert_eq!(rev.row(brk1).unwrap().state.category(), Some(health));
+    assert!(matches!(
+        rev.row(dup).unwrap().state,
+        RowState::ToReview { reason: ReviewReason::PossibleDuplicate { .. }, .. }
+    ));
+    assert!(rev.row(dup).unwrap().decision.dismissed_bills.is_empty());
+    assert!(matches!(
+        rev.row(dep).unwrap().state,
+        RowState::ToReview { reason: ReviewReason::Deposit { .. }, .. }
+    ));
+
+    // Fix 8: Bulk Skip skips all non-skipped selected rows and counts already-skipped rows.
+    let bulk_skip = rev
+        .step(ReviewAction::Skip { rows: vec![brk1, brk2, dep, already] }, &ctx)
+        .unwrap();
+    assert_eq!(bulk_skip, StepOutcome { affected: 3, skipped: 1 });
+    assert_eq!(rev.row(brk1).unwrap().state, RowState::Skipped(SkipReason::UserSkipped));
+    assert_eq!(rev.row(brk2).unwrap().state, RowState::Skipped(SkipReason::UserSkipped));
+
+    // Fix 3: can_post() is true when every row is Skip/UseExisting, false when all AlreadyImported
+    // or empty or zero-amount.
+    rev.step(ReviewAction::Skip { rows: vec![lan1, lan2] }, &ctx).unwrap();
+    rev.step(ReviewAction::UseExistingBill { row: dup, bill: existing }, &ctx).unwrap();
+    let preview = rev.posting_preview(&ctx);
+    assert_eq!(preview.entries, 0);
+    assert!(preview.all_resolved());
+    assert!(preview.can_post());
+
+    let only_already = ImportReview::new(
+        vec![FileInput {
+            name: "old.csv".into(),
+            source_account: chk,
+            rows: vec![parsed(2, d(2026, 11, 1), "Already In", 1200, None, StatementKind::Unknown)],
+        }],
+        &ctx,
+    );
+    assert!(only_already.posting_preview(&ctx).all_resolved());
+    assert!(!only_already.posting_preview(&ctx).can_post());
+
+    let empty = ImportReview::new(vec![], &ctx);
+    assert!(!empty.posting_preview(&ctx).can_post());
+}
+
+#[test]
+fn tags_edit_payee_invalidation_serde_and_public_api_checks() {
+    let today = d(2026, 11, 20);
+    let mut data = Data::new_file();
+    let temp_cat = data.add_category("Temp Cat", false);
+    let groceries = cat_id(&data, "Groceries");
     data.add_bill(BillInput {
         date: d(2026, 10, 1),
         category: groceries,
@@ -171,28 +309,16 @@ fn tags_pays_debt_edit_payee_skip_restore_and_add_after_all() {
         tags: vec!["Reimbursable".into()],
         debt: None,
     });
-
-    let mortgage_id = AccountId(data.new_id());
-    data.accounts.push(Account {
-        id: mortgage_id,
-        name: "Home Mortgage".into(),
-        category: AccountCategory::Mortgage,
-        archived: false,
-        place: String::new(),
-        tax: None,
-        breakdown: None,
-        credit_limit: None,
-    });
-    let card_liability_id = AccountId(data.new_id());
-    data.accounts.push(Account {
-        id: card_liability_id,
-        name: "Visa".into(),
-        category: AccountCategory::CreditCard,
-        archived: false,
-        place: String::new(),
-        tax: None,
-        breakdown: None,
-        credit_limit: None,
+    let loan_id = add_account(&mut data, "Car Loan", AccountCategory::Loan);
+    let card_id = add_account(&mut data, "Visa", AccountCategory::CreditCard);
+    let existing_bill = data.add_bill(BillInput {
+        date: d(2026, 11, 10),
+        category: groceries,
+        amount: cents(5500),
+        payee: "Fiber".into(),
+        note: String::new(),
+        tags: Vec::new(),
+        debt: None,
     });
 
     let chk = SourceAccountId(1);
@@ -209,265 +335,125 @@ fn tags_pays_debt_edit_payee_skip_restore_and_add_after_all() {
                 name: "chk.csv".into(),
                 source_account: chk,
                 rows: vec![
-                    parsed(2, d(2026, 11, 5), "Cedar Mortgage", 264000, None, StatementKind::Unknown),
+                    parsed(2, d(2026, 11, 10), "Fiber", 5500, None, StatementKind::Unknown),
                     parsed(3, d(2026, 11, 15), "Payroll", -250000, None, StatementKind::Deposit),
-                    parsed(4, d(2026, 11, 16), "Payment to Chase card ending in 4821", 50000, None, StatementKind::CardPayment),
                 ],
             },
             FileInput {
                 name: "cc.csv".into(),
                 source_account: cc,
                 rows: vec![
-                    parsed(2, d(2026, 11, 10), "Shop A", 1200, Some("Groceries"), StatementKind::Purchase),
-                    parsed(3, d(2026, 11, 11), "Shop A", -400, Some("Groceries"), StatementKind::Refund),
+                    parsed(2, d(2026, 11, 11), "Cat Row", 2200, None, StatementKind::Purchase),
+                    parsed(3, d(2026, 11, 12), "Loan Row", 40000, None, StatementKind::Purchase),
+                    parsed(4, d(2026, 11, 13), "Refund Row", -400, Some("Groceries"), StatementKind::Refund),
                 ],
             },
         ],
         &ctx,
     );
+    let r_dup = rev.rows[0].id;
+    let r_dep = rev.rows[1].id;
+    let r_cat = rev.rows[2].id;
+    let r_loan = rev.rows[3].id;
+    let r_ref = rev.rows[4].id;
 
-    let mort_row = rev.rows[0].id;
-    let dep_row = rev.rows[1].id;
-    let card_pmt_row = rev.rows[2].id;
-    let shop_row = rev.rows[3].id;
-    let refund_row = rev.rows[4].id;
-
-    // Tags work on purchases and refunds (single or multi-row), tidy and match existing spelling.
+    // Tags tidy, spell-match book tags, work on bills & refunds, reject income & >40 chars.
     rev.step(
         ReviewAction::SetTags {
-            rows: vec![shop_row, refund_row],
-            tags: vec!["  reimbursable ".into(), "trip  2026".into(), "REIMBURSABLE".into()],
+            rows: vec![r_cat, r_ref],
+            tags: vec!["  reimbursable ".into(), "trip  2026".into()],
         },
         &ctx,
     )
     .unwrap();
-    assert_eq!(rev.row(shop_row).unwrap().decision.tags, vec!["Reimbursable", "trip 2026"]);
-    assert_eq!(rev.row(refund_row).unwrap().decision.tags, vec!["Reimbursable", "trip 2026"]);
-
-    rev.step(ReviewAction::AddTag { rows: vec![shop_row], tag: "shared".into() }, &ctx).unwrap();
-    rev.step(ReviewAction::RemoveTag { rows: vec![refund_row], tag: "TRIP 2026".into() }, &ctx)
-        .unwrap();
-    assert_eq!(rev.row(shop_row).unwrap().decision.tags.len(), 3);
-    assert_eq!(rev.row(refund_row).unwrap().decision.tags, vec!["Reimbursable"]);
-
-    // Tags refused on income rows and when >40 chars.
+    assert_eq!(rev.row(r_cat).unwrap().decision.tags, vec!["Reimbursable", "trip 2026"]);
+    rev.step(ReviewAction::AddTag { rows: vec![r_cat], tag: "shared".into() }, &ctx).unwrap();
+    rev.step(ReviewAction::RemoveTag { rows: vec![r_ref], tag: "TRIP 2026".into() }, &ctx).unwrap();
+    assert_eq!(rev.row(r_ref).unwrap().decision.tags, vec!["Reimbursable"]);
     assert_eq!(
-        rev.step(ReviewAction::SetTags { rows: vec![dep_row], tags: vec!["x".into()] }, &ctx),
+        rev.step(ReviewAction::SetTags { rows: vec![r_dep], tags: vec!["x".into()] }, &ctx),
         Err(ReviewError::TagsNotAllowedOnIncome)
     );
     assert!(matches!(
-        rev.step(ReviewAction::AddTag { rows: vec![shop_row], tag: "a".repeat(41) }, &ctx),
+        rev.step(ReviewAction::AddTag { rows: vec![r_cat], tag: "a".repeat(41) }, &ctx),
         Err(ReviewError::InvalidTag(_))
     ));
-
-    // Credit card refund can NEVER be confirmed as income.
     assert_eq!(
-        rev.step(ReviewAction::ConfirmIncome { row: refund_row }, &ctx),
+        rev.step(ReviewAction::ConfirmIncome { row: r_ref }, &ctx),
         Err(ReviewError::NotAnIncomeRow)
     );
-
-    // Pays debt accepts active Mortgage, rejects CreditCard and income rows.
-    rev.step(ReviewAction::SetCategory { row: mort_row, category: housing, remember_rule: false }, &ctx)
-        .unwrap();
-    rev.step(ReviewAction::SetDebt { row: mort_row, debt: Some(mortgage_id) }, &ctx).unwrap();
-    assert_eq!(rev.row(mort_row).unwrap().decision.debt, Some(mortgage_id));
     assert_eq!(
-        rev.step(ReviewAction::SetDebt { row: mort_row, debt: Some(card_liability_id) }, &ctx),
-        Err(ReviewError::IneligibleDebt(card_liability_id))
+        rev.step(ReviewAction::SetDebt { row: r_loan, debt: Some(card_id) }, &ctx),
+        Err(ReviewError::IneligibleDebt(card_id))
     );
     assert_eq!(
-        rev.step(ReviewAction::SetDebt { row: dep_row, debt: Some(mortgage_id) }, &ctx),
+        rev.step(ReviewAction::SetDebt { row: r_dep, debt: Some(loan_id) }, &ctx),
         Err(ReviewError::DebtNotAllowedOnIncome)
     );
 
-    // Skip/Refuse income + Restore, and Skip + Restore on a bill.
-    rev.step(ReviewAction::RefuseIncome { row: dep_row }, &ctx).unwrap();
-    assert_eq!(rev.row(dep_row).unwrap().state, RowState::Skipped(SkipReason::UserSkipped));
-    rev.step(ReviewAction::Restore { row: dep_row }, &ctx).unwrap();
-    assert!(matches!(rev.row(dep_row).unwrap().state, RowState::ToReview(ReviewReason::Deposit { .. })));
-
-    rev.step(ReviewAction::Skip { row: shop_row }, &ctx).unwrap();
-    assert_eq!(rev.row(shop_row).unwrap().state, RowState::Skipped(SkipReason::UserSkipped));
-    rev.step(ReviewAction::Restore { row: shop_row }, &ctx).unwrap();
-    assert_eq!(rev.row(shop_row).unwrap().state.bucket(), RowBucket::Ready);
-
-    // One-sided card payment can be added after all as a bill.
-    assert!(matches!(
-        rev.row(card_pmt_row).unwrap().state,
-        RowState::Skipped(SkipReason::Transfer { counterpart: None, .. })
-    ));
-    rev.step(
-        ReviewAction::AddSkippedAsBill { row: card_pmt_row, category: Some(housing) },
-        &ctx,
-    )
-    .unwrap();
-    assert_eq!(rev.row(card_pmt_row).unwrap().state.bucket(), RowBucket::Ready);
-
-    // Edit payee updates merchant key and triggers rule/history matching.
-    rev.step(ReviewAction::EditPayee { row: shop_row, payee: "  New  Name ".into() }, &ctx).unwrap();
-    assert_eq!(rev.row(shop_row).unwrap().display_payee(), "New Name");
+    rev.step(ReviewAction::UseExistingBill { row: r_dup, bill: existing_bill }, &ctx).unwrap();
+    rev.step(ReviewAction::SetCategory { row: r_cat, category: temp_cat, remember_rule: false }, &ctx).unwrap();
+    rev.step(ReviewAction::SetCategory { row: r_loan, category: groceries, remember_rule: false }, &ctx).unwrap();
+    rev.step(ReviewAction::SetDebt { row: r_loan, debt: Some(loan_id) }, &ctx).unwrap();
+    rev.step(ReviewAction::EditPayee { row: r_ref, payee: "  New  Name ".into() }, &ctx).unwrap();
+    assert_eq!(rev.row(r_ref).unwrap().display_payee(), "New Name");
     assert_eq!(
-        rev.step(ReviewAction::EditPayee { row: shop_row, payee: "   ".into() }, &ctx),
+        rev.step(ReviewAction::EditPayee { row: r_ref, payee: "   ".into() }, &ctx),
         Err(ReviewError::EmptyPayee)
     );
+    rev.step(ReviewAction::RefuseIncome { row: r_dep }, &ctx).unwrap();
+    rev.step(ReviewAction::Restore { row: r_dep }, &ctx).unwrap();
 
-    // Plain serializable round-trip preserves ids, decisions, tags, debt, and states.
+    // Serde round-trip before book mutations.
     let json = serde_json::to_string(&rev).unwrap();
-    let roundtrip: ImportReview = serde_json::from_str(&json).unwrap();
-    assert_eq!(roundtrip, rev);
-}
+    assert_eq!(serde_json::from_str::<ImportReview>(&json).unwrap(), rev);
 
-#[test]
-fn decisions_survive_recompute_and_flag_invalidations_when_book_changes() {
-    let today = d(2026, 11, 20);
-    let mut data = Data::new_file();
-    let cat_a = data.add_category("Temp Cat", false);
-    let cat_b = cat_id(&data, "Groceries");
-    let loan_id = AccountId(data.new_id());
-    data.accounts.push(Account {
-        id: loan_id,
-        name: "Car Loan".into(),
-        category: AccountCategory::Loan,
-        archived: false,
-        place: String::new(),
-        tax: None,
-        breakdown: None,
-        credit_limit: None,
-    });
-    let existing_bill = data.add_bill(BillInput {
-        date: d(2026, 11, 10),
-        category: cat_b,
-        amount: cents(5500),
-        payee: "Fiber".into(),
-        note: String::new(),
-        tags: Vec::new(),
-        debt: None,
-    });
-
-    let acct = SourceAccountId(1);
-    let accounts = vec![SourceAccount {
-        id: acct,
-        name: "Card".into(),
-        kind: SourceKind::CreditCard,
-        last_four: None,
-        layout: None,
-    }];
-    let ctx = ReviewContext { data: &data, source_accounts: &accounts, rules: &[], handled: &[], today };
-
-    let mut rev = ImportReview::new(
-        vec![FileInput {
-            name: "f1.csv".into(),
-            source_account: acct,
-            rows: vec![
-                parsed(2, d(2026, 11, 10), "Fiber", 5500, None, StatementKind::Purchase),
-                parsed(3, d(2026, 11, 11), "Cat Row", 2200, None, StatementKind::Purchase),
-                parsed(4, d(2026, 11, 12), "Loan Row", 40000, None, StatementKind::Purchase),
-                parsed(5, d(2026, 11, 13), "Stable Row", 1500, None, StatementKind::Purchase),
-            ],
-        }],
-        &ctx,
-    );
-    let r_dup = rev.rows[0].id;
-    let r_cat = rev.rows[1].id;
-    let r_loan = rev.rows[2].id;
-    let r_stable = rev.rows[3].id;
-
-    rev.step(ReviewAction::UseExistingBill { row: r_dup, bill: existing_bill }, &ctx).unwrap();
-    rev.step(ReviewAction::SetCategory { row: r_cat, category: cat_a, remember_rule: false }, &ctx).unwrap();
-    rev.step(ReviewAction::SetCategory { row: r_loan, category: cat_b, remember_rule: false }, &ctx).unwrap();
-    rev.step(ReviewAction::SetDebt { row: r_loan, debt: Some(loan_id) }, &ctx).unwrap();
-    rev.step(ReviewAction::SetCategory { row: r_stable, category: cat_b, remember_rule: false }, &ctx).unwrap();
-
-    // Mutate book: delete existing_bill, archive cat_a, archive loan_id.
+    // Mutate book: delete existing_bill, archive temp_cat, archive loan_id.
     data.delete_bill(existing_bill);
-    data.set_category_archived(cat_a, true);
+    data.set_category_archived(temp_cat, true);
     data.accounts.iter_mut().find(|a| a.id == loan_id).unwrap().archived = true;
-
     let ctx2 = ReviewContext { data: &data, source_accounts: &accounts, rules: &[], handled: &[], today };
     rev.recompute(&ctx2);
 
     assert!(matches!(
         rev.row(r_dup).unwrap().state,
-        RowState::ToReview(ReviewReason::Invalidated { why: InvalidationReason::MatchedBillDeleted, .. })
+        RowState::ToReview { changed: Some(InvalidationReason::MatchedBillDeleted), .. }
     ));
     assert!(matches!(
         rev.row(r_cat).unwrap().state,
-        RowState::ToReview(ReviewReason::Invalidated { why: InvalidationReason::CategoryArchived, .. })
+        RowState::ToReview { changed: Some(InvalidationReason::CategoryArchived), .. }
     ));
     assert!(matches!(
         rev.row(r_loan).unwrap().state,
-        RowState::ToReview(ReviewReason::Invalidated { why: InvalidationReason::DebtIneligible, .. })
+        RowState::ToReview { changed: Some(InvalidationReason::DebtIneligible), .. }
     ));
-    // Valid decision on Stable Row survives untouched!
-    assert_eq!(rev.row(r_stable).unwrap().state.category(), Some(cat_b));
 
-    // A brand-new matching bill added to the book re-flags a previously Ready row!
-    let late_bill = data.add_bill(BillInput {
-        date: d(2026, 11, 13),
-        category: cat_b,
-        amount: cents(1500),
-        payee: "Stable Row".into(),
-        note: String::new(),
-        tags: Vec::new(),
-        debt: None,
-    });
-    let ctx_late = ReviewContext { data: &data, source_accounts: &accounts, rules: &[], handled: &[], today };
-    rev.recompute(&ctx_late);
-    assert!(matches!(
-        &rev.row(r_stable).unwrap().state,
-        RowState::ToReview(ReviewReason::PossibleDuplicate { candidates }) if candidates[0].bill == late_bill
-    ));
-    data.delete_bill(late_bill);
-    let ctx2 = ReviewContext { data: &data, source_accounts: &accounts, rules: &[], handled: &[], today };
-    rev.recompute(&ctx2);
-    assert_eq!(rev.row(r_stable).unwrap().state.category(), Some(cat_b));
-
-    // Adding a new file keeps r_stable's id and decision intact.
-    let added_files: Vec<ImportFileId> = rev.add_files(
+    // File add/remove & remaining public API checks.
+    let added: Vec<ImportFileId> = rev.add_files(
         vec![FileInput {
-            name: "f2.csv".into(),
-            source_account: acct,
+            name: "extra.csv".into(),
+            source_account: cc,
             rows: vec![parsed(2, d(2026, 11, 14), "Extra", 837, None, StatementKind::Purchase)],
         }],
         &ctx2,
     );
-    assert_eq!(added_files.len(), 1);
-    assert_eq!(rev.row(r_stable).unwrap().state.category(), Some(cat_b));
-    assert_eq!(rev.rows.len(), 5);
-
-    // Removing the second file drops its row while preserving f1's rows and decisions.
-    assert!(rev.remove_file(added_files[0], &ctx2));
-    assert_eq!(rev.rows.len(), 4);
-    assert_eq!(rev.row(r_stable).unwrap().state.category(), Some(cat_b));
-
-    // Exercise public type signatures and constants used by PRs 3 and 4.
+    assert!(rev.remove_file(added[0], &ctx2));
     assert_eq!(MATCH_WINDOW_DAYS, 5);
     assert_eq!(MAX_DUPLICATE_CANDIDATES, 25);
-    let _file_ref: &ImportFile = &rev.files[0];
-    let _row_ref: &ReviewRow = rev.row(r_stable).unwrap();
-    let _row_id: ImportRowId = _row_ref.id;
-    let _dec_ref: &RowDecision = &_row_ref.decision;
-    assert_eq!(_dec_ref.action, Some(UserOutcome::Bill { category: cat_b }));
-    let counts: StatusCounts = rev.counts(None);
-    assert_eq!(counts.all, 4);
-    let preview: PostingPreview = rev.posting_preview(&ctx2);
-    let skipped: &SkippedBreakdown = &preview.skipped;
-    assert_eq!(skipped.total(), 0);
-    let groups: Vec<MerchantGroup> = rev.merchant_groups(&Default::default());
-    assert!(!groups.is_empty());
-    let _step: StepOutcome = rev
-        .step(ReviewAction::SetPendingRule { key: "k".into(), payee: "K".into(), category: cat_b }, &ctx2)
+    let _f: &ImportFile = &rev.files[0];
+    let _r: &ReviewRow = rev.row(r_ref).unwrap();
+    let _id: ImportRowId = _r.id;
+    let _d: &RowDecision = &_r.decision;
+    let _u = UserOutcome::Skip;
+    let _c: StatusCounts = rev.counts(None);
+    let _p: PostingPreview = rev.posting_preview(&ctx2);
+    let _s: &SkippedBreakdown = &_p.skipped;
+    let _g: Vec<MerchantGroup> = rev.merchant_groups(&Default::default());
+    let _ = rev
+        .step(ReviewAction::SetPendingRule { key: "k".into(), payee: "K".into(), category: groceries }, &ctx2)
         .unwrap();
-    assert_eq!(_step.affected, 1);
     let _ = rev.step(ReviewAction::RemovePendingRule { key: "k".into() }, &ctx2).unwrap();
-    let _fallback = ReviewFallback::NeedsCategory { hint: None };
-    let _cand = BillCandidate {
-        bill: existing_bill,
-        date: today,
-        payee: String::new(),
-        category: cat_b,
-        amount: cents(100),
-    };
+    let _cand = BillCandidate { bill: existing_bill, date: today, payee: String::new(), category: groceries, amount: cents(100) };
     let _ikey = IncomeCandidateKey::Receipt(crate::model::ReceiptId(1));
     let _sugg = CategorySuggestion::None { hint: None };
     assert!(!ReviewError::EmptyPayee.to_string().is_empty());

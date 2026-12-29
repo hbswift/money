@@ -5,7 +5,6 @@ use std::collections::HashMap;
 use super::review::ImportReview;
 use super::state::ReadyKind;
 use super::state::ReviewContext;
-use super::state::ReviewFallback;
 use super::state::ReviewReason;
 use super::state::ReviewRow;
 use super::state::RowBucket;
@@ -84,8 +83,14 @@ impl PostingPreview {
         self.to_review == 0
     }
 
+    /// True when nothing is left To review and at least one row is new (not already imported or
+    /// zero-amount), so decisions such as Use existing or Skip can be saved and remembered.
     pub fn can_post(&self) -> bool {
-        self.to_review == 0 && self.entries > 0
+        self.to_review == 0
+            && (self.entries > 0
+                || self.skipped.in_book > 0
+                || self.skipped.user_skipped > 0
+                || self.skipped.transfer > 0)
     }
 }
 
@@ -156,54 +161,69 @@ impl ImportReview {
         ids
     }
 
-    /// Groups visible rows by `payees::key` across accounts for the Merchants view.
+    /// Groups visible rows by `payees::key` across accounts for the Merchants view in O(N log N).
     pub fn merchant_groups(&self, filter: &ReviewFilter) -> Vec<MerchantGroup> {
-        let mut by_key: HashMap<(bool, String), MerchantGroup> = HashMap::new();
+        struct Accum {
+            group: MerchantGroup,
+            active_sum: Money,
+            all_sum: Money,
+        }
+
+        let mut by_key: HashMap<(bool, String), Accum> = HashMap::new();
         let mut order: Vec<(bool, String)> = Vec::new();
         for row in self.filtered_rows(filter) {
             let other = is_other_activity(&row.state);
             let k = row.merchant_key();
             let gkey = (other, k.clone());
-            let entry = by_key.entry(gkey.clone()).or_insert_with(|| {
+            let acc = by_key.entry(gkey.clone()).or_insert_with(|| {
                 order.push(gkey);
-                MerchantGroup {
-                    key: k,
-                    payee: row.display_payee().to_owned(),
-                    rows: Vec::new(),
-                    total: Money::ZERO,
-                    ready: 0,
-                    to_review: 0,
-                    skipped: 0,
-                    has_refund: false,
-                    is_other_activity: other,
+                Accum {
+                    group: MerchantGroup {
+                        key: k,
+                        payee: row.display_payee().to_owned(),
+                        rows: Vec::new(),
+                        total: Money::ZERO,
+                        ready: 0,
+                        to_review: 0,
+                        skipped: 0,
+                        has_refund: false,
+                        is_other_activity: other,
+                    },
+                    active_sum: Money::ZERO,
+                    all_sum: Money::ZERO,
                 }
             });
-            entry.rows.push(row.id);
+            acc.group.rows.push(row.id);
+            let signed = if row.is_income_row() { -row.parsed.amount } else { row.parsed.amount };
+            acc.all_sum += signed;
             match row.state.bucket() {
-                RowBucket::Ready => entry.ready += 1,
-                RowBucket::ToReview => entry.to_review += 1,
-                RowBucket::Skipped => entry.skipped += 1,
+                RowBucket::Ready => {
+                    acc.group.ready += 1;
+                    acc.active_sum += signed;
+                }
+                RowBucket::ToReview => {
+                    acc.group.to_review += 1;
+                    acc.active_sum += signed;
+                }
+                RowBucket::Skipped => {
+                    acc.group.skipped += 1;
+                }
             }
             if matches!(row.state, RowState::Ready(ReadyKind::Bill { is_refund: true, .. }))
                 || (row.parsed.amount.is_negative() && !row.is_income_row() && !other)
             {
-                entry.has_refund = true;
+                acc.group.has_refund = true;
             }
         }
-        for group in by_key.values_mut() {
-            let all_skipped = group.skipped == group.rows.len();
-            let mut sum = Money::ZERO;
-            for &rid in &group.rows {
-                let Some(r) = self.row(rid) else { continue };
-                if !all_skipped && r.state.bucket() == RowBucket::Skipped {
-                    continue;
-                }
-                sum += if r.is_income_row() { -r.parsed.amount } else { r.parsed.amount };
-            }
-            group.total = sum;
-        }
-        let mut groups: Vec<MerchantGroup> =
-            order.into_iter().filter_map(|k| by_key.remove(&k)).collect();
+        let mut groups: Vec<MerchantGroup> = order
+            .into_iter()
+            .filter_map(|k| {
+                let mut acc = by_key.remove(&k)?;
+                acc.group.total =
+                    if acc.group.skipped == acc.group.rows.len() { acc.all_sum } else { acc.active_sum };
+                Some(acc.group)
+            })
+            .collect();
         groups.sort_by_key(|a| a.is_other_activity);
         groups
     }
@@ -249,7 +269,7 @@ impl ImportReview {
                     p.receipts += 1;
                     p.income_added += -row.parsed.amount;
                 }
-                RowState::ToReview(_) => p.to_review += 1,
+                RowState::ToReview { .. } => p.to_review += 1,
                 RowState::Skipped(reason) => match reason {
                     SkipReason::AlreadyImported { .. } => p.skipped.duplicate += 1,
                     SkipReason::Transfer { .. } => p.skipped.transfer += 1,
@@ -266,30 +286,26 @@ impl ImportReview {
     }
 }
 
-fn is_category_review(state: &RowState) -> bool {
-    match state {
-        RowState::ToReview(
-            ReviewReason::NeedsCategory { .. }
-            | ReviewReason::ConflictingHistory { .. }
-            | ReviewReason::UnclearTransfer,
-        ) => true,
-        RowState::ToReview(ReviewReason::Invalidated { fallback, .. }) => matches!(
-            fallback.as_ref(),
-            ReviewFallback::NeedsCategory { .. }
-                | ReviewFallback::ConflictingHistory { .. }
-                | ReviewFallback::UnclearTransfer
-        ),
-        _ => false,
-    }
+pub(crate) fn is_category_review(state: &RowState) -> bool {
+    matches!(
+        state,
+        RowState::ToReview {
+            reason: ReviewReason::NeedsCategory { .. }
+                | ReviewReason::ConflictingHistory { .. }
+                | ReviewReason::UnclearTransfer,
+            ..
+        }
+    )
 }
 
 fn is_other_activity(state: &RowState) -> bool {
     matches!(
         state,
         RowState::Ready(ReadyKind::Income)
-            | RowState::ToReview(
-                ReviewReason::PossibleDuplicate { .. } | ReviewReason::Deposit { .. }
-            )
+            | RowState::ToReview {
+                reason: ReviewReason::PossibleDuplicate { .. } | ReviewReason::Deposit { .. },
+                ..
+            }
             | RowState::Skipped(
                 SkipReason::AlreadyImported { .. }
                     | SkipReason::Transfer { .. }
