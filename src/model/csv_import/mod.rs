@@ -58,8 +58,9 @@ pub use state::{
     RowBucket, RowState, SkipReason, SuggestionSource,
 };
 pub use types::{
-    FileRowError, HandledOutcome, HandledRow, ImportFile, ImportFileId, ImportRowId, MerchantRule,
-    RowIdentity, SourceAccount, SourceAccountId, SourceAccountSuggestion, suggest_source_account,
+    AccountLayout, FileRowError, HandledOutcome, HandledRow, ImportFile, ImportFileId, ImportRowId,
+    MerchantRule, RowIdentity, SourceAccount, SourceAccountId, SourceAccountSuggestion,
+    suggest_source_account, suggest_source_account_for_table,
 };
 
 #[cfg(test)]

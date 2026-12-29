@@ -130,8 +130,8 @@ fn a_book_with_every_optional_section_keeps_them_all_and_reads_back_as_this_buil
 fn level_2_csv_import_format_guard_both_ways_and_omitted_when_empty() {
     use crate::books::folder::{ReadError, parse};
     use crate::model::csv_import::{
-        AmountColumns, AmountSign, BuiltinLayout, ColumnMapping, DateOrder, HandledOutcome,
-        HandledRow, RowIdentity, SourceKind, layout_signature,
+        AccountLayout, AmountColumns, AmountSign, BuiltinLayout, ColumnMapping, DateOrder,
+        HandledOutcome, HandledRow, RowIdentity, SourceKind, layout_signature,
     };
 
     assert_eq!(LEVEL, 2);
@@ -150,15 +150,26 @@ fn level_2_csv_import_format_guard_both_ways_and_omitted_when_empty() {
 
     // Populated `import` round-trips cleanly and stamps level 2.
     let mut d = demo::data();
-    let acct = d.add_source_account("Chase card", SourceKind::CreditCard, Some("4821".into()), Some(BuiltinLayout::ChaseCredit));
     let sig = layout_signature(&["Date".into(), "Description".into(), "Amount".into()]);
-    d.save_column_mapping(sig.clone(), ColumnMapping {
+    let mapping = ColumnMapping {
         date: 0,
         description: 1,
         amount: AmountColumns::Signed { column: 2, sign: AmountSign::NegativeIsOut },
         date_order: DateOrder::MonthDayYear,
         category: None,
-    });
+    };
+    let acct = d.add_source_account(
+        "Chase card",
+        SourceKind::CreditCard,
+        Some("4821".into()),
+        Some(AccountLayout::Builtin(BuiltinLayout::ChaseCredit)),
+    );
+    let mapped = d.add_source_account(
+        "Harbor bank",
+        SourceKind::Checking,
+        None,
+        Some(AccountLayout::Mapped { signature: sig.clone(), mapping }),
+    );
     let cat = d.categories[0].id;
     d.upsert_merchant_rule("lantern mkt", "Lantern Mkt", cat);
     d.import.handled.push(HandledRow::new(
@@ -169,7 +180,7 @@ fn level_2_csv_import_format_guard_both_ways_and_omitted_when_empty() {
     let saved_bytes = to_bytes(&d).unwrap();
     let read = parse(&saved_bytes).unwrap();
     assert_eq!(read, d);
-    assert_eq!(read.column_mapping(&sig), d.column_mapping(&sig));
+    assert_eq!(read.source_account(mapped).unwrap().layout, d.source_account(mapped).unwrap().layout);
 
     // A misspelled field inside `import` at level 2 is caught as Damaged, never silently defaulted.
     let mut bad: serde_json::Value = serde_json::from_slice(&saved_bytes).unwrap();

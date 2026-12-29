@@ -13,9 +13,11 @@ mod mapping;
 mod mapping_view;
 mod merchants;
 mod picker;
+mod picker_accounts;
 mod picker_actions;
 mod picker_preview;
 mod post_dialog;
+mod read_job;
 mod review;
 mod review_actions;
 pub mod scene_data;
@@ -23,6 +25,8 @@ pub mod scenes;
 mod tags;
 mod transactions;
 
+#[cfg(test)]
+mod account_tests;
 #[cfg(test)]
 mod fixes_tests;
 #[cfg(test)]

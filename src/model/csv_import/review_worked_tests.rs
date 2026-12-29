@@ -2,11 +2,11 @@
 //! the three bank fixtures together, and source-account suggestion tests.
 
 use super::{
-    AmountColumns, AmountSign, BuiltinLayout, ColumnMapping, DateOrder, DetectedLayout, FileInput,
-    HandledOutcome, HandledRow, ImportReview, MerchantRule, ReadyKind, ReviewAction,
-    ReviewContext, ReviewFilter, ReviewReason, RowBucket, RowIdentity, RowState, SkipReason,
-    SourceAccount, SourceAccountId, SourceKind, SuggestionSource, detect_layout, parse_builtin,
-    parse_mapped, read_csv,
+    AccountLayout, AmountColumns, AmountSign, BuiltinLayout, ColumnMapping, DateOrder,
+    DetectedLayout, FileInput, HandledOutcome, HandledRow, ImportReview, MerchantRule, ReadyKind,
+    ReviewAction, ReviewContext, ReviewFilter, ReviewReason, RowBucket, RowIdentity, RowState,
+    SkipReason, SourceAccount, SourceAccountId, SourceKind, SuggestionSource, detect_layout,
+    parse_builtin, parse_mapped, read_csv,
 };
 use crate::model::BillId;
 use crate::model::CategoryId;
@@ -60,14 +60,14 @@ fn issue_worked_example_matches_exact_counts_and_penny_totals() {
             name: "Chase card".into(),
             kind: SourceKind::CreditCard,
             last_four: Some("4821".into()),
-            layout: Some(BuiltinLayout::ChaseCredit),
+            layout: Some(AccountLayout::Builtin(BuiltinLayout::ChaseCredit)),
         },
         SourceAccount {
             id: amex_acct,
             name: "Amex card".into(),
             kind: SourceKind::CreditCard,
             last_four: Some("3102".into()),
-            layout: Some(BuiltinLayout::AmexCredit),
+            layout: Some(AccountLayout::Builtin(BuiltinLayout::AmexCredit)),
         },
         SourceAccount {
             id: checking_acct,
@@ -344,21 +344,21 @@ fn three_fictional_bank_fixtures_together_pair_transfers_and_preserve_repeats() 
             name: "Chase card".into(),
             kind: SourceKind::CreditCard,
             last_four: Some("4821".into()),
-            layout: Some(BuiltinLayout::ChaseCredit),
+            layout: Some(AccountLayout::Builtin(BuiltinLayout::ChaseCredit)),
         },
         SourceAccount {
             id: chase_chk,
             name: "Chase checking".into(),
             kind: SourceKind::Checking,
             last_four: Some("9012".into()),
-            layout: Some(BuiltinLayout::ChaseChecking),
+            layout: Some(AccountLayout::Builtin(BuiltinLayout::ChaseChecking)),
         },
         SourceAccount {
             id: amex_cc,
             name: "Amex card".into(),
             kind: SourceKind::CreditCard,
             last_four: None,
-            layout: Some(BuiltinLayout::AmexCredit),
+            layout: Some(AccountLayout::Builtin(BuiltinLayout::AmexCredit)),
         },
     ];
 

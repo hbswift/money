@@ -1,9 +1,12 @@
 //! Selected-file preview and source-account confirmation inside "Choose CSV files".
 
-use rune::{El, Tx, col, icon, row, text};
+use rune::{El, Tx, col, el, icon, row, text};
 use rune_kit::{Kit, Select, SelectOption, TextInput};
 
-use super::files::{FileAccount, PendingAccountId, PickerState, StagedFile, format_source_account};
+use super::files::{
+    AccountStatus, FileAccount, PendingAccountId, PendingLayout, PickerState, StagedFile,
+    format_source_account,
+};
 use crate::app::App;
 use crate::model::book::plural;
 use crate::model::csv_import::{DetectedLayout, SourceAccountId, SourceKind, StatementKind};
@@ -66,18 +69,36 @@ pub fn file_preview(
             .child(Banner::error_alert(k, err).key("import/picker/file-error"));
     }
 
+    let needs_map = picker.needs_mapping(f, &s.data);
+    let has_mapped = picker.has_mapped_columns(f, &s.data);
     let layout_title = match &f.detected {
         Some(DetectedLayout::Builtin(b)) => b.name().to_owned(),
         Some(DetectedLayout::Unfamiliar { .. }) => {
-            if f.needs_mapping(&s.data, &picker.pending_mappings) {
+            if needs_map {
                 "Unfamiliar CSV format".to_owned()
-            } else {
+            } else if has_mapped {
                 "Saved column mapping".to_owned()
+            } else {
+                "Unfamiliar CSV format".to_owned()
             }
         }
         None => file_heading(s, picker, f),
     };
-    box_el = box_el.child(text(layout_title).font(k.ty.ui_medium).color(k.c.text_base));
+    let mut head = row()
+        .w_full()
+        .gap(8.0)
+        .items_center()
+        .child(text(layout_title).font(k.ty.ui_medium).color(k.c.text_base));
+    if has_mapped {
+        let fid = f.id;
+        head = head.child(el().grow(1.0)).child(
+            buttons::section_action("Change columns")
+                .on_press(move |s: &mut App, _: &mut Tx| s.open_column_mapping(fid, true))
+                .build(&theme::inset_controls(k))
+                .key(format!("import/picker/change-columns-{fid}")),
+        );
+    }
+    box_el = box_el.child(head);
 
     if let Some(table) = &f.table {
         box_el = box_el.child(
@@ -93,7 +114,7 @@ pub fn file_preview(
         box_el = box_el.child(account_controls(s, k, layer, picker, f));
     }
 
-    if f.needs_mapping(&s.data, &picker.pending_mappings) {
+    if needs_map {
         return box_el.child(
             text(format!("Match the columns once to use this format in {}.", s.book_name()))
                 .font(k.ty.small)
@@ -222,23 +243,29 @@ fn account_controls(s: &App, k: &Kit, layer: &mut Vec<El>, picker: &PickerState,
             }
         })
         .on_choose(move |s: &mut App, val: &str, _: &mut Tx| {
+            let today = s.today;
             let Some(p) = &mut s.import.picker else { return };
             let Some(pos) = p.files.iter().position(|x| x.id == id) else { return };
             if val == "create-new" {
                 let name = p.files[pos].default_name.clone();
                 let kind = p.files[pos].default_kind;
                 let last_four = p.files[pos].file_last_four.clone();
-                let layout = p.files[pos].builtin_layout();
+                let layout = PendingLayout::from_detected(p.files[pos].detected.as_ref(), None);
                 let pid = p.create_separate_pending_account(&name, kind, last_four, layout);
                 p.files[pos].account = FileAccount::Pending(pid);
-                p.files[pos].account_confirmed = true;
+                p.files[pos].account_status = AccountStatus::Chosen;
+                p.files[pos].mapping = None;
             } else if let Some(raw) = val.strip_prefix("pending-").and_then(|n| n.parse::<PendingAccountId>().ok()) {
                 p.files[pos].account = FileAccount::Pending(raw);
-                p.files[pos].account_confirmed = true;
+                p.files[pos].account_status = AccountStatus::Chosen;
+                p.files[pos].mapping = None;
             } else if let Some(raw) = val.strip_prefix("acct-").and_then(|n| n.parse::<u64>().ok()) {
                 p.files[pos].account = FileAccount::Existing(SourceAccountId(raw));
-                p.files[pos].account_confirmed = true;
+                p.files[pos].account_status = AccountStatus::Chosen;
+                p.files[pos].mapping = None;
             }
+            p.prune_unused_pending_accounts();
+            p.reparse_file(id, &s.data, today);
             p.error = None;
         })
         .build(&controls_kit, layer)
@@ -252,13 +279,13 @@ fn account_controls(s: &App, k: &Kit, layer: &mut Vec<El>, picker: &PickerState,
     };
 
     let mut acct_val = row().grow(1.0).min_w(0.0).gap(8.0).items_center().flex_wrap().child(acct_select);
-    if matches!(f.account, FileAccount::Existing(_)) && needs_confirm {
+    if matches!(f.account, FileAccount::Existing(_) | FileAccount::Pending(_)) && needs_confirm {
         acct_val = acct_val.child(
             buttons::section_action("Confirm")
                 .on_press(move |s: &mut App, _: &mut Tx| {
                     if let Some(p) = &mut s.import.picker {
                         if let Some(file) = p.files.iter_mut().find(|x| x.id == id) {
-                            file.account_confirmed = true;
+                            file.account_status = AccountStatus::Chosen;
                         }
                         p.error = None;
                     }

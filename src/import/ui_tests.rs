@@ -95,13 +95,16 @@ fn multi_file_chooser_drop_and_match_columns_reuse_mapping() {
     assert_eq!(rt.state.import.picker.as_ref().unwrap().files.len(), 2);
     assert!(rt.state.data.import.draft.is_none());
 
-    // Open Match columns again and confirm -> enters Review and saves Juniper's column mapping.
+    // Open Match columns again and confirm -> enters Review and saves Juniper's column mapping on its account.
     rt.click("import/picker/submit");
     frames(&mut rt, 4);
     rt.click("import/mapping/submit");
     frames(&mut rt, 4);
     assert!(rt.state.import.open && rt.state.has_import_draft());
-    assert!(rt.state.data.import.mappings.len() >= 2);
+    assert!(rt.state.data.import.source_accounts.iter().any(|a| {
+        a.last_four.as_deref() == Some("3349")
+            && matches!(a.layout, Some(crate::model::csv_import::AccountLayout::Mapped { .. }))
+    }));
 
     // Drop the ambiguous-date file directly onto the review screen -> asks Date order!
     rt.drop_files(vec![ambig_path], Some((500.0, 350.0)));
