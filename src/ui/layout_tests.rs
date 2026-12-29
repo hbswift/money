@@ -452,3 +452,42 @@ fn compact_dialogs_show_the_warning_above_the_submit_button() {
         assert!(notice[1] > 0.0 && notice[1] + notice[3] < button[1] - 8.0, "{scene}: {notice:?} above {button:?}");
     }
 }
+
+#[test]
+fn trailing_back_links_align_with_the_table_right_edge_and_wrap_cleanly() {
+    for size in [crate::shell::MIN_WINDOW_SIZE, crate::shell::WINDOW_SIZE] {
+        for (scene, key) in [
+            ("expenses-budget-bills", "expenses/budget-back"),
+            ("expenses-payees-costco", "expenses/payees/back"),
+        ] {
+            let rt = window(scene, size, TextSize::Default);
+            let all = rt.elements();
+            let lower = rect(&rt, "expenses/lower");
+            let index = all.iter().position(|e| e.key.as_deref() == Some(key)).unwrap();
+            let label = all.iter().find(|e| e.parent == Some(index) && e.key.as_deref() == Some("label")).unwrap();
+            assert_eq!(all[index].rect[3], 32.0, "{scene} at {size:?}");
+            let label_right = label.rect[0] + label.rect[2];
+            let edge = lower[0] + lower[2];
+            assert!((label_right - edge).abs() <= 2.5, "{scene} at {size:?}: label ends at {label_right}, edge {edge}");
+        }
+    }
+    // With a long payee name at 860x560, the back link keeps its hit area and never overlaps the chip.
+    let mut app = App::scene(crate::model::household::household(), Route::Expenses);
+    let long = "Very Long Wholesale Warehouse Club With An Exceptionally Long Payee Name";
+    for b in &mut app.data.bills {
+        if b.payee == "Costco" { b.payee = long.into(); }
+    }
+    app.expenses.payee = Some(crate::model::payees::key(long));
+    let mut rt = crate::rune_app().init(move || app).headless_runtime(crate::shell::MIN_WINDOW_SIZE, Env::new(false, 1.0));
+    rt.frame(0.0);
+    frames(&mut rt, 3);
+    let all = rt.elements();
+    let chip = rect(&rt, "expenses/payee-chip");
+    let index = all.iter().position(|e| e.key.as_deref() == Some("expenses/payees/back")).unwrap();
+    let back = all[index].rect;
+    let label = all.iter().find(|e| e.parent == Some(index) && e.key.as_deref() == Some("label")).unwrap();
+    assert_eq!(back[3], 32.0);
+    assert!(!label.text_cut);
+    let overlaps = back[0] < chip[0] + chip[2] && back[0] + back[2] > chip[0] && back[1] < chip[1] + chip[3] && back[1] + back[3] > chip[1];
+    assert!(!overlaps, "back {back:?} overlaps chip {chip:?}");
+}
