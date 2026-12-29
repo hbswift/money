@@ -8,6 +8,16 @@ One heading per version, newest first, and one line per bullet:
     ## 0.2.0
     - Compare two balance dates side by side.
 
+## 0.3.0
+- Import bank and card transactions from CSV files. Choose Import CSV on Expenses, or drop the files in, and go through them before anything is added.
+- Chase cards, Chase checking and American Express files are recognized. For any other bank, you match the columns once and your book remembers them.
+- Money skips card payments and transfers between your accounts, and rows you've imported before, so nothing is counted twice.
+- If a row looks like a bill or receipt you already entered, Money asks you instead of guessing.
+- Categorize, tag or skip several rows at once, and have Money remember a merchant's category for next time.
+- Stop partway and come back: an import is kept as a draft in your book until you post it.
+- Files are read on your Mac and sent nowhere.
+- Once this version saves a book, older versions of Money can open it but not change it. If you use Money on more than one Mac, update them all.
+
 ## 0.2.2
 - Show bill now scrolls to the bill it selects, however far down the list it is.
 - "Bill added outside this period" goes away once you're looking at a period that includes the bill.
