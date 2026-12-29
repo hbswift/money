@@ -209,7 +209,13 @@ impl GridFit {
     /// scrolls, rather than run into each other or be cut.
     fn new(k: &Kit, grid: &Grid, titles: &[String], calendar: bool, style: &rune_kit::TableStyle, layout: crate::ui::Layout) -> GridFit {
         // [category, a month, total]
-        let least = if layout.wide() { [96.0, 42.0, 50.0] } else { [GRID_CATEGORY_MIN, GRID_MONTH_MIN, GRID_TOTAL_MIN] };
+        let least = if layout.wide() {
+            [96.0, 42.0, 50.0]
+        } else if !calendar && !layout.roomy() {
+            [96.0, GRID_MONTH_MIN, GRID_TOTAL_MIN]
+        } else {
+            [GRID_CATEGORY_MIN, GRID_MONTH_MIN, GRID_TOTAL_MIN]
+        };
         let pad = if layout.wide() || (!calendar && !layout.roomy()) { 4.0 } else { style.cell_pad };
         if calendar && !layout.roomy() {
             return GridFit { category: least[0], months: vec![least[1]; grid.buckets.len()], total: least[2], pad };

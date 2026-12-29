@@ -296,3 +296,31 @@ fn selected_bills_and_payees_use_the_same_readable_inks_as_snapshots() {
     frames(&mut rt, 24);
     assert_eq!(ink(&rt, payee, "$0.00"), Some(k.c.text_muted));
 }
+
+#[test]
+fn last_12_months_grid_fits_the_default_window_and_scrolls_at_the_smallest() {
+    let open = |size: (f32, f32)| {
+        let mut s = App::scene(household(), Route::Expenses);
+        s.set_spending_period(Choice::Last12);
+        s.set_lower_tab(1);
+        let mut rt = crate::rune_app().init(move || s).headless_runtime(size, Env::new(false, 1.0));
+        rt.set_strict_keys(true);
+        rt.frame(0.0);
+        frames(&mut rt, 3);
+        rt
+    };
+    let rt = open(crate::shell::WINDOW_SIZE);
+    assert!(rt.find("expenses/grid/scrolls").is_none(), "Last 12 months should fit at the default window");
+    let all = rt.elements();
+    let grid = all.iter().position(|e| e.key.as_deref() == Some("expenses/grid")).unwrap();
+    let inside = |i: usize| std::iter::successors(Some(i), |i| all[*i].parent).any(|j| j == grid);
+    let heads: Vec<_> = all.iter().enumerate().filter(|(i, e)| e.key.as_deref() == Some("title") && inside(*i)).map(|(_, e)| e).collect();
+    assert_eq!(heads.len(), 15);
+    assert!(heads.iter().all(|e| !e.text_cut));
+    let total = heads.iter().find(|e| e.text.as_deref() == Some("Total")).unwrap();
+    let grid_rect = all[grid].rect;
+    assert!(total.rect[0] + total.rect[2] <= grid_rect[0] + grid_rect[2] - 3.5, "Total {:?} in {grid_rect:?}", total.rect);
+
+    let small = open(crate::shell::MIN_WINDOW_SIZE);
+    assert!(small.find("expenses/grid/scrolls").is_some());
+}
