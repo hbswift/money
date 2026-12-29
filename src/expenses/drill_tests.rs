@@ -184,7 +184,7 @@ fn overview_links_clear_hidden_filters_and_reveal_bills_or_the_summary() {
 #[test]
 fn budget_drills_reveal_bills_and_restore_the_source_on_back_or_escape() {
     use super::budgets::BudgetView;
-    use super::flow_scroll_tests::{assert_head_and_bills_in_view, in_page_view, sized_runtime};
+    use super::flow_scroll_tests::{assert_head_and_bills_in_view, in_page_view, rect_of, sized_runtime};
     use crate::ui::theme::TextSize;
     for (size, zoom, view, escape, keyboard) in [
         (crate::shell::MIN_WINDOW_SIZE, TextSize::Default, BudgetView::Month, false, false),
@@ -212,6 +212,10 @@ fn budget_drills_reveal_bills_and_restore_the_source_on_back_or_escape() {
         };
         let mut rt = sized_runtime(app, size);
         let fits_first_screen = in_page_view(&rt, &source);
+        if zoom == TextSize::Default {
+            assert!(fits_first_screen, "{view:?} at {size:?}: {source} should fit on the first screen");
+        }
+        let fresh_top_y = rect_of(&rt, top)[1];
         let row = source.clone();
         rt.update(move |_, tx| {
             tx.scroll_center_in_instant("expenses/page", row.clone());
@@ -232,7 +236,8 @@ fn budget_drills_reveal_bills_and_restore_the_source_on_back_or_escape() {
         assert_eq!(rt.state.expenses.view, super::View::Budgets);
         assert!(in_page_view(&rt, &source));
         if fits_first_screen {
-            assert!(in_page_view(&rt, top), "{view:?} at {size:?} (zoom {zoom:?}, escape {escape}): {top} out of view");
+            let y = rect_of(&rt, top)[1];
+            assert!((y - fresh_top_y).abs() <= 0.5, "{view:?} at {size:?} (zoom {zoom:?}, escape {escape}): {top} y={y}, expected {fresh_top_y}");
         }
         if keyboard { assert_eq!(crate::testutil::focused_key(&rt).as_ref(), Some(&source)); }
         assert_eq!(rt.state.unlanded, 0);
@@ -242,7 +247,7 @@ fn budget_drills_reveal_bills_and_restore_the_source_on_back_or_escape() {
 #[test]
 fn back_reveals_a_budget_below_the_fold_even_when_it_has_no_bills() {
     use super::budgets::BudgetView;
-    use super::flow_scroll_tests::{in_page_view, sized_runtime};
+    use super::flow_scroll_tests::{in_page_view, rect_of, sized_runtime};
     for view in [BudgetView::Month, BudgetView::Year, BudgetView::Grid] {
         // First row fits on the first screenful: returning keeps the page's top in view.
         let mut app = App::scene(household(), Route::Expenses);
@@ -256,6 +261,7 @@ fn back_reveals_a_budget_below_the_fold_even_when_it_has_no_bills() {
         };
         let mut rt = sized_runtime(app, crate::shell::MIN_WINDOW_SIZE);
         assert!(in_page_view(&rt, &first_key), "{view:?}: first row starts in view");
+        let fresh_top_y = rect_of(&rt, top)[1];
         rt.click(&first_key);
         frames(&mut rt, 4);
         rt.settle_all();
@@ -264,7 +270,8 @@ fn back_reveals_a_budget_below_the_fold_even_when_it_has_no_bills() {
         frames(&mut rt, 4);
         rt.settle_all();
         assert!(in_page_view(&rt, &first_key), "{view:?}: first row back in view");
-        assert!(in_page_view(&rt, top), "{view:?}: page top {top} back in view");
+        let y = rect_of(&rt, top)[1];
+        assert!((y - fresh_top_y).abs() <= 0.5, "{view:?}: page top {top} y={y}, expected {fresh_top_y}");
         assert_eq!(rt.state.unlanded, 0);
 
         // Last row sits below the fold: returning reveals it.

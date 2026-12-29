@@ -49,8 +49,8 @@ fn frame(k: &Kit, layout: Layout, key: &str, gap: f32, limit: f32, children: imp
         .w_full()
         .max_w(layout.frame_max())
         .px(PAGE_PAD)
-        .pt(PAGE_TOP)
         .pb(PAGE_PAD)
+        .child(rune::el().key(format!("{key}/page-top")).h(PAGE_TOP).a11y_hidden())
         .child(col().w_full().max_w(limit).gap(gap).children(children));
     k.scroll_bar(
         col()

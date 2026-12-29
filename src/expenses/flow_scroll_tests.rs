@@ -22,7 +22,7 @@ pub(super) fn sized_runtime(app: App, size: (f32, f32)) -> Runtime<App> {
     rt
 }
 
-fn rect_of(rt: &Runtime<App>, key: &str) -> [f32; 4] {
+pub(super) fn rect_of(rt: &Runtime<App>, key: &str) -> [f32; 4] {
     rt.elements()
         .into_iter()
         .find(|e| e.key.as_deref() == Some(key))
