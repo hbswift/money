@@ -357,3 +357,107 @@ fn perf_cash_flow_schedules_and_next_12_months() {
         rt.key(if i % 2 == 0 { typed('5') } else { Key::Backspace.into() });
     }));
 }
+
+#[test]
+#[ignore = "timing: run with --profile perf -- --ignored"]
+fn perf_csv_import_draft_and_handled_rows() {
+    use crate::books::folder::{book_path, parse, to_bytes, write};
+    use crate::model::csv_import::{
+        BuiltinLayout, FileInput, HandledOutcome, HandledRow, ParsedRow, RowIdentity, SourceKind,
+        StatementKind,
+    };
+    use crate::testutil::TempDir;
+
+    let today = demo::today();
+    let base_data = heavy();
+    let base_bytes = to_bytes(&base_data).unwrap().len();
+
+    // 1. 5,000-row draft: JSON size, serialize, parse, recompute, and verified disk write.
+    let mut with_draft = base_data.clone();
+    let acct = with_draft.add_source_account(
+        "Chase card",
+        SourceKind::CreditCard,
+        Some("4821".into()),
+        Some(BuiltinLayout::ChaseCredit),
+    );
+    let mut draft_rows = Vec::with_capacity(5_000);
+    for i in 0..5_000usize {
+        draft_rows.push(ParsedRow {
+            line: i + 2,
+            date: today.add_days(-((i as i64) % 365)),
+            payee: format!("Lantern Market {}", i % 150),
+            original_description: format!("LANTERN MARKET #{:04} STORE {}", i % 150, i % 99),
+            amount: Money::from_cents(1_250 + (i as i64 % 8_500)),
+            bank_category: Some("Groceries".into()),
+            statement_kind: StatementKind::Purchase,
+        });
+    }
+    with_draft.start_or_add_import_draft(
+        vec![FileInput { name: "Chase4821_5000.csv".into(), source_account: acct, rows: draft_rows }],
+        today,
+    );
+    let draft_json = to_bytes(&with_draft).unwrap();
+    let dir = TempDir::new("perf-csv-import");
+    let path = book_path(&dir.0, "Home");
+
+    fn bench(n: usize, mut f: impl FnMut()) -> (Duration, Duration) {
+        let mut t: Vec<Duration> = (0..n).map(|_| { let s = Instant::now(); f(); s.elapsed() }).collect();
+        t.sort();
+        (t[n / 2], t[n - 1])
+    }
+    println!(
+        "perf: 5,000-row draft adds {:.2} MB (total {:.2} MB)",
+        (draft_json.len() - base_bytes) as f64 / 1_048_576.0,
+        draft_json.len() as f64 / 1_048_576.0
+    );
+    report("5,000-row draft: to_bytes", bench(7, || { let _ = to_bytes(&with_draft).unwrap(); }));
+    report("5,000-row draft: folder::parse", bench(7, || { let _ = parse(&draft_json).unwrap(); }));
+    report("5,000-row draft: verified disk write", bench(5, || { write(&path, &with_draft).unwrap(); }));
+    report("5,000-row draft: recompute", bench(7, || { with_draft.recompute_import_draft(today); }));
+
+    // 2. 20,000 handled rows: added JSON size, serialize, parse, verified disk write, and recompute.
+    let mut with_handled = base_data;
+    let h_acct = with_handled.add_source_account(
+        "Chase card",
+        SourceKind::CreditCard,
+        Some("4821".into()),
+        Some(BuiltinLayout::ChaseCredit),
+    );
+    for i in 0..20_000u64 {
+        with_handled.import.handled.push(HandledRow::new(
+            RowIdentity {
+                source_account: h_acct,
+                date: today.add_days(-((i % 2_000) as i64)),
+                amount: Money::from_cents(1_000 + (i % 9_000) as i64),
+                description: format!("PINE & ROW MARKET #{:04}", i % 500),
+            },
+            HandledOutcome::Bill(crate::model::BillId(i + 1)),
+            today.add_days(-((i % 2_000) as i64)),
+        ));
+    }
+    let handled_json = to_bytes(&with_handled).unwrap();
+    println!(
+        "perf: 20,000 handled rows add {:.2} MB (total {:.2} MB)",
+        (handled_json.len() - base_bytes) as f64 / 1_048_576.0,
+        handled_json.len() as f64 / 1_048_576.0
+    );
+    report("20,000 handled rows: to_bytes", bench(7, || { let _ = to_bytes(&with_handled).unwrap(); }));
+    report("20,000 handled rows: folder::parse", bench(7, || { let _ = parse(&handled_json).unwrap(); }));
+    report("20,000 handled rows: verified disk write", bench(5, || { write(&path, &with_handled).unwrap(); }));
+    let sample_200: Vec<ParsedRow> = (0..200usize)
+        .map(|i| ParsedRow {
+            line: i + 2,
+            date: today.add_days(-(i as i64)),
+            payee: format!("Pine & Row Market {}", i % 50),
+            original_description: format!("PINE & ROW MARKET #{:04}", i % 500),
+            amount: Money::from_cents(1_000 + (i as i64 % 9_000)),
+            bank_category: None,
+            statement_kind: StatementKind::Purchase,
+        })
+        .collect();
+    with_handled.start_or_add_import_draft(
+        vec![FileInput { name: "new200.csv".into(), source_account: h_acct, rows: sample_200 }],
+        today,
+    );
+    report("20,000 handled rows: recompute 200-row import", bench(9, || { with_handled.recompute_import_draft(today); }));
+}

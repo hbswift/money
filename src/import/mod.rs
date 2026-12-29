@@ -5,6 +5,11 @@
 
 mod actions;
 
+#[cfg(test)]
+mod store_tests;
+#[cfg(test)]
+mod tests;
+
 use std::fmt;
 
 use crate::model::CategoryId;
