@@ -243,6 +243,43 @@ The rules themselves are in [AGENTS.md](../AGENTS.md), under "Data rules".
   paths are. Only `main` makes a `Log::file`, and only for a real window: scenes have
   `Log::off`, tests `Log::memory` (through the store's vault, which carries the log to the
   store's thread).
+- **Bank CSV import parsing** (`model::csv_import`, pure model code):
+  - *Reader (`reader.rs`):* hand-written RFC 4180 reader accepting UTF-8 with or without a BOM
+    (non-UTF-8 or NUL bytes fail the whole file), LF or CRLF, optional missing final newline,
+    quoted fields with doubled quotes, commas and line breaks inside quotes (preserving 1-based
+    physical line numbers for subsequent rows), and skipping blank lines. Unterminated or
+    malformed quotes fail with the line number; files over `MAX_ROWS` (50,000 data rows) fail
+    rather than truncating.
+  - *Amounts, dates and errors (`parse.rs`):* every parsed amount is `Money` cents with one
+    internal sign — positive is money out, negative is money in. Amount parsing wraps
+    `Money::parse` and adds bank-CSV strictness: rejects control characters, trailing bare
+    decimal points (`12.`), `$` when the book's currency doesn't use `$`, more than two decimal
+    places, bad comma grouping, and values outside `±MAX_CENTS`. Separate money-out/money-in
+    columns require non-negative amounts and reject rows where both columns are non-zero. Dates
+    must be real calendar dates in `1900..=today` (later than `today` or absurd dates are row
+    errors). Surplus fields are accepted only when every surplus field is blank (for Chase
+    checking's trailing comma); any other surplus or missing field is a row error. Every row
+    error is collected with file, line, field and plain reason (`rows.len() + error_rows ==
+    total_rows`; no silent drops, no raw transaction values in error text).
+  - *Verified formats (checked against real downloads, December 2026):* **Chase credit card**
+    (`Transaction Date,Post Date,Description,Category,Type,Amount,Memo`; uses `Transaction Date`,
+    `Sale` negative, `Payment` positive), **Chase checking** (`Details,Posting
+    Date,Description,Amount,Type,Balance,Check or Slip #`; 8 fields under 7 headings with an
+    empty trailing field, money out negative, fixed-width 17/11/16 ACH descriptions before
+    `WEB ID:`/`PPD ID:`), and **American Express** (`Date,Description,Amount`; charges positive,
+    refunds and payments negative, fixed-width 20/20/2 merchant/city/state or free text,
+    possible missing final newline).
+  - *Unverified or unbuilt:* **Chase credit refunds** (`Type = Return` was not present in a
+    real download, so any raw positive non-payment on Chase credit is treated as a refund);
+    **pending rows** (none of the real downloads marked any, so not handled); **Capital One,
+    savings accounts and all other layouts** (go through Match columns with a plain serializable
+    `ColumnMapping` keyed by a deterministic `LayoutSignature` from normalized headings,
+    suggested from common heading names with date-order inference that flags ambiguous values).
+  - *Payee tidying and file names (`payee.rs`, `filename.rs`):* fixed-width padding and obvious
+    trailing store numbers (`#014`) or long/zero-padded digit runs (including glued 4+ digit
+    suffixes) are trimmed conservatively while keeping check/card/account numbers and preserving
+    `original_description` verbatim; file-name hints extract last four digits and account kind
+    when unambiguous without mistaking dates or standalone years for account numbers.
 - A new file holds the 13 default categories and the three default scenarios (each with a
   `ScenarioPreset`, which supplies rates for accounts the user hasn't configured:
   `Scenario::assumption(&account)`). Rates are basis points (`annual_rate_bp: 725` = 7.25%).

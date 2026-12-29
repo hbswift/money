@@ -5,7 +5,9 @@ What the owner decided, when, and what it replaced. Change none of it without as
 - **Platform:** a Rune app shipped as a macOS `.dmg` (Apple silicon, macOS 13+).
   Developed and built on this Linux server. It was universal until the owner dropped Intel, before
   the first release (24 December 2026).
-- **Data entry is manual.** No bank connections, no CSV import. Each book's data lives in one
+- **Data entry is by hand, plus CSV files the person chooses** (the owner's call, 29 December
+  2026, revising "no CSV import"): CSV files are read on the Mac, with nothing posted until the
+  person confirms; no bank connections. Each book's data lives in one
   local file; the Books folder is the list of books. **The one network access of a book is "Refresh
   prices"** (the owner's call, December 2026, reversing "no network access at all"): only
   when its button is pressed, and **only in a book whose Prices switch is on** (Settings ›
@@ -91,7 +93,7 @@ What the owner decided, when, and what it replaced. Change none of it without as
   ordinary bill** with an optional "Pays debt" link, so nothing is typed twice (the savings
   rate counts the mortgage bill the owner logs). Income is only the receipts recorded.
   Budgets repeat until changed and never roll over. CSV is a readable extract; a Money file
-  is still the complete copy, and there is no CSV import.
+  is still the complete copy (user-chosen CSV import was added on 29 December 2026, above).
 - **Item 14, phase 3** (the same designs, windows 28–56 and 76): Net worth gains **Saved vs
   grew** (what went into each account between two snapshots, typed once or read from the
   bills that pay a debt, against what grew) and **Holdings** (every holding across the
