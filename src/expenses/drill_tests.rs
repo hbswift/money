@@ -64,8 +64,8 @@ fn a_bill_added_outside_an_empty_period_is_said_with_show_bill() {
     frames(&mut rt, 3);
     assert_eq!(rt.state.expenses.choice(rt.state.today), Choice::Year(2026));
     assert!(rt.state.expenses.bills.is_selected(&super::bills::row_id(id)));
-    // On the Payees tab too.
-    rt.update(|s, _| { s.expenses.outside = Some(id); s.set_lower_tab(2); });
+    // On the Payees tab too (on a period that still leaves the bill out).
+    rt.update(|s, _| { s.set_spending_period(Choice::Year(2025)); s.expenses.outside = Some(id); s.set_lower_tab(2); });
     frames(&mut rt, 3);
     assert!(node(&rt.accessibility_json(), "expenses/outside/show").is_some());
     assert_eq!(rt.state.data.bill(id).map(|b| b.amount), Some(Money::from_units(27)));

@@ -16,10 +16,25 @@ impl App {
         self.set_spending_period(crate::model::periods::Choice::Year(year));
     }
 
+    /// The outside-period bill notice, while that bill still exists and sits outside the
+    /// period currently shown.
+    pub fn outside_bill(&self) -> Option<BillId> {
+        let id = self.expenses.outside?;
+        let shown = self.expenses.choice(self.today).resolve(self.today);
+        self.data.bill(id).filter(|b| !shown.contains(b.date)).map(|b| b.id)
+    }
+
+    /// Clears `expenses.outside` once the bill is gone or inside the period shown.
+    pub(crate) fn clear_included_outside(&mut self) {
+        if self.outside_bill().is_none() {
+            self.expenses.outside = None;
+        }
+    }
+
     /// Starts showing another screen's bills on Spending over `span` (a budget's `category`,
     /// or a Cash flow month's with none): every filter that could hide them is set aside.
     pub fn start_drill(&mut self, category: Option<CategoryId>, span: crate::model::expenses::Period) {
-        self.end_drill();
+        self.restore_drill();
         let ui = &mut self.expenses;
         let before = super::Before {
             category: ui.category,
@@ -45,10 +60,10 @@ impl App {
         ui.flow.close_overflow();
         ui.flow.utilities_drill = None;
         ui.flow.category_from = None;
+        self.clear_included_outside();
     }
 
-    /// Ends a drill: Spending's own period and filters come back.
-    pub fn end_drill(&mut self) {
+    fn restore_drill(&mut self) {
         if let Some(d) = self.expenses.drill.take() {
             let b = d.before;
             let ui = &mut self.expenses;
@@ -66,6 +81,12 @@ impl App {
             ui.flow.utilities_drill = None;
             ui.flow.category_from = None;
         }
+    }
+
+    /// Ends a drill: Spending's own period and filters come back.
+    pub fn end_drill(&mut self) {
+        self.restore_drill();
+        self.clear_included_outside();
     }
 
     /// Every bill in the list again, whatever was searched for.
