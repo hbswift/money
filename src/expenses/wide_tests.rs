@@ -271,3 +271,28 @@ fn edit_and_delete_wait_under_the_list() {
     frames(&mut rt, 3);
     assert_eq!(rt.state.expenses.delete, Some(id));
 }
+
+#[test]
+fn selected_bills_and_payees_use_the_same_readable_inks_as_snapshots() {
+    let mut data = household();
+    let refund = Money::from_cents(-5999);
+    let bill = data.bills.iter_mut().max_by_key(|b| b.date).unwrap();
+    bill.amount = refund;
+    let key = super::bills::row_id(bill.id);
+    let mut rt = wide(App::scene(data, Route::Expenses), (2316.0, 1417.0));
+    let ink = |rt: &Runtime<App>, key: &str, words: &str| {
+        let all = rt.elements();
+        let row = all.iter().find(|e| e.key.as_deref() == Some(key)).unwrap();
+        all.iter().find(|e| e.path.starts_with(&row.path) && e.text.as_deref() == Some(words)).unwrap().text_color
+    };
+    rt.click(&key);
+    frames(&mut rt, 24);
+    let k = crate::ui::theme::selected_inks(&crate::ui::theme::kit(false));
+    assert_eq!(ink(&rt, &key, &refund.format("$")), Some(k.c.danger.fg));
+    rt.click("expenses/lower-tabs/segment2");
+    frames(&mut rt, 3);
+    let payee = "payee-cedar mortgage";
+    rt.click(payee);
+    frames(&mut rt, 24);
+    assert_eq!(ink(&rt, payee, "$0.00"), Some(k.c.text_muted));
+}
