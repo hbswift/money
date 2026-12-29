@@ -488,9 +488,9 @@ fn remember_checked(s: &App, draft: &ImportReview, mkey: &str) -> bool {
 }
 
 fn chosen_category(s: &App, r: &ReviewRow) -> Option<CategoryId> {
-    if s.import.selected == Some(r.id) && s.import.detail_cat_row == Some(r.id) {
-        s.import.detail_cat
-    } else if s.import.selected == Some(r.id) && s.import.detail_cat.is_some() {
+    if s.import.selected == Some(r.id)
+        && (s.import.detail_cat_row == Some(r.id) || s.import.detail_cat.is_some())
+    {
         s.import.detail_cat
     } else {
         default_category_for_row(s, r)

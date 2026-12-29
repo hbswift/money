@@ -347,7 +347,7 @@ fn add_bill_menu_during_review_leaves_review_and_shows_form() {
     let mut rt = boxed_runtime(app);
     rt.frame(0.0);
     frames(&mut rt, 4);
-    rt.update(|s, tx| crate::menu::add_bill(s, tx));
+    rt.update(crate::menu::add_bill);
     frames(&mut rt, 4);
     assert!(!rt.state.import.open && rt.state.has_import_draft());
     assert!(node(&rt.accessibility_json(), "expenses/bill/category-trigger").is_some());
