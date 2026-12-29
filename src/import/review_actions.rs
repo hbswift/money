@@ -25,6 +25,7 @@ impl App {
             .and_then(|r| default_category_for_row(self, r));
         if self.import.table.selected_len() <= 1 {
             self.import.table.select(row_key(id));
+            self.import.multi_selected.clear();
         }
         self.sync_detail_tags();
     }
@@ -111,6 +112,9 @@ impl App {
     }
 
     pub fn clear_import_multi_select(&mut self) {
+        self.import.multi_selected.clear();
+        self.import.detail_tags.typing.edit.focused = false;
+        self.import.bulk_tags.typing.edit.focused = false;
         if let Some(id) = self.import.selected {
             self.import.table.select(row_key(id));
         } else {
@@ -127,12 +131,19 @@ impl App {
             .into_iter()
             .map(|r| r.id)
             .collect();
-        self.import
+        let mut out: Vec<ImportRowId> = self
+            .import
             .table
             .selected()
             .filter_map(parse_row_key)
             .filter(|id| visible.contains(id))
-            .collect()
+            .collect();
+        for &id in &self.import.multi_selected {
+            if visible.contains(&id) && !out.contains(&id) {
+                out.push(id);
+            }
+        }
+        out
     }
 
     /// Subset of currently selected rows that allow tags (purchases & refunds; never income).

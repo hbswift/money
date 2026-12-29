@@ -224,7 +224,7 @@ fn file_row(s: &App, k: &Kit, picker: &PickerState, f: &StagedFile, active: bool
         .items_center()
         .radius(if active { 10.0 } else { 0.0 })
         .child(check)
-        .child(k.focus_ring(pick_btn, 2.0, 1.0));
+        .child(k.focus_ring(crate::ui::describe_row(pick_btn), 2.0, 1.0));
     let line = if active { line.fill(theme::selected(k)) } else { line.hover_fill(k.c.hover) };
     if active { line } else { theme::row_rule(k, line, last) }
 }

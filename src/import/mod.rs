@@ -18,6 +18,8 @@ mod picker_preview;
 mod post_dialog;
 mod review;
 mod review_actions;
+pub mod scene_data;
+pub mod scenes;
 mod tags;
 mod transactions;
 
@@ -27,6 +29,8 @@ mod fixes_tests;
 mod store_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod ui_tests;
 
 use std::collections::HashSet;
 use std::fmt;
@@ -82,6 +86,8 @@ pub struct Ui {
     pub detail_open: bool,
     /// Virtualized table state for Transactions (multi-select enabled).
     pub table: TableState,
+    /// Additional selected rows (used by scenes and cleared on single-row select / Clear).
+    pub multi_selected: HashSet<ImportRowId>,
     /// Account filter dropdown state.
     pub account_menu: SelectState,
     /// Detail card category dropdown state.
@@ -139,6 +145,7 @@ impl Default for Ui {
             selected: None,
             detail_open: true,
             table: TableState::new().key("import/transactions/table").multi_select(true),
+            multi_selected: HashSet::new(),
             account_menu: SelectState::default(),
             detail_cat_menu: SelectState::default(),
             detail_cat: None,
@@ -320,7 +327,7 @@ pub fn post_banner(s: &App, k: &Kit) -> Option<El> {
     let detail = if parts.is_empty() {
         format!("Saved import decisions ({} skipped).", out.skipped.total())
     } else {
-        let mut msg = format!("Imported {} ({})", plural(out.entries, "entry"), parts.join(", "));
+        let mut msg = format!("Imported {} ({})", copy::entries_words(out.entries), parts.join(", "));
         if !out.spending_added.is_zero() {
             msg.push_str(&format!(" \u{b7} Spending {}", out.spending_added.format(sym)));
         }

@@ -1,0 +1,305 @@
+//! Headless scenes for every CSV import screen and state (listed in `docs/scenes.md`).
+
+use super::ImportView;
+use super::files::{CsvFileError, ReadFileOutcome, StagedFile};
+use super::scene_data::{
+    AMBIGUOUS_DATE_CSV, JUNIPER_CSV, cat, day, resolve_worked, stage_bytes,
+    stage_unfamiliar_juniper, worked_app, worked_book, worked_inputs,
+};
+use crate::app::{App, Route, Scene};
+use crate::model::csv_import::{
+    BuiltinLayout, HandledOutcome, HandledRow, PostOutcome, PostRecheck, ReviewAction, RowBucket,
+    RowError, RowIdentity, SkippedBreakdown, SourceKind,
+};
+use crate::model::expenses::BillInput;
+use crate::model::{BillId, Money};
+
+pub const SCENES: &[Scene] = &[
+    ("import-picker-empty", |s| {
+        let (data, ..) = worked_book();
+        *s = App::scene(data, Route::Expenses);
+        s.open_csv_import(false);
+    }),
+    ("import-picker", |s| {
+        let (mut app, _) = worked_app(false);
+        app.open_csv_import(false);
+        if let Some(p) = &mut app.import.picker {
+            let today = app.today;
+            stage_unfamiliar_juniper(p, &app.data, today);
+            p.selected = p.files.first().map(|f| f.id);
+        }
+        *s = app;
+    }),
+    ("import-picker-ambiguous", |s| {
+        let (mut data, ..) = worked_book();
+        data.add_source_account("Chase card (second)", SourceKind::CreditCard, Some("4821".into()), Some(BuiltinLayout::ChaseCredit));
+        let mut app = App::scene(data, Route::Expenses);
+        app.open_csv_import(false);
+        if let Some(p) = &mut app.import.picker {
+            let chase_csv = include_bytes!("../model/csv_import/fixtures/chase_credit.csv");
+            let id1 = stage_bytes(p, "Chase4821_Activity.csv", chase_csv, &app.data, app.today);
+            let bad_id = p.alloc_id();
+            let bad = ReadFileOutcome {
+                path: "BrokenExport.csv".into(),
+                file_name: "BrokenExport.csv".into(),
+                result: Err(CsvFileError::Unreadable),
+            };
+            p.files.push(StagedFile::from_read(bad_id, bad, &app.data, &Default::default(), app.today));
+            p.selected = Some(id1);
+        }
+        *s = app;
+    }),
+    ("import-mapping", |s| {
+        let (data, ..) = worked_book();
+        let mut app = App::scene(data, Route::Expenses);
+        app.open_csv_import(false);
+        let fid = {
+            let p = app.import.picker.as_mut().unwrap();
+            let id = stage_bytes(p, "Juniper3349.csv", JUNIPER_CSV, &app.data, app.today);
+            p.selected = Some(id);
+            id
+        };
+        app.open_column_mapping(fid);
+        *s = app;
+    }),
+    ("import-mapping-ambiguous-date", |s| {
+        let (data, ..) = worked_book();
+        let mut app = App::scene(data, Route::Expenses);
+        app.open_csv_import(false);
+        let fid = {
+            let p = app.import.picker.as_mut().unwrap();
+            let id = stage_bytes(p, "HarborStatement.csv", AMBIGUOUS_DATE_CSV, &app.data, app.today);
+            p.selected = Some(id);
+            id
+        };
+        app.open_column_mapping(fid);
+        *s = app;
+    }),
+    ("import-transactions", |s| {
+        let (app, _) = worked_app(true);
+        *s = app;
+    }),
+    ("import-merchants", |s| {
+        let (mut app, _) = worked_app(true);
+        app.import.view = ImportView::Merchants;
+        *s = app;
+    }),
+    ("import-compare", |s| {
+        let (mut app, _) = worked_app(true);
+        app.import.filter.bucket = Some(RowBucket::ToReview);
+        if let Some(id) = find_desc(&app, "CEDAR FIBER WEB PAY") {
+            app.select_import_row(id, true);
+        }
+        *s = app;
+    }),
+    ("import-income", |s| {
+        let (mut app, _) = worked_app(true);
+        if let Some(id) = find_desc(&app, "NORTHSTAR STUDIO PAYROLL") {
+            app.select_import_row(id, true);
+        }
+        *s = app;
+    }),
+    ("import-transfer", |s| {
+        let (mut app, _) = worked_app(true);
+        app.import.filter.bucket = Some(RowBucket::Skipped);
+        if let Some(id) = find_desc(&app, "CHASE CARD AUTOPAY") {
+            app.select_import_row(id, true);
+            app.import.pair_row = Some(id);
+        }
+        *s = app;
+    }),
+    ("import-bulk", |s| {
+        let (mut app, _) = worked_app(true);
+        let ids: Vec<_> = app
+            .data
+            .import
+            .draft
+            .as_ref()
+            .unwrap()
+            .filtered_rows(&app.import.filter)
+            .into_iter()
+            .take(3)
+            .map(|r| r.id)
+            .collect();
+        for id in ids {
+            app.import.multi_selected.insert(id);
+        }
+        app.import.bulk_tags_open = true;
+        *s = app;
+    }),
+    ("import-tags", |s| {
+        let (mut app, _) = worked_app(true);
+        if let Some(id) = find_desc(&app, "LANTERN MKT #032") {
+            let _ = app.step_import_draft(ReviewAction::SetTags {
+                rows: vec![id],
+                tags: vec!["weekly".into(), "reimbursable".into()],
+            });
+            app.select_import_row(id, true);
+        }
+        *s = app;
+    }),
+    ("import-rules", |s| {
+        let (mut app, cedar) = worked_app(true);
+        resolve_worked(&mut app, cedar);
+        app.import.rules_open = true;
+        *s = app;
+    }),
+    ("import-row-errors", |s| {
+        let (mut app, _) = worked_app(true);
+        app.import.row_errors = vec![
+            RowError {
+                file: "Chase4821_Activity.csv".into(),
+                line: 9,
+                field: "Transaction Date".into(),
+                reason: "Date is in the future.".into(),
+            },
+            RowError {
+                file: "360Checking0526.csv".into(),
+                line: 14,
+                field: "Amount".into(),
+                reason: "Not a valid amount.".into(),
+            },
+        ];
+        app.import.errors_open = true;
+        *s = app;
+    }),
+    ("import-post", |s| {
+        let (mut app, cedar) = worked_app(true);
+        resolve_worked(&mut app, cedar);
+        app.import.post_dialog = Some(Default::default());
+        *s = app;
+    }),
+    ("import-post-links", |s| {
+        let (mut app, cedar) = worked_app(true);
+        resolve_worked(&mut app, cedar);
+        // Link the Lantern Market bill to an active debt and seed a Saved vs grew paid_in entry.
+        if let Some(debt) = app.data.payable_debts().first().map(|a| a.id)
+            && let Some(row_id) = find_desc(&app, "LANTERN MKT #032")
+            && app.data.snapshots.len() >= 2
+        {
+            let _ = app.step_import_draft(ReviewAction::SetDebt { row: row_id, debt: Some(debt) });
+            let from = app.data.snapshots[app.data.snapshots.len() - 2].id;
+            let to = app.data.snapshots[app.data.snapshots.len() - 1].id;
+            app.data.set_paid_in(debt, from, to, Some(Money::from_units(1_200)), None);
+        }
+        app.import.post_dialog = Some(Default::default());
+        *s = app;
+    }),
+    ("import-draft-saved", |s| {
+        let (mut app, cedar) = worked_app(true);
+        let health = cat(&app.data, "Health");
+        let filter = app.import.filter;
+        if let Some(rx) = find_desc(&app, "EAST PIER PHARM #014") {
+            let _ = app.step_import_draft(ReviewAction::ApplyCategoryToMerchant {
+                row: rx,
+                category: health,
+                filter,
+                remember_rule: true,
+            });
+        }
+        if let Some(net) = find_desc(&app, "CEDAR FIBER WEB PAY") {
+            let _ = app.step_import_draft(ReviewAction::UseExistingBill { row: net, bill: cedar });
+        }
+        app.sync_import_selection();
+        app.import.draft_saved = true;
+        *s = app;
+    }),
+    ("import-discard", |s| {
+        let (mut app, _) = worked_app(true);
+        app.import.discard_confirm = true;
+        *s = app;
+    }),
+    ("import-spending-draft", |s| {
+        let (mut app, cedar) = worked_app(false);
+        let health = cat(&app.data, "Health");
+        let filter = app.import.filter;
+        if let Some(rx) = find_desc(&app, "EAST PIER PHARM #014") {
+            let _ = app.step_import_draft(ReviewAction::ApplyCategoryToMerchant {
+                row: rx,
+                category: health,
+                filter,
+                remember_rule: false,
+            });
+        }
+        if let Some(net) = find_desc(&app, "CEDAR FIBER WEB PAY") {
+            let _ = app.step_import_draft(ReviewAction::UseExistingBill { row: net, bill: cedar });
+        }
+        *s = app;
+    }),
+    ("import-spending-posted", |s| {
+        let (mut data, ..) = worked_book();
+        let health = cat(&data, "Health");
+        data.add_bill(BillInput {
+            date: day(11, 18),
+            category: health,
+            amount: Money::from_cents(1680),
+            payee: "East Pier Pharmacy".into(),
+            note: String::new(),
+            tags: Vec::new(),
+            debt: None,
+        });
+        let mut app = App::scene(data, Route::Expenses);
+        app.import.last_post = Some(PostOutcome {
+            bills: 5,
+            bills_total: Money::from_cents(11019),
+            refunds: 1,
+            refunds_total: Money::from_cents(-920),
+            spending_added: Money::from_cents(10099),
+            receipts: 1,
+            income_added: Money::from_cents(284281),
+            entries: 7,
+            skipped: SkippedBreakdown { transfer: 4, in_book: 1, duplicate: 1, ..Default::default() },
+            rules_saved: 1,
+            handled_recorded: 12,
+            ..Default::default()
+        });
+        *s = app;
+    }),
+    ("import-empty-filter", |s| {
+        let (mut app, _) = worked_app(true);
+        if let Some(sav) = app.data.import.source_accounts.iter().find(|a| a.kind == SourceKind::Savings).map(|a| a.id) {
+            app.import.filter.account = Some(sav);
+            app.import.filter.bucket = Some(RowBucket::ToReview);
+            app.sync_import_selection();
+        }
+        *s = app;
+    }),
+    ("import-nothing-new", |s| {
+        let (mut data, accts, _) = worked_book();
+        let inputs = worked_inputs(accts);
+        // Mark every row in Chase card file as already handled.
+        for row in &inputs[0].rows {
+            data.import.handled.push(HandledRow::new(
+                RowIdentity::from_parsed(accts[0], row),
+                HandledOutcome::Bill(BillId(88_888)),
+                day(11, 19),
+            ));
+        }
+        data.start_or_add_import_draft(vec![inputs[0].clone()], day(11, 20));
+        let mut app = App::scene(data, Route::Expenses);
+        app.import.open = true;
+        app.sync_import_selection();
+        *s = app;
+    }),
+    ("import-recheck", |s| {
+        let (mut app, _) = worked_app(true);
+        app.import.filter.bucket = Some(RowBucket::ToReview);
+        app.import.recheck = Some(PostRecheck {
+            to_review: 1,
+            invalidated: Vec::new(),
+            newly_flagged: Vec::new(),
+            changes: vec!["1 row\u{2019}s matched bill changed.".into()],
+        });
+        app.sync_import_selection();
+        *s = app;
+    }),
+];
+
+fn find_desc(app: &App, desc: &str) -> Option<crate::model::csv_import::ImportRowId> {
+    let draft = app.data.import.draft.as_ref()?;
+    draft
+        .rows
+        .iter()
+        .find(|r| draft.parsed(r).is_some_and(|p| p.original_description == desc))
+        .map(|r| r.id)
+}

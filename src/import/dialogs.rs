@@ -44,7 +44,7 @@ fn rules_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         let cat = category_name(&s.data, r.category);
         let key = r.key.clone();
         let line = row()
-            .key(format!("import/rules/saved-{idx}"))
+            .key(format!("import/rules/saved-{}", r.key))
             .w_full()
             .min_h(50.0)
             .gap(10.0)
@@ -66,7 +66,7 @@ fn rules_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
                     }),
                     k,
                 )
-                .key(format!("import/rules/remove-saved-{idx}")),
+                .key(format!("import/rules/remove-saved-{}", r.key)),
             );
         rows = rows.child(theme::row_rule(k, line, idx == total));
     }
@@ -76,7 +76,7 @@ fn rules_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         let cat = category_name(&s.data, r.category);
         let key = r.key.clone();
         let line = row()
-            .key(format!("import/rules/pending-{idx}"))
+            .key(format!("import/rules/pending-{}", r.key))
             .w_full()
             .min_h(50.0)
             .gap(10.0)
@@ -98,7 +98,7 @@ fn rules_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
                     }),
                     k,
                 )
-                .key(format!("import/rules/remove-pending-{idx}")),
+                .key(format!("import/rules/remove-pending-{}", r.key)),
             );
         rows = rows.child(theme::row_rule(k, line, idx == total));
     }

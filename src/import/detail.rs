@@ -114,32 +114,33 @@ pub fn detail_body(
     }
 
     let mut body = col()
+        .key("import/detail/body")
         .w_full()
         .gap(10.0)
-        .child(text(explanation).font(k.ty.small).color(k.c.text_muted).wrap());
+        .child(text(explanation).key("import/detail/why").font(k.ty.small).color(k.c.text_muted).wrap());
 
     if let RowState::ToReview { reason: ReviewReason::PossibleDuplicate { candidates }, .. } = &r.state
         && candidates.len() > 1
     {
-        body = body.child(bill_candidates_list(s, k, r.id, candidates));
+        body = body.child(bill_candidates_list(s, k, r.id, candidates).key("import/detail/bill-cands"));
     }
     if let RowState::ToReview { reason: ReviewReason::Deposit { matches }, .. } = &r.state
         && !matches.is_empty()
     {
-        body = body.child(income_candidates_list(s, k, r.id, matches));
+        body = body.child(income_candidates_list(s, k, r.id, matches).key("import/detail/inc-cands"));
     }
 
     let kind = s.data.source_account(r.source_account).map_or(SourceKind::CreditCard, |a| a.kind);
     if r.state.bucket() != RowBucket::Skipped {
         if r.allows_debt(parsed, kind) && !s.data.payable_debts().is_empty() {
-            body = body.child(debt_row(s, k, layer, r));
+            body = body.child(debt_row(s, k, layer, r).key("import/detail/debt-row"));
         }
         if r.allows_tags(parsed, kind) {
-            body = body.child(super::tags::row_field(s, k, layer, r.id));
+            body = body.child(super::tags::row_field(s, k, layer, r.id).key("import/detail/tags-row"));
         }
     }
 
-    body.child(actions_bar(s, k, layer, draft, r, parsed, matching.len(), in_merchant_group))
+    body.child(actions_bar(s, k, layer, draft, r, parsed, matching.len(), in_merchant_group).key("import/detail/actions"))
 }
 
 #[allow(clippy::too_many_arguments)]

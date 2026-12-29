@@ -249,12 +249,13 @@ fn stat_bar(s: &App, k: &Kit, counts: crate::model::csv_import::StatusCounts) ->
 }
 
 fn row_errors_banner(k: &Kit, count: usize) -> El {
+    let verb = if count == 1 { "was" } else { "were" };
     Banner::Warning
         .row(k, true)
         .key("import/row-errors-banner")
         .child(icon(&icons::WARNING, 16.0).color(k.c.warning.fg))
         .child(
-            text(format!("{} couldn\u{2019}t be read and were left out.", plural(count, "row")))
+            text(format!("{} couldn\u{2019}t be read and {verb} left out.", plural(count, "row")))
                 .font(k.ty.small)
                 .color(k.c.text_base)
                 .wrap()

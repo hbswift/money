@@ -108,6 +108,7 @@ fn virtual_merchants(
     let rows_el = col()
         .key("import/merchants/vlist")
         .w_full()
+        .growth(rune::GrowthSpec::default())
         .virtual_rows(
             count,
             58.0,
@@ -341,7 +342,7 @@ fn group_header(
         )
         .child(total_el);
 
-    let line = k.focus_ring(btn, 2.0, 1.0);
+    let line = k.focus_ring(crate::ui::describe_row(btn), 2.0, 1.0);
     if open || last { line } else { theme::row_rule(k, line, false) }
 }
 
@@ -419,7 +420,7 @@ fn expanded_body(
         }
         line = line.child(display_amt);
         let line = if is_active { line.fill(theme::selected(k)) } else { line.hover_fill(k.c.hover) };
-        Some(k.focus_ring(line, 2.0, 1.0))
+        Some(k.focus_ring(crate::ui::describe_row(line), 2.0, 1.0))
     });
 
     let pad_l = if width < 680.0 { 14.0 } else { 36.0 };
