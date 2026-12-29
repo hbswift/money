@@ -81,6 +81,12 @@ impl App {
         if self.import.picker.is_none() {
             self.open_csv_import(self.import.open && self.has_import_draft());
         }
+        if let Some(p) = &mut self.import.picker
+            && p.is_reading()
+        {
+            p.error = Some("Still reading the first files. Wait a moment, then drop again.".into());
+            return;
+        }
         let epoch = self.books.epoch;
         match &self.store {
             Some(store) => {
