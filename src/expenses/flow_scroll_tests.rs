@@ -41,7 +41,11 @@ fn matching_bills(rt: &Runtime<App>) -> Vec<BillId> {
     let tagged = ui.tags.is_active().then(|| rt.state.data.tagged(&ui.tags));
     let d = tagged.as_ref().unwrap_or(&rt.state.data);
     let period = d.window(ui.choice(rt.state.today), rt.state.today).full;
-    d.matching_in(period, ui.scope, ui.category, &ui.search.text)
+    let mut ids = d.matching_in(period, ui.scope, ui.category, &ui.search.text);
+    if ui.linked_only {
+        ids.retain(|id| d.bill(*id).is_some_and(|b| b.debt.is_some()));
+    }
+    ids
 }
 
 /// Asserts that `expenses/lower/head` and the first three matching bills (or all of them if
@@ -230,7 +234,7 @@ fn end_drill_clears_utilities_drill_overflow_and_category_from() {
 
     // 2. From Cash flow open a month's bills.
     let nov = whole_month(Date::new(2026, 11, 1).unwrap());
-    rt.update(move |s, _| s.show_bills_for(nov, false));
+    rt.update(move |s, tx| s.show_bills_for(nov, false, tx));
     frames(&mut rt, 3);
     assert_eq!(rt.state.expenses.scope, Scope::All);
     assert!(rt.state.expenses.drill.is_some());

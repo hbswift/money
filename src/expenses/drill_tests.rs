@@ -293,3 +293,24 @@ fn back_reveals_a_budget_below_the_fold_even_when_it_has_no_bills() {
         assert_eq!(rt.state.unlanded, 0);
     }
 }
+
+#[test]
+fn cashflow_month_links_reveal_the_bill_list_at_the_smallest_window() {
+    use super::flow_scroll_tests::{assert_head_and_bills_in_view, sized_runtime};
+    for (key, linked) in [("cashflow/month-detail/bills", false), ("cashflow/month-detail/linked", true)] {
+        let mut app = App::scene(household(), Route::CashFlow);
+        app.cashflow.month = Some(day(11, 1));
+        let mut rt = sized_runtime(app, crate::shell::MIN_WINDOW_SIZE);
+        rt.update(move |_, tx| tx.scroll_into_view_in("cashflow/month-dialog", key));
+        frames(&mut rt, 3);
+        rt.click(key);
+        rt.physical_input(rune::PhysicalInput::Modifiers(rune::Mods::NONE));
+        frames(&mut rt, 4);
+        rt.settle_all();
+        assert_eq!(rt.state.route, Route::Expenses);
+        assert_eq!(rt.state.expenses.linked_only, linked);
+        assert!(rt.state.expenses.drill.is_some());
+        assert_head_and_bills_in_view(&rt, key);
+        assert_eq!(rt.state.unlanded, 0);
+    }
+}
