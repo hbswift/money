@@ -172,15 +172,23 @@ pub const SCENES: &[Scene] = &[
     ("import-post-links", |s| {
         let (mut app, cedar) = worked_app(true);
         resolve_worked(&mut app, cedar);
-        // Link the Lantern Market bill to an active debt and seed a Saved vs grew paid_in entry.
-        if let Some(debt) = app.data.payable_debts().first().map(|a| a.id)
-            && let Some(row_id) = find_desc(&app, "LANTERN MKT #032")
-            && app.data.snapshots.len() >= 2
+        // Add a Nov 20 snapshot and a loan with a manual Saved vs grew entry for Nov 1 – Nov 20,
+        // then add the Nov 16 Checking row separately and link it to that loan so Saved vs grew asks.
+        if let Some(row_id) = find_desc(&app, "CEDAR FIBER WEB PAY")
+            && let Some(prev) = app.data.snapshots.last().cloned()
         {
-            let _ = app.step_import_draft(ReviewAction::SetDebt { row: row_id, debt: Some(debt) });
-            let from = app.data.snapshots[app.data.snapshots.len() - 2].id;
-            let to = app.data.snapshots[app.data.snapshots.len() - 1].id;
-            app.data.set_paid_in(debt, from, to, Some(Money::from_units(1_200)), None);
+            let loan = app.data.add_account("Home equity loan", crate::model::AccountCategory::Loan);
+            let b = crate::model::Balance { account: loan, amount: Money::from_units(18_500), by: Default::default() };
+            if let Some(last) = app.data.snapshots.last_mut() {
+                last.balances.push(b.clone());
+            }
+            let mut bal = prev.balances.clone();
+            bal.push(b);
+            let nov20 = app.data.save_snapshot(None, day(11, 20), "", bal);
+            app.data.set_paid_in(loan, prev.id, nov20, Some(Money::from_units(1_200)), None);
+            let _ = app.step_import_draft(ReviewAction::Restore { row: row_id });
+            let _ = app.step_import_draft(ReviewAction::AddSeparately { row: row_id });
+            let _ = app.step_import_draft(ReviewAction::SetDebt { row: row_id, debt: Some(loan) });
         }
         app.import.post_dialog = Some(Default::default());
         *s = app;

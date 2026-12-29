@@ -22,7 +22,7 @@ pub fn file_heading(s: &App, f: &StagedFile) -> String {
     if let Some(id) = f.source_account
         && let Some(a) = s.data.source_account(id)
     {
-        return format!("{} \u{b7} {}", a.name, source_kind_label(a.kind));
+        return format_source_account(a);
     }
     if f.creating_account {
         let name = f.new_account_name.edit.text.trim();
@@ -102,7 +102,8 @@ pub fn file_preview(
             let sym = s.symbol();
             let is_income = matches!(file_source_kind(s, f), SourceKind::Checking | SourceKind::Savings)
                 && sample.amount.is_negative();
-            let kind_word = if sample.statement_kind == StatementKind::CardPayment {
+            let is_transfer = sample.statement_kind == StatementKind::CardPayment;
+            let kind_word = if is_transfer {
                 "Transfer"
             } else if is_income {
                 "Income"
@@ -111,7 +112,18 @@ pub fn file_preview(
             } else {
                 "Bill"
             };
-            let display_amt = if is_income { -sample.amount } else { sample.amount };
+            let display_amt = if is_transfer {
+                sample.amount.abs()
+            } else if is_income {
+                -sample.amount
+            } else {
+                sample.amount
+            };
+            let amt_el = if is_transfer {
+                MoneyText::new(display_amt, sym).muted().style(k.ty.small_medium).align_start().build(k)
+            } else {
+                MoneyText::new(display_amt, sym).style(k.ty.small_medium).align_start().build(k)
+            };
             box_el = box_el.child(
                 row()
                     .w_full()
@@ -134,7 +146,7 @@ pub fn file_preview(
                             .color(k.c.text_muted)
                             .single_line(),
                     )
-                    .child(MoneyText::new(display_amt, sym).style(k.ty.small_medium).align_start().build(k)),
+                    .child(amt_el),
             );
         } else {
             box_el = box_el.child(
@@ -188,7 +200,7 @@ fn account_controls(s: &App, k: &Kit, layer: &mut Vec<El>, f: &StagedFile) -> El
     let controls_kit = theme::inset_controls(k);
     let acct_select = Select::options(format!("import/picker/account-{id}"), &options)
         .label("Source account")
-        .placeholder("Choose account\u{2026}")
+        .placeholder("Choose account")
         .current(current.as_deref())
         .open_state(&f.account_menu, move |s: &mut App| {
             let p = s.import.picker.get_or_insert_with(PickerState::default);

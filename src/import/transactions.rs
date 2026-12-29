@@ -12,17 +12,19 @@ use super::copy::{
     account_label, parse_row_key, row_badge, row_category_text, row_key, status_pill,
 };
 use crate::app::App;
-use crate::model::csv_import::{ImportReview, ImportRowId, RowBucket, RowState, SkipReason};
-use crate::ui::{MoneyText, icons, theme};
+use crate::model::csv_import::{
+    ImportReview, ImportRowId, RowBucket, RowState, SkipReason, StatementKind,
+};
+use crate::ui::{Layout, MoneyText, icons, theme};
 
-/// Renders the Transactions table plus the single-row detail card below it (unless 2+ rows are
-/// selected for bulk editing).
+/// Renders the Transactions table plus the single-row detail card (pinned below on normal windows,
+/// or beside the table on `Layout::wide()` windows).
 pub fn view(
     s: &App,
     k: &Kit,
     layer: &mut Vec<El>,
     draft: &ImportReview,
-    width: f32,
+    layout: Layout,
     multi_count: usize,
 ) -> El {
     let visible = draft.filtered_rows(&s.import.filter);
@@ -30,21 +32,45 @@ pub fn view(
         return empty_filtered(k);
     }
     let ids: Vec<ImportRowId> = visible.iter().map(|r| r.id).collect();
-    let table_el = table(s, k, draft, &ids, width);
-
     let show_detail = multi_count <= 1 && s.import.detail_open;
     let selected_row = show_detail
         .then(|| s.import.selected.and_then(|id| visible.iter().copied().find(|r| r.id == id)))
         .flatten();
+
+    if layout.wide() && let Some(r) = selected_row {
+        let side_w = 460.0;
+        let table_w = (layout.width - side_w - 20.0).max(600.0);
+        let table_el = table(s, k, draft, &ids, table_w);
+        let detail_el = super::detail::card(s, k, layer, draft, r, false, true)
+            .w(side_w)
+            .max_h_full()
+            .scroll(rune::ScrollSpec::default());
+        return row()
+            .key("import/transactions")
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .gap(20.0)
+            .items_start()
+            .child(table_el.w(0.0).grow(1.0).h_full().min_h(0.0))
+            .child(detail_el);
+    }
+
+    let table_el = table(s, k, draft, &ids, layout.width);
+    let compact = layout.height < 640.0;
+    let detail_el = selected_row.map(|r| {
+        let card = super::detail::card(s, k, layer, draft, r, compact, false);
+        if compact { card.max_h(176.0).scroll(rune::ScrollSpec::default()) } else { card }
+    });
 
     col()
         .key("import/transactions")
         .w_full()
         .grow(1.0)
         .min_h(0.0)
-        .gap(10.0)
-        .child(table_el.grow(1.0).min_h(160.0))
-        .children(selected_row.map(|r| super::detail::card(s, k, layer, draft, r)))
+        .gap(if compact { 8.0 } else { 10.0 })
+        .child(table_el.grow(1.0).min_h(if compact { 76.0 } else { 120.0 }))
+        .children(detail_el)
 }
 
 pub fn empty_filtered(k: &Kit) -> El {
@@ -198,7 +224,9 @@ fn table(s: &App, k: &Kit, draft: &ImportReview, ids: &[ImportRowId], width: f32
                         .w(cell_w)
                         .align(Align::End)
                         .single_line()
-                } else if matches!(r.state, RowState::Skipped(SkipReason::Transfer { .. })) {
+                } else if matches!(r.state, RowState::Skipped(SkipReason::Transfer { .. }))
+                    || (skipped && parsed.statement_kind == StatementKind::CardPayment)
+                {
                     MoneyText::new(parsed.amount.abs(), &symbol)
                         .muted()
                         .compact_if_huge()

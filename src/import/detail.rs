@@ -15,13 +15,22 @@ use crate::model::csv_import::{
 };
 use crate::ui::{buttons, icons, theme};
 
-/// Detail card pinned beneath the Transactions table for the selected row (design `971536ec...png`).
-pub fn card(s: &App, k: &Kit, layer: &mut Vec<El>, draft: &ImportReview, r: &ReviewRow) -> El {
+/// Detail card pinned beneath (or beside on wide windows) the Transactions table for the selected
+/// row (design `971536ec...png`).
+pub fn card(
+    s: &App,
+    k: &Kit,
+    layer: &mut Vec<El>,
+    draft: &ImportReview,
+    r: &ReviewRow,
+    compact: bool,
+    stacked_actions: bool,
+) -> El {
     let Some(parsed) = draft.parsed(r) else { return el() };
     let id = r.id;
     let payee = draft.display_payee(r);
     let acct = account_label(s, r.source_account);
-    let badge = row_badge(s, k, draft, r).disc(36.0);
+    let badge = row_badge(s, k, draft, r).disc(if compact { 30.0 } else { 36.0 });
 
     let mut head = row()
         .w_full()
@@ -65,14 +74,14 @@ pub fn card(s: &App, k: &Kit, layer: &mut Vec<El>, draft: &ImportReview, r: &Rev
     col()
         .key("import/detail")
         .w_full()
-        .px(16.0)
-        .py(14.0)
-        .gap(10.0)
+        .px(if compact { 14.0 } else { 16.0 })
+        .py(if compact { 10.0 } else { 14.0 })
+        .gap(if compact { 6.0 } else { 10.0 })
         .radius(14.0)
         .fill(theme::tint(k))
         .border(1.0, k.c.border_weak)
         .child(head)
-        .child(detail_body(s, k, layer, draft, r, parsed, false))
+        .child(detail_body_inner(s, k, layer, draft, r, parsed, false, compact, stacked_actions))
 }
 
 /// Shared explanation, candidates, Pays debt, Tags, and action buttons for one row.
@@ -84,6 +93,21 @@ pub fn detail_body(
     r: &ReviewRow,
     parsed: &ParsedRow,
     in_merchant_group: bool,
+) -> El {
+    detail_body_inner(s, k, layer, draft, r, parsed, in_merchant_group, false, false)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn detail_body_inner(
+    s: &App,
+    k: &Kit,
+    layer: &mut Vec<El>,
+    draft: &ImportReview,
+    r: &ReviewRow,
+    parsed: &ParsedRow,
+    in_merchant_group: bool,
+    compact: bool,
+    stacked_actions: bool,
 ) -> El {
     let sym = s.symbol();
     let matching = draft.matching_merchant_rows(r.id, &s.import.filter);
@@ -116,7 +140,7 @@ pub fn detail_body(
     let mut body = col()
         .key("import/detail/body")
         .w_full()
-        .gap(10.0)
+        .gap(if compact { 6.0 } else { 10.0 })
         .child(text(explanation).key("import/detail/why").font(k.ty.small).color(k.c.text_muted).wrap());
 
     if let RowState::ToReview { reason: ReviewReason::PossibleDuplicate { candidates }, .. } = &r.state
@@ -131,16 +155,43 @@ pub fn detail_body(
     }
 
     let kind = s.data.source_account(r.source_account).map_or(SourceKind::CreditCard, |a| a.kind);
-    if r.state.bucket() != RowBucket::Skipped {
-        if r.allows_debt(parsed, kind) && !s.data.payable_debts().is_empty() {
-            body = body.child(debt_row(s, k, layer, r).key("import/detail/debt-row"));
-        }
-        if r.allows_tags(parsed, kind) {
-            body = body.child(super::tags::row_field(s, k, layer, r.id).key("import/detail/tags-row"));
+    let is_compare = matches!(
+        r.state,
+        RowState::ToReview { reason: ReviewReason::PossibleDuplicate { .. }, .. }
+    );
+    if r.state.bucket() != RowBucket::Skipped && !is_compare {
+        let show_debt = r.allows_debt(parsed, kind) && !s.data.payable_debts().is_empty();
+        let show_tags = r.allows_tags(parsed, kind);
+        if compact && show_debt && show_tags {
+            body = body.child(
+                row()
+                    .key("import/detail/meta-row")
+                    .w_full()
+                    .gap(16.0)
+                    .items_center()
+                    .child(debt_row(s, k, layer, r).key("import/detail/debt-row"))
+                    .child(
+                        super::tags::row_field(s, k, layer, r.id)
+                            .key("import/detail/tags-row")
+                            .w(0.0)
+                            .grow(1.0)
+                            .min_w(160.0),
+                    ),
+            );
+        } else {
+            if show_debt {
+                body = body.child(debt_row(s, k, layer, r).key("import/detail/debt-row"));
+            }
+            if show_tags {
+                body = body.child(super::tags::row_field(s, k, layer, r.id).key("import/detail/tags-row"));
+            }
         }
     }
 
-    body.child(actions_bar(s, k, layer, draft, r, parsed, matching.len(), in_merchant_group).key("import/detail/actions"))
+    body.child(
+        actions_bar(s, k, layer, draft, r, parsed, matching.len(), in_merchant_group, stacked_actions)
+            .key("import/detail/actions"),
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -153,6 +204,7 @@ fn actions_bar(
     parsed: &ParsedRow,
     matching_count: usize,
     in_merchant_group: bool,
+    stacked_actions: bool,
 ) -> El {
     let id = r.id;
     let controls_kit = theme::inset_controls(k);
@@ -189,7 +241,7 @@ fn actions_bar(
             bar
         }
         RowState::ToReview { reason: ReviewReason::Deposit { matches }, .. } => {
-            let mut bar = row().w_full().gap(8.0).items_center().flex_wrap();
+            let mut bar = row().w_full().gap(8.0).items_center().flex_wrap().child(el().grow(1.0));
             if in_merchant_group {
                 bar = bar.child(
                     Button::new("Skip").variant(ButtonVariant::Ghost).control_size(ControlSize::Small)
@@ -225,9 +277,17 @@ fn actions_bar(
                 )
         }
         RowState::Skipped(reason) => skipped_actions(s, &controls_kit, r, parsed, reason),
-        RowState::ToReview { .. } | RowState::Ready(ReadyKind::Bill { .. }) => {
-            category_actions(s, k, &controls_kit, layer, draft, r, matching_count, in_merchant_group)
-        }
+        RowState::ToReview { .. } | RowState::Ready(ReadyKind::Bill { .. }) => category_actions(
+            s,
+            k,
+            &controls_kit,
+            layer,
+            draft,
+            r,
+            matching_count,
+            in_merchant_group,
+            stacked_actions,
+        ),
     }
 }
 
@@ -241,6 +301,7 @@ fn category_actions(
     r: &ReviewRow,
     matching_count: usize,
     in_merchant_group: bool,
+    stacked_actions: bool,
 ) -> El {
     let id = r.id;
     let mkey = draft.merchant_key(r);
@@ -274,17 +335,9 @@ fn category_actions(
         .build(k)
         .key("import/detail/remember");
 
-    let mut bar = row()
-        .w_full()
-        .gap(10.0)
-        .items_center()
-        .flex_wrap()
-        .child(cat_sel)
-        .child(remember_cb)
-        .child(el().grow(1.0));
-
+    let mut btns = row().gap(8.0).items_center().flex_wrap();
     if in_merchant_group && matching_count <= 1 && r.state.bucket() != RowBucket::Skipped {
-        bar = bar.child(
+        btns = btns.child(
             Button::new("Skip")
                 .variant(ButtonVariant::Ghost)
                 .control_size(ControlSize::Small)
@@ -296,7 +349,7 @@ fn category_actions(
 
     let is_ready = matches!(r.state, RowState::Ready(ReadyKind::Bill { .. }));
     if matching_count > 1 {
-        bar = bar
+        btns = btns
             .child(
                 buttons::secondary("Just this one")
                     .disabled(chosen.is_none())
@@ -333,7 +386,7 @@ fn category_actions(
             );
     } else {
         let label = if is_ready { "Save changes" } else { "Apply" };
-        bar = bar.child(
+        btns = btns.child(
             buttons::primary(label)
                 .disabled(chosen.is_none())
                 .on_press(move |s: &mut App, _: &mut Tx| {
@@ -350,7 +403,24 @@ fn category_actions(
                 .key("import/detail/apply"),
         );
     }
-    bar
+
+    if stacked_actions {
+        col()
+            .w_full()
+            .gap(10.0)
+            .child(row().w_full().gap(10.0).items_center().flex_wrap().child(cat_sel).child(remember_cb))
+            .child(row().w_full().child(el().grow(1.0)).child(btns))
+    } else {
+        row()
+            .w_full()
+            .gap(10.0)
+            .items_center()
+            .flex_wrap()
+            .child(cat_sel)
+            .child(remember_cb)
+            .child(el().grow(1.0))
+            .child(btns)
+    }
 }
 
 fn chosen_category(s: &App, r: &ReviewRow) -> Option<CategoryId> {

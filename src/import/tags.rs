@@ -156,10 +156,10 @@ pub fn bulk_field(s: &App, k: &Kit, layer: &mut Vec<El>, common_tags: &[String])
 
     let input = TextInput::new(&t.typing.edit)
         .label("Add tag to selected rows")
-        .placeholder("Type a tag, press Return or Tab")
+        .placeholder("Add tag, Return or comma")
         .plain()
         .height(26.0)
-        .width(Some(190.0))
+        .width(Some(210.0))
         .invalid(t.typing.error.is_some())
         .on_edit(|s: &mut App| &mut s.import.bulk_tags.typing.edit)
         .on_change(|s: &mut App, _: &mut Tx| {
