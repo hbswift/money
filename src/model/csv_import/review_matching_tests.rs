@@ -108,16 +108,8 @@ fn overlapping_files_same_file_twice_and_identical_repeats() {
         description: "COFFEE SHOP".into(),
     };
     let handled = vec![
-        HandledRow {
-            identity: id_coffee.clone(),
-            outcome: HandledOutcome::Bill(crate::model::BillId(10)),
-            handled_on: d(2026, 11, 11),
-        },
-        HandledRow {
-            identity: id_coffee,
-            outcome: HandledOutcome::Bill(crate::model::BillId(11)),
-            handled_on: d(2026, 11, 11),
-        },
+        HandledRow::new(id_coffee.clone(), HandledOutcome::Bill(crate::model::BillId(10)), d(2026, 11, 11)),
+        HandledRow::new(id_coffee, HandledOutcome::Bill(crate::model::BillId(11)), d(2026, 11, 11)),
     ];
     let ctx_h =
         ReviewContext { data: &data, source_accounts: &accounts, rules: &[], handled: &handled, today };
@@ -151,16 +143,16 @@ fn repeated_small_charges_do_not_false_duplicate_and_bank_changed_row_does_match
         tags: Vec::new(),
         debt: None,
     });
-    let handled = vec![HandledRow {
-        identity: RowIdentity {
+    let handled = vec![HandledRow::new(
+        RowIdentity {
             source_account: acct,
             date: d(2026, 10, 20),
             amount: cents(375),
             description: "ELM ST PARKING".into(),
         },
-        outcome: HandledOutcome::Bill(parking_id),
-        handled_on: d(2026, 10, 21),
-    }];
+        HandledOutcome::Bill(parking_id),
+        d(2026, 10, 21),
+    )];
     let ctx =
         ReviewContext { data: &data, source_accounts: &accounts, rules: &[], handled: &handled, today };
 
@@ -239,26 +231,26 @@ fn deleted_and_edited_bills_stay_remembered_and_can_be_added_back() {
         debt: None,
     });
     let handled = vec![
-        HandledRow {
-            identity: RowIdentity {
+        HandledRow::new(
+            RowIdentity {
                 source_account: acct,
                 date: d(2026, 11, 5),
                 amount: cents(1999),
                 description: "CORNER SHOP".into(),
             },
-            outcome: HandledOutcome::Bill(b1),
-            handled_on: d(2026, 11, 7),
-        },
-        HandledRow {
-            identity: RowIdentity {
+            HandledOutcome::Bill(b1),
+            d(2026, 11, 7),
+        ),
+        HandledRow::new(
+            RowIdentity {
                 source_account: acct,
                 date: d(2026, 11, 6),
                 amount: cents(2500),
                 description: "MARKET".into(),
             },
-            outcome: HandledOutcome::Bill(b2),
-            handled_on: d(2026, 11, 7),
-        },
+            HandledOutcome::Bill(b2),
+            d(2026, 11, 7),
+        ),
     ];
 
     data.update_bill(

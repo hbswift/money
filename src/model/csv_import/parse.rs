@@ -42,8 +42,10 @@ pub struct ParsedRow {
     /// Positive is money out; negative is money in.
     pub amount: Money,
     /// Bank-supplied category, if present and non-empty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bank_category: Option<String>,
     /// What the statement itself says this row is.
+    #[serde(default, skip_serializing_if = "StatementKind::is_unknown")]
     pub statement_kind: StatementKind,
 }
 

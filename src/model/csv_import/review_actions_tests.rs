@@ -192,16 +192,16 @@ fn bulk_skip_bulk_category_rule_preservation_and_can_post_rules() {
         last_four: None,
         layout: None,
     }];
-    let handled = vec![HandledRow {
-        identity: RowIdentity {
+    let handled = vec![HandledRow::new(
+        RowIdentity {
             source_account: chk,
             date: d(2026, 11, 1),
             amount: cents(1200),
             description: "ALREADY IN".into(),
         },
-        outcome: HandledOutcome::Bill(BillId(99)),
-        handled_on: d(2026, 11, 2),
-    }];
+        HandledOutcome::Bill(BillId(99)),
+        d(2026, 11, 2),
+    )];
     let ctx =
         ReviewContext { data: &data, source_accounts: &accounts, rules: &[], handled: &handled, today };
 
@@ -396,7 +396,7 @@ fn tags_edit_payee_invalidation_serde_and_public_api_checks() {
     rev.step(ReviewAction::SetCategory { row: r_loan, category: groceries, remember_rule: false }, &ctx).unwrap();
     rev.step(ReviewAction::SetDebt { row: r_loan, debt: Some(loan_id) }, &ctx).unwrap();
     rev.step(ReviewAction::EditPayee { row: r_ref, payee: "  New  Name ".into() }, &ctx).unwrap();
-    assert_eq!(rev.row(r_ref).unwrap().display_payee(), "New Name");
+    assert_eq!(rev.display_payee(rev.row(r_ref).unwrap()), "New Name");
     assert_eq!(
         rev.step(ReviewAction::EditPayee { row: r_ref, payee: "   ".into() }, &ctx),
         Err(ReviewError::EmptyPayee)
@@ -404,9 +404,16 @@ fn tags_edit_payee_invalidation_serde_and_public_api_checks() {
     rev.step(ReviewAction::RefuseIncome { row: r_dep }, &ctx).unwrap();
     rev.step(ReviewAction::Restore { row: r_dep }, &ctx).unwrap();
 
-    // Serde round-trip before book mutations.
+    // Serde round-trip before book mutations: derived state is omitted from JSON and rebuilt on recompute.
     let json = serde_json::to_string(&rev).unwrap();
-    assert_eq!(serde_json::from_str::<ImportReview>(&json).unwrap(), rev);
+    assert!(!json.contains("\"state\""), "derived state must not be serialized: {json}");
+    assert!(!json.contains("\"candidates\""), "candidate bills must not be serialized: {json}");
+    let mut restored: ImportReview = serde_json::from_str(&json).unwrap();
+    assert_eq!(restored, rev);
+    restored.normalize();
+    restored.recompute(&ctx);
+    assert_eq!(restored.counts(None), rev.counts(None));
+    assert_eq!(restored.posting_preview(&ctx), rev.posting_preview(&ctx));
 
     // Mutate book: delete existing_bill, archive temp_cat, archive loan_id.
     data.delete_bill(existing_bill);

@@ -10,7 +10,6 @@ use super::types::HandledRow;
 use super::types::ImportFileId;
 use super::types::ImportRowId;
 use super::types::MerchantRule;
-use super::types::RowIdentity;
 use super::types::SourceAccount;
 use super::types::SourceAccountId;
 use crate::model::AccountId;
@@ -43,7 +42,7 @@ pub enum DebtDecision {
 }
 
 /// Resolved Pays-debt link on a row, distinguishing a history suggestion from a user choice.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DebtLink {
     pub account: AccountId,
     /// True when suggested from consistent past bills; false when chosen by the user.
@@ -78,6 +77,19 @@ pub struct RowDecision {
     pub debt: Option<DebtDecision>,
 }
 
+impl RowDecision {
+    pub fn is_empty(&self) -> bool {
+        self.action.is_none()
+            && self.dismissed_bills.is_empty()
+            && self.dismissed_income.is_empty()
+            && !self.allow_already_imported
+            && !self.allow_transfer_override
+            && self.edited_payee.is_none()
+            && self.tags.is_empty()
+            && self.debt.is_none()
+    }
+}
+
 /// Explicit disposition chosen by the user for a single row.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum UserOutcome {
@@ -102,7 +114,7 @@ pub enum RowBucket {
 }
 
 /// Where Money's automatic category suggestion came from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SuggestionSource {
     MerchantRule,
     PastPayee,
@@ -110,11 +122,10 @@ pub enum SuggestionSource {
 }
 
 /// What a Ready row will post to the book.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ReadyKind {
     Bill {
         category: CategoryId,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         suggestion: Option<SuggestionSource>,
         is_refund: bool,
     },
@@ -122,7 +133,7 @@ pub enum ReadyKind {
 }
 
 /// One existing bill in the book that may duplicate an import row.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BillCandidate {
     pub bill: BillId,
     pub date: Date,
@@ -132,7 +143,7 @@ pub struct BillCandidate {
 }
 
 /// One existing receipt, held schedule match, or upcoming scheduled payment matching a deposit.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum IncomeCandidate {
     Receipt {
         id: ReceiptId,
@@ -194,7 +205,7 @@ impl IncomeCandidate {
 }
 
 /// Why a prior user decision was returned to To review during recomputation.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum InvalidationReason {
     CategoryDeleted,
     CategoryArchived,
@@ -211,10 +222,9 @@ pub enum InvalidationReason {
 }
 
 /// Why a row needs the user's attention in To review.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ReviewReason {
     NeedsCategory {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         hint: Option<CategoryId>,
     },
     ConflictingHistory {
@@ -230,7 +240,7 @@ pub enum ReviewReason {
 }
 
 /// Why a row is excluded from posting.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SkipReason {
     AlreadyImported {
         handled_on: Date,
@@ -238,9 +248,7 @@ pub enum SkipReason {
     },
     ZeroAmount,
     Transfer {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         counterpart: Option<ImportRowId>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         other_account: Option<SourceAccountId>,
     },
     MatchedExistingBill(BillId),
@@ -252,16 +260,21 @@ pub enum SkipReason {
     UserSkipped,
 }
 
-/// The one state enum for every row in an import review.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// The one state enum for every row in an import review (derived on load / recompute, never saved).
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RowState {
     Ready(ReadyKind),
     ToReview {
         reason: ReviewReason,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         changed: Option<InvalidationReason>,
     },
     Skipped(SkipReason),
+}
+
+impl Default for RowState {
+    fn default() -> Self {
+        RowState::ToReview { reason: ReviewReason::NeedsCategory { hint: None }, changed: None }
+    }
 }
 
 impl RowState {
@@ -314,31 +327,54 @@ impl RowState {
     }
 }
 
-/// One row inside an [`super::ImportReview`], with a stable id and its decision kept apart.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// One row inside an [`super::ImportReview`].
+///
+/// Only the stable id, file reference (`file`, `row_index`) and explicit [`RowDecision`] are
+/// saved in the book; the parsed row itself lives once in [`super::ImportFile::rows`], and
+/// `state`, `debt`, `source_account`, and `occurrence` are recomputed on opening.
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ReviewRow {
     pub id: ImportRowId,
     pub file: ImportFileId,
+    /// 0-based index of this row's [`ParsedRow`] inside its [`super::ImportFile::rows`].
+    pub row_index: usize,
+    #[serde(default, skip_serializing_if = "RowDecision::is_empty")]
+    pub decision: RowDecision,
+    /// Cached index of `file` inside `ImportReview::files` (rebuilt on load/sync).
+    #[serde(skip)]
+    pub(crate) file_idx: usize,
+    /// Derived from `file.source_account` (rebuilt on load/sync).
+    #[serde(skip)]
     pub source_account: SourceAccountId,
-    pub identity: RowIdentity,
-    /// 0-based repeat index among identical [`RowIdentity`] rows in this import.
+    /// 0-based repeat index among identical row identities in this import (rebuilt on load/sync).
+    #[serde(skip)]
     pub occurrence: usize,
-    pub parsed: ParsedRow,
+    /// Computed state against the book (rebuilt by `recompute`).
+    #[serde(skip)]
     pub state: RowState,
     /// Resolved Pays-debt link (either suggested from past bills or explicitly chosen).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip)]
     pub debt: Option<DebtLink>,
-    #[serde(default)]
-    pub decision: RowDecision,
 }
 
+impl PartialEq for ReviewRow {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+            && self.file == other.file
+            && self.row_index == other.row_index
+            && self.decision == other.decision
+    }
+}
+
+impl Eq for ReviewRow {}
+
 impl ReviewRow {
-    pub fn display_payee(&self) -> &str {
-        self.decision.edited_payee.as_deref().unwrap_or(&self.parsed.payee)
+    pub fn display_payee<'a>(&'a self, parsed: &'a ParsedRow) -> &'a str {
+        self.decision.edited_payee.as_deref().unwrap_or(&parsed.payee)
     }
 
-    pub fn merchant_key(&self) -> String {
-        payees::key(self.display_payee())
+    pub fn merchant_key(&self, parsed: &ParsedRow) -> String {
+        payees::key(self.display_payee(parsed))
     }
 
     pub fn is_income_row(&self) -> bool {
@@ -350,15 +386,15 @@ impl ReviewRow {
     }
 
     /// Whether this row can carry tags (purchases and refunds only; never income or zero-amount).
-    pub fn allows_tags(&self, source_kind: SourceKind) -> bool {
-        if self.parsed.amount.is_zero() || self.is_income_row() {
+    pub fn allows_tags(&self, parsed: &ParsedRow, source_kind: SourceKind) -> bool {
+        if parsed.amount.is_zero() || self.is_income_row() {
             return false;
         }
         if matches!(self.decision.action, Some(UserOutcome::Income)) {
             return false;
         }
         !(matches!(source_kind, SourceKind::Checking | SourceKind::Savings)
-            && self.parsed.amount.is_negative()
+            && parsed.amount.is_negative()
             && !matches!(
                 self.decision.action,
                 Some(UserOutcome::Bill { .. } | UserOutcome::AddSeparatelyAsBill)
@@ -366,8 +402,8 @@ impl ReviewRow {
     }
 
     /// Whether this row can carry a "Pays debt" liability link.
-    pub fn allows_debt(&self, source_kind: SourceKind) -> bool {
-        self.allows_tags(source_kind)
+    pub fn allows_debt(&self, parsed: &ParsedRow, source_kind: SourceKind) -> bool {
+        self.allows_tags(parsed, source_kind)
     }
 }
 

@@ -123,11 +123,12 @@ impl ImportReview {
             .filter(|r| filter.bucket.is_none_or(|b| r.state.bucket() == b))
             .collect();
         out.sort_by(|a, b| {
-            b.parsed
-                .date
-                .cmp(&a.parsed.date)
+            let pa = self.parsed(a);
+            let pb = self.parsed(b);
+            pb.map(|p| p.date)
+                .cmp(&pa.map(|p| p.date))
                 .then_with(|| a.source_account.cmp(&b.source_account))
-                .then_with(|| a.parsed.line.cmp(&b.parsed.line))
+                .then_with(|| pa.map(|p| p.line).cmp(&pb.map(|p| p.line)))
                 .then_with(|| a.id.cmp(&b.id))
         });
         out
@@ -145,14 +146,14 @@ impl ImportReview {
         if !is_category_review(&target.state) {
             return Vec::new();
         }
-        let target_key = target.merchant_key();
+        let target_key = self.merchant_key(target);
         if target_key.is_empty() {
             return vec![row_id];
         }
         let mut ids: Vec<ImportRowId> = self
             .filtered_rows(filter)
             .into_iter()
-            .filter(|r| r.merchant_key() == target_key && is_category_review(&r.state))
+            .filter(|r| self.merchant_key(r) == target_key && is_category_review(&r.state))
             .map(|r| r.id)
             .collect();
         if !ids.contains(&row_id) {
@@ -172,15 +173,16 @@ impl ImportReview {
         let mut by_key: HashMap<(bool, String), Accum> = HashMap::new();
         let mut order: Vec<(bool, String)> = Vec::new();
         for row in self.filtered_rows(filter) {
+            let Some(parsed) = self.parsed(row) else { continue };
             let other = is_other_activity(&row.state);
-            let k = row.merchant_key();
+            let k = row.merchant_key(parsed);
             let gkey = (other, k.clone());
             let acc = by_key.entry(gkey.clone()).or_insert_with(|| {
                 order.push(gkey);
                 Accum {
                     group: MerchantGroup {
                         key: k,
-                        payee: row.display_payee().to_owned(),
+                        payee: row.display_payee(parsed).to_owned(),
                         rows: Vec::new(),
                         total: Money::ZERO,
                         ready: 0,
@@ -194,7 +196,7 @@ impl ImportReview {
                 }
             });
             acc.group.rows.push(row.id);
-            let signed = if row.is_income_row() { -row.parsed.amount } else { row.parsed.amount };
+            let signed = if row.is_income_row() { -parsed.amount } else { parsed.amount };
             acc.all_sum += signed;
             match row.state.bucket() {
                 RowBucket::Ready => {
@@ -210,7 +212,7 @@ impl ImportReview {
                 }
             }
             if matches!(row.state, RowState::Ready(ReadyKind::Bill { is_refund: true, .. }))
-                || (row.parsed.amount.is_negative() && !row.is_income_row() && !other)
+                || (parsed.amount.is_negative() && !row.is_income_row() && !other)
             {
                 acc.group.has_refund = true;
             }
@@ -252,22 +254,23 @@ impl ImportReview {
     pub fn posting_preview(&self, ctx: &ReviewContext<'_>) -> PostingPreview {
         let mut p = PostingPreview::default();
         for row in &self.rows {
+            let Some(parsed) = self.parsed(row) else { continue };
             match &row.state {
                 RowState::Ready(ReadyKind::Bill { .. }) => {
                     p.entries += 1;
-                    if row.parsed.amount.is_negative() {
+                    if parsed.amount.is_negative() {
                         p.refunds += 1;
-                        p.refunds_total += row.parsed.amount;
+                        p.refunds_total += parsed.amount;
                     } else {
                         p.bills += 1;
-                        p.bills_total += row.parsed.amount;
+                        p.bills_total += parsed.amount;
                     }
-                    p.spending_added += row.parsed.amount;
+                    p.spending_added += parsed.amount;
                 }
                 RowState::Ready(ReadyKind::Income) => {
                     p.entries += 1;
                     p.receipts += 1;
-                    p.income_added += -row.parsed.amount;
+                    p.income_added += -parsed.amount;
                 }
                 RowState::ToReview { .. } => p.to_review += 1,
                 RowState::Skipped(reason) => match reason {

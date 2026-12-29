@@ -34,11 +34,12 @@ impl ImportReview {
     ) -> Result<StepOutcome, ReviewError> {
         validate_active_category(ctx, category)?;
         let idx = self.find_row(row)?;
-        if self.rows[idx].parsed.amount.is_zero() {
+        let parsed = self.parsed(&self.rows[idx]).ok_or(ReviewError::RowNotFound(row))?;
+        if parsed.amount.is_zero() {
             return Err(ReviewError::ZeroAmountRow);
         }
-        let key = self.rows[idx].merchant_key();
-        let payee = self.rows[idx].display_payee().to_owned();
+        let key = self.rows[idx].merchant_key(parsed);
+        let payee = self.rows[idx].display_payee(parsed).to_owned();
         let targets = match merchant_filter {
             Some(filter) => {
                 let mut list = self.matching_merchant_rows(row, &filter);
@@ -52,7 +53,8 @@ impl ImportReview {
         let indices = self.find_rows(&targets)?;
         let mut affected = 0usize;
         for ti in indices {
-            if !self.rows[ti].parsed.amount.is_zero() {
+            let zero = self.parsed(&self.rows[ti]).is_none_or(|p| p.amount.is_zero());
+            if !zero {
                 apply_category_to_row(&mut self.rows[ti], category);
                 affected += 1;
             }
@@ -75,8 +77,9 @@ impl ImportReview {
         let mut affected = 0usize;
         let mut skipped = 0usize;
         for idx in indices {
+            let zero = self.parsed(&self.rows[idx]).is_none_or(|p| p.amount.is_zero());
             let r = &mut self.rows[idx];
-            let eligible = !r.parsed.amount.is_zero()
+            let eligible = !zero
                 && (is_category_review(&r.state)
                     || matches!(r.state, RowState::Ready(ReadyKind::Bill { .. })));
             if eligible {
@@ -99,8 +102,9 @@ impl ImportReview {
         ctx: &ReviewContext<'_>,
     ) -> Result<StepOutcome, ReviewError> {
         let idx = self.find_row(row)?;
+        let parsed = self.parsed(&self.rows[idx]).ok_or(ReviewError::RowNotFound(row))?;
         let kind = ctx.source_kind(self.rows[idx].source_account);
-        if !self.rows[idx].allows_debt(kind) {
+        if !self.rows[idx].allows_debt(parsed, kind) {
             return Err(ReviewError::DebtNotAllowedOnIncome);
         }
         if let Some(aid) = debt
@@ -180,8 +184,9 @@ impl ImportReview {
             return Err(ReviewError::EmptyPayee);
         }
         let idx = self.find_row(row)?;
+        let parsed_payee = self.parsed(&self.rows[idx]).ok_or(ReviewError::RowNotFound(row))?.payee.clone();
         let r = &mut self.rows[idx];
-        r.decision.edited_payee = (tidied != r.parsed.payee).then_some(tidied);
+        r.decision.edited_payee = (tidied != parsed_payee).then_some(tidied);
         self.recompute(ctx);
         Ok(StepOutcome { affected: 1, skipped: 0 })
     }
@@ -226,8 +231,11 @@ impl ImportReview {
     ) -> Result<Vec<usize>, ReviewError> {
         let indices = self.find_rows(ids)?;
         for &idx in &indices {
+            let parsed = self
+                .parsed(&self.rows[idx])
+                .ok_or(ReviewError::RowNotFound(self.rows[idx].id))?;
             let kind = ctx.source_kind(self.rows[idx].source_account);
-            if !self.rows[idx].allows_tags(kind) {
+            if !self.rows[idx].allows_tags(parsed, kind) {
                 return Err(ReviewError::TagsNotAllowedOnIncome);
             }
         }
