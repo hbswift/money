@@ -50,7 +50,7 @@ the heading, the first label in each row and the start of the next group.
 | Settings and Backups groups | `GROUP_PAD` gives 24 on each side and `GROUP_TOP` gives 18 above the heading. Compact Backups uses 16 and 12. | Inset the rules to the labels. A tinted footer can extend across the card. |
 | Pay and Retirement inputs | `theme::inset_panel` gives 20 inside. Pair it with `theme::inset_controls`. | The recessed fill groups the controls without a second outline. |
 | Bill and income dialogs | `form_group` gives 16 on each side. `form_row` gives each field at least 49 in height and places its error below it. | Use one flat outline for the group. Let the dialog cast the shadow. |
-| Status, warning and error banners | `Banner::row` uses 16 across and 10 vertically, or 12 and 8 in dialogs and compact layouts. | Keep the one-point outline and rounded corners for all severities. |
+| Status, warning and error banners | `Banner::row` uses 16 across and 10 vertically, or 12 and 8 in dialogs and compact layouts. `Banner::error_alert(k, words)` builds the compact error banner with warning icon, `role="alert"` and label (callers key the root). | Keep the one-point outline and rounded corners for all severities. |
 
 Use `theme::row_rule` between rows of a simple list. Leave the final edge clear unless a total
 or footer follows. Use `theme::divider` when a separator occupies its own point of space.

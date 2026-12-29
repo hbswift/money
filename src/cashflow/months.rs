@@ -403,19 +403,25 @@ pub fn dates_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .child(col().grow(1.0).w(0.0).child(DateInput::new(&form.to).label("Through").inline(true).key("cashflow/dates/to")
             .build(k, layer, move |s: &mut App| &mut s.cashflow.dates.get_or_insert_with(|| blank(s.today)).to)));
     let preview = match (from, to) {
-        (Some(a), Some(b)) if b < a => text(format!("Choose an end date on or after {}.", a.short())).font(k.ty.ui).color(k.c.danger.fg).role("alert"),
+        (Some(a), Some(b)) if b < a => Some(crate::ui::Banner::error_alert(k, &format!("Choose an end date on or after {}.", a.short())).key("cashflow/dates/error")),
         (Some(a), Some(b)) => {
             let p = Period { from: a, to: b.min(s.today) };
             let f = s.data.flow(p);
             let entries = if f.receipts == 1 { "1 income entry".to_owned() } else { format!("{} income entries", f.receipts) };
-            text(format!("{entries}  \u{b7}  {}", crate::model::book::plural(f.bills, "bill"))).font(k.ty.ui_medium).color(k.c.text_base).role("status")
+            let words = format!("{entries}  \u{b7}  {}", crate::model::book::plural(f.bills, "bill"));
+            Some(row().key("cashflow/dates/preview").w_full().py(11.0).px(13.0).radius(10.0).fill(theme::tint(k)).role("status")
+                .label(words.clone())
+                .child(text(words).font(k.ty.ui_medium).color(k.c.text_base)))
         }
-        _ => el(),
+        _ => None,
     };
     let ok = matches!((from, to), (Some(a), Some(b)) if a <= b);
-    FormDialog::new("cashflow/dates", "Choose dates").in_book(s, k).width(456.0).open(true)
-        .field(fields).field(row().w_full().py(11.0).px(13.0).radius(10.0).fill(theme::tint(k)).child(preview).mt(16.0))
-        .submit_enabled(ok)
+    let mut dialog = FormDialog::new("cashflow/dates", "Choose dates").in_book(s, k).width(456.0).open(true)
+        .field(fields);
+    if let Some(preview) = preview {
+        dialog = dialog.field(preview.mt(16.0));
+    }
+    dialog.submit_enabled(ok)
         .submit("Show cash flow", |s: &mut App, _: &mut Tx| {
             let Some(f) = &mut s.cashflow.dates else { return };
             let (Some(a), Some(b)) = (f.from.validate(), f.to.validate()) else { return };

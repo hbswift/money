@@ -121,6 +121,13 @@ impl Banner {
         self.surface(k, row().items_center(), compact)
     }
 
+    /// A compact error notice with a warning icon and `role="alert"`. Callers key the root.
+    pub fn error_alert(k: &Kit, words: &str) -> El {
+        Self::Error.row(k, true).items_start().role("alert").label(words.to_owned())
+            .child(rune::icon(&super::icons::WARNING, 16.0).color(k.c.danger.fg).mt(1.5))
+            .child(text(words.to_owned()).font(theme::body(13.0, 450.0, 19.0)).color(k.c.text_base).wrap().grow(1.0).w(0.0))
+    }
+
     pub fn surface(self, k: &Kit, container: El, compact: bool) -> El {
         let (fill, edge) = match self {
             Self::Info => (theme::tint(k), k.c.border_weak),
