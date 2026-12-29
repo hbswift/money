@@ -199,6 +199,11 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
 
     let built_mapping = m.to_mapping(table.headers.len());
     let valid = built_mapping.is_ok();
+    let remember_note = if m.keep_account_date_order.is_some() {
+        "Money will use this date order for this file and keep the account\u{2019}s saved columns.".to_owned()
+    } else {
+        format!("Money will remember these columns in {book}.")
+    };
     body = body.child(preview_box(s, k, picker, file, table, &built_mapping)).child(
         row()
             .w_full()
@@ -206,7 +211,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .items_center()
             .child(icon(&icons::LOCK, 14.0).color(k.c.icon_muted).a11y_hidden())
             .child(
-                text(format!("Money will remember these columns in {book}."))
+                text(remember_note)
                     .font(k.ty.small)
                     .color(k.c.text_muted)
                     .wrap()

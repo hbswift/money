@@ -196,12 +196,22 @@ impl App {
             .collect();
 
         // Record built-in layouts on any staged account used by an included new file.
-        for f in &picker.files {
-            if f.included && f.file_error.is_none() && f.existing_file_id.is_none()
-                && let (Some(aid), Some(DetectedLayout::Builtin(b))) = (f.account, &f.detected)
-                && let Some(sa) = picker.accounts.iter_mut().find(|a| a.id == aid)
-            {
-                sa.record_layout(AccountLayout::Builtin(*b));
+        let builtins: Vec<_> = picker
+            .files
+            .iter()
+            .filter_map(|f| {
+                if !f.included || f.file_error.is_some() || f.existing_file_id.is_some() {
+                    return None;
+                }
+                match (f.account, picker.effective_detected(f)) {
+                    (Some(aid), Some(DetectedLayout::Builtin(b))) => Some((aid, b)),
+                    _ => None,
+                }
+            })
+            .collect();
+        for (aid, b) in builtins {
+            if let Some(sa) = picker.accounts.iter_mut().find(|a| a.id == aid) {
+                sa.record_layout(AccountLayout::Builtin(b));
             }
         }
 

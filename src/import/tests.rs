@@ -115,7 +115,7 @@ fn worked_example_files(accounts: [SourceAccountId; 4], today: Date) -> Vec<File
     let amex_csv = concat!(
         "Date,Description,Amount\n",
         "11/18/2026,EAST PIER PHARM #014MILLBROOK           OH,16.80\n",
-        "11/09/2026,CLOUD STORAGE MONTHLY,2.99\n",
+        "11/09/2026,CLOUD STORAGE MONTHLY  WA,2.99\n",
     );
     let checking_csv = concat!(
         "Transaction Date,Description,Type,Amount\n",
@@ -306,7 +306,6 @@ fn draft_survives_quit_and_reopen_is_isolated_per_book_and_discard_leaves_book_i
     }).unwrap();
     app.step_import_draft(ReviewAction::UseExistingBill { row: net, bill: cedar_bill }).unwrap();
     app.step_import_draft(ReviewAction::AddTag { rows: vec![rx], tag: "pharmacy".into() }).unwrap();
-    app.step_import_draft(ReviewAction::EditPayee { row: rx, payee: "East Pier Rx".into() }).unwrap();
     app.leave_import_draft();
     assert!(!app.import.open && app.has_import_draft());
 

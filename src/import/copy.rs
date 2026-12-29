@@ -74,22 +74,17 @@ pub fn row_category_text(s: &App, row: &ReviewRow) -> String {
 /// Category badge mark for a row (muted when skipped).
 pub fn row_badge(s: &App, k: &Kit, draft: &ImportReview, r: &ReviewRow) -> badges::Mark {
     let payee = draft.display_payee(r);
-    let mark = match &r.state {
-        RowState::Ready(ReadyKind::Income | ReadyKind::ScheduledIncome { .. })
-        | RowState::ToReview { reason: ReviewReason::Deposit { .. }, .. } => {
-            badges::Mark(&icons::PAY, theme::gain(k))
+    let mark = if r.is_income_row() {
+        badges::Mark(&icons::PAY, theme::gain(k))
+    } else if matches!(r.state, RowState::Skipped(SkipReason::Transfer { .. })) {
+        if payee.to_ascii_lowercase().contains("card") {
+            badges::Mark(&icons::CARD, theme::blue(k))
+        } else {
+            badges::Mark(&icons::EXCHANGE, theme::teal(k))
         }
-        RowState::Skipped(SkipReason::Transfer { .. }) => {
-            if payee.to_ascii_lowercase().contains("card") {
-                badges::Mark(&icons::CARD, theme::blue(k))
-            } else {
-                badges::Mark(&icons::EXCHANGE, theme::teal(k))
-            }
-        }
-        _ => {
-            let cat = row_category_text(s, r);
-            badges::bill(k, &cat, payee)
-        }
+    } else {
+        let cat = row_category_text(s, r);
+        badges::bill(k, &cat, payee)
     };
     if r.state.bucket() == RowBucket::Skipped {
         badges::Mark(mark.0, k.c.text_muted)

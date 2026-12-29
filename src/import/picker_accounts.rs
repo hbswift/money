@@ -3,8 +3,9 @@
 use rune_kit::SelectState;
 
 use crate::model::csv_import::{
-    AccountLayout, BuiltinLayout, ColumnMapping, CsvTable, DetectedLayout, LayoutSignature,
-    SourceAccount, SourceAccountId, SourceKind, upsert_account_layout,
+    AccountLayout, AmountColumns, AmountSign, BuiltinLayout, ColumnMapping, DateOrder,
+    DetectedLayout, LayoutSignature, SourceAccount, SourceAccountId, SourceKind,
+    upsert_account_layout,
 };
 use crate::ui::TextDraft;
 
@@ -57,8 +58,32 @@ impl StagedAccount {
         }
     }
 
-    pub fn matches_detected(&self, detected: &DetectedLayout) -> bool {
-        self.layouts.iter().any(|l| l.matches_detected(detected))
+    pub fn has_builtin_amex(&self) -> bool {
+        self.layouts.iter().any(|l| matches!(l, AccountLayout::Builtin(BuiltinLayout::AmexCredit)))
+    }
+
+    /// True when this non-Amex account already has its own column mapping for Amex's
+    /// `Date,Description,Amount` headings (any checking/savings mapping, or a credit-card mapping
+    /// that differs from Amex's own columns, sign or date order).
+    pub fn uses_own_columns_for_amex(&self) -> bool {
+        if self.has_builtin_amex() {
+            return false;
+        }
+        let Some(m) = self.mapping_for(&BuiltinLayout::AmexCredit.header_signature()) else {
+            return false;
+        };
+        let amex_equiv = ColumnMapping {
+            date: 0,
+            description: 1,
+            amount: AmountColumns::Signed { column: 2, sign: AmountSign::PositiveIsOut },
+            date_order: DateOrder::MonthDayYear,
+            category: None,
+        };
+        self.kind != SourceKind::CreditCard || *m != amex_equiv
+    }
+
+    pub fn matches_exact(&self, detected: &DetectedLayout) -> bool {
+        self.layouts.iter().any(|l| l.matches_exact(detected))
             || matches!(
                 detected,
                 DetectedLayout::Unfamiliar { signature }
@@ -66,21 +91,22 @@ impl StagedAccount {
             )
     }
 
-    pub fn mapping_for(&self, signature: &LayoutSignature) -> Option<&ColumnMapping> {
-        self.layouts.iter().find_map(|l| l.mapping_for(signature))
+    pub fn matches_detected(&self, detected: &DetectedLayout) -> bool {
+        if self.layouts.iter().any(|l| l.matches_detected(detected)) {
+            return true;
+        }
+        let sig = match detected {
+            DetectedLayout::Unfamiliar { signature } => signature.clone(),
+            DetectedLayout::Builtin(BuiltinLayout::AmexCredit) => {
+                BuiltinLayout::AmexCredit.header_signature()
+            }
+            DetectedLayout::Builtin(_) => return false,
+        };
+        self.unmapped_signatures.contains(&sig)
     }
 
-    /// Saved mapping for `signature`, unless `table`'s dates unambiguously contradict its order.
-    pub fn usable_mapping_for(
-        &self,
-        signature: &LayoutSignature,
-        table: Option<&CsvTable>,
-    ) -> Option<&ColumnMapping> {
-        let m = self.mapping_for(signature)?;
-        if table.is_some_and(|t| m.contradicted_date_order(t).is_some()) {
-            return None;
-        }
-        Some(m)
+    pub fn mapping_for(&self, signature: &LayoutSignature) -> Option<&ColumnMapping> {
+        self.layouts.iter().find_map(|l| l.mapping_for(signature))
     }
 
     pub fn record_layout(&mut self, layout: AccountLayout) {

@@ -262,7 +262,7 @@ fn table(s: &App, k: &Kit, draft: &ImportReview, ids: &[ImportRowId], width: f32
                     let pos = -parsed.amount;
                     text(format!("+{}", pos.format(&symbol)))
                         .font(theme::tabular(k.ty.ui_medium))
-                        .color(if skipped { k.c.text_muted } else { theme::gain(k) })
+                        .color(theme::gain(k))
                         .w(cell_w)
                         .align(Align::End)
                         .single_line()

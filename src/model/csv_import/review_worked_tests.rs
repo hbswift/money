@@ -123,11 +123,11 @@ fn issue_worked_example_matches_exact_counts_and_penny_totals() {
         parse_builtin("Chase4821_Activity.csv", &chase_table, BuiltinLayout::ChaseCredit, "$", today);
     assert!(chase_parsed.errors.is_empty());
 
-    // File 2: American Express (built-in, fixed-width 20/20/2 on row 1) — 2 rows.
+    // File 2: American Express (built-in, fixed-width 20/20/2 + free-text state suffix) — 2 rows.
     let amex_csv = concat!(
         "Date,Description,Amount\n",
         "11/18/2026,EAST PIER PHARM #014MILLBROOK           OH,16.80\n",
-        "11/09/2026,CLOUD STORAGE MONTHLY,2.99\n",
+        "11/09/2026,CLOUD STORAGE MONTHLY  WA,2.99\n",
     );
     let amex_table = read_csv(amex_csv.as_bytes()).unwrap();
     assert_eq!(detect_layout(&amex_table), DetectedLayout::Builtin(BuiltinLayout::AmexCredit));
@@ -327,7 +327,7 @@ fn issue_worked_example_matches_exact_counts_and_penny_totals() {
     let groups = review.merchant_groups(&filter_all);
     let lantern_group = groups.iter().find(|g| g.key == "lantern mkt").unwrap();
     assert_eq!(lantern_group.rows.len(), 2);
-    assert!(lantern_group.has_refund);
+    assert_eq!(lantern_group.refunds, 1);
     assert_eq!(lantern_group.total, cents(5500));
 }
 

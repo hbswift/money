@@ -82,6 +82,43 @@ impl App {
         true
     }
 
+    /// Commits any text currently typed in the bulk Tags field. Returns `false` when invalid.
+    pub fn flush_typed_bulk_tags(&mut self) -> bool {
+        if !self.import.bulk_tags_open || self.import.bulk_tags.typed().trim().is_empty() {
+            return true;
+        }
+        let rows = self.eligible_bulk_tag_rows();
+        if rows.is_empty() {
+            self.import.bulk_tags.typing.edit.text.clear();
+            self.import.bulk_tags.typing.edit.set_caret(0);
+            return true;
+        }
+        let tag = match crate::model::tags::tidy_tag(self.import.bulk_tags.typed()) {
+            Ok(Some(t)) => t,
+            Ok(None) => {
+                self.import.bulk_tags.typing.edit.text.clear();
+                self.import.bulk_tags.typing.edit.set_caret(0);
+                return true;
+            }
+            Err(msg) => {
+                self.import.bulk_tags.typing.error = Some(msg);
+                return false;
+            }
+        };
+        self.import.bulk_tags.typing.edit.text.clear();
+        self.import.bulk_tags.typing.edit.set_caret(0);
+        self.import.bulk_tags.typing.error = None;
+        self.commit_bulk_add_tag(tag);
+        self.import.bulk_tags.typing.error.is_none()
+    }
+
+    /// Commits any text typed in either the single-row or bulk CSV import Tags field.
+    pub fn flush_typed_import_tags(&mut self) -> bool {
+        let d = self.flush_typed_detail_tags();
+        let b = self.flush_typed_bulk_tags();
+        d && b
+    }
+
     fn commit_row_tags(&mut self, row_id: ImportRowId) {
         let chips = self.import.detail_tags.chips.clone();
         if let Err(e) = self.step_import_draft(ReviewAction::SetTags { rows: vec![row_id], tags: chips }) {

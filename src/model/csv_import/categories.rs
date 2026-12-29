@@ -331,7 +331,7 @@ impl<'a> CategoryIndex<'a> {
     }
 }
 
-fn is_payment_service(merchant_key: &str) -> bool {
+pub(crate) fn is_payment_service(merchant_key: &str) -> bool {
     const SERVICES: &[&str] = &["venmo", "paypal", "zelle", "cash app", "cashapp"];
     SERVICES.iter().any(|&svc| {
         merchant_key

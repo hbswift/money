@@ -59,6 +59,7 @@ pub const SCENES: &[Scene] = &[
         let fid = {
             let p = app.import.picker.as_mut().unwrap();
             let id = stage_bytes(p, "Juniper3349.csv", JUNIPER_CSV, &app.data, app.today);
+            p.files[0].account_status = super::files::AccountStatus::Chosen;
             p.selected = Some(id);
             id
         };
@@ -72,6 +73,7 @@ pub const SCENES: &[Scene] = &[
         let fid = {
             let p = app.import.picker.as_mut().unwrap();
             let id = stage_bytes(p, "HarborStatement.csv", AMBIGUOUS_DATE_CSV, &app.data, app.today);
+            p.files[0].account_status = super::files::AccountStatus::Chosen;
             p.selected = Some(id);
             id
         };

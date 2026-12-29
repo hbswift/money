@@ -73,19 +73,22 @@ impl AccountLayout {
         }
     }
 
-    /// Layout match for account suggestion: an exact match, or a built-in Amex account matching
-    /// an unfamiliar file that carries Amex's exact `Date,Description,Amount` headings (a quiet
-    /// Amex month with no fixed-width descriptions or payment lines).
+    /// Layout match for account suggestion: an exact match, or Amex's `Date,Description,Amount`
+    /// headings matching whichever of the layout or file is unfamiliar.
     pub fn matches_detected(&self, detected: &DetectedLayout) -> bool {
         if self.matches_exact(detected) {
             return true;
         }
+        let amex_sig = BuiltinLayout::AmexCredit.header_signature();
         matches!(
             (self, detected),
             (
                 AccountLayout::Builtin(BuiltinLayout::AmexCredit),
                 DetectedLayout::Unfamiliar { signature },
-            ) if *signature == BuiltinLayout::AmexCredit.header_signature()
+            ) | (
+                AccountLayout::Mapped { signature, .. },
+                DetectedLayout::Builtin(BuiltinLayout::AmexCredit),
+            ) if *signature == amex_sig
         )
     }
 

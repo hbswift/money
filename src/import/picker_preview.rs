@@ -52,7 +52,7 @@ pub fn file_preview(
 
     let needs_map = picker.needs_mapping(f);
     let has_mapped = picker.has_mapped_columns(f);
-    let layout_title = match &f.detected {
+    let layout_title = match picker.effective_detected(f) {
         Some(DetectedLayout::Builtin(b)) => b.name().to_owned(),
         Some(DetectedLayout::Unfamiliar { .. }) if has_mapped => "Saved column mapping".to_owned(),
         Some(DetectedLayout::Unfamiliar { .. }) => "Unfamiliar CSV format".to_owned(),
@@ -63,7 +63,7 @@ pub fn file_preview(
         .gap(8.0)
         .items_center()
         .child(text(layout_title).font(k.ty.ui_medium).color(k.c.text_base));
-    if has_mapped {
+    if has_mapped && !f.needs_account_confirmation() {
         let fid = f.id;
         head = head.child(el().grow(1.0)).child(
             buttons::section_action("Change columns")
@@ -250,6 +250,7 @@ fn account_controls(s: &App, k: &Kit, layer: &mut Vec<El>, picker: &PickerState,
             if let Some(aid) = chosen {
                 p.files[pos].account = Some(aid);
                 p.files[pos].account_status = AccountStatus::Chosen;
+                p.files[pos].date_order_override = None;
             }
             p.prune_unused_new_accounts();
             p.reparse_file(id, &s.data, today);

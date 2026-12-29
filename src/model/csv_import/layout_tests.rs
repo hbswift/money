@@ -49,7 +49,7 @@ fn recognises_the_three_builtin_layouts_and_treats_others_as_unfamiliar() {
         detect_layout(&other_bank),
         DetectedLayout::Unfamiliar { signature: layout_signature(&other_bank.headers) }
     );
-    let suggested = to_mapping(&suggest_mapping(&other_bank, "$")).unwrap();
+    let suggested = to_mapping(&suggest_mapping(&other_bank, "$", None)).unwrap();
     assert_eq!(suggested.amount, AmountColumns::Signed { column: 2, sign: AmountSign::NegativeIsOut });
 
     // A positive Amex-like payment or a header-only Date,Description,Amount file is not Amex either.
@@ -166,7 +166,7 @@ fn suggests_mappings_for_common_bank_exports() {
         b"Posted,Purchased,Narrative,Merchant,Change\n11/20/2026,11/19/2026,PARKSIDE BOOKS #08,Parkside Books,-$24.50\n11/18/2026,11/17/2026,WEST END CAFE 002,West End Cafe,-$7.40\n",
     )
     .unwrap();
-    let j: SuggestedMapping = suggest_mapping(&juniper, "$");
+    let j: SuggestedMapping = suggest_mapping(&juniper, "$", None);
     assert_eq!(
         to_mapping(&j),
         Some(ColumnMapping {
@@ -184,7 +184,7 @@ fn suggests_mappings_for_common_bank_exports() {
         b"Transaction Date,Posted Date,Card No.,Description,Category,Debit,Credit\n2026-08-20,2026-08-21,4821,LANTERN MARKET,Groceries,64.20,\n2026-08-18,2026-08-19,4821,LANTERN MARKET,Groceries,,9.20\n",
     )
     .unwrap();
-    let c = suggest_mapping(&cap_one, "$");
+    let c = suggest_mapping(&cap_one, "$", None);
     assert_eq!(
         to_mapping(&c),
         Some(ColumnMapping {
@@ -202,7 +202,7 @@ fn suggests_mappings_for_common_bank_exports() {
         b"Date,Payee,Category,Amount (USD)\n2026-11-16,Costco,Groceries,141.77\n2026-11-15,Cedar Fiber,Internet,55.00\n",
     )
     .unwrap();
-    let e = suggest_mapping(&exported, "$");
+    let e = suggest_mapping(&exported, "$", None);
     assert_eq!(
         to_mapping(&e),
         Some(ColumnMapping {

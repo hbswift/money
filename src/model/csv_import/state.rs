@@ -69,9 +69,6 @@ pub struct RowDecision {
     /// User chose to add this row even though Money classified it as a transfer or card payment.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub allow_transfer_override: bool,
-    /// User-edited payee spelling (`None` uses `parsed.payee`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub edited_payee: Option<String>,
     /// Optional tags on purchases and refunds (never on income).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tags: Vec<String>,
@@ -88,7 +85,6 @@ impl RowDecision {
             && self.dismissed_income.is_empty()
             && !self.allow_already_imported
             && !self.allow_transfer_override
-            && self.edited_payee.is_none()
             && self.tags.is_empty()
             && self.debt.is_none()
     }
@@ -389,8 +385,8 @@ impl PartialEq for ReviewRow {
 impl Eq for ReviewRow {}
 
 impl ReviewRow {
-    pub fn display_payee<'a>(&'a self, parsed: &'a ParsedRow) -> &'a str {
-        self.decision.edited_payee.as_deref().unwrap_or(&parsed.payee)
+    pub fn display_payee<'a>(&self, parsed: &'a ParsedRow) -> &'a str {
+        &parsed.payee
     }
 
     pub fn merchant_key(&self, parsed: &ParsedRow) -> String {
@@ -402,6 +398,17 @@ impl ReviewRow {
             self.state,
             RowState::Ready(ReadyKind::Income | ReadyKind::ScheduledIncome { .. })
                 | RowState::ToReview { reason: ReviewReason::Deposit { .. }, .. }
+                | RowState::Skipped(
+                    SkipReason::MatchedExistingReceipt(_)
+                        | SkipReason::MatchedScheduledIncome { .. }
+                        | SkipReason::SettleHeldSchedule { .. }
+                        | SkipReason::AlreadyImported {
+                            previous_outcome: HandledOutcome::Receipt(_)
+                                | HandledOutcome::ExistingReceipt(_)
+                                | HandledOutcome::ScheduledIncome { .. },
+                            ..
+                        }
+                )
         )
     }
 

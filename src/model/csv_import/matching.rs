@@ -205,7 +205,7 @@ pub(crate) fn collect_income_candidates(
     to: Date,
     locked_income: &HashSet<IncomeCandidateKey>,
 ) -> Vec<IncomeCandidate> {
-    let excluded_receipts = excluded_imported_receipts(files, ctx);
+    let (excluded_receipts, excluded_schedules) = excluded_imported_income(files, ctx);
     let mut out = Vec::new();
 
     for r in &ctx.data.receipts {
@@ -230,7 +230,10 @@ pub(crate) fn collect_income_candidates(
         if pm.date < from || pm.date > to {
             continue;
         }
-        if locked_income.contains(&IncomeCandidateKey::Schedule { schedule, nominal: pm.nominal }) {
+        let origin = ScheduledOrigin { schedule, nominal: pm.nominal };
+        if excluded_schedules.contains(&origin)
+            || locked_income.contains(&IncomeCandidateKey::Schedule { schedule, nominal: pm.nominal })
+        {
             continue;
         }
         out.push(IncomeCandidate::HeldScheduleMatch {
@@ -255,6 +258,7 @@ pub(crate) fn collect_income_candidates(
             let origin = ScheduledOrigin { schedule: sc.id, nominal };
             let key = IncomeCandidateKey::Schedule { schedule: sc.id, nominal };
             !existing_origins.contains(&origin)
+                && !excluded_schedules.contains(&origin)
                 && !locked_income.contains(&key)
                 && seen.insert(nominal)
         };
@@ -321,7 +325,10 @@ pub(crate) fn collect_income_candidates(
     out
 }
 
-fn excluded_imported_bills(files: &[ImportFile], ctx: &ReviewContext<'_>) -> HashSet<BillId> {
+pub(crate) fn excluded_imported_bills(
+    files: &[ImportFile],
+    ctx: &ReviewContext<'_>,
+) -> HashSet<BillId> {
     let coverage = file_coverage(files);
     let mut by_identity: HashMap<IdentityRef<'_>, Vec<(Date, BillId)>> = HashMap::new();
     for h in ctx.handled {
@@ -335,18 +342,42 @@ fn excluded_imported_bills(files: &[ImportFile], ctx: &ReviewContext<'_>) -> Has
     excluded_from_coverage(&coverage, by_identity)
 }
 
-pub(crate) fn excluded_imported_receipts(files: &[ImportFile], ctx: &ReviewContext<'_>) -> HashSet<ReceiptId> {
+/// Returns `(excluded_receipts, excluded_schedules)` under the coverage rule, also excluding any
+/// receipt whose `scheduled_origin` was claimed by an earlier import's `ScheduledIncome`.
+pub(crate) fn excluded_imported_income(
+    files: &[ImportFile],
+    ctx: &ReviewContext<'_>,
+) -> (HashSet<ReceiptId>, HashSet<ScheduledOrigin>) {
     let coverage = file_coverage(files);
-    let mut by_identity: HashMap<IdentityRef<'_>, Vec<(Date, ReceiptId)>> = HashMap::new();
+    let mut rec_by_id: HashMap<IdentityRef<'_>, Vec<(Date, ReceiptId)>> = HashMap::new();
+    let mut sched_by_id: HashMap<IdentityRef<'_>, Vec<_>> = HashMap::new();
     for h in ctx.handled {
         match h.outcome {
             HandledOutcome::Receipt(rid) | HandledOutcome::ExistingReceipt(rid) => {
-                by_identity.entry(h.identity_ref()).or_default().push((h.handled_on, rid));
+                rec_by_id.entry(h.identity_ref()).or_default().push((h.handled_on, rid));
+            }
+            HandledOutcome::ScheduledIncome { schedule, nominal } => {
+                sched_by_id
+                    .entry(h.identity_ref())
+                    .or_default()
+                    .push((h.handled_on, (schedule, nominal)));
             }
             _ => {}
         }
     }
-    excluded_from_coverage(&coverage, by_identity)
+    let mut receipts = excluded_from_coverage(&coverage, rec_by_id);
+    let schedules: HashSet<ScheduledOrigin> = excluded_from_coverage(&coverage, sched_by_id)
+        .into_iter()
+        .map(|(schedule, nominal)| ScheduledOrigin { schedule, nominal })
+        .collect();
+    if !schedules.is_empty() {
+        for r in &ctx.data.receipts {
+            if r.scheduled_origin.is_some_and(|o| schedules.contains(&o)) {
+                receipts.insert(r.id);
+            }
+        }
+    }
+    (receipts, schedules)
 }
 
 fn excluded_from_coverage<Id: Copy + Ord + std::hash::Hash>(

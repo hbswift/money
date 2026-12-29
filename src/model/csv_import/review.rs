@@ -115,11 +115,8 @@ impl ImportReview {
         self.files.get(row.file_idx).and_then(|f| f.rows.get(row.row_index))
     }
 
-    /// The display payee for `row` (user edit if any, otherwise the parsed tidied payee).
+    /// The display payee for `row`.
     pub fn display_payee<'a>(&'a self, row: &'a ReviewRow) -> &'a str {
-        if let Some(edited) = row.decision.edited_payee.as_deref() {
-            return edited;
-        }
         self.parsed(row).map_or("", |p| p.payee.as_str())
     }
 
@@ -232,16 +229,6 @@ impl ImportReview {
         ctx: &ReviewContext<'_>,
     ) -> Vec<ImportFileId> {
         self.replace_files(&[], inputs, ctx)
-    }
-
-    /// Removes one file, keeping rows still covered by remaining files of the same account and
-    /// their decisions, then recomputes.
-    pub fn remove_file(&mut self, file_id: ImportFileId, ctx: &ReviewContext<'_>) -> bool {
-        if !self.files.iter().any(|f| f.id == file_id) {
-            return false;
-        }
-        self.replace_files(&[file_id], Vec::new(), ctx);
-        true
     }
 
     fn index_existing_rows(&mut self) -> HashMap<(RowIdentity, usize), ReviewRow> {

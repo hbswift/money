@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::collections::HashSet;
 
+use super::categories::is_payment_service;
 use super::classify::StatementKind;
 use super::layout::SourceKind;
 use super::matching::MATCH_WINDOW_DAYS;
@@ -41,6 +42,7 @@ pub(crate) fn match_transfers(
                 StatementKind::Purchase | StatementKind::Refund | StatementKind::Check
             )
             || unmarked_card_charge
+            || is_payment_service(&row.merchant_key(parsed))
         {
             continue;
         }

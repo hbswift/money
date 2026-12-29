@@ -48,7 +48,8 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
 
     let included = picker.included_count();
     let total_rows = picker.included_rows();
-    let needs_map = picker.first_unfamiliar().is_some();
+    let has_unassigned = picker.files.iter().any(|f| f.included && f.needs_account_choice());
+    let needs_map = !has_unassigned && picker.first_confirmed_unfamiliar().is_some();
     let summary = if included == 0 {
         "No files selected".to_owned()
     } else {

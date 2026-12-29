@@ -201,7 +201,7 @@ fn group_card(
         .fill(theme::tint(k))
         .border(1.0, k.c.border_weak)
         .child(head)
-        .child(expanded_body(s, k, layer, draft, g, width, (g.rows.len() > 6).then_some(220.0), None))
+        .child(expanded_body(s, k, layer, draft, g, width, (g.rows.len() > 6).then_some(202.0), None))
 }
 
 fn expanded_panel(
@@ -213,11 +213,11 @@ fn expanded_panel(
     layout: Layout,
 ) -> El {
     let (rows_max, fields_max) = if layout.height < 640.0 {
-        (64.0, 86.0)
+        (66.0, 86.0)
     } else if layout.height < 900.0 {
-        (124.0, 148.0)
+        (100.0, 148.0)
     } else {
-        (240.0, 260.0)
+        (236.0, 260.0)
     };
     col()
         .key("import/merchants/expanded-panel")
@@ -254,10 +254,10 @@ fn group_header(
     let is_income = rows.iter().all(|r| r.is_income_row());
     let is_transfer = matches!(first.state, RowState::Skipped(SkipReason::Transfer { .. }));
 
-    let subtext = if g.has_refund && rows.len() > 1 {
+    let subtext = if g.refunds > 0 && g.refunds < g.rows.len() {
         "Purchase and refund".to_owned()
-    } else if g.has_refund {
-        "Refund".to_owned()
+    } else if g.refunds > 0 {
+        if g.refunds == 1 { "Refund".to_owned() } else { plural(g.refunds, "refund") }
     } else if is_transfer {
         "Between accounts".to_owned()
     } else if matches!(first.state, RowState::Skipped(SkipReason::AlreadyImported { .. })) {
@@ -297,7 +297,7 @@ fn group_header(
     let total_el = if is_income {
         text(format!("+{}", display_total.format(sym)))
             .font(theme::tabular(k.ty.ui_medium))
-            .color(if all_skipped { k.c.text_muted } else { theme::gain(k) })
+            .color(theme::gain(k))
             .w(96.0)
             .align(Align::End)
             .single_line()
@@ -457,7 +457,7 @@ fn expanded_body(
         .pl(pad_l)
         .pr(15.0)
         .pb(if fields_max_h.is_some() { 10.0 } else { 14.0 })
-        .gap(if fields_max_h.is_some() { 8.0 } else { 10.0 })
+        .gap(10.0)
         .child(rows_el)
         .child(super::detail::detail_body(s, k, layer, draft, active, active_parsed, fields_max_h))
 }

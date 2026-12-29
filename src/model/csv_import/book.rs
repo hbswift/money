@@ -110,18 +110,6 @@ impl Data {
         true
     }
 
-    pub fn rename_source_account(&mut self, id: SourceAccountId, name: &str) -> bool {
-        let trimmed = name.trim();
-        if trimmed.is_empty() {
-            return false;
-        }
-        let Some(a) = self.import.source_accounts.iter_mut().find(|a| a.id == id) else {
-            return false;
-        };
-        a.name = trimmed.to_owned();
-        true
-    }
-
     pub fn upsert_merchant_rule(&mut self, key: &str, payee: &str, category: CategoryId) {
         let norm = payees::key(key);
         if norm.is_empty() {
@@ -187,15 +175,6 @@ impl Data {
         today: Date,
     ) -> Vec<ImportFileId> {
         self.update_import_draft_files(&[], inputs, today)
-    }
-
-    /// Removes one file from the open draft and recomputes.
-    pub fn remove_import_file(&mut self, file_id: ImportFileId, today: Date) -> bool {
-        let Some(mut draft) = self.import.draft.take() else { return false };
-        let ctx = self.import_context(today);
-        let removed = draft.remove_file(file_id, &ctx);
-        self.import.draft = Some(draft);
-        removed
     }
 
     /// Applies one [`ReviewAction`] to the open draft and recomputes.

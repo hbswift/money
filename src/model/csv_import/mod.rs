@@ -107,3 +107,7 @@ mod review_actions_tests;
 #[cfg(test)]
 #[path = "review_fixes_tests.rs"]
 mod review_fixes_tests;
+
+#[cfg(test)]
+#[path = "review_r3_tests.rs"]
+mod review_r3_tests;

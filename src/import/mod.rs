@@ -32,6 +32,10 @@ mod fixes_tests;
 #[cfg(test)]
 mod picker_tests;
 #[cfg(test)]
+mod r3_review_tests;
+#[cfg(test)]
+mod r3_tests;
+#[cfg(test)]
 mod review_r2_tests;
 #[cfg(test)]
 mod review_tests;
@@ -384,8 +388,8 @@ pub fn post_banner(s: &App, k: &Kit) -> Option<El> {
     if out.receipts > 0 {
         parts.push(plural(out.receipts, "receipt"));
     }
-    let detail = if parts.is_empty() {
-        format!("Saved import decisions ({} skipped).", out.skipped.total())
+    let mut msg = if parts.is_empty() {
+        format!("Saved import decisions ({} skipped)", out.skipped.total())
     } else {
         let mut msg = format!("Imported {} ({})", copy::entries_words(out.entries), parts.join(", "));
         if !out.spending_added.is_zero() {
@@ -394,15 +398,16 @@ pub fn post_banner(s: &App, k: &Kit) -> Option<El> {
         if !out.income_added.is_zero() {
             msg.push_str(&format!(" \u{b7} Income {}", out.income_added.format(sym)));
         }
-        if s.import.last_post_unread > 0 {
-            msg.push_str(&format!(
-                " \u{b7} {} couldn\u{2019}t be read",
-                plural(s.import.last_post_unread, "row")
-            ));
-        }
-        msg.push('.');
         msg
     };
+    if s.import.last_post_unread > 0 {
+        msg.push_str(&format!(
+            " \u{b7} {} couldn\u{2019}t be read",
+            plural(s.import.last_post_unread, "row")
+        ));
+    }
+    msg.push('.');
+    let detail = msg;
     Some(
         Banner::Info
             .row(k, false)
@@ -430,8 +435,6 @@ pub enum ImportError {
     UnknownSourceAccount(SourceAccountId),
     EmptyName,
     NoDraft,
-    CategoryNotFound(CategoryId),
-    CategoryArchived(CategoryId),
     Review(ReviewError),
     Post(PostError),
 }
@@ -453,8 +456,6 @@ impl fmt::Display for ImportError {
             }
             ImportError::EmptyName => f.write_str("Enter a name."),
             ImportError::NoDraft => f.write_str("There is no open import draft."),
-            ImportError::CategoryNotFound(_) => f.write_str("Category no longer exists."),
-            ImportError::CategoryArchived(_) => f.write_str("Archived categories cannot be used."),
             ImportError::Review(e) => e.fmt(f),
             ImportError::Post(e) => e.fmt(f),
         }

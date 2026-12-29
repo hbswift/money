@@ -258,7 +258,7 @@ fn unreadable_row_errors_survive_restart_and_clear_when_file_removed() {
     // Removing the file with the error removes its errors too.
     let bad_file_id = rt2.state.data.import.draft.as_ref().unwrap().files[0].id;
     rt2.update(move |s, _| {
-        s.remove_import_file(bad_file_id).unwrap();
+        s.update_import_draft_files(vec![bad_file_id], Vec::new()).unwrap();
         s.sync_import_selection();
     });
     frames(&mut rt2, 4);

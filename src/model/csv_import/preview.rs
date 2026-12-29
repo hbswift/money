@@ -43,7 +43,7 @@ pub struct MerchantGroup {
     pub ready: usize,
     pub to_review: usize,
     pub skipped: usize,
-    pub has_refund: bool,
+    pub refunds: usize,
     pub is_other_activity: bool,
 }
 
@@ -80,10 +80,6 @@ pub struct PostingPreview {
 }
 
 impl PostingPreview {
-    pub fn all_resolved(&self) -> bool {
-        self.to_review == 0
-    }
-
     /// True when nothing is left To review and at least one row is new (not already imported or
     /// zero-amount), so decisions such as Use existing or Skip can be saved and remembered.
     pub fn can_post(&self) -> bool {
@@ -192,7 +188,7 @@ impl ImportReview {
                         ready: 0,
                         to_review: 0,
                         skipped: 0,
-                        has_refund: false,
+                        refunds: 0,
                         is_other_activity: other,
                     },
                     active_sum: Money::ZERO,
@@ -231,7 +227,7 @@ impl ImportReview {
             if matches!(row.state, RowState::Ready(ReadyKind::Bill { is_refund: true, .. }))
                 || (parsed.amount.is_negative() && !row.is_income_row() && !other)
             {
-                acc.group.has_refund = true;
+                acc.group.refunds += 1;
             }
         }
         let mut groups: Vec<MerchantGroup> = order
