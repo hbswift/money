@@ -176,10 +176,10 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let Some(f) = &s.expenses.form else { return };
     let d = &s.data;
     let date = DateInput::new(&f.date).inline(false).label("Date").key("expenses/bill/date")
-        .build_with_submit(k, layer, |s: &mut App| {
+        .build_with_change_and_submit(k, layer, |s: &mut App| {
             let ui = &mut s.expenses;
             ui.form.as_mut().map_or(&mut ui.closed_date, |f| &mut f.date)
-        }, |s| { s.submit_bill_form(); });
+        }, |_| {}, |s, tx| { s.submit_bill_form_tx(tx); });
     // Active categories, plus the bill's own if it has since been archived.
     let mut shown: Vec<_> = d.categories.iter().filter(|c| !c.archived || Some(c.id) == f.category).collect();
     shown.sort_by_key(|c| !c.utility); // stable: utilities first, each group in list order
@@ -231,8 +231,8 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .open(true)
         .in_book(s, k).width(462.0)
         .field(amount(s, k, f)).field(details.mb(8.0))
-        .submit(if editing { "Save" } else { "Add bill" }, |s: &mut App, _: &mut Tx| {
-            s.submit_bill_form();
+        .submit(if editing { "Save" } else { "Add bill" }, |s: &mut App, tx: &mut Tx| {
+            s.submit_bill_form_tx(tx);
         })
         .on_cancel(|s: &mut App, _: &mut Tx| s.cancel_bill_form());
     if !editing {

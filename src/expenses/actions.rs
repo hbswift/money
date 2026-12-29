@@ -199,17 +199,22 @@ impl App {
     /// Validates the form; if it's good, saves the bill and closes the dialog. Returns the
     /// bill's id, or `None` with the errors shown.
     pub fn submit_bill_form(&mut self) -> Option<BillId> {
-        self.save_bill_form(false)
+        self.save_bill_form(false, None)
+    }
+
+    /// [`App::submit_bill_form`], bringing the outside-period notice into view when set.
+    pub fn submit_bill_form_tx(&mut self, tx: &mut Tx) -> Option<BillId> {
+        self.save_bill_form(false, Some(tx))
     }
 
     /// "Add another": saves the bill and keeps the dialog open for the next one, with the date
     /// and category kept. Only adding offers it; an edit always closes.
     pub fn submit_bill_form_and_stay(&mut self) -> Option<BillId> {
-        self.save_bill_form(true)
+        self.save_bill_form(true, None)
     }
 
-    fn save_bill_form(&mut self, stay: bool) -> Option<BillId> {
-        let saved = self.save_bill_form_now(stay);
+    fn save_bill_form(&mut self, stay: bool, tx: Option<&mut Tx>) -> Option<BillId> {
+        let saved = self.save_bill_form_now(stay, tx);
         // A bill logged from Cash flow's review of missing loans: the review goes once nothing
         // is left in it.
         if saved.is_some() {
@@ -218,7 +223,7 @@ impl App {
         saved
     }
 
-    fn save_bill_form_now(&mut self, stay: bool) -> Option<BillId> {
+    fn save_bill_form_now(&mut self, stay: bool, tx: Option<&mut Tx>) -> Option<BillId> {
         let symbol = self.symbol().to_owned();
         let known: Vec<CategoryId> = self.data.categories.iter().map(|c| c.id).collect();
         let f = self.expenses.form.as_mut()?;
@@ -283,6 +288,12 @@ impl App {
                 // Added on Spending outside its period: the period stays, and says so.
                 let shown = self.expenses.choice(self.today).resolve(self.today);
                 self.expenses.outside = (self.route == crate::app::Route::Expenses && self.expenses.view == super::View::Spending && !shown.contains(date)).then_some(id);
+                if self.expenses.outside.is_some()
+                    && let Some(tx) = tx
+                {
+                    tx.scroll_into_view_in("expenses/page", "expenses/page-top");
+                    tx.scroll_into_view_in("expenses/page", "expenses/outside");
+                }
                 match &mut self.expenses.form {
                     Some(f) if stay => {
                         f.added.push(id);
@@ -297,7 +308,7 @@ impl App {
 
     /// [`App::submit_bill_form_and_stay`], then focus back on the first field for the next bill.
     pub fn submit_bill_form_and_stay_tx(&mut self, tx: &mut Tx) {
-        if self.submit_bill_form_and_stay().is_some() && self.expenses.form.is_some() {
+        if self.save_bill_form(true, Some(tx)).is_some() && self.expenses.form.is_some() {
             tx.focus(FIRST_FIELD, true);
         }
     }
