@@ -14,15 +14,22 @@ use crate::model::tags::tag_key;
 impl App {
     /// Selects a single row for inspection and syncs the detail dropdown/tag draft to it.
     pub fn select_import_row(&mut self, id: ImportRowId, open_detail: bool) {
+        if self.import.selected != Some(id) {
+            self.flush_typed_detail_tags();
+        }
+        let changed = self.import.selected != Some(id) || self.import.detail_cat_row != Some(id);
         self.import.selected = Some(id);
         self.import.detail_open = open_detail;
-        self.import.detail_cat = self
-            .data
-            .import
-            .draft
-            .as_ref()
-            .and_then(|d| d.row(id))
-            .and_then(|r| default_category_for_row(self, r));
+        if changed {
+            self.import.detail_cat_row = Some(id);
+            self.import.detail_cat = self
+                .data
+                .import
+                .draft
+                .as_ref()
+                .and_then(|d| d.row(id))
+                .and_then(|r| default_category_for_row(self, r));
+        }
         if self.import.table.selected_len() <= 1 {
             self.import.table.select(row_key(id));
             self.import.multi_selected.clear();
@@ -33,14 +40,35 @@ impl App {
     /// Runs a [`ReviewAction`] on the open draft, updating selection and feedback cleanly.
     pub fn run_import_step(&mut self, action: ReviewAction) {
         self.import.feedback = None;
+        if !self.flush_typed_detail_tags() {
+            return;
+        }
+        let selected_before = self.import.selected;
+        let was_to_review = selected_before
+            .and_then(|id| self.data.import.draft.as_ref()?.row(id))
+            .is_some_and(|r| r.state.bucket() == RowBucket::ToReview);
         let is_bulk = matches!(
             action,
             ReviewAction::SetCategoryRows { ref rows, .. }
                 | ReviewAction::Skip { ref rows } if rows.len() > 1
         );
-        let is_rule_only = matches!(
+        let may_advance = !matches!(
             action,
-            ReviewAction::SetPendingRule { .. } | ReviewAction::RemovePendingRule { .. }
+            ReviewAction::SetDebt { .. }
+                | ReviewAction::SetTags { .. }
+                | ReviewAction::AddTag { .. }
+                | ReviewAction::RemoveTag { .. }
+                | ReviewAction::EditPayee { .. }
+                | ReviewAction::SetPendingRule { .. }
+                | ReviewAction::RemovePendingRule { .. }
+        );
+        let resets_cat = matches!(
+            action,
+            ReviewAction::SetCategory { .. }
+                | ReviewAction::SetCategoryRows { .. }
+                | ReviewAction::ApplyCategoryToMerchant { .. }
+                | ReviewAction::AddSkippedAsBill { .. }
+                | ReviewAction::Restore { .. }
         );
         match self.step_import_draft(action) {
             Ok(out) => {
@@ -51,8 +79,16 @@ impl App {
                         out.skipped
                     ));
                 }
-                if !is_rule_only {
-                    self.advance_after_decision();
+                if resets_cat {
+                    self.import.detail_cat_row = None;
+                }
+                let settled_now = selected_before
+                    .and_then(|id| self.data.import.draft.as_ref()?.row(id))
+                    .is_some_and(|r| r.state.bucket() != RowBucket::ToReview);
+                if may_advance && was_to_review && settled_now {
+                    self.advance_to_next_to_review();
+                } else {
+                    self.sync_import_selection();
                 }
             }
             Err(e) => {
@@ -61,7 +97,7 @@ impl App {
         }
     }
 
-    fn advance_after_decision(&mut self) {
+    fn advance_to_next_to_review(&mut self) {
         let Some(draft) = self.data.import.draft.as_ref() else { return };
         let visible = draft.filtered_rows(&self.import.filter);
         if visible.is_empty() && self.import.filter.bucket.is_some() {
@@ -69,12 +105,7 @@ impl App {
         }
         let Some(draft) = self.data.import.draft.as_ref() else { return };
         let visible = draft.filtered_rows(&self.import.filter);
-        let cur_still_ask = self.import.selected.is_some_and(|id| {
-            visible.iter().any(|r| r.id == id && r.state.bucket() == RowBucket::ToReview)
-        });
-        if !cur_still_ask
-            && let Some(id) = visible.iter().find(|r| r.state.bucket() == RowBucket::ToReview).map(|r| r.id)
-        {
+        if let Some(id) = visible.iter().find(|r| r.state.bucket() == RowBucket::ToReview).map(|r| r.id) {
             self.import.table.select(row_key(id));
             self.select_import_row(id, true);
             return;

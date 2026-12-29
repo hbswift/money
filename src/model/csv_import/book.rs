@@ -155,25 +155,37 @@ impl Data {
         self.import.draft = Some(draft);
     }
 
-    /// Starts a new draft or adds files to the open draft, then recomputes.
-    pub fn start_or_add_import_draft(
+    /// Removes `remove` files and adds `inputs` to the open draft (or starts one) in one step,
+    /// preserving decisions on rows shared between removed and added files.
+    pub fn update_import_draft_files(
         &mut self,
+        remove: &[ImportFileId],
         inputs: Vec<FileInput>,
         today: Date,
     ) -> Vec<ImportFileId> {
         let mut draft = self.import.draft.take();
         let ctx = self.import_context(today);
         let added = match &mut draft {
-            Some(existing) => existing.add_files(inputs, &ctx),
-            None => {
+            Some(existing) => existing.replace_files(remove, inputs, &ctx),
+            None if !inputs.is_empty() => {
                 let fresh = ImportReview::new(inputs, &ctx);
                 let ids = fresh.files.iter().map(|f| f.id).collect();
                 draft = Some(fresh);
                 ids
             }
+            None => Vec::new(),
         };
         self.import.draft = draft;
         added
+    }
+
+    /// Starts a new draft or adds files to the open draft, then recomputes.
+    pub fn start_or_add_import_draft(
+        &mut self,
+        inputs: Vec<FileInput>,
+        today: Date,
+    ) -> Vec<ImportFileId> {
+        self.update_import_draft_files(&[], inputs, today)
     }
 
     /// Removes one file from the open draft and recomputes.

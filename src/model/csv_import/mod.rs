@@ -54,8 +54,8 @@ pub use preview::{MerchantGroup, PostingPreview, ReviewFilter, SkippedBreakdown,
 pub use reader::{CsvReadError, CsvTable, read_csv};
 pub use review::{FileInput, ImportReview};
 pub use state::{
-    BillCandidate, IncomeCandidate, InvalidationReason, ReadyKind, ReviewReason, ReviewRow,
-    RowBucket, RowState, SkipReason, SuggestionSource,
+    BillCandidate, DebtDecision, IncomeCandidate, InvalidationReason, ReadyKind, ReviewReason,
+    ReviewRow, RowBucket, RowState, SkipReason, SuggestionSource,
 };
 pub use types::{
     AccountLayout, FileRowError, HandledOutcome, HandledRow, ImportFile, ImportFileId, ImportRowId,
@@ -74,7 +74,7 @@ pub use matching::{MATCH_WINDOW_DAYS, MAX_DUPLICATE_CANDIDATES};
 #[cfg(test)]
 pub use reader::{CsvRow, MAX_ROWS, read_csv_with_limit};
 #[cfg(test)]
-pub use state::{DebtDecision, DebtLink, IncomeCandidateKey, ReviewContext, RowDecision, UserOutcome};
+pub use state::{DebtLink, IncomeCandidateKey, ReviewContext, RowDecision, UserOutcome};
 
 #[cfg(test)]
 #[path = "fixtures_tests.rs"]

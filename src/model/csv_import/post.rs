@@ -38,6 +38,8 @@ pub enum PostResult {
     Posted(PostOutcome),
     /// Rechecking against the current book left rows in To review; nothing was applied.
     NeedsReview(PostRecheck),
+    /// Rechecking changed the posting preview since the user confirmed; nothing was applied.
+    PreviewChanged(PostingPreview),
     /// Posting would replace Saved vs grew typed/saved amounts that have not been agreed to yet
     /// (or changed since the confirmation was shown); nothing was applied.
     NeedsLinkAgreement(Vec<LinkChange>),
@@ -112,11 +114,30 @@ impl Data {
         today: Date,
         agreed_links: &[LinkChange],
     ) -> Result<PostResult, PostError> {
+        self.post_import_draft_confirmed(today, agreed_links, None)
+    }
+
+    /// Like [`Data::post_import_draft`], also verifying that the freshly rechecked
+    /// [`PostingPreview`] still matches `expected_preview` before applying anything.
+    pub fn post_import_draft_confirmed(
+        &mut self,
+        today: Date,
+        agreed_links: &[LinkChange],
+        expected_preview: Option<&PostingPreview>,
+    ) -> Result<PostResult, PostError> {
         if self.import.draft.is_none() {
             return Err(PostError::NoDraft);
         }
         if let Err(recheck) = self.recheck_import_draft(today) {
             return Ok(PostResult::NeedsReview(recheck));
+        }
+        if let Some(expected) = expected_preview
+            && let Some(draft) = &self.import.draft
+        {
+            let current = draft.posting_preview(&self.import_context(today));
+            if current != *expected {
+                return Ok(PostResult::PreviewChanged(current));
+            }
         }
         let links = self.import_link_changes();
         if links != agreed_links {

@@ -441,34 +441,23 @@ fn footer(s: &App, k: &Kit, preview: &crate::model::csv_import::PostingPreview, 
         );
 
     let mut save_draft = buttons::secondary("Save draft")
-        .on_press(|s: &mut App, _: &mut Tx| s.import.draft_saved = true);
-    if narrow {
-        save_draft = save_draft.control_size(rune_kit::ControlSize::Small);
-    }
+        .on_press(|s: &mut App, _: &mut Tx| { if s.flush_typed_detail_tags() { s.import.draft_saved = true; } });
+    if narrow { save_draft = save_draft.control_size(rune_kit::ControlSize::Small); }
 
-    let mut actions = row()
-        .gap(if narrow { 6.0 } else { 8.0 })
-        .items_center()
-        .flex_wrap()
+    let mut actions = row().gap(if narrow { 6.0 } else { 8.0 }).items_center().flex_wrap()
         .child(save_draft.build(k).key("import/footer/save-draft"));
     if preview.to_review > 0 {
         let mut next_btn = buttons::secondary("Next to review")
             .trailing_with(|color| icon(&icons::ARROW_RIGHT, 14.0).color(color))
             .on_press(|s: &mut App, tx: &mut Tx| s.jump_next_to_review(tx));
-        if narrow {
-            next_btn = next_btn.control_size(rune_kit::ControlSize::Small);
-        }
+        if narrow { next_btn = next_btn.control_size(rune_kit::ControlSize::Small); }
         actions = actions.child(next_btn.build(k).key("import/footer/next-review"));
     }
     let mut review_post = buttons::primary("Review and post")
         .disabled(!can_post)
-        .on_press(|s: &mut App, _: &mut Tx| s.import.post_dialog = Some(Default::default()));
-    if narrow {
-        review_post = review_post.control_size(rune_kit::ControlSize::Small);
-    }
-    if !post_reason.is_empty() {
-        review_post = review_post.help(post_reason);
-    }
+        .on_press(|s: &mut App, _: &mut Tx| { if s.flush_typed_detail_tags() { s.import.post_dialog = Some(Default::default()); } });
+    if narrow { review_post = review_post.control_size(rune_kit::ControlSize::Small); }
+    if !post_reason.is_empty() { review_post = review_post.help(post_reason); }
     actions = actions.child(review_post.build(k).key("import/footer/review-post"));
 
     let inner = row()

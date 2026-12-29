@@ -209,9 +209,6 @@ impl App {
                 removed_existing.push(fid);
             }
         }
-        for fid in removed_existing {
-            let _ = self.remove_import_file(fid);
-        }
 
         // Materialize each referenced pending account ONCE so files sharing one proposed new
         // account receive the same SourceAccountId and collapse overlaps cleanly.
@@ -280,8 +277,8 @@ impl App {
             }
         }
 
-        if !new_inputs.is_empty() {
-            if let Err(e) = self.start_or_add_import_draft(new_inputs) {
+        if !removed_existing.is_empty() || !new_inputs.is_empty() {
+            if let Err(e) = self.update_import_draft_files(removed_existing, new_inputs) {
                 self.notice = Some(e.to_string());
                 return;
             }

@@ -34,6 +34,45 @@ impl App {
         }
     }
 
+    /// Commits any text currently typed in the single-row Tags field (as the bill dialog does on
+    /// Save). Returns `false` when the typed text is invalid so its inline error stays visible.
+    pub fn flush_typed_detail_tags(&mut self) -> bool {
+        if self.import.detail_tags.typed().trim().is_empty() {
+            return true;
+        }
+        let Some(row_id) = self.import.detail_tags_row else {
+            self.import.detail_tags.typing.edit.text.clear();
+            return true;
+        };
+        let allowed = self.data.import.draft.as_ref().is_some_and(|d| {
+            d.row(row_id).is_some_and(|r| {
+                d.parsed(r).is_some_and(|p| {
+                    let kind = self
+                        .data
+                        .source_account(r.source_account)
+                        .map_or(crate::model::csv_import::SourceKind::CreditCard, |a| a.kind);
+                    r.allows_tags(p, kind)
+                })
+            })
+        });
+        if !allowed {
+            self.import.detail_tags.typing.edit.text.clear();
+            return true;
+        }
+        let Some(tags) = self.import.detail_tags.for_saving(&self.data) else {
+            return false;
+        };
+        self.import.detail_tags.typing.edit.text.clear();
+        self.import.detail_tags.typing.edit.set_caret(0);
+        self.import.detail_tags.typing.error = None;
+        if let Err(e) = self.step_import_draft(ReviewAction::SetTags { rows: vec![row_id], tags }) {
+            self.import.detail_tags.typing.error = Some(e.to_string());
+            return false;
+        }
+        self.sync_detail_tags();
+        true
+    }
+
     fn commit_row_tags(&mut self, row_id: ImportRowId) {
         let chips = self.import.detail_tags.chips.clone();
         if let Err(e) = self.step_import_draft(ReviewAction::SetTags { rows: vec![row_id], tags: chips }) {

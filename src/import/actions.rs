@@ -2,11 +2,11 @@
 //! starting/adding to/changing/leaving/discarding a draft, and atomic posting.
 
 use super::ImportError;
-use crate::app::App;
+use crate::app::{App, Route};
 use crate::model::CategoryId;
 use crate::model::csv_import::{
-    AccountLayout, FileInput, ImportFileId, ImportReview, PostResult, ReviewAction,
-    SourceAccountId, SourceKind, StepOutcome,
+    AccountLayout, FileInput, ImportFileId, ImportReview, PostResult, PostingPreview, ReviewAction,
+    RowBucket, SourceAccountId, SourceKind, StepOutcome,
 };
 use crate::model::payees;
 use crate::model::saved_links::{self, LinkChange, LinkKind};
@@ -40,6 +40,8 @@ impl App {
     /// Recomputes derived state and debt links on the open draft without dirtying the book.
     pub fn recompute_import_draft(&mut self) {
         self.data.recompute_import_draft(self.today);
+        self.import.draft_synced_rev = Some(self.data_revision);
+        self.import.draft_synced_today = Some(self.today);
     }
 
     /// Adds a CSV source account to the open book.
@@ -131,14 +133,15 @@ impl App {
         Ok(removed)
     }
 
-    /// Starts a new draft or adds files to the open draft (decision 14). Backing out with an
-    /// empty selection creates nothing.
-    pub fn start_or_add_import_draft(
+    /// Replaces `remove` files and adds `inputs` to the draft (or starts one) in one atomic edit,
+    /// keeping user decisions on rows shared between removed and added files.
+    pub fn update_import_draft_files(
         &mut self,
+        remove: Vec<ImportFileId>,
         inputs: Vec<FileInput>,
     ) -> Result<Vec<ImportFileId>, ImportError> {
         self.import_writable()?;
-        if inputs.is_empty() {
+        if remove.is_empty() && inputs.is_empty() {
             return Err(ImportError::EmptyFiles);
         }
         for input in &inputs {
@@ -147,10 +150,25 @@ impl App {
             }
         }
         let today = self.today;
-        let added = self.edit(|d| d.start_or_add_import_draft(inputs, today));
+        let added = self.edit(|d| d.update_import_draft_files(&remove, inputs, today));
+        self.import.draft_synced_rev = Some(self.data_revision);
+        self.import.draft_synced_today = Some(today);
         self.import.open = true;
         self.import.recheck = None;
         Ok(added)
+    }
+
+    /// Starts a new draft or adds files to the open draft (decision 14). Backing out with an
+    /// empty selection creates nothing.
+    pub fn start_or_add_import_draft(
+        &mut self,
+        inputs: Vec<FileInput>,
+    ) -> Result<Vec<ImportFileId>, ImportError> {
+        if inputs.is_empty() {
+            self.import_writable()?;
+            return Err(ImportError::EmptyFiles);
+        }
+        self.update_import_draft_files(Vec::new(), inputs)
     }
 
     /// Removes one file from the open draft, keeping rows still covered by other files.
@@ -164,6 +182,8 @@ impl App {
         }
         let today = self.today;
         let removed = self.edit(|d| d.remove_import_file(file_id, today));
+        self.import.draft_synced_rev = Some(self.data_revision);
+        self.import.draft_synced_today = Some(today);
         self.import.recheck = None;
         Ok(removed)
     }
@@ -179,6 +199,8 @@ impl App {
         let result = self.edit(|d| d.step_import_draft(action, today));
         match result {
             Ok(outcome) => {
+                self.import.draft_synced_rev = Some(self.data_revision);
+                self.import.draft_synced_today = Some(today);
                 self.import.recheck = None;
                 Ok(outcome)
             }
@@ -204,6 +226,7 @@ impl App {
 
     /// "Save draft": leaves the review screen while keeping the draft saved in the book.
     pub fn leave_import_draft(&mut self) {
+        self.flush_typed_detail_tags();
         self.import.open = false;
     }
 
@@ -269,6 +292,16 @@ impl App {
         &mut self,
         agreed_links: &[LinkChange],
     ) -> Result<PostResult, ImportError> {
+        self.post_import_draft_confirmed(agreed_links, None)
+    }
+
+    /// Like [`App::post_import_draft`], also verifying that the rechecked [`PostingPreview`]
+    /// matches `expected_preview` before applying anything.
+    pub fn post_import_draft_confirmed(
+        &mut self,
+        agreed_links: &[LinkChange],
+        expected_preview: Option<&PostingPreview>,
+    ) -> Result<PostResult, ImportError> {
         self.import_writable()?;
         if self.data.import.draft.is_none() {
             return Err(ImportError::NoDraft);
@@ -276,7 +309,19 @@ impl App {
         let today = self.today;
         if let Err(recheck) = self.data.recheck_import_draft(today) {
             self.import.recheck = Some(recheck.clone());
+            self.import.draft_synced_rev = Some(self.data_revision);
+            self.import.draft_synced_today = Some(today);
             return Ok(PostResult::NeedsReview(recheck));
+        }
+        self.import.draft_synced_rev = Some(self.data_revision);
+        self.import.draft_synced_today = Some(today);
+        if let Some(expected) = expected_preview
+            && let Some(draft) = &self.data.import.draft
+        {
+            let current = draft.posting_preview(&self.data.import_context(today));
+            if current != *expected {
+                return Ok(PostResult::PreviewChanged(current));
+            }
         }
         let (data_links, app_links) = self.import_link_changes_split();
         if app_links != agreed_links {
@@ -299,6 +344,54 @@ impl App {
                     self.mark_clean();
                 }
                 Err(ImportError::Post(err))
+            }
+        }
+    }
+
+    /// Confirms posting from the Review and post dialog, passing the confirmed preview and
+    /// Saved vs grew link changes shown to the user so posting adds exactly what was confirmed.
+    pub fn confirm_post_import(
+        &mut self,
+        confirmed_preview: PostingPreview,
+        agreed_links: Vec<LinkChange>,
+        tx: &mut rune::Tx,
+    ) {
+        let unread = self.data.import.draft.as_ref().map_or(0, |d| d.row_error_count());
+        match self.post_import_draft_confirmed(&agreed_links, Some(&confirmed_preview)) {
+            Ok(PostResult::Posted(_)) => {
+                self.import.post_dialog = None;
+                self.import.last_post_unread = unread;
+                self.route = Route::Expenses;
+                self.expenses.view = crate::expenses::View::Spending;
+                self.land_switch(tx);
+            }
+            Ok(PostResult::NeedsReview(_)) => {
+                self.import.post_dialog = None;
+                self.import.filter.account = None;
+                self.import.filter.bucket = Some(RowBucket::ToReview);
+                self.sync_import_selection();
+                self.land_switch(tx);
+            }
+            Ok(PostResult::PreviewChanged(_)) => {
+                if let Some(d) = &mut self.import.post_dialog {
+                    d.error = Some(
+                        "The book changed since this summary opened. Check the updated totals above and confirm again."
+                            .into(),
+                    );
+                }
+            }
+            Ok(PostResult::NeedsLinkAgreement(_)) => {
+                if let Some(d) = &mut self.import.post_dialog {
+                    d.error = Some(
+                        "Saved vs grew entries changed. Review the updated note above and confirm again."
+                            .into(),
+                    );
+                }
+            }
+            Err(e) => {
+                if let Some(d) = &mut self.import.post_dialog {
+                    d.error = Some(e.to_string());
+                }
             }
         }
     }

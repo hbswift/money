@@ -224,6 +224,8 @@ impl App {
             &mut p.scenario_menu, &mut p.invest.cadence_menu,
             &mut self.pay.people_menu, &mut self.retirement.scenario_menu,
             &mut self.settings.currency_menu, &mut self.settings.lock_menu,
+            &mut self.import.account_menu, &mut self.import.detail_cat_menu,
+            &mut self.import.detail_debt_menu, &mut self.import.bulk_cat_menu,
         ] {
             list.close();
         }

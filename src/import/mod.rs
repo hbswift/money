@@ -99,7 +99,8 @@ pub struct Ui {
     pub account_menu: SelectState,
     /// Detail card category dropdown state.
     pub detail_cat_menu: SelectState,
-    /// Detail card chosen category before Apply / Save changes.
+    /// Detail card chosen category before Apply / Save changes (scoped to `detail_cat_row`).
+    pub detail_cat_row: Option<ImportRowId>,
     pub detail_cat: Option<CategoryId>,
     /// Detail card Pays-debt dropdown state.
     pub detail_debt_menu: SelectState,
@@ -138,6 +139,10 @@ pub struct Ui {
     pub last_post: Option<PostOutcome>,
     /// Number of unread row errors from the most recent posted batch (for post summary).
     pub last_post_unread: usize,
+    /// Book revision and date at which the open draft was last recomputed (keeps Spending's
+    /// draft strip counts fresh after bills/receipts change without dirtying the book).
+    pub draft_synced_rev: Option<u64>,
+    pub draft_synced_today: Option<crate::model::Date>,
     /// Scratch states for safe lenses after a dialog closes.
     pub(crate) scratch_select: SelectState,
     pub(crate) scratch_text: TextDraft,
@@ -155,6 +160,7 @@ impl Default for Ui {
             multi_selected: HashSet::new(),
             account_menu: SelectState::default(),
             detail_cat_menu: SelectState::default(),
+            detail_cat_row: None,
             detail_cat: None,
             detail_debt_menu: SelectState::default(),
             remember_keys: HashSet::new(),
@@ -176,6 +182,8 @@ impl Default for Ui {
             recheck: None,
             last_post: None,
             last_post_unread: 0,
+            draft_synced_rev: None,
+            draft_synced_today: None,
             scratch_select: SelectState::default(),
             scratch_text: TextDraft::default(),
         }
@@ -210,8 +218,16 @@ impl App {
         let Some(draft) = self.data.import.draft.as_ref() else {
             self.import.selected = None;
             self.import.detail_open = false;
+            self.import.detail_cat_row = None;
+            self.import.detail_cat = None;
             return;
         };
+        // Reset account filter when its last file was removed from the draft.
+        if let Some(acct) = self.import.filter.account
+            && !draft.files.iter().any(|f| f.source_account == acct)
+        {
+            self.import.filter.account = None;
+        }
         let visible = draft.filtered_rows(&self.import.filter);
         let still_there = self.import.selected.is_some_and(|id| visible.iter().any(|r| r.id == id));
         if !still_there {
@@ -224,16 +240,22 @@ impl App {
             self.import.detail_open = pick.is_some();
         }
         if let Some(id) = self.import.selected {
-            self.import.detail_cat = self
-                .data
-                .import
-                .draft
-                .as_ref()
-                .and_then(|d| d.row(id))
-                .and_then(|r| copy::default_category_for_row(self, r));
+            if self.import.detail_cat_row != Some(id) {
+                self.import.detail_cat_row = Some(id);
+                self.import.detail_cat = self
+                    .data
+                    .import
+                    .draft
+                    .as_ref()
+                    .and_then(|d| d.row(id))
+                    .and_then(|r| copy::default_category_for_row(self, r));
+            }
             if self.import.table.selected_len() <= 1 {
                 self.import.table.select(copy::row_key(id));
             }
+        } else {
+            self.import.detail_cat_row = None;
+            self.import.detail_cat = None;
         }
         self.sync_detail_tags();
     }

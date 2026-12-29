@@ -117,6 +117,8 @@ pub struct App {
     pub(crate) store: Option<Store>,
     waker: Option<rune::Waker>,
     dirty: bool,
+    /// Incremented on every document mutation or book open so views can tell when `data` changed.
+    pub(crate) data_revision: u64,
     /// The store's error as last shown, so a poll only redraws when it changes.
     pub(crate) save_error: Option<String>,
     pub(crate) exit: crate::exit::Exit,
@@ -169,6 +171,7 @@ impl App {
             store,
             waker: None,
             dirty: false,
+            data_revision: 0,
             save_error: None,
             exit: Default::default(),
             shown: None,
@@ -262,6 +265,7 @@ impl App {
             return f(&mut scratch);
         }
         self.dirty = true;
+        self.data_revision = self.data_revision.wrapping_add(1);
         f(&mut self.data)
     }
 
@@ -390,6 +394,16 @@ impl App {
             && self.books.locked.is_none()
         {
             changed |= self.run_due_schedules();
+        }
+        if self.route == Route::Expenses
+            && !self.import.open
+            && self.expenses.view == crate::expenses::View::Spending
+            && self.data.import.draft.is_some()
+            && (self.import.draft_synced_rev != Some(self.data_revision)
+                || self.import.draft_synced_today != Some(self.today))
+        {
+            self.recompute_import_draft();
+            changed = true;
         }
         // A switch may have left the new book's edits (none) or a reply's edits to hand over.
         self.send_save();
