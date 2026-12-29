@@ -49,7 +49,18 @@ pub fn runtime(app: App) -> Runtime<App> {
 /// [`runtime`] on the heap, for a test that makes many of them. Unoptimised code gives each one
 /// its own place on the stack (some 150 KB with its temporaries), and a test's thread has 2 MB.
 pub fn boxed_runtime(app: App) -> Box<Runtime<App>> {
-    Box::new(runtime(app))
+    boxed_runtime_at(app, crate::shell::WINDOW_SIZE)
+}
+
+/// [`boxed_runtime`] at a custom window `size`.
+pub fn boxed_runtime_at(app: App, size: (f32, f32)) -> Box<Runtime<App>> {
+    let mut rt = Box::new(
+        crate::rune_app()
+            .init(move || app)
+            .headless_runtime(size, Env::new(false, 1.0)),
+    );
+    rt.set_strict_keys(true);
+    rt
 }
 
 pub fn runtime_with(app: App, dark: bool) -> Runtime<App> {

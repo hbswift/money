@@ -25,7 +25,7 @@ fn unlock(rt: &mut Runtime<App>, password: &'static str) {
 
 /// "Quits" and opens the app again at `now`, carrying this Mac's preferences over (which
 /// books the Touch ID offer has been made for), as the real app's do.
-fn relaunch(rt: Runtime<App>, dir: &TempDir, vault: &Vault, now: u64) -> Runtime<App> {
+fn relaunch(rt: Box<Runtime<App>>, dir: &TempDir, vault: &Vault, now: u64) -> Box<Runtime<App>> {
     let asked = rt.state.books.touch_id_asked.clone();
     drop(rt);
     vault.set_now(now);

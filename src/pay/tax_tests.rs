@@ -9,17 +9,16 @@ use super::shown;
 use crate::app::{App, Route};
 use crate::model::tax_tables::Filing;
 use crate::model::{Data, Money, demo, demo_more};
-use crate::testutil::{TempDir, frames, node, press, runtime, saved, settle, shows_text, start, store, type_text};
+use crate::testutil::{TempDir, boxed_runtime_at, frames, node, press, runtime, saved, settle, shows_text, start, store, type_text};
 
-fn tall(app: App) -> Runtime<App> {
-    let mut rt = crate::rune_app().init(move || app).headless_runtime((1180.0, 1900.0), rune::Env::new(false, 1.0));
-    rt.set_strict_keys(true);
+fn tall(app: App) -> Box<Runtime<App>> {
+    let mut rt = boxed_runtime_at(app, (1180.0, 1900.0));
     rt.frame(0.0);
     rt
 }
 
 /// The scene `name`, on a window tall enough to show the whole page.
-fn scene(name: &str) -> Runtime<App> {
+fn scene(name: &str) -> Box<Runtime<App>> {
     let mut app = App::scene(Data::new_file(), Route::Pay);
     let build = super::SCENES.iter().find(|(n, _)| *n == name).map(|(_, f)| *f).unwrap_or_else(|| panic!("no scene {name}"));
     build(&mut app);

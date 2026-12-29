@@ -12,7 +12,7 @@ use crate::view_prefs::ViewPrefs;
 
 /// Quits, and gives `vault` as the next launch has it: with the blocks read back from the
 /// preferences file.
-fn quit(mut rt: Runtime<App>, vault: &Vault, closing_the_window: bool) -> Vault {
+fn quit(mut rt: Box<Runtime<App>>, vault: &Vault, closing_the_window: bool) -> Vault {
     if closing_the_window {
         assert_eq!(rt.request_close(), CloseResponse::Close);
     } else {
