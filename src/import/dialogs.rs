@@ -248,8 +248,9 @@ fn errors_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     if !s.import.errors_open {
         return;
     }
-    let last = s.import.row_errors.len().saturating_sub(1);
-    let rows = s.import.row_errors.iter().enumerate().map(|(i, err)| {
+    let errs = s.data.import.draft.as_ref().map_or_else(Vec::new, |d| d.row_errors());
+    let last = errs.len().saturating_sub(1);
+    let rows = errs.iter().enumerate().map(|(i, err)| {
         let line = row()
             .key(format!("import/errors/row-{i}"))
             .w_full()
@@ -288,7 +289,7 @@ fn errors_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
                 .key("import/errors/done"),
         );
 
-    Dialog::new("import/errors", format!("{} couldn\u{2019}t be read", plural(s.import.row_errors.len(), "row")))
+    Dialog::new("import/errors", format!("{} couldn\u{2019}t be read", plural(errs.len(), "row")))
         .open(true)
         .width(560.0)
         .fit()
@@ -401,7 +402,6 @@ fn discard_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             s.import.picker = None;
             s.import.mapping = None;
             s.import.post_dialog = None;
-            s.import.row_errors.clear();
             let _ = s.discard_import_draft();
         }),
     )

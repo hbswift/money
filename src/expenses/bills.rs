@@ -104,16 +104,22 @@ pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &crate::model::
         }
     };
     let strip = crate::import::draft_strip(s, k);
-    let lower = |gap: f32| {
-        let body = col().key("expenses/lower").w_full().gap(gap).children(strip.clone());
-        if beside { body } else { body.mt(3.0).pt(19.0).border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base) }
+    let lower = |gap: f32, head: El, body: El| {
+        let list = col().w_full().gap(gap).child(head).child(body);
+        if let Some(st) = strip.clone() {
+            let wrap = col().key("expenses/lower").w_full().gap(ui::SECTION_PAD).child(st).child(list);
+            if beside { wrap } else { wrap.mt(3.0).pt(ui::SECTION_PAD).border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base) }
+        } else {
+            let wrap = col().key("expenses/lower").w_full().child(list);
+            if beside { wrap } else { wrap.mt(3.0).pt(19.0).border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base) }
+        }
     };
     if ui.payees_tab {
         let ranking = super::payees::ranking(s, d, w);
         let count = text(super::payees::count_words(&ranking)).font(k.ty.small).color(k.c.text_muted).single_line();
         let head = lay(Some(count), None, vec![filter(s, d, k, layer, w), super::payees::search(s, k)]);
         let body = super::payees::list(s, d, k, w, ranking, width, layout);
-        return lower(13.0).child(head).child(body);
+        return lower(13.0, head, body);
     }
     let (head, body) = if ui.grid_tab {
         (lay(None, None, tags.into_iter().collect()), super::tables::grid(s, d, k, w, width, layout))
@@ -167,7 +173,7 @@ pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &crate::model::
         if current.is_none() || under { hint = hint.child(actions(k, current)); }
         (head, list.child(hint))
     };
-    lower(10.0).child(head).child(body)
+    lower(10.0, head, body)
 }
 
 /// What the list's controls take on one line beside the charts (the kit's button and field

@@ -82,9 +82,14 @@ Both are disabled in a read-only newer-format book and refused while a book is l
   (with plain-word charge direction) or separate Money out / Money in columns, optional
   Category, and Date order only when the values allow more than one order, with a live
   three-row preview. The mapping is remembered per book; Back keeps the file selection, and
-  Cancel or Escape creates no accounts, mappings or drafts. Each file shows its bank/account,
-  row count, sample transaction as it will be read, any unreadable-row errors, and an inline
-  account confirmation when ambiguous.
+  Cancel or Escape creates no accounts, mappings or drafts. Each new file shows its bank/account
+  control filled in with Money's suggestion, row count, sample transaction as it will be read,
+  and any unreadable-row errors. Files in one picker with the same kind, layout and last four
+  digits (or none) propose one shared new account (and any file can join another file's pending
+  new account or split into its own) so overlapping files of a new account collapse cleanly. An
+  account whose known last-four digits differ from the file name's digits is never suggested;
+  matches resting only on layout or kind (without digits or overlapping handled rows) pre-fill
+  the account and ask for explicit confirmation before continuing.
 - **Import transactions (review page):** a screen of its own reached from Expenses (`‹ Expenses`
   returns keeping the draft saved in the book), with `{n} files` and `Rules` in the toolbar, a
   fixed view row (**Transactions** and **Merchants**) with an account filter at its trailing
@@ -93,13 +98,15 @@ Both are disabled in a read-only newer-format book and refused while a book is l
   `Income to add`, `Save draft`, `Next to review`, and `Review and post`, disabled with a
   reason while anything is `To review` or nothing new can post). On `Layout::wide()` windows
   (≥ 1850 pt), Transactions places the row detail card beside the table as a right-hand
-  inspector; smaller windows pin it beneath the table (and compact its spacing at 860×560).
+  inspector; smaller windows pin it beneath the table (keeping header and action buttons pinned
+  while only the fields scroll on short windows like 860×560).
 - **Reviewing rows & bulk actions:** purchases and refunds start `Ready` when matched by a
   saved merchant rule or bank category, or `To review` (`Confirm`, `Compare`, `Income?`).
-  Selecting a row opens its detail card with original bank description, explanation, `Pays debt`
-  (checking/savings bills only), tag chips (`TagsDraft`), category picker, `Remember in {book}`
-  as an explicit separate checkbox, and `Just this one` / `Apply to {n} in view` when multiple
-  rows share the merchant in view. Shift/Command clicks and keyboard selection open a quiet
+  Selecting a row opens its detail card with original bank description, explanation, and aligned
+  label/value rows: `Category` (with `Remember in {book}` beside it as an explicit separate
+  checkbox), `Pays debt` (shown only for checking/savings rows, or rows that already have or
+  are suggested a debt), and `Tags` chip input (`TagsDraft`), plus pinned actions (`Just this
+  one` / `Apply to {n} in view` when multiple rows share the merchant in view). Shift/Command clicks and keyboard selection open a quiet
   multi-row bar for category, tags (applied only to purchase/refund rows; deposits never take
   tags) and `Skip`. Possible duplicates (`Compare`) show all matching bills in the book with
   `Use existing` or `Add separately`; deposits (`Income?`) match existing receipts, held
@@ -112,10 +119,12 @@ Both are disabled in a read-only newer-format book and refused while a book is l
   lets any rule be removed. Escape steps back one layer at a time (tag list, field focus,
   multi-select, detail card, status filter, account filter, then back to Expenses keeping the
   draft).
-- **Row errors, drafts & posting:** unreadable CSV rows show a warning banner with `View errors`
-  (file, line, column, reason), and posting notes how many rows couldn't be read. **Save draft**
-  keeps the draft and every decision in the book across restarts and shows a **Saved draft**
-  strip above Spending's bill list (`Resume review` or confirmed `Discard`). **Review and post**
+- **Row errors, drafts & posting:** unreadable CSV rows are stored with their file in the
+  draft (`line`, `field`, `reason` — never raw cell contents) so the warning banner, `View
+  errors` list, and posting note survive a restart and disappear if that file is removed. **Save
+  draft** keeps the draft and every decision in the book across restarts and shows a **Saved
+  draft** strip above Spending's bill list (`Resume review` or confirmed `Discard`). **Review
+  and post**
   lists exact counts and totals (`bills`, `refunds`, `Change in spending`, `Income`, `skipped`,
   `merchant rules to save`), any scheduled payments it will record or settle, and any hand-typed
   **Saved vs grew** entries that linked debt bills will replace (worded via `link_question` so

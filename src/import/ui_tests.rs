@@ -340,7 +340,7 @@ fn read_only_and_locked_books_refuse_import_and_5000_rows_render_cleanly() {
         })
         .collect();
     data.start_or_add_import_draft(
-        vec![FileInput { name: "Large.csv".into(), source_account: accts[0], rows }],
+        vec![FileInput { name: "Large.csv".into(), source_account: accts[0], rows, errors: vec![] }],
         super::scene_data::day(11, 20),
     );
     let mut app = App::scene(data, Route::Expenses);

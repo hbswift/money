@@ -89,8 +89,9 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         .pt(crate::ui::PAGE_TOP)
         .child(stat_bar(s, k, counts));
 
-    if !s.import.row_errors.is_empty() {
-        center = center.child(row_errors_banner(k, s.import.row_errors.len()));
+    let err_count = draft.row_error_count();
+    if err_count > 0 {
+        center = center.child(row_errors_banner(k, err_count));
     }
     if let Some(recheck) = &s.import.recheck {
         center = center.child(recheck_banner(k, &recheck.changes));
@@ -178,7 +179,7 @@ fn account_filter(s: &App, k: &Kit, layer: &mut Vec<El>, draft: &ImportReview) -
     let cur = s.import.filter.account.map_or_else(|| "all".to_owned(), |a| a.0.to_string());
     let mut look = k.clone();
     look.c.text_base = k.c.text_muted;
-    Select::options("import/account-filter", &opts)
+    let sel = Select::options("import/account-filter", &opts)
         .label("Filter by account")
         .current(Some(&cur))
         .open_state(&s.import.account_menu, |s: &mut App| &mut s.import.account_menu)
@@ -187,7 +188,8 @@ fn account_filter(s: &App, k: &Kit, layer: &mut Vec<El>, draft: &ImportReview) -
             s.sync_import_selection();
         })
         .build(&look, layer)
-        .max_w(200.0)
+        .max_w(200.0);
+    row().h(30.0).items_center().mr(-4.0).child(sel)
 }
 
 fn stat_bar(s: &App, k: &Kit, counts: crate::model::csv_import::StatusCounts) -> El {
@@ -207,9 +209,7 @@ fn stat_bar(s: &App, k: &Kit, counts: crate::model::csv_import::StatusCounts) ->
         };
         let btn = col()
             .key(key)
-            .grow(1.0)
-            .w(0.0)
-            .min_w(0.0)
+            .w_full()
             .pl(if i == 0 { 0.0 } else { 16.0 })
             .pb(10.0)
             .gap(2.0)
@@ -219,8 +219,8 @@ fn stat_bar(s: &App, k: &Kit, counts: crate::model::csv_import::StatusCounts) ->
             .role("button")
             .label(format!("{title}, {n}"))
             .border_sides(
-                [0.0, 0.0, if active { 2.0 } else { 0.0 }, if i == 0 { 0.0 } else { 1.0 }],
-                if active { k.c.text_accent } else { k.c.border_weak },
+                [0.0, 0.0, if active { 2.0 } else { 0.0 }, 0.0],
+                k.c.text_accent,
             )
             .on_press(move |s: &mut App, _: &mut Tx| {
                 s.import.filter.bucket = bucket;
@@ -239,7 +239,16 @@ fn stat_bar(s: &App, k: &Kit, counts: crate::model::csv_import::StatusCounts) ->
                     .color(num_color)
                     .single_line(),
             );
-        k.focus_ring(btn, 2.0, 1.0)
+        let slot = col()
+            .grow(1.0)
+            .w(0.0)
+            .min_w(0.0)
+            .child(k.focus_ring(btn, 2.0, 1.0));
+        if i == 0 {
+            slot
+        } else {
+            slot.border_sides([0.0, 0.0, 0.0, 1.0], k.c.border_weak)
+        }
     });
     row()
         .key("import/stats")
@@ -429,7 +438,7 @@ fn footer(s: &App, k: &Kit, preview: &crate::model::csv_import::PostingPreview, 
         .child(save_draft.build(k).key("import/footer/save-draft"));
     if preview.to_review > 0 {
         let mut next_btn = buttons::secondary("Next to review")
-            .icon(&icons::ARROW_RIGHT)
+            .trailing_with(|color| icon(&icons::ARROW_RIGHT, 14.0).color(color))
             .on_press(|s: &mut App, tx: &mut Tx| s.jump_next_to_review(tx));
         if narrow {
             next_btn = next_btn.control_size(rune_kit::ControlSize::Small);

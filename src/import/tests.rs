@@ -145,23 +145,19 @@ fn worked_example_files(accounts: [SourceAccountId; 4], today: Date) -> Vec<File
         FileInput {
             name: "Chase4821_Activity.csv".into(),
             source_account: chase,
-            rows: parse_builtin("Chase4821_Activity.csv", &t_chase, BuiltinLayout::ChaseCredit, "$", today).rows,
-        },
+            rows: parse_builtin("Chase4821_Activity.csv", &t_chase, BuiltinLayout::ChaseCredit, "$", today).rows, errors: vec![] },
         FileInput {
             name: "Amex3102_Activity.csv".into(),
             source_account: amex,
-            rows: parse_builtin("Amex3102_Activity.csv", &t_amex, BuiltinLayout::AmexCredit, "$", today).rows,
-        },
+            rows: parse_builtin("Amex3102_Activity.csv", &t_amex, BuiltinLayout::AmexCredit, "$", today).rows, errors: vec![] },
         FileInput {
             name: "360Checking0526.csv".into(),
             source_account: checking,
-            rows: parse_mapped("360Checking0526.csv", &t_chk, &cap_one_map, "$", today).unwrap().rows,
-        },
+            rows: parse_mapped("360Checking0526.csv", &t_chk, &cap_one_map, "$", today).unwrap().rows, errors: vec![] },
         FileInput {
             name: "360Savings0874.csv".into(),
             source_account: savings,
-            rows: parse_mapped("360Savings0874.csv", &t_sav, &cap_one_map, "$", today).unwrap().rows,
-        },
+            rows: parse_mapped("360Savings0874.csv", &t_sav, &cap_one_map, "$", today).unwrap().rows, errors: vec![] },
     ]
 }
 
@@ -268,8 +264,7 @@ fn worked_example_posts_to_the_cent_survives_quit_and_reimport_adds_nothing() {
     app.start_or_add_import_draft(vec![FileInput {
         name: "Chase4821_next.csv".into(),
         source_account: accounts[0],
-        rows: next_rows,
-    }])
+        rows: next_rows, errors: vec![] }])
     .unwrap();
     let PostResult::Posted(out2) = app.post_import_draft(&[]).unwrap() else {
         panic!("expected post of single new row");
@@ -358,7 +353,7 @@ fn deleted_and_edited_posted_bills_stay_remembered_and_deleted_can_be_added_back
         ParsedRow { line: 2, date: d(2026, 11, 5), payee: "Corner Shop".into(), original_description: "CORNER SHOP".into(), amount: cents(1945), bank_category: None, statement_kind: StatementKind::Purchase },
         ParsedRow { line: 3, date: d(2026, 11, 6), payee: "Harbor Mart".into(), original_description: "HARBOR MART".into(), amount: cents(2510), bank_category: None, statement_kind: StatementKind::Purchase },
     ];
-    app.start_or_add_import_draft(vec![FileInput { name: "card.csv".into(), source_account: acct, rows: rows.clone() }]).unwrap();
+    app.start_or_add_import_draft(vec![FileInput { name: "card.csv".into(), source_account: acct, rows: rows.clone(), errors: vec![] }]).unwrap();
     let ids: Vec<_> = app.import_draft().unwrap().rows.iter().map(|r| r.id).collect();
     app.step_import_draft(ReviewAction::SetCategoryRows { rows: ids, category: groceries }).unwrap();
     let PostResult::Posted(out) = app.post_import_draft(&[]).unwrap() else { panic!("expected post") };
@@ -372,7 +367,7 @@ fn deleted_and_edited_posted_bills_stay_remembered_and_deleted_can_be_added_back
     });
 
     // Reimporting the same file skips both as AlreadyImported, and b2's row can be added back.
-    app.start_or_add_import_draft(vec![FileInput { name: "card.csv".into(), source_account: acct, rows }]).unwrap();
+    app.start_or_add_import_draft(vec![FileInput { name: "card.csv".into(), source_account: acct, rows, errors: vec![] }]).unwrap();
     let draft = app.import_draft().unwrap();
     assert!(matches!(draft.rows[0].state, RowState::Skipped(SkipReason::AlreadyImported { .. })));
     assert!(matches!(draft.rows[1].state, RowState::Skipped(SkipReason::AlreadyImported { .. })));
@@ -418,7 +413,7 @@ fn scheduled_paycheck_matched_in_import_counts_once_and_debt_link_replaces_paid_
         ParsedRow { line: 2, date: d(2026, 11, 19), payee: "Northstar Studio".into(), original_description: "NORTHSTAR STUDIO PAYROLL".into(), amount: cents(-284281), bank_category: None, statement_kind: StatementKind::Deposit },
         ParsedRow { line: 3, date: d(2026, 11, 15), payee: "Cedar Mortgage".into(), original_description: "CEDAR MORTGAGE ACH".into(), amount: cents(182000), bank_category: None, statement_kind: StatementKind::Unknown },
     ];
-    app.start_or_add_import_draft(vec![FileInput { name: "chk.csv".into(), source_account: chk, rows: rows.clone() }]).unwrap();
+    app.start_or_add_import_draft(vec![FileInput { name: "chk.csv".into(), source_account: chk, rows: rows.clone(), errors: vec![] }]).unwrap();
     let pay_row = app.import_draft().unwrap().rows[0].id;
     let mort_row = app.import_draft().unwrap().rows[1].id;
     app.step_import_draft(ReviewAction::UseScheduledIncome { row: pay_row, schedule: sched_id, nominal: d(2026, 11, 20) }).unwrap();
@@ -440,7 +435,7 @@ fn scheduled_paycheck_matched_in_import_counts_once_and_debt_link_replaces_paid_
     assert_eq!(app.data.receipts[0].amount, cents(284281));
 
     // Reimporting the checking file skips both rows as AlreadyImported.
-    app.start_or_add_import_draft(vec![FileInput { name: "chk.csv".into(), source_account: chk, rows }]).unwrap();
+    app.start_or_add_import_draft(vec![FileInput { name: "chk.csv".into(), source_account: chk, rows, errors: vec![] }]).unwrap();
     assert_eq!(app.import_draft().unwrap().counts(None).skipped, 2);
     assert_eq!(app.import_draft().unwrap().rows[0].state.bucket(), RowBucket::Skipped);
 }

@@ -95,6 +95,40 @@ fn read_one_csv(path: PathBuf) -> ReadFileOutcome {
     ReadFileOutcome { path, file_name, result }
 }
 
+/// Identifier for a staged new source account inside [`PickerState`] (not yet saved in the book).
+pub type PendingAccountId = u64;
+
+/// A new source account staged inside [`PickerState`], shared by files with the same kind,
+/// layout and last-four digits (or none) until the user enters Review.
+#[derive(Clone, Debug)]
+pub struct PendingAccount {
+    pub id: PendingAccountId,
+    pub name: TextDraft,
+    pub kind: SourceKind,
+    pub last_four: Option<String>,
+    pub layout: Option<BuiltinLayout>,
+    pub kind_menu: SelectState,
+}
+
+impl PendingAccount {
+    pub fn display_label(&self) -> String {
+        let name = self.name.edit.text.trim();
+        let base = if name.is_empty() { "New account" } else { name };
+        match &self.last_four {
+            Some(d) if !d.is_empty() => format!("{base} \u{2022}{d}"),
+            _ => base.to_owned(),
+        }
+    }
+}
+
+/// Which source account a staged file in the picker points to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileAccount {
+    Existing(SourceAccountId),
+    Pending(PendingAccountId),
+    Unassigned,
+}
+
 /// One CSV file staged in the Choose CSV files dialog (either already in the draft or newly read).
 #[derive(Clone, Debug)]
 pub struct StagedFile {
@@ -106,57 +140,29 @@ pub struct StagedFile {
     pub detected: Option<DetectedLayout>,
     pub parse_result: Option<ParseResult>,
     pub file_error: Option<String>,
-    pub source_account: Option<SourceAccountId>,
+    pub account: FileAccount,
+    /// True once matched confidently (by digits or overlapping rows) or confirmed by the user.
+    pub account_confirmed: bool,
     pub suggested_candidates: Vec<SourceAccountId>,
-    pub creating_account: bool,
-    pub new_account_name: TextDraft,
-    pub new_account_kind: SourceKind,
-    pub new_account_last_four: Option<String>,
+    pub default_kind: SourceKind,
+    pub default_name: String,
+    pub file_last_four: Option<String>,
     pub account_menu: SelectState,
-    pub kind_menu: SelectState,
 }
 
 impl StagedFile {
-    pub fn from_read(
-        id: u64,
-        outcome: ReadFileOutcome,
-        data: &Data,
-        pending: &HashMap<LayoutSignature, ColumnMapping>,
-        today: Date,
-    ) -> StagedFile {
-        let hints = hints_from_filename(&outcome.file_name);
-        let (table, detected, file_error) = match outcome.result {
-            Ok(f) => (Some(f.table), Some(f.detected), None),
-            Err(e) => (None, None, Some(e.to_string())),
-        };
-        let default_kind = match &detected {
-            Some(DetectedLayout::Builtin(b)) => b.source_kind(),
-            _ => hints.kind.unwrap_or(SourceKind::Checking),
-        };
-        let default_name = default_account_name(&outcome.file_name, detected.as_ref(), default_kind);
-        let mut staged = StagedFile {
-            id,
-            existing_file_id: None,
-            file_name: outcome.file_name,
-            included: file_error.is_none(),
-            table,
-            detected,
-            parse_result: None,
-            file_error,
-            source_account: None,
-            suggested_candidates: Vec::new(),
-            creating_account: false,
-            new_account_name: TextDraft::new(&default_name),
-            new_account_kind: default_kind,
-            new_account_last_four: hints.last_four,
-            account_menu: SelectState::default(),
-            kind_menu: SelectState::default(),
-        };
-        staged.reparse(data, pending, today);
-        staged
-    }
-
     pub fn from_draft_file(id: u64, file: &crate::model::csv_import::ImportFile) -> StagedFile {
+        let errors: Vec<crate::model::csv_import::RowError> = file
+            .errors
+            .iter()
+            .map(|e| crate::model::csv_import::RowError {
+                file: file.name.clone(),
+                line: e.line,
+                field: e.field.clone(),
+                reason: e.reason.clone(),
+            })
+            .collect();
+        let error_rows = errors.len();
         StagedFile {
             id,
             existing_file_id: Some(file.id),
@@ -166,19 +172,18 @@ impl StagedFile {
             detected: None,
             parse_result: Some(ParseResult {
                 rows: file.rows.clone(),
-                errors: Vec::new(),
-                total_rows: file.rows.len(),
-                error_rows: 0,
+                errors,
+                total_rows: file.rows.len() + error_rows,
+                error_rows,
             }),
             file_error: None,
-            source_account: Some(file.source_account),
+            account: FileAccount::Existing(file.source_account),
+            account_confirmed: true,
             suggested_candidates: Vec::new(),
-            creating_account: false,
-            new_account_name: TextDraft::default(),
-            new_account_kind: SourceKind::CreditCard,
-            new_account_last_four: None,
+            default_kind: SourceKind::CreditCard,
+            default_name: String::new(),
+            file_last_four: None,
             account_menu: SelectState::default(),
-            kind_menu: SelectState::default(),
         }
     }
 
@@ -215,48 +220,12 @@ impl StagedFile {
         self.parse_result.as_ref().map_or(0, |p| p.error_rows)
     }
 
-    pub fn reparse(&mut self, data: &Data, pending: &HashMap<LayoutSignature, ColumnMapping>, today: Date) {
-        if self.existing_file_id.is_some() || self.file_error.is_some() {
-            return;
-        }
-        let Some(table) = &self.table else { return };
-        let sym = data.symbol();
-        self.parse_result = match &self.detected {
-            Some(DetectedLayout::Builtin(layout)) => Some(parse_builtin(&self.file_name, table, *layout, sym, today)),
-            Some(DetectedLayout::Unfamiliar { signature }) => {
-                let mapping = pending.get(signature).or_else(|| data.column_mapping(signature));
-                mapping.and_then(|m| parse_mapped(&self.file_name, table, m, sym, today).ok())
-            }
-            None => None,
-        };
-        if self.source_account.is_none() && !self.creating_account {
-            let rows = self.parse_result.as_ref().map_or(&[][..], |p| p.rows.as_slice());
-            match suggest_source_account(
-                &data.import.source_accounts,
-                &data.import.handled,
-                &self.file_name,
-                self.builtin_layout(),
-                rows,
-            ) {
-                SourceAccountSuggestion::Matched(id) => {
-                    self.source_account = Some(id);
-                    self.suggested_candidates.clear();
-                }
-                SourceAccountSuggestion::Ambiguous(ids) => {
-                    self.source_account = None;
-                    self.suggested_candidates = ids;
-                }
-                SourceAccountSuggestion::None => {
-                    self.source_account = None;
-                    self.suggested_candidates.clear();
-                    self.creating_account = true;
-                }
-            }
-        }
+    pub fn needs_account_choice(&self) -> bool {
+        self.file_error.is_none() && matches!(self.account, FileAccount::Unassigned)
     }
 
-    pub fn account_ambiguous(&self) -> bool {
-        self.file_error.is_none() && self.source_account.is_none() && !self.creating_account
+    pub fn needs_account_confirmation(&self) -> bool {
+        self.file_error.is_none() && !self.account_confirmed
     }
 }
 
@@ -268,8 +237,10 @@ pub struct PickerState {
     pub selected: Option<u64>,
     pub reading: bool,
     pub pending_mappings: HashMap<LayoutSignature, ColumnMapping>,
+    pub pending_accounts: Vec<PendingAccount>,
     pub error: Option<String>,
     pub next_id: u64,
+    pub next_pending_account_id: u64,
     pub reading_epoch: u64,
 }
 
@@ -277,6 +248,163 @@ impl PickerState {
     pub fn alloc_id(&mut self) -> u64 {
         self.next_id = self.next_id.saturating_add(1).max(1);
         self.next_id
+    }
+
+    fn alloc_pending_account_id(&mut self) -> PendingAccountId {
+        self.next_pending_account_id = self.next_pending_account_id.saturating_add(1).max(1);
+        self.next_pending_account_id
+    }
+
+    pub fn pending_account(&self, id: PendingAccountId) -> Option<&PendingAccount> {
+        self.pending_accounts.iter().find(|a| a.id == id)
+    }
+
+    pub fn pending_account_mut(&mut self, id: PendingAccountId) -> Option<&mut PendingAccount> {
+        self.pending_accounts.iter_mut().find(|a| a.id == id)
+    }
+
+    /// Finds an existing staged pending account with the same kind, layout and last four digits
+    /// (or none), or creates a new shared one.
+    pub fn find_or_create_pending_account(
+        &mut self,
+        name: &str,
+        kind: SourceKind,
+        last_four: Option<String>,
+        layout: Option<BuiltinLayout>,
+    ) -> PendingAccountId {
+        if let Some(existing) = self
+            .pending_accounts
+            .iter()
+            .find(|a| a.kind == kind && a.layout == layout && a.last_four == last_four)
+        {
+            return existing.id;
+        }
+        self.create_separate_pending_account(name, kind, last_four, layout)
+    }
+
+    /// Always creates a distinct new pending account (e.g. when a file explicitly splits off into
+    /// its own account).
+    pub fn create_separate_pending_account(
+        &mut self,
+        name: &str,
+        kind: SourceKind,
+        last_four: Option<String>,
+        layout: Option<BuiltinLayout>,
+    ) -> PendingAccountId {
+        let id = self.alloc_pending_account_id();
+        self.pending_accounts.push(PendingAccount {
+            id,
+            name: TextDraft::new(name),
+            kind,
+            last_four,
+            layout,
+            kind_menu: SelectState::default(),
+        });
+        id
+    }
+
+    /// Stages one read CSV outcome into this picker, parsing rows and assigning or proposing its
+    /// source account (sharing one pending new account across files of the same new account).
+    pub fn stage_read_outcome(&mut self, outcome: ReadFileOutcome, data: &Data, today: Date) -> u64 {
+        let id = self.alloc_id();
+        let hints = hints_from_filename(&outcome.file_name);
+        let (table, detected, file_error) = match outcome.result {
+            Ok(f) => (Some(f.table), Some(f.detected), None),
+            Err(e) => (None, None, Some(e.to_string())),
+        };
+        let default_kind = match &detected {
+            Some(DetectedLayout::Builtin(b)) => b.source_kind(),
+            _ => hints.kind.unwrap_or(SourceKind::Checking),
+        };
+        let default_name = default_account_name(&outcome.file_name, detected.as_ref(), default_kind);
+        let staged = StagedFile {
+            id,
+            existing_file_id: None,
+            file_name: outcome.file_name,
+            included: file_error.is_none(),
+            table,
+            detected,
+            parse_result: None,
+            file_error,
+            account: FileAccount::Unassigned,
+            account_confirmed: false,
+            suggested_candidates: Vec::new(),
+            default_kind,
+            default_name,
+            file_last_four: hints.last_four,
+            account_menu: SelectState::default(),
+        };
+        self.files.push(staged);
+        self.reparse_file(id, data, today);
+        id
+    }
+
+    /// Reparses one staged file using saved/pending mappings and updates its account suggestion
+    /// when not yet assigned or confirmed.
+    pub fn reparse_file(&mut self, file_id: u64, data: &Data, today: Date) {
+        let Some(pos) = self.files.iter().position(|f| f.id == file_id) else { return };
+        if self.files[pos].existing_file_id.is_some() || self.files[pos].file_error.is_some() {
+            return;
+        }
+        let Some(table) = self.files[pos].table.as_ref() else { return };
+        let sym = data.symbol();
+        let parsed = match &self.files[pos].detected {
+            Some(DetectedLayout::Builtin(layout)) => {
+                Some(parse_builtin(&self.files[pos].file_name, table, *layout, sym, today))
+            }
+            Some(DetectedLayout::Unfamiliar { signature }) => {
+                let mapping = self.pending_mappings.get(signature).or_else(|| data.column_mapping(signature));
+                mapping.and_then(|m| parse_mapped(&self.files[pos].file_name, table, m, sym, today).ok())
+            }
+            None => None,
+        };
+        self.files[pos].parse_result = parsed;
+
+        if matches!(self.files[pos].account, FileAccount::Unassigned) || !self.files[pos].account_confirmed {
+            let file_name = self.files[pos].file_name.clone();
+            let layout = self.files[pos].builtin_layout();
+            let default_kind = self.files[pos].default_kind;
+            let default_name = self.files[pos].default_name.clone();
+            let last_four = self.files[pos].file_last_four.clone();
+            let suggestion = {
+                let rows = self.files[pos].parse_result.as_ref().map_or(&[][..], |p| p.rows.as_slice());
+                suggest_source_account(
+                    &data.import.source_accounts,
+                    &data.import.handled,
+                    &file_name,
+                    layout,
+                    rows,
+                )
+            };
+            match suggestion {
+                SourceAccountSuggestion::Matched(id) => {
+                    self.files[pos].account = FileAccount::Existing(id);
+                    self.files[pos].account_confirmed = true;
+                    self.files[pos].suggested_candidates.clear();
+                }
+                SourceAccountSuggestion::NeedsConfirmation(id) => {
+                    self.files[pos].account = FileAccount::Existing(id);
+                    self.files[pos].account_confirmed = false;
+                    self.files[pos].suggested_candidates = vec![id];
+                }
+                SourceAccountSuggestion::Ambiguous(ids) => {
+                    self.files[pos].account = FileAccount::Unassigned;
+                    self.files[pos].account_confirmed = false;
+                    self.files[pos].suggested_candidates = ids;
+                }
+                SourceAccountSuggestion::None => {
+                    let pid = self.find_or_create_pending_account(
+                        &default_name,
+                        default_kind,
+                        last_four,
+                        layout,
+                    );
+                    self.files[pos].account = FileAccount::Pending(pid);
+                    self.files[pos].account_confirmed = true;
+                    self.files[pos].suggested_candidates.clear();
+                }
+            }
+        }
     }
 
     pub fn selected_file(&self) -> Option<&StagedFile> {

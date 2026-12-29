@@ -177,23 +177,19 @@ fn issue_worked_example_matches_exact_counts_and_penny_totals() {
             FileInput {
                 name: "Chase4821_Activity.csv".into(),
                 source_account: chase_acct,
-                rows: chase_parsed.rows,
-            },
+                rows: chase_parsed.rows, errors: vec![] },
             FileInput {
                 name: "Amex3102_Activity.csv".into(),
                 source_account: amex_acct,
-                rows: amex_parsed.rows,
-            },
+                rows: amex_parsed.rows, errors: vec![] },
             FileInput {
                 name: "360Checking0526.csv".into(),
                 source_account: checking_acct,
-                rows: checking_parsed.rows,
-            },
+                rows: checking_parsed.rows, errors: vec![] },
             FileInput {
                 name: "360Savings0874.csv".into(),
                 source_account: savings_acct,
-                rows: savings_parsed.rows,
-            },
+                rows: savings_parsed.rows, errors: vec![] },
         ],
         &ctx,
     );
@@ -400,9 +396,9 @@ fn three_fictional_bank_fixtures_together_pair_transfers_and_preserve_repeats() 
     };
     let review = ImportReview::new(
         vec![
-            FileInput { name: "Chase4821.CSV".into(), source_account: chase_cc, rows: cc_rows },
-            FileInput { name: "Chase9012.CSV".into(), source_account: chase_chk, rows: chk_rows },
-            FileInput { name: "activity.csv".into(), source_account: amex_cc, rows: amex_rows },
+            FileInput { name: "Chase4821.CSV".into(), source_account: chase_cc, rows: cc_rows, errors: vec![] },
+            FileInput { name: "Chase9012.CSV".into(), source_account: chase_chk, rows: chk_rows, errors: vec![] },
+            FileInput { name: "activity.csv".into(), source_account: amex_cc, rows: amex_rows, errors: vec![] },
         ],
         &ctx,
     );

@@ -2,9 +2,7 @@
 //!
 //! All names, dates, account numbers and amounts are fictional (matching the design prototype).
 
-use std::collections::HashMap;
-
-use super::files::{PickerState, ReadCsvFile, ReadFileOutcome, StagedFile};
+use super::files::{PickerState, ReadCsvFile, ReadFileOutcome};
 use crate::app::{App, Route};
 use crate::model::csv_import::{
     AmountColumns, AmountSign, BuiltinLayout, ColumnMapping, DateOrder, DetectedLayout, FileInput,
@@ -99,16 +97,14 @@ pub fn worked_inputs(accts: [SourceAccountId; 4]) -> Vec<FileInput> {
                 row(5, 11, 14, "Bay Line", "BAY LINE FARE", 1800, Some("Transit"), StatementKind::Purchase),
                 row(6, 11, 12, "East Pier Pharmacy", "EAST PIER PHARM #031", 820, Some("Drugstores"), StatementKind::Purchase),
                 row(7, 11, 8, "Bay Line", "BAY LINE FARE", 1800, Some("Transit"), StatementKind::Purchase),
-            ],
-        },
+            ], errors: vec![] },
         FileInput {
             name: "Amex3102_Activity.csv".into(),
             source_account: amex,
             rows: vec![
                 row(2, 11, 18, "East Pier Pharmacy", "EAST PIER PHARM #014", 1680, Some("Drugstores"), StatementKind::Purchase),
                 row(3, 11, 9, "Cloud Storage", "CLOUD STORAGE MONTHLY", 299, Some("Digital services"), StatementKind::Purchase),
-            ],
-        },
+            ], errors: vec![] },
         FileInput {
             name: "360Checking0526.csv".into(),
             source_account: checking,
@@ -117,13 +113,11 @@ pub fn worked_inputs(accts: [SourceAccountId; 4]) -> Vec<FileInput> {
                 row(3, 11, 15, "Card payment", "CHASE CARD AUTOPAY", 84000, None, StatementKind::CardPayment),
                 row(4, 11, 15, "Northstar Studio", "NORTHSTAR STUDIO PAYROLL", -284281, None, StatementKind::Deposit),
                 row(5, 11, 11, "Savings transfer", "TRANSFER TO SAVINGS", 30000, None, StatementKind::Transfer),
-            ],
-        },
+            ], errors: vec![] },
         FileInput {
             name: "360Savings0874.csv".into(),
             source_account: savings,
-            rows: vec![row(2, 11, 11, "Savings transfer", "TRANSFER FROM CHECKING", -30000, None, StatementKind::Transfer)],
-        },
+            rows: vec![row(2, 11, 11, "Savings transfer", "TRANSFER FROM CHECKING", -30000, None, StatementKind::Transfer)], errors: vec![] },
     ]
 }
 
@@ -189,7 +183,6 @@ pub const AMBIGUOUS_DATE_CSV: &[u8] = b"Date,Merchant,Amount\n\
 
 /// Stages a single raw CSV buffer into `picker` for scenes (no disk I/O).
 pub fn stage_bytes(picker: &mut PickerState, name: &str, bytes: &[u8], data: &Data, today: Date) -> u64 {
-    let id = picker.alloc_id();
     let outcome = ReadFileOutcome {
         path: name.into(),
         file_name: name.into(),
@@ -200,9 +193,7 @@ pub fn stage_bytes(picker: &mut PickerState, name: &str, bytes: &[u8], data: &Da
             })
             .map_err(super::files::CsvFileError::Read),
     };
-    let pending = HashMap::new();
-    picker.files.push(StagedFile::from_read(id, outcome, data, &pending, today));
-    id
+    picker.stage_read_outcome(outcome, data, today)
 }
 
 pub fn stage_unfamiliar_juniper(picker: &mut PickerState, data: &Data, today: Date) -> u64 {

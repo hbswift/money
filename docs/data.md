@@ -55,7 +55,10 @@ The rules themselves are in [AGENTS.md](../AGENTS.md), under "Data rules".
   know only 1) set a book this build saved aside as "from a newer Money" rather than open it
   and drop what they don't know. `LEVEL` (the file's `level`, 0 in a file from before) goes
   up whenever a build adds something to the file (it is 2: 1 is everything in the file at
-  0.1.0, where the count [started again](decisions.md); 2 adds `Data::import` for CSV import).
+  0.1.0, where the count [started again](decisions.md); 2 adds `Data::import` for CSV import:
+  source accounts, saved column mappings, merchant rules, handled row identities, and an
+  optional open `ImportReview` draft whose `ImportFile`s keep parsed rows plus privacy-safe
+  `FileRowError` metadata—line, field and reason, never cell contents).
   A book whose level is above this build's
   opens read-only (`Data::is_newer`): a line under the toolbar says so with "Export a copy"
   of the file's own bytes (`Job::ExportRaw`), `App::edit` changes a throwaway copy, toolbar

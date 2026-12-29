@@ -66,8 +66,7 @@ fn encrypted_book_draft_lock_unlock_and_post_round_trip() {
     app.start_or_add_import_draft(vec![FileInput {
         name: "chase.csv".into(),
         source_account: acct,
-        rows: vec![sample_row(2, d(2026, 11, 14), "Lantern Mkt", "LANTERN MKT #032", 4125)],
-    }])
+        rows: vec![sample_row(2, d(2026, 11, 14), "Lantern Mkt", "LANTERN MKT #032", 4125)], errors: vec![] }])
     .unwrap();
     let row_id = app.import_draft().unwrap().rows[0].id;
     app.step_import_draft(ReviewAction::SetCategory { row: row_id, category: groceries, remember_rule: true }).unwrap();
@@ -130,8 +129,7 @@ fn failed_save_then_retry_posts_once_and_log_never_contains_transaction_details(
     app.start_or_add_import_draft(vec![FileInput {
         name: "card.csv".into(),
         source_account: acct,
-        rows: vec![sample_row(2, d(2026, 11, 14), "Quill Market", "QUILL MARKET 88412", 7345)],
-    }])
+        rows: vec![sample_row(2, d(2026, 11, 14), "Quill Market", "QUILL MARKET 88412", 7345)], errors: vec![] }])
     .unwrap();
     let row_id = app.import_draft().unwrap().rows[0].id;
     app.step_import_draft(ReviewAction::SetCategory { row: row_id, category: groceries, remember_rule: false }).unwrap();
@@ -247,7 +245,7 @@ fn dangling_links_tags_categories_accounts_receipts_and_schedules_under_open_dra
         ParsedRow { line: 7, date: d(2026, 11, 12), payee: "Bonus".into(), original_description: "BONUS".into(), amount: cents(-50000), bank_category: None, statement_kind: StatementKind::Deposit },
         ParsedRow { line: 8, date: d(2026, 11, 20), payee: "Pay".into(), original_description: "PAY".into(), amount: cents(-200000), bank_category: None, statement_kind: StatementKind::Deposit },
     ];
-    app.start_or_add_import_draft(vec![FileInput { name: "chk.csv".into(), source_account: chk, rows }]).unwrap();
+    app.start_or_add_import_draft(vec![FileInput { name: "chk.csv".into(), source_account: chk, rows, errors: vec![] }]).unwrap();
     let r: Vec<_> = app.import_draft().unwrap().rows.iter().map(|x| x.id).collect();
     app.step_import_draft(ReviewAction::SetCategory { row: r[0], category: temp_cat, remember_rule: false }).unwrap();
     app.step_import_draft(ReviewAction::SetCategory { row: r[1], category: arch_cat, remember_rule: false }).unwrap();
@@ -329,8 +327,7 @@ fn copies_export_backup_and_import_money_file_carry_all_import_data() {
     seed.start_or_add_import_draft(vec![FileInput {
         name: "card.csv".into(),
         source_account: acct,
-        rows: vec![sample_row(2, d(2026, 11, 14), "Lantern Mkt", "LANTERN MKT #032", 4125)],
-    }], today);
+        rows: vec![sample_row(2, d(2026, 11, 14), "Lantern Mkt", "LANTERN MKT #032", 4125)], errors: vec![] }], today);
     folder::create(&dir.0, "Home", &seed).unwrap();
 
     // 1. Export via store carries all import data.

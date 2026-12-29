@@ -21,6 +21,7 @@ use super::layout::SourceKind;
 use super::matching::match_bill_duplicates;
 use super::matching::match_deposit_candidates;
 use super::parse::ParsedRow;
+use super::parse::RowError;
 use super::payee::tidy_payee_for_kind;
 use super::recompute::BookLookup;
 use super::recompute::is_deposit_row;
@@ -36,6 +37,7 @@ use super::state::RowState;
 use super::state::SkipReason;
 use super::state::UserOutcome;
 use super::transfers::match_transfers;
+use super::types::FileRowError;
 use super::types::HandledIndex;
 use super::types::ImportFile;
 use super::types::ImportFileId;
@@ -52,6 +54,7 @@ pub struct FileInput {
     pub name: String,
     pub source_account: SourceAccountId,
     pub rows: Vec<ParsedRow>,
+    pub errors: Vec<FileRowError>,
 }
 
 /// The plain serializable CSV import review (draft) value.
@@ -125,6 +128,27 @@ impl ImportReview {
         self.parsed(row).map(|p| RowIdentity::from_parsed(row.source_account, p))
     }
 
+    /// Total number of unreadable CSV rows remembered across all files in this draft.
+    pub fn row_error_count(&self) -> usize {
+        self.files.iter().map(|f| f.errors.len()).sum()
+    }
+
+    /// Every unreadable CSV row across the draft's files, paired with its file name.
+    pub fn row_errors(&self) -> Vec<RowError> {
+        let mut out = Vec::with_capacity(self.row_error_count());
+        for f in &self.files {
+            for e in &f.errors {
+                out.push(RowError {
+                    file: f.name.clone(),
+                    line: e.line,
+                    field: e.field.clone(),
+                    reason: e.reason.clone(),
+                });
+            }
+        }
+        out
+    }
+
     /// Restores ids, file indices and overlap invariants after loading from disk without
     /// dropping the user's decisions over dangling book links.
     pub fn normalize(&mut self) {
@@ -180,6 +204,7 @@ impl ImportReview {
                 name: input.name,
                 source_account: input.source_account,
                 rows: input.rows,
+                errors: input.errors,
             });
             added.push(id);
         }

@@ -123,7 +123,7 @@ fn category_suggestions_precedence_gas_fuel_vague_and_inactive_rules() {
     ];
 
     let mut rev = ImportReview::new(
-        vec![FileInput { name: "chase.csv".into(), source_account: acct, rows }],
+        vec![FileInput { name: "chase.csv".into(), source_account: acct, rows, errors: vec![] }],
         &ctx,
     );
 
@@ -217,8 +217,7 @@ fn bulk_skip_bulk_category_rule_preservation_and_can_post_rules() {
                 parsed(6, d(2026, 11, 1), "Already In", 1200, None, StatementKind::Unknown),
                 parsed(7, d(2026, 11, 13), "Broker 1", 6100, None, StatementKind::Unknown),
                 parsed(8, d(2026, 11, 14), "Broker 2", 6100, None, StatementKind::Unknown),
-            ],
-        }],
+            ], errors: vec![] }],
         &ctx,
     );
     let lan1 = rev.rows[0].id;
@@ -283,8 +282,7 @@ fn bulk_skip_bulk_category_rule_preservation_and_can_post_rules() {
         vec![FileInput {
             name: "old.csv".into(),
             source_account: chk,
-            rows: vec![parsed(2, d(2026, 11, 1), "Already In", 1200, None, StatementKind::Unknown)],
-        }],
+            rows: vec![parsed(2, d(2026, 11, 1), "Already In", 1200, None, StatementKind::Unknown)], errors: vec![] }],
         &ctx,
     );
     assert!(only_already.posting_preview(&ctx).all_resolved());
@@ -337,8 +335,7 @@ fn tags_edit_payee_invalidation_serde_and_public_api_checks() {
                 rows: vec![
                     parsed(2, d(2026, 11, 10), "Fiber", 5500, None, StatementKind::Unknown),
                     parsed(3, d(2026, 11, 15), "Payroll", -250000, None, StatementKind::Deposit),
-                ],
-            },
+                ], errors: vec![] },
             FileInput {
                 name: "cc.csv".into(),
                 source_account: cc,
@@ -346,8 +343,7 @@ fn tags_edit_payee_invalidation_serde_and_public_api_checks() {
                     parsed(2, d(2026, 11, 11), "Cat Row", 2200, None, StatementKind::Purchase),
                     parsed(3, d(2026, 11, 12), "Loan Row", 40000, None, StatementKind::Purchase),
                     parsed(4, d(2026, 11, 13), "Refund Row", -400, Some("Groceries"), StatementKind::Refund),
-                ],
-            },
+                ], errors: vec![] },
         ],
         &ctx,
     );
@@ -440,8 +436,7 @@ fn tags_edit_payee_invalidation_serde_and_public_api_checks() {
         vec![FileInput {
             name: "extra.csv".into(),
             source_account: cc,
-            rows: vec![parsed(2, d(2026, 11, 14), "Extra", 837, None, StatementKind::Purchase)],
-        }],
+            rows: vec![parsed(2, d(2026, 11, 14), "Extra", 837, None, StatementKind::Purchase)], errors: vec![] }],
         &ctx2,
     );
     assert!(rev.remove_file(added[0], &ctx2));

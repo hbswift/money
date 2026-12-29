@@ -61,8 +61,7 @@ fn adding_back_handled_row_replaces_its_slot_so_later_real_purchase_is_not_skipp
     app.start_or_add_import_draft(vec![FileInput {
         name: "nov10.csv".into(),
         source_account: card,
-        rows: vec![row_x.clone()],
-    }])
+        rows: vec![row_x.clone()], errors: vec![] }])
     .unwrap();
     let r1 = app.import_draft().unwrap().rows[0].id;
     app.step_import_draft(ReviewAction::SetCategory { row: r1, category: groceries, remember_rule: false }).unwrap();
@@ -76,8 +75,7 @@ fn adding_back_handled_row_replaces_its_slot_so_later_real_purchase_is_not_skipp
     app.start_or_add_import_draft(vec![FileInput {
         name: "nov15.csv".into(),
         source_account: card,
-        rows: vec![row_x.clone()],
-    }])
+        rows: vec![row_x.clone()], errors: vec![] }])
     .unwrap();
     let r2 = app.import_draft().unwrap().rows[0].id;
     assert!(matches!(app.import_draft().unwrap().row(r2).unwrap().state, RowState::Skipped(SkipReason::AlreadyImported { .. })));
@@ -97,8 +95,7 @@ fn adding_back_handled_row_replaces_its_slot_so_later_real_purchase_is_not_skipp
     app.start_or_add_import_draft(vec![FileInput {
         name: "dec01.csv".into(),
         source_account: card,
-        rows: vec![row_x, row_x2],
-    }])
+        rows: vec![row_x, row_x2], errors: vec![] }])
     .unwrap();
     let draft = app.import_draft().unwrap();
     assert!(matches!(
@@ -149,8 +146,7 @@ fn posting_debt_bill_requires_link_agreement_and_clears_open_money_in_out_draft(
     app.start_or_add_import_draft(vec![FileInput {
         name: "chk.csv".into(),
         source_account: chk,
-        rows: vec![purchase(2, d(2026, 11, 15), "Cedar Mortgage", "CEDAR MORTGAGE", 182000)],
-    }])
+        rows: vec![purchase(2, d(2026, 11, 15), "Cedar Mortgage", "CEDAR MORTGAGE", 182000)], errors: vec![] }])
     .unwrap();
     let row_id = app.import_draft().unwrap().rows[0].id;
     app.step_import_draft(ReviewAction::SetCategory { row: row_id, category: housing, remember_rule: false }).unwrap();
@@ -265,8 +261,7 @@ fn held_schedule_match_settles_record_both_and_keep_one_and_rechecks_if_answered
         .start_or_add_import_draft(vec![FileInput {
             name: "chk.csv".into(),
             source_account: chk_a,
-            rows: vec![deposit_row(155000)],
-        }])
+            rows: vec![deposit_row(155000)], errors: vec![] }])
         .unwrap();
     let row_a = app_a.import_draft().unwrap().rows[0].id;
     app_a
@@ -328,8 +323,7 @@ fn held_schedule_match_settles_record_both_and_keep_one_and_rechecks_if_answered
         .start_or_add_import_draft(vec![FileInput {
             name: "chk.csv".into(),
             source_account: chk_b,
-            rows: vec![deposit_row(155000)],
-        }])
+            rows: vec![deposit_row(155000)], errors: vec![] }])
         .unwrap();
     let row_b = app_b.import_draft().unwrap().rows[0].id;
     app_b
@@ -360,8 +354,7 @@ fn held_schedule_match_settles_record_both_and_keep_one_and_rechecks_if_answered
             .start_or_add_import_draft(vec![FileInput {
                 name: "chk.csv".into(),
                 source_account: chk_a,
-                rows: vec![deposit_row(155000)],
-            }])
+                rows: vec![deposit_row(155000)], errors: vec![] }])
             .unwrap();
         let row_c = app_c.import_draft().unwrap().rows[0].id;
         app_c

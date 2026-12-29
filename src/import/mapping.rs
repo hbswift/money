@@ -129,11 +129,14 @@ impl App {
         };
         if let Some(picker) = &mut self.import.picker {
             picker.pending_mappings.insert(map.signature.clone(), mapping);
-            let pending = picker.pending_mappings.clone();
-            for f in &mut picker.files {
-                if matches!(&f.detected, Some(DetectedLayout::Unfamiliar { signature }) if *signature == map.signature) {
-                    f.reparse(&self.data, &pending, self.today);
-                }
+            let matching_ids: Vec<u64> = picker
+                .files
+                .iter()
+                .filter(|f| matches!(&f.detected, Some(DetectedLayout::Unfamiliar { signature }) if *signature == map.signature))
+                .map(|f| f.id)
+                .collect();
+            for fid in matching_ids {
+                picker.reparse_file(fid, &self.data, self.today);
             }
         }
         self.import.mapping = None;

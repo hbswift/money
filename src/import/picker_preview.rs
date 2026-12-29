@@ -1,36 +1,41 @@
 //! Selected-file preview and source-account confirmation inside "Choose CSV files".
 
 use rune::{El, Tx, col, icon, row, text};
-use rune_kit::{Kit, Select, SelectOption};
+use rune_kit::{Kit, Select, SelectOption, TextInput};
 
-use super::files::{PickerState, StagedFile, format_source_account, source_kind_label};
+use super::files::{FileAccount, PendingAccountId, PickerState, StagedFile, format_source_account};
 use crate::app::App;
 use crate::model::book::plural;
 use crate::model::csv_import::{DetectedLayout, SourceAccountId, SourceKind, StatementKind};
-use crate::ui::{Banner, LabeledInput, MoneyText, icons, theme};
+use crate::ui::{Banner, MoneyText, buttons, icons, theme};
 
-pub fn file_source_kind(s: &App, f: &StagedFile) -> SourceKind {
-    if let Some(id) = f.source_account
-        && let Some(a) = s.data.source_account(id)
-    {
-        return a.kind;
+const PREVIEW_LABEL_W: f32 = 104.0;
+
+pub fn file_source_kind(s: &App, picker: &PickerState, f: &StagedFile) -> SourceKind {
+    match f.account {
+        FileAccount::Existing(id) => {
+            s.data.source_account(id).map_or(f.default_kind, |a| a.kind)
+        }
+        FileAccount::Pending(pid) => {
+            picker.pending_account(pid).map_or(f.default_kind, |a| a.kind)
+        }
+        FileAccount::Unassigned => f.default_kind,
     }
-    f.new_account_kind
 }
 
-pub fn file_heading(s: &App, f: &StagedFile) -> String {
-    if let Some(id) = f.source_account
-        && let Some(a) = s.data.source_account(id)
-    {
-        return format_source_account(a);
-    }
-    if f.creating_account {
-        let name = f.new_account_name.edit.text.trim();
-        let label = if name.is_empty() { "New account" } else { name };
-        return match &f.new_account_last_four {
-            Some(d) => format!("{label} \u{b7} {} \u{2022}{d}", source_kind_label(f.new_account_kind)),
-            None => format!("{label} \u{b7} {}", source_kind_label(f.new_account_kind)),
-        };
+pub fn file_heading(s: &App, picker: &PickerState, f: &StagedFile) -> String {
+    match f.account {
+        FileAccount::Existing(id) => {
+            if let Some(a) = s.data.source_account(id) {
+                return format_source_account(a);
+            }
+        }
+        FileAccount::Pending(pid) => {
+            if let Some(a) = picker.pending_account(pid) {
+                return a.display_label();
+            }
+        }
+        FileAccount::Unassigned => {}
     }
     match &f.detected {
         Some(DetectedLayout::Builtin(b)) => b.name().to_owned(),
@@ -70,7 +75,7 @@ pub fn file_preview(
                 "Saved column mapping".to_owned()
             }
         }
-        None => file_heading(s, f),
+        None => file_heading(s, picker, f),
     };
     box_el = box_el.child(text(layout_title).font(k.ty.ui_medium).color(k.c.text_base));
 
@@ -85,7 +90,7 @@ pub fn file_preview(
     }
 
     if f.existing_file_id.is_none() {
-        box_el = box_el.child(account_controls(s, k, layer, f));
+        box_el = box_el.child(account_controls(s, k, layer, picker, f));
     }
 
     if f.needs_mapping(&s.data, &picker.pending_mappings) {
@@ -100,7 +105,7 @@ pub fn file_preview(
     if let Some(parsed) = &f.parse_result {
         if let Some(sample) = parsed.rows.iter().find(|r| !r.amount.is_zero()).or_else(|| parsed.rows.first()) {
             let sym = s.symbol();
-            let is_income = matches!(file_source_kind(s, f), SourceKind::Checking | SourceKind::Savings)
+            let is_income = matches!(file_source_kind(s, picker, f), SourceKind::Checking | SourceKind::Savings)
                 && sample.amount.is_negative();
             let is_transfer = sample.statement_kind == StatementKind::CardPayment;
             let kind_word = if is_transfer {
@@ -180,7 +185,7 @@ pub fn file_preview(
     box_el
 }
 
-fn account_controls(s: &App, k: &Kit, layer: &mut Vec<El>, f: &StagedFile) -> El {
+fn account_controls(s: &App, k: &Kit, layer: &mut Vec<El>, picker: &PickerState, f: &StagedFile) -> El {
     let id = f.id;
     let mut options: Vec<SelectOption> = s
         .data
@@ -189,12 +194,18 @@ fn account_controls(s: &App, k: &Kit, layer: &mut Vec<El>, f: &StagedFile) -> El
         .iter()
         .map(|a| SelectOption::new(format!("acct-{}", a.id.0), format_source_account(a)))
         .collect();
-    options.push(SelectOption::new("new", "New account\u{2026}"));
+    for pa in &picker.pending_accounts {
+        options.push(SelectOption::new(
+            format!("pending-{}", pa.id),
+            format!("{} (new)", pa.display_label()),
+        ));
+    }
+    options.push(SelectOption::new("create-new", "New account\u{2026}"));
 
-    let current = if f.creating_account {
-        Some("new".to_owned())
-    } else {
-        f.source_account.map(|a| format!("acct-{}", a.0))
+    let current = match f.account {
+        FileAccount::Existing(aid) => Some(format!("acct-{}", aid.0)),
+        FileAccount::Pending(pid) => Some(format!("pending-{pid}")),
+        FileAccount::Unassigned => None,
     };
 
     let controls_kit = theme::inset_controls(k);
@@ -212,79 +223,148 @@ fn account_controls(s: &App, k: &Kit, layer: &mut Vec<El>, f: &StagedFile) -> El
         })
         .on_choose(move |s: &mut App, val: &str, _: &mut Tx| {
             let Some(p) = &mut s.import.picker else { return };
-            let Some(file) = p.files.iter_mut().find(|x| x.id == id) else { return };
-            if val == "new" {
-                file.creating_account = true;
-                file.source_account = None;
+            let Some(pos) = p.files.iter().position(|x| x.id == id) else { return };
+            if val == "create-new" {
+                let name = p.files[pos].default_name.clone();
+                let kind = p.files[pos].default_kind;
+                let last_four = p.files[pos].file_last_four.clone();
+                let layout = p.files[pos].builtin_layout();
+                let pid = p.create_separate_pending_account(&name, kind, last_four, layout);
+                p.files[pos].account = FileAccount::Pending(pid);
+                p.files[pos].account_confirmed = true;
+            } else if let Some(raw) = val.strip_prefix("pending-").and_then(|n| n.parse::<PendingAccountId>().ok()) {
+                p.files[pos].account = FileAccount::Pending(raw);
+                p.files[pos].account_confirmed = true;
             } else if let Some(raw) = val.strip_prefix("acct-").and_then(|n| n.parse::<u64>().ok()) {
-                file.creating_account = false;
-                file.source_account = Some(SourceAccountId(raw));
-                file.new_account_name.error = None;
+                p.files[pos].account = FileAccount::Existing(SourceAccountId(raw));
+                p.files[pos].account_confirmed = true;
             }
             p.error = None;
         })
-        .build(&controls_kit, layer);
+        .build(&controls_kit, layer)
+        .ml(-8.0);
 
-    let label = if f.account_ambiguous() {
-        text("Confirm account").font(k.ty.small_medium).color(theme::amber(k))
+    let needs_confirm = f.needs_account_confirmation();
+    let label = if needs_confirm {
+        text("Confirm account").font(k.ty.small_medium).color(theme::amber(k)).w(PREVIEW_LABEL_W)
     } else {
-        text("Account").font(k.ty.small).color(k.c.text_muted)
+        text("Account").font(k.ty.small).color(k.c.text_muted).w(PREVIEW_LABEL_W)
     };
 
-    let mut block = col().w_full().gap(6.0).child(row().w_full().gap(10.0).items_center().child(label).child(acct_select));
+    let mut acct_val = row().grow(1.0).min_w(0.0).gap(8.0).items_center().flex_wrap().child(acct_select);
+    if matches!(f.account, FileAccount::Existing(_)) && needs_confirm {
+        acct_val = acct_val.child(
+            buttons::section_action("Confirm")
+                .on_press(move |s: &mut App, _: &mut Tx| {
+                    if let Some(p) = &mut s.import.picker {
+                        if let Some(file) = p.files.iter_mut().find(|x| x.id == id) {
+                            file.account_confirmed = true;
+                        }
+                        p.error = None;
+                    }
+                })
+                .build(&controls_kit)
+                .key(format!("import/picker/confirm-{id}")),
+        );
+    }
 
-    if f.creating_account {
+    let mut block = col()
+        .key("import/picker/account-controls")
+        .w_full()
+        .gap(8.0)
+        .child(
+            row()
+                .key("import/picker/acct-row")
+                .w_full()
+                .gap(10.0)
+                .items_center()
+                .child(label)
+                .child(acct_val),
+        );
+
+    if let FileAccount::Pending(pid) = f.account
+        && let Some(pa) = picker.pending_account(pid)
+    {
         let kind_options = [
             SelectOption::new("card", "Credit card"),
             SelectOption::new("checking", "Checking"),
             SelectOption::new("savings", "Savings"),
         ];
-        let kind_val = match f.new_account_kind {
+        let kind_val = match pa.kind {
             SourceKind::CreditCard => "card",
             SourceKind::Checking => "checking",
             SourceKind::Savings => "savings",
         };
-        let name_field = LabeledInput::new(&f.new_account_name, "Account name")
-            .key(format!("import/picker/new-name-{id}"))
+        let name_input = TextInput::new(&pa.name.edit)
+            .label("Account name")
             .placeholder("e.g. Chase card")
-            .build(&controls_kit, move |s: &mut App| {
+            .invalid(pa.name.error.is_some())
+            .on_edit(move |s: &mut App| {
                 let p = s.import.picker.get_or_insert_with(PickerState::default);
-                if let Some(pos) = p.files.iter().position(|x| x.id == id) {
-                    &mut p.files[pos].new_account_name
+                if let Some(pos) = p.pending_accounts.iter().position(|x| x.id == pid) {
+                    &mut p.pending_accounts[pos].name.edit
                 } else {
-                    &mut s.import.scratch_text
+                    &mut s.import.scratch_text.edit
                 }
-            });
+            })
+            .on_change(move |s: &mut App, _: &mut Tx| {
+                if let Some(p) = &mut s.import.picker
+                    && let Some(pa) = p.pending_account_mut(pid)
+                {
+                    pa.name.error = None;
+                }
+            })
+            .build(&controls_kit)
+            .key(format!("import/picker/new-name-{id}"));
+        let mut name_col = col().grow(1.0).w(0.0).min_w(0.0).gap(3.0).child(name_input);
+        if let Some(err) = &pa.name.error {
+            name_col = name_col.child(text(err.clone()).font(k.ty.small).color(k.c.danger.fg).role("alert"));
+        }
+
         let kind_select = Select::options(format!("import/picker/kind-{id}"), &kind_options)
             .label("Account kind")
             .current(Some(kind_val))
-            .open_state(&f.kind_menu, move |s: &mut App| {
+            .open_state(&pa.kind_menu, move |s: &mut App| {
                 let p = s.import.picker.get_or_insert_with(PickerState::default);
-                if let Some(pos) = p.files.iter().position(|x| x.id == id) {
-                    &mut p.files[pos].kind_menu
+                if let Some(pos) = p.pending_accounts.iter().position(|x| x.id == pid) {
+                    &mut p.pending_accounts[pos].kind_menu
                 } else {
                     &mut s.import.scratch_select
                 }
             })
             .on_choose(move |s: &mut App, val: &str, _: &mut Tx| {
-                let Some(p) = &mut s.import.picker else { return };
-                if let Some(file) = p.files.iter_mut().find(|x| x.id == id) {
-                    file.new_account_kind = match val {
+                if let Some(p) = &mut s.import.picker
+                    && let Some(pa) = p.pending_account_mut(pid)
+                {
+                    pa.kind = match val {
                         "checking" => SourceKind::Checking,
                         "savings" => SourceKind::Savings,
                         _ => SourceKind::CreditCard,
                     };
                 }
             })
-            .build(&controls_kit, layer);
-        block = block.child(
-            row()
-                .w_full()
-                .gap(10.0)
-                .items_end()
-                .child(name_field.grow(1.0).w(0.0).min_w(0.0))
-                .child(kind_select),
-        );
+            .build(&controls_kit, layer)
+            .ml(-8.0);
+
+        block = block
+            .child(
+                row()
+                    .key("import/picker/name-row")
+                    .w_full()
+                    .gap(10.0)
+                    .items_center()
+                    .child(text("Account name").font(k.ty.small).color(k.c.text_muted).w(PREVIEW_LABEL_W))
+                    .child(name_col),
+            )
+            .child(
+                row()
+                    .key("import/picker/kind-row")
+                    .w_full()
+                    .gap(10.0)
+                    .items_center()
+                    .child(text("Account kind").font(k.ty.small).color(k.c.text_muted).w(PREVIEW_LABEL_W))
+                    .child(kind_select),
+            );
     }
     block
 }

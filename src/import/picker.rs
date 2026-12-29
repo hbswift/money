@@ -142,18 +142,20 @@ fn file_list(s: &App, k: &Kit, picker: &PickerState) -> El {
 
 fn file_row(s: &App, k: &Kit, picker: &PickerState, f: &StagedFile, active: bool, last: bool) -> El {
     let id = f.id;
-    let kind_icon = match file_source_kind(s, f) {
+    let kind_icon = match file_source_kind(s, picker, f) {
         SourceKind::CreditCard => &icons::CARD,
         SourceKind::Checking => &icons::NET_WORTH,
         SourceKind::Savings => &icons::COINS,
     };
-    let title = file_heading(s, f);
+    let title = file_heading(s, picker, f);
     let status_el = if f.file_error.is_some() {
         text("Can\u{2019}t read").font(k.ty.small_medium).color(k.c.danger.fg).single_line()
     } else if f.needs_mapping(&s.data, &picker.pending_mappings) {
         text("New format").font(k.ty.small_medium).color(theme::amber(k)).single_line()
-    } else if f.account_ambiguous() {
+    } else if f.needs_account_choice() {
         text("Choose account").font(k.ty.small_medium).color(theme::amber(k)).single_line()
+    } else if f.needs_account_confirmation() {
+        text("Confirm account").font(k.ty.small_medium).color(theme::amber(k)).single_line()
     } else {
         let rows = plural(f.row_count(), "row");
         let errs = f.error_count();

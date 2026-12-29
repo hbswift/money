@@ -22,12 +22,11 @@ impl App {
     /// Confirms posting from the Review and post dialog, passing the Saved vs grew link changes
     /// shown to the user so confirming agrees to them.
     pub fn confirm_post_import(&mut self, agreed_links: Vec<LinkChange>, tx: &mut Tx) {
-        let unread = self.import.row_errors.len();
+        let unread = self.data.import.draft.as_ref().map_or(0, |d| d.row_error_count());
         match self.post_import_draft(&agreed_links) {
             Ok(PostResult::Posted(_)) => {
                 self.import.post_dialog = None;
                 self.import.last_post_unread = unread;
-                self.import.row_errors.clear();
                 self.route = Route::Expenses;
                 self.expenses.view = crate::expenses::View::Spending;
                 self.land_switch(tx);
@@ -70,8 +69,9 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     if !range.is_empty() {
         summary.push_str(&format!(" \u{b7} {range}"));
     }
-    if !s.import.row_errors.is_empty() {
-        summary.push_str(&format!(" \u{b7} {} couldn\u{2019}t be read", plural(s.import.row_errors.len(), "row")));
+    let unread = draft.row_error_count();
+    if unread > 0 {
+        summary.push_str(&format!(" \u{b7} {} couldn\u{2019}t be read", plural(unread, "row")));
     }
 
     let charges: Vec<_> = draft
@@ -226,6 +226,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
                 .variant(ButtonVariant::Ghost)
                 .on_press(|s: &mut App, _: &mut Tx| s.import.post_dialog = None)
                 .build(k)
+                .ml(buttons::BACK_END)
                 .key("import/post/back"),
         )
         .child(el().grow(1.0))
@@ -275,7 +276,8 @@ fn disclosure_rows(
     draft: &ImportReview,
     loss_ink: bool,
 ) -> El {
-    let head = disclosure_head(k, key, label, total_el, open, !rows.is_empty(), loss_ink, false, toggle);
+    let ink = if loss_ink { HeadInk::Loss } else { HeadInk::Base };
+    let head = disclosure_head(k, key, label, total_el, open, !rows.is_empty(), ink, toggle);
     if !open || rows.is_empty() {
         return head;
     }
@@ -322,7 +324,8 @@ fn disclosure_income(
         .color(if gain { theme::gain(k) } else { k.c.text_base })
         .align(Align::End)
         .single_line();
-    let head = disclosure_head(k, "import/post/income", label, total_el, open, gain, false, gain, |s| {
+    let ink = if gain { HeadInk::Gain } else { HeadInk::Base };
+    let head = disclosure_head(k, "import/post/income", label, total_el, open, gain, ink, |s| {
         if let Some(d) = &mut s.import.post_dialog {
             d.show_income = !d.show_income;
         }
@@ -368,7 +371,7 @@ fn disclosure_skipped(
     draft: &ImportReview,
 ) -> El {
     let label = format!("{} skipped", rows.len());
-    let head = disclosure_head(k, "import/post/skipped", label, el(), open, !rows.is_empty(), false, false, |s| {
+    let head = disclosure_head(k, "import/post/skipped", label, el(), open, !rows.is_empty(), HeadInk::Muted, |s| {
         if let Some(d) = &mut s.import.post_dialog {
             d.show_skipped = !d.show_skipped;
         }
@@ -405,7 +408,7 @@ fn disclosure_rules(
     open: bool,
 ) -> El {
     let label = format!("{} to save in {}", plural(rules.len(), "merchant rule"), s.book_name());
-    let head = disclosure_head(k, "import/post/rules", label, el(), open, true, false, false, |s| {
+    let head = disclosure_head(k, "import/post/rules", label, el(), open, true, HeadInk::Muted, |s| {
         if let Some(d) = &mut s.import.post_dialog {
             d.show_rules = !d.show_rules;
         }
@@ -427,6 +430,14 @@ fn disclosure_rules(
     col().w_full().child(head).children(list)
 }
 
+#[derive(Clone, Copy)]
+enum HeadInk {
+    Base,
+    Loss,
+    Gain,
+    Muted,
+}
+
 #[allow(clippy::too_many_arguments)]
 fn disclosure_head(
     k: &Kit,
@@ -435,16 +446,14 @@ fn disclosure_head(
     trail: El,
     open: bool,
     expandable: bool,
-    loss_ink: bool,
-    gain_ink: bool,
+    ink_kind: HeadInk,
     toggle: fn(&mut App),
 ) -> El {
-    let ink = if loss_ink {
-        theme::loss(k)
-    } else if gain_ink {
-        theme::gain(k)
-    } else {
-        k.c.text_base
+    let ink = match ink_kind {
+        HeadInk::Base => k.c.text_base,
+        HeadInk::Loss => theme::loss(k),
+        HeadInk::Gain => theme::gain(k),
+        HeadInk::Muted => k.c.text_muted,
     };
     if !expandable {
         return row()
