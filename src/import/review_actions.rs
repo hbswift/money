@@ -93,6 +93,9 @@ impl App {
 
     /// Jumps to the next row needing review (switching filter to To review across all accounts if needed).
     pub fn jump_next_to_review(&mut self, tx: &mut Tx) {
+        if !self.flush_typed_import_tags() {
+            return;
+        }
         let Some(draft) = self.data.import.draft.as_ref() else { return };
         let visible_ask: Vec<ImportRowId> = draft
             .filtered_rows(&self.import.filter)
@@ -122,12 +125,17 @@ impl App {
     }
 
     pub fn clear_import_filters(&mut self) {
+        if !self.flush_typed_import_tags() {
+            return;
+        }
         self.import.filter = Default::default();
         self.sync_import_selection();
     }
 
     pub fn clear_import_multi_select(&mut self) {
-        let _ = self.flush_typed_bulk_tags();
+        if !self.flush_typed_bulk_tags() {
+            return;
+        }
         self.import.multi_selected.clear();
         self.import.detail_tags.typing.edit.focused = false;
         self.import.bulk_tags.typing.edit.focused = false;
@@ -137,6 +145,7 @@ impl App {
             self.import.table.clear_selection();
         }
         self.import.bulk_tags_open = false;
+        self.import.bulk_tags_rows.clear();
     }
 
     /// Selected row ids from the Transactions table that exist in the current visible view.

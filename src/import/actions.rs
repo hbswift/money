@@ -170,11 +170,14 @@ impl App {
     }
 
     /// "Save draft": leaves the review screen while keeping the draft saved in the book, landing
-    /// on Spending where the Saved draft strip lives.
-    pub fn leave_import_draft(&mut self) {
-        let _ = self.flush_typed_import_tags();
+    /// on Spending where the Saved draft strip lives. Returns `false` if a typed tag is invalid.
+    pub fn leave_import_draft(&mut self) -> bool {
+        if !self.flush_typed_import_tags() {
+            return false;
+        }
         self.import.open = false;
         self.set_expenses_view(crate::expenses::View::Spending);
+        true
     }
 
     /// "Discard draft": removes the open draft from the book through [`App::edit`].

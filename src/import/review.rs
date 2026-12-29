@@ -26,7 +26,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     let back = buttons::back(
         k,
         "Expenses",
-        switching(|s: &mut App, _: &mut Tx| s.leave_import_draft()),
+        switching(|s: &mut App, _: &mut Tx| { s.leave_import_draft(); }),
     )
     .key("import/back");
     let files_btn = buttons::secondary(plural(draft.files.len(), "file"))
@@ -47,7 +47,11 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         .scrolls(false)
         .width(Some(theme::segments_width(k, &["Transactions", "Merchants"])))
         .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| {
-            s.import.view = if i == 1 { ImportView::Merchants } else { ImportView::Transactions };
+            let next = if i == 1 { ImportView::Merchants } else { ImportView::Transactions };
+            if s.import.view != next && !s.flush_typed_import_tags() {
+                return;
+            }
+            s.import.view = next;
         })
         .build(&theme::segments(k))
         .key("import/view-tabs");
@@ -151,6 +155,9 @@ fn account_filter(s: &App, k: &Kit, layer: &mut Vec<El>, draft: &ImportReview) -
         .current(Some(&cur))
         .open_state(&s.import.account_menu, |s: &mut App| &mut s.import.account_menu)
         .on_choose(|s: &mut App, val: &str, _: &mut Tx| {
+            if !s.flush_typed_import_tags() {
+                return;
+            }
             s.import.filter.account = val.parse::<u64>().ok().map(SourceAccountId);
             s.sync_import_selection();
         })
@@ -190,6 +197,9 @@ fn stat_bar(s: &App, k: &Kit, counts: crate::model::csv_import::StatusCounts, co
                 k.c.text_accent,
             )
             .on_press(move |s: &mut App, _: &mut Tx| {
+                if !s.flush_typed_import_tags() {
+                    return;
+                }
                 s.import.filter.bucket = bucket;
                 s.sync_import_selection();
             })
