@@ -285,34 +285,39 @@ The rules themselves are in [AGENTS.md](../AGENTS.md), under "Data rules".
     they group with the merchant's purchases); file-name hints extract last four digits and
     account kind when unambiguous without mistaking dates or standalone years for account
     numbers.
-  - *Review and matching (`types.rs`, `state.rs`, `categories.rs`, `transfers.rs`, `bipartite.rs`,
-    `matching.rs`, `recompute.rs`, `review.rs`, `preview.rs`, `actions.rs`, `actions_edit.rs`):*
-    each file belongs to a `SourceAccount` (separate from Net worth accounts, suggested from
-    file name, overlapping handled rows, or layout). Row identity is `(source_account, date,
-    amount, description with whitespace collapsed)` plus occurrence count: identical rows in
-    one file all count, overlapping files of the same account take the larger count per
-    identity (not the sum), and against previously handled rows (`HandledRow`, kept even after
-    its bill is edited or deleted) the first `N` occurrences skip as `AlreadyImported`.
-    Evaluation follows strict precedence: handled before, zero amount, transfer or card
-    payment, possible duplicate of an existing bill, deposit on checking/savings, then category
-    suggestion. Transfer pairs match opposite directions of equal cent amount across different
-    source accounts within 5 days when at least one side is a statement `CardPayment` or
-    `Transfer` (nearest date first, one-to-one); clear unpaired card payments skip one-sided,
-    while PayPal, Venmo, Zelle, brokerages, lenders, checks and unpaired bank transfers stay in
-    review. Possible bill duplicates match exact cents within 5 days, ranked by payee similarity
-    then nearest date, assigned one-to-one independently of file order (indexed by amount and
-    date; small clusters use exact min-cost max-cardinality matching, huge equal-amount
-    clusters use an O(N log N) sweep); bills created by an earlier import are excluded unless
-    their handled row is missing from a covering file of that account (the bank changed the
-    row). Deposits on checking/savings compare against receipts, held schedule matches and
-    upcoming/unsettled scheduled payments within 5 days; credit-card inflows are always refunds,
-    never income. Category suggestions try an active `MerchantRule`, then a consistent past
-    payee category (conflicts stop in To review), then mapped active bank categories (Chase's
-    `Gas` maps to `Transport`, never the `Gas` utility; vague categories stay in review;
-    `Food & Drink` maps only with an active Dining-like category). User decisions live apart
-    from Money's computed state so recomputing keeps valid decisions and flags invalidated ones
-    with a reason; tags (never on income or rules) and `Pays debt` (active payable debts only)
-    validate against the book.
+  - *Review and matching (`types.rs`, `state.rs`, `categories.rs`, `transfers.rs`, `matching.rs`,
+    `recompute.rs`, `review.rs`, `preview.rs`, `actions.rs`, `actions_edit.rs`):* each file
+    belongs to a `SourceAccount` (separate from Net worth accounts, suggested from file name,
+    overlapping handled rows, or layout). Row identity is `(source_account, date, amount,
+    description with whitespace collapsed)` plus occurrence count: identical rows in one file
+    all count, overlapping files of the same account take the larger count per identity (not
+    the sum), and against previously handled rows (`HandledRow`, kept even after its bill is
+    edited or deleted) the first `N` occurrences skip as `AlreadyImported`. Evaluation follows
+    strict precedence: handled before, zero amount, transfer or card payment, possible
+    duplicate of an existing bill, deposit on checking/savings, then category and Pays-debt
+    suggestions. Transfer pairs match opposite directions of equal cent amount across different
+    source accounts within 5 days when neither side is a statement `Purchase` or `Refund` and
+    at least one side is `CardPayment` or `Transfer` (both-marked pairs win first, then nearest
+    date, one-to-one); clear unpaired card payments skip one-sided, while PayPal, Venmo, Zelle,
+    brokerages, lenders, checks and unpaired bank transfers stay in review. Possible bill
+    duplicates match exact cents within 5 days (indexed by amount and date); every row receives
+    all unclaimed eligible bills in the window ranked by payee similarity then nearest date,
+    and claiming a bill on one row removes it from the others on recompute. Bills created by an
+    earlier import are excluded unless their handled row is missing from a covering file of
+    that account (the bank changed the row). Deposits on checking/savings compare against all
+    unclaimed receipts, held schedule matches and upcoming/unsettled scheduled payments within
+    5 days; credit-card inflows are always refunds, never income. Category suggestions try an
+    active `MerchantRule`, then a consistent past payee category (conflicts stop in To review),
+    then mapped active bank categories (Chase's `Gas` maps to `Transport`, never the `Gas`
+    utility; vague categories stay in review; `Food & Drink` maps only with an active
+    Dining-like category). If every past bill of a payee pays the same still-payable debt, that
+    debt is suggested alongside the category and can be cleared by the person. User decisions
+    live apart from Money's computed state so recomputing keeps valid decisions and flags
+    invalidated ones via `ToReview { reason, changed }`; setting a category without Remember
+    leaves pending rules intact; bulk Skip and bulk category apply only to eligible rows and
+    never dismiss duplicates; finishing an import is allowed once nothing is To review and at
+    least one row is new (not already imported or zero-amount); tags (never on income or rules)
+    and `Pays debt` (active payable debts only) validate against the book.
 - A new file holds the 13 default categories and the three default scenarios (each with a
   `ScenarioPreset`, which supplies rates for accounts the user hasn't configured:
   `Scenario::assumption(&account)`). Rates are basis points (`annual_rate_bp: 725` = 7.25%).
