@@ -125,7 +125,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
                 let pm = sc.pending_matches.iter().find(|m| m.nominal == nominal)?;
                 Some(format!("Records scheduled payment: {} \u{b7} {} \u{b7} {}.", pm.date.short(), pm.source, pm.amount.format(sym)))
             }
-            RowState::Skipped(SkipReason::SettleHeldSchedule { schedule, nominal }) => {
+            RowState::Skipped(SkipReason::SettleHeldSchedule { schedule, nominal, .. }) => {
                 let sc = s.data.income_schedule(schedule)?;
                 let pm = sc.pending_matches.iter().find(|m| m.nominal == nominal)?;
                 Some(format!("Settles held schedule match: {} \u{b7} {} (already recorded).", pm.date.short(), pm.source))

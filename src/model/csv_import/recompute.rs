@@ -211,7 +211,7 @@ fn validate_scheduled_income(
         if locked_income.insert(skey) {
             let state = if let Some(rid) = existing_same {
                 locked_income.insert(IncomeCandidateKey::Receipt(rid));
-                RowState::Skipped(SkipReason::SettleHeldSchedule { schedule, nominal })
+                RowState::Skipped(SkipReason::SettleHeldSchedule { schedule, nominal, receipt: rid })
             } else {
                 RowState::Ready(ReadyKind::ScheduledIncome { schedule, nominal })
             };
