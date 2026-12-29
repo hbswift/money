@@ -59,18 +59,23 @@ impl App {
         Ok(self.edit(|d| d.add_source_account(name, kind, last_four, layout)))
     }
 
-    /// Saves or updates the CSV layout remembered for an existing source account.
-    pub fn set_source_account_layout(
+    /// Adds or updates remembered CSV layouts on an existing source account in one edit.
+    pub fn add_source_account_layouts(
         &mut self,
         id: SourceAccountId,
-        layout: AccountLayout,
+        layouts: Vec<AccountLayout>,
     ) -> Result<(), ImportError> {
         self.import_writable()?;
         if self.data.source_account(id).is_none() {
             return Err(ImportError::UnknownSourceAccount(id));
         }
+        if layouts.is_empty() {
+            return Ok(());
+        }
         self.edit(|d| {
-            d.set_source_account_layout(id, layout);
+            for layout in layouts {
+                d.add_source_account_layout(id, layout);
+            }
         });
         Ok(())
     }

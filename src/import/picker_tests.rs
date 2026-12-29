@@ -3,10 +3,10 @@
 
 use std::fs;
 
-use super::files::{FileAccount, PendingLayout, read_csv_files_job};
+use super::files::read_csv_files_job;
 use super::scene_data::{cat, day, worked_app, worked_book};
 use crate::app::{App, Route};
-use crate::model::csv_import::{BuiltinLayout, PostResult, ReviewAction, SourceKind};
+use crate::model::csv_import::{BuiltinLayout, DetectedLayout, PostResult, ReviewAction, SourceKind};
 use crate::model::Data;
 use crate::testutil::{TempDir, boxed_runtime, frames, node, shows_text, store};
 
@@ -42,28 +42,32 @@ fn two_files_of_one_new_account_share_one_account_and_collapse_overlap() {
     });
     frames(&mut rt, 4);
 
-    // Both files must share ONE staged PendingAccount (not two separate accounts).
+    // Both files must share ONE staged account (not two separate accounts).
     let p = rt.state.import.picker.as_ref().unwrap();
     assert_eq!(p.files.len(), 2);
-    assert_eq!(p.pending_accounts.len(), 1);
+    assert_eq!(p.accounts.len(), 1);
     assert_eq!(p.files[0].account, p.files[1].account);
-    let FileAccount::Pending(shared_pid) = p.files[0].account else {
-        panic!("expected shared pending account");
-    };
+    let shared_aid = p.files[0].account.expect("expected shared staged account");
+    assert!(p.account(shared_aid).unwrap().is_new());
 
     // A file can also explicitly split into its own new account and rejoin the shared one.
     let f2_id = p.files[1].id;
     rt.update(move |s, _| {
         let p = s.import.picker.as_mut().unwrap();
-        let pid2 = p.create_separate_pending_account("Second card", SourceKind::CreditCard, Some("4821".into()), PendingLayout::Builtin(BuiltinLayout::ChaseCredit));
-        p.files[1].account = FileAccount::Pending(pid2);
+        let aid2 = p.create_new_account(
+            "Second card",
+            SourceKind::CreditCard,
+            Some("4821".into()),
+            Some(&DetectedLayout::Builtin(BuiltinLayout::ChaseCredit)),
+        );
+        p.files[1].account = Some(aid2);
     });
-    assert_eq!(rt.state.import.picker.as_ref().unwrap().pending_accounts.len(), 2);
+    assert_eq!(rt.state.import.picker.as_ref().unwrap().accounts.len(), 2);
     assert_ne!(rt.state.import.picker.as_ref().unwrap().files[0].account, rt.state.import.picker.as_ref().unwrap().files[1].account);
-    // Rejoin the first file's pending account.
+    // Rejoin the first file's staged account.
     rt.update(move |s, _| {
         let p = s.import.picker.as_mut().unwrap();
-        p.files.iter_mut().find(|f| f.id == f2_id).unwrap().account = FileAccount::Pending(shared_pid);
+        p.files.iter_mut().find(|f| f.id == f2_id).unwrap().account = Some(shared_aid);
     });
 
     // Continuing creates ONLY ONE SourceAccount and collapses the Nov 1 overlapping purchase.
@@ -124,19 +128,19 @@ fn unknown_digits_never_match_other_card_and_amex_layout_match_requires_confirma
     frames(&mut rt, 4);
 
     let p = rt.state.import.picker.as_ref().unwrap();
-    // Bug 2: Chase9999 must NOT match Chase4821; it proposes a new pending account and asks for
+    // Bug 2: Chase9999 must NOT match Chase4821; it proposes a new staged account and asks for
     // confirmation because the book already has an account with the ChaseCredit layout.
     assert!(
-        matches!(p.files[0].account, FileAccount::Pending(_)),
+        p.file_account(&p.files[0]).is_some_and(|a| a.is_new()),
         "Chase9999 should propose a new account, got {:?}",
-        p.files[0].account
+        p.file_account(&p.files[0])
     );
-    assert_ne!(p.files[0].account, FileAccount::Existing(accts[0]));
+    assert_ne!(p.file_existing_account_id(&p.files[0]), Some(accts[0]));
     assert!(p.files[0].needs_account_confirmation());
     let chase_fid = p.files[0].id;
 
     // Bug 3: Amex file with no digits and no overlapping rows pre-fills Amex 3102 but requires confirmation.
-    assert_eq!(p.files[1].account, FileAccount::Existing(accts[1]));
+    assert_eq!(p.file_existing_account_id(&p.files[1]), Some(accts[1]));
     assert!(p.files[1].needs_account_confirmation());
     let amex_fid = p.files[1].id;
 

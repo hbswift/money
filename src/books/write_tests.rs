@@ -180,7 +180,7 @@ fn level_2_csv_import_format_guard_both_ways_and_omitted_when_empty() {
     let saved_bytes = to_bytes(&d).unwrap();
     let read = parse(&saved_bytes).unwrap();
     assert_eq!(read, d);
-    assert_eq!(read.source_account(mapped).unwrap().layout, d.source_account(mapped).unwrap().layout);
+    assert_eq!(read.source_account(mapped).unwrap().layouts, d.source_account(mapped).unwrap().layouts);
 
     // A misspelled field inside `import` at level 2 is caught as Damaged, never silently defaulted.
     let mut bad: serde_json::Value = serde_json::from_slice(&saved_bytes).unwrap();

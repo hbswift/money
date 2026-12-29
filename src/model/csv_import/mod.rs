@@ -60,7 +60,7 @@ pub use state::{
 pub use types::{
     AccountLayout, FileRowError, HandledOutcome, HandledRow, ImportFile, ImportFileId, ImportRowId,
     MerchantRule, RowIdentity, SourceAccount, SourceAccountId, SourceAccountSuggestion,
-    collapse_whitespace, suggest_source_account_for_table,
+    collapse_whitespace, suggest_source_account_for_table, upsert_account_layout,
 };
 
 #[cfg(test)]

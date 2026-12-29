@@ -61,7 +61,8 @@ pub enum AccountLayout {
 }
 
 impl AccountLayout {
-    pub fn matches_detected(&self, detected: &DetectedLayout) -> bool {
+    /// Exact layout match: same built-in, or same mapped signature.
+    pub fn matches_exact(&self, detected: &DetectedLayout) -> bool {
         match (self, detected) {
             (AccountLayout::Builtin(a), DetectedLayout::Builtin(b)) => a == b,
             (
@@ -72,10 +73,48 @@ impl AccountLayout {
         }
     }
 
+    /// Layout match for account suggestion: an exact match, or a built-in Amex account matching
+    /// an unfamiliar file that carries Amex's exact `Date,Description,Amount` headings (a quiet
+    /// Amex month with no fixed-width descriptions or payment lines).
+    pub fn matches_detected(&self, detected: &DetectedLayout) -> bool {
+        if self.matches_exact(detected) {
+            return true;
+        }
+        matches!(
+            (self, detected),
+            (
+                AccountLayout::Builtin(BuiltinLayout::AmexCredit),
+                DetectedLayout::Unfamiliar { signature },
+            ) if *signature == BuiltinLayout::AmexCredit.header_signature()
+        )
+    }
+
     pub fn mapping_for(&self, signature: &LayoutSignature) -> Option<&ColumnMapping> {
         match self {
             AccountLayout::Mapped { signature: s, mapping } if s == signature => Some(mapping),
             _ => None,
+        }
+    }
+}
+
+/// Adds or replaces one layout in an account's remembered layout list without overwriting other
+/// built-in formats or other heading signatures.
+pub fn upsert_account_layout(layouts: &mut Vec<AccountLayout>, layout: AccountLayout) {
+    match &layout {
+        AccountLayout::Builtin(b) => {
+            if !layouts.iter().any(|l| matches!(l, AccountLayout::Builtin(x) if x == b)) {
+                layouts.push(layout);
+            }
+        }
+        AccountLayout::Mapped { signature, .. } => {
+            if let Some(slot) = layouts
+                .iter_mut()
+                .find(|l| matches!(l, AccountLayout::Mapped { signature: s, .. } if s == signature))
+            {
+                *slot = layout;
+            } else {
+                layouts.push(layout);
+            }
         }
     }
 }
@@ -88,8 +127,22 @@ pub struct SourceAccount {
     pub kind: SourceKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_four: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub layout: Option<AccountLayout>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub layouts: Vec<AccountLayout>,
+}
+
+impl SourceAccount {
+    pub fn matches_exact(&self, detected: &DetectedLayout) -> bool {
+        self.layouts.iter().any(|l| l.matches_exact(detected))
+    }
+
+    pub fn matches_detected(&self, detected: &DetectedLayout) -> bool {
+        self.layouts.iter().any(|l| l.matches_detected(detected))
+    }
+
+    pub fn mapping_for(&self, signature: &LayoutSignature) -> Option<&ColumnMapping> {
+        self.layouts.iter().find_map(|l| l.mapping_for(signature))
+    }
 }
 
 /// Result of suggesting which existing [`SourceAccount`] a CSV file belongs to.
@@ -137,11 +190,19 @@ pub fn suggest_source_account_for_table(
     };
     let compatible_kind = |a: &SourceAccount| expected_kind.is_none_or(|k| a.kind == k);
 
-    // 1. Same last four digits AND same kind (never a different kind).
+    // 1. Confident digits match: same last four digits AND same kind (never a different kind).
+    // An unfamiliar layout whose kind isn't known only auto-matches by digits when the account
+    // already remembers that exact layout; digits alone ask for confirmation below.
     if let Some(ref digits) = hints.last_four {
         let by_digits: Vec<SourceAccountId> = accounts
             .iter()
-            .filter(|a| a.last_four.as_deref() == Some(digits.as_str()) && compatible_kind(a))
+            .filter(|a| {
+                a.last_four.as_deref() == Some(digits.as_str())
+                    && match expected_kind {
+                        Some(k) => a.kind == k,
+                        None => detected.is_some_and(|d| a.matches_exact(d)),
+                    }
+            })
             .map(|a| a.id)
             .collect();
         if !by_digits.is_empty() {
@@ -197,8 +258,9 @@ pub fn suggest_source_account_for_table(
                     Some((tbl, currency_symbol, today)),
                     Some(DetectedLayout::Unfamiliar { signature }),
                 ) = (table_ctx, detected)
-                    && let Some(mapping) =
-                        a.layout.as_ref().and_then(|l| l.mapping_for(signature))
+                    && let Some(mapping) = a
+                        .mapping_for(signature)
+                        .filter(|m| m.contradicted_date_order(tbl).is_none())
                     && let Ok(parsed) = parse_mapped(file_name, tbl, mapping, currency_symbol, today)
                 {
                     Cow::Owned(parsed.rows)
@@ -239,15 +301,25 @@ pub fn suggest_source_account_for_table(
         }
     }
 
-    // 3. Same layout (always asks for confirmation).
+    // 3. Same last four digits when the unfamiliar file's kind isn't known (always asks).
+    if expected_kind.is_none()
+        && let Some(ref digits) = hints.last_four
+    {
+        let by_digits: Vec<SourceAccountId> = accounts
+            .iter()
+            .filter(|a| a.last_four.as_deref() == Some(digits.as_str()))
+            .map(|a| a.id)
+            .collect();
+        if !by_digits.is_empty() {
+            return confirm_or_ambiguous(by_digits);
+        }
+    }
+
+    // 4. Same layout (always asks for confirmation).
     if let Some(det) = detected {
         let matching: Vec<SourceAccountId> = accounts
             .iter()
-            .filter(|a| {
-                compatible_digits(a)
-                    && compatible_kind(a)
-                    && a.layout.as_ref().is_some_and(|l| l.matches_detected(det))
-            })
+            .filter(|a| compatible_digits(a) && compatible_kind(a) && a.matches_detected(det))
             .map(|a| a.id)
             .collect();
         if !matching.is_empty() {

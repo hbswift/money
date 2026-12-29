@@ -103,7 +103,7 @@ fn multi_file_chooser_drop_and_match_columns_reuse_mapping() {
     assert!(rt.state.import.open && rt.state.has_import_draft());
     assert!(rt.state.data.import.source_accounts.iter().any(|a| {
         a.last_four.as_deref() == Some("3349")
-            && matches!(a.layout, Some(crate::model::csv_import::AccountLayout::Mapped { .. }))
+            && a.layouts.iter().any(|l| matches!(l, crate::model::csv_import::AccountLayout::Mapped { .. }))
     }));
 
     // Drop the ambiguous-date file directly onto the review screen -> asks Date order!
@@ -123,7 +123,7 @@ fn multi_file_chooser_drop_and_match_columns_reuse_mapping() {
     rt.drop_files(vec![juniper_path], Some((500.0, 350.0)));
     settle(&mut rt);
     let p = rt.state.import.picker.as_ref().unwrap();
-    assert!(p.first_unfamiliar(&rt.state.data).is_none(), "remembered Juniper mapping skips Match columns");
+    assert!(p.first_unfamiliar().is_none(), "remembered Juniper mapping skips Match columns");
 }
 
 #[test]

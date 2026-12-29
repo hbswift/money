@@ -25,6 +25,7 @@ use super::types::ImportRowId;
 use super::types::MerchantRule;
 use super::types::SourceAccount;
 use super::types::SourceAccountId;
+use super::types::upsert_account_layout;
 use crate::model::AccountId;
 use crate::model::CategoryId;
 use crate::model::Data;
@@ -96,16 +97,16 @@ impl Data {
             name: name.trim().to_owned(),
             kind,
             last_four: last_four.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()),
-            layout,
+            layouts: layout.into_iter().collect(),
         });
         id
     }
 
-    pub fn set_source_account_layout(&mut self, id: SourceAccountId, layout: AccountLayout) -> bool {
+    pub fn add_source_account_layout(&mut self, id: SourceAccountId, layout: AccountLayout) -> bool {
         let Some(a) = self.import.source_accounts.iter_mut().find(|a| a.id == id) else {
             return false;
         };
-        a.layout = Some(layout);
+        upsert_account_layout(&mut a.layouts, layout);
         true
     }
 

@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use rune::Tx;
 
-use super::files::{AccountStatus, FileAccount, PendingAccountId, PickerState, ReadFileOutcome, StagedFile};
+use super::files::{AccountStatus, PickerState, ReadFileOutcome, StagedAccountId, StagedFile};
 use crate::app::{App, Route};
 use crate::model::csv_import::{AccountLayout, DetectedLayout, FileInput, FileRowError, SourceAccountId};
 use crate::store::Job;
@@ -21,7 +21,11 @@ impl App {
         if let Some(draft) = &self.data.import.draft {
             for f in &draft.files {
                 let id = picker.alloc_id();
-                picker.files.push(StagedFile::from_draft_file(id, f));
+                let acct = self
+                    .data
+                    .source_account(f.source_account)
+                    .map(|a| picker.ensure_existing_account(a));
+                picker.files.push(StagedFile::from_draft_file(id, f, acct));
             }
             picker.selected = picker.files.first().map(|f| f.id);
         }
@@ -126,8 +130,9 @@ impl App {
         self.import.mapping = None;
     }
 
-    /// Continues from the picker: opens Match columns if any included file has an unfamiliar
-    /// layout, otherwise validates source accounts, saves staged mappings/accounts, and enters Review.
+    /// Continues from the picker: opens Match columns for the first confirmed unfamiliar file,
+    /// stops if any file still needs account confirmation or a name, otherwise writes staged
+    /// accounts to the book and enters Review.
     pub fn continue_csv_picker(&mut self, tx: &mut Tx) {
         let Some(picker) = &mut self.import.picker else { return };
         if picker.is_reading() {
@@ -141,130 +146,102 @@ impl App {
         if let Some(unassigned) = picker
             .files
             .iter()
-            .find(|f| f.included && f.file_error.is_none() && matches!(f.account, FileAccount::Unassigned))
+            .find(|f| f.included && f.needs_account_choice())
             .map(|f| f.id)
         {
             picker.selected = Some(unassigned);
             picker.error = Some("Choose which account the highlighted file belongs to.".into());
             return;
         }
-        if let Some(file_id) = picker.first_unfamiliar(&self.data) {
+        if let Some(file_id) = picker.first_confirmed_unfamiliar() {
             self.open_column_mapping(file_id, false);
             return;
         }
-        let mut bad_pending: Option<(u64, PendingAccountId)> = None;
-        let mut bad_unconfirmed: Option<(u64, bool)> = None;
-        for f in &picker.files {
-            if !f.included || f.file_error.is_some() {
-                continue;
-            }
-            match f.account {
-                FileAccount::Pending(pid) => {
-                    if f.account_status == AccountStatus::NeedsConfirmation {
-                        bad_unconfirmed = Some((f.id, true));
-                        break;
-                    }
-                    if picker.pending_account(pid).is_none_or(|p| p.name.edit.text.trim().is_empty()) {
-                        bad_pending = Some((f.id, pid));
-                        break;
-                    }
-                }
-                FileAccount::Existing(_) => {
-                    if f.account_status == AccountStatus::NeedsConfirmation {
-                        bad_unconfirmed = Some((f.id, true));
-                        break;
-                    }
-                }
-                FileAccount::Unassigned => {
-                    bad_unconfirmed = Some((f.id, false));
-                    break;
-                }
-            }
+        if let Some(unconfirmed) = picker
+            .files
+            .iter()
+            .find(|f| f.included && f.file_error.is_none() && f.account_status == AccountStatus::NeedsConfirmation)
+            .map(|f| f.id)
+        {
+            picker.selected = Some(unconfirmed);
+            picker.error = Some("Confirm which account the highlighted file belongs to.".into());
+            return;
         }
-        if let Some((fid, pid)) = bad_pending {
-            if let Some(pa) = picker.pending_account_mut(pid) {
-                pa.name.error = Some("Enter an account name.".into());
+        if let Some((fid, aid)) = picker.files.iter().find_map(|f| {
+            let aid = (f.included && f.file_error.is_none()).then_some(f.account?)?;
+            picker
+                .account(aid)
+                .is_some_and(|a| a.is_new() && a.name.edit.text.trim().is_empty())
+                .then_some((f.id, aid))
+        }) {
+            if let Some(sa) = picker.account_mut(aid) {
+                sa.name.error = Some("Enter an account name.".into());
             }
             picker.selected = Some(fid);
             picker.error = Some("Enter an account name for the highlighted file.".into());
             return;
         }
-        if let Some((fid, has_suggestion)) = bad_unconfirmed {
-            picker.selected = Some(fid);
-            picker.error = Some(if has_suggestion {
-                "Confirm which account the highlighted file belongs to.".into()
-            } else {
-                "Choose which account the highlighted file belongs to.".into()
-            });
-            return;
-        }
 
-        let Some(picker) = self.import.picker.take() else { return };
+        let Some(mut picker) = self.import.picker.take() else { return };
+        let removed_existing: Vec<_> = picker
+            .files
+            .iter()
+            .filter_map(|f| (!f.included).then_some(f.existing_file_id?))
+            .collect();
 
-        let mut removed_existing = Vec::new();
+        // Record built-in layouts on any staged account used by an included new file.
         for f in &picker.files {
-            if let Some(fid) = f.existing_file_id
-                && !f.included
+            if f.included && f.file_error.is_none() && f.existing_file_id.is_none()
+                && let (Some(aid), Some(DetectedLayout::Builtin(b))) = (f.account, &f.detected)
+                && let Some(sa) = picker.accounts.iter_mut().find(|a| a.id == aid)
             {
-                removed_existing.push(fid);
+                sa.record_layout(AccountLayout::Builtin(*b));
             }
         }
 
-        // Materialize each referenced pending account ONCE so files sharing one proposed new
-        // account receive the same SourceAccountId and collapse overlaps cleanly.
-        let pending_by_id: HashMap<PendingAccountId, _> =
-            picker.pending_accounts.into_iter().map(|pa| (pa.id, pa)).collect();
-        let mut created_accounts: HashMap<PendingAccountId, SourceAccountId> = HashMap::new();
+        // Write each referenced staged account to the book once.
+        let staged_by_id: HashMap<StagedAccountId, _> =
+            picker.accounts.into_iter().map(|a| (a.id, a)).collect();
+        let mut resolved: HashMap<StagedAccountId, SourceAccountId> = HashMap::new();
         let mut new_inputs: Vec<FileInput> = Vec::new();
+
         for f in picker.files {
             if !f.included || f.file_error.is_some() || f.existing_file_id.is_some() {
                 continue;
             }
-            let acct_id = match f.account {
-                FileAccount::Existing(id) => {
-                    if let (Some(mapping), Some(DetectedLayout::Unfamiliar { signature })) =
-                        (f.mapping, &f.detected)
-                    {
-                        let _ = self.set_source_account_layout(
-                            id,
-                            AccountLayout::Mapped { signature: signature.clone(), mapping },
-                        );
-                    } else if self.data.source_account(id).is_some_and(|a| a.layout.is_none())
-                        && let Some(DetectedLayout::Builtin(b)) = f.detected
-                    {
-                        let _ = self.set_source_account_layout(id, AccountLayout::Builtin(b));
+            let Some(aid) = f.account else { continue };
+            let acct_id = if let Some(&id) = resolved.get(&aid) {
+                id
+            } else if let Some(sa) = staged_by_id.get(&aid) {
+                let id = match sa.existing {
+                    Some(eid) => {
+                        if let Err(e) = self.add_source_account_layouts(eid, sa.layouts.clone()) {
+                            self.notice = Some(e.to_string());
+                            return;
+                        }
+                        eid
                     }
-                    id
-                }
-                FileAccount::Pending(pid) => {
-                    if let Some(&id) = created_accounts.get(&pid) {
-                        id
-                    } else if let Some(pa) = pending_by_id.get(&pid) {
-                        let name = pa.name.edit.text.trim().to_owned();
-                        let layout = pa.layout.to_account_layout().or_else(|| {
-                            match (&f.detected, f.mapping) {
-                                (Some(DetectedLayout::Builtin(b)), _) => Some(AccountLayout::Builtin(*b)),
-                                (Some(DetectedLayout::Unfamiliar { signature }), Some(mapping)) => {
-                                    Some(AccountLayout::Mapped { signature: signature.clone(), mapping })
+                    None => {
+                        let name = sa.name.edit.text.trim().to_owned();
+                        match self.add_source_account(&name, sa.kind, sa.last_four.clone(), None) {
+                            Ok(new_id) => {
+                                if let Err(e) = self.add_source_account_layouts(new_id, sa.layouts.clone()) {
+                                    self.notice = Some(e.to_string());
+                                    return;
                                 }
-                                _ => None,
-                            }
-                        });
-                        match self.add_source_account(&name, pa.kind, pa.last_four.clone(), layout) {
-                            Ok(id) => {
-                                created_accounts.insert(pid, id);
-                                id
+                                new_id
                             }
                             Err(e) => {
                                 self.notice = Some(e.to_string());
                                 return;
                             }
                         }
-                    } else {
-                        continue;
                     }
-                }
-                FileAccount::Unassigned => continue,
+                };
+                resolved.insert(aid, id);
+                id
+            } else {
+                continue;
             };
             if let Some(parsed) = f.parse_result {
                 let errors: Vec<FileRowError> = parsed.errors.into_iter().map(FileRowError::from).collect();

@@ -43,7 +43,7 @@ fn card_account(id: u64) -> SourceAccount {
         name: format!("Card {id}"),
         kind: SourceKind::CreditCard,
         last_four: None,
-        layout: None,
+        layouts: Vec::new(),
     }
 }
 

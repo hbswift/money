@@ -55,6 +55,16 @@ impl BuiltinLayout {
             BuiltinLayout::ChaseChecking => SourceKind::Checking,
         }
     }
+
+    /// The normalized heading signature of this built-in format.
+    pub fn header_signature(self) -> LayoutSignature {
+        let cols = match self {
+            BuiltinLayout::ChaseCredit => CHASE_CREDIT_HEADERS,
+            BuiltinLayout::ChaseChecking => CHASE_CHECKING_HEADERS,
+            BuiltinLayout::AmexCredit => AMEX_CREDIT_HEADERS,
+        };
+        layout_signature(&cols.iter().map(|&s| s.to_owned()).collect::<Vec<_>>())
+    }
 }
 
 /// Stable, deterministic identifier computed from a CSV's normalized header row so saved column
@@ -165,6 +175,15 @@ impl ColumnMapping {
             }
         }
         Ok(())
+    }
+
+    /// Returns the table's inferred date order if its non-empty date values unambiguously require
+    /// a different [`DateOrder`] than `self.date_order`.
+    pub fn contradicted_date_order(&self, table: &CsvTable) -> Option<DateOrder> {
+        let sug = (self.date < table.headers.len()).then(|| {
+            infer_date_order(table.rows.iter().filter_map(|r| r.fields.get(self.date).map(String::as_str)))
+        })?;
+        (sug.possible.len() == 1 && sug.suggested != self.date_order).then_some(sug.suggested)
     }
 }
 

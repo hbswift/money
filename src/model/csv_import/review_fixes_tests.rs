@@ -66,9 +66,9 @@ fn transfer_pairing_never_swallows_purchase_or_refund_and_prefers_marked_pairs()
     let amex_cc = SourceAccountId(2);
     let checking = SourceAccountId(3);
     let accounts = vec![
-        SourceAccount { id: chase_cc, name: "Chase card".into(), kind: SourceKind::CreditCard, last_four: None, layout: None },
-        SourceAccount { id: amex_cc, name: "Amex card".into(), kind: SourceKind::CreditCard, last_four: None, layout: None },
-        SourceAccount { id: checking, name: "Checking".into(), kind: SourceKind::Checking, last_four: None, layout: None },
+        SourceAccount { id: chase_cc, name: "Chase card".into(), kind: SourceKind::CreditCard, last_four: None, layouts: Vec::new() },
+        SourceAccount { id: amex_cc, name: "Amex card".into(), kind: SourceKind::CreditCard, last_four: None, layouts: Vec::new() },
+        SourceAccount { id: checking, name: "Checking".into(), kind: SourceKind::Checking, last_four: None, layouts: Vec::new() },
     ];
     let ctx = ReviewContext { data: &data, source_accounts: &accounts, rules: &[], handled: &[], today };
 
@@ -193,7 +193,7 @@ fn pays_debt_suggested_from_consistent_history_and_can_be_cleared() {
         name: "Checking".into(),
         kind: SourceKind::Checking,
         last_four: None,
-        layout: None,
+        layouts: Vec::new(),
     }];
     let ctx = ReviewContext { data: &data, source_accounts: &accounts, rules: &[], handled: &[], today };
 
@@ -246,9 +246,9 @@ fn transfers_do_not_take_decided_row_or_unmarked_credit_card_charge() {
     let card_b = SourceAccountId(2);
     let chk = SourceAccountId(3);
     let accounts = vec![
-        SourceAccount { id: card_a, name: "Card A".into(), kind: SourceKind::CreditCard, last_four: None, layout: None },
-        SourceAccount { id: card_b, name: "Card B".into(), kind: SourceKind::CreditCard, last_four: None, layout: None },
-        SourceAccount { id: chk, name: "Checking".into(), kind: SourceKind::Checking, last_four: None, layout: None },
+        SourceAccount { id: card_a, name: "Card A".into(), kind: SourceKind::CreditCard, last_four: None, layouts: Vec::new() },
+        SourceAccount { id: card_b, name: "Card B".into(), kind: SourceKind::CreditCard, last_four: None, layouts: Vec::new() },
+        SourceAccount { id: chk, name: "Checking".into(), kind: SourceKind::Checking, last_four: None, layouts: Vec::new() },
     ];
     let ctx = ReviewContext { data: &data, source_accounts: &accounts, rules: &[], handled: &[], today };
 
@@ -322,7 +322,7 @@ fn payment_services_never_take_category_from_history_unless_rule_exists() {
         });
     }
     let chk = SourceAccountId(1);
-    let accounts = vec![SourceAccount { id: chk, name: "Checking".into(), kind: SourceKind::Checking, last_four: None, layout: None }];
+    let accounts = vec![SourceAccount { id: chk, name: "Checking".into(), kind: SourceKind::Checking, last_four: None, layouts: Vec::new() }];
     let ctx = ReviewContext { data: &data, source_accounts: &accounts, rules: &[], handled: &[], today };
 
     let rev = ImportReview::new(
@@ -364,7 +364,7 @@ fn restoring_skipped_row_brings_back_choice_made_before_skip() {
     let data = Data::new_file();
     let other = cat_id(&data, "Other");
     let chk = SourceAccountId(1);
-    let accounts = vec![SourceAccount { id: chk, name: "Checking".into(), kind: SourceKind::Checking, last_four: None, layout: None }];
+    let accounts = vec![SourceAccount { id: chk, name: "Checking".into(), kind: SourceKind::Checking, last_four: None, layouts: Vec::new() }];
     let ctx = ReviewContext { data: &data, source_accounts: &accounts, rules: &[], handled: &[], today };
     let mut rev = ImportReview::new(
         vec![FileInput {
@@ -390,8 +390,8 @@ fn merchant_group_sums_multiple_transfers_counting_pairs_once() {
     let chk = SourceAccountId(1);
     let card = SourceAccountId(2);
     let accounts = vec![
-        SourceAccount { id: chk, name: "Checking".into(), kind: SourceKind::Checking, last_four: None, layout: None },
-        SourceAccount { id: card, name: "Card".into(), kind: SourceKind::CreditCard, last_four: None, layout: None },
+        SourceAccount { id: chk, name: "Checking".into(), kind: SourceKind::Checking, last_four: None, layouts: Vec::new() },
+        SourceAccount { id: card, name: "Card".into(), kind: SourceKind::CreditCard, last_four: None, layouts: Vec::new() },
     ];
     let ctx = ReviewContext { data: &data, source_accounts: &accounts, rules: &[], handled: &[], today };
     let rev = ImportReview::new(
