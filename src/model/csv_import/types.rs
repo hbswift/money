@@ -276,7 +276,7 @@ pub fn suggest_source_account_for_table(
                         hits += 1;
                     }
                 }
-                let strong = hits > 0 && hits.saturating_mul(2) >= in_span;
+                let strong = hits > 0 && hits.saturating_mul(2) >= in_span && (!is_amex || a.has_builtin_amex());
                 (hits > 0).then_some((a.id, hits, strong))
             })
             .collect();

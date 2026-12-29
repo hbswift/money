@@ -378,3 +378,63 @@ fn coverage_rule_counts_handled_receipts_and_scheduled_slots_together() {
     );
     let _ = layout_signature(&["Date".into(), "Description".into(), "Amount".into()]);
 }
+
+// Round-4 follow-up item 2: An Amex-marked file whose rows overlap a saved non-Amex card must ask
+// (NeedsConfirmation), never auto-confirm onto that card and reverse its signs.
+#[test]
+fn amex_file_overlapping_non_amex_card_asks_for_confirmation() {
+    let amex_sig = BuiltinLayout::AmexCredit.header_signature();
+    let card_id = SourceAccountId(1);
+    let non_amex_card = SourceAccount {
+        id: card_id,
+        name: "Other card".into(),
+        kind: SourceKind::CreditCard,
+        last_four: None,
+        layouts: vec![AccountLayout::Mapped {
+            signature: amex_sig,
+            mapping: ColumnMapping {
+                date: 0,
+                description: 1,
+                category: None,
+                date_order: DateOrder::MonthDayYear,
+                amount: AmountColumns::Signed { column: 2, sign: AmountSign::NegativeIsOut },
+            },
+        }],
+    };
+    let shared = ParsedRow {
+        line: 2,
+        date: d(2026, 11, 18),
+        payee: "Mobile Payment - Thank You".into(),
+        original_description: "MOBILE PAYMENT - THANK YOU".into(),
+        amount: cents(-17213),
+        bank_category: None,
+        statement_kind: StatementKind::CardPayment,
+    };
+    let purchase = ParsedRow {
+        line: 3,
+        date: d(2026, 11, 19),
+        payee: "Pine & Row".into(),
+        original_description: "PINE & ROW          PORTLAND            OR".into(),
+        amount: cents(4121),
+        bank_category: None,
+        statement_kind: StatementKind::Purchase,
+    };
+    let handled = vec![HandledRow::new(
+        RowIdentity::from_parsed(card_id, &shared),
+        HandledOutcome::Skipped,
+        d(2026, 11, 18),
+    )];
+    let amex_det = DetectedLayout::Builtin(BuiltinLayout::AmexCredit);
+    assert_eq!(
+        suggest_source_account_for_table(
+            &[non_amex_card],
+            &handled,
+            &[],
+            "activity.csv",
+            Some(&amex_det),
+            &[shared, purchase],
+            None,
+        ),
+        SourceAccountSuggestion::NeedsConfirmation(card_id)
+    );
+}
