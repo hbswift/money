@@ -241,6 +241,21 @@ impl Data {
             b.tags = tags;
             changed += 1;
         }
+        if let Some(draft) = &mut self.import.draft {
+            for r in &mut draft.rows {
+                if !r.decision.tags.iter().any(|t| tag_key(t) == from_key) {
+                    continue;
+                }
+                let mut tags: Vec<String> = Vec::new();
+                for t in r.decision.tags.drain(..) {
+                    let t = if tag_key(&t) == from_key || tag_key(&t) == to_key { spelling.clone() } else { t };
+                    if !tags.contains(&t) {
+                        tags.push(t);
+                    }
+                }
+                r.decision.tags = tags;
+            }
+        }
         changed
     }
 
@@ -252,6 +267,11 @@ impl Data {
             let before = b.tags.len();
             b.tags.retain(|t| tag_key(t) != key);
             changed += usize::from(b.tags.len() != before);
+        }
+        if let Some(draft) = &mut self.import.draft {
+            for r in &mut draft.rows {
+                r.decision.tags.retain(|t| tag_key(t) != key);
+            }
         }
         changed
     }
