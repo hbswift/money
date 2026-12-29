@@ -4,7 +4,10 @@
 liabilities, each with a bar of what it's made of; this year's spending and utilities against
 last year's to the same date; the net-worth history chart; where the Expected scenario puts net
 worth in 10 years; this month's section (below); the accounts that moved most since the last
-snapshot; and the latest bills. Each block links to its screen. **This month's section**
+snapshot; and the latest bills. Each block links to its screen. All bills opens the Bills tab
+at the latest year's bills. Spent and Utilities open this year's summaries at the top of
+Spending. All three clear earlier filters, including payees and temporary drills.
+**This month's section**
 (B3, B2, B6) sits between the tiles and the lists, headed with the month and "through" today,
 and holds at most four rows in this order, each only when it applies: the earliest reminder
 (Log bill or Review; several say how many), the monthly budget furthest over, this

@@ -15,6 +15,7 @@ mod entry_tests;
 #[cfg(test)]
 mod figure_tests;
 mod bills;
+pub(crate) use bills::reveal_list;
 mod flow;
 mod budget_editor;
 #[cfg(test)]
@@ -104,6 +105,8 @@ pub struct Drill {
     pub category: Option<CategoryId>,
     pub span: Period,
     pub before: Before,
+    /// The budget row or month cell to reveal, and whether the keyboard opened it.
+    budget_origin: Option<(String, bool)>,
 }
 
 /// Spending's filters before a drill: put back when it ends.

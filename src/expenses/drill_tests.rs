@@ -144,3 +144,117 @@ fn a_budget_drill_into_a_month_not_begun_has_no_reversed_dates() {
         assert!(shows_text(&tree, "Home has no bills on Jan 1, 2027."), "{tree}");
     }
 }
+
+#[test]
+fn overview_links_clear_hidden_filters_and_reveal_bills_or_the_summary() {
+    use super::flow_scroll_tests::{assert_head_and_bills_in_view, in_page_view, sized_runtime};
+    use crate::model::expenses::Scope;
+    for (key, scope) in [("overview/all-bills", Scope::All), ("overview/spending", Scope::All), ("overview/utilities", Scope::Utilities)] {
+        let mut app = App::scene(household(), Route::Overview);
+        app.expenses.payee = Some(crate::model::payees::key("Costco"));
+        app.expenses.payee_search = rune::TextEdit::new("Cost");
+        app.set_lower_tab(2);
+        app.expenses.tags.toggle("work");
+        app.expenses.search = rune::TextEdit::new("water");
+        app.set_expenses_flow(true);
+        app.start_drill(None, Period::year(2025));
+        app.expenses.linked_only = true;
+        let mut rt = sized_runtime(app, crate::shell::MIN_WINDOW_SIZE);
+        rt.update(move |_, tx| tx.scroll_center_in_instant("overview/page", key));
+        frames(&mut rt, 2);
+        rt.click(key);
+        rt.physical_input(rune::PhysicalInput::Modifiers(rune::Mods::NONE));
+        frames(&mut rt, 4);
+        rt.settle_all();
+        let ui = &rt.state.expenses;
+        assert_eq!(rt.state.route, Route::Expenses);
+        assert_eq!(ui.scope, scope);
+        assert_eq!(ui.choice(rt.state.today), Choice::Year(2026));
+        assert!(!ui.payees_tab && !ui.grid_tab && ui.payee.is_none() && ui.payee_search.text.is_empty());
+        assert!(ui.drill.is_none() && !ui.linked_only && ui.category.is_none() && !ui.tags.is_active() && ui.search.text.is_empty());
+        assert_eq!(rt.state.unlanded, 0);
+        if key == "overview/all-bills" {
+            assert_head_and_bills_in_view(&rt, key);
+        } else {
+            assert!(in_page_view(&rt, "expenses/figures"), "{key}");
+        }
+    }
+}
+
+#[test]
+fn budget_drills_reveal_bills_and_restore_the_source_on_back_or_escape() {
+    use super::flow_scroll_tests::{assert_head_and_bills_in_view, in_page_view, sized_runtime};
+    use crate::ui::theme::TextSize;
+    for (size, zoom, grid, keyboard) in [
+        (crate::shell::MIN_WINDOW_SIZE, TextSize::Default, false, false),
+        (crate::shell::MIN_WINDOW_SIZE, TextSize::Default, true, true),
+        (crate::shell::WINDOW_SIZE, TextSize::Default, false, true),
+        ((1075.0, 700.0), TextSize::Largest, true, false),
+        ((2316.0, 1417.0), TextSize::Default, true, true),
+    ] {
+        let mut app = App::scene(household(), Route::Expenses);
+        app.text_size = zoom;
+        app.set_expenses_view(super::View::Budgets);
+        let gas = app.data.categories.iter().find(|c| c.name == "Gas").unwrap().id;
+        let source = if grid {
+            app.expenses.budget_view = super::budgets::BudgetView::Grid;
+            format!("expenses/budget-grid-{gas}-11")
+        } else {
+            format!("expenses/budget-monthly-{gas}")
+        };
+        let mut rt = sized_runtime(app, size);
+        let row = source.clone();
+        rt.update(move |_, tx| {
+            tx.scroll_center_in_instant("expenses/page", row.clone());
+            if keyboard { tx.focus(row, true); }
+        });
+        frames(&mut rt, 3);
+        if keyboard { rt.key(rune::Key::Enter.into()); } else { rt.click(&source); }
+        rt.physical_input(rune::PhysicalInput::Modifiers(rune::Mods::NONE));
+        frames(&mut rt, 4);
+        rt.settle_all();
+        assert_eq!(rt.state.expenses.category, Some(gas));
+        assert_head_and_bills_in_view(&rt, &source);
+        if size.0 > 1850.0 { assert!(in_page_view(&rt, "expenses/figures")); }
+        if grid { rt.key(rune::Key::Escape.into()); } else { rt.click("expenses/budget-back"); }
+        rt.physical_input(rune::PhysicalInput::Modifiers(rune::Mods::NONE));
+        frames(&mut rt, 4);
+        rt.settle_all();
+        assert_eq!(rt.state.expenses.view, super::View::Budgets);
+        assert!(in_page_view(&rt, &source));
+        if keyboard { assert_eq!(crate::testutil::focused_key(&rt).as_ref(), Some(&source)); }
+        assert_eq!(rt.state.unlanded, 0);
+    }
+}
+
+#[test]
+fn back_reveals_a_budget_below_the_fold_even_when_it_has_no_bills() {
+    use super::flow_scroll_tests::{in_page_view, sized_runtime};
+    for grid in [false, true] {
+        let mut app = App::scene(household(), Route::Expenses);
+        let (_, setup) = crate::scenes().into_iter().find(|(n, _)| *n == "expenses-budget-long").unwrap();
+        setup(&mut app);
+        let id = app.data.categories.last().unwrap().id;
+        let key = if grid {
+            app.expenses.budget_view = super::budgets::BudgetView::Grid;
+            format!("expenses/budget-grid-{id}-11")
+        } else {
+            format!("expenses/budget-monthly-{id}")
+        };
+        let mut rt = sized_runtime(app, crate::shell::MIN_WINDOW_SIZE);
+        assert!(!in_page_view(&rt, &key));
+        let row = key.clone();
+        rt.update(move |_, tx| tx.scroll_center_in_instant("expenses/page", row));
+        frames(&mut rt, 3);
+        rt.click(&key);
+        frames(&mut rt, 3);
+        rt.settle_all();
+        assert!(in_page_view(&rt, "expenses/lower/head"));
+        assert!(in_page_view(&rt, "expenses/bills/none"));
+        if grid { rt.click("expenses/budget-back"); } else { rt.key(rune::Key::Escape.into()); }
+        frames(&mut rt, 4);
+        rt.settle_all();
+        assert!(in_page_view(&rt, &key));
+        assert_eq!(rt.state.unlanded, 0);
+    }
+}

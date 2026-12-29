@@ -68,6 +68,19 @@ impl App {
     }
 }
 
+/// The same trip to Spending and back from a budget row or a single month in the grid.
+pub(super) fn bill_link(k: &Kit, cell: El, key: String, category: CategoryId, span: Period) -> El {
+    cell.key(key.clone()).role("button").focusable(true).press_on_return()
+        .cursor(rune::Cursor::Pointer).hover_fill(k.c.hover)
+        .on_press(crate::instant::switching(move |s, tx| {
+            s.show_budget_bills(category, span);
+            if let Some(drill) = &mut s.expenses.drill {
+                drill.budget_origin = Some((key.clone(), tx.by_keys()));
+            }
+            super::bills::reveal_list(tx);
+        }))
+}
+
 /// The year beside the title: the same menu button as Spending's period
 /// (`period::trigger`), so the title, the divider and the year stay put when the view
 /// changes.
@@ -336,15 +349,13 @@ fn table(s: &App, k: &Kit, key: &str, title: &str, trailing: El, target_head: &s
         let r = l.remaining();
         let result = remaining_words(r, sym, closed);
         let ink = if r.is_negative() { crate::ui::loss(k) } else { k.c.text_base };
-        let (category, span) = (l.category, span);
         let words = format!("{name}, {} spent of {}, {result}", l.spent.format(sym), l.target.format(sym));
         let meter_el = meter(k, s, l.spent, l.target, 7.0)
             .role("progressbar").label(format!("{name} budget for {period_words}"))
             .help(words.clone());
-        let line = row().key(format!("expenses/budget-{key}-{}", l.category)).w_full().h(row_h).gap(gap).items_center()
-            .role("button").focusable(true).press_on_return().cursor(rune::Cursor::Pointer).hover_fill(k.c.hover)
+        let line = bill_link(k, row(), format!("expenses/budget-{key}-{}", l.category), l.category, span)
+            .w_full().h(row_h).gap(gap).items_center()
             .label(format!("Show {name} bills for {period_words}")).help(format!("{name} \u{b7} {} of {} \u{b7} {result}", l.spent.format(sym), l.target.format(sym)))
-            .on_press(crate::instant::switching(move |s: &mut App, _: &mut Tx| s.show_budget_bills(category, span)))
             .child(cell(0, row().w_full().gap(9.0).items_center().min_w(0.0)
                 .child(badges::bill(k, &name, "").disc(badge))
                 .child(text(name.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate().shrink().min_w(0.0)), false))

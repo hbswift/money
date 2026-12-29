@@ -32,6 +32,14 @@ pub fn selected(s: &App, shown: &[BillId]) -> Option<BillId> {
     s.expenses.bills.cursor().filter(|id| s.expenses.bills.is_selected(id)).and_then(parse_row_id).filter(|id| shown.contains(id))
 }
 
+/// Show the first few bills and the controls above them, moving only as far as needed.
+pub(crate) fn reveal_list(tx: &mut Tx) {
+    tx.scroll_to_y("expenses/bills/table/viewport-scroll-area/viewport", 0.0);
+    for key in ["expenses/bills/preview", "expenses/bills/none", "expenses/period-empty", "expenses/lower/head"] {
+        tx.scroll_into_view_in("expenses/page", key);
+    }
+}
+
 /// The list and the grid share the year, scope and tag choices. Category
 /// and free-text filters are local to the list.
 pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &crate::model::spending::Window, width: f32, layout: crate::ui::Layout) -> El {
@@ -190,7 +198,7 @@ pub fn budget_line(s: &App, d: &Data, k: &Kit, drill: &super::Drill, ids: &[Bill
     line.child(text(dates).font(k.ty.ui).color(k.c.text_muted).single_line())
         .child(text(format!("{}  \u{b7}  {}", crate::model::book::plural(ids.len(), "bill"), sum.format(s.symbol()))).font(theme::tabular(k.ty.ui)).color(k.c.text_base).single_line())
         .child(el().grow(1.0))
-        .child(ui::buttons::back(k, "Budgets", crate::instant::switching(|s: &mut App, _: &mut Tx| s.set_expenses_view(super::View::Budgets)))
+        .child(ui::buttons::back(k, "Budgets", crate::instant::switching(App::leave_drill))
             .label("Back to budgets").key("expenses/budget-back"))
 }
 

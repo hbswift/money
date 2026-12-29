@@ -29,7 +29,9 @@ calendar years, the last 12 months, the last 12 full months, **Month** (a submen
 that have bills plus the current month, newest first, scrolling in small windows) and Choose
 dates…; a calendar year keeps the year arithmetic; any other period shows its dates and what
 changes compare ("Which dates are compared?"), every amount the full period's and only changes
-over the matched windows; the chart has one bucket per month the period touches. **Flow**: By
+over the matched windows; the chart has one bucket per month the period touches. Outside
+calendar years, Month by category leaves room for each month's year and amounts. The
+category stays in place when the months scroll sideways. **Flow**: By
 category on Spending has a **Bars / Flow** switch (session-only, never saved; Bars stays the
 default). Flow takes the full width — the headline figures and By month step aside while the
 bill list stays below — and draws one total on the left splitting into ribbons on the right at
@@ -50,8 +52,10 @@ ignored, blank as "No payee"), share, spent and the matched change, a search, an
 opening its bills under a payee chip. The blue ‹ All payees link returns to the list.
 **Budgets**: a target per category per year, monthly or
 yearly, carried forward until changed (never rolled over), shown for a month, the year so
-far, or a grid of months, against all the year's bills; a row opens its bills on Spending.
-The blue ‹ Budgets link returns to the budget view.
+far, or a grid of months, against all the year's bills. Opening a row or grid cell brings
+the list heading and first matching bills into view on Spending. The blue ‹ Budgets link
+or Escape brings the same row or cell back into view and restores keyboard focus if
+opened from the keyboard.
 **Recurring bills**: reminders that a bill is usually logged by now (one at a time, with
 Skip once, Use existing or Review, and Log bill opening the ordinary bill form
 prefilled). A duplicate brings the warning and Show reminder action into view above the
