@@ -64,6 +64,18 @@ pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &crate::model::
         .label("Show").as_tabs().scrolls(false)
         .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| s.set_lower_tab(i))
         .build(&theme::segments(k)).key("expenses/lower-tabs");
+    let mut import_btn = rune_kit::Button::new("Import CSV").variant(rune_kit::ButtonVariant::Neutral)
+        .control_size(rune_kit::ControlSize::Small).icon(&icons::IMPORT)
+        .disabled(s.read_only());
+    if s.read_only() {
+        import_btn = import_btn.help(crate::import::NEWER);
+    }
+    let mut import_kit = k.clone();
+    import_kit.c.text_base = k.c.text_accent;
+    import_kit.c.icon_base = k.c.text_accent;
+    let import_btn = import_btn
+        .on_press(|s: &mut App, _: &mut Tx| s.open_csv_import(false))
+        .build(&import_kit).key("expenses/import-csv");
     let export = rune_kit::Button::new("Export CSV").variant(rune_kit::ButtonVariant::Neutral)
         .control_size(rune_kit::ControlSize::Small).icon(&icons::FILE)
         .disabled(s.read_only());
@@ -73,25 +85,27 @@ pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &crate::model::
             s.open_csv_export(Some(from));
         })
         .build(k).key("expenses/export-csv");
+    let csv_btns = row().key("expenses/csv-buttons").gap(8.0).items_center().child(import_btn).child(export);
     // Payees has no Tags control, so it takes no room there.
     let tags = (!ui.tags.is_active() && !ui.payees_tab).then(|| super::tags::menu(s, k, layer, w)).flatten();
-    // Wide: one row (tabs, count, spacer, filters, Export CSV). Compact: tabs and Export on
-    // the first line, the count and filters on the second (77), as they are beside the charts
-    // when one line can't hold them.
+    // Wide: one row (tabs, count, spacer, filters, Import CSV + Export CSV). Compact: tabs and
+    // CSV buttons on the first line, the count and filters on the second (77), as they are beside
+    // the charts when one line can't hold them.
     let beside = layout.wide() && !ui.flow.on;
     let two_lines = compact || (beside && !ui.grid_tab && one_line_width(d, k, w, ui, &labels, tags.is_some()) > width);
     let lay = |count: Option<El>, actions: Option<El>, controls: Vec<El>| -> El {
         if two_lines {
             col().key("expenses/lower/head").w_full().gap(8.0)
-                .child(row().w_full().gap(14.0).items_center().child(tabs.clone()).child(el().grow(1.0)).child(export.clone()))
+                .child(row().w_full().gap(14.0).items_center().child(tabs.clone()).child(el().grow(1.0)).child(csv_btns.clone()))
                 .child(row().w_full().gap(14.0).items_center().flex_wrap().children(count).children(actions).child(el().grow(1.0)).children(controls))
         } else {
             row().key("expenses/lower/head").w_full().gap(14.0).items_center().flex_wrap().child(tabs.clone()).children(count).children(actions)
-                .child(el().grow(1.0)).child(row().gap(12.0).items_center().children(controls)).child(export.clone())
+                .child(el().grow(1.0)).child(row().gap(12.0).items_center().children(controls)).child(csv_btns.clone())
         }
     };
+    let strip = crate::import::draft_strip(s, k);
     let lower = |gap: f32| {
-        let body = col().key("expenses/lower").w_full().gap(gap);
+        let body = col().key("expenses/lower").w_full().gap(gap).children(strip.clone());
         if beside { body } else { body.mt(3.0).pt(19.0).border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base) }
     };
     if ui.payees_tab {
@@ -170,12 +184,13 @@ fn one_line_width(d: &Data, k: &Kit, w: &crate::model::spending::Window, ui: &su
     let category = ui.category.map_or_else(|| "All categories".to_owned(), |c| category_label(d, c));
     let filter = (text_width(&category, FILTER_FONT) + 32.0).min(FILTER_MAX_W);
     let tags = if tags { super::tags::MENU_W + 12.0 } else { 0.0 };
-    theme::segments_width(k, tabs) + 14.0 + count + filter + 12.0 + tags + 155.0 + 14.0 + EXPORT_W + 14.0
+    theme::segments_width(k, tabs) + 14.0 + count + filter + 12.0 + tags + 155.0 + 14.0 + IMPORT_W + 8.0 + EXPORT_W + 14.0
 }
 
 /// The category filter's words and the most room it takes.
 const FILTER_FONT: rune::TextStyle = theme::body(12.8, 485.0, 18.0);
 const FILTER_MAX_W: f32 = 186.0;
+const IMPORT_W: f32 = 104.0;
 const EXPORT_W: f32 = 104.0;
 
 /// A drill's line: a budget's (the category chip, removable; the dates; the way back to

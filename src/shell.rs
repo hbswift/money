@@ -311,6 +311,9 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
     crate::csv::dialog(s, &k, &mut layer);
     // The dialogs the screens share are a newer book's too: built disabled the same way.
     let off = crate::ui::edits::Off::new(s.read_only());
+    if s.books.locked.is_none() {
+        crate::import::dialogs(s, &k, &mut layer);
+    }
     // The bill form and Link a bill open from other screens too (Net worth's Saved vs grew,
     // the Overview): mounted wherever their own screen isn't.
     if s.route != Route::Expenses && s.books.locked.is_none() {

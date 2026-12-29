@@ -44,7 +44,7 @@ fn it_lists_every_screen_and_every_tab_in_sidebar_order() {
     assert_eq!(screens, ["Overview", "Net worth", "Expenses", "Cash flow", "Projections", "Pay", "Retirement", "Settings"]);
     let of = |page: &str| PLACES.iter().filter(|p| p.page == Some(page)).map(|p| p.name).collect::<Vec<_>>();
     assert_eq!(of("Net worth"), ["Overview", "Accounts", "Snapshots", "Saved vs grew", "Holdings"]);
-    assert_eq!(of("Expenses"), ["Spending", "Bills", "Month by category", "Payees", "Budgets", "Recurring bills"]);
+    assert_eq!(of("Expenses"), ["Spending", "Bills", "Month by category", "Payees", "Budgets", "Recurring bills", "Import transactions"]);
     assert_eq!(of("Cash flow"), ["By month", "Income", "Schedules", "Next 12 months"]);
     assert_eq!(of("Projections"), ["Scenarios", "Regular investment", "Goals"]);
     assert_eq!(of("Settings"), ["Backups"]);
@@ -59,6 +59,9 @@ fn it_lists_every_screen_and_every_tab_in_sidebar_order() {
         frames(&mut rt, 3);
         let tree = rt.accessibility_json();
         for name in of(page) {
+            if name == "Import transactions" {
+                continue;
+            }
             assert!(crate::testutil::find(&tree, &|n| n["role"] == "tab" && n["name"] == name).is_some(), "{page} has a tab named {name}");
         }
     }
@@ -179,6 +182,7 @@ fn showing(s: &App) -> &'static str {
             Tab::Saved => "networth-saved",
             Tab::Holdings => "networth-holdings",
         },
+        Route::Expenses if s.import.open || s.import.picker.is_some() => "expenses-import",
         Route::Expenses => match s.expenses.view {
             E::Spending if s.expenses.payees_tab => "expenses-payees",
             E::Spending if s.expenses.grid_tab => "expenses-months",
@@ -303,7 +307,7 @@ fn a_folder_that_can_only_be_read_has_no_backups() {
     let mut app = App::scene(demo::data(), Route::Overview);
     app.books.no_folder = true;
     let mut rt = opened(app);
-    assert_eq!(rt.state.places("").len(), PLACES.len() - 1);
+    assert_eq!(rt.state.places("").len(), PLACES.len() - 2);
     press(&mut rt, Key::Up);
     frames(&mut rt, 3);
     assert_eq!(highlighted(&rt).as_deref(), Some("goto/place-settings"), "the last row");

@@ -40,7 +40,7 @@ mod flow_nav_tests;
 mod flow_scroll_tests;
 mod summary;
 mod tables;
-mod tag_input;
+pub(crate) mod tag_input;
 mod tags;
 #[cfg(test)]
 mod tags_menu_tests;
@@ -290,6 +290,9 @@ impl Ui {
 }
 
 pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
+    if s.import.open && s.has_import_draft() {
+        return crate::import::view(s, cx, k, layer);
+    }
     bill_form::dialog(s, k, layer);
     bill_form::delete_dialog(s, k, layer);
     categories::dialog(s, k, layer);
@@ -361,15 +364,12 @@ fn spending(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El) ->
         return header.over(crate::ui::page_gapped(k, layout, "expenses", 17.0, sections));
     }
     if s.data.bills.is_empty() {
-        let empty = EmptyState::new(
-            "No bills yet",
-            "Log each bill as you pay it \u{2014} date, category and amount \u{2014} to see what a year of \
-             utilities and everything else really costs.",
-        )
-        .icon(&icons::EXPENSES)
-        .action("expenses/empty-add", "Add bill", |s: &mut App, tx: &mut Tx| s.open_add_bill_focused(tx))
-        .build(k);
-        return header.over(page(k, layout, "expenses", [empty]));
+        let empty = EmptyState::new("No bills yet", "Log each bill as you pay it \u{2014} date, category and amount \u{2014} to see what a year of utilities and everything else really costs.")
+            .icon(&icons::EXPENSES)
+            .action("expenses/empty-add", "Add bill", |s: &mut App, tx: &mut Tx| s.open_add_bill_focused(tx))
+            .build(k);
+        let items: Vec<El> = crate::import::post_banner(s, k).into_iter().chain(crate::import::draft_strip(s, k)).chain([empty]).collect();
+        return header.over(page(k, layout, "expenses", items));
     }
     let page_w = layout.width;
     let compact = page_w < 682.0;
@@ -379,6 +379,7 @@ fn spending(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El) ->
     if let Some(st) = s.expenses.status.as_ref().filter(|st| !st.skipped) {
         sections.push(recurring::status_line(k, st));
     }
+    sections.extend(crate::import::post_banner(s, k));
     sections.extend(bills::outside_line(s, k));
     // A tag applies to the whole page. Keep the active filter and a way
     // to clear it above all the affected figures, even on empty periods.
@@ -460,28 +461,21 @@ fn scope_switch(s: &App, k: &Kit) -> El {
         .key("expenses/scope")
 }
 
-/// In place of the chart and tables for a year with no bills (in scope).
 fn no_bills_in_year(s: &App, k: &Kit, year: i32) -> El {
     let scope = s.expenses.scope;
     let (title, mut message) = match scope {
         Scope::All => (format!("No bills in {year}"), format!("Bills you log dated {year} show up here.")),
-        Scope::Utilities => (
-            format!("No utility bills in {year}"),
-            format!("Bills in utility categories dated {year} show up here. Switch to All spending to see the rest."),
-        ),
+        Scope::Utilities => (format!("No utility bills in {year}"), format!("Bills in utility categories dated {year} show up here. Switch to All spending to see the rest.")),
     };
-    // What last year had come to by the same date, for a sense of what's still to log.
     let cmp = s.data.comparison(year, s.today);
     let last = s.data.total(cmp.last, scope);
     if cmp.to_date && s.data.has_bills(cmp.last, scope) {
         let what = if scope == Scope::Utilities { "utility bills" } else { "bills" };
         message = format!("{message} By {} you had logged {} of {what}.", cmp.last.to.short(), last.format(s.symbol()));
     }
-    EmptyState::new(title, message)
-        .icon(&icons::EXPENSES)
+    EmptyState::new(title, message).icon(&icons::EXPENSES)
         .action("expenses/year-empty-add", "Add bill", |s: &mut App, tx: &mut Tx| s.open_add_bill_focused(tx))
-        .build(k)
-        .key("expenses/year-empty")
+        .build(k).key("expenses/year-empty")
 }
 
 /// `1 bill`, `2 bills`.

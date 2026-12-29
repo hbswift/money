@@ -1,0 +1,331 @@
+//! View for the "Match columns" dialog (design `0dd6bdd5...png`).
+
+use rune::{Align, El, Tx, col, icon, row, text};
+use rune_kit::{Kit, SegmentedControl, Select, SelectOption, SelectState};
+
+use super::files::{StagedFile, source_kind_label};
+use super::mapping::MappingDialog;
+use crate::app::App;
+use crate::instant::PickNow;
+use crate::model::book::plural;
+use crate::model::csv_import::{
+    AmountSign, ColumnMapping, CsvTable, DateOrder, PreviewRow, SourceKind, preview_mapped,
+};
+use crate::ui::{Banner, FormDialog, MoneyText, icons, theme};
+
+pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
+    let Some(m) = &s.import.mapping else { return };
+    let Some(picker) = &s.import.picker else { return };
+    let Some(file) = picker.files.iter().find(|f| f.id == m.file_id) else { return };
+    let Some(table) = &file.table else { return };
+
+    let book = s.book_name();
+    let sample_row = table.rows.first();
+    let cell_of = |col_idx: Option<usize>| -> String {
+        col_idx
+            .and_then(|c| sample_row.and_then(|r| r.fields.get(c)))
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "\u{2014}".to_owned())
+    };
+
+    let mut header_opts = vec![SelectOption::new("", "Choose column")];
+    for (i, h) in table.headers.iter().enumerate() {
+        let label = if h.trim().is_empty() { format!("Column {}", i + 1) } else { h.trim().to_owned() };
+        header_opts.push(SelectOption::new(i.to_string(), label));
+    }
+    let mut optional_opts = vec![SelectOption::new("", "None")];
+    optional_opts.extend(header_opts.iter().skip(1).cloned());
+
+    let account_sub = format!("{} \u{b7} {}", source_kind_label(file.new_account_kind), plural(table.rows.len(), "transaction"));
+    let source_head = row()
+        .w_full()
+        .gap(12.0)
+        .items_center()
+        .child(
+            row()
+                .size(36.0, 36.0)
+                .center()
+                .radius(18.0)
+                .fill(k.c.text_accent.alpha(0.115))
+                .a11y_hidden()
+                .child(icon(&icons::FILE, 18.0).color(k.c.text_accent)),
+        )
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .child(text(file.file_name.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate())
+                .child(text(account_sub).font(k.ty.small).color(k.c.text_muted).single_line()),
+        );
+
+    let mode_switch = SegmentedControl::new(&["One amount column", "Separate debit & credit"], Some(usize::from(m.separate_amounts)))
+        .label("Amount columns")
+        .width(Some(theme::segments_width(k, &["One amount column", "Separate debit & credit"])))
+        .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| {
+            if let Some(m) = &mut s.import.mapping {
+                m.separate_amounts = i == 1;
+                m.error = None;
+            }
+        })
+        .build(&theme::segments(k))
+        .key("import/mapping/amount-mode");
+
+    let mut table_rows = col().w_full().child(
+        row()
+            .w_full()
+            .min_h(28.0)
+            .gap(10.0)
+            .items_center()
+            .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
+            .child(text("In Money").font(k.ty.small).color(k.c.text_muted).w(108.0))
+            .child(text("CSV column").font(k.ty.small).color(k.c.text_muted).grow(1.0).w(0.0))
+            .child(text("First row").font(k.ty.small).color(k.c.text_muted).w(130.0).align(Align::End)),
+    );
+
+    table_rows = table_rows
+        .child(map_select_row(k, layer, "Date", "import/mapping/date", &header_opts, m.date, &m.date_menu,
+            |s| map_or_scratch(s, |m| &mut m.date_menu),
+            |s, idx| {
+                let table = mapping_table(s).cloned();
+                if let Some(m) = &mut s.import.mapping {
+                    m.date = idx;
+                    m.error = None;
+                    if let Some(t) = &table {
+                        m.refresh_date_order(t);
+                    }
+                }
+            }, cell_of(m.date), false))
+        .child(map_select_row(k, layer, "Payee", "import/mapping/payee", &header_opts, m.description, &m.desc_menu,
+            |s| map_or_scratch(s, |m| &mut m.desc_menu),
+            |s, idx| { if let Some(m) = &mut s.import.mapping { m.description = idx; m.error = None; } },
+            cell_of(m.description), false));
+
+    if m.separate_amounts {
+        table_rows = table_rows
+            .child(map_select_row(k, layer, "Money out", "import/mapping/out", &header_opts, m.out_col, &m.out_menu,
+                |s| map_or_scratch(s, |m| &mut m.out_menu),
+                |s, idx| { if let Some(m) = &mut s.import.mapping { m.out_col = idx; m.error = None; } },
+                cell_of(m.out_col), false))
+            .child(map_select_row(k, layer, "Money in", "import/mapping/in", &header_opts, m.in_col, &m.in_menu,
+                |s| map_or_scratch(s, |m| &mut m.in_menu),
+                |s, idx| { if let Some(m) = &mut s.import.mapping { m.in_col = idx; m.error = None; } },
+                cell_of(m.in_col), false));
+    } else {
+        table_rows = table_rows.child(map_select_row(k, layer, "Amount", "import/mapping/amount", &header_opts, m.amount_col, &m.amount_menu,
+            |s| map_or_scratch(s, |m| &mut m.amount_menu),
+            |s, idx| { if let Some(m) = &mut s.import.mapping { m.amount_col = idx; m.error = None; } },
+            cell_of(m.amount_col), false));
+    }
+
+    table_rows = table_rows.child(map_select_row(k, layer, "Category", "import/mapping/category", &optional_opts, m.category, &m.cat_menu,
+        |s| map_or_scratch(s, |m| &mut m.cat_menu),
+        |s, idx| { if let Some(m) = &mut s.import.mapping { m.category = idx; m.error = None; } },
+        cell_of(m.category), true));
+
+    let mut body = col()
+        .w_full()
+        .gap(12.0)
+        .child(source_head)
+        .child(text("Match each field to a column in the CSV.").font(k.ty.ui).color(k.c.text_muted).wrap())
+        .child(row().w_full().child(mode_switch))
+        .child(table_rows);
+
+    if !m.separate_amounts {
+        let sign_idx = usize::from(m.amount_sign == AmountSign::PositiveIsOut);
+        let sign_labels = ["Charges are negative", "Charges are positive"];
+        let sign_switch = SegmentedControl::new(&sign_labels, Some(sign_idx))
+            .label("Amount direction")
+            .width(Some(theme::segments_width(k, &sign_labels)))
+            .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| {
+                if let Some(m) = &mut s.import.mapping {
+                    m.amount_sign = if i == 1 { AmountSign::PositiveIsOut } else { AmountSign::NegativeIsOut };
+                }
+            })
+            .build(&theme::segments(k))
+            .key("import/mapping/sign");
+        body = body.child(
+            row()
+                .w_full()
+                .gap(10.0)
+                .items_center()
+                .flex_wrap()
+                .child(text("Money leaving this account").font(k.ty.small).color(k.c.text_muted))
+                .child(sign_switch),
+        );
+    }
+
+    if m.date_order_ambiguous {
+        let order_opts = [
+            SelectOption::new("mdy", "Month / Day / Year (MM/DD/YYYY)"),
+            SelectOption::new("dmy", "Day / Month / Year (DD/MM/YYYY)"),
+            SelectOption::new("ymd", "Year / Month / Day (YYYY-MM-DD)"),
+        ];
+        let cur = match m.date_order {
+            DateOrder::MonthDayYear => "mdy",
+            DateOrder::DayMonthYear => "dmy",
+            DateOrder::YearMonthDay => "ymd",
+        };
+        let order_sel = Select::options("import/mapping/date-order", &order_opts)
+            .label("Date order")
+            .current(Some(cur))
+            .open_state(&m.date_order_menu, |s| map_or_scratch(s, |m| &mut m.date_order_menu))
+            .on_choose(|s: &mut App, val: &str, _: &mut Tx| {
+                if let Some(m) = &mut s.import.mapping {
+                    m.date_order = match val {
+                        "dmy" => DateOrder::DayMonthYear,
+                        "ymd" => DateOrder::YearMonthDay,
+                        _ => DateOrder::MonthDayYear,
+                    };
+                }
+            })
+            .build(k, layer);
+        body = body.child(
+            row()
+                .key("import/mapping/date-order-row")
+                .w_full()
+                .gap(10.0)
+                .items_center()
+                .child(text("Date order").font(k.ty.ui_medium).color(k.c.text_base).w(108.0))
+                .child(order_sel),
+        );
+    }
+
+    let built_mapping = m.to_mapping(table.headers.len());
+    let valid = built_mapping.is_ok();
+    body = body.child(preview_box(s, k, file, table, &built_mapping)).child(
+        row()
+            .w_full()
+            .gap(6.0)
+            .items_center()
+            .child(icon(&icons::LOCK, 14.0).color(k.c.icon_muted).a11y_hidden())
+            .child(
+                text(format!("Money will remember these columns for {book} on this Mac."))
+                    .font(k.ty.small)
+                    .color(k.c.text_muted)
+                    .wrap()
+                    .grow(1.0)
+                    .w(0.0),
+            ),
+    );
+
+    FormDialog::new("import/mapping", "Match columns")
+        .open(true)
+        .width(570.0)
+        .field(body)
+        .error(m.error.clone())
+        .cancel_label("Back")
+        .submit_enabled(valid)
+        .submit("Use columns", |s: &mut App, tx: &mut Tx| s.submit_column_mapping(tx))
+        .on_cancel(|s: &mut App, _: &mut Tx| s.cancel_column_mapping())
+        .build(k, layer);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn map_select_row(
+    k: &Kit,
+    layer: &mut Vec<El>,
+    label: &str,
+    key: &str,
+    options: &[SelectOption],
+    current: Option<usize>,
+    state: &SelectState,
+    lens: impl Fn(&mut App) -> &mut SelectState + Clone + 'static,
+    on_pick: impl Fn(&mut App, Option<usize>) + Clone + 'static,
+    first_val: String,
+    last: bool,
+) -> El {
+    let cur = current.map(|i| i.to_string()).unwrap_or_default();
+    let sel = Select::options(key, options)
+        .label(format!("{label} column"))
+        .current(Some(&cur))
+        .open_state(state, lens)
+        .on_choose(move |s: &mut App, val: &str, _: &mut Tx| on_pick(s, val.parse::<usize>().ok()))
+        .build(k, layer);
+    let line = row()
+        .w_full()
+        .min_h(46.0)
+        .gap(10.0)
+        .items_center()
+        .child(text(label.to_owned()).font(k.ty.ui_medium).color(k.c.text_base).w(108.0))
+        .child(sel.grow(1.0).w(0.0).min_w(0.0))
+        .child(
+            text(first_val)
+                .font(theme::tabular(k.ty.small))
+                .color(k.c.text_muted)
+                .w(130.0)
+                .align(Align::End)
+                .single_line()
+                .truncate(),
+        );
+    theme::row_rule(k, line, last)
+}
+
+fn preview_box(s: &App, k: &Kit, file: &StagedFile, table: &CsvTable, mapping: &Result<ColumnMapping, String>) -> El {
+    let sym = s.symbol();
+    let mut box_el = col()
+        .key("import/mapping/preview")
+        .w_full()
+        .px(14.0)
+        .py(12.0)
+        .gap(6.0)
+        .radius(13.0)
+        .fill(theme::tint(k))
+        .border(1.0, k.c.border_weak);
+    match mapping {
+        Err(why) => box_el = box_el.child(text(why.clone()).font(k.ty.small).color(theme::amber(k)).wrap()),
+        Ok(m) => {
+            box_el = box_el.child(text(format!("Preview in {}", s.book_name())).font(k.ty.small_medium).color(k.c.text_base));
+            let is_deposit_acct = matches!(file.new_account_kind, SourceKind::Checking | SourceKind::Savings);
+            match preview_mapped(&file.file_name, table, m, sym, s.today, 3) {
+                Ok(rows) if rows.is_empty() => {
+                    box_el = box_el.child(text("No data rows to preview.").font(k.ty.small).color(k.c.text_muted));
+                }
+                Ok(rows) => {
+                    for pr in rows {
+                        match pr {
+                            PreviewRow::Parsed(p) => {
+                                let is_income = is_deposit_acct && p.amount.is_negative();
+                                let display = if is_income { -p.amount } else { p.amount };
+                                let kind = if is_income { "Income" } else if p.amount.is_negative() { "Refund" } else { "Bill" };
+                                let amt_el = if is_income {
+                                    text(format!("+{}", display.format(sym))).font(theme::tabular(k.ty.small_medium)).color(theme::gain(k)).align(Align::End).single_line()
+                                } else {
+                                    MoneyText::new(display, sym).style(k.ty.small_medium).build(k)
+                                };
+                                box_el = box_el.child(
+                                    row()
+                                        .w_full()
+                                        .gap(8.0)
+                                        .items_center()
+                                        .child(text(p.date.short()).font(theme::tabular(k.ty.small)).color(k.c.text_muted).w(88.0).single_line())
+                                        .child(text(p.payee).font(k.ty.small).color(k.c.text_base).single_line().truncate().grow(1.0).w(0.0).min_w(0.0))
+                                        .child(text(kind).font(k.ty.small).color(k.c.text_muted).single_line())
+                                        .child(amt_el.w(86.0)),
+                                );
+                            }
+                            PreviewRow::Invalid { line, errors } => {
+                                let msg = errors.first().map(|e| format!("Line {line} ({}): {}", e.field, e.reason)).unwrap_or_else(|| format!("Line {line}: couldn\u{2019}t be read."));
+                                box_el = box_el.child(Banner::error_alert(k, &msg));
+                            }
+                        }
+                    }
+                }
+                Err(e) => box_el = box_el.child(Banner::error_alert(k, &e.to_string())),
+            }
+        }
+    }
+    box_el
+}
+
+fn map_or_scratch(s: &mut App, f: impl FnOnce(&mut MappingDialog) -> &mut SelectState) -> &mut SelectState {
+    match &mut s.import.mapping {
+        Some(m) => f(m),
+        None => &mut s.import.scratch_select,
+    }
+}
+
+fn mapping_table(s: &App) -> Option<&CsvTable> {
+    let id = s.import.mapping.as_ref()?.file_id;
+    s.import.picker.as_ref()?.files.iter().find(|f| f.id == id)?.table.as_ref()
+}
