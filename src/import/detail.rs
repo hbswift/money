@@ -112,11 +112,10 @@ pub fn detail_body(
     draft: &ImportReview,
     r: &ReviewRow,
     parsed: &ParsedRow,
-    in_merchant_group: bool,
     fields_max_h: Option<f32>,
 ) -> El {
     let matching = draft.matching_merchant_rows(r.id, &s.import.filter);
-    let fields = detail_fields(s, k, layer, draft, r, parsed, &matching, in_merchant_group);
+    let fields = detail_fields(s, k, layer, draft, r, parsed, &matching, true);
     let fields = match fields_max_h {
         Some(h) => fields.max_h(h).scroll(ScrollSpec::default()),
         None => fields,
@@ -126,7 +125,7 @@ pub fn detail_body(
         .w_full()
         .gap(if fields_max_h.is_some() { 8.0 } else { 10.0 })
         .child(fields)
-        .child(actions_bar(s, k, draft, r, parsed, matching.len(), in_merchant_group).key("import/detail/actions"))
+        .child(actions_bar(s, k, draft, r, parsed, matching.len(), true).key("import/detail/actions"))
 }
 
 #[allow(clippy::too_many_arguments)]
