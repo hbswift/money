@@ -335,7 +335,7 @@ fn excluded_imported_bills(files: &[ImportFile], ctx: &ReviewContext<'_>) -> Has
     excluded_from_coverage(&coverage, by_identity)
 }
 
-fn excluded_imported_receipts(files: &[ImportFile], ctx: &ReviewContext<'_>) -> HashSet<ReceiptId> {
+pub(crate) fn excluded_imported_receipts(files: &[ImportFile], ctx: &ReviewContext<'_>) -> HashSet<ReceiptId> {
     let coverage = file_coverage(files);
     let mut by_identity: HashMap<IdentityRef<'_>, Vec<(Date, ReceiptId)>> = HashMap::new();
     for h in ctx.handled {

@@ -10,6 +10,7 @@ use super::layout::SourceKind;
 use super::matching::MATCH_WINDOW_DAYS;
 use super::matching::canonical_row_cmp;
 use super::matching::collect_income_candidates;
+use super::matching::excluded_imported_receipts;
 use super::matching::row_parsed;
 use super::parse::ParsedRow;
 use super::state::BillCandidate;
@@ -110,6 +111,7 @@ pub(crate) fn validate_existing_decisions(
     }
 
     // Pass 2: scheduled income choices (held matches and upcoming/recorded schedule slots).
+    let excluded_receipts = excluded_imported_receipts(files, ctx);
     for idx in indices {
         let row = &rows[idx];
         if settled.contains_key(&row.id) || prior_invalidation.contains_key(&row.id) {
@@ -127,6 +129,7 @@ pub(crate) fn validate_existing_decisions(
                 *nominal,
                 *held,
                 &receipt_by_origin,
+                &excluded_receipts,
                 ctx,
                 locked_income,
                 settled,
@@ -145,6 +148,7 @@ fn validate_scheduled_income(
     nominal: Date,
     held: bool,
     receipt_by_origin: &HashMap<ScheduledOrigin, &Receipt>,
+    excluded_receipts: &HashSet<crate::model::ReceiptId>,
     ctx: &ReviewContext<'_>,
     locked_income: &mut HashSet<IncomeCandidateKey>,
     settled: &mut HashMap<ImportRowId, RowState>,
@@ -184,6 +188,7 @@ fn validate_scheduled_income(
                     r.date == pm_date
                         && r.amount == pm_amount
                         && crate::model::payees::key(&r.source) == key
+                        && !excluded_receipts.contains(&r.id)
                         && !locked_income.contains(&IncomeCandidateKey::Receipt(r.id))
                 })
                 .map(|r| r.id)

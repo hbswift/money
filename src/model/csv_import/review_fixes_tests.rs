@@ -422,3 +422,68 @@ fn merchant_group_sums_multiple_transfers_counting_pairs_once() {
     assert_eq!(g.rows.len(), 4);
     assert_eq!(g.total, cents(134000), "two paired transfers must sum each pair once");
 }
+
+#[test]
+fn held_schedule_does_not_keep_one_against_earlier_imported_receipt() {
+    use crate::model::schedules::{Cadence, ScheduleInput};
+    let mut data = Data::new_file();
+    let date = d(2026, 11, 20);
+    let acct = data.add_source_account("Juniper", SourceKind::Checking, None, None);
+    let row = parsed(2, date, "Pine Row", -12345, StatementKind::Deposit);
+    let file = FileInput { name: "juniper.csv".into(), source_account: acct, errors: vec![], rows: vec![row.clone()] };
+    data.start_or_add_import_draft(vec![file.clone()], date);
+    let first = data.import.draft.as_ref().unwrap().rows[0].id;
+    data.step_import_draft(ReviewAction::ConfirmIncome { row: first }, date).unwrap();
+    let confirmed = data.import_post_confirmation(date).unwrap();
+    assert!(matches!(data.post_import_draft(date, &confirmed), Ok(super::PostResult::Posted(_))));
+
+    let (sc, due) = data.create_income_schedule(
+        ScheduleInput { source: "Pine Row".into(), amount: cents(12345), cadence: Cadence::Monthly { last_day: false }, first_date: date, end_date: None, pay_link: None },
+        date, false, false,
+    );
+    assert_eq!(due.new_pending, 1);
+
+    data.start_or_add_import_draft(vec![FileInput { rows: vec![row.clone(), row], ..file }], date);
+    let second = data.import.draft.as_ref().unwrap().rows[1].id;
+    data.step_import_draft(ReviewAction::UseScheduledIncome { row: second, schedule: sc, nominal: date }, date).unwrap();
+    let confirmed = data.import_post_confirmation(date).unwrap();
+    assert!(matches!(data.post_import_draft(date, &confirmed), Ok(super::PostResult::Posted(_))));
+    assert_eq!(data.receipts.len(), 2, "new deposit must not settle with KeepOne on earlier imported receipt");
+}
+
+#[test]
+fn statement_check_is_never_paired_as_transfer() {
+    let today = d(2026, 11, 20);
+    let data = Data::new_file();
+    let (chk, card) = (SourceAccountId(1), SourceAccountId(2));
+    let accounts = vec![
+        SourceAccount { id: chk, name: "Checking".into(), kind: SourceKind::Checking, last_four: None, layouts: Vec::new() },
+        SourceAccount { id: card, name: "Card".into(), kind: SourceKind::CreditCard, last_four: None, layouts: Vec::new() },
+    ];
+    let ctx = ReviewContext { data: &data, source_accounts: &accounts, rules: &[], handled: &[], today };
+    let rev = ImportReview::new(vec![
+        FileInput { name: "card.csv".into(), source_account: card, errors: vec![], rows: vec![parsed(2, d(2026, 11, 19), "PAYMENT THANK YOU", -32000, StatementKind::CardPayment)] },
+        FileInput { name: "chk.csv".into(), source_account: chk, errors: vec![], rows: vec![parsed(2, d(2026, 11, 17), "CHECK 01234", 32000, StatementKind::Check)] },
+    ], &ctx);
+    assert_eq!(rev.rows[1].state.bucket(), super::RowBucket::ToReview, "check must ask, never pair as transfer");
+}
+
+#[test]
+fn payment_services_with_punctuation_never_inherit_history() {
+    let today = d(2026, 11, 20);
+    let mut data = Data::new_file();
+    let groceries = cat_id(&data, "Groceries");
+    let payees = ["VENMO*PINE", "PAYPAL*LANTERN", "CASH APP*CEDAR", "ZELLE*HARBOR", "ZELLER BAKERY"];
+    for payee in payees {
+        data.add_bill(BillInput { date: d(2026, 10, 1), category: groceries, amount: cents(4510), payee: payee.into(), note: String::new(), tags: vec![], debt: None });
+    }
+    let card = SourceAccountId(1);
+    let accounts = vec![SourceAccount { id: card, name: "Card".into(), kind: SourceKind::CreditCard, last_four: None, layouts: Vec::new() }];
+    let ctx = ReviewContext { data: &data, source_accounts: &accounts, rules: &[], handled: &[], today };
+    let rows = payees.iter().enumerate().map(|(i, p)| parsed(2 + i, d(2026, 11, 19 - i as u32), p, 4510, StatementKind::Purchase)).collect();
+    let rev = ImportReview::new(vec![FileInput { name: "card.csv".into(), source_account: card, errors: vec![], rows }], &ctx);
+    for idx in 0..4 {
+        assert_eq!(rev.rows[idx].state.bucket(), super::RowBucket::ToReview, "row {idx} is a payment service");
+    }
+    assert_eq!(rev.rows[4].state.category(), Some(groceries), "Zeller Bakery is not Zelle");
+}
