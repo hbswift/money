@@ -376,3 +376,54 @@ fn held_schedule_match_settles_record_both_and_keep_one_and_rechecks_if_answered
         assert_eq!(app_c.data.receipts.len(), receipts_before);
     }
 }
+
+#[test]
+fn two_deposits_cannot_share_one_receipt_when_held_schedule_settles() {
+    let mut data = Data::new_file();
+    let today = d(2026, 11, 20);
+    let rid = data.add_receipt(ReceiptInput {
+        date: today,
+        amount: cents(155000),
+        source: "Side Co".into(),
+        note: String::new(),
+    });
+    let (sched, due) = data.create_income_schedule(
+        ScheduleInput {
+            source: "Side Co".into(),
+            amount: cents(155000),
+            cadence: Cadence::Monthly { last_day: false },
+            first_date: today,
+            end_date: None,
+            pay_link: None,
+        },
+        today,
+        false,
+        false,
+    );
+    assert_eq!(due.new_pending, 1);
+    let chk = data.add_source_account("Checking", SourceKind::Checking, None, None);
+    let mut row = purchase(2, today, "Side Co", "SIDE CO PAY", -155000);
+    row.statement_kind = StatementKind::Deposit;
+    data.start_or_add_import_draft(
+        vec![FileInput { name: "chk.csv".into(), source_account: chk, rows: vec![row.clone(), row], errors: vec![] }],
+        today,
+    );
+    let draft = data.import.draft.as_ref().unwrap();
+    let a = draft.rows[0].id;
+    let b = draft.rows[1].id;
+    // Row a settles the held schedule (initially KeepOne against rid); row b should NOT also see rid as free!
+    data.step_import_draft(ReviewAction::UseScheduledIncome { row: a, schedule: sched, nominal: today }, today).unwrap();
+    let b_matches_rid = matches!(
+        &data.import.draft.as_ref().unwrap().row(b).unwrap().state,
+        RowState::ToReview { reason: crate::model::csv_import::ReviewReason::Deposit { matches }, .. }
+            if matches.iter().any(|m| matches!(m, crate::model::csv_import::IncomeCandidate::Receipt { id, .. } if *id == rid))
+    );
+    assert!(!b_matches_rid, "receipt relied on by KeepOne must be locked from other deposits");
+
+    // If row b explicitly uses rid, explicit UseExistingReceipt locks rid first so row a becomes RecordBoth -> 2 receipts total.
+    data.step_import_draft(ReviewAction::UseExistingReceipt { row: b, receipt: rid }, today).unwrap();
+    let PostResult::Posted(_) = data.post_import_draft(today, &[]).unwrap() else {
+        panic!("expected post");
+    };
+    assert_eq!(data.receipts.len(), 2);
+}

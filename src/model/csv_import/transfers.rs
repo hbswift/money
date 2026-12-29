@@ -4,9 +4,11 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 
 use super::classify::StatementKind;
+use super::layout::SourceKind;
 use super::matching::MATCH_WINDOW_DAYS;
 use super::matching::canonical_row_cmp;
 use super::matching::row_parsed;
+use super::state::ReviewContext;
 use super::state::ReviewRow;
 use super::types::ImportFile;
 use super::types::ImportRowId;
@@ -24,13 +26,18 @@ pub(crate) fn match_transfers(
     files: &[ImportFile],
     rows: &[ReviewRow],
     eligible: &HashSet<ImportRowId>,
+    ctx: &ReviewContext<'_>,
 ) -> HashMap<ImportRowId, (ImportRowId, SourceAccountId)> {
     let mut by_abs: HashMap<Money, (Vec<usize>, Vec<usize>)> = HashMap::new();
     for (idx, row) in rows.iter().enumerate() {
         let Some(parsed) = row_parsed(files, row) else { continue };
+        let unmarked_card_charge = ctx.source_kind(row.source_account) == SourceKind::CreditCard
+            && parsed.amount.is_positive()
+            && !is_transfer_or_payment(parsed.statement_kind);
         if !eligible.contains(&row.id)
             || parsed.amount.is_zero()
             || matches!(parsed.statement_kind, StatementKind::Purchase | StatementKind::Refund)
+            || unmarked_card_charge
         {
             continue;
         }

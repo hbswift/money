@@ -367,7 +367,7 @@ impl ImportReview {
                 continue;
             }
             if !row.decision.allow_transfer_override
-                && !matches!(row.decision.action, Some(UserOutcome::Skip))
+                && row.decision.action.is_none()
                 && !prior_invalidation.contains_key(&row.id)
             {
                 transfer_eligible.insert(row.id);
@@ -375,7 +375,7 @@ impl ImportReview {
         }
 
         // 3. Transfers and card payments.
-        let transfer_pairs = match_transfers(&self.files, &self.rows, &transfer_eligible);
+        let transfer_pairs = match_transfers(&self.files, &self.rows, &transfer_eligible, ctx);
         for row in &self.rows {
             if settled.contains_key(&row.id) {
                 continue;
@@ -445,7 +445,8 @@ impl ImportReview {
         );
 
         // 6. Category & debt suggestions + final state assembly.
-        let cat_index = CategoryIndex::build(ctx.data, ctx.rules, &self.pending_rules);
+        // Pending rules apply to future imports only, never to other rows in this review.
+        let cat_index = CategoryIndex::build(ctx.data, ctx.rules);
         let book = BookLookup::build(ctx);
 
         for row in &mut self.rows {

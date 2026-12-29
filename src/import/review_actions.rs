@@ -38,6 +38,10 @@ impl App {
             ReviewAction::SetCategoryRows { ref rows, .. }
                 | ReviewAction::Skip { ref rows } if rows.len() > 1
         );
+        let is_rule_only = matches!(
+            action,
+            ReviewAction::SetPendingRule { .. } | ReviewAction::RemovePendingRule { .. }
+        );
         match self.step_import_draft(action) {
             Ok(out) => {
                 if is_bulk && out.skipped > 0 {
@@ -47,7 +51,9 @@ impl App {
                         out.skipped
                     ));
                 }
-                self.advance_after_decision();
+                if !is_rule_only {
+                    self.advance_after_decision();
+                }
             }
             Err(e) => {
                 self.import.feedback = Some(e.to_string());

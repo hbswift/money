@@ -233,12 +233,22 @@ fn category_row(s: &App, k: &Kit, layer: &mut Vec<El>, draft: &ImportReview, r: 
         .build(&controls_kit, layer)
         .ml(-8.0);
 
-    let remember_on = s.import.remember_keys.contains(&mkey);
+    let remember_on = remember_checked(s, draft, &mkey);
     let mkey_toggle = mkey.clone();
     let remember_cb = Checkbox::new(remember_on)
         .label(format!("Remember in {}", s.book_name()))
         .on_toggle(move |s: &mut App| {
-            if !s.import.remember_keys.remove(&mkey_toggle) {
+            let has_pending = s.data.import.draft.as_ref().is_some_and(|d| {
+                d.pending_rules
+                    .iter()
+                    .any(|r| crate::model::payees::key(&r.key) == mkey_toggle)
+            });
+            if has_pending || s.import.remember_keys.contains(&mkey_toggle) {
+                s.import.remember_keys.remove(&mkey_toggle);
+                if has_pending {
+                    s.run_import_step(ReviewAction::RemovePendingRule { key: mkey_toggle.clone() });
+                }
+            } else {
                 s.import.remember_keys.insert(mkey_toggle.clone());
             }
         })
@@ -396,6 +406,7 @@ fn category_buttons(
     }
 
     let is_ready = matches!(r.state, RowState::Ready(ReadyKind::Bill { .. }));
+    let rem = remember_checked(s, draft, &mkey);
     if matching_count > 1 {
         btns = btns
             .child(
@@ -403,7 +414,6 @@ fn category_buttons(
                     .disabled(chosen.is_none())
                     .on_press(move |s: &mut App, _: &mut Tx| {
                         if let Some(cat) = chosen {
-                            let rem = s.import.remember_keys.contains(&mkey);
                             s.run_import_step(ReviewAction::SetCategory {
                                 row: id,
                                 category: cat,
@@ -420,7 +430,6 @@ fn category_buttons(
                     .on_press(move |s: &mut App, _: &mut Tx| {
                         if let Some(cat) = chosen {
                             let filter = s.import.filter;
-                            let rem = s.import.remember_keys.contains(&draft_key(s, id));
                             s.run_import_step(ReviewAction::ApplyCategoryToMerchant {
                                 row: id,
                                 category: cat,
@@ -439,7 +448,6 @@ fn category_buttons(
                 .disabled(chosen.is_none())
                 .on_press(move |s: &mut App, _: &mut Tx| {
                     if let Some(cat) = chosen {
-                        let rem = s.import.remember_keys.contains(&mkey);
                         s.run_import_step(ReviewAction::SetCategory {
                             row: id,
                             category: cat,
@@ -455,19 +463,16 @@ fn category_buttons(
     row().w_full().items_center().child(el().grow(1.0)).child(btns)
 }
 
+fn remember_checked(s: &App, draft: &ImportReview, mkey: &str) -> bool {
+    !mkey.is_empty()
+        && (s.import.remember_keys.contains(mkey)
+            || draft.pending_rules.iter().any(|r| crate::model::payees::key(&r.key) == mkey))
+}
+
 fn chosen_category(s: &App, r: &ReviewRow) -> Option<CategoryId> {
     if s.import.selected == Some(r.id) && s.import.detail_cat.is_some() {
         s.import.detail_cat
     } else {
         default_category_for_row(s, r)
     }
-}
-
-fn draft_key(s: &App, id: ImportRowId) -> String {
-    s.data
-        .import
-        .draft
-        .as_ref()
-        .and_then(|d| d.row(id).map(|r| d.merchant_key(r)))
-        .unwrap_or_default()
 }

@@ -163,11 +163,16 @@ impl ImportReview {
             ReviewAction::Restore { row } => {
                 let idx = self.find_row(row)?;
                 let d = &mut self.rows[idx].decision;
-                d.action = None;
-                d.dismissed_bills.clear();
-                d.dismissed_income.clear();
-                d.allow_already_imported = false;
-                d.allow_transfer_override = false;
+                if matches!(d.action, Some(UserOutcome::Skip)) {
+                    d.action = d.before_skip.take();
+                } else {
+                    d.action = None;
+                    d.before_skip = None;
+                    d.dismissed_bills.clear();
+                    d.dismissed_income.clear();
+                    d.allow_already_imported = false;
+                    d.allow_transfer_override = false;
+                }
                 self.recompute(ctx);
                 Ok(StepOutcome { affected: 1, skipped: 0 })
             }
@@ -222,7 +227,12 @@ impl ImportReview {
             if self.rows[idx].state.bucket() == RowBucket::Skipped {
                 skipped += 1;
             } else {
-                self.rows[idx].decision.action = Some(UserOutcome::Skip);
+                let d = &mut self.rows[idx].decision;
+                let prev = d.action.take();
+                if !matches!(prev, Some(UserOutcome::Skip)) {
+                    d.before_skip = prev;
+                }
+                d.action = Some(UserOutcome::Skip);
                 affected += 1;
             }
         }
@@ -254,6 +264,7 @@ impl ImportReview {
         }
         let r = &mut self.rows[idx];
         r.decision.dismissed_bills.retain(|&id| id != bill);
+        r.decision.before_skip = None;
         r.decision.action = Some(UserOutcome::UseExistingBill(bill));
         self.recompute(ctx);
         Ok(StepOutcome { affected: 1, skipped: 0 })
@@ -290,6 +301,7 @@ impl ImportReview {
         let r = &mut self.rows[idx];
         r.decision.dismissed_income.retain(|k| *k != IncomeCandidateKey::Receipt(receipt));
         clear_bill_extras(r);
+        r.decision.before_skip = None;
         r.decision.action = Some(UserOutcome::UseExistingReceipt(receipt));
         self.recompute(ctx);
         Ok(StepOutcome { affected: 1, skipped: 0 })
@@ -345,6 +357,7 @@ impl ImportReview {
         let r = &mut self.rows[idx];
         r.decision.dismissed_income.retain(|k| *k != skey);
         clear_bill_extras(r);
+        r.decision.before_skip = None;
         r.decision.action = Some(UserOutcome::UseScheduledIncome { schedule, nominal, held: is_held });
         self.recompute(ctx);
         Ok(StepOutcome { affected: 1, skipped: 0 })
@@ -363,6 +376,7 @@ impl ImportReview {
         let is_inflow = can_be_income(&self.rows[idx], parsed, ctx);
         let r = &mut self.rows[idx];
         dismiss_current_candidates(r);
+        r.decision.before_skip = None;
         match &r.state {
             RowState::ToReview { reason: ReviewReason::Deposit { .. }, .. } => {
                 clear_bill_extras(r);
@@ -381,68 +395,6 @@ impl ImportReview {
         self.recompute(ctx);
         Ok(StepOutcome { affected: 1, skipped: 0 })
     }
-
-    fn step_add_skipped_bill(
-        &mut self,
-        row: ImportRowId,
-        category: Option<CategoryId>,
-        ctx: &ReviewContext<'_>,
-    ) -> Result<StepOutcome, ReviewError> {
-        if let Some(cat) = category {
-            validate_active_category(ctx, cat)?;
-        }
-        let idx = self.find_row(row)?;
-        let parsed = self.parsed(&self.rows[idx]).ok_or(ReviewError::RowNotFound(row))?;
-        if parsed.amount.is_zero() {
-            return Err(ReviewError::ZeroAmountRow);
-        }
-        let r = &mut self.rows[idx];
-        r.decision.allow_already_imported = true;
-        r.decision.allow_transfer_override = true;
-        r.decision.action = Some(match category {
-            Some(cat) => UserOutcome::Bill { category: cat },
-            None => UserOutcome::AddSeparatelyAsBill,
-        });
-        self.recompute(ctx);
-        Ok(StepOutcome { affected: 1, skipped: 0 })
-    }
-
-    fn step_add_skipped_income(
-        &mut self,
-        row: ImportRowId,
-        ctx: &ReviewContext<'_>,
-    ) -> Result<StepOutcome, ReviewError> {
-        let idx = self.find_row(row)?;
-        let parsed = self.parsed(&self.rows[idx]).ok_or(ReviewError::RowNotFound(row))?;
-        if !can_be_income(&self.rows[idx], parsed, ctx) {
-            return Err(ReviewError::NotAnIncomeRow);
-        }
-        let r = &mut self.rows[idx];
-        r.decision.allow_already_imported = true;
-        r.decision.allow_transfer_override = true;
-        clear_bill_extras(r);
-        r.decision.action = Some(UserOutcome::Income);
-        self.recompute(ctx);
-        Ok(StepOutcome { affected: 1, skipped: 0 })
-    }
-
-    fn step_confirm_income(
-        &mut self,
-        row: ImportRowId,
-        ctx: &ReviewContext<'_>,
-    ) -> Result<StepOutcome, ReviewError> {
-        let idx = self.find_row(row)?;
-        let parsed = self.parsed(&self.rows[idx]).ok_or(ReviewError::RowNotFound(row))?;
-        if !can_be_income(&self.rows[idx], parsed, ctx) {
-            return Err(ReviewError::NotAnIncomeRow);
-        }
-        let r = &mut self.rows[idx];
-        dismiss_current_candidates(r);
-        clear_bill_extras(r);
-        r.decision.action = Some(UserOutcome::Income);
-        self.recompute(ctx);
-        Ok(StepOutcome { affected: 1, skipped: 0 })
-    }
 }
 
 pub(crate) fn validate_active_category(
@@ -458,7 +410,7 @@ pub(crate) fn validate_active_category(
     Ok(())
 }
 
-fn can_be_income(row: &ReviewRow, parsed: &ParsedRow, ctx: &ReviewContext<'_>) -> bool {
+pub(crate) fn can_be_income(row: &ReviewRow, parsed: &ParsedRow, ctx: &ReviewContext<'_>) -> bool {
     parsed.amount.is_negative()
         && matches!(
             ctx.source_kind(row.source_account),
@@ -466,7 +418,7 @@ fn can_be_income(row: &ReviewRow, parsed: &ParsedRow, ctx: &ReviewContext<'_>) -
         )
 }
 
-fn clear_bill_extras(row: &mut ReviewRow) {
+pub(crate) fn clear_bill_extras(row: &mut ReviewRow) {
     row.decision.tags.clear();
     row.decision.debt = None;
 }

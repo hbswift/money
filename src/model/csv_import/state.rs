@@ -54,6 +54,9 @@ pub struct DebtLink {
 pub struct RowDecision {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub action: Option<UserOutcome>,
+    /// Explicit choice held before the row was skipped, restored by [`super::ReviewAction::Restore`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before_skip: Option<UserOutcome>,
     /// Existing bills the user declined via "Add separately" so they don't re-flag this row.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dismissed_bills: Vec<BillId>,
@@ -80,6 +83,7 @@ pub struct RowDecision {
 impl RowDecision {
     pub fn is_empty(&self) -> bool {
         self.action.is_none()
+            && self.before_skip.is_none()
             && self.dismissed_bills.is_empty()
             && self.dismissed_income.is_empty()
             && !self.allow_already_imported
