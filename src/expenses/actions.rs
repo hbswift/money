@@ -24,17 +24,10 @@ impl App {
         self.data.bill(id).filter(|b| !shown.contains(b.date)).map(|b| b.id)
     }
 
-    /// Clears `expenses.outside` once the bill is gone or inside the period shown.
-    pub(crate) fn clear_included_outside(&mut self) {
-        if self.outside_bill().is_none() {
-            self.expenses.outside = None;
-        }
-    }
-
     /// Starts showing another screen's bills on Spending over `span` (a budget's `category`,
     /// or a Cash flow month's with none): every filter that could hide them is set aside.
     pub fn start_drill(&mut self, category: Option<CategoryId>, span: crate::model::expenses::Period) {
-        self.restore_drill();
+        self.end_drill();
         let ui = &mut self.expenses;
         let before = super::Before {
             category: ui.category,
@@ -60,10 +53,12 @@ impl App {
         ui.flow.close_overflow();
         ui.flow.utilities_drill = None;
         ui.flow.category_from = None;
-        self.clear_included_outside();
     }
 
-    fn restore_drill(&mut self) {
+    /// Ends a drill: Spending's own period and filters come back. An outside notice the dates
+    /// until now had already hidden goes for good, or other dates would bring it back.
+    pub fn end_drill(&mut self) {
+        self.expenses.outside = self.outside_bill();
         if let Some(d) = self.expenses.drill.take() {
             let b = d.before;
             let ui = &mut self.expenses;
@@ -81,12 +76,6 @@ impl App {
             ui.flow.utilities_drill = None;
             ui.flow.category_from = None;
         }
-    }
-
-    /// Ends a drill: Spending's own period and filters come back.
-    pub fn end_drill(&mut self) {
-        self.restore_drill();
-        self.clear_included_outside();
     }
 
     /// Every bill in the list again, whatever was searched for.
@@ -147,7 +136,6 @@ impl App {
         self.expenses.grid_tab = false;
         self.expenses.payees_tab = false;
         let row = super::bills::row_id(id);
-        self.expenses.reveal_bill = Some(id);
         self.expenses.bills.clear_selection();
         self.expenses.bills.select(row.clone());
         super::bills::reveal_selected(row, tx);
