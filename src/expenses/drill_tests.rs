@@ -321,3 +321,179 @@ fn cashflow_month_links_reveal_the_bill_list_at_the_smallest_window() {
         assert_eq!(rt.state.unlanded, 0);
     }
 }
+
+#[test]
+fn outside_bill_from_budget_grid_and_cashflow_reveals_notice_and_show_bill() {
+    use super::budgets::BudgetView;
+    use super::flow_scroll_tests::{assert_head_and_bills_in_view, in_page_view, sized_runtime};
+    // 1. From Budgets > Grid October Gas cell, ⌘N, save outside bill via Add bill button.
+    let mut app = App::scene(household(), Route::Expenses);
+    app.set_expenses_view(super::View::Budgets);
+    app.expenses.budget_view = BudgetView::Grid;
+    let gas = app.data.categories.iter().find(|c| c.name == "Gas").unwrap().id;
+    let mut rt = sized_runtime(app, crate::shell::MIN_WINDOW_SIZE);
+    rt.click(&format!("expenses/budget-grid-{gas}-10"));
+    frames(&mut rt, 4);
+    rt.settle_all();
+    assert_head_and_bills_in_view(&rt, "budget grid Oct Gas");
+    rt.key(rune::KeyEvent { key: rune::Key::Command('n'), mods: rune::Mods::CMD });
+    frames(&mut rt, 3);
+    assert!(rt.state.expenses.form.is_some());
+    rt.update(|_, tx| tx.focus("expenses/bill/amount", false));
+    type_text(&mut rt, "8");
+    rt.click("expenses/bill/submit");
+    frames(&mut rt, 4);
+    rt.settle_all();
+    let id = rt.state.expenses.outside.expect("outside notice set");
+    assert_eq!(rt.state.expenses.category, Some(gas));
+    assert!(rt.state.expenses.drill.is_some());
+    assert!(in_page_view(&rt, "expenses/page-top") && in_page_view(&rt, "expenses/outside") && in_page_view(&rt, "expenses/outside/show"));
+    rt.click("expenses/outside/show");
+    rt.physical_input(rune::PhysicalInput::Modifiers(rune::Mods::NONE));
+    frames(&mut rt, 4);
+    rt.settle_all();
+    assert_eq!(rt.state.expenses.choice(rt.state.today), Choice::Year(2026));
+    assert!(rt.state.expenses.drill.is_none() && rt.state.expenses.outside.is_none());
+    assert!(rt.state.expenses.bills.is_selected(&super::bills::row_id(id)));
+    assert_eq!(rt.state.unlanded, 0);
+
+    // 2. From a Cash flow month, Add bill button, save outside bill via Return in amount.
+    let mut app = App::scene(household(), Route::CashFlow);
+    app.cashflow.month = Some(day(10, 1));
+    let mut rt = sized_runtime(app, crate::shell::MIN_WINDOW_SIZE);
+    rt.update(|_, tx| tx.scroll_into_view_in("cashflow/month-dialog", "cashflow/month-detail/bills"));
+    frames(&mut rt, 3);
+    rt.click("cashflow/month-detail/bills");
+    frames(&mut rt, 4);
+    rt.settle_all();
+    assert_head_and_bills_in_view(&rt, "cashflow Oct bills");
+    rt.click("expenses/add-bill");
+    frames(&mut rt, 3);
+    rt.update(move |s, tx| {
+        if let Some(f) = &mut s.expenses.form { f.category = Some(gas); }
+        tx.focus("expenses/bill/amount", false);
+    });
+    frames(&mut rt, 2);
+    type_text(&mut rt, "8");
+    rt.key(rune::Key::Enter.into());
+    frames(&mut rt, 4);
+    rt.settle_all();
+    let id = rt.state.expenses.outside.expect("outside notice set from cashflow");
+    assert!(rt.state.expenses.drill.is_some());
+    assert!(in_page_view(&rt, "expenses/outside") && in_page_view(&rt, "expenses/outside/show"));
+    rt.click("expenses/outside/show");
+    rt.physical_input(rune::PhysicalInput::Modifiers(rune::Mods::NONE));
+    frames(&mut rt, 4);
+    rt.settle_all();
+    assert_eq!(rt.state.expenses.choice(rt.state.today), Choice::Year(2026));
+    assert!(rt.state.expenses.bills.is_selected(&super::bills::row_id(id)));
+    assert_eq!(rt.state.unlanded, 0);
+}
+
+#[test]
+fn outside_bill_in_period_stays_put_and_second_date_add_another_and_question_reveal() {
+    use super::budgets::BudgetView;
+    use super::flow_scroll_tests::{assert_head_and_bills_in_view, in_page_view, rect_of, sized_runtime};
+    let mut d = household();
+    let gas = d.categories.iter().find(|c| c.name == "Gas").unwrap().id;
+    let mortgage = d.accounts.iter().find(|a| a.name == "Mortgage").unwrap().id;
+    let sep = d.snapshot_on(day(9, 1)).unwrap().id;
+    let oct = d.snapshot_on(day(10, 1)).unwrap().id;
+    d.bills.retain(|b| !(b.debt == Some(mortgage) && b.date >= day(9, 1) && b.date < day(10, 1)));
+    d.set_paid_in(mortgage, sep, oct, Some(Money::from_units(2000)), None);
+    let mut app = App::scene(d, Route::Expenses);
+    app.set_expenses_view(super::View::Budgets);
+    app.expenses.budget_view = BudgetView::Grid;
+    let mut rt = sized_runtime(app, crate::shell::MIN_WINDOW_SIZE);
+    rt.click(&format!("expenses/budget-grid-{gas}-10"));
+    frames(&mut rt, 4);
+    rt.settle_all();
+    let head_y = rect_of(&rt, "expenses/lower/head")[1];
+
+    // 1. A bill inside the period does not move the page.
+    rt.click("expenses/add-bill");
+    frames(&mut rt, 3);
+    rt.update(|s, tx| {
+        if let Some(f) = &mut s.expenses.form { f.date = crate::ui::DateDraft::new(day(10, 15)); }
+        tx.focus("expenses/bill/amount", false);
+    });
+    frames(&mut rt, 2);
+    type_text(&mut rt, "15");
+    rt.click("expenses/bill/submit");
+    frames(&mut rt, 4);
+    rt.settle_all();
+    assert!(rt.state.expenses.outside.is_none());
+    assert!((rect_of(&rt, "expenses/lower/head")[1] - head_y).abs() <= 1.0, "in-period bill moved page");
+
+    // 2. Date field's own Return submit reveals the notice.
+    rt.click("expenses/add-bill");
+    frames(&mut rt, 3);
+    rt.update(|_, tx| tx.focus("expenses/bill/amount", false));
+    type_text(&mut rt, "9");
+    rt.update(|_, tx| tx.focus("expenses/bill/date-month", true));
+    frames(&mut rt, 2);
+    rt.key(rune::Key::Enter.into());
+    frames(&mut rt, 4);
+    rt.settle_all();
+    let first_outside = rt.state.expenses.outside.expect("date submit sets outside");
+    assert!(rt.state.expenses.form.is_none());
+    assert!(in_page_view(&rt, "expenses/outside") && in_page_view(&rt, "expenses/outside/show"));
+
+    let reopen_at_list = |rt: &mut rune::Runtime<App>, amount: &str| {
+        rt.update(|_, tx| super::reveal_list(tx));
+        frames(rt, 4);
+        rt.settle_all();
+        assert!(!in_page_view(rt, "expenses/outside"));
+        rt.click("expenses/add-bill");
+        frames(rt, 3);
+        rt.update(|_, tx| tx.focus("expenses/bill/amount", false));
+        type_text(rt, amount);
+    };
+
+    // 3. Second outside bill while a notice is already showing reveals it again.
+    reopen_at_list(&mut rt, "11");
+    rt.click("expenses/bill/submit");
+    frames(&mut rt, 4);
+    rt.settle_all();
+    assert_ne!(rt.state.expenses.outside, Some(first_outside));
+    assert!(in_page_view(&rt, "expenses/outside") && in_page_view(&rt, "expenses/outside/show"));
+
+    // 4. Add another followed by Done reveals the notice.
+    reopen_at_list(&mut rt, "12");
+    rt.click("expenses/bill/secondary");
+    frames(&mut rt, 3);
+    assert!(rt.state.expenses.form.is_some());
+    rt.click("expenses/bill/cancel");
+    frames(&mut rt, 4);
+    rt.settle_all();
+    assert!(in_page_view(&rt, "expenses/outside") && in_page_view(&rt, "expenses/outside/show"));
+
+    // 5. Save going through link_question reveals the notice.
+    reopen_at_list(&mut rt, "50");
+    rt.update(move |s, _| {
+        if let Some(f) = &mut s.expenses.form {
+            f.date = crate::ui::DateDraft::new(day(9, 15));
+            f.debt = Some(mortgage);
+        }
+    });
+    frames(&mut rt, 2);
+    rt.click("expenses/bill/submit");
+    frames(&mut rt, 3);
+    assert!(rt.state.networth.link_question.is_some());
+    rt.click("networth/link-question/confirm");
+    frames(&mut rt, 4);
+    rt.settle_all();
+    assert!(rt.state.networth.link_question.is_none());
+    assert!(in_page_view(&rt, "expenses/outside") && in_page_view(&rt, "expenses/outside/show"));
+
+    // 6. Returning via Overview's All bills with an old notice still lands on the bill list.
+    rt.update(|s, tx| { s.navigate(Route::Overview); s.land_switch(tx); });
+    frames(&mut rt, 3);
+    rt.update(|_, tx| tx.scroll_center_in_instant("overview/page", "overview/all-bills"));
+    frames(&mut rt, 2);
+    rt.click("overview/all-bills");
+    frames(&mut rt, 4);
+    rt.settle_all();
+    assert_head_and_bills_in_view(&rt, "overview/all-bills after old outside notice");
+    assert_eq!(rt.state.unlanded, 0);
+}

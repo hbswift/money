@@ -136,7 +136,7 @@ impl App {
         let Some(q) = self.networth.link_question.take() else { return };
         self.networth.link_ok = Some(q.then);
         match q.then {
-            Then::SaveBill { stay: false } => { self.submit_bill_form(); }
+            Then::SaveBill { stay: false } => { self.submit_bill_form_tx(tx); }
             Then::SaveBill { stay: true } => self.submit_bill_form_and_stay_tx(tx),
             Then::DeleteBill(id) => {
                 self.expenses.delete = Some(id);
