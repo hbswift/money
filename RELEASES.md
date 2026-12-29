@@ -8,6 +8,16 @@ One heading per version, newest first, and one line per bullet:
     ## 0.2.0
     - Compare two balance dates side by side.
 
+## 0.2.1
+- Totals, lists and headings line up across every screen, with the same spacing, dividers, notices and Back links throughout.
+- All bills on Overview always shows every bill, even if you were last looking at one payee.
+- Open a budget to go straight to its bills. Going back returns you to the same place.
+- If a budget or balance can't be saved, Money takes you to the amount that needs fixing.
+- ⌘N adds a bill without leaving Budgets or Recurring bills.
+- Long category names no longer cover budget amounts, and Last 12 months shows the year beside each month.
+- Snapshots fits all its columns in a small window, and the selected row is easier to read.
+- Warnings in forms stay in view in small windows.
+
 ## 0.2.0
 - See where your spending went: on Expenses, choose Flow beside By category for one total that splits into your categories.
 - Click a category in Flow to see its bills, or Utilities to split it into electricity, gas, water and the rest.
