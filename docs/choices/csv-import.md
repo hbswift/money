@@ -53,18 +53,18 @@ Small design and implementation choices worth keeping for the CSV import screens
   (`Ui::reset_all` clears that too when another book opens). Unapplied category
   (`detail_cat_pick`) and Remember (`detail_remember`) choices live only in the open card and
   clear whenever selection moves or a row's state changes; otherwise the controls reflect the
-  row's live state and the draft's pending rules. Typed single-row and bulk tag text belongs to
-  the row(s) selected when it was typed (`detail_tags_row` and `bulk_tags_rows`), committing to
-  those rows before any selection change (`App::set_import_selection`, table keyboard preview,
-  filters, tab switch, or bulk Clear), when closing details (`App::close_import_detail`), before
-  any review/bulk step (`App::run_import_step`), when leaving the review
-  (`App::leave_import_draft`, which always lands on Spending where the Saved draft strip lives),
-  and where the app hands over unsaved edits before quitting, locking, switching books, or
-  exporting (`App::finish_forecast_inputs`). When either tag field holds an invalid tag and the
-  field is about to disappear (selection move, card close, filter/tab change, or leaving review),
-  the move or close does not happen and the inline error stays visible where it was typed; on
-  quit, lock, and book switch (`App::finish_import_tags_discarding_invalid`), valid tags commit
-  and invalid text is dropped so those actions are never blocked. Rows with a reversible choice
+  row's live state and the draft's pending rules. Both import Tags fields cap each comma-separated
+  part to `MAX_TAG_LEN` characters as typed or pasted (`model::tags::cap_tag_parts`, leaving the
+  bill dialog's own validation untouched) so an invalid tag can never exist there. Typed
+  single-row and bulk tag text belongs to the row(s) selected when it was typed
+  (`detail_tags_row` and `bulk_tags_rows`), committing to those rows before any selection change
+  (`App::set_import_selection`, filters, tab switch, or bulk Clear), when closing details
+  (`App::close_import_detail`), before any review/bulk step (`App::run_import_step`), before
+  opening the file picker or changing draft files (`App::open_csv_import`,
+  `App::update_import_draft_files`), when leaving the review (`App::leave_import_draft`, which
+  always lands on Spending where the Saved draft strip lives), and where the app hands over
+  unsaved edits before quitting, locking, switching books, or exporting
+  (`App::finish_forecast_inputs`). Rows with a reversible choice
   (Add as refund, Add separately, Confirm income, or a transfer/duplicate override) show **Undo**
   (calling `ReviewAction::Restore`), also after Skip and Restore. Deposits treated as income
   keep their `+` sign and income colour in every state (including matched receipts and scheduled

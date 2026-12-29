@@ -9,7 +9,7 @@ use rune_kit::{Kit, Placement, TextInput, popover};
 use crate::app::App;
 use crate::model::book::plural;
 use crate::model::csv_import::{ImportRowId, ReviewAction};
-use crate::model::tags::{TagSearch, tag_key};
+use crate::model::tags::{TagSearch, cap_tag_parts, tag_key};
 use crate::ui::chip::{Chip, chip};
 use crate::ui::{icons, theme};
 
@@ -22,6 +22,16 @@ fn clear_typing(draft: &mut crate::expenses::tag_input::TagsDraft) {
     draft.typing.edit.text.clear();
     draft.typing.edit.set_caret(0);
     draft.typing.error = None;
+}
+
+fn clamp_typing(draft: &mut crate::expenses::tag_input::TagsDraft) {
+    let capped = cap_tag_parts(draft.typed());
+    if capped != draft.typed() {
+        let mut edit = rune::TextEdit::new(&capped);
+        edit.set_caret(capped.len());
+        edit.focused = draft.typing.edit.focused;
+        draft.typing.edit = edit;
+    }
 }
 
 /// Syncs `import.detail_tags` to `row_id`'s current tags when the active row changes.
@@ -57,16 +67,6 @@ impl App {
         self.import.bulk_tags_rows.clear();
     }
 
-    /// Restores the multi-selection that `bulk_tags` was typed for so its inline error stays shown.
-    pub(crate) fn restore_bulk_tag_selection(&mut self) {
-        let rows = self.import.bulk_tags_rows.clone();
-        if rows.len() > 1 {
-            self.import.table.select(super::copy::row_key(rows[0]));
-            self.import.multi_selected = rows.into_iter().collect();
-            self.import.bulk_tags_open = true;
-        }
-    }
-
     fn bulk_tag_target_rows(&self) -> Vec<ImportRowId> {
         let source = if !self.import.bulk_tags_rows.is_empty() {
             self.import.bulk_tags_rows.clone()
@@ -76,104 +76,66 @@ impl App {
         source.into_iter().filter(|&id| self.row_allows_tags(id)).collect()
     }
 
-    /// Commits any text currently typed in the single-row Tags field (as the bill dialog does on
-    /// Save). Returns `false` when the typed text is invalid so its inline error stays visible.
-    pub fn flush_typed_detail_tags(&mut self) -> bool {
+    /// Commits any text currently typed in the single-row Tags field (each part is capped to
+    /// `MAX_TAG_LEN` as typed, so committing never leaves an invalid tag behind).
+    pub fn flush_typed_detail_tags(&mut self) {
+        clamp_typing(&mut self.import.detail_tags);
         if self.import.detail_tags.typed().trim().is_empty() {
-            return true;
+            return;
         }
         let Some(row_id) = self.import.detail_tags_row.filter(|&id| self.row_allows_tags(id)) else {
             clear_typing(&mut self.import.detail_tags);
-            return true;
+            return;
         };
-        let Some(tags) = self.import.detail_tags.for_saving(&self.data) else {
-            return false;
-        };
-        if let Err(e) = self.step_import_draft(ReviewAction::SetTags { rows: vec![row_id], tags }) {
-            self.import.detail_tags.typing.error = Some(e.to_string());
-            return false;
-        }
+        let tags = self.import.detail_tags.for_saving(&self.data);
         clear_typing(&mut self.import.detail_tags);
-        if let Some(chips) = self.data.import.draft.as_ref().and_then(|d| d.row(row_id)).map(|r| r.decision.tags.clone()) {
-            self.import.detail_tags.chips = chips;
-        }
-        true
-    }
-
-    /// Commits any text currently typed in the bulk Tags field to the rows that were selected
-    /// when it was typed. Returns `false` when invalid so its error stays visible.
-    pub fn flush_typed_bulk_tags(&mut self) -> bool {
-        let raw = self.import.bulk_tags.typed().trim().to_owned();
-        if raw.is_empty() {
-            self.import.bulk_tags_rows.clear();
-            return true;
-        }
-        let rows = self.bulk_tag_target_rows();
-        if rows.is_empty() {
-            self.clear_bulk_tag_typing();
-            return true;
-        }
-        let mut tags = Vec::new();
-        for part in raw.split(',') {
-            match crate::model::tags::tidy_tag(part) {
-                Ok(Some(t)) => tags.push(t),
-                Ok(None) => {}
-                Err(msg) => {
-                    self.import.bulk_tags.typing.error = Some(msg);
-                    return false;
-                }
-            }
-        }
-        for tag in tags {
-            if let Err(e) = self.commit_bulk_add_tag_to(rows.clone(), tag) {
-                self.import.bulk_tags.typing.error = Some(e);
-                return false;
-            }
-        }
-        self.clear_bulk_tag_typing();
-        true
-    }
-
-    /// Commits any text typed in either the single-row or bulk CSV import Tags field.
-    pub fn flush_typed_import_tags(&mut self) -> bool {
-        let d = self.flush_typed_detail_tags();
-        let b = self.flush_typed_bulk_tags();
-        d && b
-    }
-
-    /// Commits valid typed import tags and drops any invalid text so quit, lock, and book
-    /// switches are never blocked.
-    pub fn finish_import_tags_discarding_invalid(&mut self) {
-        if !self.flush_typed_detail_tags() {
-            clear_typing(&mut self.import.detail_tags);
-        }
-        if !self.flush_typed_bulk_tags() {
-            self.clear_bulk_tag_typing();
-        }
-    }
-
-    fn commit_row_tags(&mut self, row_id: ImportRowId) {
-        let chips = self.import.detail_tags.chips.clone();
-        if let Err(e) = self.step_import_draft(ReviewAction::SetTags { rows: vec![row_id], tags: chips }) {
-            self.import.detail_tags.typing.error = Some(e.to_string());
-        } else {
+        if let Some(tags) = tags {
+            let _ = self.step_import_draft(ReviewAction::SetTags { rows: vec![row_id], tags });
             self.sync_detail_tags();
         }
     }
 
-    fn commit_bulk_add_tag_to(&mut self, rows: Vec<ImportRowId>, tag: String) -> Result<(), String> {
-        if rows.is_empty() {
-            return Ok(());
+    /// Commits any text currently typed in the bulk Tags field to the rows selected when typed.
+    pub fn flush_typed_bulk_tags(&mut self) {
+        clamp_typing(&mut self.import.bulk_tags);
+        let raw = self.import.bulk_tags.typed().trim().to_owned();
+        if raw.is_empty() {
+            self.import.bulk_tags_rows.clear();
+            return;
         }
-        match self.step_import_draft(ReviewAction::AddTag { rows, tag }) {
-            Ok(out) => {
-                if out.affected > 0 {
-                    self.import.feedback = Some(format!("Added tag to {}.", plural(out.affected, "row")));
-                }
-                self.sync_detail_tags();
-                Ok(())
+        let rows = self.bulk_tag_target_rows();
+        self.clear_bulk_tag_typing();
+        if rows.is_empty() {
+            return;
+        }
+        for part in raw.split(',') {
+            if let Ok(Some(tag)) = crate::model::tags::tidy_tag(part) {
+                self.commit_bulk_add_tag_to(rows.clone(), tag);
             }
-            Err(e) => Err(e.to_string()),
+        }
+    }
+
+    /// Commits any text typed in either the single-row or bulk CSV import Tags field.
+    pub fn flush_typed_import_tags(&mut self) {
+        self.flush_typed_detail_tags();
+        self.flush_typed_bulk_tags();
+    }
+
+    fn commit_row_tags(&mut self, row_id: ImportRowId) {
+        let chips = self.import.detail_tags.chips.clone();
+        let _ = self.step_import_draft(ReviewAction::SetTags { rows: vec![row_id], tags: chips });
+        self.sync_detail_tags();
+    }
+
+    fn commit_bulk_add_tag_to(&mut self, rows: Vec<ImportRowId>, tag: String) {
+        if rows.is_empty() {
+            return;
+        }
+        if let Ok(out) = self.step_import_draft(ReviewAction::AddTag { rows, tag }) {
+            if out.affected > 0 {
+                self.import.feedback = Some(format!("Added tag to {}.", plural(out.affected, "row")));
+            }
+            self.sync_detail_tags();
         }
     }
 
@@ -194,7 +156,7 @@ pub fn row_field(s: &App, k: &Kit, layer: &mut Vec<El>, row_id: ImportRowId) -> 
     let search = if !t.closed && t.typing.edit.focused { t.search(&s.data) } else { TagSearch::default() };
     let open = !search.is_empty();
     let chosen = t.chosen(&search);
-    let editing = t.typing.edit.focused || !t.typed().is_empty() || t.typing.error.is_some();
+    let editing = t.typing.edit.focused || !t.typed().is_empty();
 
     let mut input = TextInput::new(&t.typing.edit)
         .label("Tags")
@@ -202,9 +164,9 @@ pub fn row_field(s: &App, k: &Kit, layer: &mut Vec<El>, row_id: ImportRowId) -> 
         .plain()
         .height(26.0)
         .width(Some(if editing { 126.0 } else if t.chips.is_empty() { 96.0 } else { 42.0 }))
-        .invalid(t.typing.error.is_some())
         .on_edit(|s: &mut App| &mut s.import.detail_tags.typing.edit)
         .on_change(move |s: &mut App, _: &mut Tx| {
+            clamp_typing(&mut s.import.detail_tags);
             let before = s.import.detail_tags.chips.len();
             s.import.detail_tags.changed(&s.data);
             if s.import.detail_tags.chips.len() != before {
@@ -248,7 +210,7 @@ pub fn row_field(s: &App, k: &Kit, layer: &mut Vec<El>, row_id: ImportRowId) -> 
         layer.push(suggestions_list(s, k, &search, chosen, ROW_BOX, ROW_INPUT, false, Some(row_id)));
     }
 
-    let mut wrap = col()
+    col()
         .w_full()
         .gap(2.0)
         .on_key_preview(move |s: &mut App, ev: &KeyEvent, _: &mut Tx| on_row_key(s, ev, row_id))
@@ -259,11 +221,7 @@ pub fn row_field(s: &App, k: &Kit, layer: &mut Vec<El>, row_id: ImportRowId) -> 
                 .items_center()
                 .child(text("Tags").font(k.ty.small).color(k.c.text_muted).w(super::detail::DETAIL_LABEL_W))
                 .child(boxed),
-        );
-    if let Some(why) = &t.typing.error {
-        wrap = wrap.child(text(why.clone()).font(k.ty.small).color(k.c.danger.fg).role("alert").wrap());
-    }
-    wrap
+        )
 }
 
 /// Renders the bulk Tags chip input inside the multi-row selection bar.
@@ -279,9 +237,9 @@ pub fn bulk_field(s: &App, k: &Kit, layer: &mut Vec<El>, common_tags: &[String])
         .plain()
         .height(26.0)
         .width(Some(210.0))
-        .invalid(t.typing.error.is_some())
         .on_edit(|s: &mut App| &mut s.import.bulk_tags.typing.edit)
         .on_change(|s: &mut App, _: &mut Tx| {
+            clamp_typing(&mut s.import.bulk_tags);
             if s.import.bulk_tags_rows.is_empty() {
                 s.import.bulk_tags_rows = s.selected_import_rows();
             }
@@ -291,12 +249,10 @@ pub fn bulk_field(s: &App, k: &Kit, layer: &mut Vec<El>, common_tags: &[String])
                 let added: Vec<String> = s.import.bulk_tags.chips.drain(before..).collect();
                 let target = s.bulk_tag_target_rows();
                 for tag in added {
-                    if let Err(e) = s.commit_bulk_add_tag_to(target.clone(), tag) {
-                        s.import.bulk_tags.typing.error = Some(e);
-                    }
+                    s.commit_bulk_add_tag_to(target.clone(), tag);
                 }
             }
-            if s.import.bulk_tags.typed().trim().is_empty() && s.import.bulk_tags.typing.error.is_none() {
+            if s.import.bulk_tags.typed().trim().is_empty() {
                 s.import.bulk_tags_rows.clear();
             }
         })
@@ -319,7 +275,7 @@ pub fn bulk_field(s: &App, k: &Kit, layer: &mut Vec<El>, common_tags: &[String])
         layer.push(suggestions_list(s, k, &search, chosen, BULK_BOX, BULK_INPUT, true, None));
     }
 
-    let mut wrap = col()
+    col()
         .w_full()
         .gap(4.0)
         .on_key_preview(on_bulk_key)
@@ -333,11 +289,7 @@ pub fn bulk_field(s: &App, k: &Kit, layer: &mut Vec<El>, common_tags: &[String])
                 .child(text("Tags").font(k.ty.small_medium).color(k.c.text_muted))
                 .children(chips)
                 .child(input),
-        );
-    if let Some(why) = &t.typing.error {
-        wrap = wrap.child(text(why.clone()).font(k.ty.small).color(k.c.danger.fg).role("alert").wrap());
-    }
-    wrap
+        )
 }
 
 fn on_row_key(s: &mut App, ev: &KeyEvent, row_id: ImportRowId) -> bool {
@@ -357,7 +309,7 @@ fn on_row_key(s: &mut App, ev: &KeyEvent, row_id: ImportRowId) -> bool {
             if typed.is_empty() {
                 return false;
             }
-            if s.import.detail_tags.take(&s.data, None) && s.import.detail_tags.typing.error.is_none() {
+            if s.import.detail_tags.take(&s.data, None) {
                 s.commit_row_tags(row_id);
             }
             true
@@ -418,11 +370,9 @@ fn take_bulk_tag(s: &mut App, row: Option<usize>) -> bool {
     let added: Vec<String> = s.import.bulk_tags.chips.drain(before..).collect();
     let target = s.bulk_tag_target_rows();
     for tag in added {
-        if let Err(e) = s.commit_bulk_add_tag_to(target.clone(), tag) {
-            s.import.bulk_tags.typing.error = Some(e);
-        }
+        s.commit_bulk_add_tag_to(target.clone(), tag);
     }
-    if s.import.bulk_tags.typed().trim().is_empty() && s.import.bulk_tags.typing.error.is_none() {
+    if s.import.bulk_tags.typed().trim().is_empty() {
         s.import.bulk_tags_rows.clear();
     }
     true

@@ -5,17 +5,12 @@ use std::fs;
 use super::files::read_csv_files_job;
 use super::scene_data::{day, worked_app};
 use crate::app::{App, Route};
-use crate::books::folder;
-use crate::books::vault::{Keys, Vault};
 use crate::model::Data;
 use crate::model::csv_import::{
     AccountLayout, AmountColumns, AmountSign, BuiltinLayout, ColumnMapping, DateOrder,
-    DetectedLayout, FileInput, ParsedRow, PostResult, SourceKind, StatementKind, layout_signature,
+    DetectedLayout, PostResult, SourceKind, layout_signature,
 };
-use crate::testutil::{
-    TempDir, boxed_runtime, frames, node, settle, shows_text, store, trash_of, type_text,
-};
-use crate::ui::PasswordDraft;
+use crate::testutil::{TempDir, boxed_runtime, frames, node, press, store, type_text};
 
 fn app_with(data: Data, dir: &TempDir) -> Box<rune::Runtime<App>> {
     let mut rt = boxed_runtime(App::new(data, Some(store(&dir.0)), day(11, 20)));
@@ -206,10 +201,11 @@ fn confirmed_amex_account_reads_amex_headings_without_marks_as_amex() {
     assert_eq!(dr.parsed(&dr.rows[0]).unwrap().amount.cents(), 4121);
 }
 
-// Item 2: Bulk tags typed for rows A and B commit to A and B when row C is clicked before Return.
-#[test]
-fn typed_bulk_tag_commits_to_original_rows_when_another_row_is_clicked() {
-    let dir = TempDir::new("r4-item2-bulk-move");
+// Item 2: Typed bulk tags commit to the two rows they were typed for on click elsewhere,
+// double-click elsewhere, click on the first selected row, sidebar click, Escape, and removing a
+// file — and 41 typed characters become a 40-character tag without blocking any button.
+fn start_bulk_tag_session(tag: &str) -> (TempDir, Box<rune::Runtime<App>>, Vec<crate::model::csv_import::ImportRowId>, Vec<crate::model::csv_import::ImportRowId>) {
+    let dir = TempDir::new("r4-bulk-actions");
     let (mut app, _) = worked_app(true);
     let ids: Vec<_> = app.import_draft().unwrap().rows.iter().map(|r| r.id).collect();
     app.select_import_row(ids[0], true);
@@ -226,183 +222,144 @@ fn typed_bulk_tag_commits_to_original_rows_when_another_row_is_clicked() {
     frames(&mut rt, 3);
     let initial = rt.state.eligible_bulk_tag_rows();
     assert_eq!(initial.len(), 2);
-    assert!(!initial.contains(&ids[3]));
     rt.click("import/bulk/tags-toggle");
     frames(&mut rt, 2);
     rt.click("import/bulk/tags");
     frames(&mut rt, 2);
-    type_text(&mut rt, "shared");
+    type_text(&mut rt, tag);
     frames(&mut rt, 2);
-    assert_eq!(rt.state.import.bulk_tags.typed(), "shared");
-    rt.click(&super::copy::row_key(ids[3]));
-    frames(&mut rt, 3);
-    assert_eq!(rt.state.import.selected, Some(ids[3]));
-    rt.click("import/back");
-    frames(&mut rt, 3);
-    assert!(!rt.state.import.open);
+    (dir, rt, ids, initial)
+}
+
+fn assert_only_initial_tagged(
+    rt: &rune::Runtime<App>,
+    initial: &[crate::model::csv_import::ImportRowId],
+    expected: &str,
+) {
     let d = rt.state.import_draft().unwrap();
-    assert!(d.row(ids[3]).unwrap().decision.tags.is_empty(), "tag must not land on row C");
-    for id in initial {
-        assert_eq!(d.row(id).unwrap().decision.tags, vec!["shared"]);
+    for r in &d.rows {
+        if initial.contains(&r.id) {
+            assert_eq!(r.decision.tags, vec![expected], "initial row {:?} missing tag", r.id);
+        } else {
+            assert!(r.decision.tags.is_empty(), "tag leaked onto row {:?}", r.id);
+        }
     }
 }
 
-// Item 2: Invalid bulk and detail tags stay visible where typed (preventing selection move or card
-// close) and never block quit, lock, or book switch.
 #[test]
-fn invalid_bulk_and_detail_tags_stay_visible_on_move_or_close_and_drop_on_quit_lock_switch() {
-    let too_long = "a".repeat(45);
+fn typed_bulk_tag_commits_across_clicks_double_click_sidebar_escape_file_removal_and_caps_41_chars() {
+    // 1. Click another row, then Back works.
+    {
+        let (_dir, mut rt, ids, initial) = start_bulk_tag_session("shared");
+        rt.click(&super::copy::row_key(ids[3]));
+        frames(&mut rt, 3);
+        assert_eq!(rt.state.import.selected, Some(ids[3]));
+        rt.click("import/back");
+        frames(&mut rt, 3);
+        assert!(!rt.state.import.open);
+        assert_only_initial_tagged(&rt, &initial, "shared");
+    }
 
-    // 1. Bulk invalid tag: clicking another row, Clear, Merchants tab, or Back keeps selection and shows error.
-    let dir = TempDir::new("r4-item2-invalid-bulk");
-    let (mut app, _) = worked_app(true);
-    let ids: Vec<_> = app.import_draft().unwrap().rows.iter().map(|r| r.id).collect();
-    app.select_import_row(ids[0], true);
-    app.store = Some(store(&dir.0));
-    let mut rt = boxed_runtime(app);
-    rt.frame(0.0);
-    frames(&mut rt, 4);
-    rt.click(&super::copy::row_key(ids[0]));
-    frames(&mut rt, 3);
-    rt.key(rune::KeyEvent {
-        key: rune::Key::Down,
-        mods: rune::Mods { shift: true, ..rune::Mods::default() },
-    });
-    frames(&mut rt, 3);
-    let initial = rt.state.selected_import_rows();
-    assert_eq!(initial.len(), 2);
-    rt.click("import/bulk/tags-toggle");
-    frames(&mut rt, 2);
-    rt.click("import/bulk/tags");
-    frames(&mut rt, 2);
-    type_text(&mut rt, &too_long);
-    frames(&mut rt, 2);
+    // 2. Double-click another row, then Back works.
+    {
+        let (_dir, mut rt, ids, initial) = start_bulk_tag_session("shared");
+        let key = super::copy::row_key(ids[3]);
+        rt.click(&key);
+        rt.click(&key);
+        frames(&mut rt, 3);
+        assert_eq!(rt.state.import.selected, Some(ids[3]));
+        rt.click("import/back");
+        frames(&mut rt, 3);
+        assert!(!rt.state.import.open);
+        assert_only_initial_tagged(&rt, &initial, "shared");
+    }
 
-    rt.click(&super::copy::row_key(ids[3]));
-    frames(&mut rt, 3);
-    assert_ne!(rt.state.import.selected, Some(ids[3]), "selection must not move with invalid bulk tag");
-    assert_eq!(rt.state.selected_import_rows().len(), 2, "original bulk selection must remain visible");
-    assert!(rt.state.import.bulk_tags.typing.error.is_some());
-    assert!(node(&rt.accessibility_json(), "import/bulk/tags").is_some(), "bulk tag field must stay visible");
-    assert!(shows_text(&rt.accessibility_json(), "40 characters"));
+    // 3. Click the first of the two selected rows, then Back works.
+    {
+        let (_dir, mut rt, ids, initial) = start_bulk_tag_session("shared");
+        rt.click(&super::copy::row_key(ids[0]));
+        frames(&mut rt, 3);
+        assert_eq!(rt.state.import.selected, Some(ids[0]));
+        rt.click("import/back");
+        frames(&mut rt, 3);
+        assert!(!rt.state.import.open);
+        assert_only_initial_tagged(&rt, &initial, "shared");
+    }
 
-    rt.click("import/bulk/clear");
-    frames(&mut rt, 2);
-    assert_eq!(rt.state.selected_import_rows().len(), 2, "Clear must not hide invalid bulk tag");
+    // 4. Click the sidebar (Net worth).
+    {
+        let (_dir, mut rt, _ids, initial) = start_bulk_tag_session("shared");
+        rt.click("nav/networth");
+        frames(&mut rt, 3);
+        assert_eq!(rt.state.route, Route::NetWorth);
+        assert!(!rt.state.import.open);
+        assert_only_initial_tagged(&rt, &initial, "shared");
+    }
 
-    rt.click("import/back");
-    frames(&mut rt, 2);
-    assert!(rt.state.import.open, "Back must not hide invalid bulk tag");
-
-    rt.click("import/view-tabs/segment1");
-    frames(&mut rt, 2);
-    assert_eq!(rt.state.import.view, super::ImportView::Transactions, "Merchants tab must not hide invalid bulk tag");
-
-    // 2. Single-row detail invalid tag: clicking another row or closing the card keeps it visible.
-    let dir2 = TempDir::new("r4-item2-invalid-detail");
-    let (mut app2, _) = worked_app(true);
-    let ids2: Vec<_> = app2.import_draft().unwrap().rows.iter().map(|r| r.id).collect();
-    app2.select_import_row(ids2[0], true);
-    app2.store = Some(store(&dir2.0));
-    let mut rt2 = boxed_runtime(app2);
-    rt2.frame(0.0);
-    frames(&mut rt2, 4);
-    rt2.click("import/detail/tags");
-    frames(&mut rt2, 2);
-    type_text(&mut rt2, &too_long);
-    frames(&mut rt2, 2);
-
-    rt2.click(&super::copy::row_key(ids2[1]));
-    frames(&mut rt2, 3);
-    assert_eq!(rt2.state.import.selected, Some(ids2[0]), "selection must stay on row with invalid tag");
-    assert!(rt2.state.import.detail_open);
-    assert!(rt2.state.import.detail_tags.typing.error.is_some());
-    assert!(shows_text(&rt2.accessibility_json(), "40 characters"));
-
-    rt2.click("import/detail/close");
-    frames(&mut rt2, 2);
-    assert!(rt2.state.import.detail_open, "Close details must not hide invalid single-row tag");
-
-    rt2.click("import/back");
-    frames(&mut rt2, 2);
-    assert!(rt2.state.import.open, "Back must not hide invalid single-row tag");
-
-    // 3. Quit, book switch, and lock drop invalid tags and never block.
-    let dir3 = TempDir::new("r4-item2-quit-switch-lock");
-    let (example, _) = worked_app(true);
-    folder::create(&dir3.0, "Home", &example.data).unwrap();
-    folder::create(&dir3.0, "Other", &Data::new_file()).unwrap();
-    let keys = Keys::default();
-    let startup = crate::books::migrate::startup_with(&dir3.0, Some("Home"), &keys);
-    let mut app3 = App::start_with(
-        startup,
-        Some(dir3.0.clone()),
-        trash_of(&dir3.0),
-        day(11, 20),
-        (keys, Vault::memory()),
-    );
-    app3.route = Route::Expenses;
-    app3.resume_import_draft().unwrap();
-    app3.sync_import_selection();
-    let mut rt3 = boxed_runtime(app3);
-    rt3.frame(0.0);
-    frames(&mut rt3, 4);
-    rt3.click("import/detail/tags");
-    frames(&mut rt3, 2);
-    type_text(&mut rt3, &too_long);
-    frames(&mut rt3, 2);
-    assert!(rt3.state.may_quit(), "invalid tag must never block quit");
-    assert!(rt3.state.import.detail_tags.typed().is_empty(), "invalid tag dropped on quit");
-
-    // Book switch drops invalid tag without blocking.
-    rt3.click("import/detail/tags");
-    frames(&mut rt3, 2);
-    type_text(&mut rt3, &too_long);
-    frames(&mut rt3, 2);
-    rt3.update(|s, _| s.switch_book("Other"));
-    settle(&mut rt3);
-    assert_eq!(rt3.state.book_name(), "Other");
-
-    // Lock encrypted book drops invalid tag without blocking.
-    rt3.update(|s, _| {
-        s.open_new_book();
-        if let Some(f) = &mut s.books.new_book {
-            f.name.set_text("Private");
-            f.password = PasswordDraft::holding("hunter2");
-            f.again = PasswordDraft::holding("hunter2");
+    // 5. Press Escape (close suggestions, blur field, clear multi-select), then Back works.
+    {
+        let (_dir, mut rt, _ids, initial) = start_bulk_tag_session("shared");
+        for _ in 0..3 {
+            press(&mut rt, rune::Key::Escape);
+            frames(&mut rt, 2);
         }
-        s.submit_new_book();
-    });
-    settle(&mut rt3);
-    rt3.update(|s, _| {
-        let acct = s.add_source_account("Card", SourceKind::CreditCard, None, None).unwrap();
-        let row = ParsedRow {
-            line: 2,
-            date: day(11, 19),
-            payee: "Lantern".into(),
-            original_description: "LANTERN".into(),
-            amount: crate::model::Money::from_cents(1425),
-            bank_category: None,
-            statement_kind: StatementKind::Purchase,
-        };
-        s.start_or_add_import_draft(vec![FileInput {
-            name: "c.csv".into(),
-            source_account: acct,
-            rows: vec![row],
-            errors: vec![],
-        }])
-        .unwrap();
-        s.route = Route::Expenses;
-        s.sync_import_selection();
-    });
-    frames(&mut rt3, 3);
-    rt3.click("import/detail/tags");
-    frames(&mut rt3, 2);
-    type_text(&mut rt3, &too_long);
-    frames(&mut rt3, 2);
-    rt3.update(|s, _| s.lock_now());
-    settle(&mut rt3);
-    assert!(rt3.state.is_locked(), "invalid tag must never block lock");
+        assert!(rt.state.selected_import_rows().len() <= 1);
+        rt.click("import/back");
+        frames(&mut rt, 3);
+        assert!(!rt.state.import.open);
+        assert_only_initial_tagged(&rt, &initial, "shared");
+    }
+
+    // 6. Remove another file from the draft via the Files button, then Back works.
+    {
+        let (_dir, mut rt, _ids, initial) = start_bulk_tag_session("shared");
+        let keep_file = rt.state.import_draft().unwrap().row(initial[0]).unwrap().file;
+        rt.click("import/files-button");
+        frames(&mut rt, 3);
+        let remove_staged_id = rt
+            .state
+            .import
+            .picker
+            .as_ref()
+            .unwrap()
+            .files
+            .iter()
+            .find(|f| f.existing_file_id != Some(keep_file))
+            .unwrap()
+            .id;
+        rt.click(&format!("import/picker/check-{remove_staged_id}"));
+        frames(&mut rt, 2);
+        rt.click("import/picker/submit");
+        frames(&mut rt, 3);
+        rt.click("import/back");
+        frames(&mut rt, 3);
+        assert!(!rt.state.import.open);
+        assert_only_initial_tagged(&rt, &initial, "shared");
+    }
+
+    // 7. 41 typed characters become a 40-character tag in both bulk and single-row fields.
+    {
+        let tag_41 = "a".repeat(41);
+        let tag_40 = "a".repeat(40);
+        let (_dir, mut rt, ids, initial) = start_bulk_tag_session(&tag_41);
+        assert_eq!(rt.state.import.bulk_tags.typed(), tag_40);
+        rt.click(&super::copy::row_key(ids[3]));
+        frames(&mut rt, 3);
+        assert_only_initial_tagged(&rt, &initial, &tag_40);
+
+        // Single-row field on ids[3] also caps 41 characters to 40 and commits cleanly.
+        let single_41 = "b".repeat(41);
+        let single_40 = "b".repeat(40);
+        rt.click("import/detail/tags");
+        frames(&mut rt, 2);
+        type_text(&mut rt, &single_41);
+        frames(&mut rt, 2);
+        assert_eq!(rt.state.import.detail_tags.typed(), single_40);
+        rt.click("import/back");
+        frames(&mut rt, 3);
+        assert!(!rt.state.import.open);
+        assert_eq!(rt.state.import_draft().unwrap().row(ids[3]).unwrap().decision.tags, vec![single_40]);
+    }
 }
 
 // Item 4: Change columns on a file that has its own date order must not change the account's

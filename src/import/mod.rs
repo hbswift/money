@@ -248,26 +248,14 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
 /// Keeps `import.selected` pointing to a visible row after filters or files change.
 impl App {
     /// The single place selection changes in the review: commits any typed tag text on the old
-    /// row(s) before changing selection. Returns `false` (leaving selection intact with the inline
-    /// error visible) when a typed tag is invalid.
-    pub(crate) fn set_import_selection(&mut self, next: Option<ImportRowId>, open_detail: bool) -> bool {
+    /// row(s) before changing selection, clears unapplied detail choices, updates the table
+    /// selection, and syncs tags.
+    pub(crate) fn set_import_selection(&mut self, next: Option<ImportRowId>, open_detail: bool) {
         if !self.import.bulk_tags.typed().trim().is_empty() {
-            let cur = self.selected_import_rows();
-            let changing = cur != self.import.bulk_tags_rows || cur.len() <= 1;
-            if changing && !self.flush_typed_bulk_tags() {
-                self.restore_bulk_tag_selection();
-                return false;
-            }
+            self.flush_typed_bulk_tags();
         }
-        let detail_going =
-            self.import.selected != next || !open_detail || self.import.table.selected_len() > 1;
-        if detail_going && !self.flush_typed_detail_tags() {
-            if let Some(prev) = self.import.selected {
-                self.import.table.select(copy::row_key(prev));
-                self.import.multi_selected.clear();
-                self.import.detail_open = true;
-            }
-            return false;
+        if self.import.selected != next || !open_detail || self.import.table.selected_len() > 1 {
+            self.flush_typed_detail_tags();
         }
         if self.import.selected != next {
             self.import.detail_cat_pick = None;
@@ -280,27 +268,20 @@ impl App {
                 self.import.table.select(copy::row_key(id));
                 self.import.multi_selected.clear();
                 self.import.bulk_tags_open = false;
-                self.import.bulk_tags.typing.error = None;
                 self.import.bulk_tags_rows.clear();
             }
         } else {
             self.import.multi_selected.clear();
             self.import.bulk_tags_open = false;
-            self.import.bulk_tags.typing.error = None;
             self.import.bulk_tags_rows.clear();
         }
         self.sync_detail_tags();
-        true
     }
 
     /// Closes the detail panel (or collapses the expanded merchant group), committing typed tags.
-    /// Keeps the card open with the error shown when a typed tag is invalid.
-    pub fn close_import_detail(&mut self) -> bool {
-        if !self.flush_typed_detail_tags() {
-            return false;
-        }
+    pub fn close_import_detail(&mut self) {
+        self.flush_typed_detail_tags();
         self.import.detail_open = false;
-        true
     }
 
     pub fn sync_import_selection(&mut self) {

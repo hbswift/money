@@ -106,6 +106,7 @@ impl App {
         if remove.is_empty() && inputs.is_empty() {
             return Err(ImportError::EmptyFiles);
         }
+        self.flush_typed_import_tags();
         for input in &inputs {
             if self.data.source_account(input.source_account).is_none() {
                 return Err(ImportError::UnknownSourceAccount(input.source_account));
@@ -170,14 +171,11 @@ impl App {
     }
 
     /// "Save draft": leaves the review screen while keeping the draft saved in the book, landing
-    /// on Spending where the Saved draft strip lives. Returns `false` if a typed tag is invalid.
-    pub fn leave_import_draft(&mut self) -> bool {
-        if !self.flush_typed_import_tags() {
-            return false;
-        }
+    /// on Spending where the Saved draft strip lives.
+    pub fn leave_import_draft(&mut self) {
+        self.flush_typed_import_tags();
         self.import.open = false;
         self.set_expenses_view(crate::expenses::View::Spending);
-        true
     }
 
     /// "Discard draft": removes the open draft from the book through [`App::edit`].

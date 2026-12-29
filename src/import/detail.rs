@@ -73,7 +73,7 @@ pub fn card(
         IconButton::new(&icons::CLOSE_SMALL)
             .variant(IconButtonVariant::GhostMuted)
             .label("Close details")
-            .on_press(|s: &mut App, _: &mut Tx| { s.close_import_detail(); })
+            .on_press(|s: &mut App, _: &mut Tx| s.close_import_detail())
             .build(k)
             .key("import/detail/close"),
     );

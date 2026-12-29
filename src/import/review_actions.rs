@@ -27,9 +27,7 @@ impl App {
     /// Runs a [`ReviewAction`] on the open draft, updating selection and feedback cleanly.
     pub fn run_import_step(&mut self, action: ReviewAction) {
         self.import.feedback = None;
-        if !self.flush_typed_import_tags() {
-            return;
-        }
+        self.flush_typed_import_tags();
         let selected_before = self.import.selected;
         let was_to_review = selected_before
             .and_then(|id| self.data.import.draft.as_ref()?.row(id))
@@ -93,9 +91,7 @@ impl App {
 
     /// Jumps to the next row needing review (switching filter to To review across all accounts if needed).
     pub fn jump_next_to_review(&mut self, tx: &mut Tx) {
-        if !self.flush_typed_import_tags() {
-            return;
-        }
+        self.flush_typed_import_tags();
         let Some(draft) = self.data.import.draft.as_ref() else { return };
         let visible_ask: Vec<ImportRowId> = draft
             .filtered_rows(&self.import.filter)
@@ -125,17 +121,13 @@ impl App {
     }
 
     pub fn clear_import_filters(&mut self) {
-        if !self.flush_typed_import_tags() {
-            return;
-        }
+        self.flush_typed_import_tags();
         self.import.filter = Default::default();
         self.sync_import_selection();
     }
 
     pub fn clear_import_multi_select(&mut self) {
-        if !self.flush_typed_bulk_tags() {
-            return;
-        }
+        self.flush_typed_bulk_tags();
         self.import.multi_selected.clear();
         self.import.detail_tags.typing.edit.focused = false;
         self.import.bulk_tags.typing.edit.focused = false;

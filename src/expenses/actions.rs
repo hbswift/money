@@ -175,8 +175,8 @@ impl App {
 
     /// Opens the "Add bill" dialog dated today, on the bill list's filtered category if any.
     pub fn open_add_bill(&mut self) {
-        if self.import.open && !self.leave_import_draft() {
-            return;
+        if self.import.open {
+            self.leave_import_draft();
         }
         let category = self.expenses.category.filter(|c| self.data.category(*c).is_some_and(|c| !c.archived));
         self.expenses.form = Some(BillForm::new(self.today, category));

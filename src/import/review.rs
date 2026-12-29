@@ -26,7 +26,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     let back = buttons::back(
         k,
         "Expenses",
-        switching(|s: &mut App, _: &mut Tx| { s.leave_import_draft(); }),
+        switching(|s: &mut App, _: &mut Tx| s.leave_import_draft()),
     )
     .key("import/back");
     let files_btn = buttons::secondary(plural(draft.files.len(), "file"))
@@ -48,10 +48,10 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         .width(Some(theme::segments_width(k, &["Transactions", "Merchants"])))
         .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| {
             let next = if i == 1 { ImportView::Merchants } else { ImportView::Transactions };
-            if s.import.view != next && !s.flush_typed_import_tags() {
-                return;
+            if s.import.view != next {
+                s.flush_typed_import_tags();
+                s.import.view = next;
             }
-            s.import.view = next;
         })
         .build(&theme::segments(k))
         .key("import/view-tabs");
@@ -155,9 +155,7 @@ fn account_filter(s: &App, k: &Kit, layer: &mut Vec<El>, draft: &ImportReview) -
         .current(Some(&cur))
         .open_state(&s.import.account_menu, |s: &mut App| &mut s.import.account_menu)
         .on_choose(|s: &mut App, val: &str, _: &mut Tx| {
-            if !s.flush_typed_import_tags() {
-                return;
-            }
+            s.flush_typed_import_tags();
             s.import.filter.account = val.parse::<u64>().ok().map(SourceAccountId);
             s.sync_import_selection();
         })
@@ -197,9 +195,7 @@ fn stat_bar(s: &App, k: &Kit, counts: crate::model::csv_import::StatusCounts, co
                 k.c.text_accent,
             )
             .on_press(move |s: &mut App, _: &mut Tx| {
-                if !s.flush_typed_import_tags() {
-                    return;
-                }
+                s.flush_typed_import_tags();
                 s.import.filter.bucket = bucket;
                 s.sync_import_selection();
             })
@@ -266,11 +262,10 @@ fn bulk_bar(s: &App, k: &Kit, layer: &mut Vec<El>, selected: &[ImportRowId]) -> 
     let tags_btn = buttons::section_action("Tags")
         .disabled(eligible_tags.is_empty())
         .on_press(|s: &mut App, _: &mut Tx| {
-            if s.import.bulk_tags_open && !s.flush_typed_bulk_tags() {
-                return;
+            if s.import.bulk_tags_open {
+                s.flush_typed_bulk_tags();
             }
             s.import.bulk_tags_open = !s.import.bulk_tags_open;
-            s.import.bulk_tags.typing.error = None;
         })
         .build(&controls_kit)
         .key("import/bulk/tags-toggle");
@@ -363,7 +358,7 @@ fn footer(s: &App, k: &Kit, preview: &crate::model::csv_import::PostingPreview, 
         );
 
     let mut save_draft = buttons::secondary("Save draft")
-        .on_press(|s: &mut App, _: &mut Tx| { if s.flush_typed_import_tags() { s.import.draft_saved = true; } });
+        .on_press(|s: &mut App, _: &mut Tx| { s.flush_typed_import_tags(); s.import.draft_saved = true; });
     if narrow { save_draft = save_draft.control_size(rune_kit::ControlSize::Small); }
 
     let mut actions = row().gap(if narrow { 6.0 } else { 8.0 }).items_center().flex_wrap()
@@ -377,7 +372,7 @@ fn footer(s: &App, k: &Kit, preview: &crate::model::csv_import::PostingPreview, 
     }
     let mut review_post = buttons::primary("Review and post")
         .disabled(!can_post)
-        .on_press(|s: &mut App, _: &mut Tx| { if s.flush_typed_import_tags() { s.import.post_dialog = Some(Default::default()); } });
+        .on_press(|s: &mut App, _: &mut Tx| { s.flush_typed_import_tags(); s.import.post_dialog = Some(Default::default()); });
     if narrow { review_post = review_post.control_size(rune_kit::ControlSize::Small); }
     if !post_reason.is_empty() { review_post = review_post.help(post_reason); }
     actions = actions.child(review_post.build(k).key("import/footer/review-post"));

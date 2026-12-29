@@ -31,6 +31,18 @@ fn a_typed_tag_is_tidied() {
 }
 
 #[test]
+fn caps_each_comma_separated_tag_part_by_characters() {
+    assert_eq!(cap_tag_parts(&"a".repeat(41)), "a".repeat(40));
+    assert_eq!(cap_tag_parts(&"é".repeat(45)), "é".repeat(40));
+    assert_eq!(cap_tag_parts("work "), "work ");
+
+    let pasted = format!("{}, {}, ok", "a".repeat(45), "é".repeat(45));
+    let capped = cap_tag_parts(&pasted);
+    let parts: Vec<_> = capped.split(',').map(|p| tidy_tag(p).unwrap().unwrap()).collect();
+    assert_eq!(parts, vec!["a".repeat(40), "é".repeat(40), "ok".to_owned()]);
+}
+
+#[test]
 fn typing_searches_the_books_tags_and_offers_to_create_what_isnt_one() {
     let d = fixture();
     let names = |s: &TagSearch| s.matches.iter().map(|t| t.name.clone()).collect::<Vec<_>>();

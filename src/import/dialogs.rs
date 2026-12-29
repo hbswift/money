@@ -357,9 +357,8 @@ fn draft_saved_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
                 .child(
                     buttons::secondary("Back to Expenses")
                         .on_press(switching(|s: &mut App, _: &mut Tx| {
-                            if s.leave_import_draft() {
-                                s.import.draft_saved = false;
-                            }
+                            s.import.draft_saved = false;
+                            s.leave_import_draft();
                         }))
                         .build(k)
                         .key("import/draft-saved/expenses"),
