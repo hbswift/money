@@ -103,7 +103,7 @@ pub fn dates_dialog(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>) {
         .child(col().grow(1.0).w(0.0).child(DateInput::new(&form.to).label("Through").inline(true).key("expenses/dates/to")
             .build(k, layer, |s: &mut App| &mut s.expenses.dates.get_or_insert_with(|| blank(s.today)).to)));
     let preview = match (from, to) {
-        (Some(a), Some(b)) if b < a => callout(k, &format!("Choose an end date on or after {}.", a.short())),
+        (Some(a), Some(b)) if b < a => crate::ui::Banner::error_alert(k, &format!("Choose an end date on or after {}.", a.short())).key("expenses/dates/error"),
         (Some(a), Some(b)) => {
             let p = Period { from: a, to: b };
             let n = d.bills_in(p, s.expenses.scope).count();
@@ -138,12 +138,6 @@ fn preview(k: &Kit, count: &str, sum: &str, range: &str) -> El {
         .label(format!("{range}: {count}, {sum}"))
         .child(text(count.to_owned()).font(k.ty.ui_medium).color(k.c.text_base).grow(1.0))
         .child(text(sum.to_owned()).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base).single_line())
-}
-
-fn callout(k: &Kit, words: &str) -> El {
-    crate::ui::Banner::Error.row(k, true).key("expenses/dates/error").items_start().role("alert").label(words.to_owned())
-        .child(rune::icon(&icons::WARNING, 16.0).color(k.c.danger.fg).mt(1.5))
-        .child(text(words.to_owned()).font(theme::body(13.0, 450.0, 19.0)).color(k.c.text_base).wrap().grow(1.0).w(0.0))
 }
 
 /// One to ten in words, numerals after.
