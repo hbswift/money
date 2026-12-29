@@ -32,7 +32,8 @@ changes compare ("Which dates are compared?"), every amount the full period's an
 over the matched windows; the chart has one bucket per month the period touches. Outside
 calendar years, Month by category leaves room for each month's year and amounts. The
 category stays in place when the months scroll sideways. Saving a bill outside the period
-shown brings its notice into view. **Flow**: By
+shown brings its notice into view; Show bill selects the bill and brings its row into view on the
+page and in the table. **Flow**: By
 category on Spending has a **Bars / Flow** switch (session-only, never saved; Bars stays the
 default). Flow takes the full width — the headline figures and By month step aside while the
 bill list stays below — and draws one total on the left splitting into ribbons on the right at

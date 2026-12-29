@@ -35,6 +35,17 @@ pub fn selected(s: &App, shown: &[BillId]) -> Option<BillId> {
 /// Show the first few bills and the controls above them, moving only as far as needed.
 pub(crate) fn reveal_list(tx: &mut Tx) {
     tx.scroll_to_y("expenses/bills/table/viewport-scroll-area/viewport", 0.0);
+    reveal_list_page(tx);
+}
+
+/// Show a selected bill in the table and bring it into view on the page.
+pub(crate) fn reveal_selected(row: String, tx: &mut Tx) {
+    reveal_list_page(tx);
+    tx.scroll_into_view_in("expenses/page", "expenses/bills/selected");
+    tx.scroll_key_to(row, 0.0);
+}
+
+fn reveal_list_page(tx: &mut Tx) {
     for key in ["expenses/bills/preview", "expenses/bills/none", "expenses/period-empty", "expenses/lower/head"] {
         tx.scroll_into_view_in("expenses/page", key);
     }
@@ -278,10 +289,12 @@ fn table(s: &App, k: &Kit, ids: &[BillId], width: f32, layout: crate::ui::Layout
         header_font: theme::body(12.5, 475.0, 18.0), text: k.c.text_base, selected: theme::selected(k),
         rule: k.c.border_weak, ..theme::table_style(k)
     };
-    let height = style.header_height + style.row_height * count.min(layout.size(VISIBLE_ROWS as f32, 20.0) as usize) as f32 + 2.0;
+    let visible = count.min(layout.size(VISIBLE_ROWS as f32, 20.0) as usize);
+    let height = style.header_height + style.row_height * visible as f32 + 2.0;
     let kit = k.clone();
     let chosen = theme::selected_inks(k);
     let picked = selected(s, ids);
+    let picked_idx = picked.and_then(|id| rows.iter().position(|&j| d.bills.get(j).is_some_and(|b| b.id == id)));
     let symbol = s.symbol().to_owned();
     let (cells, ids_of) = (rows.clone(), rows);
     // A tag from another year should still be manageable, without
@@ -368,7 +381,13 @@ fn table(s: &App, k: &Kit, ids: &[BillId], width: f32, layout: crate::ui::Layout
     .build(s, k)
     .h(height);
     let peek = style.header_height + style.row_height * count.min(3) as f32 + 2.0;
+    let selected_mark = picked_idx.map(|idx| {
+        let scroll_y = (idx.min(count.saturating_sub(visible)) as f32) * style.row_height;
+        let top = style.header_height + idx as f32 * style.row_height - scroll_y;
+        el().key("expenses/bills/selected").w(0.0).h(style.row_height + 2.0).absolute(0.0, top).a11y_hidden()
+    });
     col().w_full()
         .child(table)
         .child(el().key("expenses/bills/preview").w(0.0).h(peek).absolute(0.0, 0.0).a11y_hidden())
+        .children(selected_mark)
 }
