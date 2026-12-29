@@ -10,7 +10,8 @@ use super::layout::SourceKind;
 use super::matching::MATCH_WINDOW_DAYS;
 use super::matching::canonical_row_cmp;
 use super::matching::collect_income_candidates;
-use super::matching::excluded_imported_receipts;
+use super::matching::excluded_imported_bills;
+use super::matching::excluded_imported_income;
 use super::matching::row_parsed;
 use super::parse::ParsedRow;
 use super::state::BillCandidate;
@@ -50,6 +51,8 @@ pub(crate) fn validate_existing_decisions(
     let mut indices: Vec<usize> = (0..rows.len()).collect();
     indices.sort_by(|&a, &b| canonical_row_cmp(files, &rows[a], &rows[b]));
 
+    let excluded_bills = excluded_imported_bills(files, ctx);
+    let (excluded_receipts, excluded_schedules) = excluded_imported_income(files, ctx);
     let receipt_by_origin: HashMap<ScheduledOrigin, &Receipt> = ctx
         .data
         .receipts
@@ -79,7 +82,7 @@ pub(crate) fn validate_existing_decisions(
                 {
                     prior_invalidation.insert(row.id, InvalidationReason::MatchedBillChanged);
                 }
-                Some(_) if !locked_bills.insert(*bid) => {
+                Some(_) if excluded_bills.contains(bid) || !locked_bills.insert(*bid) => {
                     prior_invalidation
                         .insert(row.id, InvalidationReason::MatchedBillClaimedByAnotherRow);
                 }
@@ -97,7 +100,10 @@ pub(crate) fn validate_existing_decisions(
                 {
                     prior_invalidation.insert(row.id, InvalidationReason::MatchedReceiptChanged);
                 }
-                Some(_) if !locked_income.insert(IncomeCandidateKey::Receipt(*rid)) => {
+                Some(_)
+                    if excluded_receipts.contains(rid)
+                        || !locked_income.insert(IncomeCandidateKey::Receipt(*rid)) =>
+                {
                     prior_invalidation
                         .insert(row.id, InvalidationReason::MatchedIncomeClaimedByAnotherRow);
                 }
@@ -111,7 +117,6 @@ pub(crate) fn validate_existing_decisions(
     }
 
     // Pass 2: scheduled income choices (held matches and upcoming/recorded schedule slots).
-    let excluded_receipts = excluded_imported_receipts(files, ctx);
     for idx in indices {
         let row = &rows[idx];
         if settled.contains_key(&row.id) || prior_invalidation.contains_key(&row.id) {
@@ -130,6 +135,7 @@ pub(crate) fn validate_existing_decisions(
                 *held,
                 &receipt_by_origin,
                 &excluded_receipts,
+                &excluded_schedules,
                 ctx,
                 locked_income,
                 settled,
@@ -149,6 +155,7 @@ fn validate_scheduled_income(
     held: bool,
     receipt_by_origin: &HashMap<ScheduledOrigin, &Receipt>,
     excluded_receipts: &HashSet<crate::model::ReceiptId>,
+    excluded_schedules: &HashSet<ScheduledOrigin>,
     ctx: &ReviewContext<'_>,
     locked_income: &mut HashSet<IncomeCandidateKey>,
     settled: &mut HashMap<ImportRowId, RowState>,
@@ -157,6 +164,10 @@ fn validate_scheduled_income(
     let origin = ScheduledOrigin { schedule, nominal };
     let income_amt = -parsed.amount;
     let skey = IncomeCandidateKey::Schedule { schedule, nominal };
+    if excluded_schedules.contains(&origin) {
+        prior_invalidation.insert(row.id, InvalidationReason::MatchedIncomeClaimedByAnotherRow);
+        return;
+    }
     if held {
         // Held match must STILL be waiting in Cash flow; if Cash flow answered it meanwhile
         // (KeepOne, SkipOnce, or RecordBoth), return the row to To review.
@@ -215,7 +226,7 @@ fn validate_scheduled_income(
         let rkey = IncomeCandidateKey::Receipt(r.id);
         if r.amount != income_amt || r.date.days_until(parsed.date).abs() > MATCH_WINDOW_DAYS {
             prior_invalidation.insert(row.id, InvalidationReason::MatchedReceiptChanged);
-        } else if !locked_income.insert(rkey) {
+        } else if excluded_receipts.contains(&r.id) || !locked_income.insert(rkey) {
             prior_invalidation.insert(row.id, InvalidationReason::MatchedIncomeClaimedByAnotherRow);
         } else {
             locked_income.insert(skey);

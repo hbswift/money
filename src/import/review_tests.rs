@@ -336,7 +336,7 @@ fn replacing_export_keeps_decisions_and_removing_filtered_account_resets_filter(
     let sav = app2.data.import.source_accounts.iter().find(|a| a.kind == SourceKind::Savings).unwrap().id;
     let sav_file = app2.import_draft().unwrap().files.iter().find(|f| f.source_account == sav).unwrap().id;
     app2.import.filter.account = Some(sav);
-    app2.remove_import_file(sav_file).unwrap();
+    app2.update_import_draft_files(vec![sav_file], Vec::new()).unwrap();
     app2.sync_import_selection();
     assert_eq!(app2.import.filter.account, None, "account filter must reset when its last file is removed");
 }

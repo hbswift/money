@@ -7,6 +7,7 @@ use serde::Deserialize;
 use serde::Serialize;
 
 use super::classify::is_unambiguous_card_payment;
+use super::payee::has_amex_free_text_state;
 use super::payee::is_amex_fixed_width;
 use super::reader::CsvRow;
 use super::reader::CsvTable;
@@ -235,9 +236,8 @@ pub fn layout_signature(headers: &[String]) -> LayoutSignature {
     LayoutSignature(out)
 }
 
-/// Recognises built-in bank layouts from headings (plus row evidence for American Express, whose
-/// three-column `Date,Description,Amount` header is shared by many other banks), or returns an
-/// unfamiliar signature.
+/// Recognises built-in bank layouts from headings (plus majority row marks and MDY dates for
+/// Amex, whose `Date,Description,Amount` header is shared by many other banks).
 pub fn detect_layout(table: &CsvTable) -> DetectedLayout {
     let norm: Vec<String> = table.headers.iter().map(|h| normalize_heading(h)).collect();
     let refs: Vec<&str> = norm.iter().map(String::as_str).collect();
@@ -254,17 +254,28 @@ pub fn detect_layout(table: &CsvTable) -> DetectedLayout {
 }
 
 fn has_amex_evidence(rows: &[CsvRow]) -> bool {
-    rows.iter().any(|row| {
-        let Some(desc) = row.fields.get(1) else { return false };
-        if is_amex_fixed_width(desc) {
-            return true;
-        }
-        row.fields
-            .get(2)
-            .and_then(|amt| Money::parse(amt, "$").ok())
-            .is_some_and(Money::is_negative)
-            && is_unambiguous_card_payment(desc)
-    })
+    if rows.is_empty() {
+        return false;
+    }
+    let dates = infer_date_order(rows.iter().filter_map(|r| r.fields.first().map(String::as_str)));
+    if !dates.possible.contains(&DateOrder::MonthDayYear) {
+        return false;
+    }
+    let marked = rows
+        .iter()
+        .filter(|row| {
+            let Some(desc) = row.fields.get(1) else { return false };
+            if is_amex_fixed_width(desc) || has_amex_free_text_state(desc) {
+                return true;
+            }
+            row.fields
+                .get(2)
+                .and_then(|amt| Money::parse(amt, "$").ok())
+                .is_some_and(Money::is_negative)
+                && is_unambiguous_card_payment(desc)
+        })
+        .count();
+    marked.saturating_mul(2) > rows.len()
 }
 
 /// Parses a single calendar date under `order`, without checking against `today`.
@@ -355,10 +366,14 @@ pub fn infer_date_order<'a>(samples: impl IntoIterator<Item = &'a str>) -> DateO
 }
 
 /// Suggests a column mapping from common heading names and sampled row values.
-pub fn suggest_mapping(table: &CsvTable, currency_symbol: &str) -> SuggestedMapping {
+/// For checking and savings accounts, single signed amount columns default to charges negative.
+pub fn suggest_mapping(
+    table: &CsvTable,
+    currency_symbol: &str,
+    kind: Option<SourceKind>,
+) -> SuggestedMapping {
     let norm: Vec<String> = table.headers.iter().map(|h| strip_paren_suffix(&normalize_heading(h))).collect();
     let mut used = Vec::new();
-
     let date = pick_heading(
         &norm,
         &used,
@@ -368,9 +383,7 @@ pub fn suggest_mapping(table: &CsvTable, currency_symbol: &str) -> SuggestedMapp
         ],
         |h| h.contains("date") && !h.contains("updated"),
     );
-    if let Some(col) = date {
-        used.push(col);
-    }
+    if let Some(col) = date { used.push(col); }
 
     let description = pick_heading(
         &norm,
@@ -381,17 +394,12 @@ pub fn suggest_mapping(table: &CsvTable, currency_symbol: &str) -> SuggestedMapp
         ],
         |_| false,
     );
-    if let Some(col) = description {
-        used.push(col);
-    }
+    if let Some(col) = description { used.push(col); }
 
     let out_col = pick_heading(
         &norm,
         &used,
-        &[&[
-            "debit", "debits", "withdrawal", "withdrawals", "outflow", "charge", "charges",
-            "money out", "paid out", "spent", "expense", "amount out",
-        ]],
+        &[&["debit", "debits", "withdrawal", "withdrawals", "outflow", "charge", "charges", "money out", "paid out", "spent", "expense", "amount out"]],
         |_| false,
     );
     let in_col = out_col.and_then(|o| {
@@ -400,45 +408,35 @@ pub fn suggest_mapping(table: &CsvTable, currency_symbol: &str) -> SuggestedMapp
         pick_heading(
             &norm,
             &with_out,
-            &[&[
-                "credit", "credits", "deposit", "deposits", "inflow", "payment", "payments",
-                "money in", "paid in", "received", "income", "amount in",
-            ]],
+            &[&["credit", "credits", "deposit", "deposits", "inflow", "payment", "payments", "money in", "paid in", "received", "income", "amount in"]],
             |_| false,
         )
     });
 
     let amount = if let (Some(out_column), Some(in_column)) = (out_col, in_col) {
-        used.push(out_column);
-        used.push(in_column);
+        used.extend([out_column, in_column]);
         Some(AmountColumns::Separate { out_column, in_column })
     } else {
-        let signed = pick_heading(
+        pick_heading(
             &norm,
             &used,
             &[&["amount", "transaction amount"], &["change", "net", "net amount", "value", "total"]],
             |_| false,
-        );
-        signed.map(|column| {
+        )
+        .map(|column| {
             used.push(column);
-            let sign = infer_amount_sign(&table.rows, column, currency_symbol);
+            let sign = match kind {
+                Some(SourceKind::Checking | SourceKind::Savings) => AmountSign::NegativeIsOut,
+                Some(SourceKind::CreditCard) | None => infer_amount_sign(&table.rows, column, currency_symbol),
+            };
             AmountColumns::Signed { column, sign }
         })
     };
 
-    let category = pick_heading(
-        &norm,
-        &used,
-        &[&["category", "bank category", "merchant category", "expense category"]],
-        |_| false,
-    );
-
+    let category = pick_heading(&norm, &used, &[&["category", "bank category", "merchant category", "expense category"]], |_| false);
     let date_order = match date {
         Some(col) => infer_date_order(table.rows.iter().filter_map(|r| r.fields.get(col).map(String::as_str))),
-        None => DateOrderSuggestion {
-            suggested: DateOrder::MonthDayYear,
-            possible: Vec::new(),
-        },
+        None => DateOrderSuggestion { suggested: DateOrder::MonthDayYear, possible: Vec::new() },
     };
 
     SuggestedMapping { date, description, amount, date_order, category }

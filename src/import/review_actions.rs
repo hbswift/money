@@ -27,7 +27,7 @@ impl App {
     /// Runs a [`ReviewAction`] on the open draft, updating selection and feedback cleanly.
     pub fn run_import_step(&mut self, action: ReviewAction) {
         self.import.feedback = None;
-        if !self.flush_typed_detail_tags() {
+        if !self.flush_typed_import_tags() {
             return;
         }
         let selected_before = self.import.selected;
@@ -45,13 +45,8 @@ impl App {
                 | ReviewAction::SetTags { .. }
                 | ReviewAction::AddTag { .. }
                 | ReviewAction::RemoveTag { .. }
-                | ReviewAction::EditPayee { .. }
         );
-        let may_advance = !keeps_unapplied
-            && !matches!(
-                action,
-                ReviewAction::SetPendingRule { .. } | ReviewAction::RemovePendingRule { .. }
-            );
+        let may_advance = !keeps_unapplied && !matches!(action, ReviewAction::RemovePendingRule { .. });
         match self.step_import_draft(action) {
             Ok(out) => {
                 if is_bulk && out.skipped > 0 {
@@ -132,6 +127,7 @@ impl App {
     }
 
     pub fn clear_import_multi_select(&mut self) {
+        let _ = self.flush_typed_bulk_tags();
         self.import.multi_selected.clear();
         self.import.detail_tags.typing.edit.focused = false;
         self.import.bulk_tags.typing.edit.focused = false;

@@ -176,42 +176,6 @@ impl ImportReview {
         Ok(StepOutcome { affected, skipped: 0 })
     }
 
-    pub(crate) fn step_edit_payee(
-        &mut self,
-        row: ImportRowId,
-        payee: &str,
-        ctx: &ReviewContext<'_>,
-    ) -> Result<StepOutcome, ReviewError> {
-        let tidied = payees::tidy(payee);
-        if tidied.is_empty() {
-            return Err(ReviewError::EmptyPayee);
-        }
-        let idx = self.find_row(row)?;
-        let parsed_payee = self.parsed(&self.rows[idx]).ok_or(ReviewError::RowNotFound(row))?.payee.clone();
-        let r = &mut self.rows[idx];
-        r.decision.edited_payee = (tidied != parsed_payee).then_some(tidied);
-        self.recompute(ctx);
-        Ok(StepOutcome { affected: 1, skipped: 0 })
-    }
-
-    pub(crate) fn step_set_pending_rule(
-        &mut self,
-        key: String,
-        payee: String,
-        category: CategoryId,
-        ctx: &ReviewContext<'_>,
-    ) -> Result<StepOutcome, ReviewError> {
-        validate_active_category(ctx, category)?;
-        let norm = payees::key(&key);
-        if norm.is_empty() {
-            return Err(ReviewError::EmptyPayee);
-        }
-        let display = payees::tidy(&payee);
-        self.upsert_pending_rule(norm, if display.is_empty() { key } else { display }, category);
-        self.recompute(ctx);
-        Ok(StepOutcome { affected: 1, skipped: 0 })
-    }
-
     pub(crate) fn step_remove_pending_rule(
         &mut self,
         key: &str,

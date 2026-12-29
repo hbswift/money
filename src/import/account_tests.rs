@@ -42,14 +42,14 @@ fn two_different_unfamiliar_banks_get_separate_pending_accounts() {
     let mut picker = PickerState::default();
     stage_bytes(
         &mut picker,
-        "harbor.csv",
+        "harbor_checking.csv",
         b"Posted,Merchant,Debit,Credit\n11/18/2026,LANTERN MARKET,45.10,\n",
         &data,
         day(11, 20),
     );
     stage_bytes(
         &mut picker,
-        "juniper.csv",
+        "juniper_card.csv",
         b"When,Payee,Amount\n11/18/2026,PINE ROW,-45.10\n",
         &data,
         day(11, 20),
@@ -69,8 +69,11 @@ fn monthly_mapped_files_reuse_account_and_overlapping_ytd_posts_nothing_twice() 
     let oct = "10/03/2026,LANTERN MARKET,47.10,\n10/09/2026,PINE ROW,13.35,\n";
     let groceries = cat(&rt.state.data, "Groceries");
 
-    // 1. September: new unfamiliar bank -> Match columns -> 3 bills.
+    // 1. September: new unfamiliar bank -> confirm kind -> Match columns -> 3 bills.
     pick_files(&mut rt, &dir, false, &[("2026-09-30_transaction_download.csv", &format!("{hdr}{sep}"))]);
+    let fid0 = rt.state.import.picker.as_ref().unwrap().files[0].id;
+    rt.click(&format!("import/picker/confirm-{fid0}"));
+    frames(&mut rt, 2);
     rt.click("import/picker/submit");
     frames(&mut rt, 3);
     assert!(rt.state.import.mapping.is_some());
@@ -133,7 +136,7 @@ fn mapped_file_offers_change_columns_and_new_account_uses_own_mapping() {
     let dir = TempDir::new("acct-change-columns");
     let mut rt = app_with(Data::new_file(), &dir);
     let bank_a = "Date,Description,Amount\n11/03/2026,LANTERN MARKET,-45.10\n11/09/2026,PINE ROW,-12.35\n";
-    pick_files(&mut rt, &dir, false, &[("harbor.csv", bank_a)]);
+    pick_files(&mut rt, &dir, false, &[("harbor_checking.csv", bank_a)]);
     rt.click("import/picker/submit");
     frames(&mut rt, 3);
     rt.click("import/mapping/submit");
@@ -143,15 +146,22 @@ fn mapped_file_offers_change_columns_and_new_account_uses_own_mapping() {
     });
     frames(&mut rt, 2);
 
-    // Second bank with identical headings and no kind hint -> matches Harbor by layout (showing Change columns),
-    // and switching to New account opens Match columns with bank B's own inferred positive-is-out sign.
+    // Second bank with identical headings and no kind hint -> matches Harbor by layout (asking to
+    // confirm; Change columns appears only after confirming), and switching to a New credit card
+    // opens Match columns with bank B's own inferred positive-is-out sign.
     let bank_b = "Date,Description,Amount\n11/04/2026,CEDAR BOOKS,20.10\n11/05/2026,QUILL FUEL,33.35\n";
     pick_files(&mut rt, &dir, false, &[("juniper.csv", bank_b)]);
     let fid = rt.state.import.picker.as_ref().unwrap().files[0].id;
+    assert!(
+        node(&rt.accessibility_json(), &format!("import/picker/change-columns-{fid}")).is_none(),
+        "Change columns must wait until the suggested account is confirmed"
+    );
+    rt.click(&format!("import/picker/confirm-{fid}"));
+    frames(&mut rt, 2);
     let tree = rt.accessibility_json();
     assert!(
         node(&tree, &format!("import/picker/change-columns-{fid}")).is_some(),
-        "mapped file preview must show Change columns button"
+        "confirmed mapped file preview must show Change columns button"
     );
 
     // Clicking Change columns opens Match columns prefilled and returns to the picker on submit.
@@ -162,10 +172,14 @@ fn mapped_file_offers_change_columns_and_new_account_uses_own_mapping() {
     frames(&mut rt, 2);
     assert!(rt.state.import.mapping.is_none());
 
-    // Switching to New account requires Match columns (using bank B's own inferred positive-is-out sign).
+    // Switching to New credit card requires Match columns (using bank B's inferred positive-is-out sign).
     rt.click(&format!("import/picker/account-{fid}-trigger"));
     frames(&mut rt, 2);
     rt.click(&format!("import/picker/account-{fid}-option-create-new"));
+    frames(&mut rt, 2);
+    rt.click(&format!("import/picker/kind-{fid}-trigger"));
+    frames(&mut rt, 2);
+    rt.click(&format!("import/picker/kind-{fid}-option-card"));
     frames(&mut rt, 3);
     rt.click("import/picker/submit");
     frames(&mut rt, 3);
@@ -197,14 +211,14 @@ fn readding_mapped_file_in_open_draft_matches_existing_account_via_draft_overlap
     let dir = TempDir::new("acct-draft-overlap");
     let mut rt = app_with(Data::new_file(), &dir);
     let csv = std::str::from_utf8(super::scene_data::JUNIPER_CSV).unwrap();
-    pick_files(&mut rt, &dir, false, &[("Juniper.csv", csv)]);
+    pick_files(&mut rt, &dir, false, &[("Juniper_checking.csv", csv)]);
     rt.click("import/picker/submit");
     frames(&mut rt, 3);
     rt.click("import/mapping/submit");
     frames(&mut rt, 3);
     assert_eq!(rt.state.import_draft().unwrap().rows.len(), 2);
 
-    pick_files(&mut rt, &dir, true, &[("Juniper.csv", csv)]);
+    pick_files(&mut rt, &dir, true, &[("Juniper_checking.csv", csv)]);
     rt.click("import/picker/submit");
     frames(&mut rt, 3);
     let draft = rt.state.import_draft().unwrap();
@@ -268,7 +282,7 @@ fn match_columns_resuggests_account_from_produced_rows_unless_user_chose() {
     );
     let mut rt = app_with(data, &dir);
     let csv = "Posted,Merchant,Change\n11/19/2026,PARKSIDE BOOKS #08,-24.50\n11/17/2026,WEST END CAFE,-7.40\n";
-    pick_files(&mut rt, &dir, true, &[("export.csv", csv)]);
+    pick_files(&mut rt, &dir, true, &[("card_export.csv", csv)]);
     rt.click("import/picker/submit");
     frames(&mut rt, 3);
     assert!(rt.state.import.mapping.is_some());

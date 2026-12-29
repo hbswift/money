@@ -4,10 +4,11 @@ use rune::Tx;
 use rune_kit::SelectState;
 
 use super::files::StagedFile;
+use super::picker_preview::file_source_kind;
 use crate::app::App;
 use crate::model::csv_import::{
     AccountLayout, AmountColumns, AmountSign, ColumnMapping, CsvTable, DateOrder, DetectedLayout,
-    LayoutSignature, infer_date_order, parse_mapped, suggest_mapping,
+    LayoutSignature, SourceKind, infer_date_order, parse_mapped, suggest_mapping,
 };
 
 /// State of the Match columns dialog while open over the picker.
@@ -16,6 +17,9 @@ pub struct MappingDialog {
     pub file_id: u64,
     pub signature: LayoutSignature,
     pub from_change_columns: bool,
+    /// When this file contradicted its account's saved date order, keep the account's saved order
+    /// intact and store this file's date order on the file instead.
+    pub keep_account_date_order: Option<DateOrder>,
     pub date: Option<usize>,
     pub description: Option<usize>,
     pub separate_amounts: bool,
@@ -42,25 +46,29 @@ impl MappingDialog {
         table: &CsvTable,
         signature: LayoutSignature,
         sym: &str,
+        kind: SourceKind,
         existing: Option<&ColumnMapping>,
         from_change_columns: bool,
     ) -> MappingDialog {
-        let (date, description, amount, category, date_order, date_order_ambiguous) =
+        let (date, description, amount, category, date_order, date_order_ambiguous, keep_account_date_order) =
             if let Some(m) = existing {
                 let sug = infer_date_order(
                     table.rows.iter().filter_map(|r| r.fields.get(m.date).map(String::as_str)),
                 );
                 let contradicted = m.contradicted_date_order(table);
+                let keep_order = (!from_change_columns && contradicted.is_some()).then_some(m.date_order);
+                let initial_order = file.date_order_override.or(contradicted).unwrap_or(m.date_order);
                 (
                     Some(m.date),
                     Some(m.description),
                     Some(m.amount.clone()),
                     m.category,
-                    contradicted.unwrap_or(m.date_order),
-                    sug.is_ambiguous() || contradicted.is_some(),
+                    initial_order,
+                    sug.is_ambiguous() || contradicted.is_some() || file.date_order_override.is_some(),
+                    keep_order,
                 )
             } else {
-                let sug = suggest_mapping(table, sym);
+                let sug = suggest_mapping(table, sym, Some(kind));
                 (
                     sug.date,
                     sug.description,
@@ -68,6 +76,7 @@ impl MappingDialog {
                     sug.category,
                     sug.date_order.suggested,
                     sug.date_order.is_ambiguous(),
+                    None,
                 )
             };
         let (separate_amounts, amount_col, amount_sign, out_col, in_col) = match amount {
@@ -81,6 +90,7 @@ impl MappingDialog {
             file_id: file.id,
             signature,
             from_change_columns,
+            keep_account_date_order,
             date,
             description,
             separate_amounts,
@@ -133,14 +143,21 @@ impl App {
     pub fn open_column_mapping(&mut self, file_id: u64, from_change_columns: bool) {
         let Some(picker) = &self.import.picker else { return };
         let Some(file) = picker.files.iter().find(|f| f.id == file_id) else { return };
+        if file.needs_account_confirmation() {
+            return;
+        }
         let Some(table) = &file.table else { return };
-        let Some(DetectedLayout::Unfamiliar { signature }) = &file.detected else { return };
+        let Some(DetectedLayout::Unfamiliar { signature }) = picker.effective_detected(file) else {
+            return;
+        };
         let existing = picker.raw_mapping_for_file(file);
+        let kind = file_source_kind(self, picker, file);
         self.import.mapping = Some(MappingDialog::for_file(
             file,
             table,
-            signature.clone(),
+            signature,
             self.symbol(),
+            kind,
             existing,
             from_change_columns,
         ));
@@ -183,14 +200,46 @@ impl App {
             // account by its rows, any other unconfirmed file on the old staged account keeps no
             // mapping of its own.
             picker.resuggest_after_mapping(map.file_id, &parsed_rows, &self.data);
-            if let Some(aid) = picker.files.iter().find(|f| f.id == map.file_id).and_then(|f| f.account) {
-                if let Some(acct) = picker.account_mut(aid) {
-                    acct.record_layout(AccountLayout::Mapped {
-                        signature: map.signature.clone(),
-                        mapping,
-                    });
+            if let Some(saved_order) = map.keep_account_date_order {
+                let file_order = mapping.date_order;
+                if let Some(f) = picker.files.iter_mut().find(|f| f.id == map.file_id) {
+                    f.date_order_override = Some(file_order);
                 }
-                picker.reparse_account_files(aid, &self.data, self.today);
+                let mut acct_mapping = mapping;
+                acct_mapping.date_order = saved_order;
+                if let Some(aid) =
+                    picker.files.iter().find(|f| f.id == map.file_id).and_then(|f| f.account)
+                {
+                    let changed = picker.account(aid).is_some_and(|a| {
+                        a.mapping_for(&map.signature) != Some(&acct_mapping)
+                    });
+                    if changed {
+                        if let Some(acct) = picker.account_mut(aid) {
+                            acct.record_layout(AccountLayout::Mapped {
+                                signature: map.signature.clone(),
+                                mapping: acct_mapping,
+                            });
+                        }
+                        picker.reparse_account_files(aid, &self.data, self.today);
+                    } else {
+                        picker.reparse_file(map.file_id, &self.data, self.today);
+                    }
+                }
+            } else {
+                if let Some(f) = picker.files.iter_mut().find(|f| f.id == map.file_id) {
+                    f.date_order_override = None;
+                }
+                if let Some(aid) =
+                    picker.files.iter().find(|f| f.id == map.file_id).and_then(|f| f.account)
+                {
+                    if let Some(acct) = picker.account_mut(aid) {
+                        acct.record_layout(AccountLayout::Mapped {
+                            signature: map.signature.clone(),
+                            mapping,
+                        });
+                    }
+                    picker.reparse_account_files(aid, &self.data, self.today);
+                }
             }
             picker.prune_unused_new_accounts();
             picker.error = None;

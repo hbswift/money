@@ -98,8 +98,9 @@ fn is_mm_dd(s: &str) -> bool {
         && b[4].is_ascii_digit()
 }
 
-/// True when `raw` matches Amex's 42-character fixed-width layout: 20 merchant, 20 city, and
-/// a 2-letter US state/territory code at columns 40..42.
+/// True when `raw` matches Amex's 42-character fixed-width layout with real padding:
+/// 20 merchant, 20 city, 2-letter US state at columns 40..42, and either merchant or city ends
+/// in two or more spaces or the merchant fills all 20 characters.
 pub(crate) fn is_amex_fixed_width(raw: &str) -> bool {
     let chars: Vec<char> = raw.chars().collect();
     if chars.len() != 42 {
@@ -108,7 +109,22 @@ pub(crate) fn is_amex_fixed_width(raw: &str) -> bool {
     let merchant: String = chars[..20].iter().collect();
     let city: String = chars[20..40].iter().collect();
     let state: String = chars[40..42].iter().collect();
-    !merchant.trim().is_empty() && !city.trim().is_empty() && is_us_state(&state)
+    let padded = merchant.ends_with("  ") || city.ends_with("  ") || !merchant.ends_with(' ');
+    padded && !merchant.trim().is_empty() && !city.trim().is_empty() && is_us_state(&state)
+}
+
+/// True when `raw` is free-text Amex wording ending in two spaces and a 2-letter US state code.
+pub(crate) fn has_amex_free_text_state(raw: &str) -> bool {
+    let trimmed = raw.trim_end();
+    let bytes = trimmed.as_bytes();
+    let n = bytes.len();
+    n >= 4
+        && bytes[n - 4] == b' '
+        && bytes[n - 3] == b' '
+        && bytes[n - 2].is_ascii_uppercase()
+        && bytes[n - 1].is_ascii_uppercase()
+        && is_us_state(&trimmed[n - 2..])
+        && !trimmed[..n - 4].trim_end().is_empty()
 }
 
 /// Amex descriptions are usually 42 fixed-width characters: 20 merchant, 20 city, 2 state (with
@@ -126,16 +142,9 @@ fn extract_amex(raw: &str) -> String {
             return merchant.trim().to_owned();
         }
     }
-    let trimmed = raw.trim_end();
-    if trimmed.len() >= 4 {
-        let bytes = trimmed.as_bytes();
-        let n = bytes.len();
-        if bytes[n - 4] == b' ' && bytes[n - 3] == b' ' && is_us_state(&trimmed[n - 2..]) {
-            let head = trimmed[..n - 4].trim_end();
-            if !head.is_empty() {
-                return head.to_owned();
-            }
-        }
+    if has_amex_free_text_state(raw) {
+        let trimmed = raw.trim_end();
+        return trimmed[..trimmed.len() - 4].trim_end().to_owned();
     }
     raw.to_owned()
 }

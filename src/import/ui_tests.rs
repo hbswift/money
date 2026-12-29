@@ -80,7 +80,12 @@ fn multi_file_chooser_drop_and_match_columns_reuse_mapping() {
     let p = rt.state.import.picker.as_ref().unwrap();
     assert_eq!(p.files.len(), 2);
     assert_eq!(p.included_count(), 2);
-    // Built-in Chase + unfamiliar Juniper -> submit opens Match columns.
+    let fid_j = p.files[1].id;
+    // Unfamiliar Juniper3349.csv has no kind hint, so confirm it first, then submit opens Match columns.
+    rt.click(&format!("import/picker/row-{fid_j}"));
+    frames(&mut rt, 2);
+    rt.click(&format!("import/picker/confirm-{fid_j}"));
+    frames(&mut rt, 2);
     rt.click("import/picker/submit");
     frames(&mut rt, 4);
     assert!(rt.state.import.mapping.is_some());
@@ -106,10 +111,15 @@ fn multi_file_chooser_drop_and_match_columns_reuse_mapping() {
             && a.layouts.iter().any(|l| matches!(l, crate::model::csv_import::AccountLayout::Mapped { .. }))
     }));
 
-    // Drop the ambiguous-date file directly onto the review screen -> asks Date order!
+    // Drop the ambiguous-date file directly onto the review screen -> confirm kind, then asks Date order!
     rt.drop_files(vec![ambig_path], Some((500.0, 350.0)));
     settle(&mut rt);
     assert!(rt.state.import.picker.is_some());
+    let fid_a = rt.state.import.picker.as_ref().unwrap().files.last().unwrap().id;
+    rt.click(&format!("import/picker/row-{fid_a}"));
+    frames(&mut rt, 2);
+    rt.click(&format!("import/picker/confirm-{fid_a}"));
+    frames(&mut rt, 2);
     rt.click("import/picker/submit");
     frames(&mut rt, 4);
     assert!(rt.state.import.mapping.as_ref().unwrap().date_order_ambiguous);
@@ -123,7 +133,7 @@ fn multi_file_chooser_drop_and_match_columns_reuse_mapping() {
     rt.drop_files(vec![juniper_path], Some((500.0, 350.0)));
     settle(&mut rt);
     let p = rt.state.import.picker.as_ref().unwrap();
-    assert!(p.first_unfamiliar().is_none(), "remembered Juniper mapping skips Match columns");
+    assert!(p.first_confirmed_unfamiliar().is_none(), "remembered Juniper mapping skips Match columns");
 }
 
 #[test]

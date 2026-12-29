@@ -12,9 +12,9 @@ pub use super::picker_accounts::{
 };
 pub use super::read_job::{CsvFileError, ReadCsvFile, ReadFileOutcome, read_csv_files_job};
 use crate::model::csv_import::{
-    ColumnMapping, CsvTable, DetectedLayout, ImportFileId, ParseResult, ParsedRow, RowError,
-    SourceAccount, SourceAccountId, SourceAccountSuggestion, SourceKind, hints_from_filename,
-    parse_builtin, parse_mapped, suggest_source_account_for_table,
+    BuiltinLayout, ColumnMapping, CsvTable, DateOrder, DetectedLayout, ImportFileId, ParseResult,
+    ParsedRow, RowError, SourceAccount, SourceAccountId, SourceAccountSuggestion, SourceKind,
+    hints_from_filename, parse_builtin, parse_mapped, suggest_source_account_for_table,
 };
 use crate::model::{Data, Date};
 use crate::ui::TextDraft;
@@ -32,6 +32,8 @@ pub struct StagedFile {
     pub file_error: Option<String>,
     pub account: Option<StagedAccountId>,
     pub account_status: AccountStatus,
+    /// Per-file date order chosen when this file contradicts its account's saved date order.
+    pub date_order_override: Option<DateOrder>,
     pub default_kind: SourceKind,
     pub default_name: String,
     pub file_last_four: Option<String>,
@@ -66,6 +68,7 @@ impl StagedFile {
             file_error: None,
             account,
             account_status: AccountStatus::Chosen,
+            date_order_override: None,
             default_kind: SourceKind::CreditCard,
             default_name: String::new(),
             file_last_four: None,
@@ -192,31 +195,56 @@ impl PickerState {
         self.accounts.retain(|a| !a.is_new() || used.contains(&a.id));
     }
 
-    /// Usable column mapping for an unfamiliar file, read solely from its staged account.
-    /// Returns `None` when the file's dates unambiguously contradict the saved date order.
-    pub fn usable_mapping_for_file(&self, f: &StagedFile) -> Option<&ColumnMapping> {
-        let Some(DetectedLayout::Unfamiliar { signature }) = &f.detected else { return None };
-        self.file_account(f)?.usable_mapping_for(signature, f.table.as_ref())
+    /// Effective layout of `f` on its staged account: when a file detected as Amex is placed on a
+    /// non-Amex account that already has its own columns for those headings, use those columns.
+    pub fn effective_detected(&self, f: &StagedFile) -> Option<DetectedLayout> {
+        let det = f.detected.as_ref()?;
+        if matches!(det, DetectedLayout::Builtin(BuiltinLayout::AmexCredit))
+            && self.file_account(f).is_some_and(StagedAccount::uses_own_columns_for_amex)
+        {
+            return Some(DetectedLayout::Unfamiliar {
+                signature: BuiltinLayout::AmexCredit.header_signature(),
+            });
+        }
+        Some(det.clone())
+    }
+
+    /// Usable column mapping for an unfamiliar file, read from its staged account with any
+    /// file-local date order override applied. Returns `None` when the file contradicts it.
+    pub fn usable_mapping_for_file(&self, f: &StagedFile) -> Option<ColumnMapping> {
+        let Some(DetectedLayout::Unfamiliar { signature }) = self.effective_detected(f) else {
+            return None;
+        };
+        let mut mapping = self.file_account(f)?.mapping_for(&signature)?.clone();
+        if let Some(order) = f.date_order_override {
+            mapping.date_order = order;
+        }
+        if f.table.as_ref().is_some_and(|t| mapping.contradicted_date_order(t).is_some()) {
+            return None;
+        }
+        Some(mapping)
     }
 
     /// Saved column mapping for an unfamiliar file (even if its date order is contradicted), used
     /// to prefill Match columns.
     pub fn raw_mapping_for_file(&self, f: &StagedFile) -> Option<&ColumnMapping> {
-        let Some(DetectedLayout::Unfamiliar { signature }) = &f.detected else { return None };
-        self.file_account(f)?.mapping_for(signature)
+        let Some(DetectedLayout::Unfamiliar { signature }) = self.effective_detected(f) else {
+            return None;
+        };
+        self.file_account(f)?.mapping_for(&signature)
     }
 
     pub fn needs_mapping(&self, f: &StagedFile) -> bool {
         f.file_error.is_none()
             && f.account.is_some()
-            && matches!(&f.detected, Some(DetectedLayout::Unfamiliar { .. }))
+            && matches!(self.effective_detected(f), Some(DetectedLayout::Unfamiliar { .. }))
             && self.usable_mapping_for_file(f).is_none()
     }
 
     pub fn has_mapped_columns(&self, f: &StagedFile) -> bool {
         f.file_error.is_none()
             && f.existing_file_id.is_none()
-            && matches!(&f.detected, Some(DetectedLayout::Unfamiliar { .. }))
+            && matches!(self.effective_detected(f), Some(DetectedLayout::Unfamiliar { .. }))
             && self.usable_mapping_for_file(f).is_some()
     }
 
@@ -266,6 +294,7 @@ impl PickerState {
             file_error,
             account: None,
             account_status: AccountStatus::NeedsConfirmation,
+            date_order_override: None,
             default_kind,
             default_name,
             file_last_four: hints.last_four,
@@ -316,6 +345,7 @@ impl PickerState {
                     Some(DetectedLayout::Builtin(b)) => Some(b.source_kind()),
                     _ => hints_from_filename(&self.files[pos].file_name).kind,
                 };
+                let kind_is_guess = expected_kind.is_none();
                 let book_has = detected.as_ref().is_some_and(|d| {
                     effective.iter().any(|a| expected_kind.is_none_or(|k| a.kind == k) && a.matches_detected(d))
                 });
@@ -329,19 +359,19 @@ impl PickerState {
                             && a.last_four == last_four
                             && detected.as_ref().is_some_and(|d| a.matches_detected(d))
                     })
-                    .map(|a| a.id);
-                let (aid, ask) = if let Some(aid) = existing_new {
+                    .map(|a| (a.id, detected.as_ref().is_some_and(|d| a.matches_exact(d))));
+                let (aid, ask) = if let Some((aid, exact)) = existing_new {
                     let shared = self.files.iter().any(|f| f.id != file_id && f.account == Some(aid));
                     let other = detected.as_ref().is_some_and(|d| {
                         self.accounts.iter().any(|a| a.is_new() && a.id != aid && a.matches_detected(d))
                     });
-                    (aid, (shared && last_four.is_none()) || book_has || other)
+                    (aid, kind_is_guess || !exact || (shared && last_four.is_none()) || book_has || other)
                 } else {
                     let picker_has = detected.as_ref().is_some_and(|d| {
                         self.accounts.iter().any(|a| a.is_new() && a.matches_detected(d))
                     });
                     let aid = self.create_new_account(&default_name, default_kind, last_four, detected.as_ref());
-                    (aid, book_has || picker_has)
+                    (aid, kind_is_guess || book_has || picker_has)
                 };
                 self.files[pos].account = Some(aid);
                 self.files[pos].account_status =
@@ -388,13 +418,14 @@ impl PickerState {
         }
         let Some(table) = self.files[pos].table.as_ref() else { return };
         let sym = data.symbol();
-        self.files[pos].parse_result = match &self.files[pos].detected {
+        let eff = self.effective_detected(&self.files[pos]);
+        self.files[pos].parse_result = match eff {
             Some(DetectedLayout::Builtin(layout)) => {
-                Some(parse_builtin(&self.files[pos].file_name, table, *layout, sym, today))
+                Some(parse_builtin(&self.files[pos].file_name, table, layout, sym, today))
             }
             Some(DetectedLayout::Unfamiliar { .. }) => self
                 .usable_mapping_for_file(&self.files[pos])
-                .and_then(|m| parse_mapped(&self.files[pos].file_name, table, m, sym, today).ok()),
+                .and_then(|m| parse_mapped(&self.files[pos].file_name, table, &m, sym, today).ok()),
             None => None,
         };
     }
@@ -416,7 +447,6 @@ impl PickerState {
     pub fn selected_file(&self) -> Option<&StagedFile> { self.selected.and_then(|id| self.files.iter().find(|f| f.id == id)).or_else(|| self.files.first()) }
     pub fn included_count(&self) -> usize { self.files.iter().filter(|f| f.included && f.file_error.is_none()).count() }
     pub fn included_rows(&self) -> usize { self.files.iter().filter(|f| f.included && f.file_error.is_none()).map(StagedFile::row_count).sum() }
-    pub fn first_unfamiliar(&self) -> Option<u64> { self.files.iter().find(|f| f.included && self.needs_mapping(f)).map(|f| f.id) }
     pub fn first_confirmed_unfamiliar(&self) -> Option<u64> {
         self.files.iter().find(|f| f.included && !f.needs_account_confirmation() && self.needs_mapping(f)).map(|f| f.id)
     }

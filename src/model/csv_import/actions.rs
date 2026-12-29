@@ -7,6 +7,8 @@ use std::fmt;
 use super::layout::SourceKind;
 use super::matching::MATCH_WINDOW_DAYS;
 use super::matching::collect_income_candidates;
+use super::matching::excluded_imported_bills;
+use super::matching::excluded_imported_income;
 use super::parse::ParsedRow;
 use super::preview::ReviewFilter;
 use super::review::ImportReview;
@@ -48,7 +50,6 @@ pub enum ReviewAction {
     AddSkippedAsBill { row: ImportRowId, category: Option<CategoryId> },
     AddSkippedAsIncome { row: ImportRowId },
     ConfirmIncome { row: ImportRowId },
-    RefuseIncome { row: ImportRowId },
     /// Skip one or several selected rows (already-skipped rows are left alone).
     Skip { rows: Vec<ImportRowId> },
     Restore { row: ImportRowId },
@@ -56,8 +57,6 @@ pub enum ReviewAction {
     SetTags { rows: Vec<ImportRowId>, tags: Vec<String> },
     AddTag { rows: Vec<ImportRowId>, tag: String },
     RemoveTag { rows: Vec<ImportRowId>, tag: String },
-    EditPayee { row: ImportRowId, payee: String },
-    SetPendingRule { key: String, payee: String, category: CategoryId },
     RemovePendingRule { key: String },
 }
 
@@ -85,7 +84,6 @@ pub enum ReviewError {
     InvalidTag(String),
     DebtNotAllowedOnIncome,
     IneligibleDebt(AccountId),
-    EmptyPayee,
 }
 
 impl fmt::Display for ReviewError {
@@ -119,7 +117,6 @@ impl fmt::Display for ReviewError {
             ReviewError::IneligibleDebt(_) => {
                 f.write_str("Choose an active mortgage, loan or other liability.")
             }
-            ReviewError::EmptyPayee => f.write_str("Enter a payee name."),
         }
     }
 }
@@ -158,7 +155,6 @@ impl ImportReview {
             }
             ReviewAction::AddSkippedAsIncome { row } => self.step_add_skipped_income(row, ctx),
             ReviewAction::ConfirmIncome { row } => self.step_confirm_income(row, ctx),
-            ReviewAction::RefuseIncome { row } => self.step_skip_rows(&[row], ctx),
             ReviewAction::Skip { rows } => self.step_skip_rows(&rows, ctx),
             ReviewAction::Restore { row } => {
                 let idx = self.find_row(row)?;
@@ -180,10 +176,6 @@ impl ImportReview {
             ReviewAction::SetTags { rows, tags } => self.step_set_tags(&rows, &tags, ctx),
             ReviewAction::AddTag { rows, tag } => self.step_add_tag(&rows, &tag, ctx),
             ReviewAction::RemoveTag { rows, tag } => self.step_remove_tag(&rows, &tag),
-            ReviewAction::EditPayee { row, payee } => self.step_edit_payee(row, &payee, ctx),
-            ReviewAction::SetPendingRule { key, payee, category } => {
-                self.step_set_pending_rule(key, payee, category, ctx)
-            }
             ReviewAction::RemovePendingRule { key } => self.step_remove_pending_rule(&key, ctx),
         }
     }
@@ -253,7 +245,10 @@ impl ImportReview {
         let Some(b) = ctx.data.bill(bill) else {
             return Err(ReviewError::BillNotMatching(bill));
         };
-        if b.amount != parsed.amount || b.date.days_until(parsed.date).abs() > MATCH_WINDOW_DAYS {
+        if b.amount != parsed.amount
+            || b.date.days_until(parsed.date).abs() > MATCH_WINDOW_DAYS
+            || excluded_imported_bills(&self.files, ctx).contains(&bill)
+        {
             return Err(ReviewError::BillNotMatching(bill));
         }
         if self.rows.iter().any(|o| {
@@ -286,6 +281,7 @@ impl ImportReview {
         };
         if rec.amount != -parsed.amount
             || rec.date.days_until(parsed.date).abs() > MATCH_WINDOW_DAYS
+            || excluded_imported_income(&self.files, ctx).0.contains(&receipt)
         {
             return Err(ReviewError::ReceiptNotMatching(receipt));
         }
@@ -333,8 +329,13 @@ impl ImportReview {
         let income_amt = -parsed.amount;
         let row_date = parsed.date;
         let origin = ScheduledOrigin { schedule, nominal };
+        let (excluded_receipts, excluded_schedules) = excluded_imported_income(&self.files, ctx);
+        if excluded_schedules.contains(&origin) {
+            return Err(ReviewError::ScheduleNotMatching);
+        }
         let recorded = ctx.data.receipts.iter().any(|rec| {
             rec.scheduled_origin == Some(origin)
+                && !excluded_receipts.contains(&rec.id)
                 && rec.amount == income_amt
                 && rec.date.days_until(row_date).abs() <= MATCH_WINDOW_DAYS
         });

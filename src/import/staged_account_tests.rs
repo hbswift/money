@@ -105,14 +105,17 @@ fn overlapping_files_of_new_credit_card_share_one_account_and_count_shared_row_o
          11/12/2026,11/12/2026,1,QUILL FUEL,Groceries,7.15,\n"
     );
     pick_files(&mut rt, &dir, false, &[("transactions.csv", &a), ("transactions-more.csv", &b)]);
+    let aid0 = rt.state.import.picker.as_ref().unwrap().files[0].id;
     let bid = rt.state.import.picker.as_ref().unwrap().files[1].id;
+    rt.click(&format!("import/picker/row-{aid0}"));
+    frames(&mut rt, 2);
+    rt.click(&format!("import/picker/kind-{aid0}-trigger"));
+    frames(&mut rt, 2);
+    rt.click(&format!("import/picker/kind-{aid0}-option-card"));
+    frames(&mut rt, 2);
     rt.click(&format!("import/picker/row-{bid}"));
     frames(&mut rt, 2);
     rt.click(&format!("import/picker/confirm-{bid}"));
-    frames(&mut rt, 2);
-    rt.click(&format!("import/picker/kind-{bid}-trigger"));
-    frames(&mut rt, 2);
-    rt.click(&format!("import/picker/kind-{bid}-option-card"));
     frames(&mut rt, 2);
 
     rt.click("import/picker/submit");
@@ -153,7 +156,7 @@ fn two_digitless_same_heading_opposite_sign_files_only_first_moves_and_second_st
     let mut rt = app_with(data, &dir);
     let bank_a = "Date,Description,Amount\n11/19/2026,LANTERN MARKET,-45.10\n11/18/2026,PINE ROW,-12.35\n";
     let bank_b = "Date,Description,Amount\n11/17/2026,QUILL FUEL,31.40\n";
-    pick_files(&mut rt, &dir, true, &[("bank_a.csv", bank_a), ("bank_b.csv", bank_b)]);
+    pick_files(&mut rt, &dir, true, &[("bank_a_checking.csv", bank_a), ("bank_b_card.csv", bank_b)]);
 
     // Map bank_a (first new file): its rows match existing `Harbor`.
     rt.click("import/picker/submit");
@@ -164,14 +167,14 @@ fn two_digitless_same_heading_opposite_sign_files_only_first_moves_and_second_st
 
     // Review must NOT open while bank_b is unconfirmed, and bank_b must still ask for its account and columns.
     let picker = rt.state.import.picker.as_ref().expect("picker must stay open for unconfirmed second file");
-    let fa = picker.files.iter().find(|f| f.file_name == "bank_a.csv").unwrap();
-    let fb = picker.files.iter().find(|f| f.file_name == "bank_b.csv").unwrap();
+    let fa = picker.files.iter().find(|f| f.file_name == "bank_a_checking.csv").unwrap();
+    let fb = picker.files.iter().find(|f| f.file_name == "bank_b_card.csv").unwrap();
     assert!(!fa.needs_account_confirmation(), "bank_a matched Harbor by rows");
     assert!(fb.needs_account_confirmation(), "bank_b must still ask about its account");
     assert!(fb.parse_result.is_none(), "bank_b must not inherit bank_a's columns");
     assert_ne!(fa.account, fb.account, "only bank_a should move to Harbor");
 
-    // Confirm bank_b as its own account and map it with its opposite (PositiveIsOut) sign.
+    // Confirm bank_b as its own credit card account and map it with its opposite (PositiveIsOut) sign.
     let fid_b = fb.id;
     rt.click(&format!("import/picker/row-{fid_b}"));
     frames(&mut rt, 2);
@@ -196,7 +199,7 @@ fn split_digitless_same_heading_opposite_sign_files_keep_separate_accounts_and_s
     let dir = TempDir::new("group-a-item2b");
     let mut rt = app_with(Data::new_file(), &dir);
     let csv = "Date,Description,Amount\n11/19/2026,PINE ROW,-13.21\n";
-    pick_files(&mut rt, &dir, false, &[("Juniper.csv", csv), ("Harbor.csv", &csv.replace("-13.21", "13.21"))]);
+    pick_files(&mut rt, &dir, false, &[("Juniper_checking.csv", csv), ("Harbor_card.csv", &csv.replace("-13.21", "13.21"))]);
     rt.click("import/picker/row-2");
     frames(&mut rt, 2);
     rt.click("import/picker/account-2-trigger");

@@ -97,6 +97,7 @@ impl App {
         }
         self.finish_invest_inputs();
         self.finish_retirement_inputs();
+        let _ = self.flush_typed_import_tags();
     }
 
     pub fn select_scenario(&mut self, id: ScenarioId) {

@@ -275,7 +275,7 @@ fn bulk_skip_bulk_category_rule_preservation_and_can_post_rules() {
     rev.step(ReviewAction::UseExistingBill { row: dup, bill: existing }, &ctx).unwrap();
     let preview = rev.posting_preview(&ctx);
     assert_eq!(preview.entries, 0);
-    assert!(preview.all_resolved());
+    assert_eq!(preview.to_review, 0);
     assert!(preview.can_post());
 
     let only_already = ImportReview::new(
@@ -285,7 +285,7 @@ fn bulk_skip_bulk_category_rule_preservation_and_can_post_rules() {
             rows: vec![parsed(2, d(2026, 11, 1), "Already In", 1200, None, StatementKind::Unknown)], errors: vec![] }],
         &ctx,
     );
-    assert!(only_already.posting_preview(&ctx).all_resolved());
+    assert_eq!(only_already.posting_preview(&ctx).to_review, 0);
     assert!(!only_already.posting_preview(&ctx).can_post());
 
     let empty = ImportReview::new(vec![], &ctx);
@@ -391,13 +391,7 @@ fn tags_edit_payee_invalidation_serde_and_public_api_checks() {
     rev.step(ReviewAction::SetCategory { row: r_cat, category: temp_cat, remember_rule: false }, &ctx).unwrap();
     rev.step(ReviewAction::SetCategory { row: r_loan, category: groceries, remember_rule: false }, &ctx).unwrap();
     rev.step(ReviewAction::SetDebt { row: r_loan, debt: Some(loan_id) }, &ctx).unwrap();
-    rev.step(ReviewAction::EditPayee { row: r_ref, payee: "  New  Name ".into() }, &ctx).unwrap();
-    assert_eq!(rev.display_payee(rev.row(r_ref).unwrap()), "New Name");
-    assert_eq!(
-        rev.step(ReviewAction::EditPayee { row: r_ref, payee: "   ".into() }, &ctx),
-        Err(ReviewError::EmptyPayee)
-    );
-    rev.step(ReviewAction::RefuseIncome { row: r_dep }, &ctx).unwrap();
+    rev.step(ReviewAction::Skip { rows: vec![r_dep] }, &ctx).unwrap();
     rev.step(ReviewAction::Restore { row: r_dep }, &ctx).unwrap();
 
     // Serde round-trip before book mutations: derived state is omitted from JSON and rebuilt on recompute.
@@ -439,7 +433,8 @@ fn tags_edit_payee_invalidation_serde_and_public_api_checks() {
             rows: vec![parsed(2, d(2026, 11, 14), "Extra", 837, None, StatementKind::Purchase)], errors: vec![] }],
         &ctx2,
     );
-    assert!(rev.remove_file(added[0], &ctx2));
+    rev.replace_files(&[added[0]], Vec::new(), &ctx2);
+    assert!(!rev.files.iter().any(|f| f.id == added[0]));
     assert_eq!(MATCH_WINDOW_DAYS, 5);
     assert_eq!(MAX_DUPLICATE_CANDIDATES, 25);
     let _f: &ImportFile = &rev.files[0];
@@ -451,12 +446,9 @@ fn tags_edit_payee_invalidation_serde_and_public_api_checks() {
     let _p: PostingPreview = rev.posting_preview(&ctx2);
     let _s: &SkippedBreakdown = &_p.skipped;
     let _g: Vec<MerchantGroup> = rev.merchant_groups(&Default::default());
-    let _ = rev
-        .step(ReviewAction::SetPendingRule { key: "k".into(), payee: "K".into(), category: groceries }, &ctx2)
-        .unwrap();
     let _ = rev.step(ReviewAction::RemovePendingRule { key: "k".into() }, &ctx2).unwrap();
     let _cand = BillCandidate { bill: existing_bill, date: today, payee: String::new(), category: groceries, amount: cents(100) };
     let _ikey = IncomeCandidateKey::Receipt(crate::model::ReceiptId(1));
     let _sugg = CategorySuggestion::None { hint: None };
-    assert!(!ReviewError::EmptyPayee.to_string().is_empty());
+    assert!(!ReviewError::ZeroAmountRow.to_string().is_empty());
 }

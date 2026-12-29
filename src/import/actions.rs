@@ -3,12 +3,11 @@
 
 use super::ImportError;
 use crate::app::{App, Route};
-use crate::model::{AccountId, CategoryId, Money, SnapshotId};
+use crate::model::{AccountId, Money, SnapshotId};
 use crate::model::csv_import::{
     AccountLayout, FileInput, ImportFileId, ImportReview, PostConfirmation, PostError, PostResult,
     ReviewAction, RowBucket, SourceAccountId, SourceKind, StepOutcome,
 };
-use crate::model::payees;
 use crate::model::saved_links::LinkChange;
 
 impl App {
@@ -80,53 +79,11 @@ impl App {
         Ok(())
     }
 
-    /// Renames a saved CSV source account.
-    pub fn rename_source_account(
-        &mut self,
-        id: SourceAccountId,
-        name: &str,
-    ) -> Result<(), ImportError> {
-        self.import_writable()?;
-        if name.trim().is_empty() {
-            return Err(ImportError::EmptyName);
-        }
-        if self.data.source_account(id).is_none() {
-            return Err(ImportError::UnknownSourceAccount(id));
-        }
-        self.edit(|d| {
-            d.rename_source_account(id, name);
-        });
-        Ok(())
-    }
-
-    /// Saves or updates a merchant rule in the open book and refreshes any open draft.
-    pub fn upsert_merchant_rule(
-        &mut self,
-        payee: &str,
-        category: CategoryId,
-    ) -> Result<(), ImportError> {
-        self.import_writable()?;
-        if payees::key(payee).is_empty() {
-            return Err(ImportError::EmptyName);
-        }
-        match self.data.category(category) {
-            None => return Err(ImportError::CategoryNotFound(category)),
-            Some(c) if c.archived => return Err(ImportError::CategoryArchived(category)),
-            Some(_) => {}
-        }
-        let today = self.today;
-        self.edit(|d| {
-            d.upsert_merchant_rule(payee, payee, category);
-            d.recompute_import_draft(today);
-        });
-        Ok(())
-    }
-
     /// Removes a merchant rule by key from the open book and refreshes any open draft.
     pub fn delete_merchant_rule(&mut self, key: &str) -> Result<bool, ImportError> {
         self.import_writable()?;
-        let norm = payees::key(key);
-        if !self.data.import.rules.iter().any(|r| payees::key(&r.key) == norm) {
+        let norm = crate::model::payees::key(key);
+        if !self.data.import.rules.iter().any(|r| crate::model::payees::key(&r.key) == norm) {
             return Ok(false);
         }
         let today = self.today;
@@ -176,23 +133,6 @@ impl App {
         self.update_import_draft_files(Vec::new(), inputs)
     }
 
-    /// Removes one file from the open draft, keeping rows still covered by other files.
-    pub fn remove_import_file(&mut self, file_id: ImportFileId) -> Result<bool, ImportError> {
-        self.import_writable()?;
-        let Some(draft) = &self.data.import.draft else {
-            return Err(ImportError::NoDraft);
-        };
-        if !draft.files.iter().any(|f| f.id == file_id) {
-            return Ok(false);
-        }
-        let today = self.today;
-        let removed = self.edit(|d| d.remove_import_file(file_id, today));
-        self.import.draft_synced_rev = Some(self.data_revision);
-        self.import.draft_synced_today = Some(today);
-        self.import.recheck = None;
-        Ok(removed)
-    }
-
     /// Applies one review action to the open draft through [`App::edit`].
     pub fn step_import_draft(&mut self, action: ReviewAction) -> Result<StepOutcome, ImportError> {
         self.import_writable()?;
@@ -229,10 +169,12 @@ impl App {
         Ok(())
     }
 
-    /// "Save draft": leaves the review screen while keeping the draft saved in the book.
+    /// "Save draft": leaves the review screen while keeping the draft saved in the book, landing
+    /// on Spending where the Saved draft strip lives.
     pub fn leave_import_draft(&mut self) {
-        self.flush_typed_detail_tags();
+        let _ = self.flush_typed_import_tags();
         self.import.open = false;
+        self.set_expenses_view(crate::expenses::View::Spending);
     }
 
     /// "Discard draft": removes the open draft from the book through [`App::edit`].
@@ -241,8 +183,12 @@ impl App {
         if self.data.import.draft.is_none() {
             return Ok(false);
         }
+        let was_open = self.import.open;
         self.edit(|d| d.import.draft = None);
         self.import.reset_review();
+        if was_open {
+            self.set_expenses_view(crate::expenses::View::Spending);
+        }
         Ok(true)
     }
 
