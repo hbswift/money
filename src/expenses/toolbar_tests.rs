@@ -77,3 +77,30 @@ fn the_budget_year_is_a_menu_like_the_spending_period() {
     let tree = rt.accessibility_json();
     assert!(crate::testutil::shows_text(&tree, "Budget year, 2025"));
 }
+
+#[test]
+fn choose_dates_error_uses_the_compact_error_banner() {
+    let mut app = App::scene(household::household(), Route::Expenses);
+    app.open_choose_dates();
+    if let Some(f) = &mut app.expenses.dates {
+        f.from = crate::ui::DateDraft::new(crate::model::Date::new(2026, 11, 20).unwrap());
+        f.to = crate::ui::DateDraft::new(crate::model::Date::new(2026, 11, 1).unwrap());
+    }
+    let mut rt = crate::rune_app().init(move || app).headless_runtime((860.0, 560.0), Env::new(false, 1.0));
+    rt.set_strict_keys(true);
+    rt.frame(0.0);
+    frames(&mut rt, 3);
+    let tree = rt.accessibility_json();
+    let alert = crate::testutil::node(&tree, "expenses/dates/error").expect("dates error banner");
+    assert_eq!(alert["role"].as_str(), Some("alert"));
+    assert!(crate::testutil::shows_text(alert, "Choose an end date on or after Nov 20, 2026."));
+    let all = rt.elements();
+    let idx = all.iter().position(|e| e.key.as_deref() == Some("expenses/dates/error")).unwrap();
+    let banner = all[idx].rect;
+    let children: Vec<_> = all.iter().filter(|e| e.parent == Some(idx)).collect();
+    assert_eq!(children.len(), 2);
+    let (icon, words) = (children[0].rect, children[1].rect);
+    assert!((icon[0] - banner[0] - 12.0).abs() < 0.5, "compact px(12): icon={icon:?} in {banner:?}");
+    assert!((words[1] - banner[1] - 8.0).abs() < 0.5, "compact py(8): words={words:?} in {banner:?}");
+    assert!((words[0] - (icon[0] + icon[2]) - 8.0).abs() < 0.5, "compact gap(8): icon={icon:?} words={words:?}");
+}

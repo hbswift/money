@@ -144,3 +144,31 @@ fn the_first_folder_says_checking_until_it_is_recorded() {
     assert!(!rt.state.backups.checking);
     assert_eq!(rt.state.backups.state.folder.as_ref().map(|f| f.path.clone()), Some(disk));
 }
+
+#[test]
+fn backup_review_cloud_note_uses_the_compact_info_banner() {
+    let mut app = crate::app::App::scene(crate::model::demo::data(), crate::app::Route::Settings);
+    app.backups.review = Some(super::Review {
+        path: std::path::PathBuf::from("/tmp/iCloud Drive/Backups"),
+        checking: false,
+        problem: None,
+    });
+    let mut rt = crate::rune_app().init(move || app).headless_runtime((860.0, 560.0), rune::Env::new(false, 1.0));
+    rt.set_strict_keys(true);
+    rt.frame(0.0);
+    crate::testutil::frames(&mut rt, 3);
+    let tree = rt.accessibility_json();
+    let status = crate::testutil::node(&tree, "backups/review/cloud").expect("cloud info banner");
+    assert_eq!(status["role"].as_str(), Some("status"));
+    assert!(crate::testutil::shows_text(status, "Money only writes files."));
+    let all = rt.elements();
+    let idx = all.iter().position(|e| e.key.as_deref() == Some("backups/review/cloud")).unwrap();
+    let banner = all[idx].rect;
+    let children: Vec<_> = all.iter().filter(|e| e.parent == Some(idx)).collect();
+    assert_eq!(children.len(), 2);
+    let (icon, words) = (children[0].rect, children[1].rect);
+    assert!((icon[0] - banner[0] - 12.0).abs() < 0.5, "compact px(12): icon={icon:?} in {banner:?}");
+    assert!((words[1] - banner[1] - 8.0).abs() < 0.5, "compact py(8): words={words:?} in {banner:?}");
+    assert!((words[0] - (icon[0] + icon[2]) - 8.0).abs() < 0.5, "compact gap(8): icon={icon:?} words={words:?}");
+    assert!(icon[1] < words[1] + 6.0, "icon aligned to top line: icon={icon:?} words={words:?}");
+}

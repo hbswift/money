@@ -44,15 +44,9 @@ fn protection(k: &Kit, glyph: &'static rune::Icon, title: &str, words: &str) -> 
 
 /// An info note: a 16-point "i", then the words.
 fn info_note(k: &Kit, key: &str, words: &str) -> El {
-    row()
+    crate::ui::Banner::Info.row(k, true)
         .key(key.to_owned())
-        .w_full()
-        .gap(9.0)
-        .px(13.0)
-        .py(11.0)
         .items_start()
-        .radius(10.0)
-        .fill(theme::tint(k))
         .child(icon(&icons::INFO, 16.0).color(k.c.icon_muted).mt(2.0).a11y_hidden())
         .child(text(words.to_owned()).font(theme::body(13.0, 450.0, 19.0)).color(k.c.text_base).wrap().grow(1.0).shrink().min_w(0.0))
 }
