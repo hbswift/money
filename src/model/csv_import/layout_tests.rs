@@ -54,7 +54,7 @@ fn layout_signatures_are_stable_normalized_and_collision_free() {
         date: 1,
         description: 3,
         amount: AmountColumns::Signed { column: 4, sign: AmountSign::NegativeIsOut },
-        date_order: DateOrder::MonthFirst,
+        date_order: DateOrder::MonthDayYear,
         category: None,
     };
     let sig_json = serde_json::to_string(&sig).unwrap();
@@ -69,7 +69,7 @@ fn validates_column_mappings_against_column_count() {
         date: 0,
         description: 1,
         amount: AmountColumns::Separate { out_column: 2, in_column: 3 },
-        date_order: DateOrder::YearFirst,
+        date_order: DateOrder::YearMonthDay,
         category: Some(4),
     };
     assert_eq!(valid.validate(5), Ok(()));
@@ -79,7 +79,7 @@ fn validates_column_mappings_against_column_count() {
         date: 0,
         description: 1,
         amount: AmountColumns::Separate { out_column: 2, in_column: 2 },
-        date_order: DateOrder::MonthFirst,
+        date_order: DateOrder::MonthDayYear,
         category: None,
     };
     assert_eq!(dup.validate(3), Err(MappingError::DuplicateColumn { column: 2 }));
@@ -91,34 +91,34 @@ fn validates_column_mappings_against_column_count() {
 fn infers_date_order_and_reports_ambiguity() {
     assert_eq!(MIN_TRANSACTION_YEAR, 1900);
     let ymd: DateOrderSuggestion = infer_date_order(["2026-07-25", "2026-07-04"]);
-    assert_eq!(ymd.suggested, DateOrder::YearFirst);
-    assert_eq!(ymd.possible, [DateOrder::YearFirst]);
+    assert_eq!(ymd.suggested, DateOrder::YearMonthDay);
+    assert_eq!(ymd.possible, [DateOrder::YearMonthDay]);
     assert!(!ymd.is_ambiguous());
 
     let mdy = infer_date_order(["07/25/2026", "07/04/2026"]);
-    assert_eq!(mdy.suggested, DateOrder::MonthFirst);
-    assert_eq!(mdy.possible, [DateOrder::MonthFirst]);
+    assert_eq!(mdy.suggested, DateOrder::MonthDayYear);
+    assert_eq!(mdy.possible, [DateOrder::MonthDayYear]);
     assert!(!mdy.is_ambiguous());
 
     let dmy = infer_date_order(["25/07/2026", "04/07/2026"]);
-    assert_eq!(dmy.suggested, DateOrder::DayFirst);
-    assert_eq!(dmy.possible, [DateOrder::DayFirst]);
+    assert_eq!(dmy.suggested, DateOrder::DayMonthYear);
+    assert_eq!(dmy.possible, [DateOrder::DayMonthYear]);
     assert!(!dmy.is_ambiguous());
 
-    // All day and month values <= 12: both MonthFirst and DayFirst fit.
+    // All day and month values <= 12: both MonthDayYear and DayMonthYear fit.
     let ambig = infer_date_order(["01/05/2026", "03/11/2026", "09/10/2026"]);
-    assert_eq!(ambig.suggested, DateOrder::MonthFirst);
-    assert_eq!(ambig.possible, [DateOrder::MonthFirst, DateOrder::DayFirst]);
+    assert_eq!(ambig.suggested, DateOrder::MonthDayYear);
+    assert_eq!(ambig.possible, [DateOrder::MonthDayYear, DateOrder::DayMonthYear]);
     assert!(ambig.is_ambiguous());
 
-    // Two-digit year does not falsely match YearFirst.
+    // Two-digit year does not falsely match YearMonthDay.
     let short_year = infer_date_order(["07/25/26", "07/04/26"]);
-    assert_eq!(short_year.suggested, DateOrder::MonthFirst);
+    assert_eq!(short_year.suggested, DateOrder::MonthDayYear);
     assert!(!short_year.is_ambiguous());
 
     // One malformed value does not prevent identifying the rest.
     let with_bad = infer_date_order(["25.07.2026", "not a date", "19.07.2026"]);
-    assert_eq!(with_bad.suggested, DateOrder::DayFirst);
+    assert_eq!(with_bad.suggested, DateOrder::DayMonthYear);
     assert!(!with_bad.is_ambiguous());
 
     // Empty or all-invalid input reports ambiguous with empty possible list.
@@ -144,7 +144,7 @@ fn suggests_mappings_for_common_bank_exports() {
             date: 1,
             description: 3,
             amount: AmountColumns::Signed { column: 4, sign: AmountSign::NegativeIsOut },
-            date_order: DateOrder::MonthFirst,
+            date_order: DateOrder::MonthDayYear,
             category: None,
         })
     );
@@ -162,7 +162,7 @@ fn suggests_mappings_for_common_bank_exports() {
             date: 0,
             description: 3,
             amount: AmountColumns::Separate { out_column: 5, in_column: 6 },
-            date_order: DateOrder::YearFirst,
+            date_order: DateOrder::YearMonthDay,
             category: Some(4),
         })
     );
@@ -180,7 +180,7 @@ fn suggests_mappings_for_common_bank_exports() {
             date: 0,
             description: 1,
             amount: AmountColumns::Signed { column: 3, sign: AmountSign::PositiveIsOut },
-            date_order: DateOrder::YearFirst,
+            date_order: DateOrder::YearMonthDay,
             category: Some(2),
         })
     );

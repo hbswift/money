@@ -30,7 +30,7 @@ fn parses_mapped_signed_layout_with_both_sign_conventions_and_preview() {
         date: 1,
         description: 2,
         amount: AmountColumns::Signed { column: 4, sign: AmountSign::NegativeIsOut },
-        date_order: DateOrder::MonthFirst,
+        date_order: DateOrder::MonthDayYear,
         category: Some(5),
     };
     let res = parse_mapped("Juniper3349.csv", &table, &neg_out, "$", d(2026, 12, 29)).unwrap();
@@ -80,7 +80,7 @@ fn parses_mapped_separate_out_and_in_columns_and_rejects_bad_combinations() {
         date: 0,
         description: 1,
         amount: AmountColumns::Separate { out_column: 2, in_column: 3 },
-        date_order: DateOrder::YearFirst,
+        date_order: DateOrder::YearMonthDay,
         category: Some(4),
     };
     let res = parse_mapped("Bank.csv", &table, &mapping, "$", d(2026, 12, 29)).unwrap();
@@ -188,7 +188,7 @@ fn enforces_money_boundaries_and_strictness_beyond_money_parse() {
         date: 0,
         description: 1,
         amount: AmountColumns::Signed { column: 2, sign: AmountSign::PositiveIsOut },
-        date_order: DateOrder::YearFirst,
+        date_order: DateOrder::YearMonthDay,
         category: None,
     };
     let eur = parse_mapped("eur.csv", &eur_table, &eur_map, "€", d(2026, 12, 29)).unwrap();
