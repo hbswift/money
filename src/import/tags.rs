@@ -97,6 +97,7 @@ pub fn row_field(s: &App, k: &Kit, layer: &mut Vec<El>, row_id: ImportRowId) -> 
         input = input.leading(icon(&icons::PLUS, 14.0).color(theme::blue(k)));
     }
     let input = input.build(k).key(ROW_INPUT);
+    let input = if t.chips.is_empty() { input.ml(-8.0) } else { input };
 
     let chips = t.chips.iter().map(|tag| {
         let gone = tag.clone();
@@ -136,9 +137,9 @@ pub fn row_field(s: &App, k: &Kit, layer: &mut Vec<El>, row_id: ImportRowId) -> 
         .child(
             row()
                 .w_full()
-                .gap(8.0)
+                .gap(10.0)
                 .items_center()
-                .child(text("Tags").font(k.ty.small).color(k.c.text_muted).w(48.0))
+                .child(text("Tags").font(k.ty.small).color(k.c.text_muted).w(super::detail::DETAIL_LABEL_W))
                 .child(boxed),
         );
     if let Some(why) = &t.typing.error {

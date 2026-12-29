@@ -62,7 +62,7 @@ fn overlapping_files_same_file_twice_and_identical_repeats() {
     ];
     let ctx = ReviewContext { data: &data, source_accounts: &accounts, rules: &[], handled: &[], today };
     let r = ImportReview::new(
-        vec![FileInput { name: "a.csv".into(), source_account: acct, rows: four.clone() }],
+        vec![FileInput { name: "a.csv".into(), source_account: acct, rows: four.clone(), errors: vec![] }],
         &ctx,
     );
     assert_eq!(r.rows.len(), 4);
@@ -70,8 +70,8 @@ fn overlapping_files_same_file_twice_and_identical_repeats() {
 
     let dup_file = ImportReview::new(
         vec![
-            FileInput { name: "a.csv".into(), source_account: acct, rows: four.clone() },
-            FileInput { name: "a_copy.csv".into(), source_account: acct, rows: four.clone() },
+            FileInput { name: "a.csv".into(), source_account: acct, rows: four.clone(), errors: vec![] },
+            FileInput { name: "a_copy.csv".into(), source_account: acct, rows: four.clone(), errors: vec![] },
         ],
         &ctx,
     );
@@ -92,8 +92,8 @@ fn overlapping_files_same_file_twice_and_identical_repeats() {
     ];
     let overlap = ImportReview::new(
         vec![
-            FileInput { name: "oct.csv".into(), source_account: acct, rows: f1 },
-            FileInput { name: "nov.csv".into(), source_account: acct, rows: f2 },
+            FileInput { name: "oct.csv".into(), source_account: acct, rows: f1, errors: vec![] },
+            FileInput { name: "nov.csv".into(), source_account: acct, rows: f2, errors: vec![] },
         ],
         &ctx,
     );
@@ -114,7 +114,7 @@ fn overlapping_files_same_file_twice_and_identical_repeats() {
     let ctx_h =
         ReviewContext { data: &data, source_accounts: &accounts, rules: &[], handled: &handled, today };
     let next_day = ImportReview::new(
-        vec![FileInput { name: "next.csv".into(), source_account: acct, rows: four }],
+        vec![FileInput { name: "next.csv".into(), source_account: acct, rows: four, errors: vec![] }],
         &ctx_h,
     );
     let skipped = next_day
@@ -163,8 +163,7 @@ fn repeated_small_charges_do_not_false_duplicate_and_bank_changed_row_does_match
             rows: vec![
                 row(2, d(2026, 10, 23), "Elm St Parking", "ELM ST PARKING", 375),
                 row(3, d(2026, 10, 20), "Elm St Parking", "ELM ST PARKING", 375),
-            ],
-        }],
+            ], errors: vec![] }],
         &ctx,
     );
     assert!(matches!(
@@ -177,8 +176,7 @@ fn repeated_small_charges_do_not_false_duplicate_and_bank_changed_row_does_match
         vec![FileInput {
             name: "chase_new.csv".into(),
             source_account: acct,
-            rows: vec![row(2, d(2026, 10, 23), "Elm St Parking", "ELM ST PARKING", 375)],
-        }],
+            rows: vec![row(2, d(2026, 10, 23), "Elm St Parking", "ELM ST PARKING", 375)], errors: vec![] }],
         &ctx,
     );
     assert_eq!(non_overlap.rows[0].state.bucket(), RowBucket::Ready);
@@ -192,8 +190,7 @@ fn repeated_small_charges_do_not_false_duplicate_and_bank_changed_row_does_match
                 row(2, d(2026, 10, 25), "Other", "OTHER", 1200),
                 row(3, d(2026, 10, 21), "Elm Street Garage", "ELM STREET GARAGE", 375),
                 row(4, d(2026, 10, 18), "Start", "START", 900),
-            ],
-        }],
+            ], errors: vec![] }],
         &ctx,
     );
     assert!(matches!(
@@ -276,8 +273,7 @@ fn deleted_and_edited_bills_stay_remembered_and_can_be_added_back() {
             rows: vec![
                 row(2, d(2026, 11, 5), "Corner Shop", "CORNER SHOP", 1999),
                 row(3, d(2026, 11, 6), "Market", "MARKET", 2500),
-            ],
-        }],
+            ], errors: vec![] }],
         &ctx,
     );
     assert!(matches!(review.rows[0].state, RowState::Skipped(SkipReason::AlreadyImported { .. })));
@@ -332,13 +328,11 @@ fn two_rows_and_one_bill_both_flag_and_other_clears_when_claimed() {
                     row(2, d(2026, 11, 16), "Cedar Fiber", "CEDAR FIBER", 5500),
                     row(3, d(2026, 11, 15), "Bistro", "BISTRO", 2400),
                     row(4, d(2026, 11, 21 - 1), "Cedar Fiber", "CEDAR FIBER LATE", 5500),
-                ],
-            },
+                ], errors: vec![] },
             FileInput {
                 name: "c2.csv".into(),
                 source_account: a2,
-                rows: vec![row(2, d(2026, 11, 15), "Cedar Fiber", "CEDAR FIBER", 5500)],
-            },
+                rows: vec![row(2, d(2026, 11, 15), "Cedar Fiber", "CEDAR FIBER", 5500)], errors: vec![] },
         ],
         &ctx,
     );
@@ -405,8 +399,7 @@ fn two_rows_and_one_bill_both_flag_and_other_clears_when_claimed() {
         vec![FileInput {
             name: "m.csv".into(),
             source_account: a1,
-            rows: vec![row(2, d(2026, 11, 15), "Harbor Cafe", "HARBOR CAFE", 4000)],
-        }],
+            rows: vec![row(2, d(2026, 11, 15), "Harbor Cafe", "HARBOR CAFE", 4000)], errors: vec![] }],
         &ctx2,
     );
     let RowState::ToReview { reason: ReviewReason::PossibleDuplicate { candidates }, .. } =

@@ -393,7 +393,7 @@ fn perf_csv_import_draft_and_handled_rows() {
         });
     }
     with_draft.start_or_add_import_draft(
-        vec![FileInput { name: "Chase4821_5000.csv".into(), source_account: acct, rows: draft_rows }],
+        vec![FileInput { name: "Chase4821_5000.csv".into(), source_account: acct, rows: draft_rows, errors: vec![] }],
         today,
     );
     let draft_json = to_bytes(&with_draft).unwrap();
@@ -456,7 +456,7 @@ fn perf_csv_import_draft_and_handled_rows() {
         })
         .collect();
     with_handled.start_or_add_import_draft(
-        vec![FileInput { name: "new200.csv".into(), source_account: h_acct, rows: sample_200 }],
+        vec![FileInput { name: "new200.csv".into(), source_account: h_acct, rows: sample_200, errors: vec![] }],
         today,
     );
     report("20,000 handled rows: recompute 200-row import", bench(9, || { with_handled.recompute_import_draft(today); }));

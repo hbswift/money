@@ -75,7 +75,7 @@ fn scheduled_paycheck_before_and_after_recording_and_held_matches() {
         today: d(2026, 11, 19),
     };
     let mut review = ImportReview::new(
-        vec![FileInput { name: "chk.csv".into(), source_account: chk, rows: vec![deposit.clone()] }],
+        vec![FileInput { name: "chk.csv".into(), source_account: chk, rows: vec![deposit.clone()], errors: vec![] }],
         &ctx_before,
     );
     let row_id = review.rows[0].id;
@@ -126,7 +126,7 @@ fn scheduled_paycheck_before_and_after_recording_and_held_matches() {
     deposit2.line = 3;
     deposit2.date = d(2026, 11, 20);
     let mut fresh = ImportReview::new(
-        vec![FileInput { name: "chk.csv".into(), source_account: chk, rows: vec![deposit, deposit2] }],
+        vec![FileInput { name: "chk.csv".into(), source_account: chk, rows: vec![deposit, deposit2], errors: vec![] }],
         &ctx_after,
     );
     let d1 = fresh.rows[0].id;
@@ -201,7 +201,7 @@ fn scheduled_paycheck_before_and_after_recording_and_held_matches() {
         statement_kind: StatementKind::Deposit,
     };
     let rev_held = ImportReview::new(
-        vec![FileInput { name: "h.csv".into(), source_account: chk, rows: vec![held_dep] }],
+        vec![FileInput { name: "h.csv".into(), source_account: chk, rows: vec![held_dep], errors: vec![] }],
         &ctx_held,
     );
     assert!(matches!(
@@ -245,8 +245,7 @@ fn unpaired_transfer_stays_to_review_and_skipped_inflow_can_be_added_as_income()
                 amount: cents(30000),
                 bank_category: None,
                 statement_kind: StatementKind::Transfer,
-            }],
-        }],
+            }], errors: vec![] }],
         &ctx,
     );
     assert_eq!(
@@ -267,8 +266,7 @@ fn unpaired_transfer_stays_to_review_and_skipped_inflow_can_be_added_as_income()
                     amount: cents(30000),
                     bank_category: None,
                     statement_kind: StatementKind::Transfer,
-                }],
-            },
+                }], errors: vec![] },
             FileInput {
                 name: "sav.csv".into(),
                 source_account: sav,
@@ -280,8 +278,7 @@ fn unpaired_transfer_stays_to_review_and_skipped_inflow_can_be_added_as_income()
                     amount: cents(-30000),
                     bank_category: None,
                     statement_kind: StatementKind::Transfer,
-                }],
-            },
+                }], errors: vec![] },
         ],
         &ctx,
     );
@@ -335,7 +332,18 @@ fn suggests_source_accounts_from_filename_overlap_and_layout() {
     );
     assert_eq!(
         suggest_source_account(&accounts, &[], "activity.csv", Some(BuiltinLayout::AmexCredit), &[]),
-        SourceAccountSuggestion::Matched(a2)
+        SourceAccountSuggestion::NeedsConfirmation(a2)
+    );
+    // A file name with digits that no existing account has must never fall back to another card.
+    assert_eq!(
+        suggest_source_account(
+            &accounts,
+            &[],
+            "Chase9999_Activity20261031.CSV",
+            Some(BuiltinLayout::ChaseCredit),
+            &[]
+        ),
+        SourceAccountSuggestion::None
     );
 
     let a4 = SourceAccountId(4);
@@ -450,7 +458,7 @@ fn handles_5000_rows_against_20000_bills_merchant_groups_and_bulk_skip() {
 
     let ctx = ReviewContext { data: &data, source_accounts: &accounts, rules: &[], handled: &[], today };
     let mut rev = ImportReview::new(
-        vec![FileInput { name: "big.csv".into(), source_account: acct, rows: import_rows }],
+        vec![FileInput { name: "big.csv".into(), source_account: acct, rows: import_rows, errors: vec![] }],
         &ctx,
     );
     assert_eq!(rev.rows.len(), 5_000);

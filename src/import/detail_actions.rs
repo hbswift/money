@@ -124,15 +124,16 @@ pub fn debt_row(s: &App, k: &Kit, layer: &mut Vec<El>, r: &ReviewRow) -> El {
         })
         .build(&controls_kit, layer);
 
-    let mut line = row()
-        .gap(8.0)
-        .items_center()
-        .child(text("Pays debt").font(k.ty.small).color(k.c.text_muted).w(64.0))
-        .child(sel);
+    let mut val = row().grow(1.0).min_w(0.0).gap(8.0).items_center().flex_wrap().child(sel.ml(-8.0));
     if r.debt.is_some_and(|d| d.suggested) {
-        line = line.child(text("Suggested from past bills").font(k.ty.small).color(k.c.text_muted));
+        val = val.child(text("Suggested from past bills").font(k.ty.small).color(k.c.text_muted));
     }
-    line
+    row()
+        .w_full()
+        .gap(10.0)
+        .items_center()
+        .child(text("Pays debt").font(k.ty.small).color(k.c.text_muted).w(super::detail::DETAIL_LABEL_W))
+        .child(val)
 }
 
 pub fn skipped_actions(s: &App, k: &Kit, r: &ReviewRow, parsed: &ParsedRow, reason: &SkipReason) -> El {

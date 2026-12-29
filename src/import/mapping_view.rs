@@ -3,8 +3,9 @@
 use rune::{Align, El, Tx, col, icon, row, text};
 use rune_kit::{Kit, SegmentedControl, Select, SelectOption, SelectState};
 
-use super::files::{StagedFile, source_kind_label};
+use super::files::{PickerState, StagedFile, source_kind_label};
 use super::mapping::MappingDialog;
+use super::picker_preview::file_source_kind;
 use crate::app::App;
 use crate::instant::PickNow;
 use crate::model::book::plural;
@@ -12,6 +13,9 @@ use crate::model::csv_import::{
     AmountSign, ColumnMapping, CsvTable, DateOrder, PreviewRow, SourceKind, preview_mapped,
 };
 use crate::ui::{Banner, FormDialog, MoneyText, icons, theme};
+
+const MAP_LABEL_W: f32 = 168.0;
+const MAP_SAMPLE_W: f32 = 118.0;
 
 pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let Some(m) = &s.import.mapping else { return };
@@ -37,7 +41,8 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let mut optional_opts = vec![SelectOption::new("", "None")];
     optional_opts.extend(header_opts.iter().skip(1).cloned());
 
-    let account_sub = format!("{} \u{b7} {}", source_kind_label(file.new_account_kind), plural(table.rows.len(), "transaction"));
+    let acct_kind = file_source_kind(s, picker, file);
+    let account_sub = format!("{} \u{b7} {}", source_kind_label(acct_kind), plural(table.rows.len(), "transaction"));
     let source_head = row()
         .w_full()
         .gap(12.0)
@@ -78,9 +83,9 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .gap(10.0)
             .items_center()
             .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
-            .child(text("In Money").font(k.ty.small).color(k.c.text_muted).w(108.0))
+            .child(text("In Money").font(k.ty.small).color(k.c.text_muted).w(MAP_LABEL_W))
             .child(text("CSV column").font(k.ty.small).color(k.c.text_muted).grow(1.0).w(0.0))
-            .child(text("First row").font(k.ty.small).color(k.c.text_muted).w(130.0).align(Align::End)),
+            .child(text("First row").font(k.ty.small).color(k.c.text_muted).w(MAP_SAMPLE_W).align(Align::End)),
     );
 
     table_rows = table_rows
@@ -150,7 +155,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
                 .gap(10.0)
                 .items_center()
                 .flex_wrap()
-                .child(text("Money leaving this account").font(k.ty.small).color(k.c.text_muted))
+                .child(text("Money leaving this account").font(k.ty.small).color(k.c.text_muted).w(MAP_LABEL_W))
                 .child(sign_switch),
         );
     }
@@ -186,14 +191,14 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
                 .w_full()
                 .gap(10.0)
                 .items_center()
-                .child(text("Date order").font(k.ty.ui_medium).color(k.c.text_base).w(108.0))
-                .child(order_sel),
+                .child(text("Date order").font(k.ty.ui_medium).color(k.c.text_base).w(MAP_LABEL_W))
+                .child(order_sel.ml(-8.0)),
         );
     }
 
     let built_mapping = m.to_mapping(table.headers.len());
     let valid = built_mapping.is_ok();
-    body = body.child(preview_box(s, k, file, table, &built_mapping)).child(
+    body = body.child(preview_box(s, k, picker, file, table, &built_mapping)).child(
         row()
             .w_full()
             .gap(6.0)
@@ -247,13 +252,13 @@ fn map_select_row(
         .min_h(38.0)
         .gap(10.0)
         .items_center()
-        .child(text(label.to_owned()).font(k.ty.ui_medium).color(k.c.text_base).w(108.0))
-        .child(sel.grow(1.0).w(0.0).min_w(0.0))
+        .child(text(label.to_owned()).font(k.ty.ui_medium).color(k.c.text_base).w(MAP_LABEL_W))
+        .child(sel.ml(-8.0).grow(1.0).w(0.0).min_w(0.0))
         .child(
             text(first_val)
                 .font(theme::tabular(k.ty.small))
                 .color(k.c.text_muted)
-                .w(130.0)
+                .w(MAP_SAMPLE_W)
                 .align(Align::End)
                 .single_line()
                 .truncate(),
@@ -261,7 +266,14 @@ fn map_select_row(
     theme::row_rule(k, line, last)
 }
 
-fn preview_box(s: &App, k: &Kit, file: &StagedFile, table: &CsvTable, mapping: &Result<ColumnMapping, String>) -> El {
+fn preview_box(
+    s: &App,
+    k: &Kit,
+    picker: &PickerState,
+    file: &StagedFile,
+    table: &CsvTable,
+    mapping: &Result<ColumnMapping, String>,
+) -> El {
     let sym = s.symbol();
     let mut box_el = col()
         .key("import/mapping/preview")
@@ -276,7 +288,7 @@ fn preview_box(s: &App, k: &Kit, file: &StagedFile, table: &CsvTable, mapping: &
         Err(why) => box_el = box_el.child(text(why.clone()).font(k.ty.small).color(theme::amber(k)).wrap()),
         Ok(m) => {
             box_el = box_el.child(text(format!("Preview in {}", s.book_name())).font(k.ty.small_medium).color(k.c.text_base));
-            let is_deposit_acct = matches!(file.new_account_kind, SourceKind::Checking | SourceKind::Savings);
+            let is_deposit_acct = matches!(file_source_kind(s, picker, file), SourceKind::Checking | SourceKind::Savings);
             match preview_mapped(&file.file_name, table, m, sym, s.today, 3) {
                 Ok(rows) if rows.is_empty() => {
                     box_el = box_el.child(text("No data rows to preview.").font(k.ty.small).color(k.c.text_muted));

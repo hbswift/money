@@ -26,6 +26,8 @@ mod transactions;
 #[cfg(test)]
 mod fixes_tests;
 #[cfg(test)]
+mod picker_tests;
+#[cfg(test)]
 mod store_tests;
 #[cfg(test)]
 mod tests;
@@ -45,8 +47,7 @@ use crate::app::{App, Route};
 use crate::model::CategoryId;
 use crate::model::book::plural;
 use crate::model::csv_import::{
-    ImportRowId, PostError, PostOutcome, PostRecheck, ReviewError, ReviewFilter, RowError,
-    SourceAccountId,
+    ImportRowId, PostError, PostOutcome, PostRecheck, ReviewError, ReviewFilter, SourceAccountId,
 };
 use crate::ui::{Banner, Screen, TextDraft, buttons, icons, theme};
 
@@ -107,8 +108,6 @@ pub struct Ui {
     pub bulk_tags: crate::expenses::tag_input::TagsDraft,
     /// Inline status/feedback line in review (e.g. from bulk actions or errors).
     pub feedback: Option<String>,
-    /// Row parse errors collected from the CSV files in the current import session.
-    pub row_errors: Vec<RowError>,
     /// Choose CSV files / Files in this import dialog.
     pub picker: Option<PickerState>,
     /// Match columns dialog for an unfamiliar CSV layout.
@@ -157,7 +156,6 @@ impl Default for Ui {
             bulk_tags_open: false,
             bulk_tags: Default::default(),
             feedback: None,
-            row_errors: Vec::new(),
             picker: None,
             mapping: None,
             rules_open: false,

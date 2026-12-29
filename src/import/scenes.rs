@@ -1,15 +1,15 @@
 //! Headless scenes for every CSV import screen and state (listed in `docs/scenes.md`).
 
 use super::ImportView;
-use super::files::{CsvFileError, ReadFileOutcome, StagedFile};
+use super::files::{CsvFileError, ReadFileOutcome};
 use super::scene_data::{
     AMBIGUOUS_DATE_CSV, JUNIPER_CSV, cat, day, resolve_worked, stage_bytes,
     stage_unfamiliar_juniper, worked_app, worked_book, worked_inputs,
 };
 use crate::app::{App, Route, Scene};
 use crate::model::csv_import::{
-    BuiltinLayout, HandledOutcome, HandledRow, PostOutcome, PostRecheck, ReviewAction, RowBucket,
-    RowError, RowIdentity, SkippedBreakdown, SourceKind,
+    BuiltinLayout, FileRowError, HandledOutcome, HandledRow, PostOutcome, PostRecheck,
+    ReviewAction, RowBucket, RowIdentity, SkippedBreakdown, SourceKind,
 };
 use crate::model::expenses::BillInput;
 use crate::model::{BillId, Money};
@@ -21,12 +21,16 @@ pub const SCENES: &[Scene] = &[
         s.open_csv_import(false);
     }),
     ("import-picker", |s| {
-        let (mut app, _) = worked_app(false);
+        let (data, ..) = worked_book();
+        let mut app = App::scene(data, Route::Expenses);
         app.open_csv_import(false);
         if let Some(p) = &mut app.import.picker {
             let today = app.today;
+            let id1 = stage_bytes(p, "Chase4821_Activity.csv", include_bytes!("../model/csv_import/fixtures/chase_credit.csv"), &app.data, today);
+            stage_bytes(p, "Amex3102_Activity.csv", include_bytes!("../model/csv_import/fixtures/amex_credit.csv"), &app.data, today);
+            stage_bytes(p, "Chase0526_Checking.csv", include_bytes!("../model/csv_import/fixtures/chase_checking.csv"), &app.data, today);
             stage_unfamiliar_juniper(p, &app.data, today);
-            p.selected = p.files.first().map(|f| f.id);
+            p.selected = Some(id1);
         }
         *s = app;
     }),
@@ -38,13 +42,12 @@ pub const SCENES: &[Scene] = &[
         if let Some(p) = &mut app.import.picker {
             let chase_csv = include_bytes!("../model/csv_import/fixtures/chase_credit.csv");
             let id1 = stage_bytes(p, "Chase4821_Activity.csv", chase_csv, &app.data, app.today);
-            let bad_id = p.alloc_id();
             let bad = ReadFileOutcome {
                 path: "BrokenExport.csv".into(),
                 file_name: "BrokenExport.csv".into(),
                 result: Err(CsvFileError::Unreadable),
             };
-            p.files.push(StagedFile::from_read(bad_id, bad, &app.data, &Default::default(), app.today));
+            p.stage_read_outcome(bad, &app.data, app.today);
             p.selected = Some(id1);
         }
         *s = app;
@@ -146,20 +149,22 @@ pub const SCENES: &[Scene] = &[
     }),
     ("import-row-errors", |s| {
         let (mut app, _) = worked_app(true);
-        app.import.row_errors = vec![
-            RowError {
-                file: "Chase4821_Activity.csv".into(),
-                line: 9,
-                field: "Transaction Date".into(),
-                reason: "Date is in the future.".into(),
-            },
-            RowError {
-                file: "360Checking0526.csv".into(),
-                line: 14,
-                field: "Amount".into(),
-                reason: "Not a valid amount.".into(),
-            },
-        ];
+        if let Some(draft) = &mut app.data.import.draft {
+            if let Some(f) = draft.files.first_mut() {
+                f.errors.push(FileRowError {
+                    line: 9,
+                    field: "Transaction Date".into(),
+                    reason: "Date is in the future.".into(),
+                });
+            }
+            if let Some(f) = draft.files.get_mut(2) {
+                f.errors.push(FileRowError {
+                    line: 14,
+                    field: "Amount".into(),
+                    reason: "Not a valid amount.".into(),
+                });
+            }
+        }
         app.import.errors_open = true;
         *s = app;
     }),

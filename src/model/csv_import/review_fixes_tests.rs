@@ -82,13 +82,11 @@ fn transfer_pairing_never_swallows_purchase_or_refund_and_prefers_marked_pairs()
                 rows: vec![
                     parsed(2, d(2026, 11, 10), "Bookshop", 4200, StatementKind::Purchase),
                     parsed(3, d(2026, 11, 11), "Bookshop", -1900, StatementKind::Refund),
-                ],
-            },
+                ], errors: vec![] },
             FileInput {
                 name: "chase.csv".into(),
                 source_account: chase_cc,
-                rows: vec![parsed(2, d(2026, 11, 10), "Payment Thank You", -4200, StatementKind::CardPayment)],
-            },
+                rows: vec![parsed(2, d(2026, 11, 10), "Payment Thank You", -4200, StatementKind::CardPayment)], errors: vec![] },
             FileInput {
                 name: "chk.csv".into(),
                 source_account: checking,
@@ -98,8 +96,7 @@ fn transfer_pairing_never_swallows_purchase_or_refund_and_prefers_marked_pairs()
                     "Payment to Chase card ending in 4821",
                     1900,
                     StatementKind::CardPayment,
-                )],
-            },
+                )], errors: vec![] },
         ],
         &ctx,
     );
@@ -121,8 +118,7 @@ fn transfer_pairing_never_swallows_purchase_or_refund_and_prefers_marked_pairs()
             FileInput {
                 name: "chase.csv".into(),
                 source_account: chase_cc,
-                rows: vec![parsed(2, d(2026, 10, 17), "Payment Thank You", -8614, StatementKind::CardPayment)],
-            },
+                rows: vec![parsed(2, d(2026, 10, 17), "Payment Thank You", -8614, StatementKind::CardPayment)], errors: vec![] },
             FileInput {
                 name: "chk.csv".into(),
                 source_account: checking,
@@ -135,8 +131,7 @@ fn transfer_pairing_never_swallows_purchase_or_refund_and_prefers_marked_pairs()
                         8614,
                         StatementKind::CardPayment,
                     ),
-                ],
-            },
+                ], errors: vec![] },
         ],
         &ctx,
     );
@@ -209,8 +204,7 @@ fn pays_debt_suggested_from_consistent_history_and_can_be_cleared() {
             rows: vec![
                 parsed(2, d(2026, 11, 5), "Cedar Mortgage", 264000, StatementKind::Unknown),
                 parsed(3, d(2026, 11, 10), "Mixed Lender", 30000, StatementKind::Unknown),
-            ],
-        }],
+            ], errors: vec![] }],
         &ctx,
     );
     let mort_row = rev.rows[0].id;

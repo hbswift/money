@@ -1,0 +1,281 @@
+//! Regression tests for picker account matching, shared new accounts, persisted row errors,
+//! and detail-panel Pays debt visibility.
+
+use std::fs;
+
+use super::files::{FileAccount, read_csv_files_job};
+use super::scene_data::{cat, day, worked_app, worked_book};
+use crate::app::{App, Route};
+use crate::model::csv_import::{BuiltinLayout, PostResult, ReviewAction, SourceKind};
+use crate::model::Data;
+use crate::testutil::{TempDir, boxed_runtime, frames, node, shows_text, store};
+
+#[test]
+fn two_files_of_one_new_account_share_one_account_and_collapse_overlap() {
+    let dir = TempDir::new("csv-shared-new-acct");
+    let data = Data::new_file(); // zero source accounts
+    let oct_path = dir.0.join("Chase4821_Oct.csv");
+    let nov_path = dir.0.join("Chase4821_Nov.csv");
+    fs::write(
+        &oct_path,
+        "Transaction Date,Post Date,Description,Category,Type,Amount,Memo\n\
+         10/28/2026,10/29/2026,PINE CAFE #01,Food & Drink,Sale,-12.50,\n\
+         11/01/2026,11/02/2026,LANTERN MKT #032,Groceries,Sale,-64.20,\n",
+    )
+    .unwrap();
+    fs::write(
+        &nov_path,
+        "Transaction Date,Post Date,Description,Category,Type,Amount,Memo\n\
+         11/01/2026,11/02/2026,LANTERN MKT #032,Groceries,Sale,-64.20,\n\
+         11/05/2026,11/06/2026,BAY LINE TRANSIT,Travel,Sale,-18.00,\n",
+    )
+    .unwrap();
+
+    let mut rt = boxed_runtime(App::new(data, Some(store(&dir.0)), day(11, 20)));
+    rt.frame(0.0);
+    rt.update(|s, _| s.open_csv_import(false));
+    let outcomes = read_csv_files_job(vec![oct_path, nov_path]);
+    rt.update(move |s, _| s.csv_files_read(outcomes));
+    frames(&mut rt, 4);
+
+    // Both files must share ONE staged PendingAccount (not two separate accounts).
+    let p = rt.state.import.picker.as_ref().unwrap();
+    assert_eq!(p.files.len(), 2);
+    assert_eq!(p.pending_accounts.len(), 1);
+    assert_eq!(p.files[0].account, p.files[1].account);
+    let FileAccount::Pending(shared_pid) = p.files[0].account else {
+        panic!("expected shared pending account");
+    };
+
+    // A file can also explicitly split into its own new account and rejoin the shared one.
+    let f2_id = p.files[1].id;
+    rt.update(move |s, _| {
+        let p = s.import.picker.as_mut().unwrap();
+        let pid2 = p.create_separate_pending_account("Second card", SourceKind::CreditCard, Some("4821".into()), Some(BuiltinLayout::ChaseCredit));
+        p.files[1].account = FileAccount::Pending(pid2);
+    });
+    assert_eq!(rt.state.import.picker.as_ref().unwrap().pending_accounts.len(), 2);
+    assert_ne!(rt.state.import.picker.as_ref().unwrap().files[0].account, rt.state.import.picker.as_ref().unwrap().files[1].account);
+    // Rejoin the first file's pending account.
+    rt.update(move |s, _| {
+        let p = s.import.picker.as_mut().unwrap();
+        p.files.iter_mut().find(|f| f.id == f2_id).unwrap().account = FileAccount::Pending(shared_pid);
+    });
+
+    // Continuing creates ONLY ONE SourceAccount and collapses the Nov 1 overlapping purchase.
+    rt.click("import/picker/submit");
+    frames(&mut rt, 4);
+    assert!(rt.state.import.open);
+    assert_eq!(rt.state.data.import.source_accounts.len(), 1);
+    let draft = rt.state.data.import.draft.as_ref().unwrap();
+    assert_eq!(draft.files.len(), 2);
+    assert_eq!(draft.rows.len(), 3, "overlapping Nov 1 Lantern Market purchase must collapse");
+    assert_eq!(draft.overlapping_rows_collapsed, 1);
+
+    // Resolve all 3 rows and post -> exactly 3 bills (never 4).
+    let other = cat(&rt.state.data, "Other");
+    let ids: Vec<_> = draft.rows.iter().map(|r| r.id).collect();
+    for id in ids {
+        let _ = rt.state.step_import_draft(ReviewAction::SetCategory {
+            row: id,
+            category: other,
+            remember_rule: false,
+        });
+    }
+    let PostResult::Posted(out) = rt.state.post_import_draft(&[]).unwrap() else {
+        panic!("expected post");
+    };
+    assert_eq!(out.bills, 3);
+}
+
+#[test]
+fn unknown_digits_never_match_other_card_and_amex_layout_match_requires_confirmation() {
+    let dir = TempDir::new("csv-account-match");
+    let (data, accts, _) = worked_book(); // has Chase 4821 and Amex 3102
+    let chase_9999 = dir.0.join("Chase9999_Activity.csv");
+    let amex_no_digits = dir.0.join("activity.csv");
+    fs::write(
+        &chase_9999,
+        "Transaction Date,Post Date,Description,Category,Type,Amount,Memo\n\
+         11/10/2026,11/11/2026,HARBOR BOOKS #04,Shopping,Sale,-22.00,\n",
+    )
+    .unwrap();
+    fs::write(
+        &amex_no_digits,
+        "Date,Description,Amount\n\
+         11/10/2026,PINE & ROW          PORTLAND            OR,34.50\n",
+    )
+    .unwrap();
+
+    let mut rt = boxed_runtime(App::new(data, Some(store(&dir.0)), day(11, 20)));
+    rt.frame(0.0);
+    rt.update(|s, _| s.open_csv_import(false));
+    let outcomes = read_csv_files_job(vec![chase_9999, amex_no_digits]);
+    rt.update(move |s, _| s.csv_files_read(outcomes));
+    frames(&mut rt, 4);
+
+    let p = rt.state.import.picker.as_ref().unwrap();
+    // Bug 2: Chase9999 must NOT match Chase4821; it proposes a new pending account.
+    assert!(
+        matches!(p.files[0].account, FileAccount::Pending(_)),
+        "Chase9999 should propose a new account, got {:?}",
+        p.files[0].account
+    );
+    assert_ne!(p.files[0].account, FileAccount::Existing(accts[0]));
+
+    // Bug 3: Amex file with no digits and no overlapping rows pre-fills Amex 3102 but requires confirmation.
+    assert_eq!(p.files[1].account, FileAccount::Existing(accts[1]));
+    assert!(!p.files[1].account_confirmed);
+    let amex_fid = p.files[1].id;
+
+    // Clicking Review transactions before confirming is refused.
+    rt.click("import/picker/submit");
+    frames(&mut rt, 4);
+    assert!(rt.state.import.picker.is_some());
+    assert!(rt.state.import.picker.as_ref().unwrap().error.is_some());
+
+    // Account control and Confirm button are visible in preview for the Amex file.
+    let tree = rt.accessibility_json();
+    assert!(node(&tree, &format!("import/picker/account-{amex_fid}-trigger")).is_some());
+    assert!(node(&tree, &format!("import/picker/confirm-{amex_fid}")).is_some());
+
+    // Confirming allows continuing to Review.
+    rt.click(&format!("import/picker/confirm-{amex_fid}"));
+    frames(&mut rt, 4);
+    assert!(rt.state.import.picker.as_ref().unwrap().files[1].account_confirmed);
+    rt.click("import/picker/submit");
+    frames(&mut rt, 4);
+    assert!(rt.state.import.picker.is_none() && rt.state.import.open);
+}
+
+#[test]
+fn unreadable_row_errors_survive_restart_and_clear_when_file_removed() {
+    let dir = TempDir::new("csv-row-errors-persist");
+    let (data, _, _) = worked_book();
+    let bad_csv = dir.0.join("Chase4821_WithBadRow.csv");
+    let clean_csv = dir.0.join("Amex3102_Clean.csv");
+    fs::write(
+        &bad_csv,
+        "Transaction Date,Post Date,Description,Category,Type,Amount,Memo\n\
+         11/10/2026,11/11/2026,HARBOR BOOKS #04,Shopping,Sale,-22.00,\n\
+         11/12/2026,11/13/2026,SECRET PAYEE LINE,Shopping,Sale,NOT_A_NUMBER,\n",
+    )
+    .unwrap();
+    fs::write(
+        &clean_csv,
+        "Date,Description,Amount\n\
+         11/11/2026,PINE & ROW          PORTLAND            OR,14.00\n",
+    )
+    .unwrap();
+
+    // Import both files in session 1 and quit with the draft open.
+    let mut rt = boxed_runtime(App::new(data, Some(store(&dir.0)), day(11, 20)));
+    rt.frame(0.0);
+    rt.update(|s, _| s.open_csv_import(false));
+    let outcomes = read_csv_files_job(vec![bad_csv, clean_csv]);
+    rt.update(move |s, _| s.csv_files_read(outcomes));
+    frames(&mut rt, 4);
+    // Confirm the Amex file if needed (it has 3102 in name so it matches directly).
+    rt.click("import/picker/submit");
+    frames(&mut rt, 4);
+    assert!(rt.state.import.open);
+    assert_eq!(rt.state.data.import.draft.as_ref().unwrap().row_error_count(), 1);
+    assert!(node(&rt.accessibility_json(), "import/row-errors-banner").is_some());
+
+    // Save to disk via real book file and reopen in a fresh App (simulating quit & restart).
+    let book_path = dir.0.join("Books").join("Home.json");
+    fs::create_dir_all(book_path.parent().unwrap()).unwrap();
+    let json = serde_json::to_string(&rt.state.data).unwrap();
+    assert!(!json.contains("NOT_A_NUMBER"), "row error must never persist raw cell contents");
+    assert!(!json.contains("SECRET PAYEE LINE"), "unreadable row text must never be stored");
+    let reopened: Data = serde_json::from_str(&json).unwrap();
+
+    let mut rt2 = boxed_runtime(App::new(reopened, Some(store(&dir.0)), day(11, 20)));
+    rt2.frame(0.0);
+    rt2.update(|s, _| {
+        s.navigate(Route::Expenses);
+        s.resume_import_draft().unwrap();
+        s.sync_import_selection();
+    });
+    frames(&mut rt2, 4);
+
+    // Banner, error dialog, and post dialog summary all survive restart.
+    assert_eq!(rt2.state.data.import.draft.as_ref().unwrap().row_error_count(), 1);
+    assert!(node(&rt2.accessibility_json(), "import/row-errors-banner").is_some());
+    rt2.click("import/row-errors-banner/open");
+    frames(&mut rt2, 4);
+    let err_tree = rt2.accessibility_json();
+    assert!(shows_text(&err_tree, "Chase4821_WithBadRow.csv"));
+    assert!(shows_text(&err_tree, "Line 3"));
+    rt2.click("import/errors/done");
+    frames(&mut rt2, 2);
+
+    // Check post dialog shows the unread-row note too after restart.
+    let other = cat(&rt2.state.data, "Other");
+    let ids: Vec<_> = rt2.state.data.import.draft.as_ref().unwrap().rows.iter().map(|r| r.id).collect();
+    for id in ids {
+        let _ = rt2.state.step_import_draft(ReviewAction::SetCategory {
+            row: id,
+            category: other,
+            remember_rule: false,
+        });
+    }
+    frames(&mut rt2, 2);
+    rt2.click("import/footer/review-post");
+    frames(&mut rt2, 4);
+    assert!(shows_text(&rt2.accessibility_json(), "1 row couldn\u{2019}t be read"));
+    rt2.click("import/post/back");
+    frames(&mut rt2, 2);
+
+    // Removing the file with the error removes its errors too.
+    let bad_file_id = rt2.state.data.import.draft.as_ref().unwrap().files[0].id;
+    rt2.update(move |s, _| {
+        s.remove_import_file(bad_file_id).unwrap();
+        s.sync_import_selection();
+    });
+    frames(&mut rt2, 4);
+    assert_eq!(rt2.state.data.import.draft.as_ref().unwrap().row_error_count(), 0);
+    assert!(node(&rt2.accessibility_json(), "import/row-errors-banner").is_none());
+}
+
+#[test]
+fn pays_debt_hidden_on_credit_card_purchase_and_shown_on_checking() {
+    let (app, _) = worked_app(true);
+    let mut rt = boxed_runtime(app);
+    rt.frame(0.0);
+    frames(&mut rt, 4);
+
+    // East Pier Pharmacy (Amex credit card) must NOT show Pays debt.
+    let tree = rt.accessibility_json();
+    assert!(node(&tree, "import/detail/debt-trigger").is_none());
+
+    // Cedar Fiber (Checking): after Add separately, it becomes a checking bill and shows Pays debt.
+    let cedar_id = rt
+        .state
+        .data
+        .import
+        .draft
+        .as_ref()
+        .unwrap()
+        .rows
+        .iter()
+        .find(|r| {
+            rt.state
+                .data
+                .import
+                .draft
+                .as_ref()
+                .unwrap()
+                .parsed(r)
+                .is_some_and(|p| p.original_description == "CEDAR FIBER WEB PAY")
+        })
+        .unwrap()
+        .id;
+    rt.update(move |s, _| {
+        s.select_import_row(cedar_id, true);
+        s.run_import_step(ReviewAction::AddSeparately { row: cedar_id });
+        s.select_import_row(cedar_id, true);
+    });
+    frames(&mut rt, 4);
+    assert!(node(&rt.accessibility_json(), "import/detail/debt-trigger").is_some());
+}

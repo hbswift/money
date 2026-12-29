@@ -43,8 +43,7 @@ pub fn view(
         let table_el = table(s, k, draft, &ids, table_w);
         let detail_el = super::detail::card(s, k, layer, draft, r, false, true)
             .w(side_w)
-            .max_h_full()
-            .scroll(rune::ScrollSpec::default());
+            .max_h_full();
         return row()
             .key("import/transactions")
             .w_full()
@@ -58,10 +57,7 @@ pub fn view(
 
     let table_el = table(s, k, draft, &ids, layout.width);
     let compact = layout.height < 640.0;
-    let detail_el = selected_row.map(|r| {
-        let card = super::detail::card(s, k, layer, draft, r, compact, false);
-        if compact { card.max_h(176.0).scroll(rune::ScrollSpec::default()) } else { card }
-    });
+    let detail_el = selected_row.map(|r| super::detail::card(s, k, layer, draft, r, compact, false));
 
     col()
         .key("import/transactions")
@@ -97,11 +93,11 @@ fn table(s: &App, k: &Kit, draft: &ImportReview, ids: &[ImportRowId], width: f32
     let count = rows.len();
 
     let style = TableStyle {
-        row_height: 44.0,
-        header_height: 32.0,
-        cell_pad: 4.0,
+        row_height: 43.0,
+        header_height: 33.0,
+        cell_pad: 2.0,
         font: k.ty.ui,
-        header_font: theme::body(12.3, 475.0, 18.0),
+        header_font: theme::body(12.5, 475.0, 18.0),
         text: k.c.text_base,
         selected: theme::selected(k),
         rule: k.c.border_weak,
@@ -110,16 +106,19 @@ fn table(s: &App, k: &Kit, draft: &ImportReview, ids: &[ImportRowId], width: f32
 
     let show_account = width >= 760.0;
     let show_category = width >= 580.0;
-    let date_w = if width >= 760.0 { 104.0 } else { 88.0 };
-    let amount_w = if width >= 760.0 { 116.0 } else { 96.0 };
-    let status_w = if width >= 760.0 { 112.0 } else { 98.0 };
+    let date_w = if width >= 760.0 { 110.0 } else { 98.0 };
+    // 10pt trailing pad on Amount + 2pt + 2pt cell_pad + 10pt leading pad on Status = 24pt gutter.
+    const GUTTER_HALF: f32 = 10.0;
+    let amount_w = if width >= 760.0 { 126.0 } else { 108.0 };
+    let status_w = if width >= 760.0 { 124.0 } else { 112.0 };
     let cell_w = s
         .import
         .table
         .column_width("amount")
         .unwrap_or(amount_w)
-        .max(84.0)
-        - 2.0 * style.cell_pad;
+        .max(94.0)
+        - 2.0 * style.cell_pad
+        - GUTTER_HALF;
 
     let kit = k.clone();
     let chosen = theme::selected_inks(k);
@@ -142,7 +141,7 @@ fn table(s: &App, k: &Kit, draft: &ImportReview, ids: &[ImportRowId], width: f32
     )
     .name("Transactions")
     .style(style)
-    .column(TableColumn::new("date", "Date").width(date_w).min(76.0))
+    .column(TableColumn::new("date", "Date").width(date_w).min(86.0))
     .column(TableColumn::new("payee", "Payee").flex(1.4).min(110.0));
 
     if show_account {
@@ -151,10 +150,28 @@ fn table(s: &App, k: &Kit, draft: &ImportReview, ids: &[ImportRowId], width: f32
     if show_category {
         tbl = tbl.column(TableColumn::new("category", "Category").flex(0.75).min(80.0));
     }
+    let header_font = style.header_font;
     tbl = tbl
-        .column(TableColumn::new("amount", "Amount").width(amount_w).min(84.0).align(Align::End))
-        .column(TableColumn::new("status", "Status").width(status_w).min(86.0))
-        .column(TableColumn::new("chev", "").label("Details").width(22.0).min(20.0).resizable(false));
+        .column(TableColumn::new("amount", "Amount").width(amount_w).min(94.0).align(Align::End))
+        .column(TableColumn::new("status", "Status").width(status_w).min(98.0))
+        .column(TableColumn::new("chev", "").label("Details").width(22.0).min(20.0).resizable(false))
+        .header_cell(move |_s, col_id, k| match col_id {
+            "amount" => Some(
+                text("Amount")
+                    .font(header_font)
+                    .color(k.c.text_muted)
+                    .single_line()
+                    .pr(GUTTER_HALF),
+            ),
+            "status" => Some(
+                text("Status")
+                    .font(header_font)
+                    .color(k.c.text_muted)
+                    .single_line()
+                    .pl(GUTTER_HALF),
+            ),
+            _ => None,
+        });
 
     tbl.cell(move |s: &App, i, column| {
         let Some(draft) = s.data.import.draft.as_ref() else { return Cell::text("") };
@@ -169,8 +186,8 @@ fn table(s: &App, k: &Kit, draft: &ImportReview, ids: &[ImportRowId], width: f32
         match column {
             "date" => Cell::el(
                 text(parsed.date.short())
-                    .font(theme::tabular(k.ty.small))
-                    .color(k.c.text_muted)
+                    .font(theme::tabular(k.ty.ui))
+                    .color(ink)
                     .single_line(),
             ),
             "payee" => {
@@ -239,9 +256,9 @@ fn table(s: &App, k: &Kit, draft: &ImportReview, ids: &[ImportRowId], width: f32
                     let mt = if skipped { mt.muted() } else { mt };
                     mt.column(k, cell_w)
                 };
-                Cell::el(el)
+                Cell::el(el.pr(GUTTER_HALF))
             }
-            "status" => Cell::el(status_pill(k, &r.state)),
+            "status" => Cell::el(status_pill(k, &r.state).pl(GUTTER_HALF)),
             _ => Cell::el(
                 row()
                     .w_full()
