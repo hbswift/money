@@ -111,6 +111,7 @@ pub enum SourceAccountSuggestion {
 ///
 /// An account whose known `last_four` digits differ from the file name's digits is never
 /// suggested.
+#[cfg(test)]
 pub fn suggest_source_account(
     accounts: &[SourceAccount],
     handled: &[HandledRow],
@@ -130,9 +131,10 @@ pub fn suggest_source_account(
     )
 }
 
-/// Like [`suggest_source_account`], but when `rows` is empty and `detected` is an unfamiliar
-/// layout, parses `table` using each matching account's saved column mapping so overlapping
-/// handled or open-draft rows still identify the account before Match columns runs.
+/// Suggest which source account a file belongs to, using three pieces of evidence in order.
+/// When `rows` is empty and `detected` is an unfamiliar layout, parses `table` using each
+/// matching account's saved column mapping so overlapping handled or open-draft rows still
+/// identify the account before Match columns runs.
 pub fn suggest_source_account_for_table(
     accounts: &[SourceAccount],
     handled: &[HandledRow],

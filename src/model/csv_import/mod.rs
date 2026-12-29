@@ -60,8 +60,11 @@ pub use state::{
 pub use types::{
     AccountLayout, FileRowError, HandledOutcome, HandledRow, ImportFile, ImportFileId, ImportRowId,
     MerchantRule, RowIdentity, SourceAccount, SourceAccountId, SourceAccountSuggestion,
-    suggest_source_account, suggest_source_account_for_table,
+    suggest_source_account_for_table,
 };
+
+#[cfg(test)]
+pub use types::suggest_source_account;
 
 #[cfg(test)]
 pub use categories::CategorySuggestion;
