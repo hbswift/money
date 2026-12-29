@@ -2,6 +2,7 @@
 //! rules, previously handled rows, and draft helpers on [`Data`].
 
 use std::collections::BTreeMap;
+use std::collections::HashSet;
 
 use serde::Deserialize;
 use serde::Serialize;
@@ -13,19 +14,28 @@ use super::layout::BuiltinLayout;
 use super::layout::ColumnMapping;
 use super::layout::LayoutSignature;
 use super::layout::SourceKind;
+use super::post::PostRecheck;
 use super::review::FileInput;
 use super::review::ImportReview;
+use super::state::InvalidationReason;
+use super::state::ReadyKind;
 use super::state::ReviewContext;
+use super::state::RowBucket;
+use super::state::RowState;
 use super::types::HandledRow;
 use super::types::ImportFileId;
 use super::types::ImportRowId;
 use super::types::MerchantRule;
 use super::types::SourceAccount;
 use super::types::SourceAccountId;
+use crate::model::AccountId;
 use crate::model::CategoryId;
 use crate::model::Data;
 use crate::model::Date;
 use crate::model::payees;
+use crate::model::saved_links;
+use crate::model::saved_links::LinkChange;
+use crate::model::saved_links::LinkKind;
 
 /// Everything a book persists for CSV import: source accounts, saved column mappings, merchant
 /// rules, previously handled rows, and the one open draft if any.
@@ -196,4 +206,148 @@ impl Data {
         self.import.draft = Some(draft);
         result
     }
+
+    /// Saved vs grew `paid_in` entries that posting the open draft's Ready debt-linked bills
+    /// would replace (oldest first, then in book account order), without cloning the book.
+    pub fn import_link_changes(&self) -> Vec<LinkChange> {
+        let Some(draft) = &self.import.draft else { return Vec::new() };
+        if self.paid_in.is_empty() {
+            return Vec::new();
+        }
+        let debt_bills: Vec<(AccountId, Date)> = draft
+            .rows
+            .iter()
+            .filter_map(|r| {
+                if !matches!(r.state, RowState::Ready(ReadyKind::Bill { .. })) {
+                    return None;
+                }
+                Some((r.debt?.account, draft.parsed(r)?.date))
+            })
+            .collect();
+        if debt_bills.is_empty() {
+            return Vec::new();
+        }
+        let order = |a: AccountId| self.accounts.iter().position(|x| x.id == a).unwrap_or(usize::MAX);
+        let mut out = Vec::new();
+        for p in &self.paid_in {
+            let Some(amount) = p.amount else { continue };
+            let (Some(e), Some(l)) = (self.snapshot(p.from), self.snapshot(p.to)) else { continue };
+            if self.snapshot_after(p.from).is_none_or(|s| s.id != p.to)
+                || saved_links::linked(self, p.account, p.from, p.to) != 0
+            {
+                continue;
+            }
+            if debt_bills.iter().any(|&(acc, date)| acc == p.account && e.date <= date && date < l.date) {
+                out.push(LinkChange {
+                    kind: LinkKind::Replaced,
+                    account: p.account,
+                    from: p.from,
+                    to: p.to,
+                    first: e.date,
+                    through: l.date.add_days(-1),
+                    amount,
+                    draft: false,
+                });
+            }
+        }
+        out.sort_by(|a, b| a.first.cmp(&b.first).then_with(|| order(a.account).cmp(&order(b.account))));
+        out
+    }
+
+    /// True when the open draft has a Ready bill linked to `account` dated in `[from, to)`.
+    pub(crate) fn draft_has_debt_bill_in(&self, account: AccountId, from: Date, to: Date) -> bool {
+        let Some(draft) = &self.import.draft else { return false };
+        draft.rows.iter().any(|r| {
+            matches!(r.state, RowState::Ready(ReadyKind::Bill { .. }))
+                && r.debt.is_some_and(|d| d.account == account)
+                && draft.parsed(r).is_some_and(|p| from <= p.date && p.date < to)
+        })
+    }
+
+    /// Re-checks the open draft against the book as it is now. If any row is To review, leaves
+    /// the recomputed draft in place and returns `Err(PostRecheck)` without mutating the book.
+    pub fn recheck_import_draft(&mut self, today: Date) -> Result<(), PostRecheck> {
+        let Some(mut draft) = self.import.draft.take() else { return Ok(()) };
+        let was_not_review: HashSet<ImportRowId> = draft
+            .rows
+            .iter()
+            .filter(|r| r.state.bucket() != RowBucket::ToReview)
+            .map(|r| r.id)
+            .collect();
+        let ctx = self.import_context(today);
+        draft.recompute(&ctx);
+        let recheck = collect_recheck(&draft, &was_not_review);
+        self.import.draft = Some(draft);
+        match recheck {
+            Some(r) => Err(r),
+            None => Ok(()),
+        }
+    }
+}
+
+fn collect_recheck(
+    draft: &ImportReview,
+    was_not_review: &HashSet<ImportRowId>,
+) -> Option<PostRecheck> {
+    let mut to_review = 0usize;
+    let mut invalidated = Vec::new();
+    let mut newly_flagged = Vec::new();
+    for row in &draft.rows {
+        if let RowState::ToReview { changed, .. } = &row.state {
+            to_review += 1;
+            if let Some(why) = *changed {
+                invalidated.push((row.id, why));
+            } else if was_not_review.contains(&row.id) {
+                newly_flagged.push(row.id);
+            }
+        }
+    }
+    (to_review > 0).then(|| {
+        let changes = summarize_recheck(&invalidated, newly_flagged.len(), to_review);
+        PostRecheck { to_review, invalidated, newly_flagged, changes }
+    })
+}
+
+fn summarize_recheck(
+    invalidated: &[(ImportRowId, InvalidationReason)],
+    newly_flagged: usize,
+    to_review: usize,
+) -> Vec<String> {
+    let reasons = [
+        (InvalidationReason::CategoryDeleted, "category was deleted"),
+        (InvalidationReason::CategoryArchived, "category was archived"),
+        (InvalidationReason::MatchedBillDeleted, "matched bill was deleted"),
+        (InvalidationReason::MatchedBillChanged, "matched bill changed"),
+        (InvalidationReason::MatchedBillClaimedByAnotherRow, "matched bill is used by another row"),
+        (InvalidationReason::MatchedReceiptDeleted, "matched receipt was deleted"),
+        (InvalidationReason::MatchedReceiptChanged, "matched receipt changed"),
+        (InvalidationReason::MatchedIncomeClaimedByAnotherRow, "matched income entry is used by another row"),
+        (InvalidationReason::MatchedScheduleGone, "matched scheduled payment is no longer available"),
+        (InvalidationReason::DebtDeleted, "linked debt was deleted"),
+        (InvalidationReason::DebtIneligible, "linked debt can no longer be paid by a bill"),
+        (InvalidationReason::RowNowAlreadyImported, "row was already imported"),
+    ];
+    let mut out = Vec::new();
+    for (reason, phrase) in reasons {
+        let n = invalidated.iter().filter(|(_, r)| *r == reason).count();
+        if n > 0 {
+            if matches!(reason, InvalidationReason::RowNowAlreadyImported) {
+                out.push(if n == 1 { "1 row was already imported.".into() } else { format!("{n} rows were already imported.") });
+            } else {
+                let prefix = if n == 1 { "1 row\u{2019}s".into() } else { format!("{n} rows\u{2019}") };
+                out.push(format!("{prefix} {phrase}."));
+            }
+        }
+    }
+    if newly_flagged > 0 {
+        out.push(if newly_flagged == 1 {
+            "1 row now needs review after changes to the book.".into()
+        } else {
+            format!("{newly_flagged} rows now need review after changes to the book.")
+        });
+    }
+    if out.is_empty() {
+        out.push(if to_review == 1 { "1 row still needs review.".into() } else { format!("{to_review} rows still need review.") });
+    }
+    out
 }

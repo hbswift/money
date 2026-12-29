@@ -103,13 +103,14 @@ pub(crate) fn validate_existing_decisions(
                         .insert(row.id, RowState::Skipped(SkipReason::MatchedExistingReceipt(*rid)));
                 }
             },
-            Some(UserOutcome::UseScheduledIncome { schedule, nominal }) => {
+            Some(UserOutcome::UseScheduledIncome { schedule, nominal, held }) => {
                 validate_scheduled_income(
                     files,
                     row,
                     parsed,
                     *schedule,
                     *nominal,
+                    *held,
                     &receipt_by_origin,
                     ctx,
                     locked_income,
@@ -129,6 +130,7 @@ fn validate_scheduled_income(
     parsed: &ParsedRow,
     schedule: IncomeScheduleId,
     nominal: Date,
+    held: bool,
     receipt_by_origin: &HashMap<ScheduledOrigin, &Receipt>,
     ctx: &ReviewContext<'_>,
     locked_income: &mut HashSet<IncomeCandidateKey>,
@@ -137,9 +139,56 @@ fn validate_scheduled_income(
 ) {
     let origin = ScheduledOrigin { schedule, nominal };
     let income_amt = -parsed.amount;
+    let skey = IncomeCandidateKey::Schedule { schedule, nominal };
+    if held {
+        // Held match must STILL be waiting in Cash flow; if Cash flow answered it meanwhile
+        // (KeepOne, SkipOnce, or RecordBoth), return the row to To review.
+        let cands = collect_income_candidates(
+            files,
+            ctx,
+            parsed.date.add_days(-MATCH_WINDOW_DAYS),
+            parsed.date.add_days(MATCH_WINDOW_DAYS),
+            locked_income,
+        );
+        let held_cand = cands.into_iter().find_map(|c| match c {
+            IncomeCandidate::HeldScheduleMatch { schedule: s, nominal: n, date, source, amount }
+                if s == schedule && n == nominal && amount == income_amt =>
+            {
+                Some((date, source, amount))
+            }
+            _ => None,
+        });
+        let Some((pm_date, pm_source, pm_amount)) = held_cand else {
+            prior_invalidation.insert(row.id, InvalidationReason::MatchedScheduleGone);
+            return;
+        };
+        let key = crate::model::payees::key(&pm_source);
+        let existing_same = !key.is_empty()
+            && ctx.data.receipts.iter().any(|r| {
+                r.date == pm_date
+                    && r.amount == pm_amount
+                    && crate::model::payees::key(&r.source) == key
+                    && !locked_income.contains(&IncomeCandidateKey::Receipt(r.id))
+            });
+        if !existing_same && (pm_date > ctx.today || receipt_by_origin.contains_key(&origin)) {
+            prior_invalidation.insert(row.id, InvalidationReason::MatchedScheduleGone);
+            return;
+        }
+        if locked_income.insert(skey) {
+            let state = if existing_same {
+                RowState::Skipped(SkipReason::SettleHeldSchedule { schedule, nominal })
+            } else {
+                RowState::Ready(ReadyKind::ScheduledIncome { schedule, nominal })
+            };
+            settled.insert(row.id, state);
+        } else {
+            prior_invalidation.insert(row.id, InvalidationReason::MatchedIncomeClaimedByAnotherRow);
+        }
+        return;
+    }
+
     if let Some(&r) = receipt_by_origin.get(&origin) {
         let rkey = IncomeCandidateKey::Receipt(r.id);
-        let skey = IncomeCandidateKey::Schedule { schedule, nominal };
         if r.amount != income_amt || r.date.days_until(parsed.date).abs() > MATCH_WINDOW_DAYS {
             prior_invalidation.insert(row.id, InvalidationReason::MatchedReceiptChanged);
         } else if !locked_income.insert(rkey) {
@@ -150,7 +199,6 @@ fn validate_scheduled_income(
         }
         return;
     }
-    let skey = IncomeCandidateKey::Schedule { schedule, nominal };
     let cands = collect_income_candidates(
         files,
         ctx,
@@ -161,8 +209,7 @@ fn validate_scheduled_income(
     let matches_slot = cands.iter().any(|c| {
         matches!(
             c,
-            IncomeCandidate::HeldScheduleMatch { schedule: s, nominal: n, amount, .. }
-            | IncomeCandidate::UpcomingSchedule { schedule: s, nominal: n, amount, .. }
+            IncomeCandidate::UpcomingSchedule { schedule: s, nominal: n, amount, .. }
                 if *s == schedule && *n == nominal && *amount == income_amt
         )
     });

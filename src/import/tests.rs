@@ -205,7 +205,7 @@ fn worked_example_posts_to_the_cent_survives_quit_and_reimport_adds_nothing() {
     app.step_import_draft(ReviewAction::AddTag { rows: vec![lan], tag: "weekly".into() }).unwrap();
 
     // Post in one edit, then quit straight away.
-    let PostResult::Posted(outcome) = app.post_import_draft().unwrap() else {
+    let PostResult::Posted(outcome) = app.post_import_draft(&[]).unwrap() else {
         panic!("expected successful post");
     };
     assert_eq!(outcome.entries, 7);
@@ -246,7 +246,7 @@ fn worked_example_posts_to_the_cent_survives_quit_and_reimport_adds_nothing() {
     assert_eq!(preview.entries, 0);
     assert_eq!(preview.skipped.duplicate, 13);
     assert!(!preview.can_post());
-    assert_eq!(app.post_import_draft(), Err(ImportError::Post(PostError::NothingToPost)));
+    assert_eq!(app.post_import_draft(&[]), Err(ImportError::Post(PostError::NothingToPost)));
     app.discard_import_draft().unwrap();
 
     // Next day's overlapping Chase file adds only what is new.
@@ -271,7 +271,7 @@ fn worked_example_posts_to_the_cent_survives_quit_and_reimport_adds_nothing() {
         rows: next_rows,
     }])
     .unwrap();
-    let PostResult::Posted(out2) = app.post_import_draft().unwrap() else {
+    let PostResult::Posted(out2) = app.post_import_draft(&[]).unwrap() else {
         panic!("expected post of single new row");
     };
     assert_eq!(out2.entries, 1);
@@ -361,7 +361,7 @@ fn deleted_and_edited_posted_bills_stay_remembered_and_deleted_can_be_added_back
     app.start_or_add_import_draft(vec![FileInput { name: "card.csv".into(), source_account: acct, rows: rows.clone() }]).unwrap();
     let ids: Vec<_> = app.import_draft().unwrap().rows.iter().map(|r| r.id).collect();
     app.step_import_draft(ReviewAction::SetCategoryRows { rows: ids, category: groceries }).unwrap();
-    let PostResult::Posted(out) = app.post_import_draft().unwrap() else { panic!("expected post") };
+    let PostResult::Posted(out) = app.post_import_draft(&[]).unwrap() else { panic!("expected post") };
     assert_eq!(out.created_bills.len(), 2);
     let (b1, b2) = (out.created_bills[0], out.created_bills[1]);
 
@@ -378,7 +378,7 @@ fn deleted_and_edited_posted_bills_stay_remembered_and_deleted_can_be_added_back
     assert!(matches!(draft.rows[1].state, RowState::Skipped(SkipReason::AlreadyImported { .. })));
     let r2 = draft.rows[1].id;
     app.step_import_draft(ReviewAction::AddSkippedAsBill { row: r2, category: Some(groceries) }).unwrap();
-    let PostResult::Posted(out2) = app.post_import_draft().unwrap() else { panic!("expected add-back post") };
+    let PostResult::Posted(out2) = app.post_import_draft(&[]).unwrap() else { panic!("expected add-back post") };
     assert_eq!(out2.bills, 1);
     assert_eq!(out2.bills_total, cents(2510));
     assert_eq!(app.data.bills.len(), 2);
@@ -425,7 +425,9 @@ fn scheduled_paycheck_matched_in_import_counts_once_and_debt_link_replaces_paid_
     app.step_import_draft(ReviewAction::SetCategory { row: mort_row, category: housing, remember_rule: false }).unwrap();
     app.step_import_draft(ReviewAction::SetDebt { row: mort_row, debt: Some(mortgage) }).unwrap();
 
-    let PostResult::Posted(out) = app.post_import_draft().unwrap() else { panic!("expected post") };
+    let links = app.import_link_changes();
+    assert_eq!(links.len(), 1);
+    let PostResult::Posted(out) = app.post_import_draft(&links).unwrap() else { panic!("expected post") };
     assert_eq!(out.receipts, 0, "upcoming schedule leaves recording to the schedule");
     assert_eq!(out.bills, 1);
     assert_eq!(out.replaced_paid_in, 1, "linked debt bill replaces hand-typed paid_in amount");

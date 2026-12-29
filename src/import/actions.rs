@@ -9,6 +9,7 @@ use crate::model::csv_import::{
     PostResult, ReviewAction, SourceAccountId, SourceKind, StepOutcome,
 };
 use crate::model::payees;
+use crate::model::saved_links::{self, LinkChange, LinkKind};
 
 impl App {
     /// Refuses any CSV import mutation while there is no open, unlocked, writable, idle book.
@@ -217,30 +218,80 @@ impl App {
         Ok(true)
     }
 
+    /// Saved vs grew entries (saved `paid_in` plus any open Money in and out typed amounts) that
+    /// posting the open draft would replace, for confirmation before calling [`App::post_import_draft`].
+    pub fn import_link_changes(&self) -> Vec<LinkChange> {
+        self.import_link_changes_split().1
+    }
+
+    fn import_link_changes_split(&self) -> (Vec<LinkChange>, Vec<LinkChange>) {
+        let data_links = self.data.import_link_changes();
+        let mut app_links = data_links.clone();
+        if let Some(f) = &self.networth.saved
+            && let (Some(e), Some(l)) = (self.data.snapshot(f.from), self.data.snapshot(f.to))
+            && self.data.snapshot_after(f.from).is_some_and(|s| s.id == f.to)
+        {
+            let sym = self.symbol();
+            let order = |a| self.data.accounts.iter().position(|x| x.id == a).unwrap_or(usize::MAX);
+            for ln in &f.lines {
+                let Ok(typed) = ln.draft.parse(sym, true) else { continue };
+                if ln.draft.edit.text.trim().is_empty() {
+                    continue;
+                }
+                if saved_links::linked(&self.data, ln.account, f.from, f.to) != 0
+                    || !self.data.draft_has_debt_bill_in(ln.account, e.date, l.date)
+                {
+                    continue;
+                }
+                app_links.retain(|c| !(c.account == ln.account && c.from == f.from && c.to == f.to));
+                app_links.push(LinkChange {
+                    kind: LinkKind::Replaced,
+                    account: ln.account,
+                    from: f.from,
+                    to: f.to,
+                    first: e.date,
+                    through: l.date.add_days(-1),
+                    amount: typed,
+                    draft: true,
+                });
+            }
+            app_links.sort_by(|a, b| a.first.cmp(&b.first).then_with(|| order(a.account).cmp(&order(b.account))));
+        }
+        (data_links, app_links)
+    }
+
     /// Posts the open draft in one [`App::edit`] (decision 15): rechecks against the current
     /// book first; if anything changed, applies nothing and returns [`PostResult::NeedsReview`].
-    pub fn post_import_draft(&mut self) -> Result<PostResult, ImportError> {
+    /// If posting would replace Saved vs grew entries that differ from `agreed_links`, applies
+    /// nothing and returns [`PostResult::NeedsLinkAgreement`].
+    pub fn post_import_draft(
+        &mut self,
+        agreed_links: &[LinkChange],
+    ) -> Result<PostResult, ImportError> {
         self.import_writable()?;
         if self.data.import.draft.is_none() {
             return Err(ImportError::NoDraft);
         }
         let today = self.today;
+        if let Err(recheck) = self.data.recheck_import_draft(today) {
+            self.import.recheck = Some(recheck.clone());
+            return Ok(PostResult::NeedsReview(recheck));
+        }
+        let (data_links, app_links) = self.import_link_changes_split();
+        if app_links != agreed_links {
+            return Ok(PostResult::NeedsLinkAgreement(app_links));
+        }
         let was_dirty = self.is_dirty();
-        let result = self.edit(|d| d.post_import_draft(today));
+        let result = self.edit(|d| d.apply_checked_import_draft(today, &data_links));
         match result {
-            Ok(PostResult::Posted(outcome)) => {
+            Ok(mut outcome) => {
+                self.clear_replaced_drafts(&app_links);
+                outcome.replaced_paid_in = app_links.len();
                 self.import.open = false;
                 self.import.recheck = None;
                 self.import.last_post = Some(outcome.clone());
                 self.settle_loan_reviews();
                 Ok(PostResult::Posted(outcome))
-            }
-            Ok(PostResult::NeedsReview(recheck)) => {
-                if !was_dirty {
-                    self.mark_clean();
-                }
-                self.import.recheck = Some(recheck.clone());
-                Ok(PostResult::NeedsReview(recheck))
             }
             Err(err) => {
                 if !was_dirty {

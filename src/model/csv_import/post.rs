@@ -1,5 +1,6 @@
 //! Atomic, all-or-nothing CSV import posting on [`Data`] (brief decision 15).
 
+use std::collections::HashMap;
 use std::collections::HashSet;
 use std::fmt;
 
@@ -8,7 +9,6 @@ use super::preview::SkippedBreakdown;
 use super::review::ImportReview;
 use super::state::InvalidationReason;
 use super::state::ReadyKind;
-use super::state::RowBucket;
 use super::state::RowState;
 use super::state::SkipReason;
 use super::types::HandledOutcome;
@@ -16,24 +16,31 @@ use super::types::HandledRow;
 use super::types::ImportRowId;
 use super::types::MerchantRule;
 use super::types::RowIdentity;
+use super::types::SourceAccountId;
 use crate::model::BillId;
 use crate::model::Data;
 use crate::model::Date;
+use crate::model::IncomeScheduleId;
 use crate::model::MAX_CENTS;
 use crate::model::Money;
 use crate::model::ReceiptId;
 use crate::model::expenses::BillInput;
 use crate::model::income::ReceiptInput;
-use crate::model::saved_links;
+use crate::model::saved_links::LinkChange;
+use crate::model::schedules::ScheduledOrigin;
+use crate::model::schedules_due::PendingResolution;
 use crate::model::tags;
 
 /// Result of attempting to post the book's open CSV import draft.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PostResult {
-    /// Recheck passed and all entries, rules and handled rows were applied in one step.
+    /// Recheck passed, any Saved vs grew link changes were agreed to, and everything was applied.
     Posted(PostOutcome),
     /// Rechecking against the current book left rows in To review; nothing was applied.
     NeedsReview(PostRecheck),
+    /// Posting would replace Saved vs grew typed/saved amounts that have not been agreed to yet
+    /// (or changed since the confirmation was shown); nothing was applied.
+    NeedsLinkAgreement(Vec<LinkChange>),
 }
 
 /// Counts and created ids returned after a successful post.
@@ -92,44 +99,39 @@ impl fmt::Display for PostError {
 impl std::error::Error for PostError {}
 
 impl Data {
-    /// Re-checks the open draft against the book as it is now. If any row is To review, leaves
-    /// the recomputed draft in place and returns `Err(PostRecheck)` without mutating the book.
-    pub fn recheck_import_draft(&mut self, today: Date) -> Result<(), PostRecheck> {
-        let Some(mut draft) = self.import.draft.take() else {
-            return Ok(());
-        };
-        let was_not_review: HashSet<ImportRowId> = draft
-            .rows
-            .iter()
-            .filter(|r| r.state.bucket() != RowBucket::ToReview)
-            .map(|r| r.id)
-            .collect();
-        let ctx = self.import_context(today);
-        draft.recompute(&ctx);
-        let recheck = collect_recheck(&draft, &was_not_review);
-        self.import.draft = Some(draft);
-        match recheck {
-            Some(r) => Err(r),
-            None => Ok(()),
-        }
-    }
-
     /// Posts the open CSV import draft all or nothing (brief decision 15).
     ///
     /// 1. Re-checks every row against the book as it is now; if anything changed and returned
     ///    rows to To review, applies nothing and returns [`PostResult::NeedsReview`].
-    /// 2. Validates every Ready bill, refund, and receipt using the manual forms' rules before
-    ///    mutating the book.
-    /// 3. Applies bills, refunds, debt-link adjustments, receipts, accepted rules, and handled
-    ///    rows together and removes the draft. Net worth snapshots are never touched.
-    pub fn post_import_draft(&mut self, today: Date) -> Result<PostResult, PostError> {
+    /// 2. Compares the Saved vs grew [`LinkChange`]s this post would cause against `agreed_links`;
+    ///    if they differ, applies nothing and returns [`PostResult::NeedsLinkAgreement`].
+    /// 3. Validates every Ready bill, refund, receipt, and held schedule settlement before
+    ///    mutating the book, then applies them all in one step and removes the draft.
+    pub fn post_import_draft(
+        &mut self,
+        today: Date,
+        agreed_links: &[LinkChange],
+    ) -> Result<PostResult, PostError> {
         if self.import.draft.is_none() {
             return Err(PostError::NoDraft);
         }
         if let Err(recheck) = self.recheck_import_draft(today) {
             return Ok(PostResult::NeedsReview(recheck));
         }
+        let links = self.import_link_changes();
+        if links != agreed_links {
+            return Ok(PostResult::NeedsLinkAgreement(links));
+        }
+        self.apply_checked_import_draft(today, &links).map(PostResult::Posted)
+    }
 
+    /// Applies an already rechecked and link-agreed draft in one mutation (no duplicate recheck
+    /// or link comparison, and no whole-book clone).
+    pub(crate) fn apply_checked_import_draft(
+        &mut self,
+        today: Date,
+        links: &[LinkChange],
+    ) -> Result<PostOutcome, PostError> {
         let Some(draft) = self.import.draft.take() else {
             return Err(PostError::NoDraft);
         };
@@ -141,46 +143,56 @@ impl Data {
             }
         };
 
-        let before_links =
-            (prepared.has_debt_bills && !self.paid_in.is_empty()).then(|| self.clone());
-
         let mut created_bills = Vec::with_capacity(prepared.bills.len());
-        let mut new_handled = Vec::with_capacity(
-            prepared.bills.len() + prepared.receipts.len() + prepared.skipped_handled.len(),
+        let mut handled_updates: Vec<(RowIdentity, usize, HandledOutcome)> = Vec::with_capacity(
+            prepared.bills.len()
+                + prepared.receipts.len()
+                + prepared.held_schedules.len()
+                + prepared.skipped_handled.len(),
         );
-        for (identity, input) in prepared.bills {
+
+        for (identity, occurrence, input) in prepared.bills {
             let id = self.add_bill(input);
             created_bills.push(id);
-            new_handled.push(HandledRow::new(identity, HandledOutcome::Bill(id), today));
+            handled_updates.push((identity, occurrence, HandledOutcome::Bill(id)));
         }
-        let replaced_paid_in = if let Some(before) = before_links {
-            let links = saved_links::link_changes(&before, self);
-            let count = links.len();
-            self.resolve_link_changes(&links);
-            count
-        } else {
-            0
-        };
+        let replaced_paid_in = links.len();
+        if !links.is_empty() {
+            self.resolve_link_changes(links);
+        }
 
         let mut created_receipts = Vec::with_capacity(prepared.receipts.len());
-        for (identity, input) in prepared.receipts {
+        for (identity, occurrence, input) in prepared.receipts {
             let id = self.add_receipt(input);
             created_receipts.push(id);
-            new_handled.push(HandledRow::new(identity, HandledOutcome::Receipt(id), today));
+            handled_updates.push((identity, occurrence, HandledOutcome::Receipt(id)));
         }
-        for (identity, outcome) in prepared.skipped_handled {
-            new_handled.push(HandledRow::new(identity, outcome, today));
+
+        for (identity, occurrence, schedule, nominal, resolution) in prepared.held_schedules {
+            let created = self.resolve_pending_match(schedule, nominal, resolution, today).flatten();
+            let outcome = match created {
+                Some(rid) => {
+                    created_receipts.push(rid);
+                    HandledOutcome::Receipt(rid)
+                }
+                None => HandledOutcome::ScheduledIncome { schedule, nominal },
+            };
+            handled_updates.push((identity, occurrence, outcome));
+        }
+
+        for (identity, occurrence, outcome) in prepared.skipped_handled {
+            handled_updates.push((identity, occurrence, outcome));
         }
 
         let rules_saved = prepared.rules.len();
         for rule in prepared.rules {
             self.upsert_merchant_rule(&rule.key, &rule.payee, rule.category);
         }
-        let handled_recorded = new_handled.len();
-        self.import.handled.extend(new_handled);
+        let handled_recorded = handled_updates.len();
+        record_handled_updates(&mut self.import.handled, handled_updates, today);
 
         let p = prepared.preview;
-        Ok(PostResult::Posted(PostOutcome {
+        Ok(PostOutcome {
             bills: p.bills,
             bills_total: p.bills_total,
             refunds: p.refunds,
@@ -195,17 +207,52 @@ impl Data {
             created_bills,
             created_receipts,
             replaced_paid_in,
-        }))
+        })
+    }
+}
+
+/// Replaces the `occurrence`-th pre-existing handled row for an identity when `occurrence < prior`,
+/// or appends a new handled row otherwise, keeping the count per identity equal to the number of
+/// distinct statement rows seen.
+fn record_handled_updates(
+    handled: &mut Vec<HandledRow>,
+    updates: Vec<(RowIdentity, usize, HandledOutcome)>,
+    today: Date,
+) {
+    let needed_slots: HashSet<(SourceAccountId, Date, Money)> =
+        updates.iter().map(|(id, _, _)| (id.source_account, id.date, id.amount)).collect();
+    let mut prior_by_id: HashMap<RowIdentity, Vec<usize>> = HashMap::new();
+    for (idx, h) in handled.iter().enumerate() {
+        if needed_slots.contains(&(h.source_account, h.date, h.amount)) {
+            let key = RowIdentity {
+                source_account: h.source_account,
+                date: h.date,
+                amount: h.amount,
+                description: h.description.clone(),
+            };
+            prior_by_id.entry(key).or_default().push(idx);
+        }
+    }
+    for list in prior_by_id.values_mut() {
+        list.sort_by_key(|&idx| (handled[idx].handled_on, idx));
+    }
+    for (identity, occurrence, outcome) in updates {
+        if let Some(&slot_idx) = prior_by_id.get(&identity).and_then(|v| v.get(occurrence)) {
+            handled[slot_idx].outcome = outcome;
+            handled[slot_idx].handled_on = today;
+        } else {
+            handled.push(HandledRow::new(identity, outcome, today));
+        }
     }
 }
 
 struct PreparedPost {
-    bills: Vec<(RowIdentity, BillInput)>,
-    receipts: Vec<(RowIdentity, ReceiptInput)>,
-    skipped_handled: Vec<(RowIdentity, HandledOutcome)>,
+    bills: Vec<(RowIdentity, usize, BillInput)>,
+    receipts: Vec<(RowIdentity, usize, ReceiptInput)>,
+    held_schedules: Vec<(RowIdentity, usize, IncomeScheduleId, Date, PendingResolution)>,
+    skipped_handled: Vec<(RowIdentity, usize, HandledOutcome)>,
     rules: Vec<MerchantRule>,
     preview: PostingPreview,
-    has_debt_bills: bool,
 }
 
 fn prepare_post(data: &Data, draft: &ImportReview, today: Date) -> Result<PreparedPost, PostError> {
@@ -216,32 +263,29 @@ fn prepare_post(data: &Data, draft: &ImportReview, today: Date) -> Result<Prepar
     }
 
     let payable_debts: HashSet<_> = data.payable_debts().into_iter().map(|a| a.id).collect();
+    let dup_schedules = data.duplicate_schedule_ids();
+    let existing_origins: HashSet<ScheduledOrigin> =
+        data.receipts.iter().filter_map(|r| r.scheduled_origin).collect();
     let mut bills = Vec::new();
     let mut receipts = Vec::new();
+    let mut held_schedules = Vec::new();
     let mut skipped_handled = Vec::new();
-    let mut has_debt_bills = false;
 
     for row in &draft.rows {
-        let Some(parsed) = draft.parsed(row) else {
-            return Err(PostError::InvalidRow);
-        };
+        let Some(parsed) = draft.parsed(row) else { return Err(PostError::InvalidRow) };
         let identity = RowIdentity::from_parsed(row.source_account, parsed);
+        let occ = row.occurrence;
         match &row.state {
             RowState::Ready(ReadyKind::Bill { category, .. }) => {
-                if !data.category(*category).is_some_and(|c| !c.archived) {
-                    return Err(PostError::InvalidRow);
-                }
-                if parsed.amount.is_zero() || parsed.amount.cents().abs() > MAX_CENTS {
+                if !data.category(*category).is_some_and(|c| !c.archived)
+                    || parsed.amount.is_zero()
+                    || parsed.amount.cents().abs() > MAX_CENTS
+                {
                     return Err(PostError::InvalidRow);
                 }
                 let debt = match row.debt {
-                    Some(link) => {
-                        if !payable_debts.contains(&link.account) {
-                            return Err(PostError::InvalidRow);
-                        }
-                        has_debt_bills = true;
-                        Some(link.account)
-                    }
+                    Some(link) if payable_debts.contains(&link.account) => Some(link.account),
+                    Some(_) => return Err(PostError::InvalidRow),
                     None => None,
                 };
                 let mut clean_tags = Vec::new();
@@ -255,6 +299,7 @@ fn prepare_post(data: &Data, draft: &ImportReview, today: Date) -> Result<Prepar
                 }
                 bills.push((
                     identity,
+                    occ,
                     BillInput {
                         date: parsed.date,
                         category: *category,
@@ -276,6 +321,7 @@ fn prepare_post(data: &Data, draft: &ImportReview, today: Date) -> Result<Prepar
                 }
                 receipts.push((
                     identity,
+                    occ,
                     ReceiptInput {
                         date: parsed.date,
                         amount,
@@ -284,20 +330,29 @@ fn prepare_post(data: &Data, draft: &ImportReview, today: Date) -> Result<Prepar
                     },
                 ));
             }
+            RowState::Ready(ReadyKind::ScheduledIncome { schedule, nominal }) => {
+                validate_held_slot(data, &dup_schedules, *schedule, *nominal, -parsed.amount, true, today, &existing_origins)?;
+                held_schedules.push((identity, occ, *schedule, *nominal, PendingResolution::RecordBoth));
+            }
+            RowState::Skipped(SkipReason::SettleHeldSchedule { schedule, nominal }) => {
+                validate_held_slot(data, &dup_schedules, *schedule, *nominal, -parsed.amount, false, today, &existing_origins)?;
+                held_schedules.push((identity, occ, *schedule, *nominal, PendingResolution::KeepOne));
+            }
             RowState::Skipped(SkipReason::MatchedExistingBill(bid)) => {
-                skipped_handled.push((identity, HandledOutcome::ExistingBill(*bid)));
+                skipped_handled.push((identity, occ, HandledOutcome::ExistingBill(*bid)));
             }
             RowState::Skipped(SkipReason::MatchedExistingReceipt(rid)) => {
-                skipped_handled.push((identity, HandledOutcome::ExistingReceipt(*rid)));
+                skipped_handled.push((identity, occ, HandledOutcome::ExistingReceipt(*rid)));
             }
             RowState::Skipped(SkipReason::MatchedScheduledIncome { schedule, nominal }) => {
                 skipped_handled.push((
                     identity,
+                    occ,
                     HandledOutcome::ScheduledIncome { schedule: *schedule, nominal: *nominal },
                 ));
             }
             RowState::Skipped(SkipReason::Transfer { .. } | SkipReason::UserSkipped) => {
-                skipped_handled.push((identity, HandledOutcome::Skipped));
+                skipped_handled.push((identity, occ, HandledOutcome::Skipped));
             }
             RowState::Skipped(SkipReason::AlreadyImported { .. } | SkipReason::ZeroAmount) => {}
             RowState::ToReview { .. } => return Err(PostError::InvalidRow),
@@ -305,90 +360,39 @@ fn prepare_post(data: &Data, draft: &ImportReview, today: Date) -> Result<Prepar
     }
 
     let rules = draft.effective_pending_rules(&ctx);
-    Ok(PreparedPost { bills, receipts, skipped_handled, rules, preview, has_debt_bills })
+    Ok(PreparedPost { bills, receipts, held_schedules, skipped_handled, rules, preview })
 }
 
-fn collect_recheck(
-    draft: &ImportReview,
-    was_not_review: &HashSet<ImportRowId>,
-) -> Option<PostRecheck> {
-    let mut to_review = 0usize;
-    let mut invalidated = Vec::new();
-    let mut newly_flagged = Vec::new();
-
-    for row in &draft.rows {
-        if let RowState::ToReview { changed, .. } = &row.state {
-            to_review += 1;
-            if let Some(why) = *changed {
-                invalidated.push((row.id, why));
-            } else if was_not_review.contains(&row.id) {
-                newly_flagged.push(row.id);
-            }
+#[allow(clippy::too_many_arguments)]
+fn validate_held_slot(
+    data: &Data,
+    dup_schedules: &HashSet<IncomeScheduleId>,
+    schedule: IncomeScheduleId,
+    nominal: Date,
+    amount: Money,
+    record: bool,
+    today: Date,
+    existing_origins: &HashSet<ScheduledOrigin>,
+) -> Result<(), PostError> {
+    if dup_schedules.contains(&schedule) {
+        return Err(PostError::InvalidRow);
+    }
+    let Some(sc) = data.income_schedule(schedule).filter(|s| s.is_valid()) else {
+        return Err(PostError::InvalidRow);
+    };
+    let Some(pm) = sc.pending_matches.iter().find(|m| m.nominal == nominal) else {
+        return Err(PostError::InvalidRow);
+    };
+    if pm.amount != amount || !pm.amount.is_positive() || pm.source.trim().is_empty() {
+        return Err(PostError::InvalidRow);
+    }
+    if record {
+        if pm.date > today {
+            return Err(PostError::FutureReceiptDate);
+        }
+        if existing_origins.contains(&ScheduledOrigin { schedule, nominal }) {
+            return Err(PostError::InvalidRow);
         }
     }
-    if to_review == 0 {
-        return None;
-    }
-
-    let changes = summarize_recheck(&invalidated, newly_flagged.len(), to_review);
-    Some(PostRecheck { to_review, invalidated, newly_flagged, changes })
-}
-
-fn summarize_recheck(
-    invalidated: &[(ImportRowId, InvalidationReason)],
-    newly_flagged: usize,
-    to_review: usize,
-) -> Vec<String> {
-    let reasons = [
-        (InvalidationReason::CategoryDeleted, "category was deleted"),
-        (InvalidationReason::CategoryArchived, "category was archived"),
-        (InvalidationReason::MatchedBillDeleted, "matched bill was deleted"),
-        (InvalidationReason::MatchedBillChanged, "matched bill changed"),
-        (InvalidationReason::MatchedBillClaimedByAnotherRow, "matched bill is used by another row"),
-        (InvalidationReason::MatchedReceiptDeleted, "matched receipt was deleted"),
-        (InvalidationReason::MatchedReceiptChanged, "matched receipt changed"),
-        (
-            InvalidationReason::MatchedIncomeClaimedByAnotherRow,
-            "matched income entry is used by another row",
-        ),
-        (InvalidationReason::MatchedScheduleGone, "matched scheduled payment is no longer available"),
-        (InvalidationReason::DebtDeleted, "linked debt was deleted"),
-        (InvalidationReason::DebtIneligible, "linked debt can no longer be paid by a bill"),
-        (InvalidationReason::RowNowAlreadyImported, "row was already imported"),
-    ];
-    let mut out = Vec::new();
-    for (reason, phrase) in reasons {
-        let n = invalidated.iter().filter(|(_, r)| *r == reason).count();
-        if n > 0 {
-            if matches!(reason, InvalidationReason::RowNowAlreadyImported) {
-                let s = if n == 1 {
-                    "1 row was already imported.".to_owned()
-                } else {
-                    format!("{n} rows were already imported.")
-                };
-                out.push(s);
-            } else {
-                let prefix =
-                    if n == 1 { "1 row\u{2019}s".to_owned() } else { format!("{n} rows\u{2019}") };
-                out.push(format!("{prefix} {phrase}."));
-            }
-        }
-    }
-    if newly_flagged > 0 {
-        let s = if newly_flagged == 1 {
-            "1 row now needs review after changes to the book.".to_owned()
-        } else {
-            format!("{newly_flagged} rows now need review after changes to the book.")
-        };
-        out.push(s);
-    }
-    if out.is_empty() {
-        let s = if to_review == 1 {
-            "1 row still needs review.".to_owned()
-        } else {
-            format!("{to_review} rows still need review.")
-        };
-        out.push(s);
-    }
-    out
+    Ok(())
 }

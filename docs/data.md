@@ -332,12 +332,19 @@ The rules themselves are in [AGENTS.md](../AGENTS.md), under "Data rules".
     categories, bills, debts, receipts, or schedules); `Data::rename_tag` and `Data::delete_tag`
     also update draft tags while `Data::tags` and `Data::tag_total` never count drafts. Posting
     (`Data::post_import_draft` through `App::post_import_draft`) runs in one `App::edit`,
-    re-checking against the current book and validating every bill, refund, tag, debt link, and
-    receipt before mutating anything; on any change it leaves the book untouched and returns the
-    affected rows to To review with privacy-safe summary lines, and on success applies bills,
-    refunds, Saved vs grew `paid_in` link replacements, receipts (leaving matched upcoming
-    schedules to record themselves once), accepted rules, and handled rows while removing the
-    draft and never touching Net worth snapshots.
+    re-checking against the current book and verifying the Saved vs grew `LinkChange`s the
+    person agreed to (`Data::import_link_changes` / `App::import_link_changes`, computed once
+    without cloning the book) plus validating every bill, refund, tag, debt link, receipt, and
+    held schedule match before mutating anything; on any book change or unagreed link change it
+    leaves the book untouched and returns `NeedsReview` or `NeedsLinkAgreement`. On success it
+    applies bills, refunds, agreed Saved vs grew `paid_in` link replacements (and clears open
+    Money in and out drafts for replaced pairs), receipts, held schedule settlements via
+    `Data::resolve_pending_match` (`KeepOne` when a same-date/source/amount receipt already
+    exists, `RecordBoth` otherwise, counted in both `PostingPreview` and `PostOutcome`, while
+    upcoming schedules are left to record themselves once), accepted rules, and handled rows
+    (replacing an existing occurrence in place when a previously handled row is added back so
+    the handled count per identity always equals the distinct statement rows seen), while
+    removing the draft and never touching Net worth snapshots.
 - A new file holds the 13 default categories and the three default scenarios (each with a
   `ScenarioPreset`, which supplies rates for accounts the user hasn't configured:
   `Scenario::assumption(&account)`). Rates are basis points (`annual_rate_bp: 725` = 7.25%).
