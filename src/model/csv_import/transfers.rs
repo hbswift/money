@@ -36,7 +36,10 @@ pub(crate) fn match_transfers(
             && !is_transfer_or_payment(parsed.statement_kind);
         if !eligible.contains(&row.id)
             || parsed.amount.is_zero()
-            || matches!(parsed.statement_kind, StatementKind::Purchase | StatementKind::Refund)
+            || matches!(
+                parsed.statement_kind,
+                StatementKind::Purchase | StatementKind::Refund | StatementKind::Check
+            )
             || unmarked_card_charge
         {
             continue;

@@ -332,12 +332,12 @@ impl<'a> CategoryIndex<'a> {
 }
 
 fn is_payment_service(merchant_key: &str) -> bool {
-    matches!(merchant_key, "venmo" | "paypal" | "zelle" | "cash app" | "cashapp")
-        || merchant_key.starts_with("venmo ")
-        || merchant_key.starts_with("paypal ")
-        || merchant_key.starts_with("zelle ")
-        || merchant_key.starts_with("cash app ")
-        || merchant_key.starts_with("cashapp ")
+    const SERVICES: &[&str] = &["venmo", "paypal", "zelle", "cash app", "cashapp"];
+    SERVICES.iter().any(|&svc| {
+        merchant_key
+            .strip_prefix(svc)
+            .is_some_and(|rest| rest.chars().next().is_none_or(|c| !c.is_alphanumeric()))
+    })
 }
 
 fn is_vague_bank_category(key: &str) -> bool {
