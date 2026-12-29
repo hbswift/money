@@ -33,6 +33,23 @@ pub enum IncomeCandidateKey {
     },
 }
 
+/// User's explicit Pays-debt choice on a row, kept apart from history suggestions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DebtDecision {
+    /// User explicitly linked this payable debt.
+    Set(AccountId),
+    /// User explicitly cleared a suggested debt so recomputing does not re-apply it.
+    Cleared,
+}
+
+/// Resolved Pays-debt link on a row, distinguishing a history suggestion from a user choice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DebtLink {
+    pub account: AccountId,
+    /// True when suggested from consistent past bills; false when chosen by the user.
+    pub suggested: bool,
+}
+
 /// What the user explicitly decided on a row, kept apart from Money's computed classification.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RowDecision {
@@ -56,9 +73,9 @@ pub struct RowDecision {
     /// Optional tags on purchases and refunds (never on income).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tags: Vec<String>,
-    /// Optional "Pays debt" link on a bill (eligible per `model::loans`).
+    /// Explicit Pays-debt choice (set or cleared); `None` lets Money suggest from past bills.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub debt: Option<AccountId>,
+    pub debt: Option<DebtDecision>,
 }
 
 /// Explicit disposition chosen by the user for a single row.
@@ -176,39 +193,6 @@ impl IncomeCandidate {
     }
 }
 
-/// Underlying review situation when a prior user decision no longer holds.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum ReviewFallback {
-    NeedsCategory {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        hint: Option<CategoryId>,
-    },
-    ConflictingHistory {
-        categories: Vec<CategoryId>,
-    },
-    UnclearTransfer,
-    PossibleDuplicate {
-        candidates: Vec<BillCandidate>,
-    },
-    Deposit {
-        matches: Vec<IncomeCandidate>,
-    },
-}
-
-impl ReviewFallback {
-    pub fn label(&self) -> &'static str {
-        match self {
-            ReviewFallback::PossibleDuplicate { .. } => "Compare",
-            ReviewFallback::Deposit { matches } => {
-                if matches.is_empty() { "Income?" } else { "Compare" }
-            }
-            ReviewFallback::NeedsCategory { .. }
-            | ReviewFallback::ConflictingHistory { .. }
-            | ReviewFallback::UnclearTransfer => "Confirm",
-        }
-    }
-}
-
 /// Why a prior user decision was returned to To review during recomputation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum InvalidationReason {
@@ -243,10 +227,6 @@ pub enum ReviewReason {
     Deposit {
         matches: Vec<IncomeCandidate>,
     },
-    Invalidated {
-        why: InvalidationReason,
-        fallback: Box<ReviewFallback>,
-    },
 }
 
 /// Why a row is excluded from posting.
@@ -276,7 +256,11 @@ pub enum SkipReason {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RowState {
     Ready(ReadyKind),
-    ToReview(ReviewReason),
+    ToReview {
+        reason: ReviewReason,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        changed: Option<InvalidationReason>,
+    },
     Skipped(SkipReason),
 }
 
@@ -284,7 +268,7 @@ impl RowState {
     pub fn bucket(&self) -> RowBucket {
         match self {
             RowState::Ready(_) => RowBucket::Ready,
-            RowState::ToReview(_) => RowBucket::ToReview,
+            RowState::ToReview { .. } => RowBucket::ToReview,
             RowState::Skipped(_) => RowBucket::Skipped,
         }
     }
@@ -300,16 +284,17 @@ impl RowState {
                 None => "Ready",
             },
             RowState::Ready(ReadyKind::Income) => "Ready",
-            RowState::ToReview(ReviewReason::PossibleDuplicate { .. }) => "Compare",
-            RowState::ToReview(ReviewReason::Deposit { matches }) => {
+            RowState::ToReview { reason: ReviewReason::PossibleDuplicate { .. }, .. } => "Compare",
+            RowState::ToReview { reason: ReviewReason::Deposit { matches }, .. } => {
                 if matches.is_empty() { "Income?" } else { "Compare" }
             }
-            RowState::ToReview(
-                ReviewReason::NeedsCategory { .. }
-                | ReviewReason::ConflictingHistory { .. }
-                | ReviewReason::UnclearTransfer,
-            ) => "Confirm",
-            RowState::ToReview(ReviewReason::Invalidated { fallback, .. }) => fallback.label(),
+            RowState::ToReview {
+                reason:
+                    ReviewReason::NeedsCategory { .. }
+                    | ReviewReason::ConflictingHistory { .. }
+                    | ReviewReason::UnclearTransfer,
+                ..
+            } => "Confirm",
             RowState::Skipped(SkipReason::AlreadyImported { .. }) => "Duplicate",
             RowState::Skipped(SkipReason::Transfer { .. }) => "Transfer",
             RowState::Skipped(
@@ -340,6 +325,9 @@ pub struct ReviewRow {
     pub occurrence: usize,
     pub parsed: ParsedRow,
     pub state: RowState,
+    /// Resolved Pays-debt link (either suggested from past bills or explicitly chosen).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub debt: Option<DebtLink>,
     #[serde(default)]
     pub decision: RowDecision,
 }
@@ -354,15 +342,11 @@ impl ReviewRow {
     }
 
     pub fn is_income_row(&self) -> bool {
-        match &self.state {
-            RowState::Ready(ReadyKind::Income) | RowState::ToReview(ReviewReason::Deposit { .. }) => {
-                true
-            }
-            RowState::ToReview(ReviewReason::Invalidated { fallback, .. }) => {
-                matches!(fallback.as_ref(), ReviewFallback::Deposit { .. })
-            }
-            _ => false,
-        }
+        matches!(
+            self.state,
+            RowState::Ready(ReadyKind::Income)
+                | RowState::ToReview { reason: ReviewReason::Deposit { .. }, .. }
+        )
     }
 
     /// Whether this row can carry tags (purchases and refunds only; never income or zero-amount).

@@ -22,6 +22,7 @@ use super::matching::match_bill_duplicates;
 use super::matching::match_deposit_candidates;
 use super::parse::ParsedRow;
 use super::payee::tidy_payee_for_kind;
+use super::recompute::BookLookup;
 use super::recompute::is_deposit_row;
 use super::recompute::resolve_bill_state;
 use super::recompute::resolve_deposit_state;
@@ -43,7 +44,6 @@ use super::types::ImportRowId;
 use super::types::MerchantRule;
 use super::types::RowIdentity;
 use super::types::SourceAccountId;
-use crate::model::AccountId;
 use crate::model::BillId;
 
 /// Input file passed to [`ImportReview::new`] or [`ImportReview::add_files`].
@@ -181,7 +181,11 @@ impl ImportReview {
                     identity,
                     occurrence,
                     parsed,
-                    state: RowState::ToReview(ReviewReason::NeedsCategory { hint: None }),
+                    state: RowState::ToReview {
+                        reason: ReviewReason::NeedsCategory { hint: None },
+                        changed: None,
+                    },
+                    debt: None,
                     decision: RowDecision::default(),
                 });
             }
@@ -190,7 +194,7 @@ impl ImportReview {
     }
 
     /// Re-evaluates every row against `ctx`, keeping valid user decisions and returning
-    /// invalidated ones to `ToReview(Invalidated { .. })`.
+    /// invalidated ones to `ToReview { reason, changed: Some(..) }`.
     pub fn recompute(&mut self, ctx: &ReviewContext<'_>) {
         let mut handled_by_id: HashMap<&RowIdentity, Vec<&HandledRow>> = HashMap::new();
         for h in ctx.handled {
@@ -302,30 +306,27 @@ impl ImportReview {
             &locked_income,
         );
 
-        // 6. Category suggestion & final state assembly.
+        // 6. Category & debt suggestions + final state assembly.
         let cat_index = CategoryIndex::build(ctx.data, ctx.rules, &self.pending_rules);
-        let payable_debts: HashSet<AccountId> =
-            ctx.data.payable_debts().into_iter().map(|a| a.id).collect();
+        let book = BookLookup::build(ctx);
 
         for row in &mut self.rows {
             if let Some(st) = settled.remove(&row.id) {
                 row.state = st;
+                row.debt = None;
                 continue;
             }
-            let invalid = prior_invalidation.remove(&row.id);
+            let changed = prior_invalidation.remove(&row.id);
             if is_deposit_row(row, ctx) {
                 let matches = deposit_matches.remove(&row.id).unwrap_or_default();
-                row.state = resolve_deposit_state(row, invalid, matches);
+                row.state = resolve_deposit_state(row, changed, matches);
+                row.debt = None;
             } else {
                 let dup_candidates = bill_dups.remove(&row.id).unwrap_or_default();
-                row.state = resolve_bill_state(
-                    row,
-                    invalid,
-                    dup_candidates,
-                    &cat_index,
-                    &payable_debts,
-                    ctx,
-                );
+                let (state, debt) =
+                    resolve_bill_state(row, changed, dup_candidates, &cat_index, &book);
+                row.state = state;
+                row.debt = debt;
             }
         }
     }

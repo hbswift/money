@@ -3,20 +3,21 @@
 use std::collections::HashMap;
 use std::collections::HashSet;
 
-use super::bipartite::MATCH_WINDOW_DAYS;
 use super::categories::CategoryIndex;
 use super::categories::CategorySuggestion;
 use super::classify::StatementKind;
 use super::layout::SourceKind;
+use super::matching::MATCH_WINDOW_DAYS;
 use super::matching::canonical_row_cmp;
 use super::matching::collect_income_candidates;
 use super::state::BillCandidate;
+use super::state::DebtDecision;
+use super::state::DebtLink;
 use super::state::IncomeCandidate;
 use super::state::IncomeCandidateKey;
 use super::state::InvalidationReason;
 use super::state::ReadyKind;
 use super::state::ReviewContext;
-use super::state::ReviewFallback;
 use super::state::ReviewReason;
 use super::state::ReviewRow;
 use super::state::RowState;
@@ -26,8 +27,10 @@ use super::types::ImportFile;
 use super::types::ImportRowId;
 use crate::model::AccountId;
 use crate::model::BillId;
+use crate::model::CategoryId;
 use crate::model::Date;
 use crate::model::IncomeScheduleId;
+use crate::model::income::Receipt;
 use crate::model::schedules::ScheduledOrigin;
 
 /// Validates user `Skip` and `UseExisting*` decisions in canonical order, locking claimed bills
@@ -43,6 +46,13 @@ pub(crate) fn validate_existing_decisions(
 ) {
     let mut indices: Vec<usize> = (0..rows.len()).collect();
     indices.sort_by(|&a, &b| canonical_row_cmp(&rows[a], &rows[b]));
+
+    let receipt_by_origin: HashMap<ScheduledOrigin, &Receipt> = ctx
+        .data
+        .receipts
+        .iter()
+        .filter_map(|r| r.scheduled_origin.map(|o| (o, r)))
+        .collect();
 
     for idx in indices {
         let row = &rows[idx];
@@ -96,6 +106,7 @@ pub(crate) fn validate_existing_decisions(
                     row,
                     *schedule,
                     *nominal,
+                    &receipt_by_origin,
                     ctx,
                     locked_income,
                     settled,
@@ -113,6 +124,7 @@ fn validate_scheduled_income(
     row: &ReviewRow,
     schedule: IncomeScheduleId,
     nominal: Date,
+    receipt_by_origin: &HashMap<ScheduledOrigin, &Receipt>,
     ctx: &ReviewContext<'_>,
     locked_income: &mut HashSet<IncomeCandidateKey>,
     settled: &mut HashMap<ImportRowId, RowState>,
@@ -120,7 +132,7 @@ fn validate_scheduled_income(
 ) {
     let origin = ScheduledOrigin { schedule, nominal };
     let income_amt = -row.parsed.amount;
-    if let Some(r) = ctx.data.receipts.iter().find(|r| r.scheduled_origin == Some(origin)) {
+    if let Some(&r) = receipt_by_origin.get(&origin) {
         let rkey = IncomeCandidateKey::Receipt(r.id);
         let skey = IncomeCandidateKey::Schedule { schedule, nominal };
         if r.amount != income_amt || r.date.days_until(row.parsed.date).abs() > MATCH_WINDOW_DAYS {
@@ -161,113 +173,160 @@ fn validate_scheduled_income(
 
 pub(crate) fn resolve_deposit_state(
     row: &ReviewRow,
-    invalid: Option<InvalidationReason>,
+    changed: Option<InvalidationReason>,
     matches: Vec<IncomeCandidate>,
 ) -> RowState {
-    if let Some(why) = invalid {
-        return RowState::ToReview(ReviewReason::Invalidated {
-            why,
-            fallback: Box::new(ReviewFallback::Deposit { matches }),
-        });
+    if changed.is_some() {
+        return RowState::ToReview { reason: ReviewReason::Deposit { matches }, changed };
     }
     if matches!(row.decision.action, Some(UserOutcome::Income)) && matches.is_empty() {
         return RowState::Ready(ReadyKind::Income);
     }
-    RowState::ToReview(ReviewReason::Deposit { matches })
+    RowState::ToReview { reason: ReviewReason::Deposit { matches }, changed: None }
+}
+
+pub(crate) struct BookLookup {
+    pub category_archived: HashMap<CategoryId, bool>,
+    pub all_accounts: HashSet<AccountId>,
+    pub payable_debts: HashSet<AccountId>,
+}
+
+impl BookLookup {
+    pub fn build(ctx: &ReviewContext<'_>) -> Self {
+        BookLookup {
+            category_archived: ctx.data.categories.iter().map(|c| (c.id, c.archived)).collect(),
+            all_accounts: ctx.data.accounts.iter().map(|a| a.id).collect(),
+            payable_debts: ctx.data.payable_debts().into_iter().map(|a| a.id).collect(),
+        }
+    }
 }
 
 pub(crate) fn resolve_bill_state(
     row: &ReviewRow,
-    invalid: Option<InvalidationReason>,
+    changed: Option<InvalidationReason>,
     dup_candidates: Vec<BillCandidate>,
     cat_index: &CategoryIndex<'_>,
-    payable_debts: &HashSet<AccountId>,
-    ctx: &ReviewContext<'_>,
-) -> RowState {
+    book: &BookLookup,
+) -> (RowState, Option<DebtLink>) {
     let is_refund = row.parsed.amount.is_negative();
+    let merchant_key = row.merchant_key();
     let suggestion = cat_index.suggest(
-        &row.merchant_key(),
+        &merchant_key,
         row.parsed.bank_category.as_deref(),
         row.parsed.statement_kind,
     );
     let is_unclear_transfer =
         row.parsed.statement_kind == StatementKind::Transfer && !row.decision.allow_transfer_override;
-    let debt_invalid = row.decision.debt.and_then(|aid| {
-        if ctx.data.account(aid).is_none() {
-            Some(InvalidationReason::DebtDeleted)
-        } else if !payable_debts.contains(&aid) {
-            Some(InvalidationReason::DebtIneligible)
-        } else {
-            None
-        }
-    });
 
-    let fallback = if !dup_candidates.is_empty() {
-        ReviewFallback::PossibleDuplicate { candidates: dup_candidates.clone() }
+    let (debt_link, debt_invalid) = match row.decision.debt {
+        Some(DebtDecision::Set(aid)) => {
+            if !book.all_accounts.contains(&aid) {
+                (None, Some(InvalidationReason::DebtDeleted))
+            } else if !book.payable_debts.contains(&aid) {
+                (None, Some(InvalidationReason::DebtIneligible))
+            } else {
+                (Some(DebtLink { account: aid, suggested: false }), None)
+            }
+        }
+        Some(DebtDecision::Cleared) => (None, None),
+        None => (
+            cat_index
+                .suggest_debt(&merchant_key, row.parsed.statement_kind, is_refund)
+                .map(|account| DebtLink { account, suggested: true }),
+            None,
+        ),
+    };
+
+    let base_reason = if !dup_candidates.is_empty() {
+        ReviewReason::PossibleDuplicate { candidates: dup_candidates.clone() }
     } else if is_unclear_transfer {
-        ReviewFallback::UnclearTransfer
+        ReviewReason::UnclearTransfer
     } else {
         match &suggestion {
             CategorySuggestion::Conflict(cats) => {
-                ReviewFallback::ConflictingHistory { categories: cats.clone() }
+                ReviewReason::ConflictingHistory { categories: cats.clone() }
             }
-            CategorySuggestion::None { hint } => ReviewFallback::NeedsCategory { hint: *hint },
+            CategorySuggestion::None { hint } => ReviewReason::NeedsCategory { hint: *hint },
             CategorySuggestion::Suggested { category, .. } => {
-                ReviewFallback::NeedsCategory { hint: Some(*category) }
+                ReviewReason::NeedsCategory { hint: Some(*category) }
             }
         }
     };
 
-    if let Some(why) = invalid {
-        return RowState::ToReview(ReviewReason::Invalidated {
-            why,
-            fallback: Box::new(fallback),
-        });
+    if let Some(why) = changed {
+        return (RowState::ToReview { reason: base_reason, changed: Some(why) }, debt_link);
     }
     if !dup_candidates.is_empty() {
-        return RowState::ToReview(ReviewReason::PossibleDuplicate { candidates: dup_candidates });
+        return (
+            RowState::ToReview {
+                reason: ReviewReason::PossibleDuplicate { candidates: dup_candidates },
+                changed: None,
+            },
+            debt_link,
+        );
     }
 
     match row.decision.action {
-        Some(UserOutcome::Bill { category }) => match ctx.data.category(category) {
-            None => RowState::ToReview(ReviewReason::Invalidated {
-                why: InvalidationReason::CategoryDeleted,
-                fallback: Box::new(fallback),
-            }),
-            Some(c) if c.archived => RowState::ToReview(ReviewReason::Invalidated {
-                why: InvalidationReason::CategoryArchived,
-                fallback: Box::new(fallback),
-            }),
-            Some(_) => match debt_invalid {
-                Some(why) => RowState::ToReview(ReviewReason::Invalidated {
-                    why,
-                    fallback: Box::new(fallback),
-                }),
-                None => RowState::Ready(ReadyKind::Bill { category, suggestion: None, is_refund }),
+        Some(UserOutcome::Bill { category }) => match book.category_archived.get(&category) {
+            None => (
+                RowState::ToReview {
+                    reason: base_reason,
+                    changed: Some(InvalidationReason::CategoryDeleted),
+                },
+                debt_link,
+            ),
+            Some(true) => (
+                RowState::ToReview {
+                    reason: base_reason,
+                    changed: Some(InvalidationReason::CategoryArchived),
+                },
+                debt_link,
+            ),
+            Some(false) => match debt_invalid {
+                Some(why) => {
+                    (RowState::ToReview { reason: base_reason, changed: Some(why) }, debt_link)
+                }
+                None => (
+                    RowState::Ready(ReadyKind::Bill { category, suggestion: None, is_refund }),
+                    debt_link,
+                ),
             },
         },
-        Some(UserOutcome::Income) => RowState::Ready(ReadyKind::Income),
-        None if is_unclear_transfer => RowState::ToReview(ReviewReason::UnclearTransfer),
+        Some(UserOutcome::Income) => (RowState::Ready(ReadyKind::Income), None),
+        None if is_unclear_transfer => (
+            RowState::ToReview { reason: ReviewReason::UnclearTransfer, changed: None },
+            debt_link,
+        ),
         None | Some(UserOutcome::AddSeparatelyAsBill) => match suggestion {
             CategorySuggestion::Suggested { category, source } => match debt_invalid {
-                Some(why) => RowState::ToReview(ReviewReason::Invalidated {
-                    why,
-                    fallback: Box::new(fallback),
-                }),
-                None => RowState::Ready(ReadyKind::Bill {
-                    category,
-                    suggestion: Some(source),
-                    is_refund,
-                }),
+                Some(why) => {
+                    (RowState::ToReview { reason: base_reason, changed: Some(why) }, debt_link)
+                }
+                None => (
+                    RowState::Ready(ReadyKind::Bill {
+                        category,
+                        suggestion: Some(source),
+                        is_refund,
+                    }),
+                    debt_link,
+                ),
             },
-            CategorySuggestion::Conflict(categories) => {
-                RowState::ToReview(ReviewReason::ConflictingHistory { categories })
-            }
-            CategorySuggestion::None { hint } => {
-                RowState::ToReview(ReviewReason::NeedsCategory { hint })
-            }
+            CategorySuggestion::Conflict(categories) => (
+                RowState::ToReview {
+                    reason: ReviewReason::ConflictingHistory { categories },
+                    changed: None,
+                },
+                debt_link,
+            ),
+            CategorySuggestion::None { hint } => (
+                RowState::ToReview { reason: ReviewReason::NeedsCategory { hint }, changed: None },
+                debt_link,
+            ),
         },
-        Some(_) => RowState::ToReview(ReviewReason::NeedsCategory { hint: None }),
+        Some(_) => (
+            RowState::ToReview { reason: ReviewReason::NeedsCategory { hint: None }, changed: None },
+            debt_link,
+        ),
     }
 }
 

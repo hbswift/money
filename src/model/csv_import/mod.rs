@@ -16,11 +16,10 @@
 //! 3. Transfer pair or clear one-sided card payment (`SkipReason::Transfer`)
 //! 4. Possible duplicate of an existing bill (`ReviewReason::PossibleDuplicate`)
 //! 5. Deposit on checking or savings (`ReviewReason::Deposit`)
-//! 6. Category suggestion (merchant rule, then consistent past payee, then mapped bank category)
+//! 6. Category & Pays-debt suggestion (merchant rule, then consistent past payee, then mapped bank category)
 
 pub mod actions;
 pub mod actions_edit;
-pub mod bipartite;
 pub mod categories;
 pub mod classify;
 pub mod filename;
@@ -37,7 +36,6 @@ pub mod transfers;
 pub mod types;
 
 pub use actions::{ReviewAction, ReviewError, StepOutcome};
-pub use bipartite::MATCH_WINDOW_DAYS;
 pub use categories::CategorySuggestion;
 pub use classify::StatementKind;
 pub use filename::{FileNameHints, hints_from_filename};
@@ -46,7 +44,7 @@ pub use layout::{
     DetectedLayout, LayoutSignature, MIN_TRANSACTION_YEAR, MappingError, SourceKind,
     SuggestedMapping, detect_layout, infer_date_order, layout_signature, suggest_mapping,
 };
-pub use matching::MAX_DUPLICATE_CANDIDATES;
+pub use matching::{MATCH_WINDOW_DAYS, MAX_DUPLICATE_CANDIDATES};
 pub use parse::{
     ParseResult, ParsedRow, PreviewRow, RowError, parse_builtin, parse_mapped, preview_mapped,
 };
@@ -55,9 +53,9 @@ pub use preview::{MerchantGroup, PostingPreview, ReviewFilter, SkippedBreakdown,
 pub use reader::{CsvReadError, CsvRow, CsvTable, MAX_ROWS, read_csv, read_csv_with_limit};
 pub use review::{FileInput, ImportReview};
 pub use state::{
-    BillCandidate, IncomeCandidate, IncomeCandidateKey, InvalidationReason, ReadyKind,
-    ReviewContext, ReviewFallback, ReviewReason, ReviewRow, RowBucket, RowDecision, RowState,
-    SkipReason, SuggestionSource, UserOutcome,
+    BillCandidate, DebtDecision, DebtLink, IncomeCandidate, IncomeCandidateKey,
+    InvalidationReason, ReadyKind, ReviewContext, ReviewReason, ReviewRow, RowBucket, RowDecision,
+    RowState, SkipReason, SuggestionSource, UserOutcome,
 };
 pub use types::{
     HandledOutcome, HandledRow, ImportFile, ImportFileId, ImportRowId, MerchantRule, RowIdentity,
@@ -91,3 +89,7 @@ mod review_deposits_tests;
 #[cfg(test)]
 #[path = "review_actions_tests.rs"]
 mod review_actions_tests;
+
+#[cfg(test)]
+#[path = "review_fixes_tests.rs"]
+mod review_fixes_tests;
