@@ -33,7 +33,7 @@ fn checking_account(id: u64) -> SourceAccount {
         name: format!("Checking {id}"),
         kind: SourceKind::Checking,
         last_four: None,
-        layout: None,
+        layouts: Vec::new(),
     }
 }
 
@@ -228,7 +228,7 @@ fn unpaired_transfer_stays_to_review_and_skipped_inflow_can_be_added_as_income()
             name: "Savings".into(),
             kind: SourceKind::Savings,
             last_four: None,
-            layout: None,
+            layouts: Vec::new(),
         },
     ];
     let ctx = ReviewContext { data: &data, source_accounts: &accounts, rules: &[], handled: &[], today };
@@ -297,9 +297,9 @@ fn suggests_source_accounts_from_filename_overlap_and_layout() {
     let a2 = SourceAccountId(2);
     let a3 = SourceAccountId(3);
     let accounts = vec![
-        SourceAccount { id: a1, name: "Chase card".into(), kind: SourceKind::CreditCard, last_four: Some("4821".into()), layout: Some(AccountLayout::Builtin(BuiltinLayout::ChaseCredit)) },
-        SourceAccount { id: a2, name: "Amex card".into(), kind: SourceKind::CreditCard, last_four: Some("3102".into()), layout: Some(AccountLayout::Builtin(BuiltinLayout::AmexCredit)) },
-        SourceAccount { id: a3, name: "Chase checking".into(), kind: SourceKind::Checking, last_four: Some("9012".into()), layout: Some(AccountLayout::Builtin(BuiltinLayout::ChaseChecking)) },
+        SourceAccount { id: a1, name: "Chase card".into(), kind: SourceKind::CreditCard, last_four: Some("4821".into()), layouts: vec![AccountLayout::Builtin(BuiltinLayout::ChaseCredit)] },
+        SourceAccount { id: a2, name: "Amex card".into(), kind: SourceKind::CreditCard, last_four: Some("3102".into()), layouts: vec![AccountLayout::Builtin(BuiltinLayout::AmexCredit)] },
+        SourceAccount { id: a3, name: "Chase checking".into(), kind: SourceKind::Checking, last_four: Some("9012".into()), layouts: vec![AccountLayout::Builtin(BuiltinLayout::ChaseChecking)] },
     ];
     let cc_det = DetectedLayout::Builtin(BuiltinLayout::ChaseCredit);
     let chk_det = DetectedLayout::Builtin(BuiltinLayout::ChaseChecking);
@@ -314,7 +314,7 @@ fn suggests_source_accounts_from_filename_overlap_and_layout() {
 
     let a4 = SourceAccountId(4);
     let mut with_two_amex = accounts.clone();
-    with_two_amex.push(SourceAccount { id: a4, name: "Amex business".into(), kind: SourceKind::CreditCard, last_four: Some("7788".into()), layout: Some(AccountLayout::Builtin(BuiltinLayout::AmexCredit)) });
+    with_two_amex.push(SourceAccount { id: a4, name: "Amex business".into(), kind: SourceKind::CreditCard, last_four: Some("7788".into()), layouts: vec![AccountLayout::Builtin(BuiltinLayout::AmexCredit)] });
     assert_eq!(suggest_source_account_for_table(&with_two_amex, &[], &[], "activity.csv", Some(&amex_det), &[], None), SourceAccountSuggestion::Ambiguous(vec![a2, a4]));
 
     let amex_rows = parse_builtin("activity.csv", &read_csv(include_bytes!("fixtures/amex_credit.csv")).unwrap(), BuiltinLayout::AmexCredit, "$", d(2026, 12, 29)).rows;
@@ -327,8 +327,8 @@ fn overlap_requires_at_least_half_of_rows_in_seen_date_span() {
     let a1 = SourceAccountId(1);
     let a2 = SourceAccountId(2);
     let accounts = vec![
-        SourceAccount { id: a1, name: "Amex everyday".into(), kind: SourceKind::CreditCard, last_four: Some("3102".into()), layout: Some(AccountLayout::Builtin(BuiltinLayout::AmexCredit)) },
-        SourceAccount { id: a2, name: "Amex travel".into(), kind: SourceKind::CreditCard, last_four: Some("7788".into()), layout: Some(AccountLayout::Builtin(BuiltinLayout::AmexCredit)) },
+        SourceAccount { id: a1, name: "Amex everyday".into(), kind: SourceKind::CreditCard, last_four: Some("3102".into()), layouts: vec![AccountLayout::Builtin(BuiltinLayout::AmexCredit)] },
+        SourceAccount { id: a2, name: "Amex travel".into(), kind: SourceKind::CreditCard, last_four: Some("7788".into()), layouts: vec![AccountLayout::Builtin(BuiltinLayout::AmexCredit)] },
     ];
     let det = DetectedLayout::Builtin(BuiltinLayout::AmexCredit);
     let mk = |line, day_n, payee: &str, amount| ParsedRow {
@@ -414,7 +414,7 @@ fn handles_5000_rows_against_20000_bills_merchant_groups_and_bulk_skip() {
         name: "Big Card".into(),
         kind: SourceKind::CreditCard,
         last_four: None,
-        layout: None,
+        layouts: Vec::new(),
     }];
     let mk = |line: usize, date: Date, payee: String, amount_cents: i64| ParsedRow {
         line,

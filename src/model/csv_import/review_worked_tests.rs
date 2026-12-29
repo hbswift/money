@@ -60,28 +60,28 @@ fn issue_worked_example_matches_exact_counts_and_penny_totals() {
             name: "Chase card".into(),
             kind: SourceKind::CreditCard,
             last_four: Some("4821".into()),
-            layout: Some(AccountLayout::Builtin(BuiltinLayout::ChaseCredit)),
+            layouts: vec![AccountLayout::Builtin(BuiltinLayout::ChaseCredit)],
         },
         SourceAccount {
             id: amex_acct,
             name: "Amex card".into(),
             kind: SourceKind::CreditCard,
             last_four: Some("3102".into()),
-            layout: Some(AccountLayout::Builtin(BuiltinLayout::AmexCredit)),
+            layouts: vec![AccountLayout::Builtin(BuiltinLayout::AmexCredit)],
         },
         SourceAccount {
             id: checking_acct,
             name: "Checking".into(),
             kind: SourceKind::Checking,
             last_four: Some("0526".into()),
-            layout: None,
+            layouts: Vec::new(),
         },
         SourceAccount {
             id: savings_acct,
             name: "Savings".into(),
             kind: SourceKind::Savings,
             last_four: Some("0874".into()),
-            layout: None,
+            layouts: Vec::new(),
         },
     ];
 
@@ -344,21 +344,21 @@ fn three_fictional_bank_fixtures_together_pair_transfers_and_preserve_repeats() 
             name: "Chase card".into(),
             kind: SourceKind::CreditCard,
             last_four: Some("4821".into()),
-            layout: Some(AccountLayout::Builtin(BuiltinLayout::ChaseCredit)),
+            layouts: vec![AccountLayout::Builtin(BuiltinLayout::ChaseCredit)],
         },
         SourceAccount {
             id: chase_chk,
             name: "Chase checking".into(),
             kind: SourceKind::Checking,
             last_four: Some("9012".into()),
-            layout: Some(AccountLayout::Builtin(BuiltinLayout::ChaseChecking)),
+            layouts: vec![AccountLayout::Builtin(BuiltinLayout::ChaseChecking)],
         },
         SourceAccount {
             id: amex_cc,
             name: "Amex card".into(),
             kind: SourceKind::CreditCard,
             last_four: None,
-            layout: Some(AccountLayout::Builtin(BuiltinLayout::AmexCredit)),
+            layouts: vec![AccountLayout::Builtin(BuiltinLayout::AmexCredit)],
         },
     ];
 

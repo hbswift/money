@@ -3,11 +3,11 @@
 use rune::Tx;
 use rune_kit::SelectState;
 
-use super::files::{FileAccount, PendingLayout, StagedFile};
+use super::files::StagedFile;
 use crate::app::App;
 use crate::model::csv_import::{
-    AmountColumns, AmountSign, ColumnMapping, CsvTable, DateOrder, DetectedLayout, LayoutSignature,
-    infer_date_order, suggest_mapping,
+    AccountLayout, AmountColumns, AmountSign, ColumnMapping, CsvTable, DateOrder, DetectedLayout,
+    LayoutSignature, infer_date_order, parse_mapped, suggest_mapping,
 };
 
 /// State of the Match columns dialog while open over the picker.
@@ -45,43 +45,32 @@ impl MappingDialog {
         existing: Option<&ColumnMapping>,
         from_change_columns: bool,
     ) -> MappingDialog {
-        if let Some(m) = existing {
-            let (separate_amounts, amount_col, amount_sign, out_col, in_col) = match m.amount {
-                AmountColumns::Signed { column, sign } => (false, Some(column), sign, None, None),
-                AmountColumns::Separate { out_column, in_column } => {
-                    (true, None, AmountSign::NegativeIsOut, Some(out_column), Some(in_column))
-                }
+        let (date, description, amount, category, date_order, date_order_ambiguous) =
+            if let Some(m) = existing {
+                let sug = infer_date_order(
+                    table.rows.iter().filter_map(|r| r.fields.get(m.date).map(String::as_str)),
+                );
+                let contradicted = m.contradicted_date_order(table);
+                (
+                    Some(m.date),
+                    Some(m.description),
+                    Some(m.amount.clone()),
+                    m.category,
+                    contradicted.unwrap_or(m.date_order),
+                    sug.is_ambiguous() || contradicted.is_some(),
+                )
+            } else {
+                let sug = suggest_mapping(table, sym);
+                (
+                    sug.date,
+                    sug.description,
+                    sug.amount,
+                    sug.category,
+                    sug.date_order.suggested,
+                    sug.date_order.is_ambiguous(),
+                )
             };
-            let date_order_ambiguous = infer_date_order(
-                table.rows.iter().filter_map(|r| r.fields.get(m.date).map(String::as_str)),
-            )
-            .is_ambiguous();
-            return MappingDialog {
-                file_id: file.id,
-                signature,
-                from_change_columns,
-                date: Some(m.date),
-                description: Some(m.description),
-                separate_amounts,
-                amount_col,
-                amount_sign,
-                out_col,
-                in_col,
-                category: m.category,
-                date_order: m.date_order,
-                date_order_ambiguous,
-                error: None,
-                date_menu: SelectState::default(),
-                desc_menu: SelectState::default(),
-                amount_menu: SelectState::default(),
-                out_menu: SelectState::default(),
-                in_menu: SelectState::default(),
-                cat_menu: SelectState::default(),
-                date_order_menu: SelectState::default(),
-            };
-        }
-        let sug = suggest_mapping(table, sym);
-        let (separate_amounts, amount_col, amount_sign, out_col, in_col) = match sug.amount {
+        let (separate_amounts, amount_col, amount_sign, out_col, in_col) = match amount {
             Some(AmountColumns::Signed { column, sign }) => (false, Some(column), sign, None, None),
             Some(AmountColumns::Separate { out_column, in_column }) => {
                 (true, None, AmountSign::NegativeIsOut, Some(out_column), Some(in_column))
@@ -92,16 +81,16 @@ impl MappingDialog {
             file_id: file.id,
             signature,
             from_change_columns,
-            date: sug.date,
-            description: sug.description,
+            date,
+            description,
             separate_amounts,
             amount_col,
             amount_sign,
             out_col,
             in_col,
-            category: sug.category,
-            date_order: sug.date_order.suggested,
-            date_order_ambiguous: sug.date_order.is_ambiguous(),
+            category,
+            date_order,
+            date_order_ambiguous,
             error: None,
             date_menu: SelectState::default(),
             desc_menu: SelectState::default(),
@@ -146,7 +135,7 @@ impl App {
         let Some(file) = picker.files.iter().find(|f| f.id == file_id) else { return };
         let Some(table) = &file.table else { return };
         let Some(DetectedLayout::Unfamiliar { signature }) = &file.detected else { return };
-        let existing = picker.mapping_for_file(file, &self.data);
+        let existing = picker.raw_mapping_for_file(file);
         self.import.mapping = Some(MappingDialog::for_file(
             file,
             table,
@@ -180,43 +169,30 @@ impl App {
             }
         };
         if let Some(picker) = &mut self.import.picker {
-            let target_account = picker
+            let parsed_rows = picker
                 .files
                 .iter()
                 .find(|f| f.id == map.file_id)
-                .map(|f| f.account);
-            if let Some(f) = picker.files.iter_mut().find(|f| f.id == map.file_id) {
-                f.mapping = Some(mapping.clone());
-            }
-            if let Some(FileAccount::Pending(pid)) = target_account
-                && let Some(pa) = picker.pending_account_mut(pid)
-            {
-                pa.layout = PendingLayout::Mapped {
-                    signature: map.signature.clone(),
-                    mapping: mapping.clone(),
-                };
-            }
-            let same_account_ids: Vec<u64> = picker
-                .files
-                .iter()
-                .filter(|f| {
-                    f.id == map.file_id
-                        || (Some(f.account) == target_account
-                            && matches!(
-                                &f.detected,
-                                Some(DetectedLayout::Unfamiliar { signature }) if *signature == map.signature
-                            ))
+                .and_then(|f| {
+                    parse_mapped(&f.file_name, f.table.as_ref()?, &mapping, self.data.symbol(), self.today)
+                        .ok()
+                        .map(|p| p.rows)
                 })
-                .map(|f| f.id)
-                .collect();
-            for fid in same_account_ids {
-                if fid != map.file_id
-                    && let Some(f) = picker.files.iter_mut().find(|x| x.id == fid)
-                {
-                    f.mapping = Some(mapping.clone());
+                .unwrap_or_default();
+            // Re-suggest ONLY this file before recording the layout so if it moves to an existing
+            // account by its rows, any other unconfirmed file on the old staged account keeps no
+            // mapping of its own.
+            picker.resuggest_after_mapping(map.file_id, &parsed_rows, &self.data);
+            if let Some(aid) = picker.files.iter().find(|f| f.id == map.file_id).and_then(|f| f.account) {
+                if let Some(acct) = picker.account_mut(aid) {
+                    acct.record_layout(AccountLayout::Mapped {
+                        signature: map.signature.clone(),
+                        mapping,
+                    });
                 }
-                picker.reparse_file(fid, &self.data, self.today);
+                picker.reparse_account_files(aid, &self.data, self.today);
             }
+            picker.prune_unused_new_accounts();
             picker.error = None;
         }
         self.import.mapping = None;

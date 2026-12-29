@@ -103,7 +103,7 @@ fn category_suggestions_precedence_gas_fuel_vague_and_inactive_rules() {
         name: "Chase".into(),
         kind: SourceKind::CreditCard,
         last_four: None,
-        layout: None,
+        layouts: Vec::new(),
     }];
     let rules = vec![
         MerchantRule { key: "archived rule shop".into(), payee: "Archived Rule Shop".into(), category: archived_cat },
@@ -190,7 +190,7 @@ fn bulk_skip_bulk_category_rule_preservation_and_can_post_rules() {
         name: "Checking".into(),
         kind: SourceKind::Checking,
         last_four: None,
-        layout: None,
+        layouts: Vec::new(),
     }];
     let handled = vec![HandledRow::new(
         RowIdentity {
@@ -322,8 +322,8 @@ fn tags_edit_payee_invalidation_serde_and_public_api_checks() {
     let chk = SourceAccountId(1);
     let cc = SourceAccountId(2);
     let accounts = vec![
-        SourceAccount { id: chk, name: "Checking".into(), kind: SourceKind::Checking, last_four: None, layout: None },
-        SourceAccount { id: cc, name: "Card".into(), kind: SourceKind::CreditCard, last_four: None, layout: None },
+        SourceAccount { id: chk, name: "Checking".into(), kind: SourceKind::Checking, last_four: None, layouts: Vec::new() },
+        SourceAccount { id: cc, name: "Card".into(), kind: SourceKind::CreditCard, last_four: None, layouts: Vec::new() },
     ];
     let ctx = ReviewContext { data: &data, source_accounts: &accounts, rules: &[], handled: &[], today };
 

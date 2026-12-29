@@ -203,7 +203,7 @@ fn read_only_newer_changing_and_no_book_refuse_import_and_huge_source_id_normali
         name: "Top".into(),
         kind: SourceKind::CreditCard,
         last_four: None,
-        layout: None,
+        layouts: Vec::new(),
     });
     huge.next_id = 5;
     huge.normalize();
@@ -362,5 +362,5 @@ fn copies_export_backup_and_import_money_file_carry_all_import_data() {
     // 3. Restoring / importing a Money file creates a new book carrying all import data.
     let (_, restored) = folder::import(&dir.0, "Restored", &copy_path).unwrap();
     assert_eq!(restored.import, seed.import);
-    assert_eq!(restored.source_account(mapped).unwrap().layout, seed.source_account(mapped).unwrap().layout);
+    assert_eq!(restored.source_account(mapped).unwrap().layouts, seed.source_account(mapped).unwrap().layouts);
 }

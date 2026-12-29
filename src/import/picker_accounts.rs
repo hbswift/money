@@ -1,101 +1,53 @@
-//! Source-account types and labels staged inside the CSV file picker.
+//! Staged source-account types and labels inside the CSV file picker.
 
 use rune_kit::SelectState;
 
 use crate::model::csv_import::{
-    AccountLayout, BuiltinLayout, ColumnMapping, DetectedLayout, LayoutSignature, SourceAccount,
-    SourceAccountId, SourceKind,
+    AccountLayout, BuiltinLayout, ColumnMapping, CsvTable, DetectedLayout, LayoutSignature,
+    SourceAccount, SourceAccountId, SourceKind, upsert_account_layout,
 };
 use crate::ui::TextDraft;
 
-/// Identifier for a staged new source account inside [`super::files::PickerState`].
-pub type PendingAccountId = u64;
-
-/// The CSV layout known for a staged [`PendingAccount`].
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum PendingLayout {
-    None,
-    Builtin(BuiltinLayout),
-    Unmapped(LayoutSignature),
-    Mapped {
-        signature: LayoutSignature,
-        mapping: ColumnMapping,
-    },
-}
-
-impl PendingLayout {
-    pub fn from_detected(
-        detected: Option<&DetectedLayout>,
-        mapping: Option<&ColumnMapping>,
-    ) -> PendingLayout {
-        match detected {
-            Some(DetectedLayout::Builtin(b)) => PendingLayout::Builtin(*b),
-            Some(DetectedLayout::Unfamiliar { signature }) => match mapping {
-                Some(m) => PendingLayout::Mapped {
-                    signature: signature.clone(),
-                    mapping: m.clone(),
-                },
-                None => PendingLayout::Unmapped(signature.clone()),
-            },
-            None => PendingLayout::None,
-        }
-    }
-
-    pub fn matches_detected(&self, detected: &DetectedLayout) -> bool {
-        match (self, detected) {
-            (PendingLayout::Builtin(a), DetectedLayout::Builtin(b)) => a == b,
-            (
-                PendingLayout::Unmapped(a) | PendingLayout::Mapped { signature: a, .. },
-                DetectedLayout::Unfamiliar { signature: b },
-            ) => a == b,
-            _ => false,
-        }
-    }
-
-    pub fn mapping_for(&self, signature: &LayoutSignature) -> Option<&ColumnMapping> {
-        match self {
-            PendingLayout::Mapped { signature: s, mapping } if s == signature => Some(mapping),
-            _ => None,
-        }
-    }
-
-    pub fn to_account_layout(&self) -> Option<AccountLayout> {
-        match self {
-            PendingLayout::Builtin(b) => Some(AccountLayout::Builtin(*b)),
-            PendingLayout::Mapped { signature, mapping } => Some(AccountLayout::Mapped {
-                signature: signature.clone(),
-                mapping: mapping.clone(),
-            }),
-            PendingLayout::None | PendingLayout::Unmapped(_) => None,
-        }
-    }
-}
+/// Identifier for a staged account inside [`super::files::PickerState`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct StagedAccountId(pub u64);
 
 /// How the picker arrived at a staged file's source account.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AccountStatus {
     /// Confidently matched or a unique new account (no confirmation needed).
     AutoConfirmed,
-    /// Weak match (same layout, shared digitless pending account, or new account when another
-    /// account already uses this layout) — requires confirmation before continuing.
+    /// Weak match (digits with unknown kind, same layout, shared digitless new account, or a new
+    /// account when another account already uses this layout) — requires confirmation.
     NeedsConfirmation,
-    /// Explicitly chosen or confirmed by the person (never overridden by re-suggestion).
+    /// Explicitly chosen, edited, or confirmed by the person (never overridden by re-suggestion).
     Chosen,
 }
 
-/// A new source account staged inside [`super::files::PickerState`], shared by files with the
-/// same kind, layout and last-four digits (or none) until the user enters Review.
+/// One source account staged in the picker — either a saved [`SourceAccount`] in use or a new
+/// account to create when entering Review. This is the sole home for columns in the picker.
 #[derive(Clone, Debug)]
-pub struct PendingAccount {
-    pub id: PendingAccountId,
+pub struct StagedAccount {
+    pub id: StagedAccountId,
+    /// `Some(id)` for a saved account in the book; `None` for a new account.
+    pub existing: Option<SourceAccountId>,
     pub name: TextDraft,
     pub kind: SourceKind,
     pub last_four: Option<String>,
-    pub layout: PendingLayout,
+    /// All remembered built-in and mapped layouts for this account.
+    pub layouts: Vec<AccountLayout>,
+    /// Unfamiliar signatures associated with a new account before Match columns runs.
+    pub unmapped_signatures: Vec<LayoutSignature>,
+    /// True once the person edited this new account's name or kind.
+    pub user_edited: bool,
     pub kind_menu: SelectState,
 }
 
-impl PendingAccount {
+impl StagedAccount {
+    pub fn is_new(&self) -> bool {
+        self.existing.is_none()
+    }
+
     pub fn display_label(&self) -> String {
         let name = self.name.edit.text.trim();
         let base = if name.is_empty() { "New account" } else { name };
@@ -104,14 +56,52 @@ impl PendingAccount {
             _ => base.to_owned(),
         }
     }
-}
 
-/// Which source account a staged file in the picker points to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FileAccount {
-    Existing(SourceAccountId),
-    Pending(PendingAccountId),
-    Unassigned,
+    pub fn matches_detected(&self, detected: &DetectedLayout) -> bool {
+        self.layouts.iter().any(|l| l.matches_detected(detected))
+            || matches!(
+                detected,
+                DetectedLayout::Unfamiliar { signature }
+                    if self.unmapped_signatures.contains(signature)
+            )
+    }
+
+    pub fn mapping_for(&self, signature: &LayoutSignature) -> Option<&ColumnMapping> {
+        self.layouts.iter().find_map(|l| l.mapping_for(signature))
+    }
+
+    /// Saved mapping for `signature`, unless `table`'s dates unambiguously contradict its order.
+    pub fn usable_mapping_for(
+        &self,
+        signature: &LayoutSignature,
+        table: Option<&CsvTable>,
+    ) -> Option<&ColumnMapping> {
+        let m = self.mapping_for(signature)?;
+        if table.is_some_and(|t| m.contradicted_date_order(t).is_some()) {
+            return None;
+        }
+        Some(m)
+    }
+
+    pub fn record_layout(&mut self, layout: AccountLayout) {
+        if let AccountLayout::Mapped { ref signature, .. } = layout {
+            self.unmapped_signatures.retain(|s| s != signature);
+        }
+        upsert_account_layout(&mut self.layouts, layout);
+    }
+
+    pub fn record_detected(&mut self, detected: &DetectedLayout) {
+        match detected {
+            DetectedLayout::Builtin(b) => self.record_layout(AccountLayout::Builtin(*b)),
+            DetectedLayout::Unfamiliar { signature } => {
+                if self.mapping_for(signature).is_none()
+                    && !self.unmapped_signatures.contains(signature)
+                {
+                    self.unmapped_signatures.push(signature.clone());
+                }
+            }
+        }
+    }
 }
 
 pub fn default_account_name(

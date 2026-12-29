@@ -48,7 +48,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
 
     let included = picker.included_count();
     let total_rows = picker.included_rows();
-    let needs_map = picker.first_unfamiliar(&s.data).is_some();
+    let needs_map = picker.first_unfamiliar().is_some();
     let summary = if included == 0 {
         "No files selected".to_owned()
     } else {
@@ -152,7 +152,7 @@ fn file_row(s: &App, k: &Kit, picker: &PickerState, f: &StagedFile, active: bool
         text("Can\u{2019}t read").font(k.ty.small_medium).color(k.c.danger.fg).single_line()
     } else if f.needs_account_choice() {
         text("Choose account").font(k.ty.small_medium).color(theme::amber(k)).single_line()
-    } else if picker.needs_mapping(f, &s.data) {
+    } else if picker.needs_mapping(f) {
         text("New format").font(k.ty.small_medium).color(theme::amber(k)).single_line()
     } else if f.needs_account_confirmation() {
         text("Confirm account").font(k.ty.small_medium).color(theme::amber(k)).single_line()

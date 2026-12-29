@@ -3,7 +3,7 @@
 
 use std::fs;
 
-use super::files::{FileAccount, PickerState, read_csv_files_job};
+use super::files::{PickerState, read_csv_files_job};
 use super::scene_data::{cat, day, stage_bytes};
 use crate::app::App;
 use crate::model::csv_import::{
@@ -54,7 +54,7 @@ fn two_different_unfamiliar_banks_get_separate_pending_accounts() {
         &data,
         day(11, 20),
     );
-    assert_eq!(picker.pending_accounts.len(), 2);
+    assert_eq!(picker.accounts.len(), 2);
     assert_ne!(picker.files[0].account, picker.files[1].account);
     assert!(!picker.files[0].needs_account_confirmation());
     assert!(!picker.files[1].needs_account_confirmation());
@@ -92,7 +92,7 @@ fn monthly_mapped_files_reuse_account_and_overlapping_ytd_posts_nothing_twice() 
     pick_files(&mut rt, &dir, false, &[("2026-10-31_transaction_download.csv", &format!("{hdr}{oct}"))]);
     {
         let p = rt.state.import.picker.as_ref().unwrap();
-        assert_eq!(p.files[0].account, FileAccount::Existing(acct_id));
+        assert_eq!(p.file_existing_account_id(&p.files[0]), Some(acct_id));
         assert!(p.files[0].needs_account_confirmation());
     }
     let fid = rt.state.import.picker.as_ref().unwrap().files[0].id;
@@ -116,7 +116,7 @@ fn monthly_mapped_files_reuse_account_and_overlapping_ytd_posts_nothing_twice() 
     pick_files(&mut rt, &dir, false, &[("2026-11-20_transaction_download.csv", &format!("{hdr}{sep}{oct}"))]);
     {
         let p = rt.state.import.picker.as_ref().unwrap();
-        assert_eq!(p.files[0].account, FileAccount::Existing(acct_id));
+        assert_eq!(p.file_existing_account_id(&p.files[0]), Some(acct_id));
         assert!(!p.files[0].needs_account_confirmation());
     }
     rt.click("import/picker/submit");
