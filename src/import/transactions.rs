@@ -293,14 +293,12 @@ fn table(s: &App, k: &Kit, draft: &ImportReview, ids: &[ImportRowId], width: f32
         }
     })
     .on_select(|s: &mut App, id: &str, tx: &mut Tx| {
-        if let Some(rid) = parse_row_key(id) {
-            s.select_import_row(rid, true);
+        if let Some(rid) = parse_row_key(id) && s.set_import_selection(Some(rid), true) {
             s.reveal_selected_import_row(tx);
         }
     })
     .on_open(|s: &mut App, id: &str, tx: &mut Tx| {
-        if let Some(rid) = parse_row_key(id) {
-            s.select_import_row(rid, true);
+        if let Some(rid) = parse_row_key(id) && s.set_import_selection(Some(rid), true) {
             s.reveal_selected_import_row(tx);
         }
     })
@@ -319,6 +317,11 @@ fn table(s: &App, k: &Kit, draft: &ImportReview, ids: &[ImportRowId], width: f32
     })
     .scroll_bar(true)
     .build(s, k)
+    .on_key_preview(|s: &mut App, _: &rune::KeyEvent, _: &mut Tx| {
+        (!s.import.detail_tags.typed().trim().is_empty()
+            || !s.import.bulk_tags.typed().trim().is_empty())
+            && !s.flush_typed_import_tags()
+    })
     .chain_on_layout_tx(|s: &mut App, rect: [f32; 4], tx: &mut Tx| {
         let h = rect[3];
         if (h - s.import.table_height).abs() > 0.5 {
