@@ -69,7 +69,9 @@ scripts/snaps.sh [prefix]           # scenes, light and dark, into target/snaps/
 Don't reverse any of these without asking. The reasons and details are in
 [decisions](docs/decisions.md).
 
-- A macOS app, built on this Linux host. One person, no login, no bank connections, no CSV import.
+- A macOS app, built on this Linux host. One person, no login, no bank connections. Data entry
+  is by hand, plus CSV files the person chooses, read on the Mac, with nothing posted until they
+  confirm.
 - The only network access is Refresh prices, in a book whose Prices switch is on, and updating
   Money: one check per launch, then only the person's own checks and downloads. Nothing else runs
   in the background, and nothing repeats by itself.
