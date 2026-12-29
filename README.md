@@ -64,7 +64,7 @@ macOS checks Money for you when you open it. To check the `.dmg` yourself first,
 Terminal, with the name of the file you downloaded:
 
 ```sh
-spctl -a -vv -t open --context context:primary-signature ~/Downloads/Money-0.2.1.dmg
+spctl -a -vv -t open --context context:primary-signature ~/Downloads/Money-0.2.2.dmg
 ```
 
 It should say `accepted` and `source=Notarized Developer ID`. GitHub also shows each file's SHA-256
