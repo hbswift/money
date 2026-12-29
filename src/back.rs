@@ -43,6 +43,11 @@ pub enum Step {
     FlowUtilities,
     Tags,
     SpendingDrill,
+    ImportMultiSelect,
+    ImportDetail,
+    ImportBucket,
+    ImportAccount,
+    ImportReview,
     ReminderSearch,
     ReminderStatus,
     IncomeSource,
@@ -116,7 +121,27 @@ impl App {
         (ui.tab == Tab::Holdings && ui.portfolio.kind.is_some() && self.data.has_portfolio()).then_some(Step::HoldingKind)
     }
 
+    fn import_step(&self) -> Option<Step> {
+        let ui = &self.import;
+        if ui.view == crate::import::ImportView::Transactions && self.selected_import_rows().len() > 1 {
+            return Some(Step::ImportMultiSelect);
+        }
+        if ui.detail_open && ui.selected.is_some() {
+            return Some(Step::ImportDetail);
+        }
+        if ui.filter.bucket.is_some() {
+            return Some(Step::ImportBucket);
+        }
+        if ui.filter.account.is_some() {
+            return Some(Step::ImportAccount);
+        }
+        Some(Step::ImportReview)
+    }
+
     fn expenses_step(&self) -> Option<Step> {
+        if self.import.open && self.has_import_draft() {
+            return self.import_step();
+        }
         use crate::expenses::{View, recurring::Filter};
         let ui = &self.expenses;
         match ui.view {
@@ -184,6 +209,17 @@ impl App {
             Step::FlowUtilities => self.leave_flow_utilities(tx),
             Step::Tags => self.clear_tag_filter(),
             Step::SpendingDrill => self.leave_drill(tx),
+            Step::ImportMultiSelect => self.clear_import_multi_select(),
+            Step::ImportDetail => self.import.detail_open = false,
+            Step::ImportBucket => {
+                self.import.filter.bucket = None;
+                self.sync_import_selection();
+            }
+            Step::ImportAccount => {
+                self.import.filter.account = None;
+                self.sync_import_selection();
+            }
+            Step::ImportReview => self.leave_import_draft(),
             Step::ReminderSearch => self.expenses.suggest_search = Default::default(),
             Step::ReminderStatus => self.expenses.reminder_filter = Default::default(),
             Step::IncomeSource => self.show_all_income_sources(),
